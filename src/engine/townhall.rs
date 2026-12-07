@@ -104,7 +104,7 @@ fn text(line: &crate::core::Line) -> Text {
 
 /// Whether `player` is an operator that bypasses colony permissions: a permission level of at least
 /// `op_bypass_level` AND creative mode (MineColonies asks for both).
-fn op_bypass(host: &dyn ServerHost, player: u128) -> bool {
+pub(super) fn op_bypass(host: &dyn ServerHost, player: u128) -> bool {
     let Some(p) = host.player(player) else { return false };
     let level = p.permission_level(host).unwrap_or(0);
     let creative = p.game_mode(host) == Some(GameMode::Creative);

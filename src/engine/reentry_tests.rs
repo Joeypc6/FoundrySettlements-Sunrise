@@ -50,6 +50,7 @@
 //! | a player's left click on a block                 | `left_click_block` (FIRE-F4; the crew never clicks that way) |
 //! | a bell rings (a player, redstone, a villager)    | `bell_ring` (FIRE-F4; the alarm only plays the sound) |
 //! | a raider arrow spawns or hits a block            | `entity_join_level`, `projectile_impact` (RAIDS-R4B; own locks only, never state) |
+//! | a player picks up a colonist (Carry On)          | `EntityPickupEvent` (`carryon::ask`); its capture and release listeners only defer |
 //!
 //! B-corpses graveyard: `right_click_block` also reads a grave's epitaph (`graves::read_epitaph`, `try_with_state`,
 //! skipped while held); the death hook reads the dying colonist's equipment before it asks for the state;
@@ -214,9 +215,10 @@ enum Hook {
     MobChangeBlockPre,
     MobChangeBlock,
     MobEnderTeleport,
+    CarryPickup,
 }
 
-const ALL_HOOKS: [Hook; 89] = [
+const ALL_HOOKS: [Hook; 90] = [
     Hook::FurnaceSmelt,
     Hook::LevelSave,
     Hook::BlockChanged,
@@ -306,6 +308,7 @@ const ALL_HOOKS: [Hook; 89] = [
     Hook::MobChangeBlockPre,
     Hook::MobChangeBlock,
     Hook::MobEnderTeleport,
+    Hook::CarryPickup,
 ];
 
 const RAIDER: &str = "foundry_settlements:barbarian";
@@ -514,6 +517,8 @@ impl Hook {
                 let _ = super::animals::table::get(9999);
                 state::defer(Deferred::Mob(crate::core::mobs::Note::BlockStolen { pos: POS, block: "minecraft:dirt".into() }));
             }
+            // Held, the pickup is refused without a message; free, an unknown colonist is refused with one.
+            Hook::CarryPickup => assert_eq!(matches!(super::carryon::ask(PLAYER, 8002, false), super::carryon::Pickup::Refuse(None)), held()),
         }
     }
 }
@@ -574,9 +579,10 @@ enum Op {
     PhantomCheck,
     MobBlockChange,
     EnderTeleport,
+    PlayerCarry,
 }
 
-const ALL_OPS: [Op; 51] = [
+const ALL_OPS: [Op; 52] = [
     Op::GameSmelt,
     Op::WorldSave,
     Op::HurtNonLethal,
@@ -628,6 +634,7 @@ const ALL_OPS: [Op; 51] = [
     Op::PhantomCheck,
     Op::MobBlockChange,
     Op::EnderTeleport,
+    Op::PlayerCarry,
 ];
 
 /// The hooks of this mod the game fires inside `op` (see the table at the top; SDK names in the comments).
@@ -713,6 +720,7 @@ fn hooks_of(op: Op) -> &'static [Hook] {
         Op::PhantomCheck => &[Hook::MobPhantomSpawn],
         Op::MobBlockChange => &[Hook::MobChangeBlockPre, Hook::MobChangeBlock],
         Op::EnderTeleport => &[Hook::MobEnderTeleport],
+        Op::PlayerCarry => &[Hook::CarryPickup],
         Op::OpenModMenu => &[],
         Op::GameSmelt => &[Hook::FurnaceSmelt],
         Op::WorldSave => &[Hook::LevelSave],

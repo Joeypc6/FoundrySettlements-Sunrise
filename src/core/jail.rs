@@ -452,7 +452,8 @@ impl Camp {
             }
             let breaks = prison::break_tick(&mut p, dt, on_duty, iron);
             let seed = now ^ u64::from(self.owner as u32);
-            if mass || breaks {
+            // A prisoner nobody can see (carried, unloaded) cannot walk out.
+            if (mass || breaks) && w.colonist_pos(id).is_some() {
                 self.colonists[i].prisoner = Some(p);
                 self.begin_escape(w, id, seed, now, cells);
                 continue;
@@ -829,7 +830,7 @@ impl Camp {
     }
 
     /// Cots a prisoner holds, a carrier is bringing someone to, or a transit is bound for (ignoring `except`'s).
-    fn held_cots(&self, except: Option<ColonistId>) -> Vec<Pos> {
+    pub(crate) fn held_cots(&self, except: Option<ColonistId>) -> Vec<Pos> {
         let mut held: Vec<Pos> = self.colonists.iter().filter_map(|c| c.prisoner.as_ref().map(|p| p.cot)).collect();
         held.extend(self.colonists.iter().filter(|c| Some(c.id) != except).filter_map(|c| match &c.duty {
             Some(Duty::Carry { cot, .. }) => Some(*cot),
@@ -1177,22 +1178,31 @@ impl Camp {
             };
             return Arrest::Failed { berserk };
         }
-        self.abort(ti);
-        let seed = uuid as u64 ^ (uuid >> 64) as u64;
-        let Some(cap) = prison::capture_of(seed, target.0 as u64, Kind::Innocent, None, true, false, Some(cot)) else { return Self::no_cell() };
-        let mut p = cap.prisoner;
-        p.was_colonist = true;
-        self.colonists[ti].prisoner = Some(p);
-        self.colonists[ti].status = line!("status.foundry_settlements.prisoner", "Prisoner");
-        self.mark_guilty(target, uuid, now);
+        if !self.imprison(ti, cot, now) {
+            return Self::no_cell();
+        }
         if let Some(door) = cells.iter().find(|c| c.cot == cot).and_then(|c| c.door) {
             w.set_door(door, true);
             w.set_door([door[0], door[1] + 1, door[2]], true);
             self.rt.jail.admit.insert(target, door);
         }
         w.walk_to(target, cot, 1.0);
-        self.thought_all(&TRAVELER_ARRESTED, now);
         Arrest::Jailed(target)
+    }
+
+    /// The camp's own colonist `i` becomes the prisoner of `cot`.
+    pub(crate) fn imprison(&mut self, i: usize, cot: Pos, now: u64) -> bool {
+        let (id, uuid) = (self.colonists[i].id, self.colonists[i].uuid);
+        self.abort(i);
+        let seed = uuid as u64 ^ (uuid >> 64) as u64;
+        let Some(cap) = prison::capture_of(seed, id.0 as u64, Kind::Innocent, None, true, false, Some(cot)) else { return false };
+        let mut p = cap.prisoner;
+        p.was_colonist = true;
+        self.colonists[i].prisoner = Some(p);
+        self.colonists[i].status = line!("status.foundry_settlements.prisoner", "Prisoner");
+        self.mark_guilty(id, uuid, now);
+        self.thought_all(&TRAVELER_ARRESTED, now);
+        true
     }
 
     /// A target that fought an earlier arrest off within the last day is guilty now.

@@ -24,6 +24,8 @@
 //! carries each human corpse (colonists first) to a free spot and lays a named gravestone
 //! ([`NAMED_GRAVE`]) there. Without an Undertaker or a free spot the haulers use the grave blocks as above.
 //!
+//! A player may carry one with Carry On ([`Corpse::held_by`], rules in `carried.rs`).
+//!
 //! Gear: what the dead wore and held stays on the corpse ([`Corpse::apparel`], [`Corpse::gear`]).
 //! [`Camp::strip_body`] takes it off onto the ground for the haulers; as in the colony sim, apparel (garments
 //! and armour) is tainted, held tools and weapons are not. A burial buries what is still on the body.
@@ -157,6 +159,9 @@ pub struct Corpse {
     pub risen: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub person: Option<u32>,
+    /// The player who has it in their arms (Carry On); it stays so across a save.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub held_by: Option<u128>,
 }
 
 /// The rot value at which the remains are gone.
@@ -257,15 +262,11 @@ impl Camp {
         let pos = if at == [0, 0, 0] { self.center } else { at };
         self.next_corpse += 1;
         let id = self.next_corpse;
-        self.corpses.push(Corpse { id, name, origin, human, faction, died: now, pos, rot: 0.0, placed: false, last: now, apparel: Vec::new(), gear: Vec::new(), gear_key: 0, risen: false, person: None });
+        self.corpses.push(Corpse { id, name, origin, human, faction, died: now, pos, rot: 0.0, placed: false, last: now, apparel: Vec::new(), gear: Vec::new(), gear_key: 0, risen: false, person: None, held_by: None });
         while self.corpses.len() > MAX_CORPSES {
-            // Dessicated remains first, then a stranger's, then the oldest.
-            let drop = self
-                .corpses
-                .iter()
-                .position(|c| c.stage() == Stage::Dessicated)
-                .or_else(|| self.corpses.iter().position(|c| c.origin != Origin::Colonist))
-                .unwrap_or(0);
+            // Dessicated remains first, then a stranger's, then the oldest; never one in a player's arms.
+            let first = |f: fn(&Corpse) -> bool| self.corpses.iter().position(|c| c.held_by.is_none() && f(c));
+            let Some(drop) = first(|c| c.stage() == Stage::Dessicated).or_else(|| first(|c| c.origin != Origin::Colonist)).or_else(|| first(|_| true)) else { break };
             let gone = self.corpses.remove(drop);
             self.rt.removals.push(gone);
         }
@@ -290,7 +291,7 @@ impl Camp {
     /// haulers; the garments wait in limbo until their items are in a stockpile. The pieces taken off.
     pub fn strip_body(&mut self, corpse: u32, w: &mut dyn World) -> Result<usize, super::Reason> {
         let Some(k) = self.corpses.iter().position(|c| c.id == corpse) else { return Err(super::Reason::Refused("no corpse".into())) };
-        if self.rt.carried_corpse.contains_key(&corpse) {
+        if self.corpse_aloft(&self.corpses[k]) {
             return Err(super::Reason::Refused("carried by someone".into()));
         }
         let c = &self.corpses[k];
@@ -311,9 +312,14 @@ impl Camp {
     pub fn strippable_near(&self, at: Pos, radius: u32) -> Option<u32> {
         self.corpses
             .iter()
-            .filter(|c| c.dressed() && !self.rt.carried_corpse.contains_key(&c.id) && super::manhattan(c.pos, at) <= radius)
+            .filter(|c| c.dressed() && !self.corpse_aloft(c) && super::manhattan(c.pos, at) <= radius)
             .min_by_key(|c| super::manhattan(c.pos, at))
             .map(|c| c.id)
+    }
+
+    /// Off the ground: a colonist or a player has it.
+    pub(crate) fn corpse_aloft(&self, c: &Corpse) -> bool {
+        c.held_by.is_some() || self.rt.carried_corpse.contains_key(&c.id)
     }
 
     /// A human raider or traveller died at `at` (the raid system's death seam): leaves a corpse.
@@ -329,6 +335,18 @@ impl Camp {
     /// Lays the blocks of corpses that have none, re-lays ones the world lost, takes away the blocks of
     /// removed records. Cheap: it only walks the corpses that need work.
     pub(crate) fn corpse_pass(&mut self, w: &mut dyn World) {
+        // A pickup that left the block standing never happened.
+        for id in std::mem::take(&mut self.rt.corpse_lifted) {
+            if let Some(c) = self.corpses.iter_mut().find(|c| c.id == id && c.held_by.is_some()) {
+                if w.block(c.pos).id() == Some(BLOCK) {
+                    c.held_by = None;
+                    c.placed = true;
+                }
+            }
+        }
+        for (id, clicked) in std::mem::take(&mut self.rt.corpse_delivered) {
+            self.bury_delivered(w, id, clicked);
+        }
         for mut gone in std::mem::take(&mut self.rt.removals) {
             if gone.placed && w.block(gone.pos).id() == Some(BLOCK) {
                 let _ = w.clear_block(gone.pos, BLOCK);
@@ -343,11 +361,10 @@ impl Camp {
                 }
             }
         }
-        let carried: Vec<u32> = self.rt.carried_corpse.keys().copied().collect();
         let mut laid = 0;
         for k in 0..self.corpses.len() {
             let c = &self.corpses[k];
-            if c.placed || carried.contains(&c.id) || laid >= LAY_PER_TICK {
+            if c.placed || self.corpse_aloft(c) || laid >= LAY_PER_TICK {
                 continue;
             }
             laid += 1;
@@ -371,7 +388,7 @@ impl Camp {
             let rate = perish::rate(self.temp_at(w, pos).unwrap_or(15.0));
             self.corpses[k].advance(rate, dt);
         }
-        let (kept, gone): (Vec<Corpse>, Vec<Corpse>) = std::mem::take(&mut self.corpses).into_iter().partition(|c| !c.gone());
+        let (kept, gone): (Vec<Corpse>, Vec<Corpse>) = std::mem::take(&mut self.corpses).into_iter().partition(|c| !c.gone() || c.held_by.is_some());
         self.corpses = kept;
         self.rt.removals.extend(gone);
         // The world may have lost a block (a player broke it, a chunk edit): lay it again.
@@ -553,6 +570,9 @@ impl Camp {
     /// grave there or sets it down at the dump.
     pub(crate) fn haul_corpse(&mut self, carrier: ColonistId, w: &mut dyn World, corpse: u32, to: Pos, grave: bool, now: u64) -> Result<bool, super::Reason> {
         let Some(k) = self.corpses.iter().position(|c| c.id == corpse) else { return Ok(true) };
+        if self.corpses[k].held_by.is_some() {
+            return Err(super::Reason::Refused("carried by a player".into()));
+        }
         match self.rt.carried_corpse.get(&corpse).copied() {
             None => {
                 if self.corpses[k].placed {
@@ -568,21 +588,8 @@ impl Camp {
             Some(_) => {
                 self.rt.carried_corpse.remove(&corpse);
                 // A graveyard spot takes a named gravestone; a grave block holds one body.
-                let named = self.spot_at(to).filter(|_| grave);
-                if let Some((_, facing)) = named {
-                    w.lay_grave(to, facing, &self.corpses[k].name, self.corpses[k].died / DAY)?;
-                }
-                if grave && (named.is_some() || !self.burials.iter().any(|b| b.grave == to)) {
-                    let c = self.corpses.remove(k);
-                    // What is still on the body is buried with it.
-                    if c.gear_key != 0 {
-                        w.discard_gear(c.gear_key);
-                    }
-                    if let Some(m) = self.memorials.iter_mut().find(|m| m.name == c.name && m.died == c.died) {
-                        m.buried = Some(to);
-                    }
-                    self.rt.jail.notes.push(line!("message.foundry_settlements.buried", "%s was laid to rest.", c.name.clone()));
-                    self.burials.push(Burial { name: c.name, grave: to, died: c.died, buried: now, hut: named.map(|n| n.0) });
+                if grave && (self.spot_at(to).is_some() || !self.burials.iter().any(|b| b.grave == to)) {
+                    self.lay_to_rest(w, k, to, now)?;
                 } else {
                     // A dump cell, or the grave was taken meanwhile: it is set down here.
                     self.corpses[k].pos = to;
@@ -590,6 +597,52 @@ impl Camp {
                 }
                 Ok(true)
             }
+        }
+    }
+
+    /// Buries record `k` at `to`: a graveyard spot gets its named gravestone, a grave block takes it as it stands.
+    fn lay_to_rest(&mut self, w: &mut dyn World, k: usize, to: Pos, now: u64) -> Result<(), super::Reason> {
+        let named = self.spot_at(to);
+        if let Some((_, facing)) = named {
+            w.lay_grave(to, facing, &self.corpses[k].name, self.corpses[k].died / DAY)?;
+        }
+        let c = self.corpses.remove(k);
+        // What is still on the body is buried with it.
+        if c.gear_key != 0 {
+            w.discard_gear(c.gear_key);
+        }
+        if let Some(m) = self.memorials.iter_mut().find(|m| m.name == c.name && m.died == c.died) {
+            m.buried = Some(to);
+        }
+        self.rt.jail.notes.push(line!("message.foundry_settlements.buried", "%s was laid to rest.", c.name.clone()));
+        self.burials.push(Burial { name: c.name, grave: to, died: c.died, buried: now, hut: named.map(|n| n.0) });
+        Ok(())
+    }
+
+    /// A player set the body down on `clicked`: on a free grave block, or in or on a graveyard hut, it is buried.
+    fn bury_delivered(&mut self, w: &mut dyn World, corpse: u32, clicked: Pos) {
+        let Some(k) = self.corpses.iter().position(|c| c.id == corpse && c.placed && !self.corpse_aloft(c)) else { return };
+        let at = self.corpses[k].pos;
+        let free_grave = w.block(clicked).id() == Some(GRAVE) && !self.burials.iter().any(|b| b.grave == clicked);
+        let to = if free_grave {
+            clicked
+        } else {
+            let hut = self
+                .workplaces
+                .iter()
+                .filter(|p| p.building_id() == "graveyard")
+                .find(|p| [at, clicked].iter().any(|q| self.building_at(*q) == Some(p.origin)));
+            let Some(spots) = hut.and_then(|p| self.grave_spots.get(&p.id)) else { return };
+            let Some((spot, _)) = spots.iter().find(|(p, _)| *p == at || w.block(*p) == BlockView::Air) else {
+                let name = self.corpses[k].name.clone();
+                self.rt.jail.notes.push(line!("message.foundry_settlements.graveyard_full", "The graveyard has no free grave for %s.", name));
+                return;
+            };
+            *spot
+        };
+        let now = w.time();
+        if self.lay_to_rest(w, k, to, now).is_ok() && at != to && w.block(at).id() == Some(BLOCK) {
+            let _ = w.clear_block(at, BLOCK);
         }
     }
 

@@ -31,6 +31,7 @@ struct Mock {
     tainted_held: HashMap<(ColonistId, String), u32>,
     health: HashMap<ColonistId, (f32, f32)>,
     creatures: Vec<Creature>,
+    guests: HashMap<u128, Vec3>,
     hp: HashMap<u64, u32>,
     fed: Vec<u64>,
     /// Blocks broken, in order.
@@ -111,6 +112,8 @@ struct Mock {
     full: Vec<Pos>,
     /// Colonists walk like villagers (see `walk_like_a_villager`) instead of straight through blocks.
     solid_walk: bool,
+    /// `kill` fails for a colonist with no position, as the game does with no entity.
+    kill_needs_entity: bool,
     /// The PC's walking: ticks per block (0: 4), and the ticks a new walk target takes to get going
     /// (the villager brain's path search), with when each target was set.
     pace: u64,
@@ -301,6 +304,9 @@ impl World for Mock {
         let view = if block == "minecraft:air" { BlockView::Air } else { BlockView::Block { id: block.to_owned(), mature: false } };
         self.blocks.insert(pos, view);
         true
+    }
+    fn guest_pos(&self, uuid: u128) -> Option<Vec3> {
+        self.guests.get(&uuid).copied()
     }
     fn time(&self) -> u64 {
         self.time
@@ -614,6 +620,9 @@ impl World for Mock {
         true
     }
     fn kill(&mut self, c: ColonistId, cause: &Line) -> Result<(), Reason> {
+        if self.kill_needs_entity && !self.pos.contains_key(&c) {
+            return Err(Reason::Unloaded);
+        }
         self.killed.push((c, cause.to_english()));
         Ok(())
     }
@@ -3536,6 +3545,7 @@ mod decor_tests;
 mod downed_fate_tests;
 mod downed_camp_tests;
 mod crawl_tests;
+mod carried_tests;
 mod bed_feeding_tests;
 
 mod fishing_tests;

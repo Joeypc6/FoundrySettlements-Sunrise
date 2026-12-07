@@ -1,0 +1,233 @@
+//! Carry On (optional): players carry colonists, prisoners, downed strangers and corpses. The listeners only decide, wake and queue; the
+//! camp rules are `core/carried.rs` and run on the level tick.
+#![cfg_attr(not(feature = "carryon"), allow(dead_code))]
+
+use super::state::State;
+use crate::core::carried::{self, MayCarry, SetDown, animal, animal_allowed, may_carry, may_carry_corpse};
+use crate::core::part_spoil::HeldPart;
+use crate::core::{Line, Pos, Vec3};
+use mod_api::ItemStack;
+#[cfg(feature = "carryon")]
+use mod_api::*;
+
+/// Ticks between two refusal messages to one player.
+const SAY_EVERY: u64 = 40;
+
+/// What the pickup event is told; a refusal without a line says nothing.
+pub(crate) enum Pickup {
+    /// Past Carry On's mob lists and toggles, not merely un-cancelled.
+    Allow,
+    Refuse(Option<Line>),
+}
+
+/// A busy state refuses without a message.
+pub(crate) fn ask(player: u128, uuid: u128, bypass: bool) -> Pickup {
+    super::state::try_with_state(|s| decide(may_carry(&s.camps, &s.rules.carry, player, uuid, bypass))).unwrap_or(Pickup::Refuse(None))
+}
+
+fn decide(verdict: MayCarry) -> Pickup {
+    let line = match verdict {
+        MayCarry::Yes => return Pickup::Allow,
+        MayCarry::NotYours => crate::line!("message.foundry_settlements.carry_not_yours", "You may not carry the people of this colony."),
+        MayCarry::NotDowned => crate::line!("message.foundry_settlements.carry_not_downed", "Only someone who is down or bedridden can be carried."),
+        MayCarry::NotCarryable => crate::line!("message.foundry_settlements.carry_not_carryable", "Travellers and traders will not be carried."),
+        MayCarry::Untracked => crate::line!("message.foundry_settlements.carry_untracked", "This body cannot be carried right now."),
+        MayCarry::SwitchedOff(key) => crate::line!("message.foundry_settlements.carry_off", "Carrying them is switched off (%s).", key),
+    };
+    Pickup::Refuse(Some(line))
+}
+
+/// A corpse the camps cannot follow is refused, or it would be laid a second time.
+pub(crate) fn ask_corpse(player: u128, dimension: &str, pos: Pos, bypass: bool) -> Pickup {
+    if dimension != super::DIMENSION {
+        return decide(MayCarry::Untracked);
+    }
+    super::state::try_with_state(|s| decide(may_carry_corpse(&s.camps, &s.rules.carry, player, pos, bypass))).unwrap_or(Pickup::Refuse(None))
+}
+
+pub(crate) fn corpse_picked_up(state: &mut State, player: u128, pos: Pos) {
+    state.dirty |= carried::corpse_picked_up(&mut state.camps, player, pos);
+}
+
+/// False when the player held no body of any camp.
+pub(crate) fn corpse_released(state: &mut State, player: u128, to: SetDown, at: Pos) -> bool {
+    let released = state.camps.iter_mut().any(|c| c.corpse_released(player, to, at));
+    state.dirty |= released;
+    released
+}
+
+/// An animal is only ever allowed here: otherwise Carry On's own animal rules decide.
+fn allows_animal(uuid: u128) -> bool {
+    super::state::try_with_state(|s| animal_allowed(&s.rules.carry, animal(&s.camps, uuid))).unwrap_or(false)
+}
+
+pub(crate) fn picked_up(state: &mut State, uuid: u128) {
+    for camp in &mut state.camps {
+        if let Some(id) = camp.by_uuid(uuid) {
+            camp.player_picked_up(id);
+            state.dirty = true;
+        } else if camp.guest_picked_up(uuid) {
+            state.dirty = true;
+        }
+    }
+}
+
+/// What the camp kept for a thrown-away colonist, which now has no owner.
+pub(crate) struct Spill {
+    pub stacks: Vec<ItemStack>,
+    pub part: Option<HeldPart>,
+}
+
+/// Hands the release to the colonist's camp. `Some` when it was thrown away.
+pub(crate) fn released(state: &mut State, uuid: u128, to: SetDown, at: Vec3, now: u64) -> Option<Spill> {
+    let block = [at[0].floor() as i32, at[1].floor() as i32, at[2].floor() as i32];
+    if state.camps.iter_mut().any(|c| c.guest_set_down(uuid, to)) {
+        state.dirty = true;
+        return None;
+    }
+    let (camp, id) = state.camps.iter_mut().find_map(|c| c.by_uuid(uuid).map(|id| (c, id)))?;
+    let part = camp.colonists.iter().find(|c| c.id == id).and_then(|c| c.hand.clone());
+    camp.player_set_down(id, to, block, now);
+    state.dirty = true;
+    (to == SetDown::Discarded).then(|| Spill { stacks: state.cargo.remove(&uuid).map(|c| c.stacks).unwrap_or_default(), part })
+}
+
+#[cfg(feature = "carryon")]
+static SAID: std::sync::Mutex<Vec<(u128, u64)>> = std::sync::Mutex::new(Vec::new());
+
+#[cfg(feature = "carryon")]
+fn may_say(player: u128, now: u64) -> bool {
+    let mut said = SAID.lock().unwrap_or_else(|e| e.into_inner());
+    said.retain(|(_, t)| now >= *t && now < *t + SAY_EVERY);
+    if said.iter().any(|(p, _)| *p == player) {
+        return false;
+    }
+    said.push((player, now));
+    true
+}
+
+#[cfg(feature = "carryon")]
+fn pickup(_: &crate::Mod, host: &mut dyn ServerHost, event: &mut carryon::api::EntityPickupEvent) -> Flow {
+    if event.kind != super::COLONIST {
+        event.allow |= event.entity.uuid(host).is_some_and(allows_animal);
+        return Flow::Continue;
+    }
+    let bypass = super::townhall::op_bypass(&*host, event.player);
+    let answer = match event.entity.uuid(host) {
+        Some(uuid) => ask(event.player, uuid, bypass),
+        None => Pickup::Refuse(None),
+    };
+    match answer {
+        Pickup::Allow => {
+            event.allow = true;
+            Flow::Continue
+        }
+        Pickup::Refuse(line) => {
+            let now = event.entity.level(&*host).and_then(|l| l.game_time(&*host)).unwrap_or(0).max(0) as u64;
+            refuse(host, event.player, line, now)
+        }
+    }
+}
+
+#[cfg(feature = "carryon")]
+fn refuse(host: &mut dyn ServerHost, player: u128, line: Option<Line>, now: u64) -> Flow {
+    if let Some(line) = line.filter(|_| may_say(player, now)) {
+        if let Some(player) = host.player(player) {
+            let _ = player.tell(host, super::lang::text(&line));
+        }
+    }
+    Flow::Cancel
+}
+
+#[cfg(feature = "carryon")]
+fn block_pickup(_: &crate::Mod, host: &mut dyn ServerHost, event: &mut carryon::api::BlockPickupEvent) -> Flow {
+    if event.block != crate::core::corpses::BLOCK {
+        return Flow::Continue;
+    }
+    let bypass = super::townhall::op_bypass(&*host, event.player);
+    match ask_corpse(event.player, &event.dimension, event.pos, bypass) {
+        Pickup::Allow => {
+            event.allow = true;
+            Flow::Continue
+        }
+        Pickup::Refuse(line) => {
+            let now = host.level(&event.dimension).and_then(|l| l.game_time(&*host)).unwrap_or(0).max(0) as u64;
+            refuse(host, event.player, line, now)
+        }
+    }
+}
+
+#[cfg(feature = "carryon")]
+fn block_capture(_: &crate::Mod, _: &mut dyn ServerHost, event: &mut carryon::api::BlockCaptureEvent) {
+    if event.block == crate::core::corpses::BLOCK {
+        super::state::defer(super::state::Deferred::CorpseCapture { player: event.player, pos: event.pos });
+    }
+}
+
+#[cfg(feature = "carryon")]
+fn block_release(_: &crate::Mod, _: &mut dyn ServerHost, event: &mut carryon::api::BlockReleasedEvent) {
+    if event.block != crate::core::corpses::BLOCK {
+        return;
+    }
+    let to = set_down_of(event.release, &event.dimension);
+    super::state::defer(super::state::Deferred::CorpseRelease { player: event.player, to, dimension: event.dimension.clone(), at: event.pos });
+}
+
+#[cfg(feature = "carryon")]
+fn set_down_of(release: carryon::api::Release, dimension: &str) -> SetDown {
+    use carryon::api::Release;
+    match release {
+        Release::Discarded => SetDown::Discarded,
+        _ if dimension != super::DIMENSION => SetDown::OtherDimension,
+        Release::Placed { clicked, .. } => SetDown::Bed(clicked),
+        _ => SetDown::Elsewhere,
+    }
+}
+
+#[cfg(feature = "carryon")]
+fn capture(_: &crate::Mod, host: &mut dyn ServerHost, event: &mut carryon::api::EntityCaptureEvent) {
+    if event.kind != super::COLONIST {
+        return;
+    }
+    // Before the data is saved, or it keeps the sleeping position and the bed stays occupied.
+    if let Some(living) = host.living(event.entity) {
+        let _ = living.stop_sleeping(host);
+    }
+    if let Some(uuid) = event.entity.uuid(host) {
+        super::state::defer(super::state::Deferred::CarryCapture { uuid });
+    }
+}
+
+#[cfg(feature = "carryon")]
+fn release(_: &crate::Mod, _: &mut dyn ServerHost, event: &mut carryon::api::EntityReleasedEvent) {
+    let Some(uuid) = event.uuid.filter(|_| event.kind == super::COLONIST) else { return };
+    // Protection is by entity id and this entity is new: cover a colonist until the tick.
+    let colonist = super::state::try_with_state(|s| s.camps.iter().any(|c| c.by_uuid(uuid).is_some())).unwrap_or(true);
+    if let Some(e) = event.entity.filter(|_| colonist) {
+        super::set_protected(e.id() as i32, true);
+    }
+    let to = set_down_of(event.release, &event.dimension);
+    super::state::defer(super::state::Deferred::CarryRelease { uuid, to, dimension: event.dimension.clone(), at: event.pos });
+}
+
+#[cfg(feature = "carryon")]
+pub fn register(r: &mut dyn Registrar) {
+    let results = [
+        r.add_listener(0, pickup),
+        r.add_listener(0, capture),
+        r.add_listener(0, release),
+        r.add_listener(0, block_pickup),
+        r.add_listener(0, block_capture),
+        r.add_listener(0, block_release),
+    ];
+    for e in results.into_iter().filter_map(Result::err) {
+        log::error!("Foundry Settlements: a Carry On listener was refused: {e}");
+    }
+}
+
+#[cfg(not(feature = "carryon"))]
+pub fn register(_r: &mut dyn mod_api::Registrar) {}
+
+#[cfg(test)]
+#[path = "carryon_tests.rs"]
+mod tests;

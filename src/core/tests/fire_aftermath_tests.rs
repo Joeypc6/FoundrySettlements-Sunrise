@@ -331,7 +331,7 @@ fn a_burnt_bed_frees_its_claim_and_leaves_the_neighbour_alone() {
 fn a_burnt_corpse_is_gone() {
     let mut camp = camp();
     let mut land = Land::standing(AT, corpses::BLOCK);
-    camp.corpses.push(Corpse { id: 1, name: "Cy".into(), origin: Origin::Colonist, human: true, faction: None, died: 0, pos: AT, rot: 0.0, placed: true, last: 0, apparel: Vec::new(), gear: Vec::new(), gear_key: 0, risen: false, person: None });
+    camp.corpses.push(Corpse { id: 1, name: "Cy".into(), origin: Origin::Colonist, human: true, faction: None, died: 0, pos: AT, rot: 0.0, placed: true, last: 0, apparel: Vec::new(), gear: Vec::new(), gear_key: 0, risen: false, person: None, held_by: None });
     camp.burn_out(&mut land, AT, corpses::BLOCK);
     assert!(camp.corpses.is_empty());
     assert!(camp.rt.removals.iter().all(|c| !c.placed), "no block is cleared where ash may lie");
