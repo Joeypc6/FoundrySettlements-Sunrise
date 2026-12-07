@@ -358,11 +358,19 @@ impl super::camp::Camp {
     /// The temperature at `pos`: its room's, else the outdoor one (`None` where the world has no climate).
     /// Debug: the temperature a test forced for colonist `id` standing at `pos` (the colonist's own override wins
     /// over an area's); expired overrides are skipped (and dropped at the next set).
-    pub fn forced_temp(&self, id: ColonistId, pos: Pos, now: u64) -> Option<f32> {
-        let live = |o: &&TempOverride| o.until.is_none_or(|t| now < t);
+    pub fn forced_area_temp(&self, pos: Pos, now: u64) -> Option<f32> {
         let near = |a: Pos| (a[0] - pos[0]).abs() <= OVERRIDE_RADIUS && (a[1] - pos[1]).abs() <= OVERRIDE_RADIUS && (a[2] - pos[2]).abs() <= OVERRIDE_RADIUS;
-        let overrides = self.rt.temp_override.iter().filter(live);
-        overrides.clone().find(|o| o.who == TempWho::Colonist(id)).or_else(|| overrides.into_iter().find(|o| matches!(o.who, TempWho::Area(a) if near(a)))).map(|o| o.c)
+        self.rt.temp_override.iter().filter(|o| o.until.is_none_or(|t| now < t)).find(|o| matches!(o.who, TempWho::Area(a) if near(a))).map(|o| o.c)
+    }
+
+    pub fn forced_temp(&self, id: ColonistId, pos: Pos, now: u64) -> Option<f32> {
+        self.rt
+            .temp_override
+            .iter()
+            .filter(|o| o.until.is_none_or(|t| now < t))
+            .find(|o| o.who == TempWho::Colonist(id))
+            .map(|o| o.c)
+            .or_else(|| self.forced_area_temp(pos, now))
     }
 
     /// Debug: forces the temperature (see [`TempOverride`]) for `seconds` of game time (None: until cleared).
@@ -377,6 +385,9 @@ impl super::camp::Camp {
     }
 
     pub fn temp_at(&self, w: &dyn super::World, pos: Pos) -> Option<f32> {
+        if let Some(t) = self.forced_area_temp(pos, w.time()) {
+            return Some(t);
+        }
         if let Some(t) = self.rt.rooms.room_at(pos).and_then(|r| r.t_c) {
             return Some(t);
         }

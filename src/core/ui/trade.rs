@@ -8,8 +8,22 @@ use super::view::{Body, Txt};
 use crate::core::events::{self, Role};
 use crate::core::modules::item_name;
 use crate::core::screens::{Click, Screen};
-use crate::core::traders::{Act, BUY_MULT, EMERALD, SELL_MULT, buy_price, sell_lot, sell_price, social_mult, value};
+use crate::core::traders::{Act, BUY_MULT, EMERALD, SELL_MULT, buy_price, parse_book_move, sell_lot, sell_price, social_mult, value};
 use crate::line;
+
+/// Visitor rows shown per page so converted trading halls never hit the sheet row cap.
+pub const GUESTS_PER_PAGE: usize = 20;
+
+fn roman(level: u32) -> &'static str {
+    match level {
+        1 => "I",
+        2 => "II",
+        3 => "III",
+        4 => "IV",
+        5 => "V",
+        _ => "I",
+    }
+}
 
 fn button(label: &str, tip: Option<Txt>, right: bool, enabled: bool) -> RowButton {
     RowButton { label: Txt::key(label), tip, right, enabled, marked: false }
@@ -69,10 +83,14 @@ pub(super) fn page(mut b: Rows) -> Sheet {
                 } else {
                     None
                 };
+                let (icon, title) = match parse_book_move(&o.item) {
+                    Some((id, ench, lvl)) => (id, lit(format!("{} ({} {})", item_name(id), crate::core::short(ench).replace('_', " "), roman(lvl)))),
+                    None => (o.item.as_str(), lit(item_name(&o.item))),
+                };
                 offer(
                     &mut b,
-                    &o.item,
-                    lit(item_name(&o.item)),
+                    icon,
+                    title,
                     Txt::from(line!("screen.foundry_settlements.trade_buy_lore", "Buy %s for %s emeralds", o.lot, price)),
                     Txt::from(line!("screen.foundry_settlements.trade_left", "%s lots left", o.left)),
                     vec![button("ui.foundry_settlements.trade_buy", tip, false, trading && o.left > 0)],
@@ -100,23 +118,55 @@ pub(super) fn page(mut b: Rows) -> Sheet {
             Txt::from(line!("screen.foundry_settlements.trade_nobody", "No trader is here"))
         }
     };
-    let hirelings: Vec<_> = camp.trade.guests.iter().filter(|g| matches!(g.role, Role::Hireable { .. })).collect();
+    let hirelings: Vec<_> = camp.trade.guests.iter().filter(|g| g.role.hire_fee().is_some()).collect();
     if !hirelings.is_empty() {
         b.push(Row::Header(Txt::key("ui.foundry_settlements.trade_workers")));
     }
-    for g in hirelings {
-        let Role::Hireable { skill, level, fee, .. } = &g.role else { continue };
-        let free = events::stay_done(g, camp.rt.trade.last.unwrap_or(0));
-        let cost = if free { line!("screen.foundry_settlements.trade_hire_free", "Free: stayed long enough") } else { line!("screen.foundry_settlements.trade_hire_fee", "Fee: %s emeralds", *fee) };
-        let lore = line!("screen.foundry_settlements.trade_hire_lore", "Level %s %s", *level, skill.title_line());
+    let pages = hirelings.len().div_ceil(GUESTS_PER_PAGE).max(1);
+    let page = camp.rt.trade.guest_page.min(pages - 1);
+    let start = page * GUESTS_PER_PAGE;
+    let end = (start + GUESTS_PER_PAGE).min(hirelings.len());
+    for g in &hirelings[start..end] {
+        let (title, sub) = match &g.role {
+            Role::Hireable { skill, level, fee, .. } => {
+                let free = events::stay_done(g, camp.rt.trade.last.unwrap_or(0));
+                let cost = if free { line!("screen.foundry_settlements.trade_hire_free", "Free: stayed long enough") } else { line!("screen.foundry_settlements.trade_hire_fee", "Fee: %s emeralds", *fee) };
+                let lore = line!("screen.foundry_settlements.trade_hire_lore", "Level %s %s", *level, skill.title_line());
+                (lit(g.name.clone()), Txt::Template { en: "%s - %s".into(), args: vec![Txt::from(lore), Txt::from(cost)] })
+            }
+            Role::Settler { skill, level } => {
+                let title = Txt::from(line!("gui.foundry_settlements.trade.settler", "Settler: %s %s", g.name.clone(), skill.title_line()));
+                let lore = line!("screen.foundry_settlements.trade_hire_lore", "Level %s %s", *level, skill.title_line());
+                let cost = line!("screen.foundry_settlements.trade_hire_fee", "Fee: %s emeralds", 0u32);
+                (title, Txt::Template { en: "%s - %s".into(), args: vec![Txt::from(lore), Txt::from(cost)] })
+            }
+            Role::Cured => {
+                let title = Txt::from(line!("gui.foundry_settlements.trade.cured", "Cured: %s", g.name.clone()));
+                let cost = Txt::from(line!("screen.foundry_settlements.trade_hire_fee", "Fee: %s emeralds", 0u32));
+                (title, cost)
+            }
+            _ => continue,
+        };
         offer(
             &mut b,
             "minecraft:name_tag",
-            lit(g.name.clone()),
-            Txt::Template { en: "%s - %s".into(), args: vec![Txt::from(lore), Txt::from(cost)] },
+            title,
+            sub,
             lit(""),
             vec![button("ui.foundry_settlements.trade_hire_short", None, false, true)],
             Click::Trade(Act::Hire(g.uuid)),
+        );
+    }
+    if pages > 1 {
+        let prev = page.saturating_sub(1);
+        let next = (page + 1).min(pages - 1);
+        b.act(
+            Row::Button { lead: Some(lit(format!("{}/{}", page + 1, pages))), label: lit("<"), tip: None, enabled: page > 0, marked: false },
+            if page > 0 { Click::Trade(Act::GuestPage(prev)) } else { Click::Nothing },
+        );
+        b.act(
+            Row::Button { lead: None, label: lit(">"), tip: None, enabled: page + 1 < pages, marked: false },
+            if page + 1 < pages { Click::Trade(Act::GuestPage(next)) } else { Click::Nothing },
         );
     }
     b.push(Row::Header(Txt::key("ui.foundry_settlements.trade_sell_header")));

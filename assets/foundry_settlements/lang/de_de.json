@@ -2091,6 +2091,10 @@
   "message.foundry_settlements.animal_corpse": "Kadaver: %s",
   "message.foundry_settlements.animal_tamed": "Du hast %s gezähmt.",
   "message.foundry_settlements.animal_tame_failed": "%s ließ sich nicht zähmen.",
+  "message.foundry_settlements.animal_tame_untameable": "Diese Kreatur lässt sich nicht zähmen.",
+  "message.foundry_settlements.animal_tame_cooldown": "%s lässt sich noch nicht wieder zähmen.",
+  "message.foundry_settlements.animal_tame_needs_downed": "%s lässt sich nur bewusstlos zähmen.",
+  "message.foundry_settlements.animal_tame_hostile_locked": "Feindliche Kreaturen können noch nicht gezähmt werden.",
   "message.foundry_settlements.animal_revenge": "%s geht auf dich los!",
   "message.foundry_settlements.animal_not_yours": "Das ist nicht dein Tier.",
   "message.foundry_settlements.animal_no_carry": "Es lässt sich nicht tragen.",
@@ -2099,6 +2103,7 @@
   "message.foundry_settlements.animal_failed": "Das hat nicht geklappt.",
   "message.foundry_settlements.animal_bad_value": "Unbekannter Wert: %s",
   "message.foundry_settlements.animal_mob_rule": "Regel für %s: %s",
+  "message.foundry_settlements.animal_mob_refused": "%s kann nicht über Mob-Regeln geändert werden.",
   "screen.foundry_settlements.animals_open": "Öffnen",
   "screen.foundry_settlements.animals_forget": "Vergessen",
   "screen.foundry_settlements.animals_give": "Der Kolonie geben",
@@ -2171,5 +2176,6 @@
   "guide.foundry_settlements.filth.0": "Erdschmutz, Sand, Blut, Erbrochenes, Asche, Schutt und anderer Schmutz sammeln sich bis zu fünf Schichten dick auf Kolonieböden an.",
   "guide.foundry_settlements.filth.1": "Schmutzige Räume senken Schönheit und Stimmung, erhöhen das Risiko für Lebensmittelvergiftungen und Wundinfektionen, und Schutt bremst beim Gehen.",
   "guide.foundry_settlements.filth.2": "Siedler mit der Priorität Reinigen säubern zuerst Krankenstationen, Küchen, Speisesäle und Schlafzimmer, danach weitere Räume und Höfe.",
-  "guide.foundry_settlements.filth.3": "Schmutz im Freien verwittert langsam und Regen wäscht Blut, Erde und Erbrochenes fort, während Schmutz in Räumen bleibt, bis er entfernt wird."
+  "guide.foundry_settlements.filth.3": "Schmutz im Freien verwittert langsam und Regen wäscht Blut, Erde und Erbrochenes fort, während Schmutz in Räumen bleibt, bis er entfernt wird.",
+  "block.foundry_settlements.sterile_tile": "Sterile Fliese"
 }

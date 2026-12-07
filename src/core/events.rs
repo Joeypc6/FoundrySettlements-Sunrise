@@ -402,7 +402,11 @@ impl Camp {
             drop_guest(self, w, g.uuid);
             return None;
         }
+        let never_leaves = matches!(g.role, Role::Settler { .. } | Role::Cured);
         let Some(pos) = w.guest_pos(g.uuid) else {
+            if never_leaves {
+                return Some(g);
+            }
             g.missing += 1;
             if g.missing >= 60 {
                 drop_guest(self, w, g.uuid);
@@ -411,7 +415,7 @@ impl Camp {
             return Some(g);
         };
         g.missing = 0;
-        if g.leaving {
+        if g.leaving && !never_leaves {
             if dist2(pos, g.edge) < 25.0 || now > g.leaves + 8_000 {
                 drop_guest(self, w, g.uuid);
                 return None;
@@ -460,7 +464,7 @@ impl Camp {
                 }
             }
             Role::Refugee { skill, level, sheltered } => {
-                let hostile = w.creatures(block_of(pos), 28).iter().filter(|c| c.is_threat()).count();
+                let hostile = w.creatures(block_of(pos), 28).iter().filter(|c| self.is_threat(c)).count();
                 if now >= g.leaves && sheltered.is_none() {
                     g.leaving = true;
                 } else if let Some(since) = sheltered {
@@ -515,8 +519,12 @@ impl Camp {
                     }
                 }
             },
-            // VILLAGES-V2: V4 adds never-leave handling and homeward walking.
-            Role::Settler { .. } | Role::Cured => {}
+            Role::Settler { .. } => {}
+            Role::Cured => {
+                if !super::claims::Claim::of(self).holds(block_of(pos)) {
+                    w.guest_walk(g.uuid, self.hall.unwrap_or(self.center), 0.9);
+                }
+            }
         }
         Some(g)
     }

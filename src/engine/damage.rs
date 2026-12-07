@@ -19,6 +19,8 @@ use std::sync::{Arc, Mutex, MutexGuard, RwLock};
 /// Ticks an excused cell stays excused.
 pub(crate) const EXCUSE_TICKS: u64 = 40;
 const EXCUSE_CAP: usize = 1024;
+/// Ticks Foundry's own state write at a cell stays recognised when its follow-up change arrives.
+pub(crate) const INTENT_TICKS: u64 = 20;
 pub(crate) const QUEUE_CAP: usize = 4096;
 /// The farthest cell a piston's own extension or retraction touches: its head and twelve pushed blocks.
 const PISTON_REACH: i32 = 13;
@@ -101,6 +103,8 @@ pub(crate) struct Pending {
     /// Notes the full queue turned away, by building.
     lost: BTreeMap<(CampKey, Pos), usize>,
     excused: HashMap<Pos, (u64, u64)>,
+    /// The state Foundry itself wrote at a cell and until when: a change ending in it is no damage.
+    intended: HashMap<Pos, (u64, String, Props)>,
 }
 
 impl Pending {
@@ -118,6 +122,27 @@ impl Pending {
             }
         }
         self.excused.insert(pos, (from, until));
+    }
+
+    pub(crate) fn intend(&mut self, pos: Pos, block: String, props: Props, until: u64) {
+        if self.intended.contains_key(&pos) {
+            self.intended.insert(pos, (until, block, props));
+            return;
+        }
+        if self.intended.len() >= EXCUSE_CAP {
+            self.intended.retain(|_, e| e.0 >= until.saturating_sub(INTENT_TICKS));
+        }
+        if self.intended.len() >= EXCUSE_CAP {
+            if let Some(oldest) = self.intended.iter().min_by_key(|(_, e)| e.0).map(|(p, _)| *p) {
+                self.intended.remove(&oldest);
+            }
+        }
+        self.intended.insert(pos, (until, block, props));
+    }
+
+    /// Whether `block` with `props` stands at `pos` the way Foundry last wrote it there.
+    pub(crate) fn intends(&self, pos: Pos, at: u64, block: &str, props: &[(String, String)]) -> bool {
+        self.intended.get(&pos).is_some_and(|(until, b, p)| at <= *until && b == block && !damage::reoriented(block, p, props))
     }
 
     pub(crate) fn covers(&self, pos: Pos, at: u64) -> bool {
@@ -151,6 +176,7 @@ impl Pending {
 
     pub(crate) fn prune(&mut self, now: u64) {
         self.excused.retain(|_, e| e.1 >= now);
+        self.intended.retain(|_, e| e.0 >= now);
     }
 }
 
@@ -195,6 +221,9 @@ pub(crate) fn on_change(snap: &Snapshot, pending: &mut Pending, change: Change, 
         return Verdict::Ignored;
     }
     let Some(&site) = snap.cells.get(&pos) else { return Verdict::Ignored };
+    if pending.intends(pos, now, &new, &new_props) {
+        return Verdict::OwnWrite;
+    }
     if pending.covers(pos, now) {
         return Verdict::Excused;
     }
@@ -311,6 +340,12 @@ pub fn excuse(pos: Pos) {
     hooked(|p| p.excuse(pos, t, t + EXCUSE_TICKS));
 }
 
+/// Records Foundry's own state write at `pos` (safe under `with_state`) so its follow-up change is no damage.
+pub fn intend(pos: Pos, block: String, props: Props) {
+    let t = now();
+    hooked(|p| p.intend(pos, block, props, t + INTENT_TICKS));
+}
+
 fn probe(pos: Pos, old: &str, new: &str, verdict: Verdict) {
     if verdict != Verdict::Ignored && PROBED.fetch_add(1, Ordering::Relaxed) < PROBE_LINES {
         log::info!("foundry repair: block_changed {} {} {} {old} -> {new}: {verdict:?}", pos[0], pos[1], pos[2]);
@@ -360,7 +395,7 @@ fn heard(snap: &Snapshot, change: Change) -> Verdict {
     let (pos, old, new) = (change.pos, change.old.clone(), change.new.clone());
     let verdict = if !state::held() {
         hooked(|p| on_change(snap, p, change, now()))
-    } else if change.gone && old != new && snap.cells.contains_key(&pos) {
+    } else if ((change.gone && old != new) || (!change.gone && old == new)) && snap.cells.contains_key(&pos) {
         // Foundry's own write: its destructive paths record for themselves.
         Verdict::OwnWrite
     } else {

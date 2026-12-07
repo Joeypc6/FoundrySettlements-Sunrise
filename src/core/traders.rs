@@ -145,6 +145,7 @@ impl Kind {
 
 /// An item's value in units (ten make an emerald); `None`: the trader won't take it.
 pub fn value(item: &str) -> Option<u32> {
+    let item = parse_book_move(item).map_or(item, |(id, _, _)| id);
     Some(match item {
         "minecraft:cobblestone" => 1,
         "minecraft:wheat" | "minecraft:carrot" | "minecraft:potato" | "minecraft:bone" => 2,
@@ -167,6 +168,8 @@ pub fn value(item: &str) -> Option<u32> {
         "minecraft:iron_chestplate" => 100,
         "minecraft:diamond" => 120,
         "minecraft:golden_apple" => 150,
+        "minecraft:globe_banner_pattern" => 114,
+        "minecraft:enchanted_book" => 228,
         "minecraft:diamond_sword" => 280,
         "minecraft:netherite_scrap" => 400,
         "minecraft:totem_of_undying" => 500,
@@ -183,6 +186,57 @@ const RELIC_VALUE: u32 = 640;
 pub const RELIC_PARTS: [&str; 3] = ["foundry_settlements:relic_arm", "foundry_settlements:relic_leg", "foundry_settlements:relic_eye"];
 /// One exotic caravan in this many brings a relic part.
 pub const RELIC_ONE_IN: u64 = 8;
+pub const ENCHANTED_BOOK: &str = "minecraft:enchanted_book";
+pub const GLOBE_PATTERN: &str = "minecraft:globe_banner_pattern";
+
+/// Vanilla enchantments an exotic caravan's book can carry, with their max level.
+pub const BOOK_ENCHANTS: &[(&str, u32)] = &[
+    ("minecraft:mending", 1),
+    ("minecraft:unbreaking", 3),
+    ("minecraft:efficiency", 5),
+    ("minecraft:fortune", 3),
+    ("minecraft:silk_touch", 1),
+    ("minecraft:sharpness", 5),
+    ("minecraft:smite", 5),
+    ("minecraft:bane_of_arthropods", 5),
+    ("minecraft:looting", 3),
+    ("minecraft:fire_aspect", 2),
+    ("minecraft:knockback", 2),
+    ("minecraft:sweeping_edge", 3),
+    ("minecraft:protection", 4),
+    ("minecraft:fire_protection", 4),
+    ("minecraft:blast_protection", 4),
+    ("minecraft:projectile_protection", 4),
+    ("minecraft:feather_falling", 4),
+    ("minecraft:respiration", 3),
+    ("minecraft:aqua_affinity", 1),
+    ("minecraft:thorns", 3),
+    ("minecraft:depth_strider", 3),
+    ("minecraft:frost_walker", 2),
+    ("minecraft:power", 5),
+    ("minecraft:punch", 2),
+    ("minecraft:flame", 1),
+    ("minecraft:infinity", 1),
+    ("minecraft:luck_of_the_sea", 3),
+    ("minecraft:lure", 3),
+    ("minecraft:loyalty", 3),
+    ("minecraft:impaling", 5),
+    ("minecraft:riptide", 3),
+    ("minecraft:channeling", 1),
+    ("minecraft:multishot", 1),
+    ("minecraft:quick_charge", 3),
+    ("minecraft:piercing", 4),
+];
+
+pub fn book_move(enchant: &str, level: u32) -> String {
+    format!("{ENCHANTED_BOOK}#{enchant}={level}")
+}
+
+pub fn parse_book_move(spec: &str) -> Option<(&str, &str, u32)> {
+    let (item, rest) = spec.split_once('#')?;
+    let (ench, lvl) = rest.split_once('=')?;
+    Some((item, ench, lvl.parse().ok()?))
+}
 
 /// The skill factor of the colonist who talks: 1.0 at level 1, +3% per level.
 pub fn social_mult(level: u32) -> f64 {
@@ -313,6 +367,8 @@ pub enum Act {
     Hire(u128),
     /// Buy the slaver's captive.
     Captive(usize),
+    /// Switch the visitor list page in the trade window.
+    GuestPage(usize),
 }
 
 /// The trade's runtime: the stockpile as the trade sees it, and the item moves still to do.
@@ -332,6 +388,8 @@ pub struct TradeRt {
     pub renames: Vec<(u128, String)>,
     /// Entities to remove on the next pass (they died with their caravan).
     pub despawn: Vec<u128>,
+    /// Current page of the visitor list in the trade window.
+    pub guest_page: usize,
 }
 
 const NAMES: [&str; 24] = [
@@ -457,7 +515,7 @@ impl Camp {
                 }
             }
         }
-        let wanted = self.trade.caravan.is_some() || self.trade.guests.iter().any(|g| matches!(g.role, Role::Hireable { .. }));
+        let wanted = self.trade.caravan.is_some() || self.trade.guests.iter().any(|g| g.role.hire_fee().is_some());
         let mut stock = Counts::new();
         if wanted {
             for &p in &stockpiles {
@@ -611,6 +669,42 @@ impl Camp {
         true
     }
 
+    pub(crate) fn adopt_trader(&mut self, w: &mut dyn World, now: u64, uuid: u128, name: String, at: Pos) {
+        if let Some(car) = self.trade.caravan.as_ref() {
+            let (leaves, edge, faction, spot) = (car.leaves, car.edge, car.faction, car.spot);
+            self.trade.guests.push(Guest { uuid, name: name.clone(), role: Role::Escort, arrived: now, leaves, caravan: true, edge, faction: Some(faction), ..Guest::default() });
+            w.guest_walk(uuid, [spot[0] + 1, spot[1], spot[2] + 1], 0.9);
+            self.rt.jail.notes.push(line!("message.foundry_settlements.trader_stayed", "%s the trader has come to %s.", name, self.name.clone()));
+            return;
+        }
+        let kind = Kind::Bulk;
+        let faction = self.factions.sender_of(kind);
+        let seed = self.seed() ^ now ^ (uuid as u64);
+        let edge = self.edge_spot(w, 0xCA2A_0000).unwrap_or(at);
+        let spot = self.meeting_spot();
+        let r = roll(seed ^ 0x77);
+        let offers = make_offers(kind, r);
+        let car = Caravan { kind, name: name.clone(), uuid, arrived: now, leaves: now + STAY, purse: kind.purse(r >> 8), offers, captives: Vec::new(), spot, edge, departing: false, met: false, missing: 0, faction };
+        w.guest_walk(uuid, spot, 0.9);
+        for k in 0..1 + (r >> 20) % 2 {
+            let escort = format!("{} (guard)", pick_name(self, roll(seed ^ 0xE5C0 ^ k)));
+            if let Ok(u) = w.guest_spawn(&escort, centre(at)) {
+                self.trade.guests.push(Guest { uuid: u, name: escort, role: Role::Escort, arrived: now, leaves: now + STAY, caravan: true, edge, faction: Some(faction), ..Guest::default() });
+                w.guest_walk(u, [spot[0] + 1 + k as i32, spot[1], spot[2] + 1], 0.9);
+            }
+        }
+        let sender = self.factions.get(faction).map(|f| f.name.clone()).unwrap_or_default();
+        self.rt.jail.notes.push(line!(
+            "message.foundry_settlements.caravan_came",
+            "A caravan of %s came to %s: %s, a %s. Use /foundry trade to talk to them.",
+            sender,
+            self.name.clone(),
+            name,
+            kind.title()
+        ));
+        self.trade.caravan = Some(car);
+    }
+
     /// The trader died: the caravan breaks up (who minds is `goodwill::member_killed`).
     pub fn caravan_lost(&mut self, uuid: u128) -> bool {
         match self.trade.caravan.clone() {
@@ -649,6 +743,10 @@ impl Camp {
 
     /// Acts on a click in the trade screen. The message goes to the camp's people.
     pub fn trade_act(&mut self, act: &Act, all: bool, now: u64) -> bool {
+        if let Act::GuestPage(page) = act {
+            self.rt.trade.guest_page = *page;
+            return false;
+        }
         let result = self.trade_act_inner(act, all, now);
         let ok = result.is_ok();
         self.rt.jail.notes.push(match result {
@@ -674,10 +772,11 @@ impl Camp {
                 let faction = car.faction;
                 self.factions.add_trade(faction, price, now);
                 self.rt.trade.stock.insert(EMERALD.to_owned(), emeralds - price);
-                *self.rt.trade.stock.entry(offer.item.clone()).or_default() += offer.lot;
+                let base = parse_book_move(&offer.item).map_or(offer.item.as_str(), |(id, _, _)| id);
+                *self.rt.trade.stock.entry(base.to_owned()).or_default() += offer.lot;
                 self.rt.trade.moves.push((EMERALD.to_owned(), -i64::from(price)));
                 self.rt.trade.moves.push((offer.item.clone(), i64::from(offer.lot)));
-                Ok(line!("message.foundry_settlements.bought", "Bought %s %s for %s emeralds.", offer.lot, short(&offer.item).replace('_', " "), price))
+                Ok(line!("message.foundry_settlements.bought", "Bought %s %s for %s emeralds.", offer.lot, short(base).replace('_', " "), price))
             }
             Act::Sell(item) => {
                 let car = self.trade.caravan.as_ref().filter(|c| !c.departing).ok_or_else(|| line!("message.foundry_settlements.no_caravan", "No trader is here."))?;
@@ -726,7 +825,7 @@ impl Camp {
             }
             Act::Hire(uuid) => {
                 let g = self.trade.guests.iter().find(|g| g.uuid == *uuid).cloned().ok_or_else(|| line!("message.foundry_settlements.no_hireling", "Nobody here is looking for work."))?;
-                let Role::Hireable { fee, .. } = g.role else { return Err(line!("message.foundry_settlements.no_hireling", "Nobody here is looking for work.")) };
+                let fee = g.role.hire_fee().ok_or_else(|| line!("message.foundry_settlements.no_hireling", "Nobody here is looking for work."))?;
                 let free = events::stay_done(&g, now);
                 let pay = if free { 0 } else { fee };
                 if emeralds < pay {
@@ -743,6 +842,7 @@ impl Camp {
                 }
                 Ok(line!("message.foundry_settlements.hired", "%s will join the camp (%s emeralds).", g.name, pay))
             }
+            Act::GuestPage(_) => unreachable!(),
         }
     }
 }
@@ -750,10 +850,11 @@ impl Camp {
 /// A caravan's goods: five to eight different items of its pool, one to three lots of each.
 pub fn make_offers(kind: Kind, r: u64) -> Vec<Offer> {
     let pool = kind.pool();
-    let n = (5 + (r % 4) as usize).min(pool.len());
+    let total = (5 + (r % 4) as usize).min(pool.len());
+    let from_pool = if kind == Kind::Exotic { total.saturating_sub(2) } else { total };
     let mut picked: Vec<usize> = Vec::new();
     let mut k = 0u64;
-    while picked.len() < n && k < 200 {
+    while picked.len() < from_pool && k < 200 {
         let i = (roll(r ^ k.wrapping_mul(0x9E37)) % pool.len() as u64) as usize;
         if !picked.contains(&i) {
             picked.push(i);
@@ -761,13 +862,23 @@ pub fn make_offers(kind: Kind, r: u64) -> Vec<Offer> {
         k += 1;
     }
     picked.sort_unstable();
-    let mut offers: Vec<Offer> = picked.into_iter().enumerate().map(|(j, i)| Offer { item: pool[i].0.to_owned(), lot: pool[i].1, left: 1 + (roll(r ^ (j as u64 + 99)) % 3) as u32 }).collect();
-    // Rarely one relic part, a single piece, in place of the last of the goods.
-    let rare = roll(r ^ 0xA2C0);
-    if kind == Kind::Exotic && rare % RELIC_ONE_IN == 0 {
-        if let Some(last) = offers.last_mut() {
-            let part = RELIC_PARTS[(rare / RELIC_ONE_IN % RELIC_PARTS.len() as u64) as usize];
-            *last = Offer { item: part.to_owned(), lot: 1, left: 1 };
+    let mut offers: Vec<Offer> = picked
+        .into_iter()
+        .enumerate()
+        .map(|(j, i)| Offer { item: pool[i].0.to_owned(), lot: pool[i].1, left: 1 + (roll(r ^ (j as u64 + 99)) % 3) as u32 })
+        .collect();
+    if kind == Kind::Exotic {
+        offers.push(Offer { item: GLOBE_PATTERN.to_owned(), lot: 1, left: 1 });
+        let (ench, max_lvl) = BOOK_ENCHANTS[(roll(r ^ 0xB00C) % BOOK_ENCHANTS.len() as u64) as usize];
+        let lvl = 1 + (roll(r ^ 0xB00D) % u64::from(max_lvl)) as u32;
+        offers.push(Offer { item: book_move(ench, lvl), lot: 1, left: 1 });
+        // Rarely one relic part, a single piece, in place of the first pool item.
+        let rare = roll(r ^ 0xA2C0);
+        if rare % RELIC_ONE_IN == 0 {
+            if let Some(first) = offers.first_mut() {
+                let part = RELIC_PARTS[(rare / RELIC_ONE_IN % RELIC_PARTS.len() as u64) as usize];
+                *first = Offer { item: part.to_owned(), lot: 1, left: 1 };
+            }
         }
     }
     offers

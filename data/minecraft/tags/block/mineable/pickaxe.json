@@ -8,6 +8,7 @@
     "foundry_settlements:sculpture_grand",
     "foundry_settlements:fireplace",
     "foundry_settlements:named_grave",
-    "foundry_settlements:fabrication_bench"
+    "foundry_settlements:fabrication_bench",
+    "foundry_settlements:sterile_tile"
   ]
 }

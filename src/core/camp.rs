@@ -740,6 +740,8 @@ pub struct Runtime {
     pub animal_beds: Vec<Pos>,
     pub feed_troughs: Vec<Pos>,
     pub feeding_spots: Vec<Pos>,
+    /// Rotting animal bodies that stink (published by engine::animals::corpse).
+    pub rotting_animals: Vec<Pos>,
     /// RAIDS R3: what each raider of the running raid is doing.
     pub raid_move: super::raid_move::MoveRt,
     // VILLAGES-V2: turning colonists (V5), restored gear on hire (V5), and advancement notes (V7).
@@ -1200,14 +1202,15 @@ impl Camp {
         }
     }
 
-    /// A colonist was hurt by a player (`player`) or a creature (`by` = type id).
-    pub fn attacked(&mut self, id: ColonistId, by: &str, player: Option<u128>, now: u64) {
+    /// A colonist was hurt by a player (`player`) or a creature (`by` = type id, or the damage type with no attacker) for `amount`.
+    pub fn attacked(&mut self, id: ColonistId, by: &str, player: Option<u128>, amount: f32, now: u64) {
         let Some(i) = self.index(id) else { return };
         let c = &mut self.colonists[i];
         c.memory.record(now, EventKind::Attacked { by: by.to_owned() });
         if let Some(p) = player {
             c.bonds.adjust_player(p, -15);
         }
+        super::infected::bite(c, by, amount, now);
     }
 
     /// A player gave a colonist something (it is in the colonist's cargo already).
@@ -1751,10 +1754,18 @@ impl Camp {
         self.rt.body_dead.push(id);
         // B-4: the positions of who stands near, read before the death (the mourning runs in `died`).
         self.note_positions(&*w);
+        // VILLAGES-V5: a win puts the id in `turning` before the kill; `apply_death` reads it.
+        let now = self.rt.last_tick.unwrap_or(0);
+        let turns = self.index(id).is_some_and(|i| super::infected::roll(&mut self.colonists[i], w.difficulty_id(), now));
+        if turns {
+            self.rt.turning.push(id);
+        }
         // The body is dead: the entity's death must go through (the hooks cancel it while protected).
         w.protect_from_death(id, false);
         if w.kill(id, &cause).is_ok() {
             self.rt.jail.notes.push(cause);
+        } else if turns {
+            self.rt.turning.retain(|t| *t != id);
         }
     }
 
@@ -1947,27 +1958,77 @@ impl Camp {
         }
     }
 
+    /// Whether `c` counts as an active threat to this camp (spec 0.3).
+    pub(crate) fn is_threat(&self, c: &Creature) -> bool {
+        if c.downed || c.corpse {
+            return false;
+        }
+        c.is_threat() || (c.tamed && super::animals::allegiance::hostile_to(self, c))
+    }
+
     /// Looks for monsters near the camp and animals in its pastures.
-    fn watch(&mut self, w: &dyn World) {
+    pub(crate) fn watch(&mut self, w: &dyn World) {
         let r = self.radius.min(32);
-        let (threats, calm): (Vec<Creature>, Vec<Creature>) = w.creatures(self.center, r).into_iter().partition(|c| c.hostile);
-        self.rt.threats = threats;
+        let pastures: Vec<&Zone> = self.zones.iter().filter(|z| z.kind == ZoneKind::Pasture).collect();
+        let mut threats = Vec::new();
+        let mut wild = Vec::new();
+        let mut downed = Vec::new();
+        let mut dead = Vec::new();
+        let mut tamed = Vec::new();
+        for c in w.creatures(self.center, r) {
+            if c.corpse {
+                dead.push(c);
+                continue;
+            }
+            if c.downed {
+                downed.push(c);
+                continue;
+            }
+            if self.is_threat(&c) {
+                threats.push(c);
+                continue;
+            }
+            if c.tamed {
+                tamed.push(c);
+                continue;
+            }
+            if !c.hostile && super::chores::GAME.contains(&c.kind.as_str()) && !pastures.iter().any(|z| z.contains_point(c.pos)) {
+                wild.push(c);
+            }
+        }
         let mut animals = Vec::new();
-        for z in self.zones.iter().filter(|z| z.kind == ZoneKind::Pasture) {
+        for z in &pastures {
             let reach = ((z.max[0] - z.min[0]).max(z.max[2] - z.min[2]) / 2 + 2).max(4);
             for c in w.creatures(z.center(), reach) {
-                if !c.hostile && z.contains_point(c.pos) {
+                if !z.contains_point(c.pos) {
+                    continue;
+                }
+                if c.corpse {
+                    if !dead.iter().any(|d| d.handle == c.handle) {
+                        dead.push(c);
+                    }
+                    continue;
+                }
+                if c.downed {
+                    if !downed.iter().any(|d| d.handle == c.handle) {
+                        downed.push(c);
+                    }
+                    continue;
+                }
+                if !c.hostile || (c.tamed && !super::animals::allegiance::hostile_to(self, &c)) {
+                    if c.tamed && !tamed.iter().any(|t| t.handle == c.handle) {
+                        tamed.push(c.clone());
+                    }
                     animals.push((z.id, c));
                 }
             }
         }
-        // Wild game: harmless animals of a hunted kind outside every pasture.
-        let pastures: Vec<&Zone> = self.zones.iter().filter(|z| z.kind == ZoneKind::Pasture).collect();
-        self.rt.wild = calm
-            .into_iter()
-            .filter(|c| super::chores::GAME.contains(&c.kind.as_str()) && !pastures.iter().any(|z| z.contains_point(c.pos)))
-            .collect();
+        self.rt.threats = threats;
+        self.rt.wild = wild;
         self.rt.animals = animals;
+        self.rt.downed_animals = downed;
+        self.rt.dead_animals = dead;
+        self.rt.tamed_animals = tamed;
     }
 
     /// Re-derives the board from orders, zones, workplaces and the world.

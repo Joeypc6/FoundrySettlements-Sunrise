@@ -474,6 +474,7 @@ impl World for SunriseWorld<'_, '_> {
         let Some(state) = state else { return false };
         let host = &mut **self.host.get_mut();
         super::rooms::changed(pos);
+        intend_state(&*host, pos, state);
         matches!(level.set_block(host, pos, state, BlockUpdateFlags::CLIENTS | BlockUpdateFlags::KNOWN_SHAPE), Ok(true))
     }
     // ---- end REPAIR-RP2
@@ -723,6 +724,9 @@ impl World for SunriseWorld<'_, '_> {
                         // hinge), as MineColonies' builders place it.
                         let level = self.level;
                         let host = &mut **self.host.get_mut();
+                        if let Some(state) = level.block_state(&*host, pos).and_then(|s| with_props(&*host, s, props)) {
+                            intend_state(&*host, pos, state);
+                        }
                         for (k, v) in props {
                             if let Err(e) = level.set_block_property(host, pos, k, v, BlockUpdateFlags::NEIGHBORS | BlockUpdateFlags::CLIENTS) {
                                 log::debug!("foundry: {item} at {pos:?}: {k}={v} refused: {e:?}");
@@ -804,6 +808,7 @@ impl World for SunriseWorld<'_, '_> {
             state
         };
         // `setPlacedBy` puts up a door's upper half, a bed's head and a tall plant's top.
+        intend_state(&*host, pos, state);
         match hands.place_block(host, level, pos, state, BlockFace::Up, true) {
             Ok(()) => {
                 super::rooms::changed(pos);
@@ -1194,16 +1199,20 @@ impl World for SunriseWorld<'_, '_> {
             let host = self.host.borrow();
             let host: &dyn Host = &**host;
             let _ = self.level.visit_entities_in(host, min, max, &mut |e| {
-                let hostile = match e.classification(host) {
-                    Some(MobCategory::Monster) => true,
-                    Some(MobCategory::Creature) => false,
-                    _ => return std::ops::ControlFlow::Continue(()),
-                };
-                if e.is_alive(host) == Some(true) {
-                    if let Some(pos) = e.position(host) {
-                        let kind = e.kind(host).and_then(|k| k.id(host)).map(|n| n.as_str().to_owned()).unwrap_or_default();
-                        seen.push((e, hostile, pos, kind));
-                    }
+                if e.is_alive(host) != Some(true) || host.living(e).is_none() {
+                    return std::ops::ControlFlow::Continue(());
+                }
+                let kind = e.kind(host).and_then(|k| k.id(host)).map(|n| n.as_str().to_owned()).unwrap_or_default();
+                let def = super::animals::def(host, &kind);
+                let cat = e.classification(host);
+                let is_monster = matches!(cat, Some(MobCategory::Monster));
+                let is_creature = matches!(cat, Some(MobCategory::Creature));
+                if !crate::core::animals::data::is_tracked_creature(is_monster, is_creature, def.as_ref()) {
+                    return std::ops::ControlFlow::Continue(());
+                }
+                if let Some(pos) = e.position(host) {
+                    let woolly = crate::core::animals::data::is_woolly(&kind, def.as_ref());
+                    seen.push((e, is_monster, pos, kind, woolly));
                 }
                 std::ops::ControlFlow::Continue(())
             });
@@ -1215,14 +1224,13 @@ impl World for SunriseWorld<'_, '_> {
             known.clear();
         }
         let mut out = Vec::new();
-        for (e, hostile, pos, kind) in seen {
+        for (e, hostile, pos, kind, woolly) in seen {
             let flags = super::animals::table::get(e.id());
             let Some(uuid) = e.uuid(host) else { continue };
             let handle = creature_handle(uuid);
             known.insert(handle, uuid);
-            let woolly = kind == "minecraft:sheep";
             let crate::core::animals::Flags { tamed, downed, corpse, baby, owner } = flags;
-            out.push(Creature { handle, kind, pos, hostile, can_breed: !hostile, woolly, tamed, downed, corpse, baby, owner });
+            out.push(Creature { handle, kind, pos, hostile, can_breed: !hostile && !baby, woolly, tamed, downed, corpse, baby, owner });
         }
         out
     }
@@ -2187,7 +2195,7 @@ impl World for SunriseWorld<'_, '_> {
     }
 
     fn stock_give(&mut self, at: Pos, item: &str, n: u32) -> u32 {
-        let Some(stack) = self.stack_of(item, 1) else { return 0 };
+        let Some(stack) = self.trade_stack(item, 1) else { return 0 };
         let res = ItemResource::of(&stack);
         let level = self.level;
         let host = &mut **self.host.get_mut();
@@ -2199,7 +2207,7 @@ impl World for SunriseWorld<'_, '_> {
         let mut left = n;
         while left > 0 {
             let k = left.min(64);
-            let Some(stack) = self.stack_of(item, k) else { return };
+            let Some(stack) = self.trade_stack(item, k) else { return };
             let level = self.level;
             let host = &mut **self.host.get_mut();
             let _ = level.spawn_item(host, f64::from(at[0]) + 0.5, f64::from(at[1]) + 1.2, f64::from(at[2]) + 0.5, stack, 10);
@@ -2208,7 +2216,38 @@ impl World for SunriseWorld<'_, '_> {
     }
 }
 
+fn with_props(host: &dyn Host, state: BlockState, props: &[(String, String)]) -> Option<BlockState> {
+    let meta = host.block_states().metadata()?;
+    Some(props.iter().fold(state, |s, (k, v)| meta.with(s, k, v).unwrap_or(s)))
+}
+
+/// Tells the damage hooks which state Foundry is about to write at `pos`, so its follow-up change is no damage.
+fn intend_state(host: &dyn Host, pos: Pos, state: BlockState) {
+    let (Some(meta), Some(id)) = (host.block_states().metadata(), state.block().id(host)) else { return };
+    let mut props = Vec::new();
+    if state.visit_properties(&*meta, &mut |k, v| props.push((k.to_owned(), v.to_owned()))).is_ok() {
+        super::damage::intend(pos, id.to_owned(), props);
+    }
+}
+
 impl SunriseWorld<'_, '_> {
+    fn trade_stack(&self, item: &str, n: u32) -> Option<ItemStack> {
+        let Some((id, ench, lvl)) = crate::core::traders::parse_book_move(item) else {
+            return self.stack_of(item, n);
+        };
+        let stack = self.stack_of(id, n)?;
+        let Some(component) = ComponentId::new("minecraft:stored_enchantments") else { return Some(stack) };
+        let host = self.host.borrow();
+        let value = Tag::compound([(ench, Tag::Int(lvl as i32))]);
+        match ItemResource::of(&stack).with_component(&**host, &component, value) {
+            Ok(r) => r.to_stack(stack.count()).or(Some(stack)),
+            Err(e) => {
+                log::warn!("foundry: minecraft:stored_enchantments was refused: {e:?}");
+                Some(stack)
+            }
+        }
+    }
+
     fn recipe_input(&self, kind: &str, inputs: &[&str], width: u32) -> Option<RecipeInput> {
         if kind != "crafting" {
             return Some(RecipeInput::Single(self.stack_of(inputs.first()?, 1)?));
