@@ -466,3 +466,38 @@ fn out_of_action_raiders_are_not_moved() {
     let moved: HashSet<u128> = w.walks.iter().map(|walk| walk.1).collect();
     assert!(moved.contains(&downed) && moved.contains(&fleeing));
 }
+
+// ---------------------------------------------------------------- REPAIR-RP6
+
+#[test]
+fn rp6_broken_door_records_both_halves_with_raider_cause() {
+    let (mut camp, mut w) = raid(1, [8.5, 64.0, 0.5]);
+    w.difficulty = 2;
+    camp.rt.raid_settings.break_doors = true;
+    camp.rt.raid_settings.break_blocks = false;
+    building(&mut camp, &mut w, &[([7, 64, 0], DOOR)]);
+    run(&mut camp, &mut w, 5 * u64::from(DOOR_TICKS));
+    for pos in [[7, 64, 0], [7, 65, 0]] {
+        let g = camp.damage.get(pos).expect("door half ghost");
+        assert_eq!((g.cause, g.block.as_str()), (Cause::Raider, DOOR), "{pos:?}");
+    }
+    let ordered = camp.repair_now();
+    assert_eq!(ordered.orders, 1);
+    assert_eq!(camp.ghost_order(HOME).unwrap().blueprint.parts.len(), 1, "one part re-hangs both halves");
+}
+
+#[test]
+fn rp6_hut_blocks_and_beds_are_never_broken_or_ghosted_by_raiders() {
+    let (mut camp, mut w) = raid(1, [8.5, 64.0, 0.5]);
+    let mut cells: Vec<(Pos, &str)> = Vec::new();
+    for z in -4..=4 {
+        for y in 64..70 {
+            let block = if z == 0 && y == 64 { "foundry_settlements:builder_hut" } else if z == 1 && y == 64 { "minecraft:red_bed" } else { "minecraft:bedrock" };
+            cells.push(([7, y, z], block));
+        }
+    }
+    building(&mut camp, &mut w, &cells);
+    run(&mut camp, &mut w, 6000);
+    assert!(w.broken.is_empty(), "raiders never break hut blocks, beds or bedrock");
+    assert!(camp.damage.ghosts().is_empty(), "no ghosts from unbroken hut blocks or beds");
+}

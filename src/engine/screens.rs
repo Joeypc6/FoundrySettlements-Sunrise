@@ -182,8 +182,8 @@ pub(crate) fn window_button(host: &mut dyn ServerHost, uuid: u128, raw: i32) {
     let Some(id) = Id::decode(raw) else { return };
     let Some((camp_id, screen, click)) = with_state(|s| window_click(s, uuid, id)) else { return };
     let Some(player) = host.player(uuid) else { return };
-    // REPAIR-RP2
-    if matches!(click, Click::DamageClear { .. }) {
+    // REPAIR-RP2 / REPAIR-RP5
+    if matches!(click, Click::DamageClear { .. } | Click::DamageRepair { .. }) {
         super::damage::drain_now(host);
     }
     let lookup = &*host;
