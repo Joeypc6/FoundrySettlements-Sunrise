@@ -31,6 +31,7 @@ pub mod ransom;
 pub mod rumour;
 pub mod turned;
 // KIDNAP (end)
+pub mod carried;
 pub mod claims;
 pub mod map;
 pub mod colony_distance;

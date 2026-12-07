@@ -10,7 +10,7 @@ fn defaults_match_the_table() {
         (8, 4, 20, 3, 0)
     );
     assert_eq!((r.abandon_clear_officers, r.research_speed, r.debug_away_speed, r.op_bypass_level, r.creative_research_completion), (false, 100, 1, 2, false));
-    assert_eq!(r.list().len(), 166);
+    assert_eq!(r.list().len(), 176);
     assert!(!r.raid_doctors_shelter);
     // VILLAGES-V1
     assert_eq!((r.villages_vanilla, r.villages_convert), (false, true));
