@@ -1,0 +1,5388 @@
+{
+  "font_px": 6.0,
+  "windows": [
+    {
+      "cmds": [
+        {
+          "dst": [
+            20.0,
+            0.0,
+            400.0,
+            244.0
+          ],
+          "op": "sprite",
+          "tex": "builder_paper_wide2"
+        },
+        {
+          "dst": [
+            6.0,
+            10.0,
+            32.0,
+            26.0
+          ],
+          "op": "sprite",
+          "tex": "tab_left_side1"
+        },
+        {
+          "dst": [
+            11.0,
+            13.0,
+            20.0,
+            20.0
+          ],
+          "op": "sprite",
+          "tex": "info"
+        },
+        {
+          "dst": [
+            0.0,
+            38.0,
+            32.0,
+            26.0
+          ],
+          "op": "sprite",
+          "tex": "tab_left_side2"
+        },
+        {
+          "dst": [
+            5.0,
+            41.0,
+            20.0,
+            20.0
+          ],
+          "op": "sprite",
+          "tex": "workers"
+        },
+        {
+          "dst": [
+            0.0,
+            66.0,
+            32.0,
+            26.0
+          ],
+          "op": "sprite",
+          "tex": "tab_left_side3"
+        },
+        {
+          "dst": [
+            5.0,
+            69.0,
+            20.0,
+            20.0
+          ],
+          "op": "sprite",
+          "tex": "stats"
+        },
+        {
+          "dst": [
+            0.0,
+            94.0,
+            32.0,
+            26.0
+          ],
+          "op": "sprite",
+          "tex": "tab_left_side4"
+        },
+        {
+          "dst": [
+            5.0,
+            97.0,
+            20.0,
+            20.0
+          ],
+          "op": "sprite",
+          "tex": "settings"
+        },
+        {
+          "dst": [
+            0.0,
+            122.0,
+            32.0,
+            26.0
+          ],
+          "op": "sprite",
+          "tex": "tab_left_side1"
+        },
+        {
+          "dst": [
+            5.0,
+            125.0,
+            20.0,
+            20.0
+          ],
+          "op": "sprite",
+          "tex": "requests"
+        },
+        {
+          "dst": [
+            44.0,
+            12.0,
+            6.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "builder_sketch_left"
+        },
+        {
+          "dst": [
+            50.0,
+            12.0,
+            346.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "builder_sketch_center"
+        },
+        {
+          "dst": [
+            396.0,
+            12.0,
+            6.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "builder_sketch_right"
+        },
+        {
+          "argb": 4285405979,
+          "at": [
+            163.0,
+            16.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Farmer hut - level 1"
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            208.0,
+            32.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Built"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            48.0,
+            50.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Workers"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            344.0,
+            50.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "1 / 2"
+        },
+        {
+          "argb": 201326592,
+          "op": "fill",
+          "rect": [
+            46.0,
+            63.0,
+            330.0,
+            17.0
+          ]
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            48.0,
+            67.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Alda Brook - level 1"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            48.0,
+            84.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Open work orders"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            368.0,
+            84.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "0"
+        },
+        {
+          "argb": 201326592,
+          "op": "fill",
+          "rect": [
+            46.0,
+            97.0,
+            330.0,
+            17.0
+          ]
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            48.0,
+            101.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Open requests"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            368.0,
+            101.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "0"
+        },
+        {
+          "dst": [
+            46.0,
+            114.0,
+            169.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_large"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            109.5,
+            117.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Workers"
+        },
+        {
+          "dst": [
+            46.0,
+            131.0,
+            169.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_large"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            82.5,
+            134.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Build and repair"
+        },
+        {
+          "dst": [
+            46.0,
+            148.0,
+            169.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_large"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            106.5,
+            151.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Settings"
+        },
+        {
+          "dst": [
+            46.0,
+            165.0,
+            169.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_large"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            73.5,
+            168.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Orders and requests"
+        },
+        {
+          "dst": [
+            44.0,
+            216.0,
+            86.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_medium"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            75.0,
+            219.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Back"
+        },
+        {
+          "dst": [
+            310.0,
+            216.0,
+            86.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_medium"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            338.0,
+            219.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Close"
+        }
+      ],
+      "name": "hut",
+      "pointer": [
+        0.0,
+        0.0
+      ],
+      "size": [
+        420.0,
+        244.0
+      ]
+    },
+    {
+      "cmds": [
+        {
+          "dst": [
+            20.0,
+            0.0,
+            400.0,
+            244.0
+          ],
+          "op": "sprite",
+          "tex": "builder_paper_wide2"
+        },
+        {
+          "dst": [
+            0.0,
+            10.0,
+            32.0,
+            26.0
+          ],
+          "op": "sprite",
+          "tex": "tab_left_side1"
+        },
+        {
+          "dst": [
+            5.0,
+            13.0,
+            20.0,
+            20.0
+          ],
+          "op": "sprite",
+          "tex": "info"
+        },
+        {
+          "dst": [
+            6.0,
+            38.0,
+            32.0,
+            26.0
+          ],
+          "op": "sprite",
+          "tex": "tab_left_side2"
+        },
+        {
+          "dst": [
+            11.0,
+            41.0,
+            20.0,
+            20.0
+          ],
+          "op": "sprite",
+          "tex": "workers"
+        },
+        {
+          "dst": [
+            0.0,
+            66.0,
+            32.0,
+            26.0
+          ],
+          "op": "sprite",
+          "tex": "tab_left_side3"
+        },
+        {
+          "dst": [
+            5.0,
+            69.0,
+            20.0,
+            20.0
+          ],
+          "op": "sprite",
+          "tex": "stats"
+        },
+        {
+          "dst": [
+            0.0,
+            94.0,
+            32.0,
+            26.0
+          ],
+          "op": "sprite",
+          "tex": "tab_left_side4"
+        },
+        {
+          "dst": [
+            5.0,
+            97.0,
+            20.0,
+            20.0
+          ],
+          "op": "sprite",
+          "tex": "settings"
+        },
+        {
+          "dst": [
+            0.0,
+            122.0,
+            32.0,
+            26.0
+          ],
+          "op": "sprite",
+          "tex": "tab_left_side1"
+        },
+        {
+          "dst": [
+            5.0,
+            125.0,
+            20.0,
+            20.0
+          ],
+          "op": "sprite",
+          "tex": "requests"
+        },
+        {
+          "dst": [
+            44.0,
+            12.0,
+            6.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "builder_sketch_left"
+        },
+        {
+          "dst": [
+            50.0,
+            12.0,
+            346.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "builder_sketch_center"
+        },
+        {
+          "dst": [
+            396.0,
+            12.0,
+            6.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "builder_sketch_right"
+        },
+        {
+          "argb": 4285405979,
+          "at": [
+            163.0,
+            16.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Farmer hut - level 1"
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            208.0,
+            32.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Built"
+        },
+        {
+          "argb": 4285405979,
+          "at": [
+            46.0,
+            51.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Assigned (1 of 2)"
+        },
+        {
+          "argb": 1073741824,
+          "op": "fill",
+          "rect": [
+            46.0,
+            63.0,
+            330.0,
+            1.0
+          ]
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            48.0,
+            70.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Alda Brook - level 1"
+        },
+        {
+          "dst": [
+            290.0,
+            66.0,
+            86.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_medium"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            321.0,
+            69.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Fire"
+        },
+        {
+          "argb": 4285405979,
+          "at": [
+            46.0,
+            89.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Free colonists"
+        },
+        {
+          "argb": 1073741824,
+          "op": "fill",
+          "rect": [
+            46.0,
+            101.0,
+            330.0,
+            1.0
+          ]
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            48.0,
+            108.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Brannoch - skill 1"
+        },
+        {
+          "dst": [
+            290.0,
+            104.0,
+            86.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_medium"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            321.0,
+            107.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Hire"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            48.0,
+            127.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Cedrith - skill 1"
+        },
+        {
+          "dst": [
+            290.0,
+            123.0,
+            86.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_medium"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            321.0,
+            126.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Hire"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            48.0,
+            146.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Dunmore - skill 1"
+        },
+        {
+          "dst": [
+            290.0,
+            142.0,
+            86.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_medium"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            321.0,
+            145.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Hire"
+        },
+        {
+          "dst": [
+            44.0,
+            216.0,
+            86.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_medium"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            75.0,
+            219.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Back"
+        },
+        {
+          "dst": [
+            310.0,
+            216.0,
+            86.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_medium"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            338.0,
+            219.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Close"
+        }
+      ],
+      "name": "hut_workers",
+      "pointer": [
+        0.0,
+        0.0
+      ],
+      "size": [
+        420.0,
+        244.0
+      ]
+    },
+    {
+      "cmds": [
+        {
+          "dst": [
+            20.0,
+            0.0,
+            400.0,
+            244.0
+          ],
+          "op": "sprite",
+          "tex": "builder_paper_wide2"
+        },
+        {
+          "dst": [
+            0.0,
+            10.0,
+            32.0,
+            26.0
+          ],
+          "op": "sprite",
+          "tex": "tab_left_side1"
+        },
+        {
+          "dst": [
+            5.0,
+            13.0,
+            20.0,
+            20.0
+          ],
+          "op": "sprite",
+          "tex": "info"
+        },
+        {
+          "dst": [
+            0.0,
+            38.0,
+            32.0,
+            26.0
+          ],
+          "op": "sprite",
+          "tex": "tab_left_side2"
+        },
+        {
+          "dst": [
+            5.0,
+            41.0,
+            20.0,
+            20.0
+          ],
+          "op": "sprite",
+          "tex": "workers"
+        },
+        {
+          "dst": [
+            6.0,
+            66.0,
+            32.0,
+            26.0
+          ],
+          "op": "sprite",
+          "tex": "tab_left_side3"
+        },
+        {
+          "dst": [
+            11.0,
+            69.0,
+            20.0,
+            20.0
+          ],
+          "op": "sprite",
+          "tex": "stats"
+        },
+        {
+          "dst": [
+            0.0,
+            94.0,
+            32.0,
+            26.0
+          ],
+          "op": "sprite",
+          "tex": "tab_left_side4"
+        },
+        {
+          "dst": [
+            5.0,
+            97.0,
+            20.0,
+            20.0
+          ],
+          "op": "sprite",
+          "tex": "settings"
+        },
+        {
+          "dst": [
+            0.0,
+            122.0,
+            32.0,
+            26.0
+          ],
+          "op": "sprite",
+          "tex": "tab_left_side1"
+        },
+        {
+          "dst": [
+            5.0,
+            125.0,
+            20.0,
+            20.0
+          ],
+          "op": "sprite",
+          "tex": "requests"
+        },
+        {
+          "dst": [
+            44.0,
+            12.0,
+            6.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "builder_sketch_left"
+        },
+        {
+          "dst": [
+            50.0,
+            12.0,
+            346.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "builder_sketch_center"
+        },
+        {
+          "dst": [
+            396.0,
+            12.0,
+            6.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "builder_sketch_right"
+        },
+        {
+          "argb": 4285405979,
+          "at": [
+            163.0,
+            16.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Farmer hut - level 1"
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            208.0,
+            32.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Built"
+        },
+        {
+          "dst": [
+            46.0,
+            46.0,
+            169.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_large"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            76.5,
+            49.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Upgrade to level 2"
+        },
+        {
+          "argb": 201326592,
+          "op": "fill",
+          "rect": [
+            46.0,
+            63.0,
+            330.0,
+            17.0
+          ]
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            48.0,
+            67.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Materials at most:"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            48.0,
+            84.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Shingles"
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            356.0,
+            84.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "x49"
+        },
+        {
+          "argb": 201326592,
+          "op": "fill",
+          "rect": [
+            46.0,
+            97.0,
+            330.0,
+            17.0
+          ]
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            48.0,
+            101.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Cobblestone"
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            356.0,
+            101.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "x49"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            48.0,
+            118.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Timber frame"
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            356.0,
+            118.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "x38"
+        },
+        {
+          "argb": 201326592,
+          "op": "fill",
+          "rect": [
+            46.0,
+            131.0,
+            330.0,
+            17.0
+          ]
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            48.0,
+            135.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Oak log"
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            362.0,
+            135.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "x8"
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            48.0,
+            152.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "+ 3 more kinds"
+        },
+        {
+          "dst": [
+            46.0,
+            165.0,
+            169.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_large"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            112.5,
+            168.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Repair"
+        },
+        {
+          "dst": [
+            44.0,
+            216.0,
+            86.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_medium"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            75.0,
+            219.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Back"
+        },
+        {
+          "dst": [
+            310.0,
+            216.0,
+            86.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_medium"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            338.0,
+            219.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Close"
+        },
+        {
+          "dst": [
+            380.0,
+            46.0,
+            14.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_mini_disabled"
+        },
+        {
+          "argb": 4287267954,
+          "op": "fill",
+          "rect": [
+            386.5,
+            50.5,
+            1.0,
+            2.0
+          ]
+        },
+        {
+          "argb": 4287267954,
+          "op": "fill",
+          "rect": [
+            385.5,
+            52.5,
+            3.0,
+            2.0
+          ]
+        },
+        {
+          "argb": 4287267954,
+          "op": "fill",
+          "rect": [
+            384.5,
+            54.5,
+            5.0,
+            2.0
+          ]
+        },
+        {
+          "dst": [
+            380.0,
+            183.0,
+            14.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_mini"
+        },
+        {
+          "argb": 4279964681,
+          "op": "fill",
+          "rect": [
+            384.5,
+            187.5,
+            5.0,
+            2.0
+          ]
+        },
+        {
+          "argb": 4279964681,
+          "op": "fill",
+          "rect": [
+            385.5,
+            189.5,
+            3.0,
+            2.0
+          ]
+        },
+        {
+          "argb": 4279964681,
+          "op": "fill",
+          "rect": [
+            386.5,
+            191.5,
+            1.0,
+            2.0
+          ]
+        },
+        {
+          "argb": 1073741824,
+          "op": "fill",
+          "rect": [
+            384.0,
+            63.0,
+            6.0,
+            118.0
+          ]
+        },
+        {
+          "argb": 4285405979,
+          "op": "fill",
+          "rect": [
+            384.0,
+            63.0,
+            6.0,
+            47.20000076293945
+          ]
+        }
+      ],
+      "name": "hut_build",
+      "pointer": [
+        0.0,
+        0.0
+      ],
+      "size": [
+        420.0,
+        244.0
+      ]
+    },
+    {
+      "cmds": [
+        {
+          "dst": [
+            20.0,
+            0.0,
+            400.0,
+            244.0
+          ],
+          "op": "sprite",
+          "tex": "builder_paper_wide2"
+        },
+        {
+          "dst": [
+            0.0,
+            10.0,
+            32.0,
+            26.0
+          ],
+          "op": "sprite",
+          "tex": "tab_left_side1"
+        },
+        {
+          "dst": [
+            5.0,
+            13.0,
+            20.0,
+            20.0
+          ],
+          "op": "sprite",
+          "tex": "info"
+        },
+        {
+          "dst": [
+            0.0,
+            38.0,
+            32.0,
+            26.0
+          ],
+          "op": "sprite",
+          "tex": "tab_left_side2"
+        },
+        {
+          "dst": [
+            5.0,
+            41.0,
+            20.0,
+            20.0
+          ],
+          "op": "sprite",
+          "tex": "workers"
+        },
+        {
+          "dst": [
+            0.0,
+            66.0,
+            32.0,
+            26.0
+          ],
+          "op": "sprite",
+          "tex": "tab_left_side3"
+        },
+        {
+          "dst": [
+            5.0,
+            69.0,
+            20.0,
+            20.0
+          ],
+          "op": "sprite",
+          "tex": "stats"
+        },
+        {
+          "dst": [
+            6.0,
+            94.0,
+            32.0,
+            26.0
+          ],
+          "op": "sprite",
+          "tex": "tab_left_side4"
+        },
+        {
+          "dst": [
+            11.0,
+            97.0,
+            20.0,
+            20.0
+          ],
+          "op": "sprite",
+          "tex": "settings"
+        },
+        {
+          "dst": [
+            0.0,
+            122.0,
+            32.0,
+            26.0
+          ],
+          "op": "sprite",
+          "tex": "tab_left_side1"
+        },
+        {
+          "dst": [
+            5.0,
+            125.0,
+            20.0,
+            20.0
+          ],
+          "op": "sprite",
+          "tex": "requests"
+        },
+        {
+          "dst": [
+            44.0,
+            12.0,
+            6.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "builder_sketch_left"
+        },
+        {
+          "dst": [
+            50.0,
+            12.0,
+            346.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "builder_sketch_center"
+        },
+        {
+          "dst": [
+            396.0,
+            12.0,
+            6.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "builder_sketch_right"
+        },
+        {
+          "argb": 4285405979,
+          "at": [
+            163.0,
+            16.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Farmer hut - level 1"
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            208.0,
+            32.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Built"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            48.0,
+            51.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Working"
+        },
+        {
+          "dst": [
+            290.0,
+            47.0,
+            86.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_medium"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            327.0,
+            50.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "On"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            48.0,
+            70.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Hiring"
+        },
+        {
+          "dst": [
+            290.0,
+            66.0,
+            86.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_medium"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            315.0,
+            69.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Manual"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            48.0,
+            89.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Crop"
+        },
+        {
+          "dst": [
+            290.0,
+            85.0,
+            86.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_medium"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            324.0,
+            88.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Any"
+        },
+        {
+          "dst": [
+            44.0,
+            216.0,
+            86.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_medium"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            75.0,
+            219.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Back"
+        },
+        {
+          "dst": [
+            310.0,
+            216.0,
+            86.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_medium"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            338.0,
+            219.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Close"
+        }
+      ],
+      "name": "hut_settings",
+      "pointer": [
+        0.0,
+        0.0
+      ],
+      "size": [
+        420.0,
+        244.0
+      ]
+    },
+    {
+      "cmds": [
+        {
+          "dst": [
+            20.0,
+            0.0,
+            400.0,
+            244.0
+          ],
+          "op": "sprite",
+          "tex": "builder_paper_wide2"
+        },
+        {
+          "dst": [
+            0.0,
+            10.0,
+            32.0,
+            26.0
+          ],
+          "op": "sprite",
+          "tex": "tab_left_side1"
+        },
+        {
+          "dst": [
+            5.0,
+            13.0,
+            20.0,
+            20.0
+          ],
+          "op": "sprite",
+          "tex": "info"
+        },
+        {
+          "dst": [
+            0.0,
+            38.0,
+            32.0,
+            26.0
+          ],
+          "op": "sprite",
+          "tex": "tab_left_side2"
+        },
+        {
+          "dst": [
+            5.0,
+            41.0,
+            20.0,
+            20.0
+          ],
+          "op": "sprite",
+          "tex": "workers"
+        },
+        {
+          "dst": [
+            0.0,
+            66.0,
+            32.0,
+            26.0
+          ],
+          "op": "sprite",
+          "tex": "tab_left_side3"
+        },
+        {
+          "dst": [
+            5.0,
+            69.0,
+            20.0,
+            20.0
+          ],
+          "op": "sprite",
+          "tex": "stats"
+        },
+        {
+          "dst": [
+            0.0,
+            94.0,
+            32.0,
+            26.0
+          ],
+          "op": "sprite",
+          "tex": "tab_left_side4"
+        },
+        {
+          "dst": [
+            5.0,
+            97.0,
+            20.0,
+            20.0
+          ],
+          "op": "sprite",
+          "tex": "settings"
+        },
+        {
+          "dst": [
+            6.0,
+            122.0,
+            32.0,
+            26.0
+          ],
+          "op": "sprite",
+          "tex": "tab_left_side1"
+        },
+        {
+          "dst": [
+            11.0,
+            125.0,
+            20.0,
+            20.0
+          ],
+          "op": "sprite",
+          "tex": "requests"
+        },
+        {
+          "dst": [
+            44.0,
+            12.0,
+            6.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "builder_sketch_left"
+        },
+        {
+          "dst": [
+            50.0,
+            12.0,
+            346.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "builder_sketch_center"
+        },
+        {
+          "dst": [
+            396.0,
+            12.0,
+            6.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "builder_sketch_right"
+        },
+        {
+          "argb": 4285405979,
+          "at": [
+            163.0,
+            16.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Farmer hut - level 1"
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            208.0,
+            32.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Built"
+        },
+        {
+          "argb": 4285405979,
+          "at": [
+            46.0,
+            54.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Work orders at this hut"
+        },
+        {
+          "argb": 1073741824,
+          "op": "fill",
+          "rect": [
+            46.0,
+            68.0,
+            330.0,
+            1.0
+          ]
+        },
+        {
+          "argb": 201326592,
+          "op": "fill",
+          "rect": [
+            46.0,
+            70.0,
+            330.0,
+            24.0
+          ]
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            48.0,
+            78.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "No open work orders"
+        },
+        {
+          "argb": 4285405979,
+          "at": [
+            46.0,
+            102.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Requests"
+        },
+        {
+          "argb": 1073741824,
+          "op": "fill",
+          "rect": [
+            46.0,
+            116.0,
+            330.0,
+            1.0
+          ]
+        },
+        {
+          "argb": 201326592,
+          "op": "fill",
+          "rect": [
+            46.0,
+            118.0,
+            330.0,
+            24.0
+          ]
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            48.0,
+            126.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Nothing is asked for"
+        },
+        {
+          "dst": [
+            44.0,
+            216.0,
+            86.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_medium"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            75.0,
+            219.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Back"
+        },
+        {
+          "dst": [
+            310.0,
+            216.0,
+            86.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_medium"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            338.0,
+            219.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Close"
+        }
+      ],
+      "name": "hut_requests",
+      "pointer": [
+        0.0,
+        0.0
+      ],
+      "size": [
+        420.0,
+        244.0
+      ]
+    },
+    {
+      "cmds": [
+        {
+          "dst": [
+            20.0,
+            0.0,
+            400.0,
+            244.0
+          ],
+          "op": "sprite",
+          "tex": "builder_paper_wide2"
+        },
+        {
+          "dst": [
+            0.0,
+            10.0,
+            32.0,
+            26.0
+          ],
+          "op": "sprite",
+          "tex": "tab_left_side1"
+        },
+        {
+          "dst": [
+            5.0,
+            13.0,
+            20.0,
+            20.0
+          ],
+          "op": "sprite",
+          "tex": "main"
+        },
+        {
+          "dst": [
+            6.0,
+            38.0,
+            32.0,
+            26.0
+          ],
+          "op": "sprite",
+          "tex": "tab_left_side2"
+        },
+        {
+          "dst": [
+            11.0,
+            41.0,
+            20.0,
+            20.0
+          ],
+          "op": "sprite",
+          "tex": "stats"
+        },
+        {
+          "dst": [
+            0.0,
+            66.0,
+            32.0,
+            26.0
+          ],
+          "op": "sprite",
+          "tex": "tab_left_side3"
+        },
+        {
+          "dst": [
+            5.0,
+            69.0,
+            20.0,
+            20.0
+          ],
+          "op": "sprite",
+          "tex": "requests"
+        },
+        {
+          "dst": [
+            0.0,
+            94.0,
+            32.0,
+            26.0
+          ],
+          "op": "sprite",
+          "tex": "tab_left_side4"
+        },
+        {
+          "dst": [
+            5.0,
+            97.0,
+            20.0,
+            20.0
+          ],
+          "op": "sprite",
+          "tex": "happiness"
+        },
+        {
+          "dst": [
+            0.0,
+            122.0,
+            32.0,
+            26.0
+          ],
+          "op": "sprite",
+          "tex": "tab_left_side1"
+        },
+        {
+          "dst": [
+            5.0,
+            125.0,
+            20.0,
+            20.0
+          ],
+          "op": "sprite",
+          "tex": "workers"
+        },
+        {
+          "dst": [
+            0.0,
+            150.0,
+            32.0,
+            26.0
+          ],
+          "op": "sprite",
+          "tex": "tab_left_side2"
+        },
+        {
+          "dst": [
+            5.0,
+            153.0,
+            20.0,
+            20.0
+          ],
+          "op": "sprite",
+          "tex": "inventory"
+        },
+        {
+          "dst": [
+            44.0,
+            12.0,
+            6.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "builder_sketch_left"
+        },
+        {
+          "dst": [
+            50.0,
+            12.0,
+            346.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "builder_sketch_center"
+        },
+        {
+          "dst": [
+            396.0,
+            12.0,
+            6.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "builder_sketch_right"
+        },
+        {
+          "argb": 4285405979,
+          "at": [
+            163.0,
+            16.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Alda Brook - level 1"
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            175.0,
+            32.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Farmer - content"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            57.0,
+            48.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Right lung"
+        },
+        {
+          "argb": 4282068762,
+          "op": "fill",
+          "rect": [
+            172.0,
+            48.0,
+            50.0,
+            7.0
+          ]
+        },
+        {
+          "argb": 4293516734,
+          "op": "fill",
+          "rect": [
+            173.0,
+            49.0,
+            48.0,
+            5.0
+          ]
+        },
+        {
+          "argb": 4281232174,
+          "op": "fill",
+          "rect": [
+            173.0,
+            49.0,
+            48.0,
+            5.0
+          ]
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            226.0,
+            48.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "100%"
+        },
+        {
+          "argb": 201326592,
+          "op": "fill",
+          "rect": [
+            46.0,
+            58.0,
+            330.0,
+            12.0
+          ]
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            57.0,
+            60.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Right kidney"
+        },
+        {
+          "argb": 4282068762,
+          "op": "fill",
+          "rect": [
+            172.0,
+            60.0,
+            50.0,
+            7.0
+          ]
+        },
+        {
+          "argb": 4293516734,
+          "op": "fill",
+          "rect": [
+            173.0,
+            61.0,
+            48.0,
+            5.0
+          ]
+        },
+        {
+          "argb": 4281232174,
+          "op": "fill",
+          "rect": [
+            173.0,
+            61.0,
+            48.0,
+            5.0
+          ]
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            226.0,
+            60.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "100%"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            48.0,
+            72.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Left arm"
+        },
+        {
+          "argb": 4282068762,
+          "op": "fill",
+          "rect": [
+            172.0,
+            72.0,
+            50.0,
+            7.0
+          ]
+        },
+        {
+          "argb": 4293516734,
+          "op": "fill",
+          "rect": [
+            173.0,
+            73.0,
+            48.0,
+            5.0
+          ]
+        },
+        {
+          "argb": 4281232174,
+          "op": "fill",
+          "rect": [
+            173.0,
+            73.0,
+            48.0,
+            5.0
+          ]
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            226.0,
+            72.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "100%"
+        },
+        {
+          "argb": 201326592,
+          "op": "fill",
+          "rect": [
+            46.0,
+            82.0,
+            330.0,
+            12.0
+          ]
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            57.0,
+            84.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Left hand"
+        },
+        {
+          "argb": 4282068762,
+          "op": "fill",
+          "rect": [
+            172.0,
+            84.0,
+            50.0,
+            7.0
+          ]
+        },
+        {
+          "argb": 4293516734,
+          "op": "fill",
+          "rect": [
+            173.0,
+            85.0,
+            48.0,
+            5.0
+          ]
+        },
+        {
+          "argb": 4281232174,
+          "op": "fill",
+          "rect": [
+            173.0,
+            85.0,
+            48.0,
+            5.0
+          ]
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            226.0,
+            84.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "100%"
+        },
+        {
+          "argb": 4287267954,
+          "at": [
+            66.0,
+            96.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Left finger 1"
+        },
+        {
+          "argb": 4288355356,
+          "at": [
+            172.0,
+            96.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Missing"
+        },
+        {
+          "argb": 201326592,
+          "op": "fill",
+          "rect": [
+            46.0,
+            106.0,
+            330.0,
+            12.0
+          ]
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            66.0,
+            108.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Left finger 2"
+        },
+        {
+          "argb": 4282068762,
+          "op": "fill",
+          "rect": [
+            172.0,
+            108.0,
+            50.0,
+            7.0
+          ]
+        },
+        {
+          "argb": 4293516734,
+          "op": "fill",
+          "rect": [
+            173.0,
+            109.0,
+            48.0,
+            5.0
+          ]
+        },
+        {
+          "argb": 4281232174,
+          "op": "fill",
+          "rect": [
+            173.0,
+            109.0,
+            48.0,
+            5.0
+          ]
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            226.0,
+            108.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "100%"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            66.0,
+            120.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Left finger 3"
+        },
+        {
+          "argb": 4282068762,
+          "op": "fill",
+          "rect": [
+            172.0,
+            120.0,
+            50.0,
+            7.0
+          ]
+        },
+        {
+          "argb": 4293516734,
+          "op": "fill",
+          "rect": [
+            173.0,
+            121.0,
+            48.0,
+            5.0
+          ]
+        },
+        {
+          "argb": 4281232174,
+          "op": "fill",
+          "rect": [
+            173.0,
+            121.0,
+            48.0,
+            5.0
+          ]
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            226.0,
+            120.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "100%"
+        },
+        {
+          "argb": 201326592,
+          "op": "fill",
+          "rect": [
+            46.0,
+            130.0,
+            330.0,
+            12.0
+          ]
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            66.0,
+            132.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Left finger 4"
+        },
+        {
+          "argb": 4282068762,
+          "op": "fill",
+          "rect": [
+            172.0,
+            132.0,
+            50.0,
+            7.0
+          ]
+        },
+        {
+          "argb": 4293516734,
+          "op": "fill",
+          "rect": [
+            173.0,
+            133.0,
+            48.0,
+            5.0
+          ]
+        },
+        {
+          "argb": 4281232174,
+          "op": "fill",
+          "rect": [
+            173.0,
+            133.0,
+            48.0,
+            5.0
+          ]
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            226.0,
+            132.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "100%"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            66.0,
+            144.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Left finger 5"
+        },
+        {
+          "argb": 4282068762,
+          "op": "fill",
+          "rect": [
+            172.0,
+            144.0,
+            50.0,
+            7.0
+          ]
+        },
+        {
+          "argb": 4293516734,
+          "op": "fill",
+          "rect": [
+            173.0,
+            145.0,
+            48.0,
+            5.0
+          ]
+        },
+        {
+          "argb": 4281232174,
+          "op": "fill",
+          "rect": [
+            173.0,
+            145.0,
+            48.0,
+            5.0
+          ]
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            226.0,
+            144.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "100%"
+        },
+        {
+          "argb": 201326592,
+          "op": "fill",
+          "rect": [
+            46.0,
+            154.0,
+            330.0,
+            12.0
+          ]
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            48.0,
+            156.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Right arm"
+        },
+        {
+          "argb": 4282068762,
+          "op": "fill",
+          "rect": [
+            172.0,
+            156.0,
+            50.0,
+            7.0
+          ]
+        },
+        {
+          "argb": 4293516734,
+          "op": "fill",
+          "rect": [
+            173.0,
+            157.0,
+            48.0,
+            5.0
+          ]
+        },
+        {
+          "argb": 4281232174,
+          "op": "fill",
+          "rect": [
+            173.0,
+            157.0,
+            48.0,
+            5.0
+          ]
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            226.0,
+            156.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "100%"
+        },
+        {
+          "argb": 4282019493,
+          "at": [
+            256.0,
+            156.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Fitted: wooden arm"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            57.0,
+            168.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Right hand"
+        },
+        {
+          "argb": 4282068762,
+          "op": "fill",
+          "rect": [
+            172.0,
+            168.0,
+            50.0,
+            7.0
+          ]
+        },
+        {
+          "argb": 4293516734,
+          "op": "fill",
+          "rect": [
+            173.0,
+            169.0,
+            48.0,
+            5.0
+          ]
+        },
+        {
+          "argb": 4281232174,
+          "op": "fill",
+          "rect": [
+            173.0,
+            169.0,
+            48.0,
+            5.0
+          ]
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            226.0,
+            168.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "100%"
+        },
+        {
+          "argb": 201326592,
+          "op": "fill",
+          "rect": [
+            46.0,
+            178.0,
+            330.0,
+            12.0
+          ]
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            66.0,
+            180.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Right finger 1"
+        },
+        {
+          "argb": 4282068762,
+          "op": "fill",
+          "rect": [
+            172.0,
+            180.0,
+            50.0,
+            7.0
+          ]
+        },
+        {
+          "argb": 4293516734,
+          "op": "fill",
+          "rect": [
+            173.0,
+            181.0,
+            48.0,
+            5.0
+          ]
+        },
+        {
+          "argb": 4281232174,
+          "op": "fill",
+          "rect": [
+            173.0,
+            181.0,
+            48.0,
+            5.0
+          ]
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            226.0,
+            180.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "100%"
+        },
+        {
+          "dst": [
+            44.0,
+            216.0,
+            86.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_medium"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            75.0,
+            219.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Back"
+        },
+        {
+          "dst": [
+            310.0,
+            216.0,
+            86.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_medium"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            338.0,
+            219.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Close"
+        },
+        {
+          "dst": [
+            380.0,
+            46.0,
+            14.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_mini"
+        },
+        {
+          "argb": 4279964681,
+          "op": "fill",
+          "rect": [
+            386.5,
+            50.5,
+            1.0,
+            2.0
+          ]
+        },
+        {
+          "argb": 4279964681,
+          "op": "fill",
+          "rect": [
+            385.5,
+            52.5,
+            3.0,
+            2.0
+          ]
+        },
+        {
+          "argb": 4279964681,
+          "op": "fill",
+          "rect": [
+            384.5,
+            54.5,
+            5.0,
+            2.0
+          ]
+        },
+        {
+          "dst": [
+            380.0,
+            183.0,
+            14.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_mini"
+        },
+        {
+          "argb": 4279964681,
+          "op": "fill",
+          "rect": [
+            384.5,
+            187.5,
+            5.0,
+            2.0
+          ]
+        },
+        {
+          "argb": 4279964681,
+          "op": "fill",
+          "rect": [
+            385.5,
+            189.5,
+            3.0,
+            2.0
+          ]
+        },
+        {
+          "argb": 4279964681,
+          "op": "fill",
+          "rect": [
+            386.5,
+            191.5,
+            1.0,
+            2.0
+          ]
+        },
+        {
+          "argb": 1073741824,
+          "op": "fill",
+          "rect": [
+            384.0,
+            63.0,
+            6.0,
+            118.0
+          ]
+        },
+        {
+          "argb": 4285405979,
+          "op": "fill",
+          "rect": [
+            384.0,
+            117.78571319580078,
+            6.0,
+            25.285715103149414
+          ]
+        }
+      ],
+      "name": "body",
+      "pointer": [
+        0.0,
+        0.0
+      ],
+      "size": [
+        420.0,
+        244.0
+      ]
+    },
+    {
+      "cmds": [
+        {
+          "dst": [
+            20.0,
+            0.0,
+            400.0,
+            244.0
+          ],
+          "op": "sprite",
+          "tex": "builder_paper_wide2"
+        },
+        {
+          "dst": [
+            6.0,
+            10.0,
+            32.0,
+            26.0
+          ],
+          "op": "sprite",
+          "tex": "tab_left_side1"
+        },
+        {
+          "dst": [
+            11.0,
+            13.0,
+            20.0,
+            20.0
+          ],
+          "op": "sprite",
+          "tex": "main"
+        },
+        {
+          "dst": [
+            0.0,
+            38.0,
+            32.0,
+            26.0
+          ],
+          "op": "sprite",
+          "tex": "tab_left_side2"
+        },
+        {
+          "dst": [
+            5.0,
+            41.0,
+            20.0,
+            20.0
+          ],
+          "op": "sprite",
+          "tex": "stats"
+        },
+        {
+          "dst": [
+            0.0,
+            66.0,
+            32.0,
+            26.0
+          ],
+          "op": "sprite",
+          "tex": "tab_left_side3"
+        },
+        {
+          "dst": [
+            5.0,
+            69.0,
+            20.0,
+            20.0
+          ],
+          "op": "sprite",
+          "tex": "requests"
+        },
+        {
+          "dst": [
+            0.0,
+            94.0,
+            32.0,
+            26.0
+          ],
+          "op": "sprite",
+          "tex": "tab_left_side4"
+        },
+        {
+          "dst": [
+            5.0,
+            97.0,
+            20.0,
+            20.0
+          ],
+          "op": "sprite",
+          "tex": "happiness"
+        },
+        {
+          "dst": [
+            0.0,
+            122.0,
+            32.0,
+            26.0
+          ],
+          "op": "sprite",
+          "tex": "tab_left_side1"
+        },
+        {
+          "dst": [
+            5.0,
+            125.0,
+            20.0,
+            20.0
+          ],
+          "op": "sprite",
+          "tex": "workers"
+        },
+        {
+          "dst": [
+            0.0,
+            150.0,
+            32.0,
+            26.0
+          ],
+          "op": "sprite",
+          "tex": "tab_left_side2"
+        },
+        {
+          "dst": [
+            5.0,
+            153.0,
+            20.0,
+            20.0
+          ],
+          "op": "sprite",
+          "tex": "inventory"
+        },
+        {
+          "dst": [
+            44.0,
+            12.0,
+            6.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "builder_sketch_left"
+        },
+        {
+          "dst": [
+            50.0,
+            12.0,
+            346.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "builder_sketch_center"
+        },
+        {
+          "dst": [
+            396.0,
+            12.0,
+            6.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "builder_sketch_right"
+        },
+        {
+          "argb": 4285405979,
+          "at": [
+            163.0,
+            16.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Alda Brook - level 1"
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            175.0,
+            32.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Farmer - content"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            48.0,
+            50.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Doing: Idle"
+        },
+        {
+          "argb": 201326592,
+          "op": "fill",
+          "rect": [
+            46.0,
+            63.0,
+            330.0,
+            17.0
+          ]
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            48.0,
+            67.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Health"
+        },
+        {
+          "argb": 4282068762,
+          "op": "fill",
+          "rect": [
+            152.0,
+            67.0,
+            120.0,
+            9.0
+          ]
+        },
+        {
+          "argb": 4293516734,
+          "op": "fill",
+          "rect": [
+            153.0,
+            68.0,
+            118.0,
+            7.0
+          ]
+        },
+        {
+          "argb": 4281232174,
+          "op": "fill",
+          "rect": [
+            153.0,
+            68.0,
+            83.0,
+            7.0
+          ]
+        },
+        {
+          "argb": 4281232174,
+          "at": [
+            332.0,
+            67.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "14 / 20"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            48.0,
+            84.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Food"
+        },
+        {
+          "argb": 4282068762,
+          "op": "fill",
+          "rect": [
+            152.0,
+            84.0,
+            120.0,
+            9.0
+          ]
+        },
+        {
+          "argb": 4293516734,
+          "op": "fill",
+          "rect": [
+            153.0,
+            85.0,
+            118.0,
+            7.0
+          ]
+        },
+        {
+          "argb": 4281232174,
+          "op": "fill",
+          "rect": [
+            153.0,
+            85.0,
+            118.0,
+            7.0
+          ]
+        },
+        {
+          "argb": 4281232174,
+          "at": [
+            350.0,
+            84.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "100%"
+        },
+        {
+          "argb": 201326592,
+          "op": "fill",
+          "rect": [
+            46.0,
+            97.0,
+            330.0,
+            17.0
+          ]
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            48.0,
+            101.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Rest"
+        },
+        {
+          "argb": 4282068762,
+          "op": "fill",
+          "rect": [
+            152.0,
+            101.0,
+            120.0,
+            9.0
+          ]
+        },
+        {
+          "argb": 4293516734,
+          "op": "fill",
+          "rect": [
+            153.0,
+            102.0,
+            118.0,
+            7.0
+          ]
+        },
+        {
+          "argb": 4281232174,
+          "op": "fill",
+          "rect": [
+            153.0,
+            102.0,
+            118.0,
+            7.0
+          ]
+        },
+        {
+          "argb": 4281232174,
+          "at": [
+            350.0,
+            101.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "100%"
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            48.0,
+            118.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Recreation 100"
+        },
+        {
+          "argb": 201326592,
+          "op": "fill",
+          "rect": [
+            46.0,
+            131.0,
+            330.0,
+            17.0
+          ]
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            48.0,
+            135.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Untended wounds: 0"
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            48.0,
+            152.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Comfort 16..26 C"
+        },
+        {
+          "dst": [
+            46.0,
+            165.0,
+            169.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_large"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            100.5,
+            168.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Operations"
+        },
+        {
+          "dst": [
+            44.0,
+            216.0,
+            86.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_medium"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            75.0,
+            219.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Back"
+        },
+        {
+          "dst": [
+            310.0,
+            216.0,
+            86.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_medium"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            338.0,
+            219.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Close"
+        },
+        {
+          "dst": [
+            380.0,
+            46.0,
+            14.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_mini_disabled"
+        },
+        {
+          "argb": 4287267954,
+          "op": "fill",
+          "rect": [
+            386.5,
+            50.5,
+            1.0,
+            2.0
+          ]
+        },
+        {
+          "argb": 4287267954,
+          "op": "fill",
+          "rect": [
+            385.5,
+            52.5,
+            3.0,
+            2.0
+          ]
+        },
+        {
+          "argb": 4287267954,
+          "op": "fill",
+          "rect": [
+            384.5,
+            54.5,
+            5.0,
+            2.0
+          ]
+        },
+        {
+          "dst": [
+            380.0,
+            183.0,
+            14.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_mini"
+        },
+        {
+          "argb": 4279964681,
+          "op": "fill",
+          "rect": [
+            384.5,
+            187.5,
+            5.0,
+            2.0
+          ]
+        },
+        {
+          "argb": 4279964681,
+          "op": "fill",
+          "rect": [
+            385.5,
+            189.5,
+            3.0,
+            2.0
+          ]
+        },
+        {
+          "argb": 4279964681,
+          "op": "fill",
+          "rect": [
+            386.5,
+            191.5,
+            1.0,
+            2.0
+          ]
+        },
+        {
+          "argb": 1073741824,
+          "op": "fill",
+          "rect": [
+            384.0,
+            63.0,
+            6.0,
+            118.0
+          ]
+        },
+        {
+          "argb": 4285405979,
+          "op": "fill",
+          "rect": [
+            384.0,
+            63.0,
+            6.0,
+            104.8888931274414
+          ]
+        }
+      ],
+      "name": "body_overview",
+      "pointer": [
+        0.0,
+        0.0
+      ],
+      "size": [
+        420.0,
+        244.0
+      ]
+    },
+    {
+      "cmds": [
+        {
+          "dst": [
+            20.0,
+            0.0,
+            400.0,
+            244.0
+          ],
+          "op": "sprite",
+          "tex": "builder_paper_wide2"
+        },
+        {
+          "dst": [
+            0.0,
+            10.0,
+            32.0,
+            26.0
+          ],
+          "op": "sprite",
+          "tex": "tab_left_side1"
+        },
+        {
+          "dst": [
+            5.0,
+            13.0,
+            20.0,
+            20.0
+          ],
+          "op": "sprite",
+          "tex": "main"
+        },
+        {
+          "dst": [
+            0.0,
+            38.0,
+            32.0,
+            26.0
+          ],
+          "op": "sprite",
+          "tex": "tab_left_side2"
+        },
+        {
+          "dst": [
+            5.0,
+            41.0,
+            20.0,
+            20.0
+          ],
+          "op": "sprite",
+          "tex": "stats"
+        },
+        {
+          "dst": [
+            6.0,
+            66.0,
+            32.0,
+            26.0
+          ],
+          "op": "sprite",
+          "tex": "tab_left_side3"
+        },
+        {
+          "dst": [
+            11.0,
+            69.0,
+            20.0,
+            20.0
+          ],
+          "op": "sprite",
+          "tex": "requests"
+        },
+        {
+          "dst": [
+            0.0,
+            94.0,
+            32.0,
+            26.0
+          ],
+          "op": "sprite",
+          "tex": "tab_left_side4"
+        },
+        {
+          "dst": [
+            5.0,
+            97.0,
+            20.0,
+            20.0
+          ],
+          "op": "sprite",
+          "tex": "happiness"
+        },
+        {
+          "dst": [
+            0.0,
+            122.0,
+            32.0,
+            26.0
+          ],
+          "op": "sprite",
+          "tex": "tab_left_side1"
+        },
+        {
+          "dst": [
+            5.0,
+            125.0,
+            20.0,
+            20.0
+          ],
+          "op": "sprite",
+          "tex": "workers"
+        },
+        {
+          "dst": [
+            0.0,
+            150.0,
+            32.0,
+            26.0
+          ],
+          "op": "sprite",
+          "tex": "tab_left_side2"
+        },
+        {
+          "dst": [
+            5.0,
+            153.0,
+            20.0,
+            20.0
+          ],
+          "op": "sprite",
+          "tex": "inventory"
+        },
+        {
+          "dst": [
+            44.0,
+            12.0,
+            6.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "builder_sketch_left"
+        },
+        {
+          "dst": [
+            50.0,
+            12.0,
+            346.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "builder_sketch_center"
+        },
+        {
+          "dst": [
+            396.0,
+            12.0,
+            6.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "builder_sketch_right"
+        },
+        {
+          "argb": 4285405979,
+          "at": [
+            163.0,
+            16.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Alda Brook - level 1"
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            175.0,
+            32.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Farmer - content"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            48.0,
+            54.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Operations ordered: 1/5"
+        },
+        {
+          "argb": 201326592,
+          "op": "fill",
+          "rect": [
+            46.0,
+            70.0,
+            330.0,
+            24.0
+          ]
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            48.0,
+            78.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Right click an order to cancel it"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            48.0,
+            97.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Remove Left eye"
+        },
+        {
+          "argb": 4288355356,
+          "at": [
+            48.0,
+            107.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Success: 7% - Missing part: wooden arm"
+        },
+        {
+          "argb": 536870912,
+          "op": "fill",
+          "rect": [
+            46.0,
+            117.0,
+            330.0,
+            1.0
+          ]
+        },
+        {
+          "dst": [
+            46.0,
+            121.0,
+            169.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_large"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            100.5,
+            124.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Operations"
+        },
+        {
+          "dst": [
+            44.0,
+            216.0,
+            86.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_medium"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            75.0,
+            219.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Back"
+        },
+        {
+          "dst": [
+            310.0,
+            216.0,
+            86.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_medium"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            338.0,
+            219.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Close"
+        }
+      ],
+      "name": "body_operations",
+      "pointer": [
+        0.0,
+        0.0
+      ],
+      "size": [
+        420.0,
+        244.0
+      ]
+    },
+    {
+      "cmds": [
+        {
+          "dst": [
+            20.0,
+            0.0,
+            400.0,
+            244.0
+          ],
+          "op": "sprite",
+          "tex": "builder_paper_wide2"
+        },
+        {
+          "dst": [
+            0.0,
+            10.0,
+            32.0,
+            26.0
+          ],
+          "op": "sprite",
+          "tex": "tab_left_side1"
+        },
+        {
+          "dst": [
+            5.0,
+            13.0,
+            20.0,
+            20.0
+          ],
+          "op": "sprite",
+          "tex": "main"
+        },
+        {
+          "dst": [
+            0.0,
+            38.0,
+            32.0,
+            26.0
+          ],
+          "op": "sprite",
+          "tex": "tab_left_side2"
+        },
+        {
+          "dst": [
+            5.0,
+            41.0,
+            20.0,
+            20.0
+          ],
+          "op": "sprite",
+          "tex": "stats"
+        },
+        {
+          "dst": [
+            0.0,
+            66.0,
+            32.0,
+            26.0
+          ],
+          "op": "sprite",
+          "tex": "tab_left_side3"
+        },
+        {
+          "dst": [
+            5.0,
+            69.0,
+            20.0,
+            20.0
+          ],
+          "op": "sprite",
+          "tex": "requests"
+        },
+        {
+          "dst": [
+            6.0,
+            94.0,
+            32.0,
+            26.0
+          ],
+          "op": "sprite",
+          "tex": "tab_left_side4"
+        },
+        {
+          "dst": [
+            11.0,
+            97.0,
+            20.0,
+            20.0
+          ],
+          "op": "sprite",
+          "tex": "happiness"
+        },
+        {
+          "dst": [
+            0.0,
+            122.0,
+            32.0,
+            26.0
+          ],
+          "op": "sprite",
+          "tex": "tab_left_side1"
+        },
+        {
+          "dst": [
+            5.0,
+            125.0,
+            20.0,
+            20.0
+          ],
+          "op": "sprite",
+          "tex": "workers"
+        },
+        {
+          "dst": [
+            0.0,
+            150.0,
+            32.0,
+            26.0
+          ],
+          "op": "sprite",
+          "tex": "tab_left_side2"
+        },
+        {
+          "dst": [
+            5.0,
+            153.0,
+            20.0,
+            20.0
+          ],
+          "op": "sprite",
+          "tex": "inventory"
+        },
+        {
+          "dst": [
+            44.0,
+            12.0,
+            6.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "builder_sketch_left"
+        },
+        {
+          "dst": [
+            50.0,
+            12.0,
+            346.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "builder_sketch_center"
+        },
+        {
+          "dst": [
+            396.0,
+            12.0,
+            6.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "builder_sketch_right"
+        },
+        {
+          "argb": 4285405979,
+          "at": [
+            163.0,
+            16.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Alda Brook - level 1"
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            175.0,
+            32.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Farmer - content"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            48.0,
+            48.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Mood"
+        },
+        {
+          "argb": 4282068762,
+          "op": "fill",
+          "rect": [
+            152.0,
+            48.0,
+            120.0,
+            9.0
+          ]
+        },
+        {
+          "argb": 4293516734,
+          "op": "fill",
+          "rect": [
+            153.0,
+            49.0,
+            118.0,
+            7.0
+          ]
+        },
+        {
+          "argb": 4282019493,
+          "op": "fill",
+          "rect": [
+            153.0,
+            49.0,
+            59.0,
+            7.0
+          ]
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            302.0,
+            48.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "content (+0)"
+        },
+        {
+          "argb": 4285405979,
+          "at": [
+            46.0,
+            61.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Thoughts"
+        },
+        {
+          "argb": 1073741824,
+          "op": "fill",
+          "rect": [
+            46.0,
+            70.0,
+            330.0,
+            1.0
+          ]
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            48.0,
+            74.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Nothing on their mind"
+        },
+        {
+          "argb": 4285405979,
+          "at": [
+            46.0,
+            87.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Traits and perks"
+        },
+        {
+          "argb": 1073741824,
+          "op": "fill",
+          "rect": [
+            46.0,
+            96.0,
+            330.0,
+            1.0
+          ]
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            48.0,
+            100.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Pessimist"
+        },
+        {
+          "argb": 201326592,
+          "op": "fill",
+          "rect": [
+            46.0,
+            111.0,
+            330.0,
+            13.0
+          ]
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            48.0,
+            113.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Too Smart"
+        },
+        {
+          "argb": 4285405979,
+          "at": [
+            46.0,
+            126.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Bonds"
+        },
+        {
+          "argb": 1073741824,
+          "op": "fill",
+          "rect": [
+            46.0,
+            135.0,
+            330.0,
+            1.0
+          ]
+        },
+        {
+          "argb": 201326592,
+          "op": "fill",
+          "rect": [
+            46.0,
+            137.0,
+            330.0,
+            13.0
+          ]
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            48.0,
+            139.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "No bonds yet"
+        },
+        {
+          "argb": 4285405979,
+          "at": [
+            46.0,
+            152.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Memories"
+        },
+        {
+          "argb": 1073741824,
+          "op": "fill",
+          "rect": [
+            46.0,
+            161.0,
+            330.0,
+            1.0
+          ]
+        },
+        {
+          "argb": 201326592,
+          "op": "fill",
+          "rect": [
+            46.0,
+            163.0,
+            330.0,
+            13.0
+          ]
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            48.0,
+            165.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "joined the camp"
+        },
+        {
+          "dst": [
+            44.0,
+            216.0,
+            86.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_medium"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            75.0,
+            219.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Back"
+        },
+        {
+          "dst": [
+            310.0,
+            216.0,
+            86.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_medium"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            338.0,
+            219.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Close"
+        }
+      ],
+      "name": "body_mood",
+      "pointer": [
+        0.0,
+        0.0
+      ],
+      "size": [
+        420.0,
+        244.0
+      ]
+    },
+    {
+      "cmds": [
+        {
+          "dst": [
+            20.0,
+            0.0,
+            400.0,
+            244.0
+          ],
+          "op": "sprite",
+          "tex": "builder_paper_wide2"
+        },
+        {
+          "dst": [
+            0.0,
+            10.0,
+            32.0,
+            26.0
+          ],
+          "op": "sprite",
+          "tex": "tab_left_side1"
+        },
+        {
+          "dst": [
+            5.0,
+            13.0,
+            20.0,
+            20.0
+          ],
+          "op": "sprite",
+          "tex": "main"
+        },
+        {
+          "dst": [
+            0.0,
+            38.0,
+            32.0,
+            26.0
+          ],
+          "op": "sprite",
+          "tex": "tab_left_side2"
+        },
+        {
+          "dst": [
+            5.0,
+            41.0,
+            20.0,
+            20.0
+          ],
+          "op": "sprite",
+          "tex": "stats"
+        },
+        {
+          "dst": [
+            0.0,
+            66.0,
+            32.0,
+            26.0
+          ],
+          "op": "sprite",
+          "tex": "tab_left_side3"
+        },
+        {
+          "dst": [
+            5.0,
+            69.0,
+            20.0,
+            20.0
+          ],
+          "op": "sprite",
+          "tex": "requests"
+        },
+        {
+          "dst": [
+            0.0,
+            94.0,
+            32.0,
+            26.0
+          ],
+          "op": "sprite",
+          "tex": "tab_left_side4"
+        },
+        {
+          "dst": [
+            5.0,
+            97.0,
+            20.0,
+            20.0
+          ],
+          "op": "sprite",
+          "tex": "happiness"
+        },
+        {
+          "dst": [
+            6.0,
+            122.0,
+            32.0,
+            26.0
+          ],
+          "op": "sprite",
+          "tex": "tab_left_side1"
+        },
+        {
+          "dst": [
+            11.0,
+            125.0,
+            20.0,
+            20.0
+          ],
+          "op": "sprite",
+          "tex": "workers"
+        },
+        {
+          "dst": [
+            0.0,
+            150.0,
+            32.0,
+            26.0
+          ],
+          "op": "sprite",
+          "tex": "tab_left_side2"
+        },
+        {
+          "dst": [
+            5.0,
+            153.0,
+            20.0,
+            20.0
+          ],
+          "op": "sprite",
+          "tex": "inventory"
+        },
+        {
+          "dst": [
+            44.0,
+            12.0,
+            6.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "builder_sketch_left"
+        },
+        {
+          "dst": [
+            50.0,
+            12.0,
+            346.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "builder_sketch_center"
+        },
+        {
+          "dst": [
+            396.0,
+            12.0,
+            6.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "builder_sketch_right"
+        },
+        {
+          "argb": 4285405979,
+          "at": [
+            163.0,
+            16.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Alda Brook - level 1"
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            175.0,
+            32.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Farmer - content"
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            48.0,
+            48.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Left click: next priority, right click: back"
+        },
+        {
+          "argb": 201326592,
+          "op": "fill",
+          "rect": [
+            46.0,
+            59.0,
+            330.0,
+            13.0
+          ]
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            48.0,
+            61.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Builder"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            186.0,
+            61.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Lv 1"
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            236.0,
+            61.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "0 xp"
+        },
+        {
+          "argb": 1090507627,
+          "op": "fill",
+          "rect": [
+            292.0,
+            60.0,
+            84.0,
+            11.0
+          ]
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            304.0,
+            61.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Priority 3"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            48.0,
+            74.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Farmer"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            186.0,
+            74.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Lv 1"
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            236.0,
+            74.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "0 xp"
+        },
+        {
+          "argb": 1090507627,
+          "op": "fill",
+          "rect": [
+            292.0,
+            73.0,
+            84.0,
+            11.0
+          ]
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            304.0,
+            74.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Priority 1"
+        },
+        {
+          "argb": 201326592,
+          "op": "fill",
+          "rect": [
+            46.0,
+            85.0,
+            330.0,
+            13.0
+          ]
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            48.0,
+            87.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Miner"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            186.0,
+            87.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Lv 1"
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            236.0,
+            87.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "0 xp"
+        },
+        {
+          "argb": 1090507627,
+          "op": "fill",
+          "rect": [
+            292.0,
+            86.0,
+            84.0,
+            11.0
+          ]
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            304.0,
+            87.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Priority 3"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            48.0,
+            100.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Hauler"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            186.0,
+            100.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Lv 1"
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            236.0,
+            100.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "0 xp"
+        },
+        {
+          "argb": 1090507627,
+          "op": "fill",
+          "rect": [
+            292.0,
+            99.0,
+            84.0,
+            11.0
+          ]
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            304.0,
+            100.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Priority 3"
+        },
+        {
+          "argb": 201326592,
+          "op": "fill",
+          "rect": [
+            46.0,
+            111.0,
+            330.0,
+            13.0
+          ]
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            48.0,
+            113.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Smith"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            186.0,
+            113.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Lv 1"
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            236.0,
+            113.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "0 xp"
+        },
+        {
+          "argb": 1090507627,
+          "op": "fill",
+          "rect": [
+            292.0,
+            112.0,
+            84.0,
+            11.0
+          ]
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            304.0,
+            113.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Priority 3"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            48.0,
+            126.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Cook"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            186.0,
+            126.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Lv 1"
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            236.0,
+            126.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "0 xp"
+        },
+        {
+          "argb": 1090507627,
+          "op": "fill",
+          "rect": [
+            292.0,
+            125.0,
+            84.0,
+            11.0
+          ]
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            304.0,
+            126.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Priority 3"
+        },
+        {
+          "argb": 201326592,
+          "op": "fill",
+          "rect": [
+            46.0,
+            137.0,
+            330.0,
+            13.0
+          ]
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            48.0,
+            139.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Guard"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            186.0,
+            139.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Lv 1"
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            236.0,
+            139.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "0 xp"
+        },
+        {
+          "argb": 536870912,
+          "op": "fill",
+          "rect": [
+            292.0,
+            138.0,
+            84.0,
+            11.0
+          ]
+        },
+        {
+          "argb": 4287267954,
+          "at": [
+            325.0,
+            139.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Off"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            48.0,
+            152.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Doctor"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            186.0,
+            152.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Lv 1"
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            236.0,
+            152.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "0 xp"
+        },
+        {
+          "argb": 1090507627,
+          "op": "fill",
+          "rect": [
+            292.0,
+            151.0,
+            84.0,
+            11.0
+          ]
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            304.0,
+            152.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Priority 3"
+        },
+        {
+          "argb": 201326592,
+          "op": "fill",
+          "rect": [
+            46.0,
+            163.0,
+            330.0,
+            13.0
+          ]
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            48.0,
+            165.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Lumberjack"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            186.0,
+            165.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Lv 1"
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            236.0,
+            165.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "0 xp"
+        },
+        {
+          "argb": 1090507627,
+          "op": "fill",
+          "rect": [
+            292.0,
+            164.0,
+            84.0,
+            11.0
+          ]
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            304.0,
+            165.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Priority 3"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            48.0,
+            178.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Researcher"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            186.0,
+            178.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Lv 1"
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            236.0,
+            178.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "0 xp"
+        },
+        {
+          "argb": 1090507627,
+          "op": "fill",
+          "rect": [
+            292.0,
+            177.0,
+            84.0,
+            11.0
+          ]
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            304.0,
+            178.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Priority 3"
+        },
+        {
+          "dst": [
+            44.0,
+            216.0,
+            86.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_medium"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            75.0,
+            219.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Back"
+        },
+        {
+          "dst": [
+            310.0,
+            216.0,
+            86.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_medium"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            338.0,
+            219.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Close"
+        },
+        {
+          "dst": [
+            380.0,
+            46.0,
+            14.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_mini_disabled"
+        },
+        {
+          "argb": 4287267954,
+          "op": "fill",
+          "rect": [
+            386.5,
+            50.5,
+            1.0,
+            2.0
+          ]
+        },
+        {
+          "argb": 4287267954,
+          "op": "fill",
+          "rect": [
+            385.5,
+            52.5,
+            3.0,
+            2.0
+          ]
+        },
+        {
+          "argb": 4287267954,
+          "op": "fill",
+          "rect": [
+            384.5,
+            54.5,
+            5.0,
+            2.0
+          ]
+        },
+        {
+          "dst": [
+            380.0,
+            183.0,
+            14.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_mini"
+        },
+        {
+          "argb": 4279964681,
+          "op": "fill",
+          "rect": [
+            384.5,
+            187.5,
+            5.0,
+            2.0
+          ]
+        },
+        {
+          "argb": 4279964681,
+          "op": "fill",
+          "rect": [
+            385.5,
+            189.5,
+            3.0,
+            2.0
+          ]
+        },
+        {
+          "argb": 4279964681,
+          "op": "fill",
+          "rect": [
+            386.5,
+            191.5,
+            1.0,
+            2.0
+          ]
+        },
+        {
+          "argb": 1073741824,
+          "op": "fill",
+          "rect": [
+            384.0,
+            63.0,
+            6.0,
+            118.0
+          ]
+        },
+        {
+          "argb": 4285405979,
+          "op": "fill",
+          "rect": [
+            384.0,
+            63.0,
+            6.0,
+            61.80952835083008
+          ]
+        }
+      ],
+      "name": "body_skills",
+      "pointer": [
+        0.0,
+        0.0
+      ],
+      "size": [
+        420.0,
+        244.0
+      ]
+    },
+    {
+      "cmds": [
+        {
+          "dst": [
+            20.0,
+            0.0,
+            400.0,
+            244.0
+          ],
+          "op": "sprite",
+          "tex": "builder_paper_wide2"
+        },
+        {
+          "dst": [
+            0.0,
+            10.0,
+            32.0,
+            26.0
+          ],
+          "op": "sprite",
+          "tex": "tab_left_side1"
+        },
+        {
+          "dst": [
+            5.0,
+            13.0,
+            20.0,
+            20.0
+          ],
+          "op": "sprite",
+          "tex": "main"
+        },
+        {
+          "dst": [
+            0.0,
+            38.0,
+            32.0,
+            26.0
+          ],
+          "op": "sprite",
+          "tex": "tab_left_side2"
+        },
+        {
+          "dst": [
+            5.0,
+            41.0,
+            20.0,
+            20.0
+          ],
+          "op": "sprite",
+          "tex": "stats"
+        },
+        {
+          "dst": [
+            0.0,
+            66.0,
+            32.0,
+            26.0
+          ],
+          "op": "sprite",
+          "tex": "tab_left_side3"
+        },
+        {
+          "dst": [
+            5.0,
+            69.0,
+            20.0,
+            20.0
+          ],
+          "op": "sprite",
+          "tex": "requests"
+        },
+        {
+          "dst": [
+            0.0,
+            94.0,
+            32.0,
+            26.0
+          ],
+          "op": "sprite",
+          "tex": "tab_left_side4"
+        },
+        {
+          "dst": [
+            5.0,
+            97.0,
+            20.0,
+            20.0
+          ],
+          "op": "sprite",
+          "tex": "happiness"
+        },
+        {
+          "dst": [
+            0.0,
+            122.0,
+            32.0,
+            26.0
+          ],
+          "op": "sprite",
+          "tex": "tab_left_side1"
+        },
+        {
+          "dst": [
+            5.0,
+            125.0,
+            20.0,
+            20.0
+          ],
+          "op": "sprite",
+          "tex": "workers"
+        },
+        {
+          "dst": [
+            6.0,
+            150.0,
+            32.0,
+            26.0
+          ],
+          "op": "sprite",
+          "tex": "tab_left_side2"
+        },
+        {
+          "dst": [
+            11.0,
+            153.0,
+            20.0,
+            20.0
+          ],
+          "op": "sprite",
+          "tex": "inventory"
+        },
+        {
+          "dst": [
+            44.0,
+            12.0,
+            6.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "builder_sketch_left"
+        },
+        {
+          "dst": [
+            50.0,
+            12.0,
+            346.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "builder_sketch_center"
+        },
+        {
+          "dst": [
+            396.0,
+            12.0,
+            6.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "builder_sketch_right"
+        },
+        {
+          "argb": 4285405979,
+          "at": [
+            163.0,
+            16.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Alda Brook - level 1"
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            175.0,
+            32.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Farmer - content"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            48.0,
+            50.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Outfit: anything"
+        },
+        {
+          "dst": [
+            290.0,
+            46.0,
+            86.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_medium"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            315.0,
+            49.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Change"
+        },
+        {
+          "argb": 4285405979,
+          "at": [
+            46.0,
+            67.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Clothes"
+        },
+        {
+          "argb": 1073741824,
+          "op": "fill",
+          "rect": [
+            46.0,
+            78.0,
+            330.0,
+            1.0
+          ]
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            48.0,
+            84.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Wears nothing of note"
+        },
+        {
+          "argb": 4285405979,
+          "at": [
+            46.0,
+            101.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Rooms"
+        },
+        {
+          "argb": 1073741824,
+          "op": "fill",
+          "rect": [
+            46.0,
+            112.0,
+            330.0,
+            1.0
+          ]
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            48.0,
+            118.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "No bedroom"
+        },
+        {
+          "argb": 201326592,
+          "op": "fill",
+          "rect": [
+            46.0,
+            131.0,
+            330.0,
+            17.0
+          ]
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            48.0,
+            135.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "No dining room"
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            48.0,
+            152.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "No rec room"
+        },
+        {
+          "dst": [
+            44.0,
+            216.0,
+            86.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_medium"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            75.0,
+            219.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Back"
+        },
+        {
+          "dst": [
+            310.0,
+            216.0,
+            86.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_medium"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            338.0,
+            219.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Close"
+        }
+      ],
+      "name": "body_gear",
+      "pointer": [
+        0.0,
+        0.0
+      ],
+      "size": [
+        420.0,
+        244.0
+      ]
+    }
+  ]
+}

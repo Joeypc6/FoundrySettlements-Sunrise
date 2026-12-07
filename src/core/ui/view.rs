@@ -1,0 +1,562 @@
+//! The view model: what the server tells the client's window to show, as a compact versioned binary
+//! (the menu's one-time `extra` bytes). It is built on the server from the camp (`build.rs`) and holds
+//! only what is drawn: no ids of entities (the server keeps those, see `Targets`).
+//!
+//! Text travels as a [`Txt`]: a translation key with arguments (the client translates it and the
+//! test suite checks every key exists in `en_us` and `de_de`), or literal text (names).
+
+use super::paper::PaperView;
+use super::wire::{Reader, Writer};
+use crate::core::{Arg, Line};
+
+/// The format's version: a client that gets another one draws nothing and closes.
+pub const VERSION: u8 = 2;
+/// The most the client will take (the SDK's budget is 32 KiB; stay under).
+pub const MAX_BYTES: usize = 30_000;
+const MAX_DEPTH: usize = 6;
+const MAX_ROWS: usize = 400;
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Txt {
+    /// Shown as is (a colonist's name, a faction's).
+    Lit(String),
+    /// A lang key; `%s` in its text takes the arguments in order.
+    Key { key: String, args: Vec<Txt> },
+    /// Literal text with `%s` holes (a joined list).
+    Template { en: String, args: Vec<Txt> },
+}
+
+impl Txt {
+    pub fn lit(s: impl Into<String>) -> Txt {
+        Txt::Lit(s.into())
+    }
+
+    pub fn key(key: &str) -> Txt {
+        Txt::Key { key: key.to_owned(), args: Vec::new() }
+    }
+
+    /// The text with `tr` as the translation (`None` for a missing key shows the key itself).
+    pub fn render(&self, tr: &dyn Fn(&str) -> Option<String>) -> String {
+        match self {
+            Txt::Lit(s) => s.clone(),
+            Txt::Key { key, args } => fill(&tr(key).unwrap_or_else(|| key.clone()), args, tr),
+            Txt::Template { en, args } => fill(en, args, tr),
+        }
+    }
+
+    pub(super) fn write(&self, w: &mut Writer) {
+        match self {
+            Txt::Lit(s) => {
+                w.u8(0);
+                w.str(s);
+            }
+            Txt::Key { key, args } => {
+                w.u8(1);
+                w.str(key);
+                write_args(w, args);
+            }
+            Txt::Template { en, args } => {
+                w.u8(2);
+                w.str(en);
+                write_args(w, args);
+            }
+        }
+    }
+
+    pub(super) fn read(r: &mut Reader, depth: usize) -> Option<Txt> {
+        if depth > MAX_DEPTH {
+            return None;
+        }
+        Some(match r.u8()? {
+            0 => Txt::Lit(r.str()?),
+            1 => Txt::Key { key: r.str()?, args: read_args(r, depth)? },
+            2 => Txt::Template { en: r.str()?, args: read_args(r, depth)? },
+            _ => return None,
+        })
+    }
+
+    /// The lang keys this text and its arguments use.
+    pub fn keys(&self, out: &mut Vec<String>) {
+        match self {
+            Txt::Lit(_) => {}
+            Txt::Key { key, args } => {
+                out.push(key.clone());
+                args.iter().for_each(|a| a.keys(out));
+            }
+            Txt::Template { args, .. } => args.iter().for_each(|a| a.keys(out)),
+        }
+    }
+}
+
+fn fill(template: &str, args: &[Txt], tr: &dyn Fn(&str) -> Option<String>) -> String {
+    let mut out = String::with_capacity(template.len() + 16);
+    let mut args = args.iter();
+    let mut rest = template;
+    while let Some(at) = rest.find('%') {
+        out.push_str(&rest[..at]);
+        rest = &rest[at + 1..];
+        if let Some(after) = rest.strip_prefix('s') {
+            match args.next() {
+                Some(a) => out.push_str(&a.render(tr)),
+                None => out.push_str("%s"),
+            }
+            rest = after;
+        } else {
+            // "%%" is a literal percent sign, as in the game's own translations; a lone one stays.
+            out.push('%');
+            rest = rest.strip_prefix('%').unwrap_or(rest);
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+fn write_args(w: &mut Writer, args: &[Txt]) {
+    w.u8(args.len().min(8) as u8);
+    for a in args.iter().take(8) {
+        a.write(w);
+    }
+}
+
+fn read_args(r: &mut Reader, depth: usize) -> Option<Vec<Txt>> {
+    let n = usize::from(r.u8()?);
+    if n > 8 {
+        return None;
+    }
+    (0..n).map(|_| Txt::read(r, depth + 1)).collect()
+}
+
+impl From<&Line> for Txt {
+    fn from(l: &Line) -> Txt {
+        let args: Vec<Txt> = l.args.iter().map(|a| match a {
+            Arg::Str(s) => Txt::Lit(s.clone()),
+            Arg::Line(l) => Txt::from(l),
+        }).collect();
+        match (l.key.is_empty(), args.is_empty()) {
+            (false, _) => Txt::Key { key: l.key.to_owned(), args },
+            (true, true) => Txt::Lit(l.en.clone()),
+            (true, false) => Txt::Template { en: l.en.clone(), args },
+        }
+    }
+}
+
+impl From<Line> for Txt {
+    fn from(l: Line) -> Txt {
+        Txt::from(&l)
+    }
+}
+
+/// The town hall's overview numbers.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Overview {
+    pub name: String,
+    pub colonists: u16,
+    pub cap: u16,
+    /// The colonists' average mood, -100..=100.
+    pub mood: i32,
+    /// The colonists' average fullness, 0..=100.
+    pub fed: u8,
+    /// The food in the stockpiles as a percent of the camp's meal target, 0..=100.
+    pub food: u8,
+    /// The food items in the stockpiles, and the meal target.
+    pub meals: u32,
+    pub meal_target: u32,
+    /// Whole days the stocked food lasts the colonists; `None` with nobody to feed.
+    pub food_days: Option<u16>,
+    pub beds: u16,
+    pub researching: u32,
+    /// Items the stockpiles lost to rot and weather this session.
+    pub spoiled: u32,
+    /// The topic being studied and its percent done, if any.
+    pub studying: Option<(String, u8)>,
+    /// Guards on the roster and hostile creatures near the camp.
+    pub guards: u16,
+    pub threats: u16,
+    /// The last few things that happened, newest first (at most 5 are shown).
+    pub events: Vec<Txt>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct CitizenRow {
+    pub name: String,
+    pub job: Txt,
+    pub mood: i32,
+    pub health: Option<(u16, u16)>,
+    pub food: u8,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct PermRow {
+    pub name: Txt,
+    pub on: bool,
+    pub enforced: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Permissions {
+    /// The rank whose actions are shown (0..4).
+    pub rank: u8,
+    pub ranks: Vec<Txt>,
+    /// A named player and their rank.
+    pub players: Vec<(String, Txt)>,
+    pub actions: Vec<PermRow>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct PrisonerRow {
+    pub name: String,
+    pub faction: String,
+    pub guilty: bool,
+    /// Resistance and its starting maximum, in tenths.
+    pub resistance: u16,
+    pub resistance_max: u16,
+    pub mood: i32,
+    pub fed: u8,
+    /// The standing order's index in `prison::Order::ALL`.
+    pub order: u8,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct GuestRow {
+    pub name: String,
+    pub caravan: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Body {
+    Overview(Overview),
+    Citizens(Vec<CitizenRow>),
+    Permissions(Permissions),
+    Prison(Vec<PrisonerRow>),
+    Arrest(Vec<GuestRow>),
+    /// The hut window's current tab.
+    Hut(PaperView),
+    /// The body sheet's current tab.
+    Colonist(PaperView),
+    /// Lane C: the work orders page, its requests tab, the rooms and the research (`orders.rs`, `rooms.rs`, `research.rs`).
+    Orders(super::orders::Orders),
+    Requests(super::orders::Requests),
+    Rooms(super::rooms::Rooms),
+    Research(super::research::Research),
+    /// The colony sheets (`stock.rs`, `zones.rs`, `trade.rs`, `operations.rs`).
+    Stock(PaperView),
+    Zones(PaperView),
+    Trade(PaperView),
+    Operations(PaperView),
+    /// BN1: the fabrication bench (`bench.rs`).
+    Bench(PaperView),
+}
+
+/// Which window a view is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    TownHall,
+    Prison,
+    Arrest,
+    Hut,
+    Body,
+    /// The research window: a book without the town hall's side tabs.
+    Research,
+    /// A colony sheet: a paper window with the colony's side tabs.
+    Sheet,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct View {
+    /// The window's title (also the menu's title).
+    pub title: Txt,
+    /// The list's scroll (rows) the window starts at.
+    pub scroll: u16,
+    /// The viewer may manage huts (prison orders, arrests): the buttons draw enabled.
+    pub manage: bool,
+    /// The viewer may edit permissions.
+    pub edit_perms: bool,
+    pub body: Body,
+}
+
+impl View {
+    pub fn kind(&self) -> Kind {
+        match self.body {
+            Body::Overview(_) | Body::Citizens(_) | Body::Permissions(_) | Body::Orders(_) | Body::Requests(_) | Body::Rooms(_) => Kind::TownHall,
+            Body::Prison(_) => Kind::Prison,
+            Body::Arrest(_) => Kind::Arrest,
+            Body::Hut(_) => Kind::Hut,
+            Body::Colonist(_) => Kind::Body,
+            Body::Research(_) => Kind::Research,
+            Body::Stock(_) | Body::Zones(_) | Body::Trade(_) | Body::Operations(_) | Body::Bench(_) => Kind::Sheet,
+        }
+    }
+
+    /// The town hall tab this view is (0 overview, 1 citizens, 2 permissions).
+    pub fn tab(&self) -> u8 {
+        match self.body {
+            Body::Citizens(_) => 1,
+            Body::Permissions(_) => 2,
+            Body::Orders(_) | Body::Requests(_) => 3,
+            Body::Rooms(_) => 4,
+            _ => 0,
+        }
+    }
+
+    /// The rows of the window's list, if it has one.
+    pub fn rows(&self) -> usize {
+        match &self.body {
+            Body::Overview(_) => 0,
+            Body::Citizens(r) => r.len(),
+            Body::Permissions(p) => p.actions.len(),
+            Body::Prison(r) => r.len(),
+            Body::Arrest(r) => r.len(),
+            Body::Hut(p) | Body::Colonist(p) | Body::Stock(p) | Body::Zones(p) | Body::Trade(p) | Body::Operations(p) | Body::Bench(p) => p.rows.len(),
+            Body::Orders(o) => o.rows.len(),
+            Body::Requests(q) => q.rows.len(),
+            Body::Rooms(r) => r.rows.len(),
+            Body::Research(r) => r.nodes.len(),
+        }
+    }
+
+    pub fn encode(&self) -> Vec<u8> {
+        let mut w = Writer::default();
+        w.u8(VERSION);
+        self.title.write(&mut w);
+        w.u16(self.scroll);
+        w.bool(self.manage);
+        w.bool(self.edit_perms);
+        match &self.body {
+            Body::Overview(o) => {
+                w.u8(0);
+                w.str(&o.name);
+                w.u16(o.colonists);
+                w.u16(o.cap);
+                w.i32(o.mood);
+                w.u8(o.fed);
+                w.u8(o.food);
+                w.u32(o.meals);
+                w.u32(o.meal_target);
+                w.bool(o.food_days.is_some());
+                w.u16(o.food_days.unwrap_or(0));
+                w.u16(o.beds);
+                w.u32(o.researching);
+                w.u32(o.spoiled);
+                match &o.studying {
+                    Some((t, pct)) => {
+                        w.bool(true);
+                        w.str(t);
+                        w.u8(*pct);
+                    }
+                    None => w.bool(false),
+                }
+                w.u16(o.guards);
+                w.u16(o.threats);
+                write_args(&mut w, &o.events);
+            }
+            Body::Citizens(rows) => {
+                w.u8(1);
+                w.u16(rows.len().min(MAX_ROWS) as u16);
+                for c in rows.iter().take(MAX_ROWS) {
+                    w.str(&c.name);
+                    c.job.write(&mut w);
+                    w.i32(c.mood);
+                    match c.health {
+                        Some((h, m)) => {
+                            w.bool(true);
+                            w.u16(h);
+                            w.u16(m);
+                        }
+                        None => w.bool(false),
+                    }
+                    w.u8(c.food);
+                }
+            }
+            Body::Permissions(p) => {
+                w.u8(2);
+                w.u8(p.rank);
+                w.u8(p.ranks.len().min(8) as u8);
+                for r in p.ranks.iter().take(8) {
+                    r.write(&mut w);
+                }
+                w.u8(p.players.len().min(16) as u8);
+                for (who, rank) in p.players.iter().take(16) {
+                    w.str(who);
+                    rank.write(&mut w);
+                }
+                w.u16(p.actions.len().min(MAX_ROWS) as u16);
+                for a in p.actions.iter().take(MAX_ROWS) {
+                    a.name.write(&mut w);
+                    w.bool(a.on);
+                    w.bool(a.enforced);
+                }
+            }
+            Body::Prison(rows) => {
+                w.u8(3);
+                w.u16(rows.len().min(MAX_ROWS) as u16);
+                for p in rows.iter().take(MAX_ROWS) {
+                    w.str(&p.name);
+                    w.str(&p.faction);
+                    w.bool(p.guilty);
+                    w.u16(p.resistance);
+                    w.u16(p.resistance_max);
+                    w.i32(p.mood);
+                    w.u8(p.fed);
+                    w.u8(p.order);
+                }
+            }
+            Body::Arrest(rows) => {
+                w.u8(4);
+                w.u16(rows.len().min(MAX_ROWS) as u16);
+                for g in rows.iter().take(MAX_ROWS) {
+                    w.str(&g.name);
+                    w.bool(g.caravan);
+                }
+            }
+            Body::Orders(o) => {
+                w.u8(5);
+                o.write(&mut w);
+            }
+            Body::Requests(q) => {
+                w.u8(6);
+                q.write(&mut w);
+            }
+            Body::Rooms(r) => {
+                w.u8(7);
+                r.write(&mut w);
+            }
+            Body::Research(r) => {
+                w.u8(8);
+                r.write(&mut w);
+            }
+            Body::Hut(p) => {
+                w.u8(9);
+                p.write(&mut w);
+            }
+            Body::Colonist(p) => {
+                w.u8(10);
+                p.write(&mut w);
+            }
+            Body::Stock(p) => {
+                w.u8(11);
+                p.write(&mut w);
+            }
+            Body::Zones(p) => {
+                w.u8(12);
+                p.write(&mut w);
+            }
+            Body::Trade(p) => {
+                w.u8(13);
+                p.write(&mut w);
+            }
+            Body::Operations(p) => {
+                w.u8(14);
+                p.write(&mut w);
+            }
+            Body::Bench(p) => {
+                w.u8(15);
+                p.write(&mut w);
+            }
+        }
+        w.buf
+    }
+
+    /// `None` for any malformed, truncated, oversized or other-version bytes.
+    pub fn decode(bytes: &[u8]) -> Option<View> {
+        if bytes.len() > MAX_BYTES {
+            return None;
+        }
+        let mut r = Reader::new(bytes);
+        if r.u8()? != VERSION {
+            return None;
+        }
+        let title = Txt::read(&mut r, 0)?;
+        let scroll = r.u16()?;
+        let manage = r.bool()?;
+        let edit_perms = r.bool()?;
+        let body = match r.u8()? {
+            0 => Body::Overview(Overview {
+                name: r.str()?,
+                colonists: r.u16()?,
+                cap: r.u16()?,
+                mood: r.i32()?,
+                fed: r.u8()?,
+                food: r.u8()?,
+                meals: r.u32()?,
+                meal_target: r.u32()?,
+                food_days: {
+                    let some = r.bool()?;
+                    let days = r.u16()?;
+                    some.then_some(days)
+                },
+                beds: r.u16()?,
+                researching: r.u32()?,
+                spoiled: r.u32()?,
+                studying: if r.bool()? { Some((r.str()?, r.u8()?)) } else { None },
+                guards: r.u16()?,
+                threats: r.u16()?,
+                events: read_args(&mut r, 0)?,
+            }),
+            1 => {
+                let n = r.count(8)?;
+                let mut rows = Vec::with_capacity(n);
+                for _ in 0..n {
+                    rows.push(CitizenRow {
+                        name: r.str()?,
+                        job: Txt::read(&mut r, 0)?,
+                        mood: r.i32()?,
+                        health: if r.bool()? { Some((r.u16()?, r.u16()?)) } else { None },
+                        food: r.u8()?,
+                    });
+                }
+                Body::Citizens(rows)
+            }
+            2 => {
+                let rank = r.u8()?;
+                let n = usize::from(r.u8()?);
+                let ranks = (0..n).map(|_| Txt::read(&mut r, 0)).collect::<Option<Vec<_>>>()?;
+                let n = usize::from(r.u8()?);
+                let players = (0..n).map(|_| Some((r.str()?, Txt::read(&mut r, 0)?))).collect::<Option<Vec<_>>>()?;
+                let n = r.count(4)?;
+                let mut actions = Vec::with_capacity(n);
+                for _ in 0..n {
+                    actions.push(PermRow { name: Txt::read(&mut r, 0)?, on: r.bool()?, enforced: r.bool()? });
+                }
+                Body::Permissions(Permissions { rank, ranks, players, actions })
+            }
+            3 => {
+                let n = r.count(12)?;
+                let mut rows = Vec::with_capacity(n);
+                for _ in 0..n {
+                    rows.push(PrisonerRow {
+                        name: r.str()?,
+                        faction: r.str()?,
+                        guilty: r.bool()?,
+                        resistance: r.u16()?,
+                        resistance_max: r.u16()?,
+                        mood: r.i32()?,
+                        fed: r.u8()?,
+                        order: r.u8()?,
+                    });
+                }
+                Body::Prison(rows)
+            }
+            4 => {
+                let n = r.count(3)?;
+                let mut rows = Vec::with_capacity(n);
+                for _ in 0..n {
+                    rows.push(GuestRow { name: r.str()?, caravan: r.bool()? });
+                }
+                Body::Arrest(rows)
+            }
+            5 => Body::Orders(super::orders::Orders::read(&mut r)?),
+            6 => Body::Requests(super::orders::Requests::read(&mut r)?),
+            7 => Body::Rooms(super::rooms::Rooms::read(&mut r)?),
+            8 => Body::Research(super::research::Research::read(&mut r)?),
+            9 => Body::Hut(PaperView::read(&mut r)?),
+            10 => Body::Colonist(PaperView::read(&mut r)?),
+            11 => Body::Stock(PaperView::read(&mut r)?),
+            12 => Body::Zones(PaperView::read(&mut r)?),
+            13 => Body::Trade(PaperView::read(&mut r)?),
+            14 => Body::Operations(PaperView::read(&mut r)?),
+            15 => Body::Bench(PaperView::read(&mut r)?),
+            _ => return None,
+        };
+        r.done().then_some(View { title, scroll, manage, edit_perms, body })
+    }
+}

@@ -1,0 +1,1174 @@
+{
+  "variants": {
+    "kind=dirt,level=1": [
+      {
+        "model": "foundry_settlements:block/filth_dirt_1",
+        "y": 0
+      },
+      {
+        "model": "foundry_settlements:block/filth_dirt_1",
+        "y": 90
+      },
+      {
+        "model": "foundry_settlements:block/filth_dirt_1",
+        "y": 180
+      },
+      {
+        "model": "foundry_settlements:block/filth_dirt_1",
+        "y": 270
+      }
+    ],
+    "kind=dirt,level=2": [
+      {
+        "model": "foundry_settlements:block/filth_dirt_2",
+        "y": 0
+      },
+      {
+        "model": "foundry_settlements:block/filth_dirt_2",
+        "y": 90
+      },
+      {
+        "model": "foundry_settlements:block/filth_dirt_2",
+        "y": 180
+      },
+      {
+        "model": "foundry_settlements:block/filth_dirt_2",
+        "y": 270
+      }
+    ],
+    "kind=dirt,level=3": [
+      {
+        "model": "foundry_settlements:block/filth_dirt_3",
+        "y": 0
+      },
+      {
+        "model": "foundry_settlements:block/filth_dirt_3",
+        "y": 90
+      },
+      {
+        "model": "foundry_settlements:block/filth_dirt_3",
+        "y": 180
+      },
+      {
+        "model": "foundry_settlements:block/filth_dirt_3",
+        "y": 270
+      }
+    ],
+    "kind=dirt,level=4": [
+      {
+        "model": "foundry_settlements:block/filth_dirt_4",
+        "y": 0
+      },
+      {
+        "model": "foundry_settlements:block/filth_dirt_4",
+        "y": 90
+      },
+      {
+        "model": "foundry_settlements:block/filth_dirt_4",
+        "y": 180
+      },
+      {
+        "model": "foundry_settlements:block/filth_dirt_4",
+        "y": 270
+      }
+    ],
+    "kind=dirt,level=5": [
+      {
+        "model": "foundry_settlements:block/filth_dirt_5",
+        "y": 0
+      },
+      {
+        "model": "foundry_settlements:block/filth_dirt_5",
+        "y": 90
+      },
+      {
+        "model": "foundry_settlements:block/filth_dirt_5",
+        "y": 180
+      },
+      {
+        "model": "foundry_settlements:block/filth_dirt_5",
+        "y": 270
+      }
+    ],
+    "kind=sand,level=1": [
+      {
+        "model": "foundry_settlements:block/filth_sand_1",
+        "y": 0
+      },
+      {
+        "model": "foundry_settlements:block/filth_sand_1",
+        "y": 90
+      },
+      {
+        "model": "foundry_settlements:block/filth_sand_1",
+        "y": 180
+      },
+      {
+        "model": "foundry_settlements:block/filth_sand_1",
+        "y": 270
+      }
+    ],
+    "kind=sand,level=2": [
+      {
+        "model": "foundry_settlements:block/filth_sand_2",
+        "y": 0
+      },
+      {
+        "model": "foundry_settlements:block/filth_sand_2",
+        "y": 90
+      },
+      {
+        "model": "foundry_settlements:block/filth_sand_2",
+        "y": 180
+      },
+      {
+        "model": "foundry_settlements:block/filth_sand_2",
+        "y": 270
+      }
+    ],
+    "kind=sand,level=3": [
+      {
+        "model": "foundry_settlements:block/filth_sand_3",
+        "y": 0
+      },
+      {
+        "model": "foundry_settlements:block/filth_sand_3",
+        "y": 90
+      },
+      {
+        "model": "foundry_settlements:block/filth_sand_3",
+        "y": 180
+      },
+      {
+        "model": "foundry_settlements:block/filth_sand_3",
+        "y": 270
+      }
+    ],
+    "kind=sand,level=4": [
+      {
+        "model": "foundry_settlements:block/filth_sand_4",
+        "y": 0
+      },
+      {
+        "model": "foundry_settlements:block/filth_sand_4",
+        "y": 90
+      },
+      {
+        "model": "foundry_settlements:block/filth_sand_4",
+        "y": 180
+      },
+      {
+        "model": "foundry_settlements:block/filth_sand_4",
+        "y": 270
+      }
+    ],
+    "kind=sand,level=5": [
+      {
+        "model": "foundry_settlements:block/filth_sand_5",
+        "y": 0
+      },
+      {
+        "model": "foundry_settlements:block/filth_sand_5",
+        "y": 90
+      },
+      {
+        "model": "foundry_settlements:block/filth_sand_5",
+        "y": 180
+      },
+      {
+        "model": "foundry_settlements:block/filth_sand_5",
+        "y": 270
+      }
+    ],
+    "kind=blood,level=1": [
+      {
+        "model": "foundry_settlements:block/filth_blood_1",
+        "y": 0
+      },
+      {
+        "model": "foundry_settlements:block/filth_blood_1",
+        "y": 90
+      },
+      {
+        "model": "foundry_settlements:block/filth_blood_1",
+        "y": 180
+      },
+      {
+        "model": "foundry_settlements:block/filth_blood_1",
+        "y": 270
+      }
+    ],
+    "kind=blood,level=2": [
+      {
+        "model": "foundry_settlements:block/filth_blood_2",
+        "y": 0
+      },
+      {
+        "model": "foundry_settlements:block/filth_blood_2",
+        "y": 90
+      },
+      {
+        "model": "foundry_settlements:block/filth_blood_2",
+        "y": 180
+      },
+      {
+        "model": "foundry_settlements:block/filth_blood_2",
+        "y": 270
+      }
+    ],
+    "kind=blood,level=3": [
+      {
+        "model": "foundry_settlements:block/filth_blood_3",
+        "y": 0
+      },
+      {
+        "model": "foundry_settlements:block/filth_blood_3",
+        "y": 90
+      },
+      {
+        "model": "foundry_settlements:block/filth_blood_3",
+        "y": 180
+      },
+      {
+        "model": "foundry_settlements:block/filth_blood_3",
+        "y": 270
+      }
+    ],
+    "kind=blood,level=4": [
+      {
+        "model": "foundry_settlements:block/filth_blood_4",
+        "y": 0
+      },
+      {
+        "model": "foundry_settlements:block/filth_blood_4",
+        "y": 90
+      },
+      {
+        "model": "foundry_settlements:block/filth_blood_4",
+        "y": 180
+      },
+      {
+        "model": "foundry_settlements:block/filth_blood_4",
+        "y": 270
+      }
+    ],
+    "kind=blood,level=5": [
+      {
+        "model": "foundry_settlements:block/filth_blood_5",
+        "y": 0
+      },
+      {
+        "model": "foundry_settlements:block/filth_blood_5",
+        "y": 90
+      },
+      {
+        "model": "foundry_settlements:block/filth_blood_5",
+        "y": 180
+      },
+      {
+        "model": "foundry_settlements:block/filth_blood_5",
+        "y": 270
+      }
+    ],
+    "kind=insect_blood,level=1": [
+      {
+        "model": "foundry_settlements:block/filth_insect_blood_1",
+        "y": 0
+      },
+      {
+        "model": "foundry_settlements:block/filth_insect_blood_1",
+        "y": 90
+      },
+      {
+        "model": "foundry_settlements:block/filth_insect_blood_1",
+        "y": 180
+      },
+      {
+        "model": "foundry_settlements:block/filth_insect_blood_1",
+        "y": 270
+      }
+    ],
+    "kind=insect_blood,level=2": [
+      {
+        "model": "foundry_settlements:block/filth_insect_blood_2",
+        "y": 0
+      },
+      {
+        "model": "foundry_settlements:block/filth_insect_blood_2",
+        "y": 90
+      },
+      {
+        "model": "foundry_settlements:block/filth_insect_blood_2",
+        "y": 180
+      },
+      {
+        "model": "foundry_settlements:block/filth_insect_blood_2",
+        "y": 270
+      }
+    ],
+    "kind=insect_blood,level=3": [
+      {
+        "model": "foundry_settlements:block/filth_insect_blood_3",
+        "y": 0
+      },
+      {
+        "model": "foundry_settlements:block/filth_insect_blood_3",
+        "y": 90
+      },
+      {
+        "model": "foundry_settlements:block/filth_insect_blood_3",
+        "y": 180
+      },
+      {
+        "model": "foundry_settlements:block/filth_insect_blood_3",
+        "y": 270
+      }
+    ],
+    "kind=insect_blood,level=4": [
+      {
+        "model": "foundry_settlements:block/filth_insect_blood_4",
+        "y": 0
+      },
+      {
+        "model": "foundry_settlements:block/filth_insect_blood_4",
+        "y": 90
+      },
+      {
+        "model": "foundry_settlements:block/filth_insect_blood_4",
+        "y": 180
+      },
+      {
+        "model": "foundry_settlements:block/filth_insect_blood_4",
+        "y": 270
+      }
+    ],
+    "kind=insect_blood,level=5": [
+      {
+        "model": "foundry_settlements:block/filth_insect_blood_5",
+        "y": 0
+      },
+      {
+        "model": "foundry_settlements:block/filth_insect_blood_5",
+        "y": 90
+      },
+      {
+        "model": "foundry_settlements:block/filth_insect_blood_5",
+        "y": 180
+      },
+      {
+        "model": "foundry_settlements:block/filth_insect_blood_5",
+        "y": 270
+      }
+    ],
+    "kind=vomit,level=1": [
+      {
+        "model": "foundry_settlements:block/filth_vomit_1",
+        "y": 0
+      },
+      {
+        "model": "foundry_settlements:block/filth_vomit_1",
+        "y": 90
+      },
+      {
+        "model": "foundry_settlements:block/filth_vomit_1",
+        "y": 180
+      },
+      {
+        "model": "foundry_settlements:block/filth_vomit_1",
+        "y": 270
+      }
+    ],
+    "kind=vomit,level=2": [
+      {
+        "model": "foundry_settlements:block/filth_vomit_2",
+        "y": 0
+      },
+      {
+        "model": "foundry_settlements:block/filth_vomit_2",
+        "y": 90
+      },
+      {
+        "model": "foundry_settlements:block/filth_vomit_2",
+        "y": 180
+      },
+      {
+        "model": "foundry_settlements:block/filth_vomit_2",
+        "y": 270
+      }
+    ],
+    "kind=vomit,level=3": [
+      {
+        "model": "foundry_settlements:block/filth_vomit_3",
+        "y": 0
+      },
+      {
+        "model": "foundry_settlements:block/filth_vomit_3",
+        "y": 90
+      },
+      {
+        "model": "foundry_settlements:block/filth_vomit_3",
+        "y": 180
+      },
+      {
+        "model": "foundry_settlements:block/filth_vomit_3",
+        "y": 270
+      }
+    ],
+    "kind=vomit,level=4": [
+      {
+        "model": "foundry_settlements:block/filth_vomit_4",
+        "y": 0
+      },
+      {
+        "model": "foundry_settlements:block/filth_vomit_4",
+        "y": 90
+      },
+      {
+        "model": "foundry_settlements:block/filth_vomit_4",
+        "y": 180
+      },
+      {
+        "model": "foundry_settlements:block/filth_vomit_4",
+        "y": 270
+      }
+    ],
+    "kind=vomit,level=5": [
+      {
+        "model": "foundry_settlements:block/filth_vomit_5",
+        "y": 0
+      },
+      {
+        "model": "foundry_settlements:block/filth_vomit_5",
+        "y": 90
+      },
+      {
+        "model": "foundry_settlements:block/filth_vomit_5",
+        "y": 180
+      },
+      {
+        "model": "foundry_settlements:block/filth_vomit_5",
+        "y": 270
+      }
+    ],
+    "kind=ash,level=1": [
+      {
+        "model": "foundry_settlements:block/filth_ash_1",
+        "y": 0
+      },
+      {
+        "model": "foundry_settlements:block/filth_ash_1",
+        "y": 90
+      },
+      {
+        "model": "foundry_settlements:block/filth_ash_1",
+        "y": 180
+      },
+      {
+        "model": "foundry_settlements:block/filth_ash_1",
+        "y": 270
+      }
+    ],
+    "kind=ash,level=2": [
+      {
+        "model": "foundry_settlements:block/filth_ash_2",
+        "y": 0
+      },
+      {
+        "model": "foundry_settlements:block/filth_ash_2",
+        "y": 90
+      },
+      {
+        "model": "foundry_settlements:block/filth_ash_2",
+        "y": 180
+      },
+      {
+        "model": "foundry_settlements:block/filth_ash_2",
+        "y": 270
+      }
+    ],
+    "kind=ash,level=3": [
+      {
+        "model": "foundry_settlements:block/filth_ash_3",
+        "y": 0
+      },
+      {
+        "model": "foundry_settlements:block/filth_ash_3",
+        "y": 90
+      },
+      {
+        "model": "foundry_settlements:block/filth_ash_3",
+        "y": 180
+      },
+      {
+        "model": "foundry_settlements:block/filth_ash_3",
+        "y": 270
+      }
+    ],
+    "kind=ash,level=4": [
+      {
+        "model": "foundry_settlements:block/filth_ash_4",
+        "y": 0
+      },
+      {
+        "model": "foundry_settlements:block/filth_ash_4",
+        "y": 90
+      },
+      {
+        "model": "foundry_settlements:block/filth_ash_4",
+        "y": 180
+      },
+      {
+        "model": "foundry_settlements:block/filth_ash_4",
+        "y": 270
+      }
+    ],
+    "kind=ash,level=5": [
+      {
+        "model": "foundry_settlements:block/filth_ash_5",
+        "y": 0
+      },
+      {
+        "model": "foundry_settlements:block/filth_ash_5",
+        "y": 90
+      },
+      {
+        "model": "foundry_settlements:block/filth_ash_5",
+        "y": 180
+      },
+      {
+        "model": "foundry_settlements:block/filth_ash_5",
+        "y": 270
+      }
+    ],
+    "kind=rubble,level=1": [
+      {
+        "model": "foundry_settlements:block/filth_rubble_1",
+        "y": 0
+      },
+      {
+        "model": "foundry_settlements:block/filth_rubble_1",
+        "y": 90
+      },
+      {
+        "model": "foundry_settlements:block/filth_rubble_1",
+        "y": 180
+      },
+      {
+        "model": "foundry_settlements:block/filth_rubble_1",
+        "y": 270
+      }
+    ],
+    "kind=rubble,level=2": [
+      {
+        "model": "foundry_settlements:block/filth_rubble_2",
+        "y": 0
+      },
+      {
+        "model": "foundry_settlements:block/filth_rubble_2",
+        "y": 90
+      },
+      {
+        "model": "foundry_settlements:block/filth_rubble_2",
+        "y": 180
+      },
+      {
+        "model": "foundry_settlements:block/filth_rubble_2",
+        "y": 270
+      }
+    ],
+    "kind=rubble,level=3": [
+      {
+        "model": "foundry_settlements:block/filth_rubble_3",
+        "y": 0
+      },
+      {
+        "model": "foundry_settlements:block/filth_rubble_3",
+        "y": 90
+      },
+      {
+        "model": "foundry_settlements:block/filth_rubble_3",
+        "y": 180
+      },
+      {
+        "model": "foundry_settlements:block/filth_rubble_3",
+        "y": 270
+      }
+    ],
+    "kind=rubble,level=4": [
+      {
+        "model": "foundry_settlements:block/filth_rubble_4",
+        "y": 0
+      },
+      {
+        "model": "foundry_settlements:block/filth_rubble_4",
+        "y": 90
+      },
+      {
+        "model": "foundry_settlements:block/filth_rubble_4",
+        "y": 180
+      },
+      {
+        "model": "foundry_settlements:block/filth_rubble_4",
+        "y": 270
+      }
+    ],
+    "kind=rubble,level=5": [
+      {
+        "model": "foundry_settlements:block/filth_rubble_5",
+        "y": 0
+      },
+      {
+        "model": "foundry_settlements:block/filth_rubble_5",
+        "y": 90
+      },
+      {
+        "model": "foundry_settlements:block/filth_rubble_5",
+        "y": 180
+      },
+      {
+        "model": "foundry_settlements:block/filth_rubble_5",
+        "y": 270
+      }
+    ],
+    "kind=rock_rubble,level=1": [
+      {
+        "model": "foundry_settlements:block/filth_rock_rubble_1",
+        "y": 0
+      },
+      {
+        "model": "foundry_settlements:block/filth_rock_rubble_1",
+        "y": 90
+      },
+      {
+        "model": "foundry_settlements:block/filth_rock_rubble_1",
+        "y": 180
+      },
+      {
+        "model": "foundry_settlements:block/filth_rock_rubble_1",
+        "y": 270
+      }
+    ],
+    "kind=rock_rubble,level=2": [
+      {
+        "model": "foundry_settlements:block/filth_rock_rubble_2",
+        "y": 0
+      },
+      {
+        "model": "foundry_settlements:block/filth_rock_rubble_2",
+        "y": 90
+      },
+      {
+        "model": "foundry_settlements:block/filth_rock_rubble_2",
+        "y": 180
+      },
+      {
+        "model": "foundry_settlements:block/filth_rock_rubble_2",
+        "y": 270
+      }
+    ],
+    "kind=rock_rubble,level=3": [
+      {
+        "model": "foundry_settlements:block/filth_rock_rubble_3",
+        "y": 0
+      },
+      {
+        "model": "foundry_settlements:block/filth_rock_rubble_3",
+        "y": 90
+      },
+      {
+        "model": "foundry_settlements:block/filth_rock_rubble_3",
+        "y": 180
+      },
+      {
+        "model": "foundry_settlements:block/filth_rock_rubble_3",
+        "y": 270
+      }
+    ],
+    "kind=rock_rubble,level=4": [
+      {
+        "model": "foundry_settlements:block/filth_rock_rubble_4",
+        "y": 0
+      },
+      {
+        "model": "foundry_settlements:block/filth_rock_rubble_4",
+        "y": 90
+      },
+      {
+        "model": "foundry_settlements:block/filth_rock_rubble_4",
+        "y": 180
+      },
+      {
+        "model": "foundry_settlements:block/filth_rock_rubble_4",
+        "y": 270
+      }
+    ],
+    "kind=rock_rubble,level=5": [
+      {
+        "model": "foundry_settlements:block/filth_rock_rubble_5",
+        "y": 0
+      },
+      {
+        "model": "foundry_settlements:block/filth_rock_rubble_5",
+        "y": 90
+      },
+      {
+        "model": "foundry_settlements:block/filth_rock_rubble_5",
+        "y": 180
+      },
+      {
+        "model": "foundry_settlements:block/filth_rock_rubble_5",
+        "y": 270
+      }
+    ],
+    "kind=slime,level=1": [
+      {
+        "model": "foundry_settlements:block/filth_slime_1",
+        "y": 0
+      },
+      {
+        "model": "foundry_settlements:block/filth_slime_1",
+        "y": 90
+      },
+      {
+        "model": "foundry_settlements:block/filth_slime_1",
+        "y": 180
+      },
+      {
+        "model": "foundry_settlements:block/filth_slime_1",
+        "y": 270
+      }
+    ],
+    "kind=slime,level=2": [
+      {
+        "model": "foundry_settlements:block/filth_slime_2",
+        "y": 0
+      },
+      {
+        "model": "foundry_settlements:block/filth_slime_2",
+        "y": 90
+      },
+      {
+        "model": "foundry_settlements:block/filth_slime_2",
+        "y": 180
+      },
+      {
+        "model": "foundry_settlements:block/filth_slime_2",
+        "y": 270
+      }
+    ],
+    "kind=slime,level=3": [
+      {
+        "model": "foundry_settlements:block/filth_slime_3",
+        "y": 0
+      },
+      {
+        "model": "foundry_settlements:block/filth_slime_3",
+        "y": 90
+      },
+      {
+        "model": "foundry_settlements:block/filth_slime_3",
+        "y": 180
+      },
+      {
+        "model": "foundry_settlements:block/filth_slime_3",
+        "y": 270
+      }
+    ],
+    "kind=slime,level=4": [
+      {
+        "model": "foundry_settlements:block/filth_slime_4",
+        "y": 0
+      },
+      {
+        "model": "foundry_settlements:block/filth_slime_4",
+        "y": 90
+      },
+      {
+        "model": "foundry_settlements:block/filth_slime_4",
+        "y": 180
+      },
+      {
+        "model": "foundry_settlements:block/filth_slime_4",
+        "y": 270
+      }
+    ],
+    "kind=slime,level=5": [
+      {
+        "model": "foundry_settlements:block/filth_slime_5",
+        "y": 0
+      },
+      {
+        "model": "foundry_settlements:block/filth_slime_5",
+        "y": 90
+      },
+      {
+        "model": "foundry_settlements:block/filth_slime_5",
+        "y": 180
+      },
+      {
+        "model": "foundry_settlements:block/filth_slime_5",
+        "y": 270
+      }
+    ],
+    "kind=animal_filth,level=1": [
+      {
+        "model": "foundry_settlements:block/filth_animal_filth_1",
+        "y": 0
+      },
+      {
+        "model": "foundry_settlements:block/filth_animal_filth_1",
+        "y": 90
+      },
+      {
+        "model": "foundry_settlements:block/filth_animal_filth_1",
+        "y": 180
+      },
+      {
+        "model": "foundry_settlements:block/filth_animal_filth_1",
+        "y": 270
+      }
+    ],
+    "kind=animal_filth,level=2": [
+      {
+        "model": "foundry_settlements:block/filth_animal_filth_2",
+        "y": 0
+      },
+      {
+        "model": "foundry_settlements:block/filth_animal_filth_2",
+        "y": 90
+      },
+      {
+        "model": "foundry_settlements:block/filth_animal_filth_2",
+        "y": 180
+      },
+      {
+        "model": "foundry_settlements:block/filth_animal_filth_2",
+        "y": 270
+      }
+    ],
+    "kind=animal_filth,level=3": [
+      {
+        "model": "foundry_settlements:block/filth_animal_filth_3",
+        "y": 0
+      },
+      {
+        "model": "foundry_settlements:block/filth_animal_filth_3",
+        "y": 90
+      },
+      {
+        "model": "foundry_settlements:block/filth_animal_filth_3",
+        "y": 180
+      },
+      {
+        "model": "foundry_settlements:block/filth_animal_filth_3",
+        "y": 270
+      }
+    ],
+    "kind=animal_filth,level=4": [
+      {
+        "model": "foundry_settlements:block/filth_animal_filth_4",
+        "y": 0
+      },
+      {
+        "model": "foundry_settlements:block/filth_animal_filth_4",
+        "y": 90
+      },
+      {
+        "model": "foundry_settlements:block/filth_animal_filth_4",
+        "y": 180
+      },
+      {
+        "model": "foundry_settlements:block/filth_animal_filth_4",
+        "y": 270
+      }
+    ],
+    "kind=animal_filth,level=5": [
+      {
+        "model": "foundry_settlements:block/filth_animal_filth_5",
+        "y": 0
+      },
+      {
+        "model": "foundry_settlements:block/filth_animal_filth_5",
+        "y": 90
+      },
+      {
+        "model": "foundry_settlements:block/filth_animal_filth_5",
+        "y": 180
+      },
+      {
+        "model": "foundry_settlements:block/filth_animal_filth_5",
+        "y": 270
+      }
+    ],
+    "kind=bile,level=1": [
+      {
+        "model": "foundry_settlements:block/filth_bile_1",
+        "y": 0
+      },
+      {
+        "model": "foundry_settlements:block/filth_bile_1",
+        "y": 90
+      },
+      {
+        "model": "foundry_settlements:block/filth_bile_1",
+        "y": 180
+      },
+      {
+        "model": "foundry_settlements:block/filth_bile_1",
+        "y": 270
+      }
+    ],
+    "kind=bile,level=2": [
+      {
+        "model": "foundry_settlements:block/filth_bile_2",
+        "y": 0
+      },
+      {
+        "model": "foundry_settlements:block/filth_bile_2",
+        "y": 90
+      },
+      {
+        "model": "foundry_settlements:block/filth_bile_2",
+        "y": 180
+      },
+      {
+        "model": "foundry_settlements:block/filth_bile_2",
+        "y": 270
+      }
+    ],
+    "kind=bile,level=3": [
+      {
+        "model": "foundry_settlements:block/filth_bile_3",
+        "y": 0
+      },
+      {
+        "model": "foundry_settlements:block/filth_bile_3",
+        "y": 90
+      },
+      {
+        "model": "foundry_settlements:block/filth_bile_3",
+        "y": 180
+      },
+      {
+        "model": "foundry_settlements:block/filth_bile_3",
+        "y": 270
+      }
+    ],
+    "kind=bile,level=4": [
+      {
+        "model": "foundry_settlements:block/filth_bile_4",
+        "y": 0
+      },
+      {
+        "model": "foundry_settlements:block/filth_bile_4",
+        "y": 90
+      },
+      {
+        "model": "foundry_settlements:block/filth_bile_4",
+        "y": 180
+      },
+      {
+        "model": "foundry_settlements:block/filth_bile_4",
+        "y": 270
+      }
+    ],
+    "kind=bile,level=5": [
+      {
+        "model": "foundry_settlements:block/filth_bile_5",
+        "y": 0
+      },
+      {
+        "model": "foundry_settlements:block/filth_bile_5",
+        "y": 90
+      },
+      {
+        "model": "foundry_settlements:block/filth_bile_5",
+        "y": 180
+      },
+      {
+        "model": "foundry_settlements:block/filth_bile_5",
+        "y": 270
+      }
+    ],
+    "kind=fuel,level=1": [
+      {
+        "model": "foundry_settlements:block/filth_fuel_1",
+        "y": 0
+      },
+      {
+        "model": "foundry_settlements:block/filth_fuel_1",
+        "y": 90
+      },
+      {
+        "model": "foundry_settlements:block/filth_fuel_1",
+        "y": 180
+      },
+      {
+        "model": "foundry_settlements:block/filth_fuel_1",
+        "y": 270
+      }
+    ],
+    "kind=fuel,level=2": [
+      {
+        "model": "foundry_settlements:block/filth_fuel_2",
+        "y": 0
+      },
+      {
+        "model": "foundry_settlements:block/filth_fuel_2",
+        "y": 90
+      },
+      {
+        "model": "foundry_settlements:block/filth_fuel_2",
+        "y": 180
+      },
+      {
+        "model": "foundry_settlements:block/filth_fuel_2",
+        "y": 270
+      }
+    ],
+    "kind=fuel,level=3": [
+      {
+        "model": "foundry_settlements:block/filth_fuel_3",
+        "y": 0
+      },
+      {
+        "model": "foundry_settlements:block/filth_fuel_3",
+        "y": 90
+      },
+      {
+        "model": "foundry_settlements:block/filth_fuel_3",
+        "y": 180
+      },
+      {
+        "model": "foundry_settlements:block/filth_fuel_3",
+        "y": 270
+      }
+    ],
+    "kind=fuel,level=4": [
+      {
+        "model": "foundry_settlements:block/filth_fuel_4",
+        "y": 0
+      },
+      {
+        "model": "foundry_settlements:block/filth_fuel_4",
+        "y": 90
+      },
+      {
+        "model": "foundry_settlements:block/filth_fuel_4",
+        "y": 180
+      },
+      {
+        "model": "foundry_settlements:block/filth_fuel_4",
+        "y": 270
+      }
+    ],
+    "kind=fuel,level=5": [
+      {
+        "model": "foundry_settlements:block/filth_fuel_5",
+        "y": 0
+      },
+      {
+        "model": "foundry_settlements:block/filth_fuel_5",
+        "y": 90
+      },
+      {
+        "model": "foundry_settlements:block/filth_fuel_5",
+        "y": 180
+      },
+      {
+        "model": "foundry_settlements:block/filth_fuel_5",
+        "y": 270
+      }
+    ],
+    "kind=trash,level=1": [
+      {
+        "model": "foundry_settlements:block/filth_trash_1",
+        "y": 0
+      },
+      {
+        "model": "foundry_settlements:block/filth_trash_1",
+        "y": 90
+      },
+      {
+        "model": "foundry_settlements:block/filth_trash_1",
+        "y": 180
+      },
+      {
+        "model": "foundry_settlements:block/filth_trash_1",
+        "y": 270
+      }
+    ],
+    "kind=trash,level=2": [
+      {
+        "model": "foundry_settlements:block/filth_trash_2",
+        "y": 0
+      },
+      {
+        "model": "foundry_settlements:block/filth_trash_2",
+        "y": 90
+      },
+      {
+        "model": "foundry_settlements:block/filth_trash_2",
+        "y": 180
+      },
+      {
+        "model": "foundry_settlements:block/filth_trash_2",
+        "y": 270
+      }
+    ],
+    "kind=trash,level=3": [
+      {
+        "model": "foundry_settlements:block/filth_trash_3",
+        "y": 0
+      },
+      {
+        "model": "foundry_settlements:block/filth_trash_3",
+        "y": 90
+      },
+      {
+        "model": "foundry_settlements:block/filth_trash_3",
+        "y": 180
+      },
+      {
+        "model": "foundry_settlements:block/filth_trash_3",
+        "y": 270
+      }
+    ],
+    "kind=trash,level=4": [
+      {
+        "model": "foundry_settlements:block/filth_trash_4",
+        "y": 0
+      },
+      {
+        "model": "foundry_settlements:block/filth_trash_4",
+        "y": 90
+      },
+      {
+        "model": "foundry_settlements:block/filth_trash_4",
+        "y": 180
+      },
+      {
+        "model": "foundry_settlements:block/filth_trash_4",
+        "y": 270
+      }
+    ],
+    "kind=trash,level=5": [
+      {
+        "model": "foundry_settlements:block/filth_trash_5",
+        "y": 0
+      },
+      {
+        "model": "foundry_settlements:block/filth_trash_5",
+        "y": 90
+      },
+      {
+        "model": "foundry_settlements:block/filth_trash_5",
+        "y": 180
+      },
+      {
+        "model": "foundry_settlements:block/filth_trash_5",
+        "y": 270
+      }
+    ]
+  }
+}

@@ -1,0 +1,255 @@
+//! RAIDS R3: the raiders' goals (march, climb) and the world side of their movement.
+//!
+//! The goals read only the order board, never the colony state: they run inside the mob's AI step,
+//! and are registered inside spawns the level tick makes.
+
+use crate::core::raiders::unit_id;
+use crate::core::raids::RAIDERS;
+use crate::core::{Pos, Vec3};
+use mod_api::*;
+use std::collections::BTreeMap;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+/// A raider by its camp fire leaves its stroll only for somebody this close.
+const CAMP_CHASE: f64 = 8.0;
+/// The push into the wall and up while on a ladder.
+const CLIMB_PUSH: f64 = 0.15;
+const CLIMB_UP: f64 = 0.2;
+const EXTRAS: [&str; 3] = [crate::core::raiders::WITCH, crate::core::raiders::EVOKER, crate::core::raiders::RAVAGER];
+
+/// Where a raider was last sent.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Order {
+    pub to: Pos,
+    pub speed: f64,
+    pub camping: bool,
+    /// New for every request, so the goal asks for one path per request.
+    pub seq: u64,
+}
+
+static ORDERS: Mutex<BTreeMap<u32, Order>> = Mutex::new(BTreeMap::new());
+static SEQ: AtomicU64 = AtomicU64::new(1);
+
+pub fn order_of(entity: u32) -> Option<Order> {
+    ORDERS.lock().ok().and_then(|o| o.get(&entity).copied())
+}
+
+fn send(entity: u32, to: Pos, speed: f64, camping: bool) {
+    if let Ok(mut orders) = ORDERS.lock() {
+        orders.insert(entity, Order { to, speed, camping, seq: SEQ.fetch_add(1, Ordering::Relaxed) });
+    }
+}
+
+pub fn forget(entity: u32) {
+    if let Ok(mut orders) = ORDERS.lock() {
+        orders.remove(&entity);
+    }
+}
+
+pub fn reset() {
+    if let Ok(mut orders) = ORDERS.lock() {
+        orders.clear();
+    }
+}
+
+/// Whether the march gives way to the raider's attack goal.
+fn yields(camping: bool, target_distance: Option<f64>) -> bool {
+    target_distance.is_some_and(|d| !camping || d <= CAMP_CHASE)
+}
+
+/// The push of a ladder facing `facing`: into its wall, when `aim` lies beyond it and not below.
+fn climb_push(facing: &str, at: Vec3, aim: Vec3) -> Option<[f64; 2]> {
+    let wall = match facing {
+        "north" => [0.0, 1.0],
+        "south" => [0.0, -1.0],
+        "west" => [1.0, 0.0],
+        "east" => [-1.0, 0.0],
+        _ => return None,
+    };
+    let beyond = (aim[0] - at[0]) * wall[0] + (aim[2] - at[2]) * wall[1] > 0.5;
+    (beyond && aim[1] > at[1] - 1.5).then_some(wall)
+}
+
+fn centre(p: Pos) -> Vec3 {
+    [f64::from(p[0]) + 0.5, f64::from(p[1]), f64::from(p[2]) + 0.5]
+}
+
+fn target_pos(host: &dyn Host, mob: MobRef) -> Option<Vec3> {
+    mob.target(host)?.entity().position(host)
+}
+
+fn ladder_facing(host: &dyn Host, level: LevelRef, p: Pos) -> Option<String> {
+    let state = level.block_state(host, p)?;
+    if state.block().id(host) != Some(crate::core::raid_move::LADDER) {
+        return None;
+    }
+    let meta = host.block_states().metadata()?;
+    state.property(&*meta, "facing").ok().flatten().map(|v| v.to_string())
+}
+
+/// The ladder the mob is on, or just stepped off at the top, or stands before: the way it climbs.
+fn ladder(cx: &GoalContext<'_>) -> Option<[f64; 2]> {
+    let host = cx.host();
+    let entity = cx.mob().entity();
+    let order = order_of(entity.id())?;
+    let at = entity.position(host)?;
+    let level = entity.level(host)?;
+    let aim = target_pos(host, cx.mob()).unwrap_or_else(|| centre(order.to));
+    let [x, y, z] = [at[0].floor() as i32, at[1].floor() as i32, at[2].floor() as i32];
+    let (dx, dz) = (aim[0] - at[0], aim[2] - at[2]);
+    let ahead = if dx.abs() >= dz.abs() { [x + dx.signum() as i32, y, z] } else { [x, y, z + dz.signum() as i32] };
+    [[x, y, z], [x, y - 1, z], ahead].into_iter().find_map(|p| climb_push(&ladder_facing(host, level, p)?, at, aim))
+}
+
+/// Vanilla paths never go up a ladder: this pushes the raider into the column until it is over the wall.
+struct Climb;
+
+impl Goal for Climb {
+    fn flags(&self) -> GoalFlags {
+        GoalFlags::MOVE
+    }
+    fn can_use(&mut self, cx: &mut GoalContext<'_>) -> bool {
+        ladder(cx).is_some()
+    }
+    fn start(&mut self, cx: &mut GoalContext<'_>) {
+        cx.stop_navigation();
+    }
+    fn tick(&mut self, cx: &mut GoalContext<'_>) {
+        if let Some([x, z]) = ladder(cx) {
+            cx.set_delta_movement([x * CLIMB_PUSH, CLIMB_UP, z * CLIMB_PUSH]);
+        }
+    }
+    fn requires_update_every_tick(&self) -> bool {
+        true
+    }
+    fn name(&self) -> &'static str {
+        "FoundryClimb"
+    }
+}
+
+/// Walks where the raid's movement sends the raider, while it has nobody to fight.
+#[derive(Default)]
+struct March {
+    sent: u64,
+}
+
+fn marching(cx: &GoalContext<'_>) -> Option<Order> {
+    let host = cx.host();
+    let entity = cx.mob().entity();
+    let order = order_of(entity.id())?;
+    let distance = target_pos(host, cx.mob()).zip(entity.position(host)).map(|(t, at)| ((t[0] - at[0]).powi(2) + (t[1] - at[1]).powi(2) + (t[2] - at[2]).powi(2)).sqrt());
+    (!yields(order.camping, distance)).then_some(order)
+}
+
+impl Goal for March {
+    fn flags(&self) -> GoalFlags {
+        GoalFlags::MOVE
+    }
+    fn can_use(&mut self, cx: &mut GoalContext<'_>) -> bool {
+        marching(cx).is_some()
+    }
+    fn start(&mut self, _cx: &mut GoalContext<'_>) {
+        self.sent = 0;
+    }
+    fn stop(&mut self, cx: &mut GoalContext<'_>) {
+        cx.stop_navigation();
+    }
+    fn tick(&mut self, cx: &mut GoalContext<'_>) {
+        if let Some(order) = marching(cx).filter(|o| o.seq != self.sent) {
+            self.sent = order.seq;
+            cx.move_to(centre(order.to), order.speed);
+        }
+    }
+    fn name(&self) -> &'static str {
+        "FoundryMarch"
+    }
+}
+
+/// Idle without an order, so a raid's vanilla extras can carry it too.
+struct RaiderPart;
+
+#[mod_api::sunrise_part]
+impl EntityPart for RaiderPart {
+    fn register_goals(&self, _host: &mut dyn ServerHost, event: &mut RegisterGoalsEvent<'_, '_>) {
+        event.goals.add_goal(0, Climb);
+        event.goals.add_goal(1, March::default());
+    }
+}
+
+pub fn register(r: &mut dyn Registrar) {
+    for kind in RAIDERS.iter().map(|r| r.0).chain(EXTRAS) {
+        debug_assert!(unit_id(kind).is_some());
+        r.entity_part(kind, RaiderPart);
+    }
+}
+
+/// Paths lead through closed doors, which the raid then breaks.
+pub fn door_paths(host: &mut dyn ServerHost, mob: MobRef) {
+    let _ = mob.set_can_open_doors(host, true);
+    let _ = mob.set_can_pass_doors(host, true);
+}
+
+pub fn walk(host: &mut dyn ServerHost, level: LevelRef, uuid: u128, target: Pos, speed: f64) {
+    if let Some(entity) = level.entity_by_uuid(&*host, EntityUuid(uuid)) {
+        send(entity.id(), target, speed, false);
+    }
+}
+
+pub fn stroll(host: &mut dyn ServerHost, level: LevelRef, uuid: u128, target: Pos, speed: f64) {
+    if let Some(entity) = level.entity_by_uuid(&*host, EntityUuid(uuid)) {
+        send(entity.id(), target, speed, true);
+    }
+}
+
+pub fn foe(host: &dyn ServerHost, level: LevelRef, uuid: u128) -> Option<Vec3> {
+    let entity = level.entity_by_uuid(host, EntityUuid(uuid))?;
+    target_pos(host, host.mob(entity)?)
+}
+
+pub fn hurt(host: &mut dyn ServerHost, level: LevelRef, uuid: u128, amount: f32) {
+    if let Some(entity) = level.entity_by_uuid(&*host, EntityUuid(uuid)) {
+        let _ = entity.hurt(host, "minecraft:generic", amount, None, None);
+    }
+}
+
+pub fn hardness(host: &dyn Host, level: LevelRef, pos: Pos) -> Option<f32> {
+    host.block_states().destroy_speed(level.block_state(host, pos)?)
+}
+
+pub fn break_block(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, drop: bool) -> bool {
+    super::rooms::changed(pos);
+    matches!(level.destroy_block(host, pos, drop, None, None, false), Ok(Some(_)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_march_gives_way_to_a_fight_but_camp_only_to_a_close_one() {
+        assert!(!yields(false, None));
+        assert!(yields(false, Some(60.0)), "marching, any target is the attack goal's");
+        assert!(!yields(true, Some(30.0)), "by the camp fire a far colonist is left alone");
+        assert!(yields(true, Some(5.0)));
+    }
+
+    #[test]
+    fn a_ladder_is_climbed_only_toward_what_lies_beyond_its_wall() {
+        let at = [0.5, 64.0, 0.5];
+        assert_eq!(climb_push("west", at, [10.0, 64.0, 0.5]), Some([1.0, 0.0]), "the wall is east");
+        assert_eq!(climb_push("west", at, [-10.0, 64.0, 0.5]), None, "the aim is the other way");
+        assert_eq!(climb_push("west", at, [10.0, 60.0, 0.5]), None, "never climbs to go down");
+        assert_eq!(climb_push("south", at, [0.5, 66.0, -8.0]), Some([0.0, -1.0]));
+    }
+
+    #[test]
+    fn each_request_is_a_new_order_and_leaving_forgets_it() {
+        send(4001, [1, 64, 1], 1.1, false);
+        let first = order_of(4001).expect("sent");
+        send(4001, [1, 64, 1], 1.1, false);
+        assert!(order_of(4001).unwrap().seq > first.seq);
+        forget(4001);
+        assert_eq!(order_of(4001), None);
+    }
+}

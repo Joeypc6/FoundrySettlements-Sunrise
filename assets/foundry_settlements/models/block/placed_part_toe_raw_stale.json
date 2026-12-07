@@ -1,0 +1,7 @@
+{
+  "parent": "foundry_settlements:block/placed_part_toe_raw",
+  "textures": {
+    "raw": "foundry_settlements:block/placed_part_toe_raw_stale",
+    "particle": "foundry_settlements:block/placed_part_toe_raw_stale"
+  }
+}

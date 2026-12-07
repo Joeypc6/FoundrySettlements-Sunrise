@@ -1,0 +1,68 @@
+{
+  "fallback": "foundry_settlements:shire/buildings",
+  "elements": [
+    {
+      "weight": 5,
+      "element": {
+        "location": "foundry_settlements:shire/intersection",
+        "processors": "foundry_settlements:shire/street",
+        "projection": "terrain_matching",
+        "element_type": "minecraft:legacy_single_pool_element"
+      }
+    },
+    {
+      "weight": 6,
+      "element": {
+        "location": "foundry_settlements:shire/long",
+        "processors": "foundry_settlements:shire/street",
+        "projection": "terrain_matching",
+        "element_type": "minecraft:legacy_single_pool_element"
+      }
+    },
+    {
+      "weight": 4,
+      "element": {
+        "location": "foundry_settlements:shire/large",
+        "processors": "foundry_settlements:shire/street",
+        "projection": "terrain_matching",
+        "element_type": "minecraft:legacy_single_pool_element"
+      }
+    },
+    {
+      "weight": 6,
+      "element": {
+        "location": "foundry_settlements:shire/short",
+        "processors": "foundry_settlements:shire/street",
+        "projection": "terrain_matching",
+        "element_type": "minecraft:legacy_single_pool_element"
+      }
+    },
+    {
+      "weight": 6,
+      "element": {
+        "location": "foundry_settlements:shire/small",
+        "processors": "foundry_settlements:shire/street",
+        "projection": "terrain_matching",
+        "element_type": "minecraft:legacy_single_pool_element"
+      }
+    },
+    {
+      "weight": 6,
+      "element": {
+        "location": "foundry_settlements:shire/tjunction",
+        "processors": "foundry_settlements:shire/street",
+        "projection": "terrain_matching",
+        "element_type": "minecraft:legacy_single_pool_element"
+      }
+    },
+    {
+      "weight": 1,
+      "element": {
+        "location": "foundry_settlements:shire/parkway",
+        "processors": "foundry_settlements:shire/decoration",
+        "projection": "rigid",
+        "element_type": "minecraft:legacy_single_pool_element"
+      }
+    }
+  ]
+}

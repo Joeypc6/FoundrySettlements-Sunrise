@@ -1,0 +1,21 @@
+id = "foundry_settlements"
+name = "Foundry Settlements"
+version = "0.1.0"
+description = "Found a colony whose people learn trades, haul real materials and place real blocks."
+authors = ["Joeypc6"]
+side = "both"
+license = "GPL-3.0-only"
+# `foundry:` holds the shared tags other mods add to (`foundry:tameable`, `foundry:blunt`).
+namespaces = ["foundry"]
+credits = "Citizen models and textures from MineColonies by ldtteam (GPL-3.0)."
+
+[native]
+game = "26.3"
+# Pinned to Sunrise main 846e8b1944 (review rollup 304: sunrise#8288, #8289, #8291, #8293). No SDK is published for it yet: the local developer build signs one.
+sunrise = "846e8b1944d5bfce2578a65685952165eb133aee"
+
+[dependencies]
+# Optional: colonist lines in Jade (src/engine/jade.rs).
+jade = { version = "^26.3.17-alpha.2", optional = true }
+# Optional: the Frontier minimap (src/engine/frontier.rs, specs/MAP.md). Pinned build pending.
+frontier = { version = "^1.0.4", optional = true }

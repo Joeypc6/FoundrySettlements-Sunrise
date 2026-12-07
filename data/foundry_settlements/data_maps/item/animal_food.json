@@ -1,0 +1,14 @@
+{
+  "values": {
+    "minecraft:hay_block": 2.25,
+    "minecraft:wheat": 0.25,
+    "minecraft:carrot": 0.25,
+    "minecraft:potato": 0.25,
+    "minecraft:beetroot": 0.25,
+    "minecraft:apple": 0.25,
+    "minecraft:wheat_seeds": 0.05,
+    "minecraft:beetroot_seeds": 0.05,
+    "minecraft:melon_seeds": 0.05,
+    "minecraft:pumpkin_seeds": 0.05
+  }
+}

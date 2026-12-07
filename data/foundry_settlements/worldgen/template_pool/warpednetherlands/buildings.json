@@ -1,0 +1,146 @@
+{
+  "fallback": "foundry_settlements:warpednetherlands/roads",
+  "elements": [
+    {
+      "weight": 10,
+      "element": {
+        "location": "foundry_settlements:warpednetherlands/builder1",
+        "processors": "foundry_settlements:warpednetherlands/placeholder_replacement",
+        "projection": "rigid",
+        "element_type": "minecraft:single_pool_element"
+      }
+    },
+    {
+      "weight": 1,
+      "element": {
+        "location": "foundry_settlements:warpednetherlands/builder2",
+        "processors": "foundry_settlements:warpednetherlands/placeholder_replacement",
+        "projection": "rigid",
+        "element_type": "minecraft:single_pool_element"
+      }
+    },
+    {
+      "weight": 5,
+      "element": {
+        "location": "foundry_settlements:warpednetherlands/deliveryman1",
+        "processors": "foundry_settlements:warpednetherlands/placeholder_replacement",
+        "projection": "rigid",
+        "element_type": "minecraft:single_pool_element"
+      }
+    },
+    {
+      "weight": 1,
+      "element": {
+        "location": "foundry_settlements:warpednetherlands/deliveryman2",
+        "processors": "foundry_settlements:warpednetherlands/placeholder_replacement",
+        "projection": "rigid",
+        "element_type": "minecraft:single_pool_element"
+      }
+    },
+    {
+      "weight": 3,
+      "element": {
+        "location": "foundry_settlements:warpednetherlands/cook1",
+        "processors": "foundry_settlements:warpednetherlands/placeholder_replacement",
+        "projection": "rigid",
+        "element_type": "minecraft:single_pool_element"
+      }
+    },
+    {
+      "weight": 10,
+      "element": {
+        "location": "foundry_settlements:warpednetherlands/farmer1",
+        "processors": "foundry_settlements:warpednetherlands/placeholder_replacement",
+        "projection": "rigid",
+        "element_type": "minecraft:single_pool_element"
+      }
+    },
+    {
+      "weight": 1,
+      "element": {
+        "location": "foundry_settlements:warpednetherlands/farmer2",
+        "processors": "foundry_settlements:warpednetherlands/placeholder_replacement",
+        "projection": "rigid",
+        "element_type": "minecraft:single_pool_element"
+      }
+    },
+    {
+      "weight": 1,
+      "element": {
+        "location": "foundry_settlements:warpednetherlands/tavern1",
+        "processors": "foundry_settlements:warpednetherlands/placeholder_replacement",
+        "projection": "rigid",
+        "element_type": "minecraft:single_pool_element"
+      }
+    },
+    {
+      "weight": 12,
+      "element": {
+        "location": "foundry_settlements:warpednetherlands/guardtower1",
+        "processors": "foundry_settlements:warpednetherlands/placeholder_replacement",
+        "projection": "rigid",
+        "element_type": "minecraft:single_pool_element"
+      }
+    },
+    {
+      "weight": 1,
+      "element": {
+        "location": "foundry_settlements:warpednetherlands/guardtower2",
+        "processors": "foundry_settlements:warpednetherlands/placeholder_replacement",
+        "projection": "rigid",
+        "element_type": "minecraft:single_pool_element"
+      }
+    },
+    {
+      "weight": 10,
+      "element": {
+        "location": "foundry_settlements:warpednetherlands/residence1",
+        "processors": "foundry_settlements:warpednetherlands/placeholder_replacement",
+        "projection": "rigid",
+        "element_type": "minecraft:single_pool_element"
+      }
+    },
+    {
+      "weight": 1,
+      "element": {
+        "location": "foundry_settlements:warpednetherlands/residence2",
+        "processors": "foundry_settlements:warpednetherlands/placeholder_replacement",
+        "projection": "rigid",
+        "element_type": "minecraft:single_pool_element"
+      }
+    },
+    {
+      "weight": 5,
+      "element": {
+        "location": "foundry_settlements:warpednetherlands/miner1",
+        "processors": "foundry_settlements:warpednetherlands/placeholder_replacement",
+        "projection": "rigid",
+        "element_type": "minecraft:single_pool_element"
+      }
+    },
+    {
+      "weight": 1,
+      "element": {
+        "location": "foundry_settlements:warpednetherlands/miner2",
+        "processors": "foundry_settlements:warpednetherlands/placeholder_replacement",
+        "projection": "rigid",
+        "element_type": "minecraft:single_pool_element"
+      }
+    },
+    {
+      "weight": 5,
+      "element": {
+        "location": "foundry_settlements:warpednetherlands/warehouse1",
+        "processors": "foundry_settlements:warpednetherlands/placeholder_replacement",
+        "projection": "rigid",
+        "element_type": "minecraft:single_pool_element"
+      }
+    },
+    {
+      "weight": 20,
+      "element": {
+        "element_type": "minecraft:empty_pool_element"
+      }
+    }
+  ]
+}

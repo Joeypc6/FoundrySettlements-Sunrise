@@ -1,0 +1,20 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "foundry_settlements:block/hut_firefight",
+      "y": 180
+    },
+    "facing=east": {
+      "model": "foundry_settlements:block/hut_firefight",
+      "y": 270
+    },
+    "facing=south": {
+      "model": "foundry_settlements:block/hut_firefight",
+      "y": 0
+    },
+    "facing=west": {
+      "model": "foundry_settlements:block/hut_firefight",
+      "y": 90
+    }
+  }
+}

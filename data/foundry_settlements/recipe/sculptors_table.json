@@ -1,0 +1,16 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "decorations",
+  "pattern": [
+    "PPP",
+    "S S"
+  ],
+  "key": {
+    "P": "#minecraft:planks",
+    "S": "minecraft:stone"
+  },
+  "result": {
+    "id": "foundry_settlements:sculptors_table",
+    "count": 1
+  }
+}

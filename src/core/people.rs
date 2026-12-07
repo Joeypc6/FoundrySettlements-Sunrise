@@ -1,0 +1,454 @@
+//! What makes a colonist a person: memory, relationships, levels, perks, traits and mood.
+//!
+//! All of it is saved with the camp (server-authoritative); views for players are built from it.
+
+use super::{Line, WORKS, Work};
+use crate::line;
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, VecDeque};
+
+/// Events a colonist keeps in full; older ones are folded into [`Memory::tally`].
+pub const MEMORY_CAP: usize = 32;
+/// Highest skill and character level.
+pub const MAX_LEVEL: u32 = 10;
+/// Relationship scores run -100..=100.
+pub const BOND_MAX: i32 = 100;
+
+/// Something that happened to a colonist.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum EventKind {
+    Joined,
+    LevelUp { work: Work, level: u32 },
+    Perk { name: String },
+    /// Hurt by a player (uuid) or a creature (type id).
+    Attacked { by: String },
+    /// A player gave it something.
+    Gift { from: u128, item: String },
+    /// Saw a camp member die.
+    SawDeath { name: String },
+    /// Made a friend or a rival of another colonist.
+    Friend { name: String },
+    Rival { name: String },
+    Built { what: String },
+    Treated { by: String },
+    Defended { against: String },
+    /// Stopped mid-task because its site unloaded; resumed later.
+    Suspended,
+    Resumed,
+    /// Came as a traveller and was welcomed in.
+    Welcomed,
+    /// Had a mental break (the break's word, `mind::BreakKind::word`).
+    Broke { what: String },
+    /// BP2: an organ was cut out of a living prisoner (`who`), or out of a dead colonist's body.
+    OrganHarvest { who: String },
+}
+
+impl EventKind {
+    /// A short tag the tally counts by.
+    pub fn tag(&self) -> &'static str {
+        match self {
+            EventKind::Joined => "joined",
+            EventKind::LevelUp { .. } => "level-ups",
+            EventKind::Perk { .. } => "perks",
+            EventKind::Attacked { .. } => "attacks",
+            EventKind::Gift { .. } => "gifts",
+            EventKind::SawDeath { .. } => "deaths seen",
+            EventKind::Friend { .. } => "friendships",
+            EventKind::Rival { .. } => "rivalries",
+            EventKind::Built { .. } => "buildings",
+            EventKind::Treated { .. } => "treatments",
+            EventKind::Defended { .. } => "fights",
+            EventKind::Suspended => "suspensions",
+            EventKind::Resumed => "resumptions",
+            EventKind::Welcomed => "welcomes",
+            EventKind::Broke { .. } => "mental breaks",
+            EventKind::OrganHarvest { .. } => "organ harvests",
+        }
+    }
+
+    pub fn describe(&self) -> Line {
+        use super::short;
+        match self {
+            EventKind::Joined => line!("event.foundry_settlements.joined", "joined the camp"),
+            EventKind::LevelUp { work, level } => line!("event.foundry_settlements.level_up", "reached %s level %s", work.title_line(), *level),
+            EventKind::Perk { name } => line!("event.foundry_settlements.perk", "learned %s", perk_line(name)),
+            EventKind::Attacked { by } => line!("event.foundry_settlements.attacked", "was attacked by %s", short(by)),
+            EventKind::Gift { item, .. } => line!("event.foundry_settlements.gift", "was given %s", short(item)),
+            EventKind::SawDeath { name } => line!("event.foundry_settlements.saw_death", "mourned %s", name),
+            EventKind::Friend { name } => line!("event.foundry_settlements.friend", "became friends with %s", name),
+            EventKind::Rival { name } => line!("event.foundry_settlements.rival", "fell out with %s", name),
+            EventKind::Built { what } => line!("event.foundry_settlements.built", "helped build the %s", what),
+            EventKind::Treated { by } => line!("event.foundry_settlements.treated", "was treated by %s", by),
+            EventKind::Welcomed => line!("event.foundry_settlements.welcomed", "came as a traveller and stayed"),
+            EventKind::Defended { against } => line!("event.foundry_settlements.defended", "fought off a %s", short(against)),
+            EventKind::Suspended => line!("event.foundry_settlements.suspended", "waited while the site was unloaded"),
+            EventKind::Resumed => line!("event.foundry_settlements.resumed", "picked up work again"),
+            EventKind::OrganHarvest { who } => line!("event.foundry_settlements.organ_harvest", "an organ was harvested from %s", who),
+            EventKind::Broke { what } => line!("event.foundry_settlements.broke", "had a mental break (%s)", super::mind::BreakKind::parse(what).map_or_else(|| super::Line::new("", what.as_str()), |k| k.line())),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Event {
+    pub time: u64,
+    pub kind: EventKind,
+}
+
+/// A colonist's event log: the newest [`MEMORY_CAP`] in full, the rest counted.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Memory {
+    pub recent: VecDeque<Event>,
+    pub tally: BTreeMap<String, u32>,
+}
+
+impl Memory {
+    pub fn record(&mut self, time: u64, kind: EventKind) {
+        self.recent.push_back(Event { time, kind });
+        while self.recent.len() > MEMORY_CAP {
+            if let Some(old) = self.recent.pop_front() {
+                *self.tally.entry(old.kind.tag().to_owned()).or_default() += 1;
+            }
+        }
+    }
+
+    /// All events of a tag ever, kept or folded.
+    pub fn count(&self, tag: &str) -> u32 {
+        self.tally.get(tag).copied().unwrap_or(0) + self.recent.iter().filter(|e| e.kind.tag() == tag).count() as u32
+    }
+}
+
+/// Personality traits, fixed at recruitment (picked from the entity UUID, so the same colonist always
+/// has the same ones).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub enum Trait {
+    /// Works 15% faster.
+    Diligent,
+    /// Works 10% slower, rests faster.
+    Easygoing,
+    /// Gets hungry 30% faster.
+    BigEater,
+    /// Guards hit harder; never flees.
+    Brave,
+    /// Flees from monsters sooner.
+    Timid,
+    /// Makes friends twice as fast.
+    Friendly,
+    /// Falls out with others more easily.
+    Prickly,
+    /// Learns 25% faster.
+    Quick,
+    // The colony sim's traits (see `core::traits`); the eight above are old saves' names for some of them.
+    Sanguine,
+    Optimist,
+    Pessimist,
+    Depressive,
+    IronWilled,
+    Steadfast,
+    Nervous,
+    Volatile,
+    Industrious,
+    HardWorker,
+    Lazy,
+    Slothful,
+    Jogger,
+    FastWalker,
+    Slowpoke,
+    Beautiful,
+    Pretty,
+    Ugly,
+    StaggeringlyUgly,
+    Neurotic,
+    VeryNeurotic,
+    NightOwl,
+    Undergrounder,
+    Gourmand,
+    Ascetic,
+    Greedy,
+    Jealous,
+    Pyromaniac,
+    Bloodlust,
+    Psychopath,
+    Kind,
+    Abrasive,
+    AnnoyingVoice,
+    CreepyBreathing,
+    Recluse,
+    Nimble,
+    Brawler,
+    Tough,
+    Wimp,
+    Delicate,
+    TooSmart,
+    FastLearner,
+    SlowLearner,
+    QuickSleeper,
+    TorturedArtist,
+}
+
+
+/// Every perk: its lang key and English name (perks are saved by English name).
+pub const PERKS: [(&str, &str); 60] = [
+    ("perk.foundry_settlements.steady_hands", "Steady Hands"),
+    ("perk.foundry_settlements.scaffold_sense", "Scaffold Sense"),
+    ("perk.foundry_settlements.master_builder", "Master Builder"),
+    ("perk.foundry_settlements.green_thumb", "Green Thumb"),
+    ("perk.foundry_settlements.seed_saver", "Seed Saver"),
+    ("perk.foundry_settlements.harvest_moon", "Harvest Moon"),
+    ("perk.foundry_settlements.prospector", "Prospector"),
+    ("perk.foundry_settlements.tunnel_rat", "Tunnel Rat"),
+    ("perk.foundry_settlements.deep_delver", "Deep Delver"),
+    ("perk.foundry_settlements.strong_back", "Strong Back"),
+    ("perk.foundry_settlements.pack_mule", "Pack Mule"),
+    ("perk.foundry_settlements.logistician", "Logistician"),
+    ("perk.foundry_settlements.bellows", "Bellows"),
+    ("perk.foundry_settlements.fine_temper", "Fine Temper"),
+    ("perk.foundry_settlements.master_smith", "Master Smith"),
+    ("perk.foundry_settlements.hearty_meals", "Hearty Meals"),
+    ("perk.foundry_settlements.spice_rack", "Spice Rack"),
+    ("perk.foundry_settlements.head_chef", "Head Chef"),
+    ("perk.foundry_settlements.vigilant", "Vigilant"),
+    ("perk.foundry_settlements.shield_wall", "Shield Wall"),
+    ("perk.foundry_settlements.veteran", "Veteran"),
+    ("perk.foundry_settlements.bandager", "Bandager"),
+    ("perk.foundry_settlements.field_medic", "Field Medic"),
+    ("perk.foundry_settlements.surgeon", "Surgeon"),
+    ("perk.foundry_settlements.timber", "Timber!"),
+    ("perk.foundry_settlements.replanter", "Replanter"),
+    ("perk.foundry_settlements.forester", "Forester"),
+    ("perk.foundry_settlements.notetaker", "Notetaker"),
+    ("perk.foundry_settlements.theorist", "Theorist"),
+    ("perk.foundry_settlements.scholar", "Scholar"),
+    ("perk.foundry_settlements.animal_whisperer", "Animal Whisperer"),
+    ("perk.foundry_settlements.shepherd", "Shepherd"),
+    ("perk.foundry_settlements.breeder", "Breeder"),
+    ("perk.foundry_settlements.machinist", "Machinist"),
+    ("perk.foundry_settlements.line_tender", "Line Tender"),
+    ("perk.foundry_settlements.engineer", "Engineer"),
+    ("perk.foundry_settlements.bucket_line", "Bucket Line"),
+    ("perk.foundry_settlements.fire_eater", "Fire Eater"),
+    ("perk.foundry_settlements.fire_warden", "Fire Warden"),
+    ("perk.foundry_settlements.tracker", "Tracker"),
+    ("perk.foundry_settlements.clean_kill", "Clean Kill"),
+    ("perk.foundry_settlements.master_hunter", "Master Hunter"),
+    ("perk.foundry_settlements.tidy", "Tidy"),
+    ("perk.foundry_settlements.broom_hand", "Broom Hand"),
+    ("perk.foundry_settlements.spotless", "Spotless"),
+    ("perk.foundry_settlements.needlework", "Needlework"),
+    ("perk.foundry_settlements.fine_stitch", "Fine Stitch"),
+    ("perk.foundry_settlements.master_tailor", "Master Tailor"),
+    ("perk.foundry_settlements.handy", "Handy"),
+    ("perk.foundry_settlements.quick_hands", "Quick Hands"),
+    ("perk.foundry_settlements.artisan", "Artisan"),
+    ("perk.foundry_settlements.sketcher", "Sketcher"),
+    ("perk.foundry_settlements.sculptor", "Sculptor"),
+    ("perk.foundry_settlements.masterpiece", "Masterpiece"),
+    // Warden (RC1).
+    ("perk.foundry_settlements.stern", "Stern"),
+    ("perk.foundry_settlements.persuasive", "Persuasive"),
+    ("perk.foundry_settlements.iron_warden", "Iron Warden"),
+    // Fisher (H1).
+    ("perk.foundry_settlements.patient_angler", "Patient Angler"),
+    ("perk.foundry_settlements.deep_caster", "Deep Caster"),
+    ("perk.foundry_settlements.master_angler", "Master Angler"),
+];
+
+/// A perk a colonist earns at skill levels 3, 6 and 9 of a work type.
+pub fn perk(work: Work, level: u32) -> Option<&'static str> {
+    let tier = match level {
+        3 => 0,
+        6 => 1,
+        9 => 2,
+        _ => return None,
+    };
+    Some(PERKS[work.index() * 3 + tier].1)
+}
+
+/// A saved perk name as a translatable line (unknown names stay as they are).
+pub fn perk_line(name: &str) -> Line {
+    match PERKS.iter().find(|p| p.1 == name) {
+        Some((key, en)) => Line::new(key, en),
+        None => Line::lit(name),
+    }
+}
+
+/// XP needed to reach `level` in a work type: 0, 4, 12, 24, 40... (each level 4 more than the last).
+pub fn xp_for(level: u32) -> u32 {
+    let l = level.saturating_sub(1);
+    2 * l * (l + 1)
+}
+
+/// The skill level (1..=MAX_LEVEL) for an XP total.
+pub fn level_for(xp: u32) -> u32 {
+    (1..=MAX_LEVEL).rev().find(|&l| xp >= xp_for(l)).unwrap_or(1)
+}
+
+/// Character level from all work XP: grows with total experience, capped at MAX_LEVEL.
+pub fn character_level(xp: &[u32; WORKS]) -> u32 {
+    let total: u32 = xp.iter().sum();
+    level_for(total / 3)
+}
+
+/// Work speed multiplier (higher is faster) from skill level, mood and traits.
+pub fn speed(level: u32, mood: i32, traits: &[Trait]) -> f32 {
+    let mut s = 1.0 + 0.05 * (level.saturating_sub(1)) as f32;
+    s *= 1.0 + mood.clamp(-50, 50) as f32 / 250.0;
+    s * super::traits::work_mult(traits)
+}
+
+/// How many items a hauler carries per trip at a skill level (Strong Back and Pack Mule add more).
+pub fn carry(level: u32) -> u32 {
+    let mut n = 16 + 4 * level.saturating_sub(1);
+    if level >= 3 {
+        n += 8;
+    }
+    if level >= 6 {
+        n += 16;
+    }
+    n.min(64)
+}
+
+/// Relationships: colonists by camp id, players by UUID. Scores -100..=100.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Bonds {
+    pub colonists: BTreeMap<u32, i32>,
+    pub players: BTreeMap<u128, i32>,
+}
+
+/// Where a bond stands, for views and effects.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Standing {
+    Rival,
+    Cold,
+    Neutral,
+    Friendly,
+    Friend,
+}
+
+pub fn standing(score: i32) -> Standing {
+    match score {
+        i32::MIN..=-40 => Standing::Rival,
+        -39..=-10 => Standing::Cold,
+        -9..=19 => Standing::Neutral,
+        20..=49 => Standing::Friendly,
+        _ => Standing::Friend,
+    }
+}
+
+impl Standing {
+    pub fn name(self) -> &'static str {
+        match self {
+            Standing::Rival => "rival",
+            Standing::Cold => "cold",
+            Standing::Neutral => "neutral",
+            Standing::Friendly => "friendly",
+            Standing::Friend => "friend",
+        }
+    }
+
+    pub fn line(self) -> Line {
+        let key = match self {
+            Standing::Rival => "mood.foundry_settlements.standing_rival",
+            Standing::Cold => "mood.foundry_settlements.standing_cold",
+            Standing::Neutral => "mood.foundry_settlements.standing_neutral",
+            Standing::Friendly => "mood.foundry_settlements.standing_friendly",
+            Standing::Friend => "mood.foundry_settlements.standing_friend",
+        };
+        Line::new(key, self.name())
+    }
+}
+
+impl Bonds {
+    /// Changes the bond with colonist `other`; returns the new standing if it crossed into
+    /// friend or rival.
+    pub fn adjust_colonist(&mut self, other: u32, delta: i32) -> Option<Standing> {
+        let e = self.colonists.entry(other).or_insert(0);
+        let before = standing(*e);
+        *e = (*e + delta).clamp(-BOND_MAX, BOND_MAX);
+        let after = standing(*e);
+        (before != after && matches!(after, Standing::Friend | Standing::Rival)).then_some(after)
+    }
+
+    pub fn adjust_player(&mut self, player: u128, delta: i32) {
+        let e = self.players.entry(player).or_insert(0);
+        *e = (*e + delta).clamp(-BOND_MAX, BOND_MAX);
+    }
+
+    pub fn colonist(&self, other: u32) -> i32 {
+        self.colonists.get(&other).copied().unwrap_or(0)
+    }
+
+    pub fn player(&self, player: u128) -> i32 {
+        self.players.get(&player).copied().unwrap_or(0)
+    }
+}
+
+/// Mood -100..=100 from needs, health, bonds with the camp's people and the owner's care.
+pub fn mood(hunger: f32, rest: f32, health_frac: f32, bonds: &Bonds, owner: u128) -> i32 {
+    let mut m = 0.0;
+    m += (hunger - 50.0) * 0.4;
+    m += (rest - 50.0) * 0.3;
+    m += (health_frac - 1.0) * 40.0;
+    if !bonds.colonists.is_empty() {
+        let avg = bonds.colonists.values().sum::<i32>() as f32 / bonds.colonists.len() as f32;
+        m += avg * 0.3;
+    }
+    m += bonds.player(owner) as f32 * 0.3;
+    (m.round() as i32).clamp(-100, 100)
+}
+
+/// What a mood reads as.
+pub fn mood_word(m: i32) -> &'static str {
+    match m {
+        i32::MIN..=-40 => "miserable",
+        -39..=-10 => "unhappy",
+        -9..=19 => "content",
+        20..=49 => "happy",
+        _ => "joyful",
+    }
+}
+
+/// What a mood reads as, as a translatable line.
+pub fn mood_line(m: i32) -> Line {
+    let key = match m {
+        i32::MIN..=-40 => "mood.foundry_settlements.miserable",
+        -39..=-10 => "mood.foundry_settlements.unhappy",
+        -9..=19 => "mood.foundry_settlements.content",
+        20..=49 => "mood.foundry_settlements.happy",
+        _ => "mood.foundry_settlements.joyful",
+    };
+    Line::new(key, mood_word(m))
+}
+
+/// A dead colonist, remembered by the camp.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Memorial {
+    pub name: String,
+    pub died: u64,
+    pub at: super::Pos,
+    pub cause: String,
+    pub level: u32,
+    pub profession: Option<Work>,
+    /// Their most notable memories.
+    pub remembered: Vec<String>,
+    /// What the body was left wearing: the underwear only (AP0; death strips the rest).
+    #[serde(default = "super::apparel::Apparel::starting")]
+    pub apparel: super::apparel::Apparel,
+    /// The grave they were laid in, once a hauler buried the body (B-corpses).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub buried: Option<super::Pos>,
+}
+
+/// Whether a colonist is drawn as a woman: the camp's own names say so; any other name (a traveller's)
+/// goes by its id.
+pub fn female(name: &str, uuid: u128) -> bool {
+    const WOMEN: [&str; 14] = ["Ada", "Cora", "Esme", "Greta", "Iris", "Kit", "Lena", "Nell", "Pia", "Rhea", "Tess", "Vera", "Wren", "Yara"];
+    const MEN: [&str; 10] = ["Bram", "Dov", "Finn", "Hale", "Jory", "Milo", "Otto", "Quill", "Sol", "Ulf"];
+    if WOMEN.contains(&name) {
+        true
+    } else if MEN.contains(&name) {
+        false
+    } else {
+        uuid % 2 == 0
+    }
+}

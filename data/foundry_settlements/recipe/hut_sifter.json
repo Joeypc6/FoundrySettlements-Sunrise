@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "XTX",
+    "BBB",
+    "XXX"
+  ],
+  "key": {
+    "B": "minecraft:string",
+    "T": "minecraft:gold_ingot",
+    "X": "#minecraft:planks"
+  },
+  "result": {
+    "id": "foundry_settlements:hut_sifter",
+    "count": 1
+  }
+}

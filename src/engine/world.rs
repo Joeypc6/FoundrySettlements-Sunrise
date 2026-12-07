@@ -1,0 +1,2252 @@
+//! `core::World` on Sunrise's mod API: block reads, container transfers, cargo and the colonist's
+//! player-style actions through a scoped fake player.
+
+use super::state::{Cargo, steer};
+use super::stack_quality;
+use crate::core::garments::Quality;
+use crate::core::recreation::Weather;
+use crate::core::{BlockView, ColonistId, Counts, Creature, Face, Hit, Line, Loose, Pos, Reason, Recipe, Slot, Vec3, World, nutrition};
+use mod_api::*;
+use std::cell::RefCell;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::sync::Mutex;
+
+/// One camp's view of its level for one tick.
+pub struct SunriseWorld<'h, 'c> {
+    pub host: RefCell<&'h mut dyn ServerHost>,
+    pub level: LevelRef,
+    /// The camp's colonist entities resolved this tick.
+    pub entities: HashMap<ColonistId, EntityRef>,
+    pub cargo: &'c mut HashMap<u128, Cargo>,
+    /// Creature handles to entity UUIDs (kept across ticks).
+    pub known: RefCell<&'c mut HashMap<u64, u128>>,
+    pub uuids: HashMap<ColonistId, u128>,
+    /// The camp's fake player (its crew's hands).
+    pub hands: Option<PlayerRef>,
+    pub time: u64,
+    pub night: bool,
+}
+
+/// BP1 fallback for the missing hurt hook: each colonist entity's health at the last poll (tick, health).
+static LAST_HEALTH: Mutex<Option<HashMap<u128, (u64, f32)>>> = Mutex::new(None);
+/// The HEALTH_BOOST bonus last written to each colonist entity.
+static HEALTH_BONUS: Mutex<Option<HashMap<u128, f32>>> = Mutex::new(None);
+/// How often the entity's health is polled for blows (ticks).
+const POLL_EVERY: u64 = 20;
+const MOVE_SPEED: &str = "minecraft:movement_speed";
+const JUMP_STRENGTH: &str = "minecraft:jump_strength";
+/// An unhurt mob's jump strength, and what its paths cost through water.
+const JUMP: f64 = 0.42;
+const WATER_MALUS: f32 = 8.0;
+const MAX_HEALTH: &str = "minecraft:max_health";
+/// The id of the HEALTH_BOOST research modifier on a colonist's `max_health`.
+pub(crate) const HEALTH_BOOST_ID: &str = "foundry_settlements:research_health_boost";
+
+fn creature_handle(uuid: u128) -> u64 {
+    (uuid as u64) ^ ((uuid >> 64) as u64)
+}
+
+fn direction(face: Face) -> Option<Direction> {
+    Some(match face {
+        Face::Up => Direction::Up,
+        Face::Down => Direction::Down,
+        Face::Side => Direction::North,
+    })
+}
+
+/// The item id of a resource.
+fn item_id(host: &dyn Host, res: &ItemResource) -> Option<String> {
+    res.item().id(host).map(str::to_owned)
+}
+
+impl<'h, 'c> SunriseWorld<'h, 'c> {
+    fn cargo_mut(&mut self, c: ColonistId) -> Option<&mut Cargo> {
+        let uuid = *self.uuids.get(&c)?;
+        Some(self.cargo.entry(uuid).or_default())
+    }
+
+    /// Sets the main hand and remembers it (see [`Cargo::hand`]).
+    fn set_hand(&mut self, c: ColonistId, living: LivingRef, stack: Option<ItemStack>) -> bool {
+        let host = &mut **self.host.get_mut();
+        let ok = matches!(living.set_equipment(host, EquipmentSlot::MainHand, stack.clone()), Ok(true));
+        if ok {
+            if let Some(cargo) = self.cargo_mut(c) {
+                cargo.hand = stack;
+            }
+        }
+        ok
+    }
+
+    /// Each tick: learn what each colonist holds, and give back a tool the villager brain took away.
+    pub fn keep_hands(&mut self) {
+        let crew: Vec<(ColonistId, u128)> = self.uuids.iter().map(|(c, u)| (*c, *u)).collect();
+        for (c, uuid) in crew {
+            let Some(living) = self.living(c) else { continue };
+            let held = {
+                let host = self.host.borrow();
+                living.with_equipment(&**host, EquipmentSlot::MainHand, |v| v.project()).flatten()
+            };
+            let cargo = self.cargo.entry(uuid).or_default();
+            match held {
+                Some(h) => cargo.hand = Some(h),
+                None => {
+                    if let Some(lost) = cargo.hand.clone() {
+                        // The villager brain's trade display (ShowTradesToPlayer, a core behavior)
+                        // clears the hand while a player stands near; it's put back in the same tick,
+                        // so clients never see it empty. Noted once a minute per colonist.
+                        if self.time % 1200 == 0 {
+                            super::state::trace(format!("t={} c{} hand emptied by the game: restoring", self.time, c.0));
+                        }
+                        let host = &mut **self.host.get_mut();
+                        if !matches!(living.set_equipment(host, EquipmentSlot::MainHand, Some(lost.clone())), Ok(true)) {
+                            // Can't hold it: carry it instead, never lose it.
+                            let cargo = self.cargo.entry(uuid).or_default();
+                            cargo.hand = None;
+                            cargo.add(lost);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fn eye(&self, c: ColonistId) -> Option<Vec3> {
+        let p = self.colonist_pos(c)?;
+        Some([p[0], p[1] + 1.62, p[2]])
+    }
+
+    /// Runs a player-style action with `stack` in hand from the colonist's eyes, looking at `point`.
+    /// `sneak` is the secondary use: a placement goes against the clicked block instead of using it
+    /// (a door, chest or table would otherwise open).
+    fn act(&mut self, c: ColonistId, action: PlayerAction, stack: Option<ItemStack>, point: Vec3, sneak: bool) -> Result<ScopedActionResult, Reason> {
+        self.act_facing(c, action, stack, point, sneak, None)
+    }
+
+    /// [`Self::act`], with the body turned to `facing` (degrees) when given: an oriented block (a door,
+    /// stairs, a furnace) takes its facing from the placer's yaw.
+    fn act_facing(&mut self, c: ColonistId, action: PlayerAction, stack: Option<ItemStack>, point: Vec3, sneak: bool, facing: Option<f32>) -> Result<ScopedActionResult, Reason> {
+        let eye = self.eye(c).ok_or(Reason::Unloaded)?;
+        let acting = self.uuids.get(&c).copied();
+        super::with_acting_colonist(acting, || self.act_from(eye, action, stack, point, sneak, facing))
+    }
+
+    /// [`Self::act_facing`] with the eyes at `eye`.
+    fn act_from(&mut self, eye: Vec3, action: PlayerAction, stack: Option<ItemStack>, point: Vec3, sneak: bool, facing: Option<f32>) -> Result<ScopedActionResult, Reason> {
+        let hands = self.hands.ok_or(Reason::Refused("no crew hands".into()))?;
+        let (dx, dy, dz) = (point[0] - eye[0], point[1] - eye[1], point[2] - eye[2]);
+        let yaw = facing.unwrap_or_else(|| (-dx).atan2(dz).to_degrees() as f32);
+        let pitch = (-dy).atan2((dx * dx + dz * dz).sqrt()).to_degrees() as f32;
+        let mut setup = PlayerActionSetup::new(stack, eye, yaw, pitch, sneak);
+        // A swing hits as a player's fully charged one; `attack` keeps the weapon's pace.
+        setup.full_attack_charge = matches!(action, PlayerAction::Attack { .. });
+        let host = &mut **self.host.get_mut();
+        hands.perform_action_scoped(host, action, setup).map_err(|e| {
+            log::warn!("foundry: crew action refused: {e:?}");
+            e
+        }).map_err(|e| match e {
+            ActionRefused::OutOfReach => Reason::NoPath,
+            ActionRefused::Protected => Reason::Protected,
+            other => Reason::Refused(format!("{other:?}")),
+        })
+    }
+
+    fn living(&self, c: ColonistId) -> Option<LivingRef> {
+        let e = *self.entities.get(&c)?;
+        self.host.borrow().living(e)
+    }
+
+    /// The live entity behind a creature handle.
+    fn creature(&self, handle: u64) -> Option<EntityRef> {
+        let uuid = *self.known.borrow().get(&handle)?;
+        let host = self.host.borrow();
+        self.level.entity_by_uuid(&**host, EntityUuid(uuid))
+    }
+
+    fn animal(&self, handle: u64) -> Result<EntityRef, Reason> {
+        self.creature(handle).ok_or(Reason::Unloaded)
+    }
+
+    /// A tool out of cargo, or out of the main hand (`true`: put what's left back in the hand).
+    fn equip_inner(&mut self, c: ColonistId, slot: Slot, item: Option<&str>) -> Result<(), Reason> {
+        let living = self.living(c).ok_or(Reason::Unloaded)?;
+        let new = match item {
+            Some(i) => {
+                let host = self.host.borrow();
+                let host: &dyn Host = &**host;
+                let uuid = *self.uuids.get(&c).ok_or(Reason::Unloaded)?;
+                Some(self.cargo.get_mut(&uuid).and_then(|cargo| cargo.take_one(host, i)).ok_or_else(|| Reason::WaitingFor(i.to_owned()))?)
+            }
+            None => None,
+        };
+        let host = &mut **self.host.get_mut();
+        let old = living.with_equipment(&*host, slot_of(slot), |v| v.project()).flatten();
+        match living.set_equipment(host, slot_of(slot), new.clone()) {
+            Ok(true) => {
+                if slot == Slot::MainHand {
+                    if let Some(cargo) = self.cargo_mut(c) {
+                        cargo.hand = new.clone();
+                    }
+                }
+                if let Some(old) = old {
+                    if let Some(cargo) = self.cargo_mut(c) {
+                        cargo.add(old);
+                    }
+                }
+                Ok(())
+            }
+            _ => {
+                if let Some(new) = new {
+                    if let Some(cargo) = self.cargo_mut(c) {
+                        cargo.add(new);
+                    }
+                }
+                Err(Reason::Refused("can't wear that".into()))
+            }
+        }
+    }
+
+
+    fn take_tool(&mut self, c: ColonistId, item: &str) -> Option<(ItemStack, bool)> {
+        let got = self.take_tool_inner(c, item);
+        super::state::trace(format!("t={} c{} take_tool {item} -> {:?}", self.time, c.0, got.as_ref().map(|g| g.1)));
+        got
+    }
+
+    fn take_tool_inner(&mut self, c: ColonistId, item: &str) -> Option<(ItemStack, bool)> {
+        {
+            let host = self.host.borrow();
+            let host: &dyn Host = &**host;
+            let uuid = *self.uuids.get(&c)?;
+            if let Some(s) = self.cargo.get_mut(&uuid).and_then(|cargo| cargo.take_one(host, item)) {
+                return Some((s, false));
+            }
+        }
+        let living = self.living(c)?;
+        let held = {
+            let host = self.host.borrow();
+            let held = living.with_equipment(&**host, EquipmentSlot::MainHand, |v| v.project()).flatten()?;
+            if held.item().id(&**host) != Some(item) {
+                return None;
+            }
+            held
+        };
+        if !self.set_hand(c, living, None) {
+            // Couldn't empty the hand: using a copy would duplicate the tool.
+            return None;
+        }
+        Some((held, true))
+    }
+
+    /// A copy of the `item` tool the colonist carries or holds, left where it is (a loot roll's TOOL).
+    fn peek_tool(&self, c: ColonistId, item: &str) -> Option<ItemStack> {
+        let living = self.living(c);
+        let host = self.host.borrow();
+        let host: &dyn Host = &**host;
+        let is = |s: &ItemStack| s.item().id(host) == Some(item);
+        let carried = self.uuids.get(&c).and_then(|u| self.cargo.get(u)).and_then(|cargo| cargo.stacks.iter().find(|s| is(s)).cloned());
+        carried.or_else(|| living?.with_equipment(host, EquipmentSlot::MainHand, |v| v.project()).flatten().filter(|s| is(s)))
+    }
+
+    /// Puts a used tool back where it came from (a broken one is gone).
+    fn return_tool(&mut self, c: ColonistId, tool: Option<ItemStack>, to_hand: bool) {
+        let id = tool.as_ref().and_then(|t| t.item().id(&**self.host.borrow()).map(str::to_owned));
+        super::state::trace(format!("t={} c{} return_tool {id:?} to_hand={to_hand}", self.time, c.0));
+        let Some(tool) = tool.filter(|t| t.count() > 0) else { return };
+        if to_hand {
+            if let Some(living) = self.living(c) {
+                if self.set_hand(c, living, Some(tool.clone())) {
+                    return;
+                }
+            }
+        }
+        if let Some(cargo) = self.cargo_mut(c) {
+            cargo.add(tool);
+        }
+    }
+
+    fn stack_of(&self, id: &str, n: u32) -> Option<ItemStack> {
+        let host = self.host.borrow();
+        let key = host.item_key(&Identifier::parse(id).ok()?)?;
+        ItemStack::new(key, n)
+    }
+
+    /// Gathers item entities around `pos` into the colonist's cargo.
+    fn gather(&mut self, c: ColonistId, pos: Pos) {
+        let level = self.level;
+        let mut found = Vec::new();
+        {
+            let host = self.host.borrow();
+            let host: &dyn Host = &**host;
+            let min = [pos[0] as f64 - 1.5, pos[1] as f64 - 1.5, pos[2] as f64 - 1.5];
+            let max = [pos[0] as f64 + 2.5, pos[1] as f64 + 2.5, pos[2] as f64 + 2.5];
+            let _ = level.visit_entities_in(host, min, max, &mut |e| {
+                if let Some(item) = host.item_entity(e) {
+                    if let Some(Some(stack)) = item.with_stack(host, |v| v.project()) {
+                        found.push((e, stack));
+                    }
+                }
+                std::ops::ControlFlow::Continue(())
+            });
+        }
+        let host = &mut **self.host.get_mut();
+        let mut gathered = Vec::new();
+        for (e, stack) in found {
+            if e.discard(host) {
+                gathered.push(stack);
+            }
+        }
+        if let Some(cargo) = self.cargo_mut(c) {
+            for s in gathered {
+                cargo.add(s);
+            }
+        }
+    }
+
+    /// Puts what an action handed back into the colonist's cargo.
+    fn keep(&mut self, c: ColonistId, result: &ScopedActionResult) {
+        let returned: Vec<ItemStack> = result.held.iter().chain(result.other.iter()).cloned().collect();
+        if let Some(cargo) = self.cargo_mut(c) {
+            for s in returned {
+                cargo.add(s);
+            }
+        }
+    }
+
+    /// The face to click to place at `pos`: the block below's top, else a side neighbour's face
+    /// toward `pos` (low on it, so slabs go to the bottom half), else the block above's bottom. A slab never
+    /// clicks another slab: on its top, bottom or the wrong half of a side the game merges the two into a double slab there instead of placing
+    /// one at `pos` (PC buildings-64/66).
+    fn support(&self, pos: Pos, slab: bool) -> Option<(Pos, BlockHit)> {
+        // Never against a decal: it is replaceable, so the block would land in its cell instead of `pos`.
+        let solid = |p: Pos| matches!(self.block(p), BlockView::Block { ref id, .. } if !crate::core::beauty::is_filth_block(id));
+        let stacks = |p: Pos| solid(p) && !(slab && self.block(p).id().is_some_and(|id| id.ends_with("_slab")));
+        let [x, y, z] = pos;
+        if stacks([x, y - 1, z]) {
+            return Some(([x, y - 1, z], BlockHit::new([x as f64 + 0.5, y as f64, z as f64 + 0.5], [0, 1, 0], false)));
+        }
+        for d in [[1, 0], [-1, 0], [0, 1], [0, -1]] {
+            let n = [x + d[0], y, z + d[1]];
+            if stacks(n) {
+                let point = [
+                    n[0] as f64 + 0.5 - d[0] as f64 * 0.5,
+                    y as f64 + 0.25,
+                    n[2] as f64 + 0.5 - d[1] as f64 * 0.5,
+                ];
+                return Some((n, BlockHit::new(point, [-d[0], 0, -d[1]], false)));
+            }
+        }
+        if stacks([x, y + 1, z]) {
+            return Some(([x, y + 1, z], BlockHit::new([x as f64 + 0.5, y as f64 + 1.0, z as f64 + 0.5], [0, -1, 0], false)));
+        }
+        None
+    }
+}
+
+impl World for SunriseWorld<'_, '_> {
+    fn time(&self) -> u64 {
+        self.time
+    }
+
+    fn is_night(&self) -> bool {
+        self.night
+    }
+
+    fn climate_at(&self, p: Pos) -> Option<crate::core::temperature::Climate> {
+        let host = self.host.borrow();
+        super::climate::read(&**host, self.level, p)
+    }
+
+    fn sky_over(&self, p: Pos) -> Option<bool> {
+        let host = self.host.borrow();
+        self.level.can_see_sky(&**host, [p[0], p[1] + 1, p[2]])
+    }
+
+    fn light_level(&self, p: Pos) -> Option<u8> {
+        let host = self.host.borrow();
+        let host = &**host;
+        let block = self.level.brightness(host, LightLayer::Block, p)?;
+        let sky = self.level.brightness(host, LightLayer::Sky, p)?;
+        let darken = self.level.get_sky_darken(host).unwrap_or(0);
+        Some(block.max(sky - darken).clamp(0, 15) as u8)
+    }
+
+    fn colonist_pos(&self, c: ColonistId) -> Option<Vec3> {
+        let e = *self.entities.get(&c)?;
+        e.position(&**self.host.borrow())
+    }
+
+    fn walk_to(&mut self, c: ColonistId, target: Pos, speed: f64) {
+        if let Some(e) = self.entities.get(&c) {
+            steer(*e, Some((target, speed)));
+        }
+    }
+
+    fn stop(&mut self, c: ColonistId) {
+        if let Some(e) = self.entities.get(&c) {
+            steer(*e, None);
+        }
+    }
+
+    fn block_changes(&self) -> Vec<Pos> {
+        super::rooms::drain()
+    }
+
+    fn block(&self, p: Pos) -> BlockView {
+        let host = self.host.borrow();
+        let host: &dyn Host = &**host;
+        let Some(state) = self.level.block_state(host, p) else { return BlockView::Unloaded };
+        let states = host.block_states();
+        let Some(id) = state.block().id(host).map(str::to_owned) else { return BlockView::Unloaded };
+        // FILTH-FL1: the filth block reads as its kind's pseudo id, before the air test (it is replaceable).
+        // Old decals keep their own ids, so the scan can convert them.
+        let id = match (id == crate::core::filth::BLOCK).then(|| super::filth::read(host, state, &id)).flatten() {
+            Some((kind, _)) => kind.id().to_owned(),
+            None => id,
+        };
+        if crate::core::reads_as_air(&id, states.is_air(state) == Some(true), states.replaceable(state) == Some(true)) {
+            return BlockView::Air;
+        }
+        let mature = match states.metadata() {
+            Some(meta) => match state.property(&*meta, "age") {
+                Ok(Some(age)) => {
+                    let max = if id == "minecraft:beetroots" { "3" } else { "7" };
+                    age == max
+                }
+                _ => false,
+            },
+            None => false,
+        };
+        // TS4: a rotten placed part reads as its own pseudo block in room scans (beauty, cleanliness).
+        if let Some(rotten) = super::part_block::scan_id(host, self.level, p, &id) {
+            return BlockView::Block { id: rotten, mature: false };
+        }
+        BlockView::Block { id, mature }
+    }
+
+    fn spill(&mut self, pos: Pos, block: &str) -> Result<(), Reason> {
+        if block != crate::core::corpses::BLOCK {
+            return Err(Reason::Refused("not a decal".into()));
+        }
+        let at = crate::core::spill_cell(self, pos).ok_or_else(|| Reason::Refused("no free floor".into()))?;
+        let state = {
+            let host = self.host.borrow();
+            let states = host.block_states();
+            states.metadata().and_then(|meta| meta.default_state(meta.key(block)?).ok())
+        }
+        .ok_or_else(|| Reason::Refused("unknown block".into()))?;
+        let level = self.level;
+        let host = &mut **self.host.get_mut();
+        match level.set_block(host, at, state, BlockUpdateFlags::CLIENTS) {
+            Ok(true) => Ok(()),
+            _ => Err(Reason::Refused("decal refused".into())),
+        }
+    }
+
+    // ---- REPAIR-RP2
+    fn full_state(&self, p: Pos) -> Option<(String, Vec<(String, String)>)> {
+        let host = self.host.borrow();
+        let host: &dyn Host = &**host;
+        let state = self.level.block_state(host, p)?;
+        let id = state.block().id(host)?.to_owned();
+        let mut props = Vec::new();
+        let meta = host.block_states().metadata()?;
+        state.visit_properties(&*meta, &mut |k, v| props.push((k.to_owned(), v.to_owned()))).ok()?;
+        Some((id, props))
+    }
+
+    fn restore_block(&mut self, pos: Pos, block: &str, props: &[(String, String)]) -> bool {
+        let level = self.level;
+        let state = {
+            let host = self.host.borrow();
+            let host: &dyn Host = &**host;
+            let held = level.block_state(host, pos).filter(|s| s.block().id(host) == Some(block));
+            host.block_states().metadata().and_then(|meta| {
+                let mut state = match held {
+                    Some(state) => state,
+                    None => meta.default_state(meta.key(block)?).ok()?,
+                };
+                for (k, v) in props {
+                    state = meta.with(state, k, v).unwrap_or(state);
+                }
+                Some(state)
+            })
+        };
+        let Some(state) = state else { return false };
+        let host = &mut **self.host.get_mut();
+        super::rooms::changed(pos);
+        matches!(level.set_block(host, pos, state, BlockUpdateFlags::CLIENTS | BlockUpdateFlags::KNOWN_SHAPE), Ok(true))
+    }
+    // ---- end REPAIR-RP2
+
+    // ---- FILTH-FL1
+    fn filth_at(&self, p: Pos) -> Option<(crate::core::filth::Kind, u8)> {
+        let host = self.host.borrow();
+        let host: &dyn Host = &**host;
+        let state = self.level.block_state(host, p)?;
+        super::filth::read(host, state, state.block().id(host)?)
+    }
+
+    fn set_filth(&mut self, p: Pos, filth: Option<(crate::core::filth::Kind, u8)>) -> Result<(), Reason> {
+        let level = self.level;
+        super::filth::write(&mut **self.host.get_mut(), level, p, filth)
+    }
+
+    fn plain_air(&self, p: Pos) -> bool {
+        let host = self.host.borrow();
+        let host: &dyn Host = &**host;
+        self.level.block_state(host, p).is_some_and(|s| host.block_states().is_air(s) == Some(true))
+    }
+
+    fn sturdy_top(&self, p: Pos) -> bool {
+        let host = self.host.borrow();
+        self.level.block_face_sturdy(&**host, p, BlockFace::Up, SupportType::Full) == Some(true)
+    }
+    // ---- end FILTH-FL1
+
+    fn clear_block(&mut self, pos: Pos, id: &str) -> Result<(), Reason> {
+        if self.block(pos).id() != Some(id) {
+            return Err(Reason::Refused("not there".into()));
+        }
+        let state = {
+            let host = self.host.borrow();
+            let states = host.block_states();
+            states.metadata().and_then(|meta| meta.default_state(meta.key("minecraft:air")?).ok())
+        }
+        .ok_or_else(|| Reason::Refused("no air".into()))?;
+        // REPAIR-RP2: what falls after the colony's own removal is no damage.
+        super::damage::excuse(pos);
+        let level = self.level;
+        let host = &mut **self.host.get_mut();
+        match level.set_block(host, pos, state, BlockUpdateFlags::CLIENTS) {
+            Ok(true) => Ok(()),
+            _ => Err(Reason::Refused("block stays".into())),
+        }
+    }
+
+    fn spill_gear(&mut self, key: u128, at: Pos, apparel: &[crate::core::garments::Garment], _gear: &[crate::core::corpses::Gear]) -> Result<(), Reason> {
+        if self.block(at) == BlockView::Unloaded {
+            return Err(Reason::Unloaded);
+        }
+        let level = self.level;
+        let p = [f64::from(at[0]) + 0.5, f64::from(at[1]) + 0.5, f64::from(at[2]) + 0.5];
+        let mut stacks = self.cargo.remove(&key).map(|c| c.stacks).unwrap_or_default();
+        for g in apparel {
+            let Some(mut stack) = self.stack_of(&crate::core::wardrobe::item_of(g), 1) else { continue };
+            let host = self.host.borrow();
+            let _ = stack.set_custom_name(&**host, Some(&Text::literal(g.name())));
+            stacks.push(stack_quality::with_quality(&**host, stack, g.quality));
+        }
+        let host = &mut **self.host.get_mut();
+        for stack in stacks {
+            let _ = level.spawn_item(host, p[0], p[1], p[2], stack, 10);
+        }
+        Ok(())
+    }
+
+    fn discard_gear(&mut self, key: u128) {
+        self.cargo.remove(&key);
+    }
+
+    fn lay_grave(&mut self, pos: Pos, facing: u8, name: &str, day: u64) -> Result<(), Reason> {
+        let state = {
+            let host = self.host.borrow();
+            let states = host.block_states();
+            states.metadata().and_then(|meta| meta.default_state(meta.key(crate::core::corpses::NAMED_GRAVE)?).ok())
+        }
+        .ok_or_else(|| Reason::Refused("unknown block".into()))?;
+        let level = self.level;
+        let host = &mut **self.host.get_mut();
+        if !matches!(level.set_block(host, pos, state, BlockUpdateFlags::CLIENTS), Ok(true)) {
+            return Err(Reason::Refused("gravestone refused".into()));
+        }
+        let facing = ["south", "west", "north", "east"][usize::from(facing % 4)];
+        if let Err(e) = level.set_block_property(host, pos, "facing", facing, BlockUpdateFlags::CLIENTS) {
+            log::warn!("foundry: gravestone facing at {pos:?}: {e:?}");
+        }
+        super::graves::inscribe(host, level, pos, name, day);
+        Ok(())
+    }
+
+    fn container_quality(&self, p: Pos) -> Vec<(String, u8, u32)> {
+        let mut tally: BTreeMap<(String, u8), u32> = BTreeMap::new();
+        let mut host = self.host.borrow_mut();
+        let host: &mut dyn ServerHost = &mut **host;
+        if let Some(cap) = self.level.capability(host, &ITEMS, p, None) {
+            for i in 0..cap.size(host) {
+                let n = cap.amount(host, i);
+                let Some(res) = (n > 0).then(|| cap.resource(host, i)).flatten() else { continue };
+                let q = stack_quality::resource_quality(&res);
+                if q != Quality::Normal {
+                    if let Some(id) = item_id(host, &res) {
+                        *tally.entry((id, q.index())).or_default() += n;
+                    }
+                }
+            }
+        }
+        tally.into_iter().map(|((i, q), n)| (i, q, n)).collect()
+    }
+
+    fn container(&self, p: Pos) -> Option<Counts> {
+        let mut host = self.host.borrow_mut();
+        let host: &mut dyn ServerHost = &mut **host;
+        let cap = self.level.capability(host, &ITEMS, p, None)?;
+        let mut counts = Counts::new();
+        for i in 0..cap.size(host) {
+            let n = cap.amount(host, i);
+            if n == 0 {
+                continue;
+            }
+            if let Some(res) = cap.resource(host, i) {
+                if let Some(id) = item_id(host, &res) {
+                    learn_armour(host, &id, &res);
+                    *counts.entry(id).or_default() += n;
+                }
+            }
+        }
+        Some(counts)
+    }
+
+    fn cargo(&self, c: ColonistId) -> Counts {
+        let Some(uuid) = self.uuids.get(&c) else { return Counts::new() };
+        let host = self.host.borrow();
+        self.cargo.get(uuid).map(|cargo| cargo.counts(&**host)).unwrap_or_default()
+    }
+
+    fn take(&mut self, c: ColonistId, from: Pos, face: Face, item: &str, n: u32) -> Result<u32, Reason> {
+        let level = self.level;
+        let mut taken: Vec<ItemStack> = Vec::new();
+        {
+            let host = &mut **self.host.get_mut();
+            let cap = level.capability(host, &ITEMS, from, direction(face)).ok_or(Reason::NoStation)?;
+            let mut left = n;
+            // Clean pieces first, tainted armour only when no other is left.
+            let size = cap.size(host);
+            for (tainted, i) in [false, true].into_iter().flat_map(|t| (0..size).map(move |i| (t, i))) {
+                if left == 0 {
+                    break;
+                }
+                let Some(res) = cap.resource(host, i) else { continue };
+                if item_id(host, &res).as_deref() != Some(item) || stack_quality::resource_tainted(&res) != tainted {
+                    continue;
+                }
+                let want = left;
+                let got = host
+                    .transaction(|h, tx| cap.extract(h, tx, &res, want).map_err(|_| ()))
+                    .unwrap_or(0);
+                if got > 0 {
+                    if let Some(stack) = res.to_stack(got) {
+                        taken.push(stack);
+                    }
+                    left -= got;
+                }
+            }
+        }
+        let moved: u32 = taken.iter().map(ItemStack::count).sum();
+        if let Some(cargo) = self.cargo_mut(c) {
+            for s in taken {
+                cargo.add(s);
+            }
+        }
+        Ok(moved)
+    }
+
+    fn put(&mut self, c: ColonistId, to: Pos, face: Face, item: &str, n: u32) -> Result<u32, Reason> {
+        // TS4: no container takes a body part.
+        if crate::core::part_spoil::is_loose_part(item) {
+            return Err(Reason::Refused("no container takes a body part".into()));
+        }
+        let level = self.level;
+        let Some(uuid) = self.uuids.get(&c).copied() else { return Err(Reason::Unloaded) };
+        let host = &mut **self.host.get_mut();
+        let cap = level.capability(host, &ITEMS, to, direction(face)).ok_or(Reason::NoStation)?;
+        let cargo = self.cargo.entry(uuid).or_default();
+        let mut moved = 0;
+        let mut emptied = Vec::new();
+        for (i, stack) in cargo.stacks.iter_mut().enumerate() {
+            if moved >= n {
+                break;
+            }
+            if stack.item().id(host) != Some(item) {
+                continue;
+            }
+            let res = ItemResource::of(stack);
+            let want = (n - moved).min(stack.count());
+            let got = host.transaction(|h, tx| cap.insert(h, tx, &res, want).map_err(|_| ())).unwrap_or(0);
+            if got > 0 {
+                moved += got;
+                // `set_count(0)` is refused (a stack is never empty): drop the stack instead.
+                if got >= stack.count() {
+                    emptied.push(i);
+                } else {
+                    let _ = stack.set_count(stack.count() - got);
+                }
+            }
+        }
+        for i in emptied.into_iter().rev() {
+            cargo.stacks.remove(i);
+        }
+        Ok(moved)
+    }
+
+    fn place(&mut self, c: ColonistId, pos: Pos, item: &str, yaw: Option<f32>, props: &[(String, String)]) -> Result<(), Reason> {
+        // Already there (a second try after the first went in): clicking again would merge a slab
+        // into a double one or waste the item.
+        if self.block(pos).id() == Some(item) {
+            return Ok(());
+        }
+        // Nothing beside it to click (a ridge, an overhang), or past a player's reach: no click is made
+        // and the builder sets the block instead (`set_exact`). A crew player moved up to a far face
+        // stands in the cell being filled, and the game refuses the placement (PC next112).
+        let Some((support, hit)) = self.support(pos, item.ends_with("_slab")) else {
+            return Err(Reason::Refused("nothing to build against".into()));
+        };
+        let point = hit.point;
+        if self.eye(c).is_some_and(|e| (0..3).map(|k| (point[k] - e[k]).powi(2)).sum::<f64>() > 4.5 * 4.5) {
+            return Err(Reason::NoPath);
+        }
+        let stack = {
+            let host = self.host.borrow();
+            let host: &dyn Host = &**host;
+            let uuid = *self.uuids.get(&c).ok_or(Reason::Unloaded)?;
+            self.cargo.get_mut(&uuid).and_then(|cargo| cargo.take_one(host, item))
+        }
+        .ok_or_else(|| Reason::WaitingFor(item.to_owned()))?;
+        let result = self.act_facing(c, PlayerAction::UseOn { hand: Hand::Main, pos: support, hit }, Some(stack.clone()), point, true, yaw);
+        match result {
+            Ok(r) => {
+                self.keep(c, &r);
+                match r.outcome {
+                    // Only a block that is really there now counts (a click can be consumed by
+                    // something else).
+                    ActionOutcome::Consumed if matches!(self.block(pos), BlockView::Block { .. }) => {
+                        // The blueprint's exact state (stairs upside down, a log on its side, a door's
+                        // hinge), as MineColonies' builders place it.
+                        let level = self.level;
+                        let host = &mut **self.host.get_mut();
+                        for (k, v) in props {
+                            if let Err(e) = level.set_block_property(host, pos, k, v, BlockUpdateFlags::NEIGHBORS | BlockUpdateFlags::CLIENTS) {
+                                log::debug!("foundry: {item} at {pos:?}: {k}={v} refused: {e:?}");
+                            }
+                        }
+                        Ok(())
+                    }
+                    ActionOutcome::Consumed => {
+                        log::warn!("foundry: placing {item} at {pos:?} was consumed but placed nothing");
+                        Err(Reason::Refused("nothing placed".into()))
+                    }
+                    other => {
+                        log::debug!("foundry: placing {item} at {pos:?} gave {other:?}");
+                        Err(Reason::Refused(format!("{other:?}")))
+                    }
+                }
+            }
+            Err(reason) => {
+                if let Some(cargo) = self.cargo_mut(c) {
+                    cargo.add(stack);
+                }
+                Err(reason)
+            }
+        }
+    }
+
+    fn set_exact(&mut self, c: ColonistId, pos: Pos, item: &str, block: &str, yaw: Option<f32>, props: &[(String, String)]) -> Result<(), Reason> {
+        let hands = self.hands.ok_or_else(|| Reason::Refused("no crew hands".into()))?;
+        let level = self.level;
+        // The click's checks that a direct write skips. Spawn protection and the world border: an empty
+        // hand on the cell places nothing and is refused where the crew may not build. Then the claims
+        // (`entity_place` asks them again, with every other mod's veto).
+        let top = [pos[0] as f64 + 0.5, pos[1] as f64 + 1.0, pos[2] as f64 + 0.5];
+        let probe = PlayerAction::UseOn { hand: Hand::Main, pos, hit: BlockHit::new(top, [0, 1, 0], false) };
+        if matches!(self.act_from([top[0], top[1] + 1.0, top[2]], probe, None, top, false, None), Err(Reason::Protected)) {
+            return Err(Reason::Protected);
+        }
+        if !super::townhall::crew_may_place(&**self.host.borrow(), pos) {
+            return Err(Reason::Protected);
+        }
+        let unknown = || Reason::Refused("unknown block".into());
+        let state = {
+            let host = self.host.borrow();
+            let states = host.block_states();
+            let built = states.metadata().and_then(|meta| {
+                let mut state = meta.default_state(meta.key(block)?).ok()?;
+                for (k, v) in props {
+                    if let Ok(next) = meta.with(state, k, v) {
+                        state = next;
+                    }
+                }
+                // The builder's facing where the blueprint names none: a door, bed, stair or gate faces
+                // the way it looks, anything else faces back at it.
+                let two = block.ends_with("_door") || block.ends_with("_bed");
+                if let Some(yaw) = yaw.filter(|_| two || !props.iter().any(|(k, _)| k == "facing")) {
+                    let away = two || block.ends_with("_stairs") || block.ends_with("_fence_gate");
+                    let turn = ((yaw / 90.0).round() as i32 + if away { 0 } else { 2 }).rem_euclid(4) as usize;
+                    if let Ok(next) = meta.with(state, "facing", ["south", "west", "north", "east"][turn]) {
+                        state = next;
+                    }
+                }
+                Some(state)
+            });
+            built
+        }
+        .ok_or_else(unknown)?;
+        let stack = {
+            let host = self.host.borrow();
+            let host: &dyn Host = &**host;
+            let uuid = *self.uuids.get(&c).ok_or(Reason::Unloaded)?;
+            self.cargo.get_mut(&uuid).and_then(|cargo| cargo.take_one(host, item))
+        }
+        .ok_or_else(|| Reason::WaitingFor(item.to_owned()))?;
+        let host = &mut **self.host.get_mut();
+        // Fences, walls and panes take their connections from what stands around them.
+        let state = if ["_fence", "_fence_gate", "_wall", "_pane", "_bars"].iter().any(|s| block.ends_with(s)) {
+            level.update_from_neighbour_shapes(host, pos, state).unwrap_or(state)
+        } else {
+            state
+        };
+        // `setPlacedBy` puts up a door's upper half, a bed's head and a tall plant's top.
+        match hands.place_block(host, level, pos, state, BlockFace::Up, true) {
+            Ok(()) => {
+                super::rooms::changed(pos);
+                Ok(())
+            }
+            Err(refusal) => {
+                if let Some(cargo) = self.cargo_mut(c) {
+                    cargo.add(stack);
+                }
+                match refusal {
+                    PlayerWorldRefusal::Unchanged => Ok(()),
+                    PlayerWorldRefusal::Canceled => Err(Reason::Protected),
+                    other => {
+                        log::warn!("foundry: setting {block} at {pos:?} refused: {other:?}");
+                        Err(Reason::Refused(format!("{other:?}")))
+                    }
+                }
+            }
+        }
+    }
+
+    fn place_sound(&mut self, pos: Pos) {
+        let level = self.level;
+        let host = &mut **self.host.get_mut();
+        let Some(state) = level.block_state(&*host, pos) else { return };
+        let Some(sound) = host.block_states().sound(state) else { return };
+        let (volume, pitch) = crate::core::construction::place_sound_levels(sound.volume, sound.pitch);
+        let at = [f64::from(pos[0]) + 0.5, f64::from(pos[1]) + 0.5, f64::from(pos[2]) + 0.5];
+        level.play_sound(host, sound.place.as_str(), at, SoundSource::Blocks, volume, pitch, None);
+    }
+
+    fn harvest(&mut self, c: ColonistId, pos: Pos) -> Result<(), Reason> {
+        self.break_with(c, pos, None)
+    }
+
+    fn use_on(&mut self, c: ColonistId, pos: Pos, item: &str) -> Result<(), Reason> {
+        // A tool may already be in the colonist's hand (ready_tool put it there): take it from cargo
+        // or the hand, and put what's left back the same way.
+        let (stack, to_hand) = self.take_tool(c, item).ok_or_else(|| Reason::WaitingFor(item.to_owned()))?;
+        let point = [pos[0] as f64 + 0.5, pos[1] as f64 + 1.0, pos[2] as f64 + 0.5];
+        let hit = BlockHit::new(point, [0, 1, 0], false);
+        match self.act(c, PlayerAction::UseOn { hand: Hand::Main, pos, hit }, Some(stack.clone()), point, false) {
+            Ok(r) => {
+                self.return_tool(c, r.held.clone(), to_hand);
+                let returned: Vec<ItemStack> = r.other.iter().cloned().collect();
+                if let Some(cargo) = self.cargo_mut(c) {
+                    for s in returned {
+                        cargo.add(s);
+                    }
+                }
+                if r.outcome == ActionOutcome::Consumed { Ok(()) } else { Err(Reason::Refused(format!("{:?}", r.outcome))) }
+            }
+            Err(reason) => {
+                self.return_tool(c, Some(stack), to_hand);
+                Err(reason)
+            }
+        }
+    }
+
+    fn eat(&mut self, c: ColonistId, item: &str) -> Result<u32, Reason> {
+        let food = nutrition(item).ok_or(Reason::NoFood)?;
+        let host = self.host.borrow();
+        let host: &dyn Host = &**host;
+        let uuid = *self.uuids.get(&c).ok_or(Reason::Unloaded)?;
+        let eaten = self.cargo.get_mut(&uuid).and_then(|cargo| cargo.take_one(host, item));
+        eaten.map(|_| food).ok_or(Reason::NoFood)
+    }
+
+    fn sleep(&mut self, c: ColonistId, bed: Option<Pos>) -> Result<(), Reason> {
+        let e = *self.entities.get(&c).ok_or(Reason::Unloaded)?;
+        let host = &mut **self.host.get_mut();
+        let living = host.living(e).ok_or(Reason::Unloaded)?;
+        let ok = match bed {
+            Some(b) => living.start_sleeping(host, b),
+            None => living.stop_sleeping(host),
+        };
+        if ok || bed.is_none() { Ok(()) } else { Err(Reason::NoBed) }
+    }
+
+    fn break_with(&mut self, c: ColonistId, pos: Pos, tool: Option<&str>) -> Result<(), Reason> {
+        let point = [pos[0] as f64 + 0.5, pos[1] as f64 + 0.5, pos[2] as f64 + 0.5];
+        let (stack, to_hand) = match tool {
+            Some(t) => {
+                let (s, h) = self.take_tool(c, t).ok_or_else(|| Reason::NoTool(t.to_owned()))?;
+                (Some(s), h)
+            }
+            None => (None, false),
+        };
+        // A builder reaches its whole building: past a player's reach the block is broken from just above it.
+        let eye = self.eye(c).map(|e| {
+            let far = (0..3).map(|k| (point[k] - e[k]).powi(2)).sum::<f64>() > 4.5 * 4.5;
+            if far { [point[0], point[1] + 1.5, point[2]] } else { e }
+        });
+        let broke = eye.ok_or(Reason::Unloaded).and_then(|eye| self.act_from(eye, PlayerAction::BreakBlock { pos }, stack.clone(), point, false, None));
+        let r = match broke {
+            Ok(r) => r,
+            Err(e) => {
+                self.return_tool(c, stack, to_hand);
+                return Err(e);
+            }
+        };
+        self.return_tool(c, r.held.clone(), to_hand);
+        let returned: Vec<ItemStack> = r.other.iter().cloned().collect();
+        if let Some(cargo) = self.cargo_mut(c) {
+            for s in returned {
+                cargo.add(s);
+            }
+        }
+        if r.outcome != ActionOutcome::Consumed {
+            return Err(Reason::Refused(format!("{:?}", r.outcome)));
+        }
+        // The drops fell into the world: gather the ones at the block.
+        self.gather(c, pos);
+        Ok(())
+    }
+
+    fn equipment(&self, c: ColonistId) -> BTreeMap<Slot, String> {
+        let mut out = BTreeMap::new();
+        let Some(living) = self.living(c) else { return out };
+        let host = self.host.borrow();
+        let host: &dyn Host = &**host;
+        for slot in [Slot::Head, Slot::Chest, Slot::Legs, Slot::Feet, Slot::MainHand, Slot::OffHand] {
+            if let Some(Some(stack)) = living.with_equipment(host, slot_of(slot), |v| v.project()) {
+                if let Some(id) = stack.item().id(host) {
+                    out.insert(slot, id.to_owned());
+                }
+            }
+        }
+        out
+    }
+
+    fn tainted_worn(&self, c: ColonistId) -> BTreeSet<Slot> {
+        let Some(living) = self.living(c) else { return Default::default() };
+        let host = self.host.borrow();
+        let host: &dyn Host = &**host;
+        Slot::ARMOUR
+            .into_iter()
+            .filter(|s| living.with_equipment(host, slot_of(*s), |v| v.project()).flatten().is_some_and(|s| stack_quality::resource_tainted(&ItemResource::of(&s))))
+            .collect()
+    }
+
+    fn tainted_in(&self, pos: Pos, item: &str) -> u32 {
+        let mut host = self.host.borrow_mut();
+        let host: &mut dyn ServerHost = &mut **host;
+        let Some(cap) = self.level.capability(host, &ITEMS, pos, None) else { return 0 };
+        let mut n = 0;
+        for i in 0..cap.size(host) {
+            let Some(res) = cap.resource(host, i) else { continue };
+            if stack_quality::resource_tainted(&res) && item_id(host, &res).as_deref() == Some(item) {
+                n += cap.amount(host, i);
+            }
+        }
+        n
+    }
+
+    fn tainted_cargo(&self, c: ColonistId, item: &str) -> u32 {
+        let Some(cargo) = self.uuids.get(&c).and_then(|u| self.cargo.get(u)) else { return 0 };
+        let host = self.host.borrow();
+        let tainted = |s: &&ItemStack| s.item().id(&**host) == Some(item) && stack_quality::resource_tainted(&ItemResource::of(s));
+        cargo.stacks.iter().filter(tainted).map(ItemStack::count).sum()
+    }
+
+    fn equip(&mut self, c: ColonistId, slot: Slot, item: Option<&str>) -> Result<(), Reason> {
+        let r = self.equip_inner(c, slot, item);
+        super::state::trace(format!("t={} c{} equip {slot:?} {item:?} -> {r:?}", self.time, c.0));
+        r
+    }
+
+    fn health(&self, c: ColonistId) -> Option<(f32, f32)> {
+        let living = self.living(c)?;
+        let host = self.host.borrow();
+        Some((living.health(&**host)?, living.max_health(&**host)?))
+    }
+
+    /// Fallback until the game reports hurt events: every 20 ticks a drop in the entity's health is one
+    /// `minecraft:generic` blow whose raw and final damage are that drop.
+    fn drain_hits(&mut self, c: ColonistId) -> Vec<Hit> {
+        let (Some(&uuid), Some(living)) = (self.uuids.get(&c), self.living(c)) else { return Vec::new() };
+        let Some(now_hp) = ({
+            let host = self.host.borrow();
+            living.health(&**host)
+        }) else {
+            return Vec::new();
+        };
+        let Ok(mut guard) = LAST_HEALTH.lock() else { return Vec::new() };
+        let seen = guard.get_or_insert_with(HashMap::new).entry(uuid).or_insert((self.time, now_hp));
+        if self.time >= seen.0 && self.time < seen.0 + POLL_EVERY {
+            return Vec::new();
+        }
+        let drop = seen.1 - now_hp;
+        *seen = (self.time, now_hp);
+        if drop > 0.01 {
+            vec![Hit { raw: drop, fin: drop, source: "minecraft:generic".into(), weapon: None, attacker: None }]
+        } else {
+            Vec::new()
+        }
+    }
+
+    /// The body lives (`on`): the entity's lethal hits are clamped to 1 health left (`living_damage_pre`)
+    /// and its death is cancelled and healed (`living_death`). Off before the body's own kill.
+    fn protect_from_death(&mut self, c: ColonistId, on: bool) -> bool {
+        let Some(e) = self.entities.get(&c) else { return false };
+        super::set_protected(e.id() as i32, on);
+        true
+    }
+
+    /// Lays the downed colonist in the bed through `living_start_sleeping`; where the game refuses (false),
+    /// it falls back to the camp's sleep and logs it.
+    fn lay_in_bed(&mut self, c: ColonistId, bed: Pos) -> Result<(), Reason> {
+        let e = *self.entities.get(&c).ok_or(Reason::Unloaded)?;
+        let host = &mut **self.host.get_mut();
+        let living = host.living(e).ok_or(Reason::Unloaded)?;
+        if living.start_sleeping(host, bed) {
+            return Ok(());
+        }
+        log::warn!("foundry: living_start_sleeping refused for colonist c{} at {bed:?}; falling back to sleep", c.0);
+        super::state::trace(format!("t={} c{} lay_in_bed refused at {bed:?}, fell back to sleep", self.time, c.0));
+        self.sleep(c, Some(bed))
+    }
+
+    fn set_health(&mut self, c: ColonistId, health: f32) -> bool {
+        let (Some(&uuid), Some(living)) = (self.uuids.get(&c), self.living(c)) else { return false };
+        let host = &mut **self.host.get_mut();
+        let ok = living.set_health(host, health);
+        if ok {
+            if let Ok(mut guard) = LAST_HEALTH.lock() {
+                guard.get_or_insert_with(HashMap::new).insert(uuid, (self.time, health));
+            }
+        }
+        ok
+    }
+
+    /// Writes the walk speed attribute for `factor` times a healthy colonist's pace (`speed_attribute`).
+    /// From the colonist's fixed base, not the last value: the attribute is saved with the entity.
+    fn set_move_speed(&mut self, c: ColonistId, factor: f32) -> bool {
+        let Some(living) = self.living(c) else { return false };
+        let host = &mut **self.host.get_mut();
+        let Some(now) = living.attribute_base(&*host, MOVE_SPEED) else { return false };
+        let want = crate::core::crawl::speed_attribute(factor);
+        (now - want).abs() < 1e-6 || living.set_attribute_base(host, MOVE_SPEED, want)
+    }
+
+    /// A low box for a colonist on the ground (`prone.rs`); a crawler neither jumps (so climbs nothing a
+    /// step does not) nor paths through water. The jump strength is saved with the entity, so it also says
+    /// whether there is anything to undo.
+    fn set_downed_body(&mut self, c: ColonistId, prone: bool, crawling: bool) {
+        let Some(&e) = self.entities.get(&c) else { return };
+        super::prone::lie(&mut super::prone::Mob { host: &mut **self.host.get_mut(), entity: e }, prone);
+        let Some(living) = self.living(c) else { return };
+        let host = &mut **self.host.get_mut();
+        let Some(now) = living.attribute_base(&*host, JUMP_STRENGTH) else { return };
+        let want = if crawling { 0.0 } else { JUMP };
+        let changed = (now - want).abs() > 1e-6;
+        // The path costs are not saved: a crawler's are written again after a reload too.
+        if crawling || changed {
+            if let Some(mob) = host.mob(e) {
+                let _ = mob.set_pathfinding_malus(host, PathType::Water, if crawling { -1.0 } else { WATER_MALUS });
+            }
+        }
+        if changed {
+            let _ = living.set_attribute_base(host, JUMP_STRENGTH, want);
+        }
+    }
+
+    /// HEALTH_BOOST: one permanent `max_health` modifier with a stable id, replaced when the bonus changes
+    /// (never stacked) and removed at 0. The last bonus written per entity is remembered, so an unchanged
+    /// one costs no host call.
+    fn set_health_bonus(&mut self, c: ColonistId, bonus: f32) -> bool {
+        let (Some(&uuid), Some(living)) = (self.uuids.get(&c), self.living(c)) else { return false };
+        let Ok(mut guard) = HEALTH_BONUS.lock() else { return false };
+        let applied = guard.get_or_insert_with(HashMap::new);
+        let last = applied.get(&uuid).copied().unwrap_or(0.0);
+        if (last - bonus).abs() < 1e-6 {
+            return true;
+        }
+        let Ok(id) = Identifier::parse(HEALTH_BOOST_ID) else { return false };
+        let host = &mut **self.host.get_mut();
+        let ok = if bonus <= 0.0 {
+            // Nothing to remove is also fine: the entity never had it (a reload dropped the cache).
+            living.remove_attribute_modifier(host, MAX_HEALTH, &id) || last <= 0.0
+        } else {
+            living.replace_attribute_modifier(host, MAX_HEALTH, AttributeModifier::new(id, f64::from(bonus), AttributeOperation::AddValue), ModifierLifetime::Permanent)
+        };
+        if ok {
+            applied.insert(uuid, bonus.max(0.0));
+        }
+        ok
+    }
+
+    fn kill(&mut self, c: ColonistId, cause: &Line) -> Result<(), Reason> {
+        let entity = *self.entities.get(&c).ok_or(Reason::Unloaded)?;
+        super::state::trace(format!("t={} c{} killed by its body: {}", self.time, c.0, cause.to_english()));
+        let host = &mut **self.host.get_mut();
+        entity.kill(host).map(|_| ()).map_err(|_| Reason::Refused("couldn't kill".into()))
+    }
+
+    fn treat(&mut self, healer: ColonistId, patient: ColonistId, item: &str, amount: f32) -> Result<(), Reason> {
+        let living = self.living(patient).ok_or(Reason::Unloaded)?;
+        self.consume(healer, item)?;
+        let host = &mut **self.host.get_mut();
+        if living.heal(host, amount) { Ok(()) } else { Err(Reason::Refused("couldn't heal".into())) }
+    }
+
+    // ---- ANIMALS: one call each into `engine::animals`.
+
+    fn animal_def(&self, kind: &str) -> Option<crate::core::animals::data::AnimalDef> {
+        super::animals::def(&**self.host.borrow(), kind)
+    }
+
+    fn animal_data(&self, handle: u64) -> Option<crate::core::animals::AnimalData> {
+        let e = self.creature(handle)?;
+        super::animals::read(&mut **self.host.borrow_mut(), e)
+    }
+
+    fn set_animal_data(&mut self, handle: u64, data: &crate::core::animals::AnimalData) -> bool {
+        let Some(e) = self.creature(handle) else { return false };
+        super::animals::write(&mut **self.host.get_mut(), e, data)
+    }
+
+    fn mark_kill(&mut self, handle: u64, corpse: bool) {
+        if let Some(e) = self.creature(handle) {
+            super::animals::corpse::mark_kill(&mut **self.host.get_mut(), e, corpse);
+        }
+    }
+
+    fn tame_animal(&mut self, c: ColonistId, handle: u64, item: &str) -> Result<bool, Reason> {
+        let e = self.animal(handle)?;
+        super::animals::tame::attempt(self, c, e, item)
+    }
+
+    fn train_animal(&mut self, c: ColonistId, handle: u64, item: &str, trainable: crate::core::animals::Trainable) -> Result<bool, Reason> {
+        let e = self.animal(handle)?;
+        super::animals::train::attempt(self, c, e, item, trainable)
+    }
+
+    fn feed_animal(&mut self, c: ColonistId, handle: u64, item: &str) -> Result<(), Reason> {
+        let e = self.animal(handle)?;
+        super::animals::hunger::feed(self, c, e, item)
+    }
+
+    fn stock_feed(&mut self, c: ColonistId, pos: Pos, item: &str, count: u32) -> Result<u32, Reason> {
+        super::animals::hunger::stock(self, c, pos, item, count)
+    }
+
+    fn gather_product(&mut self, c: ColonistId, handle: u64, product: u8, item: &str) -> Result<(), Reason> {
+        let e = self.animal(handle)?;
+        super::animals::gather::gather(self, c, e, product, item)
+    }
+
+    fn leash_animal(&mut self, c: ColonistId, handle: u64, on: bool) -> Result<(), Reason> {
+        let e = self.animal(handle)?;
+        super::animals::pens::leash(self, c, e, on)
+    }
+
+    fn slaughter_animal(&mut self, c: ColonistId, handle: u64) -> Result<(), Reason> {
+        let e = self.animal(handle)?;
+        super::animals::butcher::slaughter(self, c, e)
+    }
+
+    fn carry_animal(&mut self, c: ColonistId, handle: u64, to: Option<Pos>) -> Result<(), Reason> {
+        let e = self.animal(handle)?;
+        super::animals::carry::carry(self, c, e, to)
+    }
+
+    fn butcher_animal(&mut self, c: ColonistId, handle: u64, table: Pos, factor: f32) -> Result<(), Reason> {
+        let e = self.animal(handle)?;
+        super::animals::butcher::butcher(self, c, e, table, factor)
+    }
+
+    fn restrict_animal(&mut self, handle: u64, area: Option<(Pos, i32)>) {
+        if let Some(e) = self.creature(handle) {
+            super::animals::pens::restrict(self, e, area);
+        }
+    }
+
+    fn release_animal(&mut self, handle: u64) {
+        if let Some(e) = self.creature(handle) {
+            super::animals::tame::release(&mut **self.host.get_mut(), e);
+        }
+    }
+
+    fn creatures(&self, around: Pos, radius: i32) -> Vec<Creature> {
+        let r = radius as f64;
+        let min = [around[0] as f64 - r, around[1] as f64 - 8.0, around[2] as f64 - r];
+        let max = [around[0] as f64 + r + 1.0, around[1] as f64 + 9.0, around[2] as f64 + r + 1.0];
+        let mut seen = Vec::new();
+        {
+            let host = self.host.borrow();
+            let host: &dyn Host = &**host;
+            let _ = self.level.visit_entities_in(host, min, max, &mut |e| {
+                let hostile = match e.classification(host) {
+                    Some(MobCategory::Monster) => true,
+                    Some(MobCategory::Creature) => false,
+                    _ => return std::ops::ControlFlow::Continue(()),
+                };
+                if e.is_alive(host) == Some(true) {
+                    if let Some(pos) = e.position(host) {
+                        let kind = e.kind(host).and_then(|k| k.id(host)).map(|n| n.as_str().to_owned()).unwrap_or_default();
+                        seen.push((e, hostile, pos, kind));
+                    }
+                }
+                std::ops::ControlFlow::Continue(())
+            });
+        }
+        let mut host = self.host.borrow_mut();
+        let host: &mut dyn ServerHost = &mut **host;
+        let mut known = self.known.borrow_mut();
+        if known.len() > 4096 {
+            known.clear();
+        }
+        let mut out = Vec::new();
+        for (e, hostile, pos, kind) in seen {
+            let flags = super::animals::table::get(e.id());
+            let Some(uuid) = e.uuid(host) else { continue };
+            let handle = creature_handle(uuid);
+            known.insert(handle, uuid);
+            let woolly = kind == "minecraft:sheep";
+            let crate::core::animals::Flags { tamed, downed, corpse, baby, owner } = flags;
+            out.push(Creature { handle, kind, pos, hostile, can_breed: !hostile, woolly, tamed, downed, corpse, baby, owner });
+        }
+        out
+    }
+
+    fn items(&self, around: Pos, radius: i32) -> Vec<Loose> {
+        let r = radius as f64;
+        let min = [around[0] as f64 - r, around[1] as f64 - 6.0, around[2] as f64 - r];
+        let max = [around[0] as f64 + r + 1.0, around[1] as f64 + 7.0, around[2] as f64 + r + 1.0];
+        let mut seen = Vec::new();
+        {
+            let host = self.host.borrow();
+            let host: &dyn Host = &**host;
+            let _ = self.level.visit_entities_in(host, min, max, &mut |e| {
+                if let Some(item) = host.item_entity(e) {
+                    if let (Some(Some((id, count))), Some(pos)) = (item.with_stack(host, |v| v.project().and_then(|s| Some((s.item().id(host)?.to_owned(), s.count())))), e.position(host)) {
+                        seen.push((e, id, count, pos));
+                    }
+                }
+                std::ops::ControlFlow::Continue(())
+            });
+        }
+        let mut host = self.host.borrow_mut();
+        let host: &mut dyn ServerHost = &mut **host;
+        let mut known = self.known.borrow_mut();
+        let mut out = Vec::new();
+        for (e, item, count, pos) in seen {
+            let Some(uuid) = e.uuid(host) else { continue };
+            let handle = (uuid as u64) ^ ((uuid >> 64) as u64);
+            known.insert(handle, uuid);
+            out.push(Loose { handle, item, count, pos });
+        }
+        out
+    }
+
+    fn pick_up(&mut self, c: ColonistId, handle: u64) -> Result<u32, Reason> {
+        let e = self.creature(handle).ok_or(Reason::Refused("gone".into()))?;
+        let me = self.colonist_pos(c).ok_or(Reason::Unloaded)?;
+        let stack = {
+            let host = self.host.borrow();
+            let host: &dyn Host = &**host;
+            let at = e.position(host).ok_or(Reason::Refused("gone".into()))?;
+            if (0..3).map(|k| (at[k] - me[k]).powi(2)).sum::<f64>() > 9.0 {
+                return Err(Reason::NoPath);
+            }
+            host.item_entity(e).and_then(|i| i.with_stack(host, |v| v.project())).flatten().ok_or(Reason::Refused("gone".into()))?
+        };
+        let host = &mut **self.host.get_mut();
+        if !e.discard(host) {
+            return Err(Reason::Refused("gone".into()));
+        }
+        let n = stack.count();
+        if let Some(cargo) = self.cargo_mut(c) {
+            cargo.add(stack);
+        }
+        Ok(n)
+    }
+
+    fn attack(&mut self, c: ColonistId, target: u64) -> Result<bool, Reason> {
+        let e = self.creature(target).ok_or(Reason::Refused("gone".into()))?;
+        let point = {
+            let host = self.host.borrow();
+            let p = e.position(&**host).ok_or(Reason::Refused("gone".into()))?;
+            [p[0], p[1] + 0.8, p[2]]
+        };
+        let weapon = self.equipment(c).get(&Slot::MainHand).cloned();
+        // A player's pace with this weapon (vanilla attack speed): sword 1.6/s, axe 1/s, fist 4/s.
+        let pace = match weapon.as_deref() {
+            Some(w) if w.ends_with("_sword") => 13,
+            Some(w) if w.ends_with("_axe") => 20,
+            Some(_) => 10,
+            None => 5,
+        };
+        let now = self.time;
+        let ready = self.cargo_mut(c).is_some_and(|k| now >= k.last_swing + pace || now < k.last_swing);
+        if !ready {
+            return Ok(false);
+        }
+        if let Some(k) = self.cargo_mut(c) {
+            k.last_swing = now;
+        }
+        let (stack, to_hand) = match weapon.as_deref().and_then(|w| self.take_tool(c, w)) {
+            Some((s, h)) => (Some(s), h),
+            None => (None, false),
+        };
+        let r = self.act(c, PlayerAction::Attack { target: e }, stack.clone(), point, false);
+        match r {
+            Ok(r) => {
+                self.return_tool(c, r.held.clone(), to_hand);
+                Ok(r.outcome == ActionOutcome::Consumed)
+            }
+            Err(err) => {
+                self.return_tool(c, stack, to_hand);
+                Err(err)
+            }
+        }
+    }
+
+    fn interact(&mut self, c: ColonistId, target: u64, item: &str) -> Result<(), Reason> {
+        let e = self.creature(target).ok_or(Reason::Refused("gone".into()))?;
+        let point = {
+            let host = self.host.borrow();
+            let p = e.position(&**host).ok_or(Reason::Refused("gone".into()))?;
+            [p[0], p[1] + 0.5, p[2]]
+        };
+        let (stack, to_hand) = self.take_tool(c, item).ok_or_else(|| Reason::WaitingFor(item.to_owned()))?;
+        let action = PlayerAction::InteractOn { hand: Hand::Main, target: e, location: [0.0, 0.5, 0.0] };
+        match self.act(c, action, Some(stack.clone()), point, false) {
+            Ok(r) => {
+                self.return_tool(c, r.held.clone(), to_hand);
+                let other: Vec<ItemStack> = r.other.iter().cloned().collect();
+                if let Some(cargo) = self.cargo_mut(c) {
+                    for s in other {
+                        cargo.add(s);
+                    }
+                }
+                let at = [point[0].floor() as i32, point[1].floor() as i32, point[2].floor() as i32];
+                // Wool and other drops land beside the animal.
+                self.gather(c, at);
+                if r.outcome == ActionOutcome::Consumed { Ok(()) } else { Err(Reason::Refused(format!("{:?}", r.outcome))) }
+            }
+            Err(err) => {
+                self.return_tool(c, Some(stack), to_hand);
+                Err(err)
+            }
+        }
+    }
+
+    fn installed(&self, item: &str) -> bool {
+        let host = self.host.borrow();
+        Identifier::parse(item).ok().is_some_and(|id| host.item_key(&id).is_some())
+    }
+
+    fn recipe(&self, kind: &str, inputs: &[&str], width: u32) -> Option<Recipe> {
+        let ty = Identifier::parse(&format!("minecraft:{kind}")).ok()?;
+        let input = self.recipe_input(kind, inputs, width)?;
+        let host = self.host.borrow();
+        let found = self.level.recipe_for(&**host, &ty, &input).ok()??;
+        let output = found.output.item().id(&**host)?.to_owned();
+        let mut counts: BTreeMap<String, u32> = BTreeMap::new();
+        for i in inputs.iter().filter(|i| !i.is_empty()) {
+            *counts.entry((*i).to_owned()).or_default() += 1;
+        }
+        Some(Recipe { inputs: counts.into_iter().collect(), output, count: found.output.count() })
+    }
+
+    fn consume(&mut self, c: ColonistId, item: &str) -> Result<(), Reason> {
+        let host = self.host.borrow();
+        let host: &dyn Host = &**host;
+        let uuid = *self.uuids.get(&c).ok_or(Reason::Unloaded)?;
+        self.cargo.get_mut(&uuid).and_then(|cargo| cargo.take_one(host, item)).map(|_| ()).ok_or_else(|| Reason::WaitingFor(item.to_owned()))
+    }
+
+    fn craft(&mut self, c: ColonistId, recipe: &Recipe) -> Result<(), Reason> {
+        // The game's recipe makes the output (components and all); the inputs come out of cargo.
+        let output = self.stack_of(&recipe.output, recipe.count).ok_or_else(|| Reason::Refused("unknown output".into()))?;
+        let mut taken = Vec::new();
+        for (item, n) in &recipe.inputs {
+            for _ in 0..*n {
+                match self.consume(c, item) {
+                    Ok(()) => taken.push(item.clone()),
+                    Err(e) => {
+                        for t in taken {
+                            if let Some(s) = self.stack_of(&t, 1) {
+                                if let Some(cargo) = self.cargo_mut(c) {
+                                    cargo.add(s);
+                                }
+                            }
+                        }
+                        return Err(e);
+                    }
+                }
+            }
+        }
+        if let Some(cargo) = self.cargo_mut(c) {
+            cargo.add(output);
+        }
+        Ok(())
+    }
+    fn give(&mut self, c: ColonistId, item: &str, label: Option<&str>) -> Result<(), Reason> {
+        let mut stack = self.stack_of(item, 1).ok_or_else(|| Reason::Refused("unknown item".into()))?;
+        if let Some(label) = label {
+            let host = self.host.borrow();
+            let _ = stack.set_custom_name(&**host, Some(&Text::literal(label.to_owned())));
+        }
+        self.cargo_mut(c).ok_or(Reason::Unloaded)?.add(stack);
+        Ok(())
+    }
+    fn stack_components(&self, pos: Pos) -> Vec<crate::core::part_items::StackPart> {
+        let mut host = self.host.borrow_mut();
+        let host: &mut dyn ServerHost = &mut **host;
+        let Some(cap) = self.level.capability(host, &ITEMS, pos, None) else { return Vec::new() };
+        let mut out = Vec::new();
+        for slot in 0..cap.size(host) {
+            let n = cap.amount(host, slot);
+            if n == 0 {
+                continue;
+            }
+            let Some(res) = cap.resource(host, slot) else { continue };
+            let Some(item) = item_id(host, &res) else { continue };
+            if crate::core::part_items::is_part_item(&item) {
+                out.push(crate::core::part_items::StackPart { slot, item, count: n, data: super::part_item::resource_part(&res) });
+            }
+        }
+        out
+    }
+    fn set_stack_component(&mut self, pos: Pos, slot: usize, data: crate::core::part_items::PartData) -> bool {
+        let level = self.level;
+        let host = &mut **self.host.get_mut();
+        let Some(cap) = level.capability(host, &ITEMS, pos, None) else { return false };
+        let Some(res) = cap.resource(host, slot) else { return false };
+        let Some(changed) = super::part_item::with_part(&*host, &res, data) else { return false };
+        // The stack leaves its slot and goes back with the new numbers (a part stack holds one).
+        host.transaction(|h, tx| {
+            let got = cap.extract(h, tx, &res, 1).map_err(|_| ())?;
+            if got == 0 {
+                return Err(());
+            }
+            match cap.insert(h, tx, &changed, 1) {
+                Ok(1) => Ok(()),
+                _ => Err(()),
+            }
+        })
+        .is_ok()
+    }
+    fn cargo_parts(&self, c: ColonistId) -> Vec<(String, Option<crate::core::part_items::PartData>, u32)> {
+        let Some(uuid) = self.uuids.get(&c) else { return Vec::new() };
+        let host = self.host.borrow();
+        let Some(cargo) = self.cargo.get(uuid) else { return Vec::new() };
+        cargo
+            .stacks
+            .iter()
+            .filter_map(|s| {
+                let id = s.item().id(&**host)?.to_owned();
+                crate::core::part_items::is_part_item(&id).then(|| (id, super::part_item::resource_part(&ItemResource::of(s)), s.count()))
+            })
+            .collect()
+    }
+    fn placed_parts(&self) -> Vec<crate::core::part_spoil::PlacedPart> {
+        super::part_block::rows()
+    }
+    fn place_part(&mut self, c: ColonistId, pos: Pos, part: &crate::core::part_spoil::HeldPart) -> Result<(), Reason> {
+        let owner = self.uuids.get(&c).copied();
+        let (level, now) = (self.level, self.time);
+        let host = &mut **self.host.get_mut();
+        super::part_block::place_part(host, level, pos, part, owner, now)
+    }
+    fn take_part(&mut self, _c: ColonistId, pos: Pos) -> Result<crate::core::part_spoil::HeldPart, Reason> {
+        let (level, now) = (self.level, self.time);
+        let host = &mut **self.host.get_mut();
+        super::part_block::take_part(host, level, pos, now)
+    }
+    fn give_part(&mut self, c: ColonistId, item: &str, data: crate::core::part_items::PartData) -> Result<(), Reason> {
+        let mut stack = self.stack_of(item, 1).ok_or_else(|| Reason::Refused("unknown item".into()))?;
+        {
+            let host = self.host.borrow();
+            stack = super::part_item::part_stack(&**host, stack, data);
+        }
+        self.cargo_mut(c).ok_or(Reason::Unloaded)?.add(stack);
+        Ok(())
+    }
+    fn spawn_body_item(&mut self, at: Vec3, item: &str, data: &crate::core::part_items::BodyData) -> Result<(), Reason> {
+        let level = self.level;
+        let host = &mut **self.host.get_mut();
+        let stack = super::part_item::body_stack(&*host, item, data).ok_or_else(|| Reason::Refused("unknown item".into()))?;
+        level.spawn_item(host, at[0], at[1] + 0.5, at[2], stack, 10).map(|_| ()).map_err(|_| Reason::Refused("no room".into()))
+    }
+    fn light_at(&self, p: Pos) -> Option<f32> {
+        let host = self.host.borrow();
+        let block = self.level.brightness(&**host, LightLayer::Block, p)?;
+        let sky = self.level.brightness(&**host, LightLayer::Sky, p)?;
+        let darken = self.level.get_sky_darken(&**host).unwrap_or(0);
+        Some(((block.max(sky - darken)).clamp(0, 15) as f32) / 15.0)
+    }
+    fn give_quality(&mut self, c: ColonistId, item: &str, quality: Quality, label: Option<&str>) -> Result<(), Reason> {
+        let mut stack = self.stack_of(item, 1).ok_or_else(|| Reason::Refused("unknown item".into()))?;
+        {
+            let host = self.host.borrow();
+            if let Some(label) = label {
+                let _ = stack.set_custom_name(&**host, Some(&Text::literal(label.to_owned())));
+            }
+            stack = stack_quality::with_quality(&**host, stack, quality);
+        }
+        self.cargo_mut(c).ok_or(Reason::Unloaded)?.add(stack);
+        Ok(())
+    }
+    fn garment_stock(&self, stockpiles: &[Pos], colonists: &[ColonistId]) -> Vec<(String, Quality, u32)> {
+        let mut tally: BTreeMap<(String, Quality), u32> = BTreeMap::new();
+        let mut host = self.host.borrow_mut();
+        let host: &mut dyn ServerHost = &mut **host;
+        for &p in stockpiles {
+            let Some(cap) = self.level.capability(host, &ITEMS, p, None) else { continue };
+            for i in 0..cap.size(host) {
+                let n = cap.amount(host, i);
+                if n == 0 {
+                    continue;
+                }
+                let Some(res) = cap.resource(host, i) else { continue };
+                if let Some(id) = item_id(host, &res) {
+                    *tally.entry((id, stack_quality::resource_quality(&res))).or_default() += n;
+                }
+            }
+        }
+        for c in colonists {
+            let Some(cargo) = self.uuids.get(c).and_then(|u| self.cargo.get(u)) else { continue };
+            for s in &cargo.stacks {
+                if let Some(id) = s.item().id(&*host) {
+                    *tally.entry((id.to_owned(), stack_quality::resource_quality(&ItemResource::of(s)))).or_default() += s.count();
+                }
+            }
+        }
+        tally.into_iter().map(|((i, q), n)| (i, q, n)).collect()
+    }
+
+    // ---- recreation
+
+    fn block_id(&self, p: Pos) -> Option<String> {
+        let host = self.host.borrow();
+        let host: &dyn Host = &**host;
+        let state = self.level.block_state(host, p)?;
+        if host.block_states().is_air(state) == Some(true) {
+            return None;
+        }
+        state.block().id(host).map(str::to_owned)
+    }
+
+    fn property(&self, p: Pos, key: &str) -> Option<String> {
+        let host = self.host.borrow();
+        let host: &dyn Host = &**host;
+        let state = self.level.block_state(host, p)?;
+        let meta = host.block_states().metadata()?;
+        match state.property(&*meta, key) {
+            Ok(Some(v)) => Some(v.to_string()),
+            _ => None,
+        }
+    }
+
+    fn weather(&self, p: Pos) -> Weather {
+        let host = self.host.borrow();
+        let host: &dyn Host = &**host;
+        let raining = self.level.is_raining(host).unwrap_or(false);
+        let props = self.level.biome_at(host, p).and_then(|b| self.level.biome_properties(host, &b));
+        match props {
+            Some(b) => Weather { temperature: b.temperature, precipitation: b.has_precipitation, raining },
+            None => Weather { temperature: 1.0, precipitation: false, raining },
+        }
+    }
+
+    fn open_sky(&self, p: Pos) -> bool {
+        let host = self.host.borrow();
+        self.level.can_see_sky(&**host, p).unwrap_or(false)
+    }
+
+    // ---- FIRE-F2 (begin): see `engine/fire.rs`. `clear_fire` keeps the default over `clear_block`.
+    fn block_in_tag(&self, p: Pos, tag: &str) -> bool {
+        super::fire::block_in_tag(&**self.host.borrow(), self.level, p, tag)
+    }
+
+    fn fire_odds(&self, p: Pos) -> Option<(i32, i32)> {
+        super::fire::fire_odds(&**self.host.borrow(), self.level, p)
+    }
+
+    fn is_water(&self, p: Pos) -> bool {
+        super::fire::is_water(&**self.host.borrow(), self.level, p)
+    }
+
+    fn rain_on(&self, p: Pos) -> Option<crate::core::fire_weather::Precip> {
+        let sky = self.weather(p);
+        super::fire::rain_on(&**self.host.borrow(), self.level, p, sky)
+    }
+
+    fn fire_ticking(&self, p: Pos) -> bool {
+        super::fire::ticking(&**self.host.borrow(), self.level, p)
+    }
+
+    fn ignite_visual(&mut self, fuel: Pos) -> Option<Pos> {
+        let level = self.level;
+        super::fire::ignite_visual(&mut **self.host.get_mut(), level, fuel)
+    }
+
+    fn burn_away(&mut self, pos: Pos, block: &str) -> bool {
+        let level = self.level;
+        super::fire::burn_away(&mut **self.host.get_mut(), level, pos, block)
+    }
+
+    fn prime_tnt(&mut self, pos: Pos) -> bool {
+        let level = self.level;
+        super::fire::prime_tnt(&mut **self.host.get_mut(), level, pos)
+    }
+    // ---- FIRE-F2 (end)
+
+    // ---- FIRE-F5
+    fn stored_stacks(&self, p: Pos) -> Vec<crate::core::fire_aftermath::Stored> {
+        let mut host = self.host.borrow_mut();
+        let host: &mut dyn ServerHost = &mut **host;
+        let Some(cap) = self.level.capability(host, &ITEMS, p, None) else { return Vec::new() };
+        let mut stacks = Vec::new();
+        for slot in 0..cap.size(host) {
+            let n = cap.amount(host, slot);
+            // A double chest answers as one: the other half's slots are not this block's.
+            if n == 0 || cap.backing(host, slot).is_some_and(|b| b.pos != p) {
+                continue;
+            }
+            if let Some(item) = cap.resource(host, slot).and_then(|res| item_id(host, &res)) {
+                stacks.push(crate::core::fire_aftermath::Stored { slot, item, n });
+            }
+        }
+        stacks
+    }
+
+    fn burn_stack(&mut self, p: Pos, slot: usize, n: u32) -> u32 {
+        let level = self.level;
+        let host = &mut **self.host.get_mut();
+        let Some(cap) = level.capability(host, &ITEMS, p, None) else { return 0 };
+        let Some(res) = cap.resource(host, slot) else { return 0 };
+        host.transaction(|h, tx| cap.extract_at(h, tx, slot, &res, n).map_err(|_| ())).unwrap_or(0)
+    }
+
+    fn item_in_tag(&self, item: &str, tag: &str) -> bool {
+        let Some(stack) = self.stack_of(item, 1) else { return false };
+        let host = self.host.borrow();
+        let Some(key) = Identifier::parse(tag).ok().and_then(|id| host.tags().key(&id)) else { return false };
+        host.tags().is_in_tag(stack.item(), key.typed::<ItemKey>()) == Some(true)
+    }
+
+    fn drop_item(&mut self, p: Pos, item: &str) -> bool {
+        let Some(stack) = self.stack_of(item, 1) else { return false };
+        let level = self.level;
+        let host = &mut **self.host.get_mut();
+        level.spawn_item(host, f64::from(p[0]) + 0.5, f64::from(p[1]) + 0.25, f64::from(p[2]) + 0.5, stack, 10).is_ok()
+    }
+    // ---- end FIRE-F5
+
+    fn place_colonist(&mut self, c: ColonistId, at: Vec3) {
+        let Some(e) = self.entities.get(&c).copied() else { return };
+        steer(e, None);
+        let host = &mut **self.host.get_mut();
+        let _ = e.teleport_to(host, at, None);
+    }
+
+    fn sit(&mut self, c: ColonistId, at: Vec3, face: Vec3) {
+        let Some(e) = self.entities.get(&c).copied() else { return };
+        let (dx, dz) = (face[0] - at[0], face[2] - at[2]);
+        // Minecraft yaw: 0 faces south (+z), 90 west (-x).
+        let yaw = (-dx).atan2(dz).to_degrees() as f32;
+        steer(e, None);
+        let host = &mut **self.host.get_mut();
+        let _ = e.teleport_to(host, at, Some([yaw, 0.0]));
+    }
+
+    fn fish(&mut self, c: ColonistId, water: Pos, luck: f32, tool: &str) -> Result<Vec<(String, u32)>, Reason> {
+        if self.block_id(water).as_deref() != Some("minecraft:water") {
+            return Err(Reason::Refused("no water there".into()));
+        }
+        if self.cargo_mut(c).is_none() {
+            return Err(Reason::Unloaded);
+        }
+        let at = [f64::from(water[0]) + 0.5, f64::from(water[1]) + 0.5, f64::from(water[2]) + 0.5];
+        let rod = self.peek_tool(c, tool);
+        let level = self.level;
+        let rolled = level.roll_loot(&mut **self.host.get_mut(), crate::core::fishing::LOOT_TABLE, at, rod.as_ref(), None, luck);
+        let stacks = match rolled {
+            Ok(Some(stacks)) => stacks,
+            Ok(None) => return Err(Reason::Refused("no fishing table".into())),
+            Err(e) => return Err(Reason::Refused(format!("{e:?}"))),
+        };
+        let mut caught = Vec::new();
+        for stack in stacks {
+            let Some(item) = stack.item().id(&**self.host.borrow()).map(str::to_owned) else { continue };
+            caught.push((item, stack.count()));
+            self.cargo_mut(c).ok_or(Reason::Unloaded)?.add(stack);
+        }
+        self.gesture(c, at, true);
+        Ok(caught)
+    }
+
+    /// The tool's stack wears by `amount` (`ItemStack::hurt_and_break`): the damage stays on the stack,
+    /// which goes back where it was; at its most damage the rod breaks away and is not given back.
+    fn wear_tool(&mut self, c: ColonistId, tool: &str, amount: i32) -> Result<bool, Reason> {
+        let (stack, to_hand) = self.take_tool(c, tool).ok_or_else(|| Reason::NoTool(tool.to_owned()))?;
+        let level = self.level;
+        let worn = stack.hurt_and_break(&mut **self.host.get_mut(), level, amount, None);
+        match worn {
+            Ok(Some(s)) => {
+                self.return_tool(c, Some(s), to_hand);
+                Ok(false)
+            }
+            Ok(None) => Ok(true),
+            Err(e) => {
+                self.return_tool(c, Some(stack), to_hand);
+                Err(Reason::Refused(format!("{e:?}")))
+            }
+        }
+    }
+
+    fn gesture(&mut self, c: ColonistId, at: Vec3, swing: bool) {
+        let Some(e) = self.entities.get(&c).copied() else { return };
+        let host = &mut **self.host.get_mut();
+        if let Some(mob) = host.mob(e) {
+            let _ = mob.look_at(host, at);
+        }
+        if swing {
+            if let Some(living) = host.living(e) {
+                let _ = living.swing(host, Hand::Main, false);
+            }
+        }
+    }
+
+    fn heal(&mut self, c: ColonistId, amount: f32) -> bool {
+        let Some(living) = self.living(c) else { return false };
+        let host = &mut **self.host.get_mut();
+        living.heal(host, amount)
+    }
+
+    fn snowman(&mut self, _c: ColonistId, at: Pos) -> Result<(), Reason> {
+        let refused = || Reason::Refused("nothing there".into());
+        if self.block_id(at).as_deref() != Some("minecraft:snow") {
+            return Err(refused());
+        }
+        let top = [at[0], at[1] + 1, at[2]];
+        if !matches!(self.block(top), BlockView::Air) || self.block_id(top).is_some() {
+            return Err(Reason::Refused("occupied".into()));
+        }
+        let state = {
+            let host = self.host.borrow();
+            let states = host.block_states();
+            states.metadata().and_then(|meta| meta.default_state(meta.key("minecraft:snow_block")?).ok())
+        }
+        .ok_or_else(refused)?;
+        let level = self.level;
+        let host = &mut **self.host.get_mut();
+        // Clients only, as builders set parts: neighbour updates from here stop the server.
+        for p in [at, top] {
+            if !matches!(level.set_block(host, p, state, BlockUpdateFlags::CLIENTS), Ok(true)) {
+                return Err(refused());
+            }
+        }
+        Ok(())
+    }
+
+    fn downed(&self, handle: u64) -> bool {
+        let Some(e) = self.creature(handle) else { return false };
+        let host = self.host.borrow();
+        let Some(living) = host.living(e) else { return false };
+        match (living.health(&**host), living.max_health(&**host)) {
+            (Some(h), Some(m)) => crate::core::prison::is_downed(h, m),
+            _ => false,
+        }
+    }
+
+    fn capture(&mut self, _c: ColonistId, handle: u64) -> Result<(), Reason> {
+        let e = self.creature(handle).ok_or(Reason::Refused("gone".into()))?;
+        let host = &mut **self.host.get_mut();
+        // Picked up: the raider leaves the world; the cell gets its prisoner when it is carried there.
+        if let Some(uuid) = e.uuid(host) {
+            super::raid_world::note(crate::core::raids::Note::Captured { uuid });
+        }
+        if e.discard(host) { Ok(()) } else { Err(Reason::Refused("gone".into())) }
+    }
+
+    fn jail(&mut self, name: &str, cot: Pos) -> Result<u128, Reason> {
+        let level = self.level;
+        let host = &mut **self.host.get_mut();
+        let at = [cot[0] as f64 + 0.5, cot[1] as f64 + 0.6, cot[2] as f64 + 0.5];
+        let entity = level.spawn_mob(host, super::COLONIST, at, SpawnReason::Event).ok_or(Reason::Refused("not now".into()))?;
+        let uuid = entity.uuid(host).ok_or(Reason::Refused("not now".into()))?;
+        super::colonist_joined(host, entity);
+        let _ = entity.set_custom_name(host, Some(Text::literal(name.to_owned())));
+        if let Some(living) = host.living(entity) {
+            for (slot, item) in [(EquipmentSlot::Chest, crate::core::prison::UNIFORM[0]), (EquipmentSlot::Legs, crate::core::prison::UNIFORM[1])] {
+                let stack = host.item_key(&Identifier::parse(item).map_err(|_| Reason::Refused("not now".into()))?).and_then(|k| ItemStack::new(k, 1));
+                let _ = living.set_equipment(host, slot, stack);
+            }
+        }
+        Ok(uuid)
+    }
+
+    fn undress(&mut self, c: ColonistId) {
+        let Some(living) = self.living(c) else { return };
+        let host = &mut **self.host.get_mut();
+        for slot in [EquipmentSlot::Chest, EquipmentSlot::Legs] {
+            let _ = living.set_equipment(host, slot, None);
+        }
+    }
+
+    fn execute(&mut self, c: ColonistId) {
+        let Some(e) = self.entities.get(&c).copied() else { return };
+        let host = &mut **self.host.get_mut();
+        let _ = e.kill(host);
+    }
+
+    fn dismiss(&mut self, c: ColonistId) {
+        let Some(e) = self.entities.get(&c).copied() else { return };
+        let host = &mut **self.host.get_mut();
+        steer(e, None);
+        let _ = e.discard(host);
+    }
+
+    fn leader_pos(&self, owner: u128) -> Option<Vec3> {
+        let host = self.host.borrow();
+        let e = self.level.entity_by_uuid(&**host, EntityUuid(owner))?;
+        e.position(&**host)
+    }
+
+    fn peaceful(&self) -> bool {
+        let host = self.host.borrow();
+        self.level.difficulty(&**host) == Some("peaceful")
+    }
+
+    fn strike(&mut self, c: ColonistId, victim: ColonistId, damage: f32) -> bool {
+        let (Some(a), Some(v)) = (self.entities.get(&c).copied(), self.entities.get(&victim).copied()) else { return false };
+        let host = &mut **self.host.get_mut();
+        matches!(v.hurt(host, "minecraft:mob_attack", damage, Some(a), Some(a)), Some(true))
+    }
+
+    fn hit_player(&mut self, c: ColonistId, owner: u128, damage: f32) -> Result<bool, Reason> {
+        // Vanilla rules: peaceful means no damage; the game's own hurt applies armour, creative mode
+        // and invulnerability.
+        if self.peaceful() {
+            return Ok(false);
+        }
+        let a = *self.entities.get(&c).ok_or(Reason::Unloaded)?;
+        let p = {
+            let host = self.host.borrow();
+            self.level.entity_by_uuid(&**host, EntityUuid(owner)).ok_or(Reason::Unloaded)?
+        };
+        let host = &mut **self.host.get_mut();
+        Ok(matches!(p.hurt(host, "minecraft:mob_attack", damage, Some(a), Some(a)), Some(true)))
+    }
+
+    fn ignite(&mut self, c: ColonistId, pos: Pos) -> Result<(), Reason> {
+        let _ = c;
+        let state = {
+            let host = self.host.borrow();
+            let states = host.block_states();
+            states.metadata().and_then(|meta| meta.default_state(meta.key("minecraft:fire")?).ok())
+        }
+        .ok_or_else(|| Reason::Refused("no fire".into()))?;
+        let level = self.level;
+        let host = &mut **self.host.get_mut();
+        match level.set_block(host, pos, state, BlockUpdateFlags::CLIENTS) {
+            Ok(true) => Ok(()),
+            _ => Err(Reason::Refused("nothing lit".into())),
+        }
+    }
+
+    fn set_door(&mut self, pos: Pos, open: bool) {
+        let level = self.level;
+        let host = &mut **self.host.get_mut();
+        let _ = level.set_block_property(host, pos, "open", if open { "true" } else { "false" }, BlockUpdateFlags::NEIGHBORS | BlockUpdateFlags::CLIENTS);
+    }
+
+    fn throw(&mut self, c: ColonistId, item: &str, at: Vec3) -> Result<(), Reason> {
+        let from = self.eye(c).ok_or(Reason::Unloaded)?;
+        let stack = {
+            let host = self.host.borrow();
+            let host: &dyn Host = &**host;
+            let uuid = *self.uuids.get(&c).ok_or(Reason::Unloaded)?;
+            self.cargo.get_mut(&uuid).and_then(|cargo| cargo.take_one(host, item))
+        }
+        .ok_or_else(|| Reason::WaitingFor(item.to_owned()))?;
+        let (dx, dy, dz) = (at[0] - from[0], at[1] - from[1], at[2] - from[2]);
+        let len = (dx * dx + dy * dy + dz * dz).sqrt().max(0.1);
+        let motion = [dx / len * 0.35, 0.25, dz / len * 0.35];
+        let level = self.level;
+        let host = &mut **self.host.get_mut();
+        match level.spawn_item_with_motion(host, from[0], from[1], from[2], stack.clone(), motion, 40) {
+            Ok(Some(_)) => Ok(()),
+            _ => {
+                if let Some(cargo) = self.cargo_mut(c) {
+                    cargo.add(stack);
+                }
+                Err(Reason::Refused("nothing placed".into()))
+            }
+        }
+    }
+
+    // ---- guests and trade (RC2, RC3)
+    fn guest_spawn(&mut self, name: &str, at: Vec3) -> Result<u128, Reason> {
+        let level = self.level;
+        let host = &mut **self.host.get_mut();
+        let entity = level.spawn_mob(host, super::COLONIST, at, SpawnReason::Event).ok_or(Reason::Refused("not now".into()))?;
+        let uuid = entity.uuid(host).ok_or(Reason::Refused("not now".into()))?;
+        super::colonist_joined(host, entity);
+        let _ = entity.set_custom_name(host, Some(Text::literal(name.to_owned())));
+        Ok(uuid)
+    }
+
+    fn guest_pos(&self, uuid: u128) -> Option<Vec3> {
+        let host = self.host.borrow();
+        let host = &**host;
+        self.level.entity_by_uuid(host, EntityUuid(uuid))?.position(host)
+    }
+
+    fn guest_walk(&mut self, uuid: u128, target: Pos, speed: f64) {
+        let level = self.level;
+        let host = &**self.host.get_mut();
+        if let Some(e) = level.entity_by_uuid(host, EntityUuid(uuid)) {
+            steer(e, Some((target, speed)));
+        }
+    }
+
+    fn guest_place(&mut self, uuid: u128, at: Vec3) {
+        let level = self.level;
+        let host = &mut **self.host.get_mut();
+        if let Some(e) = level.entity_by_uuid(&*host, EntityUuid(uuid)) {
+            steer(e, None);
+            let _ = e.teleport_to(host, at, None);
+        }
+    }
+
+    fn guest_rename(&mut self, uuid: u128, name: &str) {
+        let level = self.level;
+        let host = &mut **self.host.get_mut();
+        if let Some(e) = level.entity_by_uuid(&*host, EntityUuid(uuid)) {
+            steer(e, None);
+            let _ = e.set_custom_name(host, Some(Text::literal(name.to_owned())));
+        }
+    }
+
+    fn guest_attack(&mut self, uuid: u128, victim: ColonistId, damage: f32) -> bool {
+        let level = self.level;
+        let Some(v) = self.entities.get(&victim).copied() else { return false };
+        let host = &mut **self.host.get_mut();
+        let Some(a) = level.entity_by_uuid(&*host, EntityUuid(uuid)) else { return false };
+        // The attack target, where the guest's brain takes one. The colonist is a villager, whose brain
+        // has no attack memory, so this usually answers false and the blow below is the whole effect.
+        let mut done = false;
+        if let (Some(mob), Some(target)) = (host.mob(a), host.living(v)) {
+            done = mob.set_target(host, Some(target)) || mob.set_brain_target(host, Some(target));
+            let _ = mob.set_aggressive(host, true);
+        }
+        // Peaceful means no damage, as for a colonist's blow at the leader.
+        if level.difficulty(&*host) != Some("peaceful") {
+            done |= matches!(v.hurt(host, "minecraft:mob_attack", damage, Some(a), Some(a)), Some(true));
+        }
+        done
+    }
+
+    fn guest_remove(&mut self, uuid: u128) {
+        let level = self.level;
+        let host = &mut **self.host.get_mut();
+        if let Some(e) = level.entity_by_uuid(&*host, EntityUuid(uuid)) {
+            steer(e, None);
+            let _ = e.discard(host);
+        }
+    }
+
+    // ---- RAIDS: each forwards to the file of the slice that fills it.
+    fn day_time(&self) -> u64 {
+        let host = self.host.borrow();
+        self.level.day_time(&**host).unwrap_or(0).rem_euclid(24_000) as u64
+    }
+
+    fn difficulty_id(&self) -> u8 {
+        let host = self.host.borrow();
+        match self.level.difficulty(&**host) {
+            Some("peaceful") => 0,
+            Some("easy") => 1,
+            Some("hard") => 3,
+            _ => 2,
+        }
+    }
+
+    fn any_online(&self, players: &[u128]) -> bool {
+        super::raid_world::any_online(&**self.host.borrow(), players)
+    }
+
+    fn colony_players(&self, players: &[u128], heart: Pos, chunks: i32) -> u32 {
+        super::raid_world::colony_players(&**self.host.borrow(), self.level, players, heart, chunks)
+    }
+
+    fn foreign_claim(&self, p: Pos, own: Pos) -> bool {
+        super::townhall::foreign_claim(p, own)
+    }
+
+    fn raid_biome(&self, p: Pos) -> crate::core::raids::Biome {
+        let host = self.host.borrow();
+        let host: &dyn Host = &**host;
+        super::raid_world::biome(host, self.level, p)
+    }
+
+    fn raider_spawn(&mut self, raider: &crate::core::raids::Spawn) -> Vec<u128> {
+        let level = self.level;
+        super::raid_world::spawn(&mut **self.host.get_mut(), level, raider)
+    }
+
+    fn raider_pos(&self, uuid: u128) -> Option<Vec3> {
+        let host = self.host.borrow();
+        super::raid_world::pos(&**host, self.level, uuid)
+    }
+
+    fn raider_remove(&mut self, uuid: u128) {
+        let level = self.level;
+        super::raid_world::remove(&mut **self.host.get_mut(), level, uuid);
+    }
+
+    fn raider_glow(&mut self, uuid: u128) {
+        let level = self.level;
+        super::raid_world::glow(&mut **self.host.get_mut(), level, uuid);
+    }
+
+    fn raid_sound(&mut self, players: &[u128], sound: &str) {
+        super::raid_world::sound(&mut **self.host.get_mut(), players, sound);
+    }
+
+    fn raid_bar(&mut self, bar: &crate::core::raids::Bar) {
+        super::raid_world::bar(&mut **self.host.get_mut(), bar);
+    }
+
+    fn raid_bar_remove(&mut self, key: (Pos, u64)) {
+        super::raid_world::bar_remove(&mut **self.host.get_mut(), key);
+    }
+
+    fn raider_creature(&self, uuid: u128) -> Option<Creature> {
+        let host = self.host.borrow();
+        let host: &dyn ServerHost = &**host;
+        let entity = self.level.entity_by_uuid(host, EntityUuid(uuid)).filter(|e| e.is_alive(host) == Some(true))?;
+        let (pos, kind) = (entity.position(host)?, entity.kind(host)?.id(host)?.as_str().to_owned());
+        let handle = creature_handle(uuid);
+        self.known.borrow_mut().insert(handle, uuid);
+        Some(Creature { handle, kind, pos, hostile: true, can_breed: false, woolly: false, ..Default::default() })
+    }
+
+    fn raider_walk(&mut self, uuid: u128, target: Pos, speed: f64) {
+        let level = self.level;
+        super::raider_goals::walk(&mut **self.host.get_mut(), level, uuid, target, speed);
+    }
+
+    fn raider_stroll(&mut self, uuid: u128, target: Pos, speed: f64) {
+        let level = self.level;
+        super::raider_goals::stroll(&mut **self.host.get_mut(), level, uuid, target, speed);
+    }
+
+    fn raider_foe(&self, uuid: u128) -> Option<Vec3> {
+        super::raider_goals::foe(&**self.host.borrow(), self.level, uuid)
+    }
+
+    fn raider_break(&mut self, pos: Pos, drop: bool) -> bool {
+        let level = self.level;
+        super::raider_goals::break_block(&mut **self.host.get_mut(), level, pos, drop)
+    }
+
+    fn raider_hurt(&mut self, uuid: u128, amount: f32) {
+        let level = self.level;
+        super::raider_goals::hurt(&mut **self.host.get_mut(), level, uuid, amount);
+    }
+
+    fn hardness(&self, pos: Pos) -> Option<f32> {
+        let host = self.host.borrow();
+        let host: &dyn Host = &**host;
+        super::raider_goals::hardness(host, self.level, pos)
+    }
+
+    fn raider_health(&self, uuid: u128) -> Option<(f32, f32)> {
+        let host = self.host.borrow();
+        super::raid_damage::health(&**host, self.level, uuid)
+    }
+
+    fn raider_hits(&mut self, uuid: u128) -> Vec<crate::core::downed_fate::HitCtx> {
+        let host = self.host.borrow();
+        super::raid_damage::take_hits(&**host, self.level, uuid)
+    }
+
+    fn raider_down(&mut self, uuid: u128, down: bool) {
+        let level = self.level;
+        super::raid_damage::down(&mut **self.host.get_mut(), level, uuid, down);
+    }
+
+    fn raider_kill(&mut self, uuid: u128) {
+        let level = self.level;
+        super::raid_damage::kill(&mut **self.host.get_mut(), level, uuid);
+    }
+
+    fn raider_rules(&mut self, uuid: u128, walking: bool, floor: f32) {
+        let level = self.level;
+        super::raid_damage::rules(&**self.host.get_mut(), level, uuid, walking, floor);
+    }
+
+    fn raider_speed(&mut self, uuid: u128, ticks: i32) {
+        let level = self.level;
+        super::raid_damage::speed(&mut **self.host.get_mut(), level, uuid, ticks);
+    }
+
+    fn raider_carry(&mut self, carrier: u128, ally: u128) -> bool {
+        let level = self.level;
+        super::raid_damage::carry(&mut **self.host.get_mut(), level, carrier, ally)
+    }
+
+    fn raider_dismount(&mut self, ally: u128) {
+        let level = self.level;
+        super::raid_damage::dismount(&mut **self.host.get_mut(), level, ally);
+    }
+
+    // RAIDS-R4B
+    fn raider_offhand(&mut self, uuid: u128, item: Option<&str>) {
+        let level = self.level;
+        super::raid_fire::offhand(&mut **self.host.get_mut(), level, uuid, item);
+    }
+
+    fn raider_loot(&mut self, at: Pos, stacks: usize) -> Vec<(String, u32)> {
+        let level = self.level;
+        let host = &mut **self.host.get_mut();
+        let Some(cap) = level.capability(host, &ITEMS, at, direction(Face::Up)) else { return Vec::new() };
+        let mut taken = Vec::new();
+        for i in 0..cap.size(host) {
+            if taken.len() == stacks {
+                break;
+            }
+            let n = cap.amount(host, i);
+            let Some(res) = cap.resource(host, i).filter(|_| n > 0) else { continue };
+            let Some(item) = item_id(host, &res) else { continue };
+            let got = host.transaction(|h, tx| cap.extract(h, tx, &res, n).map_err(|_| ())).unwrap_or(0);
+            if got > 0 {
+                taken.push((item, got));
+            }
+        }
+        taken
+    }
+
+    fn kidnap_carry(&mut self, carrier: u128, captive: ColonistId) -> bool {
+        let Some(&captive) = self.entities.get(&captive) else { return false };
+        let level = self.level;
+        super::kidnap_world::carry(&mut **self.host.get_mut(), level, carrier, captive)
+    }
+
+    fn kidnap_drop(&mut self, captive: ColonistId) {
+        let Some(&captive) = self.entities.get(&captive) else { return };
+        super::kidnap_world::drop(&mut **self.host.get_mut(), captive);
+    }
+
+    fn spawn_raiders(&mut self, at: Pos, n: u32) -> u32 {
+        let level = self.level;
+        let host = &mut **self.host.get_mut();
+        let mut made = 0;
+        for k in 0..n {
+            let spot = [f64::from(at[0]) + 0.5 + f64::from(k % 3), f64::from(at[1]), f64::from(at[2]) + 0.5 + f64::from(k / 3)];
+            if level.spawn_mob(host, "minecraft:pillager", spot, SpawnReason::Event).is_some() {
+                made += 1;
+            }
+        }
+        made
+    }
+
+    fn stock_take(&mut self, at: Pos, item: &str, n: u32) -> u32 {
+        let level = self.level;
+        let host = &mut **self.host.get_mut();
+        let Some(cap) = level.capability(host, &ITEMS, at, direction(Face::Up)) else { return 0 };
+        let mut left = n;
+        for i in 0..cap.size(host) {
+            if left == 0 {
+                break;
+            }
+            let Some(res) = cap.resource(host, i) else { continue };
+            if item_id(host, &res).as_deref() != Some(item) {
+                continue;
+            }
+            let want = left;
+            let got = host.transaction(|h, tx| cap.extract(h, tx, &res, want).map_err(|_| ())).unwrap_or(0);
+            left -= got.min(left);
+        }
+        n - left
+    }
+
+    fn stock_give(&mut self, at: Pos, item: &str, n: u32) -> u32 {
+        let Some(stack) = self.stack_of(item, 1) else { return 0 };
+        let res = ItemResource::of(&stack);
+        let level = self.level;
+        let host = &mut **self.host.get_mut();
+        let Some(cap) = level.capability(host, &ITEMS, at, direction(Face::Up)) else { return 0 };
+        host.transaction(|h, tx| cap.insert(h, tx, &res, n).map_err(|_| ())).unwrap_or(0)
+    }
+
+    fn stock_spill(&mut self, at: Pos, item: &str, n: u32) {
+        let mut left = n;
+        while left > 0 {
+            let k = left.min(64);
+            let Some(stack) = self.stack_of(item, k) else { return };
+            let level = self.level;
+            let host = &mut **self.host.get_mut();
+            let _ = level.spawn_item(host, f64::from(at[0]) + 0.5, f64::from(at[1]) + 1.2, f64::from(at[2]) + 0.5, stack, 10);
+            left -= k;
+        }
+    }
+}
+
+impl SunriseWorld<'_, '_> {
+    fn recipe_input(&self, kind: &str, inputs: &[&str], width: u32) -> Option<RecipeInput> {
+        if kind != "crafting" {
+            return Some(RecipeInput::Single(self.stack_of(inputs.first()?, 1)?));
+        }
+        let mut slots = Vec::with_capacity(inputs.len());
+        for i in inputs {
+            slots.push(if i.is_empty() { None } else { Some(self.stack_of(i, 1)?) });
+        }
+        let width = width.max(1);
+        Some(RecipeInput::Crafting { width, height: inputs.len() as u32 / width, slots })
+    }
+}
+
+/// Teaches the camp the armour slot of an item it hasn't seen yet, from its `equippable` component
+/// (a mod's armour named otherwise than `_helmet`, `_chestplate`, `_leggings`, `_boots`).
+fn learn_armour(host: &dyn Host, id: &str, res: &ItemResource) {
+    static SEEN: std::sync::LazyLock<std::sync::Mutex<std::collections::HashSet<String>>> = std::sync::LazyLock::new(Default::default);
+    let Ok(mut seen) = SEEN.lock() else { return };
+    if !seen.insert(id.to_owned()) || Slot::of_armour(id).is_some() {
+        return;
+    }
+    let slot = match res.equippable_slot(host).as_deref() {
+        Some("head") => Slot::Head,
+        Some("chest") => Slot::Chest,
+        Some("legs") => Slot::Legs,
+        Some("feet") => Slot::Feet,
+        _ => return,
+    };
+    Slot::learn_armour(id, slot);
+}
+
+fn slot_of(slot: Slot) -> EquipmentSlot {
+    match slot {
+        Slot::Head => EquipmentSlot::Head,
+        Slot::Chest => EquipmentSlot::Chest,
+        Slot::Legs => EquipmentSlot::Legs,
+        Slot::Feet => EquipmentSlot::Feet,
+        Slot::MainHand => EquipmentSlot::MainHand,
+        Slot::OffHand => EquipmentSlot::OffHand,
+    }
+}

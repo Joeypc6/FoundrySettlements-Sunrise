@@ -1,0 +1,525 @@
+//! The colony sheets (stock, orders and zones, trade, operations): what each lists, that every button
+//! stands for the click the chest page's slot did, that a rank without the right gets dead buttons,
+//! and that nothing leaves the window.
+
+use super::build::{self, Targets};
+use super::compose::{self, Cmd, Env, Frame, Target, compose};
+use super::ids::{Act, Id};
+use super::paper::{self, Paper, PaperView, Row, RowButton, Tone};
+use super::paper_tests::{en, english};
+use super::sheet::{self, TAB_SCREENS};
+use super::view::{Body, MAX_BYTES, View};
+use crate::core::body::{Kind, Side};
+use crate::core::camp::{Camp, ZoneKind};
+use crate::core::events::{Guest, Role};
+use crate::core::operations::OpClick;
+use crate::core::permissions::Rank;
+use crate::core::prison;
+use crate::core::screens::{Click, Live, Screen};
+use crate::core::surgery::{OpKind, PartRef};
+use crate::core::traders::{self, Act as Deal, Caravan, Captive, Offer};
+use crate::core::{ColonistId, Reason, Work, body_sheet};
+use std::cell::RefCell;
+
+pub(crate) const FRIEND: u128 = 0xF41E7D;
+
+/// A fixed-width font: 6 pixels a character.
+fn measure(s: &str) -> f32 {
+    s.chars().count() as f32 * 6.0
+}
+
+fn root() -> std::path::PathBuf {
+    std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+}
+
+/// What the sheets show: a camp with a farm hut, zones, a trading slaver caravan, a visitor looking
+/// for work, goods and emeralds in the stockpile, an ordered operation and a prisoner.
+pub(crate) struct Fixture {
+    pub camp: Camp,
+    pub wp: u32,
+    pub worker: ColonistId,
+    pub captive: ColonistId,
+    pub bill: u32,
+    pub live: Live,
+}
+
+pub(crate) fn left_eye(camp: &Camp, id: ColonistId) -> PartRef {
+    part_of(camp, id, Kind::Eye, Side::Left)
+}
+
+pub(crate) fn part_of(camp: &Camp, id: ColonistId, kind: Kind, side: Side) -> PartRef {
+    let body = &camp.colonists[camp.index(id).unwrap()].body;
+    PartRef::of(body, body.find(kind, side).unwrap()).unwrap()
+}
+
+pub(crate) fn fixture() -> Fixture {
+    let (mut camp, wp, worker) = super::paper_tests::camp();
+    camp.name = "Ironhold".into();
+    camp.permissions.set_rank(FRIEND, Rank::Friend);
+    for (c, name) in camp.colonists.iter_mut().zip(["Alda Brook", "Brannoch", "Cedrith", "Dunmore"]) {
+        c.name = name.into();
+    }
+    camp.add_zone(ZoneKind::Stockpile, [4, 64, 4], [8, 66, 8]).unwrap();
+    camp.add_zone(ZoneKind::Farm, [10, 63, 10], [18, 63, 18]).unwrap();
+    camp.trade.caravan = Some(Caravan {
+        kind: traders::Kind::Slaver,
+        name: "Oswin the Trader".into(),
+        uuid: 900,
+        arrived: 0,
+        leaves: 24_000,
+        purse: 120,
+        offers: vec![
+            Offer { item: "minecraft:iron_sword".into(), lot: 1, left: 2 },
+            Offer { item: "minecraft:arrow".into(), lot: 16, left: 0 },
+            Offer { item: "minecraft:bread".into(), lot: 8, left: 3 },
+        ],
+        captives: vec![Captive { name: "Wren of the Marsh".into(), kind: prison::Kind::Innocent, price: 27 }],
+        spot: [0, 64, 0],
+        edge: [40, 64, 0],
+        departing: false,
+        met: true,
+        missing: 0,
+        faction: 0,
+    });
+    // BN1: one order the camp can't make yet (no bench) and one locked recipe beside it.
+    camp.order_part("peg_leg", 2).unwrap();
+    camp.trade.guests.push(Guest { uuid: 901, name: "Hartley".into(), role: Role::Hireable { skill: Work::Mine, level: 4, fee: 18, tavern: true }, ..Guest::default() });
+    for (item, n) in [(traders::EMERALD, 64), ("minecraft:iron_ingot", 40), ("minecraft:wheat", 120), ("minecraft:dirt", 12)] {
+        camp.rt.trade.stock.insert(item.into(), n);
+    }
+    let eye = left_eye(&camp, worker);
+    let bill = camp.add_bill(worker, eye, OpKind::Remove, None).unwrap();
+    camp.rt.op_gaps.insert((worker.0, bill), Reason::MissingPart("foundry_settlements:wooden_arm".into()));
+    let captive = camp.add_prisoner(500, "Grimbold Vane", prison::Kind::Raider, [5, 64, 5], 0);
+    let mut live = Live::default();
+    for (item, n) in [("minecraft:cobblestone", 512), ("minecraft:oak_log", 80), ("minecraft:bread", 23), ("foundry_settlements:wooden_arm", 1)] {
+        live.stock.insert(item.into(), n);
+    }
+    Fixture { camp, wp, worker, captive, bill, live }
+}
+
+impl Fixture {
+    pub fn screens(&self) -> Vec<Screen> {
+        vec![
+            Screen::Stock,
+            Screen::Orders,
+            Screen::Trade,
+            Screen::Bench,
+            Screen::Operations(self.worker),
+            Screen::Operations(self.captive),
+            Screen::OperationPart(self.worker, part_of(&self.camp, self.worker, Kind::Arm, Side::Left)),
+            Screen::OperationPart(self.captive, part_of(&self.camp, self.captive, Kind::Heart, Side::Center)),
+        ]
+    }
+
+    fn view(&self, screen: Screen, who: u128) -> (View, Targets) {
+        build::view(&self.camp, screen, who, &self.live, 0).expect("a window")
+    }
+
+    fn sheet(&self, screen: Screen) -> (PaperView, Targets) {
+        let (view, t) = self.view(screen, self.camp.owner);
+        (paper_of(view), t)
+    }
+}
+
+pub(crate) fn paper_of(view: View) -> PaperView {
+    match view.body {
+        Body::Stock(p) | Body::Zones(p) | Body::Trade(p) | Body::Operations(p) | Body::Bench(p) => p,
+        other => panic!("not a colony sheet: {other:?}"),
+    }
+}
+
+/// Every text of a sheet in English.
+fn texts(p: &PaperView) -> Vec<String> {
+    super::paper_tests::texts_of(p)
+}
+
+fn clicks(t: &Targets) -> Vec<Click> {
+    t.rows.iter().filter(|c| **c != Click::Nothing).cloned().collect()
+}
+
+fn run(view: &View, scroll: usize, pointer: [f32; 2]) -> Frame {
+    let tr = english();
+    compose(view, scroll, &Env { measure: &measure, tr: &tr, pointer, pressed: None })
+}
+
+/// The button ids a frame can send from enabled buttons, over every scroll position.
+fn sendable(view: &View) -> Vec<Id> {
+    let max = compose::list_geom(view).unwrap().max_scroll();
+    let mut out: Vec<Id> = Vec::new();
+    for scroll in 0..=max {
+        for h in run(view, scroll, [-1.0, -1.0]).hits {
+            if let Target::Send(id) = h.target {
+                let id = id.with_scroll(0);
+                if h.enabled && !out.contains(&id) {
+                    out.push(id);
+                }
+            }
+        }
+    }
+    out
+}
+
+fn buttons(p: &PaperView) -> Vec<(usize, RowButton)> {
+    p.rows.iter().enumerate().flat_map(|(i, r)| match r {
+        Row::Goods { buttons, .. } => buttons.iter().map(|b| (i, b.clone())).collect(),
+        _ => Vec::new(),
+    }).collect()
+}
+
+#[test]
+fn every_sheet_survives_the_wire_and_stays_inside_the_window() {
+    let f = fixture();
+    for screen in f.screens() {
+        for who in [f.camp.owner, FRIEND] {
+            let (view, _) = f.view(screen, who);
+            let bytes = view.encode();
+            assert!(bytes.len() < MAX_BYTES, "{screen:?}: {} bytes", bytes.len());
+            assert_eq!(View::decode(&bytes), Some(view.clone()), "{screen:?}");
+            assert_eq!(compose::size(view.kind()), [420.0, 244.0]);
+            let max = compose::list_geom(&view).unwrap().max_scroll();
+            for scroll in 0..=max {
+                for pointer in [[-1.0, -1.0], [120.0, 55.0], [300.0, 100.0], [360.0, 170.0]] {
+                    let frame = run(&view, scroll, pointer);
+                    for c in &frame.cmds {
+                        let r = match c {
+                            Cmd::Sprite { dst, .. } => *dst,
+                            Cmd::Fill { rect, .. } => *rect,
+                            Cmd::Text { at, text, .. } => [at[0], at[1], measure(text), 8.0],
+                            Cmd::Item { at, size, .. } => [at[0], at[1], *size, *size],
+                            Cmd::Tooltip(_) => continue,
+                        };
+                        assert!(r[0] >= -0.01 && r[1] >= -0.01 && r[0] + r[2] <= frame.size[0] + 0.01 && r[1] + r[3] <= frame.size[1] + 0.01, "{screen:?}: {c:?} outside {:?}", frame.size);
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// A line of text in the list never runs under a button of its row.
+#[test]
+fn row_texts_stop_before_the_buttons() {
+    let f = fixture();
+    for screen in f.screens() {
+        let (view, _) = f.view(screen, f.camp.owner);
+        let frame = run(&view, 0, [-1.0, -1.0]);
+        let rows: Vec<_> = frame.hits.iter().filter(|h| matches!(h.target, Target::Send(id) if id.act == Act::SheetRow) && h.rect[2] < 100.0).map(|h| h.rect).collect();
+        for c in &frame.cmds {
+            let Cmd::Text { at, text, .. } = c else { continue };
+            for b in &rows {
+                let overlaps_y = at[1] + 8.0 > b[1] && at[1] < b[1] + b[3];
+                let starts_before = at[0] < b[0] && at[0] + measure(text) > b[0] + 0.01;
+                assert!(!(overlaps_y && starts_before), "{screen:?}: {text:?} runs under a button at {b:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn every_enabled_button_resolves_to_a_click_of_the_servers_list() {
+    let f = fixture();
+    for screen in f.screens() {
+        let (view, t) = f.view(screen, f.camp.owner);
+        for id in sendable(&view) {
+            assert!(build::resolve(&t, id).is_some(), "{screen:?}: {id:?}");
+        }
+    }
+}
+
+#[test]
+fn the_side_tabs_back_and_close_are_the_chest_pages_bottom_row() {
+    let f = fixture();
+    assert_eq!(paper::tabs(Paper::Colony).len(), TAB_SCREENS.len());
+    for want in [Screen::Camp, Screen::Orders, Screen::Stock, Screen::Requests, Screen::Research, Screen::Rooms, Screen::Permissions(Rank::Friend.id() as u8)] {
+        assert!(TAB_SCREENS.contains(&want), "{want:?}");
+    }
+    let arm = part_of(&f.camp, f.worker, Kind::Arm, Side::Left);
+    for (screen, back) in [
+        (Screen::Stock, Screen::Camp),
+        (Screen::Orders, Screen::Camp),
+        (Screen::Trade, Screen::Camp),
+        (Screen::Bench, Screen::Camp),
+        (Screen::Operations(f.worker), Screen::Colonist(f.worker)),
+        (Screen::Operations(f.captive), Screen::Prison),
+        (Screen::OperationPart(f.worker, arm), Screen::Operations(f.worker)),
+    ] {
+        let (_, t) = f.sheet(screen);
+        let r = |act, row| build::resolve(&t, Id::new(act, row));
+        assert_eq!(r(Act::Back, 0), Some(Click::Open(back)), "{screen:?}");
+        assert_eq!(r(Act::Close, 0), Some(Click::Close));
+        for (i, to) in TAB_SCREENS.iter().enumerate() {
+            assert_eq!(r(Act::SheetTab, i as u16), Some(Click::Open(*to)));
+        }
+        assert_eq!(r(Act::SheetTab, TAB_SCREENS.len() as u16), None);
+        assert_eq!(r(Act::SheetRow, 4000), None);
+        // Another window's actions are refused: a hut's or a body sheet's rows, a prison order.
+        for act in [Act::PaperRow, Act::PaperTab, Act::PrisonerOrder, Act::Tab, Act::PermToggle, Act::OrderCancel] {
+            assert_eq!(r(act, 0), None, "{screen:?} {act:?}");
+        }
+    }
+    // And a sheet's row press means nothing on the hut window it may have led to.
+    let (_, hut) = build::view(&f.camp, Screen::Hut(f.wp), f.camp.owner, &f.live, 0).unwrap();
+    assert_eq!(build::resolve(&hut, Id::new(Act::SheetRow, 0)), None);
+    assert_eq!(build::resolve(&hut, Id::new(Act::SheetTab, 1)), None);
+}
+
+#[test]
+fn the_stock_lists_every_item_most_first_and_changes_nothing() {
+    let mut f = fixture();
+    let (p, t) = f.sheet(Screen::Stock);
+    let items: Vec<&str> = p.rows.iter().filter_map(|r| match r { Row::Goods { icon, .. } => Some(icon.as_str()), _ => None }).collect();
+    assert_eq!(items, ["minecraft:cobblestone", "minecraft:oak_log", "minecraft:bread", "foundry_settlements:wooden_arm"]);
+    assert!(texts_and_values(&p).iter().any(|s| s == "512 in stock"));
+    assert!(clicks(&t).is_empty());
+    assert_eq!(en(&p.sub), "Kinds: 4, items: 616");
+    f.live.stock.clear();
+    let (p, _) = f.sheet(Screen::Stock);
+    assert!(texts(&p).iter().any(|s| s == "Mark a stockpile zone with chests in it"));
+}
+
+/// A stockpile of hundreds of kinds still opens: the list stops at the budget and says how many more.
+#[test]
+fn a_huge_stock_stays_under_the_wire_budget() {
+    let mut f = fixture();
+    for i in 0..600 {
+        f.live.stock.insert(format!("minecraft:a_rather_long_item_name_number_{i}"), i + 1);
+    }
+    let (view, t) = f.view(Screen::Stock, f.camp.owner);
+    let bytes = view.encode();
+    assert!(bytes.len() < MAX_BYTES, "{} bytes", bytes.len());
+    assert_eq!(View::decode(&bytes), Some(view.clone()));
+    let p = paper_of(view);
+    assert!(p.rows.len() <= paper::MAX_PAPER_ROWS);
+    assert_eq!(p.rows.len(), t.rows.len());
+    assert!(texts(&p).last().unwrap().starts_with("... and "), "{:?}", texts(&p).last());
+}
+
+#[test]
+fn orders_and_zones_open_the_work_orders_and_every_hut() {
+    let f = fixture();
+    let (p, t) = f.sheet(Screen::Orders);
+    let mut want = vec![Click::Open(Screen::WorkOrders(0))];
+    want.extend(f.camp.workplaces.iter().map(|w| Click::Open(Screen::Hut(w.id))));
+    assert_eq!(clicks(&t), want);
+    assert_eq!(p.tab, sheet::tab_of(Screen::Orders));
+    let shown = texts(&p);
+    for z in ["#", "From 4 64 4 to 8 66 8", "From 10 63 10 to 18 63 18"] {
+        assert!(shown.iter().any(|s| s.contains(z)), "{z}: {shown:?}");
+    }
+    assert!(shown.iter().any(|s| s.starts_with("Tier 1, 1 of ")), "{shown:?}");
+}
+
+#[test]
+fn the_trade_rows_stand_for_the_chest_pages_deals() {
+    let mut f = fixture();
+    let (p, t) = f.sheet(Screen::Trade);
+    let sell = |item: &str| Click::Trade(Deal::Sell(item.into()));
+    // Buy for what is left (the sold-out arrows stand for nothing), the captive, the hireling, then what
+    // the colony can sell: never the emeralds, and not what no trader takes.
+    assert_eq!(
+        clicks(&t),
+        vec![
+            Click::Trade(Deal::Buy(0)),
+            Click::Trade(Deal::Buy(2)),
+            Click::Trade(Deal::Captive(0)),
+            Click::Trade(Deal::Hire(901)),
+            sell("minecraft:iron_ingot"),
+            sell("minecraft:wheat"),
+        ]
+    );
+    for want in ["Treasury: 64 emeralds", "Carries 120 emeralds", "Hartley", "Fee: 18 emeralds"] {
+        assert!(texts_and_values(&p).iter().any(|s| s.contains(want)), "{want}");
+    }
+    // Sell is a left click, All the same row as a right click.
+    let row = t.rows.iter().position(|c| *c == sell("minecraft:wheat")).unwrap() as u16;
+    let (view, _) = f.view(Screen::Trade, f.camp.owner);
+    let ids = sendable(&view);
+    assert!(ids.contains(&Id::new(Act::SheetRow, row)), "Sell");
+    assert!(ids.contains(&Id::new(Act::SheetRow, row).with_right(true)), "All");
+    // A caravan that is leaving deals no more: every deal button but the hire is dead.
+    f.camp.trade.caravan.as_mut().unwrap().departing = true;
+    let (p, t) = f.sheet(Screen::Trade);
+    for (i, b) in buttons(&p) {
+        assert_eq!(b.enabled, matches!(t.rows[i], Click::Trade(Deal::Hire(_))), "{i}: {:?}", t.rows[i]);
+    }
+    // Nobody here: the hireling can still be hired.
+    f.camp.trade.caravan = None;
+    let (p, t) = f.sheet(Screen::Trade);
+    assert!(clicks(&t).contains(&Click::Trade(Deal::Hire(901))));
+    assert!(texts(&p).iter().any(|s| s == "Caravans come about five times a year"));
+}
+
+fn texts_and_values(p: &PaperView) -> Vec<String> {
+    let mut out = texts(p);
+    out.extend(p.rows.iter().filter_map(|r| match r { Row::Goods { value, .. } => Some(en(value)), _ => None }));
+    out
+}
+
+#[test]
+fn the_operations_rows_cancel_a_bill_and_open_each_part() {
+    let f = fixture();
+    let (p, t) = f.sheet(Screen::Operations(f.worker));
+    let c = &f.camp.colonists[f.camp.index(f.worker).unwrap()];
+    let mut want = vec![Click::Op(OpClick::Bill { id: f.worker, bill: f.bill })];
+    want.extend(body_sheet::rows(&c.body).into_iter().map(|r| Click::Open(Screen::OperationPart(f.worker, r.part))));
+    assert_eq!(clicks(&t), want);
+    // The limbs, senses and organs the chest page listed are all there.
+    for (kind, side) in [(Kind::Eye, Side::Left), (Kind::Heart, Side::Center), (Kind::Kidney, Side::Right), (Kind::Foot, Side::Left), (Kind::Jaw, Side::Center)] {
+        assert!(want.contains(&Click::Open(Screen::OperationPart(f.worker, part_of(&f.camp, f.worker, kind, side)))), "{kind:?}");
+    }
+    // The reason a bill waits is shown, and its Cancel sends the right click that deletes it.
+    assert!(texts(&p).iter().any(|s| s.contains("wooden arm")), "{:?}", texts(&p));
+    let row = t.rows.iter().position(|c| matches!(c, Click::Op(OpClick::Bill { .. }))).unwrap();
+    let (view, _) = f.view(Screen::Operations(f.worker), f.camp.owner);
+    assert!(sendable(&view).contains(&Id::new(Act::SheetRow, row as u16).with_right(true)));
+    assert!(!sendable(&view).contains(&Id::new(Act::SheetRow, row as u16)));
+}
+
+#[test]
+fn a_parts_operations_are_the_chest_pages_offers() {
+    let f = fixture();
+    let arm = part_of(&f.camp, f.worker, Kind::Arm, Side::Left);
+    let (p, t) = f.sheet(Screen::OperationPart(f.worker, arm));
+    let c = clicks(&t);
+    assert_eq!(c[0], Click::Op(OpClick::Add { id: f.worker, part: arm, op: OpKind::Remove, item: None }));
+    assert!(c.iter().all(|c| matches!(c, Click::Op(OpClick::Add { id, part, .. }) if *id == f.worker && *part == arm)));
+    assert!(!c.iter().any(|c| matches!(c, Click::Op(OpClick::Add { op: OpKind::Harvest, .. }))), "no harvest of a colonist");
+    assert!(texts(&p).iter().any(|s| s == "Operations on this part"));
+    // A colonist's heart can't be taken: the offer shows, dead.
+    let heart = part_of(&f.camp, f.worker, Kind::Heart, Side::Center);
+    let (p, t) = f.sheet(Screen::OperationPart(f.worker, heart));
+    assert!(texts(&p).iter().any(|s| s.contains("refused for a colonist")), "{:?}", texts(&p));
+    assert!(!clicks(&t).iter().any(|c| matches!(c, Click::Op(OpClick::Add { op: OpKind::Remove, .. }))));
+    assert!(buttons(&p).iter().any(|(i, b)| !b.enabled && t.rows[*i] == Click::Nothing));
+    // A prisoner's can, marked, and a prisoner can be harvested.
+    let heart = part_of(&f.camp, f.captive, Kind::Heart, Side::Center);
+    let (p, t) = f.sheet(Screen::OperationPart(f.captive, heart));
+    assert!(clicks(&t).contains(&Click::Op(OpClick::Add { id: f.captive, part: heart, op: OpKind::Harvest, item: None })));
+    assert!(buttons(&p).iter().any(|(_, b)| b.marked && b.enabled));
+    assert!(texts(&p).iter().any(|s| s.contains("WOULD KILL")));
+    // A part that is gone, or a colonist who is, has no window.
+    assert!(build::view(&f.camp, Screen::Operations(ColonistId(999)), f.camp.owner, &f.live, 0).is_none());
+    assert!(build::view(&f.camp, Screen::OperationPart(ColonistId(999), arm), f.camp.owner, &f.live, 0).is_none());
+}
+
+#[test]
+fn a_rank_without_the_right_sees_dead_buttons_and_can_still_look_around() {
+    let f = fixture();
+    let arm = part_of(&f.camp, f.worker, Kind::Arm, Side::Left);
+    for screen in [Screen::Trade, Screen::Operations(f.worker), Screen::OperationPart(f.worker, arm)] {
+        let (view, t) = f.view(screen, FRIEND);
+        let p = paper_of(view.clone());
+        assert!(!buttons(&p).is_empty(), "{screen:?}");
+        for (i, b) in buttons(&p) {
+            assert!(!b.enabled, "{screen:?}: row {i} {:?}", t.rows[i]);
+        }
+        // No enabled button of theirs changes the camp: only tabs, Back, Close and looking at a part.
+        for id in sendable(&view) {
+            let click = build::resolve(&t, id).unwrap();
+            assert!(matches!(click, Click::Open(_) | Click::Close), "{screen:?}: {click:?}");
+        }
+        // A dead button explains itself.
+        let frame_tips: Vec<String> = run(&view, 0, [-1.0, -1.0]).hits.into_iter().filter(|h| !h.enabled).filter_map(|h| h.tip).collect();
+        assert!(frame_tips.iter().any(|t| t == &english()("ui.foundry_settlements.no_rights").unwrap()), "{screen:?}: {frame_tips:?}");
+    }
+}
+
+#[test]
+fn every_lang_key_of_the_sheets_is_in_both_languages() {
+    let f = fixture();
+    let asked = RefCell::new(Vec::new());
+    let mut keys = Vec::new();
+    let en_tr = english();
+    let tr = |k: &str| {
+        asked.borrow_mut().push(k.to_owned());
+        en_tr(k)
+    };
+    for screen in f.screens() {
+        for who in [f.camp.owner, FRIEND] {
+            let (view, _) = f.view(screen, who);
+            let p = paper_of(view.clone());
+            p.title.keys(&mut keys);
+            p.sub.keys(&mut keys);
+            p.rows.iter().for_each(|r| r.keys(&mut keys));
+            for scroll in 0..=compose::list_geom(&view).unwrap().max_scroll() {
+                let _ = compose(&view, scroll, &Env { measure: &measure, tr: &tr, pointer: [100.0, 60.0], pressed: None });
+            }
+        }
+    }
+    keys.extend(asked.into_inner());
+    keys.extend(paper::tabs(Paper::Colony).iter().map(|t| t.1.to_owned()));
+    keys.sort();
+    keys.dedup();
+    let lang = |name: &str| -> serde_json::Value { serde_json::from_str(&std::fs::read_to_string(root().join(format!("assets/foundry_settlements/lang/{name}.json"))).unwrap()).unwrap() };
+    let (en, de) = (lang("en_us"), lang("de_de"));
+    for k in &keys {
+        let e = en.get(k).and_then(|v| v.as_str()).unwrap_or_else(|| panic!("{k} is not in en_us"));
+        let d = de.get(k).and_then(|v| v.as_str()).unwrap_or_else(|| panic!("{k} is not in de_de"));
+        assert_eq!(e.matches("%s").count(), d.matches("%s").count(), "{k}: the arguments differ between the languages");
+        if k.starts_with("ui.foundry_settlements.") && ["sheet_", "stock_", "zones_", "trade_", "ops_", "bench_"].iter().any(|p| k["ui.foundry_settlements.".len()..].starts_with(p)) {
+            assert_ne!(e, d, "{k} is not translated");
+        }
+    }
+}
+
+#[test]
+fn a_goods_row_survives_the_wire_and_a_third_button_is_refused() {
+    let row = Row::Goods {
+        icon: "minecraft:bread".into(),
+        title: super::view::Txt::lit("bread"),
+        sub: super::view::Txt::lit(""),
+        value: super::view::Txt::lit("x4"),
+        tone: Tone::Good,
+        buttons: vec![RowButton { label: super::view::Txt::lit("a"), tip: None, right: true, enabled: true, marked: false }; 2],
+    };
+    let paper = PaperView { tab: 0, title: super::view::Txt::lit("t"), sub: super::view::Txt::lit("s"), row_h: 20, rows: vec![row.clone()], back: true };
+    let view = View { title: super::view::Txt::lit("t"), scroll: 0, manage: true, edit_perms: true, body: Body::Stock(paper) };
+    assert_eq!(View::decode(&view.encode()), Some(view.clone()));
+    for cut in 0..view.encode().len() {
+        assert_eq!(View::decode(&view.encode()[..cut]), None);
+    }
+}
+
+/// Writes the commands of the sheets for `tools/ui_preview.py` (`FOUNDRY_UI_DUMP=1 cargo test --lib
+/// dump_the_sheets`).
+#[test]
+fn dump_the_sheets_for_the_preview() {
+    let f = fixture();
+    let tr = english();
+    let arm = part_of(&f.camp, f.worker, Kind::Arm, Side::Left);
+    let heart = part_of(&f.camp, f.captive, Kind::Heart, Side::Center);
+    let shot = |name: &str, screen: Screen, who: u128, scroll: usize, pointer: [f32; 2]| {
+        let (view, _) = f.view(screen, who);
+        let frame = compose(&view, scroll, &Env { measure: &measure, tr: &tr, pointer, pressed: None });
+        let cmds: Vec<_> = frame
+            .cmds
+            .iter()
+            .map(|c| match c {
+                Cmd::Sprite { tex, dst } => serde_json::json!({"op": "sprite", "tex": tex, "dst": dst}),
+                Cmd::Fill { rect, argb } => serde_json::json!({"op": "fill", "rect": rect, "argb": argb}),
+                Cmd::Text { text, at, argb, shadow } => serde_json::json!({"op": "text", "text": text, "at": at, "argb": argb, "shadow": shadow}),
+                Cmd::Item { item, at, size } => serde_json::json!({"op": "item", "item": item, "at": at, "size": size}),
+                Cmd::Tooltip(lines) => serde_json::json!({"op": "tooltip", "lines": lines}),
+            })
+            .collect();
+        serde_json::json!({"name": format!("windows-d-{name}"), "size": frame.size, "pointer": pointer, "cmds": cmds})
+    };
+    let owner = f.camp.owner;
+    let windows = vec![
+        shot("stock", Screen::Stock, owner, 0, [0.0, 0.0]),
+        shot("orders", Screen::Orders, owner, 0, [0.0, 0.0]),
+        shot("trade", Screen::Trade, owner, 0, [0.0, 0.0]),
+        shot("trade-sell", Screen::Trade, owner, 99, [320.0, 160.0]),
+        shot("trade-friend", Screen::Trade, FRIEND, 3, [0.0, 0.0]),
+        shot("bench", Screen::Bench, owner, 0, [0.0, 0.0]),
+        shot("bench-recipes", Screen::Bench, owner, 6, [330.0, 90.0]),
+        shot("operations", Screen::Operations(f.worker), owner, 0, [0.0, 0.0]),
+        shot("operation-part", Screen::OperationPart(f.worker, arm), owner, 0, [0.0, 0.0]),
+        shot("operation-part-prisoner", Screen::OperationPart(f.captive, heart), owner, 0, [0.0, 0.0]),
+    ];
+    let out = serde_json::to_string_pretty(&serde_json::json!({"windows": windows, "font_px": 6.0})).unwrap();
+    if std::env::var_os("FOUNDRY_UI_DUMP").is_some() {
+        std::fs::write(root().join("tools/ui_preview_cmds_d.json"), out).unwrap();
+    }
+}

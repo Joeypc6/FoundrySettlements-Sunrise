@@ -1,0 +1,38 @@
+{
+  "template": "minecraft:stone",
+  "properties": {
+    "hardness": 1.5,
+    "explosion_resistance": 3.0,
+    "sounds": "minecraft:stone",
+    "ignited_by_lava": false,
+    "occludes": false
+  },
+  "shapes": {
+    "default": [
+      [
+        0.25,
+        0.0,
+        0.25,
+        0.75,
+        0.125,
+        0.75
+      ],
+      [
+        0.4375,
+        0.125,
+        0.4375,
+        0.5625,
+        0.5625,
+        0.5625
+      ],
+      [
+        0.125,
+        0.5625,
+        0.125,
+        0.875,
+        0.6875,
+        0.875
+      ]
+    ]
+  }
+}

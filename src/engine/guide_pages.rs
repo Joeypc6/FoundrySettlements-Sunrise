@@ -1,0 +1,74 @@
+//! `/foundry guide [page]`: the in-game guide as short, clickable chat pages (Back / Contents / Next run
+//! the guide command). Every line is a lang key
+//! (assets/foundry_settlements/lang), so the guide is translated with the rest of the mod.
+
+/// Pages in reading order, with how many lines each has.
+pub const PAGES: [(&str, usize); 11] = [
+    ("start", 4),
+    ("zones", 4),
+    ("building", 5),
+    ("professions", 4),
+    ("hiring", 3),
+    ("people", 4),
+    ("gear", 3),
+    ("bionics", 5),
+    ("research", 3),
+    ("sites", 3),
+    ("raids", 5),
+];
+
+use mod_api::text::{TextClick, TextHover, TextStyle};
+use mod_api::*;
+
+/// A link: yellow, underlined, running `/foundry guide <page>` when clicked (the command shows on hover).
+fn link(label: Text, page: &str) -> Text {
+    let command = if page.is_empty() { "/foundry guide".to_owned() } else { format!("/foundry guide {page}") };
+    let mut style = TextStyle::default();
+    style.color = Some("yellow".into());
+    style.underlined = Some(true);
+    style.click = Some(TextClick::RunCommand(command.clone()));
+    style.hover = Some(TextHover::Text(Box::new(Text::literal(command))));
+    label.with_style(style)
+}
+
+/// A page title, gold and bold.
+fn title(label: Text) -> Text {
+    let mut style = TextStyle::default();
+    style.color = Some("gold".into());
+    style.bold = Some(true);
+    Text::literal("== ").append(label).append(Text::literal(" ==")).with_style(style)
+}
+
+/// The lines of a guide page: a title, its lines, and where to go next.
+pub fn page(name: &str) -> Vec<Text> {
+    let key = |k: &str| format!("guide.foundry_settlements.{k}");
+    let Some(i) = PAGES.iter().position(|p| p.0 == name) else {
+        let names: Vec<&str> = PAGES.iter().map(|p| p.0).collect();
+        return vec![Text::translate(key("unknown"), vec![Text::literal(names.join(", "))])];
+    };
+    let (name, lines) = PAGES[i];
+    let mut out = vec![title(Text::translate(key(name), vec![]))];
+    for n in 0..lines {
+        out.push(Text::translate(key(&format!("{name}.{n}")), vec![]));
+    }
+    let mut nav = Text::literal("");
+    if i > 0 {
+        let prev = PAGES[i - 1].0;
+        nav = nav.append(link(Text::translate(key("back"), vec![Text::translate(key(prev), vec![])]), prev)).append(Text::literal("  "));
+    }
+    nav = nav.append(link(Text::translate(key("contents"), vec![]), ""));
+    if let Some(next) = PAGES.get(i + 1) {
+        nav = nav.append(Text::literal("  ")).append(link(Text::translate(key("next"), vec![Text::translate(key(next.0), vec![])]), next.0));
+    }
+    out.push(nav);
+    out
+}
+
+/// The contents page: every page and the command that opens it.
+pub fn contents() -> Vec<Text> {
+    let mut out = vec![title(Text::translate("guide.foundry_settlements.title", vec![]))];
+    for (name, _) in PAGES {
+        out.push(Text::literal("- ").append(link(Text::translate(format!("guide.foundry_settlements.{name}"), vec![]), name)));
+    }
+    out
+}

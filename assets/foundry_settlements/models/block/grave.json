@@ -1,0 +1,137 @@
+{
+  "textures": {
+    "earth": "foundry_settlements:block/grave_earth",
+    "wood": "foundry_settlements:block/prison_wood",
+    "particle": "foundry_settlements:block/grave_earth"
+  },
+  "elements": [
+    {
+      "from": [
+        1,
+        0,
+        3
+      ],
+      "to": [
+        15,
+        4,
+        15
+      ],
+      "faces": {
+        "north": {
+          "texture": "#earth"
+        },
+        "south": {
+          "texture": "#earth"
+        },
+        "east": {
+          "texture": "#earth"
+        },
+        "west": {
+          "texture": "#earth"
+        },
+        "up": {
+          "texture": "#earth"
+        },
+        "down": {
+          "texture": "#earth"
+        }
+      }
+    },
+    {
+      "from": [
+        3,
+        4,
+        5
+      ],
+      "to": [
+        13,
+        6,
+        13
+      ],
+      "faces": {
+        "north": {
+          "texture": "#earth"
+        },
+        "south": {
+          "texture": "#earth"
+        },
+        "east": {
+          "texture": "#earth"
+        },
+        "west": {
+          "texture": "#earth"
+        },
+        "up": {
+          "texture": "#earth"
+        },
+        "down": {
+          "texture": "#earth"
+        }
+      }
+    },
+    {
+      "from": [
+        7,
+        6,
+        2
+      ],
+      "to": [
+        9,
+        15,
+        3
+      ],
+      "faces": {
+        "north": {
+          "texture": "#wood"
+        },
+        "south": {
+          "texture": "#wood"
+        },
+        "east": {
+          "texture": "#wood"
+        },
+        "west": {
+          "texture": "#wood"
+        },
+        "up": {
+          "texture": "#wood"
+        },
+        "down": {
+          "texture": "#wood"
+        }
+      }
+    },
+    {
+      "from": [
+        4.5,
+        11,
+        2
+      ],
+      "to": [
+        11.5,
+        13,
+        3
+      ],
+      "faces": {
+        "north": {
+          "texture": "#wood"
+        },
+        "south": {
+          "texture": "#wood"
+        },
+        "east": {
+          "texture": "#wood"
+        },
+        "west": {
+          "texture": "#wood"
+        },
+        "up": {
+          "texture": "#wood"
+        },
+        "down": {
+          "texture": "#wood"
+        }
+      }
+    }
+  ]
+}

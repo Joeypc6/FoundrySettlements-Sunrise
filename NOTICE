@@ -1,0 +1,93 @@
+Foundry Settlements
+Copyright 2026 Joeypc6
+
+A colony simulator for Sunrise, licensed under the GNU General Public License version 3 (LICENSE.txt),
+because it contains files copied from MineColonies.
+
+MineColonies
+Copyright ldtteam and the MineColonies contributors
+https://github.com/ldtteam/minecolonies, GPL-3.0, copied at commit b7c26b766b914ee4bd94093e3c5f6b69732153ac
+
+Copied from MineColonies, with changes:
+- Citizen models: src/main/java/com/minecolonies/core/client/model/{Male,Female}<Job>Model.java
+  (createMesh) converted by tools/import_citizens.py into src/engine/citizen_models.json (the same
+  parts, boxes, texture offsets and poses), drawn by src/engine/citizens.rs.
+- Citizen textures: src/main/resources/assets/minecolonies/textures/entity/citizen/default/*.png,
+  copied unchanged to assets/foundry_settlements/textures/entity/citizen/ and renamed
+  <work>_<sex><variant>_<suffix>.png (see tools/import_citizens.py for the mapping).
+
+- Window textures: src/main/resources/assets/minecolonies/textures/gui/{townhall_book,bookmark_short_ribbon_NN,
+  bookmark_medium_ribbon_NN,red_wax_{home,citizens,permissions,work_orders,information,actions},
+  {happy,satisfied,unsatisfied,unhappy}_icon,{green,red}_icon}.png and gui/builderhut/builder_button_*.png (mini to large,
+  and their _disabled looks), copied unchanged to assets/foundry_settlements/textures/gui/window/ by
+  tools/import_window_ui.py. The town hall window's layout (book 374x243, ribbons 31x14 / 104x14 at x=56 / y=73 step 24,
+  list rows 17 high, buttons 129x17; assets/minecolonies/gui/layouthuts/windowtownhall.xml, layoutcitizens.xml,
+  layoutinfo.xml) is reproduced as constants in src/core/ui/layout.rs; tools/ui_preview.py draws it for review.
+  The research window also uses gui/research/{research_button_medium_{blue,light_gray,light_green},icon_start,
+  icon_check,locked_icon_light_gray}.png, copied unchanged by the same tool. The work orders window
+  follows assets/minecolonies/gui/layouthuts/layoutworkorders.xml and layouttasklist.xml.
+  The hut window and the body sheet also use gui/builderhut/{builder_paper_wide2,builder_sketch_{left,center,right}}.png
+  and gui/modules/{tab_left_side{1,2,3,4},info,workers,stats,settings,requests,main,happiness,inventory}.png, copied
+  unchanged by the same tool; they follow MineColonies' hut, hire and citizen windows (parchment page, side tabs).
+
+- Other huts (H1/H1a): the blueprints (src/main/resources/blueprints/minecolonies/<style>/**/<hut><level>.blueprint)
+  of baker, kitchen (cookery), crusher, sifter, smeltery, stonesmeltery, glassblower, fletcher, concretemixer,
+  chickenherder, swineherder, shepherd, rabbithutch, beekeeper, plantation, florist, barracks, barrackstower,
+  gatehouse, combatacademy, university, school, enchanter, mysticalsite, alchemist, warehouse, netherworker,
+  graveyard, tavern, stable and fisherman, converted by tools/import_blueprints.py into
+  data/foundry_settlements/foundry_blueprints/; their hut blocks (models, textures, names, recipes), converted
+  by tools/import_huts.py.
+  The huts come in all styles listed in styles.json (authors in each style's pack.json: see
+  data/foundry_settlements/foundry_blueprints/styles.json `authors`); the style icons under
+  assets/foundry_settlements/textures/style/ are the styles' own pack icons (pack.json `icon`), copied unchanged.
+- Research (H2): the research tree's nodes, costs, times, requirements and effect levels (src/main/java/com/minecolonies/core/generation/defaults/DefaultResearchProvider.java,
+  api/research/util/ResearchConstants.java, api/util/constant/CitizenConstants.java) converted by tools/import_research.py into
+  data/foundry_settlements/research/{tree,effects}.json; the research icons src/main/resources/assets/minecolonies/textures/icons/research/*.png,
+  copied unchanged to assets/foundry_settlements/textures/icons/research/.
+
+- Graveyard (B-corpses): the named grave's block model, item display and blockstate
+  (assets/minecolonies/{models/block/blocknamedgrave,models/item/blockminecoloniesnamedgrave,
+  blockstates/blockminecoloniesnamedgrave}.json) as assets/foundry_settlements/*/named_grave.json; the named-grave
+  positions of the graveyard blueprints, read by tools/import_blueprints.py; and the Undertaker's work, ported from
+  BuildingGraveyard.java, GraveyardManagementModule.java and EntityAIWorkUndertaker.java (src/core/corpses.rs).
+- Raids (RAIDS R0): the raid level, size, night schedule, adaptive difficulty, culture choice, horde make-up
+  and spawn point search, ported from src/main/java/com/minecolonies/core/colony/events/raid/RaidManager.java
+  and events/raid/barbarianEvent/Horde.java (src/core/raids.rs).
+- Raiders (RAIDS R1): the raider models (src/main/java/com/minecolonies/core/client/model/raiders and
+  api/client/render/modeltype), raider, weapon and pirate armour textures, item models, loot tables and the raid
+  and barbarian sounds, copied and converted by tools/import_raiders.py (src/engine/raider_models.json,
+  assets/foundry_settlements/{textures,models,items,equipment,sounds}, data/foundry_settlements/loot_table/entities);
+  the raider stats and equipment (RaiderMobUtils.java and the raider entities) ported to src/core/raiders.rs and the
+  models' animations to src/engine/raider_render.rs.
+
+Everything else in Foundry Settlements is original work by Joeypc6, also under GPL-3.0.
+
+Corresponding source: this repository, including tools/ that convert the copied files.
+
+The Researcher (research) and Machine Operator (operate) citizens are Foundry's own, made on
+MineColonies' Student and Mechanist models and textures (recoloured clothes, added parts); they are
+GPL-3.0 derivatives of those files.
+
+The recreation furniture textures (furniture wood, chair seat, game table tops, billiards apron,
+hoopstone, horseshoe pit and pin) and the prison textures (prison iron and wood, prisoner's blanket
+and mattress, warden's desk top, front and ledger, food trough side and gruel, the prisoner's tunic and
+trousers icons, and the stripe colours of the prisoner uniform's equipment layers) are AI-generated
+with Higgsfield (GPT Image 2) and cut to 16x16 by tools/ai_textures.py; the sheets
+(furniture-sheet-1.png, prison-sheet-1.png, parts-sheet-1.png, bionics-sheet-1.png) and their prompts are in art/higgsfield/. The part and bionic item icons are drawn by tools/ai_textures.py in the colours and design of the parts and bionics sheets.
+
+The prison (`foundry_blueprints/medievaloak/prison*.json`, tools/make_prison.py) and its blocks,
+including the warden's desk hut block (`hut_warden`), are Foundry's own; MineColonies has no prison.
+
+The town hall and hut blocks (`assets/foundry_settlements/models/block/town_hall.json`, `hut_*.json`,
+their blockstates and the textures under `assets/foundry_settlements/textures/block/minecolonies/`)
+are MineColonies' hut block models and textures (ldtteam, GPL-3.0), copied by `tools/import_huts.py`;
+their names and recipes follow MineColonies' (the build tool ingredient is a gold ingot here).
+
+The world-generated abandoned colonies, camps and pirate ships (`data/foundry_settlements/worldgen/`
+structures, structure sets, template pools and processor lists, `data/foundry_settlements/tags/worldgen/biome/`
+and the structure templates under `data/foundry_settlements/structure/`) are MineColonies' world-gen data and
+structures (`src/main/resources/data/minecolonies/{worldgen,structures,tags/worldgen}`, ldtteam, GPL-3.0),
+converted by `tools/import_worldgen.py`: ids moved into the `foundry_settlements` namespace, MineColonies'
+colony structure type expressed as vanilla's jigsaw structure, Forge biome tags as vanilla biomes, and every
+template block made one that exists here (Domum Ornamentum and MineColonies blocks as vanilla blocks, hut
+blocks as Foundry's, Structurize placeholders baked or left out, camp raiders as vanilla mobs).

@@ -1,0 +1,8327 @@
+{
+ "branches": [
+  {
+   "id": "civilian",
+   "name": "Civilian",
+   "time_multiplier": 1.0,
+   "sort": 50,
+   "hidden": false,
+   "type": "default"
+  },
+  {
+   "id": "combat",
+   "name": "Combat",
+   "time_multiplier": 1.0,
+   "sort": 100,
+   "hidden": false,
+   "type": "default"
+  },
+  {
+   "id": "technology",
+   "name": "Technology",
+   "time_multiplier": 1.0,
+   "sort": 150,
+   "hidden": false,
+   "type": "default"
+  },
+  {
+   "id": "unlockable",
+   "name": "Unlockables",
+   "time_multiplier": 0.0,
+   "sort": 200,
+   "hidden": true,
+   "type": "unlockables"
+  }
+ ],
+ "nodes": [
+  {
+   "id": "civilian/stamina",
+   "branch": "civilian",
+   "parent": null,
+   "name": "Stamina",
+   "subtitle": "",
+   "icon": {
+    "item": "foundry_settlements:hut_hospital",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": true,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:carrot",
+     "count": 1
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/blockhuthospital",
+     "level": 1
+    }
+   ]
+  },
+  {
+   "id": "civilian/bandaid",
+   "branch": "civilian",
+   "parent": "civilian/stamina",
+   "name": "Band Aid",
+   "subtitle": "",
+   "icon": {
+    "texture": "regeneration1"
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "library"
+     ],
+     "level": 2
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:golden_carrot",
+     "count": 1
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/regenerationmultiplier",
+     "level": 1
+    }
+   ]
+  },
+  {
+   "id": "civilian/healingcream",
+   "branch": "civilian",
+   "parent": "civilian/bandaid",
+   "name": "Healing Cream",
+   "subtitle": "You missed a spot...",
+   "icon": {
+    "texture": "regeneration2"
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "library"
+     ],
+     "level": 3
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:golden_carrot",
+     "count": 8
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/regenerationmultiplier",
+     "level": 2
+    }
+   ]
+  },
+  {
+   "id": "civilian/bandages",
+   "branch": "civilian",
+   "parent": "civilian/healingcream",
+   "name": "Bandages",
+   "subtitle": "",
+   "icon": {
+    "texture": "regeneration3"
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "library"
+     ],
+     "level": 4
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:golden_carrot",
+     "count": 16
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/regenerationmultiplier",
+     "level": 3
+    }
+   ]
+  },
+  {
+   "id": "civilian/compress",
+   "branch": "civilian",
+   "parent": "civilian/bandages",
+   "name": "Compress",
+   "subtitle": "",
+   "icon": {
+    "texture": "regeneration4"
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "library"
+     ],
+     "level": 5
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:golden_carrot",
+     "count": 32
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/regenerationmultiplier",
+     "level": 4
+    }
+   ]
+  },
+  {
+   "id": "civilian/cast",
+   "branch": "civilian",
+   "parent": "civilian/compress",
+   "name": "Cast",
+   "subtitle": "",
+   "icon": {
+    "texture": "regeneration5"
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:golden_carrot",
+     "count": 64
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/regenerationmultiplier",
+     "level": 5
+    }
+   ]
+  },
+  {
+   "id": "civilian/resistance",
+   "branch": "civilian",
+   "parent": "civilian/stamina",
+   "name": "Resistance",
+   "subtitle": "",
+   "icon": {
+    "item": "minecraft:glass_bottle",
+    "count": 1
+   },
+   "sort": 2,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "cook"
+     ],
+     "level": 2
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:golden_apple",
+     "count": 1
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/healingsaturationlimitaddition",
+     "level": 1
+    }
+   ]
+  },
+  {
+   "id": "civilian/resilience",
+   "branch": "civilian",
+   "parent": "civilian/resistance",
+   "name": "Resilience",
+   "subtitle": "",
+   "icon": {
+    "item": "minecraft:potion",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "cook"
+     ],
+     "level": 3
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:golden_apple",
+     "count": 8
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/healingsaturationlimitaddition",
+     "level": 2
+    }
+   ]
+  },
+  {
+   "id": "civilian/vitality",
+   "branch": "civilian",
+   "parent": "civilian/resilience",
+   "name": "Vitality",
+   "subtitle": "",
+   "icon": {
+    "item": "minecraft:splash_potion",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "cook"
+     ],
+     "level": 4
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:golden_apple",
+     "count": 16
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/healingsaturationlimitaddition",
+     "level": 3
+    }
+   ]
+  },
+  {
+   "id": "civilian/fortitude",
+   "branch": "civilian",
+   "parent": "civilian/vitality",
+   "name": "Fortitude",
+   "subtitle": "",
+   "icon": {
+    "item": "minecraft:honey_bottle",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "cook"
+     ],
+     "level": 5
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:golden_apple",
+     "count": 32
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/healingsaturationlimitaddition",
+     "level": 4
+    }
+   ]
+  },
+  {
+   "id": "civilian/indefatigability",
+   "branch": "civilian",
+   "parent": "civilian/fortitude",
+   "name": "Indefatigability",
+   "subtitle": "",
+   "icon": {
+    "item": "minecraft:experience_bottle",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:golden_apple",
+     "count": 64
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/healingsaturationlimitaddition",
+     "level": 5
+    }
+   ]
+  },
+  {
+   "id": "civilian/keen",
+   "branch": "civilian",
+   "parent": null,
+   "name": "Keen",
+   "subtitle": "",
+   "icon": {
+    "item": "foundry_settlements:hut_library",
+    "count": 1
+   },
+   "sort": 2,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "residence"
+     ],
+     "level": 3
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:book",
+     "count": 3
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/blockhutlibrary",
+     "level": 1
+    }
+   ]
+  },
+  {
+   "id": "civilian/outpost",
+   "branch": "civilian",
+   "parent": "civilian/keen",
+   "name": "Outpost",
+   "subtitle": "",
+   "icon": {
+    "item": "foundry_settlements:hut_home",
+    "count": 50
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "residence"
+     ],
+     "level": 4
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:cooked_beef",
+     "count": 64
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/citizencapaddition",
+     "level": 2
+    }
+   ]
+  },
+  {
+   "id": "civilian/hamlet",
+   "branch": "civilian",
+   "parent": "civilian/outpost",
+   "name": "Hamlet",
+   "subtitle": "",
+   "icon": {
+    "item": "foundry_settlements:hut_home",
+    "count": 75
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "residence"
+     ],
+     "level": 5
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:cooked_beef",
+     "count": 128
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/citizencapaddition",
+     "level": 3
+    }
+   ]
+  },
+  {
+   "id": "civilian/village",
+   "branch": "civilian",
+   "parent": "civilian/hamlet",
+   "name": "Village",
+   "subtitle": "",
+   "icon": {
+    "item": "foundry_settlements:hut_home",
+    "count": 100
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "single",
+     "buildings": [
+      "townhall"
+     ],
+     "level": 4
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:cooked_beef",
+     "count": 256
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/citizencapaddition",
+     "level": 4
+    }
+   ]
+  },
+  {
+   "id": "civilian/city",
+   "branch": "civilian",
+   "parent": "civilian/village",
+   "name": "City",
+   "subtitle": "",
+   "icon": {
+    "item": "foundry_settlements:hut_home",
+    "count": 200
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "single",
+     "buildings": [
+      "townhall"
+     ],
+     "level": 5
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:cooked_beef",
+     "count": 512
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/citizencapaddition",
+     "level": 5
+    }
+   ]
+  },
+  {
+   "id": "civilian/diligent",
+   "branch": "civilian",
+   "parent": "civilian/keen",
+   "name": "Diligent",
+   "subtitle": "",
+   "icon": {
+    "item": "minecraft:experience_bottle",
+    "count": 1
+   },
+   "sort": 2,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "library"
+     ],
+     "level": 2
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:book",
+     "count": 6
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/levelingmultiplier",
+     "level": 1
+    }
+   ]
+  },
+  {
+   "id": "civilian/studious",
+   "branch": "civilian",
+   "parent": "civilian/diligent",
+   "name": "Studious",
+   "subtitle": "",
+   "icon": {
+    "item": "minecraft:experience_bottle",
+    "count": 2
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "library"
+     ],
+     "level": 3
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:book",
+     "count": 12
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/levelingmultiplier",
+     "level": 2
+    }
+   ]
+  },
+  {
+   "id": "civilian/scholarly",
+   "branch": "civilian",
+   "parent": "civilian/studious",
+   "name": "Scholarly",
+   "subtitle": "Homework for the next decade... check!",
+   "icon": {
+    "item": "minecraft:experience_bottle",
+    "count": 3
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "library"
+     ],
+     "level": 4
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:book",
+     "count": 24
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/levelingmultiplier",
+     "level": 3
+    }
+   ]
+  },
+  {
+   "id": "civilian/reflective",
+   "branch": "civilian",
+   "parent": "civilian/scholarly",
+   "name": "Reflective",
+   "subtitle": "Let me think about that for a moment.",
+   "icon": {
+    "item": "minecraft:experience_bottle",
+    "count": 4
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "library"
+     ],
+     "level": 5
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:book",
+     "count": 48
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/levelingmultiplier",
+     "level": 4
+    }
+   ]
+  },
+  {
+   "id": "civilian/academic",
+   "branch": "civilian",
+   "parent": "civilian/reflective",
+   "name": "Academic",
+   "subtitle": "Think about what you thought when you thought of what you will think now.",
+   "icon": {
+    "item": "minecraft:experience_bottle",
+    "count": 5
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:book",
+     "count": 128
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/levelingmultiplier",
+     "level": 5
+    }
+   ]
+  },
+  {
+   "id": "civilian/haste",
+   "branch": "civilian",
+   "parent": "civilian/keen",
+   "name": "Haste",
+   "subtitle": "We have got to hurry up!",
+   "icon": {
+    "texture": "speed1"
+   },
+   "sort": 3,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "single",
+     "buildings": [
+      "townhall"
+     ],
+     "level": 3
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:rabbit_foot",
+     "count": 1
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/walkingmultiplier",
+     "level": 1
+    }
+   ]
+  },
+  {
+   "id": "civilian/nimble",
+   "branch": "civilian",
+   "parent": "civilian/haste",
+   "name": "Nimble",
+   "subtitle": "Not that we get time to exercise. It must be the morning commute.",
+   "icon": {
+    "texture": "speed1"
+   },
+   "sort": 3,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "single",
+     "buildings": [
+      "townhall"
+     ],
+     "level": 3
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:rabbit_foot",
+     "count": 4
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/walkingmultiplier",
+     "level": 2
+    }
+   ]
+  },
+  {
+   "id": "civilian/agile",
+   "branch": "civilian",
+   "parent": "civilian/nimble",
+   "name": "Agile",
+   "subtitle": "So this is how it feels to be young again...",
+   "icon": {
+    "texture": "speed2"
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "single",
+     "buildings": [
+      "townhall"
+     ],
+     "level": 4
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:rabbit_foot",
+     "count": 8
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/walkingmultiplier",
+     "level": 3
+    }
+   ]
+  },
+  {
+   "id": "civilian/swift",
+   "branch": "civilian",
+   "parent": "civilian/agile",
+   "name": "Swift",
+   "subtitle": "They'll never see me coming.",
+   "icon": {
+    "texture": "speed3"
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "single",
+     "buildings": [
+      "townhall"
+     ],
+     "level": 5
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:rabbit_foot",
+     "count": 32
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/walkingmultiplier",
+     "level": 4
+    }
+   ]
+  },
+  {
+   "id": "civilian/athlete",
+   "branch": "civilian",
+   "parent": "civilian/swift",
+   "name": "Athlete",
+   "subtitle": "Try thinking as fast as your feet now!",
+   "icon": {
+    "texture": "speed4"
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:rabbit_foot",
+     "count": 64
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/walkingmultiplier",
+     "level": 5
+    }
+   ]
+  },
+  {
+   "id": "civilian/rails",
+   "branch": "civilian",
+   "parent": "civilian/keen",
+   "name": "Rails",
+   "subtitle": "Research is progressing right on track.",
+   "icon": {
+    "item": "minecraft:detector_rail",
+    "count": 1
+   },
+   "sort": 4,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "deliveryman"
+     ],
+     "level": 3
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:rail",
+     "count": 64
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/railsunlock",
+     "level": 1
+    }
+   ]
+  },
+  {
+   "id": "civilian/vines",
+   "branch": "civilian",
+   "parent": "civilian/keen",
+   "name": "Aaaiooooiooo",
+   "subtitle": "Me Tarzan, you Jane.",
+   "icon": {
+    "item": "minecraft:vine",
+    "count": 1
+   },
+   "sort": 5,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "residence"
+     ],
+     "level": 3
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:vine",
+     "count": 64
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/vinesunlock",
+     "level": 1
+    }
+   ]
+  },
+  {
+   "id": "civilian/firstaid",
+   "branch": "civilian",
+   "parent": null,
+   "name": "First Aid",
+   "subtitle": "First aid, second hand.",
+   "icon": {
+    "texture": "hp1"
+   },
+   "sort": 3,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "single",
+     "buildings": [
+      "townhall"
+     ],
+     "level": 1
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:hay_block",
+     "count": 8
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/healthaddition",
+     "level": 1
+    }
+   ]
+  },
+  {
+   "id": "civilian/firstaid2",
+   "branch": "civilian",
+   "parent": "civilian/firstaid",
+   "name": "First Aid II",
+   "subtitle": "Second Aid?",
+   "icon": {
+    "texture": "hp2"
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "single",
+     "buildings": [
+      "townhall"
+     ],
+     "level": 2
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:hay_block",
+     "count": 16
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/healthaddition",
+     "level": 2
+    }
+   ]
+  },
+  {
+   "id": "civilian/lifesaver",
+   "branch": "civilian",
+   "parent": "civilian/firstaid2",
+   "name": "Lifesaver",
+   "subtitle": "",
+   "icon": {
+    "texture": "hp3"
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "single",
+     "buildings": [
+      "townhall"
+     ],
+     "level": 3
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:hay_block",
+     "count": 32
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/healthaddition",
+     "level": 3
+    }
+   ]
+  },
+  {
+   "id": "civilian/lifesaver2",
+   "branch": "civilian",
+   "parent": "civilian/lifesaver",
+   "name": "Lifesaver II",
+   "subtitle": "",
+   "icon": {
+    "texture": "hp4"
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "single",
+     "buildings": [
+      "townhall"
+     ],
+     "level": 4
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:hay_block",
+     "count": 64
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/healthaddition",
+     "level": 4
+    }
+   ]
+  },
+  {
+   "id": "civilian/guardianangel",
+   "branch": "civilian",
+   "parent": "civilian/lifesaver2",
+   "name": "Guardian Angel",
+   "subtitle": "",
+   "icon": {
+    "texture": "hp5"
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "single",
+     "buildings": [
+      "townhall"
+     ],
+     "level": 5
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:hay_block",
+     "count": 128
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/healthaddition",
+     "level": 5
+    }
+   ]
+  },
+  {
+   "id": "civilian/guardianangel2",
+   "branch": "civilian",
+   "parent": "civilian/guardianangel",
+   "name": "Guardian Angel II",
+   "subtitle": "",
+   "icon": {
+    "texture": "hp6"
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:hay_block",
+     "count": 256
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/healthaddition",
+     "level": 6
+    }
+   ]
+  },
+  {
+   "id": "civilian/masks",
+   "branch": "civilian",
+   "parent": "civilian/firstaid2",
+   "name": "Masks",
+   "subtitle": "Solidarity",
+   "icon": {
+    "texture": "hp4"
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "library"
+     ],
+     "level": 3
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:white_wool",
+     "count": 32
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/masks",
+     "level": 1
+    }
+   ]
+  },
+  {
+   "id": "civilian/vaccines",
+   "branch": "civilian",
+   "parent": "civilian/masks",
+   "name": "Vaccines",
+   "subtitle": "Obvious Measures",
+   "icon": {
+    "texture": "hp5"
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "hospital"
+     ],
+     "level": 3
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:egg",
+     "count": 64
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/vaccines",
+     "level": 1
+    }
+   ]
+  },
+  {
+   "id": "civilian/circus",
+   "branch": "civilian",
+   "parent": "civilian/firstaid",
+   "name": "Circus",
+   "subtitle": "",
+   "icon": {
+    "texture": "happy1"
+   },
+   "sort": 2,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "cook"
+     ],
+     "level": 2
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:cake",
+     "count": 1
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/happinessmultiplier",
+     "level": 1
+    }
+   ]
+  },
+  {
+   "id": "civilian/festival",
+   "branch": "civilian",
+   "parent": "civilian/circus",
+   "name": "Festival",
+   "subtitle": "We Researchers may not be there, so don't look for us.",
+   "icon": {
+    "texture": "happy2"
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "cook"
+     ],
+     "level": 3
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:cake",
+     "count": 9
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/happinessmultiplier",
+     "level": 2
+    }
+   ]
+  },
+  {
+   "id": "civilian/spectacle",
+   "branch": "civilian",
+   "parent": "civilian/festival",
+   "name": "Spectacle",
+   "subtitle": "",
+   "icon": {
+    "texture": "happy3"
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "cook"
+     ],
+     "level": 4
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:cake",
+     "count": 18
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/happinessmultiplier",
+     "level": 3
+    }
+   ]
+  },
+  {
+   "id": "civilian/opera",
+   "branch": "civilian",
+   "parent": "civilian/spectacle",
+   "name": "Opera",
+   "subtitle": "Ear plugs not included.",
+   "icon": {
+    "texture": "happy4"
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "cook"
+     ],
+     "level": 5
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:cake",
+     "count": 27
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/happinessmultiplier",
+     "level": 4
+    }
+   ]
+  },
+  {
+   "id": "civilian/theater",
+   "branch": "civilian",
+   "parent": "civilian/opera",
+   "name": "Theater",
+   "subtitle": "Oh don't be so dramatic!",
+   "icon": {
+    "texture": "happy5"
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:enchanted_golden_apple",
+     "count": 16
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/happinessmultiplier",
+     "level": 5
+    }
+   ]
+  },
+  {
+   "id": "civilian/nightowl",
+   "branch": "civilian",
+   "parent": "civilian/circus",
+   "name": "Night Owl",
+   "subtitle": "Overtime penalty rates need not apply.",
+   "icon": {
+    "item": "minecraft:clock",
+    "count": 1
+   },
+   "sort": 2,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "library"
+     ],
+     "level": 2
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:golden_carrot",
+     "count": 25
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/workingdayhaddition",
+     "level": 1
+    }
+   ]
+  },
+  {
+   "id": "civilian/nightowl2",
+   "branch": "civilian",
+   "parent": "civilian/nightowl",
+   "name": "Night Owl II",
+   "subtitle": "Got any coffee?",
+   "icon": {
+    "item": "minecraft:clock",
+    "count": 2
+   },
+   "sort": 2,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "single",
+     "buildings": [
+      "townhall"
+     ],
+     "level": 3
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:golden_carrot",
+     "count": 75
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/workingdayhaddition",
+     "level": 2
+    }
+   ]
+  },
+  {
+   "id": "civilian/gourmand",
+   "branch": "civilian",
+   "parent": "civilian/firstaid",
+   "name": "Gourmand",
+   "subtitle": "",
+   "icon": {
+    "texture": "saturation1"
+   },
+   "sort": 3,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "cook"
+     ],
+     "level": 2
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:cookie",
+     "count": 32
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/saturationmultiplier",
+     "level": 1
+    }
+   ]
+  },
+  {
+   "id": "civilian/gorger",
+   "branch": "civilian",
+   "parent": "civilian/gourmand",
+   "name": "Gorger",
+   "subtitle": "MORE!???",
+   "icon": {
+    "texture": "saturation2"
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "cook"
+     ],
+     "level": 3
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:cookie",
+     "count": 64
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/saturationmultiplier",
+     "level": 2
+    }
+   ]
+  },
+  {
+   "id": "civilian/stuffer",
+   "branch": "civilian",
+   "parent": "civilian/gorger",
+   "name": "Stuffer",
+   "subtitle": "",
+   "icon": {
+    "texture": "saturation3"
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "cook"
+     ],
+     "level": 4
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:cookie",
+     "count": 128
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/saturationmultiplier",
+     "level": 3
+    }
+   ]
+  },
+  {
+   "id": "civilian/epicure",
+   "branch": "civilian",
+   "parent": "civilian/stuffer",
+   "name": "Epicure",
+   "subtitle": "",
+   "icon": {
+    "texture": "saturation4"
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "cook"
+     ],
+     "level": 5
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:cookie",
+     "count": 256
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/saturationmultiplier",
+     "level": 4
+    }
+   ]
+  },
+  {
+   "id": "civilian/glutton",
+   "branch": "civilian",
+   "parent": "civilian/epicure",
+   "name": "Glutton",
+   "subtitle": "I think I'm finally satisfied... so what's for next course?",
+   "icon": {
+    "texture": "saturation5"
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:cookie",
+     "count": 512
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/saturationmultiplier",
+     "level": 5
+    }
+   ]
+  },
+  {
+   "id": "civilian/higherlearning",
+   "branch": "civilian",
+   "parent": null,
+   "name": "Higher Learning",
+   "subtitle": "Well, we had to find something to occupy them.",
+   "icon": {
+    "item": "foundry_settlements:hut_school",
+    "count": 1
+   },
+   "sort": 4,
+   "only_child": true,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "residence"
+     ],
+     "level": 3
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:book",
+     "count": 3
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/blockhutschool",
+     "level": 1
+    }
+   ]
+  },
+  {
+   "id": "civilian/morebooks",
+   "branch": "civilian",
+   "parent": "civilian/higherlearning",
+   "name": "More Books",
+   "subtitle": "Of course I'm right, I read it in a book!",
+   "icon": {
+    "texture": "xpgain1"
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "school"
+     ],
+     "level": 1
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:book",
+     "count": 6
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/teachingmultiplier",
+     "level": 1
+    }
+   ]
+  },
+  {
+   "id": "civilian/bookworm",
+   "branch": "civilian",
+   "parent": "civilian/morebooks",
+   "name": "Bookworm",
+   "subtitle": "We all know the early bird gets the book!",
+   "icon": {
+    "texture": "xpgain2"
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "school"
+     ],
+     "level": 3
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:bookshelf",
+     "count": 6
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/teachingmultiplier",
+     "level": 2
+    }
+   ]
+  },
+  {
+   "id": "civilian/bachelor",
+   "branch": "civilian",
+   "parent": "civilian/bookworm",
+   "name": "Bachelor",
+   "subtitle": "They now look like they know a lot, whether they do or not.",
+   "icon": {
+    "texture": "xpgain3"
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "library"
+     ],
+     "level": 3
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:bookshelf",
+     "count": 12
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/teachingmultiplier",
+     "level": 3
+    }
+   ]
+  },
+  {
+   "id": "civilian/master",
+   "branch": "civilian",
+   "parent": "civilian/bachelor",
+   "name": "Master",
+   "subtitle": "At least they get a fancy title this time.",
+   "icon": {
+    "texture": "xpgain4"
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "library"
+     ],
+     "level": 5
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:bookshelf",
+     "count": 32
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/teachingmultiplier",
+     "level": 4
+    }
+   ]
+  },
+  {
+   "id": "civilian/phd",
+   "branch": "civilian",
+   "parent": "civilian/master",
+   "name": "PhD",
+   "subtitle": "Not that sort of doctor.",
+   "icon": {
+    "texture": "xpgain5"
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:bookshelf",
+     "count": 64
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/teachingmultiplier",
+     "level": 5
+    }
+   ]
+  },
+  {
+   "id": "civilian/nurture",
+   "branch": "civilian",
+   "parent": "civilian/higherlearning",
+   "name": "Nurture",
+   "subtitle": "It's just part of our nature now.",
+   "icon": {
+    "texture": "childgrowth1"
+   },
+   "sort": 2,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "school"
+     ],
+     "level": 1
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:cooked_chicken",
+     "count": 32
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/growthmultiplier",
+     "level": 1
+    }
+   ]
+  },
+  {
+   "id": "civilian/hormones",
+   "branch": "civilian",
+   "parent": "civilian/nurture",
+   "name": "Hormones",
+   "subtitle": "These are safe, right?",
+   "icon": {
+    "texture": "childgrowth2"
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "school"
+     ],
+     "level": 3
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:cooked_chicken",
+     "count": 64
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/growthmultiplier",
+     "level": 2
+    }
+   ]
+  },
+  {
+   "id": "civilian/puberty",
+   "branch": "civilian",
+   "parent": "civilian/hormones",
+   "name": "Puberty",
+   "subtitle": "My voice sounds weird...",
+   "icon": {
+    "texture": "childgrowth3"
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "library"
+     ],
+     "level": 3
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:cooked_chicken",
+     "count": 128
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/growthmultiplier",
+     "level": 3
+    }
+   ]
+  },
+  {
+   "id": "civilian/growth",
+   "branch": "civilian",
+   "parent": "civilian/puberty",
+   "name": "Growth",
+   "subtitle": "",
+   "icon": {
+    "texture": "childgrowth4"
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "library"
+     ],
+     "level": 5
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:cooked_chicken",
+     "count": 256
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/growthmultiplier",
+     "level": 4
+    }
+   ]
+  },
+  {
+   "id": "civilian/beanstalk",
+   "branch": "civilian",
+   "parent": "civilian/growth",
+   "name": "Beanstalk",
+   "subtitle": "That's one heck of a growth spurt!",
+   "icon": {
+    "texture": "childgrowth5"
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:cooked_chicken",
+     "count": 512
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/growthmultiplier",
+     "level": 5
+    }
+   ]
+  },
+  {
+   "id": "civilian/ambition",
+   "branch": "civilian",
+   "parent": null,
+   "name": "Ambition",
+   "subtitle": "",
+   "icon": {
+    "item": "foundry_settlements:hut_mysticalsite",
+    "count": 1
+   },
+   "sort": 5,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:diamond",
+     "count": 1
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/blockhutmysticalsite",
+     "level": 1
+    }
+   ]
+  },
+  {
+   "id": "civilian/air",
+   "branch": "civilian",
+   "parent": "civilian/ambition",
+   "name": "Scuba",
+   "subtitle": "",
+   "icon": {
+    "item": "minecraft:potion",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:heart_of_the_sea",
+     "count": 1
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/air",
+     "level": 1
+    }
+   ]
+  },
+  {
+   "id": "civilian/remembrance",
+   "branch": "civilian",
+   "parent": null,
+   "name": "Remembrance",
+   "subtitle": "Our fallen shall not be forgotten!",
+   "icon": {
+    "item": "foundry_settlements:hut_graveyard",
+    "count": 1
+   },
+   "sort": 6,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "single",
+     "buildings": [
+      "townhall"
+     ],
+     "level": 2
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:bone",
+     "count": 8
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/blockhutgraveyard",
+     "level": 1
+    }
+   ]
+  },
+  {
+   "id": "civilian/undertakeremergency",
+   "branch": "civilian",
+   "parent": "civilian/remembrance",
+   "name": "Undertaker Emergency",
+   "subtitle": "",
+   "icon": {
+    "item": "foundry_settlements:hut_graveyard",
+    "count": 1
+   },
+   "sort": 3,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "graveyard"
+     ],
+     "level": 2
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:iron_boots",
+     "count": 1
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/undertakerrun",
+     "level": 1
+    }
+   ]
+  },
+  {
+   "id": "civilian/resurrectchance1",
+   "branch": "civilian",
+   "parent": "civilian/remembrance",
+   "name": "Resurrection Chance I",
+   "subtitle": "Use the right words",
+   "icon": {
+    "item": "foundry_settlements:hut_graveyard",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "graveyard"
+     ],
+     "level": 3
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:ghast_tear",
+     "count": 1
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/resurrectchanceaddition",
+     "level": 1
+    }
+   ]
+  },
+  {
+   "id": "civilian/resurrectchance2",
+   "branch": "civilian",
+   "parent": "civilian/resurrectchance1",
+   "name": "Resurrection Chance II",
+   "subtitle": "Dance around and wave your hands",
+   "icon": {
+    "item": "foundry_settlements:hut_graveyard",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "graveyard"
+     ],
+     "level": 5
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:chorus_fruit",
+     "count": 16
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/resurrectchanceaddition",
+     "level": 2
+    }
+   ]
+  },
+  {
+   "id": "civilian/raisingthedead",
+   "branch": "civilian",
+   "parent": "civilian/resurrectchance2",
+   "name": "Raising The Dead",
+   "subtitle": "Magic totems are for more than just looks",
+   "icon": {
+    "item": "minecraft:totem_of_undying",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "graveyard"
+     ],
+     "level": 5
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:totem_of_undying",
+     "count": 1
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/usetotemunlock",
+     "level": 1
+    }
+   ]
+  },
+  {
+   "id": "civilian/gravedecaybonus1",
+   "branch": "civilian",
+   "parent": "civilian/remembrance",
+   "name": "Grave Decay I",
+   "subtitle": "Dig deeper before death",
+   "icon": {
+    "item": "minecraft:cobblestone_wall",
+    "count": 1
+   },
+   "sort": 2,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "graveyard"
+     ],
+     "level": 3
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:rotten_flesh",
+     "count": 64
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/gravedecaybonus",
+     "level": 1
+    }
+   ]
+  },
+  {
+   "id": "civilian/gravedecaybonus2",
+   "branch": "civilian",
+   "parent": "civilian/gravedecaybonus1",
+   "name": "Grave Decay II",
+   "subtitle": "I don't want to leave yet!",
+   "icon": {
+    "item": "minecraft:cobblestone_wall",
+    "count": 1
+   },
+   "sort": 2,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "graveyard"
+     ],
+     "level": 5
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:nether_wart_block",
+     "count": 8
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/gravedecaybonus",
+     "level": 2
+    }
+   ]
+  },
+  {
+   "id": "combat/accuracy",
+   "branch": "combat",
+   "parent": null,
+   "name": "Accuracy",
+   "subtitle": "",
+   "icon": {
+    "item": "minecraft:iron_sword",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": true,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "guardtower"
+     ],
+     "level": 1
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:iron_ingot",
+     "count": 16
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/guardcrit",
+     "level": 1
+    }
+   ]
+  },
+  {
+   "id": "combat/quickdraw",
+   "branch": "combat",
+   "parent": "combat/accuracy",
+   "name": "Quick Draw",
+   "subtitle": "",
+   "icon": {
+    "item": "minecraft:wooden_sword",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "barracks"
+     ],
+     "level": 3
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:iron_block",
+     "count": 2
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/meleedamageaddition",
+     "level": 1
+    }
+   ]
+  },
+  {
+   "id": "combat/powerattack",
+   "branch": "combat",
+   "parent": "combat/quickdraw",
+   "name": "Power Attack",
+   "subtitle": "",
+   "icon": {
+    "item": "minecraft:stone_sword",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "combatacademy"
+     ],
+     "level": 3
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:iron_block",
+     "count": 4
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/meleedamageaddition",
+     "level": 2
+    }
+   ]
+  },
+  {
+   "id": "combat/cleave",
+   "branch": "combat",
+   "parent": "combat/powerattack",
+   "name": "Cleave",
+   "subtitle": "",
+   "icon": {
+    "item": "minecraft:iron_sword",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "guardtower"
+     ],
+     "level": 10
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:iron_block",
+     "count": 8
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/meleedamageaddition",
+     "level": 3
+    }
+   ]
+  },
+  {
+   "id": "combat/mightycleave",
+   "branch": "combat",
+   "parent": "combat/cleave",
+   "name": "Mighty Cleave",
+   "subtitle": "",
+   "icon": {
+    "item": "minecraft:golden_sword",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "barracks"
+     ],
+     "level": 5
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:iron_block",
+     "count": 16
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/meleedamageaddition",
+     "level": 4
+    }
+   ]
+  },
+  {
+   "id": "combat/savagestrike",
+   "branch": "combat",
+   "parent": "combat/mightycleave",
+   "name": "Savage Strike",
+   "subtitle": "",
+   "icon": {
+    "item": "minecraft:diamond_sword",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:iron_block",
+     "count": 32
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/meleedamageaddition",
+     "level": 5
+    }
+   ]
+  },
+  {
+   "id": "combat/preciseshot",
+   "branch": "combat",
+   "parent": "combat/accuracy",
+   "name": "Precise Shot",
+   "subtitle": "",
+   "icon": {
+    "item": "minecraft:arrow",
+    "count": 1
+   },
+   "sort": 2,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "barracks"
+     ],
+     "level": 3
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:flint",
+     "count": 16
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/archerdamageaddition",
+     "level": 1
+    }
+   ]
+  },
+  {
+   "id": "combat/penetratingshot",
+   "branch": "combat",
+   "parent": "combat/preciseshot",
+   "name": "Penetrating Shot",
+   "subtitle": "",
+   "icon": {
+    "item": "minecraft:bow",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "archery"
+     ],
+     "level": 3
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:flint",
+     "count": 32
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/archerdamageaddition",
+     "level": 2
+    }
+   ]
+  },
+  {
+   "id": "combat/piercingshot",
+   "branch": "combat",
+   "parent": "combat/penetratingshot",
+   "name": "Piercing Shot",
+   "subtitle": "",
+   "icon": {
+    "item": "minecraft:crossbow",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "guardtower"
+     ],
+     "level": 10
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:flint",
+     "count": 64
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/archerdamageaddition",
+     "level": 3
+    }
+   ]
+  },
+  {
+   "id": "combat/woundingshot",
+   "branch": "combat",
+   "parent": "combat/piercingshot",
+   "name": "Wounding Shot",
+   "subtitle": "",
+   "icon": {
+    "item": "minecraft:arrow",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "barracks"
+     ],
+     "level": 5
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:flint",
+     "count": 128
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/archerdamageaddition",
+     "level": 4
+    }
+   ]
+  },
+  {
+   "id": "combat/deadlyaim",
+   "branch": "combat",
+   "parent": "combat/woundingshot",
+   "name": "Deadly Aim",
+   "subtitle": "Just don't aim at me!",
+   "icon": {
+    "item": "minecraft:tipped_arrow",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:flint",
+     "count": 256
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/archerdamageaddition",
+     "level": 5
+    }
+   ]
+  },
+  {
+   "id": "combat/tactictraining",
+   "branch": "combat",
+   "parent": null,
+   "name": "Tactic Training",
+   "subtitle": "",
+   "icon": {
+    "item": "foundry_settlements:hut_barrackstower",
+    "count": 1
+   },
+   "sort": 2,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "guardtower"
+     ],
+     "level": 3
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:iron_block",
+     "count": 3
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/blockhutbarracks",
+     "level": 1
+    }
+   ]
+  },
+  {
+   "id": "combat/improvedswords",
+   "branch": "combat",
+   "parent": "combat/tactictraining",
+   "name": "Improved Swords",
+   "subtitle": "Pointy end goes into the zombie.",
+   "icon": {
+    "item": "foundry_settlements:hut_combatacademy",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "barracks"
+     ],
+     "level": 3
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:iron_block",
+     "count": 6
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/blockhutcombatacademy",
+     "level": 1
+    }
+   ]
+  },
+  {
+   "id": "combat/squiretraining",
+   "branch": "combat",
+   "parent": "combat/improvedswords",
+   "name": "Squire Training",
+   "subtitle": "First lesson: how to mop the floors.",
+   "icon": {
+    "item": "minecraft:iron_ingot",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "combatacademy"
+     ],
+     "level": 3
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:shield",
+     "count": 4
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/blockattacksmultiplier",
+     "level": 1
+    }
+   ]
+  },
+  {
+   "id": "combat/knighttraining",
+   "branch": "combat",
+   "parent": "combat/squiretraining",
+   "name": "Knight Training",
+   "subtitle": "",
+   "icon": {
+    "item": "minecraft:barrel",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "combatacademy"
+     ],
+     "level": 4
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:shield",
+     "count": 8
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/blockattacksmultiplier",
+     "level": 2
+    }
+   ]
+  },
+  {
+   "id": "combat/captaintraining",
+   "branch": "combat",
+   "parent": "combat/knighttraining",
+   "name": "Captain Training",
+   "subtitle": "",
+   "icon": {
+    "item": "minecraft:iron_bars",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "combatacademy"
+     ],
+     "level": 5
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:shield",
+     "count": 16
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/blockattacksmultiplier",
+     "level": 3
+    }
+   ]
+  },
+  {
+   "id": "combat/mountedcombat",
+   "branch": "combat",
+   "parent": "combat/tactictraining",
+   "name": "Mounted Combat",
+   "subtitle": "Not just two empty halves of coconut.",
+   "icon": {
+    "item": "foundry_settlements:hut_stable",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:saddle",
+     "count": 1
+    },
+    {
+     "item": "minecraft:lead",
+     "count": 1
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/blockhutstable",
+     "level": 1
+    }
+   ]
+  },
+  {
+   "id": "combat/captainoftheguard",
+   "branch": "combat",
+   "parent": "combat/captaintraining",
+   "name": "Captain of the Guard",
+   "subtitle": "",
+   "icon": {
+    "item": "minecraft:iron_block",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:shield",
+     "count": 27
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/blockattacksmultiplier",
+     "level": 4
+    }
+   ]
+  },
+  {
+   "id": "combat/slicedanddecided",
+   "branch": "combat",
+   "parent": "combat/improvedswords",
+   "name": "Sliced and Diced!",
+   "subtitle": "",
+   "icon": {
+    "item": "minecraft:diamond_axe",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "combatacademy"
+     ],
+     "level": 3
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:diamond_axe",
+     "count": 1
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/huscarl",
+     "level": 1
+    }
+   ]
+  },
+  {
+   "id": "combat/improvedbows",
+   "branch": "combat",
+   "parent": "combat/tactictraining",
+   "name": "Improved Bows",
+   "subtitle": "How far back can this bend before snapping?",
+   "icon": {
+    "item": "foundry_settlements:hut_archery",
+    "count": 1
+   },
+   "sort": 2,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "barracks"
+     ],
+     "level": 3
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:iron_block",
+     "count": 6
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/blockhutarchery",
+     "level": 1
+    }
+   ]
+  },
+  {
+   "id": "combat/trickshot",
+   "branch": "combat",
+   "parent": "combat/improvedbows",
+   "name": "Trick Shot",
+   "subtitle": "",
+   "icon": {
+    "item": "minecraft:arrow",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "archery"
+     ],
+     "level": 3
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:bow",
+     "count": 5
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/doublearrowsmultiplier",
+     "level": 1
+    }
+   ]
+  },
+  {
+   "id": "combat/multishot",
+   "branch": "combat",
+   "parent": "combat/trickshot",
+   "name": "Multishot",
+   "subtitle": "Known side effects include double vision double vision.",
+   "icon": {
+    "item": "minecraft:tipped_arrow",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "archery"
+     ],
+     "level": 4
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:bow",
+     "count": 9
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/doublearrowsmultiplier",
+     "level": 2
+    }
+   ]
+  },
+  {
+   "id": "combat/rapidshot",
+   "branch": "combat",
+   "parent": "combat/multishot",
+   "name": "Rapid Shot",
+   "subtitle": "Please leave the bow with more than you brought in.",
+   "icon": {
+    "item": "minecraft:arrow",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "archery"
+     ],
+     "level": 5
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:bow",
+     "count": 18
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/doublearrowsmultiplier",
+     "level": 3
+    }
+   ]
+  },
+  {
+   "id": "combat/masterbowman",
+   "branch": "combat",
+   "parent": "combat/rapidshot",
+   "name": "Master Bowman",
+   "subtitle": "",
+   "icon": {
+    "item": "minecraft:blaze_rod",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:bow",
+     "count": 27
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/doublearrowsmultiplier",
+     "level": 4
+    }
+   ]
+  },
+  {
+   "id": "combat/thathitthemark",
+   "branch": "combat",
+   "parent": "combat/improvedbows",
+   "name": "That hit the mark!",
+   "subtitle": "",
+   "icon": {
+    "item": "minecraft:crossbow",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "archery"
+     ],
+     "level": 3
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:crossbow",
+     "count": 5
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/marksman",
+     "level": 1
+    }
+   ]
+  },
+  {
+   "id": "combat/coffee",
+   "branch": "combat",
+   "parent": "combat/tactictraining",
+   "name": "Coffee",
+   "subtitle": "Keeps guards awake",
+   "icon": {
+    "item": "minecraft:lime_bed",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:golden_carrot",
+     "count": 4
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/sleeplessmultiplier",
+     "level": 1
+    }
+   ]
+  },
+  {
+   "id": "combat/avoidance",
+   "branch": "combat",
+   "parent": null,
+   "name": "Avoidance",
+   "subtitle": "",
+   "icon": {
+    "item": "minecraft:shield",
+    "count": 1
+   },
+   "sort": 3,
+   "only_child": true,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "guardtower"
+     ],
+     "level": 3
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:iron_block",
+     "count": 3
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/shieldusageunlock",
+     "level": 1
+    }
+   ]
+  },
+  {
+   "id": "combat/parry",
+   "branch": "combat",
+   "parent": "combat/avoidance",
+   "name": "Parry",
+   "subtitle": "",
+   "icon": {
+    "item": "minecraft:leather_chestplate",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "smeltery"
+     ],
+     "level": 1
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:iron_ingot",
+     "count": 16
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/meleearmormultiplier",
+     "level": 1
+    }
+   ]
+  },
+  {
+   "id": "combat/riposte",
+   "branch": "combat",
+   "parent": "combat/parry",
+   "name": "Riposte",
+   "subtitle": "Oh yeah? Well, I, uh, um...",
+   "icon": {
+    "item": "minecraft:iron_chestplate",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "combatacademy"
+     ],
+     "level": 1
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:iron_ingot",
+     "count": 32
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/meleearmormultiplier",
+     "level": 2
+    }
+   ]
+  },
+  {
+   "id": "combat/duelist",
+   "branch": "combat",
+   "parent": "combat/riposte",
+   "name": "Duelist",
+   "subtitle": "",
+   "icon": {
+    "item": "minecraft:chainmail_chestplate",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "smeltery"
+     ],
+     "level": 3
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:iron_ingot",
+     "count": 64
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/meleearmormultiplier",
+     "level": 3
+    }
+   ]
+  },
+  {
+   "id": "combat/provost",
+   "branch": "combat",
+   "parent": "combat/duelist",
+   "name": "Provost",
+   "subtitle": "",
+   "icon": {
+    "item": "minecraft:golden_chestplate",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "combatacademy"
+     ],
+     "level": 5
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:diamond",
+     "count": 16
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/meleearmormultiplier",
+     "level": 4
+    }
+   ]
+  },
+  {
+   "id": "combat/masterswordsman",
+   "branch": "combat",
+   "parent": "combat/provost",
+   "name": "Master Swordsman",
+   "subtitle": "",
+   "icon": {
+    "item": "minecraft:diamond_chestplate",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:diamond",
+     "count": 64
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/meleearmormultiplier",
+     "level": 5
+    }
+   ]
+  },
+  {
+   "id": "combat/dodge",
+   "branch": "combat",
+   "parent": "combat/avoidance",
+   "name": "Dodge",
+   "subtitle": "If you can dodge a hammer...",
+   "icon": {
+    "item": "minecraft:chainmail_boots",
+    "count": 1
+   },
+   "sort": 2,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "smeltery"
+     ],
+     "level": 1
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:leather",
+     "count": 16
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/archerarmormultiplier",
+     "level": 1
+    }
+   ]
+  },
+  {
+   "id": "combat/improveddodge",
+   "branch": "combat",
+   "parent": "combat/dodge",
+   "name": "Improved Dodge",
+   "subtitle": "Dip",
+   "icon": {
+    "item": "minecraft:leather_boots",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "archery"
+     ],
+     "level": 1
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:leather",
+     "count": 32
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/archerarmormultiplier",
+     "level": 2
+    }
+   ]
+  },
+  {
+   "id": "combat/evasion",
+   "branch": "combat",
+   "parent": "combat/improveddodge",
+   "name": "Evasion",
+   "subtitle": "\"Duck!\" \"No, that's a goose.\"",
+   "icon": {
+    "item": "minecraft:iron_boots",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "smeltery"
+     ],
+     "level": 3
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:leather",
+     "count": 64
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/archerarmormultiplier",
+     "level": 3
+    }
+   ]
+  },
+  {
+   "id": "combat/improvedevasion",
+   "branch": "combat",
+   "parent": "combat/evasion",
+   "name": "Improved Evasion",
+   "subtitle": "Dive",
+   "icon": {
+    "item": "minecraft:golden_boots",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "archery"
+     ],
+     "level": 5
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:diamond",
+     "count": 16
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/archerarmormultiplier",
+     "level": 4
+    }
+   ]
+  },
+  {
+   "id": "combat/agilearcher",
+   "branch": "combat",
+   "parent": "combat/improvedevasion",
+   "name": "Agile Archer",
+   "subtitle": "Dodge... Again!",
+   "icon": {
+    "item": "minecraft:diamond_boots",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:diamond",
+     "count": 64
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/archerarmormultiplier",
+     "level": 5
+    }
+   ]
+  },
+  {
+   "id": "combat/ivermectin",
+   "branch": "combat",
+   "parent": "combat/mountedcombat",
+   "name": "Ivermectin",
+   "subtitle": "Just worm-free horses, despite what some may say...",
+   "icon": {
+    "item": "minecraft:red_mushroom",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "stable"
+     ],
+     "level": 2
+    },
+    {
+     "kind": "sum",
+     "buildings": [
+      "hospital"
+     ],
+     "level": 2
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:red_mushroom",
+     "count": 8
+    },
+    {
+     "item": "minecraft:warped_fungus",
+     "count": 8
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/mounthealth",
+     "level": 1
+    }
+   ]
+  },
+  {
+   "id": "combat/healthdiet",
+   "branch": "combat",
+   "parent": "combat/ivermectin",
+   "name": "Healthy Diet",
+   "subtitle": "Sugar cubes are beneath them.",
+   "icon": {
+    "item": "minecraft:hay_block",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "stable"
+     ],
+     "level": 3
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:hay_block",
+     "count": 2
+    },
+    {
+     "item": "minecraft:apple",
+     "count": 8
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/mounthealth",
+     "level": 2
+    }
+   ]
+  },
+  {
+   "id": "combat/exerciseregimen",
+   "branch": "combat",
+   "parent": "combat/healthdiet",
+   "name": "Exercise Regimen",
+   "subtitle": "War horse, warhead...",
+   "icon": {
+    "item": "minecraft:golden_apple",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "stable"
+     ],
+     "level": 4
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:golden_apple",
+     "count": 4
+    },
+    {
+     "item": "minecraft:golden_carrot",
+     "count": 4
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/mounthealth",
+     "level": 3
+    }
+   ]
+  },
+  {
+   "id": "combat/bucephalus",
+   "branch": "combat",
+   "parent": "combat/exerciseregimen",
+   "name": "Bucephalus",
+   "subtitle": "They will go down in history.",
+   "icon": {
+    "item": "minecraft:nether_star",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "stable"
+     ],
+     "level": 5
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:nether_star",
+     "count": 1
+    },
+    {
+     "item": "minecraft:black_banner",
+     "count": 1
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/mounthealth",
+     "level": 4
+    }
+   ]
+  },
+  {
+   "id": "combat/barding",
+   "branch": "combat",
+   "parent": "combat/mountedcombat",
+   "name": "Barding",
+   "subtitle": "Like a tank with legs...",
+   "icon": {
+    "item": "minecraft:leather_horse_armor",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "stable"
+     ],
+     "level": 3
+    },
+    {
+     "kind": "sum",
+     "buildings": [
+      "blacksmith"
+     ],
+     "level": 3
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:leather_horse_armor",
+     "count": 8
+    },
+    {
+     "item": "minecraft:iron_ingot",
+     "count": 5
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/mountarmor",
+     "level": 1
+    }
+   ]
+  },
+  {
+   "id": "combat/improvedbarding",
+   "branch": "combat",
+   "parent": "combat/barding",
+   "name": "Improved Barding",
+   "subtitle": "Tougher than it looks...",
+   "icon": {
+    "item": "minecraft:iron_horse_armor",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "stable"
+     ],
+     "level": 4
+    },
+    {
+     "kind": "sum",
+     "buildings": [
+      "blacksmith"
+     ],
+     "level": 4
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:iron_horse_armor",
+     "count": 1
+    },
+    {
+     "item": "minecraft:gold_ingot",
+     "count": 5
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/mountarmor",
+     "level": 2
+    }
+   ]
+  },
+  {
+   "id": "combat/advancedbarding",
+   "branch": "combat",
+   "parent": "combat/improvedbarding",
+   "name": "Advanced Barding",
+   "subtitle": "I laugh at your swords...",
+   "icon": {
+    "item": "minecraft:golden_horse_armor",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "stable"
+     ],
+     "level": 5
+    },
+    {
+     "kind": "sum",
+     "buildings": [
+      "blacksmith"
+     ],
+     "level": 5
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:golden_horse_armor",
+     "count": 1
+    },
+    {
+     "item": "minecraft:diamond",
+     "count": 5
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/mountarmor",
+     "level": 3
+    }
+   ]
+  },
+  {
+   "id": "combat/masterbarding",
+   "branch": "combat",
+   "parent": "combat/advancedbarding",
+   "name": "Master Barding",
+   "subtitle": "Is this... mithril?",
+   "icon": {
+    "item": "minecraft:diamond_horse_armor",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "stable"
+     ],
+     "level": 5
+    },
+    {
+     "kind": "sum",
+     "buildings": [
+      "blacksmith"
+     ],
+     "level": 5
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:diamond_horse_armor",
+     "count": 1
+    },
+    {
+     "item": "minecraft:netherite_ingot",
+     "count": 5
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/mountarmor",
+     "level": 4
+    }
+   ]
+  },
+  {
+   "id": "combat/improvedleather",
+   "branch": "combat",
+   "parent": null,
+   "name": "Improved Leather",
+   "subtitle": "Becoming more like the real thing every day.",
+   "icon": {
+    "item": "minecraft:leather_helmet",
+    "count": 1
+   },
+   "sort": 4,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "single",
+     "buildings": [
+      "townhall"
+     ],
+     "level": 1
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:leather",
+     "count": 32
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/armordurabilitymultiplier",
+     "level": 1
+    }
+   ]
+  },
+  {
+   "id": "combat/boiledleather",
+   "branch": "combat",
+   "parent": "combat/improvedleather",
+   "name": "Boiled Leather",
+   "subtitle": "Extra leathery!",
+   "icon": {
+    "item": "minecraft:turtle_helmet",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "single",
+     "buildings": [
+      "townhall"
+     ],
+     "level": 2
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:leather",
+     "count": 64
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/armordurabilitymultiplier",
+     "level": 2
+    }
+   ]
+  },
+  {
+   "id": "combat/ironskin",
+   "branch": "combat",
+   "parent": "combat/boiledleather",
+   "name": "Iron Skin",
+   "subtitle": "",
+   "icon": {
+    "item": "minecraft:chainmail_helmet",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "single",
+     "buildings": [
+      "townhall"
+     ],
+     "level": 3
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:iron_ingot",
+     "count": 16
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/armordurabilitymultiplier",
+     "level": 3
+    }
+   ]
+  },
+  {
+   "id": "combat/ironarmor",
+   "branch": "combat",
+   "parent": "combat/ironskin",
+   "name": "Iron Armor",
+   "subtitle": "",
+   "icon": {
+    "item": "minecraft:iron_helmet",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "single",
+     "buildings": [
+      "townhall"
+     ],
+     "level": 4
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:iron_ingot",
+     "count": 32
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/armordurabilitymultiplier",
+     "level": 4
+    }
+   ]
+  },
+  {
+   "id": "combat/steelarmor",
+   "branch": "combat",
+   "parent": "combat/ironarmor",
+   "name": "Steel Armor",
+   "subtitle": "",
+   "icon": {
+    "item": "minecraft:golden_helmet",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "single",
+     "buildings": [
+      "townhall"
+     ],
+     "level": 5
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:iron_ingot",
+     "count": 64
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/armordurabilitymultiplier",
+     "level": 5
+    }
+   ]
+  },
+  {
+   "id": "combat/platearmor",
+   "branch": "combat",
+   "parent": "combat/ironarmor",
+   "name": "Plate Armor",
+   "subtitle": "",
+   "icon": {
+    "item": "minecraft:iron_helmet",
+    "count": 1
+   },
+   "sort": 2,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "single",
+     "buildings": [
+      "blacksmith"
+     ],
+     "level": 4
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:iron_ingot",
+     "count": 32
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/platearmorunlock",
+     "level": 1
+    }
+   ]
+  },
+  {
+   "id": "combat/diamondskin",
+   "branch": "combat",
+   "parent": "combat/steelarmor",
+   "name": "Diamond Skin",
+   "subtitle": "",
+   "icon": {
+    "item": "minecraft:diamond_helmet",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:diamond",
+     "count": 64
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/armordurabilitymultiplier",
+     "level": 6
+    }
+   ]
+  },
+  {
+   "id": "combat/telescope",
+   "branch": "combat",
+   "parent": "combat/ironskin",
+   "name": "Telescope",
+   "subtitle": "",
+   "icon": {
+    "item": "minecraft:white_banner",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "barracks"
+     ],
+     "level": 3
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:emerald",
+     "count": 16
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/telescope",
+     "level": 1
+    }
+   ]
+  },
+  {
+   "id": "combat/standard",
+   "branch": "combat",
+   "parent": "combat/telescope",
+   "name": "Standard",
+   "subtitle": "",
+   "icon": {
+    "item": "minecraft:white_banner",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "barracks"
+     ],
+     "level": 4
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:emerald",
+     "count": 32
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/standard",
+     "level": 1
+    }
+   ]
+  },
+  {
+   "id": "combat/regeneration",
+   "branch": "combat",
+   "parent": "combat/improvedleather",
+   "name": "Regeneration",
+   "subtitle": "",
+   "icon": {
+    "item": "minecraft:glistering_melon_slice",
+    "count": 1
+   },
+   "sort": 2,
+   "only_child": true,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "guardtower"
+     ],
+     "level": 2
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:emerald",
+     "count": 1
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/retreatunlock",
+     "level": 1
+    }
+   ]
+  },
+  {
+   "id": "combat/feint",
+   "branch": "combat",
+   "parent": "combat/regeneration",
+   "name": "Feint",
+   "subtitle": "",
+   "icon": {
+    "item": "minecraft:leather_boots",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "guardtower"
+     ],
+     "level": 4
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:emerald",
+     "count": 8
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/fleeingdamagemultiplier",
+     "level": 1
+    }
+   ]
+  },
+  {
+   "id": "combat/fear",
+   "branch": "combat",
+   "parent": "combat/feint",
+   "name": "Fear",
+   "subtitle": "",
+   "icon": {
+    "item": "minecraft:iron_boots",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "guardtower"
+     ],
+     "level": 8
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:emerald",
+     "count": 16
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/fleeingdamagemultiplier",
+     "level": 2
+    }
+   ]
+  },
+  {
+   "id": "combat/retreat",
+   "branch": "combat",
+   "parent": "combat/fear",
+   "name": "Retreat",
+   "subtitle": "For strategic purposes, I assure you.",
+   "icon": {
+    "item": "minecraft:golden_boots",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "guardtower"
+     ],
+     "level": 12
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:emerald",
+     "count": 32
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/fleeingdamagemultiplier",
+     "level": 3
+    }
+   ]
+  },
+  {
+   "id": "combat/fullretreat",
+   "branch": "combat",
+   "parent": "combat/retreat",
+   "name": "Full Retreat",
+   "subtitle": "",
+   "icon": {
+    "item": "minecraft:diamond_boots",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:emerald",
+     "count": 64
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/fleeingdamagemultiplier",
+     "level": 4
+    }
+   ]
+  },
+  {
+   "id": "combat/avoid",
+   "branch": "combat",
+   "parent": "combat/regeneration",
+   "name": "Avoid",
+   "subtitle": "",
+   "icon": {
+    "item": "minecraft:feather",
+    "count": 1
+   },
+   "sort": 2,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "guardtower"
+     ],
+     "level": 4
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:emerald",
+     "count": 8
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/fleeingspeedaddition",
+     "level": 1
+    }
+   ]
+  },
+  {
+   "id": "combat/evade",
+   "branch": "combat",
+   "parent": "combat/avoid",
+   "name": "Evade",
+   "subtitle": "",
+   "icon": {
+    "item": "minecraft:feather",
+    "count": 2
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "guardtower"
+     ],
+     "level": 8
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:emerald",
+     "count": 16
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/fleeingspeedaddition",
+     "level": 2
+    }
+   ]
+  },
+  {
+   "id": "combat/flee",
+   "branch": "combat",
+   "parent": "combat/evade",
+   "name": "Flee",
+   "subtitle": "Sometimes it's better just to run.",
+   "icon": {
+    "item": "minecraft:feather",
+    "count": 3
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "guardtower"
+     ],
+     "level": 12
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:emerald",
+     "count": 32
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/fleeingspeedaddition",
+     "level": 3
+    }
+   ]
+  },
+  {
+   "id": "combat/hotfoot",
+   "branch": "combat",
+   "parent": "combat/flee",
+   "name": "Hotfoot",
+   "subtitle": "",
+   "icon": {
+    "item": "minecraft:chicken",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:emerald",
+     "count": 64
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/fleeingspeedaddition",
+     "level": 4
+    }
+   ]
+  },
+  {
+   "id": "combat/taunt",
+   "branch": "combat",
+   "parent": null,
+   "name": "Taunt",
+   "subtitle": "Your mother was a hamster and your father smelt of elderberries!",
+   "icon": {
+    "item": "minecraft:chain",
+    "count": 1
+   },
+   "sort": 5,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "guardtower"
+     ],
+     "level": 1
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:rotten_flesh",
+     "count": 8
+    },
+    {
+     "item": "minecraft:bone",
+     "count": 8
+    },
+    {
+     "item": "minecraft:spider_eye",
+     "count": 8
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/knighttauntmobsunlock",
+     "level": 1
+    }
+   ]
+  },
+  {
+   "id": "combat/arrowuse",
+   "branch": "combat",
+   "parent": "combat/taunt",
+   "name": "Consume Arrows",
+   "subtitle": "They work better with ammo.",
+   "icon": {
+    "item": "minecraft:arrow",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "guardtower"
+     ],
+     "level": 2
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:arrow",
+     "count": 64
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/consumearrowsunlock",
+     "level": 1
+    }
+   ]
+  },
+  {
+   "id": "combat/arrowpierce",
+   "branch": "combat",
+   "parent": "combat/arrowuse",
+   "name": "Arrow Piercing",
+   "subtitle": "",
+   "icon": {
+    "item": "minecraft:enchanted_book",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "archery"
+     ],
+     "level": 1
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:arrow",
+     "count": 64
+    },
+    {
+     "item": "minecraft:redstone",
+     "count": 64
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/piercingarrowsunlock",
+     "level": 1
+    }
+   ]
+  },
+  {
+   "id": "combat/druidpotion",
+   "branch": "combat",
+   "parent": "combat/arrowuse",
+   "name": "Panoramix",
+   "subtitle": "",
+   "icon": {
+    "item": "minecraft:sweet_berries",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "barracks"
+     ],
+     "level": 3
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:sweet_berries",
+     "count": 64
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/consumepotions",
+     "level": 1
+    }
+   ]
+  },
+  {
+   "id": "combat/whirlwind",
+   "branch": "combat",
+   "parent": "combat/arrowpierce",
+   "name": "Whirlwind",
+   "subtitle": "",
+   "icon": {
+    "item": "minecraft:iron_sword",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "barracks"
+     ],
+     "level": 4
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:redstone",
+     "count": 64
+    },
+    {
+     "item": "minecraft:gold_ingot",
+     "count": 64
+    },
+    {
+     "item": "minecraft:lapis_lazuli",
+     "count": 128
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/whirlwindabilityunlock",
+     "level": 1
+    }
+   ]
+  },
+  {
+   "id": "technology/biodegradable",
+   "branch": "technology",
+   "parent": null,
+   "name": "Biodegradable",
+   "subtitle": "Where science meets dirt.",
+   "icon": {
+    "item": "foundry_settlements:hut_composter",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "farmer"
+     ],
+     "level": 3
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:bone_meal",
+     "count": 64
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/blockhutcomposter",
+     "level": 1
+    }
+   ]
+  },
+  {
+   "id": "technology/podzolchance",
+   "branch": "technology",
+   "parent": "technology/biodegradable",
+   "name": "Podzol Chance",
+   "subtitle": "Eww, sticky!",
+   "icon": {
+    "item": "minecraft:podzol",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "composter"
+     ],
+     "level": 2
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:podzol",
+     "count": 8
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/podzolchancemultiplier",
+     "level": 1
+    }
+   ]
+  },
+  {
+   "id": "technology/podzolchance2",
+   "branch": "technology",
+   "parent": "technology/podzolchance",
+   "name": "Podzol Chance II",
+   "subtitle": "Much easier than Silk Touch.",
+   "icon": {
+    "item": "minecraft:podzol",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "composter"
+     ],
+     "level": 3
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:podzol",
+     "count": 32
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/podzolchancemultiplier",
+     "level": 2
+    }
+   ]
+  },
+  {
+   "id": "technology/flowerpower",
+   "branch": "technology",
+   "parent": "technology/biodegradable",
+   "name": "Flower Power",
+   "subtitle": "",
+   "icon": {
+    "item": "foundry_settlements:hut_florist",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "composter"
+     ],
+     "level": 3
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:bone_meal",
+     "count": 64
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/blockhutflorist",
+     "level": 1
+    }
+   ]
+  },
+  {
+   "id": "technology/rainbowheaven",
+   "branch": "technology",
+   "parent": "technology/biodegradable",
+   "name": "Rainbow Heaven",
+   "subtitle": "Now in color! And 3D!",
+   "icon": {
+    "item": "foundry_settlements:hut_composter",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "composter"
+     ],
+     "level": 3
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:poppy",
+     "count": 64
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/blockhutdyer",
+     "level": 1
+    }
+   ]
+  },
+  {
+   "id": "technology/honeypot",
+   "branch": "technology",
+   "parent": "technology/rainbowheaven",
+   "name": "Honey Pot",
+   "subtitle": "Wasn't going to eat it. Just going to taste it.",
+   "icon": {
+    "item": "minecraft:honeycomb",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "beekeeper"
+     ],
+     "level": 3
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:beehive",
+     "count": 16
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/beekeep2unlock",
+     "level": 1
+    }
+   ]
+  },
+  {
+   "id": "technology/letitgrow",
+   "branch": "technology",
+   "parent": "technology/biodegradable",
+   "name": "Let It Grow",
+   "subtitle": "Just one tiny seed is all we really need.",
+   "icon": {
+    "item": "foundry_settlements:hut_plantation",
+    "count": 1
+   },
+   "sort": 2,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "farmer"
+     ],
+     "level": 3
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:bone_meal",
+     "count": 16
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/blockhutplantation",
+     "level": 1
+    }
+   ]
+  },
+  {
+   "id": "technology/croprotation",
+   "branch": "technology",
+   "parent": "technology/letitgrow",
+   "name": "Crop Rotation",
+   "subtitle": "Bigger = better",
+   "icon": {
+    "item": "minecraft:green_dye",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "plantation"
+     ],
+     "level": 3
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:sugar_cane",
+     "count": 32
+    },
+    {
+     "item": "minecraft:cactus",
+     "count": 32
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/plantationlarge",
+     "level": 1
+    }
+   ]
+  },
+  {
+   "id": "technology/skilledbutcher",
+   "branch": "technology",
+   "parent": "technology/biodegradable",
+   "name": "Skilled Butcher",
+   "subtitle": "Measure twice, cut once!",
+   "icon": {
+    "item": "minecraft:beef",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "enchanter"
+     ],
+     "level": 2
+    },
+    {
+     "kind": "sum",
+     "buildings": [
+      "blacksmith"
+     ],
+     "level": 2
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:diamond_axe",
+     "count": 1
+    },
+    {
+     "item": "minecraft:enchanted_book",
+     "count": 1
+    },
+    {
+     "item": "minecraft:anvil",
+     "count": 1
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/looting",
+     "level": 1
+    }
+   ]
+  },
+  {
+   "id": "technology/junglemaster",
+   "branch": "technology",
+   "parent": "technology/letitgrow",
+   "name": "Jungle Master",
+   "subtitle": "Wimoweh Wimoweh Wimoweh",
+   "icon": {
+    "item": "minecraft:vine",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "plantation"
+     ],
+     "level": 2
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:bamboo",
+     "count": 16
+    },
+    {
+     "item": "minecraft:cocoa_beans",
+     "count": 16
+    },
+    {
+     "item": "minecraft:vine",
+     "count": 16
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/plantationjungle",
+     "level": 1
+    }
+   ]
+  },
+  {
+   "id": "technology/takingdivinglessons",
+   "branch": "technology",
+   "parent": "technology/letitgrow",
+   "name": "Taking Diving Lessons",
+   "subtitle": "*Drowning Noises*",
+   "icon": {
+    "item": "minecraft:kelp",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "plantation"
+     ],
+     "level": 2
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:kelp",
+     "count": 16
+    },
+    {
+     "item": "minecraft:seagrass",
+     "count": 16
+    },
+    {
+     "item": "minecraft:sea_pickle",
+     "count": 16
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/plantationsea",
+     "level": 1
+    }
+   ]
+  },
+  {
+   "id": "technology/exoticfruits",
+   "branch": "technology",
+   "parent": "technology/letitgrow",
+   "name": "Exotic Fruits",
+   "subtitle": "Too Dark Here",
+   "icon": {
+    "item": "minecraft:glow_berries",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "plantation"
+     ],
+     "level": 3
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:glow_berries",
+     "count": 32
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/plantationexotic",
+     "level": 1
+    }
+   ]
+  },
+  {
+   "id": "technology/gargamel",
+   "branch": "technology",
+   "parent": "technology/croprotation",
+   "name": "Gargamel",
+   "subtitle": "The Root of all Evil",
+   "icon": {
+    "item": "minecraft:crimson_fungus",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "plantation"
+     ],
+     "level": 3
+    },
+    {
+     "kind": "sum",
+     "buildings": [
+      "netherworker"
+     ],
+     "level": 3
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:crimson_fungus",
+     "count": 16
+    },
+    {
+     "item": "minecraft:warped_fungus",
+     "count": 16
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/plantationnether",
+     "level": 1
+    }
+   ]
+  },
+  {
+   "id": "technology/greenrevolution",
+   "branch": "technology",
+   "parent": "technology/biodegradable",
+   "name": "Green Revolution",
+   "subtitle": "I can feel it in the soil!",
+   "icon": {
+    "item": "minecraft:bone_meal",
+    "count": 1
+   },
+   "sort": 3,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "farmer"
+     ],
+     "level": 4
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:bone_meal",
+     "count": 32
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/greenrevolution",
+     "level": 1
+    }
+   ]
+  },
+  {
+   "id": "technology/bonemeal",
+   "branch": "technology",
+   "parent": "technology/biodegradable",
+   "name": "Bonemeal",
+   "subtitle": "And to think this stuff feeds our plants...",
+   "icon": {
+    "item": "minecraft:wheat_seeds",
+    "count": 1
+   },
+   "sort": 3,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "alternate",
+     "buildings": [
+      "farmer",
+      "composter"
+     ],
+     "level": 3
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:wheat_seeds",
+     "count": 64
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/farmingmultiplier",
+     "level": 1
+    }
+   ]
+  },
+  {
+   "id": "technology/dung",
+   "branch": "technology",
+   "parent": "technology/bonemeal",
+   "name": "Dung",
+   "subtitle": "Fresh or not, here it comes!",
+   "icon": {
+    "item": "minecraft:bone_meal",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "alternate",
+     "buildings": [
+      "farmer",
+      "composter"
+     ],
+     "level": 4
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:wheat_seeds",
+     "count": 128
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/farmingmultiplier",
+     "level": 2
+    }
+   ]
+  },
+  {
+   "id": "technology/compost",
+   "branch": "technology",
+   "parent": "technology/dung",
+   "name": "Compost",
+   "subtitle": "",
+   "icon": {
+    "item": "minecraft:bone",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "alternate",
+     "buildings": [
+      "farmer",
+      "composter"
+     ],
+     "level": 5
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:wheat_seeds",
+     "count": 256
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/farmingmultiplier",
+     "level": 3
+    }
+   ]
+  },
+  {
+   "id": "technology/fertilizer",
+   "branch": "technology",
+   "parent": "technology/compost",
+   "name": "Fertilizer",
+   "subtitle": "Ah, that's the stuff!",
+   "icon": {
+    "item": "minecraft:bone_block",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "smeltery"
+     ],
+     "level": 3
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:wheat_seeds",
+     "count": 512
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/farmingmultiplier",
+     "level": 4
+    }
+   ]
+  },
+  {
+   "id": "technology/magiccompost",
+   "branch": "technology",
+   "parent": "technology/fertilizer",
+   "name": "Magic Compost",
+   "subtitle": "",
+   "icon": {
+    "item": "minecraft:barrel",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:wheat_seeds",
+     "count": 2048
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/farmingmultiplier",
+     "level": 5
+    }
+   ]
+  },
+  {
+   "id": "technology/softshoes",
+   "branch": "technology",
+   "parent": null,
+   "name": "Soft Shoes",
+   "subtitle": "Tiptoe through the tulips.",
+   "icon": {
+    "item": "minecraft:leather_boots",
+    "count": 1
+   },
+   "sort": 2,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:white_wool",
+     "count": 16
+    },
+    {
+     "item": "minecraft:feather",
+     "count": 16
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/softshoesunlock",
+     "level": 1
+    }
+   ]
+  },
+  {
+   "id": "technology/morescrolls",
+   "branch": "technology",
+   "parent": null,
+   "name": "More Scrolls",
+   "subtitle": "",
+   "icon": {
+    "item": "minecraft:paper",
+    "count": 1
+   },
+   "sort": 3,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "enchanter"
+     ],
+     "level": 3
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:paper",
+     "count": 64
+    },
+    {
+     "item": "minecraft:enchanted_book",
+     "count": 1
+    },
+    {
+     "item": "minecraft:lapis_lazuli",
+     "count": 64
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/morescrollsunlock",
+     "level": 1
+    }
+   ]
+  },
+  {
+   "id": "technology/opennether",
+   "branch": "technology",
+   "parent": "technology/morescrolls",
+   "name": "Open the Nether",
+   "subtitle": "It's a dangerous job, but it must be done!",
+   "icon": {
+    "item": "foundry_settlements:hut_netherworker",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:gilded_blackstone",
+     "count": 3
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/blockhutnetherworker",
+     "level": 1
+    }
+   ]
+  },
+  {
+   "id": "technology/alchemist",
+   "branch": "technology",
+   "parent": "technology/opennether",
+   "name": "Magic Potions",
+   "subtitle": "These Romans are crazy",
+   "icon": {
+    "item": "foundry_settlements:hut_alchemist",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:nether_wart",
+     "count": 16
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/blockhutalchemist",
+     "level": 1
+    }
+   ]
+  },
+  {
+   "id": "technology/netherlog",
+   "branch": "technology",
+   "parent": "technology/opennether",
+   "name": "Gaze into the Pits",
+   "subtitle": "Always use proper lenses to avoid eye damage",
+   "icon": {
+    "item": "minecraft:ender_eye",
+    "count": 1
+   },
+   "sort": 4,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "netherworker"
+     ],
+     "level": 1
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:ender_eye",
+     "count": 16
+    },
+    {
+     "item": "minecraft:enchanted_book",
+     "count": 1
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/netherexpeditionlog",
+     "level": 1
+    }
+   ]
+  },
+  {
+   "id": "technology/oceanheart",
+   "branch": "technology",
+   "parent": "technology/alchemist",
+   "name": "Ocean's Heart",
+   "subtitle": "With great mystic power comes great mystic loot!",
+   "icon": {
+    "item": "minecraft:fishing_rod",
+    "count": 1
+   },
+   "sort": 4,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "fisherman"
+     ],
+     "level": 4
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:heart_of_the_sea",
+     "count": 1
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/fishingtreasure",
+     "level": 1
+    }
+   ]
+  },
+  {
+   "id": "technology/stonecake",
+   "branch": "technology",
+   "parent": null,
+   "name": "Stone Cake",
+   "subtitle": "Don't break a tooth!",
+   "icon": {
+    "item": "foundry_settlements:hut_stonemason",
+    "count": 1
+   },
+   "sort": 4,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "miner"
+     ],
+     "level": 3
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:chiseled_stone_bricks",
+     "count": 64
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/blockhutstonemason",
+     "level": 1
+    }
+   ]
+  },
+  {
+   "id": "technology/rockingroll",
+   "branch": "technology",
+   "parent": "technology/stonecake",
+   "name": "Rocking Roll",
+   "subtitle": "",
+   "icon": {
+    "item": "foundry_settlements:hut_crusher",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "stonemason"
+     ],
+     "level": 1
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:stone",
+     "count": 64
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/blockhutcrusher",
+     "level": 1
+    }
+   ]
+  },
+  {
+   "id": "technology/theflintstones",
+   "branch": "technology",
+   "parent": "technology/stonecake",
+   "name": "The Flintstones",
+   "subtitle": "Yabba Dabba Doo!",
+   "icon": {
+    "item": "foundry_settlements:hut_stonesmeltery",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "stonemason"
+     ],
+     "level": 1
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:brick",
+     "count": 64
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/blockhutstonesmeltery",
+     "level": 1
+    }
+   ]
+  },
+  {
+   "id": "technology/knowtheend",
+   "branch": "technology",
+   "parent": "technology/theflintstones",
+   "name": "Know the End",
+   "subtitle": "Unlock the secrets of the most mysterious dimension.",
+   "icon": {
+    "item": "minecraft:chorus_fruit",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "baker"
+     ],
+     "level": 3
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:chorus_fruit",
+     "count": 64
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/knowledgeoftheendunlock",
+     "level": 1
+    }
+   ]
+  },
+  {
+   "id": "technology/gildedhammer",
+   "branch": "technology",
+   "parent": "technology/rockingroll",
+   "name": "Gilded Hammer",
+   "subtitle": "When in doubt, cover in shiny stuff.",
+   "icon": {
+    "item": "minecraft:gold_block",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "crusher"
+     ],
+     "level": 3
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:gravel",
+     "count": 64
+    },
+    {
+     "item": "minecraft:sand",
+     "count": 64
+    },
+    {
+     "item": "minecraft:clay",
+     "count": 64
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/crushing11unlock",
+     "level": 1
+    }
+   ]
+  },
+  {
+   "id": "technology/depthknowledge",
+   "branch": "technology",
+   "parent": "technology/rockingroll",
+   "name": "Knowledge of the Depth",
+   "subtitle": "Gotta go deep for that one.",
+   "icon": {
+    "item": "minecraft:cobbled_deepslate",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "crusher"
+     ],
+     "level": 3
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:deepslate",
+     "count": 64
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/knowledgeofthedepthsunlock",
+     "level": 1
+    }
+   ]
+  },
+  {
+   "id": "technology/pavetheroad",
+   "branch": "technology",
+   "parent": "technology/rockingroll",
+   "name": "Pave the Road",
+   "subtitle": "Not something you want to get mixed up in.",
+   "icon": {
+    "item": "foundry_settlements:hut_concretemixer",
+    "count": 1
+   },
+   "sort": 2,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "crusher"
+     ],
+     "level": 1
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "tag": "#foundry_settlements:concrete",
+     "count": 32
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/blockhutconcretemixer",
+     "level": 1
+    }
+   ]
+  },
+  {
+   "id": "technology/woodwork",
+   "branch": "technology",
+   "parent": null,
+   "name": "Woodwork",
+   "subtitle": "Where oh where would a wood worker work if a wood worker would work wood?",
+   "icon": {
+    "item": "foundry_settlements:hut_sawmill",
+    "count": 1
+   },
+   "sort": 5,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "lumberjack"
+     ],
+     "level": 3
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "tag": "#minecraft:planks",
+     "count": 64
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/blockhutsawmill",
+     "level": 1
+    }
+   ]
+  },
+  {
+   "id": "technology/stringwork",
+   "branch": "technology",
+   "parent": "technology/woodwork",
+   "name": "Stringwork",
+   "subtitle": "",
+   "icon": {
+    "item": "foundry_settlements:hut_fletcher",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "sawmill"
+     ],
+     "level": 1
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:string",
+     "count": 16
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/blockhutfletcher",
+     "level": 1
+    }
+   ]
+  },
+  {
+   "id": "technology/hotboots",
+   "branch": "technology",
+   "parent": "technology/stringwork",
+   "name": "Hot Boots",
+   "subtitle": "Warmer on the outside.",
+   "icon": {
+    "item": "minecraft:campfire",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "fletcher"
+     ],
+     "level": 1
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:leather",
+     "count": 32
+    },
+    {
+     "item": "minecraft:iron_ingot",
+     "count": 16
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/minerfireresunlock",
+     "level": 1
+    }
+   ]
+  },
+  {
+   "id": "technology/sieving",
+   "branch": "technology",
+   "parent": "technology/woodwork",
+   "name": "Sieving",
+   "subtitle": "How did that get in there?",
+   "icon": {
+    "item": "foundry_settlements:hut_sifter",
+    "count": 1
+   },
+   "sort": 2,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "fisherman"
+     ],
+     "level": 3
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:string",
+     "count": 64
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/blockhutsifter",
+     "level": 1
+    }
+   ]
+  },
+  {
+   "id": "technology/space",
+   "branch": "technology",
+   "parent": "technology/sieving",
+   "name": "Space",
+   "subtitle": "Antidisinterdimensionalitarianism!",
+   "icon": {
+    "item": "minecraft:chest",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "miner"
+     ],
+     "level": 3
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:chest",
+     "count": 16
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/minimumstockmultiplier",
+     "level": 1
+    }
+   ]
+  },
+  {
+   "id": "technology/capacity",
+   "branch": "technology",
+   "parent": "technology/space",
+   "name": "Capacity",
+   "subtitle": "Don't ask how we fit it all.",
+   "icon": {
+    "item": "minecraft:chest_minecart",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "miner"
+     ],
+     "level": 4
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:chest",
+     "count": 32
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/minimumstockmultiplier",
+     "level": 2
+    }
+   ]
+  },
+  {
+   "id": "technology/fullstock",
+   "branch": "technology",
+   "parent": "technology/capacity",
+   "name": "Full Stock!",
+   "subtitle": "We might be able to squeeze in one more.",
+   "icon": {
+    "item": "minecraft:ender_chest",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "miner"
+     ],
+     "level": 5
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:chest",
+     "count": 64
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/minimumstockmultiplier",
+     "level": 3
+    }
+   ]
+  },
+  {
+   "id": "technology/memoryaid",
+   "branch": "technology",
+   "parent": "technology/woodwork",
+   "name": "Memory Aid",
+   "subtitle": "It's the thought that counts.",
+   "icon": {
+    "item": "minecraft:paper",
+    "count": 1
+   },
+   "sort": 3,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "sawmill"
+     ],
+     "level": 1
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:paper",
+     "count": 32
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/recipesmultiplier",
+     "level": 1
+    }
+   ]
+  },
+  {
+   "id": "technology/cheatsheet",
+   "branch": "technology",
+   "parent": "technology/memoryaid",
+   "name": "Cheat Sheet",
+   "subtitle": "So THAT's what I should be making!",
+   "icon": {
+    "item": "minecraft:book",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "sawmill"
+     ],
+     "level": 2
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:paper",
+     "count": 64
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/recipesmultiplier",
+     "level": 2
+    }
+   ]
+  },
+  {
+   "id": "technology/recipebook",
+   "branch": "technology",
+   "parent": "technology/cheatsheet",
+   "name": "Recipe Book",
+   "subtitle": "",
+   "icon": {
+    "item": "minecraft:enchanted_book",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "sawmill"
+     ],
+     "level": 3
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:paper",
+     "count": 128
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/recipesmultiplier",
+     "level": 3
+    }
+   ]
+  },
+  {
+   "id": "technology/rtm",
+   "branch": "technology",
+   "parent": "technology/recipebook",
+   "name": "RTM",
+   "subtitle": "I saw some information on this somewhere...",
+   "icon": {
+    "item": "minecraft:bookshelf",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "sawmill"
+     ],
+     "level": 4
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:paper",
+     "count": 256
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/recipesmultiplier",
+     "level": 4
+    }
+   ]
+  },
+  {
+   "id": "technology/rainman",
+   "branch": "technology",
+   "parent": "technology/rtm",
+   "name": "Rainman",
+   "subtitle": "Raindrops are falling on my head...",
+   "icon": {
+    "item": "minecraft:splash_potion",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:salmon_bucket",
+     "count": 27
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/workinginrainunlock",
+     "level": 1
+    }
+   ]
+  },
+  {
+   "id": "technology/warehousemaster",
+   "branch": "technology",
+   "parent": "technology/memoryaid",
+   "name": "Warehouse Master",
+   "subtitle": "So many items to choose from!",
+   "icon": {
+    "item": "minecraft:chest",
+    "count": 1
+   },
+   "sort": 2,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "warehouse"
+     ],
+     "level": 3
+    },
+    {
+     "kind": "alternate",
+     "buildings": [
+      "sawmill",
+      "stonemason"
+     ],
+     "level": 3
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:chest",
+     "count": 3
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/recipemodeunlock",
+     "level": 1
+    }
+   ]
+  },
+  {
+   "id": "civilian/moq",
+   "branch": "technology",
+   "parent": "technology/memoryaid",
+   "name": "Minimum Order Quantity",
+   "subtitle": "Work smarter, not harder.",
+   "icon": {
+    "item": "minecraft:writable_book",
+    "count": 1
+   },
+   "sort": 3,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "deliveryman"
+     ],
+     "level": 9
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:writable_book",
+     "count": 1
+    },
+    {
+     "item": "minecraft:book",
+     "count": 16
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/min_order",
+     "level": 1
+    }
+   ]
+  },
+  {
+   "id": "technology/buildermodes",
+   "branch": "technology",
+   "parent": "technology/memoryaid",
+   "name": "Builder Modes",
+   "subtitle": "Possibility Overload!",
+   "icon": {
+    "item": "foundry_settlements:hut_builder",
+    "count": 1
+   },
+   "sort": 4,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "builder"
+     ],
+     "level": 3
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:diamond_axe",
+     "count": 1
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/buildermodeunlock",
+     "level": 1
+    }
+   ]
+  },
+  {
+   "id": "technology/deeppockets",
+   "branch": "technology",
+   "parent": "technology/cheatsheet",
+   "name": "Deep Pockets",
+   "subtitle": "",
+   "icon": {
+    "item": "minecraft:pink_shulker_box",
+    "count": 1
+   },
+   "sort": 2,
+   "only_child": false,
+   "no_reset": true,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "library"
+     ],
+     "level": 4
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:emerald",
+     "count": 64
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/citizeninvslotsaddition",
+     "level": 1
+    }
+   ]
+  },
+  {
+   "id": "technology/loaded",
+   "branch": "technology",
+   "parent": "technology/deeppockets",
+   "name": "Loaded",
+   "subtitle": "",
+   "icon": {
+    "item": "minecraft:red_shulker_box",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": true,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "library"
+     ],
+     "level": 5
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:emerald",
+     "count": 128
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/citizeninvslotsaddition",
+     "level": 2
+    }
+   ]
+  },
+  {
+   "id": "technology/heavilyloaded",
+   "branch": "technology",
+   "parent": "technology/loaded",
+   "name": "Heavily Loaded",
+   "subtitle": "",
+   "icon": {
+    "item": "minecraft:blue_shulker_box",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": true,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:emerald",
+     "count": 256
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/citizeninvslotsaddition",
+     "level": 3
+    }
+   ]
+  },
+  {
+   "id": "technology/hot",
+   "branch": "technology",
+   "parent": null,
+   "name": "Hot!",
+   "subtitle": "",
+   "icon": {
+    "item": "foundry_settlements:hut_smeltery",
+    "count": 1
+   },
+   "sort": 6,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "miner"
+     ],
+     "level": 2
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:lava_bucket",
+     "count": 4
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/blockhutsmeltery",
+     "level": 1
+    }
+   ]
+  },
+  {
+   "id": "technology/isthisredstone",
+   "branch": "technology",
+   "parent": "technology/hot",
+   "name": "Is This Redstone?",
+   "subtitle": "",
+   "icon": {
+    "item": "minecraft:redstone",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:redstone",
+     "count": 128
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/blockbreakspeedmultiplier",
+     "level": 1
+    }
+   ]
+  },
+  {
+   "id": "technology/redstonepowered",
+   "branch": "technology",
+   "parent": "technology/isthisredstone",
+   "name": "Redstone Powered",
+   "subtitle": "Like magic, but SCIENCE!",
+   "icon": {
+    "item": "minecraft:redstone_torch",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:redstone",
+     "count": 256
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/blockbreakspeedmultiplier",
+     "level": 2
+    }
+   ]
+  },
+  {
+   "id": "technology/heavymachinery",
+   "branch": "technology",
+   "parent": "technology/redstonepowered",
+   "name": "Heavy Machinery",
+   "subtitle": "",
+   "icon": {
+    "item": "minecraft:redstone_block",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:redstone",
+     "count": 512
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/blockbreakspeedmultiplier",
+     "level": 3
+    }
+   ]
+  },
+  {
+   "id": "technology/whatisthisspeed",
+   "branch": "technology",
+   "parent": "technology/heavymachinery",
+   "name": "What Is This Speed?",
+   "subtitle": "We stopped trying to calculate it after a while.",
+   "icon": {
+    "item": "minecraft:comparator",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:redstone",
+     "count": 1024
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/blockbreakspeedmultiplier",
+     "level": 4
+    }
+   ]
+  },
+  {
+   "id": "technology/lightning",
+   "branch": "technology",
+   "parent": "technology/whatisthisspeed",
+   "name": "Lightning",
+   "subtitle": "BAM! And the block is gone!",
+   "icon": {
+    "item": "minecraft:repeater",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:redstone",
+     "count": 2048
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/blockbreakspeedmultiplier",
+     "level": 5
+    }
+   ]
+  },
+  {
+   "id": "technology/thoselungs",
+   "branch": "technology",
+   "parent": "technology/hot",
+   "name": "Those Lungs!",
+   "subtitle": "You'll definitely be needing those in some form.",
+   "icon": {
+    "item": "foundry_settlements:hut_glassblower",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "smeltery"
+     ],
+     "level": 3
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:glass",
+     "count": 64
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/blockhutglassblower",
+     "level": 1
+    }
+   ]
+  },
+  {
+   "id": "technology/hittingiron",
+   "branch": "technology",
+   "parent": null,
+   "name": "Hitting Iron!",
+   "subtitle": "We're still ironing out the details.",
+   "icon": {
+    "item": "foundry_settlements:hut_blacksmith",
+    "count": 1
+   },
+   "sort": 7,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "miner"
+     ],
+     "level": 3
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:anvil",
+     "count": 1
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/blockhutblacksmith",
+     "level": 1
+    }
+   ]
+  },
+  {
+   "id": "technology/assistanthammers",
+   "branch": "technology",
+   "parent": "technology/hittingiron",
+   "name": "Professional Assistant",
+   "subtitle": "",
+   "icon": {
+    "item": "minecraft:diamond_pickaxe",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "blacksmith"
+     ],
+     "level": 1
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:iron_block",
+     "count": 2
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/assistanthammerunlock",
+     "level": 1
+    }
+   ]
+  },
+  {
+   "id": "technology/strong",
+   "branch": "technology",
+   "parent": "technology/hittingiron",
+   "name": "Strong",
+   "subtitle": "",
+   "icon": {
+    "item": "minecraft:wooden_pickaxe",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "blacksmith"
+     ],
+     "level": 1
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:diamond",
+     "count": 8
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/tooldurabilitymultiplier",
+     "level": 1
+    }
+   ]
+  },
+  {
+   "id": "technology/hardened",
+   "branch": "technology",
+   "parent": "technology/strong",
+   "name": "Hardened",
+   "subtitle": "",
+   "icon": {
+    "item": "minecraft:stone_pickaxe",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "blacksmith"
+     ],
+     "level": 2
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:diamond",
+     "count": 16
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/tooldurabilitymultiplier",
+     "level": 2
+    }
+   ]
+  },
+  {
+   "id": "technology/reinforced",
+   "branch": "technology",
+   "parent": "technology/hardened",
+   "name": "Reinforced",
+   "subtitle": "",
+   "icon": {
+    "item": "minecraft:iron_pickaxe",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "blacksmith"
+     ],
+     "level": 3
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:diamond",
+     "count": 32
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/tooldurabilitymultiplier",
+     "level": 3
+    }
+   ]
+  },
+  {
+   "id": "technology/steelbracing",
+   "branch": "technology",
+   "parent": "technology/reinforced",
+   "name": "Steel Bracing",
+   "subtitle": "",
+   "icon": {
+    "item": "minecraft:golden_pickaxe",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "blacksmith"
+     ],
+     "level": 5
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:diamond",
+     "count": 64
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/tooldurabilitymultiplier",
+     "level": 4
+    }
+   ]
+  },
+  {
+   "id": "technology/diamondcoated",
+   "branch": "technology",
+   "parent": "technology/steelbracing",
+   "name": "Diamond Coated",
+   "subtitle": "",
+   "icon": {
+    "item": "minecraft:diamond_pickaxe",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:diamond",
+     "count": 128
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/tooldurabilitymultiplier",
+     "level": 5
+    }
+   ]
+  },
+  {
+   "id": "technology/ability",
+   "branch": "technology",
+   "parent": "technology/hittingiron",
+   "name": "Ability",
+   "subtitle": "",
+   "icon": {
+    "item": "minecraft:glowstone_dust",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "miner"
+     ],
+     "level": 1
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:iron_ingot",
+     "count": 64
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/blockplacespeedmultiplier",
+     "level": 1
+    }
+   ]
+  },
+  {
+   "id": "technology/skills",
+   "branch": "technology",
+   "parent": "technology/ability",
+   "name": "Skills",
+   "subtitle": "Everything in its place.",
+   "icon": {
+    "item": "minecraft:glowstone",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "miner"
+     ],
+     "level": 2
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:iron_ingot",
+     "count": 128
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/blockplacespeedmultiplier",
+     "level": 2
+    }
+   ]
+  },
+  {
+   "id": "technology/tools",
+   "branch": "technology",
+   "parent": "technology/skills",
+   "name": "Tools",
+   "subtitle": "Like breaking stuff, but in reverse!",
+   "icon": {
+    "item": "minecraft:redstone_lamp",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "blacksmith"
+     ],
+     "level": 4
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:iron_ingot",
+     "count": 256
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/blockplacespeedmultiplier",
+     "level": 3
+    }
+   ]
+  },
+  {
+   "id": "technology/seemsautomatic",
+   "branch": "technology",
+   "parent": "technology/tools",
+   "name": "Seems Automatic",
+   "subtitle": "It all happened so fast...",
+   "icon": {
+    "item": "minecraft:blaze_powder",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "blacksmith"
+     ],
+     "level": 5
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:iron_ingot",
+     "count": 512
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/blockplacespeedmultiplier",
+     "level": 4
+    }
+   ]
+  },
+  {
+   "id": "technology/madness",
+   "branch": "technology",
+   "parent": "technology/seemsautomatic",
+   "name": "Madness!",
+   "subtitle": "",
+   "icon": {
+    "item": "minecraft:spectral_arrow",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:iron_ingot",
+     "count": 1024
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/blockplacespeedmultiplier",
+     "level": 5
+    }
+   ]
+  },
+  {
+   "id": "technology/veinminer",
+   "branch": "technology",
+   "parent": "technology/hittingiron",
+   "name": "Veinminer",
+   "subtitle": "",
+   "icon": {
+    "item": "minecraft:iron_block",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "miner"
+     ],
+     "level": 1
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "tag": "#minecraft:iron_ores",
+     "count": 32
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/moreoresmultiplier",
+     "level": 1
+    }
+   ]
+  },
+  {
+   "id": "technology/goodveins",
+   "branch": "technology",
+   "parent": "technology/veinminer",
+   "name": "Good Veins",
+   "subtitle": "",
+   "icon": {
+    "item": "minecraft:coal_block",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "miner"
+     ],
+     "level": 2
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "tag": "#minecraft:iron_ores",
+     "count": 64
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/moreoresmultiplier",
+     "level": 2
+    }
+   ]
+  },
+  {
+   "id": "technology/richveins",
+   "branch": "technology",
+   "parent": "technology/goodveins",
+   "name": "Rich Veins",
+   "subtitle": "",
+   "icon": {
+    "item": "minecraft:gold_block",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "miner"
+     ],
+     "level": 4
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "tag": "#minecraft:gold_ores",
+     "count": 32
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/moreoresmultiplier",
+     "level": 3
+    }
+   ]
+  },
+  {
+   "id": "technology/amazingveins",
+   "branch": "technology",
+   "parent": "technology/richveins",
+   "name": "Amazing Veins",
+   "subtitle": "",
+   "icon": {
+    "item": "minecraft:lapis_block",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "miner"
+     ],
+     "level": 5
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "tag": "#minecraft:gold_ores",
+     "count": 64
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/moreoresmultiplier",
+     "level": 4
+    }
+   ]
+  },
+  {
+   "id": "technology/motherlode",
+   "branch": "technology",
+   "parent": "technology/amazingveins",
+   "name": "Motherlode",
+   "subtitle": "",
+   "icon": {
+    "item": "minecraft:diamond_block",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [],
+   "research_reqs": [],
+   "costs": [
+    {
+     "tag": "#minecraft:diamond_ores",
+     "count": 64
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/moreoresmultiplier",
+     "level": 5
+    }
+   ]
+  },
+  {
+   "id": "technology/whatyaneed",
+   "branch": "technology",
+   "parent": "technology/hittingiron",
+   "name": "What ya Need?",
+   "subtitle": "It's not a rhetorical question...",
+   "icon": {
+    "item": "foundry_settlements:hut_mechanic",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [
+    {
+     "kind": "sum",
+     "buildings": [
+      "blacksmith"
+     ],
+     "level": 3
+    }
+   ],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:redstone",
+     "count": 64
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/blockhutmechanic",
+     "level": 1
+    }
+   ]
+  },
+  {
+   "id": "technology/enhanced_gates1",
+   "branch": "technology",
+   "parent": "technology/whatyaneed",
+   "name": "Enhanced Gates I",
+   "subtitle": "",
+   "icon": {
+    "item": "minecraft:oak_fence_gate",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:oak_fence_gate",
+     "count": 64
+    },
+    {
+     "item": "minecraft:enchanted_book",
+     "count": 2
+    },
+    {
+     "item": "minecraft:iron_block",
+     "count": 5
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/enhancesgatedurabilityaddition",
+     "level": 1
+    }
+   ]
+  },
+  {
+   "id": "technology/enhanced_gates2",
+   "branch": "technology",
+   "parent": "technology/enhanced_gates1",
+   "name": "Enhanced Gates II",
+   "subtitle": "",
+   "icon": {
+    "item": "minecraft:iron_bars",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": false,
+   "instant": false,
+   "hidden": false,
+   "building_reqs": [],
+   "research_reqs": [],
+   "costs": [
+    {
+     "item": "minecraft:iron_bars",
+     "count": 64
+    },
+    {
+     "item": "minecraft:enchanted_book",
+     "count": 2
+    },
+    {
+     "item": "minecraft:obsidian",
+     "count": 32
+    }
+   ],
+   "effects": [
+    {
+     "id": "minecolonies:effects/enhancesgatedurabilityaddition",
+     "level": 2
+    }
+   ]
+  },
+  {
+   "id": "unlockable/stringmesh",
+   "branch": "unlockable",
+   "parent": null,
+   "name": "String Mesh",
+   "subtitle": "",
+   "icon": {
+    "item": "minecraft:string",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": true,
+   "instant": true,
+   "hidden": true,
+   "building_reqs": [
+    {
+     "kind": "single",
+     "buildings": [
+      "sifter"
+     ],
+     "level": 1
+    }
+   ],
+   "research_reqs": [],
+   "costs": [],
+   "effects": [
+    {
+     "id": "minecolonies:effects/sifterstringunlock",
+     "level": 1
+    }
+   ]
+  },
+  {
+   "id": "unlockable/flintmesh",
+   "branch": "unlockable",
+   "parent": "unlockable/stringmesh",
+   "name": "Flint Mesh",
+   "subtitle": "",
+   "icon": {
+    "item": "minecraft:string",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": true,
+   "instant": true,
+   "hidden": true,
+   "building_reqs": [
+    {
+     "kind": "single",
+     "buildings": [
+      "sifter"
+     ],
+     "level": 3
+    }
+   ],
+   "research_reqs": [],
+   "costs": [],
+   "effects": [
+    {
+     "id": "minecolonies:effects/sifterflintunlock",
+     "level": 1
+    }
+   ]
+  },
+  {
+   "id": "unlockable/ironmesh",
+   "branch": "unlockable",
+   "parent": "unlockable/flintmesh",
+   "name": "Iron Mesh",
+   "subtitle": "",
+   "icon": {
+    "item": "minecraft:string",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": true,
+   "instant": true,
+   "hidden": true,
+   "building_reqs": [
+    {
+     "kind": "single",
+     "buildings": [
+      "sifter"
+     ],
+     "level": 4
+    }
+   ],
+   "research_reqs": [],
+   "costs": [],
+   "effects": [
+    {
+     "id": "minecolonies:effects/sifterironunlock",
+     "level": 1
+    }
+   ]
+  },
+  {
+   "id": "unlockable/diamondmesh",
+   "branch": "unlockable",
+   "parent": "unlockable/ironmesh",
+   "name": "Diamond Mesh",
+   "subtitle": "",
+   "icon": {
+    "item": "minecraft:string",
+    "count": 1
+   },
+   "sort": 1,
+   "only_child": false,
+   "no_reset": false,
+   "autostart": true,
+   "instant": true,
+   "hidden": true,
+   "building_reqs": [
+    {
+     "kind": "single",
+     "buildings": [
+      "sifter"
+     ],
+     "level": 5
+    }
+   ],
+   "research_reqs": [],
+   "costs": [],
+   "effects": [
+    {
+     "id": "minecolonies:effects/sifterdiamondunlock",
+     "level": 1
+    }
+   ]
+  }
+ ]
+}

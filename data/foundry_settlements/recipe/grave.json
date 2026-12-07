@@ -1,0 +1,16 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "decorations",
+  "pattern": [
+    " S ",
+    "DDD"
+  ],
+  "key": {
+    "S": "minecraft:stick",
+    "D": "minecraft:dirt"
+  },
+  "result": {
+    "id": "foundry_settlements:grave",
+    "count": 1
+  }
+}

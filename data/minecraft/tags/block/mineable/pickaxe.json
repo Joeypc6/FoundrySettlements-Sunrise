@@ -1,0 +1,13 @@
+{
+  "replace": false,
+  "values": [
+    "foundry_settlements:hoopstone_ring",
+    "foundry_settlements:horseshoe_pin",
+    "foundry_settlements:sculpture_small",
+    "foundry_settlements:sculpture_large",
+    "foundry_settlements:sculpture_grand",
+    "foundry_settlements:fireplace",
+    "foundry_settlements:named_grave",
+    "foundry_settlements:fabrication_bench"
+  ]
+}

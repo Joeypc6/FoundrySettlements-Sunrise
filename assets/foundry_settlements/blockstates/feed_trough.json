@@ -1,0 +1,19 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "foundry_settlements:block/feed_trough"
+    },
+    "facing=east": {
+      "model": "foundry_settlements:block/feed_trough",
+      "y": 90
+    },
+    "facing=south": {
+      "model": "foundry_settlements:block/feed_trough",
+      "y": 180
+    },
+    "facing=west": {
+      "model": "foundry_settlements:block/feed_trough",
+      "y": 270
+    }
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "parent": "minecraft:block/cube_bottom_top",
+  "textures": {
+    "top": "foundry_settlements:block/ice_box_frost",
+    "side": "foundry_settlements:block/ice_box_wood",
+    "bottom": "foundry_settlements:block/ice_box_metal",
+    "particle": "foundry_settlements:block/ice_box_wood"
+  }
+}

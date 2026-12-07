@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "XTX",
+    "CBC",
+    "XXX"
+  ],
+  "key": {
+    "B": "minecraft:iron_ingot",
+    "C": "minecraft:cobblestone",
+    "T": "minecraft:gold_ingot",
+    "X": "#minecraft:planks"
+  },
+  "result": {
+    "id": "foundry_settlements:hut_crusher",
+    "count": 1
+  }
+}

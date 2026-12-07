@@ -1,0 +1,4033 @@
+{
+  "font_px": 6.0,
+  "windows": [
+    {
+      "cmds": [
+        {
+          "dst": [
+            92.0,
+            0.0,
+            374.0,
+            243.0
+          ],
+          "op": "sprite",
+          "tex": "townhall_book"
+        },
+        {
+          "dst": [
+            0.0,
+            73.0,
+            104.0,
+            14.0
+          ],
+          "op": "sprite",
+          "tex": "bookmark_medium_ribbon_01"
+        },
+        {
+          "argb": 4294967295,
+          "at": [
+            8.0,
+            76.0
+          ],
+          "op": "text",
+          "shadow": true,
+          "text": "Overview"
+        },
+        {
+          "dst": [
+            73.0,
+            73.0,
+            31.0,
+            14.0
+          ],
+          "op": "sprite",
+          "tex": "bookmark_short_ribbon_01"
+        },
+        {
+          "dst": [
+            79.0,
+            71.0,
+            17.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "red_wax_home"
+        },
+        {
+          "dst": [
+            73.0,
+            97.0,
+            31.0,
+            14.0
+          ],
+          "op": "sprite",
+          "tex": "bookmark_short_ribbon_04"
+        },
+        {
+          "dst": [
+            79.0,
+            95.0,
+            17.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "red_wax_citizens"
+        },
+        {
+          "dst": [
+            73.0,
+            121.0,
+            31.0,
+            14.0
+          ],
+          "op": "sprite",
+          "tex": "bookmark_short_ribbon_03"
+        },
+        {
+          "dst": [
+            79.0,
+            119.0,
+            17.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "red_wax_permissions"
+        },
+        {
+          "dst": [
+            73.0,
+            145.0,
+            31.0,
+            14.0
+          ],
+          "op": "sprite",
+          "tex": "bookmark_short_ribbon_02"
+        },
+        {
+          "dst": [
+            79.0,
+            143.0,
+            17.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "red_wax_work_orders"
+        },
+        {
+          "dst": [
+            73.0,
+            169.0,
+            31.0,
+            14.0
+          ],
+          "op": "sprite",
+          "tex": "bookmark_short_ribbon_05"
+        },
+        {
+          "dst": [
+            79.0,
+            167.0,
+            17.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "red_wax_information"
+        },
+        {
+          "dst": [
+            73.0,
+            193.0,
+            31.0,
+            14.0
+          ],
+          "op": "sprite",
+          "tex": "bookmark_short_ribbon_06"
+        },
+        {
+          "dst": [
+            79.0,
+            191.0,
+            17.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "red_wax_actions"
+        },
+        {
+          "argb": 4285405979,
+          "at": [
+            167.0,
+            26.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Ironhold"
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            117.0,
+            52.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Colonists"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            235.0,
+            52.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "7 / 8"
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            117.0,
+            70.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Happiness"
+        },
+        {
+          "dst": [
+            221.0,
+            68.0,
+            11.0,
+            11.0
+          ],
+          "op": "sprite",
+          "tex": "happy_icon"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            235.0,
+            70.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "happy"
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            117.0,
+            88.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Food"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            193.0,
+            88.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "72% / 3 days"
+        },
+        {
+          "argb": 4282068762,
+          "op": "fill",
+          "rect": [
+            117.0,
+            97.0,
+            148.0,
+            5.0
+          ]
+        },
+        {
+          "argb": 4293516734,
+          "op": "fill",
+          "rect": [
+            118.0,
+            98.0,
+            146.0,
+            3.0
+          ]
+        },
+        {
+          "argb": 4281232174,
+          "op": "fill",
+          "rect": [
+            118.0,
+            98.0,
+            105.0,
+            3.0
+          ]
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            117.0,
+            106.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Beds"
+        },
+        {
+          "argb": 4288355356,
+          "at": [
+            235.0,
+            106.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "6 / 7"
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            117.0,
+            124.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Research"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            211.0,
+            124.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "2 running"
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            117.0,
+            138.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Researching:"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            241.0,
+            138.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": " 40%"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            199.0,
+            138.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Masonry"
+        },
+        {
+          "argb": 4282068762,
+          "op": "fill",
+          "rect": [
+            117.0,
+            149.0,
+            148.0,
+            9.0
+          ]
+        },
+        {
+          "argb": 4293516734,
+          "op": "fill",
+          "rect": [
+            118.0,
+            150.0,
+            146.0,
+            7.0
+          ]
+        },
+        {
+          "argb": 4282019493,
+          "op": "fill",
+          "rect": [
+            118.0,
+            150.0,
+            58.0,
+            7.0
+          ]
+        },
+        {
+          "argb": 4288355356,
+          "at": [
+            117.0,
+            164.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Spoiled: 3"
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            117.0,
+            190.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Defence"
+        },
+        {
+          "argb": 4288355356,
+          "at": [
+            169.0,
+            190.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "2 guards, 1 h..."
+        },
+        {
+          "argb": 4285405979,
+          "at": [
+            337.0,
+            26.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "More pages"
+        },
+        {
+          "dst": [
+            303.0,
+            52.0,
+            129.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_medium_large"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            349.5,
+            55.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Orders"
+        },
+        {
+          "dst": [
+            303.0,
+            71.0,
+            129.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_medium_large"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            343.5,
+            74.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Research"
+        },
+        {
+          "dst": [
+            303.0,
+            90.0,
+            129.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_medium_large"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            343.5,
+            93.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Requests"
+        },
+        {
+          "dst": [
+            303.0,
+            109.0,
+            129.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_medium_large"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            349.5,
+            112.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Prison"
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            303.0,
+            128.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Recent events"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            303.0,
+            139.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Day 12: 1 hostiles..."
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            303.0,
+            149.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Day 12: Bo joined"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            303.0,
+            159.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Day 11: Built buil..."
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            303.0,
+            169.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Day 9: Alda died"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            303.0,
+            179.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Day 8: 3 raiders came"
+        },
+        {
+          "dst": [
+            303.0,
+            190.0,
+            129.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_medium_large"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            352.5,
+            193.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Close"
+        }
+      ],
+      "name": "town_hall_overview",
+      "pointer": [
+        0.0,
+        0.0
+      ],
+      "size": [
+        468.0,
+        243.0
+      ]
+    },
+    {
+      "cmds": [
+        {
+          "dst": [
+            92.0,
+            0.0,
+            374.0,
+            243.0
+          ],
+          "op": "sprite",
+          "tex": "townhall_book"
+        },
+        {
+          "dst": [
+            0.0,
+            73.0,
+            104.0,
+            14.0
+          ],
+          "op": "sprite",
+          "tex": "bookmark_medium_ribbon_01"
+        },
+        {
+          "argb": 4294967295,
+          "at": [
+            8.0,
+            76.0
+          ],
+          "op": "text",
+          "shadow": true,
+          "text": "Overview"
+        },
+        {
+          "dst": [
+            73.0,
+            73.0,
+            31.0,
+            14.0
+          ],
+          "op": "sprite",
+          "tex": "bookmark_short_ribbon_01"
+        },
+        {
+          "dst": [
+            79.0,
+            71.0,
+            17.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "red_wax_home"
+        },
+        {
+          "dst": [
+            73.0,
+            97.0,
+            31.0,
+            14.0
+          ],
+          "op": "sprite",
+          "tex": "bookmark_short_ribbon_04"
+        },
+        {
+          "dst": [
+            79.0,
+            95.0,
+            17.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "red_wax_citizens"
+        },
+        {
+          "dst": [
+            73.0,
+            121.0,
+            31.0,
+            14.0
+          ],
+          "op": "sprite",
+          "tex": "bookmark_short_ribbon_03"
+        },
+        {
+          "dst": [
+            79.0,
+            119.0,
+            17.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "red_wax_permissions"
+        },
+        {
+          "dst": [
+            73.0,
+            145.0,
+            31.0,
+            14.0
+          ],
+          "op": "sprite",
+          "tex": "bookmark_short_ribbon_02"
+        },
+        {
+          "dst": [
+            79.0,
+            143.0,
+            17.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "red_wax_work_orders"
+        },
+        {
+          "dst": [
+            73.0,
+            169.0,
+            31.0,
+            14.0
+          ],
+          "op": "sprite",
+          "tex": "bookmark_short_ribbon_05"
+        },
+        {
+          "dst": [
+            79.0,
+            167.0,
+            17.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "red_wax_information"
+        },
+        {
+          "dst": [
+            73.0,
+            193.0,
+            31.0,
+            14.0
+          ],
+          "op": "sprite",
+          "tex": "bookmark_short_ribbon_06"
+        },
+        {
+          "dst": [
+            79.0,
+            191.0,
+            17.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "red_wax_actions"
+        },
+        {
+          "argb": 4285405979,
+          "at": [
+            167.0,
+            26.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Ironhold"
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            117.0,
+            52.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Colonists"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            235.0,
+            52.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "7 / 8"
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            117.0,
+            70.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Happiness"
+        },
+        {
+          "dst": [
+            221.0,
+            68.0,
+            11.0,
+            11.0
+          ],
+          "op": "sprite",
+          "tex": "happy_icon"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            235.0,
+            70.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "happy"
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            117.0,
+            88.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Food"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            193.0,
+            88.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "72% / 3 days"
+        },
+        {
+          "argb": 4282068762,
+          "op": "fill",
+          "rect": [
+            117.0,
+            97.0,
+            148.0,
+            5.0
+          ]
+        },
+        {
+          "argb": 4293516734,
+          "op": "fill",
+          "rect": [
+            118.0,
+            98.0,
+            146.0,
+            3.0
+          ]
+        },
+        {
+          "argb": 4281232174,
+          "op": "fill",
+          "rect": [
+            118.0,
+            98.0,
+            105.0,
+            3.0
+          ]
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            117.0,
+            106.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Beds"
+        },
+        {
+          "argb": 4288355356,
+          "at": [
+            235.0,
+            106.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "6 / 7"
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            117.0,
+            124.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Research"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            211.0,
+            124.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "2 running"
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            117.0,
+            138.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Researching:"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            241.0,
+            138.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": " 40%"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            199.0,
+            138.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Masonry"
+        },
+        {
+          "argb": 4282068762,
+          "op": "fill",
+          "rect": [
+            117.0,
+            149.0,
+            148.0,
+            9.0
+          ]
+        },
+        {
+          "argb": 4293516734,
+          "op": "fill",
+          "rect": [
+            118.0,
+            150.0,
+            146.0,
+            7.0
+          ]
+        },
+        {
+          "argb": 4282019493,
+          "op": "fill",
+          "rect": [
+            118.0,
+            150.0,
+            58.0,
+            7.0
+          ]
+        },
+        {
+          "argb": 4288355356,
+          "at": [
+            117.0,
+            164.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Spoiled: 3"
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            117.0,
+            190.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Defence"
+        },
+        {
+          "argb": 4288355356,
+          "at": [
+            169.0,
+            190.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "2 guards, 1 h..."
+        },
+        {
+          "argb": 4285405979,
+          "at": [
+            337.0,
+            26.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "More pages"
+        },
+        {
+          "dst": [
+            303.0,
+            52.0,
+            129.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_medium_large"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            349.5,
+            55.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Orders"
+        },
+        {
+          "dst": [
+            303.0,
+            71.0,
+            129.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_medium_large"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            343.5,
+            74.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Research"
+        },
+        {
+          "dst": [
+            303.0,
+            90.0,
+            129.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_medium_large"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            343.5,
+            93.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Requests"
+        },
+        {
+          "dst": [
+            303.0,
+            109.0,
+            129.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_medium_large"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            349.5,
+            112.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Prison"
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            303.0,
+            128.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Recent events"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            303.0,
+            139.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Day 12: 1 hostiles..."
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            303.0,
+            149.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Day 12: Bo joined"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            303.0,
+            159.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Day 11: Built buil..."
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            303.0,
+            169.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Day 9: Alda died"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            303.0,
+            179.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Day 8: 3 raiders came"
+        },
+        {
+          "dst": [
+            303.0,
+            190.0,
+            129.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_medium_large"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            352.5,
+            193.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Close"
+        },
+        {
+          "lines": [
+            "Food in stock: 23 (meal target 32)",
+            "Lasts the colonists about 3 days",
+            "Colonists are 81% fed"
+          ],
+          "op": "tooltip"
+        }
+      ],
+      "name": "town_hall_overview_food",
+      "pointer": [
+        160.0,
+        94.0
+      ],
+      "size": [
+        468.0,
+        243.0
+      ]
+    },
+    {
+      "cmds": [
+        {
+          "dst": [
+            92.0,
+            0.0,
+            374.0,
+            243.0
+          ],
+          "op": "sprite",
+          "tex": "townhall_book"
+        },
+        {
+          "dst": [
+            73.0,
+            73.0,
+            31.0,
+            14.0
+          ],
+          "op": "sprite",
+          "tex": "bookmark_short_ribbon_01"
+        },
+        {
+          "dst": [
+            79.0,
+            71.0,
+            17.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "red_wax_home"
+        },
+        {
+          "dst": [
+            0.0,
+            97.0,
+            104.0,
+            14.0
+          ],
+          "op": "sprite",
+          "tex": "bookmark_medium_ribbon_04"
+        },
+        {
+          "argb": 4294967295,
+          "at": [
+            8.0,
+            100.0
+          ],
+          "op": "text",
+          "shadow": true,
+          "text": "Citizens"
+        },
+        {
+          "dst": [
+            73.0,
+            97.0,
+            31.0,
+            14.0
+          ],
+          "op": "sprite",
+          "tex": "bookmark_short_ribbon_04"
+        },
+        {
+          "dst": [
+            79.0,
+            95.0,
+            17.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "red_wax_citizens"
+        },
+        {
+          "dst": [
+            73.0,
+            121.0,
+            31.0,
+            14.0
+          ],
+          "op": "sprite",
+          "tex": "bookmark_short_ribbon_03"
+        },
+        {
+          "dst": [
+            79.0,
+            119.0,
+            17.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "red_wax_permissions"
+        },
+        {
+          "dst": [
+            73.0,
+            145.0,
+            31.0,
+            14.0
+          ],
+          "op": "sprite",
+          "tex": "bookmark_short_ribbon_02"
+        },
+        {
+          "dst": [
+            79.0,
+            143.0,
+            17.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "red_wax_work_orders"
+        },
+        {
+          "dst": [
+            73.0,
+            169.0,
+            31.0,
+            14.0
+          ],
+          "op": "sprite",
+          "tex": "bookmark_short_ribbon_05"
+        },
+        {
+          "dst": [
+            79.0,
+            167.0,
+            17.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "red_wax_information"
+        },
+        {
+          "dst": [
+            73.0,
+            193.0,
+            31.0,
+            14.0
+          ],
+          "op": "sprite",
+          "tex": "bookmark_short_ribbon_06"
+        },
+        {
+          "dst": [
+            79.0,
+            191.0,
+            17.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "red_wax_actions"
+        },
+        {
+          "argb": 4285405979,
+          "at": [
+            152.0,
+            26.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Citizens (20)"
+        },
+        {
+          "dst": [
+            293.0,
+            50.0,
+            129.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_medium_large"
+        },
+        {
+          "dst": [
+            297.0,
+            53.0,
+            11.0,
+            11.0
+          ],
+          "op": "sprite",
+          "tex": "happy_icon"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            311.0,
+            55.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Dunmore..."
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            382.0,
+            55.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Bui..."
+        },
+        {
+          "dst": [
+            293.0,
+            67.0,
+            129.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_medium_large"
+        },
+        {
+          "dst": [
+            297.0,
+            70.0,
+            11.0,
+            11.0
+          ],
+          "op": "sprite",
+          "tex": "happy_icon"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            311.0,
+            72.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Eadwyn t..."
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            382.0,
+            72.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Farmer"
+        },
+        {
+          "dst": [
+            293.0,
+            84.0,
+            129.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_medium_large"
+        },
+        {
+          "dst": [
+            297.0,
+            87.0,
+            11.0,
+            11.0
+          ],
+          "op": "sprite",
+          "tex": "unhappy_icon"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            311.0,
+            89.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Fenwick t..."
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            388.0,
+            89.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Miner"
+        },
+        {
+          "dst": [
+            293.0,
+            101.0,
+            129.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_medium_large"
+        },
+        {
+          "argb": 822083583,
+          "op": "fill",
+          "rect": [
+            293.0,
+            101.0,
+            129.0,
+            17.0
+          ]
+        },
+        {
+          "dst": [
+            297.0,
+            104.0,
+            11.0,
+            11.0
+          ],
+          "op": "sprite",
+          "tex": "unsatisfied_icon"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            311.0,
+            106.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Gwyneth..."
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            382.0,
+            106.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Bui..."
+        },
+        {
+          "dst": [
+            293.0,
+            118.0,
+            129.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_medium_large"
+        },
+        {
+          "dst": [
+            297.0,
+            121.0,
+            11.0,
+            11.0
+          ],
+          "op": "sprite",
+          "tex": "satisfied_icon"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            311.0,
+            123.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Halvard..."
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            382.0,
+            123.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Farmer"
+        },
+        {
+          "dst": [
+            293.0,
+            135.0,
+            129.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_medium_large"
+        },
+        {
+          "dst": [
+            297.0,
+            138.0,
+            11.0,
+            11.0
+          ],
+          "op": "sprite",
+          "tex": "happy_icon"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            311.0,
+            140.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Isolde the 8"
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            388.0,
+            140.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Miner"
+        },
+        {
+          "dst": [
+            293.0,
+            152.0,
+            129.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_medium_large"
+        },
+        {
+          "dst": [
+            297.0,
+            155.0,
+            11.0,
+            11.0
+          ],
+          "op": "sprite",
+          "tex": "happy_icon"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            311.0,
+            157.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Jorund t..."
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            382.0,
+            157.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Bui..."
+        },
+        {
+          "dst": [
+            293.0,
+            169.0,
+            129.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_medium_large"
+        },
+        {
+          "dst": [
+            297.0,
+            172.0,
+            11.0,
+            11.0
+          ],
+          "op": "sprite",
+          "tex": "unhappy_icon"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            311.0,
+            174.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Katla th..."
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            382.0,
+            174.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Farmer"
+        },
+        {
+          "dst": [
+            426.0,
+            50.0,
+            14.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_mini"
+        },
+        {
+          "argb": 4279964681,
+          "op": "fill",
+          "rect": [
+            432.5,
+            54.5,
+            1.0,
+            2.0
+          ]
+        },
+        {
+          "argb": 4279964681,
+          "op": "fill",
+          "rect": [
+            431.5,
+            56.5,
+            3.0,
+            2.0
+          ]
+        },
+        {
+          "argb": 4279964681,
+          "op": "fill",
+          "rect": [
+            430.5,
+            58.5,
+            5.0,
+            2.0
+          ]
+        },
+        {
+          "dst": [
+            426.0,
+            171.0,
+            14.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_mini"
+        },
+        {
+          "argb": 4279964681,
+          "op": "fill",
+          "rect": [
+            430.5,
+            175.5,
+            5.0,
+            2.0
+          ]
+        },
+        {
+          "argb": 4279964681,
+          "op": "fill",
+          "rect": [
+            431.5,
+            177.5,
+            3.0,
+            2.0
+          ]
+        },
+        {
+          "argb": 4279964681,
+          "op": "fill",
+          "rect": [
+            432.5,
+            179.5,
+            1.0,
+            2.0
+          ]
+        },
+        {
+          "argb": 1073741824,
+          "op": "fill",
+          "rect": [
+            430.0,
+            67.0,
+            6.0,
+            102.0
+          ]
+        },
+        {
+          "argb": 4285405979,
+          "op": "fill",
+          "rect": [
+            430.0,
+            82.30000305175781,
+            6.0,
+            40.79999923706055
+          ]
+        },
+        {
+          "argb": 4285405979,
+          "at": [
+            117.0,
+            52.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Gwyneth the 6"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            117.0,
+            68.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Job: Builder"
+        },
+        {
+          "dst": [
+            117.0,
+            80.0,
+            11.0,
+            11.0
+          ],
+          "op": "sprite",
+          "tex": "unsatisfied_icon"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            132.0,
+            82.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "unhappy"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            117.0,
+            96.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Health: 14 / 20"
+        },
+        {
+          "argb": 4282068762,
+          "op": "fill",
+          "rect": [
+            117.0,
+            107.0,
+            148.0,
+            7.0
+          ]
+        },
+        {
+          "argb": 4293516734,
+          "op": "fill",
+          "rect": [
+            118.0,
+            108.0,
+            146.0,
+            5.0
+          ]
+        },
+        {
+          "argb": 4281232174,
+          "op": "fill",
+          "rect": [
+            118.0,
+            108.0,
+            102.0,
+            5.0
+          ]
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            117.0,
+            120.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Food: 48 of 100"
+        },
+        {
+          "argb": 4282068762,
+          "op": "fill",
+          "rect": [
+            117.0,
+            131.0,
+            148.0,
+            7.0
+          ]
+        },
+        {
+          "argb": 4293516734,
+          "op": "fill",
+          "rect": [
+            118.0,
+            132.0,
+            146.0,
+            5.0
+          ]
+        },
+        {
+          "argb": 4281232174,
+          "op": "fill",
+          "rect": [
+            118.0,
+            132.0,
+            70.0,
+            5.0
+          ]
+        },
+        {
+          "lines": [
+            "Gwyneth the 6 - Builder"
+          ],
+          "op": "tooltip"
+        }
+      ],
+      "name": "town_hall_citizens",
+      "pointer": [
+        317.0,
+        112.0
+      ],
+      "size": [
+        468.0,
+        243.0
+      ]
+    },
+    {
+      "cmds": [
+        {
+          "dst": [
+            92.0,
+            0.0,
+            374.0,
+            243.0
+          ],
+          "op": "sprite",
+          "tex": "townhall_book"
+        },
+        {
+          "dst": [
+            73.0,
+            73.0,
+            31.0,
+            14.0
+          ],
+          "op": "sprite",
+          "tex": "bookmark_short_ribbon_01"
+        },
+        {
+          "dst": [
+            79.0,
+            71.0,
+            17.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "red_wax_home"
+        },
+        {
+          "dst": [
+            73.0,
+            97.0,
+            31.0,
+            14.0
+          ],
+          "op": "sprite",
+          "tex": "bookmark_short_ribbon_04"
+        },
+        {
+          "dst": [
+            79.0,
+            95.0,
+            17.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "red_wax_citizens"
+        },
+        {
+          "dst": [
+            0.0,
+            121.0,
+            104.0,
+            14.0
+          ],
+          "op": "sprite",
+          "tex": "bookmark_medium_ribbon_03"
+        },
+        {
+          "argb": 4294967295,
+          "at": [
+            8.0,
+            124.0
+          ],
+          "op": "text",
+          "shadow": true,
+          "text": "Permissions"
+        },
+        {
+          "dst": [
+            73.0,
+            121.0,
+            31.0,
+            14.0
+          ],
+          "op": "sprite",
+          "tex": "bookmark_short_ribbon_03"
+        },
+        {
+          "dst": [
+            79.0,
+            119.0,
+            17.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "red_wax_permissions"
+        },
+        {
+          "dst": [
+            73.0,
+            145.0,
+            31.0,
+            14.0
+          ],
+          "op": "sprite",
+          "tex": "bookmark_short_ribbon_02"
+        },
+        {
+          "dst": [
+            79.0,
+            143.0,
+            17.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "red_wax_work_orders"
+        },
+        {
+          "dst": [
+            73.0,
+            169.0,
+            31.0,
+            14.0
+          ],
+          "op": "sprite",
+          "tex": "bookmark_short_ribbon_05"
+        },
+        {
+          "dst": [
+            79.0,
+            167.0,
+            17.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "red_wax_information"
+        },
+        {
+          "dst": [
+            73.0,
+            193.0,
+            31.0,
+            14.0
+          ],
+          "op": "sprite",
+          "tex": "bookmark_short_ribbon_06"
+        },
+        {
+          "dst": [
+            79.0,
+            191.0,
+            17.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "red_wax_actions"
+        },
+        {
+          "argb": 4285405979,
+          "at": [
+            313.0,
+            26.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Friend permissions"
+        },
+        {
+          "dst": [
+            127.0,
+            48.0,
+            129.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_medium_large"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            176.5,
+            51.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Owner"
+        },
+        {
+          "dst": [
+            127.0,
+            65.0,
+            129.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_medium_large"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            170.5,
+            68.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Officer"
+        },
+        {
+          "dst": [
+            127.0,
+            82.0,
+            129.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_medium_large"
+        },
+        {
+          "argb": 4290283019,
+          "op": "fill",
+          "rect": [
+            127.0,
+            82.0,
+            129.0,
+            1.0
+          ]
+        },
+        {
+          "argb": 4290283019,
+          "op": "fill",
+          "rect": [
+            127.0,
+            98.0,
+            129.0,
+            1.0
+          ]
+        },
+        {
+          "argb": 4290283019,
+          "op": "fill",
+          "rect": [
+            127.0,
+            82.0,
+            1.0,
+            17.0
+          ]
+        },
+        {
+          "argb": 4290283019,
+          "op": "fill",
+          "rect": [
+            255.0,
+            82.0,
+            1.0,
+            17.0
+          ]
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            173.5,
+            85.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Friend"
+        },
+        {
+          "dst": [
+            127.0,
+            99.0,
+            129.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_medium_large"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            170.5,
+            102.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Neutral"
+        },
+        {
+          "dst": [
+            127.0,
+            116.0,
+            129.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_medium_large"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            170.5,
+            119.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Hostile"
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            127.0,
+            137.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Named players"
+        },
+        {
+          "dst": [
+            127.0,
+            148.0,
+            129.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_medium_large"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            137.5,
+            151.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "000000...: Officer"
+        },
+        {
+          "dst": [
+            127.0,
+            164.0,
+            129.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_medium_large"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            137.5,
+            167.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "000000...: Hostile"
+        },
+        {
+          "dst": [
+            295.0,
+            48.0,
+            9.0,
+            9.0
+          ],
+          "op": "sprite",
+          "tex": "red_icon"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            308.0,
+            49.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "access huts"
+        },
+        {
+          "dst": [
+            295.0,
+            62.0,
+            9.0,
+            9.0
+          ],
+          "op": "sprite",
+          "tex": "green_icon"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            308.0,
+            63.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "place huts"
+        },
+        {
+          "argb": 822083583,
+          "op": "fill",
+          "rect": [
+            293.0,
+            74.0,
+            129.0,
+            13.0
+          ]
+        },
+        {
+          "dst": [
+            295.0,
+            76.0,
+            9.0,
+            9.0
+          ],
+          "op": "sprite",
+          "tex": "green_icon"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            308.0,
+            77.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "break huts"
+        },
+        {
+          "dst": [
+            295.0,
+            90.0,
+            9.0,
+            9.0
+          ],
+          "op": "sprite",
+          "tex": "red_icon"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            308.0,
+            91.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "edit permissions"
+        },
+        {
+          "dst": [
+            295.0,
+            104.0,
+            9.0,
+            9.0
+          ],
+          "op": "sprite",
+          "tex": "green_icon"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            308.0,
+            105.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "manage huts"
+        },
+        {
+          "dst": [
+            295.0,
+            118.0,
+            9.0,
+            9.0
+          ],
+          "op": "sprite",
+          "tex": "green_icon"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            308.0,
+            119.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "place blocks"
+        },
+        {
+          "dst": [
+            295.0,
+            132.0,
+            9.0,
+            9.0
+          ],
+          "op": "sprite",
+          "tex": "red_icon"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            308.0,
+            133.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "break blocks"
+        },
+        {
+          "dst": [
+            295.0,
+            146.0,
+            9.0,
+            9.0
+          ],
+          "op": "sprite",
+          "tex": "green_icon"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            308.0,
+            147.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "rightclick block"
+        },
+        {
+          "dst": [
+            295.0,
+            160.0,
+            9.0,
+            9.0
+          ],
+          "op": "sprite",
+          "tex": "green_icon"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            308.0,
+            161.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "open container"
+        },
+        {
+          "dst": [
+            295.0,
+            174.0,
+            9.0,
+            9.0
+          ],
+          "op": "sprite",
+          "tex": "red_icon"
+        },
+        {
+          "argb": 4287267954,
+          "at": [
+            308.0,
+            175.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "use scan tool"
+        },
+        {
+          "dst": [
+            295.0,
+            188.0,
+            9.0,
+            9.0
+          ],
+          "op": "sprite",
+          "tex": "green_icon"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            308.0,
+            189.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "receive messages"
+        },
+        {
+          "dst": [
+            295.0,
+            202.0,
+            9.0,
+            9.0
+          ],
+          "op": "sprite",
+          "tex": "green_icon"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            308.0,
+            203.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "hurt citizens"
+        },
+        {
+          "dst": [
+            426.0,
+            46.0,
+            14.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_mini_disabled"
+        },
+        {
+          "argb": 4287267954,
+          "op": "fill",
+          "rect": [
+            432.5,
+            50.5,
+            1.0,
+            2.0
+          ]
+        },
+        {
+          "argb": 4287267954,
+          "op": "fill",
+          "rect": [
+            431.5,
+            52.5,
+            3.0,
+            2.0
+          ]
+        },
+        {
+          "argb": 4287267954,
+          "op": "fill",
+          "rect": [
+            430.5,
+            54.5,
+            5.0,
+            2.0
+          ]
+        },
+        {
+          "dst": [
+            426.0,
+            199.0,
+            14.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_mini"
+        },
+        {
+          "argb": 4279964681,
+          "op": "fill",
+          "rect": [
+            430.5,
+            203.5,
+            5.0,
+            2.0
+          ]
+        },
+        {
+          "argb": 4279964681,
+          "op": "fill",
+          "rect": [
+            431.5,
+            205.5,
+            3.0,
+            2.0
+          ]
+        },
+        {
+          "argb": 4279964681,
+          "op": "fill",
+          "rect": [
+            432.5,
+            207.5,
+            1.0,
+            2.0
+          ]
+        },
+        {
+          "argb": 1073741824,
+          "op": "fill",
+          "rect": [
+            430.0,
+            63.0,
+            6.0,
+            134.0
+          ]
+        },
+        {
+          "argb": 4285405979,
+          "op": "fill",
+          "rect": [
+            430.0,
+            63.0,
+            6.0,
+            114.85714721679688
+          ]
+        }
+      ],
+      "name": "town_hall_permissions",
+      "pointer": [
+        300.0,
+        80.0
+      ],
+      "size": [
+        468.0,
+        243.0
+      ]
+    },
+    {
+      "cmds": [
+        {
+          "dst": [
+            0.0,
+            0.0,
+            374.0,
+            243.0
+          ],
+          "op": "sprite",
+          "tex": "townhall_book"
+        },
+        {
+          "argb": 4285405979,
+          "at": [
+            136.0,
+            24.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Ironhold - prison"
+        },
+        {
+          "argb": 1073741824,
+          "op": "fill",
+          "rect": [
+            25.0,
+            89.0,
+            306.0,
+            1.0
+          ]
+        },
+        {
+          "argb": 4285405979,
+          "at": [
+            25.0,
+            46.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Grimbold Vane"
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            151.0,
+            46.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Ashen Raiders"
+        },
+        {
+          "argb": 4288355356,
+          "at": [
+            295.0,
+            46.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Guilty"
+        },
+        {
+          "argb": 4282068762,
+          "op": "fill",
+          "rect": [
+            25.0,
+            59.0,
+            96.0,
+            9.0
+          ]
+        },
+        {
+          "argb": 4293516734,
+          "op": "fill",
+          "rect": [
+            26.0,
+            60.0,
+            94.0,
+            7.0
+          ]
+        },
+        {
+          "argb": 4288355356,
+          "op": "fill",
+          "rect": [
+            26.0,
+            60.0,
+            73.0,
+            7.0
+          ]
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            125.0,
+            60.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "6.2"
+        },
+        {
+          "dst": [
+            151.0,
+            58.0,
+            11.0,
+            11.0
+          ],
+          "op": "sprite",
+          "tex": "unhappy_icon"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            165.0,
+            60.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "miserable"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            289.0,
+            60.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Fed 70%"
+        },
+        {
+          "dst": [
+            25.0,
+            72.0,
+            64.0,
+            16.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_small"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            36.0,
+            75.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Recruit"
+        },
+        {
+          "dst": [
+            91.0,
+            72.0,
+            64.0,
+            16.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_small"
+        },
+        {
+          "argb": 4290283019,
+          "op": "fill",
+          "rect": [
+            91.0,
+            72.0,
+            64.0,
+            1.0
+          ]
+        },
+        {
+          "argb": 4290283019,
+          "op": "fill",
+          "rect": [
+            91.0,
+            87.0,
+            64.0,
+            1.0
+          ]
+        },
+        {
+          "argb": 4290283019,
+          "op": "fill",
+          "rect": [
+            91.0,
+            72.0,
+            1.0,
+            16.0
+          ]
+        },
+        {
+          "argb": 4290283019,
+          "op": "fill",
+          "rect": [
+            154.0,
+            72.0,
+            1.0,
+            16.0
+          ]
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            99.0,
+            75.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Persuade"
+        },
+        {
+          "dst": [
+            157.0,
+            72.0,
+            64.0,
+            16.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_small"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            168.0,
+            75.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Release"
+        },
+        {
+          "dst": [
+            223.0,
+            72.0,
+            64.0,
+            16.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_small"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            234.0,
+            75.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Execute"
+        },
+        {
+          "dst": [
+            289.0,
+            72.0,
+            42.0,
+            16.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_quite_small"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            298.0,
+            75.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Body"
+        },
+        {
+          "argb": 1073741824,
+          "op": "fill",
+          "rect": [
+            25.0,
+            135.0,
+            306.0,
+            1.0
+          ]
+        },
+        {
+          "argb": 4285405979,
+          "at": [
+            25.0,
+            92.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Wanda Pike"
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            151.0,
+            92.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Ironhold"
+        },
+        {
+          "argb": 4281232174,
+          "at": [
+            283.0,
+            92.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Innocent"
+        },
+        {
+          "argb": 4282068762,
+          "op": "fill",
+          "rect": [
+            25.0,
+            105.0,
+            96.0,
+            9.0
+          ]
+        },
+        {
+          "argb": 4293516734,
+          "op": "fill",
+          "rect": [
+            26.0,
+            106.0,
+            94.0,
+            7.0
+          ]
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            125.0,
+            106.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "0.0"
+        },
+        {
+          "dst": [
+            151.0,
+            104.0,
+            11.0,
+            11.0
+          ],
+          "op": "sprite",
+          "tex": "satisfied_icon"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            165.0,
+            106.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "content"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            283.0,
+            106.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Fed 100%"
+        },
+        {
+          "dst": [
+            25.0,
+            118.0,
+            64.0,
+            16.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_small"
+        },
+        {
+          "argb": 822083583,
+          "op": "fill",
+          "rect": [
+            25.0,
+            118.0,
+            64.0,
+            16.0
+          ]
+        },
+        {
+          "argb": 4290283019,
+          "op": "fill",
+          "rect": [
+            25.0,
+            118.0,
+            64.0,
+            1.0
+          ]
+        },
+        {
+          "argb": 4290283019,
+          "op": "fill",
+          "rect": [
+            25.0,
+            133.0,
+            64.0,
+            1.0
+          ]
+        },
+        {
+          "argb": 4290283019,
+          "op": "fill",
+          "rect": [
+            25.0,
+            118.0,
+            1.0,
+            16.0
+          ]
+        },
+        {
+          "argb": 4290283019,
+          "op": "fill",
+          "rect": [
+            88.0,
+            118.0,
+            1.0,
+            16.0
+          ]
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            36.0,
+            121.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Recruit"
+        },
+        {
+          "dst": [
+            91.0,
+            118.0,
+            64.0,
+            16.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_small"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            99.0,
+            121.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Persuade"
+        },
+        {
+          "dst": [
+            157.0,
+            118.0,
+            64.0,
+            16.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_small"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            168.0,
+            121.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Release"
+        },
+        {
+          "dst": [
+            223.0,
+            118.0,
+            64.0,
+            16.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_small"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            234.0,
+            121.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Execute"
+        },
+        {
+          "dst": [
+            289.0,
+            118.0,
+            42.0,
+            16.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_quite_small"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            298.0,
+            121.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Body"
+        },
+        {
+          "argb": 1073741824,
+          "op": "fill",
+          "rect": [
+            25.0,
+            181.0,
+            306.0,
+            1.0
+          ]
+        },
+        {
+          "argb": 4285405979,
+          "at": [
+            25.0,
+            138.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Odo the Unreasona..."
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            151.0,
+            138.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Pillagers of the Wes..."
+        },
+        {
+          "argb": 4288355356,
+          "at": [
+            295.0,
+            138.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Guilty"
+        },
+        {
+          "argb": 4282068762,
+          "op": "fill",
+          "rect": [
+            25.0,
+            151.0,
+            96.0,
+            9.0
+          ]
+        },
+        {
+          "argb": 4293516734,
+          "op": "fill",
+          "rect": [
+            26.0,
+            152.0,
+            94.0,
+            7.0
+          ]
+        },
+        {
+          "argb": 4288355356,
+          "op": "fill",
+          "rect": [
+            26.0,
+            152.0,
+            94.0,
+            7.0
+          ]
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            125.0,
+            152.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "9.0"
+        },
+        {
+          "dst": [
+            151.0,
+            150.0,
+            11.0,
+            11.0
+          ],
+          "op": "sprite",
+          "tex": "unhappy_icon"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            165.0,
+            152.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "miserable"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            289.0,
+            152.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Fed 15%"
+        },
+        {
+          "dst": [
+            25.0,
+            164.0,
+            64.0,
+            16.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_small"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            36.0,
+            167.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Recruit"
+        },
+        {
+          "dst": [
+            91.0,
+            164.0,
+            64.0,
+            16.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_small"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            99.0,
+            167.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Persuade"
+        },
+        {
+          "dst": [
+            157.0,
+            164.0,
+            64.0,
+            16.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_small"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            168.0,
+            167.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Release"
+        },
+        {
+          "dst": [
+            223.0,
+            164.0,
+            64.0,
+            16.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_small"
+        },
+        {
+          "argb": 4290283019,
+          "op": "fill",
+          "rect": [
+            223.0,
+            164.0,
+            64.0,
+            1.0
+          ]
+        },
+        {
+          "argb": 4290283019,
+          "op": "fill",
+          "rect": [
+            223.0,
+            179.0,
+            64.0,
+            1.0
+          ]
+        },
+        {
+          "argb": 4290283019,
+          "op": "fill",
+          "rect": [
+            223.0,
+            164.0,
+            1.0,
+            16.0
+          ]
+        },
+        {
+          "argb": 4290283019,
+          "op": "fill",
+          "rect": [
+            286.0,
+            164.0,
+            1.0,
+            16.0
+          ]
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            234.0,
+            167.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Execute"
+        },
+        {
+          "dst": [
+            289.0,
+            164.0,
+            42.0,
+            16.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_quite_small"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            298.0,
+            167.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Body"
+        },
+        {
+          "dst": [
+            25.0,
+            200.0,
+            129.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_medium_large"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            47.5,
+            203.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Arrest a guest"
+        },
+        {
+          "dst": [
+            263.0,
+            200.0,
+            86.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_medium"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            294.0,
+            203.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Back"
+        },
+        {
+          "dst": [
+            335.0,
+            44.0,
+            14.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_mini_disabled"
+        },
+        {
+          "argb": 4287267954,
+          "op": "fill",
+          "rect": [
+            341.5,
+            48.5,
+            1.0,
+            2.0
+          ]
+        },
+        {
+          "argb": 4287267954,
+          "op": "fill",
+          "rect": [
+            340.5,
+            50.5,
+            3.0,
+            2.0
+          ]
+        },
+        {
+          "argb": 4287267954,
+          "op": "fill",
+          "rect": [
+            339.5,
+            52.5,
+            5.0,
+            2.0
+          ]
+        },
+        {
+          "dst": [
+            335.0,
+            169.0,
+            14.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_mini"
+        },
+        {
+          "argb": 4279964681,
+          "op": "fill",
+          "rect": [
+            339.5,
+            173.5,
+            5.0,
+            2.0
+          ]
+        },
+        {
+          "argb": 4279964681,
+          "op": "fill",
+          "rect": [
+            340.5,
+            175.5,
+            3.0,
+            2.0
+          ]
+        },
+        {
+          "argb": 4279964681,
+          "op": "fill",
+          "rect": [
+            341.5,
+            177.5,
+            1.0,
+            2.0
+          ]
+        },
+        {
+          "argb": 1073741824,
+          "op": "fill",
+          "rect": [
+            339.0,
+            61.0,
+            6.0,
+            106.0
+          ]
+        },
+        {
+          "argb": 4285405979,
+          "op": "fill",
+          "rect": [
+            339.0,
+            61.0,
+            6.0,
+            63.60000228881836
+          ]
+        },
+        {
+          "lines": [
+            "At resistance 0 they may join the camp"
+          ],
+          "op": "tooltip"
+        }
+      ],
+      "name": "prison",
+      "pointer": [
+        60.0,
+        120.0
+      ],
+      "size": [
+        374.0,
+        243.0
+      ]
+    },
+    {
+      "cmds": [
+        {
+          "dst": [
+            0.0,
+            0.0,
+            374.0,
+            243.0
+          ],
+          "op": "sprite",
+          "tex": "townhall_book"
+        },
+        {
+          "argb": 4285405979,
+          "at": [
+            136.0,
+            24.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Ironhold - arrest"
+        },
+        {
+          "argb": 805306368,
+          "op": "fill",
+          "rect": [
+            25.0,
+            65.0,
+            306.0,
+            1.0
+          ]
+        },
+        {
+          "argb": 4285405979,
+          "at": [
+            25.0,
+            46.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Visitor 2"
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            25.0,
+            56.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "From the caravan"
+        },
+        {
+          "dst": [
+            267.0,
+            46.0,
+            64.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_small"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            281.0,
+            49.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Arrest"
+        },
+        {
+          "argb": 805306368,
+          "op": "fill",
+          "rect": [
+            25.0,
+            87.0,
+            306.0,
+            1.0
+          ]
+        },
+        {
+          "argb": 4285405979,
+          "at": [
+            25.0,
+            68.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Visitor 3"
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            25.0,
+            78.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "A visitor"
+        },
+        {
+          "dst": [
+            267.0,
+            68.0,
+            64.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_small"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            281.0,
+            71.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Arrest"
+        },
+        {
+          "argb": 805306368,
+          "op": "fill",
+          "rect": [
+            25.0,
+            109.0,
+            306.0,
+            1.0
+          ]
+        },
+        {
+          "argb": 4285405979,
+          "at": [
+            25.0,
+            90.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Visitor 4"
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            25.0,
+            100.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "From the caravan"
+        },
+        {
+          "dst": [
+            267.0,
+            90.0,
+            64.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_small"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            281.0,
+            93.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Arrest"
+        },
+        {
+          "argb": 805306368,
+          "op": "fill",
+          "rect": [
+            25.0,
+            131.0,
+            306.0,
+            1.0
+          ]
+        },
+        {
+          "argb": 4285405979,
+          "at": [
+            25.0,
+            112.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Visitor 5"
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            25.0,
+            122.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "A visitor"
+        },
+        {
+          "dst": [
+            267.0,
+            112.0,
+            64.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_small"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            281.0,
+            115.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Arrest"
+        },
+        {
+          "argb": 805306368,
+          "op": "fill",
+          "rect": [
+            25.0,
+            153.0,
+            306.0,
+            1.0
+          ]
+        },
+        {
+          "argb": 4285405979,
+          "at": [
+            25.0,
+            134.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Visitor 6"
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            25.0,
+            144.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "From the caravan"
+        },
+        {
+          "dst": [
+            267.0,
+            134.0,
+            64.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_small"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            281.0,
+            137.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Arrest"
+        },
+        {
+          "argb": 805306368,
+          "op": "fill",
+          "rect": [
+            25.0,
+            175.0,
+            306.0,
+            1.0
+          ]
+        },
+        {
+          "argb": 4285405979,
+          "at": [
+            25.0,
+            156.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Visitor 7"
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            25.0,
+            166.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "A visitor"
+        },
+        {
+          "dst": [
+            267.0,
+            156.0,
+            64.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_small"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            281.0,
+            159.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Arrest"
+        },
+        {
+          "argb": 805306368,
+          "op": "fill",
+          "rect": [
+            25.0,
+            197.0,
+            306.0,
+            1.0
+          ]
+        },
+        {
+          "argb": 4285405979,
+          "at": [
+            25.0,
+            178.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Visitor 8"
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            25.0,
+            188.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "From the caravan"
+        },
+        {
+          "dst": [
+            267.0,
+            178.0,
+            64.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_small"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            281.0,
+            181.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Arrest"
+        },
+        {
+          "dst": [
+            263.0,
+            200.0,
+            86.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_medium"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            294.0,
+            203.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Back"
+        },
+        {
+          "dst": [
+            335.0,
+            44.0,
+            14.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_mini"
+        },
+        {
+          "argb": 4279964681,
+          "op": "fill",
+          "rect": [
+            341.5,
+            48.5,
+            1.0,
+            2.0
+          ]
+        },
+        {
+          "argb": 4279964681,
+          "op": "fill",
+          "rect": [
+            340.5,
+            50.5,
+            3.0,
+            2.0
+          ]
+        },
+        {
+          "argb": 4279964681,
+          "op": "fill",
+          "rect": [
+            339.5,
+            52.5,
+            5.0,
+            2.0
+          ]
+        },
+        {
+          "dst": [
+            335.0,
+            183.0,
+            14.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_mini"
+        },
+        {
+          "argb": 4279964681,
+          "op": "fill",
+          "rect": [
+            339.5,
+            187.5,
+            5.0,
+            2.0
+          ]
+        },
+        {
+          "argb": 4279964681,
+          "op": "fill",
+          "rect": [
+            340.5,
+            189.5,
+            3.0,
+            2.0
+          ]
+        },
+        {
+          "argb": 4279964681,
+          "op": "fill",
+          "rect": [
+            341.5,
+            191.5,
+            1.0,
+            2.0
+          ]
+        },
+        {
+          "argb": 1073741824,
+          "op": "fill",
+          "rect": [
+            339.0,
+            61.0,
+            6.0,
+            120.0
+          ]
+        },
+        {
+          "argb": 4285405979,
+          "op": "fill",
+          "rect": [
+            339.0,
+            81.0,
+            6.0,
+            70.0
+          ]
+        }
+      ],
+      "name": "arrest",
+      "pointer": [
+        250.0,
+        70.0
+      ],
+      "size": [
+        374.0,
+        243.0
+      ]
+    }
+  ]
+}

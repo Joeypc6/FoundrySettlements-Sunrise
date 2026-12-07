@@ -1,0 +1,78 @@
+//! The fabrication bench's window (BN1): what is on order and why it waits, then every prosthetic and
+//! bionic with its materials. The rules are `core::fabrication`; a row stands for the click the server
+//! applies (a left click orders one more, a right click takes one off).
+
+use super::paper::{Row, RowButton, Rows, Tone};
+use super::sheet::{NO_TAB, Sheet};
+use super::view::{Body, Txt};
+use crate::core::bionics::{self, Def};
+use crate::core::screens::{Click, Live, Screen};
+use crate::core::short;
+use crate::line;
+
+/// The item's own name.
+pub(crate) fn item_txt(item: &str) -> Txt {
+    Txt::key(&format!("item.foundry_settlements.{}", short(item)))
+}
+
+/// "4x Iron, 2x Leather".
+fn materials(def: &Def) -> Txt {
+    let args = def.ingredients.iter().map(|(item, n)| Txt::Key { key: format!("ui.foundry_settlements.bench_mat_{}", short(item)), args: vec![Txt::lit(n.to_string())] }).collect::<Vec<_>>();
+    Txt::Template { en: vec!["%s"; args.len()].join(", "), args }
+}
+
+fn click_of(def: &Def) -> Click {
+    let index = bionics::DEFS.iter().position(|d| d.id == def.id).unwrap_or(0);
+    Click::Fabricate { def: index as u8 }
+}
+
+fn percent(def: &Def) -> Txt {
+    Txt::lit(format!("{:.0}%", def.efficiency * 100.0))
+}
+
+pub(super) fn page<'a>(mut b: Rows<'a>, live: &Live) -> Sheet<'a> {
+    let camp = b.camp;
+    b.push(Row::Header(Txt::key("ui.foundry_settlements.bench_ordered")));
+    for bill in &camp.fabrication.bills {
+        let Some(def) = bionics::def(&bill.item) else { continue };
+        let click = click_of(def);
+        let may = b.allowed(&click);
+        let gap = camp.fabrication_gap(def, &live.stock);
+        let tone = if gap.is_some() { Tone::Bad } else { Tone::Good };
+        let sub = gap.map_or_else(|| Txt::key("ui.foundry_settlements.bench_ready"), Txt::from);
+        let more = may && camp.may_fabricate(def).is_ok() && bill.left < crate::core::fabrication::MAX_COUNT;
+        let buttons = vec![
+            RowButton { label: Txt::lit("+"), tip: None, right: false, enabled: more, marked: false },
+            RowButton { label: Txt::lit("-"), tip: None, right: true, enabled: may, marked: false },
+        ];
+        let row = Row::Goods { icon: def.id.to_owned(), title: item_txt(def.id), sub, value: Txt::lit(format!("x{}", bill.left)), tone, buttons };
+        b.act(row, click);
+    }
+    if camp.fabrication.is_empty() {
+        b.push(Row::text(Txt::key("ui.foundry_settlements.bench_empty"), Tone::Muted));
+    }
+    b.push(Row::Header(Txt::key("ui.foundry_settlements.bench_recipes")));
+    for def in bionics::DEFS.iter().filter(|d| d.is_craftable()) {
+        let click = click_of(def);
+        let may = b.allowed(&click);
+        let locked = camp.may_fabricate(def).err();
+        let skill = Txt::Key { key: "ui.foundry_settlements.bench_skill".into(), args: vec![Txt::lit(def.skill.to_string())] };
+        let secs = Txt::from(line!("fabrication.foundry_settlements.work", "Smith skill %s, %s s of work", def.skill, def.work_secs));
+        let (sub, tone, tip) = match locked {
+            Some(why) => (Txt::from(why.line()), Tone::Off, Some(materials(def))),
+            None => (Txt::Template { en: "%s | %s".into(), args: vec![materials(def), skill] }, Tone::Muted, Some(Txt::Template { en: "%s. %s".into(), args: vec![materials(def), secs] })),
+        };
+        let order = RowButton { label: Txt::key("ui.foundry_settlements.bench_order"), tip, right: false, enabled: may && locked.is_none(), marked: camp.fabrication.queued(def.id) > 0 };
+        let row = Row::Goods { icon: def.id.to_owned(), title: item_txt(def.id), sub, value: percent(def), tone, buttons: vec![order] };
+        b.act(row, click);
+    }
+    Sheet {
+        rows: b,
+        title: Txt::from(line!("fabrication.foundry_settlements.title", "%s - fabrication bench", &camp.name)),
+        sub: Txt::from(line!("fabrication.foundry_settlements.on_order", "Pieces on order: %s", camp.fabrication.total())),
+        tab: NO_TAB,
+        row_h: 20,
+        back: Screen::Camp,
+        body: Body::Bench,
+    }
+}

@@ -1,0 +1,214 @@
+//! REPAIR-RP4 (`specs/REPAIR.md` 5.2): a damaged building's ghosts become a builder's repair order.
+
+use super::blueprint::{Blueprint, Part};
+use super::camp::{BuildOrder, Camp};
+use super::construction::Kind;
+use super::damage::{self, GhostBlock, prop};
+use super::{Pos, Work, World, building};
+
+/// A fire this near a building's bounds holds its repair.
+pub const FIRE_NEAR: i32 = 8;
+const EVERY: u64 = 20;
+
+/// What `/foundry repair now` (and a Repair click) did.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Ordered {
+    pub orders: u32,
+    /// Buildings left for later: a fire burns near them.
+    pub held: u32,
+}
+
+/// Which repairs go first (REPAIR.md 5.2); all above new work.
+pub fn priority(building_id: Option<&str>) -> i32 {
+    let Some(id) = building_id else { return 3 };
+    match (id, building::work_of(id)) {
+        ("townhall" | "town_hall", _) => 8,
+        ("warehouse", _) | (_, Some(Work::Build)) => 7,
+        (_, Some(Work::Farm | Work::Cook | Work::Fish)) => 6,
+        ("residence" | "hospital", _) | (_, Some(Work::Doctor)) => 5,
+        (_, Some(Work::Guard)) => 4,
+        _ => 3,
+    }
+}
+
+/// Whether builders can put this ghost back: a turned block needs no item; a double slab takes two clicks and is the
+/// player's; a door's upper half and a bed's head come with their first half.
+fn workable(camp: &Camp, g: &GhostBlock) -> bool {
+    if g.turned {
+        return true;
+    }
+    let second = prop(&g.props, "half") == Some("upper") && g.block.ends_with("_door") || prop(&g.props, "part") == Some("head") && g.block.ends_with("_bed");
+    let with_first = second && damage::partner(g.pos, &g.block, &g.props).is_some_and(|first| camp.damage.get(first).is_some_and(|f| f.block == g.block));
+    g.item.is_some() && prop(&g.props, "type") != Some("double") && !with_first
+}
+
+fn part_of(origin: Pos, g: &GhostBlock) -> Part {
+    let facing = prop(&g.props, "facing").and_then(|f| ["south", "west", "north", "east"].iter().position(|s| *s == f)).map(|i| i as u8);
+    Part {
+        at: [g.pos[0] - origin[0], g.pos[1] - origin[1], g.pos[2] - origin[2]],
+        block: g.block.clone(),
+        item: g.item.clone().unwrap_or_else(|| g.block.clone()),
+        facing,
+        props: damage::restorable(&g.props),
+    }
+}
+
+impl Camp {
+    /// The open repair order of the building at `building`.
+    pub fn ghost_order(&self, building: Pos) -> Option<&BuildOrder> {
+        self.orders.iter().find(|o| o.ghosts && !o.done && o.origin == building)
+    }
+
+    /// Cancels the building's repair order on the camp's own account (no pause).
+    pub(crate) fn drop_ghost_order(&mut self, building: Pos) {
+        if let Some(id) = self.ghost_order(building).map(|o| o.id) {
+            self.cancel_order(id);
+        }
+    }
+
+    /// A player's cancel: a cancelled repair stays cancelled until new damage or a Repair.
+    pub fn cancel_by_player(&mut self, id: u32) -> bool {
+        let repair = self.orders.iter().find(|o| o.id == id && o.ghosts && !o.done).map(|o| o.origin);
+        if !self.cancel_order(id) {
+            return false;
+        }
+        if let Some(building) = repair {
+            if !self.damage.paused.contains(&building) && self.damage.ghosts().iter().any(|g| g.building == building) {
+                self.damage.paused.push(building);
+            }
+        }
+        true
+    }
+
+    /// The Clear button and command: the ghosts go, and the repair of them with them.
+    pub fn forget_damage(&mut self, building: Option<Pos>) -> usize {
+        let orders: Vec<Pos> = self.orders.iter().filter(|o| o.ghosts && !o.done && building.is_none_or(|b| b == o.origin)).map(|o| o.origin).collect();
+        for origin in orders {
+            self.drop_ghost_order(origin);
+        }
+        self.clear_damage(building)
+    }
+
+    /// The box round the standing building at `building`, else round its ghosts.
+    fn building_box(&self, building: Pos) -> (Pos, Pos) {
+        if let Some(o) = self.standing_orders().into_iter().find(|o| o.origin == building) {
+            return o.bounds();
+        }
+        let mut cells = self.damage.ghosts().iter().filter(|g| g.building == building).map(|g| g.pos);
+        let first = cells.next().unwrap_or(building);
+        cells.fold((first, first), |(min, max), p| (std::array::from_fn(|k| min[k].min(p[k])), std::array::from_fn(|k| max[k].max(p[k]))))
+    }
+
+    fn fire_near(&self, (min, max): (Pos, Pos)) -> bool {
+        self.fires.fires.iter().any(|f| (0..3).all(|k| min[k] - FIRE_NEAR <= f.at[k] && f.at[k] <= max[k] + FIRE_NEAR))
+    }
+
+    /// Whether a fire holds the repair of the building at `building`.
+    pub fn repair_held(&self, building: Pos) -> bool {
+        !self.fires.fires.is_empty() && self.fire_near(self.building_box(building))
+    }
+
+    /// Whether a fire holds this order: repairs wait, new work does not.
+    pub(crate) fn order_held(&self, order: &BuildOrder) -> bool {
+        (order.ghosts || order.kind == Kind::Repair) && !self.fires.fires.is_empty() && self.fire_near(order.bounds())
+    }
+
+    fn damaged_buildings(&self) -> Vec<Pos> {
+        let mut out: Vec<Pos> = self.damage.ghosts().iter().map(|g| g.building).collect();
+        out.sort_unstable();
+        out.dedup();
+        out
+    }
+
+    fn other_order_at(&self, building: Pos) -> bool {
+        self.orders.iter().any(|o| !o.done && !o.ghosts && o.origin == building)
+    }
+
+    /// The ghosts of `building` the open order has no part for yet, as parts.
+    fn new_parts(&self, building: Pos) -> Vec<Part> {
+        let planned: Vec<Pos> = self.ghost_order(building).map(|o| (0..o.blueprint.parts.len()).map(|i| o.part_pos(i)).collect()).unwrap_or_default();
+        self.damage.ghosts().iter().filter(|g| g.building == building && !planned.contains(&g.pos) && workable(self, g)).map(|g| part_of(building, g)).collect()
+    }
+
+    /// Adds the ghosts to the building's repair order, making one if there is none; whether an order was made.
+    fn order_ghosts(&mut self, building: Pos) -> bool {
+        let parts = self.new_parts(building);
+        if parts.is_empty() {
+            return false;
+        }
+        self.rt.last_plan = None;
+        if let Some(o) = self.orders.iter_mut().find(|o| o.ghosts && !o.done && o.origin == building) {
+            o.blueprint.parts.extend(parts);
+            return false;
+        }
+        let (name, style, reserve, id) = match self.standing_orders().into_iter().find(|o| o.origin == building) {
+            Some(o) => (o.blueprint.name.clone(), o.blueprint.style.clone(), o.plot(), o.blueprint.building_id()),
+            None => ("town_hall".to_owned(), None, self.building_box(building), Some("townhall".to_owned())),
+        };
+        let order = BuildOrder {
+            id: self.next(),
+            blueprint: Blueprint { name, parts, style, graves: Vec::new() },
+            origin: building,
+            rot: 0,
+            staging: None,
+            urgent: false,
+            done: false,
+            clear: false,
+            builders: Vec::new(),
+            reserve: Some(reserve),
+            stage: Default::default(),
+            kind: Kind::Repair,
+            priority: priority(id.as_deref()),
+            claimed_by: None,
+            claimed_hut: None,
+            ghosts: true,
+        };
+        self.orders.push(order);
+        true
+    }
+
+    /// Orders every damaged building's repair now, pauses lifted, whatever the delay and `repair_auto` say; not past fire.
+    pub fn repair_now(&mut self) -> Ordered {
+        let mut done = Ordered::default();
+        for building in self.damaged_buildings() {
+            if self.other_order_at(building) {
+                continue;
+            }
+            self.damage.paused.retain(|b| *b != building);
+            if self.ghost_order(building).is_none() && self.repair_held(building) {
+                done.held += 1;
+            } else {
+                done.orders += u32::from(self.order_ghosts(building));
+            }
+        }
+        done
+    }
+
+    /// Open repairs take the new damage; with `repair_auto`, a building left alone for the delay gets one.
+    pub(crate) fn repair_tick(&mut self, now: u64) {
+        if self.damage.ghosts().is_empty() || self.rt.damage.last_repair.is_some_and(|t| now >= t && now < t + EVERY) {
+            return;
+        }
+        self.rt.damage.last_repair = Some(now);
+        let damage::Settings { auto, delay, .. } = self.rt.damage.settings;
+        for building in self.damaged_buildings() {
+            if self.other_order_at(building) {
+                self.drop_ghost_order(building);
+                continue;
+            }
+            if self.ghost_order(building).is_none() {
+                let last = self.damage.ghosts().iter().filter(|g| g.building == building).map(|g| g.at).max().unwrap_or(0);
+                if !auto || self.damage.paused.contains(&building) || now < last + delay || self.repair_held(building) {
+                    continue;
+                }
+            }
+            self.order_ghosts(building);
+        }
+    }
+
+    /// Whether part `i` of `order` stands as the order wants it.
+    pub fn part_done(&self, w: &dyn World, order: &BuildOrder, i: usize) -> bool {
+        let pos = order.part_pos(i);
+        w.block(pos).id().is_some_and(|id| super::blueprint::same_block(id, &order.blueprint.parts[i].block)) && !(order.ghosts && self.still_turned(w, pos))
+    }
+}

@@ -1,0 +1,453 @@
+//! The world's rules (config), CFG-rules: one saved struct every other system reads, changed by
+//! operators with `/foundry config <key> [value]`. Pure data; the world passes a `&Rules` in.
+
+use super::Line;
+use crate::line;
+use serde::{Deserialize, Serialize};
+
+/// The world's rules. Every field has a default so older saves load.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Rules {
+    /// Chunks between colonies (MineColonies `minColonyDistance`).
+    pub min_colony_distance: i32,
+    /// Chunks claimed around the hall of a new colony (`initialColonySize`).
+    pub initial_colony_size: i32,
+    /// Upper bound of a claim radius (`maxColonySize`); stored for later, not read yet.
+    pub max_colony_size: i32,
+    /// Colonies one player may lead (a Foundry rule, not MineColonies).
+    pub max_sites_per_owner: i32,
+    /// Hours away before a colony is abandoned; 0 = off.
+    pub abandon_after_hours: i32,
+    pub abandon_clear_officers: bool,
+    /// Debug: research progress multiplier in percent (100 = real time).
+    pub research_speed: i32,
+    /// Debug: multiplier on the away timer.
+    pub debug_away_speed: i32,
+    /// Permission level that bypasses colony permissions (`permissioneventbypassminpermlevel`).
+    pub op_bypass_level: i32,
+    /// MineColonies `researchCreativeCompletion`.
+    pub creative_research_completion: bool,
+    /// TS4 (`heldspoil`): food spoils in players' inventories (at a quarter of a Sim's rate). Off stops that
+    /// only; parts and Sims never switch off with it.
+    pub held_spoilage: bool,
+    /// TS4: placed body-part blocks one world keeps.
+    pub max_placed_parts: i32,
+    // FACTIONS-EVO (begin): evolution weights are millionths per unit (see `core::evolution`).
+    /// Off freezes the evolution sums.
+    pub evolution_enabled: bool,
+    pub evolution_time_weight: i32,
+    pub evolution_colony_weight: i32,
+    pub evolution_industry_weight: i32,
+    pub evolution_industry_daily_cap: i32,
+    pub evolution_destroy_weight: i32,
+    pub evolution_kill_weight: i32,
+    /// Faction NPCs, founding and discovery.
+    pub factions_enabled: bool,
+    pub faction_inhabited_percent: i32,
+    /// Days of one expansion epoch; 0 = no founding.
+    pub faction_expansion_days: i32,
+    pub faction_expansion_percent: i32,
+    pub faction_resettle_days: i32,
+    pub faction_npcs_per_site: i32,
+    /// Debug: faction-clock ticks per game tick.
+    pub debug_faction_speed: i32,
+    // FACTIONS-EVO (end)
+    // ---- RAIDS (R0)
+    /// MineColonies `enablecolonyraids`.
+    pub raids_enabled: bool,
+    /// MineColonies `raidDifficulty`, 0..=10.
+    pub raid_difficulty: i32,
+    /// MineColonies `maxRaiders` (a smaller cap here, for the tick).
+    pub raid_max_raiders: i32,
+    /// Raids arrive at nightfall; off, at a time of the following day.
+    pub raid_night_only: bool,
+    /// Raiders may carry off downed colonists.
+    pub raid_kidnapping: bool,
+    /// MineColonies `minimumNumberOfNightsBetweenRaids`.
+    pub raid_min_nights: i32,
+    /// MineColonies `averageNumberOfNightsBetweenRaids`.
+    pub raid_average_nights: i32,
+    /// MineColonies `raidersbreakblocks`.
+    pub raid_break_blocks: bool,
+    /// MineColonies `raidersbreakdoors`.
+    pub raid_break_doors: bool,
+    /// Off: doctors stay on duty during raids instead of sheltering.
+    pub raid_doctors_shelter: bool,
+    // ---- end RAIDS
+    // FIRE-F1
+    /// Off: no sparks and no spread into colonies; lit blocks still burn out and can be fought.
+    pub fire_spread: bool,
+    /// Multiplies a spark's chance to catch, in percent.
+    pub fire_spread_percent: i32,
+    /// Off: no pyromaniac fires and no raider fire.
+    pub arson: bool,
+    // FILTH-FL1
+    /// Off: no new filth (what lies there stays and is cleaned).
+    pub filth: bool,
+    /// Scales tracked-in and animal filth, in percent.
+    pub filth_tracking_percent: i32,
+    /// Off: rain and time remove no filth.
+    pub filth_weathering: bool,
+    /// Off: rubble slows colonists only.
+    pub rubble_slows_players: bool,
+    // REPAIR-RP1
+    /// Off: no new damage is recorded (ghosts already there stay).
+    pub repair_ghosts: bool,
+    /// Builders repair without a click.
+    pub repair_auto: bool,
+    /// Quiet time before the automatic repair order.
+    pub repair_delay_seconds: i32,
+    /// Ghosts one colony keeps; past it the oldest are dropped.
+    pub repair_ghost_cap: i32,
+    // ANIMALS (specs/ANIMALS.md 10)
+    pub animals: bool,
+    pub animal_downed: bool,
+    pub animal_downed_seconds: i32,
+    pub animal_death_down_percent: i32,
+    pub animal_low_health_down_percent: i32,
+    pub animal_corpses: bool,
+    pub animal_corpse_cap: i32,
+    pub taming: bool,
+    pub tame_revenge_percent: i32,
+    pub player_tame_skill: i32,
+    pub animal_training: bool,
+    pub animal_bonding: bool,
+    pub tamed_undead_burn: bool,
+    pub animal_hunger: bool,
+    pub animal_hunger_percent: i32,
+    pub creeper_death_explosion: bool,
+    pub creeper_death_fire: bool,
+    pub creeper_death_block_damage: bool,
+    pub creeper_swell_block_damage: bool,
+    pub volatile_oil_explodes: bool,
+    /// Live per-mob overrides (`/foundry config mob`), over the `mob_rules` data map.
+    pub mobs: std::collections::BTreeMap<String, super::animals::mobrules::MobRule>,
+    /// On gives vanilla villages, villagers, traders and raids back.
+    pub villages_vanilla: bool,
+    /// Existing and commanded villagers and traders become Sims.
+    pub villages_convert: bool,
+}
+
+impl Default for Rules {
+    fn default() -> Rules {
+        Rules {
+            min_colony_distance: 8,
+            initial_colony_size: super::claims::CLAIM_RADIUS,
+            max_colony_size: 20,
+            max_sites_per_owner: super::camp::MAX_SITES as i32,
+            abandon_after_hours: 0,
+            abandon_clear_officers: false,
+            research_speed: 100,
+            debug_away_speed: 1,
+            op_bypass_level: 2,
+            creative_research_completion: false,
+            held_spoilage: true,
+            max_placed_parts: super::part_spoil::MAX_PLACED as i32,
+            // FACTIONS-EVO (begin)
+            evolution_enabled: true,
+            factions_enabled: true,
+            evolution_time_weight: 6600,
+            evolution_colony_weight: 1000,
+            evolution_industry_weight: 8400,
+            evolution_industry_daily_cap: 5000,
+            evolution_destroy_weight: 29000,
+            evolution_kill_weight: 720,
+            faction_inhabited_percent: 70,
+            faction_expansion_days: 10,
+            faction_expansion_percent: 15,
+            faction_resettle_days: 20,
+            faction_npcs_per_site: 12,
+            debug_faction_speed: 1,
+            // FACTIONS-EVO (end)
+            // ---- RAIDS (R0)
+            raids_enabled: true,
+            raid_difficulty: 5,
+            raid_max_raiders: 24,
+            raid_night_only: true,
+            raid_kidnapping: true,
+            raid_min_nights: 10,
+            raid_average_nights: 14,
+            raid_break_blocks: true,
+            raid_break_doors: true,
+            raid_doctors_shelter: false,
+            // ---- end RAIDS
+            // FIRE-F1
+            fire_spread: true,
+            fire_spread_percent: 100,
+            arson: true,
+            // FILTH-FL1
+            filth: true,
+            filth_tracking_percent: 100,
+            filth_weathering: true,
+            rubble_slows_players: true,
+            // REPAIR-RP1
+            repair_ghosts: true,
+            repair_auto: true,
+            repair_delay_seconds: 30,
+            repair_ghost_cap: 1024,
+            // ANIMALS
+            animals: true,
+            animal_downed: true,
+            animal_downed_seconds: 120,
+            animal_death_down_percent: 33,
+            animal_low_health_down_percent: 15,
+            animal_corpses: true,
+            animal_corpse_cap: 128,
+            taming: true,
+            tame_revenge_percent: 100,
+            player_tame_skill: 8,
+            animal_training: true,
+            animal_bonding: true,
+            tamed_undead_burn: false,
+            animal_hunger: true,
+            animal_hunger_percent: 100,
+            creeper_death_explosion: true,
+            creeper_death_fire: true,
+            creeper_death_block_damage: false,
+            creeper_swell_block_damage: true,
+            volatile_oil_explodes: true,
+            mobs: Default::default(),
+            // VILLAGES-V1
+            villages_vanilla: false,
+            villages_convert: true,
+        }
+    }
+}
+
+/// How a key's value is read.
+enum Kind {
+    Int(i32, i32),
+    Bool,
+}
+
+const KEYS: [(&str, Kind); 69] = [
+    ("min_colony_distance", Kind::Int(1, 200)),
+    ("initial_colony_size", Kind::Int(1, 15)),
+    ("max_colony_size", Kind::Int(1, 250)),
+    ("max_sites_per_owner", Kind::Int(1, 100)),
+    ("abandon_after_hours", Kind::Int(0, 87_600)),
+    ("abandon_clear_officers", Kind::Bool),
+    ("research_speed", Kind::Int(1, 10_000)),
+    ("debug_away_speed", Kind::Int(1, 1_000)),
+    ("op_bypass_level", Kind::Int(0, 4)),
+    ("creative_research_completion", Kind::Bool),
+    ("heldspoil", Kind::Bool),
+    ("max_placed_parts", Kind::Int(1, 4096)),
+    // FACTIONS-EVO (begin)
+    ("evolution_enabled", Kind::Bool),
+    ("factions_enabled", Kind::Bool),
+    ("evolution_time_weight", Kind::Int(0, 1_000_000)),
+    ("evolution_colony_weight", Kind::Int(0, 1_000_000)),
+    ("evolution_industry_weight", Kind::Int(0, 1_000_000)),
+    ("evolution_industry_daily_cap", Kind::Int(0, 1_000_000)),
+    ("evolution_destroy_weight", Kind::Int(0, 1_000_000)),
+    ("evolution_kill_weight", Kind::Int(0, 1_000_000)),
+    ("faction_inhabited_percent", Kind::Int(0, 100)),
+    ("faction_expansion_days", Kind::Int(0, 1_000)),
+    ("faction_expansion_percent", Kind::Int(0, 100)),
+    ("faction_resettle_days", Kind::Int(1, 1_000)),
+    ("faction_npcs_per_site", Kind::Int(0, 32)),
+    ("debug_faction_speed", Kind::Int(1, 1_000)),
+    // FACTIONS-EVO (end)
+    // ---- RAIDS (R0)
+    ("raids_enabled", Kind::Bool),
+    ("raid_difficulty", Kind::Int(0, 10)),
+    ("raid_max_raiders", Kind::Int(6, 80)),
+    ("raid_night_only", Kind::Bool),
+    ("raid_kidnapping", Kind::Bool),
+    ("raid_min_nights", Kind::Int(1, 30)),
+    ("raid_average_nights", Kind::Int(1, 50)),
+    ("raid_break_blocks", Kind::Bool),
+    ("raid_break_doors", Kind::Bool),
+    ("raid_doctors_shelter", Kind::Bool),
+    // ---- end RAIDS
+    // FIRE-F1
+    ("fire_spread", Kind::Bool),
+    ("fire_spread_percent", Kind::Int(0, 500)),
+    ("arson", Kind::Bool),
+    // FILTH-FL1
+    ("filth", Kind::Bool),
+    ("filth_tracking_percent", Kind::Int(0, 500)),
+    ("filth_weathering", Kind::Bool),
+    ("rubble_slows_players", Kind::Bool),
+    // REPAIR-RP1
+    ("repair_ghosts", Kind::Bool),
+    ("repair_auto", Kind::Bool),
+    ("repair_delay_seconds", Kind::Int(0, 600)),
+    ("repair_ghost_cap", Kind::Int(0, 4096)),
+    // ANIMALS
+    ("animals", Kind::Bool),
+    ("animal_downed", Kind::Bool),
+    ("animal_downed_seconds", Kind::Int(10, 3600)),
+    ("animal_death_down_percent", Kind::Int(0, 100)),
+    ("animal_low_health_down_percent", Kind::Int(0, 100)),
+    ("animal_corpses", Kind::Bool),
+    ("animal_corpse_cap", Kind::Int(0, 1024)),
+    ("taming", Kind::Bool),
+    ("tame_revenge_percent", Kind::Int(0, 500)),
+    ("player_tame_skill", Kind::Int(0, 20)),
+    ("animal_training", Kind::Bool),
+    ("animal_bonding", Kind::Bool),
+    ("tamed_undead_burn", Kind::Bool),
+    ("animal_hunger", Kind::Bool),
+    ("animal_hunger_percent", Kind::Int(0, 500)),
+    ("creeper_death_explosion", Kind::Bool),
+    ("creeper_death_fire", Kind::Bool),
+    ("creeper_death_block_damage", Kind::Bool),
+    ("creeper_swell_block_damage", Kind::Bool),
+    ("volatile_oil_explodes", Kind::Bool),
+    // VILLAGES-V1
+    ("villages.vanilla", Kind::Bool),
+    ("villages.convert", Kind::Bool),
+];
+
+impl Rules {
+    fn int_mut(&mut self, key: &str) -> Option<&mut i32> {
+        Some(match key {
+            "min_colony_distance" => &mut self.min_colony_distance,
+            "initial_colony_size" => &mut self.initial_colony_size,
+            "max_colony_size" => &mut self.max_colony_size,
+            "max_sites_per_owner" => &mut self.max_sites_per_owner,
+            "abandon_after_hours" => &mut self.abandon_after_hours,
+            "research_speed" => &mut self.research_speed,
+            "debug_away_speed" => &mut self.debug_away_speed,
+            "op_bypass_level" => &mut self.op_bypass_level,
+            "max_placed_parts" => &mut self.max_placed_parts,
+            // FACTIONS-EVO
+            "evolution_time_weight" => &mut self.evolution_time_weight,
+            "evolution_colony_weight" => &mut self.evolution_colony_weight,
+            "evolution_industry_weight" => &mut self.evolution_industry_weight,
+            "evolution_industry_daily_cap" => &mut self.evolution_industry_daily_cap,
+            "evolution_destroy_weight" => &mut self.evolution_destroy_weight,
+            "evolution_kill_weight" => &mut self.evolution_kill_weight,
+            "faction_inhabited_percent" => &mut self.faction_inhabited_percent,
+            "faction_expansion_days" => &mut self.faction_expansion_days,
+            "faction_expansion_percent" => &mut self.faction_expansion_percent,
+            "faction_resettle_days" => &mut self.faction_resettle_days,
+            "faction_npcs_per_site" => &mut self.faction_npcs_per_site,
+            "debug_faction_speed" => &mut self.debug_faction_speed,
+            "raid_difficulty" => &mut self.raid_difficulty,
+            "raid_max_raiders" => &mut self.raid_max_raiders,
+            "raid_min_nights" => &mut self.raid_min_nights,
+            "raid_average_nights" => &mut self.raid_average_nights,
+            "fire_spread_percent" => &mut self.fire_spread_percent,
+            "filth_tracking_percent" => &mut self.filth_tracking_percent,
+            // REPAIR-RP1
+            "repair_delay_seconds" => &mut self.repair_delay_seconds,
+            "repair_ghost_cap" => &mut self.repair_ghost_cap,
+            // ANIMALS
+            "animal_downed_seconds" => &mut self.animal_downed_seconds,
+            "animal_death_down_percent" => &mut self.animal_death_down_percent,
+            "animal_low_health_down_percent" => &mut self.animal_low_health_down_percent,
+            "animal_corpse_cap" => &mut self.animal_corpse_cap,
+            "tame_revenge_percent" => &mut self.tame_revenge_percent,
+            "player_tame_skill" => &mut self.player_tame_skill,
+            "animal_hunger_percent" => &mut self.animal_hunger_percent,
+            _ => return None,
+        })
+    }
+
+    fn bool_mut(&mut self, key: &str) -> Option<&mut bool> {
+        Some(match key {
+            "abandon_clear_officers" => &mut self.abandon_clear_officers,
+            "creative_research_completion" => &mut self.creative_research_completion,
+            "heldspoil" => &mut self.held_spoilage,
+            // FACTIONS-EVO
+            "evolution_enabled" => &mut self.evolution_enabled,
+            "factions_enabled" => &mut self.factions_enabled,
+            "raids_enabled" => &mut self.raids_enabled,
+            "raid_night_only" => &mut self.raid_night_only,
+            "raid_kidnapping" => &mut self.raid_kidnapping,
+            "raid_break_blocks" => &mut self.raid_break_blocks,
+            "raid_break_doors" => &mut self.raid_break_doors,
+            "raid_doctors_shelter" => &mut self.raid_doctors_shelter,
+            "fire_spread" => &mut self.fire_spread,
+            "arson" => &mut self.arson,
+            "filth" => &mut self.filth,
+            "filth_weathering" => &mut self.filth_weathering,
+            "rubble_slows_players" => &mut self.rubble_slows_players,
+            // REPAIR-RP1
+            "repair_ghosts" => &mut self.repair_ghosts,
+            "repair_auto" => &mut self.repair_auto,
+            // ANIMALS
+            "animals" => &mut self.animals,
+            "animal_downed" => &mut self.animal_downed,
+            "animal_corpses" => &mut self.animal_corpses,
+            "taming" => &mut self.taming,
+            "animal_training" => &mut self.animal_training,
+            "animal_bonding" => &mut self.animal_bonding,
+            "tamed_undead_burn" => &mut self.tamed_undead_burn,
+            "animal_hunger" => &mut self.animal_hunger,
+            "creeper_death_explosion" => &mut self.creeper_death_explosion,
+            "creeper_death_fire" => &mut self.creeper_death_fire,
+            "creeper_death_block_damage" => &mut self.creeper_death_block_damage,
+            "creeper_swell_block_damage" => &mut self.creeper_swell_block_damage,
+            "volatile_oil_explodes" => &mut self.volatile_oil_explodes,
+            // VILLAGES-V1
+            "villages.vanilla" => &mut self.villages_vanilla,
+            "villages.convert" => &mut self.villages_convert,
+            _ => return None,
+        })
+    }
+
+    /// The value of `key` as text.
+    pub fn get(&self, key: &str) -> Option<String> {
+        let mut me = self.clone();
+        if let Some(v) = me.int_mut(key) {
+            return Some(v.to_string());
+        }
+        me.bool_mut(key).map(|v| v.to_string())
+    }
+
+    /// Sets `key` to `value`; the confirmation (`key = value`), or why it was refused.
+    pub fn set(&mut self, key: &str, value: &str) -> Result<Line, Line> {
+        let Some((_, kind)) = KEYS.iter().find(|(k, _)| *k == key) else {
+            return Err(line!("message.foundry_settlements.config_unknown", "No rule named %s. /foundry config lists them.", key));
+        };
+        match kind {
+            Kind::Int(lo, hi) => {
+                let n: i64 = value.trim().parse().map_err(|_| line!("message.foundry_settlements.config_range", "%s must be a whole number from %s to %s.", key, *lo, *hi))?;
+                if n < i64::from(*lo) || n > i64::from(*hi) {
+                    return Err(line!("message.foundry_settlements.config_range", "%s must be a whole number from %s to %s.", key, *lo, *hi));
+                }
+                if let Some(slot) = self.int_mut(key) {
+                    *slot = n as i32;
+                }
+            }
+            Kind::Bool => {
+                let b = match value.trim().to_ascii_lowercase().as_str() {
+                    "true" | "on" | "yes" | "1" => true,
+                    "false" | "off" | "no" | "0" => false,
+                    _ => return Err(line!("message.foundry_settlements.config_bool", "%s must be true or false.", key)),
+                };
+                if let Some(slot) = self.bool_mut(key) {
+                    *slot = b;
+                }
+            }
+        }
+        let now = self.get(key).unwrap_or_default();
+        Ok(line!("message.foundry_settlements.config_set", "%s = %s", key, now))
+    }
+
+    /// Every rule: key, value and default.
+    pub fn list(&self) -> Vec<(String, String, String)> {
+        let d = Rules::default();
+        KEYS.iter().map(|(k, _)| (k.to_string(), self.get(k).unwrap_or_default(), d.get(k).unwrap_or_default())).collect()
+    }
+
+    /// The claim radius a colony founded now gets; saved with that colony, so changing the rule
+    /// later leaves existing claims alone.
+    pub fn new_claim_radius(&self) -> i32 {
+        self.initial_colony_size
+    }
+
+    pub fn encode(&self) -> String {
+        serde_json::to_string(self).expect("rules always serialize")
+    }
+
+    /// Decodes saved rules; unreadable text gives the defaults.
+    pub fn decode(text: &str) -> Rules {
+        serde_json::from_str(text).unwrap_or_default()
+    }
+}

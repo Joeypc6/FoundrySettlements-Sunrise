@@ -1,0 +1,155 @@
+{
+  "fallback": "foundry_settlements:medieval_birch/terminators",
+  "elements": [
+    {
+      "weight": 10,
+      "element": {
+        "location": "foundry_settlements:medieval_birch/builder1",
+        "processors": "foundry_settlements:medieval_birch/placeholder_replacement",
+        "projection": "rigid",
+        "element_type": "minecraft:single_pool_element"
+      }
+    },
+    {
+      "weight": 1,
+      "element": {
+        "location": "foundry_settlements:medieval_birch/builder2",
+        "processors": "foundry_settlements:medieval_birch/placeholder_replacement",
+        "projection": "rigid",
+        "element_type": "minecraft:single_pool_element"
+      }
+    },
+    {
+      "weight": 10,
+      "element": {
+        "location": "foundry_settlements:medieval_birch/cook1",
+        "processors": "foundry_settlements:medieval_birch/placeholder_replacement",
+        "projection": "rigid",
+        "element_type": "minecraft:single_pool_element"
+      }
+    },
+    {
+      "weight": 5,
+      "element": {
+        "location": "foundry_settlements:medieval_birch/courier1",
+        "processors": "foundry_settlements:medieval_birch/placeholder_replacement",
+        "projection": "rigid",
+        "element_type": "minecraft:single_pool_element"
+      }
+    },
+    {
+      "weight": 10,
+      "element": {
+        "location": "foundry_settlements:medieval_birch/farm1",
+        "processors": "foundry_settlements:medieval_birch/placeholder_replacement",
+        "projection": "rigid",
+        "element_type": "minecraft:single_pool_element"
+      }
+    },
+    {
+      "weight": 10,
+      "element": {
+        "location": "foundry_settlements:medieval_birch/forester1",
+        "processors": "foundry_settlements:medieval_birch/placeholder_replacement",
+        "projection": "rigid",
+        "element_type": "minecraft:single_pool_element"
+      }
+    },
+    {
+      "weight": 1,
+      "element": {
+        "location": "foundry_settlements:medieval_birch/forester2",
+        "processors": "foundry_settlements:medieval_birch/placeholder_replacement",
+        "projection": "rigid",
+        "element_type": "minecraft:single_pool_element"
+      }
+    },
+    {
+      "weight": 12,
+      "element": {
+        "location": "foundry_settlements:medieval_birch/guardtower1",
+        "processors": "foundry_settlements:medieval_birch/placeholder_replacement",
+        "projection": "rigid",
+        "element_type": "minecraft:single_pool_element"
+      }
+    },
+    {
+      "weight": 1,
+      "element": {
+        "location": "foundry_settlements:medieval_birch/guardtower2",
+        "processors": "foundry_settlements:medieval_birch/placeholder_replacement",
+        "projection": "rigid",
+        "element_type": "minecraft:single_pool_element"
+      }
+    },
+    {
+      "weight": 10,
+      "element": {
+        "location": "foundry_settlements:medieval_birch/house1",
+        "processors": "foundry_settlements:medieval_birch/placeholder_replacement",
+        "projection": "rigid",
+        "element_type": "minecraft:single_pool_element"
+      }
+    },
+    {
+      "weight": 1,
+      "element": {
+        "location": "foundry_settlements:medieval_birch/house2",
+        "processors": "foundry_settlements:medieval_birch/placeholder_replacement",
+        "projection": "rigid",
+        "element_type": "minecraft:single_pool_element"
+      }
+    },
+    {
+      "weight": 10,
+      "element": {
+        "location": "foundry_settlements:medieval_birch/housex1",
+        "processors": "foundry_settlements:medieval_birch/placeholder_replacement",
+        "projection": "rigid",
+        "element_type": "minecraft:single_pool_element"
+      }
+    },
+    {
+      "weight": 1,
+      "element": {
+        "location": "foundry_settlements:medieval_birch/housex2",
+        "processors": "foundry_settlements:medieval_birch/placeholder_replacement",
+        "projection": "rigid",
+        "element_type": "minecraft:single_pool_element"
+      }
+    },
+    {
+      "weight": 8,
+      "element": {
+        "location": "foundry_settlements:medieval_birch/mine1",
+        "processors": "foundry_settlements:medieval_birch/placeholder_replacement",
+        "projection": "rigid",
+        "element_type": "minecraft:single_pool_element"
+      }
+    },
+    {
+      "weight": 7,
+      "element": {
+        "location": "foundry_settlements:medieval_birch/tavern1",
+        "processors": "foundry_settlements:medieval_birch/placeholder_replacement",
+        "projection": "rigid",
+        "element_type": "minecraft:single_pool_element"
+      }
+    },
+    {
+      "weight": 5,
+      "element": {
+        "location": "foundry_settlements:medieval_birch/warehouse1",
+        "processors": "foundry_settlements:medieval_birch/placeholder_replacement",
+        "projection": "rigid",
+        "element_type": "minecraft:single_pool_element"
+      }
+    },
+    {
+      "weight": 20,
+      "element": {
+        "element_type": "minecraft:empty_pool_element"
+      }
+    }
+  ]
+}

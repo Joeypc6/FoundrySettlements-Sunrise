@@ -1,0 +1,352 @@
+//! The camp's screens: every one is a drawn window (`window.rs`, built by `core::ui`); Foundry opens
+//! no chest menu. The server decides everything: a button press is resolved against what the server
+//! built, gated by the player's rank, applied, and the next window is drawn on the next tick.
+
+use super::state::{Deferred, State, try_with_state, with_state};
+use super::{DIMENSION, camp_of, window, world};
+use crate::core::World;
+use crate::core::screens::{self, Click, Live, Screen};
+use crate::core::ui::{self, build::Targets, ids::Id};
+use crate::tr;
+use mod_api::*;
+use std::cell::RefCell;
+use std::collections::HashMap;
+
+/// A camp's identity: its leader and name.
+pub type CampKey = (u128, String);
+
+/// What a player's open Foundry menu shows.
+pub enum Shown {
+    /// A drawn window: a button id is resolved through the targets.
+    Window(Targets),
+}
+
+/// A screen a player has open.
+pub struct Open {
+    /// The camp, by leader and name.
+    pub camp: CampKey,
+    pub screen: Screen,
+    pub shown: Shown,
+    /// The menu's container id, once known.
+    pub window: Option<i32>,
+}
+
+/// Opens `screen` of the player's camp (the nearest one they're admitted to).
+pub fn open(host: &mut dyn ServerHost, player: PlayerRef, screen: Screen) -> Result<(), Text> {
+    let uuid = player.uuid();
+    let at = player.entity().position(&*host);
+    let camp_id = with_state(|s| camp_of(s, uuid, at).map(|i| (s.camps[i].owner, s.camps[i].name.clone()))).ok_or_else(|| tr!("message.foundry_settlements.no_camp", "You have no camp."))?;
+    show(host, player, camp_id, screen, MenuReplace::CloseFirst, 0)
+}
+
+/// Opens `screen` of a camp the caller has already chosen and checked the player may see (a hut block
+/// opens its own colony's window, which need not be the nearest one).
+pub(crate) fn open_in(host: &mut dyn ServerHost, player: PlayerRef, camp_id: CampKey, screen: Screen) -> Result<(), Text> {
+    show(host, player, camp_id, screen, MenuReplace::CloseFirst, 0)
+}
+
+/// Builds the window and (re)opens the menu.
+fn show(host: &mut dyn ServerHost, player: PlayerRef, camp_id: CampKey, screen: Screen, replace: MenuReplace, scroll: u16) -> Result<(), Text> {
+    let uuid = player.uuid();
+    let gone = || if matches!(screen, Screen::Room(_)) { tr!("message.foundry_settlements.room_gone", "That room is gone.") } else { tr!("message.foundry_settlements.screen_gone", "That screen is gone.") };
+    let failed = |e: String| tr!("message.foundry_settlements.screen_failed", "The screen couldn't open: %s", e);
+    let (view, targets) = with_camp(host, &camp_id, screen, |camp, live| ui::build::view(camp, screen, uuid, live, scroll)).ok_or_else(gone)?;
+    let menu = window::open(host, player, &view, replace).map_err(failed)?;
+    // A veto by another mod leaves the old window as it was.
+    let Some(menu) = menu else { return Ok(()) };
+    let window = menu.container_id(&*host);
+    with_state(|s| {
+        s.screens.insert(uuid, Open { camp: camp_id, screen, shown: Shown::Window(targets), window });
+    });
+    Ok(())
+}
+
+/// Runs `f` on the camp with the live numbers `screen` shows (read through a world view).
+fn with_camp<R>(host: &mut dyn ServerHost, camp_id: &CampKey, screen: Screen, f: impl FnOnce(&crate::core::camp::Camp, &Live) -> Option<R>) -> Option<R> {
+    let level = host.level(DIMENSION)?;
+    with_state(|state| {
+        let i = state.camps.iter().position(|c| c.owner == camp_id.0 && c.name == camp_id.1)?;
+        let mut camp = std::mem::replace(&mut state.camps[i], crate::core::camp::Camp::new(0, "", [0, 0, 0]));
+        let mut uuids = HashMap::new();
+        let mut entities = HashMap::new();
+        for c in &camp.colonists {
+            uuids.insert(c.id, c.uuid);
+            if let Some(e) = level.entity_by_uuid(&*host, EntityUuid(c.uuid)) {
+                entities.insert(c.id, e);
+            }
+        }
+        let time = level.game_time(&*host).unwrap_or(0).max(0) as u64;
+        let mut w = world::SunriseWorld {
+            host: RefCell::new(&mut *host),
+            level,
+            entities,
+            cargo: &mut state.cargo,
+            known: RefCell::new(&mut state.creatures),
+            uuids,
+            hands: None,
+            time,
+            night: false,
+        };
+        let mut live = Live::default();
+        for c in &camp.colonists {
+            if let Some((h, m)) = w.health(c.id) {
+                live.health.push((c.id, h, m));
+            }
+            if matches!(screen, Screen::Colonist(id) | Screen::ColonistTab(id, _) if id == c.id) {
+                live.gear.push((c.id, w.equipment(c.id).into_iter().collect()));
+            }
+        }
+        if matches!(screen, Screen::WorkOrders(_) | Screen::Hut(_) | Screen::HutTab(..)) {
+            for o in camp.orders.iter().filter(|o| !o.done) {
+                let total = o.blueprint.parts.len();
+                let placed = (0..total).filter(|&k| camp.part_done(&w, o, k)).count();
+                live.orders.push((o.id, placed as u32, total as u32));
+            }
+        }
+        // The overview's food, the stock the stock window lists, and the bills of the body sheet and the operations windows are
+        // judged by (the doctor's medicine and parts).
+        if matches!(screen, Screen::Camp | Screen::Stock | Screen::Bench | Screen::ColonistTab(_, 2) | Screen::Operations(_) | Screen::OperationPart(..)) {
+            if camp.rt.stockpiles.is_empty() && matches!(screen, Screen::Stock | Screen::Camp | Screen::Bench) {
+                camp.plan(&mut w);
+            }
+            for &p in &camp.rt.stockpiles {
+                for (k, v) in w.container(p).unwrap_or_default() {
+                    *live.stock.entry(k).or_default() += v;
+                }
+            }
+        }
+        drop(w);
+        // The hut window's materials: the styled buildings the adapter knows (Upgrade builds the next level,
+        // Repair and Remove the standing one).
+        if let Screen::Hut(wp) | Screen::HutTab(wp, _) = screen {
+            if let Some(wk) = camp.workplaces.iter().find(|p| p.id == wp) {
+                let build = |level: u8| match wk.style.as_deref().and_then(|st| super::buildings::styled(&*host, st, wk.building_id(), level)) {
+                    Some(bp) => bp.bill(),
+                    None => crate::core::blueprint::hut(wk.work, level).bill(),
+                };
+                let next = if wk.tier < crate::core::blueprint::MAX_TIER { build(wk.tier + 1) } else { Default::default() };
+                live.hut_bills.push(screens::HutBill { wp, next, standing: build(wk.tier) });
+            }
+        }
+        let out = f(&camp, &live);
+        state.camps[i] = camp;
+        out
+    })
+}
+
+/// Applies `click` for `uuid` in their camp and says what to show next (`None` closes). Only the
+/// leader and invited players may change a camp, and every change needs the right of the player's
+/// rank (MANAGE_HUTS; EDIT_PERMISSIONS for the ranks page): a Friend may look, not manage. Checked here
+/// on the server for every click or button.
+pub(crate) fn run_click(s: &mut State, uuid: u128, camp_id: &CampKey, screen: Screen, click: &Click, right: bool, styled: screens::Styled) -> Option<Screen> {
+    let camp = s.camps.iter_mut().find(|c| c.owner == camp_id.0 && c.name == camp_id.1)?;
+    if !camp.admits(uuid) {
+        return None;
+    }
+    if screens::click_needs(click).is_some_and(|need| !camp.can(uuid, need)) {
+        return Some(screen);
+    }
+    let changes = !matches!(click, Click::Nothing | Click::Open(_) | Click::Close | Click::ResearchView { .. });
+    let next = screens::apply_styled(camp, screen, click, right, styled);
+    if changes {
+        s.dirty = true;
+    }
+    next
+}
+
+/// Queues the next page for the next tick (a menu opened inside a click is only staged and never shows),
+/// or closes the player's menu.
+fn go_next(host: &mut dyn ServerHost, player: PlayerRef, uuid: u128, camp_id: CampKey, from: Screen, next: Option<Screen>, scroll: u16) {
+    match next {
+        // The same window again (a toggle, an order, a room picked in the rooms table): keep the list where it was.
+        Some(to) => {
+            let same = to == from || matches!((from, to), (Screen::Rooms | Screen::Room(_), Screen::Room(_)));
+            with_state(|s| s.redraw.push((uuid, camp_id, to, if same { scroll } else { 0 })))
+        }
+        None => {
+            with_state(|s| s.screens.remove(&uuid));
+            if let Some(menu) = player.container_menu(&*host) {
+                let _ = menu.close_container(host);
+            }
+        }
+    }
+}
+
+/// A button of a drawn window, pressed by `uuid` (called from the window Part). Refused while the state is
+/// held (a press made inside a host call under the lock is not a player's), for an id that isn't an action
+/// of the window the player has open, and for anything their rank may not do.
+pub(crate) fn window_button(host: &mut dyn ServerHost, uuid: u128, raw: i32) {
+    if !click_allowed() {
+        return;
+    }
+    let Some(id) = Id::decode(raw) else { return };
+    let Some((camp_id, screen, click)) = with_state(|s| window_click(s, uuid, id)) else { return };
+    let Some(player) = host.player(uuid) else { return };
+    // REPAIR-RP2
+    if matches!(click, Click::DamageClear { .. }) {
+        super::damage::drain_now(host);
+    }
+    let lookup = &*host;
+    let next = with_state(|s| run_click(s, uuid, &camp_id, screen, &click, id.right, &|st, b, l| super::buildings::styled(lookup, st, b, l)));
+    go_next(host, player, uuid, camp_id, screen, next, id.scroll);
+}
+
+/// The click a button id stands for in the window `uuid` has open (`None`: they have none, or the id isn't one of its).
+pub(crate) fn window_click(s: &State, uuid: u128, id: Id) -> Option<(CampKey, Screen, Click)> {
+    let open = s.screens.get(&uuid)?;
+    let Shown::Window(targets) = &open.shown;
+    Some((open.camp.clone(), open.screen, ui::build::resolve(targets, id)?))
+}
+
+/// Whether a menu click may be handled now: not inside a host call made under the state's lock.
+pub(crate) fn click_allowed() -> bool {
+    !super::state::held()
+}
+
+/// Draws the screens clicks asked for (called each server tick, outside any click).
+pub fn flush(host: &mut dyn ServerHost) {
+    let todo = with_state(|s| std::mem::take(&mut s.redraw));
+    for (uuid, camp_id, screen, scroll) in todo {
+        let Some(player) = host.player(uuid) else { continue };
+        // The player closed it meanwhile: leave it closed.
+        if !with_state(|s| s.screens.contains_key(&uuid)) {
+            continue;
+        }
+        if let Err(e) = show(host, player, camp_id, screen, MenuReplace::InPlace, scroll) {
+            super::state::trace(format!("redraw failed: {e:?}"));
+        }
+    }
+}
+
+/// A player's menu closed: forget their screen (unless it was replaced by a newer one).
+pub fn closed(host: &dyn Host, player: PlayerRef, menu: Option<MenuRef>) {
+    let uuid = player.uuid();
+    let window = menu.and_then(|m| m.container_id(host));
+    let _ = closed_core(uuid, window);
+}
+
+/// The state half of [`closed`]. The close hook is fired synchronously by `close_container` and by an
+/// opening that replaces a menu; where the state is held, forgetting waits for the next tick (`false`).
+pub(crate) fn closed_core(uuid: u128, window: Option<i32>) -> bool {
+    let done = try_with_state(|s| {
+        if let Some(open) = s.screens.get(&uuid) {
+            // Only the menu the screen is in: a redraw closes the old window after the new one is
+            // recorded, and that close must not forget the new screen.
+            if open.window == window {
+                s.screens.remove(&uuid);
+            }
+        }
+    });
+    if done.is_none() {
+        super::state::defer(Deferred::ScreenClosed { player: uuid, window });
+    }
+    done.is_some()
+}
+
+pub fn register(r: &mut dyn Registrar) {
+    window::register(r);
+}
+
+/// The server's half of the drawn windows: who may press what, on the real state.
+#[cfg(test)]
+mod window_tests {
+    use super::*;
+    use crate::core::permissions::Rank;
+    use crate::core::prison::Order;
+    use crate::core::ui::build::{self, view};
+    use crate::core::ui::ids::{Act, Id};
+    use crate::core::ui::tests::camp;
+    use crate::core::ui::view::Body;
+
+    const FRIEND: u128 = 0xF41E7D;
+    const STRANGER: u128 = 0x5712A;
+    const NO_STYLE: &dyn Fn(&str, &str, u8) -> Option<crate::core::blueprint::Blueprint> = &|_, _, _| None;
+
+    /// A state with the test camp and a prison window open for the owner, a Friend and a stranger.
+    fn state() -> (State, CampKey, u128) {
+        let mut c = camp();
+        c.permissions.set_rank(FRIEND, Rank::Friend);
+        let owner = c.owner;
+        let key = (owner, c.name.clone());
+        let mut s = State::default();
+        for who in [owner, FRIEND, STRANGER] {
+            let targets = view(&c, Screen::Prison, who, &Live::default(), 0).unwrap().1;
+            s.screens.insert(who, Open { camp: key.clone(), screen: Screen::Prison, shown: Shown::Window(targets), window: Some(3) });
+        }
+        s.camps.push(c);
+        (s, key, owner)
+    }
+
+    /// The order of the first prisoner, as the window shows it.
+    fn order_of(s: &State, who: u128) -> u8 {
+        match view(&s.camps[0], Screen::Prison, who, &Live::default(), 0).unwrap().0.body {
+            Body::Prison(rows) => rows[0].order,
+            _ => unreachable!(),
+        }
+    }
+
+    /// The button id of "set the first prisoner's order to `order`".
+    fn order_button(order: Order) -> Id {
+        Id::new(Act::PrisonerOrder, Order::ALL.iter().position(|o| *o == order).unwrap() as u16)
+    }
+
+    fn press(s: &mut State, key: &CampKey, who: u128, id: Id) -> Option<Option<Screen>> {
+        let (camp, screen, click) = window_click(s, who, id)?;
+        assert_eq!(&camp, key);
+        Some(run_click(s, who, key, screen, &click, id.right, NO_STYLE))
+    }
+
+    #[test]
+    fn the_owner_presses_and_it_is_applied() {
+        let (mut s, key, owner) = state();
+        let before = order_of(&s, owner);
+        let want = Order::ALL.into_iter().find(|o| Order::ALL.iter().position(|x| x == o).unwrap() as u8 != before).unwrap();
+        assert_eq!(press(&mut s, &key, owner, order_button(want)), Some(Some(Screen::Prison)));
+        assert_ne!(order_of(&s, owner), before);
+        assert!(s.dirty);
+    }
+
+    #[test]
+    fn a_friend_may_look_but_a_manage_press_changes_nothing() {
+        let (mut s, key, _) = state();
+        let before = order_of(&s, FRIEND);
+        let want = Order::ALL.into_iter().find(|o| Order::ALL.iter().position(|x| x == o).unwrap() as u8 != before).unwrap();
+        // Admitted, but the rank lacks MANAGE_HUTS: the window stays as it is and nothing is applied.
+        assert_eq!(press(&mut s, &key, FRIEND, order_button(want)), Some(Some(Screen::Prison)));
+        assert_eq!(order_of(&s, FRIEND), before);
+        assert!(!s.dirty);
+        // Looking is allowed: a tab or a Back press is not gated.
+        assert_eq!(press(&mut s, &key, FRIEND, Id::new(Act::Back, 0)), Some(Some(Screen::Camp)));
+    }
+
+    #[test]
+    fn a_stranger_is_denied_even_with_a_window_open_on_their_side() {
+        let (mut s, key, _) = state();
+        let before = order_of(&s, STRANGER);
+        let want = Order::ALL.into_iter().find(|o| Order::ALL.iter().position(|x| x == o).unwrap() as u8 != before).unwrap();
+        // Not admitted: no click, no next screen.
+        assert_eq!(press(&mut s, &key, STRANGER, order_button(want)), Some(None));
+        assert_eq!(order_of(&s, STRANGER), before);
+        assert!(!s.dirty);
+    }
+
+    #[test]
+    fn a_press_without_an_open_window_or_with_a_foreign_id_does_nothing() {
+        let (s, key, owner) = state();
+        // A player with no window.
+        assert!(window_click(&s, 0xDEAD, Id::new(Act::Close, 0)).is_none());
+        // An id the open window does not offer: another window's action, a row past the list, a tab on the prison.
+        for id in [Id::new(Act::Tab, 1), Id::new(Act::PermToggle, 0), Id::new(Act::ArrestGuest, 0), Id::new(Act::PrisonerOrder, 4 * 9), Id::new(Act::PrisonerOps, 9), Id::new(Act::OpenCitizen, 0)] {
+            assert!(window_click(&s, owner, id).is_none(), "{id:?}");
+        }
+        let _ = key;
+    }
+
+    #[test]
+    fn a_press_while_the_state_is_held_is_refused() {
+        // `window_button` bails out before touching anything when called inside a host call under the lock.
+        assert!(click_allowed());
+        let _ = with_state(|_| assert!(!click_allowed()));
+        let _ = build::is_window(Screen::Prison);
+    }
+}

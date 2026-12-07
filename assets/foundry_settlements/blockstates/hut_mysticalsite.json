@@ -1,0 +1,20 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "foundry_settlements:block/hut_mysticalsite",
+      "y": 90
+    },
+    "facing=east": {
+      "model": "foundry_settlements:block/hut_mysticalsite",
+      "y": 180
+    },
+    "facing=south": {
+      "model": "foundry_settlements:block/hut_mysticalsite",
+      "y": 270
+    },
+    "facing=west": {
+      "model": "foundry_settlements:block/hut_mysticalsite",
+      "y": 0
+    }
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "decorations",
+  "pattern": [
+    "GGG",
+    "###",
+    "S S"
+  ],
+  "key": {
+    "G": "minecraft:green_carpet",
+    "#": "#minecraft:wooden_slabs",
+    "S": "minecraft:stick"
+  },
+  "result": {
+    "id": "foundry_settlements:billiards_table",
+    "count": 1
+  }
+}

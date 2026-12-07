@@ -1,0 +1,292 @@
+//! The server's half of a window: the [`View`] built from the camp for one viewer, and the
+//! [`Targets`] the server keeps beside it so a button id can be resolved without trusting the client.
+
+use super::ids::{Act, Id, Link};
+use super::view::{Body, CitizenRow, GuestRow, Overview, PermRow, Permissions, PrisonerRow, Txt, View};
+use crate::core::camp::{Camp, FULL, HUNGER_PER_TICK};
+use crate::core::chronicle::What;
+use crate::core::permissions::{Action, Rank};
+use crate::core::prison::Order;
+use crate::core::screens::{Click, Live, Screen};
+use crate::core::{nutrition, ColonistId, Counts};
+use crate::line;
+
+/// What a window's rows stand for, kept on the server (never sent).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Targets {
+    pub screen: Screen,
+    pub citizens: Vec<ColonistId>,
+    pub prisoners: Vec<ColonistId>,
+    pub guests: Vec<String>,
+    pub players: Vec<u128>,
+    /// The rank the permissions tab shows.
+    pub rank: u8,
+    /// The paper windows' list: the click each row stands for, in the view's order (`Click::Nothing`
+    /// for a row that isn't a button).
+    pub rows: Vec<Click>,
+    /// What the rows of the work orders, requests, rooms and research windows stand for (`lane_c.rs`).
+    pub ext: super::lane_c::Ext,
+}
+
+/// Whether `screen` is drawn as a window. Every screen is: there are no chest menus (`sheet_tests`
+/// walks every variant).
+pub fn is_window(screen: Screen) -> bool {
+    matches!(screen, Screen::Camp | Screen::Citizens | Screen::Permissions(_) | Screen::Prison | Screen::Arrest) || animal_screen(screen) || super::paper_screen(screen) || super::lane_c::is_window(screen) || super::sheet::is_sheet(screen)
+}
+
+/// ANIMALS: `animals::ui_tab` and `animals::ui_animal` build these and fill `Targets::rows`.
+fn animal_screen(screen: Screen) -> bool {
+    matches!(screen, Screen::Animals(_) | Screen::Animal(_) | Screen::HutAnimals(_))
+}
+
+/// The window for `screen` as `viewer` sees it, scrolled to `scroll`; `None` when what it shows is gone.
+pub fn view(camp: &Camp, screen: Screen, viewer: u128, live: &Live, scroll: u16) -> Option<(View, Targets)> {
+    match screen {
+        Screen::Animals(page) => return crate::core::animals::ui_tab::view(camp, page, viewer, live, scroll),
+        Screen::Animal(uuid) => return crate::core::animals::ui_animal::view(camp, uuid, viewer, live, scroll),
+        Screen::HutAnimals(wp) => return crate::core::animals::ui_animal::hut_view(camp, wp, viewer, live, scroll),
+        _ => {}
+    }
+    // The hut window and the body sheet build their own (`hut.rs`, `body.rs`).
+    if let Some(built) = super::hut::view(camp, screen, viewer, live, scroll).or_else(|| super::body::view(camp, screen, viewer, live, scroll)) {
+        return Some(built);
+    }
+    if super::sheet::is_sheet(screen) {
+        return super::sheet::view(camp, screen, viewer, live, scroll);
+    }
+    let manage = camp.can(viewer, Action::ManageHuts);
+    let edit_perms = camp.can(viewer, Action::EditPermissions);
+    let mut t = Targets { screen, citizens: Vec::new(), prisoners: Vec::new(), guests: Vec::new(), players: Vec::new(), rank: Rank::Friend.id() as u8, rows: Vec::new(), ext: Default::default() };
+    let free: Vec<_> = camp.colonists.iter().filter(|c| c.prisoner.is_none()).collect();
+    let title = Txt::from(line!("screen.foundry_settlements.camp_title", "%s - %s/%s colonists", &camp.name, camp.colonists.len(), camp.cap()));
+    let (title, body) = match screen {
+        Screen::Camp => {
+            let n = free.len().max(1) as f32;
+            let mood = (free.iter().map(|c| c.mood as f32).sum::<f32>() / n).round() as i32;
+            let fed = (free.iter().map(|c| c.hunger).sum::<f32>() / n / FULL * 100.0).round().clamp(0.0, 100.0) as u8;
+            let larder = larder(camp, &live.stock);
+            // The first running research: its name and how far it is.
+            let studying = camp.research.active.first().and_then(|a| {
+                let node = crate::core::research_tree::tree().node(&a.id)?;
+                let pct = node.units.saturating_sub(a.units_left).saturating_mul(100) / node.units.max(1);
+                Some((node.name.clone(), pct.min(100) as u8))
+            });
+            let o = Overview {
+                name: camp.name.clone(),
+                colonists: free.len() as u16,
+                cap: camp.cap() as u16,
+                mood: if free.is_empty() { 0 } else { mood },
+                fed: if free.is_empty() { 0 } else { fed },
+                food: larder.percent,
+                meals: larder.meals,
+                meal_target: camp.meal_target,
+                food_days: larder.days,
+                beds: free.iter().filter(|c| c.bed.is_some()).count() as u16,
+                researching: camp.research.active.len() as u32,
+                spoiled: camp.rt.spoiled,
+                studying,
+                guards: free.iter().filter(|c| c.hired == Some(crate::core::Work::Guard)).count() as u16,
+                threats: camp.rt.threats.len().min(999) as u16,
+                events: recent_events(camp),
+            };
+            (title, Body::Overview(o))
+        }
+        Screen::Citizens => {
+            let rows = free
+                .iter()
+                .map(|c| {
+                    t.citizens.push(c.id);
+                    let health = live.health.iter().find(|h| h.0 == c.id).map(|h| (h.1, h.2)).or(c.health);
+                    CitizenRow {
+                        name: c.name.clone(),
+                        job: Txt::from(c.hired.map_or_else(|| line!("message.foundry_settlements.colonist_cap", "Colonist"), |w| w.title_line())),
+                        mood: c.mood,
+                        health: health.map(|(h, m)| (h.round().max(0.0) as u16, m.round().max(1.0) as u16)),
+                        food: (c.hunger / FULL * 100.0).round().clamp(0.0, 100.0) as u8,
+                    }
+                })
+                .collect();
+            (title, Body::Citizens(rows))
+        }
+        Screen::Permissions(r) => {
+            let shown = Rank::from_id(usize::from(r)).unwrap_or(Rank::Friend);
+            t.rank = shown.id() as u8;
+            let players = camp.permissions.players.iter().take(4).map(|(who, rank)| {
+                t.players.push(*who);
+                (format!("{who:032x}"), Txt::from(rank.title()))
+            }).collect();
+            let actions = Action::ALL
+                .into_iter()
+                .map(|a| PermRow { name: Txt::key(&format!("perm.action.{}", a.key())), on: camp.permissions.rank_can(shown, a), enforced: a.enforced() })
+                .collect();
+            (title, Body::Permissions(Permissions { rank: t.rank, ranks: Rank::ALL.into_iter().map(|r| Txt::from(r.title())).collect(), players, actions }))
+        }
+        Screen::Prison => {
+            let now = camp.rt.last_tick.unwrap_or(0);
+            let rows = camp
+                .colonists
+                .iter()
+                .filter_map(|c| {
+                    let pr = c.prisoner.as_ref()?;
+                    t.prisoners.push(c.id);
+                    Some(PrisonerRow {
+                        name: c.name.clone(),
+                        faction: faction(camp, pr),
+                        guilty: pr.kind.guilty() || pr.guilty_until > now,
+                        resistance: (pr.resistance * 10.0).round().max(0.0) as u16,
+                        resistance_max: (pr.kind.resistance_range().1 * 10) as u16,
+                        mood: c.mood,
+                        fed: (pr.food * 100.0).round().clamp(0.0, 100.0) as u8,
+                        order: Order::ALL.iter().position(|o| *o == pr.order).unwrap_or(0) as u8,
+                    })
+                })
+                .collect();
+            (Txt::from(line!("screen.foundry_settlements.prison_title", "%s - prison", &camp.name)), Body::Prison(rows))
+        }
+        Screen::Arrest => {
+            let rows = camp
+                .trade
+                .guests
+                .iter()
+                .filter(|g| !g.leaving)
+                .map(|g| {
+                    t.guests.push(g.name.clone());
+                    GuestRow { name: g.name.clone(), caravan: g.caravan }
+                })
+                .collect();
+            (Txt::from(line!("screen.foundry_settlements.arrest_title", "%s - arrest", &camp.name)), Body::Arrest(rows))
+        }
+        _ => super::lane_c::view(camp, screen, live, &mut t, title)?,
+    };
+    Some((View { title, scroll, manage, edit_perms, body }, t))
+}
+
+/// The faction a prisoner belongs to, by name (an arrested colonist belongs to none).
+fn faction(camp: &Camp, pr: &crate::core::prison::Prisoner) -> String {
+    if pr.was_colonist {
+        return camp.name.clone();
+    }
+    let id = pr.faction.unwrap_or_else(|| pr.kind.default_faction());
+    camp.factions.get(id).map_or_else(|| "?".to_owned(), |f| f.name.clone())
+}
+
+/// Whether a window of `screen` takes a button of `act` at all.
+fn takes(screen: Screen, act: Act) -> bool {
+    match screen {
+        Screen::Camp => matches!(act, Act::Tab | Act::Close | Act::Link),
+        Screen::Citizens => matches!(act, Act::Tab | Act::Close | Act::Link | Act::OpenCitizen),
+        Screen::Permissions(_) => matches!(act, Act::Tab | Act::Close | Act::Link | Act::PermRank | Act::PermToggle | Act::PermPlayer),
+        Screen::Prison => matches!(act, Act::Back | Act::Close | Act::PrisonerOrder | Act::PrisonerOps | Act::OpenArrest),
+        Screen::Arrest => matches!(act, Act::Back | Act::Close | Act::ArrestGuest),
+        _ => false,
+    }
+}
+
+/// The click a button id stands for in this window, or `None` for an id the window doesn't have
+/// (an unknown action, another window's action, a row out of range). The server still checks the
+/// player's rank for the click (`screens::click_needs`) before it changes anything.
+pub fn resolve(t: &Targets, id: Id) -> Option<Click> {
+    if animal_screen(t.screen) {
+        return match id.act {
+            Act::Close => Some(Click::Close),
+            Act::Back => Some(Click::Open(Screen::Camp)),
+            _ => t.rows.get(usize::from(id.row)).cloned().filter(|c| *c != Click::Nothing),
+        };
+    }
+    if super::paper_screen(t.screen) {
+        return super::paper_resolve(t, id);
+    }
+    if super::sheet::is_sheet(t.screen) {
+        return super::sheet::resolve(t, id);
+    }
+    if let Some(click) = super::lane_c::resolve(t, id) {
+        return click;
+    }
+    if !takes(t.screen, id.act) {
+        return None;
+    }
+    let row = usize::from(id.row);
+    Some(match id.act {
+        Act::Tab => Click::Open(match id.row {
+            0 => Screen::Camp,
+            1 => Screen::Citizens,
+            2 => Screen::Permissions(t.rank),
+            _ => return None,
+        }),
+        Act::Close => Click::Close,
+        Act::Back => Click::Open(if t.screen == Screen::Arrest { Screen::Prison } else { Screen::Camp }),
+        Act::OpenCitizen => Click::Open(Screen::Colonist(*t.citizens.get(row)?)),
+        Act::PermRank => Click::Open(Screen::Permissions(Rank::from_id(row)?.id() as u8)),
+        Act::PermToggle => Click::PermToggle { rank: t.rank, action: Action::from_id(row)?.id() as u8 },
+        Act::PermPlayer => Click::PermPlayer { player: *t.players.get(row)? },
+        Act::Link => Click::Open(Link::from_row(id.row)?.screen()),
+        Act::PrisonerOrder => Click::Order { id: *t.prisoners.get(row / Order::ALL.len())?, order: *Order::ALL.get(row % Order::ALL.len())? },
+        Act::PrisonerOps => Click::Open(Screen::Operations(*t.prisoners.get(row)?)),
+        Act::OpenArrest => Click::Open(Screen::Arrest),
+        Act::ArrestGuest => Click::Arrest { name: t.guests.get(row)?.clone() },
+        // The paper windows' and lane C's actions are resolved above; no other window takes them.
+        _ => return None,
+    })
+}
+
+/// The stockpiles' food: items, their percent of the meal target, and the whole days they last.
+struct Larder {
+    meals: u32,
+    percent: u8,
+    days: Option<u16>,
+}
+
+/// A colonist eats a food item for `nutrition * 5` hunger (times the saturation research) and loses
+/// `HUNGER_PER_TICK` all day (a Gourmand faster): the same numbers the camp's eating runs on.
+fn larder(camp: &Camp, stock: &Counts) -> Larder {
+    let (mut meals, mut points) = (0u32, 0.0f32);
+    for (item, &count) in stock {
+        if let Some(n) = nutrition(item) {
+            meals = meals.saturating_add(count);
+            points += (n * 5) as f32 * count as f32;
+        }
+    }
+    points *= crate::core::research_effects::saturation_mult(camp);
+    let daily: f32 = camp.colonists.iter().filter(|c| c.prisoner.is_none()).map(|c| HUNGER_PER_TICK * 24_000.0 * crate::core::traits::hunger_mult(&c.traits)).sum();
+    let percent = if camp.meal_target == 0 { 100 } else { (u64::from(meals) * 100 / u64::from(camp.meal_target)).min(100) as u8 };
+    // The small addition keeps a whole number of days from rounding down to one less.
+    let days = (daily > 0.0).then(|| (points / daily + 0.001).floor().min(999.0) as u16);
+    Larder { meals, percent, days }
+}
+
+/// The last five things worth a line on the overview, each with its day, newest first: hostiles at the
+/// gate and a caravan trading (today), then arrivals, deaths, finished buildings and research, raids.
+fn recent_events(camp: &Camp) -> Vec<Txt> {
+    let key = |key: &str, arg: String| Txt::Key { key: format!("ui.foundry_settlements.{key}"), args: vec![Txt::lit(arg)] };
+    let today = camp.rt.last_tick.unwrap_or(0);
+    let mut dated: Vec<(u64, Txt)> = Vec::new();
+    for c in camp.colonists.iter().filter(|c| c.prisoner.is_none()) {
+        dated.push((c.joined, key("event_joined", c.name.clone())));
+    }
+    for m in &camp.memorials {
+        dated.push((m.died, key("event_died", m.name.clone())));
+    }
+    for e in &camp.chronicle {
+        let name = match e.what {
+            What::Built => "event_built",
+            What::Researched => "event_researched",
+            What::Raid => "event_raid",
+            What::Fire => "event_fire",
+        };
+        dated.push((e.at, key(name, e.name.clone())));
+    }
+    // Newest first; a stable sort keeps the order above for events of one tick.
+    dated.sort_by_key(|e| std::cmp::Reverse(e.0));
+    let mut now = Vec::new();
+    if !camp.rt.threats.is_empty() {
+        now.push((today, key("event_threats", camp.rt.threats.len().to_string())));
+    }
+    if let Some(c) = &camp.trade.caravan {
+        now.push((today, key("event_caravan", c.name.clone())));
+    }
+    now.into_iter()
+        .chain(dated)
+        .take(5)
+        .map(|(at, what)| Txt::Key { key: "ui.foundry_settlements.event_line".into(), args: vec![Txt::lit((at / 24_000 + 1).to_string()), what] })
+        .collect()
+}

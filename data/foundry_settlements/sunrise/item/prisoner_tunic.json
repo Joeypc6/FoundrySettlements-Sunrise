@@ -1,0 +1,20 @@
+{
+  "template": "minecraft:paper",
+  "max_stack_size": 1,
+  "components": {
+    "minecraft:equippable": {
+      "slot": "chest",
+      "asset_id": "foundry_settlements:prisoner_uniform",
+      "equip_sound": "minecraft:item.armor.equip_leather"
+    },
+    "minecraft:attribute_modifiers": [
+      {
+        "type": "minecraft:armor",
+        "amount": 1.0,
+        "operation": "add_value",
+        "id": "foundry_settlements:prisoner_tunic",
+        "slot": "chest"
+      }
+    ]
+  }
+}

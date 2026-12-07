@@ -1,0 +1,15 @@
+{
+  "values": [
+    "#minecraft:is_jungle",
+    "minecraft:swamp",
+    "minecraft:mangrove_swamp",
+    "minecraft:jungle",
+    "minecraft:sparse_jungle",
+    "minecraft:bamboo_jungle",
+    "minecraft:beach",
+    "minecraft:river",
+    "minecraft:lush_caves",
+    "minecraft:warm_ocean",
+    "minecraft:dripstone_caves"
+  ]
+}

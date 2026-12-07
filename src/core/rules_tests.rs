@@ -1,0 +1,181 @@
+//! CFG-rules.
+
+use super::rules::Rules;
+
+#[test]
+fn defaults_match_the_table() {
+    let r = Rules::default();
+    assert_eq!(
+        (r.min_colony_distance, r.initial_colony_size, r.max_colony_size, r.max_sites_per_owner, r.abandon_after_hours),
+        (8, 4, 20, 3, 0)
+    );
+    assert_eq!((r.abandon_clear_officers, r.research_speed, r.debug_away_speed, r.op_bypass_level, r.creative_research_completion), (false, 100, 1, 2, false));
+    assert_eq!(r.list().len(), 69);
+    assert!(!r.raid_doctors_shelter);
+    // VILLAGES-V1
+    assert_eq!((r.villages_vanilla, r.villages_convert), (false, true));
+    // ANIMALS
+    assert_eq!(
+        (r.animals, r.animal_downed, r.animal_downed_seconds, r.animal_death_down_percent, r.animal_low_health_down_percent),
+        (true, true, 120, 33, 15)
+    );
+    assert_eq!(
+        (r.animal_corpses, r.animal_corpse_cap, r.taming, r.tame_revenge_percent, r.player_tame_skill),
+        (true, 128, true, 100, 8)
+    );
+    assert_eq!(
+        (r.animal_training, r.animal_bonding, r.tamed_undead_burn, r.animal_hunger, r.animal_hunger_percent),
+        (true, true, false, true, 100)
+    );
+    assert_eq!(
+        (r.creeper_death_explosion, r.creeper_death_fire, r.creeper_death_block_damage, r.creeper_swell_block_damage, r.volatile_oil_explodes),
+        (true, true, false, true, true)
+    );
+    // FILTH-FL1
+    assert_eq!((r.filth, r.filth_tracking_percent, r.filth_weathering, r.rubble_slows_players), (true, 100, true, true));
+    // FIRE-F1
+    assert_eq!((r.fire_spread, r.fire_spread_percent, r.arson), (true, 100, true));
+    // TS4: held spoilage is on by default, the cap of placed parts is 256.
+    assert_eq!((r.held_spoilage, r.max_placed_parts), (true, 256));
+    assert!(r.list().iter().all(|(_, v, d)| v == d));
+}
+
+#[test]
+fn heldspoil_switches_food_in_inventories_and_the_cap_has_a_range() {
+    let mut r = Rules::default();
+    assert_eq!(r.set("heldspoil", "off").unwrap().to_english(), "heldspoil = false");
+    assert!(!r.held_spoilage);
+    assert_eq!(r.get("heldspoil").as_deref(), Some("false"));
+    r.set("heldspoil", "on").unwrap();
+    assert!(r.held_spoilage);
+    assert!(r.set("heldspoil", "maybe").is_err());
+    r.set("max_placed_parts", "40").unwrap();
+    assert_eq!(r.max_placed_parts, 40);
+    assert!(r.set("max_placed_parts", "0").is_err());
+    assert!(Rules::decode(r#"{"research_speed": 250}"#).held_spoilage, "an older save has it on");
+}
+
+#[test]
+fn set_validates_the_range_and_names_it_in_the_error() {
+    let mut r = Rules::default();
+    assert_eq!(r.set("abandon_after_hours", "1").unwrap().to_english(), "abandon_after_hours = 1");
+    let e = r.set("abandon_after_hours", "9999999").unwrap_err().to_english();
+    assert!(e.contains("0") && e.contains("87600"), "{e}");
+    assert_eq!(r.abandon_after_hours, 1);
+    assert!(r.set("min_colony_distance", "0").is_err());
+    assert!(r.set("min_colony_distance", "abc").is_err());
+    assert!(r.set("op_bypass_level", "5").is_err());
+    assert_eq!(r.set("creative_research_completion", "true").unwrap().to_english(), "creative_research_completion = true");
+    assert!(r.set("creative_research_completion", "maybe").is_err());
+}
+
+#[test]
+fn round_trip_json_with_missing_fields_uses_defaults() {
+    let mut r = Rules::default();
+    r.set("research_speed", "500").unwrap();
+    assert_eq!(Rules::decode(&r.encode()), r);
+    let old = Rules::decode(r#"{"research_speed": 250}"#);
+    assert_eq!(old.research_speed, 250);
+    assert_eq!(old.min_colony_distance, 8);
+    assert_eq!(Rules::decode("garbage"), Rules::default());
+}
+
+#[test]
+fn initial_colony_size_changes_apply_to_new_claims_only() {
+    let mut r = Rules::default();
+    let mut radii = vec![r.new_claim_radius()];
+    r.set("initial_colony_size", "6").unwrap();
+    radii.push(r.new_claim_radius());
+    assert_eq!(radii, vec![4, 6]);
+}
+
+#[test]
+fn unknown_key_is_refused() {
+    let mut r = Rules::default();
+    assert!(r.set("nonsense", "1").unwrap_err().to_english().contains("nonsense"));
+    assert_eq!(r, Rules::default());
+}
+
+#[test]
+fn faction_and_evolution_keys_have_the_spec_defaults_and_ranges() {
+    let mut r = Rules::default();
+    for (key, default, low, high) in [
+        ("evolution_time_weight", 6600, 0, 1000000),
+        ("evolution_colony_weight", 1000, 0, 1000000),
+        ("evolution_industry_weight", 8400, 0, 1000000),
+        ("evolution_industry_daily_cap", 5000, 0, 1000000),
+        ("evolution_destroy_weight", 29000, 0, 1000000),
+        ("evolution_kill_weight", 720, 0, 1000000),
+        ("faction_inhabited_percent", 70, 0, 100),
+        ("faction_expansion_days", 10, 0, 1000),
+        ("faction_expansion_percent", 15, 0, 100),
+        ("faction_resettle_days", 20, 1, 1000),
+        ("faction_npcs_per_site", 12, 0, 32),
+        ("debug_faction_speed", 1, 1, 1000),
+    ] {
+        assert_eq!(r.get(key), Some(default.to_string()), "{key}");
+        r.set(key, &low.to_string()).unwrap();
+        r.set(key, &high.to_string()).unwrap();
+        assert!(r.set(key, &(low - 1).to_string()).is_err(), "{key}");
+        assert!(r.set(key, &(high + 1).to_string()).is_err(), "{key}");
+    }
+    for key in ["evolution_enabled", "factions_enabled"] {
+        assert_eq!(r.get(key).as_deref(), Some("true"));
+        r.set(key, "false").unwrap();
+        assert_eq!(r.get(key).as_deref(), Some("false"));
+    }
+    assert_eq!(Rules::decode(r#"{"research_speed": 250}"#).evolution_time_weight, 6600, "an older save has the defaults");
+}
+
+#[test]
+fn the_village_keys_are_set_by_their_dotted_names() {
+    let mut r = Rules::default();
+    assert_eq!(r.set("villages.vanilla", "true").unwrap().to_english(), "villages.vanilla = true");
+    r.set("villages.convert", "off").unwrap();
+    assert_eq!((r.villages_vanilla, r.villages_convert), (true, false));
+    assert_eq!(Rules::decode(&r.encode()), r);
+    assert!(!Rules::decode("{}").villages_vanilla, "an older save has no vanilla villages");
+}
+
+#[test]
+fn animal_keys_have_the_spec_defaults_and_ranges() {
+    let mut r = Rules::default();
+    for (key, default, low, high) in [
+        ("animal_downed_seconds", 120, 10, 3600),
+        ("animal_death_down_percent", 33, 0, 100),
+        ("animal_low_health_down_percent", 15, 0, 100),
+        ("animal_corpse_cap", 128, 0, 1024),
+        ("tame_revenge_percent", 100, 0, 500),
+        ("player_tame_skill", 8, 0, 20),
+        ("animal_hunger_percent", 100, 0, 500),
+    ] {
+        assert_eq!(r.get(key), Some(default.to_string()), "{key}");
+        r.set(key, &low.to_string()).unwrap();
+        r.set(key, &high.to_string()).unwrap();
+        assert!(r.set(key, &(low - 1).to_string()).is_err(), "{key}");
+        assert!(r.set(key, &(high + 1).to_string()).is_err(), "{key}");
+    }
+    for (key, default) in [
+        ("animals", true),
+        ("animal_downed", true),
+        ("animal_corpses", true),
+        ("taming", true),
+        ("animal_training", true),
+        ("animal_bonding", true),
+        ("tamed_undead_burn", false),
+        ("animal_hunger", true),
+        ("creeper_death_explosion", true),
+        ("creeper_death_fire", true),
+        ("creeper_death_block_damage", false),
+        ("creeper_swell_block_damage", true),
+        ("volatile_oil_explodes", true),
+    ] {
+        assert_eq!(r.get(key), Some(default.to_string()), "{key}");
+        let flipped = (!default).to_string();
+        r.set(key, &flipped).unwrap();
+        assert_eq!(r.get(key), Some(flipped), "{key}");
+    }
+    let old = Rules::decode(r#"{"research_speed": 250}"#);
+    assert!(old.animals && old.animal_corpses && !old.tamed_undead_burn);
+    assert_eq!(old.animal_downed_seconds, 120);
+}

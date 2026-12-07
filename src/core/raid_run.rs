@@ -1,0 +1,396 @@
+//! RAIDS R2: the raid runtime, ported from MineColonies' `HordeRaidEvent.java` and `RaidManager.java`
+//! (GPL-3.0; see NOTICE): camp fires, preparation, the roster, respawns, the end and what the colony is told.
+
+use super::body::Rng;
+use super::camp::Camp;
+use super::line::Line;
+use super::permissions::Action;
+use super::raiders;
+use super::raids::{self, Active, Bar, Culture, Horde, Member, Phase, Replaced, Spawn};
+use super::{BlockView, Pos, World};
+use crate::line;
+
+/// MineColonies' raid event update (`onUpdate`).
+const UPDATE: u64 = 500;
+/// How often the running raid is looked at.
+const STEP: u64 = 20;
+/// Preparation: 3 updates, 6 when the raiders camp within [`NEAR`] of the colony.
+const PREPARE: u64 = 3 * UPDATE;
+const PREPARE_NEAR: u64 = 6 * UPDATE;
+const NEAR: i64 = 100;
+/// A raid of at most this many sounds the early horns.
+const SMALL: u32 = 5;
+/// "Only %s raiders left" from here down.
+const FEW: u32 = 5;
+pub const CAMPFIRE: &str = "minecraft:campfire";
+
+/// Why a raid is over.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ending {
+    /// All gone, or fewer than a tenth left.
+    Defeated,
+    /// The fourth nightfall.
+    Nightfall,
+    /// More than half the colony was lost.
+    Mercy,
+    Peaceful,
+}
+
+/// The raiders still in the raid, loaded or not.
+pub fn alive(raid: &Active) -> u32 {
+    raid.points.iter().map(|p| p.members.len() as u32).sum()
+}
+
+/// Whether the raider belongs to the camp's raid.
+pub fn on_roster(camp: &Camp, uuid: u128) -> bool {
+    camp.raids.active.as_ref().is_some_and(|a| a.points.iter().any(|p| p.members.iter().any(|m| m.uuid == uuid)))
+}
+
+fn receivers(camp: &Camp) -> Vec<u128> {
+    camp.permissions.who_can(camp.owner, Action::ReceiveMessages)
+}
+
+fn colony_heart(camp: &Camp) -> Pos {
+    camp.hall.unwrap_or(camp.center)
+}
+
+/// The compass direction of `to` as seen from `from`.
+pub fn direction(from: Pos, to: Pos) -> Line {
+    let (dx, dz) = (f64::from(to[0] - from[0]), f64::from(to[2] - from[2]));
+    let degrees = dx.atan2(-dz).to_degrees().rem_euclid(360.0);
+    match ((degrees + 22.5) / 45.0) as u32 % 8 {
+        0 => line!("raid.foundry_settlements.north", "north"),
+        1 => line!("raid.foundry_settlements.north_east", "north-east"),
+        2 => line!("raid.foundry_settlements.east", "east"),
+        3 => line!("raid.foundry_settlements.south_east", "south-east"),
+        4 => line!("raid.foundry_settlements.south", "south"),
+        5 => line!("raid.foundry_settlements.south_west", "south-west"),
+        6 => line!("raid.foundry_settlements.west", "west"),
+        _ => line!("raid.foundry_settlements.north_west", "north-west"),
+    }
+}
+
+fn warning(culture: Culture, horde: &Horde, from: Line, colony: &str) -> Line {
+    let (who, colony) = (culture.title(), colony.to_owned());
+    match horde.size() {
+        1 => line!("message.foundry_settlements.raid_warning_small", "Strangers have been spotted: %s, to the %s of %s!", who, from, colony),
+        2 => line!("message.foundry_settlements.raid_warning_medium", "Colonists report rumours of %s to the %s of %s!", who, from, colony),
+        3 => line!("message.foundry_settlements.raid_warning_big", "Buckle up! %s are coming from the %s for %s!", who, from, colony),
+        _ => line!("message.foundry_settlements.raid_warning_huge", "A huge horde of %s is coming from the %s toward %s, and they are not here to play!", who, from, colony),
+    }
+}
+
+fn beaten(culture: Culture, from: Line) -> Line {
+    match culture {
+        Culture::Barbarian => line!("message.foundry_settlements.raid_beaten_barbarian", "The Barbarians from the %s met their match and were defeated.", from),
+        Culture::Pirate => line!("message.foundry_settlements.raid_beaten_pirate", "The Pirates from the %s decided that without a ship, a pirate's life is a poor career choice.", from),
+        Culture::Egyptian => line!("message.foundry_settlements.raid_beaten_egyptian", "The ancient mummies from the %s have returned to dust.", from),
+        Culture::Norsemen => line!("message.foundry_settlements.raid_beaten_norsemen", "The Norsemen from the %s have departed for Valhalla.", from),
+        Culture::Amazon => line!("message.foundry_settlements.raid_beaten_amazon", "The Amazon warriors from the %s have been pushed back into the forest.", from),
+    }
+}
+
+fn end_line(variant: u64, colony: &str) -> Line {
+    let colony = colony.to_owned();
+    match variant % 3 {
+        0 => line!("message.foundry_settlements.raid_won_0", "Victory! %s successfully defended against the invaders!", colony),
+        1 => line!("message.foundry_settlements.raid_won_1", "You defended %s against the raiders; they were a poor match for your defences!", colony),
+        _ => line!("message.foundry_settlements.raid_won_2", "Together, the brave defenders of %s stood tall and drove the invaders into the shadows!", colony),
+    }
+}
+
+fn horn(culture: Culture, initial: u32) -> &'static str {
+    match culture {
+        Culture::Egyptian => "foundry_settlements:raid.desert.desert_raid_warning",
+        _ if initial <= SMALL => "foundry_settlements:raid.raid_alert_early",
+        _ => "foundry_settlements:raid.raid_alert",
+    }
+}
+
+fn victory(initial: u32) -> &'static str {
+    if initial <= SMALL { "foundry_settlements:raid.raid_won_early" } else { "foundry_settlements:raid.raid_won" }
+}
+
+fn bar(camp: &Camp, raid: &Active) -> Bar {
+    let from = raid.points.first().map_or(colony_heart(camp), |p| p.spawn);
+    Bar {
+        key: (camp.center, raid.started),
+        title: line!("raid.foundry_settlements.bar", "%s - %s", raid.culture.title(), direction(colony_heart(camp), from)),
+        progress: (alive(raid) as f32 / raid.initial.max(1) as f32).min(1.0),
+        players: receivers(camp),
+    }
+}
+
+fn centred(p: Pos) -> [f64; 3] {
+    [f64::from(p[0]) + 0.5, f64::from(p[1]), f64::from(p[2]) + 0.5]
+}
+
+fn between(rng: &mut Rng, low: i32, high: i32) -> i32 {
+    low + (rng.next_u64() % (high - low + 1) as u64) as i32
+}
+
+/// A standing cell within 3 blocks of `spawn`, off the camp fires.
+fn muster(w: &dyn World, spawn: Pos, fires: &[Pos], rng: &mut Rng) -> Pos {
+    let near = [spawn[0] + between(rng, -3, 3), spawn[1], spawn[2] + between(rng, -3, 3)];
+    raids::floor_near(w, near, 1, 3).filter(|p| !fires.contains(&[p[0], p[1] - 1, p[2]])).unwrap_or(spawn)
+}
+
+/// `spawnCampFires`: one for every five raiders, 3 to 7 blocks out, three tries each.
+fn light_fires(w: &mut dyn World, spawn: Pos, size: u32, rng: &mut Rng) -> (Vec<Pos>, Vec<Replaced>) {
+    let (mut fires, mut restore) = (Vec::new(), Vec::new());
+    for _ in 0..(size / 5).max(1) {
+        for _ in 0..3 {
+            let angle = f64::from(rng.f32()) * std::f64::consts::TAU;
+            let out = f64::from(between(rng, 3, 7));
+            let near = [spawn[0] + (out * angle.cos()).round() as i32, spawn[1], spawn[2] + (out * angle.sin()).round() as i32];
+            let Some(at) = raids::floor_near(w, near, 0, 3).filter(|p| !fires.contains(p)) else { continue };
+            let Some((block, props)) = w.full_state(at) else { continue };
+            if w.restore_block(at, CAMPFIRE, &[]) {
+                fires.push(at);
+                restore.push(Replaced { pos: at, block, props, placed: CAMPFIRE.to_owned() });
+                break;
+            }
+        }
+    }
+    (fires, restore)
+}
+
+/// Puts a planned raid into the world (camp fires, raiders, warnings); true once it is out.
+/// `raids::start` records it then.
+pub fn launch(camp: &mut Camp, w: &mut dyn World, raid: &mut Active) -> bool {
+    let mut rng = Rng::new(raid.started ^ (camp.center[0] as u64).rotate_left(24) ^ (camp.center[2] as u64).rotate_left(48) ^ 0x5241_4944);
+    let hordes: Vec<Horde> = raid.points.iter().map(|p| p.horde).collect();
+    let units = raiders::units(raid.culture, &hordes, raid.tier, raid.amount);
+    // The live cap counts the tier's extras and riders too.
+    let mut room = camp.rt.raid_settings.max_raiders.max(0) as usize + 1;
+    for (point, list) in raid.points.iter_mut().zip(units) {
+        let (fires, restore) = light_fires(w, point.spawn, point.horde.total(), &mut rng);
+        for unit in list {
+            let size = 1 + usize::from(unit.rider.is_some());
+            if size > room {
+                continue;
+            }
+            let at = centred(muster(w, point.spawn, &fires, &mut rng));
+            let spawn = Spawn { kind: unit.kind, at, level: raid.level, diff_mod: raid.diff_mod, tier: raid.tier, elite: unit.elite, rider: unit.rider };
+            let kinds = std::iter::once((unit.kind, unit.elite)).chain(unit.rider.map(|r| (r, false)));
+            for (uuid, (kind, elite)) in w.raider_spawn(&spawn).into_iter().zip(kinds) {
+                point.members.push(Member { uuid, kind: kind.to_owned(), elite });
+                room -= 1;
+            }
+        }
+        point.campfires = fires;
+        point.restore = restore;
+    }
+    raid.initial = alive(raid);
+    if raid.initial == 0 {
+        for point in &mut raid.points {
+            camp.raids.restore.append(&mut point.restore);
+        }
+        restore(camp, w);
+        return false;
+    }
+    raid.updated = raid.started;
+    let heart = colony_heart(camp);
+    for point in &raid.points {
+        let note = warning(raid.culture, &point.horde, direction(heart, point.spawn), &camp.name);
+        camp.rt.jail.notes.push(note);
+    }
+    w.raid_sound(&receivers(camp), horn(raid.culture, raid.initial));
+    w.raid_bar(&bar(camp, raid));
+    true
+}
+
+/// Puts back what raids replaced, as the ground loads; a block somebody else put there since stays.
+fn restore(camp: &mut Camp, w: &mut dyn World) {
+    camp.raids.restore.retain(|r| {
+        let Some((now, _)) = w.full_state(r.pos) else { return true };
+        let ours = now == r.placed || w.block(r.pos) == BlockView::Air;
+        ours && now != r.block && !w.restore_block(r.pos, &r.block, &r.props)
+    });
+}
+
+/// The running raid is over: raiders, camp fires and the bar go, the history is written.
+pub fn end(camp: &mut Camp, w: &mut dyn World, why: Ending) {
+    if camp.raids.active.is_none() {
+        return;
+    }
+    super::kidnap::free_all(camp, w);
+    super::raid_fate::spill_all_loot(camp, w);
+    let Some(raid) = camp.raids.active.as_mut() else { return };
+    let mut blocks = Vec::new();
+    for point in &mut raid.points {
+        for member in point.members.drain(..) {
+            // The downed lie on until captured or dead.
+            if why == Ending::Peaceful || !camp.raid_ai.fates.is_down(member.uuid) {
+                w.raider_remove(member.uuid);
+            }
+        }
+        point.campfires.clear();
+        blocks.append(&mut point.restore);
+    }
+    let (culture, initial, started) = (raid.culture, raid.initial, raid.started);
+    let spawns: Vec<Pos> = raid.points.iter().map(|p| p.spawn).collect();
+    camp.raids.restore.append(&mut blocks);
+    w.raid_bar_remove((camp.center, started));
+    if why == Ending::Peaceful {
+        camp.rt.jail.notes.push(line!("message.foundry_settlements.raid_peace", "The raiders are gone: there are no raids on peaceful."));
+    } else {
+        if why == Ending::Defeated {
+            let heart = colony_heart(camp);
+            for spawn in spawns {
+                camp.rt.jail.notes.push(beaten(culture, direction(heart, spawn)));
+            }
+        }
+        let note = if camp.raids.active.as_ref().is_some_and(|a| a.mercy) {
+            line!("message.foundry_settlements.raid_mercy", "Defeat! The raiders took what they came for and will return another day.")
+        } else {
+            end_line(w.time() / STEP, &camp.name)
+        };
+        camp.rt.jail.notes.push(note);
+        w.raid_sound(&receivers(camp), victory(initial));
+    }
+    let average = raids::spacing(camp).1;
+    if let Some(outcome) = camp.raids.finish(average, why != Ending::Peaceful) {
+        if why != Ending::Peaceful {
+            let now = w.time();
+            if outcome.mercy {
+                camp.on_raiders_broke_us(now);
+            } else if outcome.held_off {
+                camp.on_raid_held_off(now);
+            }
+        }
+    }
+    restore(camp, w);
+}
+
+/// A loaded standing cell for a raider that was unloaded: its spawn point, else on the way to the colony.
+fn way_back(w: &dyn World, spawn: Pos, heart: Pos) -> Option<Pos> {
+    (0..=10).find_map(|k| {
+        let along = |a: i32, b: i32| a + (b - a) * k / 10;
+        raids::floor_near(w, [along(spawn[0], heart[0]), along(spawn[1], heart[1]), along(spawn[2], heart[2])], 8, 3)
+    })
+}
+
+/// MineColonies' respawn: a raider that is neither dead nor captured but not loaded comes back as a new one.
+fn respawn(camp: &Camp, w: &mut dyn World, raid: &mut Active) {
+    let heart = colony_heart(camp);
+    let (level, diff_mod, tier) = (raid.level, raid.diff_mod, raid.tier);
+    for point in &mut raid.points {
+        let mut at = None;
+        for member in &mut point.members {
+            if camp.raid_ai.fates.is_down(member.uuid) || w.raider_pos(member.uuid).is_some() {
+                continue;
+            }
+            let Some(kind) = raiders::unit_id(&member.kind) else { continue };
+            let Some(cell) = at.or_else(|| way_back(w, point.spawn, heart)) else { break };
+            at = Some(cell);
+            let spawn = Spawn { kind, at: centred(cell), level, diff_mod, tier, elite: member.elite, rider: None };
+            if let Some(&uuid) = w.raider_spawn(&spawn).first() {
+                member.uuid = uuid;
+            }
+        }
+    }
+}
+
+fn prepare_ticks(camp: &Camp, raid: &Active) -> u64 {
+    let heart = colony_heart(camp);
+    let near = raid.points.first().is_some_and(|p| {
+        let (dx, dz) = (i64::from(p.spawn[0] - heart[0]), i64::from(p.spawn[2] - heart[2]));
+        dx * dx + dz * dz < NEAR * NEAR
+    });
+    if near { PREPARE_NEAR } else { PREPARE }
+}
+
+/// Every camp tick: the running raid's phases and its end.
+pub fn tick(camp: &mut Camp, w: &mut dyn World) {
+    let now = w.time();
+    if now % (5 * STEP) == 0 && !camp.raids.restore.is_empty() {
+        restore(camp, w);
+    }
+    let Some(raid) = camp.raids.active.as_ref() else { return };
+    if w.peaceful() {
+        return end(camp, w, Ending::Peaceful);
+    }
+    if now % STEP != 0 {
+        return;
+    }
+    let left = alive(raid);
+    let over = if raid.mercy {
+        Some(Ending::Mercy)
+    } else if left == 0 || left < raid.initial / 10 {
+        Some(Ending::Defeated)
+    } else if raid.nights_left < 0 {
+        Some(Ending::Nightfall)
+    } else {
+        None
+    };
+    if let Some(why) = over {
+        return end(camp, w, why);
+    }
+    let Some(mut raid) = camp.raids.active.take() else { return };
+    if raid.phase == Phase::Preparing && now >= raid.started + prepare_ticks(camp, &raid) {
+        raid.phase = Phase::Raiding;
+    }
+    if now >= raid.updated + UPDATE {
+        raid.updated = now;
+        respawn(camp, w, &mut raid);
+    }
+    // Fewer than 15% left: they glow.
+    if u64::from(alive(&raid)) * 100 < u64::from(raid.initial) * 15 {
+        for member in raid.points.iter().flat_map(|p| &p.members) {
+            w.raider_glow(member.uuid);
+        }
+    }
+    w.raid_bar(&bar(camp, &raid));
+    camp.raids.active = Some(raid);
+}
+
+/// A nightfall, before the schedule: the running raid counts its nights.
+pub fn nightfall(camp: &mut Camp, _w: &mut dyn World) {
+    if let Some(raid) = camp.raids.active.as_mut() {
+        raid.nights_left = raid.nights_left.saturating_sub(1);
+    }
+}
+
+pub(crate) fn drop_member(camp: &mut Camp, uuid: u128) -> bool {
+    let Some(raid) = camp.raids.active.as_mut() else { return false };
+    for point in &mut raid.points {
+        if let Some(i) = point.members.iter().position(|m| m.uuid == uuid) {
+            point.members.remove(i);
+            return true;
+        }
+    }
+    false
+}
+
+/// A raider of the raid died; false when it is not one.
+pub fn died(camp: &mut Camp, uuid: u128) -> bool {
+    if !drop_member(camp, uuid) {
+        return false;
+    }
+    camp.raids.raider_dead();
+    if let Some(raid) = camp.raids.active.as_mut() {
+        let left = alive(raid);
+        if (1..=FEW).contains(&left) && !raid.few_said {
+            raid.few_said = true;
+            camp.rt.jail.notes.push(line!("message.foundry_settlements.raid_few", "Only %s raiders left!", left));
+        }
+    }
+    true
+}
+
+/// A raider was taken prisoner: it leaves the raid and never comes back.
+pub fn captured(camp: &mut Camp, uuid: u128) -> bool {
+    drop_member(camp, uuid)
+}
+
+/// Somebody hit a raider of the raid: the waiting at the camp fires is over.
+pub fn hit(camp: &mut Camp, uuid: u128) -> bool {
+    if !on_roster(camp, uuid) {
+        return false;
+    }
+    if let Some(raid) = camp.raids.active.as_mut() {
+        raid.phase = Phase::Raiding;
+    }
+    true
+}

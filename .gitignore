@@ -1,0 +1,6 @@
+/target/
+/.sunrise*/
+*.smod
+*.log
+__pycache__/
+/evidence/

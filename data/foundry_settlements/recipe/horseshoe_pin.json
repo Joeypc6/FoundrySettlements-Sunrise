@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "decorations",
+  "pattern": [
+    "I",
+    "I",
+    "D"
+  ],
+  "key": {
+    "I": "minecraft:iron_ingot",
+    "D": "minecraft:coarse_dirt"
+  },
+  "result": {
+    "id": "foundry_settlements:horseshoe_pin",
+    "count": 1
+  }
+}

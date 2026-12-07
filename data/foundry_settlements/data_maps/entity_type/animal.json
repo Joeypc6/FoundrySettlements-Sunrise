@@ -1,0 +1,320 @@
+{
+  "values": {
+    "#foundry:tameable": {},
+    "minecraft:cow": {
+      "wildness": 0.0,
+      "min_handling": 0,
+      "foods": [
+        "minecraft:wheat"
+      ],
+      "body_size": 2.4,
+      "pen": true,
+      "herd": "cowboy",
+      "grazes": true,
+      "hunger": 0.86,
+      "products": [
+        {
+          "type": "interact",
+          "result": "minecraft:milk_bucket",
+          "count": 1,
+          "interval": 24000,
+          "use": "minecraft:bucket"
+        }
+      ]
+    },
+    "minecraft:mooshroom": {
+      "wildness": 0.0,
+      "min_handling": 0,
+      "foods": [
+        "minecraft:wheat"
+      ],
+      "body_size": 2.4,
+      "pen": true,
+      "herd": "cowboy",
+      "grazes": true,
+      "hunger": 0.86,
+      "products": [
+        {
+          "type": "interact",
+          "result": "minecraft:milk_bucket",
+          "count": 1,
+          "interval": 24000,
+          "use": "minecraft:bucket"
+        },
+        {
+          "type": "interact",
+          "result": "minecraft:mushroom_stew",
+          "count": 1,
+          "interval": 24000,
+          "use": "minecraft:bowl"
+        }
+      ]
+    },
+    "minecraft:goat": {
+      "wildness": 0.0,
+      "min_handling": 0,
+      "foods": [
+        "minecraft:wheat"
+      ],
+      "body_size": 0.75,
+      "pen": true,
+      "herd": "cowboy",
+      "grazes": true,
+      "hunger": 0.4,
+      "products": [
+        {
+          "type": "interact",
+          "result": "minecraft:milk_bucket",
+          "count": 1,
+          "interval": 24000,
+          "use": "minecraft:bucket"
+        }
+      ]
+    },
+    "minecraft:sheep": {
+      "wildness": 0.0,
+      "min_handling": 0,
+      "foods": [
+        "minecraft:wheat"
+      ],
+      "body_size": 1.2,
+      "pen": true,
+      "herd": "shepherd",
+      "grazes": true,
+      "hunger": 0.36,
+      "products": [
+        {
+          "type": "shear",
+          "result": "minecraft:white_wool",
+          "count": 1,
+          "interval": 24000,
+          "use": "minecraft:shears"
+        }
+      ]
+    },
+    "minecraft:pig": {
+      "wildness": 0.0,
+      "min_handling": 0,
+      "foods": [
+        "minecraft:carrot",
+        "minecraft:potato",
+        "minecraft:beetroot"
+      ],
+      "body_size": 1.7,
+      "pen": true,
+      "herd": "swineherder",
+      "grazes": true,
+      "hunger": 0.8
+    },
+    "minecraft:chicken": {
+      "wildness": 0.0,
+      "min_handling": 0,
+      "foods": [
+        "#minecraft:chicken_food"
+      ],
+      "body_size": 0.3,
+      "pen": true,
+      "herd": "chickenherder",
+      "grazes": true,
+      "hunger": 0.22,
+      "products": [
+        {
+          "type": "lays",
+          "result": "minecraft:egg",
+          "count": 1,
+          "interval": 12000
+        }
+      ]
+    },
+    "minecraft:rabbit": {
+      "wildness": 0.25,
+      "min_handling": 3,
+      "foods": [
+        "minecraft:carrot",
+        "minecraft:dandelion"
+      ],
+      "body_size": 0.2,
+      "pen": true,
+      "herd": "rabbithutch",
+      "grazes": true,
+      "hunger": 0.18
+    },
+    "minecraft:horse": {
+      "wildness": 0.35,
+      "min_handling": 3,
+      "foods": [
+        "minecraft:apple",
+        "minecraft:sugar",
+        "minecraft:hay_block",
+        "minecraft:golden_carrot"
+      ],
+      "body_size": 2.4,
+      "pen": true,
+      "trainability": "intermediate",
+      "herd": "stable",
+      "grazes": true,
+      "hunger": 0.86
+    },
+    "minecraft:donkey": {
+      "wildness": 0.35,
+      "min_handling": 3,
+      "foods": [
+        "minecraft:apple",
+        "minecraft:sugar",
+        "minecraft:hay_block",
+        "minecraft:golden_carrot"
+      ],
+      "body_size": 2.4,
+      "pen": true,
+      "trainability": "intermediate",
+      "herd": "stable",
+      "grazes": true,
+      "hunger": 0.86
+    },
+    "minecraft:mule": {
+      "wildness": 0.35,
+      "min_handling": 3,
+      "foods": [
+        "minecraft:apple",
+        "minecraft:sugar",
+        "minecraft:hay_block",
+        "minecraft:golden_carrot"
+      ],
+      "body_size": 2.4,
+      "pen": true,
+      "trainability": "intermediate",
+      "herd": "stable",
+      "grazes": true,
+      "hunger": 0.86
+    },
+    "minecraft:llama": {
+      "wildness": 0.35,
+      "min_handling": 3,
+      "foods": [
+        "minecraft:hay_block",
+        "minecraft:wheat"
+      ],
+      "body_size": 1.8,
+      "pen": true,
+      "trainability": "intermediate",
+      "herd": "stable",
+      "grazes": true,
+      "hunger": 0.7
+    },
+    "minecraft:trader_llama": {
+      "wildness": 0.35,
+      "min_handling": 3,
+      "foods": [
+        "minecraft:hay_block",
+        "minecraft:wheat"
+      ],
+      "body_size": 1.8,
+      "pen": true,
+      "trainability": "intermediate",
+      "herd": "stable",
+      "grazes": true,
+      "hunger": 0.7
+    },
+    "minecraft:camel": {
+      "wildness": 0.35,
+      "min_handling": 3,
+      "foods": [
+        "minecraft:cactus"
+      ],
+      "body_size": 2.7,
+      "pen": true,
+      "trainability": "intermediate",
+      "herd": "stable",
+      "grazes": true,
+      "hunger": 0.9
+    },
+    "minecraft:creeper": {
+      "wildness": 0.6,
+      "min_handling": 6,
+      "foods": [
+        "minecraft:wheat",
+        "minecraft:hay_block"
+      ],
+      "body_size": 1.0,
+      "pen": true,
+      "herd": "cowboy",
+      "grazes": true,
+      "hunger": 0.86,
+      "products": [
+        {
+          "type": "interact",
+          "result": "foundry_settlements:volatile_oil",
+          "count": 11,
+          "interval": 24000,
+          "use": "",
+          "extra": [
+            {
+              "item": "minecraft:gunpowder",
+              "count": 2
+            }
+          ]
+        }
+      ]
+    },
+    "minecraft:spider": {
+      "wildness": 0.4,
+      "min_handling": 4,
+      "foods": [
+        "minecraft:spider_eye"
+      ],
+      "body_size": 0.56,
+      "pen": false,
+      "trainability": "advanced",
+      "hunger": 0.5,
+      "tame_only_when_downed": true,
+      "guards": true,
+      "revenge_tame": 0.5,
+      "revenge_harm": 0.5
+    },
+    "minecraft:cave_spider": {
+      "wildness": 0.3,
+      "min_handling": 3,
+      "foods": [
+        "minecraft:spider_eye"
+      ],
+      "body_size": 0.4,
+      "pen": false,
+      "trainability": "advanced",
+      "hunger": 0.5,
+      "tame_only_when_downed": true,
+      "guards": true,
+      "revenge_tame": 0.5,
+      "revenge_harm": 0.5
+    },
+    "minecraft:zombie": {
+      "wildness": 0.95,
+      "min_handling": 14,
+      "foods": [
+        "minecraft:rotten_flesh"
+      ],
+      "body_size": 1.0,
+      "pen": false,
+      "trainability": "simple",
+      "hunger": 0.5,
+      "tame_only_when_downed": true,
+      "guards": true,
+      "revenge_tame": 0.6,
+      "revenge_harm": 0.6
+    },
+    "minecraft:husk": {
+      "wildness": 0.95,
+      "min_handling": 14,
+      "foods": [
+        "minecraft:rotten_flesh"
+      ],
+      "body_size": 1.0,
+      "pen": false,
+      "trainability": "simple",
+      "hunger": 0.5,
+      "tame_only_when_downed": true,
+      "guards": true,
+      "revenge_tame": 0.6,
+      "revenge_harm": 0.6
+    }
+  }
+}

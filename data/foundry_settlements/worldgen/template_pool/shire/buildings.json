@@ -1,0 +1,155 @@
+{
+  "fallback": "foundry_settlements:shire/roads",
+  "elements": [
+    {
+      "weight": 10,
+      "element": {
+        "location": "foundry_settlements:shire/builder1",
+        "processors": "foundry_settlements:shire/placeholder_replacement",
+        "projection": "rigid",
+        "element_type": "minecraft:single_pool_element"
+      }
+    },
+    {
+      "weight": 1,
+      "element": {
+        "location": "foundry_settlements:shire/builder2",
+        "processors": "foundry_settlements:shire/placeholder_replacement",
+        "projection": "rigid",
+        "element_type": "minecraft:single_pool_element"
+      }
+    },
+    {
+      "weight": 5,
+      "element": {
+        "location": "foundry_settlements:shire/courieralt1",
+        "processors": "foundry_settlements:shire/placeholder_replacement",
+        "projection": "rigid",
+        "element_type": "minecraft:single_pool_element"
+      }
+    },
+    {
+      "weight": 1,
+      "element": {
+        "location": "foundry_settlements:shire/courieralt2",
+        "processors": "foundry_settlements:shire/placeholder_replacement",
+        "projection": "rigid",
+        "element_type": "minecraft:single_pool_element"
+      }
+    },
+    {
+      "weight": 3,
+      "element": {
+        "location": "foundry_settlements:shire/restaurant1",
+        "processors": "foundry_settlements:shire/placeholder_replacement",
+        "projection": "rigid",
+        "element_type": "minecraft:single_pool_element"
+      }
+    },
+    {
+      "weight": 1,
+      "element": {
+        "location": "foundry_settlements:shire/restaurant2",
+        "processors": "foundry_settlements:shire/placeholder_replacement",
+        "projection": "rigid",
+        "element_type": "minecraft:single_pool_element"
+      }
+    },
+    {
+      "weight": 10,
+      "element": {
+        "location": "foundry_settlements:shire/farm1",
+        "processors": "foundry_settlements:shire/placeholder_replacement",
+        "projection": "rigid",
+        "element_type": "minecraft:single_pool_element"
+      }
+    },
+    {
+      "weight": 1,
+      "element": {
+        "location": "foundry_settlements:shire/farm2",
+        "processors": "foundry_settlements:shire/placeholder_replacement",
+        "projection": "rigid",
+        "element_type": "minecraft:single_pool_element"
+      }
+    },
+    {
+      "weight": 1,
+      "element": {
+        "location": "foundry_settlements:shire/tavern1",
+        "processors": "foundry_settlements:shire/placeholder_replacement",
+        "projection": "rigid",
+        "element_type": "minecraft:single_pool_element"
+      }
+    },
+    {
+      "weight": 12,
+      "element": {
+        "location": "foundry_settlements:shire/guardtower1",
+        "processors": "foundry_settlements:shire/placeholder_replacement",
+        "projection": "rigid",
+        "element_type": "minecraft:single_pool_element"
+      }
+    },
+    {
+      "weight": 1,
+      "element": {
+        "location": "foundry_settlements:shire/guardtower2",
+        "processors": "foundry_settlements:shire/placeholder_replacement",
+        "projection": "rigid",
+        "element_type": "minecraft:single_pool_element"
+      }
+    },
+    {
+      "weight": 10,
+      "element": {
+        "location": "foundry_settlements:shire/house1",
+        "processors": "foundry_settlements:shire/placeholder_replacement",
+        "projection": "rigid",
+        "element_type": "minecraft:single_pool_element"
+      }
+    },
+    {
+      "weight": 1,
+      "element": {
+        "location": "foundry_settlements:shire/house2",
+        "processors": "foundry_settlements:shire/placeholder_replacement",
+        "projection": "rigid",
+        "element_type": "minecraft:single_pool_element"
+      }
+    },
+    {
+      "weight": 5,
+      "element": {
+        "location": "foundry_settlements:shire/mine1",
+        "processors": "foundry_settlements:shire/placeholder_replacement",
+        "projection": "rigid",
+        "element_type": "minecraft:single_pool_element"
+      }
+    },
+    {
+      "weight": 1,
+      "element": {
+        "location": "foundry_settlements:shire/mine2",
+        "processors": "foundry_settlements:shire/placeholder_replacement",
+        "projection": "rigid",
+        "element_type": "minecraft:single_pool_element"
+      }
+    },
+    {
+      "weight": 5,
+      "element": {
+        "location": "foundry_settlements:shire/warehouse1",
+        "processors": "foundry_settlements:shire/placeholder_replacement",
+        "projection": "rigid",
+        "element_type": "minecraft:single_pool_element"
+      }
+    },
+    {
+      "weight": 20,
+      "element": {
+        "element_type": "minecraft:empty_pool_element"
+      }
+    }
+  ]
+}

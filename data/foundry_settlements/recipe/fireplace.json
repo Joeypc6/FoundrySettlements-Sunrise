@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "BBB",
+    "BFB",
+    "BIB"
+  ],
+  "key": {
+    "B": "minecraft:bricks",
+    "F": "minecraft:flint_and_steel",
+    "I": "minecraft:iron_ingot"
+  },
+  "result": {
+    "id": "foundry_settlements:fireplace",
+    "count": 1
+  }
+}

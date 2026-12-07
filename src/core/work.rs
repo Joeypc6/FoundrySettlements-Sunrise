@@ -1,0 +1,724 @@
+//! Profession planners: what lumberjacks, miners, smiths, guards, doctors, researchers, ranchers and
+//! machine operators find to do, and the stages their jobs run as. (Builders, haulers, farmers and cooks
+//! are planned in `camp.rs`.)
+
+use super::body::{Body, Medicine};
+use super::camp::{Camp, TaskKind, ZoneKind, block_of};
+use super::jobs::{Action, Detail, Job, JobKey, Stage, dig_ticks, dig_tool};
+use super::{BlockView, COOKABLE, Counts, FUELS, Face, Pos, Reason, Slot, ToolKind, World, manhattan, short};
+
+/// Most open jobs of one kind per zone or station each planning pass (keeps the board small).
+pub const PER_ZONE: usize = 8;
+/// A pasture stops breeding a kind at this many animals.
+pub const HERD_CAP: usize = 12;
+/// Colonists below this share of their health need a doctor.
+pub const INJURED: f32 = 0.7;
+/// Patrol posts around the camp.
+pub const POSTS: u8 = 4;
+
+/// Medicines a doctor uses, and the health each restores.
+pub const MEDICINES: [(&str, f32); 4] = [
+    ("minecraft:golden_apple", 10.0),
+    ("minecraft:glistering_melon_slice", 6.0),
+    ("minecraft:honey_bottle", 4.0),
+    ("minecraft:glow_berries", 2.0),
+];
+
+/// What the doctor uses on a patient: the medicine grade and the stock item (None: bare hands or herbs
+/// that cost nothing).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Pick {
+    pub medicine: Medicine,
+    pub item: Option<&'static str>,
+}
+
+/// Where a doctor stands to tend a patient who lies at `lies`: a free cell beside them (feet and head
+/// clear, a floor under it, no hazard), the one nearest the doctor at `from`. A patient in a bed
+/// occupies the bed's block, which nobody can walk to, so the patient's own cell is the last resort.
+pub fn tending_spot(w: &dyn World, lies: Pos, from: Pos) -> Pos {
+    let standable = |p: Pos| {
+        w.block(p) == BlockView::Air
+            && w.block([p[0], p[1] + 1, p[2]]) == BlockView::Air
+            && w.block([p[0], p[1] - 1, p[2]]).id().is_some_and(|id| !super::hazard(id))
+    };
+    let mut best: Option<(u32, Pos)> = None;
+    for dx in -1i32..=1 {
+        for dz in -1i32..=1 {
+            let p = [lies[0] + dx, lies[1], lies[2] + dz];
+            if (dx != 0 || dz != 0) && standable(p) {
+                // Beside before diagonal, then the nearest to the doctor.
+                let score = (dx.abs() + dz.abs()) as u32 * 1000 + manhattan(p, from).min(99);
+                if best.is_none_or(|(s, _)| score < s) {
+                    best = Some((score, p));
+                }
+            }
+        }
+    }
+    best.map_or(lies, |(_, p)| p)
+}
+
+/// Where a worker stands at a block it works at (a bench): a free cell on one of its four sides (air,
+/// a carpet or a torch at the feet, air at the head, a floor that does not hurt), on its level, else one
+/// lower or higher; the one nearest `from`. `avoid` skips cells no way led to. `None`: no room.
+pub fn bench_spot(w: &dyn World, bench: Pos, from: Pos, avoid: &dyn Fn(Pos) -> bool) -> Option<Pos> {
+    let feet = |p: Pos| match w.block(p) {
+        BlockView::Air => true,
+        BlockView::Block { id, .. } => id.ends_with("_carpet") || id.ends_with("torch"),
+        BlockView::Unloaded => false,
+    };
+    let standable = |p: Pos| feet(p) && w.block([p[0], p[1] + 1, p[2]]) == BlockView::Air && w.block([p[0], p[1] - 1, p[2]]).id().is_some_and(|id| !super::hazard(id));
+    [0, -1, 1].into_iter().find_map(|dy| {
+        [(1, 0), (-1, 0), (0, 1), (0, -1)]
+            .into_iter()
+            .map(|(dx, dz)| [bench[0] + dx, bench[1] + dy, bench[2] + dz])
+            .filter(|&p| standable(p) && !avoid(p))
+            .min_by_key(|&p| manhattan(p, from))
+    })
+}
+
+/// Medicine policy "best that is not wasteful" (RC4). `None` when nothing needs tending.
+/// * life-threatening (consciousness under 0.5, blood under 0.4, an infection at half severity): the best there is, advanced medicine too;
+/// * bleeding or 5 or more untended wound hit points: medicine, else herbal;
+/// * minor: herbal if there is any, else bare hands.
+pub fn choose_medicine(body: &Body, stock: &dyn Fn(&str) -> u32) -> Option<Pick> {
+    let wounds = body.needing_tend();
+    if wounds.is_empty() {
+        return None;
+    }
+    let has = |grade: Medicine| MEDICINES.iter().map(|(m, _)| *m).find(|m| Medicine::of_item(m) == grade && stock(m) > 0);
+    let ladder: &[Medicine] = if body.capacities().consciousness < 0.5 || body.blood < 0.4 || body.infection_load() >= super::infection::LIFE_THREATENING {
+        &[Medicine::Advanced, Medicine::Medicine, Medicine::Herbal]
+    } else if wounds.iter().any(|w| w.bleeding > 0.0) || wounds.iter().map(|w| w.hp).sum::<f32>() >= 5.0 {
+        &[Medicine::Medicine, Medicine::Herbal]
+    } else {
+        &[Medicine::Herbal]
+    };
+    for grade in ladder {
+        if let Some(item) = has(*grade) {
+            return Some(Pick { medicine: *grade, item: Some(item) });
+        }
+    }
+    Some(Pick { medicine: Medicine::None, item: None })
+}
+
+/// Ore and raw metal a smith smelts.
+pub fn is_ore(item: &str) -> bool {
+    let p = short(item);
+    (p.starts_with("raw_") && !p.ends_with("_block")) || p.ends_with("_ore")
+}
+
+/// Logs a lumberjack fells (not stripped ones, which are building stock).
+pub fn is_log(block: &str) -> bool {
+    let p = short(block);
+    (p.ends_with("_log") || p.ends_with("_wood")) && !p.starts_with("stripped_")
+}
+
+/// The sapling a log's tree grows from.
+pub fn sapling_for(log: &str) -> String {
+    let (ns, p) = log.split_once(':').unwrap_or(("minecraft", log));
+    let species = p.trim_end_matches("_log").trim_end_matches("_wood");
+    match species {
+        "mangrove" => format!("{ns}:mangrove_propagule"),
+        _ => format!("{ns}:{species}_sapling"),
+    }
+}
+
+fn soil(id: Option<&str>) -> bool {
+    matches!(id, Some("minecraft:dirt" | "minecraft:grass_block" | "minecraft:podzol" | "minecraft:coarse_dirt" | "minecraft:rooted_dirt" | "minecraft:mud"))
+}
+
+/// What an animal eats to breed.
+pub fn breed_food(kind: &str) -> Option<&'static str> {
+    Some(match short(kind) {
+        "cow" | "sheep" | "mooshroom" | "goat" => "minecraft:wheat",
+        "pig" | "rabbit" => "minecraft:carrot",
+        "chicken" => "minecraft:wheat_seeds",
+        _ => return None,
+    })
+}
+
+/// A tool's crafting grid (3 wide): `M` material, `S` stick.
+fn pattern(kind: ToolKind) -> (&'static str, u32) {
+    match kind {
+        ToolKind::Pickaxe => ("MMM.S..S.", 3),
+        ToolKind::Axe => ("MM.MS..S.", 3),
+        ToolKind::Shovel => (".M..S..S.", 3),
+        ToolKind::Hoe => ("MM..S..S.", 3),
+        ToolKind::Sword => (".M..M..S.", 3),
+        ToolKind::Shears => (".MM.", 2),
+        // A rod needs string: nobody crafts it (huts ask for it, F57).
+        ToolKind::Rod => (".........", 3),
+    }
+}
+
+/// Materials a smith makes tools from, best first.
+const TOOL_MATERIALS: [&str; 3] = ["minecraft:iron_ingot", "minecraft:cobblestone", "minecraft:oak_planks"];
+
+impl Camp {
+    /// Lumber, mining, smithing, guarding, doctoring, research, ranching and machine jobs.
+    pub(crate) fn plan_professions(&mut self, w: &dyn World, board: &mut Vec<Job>) {
+        self.plan_forests(w, board);
+        self.plan_mines(w, board);
+        self.plan_smithing(w, board);
+        self.plan_guarding(board);
+        self.plan_doctoring(w, board);
+        self.plan_operations(w, board);
+        self.plan_rescue(w, board);
+        self.plan_feeding(w, board);
+        self.plan_burials(w, board);
+        self.plan_research(w, board);
+        self.plan_ranching(w, board);
+        super::animals::plan(self, w, board);
+        self.plan_machines(w, board);
+        self.plan_couriers(w, board);
+        self.plan_materials(w, board);
+        self.plan_collecting(w, board);
+        self.plan_chores(w, board);
+        self.plan_heating(w, board);
+        self.plan_freezer(w, board);
+    }
+
+    /// Things lying about the camp (a fallen colonist's gear, drops) go to the stockpile.
+    pub(crate) fn plan_collecting(&self, w: &dyn World, board: &mut Vec<Job>) {
+        if self.rt.stockpiles.is_empty() {
+            return;
+        }
+        let mut loose = w.items(self.center, self.radius.min(24));
+        // Nearest the centre first, so a pile of litter at the edge doesn't hide a dropped tool.
+        loose.sort_by_key(|l| manhattan(block_of(l.pos), self.center));
+        // TS4: a body part never goes to a stockpile (it is carried to a freezer or fitted).
+        loose.retain(|l| !super::part_spoil::is_loose_part(&l.item));
+        for loose in loose.into_iter().take(PER_ZONE) {
+            let at = block_of(loose.pos);
+            if self.restricted(at) {
+                continue;
+            }
+            board.push(Job { key: JobKey::Collect { handle: loose.handle }, at, urgent: false, detail: Detail::Collect { item: loose.item } });
+        }
+    }
+
+    /// Timber frame and shingles the orders need beyond what's made: builders craft them from stock
+    /// (2x2 grids, no table), by the game's own recipe.
+    fn plan_materials(&self, w: &dyn World, board: &mut Vec<Job>) {
+        let Some(&at) = self.rt.stockpiles.first() else { return };
+        for (item, &need) in &self.rt.made_need {
+            let Some(grid) = super::blueprint::made(item) else { continue };
+            let carried: u32 = self.colonists.iter().map(|c| w.cargo(c.id).get(item).copied().unwrap_or(0)).sum();
+            let staged: u32 = self.orders.iter().filter(|o| !o.done).filter_map(|o| o.staging).map(|s| w.container(s).unwrap_or_default().get(item).copied().unwrap_or(0)).sum();
+            let short = need.saturating_sub(self.stock(w, item) + carried + staged);
+            if short == 0 {
+                continue;
+            }
+            let Some(recipe) = w.recipe("crafting", grid, 2).filter(|r| r.output == *item && r.count > 0) else { continue };
+            // Up to eight crafts a trip, as many as the stock allows.
+            let wanted = short.div_ceil(recipe.count).min(8);
+            let times = recipe.inputs.iter().map(|(i, n)| self.stock(w, i) / (*n).max(1)).min().unwrap_or(0).min(wanted);
+            if times == 0 {
+                continue;
+            }
+            board.push(Job { key: JobKey::Prepare { item: item.clone() }, at, urgent: false, detail: Detail::Prepare { recipe, times } });
+        }
+    }
+
+    /// Surplus a sister site is short of: carried there for real.
+    fn plan_couriers(&self, w: &dyn World, board: &mut Vec<Job>) {
+        for sister in &self.rt.sisters {
+            for (item, need) in &sister.needs {
+                let keep = self.wants.get(item).copied().unwrap_or(0);
+                let surplus = self.stock(w, item).saturating_sub(keep);
+                // Loads on the road (still to put down there) and loads put down since the sister
+                // last planned count toward the need.
+                let on_way: u32 = self
+                    .colonists
+                    .iter()
+                    .filter_map(|c| c.task.as_ref())
+                    .flat_map(|t| t.stages.iter())
+                    .filter_map(|st| match &st.action {
+                        super::jobs::Action::Put { to, item: i, count, .. } if *to == sister.stockpile && i == item => Some(*count),
+                        _ => None,
+                    })
+                    .sum::<u32>()
+                    + self.rt.sent.iter().filter(|s| s.0 == sister.name && s.1 == *item && s.3 >= sister.planned).map(|s| s.2).sum::<u32>();
+                let count = surplus.min(need.saturating_sub(on_way)).min(64);
+                if count == 0 {
+                    continue;
+                }
+                board.push(Job {
+                    key: JobKey::Courier { site: sister.name.clone(), item: item.clone() },
+                    at: sister.stockpile,
+                    urgent: false,
+                    detail: Detail::Deliver { item: item.clone(), count, to: sister.stockpile },
+                });
+            }
+        }
+    }
+
+    fn plan_forests(&mut self, w: &dyn World, board: &mut Vec<Job>) {
+        for z in self.zones.iter().filter(|z| z.kind == ZoneKind::Forest) {
+            let mut n = 0;
+            for p in z.cells() {
+                if n >= PER_ZONE {
+                    break;
+                }
+                let Some(id) = w.block(p).id().map(str::to_owned) else { continue };
+                // The trunk's lowest log; the rest of the column falls with it.
+                if !is_log(&id) || w.block([p[0], p[1] - 1, p[2]]).id().is_some_and(is_log) {
+                    continue;
+                }
+                board.push(Job { key: JobKey::Chop { pos: p }, at: p, urgent: false, detail: Detail::Chop { sapling: Some(sapling_for(&id)) } });
+                n += 1;
+            }
+        }
+        // Replant where trees stood (forget stumps something else now occupies).
+        self.stumps.retain(|(p, _)| matches!(w.block(*p), BlockView::Air | BlockView::Unloaded));
+        for (p, sapling) in &self.stumps {
+            let below = [p[0], p[1] - 1, p[2]];
+            if w.block(*p) == BlockView::Air && soil(w.block(below).id()) {
+                board.push(Job { key: JobKey::Replant { pos: below }, at: below, urgent: false, detail: Detail::Replant { sapling: sapling.clone() } });
+            }
+        }
+    }
+
+    /// A felled trunk: the logs above come down with it, and the spot is remembered for a sapling.
+    pub(crate) fn felled(&mut self, id: super::ColonistId, p: Pos, log: &str, w: &mut dyn World, tool: Option<&str>) {
+        for dy in 1..=24 {
+            let q = [p[0], p[1] + dy, p[2]];
+            if w.block(q).id() != Some(log) || w.break_with(id, q, tool).is_err() {
+                break;
+            }
+        }
+        if soil(w.block([p[0], p[1] - 1, p[2]]).id()) && self.stumps.len() < super::camp::MAX_STUMPS && !self.stumps.iter().any(|s| s.0 == p) {
+            self.stumps.push((p, sapling_for(log)));
+        }
+    }
+
+    fn plan_mines(&self, w: &dyn World, board: &mut Vec<Job>) {
+        for z in self.zones.iter().filter(|z| z.kind == ZoneKind::Mine) {
+            // The highest layer with anything left, so miners never dig themselves into pits.
+            for y in (z.min[1]..=z.max[1]).rev() {
+                let mut layer = Vec::new();
+                for x in z.min[0]..=z.max[0] {
+                    for zz in z.min[2]..=z.max[2] {
+                        let p = [x, y, zz];
+                        if let BlockView::Block { id, .. } = w.block(p) {
+                            // Never open a block onto lava or fire: the digger would stand in it.
+                            let opens_hazard = [[1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1], [0, 1, 0], [0, -1, 0]]
+                                .iter()
+                                .any(|d| w.block([p[0] + d[0], p[1] + d[1], p[2] + d[2]]).id().is_some_and(super::hazard));
+                            let skip = matches!(short(&id), "bedrock" | "water" | "lava" | "barrier") || super::hazard(&id) || opens_hazard || w.container(p).is_some();
+                            if !skip {
+                                layer.push((p, id));
+                            }
+                        }
+                    }
+                }
+                if layer.is_empty() {
+                    continue;
+                }
+                for (p, id) in layer.into_iter().take(PER_ZONE) {
+                    board.push(Job {
+                        key: JobKey::Dig { pos: p },
+                        at: p,
+                        urgent: false,
+                        detail: Detail::Dig { tool: dig_tool(&id), ticks: dig_ticks(&id) },
+                    });
+                }
+                break;
+            }
+        }
+    }
+
+    fn plan_smithing(&mut self, w: &dyn World, board: &mut Vec<Job>) {
+        for &station in &self.rt.smelters {
+            let Some(inside) = w.container(station) else { continue };
+            let blast = w.block(station).id() == Some("minecraft:blast_furnace");
+            let is_food = |i: &str| COOKABLE.iter().any(|(raw, out)| raw == &i || out == &i);
+            if let Some((out, &n)) = inside.iter().find(|(i, _)| !is_ore(i) && !FUELS.contains(&i.as_str()) && !is_food(i)) {
+                board.push(Job {
+                    key: JobKey::SmeltUnload { station },
+                    at: station,
+                    urgent: false,
+                    detail: Detail::SmeltUnload { output: out.clone(), count: n },
+                });
+            }
+            if inside.keys().any(|i| is_ore(i) || COOKABLE.iter().any(|(raw, _)| raw == i)) {
+                continue;
+            }
+            let ore = self.rt.stockpiles.iter().flat_map(|&p| w.container(p).unwrap_or_default().into_keys()).find(|k| is_ore(k) && self.stock(w, k) > 0);
+            let fuel = FUELS.iter().find(|f| self.stock(w, f) > 0 || inside.contains_key(**f));
+            if let (Some(ore), Some(fuel)) = (ore, fuel) {
+                board.push(Job {
+                    key: JobKey::SmeltLoad { station },
+                    at: station,
+                    urgent: false,
+                    detail: Detail::SmeltLoad { ore, fuel: (*fuel).to_owned(), blast },
+                });
+            }
+        }
+        // Tools the camp asked for and doesn't have: craft them at a table.
+        let Some(&table) = self.rt.tables.first() else { return };
+        let wanted: Vec<ToolKind> = self.rt.tool_demand.iter().filter(|(_, n)| **n > 0).map(|(k, _)| *k).collect();
+        for kind in wanted {
+            let in_stock = self.rt.stockpiles.iter().any(|&p| w.container(p).unwrap_or_default().keys().any(|k| kind.matches(k)));
+            if in_stock {
+                self.rt.tool_demand.remove(&kind);
+                continue;
+            }
+            if let Some(recipe) = self.tool_recipe(w, kind) {
+                board.push(Job { key: JobKey::Craft { item: recipe.output.clone() }, at: table, urgent: false, detail: Detail::Craft { recipe } });
+            }
+        }
+    }
+
+    /// The best tool of `kind` the camp's stock can make, confirmed by the game's own recipes.
+    fn tool_recipe(&self, w: &dyn World, kind: ToolKind) -> Option<super::Recipe> {
+        let (grid, width) = pattern(kind);
+        let by_stock = super::modules::recipe_by_stock(self);
+        let mut best: Option<(u32, super::Recipe)> = None;
+        for material in TOOL_MATERIALS {
+            if kind == ToolKind::Shears && material != "minecraft:iron_ingot" {
+                continue;
+            }
+            let cells: Vec<&str> = grid
+                .chars()
+                .map(|ch| match ch {
+                    'M' => material,
+                    'S' => "minecraft:stick",
+                    _ => "",
+                })
+                .collect();
+            let Some(recipe) = w.recipe("crafting", &cells, width) else { continue };
+            if recipe.inputs.iter().all(|(item, n)| self.stock(w, item) >= *n) {
+                if !by_stock {
+                    return Some(recipe);
+                }
+                // RECIPE_MODE max stock: the recipe whose biggest ingredient (by amount) has the most stock.
+                let most = recipe.inputs.iter().max_by_key(|(_, n)| *n).map_or(0, |(item, _)| self.stock(w, item));
+                if best.as_ref().is_none_or(|(b, _)| most > *b) {
+                    best = Some((most, recipe));
+                }
+            }
+        }
+        best.map(|(_, r)| r)
+    }
+
+    fn plan_guarding(&self, board: &mut Vec<Job>) {
+        for t in &self.rt.threats {
+            let pos = block_of(t.pos);
+            if manhattan(pos, self.center) > self.radius as u32 * 2 {
+                continue;
+            }
+            board.push(Job { key: JobKey::Defend { target: t.handle }, at: pos, urgent: true, detail: Detail::Defend { kind: t.kind.clone(), pos } });
+        }
+        if self.rt.threats.is_empty() {
+            for post in 0..POSTS {
+                let at = self.post(post);
+                board.push(Job { key: JobKey::Patrol { post }, at, urgent: false, detail: Detail::Patrol });
+            }
+        }
+    }
+
+    /// Patrol post `n`: the four compass points halfway to the camp's edge.
+    pub fn post(&self, n: u8) -> Pos {
+        let r = (self.radius / 2).max(4);
+        let c = self.center;
+        match n % 4 {
+            0 => [c[0], c[1], c[2] - r],
+            1 => [c[0] + r, c[1], c[2]],
+            2 => [c[0], c[1], c[2] + r],
+            _ => [c[0] - r, c[1], c[2]],
+        }
+    }
+
+    fn plan_doctoring(&self, w: &dyn World, board: &mut Vec<Job>) {
+        // With a hospital, patients are treated lying in bed there (as in MineColonies and the colony sim). A
+        // downed patient is carried to a bed first, and tended on the ground only when none can be
+        // reached.
+        let hospital = !self.hospital_beds().is_empty();
+        for c in &self.colonists {
+            let on_ground = self.rt.downed.contains(&c.id) && !c.asleep;
+            if hospital && !(c.sick && c.asleep) && !on_ground {
+                continue;
+            }
+            let Some(pick) = choose_medicine(&c.body, &|m| self.stock(w, m)) else { continue };
+            let Some(pos) = w.colonist_pos(c.id) else { continue };
+            if self.raids.active.is_some() && !super::defence::in_shelter(self, c, block_of(pos)) {
+                continue;
+            }
+            if on_ground && self.rescue_possible(c, block_of(pos)) {
+                continue;
+            }
+            board.push(Job {
+                key: JobKey::Treat { patient: c.id.0 },
+                at: block_of(pos),
+                urgent: c.body.health_fraction() < 0.35 || c.body.bleed_rate() > 0.0 || c.body.infection_load() >= super::infection::LIFE_THREATENING,
+                detail: Detail::Treat { medicine: pick.item.unwrap_or_default().to_owned() },
+            });
+        }
+    }
+
+    /// C-downed-colonists: a downed colonist is carried to a bed, and tended there (`send_rescuers`
+    /// picks who carries).
+    fn plan_rescue(&self, w: &dyn World, board: &mut Vec<Job>) {
+        for c in &self.colonists {
+            let in_bed = c.asleep || matches!(c.task.as_ref().map(|t| &t.kind), Some(TaskKind::Sleep));
+            if !self.rt.downed.contains(&c.id) || c.prisoner.is_some() || in_bed {
+                continue;
+            }
+            let Some(pos) = w.colonist_pos(c.id) else { continue };
+            let patient = c.id.0;
+            let Some(to) = self.rescue_dest(c, block_of(pos)) else { continue };
+            board.push(Job { key: JobKey::Rescue { patient }, at: block_of(pos), urgent: true, detail: Detail::Rescue { to } });
+        }
+    }
+
+    /// Whether a downed colonist lying at `from` can be got to a bed: there is a bed, someone to carry,
+    /// and the last try did not fail (no way there).
+    pub(crate) fn rescue_possible(&self, patient: &super::camp::Colonist, from: Pos) -> bool {
+        patient.prisoner.is_none()
+            && !self.rt.backoff.contains_key(&JobKey::Rescue { patient: patient.id.0 })
+            && self.rescue_dest(patient, from).is_some()
+            && (0..self.colonists.len()).any(|r| self.can_rescue(r, patient.id))
+    }
+
+    /// Where a downed colonist is carried: a free hospital bed, else their own bed, else the nearest
+    /// free bed.
+    pub(crate) fn rescue_dest(&self, patient: &super::camp::Colonist, from: Pos) -> Option<Pos> {
+        let mut held: Vec<Pos> = self.colonists.iter().filter(|o| o.id != patient.id).filter_map(|o| o.sickbed).collect();
+        // A bed someone is in, going to, or being carried to.
+        held.extend(self.colonists.iter().filter(|o| o.id != patient.id).filter_map(|o| o.task.as_ref()).flat_map(|t| &t.stages).filter_map(|st| match st.action {
+            Action::Sleep { bed } => Some(bed),
+            Action::Carry { patient: p, to } if p != patient.id.0 => Some(to),
+            _ => None,
+        }));
+        // FIRE-F4: never into a burning room.
+        if let Some(bed) = self.hospital_beds().into_iter().find(|b| !held.contains(b) && !self.burning_near(*b)) {
+            return Some(bed);
+        }
+        if let Some(bed) = patient.bed.filter(|b| !self.burning_near(*b)) {
+            return Some(bed);
+        }
+        let owned: Vec<Pos> = self.colonists.iter().filter(|o| o.id != patient.id).filter_map(|o| o.bed).collect();
+        self.rt.beds.iter().copied().filter(|b| !held.contains(b) && !owned.contains(b) && !self.burning_near(*b)).min_by_key(|b| manhattan(*b, from))
+    }
+
+    fn plan_research(&self, w: &dyn World, board: &mut Vec<Job>) {
+        if self.research.active.is_empty() || self.stock(w, "minecraft:paper") == 0 {
+            return;
+        }
+        for &desk in &self.rt.desks {
+            board.push(Job { key: JobKey::Study { desk }, at: desk, urgent: false, detail: Detail::Study });
+        }
+    }
+
+    fn plan_ranching(&self, w: &dyn World, board: &mut Vec<Job>) {
+        super::animals::ranch::plan(self, w, board);
+    }
+
+    fn plan_machines(&self, w: &dyn World, board: &mut Vec<Job>) {
+        for m in self.machines.iter().filter(|m| m.authorized) {
+            let Some(inside) = w.container(m.at) else { continue };
+            let out = inside.get(&m.output).copied().unwrap_or(0);
+            if out > 0 && m.output != m.input {
+                board.push(Job {
+                    key: JobKey::MachineUnload { machine: m.id },
+                    at: m.at,
+                    urgent: false,
+                    detail: Detail::MachineUnload { item: m.output.clone(), face: m.output_face, count: out },
+                });
+            }
+            let have = inside.get(&m.input).copied().unwrap_or(0);
+            let stock = self.stock(w, &m.input);
+            if have < 16 && stock > 0 {
+                board.push(Job {
+                    key: JobKey::MachineLoad { machine: m.id },
+                    at: m.at,
+                    urgent: false,
+                    detail: Detail::MachineLoad { item: m.input.clone(), face: m.input_face, count: stock.min(16 - have) },
+                });
+            }
+        }
+    }
+
+    /// Adds stages that take `n` of `item` from stock unless the colonist carries enough.
+    pub(crate) fn fetch(&self, w: &dyn World, item: &str, n: u32, near: Pos, cargo: &Counts, stages: &mut Vec<Stage>, reserved: &mut Vec<(Pos, String, u32)>) -> Result<(), Reason> {
+        let have = cargo.get(item).copied().unwrap_or(0);
+        if have >= n {
+            return Ok(());
+        }
+        let need = n - have;
+        let (src, avail) = self.source(w, item, near, &[]).ok_or_else(|| Reason::WaitingFor(item.to_owned()))?;
+        let already: u32 = reserved.iter().filter(|r| r.0 == src && r.1 == item).map(|r| r.2).sum();
+        if avail.saturating_sub(already) < need {
+            return Err(Reason::WaitingFor(item.to_owned()));
+        }
+        stages.push(Stage::new(src, Action::Take { from: src, face: Face::Up, item: item.to_owned(), count: need }));
+        reserved.push((src, item.to_owned(), need));
+        Ok(())
+    }
+
+    /// Stages for the professions planned here.
+    pub(crate) fn stage_profession(
+        &mut self,
+        i: usize,
+        job: &Job,
+        w: &dyn World,
+        cargo: &Counts,
+        stages: &mut Vec<Stage>,
+        reserved: &mut Vec<(Pos, String, u32)>,
+    ) -> Result<(), Reason> {
+        if self.stage_chore(i, job, w, cargo, stages, reserved)? {
+            return Ok(());
+        }
+        let at = job.at;
+        match &job.detail {
+            Detail::Chop { .. } => {
+                self.fetch_tool(i, w, ToolKind::Axe, cargo, stages, reserved)?;
+                let stand = self.stand_spot(w, at, [at[0] + 2, at[1], at[2]], i);
+                stages.push(Stage::timed(stand, Action::Break { pos: at, tool: Some(ToolKind::Axe) }, 30));
+            }
+            Detail::Replant { sapling } => {
+                self.fetch(w, sapling, 1, at, cargo, stages, reserved)?;
+                stages.push(Stage::timed(at, Action::UseOn { pos: at, item: sapling.clone() }, 4));
+            }
+            Detail::Dig { tool, ticks } => {
+                self.fetch_tool(i, w, *tool, cargo, stages, reserved)?;
+                let stand = self.stand_spot(w, at, [at[0] + 2, at[1] + 1, at[2]], i);
+                stages.push(Stage::timed(stand, Action::Break { pos: at, tool: Some(*tool) }, *ticks));
+            }
+            Detail::SmeltLoad { ore, fuel, .. } => {
+                let (src, n) = self.source(w, ore, at, &[]).ok_or_else(|| Reason::WaitingFor(ore.clone()))?;
+                let n = n.min(16);
+                stages.push(Stage::new(src, Action::Take { from: src, face: Face::Up, item: ore.clone(), count: n }));
+                reserved.push((src, ore.clone(), n));
+                if !w.container(at).is_some_and(|c| c.contains_key(fuel)) {
+                    self.fetch(w, fuel, 2, at, cargo, stages, reserved)?;
+                    stages.push(Stage::new(at, Action::Put { to: at, face: Face::Side, item: fuel.clone(), count: 2 }));
+                }
+                stages.push(Stage::timed(at, Action::Put { to: at, face: Face::Up, item: ore.clone(), count: n }, 10));
+            }
+            Detail::Craft { recipe } => {
+                for (item, n) in &recipe.inputs {
+                    self.fetch(w, item, *n, at, cargo, stages, reserved)?;
+                }
+                stages.push(Stage::timed(at, Action::Craft { recipe: recipe.clone() }, 40));
+            }
+            Detail::Prepare { recipe, times } => {
+                // Sewing is done beside the station, not in it; no room: nothing is fetched.
+                let spot = if matches!(job.key, JobKey::Sew { .. } | JobKey::SewOrder { .. }) { self.stand_at_bench(w, i, at)? } else { at };
+                for (item, n) in &recipe.inputs {
+                    self.fetch(w, item, n * times, at, cargo, stages, reserved)?;
+                }
+                for _ in 0..*times {
+                    stages.push(Stage::timed(spot, Action::Craft { recipe: recipe.clone() }, 10));
+                }
+                let dest = self.rt.stockpiles.iter().copied().min_by_key(|p| manhattan(*p, at)).ok_or(Reason::NoStorageSpace)?;
+                stages.push(Stage::new(dest, Action::Put { to: dest, face: Face::Up, item: recipe.output.clone(), count: recipe.count * times }));
+            }
+            Detail::Defend { .. } => {
+                let JobKey::Defend { target } = job.key else { return Err(Reason::Refused("not a fight".into())) };
+                stages.push(Stage::new(at, Action::Attack { target }));
+            }
+            Detail::Patrol => {
+                stages.push(Stage::timed(at, Action::Watch, 100));
+            }
+            Detail::Treat { medicine } => {
+                let JobKey::Treat { patient } = job.key else { return Err(Reason::Refused("no patient".into())) };
+                if !medicine.is_empty() {
+                    self.fetch(w, medicine, 1, at, cargo, stages, reserved)?;
+                }
+                let lies = w.colonist_pos(super::ColonistId(patient)).map(block_of).ok_or(Reason::Unloaded)?;
+                // The doctor stands beside the patient: a bed (or a wall) takes the patient's own cell.
+                let from = w.colonist_pos(self.colonists[i].id).map_or(lies, block_of);
+                let at = tending_spot(w, lies, from);
+                // One timed stage per untended wound (worst bleeder first); one medicine for the visit.
+                let wounds = self.index(super::ColonistId(patient)).map_or(1, |p| self.colonists[p].body.needing_tend().len().clamp(1, 255)) as u8;
+                for step in 0..wounds {
+                    stages.push(Stage::timed(at, Action::Treat { patient, item: medicine.clone(), step, of: wounds }, 30));
+                }
+            }
+            Detail::Operate { bill, item, medicine } => {
+                let JobKey::Operate { patient, .. } = job.key else { return Err(Reason::Refused("no patient".into())) };
+                self.stage_operation(w, patient, *bill, item.as_deref(), medicine, at, cargo, stages, reserved)?;
+            }
+            Detail::Rescue { to } => {
+                let JobKey::Rescue { patient } = job.key else { return Err(Reason::Refused("no patient".into())) };
+                let from = w.colonist_pos(super::ColonistId(patient)).map(block_of).ok_or(Reason::Unloaded)?;
+                stages.push(Stage::timed(from, Action::Carry { patient, to: *to }, 20));
+                stages.push(Stage::new(*to, Action::Carry { patient, to: *to }));
+            }
+            Detail::FeedPatient { .. } => {
+                let JobKey::FeedPatient { patient } = job.key else { return Err(Reason::Refused("no patient".into())) };
+                self.stage_feeding(w, i, patient, stages, reserved)?;
+            }
+            Detail::Bury { to, grave } => {
+                let (JobKey::Bury { corpse, .. } | JobKey::Undertake { corpse, .. }) = job.key else { return Err(Reason::Refused("no corpse".into())) };
+                let from = self.corpses.iter().find(|c| c.id == corpse).map(|c| c.pos).ok_or(Reason::Refused("no corpse".into()))?;
+                stages.push(Stage::timed(from, Action::Haul { corpse, to: *to, grave: *grave }, 20));
+                let dig = if matches!(job.key, JobKey::Undertake { .. }) { super::corpses::BURY_TICKS } else { 0 };
+                let lay = Action::Haul { corpse, to: *to, grave: *grave };
+                stages.push(if dig > 0 { Stage::timed(*to, lay, dig) } else { Stage::new(*to, lay) });
+            }
+            Detail::Study => {
+                self.fetch(w, "minecraft:paper", 1, at, cargo, stages, reserved)?;
+                stages.push(Stage::timed(at, Action::Study { desk: at }, 200));
+            }
+            Detail::Breed { food, pair } => {
+                self.fetch(w, food, 2, at, cargo, stages, reserved)?;
+                for target in pair {
+                    let p = self.rt.animals.iter().find(|(_, a)| a.handle == *target).map_or(at, |(_, a)| block_of(a.pos));
+                    stages.push(Stage::timed(p, Action::Interact { target: *target, item: food.clone() }, 10));
+                }
+            }
+            Detail::Shear => {
+                let JobKey::Shear { target } = job.key else { return Err(Reason::Refused("no sheep".into())) };
+                self.fetch_tool(i, w, ToolKind::Shears, cargo, stages, reserved)?;
+                stages.push(Stage::timed(at, Action::Interact { target, item: "minecraft:shears".into() }, 20));
+            }
+            Detail::Collect { .. } => {
+                let JobKey::Collect { handle } = job.key else { return Err(Reason::Refused("nothing there".into())) };
+                stages.push(Stage::new(at, Action::PickUp { handle }));
+            }
+            Detail::MachineLoad { item, face, count } | Detail::MachineUnload { item, face, count } => {
+                let (JobKey::MachineLoad { machine } | JobKey::MachineUnload { machine }) = job.key else {
+                    return Err(Reason::Refused("no machine".into()));
+                };
+                let m = self.machines.iter().find(|m| m.id == machine).cloned().ok_or(Reason::NoStation)?;
+                if !m.authorized {
+                    return Err(Reason::Refused("not authorized".into()));
+                }
+                if let Some(tool) = &m.tool {
+                    if !cargo.contains_key(tool) && w.equipment(self.colonists[i].id).get(&Slot::MainHand) != Some(tool) {
+                        let (src, _) = self.source(w, tool, at, &[]).ok_or_else(|| Reason::NoTool(tool.clone()))?;
+                        stages.push(Stage::new(src, Action::Take { from: src, face: Face::Up, item: tool.clone(), count: 1 }));
+                        reserved.push((src, tool.clone(), 1));
+                    }
+                    stages.push(Stage::new(at, Action::Equip { slot: Slot::MainHand, item: tool.clone() }));
+                }
+                if matches!(job.detail, Detail::MachineLoad { .. }) {
+                    let (src, n) = self.source(w, item, at, &[]).ok_or_else(|| Reason::WaitingFor(item.clone()))?;
+                    let n = n.min(*count);
+                    stages.insert(0, Stage::new(src, Action::Take { from: src, face: Face::Up, item: item.clone(), count: n }));
+                    reserved.push((src, item.clone(), n));
+                    stages.push(Stage::timed(at, Action::Put { to: at, face: *face, item: item.clone(), count: n }, 10));
+                } else {
+                    let dest = self.rt.stockpiles.iter().copied().min_by_key(|p| manhattan(*p, at)).ok_or(Reason::NoStorageSpace)?;
+                    stages.push(Stage::timed(at, Action::Take { from: at, face: *face, item: item.clone(), count: *count }, 10));
+                    stages.push(Stage::new(dest, Action::Put { to: dest, face: Face::Up, item: item.clone(), count: *count }));
+                }
+            }
+            Detail::Tame { .. }
+            | Detail::Train { .. }
+            | Detail::FeedAnimal { .. }
+            | Detail::FillTrough { .. }
+            | Detail::DropFeed { .. }
+            | Detail::Gather { .. }
+            | Detail::Rope { .. }
+            | Detail::Slaughter { .. }
+            | Detail::RescueAnimal { .. }
+            | Detail::Butcher { .. } => super::animals::stage(self, i, job, w, cargo, stages, reserved)?,
+            _ => return Err(Reason::Refused("unknown job".into())),
+        }
+        Ok(())
+    }
+}

@@ -1,0 +1,19 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "foundry_settlements:block/hut_warden"
+    },
+    "facing=east": {
+      "model": "foundry_settlements:block/hut_warden",
+      "y": 90
+    },
+    "facing=south": {
+      "model": "foundry_settlements:block/hut_warden",
+      "y": 180
+    },
+    "facing=west": {
+      "model": "foundry_settlements:block/hut_warden",
+      "y": 270
+    }
+  }
+}

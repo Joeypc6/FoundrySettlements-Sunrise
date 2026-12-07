@@ -1,0 +1,1654 @@
+//! The colonists drawn as MineColonies' citizens (models and textures by ldtteam, GPL-3.0, copied by
+//! `tools/import_citizens.py`): a male or female model and texture for each job, posed like a player
+//! (walk cycle, head turn, arms swinging), with the item in hand drawn in the right hand and worn
+//! armour drawn over it.
+//!
+//! Armour follows each piece's equipment asset (`equippable.asset_id` to
+//! `assets/<ns>/equipment/<name>.json`, its `humanoid` / `humanoid_leggings` layers), as vanilla's
+//! `EquipmentLayerRenderer` does, so any mod's armour that declares an asset shows, dyed where its
+//! layer is dyeable. A head item without an asset (a pumpkin, a skull) is drawn on the head.
+//!
+//! The villager body the colonist's template brings is hidden each frame (`hide_body`); the citizen
+//! is drawn by a layer (`CitizenLayer`), so the name tag, shadow and hurt flash stay the game's. The
+//! client can't read another entity's equipment, so the server sends each colonist's look and held
+//! item (`sync`, a few times a second when something changed).
+
+use super::state::with_state;
+use super::{lang, COLONIST, DIMENSION};
+use crate::core::apparel::Apparel;
+use crate::core::body_look::{self, Len, LimbSig};
+use crate::core::gore::GoreMode;
+use crate::core::break_visual::{forced_pose, pose_rots, BreakVisual};
+use crate::core::garments::{self, Garment, GarmentKind, Material, Quality};
+use crate::core::recreation::{Activity, Pose};
+use mod_api::*;
+use std::collections::HashMap;
+use std::io::Read;
+use std::f32::consts::PI;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
+
+/// One colonist's look, as the server sends it.
+#[derive(Wire, Clone, Debug, PartialEq)]
+pub struct Look {
+    /// The entity's network id.
+    pub id: u32,
+    /// The work its model shows (`Work::name`, or `none`).
+    pub job: String,
+    pub female: bool,
+    /// Texture variant (1-based) and skin suffix index.
+    pub variant: u8,
+    pub suffix: u8,
+    /// The main-hand item id, empty for an empty hand.
+    pub hand: String,
+    /// Worn armour, head to feet.
+    pub armour: Vec<Worn>,
+    /// At a job now (MineColonies' `RENDER_META_WORKING`): work gear shows.
+    pub working: bool,
+    /// What it carries, as MineColonies' render metadata (`pickaxe`, `torch`, `logs`, ...): the
+    /// matching parts of its model show.
+    pub meta: Vec<String>,
+    /// Body pose (`core::recreation::Pose` as a number): sitting, lying, throwing.
+    pub pose: u8,
+    /// The activity it plays at its spot (`Activity::ALL` index + 1, 0 for none): its gestures.
+    pub act: u8,
+    /// AP0: the citizen model's own clothes (the job outfit) are worn over the underwear. False for
+    /// a new colonist: the underwear-only body is drawn. The underwear itself is always drawn.
+    pub outfit: bool,
+    /// MB2: the mental break it is in (`BreakVisual::as_u8`, 0 for none): its pose, walk and eyes.
+    pub brk: u8,
+    /// AP1-AP3: the garments worn over the underwear, inner layer first; each is drawn as a layer
+    /// over the body in the citizen's own style (under any armour).
+    pub garments: Vec<WornGarment>,
+    /// BN2: how the body shows (`body_look::encode`: a byte per limb/face slot, then the organ cues). Empty = all natural.
+    pub limbs: Vec<u8>,
+}
+
+/// One worn garment, as the server sends it (indexes into `GarmentKind::ALL`, `Material::ALL` and
+/// `Quality::ALL`).
+#[derive(Wire, Clone, Debug, PartialEq, Default)]
+pub struct WornGarment {
+    pub kind: u8,
+    pub material: u8,
+    pub quality: u8,
+    /// Worn by someone who died: drawn darker and dirtier.
+    pub tainted: bool,
+}
+
+/// One worn armour piece.
+#[derive(Wire, Clone, Debug, PartialEq, Default)]
+pub struct Worn {
+    /// 0 head, 1 chest, 2 legs, 3 feet.
+    pub slot: u8,
+    /// The item id.
+    pub item: String,
+    /// Its equipment asset (`minecraft:iron`), empty where it has none.
+    pub asset: String,
+    /// Its dye (`dyed_color`, 0xRRGGBB), -1 where undyed.
+    pub color: i32,
+}
+
+/// Client: one layer of an equipment asset: its texture, whether it takes the dye, and the colour
+/// when undyed (vanilla skips a dyeable layer that has neither).
+#[derive(Clone, Debug)]
+struct AssetLayer {
+    sprite: String,
+    dyeable: bool,
+    undyed: Option<i32>,
+}
+
+/// Client: equipment assets read so far, by id: the humanoid layers and the leggings layers.
+static ASSETS: Mutex<Option<HashMap<String, Option<(Vec<AssetLayer>, Vec<AssetLayer>)>>>> = Mutex::new(None);
+/// Client: the armour models, as `HumanoidArmorModel` bakes them: head, chest, legs, feet.
+static ARMOUR: Mutex<Option<HashMap<String, [ModelPart; 4]>>> = Mutex::new(None);
+/// Client: whether gore is on (the player's option), as last read when a look arrived.
+static GORE_ON: AtomicBool = AtomicBool::new(true);
+/// Most limb signatures kept baked at once (armour, clothing and base models); the cache starts over beyond it.
+const SIG_CACHE: usize = 64;
+
+#[derive(Wire, Clone, Debug, PartialEq, Default)]
+pub struct Looks {
+    pub all: Vec<Look>,
+}
+
+const NET_LOOKS: &str = "foundry_settlements:looks";
+static TOKEN: OnceLock<ToClient<Looks>> = OnceLock::new();
+
+/// Client: a look as received, with the held stack (and a worn head item without an equipment
+/// asset) made ready to draw.
+#[derive(Clone)]
+struct Seen {
+    look: Look,
+    hand: Option<ItemStack>,
+    head: Option<ItemStack>,
+}
+
+/// Client: the looks last received, by entity id.
+static SEEN: Mutex<Option<HashMap<u32, Seen>>> = Mutex::new(None);
+/// Client: baked models by `<job>_<sex>`.
+static MODELS: Mutex<Option<HashMap<String, ModelPart>>> = Mutex::new(None);
+
+/// The copied model data (see `tools/import_citizens.py`).
+const DATA: &str = include_str!("citizen_models.json");
+
+#[derive(serde::Deserialize)]
+struct Data {
+    variants: HashMap<String, u8>,
+    suffixes: Vec<String>,
+    models: HashMap<String, ModelDef>,
+}
+
+#[derive(serde::Deserialize)]
+struct ModelDef {
+    texture: [u32; 2],
+    parts: Vec<PartDef>,
+    /// MineColonies' `setupAnim` part visibility.
+    #[serde(default)]
+    rules: Vec<Rule>,
+}
+
+/// A part shown only while every flag holds (`[flag, negated]`).
+#[derive(serde::Deserialize)]
+struct Rule {
+    path: Vec<String>,
+    when: Vec<(String, bool)>,
+}
+
+/// Shows and hides the job parts as MineColonies' model does for this look.
+fn apply_rules(key: &str, root: &mut ModelPart, look: &Look) {
+    let Some(def) = data().models.get(key) else { return };
+    let helmet = look.armour.iter().any(|w| w.slot == 0) || covers(&look.garments, garments::Coverage::HEAD);
+    let flag = |f: &str| match f {
+        "working" => look.working,
+        "hat" => !helmet,
+        "never" => false,
+        _ => {
+            if let Some(slot) = f.strip_prefix("wear_") {
+                let i = ["head", "chest", "legs", "feet"].iter().position(|s| *s == slot).unwrap_or(9) as u8;
+                look.armour.iter().any(|w| w.slot == i)
+            } else if let Some(m) = f.strip_prefix("meta_") {
+                look.meta.iter().any(|x| x == m)
+            } else {
+                false
+            }
+        }
+    };
+    for r in &def.rules {
+        let shown = r.when.iter().all(|(f, neg)| flag(f) != *neg);
+        let mut part = Some(&mut *root);
+        for name in &r.path {
+            part = part.and_then(|p| p.get_child_mut(name));
+        }
+        if let Some(p) = part {
+            p.visible = shown;
+        }
+    }
+    // Trousers over a skirt: the dress/skirt parts stand out far past any leggings box, so they
+    // are hidden while legs armour is worn (the leggings then show instead of the skirt). The
+    // underwear-only body has no skirt either.
+    if !look.outfit || look.armour.iter().any(|w| w.slot == 2) || covers(&look.garments, garments::Coverage::LEGS) {
+        if let Some(body) = root.get_child_mut("body") {
+            for name in SKIRT_PARTS {
+                if let Some(p) = body.get_child_mut(name) {
+                    p.visible = false;
+                }
+            }
+        }
+    }
+}
+
+/// Body children that hang over the legs (female dress, cook skirt).
+const SKIRT_PARTS: [&str; 2] = ["dress", "skirt"];
+
+#[derive(serde::Deserialize)]
+struct PartDef {
+    name: String,
+    parent: i32,
+    pose: [f32; 6],
+    cubes: Vec<CubeDef>,
+}
+
+#[derive(serde::Deserialize)]
+struct CubeDef {
+    uv: [i32; 2],
+    origin: [f32; 3],
+    size: [f32; 3],
+    grow: [f32; 3],
+    mirror: bool,
+}
+
+fn data() -> &'static Data {
+    static PARSED: OnceLock<Data> = OnceLock::new();
+    PARSED.get_or_init(|| ::serde_json::from_str(DATA).expect("citizen_models.json is generated valid"))
+}
+
+/// `HumanoidModel.createMesh(NONE, 0)` with the job model's parts added over it, as the citizen
+/// models' `createMesh` does.
+fn layer(def: &ModelDef, dims: &body_look::Dims) -> LayerDefinition {
+    // BN2: a limb is drawn at its length (a missing hand ends the arm at the wrist); hidden ones are switched off after posing.
+    let len = |l: Len| match l {
+        Len::Px(n) => n as f32,
+        Len::Hidden => body_look::FULL as f32,
+    };
+    let [ra, la, rl, ll] = [len(dims.arm[0]), len(dims.arm[1]), len(dims.leg[0]), len(dims.leg[1])];
+    let mut mesh = MeshDefinition::new();
+    let root = mesh.root();
+    let boxed = |u, v, mirror| CubeListBuilder::create().tex_offs(u, v).set_mirror(mirror);
+    mesh.add_or_replace_child(root, "head", boxed(0, 0, false).add_box([-4.0, -8.0, -4.0], [8.0, 8.0, 8.0]), PartPose::ZERO);
+    mesh.add_or_replace_child(root, "hat", boxed(32, 0, false).add_box_with([-4.0, -8.0, -4.0], [8.0, 8.0, 8.0], CubeDeformation::new(0.5)), PartPose::ZERO);
+    mesh.add_or_replace_child(root, "body", boxed(16, 16, false).add_box([-4.0, 0.0, -2.0], [8.0, 12.0, 4.0]), PartPose::ZERO);
+    mesh.add_or_replace_child(root, "right_arm", boxed(40, 16, false).add_box([-3.0, -2.0, -2.0], [4.0, ra, 4.0]), PartPose::offset(-5.0, 2.0, 0.0));
+    mesh.add_or_replace_child(root, "left_arm", boxed(40, 16, true).add_box([-1.0, -2.0, -2.0], [4.0, la, 4.0]), PartPose::offset(5.0, 2.0, 0.0));
+    mesh.add_or_replace_child(root, "right_leg", boxed(0, 16, false).add_box([-2.0, 0.0, -2.0], [4.0, rl, 4.0]), PartPose::offset(-1.9, 12.0, 0.0));
+    mesh.add_or_replace_child(root, "left_leg", boxed(0, 16, true).add_box([-2.0, 0.0, -2.0], [4.0, ll, 4.0]), PartPose::offset(1.9, 12.0, 0.0));
+    let mut ids = Vec::with_capacity(def.parts.len());
+    for p in &def.parts {
+        let parent = if p.parent < 0 { root } else { ids[p.parent as usize] };
+        let mut cubes = CubeListBuilder::create();
+        for c in &p.cubes {
+            cubes = cubes.tex_offs(c.uv[0], c.uv[1]).set_mirror(c.mirror).add_box_with(c.origin, c.size, CubeDeformation::xyz(c.grow[0], c.grow[1], c.grow[2]));
+        }
+        let [x, y, z, xr, yr, zr] = p.pose;
+        ids.push(mesh.add_or_replace_child(parent, &p.name, cubes, PartPose::offset_and_rotation(x, y, z, xr, yr, zr)));
+    }
+    LayerDefinition::create(mesh, def.texture[0], def.texture[1])
+}
+
+#[cfg(test)]
+fn bake(key: &str) -> Option<ModelPart> {
+    bake_dims(key, &body_look::dims(&LimbSig::default()))
+}
+
+fn bake_dims(key: &str, dims: &body_look::Dims) -> Option<ModelPart> {
+    let def = data().models.get(key)?;
+    let mut root = layer(def, dims).bake_root();
+    // The citizen models hide the hat layer (their head carries its own second skin).
+    if let Some(hat) = root.get_child_mut("hat") {
+        hat.visible = false;
+    }
+    Some(root)
+}
+
+/// `HumanoidModel.createMesh(deformation)` with the parts one armour slot shows, at 64x32.
+#[cfg(test)]
+fn armour_model(slot: usize) -> ModelPart {
+    armour_model_for(slot, &LimbSig::default())
+}
+
+/// The armour model of one slot for a body: sleeves, leggings and boots as `body_look::armour_parts` lets them draw.
+fn armour_model_for(slot: usize, sig: &LimbSig) -> ModelPart {
+    let len = |name: &str| match body_look::part_len(sig, name) {
+        Some(Len::Px(n)) => n as f32,
+        _ => body_look::FULL as f32,
+    };
+    let [ra, la, rl, ll] = [len("right_arm"), len("left_arm"), len("right_leg"), len("left_leg")];
+    // Leggings sit closer (the inner layer); helmets, chestplates and boots wear the outer one.
+    let d = if slot == 2 { 0.5 } else { 1.0 };
+    let mut mesh = MeshDefinition::new();
+    let root = mesh.root();
+    let boxed = |u, v, mirror| CubeListBuilder::create().tex_offs(u, v).set_mirror(mirror);
+    let grow = CubeDeformation::new;
+    mesh.add_or_replace_child(root, "head", boxed(0, 0, false).add_box_with([-4.0, -8.0, -4.0], [8.0, 8.0, 8.0], grow(d)), PartPose::ZERO);
+    mesh.add_or_replace_child(root, "hat", boxed(32, 0, false).add_box_with([-4.0, -8.0, -4.0], [8.0, 8.0, 8.0], grow(d + 0.5)), PartPose::ZERO);
+    mesh.add_or_replace_child(root, "body", boxed(16, 16, false).add_box_with([-4.0, 0.0, -2.0], [8.0, 12.0, 4.0], grow(d)), PartPose::ZERO);
+    mesh.add_or_replace_child(root, "right_arm", boxed(40, 16, false).add_box_with([-3.0, -2.0, -2.0], [4.0, ra, 4.0], grow(d)), PartPose::offset(-5.0, 2.0, 0.0));
+    mesh.add_or_replace_child(root, "left_arm", boxed(40, 16, true).add_box_with([-1.0, -2.0, -2.0], [4.0, la, 4.0], grow(d)), PartPose::offset(5.0, 2.0, 0.0));
+    // Leggings sit just outside the citizen's own legs (grow 0.25); boots outside the leggings.
+    let leg = if slot == 2 { d } else { d - 0.1 };
+    mesh.add_or_replace_child(root, "right_leg", boxed(0, 16, false).add_box_with([-2.0, 0.0, -2.0], [4.0, rl, 4.0], grow(leg)), PartPose::offset(-1.9, 12.0, 0.0));
+    mesh.add_or_replace_child(root, "left_leg", boxed(0, 16, true).add_box_with([-2.0, 0.0, -2.0], [4.0, ll, 4.0], grow(leg)), PartPose::offset(1.9, 12.0, 0.0));
+    let mut model = LayerDefinition::create(mesh, 64, 32).bake_root();
+    let shown = body_look::armour_parts(sig, slot.min(3));
+    for name in ["head", "hat", "body", "right_arm", "left_arm", "right_leg", "left_leg"] {
+        if let Some(p) = model.get_child_mut(name) {
+            p.visible = shown.iter().any(|(n, _)| *n == name);
+        }
+    }
+    model
+}
+
+// ------------------------------------------------------------------------------------ garments
+
+/// The kind of a wire index.
+fn kind_of(i: u8) -> Option<GarmentKind> {
+    GarmentKind::ALL.get(i as usize).copied()
+}
+
+/// Whether any worn garment covers `part` (trousers and long coats cover the legs, hats the head).
+pub(crate) fn covers(worn: &[WornGarment], part: garments::Coverage) -> bool {
+    worn.iter().filter_map(|w| kind_of(w.kind)).any(|k| k.coverage().overlaps(part))
+}
+
+/// Server: the garments worn as the wire carries them, inner layer first (so each draws over the
+/// ones under it): skin, middle, outer, headgear, then by kind.
+fn worn_garments(list: &[Garment]) -> Vec<WornGarment> {
+    let index = |k: GarmentKind| GarmentKind::ALL.iter().position(|x| *x == k).unwrap_or(0);
+    let mut sorted: Vec<&Garment> = list.iter().collect();
+    sorted.sort_by_key(|g| (g.layer, index(g.kind)));
+    sorted
+        .into_iter()
+        .map(|g| WornGarment {
+            kind: index(g.kind) as u8,
+            material: Material::ALL.iter().position(|m| *m == g.material).unwrap_or(0) as u8,
+            quality: Quality::ALL.iter().position(|q| *q == g.quality).unwrap_or(2) as u8,
+            tainted: g.tainted,
+        })
+        .collect()
+}
+
+/// Server: whether the citizen model's own clothes (the job outfit of a colonist saved before AP0)
+/// are worn. Real garments in the middle layer replace them, so a shirt never shows over the outfit.
+fn job_outfit(a: &Apparel) -> bool {
+    a.wears(crate::core::apparel::Layer::Middle) && !a.worn().iter().any(|g| g.layer == garments::Layer::Middle)
+}
+
+/// The texture of a garment kind (greyscale, tinted per garment; `tools/make_garment_layers.py`).
+fn garment_sprite(kind: GarmentKind) -> &'static str {
+    match kind {
+        GarmentKind::Thermals => "foundry_settlements:entity/citizen/garment_thermals",
+        GarmentKind::Shirt => "foundry_settlements:entity/citizen/garment_shirt",
+        GarmentKind::Trousers => "foundry_settlements:entity/citizen/garment_trousers",
+        GarmentKind::Jacket => "foundry_settlements:entity/citizen/garment_jacket",
+        GarmentKind::Duster => "foundry_settlements:entity/citizen/garment_duster",
+        GarmentKind::Parka => "foundry_settlements:entity/citizen/garment_parka",
+        GarmentKind::Hat => "foundry_settlements:entity/citizen/garment_hat",
+        GarmentKind::Cap => "foundry_settlements:entity/citizen/garment_cap",
+    }
+}
+
+/// How far a garment stands out from the body: outside the citizen's own second skin (0.25) and
+/// the underwear, under armour. Outer layers and long coats are thicker.
+fn garment_grow(kind: GarmentKind) -> f32 {
+    match kind {
+        GarmentKind::Thermals => 0.3,
+        GarmentKind::Shirt | GarmentKind::Trousers => 0.4,
+        GarmentKind::Jacket => 0.52,
+        GarmentKind::Duster => 0.57,
+        GarmentKind::Parka => 0.65,
+        GarmentKind::Hat | GarmentKind::Cap => 0.6,
+    }
+}
+
+/// The model parts a garment kind draws (its coverage).
+fn garment_parts(kind: GarmentKind) -> Vec<&'static str> {
+    let c = kind.coverage();
+    let mut out = Vec::new();
+    if c.overlaps(garments::Coverage::HEAD) {
+        out.push("head");
+    }
+    if c.overlaps(garments::Coverage::TORSO) {
+        out.push("body");
+    }
+    if c.overlaps(garments::Coverage::ARMS) {
+        out.extend(["right_arm", "left_arm"]);
+    }
+    if c.overlaps(garments::Coverage::LEGS) {
+        out.extend(["right_leg", "left_leg"]);
+    }
+    out
+}
+
+/// A garment's colour (0xRRGGBB) over its greyscale texture: the material's colours for the kind,
+/// brighter for better quality, darker and duller (sickly olive) when tainted.
+pub fn tint(kind: GarmentKind, material: Material, quality: Quality, tainted: bool) -> u32 {
+    let base: [f32; 3] = match material {
+        Material::Cloth => match kind {
+            GarmentKind::Trousers => [212.0, 198.0, 164.0],
+            GarmentKind::Duster => [214.0, 202.0, 170.0],
+            _ => [232.0, 226.0, 206.0],
+        },
+        Material::Wool => match kind {
+            GarmentKind::Thermals => [222.0, 184.0, 150.0],
+            GarmentKind::Shirt => [200.0, 110.0, 70.0],
+            GarmentKind::Trousers => [140.0, 112.0, 88.0],
+            GarmentKind::Jacket => [168.0, 86.0, 60.0],
+            GarmentKind::Duster => [150.0, 112.0, 72.0],
+            GarmentKind::Parka => [190.0, 70.0, 56.0],
+            GarmentKind::Hat => [196.0, 84.0, 64.0],
+            GarmentKind::Cap => [110.0, 124.0, 150.0],
+        },
+        Material::Leather => {
+            let m = match kind {
+                GarmentKind::Thermals => 0.9,
+                GarmentKind::Shirt | GarmentKind::Parka => 1.0,
+                GarmentKind::Trousers => 0.85,
+                GarmentKind::Jacket => 0.8,
+                GarmentKind::Duster => 0.9,
+                GarmentKind::Hat => 0.95,
+                GarmentKind::Cap => 0.75,
+            };
+            [150.0 * m, 98.0 * m, 60.0 * m]
+        }
+    };
+    const SHADE: [f32; 7] = [0.72, 0.85, 1.0, 1.04, 1.08, 1.12, 1.16];
+    let q = SHADE[Quality::ALL.iter().position(|x| *x == quality).unwrap_or(2)];
+    let dirt = [92.0, 84.0, 48.0];
+    let mut out = 0u32;
+    for (c, d) in base.into_iter().zip(dirt) {
+        let mut v = c * q;
+        if tainted {
+            v = v * 0.78 * 0.7 + d * 0.3;
+        }
+        out = (out << 8) | v.round().clamp(0.0, 255.0) as u32;
+    }
+    out
+}
+
+/// `HumanoidModel.createMesh(deformation)` at 64x64 with the parts one garment kind covers, grown by
+/// [`garment_grow`]; a hat also has its brim, a cap its visor. Same UV layout as the armour models.
+#[cfg(test)]
+fn garment_model(kind: GarmentKind) -> ModelPart {
+    garment_model_for(kind, &LimbSig::default())
+}
+
+/// The garment model of one kind for a body: no part on a missing limb, sleeves and legs at the limb's length.
+fn garment_model_for(kind: GarmentKind, sig: &LimbSig) -> ModelPart {
+    let len = |name: &str| match body_look::part_len(sig, name) {
+        Some(Len::Px(n)) => n as f32,
+        _ => body_look::FULL as f32,
+    };
+    let [ra, la, rl, ll] = [len("right_arm"), len("left_arm"), len("right_leg"), len("left_leg")];
+    let d = garment_grow(kind);
+    let mut mesh = MeshDefinition::new();
+    let root = mesh.root();
+    let boxed = |u, v, mirror| CubeListBuilder::create().tex_offs(u, v).set_mirror(mirror);
+    let grow = CubeDeformation::new;
+    let head = mesh.add_or_replace_child(root, "head", boxed(0, 0, false).add_box_with([-4.0, -8.0, -4.0], [8.0, 8.0, 8.0], grow(d)), PartPose::ZERO);
+    mesh.add_or_replace_child(root, "body", boxed(16, 16, false).add_box_with([-4.0, 0.0, -2.0], [8.0, 12.0, 4.0], grow(d)), PartPose::ZERO);
+    mesh.add_or_replace_child(root, "right_arm", boxed(40, 16, false).add_box_with([-3.0, -2.0, -2.0], [4.0, ra, 4.0], grow(d)), PartPose::offset(-5.0, 2.0, 0.0));
+    mesh.add_or_replace_child(root, "left_arm", boxed(40, 16, true).add_box_with([-1.0, -2.0, -2.0], [4.0, la, 4.0], grow(d)), PartPose::offset(5.0, 2.0, 0.0));
+    mesh.add_or_replace_child(root, "right_leg", boxed(0, 16, false).add_box_with([-2.0, 0.0, -2.0], [4.0, rl, 4.0], grow(d)), PartPose::offset(-1.9, 12.0, 0.0));
+    mesh.add_or_replace_child(root, "left_leg", boxed(0, 16, true).add_box_with([-2.0, 0.0, -2.0], [4.0, ll, 4.0], grow(d)), PartPose::offset(1.9, 12.0, 0.0));
+    match kind {
+        GarmentKind::Hat => {
+            mesh.add_or_replace_child(head, "brim", boxed(0, 32, false).add_box([-6.0, -5.4, -6.0], [12.0, 1.0, 12.0]), PartPose::ZERO);
+        }
+        GarmentKind::Cap => {
+            mesh.add_or_replace_child(head, "visor", boxed(0, 48, false).add_box([-4.0, -5.4, -7.2], [8.0, 1.0, 3.0]), PartPose::ZERO);
+        }
+        _ => {}
+    }
+    let mut model = LayerDefinition::create(mesh, 64, 64).bake_root();
+    let shown = body_look::garment_lens(sig, &garment_parts(kind));
+    for name in ["head", "body", "right_arm", "left_arm", "right_leg", "left_leg"] {
+        if let Some(p) = model.get_child_mut(name) {
+            p.visible = shown.iter().any(|(n, _)| *n == name);
+        }
+    }
+    model
+}
+
+/// `/foundry dress`: `<material>_<kind>[_<quality>][_tainted]` to the garment it names.
+pub fn parse_dress(text: &str) -> Option<(GarmentKind, Material, Quality, bool)> {
+    let mut rest = text.trim().to_ascii_lowercase();
+    let tainted = rest.strip_suffix("_tainted").map(str::to_owned);
+    let tainted_flag = tainted.is_some();
+    if let Some(r) = tainted {
+        rest = r;
+    }
+    let mut quality = Quality::Normal;
+    for q in Quality::ALL {
+        if let Some(r) = rest.strip_suffix(&format!("_{}", q.name())) {
+            quality = q;
+            rest = r.to_owned();
+            break;
+        }
+    }
+    let (kind, material) = garments::parse_item_id(&format!("foundry_settlements:{rest}"))?;
+    Some((kind, material, quality, tainted_flag))
+}
+
+/// Client: the garment models, one per kind (`GarmentKind::ALL` order), baked on first use.
+static GARMENTS: Mutex<Option<HashMap<String, [ModelPart; 8]>>> = Mutex::new(None);
+
+/// Draws the worn garments over the citizen, inner layer first, posed with its body. The models and
+/// sprite names are baked once; a frame only copies the pose and issues one draw per garment.
+fn draw_garments(draw: &mut dyn BlockEntityDrawContext, citizen: &ModelPart, worn: &[WornGarment], hurt: u32, sig: &LimbSig) {
+    if worn.is_empty() {
+        return;
+    }
+    let Ok(mut models) = GARMENTS.lock() else { return };
+    let models = models.get_or_insert_with(HashMap::new);
+    if models.len() >= SIG_CACHE {
+        models.clear();
+    }
+    let models = models.entry(sig.key()).or_insert_with(|| GarmentKind::ALL.map(|k| garment_model_for(k, sig)));
+    for w in worn {
+        let Some(kind) = kind_of(w.kind) else { continue };
+        let material = Material::ALL.get(w.material as usize).copied().unwrap_or(Material::Cloth);
+        let quality = Quality::ALL.get(w.quality as usize).copied().unwrap_or(Quality::Normal);
+        let model = &mut models[w.kind as usize];
+        copy_pose(citizen, model);
+        draw.model_part(model, garment_sprite(kind), tint(kind, material, quality, w.tainted) & tint_mask(hurt));
+    }
+}
+
+/// The parts of `to` posed as `from`'s (the armour follows the citizen's head, arms and legs).
+fn copy_pose(from: &ModelPart, to: &mut ModelPart) {
+    for name in ["head", "hat", "body", "right_arm", "left_arm", "right_leg", "left_leg"] {
+        let src = if name == "hat" { "head" } else { name };
+        let (Some(a), Some(b)) = (from.get_child(src), to.get_child_mut(name)) else { continue };
+        b.x = a.x;
+        b.y = a.y;
+        b.z = a.z;
+        b.x_rot = a.x_rot;
+        b.y_rot = a.y_rot;
+        b.z_rot = a.z_rot;
+    }
+}
+
+/// Client: reads equipment asset `id` (`ns:name` to `assets/ns/equipment/name.json`).
+fn read_asset(host: &dyn Host, id: &str) -> Option<(Vec<AssetLayer>, Vec<AssetLayer>)> {
+    let (ns, path) = id.split_once(':').unwrap_or(("minecraft", id));
+    let file = Identifier::parse(&format!("{ns}:equipment/{path}.json")).ok()?;
+    let mut text = String::new();
+    host.open_resource(PackType::ClientResources, &file).ok()??.read_to_string(&mut text).ok()?;
+    let json: ::serde_json::Value = ::serde_json::from_str(&text).ok()?;
+    let layers = |kind: &str| -> Vec<AssetLayer> {
+        json["layers"][kind]
+            .as_array()
+            .map(|list| {
+                list.iter()
+                    .filter_map(|l| {
+                        let tex = l["texture"].as_str()?;
+                        let (tns, tpath) = tex.split_once(':').unwrap_or(("minecraft", tex));
+                        Some(AssetLayer {
+                            sprite: format!("{tns}:entity/equipment/{kind}/{tpath}"),
+                            dyeable: l.get("dyeable").is_some(),
+                            undyed: l["dyeable"]["color_when_undyed"].as_i64().map(|c| c as i32),
+                        })
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    Some((layers("humanoid"), layers("humanoid_leggings")))
+}
+
+/// Client: reads the equipment assets `worn` names that are not read yet.
+pub(super) fn load_assets<'a>(host: &dyn Host, worn: impl Iterator<Item = &'a Worn>) {
+    let Ok(mut assets) = ASSETS.lock() else { return };
+    let assets = assets.get_or_insert_with(HashMap::new);
+    for w in worn {
+        if !w.asset.is_empty() && !assets.contains_key(&w.asset) {
+            let read = read_asset(host, &w.asset);
+            log_once(&w.asset, || format!("foundry: equipment asset {} for {}: {}", w.asset, w.item, read.as_ref().map_or("unreadable".to_owned(), |(h, l)| format!("{} + {} layers", h.len(), l.len()))));
+            assets.insert(w.asset.clone(), read);
+        }
+    }
+}
+
+/// The model key and texture for a look.
+fn names(look: &Look) -> (String, String) {
+    let sex = if look.female { "female" } else { "male" };
+    if !look.outfit {
+        // AP0: no job clothes: the plain body (no job parts) in its skin, wearing the underwear.
+        let d = data();
+        let suffix = d.suffixes.get(look.suffix as usize % d.suffixes.len().max(1)).map_or("a", String::as_str);
+        return (format!("none_{sex}"), format!("foundry_settlements:entity/citizen/underwear_{sex}_{suffix}"));
+    }
+    let key = format!("{}_{sex}", look.job);
+    let d = data();
+    let variants = d.variants.get(&key).copied().unwrap_or(1).max(1);
+    let variant = (look.variant.max(1) - 1) % variants + 1;
+    let suffix = d.suffixes.get(look.suffix as usize % d.suffixes.len().max(1)).map_or("a", String::as_str);
+    let sprite = format!("foundry_settlements:entity/citizen/{key}{variant}_{suffix}");
+    (key, sprite)
+}
+
+/// `HumanoidModel.setupAnim` for a citizen standing, walking or working: head turn, arms and legs
+/// swinging with the walk, arms bobbing, the right arm raised a little while it holds something.
+pub(super) fn animate(root: &mut ModelPart, s: &LivingRenderState, age: f32, holding: bool) {
+    let set = |root: &mut ModelPart, name: &str, x: f32, y: f32, z: f32| {
+        if let Some(p) = root.get_child_mut(name) {
+            p.x_rot = x;
+            p.y_rot = y;
+            p.z_rot = z;
+        }
+    };
+    let (pos, speed) = (s.walk_animation_pos, s.walk_animation_speed.min(1.0));
+    set(root, "head", s.x_rot.to_radians(), s.y_rot.to_radians(), 0.0);
+    // The models are shared by every colonist of a job: a lean left by the last one drawn goes.
+    set(root, "body", 0.0, 0.0, 0.0);
+    let swing = (pos * 0.6662).cos();
+    let mut right = (pos * 0.6662 + PI).cos() * speed;
+    let left = swing * speed;
+    if holding {
+        right = right * 0.5 - PI / 10.0;
+    }
+    let bob_z = (age * 0.09).cos() * 0.05 + 0.05;
+    let bob_x = (age * 0.067).sin() * 0.05;
+    set(root, "right_arm", right + bob_x, 0.0, bob_z);
+    set(root, "left_arm", left - bob_x, 0.0, -bob_z);
+    set(root, "right_leg", swing * 1.4 * speed, 0.0, 0.0);
+    set(root, "left_leg", (pos * 0.6662 + PI).cos() * 1.4 * speed, 0.0, 0.0);
+}
+
+/// The recreation poses on top of the walk cycle (numbers: `core::recreation::Pose`). Rotations are
+/// HumanoidModel's: a negative `x_rot` swings a limb forward.
+fn pose(root: &mut ModelPart, pose: u8, act: Option<Activity>, age: f32) {
+    let set = |root: &mut ModelPart, name: &str, x: f32, y: f32, z: f32| {
+        if let Some(p) = root.get_child_mut(name) {
+            p.x_rot = x;
+            p.y_rot = y;
+            p.z_rot = z;
+        }
+    };
+    pose_body(root, pose, age);
+    let Some(act) = act else { return };
+    // A gesture that comes back every `period` ticks and lasts `share` of it: 0 to 1 and back.
+    let pulse = |period: f32, share: f32, offset: f32| {
+        let c = ((age + offset) % period) / period;
+        if c < share { (c / share * PI).sin() } else { 0.0 }
+    };
+    let head_y = |root: &ModelPart| root.get_child("head").map_or(0.0, |h| h.y_rot);
+    match act {
+        // Over the board: one hand rests on the table edge, the other reaches out to move a piece
+        // every few seconds; the head bent over the game, glancing up at the opponent now and then.
+        Activity::Chess | Activity::Ur => {
+            let (period, glance) = if act == Activity::Ur { (50.0, 0.0) } else { (70.0, 0.35) };
+            let reach = pulse(period, 0.3, 0.0);
+            let look = pulse(period * 2.3, 0.2, period * 0.6);
+            let hy = head_y(root);
+            set(root, "head", 0.55 - glance * look, hy, 0.0);
+            set(root, "left_arm", -0.8, 0.25, 0.0);
+            set(root, "right_arm", -0.8 - 0.55 * reach, -0.15 + 0.3 * reach, 0.0);
+        }
+        // A hand of cards held up in both hands; every few seconds the right hand pushes chips in.
+        Activity::Poker => {
+            let bet = pulse(90.0, 0.25, 20.0);
+            let hy = head_y(root);
+            set(root, "head", 0.3, hy, 0.0);
+            set(root, "left_arm", -1.05, 0.35, 0.0);
+            set(root, "right_arm", -1.05 - 0.35 * bet, -0.35 + 0.35 * bet, 0.0);
+        }
+        // The book held open in both hands, head bent to it; the left hand turns a page now and then.
+        Activity::Read => {
+            let page = pulse(110.0, 0.2, 0.0);
+            set(root, "head", 0.6, 0.0, 0.0);
+            set(root, "right_arm", -1.1, -0.4, 0.0);
+            set(root, "left_arm", -1.1 + 0.15 * page, 0.4 - 0.7 * page, 0.0);
+        }
+        // Chatting with the patient: a hand that talks, a slow nod.
+        Activity::VisitSick => {
+            let hy = head_y(root);
+            set(root, "head", 0.15 + 0.12 * (age * 0.09).sin(), hy, 0.0);
+            set(root, "right_arm", -0.55 - 0.3 * pulse(45.0, 0.5, 0.0), -0.2, 0.0);
+            set(root, "left_arm", -0.3, 0.1, 0.0);
+        }
+        // Eyes down, breathing slowly (the shoulders rise and fall with each breath).
+        Activity::Meditate => {
+            let breath = (age * 0.06).sin();
+            set(root, "head", 0.3 + 0.04 * breath, 0.0, 0.0);
+            set(root, "right_arm", -0.75 + 0.04 * breath, -0.25, 0.05 * breath);
+            set(root, "left_arm", -0.75 + 0.04 * breath, 0.25, -0.05 * breath);
+        }
+        // Hands folded behind the head, elbows out, one knee up; the head wanders across the sky.
+        Activity::Skygaze => {
+            set(root, "head", 0.0, 0.45 * (age * 0.015).sin(), 0.0);
+            set(root, "right_arm", -2.75, 0.0, -0.55);
+            set(root, "left_arm", -2.75, 0.0, 0.55);
+            set(root, "right_leg", -0.6, 0.0, 0.05);
+        }
+        // Lining up the shot, drawing the cue back slowly, then the stroke; head down along the cue.
+        Activity::Billiards => {
+            let c = (age % 60.0) / 60.0;
+            let back = if c < 0.6 { c / 0.6 } else if c < 0.7 { 1.0 - (c - 0.6) / 0.1 } else { 0.0 };
+            set(root, "head", 0.5, 0.0, 0.0);
+            set(root, "right_arm", -1.0 + 0.45 * back, -0.25, 0.0);
+            set(root, "left_arm", -1.35, 0.45, 0.0);
+            set(root, "body", 0.5, 0.0, 0.0);
+        }
+        // Throwing: the free arm swings against the throw, the head follows the stone or shoe.
+        Activity::Hoopstone | Activity::Horseshoes => {
+            let c = (age % 40.0) / 40.0;
+            let swing = if c < 0.5 { 0.9 * (c / 0.5) } else { 0.9 - 2.6 * ((c - 0.5) / 0.5) };
+            set(root, "left_arm", 0.4 * swing, 0.0, -0.1);
+            set(root, "head", if c > 0.5 { -0.2 * (c - 0.5) * 2.0 } else { 0.1 }, 0.0, 0.0);
+        }
+        // Patting the snowman into shape with both hands.
+        Activity::Snowman => {
+            let pat = (age * 0.35).sin();
+            set(root, "head", 0.5, 0.0, 0.0);
+            set(root, "right_arm", -0.9 + 0.25 * pat, -0.2, 0.0);
+            set(root, "left_arm", -0.9 - 0.25 * pat, 0.2, 0.0);
+        }
+        Activity::Walk | Activity::Swim => {}
+    }
+}
+
+/// The legs, sitting and lying for a pose (`pose`'s gestures go on top).
+fn pose_body(root: &mut ModelPart, pose: u8, age: f32) {
+    let set = |root: &mut ModelPart, name: &str, x: f32, y: f32, z: f32| {
+        if let Some(p) = root.get_child_mut(name) {
+            p.x_rot = x;
+            p.y_rot = y;
+            p.z_rot = z;
+        }
+    };
+    match pose {
+        // Sitting (chair, ground): legs straight forward, a little apart, as vanilla riders sit.
+        1 | 2 => {
+            set(root, "right_leg", -1.4137, PI / 10.0, 0.0707);
+            set(root, "left_leg", -1.4137, -PI / 10.0, -0.0707);
+        }
+        // Lying on the back: the whole body turns in `lower`; arms at the sides, head straight.
+        3 => {
+            for (name, z) in [("right_arm", 0.1), ("left_arm", -0.1), ("right_leg", 0.0), ("left_leg", 0.0)] {
+                set(root, name, 0.0, 0.0, z);
+            }
+            set(root, "head", 0.0, 0.0, 0.0);
+        }
+        // An underarm throw every two seconds: the arm swings back, then forward and up.
+        4 => {
+            let t = (age % 40.0) / 40.0;
+            let swing = if t < 0.5 { 0.9 * (t / 0.5) } else { 0.9 - 2.6 * ((t - 0.5) / 0.5) };
+            set(root, "right_arm", -swing, 0.0, 0.05);
+        }
+        // Cross-legged, hands on the knees.
+        5 => {
+            set(root, "right_leg", -1.4137, PI / 3.0, 0.0);
+            set(root, "left_leg", -1.4137, -PI / 3.0, 0.0);
+            set(root, "right_arm", -0.75, -0.25, 0.0);
+            set(root, "left_arm", -0.75, 0.25, 0.0);
+        }
+        // Leaning in over the table with both arms forward on the cue.
+        6 => {
+            set(root, "right_arm", -1.2, -0.3, 0.0);
+            set(root, "left_arm", -1.3, 0.4, 0.0);
+            if let Some(b) = root.get_child_mut("body") {
+                b.x_rot = 0.5;
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Crawling: the head up to see ahead, the arms reaching past it and pulling back in turn as the body
+/// moves (`walk` is the walk cycle's position), the legs dragging.
+fn crawl_limbs(root: &mut ModelPart, walk: f32) {
+    let stroke = (walk * 0.6662).sin();
+    for (name, x, y, z) in [
+        ("head", -1.25, 0.0, 0.0),
+        ("right_arm", -2.9 - 0.2 * stroke, 0.0, 0.25 + 0.45 * stroke.max(0.0)),
+        ("left_arm", -2.9 + 0.2 * stroke, 0.0, -0.25 - 0.45 * (-stroke).max(0.0)),
+        ("right_leg", 0.0, 0.0, 0.08),
+        ("left_leg", 0.0, 0.0, -0.08),
+    ] {
+        if let Some(p) = root.get_child_mut(name) {
+            (p.x_rot, p.y_rot, p.z_rot) = (x, y, z);
+        }
+    }
+}
+
+/// `HumanoidModel`'s crouch offsets (`k` 1 adds them, -1 takes them off again): the body bent
+/// forward, head and arms down with it, legs back under the hips.
+fn crouch(root: &mut ModelPart, k: f32) {
+    for (name, dy, dz) in [("head", 4.2, 0.0), ("body", 3.2, 0.0), ("right_arm", 3.2, 0.0), ("left_arm", 3.2, 0.0), ("right_leg", 0.2, 4.0), ("left_leg", 0.2, 4.0)] {
+        if let Some(p) = root.get_child_mut(name) {
+            p.y += k * dy;
+            p.z += k * dz;
+        }
+    }
+}
+
+/// Moves the whole model for a pose, in the entity's space (feet at 0, +y up): seated hips at the
+/// seat or the ground, a lying body turned onto its back just above the ground.
+fn lower(draw: &mut dyn BlockEntityDrawContext, pose: u8) {
+    match pose {
+        // The colonist stands on the chair's seat: hips down onto it.
+        1 => draw.translate([0.0, -0.62, 0.0]),
+        2 | 5 => draw.translate([0.0, -0.62, 0.0]),
+        3 => {
+            draw.translate([0.0, 0.15, 0.0]);
+            draw.rotate_about([1.0, 0.0, 0.0], -90.0, [0.0; 3]);
+        }
+        // Face down, head first, the body centred over where the entity stands.
+        7 => {
+            draw.translate([0.0, 0.2, -0.85]);
+            draw.rotate_about([1.0, 0.0, 0.0], 90.0, [0.0; 3]);
+        }
+        _ => {}
+    }
+}
+
+/// MB2: puts a break's rotations on the model, over the walk cycle.
+fn apply_break(root: &mut ModelPart, brk: BreakVisual, age: f32) {
+    for (name, [x, y, z]) in pose_rots(brk, age) {
+        if let Some(p) = root.get_child_mut(name) {
+            p.x_rot = x;
+            p.y_rot = y;
+            p.z_rot = z;
+        }
+    }
+}
+
+/// MB2: the red eyes of berserk and rage: the hat layer alone, drawn with a texture that holds only
+/// the eyes (it stands half a pixel out from the face, so nothing z-fights), over the finished body.
+fn draw_red_eyes(draw: &mut dyn BlockEntityDrawContext, root: &mut ModelPart) {
+    const OTHERS: [&str; 6] = ["head", "body", "right_arm", "left_arm", "right_leg", "left_leg"];
+    let mut was = Vec::with_capacity(OTHERS.len() + 1);
+    for name in OTHERS {
+        if let Some(p) = root.get_child_mut(name) {
+            was.push((name, p.visible));
+            p.visible = false;
+        }
+    }
+    let hat_was = root.get_child("hat").map(|h| h.visible);
+    if let Some(h) = root.get_child_mut("hat") {
+        h.visible = true;
+    }
+    draw.model_part(root, EYES_SPRITE, 0xFFFFFF);
+    if let (Some(v), Some(h)) = (hat_was, root.get_child_mut("hat")) {
+        h.visible = v;
+    }
+    for (name, v) in was {
+        if let Some(p) = root.get_child_mut(name) {
+            p.visible = v;
+        }
+    }
+}
+
+const EYES_SPRITE: &str = "foundry_settlements:entity/citizen/rage_eyes";
+
+/// Player-sized, as MineColonies draws its citizens.
+const SCALE: f32 = 0.9375;
+
+pub struct CitizenLayer;
+
+impl EntityRenderLayer for CitizenLayer {
+    fn submit(&self, entity: &EntityRenderState, _model: Option<&dyn FrameModel>, draw: &mut dyn BlockEntityDrawContext, _stock: &mut dyn StockLayerDraw) -> Result<(), String> {
+        let Some(living) = entity.living.as_ref() else { return Ok(()) };
+        let Seen { mut look, mut hand, head } = SEEN
+            .lock()
+            .ok()
+            .and_then(|g| g.as_ref().and_then(|m| m.get(&entity.id).cloned()))
+            .unwrap_or_else(|| Seen { look: default_look(entity.id), hand: None, head: None });
+        if !look.outfit {
+            // The underwear-only body shows no job gear.
+            look.job = "none".into();
+            look.working = false;
+            look.meta.clear();
+        }
+        let (key, sprite) = names(&look);
+        // BN2: the body's missing and fitted parts: limb lengths bake into the model, hidden limbs switch off below.
+        let sig = body_look::decode(&look.limbs);
+        let dims = body_look::dims(&sig);
+        if !body_look::holds_item(&sig) {
+            hand = None;
+        }
+        let Ok(mut guard) = MODELS.lock() else { return Ok(()) };
+        let models = guard.get_or_insert_with(HashMap::new);
+        if models.len() >= 4 * SIG_CACHE {
+            models.clear();
+        }
+        let mkey = format!("{key}#{}", sig.key());
+        if !models.contains_key(&mkey) {
+            let Some(model) = bake_dims(&key, &dims).or_else(|| bake_dims("none_male", &dims)) else { return Err(format!("no citizen model {key}")) };
+            models.insert(mkey.clone(), model);
+        }
+        let Some(root) = models.get_mut(&mkey) else { return Ok(()) };
+        apply_rules(&key, root, &look);
+        animate(root, living, entity.age, hand.is_some());
+        let act = look.act.checked_sub(1).and_then(|i| Activity::ALL.get(i as usize).copied());
+        // MB2: a break may lie it down (catatonic), crouch it (hiding) and swing its limbs its own way.
+        let brk = BreakVisual::from_u8(look.brk);
+        let body_pose = forced_pose(brk).unwrap_or(look.pose);
+        pose(root, body_pose, act, entity.age);
+        apply_break(root, brk, entity.age);
+        if body_pose == Pose::Crawl as u8 {
+            crawl_limbs(root, living.walk_animation_pos);
+        }
+        hide_limbs(root, &dims);
+        let bent = body_pose == Pose::Cue as u8 || brk.crouched();
+        if bent {
+            crouch(root, 1.0);
+        }
+        let tint = if living.has_red_overlay { 0xFF8080 } else { 0xFFFFFF };
+        draw.push();
+        lower(draw, body_pose);
+        // Both legs gone: the torso rests on the ground (render only; hitbox and eye height stay). Seated, lying and crawling poses place the body themselves.
+        if !matches!(body_pose, 1 | 2 | 3 | 5 | 7) {
+            draw.translate([0.0, -body_look::model_drop_sig(&sig) / 16.0 * SCALE, 0.0]);
+        }
+        draw.scale([SCALE, SCALE, SCALE]);
+        draw.scale([1.0, -1.0, -1.0]);
+        draw.translate([0.0, -1.501, 0.0]);
+        let drawn = draw.model_part(root, &sprite, tint);
+        let torso_covered = !body_look::torso_cues_visible(covers(&look.garments, garments::Coverage::TORSO), look.armour.iter().any(|w| w.slot == 1));
+        draw_limbs(draw, root, &sig, GoreMode::of(GORE_ON.load(Ordering::Relaxed)), torso_covered, tint);
+        draw_garments(draw, root, &look.garments, tint, &sig);
+        draw_armour(draw, root, &look.armour, tint, &sig);
+        if brk.red_eyes() {
+            draw_red_eyes(draw, root);
+        }
+        if let (Some(stack), Some(h)) = (head.as_ref(), root.get_child("head")) {
+            // CustomHeadLayer: on the head along its pose.
+            draw.push();
+            draw.translate([h.x / 16.0, h.y / 16.0, h.z / 16.0]);
+            draw.rotate_about([0.0, 0.0, 1.0], h.z_rot.to_degrees(), [0.0; 3]);
+            draw.rotate_about([0.0, 1.0, 0.0], h.y_rot.to_degrees(), [0.0; 3]);
+            draw.rotate_about([1.0, 0.0, 0.0], h.x_rot.to_degrees(), [0.0; 3]);
+            draw.translate([0.0, -0.25, 0.0]);
+            draw.rotate_about([0.0, 1.0, 0.0], 180.0, [0.0; 3]);
+            draw.scale([0.625, -0.625, -0.625]);
+            draw.item(stack, ItemDisplayContext::Head, None, entity.id as i32);
+            draw.pop();
+        }
+        if let (Some(stack), Some(arm)) = (hand.as_ref(), root.get_child("right_arm")) {
+            // ItemInHandLayer: to the hand along the arm's pose, then the held-item turn.
+            draw.push();
+            draw.translate([arm.x / 16.0, arm.y / 16.0, arm.z / 16.0]);
+            draw.rotate_about([0.0, 0.0, 1.0], arm.z_rot.to_degrees(), [0.0; 3]);
+            draw.rotate_about([0.0, 1.0, 0.0], arm.y_rot.to_degrees(), [0.0; 3]);
+            draw.rotate_about([1.0, 0.0, 0.0], arm.x_rot.to_degrees(), [0.0; 3]);
+            draw.rotate_about([1.0, 0.0, 0.0], -90.0, [0.0; 3]);
+            draw.rotate_about([0.0, 1.0, 0.0], 180.0, [0.0; 3]);
+            draw.translate([1.0 / 16.0, 0.125, -0.625]);
+            draw.item(stack, ItemDisplayContext::ThirdPersonRightHand, None, entity.id as i32);
+            draw.pop();
+        }
+        draw.pop();
+        if bent {
+            crouch(root, -1.0);
+        }
+        if drawn { Ok(()) } else { Err(format!("no sprite {sprite}")) }
+    }
+}
+
+/// Worn armour over the citizen, each piece's layers in its asset's order, posed with the body.
+pub(super) fn draw_armour(draw: &mut dyn BlockEntityDrawContext, citizen: &ModelPart, worn: &[Worn], tint: u32, sig: &LimbSig) {
+    if worn.is_empty() {
+        return;
+    }
+    let Ok(assets) = ASSETS.lock() else { return };
+    let Some(assets) = assets.as_ref() else { return };
+    let Ok(mut models) = ARMOUR.lock() else { return };
+    let models = models.get_or_insert_with(HashMap::new);
+    if models.len() >= SIG_CACHE {
+        models.clear();
+    }
+    let models = models.entry(sig.key()).or_insert_with(|| [0, 1, 2, 3].map(|slot| armour_model_for(slot, sig)));
+    for w in worn {
+        let Some(Some((humanoid, leggings))) = assets.get(&w.asset) else { continue };
+        let slot = (w.slot as usize).min(3);
+        let layers = if slot == 2 { leggings } else { humanoid };
+        let model = &mut models[slot];
+        copy_pose(citizen, model);
+        for layer in layers {
+            let color = if layer.dyeable {
+                match (w.color, layer.undyed) {
+                    (c, _) if c >= 0 => c,
+                    (_, Some(c)) => c,
+                    _ => continue,
+                }
+            } else {
+                0xFFFFFF
+            };
+            let color = (color as u32 & 0xFFFFFF) & tint_mask(tint);
+            draw_sprite(draw, model, &layer.sprite, color);
+        }
+    }
+}
+
+/// Server: what the body shows (`Look.limbs`); empty for an unhurt one, so a healthy colony sends nothing extra.
+fn limbs_of(body: &crate::core::body::Body) -> Vec<u8> {
+    let sig = body_look::limb_states(body);
+    if sig.is_natural() { Vec::new() } else { body_look::encode(&sig) }
+}
+
+/// Client: a hidden limb (a missing arm or leg) is not drawn, nor what hangs off it.
+fn hide_limbs(root: &mut ModelPart, dims: &body_look::Dims) {
+    for (name, len) in [("right_arm", dims.arm[0]), ("left_arm", dims.arm[1]), ("right_leg", dims.leg[0]), ("left_leg", dims.leg[1])] {
+        if len == Len::Hidden {
+            if let Some(p) = root.get_child_mut(name) {
+                p.visible = false;
+            }
+        }
+    }
+}
+
+/// Client: the overlay model (every part of `limb_parts.json` under the head, body and limbs) and, per signature, which
+/// of its parts show.
+struct LimbCache {
+    model: ModelPart,
+    shown: HashMap<String, Vec<bool>>,
+}
+
+static LIMBS: Mutex<Option<LimbCache>> = Mutex::new(None);
+
+const LIMBS_SPRITE: &str = "foundry_settlements:entity/citizen/limbs";
+const LIMBS_GORE_SPRITE: &str = "foundry_settlements:entity/citizen/limbs_gore";
+const LIMBS_GLOW_SPRITE: &str = "foundry_settlements:entity/citizen/limbs_glow";
+
+/// `limb_model`: bandages, patches, wooden and bionic parts as boxes on the posed body (texture 64x64).
+fn limb_model() -> ModelPart {
+    let mut mesh = MeshDefinition::new();
+    let root = mesh.root();
+    let mut ids = HashMap::new();
+    for (name, offset) in [("head", PartPose::ZERO), ("body", PartPose::ZERO), ("right_arm", PartPose::offset(-5.0, 2.0, 0.0)), ("left_arm", PartPose::offset(5.0, 2.0, 0.0)), ("right_leg", PartPose::offset(-1.9, 12.0, 0.0)), ("left_leg", PartPose::offset(1.9, 12.0, 0.0))] {
+        ids.insert(name, mesh.add_or_replace_child(root, name, CubeListBuilder::create(), offset));
+    }
+    for p in body_look::parts() {
+        let Some(parent) = ids.get(p.parent.as_str()) else { continue };
+        let cubes = CubeListBuilder::create().tex_offs(p.uv[0], p.uv[1]).set_mirror(p.mirror).add_box_with(p.origin, p.size, CubeDeformation::new(p.grow));
+        mesh.add_or_replace_child(*parent, &p.id, cubes, PartPose::ZERO);
+    }
+    let mut model = LayerDefinition::create(mesh, 64, 64).bake_root();
+    for name in ["head", "body", "right_arm", "left_arm", "right_leg", "left_leg"] {
+        if let Some(part) = model.get_child_mut(name) {
+            let ids: Vec<String> = part.children().map(|(n, _)| n.to_owned()).collect();
+            for id in ids {
+                if let Some(c) = part.get_child_mut(&id) {
+                    c.visible = false;
+                }
+            }
+        }
+    }
+    model
+}
+
+/// Draws the body's overlays over the skin: the lit atlas for the mode (clean or raw), then the glowing pixels unlit.
+fn draw_limbs(draw: &mut dyn BlockEntityDrawContext, citizen: &ModelPart, sig: &LimbSig, mode: GoreMode, torso_covered: bool, tint: u32) {
+    if sig.is_natural() {
+        return;
+    }
+    let Ok(mut guard) = LIMBS.lock() else { return };
+    let cache = guard.get_or_insert_with(|| LimbCache { model: limb_model(), shown: HashMap::new() });
+    if cache.shown.len() >= SIG_CACHE {
+        cache.shown.clear();
+    }
+    let key = format!("{}{}{}", sig.key(), if mode == GoreMode::On { 'g' } else { 'c' }, if torso_covered { 't' } else { 'b' });
+    let shown = cache.shown.entry(key).or_insert_with(|| {
+        let ids: Vec<&str> = body_look::overlay_ids(sig, mode).into_iter().filter(|id| !(torso_covered && body_look::is_torso_cue(id))).collect();
+        body_look::parts().iter().map(|p| body_look::part_shown(p, &ids)).collect()
+    });
+    if !shown.iter().any(|s| *s) {
+        return;
+    }
+    copy_pose(citizen, &mut cache.model);
+    for (p, on) in body_look::parts().iter().zip(shown.iter()) {
+        let Some(parent) = cache.model.get_child_mut(&p.parent) else { continue };
+        if let Some(c) = parent.get_child_mut(&p.id) {
+            c.visible = *on;
+        }
+    }
+    let color = tint_mask(tint) & 0xFFFFFF;
+    let lit = if mode == GoreMode::On { LIMBS_GORE_SPRITE } else { LIMBS_SPRITE };
+    if !draw.model_part(&cache.model, lit, color) {
+        log_once(lit, || format!("foundry: no limb sprite {lit}"));
+    }
+    // The lights stay bright at night.
+    draw.unlit(true);
+    if !draw.model_part(&cache.model, LIMBS_GLOW_SPRITE, color) {
+        log_once(LIMBS_GLOW_SPRITE, || format!("foundry: no limb sprite {LIMBS_GLOW_SPRITE}"));
+    }
+    draw.unlit(false);
+}
+
+/// Look diagnostics for `foundry debug` (assets read, sprites missing).
+pub static NOTES: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+/// Logs `what` once per key (a missing sprite or asset would otherwise log every frame).
+fn log_once(key: &str, what: impl FnOnce() -> String) {
+    static DONE: Mutex<Option<std::collections::HashSet<String>>> = Mutex::new(None);
+    if let Ok(mut d) = DONE.lock() {
+        if d.get_or_insert_with(Default::default).insert(key.to_owned()) {
+            let line = what();
+            if let Ok(mut n) = NOTES.lock() {
+                n.push(line.clone());
+            }
+            log::warn!("{line}");
+        }
+    }
+}
+
+/// Draws `model` with texture `sprite`, trying the spellings the game may know it by (the first
+/// that draws is kept for next time).
+fn draw_sprite(draw: &mut dyn BlockEntityDrawContext, model: &ModelPart, sprite: &str, color: u32) {
+    static FORM: Mutex<Option<usize>> = Mutex::new(None);
+    let (ns, path) = sprite.split_once(':').unwrap_or(("minecraft", sprite));
+    let forms = [sprite.to_owned(), path.to_owned(), format!("{ns}:textures/{path}.png"), format!("textures/{path}.png")];
+    let known = FORM.lock().ok().and_then(|f| *f);
+    if let Some(i) = known {
+        if draw.model_part(model, &forms[i], color) {
+            return;
+        }
+    }
+    for (i, f) in forms.iter().enumerate() {
+        if Some(i) != known && draw.model_part(model, f, color) {
+            if let Ok(mut k) = FORM.lock() {
+                *k = Some(i);
+            }
+            log_once(&format!("form {i}"), || format!("foundry: armour sprites drawn as {f}"));
+            return;
+        }
+    }
+    log_once(sprite, || format!("foundry: no armour sprite {sprite}"));
+}
+
+/// The hurt flash reddens armour too.
+fn tint_mask(tint: u32) -> u32 {
+    if tint == 0xFFFFFF { 0xFFFFFF } else { 0xFF8080 }
+}
+
+/// Before any look arrived: an unemployed citizen chosen by the entity id.
+fn default_look(id: u32) -> Look {
+    Look { id, job: "none".into(), female: id % 2 == 0, variant: (id % 3) as u8 + 1, suffix: (id / 3 % 4) as u8, hand: String::new(), armour: Vec::new(), working: false, meta: Vec::new(), pose: 0, act: 0, outfit: false, brk: 0, garments: Vec::new(), limbs: Vec::new() }
+}
+
+/// Client: hides the villager body (and the layers drawn on it) of every colonist.
+pub fn hide_body(event: &mut RenderLivingPreEvent<'_>) {
+    if event.entity.kind != COLONIST {
+        return;
+    }
+    let root = event.model.root().index;
+    event.model.hide(root);
+}
+
+/// Client: the citizen layer on the colonist, the villager's own held-item layer hidden.
+pub fn register_layers(layers: &mut dyn EntityLayers) {
+    let target = LayerTarget::Entity(COLONIST.to_owned());
+    let held: Vec<StockLayer> = layers.stock_layers(&target).iter().copied().filter(|l| matches!(l, StockLayer::HeldItem(_))).collect();
+    for l in held {
+        if let Err(e) = layers.hide(target.clone(), l) {
+            log::warn!("foundry: couldn't hide the colonist's {l:?}: {e}");
+        }
+    }
+    if let Err(e) = layers.add(target, Arc::new(CitizenLayer)) {
+        log::warn!("foundry: the citizen layer was refused: {e}");
+    }
+}
+
+/// GORE: the player flipped the option; BN2's overlays take the new look on the next frame (the baked-model key carries the mode).
+pub fn set_gore_on(on: bool) {
+    GORE_ON.store(on, Ordering::Relaxed);
+}
+
+pub fn register(r: &mut dyn Registrar) {
+    let token = r.payload_handlers().registrar("1").play_to_client_typed::<Looks>(PayloadId(NET_LOOKS.into()), |looks, cx| {
+        let host = cx.client_host().map_err(|e| format!("{e:?}"))?;
+        let stack_of = |id: &str| (!id.is_empty()).then(|| Identifier::parse(id).ok()).flatten().and_then(|id| host.item_key(&id)).and_then(|key| ItemStack::new(key, 1));
+        // A colonist missing from this message (dead, its body still lying there) keeps the look it
+        // last had, underwear included, instead of falling back to a default one.
+        // BN2/GORE: the player's own gore option, read on every look update (a change shows within a few seconds).
+        GORE_ON.store(super::gore::gore_on(host), Ordering::Relaxed);
+        let mut seen = SEEN.lock().ok().and_then(|g| g.clone()).filter(|m| m.len() <= 1024).unwrap_or_default();
+        load_assets(host, looks.all.iter().flat_map(|l| &l.armour));
+        for look in looks.all {
+            let hand = stack_of(&look.hand);
+            let head = look.armour.iter().find(|w| w.slot == 0 && w.asset.is_empty()).and_then(|w| stack_of(&w.item));
+            seen.insert(look.id, Seen { look, hand, head });
+        }
+        if let Ok(mut g) = SEEN.lock() {
+            *g = Some(seen);
+        }
+        Ok(())
+    });
+    let _ = TOKEN.set(token);
+    let mut keys = HashMap::new();
+    for fx in BreakVisual::ALL.into_iter().flat_map(|b| b.fx()) {
+        keys.entry(fx.id).or_insert_with(|| r.particle_key(fx.id));
+    }
+    let _ = FX_KEYS.set(keys);
+}
+
+/// Server: what each loaded colonist looks like and holds.
+fn looks(host: &dyn ServerHost, level: LevelRef) -> Looks {
+    with_state(|s| {
+        let mut all = Vec::new();
+        for camp in &s.camps {
+            for c in &camp.colonists {
+                let Some(e) = level.entity_by_uuid(host, EntityUuid(c.uuid)) else { continue };
+                let host: &dyn Host = host;
+                let hand = s.cargo.get(&c.uuid).and_then(|cargo| cargo.hand.as_ref()).and_then(|st| st.item().id(host).map(str::to_owned)).unwrap_or_default();
+                let hand_id = hand.clone();
+                let carried = s.cargo.get(&c.uuid).map(|cargo| cargo.counts(host)).unwrap_or_default();
+                let working = camp.rt.claims.values().any(|id| *id == c.id);
+                let trade = crate::core::camp::Camp::trade(c);
+                let living = host.living(e);
+                let armour = living.map(|living| worn(host, living)).unwrap_or_default();
+                log_once(&format!("look {} {}", c.name, armour.len()), || format!("foundry: look {} living {} worn {:?}", c.name, living.is_some(), armour.iter().map(|w| (&w.item, &w.asset)).collect::<Vec<_>>()));
+                let bits = (c.uuid as u64) ^ ((c.uuid >> 64) as u64);
+                // Playing at its spot: the model takes the activity's pose (sitting on a chair, lying...).
+                let (pose, act) = match c.task.as_ref().map(|t| &t.kind) {
+                    Some(crate::core::camp::TaskKind::Recreate { activity, spot, .. }) => {
+                        // At the spot: within a block of its centre (a seated colonist sits on its centre).
+                        let here = e
+                            .position(host)
+                            .map(|p| {
+                                let (dx, dz) = (p[0] - (spot[0] as f64 + 0.5), p[2] - (spot[2] as f64 + 0.5));
+                                dx * dx + dz * dz < 1.0 && (p[1] - spot[1] as f64).abs() < 1.2
+                            })
+                            .unwrap_or(false);
+                        let chair = level
+                            .block_state(host, *spot)
+                            .and_then(|st| st.block().id(host).map(|id| id == crate::core::recreation::CHAIR))
+                            .unwrap_or(false);
+                        if here {
+                            let i = Activity::ALL.iter().position(|a| a == activity).map_or(0, |i| i as u8 + 1);
+                            (activity.pose(chair) as u8, i)
+                        } else {
+                            (0, 0)
+                        }
+                    }
+                    _ => (0, 0),
+                };
+                let pose = if camp.colonist_crawling(c.id) {
+                    Pose::Crawl as u8
+                } else if camp.colonist_downed(c.id) {
+                    Pose::Lie as u8
+                } else {
+                    pose
+                };
+                // What it plays with, in its hand (a book, cards, a cue...), over what it carries.
+                let prop = Activity::ALL.get((act as usize).wrapping_sub(1)).and_then(|a| a.prop());
+                let hand = prop.map_or(hand, str::to_owned);
+                all.push(Look {
+                    id: e.id(),
+                    job: trade.map_or("none", |w| w.name()).to_owned(),
+                    female: crate::core::people::female(&c.name, c.uuid),
+                    variant: (bits % 3) as u8 + 1,
+                    suffix: ((bits >> 8) % 4) as u8,
+                    hand,
+                    armour,
+                    working,
+                    meta: meta(&carried, &hand_id, trade.map_or("none", |w| w.name()), working),
+                    pose,
+                    act,
+                    outfit: job_outfit(&c.apparel),
+                    brk: visual_of(c).as_u8(),
+                    garments: worn_garments(c.apparel.worn()),
+                    limbs: limbs_of(&c.body),
+                });
+            }
+        }
+        Looks { all }
+    })
+}
+
+/// Server: breaks forced by `/foundry breakvis` (visual only: no rules run), by colonist uuid.
+static FORCED: Mutex<Option<HashMap<u128, BreakVisual>>> = Mutex::new(None);
+
+/// Forces (or with `None` clears) the visual of a colonist's break, for tests before the rules land.
+pub fn force_visual(uuid: u128, b: BreakVisual) {
+    if let Ok(mut f) = FORCED.lock() {
+        let map = f.get_or_insert_with(HashMap::new);
+        if b.active() {
+            map.insert(uuid, b);
+        } else {
+            map.remove(&uuid);
+        }
+    }
+}
+
+/// The break a colonist shows now. MB1 (`core::mind`): the colonist's current break goes here,
+/// behind the forced one.
+pub fn visual_of(c: &crate::core::camp::Colonist) -> BreakVisual {
+    let forced = FORCED.lock().ok().and_then(|f| f.as_ref().and_then(|m| m.get(&c.uuid).copied()));
+    // MB1's break, when nothing is forced (its "fire_starting" is BreakVisual's "fire").
+    forced
+        .or_else(|| match crate::core::mind::visual_name(c) {
+            "fire_starting" => Some(BreakVisual::FireStarting),
+            name => BreakVisual::parse(name).filter(|b| b.active()),
+        })
+        .unwrap_or_default()
+}
+
+/// Client and server: the particle keys of every effect a break plays, resolved at registration.
+static FX_KEYS: OnceLock<HashMap<&'static str, ParticleKey>> = OnceLock::new();
+
+/// What the server last showed for each colonist (name tag and start sound follow changes).
+static SHOWN: Mutex<Option<HashMap<u128, (BreakVisual, bool)>>> = Mutex::new(None);
+
+/// Server, every tick: the particles over each colonist in a break, and (when a break starts or
+/// ends) its sound and name tag suffix.
+fn break_effects(host: &mut dyn ServerHost, level: LevelRef, time: u64) {
+    let Some(keys) = FX_KEYS.get() else { return };
+    let jobs: Vec<(u128, String, BreakVisual, bool)> = with_state(|s| {
+        s.camps.iter().flat_map(|camp| camp.colonists.iter().map(|c| (c.uuid, c.name.clone(), visual_of(c), camp.colonist_downed(c.id)))).collect()
+    });
+    let Ok(mut shown) = SHOWN.lock() else { return };
+    let shown = shown.get_or_insert_with(HashMap::new);
+    for (uuid, name, brk, down) in jobs {
+        let (was, was_down) = shown.get(&uuid).copied().unwrap_or_default();
+        if !brk.active() && !was.active() && !down && !was_down {
+            continue;
+        }
+        let Some(e) = level.entity_by_uuid(&*host, EntityUuid(uuid)) else { continue };
+        if brk != was || down != was_down {
+            shown.insert(uuid, (brk, down));
+            let mut tag = match brk.tag_suffix() {
+                Some(suffix) => lang::lit(name).append(lang::lit(" ")).append(lang::text(&suffix)),
+                None => lang::lit(name),
+            };
+            if down {
+                tag = tag.append(lang::lit(" ")).append(lang::text(&crate::line!("message.foundry_settlements.downed_tag", "(downed)")));
+            }
+            let _ = e.set_custom_name(host, Some(tag));
+            if let (Some((sound, pitch)), true) = (brk.start_sound(), brk.active() && brk != was) {
+                let _ = e.play_sound(host, sound, 1.0, pitch);
+            }
+        }
+        let Some(p) = e.position(&*host) else { continue };
+        let phase = (uuid as u64 ^ (uuid >> 64) as u64) % 7;
+        for fx in brk.fx() {
+            if (time + phase) % fx.every != 0 {
+                continue;
+            }
+            let Some(key) = keys.get(fx.id) else { continue };
+            let mut options = ParticleOptions::simple(*key);
+            if let Some([r, g, b, _]) = fx.tint {
+                options = options.with_color([r, g, b, 1.0]);
+            }
+            let at = [p[0] + fx.at[0], p[1] + fx.at[1], p[2] + fx.at[2]];
+            let _ = level.send_particles(host, &options, None, at, fx.spread, fx.speed, fx.count);
+        }
+    }
+}
+
+/// MineColonies' render metadata from what a colonist carries and holds.
+fn meta(carried: &crate::core::Counts, hand: &str, job: &str, working: bool) -> Vec<String> {
+    let has = |f: &dyn Fn(&str) -> bool| f(hand) || carried.keys().any(|k| f(k));
+    let mut out = Vec::new();
+    let mut add = |on: bool, m: &str| {
+        if on {
+            out.push(m.to_owned());
+        }
+    };
+    add(has(&|k| k.ends_with("_pickaxe")), "pickaxe");
+    add(has(&|k| k.ends_with("_shovel")), "shovel");
+    add(has(&|k| k.ends_with("torch")), "torch");
+    add(has(&|k| k.ends_with("cobblestone") || k.ends_with(":stone") || k.ends_with("deepslate")), "stone");
+    add(has(&|k| k.ends_with("_log") || k.ends_with("_stem")), "logs");
+    add(has(&|k| k.ends_with("bucket")), "bucket");
+    add(has(&|k| k.ends_with("book")) || (job == "research" && working), "book");
+    add(job == "haul" && (working || !carried.is_empty()), "backpack");
+    out
+}
+
+/// Server: the armour a colonist wears, with each piece's equipment asset and dye.
+pub(super) fn worn(host: &dyn Host, living: LivingRef) -> Vec<Worn> {
+    let mut out = Vec::new();
+    for (i, slot) in [EquipmentSlot::Head, EquipmentSlot::Chest, EquipmentSlot::Legs, EquipmentSlot::Feet].into_iter().enumerate() {
+        let Some(stack) = living.with_equipment(host, slot, |v| v.project()).flatten() else { continue };
+        let Some(item) = stack.item().id(host).map(str::to_owned) else { continue };
+        let res = ItemResource::of(&stack);
+        let component = |id: &str| -> Option<Tag> {
+            let cid = ComponentId::new(id)?;
+            res.component(&cid).or_else(|| host.item_default_component(stack.item(), id))
+        };
+        let text = |t: &Tag| match t {
+            Tag::String(s) => Some(s.to_string_lossy()),
+            _ => None,
+        };
+        let equippable = component("minecraft:equippable");
+        log_once(&item, || format!("foundry: {item} equippable {equippable:?}"));
+        let asset = match equippable {
+            Some(Tag::Compound(c)) => c.get(&JavaString::from("asset_id")).and_then(text).unwrap_or_default(),
+            _ => String::new(),
+        };
+        let color = match component("minecraft:dyed_color") {
+            Some(Tag::Int(c)) => c & 0xFFFFFF,
+            Some(Tag::Compound(c)) => match c.get(&JavaString::from("rgb")) {
+                Some(Tag::Int(c)) => c & 0xFFFFFF,
+                _ => -1,
+            },
+            _ => -1,
+        };
+        out.push(Worn { slot: i as u8, item, asset, color });
+    }
+    out
+}
+
+/// Server: sends the looks when they changed (checked every 5 ticks), and every 5 s for players
+/// who joined since.
+pub fn sync(host: &mut dyn ServerHost, level: LevelRef, time: u64) {
+    static LAST: Mutex<Option<(Looks, u64)>> = Mutex::new(None);
+    if level != host.level(DIMENSION).unwrap_or(level) {
+        return;
+    }
+    break_effects(host, level, time);
+    if time % 5 != 0 {
+        return;
+    }
+    let Some(token) = TOKEN.get() else { return };
+    let now = looks(&*host, level);
+    let Ok(mut last) = LAST.lock() else { return };
+    let changed = last.as_ref().is_none_or(|(l, at)| *l != now || time >= at + 100 || time < *at);
+    if changed {
+        if let Err(e) = token.send_to_all(host, &now) {
+            log::warn!("foundry: colonist looks not sent: {e:?}");
+        }
+        *last = Some((now, time));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn look(job: &str, female: bool, slots: &[u8]) -> Look {
+        let mut l = default_look(0);
+        l.job = job.into();
+        l.female = female;
+        l.outfit = true;
+        l.armour = slots.iter().map(|&slot| Worn { slot, item: String::new(), asset: String::new(), color: -1 }).collect();
+        l
+    }
+
+    fn skirt_visible(key: &str, name: &str, l: &Look) -> bool {
+        let mut root = bake(key).expect("model");
+        apply_rules(key, &mut root, l);
+        root.get_child_mut("body").and_then(|b| b.get_child_mut(name)).map(|p| p.visible).expect("skirt part")
+    }
+
+    #[test]
+    fn new_colonists_are_drawn_in_underwear_only() {
+        for female in [false, true] {
+            let mut l = look("build", female, &[]);
+            l.outfit = false;
+            let (key, sprite) = names(&l);
+            let sex = if female { "female" } else { "male" };
+            // The plain body (never a job model, whatever the job) in the underwear texture.
+            assert_eq!(key, format!("none_{sex}"));
+            assert!(sprite.contains(&format!("underwear_{sex}_")), "{sprite}");
+        }
+        // The default look (an entity the server has not described, a body) is the underwear too.
+        assert!(!default_look(7).outfit);
+        // Colonists from before AP0 keep the job model and its clothes.
+        let mut old = look("build", false, &[]);
+        old.outfit = true;
+        assert_eq!(names(&old).0, "build_male");
+        assert!(names(&old).1.contains("build_male"));
+    }
+
+    #[test]
+    fn the_underwear_body_has_no_skirt_and_every_body_has_an_underwear_texture() {
+        let mut l = look("none", true, &[]);
+        l.outfit = false;
+        assert!(!skirt_visible("none_female", "dress", &l));
+        // Every texture the underwear look can name ships in the assets, for both sexes and skins.
+        let d = data();
+        for sex in ["male", "female"] {
+            for s in &d.suffixes {
+                let p = format!("{}/assets/foundry_settlements/textures/entity/citizen/underwear_{sex}_{s}.png", env!("CARGO_MANIFEST_DIR"));
+                assert!(std::path::Path::new(&p).exists(), "{p}");
+            }
+        }
+    }
+
+    #[test]
+    fn leggings_hide_the_dress_and_skirt() {
+        // Without trousers the skirt shows, as MineColonies draws it.
+        assert!(skirt_visible("none_female", "dress", &look("none", true, &[])));
+        assert!(skirt_visible("none_female", "dress", &look("none", true, &[1])));
+        // With legs armour it is hidden, so the leggings are seen.
+        assert!(!skirt_visible("none_female", "dress", &look("none", true, &[1, 2])));
+        assert!(!skirt_visible("cook_female", "skirt", &look("cook", true, &[2])));
+    }
+
+    #[test]
+    fn armour_slots_show_their_parts() {
+        let shown = |slot| {
+            let m = armour_model(slot);
+            ["head", "body", "right_arm", "left_arm", "right_leg", "left_leg"].into_iter().filter(|n| m.get_child(n).is_some_and(|p| p.visible)).collect::<Vec<_>>()
+        };
+        assert_eq!(shown(1), ["body", "right_arm", "left_arm"]);
+        assert_eq!(shown(2), ["body", "right_leg", "left_leg"]);
+    }
+
+    fn dressed(kinds: &[(GarmentKind, Material)]) -> Vec<Garment> {
+        kinds.iter().enumerate().map(|(i, (k, m))| Garment::new(i as u32 + 1, *k, *m, Quality::Normal)).collect()
+    }
+
+    #[test]
+    fn garments_go_on_the_wire_inner_layer_first() {
+        use GarmentKind::*;
+        let list = dressed(&[(Cap, Material::Leather), (Parka, Material::Wool), (Trousers, Material::Cloth), (Thermals, Material::Cloth), (Shirt, Material::Wool)]);
+        let wire = worn_garments(&list);
+        let kinds: Vec<GarmentKind> = wire.iter().map(|w| kind_of(w.kind).unwrap()).collect();
+        assert_eq!(kinds, [Thermals, Shirt, Trousers, Parka, Cap]);
+        assert_eq!(Material::ALL[wire[1].material as usize], Material::Wool);
+        let mut tainted = Garment::new(9, Shirt, Material::Cloth, Quality::Legendary);
+        tainted.tainted = true;
+        let w = &worn_garments(&[tainted])[0];
+        assert!(w.tainted && Quality::ALL[w.quality as usize] == Quality::Legendary);
+        assert!(worn_garments(&[]).is_empty());
+    }
+
+    #[test]
+    fn each_kind_draws_the_parts_it_covers() {
+        use GarmentKind::*;
+        assert_eq!(garment_parts(Shirt), ["body", "right_arm", "left_arm"]);
+        assert_eq!(garment_parts(Jacket), ["body", "right_arm", "left_arm"]);
+        assert_eq!(garment_parts(Trousers), ["right_leg", "left_leg"]);
+        assert_eq!(garment_parts(Hat), ["head"]);
+        assert_eq!(garment_parts(Cap), ["head"]);
+        // Long coats and thermals reach the legs too.
+        for k in [Duster, Parka, Thermals] {
+            assert!(garment_parts(k).contains(&"right_leg") && garment_parts(k).contains(&"body"), "{k:?}");
+        }
+        // The baked model shows exactly those parts (hat: the brim, cap: the visor).
+        for k in GarmentKind::ALL {
+            let m = garment_model(k);
+            let shown: Vec<&str> = ["head", "body", "right_arm", "left_arm", "right_leg", "left_leg"].into_iter().filter(|n| m.get_child(n).is_some_and(|p| p.visible)).collect();
+            let mut want = garment_parts(k);
+            want.sort();
+            let mut got = shown.clone();
+            got.sort();
+            assert_eq!(got, want, "{k:?}");
+        }
+        assert!(garment_model(Hat).get_child("head").and_then(|h| h.get_child("brim")).is_some());
+        assert!(garment_model(Cap).get_child("head").and_then(|h| h.get_child("visor")).is_some());
+        assert!(garment_model(Shirt).get_child("head").and_then(|h| h.get_child("brim")).is_none());
+    }
+
+    #[test]
+    fn layers_stack_outward_and_stay_under_armour() {
+        use GarmentKind::*;
+        // Each layer stands out further than the one under it, and the citizen's own second skin
+        // (0.25) is inside the lot; chest armour (1.0) is outside.
+        assert!(garment_grow(Thermals) > 0.25);
+        assert!(garment_grow(Thermals) < garment_grow(Shirt));
+        assert!(garment_grow(Shirt) < garment_grow(Jacket) && garment_grow(Jacket) < garment_grow(Duster) && garment_grow(Duster) < garment_grow(Parka));
+        assert!(garment_grow(Parka) < 1.0);
+    }
+
+    #[test]
+    fn tints_follow_material_quality_and_taint() {
+        use GarmentKind::*;
+        let rgb = |c: u32| [(c >> 16) & 255, (c >> 8) & 255, c & 255];
+        let sum = |c: u32| rgb(c).iter().sum::<u32>();
+        for k in GarmentKind::ALL {
+            for m in Material::ALL {
+                let mut last = 0;
+                for q in Quality::ALL {
+                    let c = tint(k, m, q, false);
+                    assert!(c <= 0xFFFFFF);
+                    // Better quality never darkens.
+                    assert!(sum(c) >= last, "{k:?} {m:?} {q:?}");
+                    last = sum(c);
+                }
+                // Tainted is darker than clean, at every quality.
+                for q in Quality::ALL {
+                    assert!(sum(tint(k, m, q, true)) < sum(tint(k, m, q, false)), "{k:?} {m:?} {q:?}");
+                }
+            }
+        }
+        // The materials look different: leather is brown, linen off-white, wool warm.
+        let leather = rgb(tint(Shirt, Material::Leather, Quality::Normal, false));
+        assert!(leather[0] > leather[1] && leather[1] > leather[2] && leather[0] < 200);
+        let cloth = rgb(tint(Shirt, Material::Cloth, Quality::Normal, false));
+        assert!(cloth.iter().all(|c| *c > 200));
+        assert_ne!(tint(Shirt, Material::Wool, Quality::Normal, false), tint(Shirt, Material::Cloth, Quality::Normal, false));
+        assert_ne!(tint(Shirt, Material::Wool, Quality::Normal, false), tint(Jacket, Material::Wool, Quality::Normal, false));
+    }
+
+    #[test]
+    fn every_garment_kind_has_a_texture() {
+        for k in GarmentKind::ALL {
+            let sprite = garment_sprite(k);
+            assert!(sprite.ends_with(&format!("garment_{}", k.id())), "{sprite}");
+            let p = format!("{}/assets/foundry_settlements/textures/entity/citizen/garment_{}.png", env!("CARGO_MANIFEST_DIR"), k.id());
+            assert!(std::path::Path::new(&p).exists(), "{p}");
+        }
+    }
+
+    #[test]
+    fn trousers_and_long_coats_hide_the_dress_and_skirt_like_leggings() {
+        use GarmentKind::*;
+        let with = |kinds: &[GarmentKind]| {
+            let mut l = look("none", true, &[]);
+            l.garments = worn_garments(&dressed(&kinds.iter().map(|k| (*k, Material::Wool)).collect::<Vec<_>>()));
+            l
+        };
+        assert!(skirt_visible("none_female", "dress", &with(&[])));
+        // A shirt covers no legs: the dress stays.
+        assert!(skirt_visible("none_female", "dress", &with(&[Shirt])));
+        for k in [Trousers, Duster, Parka, Thermals] {
+            assert!(!skirt_visible("none_female", "dress", &with(&[k])), "{k:?}");
+        }
+        assert!(!skirt_visible("cook_female", "skirt", &with(&[Trousers])));
+        // A hat takes the place of a job hat.
+        assert!(covers(&with(&[Hat]).garments, garments::Coverage::HEAD));
+        assert!(!covers(&with(&[Shirt]).garments, garments::Coverage::HEAD));
+    }
+
+    #[test]
+    fn garments_replace_the_job_outfit_instead_of_showing_over_it() {
+        let mut a = Apparel::starting();
+        assert!(!job_outfit(&a));
+        a.dress(Garment::new(1, GarmentKind::Shirt, Material::Cloth, Quality::Normal));
+        assert!(!job_outfit(&a), "a shirt on a new colonist is not the job outfit");
+        // A colonist from before AP0 keeps its outfit, with a jacket or hat over it...
+        let mut old = Apparel::legacy();
+        assert!(job_outfit(&old));
+        old.dress(Garment::new(2, GarmentKind::Jacket, Material::Wool, Quality::Normal));
+        old.dress(Garment::new(3, GarmentKind::Hat, Material::Wool, Quality::Normal));
+        assert!(job_outfit(&old));
+        // ...until real middle-layer clothes replace it.
+        old.dress(Garment::new(4, GarmentKind::Trousers, Material::Wool, Quality::Normal));
+        assert!(!job_outfit(&old));
+    }
+
+    #[test]
+    fn dress_command_names_parse() {
+        use GarmentKind::*;
+        assert_eq!(parse_dress("wool_shirt"), Some((Shirt, Material::Wool, Quality::Normal, false)));
+        assert_eq!(parse_dress("leather_duster_good_tainted"), Some((Duster, Material::Leather, Quality::Good, true)));
+        assert_eq!(parse_dress("Cloth_Cap_legendary"), Some((Cap, Material::Cloth, Quality::Legendary, false)));
+        assert_eq!(parse_dress("silk_shirt"), None);
+        assert_eq!(parse_dress("wool_cape"), None);
+        assert_eq!(parse_dress("clear"), None);
+    }
+
+    #[test]
+    fn the_wire_look_carries_the_garments_and_the_default_has_none() {
+        assert!(default_look(3).garments.is_empty());
+        let mut a = look("none", false, &[]);
+        let b = a.clone();
+        a.garments.push(WornGarment { kind: 1, material: 2, quality: 3, tainted: true });
+        assert_ne!(a, b, "a change of clothes is a change of look (re-sent)");
+    }
+}

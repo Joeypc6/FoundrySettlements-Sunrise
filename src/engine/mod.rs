@@ -1,0 +1,749 @@
+//! The Sunrise adapter: every `mod_api` call the mod makes is in this module, so an engine API change
+//! (a Sunrise API change) touches only here. `crate::core` sees the game through `core::World` alone.
+//!
+//! - `state`: camps, cargo and walk targets in memory; saved as one level attachment.
+//! - `world`: `core::World` over the level (blocks, containers, scoped fake-player actions).
+//! - `commands`: `/foundry`, the first camp's control surface.
+//! - here: the tick driver, the colonist entity's setup and its brain behavior.
+
+pub mod animals;
+pub mod bench;
+pub mod buildings;
+pub mod citizens;
+pub mod climate;
+pub mod commands;
+// REPAIR-RP2
+pub mod damage;
+// FACTIONS-EVO WS
+pub mod evolution;
+pub mod regions;
+// FILTH-FL1
+pub mod filth;
+pub mod fire;
+pub mod freezer;
+pub mod gore;
+pub mod gore_client;
+pub mod graves;
+pub mod guide_pages;
+pub mod hall;
+pub mod huts;
+pub mod jade;
+pub mod frontier;
+pub mod map;
+// RAIDS: one engine file per slice.
+pub mod kidnap_world;
+pub mod raid_damage;
+// RAIDS-R4B
+pub mod raid_fire;
+pub mod raid_world;
+pub mod raider_goals;
+pub mod raider_render;
+pub mod raiders;
+pub mod perish;
+pub mod lang;
+pub mod part_block;
+pub mod part_item;
+pub mod part_player;
+pub mod preview;
+pub mod prone;
+pub mod resync;
+pub mod rooms;
+pub mod screens;
+pub mod stack_quality;
+pub mod state;
+pub mod theme;
+pub mod townhall;
+// VILLAGES-V1
+pub mod villages;
+pub mod window;
+pub mod world;
+#[cfg(test)]
+mod reentry_tests;
+#[cfg(test)]
+mod window_c_tests;
+#[cfg(test)]
+mod window_d_tests;
+
+use crate::core::ColonistId;
+use crate::{tr, trx};
+use mod_api::*;
+use state::{steering, with_state};
+use std::cell::RefCell;
+use std::collections::HashMap;
+
+pub const COLONIST: &str = "foundry_settlements:colonist";
+/// Camps live in the overworld for the first milestone (level attachments address the host's
+/// current dimension).
+pub const DIMENSION: &str = "minecraft:overworld";
+/// Ticks between saves of the camp attachment.
+const SAVE_EVERY: u64 = 200;
+
+/// The colonist's walk-order behavior: while the camp steers it, it keeps the brain's walk target on
+/// the camp's destination, so the villager brain's own walking (doors included) takes it there.
+#[derive(Default)]
+pub struct FollowOrder;
+
+impl Behavior for FollowOrder {
+    fn name(&self) -> &'static str {
+        "FoundryFollowOrder"
+    }
+    fn check_extra_start_conditions(&mut self, cx: &mut BehaviorCx<'_>) -> bool {
+        steering(cx.mob().entity()).is_some()
+    }
+    fn can_still_use(&mut self, cx: &mut BehaviorCx<'_>) -> bool {
+        steering(cx.mob().entity()).is_some()
+    }
+    fn tick(&mut self, cx: &mut BehaviorCx<'_>) {
+        if let Some((at, speed)) = steering(cx.mob().entity()) {
+            cx.set_walk_target(at, speed, 1);
+        }
+    }
+}
+
+/// The colonist entity type's Part.
+pub struct ColonistPart;
+
+#[mod_api::sunrise_part]
+impl EntityPart for ColonistPart {
+    fn register_behaviors(&self, _host: &mut dyn ServerHost, event: &mut RegisterBehaviorsEvent<'_, '_>) {
+        if let Err(e) = event.behaviors.add(Activity::Core, 0, 1, 1_000_000, &[], FollowOrder) {
+            log::error!("Foundry Settlements: the colonist's walk behavior was refused: {e}");
+        }
+    }
+}
+
+pub fn register(r: &mut dyn Registrar) {
+    state::register(r);
+    gore::register(r);
+    screens::register(r);
+    citizens::register(r);
+    hall::register(r);
+    townhall::register(r);
+    huts::register(r);
+    bench::register(r);
+    climate::register(r);
+    freezer::register(r);
+    preview::register(r);
+    stack_quality::register(r);
+    part_item::register(r);
+    part_block::register(r);
+    part_player::register(r);
+    raiders::register(r);
+    raider_goals::register(r);
+    filth::register(r);
+    // FIRE-F2
+    fire::register(r);
+    map::register(r);
+    graves::register(r);
+    animals::register(r);
+    r.entity_part(COLONIST, ColonistPart);
+}
+
+/// A colonist joined the level: a nitwit (no trades or job sites), persistent, named.
+pub fn colonist_joined(host: &mut dyn ServerHost, entity: EntityRef) {
+    if let Some(m) = host.merchant(entity) {
+        let _ = m.set_profession(host, "minecraft:nitwit");
+    }
+    if let Some(mob) = host.mob(entity) {
+        let _ = mob.set_persistence_required(host);
+        let _ = mob.set_can_open_doors(host, true);
+        let _ = mob.set_can_pass_doors(host, true);
+    }
+}
+
+/// Colonists' damage traits by entity id (Tough, Delicate, Nimble), refreshed every tick for the
+/// damage hook, which only has the hit entity's id.
+static HITS: std::sync::Mutex<Option<HashMap<i32, (f32, f32)>>> = std::sync::Mutex::new(None);
+
+/// A colonist is hit: its traits scale the damage, or it dodges.
+pub fn colonist_damage(entity: i32, health: Option<f32>, container: &mut mod_api::DamageContainer<'_>) {
+    // A dodge roll: a counter through a multiplicative hash (hits are rare; no level random needed).
+    static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let roll = (n.wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 40) as f32 / (1u64 << 24) as f32;
+    let mut dmg = container.new_damage();
+    if let Some((mult, dodge)) = HITS.lock().ok().and_then(|h| h.as_ref().and_then(|h| h.get(&entity).copied())) {
+        dmg = if roll < dodge { 0.0 } else { dmg * mult };
+    }
+    // While the body lives the entity keeps at least 1 health: only the body ends a colonist.
+    if let Some(hp) = health.filter(|_| is_protected(entity)) {
+        dmg = crate::core::downed::clamp_hit(dmg, hp);
+    }
+    if (dmg - container.new_damage()).abs() > f32::EPSILON {
+        let _ = container.set_new_damage(dmg);
+    }
+}
+
+/// Entities whose body lives (set by `World::protect_from_death`): their lethal hits are clamped and
+/// their death is cancelled.
+static PROTECTED: std::sync::Mutex<Option<std::collections::HashSet<i32>>> = std::sync::Mutex::new(None);
+
+pub fn set_protected(entity: i32, on: bool) {
+    if let Ok(mut p) = PROTECTED.lock() {
+        let p = p.get_or_insert_with(Default::default);
+        if on {
+            p.insert(entity);
+        } else {
+            p.remove(&entity);
+        }
+    }
+}
+
+pub fn is_protected(entity: i32) -> bool {
+    PROTECTED.lock().ok().is_some_and(|p| p.as_ref().is_some_and(|p| p.contains(&entity)))
+}
+
+/// The entity's death backstop: while the body lives (it is protected), heal it back to the floor and
+/// say the death is cancelled.
+pub fn colonist_death_vetoed(host: &mut dyn ServerHost, entity: EntityRef) -> bool {
+    if !crate::core::downed::cancel_death(is_protected(entity.id() as i32), false) {
+        return false;
+    }
+    if let Some(living) = host.living(entity) {
+        let max = living.max_health(&*host).unwrap_or(20.0);
+        let _ = living.set_health(host, (crate::core::downed::ENTITY_FLOOR * max).max(1.0));
+    }
+    true
+}
+
+/// The overworld's tick: load once, run every camp, save now and then.
+pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
+    // VILLAGES-V1: every level's joins, before the overworld-only return
+    villages::drain(host, level);
+    if host.level(DIMENSION) != Some(level) {
+        return;
+    }
+    let time = level.game_time(&*host).unwrap_or(0).max(0) as u64;
+    // REPAIR-RP2
+    damage::set_now(time);
+    run_deferred(host);
+    resync::tick(host);
+    screens::flush(host);
+    let day = level.day_time(&*host).unwrap_or(0).rem_euclid(24000);
+    let night = (13000..23000).contains(&day);
+    let mut village_commands = Vec::new();
+    with_state(|state| {
+        if !state.loaded {
+            state::load(host, state);
+            townhall::refresh(&state.camps);
+            // Jade's colonist lines, when Jade is installed.
+            mod_api::if_installed!(host, jade, {
+                jade::register();
+            });
+        }
+        // VILLAGES-V1: before the no-camp return
+        village_commands = villages::sync(&*host, state);
+        // FACTIONS-EVO WS: `world.json`, the faction clock, the queued inputs and whether a day ended.
+        let mut day_ended = false;
+        if state.loaded && regions::load(&*host, state) {
+            if let Some(seed) = level.seed(&*host).map(|s| s as u64) {
+                if state.roster.as_ref().is_none_or(|r| r.seed != seed) {
+                    state.roster = Some(crate::core::diplomacy::Roster::for_world(seed, state.camps.iter().map(|c| &c.factions)));
+                }
+            }
+            crate::core::world_file::advance_clock(&mut state.faction_clock, &mut state.clock_seen, time, state.rules.debug_faction_speed);
+            evolution::drain(state);
+            let forced = std::mem::take(&mut state.end_day_now);
+            day_ended = state.evolution.new_day(time) || forced;
+        }
+        // TS4: placed parts and the parts and food in inventories (every pass), with or without a camp.
+        part_block::set_now(time);
+        part_block::set_cap(state.rules.max_placed_parts);
+        if state.loaded && time % crate::core::part_spoil::PASS == 0 {
+            part_block::placed_pass(host, level, state, time);
+            part_player::pass(host, level, state, time);
+        }
+        if state.loaded {
+            animals::level_tick(host, level, state, time);
+        }
+        if state.camps.is_empty() {
+            if day_ended {
+                end_day(host, state, &[]);
+            }
+            if time % SAVE_EVERY == 0 || state.dirty {
+                regions::save(&*host, state);
+            }
+            // RAIDS-R4B
+            raid_fire::sync(state.rules.arson, &state.camps);
+            // REPAIR-RP2
+            damage::publish(&state.camps);
+            // No camp saves the level attachment: the placed-part ledger does (its rot moves every pass), and a
+            // world-wide change by command (rules, evolution) does at once.
+            if state.loaded && (state.dirty || !part_block::rows().is_empty() && (time >= state.last_save + SAVE_EVERY || time < state.last_save)) {
+                state.last_save = time;
+                state::save(host, state);
+            }
+            return;
+        }
+        let now = time;
+        // Deaths and hits the hooks saw while a command or a tick held the state (see `state::try_with_state`).
+        for death in state::take_deferred_deaths() {
+            apply_death(host, state, &death, Some(level), time);
+        }
+        state.hurts.extend(state::take_deferred_hurts());
+        for (victim, attacker, damage, amount) in std::mem::take(&mut state.hurts) {
+            let Some(uuid) = host.entity(victim).and_then(|e| e.uuid(host)) else { continue };
+            let (by, player) = match host.entity(attacker.max(0) as u32).filter(|_| attacker > 0) {
+                Some(e) => {
+                    let kind = kind_of(host, e);
+                    let player = if kind == "minecraft:player" { e.uuid(host) } else { None };
+                    (kind, player)
+                }
+                None => (damage, None),
+            };
+            for camp in &mut state.camps {
+                if let Some(id) = camp.by_uuid(uuid) {
+                    camp.attacked(id, &by, player, now);
+                    camp.garments_hit(id, amount, now);
+                }
+            }
+        }
+        // REPAIR-RP2: before the camps run (see `damage::drain`).
+        damage::drain(host, level, state);
+        let hands = host.fake_player(level, FAKE_UUID, "FoundryCrew");
+        if hands.is_none() {
+            log::warn!("foundry: no fake player for the overworld this tick");
+        }
+        let camps = std::mem::take(&mut state.camps);
+        // Each site sees what its sister sites (same leader) are short of, for couriers.
+        let exports: Vec<(u128, crate::core::camp::Sister)> = camps.iter().filter_map(|c| c.export().map(|s| (c.owner, s))).collect();
+        let mut out = Vec::with_capacity(camps.len());
+        // FIRE-F1: the record cap and the block writes are per world.
+        let mut fire_records: usize = camps.iter().map(|c| c.fires.fires.len()).sum();
+        let mut fire_writes = crate::core::fire::WRITES_PER_TICK;
+        // FILTH-FL1: the new-filth writes and the waiting queue are per world.
+        let mut filth_queued: usize = camps.iter().map(|c| c.rt.filth.queue.len()).sum();
+        let mut filth_writes = crate::core::filth::WRITES_PER_TICK;
+        // FILTH-FL2: what the death and explosion hooks queued.
+        let (deaths, explosions) = (filth::take_deaths(), filth::take_explosions());
+        // FIRE-F2: what the fire hooks queued, by the camp whose ground it is.
+        let mut fire_asks = fire::take(&camps).into_iter();
+        // RAIDS-R4B: burning raider arrow hits inside claims.
+        let mut raid_arrow_hits = raid_fire::take_hits(&camps).into_iter();
+        let mut smoke = fire::smoke_budget();
+        let mut days = Vec::new();
+        for mut camp in camps {
+            camp.rt.sisters = exports.iter().filter(|(o, s)| *o == camp.owner && s.name != camp.name).map(|(_, s)| s.clone()).collect();
+            let mut entities = HashMap::new();
+            let mut uuids = HashMap::new();
+            for c in &camp.colonists {
+                uuids.insert(c.id, c.uuid);
+                if let Some(e) = level.entity_by_uuid(&*host, EntityUuid(c.uuid)) {
+                    entities.insert(c.id, e);
+                    let (mult, dodge) = (crate::core::traits::damage_mult(&c.traits), crate::core::traits::dodge(&c.traits));
+                    if let Ok(mut hits) = HITS.lock() {
+                        let hits = hits.get_or_insert_with(HashMap::new);
+                        if mult != 1.0 || dodge > 0.0 {
+                            hits.insert(e.id() as i32, (mult, dodge));
+                        } else {
+                            hits.remove(&(e.id() as i32));
+                        }
+                    }
+                }
+            }
+            let mut w = world::SunriseWorld {
+                host: RefCell::new(&mut *host),
+                level,
+                entities,
+                cargo: &mut state.cargo,
+                known: RefCell::new(&mut state.creatures),
+                uuids,
+                hands,
+                time,
+                night,
+            };
+            w.keep_hands();
+            camp.rt.research_speed = state.rules.research_speed;
+            camp.rt.animal_rules = crate::core::animals::Settings::of(&state.rules);
+            // RAIDS: the world's raid rules, and the evolution its `raid_mods` reads.
+            camp.rt.raid_settings = crate::core::raids::Settings::of(&state.rules);
+            camp.rt.evolution = state.evolution.evolution.factor();
+            // FIRE-F1
+            fire_records -= camp.fires.fires.len();
+            camp.rt.blaze.settings = crate::core::fire::Settings::of(&state.rules);
+            camp.rt.blaze.others = fire_records;
+            // FACTIONS-EVO F1: every camp knows the same factions.
+            if let Some(roster) = &state.roster {
+                roster.apply(&mut camp.factions, camp.trade.legacy_goodwill);
+            }
+            // REPAIR-RP1
+            camp.rt.damage.settings = crate::core::damage::Settings::of(&state.rules);
+            // FILTH-FL1
+            filth_queued -= camp.rt.filth.queue.len();
+            camp.rt.filth.settings = crate::core::filth::Settings::of(&state.rules);
+            camp.rt.filth.others = filth_queued;
+            camp.rt.filth.allowance = Some(filth_writes);
+            camp.filth_events(&mut w, &deaths, &explosions);
+            // FIRE-F2: ignitions the hooks saw spend the tick's block writes first.
+            camp.rt.blaze.spare = Some(fire_writes);
+            fire::apply(&mut camp, &mut w, fire_asks.next().unwrap_or_default());
+            // RAIDS-R4B
+            for hit in raid_arrow_hits.next().unwrap_or_default() {
+                crate::core::raid_fire_units::on_arrow_hit(&mut camp, &mut w, hit);
+            }
+            camp.rt.blaze.allowance = camp.rt.blaze.spare;
+            camp.tick(&mut w);
+            if day_ended {
+                days.push(crate::core::evolution::camp_day(&camp, &w));
+            }
+            drop(w);
+            fire_records += camp.fires.fires.len();
+            // FILTH-FL1: commands between ticks write unlimited.
+            filth_writes = camp.rt.filth.allowance.take().unwrap_or(0);
+            filth_queued += camp.rt.filth.queue.len();
+            fire_writes = camp.rt.blaze.spare.unwrap_or(0);
+            fire::show(host, level, &mut camp, time, &mut smoke);
+            climate::drain(host, &mut camp);
+            for note in std::mem::take(&mut camp.rt.jail.notes) {
+                tell(host, &camp, || lang::text(&note));
+            }
+            visitors(host, level, &mut camp, time);
+            out.push(camp);
+        }
+        state.camps = out;
+        if day_ended {
+            end_day(host, state, &days);
+        }
+        raid_world::sweep_bars(host, &state.camps);
+        // RAIDS-R4B
+        raid_fire::sync(state.rules.arson, &state.camps);
+        // REPAIR-RP2
+        damage::publish(&state.camps);
+        // FIRE-F4
+        fire::shown(&state.camps);
+        climate::sync_lit(host, &state.camps);
+        // Research finished: protection's copy carries the drop bonuses.
+        townhall::refresh_if_bonuses_changed(&state.camps);
+        if time >= state.last_save + SAVE_EVERY || time < state.last_save || state.dirty {
+            state.last_save = time;
+            // Guests let in or sent away: protection's copy of the claims follows.
+            townhall::refresh(&state.camps);
+            state::save(host, state);
+        }
+    });
+    // VILLAGES-V1
+    villages::run(host, village_commands);
+    citizens::sync(host, level, time);
+    map::sync(host, level, time);
+    raider_render::sync(host, level, time);
+    preview::sync(host, level, time);
+    // FILTH-FL3
+    filth::slow_pass(host, level, time);
+}
+
+/// FACTIONS-EVO WS: closes the evolution day with the camps' points and workers; a new tier is told to all.
+fn end_day(host: &mut dyn ServerHost, state: &mut state::State, camps: &[(f64, u32)]) {
+    let points = crate::core::evolution::colony_points(&camps.iter().map(|c| c.0).collect::<Vec<_>>());
+    let workers = camps.iter().map(|c| c.1).sum();
+    let crossed = state.evolution.end_day(&state.rules, !camps.is_empty(), points, workers);
+    state.dirty = true;
+    if let Some(tier) = crossed {
+        let _ = host.messages().broadcast(lang::text(&crate::core::evolution::tier_crossed(tier)));
+    }
+}
+
+/// What the hooks saw while the state was held (see `state::try_with_state`), applied now that it is free.
+fn run_deferred(host: &mut dyn ServerHost) {
+    use state::Deferred;
+    for work in state::take_deferred() {
+        match work {
+            Deferred::HutBroken { player, pos } => huts::broken(host, player, pos),
+            Deferred::HallBroken { player, pos } => townhall::hall_broken(host, player, pos),
+            Deferred::HutPlaced { player, building, facing, pos, level, item } => huts::order_hut(host, player, building, facing, pos, level, item),
+            Deferred::HallPlaced { player, level, pos } => townhall::found(host, player, level, pos),
+            Deferred::ScreenClosed { player, window } => {
+                let _ = screens::closed_core(player, window);
+            }
+            Deferred::Raid(note) => {
+                raid_world::apply(host, &note);
+                raid_damage::apply(host, note);
+            }
+            Deferred::Animal(note) => animals::apply(host, &note),
+        }
+    }
+}
+
+/// Travellers: one arrives now and then at a camp with room, says what gift would make it stay, and
+/// leaves after a day if nobody welcomes it.
+fn visitors(host: &mut dyn ServerHost, level: LevelRef, camp: &mut crate::core::camp::Camp, now: u64) {
+    if let Some(v) = camp.visitor_leaves(now) {
+        if let Some(e) = level.entity_by_uuid(&*host, EntityUuid(v.uuid)) {
+            let _ = e.discard(host);
+        }
+        tell(host, camp, || tr!("message.foundry_settlements.traveller_left", "%s the traveller left %s.", v.name, camp.name));
+        return;
+    }
+    if !camp.visit_due(now) {
+        return;
+    }
+    let used: Vec<&str> = camp.colonists.iter().map(|c| c.name.as_str()).collect();
+    let Some(name) = commands::NAMES.iter().copied().find(|n| !used.contains(n)) else { return };
+    let c = camp.center;
+    let at = [c[0] as f64 + 0.5, c[1] as f64, c[2] as f64 + 3.5];
+    let Some(entity) = level.spawn_mob(host, COLONIST, at, SpawnReason::Event) else { return };
+    let Some(uuid) = entity.uuid(host) else { return };
+    colonist_joined(host, entity);
+    let _ = entity.set_custom_name(host, Some(tr!("message.foundry_settlements.traveller_name", "%s (traveller)", name)));
+    let v = camp.visitor_arrived(uuid, name, now).clone();
+    let (cname, count, wants) = (camp.name.clone(), v.count, crate::core::short(&v.wants).replace('_', " "));
+    tell(
+        host,
+        camp,
+        || trx!(
+            "message.foundry_settlements.traveller_came",
+            "%s the traveller, a level %s %s, came to %s. Hold %s %s and use /foundry welcome to ask them to stay.",
+            lang::lit(v.name.clone()),
+            lang::lit(v.level.to_string()),
+            lang::text(&v.skill.title_line()),
+            lang::lit(cname.clone()),
+            lang::lit(count.to_string()),
+            lang::lit(wants.clone())
+        ),
+    );
+}
+
+/// A line to the camp's leader and every player whose rank has RECEIVE_MESSAGES, who are online.
+fn tell(host: &mut dyn ServerHost, camp: &crate::core::camp::Camp, line: impl Fn() -> Text) {
+    for p in camp.permissions.who_can(camp.owner, crate::core::permissions::Action::ReceiveMessages) {
+        if let Some(player) = host.player(p) {
+            let _ = player.tell(host, line());
+        }
+    }
+}
+
+/// The crew's hands: one fake player per world (Foundry's own identity for protection checks).
+pub(crate) const FAKE_UUID: u128 = 0x666f_756e_6472_7953_6574_746c_656d_0001;
+
+thread_local! {
+    static ACTING_COLONIST: std::cell::Cell<Option<u128>> = const { std::cell::Cell::new(None) };
+}
+
+/// Runs `f` while `FAKE_UUID` acts on behalf of colonist `uuid`, so kills attribute to that colonist.
+pub(crate) fn with_acting_colonist<R>(uuid: Option<u128>, f: impl FnOnce() -> R) -> R {
+    struct Reset(Option<u128>);
+    impl Drop for Reset {
+        fn drop(&mut self) {
+            ACTING_COLONIST.with(|c| c.set(self.0));
+        }
+    }
+    let prev = ACTING_COLONIST.with(|c| c.replace(uuid));
+    let _reset = Reset(prev);
+    f()
+}
+
+pub(crate) fn acting_colonist() -> Option<u128> {
+    ACTING_COLONIST.with(|c| c.get())
+}
+
+/// The player or colonist behind a kill.
+pub fn killer_of(host: &mut dyn ServerHost, e: EntityRef) -> Option<crate::core::goodwill::Killer> {
+    killer_of_parts(&kind_of(host, e), e.uuid(host))
+}
+
+fn killer_of_parts(kind: &str, uuid: Option<u128>) -> Option<crate::core::goodwill::Killer> {
+    use crate::core::goodwill::Killer;
+    match kind {
+        "minecraft:player" => match uuid? {
+            FAKE_UUID => acting_colonist().map(Killer::Colonist),
+            other => Some(Killer::Player(other)),
+        },
+        COLONIST => uuid.map(Killer::Colonist),
+        _ => None,
+    }
+}
+
+/// An entity's type id (`minecraft:zombie`).
+pub fn kind_of(host: &dyn Host, e: EntityRef) -> String {
+    e.kind(host).and_then(|k| k.id(host)).map(|n| n.as_str().to_owned()).unwrap_or_default()
+}
+
+/// A colonist died: the camp keeps a memorial, it drops what it carried (what it wore and held stays
+/// on the corpse), and it leaves the roster.
+pub fn colonist_died(host: &mut dyn ServerHost, entity: EntityRef, cause: String, killer: Option<crate::core::goodwill::Killer>) {
+    let Some(uuid) = entity.uuid(host) else { return };
+    let pos = entity.position(&*host);
+    let level = entity.level(&*host);
+    let now = level.and_then(|l| l.game_time(&*host)).unwrap_or(0).max(0) as u64;
+    // The game fires this hook synchronously from a kill; a command or the level tick that caused it holds the
+    // state, so then the death is queued for the next tick instead of locking twice on one thread.
+    let gear = graves::equipment(host, entity);
+    let death = state::PendingDeath { uuid, pos, cause, gear, killer };
+    if state::try_with_state(|state| apply_death(host, state, &death, level, now)).is_none() {
+        state::defer_death(death);
+    }
+}
+
+/// The camp side of a colonist's death (see [`colonist_died`]).
+fn apply_death(host: &mut dyn ServerHost, state: &mut state::State, death: &state::PendingDeath, level: Option<LevelRef>, now: u64) {
+    let (uuid, pos, cause) = (death.uuid, death.pos, &death.cause);
+    let at = pos.map_or([0, 0, 0], |p| [p[0].floor() as i32, p[1].floor() as i32, p[2].floor() as i32]);
+    {
+        let mut found = false;
+        // What it held, also when the villager brain had just emptied the hand.
+        let mut gear = death.gear.clone();
+        if !gear.iter().any(|(s, _)| *s == crate::core::Slot::MainHand) {
+            gear.extend(state.cargo.get(&uuid).and_then(|c| c.hand.clone()).map(|s| (crate::core::Slot::MainHand, s)));
+        }
+        let mut on_corpse = None;
+        let mut bodies = Vec::new();
+        let mut held = Vec::new();
+        let day = now as f32 / 24_000.0;
+        // FACTIONS-EVO F2: before the camps forget a guest or trader.
+        if let Some(killer) = death.killer {
+            if crate::core::goodwill::member_killed(&mut state.camps, uuid, killer, now) {
+                evolution::killed();
+            }
+        }
+        for camp in &mut state.camps {
+            // Witnesses are judged by where everyone stands at this death, not at the last social pass.
+            if let Some(level) = level {
+                camp.see_colonists(|u| level.entity_by_uuid(&*host, EntityUuid(u)).and_then(|e| e.position(&*host)));
+            }
+            if let Some(id) = camp.by_uuid(uuid) {
+                // TS4: a part in the dying colonist's hand falls with them.
+                if let Some(h) = camp.colonists.iter_mut().find(|c| c.id == id).and_then(|c| c.hand.take()) {
+                    held.push(h);
+                }
+                bodies.extend(camp.body_item_data(id, day));
+                if let Some(body) = camp.died(id, cause, at, now) {
+                    on_corpse = Some(graves::lay_out(host, camp, body, uuid, std::mem::take(&mut gear)));
+                }
+                found = true;
+            } else {
+                let before = camp.next_corpse;
+                // A trader or a guest (RC2, RC3) died.
+                if camp.guest_died(uuid, Some(at), now) {
+                    if camp.next_corpse != before {
+                        let body = camp.next_corpse;
+                        on_corpse = Some(graves::lay_out(host, camp, body, uuid, std::mem::take(&mut gear)));
+                    }
+                    found = true;
+                }
+            }
+        }
+        if let Some((key, stacks)) = on_corpse {
+            if !stacks.stacks.is_empty() {
+                state.cargo.insert(key, stacks);
+            }
+        }
+        // No corpse took it (an entity no camp knows): it falls where it stood.
+        if let (Some(p), Some(level)) = (pos, level) {
+            for (_, s) in gear {
+                let _ = level.spawn_item(host, p[0], p[1] + 0.5, p[2], s, 10);
+            }
+        }
+        if !found {
+            return;
+        }
+        state.dirty = true;
+        if let (Some(cargo), Some(p), Some(level)) = (state.cargo.remove(&uuid), pos, level) {
+            for s in cargo.stacks {
+                let _ = level.spawn_item(host, p[0], p[1] + 0.5, p[2], s, 10);
+            }
+        }
+        if let (Some(p), Some(level)) = (pos, level) {
+            for h in &held {
+                let Some(stack) = part_block::part_stack(&*host, &h.item, h.hp, h.rot, now, None) else { continue };
+                let _ = level.spawn_item(host, p[0], p[1] + 0.5, p[2], stack, 10);
+            }
+        }
+        // BP2: the body stays as an item (operations on it work as on a corpse); the haulers carry it in.
+        if let (Some(p), Some(level)) = (pos, level) {
+            for data in &bodies {
+                let Some(stack) = part_item::body_stack(&*host, crate::core::part_items::COLONIST_BODY, data) else { continue };
+                let _ = level.spawn_item(host, p[0], p[1] + 0.5, p[2], stack, 10);
+            }
+        }
+    }
+}
+
+/// The camp a player works with: the nearest one they lead or were invited to (LAN guests see and
+/// command their host's camps the same way).
+pub fn camp_of(state: &state::State, player: u128, at: Option<[f64; 3]>) -> Option<usize> {
+    state
+        .camps
+        .iter()
+        .enumerate()
+        .filter(|(_, c)| c.admits(player))
+        .min_by_key(|(_, c)| {
+            at.map_or(0, |p| {
+                let (dx, dz) = (p[0] - c.center[0] as f64, p[2] - c.center[2] as f64);
+                (dx * dx + dz * dz) as i64
+            })
+        })
+        .map(|(i, _)| i)
+}
+
+/// The colonist a player names in a command.
+pub fn named(camp: &crate::core::camp::Camp, name: &str) -> Option<ColonistId> {
+    camp.by_name(name)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::camp::Camp;
+    use crate::core::events::{Guest, Role};
+    use crate::core::factions::FactionKind;
+    use crate::core::goodwill::{self, Killer};
+    use crate::core::traders::{Caravan, Kind as TraderKind};
+
+    #[test]
+    fn fake_player_kills_resolve_to_acting_colonist_and_lower_goodwill() {
+        assert_eq!(killer_of_parts("minecraft:player", Some(FAKE_UUID)), None);
+        assert_eq!(killer_of_parts("minecraft:player", Some(7)), Some(Killer::Player(7)));
+
+        let mut camp = Camp::new(7, "Home", [0, 64, 0]);
+        let guard = 0xAA01;
+        camp.enlist(guard, "Ada", 0);
+        camp.factions.ensure(1, 50);
+        let mut other = Camp::new(99, "Other", [900, 64, 0]);
+        other.factions = camp.factions.clone();
+
+        let faction = FactionKind::CivilSettlement.slot();
+        camp.factions.set(faction, 90.0);
+        other.factions.set(faction, 90.0);
+
+        let trader_uuid = 0xBB01;
+        camp.trade.caravan = Some(Caravan {
+            uuid: trader_uuid,
+            kind: TraderKind::Bulk,
+            name: "T".into(),
+            faction,
+            arrived: 0,
+            leaves: 1000,
+            purse: 0,
+            offers: Vec::new(),
+            captives: Vec::new(),
+            spot: [0, 64, 0],
+            edge: [10, 64, 0],
+            departing: false,
+            met: true,
+            missing: 0,
+        });
+        let visitor_uuid = 0xBB02;
+        camp.trade.guests.push(Guest {
+            uuid: visitor_uuid,
+            name: "V".into(),
+            role: Role::Escort,
+            faction: Some(faction),
+            ..Guest::default()
+        });
+
+        let mut camps = vec![camp, other];
+        let killer = with_acting_colonist(Some(guard), || killer_of_parts("minecraft:player", Some(FAKE_UUID)));
+        assert_eq!(killer, Some(Killer::Colonist(guard)));
+        assert_eq!(killer_of_parts("minecraft:player", Some(FAKE_UUID)), None);
+
+        assert!(goodwill::member_killed(&mut camps, trader_uuid, killer.unwrap(), 100));
+        let after_trader = camps[0].factions.get(faction).unwrap().goodwill;
+        assert!(after_trader <= 70.0, "trader kill -20: {after_trader}");
+        assert_eq!(camps[1].factions.get(faction).unwrap().goodwill, 90.0);
+
+        camps[0].factions.set(faction, 90.0);
+        assert!(goodwill::member_killed(&mut camps, visitor_uuid, killer.unwrap(), 200));
+        let after_visitor = camps[0].factions.get(faction).unwrap().goodwill;
+        assert!(after_visitor <= 85.0, "allied visitor kill -5: {after_visitor}");
+        assert_eq!(camps[1].factions.get(faction).unwrap().goodwill, 90.0);
+    }
+}

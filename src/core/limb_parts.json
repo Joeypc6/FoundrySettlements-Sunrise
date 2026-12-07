@@ -1,0 +1,1102 @@
+[
+ {
+  "id": "shoulder_cap_r",
+  "on": "stump_raw_arm_r",
+  "parent": "right_arm",
+  "origin": [
+   0,
+   -2,
+   -2
+  ],
+  "size": [
+   1,
+   4,
+   4
+  ],
+  "grow": 0.1,
+  "uv": [
+   38,
+   32
+  ],
+  "mirror": false,
+  "with": null
+ },
+ {
+  "id": "shoulder_cap_l",
+  "on": "stump_raw_arm_l",
+  "parent": "left_arm",
+  "origin": [
+   -1,
+   -2,
+   -2
+  ],
+  "size": [
+   1,
+   4,
+   4
+  ],
+  "grow": 0.1,
+  "uv": [
+   38,
+   32
+  ],
+  "mirror": true,
+  "with": null
+ },
+ {
+  "id": "wrist_cap_r",
+  "on": "stump_raw_wrist_r",
+  "parent": "right_arm",
+  "origin": [
+   -3,
+   7,
+   -2
+  ],
+  "size": [
+   4,
+   1,
+   4
+  ],
+  "grow": 0.05,
+  "uv": [
+   0,
+   50
+  ],
+  "mirror": false,
+  "with": null
+ },
+ {
+  "id": "wrist_cap_l",
+  "on": "stump_raw_wrist_l",
+  "parent": "left_arm",
+  "origin": [
+   -1,
+   7,
+   -2
+  ],
+  "size": [
+   4,
+   1,
+   4
+  ],
+  "grow": 0.05,
+  "uv": [
+   0,
+   50
+  ],
+  "mirror": true,
+  "with": null
+ },
+ {
+  "id": "wooden_hand_r",
+  "on": null,
+  "parent": "right_arm",
+  "origin": [
+   -3,
+   7,
+   -2
+  ],
+  "size": [
+   4,
+   3,
+   4
+  ],
+  "grow": 0.05,
+  "uv": [
+   0,
+   43
+  ],
+  "mirror": false,
+  "with": null
+ },
+ {
+  "id": "wooden_hand_l",
+  "on": null,
+  "parent": "left_arm",
+  "origin": [
+   -1,
+   7,
+   -2
+  ],
+  "size": [
+   4,
+   3,
+   4
+  ],
+  "grow": 0.05,
+  "uv": [
+   0,
+   43
+  ],
+  "mirror": true,
+  "with": null
+ },
+ {
+  "id": "plate_arm_simple_r",
+  "on": null,
+  "parent": "right_arm",
+  "origin": [
+   -3,
+   -2,
+   -2
+  ],
+  "size": [
+   4,
+   12,
+   4
+  ],
+  "grow": 0.02,
+  "uv": [
+   48,
+   0
+  ],
+  "mirror": false,
+  "with": null
+ },
+ {
+  "id": "plate_arm_simple_l",
+  "on": null,
+  "parent": "left_arm",
+  "origin": [
+   -1,
+   -2,
+   -2
+  ],
+  "size": [
+   4,
+   12,
+   4
+  ],
+  "grow": 0.02,
+  "uv": [
+   48,
+   0
+  ],
+  "mirror": true,
+  "with": null
+ },
+ {
+  "id": "plate_arm_bionic_r",
+  "on": null,
+  "parent": "right_arm",
+  "origin": [
+   -3,
+   -2,
+   -2
+  ],
+  "size": [
+   4,
+   12,
+   4
+  ],
+  "grow": 0.02,
+  "uv": [
+   32,
+   0
+  ],
+  "mirror": false,
+  "with": null
+ },
+ {
+  "id": "plate_arm_bionic_l",
+  "on": null,
+  "parent": "left_arm",
+  "origin": [
+   -1,
+   -2,
+   -2
+  ],
+  "size": [
+   4,
+   12,
+   4
+  ],
+  "grow": 0.02,
+  "uv": [
+   32,
+   0
+  ],
+  "mirror": true,
+  "with": null
+ },
+ {
+  "id": "plate_arm_advanced_r",
+  "on": null,
+  "parent": "right_arm",
+  "origin": [
+   -3,
+   -2,
+   -2
+  ],
+  "size": [
+   4,
+   12,
+   4
+  ],
+  "grow": 0.02,
+  "uv": [
+   0,
+   0
+  ],
+  "mirror": false,
+  "with": null
+ },
+ {
+  "id": "plate_arm_advanced_l",
+  "on": null,
+  "parent": "left_arm",
+  "origin": [
+   -1,
+   -2,
+   -2
+  ],
+  "size": [
+   4,
+   12,
+   4
+  ],
+  "grow": 0.02,
+  "uv": [
+   0,
+   0
+  ],
+  "mirror": true,
+  "with": null
+ },
+ {
+  "id": "plate_arm_relic_r",
+  "on": null,
+  "parent": "right_arm",
+  "origin": [
+   -3,
+   -2,
+   -2
+  ],
+  "size": [
+   4,
+   12,
+   4
+  ],
+  "grow": 0.02,
+  "uv": [
+   16,
+   0
+  ],
+  "mirror": false,
+  "with": null
+ },
+ {
+  "id": "plate_arm_relic_l",
+  "on": null,
+  "parent": "left_arm",
+  "origin": [
+   -1,
+   -2,
+   -2
+  ],
+  "size": [
+   4,
+   12,
+   4
+  ],
+  "grow": 0.02,
+  "uv": [
+   16,
+   0
+  ],
+  "mirror": true,
+  "with": null
+ },
+ {
+  "id": "hip_cap_r",
+  "on": "stump_raw_leg_r",
+  "parent": "right_leg",
+  "origin": [
+   -2,
+   0,
+   -2
+  ],
+  "size": [
+   4,
+   1,
+   4
+  ],
+  "grow": 0.05,
+  "uv": [
+   32,
+   43
+  ],
+  "mirror": false,
+  "with": null
+ },
+ {
+  "id": "hip_cap_l",
+  "on": "stump_raw_leg_l",
+  "parent": "left_leg",
+  "origin": [
+   -2,
+   0,
+   -2
+  ],
+  "size": [
+   4,
+   1,
+   4
+  ],
+  "grow": 0.05,
+  "uv": [
+   32,
+   43
+  ],
+  "mirror": true,
+  "with": null
+ },
+ {
+  "id": "ankle_cap_r",
+  "on": "stump_raw_ankle_r",
+  "parent": "right_leg",
+  "origin": [
+   -2,
+   10,
+   -2
+  ],
+  "size": [
+   4,
+   1,
+   4
+  ],
+  "grow": 0.05,
+  "uv": [
+   16,
+   43
+  ],
+  "mirror": false,
+  "with": null
+ },
+ {
+  "id": "ankle_cap_l",
+  "on": "stump_raw_ankle_l",
+  "parent": "left_leg",
+  "origin": [
+   -2,
+   10,
+   -2
+  ],
+  "size": [
+   4,
+   1,
+   4
+  ],
+  "grow": 0.05,
+  "uv": [
+   16,
+   43
+  ],
+  "mirror": true,
+  "with": null
+ },
+ {
+  "id": "peg_r",
+  "on": null,
+  "parent": "right_leg",
+  "origin": [
+   -1,
+   6,
+   -1
+  ],
+  "size": [
+   2,
+   6,
+   2
+  ],
+  "grow": 0.0,
+  "uv": [
+   48,
+   32
+  ],
+  "mirror": false,
+  "with": null
+ },
+ {
+  "id": "peg_l",
+  "on": null,
+  "parent": "left_leg",
+  "origin": [
+   -1,
+   6,
+   -1
+  ],
+  "size": [
+   2,
+   6,
+   2
+  ],
+  "grow": 0.0,
+  "uv": [
+   48,
+   32
+  ],
+  "mirror": true,
+  "with": null
+ },
+ {
+  "id": "peg_cuff_r",
+  "on": null,
+  "parent": "right_leg",
+  "origin": [
+   -2,
+   5,
+   -2
+  ],
+  "size": [
+   4,
+   1,
+   4
+  ],
+  "grow": 0.05,
+  "uv": [
+   48,
+   43
+  ],
+  "mirror": false,
+  "with": "peg_r"
+ },
+ {
+  "id": "peg_cuff_l",
+  "on": null,
+  "parent": "left_leg",
+  "origin": [
+   -2,
+   5,
+   -2
+  ],
+  "size": [
+   4,
+   1,
+   4
+  ],
+  "grow": 0.05,
+  "uv": [
+   48,
+   43
+  ],
+  "mirror": true,
+  "with": "peg_l"
+ },
+ {
+  "id": "plate_leg_simple_r",
+  "on": null,
+  "parent": "right_leg",
+  "origin": [
+   -2,
+   0,
+   -2
+  ],
+  "size": [
+   4,
+   12,
+   4
+  ],
+  "grow": 0.02,
+  "uv": [
+   48,
+   16
+  ],
+  "mirror": false,
+  "with": null
+ },
+ {
+  "id": "plate_leg_simple_l",
+  "on": null,
+  "parent": "left_leg",
+  "origin": [
+   -2,
+   0,
+   -2
+  ],
+  "size": [
+   4,
+   12,
+   4
+  ],
+  "grow": 0.02,
+  "uv": [
+   48,
+   16
+  ],
+  "mirror": true,
+  "with": null
+ },
+ {
+  "id": "plate_leg_bionic_r",
+  "on": null,
+  "parent": "right_leg",
+  "origin": [
+   -2,
+   0,
+   -2
+  ],
+  "size": [
+   4,
+   12,
+   4
+  ],
+  "grow": 0.02,
+  "uv": [
+   32,
+   16
+  ],
+  "mirror": false,
+  "with": null
+ },
+ {
+  "id": "plate_leg_bionic_l",
+  "on": null,
+  "parent": "left_leg",
+  "origin": [
+   -2,
+   0,
+   -2
+  ],
+  "size": [
+   4,
+   12,
+   4
+  ],
+  "grow": 0.02,
+  "uv": [
+   32,
+   16
+  ],
+  "mirror": true,
+  "with": null
+ },
+ {
+  "id": "plate_leg_advanced_r",
+  "on": null,
+  "parent": "right_leg",
+  "origin": [
+   -2,
+   0,
+   -2
+  ],
+  "size": [
+   4,
+   12,
+   4
+  ],
+  "grow": 0.02,
+  "uv": [
+   0,
+   16
+  ],
+  "mirror": false,
+  "with": null
+ },
+ {
+  "id": "plate_leg_advanced_l",
+  "on": null,
+  "parent": "left_leg",
+  "origin": [
+   -2,
+   0,
+   -2
+  ],
+  "size": [
+   4,
+   12,
+   4
+  ],
+  "grow": 0.02,
+  "uv": [
+   0,
+   16
+  ],
+  "mirror": true,
+  "with": null
+ },
+ {
+  "id": "plate_leg_relic_r",
+  "on": null,
+  "parent": "right_leg",
+  "origin": [
+   -2,
+   0,
+   -2
+  ],
+  "size": [
+   4,
+   12,
+   4
+  ],
+  "grow": 0.02,
+  "uv": [
+   16,
+   16
+  ],
+  "mirror": false,
+  "with": null
+ },
+ {
+  "id": "plate_leg_relic_l",
+  "on": null,
+  "parent": "left_leg",
+  "origin": [
+   -2,
+   0,
+   -2
+  ],
+  "size": [
+   4,
+   12,
+   4
+  ],
+  "grow": 0.02,
+  "uv": [
+   16,
+   16
+  ],
+  "mirror": true,
+  "with": null
+ },
+ {
+  "id": "eyepatch_r",
+  "on": "socket_raw_r",
+  "parent": "head",
+  "origin": [
+   -3.5,
+   -4.5,
+   -4
+  ],
+  "size": [
+   3,
+   3,
+   1
+  ],
+  "grow": 0.25,
+  "uv": [
+   48,
+   50
+  ],
+  "mirror": false,
+  "with": null
+ },
+ {
+  "id": "eyepatch_l",
+  "on": "socket_raw_l",
+  "parent": "head",
+  "origin": [
+   0.5,
+   -4.5,
+   -4
+  ],
+  "size": [
+   3,
+   3,
+   1
+  ],
+  "grow": 0.25,
+  "uv": [
+   48,
+   50
+  ],
+  "mirror": true,
+  "with": null
+ },
+ {
+  "id": "eye_bionic_r",
+  "on": null,
+  "parent": "head",
+  "origin": [
+   -3,
+   -4,
+   -4
+  ],
+  "size": [
+   2,
+   2,
+   1
+  ],
+  "grow": 0.15,
+  "uv": [
+   22,
+   55
+  ],
+  "mirror": false,
+  "with": null
+ },
+ {
+  "id": "eye_bionic_l",
+  "on": null,
+  "parent": "head",
+  "origin": [
+   1,
+   -4,
+   -4
+  ],
+  "size": [
+   2,
+   2,
+   1
+  ],
+  "grow": 0.15,
+  "uv": [
+   22,
+   55
+  ],
+  "mirror": true,
+  "with": null
+ },
+ {
+  "id": "eye_advanced_r",
+  "on": null,
+  "parent": "head",
+  "origin": [
+   -3,
+   -4,
+   -4
+  ],
+  "size": [
+   2,
+   2,
+   1
+  ],
+  "grow": 0.15,
+  "uv": [
+   10,
+   55
+  ],
+  "mirror": false,
+  "with": null
+ },
+ {
+  "id": "eye_advanced_l",
+  "on": null,
+  "parent": "head",
+  "origin": [
+   1,
+   -4,
+   -4
+  ],
+  "size": [
+   2,
+   2,
+   1
+  ],
+  "grow": 0.15,
+  "uv": [
+   10,
+   55
+  ],
+  "mirror": true,
+  "with": null
+ },
+ {
+  "id": "eye_relic_r",
+  "on": null,
+  "parent": "head",
+  "origin": [
+   -3,
+   -4,
+   -4
+  ],
+  "size": [
+   2,
+   2,
+   1
+  ],
+  "grow": 0.15,
+  "uv": [
+   16,
+   55
+  ],
+  "mirror": false,
+  "with": null
+ },
+ {
+  "id": "eye_relic_l",
+  "on": null,
+  "parent": "head",
+  "origin": [
+   1,
+   -4,
+   -4
+  ],
+  "size": [
+   2,
+   2,
+   1
+  ],
+  "grow": 0.15,
+  "uv": [
+   16,
+   55
+  ],
+  "mirror": true,
+  "with": null
+ },
+ {
+  "id": "ear_patch_r",
+  "on": "ear_raw_r",
+  "parent": "head",
+  "origin": [
+   -4,
+   -5,
+   -1
+  ],
+  "size": [
+   1,
+   3,
+   2
+  ],
+  "grow": 0.15,
+  "uv": [
+   16,
+   50
+  ],
+  "mirror": false,
+  "with": null
+ },
+ {
+  "id": "ear_patch_l",
+  "on": "ear_raw_l",
+  "parent": "head",
+  "origin": [
+   3,
+   -5,
+   -1
+  ],
+  "size": [
+   1,
+   3,
+   2
+  ],
+  "grow": 0.15,
+  "uv": [
+   16,
+   50
+  ],
+  "mirror": true,
+  "with": null
+ },
+ {
+  "id": "ear_simple_r",
+  "on": null,
+  "parent": "head",
+  "origin": [
+   -4,
+   -4,
+   0
+  ],
+  "size": [
+   1,
+   3,
+   1
+  ],
+  "grow": 0.15,
+  "uv": [
+   60,
+   50
+  ],
+  "mirror": false,
+  "with": null
+ },
+ {
+  "id": "ear_simple_l",
+  "on": null,
+  "parent": "head",
+  "origin": [
+   3,
+   -4,
+   0
+  ],
+  "size": [
+   1,
+   3,
+   1
+  ],
+  "grow": 0.15,
+  "uv": [
+   60,
+   50
+  ],
+  "mirror": true,
+  "with": null
+ },
+ {
+  "id": "ear_bionic_r",
+  "on": null,
+  "parent": "head",
+  "origin": [
+   -4,
+   -4,
+   0
+  ],
+  "size": [
+   1,
+   3,
+   1
+  ],
+  "grow": 0.15,
+  "uv": [
+   56,
+   50
+  ],
+  "mirror": false,
+  "with": null
+ },
+ {
+  "id": "ear_bionic_l",
+  "on": null,
+  "parent": "head",
+  "origin": [
+   3,
+   -4,
+   0
+  ],
+  "size": [
+   1,
+   3,
+   1
+  ],
+  "grow": 0.15,
+  "uv": [
+   56,
+   50
+  ],
+  "mirror": true,
+  "with": null
+ },
+ {
+  "id": "strap",
+  "on": null,
+  "parent": "head",
+  "origin": [
+   -4,
+   -5,
+   -4
+  ],
+  "size": [
+   8,
+   1,
+   8
+  ],
+  "grow": 0.25,
+  "uv": [
+   6,
+   32
+  ],
+  "mirror": false,
+  "with": null
+ },
+ {
+  "id": "jaw_bandage",
+  "on": "jaw_raw",
+  "parent": "head",
+  "origin": [
+   -4,
+   -3,
+   -4
+  ],
+  "size": [
+   8,
+   3,
+   1
+  ],
+  "grow": 0.25,
+  "uv": [
+   22,
+   50
+  ],
+  "mirror": false,
+  "with": null
+ },
+ {
+  "id": "nose_patch",
+  "on": "nose_raw",
+  "parent": "head",
+  "origin": [
+   -1,
+   -3,
+   -4
+  ],
+  "size": [
+   2,
+   2,
+   1
+  ],
+  "grow": 0.3,
+  "uv": [
+   28,
+   55
+  ],
+  "mirror": false,
+  "with": null
+ },
+ {
+  "id": "chest_port",
+  "on": null,
+  "parent": "body",
+  "origin": [
+   1,
+   2,
+   -2
+  ],
+  "size": [
+   3,
+   3,
+   1
+  ],
+  "grow": 0.02,
+  "uv": [
+   40,
+   50
+  ],
+  "mirror": false,
+  "with": null
+ },
+ {
+  "id": "belly_port",
+  "on": null,
+  "parent": "body",
+  "origin": [
+   -2,
+   7,
+   -2
+  ],
+  "size": [
+   4,
+   2,
+   1
+  ],
+  "grow": 0.02,
+  "uv": [
+   0,
+   55
+  ],
+  "mirror": false,
+  "with": null
+ },
+ {
+  "id": "spine_strip",
+  "on": null,
+  "parent": "body",
+  "origin": [
+   -1,
+   1,
+   1
+  ],
+  "size": [
+   2,
+   10,
+   1
+  ],
+  "grow": 0.02,
+  "uv": [
+   0,
+   32
+  ],
+  "mirror": false,
+  "with": null
+ }
+]

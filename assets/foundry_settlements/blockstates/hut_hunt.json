@@ -1,0 +1,20 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "foundry_settlements:block/hut_hunt",
+      "y": 270
+    },
+    "facing=east": {
+      "model": "foundry_settlements:block/hut_hunt",
+      "y": 0
+    },
+    "facing=south": {
+      "model": "foundry_settlements:block/hut_hunt",
+      "y": 90
+    },
+    "facing=west": {
+      "model": "foundry_settlements:block/hut_hunt",
+      "y": 180
+    }
+  }
+}

@@ -1,0 +1,121 @@
+{
+  "raid.raid_alert": {
+    "category": "record",
+    "sounds": [
+      {
+        "name": "foundry_settlements:raid/raid_alert",
+        "relative": true,
+        "stream": false
+      }
+    ]
+  },
+  "raid.raid_alert_early": {
+    "category": "record",
+    "sounds": [
+      {
+        "name": "foundry_settlements:raid/raid_alert_early",
+        "relative": true,
+        "stream": false
+      }
+    ]
+  },
+  "raid.raid_won": {
+    "category": "record",
+    "sounds": [
+      {
+        "name": "foundry_settlements:raid/raid_won",
+        "relative": true,
+        "stream": false
+      }
+    ]
+  },
+  "raid.raid_won_early": {
+    "category": "record",
+    "sounds": [
+      {
+        "name": "foundry_settlements:raid/raid_won_early",
+        "relative": true,
+        "stream": false
+      }
+    ]
+  },
+  "raid.desert.desert_raid": {
+    "category": "music",
+    "sounds": [
+      {
+        "name": "foundry_settlements:raid/desert/desert_raid",
+        "relative": true,
+        "stream": true
+      }
+    ]
+  },
+  "raid.desert.desert_raid_victory": {
+    "category": "music",
+    "sounds": [
+      {
+        "name": "foundry_settlements:raid/desert/desert_raid_victory",
+        "relative": true,
+        "stream": true
+      }
+    ]
+  },
+  "raid.desert.desert_raid_warning": {
+    "category": "music",
+    "sounds": [
+      {
+        "name": "foundry_settlements:raid/desert/desert_raid_warning",
+        "relative": true,
+        "stream": true
+      }
+    ]
+  },
+  "raid.amazon.amazon_raid": {
+    "category": "music",
+    "sounds": [
+      {
+        "name": "foundry_settlements:raid/amazon/amazon_raid",
+        "relative": true,
+        "stream": true
+      }
+    ]
+  },
+  "mob.barbarian.say": {
+    "category": "hostile",
+    "sounds": [
+      {
+        "name": "foundry_settlements:mob/barbarian/say",
+        "stream": false
+      }
+    ]
+  },
+  "mob.barbarian.hurt": {
+    "category": "hostile",
+    "sounds": [
+      {
+        "name": "foundry_settlements:mob/barbarian/hurt1",
+        "stream": false
+      },
+      {
+        "name": "foundry_settlements:mob/barbarian/hurt2",
+        "stream": false
+      },
+      {
+        "name": "foundry_settlements:mob/barbarian/hurt3",
+        "stream": false
+      },
+      {
+        "name": "foundry_settlements:mob/barbarian/hurt4",
+        "stream": false
+      }
+    ]
+  },
+  "mob.barbarian.death": {
+    "category": "hostile",
+    "sounds": [
+      {
+        "name": "foundry_settlements:mob/barbarian/death",
+        "stream": false
+      }
+    ]
+  }
+}

@@ -1,0 +1,58 @@
+{
+  "structures": [
+    {
+      "structure": "foundry_settlements:medieval_birch_colony",
+      "weight": 1
+    },
+    {
+      "structure": "foundry_settlements:medieval_oak_colony",
+      "weight": 1
+    },
+    {
+      "structure": "foundry_settlements:medieval_spruce_colony",
+      "weight": 1
+    },
+    {
+      "structure": "foundry_settlements:medieval_dark_oak_colony",
+      "weight": 1
+    },
+    {
+      "structure": "foundry_settlements:asian_colony",
+      "weight": 1
+    },
+    {
+      "structure": "foundry_settlements:caledonia_colony",
+      "weight": 1
+    },
+    {
+      "structure": "foundry_settlements:lostmesacity_colony",
+      "weight": 1
+    },
+    {
+      "structure": "foundry_settlements:desertoasis_colony",
+      "weight": 1
+    },
+    {
+      "structure": "foundry_settlements:shire_colony",
+      "weight": 1
+    },
+    {
+      "structure": "foundry_settlements:incan_colony",
+      "weight": 1
+    },
+    {
+      "structure": "foundry_settlements:colonial_colony",
+      "weight": 1
+    },
+    {
+      "structure": "foundry_settlements:warpednetherlands_colony",
+      "weight": 1
+    }
+  ],
+  "placement": {
+    "salt": 1225566777,
+    "spacing": 95,
+    "separation": 45,
+    "type": "minecraft:random_spread"
+  }
+}

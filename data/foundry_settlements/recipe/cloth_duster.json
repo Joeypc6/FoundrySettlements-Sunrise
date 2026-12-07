@@ -1,0 +1,15 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "pattern": [
+    "MM",
+    "MM"
+  ],
+  "key": {
+    "M": "foundry_settlements:cloth_bolt"
+  },
+  "result": {
+    "id": "foundry_settlements:cloth_duster",
+    "count": 1
+  }
+}

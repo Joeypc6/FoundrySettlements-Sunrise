@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "XTX",
+    "AFA",
+    "XXX"
+  ],
+  "key": {
+    "A": "minecraft:stone_bricks",
+    "F": "minecraft:furnace",
+    "T": "minecraft:gold_ingot",
+    "X": "#minecraft:planks"
+  },
+  "result": {
+    "id": "foundry_settlements:hut_stonesmeltery",
+    "count": 1
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "parent": "foundry_settlements:block/placed_part_kidney_raw",
+  "textures": {
+    "raw": "foundry_settlements:block/placed_part_kidney_raw_fresh_f",
+    "particle": "foundry_settlements:block/placed_part_kidney_raw_fresh_f"
+  }
+}

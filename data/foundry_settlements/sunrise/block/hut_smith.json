@@ -1,0 +1,57 @@
+{
+  "template": "minecraft:white_glazed_terracotta",
+  "properties": {
+    "hardness": 10.0,
+    "explosion_resistance": 1200.0,
+    "sounds": "minecraft:oak_planks",
+    "ignited_by_lava": false,
+    "occludes": false
+  },
+  "shapes": {
+    "properties": [
+      "facing"
+    ],
+    "values": {
+      "north": [
+        [
+          0.25,
+          0.0,
+          0.0,
+          0.875,
+          0.875,
+          1.0
+        ]
+      ],
+      "east": [
+        [
+          0.0,
+          0.0,
+          0.25,
+          1.0,
+          0.875,
+          0.875
+        ]
+      ],
+      "south": [
+        [
+          0.125,
+          0.0,
+          0.0,
+          0.75,
+          0.875,
+          1.0
+        ]
+      ],
+      "west": [
+        [
+          0.0,
+          0.0,
+          0.125,
+          1.0,
+          0.875,
+          0.75
+        ]
+      ]
+    }
+  }
+}

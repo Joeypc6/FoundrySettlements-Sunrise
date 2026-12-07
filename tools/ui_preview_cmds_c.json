@@ -1,0 +1,4490 @@
+{
+  "font_px": 6.0,
+  "windows": [
+    {
+      "cmds": [
+        {
+          "dst": [
+            92.0,
+            0.0,
+            374.0,
+            243.0
+          ],
+          "op": "sprite",
+          "tex": "townhall_book"
+        },
+        {
+          "dst": [
+            73.0,
+            73.0,
+            31.0,
+            14.0
+          ],
+          "op": "sprite",
+          "tex": "bookmark_short_ribbon_01"
+        },
+        {
+          "dst": [
+            79.0,
+            71.0,
+            17.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "red_wax_home"
+        },
+        {
+          "dst": [
+            73.0,
+            97.0,
+            31.0,
+            14.0
+          ],
+          "op": "sprite",
+          "tex": "bookmark_short_ribbon_04"
+        },
+        {
+          "dst": [
+            79.0,
+            95.0,
+            17.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "red_wax_citizens"
+        },
+        {
+          "dst": [
+            73.0,
+            121.0,
+            31.0,
+            14.0
+          ],
+          "op": "sprite",
+          "tex": "bookmark_short_ribbon_03"
+        },
+        {
+          "dst": [
+            79.0,
+            119.0,
+            17.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "red_wax_permissions"
+        },
+        {
+          "dst": [
+            0.0,
+            145.0,
+            104.0,
+            14.0
+          ],
+          "op": "sprite",
+          "tex": "bookmark_medium_ribbon_02"
+        },
+        {
+          "argb": 4294967295,
+          "at": [
+            8.0,
+            148.0
+          ],
+          "op": "text",
+          "shadow": true,
+          "text": "Work orders"
+        },
+        {
+          "dst": [
+            73.0,
+            145.0,
+            31.0,
+            14.0
+          ],
+          "op": "sprite",
+          "tex": "bookmark_short_ribbon_02"
+        },
+        {
+          "dst": [
+            79.0,
+            143.0,
+            17.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "red_wax_work_orders"
+        },
+        {
+          "dst": [
+            73.0,
+            169.0,
+            31.0,
+            14.0
+          ],
+          "op": "sprite",
+          "tex": "bookmark_short_ribbon_05"
+        },
+        {
+          "dst": [
+            79.0,
+            167.0,
+            17.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "red_wax_information"
+        },
+        {
+          "dst": [
+            73.0,
+            193.0,
+            31.0,
+            14.0
+          ],
+          "op": "sprite",
+          "tex": "bookmark_short_ribbon_06"
+        },
+        {
+          "dst": [
+            79.0,
+            191.0,
+            17.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "red_wax_actions"
+        },
+        {
+          "argb": 4285405979,
+          "at": [
+            246.0,
+            24.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Work orders"
+        },
+        {
+          "dst": [
+            117.0,
+            44.0,
+            100.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_medium"
+        },
+        {
+          "argb": 4290283019,
+          "op": "fill",
+          "rect": [
+            117.0,
+            44.0,
+            100.0,
+            1.0
+          ]
+        },
+        {
+          "argb": 4290283019,
+          "op": "fill",
+          "rect": [
+            117.0,
+            58.0,
+            100.0,
+            1.0
+          ]
+        },
+        {
+          "argb": 4290283019,
+          "op": "fill",
+          "rect": [
+            117.0,
+            44.0,
+            1.0,
+            15.0
+          ]
+        },
+        {
+          "argb": 4290283019,
+          "op": "fill",
+          "rect": [
+            216.0,
+            44.0,
+            1.0,
+            15.0
+          ]
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            137.0,
+            46.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Orders (7)"
+        },
+        {
+          "dst": [
+            221.0,
+            44.0,
+            100.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_medium"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            235.0,
+            46.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Requests (3)"
+        },
+        {
+          "argb": 805306368,
+          "op": "fill",
+          "rect": [
+            117.0,
+            95.0,
+            306.0,
+            1.0
+          ]
+        },
+        {
+          "argb": 4285405979,
+          "at": [
+            117.0,
+            69.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "#12 farmer hut (le..."
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            117.0,
+            82.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Build - Solid"
+        },
+        {
+          "dst": [
+            247.0,
+            67.0,
+            78.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_medium"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            274.0,
+            69.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Alda"
+        },
+        {
+          "argb": 4282068762,
+          "op": "fill",
+          "rect": [
+            247.0,
+            85.0,
+            52.0,
+            7.0
+          ]
+        },
+        {
+          "argb": 4293516734,
+          "op": "fill",
+          "rect": [
+            248.0,
+            86.0,
+            50.0,
+            5.0
+          ]
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            303.0,
+            85.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "0%"
+        },
+        {
+          "dst": [
+            329.0,
+            73.0,
+            14.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_mini"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            333.0,
+            75.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "-"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            353.0,
+            77.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "4"
+        },
+        {
+          "dst": [
+            369.0,
+            73.0,
+            14.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_mini"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            373.0,
+            75.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "+"
+        },
+        {
+          "dst": [
+            387.0,
+            73.0,
+            36.0,
+            16.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_very_small"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            393.0,
+            76.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Stop"
+        },
+        {
+          "argb": 805306368,
+          "op": "fill",
+          "rect": [
+            117.0,
+            125.0,
+            306.0,
+            1.0
+          ]
+        },
+        {
+          "argb": 4285405979,
+          "at": [
+            117.0,
+            99.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "#14 guard tower"
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            117.0,
+            112.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Build - Solid"
+        },
+        {
+          "dst": [
+            247.0,
+            97.0,
+            78.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_medium_disabled"
+        },
+        {
+          "argb": 4279241734,
+          "at": [
+            265.0,
+            99.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Waiting"
+        },
+        {
+          "argb": 4282068762,
+          "op": "fill",
+          "rect": [
+            247.0,
+            115.0,
+            52.0,
+            7.0
+          ]
+        },
+        {
+          "argb": 4293516734,
+          "op": "fill",
+          "rect": [
+            248.0,
+            116.0,
+            50.0,
+            5.0
+          ]
+        },
+        {
+          "argb": 4282019493,
+          "op": "fill",
+          "rect": [
+            248.0,
+            116.0,
+            15.0,
+            5.0
+          ]
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            303.0,
+            115.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "30%"
+        },
+        {
+          "dst": [
+            329.0,
+            103.0,
+            14.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_mini"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            333.0,
+            105.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "-"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            353.0,
+            107.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "3"
+        },
+        {
+          "dst": [
+            369.0,
+            103.0,
+            14.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_mini"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            373.0,
+            105.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "+"
+        },
+        {
+          "dst": [
+            387.0,
+            103.0,
+            36.0,
+            16.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_very_small"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            393.0,
+            106.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Stop"
+        },
+        {
+          "argb": 805306368,
+          "op": "fill",
+          "rect": [
+            117.0,
+            155.0,
+            306.0,
+            1.0
+          ]
+        },
+        {
+          "argb": 4285405979,
+          "at": [
+            117.0,
+            129.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "#15 builder hut (l..."
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            117.0,
+            142.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Upgrade - Solid"
+        },
+        {
+          "dst": [
+            247.0,
+            127.0,
+            78.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_medium"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            265.0,
+            129.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Cedrith"
+        },
+        {
+          "argb": 4282068762,
+          "op": "fill",
+          "rect": [
+            247.0,
+            145.0,
+            52.0,
+            7.0
+          ]
+        },
+        {
+          "argb": 4293516734,
+          "op": "fill",
+          "rect": [
+            248.0,
+            146.0,
+            50.0,
+            5.0
+          ]
+        },
+        {
+          "argb": 4282019493,
+          "op": "fill",
+          "rect": [
+            248.0,
+            146.0,
+            31.0,
+            5.0
+          ]
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            303.0,
+            145.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "61%"
+        },
+        {
+          "dst": [
+            329.0,
+            133.0,
+            14.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_mini"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            333.0,
+            135.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "-"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            353.0,
+            137.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "2"
+        },
+        {
+          "dst": [
+            369.0,
+            133.0,
+            14.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_mini"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            373.0,
+            135.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "+"
+        },
+        {
+          "dst": [
+            387.0,
+            133.0,
+            36.0,
+            16.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_very_small"
+        },
+        {
+          "argb": 4290283019,
+          "op": "fill",
+          "rect": [
+            387.0,
+            133.0,
+            36.0,
+            1.0
+          ]
+        },
+        {
+          "argb": 4290283019,
+          "op": "fill",
+          "rect": [
+            387.0,
+            148.0,
+            36.0,
+            1.0
+          ]
+        },
+        {
+          "argb": 4290283019,
+          "op": "fill",
+          "rect": [
+            387.0,
+            133.0,
+            1.0,
+            16.0
+          ]
+        },
+        {
+          "argb": 4290283019,
+          "op": "fill",
+          "rect": [
+            422.0,
+            133.0,
+            1.0,
+            16.0
+          ]
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            390.0,
+            136.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Sure?"
+        },
+        {
+          "argb": 805306368,
+          "op": "fill",
+          "rect": [
+            117.0,
+            185.0,
+            306.0,
+            1.0
+          ]
+        },
+        {
+          "argb": 4285405979,
+          "at": [
+            117.0,
+            159.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "#18 small cottage"
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            117.0,
+            172.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Build - Solid"
+        },
+        {
+          "dst": [
+            247.0,
+            157.0,
+            78.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_medium"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            274.0,
+            159.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Alda"
+        },
+        {
+          "argb": 4282068762,
+          "op": "fill",
+          "rect": [
+            247.0,
+            175.0,
+            52.0,
+            7.0
+          ]
+        },
+        {
+          "argb": 4293516734,
+          "op": "fill",
+          "rect": [
+            248.0,
+            176.0,
+            50.0,
+            5.0
+          ]
+        },
+        {
+          "argb": 4282019493,
+          "op": "fill",
+          "rect": [
+            248.0,
+            176.0,
+            46.0,
+            5.0
+          ]
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            303.0,
+            175.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "92%"
+        },
+        {
+          "dst": [
+            329.0,
+            163.0,
+            14.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_mini"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            333.0,
+            165.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "-"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            353.0,
+            167.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "1"
+        },
+        {
+          "dst": [
+            369.0,
+            163.0,
+            14.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_mini"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            373.0,
+            165.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "+"
+        },
+        {
+          "dst": [
+            387.0,
+            163.0,
+            36.0,
+            16.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_very_small"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            393.0,
+            166.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Stop"
+        },
+        {
+          "argb": 805306368,
+          "op": "fill",
+          "rect": [
+            117.0,
+            215.0,
+            306.0,
+            1.0
+          ]
+        },
+        {
+          "argb": 4285405979,
+          "at": [
+            117.0,
+            189.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "#21 warehouse (lev..."
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            117.0,
+            202.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Build - Solid"
+        },
+        {
+          "dst": [
+            247.0,
+            187.0,
+            78.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_medium_disabled"
+        },
+        {
+          "argb": 4279241734,
+          "at": [
+            265.0,
+            189.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Waiting"
+        },
+        {
+          "argb": 4282068762,
+          "op": "fill",
+          "rect": [
+            247.0,
+            205.0,
+            52.0,
+            7.0
+          ]
+        },
+        {
+          "argb": 4293516734,
+          "op": "fill",
+          "rect": [
+            248.0,
+            206.0,
+            50.0,
+            5.0
+          ]
+        },
+        {
+          "argb": 4282019493,
+          "op": "fill",
+          "rect": [
+            248.0,
+            206.0,
+            12.0,
+            5.0
+          ]
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            303.0,
+            205.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "23%"
+        },
+        {
+          "dst": [
+            329.0,
+            193.0,
+            14.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_mini"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            333.0,
+            195.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "-"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            353.0,
+            197.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "0"
+        },
+        {
+          "dst": [
+            369.0,
+            193.0,
+            14.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_mini"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            373.0,
+            195.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "+"
+        },
+        {
+          "dst": [
+            387.0,
+            193.0,
+            36.0,
+            16.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_very_small"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            393.0,
+            196.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Stop"
+        },
+        {
+          "dst": [
+            427.0,
+            66.0,
+            14.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_mini_disabled"
+        },
+        {
+          "argb": 4287267954,
+          "op": "fill",
+          "rect": [
+            433.5,
+            70.5,
+            1.0,
+            2.0
+          ]
+        },
+        {
+          "argb": 4287267954,
+          "op": "fill",
+          "rect": [
+            432.5,
+            72.5,
+            3.0,
+            2.0
+          ]
+        },
+        {
+          "argb": 4287267954,
+          "op": "fill",
+          "rect": [
+            431.5,
+            74.5,
+            5.0,
+            2.0
+          ]
+        },
+        {
+          "dst": [
+            427.0,
+            201.0,
+            14.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_mini"
+        },
+        {
+          "argb": 4279964681,
+          "op": "fill",
+          "rect": [
+            431.5,
+            205.5,
+            5.0,
+            2.0
+          ]
+        },
+        {
+          "argb": 4279964681,
+          "op": "fill",
+          "rect": [
+            432.5,
+            207.5,
+            3.0,
+            2.0
+          ]
+        },
+        {
+          "argb": 4279964681,
+          "op": "fill",
+          "rect": [
+            433.5,
+            209.5,
+            1.0,
+            2.0
+          ]
+        },
+        {
+          "argb": 1073741824,
+          "op": "fill",
+          "rect": [
+            431.0,
+            83.0,
+            6.0,
+            116.0
+          ]
+        },
+        {
+          "argb": 4285405979,
+          "op": "fill",
+          "rect": [
+            431.0,
+            83.0,
+            6.0,
+            82.85714721679688
+          ]
+        }
+      ],
+      "name": "orders",
+      "pointer": [
+        0.0,
+        0.0
+      ],
+      "size": [
+        468.0,
+        243.0
+      ]
+    },
+    {
+      "cmds": [
+        {
+          "dst": [
+            92.0,
+            0.0,
+            374.0,
+            243.0
+          ],
+          "op": "sprite",
+          "tex": "townhall_book"
+        },
+        {
+          "dst": [
+            73.0,
+            73.0,
+            31.0,
+            14.0
+          ],
+          "op": "sprite",
+          "tex": "bookmark_short_ribbon_01"
+        },
+        {
+          "dst": [
+            79.0,
+            71.0,
+            17.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "red_wax_home"
+        },
+        {
+          "dst": [
+            73.0,
+            97.0,
+            31.0,
+            14.0
+          ],
+          "op": "sprite",
+          "tex": "bookmark_short_ribbon_04"
+        },
+        {
+          "dst": [
+            79.0,
+            95.0,
+            17.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "red_wax_citizens"
+        },
+        {
+          "dst": [
+            73.0,
+            121.0,
+            31.0,
+            14.0
+          ],
+          "op": "sprite",
+          "tex": "bookmark_short_ribbon_03"
+        },
+        {
+          "dst": [
+            79.0,
+            119.0,
+            17.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "red_wax_permissions"
+        },
+        {
+          "dst": [
+            0.0,
+            145.0,
+            104.0,
+            14.0
+          ],
+          "op": "sprite",
+          "tex": "bookmark_medium_ribbon_02"
+        },
+        {
+          "argb": 4294967295,
+          "at": [
+            8.0,
+            148.0
+          ],
+          "op": "text",
+          "shadow": true,
+          "text": "Work orders"
+        },
+        {
+          "dst": [
+            73.0,
+            145.0,
+            31.0,
+            14.0
+          ],
+          "op": "sprite",
+          "tex": "bookmark_short_ribbon_02"
+        },
+        {
+          "dst": [
+            79.0,
+            143.0,
+            17.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "red_wax_work_orders"
+        },
+        {
+          "dst": [
+            73.0,
+            169.0,
+            31.0,
+            14.0
+          ],
+          "op": "sprite",
+          "tex": "bookmark_short_ribbon_05"
+        },
+        {
+          "dst": [
+            79.0,
+            167.0,
+            17.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "red_wax_information"
+        },
+        {
+          "dst": [
+            73.0,
+            193.0,
+            31.0,
+            14.0
+          ],
+          "op": "sprite",
+          "tex": "bookmark_short_ribbon_06"
+        },
+        {
+          "dst": [
+            79.0,
+            191.0,
+            17.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "red_wax_actions"
+        },
+        {
+          "argb": 4285405979,
+          "at": [
+            255.0,
+            24.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Requests"
+        },
+        {
+          "dst": [
+            117.0,
+            44.0,
+            100.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_medium"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            137.0,
+            46.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Orders (5)"
+        },
+        {
+          "dst": [
+            221.0,
+            44.0,
+            100.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_medium"
+        },
+        {
+          "argb": 4290283019,
+          "op": "fill",
+          "rect": [
+            221.0,
+            44.0,
+            100.0,
+            1.0
+          ]
+        },
+        {
+          "argb": 4290283019,
+          "op": "fill",
+          "rect": [
+            221.0,
+            58.0,
+            100.0,
+            1.0
+          ]
+        },
+        {
+          "argb": 4290283019,
+          "op": "fill",
+          "rect": [
+            221.0,
+            44.0,
+            1.0,
+            15.0
+          ]
+        },
+        {
+          "argb": 4290283019,
+          "op": "fill",
+          "rect": [
+            320.0,
+            44.0,
+            1.0,
+            15.0
+          ]
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            235.0,
+            46.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Requests (6)"
+        },
+        {
+          "argb": 805306368,
+          "op": "fill",
+          "rect": [
+            117.0,
+            95.0,
+            306.0,
+            1.0
+          ]
+        },
+        {
+          "argb": 4285405979,
+          "at": [
+            117.0,
+            69.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "wheat x16"
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            117.0,
+            82.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "From farmer hut (#3) - Wa..."
+        },
+        {
+          "dst": [
+            291.0,
+            73.0,
+            64.0,
+            16.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_small"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            302.0,
+            76.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Hand in"
+        },
+        {
+          "dst": [
+            359.0,
+            73.0,
+            64.0,
+            16.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_small"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            367.0,
+            76.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Withdraw"
+        },
+        {
+          "argb": 805306368,
+          "op": "fill",
+          "rect": [
+            117.0,
+            125.0,
+            306.0,
+            1.0
+          ]
+        },
+        {
+          "argb": 4285405979,
+          "at": [
+            117.0,
+            99.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "iron ingot x4"
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            117.0,
+            112.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "From Ada - Brannoch is br..."
+        },
+        {
+          "dst": [
+            291.0,
+            103.0,
+            64.0,
+            16.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_small"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            302.0,
+            106.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Hand in"
+        },
+        {
+          "dst": [
+            359.0,
+            103.0,
+            64.0,
+            16.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_small"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            367.0,
+            106.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Withdraw"
+        },
+        {
+          "argb": 805306368,
+          "op": "fill",
+          "rect": [
+            117.0,
+            155.0,
+            306.0,
+            1.0
+          ]
+        },
+        {
+          "argb": 4285405979,
+          "at": [
+            117.0,
+            129.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "sculpture x1"
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            117.0,
+            142.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "From farmer hut (#3) - Wa..."
+        },
+        {
+          "dst": [
+            291.0,
+            133.0,
+            64.0,
+            16.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_small"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            299.0,
+            136.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Order it"
+        },
+        {
+          "dst": [
+            359.0,
+            133.0,
+            64.0,
+            16.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_small"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            367.0,
+            136.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Withdraw"
+        },
+        {
+          "argb": 805306368,
+          "op": "fill",
+          "rect": [
+            117.0,
+            185.0,
+            306.0,
+            1.0
+          ]
+        },
+        {
+          "argb": 4285405979,
+          "at": [
+            117.0,
+            159.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "oak planks x32"
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            117.0,
+            172.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "From Ada - Brannoch is br..."
+        },
+        {
+          "dst": [
+            291.0,
+            163.0,
+            64.0,
+            16.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_small"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            302.0,
+            166.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Hand in"
+        },
+        {
+          "dst": [
+            359.0,
+            163.0,
+            64.0,
+            16.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_small"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            367.0,
+            166.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Withdraw"
+        },
+        {
+          "argb": 805306368,
+          "op": "fill",
+          "rect": [
+            117.0,
+            215.0,
+            306.0,
+            1.0
+          ]
+        },
+        {
+          "argb": 4285405979,
+          "at": [
+            117.0,
+            189.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "bread x8"
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            117.0,
+            202.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "From farmer hut (#3) - Wa..."
+        },
+        {
+          "dst": [
+            291.0,
+            193.0,
+            64.0,
+            16.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_small"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            302.0,
+            196.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Hand in"
+        },
+        {
+          "dst": [
+            359.0,
+            193.0,
+            64.0,
+            16.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_small"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            367.0,
+            196.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Withdraw"
+        },
+        {
+          "dst": [
+            427.0,
+            66.0,
+            14.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_mini_disabled"
+        },
+        {
+          "argb": 4287267954,
+          "op": "fill",
+          "rect": [
+            433.5,
+            70.5,
+            1.0,
+            2.0
+          ]
+        },
+        {
+          "argb": 4287267954,
+          "op": "fill",
+          "rect": [
+            432.5,
+            72.5,
+            3.0,
+            2.0
+          ]
+        },
+        {
+          "argb": 4287267954,
+          "op": "fill",
+          "rect": [
+            431.5,
+            74.5,
+            5.0,
+            2.0
+          ]
+        },
+        {
+          "dst": [
+            427.0,
+            201.0,
+            14.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_mini"
+        },
+        {
+          "argb": 4279964681,
+          "op": "fill",
+          "rect": [
+            431.5,
+            205.5,
+            5.0,
+            2.0
+          ]
+        },
+        {
+          "argb": 4279964681,
+          "op": "fill",
+          "rect": [
+            432.5,
+            207.5,
+            3.0,
+            2.0
+          ]
+        },
+        {
+          "argb": 4279964681,
+          "op": "fill",
+          "rect": [
+            433.5,
+            209.5,
+            1.0,
+            2.0
+          ]
+        },
+        {
+          "argb": 1073741824,
+          "op": "fill",
+          "rect": [
+            431.0,
+            83.0,
+            6.0,
+            116.0
+          ]
+        },
+        {
+          "argb": 4285405979,
+          "op": "fill",
+          "rect": [
+            431.0,
+            83.0,
+            6.0,
+            96.66666412353516
+          ]
+        }
+      ],
+      "name": "requests",
+      "pointer": [
+        0.0,
+        0.0
+      ],
+      "size": [
+        468.0,
+        243.0
+      ]
+    },
+    {
+      "cmds": [
+        {
+          "dst": [
+            92.0,
+            0.0,
+            374.0,
+            243.0
+          ],
+          "op": "sprite",
+          "tex": "townhall_book"
+        },
+        {
+          "dst": [
+            73.0,
+            73.0,
+            31.0,
+            14.0
+          ],
+          "op": "sprite",
+          "tex": "bookmark_short_ribbon_01"
+        },
+        {
+          "dst": [
+            79.0,
+            71.0,
+            17.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "red_wax_home"
+        },
+        {
+          "dst": [
+            73.0,
+            97.0,
+            31.0,
+            14.0
+          ],
+          "op": "sprite",
+          "tex": "bookmark_short_ribbon_04"
+        },
+        {
+          "dst": [
+            79.0,
+            95.0,
+            17.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "red_wax_citizens"
+        },
+        {
+          "dst": [
+            73.0,
+            121.0,
+            31.0,
+            14.0
+          ],
+          "op": "sprite",
+          "tex": "bookmark_short_ribbon_03"
+        },
+        {
+          "dst": [
+            79.0,
+            119.0,
+            17.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "red_wax_permissions"
+        },
+        {
+          "dst": [
+            73.0,
+            145.0,
+            31.0,
+            14.0
+          ],
+          "op": "sprite",
+          "tex": "bookmark_short_ribbon_02"
+        },
+        {
+          "dst": [
+            79.0,
+            143.0,
+            17.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "red_wax_work_orders"
+        },
+        {
+          "dst": [
+            0.0,
+            169.0,
+            104.0,
+            14.0
+          ],
+          "op": "sprite",
+          "tex": "bookmark_medium_ribbon_05"
+        },
+        {
+          "argb": 4294967295,
+          "at": [
+            8.0,
+            172.0
+          ],
+          "op": "text",
+          "shadow": true,
+          "text": "Rooms"
+        },
+        {
+          "dst": [
+            73.0,
+            169.0,
+            31.0,
+            14.0
+          ],
+          "op": "sprite",
+          "tex": "bookmark_short_ribbon_05"
+        },
+        {
+          "dst": [
+            79.0,
+            167.0,
+            17.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "red_wax_information"
+        },
+        {
+          "dst": [
+            73.0,
+            193.0,
+            31.0,
+            14.0
+          ],
+          "op": "sprite",
+          "tex": "bookmark_short_ribbon_06"
+        },
+        {
+          "dst": [
+            79.0,
+            191.0,
+            17.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "red_wax_actions"
+        },
+        {
+          "argb": 4285405979,
+          "at": [
+            264.0,
+            24.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Rooms"
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            119.0,
+            40.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Room"
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            211.0,
+            40.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Imp."
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            239.0,
+            40.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Beauty"
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            283.0,
+            40.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Clean"
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            319.0,
+            40.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Space"
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            355.0,
+            40.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Value"
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            391.0,
+            40.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Filth"
+        },
+        {
+          "argb": 1073741824,
+          "op": "fill",
+          "rect": [
+            117.0,
+            50.0,
+            306.0,
+            1.0
+          ]
+        },
+        {
+          "argb": 1354270219,
+          "op": "fill",
+          "rect": [
+            117.0,
+            52.0,
+            306.0,
+            11.0
+          ]
+        },
+        {
+          "argb": 4285405979,
+          "at": [
+            119.0,
+            54.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Alda's bedroom"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            223.0,
+            54.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "38"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            257.0,
+            54.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "1.4"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            289.0,
+            54.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "0.20"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            337.0,
+            54.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "24"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            367.0,
+            54.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "530"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            415.0,
+            54.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "0"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            119.0,
+            66.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "dining room"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            223.0,
+            66.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "64"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            257.0,
+            66.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "3.1"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            289.0,
+            66.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "0.00"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            337.0,
+            66.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "80"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            361.0,
+            66.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "1240"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            415.0,
+            66.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "0"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            119.0,
+            78.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Brannoch's b..."
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            223.0,
+            78.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "12"
+        },
+        {
+          "argb": 4288355356,
+          "at": [
+            251.0,
+            78.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "-1.2"
+        },
+        {
+          "argb": 4288355356,
+          "at": [
+            283.0,
+            78.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "-0.75"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            337.0,
+            78.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "15"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            373.0,
+            78.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "80"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            415.0,
+            78.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "4"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            119.0,
+            90.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "workshop"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            223.0,
+            90.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "97"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            257.0,
+            90.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "0.6"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            289.0,
+            90.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "0.10"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            331.0,
+            90.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "120"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            361.0,
+            90.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "2900"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            415.0,
+            90.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "1"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            119.0,
+            102.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "prison cell"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            229.0,
+            102.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "4"
+        },
+        {
+          "argb": 4288355356,
+          "at": [
+            251.0,
+            102.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "-4.0"
+        },
+        {
+          "argb": 4288355356,
+          "at": [
+            283.0,
+            102.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "-1.40"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            343.0,
+            102.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "8"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            373.0,
+            102.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "20"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            415.0,
+            102.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "9"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            119.0,
+            114.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "storeroom"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            223.0,
+            114.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "55"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            257.0,
+            114.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "0.0"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            289.0,
+            114.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "0.00"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            337.0,
+            114.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "40"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            367.0,
+            114.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "400"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            415.0,
+            114.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "0"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            119.0,
+            126.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "rec room"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            223.0,
+            126.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "38"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            257.0,
+            126.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "1.4"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            289.0,
+            126.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "0.20"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            337.0,
+            126.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "24"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            367.0,
+            126.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "530"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            415.0,
+            126.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "0"
+        },
+        {
+          "dst": [
+            427.0,
+            52.0,
+            14.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_mini_disabled"
+        },
+        {
+          "argb": 4287267954,
+          "op": "fill",
+          "rect": [
+            433.5,
+            56.5,
+            1.0,
+            2.0
+          ]
+        },
+        {
+          "argb": 4287267954,
+          "op": "fill",
+          "rect": [
+            432.5,
+            58.5,
+            3.0,
+            2.0
+          ]
+        },
+        {
+          "argb": 4287267954,
+          "op": "fill",
+          "rect": [
+            431.5,
+            60.5,
+            5.0,
+            2.0
+          ]
+        },
+        {
+          "dst": [
+            427.0,
+            121.0,
+            14.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_mini"
+        },
+        {
+          "argb": 4279964681,
+          "op": "fill",
+          "rect": [
+            431.5,
+            125.5,
+            5.0,
+            2.0
+          ]
+        },
+        {
+          "argb": 4279964681,
+          "op": "fill",
+          "rect": [
+            432.5,
+            127.5,
+            3.0,
+            2.0
+          ]
+        },
+        {
+          "argb": 4279964681,
+          "op": "fill",
+          "rect": [
+            433.5,
+            129.5,
+            1.0,
+            2.0
+          ]
+        },
+        {
+          "argb": 1073741824,
+          "op": "fill",
+          "rect": [
+            431.0,
+            69.0,
+            6.0,
+            50.0
+          ]
+        },
+        {
+          "argb": 4285405979,
+          "op": "fill",
+          "rect": [
+            431.0,
+            69.0,
+            6.0,
+            38.88888931274414
+          ]
+        },
+        {
+          "argb": 1073741824,
+          "op": "fill",
+          "rect": [
+            117.0,
+            138.0,
+            306.0,
+            1.0
+          ]
+        },
+        {
+          "argb": 4285405979,
+          "at": [
+            117.0,
+            142.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Alda's bedroom"
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            117.0,
+            153.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Area 24 cells, 1 doors"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            117.0,
+            164.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Impr.: mediocre (38.4)"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            117.0,
+            175.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "bedroom: +1"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            117.0,
+            186.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Beauty: Neutral (1.4)"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            117.0,
+            197.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Space: cramped (24)"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            117.0,
+            208.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Clean (0.20), filth 0"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            279.0,
+            142.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "21.4 C - Comfortable"
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            279.0,
+            153.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "In small cottage"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            279.0,
+            164.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Beds 2, Tables 1, Chairs"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            279.0,
+            174.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "2, Storage 1"
+        },
+        {
+          "dst": [
+            279.0,
+            201.0,
+            47.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_quite_small"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            290.5,
+            203.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Alda"
+        },
+        {
+          "dst": [
+            328.0,
+            201.0,
+            47.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_quite_small"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            330.5,
+            203.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Dunmore"
+        }
+      ],
+      "name": "rooms",
+      "pointer": [
+        0.0,
+        0.0
+      ],
+      "size": [
+        468.0,
+        243.0
+      ]
+    },
+    {
+      "cmds": [
+        {
+          "dst": [
+            0.0,
+            0.0,
+            374.0,
+            243.0
+          ],
+          "op": "sprite",
+          "tex": "townhall_book"
+        },
+        {
+          "argb": 4285405979,
+          "at": [
+            49.0,
+            24.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Ironhold - research (1 running, 2 researchers)"
+        },
+        {
+          "dst": [
+            25.0,
+            38.0,
+            99.0,
+            16.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_medium"
+        },
+        {
+          "argb": 4290283019,
+          "op": "fill",
+          "rect": [
+            25.0,
+            38.0,
+            99.0,
+            1.0
+          ]
+        },
+        {
+          "argb": 4290283019,
+          "op": "fill",
+          "rect": [
+            25.0,
+            53.0,
+            99.0,
+            1.0
+          ]
+        },
+        {
+          "argb": 4290283019,
+          "op": "fill",
+          "rect": [
+            25.0,
+            38.0,
+            1.0,
+            16.0
+          ]
+        },
+        {
+          "argb": 4290283019,
+          "op": "fill",
+          "rect": [
+            123.0,
+            38.0,
+            1.0,
+            16.0
+          ]
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            35.5,
+            41.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Civilian 3/68"
+        },
+        {
+          "dst": [
+            128.0,
+            38.0,
+            99.0,
+            16.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_medium"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            144.5,
+            41.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Combat 0/68"
+        },
+        {
+          "dst": [
+            231.0,
+            38.0,
+            99.0,
+            16.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_medium"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            235.5,
+            41.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Technology 7/77"
+        },
+        {
+          "dst": [
+            25.0,
+            60.0,
+            129.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "research_button_medium_light_green"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            28.0,
+            62.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Masonry"
+        },
+        {
+          "dst": [
+            140.0,
+            62.0,
+            11.0,
+            11.0
+          ],
+          "op": "sprite",
+          "tex": "icon_check"
+        },
+        {
+          "dst": [
+            31.0,
+            76.0,
+            123.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "research_button_medium_light_green"
+        },
+        {
+          "argb": 4282019493,
+          "op": "fill",
+          "rect": [
+            32.0,
+            88.0,
+            54.0,
+            2.0
+          ]
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            34.0,
+            78.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Metallurgy"
+        },
+        {
+          "argb": 4279964681,
+          "op": "fill",
+          "rect": [
+            142.0,
+            78.0,
+            7.0,
+            1.0
+          ]
+        },
+        {
+          "argb": 4282019493,
+          "op": "fill",
+          "rect": [
+            143.0,
+            79.0,
+            5.0,
+            1.0
+          ]
+        },
+        {
+          "argb": 4282019493,
+          "op": "fill",
+          "rect": [
+            143.0,
+            80.0,
+            5.0,
+            1.0
+          ]
+        },
+        {
+          "argb": 4282019493,
+          "op": "fill",
+          "rect": [
+            144.0,
+            81.0,
+            3.0,
+            1.0
+          ]
+        },
+        {
+          "argb": 4282019493,
+          "op": "fill",
+          "rect": [
+            144.0,
+            82.0,
+            3.0,
+            1.0
+          ]
+        },
+        {
+          "argb": 4282019493,
+          "op": "fill",
+          "rect": [
+            145.0,
+            83.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "argb": 4282019493,
+          "op": "fill",
+          "rect": [
+            144.0,
+            84.0,
+            3.0,
+            1.0
+          ]
+        },
+        {
+          "argb": 4282019493,
+          "op": "fill",
+          "rect": [
+            144.0,
+            85.0,
+            3.0,
+            1.0
+          ]
+        },
+        {
+          "argb": 4282019493,
+          "op": "fill",
+          "rect": [
+            143.0,
+            86.0,
+            5.0,
+            1.0
+          ]
+        },
+        {
+          "argb": 4282019493,
+          "op": "fill",
+          "rect": [
+            143.0,
+            87.0,
+            5.0,
+            1.0
+          ]
+        },
+        {
+          "argb": 4279964681,
+          "op": "fill",
+          "rect": [
+            142.0,
+            88.0,
+            7.0,
+            1.0
+          ]
+        },
+        {
+          "argb": 4290283019,
+          "op": "fill",
+          "rect": [
+            31.0,
+            76.0,
+            123.0,
+            1.0
+          ]
+        },
+        {
+          "argb": 4290283019,
+          "op": "fill",
+          "rect": [
+            31.0,
+            90.0,
+            123.0,
+            1.0
+          ]
+        },
+        {
+          "argb": 4290283019,
+          "op": "fill",
+          "rect": [
+            31.0,
+            76.0,
+            1.0,
+            15.0
+          ]
+        },
+        {
+          "argb": 4290283019,
+          "op": "fill",
+          "rect": [
+            153.0,
+            76.0,
+            1.0,
+            15.0
+          ]
+        },
+        {
+          "dst": [
+            37.0,
+            92.0,
+            117.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "research_button_medium_light_gray"
+        },
+        {
+          "argb": 4279241734,
+          "at": [
+            40.0,
+            94.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Steel Frames"
+        },
+        {
+          "dst": [
+            140.0,
+            94.0,
+            11.0,
+            11.0
+          ],
+          "op": "sprite",
+          "tex": "locked_icon_light_gray"
+        },
+        {
+          "dst": [
+            25.0,
+            108.0,
+            129.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "research_button_medium_light_green"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            28.0,
+            110.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Woodworking"
+        },
+        {
+          "dst": [
+            140.0,
+            110.0,
+            11.0,
+            11.0
+          ],
+          "op": "sprite",
+          "tex": "icon_check"
+        },
+        {
+          "dst": [
+            31.0,
+            124.0,
+            123.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "research_button_medium_blue"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            34.0,
+            126.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Carpentry"
+        },
+        {
+          "dst": [
+            140.0,
+            126.0,
+            11.0,
+            11.0
+          ],
+          "op": "sprite",
+          "tex": "icon_start"
+        },
+        {
+          "dst": [
+            37.0,
+            140.0,
+            117.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "research_button_medium_light_gray"
+        },
+        {
+          "argb": 4279241734,
+          "at": [
+            40.0,
+            142.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Joinery"
+        },
+        {
+          "dst": [
+            140.0,
+            142.0,
+            11.0,
+            11.0
+          ],
+          "op": "sprite",
+          "tex": "locked_icon_light_gray"
+        },
+        {
+          "dst": [
+            25.0,
+            156.0,
+            129.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "research_button_medium_blue"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            28.0,
+            158.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Improved Mining"
+        },
+        {
+          "dst": [
+            140.0,
+            158.0,
+            11.0,
+            11.0
+          ],
+          "op": "sprite",
+          "tex": "icon_start"
+        },
+        {
+          "dst": [
+            31.0,
+            172.0,
+            123.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "research_button_medium_light_gray"
+        },
+        {
+          "argb": 4279241734,
+          "at": [
+            34.0,
+            174.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Deep Mining"
+        },
+        {
+          "dst": [
+            140.0,
+            174.0,
+            11.0,
+            11.0
+          ],
+          "op": "sprite",
+          "tex": "locked_icon_light_gray"
+        },
+        {
+          "dst": [
+            158.0,
+            60.0,
+            14.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_mini_disabled"
+        },
+        {
+          "argb": 4287267954,
+          "op": "fill",
+          "rect": [
+            164.5,
+            64.5,
+            1.0,
+            2.0
+          ]
+        },
+        {
+          "argb": 4287267954,
+          "op": "fill",
+          "rect": [
+            163.5,
+            66.5,
+            3.0,
+            2.0
+          ]
+        },
+        {
+          "argb": 4287267954,
+          "op": "fill",
+          "rect": [
+            162.5,
+            68.5,
+            5.0,
+            2.0
+          ]
+        },
+        {
+          "dst": [
+            158.0,
+            173.0,
+            14.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_mini"
+        },
+        {
+          "argb": 4279964681,
+          "op": "fill",
+          "rect": [
+            162.5,
+            177.5,
+            5.0,
+            2.0
+          ]
+        },
+        {
+          "argb": 4279964681,
+          "op": "fill",
+          "rect": [
+            163.5,
+            179.5,
+            3.0,
+            2.0
+          ]
+        },
+        {
+          "argb": 4279964681,
+          "op": "fill",
+          "rect": [
+            164.5,
+            181.5,
+            1.0,
+            2.0
+          ]
+        },
+        {
+          "argb": 1073741824,
+          "op": "fill",
+          "rect": [
+            162.0,
+            77.0,
+            6.0,
+            94.0
+          ]
+        },
+        {
+          "argb": 4285405979,
+          "op": "fill",
+          "rect": [
+            162.0,
+            77.0,
+            6.0,
+            62.66666793823242
+          ]
+        },
+        {
+          "argb": 4285405979,
+          "at": [
+            201.0,
+            60.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Metallurgy"
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            201.0,
+            69.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Smelting that wastes"
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            201.0,
+            78.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "less"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            201.0,
+            87.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Researching: 44 of 80"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            201.0,
+            96.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "units left"
+        },
+        {
+          "argb": 4282068762,
+          "op": "fill",
+          "rect": [
+            201.0,
+            105.0,
+            148.0,
+            7.0
+          ]
+        },
+        {
+          "argb": 4293516734,
+          "op": "fill",
+          "rect": [
+            202.0,
+            106.0,
+            146.0,
+            5.0
+          ]
+        },
+        {
+          "argb": 4282019493,
+          "op": "fill",
+          "rect": [
+            202.0,
+            106.0,
+            66.0,
+            5.0
+          ]
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            201.0,
+            114.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Cost: 8 iron ingot,"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            201.0,
+            123.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "4 coal"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            201.0,
+            132.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Time: 0.6 h"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            201.0,
+            141.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Smith hut (1)"
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            201.0,
+            150.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Fortune ore bonus (10)"
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            201.0,
+            159.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "(not available yet)"
+        },
+        {
+          "dst": [
+            205.0,
+            200.0,
+            140.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_medium_large"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            230.0,
+            203.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Cancel research"
+        },
+        {
+          "dst": [
+            25.0,
+            200.0,
+            86.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_medium"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            56.0,
+            203.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Back"
+        }
+      ],
+      "name": "research",
+      "pointer": [
+        0.0,
+        0.0
+      ],
+      "size": [
+        374.0,
+        243.0
+      ]
+    },
+    {
+      "cmds": [
+        {
+          "dst": [
+            0.0,
+            0.0,
+            374.0,
+            243.0
+          ],
+          "op": "sprite",
+          "tex": "townhall_book"
+        },
+        {
+          "argb": 4285405979,
+          "at": [
+            49.0,
+            24.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Ironhold - research (1 running, 2 researchers)"
+        },
+        {
+          "dst": [
+            25.0,
+            38.0,
+            99.0,
+            16.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_medium"
+        },
+        {
+          "argb": 4290283019,
+          "op": "fill",
+          "rect": [
+            25.0,
+            38.0,
+            99.0,
+            1.0
+          ]
+        },
+        {
+          "argb": 4290283019,
+          "op": "fill",
+          "rect": [
+            25.0,
+            53.0,
+            99.0,
+            1.0
+          ]
+        },
+        {
+          "argb": 4290283019,
+          "op": "fill",
+          "rect": [
+            25.0,
+            38.0,
+            1.0,
+            16.0
+          ]
+        },
+        {
+          "argb": 4290283019,
+          "op": "fill",
+          "rect": [
+            123.0,
+            38.0,
+            1.0,
+            16.0
+          ]
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            35.5,
+            41.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Civilian 3/68"
+        },
+        {
+          "dst": [
+            128.0,
+            38.0,
+            99.0,
+            16.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_medium"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            144.5,
+            41.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Combat 0/68"
+        },
+        {
+          "dst": [
+            231.0,
+            38.0,
+            99.0,
+            16.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_medium"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            235.5,
+            41.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Technology 7/77"
+        },
+        {
+          "dst": [
+            25.0,
+            60.0,
+            129.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "research_button_medium_light_green"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            28.0,
+            62.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Masonry"
+        },
+        {
+          "dst": [
+            140.0,
+            62.0,
+            11.0,
+            11.0
+          ],
+          "op": "sprite",
+          "tex": "icon_check"
+        },
+        {
+          "dst": [
+            31.0,
+            76.0,
+            123.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "research_button_medium_light_green"
+        },
+        {
+          "argb": 4282019493,
+          "op": "fill",
+          "rect": [
+            32.0,
+            88.0,
+            54.0,
+            2.0
+          ]
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            34.0,
+            78.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Metallurgy"
+        },
+        {
+          "argb": 4279964681,
+          "op": "fill",
+          "rect": [
+            142.0,
+            78.0,
+            7.0,
+            1.0
+          ]
+        },
+        {
+          "argb": 4282019493,
+          "op": "fill",
+          "rect": [
+            143.0,
+            79.0,
+            5.0,
+            1.0
+          ]
+        },
+        {
+          "argb": 4282019493,
+          "op": "fill",
+          "rect": [
+            143.0,
+            80.0,
+            5.0,
+            1.0
+          ]
+        },
+        {
+          "argb": 4282019493,
+          "op": "fill",
+          "rect": [
+            144.0,
+            81.0,
+            3.0,
+            1.0
+          ]
+        },
+        {
+          "argb": 4282019493,
+          "op": "fill",
+          "rect": [
+            144.0,
+            82.0,
+            3.0,
+            1.0
+          ]
+        },
+        {
+          "argb": 4282019493,
+          "op": "fill",
+          "rect": [
+            145.0,
+            83.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "argb": 4282019493,
+          "op": "fill",
+          "rect": [
+            144.0,
+            84.0,
+            3.0,
+            1.0
+          ]
+        },
+        {
+          "argb": 4282019493,
+          "op": "fill",
+          "rect": [
+            144.0,
+            85.0,
+            3.0,
+            1.0
+          ]
+        },
+        {
+          "argb": 4282019493,
+          "op": "fill",
+          "rect": [
+            143.0,
+            86.0,
+            5.0,
+            1.0
+          ]
+        },
+        {
+          "argb": 4282019493,
+          "op": "fill",
+          "rect": [
+            143.0,
+            87.0,
+            5.0,
+            1.0
+          ]
+        },
+        {
+          "argb": 4279964681,
+          "op": "fill",
+          "rect": [
+            142.0,
+            88.0,
+            7.0,
+            1.0
+          ]
+        },
+        {
+          "dst": [
+            37.0,
+            92.0,
+            117.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "research_button_medium_light_gray"
+        },
+        {
+          "argb": 4279241734,
+          "at": [
+            40.0,
+            94.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Steel Frames"
+        },
+        {
+          "dst": [
+            140.0,
+            94.0,
+            11.0,
+            11.0
+          ],
+          "op": "sprite",
+          "tex": "locked_icon_light_gray"
+        },
+        {
+          "dst": [
+            25.0,
+            108.0,
+            129.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "research_button_medium_light_green"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            28.0,
+            110.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Woodworking"
+        },
+        {
+          "dst": [
+            140.0,
+            110.0,
+            11.0,
+            11.0
+          ],
+          "op": "sprite",
+          "tex": "icon_check"
+        },
+        {
+          "dst": [
+            31.0,
+            124.0,
+            123.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "research_button_medium_blue"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            34.0,
+            126.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Carpentry"
+        },
+        {
+          "dst": [
+            140.0,
+            126.0,
+            11.0,
+            11.0
+          ],
+          "op": "sprite",
+          "tex": "icon_start"
+        },
+        {
+          "argb": 4290283019,
+          "op": "fill",
+          "rect": [
+            31.0,
+            124.0,
+            123.0,
+            1.0
+          ]
+        },
+        {
+          "argb": 4290283019,
+          "op": "fill",
+          "rect": [
+            31.0,
+            138.0,
+            123.0,
+            1.0
+          ]
+        },
+        {
+          "argb": 4290283019,
+          "op": "fill",
+          "rect": [
+            31.0,
+            124.0,
+            1.0,
+            15.0
+          ]
+        },
+        {
+          "argb": 4290283019,
+          "op": "fill",
+          "rect": [
+            153.0,
+            124.0,
+            1.0,
+            15.0
+          ]
+        },
+        {
+          "dst": [
+            37.0,
+            140.0,
+            117.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "research_button_medium_light_gray"
+        },
+        {
+          "argb": 4279241734,
+          "at": [
+            40.0,
+            142.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Joinery"
+        },
+        {
+          "dst": [
+            140.0,
+            142.0,
+            11.0,
+            11.0
+          ],
+          "op": "sprite",
+          "tex": "locked_icon_light_gray"
+        },
+        {
+          "dst": [
+            25.0,
+            156.0,
+            129.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "research_button_medium_blue"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            28.0,
+            158.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Improved Mining"
+        },
+        {
+          "dst": [
+            140.0,
+            158.0,
+            11.0,
+            11.0
+          ],
+          "op": "sprite",
+          "tex": "icon_start"
+        },
+        {
+          "dst": [
+            31.0,
+            172.0,
+            123.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "research_button_medium_light_gray"
+        },
+        {
+          "argb": 4279241734,
+          "at": [
+            34.0,
+            174.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Deep Mining"
+        },
+        {
+          "dst": [
+            140.0,
+            174.0,
+            11.0,
+            11.0
+          ],
+          "op": "sprite",
+          "tex": "locked_icon_light_gray"
+        },
+        {
+          "dst": [
+            158.0,
+            60.0,
+            14.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_mini_disabled"
+        },
+        {
+          "argb": 4287267954,
+          "op": "fill",
+          "rect": [
+            164.5,
+            64.5,
+            1.0,
+            2.0
+          ]
+        },
+        {
+          "argb": 4287267954,
+          "op": "fill",
+          "rect": [
+            163.5,
+            66.5,
+            3.0,
+            2.0
+          ]
+        },
+        {
+          "argb": 4287267954,
+          "op": "fill",
+          "rect": [
+            162.5,
+            68.5,
+            5.0,
+            2.0
+          ]
+        },
+        {
+          "dst": [
+            158.0,
+            173.0,
+            14.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_mini"
+        },
+        {
+          "argb": 4279964681,
+          "op": "fill",
+          "rect": [
+            162.5,
+            177.5,
+            5.0,
+            2.0
+          ]
+        },
+        {
+          "argb": 4279964681,
+          "op": "fill",
+          "rect": [
+            163.5,
+            179.5,
+            3.0,
+            2.0
+          ]
+        },
+        {
+          "argb": 4279964681,
+          "op": "fill",
+          "rect": [
+            164.5,
+            181.5,
+            1.0,
+            2.0
+          ]
+        },
+        {
+          "argb": 1073741824,
+          "op": "fill",
+          "rect": [
+            162.0,
+            77.0,
+            6.0,
+            94.0
+          ]
+        },
+        {
+          "argb": 4285405979,
+          "op": "fill",
+          "rect": [
+            162.0,
+            77.0,
+            6.0,
+            62.66666793823242
+          ]
+        },
+        {
+          "argb": 4285405979,
+          "at": [
+            201.0,
+            60.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Carpentry"
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            201.0,
+            69.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Smelting that wastes"
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            201.0,
+            78.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "less"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            201.0,
+            87.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Ready to start"
+        },
+        {
+          "argb": 4288355356,
+          "at": [
+            201.0,
+            96.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Needs 8 iron ingot in"
+        },
+        {
+          "argb": 4288355356,
+          "at": [
+            201.0,
+            105.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "the stockpile"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            201.0,
+            114.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Cost: 8 iron ingot,"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            201.0,
+            123.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "4 coal"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            201.0,
+            132.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Time: 0.6 h"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            201.0,
+            141.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Smith hut (1)"
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            201.0,
+            150.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Fortune ore bonus (10)"
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            201.0,
+            159.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "(not available yet)"
+        },
+        {
+          "dst": [
+            205.0,
+            200.0,
+            140.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_medium_large"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            233.0,
+            203.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Start research"
+        },
+        {
+          "dst": [
+            25.0,
+            200.0,
+            86.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_medium"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            56.0,
+            203.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Back"
+        }
+      ],
+      "name": "research_ready",
+      "pointer": [
+        0.0,
+        0.0
+      ],
+      "size": [
+        374.0,
+        243.0
+      ]
+    }
+  ]
+}

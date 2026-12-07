@@ -1,0 +1,773 @@
+//! Re-entrancy: the state mutex is not re-entrant, and the game fires hooks synchronously inside the host
+//! calls a command or the level tick makes while it holds the state. A hook that locked the state again would
+//! hang the server thread on itself (the round-106 `/foundry body hit` hang).
+//!
+//! `MockHost` stands in for the host: each of its operations fires the hooks the real game fires for it
+//! (`hooks_of`), and every hook runs the state half this mod's registered hook runs. The operations run while
+//! the state is held, as in a command or the tick; `with_state` panics in tests when it is re-entered, so a hook
+//! that took the lock again fails here instead of hanging the game.
+//!
+//! ## The op -> hook table (`hooks_of`)
+//!
+//! It mirrors the SDK at the pin, main `846e8b1944d5bfce2578a65685952165eb133aee` (**re-check it whenever the SDK
+//! base moves**). It was checked against the source at `8d520dc2653fcc6d9c9dd76a4920df25dfd904f8`; review rollup 303 on
+//! top of it (#7596, #7817, #7947, #8091, #8288: rendering, worldgen, registries) changes none of these dispatch paths,
+//! and neither does rollup 304 (#8289 loot luck, #8291 `entity_set_pose`, #8293 vetoes on item frames, composters
+//! and droppers: none of the ops below puts an item into one).
+//! The RAIDS R1 and FILTH FL1 rows were written against `814d486a73389a36d02a4e5b1e04e43edd13a439`: no dispatch line
+//! of those hooks differs between it and the pin.
+//! Likewise the FIRE-F2 rows (`block_ignite`, `block_spread`, `block_burn`, `fire_odds`, `entity_join_level`): no line
+//! naming those hooks differs. FIRE-F5 adds no hook; its container reads, extracts and item drop run none that lock.
+//!
+//! The REPAIR-RP2 rows: `block_changed` runs inside every changed state written through the level (ours too, where it
+//! returns at `state::held()`); it, and the `break_block` and `entity_place` halves of `engine/damage.rs`, use only
+//! that file's snapshot and queue (their own locks, never held across a host call).
+//!
+//! | host op                                          | hooks of this mod that run inside it (SDK names) |
+//! |--------------------------------------------------|--------------------------------------------------|
+//! | hurt (`hurt`, `guest_attack`), not lethal        | `living_damage_post` (`sunrise-sim` health/hit.rs) |
+//! | hurt, lethal or protected                        | `living_damage_post`, then `living_death` (`finish_mob_damage_at`) |
+//! | kill of a mob                                    | `living_death` only (`mob_die`)                  |
+//! | `set_health`                                     | none: no heal or damage hook runs; death comes on a later tick |
+//! | a player's place                                 | `right_click_block`, the `use_item_on_block` phase (the fireplace's `use_item_on`), `entity_place`, `set_placed_by` of hut and town hall |
+//! | the crew's use of a block                        | `right_click_block`, `use_item_on_block`, `block_use_without_item` (hut, town hall, fireplace, fabrication bench) |
+//! | a player's, the crew's or a carrier's break      | `break_block` (carrier_transfers `player_break_block`) |
+//! | a LAN guest opens / closes a menu                | `container_opened` / `player_container_close`: ONLY for guests, never the host player or a menu this mod opens |
+//! | a LAN guest's press of a window button          | `menu_button_valid`, then `menu_button` (the drawn windows; `engine/window.rs`) |
+//! | (startup) `block_entity_type_add_blocks`        | none run inside a host op: it fires at registration, before any level, and touches no state (`freezer::add_blocks` only reads two keys) |
+//! | (client) `register_block_state_models`, the gore block model property and `refresh_block_model_properties` | client thread only: the property is asked at resource load and inside the refresh `gore_client` makes from `client_tick_post`; both read the setting and never the state |
+//! | `/foundry body down`, `body hit ... <part>`, `body set`, `body heal`, `debug captive`, `debug temp` | no new hook: they use `set_health`, `kill` of a body (`living_death`, deferred) and spawn (none), as `body hit` does |
+//! | any changed state through the level (`set_block`, a place, a break, an explosion, pistons, fluids, commands) | `block_changed` (REPAIR-RP2) |
+//! | `set_block` (also the corpse marker's `spill`, `clear_block` and the fireplace's `lit`), the builder's `play_sound`, equip, spawn (item, body item), teleport, sleep, give, `open_mod_menu`, stack component writes | no other |
+//! | spawn of a mob                                   | `finalize_spawn` (a raider: refused), `entity_join_level` (a raider: noted) |
+//! | (startup) VILLAGES-V1 `add_pack_finders`          | runs at repository discovery, never inside a host op, and touches no state |
+//! | VILLAGES-V1: spawn of a villager; the game's siege tick | `finalize_spawn`, `entity_join_level` (queued); `village_siege`: none takes the state, and the gamerule commands run after it is released |
+//! | discard (also a chunk unload)                    | `entity_leave_level` (a raider: forgotten by the renderer; no state) |
+//! | the game's fire, lava and lightning ticks        | `block_ignite`, `block_spread`, `block_burn` (FIRE-F2; never inside our own calls) |
+//! | a fire's TNT priming (`summon` by command)       | `entity_join_level` (not a raider: nothing noted) |
+//! | a fire-odds read (`LevelRef::fire_odds`)         | `fire_odds` of Foundry's own blocks (FIRE-F2) |
+//! | a player's left click on a block                 | `left_click_block` (FIRE-F4; the crew never clicks that way) |
+//! | a bell rings (a player, redstone, a villager)    | `bell_ring` (FIRE-F4; the alarm only plays the sound) |
+//! | a raider arrow spawns or hits a block            | `entity_join_level`, `projectile_impact` (RAIDS-R4B; own locks only, never state) |
+//!
+//! B-corpses graveyard: `right_click_block` also reads a grave's epitaph (`graves::read_epitaph`, `try_with_state`,
+//! skipped while held); the death hook reads the dying colonist's equipment before it asks for the state;
+//! `get_equipment_drop_chance` touches no state. The gravestone is a `set_block` and `set_block_property`.
+//!
+//! TS4 part hooks (2026-12-06) touch NO state, only the placed-part ledger `part_block::BOOK`, which is never held
+//! across a host call: `container_opened` part strip (also for guests; extracts and gives/drops the part),
+//! `break_block` -> `part_block::broken`, `on_block_placed_by` of `ItemPart` (a player's place), and the read-only
+//! vetoes `entity_interact`, `inventory_move_item`, `hopper_pickup_item`, `menu_slot_rules` (`PartGuard`),
+//! `player_item_frame_change` and `compost_item` (sunrise#8293; no op of ours puts an item in a frame or composter).
+//! The placed-part and player passes run from the tick (state held) and call `set_block_property`,
+//! `give_stack` and `set_inventory_slot`: those fire none of the hooks above.
+//!
+//! RAIDS (R0): a raider's `living_death`, `living_damage_post` and `entity_join_level` only queue a
+//! `Deferred::Raid` note (free or held), applied by the next tick. Its `living_incoming_damage`, `living_drops` and
+//! `living_conversion_pre` decide at once and stay free of the state: R4's damage rules keep a lock of their own
+//! (`raid_damage::FIGHT`), never held across a host call; a hard hit's thorns wait in the queue too.
+//!
+//! `entity_size` (a downed colonist's low box, `prone.rs`) runs for every entity, inside spawns, ticks and the
+//! `set_pose` of a downed body while the state is held: it reads only the event and the entity's type, never the
+//! state, so it has no row here. The crawl's writes (`set_pose`, `set_attribute_base`, `set_pathfinding_malus`)
+//! and the fisher's `roll_loot` fire none of the hooks above.
+//!
+//! RAIDS (R2): a tier extra (witch, evoker, ravager) is noted by the same three hooks. The runtime's own ops (boss
+//! bar writes, `player_play_sound`, `set_glowing`, `add_tag`) fire none of this mod's hooks; its camp fires are
+//! `set_block`s and its removals discards, and a capture queues its note before the discard.
+//!
+//! RAIDS (R1): `finalize_spawn` and `living_experience_drop` decide from the type id alone. `entity_join_level` also
+//! gives a raider its goals and notes its id (`raiders::LOADED`, a lock of its own, never held across a host call),
+//! `living_drops` of a debug-spawned raider reads its tag, and `living_death` and `finalize_spawn` keep a raider's
+//! kill from rising as a zombie villager (`raiders::SLAIN`): none of them asks for the state.
+//!
+//! FILTH (FL1): `living_death` of an animal or monster (a hunter's kill runs under the state) and
+//! `explosion_detonate` only push to the filth module's own bounded queues (free or held), drained by the tick
+//! (FL2 registers the hooks). The filth block's `random_tick` Part never locks. FL6's `prepare_item_craft` must
+//! use `try_with_state` and fail closed. The speed modifier writes (FL3) and the filth `set_block`s fire none of
+//! this mod's hooks.
+//!
+//! FIRE-F2: the three fire hooks, `fire_odds` and the flint-and-steel half of `right_click_block` touch NO state, only
+//! `engine/fire.rs`'s snapshot and queue (their own locks, never held across a host call). The tick drains the queue.
+//!
+//! FIRE-F4: `left_click_block` (a punch on a shown flame), `bell_ring` and the water-bucket half of
+//! `right_click_block` do the same, with the snapshot of shown flames.
+//!
+//! The gravestone's `block_entity_update_tag` and `block_entity_submit` (`graves::Stone`) read only the block entity's
+//! own data; `graves::inscribe` writes it from the tick (state held), which fires only the former.
+//!
+//! `item_tooltip` (prosthetic efficiency lines) is client-side, reads only the item id and a const table, and
+//! touches no state, so it has no row here.
+//!
+//! FACTIONS-EVO WS: `furnace_smelt`, `entity_place`'s industry count and the raiders' kill count only push to
+//! `engine/evolution.rs`'s own queues, drained by the tick. `level_save` (the game's autosave, never inside our
+//! calls) writes `world.json` under `try_with_state` and skips when held (the tick writes it anyway).
+//!
+//! ANIMALS (S0): hooks read only `engine/animals/table.rs` (its own short `RwLock`) or slice-local locks and defer state
+//! updates via `Deferred::Animal`. `modify_default_components` runs at data load and `living_model_posed`/`render_living_pre`
+//! run on the client thread only, touching no state.
+//!
+//! **Any new hook that touches the state, and any new host op that can fire one, must be added to this table**
+//! (`Hook`, `ALL_HOOKS`, `Op`, `ALL_OPS`, `hooks_of`); `every_hook_is_fired_by_some_op` fails when a hook has no op.
+//!
+//! ## Rules for a hook that touches the state
+//!
+//! - It uses `try_with_state`, never `with_state`.
+//! - Side effects (bookkeeping, orders, messages) go to `state::defer`.
+//! - A hook that must decide at once (a place or break veto, the permission bypass, `container_opened`,
+//!   `right_click_block`) can't defer: held, it FAILS CLOSED (refuses; the bypass is not granted).
+
+use super::state::{self, Deferred, PendingDeath, held, take_deferred, take_deferred_deaths, take_deferred_hurts, try_with_state, with_state};
+use super::{huts, screens, townhall};
+
+/// Every hook of this mod that touches the state (the mod's `Hooks` and Part impls).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Hook {
+    LivingDeath,
+    LivingDamagePost,
+    EntityPlace,
+    BreakBlock,
+    RightClickBlock,
+    ContainerOpened,
+    PlayerContainerClose,
+    MenuButtonValid,
+    MenuButton,
+    HutSetPlacedBy,
+    HallSetPlacedBy,
+    HutUseWithoutItem,
+    HallUseWithoutItem,
+    FireplaceUseItemOn,
+    FireplaceUseWithoutItem,
+    BlockDrops,
+    BenchUseWithoutItem,
+    RaiderDeath,
+    RaiderDamagePost,
+    RaiderIncoming,
+    RaiderJoined,
+    RaiderConversion,
+    RaiderFinalize,
+    RaiderExperience,
+    RaiderGoals,
+    FilthDeath,
+    FilthExplosion,
+    BlockIgnite,
+    BlockSpread,
+    BlockBurn,
+    FireOdds,
+    LeftClickBlock,
+    BellRing,
+    BlockChanged,
+    VillagerFinalize,
+    VillagerJoined,
+    VillageSiege,
+    FurnaceSmelt,
+    LevelSave,
+    AnimalTickPost,
+    AnimalLivingHeal,
+    AnimalChangeTarget,
+    AnimalBabySpawn,
+    AnimalEntityTame,
+    AnimalMobDespawn,
+    AnimalSpawnPlacement,
+    AnimalPotentialSpawns,
+    AnimalMobGriefing,
+    AnimalExplosionStart,
+    AnimalExplosionDetonate,
+    AnimalJoined,
+    AnimalLeft,
+    AnimalIncoming,
+    AnimalDeath,
+    AnimalDrops,
+    AnimalDamagePost,
+    AnimalConversion,
+    AnimalFinalize,
+    AnimalInteract,
+    // RAIDS-R4B
+    RaidArrowJoined,
+    RaidProjectileImpact,
+}
+
+const ALL_HOOKS: [Hook; 61] = [
+    Hook::FurnaceSmelt,
+    Hook::LevelSave,
+    Hook::BlockChanged,
+    Hook::LivingDeath,
+    Hook::LivingDamagePost,
+    Hook::EntityPlace,
+    Hook::BreakBlock,
+    Hook::RightClickBlock,
+    Hook::ContainerOpened,
+    Hook::PlayerContainerClose,
+    Hook::MenuButtonValid,
+    Hook::MenuButton,
+    Hook::HutSetPlacedBy,
+    Hook::HallSetPlacedBy,
+    Hook::HutUseWithoutItem,
+    Hook::HallUseWithoutItem,
+    Hook::FireplaceUseItemOn,
+    Hook::FireplaceUseWithoutItem,
+    Hook::BlockDrops,
+    Hook::BenchUseWithoutItem,
+    Hook::RaiderDeath,
+    Hook::RaiderDamagePost,
+    Hook::RaiderIncoming,
+    Hook::RaiderJoined,
+    Hook::RaiderConversion,
+    Hook::RaiderFinalize,
+    Hook::RaiderExperience,
+    Hook::RaiderGoals,
+    Hook::FilthDeath,
+    Hook::FilthExplosion,
+    Hook::BlockIgnite,
+    Hook::BlockSpread,
+    Hook::BlockBurn,
+    Hook::FireOdds,
+    Hook::LeftClickBlock,
+    Hook::BellRing,
+    Hook::VillagerFinalize,
+    Hook::VillagerJoined,
+    Hook::VillageSiege,
+    Hook::AnimalTickPost,
+    Hook::AnimalLivingHeal,
+    Hook::AnimalChangeTarget,
+    Hook::AnimalBabySpawn,
+    Hook::AnimalEntityTame,
+    Hook::AnimalMobDespawn,
+    Hook::AnimalSpawnPlacement,
+    Hook::AnimalPotentialSpawns,
+    Hook::AnimalMobGriefing,
+    Hook::AnimalExplosionStart,
+    Hook::AnimalExplosionDetonate,
+    Hook::AnimalJoined,
+    Hook::AnimalLeft,
+    Hook::AnimalIncoming,
+    Hook::AnimalDeath,
+    Hook::AnimalDrops,
+    Hook::AnimalDamagePost,
+    Hook::AnimalConversion,
+    Hook::AnimalFinalize,
+    Hook::AnimalInteract,
+    Hook::RaidArrowJoined,
+    Hook::RaidProjectileImpact,
+];
+
+const RAIDER: &str = "foundry_settlements:barbarian";
+
+const PLAYER: u128 = 0xA11CE;
+const POS: [i32; 3] = [10, 64, 10];
+
+impl Hook {
+    /// Runs the state half of the hook (what its registered impl does with the state) as the game would call it.
+    fn fire(self) {
+        match self {
+            Hook::LivingDeath => {
+                // `colonist_died`: apply now when free, else queue.
+                let death = PendingDeath { uuid: 8001, pos: None, cause: "test".into(), gear: Vec::new(), killer: None };
+                if try_with_state(|_| ()).is_none() {
+                    state::defer_death(death);
+                }
+            }
+            Hook::FurnaceSmelt => super::evolution::smelted(POS),
+            Hook::LevelSave => {
+                try_with_state(|_| ());
+            }
+            Hook::LivingDamagePost => state::note_hurt((8001, 0, "minecraft:generic".into(), 3.0)),
+            // The protection hooks ask whether an operator bypasses the claim's ranks.
+            Hook::EntityPlace | Hook::ContainerOpened => {
+                let _ = townhall::bypass_core(4, true);
+                // REPAIR-RP2: the redesign note and the hall ghost question read snapshots only.
+                super::damage::placed_by(PLAYER, POS);
+                let _ = super::damage::on_hall_ghost(PLAYER, POS);
+            }
+            Hook::BlockChanged => super::damage::changed_core(POS),
+            // The permission check, then a grave's epitaph: only a message, skipped while the state is held.
+            Hook::RightClickBlock => {
+                let _ = townhall::bypass_core(4, true);
+                assert_eq!(try_with_state(|s| super::graves::epitaph(s, POS)).is_none(), held());
+            }
+            // A town hall or a hut broken by a player.
+            Hook::BreakBlock => {
+                let _ = townhall::bypass_core(4, true);
+                let _ = townhall::hall_broken_core(PLAYER, POS);
+                let _ = huts::broken_core(PLAYER, POS);
+                super::damage::broken_by(PLAYER, POS);
+            }
+            Hook::PlayerContainerClose => {
+                let _ = screens::closed_core(PLAYER, Some(3));
+            }
+            // The shape check reads no state; the press is refused while the state is held (a press made inside a
+            // host call under the lock is not a player's) and, free, resolves only against the server's own targets.
+            Hook::MenuButtonValid => assert!(crate::core::ui::ids::Id::decode(-1).is_none()),
+            Hook::MenuButton => {
+                assert_eq!(screens::click_allowed(), !held());
+                let id = crate::core::ui::ids::Id::new(crate::core::ui::ids::Act::Close, 0);
+                assert!(try_with_state(|s| screens::window_click(s, PLAYER, id).is_none()).unwrap_or(true));
+            }
+            Hook::HutSetPlacedBy => {
+                // Held: the order waits for the tick (`Deferred::HutPlaced`); the veto itself never read the state.
+                assert_eq!(matches!(huts::site_core(PLAYER, POS), huts::Site::Held), held());
+            }
+            Hook::HallSetPlacedBy => {
+                let _ = townhall::hall_core(PLAYER, POS);
+            }
+            // The warden's desk check, then the hut's workplace for the hut window: nothing opens while held.
+            Hook::HutUseWithoutItem => {
+                let _ = huts::prisoners_core();
+                assert_eq!(huts::workplace_core(PLAYER, POS).is_none(), held());
+            }
+            // The bench asks which camp to open: nothing opens while held.
+            Hook::BenchUseWithoutItem => {
+                assert_eq!(super::bench::bench_core(PLAYER, POS).is_none(), held());
+            }
+            Hook::HallUseWithoutItem => {
+                let _ = townhall::hall_core(PLAYER, POS);
+            }
+            Hook::FireplaceUseItemOn => {
+                let _ = super::climate::fuel_core(POS, PLAYER, "minecraft:coal");
+            }
+            Hook::FireplaceUseWithoutItem => {
+                let _ = super::climate::fuel_left_core(POS);
+            }
+            // FARMING / MORE_ORES: the claims copy only, never the state.
+            Hook::BlockDrops => {
+                let _ = townhall::drop_bonus_core(Some(super::FAKE_UUID), POS, "minecraft:wheat");
+            }
+            Hook::FilthDeath => super::filth::note_death("minecraft:cow", POS),
+            Hook::FilthExplosion => super::filth::note_explosion(vec![POS; 20]),
+            Hook::RaiderDeath => super::raid_damage::died(9001, RAIDER, None, None),
+            Hook::RaiderDamagePost => super::raid_damage::damaged(
+                9,
+                3.0,
+                Some(1),
+                Some(crate::core::downed_fate::HitCtx::new(Some("minecraft:iron_sword".into()), 3.0, crate::core::body::Damage::Cut)),
+            ),
+            // R4: the friendly-fire check reads its own locks only.
+            Hook::RaiderIncoming => assert!(!super::raid_damage::raid_unit(9)),
+            Hook::RaiderJoined => super::raid_world::joined(9, RAIDER),
+            // `register_goals` adds two goals that read only the order board.
+            Hook::RaiderGoals => {
+                let _ = super::raider_goals::order_of(9);
+            }
+            Hook::RaiderConversion => assert!(matches!(super::raiders::conversion(RAIDER), mod_api::Flow::Cancel)),
+            Hook::RaiderFinalize => assert!(matches!(super::raiders::finalize(RAIDER), mod_api::Flow::Cancel)),
+            Hook::RaiderExperience => {
+                let mut amount = 12;
+                super::raiders::experience(RAIDER, &mut amount);
+                assert_eq!(amount, crate::core::raiders::XP);
+            }
+            // FIRE-F2: the fire hooks' own snapshot and queue, never the state (held or free).
+            Hook::BlockIgnite => super::fire::hooked(|areas, queue| super::fire::on_ignite(areas, queue, POS, "lava")),
+            Hook::BlockSpread => {
+                let _ = super::fire::hooked(|areas, queue| super::fire::on_spread(areas, queue, "fire", POS, POS));
+            }
+            Hook::BlockBurn => {
+                let _ = super::fire::hooked(|areas, _| super::fire::managed(areas, POS));
+            }
+            // The part answers a constant.
+            Hook::FireOdds => {}
+            // FIRE-F4: the snapshots and the queue only. No flame is shown here: the click is left alone.
+            Hook::LeftClickBlock => assert!(!super::fire::hooked(|areas, queue| super::fire::on_punch(areas, queue, POS))),
+            Hook::BellRing => super::fire::hooked(|areas, queue| super::fire::on_bell(areas, queue, POS, true)),
+            // VILLAGES-V1: atomics and the queue's own lock only.
+            Hook::VillagerFinalize => {
+                let _ = super::villages::spawn_blocked("minecraft:overworld", "minecraft:villager", mod_api::SpawnReason::Conversion, [0.0; 3]);
+            }
+            Hook::VillagerJoined => {
+                super::villages::queue(7001, "minecraft:overworld", "minecraft:villager", [0.0; 3], false);
+            }
+            Hook::VillageSiege => {
+                let _ = super::villages::siege_blocked();
+            }
+            // ANIMALS (S0): hooks touch only the short flag table or slice-local state, never `with_state`.
+            Hook::AnimalIncoming | Hook::AnimalJoined => {
+                let _ = super::animals::table::get(9999);
+            }
+            Hook::AnimalLeft => super::animals::table::leave(9999),
+            Hook::AnimalTickPost
+            | Hook::AnimalLivingHeal
+            | Hook::AnimalChangeTarget
+            | Hook::AnimalBabySpawn
+            | Hook::AnimalEntityTame
+            | Hook::AnimalMobDespawn
+            | Hook::AnimalSpawnPlacement
+            | Hook::AnimalPotentialSpawns
+            | Hook::AnimalMobGriefing
+            | Hook::AnimalExplosionStart
+            | Hook::AnimalExplosionDetonate
+            | Hook::AnimalDeath
+            | Hook::AnimalDrops
+            | Hook::AnimalDamagePost
+            | Hook::AnimalConversion
+            | Hook::AnimalFinalize
+            | Hook::AnimalInteract => {
+                let _ = super::animals::table::get(9999);
+            }
+            // RAIDS-R4B: reads its own atomic/locks only, never the state.
+            Hook::RaidArrowJoined => {
+                let _ = super::raid_fire::should_burn_arrow(true, crate::core::raid_fire_units::PHARAOH, None, &std::collections::BTreeSet::new());
+            }
+            Hook::RaidProjectileImpact => super::raid_fire::queue_hit(POS),
+        }
+    }
+}
+
+/// A host operation a command, the tick or the game makes, for the hooks the game fires inside it.
+#[derive(Debug, Clone, Copy)]
+enum Op {
+    GameSmelt,
+    WorldSave,
+    HurtNonLethal,
+    HurtLethal,
+    GuestAttackNonLethal,
+    GuestAttackLethal,
+    KillMob,
+    SetHealth,
+    SetBlock,
+    PlayerPlace,
+    CrewPlace,
+    PlayerBreak,
+    CrewBreak,
+    CarrierBreak,
+    /// RAIDS R3: `level_destroy_block`.
+    DestroyBlock,
+    CrewUse,
+    Equip,
+    SpawnMob,
+    SpawnItem,
+    SpawnBodyItem,
+    Discard,
+    Convert,
+    SetStackComponent,
+    OpenModMenu,
+    GuestOpenMenu,
+    GuestCloseMenu,
+    GuestMenuButton,
+    Teleport,
+    StartSleeping,
+    Give,
+    Explosion,
+    GameFireTick,
+    PrimeTnt,
+    FireOddsRead,
+    PlayerLeftClick,
+    BellRung,
+    SiegeAttempt,
+    EntityTick,
+    HealMob,
+    TargetChange,
+    BreedAnimal,
+    VanillaTame,
+    DespawnCheck,
+    InteractEntity,
+    // RAIDS-R4B
+    RaidArrowShot,
+    RaidArrowHit,
+}
+
+const ALL_OPS: [Op; 46] = [
+    Op::GameSmelt,
+    Op::WorldSave,
+    Op::HurtNonLethal,
+    Op::HurtLethal,
+    Op::GuestAttackNonLethal,
+    Op::GuestAttackLethal,
+    Op::KillMob,
+    Op::SetHealth,
+    Op::SetBlock,
+    Op::PlayerPlace,
+    Op::CrewPlace,
+    Op::PlayerBreak,
+    Op::CrewBreak,
+    Op::CarrierBreak,
+    Op::DestroyBlock,
+    Op::CrewUse,
+    Op::Equip,
+    Op::SpawnMob,
+    Op::SpawnItem,
+    Op::SpawnBodyItem,
+    Op::Discard,
+    Op::Convert,
+    Op::SetStackComponent,
+    Op::OpenModMenu,
+    Op::GuestOpenMenu,
+    Op::GuestCloseMenu,
+    Op::GuestMenuButton,
+    Op::Teleport,
+    Op::StartSleeping,
+    Op::Give,
+    Op::Explosion,
+    Op::GameFireTick,
+    Op::PrimeTnt,
+    Op::FireOddsRead,
+    Op::PlayerLeftClick,
+    Op::BellRung,
+    Op::SiegeAttempt,
+    Op::EntityTick,
+    Op::HealMob,
+    Op::TargetChange,
+    Op::BreedAnimal,
+    Op::VanillaTame,
+    Op::DespawnCheck,
+    Op::InteractEntity,
+    Op::RaidArrowShot,
+    Op::RaidArrowHit,
+];
+
+/// The hooks of this mod the game fires inside `op` (see the table at the top; SDK names in the comments).
+fn hooks_of(op: Op) -> &'static [Hook] {
+    match op {
+        // `living_damage_post` always; `living_death` only on a lethal or protected hit.
+        Op::HurtNonLethal | Op::GuestAttackNonLethal => &[Hook::RaiderIncoming, Hook::AnimalIncoming, Hook::LivingDamagePost, Hook::RaiderDamagePost, Hook::AnimalDamagePost],
+        Op::HurtLethal | Op::GuestAttackLethal => &[
+            Hook::RaiderIncoming,
+            Hook::AnimalIncoming,
+            Hook::LivingDamagePost,
+            Hook::AnimalDamagePost,
+            Hook::LivingDeath,
+            Hook::AnimalDeath,
+            Hook::AnimalDrops,
+            Hook::RaiderDamagePost,
+            Hook::RaiderDeath,
+            Hook::RaiderExperience,
+            Hook::FilthDeath,
+        ],
+        // `mob_die`: no damage hook.
+        Op::KillMob => &[Hook::LivingDeath, Hook::AnimalDeath, Hook::AnimalDrops, Hook::RaiderDeath, Hook::RaiderExperience, Hook::FilthDeath],
+        Op::Explosion => &[Hook::AnimalExplosionStart, Hook::AnimalMobGriefing, Hook::AnimalExplosionDetonate, Hook::FilthExplosion, Hook::BlockChanged],
+        Op::SpawnMob => &[
+            Hook::AnimalPotentialSpawns,
+            Hook::AnimalSpawnPlacement,
+            Hook::AnimalFinalize,
+            Hook::AnimalJoined,
+            Hook::RaiderFinalize,
+            Hook::RaiderGoals,
+            Hook::RaiderJoined,
+            Hook::VillagerFinalize,
+            Hook::VillagerJoined,
+        ],
+        Op::DestroyBlock => &[Hook::BlockDrops, Hook::BlockChanged],
+        Op::SiegeAttempt => &[Hook::VillageSiege],
+        // A zombie raider in water (the game's own tick).
+        Op::Convert => &[Hook::AnimalConversion, Hook::RaiderConversion],
+        // "No heal or damage hook runs"; a mob at 0 health dies on a later tick.
+        Op::SetHealth => &[],
+        Op::SetBlock => &[Hook::BlockChanged],
+        // `right_click_block`, then the `use_item_on_block` phase, then `entity_place` and `set_placed_by`.
+        Op::PlayerPlace | Op::CrewPlace => &[Hook::RightClickBlock, Hook::FireplaceUseItemOn, Hook::BlockChanged, Hook::EntityPlace, Hook::HutSetPlacedBy, Hook::HallSetPlacedBy],
+        // `player_break_block` (a player's, the crew's fake player's, a carrier's).
+        Op::PlayerBreak | Op::CrewBreak | Op::CarrierBreak => &[Hook::BreakBlock, Hook::BlockChanged, Hook::BlockDrops],
+        // The crew's click: `right_click_block`, `use_item_on_block`, `block_use_without_item`.
+        Op::CrewUse => &[Hook::RightClickBlock, Hook::FireplaceUseItemOn, Hook::HutUseWithoutItem, Hook::HallUseWithoutItem, Hook::FireplaceUseWithoutItem, Hook::BenchUseWithoutItem],
+        // Guest-only: never the host player, never a menu this mod opens.
+        Op::GuestOpenMenu => &[Hook::ContainerOpened],
+        Op::GuestCloseMenu => &[Hook::PlayerContainerClose],
+        Op::GuestMenuButton => &[Hook::MenuButtonValid, Hook::MenuButton],
+        Op::GameFireTick => &[Hook::BlockIgnite, Hook::BlockSpread, Hook::BlockBurn],
+        Op::PrimeTnt => &[Hook::RaiderJoined, Hook::AnimalJoined],
+        Op::FireOddsRead => &[Hook::FireOdds],
+        Op::PlayerLeftClick => &[Hook::LeftClickBlock],
+        Op::BellRung => &[Hook::BellRing],
+        Op::EntityTick => &[Hook::AnimalTickPost],
+        Op::HealMob => &[Hook::AnimalLivingHeal],
+        Op::TargetChange => &[Hook::AnimalChangeTarget],
+        Op::BreedAnimal => &[Hook::AnimalBabySpawn],
+        Op::VanillaTame => &[Hook::AnimalEntityTame],
+        Op::DespawnCheck => &[Hook::AnimalMobDespawn],
+        Op::InteractEntity => &[Hook::AnimalInteract],
+        Op::Discard => &[Hook::AnimalLeft],
+        Op::RaidArrowShot => &[Hook::RaidArrowJoined],
+        Op::RaidArrowHit => &[Hook::RaidProjectileImpact],
+        Op::OpenModMenu => &[],
+        Op::GameSmelt => &[Hook::FurnaceSmelt],
+        Op::WorldSave => &[Hook::LevelSave],
+        Op::Equip | Op::SpawnItem | Op::SpawnBodyItem | Op::SetStackComponent | Op::Teleport | Op::StartSleeping | Op::Give => &[],
+    }
+}
+
+struct MockHost {
+    log: Vec<(Op, Hook)>,
+}
+
+impl MockHost {
+    /// Runs `op`: every hook the game fires inside it fires now, on this thread.
+    fn run(&mut self, op: Op) {
+        for hook in hooks_of(op) {
+            self.log.push((op, *hook));
+            hook.fire();
+        }
+    }
+}
+
+/// The queues are process-wide: the tests that drain them take turns.
+fn queues() -> std::sync::MutexGuard<'static, ()> {
+    let guard = state::QUEUE_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let _ = take_deferred();
+    let _ = take_deferred_deaths();
+    let _ = take_deferred_hurts();
+    guard
+}
+
+/// The check for any future hook: every operation, run inside the held state, fires its hooks without a re-lock
+/// (a re-lock panics in tests), and the hooks' work is queued for the tick.
+#[test]
+fn every_host_op_under_the_held_state_fires_its_hooks_without_relocking() {
+    let _q = queues();
+    let mut host = MockHost { log: Vec::new() };
+    with_state(|_| {
+        for op in ALL_OPS {
+            host.run(op);
+        }
+    });
+    assert!(host.log.len() >= 25, "the table fires hooks: {}", host.log.len());
+    let queued = take_deferred();
+    for want in [
+        Deferred::HallBroken { player: PLAYER, pos: POS },
+        Deferred::HutBroken { player: PLAYER, pos: POS },
+        Deferred::ScreenClosed { player: PLAYER, window: Some(3) },
+    ] {
+        assert!(queued.iter().any(|d| std::mem::discriminant(d) == std::mem::discriminant(&want)), "a deferred hook work item is lost");
+    }
+    assert!(queued.iter().any(|d| matches!(d, Deferred::Raid(crate::core::raids::Note::Died { uuid: 9001, .. }))), "a raider's death waits for the tick");
+    assert!(take_deferred_deaths().iter().any(|d| d.uuid == 8001));
+    assert!(take_deferred_hurts().iter().any(|h| h.0 == 8001));
+    assert!(super::filth::take_deaths().iter().any(|d| d.0 == "minecraft:cow" && d.1 == POS), "a kill under the held state is queued");
+    assert!(super::filth::take_explosions().iter().all(|cells| cells.len() == super::filth::CELLS_PER_EXPLOSION));
+}
+
+/// The same hooks run normally when the state is free (the next tick, a player's own click).
+#[test]
+fn the_hooks_run_for_real_when_the_state_is_free() {
+    let _q = queues();
+    assert!(!held());
+    let mut host = MockHost { log: Vec::new() };
+    for op in ALL_OPS {
+        host.run(op);
+    }
+    assert!(!held(), "no hook leaves the state held");
+    // Raider notes always wait for the tick.
+    assert!(take_deferred().iter().all(|d| matches!(d, Deferred::Raid(_))), "nothing else is deferred while the state is free");
+}
+
+/// Every hook is exercised by some op (a hook added to the table without an op that fires it is a hole).
+#[test]
+fn every_hook_is_fired_by_some_op() {
+    for hook in ALL_HOOKS {
+        let fired = ALL_OPS.iter().any(|op| hooks_of(*op).contains(&hook));
+        assert!(fired, "{hook:?} is fired by no op");
+    }
+}
+
+/// The guard itself: a second `with_state` on the thread that holds the state panics (never blocks).
+#[test]
+fn with_state_reentered_on_the_same_thread_panics_in_tests() {
+    let caught = std::panic::catch_unwind(|| {
+        with_state(|_| {
+            assert!(held());
+            with_state(|_| ());
+        });
+    });
+    let err = caught.expect_err("the nested with_state must panic, not block");
+    let msg = err.downcast_ref::<String>().cloned().or_else(|| err.downcast_ref::<&str>().map(|s| (*s).to_owned())).unwrap_or_default();
+    assert!(msg.contains("with_state re-entered"), "clear message: {msg}");
+    assert!(!held(), "the flag is released by the unwind");
+    assert!(with_state(|_| true), "the state is usable afterwards");
+}
+
+/// A hook written the old way (a plain `with_state`) is caught by the mock host's op.
+#[test]
+fn a_hook_that_takes_the_state_again_is_caught() {
+    let caught = std::panic::catch_unwind(|| {
+        with_state(|_| {
+            // What a naive `living_death` did.
+            with_state(|s| s.dirty = true);
+        });
+    });
+    assert!(caught.is_err());
+}
+
+/// A held state answers `None` to `try_with_state`, and a free one runs the closure.
+#[test]
+fn try_with_state_answers_none_only_inside_the_held_state() {
+    assert!(try_with_state(|_| 1).is_some());
+    with_state(|_| {
+        assert!(try_with_state(|_| 1).is_none());
+    });
+    assert!(try_with_state(|_| 1).is_some());
+}
+
+/// The gravestone's block entity hooks run on whatever thread holds the state: they read only their own data.
+#[test]
+fn the_gravestone_text_hooks_take_no_state() {
+    use super::graves::{stone_data, stone_of};
+    with_state(|_| assert_eq!(stone_of(&stone_data("Ada", 3)), Some(("Ada".to_owned(), 3))));
+}
+
+/// The claims and a colony's land for the veto tests below (the claims copy is process-wide).
+fn colony_at(centre: [i32; 3]) -> crate::core::camp::Camp {
+    crate::core::camp::Camp::new(0xB055, "Veto", centre)
+}
+
+/// (a) An off-land hut place is still refused inside a re-entrant call: the veto reads only the claims copy.
+#[test]
+fn an_off_land_hut_place_is_still_refused_with_the_state_held() {
+    let _q = queues();
+    townhall::refresh(&[colony_at([12, 100, 40])]);
+    with_state(|_| {
+        assert!(held());
+        assert!(townhall::on_claim([12, 100, 40]), "the colony's own land is land");
+        assert!(!townhall::on_claim([400, 100, 40]), "far off its land: refused by the hut veto");
+    });
+    townhall::refresh(&[]);
+}
+
+/// A town hall's founding pre-check can't be answered while the state is held: it refuses (never lets it through).
+#[test]
+fn a_town_hall_place_is_refused_when_the_state_is_held() {
+    let _q = queues();
+    townhall::refresh(&[]);
+    assert!(!matches!(townhall::founding_check(PLAYER, [0, 64, 0]), townhall::FoundingCheck::Busy), "free: a real verdict");
+    with_state(|_| {
+        assert!(matches!(townhall::founding_check(PLAYER, [0, 64, 0]), townhall::FoundingCheck::Busy));
+    });
+}
+
+/// (b) An unauthorised player's break inside a protected colony is still refused with the state held (the
+/// operator bypass is withheld, not granted).
+#[test]
+fn an_unauthorised_break_in_a_protected_colony_is_still_refused_with_the_state_held() {
+    use crate::core::permissions::Action;
+    let _q = queues();
+    let centre = [12, 100, 40];
+    townhall::refresh(&[colony_at(centre)]);
+    let stranger = 0x5712A;
+    assert!(!townhall::may_with(stranger, centre, Action::BreakBlocks, || false), "the premise: a stranger may not break here");
+    with_state(|_| {
+        assert!(!townhall::bypass_core(4, true), "held: no bypass");
+        assert!(!townhall::may_with(stranger, centre, Action::BreakBlocks, || townhall::bypass_core(4, true)));
+        assert!(!townhall::may_with(stranger, centre, Action::OpenContainer, || townhall::bypass_core(4, true)));
+        // The crew and the owner still work.
+        assert!(townhall::may_with(super::FAKE_UUID, centre, Action::BreakBlocks, || false));
+        assert!(townhall::may_with(0xB055, centre, Action::BreakBlocks, || false));
+    });
+    townhall::refresh(&[]);
+}
+
+/// (c) An unauthorised right-click on a vanilla lever on a colony's land is still refused with the state held:
+/// `right_click` decides from the claims copy and the operator bypass, and a held state withholds the bypass
+/// (it never grants a click the rank denies).
+#[test]
+fn an_unauthorised_right_click_on_a_lever_is_still_refused_with_the_state_held() {
+    use crate::core::permissions::{Action, click_requires};
+    let _q = queues();
+    let centre = [12, 100, 40];
+    townhall::refresh(&[colony_at(centre)]);
+    let stranger = 0x5712B;
+    assert_eq!(click_requires(false), &[Action::RightclickBlock], "a lever is a plain block: RIGHTCLICK_BLOCK");
+    assert!(!townhall::may_with(stranger, centre, Action::RightclickBlock, || false), "the premise: a stranger may not right-click here");
+    with_state(|_| {
+        assert!(!townhall::may_with(stranger, centre, Action::RightclickBlock, || townhall::bypass_core(4, true)), "held: refused, no bypass");
+        assert!(townhall::may_with(0xB055, centre, Action::RightclickBlock, || false), "the owner still may");
+        assert!(townhall::may_with(super::FAKE_UUID, centre, Action::RightclickBlock, || false), "the crew still may");
+    });
+    townhall::refresh(&[]);
+}

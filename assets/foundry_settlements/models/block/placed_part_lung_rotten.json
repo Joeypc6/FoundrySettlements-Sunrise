@@ -1,0 +1,8 @@
+{
+  "parent": "foundry_settlements:block/placed_part_case_base",
+  "textures": {
+    "top": "foundry_settlements:block/placed_part_lung_rotten_top",
+    "side": "foundry_settlements:block/placed_part_lung_rotten_side",
+    "particle": "foundry_settlements:block/placed_part_lung_rotten_side"
+  }
+}

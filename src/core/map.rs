@@ -1,0 +1,328 @@
+//! The Frontier minimap view (optional, `specs/MAP.md`). The server builds each player's view from what
+//! that player may know; nothing here reads the world. Areas are cached per claim layout and rebuilt only
+//! when the claims change.
+
+use super::Pos;
+use super::camp::Camp;
+use super::claims::{self, Claim};
+use super::diplomacy::Roster;
+use super::factions::FactionKind;
+use super::sites::{self, SeedSet, SiteKey};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+/// Areas one player is sent.
+pub const MAX_AREAS: usize = 32;
+/// Chunks one player is sent, over all their areas (Frontier allows 4096 per source).
+pub const MAX_CHUNKS: usize = 2048;
+/// Point markers one player is sent.
+pub const MAX_MARKERS: usize = 128;
+/// The most bytes of view JSON one player is sent.
+pub const MAX_BYTES: usize = 16 * 1024;
+/// Characters of a label that are sent.
+pub const MAX_LABEL: usize = 48;
+/// A faction site is visited from its claim radius plus 32 blocks.
+pub const VISIT_REACH: i32 = claims::CLAIM_RADIUS * 16 + 32;
+/// Faction sites kept per player, the oldest forgotten first.
+pub const MAX_SEEN: usize = 128;
+/// Ticks between two structure lookups for one player.
+pub const PROBE_EVERY: u64 = 100;
+/// Lookup results kept in memory.
+const MAX_PROBED: usize = 4096;
+
+/// One colour per colony, picked by its centre (saved colonies have no other stable key).
+pub const PALETTE: [u32; 8] = [0x3AB3DA, 0xE67E22, 0x2ECC71, 0x9B59B6, 0xF1C40F, 0xE84393, 0x16A085, 0xECF0F1];
+pub const RAID_COLOR: u32 = 0xE74C3C;
+pub const FIRE_COLOR: u32 = 0xFF7A1A;
+pub const RAID_LETTER: char = 'R';
+pub const FIRE_LETTER: char = 'F';
+
+/// What the server knows of one colony: its claim, its fires, and its raid if one has been announced.
+#[derive(Clone, Debug)]
+pub struct Colony {
+    pub claim: Claim,
+    pub fires: Vec<Pos>,
+    /// The announced raid's spawn point; None while only scheduled.
+    pub raid: Option<Pos>,
+}
+
+impl Colony {
+    pub fn of(camp: &Camp) -> Colony {
+        Colony {
+            claim: Claim::of(camp),
+            fires: camp.fires.fires.iter().map(|f| f.at).collect(),
+            raid: camp.raids.active.as_ref().and_then(|a| a.points.first()).map(|p| p.spawn),
+        }
+    }
+}
+
+/// A colony's chunks as rows of runs `[z, x_from, x_to]` (inclusive), so a colony costs a few bytes.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Area {
+    pub id: String,
+    pub color: u32,
+    pub label: String,
+    pub runs: Vec<[i32; 3]>,
+}
+
+impl Area {
+    pub fn chunk_count(&self) -> u64 {
+        self.runs.iter().map(|r| (i64::from(r[2]) - i64::from(r[1]) + 1).max(0) as u64).fold(0, u64::saturating_add)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Mark {
+    pub id: String,
+    pub letter: char,
+    pub color: u32,
+    pub pos: Pos,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct View {
+    pub areas: Vec<Area>,
+    pub marks: Vec<Mark>,
+}
+
+/// The areas of every colony, rebuilt only when the claims change.
+pub struct Areas {
+    pub claims: Vec<Claim>,
+    /// Aligned with `claims`; None for a colony that owns no chunk.
+    areas: Vec<Option<Area>>,
+}
+
+impl Areas {
+    pub fn new(claims: Vec<Claim>) -> Areas {
+        let areas = owned_chunks(&claims)
+            .into_iter()
+            .zip(&claims)
+            .map(|(chunks, c)| {
+                let runs = runs(&chunks);
+                (!runs.is_empty()).then(|| Area { id: format!("colony-{}-{}", c.center[0], c.center[2]), color: colour_of(c.center), label: label(&c.name), runs })
+            })
+            .collect();
+        Areas { claims, areas }
+    }
+}
+
+/// Keeps the areas when the claims are unchanged, else rebuilds them; true when rebuilt.
+pub fn refresh(cache: &mut Option<Areas>, claims: Vec<Claim>) -> bool {
+    if cache.as_ref().is_some_and(|a| a.claims == claims) {
+        return false;
+    }
+    *cache = Some(Areas::new(claims));
+    true
+}
+
+/// A faction site a player has come to; `pos` is its middle block column.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Seen {
+    pub key: SiteKey,
+    pub pos: [i32; 2],
+    pub faction: u8,
+}
+
+/// The faction sites each player knows, saved with the world.
+pub type Visited = BTreeMap<u128, Vec<Seen>>;
+
+pub fn encode_visited(visited: &Visited) -> String {
+    serde_json::to_string(visited).unwrap_or_default()
+}
+
+pub fn decode_visited(text: &str) -> Result<Visited, String> {
+    serde_json::from_str(text).map_err(|e| e.to_string())
+}
+
+/// The seed sites already looked up, and when each player last had one looked up.
+#[derive(Default)]
+pub struct Discovery {
+    probed: BTreeMap<SiteKey, Option<String>>,
+    last: BTreeMap<u128, u64>,
+}
+
+impl Discovery {
+    /// Adds the inhabited seed sites `player` stands near to `seen`; true when one was added. `probe` (the
+    /// structure that really starts there) is asked at most once per [`PROBE_EVERY`] and never for a known site.
+    #[allow(clippy::too_many_arguments)]
+    pub fn visit(&mut self, player: u128, seen: &mut Vec<Seen>, at: Pos, time: u64, seed: i64, inhabited_percent: i32, probe: impl FnOnce(&SeedSet, [i32; 2]) -> Option<String>) -> bool {
+        let mut probe = Some(probe);
+        let mut added = false;
+        for key in sites::near(seed, at, VISIT_REACH) {
+            let SiteKey::Seed { set, cx, cz } = key else { continue };
+            if seen.iter().any(|s| s.key == key) {
+                continue;
+            }
+            if !self.probed.contains_key(&key) {
+                let due = self.last.get(&player).is_none_or(|&t| time.checked_sub(t).is_none_or(|d| d >= PROBE_EVERY));
+                let Some(probe) = probe.take_if(|_| due) else { continue };
+                if self.probed.len() >= MAX_PROBED {
+                    self.probed.clear();
+                }
+                self.last.insert(player, time);
+                self.probed.insert(key, probe(&sites::SETS[usize::from(set)], [cx, cz]));
+            }
+            let Some(Some(structure)) = self.probed.get(&key) else { continue };
+            let Some(kind) = sites::owner(seed as u64, set, cx, cz, structure, inhabited_percent) else { continue };
+            seen.push(Seen { key, pos: sites::centre([cx, cz]), faction: kind.slot() });
+            if seen.len() > MAX_SEEN {
+                seen.remove(0);
+            }
+            added = true;
+        }
+        added
+    }
+}
+
+fn faction_colour(kind: FactionKind) -> u32 {
+    match kind.colour() {
+        "blue" => 0x3C44AA,
+        "green" => 0x5E7C16,
+        "brown" => 0x835432,
+        "black" => 0x1D1D21,
+        "lime" => 0x80C71F,
+        "purple" => 0x8932B8,
+        "red" => 0xB02E26,
+        "yellow" => 0xFED83D,
+        _ => 0x9D9D97,
+    }
+}
+
+/// A known site's area; None once a player's claim holds its middle.
+fn faction_area(claims: &[Claim], roster: &Roster, site: &Seen) -> Option<Area> {
+    let middle = [site.pos[0], 0, site.pos[1]];
+    if claims::claimed_by(claims, middle).is_some() {
+        return None;
+    }
+    let [cx, cz] = claims::chunk(middle);
+    let r = claims::CLAIM_RADIUS;
+    Some(Area {
+        id: format!("faction-{}-{}-{}", site.faction, site.pos[0], site.pos[1]),
+        color: faction_colour(FactionKind::from_id(site.faction)?),
+        label: label(&roster.get(site.faction)?.name),
+        runs: (cz - r..=cz + r).map(|z| [z, cx - r, cx + r]).collect(),
+    })
+}
+
+/// The view for `player`, from the cached areas, the colonies (in the same order as the claims) and the sites
+/// the player knows. It is within every cap by construction: raids are added first, then fires, then the
+/// player's colony areas, then faction areas, each nearest first.
+pub fn view(areas: &Areas, colonies: &[Colony], visited: &Visited, roster: &Roster, player: u128, near: Pos) -> View {
+    let from_near = |p: &Pos| (dist2([p[0], p[2]], [near[0], near[2]]), *p);
+    let mut raids: Vec<Pos> = colonies.iter().filter(|c| c.claim.admits(player)).filter_map(|c| c.raid).collect();
+    raids.sort_by_key(from_near);
+    let held = |p: &Pos| claims::claimed_by(&areas.claims, *p).is_some_and(|i| areas.claims[i].admits(player));
+    let mut fires: Vec<Pos> = colonies.iter().flat_map(|c| c.fires.iter().copied()).filter(held).collect();
+    fires.sort_by_key(from_near);
+    fires.dedup();
+    let raids = raids.into_iter().map(|r| Mark { id: format!("raid-{}-{}", r[0], r[2]), letter: RAID_LETTER, color: RAID_COLOR, pos: r });
+    let fires = fires.into_iter().map(|f| Mark { id: format!("fire-{}-{}-{}", f[0], f[1], f[2]), letter: FIRE_LETTER, color: FIRE_COLOR, pos: f });
+
+    let mut out = View::default();
+    let mut room = MAX_BYTES - json_len(&out);
+    for mark in raids.chain(fires) {
+        if out.marks.len() < MAX_MARKERS && take(&mut room, &mark) {
+            out.marks.push(mark);
+        }
+    }
+    let mut mine: Vec<usize> = (0..colonies.len()).filter(|&i| colonies[i].claim.admits(player)).collect();
+    mine.sort_by_key(|&i| dist2(claims::chunk(colonies[i].claim.heart()), claims::chunk(near)));
+    let mut known: Vec<&Seen> = visited.get(&player).into_iter().flatten().collect();
+    known.sort_by_key(|s| dist2(s.pos, [near[0], near[2]]));
+    let mine = mine.into_iter().filter_map(|i| areas.areas[i].clone());
+    let theirs = known.into_iter().filter_map(|s| faction_area(&areas.claims, roster, s));
+    let mut chunks = 0;
+    for area in mine.chain(theirs) {
+        let n = area.chunk_count();
+        if out.areas.len() < MAX_AREAS && chunks + n <= MAX_CHUNKS as u64 && take(&mut room, &area) {
+            chunks += n;
+            out.areas.push(area);
+        }
+    }
+    // Picked nearest first; sent in id order, so walking among the same marks resends nothing.
+    out.marks.sort_by(|a, b| a.id.cmp(&b.id));
+    out.areas.sort_by(|a, b| a.id.cmp(&b.id));
+    out
+}
+
+fn json_len(item: &impl Serialize) -> usize {
+    serde_json::to_string(item).map_or(usize::MAX, |s| s.len())
+}
+
+/// Spends the item's bytes (and its comma) from `room`, if they are there.
+fn take(room: &mut usize, item: &impl Serialize) -> bool {
+    let n = json_len(item).saturating_add(1);
+    let fits = n <= *room;
+    if fits {
+        *room -= n;
+    }
+    fits
+}
+
+fn label(name: &str) -> String {
+    name.chars().take(MAX_LABEL).collect()
+}
+
+/// The client's reading of the payload parts: anything over a cap is refused before it is expanded.
+pub fn decode(parts: &[String]) -> Result<View, String> {
+    if parts.iter().map(String::len).fold(0, usize::saturating_add) > MAX_BYTES {
+        return Err("minimap view over its byte cap".into());
+    }
+    let view: View = serde_json::from_str(&parts.concat()).map_err(|e| e.to_string())?;
+    let chunks = view.areas.iter().map(Area::chunk_count).fold(0, u64::saturating_add);
+    if view.areas.len() > MAX_AREAS || view.marks.len() > MAX_MARKERS || chunks > MAX_CHUNKS as u64 {
+        return Err("minimap view over its area, marker or chunk cap".into());
+    }
+    Ok(view)
+}
+
+/// The chunks each colony owns: the square of its claim, minus the chunks an earlier claim holds.
+pub fn owned_chunks(claims: &[Claim]) -> Vec<Vec<[i32; 2]>> {
+    claims
+        .iter()
+        .enumerate()
+        .map(|(i, c)| {
+            let h = claims::chunk(c.heart());
+            let r = c.radius.max(0);
+            let mut out = Vec::new();
+            for z in h[1] - r..=h[1] + r {
+                for x in h[0] - r..=h[0] + r {
+                    if claims::claimed_by(claims, [x * 16, 0, z * 16]) == Some(i) {
+                        out.push([x, z]);
+                    }
+                }
+            }
+            out
+        })
+        .collect()
+}
+
+/// Chunks as rows of runs `[z, x_from, x_to]`, sorted and without duplicates.
+pub fn runs(chunks: &[[i32; 2]]) -> Vec<[i32; 3]> {
+    let mut sorted = chunks.to_vec();
+    sorted.sort_by_key(|c| (c[1], c[0]));
+    sorted.dedup();
+    let mut out: Vec<[i32; 3]> = Vec::new();
+    for c in sorted {
+        match out.last_mut() {
+            Some(r) if r[0] == c[1] && r[2] + 1 == c[0] => r[2] = c[0],
+            _ => out.push([c[1], c[0], c[0]]),
+        }
+    }
+    out
+}
+
+/// The chunks of a run list, for the client's Frontier call.
+pub fn expand(runs: &[[i32; 3]]) -> Vec<[i32; 2]> {
+    runs.iter().flat_map(|r| (r[1]..=r[2]).map(move |x| [x, r[0]])).collect()
+}
+
+pub fn colour_of(center: Pos) -> u32 {
+    let k = (center[0].wrapping_mul(73_856_093) ^ center[2].wrapping_mul(19_349_663)).rem_euclid(PALETTE.len() as i32);
+    PALETTE[k as usize]
+}
+
+fn dist2(a: [i32; 2], b: [i32; 2]) -> i64 {
+    let (dx, dz) = (i64::from(a[0]) - i64::from(b[0]), i64::from(a[1]) - i64::from(b[1]));
+    dx * dx + dz * dz
+}

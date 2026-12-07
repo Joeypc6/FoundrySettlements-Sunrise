@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "pattern": [
+    "OWO",
+    "W W",
+    "O O"
+  ],
+  "key": {
+    "O": "minecraft:orange_wool",
+    "W": "minecraft:white_wool"
+  },
+  "result": {
+    "id": "foundry_settlements:prisoner_trousers",
+    "count": 1
+  }
+}

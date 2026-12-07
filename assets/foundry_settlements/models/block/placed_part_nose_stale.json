@@ -1,0 +1,8 @@
+{
+  "parent": "foundry_settlements:block/placed_part_case_base",
+  "textures": {
+    "top": "foundry_settlements:block/placed_part_nose_stale_top",
+    "side": "foundry_settlements:block/placed_part_nose_stale_side",
+    "particle": "foundry_settlements:block/placed_part_nose_stale_side"
+  }
+}

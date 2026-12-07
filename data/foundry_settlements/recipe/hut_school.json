@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "XTX",
+    "XBX",
+    "XBX"
+  ],
+  "key": {
+    "B": "minecraft:feather",
+    "T": "minecraft:gold_ingot",
+    "X": "#minecraft:planks"
+  },
+  "result": {
+    "id": "foundry_settlements:hut_school",
+    "count": 1
+  }
+}

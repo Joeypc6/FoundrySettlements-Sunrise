@@ -1,0 +1,164 @@
+{
+  "fallback": "foundry_settlements:asian/terminators",
+  "elements": [
+    {
+      "weight": 10,
+      "element": {
+        "location": "foundry_settlements:asian/builder1",
+        "processors": "foundry_settlements:asian/placeholder_replacement",
+        "projection": "rigid",
+        "element_type": "minecraft:single_pool_element"
+      }
+    },
+    {
+      "weight": 1,
+      "element": {
+        "location": "foundry_settlements:asian/builder2",
+        "processors": "foundry_settlements:asian/placeholder_replacement",
+        "projection": "rigid",
+        "element_type": "minecraft:single_pool_element"
+      }
+    },
+    {
+      "weight": 10,
+      "element": {
+        "location": "foundry_settlements:asian/cook1",
+        "processors": "foundry_settlements:asian/placeholder_replacement",
+        "projection": "rigid",
+        "element_type": "minecraft:single_pool_element"
+      }
+    },
+    {
+      "weight": 5,
+      "element": {
+        "location": "foundry_settlements:asian/courier1",
+        "processors": "foundry_settlements:asian/placeholder_replacement",
+        "projection": "rigid",
+        "element_type": "minecraft:single_pool_element"
+      }
+    },
+    {
+      "weight": 10,
+      "element": {
+        "location": "foundry_settlements:asian/farm1",
+        "processors": "foundry_settlements:asian/placeholder_replacement",
+        "projection": "rigid",
+        "element_type": "minecraft:single_pool_element"
+      }
+    },
+    {
+      "weight": 10,
+      "element": {
+        "location": "foundry_settlements:asian/field",
+        "processors": "foundry_settlements:asian/placeholder_replacement",
+        "projection": "rigid",
+        "element_type": "minecraft:single_pool_element"
+      }
+    },
+    {
+      "weight": 10,
+      "element": {
+        "location": "foundry_settlements:asian/forester1",
+        "processors": "foundry_settlements:asian/placeholder_replacement",
+        "projection": "rigid",
+        "element_type": "minecraft:single_pool_element"
+      }
+    },
+    {
+      "weight": 1,
+      "element": {
+        "location": "foundry_settlements:asian/forester2",
+        "processors": "foundry_settlements:asian/placeholder_replacement",
+        "projection": "rigid",
+        "element_type": "minecraft:single_pool_element"
+      }
+    },
+    {
+      "weight": 12,
+      "element": {
+        "location": "foundry_settlements:asian/guardtower1",
+        "processors": "foundry_settlements:asian/placeholder_replacement",
+        "projection": "rigid",
+        "element_type": "minecraft:single_pool_element"
+      }
+    },
+    {
+      "weight": 1,
+      "element": {
+        "location": "foundry_settlements:asian/guardtower2",
+        "processors": "foundry_settlements:asian/placeholder_replacement",
+        "projection": "rigid",
+        "element_type": "minecraft:single_pool_element"
+      }
+    },
+    {
+      "weight": 10,
+      "element": {
+        "location": "foundry_settlements:asian/house1",
+        "processors": "foundry_settlements:asian/placeholder_replacement",
+        "projection": "rigid",
+        "element_type": "minecraft:single_pool_element"
+      }
+    },
+    {
+      "weight": 1,
+      "element": {
+        "location": "foundry_settlements:asian/house2",
+        "processors": "foundry_settlements:asian/placeholder_replacement",
+        "projection": "rigid",
+        "element_type": "minecraft:single_pool_element"
+      }
+    },
+    {
+      "weight": 10,
+      "element": {
+        "location": "foundry_settlements:asian/housex1",
+        "processors": "foundry_settlements:asian/placeholder_replacement",
+        "projection": "rigid",
+        "element_type": "minecraft:single_pool_element"
+      }
+    },
+    {
+      "weight": 1,
+      "element": {
+        "location": "foundry_settlements:asian/housex2",
+        "processors": "foundry_settlements:asian/placeholder_replacement",
+        "projection": "rigid",
+        "element_type": "minecraft:single_pool_element"
+      }
+    },
+    {
+      "weight": 8,
+      "element": {
+        "location": "foundry_settlements:asian/mine1",
+        "processors": "foundry_settlements:asian/placeholder_replacement",
+        "projection": "rigid",
+        "element_type": "minecraft:single_pool_element"
+      }
+    },
+    {
+      "weight": 7,
+      "element": {
+        "location": "foundry_settlements:asian/tavern1",
+        "processors": "foundry_settlements:asian/placeholder_replacement",
+        "projection": "rigid",
+        "element_type": "minecraft:single_pool_element"
+      }
+    },
+    {
+      "weight": 5,
+      "element": {
+        "location": "foundry_settlements:asian/warehouse1",
+        "processors": "foundry_settlements:asian/placeholder_replacement",
+        "projection": "rigid",
+        "element_type": "minecraft:single_pool_element"
+      }
+    },
+    {
+      "weight": 20,
+      "element": {
+        "element_type": "minecraft:empty_pool_element"
+      }
+    }
+  ]
+}

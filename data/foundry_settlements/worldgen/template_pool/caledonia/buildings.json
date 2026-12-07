@@ -1,0 +1,146 @@
+{
+  "fallback": "foundry_settlements:caledonia/terminators",
+  "elements": [
+    {
+      "weight": 10,
+      "element": {
+        "location": "foundry_settlements:caledonia/builder1",
+        "processors": "foundry_settlements:caledonia/placeholder_replacement",
+        "projection": "rigid",
+        "element_type": "minecraft:single_pool_element"
+      }
+    },
+    {
+      "weight": 1,
+      "element": {
+        "location": "foundry_settlements:caledonia/builder2",
+        "processors": "foundry_settlements:caledonia/placeholder_replacement",
+        "projection": "rigid",
+        "element_type": "minecraft:single_pool_element"
+      }
+    },
+    {
+      "weight": 10,
+      "element": {
+        "location": "foundry_settlements:caledonia/cook1",
+        "processors": "foundry_settlements:caledonia/placeholder_replacement",
+        "projection": "rigid",
+        "element_type": "minecraft:single_pool_element"
+      }
+    },
+    {
+      "weight": 5,
+      "element": {
+        "location": "foundry_settlements:caledonia/courier1",
+        "processors": "foundry_settlements:caledonia/placeholder_replacement",
+        "projection": "rigid",
+        "element_type": "minecraft:single_pool_element"
+      }
+    },
+    {
+      "weight": 10,
+      "element": {
+        "location": "foundry_settlements:caledonia/farm1",
+        "processors": "foundry_settlements:caledonia/placeholder_replacement",
+        "projection": "rigid",
+        "element_type": "minecraft:single_pool_element"
+      }
+    },
+    {
+      "weight": 10,
+      "element": {
+        "location": "foundry_settlements:caledonia/field",
+        "processors": "foundry_settlements:caledonia/placeholder_replacement",
+        "projection": "rigid",
+        "element_type": "minecraft:single_pool_element"
+      }
+    },
+    {
+      "weight": 10,
+      "element": {
+        "location": "foundry_settlements:caledonia/forester1",
+        "processors": "foundry_settlements:caledonia/placeholder_replacement",
+        "projection": "rigid",
+        "element_type": "minecraft:single_pool_element"
+      }
+    },
+    {
+      "weight": 1,
+      "element": {
+        "location": "foundry_settlements:caledonia/forester2",
+        "processors": "foundry_settlements:caledonia/placeholder_replacement",
+        "projection": "rigid",
+        "element_type": "minecraft:single_pool_element"
+      }
+    },
+    {
+      "weight": 12,
+      "element": {
+        "location": "foundry_settlements:caledonia/guardtower1",
+        "processors": "foundry_settlements:caledonia/placeholder_replacement",
+        "projection": "rigid",
+        "element_type": "minecraft:single_pool_element"
+      }
+    },
+    {
+      "weight": 1,
+      "element": {
+        "location": "foundry_settlements:caledonia/guardtower2",
+        "processors": "foundry_settlements:caledonia/placeholder_replacement",
+        "projection": "rigid",
+        "element_type": "minecraft:single_pool_element"
+      }
+    },
+    {
+      "weight": 20,
+      "element": {
+        "location": "foundry_settlements:caledonia/house1",
+        "processors": "foundry_settlements:caledonia/placeholder_replacement",
+        "projection": "rigid",
+        "element_type": "minecraft:single_pool_element"
+      }
+    },
+    {
+      "weight": 2,
+      "element": {
+        "location": "foundry_settlements:caledonia/house2",
+        "processors": "foundry_settlements:caledonia/placeholder_replacement",
+        "projection": "rigid",
+        "element_type": "minecraft:single_pool_element"
+      }
+    },
+    {
+      "weight": 8,
+      "element": {
+        "location": "foundry_settlements:caledonia/mine1",
+        "processors": "foundry_settlements:caledonia/placeholder_replacement",
+        "projection": "rigid",
+        "element_type": "minecraft:single_pool_element"
+      }
+    },
+    {
+      "weight": 7,
+      "element": {
+        "location": "foundry_settlements:caledonia/tavern1",
+        "processors": "foundry_settlements:caledonia/placeholder_replacement",
+        "projection": "rigid",
+        "element_type": "minecraft:single_pool_element"
+      }
+    },
+    {
+      "weight": 5,
+      "element": {
+        "location": "foundry_settlements:caledonia/warehouse1",
+        "processors": "foundry_settlements:caledonia/placeholder_replacement",
+        "projection": "rigid",
+        "element_type": "minecraft:single_pool_element"
+      }
+    },
+    {
+      "weight": 20,
+      "element": {
+        "element_type": "minecraft:empty_pool_element"
+      }
+    }
+  ]
+}

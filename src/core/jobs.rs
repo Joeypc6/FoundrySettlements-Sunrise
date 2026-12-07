@@ -1,0 +1,402 @@
+//! The job board: what can be done, keyed so that a job derived again from the world keeps its claim,
+//! and the stages a claimed job runs as.
+
+use super::animals::Trainable;
+use super::{Face, Pos, Recipe, Slot, ToolKind, Work};
+use serde::{Deserialize, Serialize};
+
+/// A job's identity. Jobs are derived from orders and the world on each planning pass; the key is what
+/// claims, backoff and pinned chains refer to.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub enum JobKey {
+    /// Place blueprint part `part` of build order `order`.
+    Place { order: u32, part: u32 },
+    /// Carry `item` to build order `order`'s staging container (`batch` distinguishes parallel loads).
+    Deliver { order: u32, item: String, batch: u32 },
+    /// Clear a block inside build order `order`'s footprint that the blueprint doesn't have (an upgrade
+    /// replacing a smaller building).
+    Clear { order: u32, pos: Pos },
+    /// Till the dirt at `pos` in a farm zone.
+    Till { pos: Pos },
+    /// Plant a seed on the farmland at `pos`.
+    Plant { pos: Pos },
+    /// Harvest the mature crop at `pos`.
+    Harvest { pos: Pos },
+    /// Load a cooking station.
+    CookLoad { station: Pos },
+    /// Take a cooking station's output to the stockpile.
+    CookUnload { station: Pos },
+    /// Fell the log at `pos` in a forest zone.
+    Chop { pos: Pos },
+    /// Plant a sapling where a felled tree stood.
+    Replant { pos: Pos },
+    /// Dig out the block at `pos` in a mine zone.
+    Dig { pos: Pos },
+    /// Load ore into a smelting station; take its ingots out.
+    SmeltLoad { station: Pos },
+    SmeltUnload { station: Pos },
+    /// Craft `item` (a tool the camp lacks) at a crafting table.
+    Craft { item: String },
+    /// Make building blocks (`item`: timber frame, shingles) for unfinished orders.
+    Prepare { item: String },
+    /// Fight the creature with this handle.
+    Defend { target: u64 },
+    /// Walk the camp's patrol post `post`.
+    Patrol { post: u8 },
+    /// Treat injured colonist `patient`.
+    Treat { patient: u32 },
+    /// Study at the research desk at `desk`.
+    Study { desk: Pos },
+    /// Feed two animals of `kind` in pasture zone `zone` so they breed.
+    Breed { zone: u32, kind: String },
+    /// Shear the sheep with this handle.
+    Shear { target: u64 },
+    /// Carry `item` to sister site `site`'s stockpile.
+    Courier { site: String, item: String },
+    /// Pick up an item lying in the camp (a dead colonist's things, drops) for the stockpile.
+    Collect { handle: u64 },
+    /// Load or unload a registered machine.
+    MachineLoad { machine: u32 },
+    MachineUnload { machine: u32 },
+    /// FIRE-F4: beat out the fire on the block at `pos`; a big one takes two (`hand` 0 and 1).
+    Extinguish {
+        pos: Pos,
+        #[serde(default)]
+        hand: u8,
+    },
+    /// FIRE-F4: beat the flames off colonist `who`.
+    BeatOut {
+        who: u32,
+        #[serde(default)]
+        hand: u8,
+    },
+    /// Hunt the wild animal with this handle for its meat.
+    Hunt { target: u64 },
+    /// Clear litter (cobwebs, snow on floors) at `pos`.
+    Tidy { pos: Pos },
+    /// Sew `item` (leather clothes, wool) from stock.
+    Sew { item: String },
+    /// Sew one piece of the player's sewing order `order` (see `tailoring`).
+    SewOrder { order: u32 },
+    /// Craft a staple (`item`: planks, sticks, torches) from stock.
+    Make { item: String },
+    /// Make a work of art and set it at `pos`.
+    Decorate { pos: Pos },
+    /// Cast a line into the water at `pos` (H1: the fisherman).
+    Fish { pos: Pos },
+    /// Carve sculpture order `order` at the sculptor's table (RM5).
+    Sculpt { order: u32 },
+    /// Set decor request order `order` down in its bedroom (RM4).
+    Furnish { order: u32 },
+    /// Top up the fireplace at `pos` with fuel (TS1).
+    Refuel { pos: Pos },
+    /// Operate on colonist `patient` for bill `bill` (BP2).
+    Operate { patient: u32, bill: u32 },
+    /// Carry `item` (ice) from a stockpile to the station block at `station` (TS3).
+    Supply { station: Pos, item: String },
+    /// Move `item` from the container at `from` into the freezer at `to` (TS3; TS4 reshapes this key).
+    Chill { from: Pos, to: Pos, item: String },
+    /// Carry the downed colonist `patient` to a bed (C-downed-colonists).
+    Rescue { patient: u32 },
+    /// Bring a meal to the bedded patient `patient`.
+    FeedPatient { patient: u32 },
+    /// Carry corpse `corpse` to `to`: a grave to bury it in, or a dump cell outside the camp (B-corpses).
+    Bury { corpse: u32, to: Pos },
+    /// The graveyard Undertaker's burial of corpse `corpse` on the named-grave spot `to`.
+    Undertake { corpse: u32, to: Pos },
+    /// TS4: carry a body part from `from` to the free freezer cell `to` and set it down there.
+    ChillPart { from: super::part_spoil::PartSource, to: Pos },
+    /// BN1: make a prosthetic or bionic at the fabrication bench `bench`.
+    Fabricate { bench: Pos },
+    // ---- ANIMALS
+    Tame { target: u64 },
+    Train { target: u64 },
+    FeedAnimal { target: u64 },
+    FillTrough { pos: Pos },
+    DropFeed { pos: Pos },
+    Gather { target: u64, product: u8 },
+    Rope { target: u64, pen: u32 },
+    Slaughter { target: u64 },
+    RescueAnimal { target: u64, bed: Pos },
+    Butcher { target: u64, table: Pos },
+}
+
+impl JobKey {
+    pub fn work(&self) -> Work {
+        match self {
+            JobKey::Place { .. } | JobKey::Clear { .. } | JobKey::Prepare { .. } => Work::Build,
+            JobKey::Deliver { .. } | JobKey::Courier { .. } | JobKey::Collect { .. } => Work::Haul,
+            JobKey::Till { .. } | JobKey::Plant { .. } | JobKey::Harvest { .. } => Work::Farm,
+            JobKey::CookLoad { .. } | JobKey::CookUnload { .. } => Work::Cook,
+            JobKey::Chop { .. } | JobKey::Replant { .. } => Work::Lumber,
+            JobKey::Dig { .. } => Work::Mine,
+            JobKey::SmeltLoad { .. } | JobKey::SmeltUnload { .. } | JobKey::Craft { .. } | JobKey::Fabricate { .. } => Work::Smith,
+            JobKey::Defend { .. } | JobKey::Patrol { .. } => Work::Guard,
+            JobKey::Treat { .. } => Work::Doctor,
+            JobKey::Study { .. } => Work::Research,
+            JobKey::Breed { .. } | JobKey::Shear { .. } => Work::Ranch,
+            JobKey::MachineLoad { .. } | JobKey::MachineUnload { .. } => Work::Operate,
+            JobKey::Extinguish { .. } | JobKey::BeatOut { .. } => Work::Firefight,
+            JobKey::Hunt { .. } => Work::Hunt,
+            JobKey::Tidy { .. } | JobKey::Undertake { .. } => Work::Clean,
+            JobKey::Sew { .. } | JobKey::SewOrder { .. } => Work::Tailor,
+            JobKey::Make { .. } => Work::Craft,
+            JobKey::Decorate { .. } => Work::Art,
+            JobKey::Fish { .. } => Work::Fish,
+            JobKey::Sculpt { .. } => Work::Art,
+            JobKey::Furnish { .. } => Work::Build,
+            JobKey::Refuel { .. } | JobKey::Supply { .. } | JobKey::Chill { .. } | JobKey::ChillPart { .. } => Work::Haul,
+            JobKey::Rescue { .. } | JobKey::Bury { .. } => Work::Haul,
+            JobKey::Operate { .. } | JobKey::FeedPatient { .. } => Work::Doctor,
+            JobKey::Tame { .. } | JobKey::Train { .. } | JobKey::FeedAnimal { .. } | JobKey::FillTrough { .. } | JobKey::DropFeed { .. } => Work::Ranch,
+            JobKey::Gather { .. } | JobKey::Rope { .. } | JobKey::Slaughter { .. } | JobKey::RescueAnimal { .. } => Work::Ranch,
+            JobKey::Butcher { .. } => Work::Cook,
+        }
+    }
+}
+
+/// A job on the board.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Job {
+    pub key: JobKey,
+    /// Where the work happens, for distance ranking.
+    pub at: Pos,
+    /// Urgent orders rank first within a priority tier.
+    pub urgent: bool,
+    /// Extra data the planner needs to stage it.
+    pub detail: Detail,
+}
+
+/// What a job needs, beyond its key.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Detail {
+    /// `props`: the block-state properties the builder sets after placing (rotated already).
+    Place { pos: Pos, item: String, block: String, yaw: Option<f32>, stand: Pos, props: Vec<(String, String)> },
+    Clear,
+    /// Set the block at `pos` back the way it stood (a repair order's turned block; no item).
+    Turn { pos: Pos },
+    Deliver { item: String, count: u32, to: Pos },
+    Till,
+    Plant { seed: String },
+    Harvest,
+    CookLoad { raw: String, fuel: String },
+    CookUnload { output: String, count: u32 },
+    Chop { sapling: Option<String> },
+    Replant { sapling: String },
+    /// Dig with `tool`, taking `ticks` at base speed.
+    Dig { tool: ToolKind, ticks: u32 },
+    SmeltLoad { ore: String, fuel: String, blast: bool },
+    SmeltUnload { output: String, count: u32 },
+    Craft { recipe: Recipe },
+    /// Craft `recipe` `times` times from stock and store the output.
+    Prepare { recipe: Recipe, times: u32 },
+    Defend { kind: String, pos: Pos },
+    Patrol,
+    /// Tend a patient's wounds; `medicine` is the stock item used ("" for none).
+    Treat { medicine: String },
+    Study,
+    Breed { food: String, pair: [u64; 2] },
+    Shear,
+    Collect { item: String },
+    MachineLoad { item: String, face: Face, count: u32 },
+    MachineUnload { item: String, face: Face, count: u32 },
+    Hunt { kind: String },
+    /// Litter of this block id, in a place of cleaning rank `rank` (`chores::clean_rank`).
+    Tidy { block: String, rank: u8 },
+    /// Craft `recipe` from stock and set its output at the job's position.
+    Decorate { recipe: Recipe },
+    /// Fish the water at the job's position from `stand`, a shore block beside it.
+    Fish { stand: Pos },
+    /// Carve sculpture order `order` at `table` (RM5).
+    Sculpt { order: u32, table: Pos },
+    /// Place `item` at the job's position for decor order `order` (RM4).
+    Furnish { order: u32, item: String },
+    /// Put one `fuel` item into the fireplace at the job's position (TS1).
+    Refuel { fuel: String },
+    /// Operate for bill `bill` (BP2): the part item to fit (an install) and the medicine item.
+    Operate { bill: u32, item: Option<String>, medicine: String },
+    /// Bring `count` of `item` to the station block at the job's position (TS3).
+    Supply { item: String, count: u32 },
+    /// Move `count` of `item` from the job's position into a freezer (TS3).
+    Chill { item: String, count: u32 },
+    /// Carry a downed colonist to the bed at `to` (C-downed-colonists).
+    Rescue { to: Pos },
+    /// Bring the patient called `name` a meal in bed.
+    FeedPatient { name: String },
+    /// Carry the corpse to `to`: a grave (buried there) or a dump cell (set down) (B-corpses).
+    Bury { to: Pos, grave: bool },
+    /// TS4: carry the part `item` from the job's position to the freezer cell `to`.
+    ChillPart { item: String, to: Pos },
+    /// BN1: one piece of `item` for fabrication order `bill`, at the job's position.
+    Fabricate { bill: u32, item: String },
+    // ---- ANIMALS
+    Tame { kind: String, food: String },
+    Train { kind: String, food: String, trainable: Trainable },
+    FeedAnimal { kind: String, food: String },
+    FillTrough { item: String, count: u32 },
+    DropFeed { item: String, count: u32 },
+    /// `item` is what the product is taken with ("" for an empty hand).
+    Gather { kind: String, item: String, product: u8 },
+    Rope { kind: String, to: Pos },
+    Slaughter { kind: String },
+    RescueAnimal { kind: String, to: Pos },
+    Butcher { kind: String, table: Pos },
+}
+
+/// One thing a colonist does where it stands.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub enum Action {
+    Take { from: Pos, face: Face, item: String, count: u32 },
+    Put { to: Pos, face: Face, item: String, count: u32 },
+    Place {
+        pos: Pos,
+        item: String,
+        /// The blueprint's block when it is not the item's own (a wall torch); empty otherwise.
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        block: String,
+        yaw: Option<f32>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        props: Vec<(String, String)>,
+    },
+    Harvest { pos: Pos },
+    /// Put the turned block at `pos` back the way it stood.
+    Turn { pos: Pos },
+    /// Break a block with a carried tool of this kind (or bare hands).
+    Break { pos: Pos, tool: Option<ToolKind> },
+    UseOn { pos: Pos, item: String },
+    /// Feed one carried fuel item to the fireplace at `pos` (the fireplace ledger is the camp's).
+    Refuel { pos: Pos, item: String },
+    /// Use a carried tool of this kind on a block (a hoe tilling).
+    UseTool { pos: Pos, tool: ToolKind },
+    Eat { item: String },
+    Sleep { bed: Pos },
+    /// Put a carried item in an equipment slot.
+    Equip { slot: Slot, item: String },
+    /// Empty an equipment slot into cargo.
+    Unequip { slot: Slot },
+    /// Pick up a lying item.
+    PickUp { handle: u64 },
+    /// Hit a creature until it's gone or out of reach.
+    Attack { target: u64 },
+    /// Use an item (or held tool) on a creature.
+    Interact { target: u64, item: String },
+    /// Tend the patient's worst wound (RC4): stage `step` of `of`; the first one uses up the carried
+    /// medicine `item` ("" for none), the rest of the visit reuses it.
+    Treat { patient: u32, item: String, step: u8, of: u8 },
+    /// Craft a recipe from cargo.
+    Craft { recipe: Recipe },
+    /// BN1: craft one piece of fabrication order `bill` from cargo.
+    Fabricate { bill: u32, recipe: Recipe },
+    /// Earn research points at a desk (uses a sheet of paper).
+    Study { desk: Pos },
+    /// Stay here (a direct move order) until the order is cleared.
+    Hold,
+    /// Stand here a moment (a patrol post).
+    Watch,
+    /// Put every carried item into the stockpile (stages are filled in when reached).
+    Deposit,
+    /// Cast a line into the water at `water` and take what bites (into cargo).
+    Fish { water: Pos },
+    /// Play here (recreation) until the session ends.
+    Recreate { activity: super::recreation::Activity },
+    /// Operate on colonist `patient` for bill `bill` (BP2).
+    Operate { patient: u32, bill: u32 },
+    /// Put on the garment `garment` (a camp wardrobe id) from cargo (AP1); what it clashes with comes off.
+    Dress { garment: u32 },
+    /// Take the worn garment `garment` off into cargo (the colonist's policy no longer allows it).
+    Undress { garment: u32 },
+    /// Carry the downed colonist `patient` to the bed at `to`: the first run lifts them, the second
+    /// (at the bed) lays them down (C-downed-colonists).
+    Carry { patient: u32, to: Pos },
+    /// Serve the carried meal `item` to the bedded patient `patient`.
+    Feed { patient: u32, item: String },
+    /// Carry corpse `corpse` to `to`: the first run lifts it, the second (there) buries it in the grave or sets it down.
+    Haul { corpse: u32, to: Pos, grave: bool },
+    /// TS4: pick the placed body part at `pos` up into the hand (the block and its ledger row go).
+    TakePart { pos: Pos },
+    /// TS4: set the part in the hand down as a block at `pos`.
+    PlacePart { pos: Pos },
+    /// FIRE-F4: beat the fire on the block at `pos`, one blow after another until it is out.
+    Beat { pos: Pos },
+    /// FIRE-F4: beat the flames off colonist `who`.
+    BeatOut { who: u32 },
+    /// FIRE-F4: throw the carried bucket of water on the fire at `pos`.
+    Splash { pos: Pos },
+    /// FIRE-F4: fill the carried bucket from the water at `water`.
+    FillBucket { water: Pos },
+    // ---- ANIMALS
+    TameAnimal { target: u64, item: String },
+    TrainAnimal { target: u64, item: String, trainable: Trainable },
+    FeedAnimal { target: u64, item: String },
+    /// Put carried feed in the trough, or lay it on the feeding spot, at `pos`.
+    StockFeed { pos: Pos, item: String, count: u32 },
+    GatherProduct { target: u64, item: String, product: u8 },
+    Leash { target: u64 },
+    Unleash { target: u64, pen: u32 },
+    SlaughterAnimal { target: u64 },
+    /// Lift the animal where it lies; carry it to `to`.
+    CarryAnimal { target: u64, to: Pos },
+    /// Set the carried animal down at `to`.
+    LayAnimal { target: u64, to: Pos },
+    ButcherAnimal { target: u64, table: Pos },
+    /// FILTH-FL4: clean one level of the filth at `pos`, one after another until it is gone.
+    Clean { pos: Pos },
+}
+
+/// Walk to `at`, then work there for `dwell` ticks (at base speed), then do `action`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Stage {
+    pub at: Pos,
+    pub action: Action,
+    #[serde(default)]
+    pub dwell: u32,
+}
+
+impl Action {
+    /// Work done standing beside a bench.
+    pub fn at_bench(&self) -> bool {
+        matches!(self, Action::Fabricate { .. } | Action::Craft { .. })
+    }
+}
+
+impl Stage {
+    pub fn new(at: Pos, action: Action) -> Stage {
+        Stage { at, action, dwell: 0 }
+    }
+
+    pub fn timed(at: Pos, action: Action, dwell: u32) -> Stage {
+        Stage { at, action, dwell }
+    }
+}
+
+/// How near a colonist must be to act (squared blocks from its feet to the block centre). Vanilla
+/// player reach is 4.5 from the eyes; this leaves room for the eye offset.
+pub const REACH2: f64 = 3.5 * 3.5;
+/// Melee reach for attacks and interactions with creatures (squared).
+pub const MELEE2: f64 = 2.5 * 2.5;
+
+/// Base ticks to dig a block by its id (vanilla hardness, roughly, with the right tool).
+pub fn dig_ticks(block: &str) -> u32 {
+    let path = super::short(block);
+    if path.contains("obsidian") {
+        200
+    } else if path.contains("deepslate") {
+        45
+    } else if path.ends_with("_ore") {
+        40
+    } else if matches!(path, "dirt" | "grass_block" | "sand" | "gravel" | "clay" | "coarse_dirt" | "rooted_dirt" | "mud" | "snow_block" | "soul_sand" | "soul_soil" | "red_sand" | "podzol" | "mycelium") {
+        12
+    } else {
+        25
+    }
+}
+
+/// The tool a block is dug with.
+pub fn dig_tool(block: &str) -> ToolKind {
+    let path = super::short(block);
+    if matches!(path, "dirt" | "grass_block" | "sand" | "gravel" | "clay" | "coarse_dirt" | "rooted_dirt" | "mud" | "snow_block" | "soul_sand" | "soul_soil" | "red_sand" | "podzol" | "mycelium" | "farmland") {
+        ToolKind::Shovel
+    } else {
+        ToolKind::Pickaxe
+    }
+}

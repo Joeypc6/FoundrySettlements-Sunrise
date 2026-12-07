@@ -1,0 +1,15 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    "##",
+    "##"
+  ],
+  "key": {
+    "#": "minecraft:oak_slab"
+  },
+  "result": {
+    "id": "foundry_settlements:shingles",
+    "count": 4
+  }
+}

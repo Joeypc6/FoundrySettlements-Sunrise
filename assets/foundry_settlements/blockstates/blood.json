@@ -1,0 +1,20 @@
+{
+  "variants": {
+    "": {
+      "sunrise:select": {
+        "property": "foundry_settlements:gore",
+        "cases": [
+          {
+            "when": "on",
+            "apply": {
+              "model": "foundry_settlements:block/blood"
+            }
+          }
+        ],
+        "fallback": {
+          "model": "foundry_settlements:block/blood_clean"
+        }
+      }
+    }
+  }
+}

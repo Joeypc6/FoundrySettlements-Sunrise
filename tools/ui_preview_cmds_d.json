@@ -1,0 +1,4776 @@
+{
+  "font_px": 6.0,
+  "windows": [
+    {
+      "cmds": [
+        {
+          "dst": [
+            20.0,
+            0.0,
+            400.0,
+            244.0
+          ],
+          "op": "sprite",
+          "tex": "builder_paper_wide2"
+        },
+        {
+          "dst": [
+            0.0,
+            10.0,
+            32.0,
+            26.0
+          ],
+          "op": "sprite",
+          "tex": "tab_left_side1"
+        },
+        {
+          "dst": [
+            5.0,
+            13.0,
+            20.0,
+            20.0
+          ],
+          "op": "sprite",
+          "tex": "main"
+        },
+        {
+          "dst": [
+            0.0,
+            38.0,
+            32.0,
+            26.0
+          ],
+          "op": "sprite",
+          "tex": "tab_left_side2"
+        },
+        {
+          "dst": [
+            5.0,
+            41.0,
+            20.0,
+            20.0
+          ],
+          "op": "sprite",
+          "tex": "info"
+        },
+        {
+          "dst": [
+            6.0,
+            66.0,
+            32.0,
+            26.0
+          ],
+          "op": "sprite",
+          "tex": "tab_left_side3"
+        },
+        {
+          "dst": [
+            11.0,
+            69.0,
+            20.0,
+            20.0
+          ],
+          "op": "sprite",
+          "tex": "inventory"
+        },
+        {
+          "dst": [
+            0.0,
+            94.0,
+            32.0,
+            26.0
+          ],
+          "op": "sprite",
+          "tex": "tab_left_side4"
+        },
+        {
+          "dst": [
+            5.0,
+            97.0,
+            20.0,
+            20.0
+          ],
+          "op": "sprite",
+          "tex": "requests"
+        },
+        {
+          "dst": [
+            0.0,
+            122.0,
+            32.0,
+            26.0
+          ],
+          "op": "sprite",
+          "tex": "tab_left_side1"
+        },
+        {
+          "dst": [
+            5.0,
+            125.0,
+            20.0,
+            20.0
+          ],
+          "op": "sprite",
+          "tex": "stats"
+        },
+        {
+          "dst": [
+            0.0,
+            150.0,
+            32.0,
+            26.0
+          ],
+          "op": "sprite",
+          "tex": "tab_left_side2"
+        },
+        {
+          "dst": [
+            5.0,
+            153.0,
+            20.0,
+            20.0
+          ],
+          "op": "sprite",
+          "tex": "happiness"
+        },
+        {
+          "dst": [
+            0.0,
+            178.0,
+            32.0,
+            26.0
+          ],
+          "op": "sprite",
+          "tex": "tab_left_side1"
+        },
+        {
+          "dst": [
+            5.0,
+            181.0,
+            20.0,
+            20.0
+          ],
+          "op": "sprite",
+          "tex": "workers"
+        },
+        {
+          "dst": [
+            44.0,
+            12.0,
+            6.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "builder_sketch_left"
+        },
+        {
+          "dst": [
+            50.0,
+            12.0,
+            346.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "builder_sketch_center"
+        },
+        {
+          "dst": [
+            396.0,
+            12.0,
+            6.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "builder_sketch_right"
+        },
+        {
+          "argb": 4285405979,
+          "at": [
+            175.0,
+            16.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Ironhold - stock"
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            163.0,
+            32.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Kinds: 4, items: 616"
+        },
+        {
+          "at": [
+            48.0,
+            47.0
+          ],
+          "item": "minecraft:cobblestone",
+          "op": "item",
+          "size": 16.0
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            300.0,
+            51.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "512 in stock"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            68.0,
+            51.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Cobblestone"
+        },
+        {
+          "argb": 536870912,
+          "op": "fill",
+          "rect": [
+            46.0,
+            63.0,
+            330.0,
+            1.0
+          ]
+        },
+        {
+          "argb": 201326592,
+          "op": "fill",
+          "rect": [
+            46.0,
+            64.0,
+            330.0,
+            18.0
+          ]
+        },
+        {
+          "at": [
+            48.0,
+            65.0
+          ],
+          "item": "minecraft:oak_log",
+          "op": "item",
+          "size": 16.0
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            306.0,
+            69.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "80 in stock"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            68.0,
+            69.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Oak log"
+        },
+        {
+          "argb": 536870912,
+          "op": "fill",
+          "rect": [
+            46.0,
+            81.0,
+            330.0,
+            1.0
+          ]
+        },
+        {
+          "at": [
+            48.0,
+            83.0
+          ],
+          "item": "minecraft:bread",
+          "op": "item",
+          "size": 16.0
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            306.0,
+            87.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "23 in stock"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            68.0,
+            87.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Bread"
+        },
+        {
+          "argb": 536870912,
+          "op": "fill",
+          "rect": [
+            46.0,
+            99.0,
+            330.0,
+            1.0
+          ]
+        },
+        {
+          "argb": 201326592,
+          "op": "fill",
+          "rect": [
+            46.0,
+            100.0,
+            330.0,
+            18.0
+          ]
+        },
+        {
+          "at": [
+            48.0,
+            101.0
+          ],
+          "item": "foundry_settlements:wooden_arm",
+          "op": "item",
+          "size": 16.0
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            312.0,
+            105.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "1 in stock"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            68.0,
+            105.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Wooden arm"
+        },
+        {
+          "argb": 536870912,
+          "op": "fill",
+          "rect": [
+            46.0,
+            117.0,
+            330.0,
+            1.0
+          ]
+        },
+        {
+          "dst": [
+            44.0,
+            216.0,
+            86.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_medium"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            75.0,
+            219.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Back"
+        },
+        {
+          "dst": [
+            310.0,
+            216.0,
+            86.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_medium"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            338.0,
+            219.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Close"
+        }
+      ],
+      "name": "windows-d-stock",
+      "pointer": [
+        0.0,
+        0.0
+      ],
+      "size": [
+        420.0,
+        244.0
+      ]
+    },
+    {
+      "cmds": [
+        {
+          "dst": [
+            20.0,
+            0.0,
+            400.0,
+            244.0
+          ],
+          "op": "sprite",
+          "tex": "builder_paper_wide2"
+        },
+        {
+          "dst": [
+            0.0,
+            10.0,
+            32.0,
+            26.0
+          ],
+          "op": "sprite",
+          "tex": "tab_left_side1"
+        },
+        {
+          "dst": [
+            5.0,
+            13.0,
+            20.0,
+            20.0
+          ],
+          "op": "sprite",
+          "tex": "main"
+        },
+        {
+          "dst": [
+            6.0,
+            38.0,
+            32.0,
+            26.0
+          ],
+          "op": "sprite",
+          "tex": "tab_left_side2"
+        },
+        {
+          "dst": [
+            11.0,
+            41.0,
+            20.0,
+            20.0
+          ],
+          "op": "sprite",
+          "tex": "info"
+        },
+        {
+          "dst": [
+            0.0,
+            66.0,
+            32.0,
+            26.0
+          ],
+          "op": "sprite",
+          "tex": "tab_left_side3"
+        },
+        {
+          "dst": [
+            5.0,
+            69.0,
+            20.0,
+            20.0
+          ],
+          "op": "sprite",
+          "tex": "inventory"
+        },
+        {
+          "dst": [
+            0.0,
+            94.0,
+            32.0,
+            26.0
+          ],
+          "op": "sprite",
+          "tex": "tab_left_side4"
+        },
+        {
+          "dst": [
+            5.0,
+            97.0,
+            20.0,
+            20.0
+          ],
+          "op": "sprite",
+          "tex": "requests"
+        },
+        {
+          "dst": [
+            0.0,
+            122.0,
+            32.0,
+            26.0
+          ],
+          "op": "sprite",
+          "tex": "tab_left_side1"
+        },
+        {
+          "dst": [
+            5.0,
+            125.0,
+            20.0,
+            20.0
+          ],
+          "op": "sprite",
+          "tex": "stats"
+        },
+        {
+          "dst": [
+            0.0,
+            150.0,
+            32.0,
+            26.0
+          ],
+          "op": "sprite",
+          "tex": "tab_left_side2"
+        },
+        {
+          "dst": [
+            5.0,
+            153.0,
+            20.0,
+            20.0
+          ],
+          "op": "sprite",
+          "tex": "happiness"
+        },
+        {
+          "dst": [
+            0.0,
+            178.0,
+            32.0,
+            26.0
+          ],
+          "op": "sprite",
+          "tex": "tab_left_side1"
+        },
+        {
+          "dst": [
+            5.0,
+            181.0,
+            20.0,
+            20.0
+          ],
+          "op": "sprite",
+          "tex": "workers"
+        },
+        {
+          "dst": [
+            44.0,
+            12.0,
+            6.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "builder_sketch_left"
+        },
+        {
+          "dst": [
+            50.0,
+            12.0,
+            346.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "builder_sketch_center"
+        },
+        {
+          "dst": [
+            396.0,
+            12.0,
+            6.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "builder_sketch_right"
+        },
+        {
+          "argb": 4285405979,
+          "at": [
+            142.0,
+            16.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Ironhold - orders and zones"
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            154.0,
+            32.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Workplaces: 1, zones: 2"
+        },
+        {
+          "dst": [
+            46.0,
+            47.0,
+            169.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_large"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            97.5,
+            50.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Work orders"
+        },
+        {
+          "argb": 4285405979,
+          "at": [
+            46.0,
+            72.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Workplaces"
+        },
+        {
+          "argb": 1073741824,
+          "op": "fill",
+          "rect": [
+            46.0,
+            84.0,
+            330.0,
+            1.0
+          ]
+        },
+        {
+          "at": [
+            48.0,
+            88.0
+          ],
+          "item": "minecraft:wheat",
+          "op": "item",
+          "size": 16.0
+        },
+        {
+          "dst": [
+            316.0,
+            87.0,
+            60.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_small"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            334.0,
+            90.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Open"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            68.0,
+            87.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "#6 Farmer"
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            68.0,
+            97.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Tier 1, 1 of 2 workers"
+        },
+        {
+          "argb": 536870912,
+          "op": "fill",
+          "rect": [
+            46.0,
+            105.0,
+            330.0,
+            1.0
+          ]
+        },
+        {
+          "argb": 4285405979,
+          "at": [
+            46.0,
+            112.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Zones"
+        },
+        {
+          "argb": 1073741824,
+          "op": "fill",
+          "rect": [
+            46.0,
+            124.0,
+            330.0,
+            1.0
+          ]
+        },
+        {
+          "at": [
+            48.0,
+            128.0
+          ],
+          "item": "minecraft:barrel",
+          "op": "item",
+          "size": 16.0
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            68.0,
+            127.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "#7 Stockpile"
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            68.0,
+            137.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "From 4 64 4 to 8 66 8"
+        },
+        {
+          "argb": 536870912,
+          "op": "fill",
+          "rect": [
+            46.0,
+            145.0,
+            330.0,
+            1.0
+          ]
+        },
+        {
+          "argb": 201326592,
+          "op": "fill",
+          "rect": [
+            46.0,
+            146.0,
+            330.0,
+            20.0
+          ]
+        },
+        {
+          "at": [
+            48.0,
+            148.0
+          ],
+          "item": "minecraft:wheat_seeds",
+          "op": "item",
+          "size": 16.0
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            68.0,
+            147.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "#8 Farm"
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            68.0,
+            157.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "From 10 63 10 to 18 63 18"
+        },
+        {
+          "argb": 536870912,
+          "op": "fill",
+          "rect": [
+            46.0,
+            165.0,
+            330.0,
+            1.0
+          ]
+        },
+        {
+          "dst": [
+            44.0,
+            216.0,
+            86.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_medium"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            75.0,
+            219.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Back"
+        },
+        {
+          "dst": [
+            310.0,
+            216.0,
+            86.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_medium"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            338.0,
+            219.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Close"
+        }
+      ],
+      "name": "windows-d-orders",
+      "pointer": [
+        0.0,
+        0.0
+      ],
+      "size": [
+        420.0,
+        244.0
+      ]
+    },
+    {
+      "cmds": [
+        {
+          "dst": [
+            20.0,
+            0.0,
+            400.0,
+            244.0
+          ],
+          "op": "sprite",
+          "tex": "builder_paper_wide2"
+        },
+        {
+          "dst": [
+            0.0,
+            10.0,
+            32.0,
+            26.0
+          ],
+          "op": "sprite",
+          "tex": "tab_left_side1"
+        },
+        {
+          "dst": [
+            5.0,
+            13.0,
+            20.0,
+            20.0
+          ],
+          "op": "sprite",
+          "tex": "main"
+        },
+        {
+          "dst": [
+            0.0,
+            38.0,
+            32.0,
+            26.0
+          ],
+          "op": "sprite",
+          "tex": "tab_left_side2"
+        },
+        {
+          "dst": [
+            5.0,
+            41.0,
+            20.0,
+            20.0
+          ],
+          "op": "sprite",
+          "tex": "info"
+        },
+        {
+          "dst": [
+            0.0,
+            66.0,
+            32.0,
+            26.0
+          ],
+          "op": "sprite",
+          "tex": "tab_left_side3"
+        },
+        {
+          "dst": [
+            5.0,
+            69.0,
+            20.0,
+            20.0
+          ],
+          "op": "sprite",
+          "tex": "inventory"
+        },
+        {
+          "dst": [
+            0.0,
+            94.0,
+            32.0,
+            26.0
+          ],
+          "op": "sprite",
+          "tex": "tab_left_side4"
+        },
+        {
+          "dst": [
+            5.0,
+            97.0,
+            20.0,
+            20.0
+          ],
+          "op": "sprite",
+          "tex": "requests"
+        },
+        {
+          "dst": [
+            0.0,
+            122.0,
+            32.0,
+            26.0
+          ],
+          "op": "sprite",
+          "tex": "tab_left_side1"
+        },
+        {
+          "dst": [
+            5.0,
+            125.0,
+            20.0,
+            20.0
+          ],
+          "op": "sprite",
+          "tex": "stats"
+        },
+        {
+          "dst": [
+            0.0,
+            150.0,
+            32.0,
+            26.0
+          ],
+          "op": "sprite",
+          "tex": "tab_left_side2"
+        },
+        {
+          "dst": [
+            5.0,
+            153.0,
+            20.0,
+            20.0
+          ],
+          "op": "sprite",
+          "tex": "happiness"
+        },
+        {
+          "dst": [
+            0.0,
+            178.0,
+            32.0,
+            26.0
+          ],
+          "op": "sprite",
+          "tex": "tab_left_side1"
+        },
+        {
+          "dst": [
+            5.0,
+            181.0,
+            20.0,
+            20.0
+          ],
+          "op": "sprite",
+          "tex": "workers"
+        },
+        {
+          "dst": [
+            44.0,
+            12.0,
+            6.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "builder_sketch_left"
+        },
+        {
+          "dst": [
+            50.0,
+            12.0,
+            346.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "builder_sketch_center"
+        },
+        {
+          "dst": [
+            396.0,
+            12.0,
+            6.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "builder_sketch_right"
+        },
+        {
+          "argb": 4285405979,
+          "at": [
+            175.0,
+            16.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Ironhold - trade"
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            148.0,
+            32.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Oswin the Trader - Slaver"
+        },
+        {
+          "at": [
+            48.0,
+            48.0
+          ],
+          "item": "minecraft:emerald",
+          "op": "item",
+          "size": 16.0
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            68.0,
+            47.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Treasury: 64 emeralds"
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            68.0,
+            57.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Emeralds in the stockpile pay for trade"
+        },
+        {
+          "argb": 536870912,
+          "op": "fill",
+          "rect": [
+            46.0,
+            65.0,
+            330.0,
+            1.0
+          ]
+        },
+        {
+          "argb": 201326592,
+          "op": "fill",
+          "rect": [
+            46.0,
+            66.0,
+            330.0,
+            20.0
+          ]
+        },
+        {
+          "at": [
+            48.0,
+            68.0
+          ],
+          "item": "minecraft:villager_spawn_egg",
+          "op": "item",
+          "size": 16.0
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            68.0,
+            67.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Oswin the Trader"
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            68.0,
+            77.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Slaver - Carries 120 emeralds"
+        },
+        {
+          "argb": 536870912,
+          "op": "fill",
+          "rect": [
+            46.0,
+            85.0,
+            330.0,
+            1.0
+          ]
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            48.0,
+            92.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Dunmore talks for you (level 1)"
+        },
+        {
+          "argb": 201326592,
+          "op": "fill",
+          "rect": [
+            46.0,
+            106.0,
+            330.0,
+            20.0
+          ]
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            48.0,
+            112.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "You sell at 60% of the value and buy at 140%"
+        },
+        {
+          "argb": 4285405979,
+          "at": [
+            46.0,
+            132.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "For sale"
+        },
+        {
+          "argb": 1073741824,
+          "op": "fill",
+          "rect": [
+            46.0,
+            144.0,
+            330.0,
+            1.0
+          ]
+        },
+        {
+          "argb": 201326592,
+          "op": "fill",
+          "rect": [
+            46.0,
+            146.0,
+            330.0,
+            20.0
+          ]
+        },
+        {
+          "at": [
+            48.0,
+            148.0
+          ],
+          "item": "minecraft:iron_sword",
+          "op": "item",
+          "size": 16.0
+        },
+        {
+          "dst": [
+            316.0,
+            147.0,
+            60.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_small"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            337.0,
+            150.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Buy"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            244.0,
+            152.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "2 lots left"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            68.0,
+            147.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Iron sword"
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            68.0,
+            157.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Buy 1 for 7 emeralds"
+        },
+        {
+          "argb": 536870912,
+          "op": "fill",
+          "rect": [
+            46.0,
+            165.0,
+            330.0,
+            1.0
+          ]
+        },
+        {
+          "at": [
+            48.0,
+            168.0
+          ],
+          "item": "minecraft:arrow",
+          "op": "item",
+          "size": 16.0
+        },
+        {
+          "dst": [
+            316.0,
+            167.0,
+            60.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_small_disabled"
+        },
+        {
+          "argb": 4279241734,
+          "at": [
+            337.0,
+            170.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Buy"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            244.0,
+            172.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "0 lots left"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            68.0,
+            167.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Arrow"
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            68.0,
+            177.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Buy 16 for 5 emeralds"
+        },
+        {
+          "argb": 536870912,
+          "op": "fill",
+          "rect": [
+            46.0,
+            185.0,
+            330.0,
+            1.0
+          ]
+        },
+        {
+          "dst": [
+            44.0,
+            216.0,
+            86.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_medium"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            75.0,
+            219.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Back"
+        },
+        {
+          "dst": [
+            310.0,
+            216.0,
+            86.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_medium"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            338.0,
+            219.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Close"
+        },
+        {
+          "dst": [
+            380.0,
+            46.0,
+            14.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_mini_disabled"
+        },
+        {
+          "argb": 4287267954,
+          "op": "fill",
+          "rect": [
+            386.5,
+            50.5,
+            1.0,
+            2.0
+          ]
+        },
+        {
+          "argb": 4287267954,
+          "op": "fill",
+          "rect": [
+            385.5,
+            52.5,
+            3.0,
+            2.0
+          ]
+        },
+        {
+          "argb": 4287267954,
+          "op": "fill",
+          "rect": [
+            384.5,
+            54.5,
+            5.0,
+            2.0
+          ]
+        },
+        {
+          "dst": [
+            380.0,
+            183.0,
+            14.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_mini"
+        },
+        {
+          "argb": 4279964681,
+          "op": "fill",
+          "rect": [
+            384.5,
+            187.5,
+            5.0,
+            2.0
+          ]
+        },
+        {
+          "argb": 4279964681,
+          "op": "fill",
+          "rect": [
+            385.5,
+            189.5,
+            3.0,
+            2.0
+          ]
+        },
+        {
+          "argb": 4279964681,
+          "op": "fill",
+          "rect": [
+            386.5,
+            191.5,
+            1.0,
+            2.0
+          ]
+        },
+        {
+          "argb": 1073741824,
+          "op": "fill",
+          "rect": [
+            384.0,
+            63.0,
+            6.0,
+            118.0
+          ]
+        },
+        {
+          "argb": 4285405979,
+          "op": "fill",
+          "rect": [
+            384.0,
+            63.0,
+            6.0,
+            55.06666564941406
+          ]
+        }
+      ],
+      "name": "windows-d-trade",
+      "pointer": [
+        0.0,
+        0.0
+      ],
+      "size": [
+        420.0,
+        244.0
+      ]
+    },
+    {
+      "cmds": [
+        {
+          "dst": [
+            20.0,
+            0.0,
+            400.0,
+            244.0
+          ],
+          "op": "sprite",
+          "tex": "builder_paper_wide2"
+        },
+        {
+          "dst": [
+            0.0,
+            10.0,
+            32.0,
+            26.0
+          ],
+          "op": "sprite",
+          "tex": "tab_left_side1"
+        },
+        {
+          "dst": [
+            5.0,
+            13.0,
+            20.0,
+            20.0
+          ],
+          "op": "sprite",
+          "tex": "main"
+        },
+        {
+          "dst": [
+            0.0,
+            38.0,
+            32.0,
+            26.0
+          ],
+          "op": "sprite",
+          "tex": "tab_left_side2"
+        },
+        {
+          "dst": [
+            5.0,
+            41.0,
+            20.0,
+            20.0
+          ],
+          "op": "sprite",
+          "tex": "info"
+        },
+        {
+          "dst": [
+            0.0,
+            66.0,
+            32.0,
+            26.0
+          ],
+          "op": "sprite",
+          "tex": "tab_left_side3"
+        },
+        {
+          "dst": [
+            5.0,
+            69.0,
+            20.0,
+            20.0
+          ],
+          "op": "sprite",
+          "tex": "inventory"
+        },
+        {
+          "dst": [
+            0.0,
+            94.0,
+            32.0,
+            26.0
+          ],
+          "op": "sprite",
+          "tex": "tab_left_side4"
+        },
+        {
+          "dst": [
+            5.0,
+            97.0,
+            20.0,
+            20.0
+          ],
+          "op": "sprite",
+          "tex": "requests"
+        },
+        {
+          "dst": [
+            0.0,
+            122.0,
+            32.0,
+            26.0
+          ],
+          "op": "sprite",
+          "tex": "tab_left_side1"
+        },
+        {
+          "dst": [
+            5.0,
+            125.0,
+            20.0,
+            20.0
+          ],
+          "op": "sprite",
+          "tex": "stats"
+        },
+        {
+          "dst": [
+            0.0,
+            150.0,
+            32.0,
+            26.0
+          ],
+          "op": "sprite",
+          "tex": "tab_left_side2"
+        },
+        {
+          "dst": [
+            5.0,
+            153.0,
+            20.0,
+            20.0
+          ],
+          "op": "sprite",
+          "tex": "happiness"
+        },
+        {
+          "dst": [
+            0.0,
+            178.0,
+            32.0,
+            26.0
+          ],
+          "op": "sprite",
+          "tex": "tab_left_side1"
+        },
+        {
+          "dst": [
+            5.0,
+            181.0,
+            20.0,
+            20.0
+          ],
+          "op": "sprite",
+          "tex": "workers"
+        },
+        {
+          "dst": [
+            44.0,
+            12.0,
+            6.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "builder_sketch_left"
+        },
+        {
+          "dst": [
+            50.0,
+            12.0,
+            346.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "builder_sketch_center"
+        },
+        {
+          "dst": [
+            396.0,
+            12.0,
+            6.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "builder_sketch_right"
+        },
+        {
+          "argb": 4285405979,
+          "at": [
+            175.0,
+            16.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Ironhold - trade"
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            148.0,
+            32.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Oswin the Trader - Slaver"
+        },
+        {
+          "argb": 4285405979,
+          "at": [
+            46.0,
+            52.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Captives"
+        },
+        {
+          "argb": 1073741824,
+          "op": "fill",
+          "rect": [
+            46.0,
+            64.0,
+            330.0,
+            1.0
+          ]
+        },
+        {
+          "argb": 201326592,
+          "op": "fill",
+          "rect": [
+            46.0,
+            66.0,
+            330.0,
+            20.0
+          ]
+        },
+        {
+          "at": [
+            48.0,
+            68.0
+          ],
+          "item": "minecraft:iron_bars",
+          "op": "item",
+          "size": 16.0
+        },
+        {
+          "dst": [
+            316.0,
+            67.0,
+            60.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_small"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            337.0,
+            70.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Buy"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            68.0,
+            67.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Wren of the Marsh"
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            68.0,
+            77.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "A Captive captive: 27 emeralds, goes..."
+        },
+        {
+          "argb": 536870912,
+          "op": "fill",
+          "rect": [
+            46.0,
+            85.0,
+            330.0,
+            1.0
+          ]
+        },
+        {
+          "argb": 4285405979,
+          "at": [
+            46.0,
+            92.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Looking for work"
+        },
+        {
+          "argb": 1073741824,
+          "op": "fill",
+          "rect": [
+            46.0,
+            104.0,
+            330.0,
+            1.0
+          ]
+        },
+        {
+          "argb": 201326592,
+          "op": "fill",
+          "rect": [
+            46.0,
+            106.0,
+            330.0,
+            20.0
+          ]
+        },
+        {
+          "at": [
+            48.0,
+            108.0
+          ],
+          "item": "minecraft:name_tag",
+          "op": "item",
+          "size": 16.0
+        },
+        {
+          "dst": [
+            316.0,
+            107.0,
+            60.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_small"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            334.0,
+            110.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Hire"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            68.0,
+            107.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Hartley"
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            68.0,
+            117.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Level 4 Miner - Fee: 18 emeralds"
+        },
+        {
+          "argb": 536870912,
+          "op": "fill",
+          "rect": [
+            46.0,
+            125.0,
+            330.0,
+            1.0
+          ]
+        },
+        {
+          "argb": 4285405979,
+          "at": [
+            46.0,
+            132.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Sell from the stockpile"
+        },
+        {
+          "argb": 1073741824,
+          "op": "fill",
+          "rect": [
+            46.0,
+            144.0,
+            330.0,
+            1.0
+          ]
+        },
+        {
+          "argb": 201326592,
+          "op": "fill",
+          "rect": [
+            46.0,
+            146.0,
+            330.0,
+            20.0
+          ]
+        },
+        {
+          "at": [
+            48.0,
+            148.0
+          ],
+          "item": "minecraft:iron_ingot",
+          "op": "item",
+          "size": 16.0
+        },
+        {
+          "dst": [
+            316.0,
+            147.0,
+            60.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_small"
+        },
+        {
+          "argb": 822083583,
+          "op": "fill",
+          "rect": [
+            316.0,
+            147.0,
+            60.0,
+            17.0
+          ]
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            334.0,
+            150.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Sell"
+        },
+        {
+          "dst": [
+            274.0,
+            147.0,
+            40.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_quite_small"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            285.0,
+            150.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "All"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            250.0,
+            152.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "x40"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            68.0,
+            147.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Iron ingot"
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            68.0,
+            157.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Sell 2 for 1 emeralds"
+        },
+        {
+          "argb": 536870912,
+          "op": "fill",
+          "rect": [
+            46.0,
+            165.0,
+            330.0,
+            1.0
+          ]
+        },
+        {
+          "at": [
+            48.0,
+            168.0
+          ],
+          "item": "minecraft:wheat",
+          "op": "item",
+          "size": 16.0
+        },
+        {
+          "dst": [
+            316.0,
+            167.0,
+            60.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_small"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            334.0,
+            170.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Sell"
+        },
+        {
+          "dst": [
+            274.0,
+            167.0,
+            40.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_quite_small"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            285.0,
+            170.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "All"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            244.0,
+            172.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "x120"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            68.0,
+            167.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Wheat"
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            68.0,
+            177.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Sell 9 for 1 emeralds"
+        },
+        {
+          "argb": 536870912,
+          "op": "fill",
+          "rect": [
+            46.0,
+            185.0,
+            330.0,
+            1.0
+          ]
+        },
+        {
+          "dst": [
+            44.0,
+            216.0,
+            86.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_medium"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            75.0,
+            219.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Back"
+        },
+        {
+          "dst": [
+            310.0,
+            216.0,
+            86.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_medium"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            338.0,
+            219.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Close"
+        },
+        {
+          "dst": [
+            380.0,
+            46.0,
+            14.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_mini"
+        },
+        {
+          "argb": 4279964681,
+          "op": "fill",
+          "rect": [
+            386.5,
+            50.5,
+            1.0,
+            2.0
+          ]
+        },
+        {
+          "argb": 4279964681,
+          "op": "fill",
+          "rect": [
+            385.5,
+            52.5,
+            3.0,
+            2.0
+          ]
+        },
+        {
+          "argb": 4279964681,
+          "op": "fill",
+          "rect": [
+            384.5,
+            54.5,
+            5.0,
+            2.0
+          ]
+        },
+        {
+          "dst": [
+            380.0,
+            183.0,
+            14.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_mini_disabled"
+        },
+        {
+          "argb": 4287267954,
+          "op": "fill",
+          "rect": [
+            384.5,
+            187.5,
+            5.0,
+            2.0
+          ]
+        },
+        {
+          "argb": 4287267954,
+          "op": "fill",
+          "rect": [
+            385.5,
+            189.5,
+            3.0,
+            2.0
+          ]
+        },
+        {
+          "argb": 4287267954,
+          "op": "fill",
+          "rect": [
+            386.5,
+            191.5,
+            1.0,
+            2.0
+          ]
+        },
+        {
+          "argb": 1073741824,
+          "op": "fill",
+          "rect": [
+            384.0,
+            63.0,
+            6.0,
+            118.0
+          ]
+        },
+        {
+          "argb": 4285405979,
+          "op": "fill",
+          "rect": [
+            384.0,
+            125.93333435058594,
+            6.0,
+            55.06666564941406
+          ]
+        },
+        {
+          "lines": [
+            "Right-click: sell all 40 for 36"
+          ],
+          "op": "tooltip"
+        }
+      ],
+      "name": "windows-d-trade-sell",
+      "pointer": [
+        320.0,
+        160.0
+      ],
+      "size": [
+        420.0,
+        244.0
+      ]
+    },
+    {
+      "cmds": [
+        {
+          "dst": [
+            20.0,
+            0.0,
+            400.0,
+            244.0
+          ],
+          "op": "sprite",
+          "tex": "builder_paper_wide2"
+        },
+        {
+          "dst": [
+            0.0,
+            10.0,
+            32.0,
+            26.0
+          ],
+          "op": "sprite",
+          "tex": "tab_left_side1"
+        },
+        {
+          "dst": [
+            5.0,
+            13.0,
+            20.0,
+            20.0
+          ],
+          "op": "sprite",
+          "tex": "main"
+        },
+        {
+          "dst": [
+            0.0,
+            38.0,
+            32.0,
+            26.0
+          ],
+          "op": "sprite",
+          "tex": "tab_left_side2"
+        },
+        {
+          "dst": [
+            5.0,
+            41.0,
+            20.0,
+            20.0
+          ],
+          "op": "sprite",
+          "tex": "info"
+        },
+        {
+          "dst": [
+            0.0,
+            66.0,
+            32.0,
+            26.0
+          ],
+          "op": "sprite",
+          "tex": "tab_left_side3"
+        },
+        {
+          "dst": [
+            5.0,
+            69.0,
+            20.0,
+            20.0
+          ],
+          "op": "sprite",
+          "tex": "inventory"
+        },
+        {
+          "dst": [
+            0.0,
+            94.0,
+            32.0,
+            26.0
+          ],
+          "op": "sprite",
+          "tex": "tab_left_side4"
+        },
+        {
+          "dst": [
+            5.0,
+            97.0,
+            20.0,
+            20.0
+          ],
+          "op": "sprite",
+          "tex": "requests"
+        },
+        {
+          "dst": [
+            0.0,
+            122.0,
+            32.0,
+            26.0
+          ],
+          "op": "sprite",
+          "tex": "tab_left_side1"
+        },
+        {
+          "dst": [
+            5.0,
+            125.0,
+            20.0,
+            20.0
+          ],
+          "op": "sprite",
+          "tex": "stats"
+        },
+        {
+          "dst": [
+            0.0,
+            150.0,
+            32.0,
+            26.0
+          ],
+          "op": "sprite",
+          "tex": "tab_left_side2"
+        },
+        {
+          "dst": [
+            5.0,
+            153.0,
+            20.0,
+            20.0
+          ],
+          "op": "sprite",
+          "tex": "happiness"
+        },
+        {
+          "dst": [
+            0.0,
+            178.0,
+            32.0,
+            26.0
+          ],
+          "op": "sprite",
+          "tex": "tab_left_side1"
+        },
+        {
+          "dst": [
+            5.0,
+            181.0,
+            20.0,
+            20.0
+          ],
+          "op": "sprite",
+          "tex": "workers"
+        },
+        {
+          "dst": [
+            44.0,
+            12.0,
+            6.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "builder_sketch_left"
+        },
+        {
+          "dst": [
+            50.0,
+            12.0,
+            346.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "builder_sketch_center"
+        },
+        {
+          "dst": [
+            396.0,
+            12.0,
+            6.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "builder_sketch_right"
+        },
+        {
+          "argb": 4285405979,
+          "at": [
+            175.0,
+            16.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Ironhold - trade"
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            148.0,
+            32.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Oswin the Trader - Slaver"
+        },
+        {
+          "argb": 201326592,
+          "op": "fill",
+          "rect": [
+            46.0,
+            46.0,
+            330.0,
+            20.0
+          ]
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            48.0,
+            52.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "You sell at 60% of the value and buy at 140%"
+        },
+        {
+          "argb": 4285405979,
+          "at": [
+            46.0,
+            72.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "For sale"
+        },
+        {
+          "argb": 1073741824,
+          "op": "fill",
+          "rect": [
+            46.0,
+            84.0,
+            330.0,
+            1.0
+          ]
+        },
+        {
+          "argb": 201326592,
+          "op": "fill",
+          "rect": [
+            46.0,
+            86.0,
+            330.0,
+            20.0
+          ]
+        },
+        {
+          "at": [
+            48.0,
+            88.0
+          ],
+          "item": "minecraft:iron_sword",
+          "op": "item",
+          "size": 16.0
+        },
+        {
+          "dst": [
+            316.0,
+            87.0,
+            60.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_small_disabled"
+        },
+        {
+          "argb": 4279241734,
+          "at": [
+            337.0,
+            90.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Buy"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            244.0,
+            92.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "2 lots left"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            68.0,
+            87.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Iron sword"
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            68.0,
+            97.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Buy 1 for 7 emeralds"
+        },
+        {
+          "argb": 536870912,
+          "op": "fill",
+          "rect": [
+            46.0,
+            105.0,
+            330.0,
+            1.0
+          ]
+        },
+        {
+          "at": [
+            48.0,
+            108.0
+          ],
+          "item": "minecraft:arrow",
+          "op": "item",
+          "size": 16.0
+        },
+        {
+          "dst": [
+            316.0,
+            107.0,
+            60.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_small_disabled"
+        },
+        {
+          "argb": 4279241734,
+          "at": [
+            337.0,
+            110.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Buy"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            244.0,
+            112.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "0 lots left"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            68.0,
+            107.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Arrow"
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            68.0,
+            117.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Buy 16 for 5 emeralds"
+        },
+        {
+          "argb": 536870912,
+          "op": "fill",
+          "rect": [
+            46.0,
+            125.0,
+            330.0,
+            1.0
+          ]
+        },
+        {
+          "argb": 201326592,
+          "op": "fill",
+          "rect": [
+            46.0,
+            126.0,
+            330.0,
+            20.0
+          ]
+        },
+        {
+          "at": [
+            48.0,
+            128.0
+          ],
+          "item": "minecraft:bread",
+          "op": "item",
+          "size": 16.0
+        },
+        {
+          "dst": [
+            316.0,
+            127.0,
+            60.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_small_disabled"
+        },
+        {
+          "argb": 4279241734,
+          "at": [
+            337.0,
+            130.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Buy"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            244.0,
+            132.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "3 lots left"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            68.0,
+            127.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Bread"
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            68.0,
+            137.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Buy 8 for 6 emeralds"
+        },
+        {
+          "argb": 536870912,
+          "op": "fill",
+          "rect": [
+            46.0,
+            145.0,
+            330.0,
+            1.0
+          ]
+        },
+        {
+          "argb": 4285405979,
+          "at": [
+            46.0,
+            152.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Captives"
+        },
+        {
+          "argb": 1073741824,
+          "op": "fill",
+          "rect": [
+            46.0,
+            164.0,
+            330.0,
+            1.0
+          ]
+        },
+        {
+          "argb": 201326592,
+          "op": "fill",
+          "rect": [
+            46.0,
+            166.0,
+            330.0,
+            20.0
+          ]
+        },
+        {
+          "at": [
+            48.0,
+            168.0
+          ],
+          "item": "minecraft:iron_bars",
+          "op": "item",
+          "size": 16.0
+        },
+        {
+          "dst": [
+            316.0,
+            167.0,
+            60.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_small_disabled"
+        },
+        {
+          "argb": 4279241734,
+          "at": [
+            337.0,
+            170.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Buy"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            68.0,
+            167.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Wren of the Marsh"
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            68.0,
+            177.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "A Captive captive: 27 emeralds, goes..."
+        },
+        {
+          "argb": 536870912,
+          "op": "fill",
+          "rect": [
+            46.0,
+            185.0,
+            330.0,
+            1.0
+          ]
+        },
+        {
+          "dst": [
+            44.0,
+            216.0,
+            86.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_medium"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            75.0,
+            219.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Back"
+        },
+        {
+          "dst": [
+            310.0,
+            216.0,
+            86.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_medium"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            338.0,
+            219.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Close"
+        },
+        {
+          "dst": [
+            380.0,
+            46.0,
+            14.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_mini"
+        },
+        {
+          "argb": 4279964681,
+          "op": "fill",
+          "rect": [
+            386.5,
+            50.5,
+            1.0,
+            2.0
+          ]
+        },
+        {
+          "argb": 4279964681,
+          "op": "fill",
+          "rect": [
+            385.5,
+            52.5,
+            3.0,
+            2.0
+          ]
+        },
+        {
+          "argb": 4279964681,
+          "op": "fill",
+          "rect": [
+            384.5,
+            54.5,
+            5.0,
+            2.0
+          ]
+        },
+        {
+          "dst": [
+            380.0,
+            183.0,
+            14.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_mini"
+        },
+        {
+          "argb": 4279964681,
+          "op": "fill",
+          "rect": [
+            384.5,
+            187.5,
+            5.0,
+            2.0
+          ]
+        },
+        {
+          "argb": 4279964681,
+          "op": "fill",
+          "rect": [
+            385.5,
+            189.5,
+            3.0,
+            2.0
+          ]
+        },
+        {
+          "argb": 4279964681,
+          "op": "fill",
+          "rect": [
+            386.5,
+            191.5,
+            1.0,
+            2.0
+          ]
+        },
+        {
+          "argb": 1073741824,
+          "op": "fill",
+          "rect": [
+            384.0,
+            63.0,
+            6.0,
+            118.0
+          ]
+        },
+        {
+          "argb": 4285405979,
+          "op": "fill",
+          "rect": [
+            384.0,
+            86.5999984741211,
+            6.0,
+            55.06666564941406
+          ]
+        }
+      ],
+      "name": "windows-d-trade-friend",
+      "pointer": [
+        0.0,
+        0.0
+      ],
+      "size": [
+        420.0,
+        244.0
+      ]
+    },
+    {
+      "cmds": [
+        {
+          "dst": [
+            20.0,
+            0.0,
+            400.0,
+            244.0
+          ],
+          "op": "sprite",
+          "tex": "builder_paper_wide2"
+        },
+        {
+          "dst": [
+            0.0,
+            10.0,
+            32.0,
+            26.0
+          ],
+          "op": "sprite",
+          "tex": "tab_left_side1"
+        },
+        {
+          "dst": [
+            5.0,
+            13.0,
+            20.0,
+            20.0
+          ],
+          "op": "sprite",
+          "tex": "main"
+        },
+        {
+          "dst": [
+            0.0,
+            38.0,
+            32.0,
+            26.0
+          ],
+          "op": "sprite",
+          "tex": "tab_left_side2"
+        },
+        {
+          "dst": [
+            5.0,
+            41.0,
+            20.0,
+            20.0
+          ],
+          "op": "sprite",
+          "tex": "info"
+        },
+        {
+          "dst": [
+            0.0,
+            66.0,
+            32.0,
+            26.0
+          ],
+          "op": "sprite",
+          "tex": "tab_left_side3"
+        },
+        {
+          "dst": [
+            5.0,
+            69.0,
+            20.0,
+            20.0
+          ],
+          "op": "sprite",
+          "tex": "inventory"
+        },
+        {
+          "dst": [
+            0.0,
+            94.0,
+            32.0,
+            26.0
+          ],
+          "op": "sprite",
+          "tex": "tab_left_side4"
+        },
+        {
+          "dst": [
+            5.0,
+            97.0,
+            20.0,
+            20.0
+          ],
+          "op": "sprite",
+          "tex": "requests"
+        },
+        {
+          "dst": [
+            0.0,
+            122.0,
+            32.0,
+            26.0
+          ],
+          "op": "sprite",
+          "tex": "tab_left_side1"
+        },
+        {
+          "dst": [
+            5.0,
+            125.0,
+            20.0,
+            20.0
+          ],
+          "op": "sprite",
+          "tex": "stats"
+        },
+        {
+          "dst": [
+            0.0,
+            150.0,
+            32.0,
+            26.0
+          ],
+          "op": "sprite",
+          "tex": "tab_left_side2"
+        },
+        {
+          "dst": [
+            5.0,
+            153.0,
+            20.0,
+            20.0
+          ],
+          "op": "sprite",
+          "tex": "happiness"
+        },
+        {
+          "dst": [
+            0.0,
+            178.0,
+            32.0,
+            26.0
+          ],
+          "op": "sprite",
+          "tex": "tab_left_side1"
+        },
+        {
+          "dst": [
+            5.0,
+            181.0,
+            20.0,
+            20.0
+          ],
+          "op": "sprite",
+          "tex": "workers"
+        },
+        {
+          "dst": [
+            44.0,
+            12.0,
+            6.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "builder_sketch_left"
+        },
+        {
+          "dst": [
+            50.0,
+            12.0,
+            346.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "builder_sketch_center"
+        },
+        {
+          "dst": [
+            396.0,
+            12.0,
+            6.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "builder_sketch_right"
+        },
+        {
+          "argb": 4285405979,
+          "at": [
+            154.0,
+            16.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Alda Brook - operations"
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            154.0,
+            32.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Operations ordered: 1/5"
+        },
+        {
+          "argb": 4285405979,
+          "at": [
+            46.0,
+            52.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Ordered operations"
+        },
+        {
+          "argb": 1073741824,
+          "op": "fill",
+          "rect": [
+            46.0,
+            64.0,
+            330.0,
+            1.0
+          ]
+        },
+        {
+          "argb": 201326592,
+          "op": "fill",
+          "rect": [
+            46.0,
+            66.0,
+            330.0,
+            20.0
+          ]
+        },
+        {
+          "at": [
+            48.0,
+            68.0
+          ],
+          "item": "minecraft:shears",
+          "op": "item",
+          "size": 16.0
+        },
+        {
+          "dst": [
+            316.0,
+            67.0,
+            60.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_small"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            328.0,
+            70.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Cancel"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            68.0,
+            67.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Remove Left eye"
+        },
+        {
+          "argb": 4288355356,
+          "at": [
+            68.0,
+            77.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Missing part: wooden arm - Success: 7%"
+        },
+        {
+          "argb": 536870912,
+          "op": "fill",
+          "rect": [
+            46.0,
+            85.0,
+            330.0,
+            1.0
+          ]
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            48.0,
+            92.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "The doctor operates when the patient lies in a bed"
+        },
+        {
+          "argb": 4285405979,
+          "at": [
+            46.0,
+            112.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Body parts"
+        },
+        {
+          "argb": 1073741824,
+          "op": "fill",
+          "rect": [
+            46.0,
+            124.0,
+            330.0,
+            1.0
+          ]
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            48.0,
+            132.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Head"
+        },
+        {
+          "argb": 4282068762,
+          "op": "fill",
+          "rect": [
+            172.0,
+            132.0,
+            50.0,
+            7.0
+          ]
+        },
+        {
+          "argb": 4293516734,
+          "op": "fill",
+          "rect": [
+            173.0,
+            133.0,
+            48.0,
+            5.0
+          ]
+        },
+        {
+          "argb": 4281232174,
+          "op": "fill",
+          "rect": [
+            173.0,
+            133.0,
+            48.0,
+            5.0
+          ]
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            226.0,
+            132.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "100%"
+        },
+        {
+          "argb": 201326592,
+          "op": "fill",
+          "rect": [
+            46.0,
+            146.0,
+            330.0,
+            20.0
+          ]
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            57.0,
+            152.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Brain"
+        },
+        {
+          "argb": 4282068762,
+          "op": "fill",
+          "rect": [
+            172.0,
+            152.0,
+            50.0,
+            7.0
+          ]
+        },
+        {
+          "argb": 4293516734,
+          "op": "fill",
+          "rect": [
+            173.0,
+            153.0,
+            48.0,
+            5.0
+          ]
+        },
+        {
+          "argb": 4281232174,
+          "op": "fill",
+          "rect": [
+            173.0,
+            153.0,
+            48.0,
+            5.0
+          ]
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            226.0,
+            152.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "100%"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            57.0,
+            172.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Left eye"
+        },
+        {
+          "argb": 4282068762,
+          "op": "fill",
+          "rect": [
+            172.0,
+            172.0,
+            50.0,
+            7.0
+          ]
+        },
+        {
+          "argb": 4293516734,
+          "op": "fill",
+          "rect": [
+            173.0,
+            173.0,
+            48.0,
+            5.0
+          ]
+        },
+        {
+          "argb": 4281232174,
+          "op": "fill",
+          "rect": [
+            173.0,
+            173.0,
+            48.0,
+            5.0
+          ]
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            226.0,
+            172.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "100%"
+        },
+        {
+          "dst": [
+            44.0,
+            216.0,
+            86.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_medium"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            75.0,
+            219.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Back"
+        },
+        {
+          "dst": [
+            310.0,
+            216.0,
+            86.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_medium"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            338.0,
+            219.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Close"
+        },
+        {
+          "dst": [
+            380.0,
+            46.0,
+            14.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_mini_disabled"
+        },
+        {
+          "argb": 4287267954,
+          "op": "fill",
+          "rect": [
+            386.5,
+            50.5,
+            1.0,
+            2.0
+          ]
+        },
+        {
+          "argb": 4287267954,
+          "op": "fill",
+          "rect": [
+            385.5,
+            52.5,
+            3.0,
+            2.0
+          ]
+        },
+        {
+          "argb": 4287267954,
+          "op": "fill",
+          "rect": [
+            384.5,
+            54.5,
+            5.0,
+            2.0
+          ]
+        },
+        {
+          "dst": [
+            380.0,
+            183.0,
+            14.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_mini"
+        },
+        {
+          "argb": 4279964681,
+          "op": "fill",
+          "rect": [
+            384.5,
+            187.5,
+            5.0,
+            2.0
+          ]
+        },
+        {
+          "argb": 4279964681,
+          "op": "fill",
+          "rect": [
+            385.5,
+            189.5,
+            3.0,
+            2.0
+          ]
+        },
+        {
+          "argb": 4279964681,
+          "op": "fill",
+          "rect": [
+            386.5,
+            191.5,
+            1.0,
+            2.0
+          ]
+        },
+        {
+          "argb": 1073741824,
+          "op": "fill",
+          "rect": [
+            384.0,
+            63.0,
+            6.0,
+            118.0
+          ]
+        },
+        {
+          "argb": 4285405979,
+          "op": "fill",
+          "rect": [
+            384.0,
+            63.0,
+            6.0,
+            16.85714340209961
+          ]
+        }
+      ],
+      "name": "windows-d-operations",
+      "pointer": [
+        0.0,
+        0.0
+      ],
+      "size": [
+        420.0,
+        244.0
+      ]
+    },
+    {
+      "cmds": [
+        {
+          "dst": [
+            20.0,
+            0.0,
+            400.0,
+            244.0
+          ],
+          "op": "sprite",
+          "tex": "builder_paper_wide2"
+        },
+        {
+          "dst": [
+            0.0,
+            10.0,
+            32.0,
+            26.0
+          ],
+          "op": "sprite",
+          "tex": "tab_left_side1"
+        },
+        {
+          "dst": [
+            5.0,
+            13.0,
+            20.0,
+            20.0
+          ],
+          "op": "sprite",
+          "tex": "main"
+        },
+        {
+          "dst": [
+            0.0,
+            38.0,
+            32.0,
+            26.0
+          ],
+          "op": "sprite",
+          "tex": "tab_left_side2"
+        },
+        {
+          "dst": [
+            5.0,
+            41.0,
+            20.0,
+            20.0
+          ],
+          "op": "sprite",
+          "tex": "info"
+        },
+        {
+          "dst": [
+            0.0,
+            66.0,
+            32.0,
+            26.0
+          ],
+          "op": "sprite",
+          "tex": "tab_left_side3"
+        },
+        {
+          "dst": [
+            5.0,
+            69.0,
+            20.0,
+            20.0
+          ],
+          "op": "sprite",
+          "tex": "inventory"
+        },
+        {
+          "dst": [
+            0.0,
+            94.0,
+            32.0,
+            26.0
+          ],
+          "op": "sprite",
+          "tex": "tab_left_side4"
+        },
+        {
+          "dst": [
+            5.0,
+            97.0,
+            20.0,
+            20.0
+          ],
+          "op": "sprite",
+          "tex": "requests"
+        },
+        {
+          "dst": [
+            0.0,
+            122.0,
+            32.0,
+            26.0
+          ],
+          "op": "sprite",
+          "tex": "tab_left_side1"
+        },
+        {
+          "dst": [
+            5.0,
+            125.0,
+            20.0,
+            20.0
+          ],
+          "op": "sprite",
+          "tex": "stats"
+        },
+        {
+          "dst": [
+            0.0,
+            150.0,
+            32.0,
+            26.0
+          ],
+          "op": "sprite",
+          "tex": "tab_left_side2"
+        },
+        {
+          "dst": [
+            5.0,
+            153.0,
+            20.0,
+            20.0
+          ],
+          "op": "sprite",
+          "tex": "happiness"
+        },
+        {
+          "dst": [
+            0.0,
+            178.0,
+            32.0,
+            26.0
+          ],
+          "op": "sprite",
+          "tex": "tab_left_side1"
+        },
+        {
+          "dst": [
+            5.0,
+            181.0,
+            20.0,
+            20.0
+          ],
+          "op": "sprite",
+          "tex": "workers"
+        },
+        {
+          "dst": [
+            44.0,
+            12.0,
+            6.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "builder_sketch_left"
+        },
+        {
+          "dst": [
+            50.0,
+            12.0,
+            346.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "builder_sketch_center"
+        },
+        {
+          "dst": [
+            396.0,
+            12.0,
+            6.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "builder_sketch_right"
+        },
+        {
+          "argb": 4285405979,
+          "at": [
+            160.0,
+            16.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Alda Brook - Left arm"
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            157.0,
+            32.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Natural - Health: 100%"
+        },
+        {
+          "at": [
+            48.0,
+            48.0
+          ],
+          "item": "foundry_settlements:part_arm",
+          "op": "item",
+          "size": 16.0
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            68.0,
+            47.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Natural"
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            68.0,
+            57.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Health: 100%"
+        },
+        {
+          "argb": 536870912,
+          "op": "fill",
+          "rect": [
+            46.0,
+            65.0,
+            330.0,
+            1.0
+          ]
+        },
+        {
+          "argb": 4285405979,
+          "at": [
+            46.0,
+            72.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Operations on this part"
+        },
+        {
+          "argb": 1073741824,
+          "op": "fill",
+          "rect": [
+            46.0,
+            84.0,
+            330.0,
+            1.0
+          ]
+        },
+        {
+          "at": [
+            48.0,
+            88.0
+          ],
+          "item": "minecraft:shears",
+          "op": "item",
+          "size": 16.0
+        },
+        {
+          "dst": [
+            316.0,
+            87.0,
+            60.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_small"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            331.0,
+            90.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Order"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            68.0,
+            87.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Remove"
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            68.0,
+            97.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Success: 7% - Take the part out; it g..."
+        },
+        {
+          "argb": 536870912,
+          "op": "fill",
+          "rect": [
+            46.0,
+            105.0,
+            330.0,
+            1.0
+          ]
+        },
+        {
+          "argb": 201326592,
+          "op": "fill",
+          "rect": [
+            46.0,
+            106.0,
+            330.0,
+            20.0
+          ]
+        },
+        {
+          "at": [
+            48.0,
+            108.0
+          ],
+          "item": "foundry_settlements:simple_prosthetic_arm",
+          "op": "item",
+          "size": 16.0
+        },
+        {
+          "dst": [
+            316.0,
+            107.0,
+            60.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_small"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            331.0,
+            110.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Order"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            68.0,
+            107.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Install simple prosthetic arm"
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            68.0,
+            117.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "No colonist can do this yet - In stoc..."
+        },
+        {
+          "argb": 536870912,
+          "op": "fill",
+          "rect": [
+            46.0,
+            125.0,
+            330.0,
+            1.0
+          ]
+        },
+        {
+          "at": [
+            48.0,
+            128.0
+          ],
+          "item": "foundry_settlements:bionic_arm",
+          "op": "item",
+          "size": 16.0
+        },
+        {
+          "dst": [
+            316.0,
+            127.0,
+            60.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_small"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            331.0,
+            130.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Order"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            68.0,
+            127.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Install bionic arm"
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            68.0,
+            137.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "No colonist can do this yet - In stoc..."
+        },
+        {
+          "argb": 536870912,
+          "op": "fill",
+          "rect": [
+            46.0,
+            145.0,
+            330.0,
+            1.0
+          ]
+        },
+        {
+          "argb": 201326592,
+          "op": "fill",
+          "rect": [
+            46.0,
+            146.0,
+            330.0,
+            20.0
+          ]
+        },
+        {
+          "at": [
+            48.0,
+            148.0
+          ],
+          "item": "foundry_settlements:advanced_bionic_arm",
+          "op": "item",
+          "size": 16.0
+        },
+        {
+          "dst": [
+            316.0,
+            147.0,
+            60.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_small"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            331.0,
+            150.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Order"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            68.0,
+            147.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Install advanced bionic arm"
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            68.0,
+            157.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "No colonist can do this yet - In stoc..."
+        },
+        {
+          "argb": 536870912,
+          "op": "fill",
+          "rect": [
+            46.0,
+            165.0,
+            330.0,
+            1.0
+          ]
+        },
+        {
+          "dst": [
+            44.0,
+            216.0,
+            86.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_medium"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            75.0,
+            219.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Back"
+        },
+        {
+          "dst": [
+            310.0,
+            216.0,
+            86.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_medium"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            338.0,
+            219.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Close"
+        }
+      ],
+      "name": "windows-d-operation-part",
+      "pointer": [
+        0.0,
+        0.0
+      ],
+      "size": [
+        420.0,
+        244.0
+      ]
+    },
+    {
+      "cmds": [
+        {
+          "dst": [
+            20.0,
+            0.0,
+            400.0,
+            244.0
+          ],
+          "op": "sprite",
+          "tex": "builder_paper_wide2"
+        },
+        {
+          "dst": [
+            0.0,
+            10.0,
+            32.0,
+            26.0
+          ],
+          "op": "sprite",
+          "tex": "tab_left_side1"
+        },
+        {
+          "dst": [
+            5.0,
+            13.0,
+            20.0,
+            20.0
+          ],
+          "op": "sprite",
+          "tex": "main"
+        },
+        {
+          "dst": [
+            0.0,
+            38.0,
+            32.0,
+            26.0
+          ],
+          "op": "sprite",
+          "tex": "tab_left_side2"
+        },
+        {
+          "dst": [
+            5.0,
+            41.0,
+            20.0,
+            20.0
+          ],
+          "op": "sprite",
+          "tex": "info"
+        },
+        {
+          "dst": [
+            0.0,
+            66.0,
+            32.0,
+            26.0
+          ],
+          "op": "sprite",
+          "tex": "tab_left_side3"
+        },
+        {
+          "dst": [
+            5.0,
+            69.0,
+            20.0,
+            20.0
+          ],
+          "op": "sprite",
+          "tex": "inventory"
+        },
+        {
+          "dst": [
+            0.0,
+            94.0,
+            32.0,
+            26.0
+          ],
+          "op": "sprite",
+          "tex": "tab_left_side4"
+        },
+        {
+          "dst": [
+            5.0,
+            97.0,
+            20.0,
+            20.0
+          ],
+          "op": "sprite",
+          "tex": "requests"
+        },
+        {
+          "dst": [
+            0.0,
+            122.0,
+            32.0,
+            26.0
+          ],
+          "op": "sprite",
+          "tex": "tab_left_side1"
+        },
+        {
+          "dst": [
+            5.0,
+            125.0,
+            20.0,
+            20.0
+          ],
+          "op": "sprite",
+          "tex": "stats"
+        },
+        {
+          "dst": [
+            0.0,
+            150.0,
+            32.0,
+            26.0
+          ],
+          "op": "sprite",
+          "tex": "tab_left_side2"
+        },
+        {
+          "dst": [
+            5.0,
+            153.0,
+            20.0,
+            20.0
+          ],
+          "op": "sprite",
+          "tex": "happiness"
+        },
+        {
+          "dst": [
+            0.0,
+            178.0,
+            32.0,
+            26.0
+          ],
+          "op": "sprite",
+          "tex": "tab_left_side1"
+        },
+        {
+          "dst": [
+            5.0,
+            181.0,
+            20.0,
+            20.0
+          ],
+          "op": "sprite",
+          "tex": "workers"
+        },
+        {
+          "dst": [
+            44.0,
+            12.0,
+            6.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "builder_sketch_left"
+        },
+        {
+          "dst": [
+            50.0,
+            12.0,
+            346.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "builder_sketch_center"
+        },
+        {
+          "dst": [
+            396.0,
+            12.0,
+            6.0,
+            15.0
+          ],
+          "op": "sprite",
+          "tex": "builder_sketch_right"
+        },
+        {
+          "argb": 4285405979,
+          "at": [
+            160.0,
+            16.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Grimbold Vane - heart"
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            157.0,
+            32.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Natural - Health: 100%"
+        },
+        {
+          "at": [
+            48.0,
+            48.0
+          ],
+          "item": "foundry_settlements:part_heart",
+          "op": "item",
+          "size": 16.0
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            68.0,
+            47.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Natural"
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            68.0,
+            57.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Health: 100%"
+        },
+        {
+          "argb": 536870912,
+          "op": "fill",
+          "rect": [
+            46.0,
+            65.0,
+            330.0,
+            1.0
+          ]
+        },
+        {
+          "argb": 4285405979,
+          "at": [
+            46.0,
+            72.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Operations on this part"
+        },
+        {
+          "argb": 1073741824,
+          "op": "fill",
+          "rect": [
+            46.0,
+            84.0,
+            330.0,
+            1.0
+          ]
+        },
+        {
+          "at": [
+            48.0,
+            88.0
+          ],
+          "item": "minecraft:shears",
+          "op": "item",
+          "size": 16.0
+        },
+        {
+          "dst": [
+            316.0,
+            87.0,
+            60.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_small"
+        },
+        {
+          "argb": 4290283019,
+          "op": "fill",
+          "rect": [
+            316.0,
+            87.0,
+            60.0,
+            1.0
+          ]
+        },
+        {
+          "argb": 4290283019,
+          "op": "fill",
+          "rect": [
+            316.0,
+            103.0,
+            60.0,
+            1.0
+          ]
+        },
+        {
+          "argb": 4290283019,
+          "op": "fill",
+          "rect": [
+            316.0,
+            87.0,
+            1.0,
+            17.0
+          ]
+        },
+        {
+          "argb": 4290283019,
+          "op": "fill",
+          "rect": [
+            375.0,
+            87.0,
+            1.0,
+            17.0
+          ]
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            331.0,
+            90.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Order"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            68.0,
+            87.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Remove"
+        },
+        {
+          "argb": 4288355356,
+          "at": [
+            68.0,
+            97.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "WOULD KILL the prisoner - Success: 7%"
+        },
+        {
+          "argb": 536870912,
+          "op": "fill",
+          "rect": [
+            46.0,
+            105.0,
+            330.0,
+            1.0
+          ]
+        },
+        {
+          "argb": 201326592,
+          "op": "fill",
+          "rect": [
+            46.0,
+            106.0,
+            330.0,
+            20.0
+          ]
+        },
+        {
+          "at": [
+            48.0,
+            108.0
+          ],
+          "item": "minecraft:iron_axe",
+          "op": "item",
+          "size": 16.0
+        },
+        {
+          "dst": [
+            316.0,
+            107.0,
+            60.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_small"
+        },
+        {
+          "argb": 4290283019,
+          "op": "fill",
+          "rect": [
+            316.0,
+            107.0,
+            60.0,
+            1.0
+          ]
+        },
+        {
+          "argb": 4290283019,
+          "op": "fill",
+          "rect": [
+            316.0,
+            123.0,
+            60.0,
+            1.0
+          ]
+        },
+        {
+          "argb": 4290283019,
+          "op": "fill",
+          "rect": [
+            316.0,
+            107.0,
+            1.0,
+            17.0
+          ]
+        },
+        {
+          "argb": 4290283019,
+          "op": "fill",
+          "rect": [
+            375.0,
+            107.0,
+            1.0,
+            17.0
+          ]
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            331.0,
+            110.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Order"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            68.0,
+            107.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Harvest"
+        },
+        {
+          "argb": 4288355356,
+          "at": [
+            68.0,
+            117.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "WOULD KILL the prisoner - Success: 7%"
+        },
+        {
+          "argb": 536870912,
+          "op": "fill",
+          "rect": [
+            46.0,
+            125.0,
+            330.0,
+            1.0
+          ]
+        },
+        {
+          "at": [
+            48.0,
+            128.0
+          ],
+          "item": "foundry_settlements:bionic_heart",
+          "op": "item",
+          "size": 16.0
+        },
+        {
+          "dst": [
+            316.0,
+            127.0,
+            60.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_small"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            331.0,
+            130.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Order"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            68.0,
+            127.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Install bionic heart"
+        },
+        {
+          "argb": 4285225790,
+          "at": [
+            68.0,
+            137.0
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "No colonist can do this yet - In stoc..."
+        },
+        {
+          "argb": 536870912,
+          "op": "fill",
+          "rect": [
+            46.0,
+            145.0,
+            330.0,
+            1.0
+          ]
+        },
+        {
+          "dst": [
+            44.0,
+            216.0,
+            86.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_medium"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            75.0,
+            219.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Back"
+        },
+        {
+          "dst": [
+            310.0,
+            216.0,
+            86.0,
+            17.0
+          ],
+          "op": "sprite",
+          "tex": "builder_button_medium"
+        },
+        {
+          "argb": 4279964681,
+          "at": [
+            338.0,
+            219.5
+          ],
+          "op": "text",
+          "shadow": false,
+          "text": "Close"
+        }
+      ],
+      "name": "windows-d-operation-part-prisoner",
+      "pointer": [
+        0.0,
+        0.0
+      ],
+      "size": [
+        420.0,
+        244.0
+      ]
+    }
+  ]
+}

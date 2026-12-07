@@ -1,0 +1,19 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "foundry_settlements:block/grave"
+    },
+    "facing=east": {
+      "model": "foundry_settlements:block/grave",
+      "y": 90
+    },
+    "facing=south": {
+      "model": "foundry_settlements:block/grave",
+      "y": 180
+    },
+    "facing=west": {
+      "model": "foundry_settlements:block/grave",
+      "y": 270
+    }
+  }
+}

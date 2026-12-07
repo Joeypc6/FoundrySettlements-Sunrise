@@ -1,0 +1,7 @@
+{
+  "template": "minecraft:paper",
+  "max_stack_size": 16,
+  "components": {
+    "foundry_settlements:quality": 2
+  }
+}

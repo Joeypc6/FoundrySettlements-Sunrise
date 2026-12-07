@@ -1,0 +1,285 @@
+//! BP1: the body drives colonist health, work and death (the wiring, the damage table and the colony-sim
+//! alignment numbers).
+
+use super::*;
+use crate::core::body::{self, Body, Damage, Death, HitKind, Kind, Medicine, Rest, Rng, Side, TendCtx, WorkClass, damage_kind};
+use crate::core::body_armour::{self, apply_hit};
+
+fn near(a: f32, b: f32) -> bool {
+    (a - b).abs() < 1e-3
+}
+
+fn blow(source: &str, weapon: Option<&str>, raw: f32) -> Hit {
+    Hit { raw, fin: raw, source: source.into(), weapon: weapon.map(str::to_owned), attacker: None }
+}
+
+#[test]
+fn hit_maps_damage_type() {
+    let k = |s: &str, w: Option<&str>, a: Option<&str>| damage_kind(s, w, a);
+    assert_eq!(k("minecraft:mob_attack", Some("minecraft:iron_sword"), None), HitKind::Wound(Damage::Cut));
+    assert_eq!(k("minecraft:player_attack", Some("minecraft:diamond_axe"), None), HitKind::Wound(Damage::Cut));
+    assert_eq!(k("minecraft:mob_attack", Some("minecraft:iron_pickaxe"), None), HitKind::Wound(Damage::Stab));
+    assert_eq!(k("minecraft:mob_attack", Some("minecraft:trident"), None), HitKind::Wound(Damage::Stab));
+    assert_eq!(k("minecraft:mob_attack", None, Some("minecraft:zombie")), HitKind::Wound(Damage::Blunt));
+    assert_eq!(k("minecraft:mob_attack", Some("minecraft:stick"), None), HitKind::Wound(Damage::Blunt));
+    assert_eq!(k("minecraft:arrow", None, None), HitKind::Wound(Damage::Stab));
+    assert_eq!(k("minecraft:lava", None, None), HitKind::Wound(Damage::Burn));
+    assert_eq!(k("minecraft:on_fire", None, None), HitKind::Wound(Damage::Burn));
+    assert_eq!(k("minecraft:fall", None, None), HitKind::Wound(Damage::Blunt));
+    assert_eq!(k("minecraft:explosion", None, None), HitKind::Wound(Damage::Blunt));
+    assert_eq!(k("minecraft:mob_attack", None, Some("minecraft:wolf")), HitKind::Wound(Damage::Bite));
+    assert_eq!(k("minecraft:mob_attack", None, Some("minecraft:spider")), HitKind::Wound(Damage::Bite));
+    assert_eq!(k("minecraft:drown", None, None), HitKind::Diffuse);
+    assert_eq!(k("minecraft:starve", None, None), HitKind::Diffuse);
+    assert_eq!(k("minecraft:out_of_world", None, None), HitKind::Instant);
+    assert_eq!(k("minecraft:generic", None, None), HitKind::Wound(Damage::Blunt));
+}
+
+#[test]
+fn hit_lowers_health_fraction_and_entity() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    let id = camp.colonists[0].id;
+    m.health.insert(id, (20.0, 20.0));
+    m.hits.insert(id, vec![blow("minecraft:mob_attack", Some("minecraft:iron_sword"), 6.0)]);
+    camp.tick(&mut m);
+    let frac = camp.colonists[0].body.health_fraction();
+    assert!(frac < 1.0, "{frac}");
+    let (who, set) = *m.set_hp.last().expect("the entity's health was set");
+    assert_eq!(who, id);
+    assert!(near(set, frac * 20.0), "{set} vs {frac}");
+    // The roster reads the body's share, not the entity's.
+    camp.social(&m, 1000);
+    let (h, max) = camp.colonists[0].health.unwrap();
+    assert!(near(h / max, frac));
+    // A hit makes a wound the doctor can find.
+    assert!(!camp.colonists[0].body.needing_tend().is_empty() || camp.colonists[0].body.parts.iter().any(|p| matches!(p.state, body::State::Missing)));
+}
+
+#[test]
+fn hits_scale_vanilla_damage_to_body_points() {
+    let mut b = Body::new();
+    let torso = b.find(Kind::Torso, Side::Center).unwrap();
+    let blow = b.hurt(torso, 6.0 * body::DAMAGE_SCALE, Damage::Cut);
+    assert!(near(blow.damage, 18.0));
+    assert!(near(b.health_fraction(), 1.0 - 18.0 / 60.0));
+}
+
+#[test]
+fn missing_arm_no_armour_credit() {
+    let mut b = Body::new();
+    let arm = b.find(Kind::Arm, Side::Left).unwrap();
+    b.hurt(arm, 1000.0, Damage::Cut);
+    assert!(b.is_missing(arm));
+    // Nothing guards a missing part; a hit aimed at it lands on the torso (nearest present parent: none, it is a root).
+    assert_eq!(body_armour::slot_for(Kind::Arm, &b.parts[arm].state), None);
+    let torso = b.find(Kind::Torso, Side::Center).unwrap();
+    assert_eq!(body_armour::slot_for(Kind::Torso, &b.parts[torso].state), Some(Slot::Chest));
+    // Hands and fingers wear no armour; heads, legs and feet have their slots.
+    assert_eq!(body_armour::slot_for(Kind::Hand, &body::State::Natural), None);
+    assert_eq!(body_armour::slot_for(Kind::Brain, &body::State::Natural), Some(Slot::Head));
+    assert_eq!(body_armour::slot_for(Kind::Leg, &body::State::Natural), Some(Slot::Legs));
+    assert_eq!(body_armour::slot_for(Kind::Toe, &body::State::Natural), Some(Slot::Feet));
+    // A peg foot wears no boot.
+    let peg = body::State::Fitted { item: "foundry_settlements:wooden_foot".into(), efficiency: 0.5 };
+    assert!(body_armour::slot_for(Kind::Foot, &peg).is_none() || crate::core::bionics::def("foundry_settlements:wooden_foot").is_none());
+    // No points: the hit lands whole. Points reduce it with Minecraft's formula.
+    assert!(near(body_armour::reduce(6.0, (0.0, 0.0)), 6.0));
+    let iron = body_armour::reduce(6.0, (6.0, 0.0));
+    assert!(iron < 6.0 && iron > 3.0, "{iron}");
+    assert!(body_armour::reduce(6.0, (20.0, 8.0)) < iron);
+    // With armour a chest hit is reduced by the chest piece only: a heavy chest, no other pieces.
+    let mut rng = Rng::new(3);
+    let mut body = Body::new();
+    let chest_only: body_armour::Armour = [(0.0, 0.0), (20.0, 0.0), (0.0, 0.0), (0.0, 0.0)];
+    let landed = apply_hit(&mut body, &mut rng, &blow("minecraft:mob_attack", None, 10.0), Some(&chest_only));
+    let part = &body.parts[landed.blows[0].part];
+    let guarded = matches!(body_armour::slot_for(part.kind, &part.state), Some(Slot::Chest));
+    assert!(guarded && landed.dealt < 10.0 || !guarded && near(landed.dealt, 10.0), "{:?} {}", part.kind, landed.dealt);
+}
+
+#[test]
+fn capacity_slows_work() {
+    let healthy = Body::new();
+    let mut lame = Body::new();
+    let leg = lame.find(Kind::Leg, Side::Left).unwrap();
+    lame.hurt(leg, 1000.0, Damage::Cut);
+    assert!(lame.work_speed_for(WorkClass::Hauling) < healthy.work_speed_for(WorkClass::Hauling));
+    assert!(lame.move_speed_factor() < 1.0);
+    // Careful work needs hands and eyes: blind hands are slower at it than hauling.
+    let mut blind = Body::new();
+    for e in blind.all(Kind::Eye) {
+        blind.hurt(e, 1000.0, Damage::Cut);
+    }
+    assert!(blind.work_speed_for(WorkClass::Careful) < healthy.work_speed_for(WorkClass::Careful));
+    // Downed: no work at all.
+    let mut down = Body::new();
+    for _ in 0..8 {
+        down.hurt(down.find(Kind::Torso, Side::Center).unwrap(), 5.0, Damage::Blunt);
+    }
+    down.blood = 0.2;
+    assert!(down.capacities().is_downed());
+    assert_eq!(down.work_speed_for(WorkClass::General), 0.0);
+    assert_eq!(body::work_class(Work::Smith), WorkClass::Careful);
+    assert_eq!(body::work_class(Work::Haul), WorkClass::Hauling);
+    assert_eq!(body::work_class(Work::Farm), WorkClass::General);
+}
+
+#[test]
+fn a_hurt_body_slows_the_job_and_the_walk() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    let id = camp.colonists[0].id;
+    let leg = camp.colonists[0].body.find(Kind::Leg, Side::Right).unwrap();
+    camp.colonists[0].body.hurt(leg, 1000.0, Damage::Cut);
+    camp.body_speeds(&mut m);
+    assert!(m.speeds[&id] < 1.0, "{:?}", m.speeds);
+}
+
+#[test]
+fn death_kills_entity() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    let id = camp.colonists[0].id;
+    m.health.insert(id, (20.0, 20.0));
+    let heart = camp.colonists[0].body.find(Kind::Heart, Side::Center).unwrap();
+    camp.colonists[0].body.hurt(heart, 1000.0, Damage::Cut);
+    assert_eq!(camp.colonists[0].body.death(), Some(Death::Heart));
+    m.hits.insert(id, vec![blow("minecraft:mob_attack", None, 1.0)]);
+    camp.tick(&mut m);
+    assert_eq!(m.killed.len(), 1, "{:?}", m.killed);
+    assert!(m.killed[0].1.contains("died of heart failure"), "{:?}", m.killed);
+    // Only once.
+    m.hits.insert(id, vec![blow("minecraft:mob_attack", None, 1.0)]);
+    camp.tick(&mut m);
+    assert_eq!(m.killed.len(), 1);
+}
+
+#[test]
+fn an_instant_killer_slays_without_a_wound() {
+    let mut b = Body::new();
+    let landed = apply_hit(&mut b, &mut Rng::new(1), &blow("minecraft:out_of_world", None, 4.0), None);
+    assert_eq!(landed.death, Some(Death::Other));
+    assert_eq!(Death::Other.name(), "unknown causes");
+}
+
+#[test]
+fn drowning_spreads_without_bleeding() {
+    let mut b = Body::new();
+    apply_hit(&mut b, &mut Rng::new(5), &blow("minecraft:drown", None, 2.0), None);
+    assert!(b.bleed_rate() == 0.0);
+    assert!(b.health_fraction() < 1.0);
+}
+
+#[test]
+fn the_heart_bleeds_five_times_as_much() {
+    let mut a = Body::new();
+    let mut b = Body::new();
+    let heart = a.find(Kind::Heart, Side::Center).unwrap();
+    let liver = b.find(Kind::Liver, Side::Center).unwrap();
+    a.hurt(heart, 5.0, Damage::Cut);
+    b.hurt(liver, 5.0, Damage::Cut);
+    assert!(near(a.bleed_rate(), 5.0 * b.bleed_rate()));
+    assert!(near(Kind::Heart.bleed_mult(), 5.0));
+}
+
+// ---- the colony sim alignment (the table in specs/BP1-wiring.md)
+
+fn heal_one(rest: Rest, tended: Option<f32>) -> f32 {
+    let mut b = Body::new();
+    let torso = b.find(Kind::Torso, Side::Center).unwrap();
+    b.hurt(torso, 30.0, Damage::Blunt);
+    b.parts[torso].injuries[0].tended = tended;
+    b.tick(&mut Rng::new(1), 24.0, rest);
+    30.0 - b.parts[torso].injuries.first().map_or(0.0, |i| i.hp)
+}
+
+#[test]
+fn healing_hospital_tended_34() {
+    assert!(near(body::heal_per_day(Rest::Hospital, Some(1.0)), 34.0));
+    assert!(near(heal_one(Rest::Hospital, Some(1.0)), 30.0f32.min(34.0)));
+    let mut b = Body::new();
+    let torso = b.find(Kind::Torso, Side::Center).unwrap();
+    b.parts[torso].max_hp = 100.0;
+    b.hurt(torso, 60.0, Damage::Blunt);
+    b.parts[torso].injuries[0].tended = Some(1.0);
+    b.tick(&mut Rng::new(1), 24.0, Rest::Hospital);
+    assert!(near(60.0 - b.parts[torso].injuries[0].hp, 34.0));
+}
+
+#[test]
+fn healing_bed_untended_16() {
+    assert!(near(body::heal_per_day(Rest::Bed, None), 16.0));
+    assert!(near(body::heal_per_day(Rest::Active, None), 8.0));
+    assert!(near(body::heal_per_day(Rest::Ground, None), 12.0));
+}
+
+#[test]
+fn healing_bed_tended40_23_2() {
+    assert!(near(body::heal_per_day(Rest::Bed, Some(0.4)), 23.2));
+}
+
+#[test]
+fn tend_quality_clamped_to_medicine_max() {
+    for (m, max) in [(Medicine::None, 0.7), (Medicine::Herbal, 0.7), (Medicine::Medicine, 1.0), (Medicine::Advanced, 1.3)] {
+        assert!(near(m.max_q(), max));
+        let mut rng = Rng::new(9);
+        for _ in 0..50 {
+            let mut b = Body::new();
+            let torso = b.find(Kind::Torso, Side::Center).unwrap();
+            b.hurt(torso, 5.0, Damage::Cut);
+            let q = b.tend(&mut rng, torso, 0, 10, m, TendCtx { bed_bonus: 0.17, ..Default::default() }).unwrap();
+            assert!(q <= max + 1e-4 && q >= 0.0, "{m:?} {q}");
+        }
+    }
+    assert!(near(Medicine::None.potency(), 0.3) && near(Medicine::Herbal.potency(), 0.6) && near(Medicine::Advanced.potency(), 1.6));
+    // Healing oneself is worse.
+    let q = |self_tend| {
+        let mut b = Body::new();
+        let torso = b.find(Kind::Torso, Side::Center).unwrap();
+        b.hurt(torso, 5.0, Damage::Cut);
+        b.tend(&mut Rng::new(4), torso, 0, 5, Medicine::Medicine, TendCtx { self_tend, ..Default::default() }).unwrap()
+    };
+    assert!(q(true) < q(false));
+}
+
+#[test]
+fn scar_chance_is_zero_under_5hp_and_2pct_at_14() {
+    assert_eq!(body::scar_chance(4.9), 0.0);
+    assert!(near(body::scar_chance(14.0), 0.02));
+    assert!(near(body::scar_chance(40.0), 0.02));
+    assert!(body::scar_chance(9.0) > 0.0 && body::scar_chance(9.0) < 0.02);
+}
+
+#[test]
+fn brain_wounds_always_scar() {
+    let mut b = Body::new();
+    let brain = b.find(Kind::Brain, Side::Center).unwrap();
+    b.hurt(brain, 2.0, Damage::Blunt);
+    b.tick(&mut Rng::new(1), 48.0, Rest::Hospital);
+    assert!(b.parts[brain].scar > 0.0);
+}
+
+#[test]
+fn liver_hp_is_20() {
+    assert!(near(Kind::Liver.base_hp(), 20.0));
+    assert!(near(Kind::Stomach.base_hp(), 20.0));
+    assert!(near(Kind::Spine.base_hp(), 25.0));
+}
+
+#[test]
+fn old_save_loads() {
+    let mut m = Mock::default();
+    let camp = camp_with(1, &mut m);
+    let mut json = serde_json::to_value(&camp.colonists[0]).unwrap();
+    let obj = json.as_object_mut().unwrap();
+    assert!(obj.remove("body").is_some() && obj.remove("body_rng").is_some());
+    let old: crate::core::camp::Colonist = serde_json::from_value(json).unwrap();
+    assert!(old.body.is_unhurt());
+    assert_eq!(old.body.health_fraction(), 1.0);
+    // The generator is the placeholder; the camp seeds it from the uuid at the next tick.
+    let mut camp = camp;
+    camp.colonists[0] = old;
+    camp.tick(&mut m);
+    assert_ne!(camp.colonists[0].body_rng.0, 0x5eed);
+}

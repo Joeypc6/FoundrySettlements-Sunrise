@@ -1,0 +1,19 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "foundry_settlements:block/prisoner_cot"
+    },
+    "facing=east": {
+      "model": "foundry_settlements:block/prisoner_cot",
+      "y": 90
+    },
+    "facing=south": {
+      "model": "foundry_settlements:block/prisoner_cot",
+      "y": 180
+    },
+    "facing=west": {
+      "model": "foundry_settlements:block/prisoner_cot",
+      "y": 270
+    }
+  }
+}

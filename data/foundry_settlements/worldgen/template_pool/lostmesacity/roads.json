@@ -1,0 +1,65 @@
+{
+  "fallback": "foundry_settlements:lostmesacity/buildings",
+  "elements": [
+    {
+      "weight": 5,
+      "element": {
+        "location": "foundry_settlements:lostmesacity/poor_corner",
+        "processors": "foundry_settlements:lostmesacity/street",
+        "projection": "terrain_matching",
+        "element_type": "minecraft:legacy_single_pool_element"
+      }
+    },
+    {
+      "weight": 6,
+      "element": {
+        "location": "foundry_settlements:lostmesacity/poor_intersection",
+        "processors": "foundry_settlements:lostmesacity/street",
+        "projection": "terrain_matching",
+        "element_type": "minecraft:legacy_single_pool_element"
+      }
+    },
+    {
+      "weight": 4,
+      "element": {
+        "location": "foundry_settlements:lostmesacity/poor_straight",
+        "processors": "foundry_settlements:lostmesacity/street",
+        "projection": "terrain_matching",
+        "element_type": "minecraft:legacy_single_pool_element"
+      }
+    },
+    {
+      "weight": 1,
+      "element": {
+        "location": "foundry_settlements:lostmesacity/poor_park",
+        "processors": "foundry_settlements:lostmesacity/decoration",
+        "projection": "rigid",
+        "element_type": "minecraft:legacy_single_pool_element"
+      }
+    },
+    {
+      "weight": 1,
+      "element": {
+        "location": "foundry_settlements:lostmesacity/fountain",
+        "processors": "foundry_settlements:lostmesacity/decoration",
+        "projection": "rigid",
+        "element_type": "minecraft:legacy_single_pool_element"
+      }
+    },
+    {
+      "weight": 1,
+      "element": {
+        "location": "foundry_settlements:lostmesacity/parkway",
+        "processors": "foundry_settlements:lostmesacity/decoration",
+        "projection": "rigid",
+        "element_type": "minecraft:legacy_single_pool_element"
+      }
+    },
+    {
+      "weight": 3,
+      "element": {
+        "element_type": "minecraft:empty_pool_element"
+      }
+    }
+  ]
+}

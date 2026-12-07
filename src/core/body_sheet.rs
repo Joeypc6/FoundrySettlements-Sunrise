@@ -1,0 +1,199 @@
+//! The body's lines on the body sheet's overview (BP1). RC4, C-downed and BP1-infection add their
+//! own fns here, each with one call line in [`lines`].
+
+use super::Line;
+use super::body::{Body, BloodLoss, Damage, Flow, Injury, Kind, State};
+use super::camp::{Camp, Colonist};
+use super::operations::part_line;
+use super::surgery::PartRef;
+use crate::line;
+
+/// One line of the body sheet's data: a part with where it hangs, its state and health. Unlike the
+/// Operations page (limbs, senses, organs) the sheet lists every part, so fingers and toes are rows
+/// under their hand or foot. The page that draws it is another lane's; this is the row model.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SheetRow {
+    pub part: PartRef,
+    /// The hand or foot a finger or toe hangs off, the arm a hand hangs off ...
+    pub parent: Option<PartRef>,
+    /// How deep in the tree (0 for the head, torso, arms, legs).
+    pub depth: u8,
+    pub missing: bool,
+    /// The prosthetic or bionic item standing in.
+    pub fitted: Option<String>,
+    /// Health share 0 to 1 (0 when missing).
+    pub hp: f32,
+}
+
+impl SheetRow {
+    /// "Left hand", "Left finger 3".
+    pub fn label(&self) -> Line {
+        match self.part.kind {
+            Kind::Finger | Kind::Toe => line!("body.foundry_settlements.digit_n", "%s %s", part_line(self.part), (self.part.index + 1).to_string()),
+            _ => part_line(self.part),
+        }
+    }
+}
+
+/// Every part of `body` as rows, each part followed by what hangs off it (hand, then its five fingers).
+pub fn rows(body: &Body) -> Vec<SheetRow> {
+    fn walk(body: &Body, i: usize, depth: u8, out: &mut Vec<SheetRow>) {
+        let p = &body.parts[i];
+        out.push(SheetRow {
+            part: PartRef::of(body, i).expect("a part of the body"),
+            parent: p.parent.and_then(|q| PartRef::of(body, q)),
+            depth,
+            missing: matches!(p.state, State::Missing),
+            fitted: match &p.state {
+                State::Fitted { item, .. } => Some(item.clone()),
+                _ => None,
+            },
+            hp: if matches!(p.state, State::Missing) { 0.0 } else { body.eff_hp(i) },
+        });
+        for c in body.children(i) {
+            walk(body, c, depth + 1, out);
+        }
+    }
+    let mut out = Vec::new();
+    for i in (0..body.parts.len()).filter(|&i| body.parts[i].parent.is_none()) {
+        walk(body, i, 0, &mut out);
+    }
+    out
+}
+
+/// The blood-loss stage by name.
+pub fn stage_line(stage: Option<BloodLoss>) -> Line {
+    match stage {
+        None => line!("screen.foundry_settlements.blood_loss_none", "None"),
+        Some(BloodLoss::Minor) => line!("screen.foundry_settlements.blood_loss_minor", "Minor"),
+        Some(BloodLoss::Moderate) => line!("screen.foundry_settlements.blood_loss_moderate", "Moderate"),
+        Some(BloodLoss::Severe) => line!("screen.foundry_settlements.blood_loss_severe", "Severe"),
+        Some(BloodLoss::Extreme) => line!("screen.foundry_settlements.blood_loss_extreme", "Extreme"),
+    }
+}
+
+/// The whole body's bleeding, as the share of its blood lost a day at the present rate.
+pub fn bleeding_line(body: &Body) -> Line {
+    let rate = body.bleed_rate();
+    if rate <= 0.0 {
+        return line!("screen.foundry_settlements.bleeding_none", "None");
+    }
+    line!("screen.foundry_settlements.bleeding_rate", "%s%% a day", format!("{:.0}", (rate * 24.0 * 100.0).max(1.0)))
+}
+
+fn wound_kind(i: &Injury) -> Line {
+    if i.stump_of.is_some() {
+        return line!("screen.foundry_settlements.wound_stump", "stump");
+    }
+    match i.kind {
+        Damage::Cut => line!("screen.foundry_settlements.wound_cut", "cut"),
+        Damage::Stab => line!("screen.foundry_settlements.wound_stab", "stab"),
+        Damage::Bullet => line!("screen.foundry_settlements.wound_bullet", "gunshot"),
+        Damage::Blunt => line!("screen.foundry_settlements.wound_blunt", "bruise"),
+        Damage::Burn => line!("screen.foundry_settlements.wound_burn", "burn"),
+        Damage::Bite => line!("screen.foundry_settlements.wound_bite", "bite"),
+    }
+}
+
+fn flow_line(flow: Flow) -> Line {
+    match flow {
+        Flow::Bleeding => line!("screen.foundry_settlements.flow_bleeding", "Bleeding"),
+        Flow::Clotting => line!("screen.foundry_settlements.flow_clotting", "Clotting"),
+        Flow::Clotted => line!("screen.foundry_settlements.flow_clotted", "Clotted"),
+        Flow::Tended => line!("screen.foundry_settlements.flow_tended", "Tended"),
+        Flow::Dry => line!("screen.foundry_settlements.flow_dry", "No blood"),
+    }
+}
+
+/// Every wound: "Left arm: cut", what its blood is doing, and that as a word.
+pub fn wounds(body: &Body) -> Vec<(Line, Flow, Line)> {
+    rows(body)
+        .iter()
+        .filter_map(|r| r.part.resolve(body).map(|i| (r, i)))
+        .flat_map(|(r, i)| body.parts[i].injuries.iter().map(move |w| (r, w)))
+        .map(|(r, w)| {
+            // A stump is named for what was torn off, not for the flesh that carries it.
+            let part = w.stump_of.and_then(|lost| PartRef::of(body, lost)).map_or_else(|| r.label(), |part| SheetRow { part, ..r.clone() }.label());
+            (line!("screen.foundry_settlements.wound_name", "%s: %s", part, wound_kind(w)), w.flow(), flow_line(w.flow()))
+        })
+        .collect()
+}
+
+/// Pain and consciousness; nothing while the body is unhurt.
+pub fn lines(camp: &Camp, c: &Colonist) -> Vec<Line> {
+    let mut out = pain_lines(c);
+    out.extend(wound_lines(c));
+    out.extend(downed_lines(camp, c));
+    out
+}
+
+/// C-downed-colonists: "Downed: consciousness N% (blood N%)" or "Downed: cannot walk"; nothing when up.
+pub fn downed_lines(camp: &Camp, c: &Colonist) -> Vec<Line> {
+    use super::downed::{status_with, Why};
+    if !camp.colonist_downed(c.id) {
+        return Vec::new();
+    }
+    let st = status_with(&c.body, true);
+    if st.is && st.why == Why::Legs {
+        return vec![line!("screen.foundry_settlements.downed_legs", "Downed: cannot walk")];
+    }
+    let cons = c.body.capacities().consciousness.min(1.0);
+    vec![line!(
+        "screen.foundry_settlements.downed_line",
+        "Downed: consciousness %s%% (blood %s%%)",
+        format!("{:.0}", cons * 100.0),
+        format!("{:.0}", c.body.blood.clamp(0.0, 1.0) * 100.0)
+    )]
+}
+
+/// RC4: "Untended wounds: N" and the medicine the doctor would use (the policy with full stock).
+pub fn wound_lines(c: &Colonist) -> Vec<Line> {
+    use super::body::Medicine;
+    let untended = c.body.needing_tend().len();
+    if c.body.is_unhurt() {
+        return Vec::new();
+    }
+    if untended == 0 {
+        let mut out = vec![line!("screen.foundry_settlements.untended_line", "Untended wounds: %s", "0")];
+        out.extend(infection_lines(c));
+        return out;
+    }
+    let grade = match super::work::choose_medicine(&c.body, &|_| 1).map_or(Medicine::None, |p| p.medicine) {
+        Medicine::None => line!("screen.foundry_settlements.medicine_none", "none"),
+        Medicine::Herbal => line!("screen.foundry_settlements.medicine_herbal", "herbal"),
+        Medicine::Medicine => line!("screen.foundry_settlements.medicine_medicine", "medicine"),
+        Medicine::Advanced => line!("screen.foundry_settlements.medicine_advanced", "advanced"),
+    };
+    let mut out = vec![
+        line!("screen.foundry_settlements.untended_line", "Untended wounds: %s", untended.to_string()),
+        line!("screen.foundry_settlements.medicine_line", "Medicine: %s", grade),
+    ];
+    out.extend(infection_lines(c));
+    out
+}
+
+/// BP1-infection: "Infection: 34%" (the worst one), "(tended)" while a tending holds. Nothing without one.
+pub fn infection_lines(c: &Colonist) -> Vec<Line> {
+    let worst = c.body.parts.iter().flat_map(|p| p.injuries.iter()).filter_map(|i| i.infection).max_by(|a, b| a.severity.total_cmp(&b.severity));
+    let Some(f) = worst else { return Vec::new() };
+    let pct = format!("{:.0}", f.severity.clamp(0.0, 1.0) * 100.0);
+    if f.tended_left > 0.0 {
+        vec![line!("screen.foundry_settlements.infection_tended_line", "Infection: %s%% (tended)", pct)]
+    } else {
+        vec![line!("screen.foundry_settlements.infection_line", "Infection: %s%%", pct)]
+    }
+}
+
+/// "Pain N%" and "Consciousness N%", shown only when there is something to read.
+pub fn pain_lines(c: &Colonist) -> Vec<Line> {
+    let pain = c.body.pain();
+    let caps = c.body.capacities();
+    let mut out = Vec::new();
+    if pain > 0.0 {
+        out.push(line!("screen.foundry_settlements.pain_line", "Pain %s%%", format!("{:.0}", pain * 100.0)));
+    }
+    if caps.consciousness < 0.995 {
+        out.push(line!("screen.foundry_settlements.consciousness_line", "Consciousness %s%%", format!("{:.0}", caps.consciousness.min(1.0) * 100.0)));
+    }
+    out
+}

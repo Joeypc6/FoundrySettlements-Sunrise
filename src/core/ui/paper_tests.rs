@@ -1,0 +1,509 @@
+//! The paper windows (hut window, body sheet): helpers other tests read them with, and their own tests.
+
+use super::build::{self, Targets};
+use super::compose::{self, Cmd, Env, Frame, Target, compose};
+use super::ids::{Act, Id};
+use super::layout::{self, TEXTURES};
+use super::paper::{self, Paper, PaperView, PartState, Row, Tone};
+use super::view::{Body, MAX_BYTES, Txt, View};
+use crate::core::body::{Kind, Side};
+use crate::core::camp::Camp;
+use crate::core::screens::{self, Click, Live, Screen};
+use crate::core::{ColonistId, Work, blueprint, body_sheet};
+
+fn root() -> std::path::PathBuf {
+    std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+}
+
+fn lang(name: &str) -> serde_json::Value {
+    serde_json::from_str(&std::fs::read_to_string(root().join(format!("assets/foundry_settlements/lang/{name}.json"))).unwrap()).unwrap()
+}
+
+pub(crate) fn english() -> impl Fn(&str) -> Option<String> {
+    let en = lang("en_us");
+    move |k| en.get(k).and_then(|v| v.as_str()).map(str::to_owned)
+}
+
+pub(crate) fn en(t: &Txt) -> String {
+    t.render(&english())
+}
+
+/// The paper window the owner sees for `screen`.
+pub(crate) fn built(camp: &Camp, screen: Screen, live: &Live) -> (PaperView, Targets) {
+    let (view, targets) = build::view(camp, screen, camp.owner, live, 0).expect("a window");
+    match view.body {
+        Body::Hut(p) | Body::Colonist(p) => (p, targets),
+        other => panic!("not a paper window: {other:?}"),
+    }
+}
+
+/// Every text of a tab, rendered in English.
+pub(crate) fn texts_of(p: &PaperView) -> Vec<String> {
+    let mut out = Vec::new();
+    for r in &p.rows {
+        match r {
+            Row::Header(t) | Row::Text { text: t, .. } => out.push(en(t)),
+            Row::Pair { left, right, .. } => out.extend([en(left), en(right)]),
+            Row::Meter { label, value, .. } => out.extend([en(label), en(value)]),
+            Row::Part { label, note, .. } => out.extend(std::iter::once(en(label)).chain(note.iter().map(en))),
+            Row::Item { title, sub, .. } => out.extend([en(title), en(sub)]),
+            Row::Button { lead, label, .. } => out.extend(lead.iter().map(en).chain([en(label)])),
+            Row::Skill { name, .. } => out.push(en(name)),
+            Row::Goods { title, sub, buttons, .. } => out.extend([en(title), en(sub)].into_iter().chain(buttons.iter().map(|b| en(&b.label)))),
+        }
+    }
+    out
+}
+
+/// The row of a tab that stands for `click`.
+pub(crate) fn row_of(t: &Targets, click: &Click) -> Option<usize> {
+    t.rows.iter().position(|c| c == click)
+}
+
+/// A camp with a built farm hut, a builder hut and colonists, one hired at the farm.
+pub(crate) fn camp() -> (Camp, u32, ColonistId) {
+    let mut camp = Camp::new(7, "Test", [0, 64, 0]);
+    for k in 0..4u128 {
+        camp.recruit(100 + k, &format!("C{k}"), 0).unwrap();
+    }
+    let order = camp.place_order(blueprint::hut(Work::Farm, 1), [0, 64, 0], 0, None, &[], None).unwrap();
+    camp.finish_order(order, 1);
+    let wp = camp.workplaces[0].id;
+    let worker = camp.colonists[0].id;
+    crate::core::modules::assign(&mut camp, wp, worker).unwrap();
+    (camp, wp, worker)
+}
+
+fn hut_screens(wp: u32) -> Vec<Screen> {
+    std::iter::once(Screen::Hut(wp)).chain((0..super::hut::TABS).map(|t| Screen::HutTab(wp, t))).collect()
+}
+
+fn body_screens(id: ColonistId) -> Vec<Screen> {
+    std::iter::once(Screen::Colonist(id)).chain((0..=super::body::CONFIRM).map(|t| Screen::ColonistTab(id, t))).collect()
+}
+
+/// A colonist with a missing finger, a fitted arm, a wound and an order that waits for a part.
+fn hurt(camp: &mut Camp, i: usize) {
+    let body = &mut camp.colonists[i].body;
+    let finger = body.find(Kind::Finger, Side::Left).unwrap();
+    body.parts[finger].state = crate::core::body::State::Missing;
+    let arm = body.find(Kind::Arm, Side::Right).unwrap();
+    body.parts[arm].state = crate::core::body::State::Fitted { item: "foundry_settlements:wooden_arm".into(), efficiency: 1.0 };
+}
+
+fn all_screens() -> Vec<(Camp, Screen)> {
+    let (mut camp, wp, worker) = camp();
+    hurt(&mut camp, 0);
+    hut_screens(wp).into_iter().chain(body_screens(worker)).map(|s| (camp.clone(), s)).collect()
+}
+
+#[test]
+fn every_tab_of_both_windows_survives_the_wire() {
+    for (camp, screen) in all_screens() {
+        let (view, targets) = build::view(&camp, screen, camp.owner, &Live::default(), 2).unwrap();
+        let bytes = view.encode();
+        assert!(bytes.len() < MAX_BYTES, "{screen:?}: {} bytes", bytes.len());
+        assert_eq!(View::decode(&bytes), Some(view.clone()), "{screen:?}");
+        // The server's list stands row for row beside the view's.
+        assert_eq!(view.rows(), targets.rows.len(), "{screen:?}");
+        // Every truncation and every flipped byte is refused or read, never a panic.
+        for n in 0..bytes.len() {
+            assert_eq!(View::decode(&bytes[..n]), None, "{screen:?} cut at {n}");
+        }
+        for i in 0..bytes.len() {
+            let mut g = bytes.clone();
+            g[i] ^= 0xFF;
+            let _ = View::decode(&g);
+        }
+    }
+}
+
+#[test]
+fn tab_back_close_and_row_ids_map_to_their_clicks() {
+    let (camp, wp, worker) = camp();
+    let r = |t: &Targets, act, row| build::resolve(t, Id::new(act, row));
+    let (_, hut) = built(&camp, Screen::Hut(wp), &Live::default());
+    for tab in 0..super::hut::TABS {
+        assert_eq!(r(&hut, Act::PaperTab, u16::from(tab)), Some(Click::Open(Screen::HutTab(wp, tab))));
+    }
+    assert_eq!(r(&hut, Act::PaperTab, u16::from(super::hut::TABS)), None);
+    assert_eq!(r(&hut, Act::Back, 0), Some(Click::Open(Screen::Orders)));
+    assert_eq!(r(&hut, Act::Close, 0), Some(Click::Close));
+    let (_, body) = built(&camp, Screen::Colonist(worker), &Live::default());
+    for tab in 0..super::body::TABS {
+        assert_eq!(r(&body, Act::PaperTab, u16::from(tab)), Some(Click::Open(Screen::ColonistTab(worker, tab))));
+    }
+    assert_eq!(r(&body, Act::PaperTab, u16::from(super::body::CONFIRM)), None, "the confirmation is not a tab");
+    assert_eq!(r(&body, Act::Back, 0), Some(Click::Open(Screen::Citizens)));
+    // A row id is the server's row; a row that isn't a button, or past the list, is refused.
+    for (screen, camp) in [(Screen::HutTab(wp, 1), &camp), (Screen::HutTab(wp, 2), &camp), (Screen::ColonistTab(worker, 4), &camp)] {
+        let (p, t) = built(camp, screen, &Live::default());
+        for (i, click) in t.rows.iter().enumerate() {
+            let want = (*click != Click::Nothing).then(|| click.clone());
+            assert_eq!(r(&t, Act::PaperRow, i as u16), want, "{screen:?} row {i}");
+            assert_eq!(p.rows[i].pressable(), *click != Click::Nothing, "{screen:?} row {i}: {:?}", p.rows[i]);
+        }
+        assert_eq!(r(&t, Act::PaperRow, t.rows.len() as u16), None);
+        assert_eq!(r(&t, Act::PaperRow, 4000), None);
+    }
+    // The book windows' actions mean nothing here, and the paper's mean nothing in a book window.
+    for act in Act::ALL {
+        if !matches!(act, Act::Close | Act::Back | Act::PaperTab | Act::PaperRow) {
+            assert_eq!(r(&hut, act, 0), None, "{act:?}");
+            assert_eq!(r(&body, act, 0), None, "{act:?}");
+        }
+    }
+    let prison = build::view(&camp, Screen::Prison, camp.owner, &Live::default(), 0).unwrap().1;
+    assert_eq!(r(&prison, Act::PaperTab, 0), None);
+    assert_eq!(r(&prison, Act::PaperRow, 0), None);
+}
+
+#[test]
+fn the_hut_window_offers_every_action_of_the_hut() {
+    let (mut camp, wp, worker) = camp();
+    let live = Live::default();
+    let (_, t) = built(&camp, Screen::HutTab(wp, 1), &live);
+    assert!(row_of(&t, &Click::Fire { id: worker }).is_some());
+    let (_, t) = built(&camp, Screen::HutTab(wp, 2), &live);
+    for click in [Click::HutUpgrade { wp }, Click::HutRepair { wp }, Click::HutRemove { wp }] {
+        assert!(row_of(&t, &click).is_some(), "{click:?}");
+    }
+    let (p, t) = built(&camp, Screen::HutTab(wp, 3), &live);
+    assert_eq!(t.rows[0], Click::Setting { wp, key: "enabled" });
+    assert!(texts_of(&p).iter().any(|s| s == "Crop"), "{:?}", texts_of(&p));
+    // Upgrade lists the next level's materials and orders it.
+    let (p, _) = built(&camp, Screen::HutTab(wp, 2), &live);
+    assert!(p.rows.iter().any(|r| matches!(r, Row::Pair { right, .. } if en(right).starts_with('x'))), "materials are listed");
+    screens::apply(&mut camp, Screen::HutTab(wp, 2), &Click::HutUpgrade { wp }, false);
+    assert!(camp.workplaces[0].upgrading.is_some());
+    let (p, _) = built(&camp, Screen::HutTab(wp, 2), &live);
+    assert!(en(&p.sub).contains("Upgrading to level 2"), "{}", en(&p.sub));
+    // Now busy: all three are drawn disabled, and a forged press changes nothing.
+    assert!(p.rows.iter().filter_map(|r| if let Row::Button { enabled, .. } = r { Some(*enabled) } else { None }).all(|e| !e));
+    let orders = camp.orders.len();
+    for click in [Click::HutUpgrade { wp }, Click::HutRepair { wp }, Click::HutRemove { wp }, Click::HutRemove { wp }] {
+        screens::apply(&mut camp, Screen::HutTab(wp, 2), &click, false);
+    }
+    assert_eq!(camp.orders.len(), orders);
+    // The upgrade shows under the hut's orders.
+    let (p, _) = built(&camp, Screen::HutTab(wp, 4), &live);
+    assert!(p.rows.iter().any(|r| matches!(r, Row::Item { title, .. } if en(title).contains("Upgrade"))), "{:?}", texts_of(&p));
+}
+
+#[test]
+fn the_hut_window_hires_up_to_the_room_and_back() {
+    let (mut camp, wp, worker) = camp();
+    let live = Live::default();
+    // A farm hut of level 1 has room for two; full, it offers no candidates.
+    let second = camp.colonists[1].id;
+    crate::core::modules::assign(&mut camp, wp, second).unwrap();
+    let (p, t) = built(&camp, Screen::HutTab(wp, 1), &live);
+    assert!(texts_of(&p).iter().any(|s| s == "The hut is full"), "{:?}", texts_of(&p));
+    assert!(!t.rows.iter().any(|c| matches!(c, Click::Hire { .. })));
+    assert!(t.rows.contains(&Click::Fire { id: second }));
+    screens::apply(&mut camp, Screen::HutTab(wp, 1), &Click::Fire { id: worker }, false);
+    let (_, t) = built(&camp, Screen::HutTab(wp, 1), &live);
+    let hire = t.rows.iter().find(|c| matches!(c, Click::Hire { .. })).cloned().expect("candidates");
+    screens::apply(&mut camp, Screen::HutTab(wp, 1), &hire, false);
+    let Click::Hire { id, .. } = hire else { unreachable!() };
+    assert_eq!(camp.colonists.iter().find(|c| c.id == id).unwrap().workplace, Some(wp));
+    assert!(build::view(&camp, Screen::Hut(99), camp.owner, &live, 0).is_none(), "a gone hut has no window");
+}
+
+#[test]
+fn a_stranger_is_refused_every_change_of_both_windows() {
+    let (mut camp, wp, worker) = camp();
+    hurt(&mut camp, 0);
+    camp.add_bill(worker, crate::core::surgery::PartRef::of(&camp.colonists[0].body, camp.colonists[0].body.find(Kind::Eye, Side::Left).unwrap()).unwrap(), crate::core::surgery::OpKind::Remove, None).unwrap();
+    let stranger = 0x5712A;
+    let friend = 0xF41E7D;
+    camp.permissions.set_rank(friend, crate::core::permissions::Rank::Friend);
+    let mut changing = 0;
+    for screen in hut_screens(wp).into_iter().chain(body_screens(worker)) {
+        for who in [stranger, friend] {
+            let (view, targets) = build::view(&camp, screen, who, &Live::default(), 0).unwrap();
+            let (Body::Hut(p) | Body::Colonist(p)) = &view.body else { panic!() };
+            for (i, row) in p.rows.iter().enumerate() {
+                let Some(click) = build::resolve(&targets, Id::new(Act::PaperRow, i as u16)) else { continue };
+                if screens::click_needs(&click).is_none() {
+                    continue;
+                }
+                changing += 1;
+                // Drawn disabled, and the rank lacks the right the press needs.
+                match row {
+                    Row::Button { enabled, .. } => assert!(!enabled, "{screen:?} {who:x} {click:?}"),
+                    Row::Item { act, .. } | Row::Skill { act, .. } => assert!(!act, "{screen:?} {who:x} {click:?}"),
+                    other => panic!("{other:?}"),
+                }
+                assert!(!camp.can(who, screens::click_needs(&click).unwrap()), "{click:?}");
+            }
+        }
+    }
+    assert!(changing > 40, "{changing} gated rows were looked at");
+    assert!(!camp.admits(stranger) && camp.admits(friend));
+}
+
+#[test]
+fn the_body_list_scrolls_over_every_part_with_fingers_and_toes() {
+    let (mut camp, _, worker) = camp();
+    hurt(&mut camp, 0);
+    let (p, t) = built(&camp, Screen::ColonistTab(worker, 1), &Live::default());
+    let sheet = body_sheet::rows(&camp.colonists[0].body);
+    let parts: Vec<(usize, &Row)> = p.rows.iter().enumerate().filter(|(_, r)| matches!(r, Row::Part { .. })).collect();
+    assert_eq!(parts.len(), sheet.len(), "every part of the sheet is a row");
+    for (n, (i, row)) in parts.iter().enumerate() {
+        let Row::Part { label, depth, state, .. } = row else { unreachable!() };
+        assert_eq!(en(label), sheet[n].label().to_english());
+        assert_eq!(*depth, sheet[n].depth);
+        assert_eq!(t.rows[*i], Click::Open(Screen::OperationPart(worker, sheet[n].part)));
+        assert_eq!(*state == PartState::Missing, sheet[n].missing);
+        assert_eq!(*state == PartState::Fitted, sheet[n].fitted.is_some());
+    }
+    let digits = sheet.iter().filter(|r| matches!(r.part.kind, Kind::Finger | Kind::Toe)).count();
+    assert_eq!(digits, 20);
+    // Scrolling to the end reaches the last parts: every row is drawn at some scroll position.
+    let view = build::view(&camp, Screen::ColonistTab(worker, 1), camp.owner, &Live::default(), 0).unwrap().0;
+    let geom = compose::list_geom(&view).unwrap();
+    assert!(geom.max_scroll() > 0, "the list scrolls");
+    let mut seen = std::collections::BTreeSet::new();
+    let tr = english();
+    let mut drawn = String::new();
+    for scroll in 0..=geom.max_scroll() {
+        seen.extend(geom.window(scroll));
+        let f = compose(&view, scroll, &Env { measure: &measure, tr: &tr, pointer: [0.0, 0.0], pressed: None });
+        for c in &f.cmds {
+            if let Cmd::Text { text, .. } = c {
+                drawn.push_str(text);
+                drawn.push('\n');
+            }
+        }
+    }
+    assert_eq!(seen.len(), p.rows.len());
+    for want in ["Left finger 1", "Right finger 5", "Left toe 1", "Right toe 5", "Missing", "Fitted: wooden arm"] {
+        assert!(drawn.contains(want), "{want} is never drawn");
+    }
+}
+
+#[test]
+fn bills_show_their_reason_and_a_right_click_cancels() {
+    let (mut camp, _, worker) = camp();
+    let eye = camp.colonists[0].body.find(Kind::Eye, Side::Left).unwrap();
+    let part = crate::core::surgery::PartRef::of(&camp.colonists[0].body, eye).unwrap();
+    let bill = camp.add_bill(worker, part, crate::core::surgery::OpKind::Remove, None).unwrap();
+    camp.rt.op_gaps.insert((worker.0, bill), crate::core::Reason::MissingPart("foundry_settlements:wooden_arm".into()));
+    let (p, t) = built(&camp, Screen::ColonistTab(worker, 2), &Live::default());
+    let (i, sub) = p.rows.iter().enumerate().find_map(|(i, r)| if let Row::Item { sub, tone: Tone::Bad, .. } = r { Some((i, en(sub))) } else { None }).expect("the bill");
+    assert!(sub.contains("Missing part"), "{sub}");
+    let click = t.rows[i].clone();
+    assert!(matches!(click, Click::Op(_)));
+    // A left press only looks; a right press cancels.
+    screens::apply(&mut camp, Screen::ColonistTab(worker, 2), &click, false);
+    assert_eq!(camp.colonists[0].ops.len(), 1);
+    screens::apply(&mut camp, Screen::ColonistTab(worker, 2), &click, true);
+    assert!(camp.colonists[0].ops.is_empty());
+}
+
+#[test]
+fn banish_asks_before_it_does_it() {
+    let (mut camp, _, worker) = camp();
+    let live = Live::default();
+    let (_, t) = built(&camp, Screen::Colonist(worker), &live);
+    assert!(row_of(&t, &Click::Banish { id: worker }).is_none(), "the overview only asks");
+    assert!(row_of(&t, &Click::Open(Screen::ColonistTab(worker, super::body::CONFIRM))).is_some());
+    let (_, t) = built(&camp, Screen::ColonistTab(worker, super::body::CONFIRM), &live);
+    assert!(row_of(&t, &Click::Banish { id: worker }).is_some());
+    assert!(row_of(&t, &Click::Open(Screen::Colonist(worker))).is_some(), "and offers to keep them");
+    let next = screens::apply(&mut camp, Screen::ColonistTab(worker, super::body::CONFIRM), &Click::Banish { id: worker }, false);
+    assert_eq!(next, Some(Screen::Citizens), "their sheet is gone with them");
+}
+
+#[test]
+fn banish_is_greyed_without_manage_huts_on_both_steps() {
+    let (camp, _, worker) = camp();
+    let lit = |viewer: u128, screen: Screen, click: Click| {
+        let (view, t) = build::view(&camp, screen, viewer, &Live::default(), 0).unwrap();
+        let Body::Colonist(p) = view.body else { panic!("not the colonist window") };
+        matches!(p.rows[row_of(&t, &click).unwrap()], Row::Button { enabled: true, .. })
+    };
+    let ask = Click::Open(Screen::ColonistTab(worker, super::body::CONFIRM));
+    let confirm = Screen::ColonistTab(worker, super::body::CONFIRM);
+    assert!(lit(camp.owner, Screen::Colonist(worker), ask.clone()) && lit(camp.owner, confirm, Click::Banish { id: worker }));
+    let stranger = camp.owner + 1;
+    assert!(!lit(stranger, Screen::Colonist(worker), ask));
+    assert!(!lit(stranger, confirm, Click::Banish { id: worker }));
+}
+
+#[test]
+fn the_graveyard_window_lists_its_resting_citizens() {
+    let (mut camp, wp, _) = camp();
+    camp.workplaces[0].building = "graveyard".into();
+    let (p, _) = built(&camp, Screen::Hut(wp), &Live::default());
+    assert!(texts_of(&p).contains(&"No one rests here yet".to_owned()));
+    for (name, day, hut) in [("Ada", 3, Some(wp)), ("Bram", 5, Some(wp)), ("Cleo", 6, None)] {
+        camp.burials.push(crate::core::corpses::Burial { name: name.into(), grave: [day, 64, 0], died: day as u64 * crate::core::thoughts::DAY, buried: 0, hut });
+    }
+    let (p, _) = built(&camp, Screen::Hut(wp), &Live::default());
+    let texts = texts_of(&p);
+    let at = |s: &str| texts.iter().position(|t| t == s);
+    assert!(at("Resting citizens").is_some() && at("Day 3").is_some() && at("Day 5").is_some(), "{texts:?}");
+    assert!(at("Bram") < at("Ada") && at("Cleo").is_none(), "latest first, this graveyard's only: {texts:?}");
+}
+
+fn measure(s: &str) -> f32 {
+    s.chars().count() as f32 * 6.0
+}
+
+fn frames(camp: &Camp, screen: Screen, scroll: usize, pointer: [f32; 2]) -> Frame {
+    let view = build::view(camp, screen, camp.owner, &Live::default(), 0).unwrap().0;
+    let tr = english();
+    compose(&view, scroll, &Env { measure: &measure, tr: &tr, pointer, pressed: None })
+}
+
+#[test]
+fn nothing_is_drawn_outside_a_paper_window_and_every_texture_ships() {
+    let dir = root().join("assets/foundry_settlements/textures/gui/window");
+    for (camp, screen) in all_screens() {
+        for (scroll, pointer) in [(0, [0.0, 0.0]), (3, [200.0, 100.0]), (99, [10.0, 50.0])] {
+            let f = frames(&camp, screen, scroll, pointer);
+            for c in &f.cmds {
+                if let Cmd::Sprite { tex, .. } = c {
+                    assert!(layout::texture_size(tex).is_some() && dir.join(format!("{tex}.png")).is_file(), "{screen:?}: {tex}");
+                }
+                let r = match c {
+                    Cmd::Sprite { dst, .. } => *dst,
+                    Cmd::Fill { rect, .. } => *rect,
+                    Cmd::Text { at, text, .. } => [at[0], at[1], measure(text), 8.0],
+                    Cmd::Item { at, size, .. } => [at[0], at[1], *size, *size],
+                    Cmd::Tooltip(_) => continue,
+                };
+                assert!(r[0] >= -0.01 && r[1] >= -0.01 && r[0] + r[2] <= f.size[0] + 0.01 && r[1] + r[3] <= f.size[1] + 0.01, "{screen:?}: {c:?} outside {:?}", f.size);
+            }
+        }
+    }
+    assert!(TEXTURES.iter().any(|t| t.0 == "builder_paper_wide2"));
+}
+
+#[test]
+fn the_side_tabs_and_footer_send_their_ids() {
+    let (camp, wp, _) = camp();
+    let f = frames(&camp, Screen::HutTab(wp, 3), 0, [0.0, 0.0]);
+    let sent: Vec<(Act, u16)> = f.hits.iter().filter_map(|h| if let Target::Send(id) = h.target { Some((id.act, id.row)) } else { None }).collect();
+    for tab in 0..paper::tabs(Paper::Hut).len() {
+        assert!(sent.contains(&(Act::PaperTab, tab as u16)));
+    }
+    assert!(sent.contains(&(Act::Back, 0)) && sent.contains(&(Act::Close, 0)));
+    // The hovered tab says its name.
+    let tab = f.hits.iter().find(|h| matches!(h.target, Target::Send(i) if i.act == Act::PaperTab && i.row == 4)).unwrap().rect;
+    let hovered = frames(&camp, Screen::HutTab(wp, 3), 0, [tab[0] + 3.0, tab[1] + 3.0]);
+    assert!(hovered.cmds.iter().any(|c| matches!(c, Cmd::Tooltip(l) if l[0] == "Orders and requests")));
+}
+
+#[test]
+fn every_paper_text_exists_in_english_and_german() {
+    let (mut camp, wp, worker) = camp();
+    hurt(&mut camp, 0);
+    let mut keys: Vec<String> = Vec::new();
+    // Both sides of the choices: with a fisher, a builder with its mode, an order, a bill and thoughts.
+    let eye = camp.colonists[0].body.find(Kind::Eye, Side::Left).unwrap();
+    let part = crate::core::surgery::PartRef::of(&camp.colonists[0].body, eye).unwrap();
+    camp.add_bill(worker, part, crate::core::surgery::OpKind::Remove, None).unwrap();
+    for n in crate::core::research_tree::tree().unlockers("tailor") {
+        camp.research.grant(n.id.as_str());
+    }
+    for work in [Work::Build, Work::Fish, Work::Cook, Work::Tailor] {
+        let at = [40 + 20 * work.index() as i32, 64, 40];
+        let order = camp.place_order(blueprint::hut(work, 1), at, 0, None, &[], None).unwrap();
+        camp.finish_order(order, 1);
+    }
+    camp.research.grant(crate::core::research_tree::tree().nodes.iter().find(|n| n.effects.iter().any(|e| e.id == "minecolonies:effects/buildermodeunlock")).unwrap().id.as_str());
+    camp.upgrade(wp, None, |_, _, _| None).unwrap();
+    let mut screens: Vec<Screen> = camp.workplaces.iter().flat_map(|w| hut_screens(w.id)).collect();
+    screens.extend(body_screens(worker));
+    let asked = std::cell::RefCell::new(Vec::<String>::new());
+    let tr = |k: &str| {
+        asked.borrow_mut().push(k.to_owned());
+        None
+    };
+    for screen in screens {
+        let view = build::view(&camp, screen, camp.owner, &Live::default(), 0).unwrap().0;
+        view.title.keys(&mut keys);
+        if let Body::Hut(p) | Body::Colonist(p) = &view.body {
+            p.sub.keys(&mut keys);
+            p.rows.iter().for_each(|r| r.keys(&mut keys));
+        }
+        for scroll in 0..compose::list_geom(&view).unwrap().max_scroll() + 1 {
+            let _ = compose(&view, scroll, &Env { measure: &measure, tr: &tr, pointer: [100.0, 60.0], pressed: None });
+        }
+    }
+    keys.extend(asked.into_inner());
+    keys.extend(paper::tabs(Paper::Hut).iter().chain(paper::tabs(Paper::Body)).map(|t| t.1.to_owned()));
+    keys.sort();
+    keys.dedup();
+    assert!(keys.len() > 80, "{} keys", keys.len());
+    let (en, de) = (lang("en_us"), lang("de_de"));
+    let mut same = Vec::new();
+    for k in &keys {
+        let e = en.get(k).and_then(|v| v.as_str()).unwrap_or_else(|| panic!("{k} is not in en_us"));
+        let d = de.get(k).and_then(|v| v.as_str()).unwrap_or_else(|| panic!("{k} is not in de_de"));
+        assert!(!e.is_empty() && !d.is_empty(), "{k}");
+        assert_eq!(e.matches("%s").count(), d.matches("%s").count(), "{k}: the arguments differ between the languages");
+        if e == d && k.starts_with("ui.") {
+            same.push(k.clone());
+        }
+    }
+    assert!(same.len() <= 2, "untranslated: {same:?}");
+}
+
+/// Writes the commands of the hut window and the body sheet for `tools/ui_preview.py`
+/// (`FOUNDRY_UI_DUMP=1 cargo test --lib dump_the_paper_windows`).
+#[test]
+fn dump_the_paper_windows_for_the_preview() {
+    let (mut camp, wp, worker) = camp();
+    camp.name = "Ironhold".into();
+    for (c, name) in camp.colonists.iter_mut().zip(["Alda Brook", "Brannoch", "Cedrith", "Dunmore"]) {
+        c.name = name.into();
+    }
+    hurt(&mut camp, 0);
+    let eye = camp.colonists[0].body.find(Kind::Eye, Side::Left).unwrap();
+    let part = crate::core::surgery::PartRef::of(&camp.colonists[0].body, eye).unwrap();
+    let bill = camp.add_bill(worker, part, crate::core::surgery::OpKind::Remove, None).unwrap();
+    camp.rt.op_gaps.insert((worker.0, bill), crate::core::Reason::MissingPart("foundry_settlements:wooden_arm".into()));
+    let live = Live { health: vec![(worker, 14.0, 20.0)], ..Default::default() };
+    let tr = english();
+    let sheet = built(&camp, Screen::ColonistTab(worker, 1), &live).0;
+    let missing = sheet.rows.iter().position(|r| matches!(r, Row::Part { state: PartState::Missing, .. })).unwrap();
+    let shot = |name: &str, screen: Screen, scroll: usize, pointer: [f32; 2]| {
+        let view = build::view(&camp, screen, camp.owner, &live, 0).unwrap().0;
+        let f = compose(&view, scroll, &Env { measure: &measure, tr: &tr, pointer, pressed: None });
+        let cmds: Vec<_> = f
+            .cmds
+            .iter()
+            .map(|c| match c {
+                Cmd::Sprite { tex, dst } => serde_json::json!({"op": "sprite", "tex": tex, "dst": dst}),
+                Cmd::Fill { rect, argb } => serde_json::json!({"op": "fill", "rect": rect, "argb": argb}),
+                Cmd::Text { text, at, argb, shadow } => serde_json::json!({"op": "text", "text": text, "at": at, "argb": argb, "shadow": shadow}),
+                Cmd::Item { item, at, size } => serde_json::json!({"op": "item", "item": item, "at": at, "size": size}),
+                Cmd::Tooltip(lines) => serde_json::json!({"op": "tooltip", "lines": lines}),
+            })
+            .collect();
+        serde_json::json!({"name": name, "size": f.size, "pointer": pointer, "cmds": cmds})
+    };
+    let windows = vec![
+        shot("hut", Screen::Hut(wp), 0, [0.0, 0.0]),
+        shot("hut_workers", Screen::HutTab(wp, 1), 0, [0.0, 0.0]),
+        shot("hut_build", Screen::HutTab(wp, 2), 0, [0.0, 0.0]),
+        shot("hut_settings", Screen::HutTab(wp, 3), 0, [0.0, 0.0]),
+        shot("hut_requests", Screen::HutTab(wp, 4), 0, [0.0, 0.0]),
+        // Scrolled to the left hand, so the missing finger and the fitted arm show.
+        shot("body", Screen::ColonistTab(worker, 1), missing.saturating_sub(4), [0.0, 0.0]),
+        shot("body_overview", Screen::Colonist(worker), 0, [0.0, 0.0]),
+        shot("body_operations", Screen::ColonistTab(worker, 2), 0, [0.0, 0.0]),
+        shot("body_mood", Screen::ColonistTab(worker, 3), 0, [0.0, 0.0]),
+        shot("body_skills", Screen::ColonistTab(worker, 4), 0, [0.0, 0.0]),
+        shot("body_gear", Screen::ColonistTab(worker, 5), 0, [0.0, 0.0]),
+    ];
+    let out = serde_json::to_string_pretty(&serde_json::json!({"windows": windows, "font_px": 6.0})).unwrap();
+    if std::env::var_os("FOUNDRY_UI_DUMP").is_some() {
+        std::fs::write(root().join("tools/ui_preview_cmds_b.json"), out).unwrap();
+    }
+}

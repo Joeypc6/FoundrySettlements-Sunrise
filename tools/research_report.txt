@@ -1,0 +1,30 @@
+MineColonies research import (DefaultResearchProvider.java)
+branches: 4
+nodes: 217  (civilian 68, combat 68, technology 77, unlockable 4)
+effects: 106
+
+items replaced by a vanilla equivalent:
+  ModBlocks.blockBarrel -> minecraft:barrel
+  ModBlocks.blockGrave -> minecraft:cobblestone_wall
+  ModBlocks.blockRack -> minecraft:chest
+  ModItems.ancientTome -> minecraft:enchanted_book
+  ModItems.assistantHammer_Diamond -> minecraft:diamond_pickaxe
+  ModItems.bannerRallyGuards -> minecraft:white_banner
+  ModItems.chorusBread -> minecraft:chorus_fruit
+  ModItems.clipboard -> minecraft:writable_book
+  ModItems.compost -> minecraft:bone_meal
+  ModItems.firearrow -> minecraft:arrow
+  ModItems.irongate -> minecraft:iron_bars
+  ModItems.mistletoe -> minecraft:sweet_berries
+  ModItems.pirateBoots_1 -> minecraft:leather_boots
+  ModItems.pirateBoots_2 -> minecraft:chainmail_boots
+  ModItems.plateArmorHelmet -> minecraft:iron_helmet
+  ModItems.scimitar -> minecraft:iron_sword
+  ModItems.scrollHighLight -> minecraft:paper
+  ModItems.sifterMeshString -> minecraft:string
+  ModItems.woodgate -> minecraft:oak_fence_gate
+tags mapped:
+  ModTags.concreteItems -> #foundry_settlements:concrete
+unresolved items (became minecraft:barrier): none
+unresolved tags: none
+consistency errors: none

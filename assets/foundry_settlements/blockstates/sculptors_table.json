@@ -1,0 +1,19 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "foundry_settlements:block/sculptors_table"
+    },
+    "facing=east": {
+      "model": "foundry_settlements:block/sculptors_table",
+      "y": 90
+    },
+    "facing=south": {
+      "model": "foundry_settlements:block/sculptors_table",
+      "y": 180
+    },
+    "facing=west": {
+      "model": "foundry_settlements:block/sculptors_table",
+      "y": 270
+    }
+  }
+}

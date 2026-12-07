@@ -1,0 +1,14 @@
+{
+  "_comment": "B3-construction: which blocks a builder places in which stage. Ids without the namespace; '*' matches any run of characters. Anything unlisted is a plain solid block.",
+  "weak_solid": ["sand", "red_sand", "suspicious_sand", "gravel", "suspicious_gravel", "*_concrete_powder", "anvil", "chipped_anvil", "damaged_anvil", "dragon_egg"],
+  "non_solid": [
+    "*_door", "*_trapdoor", "*_fence_gate", "*torch", "*lantern", "ladder", "*_sign", "*_hanging_sign", "*_button", "lever", "*_carpet", "moss_carpet",
+    "*_pressure_plate", "*rail", "vine", "*_vines", "*_vines_plant", "glow_lichen", "redstone_wire", "repeater", "comparator", "tripwire", "tripwire_hook", "*_sapling", "*_roots",
+    "grass", "short_grass", "tall_grass", "fern", "large_fern", "dandelion", "poppy", "blue_orchid", "allium", "azure_bluet", "*_tulip", "oxeye_daisy", "cornflower",
+    "lily_of_the_valley", "sunflower", "lilac", "rose_bush", "peony", "wither_rose", "sweet_berry_bush", "*candle", "snow", "chain", "*_chain", "end_rod", "lightning_rod", "scaffolding", "cobweb", "bell"
+  ],
+  "decor": [
+    "*_bed", "*_banner", "flower_pot", "potted_*", "painting", "item_frame", "glow_item_frame", "armor_stand", "chest", "trapped_chest", "ender_chest", "barrel",
+    "*shulker_box", "loom", "lectern", "cauldron", "brewing_stand", "*_head", "*_skull", "*_wall_head", "*_wall_skull", "decorated_pot", "jukebox", "note_block"
+  ]
+}

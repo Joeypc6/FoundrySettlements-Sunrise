@@ -1,0 +1,61 @@
+{
+  "template": "minecraft:snow",
+  "item": false,
+  "properties": {
+    "hardness": 0.0,
+    "explosion_resistance": 0.0,
+    "sounds": "minecraft:gravel",
+    "occludes": false,
+    "random_ticks": true,
+    "replaceable": true
+  },
+  "state_properties": {
+    "kind": {
+      "type": "enum",
+      "values": [
+        "dirt",
+        "sand",
+        "blood",
+        "insect_blood",
+        "vomit",
+        "ash",
+        "rubble",
+        "rock_rubble",
+        "slime",
+        "animal_filth",
+        "bile",
+        "fuel",
+        "trash"
+      ]
+    },
+    "level": {
+      "type": "enum",
+      "values": [
+        "1",
+        "2",
+        "3",
+        "4",
+        "5"
+      ]
+    }
+  },
+  "default_state": {
+    "kind": "dirt",
+    "level": "1"
+  },
+  "shapes": {
+    "default": [
+      [
+        0,
+        0,
+        0,
+        1,
+        0.0625,
+        1
+      ]
+    ]
+  },
+  "collision_shapes": {
+    "default": []
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "XTX",
+    "CXB",
+    "XXX"
+  ],
+  "key": {
+    "B": "minecraft:bow",
+    "C": "minecraft:iron_sword",
+    "T": "minecraft:gold_ingot",
+    "X": "#minecraft:planks"
+  },
+  "result": {
+    "id": "foundry_settlements:hut_gatehouse",
+    "count": 1
+  }
+}

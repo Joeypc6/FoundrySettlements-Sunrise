@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "decorations",
+  "pattern": [
+    "XTX",
+    "BIB",
+    "XXX"
+  ],
+  "key": {
+    "X": "#minecraft:planks",
+    "T": "minecraft:gold_ingot",
+    "I": "minecraft:iron_bars",
+    "B": "minecraft:stone_bricks"
+  },
+  "result": {
+    "id": "foundry_settlements:hut_warden",
+    "count": 1
+  }
+}

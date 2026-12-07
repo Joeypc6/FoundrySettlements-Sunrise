@@ -1,0 +1,8 @@
+{
+  "parent": "foundry_settlements:block/placed_part_case_base",
+  "textures": {
+    "top": "foundry_settlements:block/placed_part_stomach_fresh_top",
+    "side": "foundry_settlements:block/placed_part_stomach_fresh_side",
+    "particle": "foundry_settlements:block/placed_part_stomach_fresh_side"
+  }
+}

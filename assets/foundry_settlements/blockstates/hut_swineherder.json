@@ -1,0 +1,20 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "foundry_settlements:block/hut_swineherder",
+      "y": 0
+    },
+    "facing=east": {
+      "model": "foundry_settlements:block/hut_swineherder",
+      "y": 90
+    },
+    "facing=south": {
+      "model": "foundry_settlements:block/hut_swineherder",
+      "y": 180
+    },
+    "facing=west": {
+      "model": "foundry_settlements:block/hut_swineherder",
+      "y": 270
+    }
+  }
+}

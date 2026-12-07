@@ -1,0 +1,285 @@
+//! The body sheet, the colonist's window (MineColonies' `citizen/main.xml`, `job.xml`, `happiness.xml`
+//! and the citizen tabs): what the server shows for one colonist on each tab, and the click every row
+//! of it stands for. Drawing is `compose::paper`.
+//!
+//! Tabs: 0 overview (needs, health, the actions), 1 the body (capacities and every part, fingers and
+//! toes under their hand or foot, from `body_sheet::rows`), 2 the operation bills with their reasons,
+//! 3 mood with its thoughts, bonds and memories, 4 skills and work priorities, 5 clothes, gear and rooms.
+//! Tab 6 is not in the strip: Banish asks to be confirmed there.
+
+use super::build::Targets;
+use super::paper::{PartState, PaperView, Row, Rows, Tone};
+use super::view::{Body, Txt, View};
+use crate::core::body::Flow;
+use crate::core::camp::{Camp, Colonist, FULL};
+use crate::core::garments::Preset;
+use crate::core::operations::{chance_line, op_line, part_line};
+use crate::core::permissions::Action;
+use crate::core::screens::{Click, Live, Screen};
+use crate::core::{Line, Reason, Work, body_sheet, people, short};
+use crate::line;
+
+/// The tabs in the strip; the banish confirmation is one past them.
+pub const TABS: u8 = 6;
+pub const CONFIRM: u8 = TABS;
+
+/// The window for `screen` if it is a body sheet (`None` for another screen or a colonist who is gone).
+pub fn view(camp: &Camp, screen: Screen, viewer: u128, live: &Live, scroll: u16) -> Option<(View, Targets)> {
+    let (id, tab) = match screen {
+        Screen::Colonist(id) => (id, 0),
+        Screen::ColonistTab(id, tab) => (id, tab.min(CONFIRM)),
+        _ => return None,
+    };
+    let c = camp.colonists.iter().find(|c| c.id == id)?;
+    let mut b = Rows::new(camp, viewer);
+    let row_h = match tab {
+        0 | 5 | CONFIRM => 17,
+        1 => 12,
+        2 => 24,
+        _ => 13,
+    };
+    match tab {
+        0 => overview(&mut b, c, live),
+        1 => body(&mut b, c),
+        2 => operations(&mut b, c, live),
+        3 => mood(&mut b, c),
+        4 => skills(&mut b, c),
+        5 => gear(&mut b, c, live),
+        _ => confirm(&mut b, c),
+    }
+    let title = Txt::from(line!("screen.foundry_settlements.colonist_title", "%s - level %s", &c.name, c.level()));
+    let role: Line = c.hired.map_or_else(|| line!("message.foundry_settlements.colonist_cap", "Colonist"), |w| w.title_line());
+    let sub = Txt::from(line!("screen.foundry_settlements.sheet_role_mood", "%s - %s", role, people::mood_line(c.mood)));
+    let rows = std::mem::take(&mut b.rows);
+    let clicks = std::mem::take(&mut b.clicks);
+    let paper = PaperView { tab, title: title.clone(), sub, row_h, rows, back: true };
+    let view = View { title, scroll, manage: camp.can(viewer, Action::ManageHuts), edit_perms: camp.can(viewer, Action::EditPermissions), body: Body::Colonist(paper) };
+    Some((view, super::paper::targets(screen, clicks)))
+}
+
+fn lit(s: impl Into<String>) -> Txt {
+    Txt::lit(s)
+}
+
+fn pct(v: f32) -> u8 {
+    (v * 100.0).round().clamp(0.0, 100.0) as u8
+}
+
+fn meter(key: &str, value: Txt, share: f32) -> Row {
+    let p = pct(share);
+    Row::Meter { label: Txt::key(key), value, pct: p, tone: Tone::of_share(p) }
+}
+
+fn overview(b: &mut Rows, c: &Colonist, live: &Live) {
+    let camp = b.camp;
+    b.push(Row::text(Txt::from(crate::core::screens::doing(c)), Tone::Ink));
+    let health = live.health.iter().find(|h| h.0 == c.id).map(|h| (h.1, h.2)).or(c.health);
+    if let Some((h, m)) = health {
+        let share = h / m.max(1.0);
+        b.push(meter("ui.foundry_settlements.body_health", lit(format!("{:.0} / {:.0}", h, m)), share));
+    }
+    b.push(meter("ui.foundry_settlements.body_food", lit(format!("{:.0}%", c.hunger / FULL * 100.0)), c.hunger / FULL));
+    b.push(meter("ui.foundry_settlements.body_rest", lit(format!("{:.0}%", c.rest / FULL * 100.0)), c.rest / FULL));
+    b.push(Row::text(Txt::from(crate::core::recreation::need_line(c)), Tone::Muted));
+    for l in crate::core::body_sheet::lines(camp, c).into_iter().chain(crate::core::exposure::lines(c)) {
+        // The temperature (or comfort range) and "no untended wounds" are facts, not alarms.
+        let calm = matches!(l.key, "screen.foundry_settlements.temp_line" | "screen.foundry_settlements.comfort_line") || (l.key == "screen.foundry_settlements.untended_line" && c.body.needing_tend().is_empty());
+        b.push(Row::text(Txt::from(l), if calm { Tone::Muted } else { Tone::Bad }));
+    }
+    if let Some(stage) = c.poison.as_ref().and_then(|p| crate::core::poison::stage(p, camp.rt.last_tick.unwrap_or(0))) {
+        b.push(Row::text(Txt::from(line!("screen.foundry_settlements.food_poisoning", "Food poisoning (%s)", stage.line())), Tone::Bad));
+    }
+    let to = |tab: u8| Click::Open(Screen::ColonistTab(c.id, tab));
+    b.button(None, Txt::key("screen.foundry_settlements.operations_button"), Some(Txt::from(line!("screen.foundry_settlements.operations_lore", "Order surgery: remove, install or replace parts"))), Click::Open(Screen::Operations(c.id)), true, false);
+    b.button(None, Txt::key("ui.foundry_settlements.body_banish"), Some(Txt::key("ui.foundry_settlements.body_banish_tip")), to(CONFIRM), c.prisoner.is_none() && b.allowed(&Click::Banish { id: c.id }), false);
+}
+
+fn body(b: &mut Rows, c: &Colonist) {
+    let caps = c.body.capacities();
+    b.push(Row::Header(Txt::key("ui.foundry_settlements.body_capacities")));
+    for (key, v) in [
+        ("ui.foundry_settlements.cap_consciousness", caps.consciousness),
+        ("ui.foundry_settlements.cap_moving", caps.moving),
+        ("ui.foundry_settlements.cap_manipulation", caps.manipulation),
+        ("ui.foundry_settlements.cap_sight", caps.sight),
+        ("ui.foundry_settlements.cap_hearing", caps.hearing),
+        ("ui.foundry_settlements.cap_breathing", caps.breathing),
+        ("ui.foundry_settlements.cap_blood_pumping", caps.blood_pumping),
+        ("ui.foundry_settlements.cap_filtration", caps.filtration),
+    ] {
+        b.push(meter(key, lit(format!("{}%", pct(v))), v));
+    }
+    b.push(meter("ui.foundry_settlements.body_blood", lit(format!("{}%", pct(c.body.blood))), c.body.blood));
+    let stage = c.body.blood_loss();
+    let tone = if stage.is_some() { Tone::Bad } else { Tone::Muted };
+    b.push(Row::Pair { left: Txt::key("ui.foundry_settlements.body_blood_loss"), right: Txt::from(body_sheet::stage_line(stage)), tone });
+    let tone = if c.body.bleed_rate() > 0.0 { Tone::Bad } else { Tone::Muted };
+    b.push(Row::Pair { left: Txt::key("ui.foundry_settlements.body_bleeding"), right: Txt::from(body_sheet::bleeding_line(&c.body)), tone });
+    let wounds = body_sheet::wounds(&c.body);
+    if !wounds.is_empty() {
+        b.push(Row::Header(Txt::key("ui.foundry_settlements.body_wounds")));
+        for (name, flow, state) in wounds {
+            let tone = match flow {
+                Flow::Bleeding => Tone::Bad,
+                Flow::Clotting => Tone::Ink,
+                _ => Tone::Muted,
+            };
+            b.push(Row::Pair { left: Txt::from(name), right: Txt::from(state), tone });
+        }
+    }
+    b.push(Row::Header(Txt::key("ui.foundry_settlements.body_parts")));
+    for r in body_sheet::rows(&c.body) {
+        let state = if r.missing {
+            PartState::Missing
+        } else if r.fitted.is_some() {
+            PartState::Fitted
+        } else {
+            PartState::Natural
+        };
+        let note = r.fitted.as_deref().map(|i| lit(short(i).replace('_', " ")));
+        let row = Row::Part { label: Txt::from(r.label()), depth: r.depth, pct: pct(r.hp), state, note, act: true };
+        b.act(row, Click::Open(Screen::OperationPart(c.id, r.part)));
+    }
+}
+
+fn operations(b: &mut Rows, c: &Colonist, live: &Live) {
+    let camp = b.camp;
+    b.push(Row::text(Txt::from(line!("operations.foundry_settlements.bills_count", "Operations ordered: %s/%s", c.ops.len().to_string(), crate::core::surgery::MAX_BILLS.to_string())), Tone::Ink));
+    b.push(Row::text(Txt::key("ui.foundry_settlements.body_bill_hint"), Tone::Muted));
+    for bill in &c.ops {
+        let title = Txt::from(line!("operations.foundry_settlements.bill", "%s %s", op_line(bill.op), part_line(bill.part)));
+        let chance = Txt::from(chance_line(camp.predicted_chance(c.id, bill.part, bill.op, bill.item.as_deref(), &live.stock)));
+        // Why it waits: the part isn't to be had ("Missing part", "Part rotten") or no doctor is free.
+        let gap = camp.rt.op_gaps.get(&(c.id.0, bill.id)).map(|g| {
+            // The part by its name, not its id ("wooden arm").
+            let named = match g {
+                Reason::MissingPart(i) => Reason::MissingPart(i.replace('_', " ")),
+                Reason::PartRotten(i) => Reason::PartRotten(i.replace('_', " ")),
+                other => other.clone(),
+            };
+            Txt::from(named.line())
+        });
+        let with = bill.item.as_ref().map(|i| Txt::from(line!("operations.foundry_settlements.bill_item", "With: %s", Line::lit(short(i).replace('_', " ")))));
+        let tone = if gap.is_some() { Tone::Bad } else { Tone::Muted };
+        let mut parts = vec![chance];
+        parts.extend(with);
+        parts.extend(gap);
+        let sub = Txt::Template { en: vec!["%s"; parts.len()].join(" - "), args: parts };
+        let click = Click::Op(crate::core::operations::OpClick::Bill { id: c.id, bill: bill.id });
+        let act = b.allowed(&click);
+        b.act(Row::Item { title, sub, tone, act }, click);
+    }
+    if c.ops.is_empty() {
+        b.push(Row::text(Txt::key("ui.foundry_settlements.body_no_bills"), Tone::Muted));
+    }
+    b.button(None, Txt::key("screen.foundry_settlements.operations_button"), Some(Txt::from(line!("screen.foundry_settlements.operations_lore", "Order surgery: remove, install or replace parts"))), Click::Open(Screen::Operations(c.id)), true, false);
+}
+
+fn mood(b: &mut Rows, c: &Colonist) {
+    let camp = b.camp;
+    let share = (c.mood as f32 + 100.0) / 200.0;
+    let value = Txt::Template { en: "%s (%s)".into(), args: vec![Txt::from(people::mood_line(c.mood)), lit(format!("{:+}", c.mood))] };
+    b.push(meter("ui.foundry_settlements.body_mood", value, share));
+    b.push(Row::Header(Txt::key("ui.foundry_settlements.body_thoughts")));
+    let thoughts = c.thoughts.lines(camp.rt.last_tick.unwrap_or(0));
+    for (what, v) in &thoughts {
+        b.push(Row::Pair { left: Txt::from(what), right: lit(format!("{v:+}")), tone: if *v < 0 { Tone::Bad } else { Tone::Good } });
+    }
+    if thoughts.is_empty() {
+        b.push(Row::text(Txt::key("ui.foundry_settlements.body_no_thoughts"), Tone::Muted));
+    }
+    if !c.traits.is_empty() || !c.perks.is_empty() {
+        b.push(Row::Header(Txt::key("ui.foundry_settlements.body_traits")));
+        for t in &c.traits {
+            b.push(Row::text(Txt::from(t.name_line()), Tone::Ink));
+        }
+        for k in &c.perks {
+            b.push(Row::text(Txt::from(people::perk_line(k)), Tone::Good));
+        }
+    }
+    b.push(Row::Header(Txt::key("screen.foundry_settlements.bonds")));
+    let mut any = false;
+    for (o, v) in &c.bonds.colonists {
+        if let Some(x) = camp.colonists.iter().find(|x| x.id.0 == *o) {
+            any = true;
+            b.push(Row::pair(lit(x.name.clone()), Txt::from(people::standing(*v).line())));
+        }
+    }
+    if let Some(v) = c.bonds.players.get(&camp.owner) {
+        any = true;
+        b.push(Row::pair(Txt::key("ui.foundry_settlements.body_you"), Txt::from(people::standing(*v).line())));
+    }
+    if !any {
+        b.push(Row::text(Txt::key("screen.foundry_settlements.no_bonds"), Tone::Muted));
+    }
+    b.push(Row::Header(Txt::key("screen.foundry_settlements.memories")));
+    let mem: Vec<Line> = c.memory.recent.iter().rev().take(8).map(|e| e.kind.describe()).collect();
+    for l in &mem {
+        b.push(Row::text(Txt::from(l), Tone::Ink));
+    }
+    if mem.is_empty() {
+        b.push(Row::text(Txt::key("screen.foundry_settlements.no_memories"), Tone::Muted));
+    }
+}
+
+fn skills(b: &mut Rows, c: &Colonist) {
+    b.push(Row::text(Txt::key("ui.foundry_settlements.body_skills_hint"), Tone::Muted));
+    for w in Work::ALL {
+        let click = Click::Priority { id: c.id, work: w };
+        let act = b.allowed(&click);
+        let row = Row::Skill { name: Txt::from(w.title_line()), level: c.skill(w).min(255) as u8, prio: c.priorities.0[w.index()], xp: c.xp.0[w.index()], act };
+        b.act(row, click);
+    }
+}
+
+/// The picker's policies: preset, name key, tooltip key.
+const OUTFITS: [(Preset, &str, &str); 3] = [
+    (Preset::Anything, "ui.foundry_settlements.outfit_anything", "ui.foundry_settlements.outfit_anything_tip"),
+    (Preset::Worker, "ui.foundry_settlements.outfit_worker", "ui.foundry_settlements.outfit_worker_tip"),
+    (Preset::Soldier, "ui.foundry_settlements.outfit_soldier", "ui.foundry_settlements.outfit_soldier_tip"),
+];
+
+fn gear(b: &mut Rows, c: &Colonist, live: &Live) {
+    let camp = b.camp;
+    // The outfit picker: one row per policy, the colonist's own one marked.
+    b.push(Row::Header(Txt::key("ui.foundry_settlements.body_outfit")));
+    for (preset, name, tip) in OUTFITS {
+        let chosen = c.outfit.preset == preset;
+        let label = Txt::key(if chosen { "ui.foundry_settlements.outfit_chosen" } else { "ui.foundry_settlements.outfit_choose" });
+        b.button(Some(Txt::key(name)), label, Some(Txt::key(tip)), Click::Outfit { id: c.id, preset }, !chosen, chosen);
+    }
+    b.push(Row::Header(Txt::key("ui.foundry_settlements.body_worn")));
+    for g in c.apparel.worn() {
+        let state = line!("screen.foundry_settlements.garment_state", "Condition %s%%, %s", format!("{:.0}", g.health() * 100.0), g.quality.name());
+        let tone = if g.worn_out() || g.tainted { Tone::Bad } else { Tone::Ink };
+        b.push(Row::Pair { left: lit(g.name()), right: Txt::from(state), tone });
+    }
+    if c.apparel.worn().is_empty() {
+        b.push(Row::text(Txt::key("ui.foundry_settlements.body_no_clothes"), Tone::Muted));
+    }
+    if let Some((_, gear)) = live.gear.iter().find(|g| g.0 == c.id) {
+        b.push(Row::Header(Txt::key("ui.foundry_settlements.body_gear")));
+        for (slot, item) in gear {
+            b.push(Row::pair(lit(short(item).replace('_', " ")), Txt::from(crate::core::screens::slot_line(*slot))));
+        }
+    }
+    b.push(Row::Header(Txt::key("ui.foundry_settlements.body_rooms")));
+    let rooms = [
+        (camp.bedroom_of(c.id), line!("room.foundry_settlements.c_bedroom", "Bedroom"), line!("room.foundry_settlements.no_bedroom", "No bedroom")),
+        (camp.dining_room_of(c.id), line!("room.foundry_settlements.c_dining", "Dining room"), line!("room.foundry_settlements.no_dining", "No dining room")),
+        (camp.rec_room_of(c.id), line!("room.foundry_settlements.c_rec", "Rec room"), line!("room.foundry_settlements.no_rec", "No rec room")),
+    ];
+    for (room, label, none) in rooms {
+        match room {
+            Some(r) => b.button(Some(Txt::from(label)), Txt::key("ui.foundry_settlements.body_open"), Some(Txt::from(line!("room.foundry_settlements.click_room", "Click: open the room"))), Click::Open(Screen::Room(crate::core::room_info::key_of(r))), true, false),
+            None => b.push(Row::text(Txt::from(none), Tone::Muted)),
+        }
+    }
+}
+
+fn confirm(b: &mut Rows, c: &Colonist) {
+    b.push(Row::text(Txt::from(line!("ui.foundry_settlements.body_banish_ask", "Banish %s from the camp?", &c.name)), Tone::Bad));
+    b.push(Row::text(Txt::key("ui.foundry_settlements.body_banish_lore"), Tone::Muted));
+    b.button(None, Txt::key("ui.foundry_settlements.body_banish"), None, Click::Banish { id: c.id }, true, false);
+    b.button(None, Txt::key("ui.foundry_settlements.body_cancel"), None, Click::Open(Screen::Colonist(c.id)), true, false);
+}

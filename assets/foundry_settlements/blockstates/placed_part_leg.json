@@ -1,0 +1,424 @@
+{
+  "variants": {
+    "facing=north,frozen=false,stage=fresh": {
+      "sunrise:select": {
+        "property": "foundry_settlements:gore",
+        "cases": [
+          {
+            "when": "on",
+            "apply": {
+              "model": "foundry_settlements:block/placed_part_leg_raw_fresh"
+            }
+          }
+        ],
+        "fallback": {
+          "model": "foundry_settlements:block/placed_part_leg_fresh"
+        }
+      }
+    },
+    "facing=east,frozen=false,stage=fresh": {
+      "sunrise:select": {
+        "property": "foundry_settlements:gore",
+        "cases": [
+          {
+            "when": "on",
+            "apply": {
+              "model": "foundry_settlements:block/placed_part_leg_raw_fresh",
+              "y": 90
+            }
+          }
+        ],
+        "fallback": {
+          "model": "foundry_settlements:block/placed_part_leg_fresh",
+          "y": 90
+        }
+      }
+    },
+    "facing=south,frozen=false,stage=fresh": {
+      "sunrise:select": {
+        "property": "foundry_settlements:gore",
+        "cases": [
+          {
+            "when": "on",
+            "apply": {
+              "model": "foundry_settlements:block/placed_part_leg_raw_fresh",
+              "y": 180
+            }
+          }
+        ],
+        "fallback": {
+          "model": "foundry_settlements:block/placed_part_leg_fresh",
+          "y": 180
+        }
+      }
+    },
+    "facing=west,frozen=false,stage=fresh": {
+      "sunrise:select": {
+        "property": "foundry_settlements:gore",
+        "cases": [
+          {
+            "when": "on",
+            "apply": {
+              "model": "foundry_settlements:block/placed_part_leg_raw_fresh",
+              "y": 270
+            }
+          }
+        ],
+        "fallback": {
+          "model": "foundry_settlements:block/placed_part_leg_fresh",
+          "y": 270
+        }
+      }
+    },
+    "facing=north,frozen=true,stage=fresh": {
+      "sunrise:select": {
+        "property": "foundry_settlements:gore",
+        "cases": [
+          {
+            "when": "on",
+            "apply": {
+              "model": "foundry_settlements:block/placed_part_leg_raw_fresh_f"
+            }
+          }
+        ],
+        "fallback": {
+          "model": "foundry_settlements:block/placed_part_leg_fresh_f"
+        }
+      }
+    },
+    "facing=east,frozen=true,stage=fresh": {
+      "sunrise:select": {
+        "property": "foundry_settlements:gore",
+        "cases": [
+          {
+            "when": "on",
+            "apply": {
+              "model": "foundry_settlements:block/placed_part_leg_raw_fresh_f",
+              "y": 90
+            }
+          }
+        ],
+        "fallback": {
+          "model": "foundry_settlements:block/placed_part_leg_fresh_f",
+          "y": 90
+        }
+      }
+    },
+    "facing=south,frozen=true,stage=fresh": {
+      "sunrise:select": {
+        "property": "foundry_settlements:gore",
+        "cases": [
+          {
+            "when": "on",
+            "apply": {
+              "model": "foundry_settlements:block/placed_part_leg_raw_fresh_f",
+              "y": 180
+            }
+          }
+        ],
+        "fallback": {
+          "model": "foundry_settlements:block/placed_part_leg_fresh_f",
+          "y": 180
+        }
+      }
+    },
+    "facing=west,frozen=true,stage=fresh": {
+      "sunrise:select": {
+        "property": "foundry_settlements:gore",
+        "cases": [
+          {
+            "when": "on",
+            "apply": {
+              "model": "foundry_settlements:block/placed_part_leg_raw_fresh_f",
+              "y": 270
+            }
+          }
+        ],
+        "fallback": {
+          "model": "foundry_settlements:block/placed_part_leg_fresh_f",
+          "y": 270
+        }
+      }
+    },
+    "facing=north,frozen=false,stage=stale": {
+      "sunrise:select": {
+        "property": "foundry_settlements:gore",
+        "cases": [
+          {
+            "when": "on",
+            "apply": {
+              "model": "foundry_settlements:block/placed_part_leg_raw_stale"
+            }
+          }
+        ],
+        "fallback": {
+          "model": "foundry_settlements:block/placed_part_leg_stale"
+        }
+      }
+    },
+    "facing=east,frozen=false,stage=stale": {
+      "sunrise:select": {
+        "property": "foundry_settlements:gore",
+        "cases": [
+          {
+            "when": "on",
+            "apply": {
+              "model": "foundry_settlements:block/placed_part_leg_raw_stale",
+              "y": 90
+            }
+          }
+        ],
+        "fallback": {
+          "model": "foundry_settlements:block/placed_part_leg_stale",
+          "y": 90
+        }
+      }
+    },
+    "facing=south,frozen=false,stage=stale": {
+      "sunrise:select": {
+        "property": "foundry_settlements:gore",
+        "cases": [
+          {
+            "when": "on",
+            "apply": {
+              "model": "foundry_settlements:block/placed_part_leg_raw_stale",
+              "y": 180
+            }
+          }
+        ],
+        "fallback": {
+          "model": "foundry_settlements:block/placed_part_leg_stale",
+          "y": 180
+        }
+      }
+    },
+    "facing=west,frozen=false,stage=stale": {
+      "sunrise:select": {
+        "property": "foundry_settlements:gore",
+        "cases": [
+          {
+            "when": "on",
+            "apply": {
+              "model": "foundry_settlements:block/placed_part_leg_raw_stale",
+              "y": 270
+            }
+          }
+        ],
+        "fallback": {
+          "model": "foundry_settlements:block/placed_part_leg_stale",
+          "y": 270
+        }
+      }
+    },
+    "facing=north,frozen=true,stage=stale": {
+      "sunrise:select": {
+        "property": "foundry_settlements:gore",
+        "cases": [
+          {
+            "when": "on",
+            "apply": {
+              "model": "foundry_settlements:block/placed_part_leg_raw_stale_f"
+            }
+          }
+        ],
+        "fallback": {
+          "model": "foundry_settlements:block/placed_part_leg_stale_f"
+        }
+      }
+    },
+    "facing=east,frozen=true,stage=stale": {
+      "sunrise:select": {
+        "property": "foundry_settlements:gore",
+        "cases": [
+          {
+            "when": "on",
+            "apply": {
+              "model": "foundry_settlements:block/placed_part_leg_raw_stale_f",
+              "y": 90
+            }
+          }
+        ],
+        "fallback": {
+          "model": "foundry_settlements:block/placed_part_leg_stale_f",
+          "y": 90
+        }
+      }
+    },
+    "facing=south,frozen=true,stage=stale": {
+      "sunrise:select": {
+        "property": "foundry_settlements:gore",
+        "cases": [
+          {
+            "when": "on",
+            "apply": {
+              "model": "foundry_settlements:block/placed_part_leg_raw_stale_f",
+              "y": 180
+            }
+          }
+        ],
+        "fallback": {
+          "model": "foundry_settlements:block/placed_part_leg_stale_f",
+          "y": 180
+        }
+      }
+    },
+    "facing=west,frozen=true,stage=stale": {
+      "sunrise:select": {
+        "property": "foundry_settlements:gore",
+        "cases": [
+          {
+            "when": "on",
+            "apply": {
+              "model": "foundry_settlements:block/placed_part_leg_raw_stale_f",
+              "y": 270
+            }
+          }
+        ],
+        "fallback": {
+          "model": "foundry_settlements:block/placed_part_leg_stale_f",
+          "y": 270
+        }
+      }
+    },
+    "facing=north,frozen=false,stage=rotten": {
+      "sunrise:select": {
+        "property": "foundry_settlements:gore",
+        "cases": [
+          {
+            "when": "on",
+            "apply": {
+              "model": "foundry_settlements:block/placed_part_leg_raw_rotten"
+            }
+          }
+        ],
+        "fallback": {
+          "model": "foundry_settlements:block/placed_part_leg_rotten"
+        }
+      }
+    },
+    "facing=east,frozen=false,stage=rotten": {
+      "sunrise:select": {
+        "property": "foundry_settlements:gore",
+        "cases": [
+          {
+            "when": "on",
+            "apply": {
+              "model": "foundry_settlements:block/placed_part_leg_raw_rotten",
+              "y": 90
+            }
+          }
+        ],
+        "fallback": {
+          "model": "foundry_settlements:block/placed_part_leg_rotten",
+          "y": 90
+        }
+      }
+    },
+    "facing=south,frozen=false,stage=rotten": {
+      "sunrise:select": {
+        "property": "foundry_settlements:gore",
+        "cases": [
+          {
+            "when": "on",
+            "apply": {
+              "model": "foundry_settlements:block/placed_part_leg_raw_rotten",
+              "y": 180
+            }
+          }
+        ],
+        "fallback": {
+          "model": "foundry_settlements:block/placed_part_leg_rotten",
+          "y": 180
+        }
+      }
+    },
+    "facing=west,frozen=false,stage=rotten": {
+      "sunrise:select": {
+        "property": "foundry_settlements:gore",
+        "cases": [
+          {
+            "when": "on",
+            "apply": {
+              "model": "foundry_settlements:block/placed_part_leg_raw_rotten",
+              "y": 270
+            }
+          }
+        ],
+        "fallback": {
+          "model": "foundry_settlements:block/placed_part_leg_rotten",
+          "y": 270
+        }
+      }
+    },
+    "facing=north,frozen=true,stage=rotten": {
+      "sunrise:select": {
+        "property": "foundry_settlements:gore",
+        "cases": [
+          {
+            "when": "on",
+            "apply": {
+              "model": "foundry_settlements:block/placed_part_leg_raw_rotten_f"
+            }
+          }
+        ],
+        "fallback": {
+          "model": "foundry_settlements:block/placed_part_leg_rotten_f"
+        }
+      }
+    },
+    "facing=east,frozen=true,stage=rotten": {
+      "sunrise:select": {
+        "property": "foundry_settlements:gore",
+        "cases": [
+          {
+            "when": "on",
+            "apply": {
+              "model": "foundry_settlements:block/placed_part_leg_raw_rotten_f",
+              "y": 90
+            }
+          }
+        ],
+        "fallback": {
+          "model": "foundry_settlements:block/placed_part_leg_rotten_f",
+          "y": 90
+        }
+      }
+    },
+    "facing=south,frozen=true,stage=rotten": {
+      "sunrise:select": {
+        "property": "foundry_settlements:gore",
+        "cases": [
+          {
+            "when": "on",
+            "apply": {
+              "model": "foundry_settlements:block/placed_part_leg_raw_rotten_f",
+              "y": 180
+            }
+          }
+        ],
+        "fallback": {
+          "model": "foundry_settlements:block/placed_part_leg_rotten_f",
+          "y": 180
+        }
+      }
+    },
+    "facing=west,frozen=true,stage=rotten": {
+      "sunrise:select": {
+        "property": "foundry_settlements:gore",
+        "cases": [
+          {
+            "when": "on",
+            "apply": {
+              "model": "foundry_settlements:block/placed_part_leg_raw_rotten_f",
+              "y": 270
+            }
+          }
+        ],
+        "fallback": {
+          "model": "foundry_settlements:block/placed_part_leg_rotten_f",
+          "y": 270
+        }
+      }
+    }
+  }
+}

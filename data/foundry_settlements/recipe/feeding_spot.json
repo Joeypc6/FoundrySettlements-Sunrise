@@ -1,0 +1,16 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "decorations",
+  "pattern": [
+    "WW",
+    "SS"
+  ],
+  "key": {
+    "W": "minecraft:wheat",
+    "S": "minecraft:stick"
+  },
+  "result": {
+    "id": "foundry_settlements:feeding_spot",
+    "count": 1
+  }
+}

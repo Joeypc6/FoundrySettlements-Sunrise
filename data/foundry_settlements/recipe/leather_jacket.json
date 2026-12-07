@@ -1,0 +1,14 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "pattern": [
+    "MMM"
+  ],
+  "key": {
+    "M": "minecraft:leather"
+  },
+  "result": {
+    "id": "foundry_settlements:leather_jacket",
+    "count": 1
+  }
+}

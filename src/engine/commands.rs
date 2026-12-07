@@ -1,0 +1,2471 @@
+//! `/foundry`: the first camp's control surface. Every command checks that the player owns the camp
+//! it changes; the server decides everything.
+
+use super::lang::{lit, text};
+use crate::{tr, trx};
+use super::state::{State, with_state};
+use super::{COLONIST, DIMENSION, camp_of, named, world};
+use crate::core::blueprint::Blueprint;
+use crate::core::permissions::{Action, Rank};
+use crate::core::camp::{Camp, DirectOrder, ZoneKind, describe};
+use crate::core::Line;
+use crate::line;
+use crate::core::claims::{self, Claim, Founding};
+use crate::core::people;
+use crate::core::screens::Screen;
+use crate::core::sites;
+use crate::core::Face;
+use crate::core::sculpture::{Material, Size, order_sculpture};
+use crate::core::{ColonistId, Work, short};
+use mod_api::*;
+use std::cell::RefCell;
+use std::collections::HashMap;
+
+pub(super) type Answer = Result<i32, Box<Text>>;
+
+fn fail(text: Text) -> Answer {
+    Err(Box::new(text))
+}
+
+/// A refusal whose reason comes from `core` (shown as is).
+fn fail_s(line: Line) -> Answer {
+    fail(text(&line))
+}
+
+/// Blocks (taxicab) a player reaches a corpse from with `/foundry corpse strip`.
+const STRIP_REACH: u32 = 8;
+
+fn say(host: &mut dyn ServerHost, line: Text) {
+    let _ = host.commands().feedback(line, false);
+}
+
+pub(super) fn player_of(source: &CommandSource) -> Result<PlayerRef, Box<Text>> {
+    match source {
+        CommandSource::Player { player, .. } => Ok(*player),
+        _ => Err(Box::new(tr!("message.foundry_settlements.only_player", "Only a player can run this."))),
+    }
+}
+
+pub(super) fn word<'a>(cmd: &'a CommandInvocation, name: &str) -> Option<&'a str> {
+    match cmd.argument(name)? {
+        CommandArgumentValue::String(s) => Some(s.as_str()),
+        _ => None,
+    }
+}
+
+pub(super) fn int(cmd: &CommandInvocation, name: &str) -> Option<i32> {
+    match cmd.argument(name)? {
+        CommandArgumentValue::Integer(i) => Some(*i),
+        _ => None,
+    }
+}
+
+fn pos(cmd: &CommandInvocation, name: &str) -> Option<[i32; 3]> {
+    match cmd.argument(name)? {
+        CommandArgumentValue::BlockPos(p) => Some(*p),
+        _ => None,
+    }
+}
+
+/// Runs `f` on the player's camp.
+fn with_camp(host: &mut dyn ServerHost, source: &CommandSource, f: impl FnOnce(&mut dyn ServerHost, &mut Camp) -> Answer) -> Answer {
+    let player = player_of(source)?;
+    let owner = player.uuid();
+    let at = player.entity().position(&*host);
+    with_state(|state| {
+        let Some(i) = camp_of(state, owner, at) else { return fail(tr!("message.foundry_settlements.no_camp_found", "You have no camp. Found one with /foundry found <name>.")) };
+        let answer = f(host, &mut state.camps[i]);
+        state.dirty = true;
+        answer
+    })
+}
+
+fn overworld_time(host: &mut dyn ServerHost) -> u64 {
+    host.level(DIMENSION).and_then(|l| l.game_time(&*host)).unwrap_or(0).max(0) as u64
+}
+
+/// Runs `f` with the camp and a world view of it (for reports that read containers and blocks).
+pub(super) fn with_view(host: &mut dyn ServerHost, source: &CommandSource, f: impl FnOnce(&mut Camp, &mut world::SunriseWorld<'_, '_>) -> Vec<Text>) -> Answer {
+    let player = player_of(source)?;
+    let owner = player.uuid();
+    let at = player.entity().position(&*host);
+    let Some(level) = host.level(DIMENSION) else { return fail(tr!("message.foundry_settlements.no_overworld", "The overworld isn't loaded.")) };
+    let lines = with_state(|state: &mut State| {
+        let i = camp_of(state, owner, at)?;
+        let mut camp = std::mem::replace(&mut state.camps[i], Camp::new(0, "", [0, 0, 0]));
+        let mut uuids = HashMap::new();
+        let mut entities = HashMap::new();
+        for c in &camp.colonists {
+            uuids.insert(c.id, c.uuid);
+            if let Some(e) = level.entity_by_uuid(&*host, EntityUuid(c.uuid)) {
+                entities.insert(c.id, e);
+            }
+        }
+        let time = level.game_time(&*host).unwrap_or(0).max(0) as u64;
+        let mut w = world::SunriseWorld {
+            host: RefCell::new(&mut *host),
+            level,
+            entities,
+            cargo: &mut state.cargo,
+            known: RefCell::new(&mut state.creatures),
+            uuids,
+            hands: None,
+            time,
+            night: false,
+        };
+        let lines = f(&mut camp, &mut w);
+        state.camps[i] = camp;
+        Some(lines)
+    });
+    let Some(lines) = lines else { return fail(tr!("message.foundry_settlements.no_camp_found", "You have no camp. Found one with /foundry found <name>.")) };
+    for line in lines {
+        say(host, line);
+    }
+    Ok(1)
+}
+
+/// Whether a pasted block counts as placed: written, or already standing in the wanted state.
+/// `wrote` is `None` where the state could not be resolved.
+fn counts_as_placed(already: bool, wrote: Option<bool>) -> bool {
+    wrote.is_some() && (already || wrote == Some(true))
+}
+
+#[cfg(test)]
+mod paste_count_tests {
+    use super::counts_as_placed;
+
+    #[test]
+    fn a_block_that_already_stands_is_not_a_failed_paste() {
+        // Upgrade 105: level 2 repeats level 1's blocks; set_block answers false for them.
+        assert!(counts_as_placed(true, Some(false)));
+        assert!(counts_as_placed(false, Some(true)));
+        assert!(!counts_as_placed(false, Some(false)), "a refused write still fails");
+        assert!(!counts_as_placed(false, None), "an unresolvable state still fails");
+    }
+}
+
+/// Places every block of `bp` at once in its exact states (`foundry debug paste`, and the build
+/// order completion). Returns (placed, failed).
+fn paste_blueprint(host: &mut dyn ServerHost, bp: &Blueprint, origin: [i32; 3], rot: u8) -> Result<(i32, i32), Box<Text>> {
+    let level = host.level(DIMENSION).ok_or_else(|| Box::new(lit("no overworld")))?;
+    let (mut placed, mut failed) = (0, 0);
+    for part in &bp.parts {
+        let r = crate::core::blueprint::rotate(part.at, rot);
+        let at = [origin[0] + r[0], origin[1] + r[1], origin[2] + r[2]];
+        let state = {
+            let states = host.block_states();
+            states.metadata().and_then(|meta| {
+                let mut st = meta.default_state(meta.key(&part.block)?).ok()?;
+                for (k, v) in crate::core::blueprint::rotate_props(&part.props, rot) {
+                    if let Ok(next) = meta.with(st, &k, &v) {
+                        st = next;
+                    }
+                }
+                // A two-part block keeps no props in its blueprint: its turn is the builder's.
+                if let (Some(f), true) = (part.facing, part.block.ends_with("_door") || part.block.ends_with("_bed")) {
+                    if let Ok(next) = meta.with(st, "facing", ["south", "west", "north", "east"][((f + rot) % 4) as usize]) {
+                        st = next;
+                    }
+                }
+                Some(st)
+            })
+        };
+        // `set_block` answers false for an unchanged state: an upgrade's level 2 repeats many level 1
+        // blocks, and those already stand, so they are not failures.
+        let already = state.is_some_and(|st| level.block_state(&*host, at) == Some(st));
+        let wrote = state.map(|st| level.set_block(host, at, st, BlockUpdateFlags::CLIENTS));
+        if counts_as_placed(already, wrote.map(|r| matches!(r, Ok(true)))) {
+            placed += 1;
+        } else {
+            failed += 1;
+        }
+        // A door, bed or tall plant is one blueprint part but two blocks (a builder's item places both):
+        // without its other half a pasted door is open above and the room around it leaks.
+        if let Some((second_at, prop, value)) = crate::core::blueprint::second_half(&part.block, at, part.facing.map(|f| (f + rot) % 4)) {
+            let dir = part.facing.map(|f| ["south", "west", "north", "east"][((f + rot) % 4) as usize]);
+            let second = {
+                let states = host.block_states();
+                states.metadata().and_then(|meta| {
+                    let mut st = meta.default_state(meta.key(&part.block)?).ok()?;
+                    if let (Some(d), true) = (dir, part.block.ends_with("_door") || part.block.ends_with("_bed")) {
+                        if let Ok(next) = meta.with(st, "facing", d) {
+                            st = next;
+                        }
+                    }
+                    if let Ok(next) = meta.with(st, prop, value) {
+                        st = next;
+                    }
+                    Some(st)
+                })
+            };
+            if let Some(st) = second {
+                let _ = level.set_block(host, second_at, st, BlockUpdateFlags::CLIENTS);
+            }
+        }
+    }
+    Ok((placed, failed))
+}
+
+/// `foundry debug complete [order]` (test aid): pastes the nearest open build order (or order `id`) and
+/// runs the completion a builder triggers on its last block.
+fn complete_order(host: &mut dyn ServerHost, source: &CommandSource, id: Option<u32>) -> Answer {
+    let player = player_of(source)?;
+    let at = player.entity().position(&*host).ok_or_else(|| Box::new(tr!("message.foundry_settlements.where_are_you", "Where are you?")))?;
+    let level = host.level(DIMENSION).ok_or_else(|| Box::new(tr!("message.foundry_settlements.no_overworld", "The overworld isn't loaded.")))?;
+    let now = level.game_time(&*host).unwrap_or(0).max(0) as u64;
+    let mut job = None;
+    with_camp(host, source, |_, camp| {
+        let Some(id) = id.or_else(|| camp.nearest_open_order(at)) else {
+            return fail(tr!("message.foundry_settlements.no_open_order", "No open build order."));
+        };
+        let Some(o) = camp.orders.iter().find(|o| o.id == id && !o.done) else {
+            return fail(tr!("message.foundry_settlements.no_such_order", "No open build order #%s.", id));
+        };
+        job = Some((id, o.blueprint.clone(), o.origin, o.rot));
+        Ok(1)
+    })?;
+    let Some((id, bp, origin, rot)) = job else { return Ok(0) };
+    let (placed, failed) = paste_blueprint(host, &bp, origin, rot)?;
+    with_camp(host, source, |host, camp| {
+        camp.finish_order(id, now);
+        let workplaces = camp.workplaces.len();
+        say(host, tr!("message.foundry_settlements.order_completed", "Completed order #%s (%s): %s blocks, %s failed; %s workplaces.", id, bp.name.clone(), placed, failed, workplaces));
+        Ok(placed)
+    })
+}
+
+/// `foundry debug captive [name]`: see `Camp::debug_captive`.
+fn debug_captive(host: &mut dyn ServerHost, source: &CommandSource, name: Option<String>) -> Answer {
+    with_view(host, source, move |camp, w| {
+        use crate::core::World;
+        let now = w.time();
+        match camp.debug_captive(w, name.as_deref(), now) {
+            Ok(id) => {
+                let who = camp.index(id).map(|i| camp.colonists[i].name.clone()).unwrap_or_default();
+                vec![tr!("message.foundry_settlements.debug_captive", "%s was put in a cell as a prisoner.", who)]
+            }
+            Err(why) => vec![text(&why)],
+        }
+    })
+}
+
+// ---- RAIDS (R0; R7 adds the rest of `/foundry raid(s)`)
+
+/// Runs `f` with the camp and a world view via `try_with_state` (never re-enters the lock).
+fn with_raid_view(host: &mut dyn ServerHost, source: &CommandSource, dirty: bool, f: impl FnOnce(&mut Camp, &mut world::SunriseWorld<'_, '_>) -> Vec<Text>) -> Answer {
+    let player = player_of(source)?;
+    let owner = player.uuid();
+    let at = player.entity().position(&*host);
+    let Some(level) = host.level(DIMENSION) else { return fail(tr!("message.foundry_settlements.no_overworld", "The overworld isn't loaded.")) };
+    let Some(lines) = super::state::try_with_state(|state: &mut State| {
+        let i = camp_of(state, owner, at)?;
+        let mut camp = std::mem::replace(&mut state.camps[i], Camp::new(0, "", [0, 0, 0]));
+        let mut uuids = HashMap::new();
+        let mut entities = HashMap::new();
+        for c in &camp.colonists {
+            uuids.insert(c.id, c.uuid);
+            if let Some(e) = level.entity_by_uuid(&*host, EntityUuid(c.uuid)) {
+                entities.insert(c.id, e);
+            }
+        }
+        let time = level.game_time(&*host).unwrap_or(0).max(0) as u64;
+        let mut w = world::SunriseWorld {
+            host: RefCell::new(&mut *host),
+            level,
+            entities,
+            cargo: &mut state.cargo,
+            known: RefCell::new(&mut state.creatures),
+            uuids,
+            hands: None,
+            time,
+            night: false,
+        };
+        let lines = f(&mut camp, &mut w);
+        state.camps[i] = camp;
+        if dirty {
+            state.dirty = true;
+        }
+        Some(lines)
+    }) else {
+        return fail(tr!("message.foundry_settlements.no_camp_found", "You have no camp. Found one with /foundry found <name>."));
+    };
+    let Some(lines) = lines else { return fail(tr!("message.foundry_settlements.no_camp_found", "You have no camp. Found one with /foundry found <name>.")) };
+    for line in lines {
+        say(host, line);
+    }
+    Ok(1)
+}
+
+/// `foundry raids status`: the raid level, the difficulty and when the next raid may come.
+fn raids_status(host: &mut dyn ServerHost, source: &CommandSource) -> Answer {
+    with_raid_view(host, source, false, |camp, w| {
+        use crate::core::raids;
+        let s = raids::status(camp, w);
+        let row = trx!(
+            "message.foundry_settlements.raids_status",
+            "Raid level %s (raids need %s), %s home beds, difficulty %s of 14, %s nights since the last raid, %s extra nights.",
+            lit(s.level.to_string()),
+            lit(raids::MIN_RAID_LEVEL.to_string()),
+            lit(s.beds.to_string()),
+            lit(s.difficulty.to_string()),
+            lit(s.nights_since.to_string()),
+            lit(s.extra_days.to_string())
+        );
+        let next = if s.active {
+            tr!("message.foundry_settlements.raids_active", "A raid is under way.")
+        } else if !camp.rt.raid_settings.enabled {
+            tr!("message.foundry_settlements.raids_world_off", "Raids are off in the world rules.")
+        } else if !camp.raids.enabled {
+            tr!("message.foundry_settlements.raids_camp_off", "Raids are off for this colony.")
+        } else if s.waiting {
+            tr!("message.foundry_settlements.raids_waiting", "A raid is waiting for the next nightfall.")
+        } else {
+            tr!("message.foundry_settlements.raids_chance", "Chance that the next nightfall sets a raid for the one after: %s", format!("{:.0}%", s.chance * 100.0))
+        };
+        vec![row, next]
+    })
+}
+
+/// `foundry raids on|off`: per-camp raid toggle.
+fn raids_toggle(host: &mut dyn ServerHost, source: &CommandSource, on: bool) -> Answer {
+    let player = player_of(source)?;
+    let owner = player.uuid();
+    let at = player.entity().position(&*host);
+    let name = super::state::try_with_state(|state| {
+        let i = camp_of(state, owner, at)?;
+        state.camps[i].raids.enabled = on;
+        state.dirty = true;
+        Some(state.camps[i].name.clone())
+    })
+    .flatten();
+    let Some(name) = name else { return fail(tr!("message.foundry_settlements.no_camp_found", "You have no camp. Found one with /foundry found <name>.")) };
+    say(
+        host,
+        if on {
+            tr!("message.foundry_settlements.raids_on", "Raids are now on for %s.", name)
+        } else {
+            tr!("message.foundry_settlements.raids_off", "Raids are now off for %s.", name)
+        },
+    );
+    Ok(1)
+}
+
+/// `foundry raid [culture] [amount]`: forces a raid now, skipping schedule and level (refuses on peaceful).
+fn raid_start(host: &mut dyn ServerHost, source: &CommandSource, culture: Option<&str>, amount: Option<i32>) -> Answer {
+    use crate::core::raids::{self, Culture, Start};
+    let culture = match culture {
+        None => None,
+        Some(key) => match Culture::from_key(key) {
+            Some(c) => Some(c),
+            None => return fail(tr!("message.foundry_settlements.raider_culture", "Cultures: barbarian, pirate, egyptian, norsemen, amazon.")),
+        },
+    };
+    let count = amount.map(|n| n.max(1) as u32);
+    with_raid_view(host, source, true, move |camp, w| {
+        vec![match raids::start(camp, w, true, culture, count) {
+            Start::Started => {
+                let came = camp.raids.active.as_ref().map_or(0, |a| a.initial);
+                tr!("message.foundry_settlements.raid_started", "The raid started with %s raiders.", came)
+            }
+            Start::NoSpawnPoint => tr!("message.foundry_settlements.raid_no_spawn", "No raid: there is no loaded place for the raiders to start from."),
+            Start::CannotRaid | Start::TooSmall => {
+                if crate::core::World::peaceful(w) {
+                    tr!("message.foundry_settlements.raids_peaceful", "There are no raids on peaceful.")
+                } else {
+                    tr!("message.foundry_settlements.raid_cannot", "No raid: one is already under way, or the world is on peaceful.")
+                }
+            }
+        }]
+    })
+}
+
+/// `foundry raid end`: stops the running raid.
+fn raid_end(host: &mut dyn ServerHost, source: &CommandSource) -> Answer {
+    with_raid_view(host, source, true, |camp, w| {
+        if camp.raids.active.is_none() {
+            return vec![tr!("message.foundry_settlements.raid_none_active", "No raid is under way.")];
+        }
+        crate::core::raid_run::end(camp, w, crate::core::raid_run::Ending::Defeated);
+        vec![tr!("message.foundry_settlements.raid_ended", "The raid has been ended.")]
+    })
+}
+
+/// `foundry rally`: sends the colony's guards to the caller for `RALLY_TICKS`.
+fn raid_rally(host: &mut dyn ServerHost, source: &CommandSource) -> Answer {
+    let player = player_of(source)?;
+    let owner = player.uuid();
+    let at = player.entity().position(&*host).ok_or_else(|| Box::new(tr!("message.foundry_settlements.where_are_you", "Where are you?")))?;
+    let Some(level) = host.level(DIMENSION) else { return fail(tr!("message.foundry_settlements.no_overworld", "The overworld isn't loaded.")) };
+    let time = level.game_time(&*host).unwrap_or(0).max(0) as u64;
+    let pos = [at[0].floor() as i32, at[1].floor() as i32, at[2].floor() as i32];
+    let result = super::state::try_with_state(|state| {
+        let i = camp_of(state, owner, Some(at))?;
+        Some(crate::core::defence::rally(&mut state.camps[i], owner, pos, time))
+    })
+    .flatten();
+    match result {
+        None => fail(tr!("message.foundry_settlements.no_camp_found", "You have no camp. Found one with /foundry found <name>.")),
+        Some(None) => fail(tr!("message.foundry_settlements.rally_denied", "You do not have permission to rally the guards.")),
+        Some(Some(0)) => {
+            say(host, tr!("message.foundry_settlements.rally_none", "No guards answered the rally."));
+            Ok(0)
+        }
+        Some(Some(n)) => {
+            say(host, tr!("message.foundry_settlements.rally_called", "Rallied %s guards to your position.", n));
+            Ok(n as i32)
+        }
+    }
+}
+
+/// `foundry ransom pay <name>`: success is announced through the camp's notes.
+fn ransom_pay(host: &mut dyn ServerHost, source: &CommandSource, name: Option<&str>) -> Answer {
+    let name = name.unwrap_or_default().to_string();
+    with_raid_view(host, source, true, move |camp, w| match crate::core::kidnap::pay_ransom(camp, w, &name) {
+        Ok(_) => Vec::new(),
+        Err(line) => vec![super::lang::text(&line)],
+    })
+}
+
+/// `foundry debug raid tonight` (test aid): a raid waits for the next nightfall.
+fn raid_tonight(host: &mut dyn ServerHost, source: &CommandSource) -> Answer {
+    with_view(host, source, |camp, w| {
+        vec![if crate::core::raids::book(camp, w) {
+            tr!("message.foundry_settlements.raids_booked", "A raid is set for the next nightfall.")
+        } else {
+            tr!("message.foundry_settlements.raids_peaceful", "There are no raids on peaceful.")
+        }]
+    })
+}
+
+/// `foundry debug raid now <amount>` (test aid): a raid of that size starts at once.
+fn raid_now(host: &mut dyn ServerHost, source: &CommandSource, amount: Option<i32>) -> Answer {
+    let amount = amount.unwrap_or(1).max(1) as u32;
+    with_view(host, source, move |camp, w| {
+        use crate::core::raids::{self, Start};
+        vec![match raids::start(camp, w, true, None, Some(amount)) {
+            Start::Started => {
+                let came = camp.raids.active.as_ref().map_or(0, |a| a.initial);
+                tr!("message.foundry_settlements.raid_started", "The raid started with %s raiders.", came)
+            }
+            Start::NoSpawnPoint => tr!("message.foundry_settlements.raid_no_spawn", "No raid: there is no loaded place for the raiders to start from."),
+            Start::CannotRaid | Start::TooSmall => tr!("message.foundry_settlements.raid_cannot", "No raid: one is already under way, or the world is on peaceful."),
+        }]
+    })
+}
+
+/// `foundry debug raid state` (test aid): the running raid's roster, phase and nights.
+fn raid_state(host: &mut dyn ServerHost, source: &CommandSource) -> Answer {
+    with_view(host, source, |camp, _| {
+        use crate::core::raid_run;
+        use crate::core::raids::Phase;
+        let Some(a) = camp.raids.active.as_ref() else {
+            return vec![tr!("message.foundry_settlements.raid_none", "No raid is under way. Blocks still to restore: %s", camp.raids.restore.len())];
+        };
+        let phase = match a.phase {
+            Phase::Preparing => tr!("message.foundry_settlements.raid_preparing", "at the camp fires"),
+            Phase::Raiding => tr!("message.foundry_settlements.raid_raiding", "raiding"),
+        };
+        let at = a.points.iter().map(|p| format!("{} {} {}", p.spawn[0], p.spawn[1], p.spawn[2])).collect::<Vec<_>>().join("; ");
+        vec![trx!(
+            "message.foundry_settlements.raid_state",
+            "%s: %s of %s raiders, %s, %s camp fires, %s nights left, started from %s.",
+            text(&a.culture.title()),
+            lit(raid_run::alive(a).to_string()),
+            lit(a.initial.to_string()),
+            phase,
+            lit(a.points.iter().map(|p| p.campfires.len()).sum::<usize>().to_string()),
+            lit(a.nights_left.to_string()),
+            lit(at)
+        )]
+    })
+}
+
+/// `foundry debug raider <culture> [role] [tier]` (test aid, RAIDS R1): one raider beside the player,
+/// as a raid of level 200 at normal difficulty makes it. Its drops are the PC probe's emerald.
+fn debug_raider(host: &mut dyn ServerHost, source: &CommandSource, culture: Option<&str>, role: Option<&str>, tier: Option<i32>) -> Answer {
+    use crate::core::raids::{Culture, Role, Spawn};
+    let player = player_of(source)?;
+    let Some(culture) = culture.and_then(Culture::from_key) else {
+        return fail(tr!("message.foundry_settlements.raider_culture", "Cultures: barbarian, pirate, egyptian, norsemen, amazon."));
+    };
+    let role = match role.unwrap_or("melee") {
+        "melee" => Role::Melee,
+        "archer" => Role::Archer,
+        "chief" => Role::Chief,
+        _ => return fail(tr!("message.foundry_settlements.raider_role", "Roles: melee, archer, chief.")),
+    };
+    let at = player.entity().position(&*host).ok_or_else(|| Box::new(tr!("message.foundry_settlements.where_are_you", "Where are you?")))?;
+    let level = player.level(&*host).ok_or_else(|| Box::new(tr!("message.foundry_settlements.where_are_you", "Where are you?")))?;
+    let kind = crate::core::raiders::kind_of(culture, role);
+    let tier = tier.unwrap_or(0).clamp(0, 5) as u8;
+    let spawn = Spawn { kind, at: [at[0] + 2.0, at[1], at[2]], level: 200, diff_mod: 1.0, tier, elite: false, rider: None };
+    let uuid = super::raiders::spawn(host, level, &spawn).first().copied();
+    let entity = uuid.and_then(|uuid| level.entity_by_uuid(host, EntityUuid(uuid)));
+    let Some(entity) = entity else {
+        return fail(tr!("message.foundry_settlements.raider_refused", "No raider appeared (there are none on peaceful)."));
+    };
+    let _ = entity.add_tag(host, super::raiders::PROBE_TAG);
+    let health = host.living(entity).and_then(|l| l.health(&*host)).unwrap_or(0.0);
+    let hunts = host.mob(entity).and_then(|m| m.target_goals(&*host)).map(|g| g.iter().map(|g| format!("{} {}", g.priority, g.id)).collect::<Vec<_>>().join(", ")).unwrap_or_default();
+    say(host, trx!("message.foundry_settlements.raider_spawned", "Spawned %s at tier %s with %s health. Target goals: %s", lit(kind.to_owned()), lit(tier.to_string()), lit(format!("{health:.1}")), lit(hunts)));
+    Ok(1)
+}
+
+// ---- end RAIDS
+
+/// `foundry debug temp ...`: see `Camp::set_temp_override`. `area`: the target is a block position, else a colonist.
+fn debug_temp(host: &mut dyn ServerHost, source: &CommandSource, cmd: &CommandInvocation, seconds: Option<u32>, area: bool) -> Answer {
+    use crate::core::temperature::TempWho;
+    let c = int(cmd, "celsius").unwrap_or(0) as f32;
+    let name = word(cmd, "colonist").unwrap_or_default().to_owned();
+    let at = pos(cmd, "where").unwrap_or_default();
+    with_view(host, source, move |camp, w| {
+        use crate::core::World;
+        let now = w.time();
+        let who = if area {
+            TempWho::Area(at)
+        } else {
+            match camp.by_name(&name) {
+                Some(id) => TempWho::Colonist(id),
+                None => return vec![tr!("message.foundry_settlements.no_colonist_in", "No colonist named %s in %s.", name, camp.name)],
+            }
+        };
+        camp.set_temp_override(who, c, seconds, now);
+        let target = if area { format!("{} {} {}", at[0], at[1], at[2]) } else { name.clone() };
+        let span = seconds.map_or_else(|| "until cleared".to_owned(), |s| format!("for {s} s"));
+        vec![tr!("message.foundry_settlements.debug_temp_set", "Temperature at %s now reads %s C %s.", target, c as i32, span)]
+    })
+}
+
+fn colonist(camp: &Camp, name: &str) -> Result<ColonistId, Box<Text>> {
+    named(camp, name).ok_or_else(|| Box::new(tr!("message.foundry_settlements.no_colonist_in", "No colonist named %s in %s.", name, camp.name)))
+}
+
+/// Original names the camp's recruits take, in order.
+pub(crate) const NAMES: [&str; 24] = [
+    "Ada", "Bram", "Cora", "Dov", "Esme", "Finn", "Greta", "Hale", "Iris", "Jory", "Kit", "Lena", "Milo", "Nell", "Otto",
+    "Pia", "Quill", "Rhea", "Sol", "Tess", "Ulf", "Vera", "Wren", "Yara",
+];
+
+fn work_help() -> Text {
+    tr!("message.foundry_settlements.work_help", "Work is one of build, farm, mine, haul, smith, cook, guard, doctor, lumber, research, ranch, operate.")
+}
+
+fn face(s: &str) -> Option<Face> {
+    match s {
+        "up" | "top" => Some(Face::Up),
+        "down" | "bottom" => Some(Face::Down),
+        "side" => Some(Face::Side),
+        _ => None,
+    }
+}
+
+/// One colonist's sheet: level, skills, traits, perks, mood, health, gear, bonds and recent memories.
+fn sheet(camp: &Camp, w: &world::SunriseWorld<'_, '_>, id: ColonistId) -> Vec<Text> {
+    use crate::core::World;
+    let Some(i) = camp.index(id) else { return vec![] };
+    let c = &camp.colonists[i];
+    let job = c.hired.map_or_else(|| tr!("message.foundry_settlements.colonist_word", "colonist"), |w| text(&w.title_line()));
+    let mut lines = vec![trx!(
+        "message.foundry_settlements.sheet_head",
+        "%s - level %s %s - %s (%s) - traits: %s",
+        lit(c.name.clone()),
+        lit(c.level().to_string()),
+        job,
+        text(&people::mood_line(c.mood)),
+        lit(c.mood.to_string()),
+        text(&Line::joined(c.traits.iter().map(|t| t.name_line()).collect(), ", "))
+    )];
+    // What it is doing now (a break reads "Mental break: sad wander", a doctor "Treat a patient").
+    lines.push(text(&crate::core::screens::doing(c)));
+    let skills: Vec<Line> = Work::ALL
+        .iter()
+        .filter(|w| c.xp.0[w.index()] > 0)
+        .map(|w| crate::line!("message.foundry_settlements.sheet_skill_row", "%s %s (%s xp)", w.title_line(), c.skill(*w), c.xp.0[w.index()]))
+        .collect();
+    lines.push(if skills.is_empty() {
+        tr!("message.foundry_settlements.sheet_skills_none", "Skills: none yet")
+    } else {
+        trx!("message.foundry_settlements.sheet_skills", "Skills: %s", text(&Line::joined(skills, ", ")))
+    });
+    if !c.perks.is_empty() {
+        lines.push(trx!("message.foundry_settlements.sheet_perks", "Perks: %s", text(&Line::joined(c.perks.iter().map(|k| people::perk_line(k)).collect(), ", "))));
+    }
+    let health = w.health(id).map_or("?".to_owned(), |(h, m)| format!("{h:.0}/{m:.0}"));
+    lines.push(tr!("message.foundry_settlements.sheet_vitals", "Health %s, food %s, rest %s", health, format!("{:.0}", c.hunger), format!("{:.0}", c.rest)));
+    lines.push(text(&crate::core::recreation::need_line(c)));
+    for l in crate::core::body_sheet::lines(camp, c) {
+        lines.push(text(&l));
+    }
+    // The temperature met against the comfort range, and any hypothermia or heatstroke (as the colonist's screen).
+    for l in crate::core::exposure::lines(c) {
+        lines.push(text(&l));
+    }
+    let policy = &c.recreation.reading;
+    if !policy.allowed.is_empty() || !policy.denied.is_empty() {
+        let list = |v: &Vec<String>| if v.is_empty() { "-".to_owned() } else { v.iter().map(|b| short(b).to_owned()).collect::<Vec<_>>().join(", ") };
+        lines.push(tr!("message.foundry_settlements.sheet_reading", "Reads: %s; never: %s", list(&policy.allowed), list(&policy.denied)));
+    }
+    let gear = w.equipment(id);
+    if !gear.is_empty() {
+        let worn: Vec<String> = gear.iter().map(|(s, item)| format!("{s:?} {}", short(item))).collect();
+        lines.push(tr!("message.foundry_settlements.sheet_gear", "Gear: %s", worn.join(", ")));
+    }
+    let mut bonds: Vec<Line> = c
+        .bonds
+        .colonists
+        .iter()
+        .filter_map(|(o, v)| camp.colonists.iter().find(|x| x.id.0 == *o).map(|x| crate::line!("message.foundry_settlements.sheet_bond_row", "%s %s (%s)", &x.name, people::standing(*v).line(), *v)))
+        .collect();
+    if let Some(v) = c.bonds.players.get(&camp.owner) {
+        bonds.push(crate::line!("message.foundry_settlements.sheet_bond_you", "you %s (%s)", people::standing(*v).line(), *v));
+    }
+    if !bonds.is_empty() {
+        lines.push(trx!("message.foundry_settlements.sheet_bonds", "Bonds: %s", text(&Line::joined(bonds, ", "))));
+    }
+    for e in c.memory.recent.iter().rev().take(5) {
+        lines.push(trx!("message.foundry_settlements.sheet_memory", "  - %s", text(&e.kind.describe())));
+    }
+    lines
+}
+
+/// Spawns a new colonist for `owner`'s camp nearest `at`, beside `at`; its name.
+pub(super) fn recruit_one(host: &mut dyn ServerHost, level: LevelRef, owner: u128, at: [f64; 3]) -> Result<&'static str, Text> {
+    let (count, cap) = with_state(|state| camp_of(state, owner, Some(at)).map(|i| (state.camps[i].colonists.len(), state.camps[i].cap())))
+        .ok_or_else(|| tr!("message.foundry_settlements.no_camp", "You have no camp."))?;
+    if count >= cap {
+        return Err(tr!("message.foundry_settlements.recruit_full", "The camp has room for %s colonists; research Outpost and Hamlet for more.", cap));
+    }
+    let entity = level
+        .spawn_mob(host, COLONIST, [at[0] + 1.0, at[1], at[2]], SpawnReason::Command)
+        .ok_or_else(|| tr!("message.foundry_settlements.recruit_spawn_failed", "The colonist couldn't be spawned here."))?;
+    let uuid = entity.uuid(host).ok_or_else(|| tr!("message.foundry_settlements.recruit_vanished", "The colonist vanished."))?;
+    super::colonist_joined(host, entity);
+    let name = NAMES[count % NAMES.len()];
+    let _ = entity.set_custom_name(host, Some(Text::literal(name.to_owned())));
+    with_state(|state| {
+        if let Some(i) = camp_of(state, owner, Some(at)) {
+            let now = level.game_time(&*host).unwrap_or(0).max(0) as u64;
+            state.camps[i].recruit(uuid, name, now);
+            state.dirty = true;
+        }
+    });
+    Ok(name)
+}
+
+/// The lang key of a mod item.
+fn item_key(item: &str) -> String {
+    format!("item.foundry_settlements.{}", crate::core::short(item))
+}
+
+/// `/foundry tailor [item] [count]`: the sewing orders; with an item (`<material>_<kind>`, e.g. `wool_shirt`)
+/// orders `count` of it (default 1, 0 withdraws it). Three usages, not one with two optional arguments: the
+/// SDK refused `foundry tailor [item:word] [count:integer(0,16)]` on the PC (tailor-1660/1661).
+fn tailor(host: &mut dyn ServerHost, source: &CommandSource, item: Option<String>, count: u32) -> Answer {
+    with_camp(host, source, |host, camp| {
+        if let Some(item) = &item {
+            let Some((kind, material)) = crate::core::garments::parse_item_id(&format!("foundry_settlements:{item}")) else {
+                return fail(tr!("message.foundry_settlements.sew_bad", "Garment is <material>_<kind>, e.g. wool_shirt (cloth, wool, leather; thermals, shirt, trousers, jacket, duster, parka, hat, cap)."));
+            };
+            let left = if count == 0 { camp.cancel_garment(kind, material, u32::MAX) } else { camp.order_garment(kind, material, count) };
+            say(host, tr!("message.foundry_settlements.sew_set", "Sewing order: %s x%s.", item.clone(), left));
+            return Ok(left as i32);
+        }
+        if camp.sewing.orders.is_empty() {
+            say(host, tr!("message.foundry_settlements.sew_none", "No sewing orders."));
+        }
+        for o in &camp.sewing.orders {
+            say(host, tr!("message.foundry_settlements.sew_set", "Sewing order: %s x%s.", short(&o.item).to_owned(), o.left));
+        }
+        Ok(camp.sewing.orders.len() as i32)
+    })
+}
+
+/// `/foundry fabricate <item> [count]`: puts pieces on the fabrication order (research gated), or takes them off.
+fn fabricate(host: &mut dyn ServerHost, source: &CommandSource, item: String, count: i32) -> Answer {
+    with_camp(host, source, |host, camp| {
+        let Some(def) = crate::core::bionics::find(&item) else {
+            let names: Vec<&str> = crate::core::bionics::DEFS.iter().filter(|d| d.is_craftable()).map(|d| crate::core::short(d.id)).collect();
+            return fail(tr!("message.foundry_settlements.fabricate_unknown", "The bench makes: %s", names.join(", ")));
+        };
+        let left = if count < 0 {
+            camp.unorder_part(def.id, count.unsigned_abs())
+        } else {
+            camp.order_part(def.id, count.max(1) as u32).map_err(|e| Box::new(text(&e.line())))?
+        };
+        say(host, trx!("message.foundry_settlements.fabricate_ordered", "%s on order: %s", Text::translate(item_key(def.id), vec![]), lit(left.to_string())));
+        Ok(left as i32)
+    })
+}
+
+/// FIRE-F2: `/foundry blaze ignite [size]`.
+/// The owner `/foundry debug colony` founds for: no player has this uuid.
+const FOREIGN_OWNER: u128 = u128::MAX - 0xF0;
+/// Blocks `/foundry debug sites` looks around the player.
+const SITES_REACH: i32 = 5000;
+
+fn found_camp(state: &mut State, owner: u128, name: &str, center: [i32; 3]) -> Answer {
+    // Another colony's land, or room for this one's claim (as a town hall would found it).
+    let list: Vec<Claim> = state.camps.iter().map(Claim::of).collect();
+    match claims::founding(&list, owner, center, &state.rules) {
+        Err(e) => return fail_s(e),
+        Ok(Founding::Hall(i)) => return fail(tr!("message.foundry_settlements.found_have_here", "%s already holds this land.", state.camps[i].name.clone())),
+        Ok(Founding::New) => {}
+    }
+    if state.camps.iter().any(|c| c.owner == owner && c.name.eq_ignore_ascii_case(name)) {
+        return fail(tr!("message.foundry_settlements.found_name_taken", "You already have a site by that name."));
+    }
+    let mut camp = Camp::new(owner, name, center);
+    camp.claim_radius = state.rules.initial_colony_size;
+    state.camps.push(camp);
+    super::townhall::refresh(&state.camps);
+    state.dirty = true;
+    Ok(1)
+}
+
+fn debug_colony(host: &mut dyn ServerHost, source: &CommandSource, name: &str) -> Answer {
+    let player = player_of(source)?;
+    if player.level(&*host) != host.level(DIMENSION) {
+        return fail(tr!("message.foundry_settlements.found_overworld_only", "Camps can only be founded in the overworld for now."));
+    }
+    let at = player.entity().position(&*host).ok_or_else(|| Box::new(tr!("message.foundry_settlements.where_are_you", "Where are you?")))?;
+    let center = at.map(|v| v.floor() as i32);
+    with_state(|state| found_camp(state, FOREIGN_OWNER, name, center))?;
+    say(host, tr!("message.foundry_settlements.debug_colony", "Founded %s at %s %s %s for another owner; you are not a member.", name.to_owned(), center[0], center[1], center[2]));
+    Ok(1)
+}
+
+fn debug_sites(host: &mut dyn ServerHost, source: &CommandSource) -> Answer {
+    let player = player_of(source)?;
+    let Some(level) = host.level(DIMENSION) else { return fail(tr!("message.foundry_settlements.no_overworld", "The overworld isn't loaded.")) };
+    let at = player.entity().position(&*host).ok_or_else(|| Box::new(tr!("message.foundry_settlements.where_are_you", "Where are you?")))?;
+    let at = at.map(|v| v.floor() as i32);
+    let Some(seed) = level.seed(&*host) else { return fail(tr!("message.foundry_settlements.no_overworld", "The overworld isn't loaded.")) };
+    let (roster, inhabited) = with_state(|s| (s.roster.clone().unwrap_or_default(), s.rules.faction_inhabited_percent));
+    let mut found = 0;
+    for (i, set) in sites::SETS.iter().enumerate() {
+        let held = sites::nearest_held(seed, i as u8, at, SITES_REACH, inhabited, |set, chunk| super::map::probe(&*host, level, set, chunk));
+        let line = match held {
+            Some((pos, kind)) => {
+                found += 1;
+                let holder = roster.get(kind.slot()).map_or_else(|| format!("{kind:?}"), |r| r.name.clone());
+                let away = f64::from(pos[0] - at[0]).hypot(f64::from(pos[1] - at[2])) as i32;
+                tr!("message.foundry_settlements.debug_site", "%s: %s at %s ~ %s (%s blocks)", set.name.to_owned(), holder, pos[0], pos[1], away)
+            }
+            None => tr!("message.foundry_settlements.debug_site_none", "%s: no held site within %s blocks", set.name.to_owned(), SITES_REACH),
+        };
+        say(host, line);
+    }
+    Ok(found)
+}
+
+fn blaze_ignite(host: &mut dyn ServerHost, source: &CommandSource, size: f32) -> Answer {
+    match super::fire::ignite_command(host, player_of(source)?, size) {
+        Ok(line) => {
+            say(host, line);
+            Ok(1)
+        }
+        Err(why) => fail(why),
+    }
+}
+
+pub fn all() -> Vec<CommandRegistration> {
+    vec![
+        // FACTIONS-EVO (begin): the factor and its breakdown; `set` is for tests and may lower it.
+        Command::op("foundry evolution", 2).executes(|host, _source, _| {
+            let (line, permille, today, clock) = with_state(|state| {
+                let e = &state.evolution;
+                (e.evolution.describe(), (e.evolution.factor() * 1000.0).round() as i32, (e.today.industry, e.today.kills), state.faction_clock)
+            });
+            say(host, text(&line));
+            say(host, tr!("message.foundry_settlements.evolution_today", "Today: industry %s, kills %s. Faction clock: %s.", today.0, today.1, clock.to_string()));
+            Ok(permille)
+        }),
+        Command::op("foundry evolution day", 2).executes(|host, _source, _| {
+            with_state(|state| state.end_day_now = true);
+            say(host, tr!("message.foundry_settlements.evolution_day", "The evolution day closes now."));
+            Ok(1)
+        }),
+        Command::op("foundry evolution set <permille:integer(0,999)>", 2).executes(|host, _source, cmd| {
+            let permille = int(cmd, "permille").unwrap_or(0).max(0) as u32;
+            let line = with_state(|state| {
+                state.evolution.evolution.set_permille(permille);
+                state.dirty = true;
+                state.evolution.evolution.describe()
+            });
+            say(host, text(&line));
+            Ok(permille as i32)
+        }),
+        // FACTIONS-EVO (end)
+        // FIRE-F2 (begin): `/foundry blaze ...` (`/foundry fire <colonist>` dismisses a colonist). Each usage on its own.
+        Command::op("foundry fires", 2).executes(|host, _source, _| {
+            let (count, lines) = super::fire::list_command(host);
+            for line in lines {
+                say(host, line);
+            }
+            Ok(count)
+        }),
+        Command::op("foundry blaze ignite", 2).executes(|host, source, _| blaze_ignite(host, source, crate::core::fire::MIN_SIZE)),
+        Command::op("foundry blaze ignite <size:number>", 2).executes(|host, source, cmd| {
+            let size = match cmd.argument("size") {
+                Some(CommandArgumentValue::Number(n)) => *n as f32,
+                _ => crate::core::fire::MIN_SIZE,
+            };
+            blaze_ignite(host, source, size)
+        }),
+        Command::op("foundry blaze out", 2).executes(|host, _source, _| match super::fire::out_command(host) {
+            Ok((fires, line)) => {
+                say(host, line);
+                Ok(fires)
+            }
+            Err(why) => fail(why),
+        }),
+        Command::op("foundry blaze burn <name:word>", 2).executes(|host, _source, cmd| {
+            match super::fire::burn_command(host, word(cmd, "name").unwrap_or_default()) {
+                Ok(line) => {
+                    say(host, line);
+                    Ok(1)
+                }
+                Err(why) => fail(why),
+            }
+        }),
+        // FIRE-F2 (end)
+        // CFG-rules
+        Command::op("foundry config", 2).executes(|host, _source, _| {
+            let rows = with_state(|state| state.rules.list());
+            for (k, v, d) in &rows {
+                say(host, trx!("message.foundry_settlements.config_row", "%s = %s (default %s)", lit(k.clone()), lit(v.clone()), lit(d.clone())));
+            }
+            Ok(rows.len() as i32)
+        }),
+        Command::op("foundry config <key:word> [value:word]", 2).executes(|host, _source, cmd| {
+            let key = word(cmd, "key").unwrap_or_default().to_owned();
+            let answer = with_state(|state| match word(cmd, "value") {
+                None => state.rules.get(&key).map(|v| line!("message.foundry_settlements.config_set", "%s = %s", key.clone(), v)).ok_or_else(|| line!("message.foundry_settlements.config_unknown", "No rule named %s. /foundry config lists them.", key.clone())),
+                Some(v) => state.rules.set(&key, v).inspect(|_| state.dirty = true),
+            });
+            match answer {
+                Ok(l) => {
+                    say(host, text(&l));
+                    Ok(1)
+                }
+                Err(l) => fail_s(l),
+            }
+        }),
+        Command::new("foundry found <name:word>").executes(|host, source, cmd| {
+            let player = player_of(source)?;
+            let owner = player.uuid();
+            let name = word(cmd, "name").unwrap_or("Camp").to_owned();
+            let level = player.level(&*host);
+            if level != host.level(DIMENSION) {
+                return fail(tr!("message.foundry_settlements.found_overworld_only", "Camps can only be founded in the overworld for now."));
+            }
+            let at = player.entity().position(&*host).ok_or_else(|| Box::new(tr!("message.foundry_settlements.where_are_you", "Where are you?")))?;
+            let center = [at[0].floor() as i32, at[1].floor() as i32, at[2].floor() as i32];
+            let answer = with_state(|state| found_camp(state, owner, &name, center))?;
+            say(host, tr!("message.foundry_settlements.founded", "Founded %s at %s %s %s. Recruit colonists with /foundry recruit.", name, center[0], center[1], center[2]));
+            Ok(answer)
+        }),
+        Command::new("foundry recruit").executes(|host, source, _| {
+            let player = player_of(source)?;
+            let owner = player.uuid();
+            let Some(level) = host.level(DIMENSION) else { return fail(tr!("message.foundry_settlements.no_overworld", "The overworld isn't loaded.")) };
+            let at = player.entity().position(&*host).ok_or_else(|| Box::new(tr!("message.foundry_settlements.where_are_you", "Where are you?")))?;
+            let name = recruit_one(host, level, owner, at).map_err(Box::new)?;
+            say(host, tr!("message.foundry_settlements.joined", "%s joined the camp.", name));
+            Ok(1)
+        }),
+        Command::new("foundry welcome").executes(|host, source, _| {
+            let player = player_of(source)?;
+            let Some(level) = host.level(DIMENSION) else { return fail(tr!("message.foundry_settlements.no_overworld", "The overworld isn't loaded.")) };
+            let now = level.game_time(&*host).unwrap_or(0).max(0) as u64;
+            let living = host.living(player.entity()).ok_or_else(|| Box::new(tr!("message.foundry_settlements.cant_give", "You can't give anything.")))?;
+            let held = living.with_hand_item(&*host, Hand::Main, |v| v.project()).flatten();
+            let held_id = held.as_ref().and_then(|s| s.item().id(&*host).map(str::to_owned));
+            let held_n = held.as_ref().map_or(0, |s| s.count());
+            let owner = player.uuid();
+            let at = player.entity().position(&*host);
+            let check = with_state(|s| {
+                let i = camp_of(s, owner, at)?;
+                Some(s.camps[i].visitor.clone().map(|v| (v.wants, v.count, v.name)))
+            });
+            let Some(visitor) = check else { return fail(tr!("message.foundry_settlements.no_camp", "You have no camp.")) };
+            let Some((wants, count, name)) = visitor else { return fail(tr!("message.foundry_settlements.no_traveller", "No traveller is visiting.")) };
+            if held_id.as_deref() != Some(wants.as_str()) || held_n < count {
+                return fail(tr!("message.foundry_settlements.welcome_asks", "%s asks for %s %s: hold them in your main hand.", name, count, short(&wants).replace('_', " ")));
+            }
+            if let Some(stack) = held {
+                let _ = living.set_hand_item(host, Hand::Main, stack.shrink(count));
+            }
+            let joined = with_state(|s| {
+                let i = camp_of(s, owner, at)?;
+                s.dirty = true;
+                s.camps[i].welcome(now)
+            });
+            if joined.is_none() {
+                return fail(tr!("message.foundry_settlements.camp_full", "The camp is full."));
+            }
+            if let Some(e) = level.entity_by_uuid(&*host, EntityUuid(
+                with_state(|s| camp_of(s, owner, at).and_then(|i| s.camps[i].colonists.iter().find(|c| c.name == name).map(|c| c.uuid))).unwrap_or(0),
+            )) {
+                let _ = e.set_custom_name(host, Some(Text::literal(name.clone())));
+            }
+            say(host, tr!("message.foundry_settlements.joined", "%s joined the camp.", name));
+            Ok(1)
+        }),
+        Command::new("foundry hall").executes(|host, source, _| {
+            let player = player_of(source)?;
+            super::hall::open_hall(host, player).map_err(Box::new)?;
+            Ok(1)
+        }),
+        Command::new("foundry menu").executes(|host, source, _| {
+            let player = player_of(source)?;
+            super::screens::open(host, player, Screen::Camp).map_err(Box::new)?;
+            Ok(1)
+        }),
+        Command::new("foundry menu <what:word>").executes(|host, source, cmd| {
+            let player = player_of(source)?;
+            let what = word(cmd, "what").unwrap_or_default().to_owned();
+            let screen = match what.to_ascii_lowercase().as_str() {
+                "roster" | "camp" => Screen::Camp,
+                "citizens" => Screen::Citizens,
+                "permissions" | "ranks" => Screen::Permissions(0),
+                "stock" => Screen::Stock,
+                "research" => Screen::Research,
+                "orders" | "workorders" | "work_orders" => Screen::WorkOrders(0),
+                "zones" => Screen::Orders,
+                "prison" | "prisoners" => Screen::Prison,
+                "requests" | "request" => Screen::Requests,
+                "rooms" => Screen::Rooms,
+                "bench" | "fabrication" => Screen::Bench,
+                _ => {
+                    let owner = player.uuid();
+                    let at = player.entity().position(&*host);
+                    let id = with_state(|s| camp_of(s, owner, at).and_then(|i| named(&s.camps[i], &what)));
+                    Screen::Colonist(id.ok_or_else(|| Box::new(tr!("message.foundry_settlements.menu_unknown", "Open roster, stock, research or a colonist's screen; no colonist named %s.", what)))?)
+                }
+            };
+            super::screens::open(host, player, screen).map_err(Box::new)?;
+            Ok(1)
+        }),
+        Command::new("foundry menu <who:word> <tab:word>").executes(|host, source, cmd| {
+            let player = player_of(source)?;
+            let who = word(cmd, "who").unwrap_or_default().to_owned();
+            let tab = match word(cmd, "tab").unwrap_or_default().to_ascii_lowercase().as_str() {
+                "overview" => 0,
+                "body" | "health" => 1,
+                "operations" => 2,
+                "mood" => 3,
+                "skills" => 4,
+                "gear" => 5,
+                _ => return fail(tr!("message.foundry_settlements.menu_tabs", "Tabs: overview, body, operations, mood, skills, gear.")),
+            };
+            let owner = player.uuid();
+            let at = player.entity().position(&*host);
+            let id = with_state(|s| camp_of(s, owner, at).and_then(|i| named(&s.camps[i], &who)));
+            let id = id.ok_or_else(|| Box::new(tr!("message.foundry_settlements.menu_unknown", "Open roster, stock, research or a colonist's screen; no colonist named %s.", who)))?;
+            super::screens::open(host, player, Screen::ColonistTab(id, tab)).map_err(Box::new)?;
+            Ok(1)
+        }),
+        Command::new("foundry roster").executes(|host, source, _| {
+            let mut lines = Vec::new();
+            with_camp(host, source, |_, camp| {
+                let letters: Vec<&str> = Work::ALL.iter().map(|w| w.letter()).collect();
+                lines.push(tr!("message.foundry_settlements.roster_head", "%s (%s/%s colonists)   %s", camp.name, camp.colonists.len(), camp.cap(), letters.join(" ")));
+                for c in &camp.colonists {
+                    let grid: Vec<String> =
+                        Work::ALL.iter().map(|w| c.priorities.get(*w).map_or("-".to_owned(), |p| p.to_string())).collect();
+                    let job = c.hired.map_or_else(|| tr!("message.foundry_settlements.colonist_cap", "Colonist"), |w| trx!("message.foundry_settlements.roster_job", "%s %s", text(&w.title_line()), lit(c.skill(w).to_string())));
+                    lines.push(trx!(
+                        "message.foundry_settlements.roster_row",
+                        "%s (lv %s, %s): %s | food %s rest %s | %s",
+                        lit(c.name.clone()),
+                        lit(c.level().to_string()),
+                        job,
+                        text(&c.status),
+                        lit(format!("{:.0}", c.hunger)),
+                        lit(format!("{:.0}", c.rest)),
+                        lit(grid.join(" "))
+                    ));
+                }
+                Ok(1)
+            })?;
+            for l in lines {
+                say(host, l);
+            }
+            Ok(1)
+        }),
+        Command::new("foundry priority <colonist:word> <work:word> <level:integer(0,4)>").executes(|host, source, cmd| {
+            let name = word(cmd, "colonist").unwrap_or_default().to_owned();
+            let work = word(cmd, "work").and_then(Work::parse).ok_or_else(|| {
+                Box::new(work_help())
+            })?;
+            let level = int(cmd, "level").unwrap_or(0) as u8;
+            with_camp(host, source, |host, camp| {
+                let id = colonist(camp, &name)?;
+                let i = camp.index(id).expect("named colonist");
+                camp.colonists[i].priorities.set(work, level);
+                let now = camp.rt.last_tick.unwrap_or(0);
+                camp.note_order(id, now);
+                say(host, trx!("message.foundry_settlements.priority_set", "%s: %s %s", lit(name.clone()), lit(work.name()), if level == 0 { tr!("message.foundry_settlements.off", "off") } else { lit(level.to_string()) }));
+                Ok(1)
+            })
+        }),
+        Command::new("foundry outfit <colonist:word> <policy:word>").executes(|host, source, cmd| {
+            let name = word(cmd, "colonist").unwrap_or_default().to_owned();
+            let policy = word(cmd, "policy").unwrap_or_default().to_owned();
+            with_camp(host, source, |host, camp| {
+                let id = colonist(camp, &name)?;
+                if !camp.set_outfit(id, &policy) {
+                    return fail(tr!("message.foundry_settlements.outfit_help", "Outfits: anything, worker or soldier."));
+                }
+                say(host, tr!("message.foundry_settlements.outfit_set", "%s wears %s clothes now.", name, policy.to_ascii_lowercase()));
+                Ok(1)
+            })
+        }),
+        Command::op("foundry thoughts <colonist:word>", 2).executes(|host, source, cmd| {
+            let name = word(cmd, "colonist").unwrap_or_default().to_owned();
+            with_camp(host, source, |host, camp| {
+                let id = colonist(camp, &name)?;
+                let i = camp.index(id).expect("named colonist");
+                let now = camp.rt.last_tick.unwrap_or(0);
+                let rows = camp.colonists[i].thoughts.lines(now);
+                if rows.is_empty() {
+                    say(host, tr!("message.foundry_settlements.thoughts_none", "%s has no thoughts right now.", name));
+                }
+                for (what, v) in &rows {
+                    say(host, trx!("message.foundry_settlements.thought_row", "%s: %s", text(what), lit(format!("{v:+}"))));
+                }
+                Ok(rows.len() as i32)
+            })
+        }),
+        Command::op("foundry thought <colonist:word> <key:word> [raw:integer(-100,100)]", 2).executes(|host, source, cmd| {
+            let name = word(cmd, "colonist").unwrap_or_default().to_owned();
+            let key = word(cmd, "key").unwrap_or_default().to_owned();
+            let raw = int(cmd, "raw");
+            with_camp(host, source, |host, camp| {
+                let id = colonist(camp, &name)?;
+                let Some(def) = crate::core::thoughts::find(&key) else {
+                    return fail(tr!("message.foundry_settlements.thought_unknown", "No thought named %s.", key));
+                };
+                let i = camp.index(id).expect("named colonist");
+                let now = camp.rt.last_tick.unwrap_or(0);
+                let traits = camp.colonists[i].traits.clone();
+                if !camp.colonists[i].thoughts.add_def(def, raw.unwrap_or(def.raw), now, &traits, None) {
+                    return fail(tr!("message.foundry_settlements.thought_refused", "%s's traits nullify that thought.", name));
+                }
+                say(host, tr!("message.foundry_settlements.thought_added", "%s now has the thought %s.", name, key));
+                Ok(1)
+            })
+        }),
+        Command::new("foundry factions").executes(|host, source, _| {
+            with_camp(host, source, |host, camp| {
+                for f in &camp.factions.list {
+                    say(host, trx!("message.foundry_settlements.faction_row", "%s (%s): goodwill %s, %s", lit(f.name.clone()), text(&f.kind.title()), lit(format!("{:.0}", f.goodwill)), text(&f.status.title())));
+                }
+                Ok(camp.factions.list.len() as i32)
+            })
+        }),
+        Command::op("foundry goodwill <faction:word> <value:integer(-100,100)>", 2).executes(|host, source, cmd| {
+            let name = word(cmd, "faction").unwrap_or_default().to_owned();
+            let value = int(cmd, "value").unwrap_or(0);
+            with_camp(host, source, |host, camp| {
+                use crate::core::factions::Status;
+                let Some(f) = camp.factions.find(&name) else {
+                    return fail(tr!("message.foundry_settlements.faction_unknown", "No faction named %s.", name));
+                };
+                let (id, fname, before) = (f.id, f.name.clone(), f.status);
+                let Some(after) = camp.factions.set(id, value as f32) else {
+                    return fail(tr!("message.foundry_settlements.faction_locked", "%s never changes its mind.", fname));
+                };
+                if after != before {
+                    match after {
+                        Status::Hostile => say(host, tr!("message.foundry_settlements.faction_hostile", "%s is now hostile.", fname)),
+                        Status::Ally => say(host, tr!("message.foundry_settlements.faction_ally", "%s is now allied.", fname)),
+                        Status::Neutral => say(host, tr!("message.foundry_settlements.faction_neutral", "%s is now neutral.", fname)),
+                    }
+                }
+                Ok(value)
+            })
+        }),
+        Command::new("foundry prisoners").executes(|host, source, _| {
+            with_camp(host, source, |host, camp| {
+                let n = camp.prisoners().len() as i32;
+                say(host, tr!("message.foundry_settlements.prisoners_head", "%s prisoners, %s free cells.", n, camp.jail_cells().len().saturating_sub(n as usize)));
+                for c in camp.colonists.iter().filter(|c| c.prisoner.is_some()) {
+                    let Some(p) = c.prisoner.as_ref() else { continue };
+                    say(host, trx!(
+                        "message.foundry_settlements.prisoner_row",
+                        "%s (%s): resistance %s, mood %s, fed %s, order: %s",
+                        lit(c.name.clone()),
+                        lit(format!("{:?}", p.kind)),
+                        lit(format!("{:.1}", p.resistance)),
+                        lit(c.mood.to_string()),
+                        lit(format!("{:.0}%", p.food * 100.0)),
+                        lit(p.order.name())
+                    ));
+                }
+                Ok(n)
+            })
+        }),
+        // The name is one word: Pillager_7 (underscore for the space) or 7; one-word names work as before.
+        Command::new("foundry prisoner <name:word> <order:word>").executes(|host, source, cmd| {
+            let name = word(cmd, "name").unwrap_or_default().to_owned();
+            let order = match word(cmd, "order").unwrap_or_default().to_ascii_lowercase().as_str() {
+                "recruit" => crate::core::prison::Order::Recruit,
+                "reduce" | "talk" => crate::core::prison::Order::ReduceResistance,
+                "release" => crate::core::prison::Order::Release,
+                "execute" => crate::core::prison::Order::Execute,
+                _ => return fail(tr!("message.foundry_settlements.prisoner_orders", "Orders: recruit, reduce, release or execute.")),
+            };
+            with_camp(host, source, |host, camp| {
+                // A captive's name has a space ("Pillager 7"): type Pillager_7 or just 7.
+                let id = match camp.find_prisoner(&name) {
+                    Some(id) => id,
+                    None => colonist(camp, &name)?,
+                };
+                if camp.set_prisoner_order(id, order) {
+                    say(host, trx!("message.foundry_settlements.prisoner_ordered", "%s: %s", lit(name.clone()), lit(order.name())));
+                    Ok(1)
+                } else {
+                    fail(tr!("message.foundry_settlements.not_a_prisoner", "%s is not a prisoner.", name))
+                }
+            })
+        }),
+        // B-3 O3: arrest a visiting guest or one of your own (one word; underscore for a space). The prison tick does it.
+        Command::new("foundry arrest <name:word>").executes(|host, source, cmd| {
+            let name = word(cmd, "name").unwrap_or_default().to_owned();
+            with_camp(host, source, |host, camp| {
+                camp.request_arrest(&name);
+                say(host, tr!("message.foundry_settlements.arrest_ordered", "Arrest of %s ordered.", name));
+                Ok(1)
+            })
+        }),
+        Command::new("foundry zone <kind:word> <from:block_pos> <to:block_pos>").executes(|host, source, cmd| {
+            let kind = word(cmd, "kind")
+                .and_then(ZoneKind::parse)
+                .ok_or_else(|| Box::new(tr!("message.foundry_settlements.zone_kinds", "A zone is a stockpile, farm, restricted, forest, mine or pasture.")))?;
+            let (a, b) = (pos(cmd, "from").unwrap_or_default(), pos(cmd, "to").unwrap_or_default());
+            with_camp(host, source, |host, camp| match camp.add_zone(kind, a, b) {
+                Ok(id) => {
+                    say(host, tr!("message.foundry_settlements.zone_marked", "Zone #%s (%s) marked.", id, format!("{kind:?}")));
+                    Ok(id as i32)
+                }
+                Err(e) => fail_s(e),
+            })
+        }),
+        Command::new("foundry unzone <id:integer(1,1000000)>").executes(|host, source, cmd| {
+            let id = int(cmd, "id").unwrap_or(0) as u32;
+            with_camp(host, source, |host, camp| {
+                if camp.remove_zone(id) {
+                    say(host, tr!("message.foundry_settlements.zone_removed", "Zone #%s removed.", id));
+                    Ok(1)
+                } else {
+                    fail(tr!("message.foundry_settlements.no_zone", "No zone #%s.", id))
+                }
+            })
+        }),
+        Command::new("foundry zones").executes(|host, source, _| {
+            let mut lines = Vec::new();
+            with_camp(host, source, |_, camp| {
+                for z in &camp.zones {
+                    lines.push(tr!("message.foundry_settlements.zone_row", "#%s %s: %s to %s", z.id, format!("{:?}", z.kind), format!("{:?}", z.min), format!("{:?}", z.max)));
+                }
+                if lines.is_empty() {
+                    lines.push(tr!("message.foundry_settlements.no_zones", "No zones yet: /foundry zone stockpile|farm|restricted|forest|mine|pasture <from> <to>"));
+                }
+                Ok(1)
+            })?;
+            for l in lines {
+                say(host, l);
+            }
+            Ok(1)
+        }),
+        Command::new("foundry build <blueprint:word> <origin:block_pos> <rotation:integer(0,3)> [staging:block_pos]").executes(
+            |host, source, cmd| {
+                let name = word(cmd, "blueprint").unwrap_or_default().to_owned();
+                let bp = Blueprint::named(&name)
+                    .or_else(|| super::buildings::named(&*host, &name))
+                    .ok_or_else(|| Box::new(tr!("message.foundry_settlements.blueprints", "Blueprints: workshop, <work>_hut, <work>_hut_<tier 1-5> (e.g. farm_hut, smith_hut_2), or a style's building: <style>.<work|townhall|residence><level 1-5> (e.g. medievaloak.build1)")))?;
+                let origin = pos(cmd, "origin").unwrap_or_default();
+                let rot = int(cmd, "rotation").unwrap_or(0) as u8;
+                let staging = pos(cmd, "staging");
+                with_camp(host, source, |host, camp| {
+                    // A camp with a style builds its huts in that style (Foundry's own hut where none).
+                    let bp = match (&camp.style, bp.workplace(), bp.building_id()) {
+                        (Some(style), Some((_, tier)), Some(id)) if bp.style.is_none() => super::buildings::styled(&*host, style, &id, tier).unwrap_or(bp),
+                        _ => bp,
+                    };
+                    // The plot keeps room for the building's later levels (upgrades never break a neighbour).
+                    let levels = super::buildings::levels(&*host, &bp);
+                    match camp.place_order(bp, origin, rot, staging, &levels, None) {
+                    Ok(id) => {
+                        // The order's own bill: mod blocks replace vanilla ones where their mod is installed.
+                        let bill = camp.orders.iter().find(|o| o.id == id).map(|o| o.blueprint.bill()).unwrap_or_default();
+                        let parts: Vec<String> = bill.iter().map(|(i, n)| format!("{n} {}", short(i))).collect();
+                        say(host, tr!("message.foundry_settlements.order_placed", "Order #%s: %s. Bill: %s", id, name, parts.join(", ")));
+                        Ok(id as i32)
+                    }
+                    Err(e) => fail_s(e),
+                    }
+                })
+            },
+        ),
+        Command::new("foundry style [style:word]").executes(|host, source, cmd| {
+            // The camp's building style (MineColonies' themes); without one, the list.
+            let want = word(cmd, "style").map(str::to_owned);
+            let styles = super::buildings::styles(&*host);
+            let names: Vec<String> = styles.iter().map(|(s, _)| s.clone()).collect();
+            with_camp(host, source, |host, camp| match want {
+                Some(s) if s == "none" => {
+                    camp.style = None;
+                    say(host, tr!("message.foundry_settlements.style_none", "%s builds Foundry's own huts.", camp.name.clone()));
+                    Ok(1)
+                }
+                Some(s) if names.contains(&s) => {
+                    say(host, tr!("message.foundry_settlements.style_set", "%s now builds in the %s style.", camp.name.clone(), s.clone()));
+                    camp.style = Some(s);
+                    Ok(1)
+                }
+                Some(s) => fail(tr!("message.foundry_settlements.no_style", "No style %s. Styles: %s", s, names.join(", "))),
+                None => {
+                    let now = camp.style.clone().unwrap_or_else(|| "none".to_owned());
+                    say(host, tr!("message.foundry_settlements.styles", "Style: %s. Styles: %s (or none)", now, names.join(", ")));
+                    Ok(1)
+                }
+            })
+        }),
+        Command::new("foundry order <id:integer(1,1000000)>").executes(|host, source, cmd| {
+            let id = int(cmd, "id").unwrap_or(0) as u32;
+            with_view(host, source, |camp, w| {
+                let lines = camp.order_report(id, w);
+                if lines.is_empty() { vec![tr!("message.foundry_settlements.no_order", "No order #%s.", id)] } else { lines.iter().map(text).collect() }
+            })
+        }),
+        // RC4 debug: wounds a colonist (`cut`, `stab`, `blunt`, `burn`, `bite`) and lists a body's wounds.
+        Command::new("foundry body hit <colonist:word> <type:word> <amount:integer(1,100)>").executes(|host, source, cmd| {
+            let name = word(cmd, "colonist").unwrap_or_default().to_owned();
+            let kind = word(cmd, "type").unwrap_or_default().to_owned();
+            let amount = int(cmd, "amount").unwrap_or(1) as f32;
+            let (src, weapon, attacker) = match kind.as_str() {
+                "cut" => ("minecraft:mob_attack", Some("minecraft:iron_sword"), None),
+                "stab" => ("minecraft:mob_attack", Some("minecraft:iron_pickaxe"), None),
+                "blunt" => ("minecraft:fall", None, None),
+                "burn" => ("minecraft:on_fire", None, None),
+                "bite" => ("minecraft:mob_attack", None, Some("minecraft:wolf")),
+                _ => return fail(tr!("message.foundry_settlements.body_hit_bad", "Unknown damage type %s. Use cut, stab, blunt, burn or bite.", kind)),
+            };
+            with_view(host, source, move |camp, w| {
+                use crate::core::World;
+                let Some(i) = camp.by_name(&name).and_then(|id| camp.index(id)) else {
+                    return vec![tr!("message.foundry_settlements.no_colonist_in", "No colonist named %s in %s.", name, camp.name)];
+                };
+                let hit = crate::core::Hit { raw: amount, fin: amount, source: src.to_owned(), weapon: weapon.map(str::to_owned), attacker: attacker.map(str::to_owned) };
+                let now = w.time();
+                camp.apply_hits(i, w, vec![hit], now);
+                vec![tr!("message.foundry_settlements.body_hit", "%s took a %s hit of %s.", name, kind, amount as i32)]
+            })
+        }),
+        // Debug (op): a hit aimed at a part (`right_arm`, `left_leg`, `torso`...), where the plain hit picks one by
+        // coverage (a head hit of 25 or more can kill, as in the colony sim). Use legs or arms for a hit that cannot kill.
+        Command::op("foundry body hit <colonist:word> <type:word> <amount:integer(1,100)> <part:word>", 2).executes(|host, source, cmd| {
+            let name = word(cmd, "colonist").unwrap_or_default().to_owned();
+            let kind = word(cmd, "type").unwrap_or_default().to_owned();
+            let part = word(cmd, "part").unwrap_or_default().to_owned();
+            let amount = int(cmd, "amount").unwrap_or(1) as f32;
+            let damage = match kind.as_str() {
+                "cut" => crate::core::body::Damage::Cut,
+                "stab" => crate::core::body::Damage::Stab,
+                "blunt" => crate::core::body::Damage::Blunt,
+                "burn" => crate::core::body::Damage::Burn,
+                "bite" => crate::core::body::Damage::Bite,
+                _ => return fail(tr!("message.foundry_settlements.body_hit_bad", "Unknown damage type %s. Use cut, stab, blunt, burn or bite.", kind)),
+            };
+            let Some((part_kind, side)) = crate::core::body_debug::parse_part(&part) else {
+                return fail(tr!("message.foundry_settlements.body_part_bad", "Unknown part %s. Use e.g. right_arm, left_leg, torso, head, heart.", part));
+            };
+            with_view(host, source, move |camp, w| {
+                use crate::core::World;
+                let Some(i) = camp.by_name(&name).and_then(|id| camp.index(id)) else {
+                    return vec![tr!("message.foundry_settlements.no_colonist_in", "No colonist named %s in %s.", name, camp.name)];
+                };
+                let now = w.time();
+                match camp.debug_hit_part(i, w, damage, amount, part_kind, side, now) {
+                    Ok(_) => vec![tr!("message.foundry_settlements.body_hit_part", "%s took a %s hit of %s on the %s.", name, kind, amount as i32, part)],
+                    Err(_) => vec![tr!("message.foundry_settlements.body_part_none", "%s has no %s to hit.", name, part)],
+                }
+            })
+        }),
+        // Debug (op): a non-lethal downing: cuts the legs (then arms, feet, hands, torso) to one hit point short of
+        // destroyed until the colonist is down. They bleed and need a doctor; never the head, brain or heart.
+        Command::op("foundry body down <colonist:word>", 2).executes(|host, source, cmd| {
+            let name = word(cmd, "colonist").unwrap_or_default().to_owned();
+            with_view(host, source, move |camp, w| {
+                use crate::core::World;
+                let Some(i) = camp.by_name(&name).and_then(|id| camp.index(id)) else {
+                    return vec![tr!("message.foundry_settlements.no_colonist_in", "No colonist named %s in %s.", name, camp.name)];
+                };
+                let now = w.time();
+                if camp.debug_down(i, w, now) {
+                    vec![tr!("message.foundry_settlements.body_downed", "%s is down (bleeding, alive).", name)]
+                } else {
+                    vec![tr!("message.foundry_settlements.body_down_failed", "%s could not be put down.", name)]
+                }
+            })
+        }),
+        // Debug (op): puts a part in a state the way a loss or surgery would (`missing`, `natural`, `peg`, `simple`,
+        // `bionic`, `advanced`); the strip and the look follow on the next tick.
+        Command::op("foundry body set <colonist:word> <part:word> <state:word>", 2).executes(|host, source, cmd| {
+            let name = word(cmd, "colonist").unwrap_or_default().to_owned();
+            let part = word(cmd, "part").unwrap_or_default().to_owned();
+            let state = word(cmd, "state").unwrap_or_default().to_owned();
+            let Some((kind, side)) = crate::core::body_debug::parse_part(&part) else {
+                return fail(lit(format!("Unknown part {part}. Use e.g. right_arm, left_leg, left_eye, jaw, nose, heart.")));
+            };
+            let want = match crate::core::body_debug::parse_state(&state) {
+                Ok(w) => w,
+                Err(why) => return fail(lit(format!("{state}: {why}. States: missing, natural, peg, simple, bionic, advanced, relic."))),
+            };
+            with_view(host, source, move |camp, w| {
+                let Some(i) = camp.by_name(&name).and_then(|id| camp.index(id)) else {
+                    return vec![tr!("message.foundry_settlements.no_colonist_in", "No colonist named %s in %s.", name, camp.name)];
+                };
+                let now = crate::core::World::time(w);
+                match camp.debug_set_part(i, w, kind, side, want, now) {
+                    Ok(n) => vec![lit(format!("{name}: {part} -> {state} ({n} part(s)). The look follows."))],
+                    Err(why) => vec![lit(format!("{name}: {part} -> {state}: {why}."))],
+                }
+            })
+        }),
+        // Debug (op): sets a colonist's skill (a work name such as doctor, build, farm; level clamped to 1-10).
+        Command::op("foundry skill set <colonist:word> <skill:word> <level:integer(-1000,1000)>", 2).executes(|host, source, cmd| {
+            let name = word(cmd, "colonist").unwrap_or_default().to_owned();
+            let skill = word(cmd, "skill").unwrap_or_default().to_owned();
+            let level = int(cmd, "level").unwrap_or(1) as i64;
+            let Some(work) = crate::core::Work::parse(&skill) else {
+                let all: Vec<&str> = crate::core::Work::ALL.iter().map(|w| w.name()).collect();
+                return fail(lit(format!("Unknown skill {skill}. Use {}.", all.join(", "))));
+            };
+            with_view(host, source, move |camp, _| {
+                let Some(i) = camp.by_name(&name).and_then(|id| camp.index(id)) else {
+                    return vec![tr!("message.foundry_settlements.no_colonist_in", "No colonist named %s in %s.", name, camp.name)];
+                };
+                let now = camp.colonists[i].set_skill(work, level);
+                vec![lit(format!("{name}: {} skill is now {now}.", work.name()))]
+            })
+        }),
+        // Op: banishes a colonist from the camp (B-4: the others get "Colonist banished").
+        Command::op("foundry banish <colonist:word>", 2).executes(|host, source, cmd| {
+            let name = word(cmd, "colonist").unwrap_or_default().to_owned();
+            with_view(host, source, move |camp, _| {
+                let Some(id) = camp.by_name(&name) else {
+                    return vec![tr!("message.foundry_settlements.no_colonist_in", "No colonist named %s in %s.", name, camp.name)];
+                };
+                if camp.banish(id) {
+                    vec![tr!("message.foundry_settlements.banish_ordered", "%s will be banished.", name)]
+                } else {
+                    vec![tr!("message.foundry_settlements.banish_refused", "%s can't be banished (a prisoner, or already leaving).", name)]
+                }
+            })
+        }),
+        Command::op("foundry body heal <colonist:word>", 2).executes(|host, source, cmd| {
+            let name = word(cmd, "colonist").unwrap_or_default().to_owned();
+            with_view(host, source, move |camp, w| {
+                let Some(i) = camp.by_name(&name).and_then(|id| camp.index(id)) else {
+                    return vec![tr!("message.foundry_settlements.no_colonist_in", "No colonist named %s in %s.", name, camp.name)];
+                };
+                let now = crate::core::World::time(w);
+                camp.debug_heal_body(i, w, now);
+                vec![lit(format!("{name}: natural parts restored."))]
+            })
+        }),
+        // Debug (op): lets a colonist's wounds bleed, clot and heal for so many game hours at once.
+        Command::op("foundry body age <colonist:word> <hours:integer(1,240)>", 2).executes(|host, source, cmd| {
+            let name = word(cmd, "colonist").unwrap_or_default().to_owned();
+            let hours = int(cmd, "hours").unwrap_or(1) as u32;
+            with_view(host, source, move |camp, w| {
+                use crate::core::World;
+                let Some(i) = camp.by_name(&name).and_then(|id| camp.index(id)) else {
+                    return vec![tr!("message.foundry_settlements.no_colonist_in", "No colonist named %s in %s.", name, camp.name)];
+                };
+                let now = w.time();
+                camp.debug_age_body(i, w, hours, now);
+                let b = &camp.colonists[i].body;
+                vec![lit(format!("{name}: {hours} h passed. Blood {:.0}%, bleeding {:.1}%/day.", b.blood * 100.0, b.bleed_rate() * 2400.0))]
+            })
+        }),
+        Command::new("foundry body list <colonist:word>").executes(|host, source, cmd| {
+            let name = word(cmd, "colonist").unwrap_or_default().to_owned();
+            with_view(host, source, move |camp, _| {
+                let Some(i) = camp.by_name(&name).and_then(|id| camp.index(id)) else {
+                    return vec![tr!("message.foundry_settlements.no_colonist_in", "No colonist named %s in %s.", name, camp.name)];
+                };
+                let b = &camp.colonists[i].body;
+                let stage = b.blood_loss().map_or("none".to_owned(), |s| format!("{s:?}").to_lowercase());
+                let mut lines = vec![lit(format!("{name}: blood {:.0}%, health {:.0}%, bleeding {:.1}%/day, blood loss {stage}", b.blood * 100.0, b.health_fraction() * 100.0, b.bleed_rate() * 2400.0))];
+                for p in &b.parts {
+                    for inj in &p.injuries {
+                        let tended = inj.tended.map_or("untended".to_owned(), |q| format!("tended {q:.2}"));
+                        let flow = format!("{:?}", inj.flow()).to_lowercase();
+                        let stump = if inj.stump_of.is_some() { " stump" } else { "" };
+                        lines.push(lit(format!("{:?} {:?}: {:?}{stump} {:.1} hp, {tended}, {flow}, {:.0} h old", p.kind, p.side, inj.kind, inj.hp, inj.age)));
+                    }
+                }
+                lines
+            })
+        }),
+        Command::new("foundry jobs").executes(|host, source, _| {
+            with_view(host, source, |camp, _| {
+                let mut lines: Vec<Text> = camp
+                    .rt
+                    .board
+                    .iter()
+                    .take(12)
+                    .map(|j| {
+                        let state = match (camp.rt.claims.get(&j.key), camp.blocked(&j.key)) {
+                            (Some(c), _) => lit(camp.index(*c).map(|i| camp.colonists[i].name.clone()).unwrap_or_default()),
+                            (None, Some(r)) => text(&r.line()),
+                            (None, None) => tr!("message.foundry_settlements.job_open", "open"),
+                        };
+                        trx!("message.foundry_settlements.job_row", "[%s] %s - %s", lit(j.key.work().name()), text(&describe(j)), state)
+                    })
+                    .collect();
+                if lines.is_empty() {
+                    lines.push(tr!("message.foundry_settlements.jobs_empty", "The job board is empty."));
+                }
+                lines
+            })
+        }),
+        Command::new("foundry rooms").executes(|host, source, _| {
+            // RM1: the rooms near the player with role and stats (every building is rescanned first).
+            let at = player_of(source)?.entity().position(&*host).map_or([0, 64, 0], |p| [p[0].floor() as i32, p[1].floor() as i32, p[2].floor() as i32]);
+            with_view(host, source, move |camp, w| {
+                camp.rescan_rooms(w);
+                super::rooms::report(camp, at, 64).into_iter().map(lit).collect()
+            })
+        }),
+        Command::new("foundry temp").executes(|host, source, _| {
+            // TS1: outdoor and room temperature where the player stands, heaters and coolers there.
+            let at = player_of(source)?.entity().position(&*host).map_or([0, 64, 0], |p| [p[0].floor() as i32, p[1].floor() as i32, p[2].floor() as i32]);
+            with_view(host, source, move |camp, w| super::climate::report(camp, w, at).into_iter().map(lit).collect())
+        }),
+        Command::new("foundry icebox").executes(|host, source, _| {
+            // TS3: the camp's ice boxes, what burns in them and what they hold.
+            with_view(host, source, |camp, w| super::freezer::report(camp, w).into_iter().map(lit).collect())
+        }),
+        Command::new("foundry rot").executes(|host, source, _| {
+            // TS2: every container's lots (item, count, rot %, condition %).
+            with_view(host, source, |camp, _w| super::perish::report(camp).into_iter().map(lit).collect())
+        }),
+        Command::new("foundry corpses").executes(|host, source, _| {
+            // B-corpses: every body lying about (name, stage, where).
+            with_view(host, source, |camp, _w| {
+                if camp.corpses.is_empty() {
+                    return vec![tr!("message.foundry_settlements.corpses_none", "No corpses in the camp.")];
+                }
+                camp.corpses
+                    .iter()
+                    .map(|c| lit(format!("{} ({:?}{}) at {} {} {}", c.name, c.stage(), if c.placed { "" } else { ", carried" }, c.pos[0], c.pos[1], c.pos[2])))
+                    .collect()
+            })
+        }),
+        Command::new("foundry corpse strip").executes(|host, source, _| {
+            // The Strip action: what the nearest body wears and holds comes off onto the ground.
+            let at = player_of(source)?.entity().position(&*host).map_or([0, 64, 0], |p| [p[0].floor() as i32, p[1].floor() as i32, p[2].floor() as i32]);
+            let uuid = player_of(source)?.uuid();
+            let answer = with_view(host, source, move |camp, w| {
+                if !camp.can(uuid, crate::core::permissions::Action::ManageHuts) {
+                    return vec![tr!("message.foundry_settlements.no_manage_huts", "Your rank may not manage huts.")];
+                }
+                let Some(body) = camp.strippable_near(at, STRIP_REACH) else {
+                    return vec![tr!("message.foundry_settlements.strip_none", "No corpse with gear on it is near you.")];
+                };
+                let name = camp.corpses.iter().find(|c| c.id == body).map(|c| c.name.clone()).unwrap_or_default();
+                match camp.strip_body(body, w) {
+                    Ok(n) => vec![tr!("message.foundry_settlements.stripped", "Stripped %s: %s items.", name, n)],
+                    Err(_) => vec![tr!("message.foundry_settlements.strip_failed", "%s can't be stripped now.", name)],
+                }
+            });
+            with_state(|state| state.dirty = true);
+            answer
+        }),
+        Command::op("foundry corpse spawn <name:word>", 2).executes(|host, source, cmd| {
+            // B-corpses test aid: a human corpse (a fallen raider) where the player stands; pair with /foundry rot set.
+            let name = word(cmd, "name").unwrap_or_default().to_owned();
+            let at = player_of(source)?.entity().position(&*host).map_or([0, 64, 0], |p| [p[0].floor() as i32, p[1].floor() as i32, p[2].floor() as i32]);
+            with_camp(host, source, |host, camp| {
+                let now = camp.rt.last_tick.unwrap_or(0);
+                camp.raider_died(&name, None, at, now);
+                say(host, tr!("message.foundry_settlements.corpse_spawned", "%s lies dead at your feet.", name));
+                Ok(1)
+            })
+        }),
+        Command::op("foundry rot set <rate:integer(1,100000)>", 2).executes(|host, source, cmd| {
+            // TS2 test aid: multiplies the rot and deterioration clock (flagged in the log).
+            let n = int(cmd, "rate").unwrap_or(1);
+            with_camp(host, source, |host, camp| {
+                camp.rt.rot_scale = n as f32;
+                say(host, tr!("message.foundry_settlements.rot_set", "Rot and deterioration now run x%s (test setting).", n));
+                Ok(1)
+            })
+        }),
+        Command::op("foundry parts age <percent:integer(0,200)>", 2).executes(|host, source, cmd| {
+            // TS4 test aid: the part or food in the main hand is set to this much rot (percent of its life).
+            let pct = int(cmd, "percent").unwrap_or(0);
+            let player = player_of(source)?;
+            match super::part_player::set_held_rot(host, player, pct as f32 / 100.0) {
+                Some(name) => say(host, tr!("message.foundry_settlements.parts_aged", "The %s in your hand is now at %s%% rot.", name, pct)),
+                None => say(host, tr!("message.foundry_settlements.parts_aged_none", "Hold a body part or food that spoils.")),
+            }
+            Ok(1)
+        }),
+        Command::op("foundry rot poison <colonist:word>", 2).executes(|host, source, cmd| {
+            // TS2 test aid: the colonist is food-poisoned at the next pass.
+            let name = word(cmd, "colonist").unwrap_or_default().to_owned();
+            with_camp(host, source, |host, camp| {
+                let id = colonist(camp, &name)?;
+                camp.rt.force_poison.push(id);
+                say(host, tr!("message.foundry_settlements.rot_poison", "%s will fall sick from food poisoning.", name));
+                Ok(1)
+            })
+        }),
+        Command::new("foundry rooms open").executes(|host, source, _| {
+            let player = player_of(source)?;
+            super::screens::open(host, player, Screen::Rooms).map_err(Box::new)?;
+            Ok(1)
+        }),
+        Command::new("foundry room").executes(|host, source, _| {
+            let player = player_of(source)?;
+            super::screens::open(host, player, Screen::Rooms).map_err(Box::new)?;
+            Ok(1)
+        }),
+        Command::new("foundry room here").executes(|host, source, _| {
+            // RM3: the room around the player's feet, as a screen.
+            let player = player_of(source)?;
+            let owner = player.uuid();
+            let at = player.entity().position(&*host);
+            let feet = at.map(|p| [p[0].floor() as i32, p[1].floor() as i32, p[2].floor() as i32]);
+            let key = with_state(|s| {
+                let i = camp_of(s, owner, at)?;
+                let feet = feet?;
+                s.camps[i].rt.rooms.room_at(feet).map(crate::core::room_info::key_of)
+            });
+            let Some(key) = key else { return fail(tr!("message.foundry_settlements.not_in_room", "You are not in a room.")) };
+            super::screens::open(host, player, Screen::Room(key)).map_err(Box::new)?;
+            Ok(1)
+        }),
+        Command::new("foundry stock").executes(|host, source, _| {
+            with_view(host, source, |camp, w| {
+                let mut total = crate::core::Counts::new();
+                camp.plan(w);
+                for p in camp.rt.stockpiles.clone() {
+                    use crate::core::World;
+                    for (k, v) in w.container(p).unwrap_or_default() {
+                        *total.entry(k).or_default() += v;
+                    }
+                }
+                let mut lines: Vec<Text> = if total.is_empty() {
+                    vec![tr!("message.foundry_settlements.stock_empty", "The stockpile is empty (or has no containers in a stockpile zone).")]
+                } else {
+                    total.iter().map(|(k, v)| lit(format!("{v} {}", short(k)))).collect()
+                };
+                for c in camp.colonists.clone() {
+                    use crate::core::World;
+                    let carried = w.cargo(c.id);
+                    if !carried.is_empty() {
+                        let items: Vec<String> = carried.iter().map(|(k, v)| format!("{v} {}", short(k))).collect();
+                        lines.push(tr!("message.foundry_settlements.carries", "%s carries %s", c.name, items.join(", ")));
+                    }
+                    // A tool or weapon in hand is the camp's too.
+                    if let Some(held) = w.equipment(c.id).get(&crate::core::Slot::MainHand) {
+                        lines.push(tr!("message.foundry_settlements.holds", "%s holds %s", c.name, short(held)));
+                    }
+                }
+                lines
+            })
+        }),
+        Command::new("foundry move <colonist:word> <pos:block_pos>").executes(|host, source, cmd| {
+            let name = word(cmd, "colonist").unwrap_or_default().to_owned();
+            let to = pos(cmd, "pos").unwrap_or_default();
+            let who = player_of(source)?.uuid();
+            with_camp(host, source, |host, camp| {
+                let id = colonist(camp, &name)?;
+                if !camp.obeys(id, who) {
+                    return fail(tr!("message.foundry_settlements.no_orders", "%s won't take orders from you.", name));
+                }
+                camp.command(id, Some(DirectOrder::MoveTo(to)));
+                say(host, tr!("message.foundry_settlements.heading_to", "%s is heading to %s %s %s.", name, to[0], to[1], to[2]));
+                Ok(1)
+            })
+        }),
+        // MB2 debug: shows a break's visuals on a colonist (no rules run), for tests before MB1.
+        Command::new("foundry breakvis <colonist:word> <type:word>").executes(|host, source, cmd| {
+            let name = word(cmd, "colonist").unwrap_or_default().to_owned();
+            let kind = word(cmd, "type").unwrap_or_default().to_owned();
+            let Some(b) = crate::core::break_visual::BreakVisual::parse(&kind) else {
+                let all = crate::core::break_visual::BreakVisual::ALL.iter().map(|b| b.id()).collect::<Vec<_>>().join(", ");
+                return fail(tr!("message.foundry_settlements.breakvis_bad", "Unknown break %s. Use one of: %s.", kind, all));
+            };
+            with_camp(host, source, |host, camp| {
+                let id = colonist(camp, &name)?;
+                let Some(uuid) = camp.colonists.iter().find(|c| c.id == id).map(|c| c.uuid) else { return fail(tr!("message.foundry_settlements.no_colonist_in", "No colonist named %s in %s.", name, camp.name)) };
+                super::citizens::force_visual(uuid, b);
+                say(host, tr!("message.foundry_settlements.breakvis_set", "%s now shows: %s (visual only).", name, b.label().to_english()));
+                Ok(1)
+            })
+        }),
+        // AP debug: the sewing orders; with an item (`<material>_<kind>`, e.g. `wool_shirt`) orders `count`
+        // of it (default 1, 0 withdraws it).
+        Command::op("foundry tailor", 2).executes(|host, source, _| tailor(host, source, None, 1)),
+        Command::op("foundry tailor <item:word>", 2).executes(|host, source, cmd| tailor(host, source, word(cmd, "item").map(str::to_owned), 1)),
+        Command::op("foundry tailor <item:word> <count:integer(0,16)>", 2)
+            .executes(|host, source, cmd| tailor(host, source, word(cmd, "item").map(str::to_owned), int(cmd, "count").unwrap_or(1).max(0) as u32)),
+        // AP debug: dresses a colonist in a garment (`<material>_<kind>[_<quality>][_tainted]`, e.g.
+        // `wool_shirt`, `leather_duster_good_tainted`) or with `clear` takes everything off.
+        Command::new("foundry dress <colonist:word> <item:word>").executes(|host, source, cmd| {
+            let name = word(cmd, "colonist").unwrap_or_default().to_owned();
+            let item = word(cmd, "item").unwrap_or_default().to_owned();
+            with_camp(host, source, |host, camp| {
+                let id = colonist(camp, &name)?;
+                let i = camp.index(id).expect("named colonist");
+                if item == "clear" {
+                    camp.colonists[i].apparel.strip();
+                    say(host, tr!("message.foundry_settlements.undressed", "%s is down to their underwear.", name));
+                    return Ok(1);
+                }
+                let Some((kind, material, quality, tainted)) = super::citizens::parse_dress(&item) else {
+                    return fail(tr!("message.foundry_settlements.dress_bad", "Garment is <material>_<kind>, e.g. wool_shirt (cloth, wool, leather; thermals, shirt, trousers, jacket, duster, parka, hat, cap), or clear."));
+                };
+                camp.next_garment += 1;
+                let mut g = crate::core::garments::Garment::new(camp.next_garment, kind, material, quality);
+                g.tainted = tainted;
+                let clashing: Vec<u32> = camp.colonists[i].apparel.worn().iter().filter(|w| w.clashes(&g)).map(|w| w.id).collect();
+                for gid in clashing {
+                    camp.colonists[i].apparel.undress(gid);
+                }
+                let label = g.name();
+                camp.colonists[i].apparel.dress(g);
+                say(host, tr!("message.foundry_settlements.dressed", "%s now wears %s.", name, label));
+                Ok(1)
+            })
+        }),
+        Command::new("foundry release <colonist:word>").executes(|host, source, cmd| {
+            let name = word(cmd, "colonist").unwrap_or_default().to_owned();
+            with_camp(host, source, |host, camp| {
+                let id = colonist(camp, &name)?;
+                camp.command(id, None);
+                say(host, tr!("message.foundry_settlements.released", "%s is back on the job board.", name));
+                Ok(1)
+            })
+        }),
+        Command::new("foundry hire <colonist:word> <work:word>").executes(|host, source, cmd| {
+            let name = word(cmd, "colonist").unwrap_or_default().to_owned();
+            let work = word(cmd, "work").and_then(Work::parse).ok_or_else(|| Box::new(work_help()))?;
+            with_camp(host, source, |host, camp| {
+                let id = colonist(camp, &name)?;
+                match camp.hire(id, work) {
+                    Ok(wp) => {
+                        say(host, trx!("message.foundry_settlements.hired", "%s is now the camp's %s (workplace #%s).", lit(name.clone()), text(&work.title_line()), lit(wp.to_string())));
+                        Ok(1)
+                    }
+                    Err(e) => fail_s(e),
+                }
+            })
+        }),
+        Command::new("foundry fire <colonist:word>").executes(|host, source, cmd| {
+            let name = word(cmd, "colonist").unwrap_or_default().to_owned();
+            with_camp(host, source, |host, camp| {
+                let id = colonist(camp, &name)?;
+                camp.fire(id);
+                say(host, tr!("message.foundry_settlements.fired", "%s left their post.", name));
+                Ok(1)
+            })
+        }),
+        Command::new("foundry workplaces").executes(|host, source, _| {
+            let mut lines = Vec::new();
+            with_camp(host, source, |_, camp| {
+                for wp in &camp.workplaces {
+                    let staff: Vec<&str> = camp.colonists.iter().filter(|c| c.workplace == Some(wp.id)).map(|c| c.name.as_str()).collect();
+                    let upgrading = wp.upgrading.map_or_else(|| lit(""), |o| tr!("message.foundry_settlements.workplace_upgrading", ", upgrading (order #%s)", o));
+                    lines.push(trx!(
+                        "message.foundry_settlements.workplace_row",
+                        "#%s %s hut, tier %s (%s/%s workers: %s)%s",
+                        lit(wp.id.to_string()),
+                        text(&wp.work.title_line()),
+                        lit(wp.tier.to_string()),
+                        lit(staff.len().to_string()),
+                        lit(crate::core::blueprint::workers(wp.tier).to_string()),
+                        lit(staff.join(", ")),
+                        upgrading
+                    ));
+                }
+                if lines.is_empty() {
+                    lines.push(tr!("message.foundry_settlements.no_workplaces", "No workplaces yet: build a hut, e.g. /foundry build farm_hut <origin> 0 [staging]"));
+                }
+                Ok(1)
+            })?;
+            for l in lines {
+                say(host, l);
+            }
+            Ok(1)
+        }),
+        Command::new("foundry upgrade <workplace:integer(1,1000000)> [staging:block_pos]").executes(|host, source, cmd| {
+            let id = int(cmd, "workplace").unwrap_or(0) as u32;
+            let staging = pos(cmd, "staging");
+            with_camp(host, source, |host, camp| match camp.upgrade(id, staging, |s, w, l| super::buildings::styled(&*host, s, w, l)) {
+                Ok(order) => {
+                    say(host, tr!("message.foundry_settlements.upgrade_order", "Order #%s: upgrading workplace #%s.", order, id));
+                    Ok(order as i32)
+                }
+                Err(e) => fail_s(e),
+            })
+        }),
+        // REPAIR-RP2 (begin)
+        Command::op("foundry repair", 2).executes(|host, source, _| super::damage::report_command(host, source)),
+        Command::op("foundry repair damage <radius:integer(1,4)>", 2).executes(|host, source, cmd| super::damage::damage_command(host, source, int(cmd, "radius").unwrap_or(1))),
+        Command::op("foundry repair clear", 2).executes(|host, source, _| super::damage::clear_command(host, source, None)),
+        Command::op("foundry repair clear <at:block_pos>", 2).executes(|host, source, cmd| super::damage::clear_command(host, source, pos(cmd, "at"))),
+        // REPAIR-RP2 (end)
+        // REPAIR-RP4
+        Command::op("foundry repair now", 2).executes(|host, source, _| super::damage::now_command(host, source)),
+        // B3-construction: repair and remove orders (MANAGE_HUTS, like upgrade).
+        Command::new("foundry repair <workplace:integer(1,1000000)> [staging:block_pos]").executes(|host, source, cmd| {
+            let id = int(cmd, "workplace").unwrap_or(0) as u32;
+            let staging = pos(cmd, "staging");
+            let uuid = player_of(source)?.uuid();
+            with_camp(host, source, |host, camp| {
+                if !camp.can(uuid, crate::core::permissions::Action::ManageHuts) {
+                    return fail(tr!("message.foundry_settlements.no_manage_huts", "Your rank may not manage huts."));
+                }
+                match camp.repair(id, staging, |s, w, l| super::buildings::styled(&*host, s, w, l)) {
+                    Ok(order) => {
+                        say(host, tr!("message.foundry_settlements.repair_order", "Order #%s: repairing workplace #%s.", order, id));
+                        Ok(order as i32)
+                    }
+                    Err(e) => fail_s(e),
+                }
+            })
+        }),
+        Command::new("foundry remove <workplace:integer(1,1000000)>").executes(|host, source, cmd| {
+            let id = int(cmd, "workplace").unwrap_or(0) as u32;
+            let uuid = player_of(source)?.uuid();
+            with_camp(host, source, |host, camp| {
+                if !camp.can(uuid, crate::core::permissions::Action::ManageHuts) {
+                    return fail(tr!("message.foundry_settlements.no_manage_huts", "Your rank may not manage huts."));
+                }
+                match camp.remove_building(id, None, |s, w, l| super::buildings::styled(&*host, s, w, l)) {
+                    Ok(order) => {
+                        say(host, tr!("message.foundry_settlements.remove_order", "Order #%s: removing workplace #%s (half its materials come back).", order, id));
+                        Ok(order as i32)
+                    }
+                    Err(e) => fail_s(e),
+                }
+            })
+        }),
+        Command::new("foundry research [topic:word]").executes(|host, source, cmd| {
+            let topic = word(cmd, "topic").map(str::to_owned);
+            with_view(host, source, |camp, w| {
+                use crate::core::research_tree as rt;
+                let mut lines = Vec::new();
+                if let Some(t) = topic {
+                    let now = crate::core::World::time(w);
+                    match rt::start(camp, w, &t, now) {
+                        Ok(()) => lines.push(tr!("message.foundry_settlements.research_started", "Research started: %s.", rt::find(&t).map_or(t.clone(), |n| n.name.clone()))),
+                        Err(e) => lines.push(text(&e)),
+                    }
+                }
+                let tree = rt::tree();
+                for a in &camp.research.active {
+                    let name = tree.node(&a.id).map_or(a.id.as_str(), |n| n.name.as_str());
+                    lines.push(tr!("message.foundry_settlements.research_active", "Researching %s: %s units left", name, a.units_left));
+                }
+                for n in rt::FOUNDRY_NODES {
+                    let state = if camp.research.done.contains(n.id) {
+                        tr!("message.foundry_settlements.research_done", "done")
+                    } else if let Some(why) = tree.node(n.id).and_then(|node| rt::blocked(camp, node)) {
+                        text(&why)
+                    } else {
+                        tr!("message.foundry_settlements.research_available", "available")
+                    };
+                    lines.push(trx!("message.foundry_settlements.research_row", "%s: %s - %s", lit(n.name), lit(n.blurb), state));
+                }
+                for b in rt::visible_branches(camp) {
+                    let total = tree.in_branch(&b.id).count();
+                    let done = tree.in_branch(&b.id).filter(|n| camp.research.done.contains(&n.id)).count();
+                    lines.push(tr!("message.foundry_settlements.research_branch", "%s: %s of %s researched", b.name.as_str(), done, total));
+                }
+                lines
+            })
+        }),
+        Command::new("foundry machine <at:block_pos> <input:word> <input_face:word> <output:word> <output_face:word>").executes(|host, source, cmd| {
+            let at = pos(cmd, "at").unwrap_or_default();
+            let input = word(cmd, "input").unwrap_or_default().replace("__", ":");
+            let output = word(cmd, "output").unwrap_or_default().replace("__", ":");
+            let (Some(fi), Some(fo)) = (word(cmd, "input_face").and_then(face), word(cmd, "output_face").and_then(face)) else {
+                return fail(tr!("message.foundry_settlements.faces", "Faces are up, down or side."));
+            };
+            let input = if input.contains(':') { input } else { format!("minecraft:{input}") };
+            let output = if output.contains(':') { output } else { format!("minecraft:{output}") };
+            with_camp(host, source, |host, camp| {
+                let id = camp.add_machine(at, &input, fi, &output, fo, None);
+                say(host, tr!("message.foundry_settlements.machine_registered", "Machine #%s registered: %s in, %s out. Authorize it with /foundry authorize %s.", id, short(&input), short(&output), id));
+                Ok(id as i32)
+            })
+        }),
+        Command::new("foundry authorize <machine:integer(1,1000000)>").executes(|host, source, cmd| {
+            let id = int(cmd, "machine").unwrap_or(0) as u32;
+            with_camp(host, source, |host, camp| {
+                let Some(m) = camp.machines.iter_mut().find(|m| m.id == id) else { return fail(tr!("message.foundry_settlements.no_machine", "No machine #%s.", id)) };
+                m.authorized = !m.authorized;
+                say(host, if m.authorized { tr!("message.foundry_settlements.machine_authorized", "Machine #%s authorized: operators will run it.", id) } else { tr!("message.foundry_settlements.machine_unavailable", "Machine #%s unavailable to operators.", id) });
+                Ok(1)
+            })
+        }),
+        // H2-permissions: ranks and per-rank actions.
+        Command::new("foundry invite <who:player>").executes(|host, source, cmd| {
+            let me = player_of(source)?.uuid();
+            let Some(CommandArgumentValue::Player(guest)) = cmd.argument("who") else { return fail(tr!("message.foundry_settlements.name_player", "Name a player.")) };
+            let guest = guest.uuid();
+            with_camp(host, source, |host, camp| {
+                if !camp.can(me, Action::EditPermissions) {
+                    return fail(tr!("message.foundry_settlements.invite_leader_only", "Only the camp's leader can invite."));
+                }
+                // MineColonies' invite level is Friend; /foundry rank raises them further.
+                if guest != me && camp.permissions.rank_of(guest, camp.owner) == Rank::Neutral {
+                    camp.permissions.set_rank(guest, Rank::Friend);
+                }
+                say(host, tr!("message.foundry_settlements.invited", "They are a Friend of %s now: they can see and command it. /foundry rank raises them.", camp.name));
+                Ok(1)
+            })
+        }),
+        Command::new("foundry uninvite <who:player>").executes(|host, source, cmd| {
+            let me = player_of(source)?.uuid();
+            let Some(CommandArgumentValue::Player(guest)) = cmd.argument("who") else { return fail(tr!("message.foundry_settlements.name_player", "Name a player.")) };
+            let guest = guest.uuid();
+            with_camp(host, source, |host, camp| {
+                if !camp.can(me, Action::EditPermissions) {
+                    return fail(tr!("message.foundry_settlements.leader_only", "Only the camp's leader can do that."));
+                }
+                camp.permissions.set_rank(guest, Rank::Neutral);
+                say(host, tr!("message.foundry_settlements.uninvited", "Removed from %s.", camp.name));
+                Ok(1)
+            })
+        }),
+        Command::new("foundry rank <who:player> <rank:word>").executes(|host, source, cmd| {
+            let me = player_of(source)?.uuid();
+            let Some(CommandArgumentValue::Player(guest)) = cmd.argument("who") else { return fail(tr!("message.foundry_settlements.name_player", "Name a player.")) };
+            let guest = guest.uuid();
+            let Some(rank) = word(cmd, "rank").and_then(Rank::parse) else {
+                return fail(tr!("message.foundry_settlements.perm_bad_rank", "Ranks: officer, friend, neutral, hostile."));
+            };
+            with_camp(host, source, |host, camp| {
+                if !camp.can(me, Action::EditPermissions) {
+                    return fail(tr!("message.foundry_settlements.perm_owner_only", "Only the colony's owner can change ranks."));
+                }
+                if guest == camp.owner || !camp.permissions.set_rank(guest, rank) {
+                    return fail(tr!("message.foundry_settlements.perm_owner_fixed", "The owner's rank can't change, and nobody else can be made owner."));
+                }
+                say(host, tr!("message.foundry_settlements.perm_rank_set", "They are %s of %s now.", word(cmd, "rank").unwrap_or_default(), camp.name));
+                Ok(1)
+            })
+        }),
+        Command::new("foundry perm <rank:word> <action:word> <state:word>").executes(|host, source, cmd| {
+            let me = player_of(source)?.uuid();
+            let (Some(rank), Some(action)) = (word(cmd, "rank").and_then(Rank::parse), word(cmd, "action").and_then(Action::parse)) else {
+                return fail(tr!("message.foundry_settlements.perm_bad_args", "Use /foundry perm <owner|officer|friend|neutral|hostile> <action, e.g. place_blocks> <on|off>."));
+            };
+            let on = match word(cmd, "state").map(str::to_ascii_lowercase).as_deref() {
+                Some("on" | "true" | "yes" | "allow") => true,
+                Some("off" | "false" | "no" | "deny") => false,
+                _ => return fail(tr!("message.foundry_settlements.perm_bad_state", "The last word is on or off.")),
+            };
+            with_camp(host, source, |host, camp| {
+                if !camp.can(me, Action::EditPermissions) {
+                    return fail(tr!("message.foundry_settlements.perm_owner_only", "Only the colony's owner can change ranks."));
+                }
+                if let Err(e) = camp.permissions.set(rank, action, on) {
+                    return fail_s(e);
+                }
+                say(host, tr!("message.foundry_settlements.perm_set", "%s: %s is now %s for every %s.", camp.name, action.key(), if on { "allowed" } else { "refused" }, rank.key()));
+                Ok(1)
+            })
+        }),
+        Command::new("foundry want <item:word> <count:integer(0,10000)>").executes(|host, source, cmd| {
+            let raw = word(cmd, "item").unwrap_or_default().replace("__", ":");
+            let item = if raw.contains(':') { raw } else { format!("minecraft:{raw}") };
+            let n = int(cmd, "count").unwrap_or(0) as u32;
+            with_camp(host, source, |host, camp| {
+                if n == 0 {
+                    camp.wants.remove(&item);
+                } else {
+                    camp.wants.insert(item.clone(), n);
+                }
+                say(host, tr!("message.foundry_settlements.want_set", "%s keeps %s %s in stock; couriers bring it from your other sites.", camp.name, n, short(&item)));
+                Ok(1)
+            })
+        }),
+        Command::new("foundry sites").executes(|host, source, _| {
+            let me = player_of(source)?.uuid();
+            let lines = with_state(|state| {
+                state
+                    .camps
+                    .iter()
+                    .filter(|c| c.admits(me))
+                    .map(|c| {
+                        let guest = if c.owner == me { lit("") } else { tr!("message.foundry_settlements.site_guest", " (guest)") };
+                        trx!("message.foundry_settlements.site_row", "%s at %s %s %s: %s colonists%s", lit(c.name.clone()), lit(c.center[0].to_string()), lit(c.center[1].to_string()), lit(c.center[2].to_string()), lit(c.colonists.len().to_string()), guest)
+                    })
+                    .collect::<Vec<_>>()
+            });
+            if lines.is_empty() {
+                return fail(tr!("message.foundry_settlements.no_sites", "No sites yet."));
+            }
+            for l in lines {
+                say(host, l);
+            }
+            Ok(1)
+        }),
+        Command::new("foundry guide [page:word]").executes(|host, _source, cmd| {
+            let lines = match word(cmd, "page") {
+                Some(p) => super::guide_pages::page(p),
+                None => super::guide_pages::contents(),
+            };
+            for line in lines {
+                let _ = host.commands().feedback(line, false);
+            }
+            Ok(1)
+        }),
+        // Admin: finish a research topic at once (tests, server events).
+        Command::op("foundry grant <topic:word>", 2).executes(|host, source, cmd| {
+            let t = word(cmd, "topic").unwrap_or_default().to_owned();
+            with_camp(host, source, |host, camp| {
+                let Some(found) = crate::core::research_tree::find(&t) else { return fail(tr!("message.foundry_settlements.no_topic", "No such topic.")) };
+                camp.research.grant(&found.id);
+                say(host, tr!("message.foundry_settlements.researched", "%s researched.", found.name.as_str()));
+                Ok(1)
+            })
+        }),
+        Command::op("foundry needs <colonist:word> <food:integer(0,100)> <rest:integer(0,100)>", 2).executes(|host, source, cmd| {
+            let name = word(cmd, "colonist").unwrap_or_default().to_owned();
+            let (food, rest) = (int(cmd, "food").unwrap_or(100) as f32, int(cmd, "rest").unwrap_or(100) as f32);
+            with_camp(host, source, |host, camp| {
+                let id = colonist(camp, &name)?;
+                let i = camp.index(id).expect("named colonist");
+                camp.colonists[i].hunger = food;
+                camp.colonists[i].rest = rest;
+                say(host, tr!("message.foundry_settlements.needs_set", "%s: food %s, rest %s", name, format!("{food:.0}"), format!("{rest:.0}")));
+                Ok(1)
+            })
+        }),
+        Command::op("foundry recreation <colonist:word> <level:integer(0,100)>", 2).executes(|host, source, cmd| {
+            // Tests and admins: set a colonist's recreation meter.
+            let name = word(cmd, "colonist").unwrap_or_default().to_owned();
+            let level = int(cmd, "level").unwrap_or(100) as f32;
+            with_camp(host, source, |host, camp| {
+                let id = colonist(camp, &name)?;
+                let i = camp.index(id).expect("named colonist");
+                camp.colonists[i].recreation.level = level;
+                say(host, tr!("message.foundry_settlements.recreation_set", "%s: recreation %s", name, format!("{level:.0}")));
+                Ok(1)
+            })
+        }),
+        Command::op("foundry play <colonist:word> <activity:word>", 2).executes(|host, source, cmd| {
+            // Tests and admins: a colonist plays this activity now, where the camp has a place for it.
+            let name = word(cmd, "colonist").unwrap_or_default().to_owned();
+            let what = word(cmd, "activity").unwrap_or_default().to_owned();
+            let Some(activity) = crate::core::recreation::Activity::parse(&what) else {
+                return fail(tr!("message.foundry_settlements.no_activity", "No activity %s.", what));
+            };
+            with_camp(host, source, |host, camp| {
+                let id = colonist(camp, &name)?;
+                camp.rt.force_play.retain(|(c, _)| *c != id);
+                camp.rt.force_play.push((id, activity));
+                let now = camp.rt.last_tick.unwrap_or(0);
+                camp.note_order(id, now);
+                say(host, tr!("message.foundry_settlements.play_set", "%s will play %s.", name, what));
+                Ok(1)
+            })
+        }),
+        Command::op("foundry break <colonist:word> <kind:word>", 2).executes(|host, source, cmd| {
+            // Tests and admins: the colonist (or prisoner) has this mental break now. `rage_leader` is a
+            // murderous rage against the leader; the kinds are in `mind::BreakKind::word`.
+            let name = word(cmd, "colonist").unwrap_or_default().to_owned();
+            let what = word(cmd, "kind").unwrap_or_default().to_ascii_lowercase();
+            let (kind, target) = if what == "rage_leader" {
+                (Some(crate::core::mind::BreakKind::MurderousRage), Some(crate::core::mind::Target::Leader))
+            } else {
+                (crate::core::mind::BreakKind::parse(&what), None)
+            };
+            let Some(kind) = kind else {
+                return fail(tr!("message.foundry_settlements.no_break_kind", "No break %s (try sad_wander, food_binge, hide, insult, tantrum, daze, bender, berserk, run_wild, fire, give_up, rage, rage_leader, catatonic).", what));
+            };
+            with_camp(host, source, |host, camp| {
+                let id = colonist(camp, &name)?;
+                camp.rt.force_break.retain(|(c, _, _)| *c != id);
+                camp.rt.force_break.push((id, kind, target));
+                say(host, tr!("message.foundry_settlements.break_set", "%s will have a %s break.", name, what));
+                Ok(1)
+            })
+        }),
+        Command::op("foundry mind <threshold:integer(0,100)>", 2).executes(|host, source, cmd| {
+            // The resentment above which a murderous rage goes for the leader (default 60).
+            let n = int(cmd, "threshold").unwrap_or(60);
+            with_camp(host, source, |host, camp| {
+                camp.mind_rules.resentment_threshold = n as f32;
+                say(host, tr!("message.foundry_settlements.mind_set", "A rage goes for you above resentment %s.", n));
+                Ok(1)
+            })
+        }),
+        Command::new("foundry reading <colonist:word> <mode:word> <book:word>").executes(|host, source, cmd| {
+            // A colonist's reading policy: allow, deny or clear a book (an item id; bare names are vanilla).
+            let name = word(cmd, "colonist").unwrap_or_default().to_owned();
+            let mode = word(cmd, "mode").unwrap_or_default().to_ascii_lowercase();
+            let raw = word(cmd, "book").unwrap_or_default().to_owned();
+            let book = if raw.contains(':') { raw } else { format!("minecraft:{raw}") };
+            with_camp(host, source, |host, camp| {
+                let id = colonist(camp, &name)?;
+                let i = camp.index(id).expect("named colonist");
+                let policy = &mut camp.colonists[i].recreation.reading;
+                match mode.as_str() {
+                    "allow" => policy.allow(&book),
+                    "deny" => policy.deny(&book),
+                    "clear" => policy.clear(&book),
+                    _ => return fail(tr!("message.foundry_settlements.reading_modes", "Use allow, deny or clear.")),
+                }
+                say(host, tr!("message.foundry_settlements.reading_set", "%s: %s %s", name, mode, short(&book)));
+                Ok(1)
+            })
+        }),
+        Command::op("foundry learn <topic:word>", 2).executes(|host, source, cmd| {
+            // Tests and admins: finish a research node now (by id, last segment or old topic), or unlock a hut by its name.
+            let topic = word(cmd, "topic").unwrap_or_default().to_owned();
+            let node = crate::core::research_tree::find(&topic);
+            let hut = crate::core::building::canonical(&topic).filter(|b| !crate::core::research_tree::tree().unlockers(b).is_empty());
+            if node.is_none() && hut.is_none() {
+                return fail(tr!("message.foundry_settlements.no_topic", "No such topic."));
+            }
+            with_camp(host, source, |host, camp| {
+                let name = match (node, &hut) {
+                    (Some(t), _) => {
+                        camp.research.grant(&t.id);
+                        t.name.clone()
+                    }
+                    (None, Some(b)) => {
+                        camp.research.grant_huts(b);
+                        crate::core::building::title(b)
+                    }
+                    (None, None) => String::new(),
+                };
+                say(host, tr!("message.foundry_settlements.learned", "%s learned %s.", camp.name.clone(), name));
+                Ok(1)
+            })
+        }),
+        Command::op("foundry debug paste <blueprint:word> <origin:block_pos> <rotation:integer(0,3)>", 2).executes(|host, source, cmd| {
+            // Test aid (op only): a building placed at once in its exact states, to look at a
+            // converted style without waiting for builders (MineColonies' creative paste).
+            let name = word(cmd, "blueprint").unwrap_or_default().to_owned();
+            let origin = pos(cmd, "origin").unwrap_or_default();
+            let rot = int(cmd, "rotation").unwrap_or(0) as u8;
+            let bp = Blueprint::named(&name).or_else(|| super::buildings::named(&*host, &name)).ok_or_else(|| Box::new(lit(format!("no building {name}"))))?;
+            let (placed, failed) = paste_blueprint(host, &bp, origin, rot)?;
+            // A paste has no build order and raises no block-change event, so the rooms would never
+            // scan it: hand its box to the camp (best effort: no camp, no rooms).
+            let level = host.level(DIMENSION);
+            let now = level.and_then(|l| l.game_time(&*host)).unwrap_or(0).max(0) as u64;
+            let bounds = crate::core::rooms::pasted_bounds(&bp.parts.iter().map(|p| p.at).collect::<Vec<_>>(), origin, rot);
+            let _ = with_camp(host, source, |_, camp| {
+                camp.note_pasted(bounds, now);
+                Ok(0)
+            });
+            say(host, lit(format!("pasted {name}: {placed} blocks, {failed} failed")));
+            Ok(placed)
+        }),
+        // Debug (op): a captive pillager put into a free cell of a finished prison (no raid or Hard difficulty needed).
+        Command::op("foundry debug captive", 2).executes(|host, source, _| debug_captive(host, source, None)),
+        Command::op("foundry debug captive <name:word>", 2).executes(|host, source, cmd| debug_captive(host, source, word(cmd, "name").map(str::to_owned))),
+        // Debug (op): forces the temperature a colonist (or everyone within 6 blocks of a position) reads, for some
+        // seconds (none given: until `clear`), so the cold and heat paths can be tested anywhere.
+        // RAIDS
+        Command::op("foundry raids status", 2).executes(|host, source, _| raids_status(host, source)),
+        Command::op("foundry raids on", 2).executes(|host, source, _| raids_toggle(host, source, true)),
+        Command::op("foundry raids off", 2).executes(|host, source, _| raids_toggle(host, source, false)),
+        Command::op("foundry raid", 2).executes(|host, source, _| raid_start(host, source, None, None)),
+        Command::op("foundry raid end", 2).executes(|host, source, _| raid_end(host, source)),
+        Command::op("foundry raid <culture:word>", 2).executes(|host, source, cmd| raid_start(host, source, word(cmd, "culture"), None)),
+        Command::op("foundry raid <culture:word> <amount:integer(1,80)>", 2).executes(|host, source, cmd| raid_start(host, source, word(cmd, "culture"), int(cmd, "amount"))),
+        Command::op("foundry rally", 2).executes(|host, source, _| raid_rally(host, source)),
+        // R6 fills
+        Command::op("foundry ransom pay <name:word>", 2).executes(|host, source, cmd| ransom_pay(host, source, word(cmd, "name"))),
+        Command::op("foundry debug raid tonight", 2).executes(|host, source, _| raid_tonight(host, source)),
+        Command::op("foundry debug raid now <amount:integer(1,80)>", 2).executes(|host, source, cmd| raid_now(host, source, int(cmd, "amount"))),
+        Command::op("foundry debug raid state", 2).executes(|host, source, _| raid_state(host, source)),
+        Command::op("foundry debug raider <culture:word>", 2).executes(|host, source, cmd| debug_raider(host, source, word(cmd, "culture"), None, None)),
+        Command::op("foundry debug raider <culture:word> <role:word>", 2).executes(|host, source, cmd| debug_raider(host, source, word(cmd, "culture"), word(cmd, "role"), None)),
+        Command::op("foundry debug raider <culture:word> <role:word> <tier:integer(0,5)>", 2).executes(|host, source, cmd| debug_raider(host, source, word(cmd, "culture"), word(cmd, "role"), int(cmd, "tier"))),
+        Command::op("foundry debug temp clear", 2).executes(|host, source, _| {
+            with_view(host, source, |camp, _| {
+                camp.clear_temp_override();
+                vec![tr!("message.foundry_settlements.debug_temp_cleared", "Forced temperatures cleared.")]
+            })
+        }),
+        Command::op("foundry debug temp <colonist:word> <celsius:integer(-300,300)>", 2).executes(|host, source, cmd| debug_temp(host, source, cmd, None, false)),
+        Command::op("foundry debug temp <colonist:word> <celsius:integer(-300,300)> <seconds:integer(1,86400)>", 2).executes(|host, source, cmd| debug_temp(host, source, cmd, int(cmd, "seconds").map(|s| s as u32), false)),
+        Command::op("foundry debug temp at <where:block_pos> <celsius:integer(-300,300)>", 2).executes(|host, source, cmd| debug_temp(host, source, cmd, None, true)),
+        Command::op("foundry debug temp at <where:block_pos> <celsius:integer(-300,300)> <seconds:integer(1,86400)>", 2).executes(|host, source, cmd| debug_temp(host, source, cmd, int(cmd, "seconds").map(|s| s as u32), true)),
+        Command::op("foundry debug complete", 2).executes(|host, source, _| complete_order(host, source, None)),
+        Command::op("foundry debug complete <order:integer(1,2147483647)>", 2).executes(|host, source, cmd| complete_order(host, source, int(cmd, "order").map(|i| i as u32))),
+        Command::op("foundry debug colony <name:word>", 2).executes(|host, source, cmd| debug_colony(host, source, word(cmd, "name").unwrap_or("Other"))),
+        Command::op("foundry debug sites", 2).executes(|host, source, _| debug_sites(host, source)),
+        Command::op("foundry debug", 2).executes(|host, _source, _| {
+            // Diagnostics for tests: the last menu clicks and tool moves the server saw.
+            let mut lines: Vec<String> = super::citizens::NOTES.lock().map(|n| n.clone()).unwrap_or_default();
+            lines.extend(super::state::traces(40));
+            super::state::with_state(|s| {
+                for c in &s.camps {
+                    lines.extend(c.rt.fails.iter().cloned());
+                }
+            });
+            if lines.is_empty() {
+                say(host, lit("(nothing recorded)"));
+            }
+            for l in lines {
+                say(host, lit(l));
+            }
+            Ok(1)
+        }),
+        Command::op("foundry visit", 2).executes(|host, source, _| {
+            with_camp(host, source, |host, camp| {
+                if camp.visitor.is_some() {
+                    return fail(tr!("message.foundry_settlements.traveller_here", "A traveller is already here."));
+                }
+                // Due at the next tick.
+                camp.rt.visit_now = true;
+                say(host, tr!("message.foundry_settlements.traveller_coming", "A traveller is on the way to %s.", camp.name));
+                Ok(1)
+            })
+        }),
+        Command::new("foundry info <colonist:word>").executes(|host, source, cmd| {
+            let name = word(cmd, "colonist").unwrap_or_default().to_owned();
+            with_view(host, source, |camp, w| match camp.by_name(&name) {
+                Some(id) => sheet(camp, w, id),
+                None => vec![tr!("message.foundry_settlements.no_colonist", "No colonist named %s.", name)],
+            })
+        }),
+        Command::new("foundry memorials").executes(|host, source, _| {
+            let mut lines = Vec::new();
+            with_camp(host, source, |_, camp| {
+                for m in &camp.memorials {
+                    let who = m.profession.map_or_else(|| tr!("message.foundry_settlements.colonist_word", "colonist"), |w| text(&w.title_line()));
+                    let remembered = if m.remembered.is_empty() { lit("") } else { tr!("message.foundry_settlements.memorial_remembered", ": %s", m.remembered.join("; ")) };
+                    lines.push(trx!(
+                        "message.foundry_settlements.memorial_row",
+                        "%s (level %s %s) died of %s at %s %s %s%s",
+                        lit(m.name.clone()),
+                        lit(m.level.to_string()),
+                        who,
+                        lit(short(&m.cause)),
+                        lit(m.at[0].to_string()),
+                        lit(m.at[1].to_string()),
+                        lit(m.at[2].to_string()),
+                        remembered
+                    ));
+                }
+                if lines.is_empty() {
+                    lines.push(tr!("message.foundry_settlements.no_memorials", "Nobody has died. Long may it last."));
+                }
+                Ok(1)
+            })?;
+            for l in lines {
+                say(host, l);
+            }
+            Ok(1)
+        }),
+        Command::new("foundry gift <colonist:word>").executes(|host, source, cmd| {
+            let player = player_of(source)?;
+            let name = word(cmd, "colonist").unwrap_or_default().to_owned();
+            let Some(level) = host.level(DIMENSION) else { return fail(tr!("message.foundry_settlements.no_overworld", "The overworld isn't loaded.")) };
+            let me = player.entity().position(&*host).ok_or_else(|| Box::new(tr!("message.foundry_settlements.where_are_you", "Where are you?")))?;
+            let (id, uuid) = with_state(|state| {
+                let i = camp_of(state, player.uuid(), Some(me))?;
+                let id = state.camps[i].by_name(&name)?;
+                Some((id, state.camps[i].colonists[state.camps[i].index(id)?].uuid))
+            })
+            .ok_or_else(|| Box::new(tr!("message.foundry_settlements.no_colonist", "No colonist named %s.", name)))?;
+            let them = level.entity_by_uuid(&*host, EntityUuid(uuid)).and_then(|e| e.position(&*host)).ok_or_else(|| Box::new(tr!("message.foundry_settlements.not_here", "%s isn't here.", name)))?;
+            let d2 = (0..3).map(|k| (me[k] - them[k]).powi(2)).sum::<f64>();
+            if d2 > 36.0 {
+                return fail(tr!("message.foundry_settlements.gift_stand_next", "Stand next to %s to give them something.", name));
+            }
+            let living = host.living(player.entity()).ok_or_else(|| Box::new(tr!("message.foundry_settlements.cant_give", "You can't give anything.")))?;
+            let held = living.with_hand_item(&*host, Hand::Main, |v| v.project()).flatten().ok_or_else(|| Box::new(tr!("message.foundry_settlements.gift_hold", "Hold what you want to give.")))?;
+            let item = held.item().id(&*host).unwrap_or_default().to_owned();
+            let count = held.count();
+            let _ = living.set_hand_item(host, Hand::Main, None);
+            let now = level.game_time(&*host).unwrap_or(0).max(0) as u64;
+            with_state(|state| {
+                state.cargo.entry(uuid).or_default().add(held);
+                if let Some(i) = camp_of(state, player.uuid(), Some(me)) {
+                    state.camps[i].gifted(id, player.uuid(), &item, now);
+                }
+                state.dirty = true;
+            });
+            say(host, tr!("message.foundry_settlements.gift_taken", "%s gratefully takes %s %s.", name, count, short(&item)));
+            Ok(1)
+        }),
+        // RC2 traders and RC3 events.
+        Command::new("foundry trade").executes(|host, source, _| {
+            let player = player_of(source)?;
+            let at = player.entity().position(&*host);
+            let seen = with_state(|s| {
+                let c = &s.camps[camp_of(s, player.uuid(), at)?];
+                Some((c.trade.caravan.as_ref().map(|c| c.uuid), c.trade.guests.iter().any(|g| matches!(g.role, crate::core::events::Role::Hireable { .. }))))
+            });
+            let Some((leader, hirelings)) = seen else { return fail(tr!("message.foundry_settlements.no_camp", "You have no camp.")) };
+            if leader.is_none() && !hirelings {
+                return fail(tr!("message.foundry_settlements.nobody_to_trade", "No trader or hireling is at the camp."));
+            }
+            if let (Some(uuid), Some(me), Some(level)) = (leader, at, host.level(DIMENSION)) {
+                let there = level.entity_by_uuid(&*host, EntityUuid(uuid)).and_then(|e| e.position(&*host));
+                if there.is_some_and(|p| (0..3).map(|k| (me[k] - p[k]).powi(2)).sum::<f64>() > 144.0) {
+                    return fail(tr!("message.foundry_settlements.walk_to_trader", "Walk up to the trader first."));
+                }
+            }
+            super::screens::open(host, player, Screen::Trade).map_err(Box::new)?;
+            Ok(1)
+        }),
+        Command::new("foundry hire").executes(|host, source, _| {
+            let Some(level) = host.level(DIMENSION) else { return fail(tr!("message.foundry_settlements.no_overworld", "The overworld isn't loaded.")) };
+            let now = level.game_time(&*host).unwrap_or(0).max(0) as u64;
+            with_camp(host, source, |_, camp| {
+                let hire = camp.trade.guests.iter().filter(|g| matches!(g.role, crate::core::events::Role::Hireable { .. })).min_by_key(|g| !crate::core::events::stay_done(g, now)).map(|g| g.uuid);
+                let Some(uuid) = hire else { return fail(tr!("message.foundry_settlements.no_hireling", "Nobody here is looking for work.")) };
+                camp.trade_act(&crate::core::traders::Act::Hire(uuid), false, now);
+                Ok(1)
+            })
+        }),
+        Command::op("foundry caravan <kind:word>", 2).executes(|host, source, cmd| {
+            let Some(kind) = word(cmd, "kind").and_then(crate::core::traders::Kind::parse) else {
+                return fail(tr!("message.foundry_settlements.caravan_kinds", "Caravans: bulk, combat, exotic, slaver."));
+            };
+            with_camp(host, source, |host, camp| {
+                if camp.trade.caravan.is_some() {
+                    return fail(tr!("message.foundry_settlements.caravan_here", "A caravan is already here."));
+                }
+                camp.rt.trade.force_caravan = Some(kind);
+                say(host, tr!("message.foundry_settlements.caravan_coming", "A %s caravan is on its way to %s.", kind.key(), camp.name));
+                Ok(1)
+            })
+        }),
+        Command::op("foundry event <kind:word>", 2).executes(|host, source, cmd| {
+            let Some(kind) = word(cmd, "kind").and_then(crate::core::events::Kind::parse) else {
+                return fail(tr!("message.foundry_settlements.event_kinds", "Events: wanderer, refugee, crash, visitor."));
+            };
+            with_camp(host, source, |host, camp| {
+                camp.rt.trade.force_event = Some(kind);
+                say(host, tr!("message.foundry_settlements.event_coming", "The %s event starts at the next pass.", kind.key()));
+                Ok(1)
+            })
+        }),
+        // FACTIONS-EVO F2 (begin): gifts, calls and stripping.
+        Command::op("foundry gift <faction:word> <emeralds:integer(1,10000)>", 2).executes(|host, source, cmd| {
+            let name = word(cmd, "faction").unwrap_or_default().to_owned();
+            let n = int(cmd, "emeralds").unwrap_or(1).max(1) as u32;
+            let now = overworld_time(host);
+            let answer = with_view(host, source, move |camp, w| {
+                let Some((id, fname)) = camp.factions.find(&name).map(|f| (f.id, f.name.clone())) else {
+                    return vec![tr!("message.foundry_settlements.faction_unknown", "No faction named %s.", name)];
+                };
+                match camp.send_gift(w, id, n, now) {
+                    Ok(points) => vec![tr!("message.foundry_settlements.gift_sent", "%s took your gift: %s goodwill.", fname, format!("{points:+.1}"))],
+                    Err(why) => vec![text(&why)],
+                }
+            });
+            with_state(|state| state.dirty = true);
+            answer
+        }),
+        Command::op("foundry call <faction:word>", 2).executes(|host, source, cmd| {
+            let name = word(cmd, "faction").unwrap_or_default().to_owned();
+            let now = overworld_time(host);
+            with_camp(host, source, |host, camp| {
+                let Some((id, fname)) = camp.factions.find(&name).map(|f| (f.id, f.name.clone())) else {
+                    return fail(tr!("message.foundry_settlements.faction_unknown", "No faction named %s.", name));
+                };
+                camp.call_caravan(id, now).map_err(|why| Box::new(text(&why)))?;
+                say(host, tr!("message.foundry_settlements.call_sent", "%s will send a caravan within a day.", fname));
+                Ok(1)
+            })
+        }),
+        Command::op("foundry member strip", 2).executes(|host, source, _| {
+            let player = player_of(source)?;
+            let at = player.entity().position(&*host).map_or([0, 64, 0], |p| [p[0].floor() as i32, p[1].floor() as i32, p[2].floor() as i32]);
+            let uuid = player.uuid();
+            let now = overworld_time(host);
+            let mut done = None;
+            let answer = with_view(host, source, |camp, w| {
+                let stripped = camp.downed_member_near(w, at, STRIP_REACH).and_then(|who| camp.strip_member(w, who, now));
+                let Some((name, faction)) = stripped else {
+                    return vec![tr!("message.foundry_settlements.strip_no_member", "No downed faction member with clothes is near you.")];
+                };
+                done = Some((camp.center, faction));
+                vec![tr!("message.foundry_settlements.member_stripped", "Stripped %s.", name)]
+            });
+            if let Some((home, faction)) = done {
+                with_state(|state| {
+                    crate::core::goodwill::stripped_elsewhere(&mut state.camps, uuid, home, faction, now);
+                    state.dirty = true;
+                });
+            }
+            answer
+        }),
+        // FACTIONS-EVO F2 (end)
+        Command::new("foundry survivor <mode:word>").executes(|host, source, cmd| {
+            let capture = match word(cmd, "mode").unwrap_or_default().to_ascii_lowercase().as_str() {
+                "capture" => true,
+                "rescue" => false,
+                "release" => {
+                    return with_camp(host, source, |host, camp| {
+                        let n = camp.send_home();
+                        if n == 0 {
+                            return fail(tr!("message.foundry_settlements.nobody_to_release", "No refugee or survivor is here to send home."));
+                        }
+                        say(host, tr!("message.foundry_settlements.release_set", "They will go home once safe and healed: %s.", n));
+                        Ok(n as i32)
+                    });
+                }
+                _ => return fail(tr!("message.foundry_settlements.survivor_modes", "Survivors: capture, rescue or release.")),
+            };
+            with_camp(host, source, |host, camp| {
+                let n = camp.set_survivor_capture(capture);
+                if n == 0 {
+                    return fail(tr!("message.foundry_settlements.no_survivor", "No downed survivor lies near the camp."));
+                }
+                say(host, if capture {
+                    tr!("message.foundry_settlements.survivor_set_cell", "Downed survivors will be taken to a cell.")
+                } else {
+                    tr!("message.foundry_settlements.survivor_set_bed", "Downed survivors will be carried to a bed.")
+                });
+                Ok(n as i32)
+            })
+        }),
+        Command::new("foundry guests").executes(|host, source, _| {
+            with_camp(host, source, |host, camp| {
+                if let Some(c) = camp.trade.caravan.as_ref() {
+                    let sender = camp.factions.get(c.faction);
+                    say(host, trx!("message.foundry_settlements.guests_caravan", "Caravan: %s (%s), purse %s, from %s, goodwill %s", lit(c.name.clone()), lit(c.kind.key()), lit(c.purse.to_string()), lit(sender.map(|f| f.name.clone()).unwrap_or_default()), lit(format!("{:.0}", sender.map_or(0.0, |f| f.goodwill)))));
+                }
+                for g in &camp.trade.guests {
+                    say(host, trx!("message.foundry_settlements.guests_row", "%s: %s", lit(g.name.clone()), lit(format!("{:?}", g.role))));
+                }
+                if let Some(v) = camp.visitor.as_ref() {
+                    say(host, trx!("message.foundry_settlements.guests_row", "%s: %s", lit(v.name.clone()), lit(format!("Traveller, asks {} {}", v.count, crate::core::short(&v.wants).replace('_', " ")))));
+                }
+                Ok(camp.trade.guests.len() as i32 + i32::from(camp.visitor.is_some()))
+            })
+        }),
+        Command::new("foundry sculpt <colonist:word> <size:word> <material:word>").executes(|host, source, cmd| {
+            let name = word(cmd, "colonist").unwrap_or_default().to_owned();
+            let Some(size) = word(cmd, "size").and_then(Size::parse) else {
+                return fail(tr!("message.foundry_settlements.sculpt_size", "Size: small, large or grand."));
+            };
+            let Some(material) = word(cmd, "material").and_then(Material::parse) else {
+                return fail(tr!("message.foundry_settlements.sculpt_material", "Material: wood, stone or metal."));
+            };
+            with_camp(host, source, |host, camp| {
+                // `camp` as the name: a sculpture of the colony's best-known deed.
+                let about = if name.eq_ignore_ascii_case("camp") { None } else { Some(colonist(camp, &name)?) };
+                let id = order_sculpture(camp, about, size, material).map_err(|l| Box::new(super::lang::text(&l)))?;
+                say(host, tr!("message.foundry_settlements.sculpt_ordered", "Sculpture #%s ordered: %s %s. A sculptor's table and Art workers will carve it.", id, size.name(), material.name()));
+                Ok(1)
+            })
+        }),
+        // BN1: order prosthetics and bionics at the fabrication bench (a negative count takes them off).
+        Command::op("foundry fabricate", 2).executes(|host, source, _| {
+            with_camp(host, source, |host, camp| {
+                for b in &camp.fabrication.bills {
+                    say(host, trx!("message.foundry_settlements.fabricate_row", "%s x%s", Text::translate(item_key(&b.item), vec![]), lit(b.left.to_string())));
+                }
+                say(host, tr!("message.foundry_settlements.fabricate_head", "%s pieces on order, %s benches in reach.", camp.fabrication.total(), camp.rt.benches.len()));
+                if let Some(line) = camp.bench_room_gap() {
+                    say(host, super::lang::text(&line));
+                }
+                Ok(camp.fabrication.total() as i32)
+            })
+        }),
+        Command::op("foundry fabricate <item:word>", 2).executes(|host, source, cmd| fabricate(host, source, word(cmd, "item").unwrap_or_default().to_owned(), 1)),
+        Command::op("foundry fabricate <item:word> <count:integer(-16,16)>", 2).executes(|host, source, cmd| fabricate(host, source, word(cmd, "item").unwrap_or_default().to_owned(), int(cmd, "count").unwrap_or(1) as i32)),
+        Command::new("foundry sculptures").executes(|host, source, _| {
+            with_camp(host, source, |host, camp| {
+                for p in &camp.studio.placed {
+                    say(host, trx!(
+                        "message.foundry_settlements.sculpture_row",
+                        "%s at %s %s %s: %s (beauty %s)",
+                        text(&p.title()),
+                        lit(p.pos[0].to_string()),
+                        lit(p.pos[1].to_string()),
+                        lit(p.pos[2].to_string()),
+                        text(&p.description()),
+                        lit(p.beauty.to_string())
+                    ));
+                }
+                say(host, tr!("message.foundry_settlements.sculpture_head", "%s sculptures stand, %s waiting.", camp.studio.placed.len(), camp.studio.orders.len()));
+                Ok(camp.studio.placed.len() as i32)
+            })
+        }),
+        // M1-work-orders
+        Command::new("foundry orders").executes(|host, source, _| {
+            with_view(host, source, |camp, w| {
+                let mut live = crate::core::screens::Live::default();
+                for o in camp.orders.iter().filter(|o| !o.done) {
+                    let total = o.blueprint.parts.len();
+                    let placed = (0..total).filter(|&k| camp.part_done(&*w, o, k)).count();
+                    live.orders.push((o.id, placed as u32, total as u32));
+                }
+                crate::core::work_orders_ui::lines(camp, &live).iter().map(text).collect()
+            })
+        }),
+        Command::new("foundry order <id:integer(1,1000000)> <action:word> [value:integer(-9,99)]").executes(|host, source, cmd| {
+            let id = int(cmd, "id").unwrap_or(0) as u32;
+            let action = word(cmd, "action").unwrap_or_default().to_ascii_lowercase();
+            let value = int(cmd, "value");
+            let uuid = player_of(source)?.uuid();
+            with_camp(host, source, |host, camp| {
+                if !camp.can(uuid, crate::core::permissions::Action::ManageHuts) {
+                    return fail(tr!("message.foundry_settlements.no_manage_huts", "Your rank may not manage huts."));
+                }
+                match (action.as_str(), value) {
+                    ("priority", Some(n)) => match camp.set_priority(id, n) {
+                        Ok(p) => {
+                            say(host, tr!("message.foundry_settlements.order_priority_set", "Order #%s: priority %s.", id, p));
+                            Ok(p)
+                        }
+                        Err(e) => fail_s(e),
+                    },
+                    ("priority", None) => fail(tr!("message.foundry_settlements.order_priority_value", "Give the priority: /foundry order <id> priority <-9..99>.")),
+                    ("cancel", _) => {
+                        if camp.cancel_by_player(id) {
+                            say(host, tr!("message.foundry_settlements.order_cancelled", "Order #%s cancelled; the blocks already placed stay.", id));
+                            Ok(1)
+                        } else {
+                            fail(tr!("message.foundry_settlements.no_order", "No order #%s.", id))
+                        }
+                    }
+                    _ => fail(tr!("message.foundry_settlements.order_actions", "Actions: priority <n> or cancel.")),
+                }
+            })
+        }),
+    ]
+}
+
+#[cfg(test)]
+mod debug_colony_tests {
+    use super::*;
+
+    #[test]
+    fn a_debug_colony_is_not_the_callers_and_keeps_the_distance_rule() {
+        let mut state = State::default();
+        assert!(found_camp(&mut state, FOREIGN_OWNER, "Other", [0, 64, 0]).is_ok());
+        assert!(!Claim::of(&state.camps[0]).admits(1));
+        assert!(found_camp(&mut state, 1, "Mine", [40, 64, 0]).is_err());
+        assert!(found_camp(&mut state, 1, "Mine", [400, 64, 0]).is_ok());
+    }
+}

@@ -1,0 +1,1353 @@
+//! Body parts (BP1) and surgery (BP2): the per-part health model that will replace the single health
+//! value, the colony sim's rules.
+//!
+//! A [`Body`] is a tree of [`Part`]s (head, brain, eyes, ears, jaw, torso, heart, lungs, liver, kidneys,
+//! stomach, spine, arms, hands, fingers, legs, feet, toes). Hits land on parts by coverage, injuries
+//! accumulate per part, a part at zero health is destroyed (missing) or, for the vital core, kills.
+//! Capacities (consciousness, sight, hearing, moving, manipulation, breathing, blood pumping,
+//! filtration) are computed from the part efficiencies and drive work speed and move speed.
+//!
+//! Plain Rust, no engine type. WIRING (later, not done here): `camp.rs::social` replaces
+//! `c.health = w.health(c.id)` by `c.body.health_fraction()` (and the `World::health` hit by
+//! `Body::damage`), `Camp::tick` calls `Body::tick` once per game hour with the bed's rest factor
+//! (hospital bed 2.0, RC4), the doctor job (`work.rs` `Detail::Treat`) loops `Body::needing_tend` and
+//! `Body::tend`, the dispatcher scales a colonist's work speed by `Body::work_speed_factor` and the
+//! engine its walk speed by `Body::move_speed_factor`, and the hospital flow calls [`surgery`].
+
+use serde::{Deserialize, Serialize};
+
+/// The mod's namespace for item ids.
+pub const NS: &str = "foundry_settlements";
+/// A removed natural part is useless after this many days in the open (the colony sim organs rot fast).
+pub const ROT_DAYS: f32 = 4.0;
+/// Vanilla damage is multiplied by this before it reaches a body: 20 hit points are 60 body points.
+pub const DAMAGE_SCALE: f32 = 3.0;
+/// Open wounds of this many hit points leave no health (BP1: 20 vanilla hit points x [`DAMAGE_SCALE`]).
+pub const LOAD_FOR_ZERO: f32 = 60.0;
+/// Below this consciousness a person is down (the colony sim: 30%).
+pub const DOWNED_BELOW: f32 = 0.3;
+
+// ------------------------------------------------------------------------------------------- Rng
+
+/// A tiny deterministic generator (splitmix64), so tests and saves replay exactly.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Rng(pub u64);
+
+impl Rng {
+    pub fn new(seed: u64) -> Rng {
+        Rng(seed)
+    }
+    pub fn next_u64(&mut self) -> u64 {
+        self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut z = self.0;
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        z ^ (z >> 31)
+    }
+    /// A number in [0, 1).
+    pub fn f32(&mut self) -> f32 {
+        (self.next_u64() >> 40) as f32 / (1u64 << 24) as f32
+    }
+    /// True with probability `p`.
+    pub fn chance(&mut self, p: f32) -> bool {
+        self.f32() < p
+    }
+}
+
+// ------------------------------------------------------------------------------------------- parts
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Kind {
+    Head,
+    Brain,
+    Eye,
+    Ear,
+    Jaw,
+    Torso,
+    Heart,
+    Lung,
+    Liver,
+    Kidney,
+    Stomach,
+    Spine,
+    Arm,
+    Hand,
+    Finger,
+    Leg,
+    Foot,
+    Toe,
+    /// BN2: the nose (a missing nose is drawn as a patch on the face; no prosthetic exists for it).
+    Nose,
+}
+
+impl Kind {
+    /// Part health (the colony sim's humanlike body).
+    pub fn base_hp(self) -> f32 {
+        match self {
+            Kind::Head => 25.0,
+            Kind::Brain => 10.0,
+            Kind::Eye => 10.0,
+            Kind::Ear => 12.0,
+            Kind::Jaw => 20.0,
+            Kind::Torso => 40.0,
+            Kind::Heart => 15.0,
+            Kind::Lung => 15.0,
+            Kind::Liver => 20.0,
+            Kind::Kidney => 15.0,
+            Kind::Stomach => 20.0,
+            Kind::Spine => 25.0,
+            Kind::Arm => 30.0,
+            Kind::Hand => 20.0,
+            Kind::Finger => 8.0,
+            Kind::Leg => 30.0,
+            Kind::Foot => 25.0,
+            Kind::Toe => 8.0,
+            Kind::Nose => 10.0,
+        }
+    }
+
+    /// Blood loss multiplier of a wound on this part (the colony sim: the heart bleeds five times as much).
+    pub fn bleed_mult(self) -> f32 {
+        if self == Kind::Heart { 5.0 } else { 1.0 }
+    }
+
+    /// Limbs, digits and the head's outer parts: they drop off (go missing) when destroyed. Organs
+    /// destroyed also go missing; only head, brain and torso at zero kill.
+    pub fn is_extremity(self) -> bool {
+        matches!(self, Kind::Arm | Kind::Hand | Kind::Finger | Kind::Leg | Kind::Foot | Kind::Toe | Kind::Eye | Kind::Ear | Kind::Jaw | Kind::Nose)
+    }
+
+    /// Whether surgery may take the natural part out of a living body (the rest is not removable).
+    pub fn is_removable(self) -> bool {
+        !matches!(self, Kind::Head | Kind::Brain | Kind::Torso | Kind::Spine)
+    }
+
+    /// The natural part's item id (head, brain, torso and spine are not items).
+    pub fn natural_item(self) -> Option<&'static str> {
+        Some(match self {
+            Kind::Heart => "foundry_settlements:part_heart",
+            Kind::Lung => "foundry_settlements:part_lung",
+            Kind::Kidney => "foundry_settlements:part_kidney",
+            Kind::Liver => "foundry_settlements:part_liver",
+            Kind::Stomach => "foundry_settlements:part_stomach",
+            Kind::Eye => "foundry_settlements:part_eye",
+            Kind::Ear => "foundry_settlements:part_ear",
+            Kind::Jaw => "foundry_settlements:part_jaw",
+            Kind::Arm => "foundry_settlements:part_arm",
+            Kind::Hand => "foundry_settlements:part_hand",
+            Kind::Leg => "foundry_settlements:part_leg",
+            Kind::Foot => "foundry_settlements:part_foot",
+            Kind::Finger => "foundry_settlements:part_finger",
+            Kind::Toe => "foundry_settlements:part_toe",
+            Kind::Nose => "foundry_settlements:part_nose",
+            Kind::Head | Kind::Brain | Kind::Torso | Kind::Spine => return None,
+        })
+    }
+
+    /// The kind a natural part item stands for.
+    pub fn of_item(id: &str) -> Option<Kind> {
+        NATURAL_KINDS.iter().copied().find(|k| k.natural_item() == Some(id))
+    }
+
+    /// Lang key of the part's name.
+    pub fn lang_key(self) -> String {
+        format!("body.{NS}.{}", format!("{self:?}").to_lowercase())
+    }
+}
+
+/// Every kind with a natural part item.
+pub const NATURAL_KINDS: [Kind; 15] = [
+    Kind::Heart,
+    Kind::Lung,
+    Kind::Kidney,
+    Kind::Liver,
+    Kind::Stomach,
+    Kind::Eye,
+    Kind::Ear,
+    Kind::Jaw,
+    Kind::Arm,
+    Kind::Hand,
+    Kind::Leg,
+    Kind::Foot,
+    Kind::Finger,
+    Kind::Toe,
+    Kind::Nose,
+];
+
+/// The ids of all natural part items (heart, lung, kidney, liver, stomach, eye, ear, jaw, arm, hand,
+/// leg, foot, finger, toe, nose), for registration.
+pub fn natural_part_items() -> Vec<&'static str> {
+    NATURAL_KINDS.iter().filter_map(|k| k.natural_item()).collect()
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Side {
+    Center,
+    Left,
+    Right,
+}
+
+/// What happened to a part.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub enum State {
+    Natural,
+    /// Destroyed or removed.
+    Missing,
+    /// A prosthetic or bionic stands in: its item id and efficiency (peg leg 0.6, bionic 1.25 ...).
+    /// Everything below it in the tree is replaced with it.
+    Fitted { item: String, efficiency: f32 },
+}
+
+/// What hurt.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Damage {
+    Cut,
+    Stab,
+    Bullet,
+    Blunt,
+    Burn,
+    /// An animal's bite: bleeds like a cut (its infection rule is BP1-infection's).
+    Bite,
+}
+
+impl Damage {
+    /// Blood lost per hour, as a share of all blood, per point of untended injury.
+    fn bleed_rate(self) -> f32 {
+        match self {
+            Damage::Cut | Damage::Bite => 0.0020,
+            Damage::Stab => 0.0016,
+            Damage::Bullet => 0.0012,
+            Damage::Blunt | Damage::Burn => 0.0,
+        }
+    }
+    /// Hours in which a small untended wound's bleeding falls to 1/e (see [`Injury::clot_tau`]).
+    pub fn clot_hours(self) -> f32 {
+        match self {
+            Damage::Cut | Damage::Blunt | Damage::Burn => 1.5,
+            Damage::Bite => 2.0,
+            Damage::Stab => 3.0,
+            Damage::Bullet => 4.0,
+        }
+    }
+    /// The chance a hit on the torso or head goes through to an organ.
+    fn inside_chance(self) -> f32 {
+        match self {
+            Damage::Stab | Damage::Bullet => 0.35,
+            Damage::Cut | Damage::Bite => 0.2,
+            Damage::Blunt => 0.15,
+            Damage::Burn => 0.0,
+        }
+    }
+}
+
+/// One wound on one part.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Injury {
+    pub kind: Damage,
+    /// Health still lost to it.
+    pub hp: f32,
+    /// What it was at first (a big one leaves a scar).
+    pub original: f32,
+    /// Blood loss per hour per point while untended.
+    pub rate: f32,
+    /// Quality of the treatment (None: untended).
+    pub tended: Option<f32>,
+    /// FILTH-FL3: the infection factor of the room it was first tended in (None: never tended since; a
+    /// surgical cut has 1.0, its room already counted).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tend_room: Option<f32>,
+    /// BP1-infection: base chance this wound gets infected (0 for blunt, stumps, prosthetics).
+    #[serde(default)]
+    pub infect_p: f32,
+    /// Hours until the infection roll (None: rolled or never).
+    #[serde(default)]
+    pub infect_in: Option<f32>,
+    /// The infection, once it took hold.
+    #[serde(default)]
+    pub infection: Option<Infection>,
+    /// Hours since the wound was made: an untended wound's bleeding falls with it (coagulation).
+    #[serde(default)]
+    pub age: f32,
+    /// A stump: the index of the part torn off here. It never clots and does not close until tended.
+    #[serde(default)]
+    pub stump_of: Option<usize>,
+}
+
+/// Blood a stump loses per hour per point (four times a cut).
+pub const STUMP_BLEED: f32 = 0.008;
+/// A wound of at most this many hit points is small; a bigger one clots `(hp / this)^3` times slower.
+pub const SMALL_WOUND_HP: f32 = 3.0;
+/// Once a wound's bleeding has fallen to this share of its first rate it has clotted and stops.
+pub const CLOTTED_BELOW: f32 = 0.1;
+/// Above this share a wound reads as bleeding, at or under it as clotting.
+const CLOTTING_BELOW: f32 = 0.75;
+
+/// What a wound's blood is doing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Flow {
+    /// Never bled (blunt, burn, a prosthetic).
+    Dry,
+    Bleeding,
+    /// Still losing blood, but noticeably less than at first.
+    Clotting,
+    Clotted,
+    Tended,
+}
+
+/// BP1-infection: an infected wound (rules in `infection.rs`).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Infection {
+    pub severity: f32,
+    pub immunity: f32,
+    pub tended_q: Option<f32>,
+    /// Hours the last tending still holds.
+    pub tended_left: f32,
+}
+
+impl Injury {
+    /// A wound with no infection chance.
+    pub fn new(kind: Damage, hp: f32, rate: f32) -> Injury {
+        Injury { kind, hp, original: hp, rate, tended: None, tend_room: None, infect_p: 0.0, infect_in: None, infection: None, age: 0.0, stump_of: None }
+    }
+
+    /// The clotting time constant in hours; `None` for a stump, which never clots.
+    pub fn clot_tau(&self) -> Option<f32> {
+        self.stump_of.is_none().then(|| self.kind.clot_hours() * (self.original / SMALL_WOUND_HP).max(1.0).powi(3))
+    }
+
+    /// The share of its first rate the wound still bleeds at: `exp(-age / tau)`, 0 once clotted.
+    pub fn clot_factor(&self) -> f32 {
+        let Some(tau) = self.clot_tau() else { return 1.0 };
+        let f = (-self.age.max(0.0) / tau).exp();
+        if f <= CLOTTED_BELOW { 0.0 } else { f }
+    }
+
+    /// Blood lost per hour now.
+    pub fn bleeding(&self) -> f32 {
+        if self.tended.is_some() { 0.0 } else { self.hp * self.rate * self.clot_factor() }
+    }
+
+    /// Blood lost over the next `hours` (the curve's area, up to the moment it clots).
+    fn blood_over(&self, hours: f32) -> f32 {
+        if self.tended.is_some() {
+            return 0.0;
+        }
+        let full = self.hp * self.rate;
+        let Some(tau) = self.clot_tau() else { return full * hours };
+        let clotted_at = tau * -CLOTTED_BELOW.ln();
+        let from = self.age.max(0.0).min(clotted_at);
+        let to = (self.age.max(0.0) + hours).min(clotted_at);
+        full * tau * ((-from / tau).exp() - (-to / tau).exp())
+    }
+
+    pub fn flow(&self) -> Flow {
+        let f = self.clot_factor();
+        if self.rate <= 0.0 {
+            Flow::Dry
+        } else if self.tended.is_some() {
+            Flow::Tended
+        } else if f <= 0.0 {
+            Flow::Clotted
+        } else if f <= CLOTTING_BELOW {
+            Flow::Clotting
+        } else {
+            Flow::Bleeding
+        }
+    }
+}
+
+/// The colony sim's blood-loss stages, by the share of blood lost.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum BloodLoss {
+    /// 15% lost: consciousness -10%.
+    Minor,
+    /// 30% lost: consciousness -20%.
+    Moderate,
+    /// 45% lost: consciousness -40%.
+    Severe,
+    /// 60% lost: consciousness at most 10% (down).
+    Extreme,
+}
+
+impl BloodLoss {
+    /// The stage with `blood` left (1.0 full); `None` under 15% lost.
+    pub fn of(blood: f32) -> Option<BloodLoss> {
+        let lost = 1.0 - blood + 1e-4;
+        match lost {
+            l if l >= 0.60 => Some(BloodLoss::Extreme),
+            l if l >= 0.45 => Some(BloodLoss::Severe),
+            l if l >= 0.30 => Some(BloodLoss::Moderate),
+            l if l >= 0.15 => Some(BloodLoss::Minor),
+            _ => None,
+        }
+    }
+
+    /// Consciousness after this stage's blood loss.
+    pub fn apply(self, consciousness: f32) -> f32 {
+        match self {
+            BloodLoss::Minor => consciousness - 0.1,
+            BloodLoss::Moderate => consciousness - 0.2,
+            BloodLoss::Severe => consciousness - 0.4,
+            BloodLoss::Extreme => consciousness.min(0.1),
+        }
+    }
+}
+
+/// One part of the body.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Part {
+    pub kind: Kind,
+    pub side: Side,
+    /// Which finger or toe (0 for the rest).
+    pub index: u8,
+    pub parent: Option<usize>,
+    pub max_hp: f32,
+    /// Its share of the parent's surface when hit from outside.
+    pub coverage: f32,
+    /// Only hit when a blow goes through the parent (organs, brain).
+    pub inside: bool,
+    pub state: State,
+    pub injuries: Vec<Injury>,
+    /// Permanent loss of efficiency (0 to 0.5) from scars.
+    pub scar: f32,
+}
+
+impl Part {
+    pub fn hp(&self) -> f32 {
+        (self.max_hp - self.injuries.iter().map(|i| i.hp).sum::<f32>()).max(0.0)
+    }
+    pub fn hp_frac(&self) -> f32 {
+        self.hp() / self.max_hp
+    }
+}
+
+/// Where a hit landed.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Blow {
+    pub part: usize,
+    pub damage: f32,
+    /// Parts destroyed by it (the part and what hung off it).
+    pub destroyed: Vec<usize>,
+    pub death: Option<Death>,
+}
+
+/// Why a body is dead.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Death {
+    Brain,
+    Torso,
+    Heart,
+    Breathing,
+    Filtration,
+    Blood,
+    /// An infection reached full severity (BP1-infection).
+    Infection,
+    /// Not a wound: the world or a command killed it outright.
+    Other,
+}
+
+impl Death {
+    /// The cause as it reads after "died of" (English; the camp's message carries the lang keys).
+    pub fn name(self) -> &'static str {
+        match self {
+            Death::Brain => "a brain injury",
+            Death::Torso => "a crushed torso",
+            Death::Heart => "heart failure",
+            Death::Breathing => "suffocation",
+            Death::Filtration => "organ failure",
+            Death::Blood => "blood loss",
+            Death::Infection => "infection",
+            Death::Other => "unknown causes",
+        }
+    }
+}
+
+/// The medicine a doctor uses.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Medicine {
+    None,
+    Herbal,
+    Medicine,
+    Advanced,
+}
+
+impl Medicine {
+    /// How much of a doctor's skill the medicine carries into a treatment (the colony sim's medical potency).
+    pub fn potency(self) -> f32 {
+        match self {
+            Medicine::None => 0.3,
+            Medicine::Herbal => 0.6,
+            Medicine::Medicine => 1.0,
+            Medicine::Advanced => 1.6,
+        }
+    }
+    /// The best quality a treatment with it can reach.
+    pub fn max_q(self) -> f32 {
+        match self {
+            Medicine::None | Medicine::Herbal => 0.7,
+            Medicine::Medicine => 1.0,
+            Medicine::Advanced => 1.3,
+        }
+    }
+    /// The medicine a stock item counts as (`work::MEDICINES`' items).
+    pub fn of_item(id: &str) -> Medicine {
+        match id {
+            "minecraft:glow_berries" | "minecraft:honey_bottle" => Medicine::Herbal,
+            "minecraft:glistering_melon_slice" => Medicine::Medicine,
+            "minecraft:golden_apple" | "minecraft:enchanted_golden_apple" => Medicine::Advanced,
+            _ => Medicine::None,
+        }
+    }
+}
+
+/// The capacities, 1.0 = a healthy human (prosthetics can exceed it).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Capacities {
+    pub consciousness: f32,
+    pub sight: f32,
+    pub hearing: f32,
+    pub moving: f32,
+    pub manipulation: f32,
+    pub breathing: f32,
+    pub blood_pumping: f32,
+    pub filtration: f32,
+}
+
+/// What a job needs of the body.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WorkClass {
+    /// Most jobs.
+    General,
+    /// Doctoring, smithing, cooking: hands and eyes.
+    Careful,
+    /// Carrying and walking.
+    Hauling,
+}
+
+impl Capacities {
+    /// Whether the person lies unconscious.
+    pub fn is_downed(&self) -> bool {
+        self.consciousness < DOWNED_BELOW
+    }
+
+    /// How fast the person works a class of job (1.0 normal, at most 1.5).
+    pub fn work_speed(&self, class: WorkClass) -> f32 {
+        if self.is_downed() {
+            return 0.0;
+        }
+        let c = self.consciousness.min(1.0);
+        let v = match class {
+            WorkClass::General => 0.6 * self.manipulation + 0.25 * self.sight.min(1.5) + 0.15 * self.moving.min(1.5),
+            WorkClass::Careful => 0.55 * self.manipulation + 0.4 * self.sight.min(1.5) + 0.05 * self.moving.min(1.5),
+            WorkClass::Hauling => 0.35 * self.manipulation + 0.65 * self.moving.min(1.5),
+        };
+        (c * v).clamp(0.0, 1.5)
+    }
+
+    /// Walk speed relative to a healthy person (0 when down or without legs).
+    pub fn move_speed(&self) -> f32 {
+        if self.is_downed() {
+            return 0.0;
+        }
+        self.moving.clamp(0.0, 1.5)
+    }
+}
+
+// ------------------------------------------------------------------------------------------- body
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Body {
+    pub parts: Vec<Part>,
+    /// Blood left, 1.0 = full.
+    pub blood: f32,
+    /// Killed outright, not by a wound (`Death::Other`).
+    #[serde(default)]
+    pub slain: bool,
+}
+
+impl Default for Body {
+    fn default() -> Self {
+        Body::new()
+    }
+}
+
+/// One wound a doctor can treat.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Wound {
+    pub part: usize,
+    pub injury: usize,
+    pub hp: f32,
+    pub bleeding: f32,
+}
+
+fn weighted(rng: &mut Rng, weights: &[f32]) -> usize {
+    let total: f32 = weights.iter().sum();
+    let mut r = rng.f32() * total;
+    for (i, w) in weights.iter().enumerate() {
+        if r < *w {
+            return i;
+        }
+        r -= w;
+    }
+    weights.len().saturating_sub(1)
+}
+
+impl Body {
+    /// A healthy human.
+    pub fn new() -> Body {
+        let mut parts: Vec<Part> = Vec::new();
+        let mut add = |kind: Kind, side: Side, index: u8, parent: Option<usize>, coverage: f32, inside: bool| -> usize {
+            parts.push(Part { kind, side, index, parent, max_hp: kind.base_hp(), coverage, inside, state: State::Natural, injuries: Vec::new(), scar: 0.0 });
+            parts.len() - 1
+        };
+        let head = add(Kind::Head, Side::Center, 0, None, 0.08, false);
+        add(Kind::Brain, Side::Center, 0, Some(head), 1.0, true);
+        for s in [Side::Left, Side::Right] {
+            add(Kind::Eye, s, 0, Some(head), 0.05, false);
+            add(Kind::Ear, s, 0, Some(head), 0.05, false);
+        }
+        add(Kind::Jaw, Side::Center, 0, Some(head), 0.10, false);
+        let torso = add(Kind::Torso, Side::Center, 0, None, 0.46, false);
+        add(Kind::Heart, Side::Center, 0, Some(torso), 0.12, true);
+        add(Kind::Liver, Side::Center, 0, Some(torso), 0.17, true);
+        add(Kind::Stomach, Side::Center, 0, Some(torso), 0.15, true);
+        add(Kind::Spine, Side::Center, 0, Some(torso), 0.10, true);
+        for s in [Side::Left, Side::Right] {
+            add(Kind::Lung, s, 0, Some(torso), 0.16, true);
+            add(Kind::Kidney, s, 0, Some(torso), 0.07, true);
+        }
+        for s in [Side::Left, Side::Right] {
+            let arm = add(Kind::Arm, s, 0, None, 0.09, false);
+            let hand = add(Kind::Hand, s, 0, Some(arm), 0.30, false);
+            for i in 0..5 {
+                add(Kind::Finger, s, i, Some(hand), 0.08, false);
+            }
+        }
+        for s in [Side::Left, Side::Right] {
+            let leg = add(Kind::Leg, s, 0, None, 0.14, false);
+            let foot = add(Kind::Foot, s, 0, Some(leg), 0.28, false);
+            for i in 0..5 {
+                add(Kind::Toe, s, i, Some(foot), 0.10, false);
+            }
+        }
+        // BN2: the nose, last, so the indexes of every older body stay as they were.
+        add(Kind::Nose, Side::Center, 0, Some(head), 0.04, false);
+        Body { parts, blood: 1.0, slain: false }
+    }
+
+    // ---- lookup
+
+    /// The first part of a kind (and side).
+    pub fn find(&self, kind: Kind, side: Side) -> Option<usize> {
+        self.parts.iter().position(|p| p.kind == kind && p.side == side)
+    }
+
+    /// Every part of a kind.
+    pub fn all(&self, kind: Kind) -> Vec<usize> {
+        (0..self.parts.len()).filter(|&i| self.parts[i].kind == kind).collect()
+    }
+
+    pub fn children(&self, idx: usize) -> Vec<usize> {
+        (0..self.parts.len()).filter(|&i| self.parts[i].parent == Some(idx)).collect()
+    }
+
+    fn descendants(&self, idx: usize) -> Vec<usize> {
+        let mut out = Vec::new();
+        let mut stack = vec![idx];
+        while let Some(i) = stack.pop() {
+            for c in self.children(i) {
+                out.push(c);
+                stack.push(c);
+            }
+        }
+        out
+    }
+
+    /// Whether the part is gone, or hidden under a missing or fitted ancestor.
+    pub fn is_missing(&self, idx: usize) -> bool {
+        matches!(self.parts[idx].state, State::Missing)
+    }
+
+    /// Whether a prosthetic above stands in for the part.
+    pub fn is_covered(&self, idx: usize) -> bool {
+        let mut cur = self.parts[idx].parent;
+        while let Some(p) = cur {
+            if matches!(self.parts[p].state, State::Fitted { .. }) {
+                return true;
+            }
+            cur = self.parts[p].parent;
+        }
+        false
+    }
+
+    /// The part's own efficiency: health share with scars, 0 when missing, the prosthetic's own when
+    /// fitted.
+    pub fn eff(&self, idx: usize) -> f32 {
+        let p = &self.parts[idx];
+        match &p.state {
+            State::Missing => 0.0,
+            State::Natural => p.hp_frac() * (1.0 - p.scar),
+            State::Fitted { efficiency, .. } => efficiency * p.hp_frac(),
+        }
+    }
+
+    fn avg_children(&self, idx: usize, kind: Kind) -> f32 {
+        let kids: Vec<usize> = self.children(idx).into_iter().filter(|&c| self.parts[c].kind == kind).collect();
+        if kids.is_empty() {
+            return 1.0;
+        }
+        kids.iter().map(|&c| self.chain(c)).sum::<f32>() / kids.len() as f32
+    }
+
+    /// A limb's usefulness: its own efficiency times what hangs off it. A fitted part stands for all of
+    /// it.
+    pub fn chain(&self, idx: usize) -> f32 {
+        let own = self.eff(idx);
+        let p = &self.parts[idx];
+        if !matches!(p.state, State::Natural) {
+            return own;
+        }
+        match p.kind {
+            Kind::Arm => own * self.children(idx).into_iter().find(|&c| self.parts[c].kind == Kind::Hand).map_or(1.0, |h| self.chain(h)),
+            Kind::Hand => own * (0.6 + 0.4 * self.avg_children(idx, Kind::Finger)),
+            Kind::Leg => own * self.children(idx).into_iter().find(|&c| self.parts[c].kind == Kind::Foot).map_or(1.0, |f| self.chain(f)),
+            Kind::Foot => own * (0.8 + 0.2 * self.avg_children(idx, Kind::Toe)),
+            _ => own,
+        }
+    }
+
+    fn sum_eff(&self, kind: Kind) -> f32 {
+        self.all(kind).into_iter().map(|i| self.eff(i)).sum()
+    }
+
+    // ---- damage
+
+    fn present_children(&self, idx: usize, inside: bool) -> Vec<usize> {
+        if !matches!(self.parts[idx].state, State::Natural) {
+            return Vec::new();
+        }
+        self.children(idx).into_iter().filter(|&c| self.parts[c].inside == inside && !self.is_missing(c)).collect()
+    }
+
+    /// The part a hit lands on: by coverage from the outside in; torso and head sometimes let it
+    /// through to an organ.
+    pub fn pick(&self, rng: &mut Rng, kind: Damage) -> usize {
+        let roots: Vec<usize> = (0..self.parts.len()).filter(|&i| self.parts[i].parent.is_none() && !self.is_missing(i)).collect();
+        if roots.is_empty() {
+            return 0;
+        }
+        let w: Vec<f32> = roots.iter().map(|&i| self.parts[i].coverage).collect();
+        let mut cur = roots[weighted(rng, &w)];
+        loop {
+            let kids = self.present_children(cur, false);
+            let used: f32 = kids.iter().map(|&c| self.parts[c].coverage).sum();
+            let own = (1.0 - used).max(0.05);
+            let mut w: Vec<f32> = vec![own];
+            w.extend(kids.iter().map(|&c| self.parts[c].coverage));
+            let pick = weighted(rng, &w);
+            if pick == 0 {
+                break;
+            }
+            cur = kids[pick - 1];
+        }
+        let inner = self.present_children(cur, true);
+        if !inner.is_empty() && rng.chance(kind.inside_chance()) {
+            let w: Vec<f32> = inner.iter().map(|&c| self.parts[c].coverage).collect();
+            return inner[weighted(rng, &w)];
+        }
+        cur
+    }
+
+    /// A hit of `amount` damage on a part picked by coverage.
+    pub fn damage(&mut self, rng: &mut Rng, amount: f32, kind: Damage) -> Blow {
+        let idx = self.pick(rng, kind);
+        let ctx = HurtCtx::roll(rng, 1.0);
+        self.hurt_ctx(idx, amount, kind, ctx)
+    }
+
+    /// Where a blow aimed at `idx` lands: a missing part takes nothing, its nearest present ancestor does.
+    pub fn landing(&self, idx: usize) -> usize {
+        let mut idx = idx;
+        while self.is_missing(idx) {
+            match self.parts[idx].parent {
+                Some(p) => idx = p,
+                None => break,
+            }
+        }
+        idx
+    }
+
+    /// A blow spread over three picked parts, no bleeding (drowning, cold, magic).
+    pub fn damage_diffuse(&mut self, rng: &mut Rng, amount: f32) -> Vec<Blow> {
+        (0..3)
+            .map(|_| {
+                let idx = self.pick(rng, Damage::Blunt);
+                self.hurt(idx, amount / 3.0, Damage::Blunt)
+            })
+            .collect()
+    }
+
+    /// Whether nothing has touched it: no wound, no blood lost, every part natural and unscarred.
+    pub fn is_unhurt(&self) -> bool {
+        !self.slain && self.blood >= 0.999 && self.parts.iter().all(|p| p.injuries.is_empty() && p.scar == 0.0 && matches!(p.state, State::Natural))
+    }
+
+    /// Kills outright, without a wound.
+    pub fn slay(&mut self) {
+        self.slain = true;
+    }
+
+    /// A hit on a given part.
+    pub fn hurt(&mut self, idx: usize, amount: f32, kind: Damage) -> Blow {
+        self.hurt_ctx(idx, amount, kind, HurtCtx::default())
+    }
+
+    /// A hit on a given part, with what the surroundings add (BP1-infection: room cleanliness, timer).
+    pub fn hurt_ctx(&mut self, idx: usize, amount: f32, kind: Damage, ctx: HurtCtx) -> Blow {
+        let idx = self.landing(idx);
+        let fitted = matches!(self.parts[idx].state, State::Fitted { .. });
+        let left = self.parts[idx].hp();
+        let dealt = amount.max(0.0).min(left);
+        let mut destroyed = Vec::new();
+        if dealt > 0.0 {
+            let rate = if fitted { 0.0 } else { kind.bleed_rate() * self.parts[idx].kind.bleed_mult() };
+            let mut inj = Injury::new(kind, dealt, rate);
+            inj.infect_p = super::infection::roll_chance(kind, fitted, false, ctx.cleanliness_factor);
+            if inj.infect_p > 0.0 {
+                inj.infect_in = Some(ctx.timer_hours);
+            }
+            inj.tend_room = ctx.room_counted.then_some(1.0);
+            self.parts[idx].injuries.push(inj);
+        }
+        if self.parts[idx].hp() <= 0.0 && !matches!(self.parts[idx].kind, Kind::Head | Kind::Brain | Kind::Torso) {
+            destroyed = self.destroy(idx, true);
+        }
+        Blow { part: idx, damage: dealt, destroyed, death: self.death() }
+    }
+
+    /// Makes a part and all it carries missing. `torn` (a loss, not surgery) leaves a stump that bleeds
+    /// until tended: on the parent, or the torso for a whole arm or leg. A surgeon's cut is a small
+    /// ordinary wound on the parent, as a lost prosthetic's is.
+    fn destroy(&mut self, idx: usize, torn: bool) -> Vec<usize> {
+        let flesh = matches!(self.parts[idx].state, State::Natural);
+        let mut gone = vec![idx];
+        gone.extend(self.descendants(idx));
+        for &g in &gone {
+            self.parts[g].state = State::Missing;
+            self.parts[g].injuries.clear();
+            self.parts[g].scar = 0.0;
+        }
+        let torn = torn && flesh;
+        // What bleeds: limbs and digits, and torn-off eyes, ears, nose or jaw. Organs leave none.
+        let stump = match self.parts[idx].kind {
+            Kind::Finger | Kind::Toe => 0.5,
+            Kind::Arm | Kind::Hand | Kind::Leg | Kind::Foot => 2.0,
+            Kind::Eye | Kind::Ear | Kind::Nose | Kind::Jaw if torn => 0.5,
+            _ => 0.0,
+        };
+        let on = self.parts[idx].parent.or_else(|| if torn { self.find(Kind::Torso, Side::Center) } else { None });
+        if let Some(p) = on {
+            if stump > 0.0 && self.parts[p].hp() > 3.0 && matches!(self.parts[p].state, State::Natural) {
+                let rate = if torn { STUMP_BLEED } else { Damage::Cut.bleed_rate() };
+                let mut wound = Injury::new(Damage::Cut, stump, rate);
+                wound.stump_of = torn.then_some(idx);
+                self.parts[p].injuries.push(wound);
+            }
+        }
+        gone
+    }
+
+    /// Drops the stump left where part `idx` was torn off (it is back, or replaced).
+    pub(crate) fn close_stump(&mut self, idx: usize) {
+        for p in self.parts.iter_mut() {
+            p.injuries.retain(|i| i.stump_of != Some(idx));
+        }
+    }
+
+    /// Debug: sets a part to missing (as a loss does), natural again (it and what it carries, and any missing or
+    /// fitted ancestor, come back unwounded) or fitted with `item` at `efficiency` (what hangs off it goes missing,
+    /// as in surgery).
+    pub fn force_state(&mut self, idx: usize, state: State) {
+        if state != State::Missing {
+            let mut cur = Some(idx);
+            while let Some(i) = cur {
+                self.close_stump(i);
+                cur = self.parts[i].parent;
+            }
+        }
+        match state {
+            State::Missing => {
+                self.destroy(idx, true);
+            }
+            State::Natural => {
+                let mut cur = Some(idx);
+                while let Some(i) = cur {
+                    if !matches!(self.parts[i].state, State::Natural) || i == idx {
+                        self.parts[i].state = State::Natural;
+                        self.parts[i].injuries.clear();
+                        self.parts[i].scar = 0.0;
+                    }
+                    cur = self.parts[i].parent;
+                }
+                for g in self.descendants(idx) {
+                    self.parts[g].state = State::Natural;
+                    self.parts[g].injuries.clear();
+                    self.parts[g].scar = 0.0;
+                }
+            }
+            fitted => {
+                let mut cur = self.parts[idx].parent;
+                while let Some(i) = cur {
+                    if !matches!(self.parts[i].state, State::Natural) {
+                        self.parts[i].state = State::Natural;
+                        self.parts[i].injuries.clear();
+                    }
+                    cur = self.parts[i].parent;
+                }
+                for g in self.descendants(idx) {
+                    self.parts[g].state = State::Missing;
+                    self.parts[g].injuries.clear();
+                }
+                self.parts[idx].state = fitted;
+                self.parts[idx].injuries.clear();
+                self.parts[idx].scar = 0.0;
+            }
+        }
+    }
+
+    // ---- state
+
+    /// BP1-infection: the worst infection's severity (0 when none).
+    pub fn infection_load(&self) -> f32 {
+        self.parts.iter().flat_map(|p| p.injuries.iter()).filter_map(|i| i.infection).map(|f| f.severity).fold(0.0, f32::max)
+    }
+
+    /// BP1-infection: whether an infection keeps the colonist in bed.
+    pub fn needs_bed(&self) -> bool {
+        self.parts.iter().flat_map(|p| p.injuries.iter()).any(|i| i.infection.is_some())
+    }
+
+    /// BP2 seam: a new wound (e.g. a surgery cut) may get infected. `base` is the base chance
+    /// (see `infection::base_chance`; 0 for a surgery on a prosthetic), `cleanliness_factor` the room's
+    /// ([`infection::cleanliness_factor`]). Sets the chance and the 6 to 18 hour timer on injury
+    /// `injury` of part `part`; false when there is no such wound.
+    pub fn add_infection_check(&mut self, rng: &mut Rng, part: usize, injury: usize, base: f32, cleanliness_factor: f32) -> bool {
+        let Some(inj) = self.parts.get_mut(part).and_then(|p| p.injuries.get_mut(injury)) else { return false };
+        inj.infect_p = (base * cleanliness_factor).clamp(0.0, 1.0);
+        inj.tend_room = Some(1.0);
+        inj.infect_in = (inj.infect_p > 0.0).then(|| super::infection::timer(rng));
+        true
+    }
+
+    /// Pain, 0 to 1: open wounds on living flesh (a prosthetic feels nothing); treatment halves it.
+    pub fn pain(&self) -> f32 {
+        let mut p = 0.0;
+        for part in &self.parts {
+            if !matches!(part.state, State::Natural) {
+                continue;
+            }
+            for i in &part.injuries {
+                p += i.hp * 0.01 * if i.tended.is_some() { 0.5 } else { 1.0 };
+                p += super::infection::PAIN * i.infection.map_or(0.0, |f| f.severity);
+            }
+        }
+        p.min(1.0)
+    }
+
+    /// Blood lost per hour now.
+    pub fn bleed_rate(&self) -> f32 {
+        // A fold from +0.0: `Sum` for floats starts at -0.0, which printed "-0.0%/day" with no wound bleeding (bleeding-1672).
+        self.parts.iter().flat_map(|p| p.injuries.iter()).map(Injury::bleeding).fold(0.0, |a, b| a + b)
+    }
+
+    /// The blood-loss stage, if any.
+    pub fn blood_loss(&self) -> Option<BloodLoss> {
+        BloodLoss::of(self.blood)
+    }
+
+    /// Consciousness before blood loss is counted: the brain, the vital organs and pain.
+    pub(crate) fn consciousness_unbled(&self) -> f32 {
+        let vital = |x: f32| 0.5 + 0.5 * x.min(1.0);
+        let filtration = self.sum_eff(Kind::Liver) * self.sum_eff(Kind::Kidney).min(1.0);
+        (self.sum_eff(Kind::Brain) * vital(self.sum_eff(Kind::Heart)) * vital(self.sum_eff(Kind::Lung) / 2.0) * vital(filtration) * (1.0 - self.pain())).clamp(0.0, 1.0)
+    }
+
+    pub fn capacities(&self) -> Capacities {
+        let pumping = self.sum_eff(Kind::Heart);
+        let breathing = self.sum_eff(Kind::Lung) / 2.0;
+        let filtration = self.sum_eff(Kind::Liver) * self.sum_eff(Kind::Kidney).min(1.0);
+        let vital = (0.5 + 0.5 * pumping.min(1.0)) * (0.5 + 0.5 * breathing.min(1.0));
+        let unbled = self.consciousness_unbled();
+        let consciousness = self.blood_loss().map_or(unbled, |s| s.apply(unbled)).clamp(0.0, 1.0);
+        let c = consciousness.min(1.0);
+        let sight = self.sum_eff(Kind::Eye) / 2.0 * c;
+        let hearing = self.sum_eff(Kind::Ear) / 2.0 * c;
+        let legs: Vec<usize> = self.all(Kind::Leg);
+        let leg_avg = legs.iter().map(|&l| self.chain(l)).sum::<f32>() / legs.len().max(1) as f32;
+        let spine = self.sum_eff(Kind::Spine);
+        let moving = leg_avg * spine * c * vital;
+        let arms: Vec<usize> = self.all(Kind::Arm);
+        let arm_avg = arms.iter().map(|&a| self.chain(a)).sum::<f32>() / arms.len().max(1) as f32;
+        let manipulation = arm_avg * c * vital;
+        Capacities { consciousness, sight, hearing, moving, manipulation, breathing, blood_pumping: pumping, filtration }
+    }
+
+    pub fn work_speed_factor(&self) -> f32 {
+        self.capacities().work_speed(WorkClass::General)
+    }
+
+    pub fn work_speed_for(&self, class: WorkClass) -> f32 {
+        self.capacities().work_speed(class)
+    }
+
+    pub fn move_speed_factor(&self) -> f32 {
+        self.capacities().move_speed()
+    }
+
+    /// Why the body is dead, if it is.
+    pub fn death(&self) -> Option<Death> {
+        if self.slain {
+            return Some(Death::Other);
+        }
+        let head = self.find(Kind::Head, Side::Center)?;
+        let torso = self.find(Kind::Torso, Side::Center)?;
+        let brain = self.find(Kind::Brain, Side::Center)?;
+        if self.parts[head].hp() <= 0.0 || self.eff(brain) <= 0.0 {
+            return Some(Death::Brain);
+        }
+        if self.parts[torso].hp() <= 0.0 {
+            return Some(Death::Torso);
+        }
+        if self.blood <= 0.0 {
+            return Some(Death::Blood);
+        }
+        if self.infection_load() >= 1.0 {
+            return Some(Death::Infection);
+        }
+        let c = self.capacities();
+        if c.blood_pumping <= 0.0 {
+            return Some(Death::Heart);
+        }
+        if c.breathing <= 0.0 {
+            return Some(Death::Breathing);
+        }
+        if c.filtration <= 0.0 {
+            return Some(Death::Filtration);
+        }
+        None
+    }
+
+    pub fn is_dead(&self) -> bool {
+        self.death().is_some()
+    }
+
+    /// The old single health value as a share (what RC4's "under 70%" reads): open wounds against a
+    /// body's worth of health, and consciousness.
+    pub fn health_fraction(&self) -> f32 {
+        let load: f32 = self.parts.iter().flat_map(|p| p.injuries.iter()).map(|i| i.hp).sum();
+        let c = self.capacities().consciousness.min(1.0);
+        if self.is_dead() {
+            return 0.0;
+        }
+        (1.0 - load / LOAD_FOR_ZERO).clamp(0.0, 1.0).min(c)
+    }
+
+    // ---- treatment and time
+
+    /// The wounds still untended, worst bleeders first (what a doctor works through).
+    pub fn needing_tend(&self) -> Vec<Wound> {
+        let mut out = Vec::new();
+        for (pi, p) in self.parts.iter().enumerate() {
+            for (ii, i) in p.injuries.iter().enumerate() {
+                if !matches!(p.state, State::Missing) && ((i.tended.is_none() && i.hp > 0.0) || i.infection.is_some_and(|f| f.tended_left <= 0.0)) {
+                    out.push(Wound { part: pi, injury: ii, hp: i.hp, bleeding: i.bleeding() });
+                }
+            }
+        }
+        out.sort_by(|a, b| b.bleeding.partial_cmp(&a.bleeding).unwrap_or(std::cmp::Ordering::Equal).then(b.hp.partial_cmp(&a.hp).unwrap_or(std::cmp::Ordering::Equal)));
+        out
+    }
+
+    /// A doctor of skill `skill` (0 to 10) tends one wound; the quality stops the bleeding and speeds
+    /// healing (the colony sim: skill 20% at 0 to 110% at 10, x medicine potency, random 0.75 to 1.25, x0.7 on
+    /// oneself, plus the bed's bonus, never above what the medicine allows). None when the wound is gone
+    /// or already tended.
+    pub fn tend(&mut self, rng: &mut Rng, part: usize, injury: usize, skill: u32, medicine: Medicine, ctx: TendCtx) -> Option<f32> {
+        let inj = self.parts.get_mut(part)?.injuries.get_mut(injury)?;
+        let infection_due = inj.infection.is_some_and(|f| f.tended_left <= 0.0);
+        if inj.tended.is_some() && !infection_due {
+            return None;
+        }
+        let own = if ctx.self_tend { 0.7 } else { 1.0 };
+        let q = ((0.2 + 0.09 * skill.min(10) as f32) * medicine.potency() * (0.75 + 0.5 * rng.f32()) * own + ctx.bed_bonus).clamp(0.0, medicine.max_q());
+        if inj.tended.is_none() {
+            inj.tended = Some(q);
+            inj.tend_room = inj.tend_room.or(ctx.room_factor);
+        }
+        if let Some(f) = inj.infection.as_mut().filter(|f| f.tended_left <= 0.0) {
+            f.tended_q = Some(q);
+            f.tended_left = super::infection::TEND_HOURS;
+        }
+        Some(q)
+    }
+
+    /// Tends everything (a full visit); the worst quality is returned.
+    pub fn tend_all(&mut self, rng: &mut Rng, skill: u32, medicine: Medicine, ctx: TendCtx) -> Option<f32> {
+        let mut worst: Option<f32> = None;
+        for w in self.needing_tend() {
+            if let Some(q) = self.tend(rng, w.part, w.injury, skill, medicine, ctx) {
+                worst = Some(worst.map_or(q, |x| x.min(q)));
+            }
+        }
+        worst
+    }
+
+    /// `hours` pass: wounds heal (the colony sim: 8 hit points a day, plus the rest bonus, plus 4 to 12 when
+    /// tended; an untended stump does not), blood drains along each wound's clotting curve or returns;
+    /// big healed wounds may leave a scar.
+    pub fn tick(&mut self, rng: &mut Rng, hours: f32, rest: Rest) {
+        let lost: f32 = self.parts.iter().flat_map(|p| p.injuries.iter()).map(|i| i.blood_over(hours)).sum();
+        if lost > 0.0 {
+            self.blood = (self.blood - lost).max(0.0);
+        } else {
+            self.blood = (self.blood + 0.02 * hours).min(1.0);
+        }
+        for p in self.parts.iter_mut() {
+            if matches!(p.state, State::Missing) {
+                continue;
+            }
+            let natural = matches!(p.state, State::Natural);
+            let brain = p.kind == Kind::Brain;
+            // BN1-relic: a fitted relic part also repairs itself.
+            let repair = match &p.state {
+                State::Fitted { item, .. } if super::bionics::def(item).is_some_and(|d| d.tier == super::bionics::Tier::Relic) => RELIC_REPAIR_PER_HOUR * hours,
+                _ => 0.0,
+            };
+            let mut scar = 0.0;
+            for i in p.injuries.iter_mut() {
+                super::infection::step(i, hours, rng);
+                let was_open = i.hp > 0.0;
+                i.age += hours;
+                let per_day = if i.stump_of.is_some() && i.tended.is_none() { 0.0 } else { heal_per_day(rest, i.tended) };
+                i.hp = (i.hp - per_day / 24.0 * hours - repair).max(0.0);
+                if was_open && i.hp <= 0.0 && natural && (brain || rng.chance(scar_chance(i.original))) {
+                    scar += 0.05;
+                }
+            }
+            p.injuries.retain(|i| i.hp > 0.0 || i.infection.is_some());
+            p.scar = (p.scar + scar).min(0.5);
+        }
+    }
+}
+
+/// Hit points an hour a wound of a fitted relic part closes on top of ordinary healing.
+pub const RELIC_REPAIR_PER_HOUR: f32 = 0.5;
+
+/// How well a sickbed rests its patient (hit points a day, the colony sim).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Rest {
+    Active,
+    Ground,
+    Bed,
+    Hospital,
+}
+
+impl Rest {
+    pub fn bonus(self) -> f32 {
+        match self {
+            Rest::Active => 0.0,
+            Rest::Ground => 4.0,
+            Rest::Bed => 8.0,
+            Rest::Hospital => 14.0,
+        }
+    }
+}
+
+/// Healing of one wound a day: 8 base, the rest bonus, and 4 + 8 x quality (to 1) when tended.
+pub fn heal_per_day(rest: Rest, tended: Option<f32>) -> f32 {
+    8.0 + rest.bonus() + tended.map_or(0.0, |q| 4.0 + 8.0 * q.min(1.0))
+}
+
+/// The chance a healed wound of `original` hit points leaves a scar: none under 5, 2% from 14 up.
+pub fn scar_chance(original: f32) -> f32 {
+    if original < 5.0 {
+        return 0.0;
+    }
+    0.02 * ((original - 4.0) / 10.0).clamp(0.0, 1.0)
+}
+
+/// What the surroundings add to a new wound (BP1-infection).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct HurtCtx {
+    /// 1.0 outdoors or unknown, 0.5 indoors, 0.32 sterile (`infection::cleanliness_factor`).
+    pub cleanliness_factor: f32,
+    /// Hours until the infection roll.
+    pub timer_hours: f32,
+    /// FILTH-FL3: the factor already holds the room (surgery), so tending does not count it again.
+    pub room_counted: bool,
+}
+
+impl Default for HurtCtx {
+    fn default() -> HurtCtx {
+        HurtCtx { cleanliness_factor: 1.0, timer_hours: 12.0, room_counted: false }
+    }
+}
+
+impl HurtCtx {
+    /// With a random 6 to 18 hour timer.
+    pub fn roll(rng: &mut Rng, cleanliness_factor: f32) -> HurtCtx {
+        HurtCtx { cleanliness_factor, timer_hours: super::infection::timer(rng), room_counted: false }
+    }
+
+    /// A surgical cut: the factor holds the operating room.
+    pub fn surgery(rng: &mut Rng, cleanliness_factor: f32) -> HurtCtx {
+        HurtCtx { room_counted: true, ..HurtCtx::roll(rng, cleanliness_factor) }
+    }
+}
+
+/// What the doctor's surroundings add to a treatment.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct TendCtx {
+    /// The bed's bonus to quality (hospital bed 0.1, vitals monitor 0.07).
+    pub bed_bonus: f32,
+    /// The doctor tends their own wound.
+    pub self_tend: bool,
+    /// FILTH-FL3: [`super::surgery::infect_room`] of the patient's room (None: not known).
+    pub room_factor: Option<f32>,
+}
+
+/// What a kind of work asks of the body.
+pub fn work_class(work: super::Work) -> WorkClass {
+    use super::Work as W;
+    match work {
+        W::Doctor | W::Smith | W::Cook | W::Tailor | W::Craft | W::Art | W::Research => WorkClass::Careful,
+        W::Haul | W::Mine | W::Lumber => WorkClass::Hauling,
+        _ => WorkClass::General,
+    }
+}
+
+// ------------------------------------------------------------------------------------------- hits
+
+/// What a vanilla hit does to a body.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HitKind {
+    /// One wound of this kind on a picked part.
+    Wound(Damage),
+    /// Spread over three parts without bleeding.
+    Diffuse,
+    /// Not a wound: death.
+    Instant,
+}
+
+/// Maps a vanilla damage type (and the attacker's weapon and type) to what it does to a body.
+pub fn damage_kind(source: &str, weapon: Option<&str>, attacker: Option<&str>) -> HitKind {
+    let short = |s: &str| s.rsplit(':').next().unwrap_or(s).to_owned();
+    let src = short(source);
+    match src.as_str() {
+        "mob_attack" | "player_attack" | "mob_attack_no_aggro" => {
+            if attacker.is_some_and(|a| matches!(short(a).as_str(), "wolf" | "spider" | "cave_spider" | "fox" | "polar_bear" | "bee")) {
+                return HitKind::Wound(Damage::Bite);
+            }
+            let w = weapon.map(short);
+            HitKind::Wound(match w.as_deref() {
+                Some(w) if w.ends_with("_axe") || w.ends_with("_sword") => Damage::Cut,
+                Some(w) if w.ends_with("_pickaxe") || w.ends_with("_shovel") || w == "trident" || w.ends_with("spear") => Damage::Stab,
+                _ => Damage::Blunt,
+            })
+        }
+        "arrow" | "trident" | "thrown" | "spit" | "mob_projectile" => HitKind::Wound(Damage::Stab),
+        "in_fire" | "on_fire" | "lava" | "hot_floor" | "lightning_bolt" | "fireball" | "unattributed_fireball" | "campfire" => HitKind::Wound(Damage::Burn),
+        "explosion" | "player_explosion" | "fall" | "fly_into_wall" | "falling_block" | "falling_anvil" | "cactus" | "sweet_berry_bush" | "thorns" | "stalagmite" | "cramming" => HitKind::Wound(Damage::Blunt),
+        "drown" | "starve" | "freeze" | "magic" | "wither" | "dragon_breath" | "indirect_magic" | "sonic_boom" => HitKind::Diffuse,
+        "generic_kill" | "out_of_world" | "outside_border" => HitKind::Instant,
+        _ => HitKind::Wound(Damage::Blunt),
+    }
+}
+
+// ------------------------------------------------------------------------------------------- items
+
+/// Where a part item lies; rot runs in the open, slower in a chest, not at all in the cold.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Storage {
+    Open,
+    Container,
+    Cold,
+}
+
+impl Storage {
+    fn rot_rate(self) -> f32 {
+        match self {
+            Storage::Open => 1.0,
+            Storage::Container => 0.5,
+            Storage::Cold => 0.0,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Condition {
+    Fresh,
+    Stale,
+    Rotten,
+}
+
+/// A body part as an item: natural (carried hp, ages) or artificial (never ages).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PartItem {
+    /// The registry id (`foundry_settlements:part_heart`, `...:bionic_arm`).
+    pub item: String,
+    /// Health share it was taken with (0 to 1).
+    pub hp: f32,
+    pub age_days: f32,
+}
+
+impl PartItem {
+    pub fn natural(kind: Kind, hp: f32) -> Option<PartItem> {
+        Some(PartItem { item: kind.natural_item()?.to_owned(), hp: hp.clamp(0.0, 1.0), age_days: 0.0 })
+    }
+    pub fn artificial(id: &str, hp: f32) -> PartItem {
+        PartItem { item: id.to_owned(), hp: hp.clamp(0.0, 1.0), age_days: 0.0 }
+    }
+    pub fn is_natural(&self) -> bool {
+        Kind::of_item(&self.item).is_some()
+    }
+    /// The body slot it fits.
+    pub fn slot(&self) -> Option<Kind> {
+        Kind::of_item(&self.item).or_else(|| super::bionics::def(&self.item).map(|d| d.slot))
+    }
+    pub fn condition(&self) -> Condition {
+        if !self.is_natural() {
+            Condition::Fresh
+        } else if self.age_days >= ROT_DAYS {
+            Condition::Rotten
+        } else if self.age_days >= ROT_DAYS / 2.0 {
+            Condition::Stale
+        } else {
+            Condition::Fresh
+        }
+    }
+    /// `days` pass in a storage; natural parts age (rot) unless kept cold.
+    pub fn tick_days(&mut self, days: f32, storage: Storage) {
+        if self.is_natural() {
+            self.age_days += days * storage.rot_rate();
+        }
+    }
+}
+
+// ------------------------------------------------------------------------------------------- surgery
+
+/// BP2: surgery lives in `surgery.rs`; the old `body::surgery::` paths keep working.
+pub use super::surgery;
+
+impl Body {
+    /// A part's health share for an item taken from it.
+    pub(crate) fn eff_hp(&self, idx: usize) -> f32 {
+        let p = &self.parts[idx];
+        p.hp_frac() * (1.0 - p.scar)
+    }
+
+    /// Takes a part and what it carries away (surgery: a clean cut, a small stump wound, no scar).
+    pub(crate) fn destroy_for_surgery(&mut self, idx: usize) {
+        self.destroy(idx, false);
+    }
+}

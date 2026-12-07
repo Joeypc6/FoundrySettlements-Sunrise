@@ -1,0 +1,987 @@
+{
+ "effects": [
+  {
+   "id": "minecolonies:effects/archerarmormultiplier",
+   "name": "Archer Armor +%3$s%%",
+   "subtitle": "",
+   "levels": [
+    0.05,
+    0.1,
+    0.25,
+    0.5,
+    1.0
+   ],
+   "unlocks": null
+  },
+  {
+   "id": "minecolonies:effects/archerdamageaddition",
+   "name": "Archer Damage +%s",
+   "subtitle": "",
+   "levels": [
+    0.5,
+    1.0,
+    1.5,
+    2.0,
+    4.0
+   ],
+   "unlocks": null
+  },
+  {
+   "id": "minecolonies:effects/armordurabilitymultiplier",
+   "name": "Guard Armor +%3$s%% Durability",
+   "subtitle": "",
+   "levels": [
+    0.1,
+    0.2,
+    0.3,
+    0.4,
+    0.5,
+    1.0
+   ],
+   "unlocks": null
+  },
+  {
+   "id": "minecolonies:effects/blockattacksmultiplier",
+   "name": "Knight Shield Blocking Chance +%3$s%%",
+   "subtitle": "",
+   "levels": [
+    0.05,
+    0.1,
+    0.25,
+    0.5
+   ],
+   "unlocks": null
+  },
+  {
+   "id": "minecolonies:effects/blockbreakspeedmultiplier",
+   "name": "Citizen Block Break Speed +%3$s%%",
+   "subtitle": "",
+   "levels": [
+    0.1,
+    0.25,
+    0.5,
+    1.0,
+    2.0
+   ],
+   "unlocks": null
+  },
+  {
+   "id": "minecolonies:effects/blockplacespeedmultiplier",
+   "name": "Citizen Block Place Speed +%3$s%%",
+   "subtitle": "",
+   "levels": [
+    0.1,
+    0.25,
+    0.5,
+    1.0,
+    2.0
+   ],
+   "unlocks": null
+  },
+  {
+   "id": "minecolonies:effects/citizencapaddition",
+   "name": "Max Citizens to %2$s",
+   "subtitle": "",
+   "levels": [
+    25.0,
+    50.0,
+    100.0,
+    150.0,
+    500.0
+   ],
+   "unlocks": null
+  },
+  {
+   "id": "minecolonies:effects/citizeninvslotsaddition",
+   "name": "Citizen Inventory +%s Slots",
+   "subtitle": "",
+   "levels": [
+    9.0,
+    18.0,
+    27.0
+   ],
+   "unlocks": null
+  },
+  {
+   "id": "minecolonies:effects/doublearrowsmultiplier",
+   "name": "Archer Multishot +%3$s%%",
+   "subtitle": "",
+   "levels": [
+    0.05,
+    0.1,
+    0.25,
+    0.5
+   ],
+   "unlocks": null
+  },
+  {
+   "id": "minecolonies:effects/enhancesgatedurabilityaddition",
+   "name": "Gates Gain +100% Raider Swarm Resistance",
+   "subtitle": "",
+   "levels": [
+    5.0,
+    15.0
+   ],
+   "unlocks": null
+  },
+  {
+   "id": "minecolonies:effects/farmingmultiplier",
+   "name": "Farmers Harvest +%3$s%% Crops",
+   "subtitle": "",
+   "levels": [
+    0.1,
+    0.25,
+    0.5,
+    0.75,
+    2.0
+   ],
+   "unlocks": null
+  },
+  {
+   "id": "minecolonies:effects/fleeingdamagemultiplier",
+   "name": "Guards Take -%3$s%% Damage When Fleeing",
+   "subtitle": "",
+   "levels": [
+    0.2,
+    0.3,
+    0.4,
+    0.75
+   ],
+   "unlocks": null
+  },
+  {
+   "id": "minecolonies:effects/fleeingspeedaddition",
+   "name": "Fleeing Guards Gain Swiftness %2$s",
+   "subtitle": "",
+   "levels": [
+    0.0,
+    1.0,
+    2.0,
+    3.0
+   ],
+   "unlocks": null
+  },
+  {
+   "id": "minecolonies:effects/growthmultiplier",
+   "name": "Child Growth Rate +%3$s%%",
+   "subtitle": "",
+   "levels": [
+    0.05,
+    0.1,
+    0.25,
+    0.5,
+    1.0
+   ],
+   "unlocks": null
+  },
+  {
+   "id": "minecolonies:effects/happinessmultiplier",
+   "name": "Citizen Happiness +%3$s%%",
+   "subtitle": "",
+   "levels": [
+    0.05,
+    0.1,
+    0.15,
+    0.2,
+    0.5
+   ],
+   "unlocks": null
+  },
+  {
+   "id": "minecolonies:effects/healingsaturationlimitaddition",
+   "name": "Healing Saturation Min %s",
+   "subtitle": "",
+   "levels": [
+    -0.5,
+    -1.0,
+    -1.5,
+    -2.0,
+    -5.0
+   ],
+   "unlocks": null
+  },
+  {
+   "id": "minecolonies:effects/healthaddition",
+   "name": "Citizen HP +%s",
+   "subtitle": "",
+   "levels": [
+    2.0,
+    4.0,
+    6.0,
+    8.0,
+    10.0,
+    20.0
+   ],
+   "unlocks": null
+  },
+  {
+   "id": "minecolonies:effects/levelingmultiplier",
+   "name": "Citizen XP Growth +%3$s%%",
+   "subtitle": "",
+   "levels": [
+    0.05,
+    0.1,
+    0.25,
+    0.5,
+    1.0
+   ],
+   "unlocks": null
+  },
+  {
+   "id": "minecolonies:effects/meleearmormultiplier",
+   "name": "Knights Armor +%3$s%%",
+   "subtitle": "",
+   "levels": [
+    0.05,
+    0.1,
+    0.25,
+    0.5,
+    1.0
+   ],
+   "unlocks": null
+  },
+  {
+   "id": "minecolonies:effects/meleedamageaddition",
+   "name": "Knight Damage +%s",
+   "subtitle": "",
+   "levels": [
+    0.5,
+    1.0,
+    1.5,
+    2.0,
+    4.0
+   ],
+   "unlocks": null
+  },
+  {
+   "id": "minecolonies:effects/minimumstockmultiplier",
+   "name": "Buildings Can Minimum Stock %3$s%% More",
+   "subtitle": "",
+   "levels": [
+    0.5,
+    1.0,
+    2.0
+   ],
+   "unlocks": null
+  },
+  {
+   "id": "minecolonies:effects/moreoresmultiplier",
+   "name": "Miners Find +%3$s%% More Ores",
+   "subtitle": "",
+   "levels": [
+    0.1,
+    0.25,
+    0.5,
+    1.0,
+    2.0
+   ],
+   "unlocks": null
+  },
+  {
+   "id": "minecolonies:effects/podzolchancemultiplier",
+   "name": "Composters Get +%3$s%% More Podzol",
+   "subtitle": "",
+   "levels": [
+    1.0,
+    2.0
+   ],
+   "unlocks": null
+  },
+  {
+   "id": "minecolonies:effects/recipesmultiplier",
+   "name": "Workers Can Learn +%3$s%% More Recipes",
+   "subtitle": "",
+   "levels": [
+    0.25,
+    0.5,
+    1.0,
+    2.0
+   ],
+   "unlocks": null
+  },
+  {
+   "id": "minecolonies:effects/regenerationmultiplier",
+   "name": "Citizen Regeneration +%3$s%%",
+   "subtitle": "",
+   "levels": [
+    0.1,
+    0.25,
+    0.5,
+    1.0,
+    2.0
+   ],
+   "unlocks": null
+  },
+  {
+   "id": "minecolonies:effects/saturationmultiplier",
+   "name": "Citizen Saturation Per Meal +%3$s%%",
+   "subtitle": "",
+   "levels": [
+    0.1,
+    0.15,
+    0.2,
+    0.25,
+    0.3
+   ],
+   "unlocks": null
+  },
+  {
+   "id": "minecolonies:effects/teachingmultiplier",
+   "name": "XP Gain When Studying +%3$s%%",
+   "subtitle": "",
+   "levels": [
+    0.05,
+    0.1,
+    0.25,
+    0.5,
+    1.0
+   ],
+   "unlocks": null
+  },
+  {
+   "id": "minecolonies:effects/tooldurabilitymultiplier",
+   "name": "Citizen Tools +%3$s%% Durability",
+   "subtitle": "",
+   "levels": [
+    0.05,
+    0.1,
+    0.25,
+    0.5,
+    0.9
+   ],
+   "unlocks": null
+  },
+  {
+   "id": "minecolonies:effects/walkingmultiplier",
+   "name": "Citizen Walk Speed +%3$s%%",
+   "subtitle": "",
+   "levels": [
+    0.05,
+    0.1,
+    0.15,
+    0.2,
+    0.25
+   ],
+   "unlocks": null
+  },
+  {
+   "id": "minecolonies:effects/workingdayhaddition",
+   "name": "Citizen Work Day +%sH",
+   "subtitle": "",
+   "levels": [
+    1.0,
+    2.0
+   ],
+   "unlocks": null
+  },
+  {
+   "id": "minecolonies:effects/resurrectchanceaddition",
+   "name": "Improve Resurrection Chance by +%3$s%%",
+   "subtitle": "",
+   "levels": [
+    0.01,
+    0.03
+   ],
+   "unlocks": null
+  },
+  {
+   "id": "minecolonies:effects/gravedecaybonus",
+   "name": "Citizen Graves Take %s More Minutes to Decay",
+   "subtitle": "",
+   "levels": [
+    5.0,
+    10.0
+   ],
+   "unlocks": null
+  },
+  {
+   "id": "minecolonies:effects/looting",
+   "name": "Herders Gain Looting %s",
+   "subtitle": "",
+   "levels": [
+    1.0
+   ],
+   "unlocks": null
+  },
+  {
+   "id": "minecolonies:effects/mounthealth",
+   "name": "Mount Health +%3$s%%",
+   "subtitle": "",
+   "levels": [
+    0.2,
+    0.4,
+    0.6,
+    0.8,
+    1.0
+   ],
+   "unlocks": null
+  },
+  {
+   "id": "minecolonies:effects/mountarmor",
+   "name": "Mount Armor +%3$s%%",
+   "subtitle": "",
+   "levels": [
+    0.15,
+    0.3,
+    0.45,
+    0.6,
+    0.75
+   ],
+   "unlocks": null
+  },
+  {
+   "id": "minecolonies:effects/consumearrowsunlock",
+   "name": "Archers Use Arrows For +2 Damage",
+   "subtitle": "",
+   "levels": [],
+   "unlocks": null
+  },
+  {
+   "id": "minecolonies:effects/consumepotions",
+   "name": "Druids request Magic Potions to unlock new Abilities",
+   "subtitle": "",
+   "levels": [],
+   "unlocks": null
+  },
+  {
+   "id": "minecolonies:effects/crushing11unlock",
+   "name": "Crusher Recipes Cost -50%",
+   "subtitle": "",
+   "levels": [],
+   "unlocks": null
+  },
+  {
+   "id": "minecolonies:effects/knighttauntmobsunlock",
+   "name": "Knights Force Mobs to Target Them",
+   "subtitle": "",
+   "levels": [],
+   "unlocks": null
+  },
+  {
+   "id": "minecolonies:effects/minerfireresunlock",
+   "name": "Miners Have Fire and Lava Immunity",
+   "subtitle": "",
+   "levels": [],
+   "unlocks": null
+  },
+  {
+   "id": "minecolonies:effects/piercingarrowsunlock",
+   "name": "Archers Gain Piercing II",
+   "subtitle": "",
+   "levels": [],
+   "unlocks": null
+  },
+  {
+   "id": "minecolonies:effects/plantationlarge",
+   "name": "Plantations Unlock 1 Additional Field",
+   "subtitle": "",
+   "levels": [],
+   "unlocks": null
+  },
+  {
+   "id": "minecolonies:effects/plantationjungle",
+   "name": "Plantations Unlock Fields For: Bamboo, Cocoa and Vines",
+   "subtitle": "",
+   "levels": [],
+   "unlocks": null
+  },
+  {
+   "id": "minecolonies:effects/plantationsea",
+   "name": "Plantations Unlock Fields For: Kelp, Seagrass and Sea pickles",
+   "subtitle": "",
+   "levels": [],
+   "unlocks": null
+  },
+  {
+   "id": "minecolonies:effects/plantationexotic",
+   "name": "Plantations Unlock Fields For: Glowberries",
+   "subtitle": "",
+   "levels": [],
+   "unlocks": null
+  },
+  {
+   "id": "minecolonies:effects/plantationnether",
+   "name": "Plantations Unlock Fields For: Crimson/Warped fungi, roots and vines",
+   "subtitle": "",
+   "levels": [],
+   "unlocks": null
+  },
+  {
+   "id": "minecolonies:effects/beekeep2unlock",
+   "name": "Beekeepers Can Harvest Both Honey Bottles and Combs at Once",
+   "subtitle": "",
+   "levels": [],
+   "unlocks": null
+  },
+  {
+   "id": "minecolonies:effects/railsunlock",
+   "name": "Citizens use Rails",
+   "subtitle": "",
+   "levels": [],
+   "unlocks": null
+  },
+  {
+   "id": "minecolonies:effects/vinesunlock",
+   "name": "Citizens can climb Vines",
+   "subtitle": "",
+   "levels": [],
+   "unlocks": null
+  },
+  {
+   "id": "minecolonies:effects/retreatunlock",
+   "name": "Guards Flee Under 20% HP",
+   "subtitle": "",
+   "levels": [],
+   "unlocks": null
+  },
+  {
+   "id": "minecolonies:effects/shieldusageunlock",
+   "name": "Knights Unlock Shield Use",
+   "subtitle": "",
+   "levels": [],
+   "unlocks": null
+  },
+  {
+   "id": "minecolonies:effects/sleeplessmultiplier",
+   "name": "Guards Need Less Sleep",
+   "subtitle": "",
+   "levels": [],
+   "unlocks": null
+  },
+  {
+   "id": "minecolonies:effects/guardcrit",
+   "name": "Guards have a chance to score critical hits",
+   "subtitle": "",
+   "levels": [
+    0.2,
+    0.3,
+    0.4,
+    0.5
+   ],
+   "unlocks": null
+  },
+  {
+   "id": "minecolonies:effects/whirlwindabilityunlock",
+   "name": "Knights Learn Special Attack That Damages and Knocks Back Nearby Enemies",
+   "subtitle": "",
+   "levels": [],
+   "unlocks": null
+  },
+  {
+   "id": "minecolonies:effects/workinginrainunlock",
+   "name": "Citizens Work in Rain",
+   "subtitle": "",
+   "levels": [],
+   "unlocks": null
+  },
+  {
+   "id": "minecolonies:effects/undertakerrun",
+   "name": "Undertaker unlocks run ability",
+   "subtitle": "Teach Undertaker the ability to run towards graves",
+   "levels": [],
+   "unlocks": null
+  },
+  {
+   "id": "minecolonies:effects/usetotemunlock",
+   "name": "Undertaker gains the ability to use Totems of Undying to assist in Resurrection",
+   "subtitle": "",
+   "levels": [],
+   "unlocks": null
+  },
+  {
+   "id": "minecolonies:effects/recipemodeunlock",
+   "name": "Add the option to select recipes based on Warehouse stock",
+   "subtitle": "",
+   "levels": [],
+   "unlocks": null
+  },
+  {
+   "id": "minecolonies:effects/buildermodeunlock",
+   "name": "Add the option to select different build-modes for your builders",
+   "subtitle": "",
+   "levels": [],
+   "unlocks": null
+  },
+  {
+   "id": "minecolonies:effects/softshoesunlock",
+   "name": "Farmers will no longer trample crops",
+   "subtitle": "",
+   "levels": [],
+   "unlocks": null
+  },
+  {
+   "id": "minecolonies:effects/fishingtreasure",
+   "name": "Fishers can find treasure outside the ocean",
+   "subtitle": "",
+   "levels": [],
+   "unlocks": null
+  },
+  {
+   "id": "minecolonies:effects/netherexpeditionlog",
+   "name": "Adds expedition log to Nether Mine",
+   "subtitle": "",
+   "levels": [],
+   "unlocks": null
+  },
+  {
+   "id": "minecolonies:effects/masks",
+   "name": "Reduce disease transmission",
+   "subtitle": "",
+   "levels": [],
+   "unlocks": null
+  },
+  {
+   "id": "minecolonies:effects/vaccines",
+   "name": "Citizens are immune for longer after treatment",
+   "subtitle": "",
+   "levels": [],
+   "unlocks": null
+  },
+  {
+   "id": "minecolonies:effects/telescope",
+   "name": "Farther rallying banner range",
+   "subtitle": "",
+   "levels": [],
+   "unlocks": null
+  },
+  {
+   "id": "minecolonies:effects/standard",
+   "name": "Place Rallying Banner at location",
+   "subtitle": "",
+   "levels": [],
+   "unlocks": null
+  },
+  {
+   "id": "minecolonies:effects/air",
+   "name": "Citizens can stay longer underwater",
+   "subtitle": "",
+   "levels": [],
+   "unlocks": null
+  },
+  {
+   "id": "minecolonies:effects/min_order",
+   "name": "Buildings wait a bit longer before placing orders",
+   "subtitle": "",
+   "levels": [],
+   "unlocks": null
+  },
+  {
+   "id": "minecolonies:effects/greenrevolution",
+   "name": "Crops grow outward in offshoots",
+   "subtitle": "",
+   "levels": [],
+   "unlocks": null
+  },
+  {
+   "id": "minecolonies:effects/marksman",
+   "name": "Unlocks Marksman as a new Guard Type (Crossbow).",
+   "subtitle": "",
+   "levels": [],
+   "unlocks": null
+  },
+  {
+   "id": "minecolonies:effects/huscarl",
+   "name": "Unlocks Huscarl as a new Guard Type (Axe).",
+   "subtitle": "",
+   "levels": [],
+   "unlocks": null
+  },
+  {
+   "id": "minecolonies:effects/blockhutarchery",
+   "name": "Unlocks Archery",
+   "subtitle": "",
+   "levels": [
+    5.0
+   ],
+   "unlocks": "archery"
+  },
+  {
+   "id": "minecolonies:effects/blockhutbarracks",
+   "name": "Unlocks Barracks",
+   "subtitle": "",
+   "levels": [
+    5.0
+   ],
+   "unlocks": "barracks"
+  },
+  {
+   "id": "minecolonies:effects/blockhutblacksmith",
+   "name": "Unlocks Blacksmith's Hut",
+   "subtitle": "",
+   "levels": [
+    5.0
+   ],
+   "unlocks": "blacksmith"
+  },
+  {
+   "id": "minecolonies:effects/blockhutcombatacademy",
+   "name": "Unlocks Combat Academy",
+   "subtitle": "",
+   "levels": [
+    5.0
+   ],
+   "unlocks": "combatacademy"
+  },
+  {
+   "id": "minecolonies:effects/blockhutcomposter",
+   "name": "Unlocks Composter's Hut",
+   "subtitle": "",
+   "levels": [
+    5.0
+   ],
+   "unlocks": "composter"
+  },
+  {
+   "id": "minecolonies:effects/blockhutconcretemixer",
+   "name": "Unlocks Concrete Mixer's Hut",
+   "subtitle": "",
+   "levels": [
+    5.0
+   ],
+   "unlocks": "concretemixer"
+  },
+  {
+   "id": "minecolonies:effects/blockhutcrusher",
+   "name": "Unlocks Crusher's Hut",
+   "subtitle": "",
+   "levels": [
+    5.0
+   ],
+   "unlocks": "crusher"
+  },
+  {
+   "id": "minecolonies:effects/blockhutdyer",
+   "name": "Unlocks Dyer's Hut",
+   "subtitle": "",
+   "levels": [
+    5.0
+   ],
+   "unlocks": "dyer"
+  },
+  {
+   "id": "minecolonies:effects/blockhutfletcher",
+   "name": "Unlocks Fletcher's Hut",
+   "subtitle": "",
+   "levels": [
+    5.0
+   ],
+   "unlocks": "fletcher"
+  },
+  {
+   "id": "minecolonies:effects/blockhutflorist",
+   "name": "Unlocks Flower Shop",
+   "subtitle": "",
+   "levels": [
+    5.0
+   ],
+   "unlocks": "florist"
+  },
+  {
+   "id": "minecolonies:effects/blockhutgraveyard",
+   "name": "Unlocks Graveyard",
+   "subtitle": "",
+   "levels": [
+    5.0
+   ],
+   "unlocks": "graveyard"
+  },
+  {
+   "id": "minecolonies:effects/blockhutglassblower",
+   "name": "Unlocks Glassblower's Hut",
+   "subtitle": "",
+   "levels": [
+    5.0
+   ],
+   "unlocks": "glassblower"
+  },
+  {
+   "id": "minecolonies:effects/blockhuthospital",
+   "name": "Unlocks Hospital",
+   "subtitle": "",
+   "levels": [
+    5.0
+   ],
+   "unlocks": "hospital"
+  },
+  {
+   "id": "minecolonies:effects/blockhutlibrary",
+   "name": "Unlocks Library",
+   "subtitle": "",
+   "levels": [
+    5.0
+   ],
+   "unlocks": "library"
+  },
+  {
+   "id": "minecolonies:effects/blockhutmechanic",
+   "name": "Unlocks Mechanic's Hut",
+   "subtitle": "",
+   "levels": [
+    5.0
+   ],
+   "unlocks": "mechanic"
+  },
+  {
+   "id": "minecolonies:effects/blockhutmysticalsite",
+   "name": "Unlocks Mystical Site",
+   "subtitle": "",
+   "levels": [
+    5.0
+   ],
+   "unlocks": "mysticalsite"
+  },
+  {
+   "id": "minecolonies:effects/blockhutplantation",
+   "name": "Unlocks Plantation",
+   "subtitle": "",
+   "levels": [
+    5.0
+   ],
+   "unlocks": "plantation"
+  },
+  {
+   "id": "minecolonies:effects/blockhutsawmill",
+   "name": "Unlocks Sawmill",
+   "subtitle": "",
+   "levels": [
+    5.0
+   ],
+   "unlocks": "sawmill"
+  },
+  {
+   "id": "minecolonies:effects/blockhutschool",
+   "name": "Unlocks School",
+   "subtitle": "",
+   "levels": [
+    5.0
+   ],
+   "unlocks": "school"
+  },
+  {
+   "id": "minecolonies:effects/blockhutsifter",
+   "name": "Unlocks Sifter's Hut",
+   "subtitle": "",
+   "levels": [
+    5.0
+   ],
+   "unlocks": "sifter"
+  },
+  {
+   "id": "minecolonies:effects/blockhutsmeltery",
+   "name": "Unlocks Smeltery",
+   "subtitle": "",
+   "levels": [
+    5.0
+   ],
+   "unlocks": "smeltery"
+  },
+  {
+   "id": "minecolonies:effects/blockhutstonemason",
+   "name": "Unlocks Stonemason's Hut",
+   "subtitle": "",
+   "levels": [
+    5.0
+   ],
+   "unlocks": "stonemason"
+  },
+  {
+   "id": "minecolonies:effects/blockhutstonesmeltery",
+   "name": "Unlocks Brick Yard",
+   "subtitle": "",
+   "levels": [
+    5.0
+   ],
+   "unlocks": "stonesmeltery"
+  },
+  {
+   "id": "minecolonies:effects/blockhutnetherworker",
+   "name": "Unlocks Nether Mine",
+   "subtitle": "",
+   "levels": [
+    5.0
+   ],
+   "unlocks": "netherworker"
+  },
+  {
+   "id": "minecolonies:effects/blockhutalchemist",
+   "name": "Unlocks Alchemist",
+   "subtitle": "",
+   "levels": [
+    5.0
+   ],
+   "unlocks": "alchemist"
+  },
+  {
+   "id": "minecolonies:effects/blockhutstable",
+   "name": "Unlocks Stable",
+   "subtitle": "",
+   "levels": [
+    5.0
+   ],
+   "unlocks": "stable"
+  },
+  {
+   "id": "minecolonies:effects/knowledgeoftheendunlock",
+   "name": "Stonemasons Learn Endstone Recipe and Bakers Learn Chorus Bread Recipe",
+   "subtitle": "",
+   "levels": [],
+   "unlocks": null
+  },
+  {
+   "id": "minecolonies:effects/knowledgeofthedepthsunlock",
+   "name": "Crusher Learns Deepslate and Tuff Recipes",
+   "subtitle": "",
+   "levels": [],
+   "unlocks": null
+  },
+  {
+   "id": "minecolonies:effects/morescrollsunlock",
+   "name": "Enchanter Learns Scroll Recipes to Locate Workers and Summon Guards",
+   "subtitle": "",
+   "levels": [],
+   "unlocks": null
+  },
+  {
+   "id": "minecolonies:effects/platearmorunlock",
+   "name": "Blacksmith Learns Plate Armor Recipes",
+   "subtitle": "",
+   "levels": [],
+   "unlocks": null
+  },
+  {
+   "id": "minecolonies:effects/assistanthammerunlock",
+   "name": "Blacksmith Learns Advanced Builder's Assistant Hammer Recipes",
+   "subtitle": "",
+   "levels": [],
+   "unlocks": null
+  },
+  {
+   "id": "minecolonies:effects/sifterstringunlock",
+   "name": "Fletcher Learns How to Make String Meshes for the Sifter",
+   "subtitle": "",
+   "levels": [],
+   "unlocks": null
+  },
+  {
+   "id": "minecolonies:effects/sifterflintunlock",
+   "name": "Stonemason Learns How to Make Flint Meshes for the Sifter",
+   "subtitle": "",
+   "levels": [],
+   "unlocks": null
+  },
+  {
+   "id": "minecolonies:effects/sifterironunlock",
+   "name": "Blacksmith Learns How to Make Iron Meshes for the Sifter",
+   "subtitle": "",
+   "levels": [],
+   "unlocks": null
+  },
+  {
+   "id": "minecolonies:effects/sifterdiamondunlock",
+   "name": "Mechanic Learns How to Make Diamond Meshes for the Sifter",
+   "subtitle": "",
+   "levels": [],
+   "unlocks": null
+  }
+ ]
+}

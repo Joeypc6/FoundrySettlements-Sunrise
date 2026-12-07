@@ -1,0 +1,47 @@
+{
+  "fallback": "foundry_settlements:caledonia/terminators",
+  "elements": [
+    {
+      "weight": 5,
+      "element": {
+        "location": "foundry_settlements:caledonia/roads_crossroads_01",
+        "processors": "foundry_settlements:caledonia/street",
+        "projection": "terrain_matching",
+        "element_type": "minecraft:legacy_single_pool_element"
+      }
+    },
+    {
+      "weight": 6,
+      "element": {
+        "location": "foundry_settlements:caledonia/roads_straight_01",
+        "processors": "foundry_settlements:caledonia/street",
+        "projection": "terrain_matching",
+        "element_type": "minecraft:legacy_single_pool_element"
+      }
+    },
+    {
+      "weight": 4,
+      "element": {
+        "location": "foundry_settlements:caledonia/roads_turn_01",
+        "processors": "foundry_settlements:caledonia/street",
+        "projection": "terrain_matching",
+        "element_type": "minecraft:legacy_single_pool_element"
+      }
+    },
+    {
+      "weight": 1,
+      "element": {
+        "location": "foundry_settlements:caledonia/square",
+        "processors": "foundry_settlements:caledonia/decoration",
+        "projection": "rigid",
+        "element_type": "minecraft:legacy_single_pool_element"
+      }
+    },
+    {
+      "weight": 3,
+      "element": {
+        "element_type": "minecraft:empty_pool_element"
+      }
+    }
+  ]
+}

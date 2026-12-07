@@ -1,0 +1,450 @@
+//! The camp's screens as plain data: which screen is open, what a click on it does and what that
+//! changes. Every screen is a drawn window (`ui`); there are no chest menus.
+
+use super::camp::Camp;
+use super::permissions::{Action, Permissions, Rank};
+use super::{ColonistId, Counts, Line, Slot, Work};
+use crate::line;
+
+/// Which screen is open.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Screen {
+    /// The town hall window's overview (formerly the roster).
+    Camp,
+    /// The town hall window's citizens tab.
+    Citizens,
+    Colonist(ColonistId),
+    Stock,
+    Research,
+    /// Build orders, zones and workplaces.
+    Orders,
+    /// The prison: its prisoners and the warden's order for each (RC1).
+    Prison,
+    /// B-3: the warden desk's list of guests that can be arrested.
+    Arrest,
+    /// The caravan's trade and the hirelings (RC2).
+    Trade,
+    /// H2: what the huts and colonists ask for.
+    Requests,
+    /// H2: one hut (by workplace id): settings, workers, its requests.
+    Hut(u32),
+    /// RM3: the camp's rooms.
+    Rooms,
+    /// RM3: one room.
+    Room(super::room_info::RoomKey),
+    /// H2-permissions: the ranks page, with the rank (id 0..4) whose actions are shown.
+    Permissions(u8),
+    /// BP2: one colonist's body and the operations ordered on it.
+    Operations(ColonistId),
+    /// BP2: what can be done to one part of that body.
+    OperationPart(ColonistId, super::surgery::PartRef),
+    /// BN1: the fabrication bench's orders.
+    Bench,
+    // M1-work-orders: the work-order list, at a page.
+    WorkOrders(u8),
+    /// The hut window at one of its side tabs (`ui::hut`); `Hut(wp)` is its first tab.
+    HutTab(u32, u8),
+    /// The body sheet window at one of its side tabs (`ui::body`); `Colonist(id)` is its first tab.
+    ColonistTab(ColonistId, u8),
+    // ANIMALS: the town hall's Animals tab at a page (0 Herd, 1 Wild, 2 Pens), one animal's window, a herder hut's Animals page.
+    Animals(u8),
+    Animal(u128),
+    HutAnimals(u32),
+}
+
+/// What a press on a window's button does.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Click {
+    Nothing,
+    Open(Screen),
+    /// Step a colonist's priority for a work type (forward on a left click, back on a right click).
+    Priority { id: ColonistId, work: Work },
+    /// The research window's shown branch (`tab`) and selected topic (`page`: topic + 1, 0 none); a view only.
+    ResearchView { tab: u8, page: u8 },
+    /// B-3: arrest this guest (by name; the prison tick does it).
+    Arrest { name: String },
+    /// The warden's order for a prisoner.
+    Order { id: ColonistId, order: super::prison::Order },
+    /// Give a colonist an outfit policy (anything, worker, soldier).
+    Outfit { id: ColonistId, preset: super::garments::Preset },
+    /// The tailor hut's sewing orders: one more of the garment (left click), one fewer (right click).
+    Sew { kind: super::garments::GarmentKind, material: super::garments::Material },
+    /// A deal with the trader or a hireling (RC2).
+    Trade(super::traders::Act),
+    /// H2: hand a request in (left click) or withdraw it (right click).
+    Request(u32),
+    /// H2: step a hut's setting (left click: next, right click: back).
+    Setting { wp: u32, key: &'static str },
+    /// H2: assign a colonist to a hut.
+    Hire { wp: u32, id: ColonistId },
+    /// H2: take a worker off their hut.
+    Fire { id: ColonistId },
+    /// H2-permissions: toggle an action (id) for a rank (id) of the colony.
+    PermToggle { rank: u8, action: u8 },
+    /// H2-permissions: cycle a listed player's rank (Neutral -> Friend -> Officer -> Hostile).
+    PermPlayer { player: u128 },
+    /// BP2: order or cancel an operation.
+    Op(super::operations::OpClick),
+    /// BN1: order one more of a prosthetic (left click) or take one off (right click); `def` indexes `bionics::DEFS`.
+    Fabricate { def: u8 },
+    // M1-work-orders: cancel an order (a second click confirms).
+    OrderCancel { id: u32 },
+    /// The work-order window's priority buttons: one step up or down, whatever mouse button pressed it.
+    OrderStep { id: u32, up: bool },
+    /// The requests window's buttons: hand a request in (a decor request orders it made) or withdraw it.
+    RequestHandIn(u32),
+    RequestWithdraw(u32),
+    /// The research window's buttons: start or cancel (the id is a tree node's), whatever mouse button pressed them.
+    ResearchStart(&'static str),
+    ResearchCancel(&'static str),
+    /// Hut window: order the next level (MineColonies' hut window Build button).
+    HutUpgrade { wp: u32 },
+    /// Hut page: order a repair of the hut (MineColonies' hut window Repair button).
+    HutRepair { wp: u32 },
+    /// Hut page: order the hut taken down (the first click arms, a second within 5 s confirms).
+    HutRemove { wp: u32 },
+    /// Hut page: the builder hut's `builder_mode` (automatic staged building or manual).
+    BuilderMode { wp: u32 },
+    // REPAIR-RP2: forget a damaged building's ghosts (the first click arms, a second confirms).
+    DamageClear { building: super::Pos },
+    /// B-4: banish a colonist from the camp (MANAGE_HUTS; the UI lane adds the button).
+    Banish { id: ColonistId },
+    // ANIMALS
+    Animal(super::animals::AnimalClick),
+    Close,
+}
+
+/// The icon a work type shows.
+pub fn work_item(w: Work) -> &'static str {
+    match w {
+        Work::Build => "minecraft:bricks",
+        Work::Farm => "minecraft:wheat",
+        Work::Mine => "minecraft:iron_pickaxe",
+        Work::Haul => "minecraft:chest_minecart",
+        Work::Smith => "minecraft:anvil",
+        Work::Cook => "minecraft:bread",
+        Work::Guard => "minecraft:iron_sword",
+        Work::Doctor => "minecraft:golden_apple",
+        Work::Lumber => "minecraft:iron_axe",
+        Work::Research => "minecraft:writable_book",
+        Work::Ranch => "minecraft:shears",
+        Work::Operate => "minecraft:furnace",
+        Work::Firefight => "minecraft:water_bucket",
+        Work::Hunt => "minecraft:bow",
+        Work::Clean => "minecraft:brush",
+        Work::Tailor => "minecraft:white_wool",
+        Work::Craft => "minecraft:crafting_table",
+        Work::Art => "minecraft:painting",
+        Work::Warden => "minecraft:iron_bars",
+        Work::Fish => "minecraft:fishing_rod",
+    }
+}
+
+/// The next priority a click gives: a left click steps 0 (off) → 1 → 2 → 3 → 4 → off, a right click
+/// steps back.
+pub fn step(level: u8, back: bool) -> u8 {
+    if back { (level + 4) % 5 } else { (level + 1) % 5 }
+}
+
+/// Live numbers a screen shows that the camp itself doesn't keep.
+#[derive(Default)]
+pub struct Live {
+    /// Health and max health per colonist.
+    pub health: Vec<(ColonistId, f32, f32)>,
+    /// Worn and held gear per colonist.
+    pub gear: Vec<(ColonistId, Vec<(Slot, String)>)>,
+    /// The stockpile's contents.
+    pub stock: Counts,
+    /// Build progress per order: id, blocks in place, blocks in all.
+    pub orders: Vec<(u32, u32, u32)>,
+    /// The bills the open hut's Upgrade, Repair and Remove would build (the adapter knows the styles).
+    pub hut_bills: Vec<HutBill>,
+}
+
+/// The materials of one hut's actions: the next level (Upgrade) and the standing building (Repair, Remove).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct HutBill {
+    pub wp: u32,
+    pub next: Counts,
+    pub standing: Counts,
+}
+
+/// Applies a click that changes the camp; returns the screen to show next (`None` closes).
+pub fn apply(camp: &mut Camp, screen: Screen, click: &Click, right: bool) -> Option<Screen> {
+    apply_styled(camp, screen, click, right, &|_, _, _| None)
+}
+
+/// A style's building for (style, building id, level), where the adapter has one (`engine::buildings::styled`).
+pub type Styled<'a> = &'a dyn Fn(&str, &str, u8) -> Option<super::blueprint::Blueprint>;
+
+/// [`apply`] with the adapter's styled-blueprint lookup, which a hut's Repair and Remove clicks need
+/// to order the building the hut stands as (its style, building and level), as `/foundry repair` does.
+pub fn apply_styled(camp: &mut Camp, screen: Screen, click: &Click, right: bool, styled: Styled) -> Option<Screen> {
+    let next = apply_click(camp, screen, click, right, styled);
+    // A room's Back button returns to the screen it was opened from.
+    match (click, next) {
+        (Click::Open(Screen::Room(_)), Some(Screen::Room(_))) if !matches!(screen, Screen::Room(_)) => {
+            // From any tab of a body sheet, Back is that colonist's sheet.
+            camp.rt.rooms.back = Some(match screen {
+                Screen::ColonistTab(id, _) => Screen::Colonist(id),
+                other => other,
+            });
+        }
+        (_, Some(Screen::Room(_))) => {}
+        _ => camp.rt.rooms.back = None,
+    }
+    next
+}
+
+fn apply_click(camp: &mut Camp, screen: Screen, click: &Click, right: bool, styled: Styled) -> Option<Screen> {
+    match click {
+        Click::Nothing => Some(screen),
+        Click::Open(s) => Some(*s),
+        Click::Close => None,
+        Click::Priority { id, work } => {
+            if let Some(i) = camp.index(*id) {
+                let p = &mut camp.colonists[i].priorities;
+                p.0[work.index()] = step(p.0[work.index()], right);
+            }
+            Some(screen)
+        }
+        Click::ResearchView { tab, page } => {
+            camp.research.view = (*tab, *page);
+            camp.research.note = None;
+            Some(screen)
+        }
+        Click::Request(id) => {
+            request_click(camp, *id, right);
+            Some(screen)
+        }
+        Click::RequestHandIn(id) => {
+            request_click(camp, *id, false);
+            Some(screen)
+        }
+        Click::RequestWithdraw(id) => {
+            request_click(camp, *id, true);
+            Some(screen)
+        }
+        // The camp's tick answers these: it needs the stockpile to pay or refund.
+        Click::ResearchStart(id) => {
+            camp.research.requests.push(super::research_tree::Request::Start((*id).to_owned()));
+            Some(screen)
+        }
+        Click::ResearchCancel(id) => {
+            camp.research.requests.push(super::research_tree::Request::Cancel((*id).to_owned()));
+            Some(screen)
+        }
+        Click::Setting { wp, key } => {
+            let _ = super::modules::cycle(camp, *wp, key, right);
+            Some(screen)
+        }
+        Click::Hire { wp, id } => {
+            let _ = super::modules::assign(camp, *wp, *id);
+            Some(screen)
+        }
+        Click::Fire { id } => {
+            super::modules::unassign(camp, *id);
+            Some(screen)
+        }
+        Click::PermToggle { rank, action } => {
+            // Rights are checked by the caller (`click_needs`); this is the change itself.
+            if let (Some(rank), Some(action)) = (Rank::from_id(usize::from(*rank)), Action::from_id(usize::from(*action))) {
+                let on = !camp.permissions.rank_can(rank, action);
+                let _ = camp.permissions.set(rank, action, on);
+            }
+            Some(screen)
+        }
+        // M1-work-orders
+        Click::OrderCancel { id } => {
+            super::work_orders_ui::click_cancel(camp, *id);
+            Some(screen)
+        }
+        Click::OrderStep { id, up } => {
+            super::work_orders_ui::step_priority(camp, *id, *up);
+            Some(screen)
+        }
+        Click::HutUpgrade { wp } => {
+            if hut_upgrade_gate(camp, *wp).is_ok() {
+                let _ = camp.upgrade(*wp, None, styled);
+            }
+            Some(screen)
+        }
+        Click::HutRepair { wp } => {
+            let _ = camp.repair(*wp, None, styled);
+            Some(screen)
+        }
+        Click::HutRemove { wp } => {
+            if remove_armed(camp, *wp) {
+                camp.rt.cancel_armed = None;
+                let _ = camp.remove_building(*wp, None, styled);
+            } else if camp.workplaces.iter().any(|w| w.id == *wp) {
+                camp.rt.cancel_armed = Some((HUT_KEY | *wp, camp.rt.last_tick.unwrap_or(0)));
+            }
+            Some(screen)
+        }
+        Click::BuilderMode { wp } => {
+            if super::research_effects::builder_mode(camp) && camp.workplaces.iter().any(|w| w.id == *wp && w.work == Work::Build) {
+                let next = if builder_mode(camp, *wp) == "manual" { "auto" } else { "manual" };
+                camp.modules.settings.entry(*wp).or_default().insert("builder_mode".into(), next.into());
+            }
+            Some(screen)
+        }
+        Click::PermPlayer { player } => {
+            let now = camp.permissions.rank_of(*player, camp.owner);
+            if *player != camp.owner {
+                camp.permissions.set_rank(*player, Permissions::cycle(now));
+            }
+            Some(screen)
+        }
+        Click::Arrest { name } => {
+            camp.request_arrest(name);
+            Some(Screen::Prison)
+        }
+        Click::Fabricate { def } => {
+            if let Some(d) = super::bionics::DEFS.get(usize::from(*def)) {
+                if right {
+                    camp.unorder_part(d.id, 1);
+                } else {
+                    let _ = camp.order_part(d.id, 1);
+                }
+            }
+            Some(screen)
+        }
+        // REPAIR-RP2
+        Click::DamageClear { building } => {
+            camp.click_clear(*building);
+            Some(screen)
+        }
+        Click::Banish { id } => {
+            camp.banish(*id);
+            // The colonist's own sheet is gone with them: back to the town hall's list.
+            Some(if matches!(screen, Screen::Colonist(_) | Screen::ColonistTab(..)) { Screen::Citizens } else { screen })
+        }
+        Click::Order { id, order } => {
+            camp.set_prisoner_order(*id, *order);
+            Some(screen)
+        }
+        Click::Outfit { id, preset } => {
+            camp.set_outfit(*id, super::wardrobe::preset_name(*preset));
+            Some(screen)
+        }
+        Click::Sew { kind, material } => {
+            if right {
+                camp.cancel_garment(*kind, *material, 1);
+            } else {
+                camp.order_garment(*kind, *material, 1);
+            }
+            Some(screen)
+        }
+        Click::Trade(act) => {
+            let now = camp.rt.last_tick.unwrap_or(0);
+            camp.trade_act(act, right, now);
+            Some(screen)
+        }
+        Click::Op(op) => super::operations::apply_click(camp, op, right, screen),
+        Click::Animal(click) => super::animals::ui_tab::apply(camp, screen, click),
+    }
+}
+
+/// A request's hand-in (`right` false) or withdrawal (`right` true).
+fn request_click(camp: &mut Camp, id: u32, right: bool) {
+    let now = camp.rt.last_tick.unwrap_or(0);
+    if !right && super::decor::is_decor(camp, id) {
+        // A colonist's decor ask: left click orders it made, never "hands it in" (RM4).
+        super::decor::order_from_click(camp, id, now);
+        return;
+    }
+    let _ = if right { camp.modules.board.cancel(id, now).map(|_| ()) } else { camp.modules.board.fulfil(id, u32::MAX, now).map(|_| ()) };
+}
+
+/// The "Doing: ..." line of a colonist.
+pub fn doing(c: &super::camp::Colonist) -> Line {
+    let what = if c.status.is_empty() { line!("screen.foundry_settlements.nothing", "nothing") } else { c.status.clone() };
+    line!("screen.foundry_settlements.doing", "Doing: %s", what)
+}
+
+/// An equipment slot's name.
+pub(crate) fn slot_line(slot: Slot) -> Line {
+    match slot {
+        Slot::Head => line!("screen.foundry_settlements.slot_head", "Head"),
+        Slot::Chest => line!("screen.foundry_settlements.slot_chest", "Chest"),
+        Slot::Legs => line!("screen.foundry_settlements.slot_legs", "Legs"),
+        Slot::Feet => line!("screen.foundry_settlements.slot_feet", "Feet"),
+        Slot::MainHand => line!("screen.foundry_settlements.slot_main_hand", "MainHand"),
+        Slot::OffHand => line!("screen.foundry_settlements.slot_off_hand", "OffHand"),
+    }
+}
+
+/// Who asked, for lore.
+pub(crate) fn asker(camp: &Camp, from: super::modules::RequestSource) -> Line {
+    use super::modules::RequestSource;
+    match from {
+        RequestSource::Hut(wp) => match camp.workplaces.iter().find(|w| w.id == wp) {
+            Some(w) => line!("screen.foundry_settlements.req_from_hut", "From %s (#%s)", super::building::title(w.building_id()), w.id),
+            None => line!("screen.foundry_settlements.req_from_gone", "From a hut that is gone"),
+        },
+        RequestSource::Station(pos) => super::icebox::station_line(pos),
+        RequestSource::Colonist(id) => match camp.colonists.iter().find(|c| c.id == id) {
+            Some(c) => line!("screen.foundry_settlements.req_from_colonist", "From %s", &c.name),
+            None => line!("screen.foundry_settlements.req_from_gone_colonist", "From a colonist who left"),
+        },
+    }
+}
+
+/// Where a request stands: waiting, being brought by someone, delivered or withdrawn.
+pub(crate) fn request_status(r: &super::modules::Request, camp: &Camp) -> Line {
+    use super::modules::RequestStatus;
+    match r.status {
+        RequestStatus::Open => line!("screen.foundry_settlements.req_open", "Waiting for a hauler"),
+        RequestStatus::Claimed(id) => match camp.colonists.iter().find(|c| c.id == id) {
+            Some(c) => line!("screen.foundry_settlements.req_claimed", "%s is bringing it", &c.name),
+            None => line!("screen.foundry_settlements.req_open", "Waiting for a hauler"),
+        },
+        RequestStatus::Fulfilled => line!("screen.foundry_settlements.req_done", "Delivered"),
+        RequestStatus::Cancelled => line!("screen.foundry_settlements.req_cancelled", "Withdrawn"),
+    }
+}
+
+
+/// Marks a hut-remove arming in `rt.cancel_armed` (work-order ids stay below it).
+const HUT_KEY: u32 = 1 << 31;
+
+/// Whether a click on this hut's Remove within the last 5 seconds already asked for confirmation.
+pub(crate) fn remove_armed(camp: &Camp, wp: u32) -> bool {
+    let now = camp.rt.last_tick.unwrap_or(0);
+    matches!(camp.rt.cancel_armed, Some((a, t)) if a == HUT_KEY | wp && now <= t + super::work_orders_ui::CONFIRM_TICKS)
+}
+
+/// A builder hut's `builder_mode`: `auto` unless set to `manual`.
+pub(crate) fn builder_mode(camp: &Camp, wp: u32) -> &str {
+    // H2-research-tree: until BUILDER_MODE is researched a stored Manual counts as Automatic.
+    if !super::research_effects::builder_mode(camp) {
+        return "auto";
+    }
+    camp.modules.settings.get(&wp).and_then(|s| s.get("builder_mode")).map_or("auto", String::as_str)
+}
+
+/// Why a hut can't be upgraded now (`Ok` when it can): it is gone, already being worked on, at the
+/// top level, or its building isn't researched yet.
+pub fn hut_upgrade_gate(camp: &Camp, wp: u32) -> Result<(), Line> {
+    let w = camp.workplaces.iter().find(|w| w.id == wp).ok_or_else(|| line!("error.foundry_settlements.no_such_workplace", "no such workplace"))?;
+    if w.upgrading.is_some() {
+        return Err(line!("error.foundry_settlements.already_upgrading", "already being upgraded"));
+    }
+    if w.tier >= super::blueprint::MAX_TIER {
+        return Err(line!("error.foundry_settlements.highest_tier", "already at the highest tier"));
+    }
+    if camp.orders.iter().any(|o| !o.done && !o.ghosts && o.origin == w.origin) {
+        return Err(line!("error.foundry_settlements.already_ordered", "it already has an open order"));
+    }
+    super::modules::gate(camp, w.building_id(), w.tier + 1)
+}
+
+/// What a click needs from the player's rank in the colony (checked on the server for every click).
+pub fn click_needs(click: &Click) -> Option<Action> {
+    match click {
+        Click::Nothing | Click::Open(_) | Click::Close | Click::ResearchView { .. } => None,
+        Click::PermToggle { .. } | Click::PermPlayer { .. } => Some(Action::EditPermissions),
+        _ => Some(Action::ManageHuts),
+    }
+}

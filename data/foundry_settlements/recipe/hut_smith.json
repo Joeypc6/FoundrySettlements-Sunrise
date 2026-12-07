@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "XTX",
+    "BBB",
+    "XXX"
+  ],
+  "key": {
+    "B": "minecraft:iron_ingot",
+    "T": "minecraft:gold_ingot",
+    "X": "#minecraft:planks"
+  },
+  "result": {
+    "id": "foundry_settlements:hut_smith",
+    "count": 1
+  }
+}

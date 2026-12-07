@@ -1,0 +1,16 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "pattern": [
+    "P",
+    "M"
+  ],
+  "key": {
+    "M": "minecraft:leather",
+    "P": "minecraft:paper"
+  },
+  "result": {
+    "id": "foundry_settlements:leather_cap",
+    "count": 1
+  }
+}

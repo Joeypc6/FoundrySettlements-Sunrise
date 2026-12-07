@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "decorations",
+  "pattern": [
+    "R R",
+    "ISI",
+    "IBI"
+  ],
+  "key": {
+    "R": "minecraft:redstone",
+    "I": "minecraft:iron_ingot",
+    "S": "minecraft:smithing_table",
+    "B": "minecraft:iron_block"
+  },
+  "result": {
+    "id": "foundry_settlements:fabrication_bench",
+    "count": 1
+  }
+}

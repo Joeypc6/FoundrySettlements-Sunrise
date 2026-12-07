@@ -1,0 +1,72 @@
+//! Real drawn windows in MineColonies' style, replacing the chest menus page by page.
+//!
+//! - `view`/`wire`: the compact versioned view model the server sends as the menu's opening bytes.
+//! - `ids`: the button-id scheme (action + row + scroll + right click) the client's press sends.
+//! - `build`: the server's view for one player, and the `Targets` that resolve an id to a `Click`.
+//! - `layout`/`compose`/`list`: the geometry, the draw commands and hit rectangles, the scroll math.
+//! - `paper`/`hut`/`body`: the parchment windows with side tabs (the hut window, the body sheet).
+//! - `sheet`/`stock`/`zones`/`trade`/`operations`: the colony sheets, parchment windows too.
+//!
+//! Nothing here names an engine type: the client executes `compose`'s commands on the game's draw
+//! context (`engine/window.rs`) and the offline preview (`tools/ui_preview.py`) executes them too.
+
+pub mod bench;
+pub mod body;
+pub mod build;
+pub mod compose;
+pub mod hut;
+pub mod ids;
+pub mod lane_c;
+pub mod layout;
+pub mod list;
+pub mod operations;
+pub mod orders;
+pub mod paper;
+pub mod research;
+pub mod rooms;
+pub mod sheet;
+pub mod stock;
+pub mod trade;
+pub mod view;
+pub mod wire;
+pub mod zones;
+
+use crate::core::screens::{Click, Screen};
+
+/// Whether `screen` is the hut window or the body sheet (both are paper windows).
+pub fn paper_screen(screen: Screen) -> bool {
+    matches!(screen, Screen::Hut(_) | Screen::HutTab(..) | Screen::Colonist(_) | Screen::ColonistTab(..))
+}
+
+/// The click a button id stands for in a paper window: a side tab, Back, Close, or a row of the
+/// server's own list. Anything else (another window's action, a row out of range, a row that isn't
+/// a button) is `None`.
+pub fn paper_resolve(t: &build::Targets, id: ids::Id) -> Option<Click> {
+    use ids::Act;
+    let row = usize::from(id.row);
+    let (window, who) = match t.screen {
+        Screen::Hut(w) | Screen::HutTab(w, _) => (paper::Paper::Hut, w),
+        Screen::Colonist(c) | Screen::ColonistTab(c, _) => (paper::Paper::Body, c.0),
+        _ => return None,
+    };
+    match id.act {
+        Act::Close => Some(Click::Close),
+        // Back: the hut returns to the workplace list, the body sheet to the town hall's citizens.
+        Act::Back => Some(Click::Open(if window == paper::Paper::Hut { Screen::Orders } else { Screen::Citizens })),
+        Act::PaperTab => (row < paper::tabs(window).len()).then(|| {
+            let tab = row as u8;
+            Click::Open(if window == paper::Paper::Hut { Screen::HutTab(who, tab) } else { Screen::ColonistTab(crate::core::ColonistId(who), tab) })
+        }),
+        Act::PaperRow => t.rows.get(row).filter(|c| **c != Click::Nothing).cloned(),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod paper_tests;
+#[cfg(test)]
+pub(crate) mod tests;
+#[cfg(test)]
+pub(crate) mod lane_c_tests;
+#[cfg(test)]
+pub(crate) mod sheet_tests;

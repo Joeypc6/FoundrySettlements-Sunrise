@@ -1,0 +1,56 @@
+{
+  "variants": {
+    "facing=up,open=false": {
+      "model": "foundry_settlements:block/ice_box"
+    },
+    "facing=up,open=true": {
+      "model": "foundry_settlements:block/ice_box"
+    },
+    "facing=down,open=false": {
+      "model": "foundry_settlements:block/ice_box",
+      "x": 180
+    },
+    "facing=down,open=true": {
+      "model": "foundry_settlements:block/ice_box",
+      "x": 180
+    },
+    "facing=north,open=false": {
+      "model": "foundry_settlements:block/ice_box",
+      "x": 90
+    },
+    "facing=north,open=true": {
+      "model": "foundry_settlements:block/ice_box",
+      "x": 90
+    },
+    "facing=east,open=false": {
+      "model": "foundry_settlements:block/ice_box",
+      "x": 90,
+      "y": 90
+    },
+    "facing=east,open=true": {
+      "model": "foundry_settlements:block/ice_box",
+      "x": 90,
+      "y": 90
+    },
+    "facing=south,open=false": {
+      "model": "foundry_settlements:block/ice_box",
+      "x": 90,
+      "y": 180
+    },
+    "facing=south,open=true": {
+      "model": "foundry_settlements:block/ice_box",
+      "x": 90,
+      "y": 180
+    },
+    "facing=west,open=false": {
+      "model": "foundry_settlements:block/ice_box",
+      "x": 90,
+      "y": 270
+    },
+    "facing=west,open=true": {
+      "model": "foundry_settlements:block/ice_box",
+      "x": 90,
+      "y": 270
+    }
+  }
+}

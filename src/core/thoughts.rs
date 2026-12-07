@@ -1,0 +1,296 @@
+//! Timed mood thoughts (B-1): the colony sim's thought list on Foundry's mood scale. A thought is a mood
+//! number with an expiry; same-key thoughts stack up to a limit, each stack worth a bit less; some
+//! traits nullify a thought. Numbers are stored raw (as the wiki prints them) and multiplied by
+//! [`SCALE`] where they are summed (-100..100 against the colony sim's 0..100).
+
+use super::people::Trait;
+use super::Line;
+use serde::{Deserialize, Serialize};
+
+/// Foundry mood is the colony sim's doubled (O1).
+pub const SCALE: i32 = 2;
+/// A the colony sim day is 60 000 ticks, a Foundry day 24 000.
+pub const RW_TICKS: f32 = 0.4;
+/// One Foundry day in ticks.
+pub const DAY: u64 = 24_000;
+/// Most thoughts a colonist keeps.
+pub const MAX_THOUGHTS: usize = 64;
+/// Stack multiplier of a def that names none [unsourced for the Thoughts page; the Social page's
+/// opinion stack multiplier, colony-sim wiki "Social"].
+pub const DEFAULT_MULT: f32 = 0.9;
+
+/// What a thought is. `key` is the thought's name and `lang` its lang key
+/// (`thought.foundry_settlements.<key>`).
+pub struct ThoughtDef {
+    pub key: &'static str,
+    pub lang: &'static str,
+    pub en: &'static str,
+    /// The colony sim mood points (not yet scaled).
+    pub raw: i32,
+    /// Foundry ticks it lasts.
+    pub span: u64,
+    pub stack_limit: u8,
+    pub stack_mult: f32,
+    pub nullified_by: &'static [Trait],
+}
+
+/// Catharsis after a break: +40 for 3 days, stacking to 5 with diminishing returns
+/// (colony-sim wiki "Thoughts": stack 5, multiplier 0.75). Totals 80/140/185/219/244.
+pub const CATHARSIS: ThoughtDef = ThoughtDef {
+    key: "catharsis",
+    lang: "thought.foundry_settlements.catharsis",
+    en: "Catharsis",
+    raw: 40,
+    span: 3 * DAY,
+    stack_limit: 5,
+    stack_mult: 0.75,
+    nullified_by: &[],
+};
+
+/// Debug thought for `/foundry thought <name> slept_outside` ([Foundry choice]: raw -4, one day).
+pub const SLEPT_OUTSIDE: ThoughtDef = ThoughtDef {
+    key: "slept_outside",
+    lang: "thought.foundry_settlements.slept_outside",
+    en: "Slept outside",
+    raw: -4,
+    span: DAY,
+    stack_limit: 1,
+    stack_mult: DEFAULT_MULT,
+    nullified_by: &[],
+};
+
+/// How long a thermal thought is held between exposure checks (two social passes).
+pub const THERMAL_SPAN: u64 = 400;
+
+/// TS1-comfort: Cold ([Foundry choice]: magnitude computed from the degrees beyond comfort).
+pub const COLD: ThoughtDef = ThoughtDef {
+    key: "cold",
+    lang: "thought.foundry_settlements.cold",
+    en: "Cold",
+    raw: -2,
+    span: THERMAL_SPAN,
+    stack_limit: 1,
+    stack_mult: DEFAULT_MULT,
+    nullified_by: &[],
+};
+
+/// TS1-comfort: Hot ([Foundry choice]: magnitude computed from the degrees beyond comfort).
+pub const HOT: ThoughtDef = ThoughtDef {
+    key: "hot",
+    lang: "thought.foundry_settlements.hot",
+    en: "Hot",
+    raw: -2,
+    span: THERMAL_SPAN,
+    stack_limit: 1,
+    stack_mult: DEFAULT_MULT,
+    nullified_by: &[],
+};
+
+/// TS1-comfort: Freezing ([Foundry choice]: magnitude computed from the degrees beyond comfort).
+pub const FREEZING: ThoughtDef = ThoughtDef {
+    key: "freezing",
+    lang: "thought.foundry_settlements.freezing",
+    en: "Freezing",
+    raw: -10,
+    span: THERMAL_SPAN,
+    stack_limit: 1,
+    stack_mult: DEFAULT_MULT,
+    nullified_by: &[],
+};
+
+/// TS1-comfort: Overheated ([Foundry choice]: magnitude computed from the degrees beyond comfort).
+pub const OVERHEATED: ThoughtDef = ThoughtDef {
+    key: "overheated",
+    lang: "thought.foundry_settlements.overheated",
+    en: "Overheated",
+    raw: -10,
+    span: THERMAL_SPAN,
+    stack_limit: 1,
+    stack_mult: DEFAULT_MULT,
+    nullified_by: &[],
+};
+
+/// TS1-comfort: Slept in the cold ([Foundry choice]: magnitude computed from the degrees beyond comfort).
+pub const SLEPT_COLD: ThoughtDef = ThoughtDef {
+    key: "slept_cold",
+    lang: "thought.foundry_settlements.slept_cold",
+    en: "Slept in the cold",
+    raw: -2,
+    span: DAY,
+    stack_limit: 1,
+    stack_mult: DEFAULT_MULT,
+    nullified_by: &[],
+};
+
+/// TS1-comfort: Slept in the heat ([Foundry choice]: magnitude computed from the degrees beyond comfort).
+pub const SLEPT_HOT: ThoughtDef = ThoughtDef {
+    key: "slept_hot",
+    lang: "thought.foundry_settlements.slept_hot",
+    en: "Slept in the heat",
+    raw: -2,
+    span: DAY,
+    stack_limit: 1,
+    stack_mult: DEFAULT_MULT,
+    nullified_by: &[],
+};
+
+/// Every def the engine can name by key (lanes add theirs here).
+pub const KNOWN: &[&ThoughtDef] = &[
+    &CATHARSIS,
+    &SLEPT_OUTSIDE,
+    &super::icebox::NO_ICE,
+    &super::icebox::REMAINS,
+    &COLD,
+    &HOT,
+    &FREEZING,
+    &OVERHEATED,
+    &SLEPT_COLD,
+    &SLEPT_HOT,
+    &super::jail::EXECUTED_GUILTY,
+    &super::jail::EXECUTED_INNOCENT,
+    &super::jail::COLONIST_EXECUTED,
+    &super::jail::PRISONER_SOLD,
+    &super::jail::PRISONER_RELEASED,
+    &super::jail::WAS_IMPRISONED,
+    &super::jail::COLONIST_ESCAPED,
+    &super::jail::TRAVELER_ARRESTED,
+    &super::death_thoughts::COLONIST_DIED,
+    &super::death_thoughts::WITNESSED_ALLY_DEATH,
+    &super::death_thoughts::WITNESSED_OUTSIDER_DEATH,
+    &super::death_thoughts::WITNESSED_FAMILY_DEATH,
+    &super::death_thoughts::MY_FRIEND_DIED,
+    &super::death_thoughts::MY_RIVAL_DIED,
+    &super::death_thoughts::TRAVELER_DIED,
+    &super::death_thoughts::COLONIST_LOST,
+    &super::death_thoughts::RESCUED,
+    &super::death_thoughts::MY_FRIEND_LOST,
+    &super::death_thoughts::MY_RIVAL_LOST,
+    &super::death_thoughts::COLONIST_BANISHED,
+    &super::death_thoughts::ORGAN_HARVESTED_COLONY,
+    &super::death_thoughts::ORGAN_HARVESTED_MINE,
+    &super::death_thoughts::ENJOYED_OPERATION,
+    &super::death_thoughts::HELD_OFF_RAID,
+    &super::death_thoughts::RAIDERS_BROKE_US,
+    &super::kidnap::KIDNAPPED_COLONIST,
+    &super::kidnap::KIDNAPPED_FRIEND,
+    &super::kidnap::HOME_COLONIST,
+    &super::kidnap::HOME_FRIEND,
+    &super::corpses::OBSERVED_CORPSE,
+    &super::corpses::OBSERVED_ROTTING_CORPSE,
+    &super::corpses::AWFUL_ROT_STINK,
+    &super::part_spoil::CARRYING_ROT,
+    &super::part_spoil::ROT_STINK,
+];
+
+pub fn find(key: &str) -> Option<&'static ThoughtDef> {
+    KNOWN.iter().copied().find(|d| d.key == key)
+}
+
+fn default_mult() -> f32 {
+    DEFAULT_MULT
+}
+
+/// One thought a colonist has.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Thought {
+    pub key: String,
+    pub raw: i32,
+    /// It no longer counts from this tick on.
+    pub until: u64,
+    /// Whoever it is about (a colonist id).
+    #[serde(default)]
+    pub source: Option<u32>,
+    /// What each further stack of its key is worth relative to the one before.
+    #[serde(default = "default_mult")]
+    pub mult: f32,
+}
+
+impl Thought {
+    fn active(&self, now: u64) -> bool {
+        self.until > now
+    }
+}
+
+/// A colonist's thoughts, oldest first.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct ThoughtBook {
+    #[serde(default)]
+    pub list: Vec<Thought>,
+}
+
+fn nullified(def_traits: &[Trait], traits: &[Trait]) -> bool {
+    def_traits.iter().any(|n| traits.iter().any(|t| t.canonical() == n.canonical()))
+}
+
+impl ThoughtBook {
+    /// Adds a def's thought unless one of the colonist's traits nullifies it. Returns whether it was added.
+    pub fn add(&mut self, def: &ThoughtDef, now: u64, traits: &[Trait]) -> bool {
+        self.add_def(def, def.raw, now, traits, None)
+    }
+
+    /// Like [`add`](Self::add) with a value of the caller's and a person it is about.
+    pub fn add_def(&mut self, def: &ThoughtDef, raw: i32, now: u64, traits: &[Trait], source: Option<u32>) -> bool {
+        if nullified(def.nullified_by, traits) {
+            return false;
+        }
+        self.add_raw(def.key, raw, def.span, def.stack_limit, def.stack_mult, now, source);
+        true
+    }
+
+    /// A thought with a computed value (room impressiveness and the like).
+    #[allow(clippy::too_many_arguments)]
+    pub fn add_raw(&mut self, key: &str, raw: i32, span: u64, stack_limit: u8, stack_mult: f32, now: u64, source: Option<u32>) {
+        self.list.push(Thought { key: key.to_owned(), raw, until: now + span, source, mult: stack_mult });
+        // Past the limit the oldest of the key falls off (expired ones first).
+        let limit = usize::from(stack_limit.max(1));
+        loop {
+            let same: Vec<usize> = (0..self.list.len()).filter(|&i| self.list[i].key == key).collect();
+            if same.len() <= limit {
+                break;
+            }
+            let drop = same.iter().copied().find(|&i| !self.list[i].active(now)).unwrap_or(same[0]);
+            self.list.remove(drop);
+        }
+        while self.list.len() > MAX_THOUGHTS {
+            let drop = self.list.iter().position(|t| !t.active(now)).unwrap_or(0);
+            self.list.remove(drop);
+        }
+    }
+
+    /// Drops what has expired.
+    pub fn prune(&mut self, now: u64) {
+        self.list.retain(|t| t.active(now));
+    }
+
+    /// Foundry mood points: per key the n-th active stack is worth `raw x mult^(n-1)`; the sum is
+    /// multiplied by [`SCALE`]. A trait that nullifies a thought's key also removes it here.
+    pub fn total(&self, now: u64, traits: &[Trait]) -> i32 {
+        let mut sum = 0.0f32;
+        for (i, t) in self.list.iter().enumerate().filter(|(_, t)| t.active(now)) {
+            if find(&t.key).is_some_and(|d| nullified(d.nullified_by, traits)) {
+                continue;
+            }
+            let n = self.list[..i].iter().filter(|o| o.key == t.key && o.active(now)).count();
+            sum += t.raw as f32 * t.mult.powi(n as i32);
+        }
+        (sum * SCALE as f32).round() as i32
+    }
+
+    /// One info line per active thought, with its Foundry points ("Slept outside: -8").
+    pub fn lines(&self, now: u64) -> Vec<(Line, i32)> {
+        self.list
+            .iter()
+            .enumerate()
+            .filter(|(_, t)| t.active(now))
+            .map(|(i, t)| {
+                let n = self.list[..i].iter().filter(|o| o.key == t.key && o.active(now)).count();
+                let value = (t.raw as f32 * t.mult.powi(n as i32) * SCALE as f32).round() as i32;
+                let name = match find(&t.key) {
+                    Some(d) => Line::new(d.lang, d.en),
+                    None => Line::lit(t.key.clone()),
+                };
+                (name, value)
+            })
+            .collect()
+    }
+}

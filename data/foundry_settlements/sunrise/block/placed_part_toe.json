@@ -1,0 +1,65 @@
+{
+  "template": "minecraft:snow",
+  "item": false,
+  "block_item": "foundry_settlements:part_toe",
+  "properties": {
+    "hardness": 0.2,
+    "explosion_resistance": 0.5,
+    "sounds": "minecraft:white_wool",
+    "occludes": false,
+    "random_ticks": false,
+    "replaceable": false,
+    "push_reaction": "IMMOVEABLE"
+  },
+  "state_properties": {
+    "facing": {
+      "type": "enum",
+      "values": [
+        "north",
+        "east",
+        "south",
+        "west"
+      ]
+    },
+    "stage": {
+      "type": "enum",
+      "values": [
+        "fresh",
+        "stale",
+        "rotten"
+      ]
+    },
+    "frozen": {
+      "type": "boolean"
+    }
+  },
+  "default_state": {
+    "facing": "south",
+    "stage": "fresh",
+    "frozen": "false"
+  },
+  "shapes": {
+    "default": [
+      [
+        0.125,
+        0,
+        0.125,
+        0.875,
+        0.625,
+        0.875
+      ]
+    ]
+  },
+  "collision_shapes": {
+    "default": [
+      [
+        0.125,
+        0,
+        0.125,
+        0.875,
+        0.625,
+        0.875
+      ]
+    ]
+  }
+}

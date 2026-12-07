@@ -1,0 +1,22 @@
+{
+  "template": "minecraft:paper",
+  "max_stack_size": 1,
+  "components": {
+    "minecraft:max_damage": 528,
+    "minecraft:damage": 0,
+    "minecraft:equippable": {
+      "slot": "chest",
+      "asset_id": "foundry_settlements:pirate",
+      "equip_sound": "minecraft:item.armor.equip_leather"
+    },
+    "minecraft:attribute_modifiers": [
+      {
+        "type": "minecraft:armor",
+        "amount": 6.0,
+        "operation": "add_value",
+        "id": "foundry_settlements:pirate_top",
+        "slot": "chest"
+      }
+    ]
+  }
+}

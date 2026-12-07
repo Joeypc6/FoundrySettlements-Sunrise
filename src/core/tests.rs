@@ -1,0 +1,3572 @@
+//! The camp against a mock world: colonists walk one block a tick toward their target, containers and
+//! cargo are counts, placement and harvest follow the obvious rules.
+
+use super::blueprint::{self, Blueprint};
+use super::camp::*;
+use super::jobs::{self, JobKey};
+use super::*;
+use std::collections::HashMap;
+
+#[derive(Default)]
+struct Mock {
+    /// Cells whose place sound the builder played.
+    sounds: Vec<Pos>,
+    time: u64,
+    night: bool,
+    blocks: HashMap<Pos, BlockView>,
+    containers: HashMap<Pos, Counts>,
+    pos: HashMap<ColonistId, Vec3>,
+    target: HashMap<ColonistId, Pos>,
+    cargo: HashMap<ColonistId, Counts>,
+    /// Colonists that can't move (no path).
+    frozen: Vec<ColonistId>,
+    asleep: HashMap<ColonistId, Pos>,
+    eaten: u32,
+    equipment: HashMap<ColonistId, std::collections::BTreeMap<Slot, String>>,
+    /// The text of each gravestone laid.
+    inscribed: Vec<(String, u64)>,
+    /// Tainted armour: worn slots, and counts in containers and cargo.
+    tainted_slots: std::collections::BTreeSet<(ColonistId, Slot)>,
+    tainted_stored: HashMap<(Pos, String), u32>,
+    tainted_held: HashMap<(ColonistId, String), u32>,
+    health: HashMap<ColonistId, (f32, f32)>,
+    creatures: Vec<Creature>,
+    hp: HashMap<u64, u32>,
+    fed: Vec<u64>,
+    /// Blocks broken, in order.
+    broken: Vec<Pos>,
+    loose: Vec<Loose>,
+    installed: Vec<String>,
+    /// Recreation: block-state properties, the weather, whether the sky is open, items thrown.
+    props: HashMap<(Pos, String), String>,
+    weather: recreation::Weather,
+    sky: bool,
+    thrown: Vec<String>,
+    /// Fish caught.
+    caught: Vec<String>,
+    /// F57: the luck of each cast, the loot the mock gives (cycled), tools worn out.
+    luck: Vec<f32>,
+    loot: Vec<(&'static str, u32)>,
+    worn_out: Vec<String>,
+    /// Damage on each colonist's tool stack (kept across ticks, as the item keeps it).
+    tool_damage: HashMap<(ColonistId, String), i32>,
+    max_wear: i32,
+    /// B-corpses: what was dropped off bodies as (item, tainted, where), gravestones laid, gear forgotten.
+    dropped_gear: Vec<(String, bool, Pos)>,
+    gravestones: Vec<(Pos, u8)>,
+    discarded: Vec<u128>,
+    /// MB1: where the leader is, peaceful difficulty, blows between colonists and on the leader,
+    /// fires lit, colonists dismissed.
+    leader: Option<Vec3>,
+    peaceful: bool,
+    /// RAIDS: the players online.
+    online: Vec<u128>,
+    /// RAIDS R2: the raid runtime's side of the world.
+    raid: RaidMock,
+    struck: Vec<(ColonistId, ColonistId, f32)>,
+    player_hits: Vec<f32>,
+    fires: Vec<Pos>,
+    dismissed: Vec<ColonistId>,
+    /// BP1: blows queued for `drain_hits`, armour worn, health and walk speed set, colonists killed.
+    hits: HashMap<ColonistId, Vec<Hit>>,
+    armour: Option<[(f32, f32); 4]>,
+    set_hp: Vec<(ColonistId, f32)>,
+    speeds: HashMap<ColonistId, f32>,
+    health_bonus: HashMap<ColonistId, f32>,
+    killed: Vec<(ColonistId, String)>,
+    /// BP2: the part components of stacks in containers, and the data of the part stacks colonists carry.
+    part_stacks: HashMap<Pos, Vec<part_items::StackPart>>,
+    cargo_part_data: HashMap<(ColonistId, String), part_items::PartData>,
+    /// BP2: part items given with their data, in order.
+    parts_given: Vec<(ColonistId, String, part_items::PartData)>,
+    /// C-downed-colonists: the engine has no death hook (the fallback health band), beds colonists were
+    /// laid in, poses set, colonists moved while carried.
+    no_protect: bool,
+    laid: Vec<(ColonistId, Pos)>,
+    poses: HashMap<ColonistId, u8>,
+    placed: Vec<(ColonistId, Vec3)>,
+    /// Crawling: the last walk order's speed, and each colonist's (prone, crawling) body.
+    walk_speeds: HashMap<ColonistId, f64>,
+    bodies_down: HashMap<ColonistId, (bool, bool)>,
+    /// TS1: the climate every position has (None: unknown).
+    climate: Option<temperature::Climate>,
+    /// AP-quality-stack: items given with a quality (non-Normal ones), and the per-quality stock the
+    /// world reports instead of the plain counts when set.
+    given_quality: Vec<(ColonistId, String, garments::Quality)>,
+    stock_quality: Option<Vec<(String, garments::Quality, u32)>>,
+    /// TS2: the non-Normal stacks each container holds.
+    container_q: HashMap<Pos, Vec<(String, u8, u32)>>,
+    /// TS4: the placed-part ledger.
+    part_book: Vec<part_spoil::PlacedPart>,
+    /// Walkers keep to the ground (one step up or down, room for head) and go one block every `n` ticks;
+    /// `None` (the default) lets them move straight through anything.
+    grounded: Option<u64>,
+    /// Builder stall: targets no path leads to, and containers that take no more items.
+    unreachable: Vec<Pos>,
+    full: Vec<Pos>,
+    /// Colonists walk like villagers (see `walk_like_a_villager`) instead of straight through blocks.
+    solid_walk: bool,
+    /// The PC's walking: ticks per block (0: 4), and the ticks a new walk target takes to get going
+    /// (the villager brain's path search), with when each target was set.
+    pace: u64,
+    path_delay: u64,
+    since: HashMap<ColonistId, u64>,
+    /// Land the crew may not build on, blocks set in their exact state (not clicked), and the
+    /// placements announced (`entity_place`, rooms).
+    protected: Vec<Pos>,
+    direct: Vec<(Pos, String)>,
+    announced: Vec<Pos>,
+    /// FILTH-FL1: the thickness of filth cells (1 when unset) and the plants or water that read as air.
+    thickness: HashMap<Pos, u8>,
+    soft: std::collections::HashSet<Pos>,
+}
+
+fn add(c: &mut Counts, item: &str, n: u32) {
+    *c.entry(item.to_owned()).or_default() += n;
+}
+
+fn sub(c: &mut Counts, item: &str, n: u32) -> u32 {
+    let have = c.get(item).copied().unwrap_or(0);
+    let k = have.min(n);
+    if have == k {
+        c.remove(item);
+    } else {
+        c.insert(item.to_owned(), have - k);
+    }
+    k
+}
+
+/// RAIDS R2: raiders, boss bars and horns; `on` also lets blocks be read whole and written.
+#[derive(Default)]
+struct RaidMock {
+    on: bool,
+    next: u128,
+    /// The loaded raiders: entity type and position.
+    raiders: std::collections::BTreeMap<u128, (&'static str, Vec3)>,
+    removed: Vec<u128>,
+    glowing: std::collections::BTreeSet<u128>,
+    bars: std::collections::BTreeMap<(Pos, u64), f32>,
+    horns: Vec<String>,
+    /// R4: health (20 of 20 when unset), who lies, died by `raider_kill`, walks, burdens, buffs and rules.
+    health: std::collections::BTreeMap<u128, f32>,
+    hits: std::collections::BTreeMap<u128, Vec<downed_fate::HitCtx>>,
+    down: std::collections::BTreeSet<u128>,
+    killed: Vec<u128>,
+    walks: std::collections::BTreeMap<u128, Pos>,
+    carried: Vec<(u128, u128)>,
+    dismounted: Vec<u128>,
+    sped: std::collections::BTreeSet<u128>,
+    rules: std::collections::BTreeMap<u128, (bool, f32)>,
+    spilled: Vec<(Pos, String, u32)>,
+    /// R6: captive carries, drops and returning colonists spawned.
+    kidnapped_carried: Vec<(u128, ColonistId)>,
+    kidnapped_dropped: Vec<ColonistId>,
+    spawned_colonists: Vec<(u128, String, Vec3)>,
+    // RAIDS-R4B
+    offhand: std::collections::BTreeMap<u128, Option<String>>,
+}
+
+impl World for Mock {
+    fn raider_spawn(&mut self, raider: &raids::Spawn) -> Vec<u128> {
+        if !self.raid.on {
+            return Vec::new();
+        }
+        std::iter::once(raider.kind)
+            .chain(raider.rider)
+            .map(|kind| {
+                self.raid.next += 1;
+                self.raid.raiders.insert(self.raid.next, (kind, raider.at));
+                self.raid.next
+            })
+            .collect()
+    }
+    fn raider_pos(&self, uuid: u128) -> Option<Vec3> {
+        self.raid.raiders.get(&uuid).map(|r| r.1)
+    }
+    fn raider_creature(&self, uuid: u128) -> Option<Creature> {
+        self.raid.raiders.get(&uuid).map(|r| Creature { handle: uuid as u64, kind: r.0.to_owned(), pos: r.1, hostile: true, can_breed: false, woolly: false, ..Default::default() })
+    }
+    fn raider_remove(&mut self, uuid: u128) {
+        self.raid.raiders.remove(&uuid);
+        self.raid.removed.push(uuid);
+    }
+    fn raider_glow(&mut self, uuid: u128) {
+        self.raid.glowing.insert(uuid);
+    }
+    fn raider_health(&self, uuid: u128) -> Option<(f32, f32)> {
+        self.raid.raiders.contains_key(&uuid).then(|| (self.raid.health.get(&uuid).copied().unwrap_or(20.0), 20.0))
+    }
+    fn raider_hits(&mut self, uuid: u128) -> Vec<downed_fate::HitCtx> {
+        self.raid.hits.remove(&uuid).unwrap_or_default()
+    }
+    fn raider_down(&mut self, uuid: u128, down: bool) {
+        if down {
+            self.raid.down.insert(uuid);
+        } else {
+            self.raid.down.remove(&uuid);
+        }
+    }
+    fn raider_kill(&mut self, uuid: u128) {
+        self.raid.raiders.remove(&uuid);
+        self.raid.killed.push(uuid);
+    }
+    fn raider_walk(&mut self, uuid: u128, target: Pos, _speed: f64) {
+        self.raid.walks.insert(uuid, target);
+    }
+    fn raider_carry(&mut self, carrier: u128, ally: u128) -> bool {
+        self.raid.carried.push((carrier, ally));
+        true
+    }
+    fn kidnap_carry(&mut self, carrier: u128, captive: ColonistId) -> bool {
+        let Some(&(_, pos)) = self.raid.raiders.get(&carrier) else { return false };
+        if !self.pos.contains_key(&captive) {
+            return false;
+        }
+        self.pos.insert(captive, pos);
+        self.raid.kidnapped_carried.push((carrier, captive));
+        true
+    }
+    fn kidnap_drop(&mut self, captive: ColonistId) {
+        self.raid.kidnapped_dropped.push(captive);
+    }
+    fn guest_spawn(&mut self, name: &str, at: Vec3) -> Result<u128, Reason> {
+        if !self.raid.on {
+            return Err(Reason::Refused("not now".into()));
+        }
+        self.raid.next += 1;
+        let uuid = 0x1000_0000 + self.raid.next;
+        self.raid.spawned_colonists.push((uuid, name.to_owned(), at));
+        Ok(uuid)
+    }
+    fn raider_dismount(&mut self, ally: u128) {
+        self.raid.dismounted.push(ally);
+    }
+    fn raider_speed(&mut self, uuid: u128, _ticks: i32) {
+        self.raid.sped.insert(uuid);
+    }
+    fn raider_rules(&mut self, uuid: u128, walking: bool, floor: f32) {
+        self.raid.rules.insert(uuid, (walking, floor));
+    }
+    fn raider_loot(&mut self, at: Pos, stacks: usize) -> Vec<(String, u32)> {
+        let Some(held) = self.containers.get_mut(&at) else { return Vec::new() };
+        let items: Vec<(String, u32)> = held.iter().take(stacks).map(|(i, n)| (i.clone(), (*n).min(64))).collect();
+        for (item, n) in &items {
+            sub(held, item, *n);
+        }
+        items
+    }
+    fn stock_spill(&mut self, at: Pos, item: &str, n: u32) {
+        self.raid.spilled.push((at, item.to_owned(), n));
+    }
+    // RAIDS-R4B
+    fn raider_offhand(&mut self, uuid: u128, item: Option<&str>) {
+        self.raid.offhand.insert(uuid, item.map(str::to_owned));
+    }
+    fn raid_sound(&mut self, _players: &[u128], sound: &str) {
+        self.raid.horns.push(sound.to_owned());
+    }
+    fn raid_bar(&mut self, bar: &raids::Bar) {
+        self.raid.bars.insert(bar.key, bar.progress);
+    }
+    fn raid_bar_remove(&mut self, key: (Pos, u64)) {
+        self.raid.bars.remove(&key);
+    }
+    fn full_state(&self, p: Pos) -> Option<(String, Vec<(String, String)>)> {
+        if !self.raid.on {
+            return None;
+        }
+        match self.block(p) {
+            BlockView::Unloaded => None,
+            BlockView::Air => Some(("minecraft:air".to_owned(), Vec::new())),
+            BlockView::Block { id, .. } => Some((id, self.props.iter().filter(|(k, _)| k.0 == p).map(|(k, v)| (k.1.clone(), v.clone())).collect())),
+        }
+    }
+    fn restore_block(&mut self, pos: Pos, block: &str, props: &[(String, String)]) -> bool {
+        if !self.raid.on {
+            return false;
+        }
+        for (k, v) in props {
+            self.props.insert((pos, k.clone()), v.clone());
+        }
+        let view = if block == "minecraft:air" { BlockView::Air } else { BlockView::Block { id: block.to_owned(), mature: false } };
+        self.blocks.insert(pos, view);
+        true
+    }
+    fn time(&self) -> u64 {
+        self.time
+    }
+    fn is_night(&self) -> bool {
+        self.night
+    }
+    fn climate_at(&self, _p: Pos) -> Option<temperature::Climate> {
+        self.climate
+    }
+    fn colonist_pos(&self, c: ColonistId) -> Option<Vec3> {
+        self.pos.get(&c).copied()
+    }
+    fn walk_to(&mut self, c: ColonistId, target: Pos, speed: f64) {
+        self.walk_speeds.insert(c, speed);
+        if self.target.insert(c, target) != Some(target) {
+            self.since.insert(c, self.time);
+        }
+    }
+    fn stop(&mut self, c: ColonistId) {
+        self.target.remove(&c);
+    }
+    fn block(&self, p: Pos) -> BlockView {
+        self.blocks.get(&p).cloned().unwrap_or(if p[1] < 64 {
+            BlockView::Block { id: "minecraft:dirt".into(), mature: false }
+        } else {
+            BlockView::Air
+        })
+    }
+    fn spill(&mut self, pos: Pos, block: &str) -> Result<(), Reason> {
+        if block != corpses::BLOCK {
+            return Err(Reason::Refused("not a decal".into()));
+        }
+        if !super::block_sounds_tests::is_known_block(block) {
+            return Err(Reason::Refused("unknown block".into()));
+        }
+        let at = spill_cell(self, pos).ok_or_else(|| Reason::Refused("no free floor".into()))?;
+        self.blocks.insert(at, BlockView::Block { id: block.to_owned(), mature: false });
+        Ok(())
+    }
+    fn filth_at(&self, p: Pos) -> Option<(filth::Kind, u8)> {
+        let kind = self.blocks.get(&p).and_then(|b| b.id()).and_then(filth::Kind::of_block)?;
+        Some((kind, self.thickness.get(&p).copied().unwrap_or(1)))
+    }
+    fn set_filth(&mut self, p: Pos, filth: Option<(filth::Kind, u8)>) -> Result<(), Reason> {
+        if self.filth_at(p).is_none() && (filth.is_none() || !self.plain_air(p)) {
+            return Err(Reason::Refused("not filth".into()));
+        }
+        match filth {
+            Some((kind, level)) => {
+                self.blocks.insert(p, BlockView::Block { id: kind.id().to_owned(), mature: false });
+                self.thickness.insert(p, level);
+            }
+            None => {
+                self.blocks.insert(p, BlockView::Air);
+                self.thickness.remove(&p);
+            }
+        }
+        Ok(())
+    }
+    fn plain_air(&self, p: Pos) -> bool {
+        self.block(p) == BlockView::Air && !self.soft.contains(&p)
+    }
+    fn sturdy_top(&self, p: Pos) -> bool {
+        !self.block(p).id().is_some_and(|id| id.ends_with("_fence"))
+    }
+    fn spill_gear(&mut self, _key: u128, at: Pos, apparel: &[garments::Garment], gear: &[corpses::Gear]) -> Result<(), Reason> {
+        self.dropped_gear.extend(apparel.iter().map(|g| (super::wardrobe::item_of(g), g.tainted, at)));
+        self.dropped_gear.extend(gear.iter().map(|g| (g.item.clone(), g.tainted, at)));
+        Ok(())
+    }
+    fn discard_gear(&mut self, key: u128) {
+        self.discarded.push(key);
+    }
+    fn lay_grave(&mut self, pos: Pos, facing: u8, name: &str, day: u64) -> Result<(), Reason> {
+        self.inscribed.push((name.to_owned(), day));
+        self.blocks.insert(pos, BlockView::Block { id: corpses::NAMED_GRAVE.to_owned(), mature: false });
+        self.gravestones.push((pos, facing));
+        Ok(())
+    }
+    fn clear_block(&mut self, pos: Pos, id: &str) -> Result<(), Reason> {
+        if self.block(pos).id() != Some(id) {
+            return Err(Reason::Refused("not there".into()));
+        }
+        self.blocks.insert(pos, BlockView::Air);
+        Ok(())
+    }
+    fn container(&self, p: Pos) -> Option<Counts> {
+        self.containers.get(&p).cloned()
+    }
+    fn container_quality(&self, p: Pos) -> Vec<(String, u8, u32)> {
+        self.container_q.get(&p).cloned().unwrap_or_default()
+    }
+    fn cargo(&self, c: ColonistId) -> Counts {
+        self.cargo.get(&c).cloned().unwrap_or_default()
+    }
+    fn take(&mut self, c: ColonistId, from: Pos, _f: Face, item: &str, n: u32) -> Result<u32, Reason> {
+        let stock = self.containers.get_mut(&from).ok_or(Reason::NoStation)?;
+        let tainted = self.tainted_stored.entry((from, item.to_owned())).or_default();
+        let clean = stock.get(item).copied().unwrap_or(0).saturating_sub(*tainted);
+        let got = sub(stock, item, n);
+        let dirty = got.saturating_sub(clean);
+        *tainted -= dirty;
+        *self.tainted_held.entry((c, item.to_owned())).or_default() += dirty;
+        add(self.cargo.entry(c).or_default(), item, got);
+        Ok(got)
+    }
+    fn put(&mut self, c: ColonistId, to: Pos, _f: Face, item: &str, n: u32) -> Result<u32, Reason> {
+        if part_spoil::is_loose_part(item) {
+            return Err(Reason::Refused("no container takes a body part".into()));
+        }
+        let cont = self.containers.get_mut(&to).ok_or(Reason::NoStation)?;
+        if self.full.contains(&to) {
+            return Ok(0);
+        }
+        let got = sub(self.cargo.entry(c).or_default(), item, n);
+        add(cont, item, got);
+        Ok(got)
+    }
+    fn place(&mut self, c: ColonistId, pos: Pos, item: &str, _yaw: Option<f32>, _props: &[(String, String)]) -> Result<(), Reason> {
+        if self.protected.contains(&pos) {
+            return Err(Reason::Protected);
+        }
+        if self.block(pos) != BlockView::Air {
+            return Err(Reason::Refused("occupied".into()));
+        }
+        let me = self.pos[&c];
+        let feet = [me[0].floor() as i32, me[1].floor() as i32, me[2].floor() as i32];
+        if feet == pos || [feet[0], feet[1] + 1, feet[2]] == pos {
+            return Err(Reason::Refused("standing there".into()));
+        }
+        if !super::block_sounds_tests::is_known_block(item) {
+            return Err(Reason::Refused("unknown block".into()));
+        }
+        // As the game: a click needs a block beside the cell to click, within a player's reach, and
+        // passes otherwise.
+        let beside = [[0, -1, 0], [0, 1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1]];
+        if !beside.iter().any(|d| matches!(self.block([pos[0] + d[0], pos[1] + d[1], pos[2] + d[2]]), BlockView::Block { .. })) {
+            return Err(Reason::Refused("Passed".into()));
+        }
+        let eye = [me[0], me[1] + 1.62, me[2]];
+        if (0..3).map(|k| (pos[k] as f64 + 0.5 - eye[k]).powi(2)).sum::<f64>() > 5.0 * 5.0 {
+            return Err(Reason::NoPath);
+        }
+        sub(self.cargo.entry(c).or_default(), item, 1);
+        self.blocks.insert(pos, BlockView::Block { id: item.to_owned(), mature: false });
+        self.announced.push(pos);
+        Ok(())
+    }
+    fn set_exact(&mut self, c: ColonistId, pos: Pos, item: &str, block: &str, _yaw: Option<f32>, props: &[(String, String)]) -> Result<(), Reason> {
+        if self.protected.contains(&pos) {
+            return Err(Reason::Protected);
+        }
+        if !super::block_sounds_tests::is_known_block(block) {
+            return Err(Reason::Refused("unknown block".into()));
+        }
+        if sub(self.cargo.entry(c).or_default(), item, 1) == 0 {
+            return Err(Reason::WaitingFor(item.to_owned()));
+        }
+        self.blocks.insert(pos, BlockView::Block { id: block.to_owned(), mature: false });
+        for (k, v) in props {
+            self.props.insert((pos, k.clone()), v.clone());
+        }
+        self.direct.push((pos, block.to_owned()));
+        self.announced.push(pos);
+        Ok(())
+    }
+    fn place_sound(&mut self, pos: Pos) {
+        self.sounds.push(pos);
+    }
+    fn harvest(&mut self, c: ColonistId, pos: Pos) -> Result<(), Reason> {
+        let Some(BlockView::Block { id, mature: true }) = self.blocks.get(&pos).cloned() else {
+            return Err(Reason::Refused("not ripe".into()));
+        };
+        self.blocks.insert(pos, BlockView::Air);
+        let drop = if id == "minecraft:wheat" { "minecraft:wheat" } else { "minecraft:potato" };
+        add(self.cargo.entry(c).or_default(), drop, 2);
+        Ok(())
+    }
+    fn use_on(&mut self, c: ColonistId, pos: Pos, item: &str) -> Result<(), Reason> {
+        if ToolKind::Hoe.matches(item) {
+            if !matches!(self.block(pos).id(), Some("minecraft:dirt" | "minecraft:grass_block")) {
+                return Err(Reason::Refused("not tillable".into()));
+            }
+            self.blocks.insert(pos, BlockView::Block { id: "minecraft:farmland".into(), mature: false });
+            return Ok(());
+        }
+        if heating::fuel_ticks(item).is_some() && self.block(pos).id().is_some_and(|id| id.ends_with(":fireplace")) {
+            sub(self.cargo.entry(c).or_default(), item, 1);
+            return Ok(());
+        }
+        let up = [pos[0], pos[1] + 1, pos[2]];
+        if self.block(up) != BlockView::Air {
+            return Err(Reason::Refused("occupied".into()));
+        }
+        if item.ends_with("_sapling") {
+            sub(self.cargo.entry(c).or_default(), item, 1);
+            self.blocks.insert(up, BlockView::Block { id: item.into(), mature: false });
+            return Ok(());
+        }
+        let crop = CROPS.iter().find(|(s, _)| *s == item).ok_or(Reason::Refused("not a seed".into()))?.1;
+        sub(self.cargo.entry(c).or_default(), item, 1);
+        self.blocks.insert(up, BlockView::Block { id: crop.into(), mature: false });
+        Ok(())
+    }
+    fn eat(&mut self, c: ColonistId, item: &str) -> Result<u32, Reason> {
+        if sub(self.cargo.entry(c).or_default(), item, 1) == 0 {
+            return Err(Reason::NoFood);
+        }
+        self.eaten += 1;
+        Ok(nutrition(item).unwrap_or(1))
+    }
+    fn sleep(&mut self, c: ColonistId, bed: Option<Pos>) -> Result<(), Reason> {
+        match bed {
+            Some(b) => {
+                self.asleep.insert(c, b);
+            }
+            None => {
+                self.asleep.remove(&c);
+            }
+        }
+        Ok(())
+    }
+    fn stock_take(&mut self, at: Pos, item: &str, n: u32) -> u32 {
+        self.containers.get_mut(&at).map_or(0, |c| sub(c, item, n))
+    }
+    fn stock_give(&mut self, at: Pos, item: &str, n: u32) -> u32 {
+        match self.containers.get_mut(&at) {
+            Some(c) => {
+                add(c, item, n);
+                n
+            }
+            None => 0,
+        }
+    }
+    fn break_with(&mut self, c: ColonistId, pos: Pos, tool: Option<&str>) -> Result<(), Reason> {
+        if let Some(t) = tool {
+            let held = self.equipment.get(&c).and_then(|e| e.get(&Slot::MainHand)).map(String::as_str) == Some(t);
+            if !held && self.cargo(c).get(t).is_none() {
+                return Err(Reason::NoTool(t.into()));
+            }
+        }
+        let BlockView::Block { id, .. } = self.block(pos) else { return Err(Reason::Refused("nothing there".into())) };
+        self.blocks.insert(pos, BlockView::Air);
+        self.broken.push(pos);
+        let drop = if id == "minecraft:stone" { "minecraft:cobblestone".to_owned() } else { id };
+        add(self.cargo.entry(c).or_default(), &drop, 1);
+        Ok(())
+    }
+    fn equipment(&self, c: ColonistId) -> std::collections::BTreeMap<Slot, String> {
+        self.equipment.get(&c).cloned().unwrap_or_default()
+    }
+    fn tainted_worn(&self, c: ColonistId) -> std::collections::BTreeSet<Slot> {
+        self.tainted_slots.iter().filter(|(who, _)| *who == c).map(|(_, s)| *s).collect()
+    }
+    fn tainted_in(&self, p: Pos, item: &str) -> u32 {
+        self.tainted_stored.get(&(p, item.to_owned())).copied().unwrap_or(0)
+    }
+    fn tainted_cargo(&self, c: ColonistId, item: &str) -> u32 {
+        self.tainted_held.get(&(c, item.to_owned())).copied().unwrap_or(0)
+    }
+    fn equip(&mut self, c: ColonistId, slot: Slot, item: Option<&str>) -> Result<(), Reason> {
+        let mut dirty = false;
+        if let Some(i) = item {
+            let carried = self.cargo.entry(c).or_default();
+            let n = carried.get(i).copied().unwrap_or(0);
+            if sub(carried, i, 1) == 0 {
+                return Err(Reason::WaitingFor(i.into()));
+            }
+            let tainted = self.tainted_held.entry((c, i.to_owned())).or_default();
+            dirty = *tainted >= n;
+            *tainted -= u32::from(dirty);
+        }
+        let was_dirty = self.tainted_slots.remove(&(c, slot));
+        if dirty {
+            self.tainted_slots.insert((c, slot));
+        }
+        let worn = self.equipment.entry(c).or_default();
+        let old = match item {
+            Some(i) => worn.insert(slot, i.to_owned()),
+            None => worn.remove(&slot),
+        };
+        if let Some(old) = old {
+            *self.tainted_held.entry((c, old.clone())).or_default() += u32::from(was_dirty);
+            add(self.cargo.entry(c).or_default(), &old, 1);
+        }
+        Ok(())
+    }
+    fn health(&self, c: ColonistId) -> Option<(f32, f32)> {
+        self.health.get(&c).copied()
+    }
+    fn drain_hits(&mut self, c: ColonistId) -> Vec<Hit> {
+        self.hits.remove(&c).unwrap_or_default()
+    }
+    fn armour(&self, _c: ColonistId) -> Option<[(f32, f32); 4]> {
+        self.armour
+    }
+    fn set_health(&mut self, c: ColonistId, health: f32) -> bool {
+        self.set_hp.push((c, health));
+        if let Some(h) = self.health.get_mut(&c) {
+            h.0 = health;
+        }
+        true
+    }
+    fn set_move_speed(&mut self, c: ColonistId, factor: f32) -> bool {
+        self.speeds.insert(c, factor);
+        true
+    }
+    fn set_health_bonus(&mut self, c: ColonistId, bonus: f32) -> bool {
+        self.health_bonus.insert(c, bonus);
+        true
+    }
+    fn kill(&mut self, c: ColonistId, cause: &Line) -> Result<(), Reason> {
+        self.killed.push((c, cause.to_english()));
+        Ok(())
+    }
+    fn protect_from_death(&mut self, _c: ColonistId, _on: bool) -> bool {
+        !self.no_protect
+    }
+    fn lay_in_bed(&mut self, c: ColonistId, bed: Pos) -> Result<(), Reason> {
+        self.laid.push((c, bed));
+        self.asleep.insert(c, bed);
+        Ok(())
+    }
+    fn set_pose(&mut self, c: ColonistId, pose: u8) -> bool {
+        self.poses.insert(c, pose);
+        true
+    }
+    fn set_downed_body(&mut self, c: ColonistId, prone: bool, crawling: bool) {
+        self.bodies_down.insert(c, (prone, crawling));
+    }
+    fn place_colonist(&mut self, c: ColonistId, at: Vec3) {
+        self.pos.insert(c, at);
+        self.placed.push((c, at));
+    }
+    fn treat(&mut self, healer: ColonistId, patient: ColonistId, item: &str, amount: f32) -> Result<(), Reason> {
+        self.consume(healer, item)?;
+        let h = self.health.get_mut(&patient).ok_or(Reason::Unloaded)?;
+        h.0 = (h.0 + amount).min(h.1);
+        Ok(())
+    }
+    fn creatures(&self, around: Pos, radius: i32) -> Vec<Creature> {
+        let r = radius as f64 + 0.5;
+        self.creatures.iter().filter(|c| (c.pos[0] - around[0] as f64).abs() <= r && (c.pos[2] - around[2] as f64).abs() <= r).cloned().collect()
+    }
+    fn attack(&mut self, _c: ColonistId, target: u64) -> Result<bool, Reason> {
+        let hp = self.hp.entry(target).or_insert(3);
+        *hp = hp.saturating_sub(1);
+        if *hp == 0 {
+            self.creatures.retain(|c| c.handle != target);
+        }
+        Ok(true)
+    }
+    fn interact(&mut self, c: ColonistId, target: u64, item: &str) -> Result<(), Reason> {
+        let creature = self.creatures.iter_mut().find(|x| x.handle == target).ok_or(Reason::Refused("gone".into()))?;
+        if ToolKind::Shears.matches(item) {
+            if !creature.woolly {
+                return Err(Reason::Refused("bare".into()));
+            }
+            creature.woolly = false;
+            add(self.cargo.entry(c).or_default(), "minecraft:white_wool", 1);
+            return Ok(());
+        }
+        if !creature.can_breed {
+            return Err(Reason::Refused("not now".into()));
+        }
+        creature.can_breed = false;
+        if sub(self.cargo.entry(c).or_default(), item, 1) == 0 {
+            return Err(Reason::WaitingFor(item.into()));
+        }
+        self.fed.push(target);
+        Ok(())
+    }
+    fn installed(&self, item: &str) -> bool {
+        self.installed.iter().any(|i| i == item)
+    }
+    fn recipe(&self, kind: &str, inputs: &[&str], _width: u32) -> Option<Recipe> {
+        if kind != "crafting" {
+            return None;
+        }
+        if let Some((block, grid)) = blueprint::MADE.iter().find(|(_, g)| g.as_slice() == inputs) {
+            let mut counts = Counts::new();
+            for i in grid {
+                add(&mut counts, i, 1);
+            }
+            return Some(Recipe { inputs: counts.into_iter().collect(), output: (*block).to_owned(), count: 4 });
+        }
+        // The chores' recipes (planks, sticks, torches, wool, leather clothes, pots), by input list.
+        let made = |output: &str, count: u32| {
+            let mut counts = Counts::new();
+            for i in inputs.iter().filter(|i| !i.is_empty()) {
+                add(&mut counts, i, 1);
+            }
+            Some(Recipe { inputs: counts.into_iter().collect(), output: output.to_owned(), count })
+        };
+        let l = "minecraft:leather";
+        let b = "minecraft:brick";
+        match inputs {
+            ["minecraft:oak_log"] => return made("minecraft:oak_planks", 4),
+            ["minecraft:oak_planks", "minecraft:oak_planks"] => return made("minecraft:stick", 4),
+            ["minecraft:coal" | "minecraft:charcoal", "minecraft:stick"] => return made("minecraft:torch", 4),
+            ["minecraft:string", "minecraft:string", "minecraft:string", "minecraft:string"] => return made("minecraft:white_wool", 1),
+            [a, "", c, d, "", f, "", "", ""] if [a, c, d, f].iter().all(|x| **x == l) => return made("minecraft:leather_boots", 1),
+            [a, b2, c, d, "", f, "", "", ""] if [a, b2, c, d, f].iter().all(|x| **x == l) => return made("minecraft:leather_helmet", 1),
+            ["", x, "", y, "", z, "", v, ""] if [x, y, z, v].iter().all(|q| **q == b) => return made("minecraft:decorated_pot", 1),
+            _ => {}
+        }
+        let shape: String = inputs.iter().map(|i| if i.is_empty() { '.' } else if *i == "minecraft:stick" { 'S' } else { 'M' }).collect();
+        let tool = match shape.as_str() {
+            "MMM.S..S." => "pickaxe",
+            "MM.MS..S." => "axe",
+            ".M..S..S." => "shovel",
+            "MM..S..S." => "hoe",
+            ".M..M..S." => "sword",
+            ".MM." => "shears",
+            _ => return None,
+        };
+        let material = inputs.iter().find(|i| !i.is_empty() && **i != "minecraft:stick")?;
+        let prefix = match *material {
+            "minecraft:iron_ingot" => "iron_",
+            "minecraft:cobblestone" => "stone_",
+            _ => "wooden_",
+        };
+        let output = if tool == "shears" { "minecraft:shears".to_owned() } else { format!("minecraft:{prefix}{tool}") };
+        let mut counts = Counts::new();
+        for i in inputs.iter().filter(|i| !i.is_empty()) {
+            add(&mut counts, i, 1);
+        }
+        Some(Recipe { inputs: counts.into_iter().collect(), output, count: 1 })
+    }
+    fn items(&self, _around: Pos, _radius: i32) -> Vec<Loose> {
+        self.loose.clone()
+    }
+    fn pick_up(&mut self, c: ColonistId, handle: u64) -> Result<u32, Reason> {
+        let i = self.loose.iter().position(|l| l.handle == handle).ok_or(Reason::Refused("gone".into()))?;
+        let l = self.loose.remove(i);
+        add(self.cargo.entry(c).or_default(), &l.item, l.count);
+        Ok(l.count)
+    }
+    fn give(&mut self, c: ColonistId, item: &str, _label: Option<&str>) -> Result<(), Reason> {
+        add(self.cargo.entry(c).or_default(), item, 1);
+        Ok(())
+    }
+    fn stack_components(&self, pos: Pos) -> Vec<part_items::StackPart> {
+        self.part_stacks.get(&pos).cloned().unwrap_or_default()
+    }
+    fn set_stack_component(&mut self, pos: Pos, slot: usize, data: part_items::PartData) -> bool {
+        let Some(s) = self.part_stacks.get_mut(&pos).and_then(|v| v.iter_mut().find(|s| s.slot == slot)) else { return false };
+        s.data = Some(data);
+        true
+    }
+    fn cargo_parts(&self, c: ColonistId) -> Vec<(String, Option<part_items::PartData>, u32)> {
+        self.cargo
+            .get(&c)
+            .map(|cargo| cargo.iter().filter(|(k, _)| part_items::is_part_item(k)).map(|(k, n)| (k.clone(), self.cargo_part_data.get(&(c, k.clone())).copied(), *n)).collect())
+            .unwrap_or_default()
+    }
+    fn placed_parts(&self) -> Vec<part_spoil::PlacedPart> {
+        self.part_book.clone()
+    }
+    fn place_part(&mut self, _c: ColonistId, pos: Pos, part: &part_spoil::HeldPart) -> Result<(), Reason> {
+        if self.block(pos) != BlockView::Air {
+            return Err(Reason::Refused("occupied".into()));
+        }
+        let block = part_spoil::block_of_item(&part.item).ok_or_else(|| Reason::Refused("not a part".into()))?;
+        let row = part_spoil::PlacedPart { pos, item: part.item.clone(), hp: part.hp, rot: part.rot, last: self.time, owner: None };
+        if self.part_book.len() >= part_spoil::MAX_PLACED {
+            return Err(Reason::Refused("no room for another part".into()));
+        }
+        self.part_book.push(row);
+        self.blocks.insert(pos, BlockView::Block { id: block, mature: false });
+        Ok(())
+    }
+    fn take_part(&mut self, _c: ColonistId, pos: Pos) -> Result<part_spoil::HeldPart, Reason> {
+        let i = self.part_book.iter().position(|p| p.pos == pos).ok_or_else(|| Reason::Refused("no part there".into()))?;
+        let p = self.part_book.remove(i);
+        self.blocks.insert(pos, BlockView::Air);
+        Ok(part_spoil::HeldPart { item: p.item, hp: p.hp, rot: p.rot, stamp: self.time })
+    }
+    fn give_part(&mut self, c: ColonistId, item: &str, data: part_items::PartData) -> Result<(), Reason> {
+        self.parts_given.push((c, item.to_owned(), data));
+        self.give(c, item, None)
+    }
+    fn give_quality(&mut self, c: ColonistId, item: &str, quality: garments::Quality, label: Option<&str>) -> Result<(), Reason> {
+        self.given_quality.push((c, item.to_owned(), quality));
+        self.give(c, item, label)
+    }
+    fn garment_stock(&self, stockpiles: &[Pos], colonists: &[ColonistId]) -> Vec<(String, garments::Quality, u32)> {
+        match &self.stock_quality {
+            Some(v) => v.clone(),
+            None => quality_stack::stock_from_counts(self, stockpiles, colonists),
+        }
+    }
+    fn consume(&mut self, c: ColonistId, item: &str) -> Result<(), Reason> {
+        if sub(self.cargo.entry(c).or_default(), item, 1) == 0 {
+            return Err(Reason::WaitingFor(item.into()));
+        }
+        Ok(())
+    }
+    fn craft(&mut self, c: ColonistId, recipe: &Recipe) -> Result<(), Reason> {
+        let cargo = self.cargo.entry(c).or_default();
+        for (i, n) in &recipe.inputs {
+            if cargo.get(i).copied().unwrap_or(0) < *n {
+                return Err(Reason::WaitingFor(i.clone()));
+            }
+        }
+        for (i, n) in &recipe.inputs {
+            sub(cargo, i, *n);
+        }
+        add(cargo, &recipe.output, recipe.count);
+        Ok(())
+    }
+    fn fish(&mut self, c: ColonistId, water: Pos, luck: f32, _tool: &str) -> Result<Vec<(String, u32)>, Reason> {
+        if self.block(water).id() != Some("minecraft:water") {
+            return Err(Reason::Refused("no water there".into()));
+        }
+        let (item, n) = if self.loot.is_empty() { ("minecraft:cod", 1) } else { self.loot[self.caught.len() % self.loot.len()] };
+        add(self.cargo.entry(c).or_default(), item, n);
+        self.caught.push(item.to_owned());
+        self.luck.push(luck);
+        Ok(vec![(item.to_owned(), n)])
+    }
+    fn wear_tool(&mut self, c: ColonistId, tool: &str, amount: i32) -> Result<bool, Reason> {
+        // The stack's damage, as the real game keeps it on the item: a fishing rod has 64 durability.
+        let held = self.equipment.get(&c).and_then(|e| e.get(&Slot::MainHand)).map(String::as_str) == Some(tool);
+        if !held && self.cargo.get(&c).and_then(|m| m.get(tool)).copied().unwrap_or(0) == 0 {
+            return Err(Reason::NoTool(tool.to_owned()));
+        }
+        let damage = self.tool_damage.entry((c, tool.to_owned())).or_default();
+        *damage += amount;
+        self.max_wear = self.max_wear.max(*damage);
+        if *damage < 64 {
+            return Ok(false);
+        }
+        self.tool_damage.remove(&(c, tool.to_owned()));
+        self.worn_out.push(tool.to_owned());
+        if held {
+            self.equipment.entry(c).or_default().remove(&Slot::MainHand);
+        } else {
+            sub(self.cargo.entry(c).or_default(), tool, 1);
+        }
+        Ok(true)
+    }
+    fn property(&self, p: Pos, key: &str) -> Option<String> {
+        self.rec_property(p, key)
+    }
+    fn weather(&self, _p: Pos) -> recreation::Weather {
+        self.weather
+    }
+    fn open_sky(&self, _p: Pos) -> bool {
+        self.sky
+    }
+    fn snowman(&mut self, _c: ColonistId, at: Pos) -> Result<(), Reason> {
+        if self.block(at).id() != Some("minecraft:snow") {
+            return Err(Reason::Refused("nothing there".into()));
+        }
+        for p in [at, [at[0], at[1] + 1, at[2]]] {
+            self.blocks.insert(p, BlockView::Block { id: "minecraft:snow_block".into(), mature: false });
+        }
+        Ok(())
+    }
+    fn heal(&mut self, c: ColonistId, amount: f32) -> bool {
+        match self.health.get_mut(&c) {
+            Some(h) => {
+                h.0 = (h.0 + amount).min(h.1);
+                true
+            }
+            None => false,
+        }
+    }
+    fn throw(&mut self, c: ColonistId, item: &str, _at: Vec3) -> Result<(), Reason> {
+        if sub(self.cargo.entry(c).or_default(), item, 1) == 0 {
+            return Err(Reason::WaitingFor(item.into()));
+        }
+        self.thrown.push(item.to_owned());
+        Ok(())
+    }
+    fn leader_pos(&self, _owner: u128) -> Option<Vec3> {
+        self.leader
+    }
+    fn peaceful(&self) -> bool {
+        self.peaceful
+    }
+    fn any_online(&self, players: &[u128]) -> bool {
+        players.iter().any(|p| self.online.contains(p))
+    }
+    fn strike(&mut self, c: ColonistId, victim: ColonistId, damage: f32) -> bool {
+        self.struck.push((c, victim, damage));
+        if let Some(h) = self.health.get_mut(&victim) {
+            h.0 = (h.0 - damage).max(0.0);
+        }
+        true
+    }
+    fn hit_player(&mut self, _c: ColonistId, _owner: u128, damage: f32) -> Result<bool, Reason> {
+        if self.peaceful {
+            return Ok(false);
+        }
+        self.player_hits.push(damage);
+        Ok(true)
+    }
+    fn ignite(&mut self, _c: ColonistId, pos: Pos) -> Result<(), Reason> {
+        self.fires.push(pos);
+        Ok(())
+    }
+    // FIRE-F4: as the engine, a flame already beside the fuel is its picture.
+    fn ignite_visual(&mut self, fuel: Pos) -> Option<Pos> {
+        crate::core::fire_materials::FACES.iter().map(|&d| crate::core::fire_materials::offset(fuel, d)).find(|c| self.block(*c).id() == Some("minecraft:fire"))
+    }
+    fn dismiss(&mut self, c: ColonistId) {
+        self.dismissed.push(c);
+    }
+}
+
+impl Mock {
+    fn rec_property(&self, p: Pos, key: &str) -> Option<String> {
+        self.props.get(&(p, key.to_owned())).cloned()
+    }
+}
+
+impl Mock {
+    /// Advances time and moves walkers one block toward their target.
+    /// Whether a colonist's body fits in the cell: air, or a block villagers walk through.
+    fn passable(&self, p: Pos) -> bool {
+        match self.block(p) {
+            BlockView::Air => true,
+            BlockView::Block { id, .. } => id.ends_with("_door") || id.ends_with("torch") || id.ends_with(":ladder"),
+            BlockView::Unloaded => false,
+        }
+    }
+
+    fn standing(&self, p: Pos) -> bool {
+        self.passable(p) && self.passable([p[0], p[1] + 1, p[2]]) && !self.passable([p[0], p[1] - 1, p[2]])
+    }
+
+    /// The cells one step from `p`: level, one up (with headroom), or a drop of up to three.
+    fn steps(&self, p: Pos) -> Vec<Pos> {
+        let mut out = Vec::new();
+        for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+            let q = [p[0] + dx, p[1], p[2] + dz];
+            if self.standing(q) {
+                out.push(q);
+            } else if self.passable([p[0], p[1] + 2, p[2]]) && self.standing([q[0], q[1] + 1, q[2]]) {
+                out.push([q[0], q[1] + 1, q[2]]);
+            } else if self.passable(q) && self.passable([q[0], q[1] + 1, q[2]]) {
+                if let Some(d) = (1..=3).find(|d| self.standing([q[0], q[1] - d, q[2]])) {
+                    out.push([q[0], q[1] - d, q[2]]);
+                }
+            }
+        }
+        out
+    }
+
+    /// Gravity every tick, and every fourth tick (a villager's pace) one step along the way to the
+    /// reachable cell nearest the target. No way closer: the colonist stays where it is.
+    fn walk_like_a_villager(&mut self) {
+        let ids: Vec<ColonistId> = self.pos.keys().copied().collect();
+        for c in ids {
+            let mut at = block_of(self.pos[&c]);
+            while at[1] > 0 && self.passable([at[0], at[1] - 1, at[2]]) {
+                at[1] -= 1;
+                self.pos.insert(c, [at[0] as f64 + 0.5, at[1] as f64, at[2] as f64 + 0.5]);
+            }
+            let Some(&t) = self.target.get(&c) else { continue };
+            let waiting = self.time < self.since.get(&c).copied().unwrap_or(0) + self.path_delay;
+            if self.time % self.pace.max(1) != 0 && self.pace != 0 || self.pace == 0 && self.time % 4 != 0 || waiting || self.frozen.contains(&c) || self.unreachable.contains(&t) {
+                continue;
+            }
+            let far = |p: Pos| (p[0] - t[0]).pow(2) + (p[1] - t[1]).pow(2) + (p[2] - t[2]).pow(2);
+            // Breadth first, remembering each cell's first step.
+            let mut queue = std::collections::VecDeque::new();
+            let mut seen = std::collections::HashSet::from([at]);
+            let (mut best, mut first) = (far(at), None);
+            queue.push_back((at, None));
+            while let Some((p, step)) = queue.pop_front() {
+                if seen.len() > 3000 || best == 0 {
+                    break;
+                }
+                for q in self.steps(p) {
+                    if seen.insert(q) {
+                        let step = step.or(Some(q));
+                        if far(q) < best {
+                            (best, first) = (far(q), step);
+                        }
+                        queue.push_back((q, step));
+                    }
+                }
+            }
+            if let Some(q) = first {
+                self.pos.insert(c, [q[0] as f64 + 0.5, q[1] as f64, q[2] as f64 + 0.5]);
+            }
+        }
+    }
+
+    fn advance(&mut self) {
+        self.time += 1;
+        if self.solid_walk {
+            self.walk_like_a_villager();
+            return;
+        }
+        for (c, t) in self.target.clone() {
+            if self.frozen.contains(&c) || self.unreachable.contains(&t) {
+                continue;
+            }
+            if let Some(every) = self.grounded {
+                if self.time % every == 0 {
+                    self.step_on_ground(c, t);
+                }
+                continue;
+            }
+            let p = self.pos.get_mut(&c).unwrap();
+            let goal = [t[0] as f64 + 0.5, t[1] as f64, t[2] as f64 + 0.5];
+            for k in 0..3 {
+                let d = goal[k] - p[k];
+                p[k] += d.clamp(-1.0, 1.0);
+            }
+        }
+    }
+}
+
+impl Mock {
+    /// Feet and head free, something to stand on.
+    fn standable(&self, p: Pos) -> bool {
+        // Walkers pass doors (they open them) and the decals (no collision).
+        let open = |q: Pos| match self.block(q) {
+            BlockView::Air => true,
+            BlockView::Block { id, .. } => id.ends_with("_door") || crate::core::beauty::is_filth_block(&id),
+            BlockView::Unloaded => false,
+        };
+        open(p) && open([p[0], p[1] + 1, p[2]]) && self.block([p[0], p[1] - 1, p[2]]) != BlockView::Air
+    }
+
+    /// One step along the shortest walk to the reachable cell nearest `target` (a mob's partial path).
+    fn step_on_ground(&mut self, c: ColonistId, target: Pos) {
+        let at = self.pos[&c];
+        let start = [at[0].floor() as i32, at[1].floor() as i32, at[2].floor() as i32];
+        let away = |p: Pos| dist2([p[0] as f64 + 0.5, p[1] as f64, p[2] as f64 + 0.5], target);
+        let mut first: HashMap<Pos, Pos> = HashMap::from([(start, start)]);
+        let mut queue = std::collections::VecDeque::from([start]);
+        let mut best = (away(start), start);
+        while let Some(p) = queue.pop_front() {
+            if first.len() > 6000 || best.0 == 0.0 {
+                break;
+            }
+            for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+                for dy in [0, 1, -1] {
+                    let n = [p[0] + dx, p[1] + dy, p[2] + dz];
+                    if first.contains_key(&n) || !self.standable(n) {
+                        continue;
+                    }
+                    first.insert(n, if p == start { n } else { first[&p] });
+                    queue.push_back(n);
+                    if away(n) < best.0 {
+                        best = (away(n), n);
+                    }
+                }
+            }
+        }
+        let next = first[&best.1];
+        self.pos.insert(c, [next[0] as f64 + 0.5, next[1] as f64, next[2] as f64 + 0.5]);
+    }
+}
+
+const CENTER: Pos = [0, 64, 0];
+const STOCK: Pos = [10, 64, 10];
+const STAGING: Pos = [6, 64, 0];
+
+fn camp_with(n: usize, m: &mut Mock) -> Camp {
+    let mut camp = Camp::new(7, "Test", CENTER);
+    for k in 0..n {
+        let id = camp.recruit(100 + k as u128, &format!("C{k}"), 0).unwrap();
+        m.pos.insert(id, [k as f64, 64.0, 0.0]);
+    }
+    // No random traits in tests (a night owl would sleep through them); tests set the ones they need.
+    for c in &mut camp.colonists {
+        c.traits.clear();
+    }
+    m.containers.insert(STOCK, Counts::new());
+    camp.add_zone(ZoneKind::Stockpile, [9, 64, 9], [11, 64, 11]).unwrap();
+    camp
+}
+
+fn run(camp: &mut Camp, m: &mut Mock, ticks: u64, until: impl Fn(&Camp, &Mock) -> bool) -> bool {
+    for _ in 0..ticks {
+        camp.tick(m);
+        if until(camp, m) {
+            return true;
+        }
+        m.advance();
+    }
+    false
+}
+
+fn total(m: &Mock, item: &str) -> u32 {
+    let in_containers: u32 = m.containers.values().map(|c| c.get(item).copied().unwrap_or(0)).sum();
+    let carried: u32 = m.cargo.values().map(|c| c.get(item).copied().unwrap_or(0)).sum();
+    let placed = m.blocks.values().filter(|b| b.id() == Some(item)).count() as u32;
+    in_containers + carried + placed
+}
+
+#[test]
+fn priorities_grid() {
+    let mut p = Priorities::starting();
+    assert_eq!(p.get(Work::Build), Some(3));
+    assert_eq!(p.get(Work::Guard), None);
+    assert!(p.set(Work::Haul, 1));
+    assert_eq!(p.get(Work::Haul), Some(1));
+    assert!(p.set(Work::Haul, 0));
+    assert_eq!(p.get(Work::Haul), None);
+    assert!(!p.set(Work::Haul, 5));
+}
+
+#[test]
+fn workshop_bill_and_rotation() {
+    let bp = blueprint::workshop();
+    let bill = bp.bill();
+    assert_eq!(bill["minecraft:oak_door"], 1);
+    assert_eq!(bill["minecraft:oak_log"], 8);
+    assert_eq!(bill[blueprint::SHINGLES], 25);
+    assert_eq!(bill[blueprint::TIMBER_FRAME], 22);
+    assert_eq!(bill["minecraft:oak_planks"], 25);
+    assert_eq!(bill.values().sum::<u32>() as usize, bp.parts.len());
+    for rot in 0..4 {
+        for p in &bp.parts {
+            let r = blueprint::rotate(p.at, rot);
+            assert_eq!(blueprint::rotate(r, 4 - rot), p.at, "rotation {rot} round-trips");
+        }
+    }
+}
+
+#[test]
+fn crew_builds_workshop_from_carried_materials() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(3, &mut m);
+    let bp = Blueprint::named("workshop").unwrap();
+    let bill = bp.bill();
+    for (item, n) in &bill {
+        add(m.containers.get_mut(&STOCK).unwrap(), item, *n);
+    }
+    m.containers.insert(STAGING, Counts::new());
+    let order = camp.add_order(bp, [0, 64, 0], 1, Some(STAGING)).unwrap();
+    let done = run(&mut camp, &mut m, 20_000, |c, _| c.orders.iter().all(|o| o.done));
+    assert!(done, "the workshop is finished: {:?}", camp.order_report(order, &m));
+    // Every item is accounted for: nothing duplicated, nothing lost.
+    for (item, n) in &bill {
+        assert_eq!(total(&m, item), *n, "{item}");
+    }
+    // Hauling and building both earned XP.
+    let xp: u32 = camp.colonists.iter().map(|c| c.xp.0[Work::Haul.index()]).sum();
+    assert!(xp > 0, "someone hauled");
+}
+
+#[test]
+fn builders_make_timber_frame_and_shingles_from_plain_stock() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(3, &mut m);
+    let bp = Blueprint::named("workshop").unwrap();
+    // Only vanilla materials: the original blocks are made in camp.
+    for (item, n) in [("minecraft:oak_planks", 25 + 12), ("minecraft:stick", 12), ("minecraft:oak_slab", 28), ("minecraft:oak_log", 8), ("minecraft:oak_door", 1), ("minecraft:crafting_table", 1), ("minecraft:chest", 1)] {
+        add(m.containers.get_mut(&STOCK).unwrap(), item, n);
+    }
+    m.containers.insert(STAGING, Counts::new());
+    let order = camp.add_order(bp.clone(), [0, 64, 0], 0, Some(STAGING)).unwrap();
+    let done = run(&mut camp, &mut m, 30_000, |c, _| c.orders.iter().all(|o| o.done));
+    assert!(done, "the workshop is finished: {:?}", camp.order_report(order, &m));
+    let frames = bp.parts.iter().filter(|p| p.block == blueprint::TIMBER_FRAME).count();
+    let placed = (0..bp.parts.len()).filter(|&i| m.block(camp.orders[0].part_pos(i)).id() == Some(blueprint::TIMBER_FRAME)).count();
+    assert_eq!(placed, frames, "the walls are timber frame");
+    // 22 frames take 6 crafts (24), 25 shingles 7 (28): the spares stay in stock, the inputs are gone.
+    assert_eq!(total(&m, blueprint::TIMBER_FRAME), 24);
+    assert_eq!(total(&m, blueprint::SHINGLES), 28);
+    assert_eq!(total(&m, "minecraft:stick"), 0);
+    assert_eq!(total(&m, "minecraft:oak_slab"), 0);
+    assert_eq!(blueprint::made(blueprint::SHINGLES).map(|g| g.len()), Some(4));
+    assert!(blueprint::made("minecraft:oak_planks").is_none());
+}
+
+#[test]
+fn builder_waits_with_a_reason_when_stock_is_missing() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    camp.add_order(Blueprint::named("workshop").unwrap(), [0, 64, 0], 0, None).unwrap();
+    run(&mut camp, &mut m, 200, |_, _| false);
+    assert_eq!(camp.colonists[0].status.to_english(), "Waiting for oak_planks");
+    assert!(camp.orders[0].blueprint.parts.iter().all(|_| true));
+}
+
+#[test]
+fn reservations_never_overdraw() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(4, &mut m);
+    add(m.containers.get_mut(&STOCK).unwrap(), "minecraft:oak_planks", 1);
+    let bp = Blueprint { name: "two".into(), parts: vec![
+        blueprint::Part { at: [0, 0, 0], block: "minecraft:oak_planks".into(), item: "minecraft:oak_planks".into(), facing: None, props: Vec::new() },
+        blueprint::Part { at: [3, 0, 0], block: "minecraft:oak_planks".into(), item: "minecraft:oak_planks".into(), facing: None, props: Vec::new() },
+    ], style: None, graves: Vec::new() };
+    camp.add_order(bp, [0, 64, 0], 0, None).unwrap();
+    for _ in 0..30 {
+        camp.tick(&mut m);
+        let reserved: u32 = camp.rt.reserved.values().sum();
+        assert!(reserved <= 1, "only one plank can be reserved");
+        m.advance();
+    }
+}
+
+#[test]
+fn priority_tiers_and_off() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    let c = camp.colonists[0].id;
+    m.blocks.insert([2, 63, 2], BlockView::Block { id: "minecraft:farmland".into(), mature: false });
+    camp.add_zone(ZoneKind::Farm, [2, 63, 2], [2, 63, 2]).unwrap();
+    add(m.containers.get_mut(&STOCK).unwrap(), "minecraft:wheat_seeds", 4);
+    add(m.containers.get_mut(&STOCK).unwrap(), "minecraft:oak_planks", 4);
+    camp.add_order(Blueprint::named("workshop").unwrap(), [-20, 64, 0], 0, None).unwrap();
+    camp.colonists[0].priorities.set(Work::Farm, 1);
+    camp.colonists[0].priorities.set(Work::Build, 4);
+    camp.tick(&mut m);
+    assert!(matches!(camp.colonists[0].task.as_ref().map(|t| &t.kind), Some(TaskKind::Job(JobKey::Plant { .. }))));
+    // Farming off: the builder job is taken instead.
+    camp.command(c, None);
+    camp.colonists[0].priorities.set(Work::Farm, 0);
+    m.time += DISPATCH_EVERY;
+    camp.tick(&mut m);
+    assert!(matches!(camp.colonists[0].task.as_ref().map(|t| &t.kind), Some(TaskKind::Job(JobKey::Place { .. }))));
+}
+
+#[test]
+fn grower_plants_and_harvests() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    for x in 2..5 {
+        m.blocks.insert([x, 63, 2], BlockView::Block { id: "minecraft:farmland".into(), mature: false });
+    }
+    camp.add_zone(ZoneKind::Farm, [2, 63, 2], [4, 64, 2]).unwrap();
+    add(m.containers.get_mut(&STOCK).unwrap(), "minecraft:wheat_seeds", 8);
+    let planted = run(&mut camp, &mut m, 2000, |_, m| {
+        (2..5).all(|x| m.blocks.get(&[x, 64, 2]).and_then(|b| b.id().map(str::to_owned)) == Some("minecraft:wheat".into()))
+    });
+    assert!(planted);
+    for x in 2..5 {
+        m.blocks.insert([x, 64, 2], BlockView::Block { id: "minecraft:wheat".into(), mature: true });
+    }
+    let harvested = run(&mut camp, &mut m, 3000, |_, m| m.containers[&STOCK].get("minecraft:wheat").copied() == Some(6));
+    assert!(harvested, "the harvest was stored: {:?}", m.containers[&STOCK]);
+    // Let the replanting finish: one seed per planting, no double plants.
+    run(&mut camp, &mut m, 600, |_, _| false);
+    assert_eq!(m.containers[&STOCK].get("minecraft:wheat_seeds"), Some(&2));
+    assert!((2..5).all(|x| m.blocks.get(&[x, 64, 2]).and_then(|b| b.id()) == Some("minecraft:wheat")));
+}
+
+#[test]
+fn hungry_colonist_eats_from_stockpile() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    add(m.containers.get_mut(&STOCK).unwrap(), "minecraft:bread", 2);
+    camp.colonists[0].hunger = 10.0;
+    let ate = run(&mut camp, &mut m, 500, |_, m| m.eaten == 1);
+    assert!(ate);
+    assert!(camp.colonists[0].hunger > 30.0);
+    assert_eq!(m.containers[&STOCK]["minecraft:bread"], 1);
+}
+
+/// A haul the eater lately failed to walk to must not hide the camp's only food from them.
+#[test]
+fn a_failed_walk_to_the_only_food_chest_does_not_stop_eating() {
+    for hunger in [10.0, 25.0] {
+        let mut m = Mock::default();
+        let mut camp = camp_with(1, &mut m);
+        stock(&mut m, "minecraft:bread", 2);
+        camp.colonists[0].hunger = hunger;
+        camp.rt.no_path.insert((camp.colonists[0].id, STOCK), m.time + crate::core::camp::STORE_RETRY);
+        let mut said_none = false;
+        for _ in 0..500 {
+            camp.tick(&mut m);
+            said_none |= camp.colonists[0].status.to_english() == "No Food";
+            if m.eaten == 1 {
+                break;
+            }
+            m.advance();
+        }
+        assert!(!said_none, "the chest holds food");
+        assert_eq!(m.eaten, 1, "hunger {hunger}");
+    }
+}
+
+#[test]
+fn a_chest_the_eater_can_get_to_is_eaten_from_first() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    let far = [20, 64, 20];
+    m.containers.insert(far, Counts::new());
+    camp.add_zone(ZoneKind::Stockpile, far, far).unwrap();
+    add(m.containers.get_mut(&far).unwrap(), "minecraft:bread", 1);
+    stock(&mut m, "minecraft:bread", 1);
+    camp.colonists[0].hunger = 10.0;
+    camp.rt.no_path.insert((camp.colonists[0].id, STOCK), m.time + crate::core::camp::STORE_RETRY);
+    assert!(run(&mut camp, &mut m, 500, |_, m| m.eaten == 1));
+    assert_eq!(m.containers[&far].get("minecraft:bread").copied().unwrap_or(0), 0);
+    assert_eq!(m.containers[&STOCK]["minecraft:bread"], 1);
+}
+
+/// A chest that really is walled off: tried again after a pause, not back to back, and the colonist
+/// does not claim the camp has no food.
+#[test]
+fn a_walled_off_food_chest_is_retried_after_a_pause() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    stock(&mut m, "minecraft:bread", 1);
+    m.frozen.push(camp.colonists[0].id);
+    camp.colonists[0].hunger = 10.0;
+    let (mut starts, mut failed_at, mut eating, mut said_none) = (Vec::new(), Vec::new(), false, false);
+    for _ in 0..2000 {
+        camp.tick(&mut m);
+        let now_eating = matches!(camp.colonists[0].task.as_ref().map(|t| &t.kind), Some(TaskKind::Eat));
+        if now_eating && !eating {
+            starts.push(m.time);
+        }
+        if !now_eating && eating {
+            failed_at.push(m.time);
+        }
+        eating = now_eating;
+        said_none |= camp.colonists[0].status.to_english() == "No Food";
+        m.advance();
+    }
+    assert!(starts.len() >= 2, "still tries: {starts:?}");
+    for (failed, next) in failed_at.iter().zip(starts.iter().skip(1)) {
+        assert!(next - failed >= crate::core::camp::BACKOFF_TICKS, "failed {failed}, again {next}");
+    }
+    assert!(!said_none);
+    assert!(camp.rt.reserved.is_empty() || eating);
+}
+
+#[test]
+fn sleeps_at_night_and_wakes_at_day() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(2, &mut m);
+    m.blocks.insert([3, 64, 3], BlockView::Block { id: "minecraft:red_bed".into(), mature: false });
+    m.blocks.insert([3, 64, 4], BlockView::Block { id: "minecraft:red_bed".into(), mature: false });
+    m.night = true;
+    let slept = run(&mut camp, &mut m, 400, |c, _| c.colonists[0].asleep);
+    assert!(slept);
+    // One bed (two halves): the second colonist has none.
+    run(&mut camp, &mut m, 40, |_, _| false);
+    assert_eq!(camp.colonists[1].status.to_english(), "No Bed");
+    m.night = false;
+    camp.tick(&mut m);
+    assert!(!camp.colonists[0].asleep);
+    assert!(m.asleep.is_empty());
+}
+
+#[test]
+fn stuck_walker_reports_no_path_and_backs_off() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    m.frozen.push(camp.colonists[0].id);
+    m.containers.insert([2, 64, 40], Counts::new());
+    camp.add_zone(ZoneKind::Stockpile, [2, 64, 40], [2, 64, 40]).unwrap();
+    add(m.containers.get_mut(&[2, 64, 40]).unwrap(), "minecraft:oak_planks", 64);
+    let bp = Blueprint { name: "one".into(), parts: vec![blueprint::Part {
+        at: [0, 0, 30], block: "minecraft:oak_planks".into(), item: "minecraft:oak_planks".into(), facing: None, props: Vec::new(),
+    }], style: None, graves: Vec::new() };
+    camp.add_order(bp, [0, 64, 0], 0, None).unwrap();
+    let failed = run(&mut camp, &mut m, 400, |c, _| c.colonists[0].status.to_english() == "No Path");
+    assert!(failed);
+    let key = JobKey::Place { order: camp.orders[0].id, part: 0 };
+    assert_eq!(camp.blocked(&key), Some(&Reason::NoPath));
+    assert!(camp.rt.reserved.is_empty(), "the failed task released its reservation");
+}
+
+#[test]
+fn cook_loads_and_unloads_a_smoker() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    let smoker = [4, 64, -4];
+    m.blocks.insert(smoker, BlockView::Block { id: "minecraft:smoker".into(), mature: false });
+    m.containers.insert(smoker, Counts::new());
+    add(m.containers.get_mut(&STOCK).unwrap(), "minecraft:potato", 4);
+    add(m.containers.get_mut(&STOCK).unwrap(), "minecraft:coal", 2);
+    let loaded = run(&mut camp, &mut m, 1000, |_, m| m.containers[&smoker].get("minecraft:potato") == Some(&4));
+    assert!(loaded, "{:?}", m.containers[&smoker]);
+    // The smoker cooks.
+    let s = m.containers.get_mut(&smoker).unwrap();
+    s.remove("minecraft:potato");
+    add(s, "minecraft:baked_potato", 4);
+    let stored = run(&mut camp, &mut m, 1000, |_, m| m.containers[&STOCK].get("minecraft:baked_potato") == Some(&4));
+    assert!(stored);
+}
+
+#[test]
+fn direct_move_order_holds_until_cleared() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    let c = camp.colonists[0].id;
+    camp.command(c, Some(DirectOrder::MoveTo([5, 64, 5])));
+    let there = run(&mut camp, &mut m, 200, |_, m| dist2(m.pos[&c], [5, 64, 5]) < 1.0);
+    assert!(there);
+    run(&mut camp, &mut m, 100, |_, _| false);
+    assert!(dist2(m.pos[&c], [5, 64, 5]) < 1.0, "still holding");
+    camp.command(c, None);
+    assert!(camp.colonists[0].task.is_none());
+}
+
+#[test]
+fn camp_list_keeps_full_size_uuids() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(2, &mut m);
+    camp.colonists[0].uuid = 0x2523_ce18_894e_308b_9e74_ba66_e669_b672;
+    camp.colonists[1].uuid = u128::MAX;
+    let back = crate::core::camp::decode_all(&crate::core::camp::encode_all(std::slice::from_ref(&camp))).unwrap();
+    assert_eq!(back[0].colonists[0].uuid, 0x2523_ce18_894e_308b_9e74_ba66_e669_b672);
+    assert_eq!(back[0].colonists[1].uuid, u128::MAX);
+}
+
+#[test]
+fn save_round_trip_keeps_people_and_orders_and_drops_runtime() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(2, &mut m);
+    camp.add_order(Blueprint::named("workshop").unwrap(), [0, 64, 0], 2, Some(STAGING)).unwrap();
+    camp.colonists[1].priorities.set(Work::Cook, 1);
+    camp.colonists[0].order = Some(DirectOrder::MoveTo([1, 2, 3]));
+    camp.tick(&mut m);
+    let back = decode(&encode(&camp)).unwrap();
+    assert_eq!(back.colonists.len(), 2);
+    assert_eq!(back.colonists[1].priorities.get(Work::Cook), Some(1));
+    assert_eq!(back.colonists[0].order, Some(DirectOrder::MoveTo([1, 2, 3])));
+    assert_eq!(back.orders, camp.orders);
+    assert!(back.rt.claims.is_empty() && back.rt.reserved.is_empty());
+    assert!(back.colonists.iter().all(|c| c.task.is_none()));
+    assert!(decode(r#"{"version":99}"#).is_err());
+}
+
+#[test]
+fn camp_caps_at_eight_and_restricts_zones() {
+    let mut camp = Camp::new(1, "Cap", CENTER);
+    for k in 0..MAX_COLONISTS {
+        assert!(camp.recruit(k as u128, "x", 0).is_some());
+    }
+    assert!(camp.recruit(99, "y", 0).is_none());
+    camp.add_zone(ZoneKind::Restricted, [-1, 60, -1], [1, 70, 1]).unwrap();
+    assert!(camp.add_order(Blueprint::named("workshop").unwrap(), [0, 64, 0], 0, None).is_err());
+    assert!(camp.add_zone(ZoneKind::Farm, [0, 0, 0], [100, 10, 100]).is_err());
+}
+
+
+// ------------------------------------------------------------------ professions, RPG, memory
+
+use super::people::{self, EventKind, Trait};
+
+fn stock(m: &mut Mock, item: &str, n: u32) {
+    add(m.containers.get_mut(&STOCK).unwrap(), item, n);
+}
+
+fn in_stock(m: &Mock, item: &str) -> u32 {
+    m.containers[&STOCK].get(item).copied().unwrap_or(0)
+}
+
+fn remembers(c: &Colonist, pred: impl Fn(&EventKind) -> bool) -> bool {
+    c.memory.recent.iter().any(|e| pred(&e.kind))
+}
+
+fn creature(handle: u64, kind: &str, pos: Vec3, hostile: bool) -> Creature {
+    Creature { handle, kind: kind.into(), pos, hostile, can_breed: !hostile, woolly: kind == "minecraft:sheep", ..Default::default() }
+}
+
+#[test]
+fn lumberjack_fells_whole_trunk_and_replants() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    for y in 64..67 {
+        m.blocks.insert([3, y, 3], BlockView::Block { id: "minecraft:oak_log".into(), mature: false });
+    }
+    camp.add_zone(ZoneKind::Forest, [2, 64, 2], [4, 70, 4]).unwrap();
+    stock(&mut m, "minecraft:stone_axe", 1);
+    stock(&mut m, "minecraft:oak_sapling", 1);
+    let done = run(&mut camp, &mut m, 4000, |_, m| m.block([3, 64, 3]).id() == Some("minecraft:oak_sapling") && in_stock(m, "minecraft:oak_log") == 3);
+    assert!(done, "felled and replanted: {:?} / {:?}", m.containers[&STOCK], camp.colonists[0].status);
+    assert!((65..67).all(|y| m.block([3, y, 3]) == BlockView::Air), "the trunk came down");
+    assert!(camp.colonists[0].skill(Work::Lumber) >= 1 && camp.colonists[0].xp.0[Work::Lumber.index()] >= 2);
+}
+
+#[test]
+fn miner_needs_a_tool_and_digs_top_layer_first() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    camp.add_zone(ZoneKind::Mine, [2, 62, 2], [3, 63, 3]).unwrap();
+    run(&mut camp, &mut m, 200, |_, _| false);
+    assert_eq!(camp.colonists[0].status.to_english(), "No Tool (shovel)");
+    assert!(camp.rt.tool_demand.get(&ToolKind::Shovel).is_some_and(|n| *n > 0), "the camp knows it needs a shovel");
+    stock(&mut m, "minecraft:wooden_shovel", 1);
+    let dug = run(&mut camp, &mut m, 8000, |_, m| m.broken.len() == 8);
+    assert!(dug, "dug {} of 8: {}", m.broken.len(), camp.colonists[0].status);
+    let first_low = m.broken.iter().position(|p| p[1] == 62).unwrap();
+    assert!(m.broken[..first_low].iter().filter(|p| p[1] == 63).count() == 4, "the top layer went first: {:?}", m.broken);
+}
+
+#[test]
+fn smith_crafts_a_missing_tool_after_metallurgy() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    m.blocks.insert([4, 64, -2], BlockView::Block { id: "minecraft:crafting_table".into(), mature: false });
+    camp.rt.tool_demand.insert(ToolKind::Pickaxe, 1);
+    stock(&mut m, "minecraft:cobblestone", 3);
+    stock(&mut m, "minecraft:stick", 2);
+    run(&mut camp, &mut m, 300, |_, _| false);
+    assert_eq!(in_stock(&m, "minecraft:stone_pickaxe"), 0, "no crafting before Metallurgy");
+    camp.research.grant("Metallurgy");
+    camp.rt.tool_demand.insert(ToolKind::Pickaxe, 1);
+    let made = run(&mut camp, &mut m, 3000, |_, m| in_stock(m, "minecraft:stone_pickaxe") == 1);
+    assert!(made, "{:?} / {}", m.containers[&STOCK], camp.colonists[0].status);
+    assert_eq!(in_stock(&m, "minecraft:cobblestone"), 0);
+    assert_eq!(in_stock(&m, "minecraft:stick"), 0);
+}
+
+#[test]
+fn guard_arms_up_and_fights_while_others_flee() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(2, &mut m);
+    let (guard, other) = (camp.colonists[0].id, camp.colonists[1].id);
+    camp.colonists[0].priorities.set(Work::Guard, 1);
+    camp.colonists[1].traits = vec![Trait::Diligent, Trait::Quick];
+    stock(&mut m, "minecraft:iron_sword", 1);
+    stock(&mut m, "minecraft:wooden_sword", 1);
+    m.creatures.push(creature(9, "minecraft:zombie", [1.5, 64.0, 3.5], true));
+    camp.tick(&mut m);
+    assert!(camp.colonists[1].status.to_english().starts_with("Fleeing"), "{}", camp.colonists[1].status);
+    let won = run(&mut camp, &mut m, 2000, |_, m| m.creatures.is_empty());
+    assert!(won);
+    // The fight ends at the next threat scan (mood, hence hit speed, decides which one).
+    let i = camp.index(guard).unwrap();
+    run(&mut camp, &mut m, 60, |c, _| remembers(&c.colonists[i], |e| matches!(e, EventKind::Defended { .. })));
+    let g = &camp.colonists[i];
+    assert!(remembers(g, |e| matches!(e, EventKind::Defended { .. })));
+    assert!(g.xp.0[Work::Guard.index()] > 0);
+    let _ = other;
+    // Afterwards the guard takes the best sword from stock.
+    let armed = run(&mut camp, &mut m, 2000, |_, m| m.equipment(guard).get(&Slot::MainHand).map(String::as_str) == Some("minecraft:iron_sword"));
+    assert!(armed, "{:?}", m.equipment(guard));
+}
+
+#[test]
+fn colonists_wear_the_best_armour_in_stock() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    let c = camp.colonists[0].id;
+    for item in ["minecraft:leather_helmet", "minecraft:iron_helmet", "minecraft:iron_chestplate", "minecraft:chainmail_leggings", "minecraft:diamond_boots"] {
+        stock(&mut m, item, 1);
+    }
+    let dressed = run(&mut camp, &mut m, 2000, |_, m| m.equipment(c).len() == 4);
+    assert!(dressed, "{:?}", m.equipment(c));
+    let worn = m.equipment(c);
+    assert_eq!(worn[&Slot::Head], "minecraft:iron_helmet");
+    assert_eq!(worn[&Slot::Chest], "minecraft:iron_chestplate");
+    assert_eq!(worn[&Slot::Legs], "minecraft:chainmail_leggings");
+    assert_eq!(worn[&Slot::Feet], "minecraft:diamond_boots");
+    assert_eq!(in_stock(&m, "minecraft:leather_helmet"), 1, "the worse helmet stays in stock");
+}
+
+#[test]
+fn untainted_armour_is_preferred_and_tainted_armour_costs_mood() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    let c = camp.colonists[0].id;
+    stock(&mut m, "minecraft:diamond_helmet", 1);
+    m.tainted_stored.insert((STOCK, "minecraft:diamond_helmet".into()), 1);
+    stock(&mut m, "minecraft:leather_helmet", 1);
+    let dressed = run(&mut camp, &mut m, 2000, |_, m| m.equipment(c).contains_key(&Slot::Head));
+    assert!(dressed);
+    assert_eq!(m.equipment(c)[&Slot::Head], "minecraft:leather_helmet", "clean leather beats tainted diamond");
+    run(&mut camp, &mut m, 600, |_, _| false);
+    assert_eq!(in_stock(&m, "minecraft:diamond_helmet"), 1);
+
+    // Nothing clean for the chest: the tainted piece is worn, and a clean one replaces it later.
+    stock(&mut m, "minecraft:iron_chestplate", 1);
+    m.tainted_stored.insert((STOCK, "minecraft:iron_chestplate".into()), 1);
+    let dirty = run(&mut camp, &mut m, 2000, |_, m| m.tainted_worn(c).contains(&Slot::Chest));
+    assert!(dirty, "{:?}", m.equipment(c));
+    camp.social(&m, m.time);
+    let with = camp.colonists[0].mood;
+    m.tainted_slots.clear();
+    camp.social(&m, m.time);
+    assert_eq!(camp.colonists[0].mood - with, -garments::TAINTED_MOOD);
+    m.tainted_slots.insert((c, Slot::Chest));
+    stock(&mut m, "minecraft:leather_chestplate", 1);
+    let swapped = run(&mut camp, &mut m, 2000, |_, m| m.equipment(c)[&Slot::Chest] == "minecraft:leather_chestplate");
+    assert!(swapped && m.tainted_worn(c).is_empty(), "{:?}", m.equipment(c));
+}
+
+#[test]
+fn an_outfit_that_forbids_taint_leaves_tainted_armour_in_stock() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    let c = camp.colonists[0].id;
+    camp.colonists[0].outfit = garments::Policy::soldier();
+    stock(&mut m, "minecraft:iron_helmet", 1);
+    m.tainted_stored.insert((STOCK, "minecraft:iron_helmet".into()), 1);
+    run(&mut camp, &mut m, 1000, |_, _| false);
+    assert!(m.equipment(c).is_empty() && in_stock(&m, "minecraft:iron_helmet") == 1);
+}
+
+#[test]
+fn doctor_treats_an_injured_colonist() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(2, &mut m);
+    let (doc, patient) = (camp.colonists[0].id, camp.colonists[1].id);
+    camp.colonists[1].priorities = Priorities([0; WORKS]);
+    m.health.insert(patient, (5.0, 20.0));
+    m.health.insert(doc, (20.0, 20.0));
+    let torso = camp.colonists[1].body.find(body::Kind::Torso, body::Side::Center).unwrap();
+    camp.colonists[1].body.hurt(torso, 12.0, body::Damage::Cut);
+    stock(&mut m, "minecraft:golden_apple", 1);
+    let healed = run(&mut camp, &mut m, 2000, |c, _| c.colonists[1].body.needing_tend().is_empty());
+    assert!(healed, "{}", camp.colonists[0].status);
+    let p = &camp.colonists[1];
+    assert!(remembers(p, |e| matches!(e, EventKind::Treated { .. })));
+    assert!(p.bonds.colonist(doc.0) > 0, "the patient likes the doctor");
+}
+
+#[test]
+fn researcher_unlocks_masonry() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    m.blocks.insert([3, 64, -3], BlockView::Block { id: "minecraft:lectern".into(), mature: false });
+    stock(&mut m, "minecraft:paper", 80);
+    stock(&mut m, "minecraft:stone_bricks", 32);
+    camp.rt.stockpiles = vec![STOCK];
+    assert!(camp.add_order(blueprint::hut(Work::Farm, 3), [30, 64, 30], 0, None).is_err(), "stone huts need Masonry");
+    research_tree::start(&mut camp, &mut m, "masonry", 0).unwrap();
+    assert_eq!(in_stock(&m, "minecraft:stone_bricks"), 0, "the cost left the stockpile");
+    let done = run(&mut camp, &mut m, 40_000, |c, _| c.research.has("Masonry"));
+    assert!(done, "{:?} / {}", camp.research, camp.colonists[0].status);
+    assert!(in_stock(&m, "minecraft:paper") < 80);
+    assert!(camp.add_order(blueprint::hut(Work::Farm, 3), [30, 64, 30], 0, None).is_ok());
+}
+
+#[test]
+fn rancher_breeds_and_shears_in_a_pasture() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    camp.add_zone(ZoneKind::Pasture, [5, 64, -9], [9, 65, -4]).unwrap();
+    m.creatures.push(creature(1, "minecraft:cow", [6.5, 64.0, -6.5], false));
+    m.creatures.push(creature(2, "minecraft:cow", [8.5, 64.0, -5.5], false));
+    m.creatures.push(creature(3, "minecraft:sheep", [7.5, 64.0, -8.5], false));
+    stock(&mut m, "minecraft:wheat", 4);
+    stock(&mut m, "minecraft:shears", 1);
+    camp.research.grant("Husbandry");
+    let done = run(&mut camp, &mut m, 4000, |_, m| m.fed.len() == 2 && in_stock(m, "minecraft:white_wool") == 1);
+    assert!(done, "fed {:?}, stock {:?}, {}", m.fed, m.containers[&STOCK], camp.colonists[0].status);
+    assert_eq!(in_stock(&m, "minecraft:wheat"), 2);
+}
+
+#[test]
+fn operator_works_only_authorized_machines() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    camp.colonists[0].priorities.set(Work::Operate, 1);
+    let at = [-5, 64, -5];
+    m.containers.insert(at, Counts::new());
+    stock(&mut m, "minecraft:iron_ore", 10);
+    let id = camp.add_machine(at, "minecraft:iron_ore", Face::Up, "minecraft:iron_ingot", Face::Down, None);
+    run(&mut camp, &mut m, 400, |_, _| false);
+    assert!(m.containers[&at].is_empty(), "not authorized yet");
+    camp.machines.iter_mut().find(|x| x.id == id).unwrap().authorized = true;
+    let loaded = run(&mut camp, &mut m, 2000, |_, m| m.containers[&at].get("minecraft:iron_ore") == Some(&10));
+    assert!(loaded, "{:?}", m.containers[&at]);
+    let mach = m.containers.get_mut(&at).unwrap();
+    mach.remove("minecraft:iron_ore");
+    add(mach, "minecraft:iron_ingot", 3);
+    let unloaded = run(&mut camp, &mut m, 2000, |_, m| in_stock(m, "minecraft:iron_ingot") == 3);
+    assert!(unloaded);
+    assert!(camp.colonists[0].xp.0[Work::Operate.index()] >= 2);
+}
+
+#[test]
+fn hiring_needs_a_hut_and_huts_upgrade() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(3, &mut m);
+    let c = camp.colonists[0].id;
+    assert!(camp.hire(c, Work::Farm).is_err(), "no farm hut yet");
+    let bp = blueprint::hut(Work::Farm, 1);
+    let origin = [20, 64, 20];
+    let order = camp.add_order(bp.clone(), origin, 0, None).unwrap();
+    let o = camp.orders.iter().find(|o| o.id == order).unwrap().clone();
+    for (i, p) in bp.parts.iter().enumerate() {
+        m.blocks.insert(o.part_pos(i), BlockView::Block { id: p.block.clone(), mature: false });
+    }
+    camp.plan(&m);
+    assert_eq!(camp.workplaces.len(), 1, "the finished hut became a workplace");
+    let wp = camp.workplaces[0].id;
+    assert_eq!(camp.hire(c, Work::Farm), Ok(wp));
+    assert_eq!(camp.colonists[0].priorities.get(Work::Farm), Some(1));
+    assert_eq!(camp.colonists[0].hired, Some(Work::Farm));
+    // Tier 1 has room for two.
+    assert!(camp.hire(camp.colonists[1].id, Work::Farm).is_ok());
+    assert!(camp.hire(camp.colonists[2].id, Work::Farm).is_err(), "full");
+    let up = camp.upgrade(wp, None, |_, _, _| None).unwrap();
+    assert!(camp.upgrade(wp, None, |_, _, _| None).is_err(), "already upgrading");
+    let o = camp.orders.iter().find(|o| o.id == up).unwrap().clone();
+    // The crew clears the old walls inside the new footprint (the board asks for it).
+    let new: Vec<Pos> = (0..o.blueprint.parts.len()).map(|i| o.part_pos(i)).collect();
+    camp.plan(&m);
+    let clears: Vec<Pos> = camp.rt.board.iter().filter_map(|j| match j.key { JobKey::Clear { pos, .. } => Some(pos), _ => None }).collect();
+    assert!(!clears.is_empty(), "the upgrade clears the old hut first");
+    for p in clears {
+        assert!(!new.contains(&p));
+        m.blocks.insert(p, BlockView::Air);
+    }
+    for (i, p) in o.blueprint.parts.iter().enumerate() {
+        m.blocks.insert(o.part_pos(i), BlockView::Block { id: p.block.clone(), mature: false });
+    }
+    camp.plan(&m);
+    let w = &camp.workplaces[0];
+    assert_eq!((w.tier, w.upgrading), (2, None));
+    assert!(camp.hire(camp.colonists[2].id, Work::Farm).is_ok(), "tier 2 has room for three");
+    assert!(camp.fire(c));
+    assert_eq!(camp.colonists[0].priorities.get(Work::Farm), Some(3));
+}
+
+#[test]
+fn hired_work_comes_first() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    m.blocks.insert([2, 63, 2], BlockView::Block { id: "minecraft:farmland".into(), mature: false });
+    camp.add_zone(ZoneKind::Farm, [2, 63, 2], [2, 63, 2]).unwrap();
+    stock(&mut m, "minecraft:wheat_seeds", 4);
+    stock(&mut m, "minecraft:oak_planks", 4);
+    camp.add_order(Blueprint::named("workshop").unwrap(), [-20, 64, 0], 0, None).unwrap();
+    camp.colonists[0].priorities.set(Work::Build, 2);
+    camp.colonists[0].priorities.set(Work::Farm, 4);
+    camp.colonists[0].hired = Some(Work::Farm);
+    camp.tick(&mut m);
+    assert!(matches!(camp.colonists[0].task.as_ref().map(|t| &t.kind), Some(TaskKind::Job(JobKey::Plant { .. }))));
+}
+
+#[test]
+fn unload_suspends_with_intent_and_load_resumes() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    let c = camp.colonists[0].id;
+    m.blocks.insert([2, 63, 9], BlockView::Block { id: "minecraft:farmland".into(), mature: false });
+    camp.add_zone(ZoneKind::Farm, [2, 63, 9], [2, 63, 9]).unwrap();
+    stock(&mut m, "minecraft:wheat_seeds", 4);
+    camp.tick(&mut m);
+    let key = match camp.colonists[0].task.as_ref().map(|t| t.kind.clone()) {
+        Some(TaskKind::Job(k)) => k,
+        other => panic!("no job: {other:?}"),
+    };
+    let at = m.pos.remove(&c).unwrap();
+    m.time += 1;
+    camp.tick(&mut m);
+    assert_eq!(camp.colonists[0].intent, Some(key.clone()));
+    assert!(camp.rt.claims.is_empty() && camp.rt.reserved.is_empty(), "nothing held while away");
+    assert!(remembers(&camp.colonists[0], |e| *e == EventKind::Suspended));
+    // It survives a save.
+    let back = decode(&encode(&camp)).unwrap();
+    assert_eq!(back.colonists[0].intent, Some(key.clone()));
+    m.pos.insert(c, at);
+    m.time += 1;
+    camp.tick(&mut m);
+    assert!(remembers(&camp.colonists[0], |e| *e == EventKind::Resumed));
+    let resumed = matches!(camp.colonists[0].task.as_ref().map(|t| &t.kind), Some(TaskKind::Job(k)) if *k == key)
+        || camp.colonists[0].order == Some(DirectOrder::Prioritize(key));
+    assert!(resumed);
+}
+
+#[test]
+fn death_leaves_a_memorial_and_mourners() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(2, &mut m);
+    let (a, b) = (camp.colonists[0].id, camp.colonists[1].id);
+    camp.gain(0, Work::Build, 12, 5);
+    camp.died(a, "minecraft:zombie", [1, 64, 1], 100);
+    assert_eq!(camp.colonists.len(), 1);
+    let mem = &camp.memorials[0];
+    assert_eq!((mem.name.as_str(), mem.cause.as_str(), mem.died), ("C0", "minecraft:zombie", 100));
+    assert!(mem.remembered.iter().any(|r| r.contains("Builder level 3")), "{:?}", mem.remembered);
+    let other = &camp.colonists[camp.index(b).unwrap()];
+    assert!(remembers(other, |e| matches!(e, EventKind::SawDeath { name } if name == "C0")));
+}
+
+#[test]
+fn new_colonists_start_in_underwear_only_and_death_leaves_it_on_the_body() {
+    use super::apparel::Layer;
+    let mut m = Mock::default();
+    let mut camp = camp_with(2, &mut m);
+    let (a, b) = (camp.colonists[0].id, camp.colonists[1].id);
+    for c in &camp.colonists {
+        assert_eq!(c.apparel.layers(), vec![Layer::Underwear]);
+        assert!(c.apparel.underwear_only());
+    }
+    // Clothes put on (AP1) come off at death; the underwear stays on the memorial and cannot be removed.
+    camp.colonists[0].apparel.put_on(Layer::Middle);
+    camp.colonists[0].apparel.put_on(Layer::Outer);
+    assert!(!camp.colonists[0].apparel.take_off(Layer::Underwear));
+    camp.died(a, "minecraft:zombie", [1, 64, 1], 100);
+    assert_eq!(camp.memorials[0].apparel.layers(), vec![Layer::Underwear]);
+    // Stripping the living (undress paths, tainted clothes) leaves the underwear.
+    let i = camp.index(b).unwrap();
+    camp.colonists[i].apparel.put_on(Layer::Headgear);
+    camp.colonists[i].apparel.strip();
+    assert!(camp.colonists[i].apparel.wears(Layer::Underwear));
+    assert!(camp.colonists[i].apparel.underwear_only());
+}
+
+#[test]
+fn colonists_and_memorials_saved_before_apparel_load_as_they_looked() {
+    use super::apparel::Layer;
+    let mut m = Mock::default();
+    let camp = camp_with(1, &mut m);
+    let mut v = serde_json::to_value(&camp.colonists[0]).unwrap();
+    // A new colonist saves its underwear-only state and reads it back.
+    let back: Colonist = serde_json::from_value(v.clone()).unwrap();
+    assert!(back.apparel.underwear_only());
+    // An old save has no apparel field: the colonist keeps its job outfit over the underwear.
+    v.as_object_mut().unwrap().remove("apparel");
+    let old: Colonist = serde_json::from_value(v).unwrap();
+    assert_eq!(old.apparel.layers(), vec![Layer::Underwear, Layer::Middle]);
+    // An old memorial is only ever shown in its underwear.
+    let mem: people::Memorial = serde_json::from_str(r#"{"name":"Old","died":1,"at":[0,0,0],"cause":"x","level":1,"profession":null,"remembered":[]}"#).unwrap();
+    assert_eq!(mem.apparel.layers(), vec![Layer::Underwear]);
+}
+
+#[test]
+fn levels_perks_and_speed() {
+    assert_eq!(people::xp_for(1), 0);
+    assert_eq!(people::xp_for(3), 12);
+    assert_eq!(people::level_for(11), 2);
+    assert_eq!(people::level_for(12), 3);
+    assert_eq!(people::level_for(10_000), people::MAX_LEVEL);
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    camp.colonists[0].traits = vec![Trait::Friendly, Trait::BigEater];
+    let slow = camp.colonists[0].speed(Work::Build);
+    camp.gain(0, Work::Build, 12, 1);
+    let c = &camp.colonists[0];
+    assert_eq!(c.skill(Work::Build), 3);
+    assert!(c.has_perk("Steady Hands"));
+    assert_eq!(c.memory.count("level-ups"), 2);
+    assert!(c.speed(Work::Build) > slow, "skill makes work faster");
+    assert!(camp.colonists[0].level() >= 2);
+    // Traits never come in opposed pairs and are fixed by the UUID.
+    for seed in 0..4096u128 {
+        let t = Trait::pick(seed * 7919);
+        assert_eq!(t.len(), 2);
+        assert_ne!(t[0], t[1]);
+        assert!(!(t.contains(&Trait::Brave) && t.contains(&Trait::Timid)));
+        assert_eq!(t, Trait::pick(seed * 7919));
+    }
+}
+
+#[test]
+fn memory_keeps_recent_events_and_counts_the_rest() {
+    let mut mem = people::Memory::default();
+    for t in 0..100 {
+        mem.record(t, EventKind::Built { what: "hut".into() });
+    }
+    assert_eq!(mem.recent.len(), people::MEMORY_CAP);
+    assert_eq!(mem.count("buildings"), 100);
+    assert_eq!(mem.recent.back().unwrap().time, 99);
+}
+
+#[test]
+fn friends_rivals_and_players() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(4, &mut m);
+    let ids: Vec<ColonistId> = camp.colonists.iter().map(|c| c.id).collect();
+    for c in camp.colonists.iter_mut() {
+        c.traits = vec![Trait::Diligent, Trait::Quick];
+    }
+    camp.colonists[2].traits = vec![Trait::Prickly, Trait::Quick];
+    camp.colonists[3].traits = vec![Trait::Prickly, Trait::Diligent];
+    camp.bond(ids[0], ids[1], 30, 1);
+    camp.bond(ids[0], ids[1], 30, 2);
+    assert!(remembers(&camp.colonists[0], |e| matches!(e, EventKind::Friend { name } if name == "C1")));
+    assert!(remembers(&camp.colonists[1], |e| matches!(e, EventKind::Friend { name } if name == "C0")));
+    // Two prickly colonists sharing work fall out.
+    for t in 0..5 {
+        camp.bond(ids[2], ids[3], 10, t);
+    }
+    assert!(camp.colonists[2].bonds.colonist(ids[3].0) <= -40);
+    assert!(remembers(&camp.colonists[3], |e| matches!(e, EventKind::Rival { .. })));
+    // Players: gifts warm, harm cools, and a colonist won't take orders from someone it resents.
+    let (friend, foe) = (11u128, 12u128);
+    camp.gifted(ids[0], friend, "minecraft:bread", 3);
+    assert!(camp.colonists[0].bonds.player(friend) > 0);
+    assert!(camp.obeys(ids[0], foe));
+    for t in 0..3 {
+        camp.attacked(ids[0], "player", Some(foe), t);
+    }
+    assert!(!camp.obeys(ids[0], foe));
+    assert!(camp.obeys(ids[0], friend));
+}
+
+#[test]
+fn working_side_by_side_builds_friendships() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(2, &mut m);
+    for x in 2..8 {
+        m.blocks.insert([x, 63, 2], BlockView::Block { id: "minecraft:farmland".into(), mature: false });
+    }
+    camp.add_zone(ZoneKind::Farm, [2, 63, 2], [7, 63, 2]).unwrap();
+    stock(&mut m, "minecraft:wheat_seeds", 12);
+    run(&mut camp, &mut m, 3000, |_, m| (2..8).all(|x| m.block([x, 64, 2]).id().is_some()));
+    let b = camp.colonists[1].id.0;
+    assert!(camp.colonists[0].bonds.colonist(b) > 0, "{:?}", camp.colonists[0].bonds);
+}
+
+#[test]
+fn combined_haul_carries_several_deliveries_in_one_trip() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    let bp = Blueprint { name: "mix".into(), parts: vec![
+        blueprint::Part { at: [0, 0, 0], block: "minecraft:oak_planks".into(), item: "minecraft:oak_planks".into(), facing: None, props: Vec::new() },
+        blueprint::Part { at: [1, 0, 0], block: "minecraft:cobblestone".into(), item: "minecraft:cobblestone".into(), facing: None, props: Vec::new() },
+        blueprint::Part { at: [2, 0, 0], block: "minecraft:glass".into(), item: "minecraft:glass".into(), facing: None, props: Vec::new() },
+    ], style: None, graves: Vec::new() };
+    stock(&mut m, "minecraft:oak_planks", 1);
+    stock(&mut m, "minecraft:cobblestone", 1);
+    stock(&mut m, "minecraft:glass", 1);
+    m.containers.insert(STAGING, Counts::new());
+    camp.add_order(bp, [0, 64, -10], 0, Some(STAGING)).unwrap();
+    camp.colonists[0].priorities.set(Work::Build, 0);
+    camp.tick(&mut m);
+    let task = camp.colonists[0].task.as_ref().expect("a haul");
+    assert!(matches!(task.kind, TaskKind::Job(JobKey::Deliver { .. })));
+    assert_eq!(task.extra.len(), 2, "all three deliveries in one trip");
+    let delivered = run(&mut camp, &mut m, 500, |_, m| m.containers[&STAGING].values().sum::<u32>() == 3);
+    assert!(delivered);
+}
+
+#[test]
+fn stand_spot_avoids_others_and_stays_in_reach() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(2, &mut m);
+    let target = [0, 64, 0];
+    let planned = [2, 64, 0];
+    assert_eq!(camp.stand_spot(&m, target, planned, 0), planned);
+    camp.colonists[1].task = Some(Task {
+        kind: TaskKind::Order,
+        stages: vec![jobs::Stage::new(planned, jobs::Action::Hold)].into(),
+        reserved: vec![],
+        extra: vec![],
+        best: 0.0,
+        since: 0,
+        worked: 0,
+        last_at: None,
+        rescued: false, bench: None,
+    });
+    let other = camp.stand_spot(&m, target, planned, 0);
+    assert_ne!(other, planned);
+    let (dx, dz) = (other[0] - target[0], other[2] - target[2]);
+    assert!(dx * dx + dz * dz <= 10, "{other:?}");
+    // Not standable (solid): somewhere else.
+    m.blocks.insert(planned, BlockView::Block { id: "minecraft:stone".into(), mature: false });
+    camp.colonists[1].task = None;
+    assert_ne!(camp.stand_spot(&m, target, planned, 0), planned);
+}
+
+#[test]
+fn research_raises_the_cap() {
+    let mut camp = Camp::new(1, "Cap", CENTER);
+    assert_eq!(camp.cap(), MAX_COLONISTS);
+    camp.research.grant("Community");
+    assert_eq!(camp.cap(), 50, "the Outpost node: cap level 2 (MineColonies' 50)");
+    camp.research.grant("Township");
+    assert_eq!(camp.cap(), 100, "the Hamlet node: cap level 3");
+    for k in 0..100 {
+        assert!(camp.recruit(k as u128, "x", 0).is_some());
+    }
+    assert!(camp.recruit(999, "y", 0).is_none());
+}
+
+#[test]
+fn couriers_carry_surplus_to_a_sister_site() {
+    let mut m = Mock::default();
+    let mut home = camp_with(3, &mut m);
+    for c in &mut home.colonists {
+        c.priorities.set(Work::Haul, 1);
+    }
+    let far = [40, 64, 0];
+    m.containers.insert(far, Counts::new());
+    let mut other = Camp::new(7, "Far", [40, 64, 0]);
+    other.add_zone(ZoneKind::Stockpile, far, far).unwrap();
+    other.wants.insert("minecraft:oak_log".into(), 20);
+    home.wants.insert("minecraft:oak_log".into(), 4);
+    stock(&mut m, "minecraft:oak_log", 16);
+    other.plan(&m);
+    assert_eq!(other.rt.needs.get("minecraft:oak_log"), Some(&20));
+    for _ in 0..600 {
+        home.rt.sisters = other.export().into_iter().collect();
+        home.tick(&mut m);
+        m.advance();
+    }
+    assert_eq!(m.containers[&far].get("minecraft:oak_log"), Some(&12), "surplus moved, the home target kept");
+    assert_eq!(in_stock(&m, "minecraft:oak_log"), 4);
+    // More than enough at home, three couriers: exactly the target arrives, nothing extra on the road.
+    stock(&mut m, "minecraft:oak_log", 40);
+    for t in 0..1200 {
+        if t % 200 == 0 {
+            other.plan(&m);
+        }
+        home.rt.sisters = other.export().into_iter().collect();
+        home.tick(&mut m);
+        m.advance();
+    }
+    assert_eq!(m.containers[&far].get("minecraft:oak_log"), Some(&20), "the target, no more");
+    assert_eq!(total(&m, "minecraft:oak_log"), 56, "nothing lost");
+}
+
+#[test]
+fn haulers_collect_loose_items_and_idle_hands_return_tools() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    let c = camp.colonists[0].id;
+    m.loose.push(Loose { handle: 5, item: "minecraft:iron_pickaxe".into(), count: 1, pos: [3.5, 64.0, -4.5] });
+    m.loose.push(Loose { handle: 6, item: "minecraft:bread".into(), count: 3, pos: [-2.5, 64.0, 2.5] });
+    m.equipment.entry(c).or_default().insert(Slot::MainHand, "minecraft:stone_shovel".into());
+    let done = run(&mut camp, &mut m, 2000, |_, m| {
+        in_stock(m, "minecraft:iron_pickaxe") == 1 && in_stock(m, "minecraft:bread") == 3 && in_stock(m, "minecraft:stone_shovel") == 1
+    });
+    assert!(done, "{:?} / {:?}", m.containers[&STOCK], m.equipment(c));
+    assert!(m.loose.is_empty());
+    // A hired miner keeps its pickaxe in hand.
+    camp.colonists[0].hired = Some(Work::Mine);
+    m.equipment.entry(c).or_default().insert(Slot::MainHand, "minecraft:stone_pickaxe".into());
+    run(&mut camp, &mut m, 300, |_, _| false);
+    assert_eq!(m.equipment(c).get(&Slot::MainHand).map(String::as_str), Some("minecraft:stone_pickaxe"));
+}
+
+#[test]
+fn screens_roster_priorities_stock_research() {
+    use super::screens::{self, Click, Live, Screen};
+    let mut m = Mock::default();
+    let mut camp = camp_with(3, &mut m);
+    let live = Live { health: vec![(ColonistId(1), 15.0, 20.0)], stock: [("minecraft:oak_log".to_string(), 80)].into(), ..Default::default() };
+    // The citizens tab: one row per colonist, a press opens their screen.
+    let (view, targets) = super::ui::build::view(&camp, Screen::Citizens, camp.owner, &live, 0).unwrap();
+    let super::ui::view::Body::Citizens(rows) = &view.body else { panic!("the citizens tab") };
+    assert_eq!(rows.len(), 3);
+    let first = camp.colonists[0].id;
+    let press = |row: u16| super::ui::build::resolve(&targets, super::ui::ids::Id::new(super::ui::ids::Act::OpenCitizen, row));
+    assert_eq!(press(0), Some(Click::Open(Screen::Colonist(first))));
+    assert_eq!(press(3), None, "a row the window doesn't have");
+    // A colonist's level shows in the body sheet's title.
+    let lvl = camp.colonists[0].level();
+    use super::ui::paper_tests::{built, en};
+    assert!(en(&built(&camp, Screen::Colonist(first), &live).0.title).ends_with(&format!("level {lvl}")));
+    // The skills tab: a press on a skill steps its priority, left forward and right back.
+    let (_, targets) = built(&camp, Screen::ColonistTab(first, 4), &live);
+    let click = targets.rows.iter().find(|c| **c == Click::Priority { id: first, work: Work::Guard }).cloned().unwrap();
+    assert_eq!(camp.colonists[0].priorities.0[Work::Guard.index()], 0);
+    assert_eq!(screens::apply(&mut camp, Screen::Colonist(first), &click, false), Some(Screen::Colonist(first)));
+    assert_eq!(camp.colonists[0].priorities.0[Work::Guard.index()], 1);
+    screens::apply(&mut camp, Screen::Colonist(first), &click, true);
+    screens::apply(&mut camp, Screen::Colonist(first), &click, true);
+    assert_eq!(camp.colonists[0].priorities.0[Work::Guard.index()], 4);
+    // Stock: the window lists the real count.
+    let (stock, _) = super::ui::build::view(&camp, Screen::Stock, camp.owner, &live, 0).unwrap();
+    let super::ui::view::Body::Stock(stock) = stock.body else { panic!("the stock window") };
+    let super::ui::paper::Row::Goods { value, .. } = &stock.rows[0] else { panic!("an item row") };
+    assert_eq!(super::ui::paper_tests::en(value), "80 in stock");
+    // Research: choosing a topic and pressing Start asks for it to start (the camp's tick answers); close returns None.
+    let targets = |camp: &Camp| super::ui::build::view(camp, Screen::Research, camp.owner, &live, 0).unwrap().1;
+    let press = |camp: &Camp, act| super::ui::build::resolve(&targets(camp), super::ui::ids::Id::new(act, 0)).unwrap();
+    let pick = press(&camp, super::ui::ids::Act::ResearchSelect);
+    screens::apply(&mut camp, Screen::Research, &pick, false);
+    let start = press(&camp, super::ui::ids::Act::ResearchStart);
+    let Click::ResearchStart(t) = start else { panic!("{start:?}") };
+    screens::apply(&mut camp, Screen::Research, &start, false);
+    assert_eq!(camp.research.requests, vec![research_tree::Request::Start(t.to_owned())]);
+    assert_eq!(screens::apply(&mut camp, Screen::Research, &Click::Close, false), None);
+    // A gone colonist has no window.
+    assert!(super::ui::build::view(&camp, Screen::Colonist(ColonistId(999)), camp.owner, &live, 0).is_none());
+}
+
+#[test]
+fn travellers_visit_ask_a_gift_and_join_or_leave() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(2, &mut m);
+    assert!(!camp.visit_due(100), "not before the first interval");
+    assert!(camp.visit_due(VISIT_EVERY));
+    let v = camp.visitor_arrived(0xABCD_1234, "Iris", VISIT_EVERY).clone();
+    assert!(v.level >= 2 && v.level <= 5 && v.count > 0);
+    assert!(!camp.visit_due(VISIT_EVERY * 3), "one at a time");
+    // Nobody welcomes it: it leaves after a day, and the next comes later.
+    assert!(camp.visitor_leaves(VISIT_EVERY + 100).is_none());
+    let left = camp.visitor_leaves(VISIT_EVERY + VISIT_STAY).unwrap();
+    assert_eq!(left.name, "Iris");
+    assert!(!camp.visit_due(VISIT_EVERY + VISIT_STAY + 1));
+    // The next one is welcomed: it joins with its skill, first in its work, remembering how it came.
+    let at = VISIT_EVERY * 2 + VISIT_STAY;
+    let v = camp.visitor_arrived(0x5555, "Jory", at).clone();
+    let id = camp.welcome(at + 10).unwrap();
+    let c = &camp.colonists[camp.index(id).unwrap()];
+    assert_eq!(c.skill(v.skill), v.level);
+    assert_eq!(c.priorities.0[v.skill.index()], 1);
+    assert!(c.memory.recent.iter().any(|e| e.kind == people::EventKind::Welcomed));
+    assert!(camp.visitor.is_none());
+    // A full camp gets no travellers.
+    let mut full = camp_with(MAX_COLONISTS, &mut m);
+    full.last_visit = 0;
+    assert!(!full.visit_due(VISIT_EVERY * 10));
+}
+
+#[test]
+fn hazards_are_never_stood_on_or_dug_into() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    // A stand spot over magma is refused.
+    let target = [0, 64, 0];
+    let planned = [2, 64, 0];
+    m.blocks.insert([2, 63, 0], BlockView::Block { id: "minecraft:magma_block".into(), mature: false });
+    let spot = camp.stand_spot(&m, target, planned, 0);
+    assert_ne!(spot, planned);
+    assert!(!super::hazard(m.block([spot[0], spot[1] - 1, spot[2]]).id().unwrap_or("")));
+    // A mine block next to lava stays: digging it would open the lava onto the miner.
+    camp.add_zone(ZoneKind::Mine, [2, 63, 2], [3, 63, 3]).unwrap();
+    m.blocks.insert([4, 63, 2], BlockView::Block { id: "minecraft:lava".into(), mature: false });
+    camp.plan(&mut m);
+    let digs: Vec<Pos> = camp.rt.board.iter().filter_map(|j| if let JobKey::Dig { pos } = j.key { Some(pos) } else { None }).collect();
+    assert!(!digs.is_empty());
+    assert!(!digs.contains(&[3, 63, 2]), "{digs:?}");
+    assert!(digs.contains(&[2, 63, 2]));
+}
+
+#[test]
+fn mod_buildings_load_only_with_their_mod() {
+    use super::blueprint::hut;
+    // Without mods: vanilla blocks.
+    let plain = hut(Work::Smith, 4).with_mods(|_| false);
+    assert!(plain.parts.iter().any(|p| p.block == "minecraft:blast_furnace"));
+    assert!(plain.parts.iter().any(|p| p.block == "minecraft:chest"));
+    // With Iron Furnaces and Iron Chests: the tier's block, and the station still found.
+    let has = |id: &str| id.starts_with("ironfurnaces:") || id.starts_with("ironchest:");
+    let modded = hut(Work::Smith, 4).with_mods(has);
+    assert!(modded.parts.iter().any(|p| p.block == "ironfurnaces:gold_furnace" && p.item == "ironfurnaces:gold_furnace"));
+    assert!(modded.parts.iter().any(|p| p.block == "ironchest:gold_chest"));
+    assert_eq!(modded.station(), plain.station());
+    assert!(modded.bill().contains_key("ironfurnaces:gold_furnace"));
+    // A tier too low keeps vanilla; other professions' huts aren't touched by the smith's furnace.
+    assert!(hut(Work::Smith, 2).with_mods(has).parts.iter().all(|p| !p.block.starts_with("ironfurnaces:")));
+    assert!(hut(Work::Cook, 5).with_mods(has).parts.iter().all(|p| !p.block.starts_with("ironfurnaces:")));
+    // Orders pick the mods the world has.
+    let mut m = Mock::default();
+    m.installed = vec!["storagedrawers:oak_full_drawers_4".into()];
+    let mut camp = camp_with(1, &mut m);
+    camp.plan(&mut m);
+    let id = camp.add_order(hut(Work::Haul, 2), [20, 64, 20], 0, None).unwrap();
+    let order = camp.orders.iter().find(|o| o.id == id).unwrap();
+    assert!(order.blueprint.parts.iter().any(|p| p.block == "storagedrawers:oak_full_drawers_4"));
+    // The operator's shop takes the best machine installed; the infirmary an altar; smiths a station.
+    let all = |_: &str| true;
+    let only = |m: &'static str| move |id: &str| id.starts_with(m);
+    let station_of = |b: &super::blueprint::Blueprint| b.station().map(|s| b.parts.iter().find(|p| p.at == s).unwrap().block.clone());
+    assert_eq!(station_of(&hut(Work::Operate, 2).with_mods(all)).as_deref(), Some("powah:energy_cell_basic"));
+    assert_eq!(station_of(&hut(Work::Operate, 3).with_mods(only("enderio:"))).as_deref(), Some("enderio:stirling_generator"));
+    assert_eq!(station_of(&hut(Work::Operate, 4).with_mods(only("gregtech:"))).as_deref(), Some("gregtech:steam_alloy_smelter"));
+    assert_eq!(station_of(&hut(Work::Operate, 5).with_mods(only("ae2:"))).as_deref(), Some("ae2:controller"));
+    assert_eq!(station_of(&hut(Work::Operate, 5).with_mods(only("sunnyevolution:"))).as_deref(), Some("sunnyevolution:charging_station"));
+    assert_eq!(station_of(&hut(Work::Doctor, 3).with_mods(only("bloodmagic:"))).as_deref(), Some("bloodmagic:altar"));
+    assert_eq!(station_of(&hut(Work::Doctor, 2).with_mods(all)).as_deref(), Some("minecraft:brewing_stand"));
+    assert!(hut(Work::Smith, 2).with_mods(only("tconstruct:")).parts.iter().any(|p| p.block == "tconstruct:crafting_station"));
+    // A built mod hut keeps its jobs: an iron furnace smelts, an iron chest stores, a station crafts.
+    use super::blueprint::acts_as;
+    assert_eq!(acts_as("ironfurnaces:gold_furnace"), "minecraft:furnace");
+    assert_eq!(acts_as("ironchest:iron_chest"), "minecraft:chest");
+    assert_eq!(acts_as("tconstruct:crafting_station"), "minecraft:crafting_table");
+    assert_eq!(acts_as("minecraft:smoker"), "minecraft:smoker");
+}
+
+#[test]
+fn lines_render_english_and_nest() {
+    let l = crate::line!("x.y", "%s: %s (%s)", "Ada", Reason::WaitingFor("minecraft:wooden_hoe".into()).line(), 3u32);
+    assert_eq!(l.to_english(), "Ada: Waiting for wooden_hoe (3)");
+    assert_eq!(Reason::NoTool("hoe".into()).to_string(), "No Tool (hoe)");
+    assert_eq!(Reason::Refused("gone".into()).line().to_english(), "Refused: gone");
+    assert_eq!(Line::joined(vec![Work::Farm.title_line(), Work::Cook.title_line()], ", ").to_english(), "Farmer, Cook");
+    assert_eq!(people::mood_line(-50).to_english(), people::mood_word(-50));
+}
+
+#[test]
+fn a_busy_colonist_hands_back_a_tool_others_wait_for() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(2, &mut m);
+    let (a, b) = (camp.colonists[0].id, camp.colonists[1].id);
+    // A holds the camp's only axe but only farms; B only fells trees.
+    m.equipment.entry(a).or_default().insert(Slot::MainHand, "minecraft:stone_axe".into());
+    camp.colonists[0].priorities = Priorities([0; super::WORKS]);
+    camp.colonists[0].priorities.0[Work::Farm.index()] = 1;
+    camp.colonists[1].priorities = Priorities([0; super::WORKS]);
+    camp.colonists[1].priorities.0[Work::Lumber.index()] = 1;
+    for x in 2..5 {
+        m.blocks.insert([x, 63, -6], BlockView::Block { id: "minecraft:farmland".into(), mature: false });
+    }
+    camp.add_zone(ZoneKind::Farm, [2, 63, -6], [4, 64, -6]).unwrap();
+    stock(&mut m, "minecraft:wheat_seeds", 64);
+    for y in 64..67 {
+        m.blocks.insert([3, y, 3], BlockView::Block { id: "minecraft:oak_log".into(), mature: false });
+    }
+    camp.add_zone(ZoneKind::Forest, [2, 64, 2], [4, 70, 4]).unwrap();
+    let felled = run(&mut camp, &mut m, 4000, |_, m| m.block([3, 66, 3]) == BlockView::Air);
+    assert!(felled, "B got the axe: {:?} / {:?} / {}", m.equipment(a), m.equipment(b), camp.colonists[1].status.to_english());
+}
+
+#[test]
+fn orders_screen_lists_orders_zones_and_workplaces() {
+    use super::screens::{self, Live};
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    let id = camp.add_order(blueprint::workshop(), [20, 64, 20], 0, None).unwrap();
+    let live = Live { orders: vec![(id, 10, 83)], ..Default::default() };
+    let sheet = |camp: &Camp| {
+        let (v, t) = super::ui::build::view(camp, screens::Screen::Orders, camp.owner, &live, 0).unwrap();
+        let super::ui::view::Body::Zones(p) = v.body else { panic!("the orders and zones window") };
+        (super::ui::paper_tests::texts_of(&p), t)
+    };
+    let (texts, targets) = sheet(&camp);
+    // M1: the order rows moved to the work-order list; the orders window links to it.
+    assert_eq!(targets.rows[0], screens::Click::Open(screens::Screen::WorkOrders(0)));
+    let (list, _) = super::ui::build::view(&camp, screens::Screen::WorkOrders(0), camp.owner, &live, 0).unwrap();
+    let super::ui::view::Body::Orders(list) = list.body else { panic!("the work orders window") };
+    assert_eq!((list.rows[0].placed, list.rows[0].total), (10, 83));
+    assert!(texts.iter().any(|t| t.contains("Stockpile")), "{texts:?}");
+    // A workplace shows its tier (the building's level) and its staff.
+    camp.workplaces.push(super::camp::Workplace { id: 99, work: Work::Smith, tier: 3, origin: [0, 64, 0], rot: 0, station: [0, 65, 0], upgrading: None, style: None, building: String::new() });
+    let (texts, targets) = sheet(&camp);
+    let at = texts.iter().position(|t| t.starts_with("#99")).unwrap();
+    assert!(texts[at + 1].starts_with("Tier 3, "), "{texts:?}");
+    assert!(targets.rows.contains(&screens::Click::Open(screens::Screen::Hut(99))));
+    // Jade's block lines: the station names the hut; an order's block what is being built.
+    let hut = camp.block_lines([0, 65, 0]);
+    assert!(hut[0].to_english().starts_with("Smith hut of "), "{:?}", hut[0].to_english());
+    assert!(hut[0].to_english().ends_with("tier 3"));
+    assert!(hut[1].to_english().starts_with("0 of 4 workers"));
+    let order = camp.orders.iter().find(|o| o.id == id).unwrap();
+    let site = order.part_pos(0);
+    assert_eq!(camp.block_lines(site)[0].to_english(), format!("Being built: workshop (order #{id})"));
+    assert!(camp.block_lines([500, 0, 500]).is_empty());
+}
+
+#[test]
+fn colonists_show_their_trade_and_sex() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    let c = &mut camp.colonists[0];
+    assert_eq!(Camp::trade(c), None, "nothing first yet: a plain citizen");
+    c.priorities.set(Work::Mine, 1);
+    assert_eq!(Camp::trade(c), Some(Work::Mine));
+    c.priorities.set(Work::Farm, 1);
+    assert_eq!(Camp::trade(c), None, "two firsts: no single trade");
+    c.hired = Some(Work::Cook);
+    assert_eq!(Camp::trade(c), Some(Work::Cook), "a hire wins");
+    assert!(people::female("Ada", 1));
+    assert!(!people::female("Bram", 2));
+    assert!(people::female("Stranger", 4) != people::female("Stranger", 5));
+}
+
+#[test]
+fn mod_armour_named_otherwise_is_worn_once_learnt() {
+    assert_eq!(Slot::of_armour("minecraft:iron_helmet"), Some(Slot::Head));
+    assert_eq!(Slot::of_armour("othermod:reactor_plating"), None);
+    Slot::learn_armour("othermod:reactor_plating", Slot::Chest);
+    assert_eq!(Slot::of_armour("othermod:reactor_plating"), Some(Slot::Chest));
+    assert_eq!(Slot::of_armour("othermod:reactor_core"), None);
+}
+
+#[test]
+fn imported_buildings_keep_block_states_turned_with_the_building() {
+    // Two blocks, anchor at (1, 0, 1): oak stairs facing north at (1, 0, 0), a log along x at (1, 1, 1).
+    let palette = r#"[["minecraft:oak_stairs",{"facing":"north","half":"top"},"minecraft:oak_stairs"],["minecraft:oak_log",{"axis":"x"},"minecraft:oak_log"]]"#;
+    let bytes: [u8; 10] = [1, 0, 0, 0, 0, 1, 1, 1, 1, 0];
+    let b64 = {
+        const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        let mut out = String::new();
+        for c in bytes.chunks(3) {
+            let n = (c[0] as u32) << 16 | (*c.get(1).unwrap_or(&0) as u32) << 8 | *c.get(2).unwrap_or(&0) as u32;
+            for i in 0..=c.len() {
+                out.push(T[(n >> (18 - 6 * i)) as usize & 63] as char);
+            }
+        }
+        out
+    };
+    let text = format!(r#"{{"size":[3,2,3],"anchor":[1,0,1],"palette":{palette},"parts":"{b64}"}}"#);
+    let bp = Blueprint::from_import("build_hut_1", "medievaloak", &text).unwrap();
+    assert_eq!(bp.parts.len(), 2);
+    assert_eq!(bp.parts[0].at, [0, 0, -1]); // the hut block (anchor) stands at the origin, on the ground
+    assert_eq!(bp.parts[1].at, [0, 1, 0]);
+    assert_eq!(bp.workplace(), Some((Work::Build, 1)));
+    assert_eq!(bp.style.as_deref(), Some("medievaloak"));
+    let turned = blueprint::rotate_props(&bp.parts[0].props, 1);
+    assert!(turned.contains(&("facing".into(), "east".into())) && turned.contains(&("half".into(), "top".into())));
+    assert_eq!(blueprint::rotate_props(&bp.parts[1].props, 1), vec![("axis".to_owned(), "z".to_owned())]);
+    assert_eq!(blueprint::rotate_props(&[("rotation".into(), "14".into())], 1), vec![("rotation".to_owned(), "2".to_owned())]);
+}
+
+#[test]
+fn imported_buildings_clear_the_ground_they_replace() {
+    use super::blueprint::same_block;
+    assert!(same_block("minecraft:wall_torch", "minecraft:torch") && same_block("minecraft:oak_wall_sign", "minecraft:oak_sign"));
+    assert!(same_block("minecraft:grass_block", "minecraft:dirt") && !same_block("minecraft:grass_block", "minecraft:coarse_dirt"));
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    add(m.containers.get_mut(&STOCK).unwrap(), "minecraft:coarse_dirt", 4);
+    // Grass where the building wants coarse dirt: cleared, then placed.
+    m.blocks.insert([0, 64, 0], BlockView::Block { id: "minecraft:grass_block".into(), mature: false });
+    let bp = Blueprint { name: "path".into(), parts: vec![blueprint::Part {
+        at: [0, 0, 0], block: "minecraft:coarse_dirt".into(), item: "minecraft:coarse_dirt".into(), facing: None, props: Vec::new(),
+    }], style: Some("medievaloak".into()), graves: Vec::new() };
+    camp.add_order(bp, [0, 64, 0], 0, None).unwrap();
+    let done = run(&mut camp, &mut m, 3000, |_, m| m.blocks.get(&[0, 64, 0]) == Some(&BlockView::Block { id: "minecraft:coarse_dirt".into(), mature: false }));
+    assert!(done, "the grass is replaced by the building's coarse dirt");
+}
+
+#[test]
+fn styled_workplaces_upgrade_to_their_styles_next_level() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    camp.workplaces.push(super::camp::Workplace { id: 7, work: Work::Lumber, tier: 1, origin: [0, 64, 0], rot: 1, station: [0, 64, 0], upgrading: None, style: Some("nordic".into()), building: String::new() });
+    let asked = std::cell::RefCell::new(None);
+    let up = camp
+        .upgrade(7, None, |s, w, l| {
+            *asked.borrow_mut() = Some((s.to_owned(), w.to_owned(), l));
+            Some(Blueprint { name: "lumber_hut_2".into(), parts: vec![blueprint::Part { at: [0, 0, 0], block: "minecraft:oak_log".into(), item: "minecraft:oak_log".into(), facing: None, props: Vec::new() }], style: Some(s.to_owned()), graves: Vec::new() })
+        })
+        .unwrap();
+    assert_eq!(*asked.borrow(), Some(("nordic".to_owned(), "lumber".to_owned(), 2)));
+    let o = camp.orders.iter().find(|o| o.id == up).unwrap();
+    assert_eq!((o.blueprint.style.as_deref(), o.rot, o.origin), (Some("nordic"), 1, [0, 64, 0]), "same style, same place and turn");
+    // Without the style's building: Foundry's own hut.
+    camp.workplaces.push(super::camp::Workplace { id: 8, work: Work::Farm, tier: 1, origin: [20, 64, 0], rot: 0, station: [20, 64, 0], upgrading: None, style: Some("nordic".into()), building: String::new() });
+    let up = camp.upgrade(8, None, |_, _, _| None).unwrap();
+    assert!(camp.orders.iter().find(|o| o.id == up).unwrap().blueprint.style.is_none());
+}
+
+#[test]
+fn a_level_one_hut_keeps_its_largest_levels_plot() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    camp.research.grant("Masonry");
+    let levels: Vec<Blueprint> = (1..=blueprint::MAX_TIER).map(|l| blueprint::hut(Work::Farm, l)).collect();
+    let (one, five) = (levels[0].clone(), levels[4].clone());
+    let first = camp.place_order(one.clone(), [0, 64, 0], 0, None, &levels, None).unwrap();
+    let o = camp.orders.iter().find(|o| o.id == first).unwrap();
+    let probe = BuildOrder { blueprint: five.clone(), reserve: None, ..o.clone() };
+    assert_eq!(o.plot(), union(o.bounds(), probe.bounds()), "the plot is level 5's footprint too");
+    assert!(o.plot() != o.bounds() || five.parts.len() == one.parts.len());
+    // A neighbour just past level 1's edge but inside level 5's plot is refused...
+    let (_, max) = o.plot();
+    let (_, max1) = o.bounds();
+    if max[0] > max1[0] {
+        assert!(camp.place_order(one.clone(), [max1[0] + 1, 64, 0], 0, None, &levels, None).is_err(), "inside the upgrade room");
+    }
+    // ...one past the whole plot is fine.
+    let next = camp.place_order(one.clone(), [max[0] + 64, 64, 0], 0, None, &levels, None);
+    assert!(next.is_ok(), "{next:?}");
+    // The hut's own upgrade builds on its plot.
+    camp.workplaces.push(super::camp::Workplace { id: 50, work: Work::Farm, tier: 1, origin: [0, 64, 0], rot: 0, station: [0, 64, 0], upgrading: None, style: None, building: String::new() });
+    assert!(camp.upgrade(50, None, |_, _, _| None).is_ok());
+}
+
+#[test]
+fn finishing_a_hut_order_registers_the_workplace_at_its_tier() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    let hut = blueprint::hut(Work::Farm, 1);
+    let id = camp.place_order(hut, [0, 64, 0], 1, None, &[], None).unwrap();
+    assert!(camp.workplaces.is_empty());
+    assert!(camp.finish_order(id, 100));
+    let wp = camp.workplaces.last().expect("hut registered");
+    assert_eq!((wp.work, wp.tier, wp.origin, wp.rot), (Work::Farm, 1, [0, 64, 0], 1));
+    assert!(camp.orders.iter().find(|o| o.id == id).unwrap().done);
+    // Already finished, or unknown: refused, and no second workplace.
+    assert!(!camp.finish_order(id, 101));
+    assert!(!camp.finish_order(9999, 101));
+    assert_eq!(camp.workplaces.len(), 1);
+}
+
+#[test]
+fn finishing_an_upgrade_order_raises_the_tier() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    camp.research.grant("Masonry");
+    let levels: Vec<Blueprint> = (1..=blueprint::MAX_TIER).map(|l| blueprint::hut(Work::Farm, l)).collect();
+    let first = camp.place_order(levels[0].clone(), [0, 64, 0], 0, None, &levels, None).unwrap();
+    assert!(camp.finish_order(first, 1));
+    let wid = camp.workplaces[0].id;
+    let up = camp.upgrade(wid, None, |_, _, _| None).unwrap();
+    assert!(camp.finish_order(up, 2));
+    assert_eq!(camp.workplaces.len(), 1);
+    assert_eq!(camp.workplaces[0].tier, 2);
+    assert_eq!(camp.workplaces[0].upgrading, None);
+}
+
+#[test]
+fn nearest_open_order_skips_finished_ones() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    let hut = blueprint::hut(Work::Farm, 1);
+    let near = camp.place_order(hut.clone(), [0, 64, 0], 0, None, &[], None).unwrap();
+    let far = camp.place_order(hut, [200, 64, 0], 0, None, &[], None).unwrap();
+    assert_eq!(camp.nearest_open_order([1.0, 64.0, 1.0]), Some(near));
+    assert_eq!(camp.nearest_open_order([190.0, 64.0, 0.0]), Some(far));
+    camp.finish_order(near, 1);
+    assert_eq!(camp.nearest_open_order([1.0, 64.0, 1.0]), Some(far));
+    camp.finish_order(far, 1);
+    assert_eq!(camp.nearest_open_order([1.0, 64.0, 1.0]), None);
+}
+
+#[test]
+fn reference_traits_pick_and_act() {
+    use super::traits::{self, MoodCtx};
+    // Every colonist: 1-3 traits, one degree per spectrum, no conflicting pair.
+    let mut counts = [0; 4];
+    for seed in 0..2000u128 {
+        let t = Trait::pick(seed.wrapping_mul(0x1234_5678_9ABC_DEF1_0FED_CBA9_8765_4321));
+        assert!((1..=3).contains(&t.len()), "{t:?}");
+        counts[t.len()] += 1;
+        for (i, a) in t.iter().enumerate() {
+            assert!(traits::fits(&t[..i], *a), "{t:?}");
+        }
+    }
+    assert!(counts[1] > 100 && counts[2] > 500 && counts[3] > 300, "{counts:?}");
+    // Old saves' names act as the traits that replaced them.
+    assert_eq!(Trait::Diligent.canonical(), Trait::HardWorker);
+    assert!((traits::work_mult(&[Trait::Diligent]) - 1.2).abs() < 1e-6);
+    assert!((traits::work_mult(&[Trait::Industrious, Trait::VeryNeurotic]) - 1.35 * 1.4).abs() < 1e-5);
+    assert_eq!(traits::break_threshold(&[Trait::IronWilled]), -68);
+    assert_eq!(traits::break_threshold(&[Trait::TooSmart, Trait::Volatile]), -23);
+    assert!(traits::destructive(&[Trait::Pyromaniac]) && !traits::destructive(&[Trait::Kind]));
+    assert_eq!(traits::quarrel_mult(&[Trait::Kind, Trait::Abrasive]), 0.0);
+    let memory = super::people::Memory::default();
+    let cx = MoodCtx { night: true, awake: true, open_sky: Some(false), has_bed: false, others_have_beds: true, camp_size: 1, now: 0, memory: &memory };
+    assert_eq!(traits::mood_offset(&[Trait::Sanguine, Trait::NightOwl, Trait::Undergrounder, Trait::Jealous, Trait::Recluse], &cx), 2 * (12 + 8 + 3 - 8 + 12));
+    // A fast learner levels sooner than a slow one from the same work.
+    let mut m = Mock::default();
+    let mut camp = camp_with(2, &mut m);
+    camp.colonists[0].traits = vec![Trait::FastLearner];
+    camp.colonists[1].traits = vec![Trait::SlowLearner];
+    for t in 0..200 {
+        camp.gain(0, Work::Build, 1, t);
+        camp.gain(1, Work::Build, 1, t);
+    }
+    let (fast, slow) = (camp.colonists[0].xp.0[Work::Build.index()], camp.colonists[1].xp.0[Work::Build.index()]);
+    assert!((320..=380).contains(&fast) && (25..=75).contains(&slow), "{fast} {slow}");
+}
+
+
+#[test]
+fn reference_work_types_have_columns_and_jobs() {
+    assert_eq!(Work::ALL.len(), WORKS);
+    for w in Work::ALL {
+        assert_eq!(Work::parse(w.name()), Some(w));
+        assert!(people::perk(w, 9).is_some(), "{w:?} has perks");
+    }
+    // Older saves (12 columns) load with the new columns at their defaults.
+    let old: Priorities = vec![2u8; 12].into();
+    assert_eq!(old.get(Work::Build), Some(2));
+    assert_eq!(old.get(Work::Firefight), Some(1));
+    assert_eq!(old.get(Work::Hunt), None, "hunting is opted into");
+    assert_eq!(old.get(Work::Craft), Some(3));
+    // Firefighting at 1 names no trade.
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    camp.colonists[0].priorities.set(Work::Farm, 1);
+    assert_eq!(Camp::trade(&camp.colonists[0]), Some(Work::Farm));
+}
+
+#[test]
+fn firefighters_put_out_fires_and_cleaners_clear_cobwebs() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(2, &mut m);
+    let fire = [4, 64, 3];
+    let web = [-3, 65, 2];
+    let snow_on_grass = [2, 64, -6];
+    // FIRE-F4: the flame shows a record on the shelf beside it, which is beaten out.
+    m.blocks.insert(fire, BlockView::Block { id: "minecraft:fire".into(), mature: false });
+    m.blocks.insert([4, 64, 4], BlockView::Block { id: "minecraft:bookshelf".into(), mature: false });
+    m.blocks.insert(web, BlockView::Block { id: "minecraft:cobweb".into(), mature: false });
+    m.blocks.insert([2, 63, -6], BlockView::Block { id: "minecraft:grass_block".into(), mature: false });
+    m.blocks.insert(snow_on_grass, BlockView::Block { id: "minecraft:snow".into(), mature: false });
+    let done = run(&mut camp, &mut m, 600, |c, m| c.fires.fires.is_empty() && m.block(fire) == BlockView::Air && m.broken.contains(&web));
+    assert!(done, "broken {:?}: {} / {}", m.broken, camp.colonists[0].status, camp.colonists[1].status);
+    assert!(!m.broken.contains(&snow_on_grass), "snow on grass is weather");
+    assert!(camp.colonists.iter().any(|c| c.xp.0[Work::Firefight.index()] > 0));
+    assert!(camp.colonists.iter().any(|c| c.xp.0[Work::Clean.index()] > 0));
+}
+
+#[test]
+fn hunters_hunt_wild_game_only_when_food_is_low_and_never_in_pastures() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    camp.colonists[0].priorities.set(Work::Hunt, 1);
+    camp.add_zone(ZoneKind::Pasture, [5, 64, -9], [9, 65, -4]).unwrap();
+    m.creatures.push(creature(1, "minecraft:cow", [6.5, 64.0, -6.5], false));
+    m.creatures.push(creature(2, "minecraft:pig", [-8.5, 64.0, 6.5], false));
+    stock(&mut m, "minecraft:bread", 40);
+    run(&mut camp, &mut m, 300, |_, _| false);
+    assert_eq!(m.creatures.len(), 2, "enough food: no hunting");
+    m.containers.get_mut(&STOCK).unwrap().clear();
+    let hunted = run(&mut camp, &mut m, 1500, |c, _| c.colonists[0].xp.0[Work::Hunt.index()] > 0);
+    assert!(hunted, "{}", camp.colonists[0].status);
+    assert!(!m.creatures.iter().any(|c| c.handle == 2), "the pig was hunted");
+    assert!(m.creatures.iter().any(|c| c.handle == 1), "the pasture's cow stays");
+}
+
+#[test]
+fn tailors_sew_clothes_for_the_bare_and_crafters_keep_staples() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(2, &mut m);
+    stock(&mut m, "minecraft:leather", 4);
+    stock(&mut m, "minecraft:oak_log", 20);
+    stock(&mut m, "minecraft:coal", 2);
+    // The camp wants 4 torches: coal is there, sticks come from planks, planks from a log.
+    camp.wants.insert("minecraft:torch".into(), 4);
+    // The boots go on a bare colonist once in stock.
+    let worn = |m: &Mock| m.equipment.values().any(|e| e.get(&Slot::Feet).map(String::as_str) == Some("minecraft:leather_boots"));
+    let done = run(&mut camp, &mut m, 6000, |_, m| worn(m) && total(m, "minecraft:torch") >= 4);
+    let board: Vec<String> = camp.rt.board.iter().map(|j| format!("{:?}", j.key)).collect();
+    assert!(done, "stock {:?}: {} / {}, board {board:?}", m.containers[&STOCK], camp.colonists[0].status, camp.colonists[1].status);
+    run(&mut camp, &mut m, 2000, |_, _| false);
+    assert!(total(&m, "minecraft:oak_log") >= 19, "only the log the torches needed");
+    assert!(total(&m, "minecraft:torch") <= 8, "no torches nobody asked for");
+    assert!(camp.colonists.iter().any(|c| c.xp.0[Work::Tailor.index()] > 0));
+    assert!(camp.colonists.iter().any(|c| c.xp.0[Work::Craft.index()] > 0));
+}
+
+#[test]
+fn artists_set_art_around_the_camp_and_it_lifts_mood() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    for x in -12..=12 {
+        for z in -12..=12 {
+            m.blocks.entry([x, 63, z]).or_insert(BlockView::Block { id: "minecraft:grass_block".into(), mature: false });
+        }
+    }
+    stock(&mut m, "minecraft:brick", 4);
+    let done = run(&mut camp, &mut m, 3000, |_, m| m.blocks.values().any(|b| b.id() == Some("minecraft:decorated_pot")));
+    assert!(done, "{} / {:?}", camp.colonists[0].status, m.containers[&STOCK]);
+    let (at, _) = m.blocks.iter().find(|(_, b)| b.id() == Some("minecraft:decorated_pot")).unwrap();
+    assert!(manhattan(*at, CENTER) >= 3, "out of the way at {at:?}");
+    assert!(camp.colonists[0].xp.0[Work::Art.index()] > 0);
+    run(&mut camp, &mut m, SOCIAL_EVERY * 2 + PLAN_EVERY, |_, _| false);
+    assert_eq!(camp.rt.art.len(), 1);
+}
+
+// ---------------------------------------------------------------- recreation (R1)
+
+use super::recreation::{self as rec, Activity, Breakdown, Venue};
+
+fn block(m: &mut Mock, p: Pos, id: &str) {
+    m.blocks.insert(p, BlockView::Block { id: id.into(), mature: false });
+}
+
+/// Colonist `i` starts playing `activity` at `spot` (venue: the game block).
+fn start_play(camp: &mut Camp, i: usize, activity: Activity, venue: Option<Pos>, spot: Pos) {
+    camp.colonists[i].task = Some(Task::new(
+        TaskKind::Recreate { activity, venue, spot },
+        vec![jobs::Stage::new(spot, jobs::Action::Recreate { activity })],
+        vec![],
+        0,
+    ));
+}
+
+/// Plans with a fresh scan of the recreation grounds (they are rescanned every 400 ticks).
+fn replan(camp: &mut Camp, m: &Mock) {
+    camp.rt.grounds.scanned = None;
+    camp.plan(m);
+}
+
+fn activities(camp: &Camp, i: usize, m: &Mock) -> Vec<Activity> {
+    camp.play_options(i, m).into_iter().map(|o| o.activity).collect()
+}
+
+#[test]
+fn recreation_drains_awake_and_feeds_mood() {
+    // A day awake and not playing costs 45; asleep or playing costs nothing.
+    assert!((rec::decay(100.0, 24000.0, true, false) - 55.0).abs() < 0.01);
+    assert_eq!(rec::decay(80.0, 24000.0, false, false), 80.0);
+    assert_eq!(rec::decay(80.0, 24000.0, true, true), 80.0);
+    assert_eq!(rec::decay(1.0, 24000.0, true, false), 0.0);
+    // -15 at empty, 0 at half, +15 full.
+    assert_eq!(rec::mood_bonus(0.0), -15);
+    assert_eq!(rec::mood_bonus(50.0), 0);
+    assert_eq!(rec::mood_bonus(100.0), 15);
+    // In the camp: the meter drains tick by tick and the social pass puts it into mood.
+    let mut m = Mock::default();
+    let mut camp = camp_with(2, &mut m);
+    camp.colonists[1].recreation.level = 0.0;
+    run(&mut camp, &mut m, 10, |_, _| false);
+    assert!(camp.colonists[0].recreation.level < 100.0);
+    let (happy, glum) = (camp.colonists[0].mood, camp.colonists[1].mood);
+    assert!(happy >= glum + 25, "{happy} vs {glum}");
+}
+
+#[test]
+fn breakdown_follows_traits_and_ends_once_recovered() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    let c = &mut camp.colonists[0];
+    c.traits = vec![Trait::Prickly, Trait::Quick];
+    assert_eq!(rec::breakdown(c), Breakdown::Destructive);
+    c.traits = vec![Trait::Timid, Trait::Quick];
+    assert_eq!(rec::breakdown(c), Breakdown::Refuse);
+    c.traits = vec![Trait::Easygoing, Trait::BigEater];
+    assert_eq!(rec::breakdown(c), Breakdown::Refuse);
+    // It starts at 0 and lasts until the meter is over RECOVERED.
+    assert_eq!(rec::next_breakdown(0.0, None, Breakdown::Refuse), Some(Breakdown::Refuse));
+    assert_eq!(rec::next_breakdown(1.0, None, Breakdown::Refuse), None);
+    assert_eq!(rec::next_breakdown(20.0, Some(Breakdown::Destructive), Breakdown::Refuse), Some(Breakdown::Destructive));
+    assert_eq!(rec::next_breakdown(rec::RECOVERED + 1.0, Some(Breakdown::Refuse), Breakdown::Refuse), None);
+}
+
+#[test]
+fn refusing_colonist_takes_no_work_and_plays_instead() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    camp.colonists[0].traits = vec![Trait::Timid, Trait::Quick];
+    camp.colonists[0].recreation.level = 0.0;
+    add(m.containers.get_mut(&STOCK).unwrap(), "minecraft:oak_planks", 4);
+    camp.tick(&mut m);
+    assert_eq!(camp.colonists[0].recreation.breakdown, Some(Breakdown::Refuse));
+    run(&mut camp, &mut m, 40, |_, _| false);
+    let kind = camp.colonists[0].task.as_ref().map(|t| t.kind.clone());
+    assert!(matches!(kind, Some(TaskKind::Recreate { .. })), "{kind:?} {}", camp.colonists[0].status);
+    // Played back over RECOVERED: the breakdown is over.
+    camp.colonists[0].recreation.level = rec::RECOVERED + 5.0;
+    camp.tick(&mut m);
+    assert_eq!(camp.colonists[0].recreation.breakdown, None);
+}
+
+#[test]
+fn destructive_colonist_throws_or_tramples_but_never_a_building() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    camp.colonists[0].traits = vec![Trait::Prickly, Trait::Quick];
+    camp.colonists[0].recreation.level = 0.0;
+    let id = camp.colonists[0].id;
+    // A flower in reach; a stockpile zone (protected) holds another.
+    block(&mut m, [1, 64, 1], "minecraft:poppy");
+    block(&mut m, [10, 64, 9], "minecraft:poppy");
+    add(m.cargo.entry(id).or_default(), "minecraft:dirt", 3);
+    m.frozen.push(id);
+    camp.tick(&mut m);
+    assert_eq!(camp.colonists[0].recreation.breakdown, Some(Breakdown::Destructive));
+    for k in 1..=3 {
+        m.time = k * rec::MISCHIEF_EVERY;
+        camp.tick(&mut m);
+    }
+    assert!(!m.thrown.is_empty() || m.broken.contains(&[1, 64, 1]), "{:?} {:?}", m.thrown, m.broken);
+    assert!(!m.broken.contains(&[10, 64, 9]));
+    assert!(rec::mild_target("minecraft:red_tulip") && rec::mild_target("minecraft:short_grass"));
+    assert!(!rec::mild_target("foundry_settlements:timber_frame") && !rec::mild_target("minecraft:oak_planks"));
+}
+
+#[test]
+fn swimming_and_reading_need_rest_and_food() {
+    assert!(rec::may_swim(34.0, 30.0, false));
+    assert!(!rec::may_swim(33.0, 30.0, false));
+    assert!(!rec::may_swim(50.0, 29.0, false));
+    assert!(rec::may_swim(0.0, 0.0, true), "indoor water is always allowed");
+    assert!(rec::may_read(34.0, 30.0));
+    assert!(!rec::may_read(33.0, 80.0) && !rec::may_read(80.0, 29.0));
+    // In the camp: tired colonists skip outdoor water but still swim indoors.
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    block(&mut m, [5, 63, 5], "minecraft:water");
+    m.sky = true;
+    replan(&mut camp, &m);
+    assert!(activities(&camp, 0, &m).contains(&Activity::Swim));
+    camp.colonists[0].rest = 20.0;
+    assert!(!activities(&camp, 0, &m).contains(&Activity::Swim));
+    camp.rt.grounds.water = vec![([5, 63, 5], true)];
+    assert!(activities(&camp, 0, &m).contains(&Activity::Swim));
+}
+
+#[test]
+fn reading_follows_the_policy() {
+    let mut p = rec::ReadingPolicy::default();
+    assert!(p.permits("minecraft:written_book"));
+    p.deny("minecraft:written_book");
+    assert!(!p.permits("minecraft:written_book") && p.permits("minecraft:book"));
+    p.allow("minecraft:enchanted_book");
+    assert!(p.permits("minecraft:enchanted_book") && !p.permits("minecraft:book"));
+    p.clear("minecraft:enchanted_book");
+    assert!(p.permits("minecraft:book"));
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    add(m.containers.get_mut(&STOCK).unwrap(), "minecraft:written_book", 1);
+    replan(&mut camp, &m);
+    assert!(activities(&camp, 0, &m).contains(&Activity::Read));
+    camp.colonists[0].recreation.reading.deny("minecraft:written_book");
+    assert!(!activities(&camp, 0, &m).contains(&Activity::Read));
+    camp.colonists[0].recreation.reading.clear("minecraft:written_book");
+    camp.colonists[0].hunger = 10.0;
+    assert!(!activities(&camp, 0, &m).contains(&Activity::Read));
+}
+
+#[test]
+fn snowmen_only_in_snowy_biomes_on_snowy_days() {
+    let cold = rec::Weather { temperature: -0.5, precipitation: true, raining: true };
+    assert!(rec::snowy_day(cold));
+    assert!(!rec::snowy_day(rec::Weather { raining: false, ..cold }));
+    assert!(!rec::snowy_day(rec::Weather { temperature: 0.8, ..cold }), "rain, not snow");
+    assert!(!rec::snowy_day(rec::Weather { precipitation: false, ..cold }), "a dry biome");
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    block(&mut m, [4, 64, 4], "minecraft:snow");
+    replan(&mut camp, &m);
+    assert!(!activities(&camp, 0, &m).contains(&Activity::Snowman));
+    m.weather = cold;
+    assert!(activities(&camp, 0, &m).contains(&Activity::Snowman));
+    // Built from the ground snow: two snow blocks where the layer was.
+    let opt = camp.play_options(0, &m).into_iter().find(|o| o.activity == Activity::Snowman).unwrap();
+    camp.colonists[0].recreation.level = 10.0;
+    let mut task = None;
+    for k in 0..50 {
+        task = camp.plan_recreation(0, &m, k, false);
+        if matches!(task.as_ref().map(|t| &t.kind), Some(TaskKind::Recreate { activity: Activity::Snowman, .. })) {
+            break;
+        }
+    }
+    camp.colonists[0].task = task;
+    assert_eq!(opt.more, vec![[4, 64, 4]]);
+    let built = run(&mut camp, &mut m, 200, |_, m| m.block([4, 65, 4]).id() == Some("minecraft:snow_block"));
+    assert!(built);
+    assert_eq!(m.block([4, 64, 4]).id(), Some("minecraft:snow_block"));
+}
+
+#[test]
+fn chess_and_poker_need_free_chairs() {
+    let t = [0, 64, 0];
+    let chairs = [[1, 64, 0], [1, 64, 1], [0, 64, 2], [1, 65, 0]];
+    // Chess: any adjacent chair, corners too; never another height or further away.
+    assert_eq!(rec::chess_seats(t, &chairs), vec![[1, 64, 0], [1, 64, 1]]);
+    // Poker: only the sides.
+    assert_eq!(rec::poker_seats(t, &chairs), vec![[1, 64, 0]]);
+    assert_eq!(Venue::Chess.capacity(), 2);
+    assert_eq!(Venue::Poker.capacity(), 4);
+    assert_eq!(Venue::Ur.capacity(), 2);
+    let mut m = Mock::default();
+    let mut camp = camp_with(3, &mut m);
+    let table = [5, 64, 5];
+    block(&mut m, table, Venue::Chess.block());
+    replan(&mut camp, &m);
+    assert!(!activities(&camp, 0, &m).contains(&Activity::Chess), "no chair, no chess");
+    block(&mut m, [6, 64, 6], rec::CHAIR);
+    replan(&mut camp, &m);
+    assert!(activities(&camp, 0, &m).contains(&Activity::Chess));
+    // The one chair taken: nobody else sits down.
+    start_play(&mut camp, 1, Activity::Chess, Some(table), [6, 64, 6]);
+    assert!(!activities(&camp, 0, &m).contains(&Activity::Chess));
+    // The game of Ur needs no chair.
+    block(&mut m, [5, 64, 8], Venue::Ur.block());
+    replan(&mut camp, &m);
+    assert!(activities(&camp, 0, &m).contains(&Activity::Ur));
+}
+
+#[test]
+fn billiards_needs_exactly_two() {
+    assert!(!rec::billiards_on(1) && rec::billiards_on(2) && !rec::billiards_on(3));
+    let mut m = Mock::default();
+    let mut camp = camp_with(3, &mut m);
+    let table = [4, 64, 0];
+    block(&mut m, table, Venue::Billiards.block());
+    replan(&mut camp, &m);
+    start_play(&mut camp, 0, Activity::Billiards, Some(table), [5, 64, 0]);
+    camp.colonists[0].recreation.level = 30.0;
+    run(&mut camp, &mut m, 30, |_, _| false);
+    assert_eq!(camp.colonists[0].status.to_english(), "Waiting for a billiards partner");
+    assert!(camp.colonists[0].recreation.level <= 30.0, "no fun alone");
+    // A third can't join a full table: the second spot is the last.
+    start_play(&mut camp, 1, Activity::Billiards, Some(table), [3, 64, 0]);
+    camp.colonists[1].recreation.level = 30.0;
+    run(&mut camp, &mut m, 30, |_, _| false);
+    assert_eq!(camp.colonists[0].status.to_english(), "Playing billiards");
+    assert!(camp.colonists[0].recreation.level > 30.0);
+    assert!(!activities(&camp, 2, &m).contains(&Activity::Billiards));
+}
+
+#[test]
+fn hoopstone_areas_lie_across_the_line_five_out() {
+    let ring = [0, 64, 0];
+    let areas = rec::throw_areas(ring);
+    // North: centre 5 out on -z, long side along x.
+    assert_eq!(areas[0], [[0, 64, -5], [-1, 64, -5], [1, 64, -5]]);
+    // East: 5 out on +x, long side along z.
+    assert_eq!(areas[1], [[5, 64, 0], [5, 64, -1], [5, 64, 1]]);
+    assert_eq!(areas[2], [[0, 64, 5], [-1, 64, 5], [1, 64, 5]]);
+    assert_eq!(areas[3], [[-5, 64, 0], [-5, 64, -1], [-5, 64, 1]]);
+    // Usable only where every cell of an area can be stood in.
+    assert_eq!(rec::usable_areas(ring, |_| true), vec![0, 1, 2, 3]);
+    assert_eq!(rec::usable_areas(ring, |p| p != [1, 64, -5] && p[0] > -5), vec![1, 2]);
+    assert!(rec::usable_areas(ring, |_| false).is_empty());
+    // In the camp: three throwers at most, each on its own area; a walled-in ring is unusable.
+    let mut m = Mock::default();
+    let mut camp = camp_with(4, &mut m);
+    let ring = [8, 64, -8];
+    block(&mut m, ring, Venue::Hoopstone.block());
+    replan(&mut camp, &m);
+    assert!(activities(&camp, 0, &m).contains(&Activity::Hoopstone));
+    let a = rec::throw_areas(ring);
+    start_play(&mut camp, 1, Activity::Hoopstone, Some(ring), a[0][0]);
+    start_play(&mut camp, 2, Activity::Hoopstone, Some(ring), a[1][0]);
+    let spot = camp.play_options(0, &m).into_iter().find(|o| o.activity == Activity::Hoopstone).unwrap().spot;
+    assert!(spot == a[2][0] || spot == a[3][0]);
+    start_play(&mut camp, 3, Activity::Hoopstone, Some(ring), a[2][0]);
+    assert!(!activities(&camp, 0, &m).contains(&Activity::Hoopstone), "three already throw");
+    for area in a {
+        for p in area {
+            block(&mut m, p, "minecraft:stone");
+        }
+    }
+    let mut camp2 = camp_with(1, &mut m);
+    replan(&mut camp2, &m);
+    assert!(!activities(&camp2, 0, &m).contains(&Activity::Hoopstone));
+    assert_eq!(Venue::Horseshoes.capacity(), 3);
+}
+
+#[test]
+fn visitors_sit_facing_the_patient_or_stand_beside_the_bed() {
+    let bed = [0, 64, 0];
+    let any = |_: Pos| true;
+    // A chair two blocks south, facing north (toward the bed): taken.
+    assert_eq!(rec::visit_spot(bed, &[([0, 64, 2], Some([0, -1]))], &[], any), Some([0, 64, 2]));
+    // Facing away, or too far (3 blocks): stand beside the bed instead.
+    assert_eq!(rec::visit_spot(bed, &[([0, 64, 2], Some([0, 1]))], &[], any), Some([0, 64, -1]));
+    assert_eq!(rec::visit_spot(bed, &[([0, 64, 3], Some([0, -1]))], &[], any), Some([0, 64, -1]));
+    // Diagonal within 2.2 (1,2: 2.24 is too far; 1,1: 1.41 fine) facing roughly toward it.
+    assert_eq!(rec::visit_spot(bed, &[([1, 64, 2], Some([0, -1]))], &[], any), Some([0, 64, -1]));
+    assert_eq!(rec::visit_spot(bed, &[([1, 64, 1], Some([-1, 0]))], &[], any), Some([1, 64, 1]));
+    // In the camp: a sick colonist in bed gets visited, and enjoys it at the usual rate.
+    let mut m = Mock::default();
+    let mut camp = camp_with(2, &mut m);
+    block(&mut m, [3, 64, 3], "minecraft:red_bed");
+    block(&mut m, [3, 64, 4], "minecraft:red_bed");
+    replan(&mut camp, &m);
+    m.health.insert(camp.colonists[1].id, (4.0, 20.0));
+    m.night = false;
+    run(&mut camp, &mut m, 400, |c, _| c.colonists[1].asleep);
+    assert!(camp.colonists[1].sick && camp.colonists[1].asleep, "{}", camp.colonists[1].status);
+    // Daylight does not wake the sick.
+    run(&mut camp, &mut m, 20, |_, _| false);
+    assert!(camp.colonists[1].asleep);
+    assert!(activities(&camp, 0, &m).contains(&Activity::VisitSick));
+    let visit = camp.play_options(0, &m).into_iter().find(|o| o.activity == Activity::VisitSick).unwrap();
+    camp.colonists[1].recreation.level = 20.0;
+    start_play(&mut camp, 0, Activity::VisitSick, None, visit.spot);
+    camp.colonists[0].recreation.session = Some(rec::Session {
+        activity: Activity::VisitSick,
+        started: m.time,
+        until: m.time + rec::SESSION,
+        playing_since: None,
+        look: None,
+        patient: Some(camp.colonists[1].id),
+        built: false,
+    });
+    run(&mut camp, &mut m, 100, |_, _| false);
+    assert!(camp.colonists[1].recreation.level > 20.0);
+    assert_eq!(camp.colonists[1].status.to_english(), "Sick in bed");
+    // Bed rest heals slowly; once mostly healed it gets up.
+    let before = m.health[&camp.colonists[1].id].0;
+    run(&mut camp, &mut m, 2 * rec::HEAL_EVERY, |_, _| false);
+    assert!(m.health[&camp.colonists[1].id].0 > before);
+    m.health.insert(camp.colonists[1].id, (20.0, 20.0));
+    run(&mut camp, &mut m, 250, |c, _| !c.colonists[1].sick);
+    assert!(!camp.colonists[1].sick && !camp.colonists[1].asleep);
+}
+
+#[test]
+fn games_train_skills_at_their_rates() {
+    // Shooting trains guard work, intellectual research work.
+    assert_eq!(rec::Skill::Shooting.work(), Work::Guard);
+    assert_eq!(rec::Skill::Intellectual.work(), Work::Research);
+    let rate = |a: Activity| a.training().unwrap().1;
+    assert_eq!(rate(Activity::Poker), 2.0 * rate(Activity::Chess));
+    assert!(rate(Activity::Ur) < rate(Activity::Chess));
+    assert_eq!(Activity::Billiards.training().unwrap().0, rec::Skill::Shooting);
+    assert_eq!(Activity::Hoopstone.training().unwrap().0, rec::Skill::Shooting);
+    assert_eq!(Activity::Horseshoes.training().unwrap().0, rec::Skill::Shooting);
+    assert!(Activity::Walk.training().is_none() && Activity::Read.training().is_none());
+    // Fractions carry over: 400 ticks of chess is one research XP.
+    let mut r = rec::Recreation::default();
+    let mut whole = 0;
+    for _ in 0..400 {
+        whole += r.train(Work::Research, rec::CHESS_RATE);
+    }
+    assert_eq!(whole, 1);
+    // In the camp: a long poker game earns research XP at twice the chess rate.
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    let table = [3, 64, 0];
+    block(&mut m, table, Venue::Poker.block());
+    block(&mut m, [2, 64, 0], rec::CHAIR);
+    replan(&mut camp, &m);
+    camp.colonists[0].recreation.level = 0.0;
+    start_play(&mut camp, 0, Activity::Poker, Some(table), [2, 64, 0]);
+    run(&mut camp, &mut m, 500, |_, _| false);
+    assert!(camp.colonists[0].xp.0[Work::Research.index()] >= 2, "{:?}", camp.colonists[0].xp);
+}
+
+#[test]
+fn skygazing_label_changes_and_needs_open_sky() {
+    let labels: Vec<String> = (0..5).map(|k| rec::skygaze_label(k * 150).to_english()).collect();
+    let mut unique = labels.clone();
+    unique.dedup();
+    assert_eq!(unique.len(), 5, "{labels:?}");
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    replan(&mut camp, &m);
+    assert!(!activities(&camp, 0, &m).contains(&Activity::Skygaze));
+    m.sky = true;
+    assert!(activities(&camp, 0, &m).contains(&Activity::Skygaze));
+    // Walks and meditation are always open.
+    let a = activities(&camp, 0, &m);
+    assert!(a.contains(&Activity::Walk) && a.contains(&Activity::Meditate));
+}
+
+#[test]
+fn recreation_and_reading_policy_survive_a_save() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    camp.colonists[0].recreation.level = 42.0;
+    camp.colonists[0].recreation.reading.deny("minecraft:written_book");
+    camp.colonists[0].recreation.train(Work::Research, 0.5);
+    let back = decode(&encode(&camp)).unwrap();
+    assert_eq!(back.colonists[0].recreation.level, 42.0);
+    assert!(!back.colonists[0].recreation.reading.permits("minecraft:written_book"));
+    assert_eq!(back.colonists[0].recreation.training.get(&Work::Research), Some(&0.5));
+    // Older saves without recreation load full.
+    let old = encode(&camp).replace("\"recreation\"", "\"recreation_old\"");
+    assert_eq!(decode(&old).unwrap().colonists[0].recreation.level, rec::FULL);
+}
+
+#[test]
+fn a_colonist_up_from_a_chair_meditates_and_skygazes_on_free_ground() {
+    // Still in the chair's block (seated colonists are put on the seat): the spot is the ground
+    // beside it, never the chair.
+    let mut m = Mock::default();
+    m.sky = true;
+    let mut camp = camp_with(1, &mut m);
+    let chair = [3, 64, 3];
+    block(&mut m, chair, rec::CHAIR);
+    let id = camp.colonists[0].id;
+    m.pos.insert(id, [3.5, 64.625, 3.5]);
+    for a in [Activity::Meditate, Activity::Skygaze] {
+        let o = camp.play_options(0, &m).into_iter().find(|o| o.activity == a).unwrap();
+        assert_ne!(o.spot, chair, "{a:?}");
+        assert!(rec::standable(&m, o.spot), "{a:?} at {:?}", o.spot);
+        assert!(manhattan(o.spot, chair) <= 2, "{a:?} at {:?}", o.spot);
+    }
+    // On open ground it stays where it is.
+    m.pos.insert(id, [6.5, 64.0, 6.5]);
+    let o = camp.play_options(0, &m).into_iter().find(|o| o.activity == Activity::Meditate).unwrap();
+    assert_eq!(o.spot, [6, 64, 6]);
+}
+
+#[test]
+fn several_play_orders_in_one_tick_all_start() {
+    let mut m = Mock::default();
+    m.sky = true;
+    let mut camp = camp_with(2, &mut m);
+    let (a, b) = (camp.colonists[0].id, camp.colonists[1].id);
+    for c in &mut camp.colonists {
+        c.recreation.level = 5.0;
+    }
+    camp.rt.force_play.push((a, Activity::Meditate));
+    camp.rt.force_play.push((b, Activity::Skygaze));
+    run(&mut camp, &mut m, 1, |_, _| false);
+    let kind = |i: usize| match camp.colonists[i].task.as_ref().map(|t| &t.kind) {
+        Some(TaskKind::Recreate { activity, .. }) => Some(*activity),
+        _ => None,
+    };
+    assert_eq!(kind(0), Some(Activity::Meditate));
+    assert_eq!(kind(1), Some(Activity::Skygaze));
+    assert!(camp.rt.force_play.is_empty());
+}
+
+#[test]
+fn town_halls_found_colonies_and_claims_keep_strangers_out() {
+    use super::claims::{self, Claim, Founding};
+    use super::rules::Rules;
+    let (me, you, guest) = (1u128, 2u128, 3u128);
+    let mut camp = Camp::new(me, "Oakden", [100, 64, 100]);
+    camp.permissions.set_rank(guest, super::permissions::Rank::Officer);
+    let mut list = vec![Claim::of(&camp)];
+    // The colony founded by command takes its town hall inside its land; a second one is refused.
+    assert_eq!(claims::founding(&list, me, [110, 64, 90], &Rules::default()), Ok(Founding::Hall(0)));
+    camp.hall = Some([110, 64, 90]);
+    list = vec![Claim::of(&camp)];
+    assert!(claims::founding(&list, me, [120, 64, 100], &Rules::default()).is_err(), "one town hall per colony");
+    // Strangers can't found inside it or next to it, nor build there; the owner and guests can.
+    assert!(claims::founding(&list, you, [120, 64, 100], &Rules::default()).is_err());
+    assert!(claims::founding(&list, you, [110 + 16 * 8, 64, 90], &Rules::default()).is_err(), "its land would overlap");
+    assert_eq!(claims::founding(&list, you, [110 + 16 * 9, 64, 90], &Rules::default()), Ok(Founding::New));
+    let edge = [110 + 16 * 4, 64, 90];
+    assert!(!claims::may_place(&list, you, edge) && claims::may_place(&list, me, edge) && claims::may_place(&list, guest, edge));
+    assert!(claims::may_place(&list, you, [110 + 16 * 5, 64, 90]), "outside the claim");
+}
+
+#[test]
+fn the_injured_lie_in_hospital_beds_where_doctors_treat_them() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(2, &mut m);
+    let (doc, patient) = (camp.colonists[0].id, camp.colonists[1].id);
+    camp.colonists[1].priorities = Priorities([0; WORKS]);
+    // A finished hospital near the centre, with a bed inside; a plain bed outside.
+    let bp = blueprint::hut(Work::Doctor, 1);
+    camp.research.grant_huts("hospital");
+    let id = camp.add_order(bp.clone(), [4, 64, 4], 0, None).unwrap();
+    let o = camp.orders.iter().find(|o| o.id == id).unwrap().clone();
+    for (i, p) in bp.parts.iter().enumerate() {
+        m.blocks.insert(o.part_pos(i), BlockView::Block { id: p.block.clone(), mature: false });
+    }
+    camp.plan(&m);
+    assert_eq!(camp.workplaces.len(), 1);
+    let (lo, _) = o.bounds();
+    let hb = [lo[0] + 1, lo[1] + 1, lo[2] + 1];
+    block(&mut m, hb, "minecraft:white_bed");
+    block(&mut m, [-6, 64, -6], "minecraft:red_bed");
+    replan(&mut camp, &m);
+    // The mock's hut is not roofed, so the scan finds no room; put in the hospital room it would find.
+    camp.rt.rooms.rooms = vec![rooms::Room {
+        building: id,
+        role: rooms::Role::Hospital,
+        cells: Default::default(),
+        floor: 9,
+        doors: vec![],
+        beds: vec![hb, [hb[0] + 1, hb[1], hb[2]]],
+        cots: vec![],
+        tables: vec![],
+        chairs: vec![],
+        rec: vec![],
+        cooking: vec![],
+        work: vec![],
+        shelves: vec![],
+        filth: 0,
+        stats: Default::default(),
+        t_c: None,
+        thermal: Default::default(),
+        hint: rooms::Hint { hospital: true, prison: false },
+        min: lo,
+        max: o.bounds().1,
+    }];
+    assert_eq!(camp.hospital_beds(), vec![hb]);
+    assert!(camp.has_doctor());
+    // Hurt (60%: above "sick", below "injured"): to the hospital bed, by day too.
+    m.night = false;
+    m.health.insert(patient, (12.0, 20.0));
+    m.health.insert(doc, (20.0, 20.0));
+    let torso = camp.colonists[1].body.find(body::Kind::Torso, body::Side::Center).unwrap();
+    camp.colonists[1].body.hurt(torso, 24.0, body::Damage::Blunt);
+    run(&mut camp, &mut m, 400, |c, _| c.colonists[1].asleep);
+    assert!(camp.colonists[1].sick && camp.colonists[1].asleep, "{}", camp.colonists[1].status);
+    assert_eq!(camp.colonists[1].sickbed, Some(hb));
+    assert_ne!(camp.colonists[1].bed, Some(hb), "a hospital bed is nobody's own");
+    // The doctor treats the patient lying there.
+    stock(&mut m, "minecraft:golden_apple", 1);
+    let treated = run(&mut camp, &mut m, 2000, |c, _| remembers(&c.colonists[1], |e| matches!(e, EventKind::Treated { .. })));
+    assert!(treated, "{}", camp.colonists[0].status);
+}
+
+// ---------------------------------------------------------------- H1 / H1a: huts apart from works
+
+use super::building;
+
+/// A hut of `building` (its blueprint named as the importer's buildings are) built at `origin`.
+fn built_hut(camp: &mut Camp, m: &mut Mock, building: &str, work: Work, origin: Pos) -> u32 {
+    let mut bp = blueprint::hut(work, 1);
+    bp.name = format!("{building}_hut_1");
+    let order = camp.add_order(bp.clone(), origin, 0, None).unwrap();
+    let o = camp.orders.iter().find(|o| o.id == order).unwrap().clone();
+    for (i, p) in bp.parts.iter().enumerate() {
+        m.blocks.insert(o.part_pos(i), BlockView::Block { id: p.block.clone(), mature: false });
+    }
+    camp.plan(m);
+    camp.workplaces.iter().find(|w| w.origin == origin).expect("the finished hut became a workplace").id
+}
+
+#[test]
+fn every_extra_building_is_a_hut_of_its_work_and_knows_its_own_id() {
+    for (id, work, _) in building::EXTRA {
+        let bp = Blueprint { name: format!("{id}_hut_3"), parts: Vec::new(), style: None, graves: Vec::new() };
+        assert_eq!(bp.workplace(), Some((*work, 3)), "{id}");
+        assert_eq!(bp.building_id().as_deref(), Some(*id), "{id}");
+        assert_eq!(Blueprint::named(&format!("{id}_hut_2")).and_then(|b| b.workplace()), Some((*work, 2)), "{id} by command");
+    }
+    // A work's own hut keeps its older id, the warden's its `prison` files.
+    let own = Blueprint { name: "cook_hut_1".into(), parts: Vec::new(), style: None, graves: Vec::new() };
+    assert_eq!(own.building_id().as_deref(), Some("cook"));
+    let prison = Blueprint { name: "warden_hut_2".into(), parts: Vec::new(), style: None, graves: Vec::new() };
+    assert_eq!((prison.workplace(), prison.building_id().as_deref()), (Some((Work::Warden, 2)), Some("prison")));
+    // The tavern and the residence are no workplace but are levels of a building all the same.
+    let tavern = Blueprint { name: "tavern_2".into(), parts: Vec::new(), style: None, graves: Vec::new() };
+    assert_eq!((tavern.workplace(), tavern.building_id().as_deref()), (None, Some("tavern")));
+}
+
+#[test]
+fn huts_of_one_work_share_its_column_and_keep_their_building() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(5, &mut m);
+    let cook = built_hut(&mut camp, &mut m, "cook", Work::Cook, [20, 64, 20]);
+    let baker = built_hut(&mut camp, &mut m, "baker", Work::Cook, [30, 64, 30]);
+    let kitchen = built_hut(&mut camp, &mut m, "kitchen", Work::Cook, [40, 64, 40]);
+    let by = |id: u32| camp.workplaces.iter().find(|w| w.id == id).unwrap();
+    assert_eq!((by(cook).work, by(cook).building_id()), (Work::Cook, "cook"));
+    assert_eq!((by(baker).work, by(baker).building_id()), (Work::Cook, "baker"));
+    assert_eq!((by(kitchen).work, by(kitchen).building_id()), (Work::Cook, "kitchen"));
+    // One column, three huts' worth of room (two each at tier 1): five colonists hired as cooks, in any hut.
+    let ids: Vec<_> = camp.colonists.iter().map(|c| c.id).collect();
+    assert_eq!(camp.hire_at(ids[0], baker), Ok(()));
+    assert_eq!(camp.hire_at(ids[1], baker), Ok(()));
+    assert!(camp.hire_at(ids[2], baker).is_err(), "the bakery is full");
+    assert_eq!(camp.hire(ids[2], Work::Cook), Ok(cook), "the column's next hut with room");
+    assert!(camp.hire_at(ids[3], kitchen).is_ok());
+    assert!(camp.colonists.iter().take(4).all(|c| c.hired == Some(Work::Cook)));
+    assert_eq!(camp.colonists[0].workplace, Some(baker));
+    assert_eq!(camp.colonists[3].workplace, Some(kitchen));
+    // Each hut upgrades as its own building: the closure is asked for `baker`, not `cook`.
+    let asked = std::cell::RefCell::new(Vec::new());
+    camp.workplaces.iter_mut().find(|w| w.id == baker).unwrap().style = Some("medievaloak".into());
+    camp.upgrade(baker, None, |s, b, l| {
+        asked.borrow_mut().push((s.to_owned(), b.to_owned(), l));
+        None
+    })
+    .unwrap();
+    assert_eq!(*asked.borrow(), vec![("medievaloak".to_owned(), "baker".to_owned(), 2)]);
+    // Saves from before the table (no `building`) load as the work's own hut.
+    let old: super::camp::Workplace = serde_json::from_str(r#"{"id":1,"work":"Cook","tier":1,"origin":[0,0,0],"rot":0,"station":[0,0,0]}"#).unwrap();
+    assert_eq!(old.building_id(), "cook");
+}
+
+#[test]
+fn a_baker_hut_staff_cooks_like_any_cook() {
+    // The work, not the building, decides what a hired colonist does: a cook hired at the bakery cooks.
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    let baker = built_hut(&mut camp, &mut m, "baker", Work::Cook, [20, 64, 20]);
+    camp.hire_at(camp.colonists[0].id, baker).unwrap();
+    let smoker = [4, 64, -4];
+    m.blocks.insert(smoker, BlockView::Block { id: "minecraft:smoker".into(), mature: false });
+    m.containers.insert(smoker, Counts::new());
+    stock(&mut m, "minecraft:potato", 4);
+    stock(&mut m, "minecraft:coal", 2);
+    let loaded = run(&mut camp, &mut m, 1500, |_, m| m.containers[&smoker].get("minecraft:potato") == Some(&4));
+    assert!(loaded, "{} / {:?}", camp.colonists[0].status, m.containers[&smoker]);
+    assert!(camp.colonists[0].xp.0[Work::Cook.index()] > 0, "the bakery's staff cooked");
+}
+
+#[test]
+fn the_new_buildings_are_imported_with_hut_blocks_recipes_and_names() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let read = |p: &str| std::fs::read_to_string(root.join(p)).unwrap_or_else(|e| panic!("{p}: {e}"));
+    let styles: serde_json::Value = serde_json::from_str(&read("data/foundry_settlements/foundry_blueprints/styles.json")).unwrap();
+    let have = styles["styles"]["medievaloak"].as_object().unwrap();
+    let en: serde_json::Value = serde_json::from_str(&read("assets/foundry_settlements/lang/en_us.json")).unwrap();
+    let de: serde_json::Value = serde_json::from_str(&read("assets/foundry_settlements/lang/de_de.json")).unwrap();
+    let mut imported = 0;
+    for id in building::extra_ids().chain(["fish", "concretemixer"]) {
+        // The hut block: block data, blockstate, model, item, recipe, loot table and both names.
+        for p in [
+            format!("data/foundry_settlements/sunrise/block/hut_{id}.json"),
+            format!("assets/foundry_settlements/blockstates/hut_{id}.json"),
+            format!("assets/foundry_settlements/models/block/hut_{id}.json"),
+            format!("assets/foundry_settlements/items/hut_{id}.json"),
+            format!("data/foundry_settlements/recipe/hut_{id}.json"),
+            format!("data/foundry_settlements/loot_table/blocks/hut_{id}.json"),
+        ] {
+            assert!(root.join(&p).exists(), "{p}");
+        }
+        let key = format!("block.foundry_settlements.hut_{id}");
+        assert!(en.get(&key).is_some() && de.get(&key).is_some(), "{key}");
+        // Its blueprint in the medieval oak style: every level parses, and the building's own hut block
+        // sits at its anchor (the stable is borrowed from the closest wooden style: H1-stable).
+        let Some(levels) = have.get(id) else {
+            assert_eq!(id, "stable", "{id} has no medievaloak blueprint");
+            continue;
+        };
+        for level in levels.as_array().unwrap() {
+            let level = level.as_u64().unwrap();
+            let text = read(&format!("data/foundry_settlements/foundry_blueprints/medievaloak/{id}{level}.json"));
+            let name = if building::work_of(id).is_some() { format!("{id}_hut_{level}") } else { format!("{id}_{level}") };
+            let bp = Blueprint::from_import(&name, "medievaloak", &text).unwrap_or_else(|e| panic!("{id}{level}: {e}"));
+            assert!(!bp.parts.is_empty(), "{id}{level}");
+            let own = format!("foundry_settlements:hut_{id}");
+            assert!(bp.parts.iter().any(|p| p.block == own), "{id}{level} has its hut block");
+            assert_eq!(bp.workplace().map(|w| w.1), building::work_of(id).map(|_| level as u8), "{id}{level}");
+        }
+        imported += 1;
+    }
+    assert!(imported >= 30, "{imported} buildings imported");
+}
+
+// ---------------------------------------------------------------- garments (AP1-AP3 wired)
+
+mod garment_wiring {
+    use super::super::garments::{self, Garment, GarmentKind, Material, Policy, Quality};
+    use super::super::permissions::Action;
+    use super::super::ui::paper::Row;
+    use super::*;
+
+    fn shirt(q: Quality) -> (String, Garment) {
+        (GarmentKind::Shirt.item_id(Material::Wool), Garment::new(900, GarmentKind::Shirt, Material::Wool, q))
+    }
+
+    /// Puts a garment in the stockpile and in the wardrobe ledger with its rolled quality.
+    fn stock_garment(camp: &mut Camp, m: &mut Mock, g: Garment) {
+        stock(m, &super::super::wardrobe::item_of(&g), 1);
+        camp.next_garment = camp.next_garment.max(g.id);
+        camp.wardrobe.push(g);
+    }
+
+    fn worn(camp: &Camp, i: usize) -> Vec<(GarmentKind, Quality)> {
+        camp.colonists[i].apparel.worn().iter().map(|g| (g.kind, g.quality)).collect()
+    }
+
+    #[test]
+    fn new_colonists_wear_only_underwear_until_clothes_exist() {
+        let mut m = Mock::default();
+        let mut camp = camp_with(2, &mut m);
+        run(&mut camp, &mut m, 600, |_, _| false);
+        for c in &camp.colonists {
+            assert!(c.apparel.underwear_only() && c.apparel.worn().is_empty());
+            assert_eq!(c.outfit.preset, garments::Preset::Anything);
+        }
+        assert!(camp.wardrobe.is_empty());
+    }
+
+    #[test]
+    fn colonists_dress_from_the_stockpile_keeping_the_garments_quality() {
+        let mut m = Mock::default();
+        let mut camp = camp_with(1, &mut m);
+        let (_, g) = shirt(Quality::Excellent);
+        let item = super::super::wardrobe::item_of(&g);
+        stock_garment(&mut camp, &mut m, g);
+        let done = run(&mut camp, &mut m, 600, |c, _| !c.colonists[0].apparel.worn().is_empty());
+        assert!(done, "{}", camp.colonists[0].status);
+        assert_eq!(worn(&camp, 0), vec![(GarmentKind::Shirt, Quality::Excellent)]);
+        assert_eq!(in_stock(&m, &item), 0, "the item left the stockpile");
+        assert!(camp.wardrobe.is_empty(), "no longer stock");
+        assert!(camp.colonists[0].apparel.wears(super::super::apparel::Layer::Middle));
+        assert!(camp.colonists[0].apparel.wears(super::super::apparel::Layer::Underwear));
+        // A better shirt in stock replaces it; the old one goes back to the stockpile.
+        let better = Garment::new(901, GarmentKind::Shirt, Material::Leather, Quality::Masterwork);
+        let better_item = super::super::wardrobe::item_of(&better);
+        stock_garment(&mut camp, &mut m, better);
+        let swapped = run(&mut camp, &mut m, 900, |c, _| c.colonists[0].apparel.worn().iter().any(|g| g.id == 901));
+        assert!(swapped, "{:?}", worn(&camp, 0));
+        run(&mut camp, &mut m, 600, |_, _| false);
+        assert_eq!(in_stock(&m, &item), 1, "the old shirt was put back");
+        assert_eq!(in_stock(&m, &better_item), 0);
+        assert!(camp.colonists[0].apparel.wears(super::super::apparel::Layer::Underwear));
+    }
+
+    #[test]
+    fn an_outfit_policy_decides_what_is_worn() {
+        let mut m = Mock::default();
+        let mut camp = camp_with(1, &mut m);
+        let id = camp.colonists[0].id;
+        assert!(camp.set_outfit(id, "Soldier"));
+        assert!(!camp.set_outfit(id, "nonsense"));
+        // A poor-quality shirt is below a soldier's floor; a duster is on its list.
+        stock_garment(&mut camp, &mut m, Garment::new(910, GarmentKind::Shirt, Material::Cloth, Quality::Awful));
+        stock_garment(&mut camp, &mut m, Garment::new(911, GarmentKind::Duster, Material::Leather, Quality::Normal));
+        run(&mut camp, &mut m, 800, |c, _| !c.colonists[0].apparel.worn().is_empty());
+        run(&mut camp, &mut m, 200, |_, _| false);
+        assert_eq!(worn(&camp, 0), vec![(GarmentKind::Duster, Quality::Normal)]);
+        // Changed to worker: a duster is not work clothes, so it comes off and is stored again.
+        assert!(camp.set_outfit(id, "worker"));
+        let off = run(&mut camp, &mut m, 800, |c, _| c.colonists[0].apparel.worn().iter().all(|g| g.kind != GarmentKind::Duster));
+        assert!(off, "{:?}", worn(&camp, 0));
+        assert!(camp.colonists[0].apparel.wears(super::super::apparel::Layer::Underwear));
+        run(&mut camp, &mut m, 800, |_, _| false);
+        assert_eq!(in_stock(&m, "foundry_settlements:leather_duster"), 1);
+    }
+
+    #[test]
+    fn clothes_wear_out_with_time_and_hits_and_lower_the_mood() {
+        let mut m = Mock::default();
+        let mut camp = camp_with(1, &mut m);
+        let id = camp.colonists[0].id;
+        let g = Garment::new(920, GarmentKind::Jacket, Material::Cloth, Quality::Normal);
+        let max = g.max_hp;
+        camp.colonists[0].apparel.dress(g);
+        // Time: one wear pass after a day's worth of ticks (capped per pass).
+        camp.rt.last_wear = Some(0);
+        camp.wear_garments(2 * SOCIAL_EVERY);
+        let hp = camp.colonists[0].apparel.worn()[0].hp;
+        assert!(hp < max && hp > max - 1.0, "{hp}");
+        // Hits: many of them destroy it, and nothing else is worn after.
+        for k in 0..40 {
+            camp.garments_hit(id, 10.0, k);
+        }
+        assert!(camp.colonists[0].apparel.worn().is_empty());
+        assert!(camp.colonists[0].apparel.wears(super::super::apparel::Layer::Underwear));
+        // A worn-out piece pulls the mood down.
+        let mut tired = Garment::new(921, GarmentKind::Shirt, Material::Cloth, Quality::Normal);
+        tired.hp = 1.0;
+        let before = {
+            camp.social(&m, 1000);
+            camp.colonists[0].mood
+        };
+        camp.colonists[0].apparel.dress(tired);
+        camp.social(&m, 1200);
+        assert_eq!(camp.colonists[0].mood, before + garments::WORN_OUT_MOOD);
+    }
+
+    #[test]
+    fn death_taints_the_clothes_and_the_body_keeps_its_underwear() {
+        let mut m = Mock::default();
+        let mut camp = camp_with(2, &mut m);
+        let (a, b) = (camp.colonists[0].id, camp.colonists[1].id);
+        camp.colonists[0].apparel.dress(Garment::new(930, GarmentKind::Shirt, Material::Wool, Quality::Good));
+        camp.colonists[0].apparel.dress(Garment::new(931, GarmentKind::Trousers, Material::Wool, Quality::Good));
+        let body = camp.died(a, "minecraft:zombie", [1, 64, 1], 50).unwrap();
+        // The clothes stay on the corpse until someone strips it.
+        let dropped = camp.corpses[0].apparel.clone();
+        assert_eq!(dropped.len(), 2);
+        assert!(camp.limbo.is_empty() && m.dropped_gear.is_empty());
+        assert!(dropped.iter().all(|g| g.tainted && g.name().starts_with("tainted ")));
+        assert_eq!(camp.memorials[0].apparel.layers(), vec![super::super::apparel::Layer::Underwear]);
+        assert!(camp.memorials[0].apparel.worn().is_empty());
+        // Stripped, the pieces are in limbo until the haulers bring the items to the stockpile.
+        assert_eq!(camp.strip_body(body, &mut m), Ok(2));
+        assert_eq!(camp.limbo.len(), 2);
+        let item = GarmentKind::Shirt.item_id(Material::Wool);
+        stock(&mut m, &item, 1);
+        camp.rt.stockpiles = vec![STOCK];
+        camp.sync_wardrobe(&m);
+        assert_eq!(camp.limbo.len(), 1, "the shirt left limbo");
+        assert!(camp.wardrobe.iter().any(|g| g.tainted && g.quality == Quality::Good && g.kind == GarmentKind::Shirt));
+        // A soldier never wears it; anyone else does as a last resort and feels it.
+        let i = camp.index(b).unwrap();
+        assert!(camp.set_outfit(b, "soldier"));
+        assert!(camp.plan_outfit(i, &m, 60).is_none());
+        assert!(camp.set_outfit(b, "anything"));
+        let done = run(&mut camp, &mut m, 600, |c, _| !c.colonists[0].apparel.worn().is_empty());
+        assert!(done);
+        assert_eq!(garments::mood_offset(camp.colonists[0].apparel.worn(), 0), garments::TAINTED_MOOD);
+    }
+
+    #[test]
+    fn items_taken_from_the_stockpile_drop_out_of_the_wardrobe() {
+        let mut m = Mock::default();
+        let mut camp = camp_with(1, &mut m);
+        let (item, g) = shirt(Quality::Good);
+        stock_garment(&mut camp, &mut m, g);
+        m.containers.get_mut(&STOCK).unwrap().remove(&item);
+        camp.rt.stockpiles = vec![STOCK];
+        camp.sync_wardrobe(&m);
+        assert!(camp.wardrobe.is_empty());
+        // Items put in by hand get a normal-quality record.
+        stock(&mut m, &item, 2);
+        camp.sync_wardrobe(&m);
+        assert_eq!(camp.wardrobe.len(), 2);
+        assert!(camp.wardrobe.iter().all(|g| g.quality == Quality::Normal && !g.tainted));
+    }
+
+    #[test]
+    fn the_tailor_sews_garments_for_the_bare_and_rolls_their_quality() {
+        let mut m = Mock::default();
+        let mut camp = camp_with(1, &mut m);
+        stock(&mut m, "minecraft:string", 40);
+        stock(&mut m, "minecraft:white_wool", 10);
+        let done = run(&mut camp, &mut m, 6000, |c, _| c.colonists[0].apparel.worn().iter().any(|g| g.kind == GarmentKind::Shirt));
+        assert!(done, "stock {:?}, {}", m.containers[&STOCK], camp.colonists[0].status);
+        let g = camp.colonists[0].apparel.worn().iter().find(|g| g.kind == GarmentKind::Shirt).unwrap();
+        assert!(g.hp > g.max_hp - 1.0 && g.hp > 0.0);
+        assert!(camp.colonists[0].xp.0[Work::Tailor.index()] > 0);
+    }
+
+    #[test]
+    fn garment_state_saves_and_old_saves_load() {
+        let mut m = Mock::default();
+        let mut camp = camp_with(1, &mut m);
+        let mut g = Garment::new(940, GarmentKind::Parka, Material::Leather, Quality::Legendary);
+        g.tainted = true;
+        camp.colonists[0].apparel.dress(g.clone());
+        camp.colonists[0].outfit = Policy::soldier();
+        camp.wardrobe.push(Garment::new(941, GarmentKind::Cap, Material::Cloth, Quality::Poor));
+        camp.limbo.push(g.clone());
+        camp.next_garment = 941;
+        let back: Camp = serde_json::from_str(&serde_json::to_string(&camp).unwrap()).unwrap();
+        assert_eq!(back.colonists[0].apparel.worn(), &[g.clone()]);
+        assert_eq!(back.colonists[0].outfit, Policy::soldier());
+        assert_eq!((back.wardrobe.len(), back.limbo.len(), back.next_garment), (1, 1, 941));
+        // A save from before garments has none of the fields.
+        let mut v = serde_json::to_value(&camp).unwrap();
+        let o = v.as_object_mut().unwrap();
+        o.remove("wardrobe");
+        o.remove("limbo");
+        o.remove("next_garment");
+        let c = o.get_mut("colonists").unwrap().as_array_mut().unwrap();
+        c[0].as_object_mut().unwrap().remove("outfit");
+        c[0]["apparel"].as_object_mut().unwrap().remove("garments");
+        let old: Camp = serde_json::from_value(v).unwrap();
+        assert!(old.wardrobe.is_empty() && old.limbo.is_empty());
+        assert_eq!(old.colonists[0].outfit.preset, garments::Preset::Anything);
+        assert!(old.colonists[0].apparel.worn().is_empty());
+    }
+
+    #[test]
+    fn the_body_sheet_shows_the_outfit_picker_and_a_click_sets_the_policy() {
+        use super::super::screens::{self, Click, Screen};
+        use super::super::ui::paper_tests::{built, texts_of};
+        let mut m = Mock::default();
+        let mut camp = camp_with(1, &mut m);
+        let id = camp.colonists[0].id;
+        camp.colonists[0].apparel.dress(Garment::new(950, GarmentKind::Hat, Material::Wool, Quality::Normal));
+        let (tab, targets) = built(&camp, Screen::ColonistTab(id, 5), &Default::default());
+        let hat = camp.colonists[0].apparel.worn()[0].name();
+        assert!(texts_of(&tab).contains(&hat), "{hat}: {:?}", texts_of(&tab));
+        // The picker has one button per policy; the chosen one is marked and off.
+        for preset in [garments::Preset::Anything, garments::Preset::Worker, garments::Preset::Soldier] {
+            let row = targets.rows.iter().position(|c| *c == Click::Outfit { id, preset }).unwrap_or_else(|| panic!("no button for {preset:?}"));
+            let Row::Button { enabled, marked, .. } = &tab.rows[row] else { panic!("not a button: {:?}", tab.rows[row]) };
+            assert_eq!((*enabled, *marked), (preset != garments::Preset::Anything, preset == garments::Preset::Anything), "{preset:?}");
+        }
+        assert_eq!(screens::click_needs(&Click::Outfit { id, preset: garments::Preset::Worker }), Some(Action::ManageHuts));
+        for preset in [garments::Preset::Soldier, garments::Preset::Worker, garments::Preset::Anything] {
+            screens::apply(&mut camp, Screen::ColonistTab(id, 5), &Click::Outfit { id, preset }, false);
+            assert_eq!(camp.colonists[0].outfit.preset, preset);
+        }
+    }
+
+    /// A tailor's hut at level 1, with the stockpile of `camp_with`.
+    fn tailor_hut(camp: &mut Camp) -> u32 {
+        for n in super::super::research_tree::tree().unlockers("tailor") {
+            camp.research.grant(n.id.as_str());
+        }
+        let order = camp.place_order(super::super::blueprint::hut(Work::Tailor, 1), [20, 64, 20], 0, None, &[], None).unwrap();
+        camp.finish_order(order, 1);
+        camp.workplaces.iter().find(|w| w.work == Work::Tailor).unwrap().id
+    }
+
+    #[test]
+    fn a_tailor_fills_a_sewing_order_from_stock_and_stores_the_garments() {
+        let mut m = Mock::default();
+        let mut camp = camp_with(1, &mut m);
+        // The unasked sewing never makes parkas: these two are the order's.
+        assert_eq!(camp.order_garment(GarmentKind::Parka, Material::Leather, 2), 2);
+        let item = GarmentKind::Parka.item_id(Material::Leather);
+        let need = garments::tailor_recipes().iter().find(|r| r.output == item).unwrap().inputs[0].1;
+        stock(&mut m, "minecraft:leather", 2 * need);
+        // A worker may not wear parkas, so what is sewn stays in the stockpile.
+        let id = camp.colonists[0].id;
+        assert!(camp.set_outfit(id, "worker"));
+        let done = run(&mut camp, &mut m, 6000, |c, m| c.sewing.orders.is_empty() && in_stock(m, &GarmentKind::Parka.item_id(Material::Leather)) == 2);
+        assert!(done, "left {:?}, stock {:?}, {}", camp.sewing, m.containers[&STOCK], camp.colonists[0].status);
+        assert_eq!(in_stock(&m, "minecraft:leather"), 0, "the materials were used");
+        assert!(camp.colonists[0].xp.0[Work::Tailor.index()] > 0);
+        camp.sync_wardrobe(&m);
+        assert_eq!(camp.wardrobe.iter().filter(|g| g.kind == GarmentKind::Parka).count(), 2, "each piece has its quality record");
+        assert!(camp.colonists[0].apparel.worn().iter().all(|g| g.kind != GarmentKind::Parka));
+    }
+
+    #[test]
+    fn an_order_without_materials_keeps_them_back_from_the_unasked_sewing() {
+        let mut m = Mock::default();
+        let mut camp = camp_with(1, &mut m);
+        let item = GarmentKind::Parka.item_id(Material::Leather);
+        let need = garments::tailor_recipes().iter().find(|r| r.output == item).unwrap().inputs[0].1;
+        camp.order_garment(GarmentKind::Parka, Material::Leather, 1);
+        stock(&mut m, "minecraft:leather", need - 1);
+        run(&mut camp, &mut m, 3000, |_, _| false);
+        assert_eq!(in_stock(&m, "minecraft:leather"), need - 1, "{}", camp.colonists[0].status);
+        assert_eq!(camp.sewing.ordered(&item), 1);
+        // The last piece of leather arrives: the order is sewn.
+        stock(&mut m, "minecraft:leather", 1);
+        let done = run(&mut camp, &mut m, 3000, |c, _| c.sewing.orders.is_empty());
+        assert!(done, "stock {:?}, {}", m.containers[&STOCK], camp.colonists[0].status);
+    }
+
+    #[test]
+    fn sewing_orders_save_and_old_saves_have_none() {
+        let mut camp = Camp::new(7, "Test", [0, 64, 0]);
+        camp.order_garment(GarmentKind::Cap, Material::Wool, 3);
+        let back: Camp = serde_json::from_str(&serde_json::to_string(&camp).unwrap()).unwrap();
+        assert_eq!(back.sewing, camp.sewing);
+        let mut v = serde_json::to_value(&camp).unwrap();
+        v.as_object_mut().unwrap().remove("sewing");
+        let old: Camp = serde_json::from_value(v).unwrap();
+        assert!(old.sewing.orders.is_empty());
+        // The count stops at the cap, and withdrawing the last piece drops the order.
+        assert_eq!(camp.order_garment(GarmentKind::Cap, Material::Wool, 99), super::super::tailoring::MAX_PER_ORDER);
+        assert_eq!(camp.cancel_garment(GarmentKind::Cap, Material::Wool, u32::MAX), 0);
+        assert!(camp.sewing.orders.is_empty());
+    }
+
+    #[test]
+    fn the_tailor_hut_window_orders_and_withdraws_garments() {
+        use super::super::screens::{self, Click, Screen};
+        use super::super::ui::paper_tests::{built, texts_of};
+        let mut m = Mock::default();
+        let mut camp = camp_with(1, &mut m);
+        let wp = tailor_hut(&mut camp);
+        let click = Click::Sew { kind: GarmentKind::Shirt, material: Material::Wool };
+        let (tab, targets) = built(&camp, Screen::HutTab(wp, 4), &Default::default());
+        assert_eq!(targets.rows.iter().filter(|c| matches!(c, Click::Sew { .. })).count(), 24, "every recipe");
+        let row = targets.rows.iter().position(|c| *c == click).expect("a wool shirt button");
+        assert!(matches!(tab.rows[row], Row::Button { enabled: true, marked: false, .. }));
+        assert_eq!(screens::click_needs(&click), Some(Action::ManageHuts));
+        screens::apply(&mut camp, Screen::HutTab(wp, 4), &click, false);
+        screens::apply(&mut camp, Screen::HutTab(wp, 4), &click, false);
+        assert_eq!(camp.sewing.ordered("foundry_settlements:wool_shirt"), 2);
+        let (tab, _) = built(&camp, Screen::HutTab(wp, 4), &Default::default());
+        assert!(texts_of(&tab).iter().any(|t| t.contains("Wool Shirt x2")), "{:?}", texts_of(&tab));
+        screens::apply(&mut camp, Screen::HutTab(wp, 4), &click, true);
+        assert_eq!(camp.sewing.ordered("foundry_settlements:wool_shirt"), 1);
+        // Another hut's window has no sewing rows.
+        let order = camp.place_order(super::super::blueprint::hut(Work::Farm, 1), [40, 64, 40], 0, None, &[], None).unwrap();
+        camp.finish_order(order, 1);
+        let farm = camp.workplaces.iter().find(|w| w.work == Work::Farm).unwrap().id;
+        let (_, targets) = built(&camp, Screen::HutTab(farm, 4), &Default::default());
+        assert!(!targets.rows.iter().any(|c| matches!(c, Click::Sew { .. })));
+    }
+}
+
+// ---------------------------------------------------------------- sculptures (RM5)
+
+#[path = "sculpture_tests.rs"]
+mod sculpture_tests;
+mod mind_tests;
+mod body_wiring_tests;
+mod medical_tests;
+mod cold_camp_tests;
+mod body_look_camp_tests;
+
+mod room_mood_tests;
+mod player_recipe_tests;
+mod decor_tests;
+mod downed_fate_tests;
+mod downed_camp_tests;
+mod crawl_tests;
+mod bed_feeding_tests;
+
+mod fishing_tests;
+mod h1_stable;
+#[path = "construction_tests.rs"]
+mod construction_tests;
+#[path = "work_orders_ui_tests.rs"]
+mod work_orders_ui_tests;
+#[path = "hut_ui_tests.rs"]
+mod hut_ui_tests;
+mod h1_styles;
+mod raid_ai_tests;
+mod thoughts_tests;
+mod death_thought_tests;
+mod heating_camp_tests;
+mod icebox_camp_tests;
+#[path = "tests/room_scan_tests.rs"]
+mod room_scan_tests;
+mod builder_stall_tests;
+mod cleaning_tests;
+mod rot_camp_tests;
+mod spill_tests;
+mod filth_tests;
+mod filth_sources_tests;
+mod filth_effects_tests;
+mod fire_fighting_tests;
+mod overview_tests;
+mod quality_stack_tests;
+mod research_tests;
+mod surgery_tests;
+mod part_items_tests;
+mod operations_tests;
+mod corpse_tests;
+#[path = "tests/triage6_tests.rs"]
+mod triage6_tests;
+mod triage7_tests;
+mod part_spoil_camp_tests;
+mod bench_tests;
+mod relic_tests;
+mod bleeding_tests;
+mod raids_tests;
+mod defence_tests;
+mod damage_repair_tests;
+mod raid_fate_tests;
+mod kidnap_tests;
+// RAIDS-R4B
+mod raid_fire_units_tests;

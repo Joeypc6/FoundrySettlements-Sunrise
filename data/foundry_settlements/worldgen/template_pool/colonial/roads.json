@@ -1,0 +1,92 @@
+{
+  "fallback": "foundry_settlements:colonial/buildings",
+  "elements": [
+    {
+      "weight": 5,
+      "element": {
+        "location": "foundry_settlements:colonial/junctiona1",
+        "processors": "foundry_settlements:colonial/street",
+        "projection": "terrain_matching",
+        "element_type": "minecraft:legacy_single_pool_element"
+      }
+    },
+    {
+      "weight": 6,
+      "element": {
+        "location": "foundry_settlements:colonial/junctionb1",
+        "processors": "foundry_settlements:colonial/street",
+        "projection": "terrain_matching",
+        "element_type": "minecraft:legacy_single_pool_element"
+      }
+    },
+    {
+      "weight": 4,
+      "element": {
+        "location": "foundry_settlements:colonial/junctionc1",
+        "processors": "foundry_settlements:colonial/street",
+        "projection": "terrain_matching",
+        "element_type": "minecraft:legacy_single_pool_element"
+      }
+    },
+    {
+      "weight": 6,
+      "element": {
+        "location": "foundry_settlements:colonial/straighta1",
+        "processors": "foundry_settlements:colonial/street",
+        "projection": "terrain_matching",
+        "element_type": "minecraft:legacy_single_pool_element"
+      }
+    },
+    {
+      "weight": 6,
+      "element": {
+        "location": "foundry_settlements:colonial/straightb1",
+        "processors": "foundry_settlements:colonial/street",
+        "projection": "terrain_matching",
+        "element_type": "minecraft:legacy_single_pool_element"
+      }
+    },
+    {
+      "weight": 6,
+      "element": {
+        "location": "foundry_settlements:colonial/straightc1",
+        "processors": "foundry_settlements:colonial/street",
+        "projection": "terrain_matching",
+        "element_type": "minecraft:legacy_single_pool_element"
+      }
+    },
+    {
+      "weight": 1,
+      "element": {
+        "location": "foundry_settlements:colonial/fountain",
+        "processors": "foundry_settlements:colonial/decoration",
+        "projection": "terrain_matching",
+        "element_type": "minecraft:legacy_single_pool_element"
+      }
+    },
+    {
+      "weight": 1,
+      "element": {
+        "location": "foundry_settlements:colonial/park",
+        "processors": "foundry_settlements:colonial/decoration",
+        "projection": "terrain_matching",
+        "element_type": "minecraft:legacy_single_pool_element"
+      }
+    },
+    {
+      "weight": 1,
+      "element": {
+        "location": "foundry_settlements:colonial/parkway",
+        "processors": "foundry_settlements:colonial/decoration",
+        "projection": "terrain_matching",
+        "element_type": "minecraft:legacy_single_pool_element"
+      }
+    },
+    {
+      "weight": 3,
+      "element": {
+        "element_type": "minecraft:empty_pool_element"
+      }
+    }
+  ]
+}

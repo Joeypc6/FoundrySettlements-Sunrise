@@ -1,0 +1,235 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {
+    "plinth": "foundry_settlements:block/sculpture_plinth",
+    "figure": "foundry_settlements:block/sculpture_figure",
+    "dark": "foundry_settlements:block/sculpture_dark",
+    "particle": "foundry_settlements:block/sculpture_plinth"
+  },
+  "elements": [
+    {
+      "from": [
+        3,
+        0,
+        3
+      ],
+      "to": [
+        13,
+        3,
+        13
+      ],
+      "faces": {
+        "north": {
+          "texture": "#plinth"
+        },
+        "south": {
+          "texture": "#plinth"
+        },
+        "east": {
+          "texture": "#plinth"
+        },
+        "west": {
+          "texture": "#plinth"
+        },
+        "down": {
+          "texture": "#plinth"
+        },
+        "up": {
+          "texture": "#plinth"
+        }
+      }
+    },
+    {
+      "from": [
+        4,
+        3,
+        4
+      ],
+      "to": [
+        12,
+        5,
+        12
+      ],
+      "faces": {
+        "north": {
+          "texture": "#plinth"
+        },
+        "south": {
+          "texture": "#plinth"
+        },
+        "east": {
+          "texture": "#plinth"
+        },
+        "west": {
+          "texture": "#plinth"
+        },
+        "down": {
+          "texture": "#plinth"
+        },
+        "up": {
+          "texture": "#plinth"
+        }
+      }
+    },
+    {
+      "from": [
+        6,
+        5,
+        6
+      ],
+      "to": [
+        10,
+        14,
+        10
+      ],
+      "faces": {
+        "north": {
+          "texture": "#figure"
+        },
+        "south": {
+          "texture": "#figure"
+        },
+        "east": {
+          "texture": "#figure"
+        },
+        "west": {
+          "texture": "#figure"
+        },
+        "down": {
+          "texture": "#figure"
+        },
+        "up": {
+          "texture": "#figure"
+        }
+      }
+    },
+    {
+      "from": [
+        6.5,
+        14,
+        6.5
+      ],
+      "to": [
+        9.5,
+        18,
+        9.5
+      ],
+      "faces": {
+        "north": {
+          "texture": "#figure"
+        },
+        "south": {
+          "texture": "#figure"
+        },
+        "east": {
+          "texture": "#figure"
+        },
+        "west": {
+          "texture": "#figure"
+        },
+        "down": {
+          "texture": "#figure"
+        },
+        "up": {
+          "texture": "#figure"
+        }
+      }
+    },
+    {
+      "from": [
+        2.5,
+        10,
+        7
+      ],
+      "to": [
+        6,
+        12,
+        9
+      ],
+      "faces": {
+        "north": {
+          "texture": "#figure"
+        },
+        "south": {
+          "texture": "#figure"
+        },
+        "east": {
+          "texture": "#figure"
+        },
+        "west": {
+          "texture": "#figure"
+        },
+        "down": {
+          "texture": "#figure"
+        },
+        "up": {
+          "texture": "#figure"
+        }
+      }
+    },
+    {
+      "from": [
+        10,
+        10,
+        7
+      ],
+      "to": [
+        13.5,
+        12,
+        9
+      ],
+      "faces": {
+        "north": {
+          "texture": "#figure"
+        },
+        "south": {
+          "texture": "#figure"
+        },
+        "east": {
+          "texture": "#figure"
+        },
+        "west": {
+          "texture": "#figure"
+        },
+        "down": {
+          "texture": "#figure"
+        },
+        "up": {
+          "texture": "#figure"
+        }
+      }
+    },
+    {
+      "from": [
+        7,
+        18,
+        7
+      ],
+      "to": [
+        9,
+        20,
+        9
+      ],
+      "faces": {
+        "north": {
+          "texture": "#dark"
+        },
+        "south": {
+          "texture": "#dark"
+        },
+        "east": {
+          "texture": "#dark"
+        },
+        "west": {
+          "texture": "#dark"
+        },
+        "down": {
+          "texture": "#dark"
+        },
+        "up": {
+          "texture": "#dark"
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,41 @@
+{
+  "fallback": "foundry_settlements:warpednetherlands/buildings",
+  "elements": [
+    {
+      "weight": 5,
+      "element": {
+        "location": "foundry_settlements:warpednetherlands/intersection",
+        "processors": "foundry_settlements:warpednetherlands/street",
+        "projection": "rigid",
+        "element_type": "minecraft:legacy_single_pool_element"
+      }
+    },
+    {
+      "weight": 6,
+      "element": {
+        "location": "foundry_settlements:warpednetherlands/straight_both",
+        "processors": "foundry_settlements:warpednetherlands/street",
+        "projection": "rigid",
+        "element_type": "minecraft:legacy_single_pool_element"
+      }
+    },
+    {
+      "weight": 6,
+      "element": {
+        "location": "foundry_settlements:warpednetherlands/straight_right",
+        "processors": "foundry_settlements:warpednetherlands/street",
+        "projection": "rigid",
+        "element_type": "minecraft:legacy_single_pool_element"
+      }
+    },
+    {
+      "weight": 6,
+      "element": {
+        "location": "foundry_settlements:warpednetherlands/straight_left",
+        "processors": "foundry_settlements:warpednetherlands/street",
+        "projection": "rigid",
+        "element_type": "minecraft:legacy_single_pool_element"
+      }
+    }
+  ]
+}

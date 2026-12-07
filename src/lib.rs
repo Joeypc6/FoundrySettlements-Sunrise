@@ -1,0 +1,505 @@
+//! Foundry Settlements: an original colony simulator for Sunrise.
+//!
+//! - `core`: the simulation (camp, colonists, zones, blueprints, jobs, reservations, dispatch), plain
+//!   Rust with unit tests; it never names an engine type.
+//! - `engine`: the Sunrise adapter, the only module that calls `mod_api`.
+//!
+//! The colonists' citizen models and textures are MineColonies' (ldtteam, GPL-3.0; see NOTICE and
+//! `engine/citizens.rs`).
+
+pub mod api;
+pub mod core;
+mod engine;
+
+use mod_api::*;
+
+#[derive(Default)]
+struct Mod;
+
+#[mod_api::sunrise_mod]
+impl Hooks for Mod {
+    fn register(&self, r: &mut dyn Registrar, _cx: &RegistrationContext) {
+        engine::register(r);
+    }
+
+    // ---- ANIMALS: each only fans out into `engine::animals`.
+
+    fn entity_tick_post(&self, mut host: HostSide<'_>, event: &mut EntityTickPostEvent<'_>) {
+        engine::animals::entity_tick(&mut host, event);
+    }
+
+    fn living_heal(&self, _context: &dyn LoopContext, event: &mut LivingHealEvent<'_>) -> Flow {
+        engine::animals::living_heal(event)
+    }
+
+    fn living_change_target(&self, host: &dyn Host, event: &mut LivingChangeTargetEvent<'_>) -> Flow {
+        engine::animals::change_target(host, event)
+    }
+
+    fn baby_entity_spawn(&self, host: &mut dyn ServerHost, event: &mut BabyEntitySpawnEvent<'_>) -> Flow {
+        engine::animals::tame::baby(host, event)
+    }
+
+    fn entity_tame(&self, host: &mut dyn ServerHost, event: &mut EntityTameEvent<'_>) {
+        engine::animals::tame::vanilla_tamed(host, event);
+    }
+
+    fn mob_despawn(&self, host: &dyn Host, event: &mut MobDespawnEvent<'_>) {
+        engine::animals::tame::despawn(host, event);
+    }
+
+    fn mob_spawn_placement_check(&self, host: &dyn Host, event: &mut MobSpawnPlacementCheckEvent<'_>) {
+        engine::animals::mobrules::placement(host, event);
+    }
+
+    fn potential_spawns(&self, host: &dyn Host, event: &mut PotentialSpawnsEvent<'_>) -> Flow {
+        engine::animals::mobrules::potential(host, event)
+    }
+
+    fn entity_mob_griefing(&self, host: &dyn Host, event: &mut EntityMobGriefingEvent) {
+        engine::animals::creeper::griefing(host, event);
+    }
+
+    fn explosion_start(&self, host: &mut dyn ServerHost, event: &mut ExplosionStartEvent<'_>) -> Flow {
+        engine::animals::creeper::explosion_start(host, event)
+    }
+
+    fn explosion_detonate(&self, host: &mut dyn ServerHost, event: &mut ExplosionDetonateEvent<'_>) {
+        engine::animals::explosion_detonate(host, event);
+        // FILTH-FL2: queued only; the tick lays the rubble once the blocks are gone.
+        engine::filth::explosion(event.dimension, event.blocks);
+    }
+
+    fn modify_default_components(&self, _context: &dyn DataLoadContext, event: &mut ModifyDefaultComponentsEvent<'_>) {
+        engine::animals::volatile_oil::default_components(event);
+    }
+
+    fn living_model_posed(&self, _context: &dyn LoopContext, event: &mut LivingModelPosedEvent<'_>) {
+        engine::animals::lying_client::posed(event);
+    }
+
+    /// `foundry_settlements:quality` on garment stacks (AP-quality-stack).
+    fn component_types(&self, _cx: &RegistrationContext, event: &mut ComponentTypesEvent<'_>) {
+        engine::stack_quality::component_types(event);
+        engine::part_item::component_types(event);
+        engine::resync::component_types(event);
+    }
+
+    /// The part icons' gore/clean switch: `foundry_settlements:gore` for `minecraft:range_dispatch`.
+    fn register_range_select_item_model_property(&self, _cx: &RegistrationContext, event: &mut RegisterRangeSelectItemModelPropertyEvent<'_>) {
+        engine::gore::register_property(event);
+    }
+
+    /// The blood decal's and the placed body parts' gore/clean switch: the blockstate `sunrise:select`s read
+    /// `foundry_settlements:gore`, each player's own option (client).
+    fn register_block_state_models(&self, _cx: &RegistrationContext, event: &mut RegisterBlockStateModelsEvent<'_>) {
+        engine::gore::register_block_property(event);
+    }
+
+    /// The ice box (a data block on the barrel template) is a valid block of the barrel's entity type: it gets the
+    /// barrel's inventory.
+    fn block_entity_type_add_blocks(&self, _cx: &RegistrationContext, event: &mut BlockEntityTypeAddBlocksEvent<'_>) {
+        engine::freezer::add_blocks(event);
+    }
+
+    /// Prosthetics, bionics and relic parts say what they do (client, touches no state).
+    fn item_tooltip(&self, host: &dyn ClientHost, event: &mut ItemTooltipEvent<'_>) {
+        engine::part_item::bionic_tooltip(host, event);
+    }
+
+    fn register_commands(&self, _host: &mut dyn ServerHost, event: &mut RegisterCommandsEvent<'_>) {
+        event.commands.extend(engine::commands::all());
+        // FILTH-FL1
+        event.commands.extend(engine::filth::commands());
+        event.commands.extend(engine::animals::commands::all());
+    }
+
+    /// The camps run in the overworld's own tick, while that level is in place (the crew's fake
+    /// player and its actions belong to the level in place).
+    fn level_tick_pre(&self, host: HostSide<'_>, event: &mut LevelTickPreEvent) {
+        if let HostSide::Server(host) = host {
+            engine::level_tick(host, event.level);
+        }
+    }
+
+    fn entity_join_level(&self, host: &mut dyn ServerHost, event: &mut EntityJoinLevelEvent<'_>) -> Flow {
+        if event.kind == engine::COLONIST {
+            engine::colonist_joined(host, event.subject);
+        } else {
+            engine::raiders::joined(host, event.subject, event.kind);
+            engine::raid_world::joined(event.subject.id(), event.kind);
+            engine::animals::joined(host, event.subject, event.kind);
+            // RAIDS-R4B
+            engine::raid_fire::arrow_joined(host, event.subject, event.kind);
+        }
+        // VILLAGES-V1
+        if engine::villages::joined(host, event) {
+            return Flow::Cancel;
+        }
+        Flow::Continue
+    }
+
+    /// RAIDS: a raider unloaded or discarded is no longer drawn or watched.
+    fn entity_leave_level(&self, host: HostSide<'_>, event: &mut EntityLeaveLevelEvent<'_>) {
+        if matches!(host, HostSide::Server(_)) {
+            engine::raiders::forget(event.entity);
+            engine::animals::left(event.entity);
+        }
+    }
+
+    fn living_death(&self, host: &mut dyn ServerHost, event: &mut LivingDeathEvent<'_>) -> Flow {
+        if event.kind != engine::COLONIST && matches!(engine::animals::living_death(host, event), Flow::Cancel) {
+            return Flow::Cancel;
+        }
+        if crate::core::raiders::unit_id(event.kind).is_some() {
+            engine::raid_damage::death(host, event);
+            let has_tag = host.entity(event.entity).and_then(|e| e.tags(&*host)).is_some_and(|t| t.contains(engine::raid_world::RAID_TAG));
+            if engine::evolution::counts_for_evolution(event.kind, has_tag) {
+                let killer = (event.source.causing > 0).then(|| host.entity(event.source.causing as u32)).flatten();
+                if killer.and_then(|k| engine::killer_of(host, k)).is_some() {
+                    engine::evolution::killed();
+                }
+            }
+        }
+        engine::raiders::killed(&*host, event);
+        // FILTH-FL2: runs under the state on a hunter's kill, so it only queues.
+        engine::filth::death(host, event);
+        if event.kind == engine::COLONIST {
+            if let Some(entity) = host.entity(event.entity) {
+                if engine::colonist_death_vetoed(host, entity) {
+                    return Flow::Cancel;
+                }
+                let killer = (event.source.causing > 0).then(|| host.entity(event.source.causing as u32)).flatten();
+                let cause = killer.map(|k| engine::kind_of(host, k)).unwrap_or_else(|| event.source.damage_type.to_owned());
+                let by = killer.and_then(|k| engine::killer_of(host, k));
+                engine::colonist_died(host, entity, cause, by);
+            }
+        }
+        Flow::Continue
+    }
+
+    /// RAIDS R4: raider drops, damage rules and no conversion.
+    fn living_drops(&self, host: &mut dyn ServerHost, event: &mut LivingDropsEvent<'_>) -> Flow {
+        if crate::core::raids::raider(event.kind).is_some() {
+            if engine::raiders::probe_drops(host, event) {
+                return Flow::Continue;
+            }
+            return engine::raid_damage::drops(host, event);
+        }
+        engine::animals::living_drops(host, event)
+    }
+
+    /// RAIDS: every raider gives the same experience.
+    fn living_experience_drop(&self, _host: &mut dyn ServerHost, event: &mut LivingExperienceDropEvent<'_>) -> Flow {
+        engine::raiders::experience(event.kind, &mut event.amount);
+        Flow::Continue
+    }
+
+    /// RAIDS: the zombie and skeleton templates' spawn rolls never reach a raider.
+    fn finalize_spawn(&self, host: &dyn Host, event: &mut FinalizeSpawnEvent<'_>) -> Flow {
+        if matches!(engine::animals::finalize_spawn(host, event), Flow::Cancel) {
+            return Flow::Cancel;
+        }
+        if engine::raiders::risen(event.kind, event.reason, event.pos) {
+            event.spawn_cancelled = true;
+        }
+        // VILLAGES-V1
+        if engine::villages::spawn_blocked(event.dimension, event.kind, event.reason, event.pos) {
+            event.spawn_cancelled = true;
+        }
+        engine::raiders::finalize(event.kind)
+    }
+
+    // VILLAGES-V1
+    fn add_pack_finders(&self, _context: &mut dyn PackDiscoveryContext, event: &mut AddPackFindersEvent<'_>) {
+        engine::villages::add_pack(event);
+    }
+
+    // VILLAGES-V1: colonist beds can read as a village
+    fn village_siege(&self, _host: &mut dyn ServerHost, _event: &mut VillageSiegeEvent<'_>) -> Flow {
+        if engine::villages::siege_blocked() { Flow::Cancel } else { Flow::Continue }
+    }
+    fn living_incoming_damage(&self, level: &mut dyn HitHost, event: &mut LivingIncomingDamageEvent<'_>) -> Flow {
+        if crate::core::raids::raider(event.kind).is_some() {
+            return engine::raid_damage::incoming(level, event);
+        }
+        engine::animals::incoming_damage(level, event)
+    }
+
+    fn living_conversion_pre(&self, host: &mut dyn ServerHost, event: &mut LivingConversionPreEvent<'_>) -> Flow {
+        if matches!(engine::animals::conversion(host, event), Flow::Cancel) {
+            return Flow::Cancel;
+        }
+        engine::raiders::conversion(event.kind)
+    }
+
+    /// Tough, Delicate and Nimble colonists take less, more or no damage; no hit leaves a colonist whose body lives under 1 health.
+    fn living_damage_pre(&self, level: &mut dyn HitHost, event: &mut LivingDamagePreEvent<'_>) {
+        if event.kind == engine::COLONIST {
+            let health = level.victim().and_then(|v| v.health());
+            engine::colonist_damage(event.entity, health, &mut event.container);
+        }
+    }
+
+    /// Hits on colonists feed their memories and their feelings about players (resolved next tick).
+    fn living_damage_post(&self, level: &mut dyn HitHost, event: &mut LivingDamagePostEvent<'_>) {
+        engine::animals::damage_post(level, event);
+        if event.kind == engine::COLONIST && event.entity > 0 {
+            let hit = (event.entity as u32, event.source.causing, event.source.damage_type.to_owned(), event.container.new_damage());
+            engine::state::note_hurt(hit);
+        }
+        if event.entity > 0 && crate::core::raiders::unit_id(event.kind).is_some() {
+            engine::raid_damage::damage_post(level, event);
+        }
+    }
+
+    /// A downed colonist lies in the swimming pose, whose box is low (both sides; touches no state).
+    fn entity_size(&self, host: &dyn Host, event: &mut EntitySizeEvent<'_>) {
+        engine::prone::size(host, event);
+        engine::animals::entity_size(host, event);
+    }
+
+    /// What colonists wear and hold never drops by itself: it stays on the corpse (`engine::colonist_died`).
+    fn get_equipment_drop_chance(&self, _host: &mut dyn ServerHost, event: &mut GetEquipmentDropChanceEvent<'_>) {
+        if event.kind == engine::COLONIST {
+            event.chance = 0.0;
+        }
+    }
+
+    /// A Foundry screen closed.
+    fn player_container_close(&self, host: &mut dyn ServerHost, event: &mut PlayerContainerCloseEvent<'_>) {
+        if event.menu_type == engine::window::MENU {
+            engine::screens::closed(&*host, event.player, event.menu);
+        }
+    }
+
+    /// The colonists' citizen models are drawn over their (hidden) body (client).
+    fn register_entity_layers(&self, _context: &RegistrationContext, event: &mut RegisterEntityLayersEvent<'_>) {
+        engine::citizens::register_layers(event.layers);
+        engine::raider_render::register_layers(event.layers);
+    }
+
+    /// The colonists are drawn as MineColonies' citizens: the villager body under them is hidden.
+    fn render_living_pre(&self, host: &dyn ClientHost, event: &mut RenderLivingPreEvent<'_>) -> Flow {
+        engine::animals::render_living(host, event);
+        engine::gore_client::note_render(event.entity);
+        engine::citizens::hide_body(event);
+        engine::raider_render::hide_body(event);
+        Flow::Continue
+    }
+
+    /// The Colony screen remounts after a scroll or a selection.
+    fn client_tick_post(&self, host: &mut dyn ClientHost, _event: &mut ClientTickPostEvent) {
+        engine::hall::client_tick(host);
+        engine::preview::client_tick(host);
+        engine::gore_client::client_tick(host);
+    }
+
+    /// GORE: the player flipped a setting; drop the cached mode (client).
+    fn setting_changed(&self, _host: &dyn Host, event: &mut SettingChangedEvent<'_>) {
+        engine::gore_client::setting_changed(event);
+    }
+
+    /// Build previews: the held hut block's building and the colony's unfinished orders, see-through.
+    fn submit_custom_geometry(&self, host: &dyn ClientHost, event: &mut SubmitCustomGeometryEvent<'_>) {
+        engine::preview::draw(host, event.view, event.draw);
+    }
+
+    /// The Colony screen's buttons: tabs, trait chips, the Work grid's cells.
+    fn screen_init_post(&self, host: &dyn ClientHost, event: &mut ScreenInitPostEvent<'_>) {
+        if engine::hall::is_ours(event.screen) {
+            engine::hall::init(host, event.screen, event.widgets);
+        }
+    }
+
+    /// The Colony screen itself is drawn under its buttons.
+    fn screen_render_background(&self, _host: &dyn ClientHost, event: &mut ScreenRenderBackgroundEvent<'_>) {
+        if engine::hall::is_ours(event.screen) {
+            engine::hall::draw(event.draw, event.screen);
+        }
+    }
+
+    /// A click on the Colony screen's list selects a colonist.
+    fn screen_mouse_button_pressed_pre(&self, _host: &mut dyn ClientHost, event: &mut ScreenMouseButtonPressedPreEvent<'_>) -> Flow {
+        if event.button == 0 && engine::hall::is_ours(event.screen) && engine::hall::mouse_pressed(event.screen) {
+            return Flow::Cancel;
+        }
+        Flow::Continue
+    }
+
+    /// The wheel scrolls the Colony screen's list or grid.
+    fn screen_mouse_scrolled_pre(&self, _host: &mut dyn ClientHost, event: &mut ScreenMouseScrolledPreEvent<'_>) -> Flow {
+        if event.screen.menu == Some(engine::window::MENU) {
+            return engine::window::wheel(event);
+        }
+        if engine::hall::is_ours(event.screen) && engine::hall::scrolled(event.screen, event.scroll[1]) {
+            return Flow::Cancel;
+        }
+        Flow::Continue
+    }
+
+    fn client_resources_reloaded(&self, _context: &dyn ClientReloadHost, _event: &mut ClientResourcesReloadedEvent) {
+        engine::hall::forget_lang();
+        engine::preview::forget_models();
+    }
+
+    /// Colony land: only its owner and the players it let in place blocks there; town halls found
+    /// colonies where they may stand.
+    fn entity_place(&self, host: &mut dyn ServerHost, event: &mut EntityPlaceEvent) -> Flow {
+        engine::rooms::changed([event.pos.x, event.pos.y, event.pos.z]);
+        let flow = engine::townhall::entity_place(host, event);
+        // REPAIR-RP2
+        if matches!(flow, Flow::Continue) {
+            engine::damage::entity_place(host, event);
+            // FACTIONS-EVO WS: industry (counted when it is on a claim).
+            engine::evolution::entity_place(host, event);
+        }
+        flow
+    }
+
+    // FACTIONS-EVO WS (begin): smelts are industry; `world.json` is written with the level.
+    fn furnace_smelt(&self, _host: &mut dyn ServerHost, event: &mut FurnaceSmeltEvent<'_>) {
+        engine::evolution::smelted(event.pos);
+    }
+
+    fn level_save(&self, host: &mut dyn ServerHost, event: &mut LevelSaveEvent<'_>) {
+        if event.dimension == engine::DIMENSION {
+            engine::state::try_with_state(|state| engine::regions::save(&*host, state));
+        }
+    }
+    // FACTIONS-EVO WS (end)
+
+    // REPAIR-RP2: every changed state, for the damage books (never takes the state).
+    fn block_changed(&self, level: &dyn LevelHost, event: &mut BlockChangedEvent) {
+        engine::damage::block_changed(level, event);
+    }
+
+    /// Colony land: only its owner and the players it let in break blocks there.
+    fn break_block(&self, host: &mut dyn ServerHost, event: &mut BreakBlockEvent<'_>) -> Flow {
+        engine::rooms::changed(event.pos);
+        let flow = engine::townhall::break_block(host, event);
+        // TS4: a broken placed part drops with its rot.
+        if matches!(flow, Flow::Continue) {
+            engine::part_block::broken(host, event);
+            // REPAIR-RP2
+            engine::damage::break_block(host, event);
+        }
+        flow
+    }
+
+    /// Research: FARMING and MORE_ORES add drops to the camp's crew and allowed players on colony land.
+    fn block_drops(&self, level: &dyn LevelHost, event: &mut BlockDropsEvent<'_>) -> Flow {
+        engine::townhall::block_drops(level, event)
+    }
+
+    /// Colony land: any container menu needs OPEN_CONTAINER, however it is opened. TS4: parts that sit in a
+    /// container from before the rule come out as it opens.
+    fn container_opened(&self, host: &mut dyn ServerHost, event: &mut ContainerOpenedEvent<'_>) -> Flow {
+        let flow = engine::townhall::container_opened(host, event);
+        if matches!(flow, Flow::Continue) {
+            engine::part_player::container_opened(host, event);
+        }
+        flow
+    }
+
+    /// TS4: no hopper or dropper moves a body part (droppers since sunrise#8293).
+    fn inventory_move_item(&self, _host: &dyn Host, event: &mut InventoryMoveItemEvent<'_>) -> Flow {
+        engine::part_player::refuse(event.item)
+    }
+
+    /// TS4: no item frame takes a body part (sunrise#8293; touches no state).
+    fn player_item_frame_change(&self, host: &mut dyn ServerHost, event: &mut PlayerItemFrameChangeEvent<'_>) -> Flow {
+        engine::part_player::frame_change(host, event)
+    }
+
+    /// TS4: no composter takes a body part, by hand, hopper or dropper (sunrise#8293; touches no state).
+    fn compost_item(&self, _host: &mut dyn ServerHost, event: &mut CompostItemEvent<'_>) -> Flow {
+        engine::part_player::refuse(event.item)
+    }
+
+    /// TS4: no armor stand or allay takes a body part.
+    fn entity_interact(&self, mut host: HostSide<'_>, event: &mut EntityInteractEvent<'_>) -> Option<InteractionResult> {
+        if let Some(result) = engine::animals::entity_interact(&mut host, event) {
+            return Some(result);
+        }
+        engine::part_player::entity_interact(host, event)
+    }
+
+    fn hopper_pickup_item(&self, _level: &dyn LevelHost, event: &mut HopperPickupItemEvent<'_>) -> Flow {
+        engine::part_player::hopper_pickup(event)
+    }
+
+    // FIRE-F2 (begin): colony fires are Foundry's records; vanilla's neither spread nor burn blocks there.
+    fn block_ignite(&self, _level: &dyn LevelHost, event: &mut BlockIgniteEvent<'_>) -> Flow {
+        engine::fire::block_ignite(event);
+        Flow::Continue
+    }
+
+    fn block_spread(&self, _level: &dyn LevelHost, event: &mut BlockSpreadEvent<'_>) -> Flow {
+        engine::fire::block_spread(event)
+    }
+
+    fn block_burn(&self, _level: &dyn LevelHost, event: &mut BlockBurnEvent) -> Flow {
+        engine::fire::block_burn(event)
+    }
+    // FIRE-F2 (end)
+
+    // FIRE-F4 (begin): a punch beats a colony fire instead of breaking its picture; a bell rung by hand calls
+    // everybody to it.
+    fn left_click_block(&self, host: &mut dyn ServerHost, event: &mut LeftClickBlockEvent) -> Flow {
+        engine::fire::left_click(host, event)
+    }
+
+    fn bell_ring(&self, _level: &dyn LevelHost, event: &mut BellRingEvent) -> Flow {
+        engine::fire::bell_ring(event);
+        Flow::Continue
+    }
+    // FIRE-F4 (end)
+
+    // RAIDS-R4B: burning arrows from pharaohs and fire archers ignite flammable blocks in claims.
+    fn projectile_impact(&self, host: &mut dyn ServerHost, event: &mut ProjectileImpactEvent<'_>) -> Flow {
+        engine::raid_fire::projectile_impact(host, event);
+        Flow::Continue
+    }
+
+    /// Colony land: a right-click on a block needs RIGHTCLICK_BLOCK.
+    fn right_click_block(&self, host: HostSide<'_>, event: &mut RightClickBlockEvent<'_>) -> Flow {
+        match host {
+            HostSide::Server(host) => {
+                let flow = engine::townhall::right_click(host, event);
+                if matches!(flow, Flow::Continue) {
+                    // FIRE-F2
+                    engine::fire::right_click(host, event);
+                    engine::graves::read_epitaph(host, event.click.player, event.click.pos);
+                }
+                flow
+            }
+            HostSide::Client(_) => Flow::Continue,
+        }
+    }
+
+    fn server_stopped(&self, _host: &mut dyn ServerHost, _event: &mut ServerStoppedEvent) {
+        engine::state::reset();
+        engine::filth::reset();
+        engine::raid_world::reset();
+        engine::raiders::reset();
+        engine::raid_damage::reset();
+        // RAIDS-R4B
+        engine::raid_fire::reset();
+        engine::preview::reset();
+        engine::damage::reset();
+        engine::townhall::refresh(&[]);
+        engine::map::reset();
+        engine::animals::reset();
+        // VILLAGES-V1
+        engine::villages::reset();
+    }
+
+    fn player_logged_in(&self, _host: &mut dyn ServerHost, event: &mut PlayerLoggedInEvent<'_>) {
+        engine::map::forget(event.player);
+    }
+
+    fn player_logged_out(&self, _host: &mut dyn ServerHost, event: &mut PlayerLoggedOutEvent<'_>) {
+        engine::map::forget(event.player);
+    }
+}

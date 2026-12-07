@@ -1,0 +1,19 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "foundry_settlements:block/chair"
+    },
+    "facing=east": {
+      "model": "foundry_settlements:block/chair",
+      "y": 90
+    },
+    "facing=south": {
+      "model": "foundry_settlements:block/chair",
+      "y": 180
+    },
+    "facing=west": {
+      "model": "foundry_settlements:block/chair",
+      "y": 270
+    }
+  }
+}

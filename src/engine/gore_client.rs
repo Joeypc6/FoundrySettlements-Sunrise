@@ -1,0 +1,181 @@
+//! GORE client effects (spec GORE-setting section 1 and 3): the player's own look, decided on the client.
+//! The server sends facts only; this turns them into particles per mode. It caches the setting, forgets the
+//! cache on `setting_changed`, plays the hit burst over a hurt colonist (ON: dark red dust sized by the
+//! blow; OFF: nothing, the vanilla hurt flash only), and has the placed blocks that select by the option
+//! (the blood decal, the body parts) remeshed when it moved.
+//!
+//! Waiting on other lanes: the bleed drips (`core::gore::bleed_fx`) need `Look.wounds`/`Look.blood` (BN2 and
+//! C-downed-colonists), and the corpse and butcher looks (`corpse_look`, `butcher_look`) need B-corpses' entity
+//! and table. Their pure side is in `core::gore`.
+
+use super::COLONIST;
+use crate::core::body::Damage;
+use crate::core::break_visual::Fx;
+use crate::core::gore::{self as core, GoreMode};
+use mod_api::*;
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicU8, AtomicU32, Ordering};
+use std::sync::{Mutex, OnceLock};
+
+/// The particle keys of every gore effect, resolved at registration.
+static KEYS: OnceLock<HashMap<&'static str, ParticleKey>> = OnceLock::new();
+
+/// 0 unknown, 1 ON, 2 OFF: the setting read once per change instead of once per particle.
+static CACHE: AtomicU8 = AtomicU8::new(0);
+
+/// The mode the block model property last answered (same codes as [`CACHE`]): what the placed blocks show.
+static BLOCKS: AtomicU8 = AtomicU8::new(0);
+
+/// Bumped on every setting change: the model bake epoch (BN2's citizen model cache keys on it).
+static EPOCH: AtomicU32 = AtomicU32::new(0);
+
+/// Colonists seen hurt this frame (`MobRender.hurt_time` rose): network ids, drained on the client tick.
+static HURT: Mutex<Vec<u32>> = Mutex::new(Vec::new());
+
+/// The last `hurt_time` seen per colonist, to find the rising edge.
+static LAST: Mutex<Option<HashMap<u32, i32>>> = Mutex::new(None);
+
+/// A client cannot read the blow's size (the server does not send it; no wire field says "gore"): bursts use a
+/// middling blow, so ON shows five dust puffs.
+const BLOW: f32 = 10.0;
+
+/// How many hurt colonists one tick plays, and how far from the player (blocks) a burst still draws.
+const MAX_PER_TICK: usize = 8;
+const RANGE: f64 = 48.0;
+
+/// Resolve the particle keys (client and server both register; only the client plays them).
+pub fn register(r: &mut dyn Registrar) {
+    let mut keys = HashMap::new();
+    for id in ["minecraft:dust", "minecraft:smoke", "minecraft:poof"] {
+        keys.insert(id, r.particle_key(id));
+    }
+    let _ = KEYS.set(keys);
+}
+
+/// The player's mode (cached; default ON).
+pub fn mode(host: &dyn Host) -> GoreMode {
+    match CACHE.load(Ordering::Relaxed) {
+        1 => GoreMode::On,
+        2 => GoreMode::Off,
+        _ => {
+            let mode = GoreMode::of(super::gore::gore_on(host));
+            CACHE.store(if mode.is_on() { 1 } else { 2 }, Ordering::Relaxed);
+            mode
+        }
+    }
+}
+
+/// The block model property was asked and answered `mode`.
+pub fn blocks_answered(mode: GoreMode) {
+    BLOCKS.store(if mode.is_on() { 1 } else { 2 }, Ordering::Relaxed);
+}
+
+/// Ask the block model properties again when the player's option is not what the placed blocks show: after a toggle,
+/// or when the saved option was only readable after resources loaded. The game remeshes only the sections holding a
+/// block that selects by it.
+fn sync_blocks(host: &mut dyn ClientHost) {
+    let now = GoreMode::of(super::gore::gore_on(&*host));
+    let shown = match BLOCKS.load(Ordering::Relaxed) {
+        1 => Some(GoreMode::On),
+        2 => Some(GoreMode::Off),
+        _ => None,
+    };
+    if core::blocks_stale(shown, now) {
+        // Noted first: with no select loaded the refresh asks nobody, and must not repeat every tick.
+        blocks_answered(now);
+        host.refresh_block_model_properties();
+    }
+}
+
+/// The bake epoch: changes whenever the player flips the setting, so cached models rebuild.
+pub fn epoch() -> u32 {
+    EPOCH.load(Ordering::Relaxed)
+}
+
+/// `setting_changed` (client): drop the cache and bump the epoch when our toggle moved.
+pub fn setting_changed(event: &SettingChangedEvent<'_>) {
+    if event.key != core::KEY {
+        return;
+    }
+    CACHE.store(0, Ordering::Relaxed);
+    if let SettingValue::Toggle(on) = event.value {
+        super::citizens::set_gore_on(on);
+    }
+    EPOCH.fetch_add(1, Ordering::Relaxed);
+    if let Ok(mut hurt) = HURT.lock() {
+        hurt.clear();
+    }
+}
+
+/// `render_living_pre` (client): note a colonist whose hurt flash just started. Pure bookkeeping, no world access.
+pub fn note_render(entity: &MobRender<'_>) {
+    if entity.kind != COLONIST {
+        return;
+    }
+    let Ok(mut last) = LAST.lock() else { return };
+    let last = last.get_or_insert_with(HashMap::new);
+    let before = last.insert(entity.id, entity.hurt_time).unwrap_or(0);
+    if entity.hurt_time > before {
+        if let Ok(mut hurt) = HURT.lock() {
+            if hurt.len() < 64 {
+                hurt.push(entity.id);
+            }
+        }
+    }
+    if last.len() > 512 {
+        last.clear();
+    }
+}
+
+/// `client_tick_post`: keep the placed blocks on the player's option, and play the bursts for the colonists that were
+/// hurt since the last tick.
+pub fn client_tick(host: &mut dyn ClientHost) {
+    sync_blocks(host);
+    let ids: Vec<u32> = match HURT.lock() {
+        Ok(mut hurt) => std::mem::take(&mut *hurt),
+        Err(_) => return,
+    };
+    if ids.is_empty() {
+        return;
+    }
+    let mode = mode(&*host);
+    let fx = core::hit_fx(mode, BLOW, Damage::Cut);
+    if fx.is_empty() {
+        return;
+    }
+    let Some(player) = host.local_player() else { return };
+    let Some(level) = player.level(&*host) else { return };
+    let Some(here) = player.entity().position(&*host) else { return };
+    let (min, max) = ([here[0] - RANGE, here[1] - RANGE, here[2] - RANGE], [here[0] + RANGE, here[1] + RANGE, here[2] + RANGE]);
+    let mut at: Vec<[f64; 3]> = Vec::new();
+    let _ = level.visit_entities_in(&*host, min, max, &mut |e: EntityRef| {
+        if ids.contains(&e.id()) {
+            if let Some(p) = e.position(&*host) {
+                at.push(p);
+            }
+        }
+        if at.len() >= MAX_PER_TICK { std::ops::ControlFlow::Break(()) } else { std::ops::ControlFlow::Continue(()) }
+    });
+    for p in at {
+        play(host, p, &fx);
+    }
+}
+
+/// Draw `fx` around `feet` once.
+fn play(host: &mut dyn ClientHost, feet: [f64; 3], fx: &[Fx]) {
+    let Some(keys) = KEYS.get() else { return };
+    for f in fx {
+        let Some(key) = keys.get(f.id) else { continue };
+        let options = match f.tint {
+            Some([r, g, b, scale]) => ParticleOptions::dust(*key, [r, g, b], scale),
+            None => ParticleOptions::simple(*key),
+        };
+        for i in 0..f.count.max(0) {
+            // A fixed spread pattern, no randomness needed: the bursts overlap enough to read as a spray.
+            let t = f64::from(i) * 2.399_963; // golden angle
+            let r = f64::from(i + 1) / f64::from(f.count.max(1));
+            let at = [feet[0] + f.at[0] + t.cos() * f.spread[0] * r, feet[1] + f.at[1] + (r - 0.5) * f.spread[1], feet[2] + f.at[2] + t.sin() * f.spread[2] * r];
+            let _ = host.add_particle(&options, at, [t.cos() * 0.03, 0.04, t.sin() * 0.03]);
+        }
+    }
+}

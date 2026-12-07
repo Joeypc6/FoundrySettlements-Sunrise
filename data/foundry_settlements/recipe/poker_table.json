@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "decorations",
+  "pattern": [
+    "GP",
+    "##",
+    "SS"
+  ],
+  "key": {
+    "G": "minecraft:green_carpet",
+    "P": "minecraft:paper",
+    "#": "#minecraft:wooden_slabs",
+    "S": "minecraft:stick"
+  },
+  "result": {
+    "id": "foundry_settlements:poker_table",
+    "count": 1
+  }
+}

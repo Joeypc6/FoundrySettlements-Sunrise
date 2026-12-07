@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "decorations",
+  "pattern": [
+    "BW",
+    "##",
+    "SS"
+  ],
+  "key": {
+    "B": "minecraft:black_carpet",
+    "W": "minecraft:white_carpet",
+    "#": "#minecraft:wooden_slabs",
+    "S": "minecraft:stick"
+  },
+  "result": {
+    "id": "foundry_settlements:chess_table",
+    "count": 1
+  }
+}

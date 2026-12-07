@@ -1,0 +1,139 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {
+    "plinth": "foundry_settlements:block/sculpture_plinth",
+    "figure": "foundry_settlements:block/sculpture_figure",
+    "dark": "foundry_settlements:block/sculpture_dark",
+    "particle": "foundry_settlements:block/sculpture_plinth"
+  },
+  "elements": [
+    {
+      "from": [
+        4,
+        0,
+        4
+      ],
+      "to": [
+        12,
+        2,
+        12
+      ],
+      "faces": {
+        "north": {
+          "texture": "#plinth"
+        },
+        "south": {
+          "texture": "#plinth"
+        },
+        "east": {
+          "texture": "#plinth"
+        },
+        "west": {
+          "texture": "#plinth"
+        },
+        "down": {
+          "texture": "#plinth"
+        },
+        "up": {
+          "texture": "#plinth"
+        }
+      }
+    },
+    {
+      "from": [
+        6,
+        2,
+        6
+      ],
+      "to": [
+        10,
+        8,
+        10
+      ],
+      "faces": {
+        "north": {
+          "texture": "#figure"
+        },
+        "south": {
+          "texture": "#figure"
+        },
+        "east": {
+          "texture": "#figure"
+        },
+        "west": {
+          "texture": "#figure"
+        },
+        "down": {
+          "texture": "#figure"
+        },
+        "up": {
+          "texture": "#figure"
+        }
+      }
+    },
+    {
+      "from": [
+        6.5,
+        8,
+        6.5
+      ],
+      "to": [
+        9.5,
+        11,
+        9.5
+      ],
+      "faces": {
+        "north": {
+          "texture": "#figure"
+        },
+        "south": {
+          "texture": "#figure"
+        },
+        "east": {
+          "texture": "#figure"
+        },
+        "west": {
+          "texture": "#figure"
+        },
+        "down": {
+          "texture": "#figure"
+        },
+        "up": {
+          "texture": "#figure"
+        }
+      }
+    },
+    {
+      "from": [
+        10,
+        6,
+        7
+      ],
+      "to": [
+        11.5,
+        10,
+        9
+      ],
+      "faces": {
+        "north": {
+          "texture": "#dark"
+        },
+        "south": {
+          "texture": "#dark"
+        },
+        "east": {
+          "texture": "#dark"
+        },
+        "west": {
+          "texture": "#dark"
+        },
+        "down": {
+          "texture": "#dark"
+        },
+        "up": {
+          "texture": "#dark"
+        }
+      }
+    }
+  ]
+}

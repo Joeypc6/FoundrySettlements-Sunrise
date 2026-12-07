@@ -1,0 +1,439 @@
+//! The mod's in-memory state: the camps of the open world, each colonist's cargo, and the walk
+//! targets the colonists' brains follow. Saved as one level attachment.
+
+use crate::core::Pos;
+use crate::core::camp::{self, Camp};
+use mod_api::*;
+use std::collections::HashMap;
+use std::sync::{Mutex, OnceLock};
+
+/// What a colonist carries: real stacks, components and all.
+#[derive(Default)]
+pub struct Cargo {
+    pub stacks: Vec<ItemStack>,
+    /// What we last put in the colonist's main hand (not saved: relearnt from the entity). The
+    /// villager brain the colonist is built on empties the main hand when its trade display stops;
+    /// this copy puts the tool back.
+    pub hand: Option<ItemStack>,
+    /// When it last swung (game time): swings keep a weapon's vanilla pace.
+    pub last_swing: u64,
+}
+
+impl Cargo {
+    pub fn add(&mut self, stack: ItemStack) {
+        if stack.count() == 0 {
+            return;
+        }
+        let res = ItemResource::of(&stack);
+        // Merge into a like stack while it takes more (a tool or a full stack refuses the larger
+        // count); otherwise it is a stack of its own. Nothing is ever dropped here.
+        if let Some(s) = self.stacks.iter_mut().find(|s| ItemResource::of(s) == res) {
+            if s.set_count(s.count() + stack.count()).is_ok() {
+                return;
+            }
+        }
+        self.stacks.push(stack);
+    }
+
+    /// Takes one of `item` out, as a one-count stack.
+    pub fn take_one(&mut self, host: &dyn Host, item: &str) -> Option<ItemStack> {
+        // A plain stack first (a garment of Normal quality, not a named or quality one), a tainted one last.
+        let i = (self.stacks.iter().enumerate())
+            .filter(|(_, s)| s.item().id(host) == Some(item))
+            .min_by_key(|(_, s)| (super::stack_quality::resource_tainted(&ItemResource::of(s)), s.components().is_some()))?
+            .0;
+        let one = ItemResource::of(&self.stacks[i]).to_stack(1)?;
+        let left = self.stacks[i].count() - 1;
+        if left == 0 {
+            self.stacks.remove(i);
+        } else {
+            let _ = self.stacks[i].set_count(left);
+        }
+        Some(one)
+    }
+
+    pub fn counts(&self, host: &dyn Host) -> crate::core::Counts {
+        let mut counts = crate::core::Counts::new();
+        for s in &self.stacks {
+            if let Some(id) = s.item().id(host) {
+                *counts.entry(id.to_owned()).or_default() += s.count();
+            }
+        }
+        counts
+    }
+}
+
+/// Everything the server side keeps between ticks.
+#[derive(Default)]
+pub struct State {
+    pub loaded: bool,
+    pub camps: Vec<Camp>,
+    /// Cargo by colonist entity UUID.
+    pub cargo: HashMap<u128, Cargo>,
+    /// Creature handles the camps hold (targets for fights, feeding, shearing) to entity UUIDs.
+    pub creatures: HashMap<u64, u128>,
+    /// Hits on colonists since the last tick: victim entity id, attacker entity id (0 = none),
+    /// damage type. Hit hooks can't read entities, so the tick resolves them.
+    pub hurts: Vec<(u32, i32, String, f32)>,
+    /// Foundry screens players have open, by player UUID.
+    pub screens: HashMap<u128, super::screens::Open>,
+    /// Screens to (re)draw on the next tick: opening a menu inside a click only stages it.
+    pub redraw: Vec<(u128, super::screens::CampKey, crate::core::screens::Screen, u16)>,
+    /// CFG-rules: the world's rules, saved with the camps.
+    pub rules: crate::core::rules::Rules,
+    /// FACTIONS-EVO: the world-wide evolution.
+    pub evolution: crate::core::evolution::EvoState,
+    /// FACTIONS-EVO WS: the faction clock, the game time it last saw, and `world.json` as last written.
+    pub faction_clock: u64,
+    pub clock_seen: Option<u64>,
+    pub world_loaded: bool,
+    pub world_written: String,
+    /// `/foundry evolution day`: close the day at the next tick.
+    pub end_day_now: bool,
+    /// FACTIONS-EVO F1: the world's factions, derived from the world seed once the camps are loaded.
+    pub roster: Option<crate::core::diplomacy::Roster>,
+    /// MAP: the faction sites each player has come to.
+    pub visited: crate::core::map::Visited,
+    /// ANIMALS: the last colony number given out.
+    pub next_colony: u32,
+    /// VILLAGES-V1: the game rules' values from before they were turned off.
+    pub villages: crate::core::village_rules::VillageRules,
+    pub dirty: bool,
+    pub last_save: u64,
+}
+
+static STATE: Mutex<Option<State>> = Mutex::new(None);
+
+/// Recent diagnostics (menu clicks, tool moves) for `/foundry debug`, apart from the state lock so any
+/// code can note one.
+static TRACE: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+pub fn trace(line: String) {
+    if let Ok(mut t) = TRACE.lock() {
+        if t.len() >= 200 {
+            t.drain(..100);
+        }
+        t.push(line);
+    }
+}
+
+pub fn traces(n: usize) -> Vec<String> {
+    TRACE.lock().map(|t| t.iter().rev().take(n).rev().cloned().collect()).unwrap_or_default()
+}
+
+thread_local! {
+    /// Whether this thread is inside [`with_state`] / [`try_with_state`] (the mutex is not re-entrant).
+    static HELD: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Marks the thread as holding the state until dropped (also on a panic's unwind).
+struct HeldGuard;
+
+impl HeldGuard {
+    fn enter() -> Self {
+        HELD.with(|h| h.set(true));
+        HeldGuard
+    }
+}
+
+impl Drop for HeldGuard {
+    fn drop(&mut self) {
+        HELD.with(|h| h.set(false));
+    }
+}
+
+/// Whether this thread holds the state right now: any hook that runs now was fired synchronously by a host
+/// call made under the lock, and must not lock it again.
+pub fn held() -> bool {
+    HELD.with(|h| h.get())
+}
+
+pub fn with_state<T>(f: impl FnOnce(&mut State) -> T) -> T {
+    if held() {
+        // A re-lock would block this thread on itself forever (the round-106 server hang).
+        #[cfg(test)]
+        panic!("foundry: with_state re-entered on the thread that holds the state (a hook fired synchronously by a host call under the lock); use state::try_with_state and state::defer");
+        #[cfg(not(test))]
+        log::error!("foundry: with_state re-entered on the thread that holds the state; this will hang (a hook must use try_with_state and defer)");
+    }
+    let mut guard = STATE.lock().unwrap_or_else(|e| e.into_inner());
+    let _held = HeldGuard::enter();
+    f(guard.get_or_insert_with(State::default))
+}
+
+/// Like [`with_state`], but `None` when this thread already holds the state. The mutex is not re-entrant: a hook
+/// that the game fires synchronously from inside a command or a level tick (a kill's `living_death` and
+/// `living_damage_post`, a block break, a menu close...), which run on the thread that holds the state, must use
+/// this and queue its work ([`defer`]), or the server thread deadlocks on itself.
+pub fn try_with_state<T>(f: impl FnOnce(&mut State) -> T) -> Option<T> {
+    if held() {
+        return None;
+    }
+    let mut guard = STATE.lock().unwrap_or_else(|e| e.into_inner());
+    let _held = HeldGuard::enter();
+    Some(f(guard.get_or_insert_with(State::default)))
+}
+
+/// The tests that drain the process-wide deferral queues take turns on this.
+#[cfg(test)]
+pub static QUEUE_TEST_LOCK: Mutex<()> = Mutex::new(());
+
+/// Work a hook saw while the state was held: applied at the start of the next level tick ([`super::run_deferred`]).
+pub enum Deferred {
+    /// A hut block was broken: its unfinished order is cancelled.
+    HutBroken { player: u128, pos: Pos },
+    /// A town hall was broken: its colony stands without one.
+    HallBroken { player: u128, pos: Pos },
+    /// A hut block was placed: its first level is ordered.
+    HutPlaced { player: u128, building: &'static str, facing: usize, pos: Pos, level: LevelRef, item: String },
+    /// A town hall was placed: it founds a colony.
+    HallPlaced { player: u128, level: LevelRef, pos: Pos },
+    /// A Foundry menu closed.
+    ScreenClosed { player: u128, window: Option<i32> },
+    /// RAIDS: something a hook saw of a raider.
+    Raid(crate::core::raids::Note),
+    /// ANIMALS: something a hook saw of an animal.
+    Animal(crate::core::animals::Note),
+}
+
+static DEFERRED: Mutex<Vec<Deferred>> = Mutex::new(Vec::new());
+
+pub fn defer(d: Deferred) {
+    let mut q = DEFERRED.lock().unwrap_or_else(|e| e.into_inner());
+    if q.len() < 256 {
+        q.push(d);
+    }
+}
+
+pub fn take_deferred() -> Vec<Deferred> {
+    std::mem::take(&mut *DEFERRED.lock().unwrap_or_else(|e| e.into_inner()))
+}
+
+/// A colonist's death seen by the hook while the state was held: applied on the next level tick.
+pub struct PendingDeath {
+    pub uuid: u128,
+    pub pos: Option<[f64; 3]>,
+    pub cause: String,
+    /// What it wore and held at the death, read in the hook (the entity may be gone later).
+    pub gear: Vec<(crate::core::Slot, ItemStack)>,
+    /// The player or colonist who killed it.
+    pub killer: Option<crate::core::goodwill::Killer>,
+}
+
+static PENDING_DEATHS: Mutex<Vec<PendingDeath>> = Mutex::new(Vec::new());
+static PENDING_HURTS: Mutex<Vec<(u32, i32, String, f32)>> = Mutex::new(Vec::new());
+
+pub fn defer_death(d: PendingDeath) {
+    let mut q = PENDING_DEATHS.lock().unwrap_or_else(|e| e.into_inner());
+    if q.len() < 256 {
+        q.push(d);
+    }
+}
+
+pub fn take_deferred_deaths() -> Vec<PendingDeath> {
+    std::mem::take(&mut *PENDING_DEATHS.lock().unwrap_or_else(|e| e.into_inner()))
+}
+
+/// Records a hit on a colonist for the next tick, whether or not the state is free right now.
+pub fn note_hurt(hit: (u32, i32, String, f32)) {
+    let hit = match try_with_state(|state| {
+        if state.hurts.len() < 256 {
+            state.hurts.push(hit.clone());
+        }
+    }) {
+        Some(()) => return,
+        None => hit,
+    };
+    let mut q = PENDING_HURTS.lock().unwrap_or_else(|e| e.into_inner());
+    if q.len() < 256 {
+        q.push(hit);
+    }
+}
+
+/// The hits that arrived while the state was held.
+pub fn take_deferred_hurts() -> Vec<(u32, i32, String, f32)> {
+    std::mem::take(&mut *PENDING_HURTS.lock().unwrap_or_else(|e| e.into_inner()))
+}
+
+/// Forget the open world's state (the world closed).
+pub fn reset() {
+    super::part_block::reset();
+    super::part_player::reset();
+    super::evolution::reset();
+    *STATE.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    *STEER.lock().unwrap_or_else(|e| e.into_inner()) = None;
+}
+
+/// Walk targets by colonist entity, read by the colonists' brain behavior.
+static STEER: Mutex<Option<HashMap<EntityRef, (Pos, f64)>>> = Mutex::new(None);
+
+pub fn steer(entity: EntityRef, target: Option<(Pos, f64)>) {
+    let mut guard = STEER.lock().unwrap_or_else(|e| e.into_inner());
+    let map = guard.get_or_insert_with(HashMap::new);
+    match target {
+        Some(t) => {
+            map.insert(entity, t);
+        }
+        None => {
+            map.remove(&entity);
+        }
+    }
+}
+
+pub fn steering(entity: EntityRef) -> Option<(Pos, f64)> {
+    STEER.lock().unwrap_or_else(|e| e.into_inner()).as_ref()?.get(&entity).copied()
+}
+
+// ---------------------------------------------------------------- saving
+
+pub static SAVE_KEY: OnceLock<AttachmentKey<Compound>> = OnceLock::new();
+
+const CODEC: AttachmentCodec<Compound> = AttachmentCodec { encode: |c, _| Ok(Some(c.clone())), decode: |c, _| Ok(c.clone()) };
+
+pub fn register(r: &mut dyn Registrar) {
+    if let Ok(key) = r.register_attachment_type(AttachmentDescriptor::new("foundry_settlements:camps", Compound::new).serialize(CODEC)) {
+        let _ = SAVE_KEY.set(key);
+    }
+}
+
+fn key(s: &str) -> JavaString {
+    JavaString::from(s)
+}
+
+/// Loads the camps the world saved (once per world).
+pub fn load(host: &mut dyn ServerHost, state: &mut State) {
+    let Some(save) = SAVE_KEY.get() else {
+        state.loaded = true;
+        return;
+    };
+    let data = match save.get_existing(host, Holder::Level, |v| v.cloned()) {
+        Ok(Some(data)) => data,
+        Ok(None) => {
+            log::info!("Foundry Settlements: no saved camps in this world");
+            state.loaded = true;
+            return;
+        }
+        Err(e) => {
+            // Not readable yet (or refused): try again next tick rather than start empty.
+            log::warn!("Foundry Settlements: the saved camps can't be read yet: {e:?}");
+            return;
+        }
+    };
+    state.loaded = true;
+    if let Some(Tag::ByteArray(bytes)) = data.get(&key("json")) {
+        match String::from_utf8(bytes.clone()).map_err(|e| e.to_string()).and_then(|t| decode_camps(&t)) {
+            Ok(camps) => {
+                log::info!("Foundry Settlements: loaded {} camp(s)", camps.len());
+                state.camps = camps;
+            }
+            Err(e) => log::error!("Foundry Settlements: the saved camps can't be read ({e}); they are kept unchanged on disk until the next save"),
+        }
+    }
+    // TS4: the placed-part ledger (older saves have none)
+    if let Some(Tag::ByteArray(bytes)) = data.get(&key("parts")) {
+        super::part_block::decode(&String::from_utf8_lossy(bytes));
+    }
+    // CFG-rules
+    if let Some(Tag::ByteArray(bytes)) = data.get(&key("rules")) {
+        state.rules = crate::core::rules::Rules::decode(&String::from_utf8_lossy(bytes));
+    }
+    // FACTIONS-EVO: older saves have none and start at 0
+    if let Some(Tag::ByteArray(bytes)) = data.get(&key("evolution")) {
+        state.evolution = crate::core::evolution::EvoState::decode(&String::from_utf8_lossy(bytes));
+    }
+    // ANIMALS
+    if let Some(Tag::Int(n)) = data.get(&key("next_colony")) {
+        state.next_colony = (*n).max(0) as u32;
+    }
+    // MAP: older saves have none
+    if let Some(Tag::ByteArray(bytes)) = data.get(&key("visited")) {
+        match crate::core::map::decode_visited(&String::from_utf8_lossy(bytes)) {
+            Ok(visited) => state.visited = visited,
+            Err(e) => log::error!("Foundry Settlements: the visited faction sites can't be read: {e}"),
+        }
+    }
+    // VILLAGES-V1: older saves have none
+    if let Some(Tag::ByteArray(bytes)) = data.get(&key("villages")) {
+        match crate::core::village_rules::VillageRules::decode(&String::from_utf8_lossy(bytes)) {
+            Ok(villages) => state.villages = villages,
+            Err(e) => log::error!("Foundry Settlements: the saved village game rules can't be read: {e}"),
+        }
+    }
+    if let Some(Tag::Compound(cargo)) = data.get(&key("cargo")) {
+        for (k, v) in cargo.iter() {
+            let Ok(name) = k.to_string() else { continue };
+            let Ok(uuid) = u128::from_str_radix(&name, 16) else { continue };
+            let Tag::List(list) = v else { continue };
+            let mut c = Cargo::default();
+            for t in list {
+                if let Tag::Compound(s) = t {
+                    if let Some(stack) = ItemStack::from_nbt(host, s) {
+                        c.add(stack);
+                    }
+                }
+            }
+            state.cargo.insert(uuid, c);
+        }
+    }
+}
+
+fn decode_camps(text: &str) -> Result<Vec<Camp>, String> {
+    camp::decode_all(text)
+}
+
+/// Writes the camps and cargo into the level attachment (saved with the world).
+pub fn save(host: &mut dyn ServerHost, state: &mut State) {
+    let Some(save) = SAVE_KEY.get() else { return };
+    let json = camp::encode_all(&state.camps);
+    let mut data = Compound::new();
+    data.insert(key("json"), Tag::ByteArray(json.into_bytes()));
+    let mut cargo = Compound::new();
+    for (uuid, c) in &state.cargo {
+        let list: Vec<Tag> = c.stacks.iter().filter_map(|s| s.to_nbt(host)).map(Tag::Compound).collect();
+        if !list.is_empty() {
+            cargo.insert(key(&format!("{uuid:032x}")), Tag::List(list));
+        }
+    }
+    data.insert(key("cargo"), Tag::Compound(cargo));
+    // TS4: the placed-part ledger
+    data.insert(key("parts"), Tag::ByteArray(super::part_block::encode().into_bytes()));
+    // CFG-rules
+    data.insert(key("rules"), Tag::ByteArray(state.rules.encode().into_bytes()));
+    // FACTIONS-EVO WS: the evolution lives in `world.json`; the attachment keeps it only until that is written.
+    super::regions::save(&*host, state);
+    if state.world_written.is_empty() {
+        data.insert(key("evolution"), Tag::ByteArray(state.evolution.encode().into_bytes()));
+    }
+    // ANIMALS
+    data.insert(key("next_colony"), Tag::Int(state.next_colony as i32));
+    // MAP
+    data.insert(key("visited"), Tag::ByteArray(crate::core::map::encode_visited(&state.visited).into_bytes()));
+    // VILLAGES-V1
+    data.insert(key("villages"), Tag::ByteArray(state.villages.encode().into_bytes()));
+    if let Err(e) = save.set(host, Holder::Level, data) {
+        log::warn!("Foundry Settlements: saving the camps failed: {e:?}");
+    }
+    state.dirty = false;
+}
+
+#[cfg(test)]
+mod reentrancy_tests {
+    use super::*;
+
+    /// A kill fired from inside a command or the tick re-enters the hooks on the thread that holds the state:
+    /// `try_with_state` must answer `None` there, not block (the round-106 `/foundry body hit` hang).
+    #[test]
+    fn a_hook_inside_the_held_state_defers_instead_of_deadlocking() {
+        let _q = QUEUE_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let inner = with_state(|_| {
+            let seen = try_with_state(|_| ()).is_none();
+            note_hurt((1, 0, "minecraft:generic".into(), 3.0));
+            defer_death(PendingDeath { uuid: 7, pos: None, cause: "test".into(), gear: Vec::new(), killer: None });
+            seen
+        });
+        assert!(inner, "the state is held, so the hook must not lock it again");
+        assert_eq!(take_deferred_hurts().iter().filter(|h| h.0 == 1 && h.3 == 3.0).count(), 1);
+        assert!(take_deferred_deaths().iter().any(|d| d.uuid == 7));
+        assert!(try_with_state(|_| ()).is_some(), "free again once the outer call returns");
+    }
+}

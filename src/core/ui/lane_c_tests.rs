@@ -1,0 +1,659 @@
+//! The work orders, requests, rooms and research windows: the wire form, the button ids, what they
+//! draw (states, disabled buttons, nothing outside the window, every text translated) and the samples
+//! `tools/ui_preview.py` renders.
+
+use super::build::{self, Targets};
+use super::compose::{self, Cmd, Env, Target, compose};
+use super::ids::{Act, Id};
+use super::layout;
+use super::orders::{OrderRow, Orders, RequestRow, Requests};
+use super::research::{BranchTab, NodeDetail, NodeRow, NodeState, Research};
+use super::rooms::{RoomDetail, RoomRow, Rooms};
+use super::view::*;
+use crate::core::camp::Camp;
+use crate::core::modules::{Reason, RequestKind, RequestSource};
+use crate::core::rooms::{Hint, Space, scan};
+use crate::core::screens::{Click, Live, Screen};
+use crate::core::{BlockView, Pos};
+use std::cell::RefCell;
+
+fn root() -> std::path::PathBuf {
+    std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+}
+
+fn lang(name: &str) -> serde_json::Value {
+    serde_json::from_str(&std::fs::read_to_string(root().join(format!("assets/foundry_settlements/lang/{name}.json"))).unwrap()).unwrap()
+}
+
+fn english() -> impl Fn(&str) -> Option<String> {
+    let en = lang("en_us");
+    move |k| en.get(k).and_then(|v| v.as_str()).map(str::to_owned)
+}
+
+/// A fixed-width font: 6 pixels a character.
+fn measure(s: &str) -> f32 {
+    s.chars().count() as f32 * 6.0
+}
+
+fn run(view: &View, scroll: usize, pointer: [f32; 2]) -> compose::Frame {
+    let tr = english();
+    compose(view, scroll, &Env { measure: &measure, tr: &tr, pointer, pressed: None })
+}
+
+fn texts(f: &compose::Frame) -> Vec<String> {
+    f.cmds.iter().filter_map(|c| if let Cmd::Text { text, .. } = c { Some(text.clone()) } else { None }).collect()
+}
+
+fn sends(f: &compose::Frame) -> Vec<(Act, u16, bool)> {
+    f.hits.iter().filter_map(|h| if let Target::Send(id) = h.target { Some((id.act, id.row, h.enabled)) } else { None }).collect()
+}
+
+// ---------------------------------------------------------------- sample views
+
+fn view(manage: bool, body: Body) -> View {
+    View { title: Txt::lit("Ironhold - research (1 running, 2 researchers)"), scroll: 0, manage, edit_perms: manage, body }
+}
+
+fn key(k: &str) -> Txt {
+    Txt::key(k)
+}
+
+pub(crate) fn sample_orders(manage: bool, n: usize) -> View {
+    let names = ["#12 farmer hut (level 2)", "#14 guard tower", "#15 builder hut (level 3)", "#18 small cottage", "#21 warehouse (level 4)"];
+    let rows = (0..n)
+        .map(|i| OrderRow {
+            name: Txt::lit(names[i % names.len()]),
+            what: Txt::Template { en: "%s - %s".into(), args: vec![Txt::lit(if i % 3 == 2 { "Upgrade" } else { "Build" }), Txt::lit("Solid")] },
+            placed: (i as u32 * 37) % 120,
+            total: 120,
+            priority: 4 - i as i32,
+            builder: (i % 3 != 1).then(|| ["Alda", "Brannoch", "Cedrith"][i % 3].to_owned()),
+            armed: i == 2,
+            info: Txt::lit("Needs 12 oak_planks"),
+        })
+        .collect();
+    view(manage, Body::Orders(Orders { rows, total: n as u16, requests: 3 }))
+}
+
+pub(crate) fn sample_requests(manage: bool, n: usize) -> View {
+    let items = ["wheat x16", "iron ingot x4", "sculpture x1", "oak planks x32", "bread x8"];
+    let rows = (0..n)
+        .map(|i| RequestRow {
+            name: Txt::lit(items[i % items.len()]),
+            who: Txt::lit(["From farmer hut (#3) - Waiting for a hauler", "From Ada - Brannoch is bringing it"][i % 2]),
+            reason: Txt::lit("Lacks it for its work"),
+            decor: i == 2,
+        })
+        .collect();
+    view(manage, Body::Requests(Requests { rows, total: n as u16, orders: 5 }))
+}
+
+pub(crate) fn sample_rooms(n: usize, selected: Option<u16>, back: bool) -> View {
+    let names = ["Alda's bedroom", "dining room", "Brannoch's bedroom", "workshop", "prison cell", "storeroom", "rec room", "kitchen", "barracks", "hospital"];
+    let rows: Vec<RoomRow> = (0..n)
+        .map(|i| RoomRow {
+            name: Txt::lit(names[i % names.len()]),
+            imp: [38, 64, 12, 97, 4, 55][i % 6],
+            beauty: [14, 31, -12, 6, -40, 0][i % 6],
+            clean: [20, 0, -75, 10, -140, 0][i % 6],
+            space: [24, 80, 15, 120, 8, 40][i % 6],
+            wealth: [530, 1240, 80, 2900, 20, 400][i % 6],
+            filth: [0, 0, 4, 1, 9, 0][i % 6],
+        })
+        .collect();
+    let detail = selected.map(|_| RoomDetail {
+        title: Txt::lit("Alda's bedroom"),
+        building: Txt::lit("In small cottage"),
+        area: 24,
+        doors: 1,
+        imp_name: key("room.foundry_settlements.imp_mediocre"),
+        imp: 384,
+        mood: Txt::lit("bedroom: +1"),
+        feels: Some(Txt::lit("Felt by Alda")),
+        beauty_word: key("room.foundry_settlements.beauty_neutral"),
+        space_word: key("room.foundry_settlements.cramped"),
+        clean_word: key("room.foundry_settlements.clean_clean"),
+        temp: Some((214, key("room.foundry_settlements.temp_ok"))),
+        counts: [2, 1, 2, 0, 0, 0, 1],
+        owners: vec!["Alda".into(), "Dunmore".into()],
+    });
+    view(true, Body::Rooms(Rooms { back: back.then(|| "Alda".to_owned()), rows, selected, detail }))
+}
+
+pub(crate) fn sample_research(manage: bool, selected: Option<u16>, state: NodeState) -> View {
+    let branches = [("Civilian", 3, 68), ("Combat", 0, 68), ("Technology", 7, 77)].map(|(n, done, total)| BranchTab { name: n.into(), done, total }).to_vec();
+    let tree: [(&str, u8, NodeState); 12] = [
+        ("Masonry", 0, NodeState::Done),
+        ("Metallurgy", 1, NodeState::Running(45)),
+        ("Steel Frames", 2, NodeState::Locked),
+        ("Woodworking", 0, NodeState::Done),
+        ("Carpentry", 1, NodeState::Available),
+        ("Joinery", 2, NodeState::Locked),
+        ("Improved Mining", 0, NodeState::Available),
+        ("Deep Mining", 1, NodeState::Locked),
+        ("Fortune", 2, NodeState::Locked),
+        ("Husbandry", 0, NodeState::Available),
+        ("Irrigation", 0, NodeState::Available),
+        ("Crop Rotation", 1, NodeState::Locked),
+    ];
+    let nodes = tree.iter().map(|(n, d, s)| NodeRow { name: (*n).into(), depth: *d, state: *s }).collect();
+    let detail = selected.map(|s| NodeDetail {
+        name: tree[usize::from(s)].0.into(),
+        subtitle: "Smelting that wastes less".into(),
+        state,
+        status: Txt::lit(match state {
+            NodeState::Done => "Researched",
+            NodeState::Running(_) => "Researching: 44 of 80 units left",
+            NodeState::Available => "Ready to start",
+            NodeState::Locked => "Needs the Masonry research first",
+        }),
+        cost: "8 iron ingot, 4 coal".into(),
+        hours: "0.6".into(),
+        effects: vec![("Smith hut (1)".into(), true), ("Fortune ore bonus (10)".into(), false)],
+    });
+    view(manage, Body::Research(Research { branches, branch: 0, nodes, selected, detail, note: Some(Txt::lit("Needs 8 iron ingot in the stockpile")) }))
+}
+
+fn all_samples() -> Vec<(&'static str, View)> {
+    vec![
+        ("orders", sample_orders(true, 7)),
+        ("orders_denied", sample_orders(false, 3)),
+        ("orders_empty", sample_orders(true, 0)),
+        ("requests", sample_requests(true, 7)),
+        ("requests_empty", sample_requests(true, 0)),
+        ("rooms", sample_rooms(9, Some(0), false)),
+        ("rooms_back", sample_rooms(3, Some(1), true)),
+        ("rooms_none", sample_rooms(4, None, false)),
+        ("rooms_empty", sample_rooms(0, None, false)),
+        ("research", sample_research(true, Some(1), NodeState::Running(45))),
+        ("research_ready", sample_research(true, Some(4), NodeState::Available)),
+        ("research_done", sample_research(true, Some(0), NodeState::Done)),
+        ("research_locked", sample_research(false, Some(2), NodeState::Locked)),
+        ("research_none", sample_research(true, None, NodeState::Available)),
+    ]
+}
+
+#[test]
+fn every_view_survives_the_wire_and_cut_bytes_are_refused() {
+    for (name, view) in all_samples() {
+        let bytes = view.encode();
+        assert!(bytes.len() < MAX_BYTES, "{name}: {} bytes", bytes.len());
+        assert_eq!(View::decode(&bytes), Some(view), "{name}");
+        for cut in 0..bytes.len() {
+            assert_eq!(View::decode(&bytes[..cut]), None, "{name} cut at {cut}");
+        }
+        let mut extra = bytes.clone();
+        extra.push(0);
+        assert_eq!(View::decode(&extra), None, "{name}: trailing bytes");
+    }
+}
+
+#[test]
+fn the_real_windows_fit_the_wire_with_a_big_camp() {
+    let (mut camp, _) = camp();
+    for k in 0..150 {
+        camp.modules.board.raise(RequestSource::Hut(1000 + k), RequestKind::Item, "minecraft:oak_planks", 64, Reason::Lacks, 1);
+    }
+    for screen in screens() {
+        let (view, targets) = build::view(&camp, screen, camp.owner, &Live::default(), 0).unwrap();
+        let bytes = view.encode();
+        assert!(bytes.len() < MAX_BYTES, "{screen:?}: {} bytes", bytes.len());
+        assert!(View::decode(&bytes).is_some(), "{screen:?}");
+        // A list that stops short keeps exactly the rows it sent, and still says how many there are.
+        if let Body::Requests(q) = &view.body {
+            assert!(q.rows.len() < usize::from(q.total) && q.total == 152, "{} of {}", q.rows.len(), q.total);
+            assert_eq!(targets.ext.requests.len(), q.rows.len());
+        }
+    }
+}
+
+// ---------------------------------------------------------------- a camp with something in every window
+
+struct Grid(std::collections::HashMap<Pos, String>);
+
+impl Space for Grid {
+    fn block(&self, p: Pos) -> BlockView {
+        match self.0.get(&p) {
+            Some(id) => BlockView::Block { id: id.clone(), mature: false },
+            None if p[1] < 64 => BlockView::Block { id: "minecraft:stone".into(), mature: false },
+            None => BlockView::Air,
+        }
+    }
+}
+
+/// The owner's camp with two orders, two requests, one room with a sleeper and the research branches.
+/// Returns it with the id of its first colonist.
+pub(crate) fn camp() -> (Camp, crate::core::ColonistId) {
+    let mut camp = super::tests::camp();
+    for x in [0, 200] {
+        camp.add_order(crate::core::blueprint::workshop(), [x + 40, 64, 40], 0, None).unwrap();
+    }
+    camp.modules.board.raise(RequestSource::Hut(1), RequestKind::Item, "minecraft:wheat", 4, Reason::Lacks, 1).unwrap();
+    camp.modules.board.raise(RequestSource::Hut(2), RequestKind::Item, "minecraft:coal", 2, Reason::Lacks, 1).unwrap();
+    let mut g = Grid(Default::default());
+    for x in -1..=5 {
+        for z in -1..=5 {
+            for y in 64..67 {
+                if x == -1 || x == 5 || z == -1 || z == 5 {
+                    g.0.insert([x, y, z], "minecraft:oak_planks".into());
+                }
+            }
+            g.0.insert([x, 67, z], "minecraft:oak_planks".into());
+        }
+    }
+    g.0.insert([1, 64, 1], "minecraft:red_bed".into());
+    g.0.insert([1, 64, 2], "minecraft:red_bed".into());
+    camp.rt.rooms.rooms = scan(&g, ([-1, 64, -1], [5, 67, 5]), Hint::default(), 1).unwrap().rooms;
+    let sleeper = camp.colonists.iter().find(|c| c.prisoner.is_none()).unwrap().id;
+    camp.colonists.iter_mut().find(|c| c.id == sleeper).unwrap().bed = Some([1, 64, 1]);
+    (camp, sleeper)
+}
+
+fn screens() -> [Screen; 4] {
+    [Screen::WorkOrders(0), Screen::Requests, Screen::Rooms, Screen::Research]
+}
+
+fn targets(camp: &Camp, screen: Screen) -> Targets {
+    build::view(camp, screen, camp.owner, &Live::default(), 0).unwrap().1
+}
+
+// ---------------------------------------------------------------- the id -> click map
+
+#[test]
+fn every_button_id_maps_to_the_click_it_stands_for() {
+    let (mut camp, sleeper) = camp();
+    let r = |t: &Targets, act, row| build::resolve(t, Id::new(act, row));
+    let ids: Vec<u32> = crate::core::work_orders_ui::sorted(&camp).iter().map(|o| o.id).collect();
+    let requests: Vec<u32> = camp.modules.board.list(crate::core::modules::Scope::Open).iter().map(|q| q.id).collect();
+
+    let t = targets(&camp, Screen::WorkOrders(0));
+    assert_eq!(r(&t, Act::WorkTab, 1), Some(Click::Open(Screen::Requests)));
+    assert_eq!(r(&t, Act::WorkTab, 0), Some(Click::Open(Screen::WorkOrders(0))));
+    assert_eq!(r(&t, Act::WorkTab, 2), None);
+    assert_eq!(r(&t, Act::Tab, 0), Some(Click::Open(Screen::Camp)), "the town hall's side tabs work here");
+    assert_eq!(r(&t, Act::Tab, 2), Some(Click::Open(Screen::Permissions(2))));
+    assert_eq!(r(&t, Act::Link, super::ids::Link::Rooms.row()), Some(Click::Open(Screen::Rooms)));
+    assert_eq!(r(&t, Act::Close, 0), Some(Click::Close));
+    assert_eq!(r(&t, Act::OrderStep, 3), Some(Click::OrderStep { id: ids[1], up: true }));
+    assert_eq!(r(&t, Act::OrderStep, 2), Some(Click::OrderStep { id: ids[1], up: false }));
+    assert_eq!(r(&t, Act::OrderCancel, 1), Some(Click::OrderCancel { id: ids[1] }));
+    assert_eq!(r(&t, Act::OrderStep, 4), None);
+
+    let t = targets(&camp, Screen::Requests);
+    assert_eq!(r(&t, Act::RequestHandIn, 0), Some(Click::RequestHandIn(requests[0])));
+    assert_eq!(r(&t, Act::RequestWithdraw, 1), Some(Click::RequestWithdraw(requests[1])));
+    assert_eq!(r(&t, Act::RequestHandIn, 2), None);
+    assert_eq!(r(&t, Act::OrderCancel, 0), None, "the orders tab's action");
+
+    let key = crate::core::room_info::key_of(&camp.rt.rooms.rooms[0]);
+    let t = targets(&camp, Screen::Rooms);
+    assert_eq!(r(&t, Act::RoomSelect, 0), Some(Click::Open(Screen::Room(key))));
+    assert_eq!(r(&t, Act::RoomOwner, 0), None, "no room is selected");
+    let t = targets(&camp, Screen::Room(key));
+    assert_eq!(r(&t, Act::RoomOwner, 0), Some(Click::Open(Screen::Colonist(sleeper))));
+    assert_eq!(r(&t, Act::RoomOwner, 1), None);
+    assert_eq!(r(&t, Act::RoomSelect, 1), None);
+
+    let t = targets(&camp, Screen::Research);
+    assert_eq!(r(&t, Act::ResearchTab, 2), Some(Click::ResearchView { tab: 2, page: 0 }));
+    assert_eq!(r(&t, Act::ResearchTab, t.ext.branches as u16), None);
+    assert_eq!(r(&t, Act::ResearchSelect, 0), Some(Click::ResearchView { tab: 0, page: 1 }));
+    assert_eq!(r(&t, Act::ResearchSelect, t.ext.nodes.len() as u16), None);
+    assert_eq!(r(&t, Act::ResearchStart, 0), None, "no topic is selected");
+    assert_eq!(r(&t, Act::Back, 0), Some(Click::Open(Screen::Camp)));
+    assert_eq!(r(&t, Act::Tab, 0), None, "the research book has no side tabs");
+    camp.research.view = (0, 1);
+    let t = targets(&camp, Screen::Research);
+    let first = t.ext.nodes[0];
+    assert_eq!(r(&t, Act::ResearchStart, 0), Some(Click::ResearchStart(first)));
+    assert_eq!(r(&t, Act::ResearchCancel, 0), Some(Click::ResearchCancel(first)));
+}
+
+#[test]
+fn a_window_refuses_the_actions_of_other_windows() {
+    let (camp, _) = camp();
+    let mine = [Act::OrderStep, Act::OrderCancel, Act::OrderBuilder, Act::WorkTab, Act::RequestHandIn, Act::RequestWithdraw, Act::RoomSelect, Act::RoomOwner, Act::ResearchTab, Act::ResearchSelect, Act::ResearchStart, Act::ResearchCancel];
+    // None of lane C's actions reaches the town hall, prison or arrest windows.
+    for screen in [Screen::Camp, Screen::Citizens, Screen::Permissions(1), Screen::Prison, Screen::Arrest] {
+        let t = targets(&camp, screen);
+        for act in mine {
+            assert_eq!(build::resolve(&t, Id::new(act, 0)), None, "{screen:?} {act:?}");
+        }
+    }
+    // And lane A's list actions reach none of these windows.
+    for screen in screens() {
+        let t = targets(&camp, screen);
+        for act in [Act::OpenCitizen, Act::PermRank, Act::PermToggle, Act::PermPlayer, Act::PrisonerOrder, Act::PrisonerOps, Act::OpenArrest, Act::ArrestGuest] {
+            assert_eq!(build::resolve(&t, Id::new(act, 0)), None, "{screen:?} {act:?}");
+        }
+    }
+}
+
+#[test]
+fn every_changing_click_needs_manage_huts_and_looking_needs_nothing() {
+    use crate::core::permissions::Action;
+    use crate::core::screens::click_needs;
+    for click in [
+        Click::OrderStep { id: 1, up: true },
+        Click::OrderCancel { id: 1 },
+        Click::RequestHandIn(1),
+        Click::RequestWithdraw(1),
+        Click::ResearchStart("civilian/stamina"),
+        Click::ResearchCancel("civilian/stamina"),
+    ] {
+        assert_eq!(click_needs(&click), Some(Action::ManageHuts), "{click:?}");
+    }
+    for click in [Click::ResearchView { tab: 1, page: 3 }, Click::Open(Screen::Rooms), Click::Close] {
+        assert_eq!(click_needs(&click), None, "{click:?}");
+    }
+}
+
+// ---------------------------------------------------------------- what is drawn
+
+#[test]
+fn research_rows_draw_their_state() {
+    let f = run(&sample_research(true, Some(1), NodeState::Running(45)), 0, [0.0, 0.0]);
+    let sprites: Vec<&str> = f.cmds.iter().filter_map(|c| if let Cmd::Sprite { tex, .. } = c { Some(tex.as_str()) } else { None }).collect();
+    for tex in ["research_button_medium_blue", "research_button_medium_light_gray", "research_button_medium_light_green", "icon_check", "icon_start", "locked_icon_light_gray"] {
+        assert!(sprites.contains(&tex), "{tex} not drawn");
+    }
+    // The running row (Metallurgy, 45%) carries a progress strip of 45% of its width, indented one tier.
+    let geom = f.list.map(|l| l.geom);
+    let geom = geom.unwrap_or_else(|| compose::list_geom(&sample_research(true, Some(1), NodeState::Running(45))).unwrap());
+    let row = geom.row_rect(1, 0).unwrap();
+    let want = ((row[2] - 6.0 - 2.0) * 0.45).round();
+    assert!(f.cmds.iter().any(|c| matches!(c, Cmd::Fill { rect, .. } if rect[3] == 2.0 && rect[2] == want && rect[0] == row[0] + 7.0)), "no 45% strip");
+    let all = texts(&f);
+    assert!(all.iter().any(|t| t.starts_with("Researching: 44 of 80")), "{all:?}");
+    assert!(all.iter().any(|t| t.starts_with("Cost: 8 iron")), "{all:?}");
+    assert!(all.iter().any(|t| t == "Time: 0.6 h"), "{all:?}");
+    assert!(all.iter().any(|t| t.starts_with("Fortune ore bonus")), "the effects fit under the cost and time: {all:?}");
+}
+
+#[test]
+fn start_and_cancel_follow_the_state_and_the_rank() {
+    let button = |manage, state| {
+        let f = run(&sample_research(manage, Some(1), state), 0, [0.0, 0.0]);
+        sends(&f).into_iter().filter(|s| matches!(s.0, Act::ResearchStart | Act::ResearchCancel)).collect::<Vec<_>>()
+    };
+    assert_eq!(button(true, NodeState::Available), [(Act::ResearchStart, 0, true)]);
+    assert_eq!(button(true, NodeState::Running(1)), [(Act::ResearchCancel, 0, true)]);
+    assert_eq!(button(false, NodeState::Available), [(Act::ResearchStart, 0, false)]);
+    assert_eq!(button(false, NodeState::Running(1)), [(Act::ResearchCancel, 0, false)]);
+    assert!(button(true, NodeState::Done).is_empty() && button(true, NodeState::Locked).is_empty());
+}
+
+#[test]
+fn the_order_buttons_send_their_row_and_are_off_without_the_right() {
+    let all = sends(&run(&sample_orders(true, 7), 0, [0.0, 0.0]));
+    for want in [(Act::OrderStep, 0, true), (Act::OrderStep, 1, true), (Act::OrderCancel, 4, true), (Act::OrderBuilder, 0, true), (Act::WorkTab, 1, true)] {
+        assert!(all.contains(&want), "{want:?} missing in {all:?}");
+    }
+    assert!(!all.iter().any(|s| s.0 == Act::OrderBuilder && s.1 == 1), "an unclaimed order has no builder to open");
+    assert!(!all.iter().any(|s| s.1 >= 5 && s.0 == Act::OrderCancel), "five rows fit");
+    let scrolled = sends(&run(&sample_orders(true, 7), 2, [0.0, 0.0]));
+    assert!(scrolled.contains(&(Act::OrderCancel, 6, true)));
+    let denied = sends(&run(&sample_orders(false, 3), 0, [0.0, 0.0]));
+    assert!(denied.iter().filter(|s| matches!(s.0, Act::OrderStep | Act::OrderCancel)).all(|s| !s.2), "{denied:?}");
+    // The armed row asks to be pressed again.
+    let all = texts(&run(&sample_orders(true, 3), 0, [0.0, 0.0]));
+    assert_eq!(all.iter().filter(|t| *t == "Sure?").count(), 1);
+    assert_eq!(all.iter().filter(|t| *t == "Stop").count(), 2);
+}
+
+#[test]
+fn request_buttons_say_hand_in_or_order_it() {
+    let f = run(&sample_requests(true, 4), 0, [0.0, 0.0]);
+    let all = texts(&f);
+    assert_eq!(all.iter().filter(|t| *t == "Hand in").count(), 3);
+    assert_eq!(all.iter().filter(|t| *t == "Order it").count(), 1);
+    assert_eq!(all.iter().filter(|t| *t == "Withdraw").count(), 4);
+    assert!(sends(&f).contains(&(Act::RequestWithdraw, 3, true)));
+}
+
+#[test]
+fn the_rooms_table_lists_every_column_and_selects() {
+    let f = run(&sample_rooms(9, Some(0), false), 0, [0.0, 0.0]);
+    let all = texts(&f);
+    for want in ["Imp.", "Beauty", "Clean", "Space", "Value", "Filth", "1240", "-4.0", "-1.40"] {
+        assert!(all.iter().any(|t| t == want), "{want} missing in {all:?}");
+    }
+    assert!(sends(&f).contains(&(Act::RoomSelect, 6, true)), "seven rows fit");
+    assert!(!sends(&f).iter().any(|s| s.0 == Act::RoomSelect && s.1 == 7));
+    assert!(sends(&f).contains(&(Act::RoomOwner, 1, true)));
+    assert!(!sends(&f).iter().any(|s| s.0 == Act::Back));
+    assert!(sends(&run(&sample_rooms(3, Some(1), true), 0, [0.0, 0.0])).contains(&(Act::Back, 0, true)));
+}
+
+#[test]
+fn nothing_is_drawn_outside_the_window() {
+    for (name, view) in all_samples() {
+        for scroll in [0, 3, 99] {
+            let f = run(&view, scroll, [150.0, 100.0]);
+            for c in &f.cmds {
+                let r = match c {
+                    Cmd::Sprite { dst, .. } => *dst,
+                    Cmd::Fill { rect, .. } => *rect,
+                    Cmd::Text { at, text, .. } => [at[0], at[1], measure(text), 8.0],
+                    Cmd::Item { at, size, .. } => [at[0], at[1], *size, *size],
+                    Cmd::Tooltip(_) => continue,
+                };
+                assert!(r[0] >= -0.01 && r[1] >= -0.01 && r[0] + r[2] <= f.size[0] + 0.01 && r[1] + r[3] <= f.size[1] + 0.01, "{name}: {c:?} outside {:?}", f.size);
+            }
+            for c in &f.cmds {
+                if let Cmd::Sprite { tex, .. } = c {
+                    assert!(layout::texture_size(tex).is_some(), "{name}: {tex} is not in layout::TEXTURES");
+                }
+            }
+        }
+    }
+}
+
+/// Every key these windows can show exists in both languages, with the same arguments.
+#[test]
+fn every_window_text_exists_in_english_and_german() {
+    let asked = RefCell::new(Vec::<String>::new());
+    let tr = |k: &str| {
+        asked.borrow_mut().push(k.to_owned());
+        None
+    };
+    let collect = |view: &View| {
+        // The texts inside the view: render each against the recording translator.
+        let mut keys = vec![];
+        view.title.keys(&mut keys);
+        match &view.body {
+            Body::Orders(o) => o.rows.iter().for_each(|r| [&r.name, &r.what, &r.info].into_iter().for_each(|t| t.keys(&mut keys))),
+            Body::Requests(q) => q.rows.iter().for_each(|r| [&r.name, &r.who, &r.reason].into_iter().for_each(|t| t.keys(&mut keys))),
+            Body::Rooms(r) => {
+                r.rows.iter().for_each(|x| x.name.keys(&mut keys));
+                if let Some(d) = &r.detail {
+                    [&d.title, &d.building, &d.imp_name, &d.mood, &d.beauty_word, &d.space_word, &d.clean_word].into_iter().for_each(|t| t.keys(&mut keys));
+                }
+            }
+            Body::Research(r) => {
+                r.detail.iter().for_each(|d| d.status.keys(&mut keys));
+                r.note.iter().for_each(|n| n.keys(&mut keys));
+            }
+            _ => {}
+        }
+        asked.borrow_mut().extend(keys);
+        for (scroll, pointer) in [(0, [0.0, 0.0]), (0, [150.0, 90.0]), (2, [300.0, 120.0])] {
+            let _ = compose(view, scroll, &Env { measure: &measure, tr: &tr, pointer, pressed: None });
+        }
+    };
+    for (_, view) in all_samples() {
+        collect(&view);
+    }
+    // Real views too: kinds, stages, requests, room words and research states come from the core.
+    let (mut camp, _) = camp();
+    let key = crate::core::room_info::key_of(&camp.rt.rooms.rooms[0]);
+    camp.rt.rooms.rooms[0].t_c = Some(20.0);
+    for screen in screens().into_iter().chain([Screen::Room(key)]) {
+        collect(&build::view(&camp, screen, camp.owner, &Live::default(), 0).unwrap().0);
+    }
+    for sel in [1, 2] {
+        camp.research.view = (3, sel);
+        collect(&build::view(&camp, Screen::Research, camp.owner, &Live::default(), 0).unwrap().0);
+    }
+    let (en, de) = (lang("en_us"), lang("de_de"));
+    let mut keys = asked.into_inner();
+    keys.sort();
+    keys.dedup();
+    assert!(keys.len() > 40, "{} keys asked", keys.len());
+    for k in &keys {
+        let e = en.get(k).and_then(|v| v.as_str()).unwrap_or_else(|| panic!("{k} is not in en_us"));
+        let d = de.get(k).and_then(|v| v.as_str()).unwrap_or_else(|| panic!("{k} is not in de_de"));
+        assert!(!e.is_empty() && !d.is_empty(), "{k}");
+        assert_eq!(e.matches("%s").count(), d.matches("%s").count(), "{k}: the arguments differ between the languages");
+    }
+}
+
+// ---------------------------------------------------------------- the preview's source
+
+/// Writes the commands of these windows for `tools/ui_preview.py` (run with `FOUNDRY_UI_DUMP=1`).
+#[test]
+fn dump_the_lane_c_windows_for_the_preview() {
+    let tr = english();
+    let mut windows = vec![];
+    // (name, view, scroll, pointer)
+    let shots: Vec<(&str, View, usize, [f32; 2])> = vec![
+        ("orders", sample_orders(true, 7), 0, [0.0, 0.0]),
+        ("requests", sample_requests(true, 6), 0, [0.0, 0.0]),
+        ("rooms", sample_rooms(9, Some(0), false), 0, [0.0, 0.0]),
+        ("research", sample_research(true, Some(1), NodeState::Running(45)), 0, [0.0, 0.0]),
+        ("research_ready", sample_research(true, Some(4), NodeState::Available), 0, [0.0, 0.0]),
+    ];
+    for (name, view, scroll, pointer) in shots {
+        let f = compose(&view, scroll, &Env { measure: &measure, tr: &tr, pointer, pressed: None });
+        let cmds: Vec<_> = f
+            .cmds
+            .iter()
+            .map(|c| match c {
+                Cmd::Sprite { tex, dst } => serde_json::json!({"op": "sprite", "tex": tex, "dst": dst}),
+                Cmd::Fill { rect, argb } => serde_json::json!({"op": "fill", "rect": rect, "argb": argb}),
+                Cmd::Text { text, at, argb, shadow } => serde_json::json!({"op": "text", "text": text, "at": at, "argb": argb, "shadow": shadow}),
+                Cmd::Item { item, at, size } => serde_json::json!({"op": "item", "item": item, "at": at, "size": size}),
+                Cmd::Tooltip(lines) => serde_json::json!({"op": "tooltip", "lines": lines}),
+            })
+            .collect();
+        windows.push(serde_json::json!({"name": name, "size": f.size, "pointer": pointer, "cmds": cmds}));
+    }
+    let out = serde_json::to_string_pretty(&serde_json::json!({"windows": windows, "font_px": 6.0})).unwrap();
+    if std::env::var_os("FOUNDRY_UI_DUMP").is_some() {
+        std::fs::write(root().join("tools/ui_preview_cmds_c.json"), out).unwrap();
+    }
+}
+
+/// The texts of the research window's right page.
+fn right_page(f: &compose::Frame) -> Vec<String> {
+    f.cmds
+        .iter()
+        .filter_map(|c| match c {
+            Cmd::Text { text, at, .. } if at[0] == layout::RIGHT_PAGE => Some(text.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+fn needs_note() -> Txt {
+    Txt::from(crate::line!("error.foundry_settlements.research_needs", "Needs %s %s (have %s)", 64, "polished blackstone bricks", 0))
+}
+
+#[test]
+fn every_topic_of_the_tree_is_shown_whole() {
+    use crate::core::research_tree as rt;
+    let (camp, _) = camp();
+    for code in ["en_us", "de_de"] {
+        let map = lang(code);
+        let tr = move |k: &str| map.get(k).and_then(|v| v.as_str()).map(str::to_owned);
+        let mut topics = 0;
+        for node in rt::tree().branches.iter().flat_map(|b| rt::tree().in_branch(&b.id)) {
+            topics += 1;
+            let real = crate::core::ui::research::detail(&camp, node);
+            for state in [real.state, NodeState::Available, NodeState::Running(50)] {
+                // The status the game shows with that state.
+                let status = match state {
+                    s if s == real.state => real.status.clone(),
+                    NodeState::Running(_) => Txt::from(crate::line!("screen.foundry_settlements.research_running", "Researching: %s of %s units left", node.units / 2, node.units)),
+                    _ => Txt::key("ui.foundry_settlements.research_ready"),
+                };
+                let d = NodeDetail { state, status, ..real.clone() };
+                let rows = vec![NodeRow { name: d.name.clone(), depth: 0, state }];
+                let body = Research { branches: vec![], branch: 0, nodes: rows, selected: Some(0), detail: Some(d.clone()), note: Some(needs_note()) };
+                let f = compose(&view(true, Body::Research(body)), 0, &Env { measure: &measure, tr: &tr, pointer: [0.0, 0.0], pressed: None });
+                let shown = right_page(&f).join(" ");
+                for word in d.name.split_whitespace().chain(d.subtitle.split_whitespace()).chain(d.effects.iter().flat_map(|e| e.0.split_whitespace())) {
+                    assert!(shown.contains(word), "{code} {}: {word:?} is not in {shown:?}", node.id);
+                }
+                assert!(!f.hits.iter().any(|h| h.target == Target::Info && h.rect[3] > 20.0), "{code} {} {state:?} overflows: {shown:?}", node.id);
+                assert!(d.effects.iter().all(|e| !e.0.contains('%') || !e.0.contains('$')), "{}: {:?}", node.id, d.effects);
+                assert!(d.effects.iter().all(|e| !e.0.contains("%s")), "{}: {:?}", node.id, d.effects);
+            }
+        }
+        assert!(topics > 150, "{topics} topics");
+    }
+}
+
+#[test]
+fn effect_names_take_the_levels_value() {
+    use crate::core::ui::research::effect_name;
+    assert_eq!(effect_name("Archer Armor +%3$s%%", Some(0.05)), "Archer Armor +5%");
+    assert_eq!(effect_name("Archer Damage +%s", Some(0.5)), "Archer Damage +0.5");
+    assert_eq!(effect_name("Max Citizens to %2$s", Some(25.0)), "Max Citizens to 25");
+    assert_eq!(effect_name("Fortune ore bonus", Some(10.0)), "Fortune ore bonus (10)");
+    assert_eq!(effect_name("Unlocks the sifter", None), "Unlocks the sifter");
+}
+
+#[test]
+fn the_stockpile_note_is_only_for_a_topic_that_has_not_started() {
+    let says = |state: NodeState, selected: Option<u16>| {
+        let mut v = sample_research(true, selected, state);
+        let Body::Research(r) = &mut v.body else { panic!("research") };
+        r.note = Some(Txt::lit("Zinc?"));
+        run(&v, 0, [0.0, 0.0]).cmds.iter().any(|c| matches!(c, Cmd::Text { text, .. } if text == "Zinc?"))
+    };
+    assert!(says(NodeState::Available, Some(1)));
+    for state in [NodeState::Running(5), NodeState::Done, NodeState::Locked] {
+        assert!(!says(state, Some(1)), "{state:?}");
+    }
+    assert!(!says(NodeState::Available, None));
+    // Picking another topic drops the answer to the last press.
+    let (mut camp, _) = camp();
+    camp.research.note = Some(crate::line!("message.foundry_settlements.no_topic", "No such topic."));
+    crate::core::screens::apply(&mut camp, Screen::Research, &Click::ResearchView { tab: 0, page: 2 }, false);
+    assert_eq!(camp.research.note, None);
+}
+
+#[test]
+fn a_cost_wraps_between_its_entries_and_the_effect_has_its_tooltip() {
+    let v = sample_research(true, Some(1), NodeState::Running(45));
+    let f = run(&v, 0, [0.0, 0.0]);
+    let lines = right_page(&f);
+    assert!(lines.iter().any(|l| l == "4 coal"), "{lines:?}");
+    let at = f.cmds.iter().find_map(|c| match c {
+        Cmd::Text { text, at, .. } if text.starts_with("Fortune") => Some(*at),
+        _ => None,
+    });
+    let [x, y] = at.expect("the second effect");
+    let over = run(&v, 0, [x + 2.0, y + 3.0]);
+    let tip = over.cmds.iter().find_map(|c| match c {
+        Cmd::Tooltip(lines) => Some(lines.join(" ")),
+        _ => None,
+    });
+    assert!(tip.as_deref().is_some_and(|t| t.starts_with("Fortune ore bonus (10)")), "{tip:?}");
+}
+
+#[test]
+fn a_disabled_buttons_label_is_readable_on_its_grey() {
+    let lum = |c: [u8; 3]| {
+        let ch = |v: u8| {
+            let v = f32::from(v) / 255.0;
+            if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
+        };
+        0.2126 * ch(c[0]) + 0.7152 * ch(c[1]) + 0.0722 * ch(c[2])
+    };
+    let [_, r, g, b] = layout::OFF_LABEL.to_be_bytes();
+    // The middle of the `builder_button_*_disabled` textures.
+    let ratio = (lum([128, 123, 104]) + 0.05) / (lum([r, g, b]) + 0.05);
+    assert!(ratio >= 4.5, "{ratio}");
+}

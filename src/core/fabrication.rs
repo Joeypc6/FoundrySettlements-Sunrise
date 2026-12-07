@@ -1,0 +1,309 @@
+//! The fabrication bench (BN1): the camp's orders for prosthetics and bionics, and the smith's job that
+//! makes one at a bench from stockpile materials.
+//!
+//! The orders are the camp's, not one bench's: any bench in the camp's reach works them, so a bench
+//! that is broken or moved loses nothing. An order is worked when its research is done, a smith is
+//! skilled enough and the stockpile holds the materials; the others wait without blocking it.
+
+use super::bionics::{self, Def};
+use super::camp::{Camp, STORE_RETRY, TaskKind, block_of};
+use super::jobs::{Action, Detail, Job, JobKey, Stage};
+use super::{Counts, Face, Line, Pos, Reason, Recipe, Work, World, manhattan};
+use crate::line;
+use serde::{Deserialize, Serialize};
+
+/// Different items on order at once.
+pub const MAX_BILLS: usize = 15;
+/// Pieces one order holds at most.
+pub const MAX_COUNT: u32 = 16;
+/// Bench ticks of one second of a recipe's work.
+pub const TICKS_PER_SEC: u32 = 20;
+
+/// One item on order.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Bill {
+    pub id: u32,
+    pub item: String,
+    /// Pieces still to make.
+    pub left: u32,
+}
+
+/// The camp's fabrication orders.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Orders {
+    pub bills: Vec<Bill>,
+    pub next: u32,
+}
+
+impl Orders {
+    pub fn is_empty(&self) -> bool {
+        self.bills.is_empty()
+    }
+
+    /// Pieces of `item` on order.
+    pub fn queued(&self, item: &str) -> u32 {
+        self.bills.iter().filter(|b| b.item == item).map(|b| b.left).sum()
+    }
+
+    /// Pieces on order altogether.
+    pub fn total(&self) -> u32 {
+        self.bills.iter().map(|b| b.left).sum()
+    }
+}
+
+/// Why an order was refused.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Refusal {
+    /// Not something the bench makes.
+    Unknown,
+    /// The research node (id) is not done.
+    NeedsResearch(&'static str),
+    /// The order is at its limit.
+    Full,
+    /// A relic part: nobody can make it.
+    NotCraftable,
+}
+
+impl Refusal {
+    pub fn line(self) -> Line {
+        match self {
+            Refusal::Unknown => line!("fabrication.foundry_settlements.unknown", "The fabrication bench doesn't make that."),
+            Refusal::NeedsResearch(id) => needs_research(id),
+            Refusal::NotCraftable => line!("fabrication.foundry_settlements.not_craftable", "Nobody can make that; traders sometimes sell it."),
+            Refusal::Full => line!("fabrication.foundry_settlements.full", "That order is full (%s pieces).", MAX_COUNT),
+        }
+    }
+}
+
+/// A research node's name.
+pub fn research_name(id: &str) -> String {
+    super::research_tree::tree().node(id).map_or_else(|| id.to_owned(), |n| n.name.clone())
+}
+
+fn needs_research(id: &str) -> Line {
+    line!("screen.foundry_settlements.needs_topic", "Needs the %s research first", research_name(id))
+}
+
+/// The recipe a definition is crafted with.
+pub fn recipe(def: &Def) -> Recipe {
+    Recipe { inputs: def.ingredients.iter().map(|(i, n)| ((*i).to_owned(), *n)).collect(), output: def.id.to_owned(), count: 1 }
+}
+
+/// The first material `stock` is short of for one piece.
+pub fn missing(def: &Def, stock: &Counts) -> Option<&'static str> {
+    def.ingredients.iter().find(|(i, n)| stock.get(*i).copied().unwrap_or(0) < *n).map(|(i, _)| *i)
+}
+
+impl Camp {
+    /// Whether the camp's research allows the recipe.
+    pub fn may_fabricate(&self, def: &Def) -> Result<(), Refusal> {
+        if !def.is_craftable() {
+            return Err(Refusal::NotCraftable);
+        }
+        if def.researched(&|r| self.research.has(r)) { Ok(()) } else { Err(Refusal::NeedsResearch(def.research)) }
+    }
+
+    /// Puts `count` more of `item` (an id or short name) on order; answers how many are on order now.
+    pub fn order_part(&mut self, item: &str, count: u32) -> Result<u32, Refusal> {
+        let def = bionics::find(item).ok_or(Refusal::Unknown)?;
+        self.may_fabricate(def)?;
+        let count = count.max(1);
+        if let Some(b) = self.fabrication.bills.iter_mut().find(|b| b.item == def.id) {
+            if b.left >= MAX_COUNT {
+                return Err(Refusal::Full);
+            }
+            b.left = b.left.saturating_add(count).min(MAX_COUNT);
+            return Ok(b.left);
+        }
+        if self.fabrication.bills.len() >= MAX_BILLS {
+            return Err(Refusal::Full);
+        }
+        self.fabrication.next += 1;
+        let left = count.min(MAX_COUNT);
+        self.fabrication.bills.push(Bill { id: self.fabrication.next, item: def.id.to_owned(), left });
+        Ok(left)
+    }
+
+    /// Takes `count` of `item` off the order; answers how many are still on order.
+    pub fn unorder_part(&mut self, item: &str, count: u32) -> u32 {
+        let Some(def) = bionics::find(item) else { return 0 };
+        if let Some(b) = self.fabrication.bills.iter_mut().find(|b| b.item == def.id) {
+            b.left = b.left.saturating_sub(count);
+        }
+        self.fabrication.bills.retain(|b| b.left > 0);
+        self.fabrication.queued(def.id)
+    }
+
+    /// The highest Smith skill among the colonists who do smithing.
+    pub fn best_fabricator(&self) -> Option<u32> {
+        self.colonists
+            .iter()
+            .filter(|c| c.prisoner.is_none() && (c.hired == Some(Work::Smith) || c.priorities.get(Work::Smith).is_some()))
+            .map(|c| c.skill(Work::Smith))
+            .max()
+    }
+
+    /// The cell colonist `i` works at `bench` from; none free (or reached): there is no room.
+    pub(crate) fn stand_at_bench(&self, w: &dyn World, i: usize, bench: Pos) -> Result<Pos, Reason> {
+        let id = self.colonists[i].id;
+        let from = w.colonist_pos(id).map_or(bench, block_of);
+        super::work::bench_spot(w, bench, from, &|p| self.rt.no_path.contains_key(&(id, p))).ok_or(Reason::NoBenchRoom)
+    }
+
+    /// Whether no side of the bench can be worked from.
+    pub(crate) fn bench_walled(&self, w: &dyn World, bench: Pos) -> bool {
+        self.rt.bench_unreachable.contains_key(&bench) || super::work::bench_spot(w, bench, bench, &|_| false).is_none()
+    }
+
+    /// Set when every fabrication bench the camp has lacks room to work at it.
+    pub fn bench_room_gap(&self) -> Option<Line> {
+        let none_free = !self.rt.benches.is_empty() && self.rt.benches.iter().all(|b| self.rt.walled_benches.contains(b));
+        none_free.then(|| Reason::NoBenchRoom.line())
+    }
+
+    /// A walk to the work cell failed: the task goes on from another side of the bench, cargo and all.
+    /// `false`: no side is left (the bench is left alone for a while).
+    pub(crate) fn try_other_side(&mut self, i: usize, w: &dyn World, spot: Pos, now: u64) -> bool {
+        let id = self.colonists[i].id;
+        let Some(bench) = self.colonists[i].task.as_ref().and_then(|t| t.bench) else { return false };
+        self.rt.no_path.insert((id, spot), now + STORE_RETRY);
+        let Ok(next) = self.stand_at_bench(w, i, bench) else {
+            self.rt.bench_unreachable.insert(bench, now + STORE_RETRY);
+            return false;
+        };
+        if let Some(task) = self.colonists[i].task.as_mut() {
+            for s in task.stages.iter_mut().filter(|s| s.at == spot && s.action.at_bench()) {
+                s.at = next;
+            }
+            task.best = f64::INFINITY;
+            task.since = now;
+        }
+        true
+    }
+
+    /// Why nothing happens to an order of `def` just now, with what `stock` holds (`None`: it can be made).
+    pub fn fabrication_gap(&self, def: &Def, stock: &Counts) -> Option<Line> {
+        if let Err(e) = self.may_fabricate(def) {
+            return Some(e.line());
+        }
+        if self.rt.benches.is_empty() {
+            return Some(line!("fabrication.foundry_settlements.no_bench", "No bench near the town hall"));
+        }
+        if let Some(line) = self.bench_room_gap() {
+            return Some(line);
+        }
+        if self.best_fabricator().is_none_or(|s| s < def.skill) {
+            return Some(line!("fabrication.foundry_settlements.no_smith", "Needs a smith with skill %s", def.skill));
+        }
+        missing(def, stock).map(|i| Reason::WaitingFor(i.to_owned()).line())
+    }
+
+    /// Jade over a fabrication bench: the pieces on order and what is being made there.
+    pub fn bench_jade(&self, pos: Pos) -> Vec<Line> {
+        if !self.rt.benches.contains(&pos) {
+            return Vec::new();
+        }
+        let mut lines = vec![line!("fabrication.foundry_settlements.on_order", "Pieces on order: %s", self.fabrication.total())];
+        if self.rt.walled_benches.contains(&pos) {
+            lines.push(Reason::NoBenchRoom.line());
+        }
+        let worker = self.rt.claims.get(&JobKey::Fabricate { bench: pos }).and_then(|c| self.colonists.iter().find(|x| x.id == *c));
+        if let Some(c) = worker {
+            lines.push(line!("fabrication.foundry_settlements.worked_by", "%s is working here", c.name.clone()));
+        }
+        lines
+    }
+
+    /// Pieces of order `bill` colonists are making right now.
+    fn being_made(&self, bill: u32) -> u32 {
+        let n = self
+            .colonists
+            .iter()
+            .filter_map(|c| c.task.as_ref())
+            .filter(|t| t.stages.iter().any(|s| matches!(s.action, Action::Fabricate { bill: b, .. } if b == bill)))
+            .count();
+        n as u32
+    }
+
+    /// One job per free bench, each for a piece that can be made now.
+    pub(crate) fn plan_fabricate(&mut self, w: &dyn World, stock: &Counts, board: &mut Vec<Job>) {
+        let now = w.time();
+        self.rt.bench_unreachable.retain(|_, until| *until > now);
+        self.rt.walled_benches = self.rt.benches.iter().copied().filter(|b| self.bench_walled(w, *b)).collect();
+        if self.rt.benches.is_empty() || self.fabrication.is_empty() {
+            return;
+        }
+        let Some(skill) = self.best_fabricator() else { return };
+        // The materials the pieces already planned in this pass will take.
+        let mut left_over = stock.clone();
+        let mut pieces: Vec<(u32, &'static Def)> = Vec::new();
+        for b in &self.fabrication.bills {
+            let Some(def) = bionics::def(&b.item) else { continue };
+            if self.may_fabricate(def).is_err() || skill < def.skill {
+                continue;
+            }
+            for _ in self.being_made(b.id)..b.left {
+                if pieces.len() >= self.rt.benches.len() || missing(def, &left_over).is_some() {
+                    break;
+                }
+                for (item, n) in def.ingredients {
+                    if let Some(have) = left_over.get_mut(*item) {
+                        *have = have.saturating_sub(*n);
+                    }
+                }
+                pieces.push((b.id, def));
+            }
+        }
+        // A bench without room, or lately failed at, must not take the piece another one can make.
+        let free = self.rt.benches.iter().filter(|p| {
+            let key = JobKey::Fabricate { bench: **p };
+            !self.rt.walled_benches.contains(p) && !self.rt.claims.contains_key(&key) && !self.rt.backoff.contains_key(&key)
+        });
+        for (&bench, (bill, def)) in free.zip(pieces) {
+            board.push(Job { key: JobKey::Fabricate { bench }, at: bench, urgent: false, detail: Detail::Fabricate { bill, item: def.id.to_owned() } });
+        }
+    }
+
+    /// Stages: fetch the materials, work at the bench, store the piece.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn stage_fabricate(
+        &mut self,
+        i: usize,
+        bill: u32,
+        bench: Pos,
+        w: &dyn World,
+        cargo: &Counts,
+        stages: &mut Vec<Stage>,
+        reserved: &mut Vec<(Pos, String, u32)>,
+    ) -> Result<(), Reason> {
+        let withdrawn = || Reason::Refused("order withdrawn".into());
+        let def = self.fabrication.bills.iter().find(|b| b.id == bill).and_then(|b| bionics::def(&b.item)).ok_or_else(withdrawn)?;
+        // Before anything is fetched: with no room there is nothing to carry back and forth.
+        let spot = self.stand_at_bench(w, i, bench)?;
+        for (item, n) in def.ingredients {
+            self.fetch(w, item, *n, bench, cargo, stages, reserved)?;
+        }
+        let dest = self.rt.stockpiles.iter().copied().min_by_key(|p| manhattan(*p, bench)).ok_or(Reason::NoStorageSpace)?;
+        stages.push(Stage::timed(spot, Action::Fabricate { bill, recipe: recipe(def) }, def.work_secs * TICKS_PER_SEC));
+        stages.push(Stage::new(dest, Action::Put { to: dest, face: Face::Up, item: def.id.to_owned(), count: 1 }));
+        Ok(())
+    }
+
+    /// The work at the bench is done: the materials become the piece and the order counts it off. The
+    /// order withdrawn or the research lost meanwhile: nothing is used up.
+    pub(crate) fn do_fabricate(&mut self, i: usize, w: &mut dyn World, bill: u32, recipe: &Recipe) -> Result<bool, Reason> {
+        let id = self.colonists[i].id;
+        let open = self.fabrication.bills.iter().any(|b| b.id == bill && b.item == recipe.output && b.left > 0);
+        let allowed = bionics::def(&recipe.output).is_some_and(|d| self.may_fabricate(d).is_ok());
+        if !open || !allowed || !matches!(self.colonists[i].task.as_ref().map(|t| &t.kind), Some(TaskKind::Job(JobKey::Fabricate { .. }))) {
+            return Err(Reason::Refused("order withdrawn".into()));
+        }
+        let cargo = w.cargo(id);
+        if let Some((item, _)) = recipe.inputs.iter().find(|(item, n)| cargo.get(item).copied().unwrap_or(0) < *n) {
+            return Err(Reason::WaitingFor(item.clone()));
+        }
+        w.craft(id, recipe)?;
+        self.unorder_part(&recipe.output, 1);
+        Ok(true)
+    }
+}

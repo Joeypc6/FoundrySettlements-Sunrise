@@ -1,0 +1,7878 @@
+{
+ "source": "MineColonies (ldtteam, GPL-3.0) blueprints",
+ "fallback": "medievaloak",
+ "styles": {
+  "acacia": {
+   "build": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "farm": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "mine": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "haul": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "smith": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "cook": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "guard": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "doctor": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "lumber": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "research": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "ranch": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "operate": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "townhall": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "residence": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "firefight": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "hunt": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "clean": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "tailor": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "craft": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "art": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "baker": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "kitchen": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "crusher": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "sifter": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "smeltery": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "stonesmeltery": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "glassblower": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "fletcher": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "concretemixer": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "chickenherder": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "swineherder": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "shepherd": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "rabbithutch": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "beekeeper": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "stable": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "plantation": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "florist": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "barracks": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "barrackstower": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "gatehouse": [
+    1,
+    2,
+    3
+   ],
+   "combatacademy": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "university": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "school": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "enchanter": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "mysticalsite": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "alchemist": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "warehouse": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "netherworker": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "graveyard": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "tavern": [
+    1,
+    2,
+    3
+   ],
+   "fish": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "authors": [
+    "John Reiher"
+   ],
+   "desc": "In the heat of the Savanna, you'll find the perfect spot for a place to live. Making use of the native acacia trees, this style is semi-modern, more of a ranch style than an urban one.",
+   "name": "Urban Savanna",
+   "icon": "style/acacia.png",
+   "item": "minecraft:acacia_stairs",
+   "h1": true
+  },
+  "ancientathens": {
+   "build": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "smith": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "guard": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "doctor": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "research": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "operate": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "townhall": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "residence": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "firefight": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "hunt": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "clean": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "tailor": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "craft": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "art": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "kitchen": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "crusher": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "sifter": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "smeltery": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "stonesmeltery": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "glassblower": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "fletcher": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "concretemixer": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "swineherder": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "shepherd": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "rabbithutch": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "beekeeper": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "stable": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "plantation": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "florist": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "barracks": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "gatehouse": [
+    1,
+    2,
+    3
+   ],
+   "combatacademy": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "university": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "school": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "enchanter": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "mysticalsite": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "alchemist": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "warehouse": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "graveyard": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "tavern": [
+    1,
+    2,
+    3
+   ],
+   "authors": [
+    "John Reiher",
+    "Pixblockus",
+    "_Raycoms_",
+    "Thodor12"
+   ],
+   "desc": "In the Age of Aristotle and Plato, a great Mediterranean power dominates the Aegean Sea. Start your own Hellenistic Empire and rival the great Greek capital.",
+   "name": "Ancient Athens",
+   "icon": "style/ancientathens.png",
+   "item": "minecraft:cut_sandstone",
+   "h1": true
+  },
+  "birch": {
+   "build": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "farm": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "mine": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "haul": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "smith": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "cook": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "guard": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "doctor": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "lumber": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "research": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "ranch": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "operate": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "townhall": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "residence": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "firefight": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "hunt": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "clean": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "tailor": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "craft": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "art": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "baker": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "kitchen": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "crusher": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "sifter": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "smeltery": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "stonesmeltery": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "glassblower": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "fletcher": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "concretemixer": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "chickenherder": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "swineherder": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "shepherd": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "rabbithutch": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "beekeeper": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "stable": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "plantation": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "florist": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "barracks": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "barrackstower": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "gatehouse": [
+    1,
+    2,
+    3
+   ],
+   "combatacademy": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "university": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "school": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "enchanter": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "mysticalsite": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "alchemist": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "warehouse": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "graveyard": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "tavern": [
+    1,
+    2,
+    3
+   ],
+   "fish": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "authors": [
+    "Raycoms",
+    "Aravan",
+    "Cugo"
+   ],
+   "desc": "[Beginner] This style is a perfect fit when you plan to settle closely to a birch forest and are looking for a modern look.",
+   "name": "Urban Birch",
+   "icon": "style/birch.png",
+   "item": "minecraft:birch_planks",
+   "h1": true
+  },
+  "caledonia": {
+   "build": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "farm": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "mine": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "haul": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "smith": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "cook": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "guard": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "doctor": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "lumber": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "research": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "ranch": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "operate": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "townhall": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "residence": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "firefight": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "hunt": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "clean": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "tailor": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "craft": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "art": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "baker": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "kitchen": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "crusher": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "sifter": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "smeltery": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "stonesmeltery": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "glassblower": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "fletcher": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "concretemixer": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "chickenherder": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "swineherder": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "shepherd": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "rabbithutch": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "beekeeper": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "plantation": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "florist": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "barracks": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "barrackstower": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "gatehouse": [
+    1,
+    2,
+    3
+   ],
+   "combatacademy": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "university": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "school": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "enchanter": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "mysticalsite": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "alchemist": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "warehouse": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "netherworker": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "graveyard": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "tavern": [
+    1,
+    2,
+    3
+   ],
+   "fish": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "authors": [
+    "Thaylar"
+   ],
+   "desc": "Welcome to Caledonia! A beautiful mixture of Colonial British and French architecture, nestled in the South Pacific. An urban style, suited for dense housing and grand buildings of all types.",
+   "name": "Caledonia",
+   "icon": "style/caledonia.png",
+   "item": "minecraft:stone_bricks",
+   "h1": true
+  },
+  "cavern": {
+   "build": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "farm": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "mine": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "haul": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "smith": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "cook": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "guard": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "doctor": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "lumber": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "research": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "ranch": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "operate": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "townhall": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "residence": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "firefight": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "hunt": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "clean": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "tailor": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "craft": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "art": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "baker": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "kitchen": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "crusher": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "sifter": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "smeltery": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "stonesmeltery": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "glassblower": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "fletcher": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "concretemixer": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "chickenherder": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "swineherder": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "shepherd": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "rabbithutch": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "beekeeper": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "plantation": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "florist": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "barracks": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "barrackstower": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "combatacademy": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "university": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "school": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "enchanter": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "mysticalsite": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "alchemist": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "warehouse": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "netherworker": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "graveyard": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "tavern": [
+    1,
+    2,
+    3
+   ],
+   "fish": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "authors": [
+    "LadyShatana"
+   ],
+   "desc": "[Advanced] Delve into the depths of the earth with this interconnecting style! If you like Lego, love Tetris and are obsessed with organization this is the style for you.",
+   "name": "Cavern",
+   "icon": "style/cavern.png",
+   "item": "minecraft:stone",
+   "h1": true
+  },
+  "colonial": {
+   "build": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "smith": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "guard": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "doctor": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "research": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "operate": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "townhall": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "residence": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "firefight": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "hunt": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "clean": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "tailor": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "craft": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "art": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "kitchen": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "crusher": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "sifter": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "smeltery": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "stonesmeltery": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "glassblower": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "fletcher": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "concretemixer": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "shepherd": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "rabbithutch": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "stable": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "plantation": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "barracks": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "barrackstower": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "gatehouse": [
+    1,
+    2,
+    3
+   ],
+   "combatacademy": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "university": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "school": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "mysticalsite": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "warehouse": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "graveyard": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "tavern": [
+    1,
+    2,
+    3
+   ],
+   "authors": [
+    "Raycoms",
+    "John Reiher",
+    "SomeAddons",
+    "Thodor12"
+   ],
+   "desc": "[Beginner] This is the default MineColonies Style. Set in the early colonial age it mixes elements of neo-classical architecture with an early industrial flavor",
+   "name": "Colonial",
+   "icon": "style/colonial.png",
+   "item": "minecraft:stone_bricks",
+   "h1": true
+  },
+  "darkoak": {
+   "build": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "farm": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "mine": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "haul": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "smith": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "cook": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "guard": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "doctor": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "lumber": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "research": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "ranch": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "operate": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "townhall": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "residence": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "firefight": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "hunt": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "clean": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "tailor": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "craft": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "art": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "baker": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "kitchen": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "crusher": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "sifter": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "smeltery": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "stonesmeltery": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "glassblower": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "fletcher": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "concretemixer": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "chickenherder": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "swineherder": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "shepherd": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "rabbithutch": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "beekeeper": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "plantation": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "florist": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "barracks": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "barrackstower": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "gatehouse": [
+    1,
+    2,
+    3
+   ],
+   "combatacademy": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "university": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "school": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "enchanter": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "mysticalsite": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "alchemist": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "warehouse": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "netherworker": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "graveyard": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "tavern": [
+    1,
+    2,
+    3
+   ],
+   "fish": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "authors": [
+    "Annie",
+    "Cugo"
+   ],
+   "desc": "If building in a spooky forest is an idea that makes you smile, this is the colony design for you! This interconnected treetop set blends in to the surrounding dark oak forest, yet keeps your citizens safe at the same time.",
+   "name": "Dark Oak Treehouse",
+   "icon": "style/darkoak.png",
+   "item": "minecraft:dark_oak_leaves",
+   "h1": true
+  },
+  "fortress": {
+   "build": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "farm": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "mine": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "haul": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "smith": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "cook": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "guard": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "doctor": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "lumber": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "research": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "ranch": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "operate": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "townhall": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "residence": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "firefight": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "hunt": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "clean": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "tailor": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "craft": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "art": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "baker": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "kitchen": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "crusher": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "sifter": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "smeltery": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "stonesmeltery": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "glassblower": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "fletcher": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "concretemixer": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "chickenherder": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "swineherder": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "shepherd": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "rabbithutch": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "beekeeper": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "stable": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "plantation": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "florist": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "barracks": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "barrackstower": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "gatehouse": [
+    1,
+    2,
+    3
+   ],
+   "combatacademy": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "university": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "school": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "enchanter": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "mysticalsite": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "alchemist": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "warehouse": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "netherworker": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "graveyard": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "tavern": [
+    1,
+    2,
+    3
+   ],
+   "fish": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "authors": [
+    "Aravan"
+   ],
+   "desc": "[Advanced] Every Monarch dreams of having the perfect capital city, where everyone works hard and everything is clean and organized. No pesky holes to fall into, no random heaps of dirt to detour around.",
+   "name": "Fortress",
+   "icon": "style/fortress.png",
+   "item": "minecraft:stone_bricks",
+   "h1": true
+  },
+  "incan": {
+   "build": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "farm": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "mine": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "haul": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "smith": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "cook": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "guard": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "doctor": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "lumber": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "research": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "ranch": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "operate": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "townhall": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "residence": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "firefight": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "hunt": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "clean": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "tailor": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "craft": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "art": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "baker": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "crusher": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "sifter": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "smeltery": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "stonesmeltery": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "glassblower": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "fletcher": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "concretemixer": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "chickenherder": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "swineherder": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "shepherd": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "rabbithutch": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "beekeeper": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "plantation": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "florist": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "barracks": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "barrackstower": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "gatehouse": [
+    1,
+    2,
+    3
+   ],
+   "combatacademy": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "university": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "school": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "enchanter": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "mysticalsite": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "alchemist": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "warehouse": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "netherworker": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "graveyard": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "tavern": [
+    1,
+    2,
+    3
+   ],
+   "fish": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "authors": [
+    "Raycoms",
+    "John Reiher",
+    "SomeAddons"
+   ],
+   "desc": "Conquer the Andes and grow your own Incan empire! Buildings should be placed on or into the mountain ranges of your growing empire.",
+   "name": "Incan",
+   "icon": "style/incan.png",
+   "item": "minecraft:cobblestone",
+   "h1": true
+  },
+  "jungle": {
+   "build": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "farm": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "mine": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "haul": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "smith": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "cook": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "guard": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "doctor": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "lumber": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "research": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "ranch": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "operate": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "townhall": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "residence": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "firefight": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "hunt": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "clean": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "tailor": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "craft": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "art": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "baker": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "kitchen": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "crusher": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "sifter": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "smeltery": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "stonesmeltery": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "glassblower": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "fletcher": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "concretemixer": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "chickenherder": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "swineherder": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "shepherd": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "rabbithutch": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "beekeeper": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "stable": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "plantation": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "florist": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "barracks": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "barrackstower": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "gatehouse": [
+    1,
+    2,
+    3
+   ],
+   "combatacademy": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "university": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "school": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "enchanter": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "mysticalsite": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "alchemist": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "warehouse": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "netherworker": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "graveyard": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "tavern": [
+    1,
+    2,
+    3
+   ],
+   "fish": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "authors": [
+    "John Reiher",
+    "assisted by Raycoms & Pixblockus"
+   ],
+   "desc": "Live like the Swiss Family Robinson, or your favorite SciFi movie franchise tree dwellers! This style builds around the native Jungle trees, though you will have to plant your own in many cases. Link the buildings with skyways over the undergrowth of the jungle canopy.",
+   "name": "Jungle Treehouse",
+   "icon": "style/jungle.png",
+   "item": "minecraft:jungle_leaves",
+   "h1": true
+  },
+  "lostcity": {
+   "build": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "farm": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "mine": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "haul": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "smith": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "cook": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "guard": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "doctor": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "lumber": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "research": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "ranch": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "operate": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "townhall": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "residence": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "firefight": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "hunt": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "clean": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "tailor": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "craft": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "art": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "baker": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "crusher": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "sifter": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "smeltery": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "stonesmeltery": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "glassblower": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "fletcher": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "concretemixer": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "chickenherder": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "swineherder": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "shepherd": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "rabbithutch": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "beekeeper": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "plantation": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "florist": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "barracks": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "combatacademy": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "university": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "school": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "enchanter": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "mysticalsite": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "alchemist": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "warehouse": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "netherworker": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "graveyard": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "tavern": [
+    1,
+    2,
+    3
+   ],
+   "fish": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "authors": [
+    "Raycoms",
+    "John Reiher",
+    "SomeAddons"
+   ],
+   "desc": "Resurrect the Ruins of the Lost City and restore the Empire to its lost Glory!",
+   "name": "Lost Mesa City",
+   "icon": "style/lostcity.png",
+   "item": "minecraft:grass_block",
+   "h1": true
+  },
+  "medievalbirch": {
+   "build": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "farm": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "mine": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "haul": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "smith": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "cook": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "guard": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "doctor": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "lumber": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "research": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "ranch": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "operate": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "townhall": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "residence": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "firefight": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "hunt": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "clean": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "tailor": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "craft": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "art": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "baker": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "kitchen": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "crusher": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "sifter": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "smeltery": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "stonesmeltery": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "glassblower": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "fletcher": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "concretemixer": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "chickenherder": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "swineherder": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "shepherd": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "rabbithutch": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "beekeeper": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "plantation": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "florist": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "barracks": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "barrackstower": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "gatehouse": [
+    1,
+    2,
+    3
+   ],
+   "combatacademy": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "university": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "school": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "enchanter": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "mysticalsite": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "alchemist": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "warehouse": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "netherworker": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "graveyard": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "tavern": [
+    1,
+    2,
+    3
+   ],
+   "fish": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "authors": [
+    "Carlansor"
+   ],
+   "desc": "[Intermediate] Hear ye! A new castle emerges! Find a Good spot near a river and a forest and build your own medieval town! Alt townhall is a castle and regular one's a manor, some buildings are better placed near water and mind the size of the university and library! Those usually go well placed together.",
+   "name": "Medieval Birch",
+   "icon": "style/medievalbirch.png",
+   "item": "minecraft:birch_stairs",
+   "h1": true
+  },
+  "medievaldarkoak": {
+   "build": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "farm": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "mine": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "haul": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "smith": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "cook": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "guard": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "doctor": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "lumber": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "research": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "ranch": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "operate": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "townhall": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "residence": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "firefight": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "hunt": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "clean": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "tailor": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "craft": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "art": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "baker": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "kitchen": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "crusher": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "sifter": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "smeltery": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "stonesmeltery": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "glassblower": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "fletcher": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "concretemixer": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "chickenherder": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "swineherder": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "shepherd": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "rabbithutch": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "beekeeper": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "plantation": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "florist": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "barracks": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "barrackstower": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "gatehouse": [
+    1,
+    2,
+    3
+   ],
+   "combatacademy": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "university": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "school": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "enchanter": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "mysticalsite": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "alchemist": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "warehouse": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "netherworker": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "graveyard": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "tavern": [
+    1,
+    2,
+    3
+   ],
+   "fish": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "authors": [
+    "Carlansor"
+   ],
+   "desc": "[Intermediate] Hear ye! A new castle emerges! Find a Good spot near a river and a forest and build your own medieval town! Alt townhall is a castle and regular one's a manor, some buildings are better placed near water and mind the size of the university and library! Those usually go well placed together.",
+   "name": "Medieval Dark Oak",
+   "icon": "style/medievaldarkoak.png",
+   "item": "minecraft:cobblestone",
+   "h1": true
+  },
+  "medievaloak": {
+   "build": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "farm": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "mine": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "haul": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "smith": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "cook": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "guard": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "doctor": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "lumber": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "research": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "ranch": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "operate": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "townhall": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "residence": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "firefight": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "hunt": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "clean": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "tailor": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "craft": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "art": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "prison": [
+    1,
+    2,
+    3
+   ],
+   "baker": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "kitchen": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "crusher": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "sifter": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "smeltery": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "stonesmeltery": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "glassblower": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "fletcher": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "concretemixer": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "chickenherder": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "swineherder": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "shepherd": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "rabbithutch": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "beekeeper": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "plantation": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "florist": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "barracks": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "barrackstower": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "gatehouse": [
+    1,
+    2,
+    3
+   ],
+   "combatacademy": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "university": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "school": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "enchanter": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "mysticalsite": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "alchemist": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "warehouse": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "netherworker": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "graveyard": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "tavern": [
+    1,
+    2,
+    3
+   ],
+   "fish": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "authors": [
+    "Carlansor"
+   ],
+   "desc": "[Intermediate] Hear ye! A new castle emerges! Find a Good spot near a river and a forest and build your own medieval town! Alt townhall is a castle and regular one's a manor, some buildings are better placed near water and mind the size of the university and library! Those usually go well placed together.",
+   "name": "Medieval Oak",
+   "icon": "style/medievaloak.png",
+   "item": "minecraft:cobblestone",
+   "h1": true,
+   "stable": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ]
+  },
+  "medievalspruce": {
+   "build": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "farm": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "mine": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "haul": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "smith": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "cook": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "guard": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "doctor": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "lumber": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "research": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "ranch": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "operate": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "townhall": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "residence": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "firefight": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "hunt": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "clean": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "tailor": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "craft": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "art": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "baker": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "kitchen": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "crusher": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "sifter": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "smeltery": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "stonesmeltery": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "glassblower": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "fletcher": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "concretemixer": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "chickenherder": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "swineherder": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "shepherd": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "rabbithutch": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "beekeeper": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "plantation": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "florist": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "barracks": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "barrackstower": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "gatehouse": [
+    1,
+    2,
+    3
+   ],
+   "combatacademy": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "university": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "school": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "enchanter": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "mysticalsite": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "alchemist": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "warehouse": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "netherworker": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "graveyard": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "tavern": [
+    1,
+    2,
+    3
+   ],
+   "fish": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "authors": [
+    "Carlansor"
+   ],
+   "desc": "[Intermediate] Hear ye! A new castle emerges! Find a Good spot near a river and a forest and build your own medieval town! Alt townhall is a castle and regular one's a manor, some buildings are better placed near water and mind the size of the university and library! Those usually go well placed together.",
+   "name": "Medieval Spruce",
+   "icon": "style/medievalspruce.png",
+   "item": "minecraft:cobblestone",
+   "h1": true
+  },
+  "nordic": {
+   "build": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "farm": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "mine": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "haul": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "smith": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "cook": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "guard": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "doctor": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "lumber": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "research": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "ranch": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "operate": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "townhall": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "residence": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "firefight": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "hunt": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "clean": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "tailor": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "craft": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "art": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "baker": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "kitchen": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "crusher": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "sifter": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "smeltery": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "stonesmeltery": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "glassblower": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "fletcher": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "concretemixer": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "chickenherder": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "swineherder": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "shepherd": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "rabbithutch": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "beekeeper": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "stable": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "plantation": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "florist": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "barracks": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "barrackstower": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "gatehouse": [
+    1,
+    2,
+    3
+   ],
+   "combatacademy": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "university": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "school": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "enchanter": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "mysticalsite": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "alchemist": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "warehouse": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "netherworker": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "graveyard": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "tavern": [
+    1,
+    2,
+    3
+   ],
+   "fish": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "authors": [
+    "Luna",
+    "John Reiher"
+   ],
+   "desc": "The Norsemen are back and are looking for a new Leader. Create a flourishing Norsemen Empire and strike fear in the hearts of your Neighbors!",
+   "name": "Nordic Spruce",
+   "icon": "style/nordic.png",
+   "item": "minecraft:spruce_planks",
+   "h1": true
+  },
+  "original": {
+   "build": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "farm": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "mine": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "haul": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "smith": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "cook": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "guard": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "doctor": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "lumber": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "research": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "ranch": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "operate": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "townhall": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "residence": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "firefight": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "hunt": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "clean": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "tailor": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "craft": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "art": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "baker": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "kitchen": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "crusher": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "sifter": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "smeltery": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "stonesmeltery": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "glassblower": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "fletcher": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "concretemixer": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "chickenherder": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "swineherder": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "shepherd": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "rabbithutch": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "beekeeper": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "stable": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "plantation": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "florist": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "barracks": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "barrackstower": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "gatehouse": [
+    1,
+    2,
+    3
+   ],
+   "combatacademy": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "university": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "school": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "enchanter": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "mysticalsite": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "alchemist": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "warehouse": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "netherworker": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "graveyard": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "tavern": [
+    1,
+    2,
+    3
+   ],
+   "fish": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "authors": [
+    "many"
+   ],
+   "desc": "[Beginner] This is the Classic MineColonies Style. It is simplistic in nature and serves a lot of the essential blueprints to raiders, miners, etc.",
+   "name": "Minecolonies Original",
+   "icon": "style/original.png",
+   "item": "minecraft:dark_oak_stairs",
+   "h1": true
+  },
+  "pagoda": {
+   "build": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "farm": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "mine": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "haul": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "smith": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "cook": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "guard": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "doctor": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "lumber": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "research": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "ranch": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "operate": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "townhall": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "residence": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "firefight": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "hunt": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "clean": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "tailor": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "craft": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "art": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "baker": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "kitchen": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "crusher": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "sifter": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "smeltery": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "stonesmeltery": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "glassblower": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "fletcher": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "concretemixer": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "chickenherder": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "swineherder": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "shepherd": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "rabbithutch": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "beekeeper": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "plantation": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "florist": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "barracks": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "barrackstower": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "gatehouse": [
+    1,
+    2,
+    3
+   ],
+   "combatacademy": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "university": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "school": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "enchanter": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "mysticalsite": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "alchemist": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "warehouse": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "netherworker": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "graveyard": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "tavern": [
+    1,
+    2,
+    3
+   ],
+   "fish": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "authors": [
+    "Thaylar"
+   ],
+   "desc": "Construct your Pagoda Empire and take over all the Cherry Blossom Biomes you can find!",
+   "name": "Pagoda",
+   "icon": "style/pagoda.png",
+   "item": "minecraft:oak_stairs",
+   "h1": true
+  },
+  "sandstone": {
+   "build": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "smith": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "guard": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "doctor": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "research": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "operate": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "townhall": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "firefight": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "hunt": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "clean": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "tailor": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "craft": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "art": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "kitchen": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "crusher": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "sifter": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "smeltery": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "stonesmeltery": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "glassblower": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "fletcher": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "concretemixer": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "chickenherder": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "swineherder": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "shepherd": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "rabbithutch": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "stable": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "plantation": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "florist": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "barracks": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "barrackstower": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "gatehouse": [
+    1,
+    2,
+    3
+   ],
+   "combatacademy": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "university": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "school": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "enchanter": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "mysticalsite": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "alchemist": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "warehouse": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "graveyard": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "tavern": [
+    1,
+    2,
+    3
+   ],
+   "authors": [
+    "Raycoms",
+    "John Reiher",
+    "SomeAddons",
+    "AravanFox",
+    "Moobien"
+   ],
+   "desc": "It's 1001 Nights. Pack in your Magic Carpet and build up your own Desert Empire!",
+   "name": "Desert Oasis",
+   "icon": "style/sandstone.png",
+   "item": "minecraft:cut_sandstone",
+   "h1": true
+  },
+  "shire": {
+   "build": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "smith": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "guard": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "doctor": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "research": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "operate": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "townhall": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "firefight": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "hunt": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "clean": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "tailor": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "craft": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "art": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "kitchen": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "crusher": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "sifter": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "smeltery": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "stonesmeltery": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "glassblower": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "fletcher": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "concretemixer": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "chickenherder": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "swineherder": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "shepherd": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "rabbithutch": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "stable": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "plantation": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "barracks": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "barrackstower": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "gatehouse": [
+    1,
+    2,
+    3
+   ],
+   "combatacademy": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "university": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "school": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "enchanter": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "mysticalsite": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "alchemist": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "warehouse": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "graveyard": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "tavern": [
+    1,
+    2,
+    3
+   ],
+   "authors": [
+    "Daddy_P1G",
+    "JohnReiher",
+    "and others"
+   ],
+   "desc": "Welcome to the Shire, where there's mutton to eat, beer to drink, and a nice shady tree to rest under. Pull up a chair and rest up, soon it will be time for Elevenses..",
+   "name": "Shire",
+   "icon": "style/shire.png",
+   "item": "minecraft:oak_planks",
+   "h1": true
+  },
+  "spacewars": {
+   "build": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "farm": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "mine": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "haul": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "smith": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "cook": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "guard": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "doctor": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "lumber": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "research": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "ranch": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "operate": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "townhall": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "residence": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "firefight": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "hunt": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "clean": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "tailor": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "craft": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "art": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "baker": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "kitchen": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "crusher": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "sifter": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "smeltery": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "stonesmeltery": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "glassblower": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "fletcher": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "concretemixer": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "chickenherder": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "swineherder": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "shepherd": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "rabbithutch": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "beekeeper": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "stable": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "plantation": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "florist": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "barracks": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "barrackstower": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "gatehouse": [
+    1,
+    2,
+    3
+   ],
+   "combatacademy": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "university": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "school": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "enchanter": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "mysticalsite": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "alchemist": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "warehouse": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "netherworker": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "graveyard": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "tavern": [
+    1,
+    2,
+    3
+   ],
+   "fish": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "authors": [
+    "JohnReiher & Raycoms"
+   ],
+   "desc": "[Advanced] It's Space Wars baby! Settle down your favorite desert planet and follow the motto: \"Go Big or Go Home!\" This style is not for the weak of heart, as it uses a lot of resources to build everything. Make sure it's a desert that you build this in.",
+   "name": "Space Wars",
+   "icon": "style/spacewars.png",
+   "item": "minecraft:sandstone",
+   "h1": true
+  },
+  "truedwarven": {
+   "build": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "farm": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "mine": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "haul": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "smith": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "cook": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "guard": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "doctor": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "lumber": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "research": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "ranch": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "operate": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "townhall": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "residence": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "firefight": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "hunt": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "clean": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "tailor": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "craft": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "art": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "baker": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "crusher": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "sifter": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "smeltery": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "stonesmeltery": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "glassblower": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "fletcher": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "concretemixer": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "chickenherder": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "swineherder": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "shepherd": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "rabbithutch": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "beekeeper": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "plantation": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "florist": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "barracks": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "barrackstower": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "combatacademy": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "university": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "school": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "enchanter": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "warehouse": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "tavern": [
+    1,
+    2,
+    3
+   ],
+   "fish": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "authors": [
+    "Luna"
+   ],
+   "desc": "This is the perfect pack for all the cave dwellers. Build up your colony and let your builder take care of the Stalactites.",
+   "name": "Stalactite Caves",
+   "icon": "style/truedwarven.png",
+   "item": "minecraft:stone_bricks",
+   "h1": true
+  },
+  "warped": {
+   "build": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "farm": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "mine": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "haul": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "smith": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "cook": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "guard": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "doctor": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "lumber": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "research": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "ranch": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "operate": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "townhall": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "residence": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "firefight": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "hunt": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "clean": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "tailor": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "craft": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "art": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "baker": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "kitchen": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "crusher": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "sifter": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "smeltery": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "stonesmeltery": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "glassblower": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "fletcher": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "concretemixer": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "chickenherder": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "swineherder": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "shepherd": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "rabbithutch": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "beekeeper": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "plantation": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "florist": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "barracks": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "barrackstower": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "combatacademy": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "university": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "school": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "enchanter": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "mysticalsite": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "alchemist": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "warehouse": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "netherworker": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "graveyard": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "tavern": [
+    1,
+    2,
+    3
+   ],
+   "fish": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "authors": [
+    "Cugo"
+   ],
+   "desc": "The perfect pack to build up a colony in the nether. Beware of Zombified Piglins!",
+   "name": "Warped Netherlands",
+   "icon": "style/warped.png",
+   "item": "minecraft:netherrack",
+   "h1": true
+  }
+ }
+}

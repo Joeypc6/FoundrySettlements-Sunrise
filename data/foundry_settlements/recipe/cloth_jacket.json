@@ -1,0 +1,14 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "pattern": [
+    "MMM"
+  ],
+  "key": {
+    "M": "foundry_settlements:cloth_bolt"
+  },
+  "result": {
+    "id": "foundry_settlements:cloth_jacket",
+    "count": 1
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "template": "minecraft:skeleton",
+  "allowed_in_peaceful": false,
+  "sounds": {
+    "ambient": "foundry_settlements:mob.barbarian.say",
+    "hurt": "foundry_settlements:mob.barbarian.hurt",
+    "death": "foundry_settlements:mob.barbarian.death"
+  }
+}

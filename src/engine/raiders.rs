@@ -1,0 +1,292 @@
+//! RAIDS R1: the 15 raider entity types (data: `sunrise/entity_type`) in the world: spawned with
+//! their stats and gear ([`crate::core::raiders`]), their goals, their experience, and the
+//! `living_conversion_pre` and `finalize_spawn` vetoes that keep the zombie and skeleton templates'
+//! own spawn rules off them (RAIDS 9).
+//!
+//! Nothing here reads the colony state: the join hook fires inside spawns the level tick makes.
+
+use crate::core::raiders::{self, Hand, Loadout, Piece};
+use crate::core::raids::{self, Role, Spawn};
+use crate::core::{beauty, garments};
+use mod_api::*;
+use std::collections::BTreeSet;
+use std::sync::Mutex;
+
+/// Marks a raider the debug command spawned: its drops are the PC probe's.
+pub const PROBE_TAG: &str = "foundry_raid_probe";
+
+/// Raiders loaded now, by entity id (for the look sync).
+static LOADED: Mutex<BTreeSet<u32>> = Mutex::new(BTreeSet::new());
+
+/// The raiders whose type file copies the skeleton; the rest copy the zombie.
+const SKELETONS: [&str; 7] = [
+    "foundry_settlements:archerbarbarian",
+    "foundry_settlements:archerpirate",
+    "foundry_settlements:archermummy",
+    "foundry_settlements:pharao",
+    "foundry_settlements:norsemenarcher",
+    "foundry_settlements:amazon",
+    "foundry_settlements:amazonchief",
+];
+
+fn template(kind: &str) -> &'static str {
+    if SKELETONS.contains(&kind) { "minecraft:skeleton" } else { "minecraft:zombie" }
+}
+
+pub fn register(r: &mut dyn Registrar) {
+    // A type only its JSON file defines has no attribute row, so armour and the marker range cannot be written.
+    for (kind, ..) in raids::RAIDERS {
+        // A refusal fails the mod's load by itself.
+        let _ = r.declare_entity_attributes(kind, template(kind), Vec::new());
+    }
+    super::raider_render::register(r);
+}
+
+/// Spawns one raider (or a vanilla extra) with what its raid gives it, and its rider; their UUIDs in
+/// that order, none where the game refuses (peaceful).
+pub fn spawn(host: &mut dyn ServerHost, level: LevelRef, raider: &Spawn) -> Vec<u128> {
+    let Some(entity) = level.spawn_mob(host, raider.kind, raider.at, SpawnReason::Event) else { return Vec::new() };
+    if let Some(mob) = host.mob(entity) {
+        let _ = mob.set_persistence_required(host);
+    }
+    equip(host, entity, raider);
+    behave(host, entity, raider.kind);
+    let Some(uuid) = entity.uuid(host) else { return Vec::new() };
+    let mut spawned = vec![uuid];
+    // A ravager's rider spawns with it and mounts.
+    if let Some(rider) = raider.rider {
+        let rider = Spawn { kind: rider, rider: None, elite: false, ..raider.clone() };
+        if let Some(&uuid) = spawn(host, level, &rider).first() {
+            spawned.push(uuid);
+            if let Some(rider) = level.entity_by_uuid(host, EntityUuid(uuid)) {
+                if let Err(e) = rider.start_riding(host, entity, true) {
+                    log::warn!("foundry: a raider could not mount: {e:?}");
+                }
+            }
+        }
+    }
+    spawned
+}
+
+/// Stats, gear, spawn protection and the chief's marker.
+fn equip(host: &mut dyn ServerHost, entity: EntityRef, raider: &Spawn) {
+    let Some(living) = host.living(entity) else { return };
+    let Some(stats) = raiders::stats(raider.kind, raider.level, raider.diff_mod, raider.elite) else { return };
+    for (attribute, value) in [
+        ("minecraft:max_health", stats.health),
+        ("minecraft:armor", stats.armour),
+        ("minecraft:attack_damage", stats.damage),
+        ("minecraft:movement_speed", stats.speed),
+        ("minecraft:follow_range", stats.follow_range),
+    ] {
+        if !living.set_attribute_base(host, attribute, value) {
+            log::warn!("foundry: {} has no {attribute}", raider.kind);
+        }
+    }
+    let _ = living.set_health(host, stats.health as f32);
+    // The captain's set: either of the two, by where it appeared.
+    let second = (raider.at[0].floor() as i64 ^ raider.at[2].floor() as i64) & 1 == 1;
+    let Loadout { hand, armour } = raiders::loadout(raider.kind, raider.tier, second);
+    let held = hand.and_then(|h| hand_stack(&*host, h));
+    // Every slot is written: what the template might have put there goes.
+    let pieces = armour.map(|p| p.and_then(|p| armour_stack(&*host, p)));
+    let slots = [EquipmentSlot::Head, EquipmentSlot::Chest, EquipmentSlot::Legs, EquipmentSlot::Feet];
+    for (slot, stack) in std::iter::once((EquipmentSlot::MainHand, held)).chain(slots.into_iter().zip(pieces)) {
+        if let Err(e) = living.set_equipment(host, slot, stack) {
+            log::warn!("foundry: {} could not wear {slot:?}: {e:?}", raider.kind);
+        }
+    }
+    let resistance = host.effect_key("minecraft:resistance");
+    if let Some(key) = resistance {
+        let _ = living.add_effect(host, &ActiveEffect::new(key, raiders::SPAWN_PROTECTION, 4, false, false, false));
+    }
+    if raids::raider(raider.kind).is_some_and(|r| r.1 == Role::Chief) {
+        if !living.set_attribute_base(host, "minecraft:waypoint_transmit_range", raiders::MARKER_RANGE) {
+            log::warn!("foundry: {} has no minecraft:waypoint_transmit_range", raider.kind);
+        }
+        let _ = living.set_waypoint_color(host, Some(raiders::MARKER_COLOUR));
+    }
+}
+
+fn stack(host: &dyn Host, id: &str) -> Option<ItemStack> {
+    let key = host.item_key(&Identifier::parse(id).ok()?)?;
+    ItemStack::new(key, 1)
+}
+
+/// `stack` with one component set; unchanged (and logged) where the game refuses the value.
+fn with(host: &dyn Host, stack: ItemStack, id: &str, value: Tag) -> ItemStack {
+    let Some(component) = ComponentId::new(id) else { return stack };
+    match ItemResource::of(&stack).with_component(host, &component, value) {
+        Ok(r) => r.to_stack(stack.count()).unwrap_or(stack),
+        Err(e) => {
+            log::warn!("foundry: {id} was refused: {e:?}");
+            stack
+        }
+    }
+}
+
+fn hand_stack(host: &dyn Host, hand: Hand) -> Option<ItemStack> {
+    let mut out = stack(host, hand.item)?;
+    // The raider's own damage is all of its damage: the weapon adds none.
+    out = with(host, out, "minecraft:attribute_modifiers", Tag::List(Vec::new()));
+    if let Some(model) = hand.model {
+        out = with(host, out, "minecraft:item_model", Tag::String(model.into()));
+    }
+    if let Some((enchantment, level)) = hand.enchant {
+        out = with(host, out, "minecraft:enchantments", Tag::compound([(enchantment, Tag::Int(i32::from(level)))]));
+    }
+    Some(out)
+}
+
+fn armour_stack(host: &dyn Host, piece: Piece) -> Option<ItemStack> {
+    let out = stack(host, piece.item)?;
+    Some(match piece.quality {
+        Some(q) => super::stack_quality::with_quality(host, out, quality(q)),
+        None => out,
+    })
+}
+
+/// The evolution table speaks the buildings' quality scale; garments carry their own, in the same order.
+fn quality(q: beauty::Quality) -> garments::Quality {
+    garments::Quality::ALL[(q as usize).min(garments::Quality::ALL.len() - 1)]
+}
+
+/// Raiders hunt players and colonists (never mind the sun, wolves or the template's other prey).
+/// Goals are not saved, so this runs at every join and may run twice.
+fn behave(host: &mut dyn ServerHost, entity: EntityRef, kind: &str) {
+    if raids::raider(kind).is_none() {
+        return;
+    }
+    let Some(mob) = host.mob(entity) else { return };
+    super::raider_goals::door_paths(host, mob);
+    let _ = mob.remove_target_goal(host, "nearest_target");
+    let hunt = |prey| GoalSpec::NearestTarget { prey, must_see: false, must_reach: false, interval: 10 };
+    let _ = mob.add_target_goal(host, 2, &hunt(MobFilter::Player));
+    let _ = mob.add_target_goal(host, 3, &hunt(MobFilter::Species(vec![super::COLONIST.to_owned()])));
+    for goal in ["flee_sun", "restrict_sun", "avoid_entity"] {
+        let _ = mob.remove_goal(host, goal);
+    }
+}
+
+/// A raider came into a level (spawned or loaded).
+pub fn joined(host: &mut dyn ServerHost, entity: EntityRef, kind: &str) {
+    if raids::raider(kind).is_none() {
+        return;
+    }
+    if let Ok(mut loaded) = LOADED.lock() {
+        loaded.insert(entity.id());
+    }
+    behave(host, entity, kind);
+}
+
+/// The ids of the raiders that have joined since the server started.
+pub fn loaded() -> Vec<u32> {
+    LOADED.lock().map(|l| l.iter().copied().collect()).unwrap_or_default()
+}
+
+/// One of them is gone.
+pub fn forget(id: u32) {
+    super::raider_goals::forget(id);
+    if let Ok(mut loaded) = LOADED.lock() {
+        loaded.remove(&id);
+    }
+}
+
+pub fn reset() {
+    super::raider_goals::reset();
+    if let Ok(mut loaded) = LOADED.lock() {
+        loaded.clear();
+    }
+}
+
+/// `living_conversion_pre`: a raider never converts.
+pub fn conversion(kind: &str) -> Flow {
+    if raids::raider(kind).is_some() { Flow::Cancel } else { Flow::Continue }
+}
+
+/// `finalize_spawn`: no template roll (a baby, a jockey, random gear) reaches a raider.
+pub fn finalize(kind: &str) -> Flow {
+    conversion(kind)
+}
+
+/// `living_experience_drop`: every raider gives the same.
+pub fn experience(kind: &str, amount: &mut i32) {
+    if raids::raider(kind).is_some() {
+        *amount = raiders::XP;
+    }
+}
+
+/// Where raiders have just killed something (see [`killed`]).
+static SLAIN: Mutex<Vec<[f64; 3]>> = Mutex::new(Vec::new());
+
+fn note_slain(at: [f64; 3]) {
+    if let Ok(mut slain) = SLAIN.lock() {
+        if slain.len() >= 16 {
+            slain.remove(0);
+        }
+        slain.push(at);
+    }
+}
+
+/// `living_death`: remembers where a raider killed something. The zombie template raises a zombie
+/// villager from a villager (a colonist is one underneath) it kills; a raider is no zombie.
+pub fn killed(host: &dyn Host, event: &LivingDeathEvent<'_>) {
+    let Some(killer) = u32::try_from(event.source.causing).ok().filter(|&id| id > 0).and_then(|id| host.entity(id)) else { return };
+    if raids::raider(&super::kind_of(host, killer)).is_none() {
+        return;
+    }
+    if let Some(at) = host.entity(event.entity).and_then(|e| e.position(host)) {
+        note_slain(at);
+    }
+}
+
+/// `finalize_spawn`: whether this is the zombie villager rising from a raider's kill, which must not.
+pub fn risen(kind: &str, reason: SpawnReason, pos: [f64; 3]) -> bool {
+    if kind != "minecraft:zombie_villager" || !matches!(reason, SpawnReason::Conversion) {
+        return false;
+    }
+    let Ok(mut slain) = SLAIN.lock() else { return false };
+    let found = slain.iter().position(|at| at.iter().zip(pos).all(|(a, b)| (a - b).abs() < 0.01));
+    found.map(|i| slain.remove(i)).is_some()
+}
+
+/// `living_drops` of a debug-spawned raider (PC probe): its rolled drops become one emerald, which
+/// shows whether a replaced list is what falls. True when it did.
+pub fn probe_drops(host: &mut dyn ServerHost, event: &mut LivingDropsEvent<'_>) -> bool {
+    let Some(entity) = host.entity(event.entity) else { return false };
+    if !entity.tags(&*host).is_some_and(|t| t.contains(PROBE_TAG)) {
+        return false;
+    }
+    let (Some(emerald), Some(at)) = (stack(&*host, "minecraft:emerald"), entity.position(&*host)) else { return false };
+    event.drops.clear();
+    event.drops.push(ItemDrop::new(emerald, at, [0.0, 0.2, 0.0], 10));
+    true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_declared_attribute_row_matches_the_raiders_type_file() {
+        for (kind, ..) in raids::RAIDERS {
+            let name = kind.strip_prefix("foundry_settlements:").unwrap();
+            let path = format!("{}/data/foundry_settlements/sunrise/entity_type/{name}.json", env!("CARGO_MANIFEST_DIR"));
+            let file: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+            assert_eq!(file["template"], template(kind), "{kind}");
+            assert!(file.get("attributes").is_none(), "{kind}: the declared row replaces the file's attributes");
+        }
+        assert!(SKELETONS.iter().all(|k| raids::raider(k).is_some()));
+    }
+
+    #[test]
+    fn no_zombie_villager_rises_from_a_raiders_kill() {
+        let at = [12.5, 64.0, -3.5];
+        note_slain(at);
+        assert!(!risen("minecraft:zombie_villager", SpawnReason::Command, at), "a summoned one stays");
+        assert!(!risen("minecraft:zombie", SpawnReason::Conversion, at));
+        assert!(!risen("minecraft:zombie_villager", SpawnReason::Conversion, [0.0, 64.0, 0.0]), "another zombie's kill");
+        assert!(risen("minecraft:zombie_villager", SpawnReason::Conversion, at));
+        assert!(!risen("minecraft:zombie_villager", SpawnReason::Conversion, at), "once");
+    }
+}

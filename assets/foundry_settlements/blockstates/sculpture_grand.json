@@ -1,0 +1,19 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "foundry_settlements:block/sculpture_grand"
+    },
+    "facing=east": {
+      "model": "foundry_settlements:block/sculpture_grand",
+      "y": 90
+    },
+    "facing=south": {
+      "model": "foundry_settlements:block/sculpture_grand",
+      "y": 180
+    },
+    "facing=west": {
+      "model": "foundry_settlements:block/sculpture_grand",
+      "y": 270
+    }
+  }
+}

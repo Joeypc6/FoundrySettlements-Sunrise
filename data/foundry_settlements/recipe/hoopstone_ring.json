@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "decorations",
+  "pattern": [
+    " C ",
+    "C C",
+    " W "
+  ],
+  "key": {
+    "C": "minecraft:cobblestone",
+    "W": "minecraft:cobblestone_wall"
+  },
+  "result": {
+    "id": "foundry_settlements:hoopstone_ring",
+    "count": 1
+  }
+}

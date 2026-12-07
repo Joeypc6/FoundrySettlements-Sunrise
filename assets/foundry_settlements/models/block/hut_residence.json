@@ -1,0 +1,959 @@
+{
+  "format_version": "1.9.0",
+  "credit": "Made with Blockbench",
+  "ambientocclusion": false,
+  "render_type": "minecraft:cutout",
+  "texture_size": [
+    32,
+    32
+  ],
+  "textures": {
+    "cloth": "foundry_settlements:block/minecolonies/table_cloth_red",
+    "wood": "foundry_settlements:block/minecolonies/table_base02",
+    "particle": "block/oak_planks"
+  },
+  "elements": [
+    {
+      "name": "top",
+      "from": [
+        -0.01,
+        -0.01,
+        -0.01
+      ],
+      "to": [
+        16.01,
+        16.01,
+        16.01
+      ],
+      "rotation": {
+        "angle": 0,
+        "axis": "y",
+        "origin": [
+          7.5,
+          16,
+          11
+        ]
+      },
+      "faces": {
+        "east": {
+          "uv": [
+            8,
+            8,
+            16,
+            16
+          ],
+          "texture": "#cloth"
+        },
+        "west": {
+          "uv": [
+            8,
+            8,
+            16,
+            16
+          ],
+          "texture": "#cloth"
+        },
+        "up": {
+          "uv": [
+            8,
+            0,
+            16,
+            8
+          ],
+          "rotation": 90,
+          "texture": "#cloth"
+        }
+      }
+    },
+    {
+      "name": "inside",
+      "from": [
+        16.01,
+        16.01,
+        16.01
+      ],
+      "to": [
+        -0.01,
+        -0.01,
+        -0.01
+      ],
+      "rotation": {
+        "angle": 0,
+        "axis": "y",
+        "origin": [
+          7.5,
+          16,
+          11
+        ]
+      },
+      "faces": {
+        "east": {
+          "uv": [
+            8,
+            16,
+            16,
+            8
+          ],
+          "texture": "#cloth"
+        },
+        "west": {
+          "uv": [
+            8,
+            16,
+            16,
+            8
+          ],
+          "texture": "#cloth"
+        },
+        "down": {
+          "uv": [
+            8,
+            8,
+            16,
+            0
+          ],
+          "rotation": 90,
+          "texture": "#cloth"
+        }
+      }
+    },
+    {
+      "name": "tabletop",
+      "from": [
+        0,
+        14,
+        0
+      ],
+      "to": [
+        16,
+        16,
+        16
+      ],
+      "rotation": {
+        "angle": 0,
+        "axis": "y",
+        "origin": [
+          8,
+          8,
+          8
+        ]
+      },
+      "faces": {
+        "north": {
+          "uv": [
+            16,
+            8,
+            8,
+            7
+          ],
+          "texture": "#wood"
+        },
+        "east": {
+          "uv": [
+            8,
+            7,
+            16,
+            8
+          ],
+          "texture": "#wood"
+        },
+        "south": {
+          "uv": [
+            8,
+            7,
+            16,
+            8
+          ],
+          "texture": "#wood"
+        },
+        "west": {
+          "uv": [
+            8,
+            7,
+            16,
+            8
+          ],
+          "texture": "#wood"
+        },
+        "up": {
+          "uv": [
+            16,
+            16,
+            8,
+            8
+          ],
+          "texture": "#wood"
+        },
+        "down": {
+          "uv": [
+            16,
+            16,
+            8,
+            8
+          ],
+          "texture": "#wood"
+        }
+      }
+    },
+    {
+      "name": "tablebody",
+      "from": [
+        2,
+        1,
+        2
+      ],
+      "to": [
+        14,
+        14,
+        14
+      ],
+      "rotation": {
+        "angle": 0,
+        "axis": "y",
+        "origin": [
+          8,
+          8,
+          8
+        ]
+      },
+      "faces": {
+        "north": {
+          "uv": [
+            6,
+            0,
+            12,
+            6.5
+          ],
+          "texture": "#wood"
+        },
+        "east": {
+          "uv": [
+            6,
+            0,
+            0,
+            6.5
+          ],
+          "texture": "#wood"
+        },
+        "south": {
+          "uv": [
+            0,
+            0,
+            6,
+            6.5
+          ],
+          "texture": "#wood"
+        },
+        "west": {
+          "uv": [
+            0,
+            0,
+            6,
+            6.5
+          ],
+          "texture": "#wood"
+        },
+        "down": {
+          "uv": [
+            7,
+            9,
+            1,
+            15
+          ],
+          "texture": "#wood"
+        }
+      }
+    },
+    {
+      "name": "leg1",
+      "from": [
+        13,
+        0,
+        1
+      ],
+      "to": [
+        15,
+        14,
+        3
+      ],
+      "rotation": {
+        "angle": 0,
+        "axis": "y",
+        "origin": [
+          8,
+          8,
+          8
+        ]
+      },
+      "faces": {
+        "north": {
+          "uv": [
+            15,
+            0,
+            16,
+            7
+          ],
+          "texture": "#wood"
+        },
+        "east": {
+          "uv": [
+            14,
+            0,
+            15,
+            7
+          ],
+          "texture": "#wood"
+        },
+        "south": {
+          "uv": [
+            5.5,
+            0,
+            6.5,
+            7
+          ],
+          "texture": "#wood"
+        },
+        "west": {
+          "uv": [
+            6.5,
+            0,
+            5.5,
+            7
+          ],
+          "texture": "#wood"
+        },
+        "down": {
+          "uv": [
+            12.5,
+            6,
+            11.5,
+            7
+          ],
+          "rotation": 180,
+          "texture": "#wood"
+        }
+      }
+    },
+    {
+      "name": "leg2",
+      "from": [
+        1,
+        0,
+        1
+      ],
+      "to": [
+        3,
+        14,
+        3
+      ],
+      "rotation": {
+        "angle": 0,
+        "axis": "y",
+        "origin": [
+          8,
+          8,
+          8
+        ]
+      },
+      "faces": {
+        "north": {
+          "uv": [
+            14,
+            0,
+            15,
+            7
+          ],
+          "texture": "#wood"
+        },
+        "east": {
+          "uv": [
+            5.5,
+            0,
+            6.5,
+            7
+          ],
+          "texture": "#wood"
+        },
+        "south": {
+          "uv": [
+            6.5,
+            0,
+            5.5,
+            7
+          ],
+          "texture": "#wood"
+        },
+        "west": {
+          "uv": [
+            15,
+            0,
+            16,
+            7
+          ],
+          "texture": "#wood"
+        },
+        "down": {
+          "uv": [
+            11.5,
+            7,
+            12.5,
+            6
+          ],
+          "rotation": 90,
+          "texture": "#wood"
+        }
+      }
+    },
+    {
+      "name": "leg3",
+      "from": [
+        1,
+        0,
+        13
+      ],
+      "to": [
+        3,
+        14,
+        15
+      ],
+      "rotation": {
+        "angle": 0,
+        "axis": "y",
+        "origin": [
+          8,
+          8,
+          8
+        ]
+      },
+      "faces": {
+        "north": {
+          "uv": [
+            5.5,
+            0,
+            6.5,
+            7
+          ],
+          "texture": "#wood"
+        },
+        "east": {
+          "uv": [
+            6.5,
+            0,
+            5.5,
+            7
+          ],
+          "texture": "#wood"
+        },
+        "south": {
+          "uv": [
+            15,
+            0,
+            16,
+            7
+          ],
+          "texture": "#wood"
+        },
+        "west": {
+          "uv": [
+            14,
+            0,
+            15,
+            7
+          ],
+          "texture": "#wood"
+        },
+        "down": {
+          "uv": [
+            12.5,
+            6,
+            11.5,
+            7
+          ],
+          "texture": "#wood"
+        }
+      }
+    },
+    {
+      "name": "leg4",
+      "from": [
+        13,
+        0,
+        13
+      ],
+      "to": [
+        15,
+        14,
+        15
+      ],
+      "rotation": {
+        "angle": 0,
+        "axis": "y",
+        "origin": [
+          7,
+          8,
+          8
+        ]
+      },
+      "faces": {
+        "north": {
+          "uv": [
+            6.5,
+            0,
+            5.5,
+            7
+          ],
+          "texture": "#wood"
+        },
+        "east": {
+          "uv": [
+            15,
+            0,
+            16,
+            7
+          ],
+          "texture": "#wood"
+        },
+        "south": {
+          "uv": [
+            14,
+            0,
+            15,
+            7
+          ],
+          "texture": "#wood"
+        },
+        "west": {
+          "uv": [
+            5.5,
+            0,
+            6.5,
+            7
+          ],
+          "texture": "#wood"
+        },
+        "down": {
+          "uv": [
+            11.5,
+            7,
+            12.5,
+            6
+          ],
+          "rotation": 270,
+          "texture": "#wood"
+        }
+      }
+    },
+    {
+      "name": "drawer1",
+      "from": [
+        4,
+        8,
+        1
+      ],
+      "to": [
+        12,
+        13,
+        2
+      ],
+      "rotation": {
+        "angle": 0,
+        "axis": "y",
+        "origin": [
+          8,
+          8,
+          8
+        ]
+      },
+      "faces": {
+        "north": {
+          "uv": [
+            7,
+            0.5,
+            11,
+            3
+          ],
+          "texture": "#wood"
+        },
+        "east": {
+          "uv": [
+            7,
+            0.5,
+            7.5,
+            3
+          ],
+          "texture": "#wood"
+        },
+        "west": {
+          "uv": [
+            10.5,
+            1,
+            11,
+            3.5
+          ],
+          "texture": "#wood"
+        },
+        "up": {
+          "uv": [
+            11,
+            0.5,
+            7,
+            0
+          ],
+          "texture": "#wood"
+        },
+        "down": {
+          "uv": [
+            11.5,
+            7,
+            7.5,
+            6.5
+          ],
+          "texture": "#wood"
+        }
+      }
+    },
+    {
+      "name": "drawer2",
+      "from": [
+        4,
+        2,
+        1
+      ],
+      "to": [
+        12,
+        7,
+        2
+      ],
+      "rotation": {
+        "angle": 0,
+        "axis": "y",
+        "origin": [
+          8,
+          2,
+          8
+        ]
+      },
+      "faces": {
+        "north": {
+          "uv": [
+            7,
+            3.5,
+            11,
+            6
+          ],
+          "texture": "#wood"
+        },
+        "east": {
+          "uv": [
+            7,
+            3.5,
+            7.5,
+            6
+          ],
+          "texture": "#wood"
+        },
+        "west": {
+          "uv": [
+            10.5,
+            3.5,
+            11,
+            6
+          ],
+          "texture": "#wood"
+        },
+        "up": {
+          "uv": [
+            11,
+            0.5,
+            7,
+            0
+          ],
+          "texture": "#wood"
+        },
+        "down": {
+          "uv": [
+            11.5,
+            7,
+            7.5,
+            6.5
+          ],
+          "texture": "#wood"
+        }
+      }
+    },
+    {
+      "name": "knob1",
+      "from": [
+        7,
+        10,
+        0
+      ],
+      "to": [
+        9,
+        11,
+        1
+      ],
+      "rotation": {
+        "angle": 0,
+        "axis": "y",
+        "origin": [
+          8,
+          8,
+          8
+        ]
+      },
+      "faces": {
+        "north": {
+          "uv": [
+            6.5,
+            7,
+            7.5,
+            7.5
+          ],
+          "texture": "#wood"
+        },
+        "east": {
+          "uv": [
+            6,
+            7,
+            6.5,
+            7.5
+          ],
+          "texture": "#wood"
+        },
+        "west": {
+          "uv": [
+            7.5,
+            7,
+            8,
+            7.5
+          ],
+          "texture": "#wood"
+        },
+        "up": {
+          "uv": [
+            7.5,
+            7,
+            6.5,
+            6.5
+          ],
+          "texture": "#wood"
+        },
+        "down": {
+          "uv": [
+            7.5,
+            7.5,
+            6.5,
+            8
+          ],
+          "texture": "#wood"
+        }
+      }
+    },
+    {
+      "name": "knob2",
+      "from": [
+        7,
+        4,
+        0
+      ],
+      "to": [
+        9,
+        5,
+        1
+      ],
+      "rotation": {
+        "angle": 0,
+        "axis": "y",
+        "origin": [
+          8,
+          8,
+          8
+        ]
+      },
+      "faces": {
+        "north": {
+          "uv": [
+            6.5,
+            7,
+            7.5,
+            7.5
+          ],
+          "texture": "#wood"
+        },
+        "east": {
+          "uv": [
+            6,
+            7,
+            6.5,
+            7.5
+          ],
+          "texture": "#wood"
+        },
+        "west": {
+          "uv": [
+            7.5,
+            7,
+            8,
+            7.5
+          ],
+          "texture": "#wood"
+        },
+        "up": {
+          "uv": [
+            7.5,
+            7,
+            6.5,
+            6.5
+          ],
+          "texture": "#wood"
+        },
+        "down": {
+          "uv": [
+            7.5,
+            7.5,
+            6.5,
+            8
+          ],
+          "texture": "#wood"
+        }
+      }
+    }
+  ],
+  "display": {
+    "thirdperson_righthand": {
+      "rotation": [
+        75,
+        45,
+        0
+      ],
+      "translation": [
+        0,
+        2.5,
+        0
+      ],
+      "scale": [
+        0.375,
+        0.375,
+        0.375
+      ]
+    },
+    "thirdperson_lefthand": {
+      "rotation": [
+        75,
+        45,
+        0
+      ],
+      "translation": [
+        0,
+        2.5,
+        0
+      ],
+      "scale": [
+        0.375,
+        0.375,
+        0.375
+      ]
+    },
+    "firstperson_righthand": {
+      "rotation": [
+        0,
+        45,
+        0
+      ],
+      "scale": [
+        0.4,
+        0.4,
+        0.4
+      ]
+    },
+    "firstperson_lefthand": {
+      "rotation": [
+        0,
+        -135,
+        0
+      ],
+      "scale": [
+        0.4,
+        0.4,
+        0.4
+      ]
+    },
+    "ground": {
+      "translation": [
+        0,
+        3,
+        0
+      ],
+      "scale": [
+        0.25,
+        0.25,
+        0.25
+      ]
+    },
+    "gui": {
+      "rotation": [
+        30,
+        -135,
+        0
+      ],
+      "scale": [
+        0.625,
+        0.625,
+        0.625
+      ]
+    },
+    "fixed": {
+      "scale": [
+        0.5,
+        0.5,
+        0.5
+      ]
+    },
+    "on_shelf": {
+      "rotation": [
+        0,
+        -180,
+        0
+      ]
+    }
+  },
+  "groups": [
+    {
+      "name": "tablecloth",
+      "origin": [
+        8,
+        8,
+        8
+      ],
+      "scope": 0,
+      "color": 0,
+      "children": [
+        0,
+        1
+      ]
+    },
+    {
+      "name": "group",
+      "origin": [
+        0,
+        0,
+        0
+      ],
+      "scope": 0,
+      "color": 0,
+      "children": [
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11
+      ]
+    }
+  ]
+}
