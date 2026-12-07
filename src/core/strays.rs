@@ -1,8 +1,14 @@
 //! VILLAGES V2/V4: strays (converted villagers and traders outside any camp) and their adoption.
 
-use super::camp::Camp;
-use super::{Work, World};
+use super::camp::{Camp, block_of};
+use super::claims::Claim;
+use super::events::{Guest, Role};
+use super::{Work, World, dist2};
+use crate::line;
 use serde::{Deserialize, Serialize};
+
+pub const OVERWORLD: &str = "minecraft:overworld";
+pub const TRADER_ADOPT_RANGE: f64 = 128.0;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum StrayKind {
@@ -32,9 +38,72 @@ pub fn remove(strays: &mut Vec<Stray>, uuid: u128) -> bool {
     strays.len() != before
 }
 
-// V4 fills adoption: loaded overworld settlers join claims as Role::Settler, traders start or join caravans.
-pub fn adopt(_strays: &mut Vec<Stray>, _camps: &mut [Camp], _w: &mut dyn World, _now: u64) -> usize {
-    0
+pub fn adopt(strays: &mut Vec<Stray>, camps: &mut [Camp], w: &mut dyn World, now: u64) -> usize {
+    if strays.is_empty() || camps.is_empty() {
+        return 0;
+    }
+    let range2 = TRADER_ADOPT_RANGE * TRADER_ADOPT_RANGE;
+    let mut adopted = 0;
+    let mut kept = Vec::with_capacity(strays.len());
+    for stray in std::mem::take(strays) {
+        if stray.dimension != OVERWORLD {
+            kept.push(stray);
+            continue;
+        }
+        let Some(pos) = w.guest_pos(stray.uuid) else {
+            kept.push(stray);
+            continue;
+        };
+        let at = block_of(pos);
+        match stray.what {
+            StrayKind::Settler { skill, level } => {
+                let target = camps
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, c)| Claim::of(c).holds(at))
+                    .min_by(|(_, a), (_, b)| dist2(pos, a.center).total_cmp(&dist2(pos, b.center)))
+                    .map(|(i, _)| i);
+                if let Some(ci) = target {
+                    let camp = &mut camps[ci];
+                    camp.trade.guests.push(Guest {
+                        uuid: stray.uuid,
+                        name: stray.name.clone(),
+                        role: Role::Settler { skill, level },
+                        arrived: now,
+                        leaves: u64::MAX,
+                        caravan: false,
+                        edge: at,
+                        ..Guest::default()
+                    });
+                    camp.rt.jail.notes.push(line!(
+                        "message.foundry_settlements.settler_arrived",
+                        "%s has settled at %s and would join you: /foundry hire.",
+                        stray.name,
+                        camp.name.clone()
+                    ));
+                    adopted += 1;
+                } else {
+                    kept.push(stray);
+                }
+            }
+            StrayKind::Trader => {
+                let target = camps
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, c)| c.colonists.iter().any(|col| col.prisoner.is_none()) && dist2(pos, c.center) <= range2)
+                    .min_by(|(_, a), (_, b)| dist2(pos, a.center).total_cmp(&dist2(pos, b.center)))
+                    .map(|(i, _)| i);
+                if let Some(ci) = target {
+                    camps[ci].adopt_trader(w, now, stray.uuid, stray.name, at);
+                    adopted += 1;
+                } else {
+                    kept.push(stray);
+                }
+            }
+        }
+    }
+    *strays = kept;
+    adopted
 }
 
 #[cfg(test)]

@@ -2195,7 +2195,7 @@ impl World for SunriseWorld<'_, '_> {
     }
 
     fn stock_give(&mut self, at: Pos, item: &str, n: u32) -> u32 {
-        let Some(stack) = self.stack_of(item, 1) else { return 0 };
+        let Some(stack) = self.trade_stack(item, 1) else { return 0 };
         let res = ItemResource::of(&stack);
         let level = self.level;
         let host = &mut **self.host.get_mut();
@@ -2207,7 +2207,7 @@ impl World for SunriseWorld<'_, '_> {
         let mut left = n;
         while left > 0 {
             let k = left.min(64);
-            let Some(stack) = self.stack_of(item, k) else { return };
+            let Some(stack) = self.trade_stack(item, k) else { return };
             let level = self.level;
             let host = &mut **self.host.get_mut();
             let _ = level.spawn_item(host, f64::from(at[0]) + 0.5, f64::from(at[1]) + 1.2, f64::from(at[2]) + 0.5, stack, 10);
@@ -2231,6 +2231,23 @@ fn intend_state(host: &dyn Host, pos: Pos, state: BlockState) {
 }
 
 impl SunriseWorld<'_, '_> {
+    fn trade_stack(&self, item: &str, n: u32) -> Option<ItemStack> {
+        let Some((id, ench, lvl)) = crate::core::traders::parse_book_move(item) else {
+            return self.stack_of(item, n);
+        };
+        let stack = self.stack_of(id, n)?;
+        let Some(component) = ComponentId::new("minecraft:stored_enchantments") else { return Some(stack) };
+        let host = self.host.borrow();
+        let value = Tag::compound([(ench, Tag::Int(lvl as i32))]);
+        match ItemResource::of(&stack).with_component(&**host, &component, value) {
+            Ok(r) => r.to_stack(stack.count()).or(Some(stack)),
+            Err(e) => {
+                log::warn!("foundry: minecraft:stored_enchantments was refused: {e:?}");
+                Some(stack)
+            }
+        }
+    }
+
     fn recipe_input(&self, kind: &str, inputs: &[&str], width: u32) -> Option<RecipeInput> {
         if kind != "crafting" {
             return Some(RecipeInput::Single(self.stack_of(inputs.first()?, 1)?));
