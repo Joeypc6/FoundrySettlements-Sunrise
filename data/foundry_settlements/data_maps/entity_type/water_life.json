@@ -1,0 +1,11 @@
+{
+  "values": {
+    "minecraft:cod": "school",
+    "minecraft:salmon": "school",
+    "minecraft:pufferfish": "school",
+    "minecraft:tropical_fish": "school",
+    "minecraft:squid": "ink",
+    "minecraft:glow_squid": "ink",
+    "minecraft:dolphin": "helper"
+  }
+}

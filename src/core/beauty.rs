@@ -105,6 +105,7 @@ const EXACT: &[(&str, f32)] = &[
     ("foundry_settlements:sculpture_small", 50.0),
     ("foundry_settlements:sculpture_large", 100.0),
     ("foundry_settlements:sculpture_grand", 400.0),
+    ("foundry_settlements:boss_remains", 20.0),
     // Filth and litter (negative; no quality multiplier).
     ("minecraft:dirt", -1.0),
     ("minecraft:coarse_dirt", -2.0),

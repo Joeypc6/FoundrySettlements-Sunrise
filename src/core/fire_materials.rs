@@ -68,7 +68,7 @@ pub fn foundry(path: &str) -> Option<Option<Material>> {
         p if p.starts_with("sculpture_") => NEVER,
         // A burnt hut block would delete the colony's building.
         p if p.starts_with("hut_") => NEVER,
-        "town_hall" | "fireplace" | "fabrication_bench" | "grave" | "named_grave" | "hoopstone_ring" | "blood" | "vomit" | "filth" | "sterile_tile" => NEVER,
+        "town_hall" | "fireplace" | "fabrication_bench" | "grave" | "named_grave" | "hoopstone_ring" | "blood" | "vomit" | "filth" | "sterile_tile" | "boss_remains" => NEVER,
         // FILTH-FL1: the world reads the filth block as `filth_<kind>`; only a fuel puddle burns.
         "filth_fuel" => m(2.0, 30.0),
         p if p.starts_with("filth_") => NEVER,

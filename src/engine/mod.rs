@@ -33,6 +33,7 @@ pub mod infest;
 pub mod jade;
 pub mod frontier;
 pub mod map;
+pub mod mobs;
 // RAIDS: one engine file per slice.
 pub mod kidnap_world;
 pub mod raid_damage;
@@ -143,6 +144,7 @@ pub fn register(r: &mut dyn Registrar) {
     graves::register(r);
     animals::register(r);
     infest::register(r);
+    mobs::register(r);
     r.entity_part(COLONIST, ColonistPart);
 }
 
@@ -265,6 +267,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
         if state.loaded {
             animals::level_tick(host, level, state, time);
             infest::level_tick(host, level, state, time);
+            mobs::level_tick(host, level, state, time);
         }
         // Deaths the hooks saw while a command or a tick held the state (includes strays with no camp).
         for death in state::take_deferred_deaths() {
@@ -383,6 +386,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
             camp.rt.research_speed = state.rules.research_speed;
             camp.rt.animal_rules = crate::core::animals::Settings::of(&state.rules);
             camp.rt.infest_rules = crate::core::infest::Settings::of(&state.rules);
+            camp.rt.mob_rules = crate::core::mobs::Settings::of(&state.rules);
             // RAIDS: the world's raid rules, and the evolution its `raid_mods` reads.
             camp.rt.raid_settings = crate::core::raids::Settings::of(&state.rules);
             camp.rt.evolution = state.evolution.evolution.factor();
@@ -493,6 +497,7 @@ fn run_deferred(host: &mut dyn ServerHost) {
             }
             Deferred::Animal(note) => animals::apply(host, &note),
             Deferred::Infest(note) => infest::apply(host, &note),
+            Deferred::Mob(note) => mobs::apply(host, &note),
         }
     }
 }

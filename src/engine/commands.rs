@@ -2312,14 +2312,17 @@ pub fn all() -> Vec<CommandRegistration> {
             if word(cmd, "kind").is_some_and(|k| k.eq_ignore_ascii_case("infestation")) {
                 return super::infest::cmd_event(host, source);
             }
-            let Some(kind) = word(cmd, "kind").and_then(crate::core::events::Kind::parse) else {
-                return fail(tr!("message.foundry_settlements.event_kinds", "Events: wanderer, refugee, crash, visitor."));
+            let Some(target) = word(cmd, "kind").and_then(crate::core::events::Kind::parse_command) else {
+                return fail(tr!("message.foundry_settlements.event_kinds", "Events: wanderer, refugee, crash, visitor, rampage, insanity, migration, sniffer, undead."));
             };
-            with_camp(host, source, |host, camp| {
-                camp.rt.trade.force_event = Some(kind);
-                say(host, tr!("message.foundry_settlements.event_coming", "The %s event starts at the next pass.", kind.key()));
-                Ok(1)
-            })
+            match target {
+                crate::core::events::EventTarget::Recruit(kind) => with_camp(host, source, |host, camp| {
+                    camp.rt.trade.force_event = Some(kind);
+                    say(host, tr!("message.foundry_settlements.event_coming", "The %s event starts at the next pass.", kind.key()));
+                    Ok(1)
+                }),
+                crate::core::events::EventTarget::Mob(kind) => super::mobs::commands::force_event(host, source, kind),
+            }
         }),
         // FACTIONS-EVO F2 (begin): gifts, calls and stripping.
         Command::op("foundry gift <faction:word> <emeralds:integer(1,10000)>", 2).executes(|host, source, cmd| {

@@ -36,15 +36,17 @@ impl Hooks for Mod {
         if matches!(engine::animals::change_target(host, event), Flow::Cancel) {
             return Flow::Cancel;
         }
-        engine::infest::change_target(host, event)
-    }
-
-    fn entity_change_block_pre(&self, host: &mut dyn ServerHost, event: &mut EntityChangeBlockPreEvent<'_>) -> Flow {
-        engine::infest::entity_change_block_pre(host, event)
+        if matches!(engine::infest::change_target(host, event), Flow::Cancel) {
+            return Flow::Cancel;
+        }
+        engine::mobs::living_change_target(host, event)
     }
 
     fn baby_entity_spawn(&self, host: &mut dyn ServerHost, event: &mut BabyEntitySpawnEvent<'_>) -> Flow {
-        engine::animals::tame::baby(host, event)
+        if matches!(engine::animals::tame::baby(host, event), Flow::Cancel) {
+            return Flow::Cancel;
+        }
+        engine::mobs::baby_entity_spawn(host, event)
     }
 
     fn entity_tame(&self, host: &mut dyn ServerHost, event: &mut EntityTameEvent<'_>) {
@@ -53,6 +55,7 @@ impl Hooks for Mod {
 
     fn mob_despawn(&self, host: &dyn Host, event: &mut MobDespawnEvent<'_>) {
         engine::animals::tame::despawn(host, event);
+        engine::mobs::mob_despawn(host, event);
     }
 
     fn mob_spawn_placement_check(&self, host: &dyn Host, event: &mut MobSpawnPlacementCheckEvent<'_>) {
@@ -65,6 +68,26 @@ impl Hooks for Mod {
 
     fn entity_mob_griefing(&self, host: &dyn Host, event: &mut EntityMobGriefingEvent) {
         engine::animals::creeper::griefing(host, event);
+        engine::mobs::entity_mob_griefing(host, event);
+    }
+
+    fn player_spawn_phantoms(&self, host: &mut dyn ServerHost, event: &mut PlayerSpawnPhantomsEvent<'_>) -> Option<PhantomSpawnResult> {
+        engine::mobs::player_spawn_phantoms(host, event)
+    }
+
+    fn entity_change_block_pre(&self, host: &mut dyn ServerHost, event: &mut EntityChangeBlockPreEvent<'_>) -> Flow {
+        if matches!(engine::infest::entity_change_block_pre(host, event), Flow::Cancel) {
+            return Flow::Cancel;
+        }
+        engine::mobs::entity_change_block_pre(host, event)
+    }
+
+    fn entity_change_block(&self, host: &mut dyn ServerHost, event: &mut EntityChangeBlockEvent<'_>) {
+        engine::mobs::entity_change_block(host, event);
+    }
+
+    fn ender_entity_teleport(&self, context: &dyn LoopContext, event: &mut EnderEntityTeleportEvent<'_>) -> Flow {
+        engine::mobs::ender_entity_teleport(context, event)
     }
 
     fn explosion_start(&self, host: &mut dyn ServerHost, event: &mut ExplosionStartEvent<'_>) -> Flow {
@@ -125,6 +148,7 @@ impl Hooks for Mod {
         event.commands.extend(engine::filth::commands());
         event.commands.extend(engine::animals::commands::all());
         event.commands.extend(engine::infest::commands());
+        event.commands.extend(engine::mobs::commands::all());
     }
 
     /// The camps run in the overworld's own tick, while that level is in place (the crew's fake
@@ -143,6 +167,7 @@ impl Hooks for Mod {
             engine::raid_world::joined(event.subject.id(), event.kind);
             engine::animals::joined(host, event.subject, event.kind);
             engine::infest::joined(host, event.subject, event.kind);
+            engine::mobs::joined(host, event.subject, event.kind);
             // RAIDS-R4B
             engine::raid_fire::arrow_joined(host, event.subject, event.kind);
         }
@@ -159,12 +184,16 @@ impl Hooks for Mod {
         if matches!(host, HostSide::Server(_)) {
             engine::raiders::forget(event.entity);
             engine::animals::left(event.entity);
+            engine::mobs::left(event.entity);
         }
     }
 
     fn living_death(&self, host: &mut dyn ServerHost, event: &mut LivingDeathEvent<'_>) -> Flow {
         if event.kind != engine::COLONIST && matches!(engine::animals::living_death(host, event), Flow::Cancel) {
             return Flow::Cancel;
+        }
+        if event.kind != engine::COLONIST {
+            let _ = engine::mobs::living_death(host, event);
         }
         if crate::core::raiders::unit_id(event.kind).is_some() {
             engine::raid_damage::death(host, event);
@@ -205,7 +234,10 @@ impl Hooks for Mod {
             }
             return engine::raid_damage::drops(host, event);
         }
-        engine::animals::living_drops(host, event)
+        if matches!(engine::animals::living_drops(host, event), Flow::Cancel) {
+            return Flow::Cancel;
+        }
+        engine::mobs::living_drops(host, event)
     }
 
     /// RAIDS: every raider gives the same experience.
@@ -217,6 +249,9 @@ impl Hooks for Mod {
     /// RAIDS: the zombie and skeleton templates' spawn rolls never reach a raider.
     fn finalize_spawn(&self, host: &dyn Host, event: &mut FinalizeSpawnEvent<'_>) -> Flow {
         if matches!(engine::animals::finalize_spawn(host, event), Flow::Cancel) {
+            return Flow::Cancel;
+        }
+        if matches!(engine::mobs::finalize_spawn(host, event), Flow::Cancel) {
             return Flow::Cancel;
         }
         if engine::raiders::risen(event.kind, event.reason, event.pos) {
@@ -243,11 +278,17 @@ impl Hooks for Mod {
         if crate::core::raids::raider(event.kind).is_some() {
             return engine::raid_damage::incoming(level, event);
         }
-        engine::animals::incoming_damage(level, event)
+        if matches!(engine::animals::incoming_damage(level, event), Flow::Cancel) {
+            return Flow::Cancel;
+        }
+        engine::mobs::living_incoming_damage(level, event)
     }
 
     fn living_conversion_pre(&self, host: &mut dyn ServerHost, event: &mut LivingConversionPreEvent<'_>) -> Flow {
         if matches!(engine::animals::conversion(host, event), Flow::Cancel) {
+            return Flow::Cancel;
+        }
+        if matches!(engine::mobs::living_conversion_pre(host, event), Flow::Cancel) {
             return Flow::Cancel;
         }
         // VILLAGES-V2: colonist -> witch (lightning) protection (V3).
@@ -268,6 +309,7 @@ impl Hooks for Mod {
     /// Hits on colonists feed their memories and their feelings about players (resolved next tick).
     fn living_damage_post(&self, level: &mut dyn HitHost, event: &mut LivingDamagePostEvent<'_>) {
         engine::animals::damage_post(level, event);
+        engine::mobs::living_damage_post(level, event);
         if event.kind == engine::COLONIST && event.entity > 0 {
             let hit = (event.entity as u32, event.source.causing, event.source.damage_type.to_owned(), event.container.new_damage());
             engine::state::note_hurt(hit);
@@ -378,6 +420,7 @@ impl Hooks for Mod {
             // FACTIONS-EVO WS: industry (counted when it is on a claim).
             engine::evolution::entity_place(host, event);
             engine::infest::entity_place(host, event);
+            engine::mobs::entity_place(host, event);
         }
         flow
     }
@@ -451,6 +494,9 @@ impl Hooks for Mod {
     /// TS4: no armor stand or allay takes a body part.
     fn entity_interact(&self, mut host: HostSide<'_>, event: &mut EntityInteractEvent<'_>) -> Option<InteractionResult> {
         if let Some(result) = engine::animals::entity_interact(&mut host, event) {
+            return Some(result);
+        }
+        if let Some(result) = engine::mobs::entity_interact(&mut host, event) {
             return Some(result);
         }
         // VILLAGES-V2: right-click on a stray colonist (V3).
@@ -533,6 +579,7 @@ impl Hooks for Mod {
         engine::discovery::reset(&*_host);
         engine::animals::reset();
         engine::infest::reset();
+        engine::mobs::reset();
         // VILLAGES-V1 / V2
         engine::villages::reset();
         engine::village_convert::reset();

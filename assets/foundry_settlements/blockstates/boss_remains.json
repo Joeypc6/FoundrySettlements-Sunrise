@@ -1,0 +1,13 @@
+{
+  "variants": {
+    "boss=dragon": {
+      "model": "foundry_settlements:block/boss_remains_dragon"
+    },
+    "boss=wither": {
+      "model": "foundry_settlements:block/boss_remains_wither"
+    },
+    "boss=warden": {
+      "model": "foundry_settlements:block/boss_remains_warden"
+    }
+  }
+}

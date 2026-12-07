@@ -19,6 +19,7 @@ pub enum What {
     /// A fire ended (`name`: how many blocks it burnt; FIRE-F5).
     Fire,
     Infestation,
+    Boss,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

@@ -127,6 +127,10 @@ fn soil(id: Option<&str>) -> bool {
     matches!(id, Some("minecraft:dirt" | "minecraft:grass_block" | "minecraft:podzol" | "minecraft:coarse_dirt" | "minecraft:rooted_dirt" | "minecraft:mud"))
 }
 
+pub fn is_fertiliser(item: &str) -> bool {
+    super::mobs::guano::is_fertiliser(item)
+}
+
 /// What an animal eats to breed.
 pub fn breed_food(kind: &str) -> Option<&'static str> {
     Some(match short(kind) {
@@ -170,6 +174,7 @@ impl Camp {
         self.plan_ranching(w, board);
         super::animals::plan(self, w, board);
         super::infest::plan(self, w, board);
+        super::mobs::plan(self, w, board);
         self.plan_machines(w, board);
         self.plan_couriers(w, board);
         self.plan_materials(w, board);
@@ -720,6 +725,11 @@ impl Camp {
             | Detail::RescueAnimal { .. }
             | Detail::Butcher { .. } => super::animals::stage(self, i, job, w, cargo, stages, reserved)?,
             Detail::ClearSite { .. } => super::infest::stage(self, i, job, w, cargo, stages, reserved)?,
+            Detail::PackHaul { .. }
+            | Detail::HiveHarvest { .. }
+            | Detail::Cure { .. }
+            | Detail::RepairGolem { .. }
+            | Detail::BuildGolem { .. } => super::mobs::stage(self, i, job, w, cargo, stages, reserved)?,
             _ => return Err(Reason::Refused("unknown job".into())),
         }
         Ok(())

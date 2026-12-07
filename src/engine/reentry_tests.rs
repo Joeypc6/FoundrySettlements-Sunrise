@@ -41,7 +41,7 @@
 //! | `set_block` (also the corpse marker's `spill`, `clear_block` and the fireplace's `lit`), the builder's `play_sound`, equip, spawn (item, body item), teleport, sleep, give, `open_mod_menu`, stack component writes | no other |
 //! | spawn of a mob                                   | `finalize_spawn` (a raider: refused), `entity_join_level` (a raider: noted) |
 //! | (startup) VILLAGES-V1 `add_pack_finders`          | runs at repository discovery, never inside a host op, and touches no state |
-//! | VILLAGES-V1: spawn of a villager; the game's siege tick | `finalize_spawn`, `entity_join_level` (queued); `village_siege`: none takes the state, and the gamerule commands run after it is released |
+//! | VILLAGES-V1: spawn of a villager or iron golem; the game's siege tick | `finalize_spawn`, `entity_join_level` (villager queued; golem stopgap uses `try_with_state` and skips while held); `village_siege`: none re-locks the state, and the gamerule commands run after it is released |
 //! | VILLAGES-V2/V3: colonist lightning conversion; stray right-click; infection cure finalize | `living_conversion_pre`, `entity_interact` (`try_with_state`), `finalize_spawn` (village_infect) |
 //! | discard (also a chunk unload)                    | `entity_leave_level` (a raider: forgotten by the renderer; no state) |
 //! | the game's fire, lava and lightning ticks        | `block_ignite`, `block_spread`, `block_burn` (FIRE-F2; never inside our own calls) |
@@ -196,9 +196,27 @@ enum Hook {
     InfestBreakBlock,
     InfestBlockDrops,
     InfestBlockBurn,
+    MobJoined,
+    MobLeft,
+    MobFinalize,
+    MobDespawn,
+    MobBabySpawn,
+    MobEntityPlace,
+    MobConversion,
+    MobIncoming,
+    MobDamagePost,
+    MobDeath,
+    MobDrops,
+    MobChangeTarget,
+    MobGriefing,
+    MobInteract,
+    MobPhantomSpawn,
+    MobChangeBlockPre,
+    MobChangeBlock,
+    MobEnderTeleport,
 }
 
-const ALL_HOOKS: [Hook; 71] = [
+const ALL_HOOKS: [Hook; 89] = [
     Hook::FurnaceSmelt,
     Hook::LevelSave,
     Hook::BlockChanged,
@@ -270,6 +288,24 @@ const ALL_HOOKS: [Hook; 71] = [
     Hook::InfestBreakBlock,
     Hook::InfestBlockDrops,
     Hook::InfestBlockBurn,
+    Hook::MobJoined,
+    Hook::MobLeft,
+    Hook::MobFinalize,
+    Hook::MobDespawn,
+    Hook::MobBabySpawn,
+    Hook::MobEntityPlace,
+    Hook::MobConversion,
+    Hook::MobIncoming,
+    Hook::MobDamagePost,
+    Hook::MobDeath,
+    Hook::MobDrops,
+    Hook::MobChangeTarget,
+    Hook::MobGriefing,
+    Hook::MobInteract,
+    Hook::MobPhantomSpawn,
+    Hook::MobChangeBlockPre,
+    Hook::MobChangeBlock,
+    Hook::MobEnderTeleport,
 ];
 
 const RAIDER: &str = "foundry_settlements:barbarian";
@@ -396,6 +432,10 @@ impl Hook {
             }
             Hook::VillagerJoined => {
                 super::villages::queue(7001, "minecraft:overworld", "minecraft:villager", [0.0; 3], false);
+                let colonists = super::villages::golem_claim_colonists(crate::core::village_rules::Mode::Removed, "minecraft:overworld", [0.0; 3]);
+                if held() {
+                    assert!(colonists.is_none(), "golem join stopgap skips when the state is held");
+                }
             }
             Hook::VillageSiege => {
                 let _ = super::villages::siege_blocked();
@@ -452,6 +492,27 @@ impl Hook {
             | Hook::InfestBlockDrops
             | Hook::InfestBlockBurn => {
                 let _ = super::animals::table::get(9999);
+            }
+            Hook::MobLeft => super::mobs::left(9999),
+            Hook::MobJoined
+            | Hook::MobFinalize
+            | Hook::MobDespawn
+            | Hook::MobBabySpawn
+            | Hook::MobEntityPlace
+            | Hook::MobConversion
+            | Hook::MobIncoming
+            | Hook::MobDamagePost
+            | Hook::MobDeath
+            | Hook::MobDrops
+            | Hook::MobChangeTarget
+            | Hook::MobGriefing
+            | Hook::MobInteract
+            | Hook::MobPhantomSpawn
+            | Hook::MobChangeBlockPre
+            | Hook::MobChangeBlock
+            | Hook::MobEnderTeleport => {
+                let _ = super::animals::table::get(9999);
+                state::defer(Deferred::Mob(crate::core::mobs::Note::BlockStolen { pos: POS, block: "minecraft:dirt".into() }));
             }
         }
     }
@@ -510,9 +571,12 @@ enum Op {
     RaidArrowHit,
     HiveBlockTick,
     MobChangeBlock,
+    PhantomCheck,
+    MobBlockChange,
+    EnderTeleport,
 }
 
-const ALL_OPS: [Op; 48] = [
+const ALL_OPS: [Op; 51] = [
     Op::GameSmelt,
     Op::WorldSave,
     Op::HurtNonLethal,
@@ -561,35 +625,51 @@ const ALL_OPS: [Op; 48] = [
     Op::RaidArrowHit,
     Op::HiveBlockTick,
     Op::MobChangeBlock,
+    Op::PhantomCheck,
+    Op::MobBlockChange,
+    Op::EnderTeleport,
 ];
 
 /// The hooks of this mod the game fires inside `op` (see the table at the top; SDK names in the comments).
 fn hooks_of(op: Op) -> &'static [Hook] {
     match op {
-        // `living_damage_post` always; `living_death` only on a lethal or protected hit.
-        Op::HurtNonLethal | Op::GuestAttackNonLethal => &[Hook::RaiderIncoming, Hook::AnimalIncoming, Hook::LivingDamagePost, Hook::RaiderDamagePost, Hook::AnimalDamagePost],
+        Op::HurtNonLethal | Op::GuestAttackNonLethal => &[
+            Hook::RaiderIncoming,
+            Hook::AnimalIncoming,
+            Hook::MobIncoming,
+            Hook::LivingDamagePost,
+            Hook::RaiderDamagePost,
+            Hook::AnimalDamagePost,
+            Hook::MobDamagePost,
+        ],
         Op::HurtLethal | Op::GuestAttackLethal => &[
             Hook::RaiderIncoming,
             Hook::AnimalIncoming,
+            Hook::MobIncoming,
             Hook::LivingDamagePost,
             Hook::AnimalDamagePost,
+            Hook::MobDamagePost,
             Hook::LivingDeath,
             Hook::AnimalDeath,
+            Hook::MobDeath,
             Hook::AnimalDrops,
+            Hook::MobDrops,
             Hook::RaiderDamagePost,
             Hook::RaiderDeath,
             Hook::RaiderExperience,
             Hook::FilthDeath,
         ],
         // `mob_die`: no damage hook.
-        Op::KillMob => &[Hook::LivingDeath, Hook::AnimalDeath, Hook::AnimalDrops, Hook::RaiderDeath, Hook::RaiderExperience, Hook::FilthDeath],
-        Op::Explosion => &[Hook::AnimalExplosionStart, Hook::AnimalMobGriefing, Hook::AnimalExplosionDetonate, Hook::FilthExplosion, Hook::BlockChanged],
+        Op::KillMob => &[Hook::LivingDeath, Hook::AnimalDeath, Hook::MobDeath, Hook::AnimalDrops, Hook::MobDrops, Hook::RaiderDeath, Hook::RaiderExperience, Hook::FilthDeath],
+        Op::Explosion => &[Hook::AnimalExplosionStart, Hook::AnimalMobGriefing, Hook::MobGriefing, Hook::AnimalExplosionDetonate, Hook::FilthExplosion, Hook::BlockChanged],
         Op::SpawnMob => &[
             Hook::AnimalPotentialSpawns,
             Hook::AnimalSpawnPlacement,
             Hook::AnimalFinalize,
+            Hook::MobFinalize,
             Hook::AnimalJoined,
             Hook::InfestJoined,
+            Hook::MobJoined,
             Hook::RaiderFinalize,
             Hook::RaiderGoals,
             Hook::RaiderJoined,
@@ -599,12 +679,12 @@ fn hooks_of(op: Op) -> &'static [Hook] {
         Op::DestroyBlock => &[Hook::BlockDrops, Hook::BlockChanged],
         Op::SiegeAttempt => &[Hook::VillageSiege],
         // A zombie raider in water or lightning on a colonist.
-        Op::Convert => &[Hook::AnimalConversion, Hook::RaiderConversion, Hook::ColonistConversion],
+        Op::Convert => &[Hook::AnimalConversion, Hook::MobConversion, Hook::RaiderConversion, Hook::ColonistConversion],
         // "No heal or damage hook runs"; a mob at 0 health dies on a later tick.
         Op::SetHealth => &[],
         Op::SetBlock => &[Hook::BlockChanged],
         // `right_click_block`, then the `use_item_on_block` phase, then `entity_place` and `set_placed_by`.
-        Op::PlayerPlace | Op::CrewPlace => &[Hook::RightClickBlock, Hook::FireplaceUseItemOn, Hook::BlockChanged, Hook::EntityPlace, Hook::InfestEntityPlace, Hook::HutSetPlacedBy, Hook::HallSetPlacedBy],
+        Op::PlayerPlace | Op::CrewPlace => &[Hook::RightClickBlock, Hook::FireplaceUseItemOn, Hook::BlockChanged, Hook::EntityPlace, Hook::InfestEntityPlace, Hook::MobEntityPlace, Hook::HutSetPlacedBy, Hook::HallSetPlacedBy],
         // `player_break_block` (a player's, the crew's fake player's, a carrier's).
         Op::PlayerBreak | Op::CrewBreak | Op::CarrierBreak => &[Hook::BreakBlock, Hook::InfestBreakBlock, Hook::BlockChanged, Hook::BlockDrops, Hook::InfestBlockDrops],
         // The crew's click: `right_click_block`, `use_item_on_block`, `block_use_without_item`.
@@ -620,16 +700,19 @@ fn hooks_of(op: Op) -> &'static [Hook] {
         Op::BellRung => &[Hook::BellRing],
         Op::EntityTick => &[Hook::AnimalTickPost],
         Op::HealMob => &[Hook::AnimalLivingHeal],
-        Op::TargetChange => &[Hook::AnimalChangeTarget, Hook::InfestChangeTarget],
+        Op::TargetChange => &[Hook::AnimalChangeTarget, Hook::InfestChangeTarget, Hook::MobChangeTarget],
         Op::HiveBlockTick => &[Hook::InfestHiveTick],
         Op::MobChangeBlock => &[Hook::InfestChangeBlockPre],
-        Op::BreedAnimal => &[Hook::AnimalBabySpawn],
+        Op::BreedAnimal => &[Hook::AnimalBabySpawn, Hook::MobBabySpawn],
         Op::VanillaTame => &[Hook::AnimalEntityTame],
-        Op::DespawnCheck => &[Hook::AnimalMobDespawn],
-        Op::InteractEntity => &[Hook::AnimalInteract, Hook::StrayInteract],
-        Op::Discard => &[Hook::AnimalLeft],
+        Op::DespawnCheck => &[Hook::AnimalMobDespawn, Hook::MobDespawn],
+        Op::InteractEntity => &[Hook::AnimalInteract, Hook::MobInteract, Hook::StrayInteract],
+        Op::Discard => &[Hook::AnimalLeft, Hook::MobLeft],
         Op::RaidArrowShot => &[Hook::RaidArrowJoined],
         Op::RaidArrowHit => &[Hook::RaidProjectileImpact],
+        Op::PhantomCheck => &[Hook::MobPhantomSpawn],
+        Op::MobBlockChange => &[Hook::MobChangeBlockPre, Hook::MobChangeBlock],
+        Op::EnderTeleport => &[Hook::MobEnderTeleport],
         Op::OpenModMenu => &[],
         Op::GameSmelt => &[Hook::FurnaceSmelt],
         Op::WorldSave => &[Hook::LevelSave],
@@ -697,8 +780,8 @@ fn the_hooks_run_for_real_when_the_state_is_free() {
         host.run(op);
     }
     assert!(!held(), "no hook leaves the state held");
-    // Raider notes always wait for the tick.
-    assert!(take_deferred().iter().all(|d| matches!(d, Deferred::Raid(_))), "nothing else is deferred while the state is free");
+    // Raider and mob notes always wait for the tick.
+    assert!(take_deferred().iter().all(|d| matches!(d, Deferred::Raid(_) | Deferred::Mob(_))), "nothing else is deferred while the state is free");
 }
 
 /// Every hook is exercised by some op (a hook added to the table without an op that fires it is a hole).
@@ -831,4 +914,26 @@ fn animal_corpse_hooks_take_no_state() {
     with_state(|_| {
         super::animals::corpse::probe(999);
     });
+}
+
+#[test]
+fn golem_join_stopgap_reads_claim_when_free_and_skips_when_held() {
+    use crate::core::village_rules::Mode;
+    let _q = queues();
+    state::reset();
+    let centre = [12, 100, 40];
+    let mut camp = colony_at(centre);
+    camp.enlist(0xC010, "Ada", 0);
+    with_state(|s| {
+        s.loaded = true;
+        s.camps.push(camp);
+    });
+    assert_eq!(super::villages::golem_claim_colonists(Mode::Removed, "minecraft:overworld", [12.0, 100.0, 40.0]), Some(vec![0xC010]));
+    assert_eq!(super::villages::golem_claim_colonists(Mode::Removed, "minecraft:overworld", [400.0, 100.0, 40.0]), None);
+    assert_eq!(super::villages::golem_claim_colonists(Mode::Vanilla, "minecraft:overworld", [12.0, 100.0, 40.0]), None);
+    assert_eq!(super::villages::golem_claim_colonists(Mode::Removed, "minecraft:the_nether", [12.0, 100.0, 40.0]), None);
+    with_state(|_| {
+        assert_eq!(super::villages::golem_claim_colonists(Mode::Removed, "minecraft:overworld", [12.0, 100.0, 40.0]), None);
+    });
+    state::reset();
 }

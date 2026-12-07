@@ -117,7 +117,7 @@ fn a_cow_on_planks_leaves_about_eight_levels_a_day() {
     let mut m = Mock::default();
     let mut camp = camp_with(0, &mut m);
     floor(&mut m, "minecraft:oak_planks");
-    camp.rt.animals = vec![(1, Creature { handle: 1, kind: "minecraft:cow".into(), pos: [20.5, 64.0, 20.5], hostile: false, can_breed: false, woolly: false, tamed: false, downed: false, corpse: false, baby: false, owner: None })];
+    camp.rt.animals = vec![(1, Creature { handle: 1, kind: "minecraft:cow".into(), pos: [20.5, 64.0, 20.5], hostile: false, can_breed: false, woolly: false, tamed: false, downed: false, corpse: false, baby: false, owner: None, calm: false, mad: false, carrying_loot: false })];
     let mut made = 0;
     // Ten days of passes.
     for k in 0..1200 {
