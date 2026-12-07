@@ -59,6 +59,8 @@ struct Mock {
     /// fires lit, colonists dismissed.
     leader: Option<Vec3>,
     peaceful: bool,
+    /// VILLAGES-V5: the world difficulty (0 to 3) the infection roll reads; unset follows `peaceful` (else normal).
+    difficulty: Option<u8>,
     /// RAIDS: the players online.
     online: Vec<u128>,
     /// RAIDS R2: the raid runtime's side of the world.
@@ -873,6 +875,9 @@ impl World for Mock {
     }
     fn peaceful(&self) -> bool {
         self.peaceful
+    }
+    fn difficulty_id(&self) -> u8 {
+        self.difficulty.unwrap_or(if self.peaceful { 0 } else { 2 })
     }
     fn any_online(&self, players: &[u128]) -> bool {
         players.iter().any(|p| self.online.contains(p))
@@ -1877,7 +1882,7 @@ fn friends_rivals_and_players() {
     assert!(camp.colonists[0].bonds.player(friend) > 0);
     assert!(camp.obeys(ids[0], foe));
     for t in 0..3 {
-        camp.attacked(ids[0], "player", Some(foe), t);
+        camp.attacked(ids[0], "player", Some(foe), 3.0, t);
     }
     assert!(!camp.obeys(ids[0], foe));
     assert!(camp.obeys(ids[0], friend));
@@ -3572,3 +3577,14 @@ mod kidnap_tests;
 mod raid_fire_units_tests;
 // VILLAGES-V2: filled by V5.
 mod infected_tests;
+
+#[test]
+fn by_name_matches_underscore_for_spaced_captive_name() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    camp.colonists[0].name = "Pillager 6".into();
+    let id = camp.colonists[0].id;
+    assert_eq!(camp.by_name("Pillager 6"), Some(id));
+    assert_eq!(camp.by_name("Pillager_6"), Some(id));
+    assert_eq!(camp.by_name("pillager_6"), Some(id));
+}

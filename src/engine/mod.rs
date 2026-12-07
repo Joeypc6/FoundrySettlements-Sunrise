@@ -300,7 +300,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
             };
             for camp in &mut state.camps {
                 if let Some(id) = camp.by_uuid(uuid) {
-                    camp.attacked(id, &by, player, now);
+                    camp.attacked(id, &by, player, amount, now);
                     camp.garments_hit(id, amount, now);
                 }
             }
@@ -629,6 +629,16 @@ pub(crate) fn apply_death(host: &mut dyn ServerHost, state: &mut state::State, d
                 camp.see_colonists(|u| level.entity_by_uuid(&*host, EntityUuid(u)).and_then(|e| e.position(&*host)));
             }
             if let Some(id) = camp.by_uuid(uuid) {
+                // VILLAGES-V5: a colonist who turns leaves no corpse, memorial, parts or mourning; the camp keeps them whole.
+                if camp.rt.turning.contains(&id) {
+                    let dimension = level.and_then(|l| village_infect::dimension_of(&*host, l)).unwrap_or_else(|| DIMENSION.to_owned());
+                    let key = graves::stow(&mut state.cargo, uuid, std::mem::take(&mut gear));
+                    if crate::core::infected::turn(camp, id, &dimension, pos.unwrap_or_else(|| camp.center.map(f64::from)), key) {
+                        found = true;
+                        continue;
+                    }
+                    gear = key.map(|k| graves::unstow(&mut state.cargo, k)).unwrap_or_default();
+                }
                 // TS4: a part in the dying colonist's hand falls with them.
                 if let Some(h) = camp.colonists.iter_mut().find(|c| c.id == id).and_then(|c| c.hand.take()) {
                     held.push(h);

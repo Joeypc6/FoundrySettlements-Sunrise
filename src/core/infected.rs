@@ -1,8 +1,17 @@
 //! VILLAGES V2/V5: infected colonists (turning, roaming as zombie villagers, or cured awaiting hire).
 
-use super::camp::{Camp, Colonist};
+use super::camp::{Camp, Colonist, block_of, idle};
+use super::events::{Guest, Role};
+use super::people::EventKind;
 use super::{ColonistId, Vec3};
+use crate::line;
 use serde::{Deserialize, Serialize};
+
+/// A bite counts toward a death for this many ticks (a day).
+pub const BITE_WINDOW: u64 = 24_000;
+
+/// The creatures whose blows mark a colonist as bitten.
+const BITERS: [&str; 4] = ["minecraft:zombie", "minecraft:husk", "minecraft:drowned", "minecraft:zombie_villager"];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Stage {
@@ -31,29 +40,120 @@ pub struct Restored {
     pub gear_key: Option<u128>,
 }
 
-// V5: moves `id` off the camp's roster (with `raid_lost`) into `camp.infected` at `Stage::Turning`.
-pub fn turn(_camp: &mut Camp, _id: ColonistId, _dimension: &str, _pos: Vec3, _gear_key: Option<u128>) -> bool {
-    false
+/// A blow that hurt a colonist (`amount` above 0): a zombie's marks it bitten now, anything else clears the mark.
+/// A dodge (amount 0) changes nothing.
+pub fn bite(c: &mut Colonist, by: &str, amount: f32, now: u64) {
+    if amount > 0.0 {
+        c.bitten = BITERS.contains(&by).then_some(now);
+    }
 }
 
-// V5: takes `camp.infected[index]` back onto `camp.colonists` so ordinary death runs (zombie death or peaceful).
-pub fn restore(_camp: &mut Camp, _index: usize) -> Option<Restored> {
-    None
+/// Whether the death of `c`'s body (not cold or heat) turns them: bitten within a day, and the roll of
+/// `difficulty` (peaceful 0, easy 1, normal 2, hard 3): hard always, normal half the time, easy never.
+pub fn roll(c: &mut Colonist, difficulty: u8, now: u64) -> bool {
+    let bitten = c.bitten.is_some_and(|b| now.saturating_sub(b) <= BITE_WINDOW);
+    if !bitten || c.prisoner.is_some() {
+        return false;
+    }
+    match difficulty {
+        3.. => true,
+        2 => c.body_rng.chance(0.5),
+        _ => false,
+    }
 }
 
-// V5: cures a `Stage::Zombie(zombie_uuid)` record into `Stage::Cured(guest_uuid)` and adds a `Role::Cured` guest.
-pub fn cured(_camp: &mut Camp, _zombie_uuid: u128, _guest_uuid: u128, _now: u64) -> bool {
-    false
+/// Moves `id` off the camp's roster (as a lost colonist) into `camp.infected` at `Stage::Turning`, with no corpse,
+/// memorial or mourning. False for nobody on the roster or a prisoner.
+pub fn turn(camp: &mut Camp, id: ColonistId, dimension: &str, pos: Vec3, gear_key: Option<u128>) -> bool {
+    let Some(i) = camp.index(id) else { return false };
+    if camp.colonists[i].prisoner.is_some() {
+        return false;
+    }
+    camp.raid_lost(id);
+    let mut colonist = camp.colonists[i].clone();
+    camp.remove(id);
+    camp.rt.turning.retain(|t| *t != id);
+    camp.rt.body_dead.retain(|d| *d != id);
+    camp.rt.downed.retain(|d| *d != id);
+    camp.rt.carrying.retain(|(p, c)| *p != id && *c != id);
+    camp.rt.crawl.remove(&id);
+    camp.rt.last_pos.remove(&id);
+    colonist.bitten = None;
+    colonist.task = None;
+    colonist.duty = None;
+    colonist.asleep = false;
+    colonist.sick = false;
+    colonist.sickbed = None;
+    colonist.status = idle();
+    let name = colonist.name.clone();
+    camp.infected.push(Infected { colonist, stage: Stage::Turning, dimension: dimension.to_owned(), pos, gear_key });
+    camp.rt.jail.notes.push(line!("message.foundry_settlements.colonist_infected", "%s was infected.", name));
+    true
 }
 
-// V5: hires a `Role::Cured` guest by restoring its stored `Colonist` under `guest_uuid` (keeps record at camp cap).
-pub fn hire(_camp: &mut Camp, _guest_uuid: u128, _now: u64) -> Option<ColonistId> {
-    None
+/// Notes that the zombie of the `Turning` record of `colonist_uuid` stands as `zombie_uuid`.
+pub fn zombie_spawned(camp: &mut Camp, colonist_uuid: u128, zombie_uuid: u128) -> bool {
+    let Some(rec) = camp.infected.iter_mut().find(|r| r.colonist.uuid == colonist_uuid && r.stage == Stage::Turning) else { return false };
+    rec.stage = Stage::Zombie(zombie_uuid);
+    true
 }
 
-// V5: a `Role::Cured` guest died; removes the guest without a guest message and restores its `Colonist` for ordinary death.
-pub fn guest_died(_camp: &mut Camp, _guest_uuid: u128) -> Option<Restored> {
-    None
+/// Takes the `Turning` or `Zombie` record `index` back onto the roster so the ordinary death runs (the zombie was
+/// destroyed, or peaceful removed it). `None` for a `Cured` record: that one is [`guest_died`].
+pub fn restore(camp: &mut Camp, index: usize) -> Option<Restored> {
+    if matches!(camp.infected.get(index)?.stage, Stage::Cured(_)) {
+        return None;
+    }
+    let rec = camp.infected.remove(index);
+    let restored = Restored { id: rec.colonist.id, uuid: rec.colonist.uuid, name: rec.colonist.name.clone(), dimension: rec.dimension, pos: rec.pos, gear_key: rec.gear_key };
+    camp.rt.jail.notes.push(line!("message.foundry_settlements.colonist_zombie_died", "The zombie that was %s was destroyed.", rec.colonist.name.clone()));
+    camp.colonists.push(rec.colonist);
+    Some(restored)
+}
+
+/// Cures the `Zombie(zombie_uuid)` record into `Cured(guest_uuid)`: the body is whole again (limbs and bionics as they
+/// were) and a `Role::Cured` guest waits for a free hire. False when no such record is left (a second cure).
+pub fn cured(camp: &mut Camp, zombie_uuid: u128, guest_uuid: u128, now: u64) -> bool {
+    let Some(rec) = camp.infected.iter_mut().find(|r| r.stage == Stage::Zombie(zombie_uuid)) else { return false };
+    rec.stage = Stage::Cured(guest_uuid);
+    rec.colonist.body.revive();
+    rec.colonist.bitten = None;
+    let name = rec.colonist.name.clone();
+    let edge = block_of(rec.pos);
+    camp.trade.guests.push(Guest { uuid: guest_uuid, name: name.clone(), role: Role::Cured, arrived: now, leaves: now, edge, ..Guest::default() });
+    camp.rt.jail.notes.push(line!("message.foundry_settlements.colonist_cured", "%s was cured and is back.", name));
+    true
+}
+
+/// Hires the `Cured(guest_uuid)` guest: the stored colonist returns to the roster under the guest's UUID (same id, name,
+/// skills, traits, bonds), its gear is queued to be put back on. `None` at the camp cap, with the record and guest kept.
+pub fn hire(camp: &mut Camp, guest_uuid: u128, now: u64) -> Option<ColonistId> {
+    let index = camp.infected.iter().position(|r| r.stage == Stage::Cured(guest_uuid))?;
+    if camp.colonists.iter().filter(|c| c.prisoner.is_none()).count() >= camp.cap() {
+        return None;
+    }
+    let mut rec = camp.infected.remove(index);
+    camp.trade.guests.retain(|g| g.uuid != guest_uuid);
+    rec.colonist.uuid = guest_uuid;
+    rec.colonist.memory.record(now, EventKind::Welcomed);
+    let id = rec.colonist.id;
+    if let Some(key) = rec.gear_key {
+        camp.rt.restored_gear.push((guest_uuid, key));
+    }
+    camp.colonists.push(rec.colonist);
+    Some(id)
+}
+
+/// The `Cured(guest_uuid)` guest died: the guest leaves the list without a guest message and the stored colonist is
+/// back on the roster under the guest's UUID, for the ordinary death.
+pub fn guest_died(camp: &mut Camp, guest_uuid: u128) -> Option<Restored> {
+    let index = camp.infected.iter().position(|r| r.stage == Stage::Cured(guest_uuid))?;
+    let mut rec = camp.infected.remove(index);
+    camp.trade.guests.retain(|g| g.uuid != guest_uuid);
+    rec.colonist.uuid = guest_uuid;
+    let restored = Restored { id: rec.colonist.id, uuid: guest_uuid, name: rec.colonist.name.clone(), dimension: rec.dimension, pos: rec.pos, gear_key: rec.gear_key };
+    camp.colonists.push(rec.colonist);
+    Some(restored)
 }
 
 #[cfg(test)]

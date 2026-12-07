@@ -15,6 +15,16 @@ use std::collections::HashMap;
 /// A camp's identity: its leader and name.
 pub type CampKey = (u128, String);
 
+// FACTIONS-EVO U1 (begin): sentinel for the campless factions window.
+fn no_camp() -> CampKey {
+    (0, String::new())
+}
+
+fn is_campless(k: &CampKey) -> bool {
+    k.0 == 0 && k.1.is_empty()
+}
+// FACTIONS-EVO U1 (end)
+
 /// What a player's open Foundry menu shows.
 pub enum Shown {
     /// A drawn window: a button id is resolved through the targets.
@@ -35,7 +45,14 @@ pub struct Open {
 pub fn open(host: &mut dyn ServerHost, player: PlayerRef, screen: Screen) -> Result<(), Text> {
     let uuid = player.uuid();
     let at = player.entity().position(&*host);
-    let camp_id = with_state(|s| camp_of(s, uuid, at).map(|i| (s.camps[i].owner, s.camps[i].name.clone()))).ok_or_else(|| tr!("message.foundry_settlements.no_camp", "You have no camp."))?;
+    let camp_id = with_state(|s| camp_of(s, uuid, at).map(|i| (s.camps[i].owner, s.camps[i].name.clone())));
+    // FACTIONS-EVO U1 (begin): a player without a camp may still open Factions.
+    let camp_id = match camp_id {
+        Some(id) => id,
+        None if matches!(screen, Screen::Factions { .. }) => no_camp(),
+        None => return Err(tr!("message.foundry_settlements.no_camp", "You have no camp.")),
+    };
+    // FACTIONS-EVO U1 (end)
     show(host, player, camp_id, screen, MenuReplace::CloseFirst, 0)
 }
 
@@ -50,7 +67,18 @@ fn show(host: &mut dyn ServerHost, player: PlayerRef, camp_id: CampKey, screen: 
     let uuid = player.uuid();
     let gone = || if matches!(screen, Screen::Room(_)) { tr!("message.foundry_settlements.room_gone", "That room is gone.") } else { tr!("message.foundry_settlements.screen_gone", "That screen is gone.") };
     let failed = |e: String| tr!("message.foundry_settlements.screen_failed", "The screen couldn't open: %s", e);
-    let (view, targets) = with_camp(host, &camp_id, screen, |camp, live| ui::build::view(camp, screen, uuid, live, scroll)).ok_or_else(gone)?;
+    // FACTIONS-EVO U1 (begin): campless factions window reads world roster and evolution.
+    let (view, targets) = if is_campless(&camp_id) {
+        let Screen::Factions { faction, pane } = screen else { return Err(gone()) };
+        let seed = host.level(DIMENSION).and_then(|l| l.seed(&*host)).unwrap_or(0) as u64;
+        with_state(|s| {
+            let roster = s.roster.clone().unwrap_or_else(|| crate::core::diplomacy::Roster::for_world(seed, s.camps.iter().map(|c| &c.factions)));
+            ui::factions::view_campless(&roster, &s.evolution.evolution, faction, pane, scroll)
+        })
+    } else {
+        with_camp(host, &camp_id, screen, |camp, live| ui::build::view(camp, screen, uuid, live, scroll)).ok_or_else(gone)?
+    };
+    // FACTIONS-EVO U1 (end)
     let menu = window::open(host, player, &view, replace).map_err(failed)?;
     // A veto by another mod leaves the old window as it was.
     let Some(menu) = menu else { return Ok(()) };
@@ -128,6 +156,12 @@ fn with_camp<R>(host: &mut dyn ServerHost, camp_id: &CampKey, screen: Screen, f:
                 live.hut_bills.push(screens::HutBill { wp, next, standing: build(wk.tier) });
             }
         }
+        // FACTIONS-EVO U1 (begin)
+        if matches!(screen, Screen::Factions { .. }) {
+            live.evolution = state.evolution.evolution;
+            live.roster = state.roster.clone();
+        }
+        // FACTIONS-EVO U1 (end)
         let out = f(&camp, &live);
         state.camps[i] = camp;
         out
@@ -139,6 +173,15 @@ fn with_camp<R>(host: &mut dyn ServerHost, camp_id: &CampKey, screen: Screen, f:
 /// rank (MANAGE_HUTS; EDIT_PERMISSIONS for the ranks page): a Friend may look, not manage. Checked here
 /// on the server for every click or button.
 pub(crate) fn run_click(s: &mut State, uuid: u128, camp_id: &CampKey, screen: Screen, click: &Click, right: bool, styled: screens::Styled) -> Option<Screen> {
+    // FACTIONS-EVO U1 (begin): campless factions window allows navigation and close only.
+    if is_campless(camp_id) {
+        return match click {
+            Click::Open(to @ Screen::Factions { .. }) => Some(*to),
+            Click::Close | Click::Open(_) => None,
+            _ => Some(screen),
+        };
+    }
+    // FACTIONS-EVO U1 (end)
     let camp = s.camps.iter_mut().find(|c| c.owner == camp_id.0 && c.name == camp_id.1)?;
     if !camp.admits(uuid) {
         return None;
@@ -186,10 +229,66 @@ pub(crate) fn window_button(host: &mut dyn ServerHost, uuid: u128, raw: i32) {
     if matches!(click, Click::DamageClear { .. } | Click::DamageRepair { .. }) {
         super::damage::drain_now(host);
     }
+    // FACTIONS-EVO U1 (begin): gift takes one stack of emeralds from the player's inventory.
+    if let Click::FactionGift { faction } = click {
+        handle_faction_gift(host, player, uuid, camp_id, screen, faction, id.scroll);
+        return;
+    }
+    // FACTIONS-EVO U1 (end)
     let lookup = &*host;
     let next = with_state(|s| run_click(s, uuid, &camp_id, screen, &click, id.right, &|st, b, l| super::buildings::styled(lookup, st, b, l)));
     go_next(host, player, uuid, camp_id, screen, next, id.scroll);
 }
+
+// FACTIONS-EVO U1 (begin)
+fn handle_faction_gift(host: &mut dyn ServerHost, player: PlayerRef, uuid: u128, camp_id: CampKey, screen: Screen, faction: u8, scroll: u16) {
+    if is_campless(&camp_id) {
+        return;
+    }
+    let check = with_state(|s| {
+        let camp = s.camps.iter().find(|c| c.owner == camp_id.0 && c.name == camp_id.1)?;
+        if !camp.admits(uuid) || !camp.can(uuid, crate::core::permissions::Action::ManageHuts) {
+            return None;
+        }
+        let f = camp.factions.get(faction)?;
+        Some((f.name.clone(), f.locked()))
+    });
+    let Some((fname, locked)) = check else { return };
+    if locked {
+        let _ = player.tell(host, tr!("message.foundry_settlements.faction_locked", "%s never changes its mind.", fname));
+        go_next(host, player, uuid, camp_id, screen, Some(screen), scroll);
+        return;
+    }
+    let h: &dyn Host = &*host;
+    let stack = player.with_inventory(h, |view| {
+        view.iter()
+            .filter(|(slot, _)| *slot <= 40)
+            .find_map(|(slot, v)| {
+                let id = v.item().id(h)?;
+                (id == "minecraft:emerald" && v.count() > 0).then(|| (slot, v.count()))
+            })
+    }).flatten();
+    let Some((slot, count)) = stack else {
+        let _ = player.tell(host, tr!("message.foundry_settlements.gift_no_emeralds", "You have no emeralds to send."));
+        go_next(host, player, uuid, camp_id, screen, Some(screen), scroll);
+        return;
+    };
+    if player.set_inventory_slot(host, slot, None).is_err() {
+        return;
+    }
+    let now = host.level(DIMENSION).and_then(|l| l.game_time(&*host)).unwrap_or(0).max(0) as u64;
+    let points = with_state(|s| {
+        let camp = s.camps.iter_mut().find(|c| c.owner == camp_id.0 && c.name == camp_id.1)?;
+        let pts = camp.factions.gift(faction, count, now);
+        s.dirty = true;
+        Some(pts)
+    });
+    if let Some(points) = points {
+        let _ = player.tell(host, tr!("message.foundry_settlements.gift_sent", "%s took your gift: %s goodwill.", fname, format!("{points:+.1}")));
+    }
+    go_next(host, player, uuid, camp_id, screen, Some(screen), scroll);
+}
+// FACTIONS-EVO U1 (end)
 
 /// The click a button id stands for in the window `uuid` has open (`None`: they have none, or the id isn't one of its).
 pub(crate) fn window_click(s: &State, uuid: u128, id: Id) -> Option<(CampKey, Screen, Click)> {
@@ -349,4 +448,27 @@ mod window_tests {
         let _ = with_state(|_| assert!(!click_allowed()));
         let _ = build::is_window(Screen::Prison);
     }
+
+    // FACTIONS-EVO U1 (begin)
+    #[test]
+    fn campless_factions_window_switches_panes_and_closes() {
+        let mut s = State::default();
+        let roster = crate::core::diplomacy::Roster::new(7);
+        let screen = Screen::Factions { faction: 0, pane: 0 };
+        let (_, targets) = ui::factions::view_campless(&roster, &s.evolution.evolution, 0, 0, 0);
+        let who = 0xCAFE;
+        let key = no_camp();
+        s.screens.insert(who, Open { camp: key.clone(), screen, shown: Shown::Window(targets), window: Some(1) });
+        assert_eq!(press(&mut s, &key, who, Id::new(Act::FactionSelect, 2)), Some(Some(Screen::Factions { faction: 2, pane: 0 })));
+        assert_eq!(press(&mut s, &key, who, Id::new(Act::FactionPane, 1)), Some(Some(Screen::Factions { faction: 0, pane: 1 })));
+        assert_eq!(press(&mut s, &key, who, Id::new(Act::Close, 0)), Some(None));
+        assert_eq!(press(&mut s, &key, who, Id::new(Act::Back, 0)), Some(None));
+        assert!(!s.dirty);
+    }
+
+    #[test]
+    fn factions_gift_needs_manage_huts() {
+        assert_eq!(screens::click_needs(&Click::FactionGift { faction: 0 }), Some(crate::core::permissions::Action::ManageHuts));
+    }
+    // FACTIONS-EVO U1 (end)
 }
