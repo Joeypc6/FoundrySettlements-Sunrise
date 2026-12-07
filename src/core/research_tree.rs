@@ -304,6 +304,17 @@ pub const FOUNDRY_NODES: &[FoundryNode] = &[
         requires: &[],
         icon: "foundry_settlements:relic_arm",
     },
+    // FILTH-FL6: sterile flooring for hospitals and kitchens.
+    FoundryNode {
+        id: "foundry/sterile_tiles",
+        name: "Sterile Tiles",
+        blurb: "Craft sterile floor tiles (+0.6 cleanliness)",
+        parent: Some("foundry/medicine"),
+        costs: &[("minecraft:quartz", 32)],
+        building: None,
+        requires: &["foundry/masonry"],
+        icon: "foundry_settlements:sterile_tile",
+    },
 ];
 
 /// The camp's old eight topics: the Foundry node it became, the other nodes it marks done (a hut it

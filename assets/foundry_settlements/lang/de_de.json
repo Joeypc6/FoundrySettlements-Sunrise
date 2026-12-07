@@ -2171,5 +2171,6 @@
   "guide.foundry_settlements.filth.0": "Erdschmutz, Sand, Blut, Erbrochenes, Asche, Schutt und anderer Schmutz sammeln sich bis zu fünf Schichten dick auf Kolonieböden an.",
   "guide.foundry_settlements.filth.1": "Schmutzige Räume senken Schönheit und Stimmung, erhöhen das Risiko für Lebensmittelvergiftungen und Wundinfektionen, und Schutt bremst beim Gehen.",
   "guide.foundry_settlements.filth.2": "Siedler mit der Priorität Reinigen säubern zuerst Krankenstationen, Küchen, Speisesäle und Schlafzimmer, danach weitere Räume und Höfe.",
-  "guide.foundry_settlements.filth.3": "Schmutz im Freien verwittert langsam und Regen wäscht Blut, Erde und Erbrochenes fort, während Schmutz in Räumen bleibt, bis er entfernt wird."
+  "guide.foundry_settlements.filth.3": "Schmutz im Freien verwittert langsam und Regen wäscht Blut, Erde und Erbrochenes fort, während Schmutz in Räumen bleibt, bis er entfernt wird.",
+  "block.foundry_settlements.sterile_tile": "Sterile Fliese"
 }
