@@ -1029,3 +1029,187 @@ fn an_evolution_day_counts_free_colonists_workers_and_stock_wealth() {
     camp.rt.stockpiles = vec![STOCK];
     assert_eq!(super::evolution::camp_day(&camp, &m), (2.0 + 1200.0 / 100.0, 1));
 }
+
+#[test]
+fn stray_settler_adoption_inside_outside_and_nearest_claim() {
+    use super::strays::{self, Stray, StrayKind};
+    let mut m = M::default();
+    let mut near = Camp::new(1, "Near", [0, 64, 0]);
+    near.claim_radius = 4;
+    let mut far = Camp::new(2, "Far", [32, 64, 0]);
+    far.claim_radius = 4;
+    let mut camps = vec![far, near];
+    m.guests.insert(101, [4.5, 64.0, 0.5]);
+    m.guests.insert(102, [500.5, 64.0, 500.5]);
+    m.guests.insert(103, [4.5, 64.0, 0.5]);
+    let mut list = vec![
+        Stray { uuid: 101, name: "Bob".into(), what: StrayKind::Settler { skill: Work::Research, level: 6 }, dimension: "minecraft:overworld".into() },
+        Stray { uuid: 102, name: "Out".into(), what: StrayKind::Settler { skill: Work::Farm, level: 2 }, dimension: "minecraft:overworld".into() },
+        Stray { uuid: 103, name: "Nether".into(), what: StrayKind::Settler { skill: Work::Smith, level: 4 }, dimension: "minecraft:the_nether".into() },
+        Stray { uuid: 104, name: "Unloaded".into(), what: StrayKind::Settler { skill: Work::Cook, level: 2 }, dimension: "minecraft:overworld".into() },
+    ];
+    assert_eq!(strays::adopt(&mut list, &mut camps, &mut m, 100), 1);
+    assert_eq!(list.iter().map(|s| s.uuid).collect::<Vec<_>>(), vec![102, 103, 104]);
+    assert!(camps[0].trade.guests.is_empty(), "farther overlapping claim did not win");
+    assert_eq!(camps[1].trade.guests.len(), 1, "nearest claim won");
+    assert_eq!(camps[1].trade.guests[0].name, "Bob");
+    assert_eq!(camps[1].trade.guests[0].role, Role::Settler { skill: Work::Research, level: 6 });
+}
+
+#[test]
+fn empty_camp_adopts_settler_and_hires_free() {
+    use super::strays::{self, Stray, StrayKind};
+    let mut m = M::default();
+    let mut camps = vec![Camp::new(1, "Hall", [0, 64, 0])];
+    assert!(camps[0].colonists.is_empty());
+    m.guests.insert(201, [2.5, 64.0, 2.5]);
+    let mut list = vec![Stray { uuid: 201, name: "Mira".into(), what: StrayKind::Settler { skill: Work::Build, level: 4 }, dimension: "minecraft:overworld".into() }];
+    assert_eq!(strays::adopt(&mut list, &mut camps, &mut m, 50), 1);
+    assert!(list.is_empty());
+    assert_eq!(camps[0].trade.guests.len(), 1);
+    assert!(camps[0].trade_act(&Act::Hire(201), false, 60));
+    assert!(camps[0].trade.guests.is_empty());
+    assert_eq!(camps[0].colonists.len(), 1);
+    assert_eq!(camps[0].colonists[0].name, "Mira");
+    assert_eq!(camps[0].colonists[0].xp.0[Work::Build.index()], super::people::xp_for(4));
+}
+
+#[test]
+fn settler_unloaded_for_600_scans_is_still_listed_and_never_expires() {
+    let mut m = M::default();
+    let mut camp = camp_with(1, 0, &mut m);
+    camp.trade.guests.push(Guest {
+        uuid: 301,
+        name: "Bram".into(),
+        role: Role::Settler { skill: Work::Farm, level: 4 },
+        arrived: 0,
+        leaves: 100,
+        edge: [0, 64, 0],
+        ..Guest::default()
+    });
+    for _ in 0..600 {
+        m.time += traders::SCAN;
+        let t = m.time;
+        camp.trade_tick(&mut m, t);
+    }
+    assert_eq!(camp.trade.guests.len(), 1);
+    assert_eq!(camp.trade.guests[0].uuid, 301);
+    assert!(!camp.trade.guests[0].leaving);
+}
+
+#[test]
+fn cured_guest_never_leaves_and_walks_home_outside_claim() {
+    let mut m = M::default();
+    let mut camp = camp_with(1, 0, &mut m);
+    camp.hall = Some([0, 64, 0]);
+    m.guests.insert(302, [200.5, 64.0, 200.5]);
+    camp.trade.guests.push(Guest {
+        uuid: 302,
+        name: "CuredOne".into(),
+        role: Role::Cured,
+        arrived: 0,
+        leaves: 10,
+        edge: [200, 64, 200],
+        ..Guest::default()
+    });
+    m.time = 100;
+    let t = m.time;
+    camp.trade_tick(&mut m, t);
+    assert_eq!(camp.trade.guests.len(), 1);
+    assert_eq!(m.walk.get(&302), Some(&[0, 64, 0]));
+    m.guests.remove(&302);
+    for _ in 0..100 {
+        m.time += traders::SCAN;
+        let t = m.time;
+        camp.trade_tick(&mut m, t);
+    }
+    assert_eq!(camp.trade.guests.len(), 1);
+}
+
+#[test]
+fn stray_trader_starts_bulk_caravan_or_joins_as_escort() {
+    use super::strays::{self, Stray, StrayKind};
+    let mut m = M::default();
+    let empty = Camp::new(1, "Empty", [0, 64, 0]);
+    let active = camp_with(1, 50, &mut m);
+    let mut camps = vec![empty, active];
+    // Near the empty camp only: stays a stray.
+    m.guests.insert(401, [5.5, 64.0, 5.5]);
+    // Far from the active camp (>128 blocks): stays a stray.
+    m.guests.insert(402, [300.5, 64.0, 300.5]);
+    let mut list = vec![
+        Stray { uuid: 401, name: "Solo".into(), what: StrayKind::Trader, dimension: "minecraft:overworld".into() },
+        Stray { uuid: 402, name: "Far".into(), what: StrayKind::Trader, dimension: "minecraft:overworld".into() },
+    ];
+    assert_eq!(strays::adopt(&mut list, &mut camps[..1], &mut m, 100), 0, "empty camp does not adopt trader");
+    assert_eq!(strays::adopt(&mut list[1..].to_vec(), &mut camps[1..], &mut m, 100), 0, "trader beyond 128 blocks stays stray");
+    // Now two traders near the active camp: first becomes Bulk lead, second joins as Escort.
+    m.guests.insert(403, [15.5, 64.0, 15.5]);
+    m.guests.insert(404, [18.5, 64.0, 18.5]);
+    let mut traders_in = vec![
+        Stray { uuid: 403, name: "Vex".into(), what: StrayKind::Trader, dimension: "minecraft:overworld".into() },
+        Stray { uuid: 404, name: "Pip".into(), what: StrayKind::Trader, dimension: "minecraft:overworld".into() },
+    ];
+    assert_eq!(strays::adopt(&mut traders_in, &mut camps[1..], &mut m, 100), 2);
+    assert!(traders_in.is_empty());
+    let car = camps[1].trade.caravan.as_ref().expect("lead trader started caravan");
+    assert_eq!(car.kind, Tr::Bulk);
+    assert_eq!(car.uuid, 403);
+    assert_eq!(car.name, "Vex");
+    assert_eq!(car.leaves, 100 + traders::STAY);
+    assert!(camps[1].trade.guests.iter().any(|g| g.uuid == 404 && g.caravan && g.role == Role::Escort));
+}
+
+#[test]
+fn exotic_caravan_sells_globe_pattern_and_enchanted_books_with_mending() {
+    assert_eq!(traders::buy_price(traders::GLOBE_PATTERN, 1, 1), Some(16));
+    assert_eq!(traders::buy_price(traders::ENCHANTED_BOOK, 1, 1), Some(32));
+    let mut saw_mending = false;
+    for seed in 0..400u64 {
+        let offers = traders::make_offers(Tr::Exotic, seed);
+        assert!(offers.iter().any(|o| o.item == traders::GLOBE_PATTERN && o.lot == 1));
+        let book = offers.iter().find(|o| traders::parse_book_move(&o.item).is_some()).expect("exotic caravan always offers a book");
+        let (id, ench, lvl) = traders::parse_book_move(&book.item).expect("book carries an enchantment");
+        assert_eq!(id, traders::ENCHANTED_BOOK);
+        assert!(lvl >= 1);
+        if ench == "minecraft:mending" {
+            saw_mending = true;
+            assert_eq!(lvl, 1);
+        }
+    }
+    assert!(saw_mending, "mending is in the enchanted book pool");
+    // Buying an enchanted book queues the encoded book move for engine/world.rs.
+    let mut m = M::default();
+    let mut camp = camp_with(1, 100, &mut m);
+    arrived(&mut camp, &mut m, Tr::Exotic);
+    let idx = camp.trade.caravan.as_ref().unwrap().offers.iter().position(|o| traders::parse_book_move(&o.item).is_some()).unwrap();
+    let expected = camp.trade.caravan.as_ref().unwrap().offers[idx].item.clone();
+    assert!(camp.trade_act(&Act::Buy(idx), false, m.time));
+    assert!(camp.rt.trade.moves.iter().any(|(item, delta)| item == &expected && *delta == 1));
+    assert!(traders::parse_book_move(&expected).is_some());
+}
+
+#[test]
+fn trade_window_shows_settlers_cured_and_pages_hundreds_without_capping() {
+    let mut m = M::default();
+    let mut camp = camp_with(1, 0, &mut m);
+    for i in 0..250u128 {
+        camp.trade.guests.push(Guest {
+            uuid: 5000 + i,
+            name: format!("Settler{i}"),
+            role: if i == 249 { Role::Cured } else { Role::Settler { skill: Work::Farm, level: 2 } },
+            ..Guest::default()
+        });
+    }
+    let live = screens::Live::default();
+    let (v0, t0) = super::ui::build::view(&camp, screens::Screen::Trade, camp.owner, &live, 0).unwrap();
+    let super::ui::view::Body::Trade(p0) = v0.body else { panic!("trade sheet") };
+    assert!(p0.rows.len() < super::ui::paper::MAX_PAPER_ROWS);
+    let hires0: Vec<_> = t0.rows.iter().filter(|c| matches!(c, screens::Click::Trade(Act::Hire(_)))).collect();
+    assert_eq!(hires0.len(), super::ui::trade::GUESTS_PER_PAGE);
+    // Paging does not return true (never counts as a trade) and reaches the last page with the Cured guest.
+    let last_page = 250usize.div_ceil(super::ui::trade::GUESTS_PER_PAGE) - 1;
+    assert!(!camp.trade_act(&Act::GuestPage(last_page), false, 0));
+    let (_, t_last) = super::ui::build::view(&camp, screens::Screen::Trade, camp.owner, &live, 0).unwrap();
+    assert!(t_last.rows.iter().any(|c| matches!(c, screens::Click::Trade(Act::Hire(u)) if *u == 5249)));
+}

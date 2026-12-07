@@ -153,27 +153,58 @@ pub struct Corpse {
     /// Where the world keeps the gear's stacks (0: none).
     #[serde(default)]
     pub gear_key: u128,
+    #[serde(default)]
+    pub risen: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub person: Option<u32>,
+}
+
+/// The rot value at which the remains are gone.
+pub const GONE_AT: f32 = 3.0;
+
+/// The stage of a rot value (0..1 fresh, 1..2 rotting, from 2 dessicated until [`GONE_AT`]).
+pub fn stage_of(rot: f32) -> Stage {
+    if rot < 1.0 {
+        Stage::Fresh
+    } else if rot < 2.0 {
+        Stage::Rotting
+    } else {
+        Stage::Dessicated
+    }
+}
+
+/// Rots `rot` by `dt` ticks at rot rate `rate` ([`perish::rate`]), crossing as many stages as the time covers
+/// (a body that was unloaded for days catches up in one call). Shared by corpse records and animal bodies.
+pub fn advance(rot: &mut f32, rate: f32, dt: u64) {
+    if !(rate > 0.0) || dt == 0 || !rot.is_finite() {
+        return;
+    }
+    let mut left = f64::from(rate) * dt as f64;
+    while left > 0.0 && *rot < GONE_AT {
+        let (days, edge) = match stage_of(*rot) {
+            Stage::Fresh => (FRESH_DAYS, 1.0_f32),
+            Stage::Rotting => (ROTTING_DAYS, 2.0),
+            Stage::Dessicated => (DESSICATED_DAYS, GONE_AT),
+        };
+        let span = f64::from(days) * f64::from(DAY_F);
+        let room = f64::from(edge - *rot) * span;
+        if left < room {
+            *rot += (left / span) as f32;
+            return;
+        }
+        left -= room;
+        *rot = edge;
+    }
 }
 
 impl Corpse {
     pub fn stage(&self) -> Stage {
-        if self.rot < 1.0 {
-            Stage::Fresh
-        } else if self.rot < 2.0 {
-            Stage::Rotting
-        } else {
-            Stage::Dessicated
-        }
+        stage_of(self.rot)
     }
 
     /// Rots by `dt` ticks at rot rate `rate` ([`perish::rate`]).
     pub fn advance(&mut self, rate: f32, dt: u64) {
-        let days = match self.stage() {
-            Stage::Fresh => FRESH_DAYS,
-            Stage::Rotting => ROTTING_DAYS,
-            Stage::Dessicated => DESSICATED_DAYS,
-        };
-        self.rot += rate * dt as f32 / (days * DAY_F);
+        advance(&mut self.rot, rate, dt);
     }
 
     /// Whether anything is left to strip.
@@ -183,7 +214,7 @@ impl Corpse {
 
     /// Nothing is left of it.
     pub fn gone(&self) -> bool {
-        self.rot >= 3.0
+        self.rot >= GONE_AT
     }
 }
 
@@ -226,7 +257,7 @@ impl Camp {
         let pos = if at == [0, 0, 0] { self.center } else { at };
         self.next_corpse += 1;
         let id = self.next_corpse;
-        self.corpses.push(Corpse { id, name, origin, human, faction, died: now, pos, rot: 0.0, placed: false, last: now, apparel: Vec::new(), gear: Vec::new(), gear_key: 0 });
+        self.corpses.push(Corpse { id, name, origin, human, faction, died: now, pos, rot: 0.0, placed: false, last: now, apparel: Vec::new(), gear: Vec::new(), gear_key: 0, risen: false, person: None });
         while self.corpses.len() > MAX_CORPSES {
             // Dessicated remains first, then a stranger's, then the oldest.
             let drop = self
@@ -246,6 +277,12 @@ impl Camp {
         if let Some(c) = self.corpses.iter_mut().find(|c| c.id == corpse) {
             c.gear_key = key;
             c.gear = gear;
+        }
+    }
+
+    pub fn set_corpse_person(&mut self, corpse: u32, person: u32) {
+        if let Some(c) = self.corpses.iter_mut().find(|c| c.id == corpse) {
+            c.person = Some(person);
         }
     }
 
@@ -379,7 +416,7 @@ impl Camp {
     pub(crate) fn observe_corpses(&mut self, w: &dyn World, now: u64) {
         let live: Vec<u32> = self.corpses.iter().map(|c| c.id).collect();
         self.rt.corpse_seen.retain(|(_, c), _| live.contains(c));
-        if self.corpses.is_empty() {
+        if self.corpses.is_empty() && self.rt.rotting_animals.is_empty() {
             return;
         }
         let rate_at = |camp: &Camp, p: Pos| perish::rate(camp.temp_at(w, p).unwrap_or(15.0));
@@ -388,6 +425,7 @@ impl Camp {
             .iter()
             .filter(|c| c.placed && c.stage() == Stage::Rotting && !self.rt.carried_corpse.contains_key(&c.id) && rate_at(self, c.pos) > 0.0)
             .map(|c| (c.pos, true))
+            .chain(self.rt.rotting_animals.iter().map(|p| (*p, true)))
             .collect();
         let room_of = |camp: &Camp, p: Pos| camp.rt.rooms.room_at(p).map(|r| (r.building, r.min));
         let mut seen: Vec<(ColonistId, bool, u32)> = Vec::new();

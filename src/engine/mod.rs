@@ -17,6 +17,8 @@ pub mod damage;
 // FACTIONS-EVO WS
 pub mod evolution;
 pub mod regions;
+// FACTIONS-EVO S2
+pub mod discovery;
 // FILTH-FL1
 pub mod filth;
 pub mod fire;
@@ -30,6 +32,7 @@ pub mod huts;
 pub mod jade;
 pub mod frontier;
 pub mod map;
+pub mod mobs;
 // RAIDS: one engine file per slice.
 pub mod kidnap_world;
 pub mod raid_damage;
@@ -139,6 +142,7 @@ pub fn register(r: &mut dyn Registrar) {
     map::register(r);
     graves::register(r);
     animals::register(r);
+    mobs::register(r);
     r.entity_part(COLONIST, ColonistPart);
 }
 
@@ -260,6 +264,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
         }
         if state.loaded {
             animals::level_tick(host, level, state, time);
+            mobs::level_tick(host, level, state, time);
         }
         // Deaths the hooks saw while a command or a tick held the state (includes strays with no camp).
         for death in state::take_deferred_deaths() {
@@ -298,7 +303,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
             };
             for camp in &mut state.camps {
                 if let Some(id) = camp.by_uuid(uuid) {
-                    camp.attacked(id, &by, player, now);
+                    camp.attacked(id, &by, player, amount, now);
                     camp.garments_hit(id, amount, now);
                 }
             }
@@ -377,6 +382,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
             w.keep_hands();
             camp.rt.research_speed = state.rules.research_speed;
             camp.rt.animal_rules = crate::core::animals::Settings::of(&state.rules);
+            camp.rt.mob_rules = crate::core::mobs::Settings::of(&state.rules);
             // RAIDS: the world's raid rules, and the evolution its `raid_mods` reads.
             camp.rt.raid_settings = crate::core::raids::Settings::of(&state.rules);
             camp.rt.evolution = state.evolution.evolution.factor();
@@ -450,6 +456,8 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
     village_extras::tick(host);
     citizens::sync(host, level, time);
     map::sync(host, level, time);
+    // FACTIONS-EVO S2
+    discovery::tick(host, level, time);
     raider_render::sync(host, level, time);
     preview::sync(host, level, time);
     // FILTH-FL3
@@ -484,6 +492,7 @@ fn run_deferred(host: &mut dyn ServerHost) {
                 raid_damage::apply(host, note);
             }
             Deferred::Animal(note) => animals::apply(host, &note),
+            Deferred::Mob(note) => mobs::apply(host, &note),
         }
     }
 }
@@ -625,6 +634,16 @@ pub(crate) fn apply_death(host: &mut dyn ServerHost, state: &mut state::State, d
                 camp.see_colonists(|u| level.entity_by_uuid(&*host, EntityUuid(u)).and_then(|e| e.position(&*host)));
             }
             if let Some(id) = camp.by_uuid(uuid) {
+                // VILLAGES-V5: a colonist who turns leaves no corpse, memorial, parts or mourning; the camp keeps them whole.
+                if camp.rt.turning.contains(&id) {
+                    let dimension = level.and_then(|l| village_infect::dimension_of(&*host, l)).unwrap_or_else(|| DIMENSION.to_owned());
+                    let key = graves::stow(&mut state.cargo, uuid, std::mem::take(&mut gear));
+                    if crate::core::infected::turn(camp, id, &dimension, pos.unwrap_or_else(|| camp.center.map(f64::from)), key) {
+                        found = true;
+                        continue;
+                    }
+                    gear = key.map(|k| graves::unstow(&mut state.cargo, k)).unwrap_or_default();
+                }
                 // TS4: a part in the dying colonist's hand falls with them.
                 if let Some(h) = camp.colonists.iter_mut().find(|c| c.id == id).and_then(|c| c.hand.take()) {
                     held.push(h);

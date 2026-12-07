@@ -14,6 +14,7 @@ pub mod bench;
 pub mod body;
 pub mod build;
 pub mod compose;
+pub mod factions;
 pub mod hut;
 pub mod ids;
 pub mod lane_c;

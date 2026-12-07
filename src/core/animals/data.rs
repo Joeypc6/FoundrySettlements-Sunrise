@@ -36,6 +36,56 @@ pub struct AnimalDef {
     pub grazes: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub products: Option<Vec<Product>>,
+    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "flag_field")]
+    pub tameable: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "flag_field")]
+    pub downable: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "flag_field")]
+    pub corpse: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub breeds: Option<Vec<Breed>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pack_slots: Option<u8>,
+    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "flag_field")]
+    pub kin_revenge: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub predator: Option<PredatorDef>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub thief: Option<ThiefKind>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ward: Option<WardKind>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mood: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "flag_field")]
+    pub hauls: Option<bool>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Breed {
+    pub key: String,
+    pub pack_slots: u8,
+    pub train_bonus: i8,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PredatorDef {
+    pub max_prey_size: f32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ThiefKind {
+    Food,
+    Items,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WardKind {
+    Phantom,
+    Raid,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -119,7 +169,11 @@ impl AnimalDef {
         macro_rules! take {
             ($($f:ident),*) => { $( if over.$f.is_some() { self.$f = over.$f; } )* };
         }
-        take!(wildness, min_handling, foods, trainability, body_size, revenge_tame, revenge_harm, pen, herd, nuzzle_hours, tame_only_when_downed, guards, hunger, grazes, products);
+        take!(
+            wildness, min_handling, foods, trainability, body_size, revenge_tame, revenge_harm,
+            pen, herd, nuzzle_hours, tame_only_when_downed, guards, hunger, grazes, products,
+            tameable, downable, corpse, breeds, pack_slots, kin_revenge, predator, thief, ward, mood, hauls
+        );
     }
 
     pub fn wildness(&self) -> f32 {
@@ -179,4 +233,93 @@ impl AnimalDef {
     pub fn products(&self) -> &[Product] {
         self.products.as_deref().unwrap_or(&[])
     }
+
+    pub fn tameable(&self) -> bool {
+        self.tameable.unwrap_or(true)
+    }
+
+    pub fn downable(&self) -> bool {
+        self.downable.unwrap_or(true)
+    }
+
+    pub fn corpse(&self) -> bool {
+        self.corpse.unwrap_or(true)
+    }
+
+    pub fn breeds(&self) -> &[Breed] {
+        self.breeds.as_deref().unwrap_or(&[])
+    }
+
+    pub fn pack_slots(&self) -> u8 {
+        self.pack_slots.unwrap_or(0).min(9)
+    }
+
+    pub fn kin_revenge(&self) -> bool {
+        self.kin_revenge.unwrap_or(false)
+    }
+
+    pub fn predator(&self) -> Option<PredatorDef> {
+        self.predator
+    }
+
+    pub fn thief(&self) -> Option<ThiefKind> {
+        self.thief
+    }
+
+    pub fn ward(&self) -> Option<WardKind> {
+        self.ward
+    }
+
+    pub fn mood(&self) -> Option<&str> {
+        self.mood.as_deref()
+    }
+
+    pub fn hauls(&self) -> bool {
+        self.hauls.unwrap_or(false)
+    }
+}
+
+/// Decodes one `foundry_settlements:animal` JSON value, calling `on_err` when refused whole.
+pub fn decode_with_log(value: &serde_json::Value, mut on_err: impl FnMut(&str)) -> Option<AnimalDef> {
+    match serde_json::from_value::<AnimalDef>(value.clone()) {
+        Ok(def) => Some(def),
+        Err(e) => {
+            on_err(&e.to_string());
+            None
+        }
+    }
+}
+
+/// Decodes one `foundry_settlements:animal` value, refusing and logging bad types whole (spec 1).
+pub fn decode(value: &serde_json::Value) -> Option<AnimalDef> {
+    decode_with_log(value, |e| log::error!("foundry_settlements:animal: a value is refused: {e}"))
+}
+
+/// Players, colonists and Foundry raiders are never tameable animals (spec 1.3).
+pub fn is_refused_kind(kind: &str) -> bool {
+    kind == "minecraft:player" || kind == "foundry_settlements:colonist" || crate::core::raiders::unit_id(kind).is_some()
+}
+
+/// Whether `World::creatures` keeps an entity: Monster, Creature, or any kind with a data-map row (spec 0.3).
+pub fn is_tracked_creature(is_monster: bool, is_creature: bool, def: Option<&AnimalDef>) -> bool {
+    is_monster || is_creature || def.is_some()
+}
+
+/// Woolly from a `shear` product row in the data map, falling back to vanilla sheep when unlisted (spec 0.3).
+pub fn is_woolly(kind: &str, def: Option<&AnimalDef>) -> bool {
+    match def {
+        Some(d) => d.products().iter().any(|p| p.kind == ProductType::Shear),
+        None => kind == "minecraft:sheep",
+    }
+}
+
+/// First concrete food from the data map, falling back to the vanilla breed table for tags or unlisted kinds (spec 0.3).
+pub fn breed_food(kind: &str, def: Option<&AnimalDef>) -> Option<String> {
+    if let Some(d) = def {
+        let foods = d.foods();
+        if let Some(item) = foods.iter().find(|f| !f.starts_with('#')) {
+            return Some(item.clone());
+        }
+    }
+    crate::core::work::breed_food(kind).map(str::to_owned)
 }

@@ -10,7 +10,7 @@ use super::wire::{Reader, Writer};
 use crate::core::{Arg, Line};
 
 /// The format's version: a client that gets another one draws nothing and closes.
-pub const VERSION: u8 = 2;
+pub const VERSION: u8 = 3;
 /// The most the client will take (the SDK's budget is 32 KiB; stay under).
 pub const MAX_BYTES: usize = 30_000;
 const MAX_DEPTH: usize = 6;
@@ -245,6 +245,9 @@ pub enum Body {
     Operations(PaperView),
     /// BN1: the fabrication bench (`bench.rs`).
     Bench(PaperView),
+    // FACTIONS-EVO U1 (begin)
+    Factions(super::factions::FactionsView),
+    // FACTIONS-EVO U1 (end)
 }
 
 /// Which window a view is.
@@ -259,6 +262,9 @@ pub enum Kind {
     Research,
     /// A colony sheet: a paper window with the colony's side tabs.
     Sheet,
+    // FACTIONS-EVO U1 (begin)
+    Factions,
+    // FACTIONS-EVO U1 (end)
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -284,6 +290,9 @@ impl View {
             Body::Colonist(_) => Kind::Body,
             Body::Research(_) => Kind::Research,
             Body::Stock(_) | Body::Zones(_) | Body::Trade(_) | Body::Operations(_) | Body::Bench(_) => Kind::Sheet,
+            // FACTIONS-EVO U1 (begin)
+            Body::Factions(_) => Kind::Factions,
+            // FACTIONS-EVO U1 (end)
         }
     }
 
@@ -311,6 +320,9 @@ impl View {
             Body::Requests(q) => q.rows.len(),
             Body::Rooms(r) => r.rows.len(),
             Body::Research(r) => r.nodes.len(),
+            // FACTIONS-EVO U1 (begin)
+            Body::Factions(f) => f.pane_rows(),
+            // FACTIONS-EVO U1 (end)
         }
     }
 
@@ -452,6 +464,12 @@ impl View {
                 w.u8(15);
                 p.write(&mut w);
             }
+            // FACTIONS-EVO U1 (begin)
+            Body::Factions(f) => {
+                w.u8(16);
+                f.write(&mut w);
+            }
+            // FACTIONS-EVO U1 (end)
         }
         w.buf
     }
@@ -555,6 +573,9 @@ impl View {
             13 => Body::Trade(PaperView::read(&mut r)?),
             14 => Body::Operations(PaperView::read(&mut r)?),
             15 => Body::Bench(PaperView::read(&mut r)?),
+            // FACTIONS-EVO U1 (begin)
+            16 => Body::Factions(super::factions::FactionsView::read(&mut r)?),
+            // FACTIONS-EVO U1 (end)
             _ => return None,
         };
         r.done().then_some(View { title, scroll, manage, edit_perms, body })
