@@ -508,3 +508,20 @@ fn the_graveyard_blueprint_keeps_its_grave_spots_and_the_hut_needs_remembrance()
     done.research.grant("civilian/remembrance");
     assert!(crate::core::modules::gate(&done, "graveyard", 1).is_ok());
 }
+
+#[test]
+fn corpse_block_does_not_read_as_air() {
+    assert!(!crate::core::reads_as_air(BLOCK, false, true));
+}
+
+#[test]
+fn area_temp_override_stops_corpse_rot() {
+    let (mut m, mut camp) = setup(1);
+    let pos = [5, 64, 5];
+    lay(&mut camp, &mut m, pos);
+    camp.set_temp_override(crate::core::temperature::TempWho::Area(pos), -5.0, Some(60000), m.time);
+    assert_eq!(camp.temp_at(&m, pos), Some(-5.0));
+    rot_pass(&mut camp, &mut m, 5 * DAY);
+    assert_eq!(camp.corpses[0].stage(), Stage::Fresh);
+    assert_eq!(camp.corpses[0].rot, 0.0);
+}
