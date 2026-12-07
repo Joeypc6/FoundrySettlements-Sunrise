@@ -227,6 +227,46 @@ pub struct Rules {
     pub illager_raids: bool,
     pub old_dangers: bool,
     pub boss_remains: bool,
+    /// Who a player may carry with Carry On (`carry.*`).
+    pub carry: CarryRules,
+}
+
+/// One switch per carryable kind; the pickup reads them at each click.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CarryRules {
+    /// Knocked-out colonists.
+    pub downed: bool,
+    /// Colonists who are down but conscious (no working leg, crawling) or lie sick in bed.
+    pub disabled: bool,
+    /// Prisoners in custody or down.
+    pub prisoners: bool,
+    /// Downed strangers: the crash survivor.
+    pub visitors: bool,
+    pub corpses: bool,
+    pub raiders: bool,
+    pub kidnapped: bool,
+    pub animals_downed: bool,
+    pub animal_corpses: bool,
+    pub animals_tamed: bool,
+}
+
+impl Default for CarryRules {
+    fn default() -> CarryRules {
+        CarryRules { downed: true, disabled: true, prisoners: true, visitors: true, corpses: true, raiders: true, kidnapped: true, animals_downed: true, animal_corpses: true, animals_tamed: true }
+    }
+}
+
+/// The line for a switch whose system is not there yet.
+fn inert(key: &str, value: &str) -> Option<Line> {
+    Some(match key {
+        "carry.raiders" => line!("message.foundry_settlements.config_carry_raiders", "%s = %s. No effect yet: raiders are not carried until raids run.", key, value),
+        "carry.kidnapped" => line!("message.foundry_settlements.config_carry_kidnapped", "%s = %s. No effect yet: kidnapping is not in the game.", key, value),
+        "carry.animals_downed" => line!("message.foundry_settlements.config_carry_animals_downed", "%s = %s. No effect yet: animals are not knocked out.", key, value),
+        "carry.animal_corpses" => line!("message.foundry_settlements.config_carry_animal_corpses", "%s = %s. No effect yet: there are no animal corpses.", key, value),
+        "carry.animals_tamed" => line!("message.foundry_settlements.config_carry_animals_tamed", "%s = %s. No effect yet: taming is not in the game.", key, value),
+        _ => return None,
+    })
 }
 
 impl Default for Rules {
@@ -411,6 +451,7 @@ impl Default for Rules {
             illager_raids: true,
             old_dangers: true,
             boss_remains: true,
+            carry: CarryRules::default(),
         }
     }
 }
@@ -421,7 +462,7 @@ enum Kind {
     Bool,
 }
 
-const KEYS: [(&str, Kind); 166] = [
+const KEYS: [(&str, Kind); 176] = [
     ("min_colony_distance", Kind::Int(1, 200)),
     ("initial_colony_size", Kind::Int(1, 15)),
     ("max_colony_size", Kind::Int(1, 250)),
@@ -600,6 +641,17 @@ const KEYS: [(&str, Kind); 166] = [
     ("illager_raids", Kind::Bool),
     ("old_dangers", Kind::Bool),
     ("boss_remains", Kind::Bool),
+    // CARRY
+    ("carry.downed", Kind::Bool),
+    ("carry.disabled", Kind::Bool),
+    ("carry.prisoners", Kind::Bool),
+    ("carry.visitors", Kind::Bool),
+    ("carry.corpses", Kind::Bool),
+    ("carry.raiders", Kind::Bool),
+    ("carry.kidnapped", Kind::Bool),
+    ("carry.animals_downed", Kind::Bool),
+    ("carry.animal_corpses", Kind::Bool),
+    ("carry.animals_tamed", Kind::Bool),
 ];
 
 impl Rules {
@@ -790,6 +842,16 @@ impl Rules {
             "illager_raids" => &mut self.illager_raids,
             "old_dangers" => &mut self.old_dangers,
             "boss_remains" => &mut self.boss_remains,
+            "carry.downed" => &mut self.carry.downed,
+            "carry.disabled" => &mut self.carry.disabled,
+            "carry.prisoners" => &mut self.carry.prisoners,
+            "carry.visitors" => &mut self.carry.visitors,
+            "carry.corpses" => &mut self.carry.corpses,
+            "carry.raiders" => &mut self.carry.raiders,
+            "carry.kidnapped" => &mut self.carry.kidnapped,
+            "carry.animals_downed" => &mut self.carry.animals_downed,
+            "carry.animal_corpses" => &mut self.carry.animal_corpses,
+            "carry.animals_tamed" => &mut self.carry.animals_tamed,
             _ => return None,
         })
     }
@@ -829,8 +891,15 @@ impl Rules {
                 }
             }
         }
-        let now = self.get(key).unwrap_or_default();
-        Ok(line!("message.foundry_settlements.config_set", "%s = %s", key, now))
+        self.describe(key)
+    }
+
+    /// `key = value`, and for a switch that does nothing yet, why.
+    pub fn describe(&self, key: &str) -> Result<Line, Line> {
+        let Some(now) = self.get(key) else {
+            return Err(line!("message.foundry_settlements.config_unknown", "No rule named %s. /foundry config lists them.", key));
+        };
+        Ok(inert(key, &now).unwrap_or_else(|| line!("message.foundry_settlements.config_set", "%s = %s", key, now)))
     }
 
     /// Every rule: key, value and default.

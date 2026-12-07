@@ -199,6 +199,18 @@ pub enum Deferred {
     Animal(crate::core::animals::Note),
     Infest(crate::core::infest::Note),
     Mob(crate::core::mobs::Note),
+    /// Carry On: a player lifted a colonist.
+    #[cfg_attr(not(feature = "carryon"), allow(dead_code))]
+    CarryCapture { uuid: u128 },
+    /// Carry On: a carried colonist left the player's arms.
+    #[cfg_attr(not(feature = "carryon"), allow(dead_code))]
+    CarryRelease { uuid: u128, to: crate::core::carried::SetDown, dimension: String, at: [f64; 3] },
+    /// Carry On: a player lifted a corpse block.
+    #[cfg_attr(not(feature = "carryon"), allow(dead_code))]
+    CorpseCapture { player: u128, pos: Pos },
+    /// Carry On: a carried corpse left the player's arms.
+    #[cfg_attr(not(feature = "carryon"), allow(dead_code))]
+    CorpseRelease { player: u128, to: crate::core::carried::SetDown, dimension: String, at: Pos },
 }
 
 static DEFERRED: Mutex<Vec<Deferred>> = Mutex::new(Vec::new());

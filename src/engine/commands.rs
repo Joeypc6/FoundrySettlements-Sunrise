@@ -854,7 +854,7 @@ pub fn all() -> Vec<CommandRegistration> {
         Command::op("foundry config <key:word> [value:word]", 2).executes(|host, _source, cmd| {
             let key = word(cmd, "key").unwrap_or_default().to_owned();
             let answer = with_state(|state| match word(cmd, "value") {
-                None => state.rules.get(&key).map(|v| line!("message.foundry_settlements.config_set", "%s = %s", key.clone(), v)).ok_or_else(|| line!("message.foundry_settlements.config_unknown", "No rule named %s. /foundry config lists them.", key.clone())),
+                None => state.rules.describe(&key),
                 Some(v) => state.rules.set(&key, v).inspect(|_| state.dirty = true),
             });
             match answer {

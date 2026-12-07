@@ -91,6 +91,8 @@ pub enum Rescue {
     Down,
     /// A colonist has them (to a bed or a cell).
     Carried,
+    /// A player carries them (Carry On): no entity in the world.
+    Held,
     /// In a hospital bed, healing since.
     Resting { since: u64, bed: Pos },
 }
@@ -415,6 +417,9 @@ impl Camp {
             drop_guest(self, w, g.uuid);
             return None;
         }
+        if matches!(g.role, Role::Survivor { rescue: Rescue::Held, .. }) {
+            return Some(g);
+        }
         let never_leaves = matches!(g.role, Role::Settler { .. } | Role::Cured);
         let Some(pos) = w.guest_pos(g.uuid) else {
             if never_leaves {
@@ -514,6 +519,7 @@ impl Camp {
                         g.role = Role::Survivor { skill, level, rescue: Rescue::Down, capture };
                     }
                 }
+                Rescue::Held => {}
                 Rescue::Resting { since, bed } => {
                     if dist2(pos, bed) > 4.0 {
                         w.guest_place(g.uuid, [f64::from(bed[0]) + 0.5, f64::from(bed[1]) + 0.6, f64::from(bed[2]) + 0.5]);
@@ -653,28 +659,40 @@ impl Camp {
                     w.walk_to(id, dest, 1.0);
                     return (false, keep);
                 }
-                let name = self.trade.guests[gi].name.clone();
                 if capture {
-                    // To the cell as a captive: the prison takes over.
-                    w.guest_remove(guest);
-                    let faction = self.trade.guests.remove(gi).faction;
-                    match w.jail(&name, dest) {
-                        Ok(uuid) => {
-                            self.add_guest_prisoner(uuid, &name, faction, dest, now);
-                            self.rt.jail.notes.push(line!("message.foundry_settlements.survivor_jailed", "%s was locked in a cell.", name));
-                        }
-                        Err(_) => self.rt.jail.notes.push(line!("message.foundry_settlements.survivor_lost", "%s slipped away.", name)),
-                    }
+                    self.jail_survivor(w, guest, dest, now);
                 } else {
-                    w.guest_place(guest, [f64::from(dest[0]) + 0.5, f64::from(dest[1]) + 0.6, f64::from(dest[2]) + 0.5]);
-                    set(self, Rescue::Resting { since: now, bed: dest });
-                    self.trade.guests[gi].leaves = now + HEAL_FOR + DAY;
-                    self.rt.jail.notes.push(line!("message.foundry_settlements.survivor_resting", "%s lies in a bed and is healing.", name));
+                    self.rest_survivor(w, guest, dest, now);
                 }
                 (true, None)
             }
-            Rescue::Resting { .. } => (true, None),
+            Rescue::Held | Rescue::Resting { .. } => (true, None),
         }
+    }
+
+    /// To the cell as a captive: the prison takes over.
+    pub(crate) fn jail_survivor(&mut self, w: &mut dyn World, guest: u128, cot: Pos, now: u64) {
+        let Some(gi) = self.trade.guests.iter().position(|g| g.uuid == guest) else { return };
+        w.guest_remove(guest);
+        let gone = self.trade.guests.remove(gi);
+        let (name, faction) = (gone.name, gone.faction);
+        match w.jail(&name, cot) {
+            Ok(uuid) => {
+                self.add_guest_prisoner(uuid, &name, faction, cot, now);
+                self.rt.jail.notes.push(line!("message.foundry_settlements.survivor_jailed", "%s was locked in a cell.", name));
+            }
+            Err(_) => self.rt.jail.notes.push(line!("message.foundry_settlements.survivor_lost", "%s slipped away.", name)),
+        }
+    }
+
+    pub(crate) fn rest_survivor(&mut self, w: &mut dyn World, guest: u128, bed: Pos, now: u64) {
+        let Some(g) = self.trade.guests.iter_mut().find(|g| g.uuid == guest) else { return };
+        let Role::Survivor { rescue, .. } = &mut g.role else { return };
+        *rescue = Rescue::Resting { since: now, bed };
+        g.leaves = now + HEAL_FOR + DAY;
+        let name = g.name.clone();
+        w.guest_place(guest, [f64::from(bed[0]) + 0.5, f64::from(bed[1]) + 0.6, f64::from(bed[2]) + 0.5]);
+        self.rt.jail.notes.push(line!("message.foundry_settlements.survivor_resting", "%s lies in a bed and is healing.", name));
     }
 }
 

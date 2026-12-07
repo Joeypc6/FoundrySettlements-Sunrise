@@ -576,6 +576,9 @@ pub struct Runtime {
     /// corpse when, records whose blocks are still to be taken away, the world-check cursor.
     pub graves: Vec<Pos>,
     pub carried_corpse: HashMap<u32, ColonistId>,
+    /// Corpses a player just lifted, and (corpse, clicked block) just set down: both checked on the next corpse pass.
+    pub corpse_lifted: Vec<u32>,
+    pub corpse_delivered: Vec<(u32, Pos)>,
     pub corpse_seen: HashMap<(ColonistId, u32), u64>,
     pub removals: Vec<super::corpses::Corpse>,
     pub corpse_cursor: usize,
@@ -650,6 +653,10 @@ pub struct Runtime {
     pub unfed: HashMap<ColonistId, (u64, bool)>,
     /// C-downed-colonists: `(patient, carrier)` pairs being carried right now.
     pub carrying: Vec<(ColonistId, ColonistId)>,
+    /// Colonists a player set down, waiting for their entity (`carried.rs`).
+    pub set_down: Vec<(ColonistId, super::carried::SetDown)>,
+    /// Strangers a player set on a bed or cot, until their entity is seen again.
+    pub guest_set_down: Vec<(u128, Pos)>,
     /// C-downed-colonists: the downed list was read from the bodies since the camp loaded.
     pub downed_seen: bool,
     /// Containers a colonist found no path to, until when ([`STORE_RETRY`]).
@@ -1768,6 +1775,7 @@ impl Camp {
 
     /// The blows colonists took become wounds; once a game hour the wounds heal and bleed.
     fn body_pass(&mut self, w: &mut dyn World, now: u64, dt: f32) {
+        self.apply_set_downs(w, now);
         self.carry_follow(w);
         if !self.rt.downed_seen {
             self.rt.downed_seen = true;
@@ -1966,6 +1974,10 @@ impl Camp {
             w.set_downed_body(id, false, false);
             w.set_move_speed(id, self.colonists[i].capacities().move_speed());
             self.colonists[i].status = idle();
+            // A prisoner laid on a cot has no sleep task to wake it.
+            if self.colonists[i].prisoner.is_some() {
+                let _ = w.sleep(id, None);
+            }
         }
     }
 
@@ -2007,12 +2019,8 @@ impl Camp {
         }
         w.lay_in_bed(patient, dest)?;
         self.rt.carrying.remove(k);
-        let hospital = self.hospital_beds().contains(&dest);
-        let c = &mut self.colonists[p];
-        c.sickbed = hospital.then_some(dest);
-        c.sick = true;
-        c.task = Some(Task::new(TaskKind::Sleep, vec![Stage::new(dest, Action::Sleep { bed: dest })], vec![], now));
-        let name = c.name.clone();
+        self.settle_in_bed(p, dest, now);
+        let name = self.colonists[p].name.clone();
         self.rt.jail.notes.push(line!("message.foundry_settlements.colonist_carried", "%s was carried to a bed.", name));
         // B-4: the one carried to safety is "Rescued" (the colony sim's Rescue job gives it to the rescued pawn).
         self.on_colonist_rescued(patient, now);
@@ -2032,6 +2040,17 @@ impl Camp {
             c.capacities().move_speed() * sick.moving * sick.consciousness
         };
         let _ = w.set_move_speed(c.id, factor);
+    }
+
+    /// Colonist `i`, laid in `bed`, rests there as a patient.
+    pub(crate) fn settle_in_bed(&mut self, i: usize, bed: Pos, now: u64) {
+        let hospital = self.hospital_beds().contains(&bed);
+        let c = &mut self.colonists[i];
+        c.sickbed = hospital.then_some(bed);
+        c.sick = true;
+        // Marked at once: the game wakes a sleeper by day, and only one marked asleep is laid down again.
+        c.asleep = true;
+        c.task = Some(Task::new(TaskKind::Sleep, vec![Stage::new(bed, Action::Sleep { bed })], vec![], now));
     }
 
     /// Each social pass: a hurt body walks slower.
