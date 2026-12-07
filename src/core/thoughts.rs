@@ -180,6 +180,7 @@ pub const KNOWN: &[&ThoughtDef] = &[
     &super::corpses::AWFUL_ROT_STINK,
     &super::part_spoil::CARRYING_ROT,
     &super::part_spoil::ROT_STINK,
+    &super::infest::DEFEATED_INFESTATION,
     &super::mobs::PET_CAT,
     &super::mobs::PET_PARROT,
     &super::mobs::SAW_RISEN_FRIEND,

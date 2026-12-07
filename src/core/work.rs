@@ -173,6 +173,7 @@ impl Camp {
         self.plan_research(w, board);
         self.plan_ranching(w, board);
         super::animals::plan(self, w, board);
+        super::infest::plan(self, w, board);
         super::mobs::plan(self, w, board);
         self.plan_machines(w, board);
         self.plan_couriers(w, board);
@@ -310,7 +311,7 @@ impl Camp {
                             let opens_hazard = [[1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1], [0, 1, 0], [0, -1, 0]]
                                 .iter()
                                 .any(|d| w.block([p[0] + d[0], p[1] + d[1], p[2] + d[2]]).id().is_some_and(super::hazard));
-                            let skip = matches!(short(&id), "bedrock" | "water" | "lava" | "barrier") || super::hazard(&id) || opens_hazard || w.container(p).is_some();
+                            let skip = matches!(short(&id), "bedrock" | "water" | "lava" | "barrier") || super::hazard(&id) || opens_hazard || w.container(p).is_some() || super::infest::miner_skip_nest(self, p, &id);
                             if !skip {
                                 layer.push((p, id));
                             }
@@ -337,7 +338,8 @@ impl Camp {
         for &station in &self.rt.smelters {
             let Some(inside) = w.container(station) else { continue };
             let blast = w.block(station).id() == Some("minecraft:blast_furnace");
-            let is_food = |i: &str| COOKABLE.iter().any(|(raw, out)| raw == &i || out == &i);
+            let jelly_cook = super::infest::jelly::cook_recipe();
+            let is_food = |i: &str| COOKABLE.iter().copied().chain(jelly_cook).any(|(raw, out)| raw == i || out == i);
             if let Some((out, &n)) = inside.iter().find(|(i, _)| !is_ore(i) && !FUELS.contains(&i.as_str()) && !is_food(i)) {
                 board.push(Job {
                     key: JobKey::SmeltUnload { station },
@@ -346,7 +348,7 @@ impl Camp {
                     detail: Detail::SmeltUnload { output: out.clone(), count: n },
                 });
             }
-            if inside.keys().any(|i| is_ore(i) || COOKABLE.iter().any(|(raw, _)| raw == i)) {
+            if inside.keys().any(|i| is_ore(i) || COOKABLE.iter().copied().chain(jelly_cook).any(|(raw, _)| raw == i)) {
                 continue;
             }
             let ore = self.rt.stockpiles.iter().flat_map(|&p| w.container(p).unwrap_or_default().into_keys()).find(|k| is_ore(k) && self.stock(w, k) > 0);
@@ -722,6 +724,7 @@ impl Camp {
             | Detail::Slaughter { .. }
             | Detail::RescueAnimal { .. }
             | Detail::Butcher { .. } => super::animals::stage(self, i, job, w, cargo, stages, reserved)?,
+            Detail::ClearSite { .. } => super::infest::stage(self, i, job, w, cargo, stages, reserved)?,
             Detail::PackHaul { .. }
             | Detail::HiveHarvest { .. }
             | Detail::Cure { .. }

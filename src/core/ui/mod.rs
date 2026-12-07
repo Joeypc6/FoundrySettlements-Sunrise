@@ -26,6 +26,7 @@ pub mod paper;
 pub mod research;
 pub mod rooms;
 pub mod sheet;
+pub mod social;
 pub mod stock;
 pub mod trade;
 pub mod view;

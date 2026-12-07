@@ -162,6 +162,9 @@ fn with_camp<R>(host: &mut dyn ServerHost, camp_id: &CampKey, screen: Screen, f:
             live.roster = state.roster.clone();
         }
         // FACTIONS-EVO U1 (end)
+        if screen == Screen::Infestation {
+            super::infest::view::populate(&*host, &camp, &mut live);
+        }
         let out = f(&camp, &live);
         state.camps[i] = camp;
         out

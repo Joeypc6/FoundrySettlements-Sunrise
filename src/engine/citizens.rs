@@ -1193,6 +1193,11 @@ pub fn register(r: &mut dyn Registrar) {
     let _ = FX_KEYS.set(keys);
 }
 
+pub fn look_traits(name: &str, look_uuid: u128) -> (bool, u8, u8) {
+    let bits = (look_uuid as u64) ^ ((look_uuid >> 64) as u64);
+    (crate::core::people::female(name, look_uuid), (bits % 3) as u8 + 1, ((bits >> 8) % 4) as u8)
+}
+
 /// Server: what each loaded colonist looks like and holds.
 fn looks(host: &dyn ServerHost, level: LevelRef) -> Looks {
     with_state(|s| {
@@ -1209,7 +1214,7 @@ fn looks(host: &dyn ServerHost, level: LevelRef) -> Looks {
                 let living = host.living(e);
                 let armour = living.map(|living| worn(host, living)).unwrap_or_default();
                 log_once(&format!("look {} {}", c.name, armour.len()), || format!("foundry: look {} living {} worn {:?}", c.name, living.is_some(), armour.iter().map(|w| (&w.item, &w.asset)).collect::<Vec<_>>()));
-                let bits = (c.uuid as u64) ^ ((c.uuid >> 64) as u64);
+                let (female, variant, suffix) = look_traits(&c.name, c.look_id());
                 // Playing at its spot: the model takes the activity's pose (sitting on a chair, lying...).
                 let (pose, act) = match c.task.as_ref().map(|t| &t.kind) {
                     Some(crate::core::camp::TaskKind::Recreate { activity, spot, .. }) => {
@@ -1247,9 +1252,9 @@ fn looks(host: &dyn ServerHost, level: LevelRef) -> Looks {
                 all.push(Look {
                     id: e.id(),
                     job: trade.map_or("none", |w| w.name()).to_owned(),
-                    female: crate::core::people::female(&c.name, c.uuid),
-                    variant: (bits % 3) as u8 + 1,
-                    suffix: ((bits >> 8) % 4) as u8,
+                    female,
+                    variant,
+                    suffix,
                     hand,
                     armour,
                     working,

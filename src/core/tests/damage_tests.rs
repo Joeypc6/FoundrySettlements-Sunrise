@@ -468,3 +468,34 @@ fn only_placement_orientation_counts_as_turned() {
     assert!(!turned("minecraft:oak_fence_gate", &[("facing", "north")], &[("facing", "south")]), "opened from the other side");
     assert!(turned("minecraft:oak_fence_gate", &[("facing", "north")], &[("facing", "east")]));
 }
+
+#[test]
+fn a_two_part_ghost_clears_only_when_both_halves_are_back() {
+    let lower = AT;
+    let upper = [AT[0], AT[1] + 1, AT[2]];
+    let (mut camp, mut land) = built(&[([0, 0, 0], DOOR, &[("half", "lower")], DOOR)]);
+    land.set(upper, DOOR, &[("half", "upper")]);
+    assert!(camp.damage(&land, lower, Cause::Raider));
+
+    // Only the lower half is gone while the upper half still waits for a neighbour update.
+    land.remove(lower);
+    camp.damage_tick(&land, 0);
+    for pos in [lower, upper] {
+        let g = camp.damage.get(pos).expect("door half ghost kept");
+        assert_eq!(g.cause, Cause::Raider, "{pos:?}");
+    }
+
+    // Symmetrically, only the upper half gone must not clear either ghost.
+    land.set(lower, DOOR, &[("half", "lower")]);
+    land.remove(upper);
+    camp.damage_tick(&land, FILLED_EVERY);
+    for pos in [lower, upper] {
+        let g = camp.damage.get(pos).expect("door half ghost kept");
+        assert_eq!(g.cause, Cause::Raider, "{pos:?}");
+    }
+
+    // Once both halves stand again, the filled pass clears both.
+    land.set(upper, DOOR, &[("half", "upper")]);
+    camp.damage_tick(&land, 2 * FILLED_EVERY);
+    assert!(camp.damage.ghosts().is_empty());
+}

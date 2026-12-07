@@ -2161,6 +2161,13 @@ impl World for SunriseWorld<'_, '_> {
         super::kidnap_world::drop(&mut **self.host.get_mut(), captive);
     }
 
+    // KIDNAP (begin)
+    fn world_seed(&self) -> u64 {
+        let host = self.host.borrow();
+        self.level.seed(&**host).unwrap_or(0) as u64
+    }
+    // KIDNAP (end)
+
     fn spawn_raiders(&mut self, at: Pos, n: u32) -> u32 {
         let level = self.level;
         let host = &mut **self.host.get_mut();

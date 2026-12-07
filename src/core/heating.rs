@@ -147,7 +147,7 @@ impl Heating {
     /// [`ACTIVE_TICKS`] after a job, fireplaces while fuelled, ice always.
     pub fn is_on(&self, p: Pos, s: Source, now: u64) -> bool {
         match s {
-            Source::Campfire | Source::Ice | Source::PackedIce | Source::BlueIce => true,
+            Source::Campfire | Source::Hive | Source::Ice | Source::PackedIce | Source::BlueIce => true,
             Source::Furnace => self.active.get(&key(p)).is_some_and(|t| now < t + ACTIVE_TICKS),
             Source::Fireplace => self.fuel_left(p) > 0,
             Source::Door => false,
