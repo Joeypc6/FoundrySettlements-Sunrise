@@ -207,6 +207,9 @@ fn infestation_keys_have_the_spec_defaults_and_ranges() {
     assert!(old.infestations && old.infestation_spread && old.infestation_sites && old.infestation_auto_clear);
     assert_eq!((old.infestation_first_day, old.infestation_days, old.infestation_max_hives), (10, 20, 30));
     assert_eq!((old.infestation_insect_cap, old.infestation_roof_depth, old.infestation_max_light, old.infestation_mining_permille), (24, 8, 7, 1));
+}
+
+#[test]
 fn kidnap_keys_have_spec_defaults_and_bounds() {
     let mut r = Rules::default();
     assert_eq!((r.captive_max_records, r.captive_max_days, r.debug_captive_speed), (8, 20, 1));
