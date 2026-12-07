@@ -515,8 +515,10 @@ fn rp6_broken_door_records_both_halves_with_raider_cause() {
     w.difficulty = 2;
     camp.rt.raid_settings.break_doors = true;
     camp.rt.raid_settings.break_blocks = false;
+    camp.rt.damage.settings.auto = false;
     building(&mut camp, &mut w, &[([7, 64, 0], DOOR)]);
     run(&mut camp, &mut w, 5 * u64::from(DOOR_TICKS));
+    camp.damage_tick(&w, w.time);
     for pos in [[7, 64, 0], [7, 65, 0]] {
         let g = camp.damage.get(pos).expect("door half ghost");
         assert_eq!((g.cause, g.block.as_str()), (Cause::Raider, DOOR), "{pos:?}");
