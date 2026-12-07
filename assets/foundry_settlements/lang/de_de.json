@@ -2274,5 +2274,8 @@
   "message.foundry_settlements.mobs_old_danger": "Etwas Altes und Gefährliches liegt %s. Lasst es ruhen, bis ihr bereit seid.",
   "message.foundry_settlements.mobs_boss_slain": "%s hat %s bezwungen.",
   "message.foundry_settlements.mobs_no_colonist": "Kein Kolonist namens %s.",
-  "message.foundry_settlements.mobs_awake_set": "%s ist jetzt seit %s Tagen wach."
+  "message.foundry_settlements.mobs_awake_set": "%s ist jetzt seit %s Tagen wach.",
+  "message.foundry_settlements.hall_inhabited": "Hier lebt %s.",
+  "message.foundry_settlements.sites_known_none": "Noch keine Fraktionsorte bekannt.",
+  "message.foundry_settlements.sites_known_row": "%s (%s) bei %s ~ %s (%s Blöcke, %s)"
 }

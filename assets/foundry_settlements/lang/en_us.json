@@ -2274,5 +2274,8 @@
   "message.foundry_settlements.mobs_old_danger": "Something old and dangerous lies %s. Leave it sealed until you are ready.",
   "message.foundry_settlements.mobs_boss_slain": "%s slew the %s.",
   "message.foundry_settlements.mobs_no_colonist": "No colonist named %s.",
-  "message.foundry_settlements.mobs_awake_set": "%s has now been awake for %s days."
+  "message.foundry_settlements.mobs_awake_set": "%s has now been awake for %s days.",
+  "message.foundry_settlements.hall_inhabited": "%s lives here.",
+  "message.foundry_settlements.sites_known_none": "No faction sites known yet.",
+  "message.foundry_settlements.sites_known_row": "%s (%s) at %s ~ %s (%s blocks, %s)"
 }
