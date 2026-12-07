@@ -41,7 +41,7 @@
 //! | `set_block` (also the corpse marker's `spill`, `clear_block` and the fireplace's `lit`), the builder's `play_sound`, equip, spawn (item, body item), teleport, sleep, give, `open_mod_menu`, stack component writes | no other |
 //! | spawn of a mob                                   | `finalize_spawn` (a raider: refused), `entity_join_level` (a raider: noted) |
 //! | (startup) VILLAGES-V1 `add_pack_finders`          | runs at repository discovery, never inside a host op, and touches no state |
-//! | VILLAGES-V1: spawn of a villager; the game's siege tick | `finalize_spawn`, `entity_join_level` (queued); `village_siege`: none takes the state, and the gamerule commands run after it is released |
+//! | VILLAGES-V1: spawn of a villager or iron golem; the game's siege tick | `finalize_spawn`, `entity_join_level` (villager queued; golem stopgap uses `try_with_state` and skips while held); `village_siege`: none re-locks the state, and the gamerule commands run after it is released |
 //! | VILLAGES-V2/V3: colonist lightning conversion; stray right-click; infection cure finalize | `living_conversion_pre`, `entity_interact` (`try_with_state`), `finalize_spawn` (village_infect) |
 //! | discard (also a chunk unload)                    | `entity_leave_level` (a raider: forgotten by the renderer; no state) |
 //! | the game's fire, lava and lightning ticks        | `block_ignite`, `block_spread`, `block_burn` (FIRE-F2; never inside our own calls) |
@@ -380,6 +380,10 @@ impl Hook {
             }
             Hook::VillagerJoined => {
                 super::villages::queue(7001, "minecraft:overworld", "minecraft:villager", [0.0; 3], false);
+                let colonists = super::villages::golem_claim_colonists(crate::core::village_rules::Mode::Removed, "minecraft:overworld", [0.0; 3]);
+                if held() {
+                    assert!(colonists.is_none(), "golem join stopgap skips when the state is held");
+                }
             }
             Hook::VillageSiege => {
                 let _ = super::villages::siege_blocked();
@@ -797,4 +801,26 @@ fn animal_corpse_hooks_take_no_state() {
     with_state(|_| {
         super::animals::corpse::probe(999);
     });
+}
+
+#[test]
+fn golem_join_stopgap_reads_claim_when_free_and_skips_when_held() {
+    use crate::core::village_rules::Mode;
+    let _q = queues();
+    state::reset();
+    let centre = [12, 100, 40];
+    let mut camp = colony_at(centre);
+    camp.enlist(0xC010, "Ada", 0);
+    with_state(|s| {
+        s.loaded = true;
+        s.camps.push(camp);
+    });
+    assert_eq!(super::villages::golem_claim_colonists(Mode::Removed, "minecraft:overworld", [12.0, 100.0, 40.0]), Some(vec![0xC010]));
+    assert_eq!(super::villages::golem_claim_colonists(Mode::Removed, "minecraft:overworld", [400.0, 100.0, 40.0]), None);
+    assert_eq!(super::villages::golem_claim_colonists(Mode::Vanilla, "minecraft:overworld", [12.0, 100.0, 40.0]), None);
+    assert_eq!(super::villages::golem_claim_colonists(Mode::Removed, "minecraft:the_nether", [12.0, 100.0, 40.0]), None);
+    with_state(|_| {
+        assert_eq!(super::villages::golem_claim_colonists(Mode::Removed, "minecraft:overworld", [12.0, 100.0, 40.0]), None);
+    });
+    state::reset();
 }

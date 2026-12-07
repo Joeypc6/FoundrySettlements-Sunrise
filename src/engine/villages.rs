@@ -138,18 +138,23 @@ fn player_created_of(nbt: &Compound) -> Option<bool> {
     }
 }
 
-fn cancel_golem_join(host: &mut dyn ServerHost, event: &EntityJoinLevelEvent<'_>) -> bool {
-    if mode() != Mode::Removed || event.dimension != "minecraft:overworld" {
-        return false;
+pub(super) fn golem_claim_colonists(mode: Mode, dimension: &str, pos: [f64; 3]) -> Option<Vec<u128>> {
+    if mode != Mode::Removed || dimension != "minecraft:overworld" {
+        return None;
     }
-    let at = block_pos(event.pos);
-    let Some(colonist_uuids) = state::try_with_state(|s| {
+    let at = block_pos(pos);
+    state::try_with_state(|s| {
         if !s.loaded || !s.camps.iter().any(|c| crate::core::claims::Claim::of(c).holds(at)) {
             return None;
         }
         Some(s.camps.iter().flat_map(|c| c.colonists.iter().map(|col| col.uuid)).collect::<Vec<_>>())
     })
-    .flatten() else {
+    .flatten()
+}
+
+fn cancel_golem_join(host: &mut dyn ServerHost, event: &EntityJoinLevelEvent<'_>) -> bool {
+    let mode = mode();
+    let Some(colonist_uuids) = golem_claim_colonists(mode, event.dimension, event.pos) else {
         return false;
     };
     if colonist_uuids.is_empty() {
@@ -161,7 +166,7 @@ fn cancel_golem_join(host: &mut dyn ServerHost, event: &EntityJoinLevelEvent<'_>
         return false;
     }
     let player_created = event.subject.nbt(host).as_ref().and_then(player_created_of);
-    rules::cancel_golem_join(event.kind, mode(), player_created, true, colonist_near)
+    rules::cancel_golem_join(event.kind, mode, player_created, true, colonist_near)
 }
 
 pub(super) fn queue(uuid: u128, dimension: &str, kind: &'static str, pos: [f64; 3], from_disk: bool) {
