@@ -153,6 +153,10 @@ pub struct Corpse {
     /// Where the world keeps the gear's stacks (0: none).
     #[serde(default)]
     pub gear_key: u128,
+    #[serde(default)]
+    pub risen: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub person: Option<u32>,
 }
 
 /// The rot value at which the remains are gone.
@@ -253,7 +257,7 @@ impl Camp {
         let pos = if at == [0, 0, 0] { self.center } else { at };
         self.next_corpse += 1;
         let id = self.next_corpse;
-        self.corpses.push(Corpse { id, name, origin, human, faction, died: now, pos, rot: 0.0, placed: false, last: now, apparel: Vec::new(), gear: Vec::new(), gear_key: 0 });
+        self.corpses.push(Corpse { id, name, origin, human, faction, died: now, pos, rot: 0.0, placed: false, last: now, apparel: Vec::new(), gear: Vec::new(), gear_key: 0, risen: false, person: None });
         while self.corpses.len() > MAX_CORPSES {
             // Dessicated remains first, then a stranger's, then the oldest.
             let drop = self
@@ -273,6 +277,12 @@ impl Camp {
         if let Some(c) = self.corpses.iter_mut().find(|c| c.id == corpse) {
             c.gear_key = key;
             c.gear = gear;
+        }
+    }
+
+    pub fn set_corpse_person(&mut self, corpse: u32, person: u32) {
+        if let Some(c) = self.corpses.iter_mut().find(|c| c.id == corpse) {
+            c.person = Some(person);
         }
     }
 

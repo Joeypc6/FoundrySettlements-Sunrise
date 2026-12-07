@@ -153,7 +153,8 @@
       "trainability": "intermediate",
       "herd": "stable",
       "grazes": true,
-      "hunger": 0.86
+      "hunger": 0.86,
+      "pack_slots": 4
     },
     "minecraft:donkey": {
       "wildness": 0.35,
@@ -169,7 +170,8 @@
       "trainability": "intermediate",
       "herd": "stable",
       "grazes": true,
-      "hunger": 0.86
+      "hunger": 0.86,
+      "pack_slots": 6
     },
     "minecraft:mule": {
       "wildness": 0.35,
@@ -185,7 +187,8 @@
       "trainability": "intermediate",
       "herd": "stable",
       "grazes": true,
-      "hunger": 0.86
+      "hunger": 0.86,
+      "pack_slots": 6
     },
     "minecraft:llama": {
       "wildness": 0.35,
@@ -199,7 +202,8 @@
       "trainability": "intermediate",
       "herd": "stable",
       "grazes": true,
-      "hunger": 0.7
+      "hunger": 0.7,
+      "pack_slots": 5
     },
     "minecraft:trader_llama": {
       "wildness": 0.35,
@@ -213,7 +217,8 @@
       "trainability": "intermediate",
       "herd": "stable",
       "grazes": true,
-      "hunger": 0.7
+      "hunger": 0.7,
+      "pack_slots": 5
     },
     "minecraft:camel": {
       "wildness": 0.35,
@@ -226,7 +231,8 @@
       "trainability": "intermediate",
       "herd": "stable",
       "grazes": true,
-      "hunger": 0.9
+      "hunger": 0.9,
+      "pack_slots": 7
     },
     "minecraft:creeper": {
       "wildness": 0.6,
@@ -260,27 +266,46 @@
       "wildness": 0.4,
       "min_handling": 4,
       "foods": [
-        "minecraft:spider_eye"
+        "minecraft:spider_eye",
+        "foundry_settlements:hive_jelly"
       ],
       "body_size": 0.56,
       "pen": false,
       "trainability": "advanced",
-      "hunger": 0.5,
+      "hunger": 0.56,
       "tame_only_when_downed": true,
       "guards": true,
       "revenge_tame": 0.5,
-      "revenge_harm": 0.5
+      "revenge_harm": 0.5,
+      "pack_slots": 2
     },
     "minecraft:cave_spider": {
       "wildness": 0.3,
       "min_handling": 3,
       "foods": [
-        "minecraft:spider_eye"
+        "minecraft:spider_eye",
+        "foundry_settlements:hive_jelly"
       ],
       "body_size": 0.4,
       "pen": false,
       "trainability": "advanced",
-      "hunger": 0.5,
+      "hunger": 0.4,
+      "tame_only_when_downed": true,
+      "guards": true,
+      "revenge_tame": 0.5,
+      "revenge_harm": 0.5
+    },
+    "minecraft:silverfish": {
+      "wildness": 0.2,
+      "min_handling": 2,
+      "foods": [
+        "minecraft:spider_eye",
+        "foundry_settlements:hive_jelly"
+      ],
+      "body_size": 0.2,
+      "pen": false,
+      "trainability": "simple",
+      "hunger": 0.1,
       "tame_only_when_downed": true,
       "guards": true,
       "revenge_tame": 0.5,
@@ -315,6 +340,250 @@
       "guards": true,
       "revenge_tame": 0.6,
       "revenge_harm": 0.6
+    },
+    "minecraft:wolf": {
+      "wildness": 0.85,
+      "min_handling": 9,
+      "foods": [
+        "minecraft:bone",
+        "minecraft:beef",
+        "minecraft:porkchop",
+        "minecraft:mutton",
+        "minecraft:chicken",
+        "minecraft:rabbit"
+      ],
+      "trainability": "advanced",
+      "hunger": 0.45,
+      "nuzzle_hours": 12,
+      "guards": true,
+      "kin_revenge": true,
+      "predator": {
+        "max_prey_size": 1.4
+      },
+      "breeds": [
+        {
+          "key": "carries_more",
+          "pack_slots": 2,
+          "train_bonus": 0
+        },
+        {
+          "key": "quick_learner",
+          "pack_slots": 0,
+          "train_bonus": -1
+        }
+      ]
+    },
+    "minecraft:cat": {
+      "wildness": 0.0,
+      "min_handling": 0,
+      "foods": [
+        "minecraft:cod",
+        "minecraft:salmon"
+      ],
+      "trainability": "intermediate",
+      "hunger": 0.2,
+      "nuzzle_hours": 12,
+      "mood": "pet_cat",
+      "ward": "phantom"
+    },
+    "minecraft:ocelot": {
+      "wildness": 0.6,
+      "min_handling": 6,
+      "foods": [
+        "minecraft:cod",
+        "minecraft:salmon"
+      ],
+      "trainability": "simple",
+      "hunger": 0.3,
+      "ward": "phantom"
+    },
+    "minecraft:parrot": {
+      "wildness": 0.4,
+      "min_handling": 4,
+      "foods": [
+        "minecraft:wheat_seeds",
+        "minecraft:beetroot_seeds",
+        "minecraft:melon_seeds",
+        "minecraft:pumpkin_seeds"
+      ],
+      "trainability": "simple",
+      "hunger": 0.05,
+      "nuzzle_hours": 24,
+      "mood": "pet_parrot",
+      "ward": "raid"
+    },
+    "minecraft:fox": {
+      "wildness": 0.75,
+      "min_handling": 8,
+      "foods": [
+        "minecraft:sweet_berries",
+        "minecraft:glow_berries",
+        "minecraft:chicken"
+      ],
+      "trainability": "intermediate",
+      "hunger": 0.25,
+      "thief": "food"
+    },
+    "minecraft:panda": {
+      "wildness": 0.7,
+      "min_handling": 7,
+      "foods": [
+        "minecraft:bamboo"
+      ],
+      "trainability": "intermediate",
+      "hunger": 0.9,
+      "nuzzle_hours": 48,
+      "kin_revenge": true,
+      "revenge_harm": 0.5
+    },
+    "minecraft:polar_bear": {
+      "wildness": 0.9,
+      "min_handling": 10,
+      "foods": [
+        "minecraft:cod",
+        "minecraft:salmon",
+        "minecraft:beef",
+        "minecraft:porkchop",
+        "minecraft:mutton"
+      ],
+      "trainability": "advanced",
+      "hunger": 0.9,
+      "body_size": 2.2,
+      "kin_revenge": true,
+      "revenge_harm": 0.9,
+      "predator": {
+        "max_prey_size": 1.0
+      }
+    },
+    "minecraft:turtle": {
+      "wildness": 0.75,
+      "min_handling": 8,
+      "foods": [
+        "minecraft:seagrass"
+      ],
+      "trainability": "none",
+      "hunger": 0.2
+    },
+    "minecraft:frog": {
+      "wildness": 0.5,
+      "min_handling": 5,
+      "foods": [
+        "minecraft:slime_ball"
+      ],
+      "trainability": "none",
+      "hunger": 0.1
+    },
+    "minecraft:axolotl": {
+      "wildness": 0.5,
+      "min_handling": 5,
+      "foods": [
+        "minecraft:tropical_fish_bucket"
+      ],
+      "trainability": "none",
+      "hunger": 0.1
+    },
+    "minecraft:bee": {
+      "wildness": 0.8,
+      "min_handling": 8,
+      "foods": [
+        "#minecraft:flowers"
+      ],
+      "trainability": "none",
+      "hunger": 0.0,
+      "corpse": false,
+      "downable": false
+    },
+    "minecraft:armadillo": {
+      "wildness": 0.5,
+      "min_handling": 5,
+      "foods": [
+        "minecraft:spider_eye"
+      ],
+      "trainability": "none",
+      "hunger": 0.2,
+      "pen": true,
+      "herd": "shepherd",
+      "products": [
+        {
+          "type": "interact",
+          "use": "minecraft:brush",
+          "result": "minecraft:armadillo_scute",
+          "count": 1,
+          "interval": 12000
+        }
+      ]
+    },
+    "minecraft:hoglin": {
+      "wildness": 0.7,
+      "min_handling": 7,
+      "foods": [
+        "minecraft:crimson_fungus",
+        "minecraft:carrot"
+      ],
+      "trainability": "none",
+      "hunger": 0.8,
+      "grazes": true,
+      "pen": true,
+      "herd": "swineherder",
+      "kin_revenge": true,
+      "revenge_harm": 0.6
+    },
+    "minecraft:ravager": {
+      "wildness": 0.9,
+      "min_handling": 12,
+      "foods": [
+        "minecraft:beef",
+        "minecraft:porkchop",
+        "minecraft:mutton",
+        "minecraft:chicken"
+      ],
+      "trainability": "advanced",
+      "hunger": 1.2,
+      "body_size": 2.5,
+      "tame_only_when_downed": true,
+      "guards": true
+    },
+    "minecraft:sniffer": {
+      "wildness": 0.97,
+      "min_handling": 16,
+      "foods": [
+        "minecraft:torchflower_seeds"
+      ],
+      "trainability": "intermediate",
+      "hunger": 1.6,
+      "grazes": true,
+      "body_size": 4.0,
+      "revenge_harm": 1.0,
+      "revenge_tame": 0.5
+    },
+    "minecraft:strider": {
+      "wildness": 0.35,
+      "min_handling": 3,
+      "foods": [
+        "minecraft:warped_fungus"
+      ],
+      "trainability": "none",
+      "hunger": 0.5,
+      "pen": false,
+      "pack_slots": 5
+    },
+    "minecraft:allay": {
+      "wildness": 0.0,
+      "min_handling": 0,
+      "foods": [
+        "minecraft:amethyst_shard"
+      ],
+      "trainability": "none",
+      "hunger": 0.0,
+      "corpse": false,
+      "downable": false,
+      "hauls": true
+    },
+    "minecraft:zombie_villager": {
+      "hunger": 0.0,
+      "tameable": false,
+      "downable": true,
+      "corpse": false
     }
   }
 }

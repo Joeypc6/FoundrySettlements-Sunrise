@@ -33,6 +33,12 @@ fn info(host: &mut dyn ServerHost, animal: EntityRef) -> bool {
     for line in crate::core::jade_view::lines(super::table::get(animal.id()), &data, None, now) {
         say(host, crate::engine::lang::text(&line));
     }
+    let kind = crate::engine::kind_of(&*host, animal);
+    if let Some(def) = super::def(&*host, &kind) {
+        if def.pack_slots() > 0 {
+            say(host, lit(format!("pack_slots {}", def.pack_slots())));
+        }
+    }
     true
 }
 

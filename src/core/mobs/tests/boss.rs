@@ -1,0 +1,1 @@
+//! `mobs_tests::boss`.

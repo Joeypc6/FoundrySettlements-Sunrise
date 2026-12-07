@@ -362,6 +362,7 @@ const S_CATCH: SettingDef = SettingDef { key: "catch", title_key: "screen.foundr
 const S_CROP: SettingDef = SettingDef { key: "crop", title_key: "screen.foundry_settlements.set_crop", title: "Crop", options: &["any", "wheat", "carrots", "potatoes", "beetroots"] };
 const S_BREED: SettingDef = SettingDef { key: "breed", title_key: "screen.foundry_settlements.set_breed", title: "Breeding", options: ON_OFF };
 const S_STANCE: SettingDef = SettingDef { key: "stance", title_key: "screen.foundry_settlements.set_stance", title: "Guard stance", options: &["patrol", "hold"] };
+const S_HARVEST: SettingDef = SettingDef { key: "harvest", title_key: "screen.foundry_settlements.set_harvest", title: "Harvest", options: &["both", "comb", "honey"] };
 
 /// The settings a building offers. Every workplace can be switched off and set to hire by itself;
 /// the rest depend on what the building does.
@@ -375,7 +376,12 @@ pub fn defs(building_id: &str) -> Vec<SettingDef> {
         }
         Work::Fish => out.push(S_CATCH),
         Work::Farm => out.push(S_CROP),
-        Work::Ranch => out.push(S_BREED),
+        Work::Ranch => {
+            out.push(S_BREED);
+            if building_id == "beekeeper" {
+                out.push(S_HARVEST);
+            }
+        }
         Work::Guard => out.push(S_STANCE),
         _ => {}
     }
@@ -463,6 +469,9 @@ pub fn value_line(value: &str) -> Line {
         "hold" => line!("screen.foundry_settlements.val_hold", "Hold position"),
         "priority" => line!("screen.foundry_settlements.val_priority", "Priority"),
         "max_stock" => line!("screen.foundry_settlements.val_max_stock", "Most in stock"),
+        "comb" => line!("screen.foundry_settlements.val_comb", "Comb"),
+        "honey" => line!("screen.foundry_settlements.val_honey", "Honey"),
+        "both" => line!("screen.foundry_settlements.val_both", "Both"),
         other => Line::lit(other.replace('_', " ")),
     }
 }

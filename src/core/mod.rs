@@ -6,6 +6,7 @@
 //! change (a planned Sunrise API change), so nothing in this module may name a `mod_api` type.
 
 pub mod animals;
+pub mod mobs;
 pub mod apparel;
 pub mod blueprint;
 pub mod beauty;
@@ -576,12 +577,15 @@ pub struct Creature {
     pub corpse: bool,
     pub baby: bool,
     pub owner: Option<animals::Owner>,
+    pub calm: bool,
+    pub mad: bool,
+    pub carrying_loot: bool,
 }
 
 impl Creature {
-    /// A monster that can still fight: not tamed, knocked out or dead.
+    /// Threat: not downed, not corpse, not tamed, and mad, carrying stolen loot, or hostile and not calm.
     pub fn is_threat(&self) -> bool {
-        self.hostile && !self.downed && !self.corpse && !self.tamed
+        !self.downed && !self.corpse && !self.tamed && (self.mad || self.carrying_loot || (self.hostile && !self.calm))
     }
 }
 

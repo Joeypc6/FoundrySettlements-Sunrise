@@ -50,6 +50,10 @@ pub enum Screen {
     Animals(u8),
     Animal(u128),
     HutAnimals(u32),
+    Golems,
+    // FACTIONS-EVO U1 (begin)
+    Factions { faction: u8, pane: u8 },
+    // FACTIONS-EVO U1 (end)
 }
 
 /// What a press on a window's button does.
@@ -113,6 +117,10 @@ pub enum Click {
     Banish { id: ColonistId },
     // ANIMALS
     Animal(super::animals::AnimalClick),
+    Mob(super::mobs::MobClick),
+    // FACTIONS-EVO U1 (begin)
+    FactionGift { faction: u8 },
+    // FACTIONS-EVO U1 (end)
     Close,
 }
 
@@ -161,6 +169,10 @@ pub struct Live {
     pub orders: Vec<(u32, u32, u32)>,
     /// The bills the open hut's Upgrade, Repair and Remove would build (the adapter knows the styles).
     pub hut_bills: Vec<HutBill>,
+    // FACTIONS-EVO U1 (begin)
+    pub evolution: super::evolution::Evolution,
+    pub roster: Option<super::diplomacy::Roster>,
+    // FACTIONS-EVO U1 (end)
 }
 
 /// The materials of one hut's actions: the next level (Upgrade) and the standing building (Repair, Remove).
@@ -345,11 +357,21 @@ fn apply_click(camp: &mut Camp, screen: Screen, click: &Click, right: bool, styl
         }
         Click::Trade(act) => {
             let now = camp.rt.last_tick.unwrap_or(0);
-            camp.trade_act(act, right, now);
+            if camp.trade_act(act, right, now) && !matches!(act, super::traders::Act::Hire(_)) {
+                // VILLAGES-V7: first Foundry trade grants "What a Deal!" (never Act::Hire).
+                camp.rt.advancements.push(super::camp::VillageAdvancement::Trade);
+            }
             Some(screen)
         }
         Click::Op(op) => super::operations::apply_click(camp, op, right, screen),
         Click::Animal(click) => super::animals::ui_tab::apply(camp, screen, click),
+        Click::Mob(click) => match click {
+            super::mobs::MobClick::PackLoad { .. } | super::mobs::MobClick::PackUnload { .. } => super::mobs::ui_pack::apply(camp, screen, click),
+            _ => super::mobs::ui_golems::apply(camp, screen, click),
+        },
+        // FACTIONS-EVO U1 (begin)
+        Click::FactionGift { .. } => Some(screen),
+        // FACTIONS-EVO U1 (end)
     }
 }
 

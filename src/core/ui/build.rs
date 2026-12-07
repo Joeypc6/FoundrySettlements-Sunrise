@@ -31,12 +31,12 @@ pub struct Targets {
 /// Whether `screen` is drawn as a window. Every screen is: there are no chest menus (`sheet_tests`
 /// walks every variant).
 pub fn is_window(screen: Screen) -> bool {
-    matches!(screen, Screen::Camp | Screen::Citizens | Screen::Permissions(_) | Screen::Prison | Screen::Arrest) || animal_screen(screen) || super::paper_screen(screen) || super::lane_c::is_window(screen) || super::sheet::is_sheet(screen)
+    matches!(screen, Screen::Camp | Screen::Citizens | Screen::Permissions(_) | Screen::Prison | Screen::Arrest | Screen::Factions { .. }) || animal_screen(screen) || super::paper_screen(screen) || super::lane_c::is_window(screen) || super::sheet::is_sheet(screen)
 }
 
 /// ANIMALS: `animals::ui_tab` and `animals::ui_animal` build these and fill `Targets::rows`.
 fn animal_screen(screen: Screen) -> bool {
-    matches!(screen, Screen::Animals(_) | Screen::Animal(_) | Screen::HutAnimals(_))
+    matches!(screen, Screen::Animals(_) | Screen::Animal(_) | Screen::HutAnimals(_) | Screen::Golems)
 }
 
 /// The window for `screen` as `viewer` sees it, scrolled to `scroll`; `None` when what it shows is gone.
@@ -45,6 +45,7 @@ pub fn view(camp: &Camp, screen: Screen, viewer: u128, live: &Live, scroll: u16)
         Screen::Animals(page) => return crate::core::animals::ui_tab::view(camp, page, viewer, live, scroll),
         Screen::Animal(uuid) => return crate::core::animals::ui_animal::view(camp, uuid, viewer, live, scroll),
         Screen::HutAnimals(wp) => return crate::core::animals::ui_animal::hut_view(camp, wp, viewer, live, scroll),
+        Screen::Golems => return crate::core::mobs::ui_golems::view(camp, viewer, live, scroll),
         _ => {}
     }
     // The hut window and the body sheet build their own (`hut.rs`, `body.rs`).
@@ -156,6 +157,12 @@ pub fn view(camp: &Camp, screen: Screen, viewer: u128, live: &Live, scroll: u16)
                 .collect();
             (Txt::from(line!("screen.foundry_settlements.arrest_title", "%s - arrest", &camp.name)), Body::Arrest(rows))
         }
+        // FACTIONS-EVO U1 (begin)
+        Screen::Factions { faction, pane } => {
+            let (title, fv) = super::factions::view(camp, live, faction, pane, &mut t);
+            (title, Body::Factions(fv))
+        }
+        // FACTIONS-EVO U1 (end)
         _ => super::lane_c::view(camp, screen, live, &mut t, title)?,
     };
     Some((View { title, scroll, manage, edit_perms, body }, t))
@@ -178,6 +185,9 @@ fn takes(screen: Screen, act: Act) -> bool {
         Screen::Permissions(_) => matches!(act, Act::Tab | Act::Close | Act::Link | Act::PermRank | Act::PermToggle | Act::PermPlayer),
         Screen::Prison => matches!(act, Act::Back | Act::Close | Act::PrisonerOrder | Act::PrisonerOps | Act::OpenArrest),
         Screen::Arrest => matches!(act, Act::Back | Act::Close | Act::ArrestGuest),
+        // FACTIONS-EVO U1 (begin)
+        Screen::Factions { .. } => matches!(act, Act::Back | Act::Close | Act::FactionSelect | Act::FactionPane | Act::FactionGift),
+        // FACTIONS-EVO U1 (end)
         _ => false,
     }
 }
@@ -224,6 +234,17 @@ pub fn resolve(t: &Targets, id: Id) -> Option<Click> {
         Act::PrisonerOps => Click::Open(Screen::Operations(*t.prisoners.get(row)?)),
         Act::OpenArrest => Click::Open(Screen::Arrest),
         Act::ArrestGuest => Click::Arrest { name: t.guests.get(row)?.clone() },
+        // FACTIONS-EVO U1 (begin)
+        Act::FactionSelect => t.rows.get(row)?.clone(),
+        Act::FactionPane => match t.screen {
+            Screen::Factions { faction, .. } if row <= 2 => Click::Open(Screen::Factions { faction, pane: row as u8 }),
+            _ => return None,
+        },
+        Act::FactionGift => match t.screen {
+            Screen::Factions { faction, .. } if row == 0 && !t.rows.is_empty() => Click::FactionGift { faction },
+            _ => return None,
+        },
+        // FACTIONS-EVO U1 (end)
         // The paper windows' and lane C's actions are resolved above; no other window takes them.
         _ => return None,
     })
@@ -272,6 +293,7 @@ fn recent_events(camp: &Camp) -> Vec<Txt> {
             What::Researched => "event_researched",
             What::Raid => "event_raid",
             What::Fire => "event_fire",
+            What::Boss => "event_boss",
         };
         dated.push((e.at, key(name, e.name.clone())));
     }
