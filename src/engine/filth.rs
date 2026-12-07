@@ -327,6 +327,9 @@ pub fn death(host: &mut dyn ServerHost, event: &LivingDeathEvent<'_>) {
         return;
     }
     let Some(entity) = host.entity(event.entity) else { return };
+    if entity.tags(&*host).is_some_and(|t| t.contains(super::raid_world::RAID_TAG)) {
+        return;
+    }
     // A small slime is a drop in itself.
     if matches!(event.kind, "minecraft:slime" | "minecraft:magma_cube") && host.living(entity).and_then(|l| l.max_health(&*host)).is_none_or(|h| h <= 1.0) {
         return;

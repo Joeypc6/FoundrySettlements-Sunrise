@@ -29,6 +29,7 @@ struct Ground {
     hurt: Vec<(u64, u128, f32)>,
     /// (tick, block id) of every raid placement.
     set: Vec<(u64, String)>,
+    filth: HashMap<Pos, (crate::core::filth::Kind, u8)>,
 }
 
 impl Ground {
@@ -75,10 +76,30 @@ impl World for Ground {
     fn walk_to(&mut self, _c: ColonistId, _t: Pos, _s: f64) {}
     fn stop(&mut self, _c: ColonistId) {}
     fn block(&self, p: Pos) -> BlockView {
+        if let Some((kind, _)) = self.filth.get(&p) {
+            return BlockView::Block { id: kind.id().to_owned(), mature: false };
+        }
         match self.id(p).as_str() {
             "minecraft:air" | "minecraft:water" => BlockView::Air,
             id => BlockView::Block { id: id.to_owned(), mature: false },
         }
+    }
+    fn sturdy_top(&self, p: Pos) -> bool {
+        !matches!(self.id(p).as_str(), "minecraft:air" | "minecraft:water") && !self.filth.contains_key(&p)
+    }
+    fn filth_at(&self, p: Pos) -> Option<(crate::core::filth::Kind, u8)> {
+        self.filth.get(&p).copied()
+    }
+    fn set_filth(&mut self, p: Pos, filth: Option<(crate::core::filth::Kind, u8)>) -> Result<(), Reason> {
+        match filth {
+            Some(f) => {
+                self.filth.insert(p, f);
+            }
+            None => {
+                self.filth.remove(&p);
+            }
+        }
+        Ok(())
     }
     fn property(&self, p: Pos, key: &str) -> Option<String> {
         self.blocks.get(&p)?.1.iter().find(|(k, _)| k == key).map(|(_, v)| v.clone())
@@ -465,6 +486,25 @@ fn out_of_action_raiders_are_not_moved() {
     run(&mut camp, &mut w, 100);
     let moved: HashSet<u128> = w.walks.iter().map(|walk| walk.1).collect();
     assert!(moved.contains(&downed) && moved.contains(&fleeing));
+}
+
+#[test]
+fn door_and_block_breaks_leave_rubble_3() {
+    use crate::core::filth::Kind as Filth;
+
+    let (mut camp, mut w) = raid(1, [8.5, 64.0, 0.5]);
+    w.difficulty = 2;
+    camp.rt.raid_settings.break_doors = true;
+    camp.rt.raid_settings.break_blocks = false;
+    building(&mut camp, &mut w, &[([7, 64, 0], DOOR)]);
+    run(&mut camp, &mut w, 5 * u64::from(DOOR_TICKS));
+    assert_eq!(w.filth_at([7, 64, 0]), Some((Filth::Rubble, BREAK_RUBBLE)));
+
+    let (mut camp, mut w) = raid(1, [8.5, 64.0, 0.5]);
+    w.set_block([7, 64, 0], STONE, &[]);
+    let active = camp.raids.active.clone().unwrap();
+    assert!(smash(&mut camp, &mut w, &active, [7, 64, 0]));
+    assert_eq!(w.filth_at([7, 64, 0]), Some((Filth::Rubble, BREAK_RUBBLE)));
 }
 
 // ---------------------------------------------------------------- REPAIR-RP6
