@@ -14,6 +14,8 @@ pub const WATCH_TICKS: u64 = 40;
 pub const WATCH_CAP: usize = 256;
 /// Ticks between the passes that clear ghosts whose block is back.
 pub const FILLED_EVERY: u64 = 100;
+/// Ticks between "is damaged" chat lines for the same building.
+pub const CHAT_COOLDOWN: u64 = 600;
 
 /// What took the block (for the window and chat).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -189,6 +191,9 @@ pub struct DamageRt {
     pub(crate) last_repair: Option<u64>,
     /// A first Clear press on this building: the next one confirms.
     pub clear_armed: Option<(Pos, u64)>,
+    // REPAIR-RP5: buildings damaged since the last tick, and when each last chatted.
+    notify: Vec<Pos>,
+    last_chat: BTreeMap<Pos, u64>,
 }
 
 impl DamageRt {
@@ -396,6 +401,9 @@ impl Camp {
             self.damage.push(GhostBlock { pos, block, props, item, building, cause, at: now, turned });
         }
         self.damage.paused.retain(|b| *b != building);
+        if !self.rt.damage.notify.contains(&building) {
+            self.rt.damage.notify.push(building);
+        }
         true
     }
 
@@ -575,10 +583,28 @@ impl Camp {
         Some(dropped.into_iter().collect())
     }
 
+    /// The building's display name for chat and UI (REPAIR-RP5).
+    pub(crate) fn damaged_building_name(&self, building: Pos) -> super::Arg {
+        match self.standing_orders().into_iter().find(|o| o.origin == building) {
+            Some(o) => o.blueprint.name.replace('_', " ").into(),
+            None => crate::line!("block.foundry_settlements.town_hall", "Town Hall").into(),
+        }
+    }
+
     /// The watch, the cap's report, and the ghosts that are filled or whose building is coming down.
     pub(crate) fn damage_tick(&mut self, w: &dyn World, now: u64) {
         if !self.rt.damage.watch.is_empty() {
             self.watch_pass(w, now);
+        }
+        // REPAIR-RP5: notify members at most once per incident (600 ticks) per building.
+        for building in std::mem::take(&mut self.rt.damage.notify) {
+            let n = self.damage.ghosts.iter().filter(|g| g.building == building).count();
+            if n == 0 || self.rt.damage.last_chat.get(&building).is_some_and(|&t| now >= t && now < t + CHAT_COOLDOWN) {
+                continue;
+            }
+            self.rt.damage.last_chat.insert(building, now);
+            let name = self.damaged_building_name(building);
+            self.rt.jail.notes.push(crate::line!("message.foundry_settlements.building_damaged", "%s is damaged: %s blocks.", name, n));
         }
         self.repair_tick(now);
         if let Some(report) = self.take_drop_report() {

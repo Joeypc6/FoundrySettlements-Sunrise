@@ -137,7 +137,8 @@ impl Hooks for Mod {
             // RAIDS-R4B
             engine::raid_fire::arrow_joined(host, event.subject, event.kind);
         }
-        // VILLAGES-V1
+        // VILLAGES-V1 / V2
+        engine::village_infect::joined(host, event);
         if engine::villages::joined(host, event) {
             return Flow::Cancel;
         }
@@ -169,6 +170,10 @@ impl Hooks for Mod {
         engine::raiders::killed(&*host, event);
         // FILTH-FL2: runs under the state on a hunter's kill, so it only queues.
         engine::filth::death(host, event);
+        // VILLAGES-V2: infected zombies and cured guests run before ordinary colonist/guest death.
+        if engine::village_infect::living_death(host, event) {
+            return Flow::Continue;
+        }
         if event.kind == engine::COLONIST {
             if let Some(entity) = host.entity(event.entity) {
                 if engine::colonist_death_vetoed(host, entity) {
@@ -208,7 +213,8 @@ impl Hooks for Mod {
         if engine::raiders::risen(event.kind, event.reason, event.pos) {
             event.spawn_cancelled = true;
         }
-        // VILLAGES-V1
+        // VILLAGES-V1 / V2
+        engine::village_infect::finalize_spawn(event.dimension, event.kind, event.reason, event.pos);
         if engine::villages::spawn_blocked(event.dimension, event.kind, event.reason, event.pos) {
             event.spawn_cancelled = true;
         }
@@ -233,6 +239,10 @@ impl Hooks for Mod {
 
     fn living_conversion_pre(&self, host: &mut dyn ServerHost, event: &mut LivingConversionPreEvent<'_>) -> Flow {
         if matches!(engine::animals::conversion(host, event), Flow::Cancel) {
+            return Flow::Cancel;
+        }
+        // VILLAGES-V2: colonist -> witch (lightning) protection (V3).
+        if matches!(engine::village_convert::conversion(event.kind, event.outcome), Flow::Cancel) {
             return Flow::Cancel;
         }
         engine::raiders::conversion(event.kind)
@@ -427,6 +437,13 @@ impl Hooks for Mod {
         if let Some(result) = engine::animals::entity_interact(&mut host, event) {
             return Some(result);
         }
+        // VILLAGES-V2: right-click on a stray colonist (V3).
+        if event.kind == engine::COLONIST {
+            return match host {
+                HostSide::Server(host) => engine::village_convert::interact(host, event),
+                HostSide::Client(_) => None,
+            };
+        }
         engine::part_player::entity_interact(host, event)
     }
 
@@ -496,8 +513,11 @@ impl Hooks for Mod {
         engine::townhall::refresh(&[]);
         engine::map::reset();
         engine::animals::reset();
-        // VILLAGES-V1
+        // VILLAGES-V1 / V2
         engine::villages::reset();
+        engine::village_convert::reset();
+        engine::village_infect::reset();
+        engine::village_extras::reset();
     }
 
     fn player_logged_in(&self, _host: &mut dyn ServerHost, event: &mut PlayerLoggedInEvent<'_>) {

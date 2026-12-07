@@ -396,6 +396,9 @@ pub struct Colonist {
     /// FIRE-F1: on fire (F3 runs it).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub burning: Option<super::fire::Attached>,
+    // VILLAGES-V2: tick of last zombie bite (set/cleared in Camp::attacked by V5).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bitten: Option<u64>,
 }
 
 /// The placeholder generator of a colonist saved before BP1: [`Camp::body_pass`] seeds it from the UUID.
@@ -739,6 +742,17 @@ pub struct Runtime {
     pub feeding_spots: Vec<Pos>,
     /// RAIDS R3: what each raider of the running raid is doing.
     pub raid_move: super::raid_move::MoveRt,
+    // VILLAGES-V2: turning colonists (V5), restored gear on hire (V5), and advancement notes (V7).
+    pub turning: Vec<ColonistId>,
+    pub restored_gear: Vec<(u128, u128)>,
+    pub advancements: Vec<VillageAdvancement>,
+}
+
+// VILLAGES-V2: advancement triggers drained by engine/village_extras.rs (V7).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum VillageAdvancement {
+    HeroOfTheVillage,
+    Trade,
 }
 
 /// Another site of the same leader, as couriers see it.
@@ -892,6 +906,9 @@ pub struct Camp {
     /// Feed in the troughs.
     #[serde(default, skip_serializing_if = "super::animals::hunger::Troughs::is_empty")]
     pub troughs: super::animals::hunger::Troughs,
+    // VILLAGES-V2: infected colonists turning, roaming as zombies, or cured awaiting hire.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub infected: Vec<super::infected::Infected>,
     #[serde(skip)]
     pub rt: Runtime,
 }
@@ -983,6 +1000,7 @@ impl Camp {
             herd: Vec::new(),
             pens: BTreeMap::new(),
             troughs: Default::default(),
+            infected: Vec::new(),
             rt: Runtime::default(),
         }
     }
@@ -1120,6 +1138,7 @@ impl Camp {
             poison: None,
             hand: None,
             burning: None,
+            bitten: None,
         });
         id
     }

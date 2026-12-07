@@ -42,6 +42,7 @@
 //! | spawn of a mob                                   | `finalize_spawn` (a raider: refused), `entity_join_level` (a raider: noted) |
 //! | (startup) VILLAGES-V1 `add_pack_finders`          | runs at repository discovery, never inside a host op, and touches no state |
 //! | VILLAGES-V1: spawn of a villager; the game's siege tick | `finalize_spawn`, `entity_join_level` (queued); `village_siege`: none takes the state, and the gamerule commands run after it is released |
+//! | VILLAGES-V2/V3: colonist lightning conversion; stray right-click; infection cure finalize | `living_conversion_pre`, `entity_interact` (`try_with_state`), `finalize_spawn` (village_infect) |
 //! | discard (also a chunk unload)                    | `entity_leave_level` (a raider: forgotten by the renderer; no state) |
 //! | the game's fire, lava and lightning ticks        | `block_ignite`, `block_spread`, `block_burn` (FIRE-F2; never inside our own calls) |
 //! | a fire's TNT priming (`summon` by command)       | `entity_join_level` (not a raider: nothing noted) |
@@ -185,9 +186,11 @@ enum Hook {
     // RAIDS-R4B
     RaidArrowJoined,
     RaidProjectileImpact,
+    ColonistConversion,
+    StrayInteract,
 }
 
-const ALL_HOOKS: [Hook; 61] = [
+const ALL_HOOKS: [Hook; 63] = [
     Hook::FurnaceSmelt,
     Hook::LevelSave,
     Hook::BlockChanged,
@@ -249,6 +252,8 @@ const ALL_HOOKS: [Hook; 61] = [
     Hook::AnimalInteract,
     Hook::RaidArrowJoined,
     Hook::RaidProjectileImpact,
+    Hook::ColonistConversion,
+    Hook::StrayInteract,
 ];
 
 const RAIDER: &str = "foundry_settlements:barbarian";
@@ -368,8 +373,9 @@ impl Hook {
             // FIRE-F4: the snapshots and the queue only. No flame is shown here: the click is left alone.
             Hook::LeftClickBlock => assert!(!super::fire::hooked(|areas, queue| super::fire::on_punch(areas, queue, POS))),
             Hook::BellRing => super::fire::hooked(|areas, queue| super::fire::on_bell(areas, queue, POS, true)),
-            // VILLAGES-V1: atomics and the queue's own lock only.
+            // VILLAGES-V1 / V2: atomics and the queues' own locks only.
             Hook::VillagerFinalize => {
+                super::village_infect::finalize_spawn("minecraft:overworld", "minecraft:villager", mod_api::SpawnReason::Conversion, [0.0; 3]);
                 let _ = super::villages::spawn_blocked("minecraft:overworld", "minecraft:villager", mod_api::SpawnReason::Conversion, [0.0; 3]);
             }
             Hook::VillagerJoined => {
@@ -377,6 +383,12 @@ impl Hook {
             }
             Hook::VillageSiege => {
                 let _ = super::villages::siege_blocked();
+            }
+            Hook::ColonistConversion => {
+                let _ = super::village_convert::conversion(super::COLONIST, "minecraft:witch");
+            }
+            Hook::StrayInteract => {
+                assert!(super::village_convert::stray_name(7002).is_none());
             }
             // ANIMALS (S0): hooks touch only the short flag table or slice-local state, never `with_state`.
             Hook::AnimalIncoming | Hook::AnimalJoined => {
@@ -547,8 +559,8 @@ fn hooks_of(op: Op) -> &'static [Hook] {
         ],
         Op::DestroyBlock => &[Hook::BlockDrops, Hook::BlockChanged],
         Op::SiegeAttempt => &[Hook::VillageSiege],
-        // A zombie raider in water (the game's own tick).
-        Op::Convert => &[Hook::AnimalConversion, Hook::RaiderConversion],
+        // A zombie raider in water or lightning on a colonist.
+        Op::Convert => &[Hook::AnimalConversion, Hook::RaiderConversion, Hook::ColonistConversion],
         // "No heal or damage hook runs"; a mob at 0 health dies on a later tick.
         Op::SetHealth => &[],
         Op::SetBlock => &[Hook::BlockChanged],
@@ -573,7 +585,7 @@ fn hooks_of(op: Op) -> &'static [Hook] {
         Op::BreedAnimal => &[Hook::AnimalBabySpawn],
         Op::VanillaTame => &[Hook::AnimalEntityTame],
         Op::DespawnCheck => &[Hook::AnimalMobDespawn],
-        Op::InteractEntity => &[Hook::AnimalInteract],
+        Op::InteractEntity => &[Hook::AnimalInteract, Hook::StrayInteract],
         Op::Discard => &[Hook::AnimalLeft],
         Op::RaidArrowShot => &[Hook::RaidArrowJoined],
         Op::RaidArrowHit => &[Hook::RaidProjectileImpact],

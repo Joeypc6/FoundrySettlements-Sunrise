@@ -255,3 +255,29 @@ fn finishing_two_repairs_in_one_pass_removes_both() {
     assert!(ghost_orders(&camp).is_empty() && camp.damage.ghosts().is_empty());
     assert_eq!(camp.orders.len(), 2, "the standing buildings keep their orders");
 }
+
+#[test]
+fn rp5_damaged_chat_fires_once_per_incident_and_throttles_600_ticks() {
+    let (mut camp, mut m) = built();
+    camp.rt.damage.settings.auto = false;
+    m.time = 100;
+    lose(&mut camp, &mut m, at(1));
+    lose(&mut camp, &mut m, at(2));
+    camp.damage_tick(&m, 100);
+    let notes: Vec<_> = std::mem::take(&mut camp.rt.jail.notes);
+    assert_eq!(notes.len(), 1, "{notes:?}");
+    assert_eq!(notes[0].key, "message.foundry_settlements.building_damaged");
+    assert_eq!(notes[0].en, "%s is damaged: %s blocks.");
+    // Another hit within 600 ticks does not spam chat.
+    m.time = 400;
+    lose(&mut camp, &mut m, at(0));
+    camp.damage_tick(&m, 400);
+    assert!(camp.rt.jail.notes.is_empty());
+    // After 600 ticks a new incident notifies again.
+    m.time = 700;
+    lose(&mut camp, &mut m, at(3));
+    camp.damage_tick(&m, 700);
+    let notes: Vec<_> = std::mem::take(&mut camp.rt.jail.notes);
+    assert_eq!(notes.len(), 1, "{notes:?}");
+    assert_eq!(notes[0].key, "message.foundry_settlements.building_damaged");
+}
