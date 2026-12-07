@@ -1231,7 +1231,9 @@ impl Camp {
     }
 
     pub fn by_name(&self, name: &str) -> Option<ColonistId> {
-        self.colonists.iter().find(|c| c.name.eq_ignore_ascii_case(name)).map(|c| c.id)
+        // Commands take a single word, so captives named "Pillager 6" are typed as "Pillager_6".
+        let spaced = name.replace('_', " ");
+        self.colonists.iter().find(|c| c.name.eq_ignore_ascii_case(name) || c.name.eq_ignore_ascii_case(&spaced)).map(|c| c.id)
     }
 
     pub fn add_zone(&mut self, kind: ZoneKind, a: Pos, b: Pos) -> Result<u32, Line> {

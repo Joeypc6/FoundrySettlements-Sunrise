@@ -3577,3 +3577,14 @@ mod kidnap_tests;
 mod raid_fire_units_tests;
 // VILLAGES-V2: filled by V5.
 mod infected_tests;
+
+#[test]
+fn by_name_matches_underscore_for_spaced_captive_name() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    camp.colonists[0].name = "Pillager 6".into();
+    let id = camp.colonists[0].id;
+    assert_eq!(camp.by_name("Pillager 6"), Some(id));
+    assert_eq!(camp.by_name("Pillager_6"), Some(id));
+    assert_eq!(camp.by_name("pillager_6"), Some(id));
+}
