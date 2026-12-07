@@ -119,6 +119,7 @@ pub enum JobKey {
     Slaughter { target: u64 },
     RescueAnimal { target: u64, bed: Pos },
     Butcher { target: u64, table: Pos },
+    ClearSite { site: u32, slot: u8 },
     PackHaul { animal: u64 },
     HiveHarvest { pos: Pos },
     Cure { target: u64 },
@@ -136,7 +137,7 @@ impl JobKey {
             JobKey::Chop { .. } | JobKey::Replant { .. } => Work::Lumber,
             JobKey::Dig { .. } => Work::Mine,
             JobKey::SmeltLoad { .. } | JobKey::SmeltUnload { .. } | JobKey::Craft { .. } | JobKey::Fabricate { .. } => Work::Smith,
-            JobKey::Defend { .. } | JobKey::Patrol { .. } => Work::Guard,
+            JobKey::Defend { .. } | JobKey::Patrol { .. } | JobKey::ClearSite { .. } => Work::Guard,
             JobKey::Treat { .. } => Work::Doctor,
             JobKey::Study { .. } => Work::Research,
             JobKey::Breed { .. } | JobKey::Shear { .. } => Work::Ranch,
@@ -251,6 +252,7 @@ pub enum Detail {
     Slaughter { kind: String },
     RescueAnimal { kind: String, to: Pos },
     Butcher { kind: String, table: Pos },
+    ClearSite { site: u32, slot: u8 },
     PackHaul { animal: u64, from: Pos, to: Pos, item: String, count: u32 },
     HiveHarvest { tool: String },
     Cure { kind: String, bed: Pos },
@@ -362,6 +364,7 @@ pub enum Action {
     BuildGolem { order: u32, kind: super::mobs::GolemKind, pos: Pos },
     /// FILTH-FL4: clean one level of the filth at `pos`, one after another until it is gone.
     Clean { pos: Pos },
+    Smash { pos: Pos },
 }
 
 /// Walk to `at`, then work there for `dwell` ticks (at base speed), then do `action`.

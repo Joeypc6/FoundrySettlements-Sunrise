@@ -55,11 +55,12 @@ Run in a fresh PAD world part (or after `/foundry filth clear` outdoors and remo
 
     /foundry priority A clean 0
     /foundry config filth_tracking_percent 0
-    /foundry build hospital -20 100 -4 0
+    /foundry grant stamina
+    /foundry build doctor_hut -20 100 -4 0
     /foundry debug complete
     /foundry build cook_hut -20 100 10 0
     /foundry debug complete
-    /foundry rooms                         -> a hospital and a kitchen (else setup FAIL; quote the reply)
+    /foundry rooms                         -> a workshop (or hospital with a hospital bed) and a kitchen (else setup FAIL; quote the reply)
 
 Stand inside the hospital, then inside the kitchen, then on the open pad 12 blocks from the hall:
 

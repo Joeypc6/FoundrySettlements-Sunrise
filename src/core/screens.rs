@@ -54,6 +54,7 @@ pub enum Screen {
     // FACTIONS-EVO U1 (begin)
     Factions { faction: u8, pane: u8 },
     // FACTIONS-EVO U1 (end)
+    Infestation,
 }
 
 /// What a press on a window's button does.
@@ -121,6 +122,7 @@ pub enum Click {
     // FACTIONS-EVO U1 (begin)
     FactionGift { faction: u8 },
     // FACTIONS-EVO U1 (end)
+    Infest(super::infest::InfestClick),
     Close,
 }
 
@@ -372,6 +374,7 @@ fn apply_click(camp: &mut Camp, screen: Screen, click: &Click, right: bool, styl
         // FACTIONS-EVO U1 (begin)
         Click::FactionGift { .. } => Some(screen),
         // FACTIONS-EVO U1 (end)
+        Click::Infest(click) => super::infest::ui::apply(camp, screen, click),
     }
 }
 

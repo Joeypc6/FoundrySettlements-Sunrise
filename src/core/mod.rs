@@ -20,6 +20,17 @@ pub mod body_sheet;
 pub mod break_visual;
 pub mod building;
 pub mod camp;
+// KIDNAP (begin)
+pub mod captive_quests;
+pub mod captive_thoughts;
+pub mod captivity;
+pub mod kinship;
+pub mod markers;
+pub mod prison_camp;
+pub mod ransom;
+pub mod rumour;
+pub mod turned;
+// KIDNAP (end)
 pub mod claims;
 pub mod map;
 pub mod colony_distance;
@@ -64,6 +75,7 @@ pub mod hearth;
 pub mod heating;
 pub mod icebox;
 pub mod infection;
+pub mod infest;
 pub mod jade_view;
 pub mod jail;
 pub mod jobs;
@@ -675,6 +687,10 @@ pub enum Reason {
     MissingPart(String),
     /// Every part of that kind in reach is too rotten to fit.
     PartRotten(String),
+    NeedsTwoGuards,
+    GuardsNoWeapons,
+    NoPathToHive,
+    InsectsInRock,
 }
 
 impl Reason {
@@ -693,6 +709,10 @@ impl Reason {
             Reason::NoFood => Line::new("status.foundry_settlements.no_food", "No Food"),
             Reason::MissingPart(i) => Line::new("status.foundry_settlements.missing_part", "Missing part: %s").with(short(i)),
             Reason::PartRotten(i) => Line::new("status.foundry_settlements.part_rotten", "Part rotten: %s").with(short(i)),
+            Reason::NeedsTwoGuards => Line::new("status.foundry_settlements.needs_two_guards", "Needs 2 guards"),
+            Reason::GuardsNoWeapons => Line::new("status.foundry_settlements.guards_no_weapons", "Guards have no weapons"),
+            Reason::NoPathToHive => Line::new("status.foundry_settlements.no_path_to_hive", "No path to the hive"),
+            Reason::InsectsInRock => Line::new("status.foundry_settlements.insects_in_rock", "Insects in the rock"),
             Reason::Refused(why) => Line::new("status.foundry_settlements.refused", "Refused: %s").with(refusal(why)),
         }
     }
@@ -1402,6 +1422,15 @@ pub trait World {
     fn kidnap_drop(&mut self, captive: ColonistId) {
         let _ = captive;
     }
+    // KIDNAP (begin)
+    fn managers_online(&self, perms: &permissions::Permissions, owner: u128) -> bool {
+        let managers = perms.managers(owner);
+        self.any_online(&managers)
+    }
+    fn world_seed(&self) -> u64 {
+        0
+    }
+    // KIDNAP (end)
 
     // ---- FIRE-F5: what burning containers hold
     /// The stacks the block at `p` itself holds (of a double chest, only that half's slots).
@@ -1545,6 +1574,9 @@ pub fn manhattan(a: Pos, b: Pos) -> u32 {
 
 /// Hunger restored by foods a cook makes or a stockpile holds (vanilla nutrition values).
 pub fn nutrition(item: &str) -> Option<u32> {
+    if let Some(n) = infest::jelly::nutrition(item) {
+        return Some(n);
+    }
     Some(match item {
         "minecraft:bread" => 5,
         "minecraft:baked_potato" => 5,
