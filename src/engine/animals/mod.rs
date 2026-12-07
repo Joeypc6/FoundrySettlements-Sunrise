@@ -154,6 +154,9 @@ fn map_value<T: ::serde::de::DeserializeOwned>(host: &dyn Host, registry: &str, 
 
 /// The data-map values of a kind; `None` when it is not tameable. S0.
 pub fn def(host: &dyn Host, kind: &str) -> Option<AnimalDef> {
+    if crate::core::animals::data::is_refused_kind(kind) {
+        return None;
+    }
     map_value(host, "minecraft:entity_type", kind, ANIMAL_MAP)
 }
 

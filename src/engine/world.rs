@@ -1199,16 +1199,20 @@ impl World for SunriseWorld<'_, '_> {
             let host = self.host.borrow();
             let host: &dyn Host = &**host;
             let _ = self.level.visit_entities_in(host, min, max, &mut |e| {
-                let hostile = match e.classification(host) {
-                    Some(MobCategory::Monster) => true,
-                    Some(MobCategory::Creature) => false,
-                    _ => return std::ops::ControlFlow::Continue(()),
-                };
-                if e.is_alive(host) == Some(true) {
-                    if let Some(pos) = e.position(host) {
-                        let kind = e.kind(host).and_then(|k| k.id(host)).map(|n| n.as_str().to_owned()).unwrap_or_default();
-                        seen.push((e, hostile, pos, kind));
-                    }
+                if e.is_alive(host) != Some(true) || host.living(e).is_none() {
+                    return std::ops::ControlFlow::Continue(());
+                }
+                let kind = e.kind(host).and_then(|k| k.id(host)).map(|n| n.as_str().to_owned()).unwrap_or_default();
+                let def = super::animals::def(host, &kind);
+                let cat = e.classification(host);
+                let is_monster = matches!(cat, Some(MobCategory::Monster));
+                let is_creature = matches!(cat, Some(MobCategory::Creature));
+                if !crate::core::animals::data::is_tracked_creature(is_monster, is_creature, def.as_ref()) {
+                    return std::ops::ControlFlow::Continue(());
+                }
+                if let Some(pos) = e.position(host) {
+                    let woolly = crate::core::animals::data::is_woolly(&kind, def.as_ref());
+                    seen.push((e, is_monster, pos, kind, woolly));
                 }
                 std::ops::ControlFlow::Continue(())
             });
@@ -1220,14 +1224,13 @@ impl World for SunriseWorld<'_, '_> {
             known.clear();
         }
         let mut out = Vec::new();
-        for (e, hostile, pos, kind) in seen {
+        for (e, hostile, pos, kind, woolly) in seen {
             let flags = super::animals::table::get(e.id());
             let Some(uuid) = e.uuid(host) else { continue };
             let handle = creature_handle(uuid);
             known.insert(handle, uuid);
-            let woolly = kind == "minecraft:sheep";
             let crate::core::animals::Flags { tamed, downed, corpse, baby, owner } = flags;
-            out.push(Creature { handle, kind, pos, hostile, can_breed: !hostile, woolly, tamed, downed, corpse, baby, owner });
+            out.push(Creature { handle, kind, pos, hostile, can_breed: !hostile && !baby, woolly, tamed, downed, corpse, baby, owner });
         }
         out
     }

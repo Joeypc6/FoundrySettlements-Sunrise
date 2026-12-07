@@ -460,7 +460,7 @@ impl Camp {
                 }
             }
             Role::Refugee { skill, level, sheltered } => {
-                let hostile = w.creatures(block_of(pos), 28).iter().filter(|c| c.is_threat()).count();
+                let hostile = w.creatures(block_of(pos), 28).iter().filter(|c| self.is_threat(c)).count();
                 if now >= g.leaves && sheltered.is_none() {
                     g.leaving = true;
                 } else if let Some(since) = sheltered {

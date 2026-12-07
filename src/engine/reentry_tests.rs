@@ -395,12 +395,22 @@ impl Hook {
                 let _ = super::animals::table::get(9999);
             }
             Hook::AnimalLeft => super::animals::table::leave(9999),
+            Hook::AnimalBabySpawn
+            | Hook::AnimalEntityTame
+            | Hook::AnimalMobDespawn
+            | Hook::AnimalConversion
+            | Hook::AnimalInteract => {
+                let _ = super::animals::table::get(9999);
+                let _ = super::animals::tame::snapshot_settings();
+            }
+            Hook::AnimalDamagePost => {
+                let _ = super::animals::table::get(9999);
+                super::animals::revenge::note_hit(9999, 9998);
+                super::animals::revenge::reset();
+            }
             Hook::AnimalTickPost
             | Hook::AnimalLivingHeal
             | Hook::AnimalChangeTarget
-            | Hook::AnimalBabySpawn
-            | Hook::AnimalEntityTame
-            | Hook::AnimalMobDespawn
             | Hook::AnimalSpawnPlacement
             | Hook::AnimalPotentialSpawns
             | Hook::AnimalMobGriefing
@@ -408,10 +418,7 @@ impl Hook {
             | Hook::AnimalExplosionDetonate
             | Hook::AnimalDeath
             | Hook::AnimalDrops
-            | Hook::AnimalDamagePost
-            | Hook::AnimalConversion
-            | Hook::AnimalFinalize
-            | Hook::AnimalInteract => {
+            | Hook::AnimalFinalize => {
                 let _ = super::animals::table::get(9999);
             }
             // RAIDS-R4B: reads its own atomic/locks only, never the state.
