@@ -217,6 +217,22 @@ fn a_burnt_out_puddle_just_goes() {
 }
 
 #[test]
+fn fuel_puddle_ignites_burns_out_and_leaves_no_ash() {
+    let mut camp = still_camp();
+    let mut land = Land::default();
+    land.set(below(AT), STONE);
+    assert!(camp.add_filth(&mut land, AT, Kind::Fuel, 1));
+    assert!(camp.filth.contains(AT));
+    assert_eq!(camp.flam_at(&land, AT), 2.0);
+    assert!(camp.ignite_at(&mut land, AT, 0.5, Cause::Debug));
+    assert_eq!(camp.fires.at(AT).map(|f| (f.flam, f.hp)), Some((2.0, 30.0)));
+    burn_down(&mut camp, &mut land);
+    assert_eq!(land.filth(AT), None);
+    assert!(!land.blocks.contains_key(&AT));
+    assert!(!camp.filth.contains(AT));
+}
+
+#[test]
 fn logs_and_coal_drop_one_charcoal_a_quarter_of_the_time() {
     let mut camp = camp();
     for block in [LOG, "minecraft:coal_block"] {

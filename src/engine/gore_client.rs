@@ -11,11 +11,12 @@
 use super::COLONIST;
 use crate::core::body::Damage;
 use crate::core::break_visual::Fx;
+use crate::core::filth::{BLOCK as FILTH_BLOCK, Kind as FilthKind};
 use crate::core::gore::{self as core, GoreMode};
 use mod_api::*;
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU8, AtomicU32, Ordering};
-use std::sync::{Mutex, OnceLock};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
 
 /// The particle keys of every gore effect, resolved at registration.
 static KEYS: OnceLock<HashMap<&'static str, ParticleKey>> = OnceLock::new();
@@ -28,6 +29,31 @@ static BLOCKS: AtomicU8 = AtomicU8::new(0);
 
 /// Bumped on every setting change: the model bake epoch (BN2's citizen model cache keys on it).
 static EPOCH: AtomicU32 = AtomicU32::new(0);
+
+/// Client-side gore flag read by `FilthTint` on meshing workers; starts false (grey) until the setting is read.
+static GORE_ON: AtomicBool = AtomicBool::new(false);
+
+/// Last mode (`0` unsynced, `1` ON, `2` OFF) and epoch the client remeshed filth tints for.
+static TINT_SYNCED: AtomicU8 = AtomicU8::new(0);
+static TINT_EPOCH: AtomicU32 = AtomicU32::new(u32::MAX);
+
+/// Block tint source for `foundry_settlements:filth`: tints blood, insect blood and bile by `GORE_ON`.
+struct FilthTint;
+
+impl BlockTintSource for FilthTint {
+    fn color(&self, state: &BlockState, metadata: &dyn BlockMetadata) -> u32 {
+        let kind = state.property(metadata, "kind").ok().flatten().and_then(|k| FilthKind::from_key(&k.to_string()));
+        match kind {
+            Some(k) => core::decal_tint(GoreMode::of(GORE_ON.load(Ordering::Relaxed)), k),
+            None => core::NO_TINT,
+        }
+    }
+}
+
+/// Registers the client block tint source for `foundry_settlements:filth`.
+pub fn register_tints(event: &mut RegisterBlockTintSourcesEvent<'_>) {
+    event.sources.register(vec![TintLayer::Source(Arc::new(FilthTint))], vec![FILTH_BLOCK.to_owned()]);
+}
 
 /// Colonists seen hurt this frame (`MobRender.hurt_time` rose): network ids, drained on the client tick.
 static HURT: Mutex<Vec<u32>> = Mutex::new(Vec::new());
@@ -60,6 +86,7 @@ pub fn mode(host: &dyn Host) -> GoreMode {
         _ => {
             let mode = GoreMode::of(super::gore::gore_on(host));
             CACHE.store(if mode.is_on() { 1 } else { 2 }, Ordering::Relaxed);
+            GORE_ON.store(mode.is_on(), Ordering::Relaxed);
             mode
         }
     }
@@ -75,6 +102,7 @@ pub fn blocks_answered(mode: GoreMode) {
 /// block that selects by it.
 fn sync_blocks(host: &mut dyn ClientHost) {
     let now = GoreMode::of(super::gore::gore_on(&*host));
+    GORE_ON.store(now.is_on(), Ordering::Relaxed);
     let shown = match BLOCKS.load(Ordering::Relaxed) {
         1 => Some(GoreMode::On),
         2 => Some(GoreMode::Off),
@@ -84,6 +112,29 @@ fn sync_blocks(host: &mut dyn ClientHost) {
         // Noted first: with no select loaded the refresh asks nobody, and must not repeat every tick.
         blocks_answered(now);
         host.refresh_block_model_properties();
+    }
+    let code = if now.is_on() { 1 } else { 2 };
+    let ep = epoch();
+    if TINT_SYNCED.load(Ordering::Relaxed) != code || TINT_EPOCH.load(Ordering::Relaxed) != ep {
+        if let Some(pos) = host.local_player().and_then(|p| p.entity().position(&*host)) {
+            TINT_SYNCED.store(code, Ordering::Relaxed);
+            TINT_EPOCH.store(ep, Ordering::Relaxed);
+            remesh_around(host, pos);
+        }
+    }
+}
+
+/// Marks loaded chunk sections around `pos` dirty so filth block tints rebuild without a restart.
+fn remesh_around(host: &mut dyn ClientHost, pos: [f64; 3]) {
+    let sx = (pos[0].floor() as i32) >> 4;
+    let sy = (pos[1].floor() as i32) >> 4;
+    let sz = (pos[2].floor() as i32) >> 4;
+    for dx in -8..=8 {
+        for dz in -8..=8 {
+            for dy in -4..=4 {
+                let _ = host.set_section_dirty([sx + dx, sy + dy, sz + dz], false);
+            }
+        }
     }
 }
 
@@ -100,6 +151,7 @@ pub fn setting_changed(event: &SettingChangedEvent<'_>) {
     CACHE.store(0, Ordering::Relaxed);
     if let SettingValue::Toggle(on) = event.value {
         super::citizens::set_gore_on(on);
+        GORE_ON.store(on, Ordering::Relaxed);
     }
     EPOCH.fetch_add(1, Ordering::Relaxed);
     if let Ok(mut hurt) = HURT.lock() {

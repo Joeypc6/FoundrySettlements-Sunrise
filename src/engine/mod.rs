@@ -431,6 +431,8 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
         raid_fire::sync(state.rules.arson, &state.camps);
         // REPAIR-RP2
         damage::publish(&state.camps);
+        // FILTH-FL5
+        filth::publish(&state.camps, state.rules.filth_weathering);
         // FIRE-F4
         fire::shown(&state.camps);
         climate::sync_lit(host, &state.camps);

@@ -35,6 +35,7 @@ const BOW_REACH: f64 = 15.0;
 pub const PLACED_CAP: usize = 256;
 pub const LADDER: &str = "minecraft:ladder";
 pub const LEAVES: &str = "minecraft:oak_leaves";
+pub const BREAK_RUBBLE: u8 = 3;
 
 /// What one raider is doing; not saved, so a loaded raid starts its march again.
 #[derive(Clone, Debug, Default)]
@@ -233,7 +234,11 @@ fn smash(camp: &mut Camp, w: &mut dyn World, raid: &Active, p: Pos) -> bool {
         return false;
     }
     camp.damage(w, p, Cause::Raider);
-    w.raider_break(p, true)
+    if !w.raider_break(p, true) {
+        return false;
+    }
+    camp.add_filth(w, p, super::filth::Kind::Rubble, BREAK_RUBBLE);
+    true
 }
 
 /// Puts a raid block where there is room, remembering what was there.
@@ -550,7 +555,9 @@ fn break_doors(camp: &mut Camp, rt: &mut MoveRt, w: &mut dyn World, raid: &Activ
     for at in broken {
         if breakable(camp, w, raid, at) {
             camp.damage(w, at, Cause::Raider);
-            w.raider_break(at, false);
+            if w.raider_break(at, false) {
+                camp.add_filth(w, at, super::filth::Kind::Rubble, BREAK_RUBBLE);
+            }
         }
     }
 }

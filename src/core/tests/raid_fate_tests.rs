@@ -353,3 +353,54 @@ fn loot_spills_on_capture_and_raid_end() {
     assert_eq!(m.raid.spilled, [([18, 64, 2], "minecraft:coal".to_owned(), 7)]);
     assert!(camp.raid_ai.fates.loot.is_empty());
 }
+
+#[test]
+fn raider_death_leaves_blood_3_once() {
+    use crate::core::filth::Kind as Filth;
+
+    let (mut camp, mut m) = raided(4);
+    let all = uuids(&camp);
+    let fell = Some([30.5, 64.0, 0.5]);
+    assert!(raid_fate::died(&mut camp, all[0], "foundry_settlements:barbarian", fell, 1100));
+    assert!(!raid_fate::died(&mut camp, all[0], "foundry_settlements:barbarian", fell, 1100));
+    camp.filth_tick(&mut m);
+    assert_eq!(m.filth_at([30, 64, 0]), Some((Filth::Blood, raid_fate::DEATH_BLOOD)));
+    assert!(!raid_fate::died(&mut camp, 999_999, "foundry_settlements:barbarian", fell, 1100));
+    camp.filth_tick(&mut m);
+    assert_eq!(m.filth_at([30, 64, 0]), Some((Filth::Blood, raid_fate::DEATH_BLOOD)));
+}
+
+#[test]
+fn torch_carrier_death_leaves_fuel_and_blood() {
+    use crate::core::filth::Kind as Filth;
+    use crate::core::raid_fire_units::TorchCarrier;
+
+    let (mut camp, mut m) = raided(4);
+    let all = uuids(&camp);
+    camp.raid_ai.fire.torches.push(TorchCarrier { uuid: all[0], ..TorchCarrier::default() });
+    assert!(raid_fate::died(&mut camp, all[0], "foundry_settlements:barbarian", Some([30.5, 64.0, 0.5]), 1100));
+    camp.filth_tick(&mut m);
+    assert_eq!(m.filth_at([30, 64, 0]), Some((Filth::Fuel, 1)));
+    assert_eq!(m.filth_at([31, 64, 0]), Some((Filth::Blood, raid_fate::DEATH_BLOOD)));
+}
+
+#[test]
+fn raider_hits_leave_blood_about_thirty_five_percent_of_the_time() {
+    use crate::core::filth::Kind as Filth;
+
+    let (mut camp, mut m) = raided(4);
+    let u = uuids(&camp)[0];
+    let cell = [30, 64, 0];
+    let mut drops = 0u32;
+    for i in 0..200u64 {
+        m.blocks.remove(&cell);
+        m.thickness.remove(&cell);
+        camp.filth.remove(cell);
+        m.raid.hits.insert(u, vec![HitCtx::new(None, 4.0, raid_fate::damage_of(None))]);
+        at(&mut camp, &mut m, 1010 + i * 10);
+        if m.filth_at(cell) == Some((Filth::Blood, 1)) {
+            drops += 1;
+        }
+    }
+    assert!((45..=95).contains(&drops), "drops={drops}");
+}
