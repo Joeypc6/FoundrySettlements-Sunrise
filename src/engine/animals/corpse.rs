@@ -1,55 +1,474 @@
-//! Animal bodies: death, rot, the cap. Filled by A2.
+//! Animal bodies: death, rot, the cap, the butcher's drops. A2.
 
-use crate::engine::state::State;
+use super::downed::{apply_lying_pose, game_time, has_tag, in_fire_or_lava, is_downable};
+use crate::core::animals::corpse::{self as body, Stack, Stage};
+use crate::core::animals::{CorpseState, Note, Settings, TAG_CORPSE};
+use crate::engine::state::{self, Deferred, State};
 use mod_api::*;
+use std::sync::{Mutex, RwLock};
 
-/// A2.
-pub fn register(_r: &mut dyn Registrar) {
+const UNDEAD_TAG: &str = "minecraft:undead";
+const LIST_CAP: usize = 1024;
+const MARK_CAP: usize = 512;
+const SWEEP_STEP: u64 = 20;
+
+/// A butchering waiting for its blow: scales the drops, moves them, adds bones.
+struct Butchering {
+    id: u32,
+    factor: f32,
+    bones: u32,
+    at: [f64; 3],
+    gear: Vec<ItemKey>,
+    until: u64,
+}
+
+/// A loaded body: its entity, its death tick and the spot it stinks at once it is rotting.
+struct Loaded {
+    id: u32,
+    died: u64,
+    stink: Option<[i32; 3]>,
+}
+
+static SETTINGS: RwLock<Option<Settings>> = RwLock::new(None);
+static BUTCHERING: Mutex<Vec<Butchering>> = Mutex::new(Vec::new());
+/// A camp's kill marks: (entity id, keeps a body, expires at).
+static MARKS: Mutex<Vec<(u32, bool, u64)>> = Mutex::new(Vec::new());
+static LOADED: Mutex<Vec<Loaded>> = Mutex::new(Vec::new());
+/// Bodies the cap pushed out, destroyed by the next level tick.
+static AWAY: Mutex<Vec<u32>> = Mutex::new(Vec::new());
+
+fn current_settings() -> Settings {
+    SETTINGS.read().unwrap_or_else(|e| e.into_inner()).unwrap_or_default()
+}
+
+fn note_mark(id: u32, keep: bool, until: u64) {
+    let mut marks = MARKS.lock().unwrap_or_else(|e| e.into_inner());
+    marks.retain(|m| m.0 != id);
+    if marks.len() >= MARK_CAP {
+        marks.remove(0);
+    }
+    marks.push((id, keep, until));
+}
+
+fn take_mark(id: u32) -> Option<bool> {
+    let mut marks = MARKS.lock().unwrap_or_else(|e| e.into_inner());
+    let at = marks.iter().position(|m| m.0 == id)?;
+    Some(marks.remove(at).1)
+}
+
+fn put_butchering(b: Butchering) {
+    let mut all = BUTCHERING.lock().unwrap_or_else(|e| e.into_inner());
+    all.retain(|x| x.id != b.id);
+    if all.len() >= MARK_CAP {
+        all.remove(0);
+    }
+    all.push(b);
+}
+
+fn butchering_pending(id: u32) -> bool {
+    BUTCHERING.lock().unwrap_or_else(|e| e.into_inner()).iter().any(|b| b.id == id)
+}
+
+fn take_butchering(id: u32) -> Option<Butchering> {
+    let mut all = BUTCHERING.lock().unwrap_or_else(|e| e.into_inner());
+    let at = all.iter().position(|b| b.id == id)?;
+    Some(all.remove(at))
+}
+
+fn expire(now: u64) {
+    MARKS.lock().unwrap_or_else(|e| e.into_inner()).retain(|m| m.2 >= now);
+    BUTCHERING.lock().unwrap_or_else(|e| e.into_inner()).retain(|b| b.until >= now);
+}
+
+fn add_loaded(id: u32, died: u64) {
+    let mut list = LOADED.lock().unwrap_or_else(|e| e.into_inner());
+    if list.iter().any(|l| l.id == id) {
+        return;
+    }
+    if list.len() >= LIST_CAP {
+        list.remove(0);
+    }
+    list.push(Loaded { id, died, stink: None });
+}
+
+fn loaded_deaths() -> Vec<u64> {
+    LOADED.lock().unwrap_or_else(|e| e.into_inner()).iter().map(|l| l.died).collect()
+}
+
+/// Lets A3 and the cap reach the entity's death with the butcher's numbers; the blow itself is the caller's.
+pub fn begin_butchering(host: &mut dyn ServerHost, animal: EntityRef, factor: f32, bones: u32, at: [f64; 3]) {
+    let mut gear = Vec::new();
+    if let Some(living) = host.living(animal) {
+        for slot in EquipmentSlot::ALL {
+            if let Some(stack) = living.with_equipment(&*host, slot, |v| v.project()).flatten() {
+                gear.push(stack.item());
+            }
+        }
+    }
+    let until = game_time(&*host) + body::MARK_TTL;
+    super::downed::mark_forced(animal.id());
+    put_butchering(Butchering { id: animal.id(), factor, bones, at, gear, until });
+}
+
+/// Destroys a body that rotted away or was pushed out by the cap: only its gear drops.
+fn destroy(host: &mut dyn ServerHost, animal: EntityRef) {
+    let at = animal.position(&*host).unwrap_or_default();
+    begin_butchering(host, animal, 0.0, 0, at);
+    super::table::set_corpse(host, animal, false);
+    let _ = animal.kill(host);
+}
+
+fn read_corpse(host: &mut dyn ServerHost, animal: EntityRef) -> Option<(crate::core::animals::AnimalData, CorpseState)> {
+    let data = super::read(host, animal)?;
+    let corpse = data.corpse?;
+    Some((data, corpse))
+}
+
+fn is_corpse(host: &dyn Host, entity: EntityRef) -> bool {
+    super::table::get(entity.id()).corpse || has_tag(host, entity, TAG_CORPSE)
+}
+
+fn make_room(host: &mut dyn ServerHost, settings: &Settings) {
+    let ids: Vec<u32> = LOADED.lock().unwrap_or_else(|e| e.into_inner()).iter().map(|l| l.id).collect();
+    let gone: Vec<u32> = ids.into_iter().filter(|id| host.entity(*id).is_none()).collect();
+    LOADED.lock().unwrap_or_else(|e| e.into_inner()).retain(|l| !gone.contains(&l.id));
+    if let Some(i) = body::over_cap(&loaded_deaths(), settings) {
+        let mut list = LOADED.lock().unwrap_or_else(|e| e.into_inner());
+        if i < list.len() {
+            let oldest = list.remove(i);
+            AWAY.lock().unwrap_or_else(|e| e.into_inner()).push(oldest.id);
+        }
+    }
+}
+
+fn make_corpse(host: &mut dyn ServerHost, entity: EntityRef, kind: &str, damage_type: &str, settings: &Settings) {
+    let now = game_time(&*host);
+    let burnt = entity.fire_ticks(&*host).is_some_and(|t| t > 0);
+    if let Some(living) = host.living(entity) {
+        let _ = living.set_health(host, 1.0);
+    }
+    make_room(host, settings);
+    super::table::set_corpse(host, entity, true);
+    if kind == "minecraft:chicken" {
+        let mut nbt = Compound::new();
+        nbt.insert(JavaString::from("EggLayTime"), Tag::Int(i32::MAX));
+        let _ = entity.merge_nbt(host, nbt);
+    }
+    if let Some(mob) = host.mob(entity) {
+        let _ = mob.set_ai_paused(host, true);
+        let _ = mob.set_target(host, None);
+        let _ = mob.set_brain_target(host, None);
+        let _ = mob.set_persistence_required(host);
+    }
+    let _ = entity.set_silent(host, true);
+    let _ = entity.detach_leash(host, true);
+    let _ = entity.stop_riding(host);
+    let _ = entity.eject_passengers(host);
+    apply_lying_pose(host, entity, kind, now);
+    if host.entity_type_in_tag(kind, UNDEAD_TAG) {
+        let on_flame = host.level(crate::engine::DIMENSION).is_some_and(|l| in_fire_or_lava(&*host, l, entity));
+        if !on_flame {
+            let _ = entity.clear_fire(host);
+        }
+    }
+    let mut data = super::read(host, entity).unwrap_or_default();
+    data.down_until = 0;
+    data.corpse = Some(body::fresh(now, burnt));
+    super::write(host, entity, &data);
+    add_loaded(entity.id(), now);
+    if let Some(uuid) = entity.uuid(host) {
+        state::defer(Deferred::Animal(Note::Died { uuid, cause: crate::core::short(damage_type).to_owned() }));
+    }
 }
 
 /// A2.
-pub fn joined(_host: &mut dyn ServerHost, _entity: EntityRef, _kind: &str) {}
+pub fn register(_r: &mut dyn Registrar) {}
 
 /// A2.
-pub fn death(_host: &mut dyn ServerHost, _event: &mut LivingDeathEvent<'_>) -> Flow {
+pub fn joined(host: &mut dyn ServerHost, entity: EntityRef, kind: &str) {
+    let tagged = is_corpse(&*host, entity);
+    let saved = if tagged || super::def(&*host, kind).is_some() { super::read(host, entity).and_then(|d| d.corpse) } else { None };
+    if !tagged && saved.is_none() {
+        return;
+    }
+    if !tagged {
+        super::table::set_corpse(host, entity, true);
+    }
+    let now = game_time(&*host);
+    if let Some(mob) = host.mob(entity) {
+        let _ = mob.set_ai_paused(host, true);
+    }
+    let _ = entity.set_silent(host, true);
+    apply_lying_pose(host, entity, kind, now);
+    add_loaded(entity.id(), saved.map_or(now, |c| c.died));
+}
+
+/// A2.
+pub fn death(host: &mut dyn ServerHost, event: &mut LivingDeathEvent<'_>) -> Flow {
+    if butchering_pending(event.entity) {
+        return Flow::Continue;
+    }
+    let mark = take_mark(event.entity);
+    let settings = current_settings();
+    if !settings.animals || !settings.corpses || settings.corpse_cap <= 0 {
+        return Flow::Continue;
+    }
+    let Some(entity) = host.entity(event.entity) else { return Flow::Continue };
+    if !is_downable(&*host, entity, event.kind) || is_corpse(&*host, entity) {
+        return Flow::Continue;
+    }
+    if !mark.unwrap_or_else(|| body::death_keeps_body(event.source.damage_type)) {
+        return Flow::Continue;
+    }
+    make_corpse(host, entity, event.kind, event.source.damage_type, &settings);
+    Flow::Cancel
+}
+
+/// A2.
+pub fn drops(host: &mut dyn ServerHost, event: &mut LivingDropsEvent<'_>) -> Flow {
+    let Some(job) = take_butchering(event.entity) else { return Flow::Continue };
+    let mut gear = job.gear.clone();
+    let stacks: Vec<Stack> = event
+        .drops
+        .iter()
+        .map(|d| {
+            let held = d.stack.count() == 1 && gear.iter().position(|g| *g == d.stack.item()).map(|i| gear.remove(i)).is_some();
+            Stack { count: d.stack.count(), equipment: held }
+        })
+        .collect();
+    let seed = game_time(&*host) ^ (u64::from(event.entity) << 17);
+    let counts = body::scale_drops(&stacks, job.factor, seed);
+    let mut kept = Vec::with_capacity(counts.len());
+    for (mut drop, count) in std::mem::take(event.drops).into_iter().zip(counts) {
+        if count == 0 {
+            continue;
+        }
+        if count != drop.stack.count() && drop.stack.set_count(count).is_err() {
+            continue;
+        }
+        drop.position = job.at;
+        kept.push(drop);
+    }
+    if job.bones > 0 {
+        let bone = Identifier::parse(body::BONES_ITEM).ok().and_then(|id| host.item_key(&id)).and_then(|key| ItemStack::new(key, job.bones));
+        if let Some(stack) = bone {
+            kept.push(ItemDrop::new(stack, job.at, [0.0, 0.1, 0.0], 10));
+        }
+    }
+    *event.drops = kept;
     Flow::Continue
 }
 
 /// A2.
-pub fn drops(_host: &mut dyn ServerHost, _event: &mut LivingDropsEvent<'_>) -> Flow {
-    Flow::Continue
+pub fn incoming(_level: &mut dyn HitHost, event: &mut LivingIncomingDamageEvent<'_>) -> Flow {
+    let Ok(id) = u32::try_from(event.entity) else { return Flow::Continue };
+    if !super::table::get(id).corpse || butchering_pending(id) {
+        return Flow::Continue;
+    }
+    if matches!(crate::core::short(event.source.damage_type), "generic_kill" | "out_of_world" | "lava") {
+        return Flow::Continue;
+    }
+    Flow::Cancel
 }
 
 /// A2.
-pub fn incoming(_level: &mut dyn HitHost, _event: &mut LivingIncomingDamageEvent<'_>) -> Flow {
-    Flow::Continue
+pub fn ticked(host: &mut HostSide<'_>, event: &mut EntityTickPostEvent<'_>) {
+    let HostSide::Server(host) = host else { return };
+    let host: &mut dyn ServerHost = *host;
+    if !super::table::get(event.entity).corpse {
+        return;
+    }
+    let Some(level) = host.level(event.dimension) else { return };
+    let now = level.game_time(&*host).unwrap_or(0).max(0) as u64;
+    if now.wrapping_add(u64::from(event.entity)) % SWEEP_STEP != 0 || !host.entity_type_in_tag(event.kind, UNDEAD_TAG) {
+        return;
+    }
+    let Some(entity) = host.entity(event.entity) else { return };
+    if !in_fire_or_lava(&*host, level, entity) {
+        let _ = entity.clear_fire(host);
+    }
 }
 
 /// A2.
-pub fn ticked(_host: &mut HostSide<'_>, _event: &mut EntityTickPostEvent<'_>) {}
-
-/// A2.
-pub fn healed(_event: &mut LivingHealEvent<'_>) -> Flow {
-    Flow::Continue
+pub fn healed(event: &mut LivingHealEvent<'_>) -> Flow {
+    if super::table::get(event.entity).corpse { Flow::Cancel } else { Flow::Continue }
 }
 
 /// A2.
-pub fn interact(_host: &mut HostSide<'_>, _event: &mut EntityInteractEvent<'_>) -> Option<InteractionResult> {
-    None
+pub fn interact(host: &mut HostSide<'_>, event: &mut EntityInteractEvent<'_>) -> Option<InteractionResult> {
+    let id = u32::try_from(event.entity).ok()?;
+    let HostSide::Server(host) = host else { return None };
+    let host: &dyn ServerHost = *host;
+    let corpse = super::table::get(id).corpse || host.entity(id).is_some_and(|e| has_tag(host, e, TAG_CORPSE));
+    corpse.then_some(InteractionResult::Consume)
+}
+
+fn temperature(host: &dyn Host, level: LevelRef, state: &State, pos: [i32; 3]) -> f32 {
+    state
+        .camps
+        .iter()
+        .find_map(|c| c.rt.rooms.room_at(pos).and_then(|r| r.t_c))
+        .or_else(|| super::super::climate::read(host, level, pos).map(|c| crate::core::temperature::outdoor_c(&c)))
+        .unwrap_or(15.0)
+}
+
+fn rot_pass(host: &mut dyn ServerHost, level: LevelRef, state: &State, now: u64) -> Vec<(u32, Option<[i32; 3]>)> {
+    let due: Vec<u32> = LOADED
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .filter(|l| now.wrapping_add(u64::from(l.id)) % body::ROT_STEP == 0)
+        .map(|l| l.id)
+        .collect();
+    let mut stink = Vec::new();
+    for id in due {
+        let Some(entity) = host.entity(id) else { continue };
+        let Some((mut data, mut corpse)) = read_corpse(host, entity) else { continue };
+        let Some(at) = entity.position(&*host) else { continue };
+        let pos = [at[0].floor() as i32, at[1].floor() as i32, at[2].floor() as i32];
+        let rate = crate::core::perish::rate(temperature(&*host, level, state, pos));
+        body::advance(&mut corpse, rate, now);
+        if body::stage(&corpse) == Stage::Gone {
+            destroy(host, entity);
+            continue;
+        }
+        data.corpse = Some(corpse);
+        super::write(host, entity, &data);
+        stink.push((id, (body::stage(&corpse) == Stage::Rotting && rate > 0.0).then_some(pos)));
+    }
+    stink
 }
 
 /// A2.
-pub fn level_tick(_host: &mut dyn ServerHost, _level: LevelRef, _state: &mut State, _now: u64) {
+pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State, now: u64) {
+    *SETTINGS.write().unwrap_or_else(|e| e.into_inner()) = Some(Settings::of(&state.rules));
+    let away = std::mem::take(&mut *AWAY.lock().unwrap_or_else(|e| e.into_inner()));
+    for id in away {
+        if let Some(entity) = host.entity(id) {
+            destroy(host, entity);
+        }
+    }
+    let stinks = rot_pass(host, level, state, now);
+    if !stinks.is_empty() {
+        let mut list = LOADED.lock().unwrap_or_else(|e| e.into_inner());
+        for (id, stink) in stinks {
+            if let Some(l) = list.iter_mut().find(|l| l.id == id) {
+                l.stink = stink;
+            }
+        }
+    }
+    if now % SWEEP_STEP != 0 {
+        return;
+    }
+    expire(now);
+    let ids: Vec<u32> = LOADED.lock().unwrap_or_else(|e| e.into_inner()).iter().map(|l| l.id).collect();
+    let gone: Vec<u32> = ids.into_iter().filter(|id| host.entity(*id).is_none_or(|e| read_corpse(host, e).is_none())).collect();
+    let spots: Vec<[i32; 3]> = {
+        let mut list = LOADED.lock().unwrap_or_else(|e| e.into_inner());
+        list.retain(|l| !gone.contains(&l.id));
+        list.iter().filter_map(|l| l.stink).collect()
+    };
+    for camp in &mut state.camps {
+        if camp.rt.rotting_animals != spots {
+            camp.rt.rotting_animals.clone_from(&spots);
+        }
+    }
+}
+
+/// Marks a camp's kill: no knock-out roll, and the body kept or not whatever the damage type is. A2.
+pub fn mark_kill(host: &mut dyn ServerHost, animal: EntityRef, corpse: bool) {
+    let Some(kind) = animal.kind(&*host).and_then(|k| k.id(&*host)).map(|n| n.as_str().to_owned()) else { return };
+    if !is_downable(&*host, animal, &kind) {
+        return;
+    }
+    super::downed::mark_forced(animal.id());
+    note_mark(animal.id(), corpse, game_time(&*host) + body::MARK_TTL);
+}
+
+/// Sets a body's rot to `permille / 1000` (`/foundry animal rot`). A2.
+pub fn set_rot(host: &mut dyn ServerHost, animal: EntityRef, permille: u32) -> bool {
+    let Some((mut data, mut corpse)) = read_corpse(host, animal) else { return false };
+    corpse.rot = body::rot_of_permille(permille);
+    corpse.last = game_time(&*host);
+    data.corpse = Some(corpse);
+    super::write(host, animal, &data)
+}
+
+/// The probe the re-entry table runs: every lock this slice takes, with no state and no host.
+#[cfg(test)]
+pub(crate) fn probe(id: u32) {
+    note_mark(id, true, 1);
+    let _ = take_mark(id);
+    let _ = butchering_pending(id);
+    let _ = take_butchering(id);
+    let _ = loaded_deaths();
+    let _ = current_settings();
 }
 
 /// A2.
-pub fn mark_kill(_host: &mut dyn ServerHost, _animal: EntityRef, _corpse: bool) {
+pub fn reset() {
+    *SETTINGS.write().unwrap_or_else(|e| e.into_inner()) = None;
+    BUTCHERING.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    MARKS.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    LOADED.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    AWAY.lock().unwrap_or_else(|e| e.into_inner()).clear();
 }
 
-/// A2.
-pub fn set_rot(_host: &mut dyn ServerHost, _animal: EntityRef, _permille: u32) -> bool {
-    false
-}
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-/// A2.
-pub fn reset() {}
+    static GUARD: Mutex<()> = Mutex::new(());
+
+    #[test]
+    fn marks_are_taken_once_and_expire() {
+        let _g = GUARD.lock().unwrap_or_else(|e| e.into_inner());
+        reset();
+        note_mark(5, true, 100);
+        note_mark(6, false, 10);
+        assert_eq!(take_mark(5), Some(true));
+        assert_eq!(take_mark(5), None);
+        expire(50);
+        assert_eq!(take_mark(6), None, "an unused mark is forgotten");
+        note_mark(7, true, 1);
+        note_mark(7, false, 2);
+        assert_eq!(take_mark(7), Some(false), "a later mark replaces the earlier");
+    }
+
+    #[test]
+    fn a_butchering_is_pending_until_taken_and_expires() {
+        let _g = GUARD.lock().unwrap_or_else(|e| e.into_inner());
+        reset();
+        put_butchering(Butchering { id: 3, factor: 0.5, bones: 0, at: [1.0, 2.0, 3.0], gear: Vec::new(), until: 40 });
+        assert!(butchering_pending(3));
+        let b = take_butchering(3).expect("pending");
+        assert_eq!((b.factor, b.at), (0.5, [1.0, 2.0, 3.0]));
+        assert!(!butchering_pending(3));
+        put_butchering(Butchering { id: 4, factor: 1.0, bones: 2, at: [0.0; 3], gear: Vec::new(), until: 10 });
+        expire(11);
+        assert!(!butchering_pending(4));
+    }
+
+    #[test]
+    fn the_loaded_list_keeps_each_body_once_in_death_order() {
+        let _g = GUARD.lock().unwrap_or_else(|e| e.into_inner());
+        reset();
+        add_loaded(1, 30);
+        add_loaded(1, 99);
+        add_loaded(2, 10);
+        assert_eq!(loaded_deaths(), vec![30, 10]);
+        reset();
+        assert!(loaded_deaths().is_empty());
+    }
+
+    #[test]
+    fn settings_default_before_the_first_tick_and_clear_on_reset() {
+        let _g = GUARD.lock().unwrap_or_else(|e| e.into_inner());
+        reset();
+        assert_eq!(current_settings(), Settings::default());
+        *SETTINGS.write().unwrap() = Some(Settings { corpse_cap: 5, ..Settings::default() });
+        assert_eq!(current_settings().corpse_cap, 5);
+        reset();
+        assert_eq!(current_settings(), Settings::default());
+    }
+}

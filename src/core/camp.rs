@@ -740,6 +740,8 @@ pub struct Runtime {
     pub animal_beds: Vec<Pos>,
     pub feed_troughs: Vec<Pos>,
     pub feeding_spots: Vec<Pos>,
+    /// Rotting animal bodies that stink (published by engine::animals::corpse).
+    pub rotting_animals: Vec<Pos>,
     /// RAIDS R3: what each raider of the running raid is doing.
     pub raid_move: super::raid_move::MoveRt,
     // VILLAGES-V2: turning colonists (V5), restored gear on hire (V5), and advancement notes (V7).

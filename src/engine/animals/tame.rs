@@ -1,56 +1,834 @@
-//! Taming, ownership, persistence. Filled by T1.
-
-use crate::core::{ColonistId, Reason};
+use crate::core::animals::data::AnimalDef;
+use crate::core::animals::tame::{self as core_tame, FollowStep, Refusal};
+use crate::core::animals::{AnimalData, Flags, HerdAnimal, Marks, MasterRef, Note, Order, Owner, Settings, TAG_CORPSE, TAG_DOWNED, TAG_TAMED};
+use crate::core::claims::Claim;
+use crate::core::{ColonistId, Pos, Reason, Work};
+use crate::engine::state::{self, Deferred, State, try_with_state};
 use crate::engine::world::SunriseWorld;
-use crate::engine::state::State;
-use crate::core::animals::Note;
+use crate::{tr, trx};
 use mod_api::*;
+use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Mutex, OnceLock, RwLock};
 
-/// T1.
-pub fn register(_r: &mut dyn Registrar) {
+#[derive(Clone)]
+struct Snapshot {
+    settings: Settings,
+    claims: Vec<(u32, Claim)>,
+    colonists: HashMap<u128, (u32, u32)>,
 }
 
-/// T1.
-pub fn joined(_host: &mut dyn ServerHost, _entity: EntityRef, _kind: &str) {}
+impl Default for Snapshot {
+    fn default() -> Snapshot {
+        Snapshot {
+            settings: Settings::default(),
+            claims: Vec::new(),
+            colonists: HashMap::new(),
+        }
+    }
+}
 
-/// T1.
-pub fn interact(_host: &mut HostSide<'_>, _event: &mut EntityInteractEvent<'_>) -> Option<InteractionResult> {
+struct PendingBorn {
+    kind: String,
+    pos: [f64; 3],
+    owner: Owner,
+    parents: [u128; 2],
+    expires: u64,
+}
+
+static HEART: OnceLock<ParticleKey> = OnceLock::new();
+static SMOKE: OnceLock<ParticleKey> = OnceLock::new();
+static SNAPSHOT: RwLock<Option<Snapshot>> = RwLock::new(None);
+static TRACKED: Mutex<Option<HashSet<u32>>> = Mutex::new(None);
+static PENDING_BORN: Mutex<Vec<PendingBorn>> = Mutex::new(Vec::new());
+static RNG_SEQ: AtomicU64 = AtomicU64::new(0x9E37_79B9_7F4A_7C15);
+
+fn snapshot() -> Snapshot {
+    SNAPSHOT
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone()
+        .unwrap_or_default()
+}
+
+pub(crate) fn snapshot_settings() -> Settings {
+    SNAPSHOT
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .map(|s| s.settings)
+        .unwrap_or_default()
+}
+
+pub(super) fn next_roll(seed: u64) -> u32 {
+    let n = RNG_SEQ.fetch_add(1, Ordering::Relaxed);
+    let mut x = seed ^ n.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    x = (x ^ (x >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    x = (x ^ (x >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    x ^= x >> 31;
+    (x % 1_000_000) as u32
+}
+
+fn game_time(host: &dyn Host) -> u64 {
+    host.level(crate::engine::DIMENSION)
+        .and_then(|l| l.game_time(host))
+        .unwrap_or(0)
+        .max(0) as u64
+}
+
+fn entity_pos_i32(host: &dyn Host, entity: EntityRef) -> Pos {
+    entity
+        .block_position(host)
+        .or_else(|| entity.position(host).map(|p| [p[0].floor() as i32, p[1].floor() as i32, p[2].floor() as i32]))
+        .unwrap_or([0, 0, 0])
+}
+
+fn animal_label(host: &dyn Host, entity: EntityRef, kind: &str) -> Text {
+    let label = entity
+        .name(host)
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| crate::core::short(kind).replace('_', " "));
+    Text::literal(label)
+}
+
+// Combines the live flag table with scoreboard tags so hooks stay accurate before and after table sync.
+pub(super) fn live_flags(host: &dyn Host, entity: EntityRef) -> Flags {
+    let mut f = super::table::get(entity.id());
+    if let Some(tags) = entity.tags(host) {
+        f.tamed |= tags.contains(TAG_TAMED);
+        f.downed |= tags.contains(TAG_DOWNED);
+        f.corpse |= tags.contains(TAG_CORPSE);
+    }
+    if !f.baby {
+        f.baby = host.living(entity).and_then(|l| l.baby(host)) == Some(true);
+    }
+    f
+}
+
+fn has_forbidden_tags(host: &dyn Host, entity: EntityRef) -> bool {
+    entity.tags(host).is_some_and(|tags| {
+        tags.contains("foundry_raid")
+            || tags.contains("foundry.risen")
+            || tags.contains("foundry.visitor")
+            || tags.contains("foundry.hive_locked")
+    })
+}
+
+fn is_food_key(host: &dyn Host, def: &AnimalDef, item: ItemKey) -> bool {
+    let id_str = item.id(host);
+    for entry in def.foods() {
+        if let Some(tag_name) = entry.strip_prefix('#') {
+            let matched = Identifier::parse(tag_name)
+                .ok()
+                .and_then(|id| host.tags().key(&id))
+                .and_then(|k| host.tags().is_in_tag(item, k.typed::<ItemKey>()))
+                == Some(true);
+            if matched {
+                return true;
+            }
+        } else if id_str == Some(entry.as_str()) {
+            return true;
+        }
+    }
+    false
+}
+
+fn is_food_id(host: &dyn Host, def: &AnimalDef, item_id: &str) -> bool {
+    for entry in def.foods() {
+        if let Some(tag_name) = entry.strip_prefix('#') {
+            let item_key = Identifier::parse(item_id).ok().and_then(|id| host.item_key(&id));
+            let tag_key = Identifier::parse(tag_name).ok().and_then(|id| host.tags().key(&id));
+            if let (Some(ik), Some(tk)) = (item_key, tag_key) {
+                if host.tags().is_in_tag(ik, tk.typed::<ItemKey>()) == Some(true) {
+                    return true;
+                }
+            }
+        } else if entry == item_id {
+            return true;
+        }
+    }
+    false
+}
+
+fn track(id: u32) {
+    let mut guard = TRACKED.lock().unwrap_or_else(|e| e.into_inner());
+    guard.get_or_insert_with(HashSet::new).insert(id);
+}
+
+fn untrack(id: u32) {
+    if let Some(set) = TRACKED.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+        set.remove(&id);
+    }
+}
+
+fn spawn_particles(host: &mut dyn ServerHost, entity: EntityRef, key: Option<&ParticleKey>, count: i32) {
+    let Some(&key) = key else { return };
+    let Some(level) = host.level(crate::engine::DIMENSION) else { return };
+    let Some(pos) = entity.position(&*host) else { return };
+    let options = ParticleOptions::simple(key);
+    let _ = level.send_particles(host, &options, None, [pos[0], pos[1] + 0.8, pos[2]], [0.35, 0.35, 0.35], 0.02, count);
+}
+
+fn consume_hand_one(host: &mut dyn ServerHost, player: PlayerRef, hand: Hand) -> bool {
+    if player.game_mode(&*host) == Some(GameMode::Creative) {
+        return true;
+    }
+    let slot = match hand {
+        Hand::Main => match player.selected_slot(&*host) {
+            Some(s) => s as u32,
+            None => return false,
+        },
+        Hand::Off => 40,
+    };
+    let Some(mut stack) = player.with_inventory(&*host, |inv| inv.get(slot).and_then(|v| v.project())).flatten() else {
+        return false;
+    };
+    let count = stack.count();
+    if count <= 1 {
+        player.set_inventory_slot(host, slot, None).is_ok()
+    } else if stack.set_count(count - 1).is_ok() {
+        player.set_inventory_slot(host, slot, Some(stack)).is_ok()
+    } else {
+        false
+    }
+}
+
+fn tame_entity(
+    host: &mut dyn ServerHost,
+    animal: EntityRef,
+    kind: &str,
+    def: &AnimalDef,
+    owner: Owner,
+    master: Option<MasterRef>,
+    actor_player: Option<u128>,
+    now: u64,
+    set_vanilla_tame: bool,
+) {
+    let mut data = super::read(host, animal).unwrap_or_default();
+    let baby = host.living(animal).and_then(|l| l.baby(&*host)) == Some(true);
+    let max_food = def.body_size() * if baby { 0.6 } else { 1.0 };
+    core_tame::apply_tame(&mut data, owner, master, now, max_food);
+    let _ = super::write(host, animal, &data);
+    let _ = animal.add_tag(host, TAG_TAMED);
+    super::table::set_tamed(host, animal, Some(owner));
+    if let Some(mob) = host.mob(animal) {
+        let _ = mob.set_persistence_required(host);
+    }
+    if set_vanilla_tame && core_tame::needs_vanilla_tame_flag(kind) {
+        let mut nbt = Compound::new();
+        nbt.insert(JavaString::from("Tame"), Tag::Byte(1));
+        let _ = animal.merge_nbt(host, nbt);
+    }
+    super::revenge::clear(animal.id());
+    track(animal.id());
+    spawn_particles(host, animal, HEART.get(), 7);
+    if let Some(uuid) = animal.uuid(host) {
+        state::defer(Deferred::Animal(Note::Tamed { uuid, player: actor_player.unwrap_or(0) }));
+    }
+}
+
+fn owner_of_entity(host: &mut dyn ServerHost, id: u32) -> Option<Owner> {
+    if let Some(owner) = super::table::get(id).owner {
+        return Some(owner);
+    }
+    let entity = host.entity(id)?;
+    if let Some(owner) = super::read(host, entity).and_then(|d| d.owner) {
+        return Some(owner);
+    }
+    let living = host.living(entity)?;
+    if living.is_tamed(&*host) == Some(true) {
+        return living.owner(&*host).map(Owner::Player);
+    }
     None
 }
 
-/// T1.
-pub fn attempt(_w: &mut SunriseWorld<'_, '_>, _c: ColonistId, _animal: EntityRef, _item: &str) -> Result<bool, Reason> {
-    Err(Reason::Refused("interactions unsupported".into()))
+fn refusal_text(host: &dyn Host, entity: EntityRef, kind: &str, refusal: Refusal) -> Option<Text> {
+    match refusal {
+        Refusal::Untameable => Some(tr!("message.foundry_settlements.animal_tame_untameable", "This creature cannot be tamed.")),
+        Refusal::Cooldown => Some(trx!("message.foundry_settlements.animal_tame_cooldown", "%s is not ready to be tamed again yet.", animal_label(host, entity, kind))),
+        Refusal::NeedsDowned => Some(trx!("message.foundry_settlements.animal_tame_needs_downed", "%s can only be tamed while downed.", animal_label(host, entity, kind))),
+        Refusal::HostileLocked => Some(tr!("message.foundry_settlements.animal_tame_hostile_locked", "Hostile creatures cannot be tamed yet.")),
+        Refusal::Disabled | Refusal::AlreadyTamed | Refusal::Corpse => None,
+    }
 }
 
-/// T1.
-pub fn conversion(_host: &mut dyn ServerHost, _event: &mut LivingConversionPreEvent<'_>) -> Flow {
-    Flow::Continue
+fn is_fire_or_lava_block(id: &str) -> bool {
+    matches!(
+        id,
+        "minecraft:fire"
+            | "minecraft:soul_fire"
+            | "minecraft:lava"
+            | "minecraft:campfire"
+            | "minecraft:soul_campfire"
+            | "minecraft:magma_block"
+    )
 }
 
-/// T1.
-pub fn baby(_host: &mut dyn ServerHost, _event: &mut BabyEntitySpawnEvent<'_>) -> Flow {
-    Flow::Continue
-}
-
-/// T1.
-pub fn vanilla_tamed(_host: &mut dyn ServerHost, _event: &mut EntityTameEvent<'_>) {
-}
-
-/// T1.
-pub fn despawn(_host: &dyn Host, _event: &mut MobDespawnEvent<'_>) {
-}
-
-/// T1.
-pub fn force_tame(_host: &mut dyn ServerHost, _animal: EntityRef, _player: PlayerRef) -> bool {
+fn in_fire_or_lava(host: &dyn Host, level: LevelRef, entity: EntityRef) -> bool {
+    if entity.is_in_lava(host) == Some(true) {
+        return true;
+    }
+    let Some(bp) = entity.block_position(host) else { return false };
+    for dy in [0, 1] {
+        let p = [bp[0], bp[1] + dy, bp[2]];
+        if let Some(bs) = level.block_state(host, p) {
+            if bs.block().id(host).is_some_and(is_fire_or_lava_block) {
+                return true;
+            }
+        }
+    }
     false
 }
 
-/// T1.
-pub fn release(_host: &mut dyn ServerHost, _animal: EntityRef) -> bool {
-    false
+pub(super) fn apply_order(host: &mut dyn ServerHost, animal: EntityRef, data: &AnimalData) {
+    let Some(mob) = host.mob(animal) else { return };
+    match data.order {
+        Order::Stay => {
+            if let Some(bp) = entity_pos_i32_opt(&*host, animal) {
+                let _ = mob.restrict_to(host, bp, core_tame::STAY_RADIUS);
+            }
+        }
+        Order::Follow | Order::Free => {
+            let _ = mob.clear_restriction(host);
+        }
+    }
 }
 
-/// T1.
-pub fn note(_host: &mut dyn ServerHost, _state: &mut State, _note: &Note) {
+fn entity_pos_i32_opt(host: &dyn Host, entity: EntityRef) -> Option<Pos> {
+    entity
+        .block_position(host)
+        .or_else(|| entity.position(host).map(|p| [p[0].floor() as i32, p[1].floor() as i32, p[2].floor() as i32]))
+}
+
+pub fn register(r: &mut dyn Registrar) {
+    let _ = HEART.set(r.particle_key("minecraft:heart"));
+    let _ = SMOKE.set(r.particle_key("minecraft:smoke"));
+}
+
+pub fn joined(host: &mut dyn ServerHost, entity: EntityRef, kind: &str) {
+    let mut born_tag: Option<(String, Owner)> = None;
+    if let Some(tags) = entity.tags(&*host) {
+        for raw in tags.iter_utf16() {
+            let s = String::from_utf16_lossy(raw);
+            if let Some(owner) = core_tame::decode_born_tag(&s) {
+                born_tag = Some((s, owner));
+                break;
+            }
+        }
+    }
+    if let Some((tag, owner)) = born_tag {
+        let _ = entity.remove_tag(host, &tag);
+        let now = game_time(&*host);
+        let def = super::def(&*host, kind).unwrap_or_default();
+        let master = match owner {
+            Owner::Player(p) => Some(MasterRef::Player(p)),
+            Owner::Colony(_) => None,
+        };
+        tame_entity(host, entity, kind, &def, owner, master, None, now, true);
+        if let Some(uuid) = entity.uuid(host) {
+            state::defer(Deferred::Animal(Note::Born { child: uuid, parents: [0, 0] }));
+        }
+        return;
+    }
+
+    if host.living(entity).and_then(|l| l.baby(&*host)) == Some(true) {
+        if let Some(pos) = entity.position(&*host) {
+            let now = game_time(&*host);
+            let matched = {
+                let mut q = PENDING_BORN.lock().unwrap_or_else(|e| e.into_inner());
+                q.retain(|p| now <= p.expires);
+                let idx = q.iter().position(|p| {
+                    p.kind == kind && {
+                        let d2 = (p.pos[0] - pos[0]).powi(2) + (p.pos[1] - pos[1]).powi(2) + (p.pos[2] - pos[2]).powi(2);
+                        d2 <= 9.0
+                    }
+                });
+                idx.map(|i| q.remove(i))
+            };
+            if let Some(pending) = matched {
+                let def = super::def(&*host, kind).unwrap_or_default();
+                let master = match pending.owner {
+                    Owner::Player(p) => Some(MasterRef::Player(p)),
+                    Owner::Colony(_) => None,
+                };
+                tame_entity(host, entity, kind, &def, pending.owner, master, None, now, true);
+                if let Some(uuid) = entity.uuid(host) {
+                    state::defer(Deferred::Animal(Note::Born { child: uuid, parents: pending.parents }));
+                }
+                return;
+            }
+        }
+    }
+
+    let flags = live_flags(&*host, entity);
+    let data = super::read(host, entity);
+    let owner = data.as_ref().and_then(|d| d.owner).or(flags.owner);
+    if flags.tamed || owner.is_some() {
+        track(entity.id());
+        if let Some(o) = owner {
+            super::table::set_tamed(host, entity, Some(o));
+        }
+        if let Some(mob) = host.mob(entity) {
+            let _ = mob.set_persistence_required(host);
+        }
+        if let Some(d) = data {
+            if d.order == Order::Stay {
+                apply_order(host, entity, &d);
+            }
+        }
+    }
+}
+
+pub fn interact(host: &mut HostSide<'_>, event: &mut EntityInteractEvent<'_>) -> Option<InteractionResult> {
+    let HostSide::Server(host) = host else { return None };
+    let host: &mut dyn ServerHost = *host;
+    let entity_id = u32::try_from(event.entity).ok()?;
+    let entity = host.entity(entity_id)?;
+    let flags = live_flags(&*host, entity);
+
+    if let Some(stack) = event.stack {
+        if let Some(item_id) = stack.item().id(&*host) {
+            if core_tame::veto_mooshroom_shear(event.kind, item_id, flags) {
+                return Some(InteractionResult::Fail);
+            }
+        }
+    }
+
+    let snap = snapshot();
+    if !snap.settings.animals || !snap.settings.taming {
+        return None;
+    }
+    if flags.corpse || flags.tamed {
+        return None;
+    }
+    let player = host.players().acting_player()?;
+    let sneaking = player.entity().is_shift_key_down(&*host) == Some(true) || player.entity().is_crouching(&*host) == Some(true);
+    if !sneaking {
+        return None;
+    }
+    let stack = event.stack?;
+    if core_tame::forbidden_kind(event.kind) || has_forbidden_tags(&*host, entity) {
+        return None;
+    }
+    let def = super::def(&*host, event.kind)?;
+    if !is_food_key(&*host, &def, stack.item()) {
+        return None;
+    }
+
+    let mut data = super::read(host, entity).unwrap_or_default();
+    let now = game_time(&*host);
+    if let Some(refusal) = core_tame::attempt_refusal(&def, &data, flags.downed, &snap.settings, now) {
+        if let Some(msg) = refusal_text(&*host, entity, event.kind, refusal) {
+            let _ = player.tell(host, msg);
+        }
+        return Some(InteractionResult::Consume);
+    }
+
+    if !consume_hand_one(host, player, event.hand) {
+        return Some(InteractionResult::Fail);
+    }
+
+    let skill = snap.settings.player_tame_skill.max(0) as u32;
+    let p = core_tame::chance(skill, def.wildness());
+    let seed = now ^ u64::from(entity_id) ^ (player.uuid() as u64);
+    let roll = next_roll(seed);
+    if core_tame::roll_succeeds(p, roll) {
+        let pos = entity_pos_i32(&*host, entity);
+        let owner = core_tame::choose_owner(player.uuid(), pos, &snap.claims);
+        let master = match owner {
+            Owner::Player(p) => Some(MasterRef::Player(p)),
+            Owner::Colony(_) => None,
+        };
+        tame_entity(host, entity, event.kind, &def, owner, master, Some(player.uuid()), now, true);
+        let label = animal_label(&*host, entity, event.kind);
+        let _ = player.tell(host, trx!("message.foundry_settlements.animal_tamed", "You tamed %s.", label));
+    } else {
+        data.next_tame = now.saturating_add(core_tame::TAME_COOLDOWN);
+        let _ = super::write(host, entity, &data);
+        spawn_particles(host, entity, SMOKE.get(), 7);
+        let rev_p = core_tame::revenge_tame_chance(&def, &snap.settings);
+        let rev_roll = next_roll(seed.wrapping_add(1));
+        let label = animal_label(&*host, entity, event.kind);
+        if !flags.downed && core_tame::roll_succeeds(rev_p, rev_roll) {
+            super::revenge::trigger(host, entity, player.entity(), now);
+            let _ = player.tell(host, trx!("message.foundry_settlements.animal_revenge", "%s turns on you!", label));
+        } else {
+            let _ = player.tell(host, trx!("message.foundry_settlements.animal_tame_failed", "%s was not won over.", label));
+        }
+    }
+    Some(InteractionResult::SuccessServer)
+}
+
+pub fn attempt(w: &mut SunriseWorld<'_, '_>, c: ColonistId, animal: EntityRef, item: &str) -> Result<bool, Reason> {
+    let colonist_entity = *w.entities.get(&c).ok_or(Reason::Unloaded)?;
+    let colonist_uuid = *w.uuids.get(&c).ok_or(Reason::Unloaded)?;
+    let snap = snapshot();
+    let now = w.time;
+    let host = &mut **w.host.get_mut();
+
+    let kind = animal
+        .kind(&*host)
+        .and_then(|k| k.id(&*host))
+        .map(|n| n.as_str().to_owned())
+        .ok_or_else(|| Reason::Refused("unknown animal".into()))?;
+    if core_tame::forbidden_kind(&kind) || has_forbidden_tags(&*host, animal) {
+        return Err(Reason::Refused("not tameable".into()));
+    }
+    let def = super::def(&*host, &kind).ok_or_else(|| Reason::Refused("not tameable".into()))?;
+    if !is_food_id(&*host, &def, item) {
+        return Err(Reason::Refused("wrong food".into()));
+    }
+
+    let (colony_id, skill) = snap.colonists.get(&colonist_uuid).copied().unwrap_or_else(|| {
+        let pos = entity_pos_i32(&*host, colonist_entity);
+        let cid = snap.claims.iter().find(|(id, cl)| *id != 0 && cl.holds(pos)).map(|(id, _)| *id).unwrap_or(0);
+        (cid, 2)
+    });
+    if !core_tame::colonist_may(&def, skill) {
+        return Err(Reason::Refused("handling skill too low".into()));
+    }
+
+    let flags = live_flags(&*host, animal);
+    let mut data = super::read(host, animal).unwrap_or_default();
+    if !core_tame::may_attempt(&def, &data, flags.downed, &snap.settings, now) {
+        return Err(Reason::Refused("cannot tame now".into()));
+    }
+
+    let consumed = w
+        .cargo
+        .get_mut(&colonist_uuid)
+        .and_then(|cargo| cargo.take_one(&*host, item))
+        .is_some();
+    if !consumed {
+        return Err(Reason::WaitingFor(item.to_owned()));
+    }
+
+    let p = core_tame::chance(skill, def.wildness());
+    let seed = now ^ u64::from(animal.id()) ^ (colonist_uuid as u64);
+    let roll = next_roll(seed);
+    if core_tame::roll_succeeds(p, roll) {
+        let owner = Owner::Colony(colony_id);
+        tame_entity(host, animal, &kind, &def, owner, None, None, now, true);
+        Ok(true)
+    } else {
+        data.next_tame = now.saturating_add(core_tame::TAME_COOLDOWN);
+        let _ = super::write(host, animal, &data);
+        spawn_particles(host, animal, SMOKE.get(), 7);
+        let rev_p = core_tame::revenge_tame_chance(&def, &snap.settings);
+        let rev_roll = next_roll(seed.wrapping_add(1));
+        if !flags.downed && core_tame::roll_succeeds(rev_p, rev_roll) {
+            super::revenge::trigger(host, animal, colonist_entity, now);
+        }
+        Ok(false)
+    }
+}
+
+pub fn conversion(host: &mut dyn ServerHost, event: &mut LivingConversionPreEvent<'_>) -> Flow {
+    let mut flags = super::table::get(event.entity);
+    if !core_tame::veto_conversion(flags) {
+        if let Some(e) = host.entity(event.entity) {
+            flags = live_flags(&*host, e);
+        }
+    }
+    if core_tame::veto_conversion(flags) {
+        event.cancelled = true;
+        Flow::Cancel
+    } else {
+        Flow::Continue
+    }
+}
+
+pub fn baby(host: &mut dyn ServerHost, event: &mut BabyEntitySpawnEvent<'_>) -> Flow {
+    if !snapshot_settings().animals {
+        return Flow::Continue;
+    }
+    let p1 = owner_of_entity(host, event.parent);
+    let p2 = owner_of_entity(host, event.partner);
+    let Some(owner) = core_tame::offspring_owner(p1, p2) else {
+        return Flow::Continue;
+    };
+    let p1_uuid = host.entity(event.parent).and_then(|e| e.uuid(host)).unwrap_or(0);
+    let p2_uuid = host.entity(event.partner).and_then(|e| e.uuid(host)).unwrap_or(0);
+    let born_tag = core_tame::encode_born_tag(owner);
+    let mut tagged = false;
+    let mut fallback: Option<(String, [f64; 3])> = None;
+    if let Some(mut child) = event.child.get_mut() {
+        let ok1 = child.add_tag(TAG_TAMED).is_ok();
+        let ok2 = child.add_tag(&born_tag).is_ok();
+        tagged = ok1 && ok2;
+        if !tagged {
+            if let (Ok(k), Ok(pos)) = (child.kind(), child.position()) {
+                fallback = Some((k.to_string(), pos));
+            }
+        }
+    }
+    if !tagged {
+        if let Some((kind, pos)) = fallback {
+            let now = game_time(&*host);
+            let mut q = PENDING_BORN.lock().unwrap_or_else(|e| e.into_inner());
+            if q.len() >= 64 {
+                q.remove(0);
+            }
+            q.push(PendingBorn { kind, pos, owner, parents: [p1_uuid, p2_uuid], expires: now + 40 });
+        }
+    }
+    Flow::Continue
+}
+
+pub fn vanilla_tamed(host: &mut dyn ServerHost, event: &mut EntityTameEvent<'_>) {
+    if !snapshot_settings().animals {
+        return;
+    }
+    let Some(entity) = host.entity(event.entity) else { return };
+    if core_tame::forbidden_kind(event.kind) || has_forbidden_tags(&*host, entity) {
+        return;
+    }
+    let owner_uuid = event.owner.or_else(|| host.living(entity).and_then(|l| l.owner(&*host)));
+    let Some(owner_uuid) = owner_uuid else { return };
+    if super::read(host, entity).is_some_and(|d| d.owner.is_some()) {
+        return;
+    }
+    let now = game_time(&*host);
+    let def = super::def(&*host, event.kind).unwrap_or_default();
+    let owner = Owner::Player(owner_uuid);
+    tame_entity(host, entity, event.kind, &def, owner, Some(MasterRef::Player(owner_uuid)), Some(owner_uuid), now, false);
+}
+
+pub fn despawn(host: &dyn Host, event: &mut MobDespawnEvent<'_>) {
+    let entity = event.mob.entity();
+    let flags = live_flags(host, entity);
+    if core_tame::keep_from_despawn(flags) {
+        *event.result = Despawn::Deny;
+    }
+}
+
+pub fn force_tame(host: &mut dyn ServerHost, animal: EntityRef, player: PlayerRef) -> bool {
+    let Some(kind) = animal.kind(&*host).and_then(|k| k.id(&*host)).map(|n| n.as_str().to_owned()) else {
+        return false;
+    };
+    if core_tame::forbidden_kind(&kind) || has_forbidden_tags(&*host, animal) {
+        return false;
+    }
+    let flags = live_flags(&*host, animal);
+    if flags.corpse {
+        return false;
+    }
+    let claims = try_with_state(|s| s.camps.iter().map(|c| (c.colony_id, Claim::of(c))).collect::<Vec<_>>())
+        .unwrap_or_else(|| snapshot().claims);
+    let pos = entity_pos_i32(&*host, animal);
+    let owner = core_tame::choose_owner(player.uuid(), pos, &claims);
+    let master = match owner {
+        Owner::Player(p) => Some(MasterRef::Player(p)),
+        Owner::Colony(_) => None,
+    };
+    let now = game_time(&*host);
+    let def = super::def(&*host, &kind).unwrap_or_default();
+    tame_entity(host, animal, &kind, &def, owner, master, Some(player.uuid()), now, true);
+    true
+}
+
+pub fn release(host: &mut dyn ServerHost, animal: EntityRef) -> bool {
+    let flags = live_flags(&*host, animal);
+    let mut data = super::read(host, animal).unwrap_or_default();
+    let vanilla_tamed = host.living(animal).and_then(|l| l.is_tamed(&*host)) == Some(true);
+    if !flags.tamed && data.owner.is_none() && !vanilla_tamed {
+        return false;
+    }
+    let old_owner = data.owner;
+    core_tame::apply_release(&mut data);
+    let _ = super::write(host, animal, &data);
+    let _ = animal.remove_tag(host, TAG_TAMED);
+    super::table::set_tamed(host, animal, None);
+    let kind = animal.kind(&*host).and_then(|k| k.id(&*host)).map(|n| n.as_str().to_owned()).unwrap_or_default();
+    if let Some(mob) = host.mob(animal) {
+        let _ = mob.clear_restriction(host);
+        let sitting = mob.is_in_sitting_pose(&*host) == Some(true);
+        if sitting {
+            let _ = mob.set_in_sitting_pose(host, false);
+        }
+        if core_tame::needs_vanilla_tame_flag(&kind) || sitting {
+            let mut nbt = Compound::new();
+            if core_tame::needs_vanilla_tame_flag(&kind) {
+                nbt.insert(JavaString::from("Tame"), Tag::Byte(0));
+            }
+            if sitting {
+                nbt.insert(JavaString::from("Sitting"), Tag::Byte(0));
+            }
+            let _ = animal.merge_nbt(host, nbt);
+        }
+    }
+    untrack(animal.id());
+    if let Some(Owner::Colony(cid)) = old_owner {
+        if let Some(uuid) = animal.uuid(host) {
+            let _ = try_with_state(|s| {
+                if let Some(camp) = s.camps.iter_mut().find(|c| c.colony_id == cid) {
+                    let before = camp.herd.len();
+                    camp.herd.retain(|h| h.uuid != uuid);
+                    if camp.herd.len() != before {
+                        s.dirty = true;
+                    }
+                }
+            });
+        }
+    }
+    true
+}
+
+pub fn note(host: &mut dyn ServerHost, state: &mut State, note: &Note) {
+    let uuid = match *note {
+        Note::Tamed { uuid, .. } => uuid,
+        Note::Born { child, .. } => child,
+        _ => return,
+    };
+    let Some(level) = host.level(crate::engine::DIMENSION) else { return };
+    let Some(entity) = level.entity_by_uuid(&*host, EntityUuid(uuid)) else { return };
+    let Some(data) = super::read(host, entity) else { return };
+    let Some(Owner::Colony(cid)) = data.owner else { return };
+    let Some(camp) = state.camps.iter_mut().find(|c| c.colony_id == cid) else { return };
+    if camp.herd.iter().any(|h| h.uuid == uuid) {
+        return;
+    }
+    let kind = entity.kind(&*host).and_then(|k| k.id(&*host)).map(|n| n.as_str().to_owned()).unwrap_or_default();
+    let name = entity
+        .name(&*host)
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| crate::core::short(&kind).replace('_', " "));
+    let pos = entity_pos_i32(&*host, entity);
+    camp.herd.push(HerdAnimal { uuid, kind, name, pos, marks: Marks::default(), pen: None, data });
+    state.dirty = true;
+}
+
+pub(super) fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State, now: u64) {
+    let settings = Settings::of(&state.rules);
+    let claims: Vec<(u32, Claim)> = state.camps.iter().map(|c| (c.colony_id, Claim::of(c))).collect();
+    let mut colonists = HashMap::new();
+    for camp in &state.camps {
+        for c in &camp.colonists {
+            colonists.insert(c.uuid, (camp.colony_id, c.skill(Work::Ranch) * 2));
+        }
+    }
+    *SNAPSHOT.write().unwrap_or_else(|e| e.into_inner()) = Some(Snapshot { settings, claims, colonists });
+
+    if now % 40 == 0 {
+        PENDING_BORN.lock().unwrap_or_else(|e| e.into_inner()).retain(|p| now <= p.expires);
+    }
+
+    if !settings.animals {
+        return;
+    }
+
+    let check_undead = !settings.tamed_undead_burn && now % 2 == 0;
+    let check_orders = now % core_tame::REVENGE_STEP_TICKS == 0;
+    if !check_undead && !check_orders {
+        return;
+    }
+
+    let ids: Vec<u32> = TRACKED
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .map(|s| s.iter().copied().collect())
+        .unwrap_or_default();
+    if ids.is_empty() {
+        return;
+    }
+
+    let mut prune = Vec::new();
+    for id in ids {
+        let Some(entity) = host.entity(id) else {
+            prune.push(id);
+            continue;
+        };
+        if entity.is_alive(&*host) != Some(true) {
+            prune.push(id);
+            continue;
+        }
+        let flags = live_flags(&*host, entity);
+        if !flags.tamed {
+            prune.push(id);
+            continue;
+        }
+
+        if check_undead && entity.fire_ticks(&*host).unwrap_or(0) > 0 {
+            let undead = entity
+                .kind(&*host)
+                .and_then(|k| k.id(&*host))
+                .is_some_and(|k| host.entity_type_in_tag(k.as_str(), "minecraft:undead"));
+            if undead && !in_fire_or_lava(&*host, level, entity) {
+                let _ = entity.clear_fire(host);
+            }
+        }
+
+        if check_orders && !flags.downed && !flags.corpse {
+            let Some(mob) = host.mob(entity) else { continue };
+            if mob.ai_paused(&*host) == Some(true) {
+                continue;
+            }
+            let Some(data) = super::read(host, entity) else { continue };
+            if data.owner.is_none() {
+                prune.push(id);
+                continue;
+            }
+            match data.order {
+                Order::Follow => {
+                    let target_pos = match data.master {
+                        Some(MasterRef::Player(uuid)) => host
+                            .player(uuid)
+                            .filter(|p| p.level(&*host) == Some(level))
+                            .and_then(|p| p.entity().position(&*host)),
+                        Some(MasterRef::Colonist(cid)) => state
+                            .camps
+                            .iter()
+                            .flat_map(|c| c.colonists.iter())
+                            .find(|c| c.id.0 == cid)
+                            .and_then(|c| level.entity_by_uuid(&*host, EntityUuid(c.uuid)))
+                            .and_then(|e| e.position(&*host)),
+                        None => match data.owner {
+                            Some(Owner::Player(uuid)) => host
+                                .player(uuid)
+                                .filter(|p| p.level(&*host) == Some(level))
+                                .and_then(|p| p.entity().position(&*host)),
+                            _ => None,
+                        },
+                    };
+                    if let (Some(ap), Some(mp)) = (entity.position(&*host), target_pos) {
+                        let d2 = (ap[0] - mp[0]).powi(2) + (ap[1] - mp[1]).powi(2) + (ap[2] - mp[2]).powi(2);
+                        match core_tame::follow_step(d2) {
+                            FollowStep::Teleport => {
+                                let _ = mob.clear_restriction(host);
+                                let _ = entity.teleport_to(host, mp, None);
+                            }
+                            FollowStep::Walk => {
+                                let _ = mob.clear_restriction(host);
+                                let _ = mob.move_to(host, mp, 1.15);
+                            }
+                            FollowStep::Idle => {}
+                        }
+                    }
+                }
+                Order::Stay => {
+                    if mob.has_restriction(&*host) != Some(true) || mob.restrict_radius(&*host) != Some(core_tame::STAY_RADIUS) {
+                        if let Some(bp) = entity_pos_i32_opt(&*host, entity) {
+                            let _ = mob.restrict_to(host, bp, core_tame::STAY_RADIUS);
+                        }
+                    }
+                }
+                Order::Free => {}
+            }
+        }
+    }
+
+    if !prune.is_empty() {
+        if let Some(set) = TRACKED.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+            for id in prune {
+                set.remove(&id);
+            }
+        }
+    }
+}
+
+pub(super) fn reset() {
+    *SNAPSHOT.write().unwrap_or_else(|e| e.into_inner()) = None;
+    *TRACKED.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    PENDING_BORN.lock().unwrap_or_else(|e| e.into_inner()).clear();
 }
