@@ -2099,6 +2099,7 @@
   "message.foundry_settlements.animal_failed": "Das hat nicht geklappt.",
   "message.foundry_settlements.animal_bad_value": "Unbekannter Wert: %s",
   "message.foundry_settlements.animal_mob_rule": "Regel für %s: %s",
+  "message.foundry_settlements.animal_mob_refused": "%s kann nicht über Mob-Regeln geändert werden.",
   "screen.foundry_settlements.animals_open": "Öffnen",
   "screen.foundry_settlements.animals_forget": "Vergessen",
   "screen.foundry_settlements.animals_give": "Der Kolonie geben",
