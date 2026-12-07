@@ -61,6 +61,9 @@ struct Mock {
     peaceful: bool,
     /// RAIDS: the players online.
     online: Vec<u128>,
+    // KIDNAP (begin)
+    seed: u64,
+    // KIDNAP (end)
     /// RAIDS R2: the raid runtime's side of the world.
     raid: RaidMock,
     struck: Vec<(ColonistId, ColonistId, f32)>,
@@ -229,6 +232,11 @@ impl World for Mock {
     fn kidnap_drop(&mut self, captive: ColonistId) {
         self.raid.kidnapped_dropped.push(captive);
     }
+    // KIDNAP (begin)
+    fn world_seed(&self) -> u64 {
+        self.seed
+    }
+    // KIDNAP (end)
     fn guest_spawn(&mut self, name: &str, at: Vec3) -> Result<u128, Reason> {
         if !self.raid.on {
             return Err(Reason::Refused("not now".into()));
@@ -3572,3 +3580,6 @@ mod kidnap_tests;
 mod raid_fire_units_tests;
 // VILLAGES-V2: filled by V5.
 mod infected_tests;
+// KIDNAP (begin)
+mod captivity_tests;
+// KIDNAP (end)

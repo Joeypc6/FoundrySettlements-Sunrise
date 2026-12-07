@@ -42,11 +42,171 @@ pub const THOUGHT_DEFS: [&ThoughtDef; 4] = [&KIDNAPPED_COLONIST, &KIDNAPPED_FRIE
 
 const TAKEN_KEYS: [&str; 5] = ["kidnapped_colonist", "kidnapped_friend", "kidnapped_family", "kidnapped_lover", "my_rival_lost"];
 
+pub const FLAG_DEMAND_MADE: u8 = 1 << 0;
+pub const FLAG_RUMOUR_USED: u8 = 1 << 1;
+pub const FLAG_OUTPOST_RESCUE: u8 = 1 << 2;
+pub const FLAG_ESCAPED: u8 = 1 << 3;
+pub const FLAG_DEATH_NEWS_ROLLED: u8 = 1 << 4;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum DeathCause {
+    Wounds,
+    Executed,
+    Walked,
+    Outpost,
+    Raid,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum CaptiveState {
+    #[default]
+    Held,
+    Escorted { player: u128 },
+    Escaping { arrives: u32, safe: bool },
+    Turned { raids: u8 },
+    Betrayed { entity: u128 },
+    Dead { cause: DeathCause },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum NewsKind {
+    #[default]
+    Alive,
+    Unknown,
+    Dead,
+    Joined,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct News {
+    pub what: NewsKind,
+    pub hour: u32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Demand {
+    pub amount: u32,
+    pub until: u32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Rumour {
+    pub due: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Reveal {
+    pub pos: Pos,
+    pub until: u32,
+    pub named: bool,
+    pub guards: u8,
+    pub built: bool,
+    pub sleeper: bool,
+    pub spied: bool,
+}
+
+#[derive(Deserialize)]
+struct RawKidnappedRecord {
+    info: Kidnapped,
+    colonist: Colonist,
+    #[serde(default)]
+    look: u128,
+    #[serde(default)]
+    state: CaptiveState,
+    #[serde(default)]
+    state_hour: u32,
+    #[serde(default)]
+    hours: u32,
+    #[serde(default)]
+    rem: u16,
+    #[serde(default)]
+    done: u32,
+    #[serde(default)]
+    seen_at: Option<u64>,
+    #[serde(default)]
+    news: News,
+    #[serde(default)]
+    demand: Option<Demand>,
+    #[serde(default)]
+    rumour: Option<Rumour>,
+    #[serde(default)]
+    reveal: Option<Reveal>,
+    #[serde(default)]
+    flags: u8,
+}
+
 /// A colonist carried off (saved on the camp): the captors' demand and the colonist's own record.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(from = "RawKidnappedRecord")]
 pub struct KidnappedRecord {
     pub info: Kidnapped,
     pub colonist: Colonist,
+    pub look: u128,
+    pub state: CaptiveState,
+    pub state_hour: u32,
+    pub hours: u32,
+    pub rem: u16,
+    pub done: u32,
+    pub seen_at: u64,
+    pub news: News,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub demand: Option<Demand>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rumour: Option<Rumour>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reveal: Option<Reveal>,
+    pub flags: u8,
+}
+
+// Migrates R6 saves on load so `look`, `seen_at`, and any already-made demand start valid.
+impl From<RawKidnappedRecord> for KidnappedRecord {
+    fn from(raw: RawKidnappedRecord) -> Self {
+        let look = if raw.look != 0 { raw.look } else { raw.colonist.look_id() };
+        let seen_at = raw.seen_at.unwrap_or(raw.info.since);
+        let mut flags = raw.flags;
+        let mut demand = raw.demand;
+        if raw.info.demanded && demand.is_none() && (flags & FLAG_DEMAND_MADE) == 0 {
+            demand = Some(Demand { amount: raw.info.ransom, until: raw.hours.saturating_add(24) });
+            flags |= FLAG_DEMAND_MADE;
+        }
+        KidnappedRecord {
+            info: raw.info,
+            colonist: raw.colonist,
+            look,
+            state: raw.state,
+            state_hour: raw.state_hour,
+            hours: raw.hours,
+            rem: raw.rem,
+            done: raw.done,
+            seen_at,
+            news: raw.news,
+            demand,
+            rumour: raw.rumour,
+            reveal: raw.reveal,
+            flags,
+        }
+    }
+}
+
+impl KidnappedRecord {
+    pub fn new(info: Kidnapped, colonist: Colonist, look: u128, now: u64) -> KidnappedRecord {
+        KidnappedRecord {
+            info,
+            colonist,
+            look,
+            state: CaptiveState::Held,
+            state_hour: 0,
+            hours: 0,
+            rem: 0,
+            done: 0,
+            seen_at: now,
+            news: News { what: NewsKind::Alive, hour: 0 },
+            demand: None,
+            rumour: None,
+            reveal: None,
+            flags: 0,
+        }
+    }
 }
 
 /// An active carry in progress during a raid (runtime only).
@@ -114,7 +274,7 @@ fn dist(a: Vec3, b: Vec3) -> f64 {
     ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt()
 }
 
-fn faction_title(camp: &Camp, faction: u8) -> Line {
+pub(crate) fn faction_title(camp: &Camp, faction: u8) -> Line {
     if let Some(f) = camp.factions.get(faction) {
         if !f.name.is_empty() {
             return Line::lit(f.name.clone());
@@ -165,7 +325,12 @@ pub fn refresh_thoughts(camp: &mut Camp, now: u64) {
     if camp.kidnapped.is_empty() {
         return;
     }
-    let open: Vec<(u32, u64)> = camp.kidnapped.iter().map(|r| (r.info.record_id, r.info.since)).collect();
+    let open: Vec<(u32, u64)> = camp
+        .kidnapped
+        .iter()
+        .filter(|r| !matches!(r.news.what, NewsKind::Dead | NewsKind::Joined))
+        .map(|r| (r.info.record_id, r.info.since))
+        .collect();
     for c in &mut camp.colonists {
         if c.prisoner.is_some() {
             continue;
@@ -227,10 +392,12 @@ pub fn free_all(camp: &mut Camp, w: &mut dyn World) {
     }
 }
 
-fn drop_belongings(camp: &mut Camp, w: &mut dyn World, id: ColonistId, at: Pos) {
-    let worn: Vec<Slot> = w.equipment(id).into_keys().collect();
-    for slot in worn {
-        let _ = w.equip(id, slot, None);
+pub(crate) fn drop_belongings(camp: &mut Camp, w: &mut dyn World, id: ColonistId, at: Pos) {
+    let worn: Vec<(Slot, String)> = w.equipment(id).into_iter().collect();
+    for (slot, item) in worn {
+        if w.equip(id, slot, None).is_err() {
+            w.stock_spill(at, &item, 1);
+        }
     }
     for (item, n) in w.cargo(id) {
         if n > 0 {
@@ -255,6 +422,7 @@ fn take_captive(camp: &mut Camp, w: &mut dyn World, carry: Carry, now: u64) {
         .unwrap_or_else(|| FactionKind::Barbarians.slot());
     drop_belongings(camp, w, carry.captive, carry.pickup);
     let mut saved = camp.colonists[i].clone();
+    let look = saved.look_id();
     let name = saved.name.clone();
     let level = saved.level();
     slim(&mut saved);
@@ -267,7 +435,7 @@ fn take_captive(camp: &mut Camp, w: &mut dyn World, carry: Carry, now: u64) {
         ransom: downed_fate::ransom_cost(level),
         demanded: false,
     };
-    camp.kidnapped.push(KidnappedRecord { info, colonist: saved });
+    camp.kidnapped.push(KidnappedRecord::new(info, saved, look, now));
     w.kidnap_drop(carry.captive);
     w.dismiss(carry.captive);
     camp.colonist_taken_at(carry.captive, now);
@@ -320,6 +488,11 @@ fn seek_and_pickup(camp: &mut Camp, w: &mut dyn World) {
     if !camp.rt.raid_settings.kidnapping {
         return;
     }
+    let max_records = camp.rt.rules.captive_max_records.max(1) as usize;
+    if camp.kidnapped.len() + camp.rt.kidnap.carrying.len() >= max_records {
+        return;
+    }
+    let now = w.time();
     let Some(raid) = camp.raids.active.as_ref().filter(|r| r.phase == Phase::Raiding) else { return };
     let defenders: Vec<(ColonistId, Vec3)> = camp
         .colonists
@@ -332,6 +505,7 @@ fn seek_and_pickup(camp: &mut Camp, w: &mut dyn World) {
         .iter()
         .filter(|c| {
             c.prisoner.is_none()
+                && !c.is_child(now)
                 && camp.colonist_downed(c.id)
                 && !is_captive(camp, c.id)
                 && !camp.rt.carrying.iter().any(|(p, _)| *p == c.id)
@@ -351,7 +525,7 @@ fn seek_and_pickup(camp: &mut Camp, w: &mut dyn World) {
         .flat_map(|p| p.members.iter().map(move |m| (m.uuid, p.spawn, m.kind.clone())))
         .collect();
     for (uuid, exit, by_kind) in candidates {
-        if targets.is_empty() {
+        if targets.is_empty() || camp.kidnapped.len() + camp.rt.kidnap.carrying.len() >= max_records {
             break;
         }
         if camp.raid_ai.fates.is_down(uuid) || is_carrying(camp, uuid) || camp.raid_ai.fates.carrying.iter().any(|c| c.0 == uuid) {
@@ -443,13 +617,15 @@ pub fn pay_ransom(camp: &mut Camp, w: &mut dyn World, name: &str) -> Result<Line
         }
         left -= w.stock_take(p, EMERALD, left).min(left);
     }
-    let mut restored = camp.kidnapped.remove(idx).colonist;
+    let rec = camp.kidnapped.remove(idx);
+    let mut restored = rec.colonist;
     restored.uuid = uuid;
+    restored.look_uuid = Some(rec.look);
     let cid = restored.id;
     camp.next_id = camp.next_id.max(cid.0 + 1);
     camp.colonists.push(restored);
     camp.rt.downed_seen = false;
-    on_home(camp, cid, now);
+    super::captive_thoughts::on_home(camp, cid, now, false);
     let msg = line!("message.foundry_settlements.ransom_paid", "%s was ransomed for %s emeralds and returned home.", captive_name, cost);
     camp.rt.jail.notes.push(msg.clone());
     Ok(msg)

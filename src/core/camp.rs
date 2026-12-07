@@ -399,6 +399,14 @@ pub struct Colonist {
     // VILLAGES-V2: tick of last zombie bite (set/cleared in Camp::attacked by V5).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bitten: Option<u64>,
+    // KIDNAP (begin)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub look_uuid: Option<u128>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sleeper: Option<super::rumour::Sleeper>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub child_until: Option<u64>,
+    // KIDNAP (end)
 }
 
 /// The placeholder generator of a colonist saved before BP1: [`Camp::body_pass`] seeds it from the UUID.
@@ -409,6 +417,14 @@ fn default_body_rng() -> super::body::Rng {
 }
 
 impl Colonist {
+    pub fn look_id(&self) -> u128 {
+        self.look_uuid.unwrap_or(self.uuid)
+    }
+
+    pub fn is_child(&self, now: u64) -> bool {
+        self.child_until.is_some_and(|u| now < u)
+    }
+
     /// Skill level (1-10) in a work type.
     /// Whether it stands guard (hired as one or given guard work): it keeps a weapon.
     pub fn guards(&self) -> bool {
@@ -724,6 +740,10 @@ pub struct Runtime {
     pub evolution: f64,
     /// RAIDS R6: active kidnapping carries and demand-expiry notes.
     pub kidnap: super::kidnap::KidnapRt,
+    // KIDNAP (begin)
+    pub rules: super::rules::Rules,
+    pub captivity: super::captivity::CaptiveRt,
+    // KIDNAP (end)
     // REPAIR-RP1
     /// The repair rules, the watch on attached blocks and what the cap dropped.
     pub damage: super::damage::DamageRt,
@@ -885,6 +905,18 @@ pub struct Camp {
     /// RAIDS R6: colonists carried off, waiting for ransom or rescue.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub kidnapped: Vec<super::kidnap::KidnappedRecord>,
+    // KIDNAP (begin)
+    #[serde(default)]
+    pub captive_clock: u64,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub past: Vec<super::captivity::Past>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub kin: Vec<super::kinship::Tie>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ruins: Vec<super::prison_camp::Ruins>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub quests: Vec<super::captive_quests::CaptiveQuest>,
+    // KIDNAP (end)
     /// FIRE-F1: the fires burning on this camp's ground.
     #[serde(default, skip_serializing_if = "super::fire::FireBook::is_empty")]
     pub fires: super::fire::FireBook,
@@ -994,6 +1026,13 @@ impl Camp {
             raids: Default::default(),
             raid_ai: Default::default(),
             kidnapped: Vec::new(),
+            // KIDNAP (begin)
+            captive_clock: 0,
+            past: Vec::new(),
+            kin: Vec::new(),
+            ruins: Vec::new(),
+            quests: Vec::new(),
+            // KIDNAP (end)
             fires: Default::default(),
             // REPAIR-RP1
             damage: Default::default(),
@@ -1141,6 +1180,11 @@ impl Camp {
             hand: None,
             burning: None,
             bitten: None,
+            // KIDNAP (begin)
+            look_uuid: None,
+            sleeper: None,
+            child_until: None,
+            // KIDNAP (end)
         });
         id
     }
@@ -1588,6 +1632,9 @@ impl Camp {
             self.rt.last_social = Some(now);
             self.exposure_pass(w, now);
             self.observe_corpses(w, now);
+            // KIDNAP (begin)
+            super::captivity::social_pass(self, w, now);
+            // KIDNAP (end)
             self.social(w, now);
             self.body_speeds(w);
         }
@@ -1778,7 +1825,7 @@ impl Camp {
         self.rt.crawl.remove(&id);
         self.remove(id);
         if !was_prisoner {
-            super::kidnap::on_taken(self, id, now);
+            super::captive_thoughts::on_taken(self, id, now);
         }
         self.rt.last_pos.remove(&id);
     }
@@ -3409,7 +3456,7 @@ impl Camp {
         self.note_positions(w);
         self.guilt.retain(|g| g.1 > now);
         let guilt: i32 = self.guilt.iter().map(|g| g.0).sum();
-        super::kidnap::refresh_thoughts(self, now);
+        super::captive_thoughts::refresh_held(self, now);
         let none = Bonds::default();
         for c in self.colonists.iter_mut() {
             c.thoughts.prune(now);
