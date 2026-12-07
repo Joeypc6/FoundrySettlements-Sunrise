@@ -13,8 +13,8 @@ import urllib.parse
 import urllib.request
 
 BOT_ACTOR = "github-actions[bot]"
-CLAIM_LABEL = "claimed"
-HELP_WANTED_LABEL = "help wanted"
+CLAIM_LABEL = "active"
+HELP_WANTED_LABEL = "help needed"
 BLOCKED_LABELS = frozenset({"tracker", "proposal", "not claimable"})
 PRIVILEGED_ASSOCIATIONS = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})
 CLAIM_LIMIT = 10
