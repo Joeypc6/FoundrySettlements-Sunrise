@@ -51,9 +51,16 @@ fn mob_of(cmd: &CommandInvocation) -> Result<String, Box<Text>> {
     }
 }
 
-/// Shows the world's override for a mob, after `change`.
+/// Shows the resolved rule for a mob, after `change`.
 fn mob_rule(host: &mut dyn ServerHost, mob: String, change: impl FnOnce(&mut MobRule) -> bool) -> Answer {
-    let rule = with_state(|state| {
+    if crate::core::animals::mobrules::is_refused(&mob) {
+        return Err(Box::new(trx!(
+            "message.foundry_settlements.animal_mob_refused",
+            "%s cannot be changed with mob rules.",
+            lit(mob)
+        )));
+    }
+    let saved = with_state(|state| {
         let mut rule = state.rules.mobs.get(&mob).cloned().unwrap_or_default();
         if change(&mut rule) {
             state.dirty = true;
@@ -62,10 +69,12 @@ fn mob_rule(host: &mut dyn ServerHost, mob: String, change: impl FnOnce(&mut Mob
             } else {
                 state.rules.mobs.insert(mob.clone(), rule.clone());
             }
+            super::mobrules::publish(&state.rules.mobs);
         }
-        rule
+        state.rules.mobs.get(&mob).cloned()
     });
-    let shown = ::serde_json::to_string(&rule).unwrap_or_default();
+    let data = super::mob_rule(&*host, &mob);
+    let shown = crate::core::animals::mobrules::resolve(data.as_ref(), saved.as_ref()).format();
     say(host, trx!("message.foundry_settlements.animal_mob_rule", "%s: %s", lit(mob), lit(shown)));
     Ok(1)
 }

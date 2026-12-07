@@ -474,6 +474,7 @@ impl World for SunriseWorld<'_, '_> {
         let Some(state) = state else { return false };
         let host = &mut **self.host.get_mut();
         super::rooms::changed(pos);
+        intend_state(&*host, pos, state);
         matches!(level.set_block(host, pos, state, BlockUpdateFlags::CLIENTS | BlockUpdateFlags::KNOWN_SHAPE), Ok(true))
     }
     // ---- end REPAIR-RP2
@@ -723,6 +724,9 @@ impl World for SunriseWorld<'_, '_> {
                         // hinge), as MineColonies' builders place it.
                         let level = self.level;
                         let host = &mut **self.host.get_mut();
+                        if let Some(state) = level.block_state(&*host, pos).and_then(|s| with_props(&*host, s, props)) {
+                            intend_state(&*host, pos, state);
+                        }
                         for (k, v) in props {
                             if let Err(e) = level.set_block_property(host, pos, k, v, BlockUpdateFlags::NEIGHBORS | BlockUpdateFlags::CLIENTS) {
                                 log::debug!("foundry: {item} at {pos:?}: {k}={v} refused: {e:?}");
@@ -804,6 +808,7 @@ impl World for SunriseWorld<'_, '_> {
             state
         };
         // `setPlacedBy` puts up a door's upper half, a bed's head and a tall plant's top.
+        intend_state(&*host, pos, state);
         match hands.place_block(host, level, pos, state, BlockFace::Up, true) {
             Ok(()) => {
                 super::rooms::changed(pos);
@@ -2205,6 +2210,20 @@ impl World for SunriseWorld<'_, '_> {
             let _ = level.spawn_item(host, f64::from(at[0]) + 0.5, f64::from(at[1]) + 1.2, f64::from(at[2]) + 0.5, stack, 10);
             left -= k;
         }
+    }
+}
+
+fn with_props(host: &dyn Host, state: BlockState, props: &[(String, String)]) -> Option<BlockState> {
+    let meta = host.block_states().metadata()?;
+    Some(props.iter().fold(state, |s, (k, v)| meta.with(s, k, v).unwrap_or(s)))
+}
+
+/// Tells the damage hooks which state Foundry is about to write at `pos`, so its follow-up change is no damage.
+fn intend_state(host: &dyn Host, pos: Pos, state: BlockState) {
+    let (Some(meta), Some(id)) = (host.block_states().metadata(), state.block().id(host)) else { return };
+    let mut props = Vec::new();
+    if state.visit_properties(&*meta, &mut |k, v| props.push((k.to_owned(), v.to_owned()))).is_ok() {
+        super::damage::intend(pos, id.to_owned(), props);
     }
 }
 
