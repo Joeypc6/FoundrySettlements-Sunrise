@@ -2177,5 +2177,8 @@
   "guide.foundry_settlements.filth.1": "Schmutzige Räume senken Schönheit und Stimmung, erhöhen das Risiko für Lebensmittelvergiftungen und Wundinfektionen, und Schutt bremst beim Gehen.",
   "guide.foundry_settlements.filth.2": "Siedler mit der Priorität Reinigen säubern zuerst Krankenstationen, Küchen, Speisesäle und Schlafzimmer, danach weitere Räume und Höfe.",
   "guide.foundry_settlements.filth.3": "Schmutz im Freien verwittert langsam und Regen wäscht Blut, Erde und Erbrochenes fort, während Schmutz in Räumen bleibt, bis er entfernt wird.",
-  "block.foundry_settlements.sterile_tile": "Sterile Fliese"
+  "block.foundry_settlements.sterile_tile": "Sterile Fliese",
+  "message.foundry_settlements.hall_inhabited": "Hier lebt %s.",
+  "message.foundry_settlements.sites_known_none": "Noch keine Fraktionsorte bekannt.",
+  "message.foundry_settlements.sites_known_row": "%s (%s) bei %s ~ %s (%s Blöcke, %s)"
 }

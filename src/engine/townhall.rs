@@ -302,6 +302,12 @@ pub fn break_block(host: &mut dyn ServerHost, event: &mut BreakBlockEvent<'_>) -
         super::huts::broken(host, uuid, event.pos);
     }
     if is_hall(event.state) {
+        // FACTIONS-EVO S2
+        if owner_name(event.pos).is_empty() {
+            if let Some(level) = host.player(uuid).and_then(|p| p.level(&*host)) {
+                super::discovery::resolve_hall(&*host, level, event.pos);
+            }
+        }
         hall_broken(host, uuid, event.pos);
     }
     Flow::Continue
@@ -375,6 +381,8 @@ pub(crate) fn found(host: &mut dyn ServerHost, uuid: u128, level: LevelRef, pos:
     };
     match founded {
         Ok((name, true)) => {
+            // FACTIONS-EVO S2
+            super::discovery::mark_claimed(&*host, pos);
             let at = [pos[0] as f64 + 0.5, pos[1] as f64, pos[2] as f64 + 1.5];
             let mut arrived = Vec::new();
             for _ in 0..FIRST_COLONISTS {
@@ -440,6 +448,11 @@ impl BlockPart for TownHallPart {
                         return Some(InteractionResult::Consume);
                     }
                     if let Some(level) = level {
+                        // FACTIONS-EVO S2
+                        if let Some(holder) = super::discovery::hall_inhabited_owner(&*host, level, pos) {
+                            let _ = p.tell(host, tr!("message.foundry_settlements.hall_inhabited", "%s lives here.", holder));
+                            return Some(InteractionResult::Consume);
+                        }
                         found(host, player, level, pos);
                     }
                     return Some(InteractionResult::SuccessServer);

@@ -2177,5 +2177,8 @@
   "guide.foundry_settlements.filth.1": "Dirty rooms lower beauty and mood, raise kitchen food-poisoning and wound-infection risks, and rubble slows walking.",
   "guide.foundry_settlements.filth.2": "Colonists with the Clean priority sweep hospitals, kitchens, dining halls and bedrooms first, then other rooms and yards.",
   "guide.foundry_settlements.filth.3": "Outdoor filth slowly weathers away and rain washes blood, dirt and vomit, while indoor filth stays until cleaned.",
-  "block.foundry_settlements.sterile_tile": "Sterile Tile"
+  "block.foundry_settlements.sterile_tile": "Sterile Tile",
+  "message.foundry_settlements.hall_inhabited": "%s lives here.",
+  "message.foundry_settlements.sites_known_none": "No faction sites known yet.",
+  "message.foundry_settlements.sites_known_row": "%s (%s) at %s ~ %s (%s blocks, %s)"
 }
