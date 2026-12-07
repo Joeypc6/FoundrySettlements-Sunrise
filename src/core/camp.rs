@@ -911,9 +911,41 @@ pub struct Camp {
     // VILLAGES-V2: infected colonists turning, roaming as zombies, or cured awaiting hire.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub infected: Vec<super::infected::Infected>,
+    // FACTIONS-EVO S2
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub known: Vec<Known>,
     #[serde(skip)]
     pub rt: Runtime,
 }
+
+// FACTIONS-EVO S2 (begin)
+pub const MAX_KNOWN: usize = 64;
+pub use super::sites::SiteState as KnownState;
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Known {
+    pub key: super::sites::SiteKey,
+    pub pos: [i32; 2],
+    pub faction: u8,
+    pub name: String,
+    pub state: KnownState,
+    pub seen_day: u64,
+}
+
+impl Default for Known {
+    fn default() -> Self {
+        Known {
+            key: super::sites::SiteKey::Seed { set: 0, cx: 0, cz: 0 },
+            pos: [0, 0],
+            faction: 0,
+            name: String::new(),
+            state: KnownState::Inhabited,
+            seen_day: 0,
+        }
+    }
+}
+// FACTIONS-EVO S2 (end)
 
 /// A traveller: a skilled stranger who stays a while and joins for the gift it asks.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -1003,6 +1035,8 @@ impl Camp {
             pens: BTreeMap::new(),
             troughs: Default::default(),
             infected: Vec::new(),
+            // FACTIONS-EVO S2
+            known: Vec::new(),
             rt: Runtime::default(),
         }
     }
@@ -1033,6 +1067,39 @@ impl Camp {
     pub fn can(&self, player: u128, action: super::permissions::Action) -> bool {
         self.permissions.can(player, self.owner, action)
     }
+
+    // FACTIONS-EVO S2 (begin)
+    pub fn is_manager(&self, player: u128) -> bool {
+        matches!(self.permissions.rank_of(player, self.owner), super::permissions::Rank::Owner | super::permissions::Rank::Officer)
+    }
+
+    pub fn remember_site(&mut self, entry: Known) -> bool {
+        if let Some(existing) = self.known.iter_mut().find(|k| k.key == entry.key) {
+            if *existing == entry {
+                return false;
+            }
+            *existing = entry;
+            return true;
+        }
+        self.known.push(entry);
+        let origin = self.hall.unwrap_or(self.center);
+        while self.known.len() > MAX_KNOWN {
+            let drop_at = self
+                .known
+                .iter()
+                .enumerate()
+                .max_by_key(|(_, k)| {
+                    let dx = i64::from(k.pos[0]) - i64::from(origin[0]);
+                    let dz = i64::from(k.pos[1]) - i64::from(origin[2]);
+                    (dx * dx + dz * dz, std::cmp::Reverse(k.seen_day))
+                })
+                .map(|(i, _)| i)
+                .unwrap_or(0);
+            self.known.remove(drop_at);
+        }
+        true
+    }
+    // FACTIONS-EVO S2 (end)
 
     /// Moves the legacy `members` into Officers (H2); a no-op on a current save.
     pub fn migrate_permissions(&mut self) {

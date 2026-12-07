@@ -17,6 +17,8 @@ pub mod damage;
 // FACTIONS-EVO WS
 pub mod evolution;
 pub mod regions;
+// FACTIONS-EVO S2
+pub mod discovery;
 // FILTH-FL1
 pub mod filth;
 pub mod fire;
@@ -450,6 +452,8 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
     village_extras::tick(host);
     citizens::sync(host, level, time);
     map::sync(host, level, time);
+    // FACTIONS-EVO S2
+    discovery::tick(host, level, time);
     raider_render::sync(host, level, time);
     preview::sync(host, level, time);
     // FILTH-FL3

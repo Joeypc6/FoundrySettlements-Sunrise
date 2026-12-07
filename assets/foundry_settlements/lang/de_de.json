@@ -2214,5 +2214,8 @@
   "ui.foundry_settlements.dir_s": "S",
   "ui.foundry_settlements.dir_sw": "SW",
   "ui.foundry_settlements.dir_w": "W",
-  "ui.foundry_settlements.dir_nw": "NW"
+  "ui.foundry_settlements.dir_nw": "NW",
+  "message.foundry_settlements.hall_inhabited": "Hier lebt %s.",
+  "message.foundry_settlements.sites_known_none": "Noch keine Fraktionsorte bekannt.",
+  "message.foundry_settlements.sites_known_row": "%s (%s) bei %s ~ %s (%s Blöcke, %s)"
 }

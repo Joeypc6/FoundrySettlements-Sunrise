@@ -73,6 +73,18 @@ pub enum SiteState {
     Claimed,
 }
 
+impl SiteState {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            SiteState::Planned => "planned",
+            SiteState::Inhabited => "inhabited",
+            SiteState::Abandoned => "abandoned",
+            SiteState::Ruined => "ruined",
+            SiteState::Claimed => "claimed",
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Site {
@@ -379,6 +391,10 @@ impl Site {
 impl RegionState {
     pub fn new() -> RegionState {
         RegionState { version: REGION_VERSION, expanded_to: 0, sites: Vec::new(), empty_cells: Vec::new() }
+    }
+
+    pub fn has_key(&self, key: SiteKey) -> bool {
+        self.sites.iter().any(|s| s.key == key) || self.empty_cells.contains(&key)
     }
 
     pub fn encode(&self) -> String {

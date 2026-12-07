@@ -380,6 +380,8 @@ impl Hooks for Mod {
     fn level_save(&self, host: &mut dyn ServerHost, event: &mut LevelSaveEvent<'_>) {
         if event.dimension == engine::DIMENSION {
             engine::state::try_with_state(|state| engine::regions::save(&*host, state));
+            // FACTIONS-EVO S2
+            engine::discovery::save_all(&*host);
         }
     }
     // FACTIONS-EVO WS (end)
@@ -512,6 +514,8 @@ impl Hooks for Mod {
         engine::damage::reset();
         engine::townhall::refresh(&[]);
         engine::map::reset();
+        // FACTIONS-EVO S2
+        engine::discovery::reset(&*_host);
         engine::animals::reset();
         // VILLAGES-V1 / V2
         engine::villages::reset();
