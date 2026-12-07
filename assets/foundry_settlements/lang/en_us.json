@@ -2166,5 +2166,10 @@
   "message.foundry_settlements.raid_ended": "The raid has been ended.",
   "message.foundry_settlements.rally_denied": "You do not have permission to rally the guards.",
   "message.foundry_settlements.rally_none": "No guards answered the rally.",
-  "message.foundry_settlements.rally_called": "Rallied %s guards to your position."
+  "message.foundry_settlements.rally_called": "Rallied %s guards to your position.",
+  "guide.foundry_settlements.filth": "Filth and cleaning",
+  "guide.foundry_settlements.filth.0": "Dirt, sand, blood, vomit, ash, rubble and other messes build up on colony floors up to five layers thick.",
+  "guide.foundry_settlements.filth.1": "Dirty rooms lower beauty and mood, raise kitchen food-poisoning and wound-infection risks, and rubble slows walking.",
+  "guide.foundry_settlements.filth.2": "Colonists with the Clean priority sweep hospitals, kitchens, dining halls and bedrooms first, then other rooms and yards.",
+  "guide.foundry_settlements.filth.3": "Outdoor filth slowly weathers away and rain washes blood, dirt and vomit, while indoor filth stays until cleaned."
 }

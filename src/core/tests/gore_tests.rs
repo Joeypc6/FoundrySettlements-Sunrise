@@ -70,14 +70,25 @@ fn visual_part_list_per_mode() {
 }
 
 #[test]
-fn decal_sprite_swaps_only_blood() {
-    assert_eq!(decal_sprite(GoreMode::On, "foundry_settlements:blood"), Some("blood"));
-    assert_eq!(decal_sprite(GoreMode::Off, "foundry_settlements:blood"), Some("blood_clean"));
-    for id in ["vomit", "filth"] {
-        assert_eq!(decal_sprite(GoreMode::On, id), decal_sprite(GoreMode::Off, id));
-        assert_eq!(decal_sprite(GoreMode::On, id), Some(id));
+fn decal_tint_changes_only_blood_insect_blood_and_bile() {
+    use crate::core::filth::Kind as F;
+    for kind in [F::Blood, F::InsectBlood, F::Bile] {
+        let on = decal_tint(GoreMode::On, kind);
+        let off = decal_tint(GoreMode::Off, kind);
+        assert_eq!(off, GORE_OFF_TINT, "{kind:?} OFF must be neutral grey");
+        assert_ne!(on, off, "{kind:?} must differ between ON and OFF");
+        assert_ne!(on, NO_TINT, "{kind:?} ON must be tinted");
     }
-    assert_eq!(decal_sprite(GoreMode::On, "minecraft:stone"), None);
+    let blood_on = decal_tint(GoreMode::On, F::Blood);
+    let (r, g, b) = ((blood_on >> 16) & 0xFF, (blood_on >> 8) & 0xFF, blood_on & 0xFF);
+    assert!(r > g * 2 && r > b * 2, "blood ON must be red-dominant: {blood_on:#010x}");
+    for kind in F::ALL {
+        if matches!(kind, F::Blood | F::InsectBlood | F::Bile) {
+            continue;
+        }
+        assert_eq!(decal_tint(GoreMode::On, kind), NO_TINT, "{kind:?} ON");
+        assert_eq!(decal_tint(GoreMode::Off, kind), NO_TINT, "{kind:?} OFF");
+    }
 }
 
 #[test]
@@ -115,6 +126,7 @@ fn gameplay_unchanged_by_mode() {
         ("mind.rs", include_str!("../mind.rs")),
         ("thoughts.rs", include_str!("../thoughts.rs")),
         ("rooms.rs", include_str!("../rooms.rs")),
+        ("filth.rs", include_str!("../filth.rs")),
     ];
     for (name, src) in rules {
         assert!(!src.contains("GoreMode"), "{name} must not know the gore mode");
@@ -222,19 +234,33 @@ fn every_placed_part_blockstate_selects_by_the_players_gore_option() {
 
 #[test]
 fn the_blood_decal_selects_and_vomit_and_filth_do_not() {
+    use crate::core::filth::Kind as F;
     let (on, off) = select(&json("blockstates/blood.json")["variants"][""], "blood");
-    for (apply, mode) in [(on, GoreMode::On), (off, GoreMode::Off)] {
-        let sprite = decal_sprite(mode, "blood").expect("blood is a decal");
+    for (apply, sprite) in [(on, "blood"), (off, "blood_clean")] {
         let model = format!("foundry_settlements:block/{sprite}");
-        assert_eq!(apply["model"], model, "{mode:?}");
+        assert_eq!(apply["model"], model, "{sprite}");
         shipped_model(&model);
-        assert_eq!(json(&format!("models/block/{sprite}.json"))["textures"]["decal"], model, "{mode:?}");
+        assert_eq!(json(&format!("models/block/{sprite}.json"))["textures"]["decal"], model, "{sprite}");
     }
     let vomit = json("blockstates/vomit.json")["variants"][""].clone();
     assert_eq!(vomit["model"], "foundry_settlements:block/vomit");
-    // FILTH's one block (kind and level) selects by no property yet: its gore look is FL5's.
     let filth = json("blockstates/filth.json")["variants"].clone();
     assert!(filth.as_object().is_some_and(|v| !v.is_empty() && v.values().all(|e| e.get("sunrise:select").is_none())));
+    // FL5: only blood, insect_blood and bile carry tintindex 0 on their faces.
+    for kind in F::ALL {
+        let tinted = matches!(kind, F::Blood | F::InsectBlood | F::Bile);
+        for level in 1..=5 {
+            let model = json(&format!("models/block/filth_{}_{level}.json", kind.key()));
+            let faces = &model["elements"][0]["faces"];
+            for face in ["up", "down"] {
+                if tinted {
+                    assert_eq!(faces[face]["tintindex"], 0, "{} {level} {face}", kind.key());
+                } else {
+                    assert!(faces[face].get("tintindex").is_none(), "{} {level} {face}", kind.key());
+                }
+            }
+        }
+    }
 }
 
 /// A blockstate naming a property no mod registered is refused whole by the game: only [`PROPERTY`] may appear.

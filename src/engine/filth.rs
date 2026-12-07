@@ -4,15 +4,15 @@
 use super::commands::{Answer, int, player_of, with_view, word};
 use super::lang::{lit, text};
 use crate::core::camp::Camp;
-use crate::core::filth::{BLOCK, Kind, OLD_BLOOD, OLD_VOMIT, Walker, rubble_slow};
+use crate::core::filth::{BLOCK, Kind, OLD_BLOOD, OLD_VOMIT, QUEUE_MAX, Walker, rubble_slow};
 use crate::core::room_info::cleanliness_line;
 use crate::core::{Line, Pos, Reason, World, poison};
 use crate::line;
 use crate::{tr, trx};
 use mod_api::*;
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 use std::ops::ControlFlow;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex, RwLock};
 
 /// The filth a block state holds: the filth block's `kind` and `level`, an old decal one level thick.
 pub fn read(host: &dyn Host, state: BlockState, id: &str) -> Option<(Kind, u8)> {
@@ -60,14 +60,157 @@ pub fn write(host: &mut dyn ServerHost, level: LevelRef, p: Pos, filth: Option<(
     }
 }
 
+/// Average ticks between vanilla random ticks on one block at `random_tick_speed` 3.
+pub const RANDOM_TICK_MEAN: f32 = 1365.0;
+pub const TICKS_PER_DAY: f32 = 24_000.0;
+
+/// What one weathering step does to a filth cell.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Weather {
+    Stay,
+    Thin(u8),
+    Remove,
+}
+
+/// Per-random-tick removal chance for unsheltered filth when not washed by rain.
+pub fn decay_probability(kind: Kind) -> f32 {
+    RANDOM_TICK_MEAN / (kind.def().days * TICKS_PER_DAY)
+}
+
+/// Pure weathering step for a filth cell at `(kind, level)`.
+pub fn weather_step(kind: Kind, level: u8, sheltered: bool, raining: bool, roll: f32) -> Weather {
+    if sheltered {
+        return Weather::Stay;
+    }
+    if raining && kind.def().rain {
+        return if level <= 1 { Weather::Remove } else { Weather::Thin(level - 1) };
+    }
+    if roll < decay_probability(kind) { Weather::Remove } else { Weather::Stay }
+}
+
+/// Lock-free snapshot of sheltered spaces (rooms and finished buildings) and `filth_weathering`.
+#[derive(Clone, Debug)]
+struct Shelter {
+    enabled: bool,
+    stamp: (bool, usize, usize, usize, usize, usize),
+    boxes: Vec<(Pos, Pos)>,
+    rooms: HashSet<Pos>,
+}
+
+impl Default for Shelter {
+    fn default() -> Self {
+        Self { enabled: true, stamp: (true, 0, 0, 0, 0, 0), boxes: Vec::new(), rooms: HashSet::new() }
+    }
+}
+
+impl Shelter {
+    fn stamp_of(camps: &[Camp], enabled: bool) -> (bool, usize, usize, usize, usize, usize) {
+        let mut done = 0usize;
+        let mut extra = 0usize;
+        let mut rooms = 0usize;
+        let mut cells = 0usize;
+        for c in camps {
+            done += c.orders.iter().filter(|o| o.done && !o.blueprint.parts.is_empty()).count();
+            extra += c.rt.rooms.extra.len();
+            rooms += c.rt.rooms.rooms.len();
+            cells += c.rt.rooms.rooms.iter().map(|r| r.cells.len()).sum::<usize>();
+        }
+        (enabled, camps.len(), done, extra, rooms, cells)
+    }
+
+    fn of(camps: &[Camp], enabled: bool) -> Self {
+        let stamp = Self::stamp_of(camps, enabled);
+        let mut boxes = Vec::new();
+        let mut rooms = HashSet::new();
+        for c in camps {
+            for o in c.orders.iter().filter(|o| o.done && !o.blueprint.parts.is_empty()) {
+                boxes.push(o.bounds());
+            }
+            for b in &c.rt.rooms.extra {
+                boxes.push(b.bounds);
+            }
+            for r in &c.rt.rooms.rooms {
+                rooms.extend(r.cells.iter().copied());
+            }
+        }
+        Self { enabled, stamp, boxes, rooms }
+    }
+
+    fn contains(&self, p: Pos) -> bool {
+        self.rooms.contains(&p) || self.boxes.iter().any(|&(lo, hi)| (0..3).all(|k| lo[k] <= p[k] && p[k] <= hi[k]))
+    }
+}
+
+static SHELTER: RwLock<Option<Arc<Shelter>>> = RwLock::new(None);
+// Fallback queue if `remove_block` inside `random_tick` ever declines.
+static WEATHER_REMOVALS: Mutex<VecDeque<Pos>> = Mutex::new(VecDeque::new());
+
+/// Publishes the sheltered-spaces snapshot for `FilthPart::random_tick` (called from `level_tick`).
+pub fn publish(camps: &[Camp], weathering: bool) {
+    let stamp = Shelter::stamp_of(camps, weathering);
+    if SHELTER.read().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|s| s.stamp == stamp) {
+        return;
+    }
+    let next = Arc::new(Shelter::of(camps, weathering));
+    *SHELTER.write().unwrap_or_else(|e| e.into_inner()) = Some(next);
+}
+
+pub fn reset() {
+    *SHELTER.write().unwrap_or_else(|e| e.into_inner()) = None;
+    WEATHER_REMOVALS.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    take_deaths();
+    take_explosions();
+}
+
+fn shelter_snapshot() -> Arc<Shelter> {
+    SHELTER.read().unwrap_or_else(|e| e.into_inner()).clone().unwrap_or_else(|| Arc::new(Shelter::default()))
+}
+
+fn parse_state_string(s: &str) -> Option<(Kind, u8)> {
+    let inner = s.split_once('[')?.1.strip_suffix(']')?;
+    let mut kind = None;
+    let mut level = None;
+    for pair in inner.split(',') {
+        let Some((k, v)) = pair.split_once('=') else { continue };
+        match k.trim() {
+            "kind" => kind = Kind::from_key(v.trim()),
+            "level" => level = v.trim().parse().ok(),
+            _ => {}
+        }
+    }
+    Some((kind?, level?))
+}
+
 /// The filth block's part.
 pub struct FilthPart;
 
 #[mod_api::sunrise_part]
 impl BlockPart for FilthPart {
     /// Always taken: the snow template's own random tick would melt the filth in light. Touches no state.
-    /// FL5 puts the weathering here.
-    fn random_tick(&self, _level: &mut dyn LevelWriteHost, _event: &mut RandomTickEvent) -> Flow {
+    fn random_tick(&self, level: &mut dyn LevelWriteHost, event: &mut RandomTickEvent) -> Flow {
+        let shelter = shelter_snapshot();
+        if !shelter.enabled {
+            return Flow::Cancel;
+        }
+        let Some(serialized) = level.state_string(event.state) else { return Flow::Cancel };
+        let Some((kind, thickness)) = parse_state_string(&serialized) else { return Flow::Cancel };
+        let pos = [event.pos.x, event.pos.y, event.pos.z];
+        if shelter.contains(pos) {
+            return Flow::Cancel;
+        }
+        let raining = level.is_raining_at(pos);
+        let roll = if raining && kind.def().rain { 1.0 } else { level.with_random(|rng| rng.next_float()).unwrap_or(1.0) };
+        match weather_step(kind, thickness, false, raining, roll) {
+            Weather::Stay => {}
+            Weather::Thin(next) => {
+                let _ = level.set_block_property(pos, "level", &next.to_string(), BlockUpdateFlags::CLIENTS);
+            }
+            Weather::Remove => {
+                if !level.remove_block(pos, false) {
+                    push(&WEATHER_REMOVALS, QUEUE_MAX, pos);
+                }
+            }
+        }
         Flow::Cancel
     }
 }
@@ -118,6 +261,9 @@ fn underfoot(host: &dyn ServerHost, level: LevelRef, who: Walker, entity: Entity
 /// Server only: every [`SLOW_EVERY`] ticks, each online player and each colonist walks slower in rubble.
 /// Called after the tick has let go of the state; the attribute writes run no hook of this mod.
 pub fn slow_pass(host: &mut dyn ServerHost, level: LevelRef, time: u64) {
+    for pos in drain(&WEATHER_REMOVALS) {
+        let _ = write(host, level, pos, None);
+    }
     if time % SLOW_EVERY != 0 {
         return;
     }
@@ -203,12 +349,6 @@ pub fn explosion(dimension: &str, blocks: &[Pos]) {
     if !floor.is_empty() {
         note_explosion(floor);
     }
-}
-
-/// The queues are the world's: a stopped server forgets them.
-pub fn reset() {
-    take_deaths();
-    take_explosions();
 }
 
 fn thickness_line(kind: Kind, level: u8) -> Line {
@@ -317,7 +457,215 @@ pub fn commands() -> Vec<CommandRegistration> {
             run(host, source, |camp, w, at| vec![trx!("message.foundry_settlements.filth_cleared", "Cleared %s filth cells", lit(camp.clear_filth_around(w, at).to_string()))])
         }),
         Command::op("foundry filth weather", 2).executes(|host, source, _| {
-            run(host, source, |camp, w, at| vec![trx!("message.foundry_settlements.filth_weathered", "Weathering changed %s filth cells", lit(camp.weather_filth(w, at).to_string()))])
+            run(host, source, |camp, w, at| vec![trx!("message.foundry_settlements.filth_weathered", "Weathering changed %s filth cells", lit(weather_around(camp, w, at).to_string()))])
         }),
     ]
+}
+
+fn weather_roll(p: Pos, time: u64) -> f32 {
+    let mut x = time
+        .wrapping_mul(0x9E37_79B9_7F4A_7C15)
+        .wrapping_add((p[0] as u64).wrapping_mul(0xBF58_476D_1CE4_E5B9))
+        .wrapping_add((p[1] as u64).wrapping_mul(0x94D0_49BB_1331_11EB))
+        .wrapping_add((p[2] as u64).wrapping_mul(0xD6E8_FEB8_6659_FD93));
+    x ^= x >> 30;
+    x = x.wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    x ^= x >> 27;
+    ((x >> 40) as f32) / ((1u64 << 24) as f32)
+}
+
+/// One weathering step on every filth cell within 8 blocks of `at`; returns how many cells changed.
+fn weather_around(camp: &mut Camp, w: &mut dyn World, at: Pos) -> u32 {
+    camp.rescan_rooms(w);
+    let shelter = Shelter::of(std::slice::from_ref(camp), true);
+    let time = w.time();
+    let mut changed = 0u32;
+    for x in -8..=8 {
+        for z in -8..=8 {
+            for y in -2..=2 {
+                let p = [at[0] + x, at[1] + y, at[2] + z];
+                let Some((kind, thickness)) = w.filth_at(p) else { continue };
+                let sheltered = shelter.contains(p);
+                let sky = w.weather(p);
+                let raining = sky.raining && sky.precipitation && sky.temperature >= 0.15 && w.open_sky(p);
+                match weather_step(kind, thickness, sheltered, raining, weather_roll(p, time)) {
+                    Weather::Stay => {}
+                    Weather::Thin(next) => {
+                        if w.set_filth(p, Some((kind, next))).is_ok() {
+                            changed += 1;
+                        }
+                    }
+                    Weather::Remove => {
+                        if camp.clear_filth(w, p) {
+                            changed += 1;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if changed > 0 {
+        camp.rescan_rooms(w);
+    }
+    changed
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::recreation::Weather as SkyWeather;
+    use crate::core::rooms::pasted_bounds;
+    use crate::core::{BlockView, ColonistId, Counts, Face, Vec3};
+    use std::collections::HashMap;
+
+    #[derive(Default)]
+    struct TestWorld {
+        time: u64,
+        raining: bool,
+        blocks: HashMap<Pos, BlockView>,
+        filth: HashMap<Pos, (Kind, u8)>,
+    }
+
+    impl TestWorld {
+        fn solid(&mut self, p: Pos, id: &str) {
+            self.blocks.insert(p, BlockView::Block { id: id.into(), mature: false });
+        }
+    }
+
+    impl World for TestWorld {
+        fn time(&self) -> u64 { self.time }
+        fn is_night(&self) -> bool { false }
+        fn colonist_pos(&self, _c: ColonistId) -> Option<Vec3> { None }
+        fn walk_to(&mut self, _c: ColonistId, _target: Pos, _speed: f64) {}
+        fn stop(&mut self, _c: ColonistId) {}
+        fn block(&self, p: Pos) -> BlockView {
+            if let Some((k, _)) = self.filth.get(&p) {
+                return BlockView::Block { id: k.id().into(), mature: false };
+            }
+            self.blocks.get(&p).cloned().unwrap_or(BlockView::Air)
+        }
+        fn filth_at(&self, p: Pos) -> Option<(Kind, u8)> { self.filth.get(&p).copied() }
+        fn set_filth(&mut self, p: Pos, filth: Option<(Kind, u8)>) -> Result<(), Reason> {
+            match filth {
+                Some(f) => { self.filth.insert(p, f); }
+                None => { self.filth.remove(&p); }
+            }
+            Ok(())
+        }
+        fn weather(&self, _p: Pos) -> SkyWeather {
+            SkyWeather { temperature: 0.8, precipitation: true, raining: self.raining }
+        }
+        fn open_sky(&self, p: Pos) -> bool {
+            !(p[1] + 1..p[1] + 10).any(|y| matches!(self.blocks.get(&[p[0], y, p[2]]), Some(BlockView::Block { .. })))
+        }
+        fn container(&self, _p: Pos) -> Option<Counts> { None }
+        fn cargo(&self, _c: ColonistId) -> Counts { Counts::default() }
+        fn take(&mut self, _c: ColonistId, _f: Pos, _fa: Face, _i: &str, _n: u32) -> Result<u32, Reason> { Ok(0) }
+        fn put(&mut self, _c: ColonistId, _t: Pos, _fa: Face, _i: &str, _n: u32) -> Result<u32, Reason> { Ok(0) }
+        fn place(&mut self, _c: ColonistId, _p: Pos, _i: &str, _y: Option<f32>, _pr: &[(String, String)]) -> Result<(), Reason> { Ok(()) }
+        fn harvest(&mut self, _c: ColonistId, _p: Pos) -> Result<(), Reason> { Ok(()) }
+        fn use_on(&mut self, _c: ColonistId, _p: Pos, _i: &str) -> Result<(), Reason> { Ok(()) }
+        fn eat(&mut self, _c: ColonistId, _i: &str) -> Result<u32, Reason> { Ok(0) }
+        fn sleep(&mut self, _c: ColonistId, _b: Option<Pos>) -> Result<(), Reason> { Ok(()) }
+    }
+
+    #[test]
+    fn sheltered_filth_never_weathers() {
+        for kind in Kind::ALL {
+            for level in 1..=kind.def().max {
+                assert_eq!(weather_step(kind, level, true, true, 0.0), Weather::Stay, "{kind:?} {level}");
+                assert_eq!(weather_step(kind, level, true, false, 0.0), Weather::Stay, "{kind:?} {level}");
+            }
+        }
+    }
+
+    #[test]
+    fn rain_thins_and_removes_only_washing_kinds() {
+        for kind in Kind::ALL {
+            if kind.def().rain {
+                assert_eq!(weather_step(kind, 1, false, true, 1.0), Weather::Remove, "{kind:?}");
+                if kind.def().max > 1 {
+                    assert_eq!(weather_step(kind, 5, false, true, 1.0), Weather::Thin(4), "{kind:?}");
+                }
+            } else {
+                assert_eq!(weather_step(kind, 1, false, true, 0.5), Weather::Stay, "{kind:?}");
+                assert_eq!(weather_step(kind, 5, false, true, 0.5), Weather::Stay, "{kind:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn decay_probability_matches_table_mean_days() {
+        for kind in Kind::ALL {
+            let expected = 1365.0 / (kind.def().days * 24_000.0);
+            assert!((decay_probability(kind) - expected).abs() < 1e-8, "{kind:?}");
+            assert_eq!(weather_step(kind, 3, false, false, expected * 0.5), Weather::Remove, "{kind:?}");
+            assert_eq!(weather_step(kind, 3, false, false, expected * 1.5), Weather::Stay, "{kind:?}");
+        }
+        assert!(decay_probability(Kind::Ash) > decay_probability(Kind::Blood));
+        assert!(decay_probability(Kind::Blood) > decay_probability(Kind::Dirt));
+    }
+
+    #[test]
+    fn parse_state_string_reads_kind_and_level() {
+        assert_eq!(parse_state_string("foundry_settlements:filth[kind=blood,layers=1,level=3]"), Some((Kind::Blood, 3)));
+        assert_eq!(parse_state_string("foundry_settlements:filth[kind=insect_blood,level=5]"), Some((Kind::InsectBlood, 5)));
+        assert_eq!(parse_state_string("minecraft:air"), None);
+    }
+
+    #[test]
+    fn shelter_snapshot_tracks_buildings_rooms_and_rule() {
+        let mut camp = Camp::new(1, "Shelter", [0, 64, 0]);
+        let mut offsets = Vec::new();
+        for x in 0..5 {
+            for z in 0..5 {
+                for y in 0..4 {
+                    offsets.push([x, y, z]);
+                }
+            }
+        }
+        let bounds = pasted_bounds(&offsets, [0, 63, 0], 0);
+        camp.note_pasted(bounds, 100);
+        let shelter = Shelter::of(&[camp], false);
+        assert!(!shelter.enabled);
+        assert!(shelter.contains([2, 64, 2]));
+        assert!(!shelter.contains([10, 64, 10]));
+    }
+
+    #[test]
+    fn weather_command_washes_outdoor_blood_and_spares_ash_and_indoor_blood() {
+        let mut m = TestWorld { time: 10_000, raining: true, ..Default::default() };
+        for x in -12..=12 {
+            for z in -12..=12 {
+                m.solid([x, 63, z], "minecraft:stone");
+            }
+        }
+        let mut camp = Camp::new(1, "Rain", [0, 64, 0]);
+        // Closed 5x5 hut around [0..5, 63..67, 0..5]; indoor cell [2, 64, 2].
+        let mut offsets = Vec::new();
+        for x in 0..5 {
+            for z in 0..5 {
+                for y in 0..4 {
+                    offsets.push([x, y, z]);
+                    let wall = x == 0 || x == 4 || z == 0 || z == 4 || y == 0 || y == 3;
+                    if wall {
+                        m.solid([x, 63 + y, z], "minecraft:oak_planks");
+                    }
+                }
+            }
+        }
+        camp.note_pasted(pasted_bounds(&offsets, [0, 63, 0], 0), m.time);
+        camp.rescan_rooms(&m);
+        let indoor_blood = [2, 64, 2];
+        let outdoor_blood = [7, 64, 2];
+        let outdoor_ash = [7, 64, 4];
+        assert!(camp.add_filth(&mut m, indoor_blood, Kind::Blood, 1));
+        assert!(camp.add_filth(&mut m, outdoor_blood, Kind::Blood, 1));
+        assert!(camp.add_filth(&mut m, outdoor_ash, Kind::Ash, 1));
+        let changed = weather_around(&mut camp, &mut m, [5, 64, 2]);
+        assert_eq!(changed, 1);
+        assert_eq!(m.filth_at(outdoor_blood), None, "outdoor blood washed away");
+        assert_eq!(m.filth_at(outdoor_ash), Some((Kind::Ash, 1)), "outdoor ash stays in rain");
+        assert_eq!(m.filth_at(indoor_blood), Some((Kind::Blood, 1)), "indoor blood is sheltered");
+    }
 }

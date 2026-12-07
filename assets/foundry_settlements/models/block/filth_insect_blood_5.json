@@ -24,7 +24,8 @@
             0,
             16,
             16
-          ]
+          ],
+          "tintindex": 0
         },
         "down": {
           "texture": "#decal",
@@ -34,7 +35,8 @@
             16,
             16
           ],
-          "cullface": "down"
+          "cullface": "down",
+          "tintindex": 0
         }
       }
     }
