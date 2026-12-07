@@ -528,3 +528,21 @@ impl Hooks for Mod {
         engine::map::forget(event.player);
     }
 }
+
+// FILTH-FL6: prepare_item_craft is unwired because SDK replace-contract skips when result.is_some() and cannot clear it.
+pub const STERILE_TILE: &str = "foundry_settlements:sterile_tile";
+pub const STERILE_TILES_RESEARCH: &str = "foundry/sterile_tiles";
+
+pub fn sterile_tile_craft_allowed(player: u128) -> bool {
+    engine::state::try_with_state(|s| s.camps.iter().any(|c| c.permissions.is_member(player, c.owner) && c.research.has(STERILE_TILES_RESEARCH))).unwrap_or(false)
+}
+
+pub fn gate_sterile_tile_craft(player: u128, result: &mut Option<String>) {
+    if result.as_deref() == Some(STERILE_TILE) && !sterile_tile_craft_allowed(player) {
+        *result = None;
+    }
+}
+
+#[cfg(test)]
+#[path = "sterile_tile_tests.rs"]
+mod sterile_tile_tests;

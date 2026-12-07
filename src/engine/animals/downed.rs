@@ -1,65 +1,575 @@
 //! Knock-out: the blow, the lying box, waking. Filled by A1.
 
-use crate::engine::state::State;
+use crate::core::animals::knock::{
+    self, BED_TICK_STEP, Blow, Hit, LOW_HEALTH_SHARE, downed_box, is_forced_damage_type,
+    is_hard_excluded_kind, wake_health,
+};
+use crate::core::animals::{ANIMAL_BED, Settings, TAG_CORPSE, TAG_DOWNED};
+use crate::engine::state::{State, try_with_state};
 use mod_api::*;
+use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Mutex, RwLock};
 
-/// A1.
-pub fn register(_r: &mut dyn Registrar) {
+const TAG_HELD: &str = "foundry.held";
+const TAG_RAID: &str = "foundry_raid";
+const TAG_RISEN: &str = "foundry.risen";
+const BLUNT_TAG: &str = "foundry:blunt";
+const UNDEAD_TAG: &str = "minecraft:undead";
+const MAP_CAP: usize = 512;
+
+static SETTINGS: RwLock<Settings> = RwLock::new(Settings {
+    animals: true,
+    downed: true,
+    downed_seconds: 120,
+    death_down_percent: 33,
+    low_health_down_percent: 15,
+    corpses: true,
+    corpse_cap: 128,
+    taming: true,
+    tame_revenge_percent: 100,
+    player_tame_skill: 8,
+    training: true,
+    bonding: true,
+    tamed_undead_burn: false,
+    hunger: true,
+    hunger_percent: 100,
+    creeper_death_explosion: true,
+    creeper_death_fire: true,
+    creeper_death_block_damage: false,
+    creeper_swell_block_damage: true,
+    volatile_oil_explodes: true,
+});
+static AIR_ITEM: RwLock<Option<ItemKey>> = RwLock::new(None);
+static LAST_BLUNT: Mutex<Option<HashMap<u32, bool>>> = Mutex::new(None);
+static LOW_HEALTH: Mutex<Vec<(u32, bool)>> = Mutex::new(Vec::new());
+static FORCED: Mutex<Option<HashSet<u32>>> = Mutex::new(None);
+static ON_BED: RwLock<Option<HashSet<u32>>> = RwLock::new(None);
+static ROLL_SEQ: AtomicU64 = AtomicU64::new(1);
+
+fn current_settings() -> Settings {
+    *SETTINGS.read().unwrap_or_else(|e| e.into_inner())
+}
+
+fn roll_percent(entity: u32, salt: u64) -> u32 {
+    let n = ROLL_SEQ.fetch_add(1, Ordering::Relaxed) ^ ((entity as u64) << 17) ^ salt;
+    ((n.wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 40) % 100) as u32
+}
+
+fn has_tag(host: &dyn Host, entity: EntityRef, tag: &str) -> bool {
+    entity.tags(host).is_some_and(|t| t.contains(tag))
+}
+
+fn is_downable(host: &dyn Host, entity: EntityRef, kind: &str) -> bool {
+    if is_hard_excluded_kind(kind) {
+        return false;
+    }
+    if entity.tags(host).is_some_and(|t| t.contains(TAG_RAID) || t.contains(TAG_RISEN)) {
+        return false;
+    }
+    super::def(host, kind).is_some()
+}
+
+fn set_blunt(entity: u32, blunt: bool) {
+    let mut map = LAST_BLUNT.lock().unwrap_or_else(|e| e.into_inner());
+    let map = map.get_or_insert_with(HashMap::new);
+    if map.len() >= MAP_CAP {
+        map.clear();
+    }
+    if blunt {
+        map.insert(entity, true);
+    } else {
+        map.remove(&entity);
+    }
+}
+
+fn take_blunt(entity: u32) -> bool {
+    LAST_BLUNT
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_mut()
+        .and_then(|m| m.remove(&entity))
+        .unwrap_or(false)
+}
+
+/// Marks an entity's next lethal blow as forced death (no knock-out roll); called by A2's `corpse::mark_kill`.
+pub fn mark_forced(entity: u32) {
+    let mut set = FORCED.lock().unwrap_or_else(|e| e.into_inner());
+    let set = set.get_or_insert_with(HashSet::new);
+    if set.len() >= MAP_CAP {
+        set.clear();
+    }
+    set.insert(entity);
+}
+
+fn take_forced(entity: u32) -> bool {
+    FORCED.lock().unwrap_or_else(|e| e.into_inner()).as_mut().is_some_and(|s| s.remove(&entity))
+}
+
+fn set_on_bed(entity: u32, on: bool) {
+    let mut set = ON_BED.write().unwrap_or_else(|e| e.into_inner());
+    let set = set.get_or_insert_with(HashSet::new);
+    if on {
+        if set.len() >= MAP_CAP {
+            set.clear();
+        }
+        set.insert(entity);
+    } else {
+        set.remove(&entity);
+    }
+}
+
+fn is_on_bed_cached(entity: u32) -> bool {
+    ON_BED.read().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|s| s.contains(&entity))
+}
+
+fn block_id_at(host: &dyn Host, level: LevelRef, pos: [i32; 3]) -> Option<&str> {
+    level.block_state(host, pos)?.block().id(host)
+}
+
+fn on_animal_bed(host: &dyn Host, level: LevelRef, entity: EntityRef) -> bool {
+    let Some(pos) = entity.position(host) else { return false };
+    let (x, y, z) = (pos[0].floor() as i32, pos[1].floor() as i32, pos[2].floor() as i32);
+    block_id_at(host, level, [x, y, z]) == Some(ANIMAL_BED) || block_id_at(host, level, [x, y - 1, z]) == Some(ANIMAL_BED)
+}
+
+fn in_fire_or_lava(host: &dyn Host, level: LevelRef, entity: EntityRef) -> bool {
+    let Some(pos) = entity.position(host) else { return false };
+    let (x, y, z) = (pos[0].floor() as i32, pos[1].floor() as i32, pos[2].floor() as i32);
+    matches!(
+        block_id_at(host, level, [x, y, z]),
+        Some("minecraft:fire" | "minecraft:soul_fire" | "minecraft:lava" | "minecraft:campfire" | "minecraft:soul_campfire")
+    )
+}
+
+fn game_time(host: &dyn ServerHost) -> u64 {
+    host.level(crate::engine::DIMENSION).and_then(|l| l.game_time(host)).unwrap_or(0).max(0) as u64
+}
+
+fn apply_lying_pose(host: &mut dyn ServerHost, entity: EntityRef, kind: &str, now: u64) {
+    if kind == "minecraft:camel" {
+        let mut nbt = Compound::new();
+        nbt.insert(JavaString::from("LastPoseTick"), Tag::Long(-(now as i64).max(1)));
+        let _ = entity.merge_nbt(host, nbt);
+        return;
+    }
+    let _ = entity.set_pose(host, Pose::Sleeping, false);
+}
+
+fn sync_herd_down_until(host: &mut dyn ServerHost, entity: EntityRef, down_until: u64) {
+    let Some(uuid) = entity.uuid(host) else { return };
+    try_with_state(|state| {
+        for camp in &mut state.camps {
+            if let Some(row) = camp.herd.iter_mut().find(|a| a.uuid == uuid) {
+                row.data.down_until = down_until;
+            }
+        }
+    });
+}
+
+fn enter_downed(host: &mut dyn ServerHost, entity: EntityRef, kind: &str, now: u64, rules: &Settings) {
+    if kind == "minecraft:chicken" {
+        let mut nbt = Compound::new();
+        nbt.insert(JavaString::from("EggLayTime"), Tag::Int(i32::MAX));
+        let _ = entity.merge_nbt(host, nbt);
+    }
+    if kind == "minecraft:camel" {
+        apply_lying_pose(host, entity, kind, now);
+    }
+    super::table::set_downed(host, entity, true);
+    if let Some(mob) = host.mob(entity) {
+        let _ = mob.set_ai_paused(host, true);
+        let _ = mob.set_target(host, None);
+        let _ = mob.set_brain_target(host, None);
+        let _ = mob.set_persistence_required(host);
+    }
+    let _ = entity.detach_leash(host, true);
+    let _ = entity.stop_riding(host);
+    let _ = entity.eject_passengers(host);
+    if kind != "minecraft:camel" {
+        apply_lying_pose(host, entity, kind, now);
+    }
+    if host.entity_type_in_tag(kind, UNDEAD_TAG) {
+        let on_flame = host.level(crate::engine::DIMENSION).is_some_and(|l| in_fire_or_lava(&*host, l, entity));
+        if !on_flame {
+            let _ = entity.clear_fire(host);
+        }
+    }
+    let mut data = super::read(host, entity).unwrap_or_default();
+    data.down_until = knock::wake_at(now, rules, false);
+    super::write(host, entity, &data);
+    let on_bed = host.level(crate::engine::DIMENSION).is_some_and(|l| on_animal_bed(&*host, l, entity));
+    set_on_bed(entity.id(), on_bed);
+    sync_herd_down_until(host, entity, data.down_until);
+}
+
+fn is_blunt_hit(level: &dyn HitHost, event: &LivingIncomingDamageEvent<'_>) -> bool {
+    if event.source.causing <= 0 || event.source.direct != event.source.causing {
+        return false;
+    }
+    if matches!(
+        crate::core::short(event.source.damage_type),
+        "thorns" | "explosion" | "player_explosion" | "magic" | "indirect_magic" | "on_fire" | "in_fire" | "lava" | "fall" | "generic_kill" | "out_of_world"
+    ) {
+        return false;
+    }
+    // Both players and colonists (which attack through the crew's fake player) carry `Holder::Player`.
+    let by_player_or_colonist = matches!(level.causing().and_then(|c| c.holder()), Some(Holder::Player(_)));
+    if !by_player_or_colonist {
+        return false;
+    }
+    let Some(stack) = event.causing_weapon else {
+        return true;
+    };
+    if stack.count() == 0 {
+        return true;
+    }
+    let air = AIR_ITEM.read().unwrap_or_else(|e| e.into_inner()).as_ref().copied();
+    if air == Some(stack.item()) {
+        return true;
+    }
+    Identifier::parse(BLUNT_TAG)
+        .ok()
+        .and_then(|id| level.tags().key(&id))
+        .is_some_and(|tag| level.tags().is_in_tag(stack.item(), tag.typed::<ItemKey>()) == Some(true))
 }
 
 /// A1.
-pub fn joined(_host: &mut dyn ServerHost, _entity: EntityRef, _kind: &str) {}
+pub fn register(_r: &mut dyn Registrar) {}
 
 /// A1.
-pub fn incoming(_level: &mut dyn HitHost, _event: &mut LivingIncomingDamageEvent<'_>) -> Flow {
+pub fn joined(host: &mut dyn ServerHost, entity: EntityRef, kind: &str) {
+    let downed = super::table::get(entity.id()).downed || has_tag(&*host, entity, TAG_DOWNED);
+    if !downed {
+        return;
+    }
+    let now = game_time(&*host);
+    apply_lying_pose(host, entity, kind, now);
+    if let Some(level) = host.level(crate::engine::DIMENSION) {
+        set_on_bed(entity.id(), on_animal_bed(&*host, level, entity));
+    }
+}
+
+/// A1.
+pub fn incoming(level: &mut dyn HitHost, event: &mut LivingIncomingDamageEvent<'_>) -> Flow {
+    let Ok(id) = u32::try_from(event.entity) else { return Flow::Continue };
+    if is_hard_excluded_kind(event.kind) {
+        return Flow::Continue;
+    }
+    let flags = super::table::get(id);
+    if flags.corpse {
+        return Flow::Continue;
+    }
+    set_blunt(id, is_blunt_hit(level, event));
     Flow::Continue
 }
 
 /// A1.
-pub fn death(_host: &mut dyn ServerHost, _event: &mut LivingDeathEvent<'_>) -> Flow {
+pub fn death(host: &mut dyn ServerHost, event: &mut LivingDeathEvent<'_>) -> Flow {
+    let settings = current_settings();
+    if !settings.animals || !settings.downed {
+        return Flow::Continue;
+    }
+    let Some(entity) = host.entity(event.entity) else { return Flow::Continue };
+    if !is_downable(&*host, entity, event.kind) {
+        return Flow::Continue;
+    }
+    let flags = super::table::get(event.entity);
+    if flags.corpse || has_tag(&*host, entity, TAG_CORPSE) {
+        return Flow::Continue;
+    }
+    let already_down = flags.downed || has_tag(&*host, entity, TAG_DOWNED);
+    let blunt = take_blunt(event.entity);
+    let forced_death = is_forced_damage_type(event.source.damage_type) || take_forced(event.entity);
+    let max = host.living(entity).and_then(|l| l.max_health(&*host)).unwrap_or(10.0);
+    let blow = Blow { health_after: 0.0, max, blunt, lethal: true, already_down, forced_death };
+    let now = game_time(&*host);
+    if matches!(knock::knock(&blow, &settings, roll_percent(event.entity, now)), Hit::Down) {
+        if let Some(living) = host.living(entity) {
+            let _ = living.set_health(host, 1.0);
+        }
+        enter_downed(host, entity, event.kind, now, &settings);
+        return Flow::Cancel;
+    }
+    if already_down {
+        set_on_bed(event.entity, false);
+        super::table::set_downed(host, entity, false);
+    }
     Flow::Continue
 }
 
 /// A1.
-pub fn damaged(_level: &mut dyn HitHost, _event: &mut LivingDamagePostEvent<'_>) {
+pub fn damaged(level: &mut dyn HitHost, event: &mut LivingDamagePostEvent<'_>) {
+    let Ok(id) = u32::try_from(event.entity) else { return };
+    if is_hard_excluded_kind(event.kind) || is_forced_damage_type(event.source.damage_type) {
+        let _ = take_blunt(id);
+        return;
+    }
+    if event.container.health_damage() <= 0.0 {
+        let _ = take_blunt(id);
+        return;
+    }
+    let flags = super::table::get(id);
+    if flags.downed || flags.corpse {
+        let _ = take_blunt(id);
+        return;
+    }
+    let blunt = take_blunt(id);
+    let Some((health, max)) = level.victim().and_then(|v| Some((v.health()?, v.max_health()?))) else { return };
+    if health <= 0.0 || max <= 0.0 || health > max * LOW_HEALTH_SHARE {
+        return;
+    }
+    let mut queue = LOW_HEALTH.lock().unwrap_or_else(|e| e.into_inner());
+    if queue.len() < MAP_CAP && !queue.iter().any(|(e, _)| *e == id) {
+        queue.push((id, blunt));
+    }
 }
 
 /// A1.
-pub fn ticked(_host: &mut HostSide<'_>, _event: &mut EntityTickPostEvent<'_>) {
+pub fn ticked(host: &mut HostSide<'_>, event: &mut EntityTickPostEvent<'_>) {
+    let HostSide::Server(host) = host else { return };
+    let host: &mut dyn ServerHost = *host;
+    if !super::table::get(event.entity).downed {
+        return;
+    }
+    let Some(level) = host.level(event.dimension) else { return };
+    let now = level.game_time(&*host).unwrap_or(0).max(0) as u64;
+    if now.wrapping_add(event.entity as u64) % BED_TICK_STEP != 0 {
+        return;
+    }
+    let Some(entity) = host.entity(event.entity) else { return };
+    if host.entity_type_in_tag(event.kind, UNDEAD_TAG) && !in_fire_or_lava(&*host, level, entity) {
+        let _ = entity.clear_fire(host);
+    }
+    let on_bed = on_animal_bed(&*host, level, entity);
+    set_on_bed(event.entity, on_bed);
+    if has_tag(&*host, entity, TAG_HELD) {
+        return;
+    }
+    let mut data = super::read(host, entity).unwrap_or_default();
+    if data.down_until == 0 {
+        data.down_until = knock::wake_at(now, &current_settings(), false);
+        super::write(host, entity, &data);
+        return;
+    }
+    if on_bed {
+        data.down_until = data.down_until.saturating_sub(BED_TICK_STEP);
+        super::write(host, entity, &data);
+    }
+    if now >= data.down_until {
+        let _ = wake(host, entity);
+    }
 }
 
 /// A1.
-pub fn healed(_event: &mut LivingHealEvent<'_>) -> Flow {
+pub fn healed(event: &mut LivingHealEvent<'_>) -> Flow {
+    if event.amount > 0.0 && is_on_bed_cached(event.entity) {
+        event.amount *= 2.0;
+    }
     Flow::Continue
 }
 
 /// A1.
-pub fn change_target(_host: &dyn Host, _event: &mut LivingChangeTargetEvent<'_>) -> Flow {
+pub fn change_target(_host: &dyn Host, event: &mut LivingChangeTargetEvent<'_>) -> Flow {
+    let self_flags = super::table::get(event.mob.entity().id());
+    if (self_flags.downed || self_flags.corpse) && event.new_target.is_some() {
+        *event.new_target = None;
+        return Flow::Continue;
+    }
+    if let Some(target) = *event.new_target {
+        let flags = super::table::get(target.id());
+        if flags.downed || flags.corpse {
+            *event.new_target = None;
+        }
+    }
     Flow::Continue
 }
 
 /// A1.
-pub fn interact(_host: &mut HostSide<'_>, _event: &mut EntityInteractEvent<'_>) -> Option<InteractionResult> {
-    None
+pub fn interact(host: &mut HostSide<'_>, event: &mut EntityInteractEvent<'_>) -> Option<InteractionResult> {
+    let id = u32::try_from(event.entity).ok()?;
+    match host {
+        HostSide::Server(host) => {
+            let host: &dyn ServerHost = *host;
+            let downed = super::table::get(id).downed
+                || host.entity(id).is_some_and(|e| has_tag(host, e, TAG_DOWNED));
+            downed.then_some(InteractionResult::Consume)
+        }
+        HostSide::Client(host) => {
+            let host: &dyn ClientHost = *host;
+            if matches!(event.kind, "minecraft:fox" | "minecraft:cat") || is_hard_excluded_kind(event.kind) {
+                return None;
+            }
+            if super::def(host, event.kind).is_none() {
+                return None;
+            }
+            let sleeping = host.entity(id).and_then(|e| e.pose(host)) == Some("sleeping");
+            sleeping.then_some(InteractionResult::Consume)
+        }
+    }
 }
 
 /// A1.
-pub fn size(_host: &dyn Host, _event: &mut EntitySizeEvent<'_>) {
+pub fn size(host: &dyn Host, event: &mut EntitySizeEvent<'_>) {
+    if !matches!(event.pose, Pose::Sleeping) {
+        return;
+    }
+    let Some(kind) = event.entity.kind(host).and_then(|k| k.id(host)) else { return };
+    let kind = kind.as_str();
+    if is_hard_excluded_kind(kind) || matches!(kind, "minecraft:villager" | "minecraft:wandering_trader") {
+        return;
+    }
+    if super::def(host, kind).is_none() {
+        return;
+    }
+    let base_width = host.entity_type_dimensions(kind).map(|d| d.width).unwrap_or(event.old_size[0]);
+    let baby = host.living(event.entity).and_then(|l| l.baby(host)) == Some(true);
+    let width = if baby { base_width * 0.5 } else { base_width };
+    *event.size = downed_box(width);
 }
 
 /// A1.
-pub fn level_tick(_host: &mut dyn ServerHost, _level: LevelRef, _state: &mut State, _now: u64) {
+pub fn level_tick(host: &mut dyn ServerHost, _level: LevelRef, state: &mut State, now: u64) {
+    let settings = Settings::of(&state.rules);
+    *SETTINGS.write().unwrap_or_else(|e| e.into_inner()) = settings;
+    if AIR_ITEM.read().unwrap_or_else(|e| e.into_inner()).is_none() {
+        if let Some(key) = Identifier::parse("minecraft:air").ok().and_then(|id| host.item_key(&id)) {
+            *AIR_ITEM.write().unwrap_or_else(|e| e.into_inner()) = Some(key);
+        }
+    }
+    let pending = {
+        let mut queue = LOW_HEALTH.lock().unwrap_or_else(|e| e.into_inner());
+        std::mem::take(&mut *queue)
+    };
+    if pending.is_empty() || !settings.animals || !settings.downed {
+        return;
+    }
+    for (id, blunt) in pending {
+        let Some(entity) = host.entity(id) else { continue };
+        let Some(living) = host.living(entity) else { continue };
+        if living.alive(&*host) != Some(true) {
+            continue;
+        }
+        let Some(kind) = entity.kind(&*host).and_then(|k| k.id(&*host)).map(|n| n.as_str().to_owned()) else { continue };
+        if !is_downable(&*host, entity, &kind) {
+            continue;
+        }
+        let flags = super::table::get(id);
+        if flags.downed || flags.corpse || has_tag(&*host, entity, TAG_DOWNED) || has_tag(&*host, entity, TAG_CORPSE) {
+            continue;
+        }
+        let (Some(health), Some(max)) = (living.health(&*host), living.max_health(&*host)) else { continue };
+        if health <= 0.0 || max <= 0.0 {
+            continue;
+        }
+        let forced_death = take_forced(id);
+        let blow = Blow { health_after: health, max, blunt, lethal: false, already_down: false, forced_death };
+        if matches!(knock::knock(&blow, &settings, roll_percent(id, now)), Hit::Down) {
+            enter_downed(host, entity, &kind, now, &settings);
+            if let Some(uuid) = entity.uuid(host) {
+                let until = knock::wake_at(now, &settings, false);
+                for camp in &mut state.camps {
+                    if let Some(row) = camp.herd.iter_mut().find(|a| a.uuid == uuid) {
+                        row.data.down_until = until;
+                    }
+                }
+            }
+        }
+    }
 }
 
 /// A1.
-pub fn knock_out(_host: &mut dyn ServerHost, _animal: EntityRef) -> bool {
-    false
+pub fn knock_out(host: &mut dyn ServerHost, animal: EntityRef) -> bool {
+    let Some(kind) = animal.kind(&*host).and_then(|k| k.id(&*host)).map(|n| n.as_str().to_owned()) else { return false };
+    if !is_downable(&*host, animal, &kind) {
+        return false;
+    }
+    let flags = super::table::get(animal.id());
+    if flags.downed || flags.corpse || has_tag(&*host, animal, TAG_DOWNED) || has_tag(&*host, animal, TAG_CORPSE) {
+        return false;
+    }
+    let now = game_time(&*host);
+    let settings = current_settings();
+    enter_downed(host, animal, &kind, now, &settings);
+    true
 }
 
 /// A1.
-pub fn wake(_host: &mut dyn ServerHost, _animal: EntityRef) -> bool {
-    false
+pub fn wake(host: &mut dyn ServerHost, animal: EntityRef) -> bool {
+    let downed = super::table::get(animal.id()).downed || has_tag(&*host, animal, TAG_DOWNED);
+    if !downed {
+        return false;
+    }
+    let kind = animal.kind(&*host).and_then(|k| k.id(&*host)).map(|n| n.as_str().to_owned()).unwrap_or_default();
+    let now = game_time(&*host);
+    set_on_bed(animal.id(), false);
+    super::table::set_downed(host, animal, false);
+    if let Some(living) = host.living(animal) {
+        if let (Some(cur), Some(max)) = (living.health(&*host), living.max_health(&*host)) {
+            let _ = living.set_health(host, wake_health(cur, max));
+        }
+    }
+    if let Some(mob) = host.mob(animal) {
+        let _ = mob.set_ai_paused(host, false);
+    }
+    if kind == "minecraft:camel" {
+        let mut nbt = Compound::new();
+        nbt.insert(JavaString::from("LastPoseTick"), Tag::Long((now as i64).max(1)));
+        let _ = animal.merge_nbt(host, nbt);
+    } else {
+        let _ = animal.set_pose(host, Pose::Standing, false);
+    }
+    if kind == "minecraft:chicken" {
+        let mut nbt = Compound::new();
+        nbt.insert(JavaString::from("EggLayTime"), Tag::Int(6000));
+        let _ = animal.merge_nbt(host, nbt);
+    }
+    let mut data = super::read(host, animal).unwrap_or_default();
+    data.down_until = 0;
+    super::write(host, animal, &data);
+    sync_herd_down_until(host, animal, 0);
+    true
 }
 
 /// A1.
-pub fn reset() {}
+pub fn reset() {
+    *SETTINGS.write().unwrap_or_else(|e| e.into_inner()) = Settings::default();
+    *AIR_ITEM.write().unwrap_or_else(|e| e.into_inner()) = None;
+    *LAST_BLUNT.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    LOW_HEALTH.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    *FORCED.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    *ON_BED.write().unwrap_or_else(|e| e.into_inner()) = None;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn forced_blunt_and_bed_caches_round_trip_and_reset() {
+        reset();
+        mark_forced(42);
+        assert!(take_forced(42));
+        assert!(!take_forced(42));
+
+        set_blunt(7, true);
+        set_blunt(7, false);
+        assert!(!take_blunt(7));
+        set_blunt(8, true);
+        assert!(take_blunt(8));
+        assert!(!take_blunt(8));
+
+        set_on_bed(11, true);
+        assert!(is_on_bed_cached(11));
+        set_on_bed(11, false);
+        assert!(!is_on_bed_cached(11));
+
+        mark_forced(99);
+        set_blunt(99, true);
+        set_on_bed(99, true);
+        reset();
+        assert!(!take_forced(99));
+        assert!(!take_blunt(99));
+        assert!(!is_on_bed_cached(99));
+    }
+}

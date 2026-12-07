@@ -2171,5 +2171,6 @@
   "guide.foundry_settlements.filth.0": "Dirt, sand, blood, vomit, ash, rubble and other messes build up on colony floors up to five layers thick.",
   "guide.foundry_settlements.filth.1": "Dirty rooms lower beauty and mood, raise kitchen food-poisoning and wound-infection risks, and rubble slows walking.",
   "guide.foundry_settlements.filth.2": "Colonists with the Clean priority sweep hospitals, kitchens, dining halls and bedrooms first, then other rooms and yards.",
-  "guide.foundry_settlements.filth.3": "Outdoor filth slowly weathers away and rain washes blood, dirt and vomit, while indoor filth stays until cleaned."
+  "guide.foundry_settlements.filth.3": "Outdoor filth slowly weathers away and rain washes blood, dirt and vomit, while indoor filth stays until cleaned.",
+  "block.foundry_settlements.sterile_tile": "Sterile Tile"
 }

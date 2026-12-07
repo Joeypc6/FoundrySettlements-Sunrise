@@ -34,6 +34,7 @@ pub mod diplomacy;
 pub mod downed;
 pub mod downed_fate;
 pub mod evolution;
+pub mod expansion;
 pub mod exposure;
 pub mod factions;
 pub mod goodwill;
@@ -612,7 +613,7 @@ pub fn spill_cell(w: &dyn World, at: Pos) -> Option<Pos> {
 /// hazards (lava and fire are replaceable, but no place to stand), nor the filth decals, which are
 /// replaceable but there to be seen and cleaned.
 pub fn reads_as_air(id: &str, air: bool, replaceable: bool) -> bool {
-    !hazard(id) && !beauty::is_filth_block(id) && (air || replaceable)
+    !hazard(id) && !beauty::is_filth_block(id) && id != corpses::BLOCK && (air || replaceable)
 }
 
 /// Blocks that hurt whoever stands in or on them: colonists never stand there or dig toward them.
