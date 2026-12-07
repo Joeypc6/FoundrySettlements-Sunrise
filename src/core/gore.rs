@@ -181,16 +181,20 @@ pub fn wound_overlay(mode: GoreMode, wounds: &[u8], blood: u8) -> Vec<String> {
     out
 }
 
-/// The sprite (and block model) a decal block shows: the blood splatter ON, a grey-brown smudge OFF; vomit and filth
-/// are the same in both. `id` is the block id with or without its namespace; `None` for a block that is not a decal.
-/// `blockstates/blood.json` picks between them per client.
-pub fn decal_sprite(mode: GoreMode, id: &str) -> Option<&'static str> {
-    match (id.rsplit(':').next().unwrap_or(id), mode) {
-        ("blood", GoreMode::On) => Some("blood"),
-        ("blood", GoreMode::Off) => Some("blood_clean"),
-        ("vomit", _) => Some("vomit"),
-        ("filth", _) => Some("filth"),
-        _ => None,
+/// Neutral grey tint used for blood, insect blood and bile decals when gore is OFF (`#7A7570`).
+pub const GORE_OFF_TINT: u32 = 0xFF_7A_75_70;
+/// White (untinted) ARGB multiplier for kinds that do not vary by gore mode.
+pub const NO_TINT: u32 = 0xFF_FF_FF_FF;
+
+/// ARGB tint for a filth block: only blood, insect blood and bile change between ON and OFF.
+pub fn decal_tint(mode: GoreMode, kind: super::filth::Kind) -> u32 {
+    use super::filth::Kind as F;
+    match (kind, mode) {
+        (F::Blood, GoreMode::On) => 0xFF_96_1E_1C,
+        (F::InsectBlood, GoreMode::On) => 0xFF_B0_BC_3E,
+        (F::Bile, GoreMode::On) => 0xFF_70_6E_38,
+        (F::Blood | F::InsectBlood | F::Bile, GoreMode::Off) => GORE_OFF_TINT,
+        _ => NO_TINT,
     }
 }
 

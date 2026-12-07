@@ -35,6 +35,7 @@ const BOW_REACH: f64 = 15.0;
 pub const PLACED_CAP: usize = 256;
 pub const LADDER: &str = "minecraft:ladder";
 pub const LEAVES: &str = "minecraft:oak_leaves";
+pub const BREAK_RUBBLE: u8 = 3;
 
 /// What one raider is doing; not saved, so a loaded raid starts its march again.
 #[derive(Clone, Debug, Default)]
@@ -223,7 +224,7 @@ pub fn breakable(camp: &Camp, w: &dyn World, raid: &Active, p: Pos) -> bool {
         || blueprint::acts_as(&id).ends_with("_bed")
         || matches!(id.as_str(), "minecraft:bedrock" | "minecraft:water" | "minecraft:lava")
         || (id.ends_with("_door") && !camp.rt.raid_settings.break_doors)
-        || raid.points.iter().any(|point| point.restore.iter().any(|r| r.pos == p))
+        || raid.points.iter().any(|point| point.restore.iter().any(|r| r.pos == p) || super::raid_ships::is_ship_block(point, p))
         || w.container(p).is_some()
         || w.hardness(p).is_none_or(|h| h < 0.0))
 }
@@ -233,7 +234,11 @@ fn smash(camp: &mut Camp, w: &mut dyn World, raid: &Active, p: Pos) -> bool {
         return false;
     }
     camp.damage(w, p, Cause::Raider);
-    w.raider_break(p, true)
+    if !w.raider_break(p, true) {
+        return false;
+    }
+    camp.add_filth(w, p, super::filth::Kind::Rubble, BREAK_RUBBLE);
+    true
 }
 
 /// Puts a raid block where there is room, remembering what was there.
@@ -550,7 +555,9 @@ fn break_doors(camp: &mut Camp, rt: &mut MoveRt, w: &mut dyn World, raid: &Activ
     for at in broken {
         if breakable(camp, w, raid, at) {
             camp.damage(w, at, Cause::Raider);
-            w.raider_break(at, false);
+            if w.raider_break(at, false) {
+                camp.add_filth(w, at, super::filth::Kind::Rubble, BREAK_RUBBLE);
+            }
         }
     }
 }

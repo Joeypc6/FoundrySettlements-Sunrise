@@ -96,6 +96,11 @@ impl Hooks for Mod {
         engine::gore::register_block_property(event);
     }
 
+    // FILTH-FL5: client block tint source for blood, insect blood and bile decals.
+    fn register_block_tint_sources(&self, _cx: &RegistrationContext, event: &mut RegisterBlockTintSourcesEvent<'_>) {
+        engine::gore_client::register_tints(event);
+    }
+
     /// The ice box (a data block on the barrel template) is a valid block of the barrel's entity type: it gets the
     /// barrel's inventory.
     fn block_entity_type_add_blocks(&self, _cx: &RegistrationContext, event: &mut BlockEntityTypeAddBlocksEvent<'_>) {

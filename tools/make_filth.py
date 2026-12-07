@@ -13,19 +13,22 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 NS = "foundry_settlements"
 COVER = (0.20, 0.36, 0.52, 0.68, 0.85)  # share of the face by level
 
+# Gore-tinted kinds use greyscale textures + tintindex 0 (FILTH FL5).
+GORE_TINTED = {"blood", "insect_blood", "bile"}
+
 # key -> (colours, chunky, en, de); the order is the block's `kind` order, dirt first (old `filth` blocks load as dirt).
 KINDS = {
     "dirt": ([(104, 78, 52), (88, 64, 42), (122, 94, 64)], False, "Dirt", "Erdschmutz"),
     "sand": ([(214, 196, 142), (196, 176, 122), (228, 212, 164)], False, "Sand", "Sand"),
-    "blood": ([(104, 22, 20), (84, 14, 16), (130, 30, 26)], False, "Blood", "Blut"),
-    "insect_blood": ([(150, 160, 40), (120, 134, 28), (176, 188, 62)], False, "Insect blood", "Insektenblut"),
+    "blood": ([(218, 218, 218), (186, 186, 186), (242, 242, 242)], False, "Blood", "Blut"),
+    "insect_blood": ([(222, 222, 222), (190, 190, 190), (246, 246, 246)], False, "Insect blood", "Insektenblut"),
     "vomit": ([(128, 134, 66), (150, 140, 78), (104, 112, 54)], False, "Vomit", "Erbrochenes"),
     "ash": ([(72, 72, 74), (48, 48, 50), (112, 110, 108)], False, "Ash", "Asche"),
     "rubble": ([(150, 106, 82), (128, 128, 126), (172, 142, 110)], True, "Building rubble", "Bauschutt"),
     "rock_rubble": ([(122, 122, 122), (96, 96, 98), (148, 148, 146)], True, "Rock rubble", "Gesteinsschutt"),
     "slime": ([(108, 190, 92), (86, 164, 74), (148, 214, 128)], False, "Slime", "Schleim"),
     "animal_filth": ([(92, 70, 34), (70, 54, 26), (156, 132, 70)], False, "Animal filth", "Tierdreck"),
-    "bile": ([(70, 78, 44), (50, 54, 34), (112, 100, 52)], False, "Corpse bile", "Leichensäfte"),
+    "bile": ([(210, 210, 210), (174, 174, 174), (238, 238, 238)], False, "Corpse bile", "Leichensäfte"),
     "fuel": ([(168, 116, 40), (136, 92, 32), (206, 160, 76)], False, "Fuel puddle", "Brennstofflache"),
     "trash": ([(188, 184, 170), (124, 90, 56), (86, 118, 132), (150, 150, 74)], True, "Trash", "Abfall"),
 }
@@ -94,12 +97,15 @@ def main():
             tex = os.path.join(ROOT, "assets", NS, "textures", "block", f"{name}.png")
             os.makedirs(os.path.dirname(tex), exist_ok=True)
             texture(order, level).save(tex)
+            up = {"texture": "#decal", "uv": [0, 0, 16, 16]}
+            down = {"texture": "#decal", "uv": [0, 0, 16, 16], "cullface": "down"}
+            if kind in GORE_TINTED:
+                up["tintindex"] = 0
+                down["tintindex"] = 0
             put(f"assets/{NS}/models/block/{name}.json", {
                 "render_type": "minecraft:cutout",
                 "textures": {"decal": f"{NS}:block/{name}", "particle": f"{NS}:block/{name}"},
-                "elements": [{"from": [0, 0, 0], "to": [16, 1, 16], "faces": {
-                    "up": {"texture": "#decal", "uv": [0, 0, 16, 16]},
-                    "down": {"texture": "#decal", "uv": [0, 0, 16, 16], "cullface": "down"}}}],
+                "elements": [{"from": [0, 0, 0], "to": [16, 1, 16], "faces": {"up": up, "down": down}}],
             })
             # `layers` (the snow template's) is left out: every value shows the same model.
             variants[f"kind={kind},level={level}"] = [{"model": f"{NS}:block/{name}", "y": y} for y in (0, 90, 180, 270)]
