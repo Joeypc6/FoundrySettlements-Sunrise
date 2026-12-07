@@ -19,6 +19,7 @@ fn set_constants_match_json() {
         include_str!("../../../data/foundry_settlements/worldgen/structure_set/barbarian_camp.json"),
         include_str!("../../../data/foundry_settlements/worldgen/structure_set/desert_camp.json"),
         include_str!("../../../data/foundry_settlements/worldgen/structure_set/ship.json"),
+        include_str!("../../../data/foundry_settlements/worldgen/structure_set/settlement.json"),
     ];
     let tags = [
         include_str!("../../../data/foundry_settlements/tags/worldgen/structure/empty_colony.json"),
@@ -26,7 +27,9 @@ fn set_constants_match_json() {
         include_str!("../../../data/foundry_settlements/tags/worldgen/structure/barbarian_camp.json"),
         include_str!("../../../data/foundry_settlements/tags/worldgen/structure/desert_camp.json"),
         include_str!("../../../data/foundry_settlements/tags/worldgen/structure/ship.json"),
+        include_str!("../../../data/foundry_settlements/tags/worldgen/structure/settlement.json"),
     ];
+    assert_eq!(SETS.len(), files.len());
     for ((set, file), tag) in SETS.iter().zip(files).zip(tags) {
         let json: serde_json::Value = serde_json::from_str(file).unwrap();
         let p = &json["placement"];
@@ -135,7 +138,7 @@ fn same_seed_same_sites_and_owners() {
         keys.iter()
             .map(|&k| match k {
                 SiteKey::Seed { set, cx, cz } => {
-                    let s = if set == 0 { "foundry_settlements:medieval_oak_colony" } else { SETS[usize::from(set)].name };
+                    let s = if sites::is_colony_set(set) { "foundry_settlements:medieval_oak_colony" } else { SETS[usize::from(set)].name };
                     sites::Site::new_seed(seed, set, cx, cz, s, 70)
                 }
                 SiteKey::Founded { .. } => unreachable!(),
