@@ -80,6 +80,11 @@ pub enum Act {
     // REPAIR-RP5: damaged-building rows in the work orders window.
     DamageRepair = 76,
     DamageClear = 77,
+    // FACTIONS-EVO U1 (begin)
+    FactionSelect = 78,
+    FactionPane = 79,
+    FactionGift = 80,
+    // FACTIONS-EVO U1 (end)
     // 128 and up: the colony sheets (stock, orders and zones, trade, operations).
     /// Row = the side tab of a colony sheet (an index into `paper::tabs(Paper::Colony)`).
     SheetTab = 128,
@@ -89,7 +94,7 @@ pub enum Act {
 }
 
 impl Act {
-    pub const ALL: [Act; 30] = [
+    pub const ALL: [Act; 33] = [
         Act::Tab,
         Act::Close,
         Act::Back,
@@ -118,6 +123,11 @@ impl Act {
         Act::ResearchCancel,
         Act::DamageRepair,
         Act::DamageClear,
+        // FACTIONS-EVO U1 (begin)
+        Act::FactionSelect,
+        Act::FactionPane,
+        Act::FactionGift,
+        // FACTIONS-EVO U1 (end)
         Act::SheetTab,
         Act::SheetRow,
     ];
@@ -137,10 +147,13 @@ pub enum Link {
     Research,
     Requests,
     Prison,
+    // FACTIONS-EVO U1 (begin)
+    Factions,
+    // FACTIONS-EVO U1 (end)
 }
 
 impl Link {
-    pub const ALL: [Link; 7] = [Link::WorkOrders, Link::Rooms, Link::Stock, Link::Orders, Link::Research, Link::Requests, Link::Prison];
+    pub const ALL: [Link; 8] = [Link::WorkOrders, Link::Rooms, Link::Stock, Link::Orders, Link::Research, Link::Requests, Link::Prison, Link::Factions];
 
     pub fn from_row(row: u16) -> Option<Link> {
         Link::ALL.get(usize::from(row)).copied()
@@ -159,6 +172,9 @@ impl Link {
             Link::Research => Screen::Research,
             Link::Requests => Screen::Requests,
             Link::Prison => Screen::Prison,
+            // FACTIONS-EVO U1 (begin)
+            Link::Factions => Screen::Factions { faction: 0, pane: 0 },
+            // FACTIONS-EVO U1 (end)
         }
     }
 }

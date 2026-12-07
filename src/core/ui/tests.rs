@@ -300,7 +300,7 @@ fn every_button_id_maps_to_the_click_it_stands_for() {
     for link in Link::ALL {
         assert_eq!(r(&hall, Act::Link, link.row()), Some(Click::Open(link.screen())));
     }
-    assert_eq!(r(&hall, Act::Link, 7), None);
+    assert_eq!(r(&hall, Act::Link, Link::ALL.len() as u16), None);
 
     let citizens = targets_of(&camp, Screen::Citizens);
     assert_eq!(citizens.citizens, free);
@@ -591,7 +591,7 @@ fn the_town_hall_tabs_open_their_pages() {
 #[test]
 fn overview_numbers_show_and_missing_beds_show_red() {
     let t = texts(&run(&sample_overview(), 0, [0.0, 0.0]));
-    for want in ["Ironhold", "7 / 8", "6 / 7", "happy", "Masonry", "Spoiled: 3", "2 running", "Recent events", "72% / 3 days", " 40%", "Day 12: Bo joined", "Day 9: Alda died"] {
+    for want in ["Ironhold", "7 / 8", "6 / 7", "happy", "Masonry", "Spoiled: 3", "2 running", "Recent events", "72% / 3 days", " 40%", "Day 12: Bo joined", "Factions"] {
         assert!(t.iter().any(|s| s == want), "{want} in {t:?}");
     }
     // The defence and the newest event are cut to fit with this test font (6 px a character).

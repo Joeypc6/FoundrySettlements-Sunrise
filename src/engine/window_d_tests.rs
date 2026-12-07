@@ -171,10 +171,11 @@ fn every_screen(f: &Fixture) -> Vec<Screen> {
         HutTab(f.wp, 1),
         ColonistTab(f.worker, 2),
         Bench,
+        Factions { faction: 0, pane: 0 },
     ];
     for s in all {
         match s {
-            Camp | Citizens | Colonist(_) | Stock | Research | Orders | Prison | Arrest | Trade | Requests | Hut(_) | Rooms | Room(_) | Permissions(_) | Operations(_) | OperationPart(..) | WorkOrders(_) | HutTab(..) | ColonistTab(..) | Bench => {}
+            Camp | Citizens | Colonist(_) | Stock | Research | Orders | Prison | Arrest | Trade | Requests | Hut(_) | Rooms | Room(_) | Permissions(_) | Operations(_) | OperationPart(..) | WorkOrders(_) | HutTab(..) | ColonistTab(..) | Bench | Factions { .. } => {}
             // ANIMALS: nothing opens these until U1 and U2 draw them; they then join `all`.
             Animals(_) | Animal(_) | HutAnimals(_) => {}
         }
