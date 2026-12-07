@@ -32,15 +32,15 @@ ground top is 99.
     /foundry config repair_delay_seconds 5
     /foundry build cook_hut 8 100 8 0
     /foundry debug complete
-    /foundry build small_cottage -8 100 8 0
+    /foundry build medievaloak.residence1 -12 100 8 0
     /foundry debug complete
     /foundry repair                          -> "Rp5 has no damaged blocks."
 
-Damage two wall blocks on the cook hut and two on the cottage (with `/setblock ... minecraft:air`):
+Damage two wall blocks on the cook hut and two on the residence (with `/setblock ... minecraft:air`):
     /setblock 6 102 7 minecraft:air
     /setblock 6 102 9 minecraft:air
-    /setblock -10 102 7 minecraft:air
-    /setblock -10 102 9 minecraft:air
+    /setblock -14 102 5 minecraft:air
+    /setblock -14 102 6 minecraft:air
 
 Wait 2 s.
 - Chat must show two `"<building> is damaged: <n> blocks."` lines (one per building, no spam on a second hit within 30 s). Quote them raw.
