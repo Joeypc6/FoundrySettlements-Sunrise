@@ -13,6 +13,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 /// A raider by its camp fire leaves its stroll only for somebody this close.
 const CAMP_CHASE: f64 = 8.0;
+const CLIMB_PRIORITY: i32 = 0;
+const CAMP_PRIORITY: i32 = 1;
+// Lower priority than BowAttack (4), MeleeAttack (3/4), and RangedAttack (2) so fights preempt marching.
+const MARCH_PRIORITY: i32 = 5;
 /// The push into the wall and up while on a ladder.
 const CLIMB_PUSH: f64 = 0.15;
 const CLIMB_UP: f64 = 0.2;
@@ -54,8 +58,16 @@ pub fn reset() {
 }
 
 /// Whether the march gives way to the raider's attack goal.
-fn yields(camping: bool, target_distance: Option<f64>) -> bool {
-    target_distance.is_some_and(|d| !camping || d <= CAMP_CHASE)
+fn yields(camping: bool, target_distance: Option<f64>, hurt: bool) -> bool {
+    hurt || target_distance.is_some_and(|d| !camping || d <= CAMP_CHASE)
+}
+
+fn dist(a: Vec3, b: Vec3) -> f64 {
+    ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt()
+}
+
+fn pick_foe(target: Option<Vec3>, aggressive: bool, nearest_player: Option<Vec3>) -> Option<Vec3> {
+    target.or_else(|| aggressive.then_some(nearest_player).flatten())
 }
 
 /// The push of a ladder facing `facing`: into its wall, when `aim` lies beyond it and not below.
@@ -129,17 +141,18 @@ impl Goal for Climb {
 }
 
 /// Walks where the raid's movement sends the raider, while it has nobody to fight.
-#[derive(Default)]
 struct March {
+    camping: bool,
     sent: u64,
 }
 
-fn marching(cx: &GoalContext<'_>) -> Option<Order> {
+fn marching(cx: &GoalContext<'_>, camping: bool) -> Option<Order> {
     let host = cx.host();
     let entity = cx.mob().entity();
-    let order = order_of(entity.id())?;
-    let distance = target_pos(host, cx.mob()).zip(entity.position(host)).map(|(t, at)| ((t[0] - at[0]).powi(2) + (t[1] - at[1]).powi(2) + (t[2] - at[2]).powi(2)).sqrt());
-    (!yields(order.camping, distance)).then_some(order)
+    let order = order_of(entity.id()).filter(|o| o.camping == camping)?;
+    let distance = target_pos(host, cx.mob()).zip(entity.position(host)).map(|(t, at)| dist(t, at));
+    let hurt = host.living(entity).and_then(|l| l.last_attacker(host)).is_some();
+    (!yields(camping, distance, hurt)).then_some(order)
 }
 
 impl Goal for March {
@@ -147,7 +160,7 @@ impl Goal for March {
         GoalFlags::MOVE
     }
     fn can_use(&mut self, cx: &mut GoalContext<'_>) -> bool {
-        marching(cx).is_some()
+        marching(cx, self.camping).is_some()
     }
     fn start(&mut self, _cx: &mut GoalContext<'_>) {
         self.sent = 0;
@@ -156,13 +169,13 @@ impl Goal for March {
         cx.stop_navigation();
     }
     fn tick(&mut self, cx: &mut GoalContext<'_>) {
-        if let Some(order) = marching(cx).filter(|o| o.seq != self.sent) {
+        if let Some(order) = marching(cx, self.camping).filter(|o| o.seq != self.sent) {
             self.sent = order.seq;
             cx.move_to(centre(order.to), order.speed);
         }
     }
     fn name(&self) -> &'static str {
-        "FoundryMarch"
+        if self.camping { "FoundryCamp" } else { "FoundryMarch" }
     }
 }
 
@@ -172,8 +185,9 @@ struct RaiderPart;
 #[mod_api::sunrise_part]
 impl EntityPart for RaiderPart {
     fn register_goals(&self, _host: &mut dyn ServerHost, event: &mut RegisterGoalsEvent<'_, '_>) {
-        event.goals.add_goal(0, Climb);
-        event.goals.add_goal(1, March::default());
+        event.goals.add_goal(CLIMB_PRIORITY, Climb);
+        event.goals.add_goal(CAMP_PRIORITY, March { camping: true, sent: 0 });
+        event.goals.add_goal(MARCH_PRIORITY, March { camping: false, sent: 0 });
     }
 }
 
@@ -202,9 +216,25 @@ pub fn stroll(host: &mut dyn ServerHost, level: LevelRef, uuid: u128, target: Po
     }
 }
 
+fn nearest_player_pos(host: &dyn ServerHost, level: LevelRef, at: Vec3, range: f64) -> Option<Vec3> {
+    host.players()
+        .server_players()
+        .into_iter()
+        .filter(|p| p.level(host) == Some(level) && matches!(p.game_mode(host), Some(GameMode::Survival | GameMode::Adventure)))
+        .filter_map(|p| p.entity().position(host))
+        .filter(|&pos| dist(at, pos) <= range)
+        .min_by(|a, b| dist(at, *a).total_cmp(&dist(at, *b)))
+}
+
 pub fn foe(host: &dyn ServerHost, level: LevelRef, uuid: u128) -> Option<Vec3> {
     let entity = level.entity_by_uuid(host, EntityUuid(uuid))?;
-    target_pos(host, host.mob(entity)?)
+    let mob = host.mob(entity)?;
+    let target = target_pos(host, mob);
+    let aggressive = mob.is_aggressive(host) == Some(true);
+    let player = (target.is_none() && aggressive)
+        .then(|| entity.position(host).and_then(|at| nearest_player_pos(host, level, at, crate::core::raiders::FOLLOW_RANGE)))
+        .flatten();
+    pick_foe(target, aggressive, player)
 }
 
 pub fn hurt(host: &mut dyn ServerHost, level: LevelRef, uuid: u128, amount: f32) {
@@ -228,10 +258,29 @@ mod tests {
 
     #[test]
     fn the_march_gives_way_to_a_fight_but_camp_only_to_a_close_one() {
-        assert!(!yields(false, None));
-        assert!(yields(false, Some(60.0)), "marching, any target is the attack goal's");
-        assert!(!yields(true, Some(30.0)), "by the camp fire a far colonist is left alone");
-        assert!(yields(true, Some(5.0)));
+        assert!(!yields(false, None, false));
+        assert!(yields(false, Some(60.0), false), "marching, any target is the attack goal's");
+        assert!(yields(false, None, true), "marching, being hurt yields even when mob_target is None");
+        assert!(!yields(true, Some(30.0), false), "by the camp fire a far colonist is left alone");
+        assert!(yields(true, Some(5.0), false));
+        assert!(yields(true, None, true), "by the camp fire being hurt makes the raider fight back");
+    }
+
+    #[test]
+    fn march_priority_yields_to_all_raider_attack_goals() {
+        // BowAttack/Ravager MeleeAttack sit at priority 4, Zombie MeleeAttack at 3, Witch RangedAttack at 2.
+        assert!(MARCH_PRIORITY > 4);
+        assert!(CAMP_PRIORITY < 2);
+    }
+
+    #[test]
+    fn foe_falls_back_to_nearest_player_when_aggressive_and_target_is_none() {
+        let colonist = [10.0, 64.0, 0.0];
+        let player = [5.0, 64.0, 0.0];
+        assert_eq!(pick_foe(Some(colonist), true, Some(player)), Some(colonist));
+        assert_eq!(pick_foe(None, true, Some(player)), Some(player));
+        assert_eq!(pick_foe(None, false, Some(player)), None);
+        assert_eq!(pick_foe(None, true, None), None);
     }
 
     #[test]
