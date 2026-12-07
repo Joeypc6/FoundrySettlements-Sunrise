@@ -416,10 +416,13 @@ fn state_round_trip_and_old_save() {
         ..raid(2)
     });
     let colonist = camp.colonists[0].clone();
-    camp.kidnapped.push(crate::core::kidnap::KidnappedRecord {
-        info: crate::core::downed_fate::Kidnapped { record_id: 1, name: "C0".into(), faction: 3, by_kind: "pirate".into(), since: 5, ransom: 70, demanded: false },
+    let look = colonist.look_id();
+    camp.kidnapped.push(crate::core::kidnap::KidnappedRecord::new(
+        crate::core::downed_fate::Kidnapped { record_id: 1, name: "C0".into(), faction: 3, by_kind: "pirate".into(), since: 5, ransom: 70, demanded: false },
         colonist,
-    });
+        look,
+        5,
+    ));
     let text = crate::core::camp::encode_all(std::slice::from_ref(&camp));
     let back = crate::core::camp::decode_all(&text).expect("decodes");
     assert_eq!(back[0].raids, camp.raids);

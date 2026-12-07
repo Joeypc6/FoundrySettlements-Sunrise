@@ -49,6 +49,9 @@ pub fn rate(t_c: f32) -> f32 {
 
 /// Days a stack of `item` takes to rot at rate 1; None = never rots.
 pub fn rot_days(item: &str) -> Option<f32> {
+    if super::infest::jelly::never_rots(item) {
+        return None;
+    }
     let s = short(item);
     if super::body::natural_part_items().contains(&item) {
         return Some(PART_ROT_DAYS);
