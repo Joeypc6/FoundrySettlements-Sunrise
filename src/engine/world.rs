@@ -479,6 +479,11 @@ impl World for SunriseWorld<'_, '_> {
         intend_state(&*host, pos, state);
         matches!(level.set_block(host, pos, state, BlockUpdateFlags::CLIENTS | BlockUpdateFlags::KNOWN_SHAPE), Ok(true))
     }
+
+    fn chunk_ticking(&self, p: Pos) -> bool {
+        let host = self.host.borrow();
+        self.level.should_tick_blocks_at(&**host, p).unwrap_or(false)
+    }
     // ---- end REPAIR-RP2
 
     // ---- FILTH-FL1

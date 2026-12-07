@@ -17,6 +17,9 @@ struct Sea {
     online: Vec<u128>,
     blocks: HashMap<Pos, (String, Vec<(String, String)>)>,
     unloaded: HashSet<Pos>,
+    ticking_chunk_radius: Option<i32>,
+    deny_write_chunk_radius: Option<i32>,
+    deny_write_pos: HashSet<Pos>,
     water_depth: i32,
     next_uuid: u128,
     raiders: HashMap<u128, (String, Vec3)>,
@@ -33,6 +36,9 @@ impl Default for Sea {
             online: vec![OWNER],
             blocks: HashMap::new(),
             unloaded: HashSet::new(),
+            ticking_chunk_radius: None,
+            deny_write_chunk_radius: None,
+            deny_write_pos: HashSet::new(),
             water_depth: 5,
             next_uuid: 1,
             raiders: HashMap::new(),
@@ -98,11 +104,22 @@ impl World for Sea {
         Some(self.blocks.get(&p).cloned().unwrap_or_else(|| self.default_at(p)))
     }
     fn restore_block(&mut self, pos: Pos, block: &str, props: &[(String, String)]) -> bool {
-        if self.unloaded.contains(&pos) {
+        if self.unloaded.contains(&pos) || self.deny_write_pos.contains(&pos) {
             return false;
+        }
+        if let Some(r) = self.deny_write_chunk_radius {
+            if (pos[0] >> 4).abs().max((pos[2] >> 4).abs()) > r {
+                return false;
+            }
         }
         self.blocks.insert(pos, (block.to_owned(), props.to_vec()));
         true
+    }
+    fn chunk_ticking(&self, p: Pos) -> bool {
+        if self.unloaded.contains(&p) {
+            return false;
+        }
+        self.ticking_chunk_radius.is_none_or(|r| (p[0] >> 4).abs().max((p[2] >> 4).abs()) <= r)
     }
     fn container(&self, _p: Pos) -> Option<Counts> {
         None
@@ -356,4 +373,74 @@ fn ship_plan_and_save_round_trip() {
     let encoded = serde_json::to_string(&camp.raids).unwrap();
     let decoded: RaidState = serde_json::from_str(&encoded).unwrap();
     assert_eq!(decoded, camp.raids);
+}
+
+#[test]
+fn border_chunks_are_not_chosen_and_all_ships_place_intact() {
+    for (culture, amount, want_spawners) in [
+        (Culture::Pirate, 5, 1),
+        (Culture::Pirate, 10, 4),
+        (Culture::Pirate, 18, 10),
+        (Culture::Norsemen, 5, 1),
+        (Culture::Norsemen, 10, 4),
+        (Culture::Norsemen, 18, 10),
+    ] {
+        for step in 0..8u64 {
+            let mut camp = colony();
+            let mut sea = Sea {
+                time: 1000 + step * 97,
+                ticking_chunk_radius: Some(7),
+                deny_write_chunk_radius: Some(7),
+                ..Sea::default()
+            };
+            assert_eq!(raids::start(&mut camp, &mut sea, true, Some(culture), Some(amount)), Start::Started, "{culture:?} {amount} step {step}");
+            let active = camp.raids.active.as_ref().unwrap();
+            let point = &active.points[0];
+            assert!(point.ship, "{culture:?} {amount} step {step} fell back to land");
+            assert_eq!(point.spawners.len(), want_spawners, "{culture:?} {amount} step {step}");
+            assert_eq!(point.spawners_initial as usize, want_spawners);
+            for r in &point.ship_blocks {
+                assert!(sea.chunk_ticking(r.pos), "block placed outside ticking chunks: {:?}", r.pos);
+            }
+        }
+    }
+}
+
+#[test]
+fn failed_placement_rolls_back_and_retries() {
+    let mut sea = Sea::default();
+    let at = [64, WATER_Y, 0];
+    let ship = blueprint(Culture::Pirate, ShipSize::Medium).unwrap();
+    // Deny writes on every rotation's first spawner so all 4 rotations fail placement.
+    for rot in 0..4u8 {
+        let r = rotate(ship.spawners[0], rot);
+        sea.deny_write_pos.insert([at[0] + r[0], at[1] + r[1], at[2] + r[2]]);
+    }
+    let mut point = Point { spawn: at, horde: Horde::of(10), ship: true, ship_amount: 10, ..Point::default() };
+    let mut rng = Rng::new(42);
+    assert!(!place(&mut sea, &mut point, Culture::Pirate, &mut rng));
+    assert!(point.ship_blocks.is_empty());
+    assert!(point.spawners.is_empty());
+    for (pos, (id, _)) in &sea.blocks {
+        assert_eq!(id, &sea.default_at(*pos).0, "partial block left behind at {pos:?}");
+    }
+    // In launch, a failed initial ship site retries and places an intact ship elsewhere.
+    let mut camp = colony();
+    let mut active = Active {
+        culture: Culture::Pirate,
+        faction: raids::raid_faction(None, Culture::Pirate),
+        started: sea.time,
+        nights_left: SHIP_NIGHTS_LEFT,
+        amount: 10,
+        level: 100,
+        diff_mod: 1.0,
+        beds: 8,
+        points: vec![point],
+        ..Active::default()
+    };
+    assert!(raid_run::launch(&mut camp, &mut sea, &mut active));
+    assert_eq!(active.points.len(), 1);
+    assert!(active.points[0].ship);
+    assert_eq!(active.points[0].spawners.len(), 4);
+    assert_ne!(active.points[0].spawn, at);
 }

@@ -1062,6 +1062,10 @@ pub trait World {
     fn restore_block(&mut self, _pos: Pos, _block: &str, _props: &[(String, String)]) -> bool {
         false
     }
+    /// Whether `p` is in a ticking, writable chunk (not a non-ticking border chunk).
+    fn chunk_ticking(&self, p: Pos) -> bool {
+        self.block(p) != BlockView::Unloaded
+    }
     /// A block-state property's value (a chair's `facing`).
     fn property(&self, p: Pos, key: &str) -> Option<String> {
         let _ = (p, key);

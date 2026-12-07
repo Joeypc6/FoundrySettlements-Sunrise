@@ -174,10 +174,29 @@ pub fn launch(camp: &mut Camp, w: &mut dyn World, raid: &mut Active) -> bool {
     let heart = colony_heart(camp);
     let mut room = camp.rt.raid_settings.max_raiders.max(0) as usize + 1;
     let mut any_land = false;
-    for (point, list) in raid.points.iter_mut().zip(units) {
+    let sites = raids::buildings(camp);
+    let mut failed_ships = Vec::new();
+    for (idx, (point, list)) in raid.points.iter_mut().zip(units).enumerate() {
         if point.ship {
-            if super::raid_ships::place(w, point, raid.culture, &mut rng) {
+            let mut placed = super::raid_ships::place(w, point, raid.culture, &mut rng);
+            if !placed {
+                for _ in 0..5 {
+                    let Some(cand) = raids::spawn_point(w, heart, &sites, &mut rng) else { continue };
+                    if !super::raid_ships::fits(w, cand, raid.culture, point.ship_amount.max(1)) {
+                        continue;
+                    }
+                    point.spawn = cand;
+                    if super::raid_ships::place(w, point, raid.culture, &mut rng) {
+                        placed = true;
+                        break;
+                    }
+                }
+            }
+            if placed {
                 super::raid_ships::spawn_landing(w, point, raid.culture, raid.level, raid.diff_mod, raid.tier, heart, &mut room);
+            } else {
+                point.ship = false;
+                failed_ships.push(idx);
             }
             continue;
         }
@@ -198,6 +217,9 @@ pub fn launch(camp: &mut Camp, w: &mut dyn World, raid: &mut Active) -> bool {
         }
         point.campfires = fires;
         point.restore = restore;
+    }
+    for idx in failed_ships.into_iter().rev() {
+        raid.points.remove(idx);
     }
     raid.initial = alive(raid);
     if !any_land {

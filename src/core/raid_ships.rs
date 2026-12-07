@@ -199,7 +199,11 @@ fn fits_base(w: &dyn World, base: Pos, ship: &ShipBlueprint, rot: u8) -> bool {
     let mut bad = 0usize;
     for x in min_x..=max_x {
         for z in min_z..=max_z {
-            if !surface_suitable(w, [base[0] + x, base[1], base[2] + z]) {
+            let p = [base[0] + x, base[1], base[2] + z];
+            if !w.chunk_ticking(p) {
+                return false;
+            }
+            if !surface_suitable(w, p) {
                 bad += 1;
                 if bad > max_bad {
                     return false;
@@ -248,36 +252,56 @@ pub fn place(w: &mut dyn World, point: &mut Point, culture: Culture, rng: &mut R
     let size = ShipSize::for_amount(point.ship_amount.max(1));
     let Some(ship) = blueprint(culture, size) else { return false };
     let start_rot = (rng.next_u64() % 4) as u8;
-    let (rot, base) = (0..4)
-        .find_map(|k| {
-            let r = (start_rot + k) % 4;
-            fit_at(w, point.spawn, ship, r).map(|b| (r, b))
-        })
-        .unwrap_or((start_rot, point.spawn));
-    point.spawn = base;
-    let mut replaced = Vec::with_capacity(ship.parts.len());
-    for part in &ship.parts {
-        let r = rotate(part.offset, rot);
-        let pos = [base[0] + r[0], base[1] + r[1], base[2] + r[2]];
-        let Some((prev_block, prev_props)) = w.full_state(pos) else { continue };
-        let props = rotate_props(&part.props, rot);
-        if w.restore_block(pos, &part.block, &props) {
-            replaced.push(Replaced { pos, block: prev_block, props: prev_props, placed: part.block.clone() });
+    for k in 0..4 {
+        let rot = (start_rot + k) % 4;
+        let Some(base) = fit_at(w, point.spawn, ship, rot) else { continue };
+        let mut replaced = Vec::with_capacity(ship.parts.len());
+        let mut ok = true;
+        for part in &ship.parts {
+            let r = rotate(part.offset, rot);
+            let pos = [base[0] + r[0], base[1] + r[1], base[2] + r[2]];
+            let Some((prev_block, prev_props)) = w.full_state(pos) else {
+                ok = false;
+                break;
+            };
+            let props = rotate_props(&part.props, rot);
+            if w.restore_block(pos, &part.block, &props) {
+                replaced.push(Replaced { pos, block: prev_block, props: prev_props, placed: part.block.clone() });
+            } else {
+                let same = prev_block == part.block && props.iter().all(|(pk, pv)| prev_props.iter().any(|(ek, ev)| ek == pk && ev == pv));
+                if !same {
+                    ok = false;
+                    break;
+                }
+            }
         }
-    }
-    let mut spawners = Vec::with_capacity(ship.spawners.len());
-    for &sp in &ship.spawners {
-        let r = rotate(sp, rot);
-        let pos = [base[0] + r[0], base[1] + r[1], base[2] + r[2]];
-        if cell_state(w, pos).is_some_and(|(id, _)| id == SPAWNER) {
-            spawners.push(pos);
+        let mut spawners = Vec::with_capacity(ship.spawners.len());
+        if ok {
+            for &sp in &ship.spawners {
+                let r = rotate(sp, rot);
+                let pos = [base[0] + r[0], base[1] + r[1], base[2] + r[2]];
+                if cell_state(w, pos).is_some_and(|(id, _)| id == SPAWNER) {
+                    spawners.push(pos);
+                }
+            }
+            if spawners.len() != ship.spawners.len() {
+                ok = false;
+            }
         }
+        if !ok {
+            for r in replaced.into_iter().rev() {
+                w.restore_block(r.pos, &r.block, &r.props);
+            }
+            continue;
+        }
+        point.spawn = base;
+        point.ship_blocks = replaced;
+        point.spawners_initial = spawners.len() as u32;
+        point.spawners = spawners;
+        point.ship_kills = 0;
+        return true;
     }
-    point.ship_blocks = replaced;
-    point.spawners_initial = spawners.len() as u32;
-    point.spawners = spawners;
-    point.ship_kills = 0;
-    !point.spawners.is_empty()
+    false
 }
 
 pub fn find_deck_pos(w: &dyn World, spawn: Pos, radius: i32) -> Option<Pos> {
