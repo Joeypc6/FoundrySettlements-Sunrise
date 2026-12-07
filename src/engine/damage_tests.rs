@@ -505,3 +505,83 @@ fn use_and_a_members_placement_turn_nothing_into_damage() {
     rig.tick();
     assert!(rig.ghosts().is_empty(), "the mark may come after the write");
 }
+
+#[test]
+fn player_fill_orientation_restore_leaves_no_turned_ghost() {
+    let mut rig = Rig::row(LOG, UPRIGHT, 1);
+    assert_eq!(rig.remove(at(0)), Verdict::Queued);
+    rig.tick();
+    assert_eq!(rig.write(at(0), LOG, SIDEWAYS), Verdict::Filled);
+    rig.tick();
+    assert!(rig.ghosts().is_empty());
+    assert_eq!(rig.land.at(at(0)).1, props(UPRIGHT));
+    // Replays the deferred block_changed emitted by restore_block (axis=x -> axis=y).
+    rig.land.set(at(0), LOG, SIDEWAYS);
+    let t = rig.land.time;
+    rig.pending.intend(at(0), LOG.into(), props(UPRIGHT), t + INTENT_TICKS);
+    assert_eq!(rig.write(at(0), LOG, UPRIGHT), Verdict::OwnWrite);
+    rig.tick();
+    assert!(rig.ghosts().is_empty(), "restoring axis after a player fill must not leave a turned ghost");
+}
+
+#[test]
+fn builder_repair_and_placement_writes_leave_no_turned_ghost() {
+    // Repair (Action::Turn -> refill -> restore_block) on a turned ghost.
+    let mut rig = Rig::row(LOG, UPRIGHT, 1);
+    assert_eq!(rig.write(at(0), LOG, SIDEWAYS), Verdict::Queued);
+    rig.tick();
+    assert_eq!(rig.ghosts(), vec![at(0)]);
+    let t = rig.land.time;
+    rig.pending.intend(at(0), LOG.into(), props(UPRIGHT), t + INTENT_TICKS);
+    assert!(rig.camps[0].refill(&mut rig.land, at(0), true));
+    rig.tick();
+    assert!(rig.ghosts().is_empty());
+    rig.land.set(at(0), LOG, SIDEWAYS);
+    assert_eq!(rig.write(at(0), LOG, UPRIGHT), Verdict::OwnWrite);
+    rig.tick();
+    assert!(rig.ghosts().is_empty(), "a builder repair turning a log back must not re-queue a turned ghost");
+
+    // Builder placement / property write on a standing cell.
+    let mut rig = Rig::row(LOG, SIDEWAYS, 1);
+    let t = rig.land.time;
+    rig.pending.intend(at(0), LOG.into(), props(UPRIGHT), t + INTENT_TICKS);
+    assert_eq!(rig.write(at(0), LOG, UPRIGHT), Verdict::OwnWrite);
+    rig.tick();
+    assert!(rig.ghosts().is_empty(), "a builder property write must not queue a turned ghost");
+
+    // Synchronous orientation write while state is held.
+    let _guard = state::QUEUE_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut snap = Snapshot { camps: vec![(OWNER, "Test".into())], ..Snapshot::default() };
+    snap.cells.insert(at(0), Site { camp: 0, building: O });
+    let change = Change { pos: at(0), old: LOG.into(), old_props: props(SIDEWAYS), new: LOG.into(), new_props: props(UPRIGHT), gone: false };
+    let verdict = state::with_state(|_| heard(&snap, change));
+    assert_eq!(verdict, Verdict::OwnWrite);
+}
+
+#[test]
+fn a_stranger_turning_a_log_still_creates_a_turned_ghost() {
+    let mut rig = Rig::row(LOG, UPRIGHT, 1);
+    let t = rig.land.time;
+    rig.pending.intend(at(0), LOG.into(), props(UPRIGHT), t + INTENT_TICKS);
+    assert_eq!(rig.write(at(0), LOG, SIDEWAYS), Verdict::Queued);
+    rig.tick();
+    assert_eq!(rig.ghosts(), vec![at(0)]);
+    assert!(rig.camps[0].damage.ghosts()[0].turned);
+
+    let mut rig = Rig::row(LOG, UPRIGHT, 1);
+    assert_eq!(rig.write(at(0), LOG, SIDEWAYS), Verdict::Queued, "no write of ours: a plain rotation");
+    rig.tick();
+    assert_eq!(rig.ghosts(), vec![at(0)]);
+    assert!(rig.camps[0].damage.ghosts()[0].turned);
+}
+
+#[test]
+fn the_intent_list_stays_bounded_and_prunes() {
+    let mut pending = Pending::default();
+    for x in 0..(EXCUSE_CAP as i32 + 50) {
+        pending.intend([x, 0, 0], LOG.into(), props(UPRIGHT), INTENT_TICKS);
+    }
+    assert_eq!(pending.intended.len(), EXCUSE_CAP);
+    pending.prune(INTENT_TICKS + 1);
+    assert!(pending.intended.is_empty());
+}
