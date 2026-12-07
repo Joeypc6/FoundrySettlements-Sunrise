@@ -1,10 +1,32 @@
 //! Seed faction colonies (FACTIONS-EVO 5.1, 5.2): where the structure sets put a colony or camp for a world
 //! seed and which faction holds it. S1 adds `Site`, `advance` and founding on top.
 
-use super::Pos;
+use super::diplomacy::{self, Roster};
+use super::evolution::{self, DAY};
 use super::factions::FactionKind;
 use super::fishing::mix;
+use super::{Pos, short};
 use serde::{Deserialize, Serialize};
+
+pub const REGION_CHUNKS: i32 = 128;
+pub const REGION_BLOCKS: i32 = REGION_CHUNKS * 16;
+pub const REGION_VERSION: u32 = 1;
+pub const MAX_LOOTED: usize = 32;
+
+pub const COLONY_STYLES: [&str; 12] = [
+    "medieval_birch",
+    "medieval_oak",
+    "medieval_spruce",
+    "medieval_dark_oak",
+    "asian",
+    "caledonia",
+    "lostmesacity",
+    "desertoasis",
+    "shire",
+    "incan",
+    "colonial",
+    "warpednetherlands",
+];
 
 /// One `random_spread` structure set of `data/foundry_settlements/worldgen/structure_set`.
 pub struct SeedSet {
@@ -23,10 +45,54 @@ pub const SETS: [SeedSet; 5] = [
     SeedSet { name: "ship", spacing: 55, separation: 25, salt: 1_225_566_777 },
 ];
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum SiteKey {
     Seed { set: u8, cx: i32, cz: i32 },
     Founded { epoch: u32, n: u8 },
+}
+
+impl Default for SiteKey {
+    fn default() -> Self {
+        SiteKey::Seed { set: 0, cx: 0, cz: 0 }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SiteState {
+    #[default]
+    Planned,
+    Inhabited,
+    Abandoned,
+    Ruined,
+    Claimed,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Site {
+    pub key: SiteKey,
+    pub pos: [i32; 2],
+    pub y: Option<i32>,
+    pub faction: u8,
+    pub state: SiteState,
+    pub name: String,
+    pub style: String,
+    pub population: f32,
+    pub wealth: f32,
+    pub tier: u8,
+    pub last_tick: u64,
+    pub ruined_at: Option<u64>,
+    pub built: u16,
+    pub looted: Vec<[i32; 3]>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct RegionState {
+    pub version: u32,
+    pub expanded_to: u64,
+    pub sites: Vec<Site>,
+    pub empty_cells: Vec<SiteKey>,
 }
 
 /// `java.util.Random`, as `LegacyRandomSource` draws.
@@ -155,6 +221,218 @@ pub fn owner(seed: u64, set: u8, cx: i32, cz: i32, structure: &str, inhabited_pe
 /// The site's own name, from its faction's list.
 pub fn name(seed: u64, set: u8, cx: i32, cz: i32, faction: FactionKind) -> &'static str {
     faction.names()[(roll(seed, set, cx, cz, 3) % 24) as usize]
+}
+
+pub fn pure_owner(seed: u64, set: u8, cx: i32, cz: i32, inhabited_percent: i32) -> Option<FactionKind> {
+    owner(seed, set, cx, cz, "", inhabited_percent)
+}
+
+pub fn region_of_block(pos: [i32; 2]) -> [i32; 2] {
+    [pos[0].div_euclid(REGION_BLOCKS), pos[1].div_euclid(REGION_BLOCKS)]
+}
+
+pub fn region_of_chunk(chunk: [i32; 2]) -> [i32; 2] {
+    [chunk[0].div_euclid(REGION_CHUNKS), chunk[1].div_euclid(REGION_CHUNKS)]
+}
+
+pub fn candidates_in_chunk_box(seed: i64, min_chunk: [i32; 2], max_chunk: [i32; 2]) -> Vec<SiteKey> {
+    let mut out = Vec::new();
+    for (i, set) in SETS.iter().enumerate() {
+        let min_rx = min_chunk[0].div_euclid(set.spacing);
+        let max_rx = max_chunk[0].div_euclid(set.spacing);
+        let min_rz = min_chunk[1].div_euclid(set.spacing);
+        let max_rz = max_chunk[1].div_euclid(set.spacing);
+        for rz in min_rz..=max_rz {
+            for rx in min_rx..=max_rx {
+                let [cx, cz] = candidate(seed, set, rx, rz);
+                if cx >= min_chunk[0] && cx <= max_chunk[0] && cz >= min_chunk[1] && cz <= max_chunk[1] {
+                    out.push(SiteKey::Seed { set: i as u8, cx, cz });
+                }
+            }
+        }
+    }
+    out
+}
+
+pub fn region_candidates(seed: i64, region: [i32; 2]) -> Vec<SiteKey> {
+    let min_chunk = [region[0] * REGION_CHUNKS, region[1] * REGION_CHUNKS];
+    let max_chunk = [min_chunk[0] + REGION_CHUNKS - 1, min_chunk[1] + REGION_CHUNKS - 1];
+    candidates_in_chunk_box(seed, min_chunk, max_chunk)
+}
+
+pub fn is_colony_faction(kind: FactionKind) -> bool {
+    matches!(kind, FactionKind::CivilSettlement | FactionKind::CivilGuild | FactionKind::RoughUnion | FactionKind::GentleTribe)
+}
+
+pub fn faction_tier(faction: u8, evo: f64) -> u8 {
+    let world_tier = evolution::tier(evo);
+    FactionKind::from_id(faction).map_or(world_tier, |k| k.tech_tier(world_tier))
+}
+
+pub fn capacity(colony: bool, tier: u8) -> f32 {
+    if colony {
+        12.0 + 4.0 * f32::from(tier)
+    } else {
+        8.0 + 3.0 * f32::from(tier)
+    }
+}
+
+pub fn style_of_structure(structure: &str) -> String {
+    let s = short(structure);
+    s.strip_suffix("_colony").unwrap_or(s).to_owned()
+}
+
+pub fn default_style(kind: FactionKind, roll: u64) -> &'static str {
+    match kind {
+        FactionKind::CivilSettlement | FactionKind::CivilGuild | FactionKind::RoughUnion => COLONY_STYLES[(roll % COLONY_STYLES.len() as u64) as usize],
+        FactionKind::GentleTribe => {
+            if roll & 1 == 0 {
+                "incan"
+            } else {
+                "shire"
+            }
+        }
+        FactionKind::FierceTribe => "amazon_camp",
+        FactionKind::Barbarians => "barbarian_camp",
+        FactionKind::DesertRaiders => "desert_camp",
+        FactionKind::Pirates | FactionKind::Norsemen => "ship",
+    }
+}
+
+impl Site {
+    pub fn new_seed(seed: u64, set: u8, cx: i32, cz: i32, structure: &str, inhabited_percent: i32) -> Site {
+        let key = SiteKey::Seed { set, cx, cz };
+        let pos = centre([cx, cz]);
+        let style = style_of_structure(structure);
+        match owner(seed, set, cx, cz, structure, inhabited_percent) {
+            Some(kind) => Site {
+                key,
+                pos,
+                y: None,
+                faction: kind.slot(),
+                state: SiteState::Inhabited,
+                name: name(seed, set, cx, cz, kind).to_owned(),
+                style,
+                population: 0.6 * capacity(set == 0, 0),
+                wealth: 0.0,
+                tier: 0,
+                last_tick: 0,
+                ruined_at: None,
+                built: 0,
+                looted: Vec::new(),
+            },
+            None => Site {
+                key,
+                pos,
+                y: None,
+                faction: 0,
+                state: SiteState::Abandoned,
+                name: String::new(),
+                style,
+                population: 0.0,
+                wealth: 0.0,
+                tier: 0,
+                last_tick: 0,
+                ruined_at: None,
+                built: 0,
+                looted: Vec::new(),
+            },
+        }
+    }
+
+    pub fn is_colony(&self) -> bool {
+        match self.key {
+            SiteKey::Seed { set, .. } => set == 0,
+            SiteKey::Founded { .. } => FactionKind::from_id(self.faction).is_some_and(is_colony_faction),
+        }
+    }
+
+    pub fn is_active_life(&self) -> bool {
+        matches!(self.state, SiteState::Inhabited | SiteState::Planned)
+    }
+
+    pub fn record_looted(&mut self, pos: [i32; 3]) -> bool {
+        if self.looted.contains(&pos) {
+            return false;
+        }
+        if self.looted.len() >= MAX_LOOTED {
+            self.looted.remove(0);
+        }
+        self.looted.push(pos);
+        true
+    }
+
+    pub fn ruin(&mut self, now: u64) {
+        self.state = SiteState::Ruined;
+        self.ruined_at = Some(now);
+        self.population = 0.0;
+        self.last_tick = self.last_tick.max(now);
+    }
+}
+
+impl RegionState {
+    pub fn new() -> RegionState {
+        RegionState { version: REGION_VERSION, expanded_to: 0, sites: Vec::new(), empty_cells: Vec::new() }
+    }
+
+    pub fn encode(&self) -> String {
+        serde_json::to_string(self).expect("region state always serializes")
+    }
+
+    pub fn decode(text: &str) -> Result<RegionState, serde_json::Error> {
+        serde_json::from_str(text)
+    }
+
+    pub fn advance_all(&mut self, now: u64, evo: f64, roster: Option<&Roster>) {
+        for site in &mut self.sites {
+            match roster {
+                Some(r) => advance_with_roster(site, now, evo, r),
+                None => advance(site, now, evo),
+            }
+        }
+    }
+}
+
+pub fn advance(site: &mut Site, now: u64, evo: f64) {
+    advance_rate(site, now, evo, 1.0);
+}
+
+pub fn advance_with_roster(site: &mut Site, now: u64, evo: f64, roster: &Roster) {
+    let mult = roster.get(site.faction).map_or(1.0, |row| f64::from(diplomacy::growth_factor(&row.beliefs)));
+    advance_rate(site, now, evo, mult);
+}
+
+pub fn advance_rate(site: &mut Site, now: u64, evo: f64, growth_mult: f64) {
+    if !site.is_active_life() {
+        site.last_tick = site.last_tick.max(now);
+        return;
+    }
+    site.tier = site.tier.max(faction_tier(site.faction, evo));
+    if now <= site.last_tick {
+        return;
+    }
+    let dt = now - site.last_tick;
+    site.last_tick = now;
+    let d = (dt as f64) / (DAY as f64);
+    let k = f64::from(capacity(site.is_colony(), site.tier));
+    let rp = 0.05 * growth_mult.max(0.0);
+    let rw = 0.03;
+    let p0 = f64::from(site.population);
+    let w0 = f64::from(site.wealth);
+    let ep = (-rp * d).exp();
+    let ew = (-rw * d).exp();
+    let p1 = k - (k - p0) * ep;
+    let m = f64::from(50 + 25 * u32::from(site.tier));
+    let mk = m * k;
+    // Coupled linear ODE solution keeps wealth composable when an interval is split while population grows.
+    let coupling = if (rw - rp).abs() < 1e-12 {
+        m * (k - p0) * rw * d * ew
+    } else {
+        m * (k - p0) * (rw / (rw - rp)) * (ep - ew)
+    };
+    let w1 = mk + (w0 - mk) * ew - coupling;
+    site.population = p1.max(0.0) as f32;
+    site.wealth = w1.max(0.0) as f32;
 }
 
 #[cfg(test)]
