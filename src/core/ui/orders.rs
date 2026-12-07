@@ -9,11 +9,13 @@ use super::lane_c::Ext;
 use super::view::Txt;
 use super::wire::{Reader, Writer};
 use crate::core::camp::Camp;
+use crate::core::damage::GhostBlock;
 use crate::core::modules::{RequestKind, Scope};
 use crate::core::screens::{Live, asker, request_status};
 use crate::core::work_orders_ui as wo;
-use crate::core::short;
+use crate::core::{Pos, short};
 use crate::line;
+use std::collections::BTreeMap;
 
 /// The most rows a list sends.
 pub const MAX_ROWS: usize = 200;
@@ -40,9 +42,22 @@ pub struct OrderRow {
     pub info: Txt,
 }
 
+/// One damaged building in the work orders window's Damaged section (REPAIR-RP5).
+#[derive(Clone, Debug, PartialEq)]
+pub struct DamagedRow {
+    pub name: Txt,
+    pub blocks: u32,
+    pub needs: Txt,
+    pub held: bool,
+    pub ordered: bool,
+    pub armed: bool,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Orders {
     pub rows: Vec<OrderRow>,
+    /// Damaged buildings with ghosts (REPAIR-RP5).
+    pub damaged: Vec<DamagedRow>,
     /// All the open orders (the rows may stop short of them).
     pub total: u16,
     /// The requests tab's count.
@@ -97,6 +112,17 @@ impl OrderRow {
     }
 }
 
+impl DamagedRow {
+    fn write(&self, w: &mut Writer) {
+        self.name.write(w);
+        w.u32(self.blocks);
+        self.needs.write(w);
+        w.bool(self.held);
+        w.bool(self.ordered);
+        w.bool(self.armed);
+    }
+}
+
 impl RequestRow {
     fn write(&self, w: &mut Writer) {
         self.name.write(w);
@@ -126,6 +152,10 @@ impl Orders {
         for o in self.rows.iter().take(MAX_ROWS) {
             o.write(w);
         }
+        w.u16(self.damaged.len().min(MAX_ROWS) as u16);
+        for d in self.damaged.iter().take(MAX_ROWS) {
+            d.write(w);
+        }
     }
 
     pub fn read(r: &mut Reader) -> Option<Orders> {
@@ -145,7 +175,19 @@ impl Orders {
                 info: Txt::read(r, 0)?,
             });
         }
-        Some(Orders { rows, total, requests })
+        let m = r.count(8)?;
+        let mut damaged = Vec::with_capacity(m);
+        for _ in 0..m {
+            damaged.push(DamagedRow {
+                name: Txt::read(r, 0)?,
+                blocks: r.u32()?,
+                needs: Txt::read(r, 0)?,
+                held: r.bool()?,
+                ordered: r.bool()?,
+                armed: r.bool()?,
+            });
+        }
+        Some(Orders { rows, damaged, total, requests })
     }
 }
 
@@ -205,7 +247,46 @@ pub fn orders(camp: &Camp, live: &Live, t: &mut Ext) -> Orders {
         t.builders.push(builder_id);
         rows.push(row);
     }
-    Orders { rows, total: count(open_orders(camp)), requests: count(camp.modules.board.list(Scope::Open).len()) }
+    // REPAIR-RP5: Damaged section, covering huts, residences and the town hall.
+    let mut by_building: BTreeMap<Pos, Vec<&GhostBlock>> = BTreeMap::new();
+    for g in camp.damage.ghosts() {
+        by_building.entry(g.building).or_default().push(g);
+    }
+    let mut damaged = Vec::new();
+    for (building, ghosts) in by_building.into_iter().take(MAX_ROWS) {
+        let name = match camp.standing_orders().into_iter().find(|o| o.origin == building) {
+            Some(o) => Txt::lit(o.blueprint.name.replace('_', " ")),
+            None => Txt::key("block.foundry_settlements.town_hall"),
+        };
+        let mut items: BTreeMap<String, u32> = BTreeMap::new();
+        for g in &ghosts {
+            if let Some(item) = g.item.as_ref().filter(|_| !g.turned) {
+                *items.entry(crate::core::modules::item_name(item)).or_default() += 1;
+            }
+        }
+        let needs = if items.is_empty() {
+            Txt::key("ui.foundry_settlements.damage_no_items")
+        } else {
+            let mut list: Vec<(String, u32)> = items.into_iter().collect();
+            list.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+            Txt::lit(list.into_iter().map(|(item, n)| format!("{n} {item}")).collect::<Vec<_>>().join(", "))
+        };
+        let ordered = camp.ghost_order(building).is_some() || camp.orders.iter().any(|o| !o.done && !o.ghosts && o.origin == building);
+        let row = DamagedRow {
+            name,
+            blocks: ghosts.len() as u32,
+            needs,
+            held: camp.repair_held(building),
+            ordered,
+            armed: camp.clear_armed(building),
+        };
+        if !fits(&mut used, |w| row.write(w)) {
+            break;
+        }
+        t.damaged.push(building);
+        damaged.push(row);
+    }
+    Orders { rows, damaged, total: count(open_orders(camp)), requests: count(camp.modules.board.list(Scope::Open).len()) }
 }
 
 /// The requests tab: what the huts and colonists ask for.

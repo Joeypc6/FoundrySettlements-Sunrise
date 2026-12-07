@@ -107,6 +107,8 @@ pub enum Click {
     BuilderMode { wp: u32 },
     // REPAIR-RP2: forget a damaged building's ghosts (the first click arms, a second confirms).
     DamageClear { building: super::Pos },
+    // REPAIR-RP5: order a damaged building's repair now (lifts pause, ignores repair_auto and delay).
+    DamageRepair { building: super::Pos },
     /// B-4: banish a colonist from the camp (MANAGE_HUTS; the UI lane adds the button).
     Banish { id: ColonistId },
     // ANIMALS
@@ -313,6 +315,11 @@ fn apply_click(camp: &mut Camp, screen: Screen, click: &Click, right: bool, styl
         // REPAIR-RP2
         Click::DamageClear { building } => {
             camp.click_clear(*building);
+            Some(screen)
+        }
+        // REPAIR-RP5
+        Click::DamageRepair { building } => {
+            camp.repair_building(*building);
             Some(screen)
         }
         Click::Banish { id } => {

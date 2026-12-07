@@ -7,7 +7,7 @@ use super::build::Targets;
 use super::ids::{Act, Id, Link};
 use super::view::{Body, Txt};
 use super::{orders, research, rooms};
-use crate::core::ColonistId;
+use crate::core::{ColonistId, Pos};
 use crate::core::camp::Camp;
 use crate::core::room_info::RoomKey;
 use crate::core::screens::{Click, Live, Screen};
@@ -18,6 +18,8 @@ pub struct Ext {
     /// The work orders' ids, in the rows' order, and each one's builder.
     pub orders: Vec<u32>,
     pub builders: Vec<Option<ColonistId>>,
+    // REPAIR-RP5: damaged buildings' origins in the work orders window's Damaged section.
+    pub damaged: Vec<Pos>,
     pub requests: Vec<u32>,
     /// The rooms' keys, in the table's order, and the shown room's sleepers.
     pub rooms: Vec<RoomKey>,
@@ -83,6 +85,9 @@ pub fn resolve(t: &Targets, id: Id) -> Option<Option<Click>> {
             Act::OrderStep if matches!(t.screen, Screen::WorkOrders(_)) => Click::OrderStep { id: *e.orders.get(row / 2)?, up: row % 2 == 1 },
             Act::OrderCancel if matches!(t.screen, Screen::WorkOrders(_)) => Click::OrderCancel { id: *e.orders.get(row)? },
             Act::OrderBuilder if matches!(t.screen, Screen::WorkOrders(_)) => Click::Open(Screen::Colonist((*e.builders.get(row)?)?)),
+            // REPAIR-RP5
+            Act::DamageRepair if matches!(t.screen, Screen::WorkOrders(_)) => Click::DamageRepair { building: *e.damaged.get(row)? },
+            Act::DamageClear if matches!(t.screen, Screen::WorkOrders(_)) => Click::DamageClear { building: *e.damaged.get(row)? },
             Act::RequestHandIn if t.screen == Screen::Requests => Click::RequestHandIn(*e.requests.get(row)?),
             Act::RequestWithdraw if t.screen == Screen::Requests => Click::RequestWithdraw(*e.requests.get(row)?),
             // Rooms.
