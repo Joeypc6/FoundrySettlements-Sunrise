@@ -797,6 +797,19 @@ impl Body {
         self.slain = true;
     }
 
+    /// A cure: every wound, the blood lost and the infections are gone and the vital organs a death
+    /// destroyed are whole again. Lost limbs and bionics stay as they are.
+    pub fn revive(&mut self) {
+        self.slain = false;
+        self.blood = 1.0;
+        for p in &mut self.parts {
+            p.injuries.clear();
+            if p.state == State::Missing && matches!(p.kind, Kind::Brain | Kind::Heart | Kind::Lung | Kind::Liver | Kind::Kidney) {
+                p.state = State::Natural;
+            }
+        }
+    }
+
     /// A hit on a given part.
     pub fn hurt(&mut self, idx: usize, amount: f32, kind: Damage) -> Blow {
         self.hurt_ctx(idx, amount, kind, HurtCtx::default())

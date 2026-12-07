@@ -7,9 +7,13 @@ use crate::core::corpses::{self, Gear};
 use crate::core::{Pos, Slot};
 use crate::line;
 use mod_api::*;
+use std::collections::HashMap;
 
 /// Mixed into the dead colonist's UUID: the cargo key under which its corpse keeps its stacks.
 const GEAR_KEY: u128 = 0x666f_756e_6472_795f_636f_7270_7365_0000;
+
+/// Mixed into the colonist's UUID: the base cargo key of what an infected colonist wore (one entry per slot, in the low bits).
+const INFECTED_KEY: u128 = 0x666f_756e_6472_795f_696e_6665_6374_0000;
 
 const SLOTS: [(Slot, EquipmentSlot); 6] = [
     (Slot::Head, EquipmentSlot::Head),
@@ -19,6 +23,40 @@ const SLOTS: [(Slot, EquipmentSlot); 6] = [
     (Slot::MainHand, EquipmentSlot::MainHand),
     (Slot::OffHand, EquipmentSlot::OffHand),
 ];
+
+/// Keeps what an infected colonist wore and held in `cargo` (untainted, one entry per slot) and returns the base key
+/// for [`unstow`]; `None` when there was nothing.
+pub fn stow(cargo: &mut HashMap<u128, Cargo>, uuid: u128, gear: Vec<(Slot, ItemStack)>) -> Option<u128> {
+    let base = (uuid ^ INFECTED_KEY) & !0xF;
+    let mut any = false;
+    for (slot, stack) in gear {
+        cargo.entry(base | slot as u128).or_default().add(stack);
+        any = true;
+    }
+    any.then_some(base)
+}
+
+/// Takes back what [`stow`] kept under `base`, with the slot each piece was in.
+pub fn unstow(cargo: &mut HashMap<u128, Cargo>, base: u128) -> Vec<(Slot, ItemStack)> {
+    let mut out = Vec::new();
+    for (slot, _) in SLOTS {
+        if let Some(kept) = cargo.remove(&(base | slot as u128)) {
+            out.extend(kept.stacks.into_iter().map(|s| (slot, s)));
+        }
+    }
+    out
+}
+
+/// Puts `gear` back on `entity`, each piece in its slot.
+pub fn wear(host: &mut dyn ServerHost, entity: EntityRef, gear: Vec<(Slot, ItemStack)>) {
+    let Some(living) = host.living(entity) else { return };
+    for (slot, stack) in gear {
+        let Some((_, e)) = SLOTS.iter().find(|(s, _)| *s == slot) else { continue };
+        if let Err(err) = living.set_equipment(host, *e, Some(stack)) {
+            log::warn!("Foundry Settlements: a cured colonist's {slot:?} gear could not be put back: {err:?}");
+        }
+    }
+}
 
 /// What `entity` wears and holds (read-only, so it is safe inside the death hook).
 pub fn equipment(host: &mut dyn ServerHost, entity: EntityRef) -> Vec<(Slot, ItemStack)> {
