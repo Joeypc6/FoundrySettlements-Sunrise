@@ -102,6 +102,7 @@ pub(super) fn with_view(host: &mut dyn ServerHost, source: &CommandSource, f: im
             }
         }
         let time = level.game_time(&*host).unwrap_or(0).max(0) as u64;
+        camp.rt.rules = state.rules.clone();
         let mut w = world::SunriseWorld {
             host: RefCell::new(&mut *host),
             level,
@@ -631,8 +632,13 @@ fn sheet(camp: &Camp, w: &world::SunriseWorld<'_, '_>, id: ColonistId) -> Vec<Te
 
 /// Spawns a new colonist for `owner`'s camp nearest `at`, beside `at`; its name.
 pub(super) fn recruit_one(host: &mut dyn ServerHost, level: LevelRef, owner: u128, at: [f64; 3]) -> Result<&'static str, Text> {
-    let (count, cap) = with_state(|state| camp_of(state, owner, Some(at)).map(|i| (state.camps[i].colonists.len(), state.camps[i].cap())))
-        .ok_or_else(|| tr!("message.foundry_settlements.no_camp", "You have no camp."))?;
+    let (count, cap, name) = with_state(|state| {
+        camp_of(state, owner, Some(at)).map(|i| {
+            let camp = &state.camps[i];
+            (camp.colonists.len(), camp.cap(), crate::core::captivity::pick_recruit_name(camp, &NAMES))
+        })
+    })
+    .ok_or_else(|| tr!("message.foundry_settlements.no_camp", "You have no camp."))?;
     if count >= cap {
         return Err(tr!("message.foundry_settlements.recruit_full", "The camp has room for %s colonists; research Outpost and Hamlet for more.", cap));
     }
@@ -641,7 +647,6 @@ pub(super) fn recruit_one(host: &mut dyn ServerHost, level: LevelRef, owner: u12
         .ok_or_else(|| tr!("message.foundry_settlements.recruit_spawn_failed", "The colonist couldn't be spawned here."))?;
     let uuid = entity.uuid(host).ok_or_else(|| tr!("message.foundry_settlements.recruit_vanished", "The colonist vanished."))?;
     super::colonist_joined(host, entity);
-    let name = NAMES[count % NAMES.len()];
     let _ = entity.set_custom_name(host, Some(Text::literal(name.to_owned())));
     with_state(|state| {
         if let Some(i) = camp_of(state, owner, Some(at)) {
@@ -2511,6 +2516,67 @@ pub fn all() -> Vec<CommandRegistration> {
                 }
             })
         }),
+        // KIDNAP (begin)
+        Command::new("foundry captives").executes(|host, source, _| {
+            let uuid = player_of(source)?.uuid();
+            with_camp(host, source, |host, camp| {
+                if !camp.can(uuid, Action::AccessHuts) {
+                    return fail(tr!("message.foundry_settlements.no_access_huts", "Your rank may not access huts."));
+                }
+                for l in crate::core::captivity::known_lines(camp) {
+                    say(host, text(&l));
+                }
+                Ok(camp.kidnapped.len() as i32)
+            })
+        }),
+        Command::op("foundry captive take <colonist:word> <faction:integer(0,8)>", 2).executes(|host, source, cmd| {
+            let name = word(cmd, "colonist").unwrap_or_default().to_owned();
+            let faction = int(cmd, "faction").unwrap_or(6).clamp(0, 8) as u8;
+            let now = overworld_time(host);
+            let answer = with_view(host, source, move |camp, w| {
+                let Some(id) = named(camp, &name).or_else(|| named(camp, &name.replace('_', " "))) else {
+                    return vec![tr!("message.foundry_settlements.no_colonist_in", "No colonist named %s in %s.", name, camp.name.clone())];
+                };
+                match crate::core::captivity::take_colonist(camp, w, id, faction, now) {
+                    Ok(line) | Err(line) => vec![text(&line)],
+                }
+            });
+            with_state(|state| state.dirty = true);
+            answer
+        }),
+        Command::op("foundry captive truth", 2).executes(|host, source, _| {
+            with_camp(host, source, |host, camp| {
+                for l in crate::core::captivity::truth_lines(camp) {
+                    say(host, text(&l));
+                }
+                Ok(camp.kidnapped.len() as i32)
+            })
+        }),
+        Command::op("foundry captive age <name:word> <hours:integer(1,10000)>", 2).executes(|host, source, cmd| {
+            use crate::core::World;
+            let name = word(cmd, "name").unwrap_or_default().to_owned();
+            let hours = int(cmd, "hours").unwrap_or(1).max(1) as u32;
+            let now = overworld_time(host);
+            let answer = with_view(host, source, move |camp, w| {
+                let seed = w.world_seed();
+                match crate::core::captivity::age_record(camp, &name, hours, seed, now) {
+                    Ok(line) | Err(line) => vec![text(&line)],
+                }
+            });
+            with_state(|state| state.dirty = true);
+            answer
+        }),
+        Command::op("foundry captive fate <name:word> <what:word>", 2).executes(|host, source, cmd| {
+            let name = word(cmd, "name").unwrap_or_default().to_owned();
+            let what = word(cmd, "what").unwrap_or_default().to_owned();
+            let now = overworld_time(host);
+            let answer = with_view(host, source, move |camp, w| match crate::core::captivity::set_fate(camp, w, &name, &what, now) {
+                Ok(line) | Err(line) => vec![text(&line)],
+            });
+            with_state(|state| state.dirty = true);
+            answer
+        }),
+        // KIDNAP (end)
     ]
 }
 

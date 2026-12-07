@@ -384,6 +384,9 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
             };
             w.keep_hands();
             camp.rt.research_speed = state.rules.research_speed;
+            // KIDNAP (begin)
+            camp.rt.rules = state.rules.clone();
+            // KIDNAP (end)
             camp.rt.animal_rules = crate::core::animals::Settings::of(&state.rules);
             camp.rt.infest_rules = crate::core::infest::Settings::of(&state.rules);
             camp.rt.mob_rules = crate::core::mobs::Settings::of(&state.rules);
@@ -515,7 +518,12 @@ fn visitors(host: &mut dyn ServerHost, level: LevelRef, camp: &mut crate::core::
     if !camp.visit_due(now) {
         return;
     }
-    let used: Vec<&str> = camp.colonists.iter().map(|c| c.name.as_str()).collect();
+    let used: Vec<&str> = camp
+        .colonists
+        .iter()
+        .map(|c| c.name.as_str())
+        .chain(camp.kidnapped.iter().map(|k| k.info.name.as_str()))
+        .collect();
     let Some(name) = commands::NAMES.iter().copied().find(|n| !used.contains(n)) else { return };
     let c = camp.center;
     let at = [c[0] as f64 + 0.5, c[1] as f64, c[2] as f64 + 3.5];

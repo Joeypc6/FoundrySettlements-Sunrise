@@ -10,7 +10,7 @@ fn defaults_match_the_table() {
         (8, 4, 20, 3, 0)
     );
     assert_eq!((r.abandon_clear_officers, r.research_speed, r.debug_away_speed, r.op_bypass_level, r.creative_research_completion), (false, 100, 1, 2, false));
-    assert_eq!(r.list().len(), 108);
+    assert_eq!(r.list().len(), 166);
     assert!(!r.raid_doctors_shelter);
     // VILLAGES-V1
     assert_eq!((r.villages_vanilla, r.villages_convert), (false, true));
@@ -207,6 +207,20 @@ fn infestation_keys_have_the_spec_defaults_and_ranges() {
     assert!(old.infestations && old.infestation_spread && old.infestation_sites && old.infestation_auto_clear);
     assert_eq!((old.infestation_first_day, old.infestation_days, old.infestation_max_hives), (10, 20, 30));
     assert_eq!((old.infestation_insect_cap, old.infestation_roof_depth, old.infestation_max_light, old.infestation_mining_permille), (24, 8, 7, 1));
+fn kidnap_keys_have_spec_defaults_and_bounds() {
+    let mut r = Rules::default();
+    assert_eq!((r.captive_max_records, r.captive_max_days, r.debug_captive_speed), (8, 20, 1));
+    assert_eq!((r.romance_enabled, r.children_enabled), (true, true));
+    assert_eq!(r.mood_my_lover_died, -20);
+    r.set("captive_max_records", "1").unwrap();
+    r.set("captive_max_records", "32").unwrap();
+    assert!(r.set("captive_max_records", "0").is_err());
+    assert!(r.set("captive_max_records", "33").is_err());
+    r.set("mood_kidnapped_lover", "-50").unwrap();
+    r.set("mood_kidnapped_lover", "50").unwrap();
+    assert!(r.set("mood_kidnapped_lover", "-51").is_err());
+    assert!(r.set("mood_kidnapped_lover", "51").is_err());
+    assert_eq!(Rules::decode(r#"{"research_speed": 250}"#).captive_max_days, 20);
 }
 
 #[test]
