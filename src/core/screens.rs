@@ -345,7 +345,10 @@ fn apply_click(camp: &mut Camp, screen: Screen, click: &Click, right: bool, styl
         }
         Click::Trade(act) => {
             let now = camp.rt.last_tick.unwrap_or(0);
-            camp.trade_act(act, right, now);
+            if camp.trade_act(act, right, now) && !matches!(act, super::traders::Act::Hire(_)) {
+                // VILLAGES-V7: first Foundry trade grants "What a Deal!" (never Act::Hire).
+                camp.rt.advancements.push(super::camp::VillageAdvancement::Trade);
+            }
             Some(screen)
         }
         Click::Op(op) => super::operations::apply_click(camp, op, right, screen),
