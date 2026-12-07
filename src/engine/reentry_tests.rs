@@ -783,3 +783,11 @@ fn an_unauthorised_right_click_on_a_lever_is_still_refused_with_the_state_held()
     });
     townhall::refresh(&[]);
 }
+
+/// A2's corpse hooks touch only slice-local locks and `engine::animals::table`, never the state.
+#[test]
+fn animal_corpse_hooks_take_no_state() {
+    with_state(|_| {
+        super::animals::corpse::probe(999);
+    });
+}

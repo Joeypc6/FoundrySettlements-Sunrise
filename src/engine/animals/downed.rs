@@ -56,11 +56,11 @@ fn roll_percent(entity: u32, salt: u64) -> u32 {
     ((n.wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 40) % 100) as u32
 }
 
-fn has_tag(host: &dyn Host, entity: EntityRef, tag: &str) -> bool {
+pub(super) fn has_tag(host: &dyn Host, entity: EntityRef, tag: &str) -> bool {
     entity.tags(host).is_some_and(|t| t.contains(tag))
 }
 
-fn is_downable(host: &dyn Host, entity: EntityRef, kind: &str) -> bool {
+pub(super) fn is_downable(host: &dyn Host, entity: EntityRef, kind: &str) -> bool {
     if is_hard_excluded_kind(kind) {
         return false;
     }
@@ -133,7 +133,7 @@ fn on_animal_bed(host: &dyn Host, level: LevelRef, entity: EntityRef) -> bool {
     block_id_at(host, level, [x, y, z]) == Some(ANIMAL_BED) || block_id_at(host, level, [x, y - 1, z]) == Some(ANIMAL_BED)
 }
 
-fn in_fire_or_lava(host: &dyn Host, level: LevelRef, entity: EntityRef) -> bool {
+pub(super) fn in_fire_or_lava(host: &dyn Host, level: LevelRef, entity: EntityRef) -> bool {
     let Some(pos) = entity.position(host) else { return false };
     let (x, y, z) = (pos[0].floor() as i32, pos[1].floor() as i32, pos[2].floor() as i32);
     matches!(
@@ -142,11 +142,11 @@ fn in_fire_or_lava(host: &dyn Host, level: LevelRef, entity: EntityRef) -> bool 
     )
 }
 
-fn game_time(host: &dyn ServerHost) -> u64 {
+pub(super) fn game_time(host: &dyn ServerHost) -> u64 {
     host.level(crate::engine::DIMENSION).and_then(|l| l.game_time(host)).unwrap_or(0).max(0) as u64
 }
 
-fn apply_lying_pose(host: &mut dyn ServerHost, entity: EntityRef, kind: &str, now: u64) {
+pub(super) fn apply_lying_pose(host: &mut dyn ServerHost, entity: EntityRef, kind: &str, now: u64) {
     if kind == "minecraft:camel" {
         let mut nbt = Compound::new();
         nbt.insert(JavaString::from("LastPoseTick"), Tag::Long(-(now as i64).max(1)));

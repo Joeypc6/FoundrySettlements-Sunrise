@@ -97,7 +97,7 @@ pub fn all() -> Vec<CommandRegistration> {
         Command::op("foundry animal release", 2).executes(|host, source, _| on_nearest(host, source, |h, a, _| super::tame::release(h, a))),
         Command::op("foundry animal bond", 2).executes(|host, source, _| on_nearest(host, source, super::bond::force)),
         Command::op("foundry animal product", 2).executes(|host, source, _| on_nearest(host, source, |h, a, _| super::gather::force_product(h, a))),
-        Command::op("foundry animal rot <permille:integer(0,1000)>", 2).executes(|host, source, cmd| {
+        Command::op("foundry animal rot <permille:integer(0,3000)>", 2).executes(|host, source, cmd| {
             let permille = int(cmd, "permille").unwrap_or(0).max(0) as u32;
             on_nearest(host, source, |h, a, _| super::corpse::set_rot(h, a, permille))
         }),
