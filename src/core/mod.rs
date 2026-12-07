@@ -34,6 +34,7 @@ pub mod diplomacy;
 pub mod downed;
 pub mod downed_fate;
 pub mod evolution;
+pub mod expansion;
 pub mod exposure;
 pub mod factions;
 pub mod goodwill;
