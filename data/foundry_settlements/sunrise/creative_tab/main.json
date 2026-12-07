@@ -139,6 +139,7 @@
     "foundry_settlements:animal_bed",
     "foundry_settlements:feed_trough",
     "foundry_settlements:feeding_spot",
-    "foundry_settlements:volatile_oil"
+    "foundry_settlements:volatile_oil",
+    "foundry_settlements:sterile_tile"
   ]
 }
