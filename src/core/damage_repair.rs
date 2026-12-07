@@ -167,6 +167,18 @@ impl Camp {
         true
     }
 
+    /// Orders one damaged building's repair now, lifting any pause; ignores `repair_auto` and delay, not fire.
+    pub fn repair_building(&mut self, building: Pos) -> bool {
+        if !self.damage.ghosts().iter().any(|g| g.building == building) || self.other_order_at(building) {
+            return false;
+        }
+        self.damage.paused.retain(|b| *b != building);
+        if self.ghost_order(building).is_none() && self.repair_held(building) {
+            return false;
+        }
+        self.order_ghosts(building)
+    }
+
     /// Orders every damaged building's repair now, pauses lifted, whatever the delay and `repair_auto` say; not past fire.
     pub fn repair_now(&mut self) -> Ordered {
         let mut done = Ordered::default();

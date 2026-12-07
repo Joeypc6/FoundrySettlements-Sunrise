@@ -77,6 +77,9 @@ pub enum Act {
     ResearchStart = 74,
     /// Cancel the selected research (if it runs).
     ResearchCancel = 75,
+    // REPAIR-RP5: damaged-building rows in the work orders window.
+    DamageRepair = 76,
+    DamageClear = 77,
     // 128 and up: the colony sheets (stock, orders and zones, trade, operations).
     /// Row = the side tab of a colony sheet (an index into `paper::tabs(Paper::Colony)`).
     SheetTab = 128,
@@ -86,7 +89,7 @@ pub enum Act {
 }
 
 impl Act {
-    pub const ALL: [Act; 28] = [
+    pub const ALL: [Act; 30] = [
         Act::Tab,
         Act::Close,
         Act::Back,
@@ -113,6 +116,8 @@ impl Act {
         Act::ResearchSelect,
         Act::ResearchStart,
         Act::ResearchCancel,
+        Act::DamageRepair,
+        Act::DamageClear,
         Act::SheetTab,
         Act::SheetRow,
     ];

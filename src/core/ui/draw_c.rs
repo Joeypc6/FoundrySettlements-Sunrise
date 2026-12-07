@@ -14,7 +14,11 @@ use crate::core::ui::rooms::Rooms;
 /// The lists' rows and rectangles. `bx` is the book's left edge.
 pub(super) fn geom(view: &View, bx: f32) -> Option<ListGeom> {
     Some(match &view.body {
-        Body::Orders(o) => ListGeom { rect: [bx + LEFT_PAGE, WORK_LIST_Y, 306.0, 150.0], row_h: 30.0, rows: o.rows.len() },
+        Body::Orders(o) => ListGeom {
+            rect: [bx + LEFT_PAGE, WORK_LIST_Y, 306.0, 150.0],
+            row_h: 30.0,
+            rows: o.rows.len() + if o.damaged.is_empty() { 0 } else { 1 + o.damaged.len() },
+        },
         Body::Requests(q) => ListGeom { rect: [bx + LEFT_PAGE, WORK_LIST_Y, 306.0, 150.0], row_h: 30.0, rows: q.rows.len() },
         Body::Rooms(r) => ListGeom { rect: [bx + LEFT_PAGE, ROOMS_LIST_Y, 306.0, 84.0], row_h: 12.0, rows: r.rows.len() },
         Body::Research(r) => ListGeom { rect: [bx + LEFT_PAGE, TREE_Y, 129.0, 128.0], row_h: 16.0, rows: r.nodes.len() },
@@ -131,48 +135,89 @@ impl C<'_> {
         let manage = view.manage;
         for row in geom.window(scroll) {
             let Some(r) = geom.row_rect(row, scroll) else { continue };
-            let q = &o.rows[row];
             let [x, y, w, _] = r;
-            self.fill([x, y + 29.0, w, 1.0], 0x30000000);
-            // The name and what it is.
-            let name = self.txt(&q.name);
-            self.fit(&name, x, y + 3.0, 126.0, TITLE);
-            let what = self.txt(&q.what);
-            self.fit(&what, x, y + 16.0, 126.0, MUTED);
-            // The builder (opens their body sheet) and the progress.
-            let bxr = x + 130.0;
-            let tip = format!("{name}\n{}", self.txt(&q.info));
-            self.info([x, y + 1.0, 208.0, 27.0], tip.clone());
-            match &q.builder {
-                Some(who) => {
-                    let target = Target::Send(self.id(Act::OrderBuilder, row as u16));
-                    self.button([bxr, y + 1.0, 78.0, 15.0], who, true, target, Some(tip), false);
+            if row < o.rows.len() {
+                let q = &o.rows[row];
+                self.fill([x, y + 29.0, w, 1.0], 0x30000000);
+                // The name and what it is.
+                let name = self.txt(&q.name);
+                self.fit(&name, x, y + 3.0, 126.0, TITLE);
+                let what = self.txt(&q.what);
+                self.fit(&what, x, y + 16.0, 126.0, MUTED);
+                // The builder (opens their body sheet) and the progress.
+                let bxr = x + 130.0;
+                let tip = format!("{name}\n{}", self.txt(&q.info));
+                self.info([x, y + 1.0, 208.0, 27.0], tip.clone());
+                match &q.builder {
+                    Some(who) => {
+                        let target = Target::Send(self.id(Act::OrderBuilder, row as u16));
+                        self.button([bxr, y + 1.0, 78.0, 15.0], who, true, target, Some(tip), false);
+                    }
+                    None => {
+                        let waiting = self.key("ui.foundry_settlements.wo_waiting_short");
+                        self.inert([bxr, y + 1.0, 78.0, 15.0], &waiting);
+                    }
                 }
-                None => {
-                    let waiting = self.key("ui.foundry_settlements.wo_waiting_short");
-                    self.inert([bxr, y + 1.0, 78.0, 15.0], &waiting);
-                }
-            }
-            self.bar([bxr, y + 19.0, 52.0, 7.0], f32::from(q.percent()) / 100.0, 0xFF3A6EA5);
-            self.text(&format!("{}%", q.percent()), bxr + 56.0, y + 19.0, INK, false);
-            // The priority: down, the number, up.
-            let (down_tip, up_tip) = (Some(self.key("ui.foundry_settlements.wo_prio_down")), Some(self.key("ui.foundry_settlements.wo_prio_up")));
-            let target = Target::Send(self.id(Act::OrderStep, (row * 2) as u16));
-            self.button([x + 212.0, y + 7.0, MINI[0], MINI[1]], "-", manage, target, down_tip, false);
-            self.center(&q.priority.to_string(), x + 226.0, 26.0, y + 11.0, INK, false);
-            let target = Target::Send(self.id(Act::OrderStep, (row * 2 + 1) as u16));
-            self.button([x + 252.0, y + 7.0, MINI[0], MINI[1]], "+", manage, target, up_tip, false);
-            // Cancel: the first press asks again.
-            let (label, tip) = if q.armed {
-                ("ui.foundry_settlements.wo_sure", "screen.foundry_settlements.wo_cancel_again")
+                self.bar([bxr, y + 19.0, 52.0, 7.0], f32::from(q.percent()) / 100.0, 0xFF3A6EA5);
+                self.text(&format!("{}%", q.percent()), bxr + 56.0, y + 19.0, INK, false);
+                // The priority: down, the number, up.
+                let (down_tip, up_tip) = (Some(self.key("ui.foundry_settlements.wo_prio_down")), Some(self.key("ui.foundry_settlements.wo_prio_up")));
+                let target = Target::Send(self.id(Act::OrderStep, (row * 2) as u16));
+                self.button([x + 212.0, y + 7.0, MINI[0], MINI[1]], "-", manage, target, down_tip, false);
+                self.center(&q.priority.to_string(), x + 226.0, 26.0, y + 11.0, INK, false);
+                let target = Target::Send(self.id(Act::OrderStep, (row * 2 + 1) as u16));
+                self.button([x + 252.0, y + 7.0, MINI[0], MINI[1]], "+", manage, target, up_tip, false);
+                // Cancel: the first press asks again.
+                let (label, tip) = if q.armed {
+                    ("ui.foundry_settlements.wo_sure", "screen.foundry_settlements.wo_cancel_again")
+                } else {
+                    ("ui.foundry_settlements.wo_cancel_short", "screen.foundry_settlements.wo_cancel_lore")
+                };
+                let (label, tip) = (self.key(label), Some(self.key(tip)));
+                let target = Target::Send(self.id(Act::OrderCancel, row as u16));
+                self.button([x + 270.0, y + 7.0, 36.0, 16.0], &label, manage, target, tip, q.armed);
+            } else if row == o.rows.len() {
+                // REPAIR-RP5: Damaged section header.
+                let heading = self.key("ui.foundry_settlements.damage_section");
+                self.text(&heading, x, y + 12.0, TITLE, false);
+                self.fill([x, y + 24.0, w, 1.0], 0x50000000);
             } else {
-                ("ui.foundry_settlements.wo_cancel_short", "screen.foundry_settlements.wo_cancel_lore")
-            };
-            let (label, tip) = (self.key(label), Some(self.key(tip)));
-            let target = Target::Send(self.id(Act::OrderCancel, row as u16));
-            self.button([x + 270.0, y + 7.0, 36.0, 16.0], &label, manage, target, tip, q.armed);
+                // REPAIR-RP5: One damaged building row with Repair and Clear.
+                let di = row - o.rows.len() - 1;
+                let d = &o.damaged[di];
+                self.fill([x, y + 29.0, w, 1.0], 0x30000000);
+                let title = self.fmt("ui.foundry_settlements.damage_row", vec![d.name.clone(), lit(d.blocks)]);
+                self.fit(&title, x, y + 3.0, 174.0, TITLE);
+                let needs = self.txt(&d.needs);
+                let (sub, sub_col) = if d.held {
+                    (self.key("message.foundry_settlements.repair_held"), BAD)
+                } else {
+                    (needs.clone(), MUTED)
+                };
+                self.fit(&sub, x, y + 16.0, 174.0, sub_col);
+                let tip = if d.held { format!("{title}\n{sub}\n{needs}") } else { format!("{title}\n{needs}") };
+                self.info([x, y + 1.0, 174.0, 27.0], tip);
+                let repair_label = self.key("ui.foundry_settlements.damage_repair");
+                let repair_tip = self.key(if d.held {
+                    "message.foundry_settlements.repair_held"
+                } else if d.ordered {
+                    "ui.foundry_settlements.damage_ordered_tip"
+                } else {
+                    "ui.foundry_settlements.damage_repair_tip"
+                });
+                let target = Target::Send(self.id(Act::DamageRepair, di as u16));
+                self.button([x + 178.0, y + 7.0, 62.0, 16.0], &repair_label, manage && !d.held && !d.ordered, target, Some(repair_tip), false);
+                let (clear_label, clear_tip) = if d.armed {
+                    ("ui.foundry_settlements.wo_sure", "ui.foundry_settlements.damage_clear_again")
+                } else {
+                    ("ui.foundry_settlements.damage_clear_short", "ui.foundry_settlements.damage_clear_tip")
+                };
+                let (clear_label, clear_tip) = (self.key(clear_label), Some(self.key(clear_tip)));
+                let target = Target::Send(self.id(Act::DamageClear, di as u16));
+                self.button([x + 244.0, y + 7.0, 62.0, 16.0], &clear_label, manage, target, clear_tip, d.armed);
+            }
         }
-        if o.rows.is_empty() {
+        if o.rows.is_empty() && o.damaged.is_empty() {
             let s = self.key("message.foundry_settlements.wo_none");
             self.center(&s, self.bx + LEFT_PAGE, 306.0, 110.0, INK, false);
         }

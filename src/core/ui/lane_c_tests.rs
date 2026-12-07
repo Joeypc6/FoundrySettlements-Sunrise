@@ -72,7 +72,7 @@ pub(crate) fn sample_orders(manage: bool, n: usize) -> View {
             info: Txt::lit("Needs 12 oak_planks"),
         })
         .collect();
-    view(manage, Body::Orders(Orders { rows, total: n as u16, requests: 3 }))
+    view(manage, Body::Orders(Orders { rows, damaged: Vec::new(), total: n as u16, requests: 3 }))
 }
 
 pub(crate) fn sample_requests(manage: bool, n: usize) -> View {
@@ -656,4 +656,127 @@ fn a_disabled_buttons_label_is_readable_on_its_grey() {
     // The middle of the `builder_button_*_disabled` textures.
     let ratio = (lum([128, 123, 104]) + 0.05) / (lum([r, g, b]) + 0.05);
     assert!(ratio >= 4.5, "{ratio}");
+}
+
+// ---------------------------------------------------------------- REPAIR-RP5
+
+fn seen(pos: Pos, block: &str) -> crate::core::damage::Seen {
+    crate::core::damage::Seen { pos, block: block.to_owned(), props: Vec::new(), turned: false }
+}
+
+#[test]
+fn rp5_work_orders_damaged_section_rows_counts_and_actions() {
+    let (mut camp, _) = camp();
+    camp.rt.damage.settings.auto = false;
+    camp.rt.last_tick = Some(100);
+    // Add a standing residence and a town hall.
+    let res_origin = [20, 64, 20];
+    let bp = crate::core::blueprint::Blueprint {
+        name: "residence_1".into(),
+        parts: vec![
+            crate::core::blueprint::Part { at: [0, 0, 0], block: "minecraft:oak_planks".into(), item: "minecraft:oak_planks".into(), facing: None, props: Vec::new() },
+            crate::core::blueprint::Part { at: [1, 0, 0], block: "minecraft:oak_log".into(), item: "minecraft:oak_log".into(), facing: None, props: Vec::new() },
+        ],
+        style: None,
+        graves: Vec::new(),
+    };
+    let id = camp.add_order(bp, res_origin, 0, None).unwrap();
+    assert!(camp.finish_order(id, 0));
+    let hall = [0, 64, 0];
+    camp.hall = Some(hall);
+    assert!(camp.record_removed(res_origin, vec![seen(res_origin, "minecraft:oak_planks"), seen([21, 64, 20], "minecraft:oak_log")], 100));
+    assert!(camp.record_removed(hall, vec![seen(hall, crate::core::damage::TOWN_HALL)], 100));
+    // Fire near the town hall holds its repair.
+    camp.fires.fires.push(crate::core::fire::Fire {
+        at: [1, 64, 0],
+        block: "minecraft:oak_planks".into(),
+        size: 0.5,
+        hp: 100.0,
+        flam: 1.0,
+        cause: crate::core::fire::Cause::Debug,
+        next: u64::MAX,
+        visual: None,
+        incident: 0,
+    });
+    camp.damage.paused.push(res_origin);
+
+    let (view, targets) = build::view(&camp, Screen::WorkOrders(0), camp.owner, &Live::default(), 0).unwrap();
+    let bytes = view.encode();
+    assert_eq!(View::decode(&bytes), Some(view.clone()));
+    let Body::Orders(o) = &view.body else { panic!("orders") };
+    assert_eq!(o.damaged.len(), 2);
+    // BTreeMap orders by Pos: hall [0,64,0] is row 0, residence [20,64,20] is row 1.
+    assert_eq!(o.damaged[0].blocks, 1);
+    assert!(o.damaged[0].held);
+    assert_eq!(o.damaged[1].blocks, 2);
+    assert!(!o.damaged[1].held);
+
+    let f = run(&view, 0, [0.0, 0.0]);
+    let t = texts(&f);
+    assert!(t.iter().any(|s| s == "Damaged"), "{t:?}");
+    assert!(t.iter().any(|s| s.contains("Town Hall") && s.contains("1")), "{t:?}");
+    assert!(t.iter().any(|s| s.contains("residence 1") && s.contains("2")), "{t:?}");
+    assert!(t.iter().any(|s| s.contains("Waiting for the fire")), "{t:?}");
+    let hits = sends(&f);
+    // Hall repair is disabled (fire), residence repair is enabled.
+    assert!(hits.contains(&(Act::DamageRepair, 0, false)), "{hits:?}");
+    assert!(hits.contains(&(Act::DamageRepair, 1, true)), "{hits:?}");
+    assert!(hits.contains(&(Act::DamageClear, 1, true)), "{hits:?}");
+
+    // Clicking Repair on the residence lifts pause and orders repair even with repair_auto false.
+    let repair_click = build::resolve(&targets, Id::new(Act::DamageRepair, 1)).unwrap();
+    assert_eq!(repair_click, Click::DamageRepair { building: res_origin });
+    crate::core::screens::apply(&mut camp, Screen::WorkOrders(0), &repair_click, false);
+    assert!(!camp.damage.paused.contains(&res_origin));
+    assert!(camp.ghost_order(res_origin).is_some());
+
+    // Clicking Clear twice on the residence removes its ghosts and its repair order.
+    let clear_click = build::resolve(&targets, Id::new(Act::DamageClear, 1)).unwrap();
+    assert_eq!(clear_click, Click::DamageClear { building: res_origin });
+    crate::core::screens::apply(&mut camp, Screen::WorkOrders(0), &clear_click, false);
+    assert!(camp.clear_armed(res_origin));
+    assert_eq!(camp.damage.ghosts().iter().filter(|g| g.building == res_origin).count(), 2);
+    crate::core::screens::apply(&mut camp, Screen::WorkOrders(0), &clear_click, false);
+    assert_eq!(camp.damage.ghosts().iter().filter(|g| g.building == res_origin).count(), 0);
+    assert!(camp.ghost_order(res_origin).is_none());
+}
+
+#[test]
+fn rp5_hut_window_repair_button_and_lang_keys() {
+    let (mut camp, _) = camp();
+    camp.rt.damage.settings.auto = false;
+    camp.rt.last_tick = Some(50);
+    let bp = crate::core::blueprint::hut(crate::core::Work::Build, 1);
+    let origin = [30, 64, 30];
+    let id = camp.add_order(bp, origin, 0, None).unwrap();
+    assert!(camp.finish_order(id, 0));
+    let wp = camp.workplaces.iter().find(|w| w.origin == origin).unwrap().id;
+    assert!(camp.record_removed(origin, vec![seen(origin, "minecraft:oak_planks")], 50));
+    camp.damage.paused.push(origin);
+
+    let (view, targets) = build::view(&camp, Screen::HutTab(wp, 2), camp.owner, &Live::default(), 0).unwrap();
+    let repair_row = targets.rows.iter().position(|c| *c == Click::DamageRepair { building: origin }).expect("hut Repair button");
+    let Body::Hut(paper) = &view.body else { panic!("hut") };
+    assert!(paper.rows.iter().any(|r| matches!(r, super::paper::Row::Button { label: Txt::Key { key, .. }, enabled: true, .. } if key == "ui.foundry_settlements.damage_repair_btn")));
+    let click = build::resolve(&targets, Id::new(Act::PaperRow, repair_row as u16)).unwrap();
+    crate::core::screens::apply(&mut camp, Screen::HutTab(wp, 2), &click, false);
+    assert!(!camp.damage.paused.contains(&origin));
+    assert!(camp.ghost_order(origin).is_some());
+
+    // Both en_us and de_de hold every RP5 key.
+    let (en, de) = (lang("en_us"), lang("de_de"));
+    for key in [
+        "message.foundry_settlements.building_damaged",
+        "ui.foundry_settlements.damage_section",
+        "ui.foundry_settlements.damage_row",
+        "ui.foundry_settlements.damage_no_items",
+        "ui.foundry_settlements.damage_repair",
+        "ui.foundry_settlements.damage_repair_btn",
+        "ui.foundry_settlements.damage_repair_tip",
+        "ui.foundry_settlements.damage_ordered_tip",
+        "ui.foundry_settlements.damage_clear_short",
+    ] {
+        assert!(en.get(key).and_then(|v| v.as_str()).is_some_and(|s| !s.is_empty()), "en_us missing {key}");
+        assert!(de.get(key).and_then(|v| v.as_str()).is_some_and(|s| !s.is_empty()), "de_de missing {key}");
+    }
 }

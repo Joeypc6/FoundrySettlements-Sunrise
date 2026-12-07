@@ -182,10 +182,23 @@ fn build(b: &mut Rows, w: &Workplace, live: &Live) {
     } else if let Err(why) = &gate {
         b.push(Row::text(Txt::from(why.clone()), Tone::Off));
     }
-    // REPAIR-RP2
+    // REPAIR-RP2 / REPAIR-RP5
     let damaged = camp.damage.ghosts().iter().filter(|g| g.building == w.origin).count();
     if damaged > 0 {
+        let held = camp.repair_held(w.origin);
+        let ordered = busy || camp.ghost_order(w.origin).is_some();
         b.push(Row::text(Txt::Key { key: "ui.foundry_settlements.damage_blocks".into(), args: vec![lit(damaged.to_string())] }, Tone::Bad));
+        if held {
+            b.push(Row::text(Txt::key("message.foundry_settlements.repair_held"), Tone::Off));
+        }
+        let repair_tip = Txt::key(if held {
+            "message.foundry_settlements.repair_held"
+        } else if ordered {
+            "ui.foundry_settlements.damage_ordered_tip"
+        } else {
+            "ui.foundry_settlements.damage_repair_tip"
+        });
+        b.button(None, Txt::key("ui.foundry_settlements.damage_repair_btn"), Some(repair_tip), Click::DamageRepair { building: w.origin }, !held && !ordered, false);
         let armed = camp.clear_armed(w.origin);
         let label = Txt::key(if armed { "ui.foundry_settlements.damage_clear_again" } else { "ui.foundry_settlements.damage_clear" });
         b.button(None, label, Some(Txt::key("ui.foundry_settlements.damage_clear_tip")), Click::DamageClear { building: w.origin }, true, armed);
