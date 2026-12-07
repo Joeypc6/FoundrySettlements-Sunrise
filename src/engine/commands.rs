@@ -2218,7 +2218,7 @@ pub fn all() -> Vec<CommandRegistration> {
             let at = player.entity().position(&*host);
             let seen = with_state(|s| {
                 let c = &s.camps[camp_of(s, player.uuid(), at)?];
-                Some((c.trade.caravan.as_ref().map(|c| c.uuid), c.trade.guests.iter().any(|g| matches!(g.role, crate::core::events::Role::Hireable { .. }))))
+                Some((c.trade.caravan.as_ref().map(|c| c.uuid), c.trade.guests.iter().any(|g| g.role.hire_fee().is_some())))
             });
             let Some((leader, hirelings)) = seen else { return fail(tr!("message.foundry_settlements.no_camp", "You have no camp.")) };
             if leader.is_none() && !hirelings {
@@ -2237,7 +2237,13 @@ pub fn all() -> Vec<CommandRegistration> {
             let Some(level) = host.level(DIMENSION) else { return fail(tr!("message.foundry_settlements.no_overworld", "The overworld isn't loaded.")) };
             let now = level.game_time(&*host).unwrap_or(0).max(0) as u64;
             with_camp(host, source, |_, camp| {
-                let hire = camp.trade.guests.iter().filter(|g| matches!(g.role, crate::core::events::Role::Hireable { .. })).min_by_key(|g| !crate::core::events::stay_done(g, now)).map(|g| g.uuid);
+                let hire = camp
+                    .trade
+                    .guests
+                    .iter()
+                    .filter_map(|g| g.role.hire_fee().map(|fee| (g, if crate::core::events::stay_done(g, now) { 0 } else { fee })))
+                    .min_by_key(|(_, pay)| *pay)
+                    .map(|(g, _)| g.uuid);
                 let Some(uuid) = hire else { return fail(tr!("message.foundry_settlements.no_hireling", "Nobody here is looking for work.")) };
                 camp.trade_act(&crate::core::traders::Act::Hire(uuid), false, now);
                 Ok(1)
