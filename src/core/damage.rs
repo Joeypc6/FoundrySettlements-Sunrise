@@ -463,8 +463,15 @@ impl Camp {
             return Vec::new();
         }
         let other = self.damage.other_half(ghost);
-        if !placed && std::iter::once(pos).chain(other).any(|p| self.still_turned(w, p)) {
-            return Vec::new();
+        if !placed {
+            if let Some(other_pos) = other {
+                if !w.full_state(other_pos).is_some_and(|(b, _)| blueprint::same_block(&b, &ghost.block)) {
+                    return Vec::new();
+                }
+            }
+            if std::iter::once(pos).chain(other).any(|p| self.still_turned(w, p)) {
+                return Vec::new();
+            }
         }
         let cleared = self.damage.remove(|g| g.pos == pos || Some(g.pos) == other);
         self.hall_back(&cleared);
