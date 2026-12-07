@@ -36,6 +36,9 @@ impl Hooks for Mod {
         if matches!(engine::animals::change_target(host, event), Flow::Cancel) {
             return Flow::Cancel;
         }
+        if matches!(engine::infest::change_target(host, event), Flow::Cancel) {
+            return Flow::Cancel;
+        }
         engine::mobs::living_change_target(host, event)
     }
 
@@ -73,6 +76,9 @@ impl Hooks for Mod {
     }
 
     fn entity_change_block_pre(&self, host: &mut dyn ServerHost, event: &mut EntityChangeBlockPreEvent<'_>) -> Flow {
+        if matches!(engine::infest::entity_change_block_pre(host, event), Flow::Cancel) {
+            return Flow::Cancel;
+        }
         engine::mobs::entity_change_block_pre(host, event)
     }
 
@@ -141,6 +147,7 @@ impl Hooks for Mod {
         // FILTH-FL1
         event.commands.extend(engine::filth::commands());
         event.commands.extend(engine::animals::commands::all());
+        event.commands.extend(engine::infest::commands());
         event.commands.extend(engine::mobs::commands::all());
     }
 
@@ -159,6 +166,7 @@ impl Hooks for Mod {
             engine::raiders::joined(host, event.subject, event.kind);
             engine::raid_world::joined(event.subject.id(), event.kind);
             engine::animals::joined(host, event.subject, event.kind);
+            engine::infest::joined(host, event.subject, event.kind);
             engine::mobs::joined(host, event.subject, event.kind);
             // RAIDS-R4B
             engine::raid_fire::arrow_joined(host, event.subject, event.kind);
@@ -411,6 +419,7 @@ impl Hooks for Mod {
             engine::damage::entity_place(host, event);
             // FACTIONS-EVO WS: industry (counted when it is on a claim).
             engine::evolution::entity_place(host, event);
+            engine::infest::entity_place(host, event);
             engine::mobs::entity_place(host, event);
         }
         flow
@@ -444,13 +453,17 @@ impl Hooks for Mod {
             engine::part_block::broken(host, event);
             // REPAIR-RP2
             engine::damage::break_block(host, event);
+            engine::infest::break_block(host, event);
         }
         flow
     }
 
     /// Research: FARMING and MORE_ORES add drops to the camp's crew and allowed players on colony land.
     fn block_drops(&self, level: &dyn LevelHost, event: &mut BlockDropsEvent<'_>) -> Flow {
-        engine::townhall::block_drops(level, event)
+        if matches!(engine::townhall::block_drops(level, event), Flow::Cancel) {
+            return Flow::Cancel;
+        }
+        engine::infest::block_drops(level, event)
     }
 
     /// Colony land: any container menu needs OPEN_CONTAINER, however it is opened. TS4: parts that sit in a
@@ -510,7 +523,8 @@ impl Hooks for Mod {
         engine::fire::block_spread(event)
     }
 
-    fn block_burn(&self, _level: &dyn LevelHost, event: &mut BlockBurnEvent) -> Flow {
+    fn block_burn(&self, level: &dyn LevelHost, event: &mut BlockBurnEvent) -> Flow {
+        engine::infest::block_burn(level, event);
         engine::fire::block_burn(event)
     }
     // FIRE-F2 (end)
@@ -564,6 +578,7 @@ impl Hooks for Mod {
         // FACTIONS-EVO S2
         engine::discovery::reset(&*_host);
         engine::animals::reset();
+        engine::infest::reset();
         engine::mobs::reset();
         // VILLAGES-V1 / V2
         engine::villages::reset();

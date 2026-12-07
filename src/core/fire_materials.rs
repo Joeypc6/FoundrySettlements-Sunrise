@@ -61,6 +61,7 @@ pub fn foundry(path: &str) -> Option<Option<Material>> {
         "chair" | "dining_table" | "chess_table" | "billiards_table" | "poker_table" | "game_of_ur_board" | "horseshoe_pin" | "sculptors_table" | "food_trough" | "prisoner_cot" | "butcher_table" | "feed_trough" => FURNITURE,
         "animal_bed" => BED,
         "feeding_spot" => HAY,
+        "hive" => m(1.0, 90.0),
         "corpse" => m(0.7, 40.0), // flam [wiki pawn]
         p if p.starts_with("placed_part_") => m(0.7, 40.0),
         "ice_box" => m(0.3, 90.0),
@@ -225,6 +226,8 @@ fn foundry_item(path: &str) -> f32 {
     match path {
         "peg_leg" | "wooden_hand" | "chair" | "dining_table" | "chess_table" | "billiards_table" | "poker_table" | "game_of_ur_board" | "horseshoe_pin" | "sculptors_table" | "food_trough" | "shingles" | "timber_frame" | "butcher_table" | "animal_bed" | "feed_trough" => 1.0,
         "feeding_spot" => 1.5,
+        "hive" => 1.0,
+        "hive_jelly" => 0.7,
         p if p.starts_with("cloth_") => 1.2,
         p if p.starts_with("leather_") => 1.0,
         // Natural parts and bodies; bionics and prosthetics are metal.

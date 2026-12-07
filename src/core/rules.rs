@@ -127,6 +127,18 @@ pub struct Rules {
     pub villages_vanilla: bool,
     /// Existing and commanded villagers and traders become Sims.
     pub villages_convert: bool,
+    // INFESTATION (specs/INFESTATION.md 8)
+    pub infestations: bool,
+    pub infestation_first_day: i32,
+    pub infestation_days: i32,
+    pub infestation_max_hives: i32,
+    pub infestation_insect_cap: i32,
+    pub infestation_roof_depth: i32,
+    pub infestation_max_light: i32,
+    pub infestation_spread: bool,
+    pub infestation_mining_permille: i32,
+    pub infestation_sites: bool,
+    pub infestation_auto_clear: bool,
     // KIDNAP (begin)
     pub captive_max_records: i32,
     pub captive_max_days: i32,
@@ -299,6 +311,18 @@ impl Default for Rules {
             // VILLAGES-V1
             villages_vanilla: false,
             villages_convert: true,
+            // INFESTATION
+            infestations: true,
+            infestation_first_day: 10,
+            infestation_days: 20,
+            infestation_max_hives: 30,
+            infestation_insect_cap: 24,
+            infestation_roof_depth: 8,
+            infestation_max_light: 7,
+            infestation_spread: true,
+            infestation_mining_permille: 1,
+            infestation_sites: true,
+            infestation_auto_clear: true,
             // KIDNAP (begin)
             captive_max_records: 8,
             captive_max_days: 20,
@@ -397,7 +421,7 @@ enum Kind {
     Bool,
 }
 
-const KEYS: [(&str, Kind); 155] = [
+const KEYS: [(&str, Kind); 166] = [
     ("min_colony_distance", Kind::Int(1, 200)),
     ("initial_colony_size", Kind::Int(1, 15)),
     ("max_colony_size", Kind::Int(1, 250)),
@@ -476,6 +500,18 @@ const KEYS: [(&str, Kind); 155] = [
     // VILLAGES-V1
     ("villages.vanilla", Kind::Bool),
     ("villages.convert", Kind::Bool),
+    // INFESTATION
+    ("infestations", Kind::Bool),
+    ("infestation_first_day", Kind::Int(0, 1000)),
+    ("infestation_days", Kind::Int(1, 1000)),
+    ("infestation_max_hives", Kind::Int(0, 128)),
+    ("infestation_insect_cap", Kind::Int(0, 96)),
+    ("infestation_roof_depth", Kind::Int(1, 24)),
+    ("infestation_max_light", Kind::Int(0, 15)),
+    ("infestation_spread", Kind::Bool),
+    ("infestation_mining_permille", Kind::Int(0, 100)),
+    ("infestation_sites", Kind::Bool),
+    ("infestation_auto_clear", Kind::Bool),
     // KIDNAP (begin)
     ("captive_max_records", Kind::Int(1, 32)),
     ("captive_max_days", Kind::Int(5, 100)),
@@ -608,6 +644,14 @@ impl Rules {
             "tame_revenge_percent" => &mut self.tame_revenge_percent,
             "player_tame_skill" => &mut self.player_tame_skill,
             "animal_hunger_percent" => &mut self.animal_hunger_percent,
+            // INFESTATION
+            "infestation_first_day" => &mut self.infestation_first_day,
+            "infestation_days" => &mut self.infestation_days,
+            "infestation_max_hives" => &mut self.infestation_max_hives,
+            "infestation_insect_cap" => &mut self.infestation_insect_cap,
+            "infestation_roof_depth" => &mut self.infestation_roof_depth,
+            "infestation_max_light" => &mut self.infestation_max_light,
+            "infestation_mining_permille" => &mut self.infestation_mining_permille,
             // KIDNAP (begin)
             "captive_max_records" => &mut self.captive_max_records,
             "captive_max_days" => &mut self.captive_max_days,
@@ -716,6 +760,11 @@ impl Rules {
             // VILLAGES-V1
             "villages.vanilla" => &mut self.villages_vanilla,
             "villages.convert" => &mut self.villages_convert,
+            // INFESTATION
+            "infestations" => &mut self.infestations,
+            "infestation_spread" => &mut self.infestation_spread,
+            "infestation_sites" => &mut self.infestation_sites,
+            "infestation_auto_clear" => &mut self.infestation_auto_clear,
             // KIDNAP (begin)
             "romance_enabled" => &mut self.romance_enabled,
             "children_enabled" => &mut self.children_enabled,

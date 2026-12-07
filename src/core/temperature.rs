@@ -19,6 +19,7 @@ pub const PASS_BUDGET: usize = 4;
 pub const FIRE_MAX_C: f32 = 30.0;
 /// The fireplace thermostat [wiki: heater default 21 C].
 pub const FIREPLACE_TARGET_C: f32 = 21.0;
+pub const HIVE_TARGET_C: f32 = super::infest::hive::HEAT_TARGET_C;
 /// Body heat stops warming a room at this temperature [wiki: up to 40 C].
 pub const BODY_MAX_C: f32 = 40.0;
 /// Heat per colonist per pass: 1.25 heat/s x 6 s [wiki body heat 1.25].
@@ -122,6 +123,7 @@ pub enum Source {
     Campfire,
     Furnace,
     Fireplace,
+    Hive,
     Ice,
     PackedIce,
     BlueIce,
@@ -136,6 +138,7 @@ impl Source {
             Source::Campfire => 60.0,
             Source::Furnace => 24.0,
             Source::Fireplace => 126.0,
+            Source::Hive => 126.0,
             Source::Ice => -5.0,
             Source::PackedIce => -10.0,
             Source::BlueIce => -20.0,
@@ -158,6 +161,9 @@ impl Source {
     }
 
     pub fn of_block(id: &str) -> Option<Source> {
+        if id == super::infest::HIVE_BLOCK {
+            return Some(Source::Hive);
+        }
         match id.rsplit(':').next().unwrap_or(id) {
             "campfire" | "soul_campfire" => Some(Source::Campfire),
             "furnace" | "smoker" | "blast_furnace" => Some(Source::Furnace),
@@ -215,7 +221,8 @@ pub fn step(t: f32, th: &Thermal, outdoor: f32, others: &dyn Fn(Pos) -> Option<f
         gain += match src {
             Source::Campfire | Source::Furnace if t >= FIRE_MAX_C => 0.0,
             Source::Fireplace if t >= FIREPLACE_TARGET_C => 0.0,
-            Source::Campfire | Source::Furnace | Source::Fireplace => h / vol,
+            Source::Hive if t >= HIVE_TARGET_C => 0.0,
+            Source::Campfire | Source::Furnace | Source::Fireplace | Source::Hive => h / vol,
             _ if t > src.floor_c() => -(-h / vol).min(t - src.floor_c()),
             _ => 0.0,
         };

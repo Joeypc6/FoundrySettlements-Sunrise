@@ -1,0 +1,10 @@
+{
+  "template": "minecraft:oak_planks",
+  "properties": {
+    "hardness": 8.0,
+    "explosion_resistance": 3.0,
+    "sounds": "minecraft:honey_block",
+    "ignited_by_lava": true,
+    "light": 4
+  }
+}

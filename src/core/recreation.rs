@@ -367,6 +367,16 @@ impl Recreation {
         *t -= whole;
         whole as u32
     }
+
+    pub fn on_eat(&mut self, item: &str) {
+        let bonus = super::infest::jelly::raw_recreation(item);
+        if bonus > 0.0 {
+            self.level = (self.level + bonus).min(FULL);
+            if self.level > RECOVERED {
+                self.breakdown = None;
+            }
+        }
+    }
 }
 
 /// The meter after `dt` ticks: it drains while awake and not playing.

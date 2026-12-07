@@ -41,7 +41,7 @@ pub const STOCK_RAIN: ThoughtDef = ThoughtDef {
 pub fn base_rate(item: &str) -> f32 {
     let s = super::short(item);
     if item.starts_with("foundry_settlements:") {
-        return 0.0;
+        return super::infest::jelly::deteriorate_rate(item);
     }
     match s {
         "bread" | "baked_potato" | "mushroom_stew" | "beetroot_soup" | "rabbit_stew" | "pumpkin_pie" => 10.0,
