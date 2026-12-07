@@ -3,6 +3,12 @@
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
 
+pub const PROVOKE_TICKS: u64 = 600;
+pub const PROVOKE_CAP: usize = 4;
+pub const PROVOKE_RANGE: f64 = 32.0;
+pub const TAG_HOSTILE: &str = "foundry.hostile";
+pub const TAG_NEUTRAL: &str = "foundry.neutral";
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Behaviour {
@@ -12,7 +18,16 @@ pub enum Behaviour {
     Harmless,
 }
 
-/// Why a mob spawns, as the switches see it (the adapter maps `SpawnReason`).
+impl Behaviour {
+    pub fn name(self) -> &'static str {
+        match self {
+            Behaviour::Vanilla => "vanilla",
+            Behaviour::Neutral => "neutral",
+            Behaviour::Harmless => "harmless",
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Reason {
     Natural,
@@ -26,7 +41,6 @@ pub enum Reason {
     MobSummoned,
     Triggered,
     Jockey,
-    /// Every other reason, commands, eggs, buckets and conversions included.
     Other,
 }
 
@@ -38,14 +52,12 @@ pub enum Group {
     Event,
 }
 
-/// The only reasons a switch ever blocks; anything not listed always spawns.
 pub const BLOCKABLE: [(Group, &[Reason]); 3] = [
     (Group::Natural, &[Reason::Natural, Reason::ChunkGeneration]),
     (Group::Spawner, &[Reason::Spawner, Reason::TrialSpawner]),
     (Group::Event, &[Reason::Reinforcement, Reason::Patrol, Reason::Structure, Reason::Event, Reason::MobSummoned, Reason::Triggered, Reason::Jockey]),
 ];
 
-/// One data-map value or saved override: what it leaves out, the layer below decides.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct MobRule {
@@ -55,29 +67,158 @@ pub struct MobRule {
     pub spawn: BTreeMap<Group, bool>,
 }
 
-/// The behaviour after the saved override, then the data. Filled by M1.
-pub fn behaviour(_data: Option<&MobRule>, _saved: Option<&MobRule>) -> Behaviour {
-    Behaviour::Vanilla
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Resolved {
+    pub behaviour: Behaviour,
+    pub natural: bool,
+    pub spawner: bool,
+    pub event: bool,
 }
 
-/// Whether a spawn for `reason` is blocked ([`BLOCKABLE`] only). Filled by M1.
-pub fn spawn_blocked(_data: Option<&MobRule>, _saved: Option<&MobRule>, _reason: Reason) -> bool {
-    false
+impl Resolved {
+    pub fn format(self) -> String {
+        let flag = |on: bool| if on { "on" } else { "off" };
+        format!(
+            "behaviour={}, spawn: natural={}, spawner={}, event={}",
+            self.behaviour.name(),
+            flag(self.natural),
+            flag(self.spawner),
+            flag(self.event),
+        )
+    }
 }
 
-/// Who hit which neutral mob, by entity id (the hit hook has no UUIDs); not saved.
+pub fn group_of(reason: Reason) -> Option<Group> {
+    BLOCKABLE.iter().find_map(|(group, reasons)| reasons.contains(&reason).then_some(*group))
+}
+
+pub fn behaviour(data: Option<&MobRule>, saved: Option<&MobRule>) -> Behaviour {
+    saved
+        .and_then(|r| r.behaviour)
+        .or_else(|| data.and_then(|r| r.behaviour))
+        .unwrap_or(Behaviour::Vanilla)
+}
+
+pub fn spawn_allowed(data: Option<&MobRule>, saved: Option<&MobRule>, group: Group) -> bool {
+    saved
+        .and_then(|r| r.spawn.get(&group).copied())
+        .or_else(|| data.and_then(|r| r.spawn.get(&group).copied()))
+        .unwrap_or(true)
+}
+
+pub fn spawn_blocked(data: Option<&MobRule>, saved: Option<&MobRule>, reason: Reason) -> bool {
+    let Some(group) = group_of(reason) else {
+        return false;
+    };
+    !spawn_allowed(data, saved, group)
+}
+
+pub fn resolve(data: Option<&MobRule>, saved: Option<&MobRule>) -> Resolved {
+    Resolved {
+        behaviour: behaviour(data, saved),
+        natural: spawn_allowed(data, saved, Group::Natural),
+        spawner: spawn_allowed(data, saved, Group::Spawner),
+        event: spawn_allowed(data, saved, Group::Event),
+    }
+}
+
+// Per-entity order from MOBS 0.5: kind `harmless` wins over entity tags.
+pub fn entity_behaviour(kind: Behaviour, tag_hostile: bool, tag_neutral: bool) -> Behaviour {
+    if kind == Behaviour::Harmless {
+        Behaviour::Harmless
+    } else if tag_hostile {
+        Behaviour::Vanilla
+    } else if tag_neutral {
+        Behaviour::Neutral
+    } else {
+        kind
+    }
+}
+
+pub fn is_calm(effective: Behaviour, provoked: bool) -> bool {
+    match effective {
+        Behaviour::Harmless => true,
+        Behaviour::Neutral => !provoked,
+        Behaviour::Vanilla => false,
+    }
+}
+
+pub fn blocks_damage(attacker: Behaviour) -> bool {
+    attacker == Behaviour::Harmless
+}
+
+pub fn is_refused(kind: &str) -> bool {
+    kind == "minecraft:player"
+        || kind == "foundry_settlements:colonist"
+        || crate::core::raids::raider(kind).is_some()
+}
+
+pub fn same_kind_ignored(mob_kind: &str, attacker_kind: &str) -> bool {
+    mob_kind == attacker_kind
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct Provoked(pub HashMap<i32, Vec<(i32, u64)>>);
 
 impl Provoked {
-    /// `attacker` hit `mob`; the caller never records a tamed mob. Filled by M1.
-    pub fn hit(&mut self, _mob: i32, _attacker: i32, _now: u64) {}
-
-    /// Whether `mob` may target `target` now. Filled by M1.
-    pub fn allows(&self, _mob: i32, _target: i32, _now: u64) -> bool {
-        false
+    pub fn hit(&mut self, mob: i32, attacker: i32, now: u64) {
+        if mob <= 0 || attacker <= 0 || mob == attacker {
+            return;
+        }
+        let until = now.saturating_add(PROVOKE_TICKS);
+        let list = self.0.entry(mob).or_default();
+        list.retain(|(_, exp)| *exp > now);
+        if let Some(slot) = list.iter_mut().find(|(id, _)| *id == attacker) {
+            slot.1 = slot.1.max(until);
+            return;
+        }
+        if list.len() >= PROVOKE_CAP {
+            if let Some((oldest, _)) = list.iter().enumerate().min_by_key(|(_, (_, exp))| *exp) {
+                list.remove(oldest);
+            }
+        }
+        list.push((attacker, until));
     }
 
-    /// Drops what ended for an entity: death, tamed, downed. Filled by M1.
-    pub fn forget(&mut self, _entity: i32) {}
+    pub fn allows(&self, mob: i32, target: i32, now: u64) -> bool {
+        self.0
+            .get(&mob)
+            .is_some_and(|list| list.iter().any(|(id, until)| *id == target && *until > now))
+    }
+
+    pub fn is_provoked(&self, mob: i32, now: u64) -> bool {
+        self.0
+            .get(&mob)
+            .is_some_and(|list| list.iter().any(|(_, until)| *until > now))
+    }
+
+    pub fn latest_attacker(&self, mob: i32, now: u64) -> Option<i32> {
+        self.0
+            .get(&mob)?
+            .iter()
+            .filter(|(_, until)| *until > now)
+            .max_by_key(|(_, until)| *until)
+            .map(|(id, _)| *id)
+    }
+
+    pub fn forget(&mut self, entity: i32) {
+        self.0.remove(&entity);
+        self.0.retain(|_, list| {
+            list.retain(|(id, _)| *id != entity);
+            !list.is_empty()
+        });
+    }
+
+    pub fn expire(&mut self, now: u64, mut keep: impl FnMut(i32, i32) -> bool) -> Vec<i32> {
+        let mut changed = Vec::new();
+        self.0.retain(|&mob, list| {
+            let before = list.len();
+            list.retain(|&(attacker, until)| until > now && keep(mob, attacker));
+            if list.len() != before {
+                changed.push(mob);
+            }
+            !list.is_empty()
+        });
+        changed
+    }
 }
