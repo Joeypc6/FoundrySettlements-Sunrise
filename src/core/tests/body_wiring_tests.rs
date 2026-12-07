@@ -283,3 +283,20 @@ fn old_save_loads() {
     camp.tick(&mut m);
     assert_ne!(camp.colonists[0].body_rng.0, 0x5eed);
 }
+
+#[test]
+fn debug_set_part_updates_move_speed_for_peg_healthy_and_bionic_legs() {
+    use crate::core::body_debug::Want;
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    let id = camp.colonists[0].id;
+    camp.body_speeds(&mut m);
+    let healthy = m.speeds[&id];
+    assert!(near(healthy, 1.0));
+    camp.debug_set_part(0, &mut m, Kind::Leg, Some(Side::Left), Want::Fitted(crate::core::bionics::Tier::Wooden), 10).unwrap();
+    camp.debug_set_part(0, &mut m, Kind::Leg, Some(Side::Right), Want::Missing, 10).unwrap();
+    let peg_missing = m.speeds[&id];
+    camp.debug_set_part(0, &mut m, Kind::Leg, None, Want::Fitted(crate::core::bionics::Tier::Bionic), 20).unwrap();
+    let bionic = m.speeds[&id];
+    assert!(peg_missing < healthy && healthy < bionic, "{peg_missing} < {healthy} < {bionic}");
+}
