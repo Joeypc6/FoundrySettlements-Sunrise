@@ -270,6 +270,8 @@ pub fn end(camp: &mut Camp, w: &mut dyn World, why: Ending) {
             for spawn in spawns {
                 camp.rt.jail.notes.push(beaten(culture, direction(heart, spawn)));
             }
+            // VILLAGES-V7: raid victory grants Hero of the Village.
+            camp.rt.advancements.push(super::camp::VillageAdvancement::HeroOfTheVillage);
         }
         let note = if camp.raids.active.as_ref().is_some_and(|a| a.mercy) {
             line!("message.foundry_settlements.raid_mercy", "Defeat! The raiders took what they came for and will return another day.")
