@@ -25,6 +25,8 @@ ground top is 99.
     /difficulty normal
     /gamemode creative
     /foundry found ArsonTest
+    /foundry build cook_hut -20 100 -20 0
+    /foundry debug complete
     /foundry config arson true
     /foundry config fire_spread false
     /fill 10 100 8 10 102 12 minecraft:oak_planks

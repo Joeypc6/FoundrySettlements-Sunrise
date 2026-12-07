@@ -11,7 +11,7 @@ tests/recipes/batch3-steps.md, then:
     /fill -80 100 -80 80 106 80 minecraft:air
     /fill -80 98 -80 80 99 80 minecraft:stone
     /foundry found Fate
-    /foundry build warden_hut 8 100 8 0
+    /foundry build medievaloak.prison1 8 100 8 0
     /foundry debug complete
     /foundry recruit            (twice)
 
