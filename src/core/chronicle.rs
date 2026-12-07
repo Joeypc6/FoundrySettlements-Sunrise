@@ -18,6 +18,7 @@ pub enum What {
     Raid,
     /// A fire ended (`name`: how many blocks it burnt; FIRE-F5).
     Fire,
+    Infestation,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

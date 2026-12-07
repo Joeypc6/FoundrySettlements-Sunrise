@@ -177,6 +177,8 @@ fn every_screen(f: &Fixture) -> Vec<Screen> {
             Camp | Citizens | Colonist(_) | Stock | Research | Orders | Prison | Arrest | Trade | Requests | Hut(_) | Rooms | Room(_) | Permissions(_) | Operations(_) | OperationPart(..) | WorkOrders(_) | HutTab(..) | ColonistTab(..) | Bench => {}
             // ANIMALS: nothing opens these until U1 and U2 draw them; they then join `all`.
             Animals(_) | Animal(_) | HutAnimals(_) => {}
+            // INFESTATION: I7 draws Screen::Infestation and adds it to `all`.
+            Infestation => {}
         }
     }
     all.to_vec()

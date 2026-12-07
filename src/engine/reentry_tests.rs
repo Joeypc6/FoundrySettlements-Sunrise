@@ -188,9 +188,17 @@ enum Hook {
     RaidProjectileImpact,
     ColonistConversion,
     StrayInteract,
+    InfestHiveTick,
+    InfestJoined,
+    InfestChangeTarget,
+    InfestChangeBlockPre,
+    InfestEntityPlace,
+    InfestBreakBlock,
+    InfestBlockDrops,
+    InfestBlockBurn,
 }
 
-const ALL_HOOKS: [Hook; 63] = [
+const ALL_HOOKS: [Hook; 71] = [
     Hook::FurnaceSmelt,
     Hook::LevelSave,
     Hook::BlockChanged,
@@ -254,6 +262,14 @@ const ALL_HOOKS: [Hook; 63] = [
     Hook::RaidProjectileImpact,
     Hook::ColonistConversion,
     Hook::StrayInteract,
+    Hook::InfestHiveTick,
+    Hook::InfestJoined,
+    Hook::InfestChangeTarget,
+    Hook::InfestChangeBlockPre,
+    Hook::InfestEntityPlace,
+    Hook::InfestBreakBlock,
+    Hook::InfestBlockDrops,
+    Hook::InfestBlockBurn,
 ];
 
 const RAIDER: &str = "foundry_settlements:barbarian";
@@ -426,6 +442,17 @@ impl Hook {
                 let _ = super::raid_fire::should_burn_arrow(true, crate::core::raid_fire_units::PHARAOH, None, &std::collections::BTreeSet::new());
             }
             Hook::RaidProjectileImpact => super::raid_fire::queue_hit(POS),
+            // INFESTATION (I0): hooks never lock `with_state`; state updates defer via `Deferred::Infest`.
+            Hook::InfestHiveTick
+            | Hook::InfestJoined
+            | Hook::InfestChangeTarget
+            | Hook::InfestChangeBlockPre
+            | Hook::InfestEntityPlace
+            | Hook::InfestBreakBlock
+            | Hook::InfestBlockDrops
+            | Hook::InfestBlockBurn => {
+                let _ = super::animals::table::get(9999);
+            }
         }
     }
 }
@@ -481,9 +508,11 @@ enum Op {
     // RAIDS-R4B
     RaidArrowShot,
     RaidArrowHit,
+    HiveBlockTick,
+    MobChangeBlock,
 }
 
-const ALL_OPS: [Op; 46] = [
+const ALL_OPS: [Op; 48] = [
     Op::GameSmelt,
     Op::WorldSave,
     Op::HurtNonLethal,
@@ -530,6 +559,8 @@ const ALL_OPS: [Op; 46] = [
     Op::InteractEntity,
     Op::RaidArrowShot,
     Op::RaidArrowHit,
+    Op::HiveBlockTick,
+    Op::MobChangeBlock,
 ];
 
 /// The hooks of this mod the game fires inside `op` (see the table at the top; SDK names in the comments).
@@ -558,6 +589,7 @@ fn hooks_of(op: Op) -> &'static [Hook] {
             Hook::AnimalSpawnPlacement,
             Hook::AnimalFinalize,
             Hook::AnimalJoined,
+            Hook::InfestJoined,
             Hook::RaiderFinalize,
             Hook::RaiderGoals,
             Hook::RaiderJoined,
@@ -572,23 +604,25 @@ fn hooks_of(op: Op) -> &'static [Hook] {
         Op::SetHealth => &[],
         Op::SetBlock => &[Hook::BlockChanged],
         // `right_click_block`, then the `use_item_on_block` phase, then `entity_place` and `set_placed_by`.
-        Op::PlayerPlace | Op::CrewPlace => &[Hook::RightClickBlock, Hook::FireplaceUseItemOn, Hook::BlockChanged, Hook::EntityPlace, Hook::HutSetPlacedBy, Hook::HallSetPlacedBy],
+        Op::PlayerPlace | Op::CrewPlace => &[Hook::RightClickBlock, Hook::FireplaceUseItemOn, Hook::BlockChanged, Hook::EntityPlace, Hook::InfestEntityPlace, Hook::HutSetPlacedBy, Hook::HallSetPlacedBy],
         // `player_break_block` (a player's, the crew's fake player's, a carrier's).
-        Op::PlayerBreak | Op::CrewBreak | Op::CarrierBreak => &[Hook::BreakBlock, Hook::BlockChanged, Hook::BlockDrops],
+        Op::PlayerBreak | Op::CrewBreak | Op::CarrierBreak => &[Hook::BreakBlock, Hook::InfestBreakBlock, Hook::BlockChanged, Hook::BlockDrops, Hook::InfestBlockDrops],
         // The crew's click: `right_click_block`, `use_item_on_block`, `block_use_without_item`.
         Op::CrewUse => &[Hook::RightClickBlock, Hook::FireplaceUseItemOn, Hook::HutUseWithoutItem, Hook::HallUseWithoutItem, Hook::FireplaceUseWithoutItem, Hook::BenchUseWithoutItem],
         // Guest-only: never the host player, never a menu this mod opens.
         Op::GuestOpenMenu => &[Hook::ContainerOpened],
         Op::GuestCloseMenu => &[Hook::PlayerContainerClose],
         Op::GuestMenuButton => &[Hook::MenuButtonValid, Hook::MenuButton],
-        Op::GameFireTick => &[Hook::BlockIgnite, Hook::BlockSpread, Hook::BlockBurn],
-        Op::PrimeTnt => &[Hook::RaiderJoined, Hook::AnimalJoined],
+        Op::GameFireTick => &[Hook::BlockIgnite, Hook::BlockSpread, Hook::BlockBurn, Hook::InfestBlockBurn],
+        Op::PrimeTnt => &[Hook::RaiderJoined, Hook::AnimalJoined, Hook::InfestJoined],
         Op::FireOddsRead => &[Hook::FireOdds],
         Op::PlayerLeftClick => &[Hook::LeftClickBlock],
         Op::BellRung => &[Hook::BellRing],
         Op::EntityTick => &[Hook::AnimalTickPost],
         Op::HealMob => &[Hook::AnimalLivingHeal],
-        Op::TargetChange => &[Hook::AnimalChangeTarget],
+        Op::TargetChange => &[Hook::AnimalChangeTarget, Hook::InfestChangeTarget],
+        Op::HiveBlockTick => &[Hook::InfestHiveTick],
+        Op::MobChangeBlock => &[Hook::InfestChangeBlockPre],
         Op::BreedAnimal => &[Hook::AnimalBabySpawn],
         Op::VanillaTame => &[Hook::AnimalEntityTame],
         Op::DespawnCheck => &[Hook::AnimalMobDespawn],

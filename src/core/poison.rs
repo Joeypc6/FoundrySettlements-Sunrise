@@ -143,6 +143,10 @@ pub fn roll_batch(rng: &mut Rng, cleanliness: Option<f32>, level: u32) -> bool {
 
 /// Chance a raw food poisons the eater (plants 0, speccer choice).
 pub fn p_raw(item: &str) -> f32 {
+    let jelly = super::infest::jelly::raw_poison_chance(item);
+    if jelly > 0.0 {
+        return jelly;
+    }
     match super::short(item) {
         "beef" | "porkchop" | "chicken" | "mutton" | "rabbit" | "cod" | "salmon" | "tropical_fish" | "pufferfish" | "egg" => P_RAW,
         _ => 0.0,

@@ -128,6 +128,9 @@ fn with_camp<R>(host: &mut dyn ServerHost, camp_id: &CampKey, screen: Screen, f:
                 live.hut_bills.push(screens::HutBill { wp, next, standing: build(wk.tier) });
             }
         }
+        if screen == Screen::Infestation {
+            super::infest::view::populate(&*host, &camp, &mut live);
+        }
         let out = f(&camp, &live);
         state.camps[i] = camp;
         out

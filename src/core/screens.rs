@@ -50,6 +50,7 @@ pub enum Screen {
     Animals(u8),
     Animal(u128),
     HutAnimals(u32),
+    Infestation,
 }
 
 /// What a press on a window's button does.
@@ -113,6 +114,7 @@ pub enum Click {
     Banish { id: ColonistId },
     // ANIMALS
     Animal(super::animals::AnimalClick),
+    Infest(super::infest::InfestClick),
     Close,
 }
 
@@ -353,6 +355,7 @@ fn apply_click(camp: &mut Camp, screen: Screen, click: &Click, right: bool, styl
         }
         Click::Op(op) => super::operations::apply_click(camp, op, right, screen),
         Click::Animal(click) => super::animals::ui_tab::apply(camp, screen, click),
+        Click::Infest(click) => super::infest::ui::apply(camp, screen, click),
     }
 }
 

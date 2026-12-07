@@ -63,6 +63,7 @@ pub mod hearth;
 pub mod heating;
 pub mod icebox;
 pub mod infection;
+pub mod infest;
 pub mod jade_view;
 pub mod jail;
 pub mod jobs;
@@ -671,6 +672,10 @@ pub enum Reason {
     MissingPart(String),
     /// Every part of that kind in reach is too rotten to fit.
     PartRotten(String),
+    NeedsTwoGuards,
+    GuardsNoWeapons,
+    NoPathToHive,
+    InsectsInRock,
 }
 
 impl Reason {
@@ -689,6 +694,10 @@ impl Reason {
             Reason::NoFood => Line::new("status.foundry_settlements.no_food", "No Food"),
             Reason::MissingPart(i) => Line::new("status.foundry_settlements.missing_part", "Missing part: %s").with(short(i)),
             Reason::PartRotten(i) => Line::new("status.foundry_settlements.part_rotten", "Part rotten: %s").with(short(i)),
+            Reason::NeedsTwoGuards => Line::new("status.foundry_settlements.needs_two_guards", "Needs 2 guards"),
+            Reason::GuardsNoWeapons => Line::new("status.foundry_settlements.guards_no_weapons", "Guards have no weapons"),
+            Reason::NoPathToHive => Line::new("status.foundry_settlements.no_path_to_hive", "No path to the hive"),
+            Reason::InsectsInRock => Line::new("status.foundry_settlements.insects_in_rock", "Insects in the rock"),
             Reason::Refused(why) => Line::new("status.foundry_settlements.refused", "Refused: %s").with(refusal(why)),
         }
     }
@@ -1541,6 +1550,9 @@ pub fn manhattan(a: Pos, b: Pos) -> u32 {
 
 /// Hunger restored by foods a cook makes or a stockpile holds (vanilla nutrition values).
 pub fn nutrition(item: &str) -> Option<u32> {
+    if let Some(n) = infest::jelly::nutrition(item) {
+        return Some(n);
+    }
     Some(match item {
         "minecraft:bread" => 5,
         "minecraft:baked_potato" => 5,

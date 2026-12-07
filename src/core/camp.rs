@@ -740,6 +740,7 @@ pub struct Runtime {
     pub animal_beds: Vec<Pos>,
     pub feed_troughs: Vec<Pos>,
     pub feeding_spots: Vec<Pos>,
+    pub infest_rules: super::infest::Settings,
     /// Rotting animal bodies that stink (published by engine::animals::corpse).
     pub rotting_animals: Vec<Pos>,
     /// RAIDS R3: what each raider of the running raid is doing.
@@ -911,6 +912,10 @@ pub struct Camp {
     // VILLAGES-V2: infected colonists turning, roaming as zombies, or cured awaiting hire.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub infected: Vec<super::infected::Infected>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub infest_sites: Vec<super::infest::Site>,
+    #[serde(default, skip_serializing_if = "super::infest::InfestState::is_empty")]
+    pub infest: super::infest::InfestState,
     #[serde(skip)]
     pub rt: Runtime,
 }
@@ -1003,6 +1008,8 @@ impl Camp {
             pens: BTreeMap::new(),
             troughs: Default::default(),
             infected: Vec::new(),
+            infest_sites: Vec::new(),
+            infest: Default::default(),
             rt: Runtime::default(),
         }
     }
@@ -1618,6 +1625,7 @@ impl Camp {
         self.filth_tick(w);
         // REPAIR-RP1
         self.damage_tick(w, now);
+        super::infest::tick(self, w, now);
     }
 
     /// B-2: fills the faction book on first use and applies the daily drift.
@@ -2529,10 +2537,11 @@ impl Camp {
     }
 
     fn plan_cooking(&mut self, w: &dyn World, board: &mut Vec<Job>) {
+        let jelly_cook = super::infest::jelly::cook_recipe();
         let meals: u32 = COOKABLE.iter().map(|(_, out)| self.stock(w, out)).sum::<u32>() + self.stock(w, "minecraft:bread");
         for &station in &self.rt.stations {
             let Some(inside) = w.container(station) else { continue };
-            if let Some((out, &n)) = inside.iter().find(|(i, _)| COOKABLE.iter().any(|(_, o)| o == *i)) {
+            if let Some((out, &n)) = inside.iter().find(|(i, _)| COOKABLE.iter().copied().chain(jelly_cook).any(|(_, o)| o == *i)) {
                 board.push(Job {
                     key: JobKey::CookUnload { station },
                     at: station,
@@ -2540,11 +2549,11 @@ impl Camp {
                     detail: Detail::CookUnload { output: out.clone(), count: n },
                 });
             }
-            let loaded = inside.keys().any(|i| COOKABLE.iter().any(|(raw, _)| raw == i) || super::work::is_ore(i));
+            let loaded = inside.keys().any(|i| COOKABLE.iter().copied().chain(jelly_cook).any(|(raw, _)| raw == i) || super::work::is_ore(i));
             if meals >= self.meal_target || loaded {
                 continue;
             }
-            let raw = COOKABLE.iter().map(|(r, _)| *r).find(|r| self.stock(w, r) > 0);
+            let raw = COOKABLE.iter().copied().chain(jelly_cook).map(|(r, _)| r).find(|r| self.stock(w, r) > 0);
             let fuel = FUELS.iter().find(|f| self.stock(w, f) > 0 || inside.contains_key(**f));
             if let (Some(raw), Some(fuel)) = (raw, fuel) {
                 board.push(Job {
@@ -3071,6 +3080,7 @@ impl Camp {
                 self.ate(i, item, now);
                 let c = &mut self.colonists[i];
                 c.hunger = (c.hunger + gained as f32 * 5.0 * sat).min(FULL);
+                c.recreation.on_eat(item);
                 // Meals together make friends.
                 let here = w.colonist_pos(id);
                 let near: Vec<ColonistId> = self
@@ -3210,6 +3220,7 @@ impl Camp {
             | Action::CarryAnimal { .. }
             | Action::LayAnimal { .. }
             | Action::ButcherAnimal { .. } => super::animals::act(self, i, w, action, now),
+            Action::Smash { .. } => super::infest::act(self, i, w, action, now),
         }
     }
 
@@ -3698,6 +3709,7 @@ impl Camp {
             .filter(open)
             .filter(|j| super::chores::tidy_rank(j).is_none_or(|r| Some(r) == place))
             .filter(|j| self.permitted(c, j))
+            .filter(|j| !super::infest::civilian_keep_out(self, c, j))
             .filter(|j| self.claim_allows(c, j))
             .filter_map(|j| {
                 let work = j.key.work();
@@ -3743,6 +3755,7 @@ impl Camp {
             | JobKey::Slaughter { .. }
             | JobKey::RescueAnimal { .. }
             | JobKey::Butcher { .. } => super::animals::permitted(self, c, j),
+            JobKey::ClearSite { .. } => super::infest::permitted(self, c, j),
             _ => true,
         }
     }
@@ -4421,6 +4434,7 @@ pub fn describe(job: &Job) -> Line {
         | Detail::Slaughter { .. }
         | Detail::RescueAnimal { .. }
         | Detail::Butcher { .. } => super::animals::describe(job),
+        Detail::ClearSite { .. } => super::infest::describe(job),
     }
 }
 

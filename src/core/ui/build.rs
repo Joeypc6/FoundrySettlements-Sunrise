@@ -31,7 +31,7 @@ pub struct Targets {
 /// Whether `screen` is drawn as a window. Every screen is: there are no chest menus (`sheet_tests`
 /// walks every variant).
 pub fn is_window(screen: Screen) -> bool {
-    matches!(screen, Screen::Camp | Screen::Citizens | Screen::Permissions(_) | Screen::Prison | Screen::Arrest) || animal_screen(screen) || super::paper_screen(screen) || super::lane_c::is_window(screen) || super::sheet::is_sheet(screen)
+    matches!(screen, Screen::Camp | Screen::Citizens | Screen::Permissions(_) | Screen::Prison | Screen::Arrest | Screen::Infestation) || animal_screen(screen) || super::paper_screen(screen) || super::lane_c::is_window(screen) || super::sheet::is_sheet(screen)
 }
 
 /// ANIMALS: `animals::ui_tab` and `animals::ui_animal` build these and fill `Targets::rows`.
@@ -45,6 +45,7 @@ pub fn view(camp: &Camp, screen: Screen, viewer: u128, live: &Live, scroll: u16)
         Screen::Animals(page) => return crate::core::animals::ui_tab::view(camp, page, viewer, live, scroll),
         Screen::Animal(uuid) => return crate::core::animals::ui_animal::view(camp, uuid, viewer, live, scroll),
         Screen::HutAnimals(wp) => return crate::core::animals::ui_animal::hut_view(camp, wp, viewer, live, scroll),
+        Screen::Infestation => return crate::core::infest::ui::view(camp, viewer, live, scroll),
         _ => {}
     }
     // The hut window and the body sheet build their own (`hut.rs`, `body.rs`).
@@ -272,6 +273,7 @@ fn recent_events(camp: &Camp) -> Vec<Txt> {
             What::Researched => "event_researched",
             What::Raid => "event_raid",
             What::Fire => "event_fire",
+            What::Infestation => "event_infestation",
         };
         dated.push((e.at, key(name, e.name.clone())));
     }

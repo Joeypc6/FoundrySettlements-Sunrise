@@ -2263,6 +2263,9 @@ pub fn all() -> Vec<CommandRegistration> {
             })
         }),
         Command::op("foundry event <kind:word>", 2).executes(|host, source, cmd| {
+            if word(cmd, "kind").is_some_and(|k| k.eq_ignore_ascii_case("infestation")) {
+                return super::infest::cmd_event(host, source);
+            }
             let Some(kind) = word(cmd, "kind").and_then(crate::core::events::Kind::parse) else {
                 return fail(tr!("message.foundry_settlements.event_kinds", "Events: wanderer, refugee, crash, visitor."));
             };

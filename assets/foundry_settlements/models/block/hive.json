@@ -1,0 +1,46 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {
+    "particle": "minecraft:block/honeycomb_block",
+    "core": "minecraft:block/honeycomb_block",
+    "crust": "minecraft:block/mushroom_stem",
+    "web": "minecraft:block/cobweb"
+  },
+  "elements": [
+    {
+      "from": [1, 0, 1],
+      "to": [15, 14, 15],
+      "faces": {
+        "north": { "texture": "#core" },
+        "east": { "texture": "#core" },
+        "south": { "texture": "#core" },
+        "west": { "texture": "#core" },
+        "up": { "texture": "#core" },
+        "down": { "texture": "#core" }
+      }
+    },
+    {
+      "from": [0, 0, 0],
+      "to": [16, 4, 16],
+      "faces": {
+        "north": { "texture": "#crust" },
+        "east": { "texture": "#crust" },
+        "south": { "texture": "#crust" },
+        "west": { "texture": "#crust" },
+        "up": { "texture": "#crust" },
+        "down": { "texture": "#crust" }
+      }
+    },
+    {
+      "from": [0.5, 4, 0.5],
+      "to": [15.5, 16, 15.5],
+      "faces": {
+        "north": { "texture": "#web" },
+        "east": { "texture": "#web" },
+        "south": { "texture": "#web" },
+        "west": { "texture": "#web" },
+        "up": { "texture": "#web" }
+      }
+    }
+  ]
+}
