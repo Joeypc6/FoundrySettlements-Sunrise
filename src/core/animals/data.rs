@@ -180,3 +180,48 @@ impl AnimalDef {
         self.products.as_deref().unwrap_or(&[])
     }
 }
+
+/// Decodes one `foundry_settlements:animal` JSON value, calling `on_err` when refused whole.
+pub fn decode_with_log(value: &serde_json::Value, mut on_err: impl FnMut(&str)) -> Option<AnimalDef> {
+    match serde_json::from_value::<AnimalDef>(value.clone()) {
+        Ok(def) => Some(def),
+        Err(e) => {
+            on_err(&e.to_string());
+            None
+        }
+    }
+}
+
+/// Decodes one `foundry_settlements:animal` value, refusing and logging bad types whole (spec 1).
+pub fn decode(value: &serde_json::Value) -> Option<AnimalDef> {
+    decode_with_log(value, |e| log::error!("foundry_settlements:animal: a value is refused: {e}"))
+}
+
+/// Players, colonists and Foundry raiders are never tameable animals (spec 1.3).
+pub fn is_refused_kind(kind: &str) -> bool {
+    kind == "minecraft:player" || kind == "foundry_settlements:colonist" || crate::core::raiders::unit_id(kind).is_some()
+}
+
+/// Whether `World::creatures` keeps an entity: Monster, Creature, or any kind with a data-map row (spec 0.3).
+pub fn is_tracked_creature(is_monster: bool, is_creature: bool, def: Option<&AnimalDef>) -> bool {
+    is_monster || is_creature || def.is_some()
+}
+
+/// Woolly from a `shear` product row in the data map, falling back to vanilla sheep when unlisted (spec 0.3).
+pub fn is_woolly(kind: &str, def: Option<&AnimalDef>) -> bool {
+    match def {
+        Some(d) => d.products().iter().any(|p| p.kind == ProductType::Shear),
+        None => kind == "minecraft:sheep",
+    }
+}
+
+/// First concrete food from the data map, falling back to the vanilla breed table for tags or unlisted kinds (spec 0.3).
+pub fn breed_food(kind: &str, def: Option<&AnimalDef>) -> Option<String> {
+    if let Some(d) = def {
+        let foods = d.foods();
+        if let Some(item) = foods.iter().find(|f| !f.starts_with('#')) {
+            return Some(item.clone());
+        }
+    }
+    crate::core::work::breed_food(kind).map(str::to_owned)
+}
