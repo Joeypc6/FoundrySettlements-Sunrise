@@ -148,5 +148,24 @@ core unit test for pure logic (`cargo test --lib`). Status: Done / Partial / Tod
 | 197 | Worldgen | Foundry settlements take village spots (new `settlement` seed set) | Partial | V6: `foundry_settlements:settlement` structure set (spacing 50, separation 20, salt 1229911377, 6-chunk `sunrise:exclusion_zone`), `#foundry_settlements:settlement` structure tag, and `sites::SETS[5]` (`owner`, `is_colony_set`, `Site::is_colony`); unit `tests/villages_data.rs` (`existing_seed_sets_keep_their_indexes_and_settlement_is_index_5`, `settlement_owner_matches_empty_colony_for_the_same_roll`, `every_seed_set_has_a_structure_tag_listing_all_its_structures`) and `sites_tests::set_constants_match_json`; not on the PC (`recipes/villages-v6.md`) |
 | 198 | Config | `villages.vanilla` (off) and `villages.convert` (on); vanilla villages restorable by world datapack | Partial | unit `rules_tests::the_village_keys_are_set_by_their_dotted_names`; conversion is V3 (unit-tested in row 192); the world datapack is slice V7 (not built); not on the PC |
 | 199 | Safety | Lightning never turns a colonist into a witch | Partial | unit `core::village_convert::tests::lightning_conversion_to_witch_is_cancelled_only_for_colonists`, `engine::village_convert::tests::conversion_cancels_colonist_to_witch_and_allows_others`, `reentry_tests` (`ColonistConversion`); not on the PC (`recipes/villages-v3.md`) |
+| **MOBS** (specs/MOBS.md) |||||
+| 150 | Animals | Pack animals (horse, donkey, mule, llama, camel, strider): Pack page, hauling with them, traders arrive with them | Todo | MOBS P1 (P0 seam in place) |
+| 151 | Animals | Pets: two wolf traits, cat and parrot mood, cats ward phantoms, parrots warn of raids, colonies attract stray cats | Todo | MOBS P2 (P0 seam in place) |
+| 152 | Animals | Wild wolves and bears hunt when hungry; foxes steal stockpile food | Todo | MOBS P3 (P0 seam in place) |
+| 153 | Animals | Wild beasts: panda and bear revenge, overworld hoglins, tameable ravager | Todo | MOBS P4 (P0 seam in place) |
+| 154 | Animals | Apiary work for the beekeeper; armadillo brushing; bat guano | Todo | MOBS P5 (P0 seam in place) |
+| 155 | Work | Water life changes the Fisher's catch | Todo | MOBS P6 (P0 seam in place) |
+| 156 | Death | Unburied human corpses rise at night as zombie, husk or drowned | Todo | MOBS D1 (P0 seam in place) |
+| 157 | Health | Doctor job cures downed zombie villagers (who they become: rows 195, 196) | Todo | MOBS D2 (P0 seam in place) |
+| 158 | Threats | Sleepless colonists draw phantoms | Todo | MOBS D3 (P0 seam in place) |
+| 159 | Threats | Enderman thief; neutral witch trader | Todo | MOBS D4 (P0 seam in place) |
+| 160 | Colony | Iron golem defender (built, ordered, repaired), snow golem turret, Allay hauler | Todo | MOBS G1 (P0 seam in place) |
+| 161 | Events | Rampaging packs, animal insanity, herd migration, passing sniffer, undead nights; each switchable | Todo | MOBS G2, G3 (P0 seam in place) |
+| 162 | Factions | Piglin gold faction and trade (witch and Piglin sellers) | Todo | MOBS T0, G4 (P0 seam in place) |
+| 163 | Raids | Illager culture, patrol scouts, outposts as faction bases | Todo | MOBS G5 (P0 seam in place) |
+| 164 | World | Ocean monuments, trial chambers and ancient cities as old dangers | Todo | MOBS G6 (P0 seam in place) |
+| 165 | Colony | Dragon, wither and warden leave remains and a colony event | Todo | MOBS X1 (P0 seam in place) |
+| 166 | UI | Config switches, Jade lines and en/de text for all of MOBS | Partial | MOBS P0 (`core/mobs/traits.rs`, `core/mobs/mod.rs`, `engine/mobs/`, `engine/animals/table.rs`, `core/rules.rs`, `specs/MOBS-INTERFACES.md`): shared seam with per-slice stubs, 28 MOBS config rules, traits resolver, single `set_mob_tag` writer, 10-tick target driver, `animal.json`/`tameable.json`/`water_life.json`/`mob_rules.json` data, `guano` item + recipe, `boss_remains` block, en/de lang keys, and 18 `reentry_tests` hook entries; unit `core::mobs::tests::{traits,data,threats}`, `core::rules_tests`, `core::lang_tests`, `core::fire_materials::tests`, `engine::reentry_tests`; Jade lines await MJ1; not on the PC yet (`tests/recipes/mobs-p0.md`) |
+| 167 | UI | `/foundry guide` pages for all of MOBS, en and de | Todo | MOBS MG1 |
 
 Done: 59 / 119 = 50% (row 35 deferred by the owner 2026-12-07 and not counted; Partial counts as not done; rows 102-107 filth; row 108 repair damage; rows 58-83 added 2026-12-06; rows 84-87 B-4 callers; rows 88-94 B-corpses; row 95 bleeding; row 96 evolution; row 97 RAIDS R0; rows 98-99 fire model; row 100 factions F1 and rules; row 101 crawling; rows 109-112 minimap (PC proof with the local Frontier owner build on 846e8b1944); rows 113-115 other-mod integrations; evidence pass 2026-12-07). (NEW-FILTH rows await numbers and are not counted.)

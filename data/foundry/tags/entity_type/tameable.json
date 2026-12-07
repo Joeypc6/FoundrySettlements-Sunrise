@@ -16,7 +16,25 @@
     "minecraft:creeper",
     "minecraft:spider",
     "minecraft:cave_spider",
+    "minecraft:silverfish",
     "minecraft:zombie",
-    "minecraft:husk"
+    "minecraft:husk",
+    "minecraft:wolf",
+    "minecraft:cat",
+    "minecraft:ocelot",
+    "minecraft:parrot",
+    "minecraft:fox",
+    "minecraft:panda",
+    "minecraft:polar_bear",
+    "minecraft:turtle",
+    "minecraft:frog",
+    "minecraft:axolotl",
+    "minecraft:bee",
+    "minecraft:armadillo",
+    "minecraft:hoglin",
+    "minecraft:ravager",
+    "minecraft:sniffer",
+    "minecraft:strider",
+    "minecraft:allay"
   ]
 }

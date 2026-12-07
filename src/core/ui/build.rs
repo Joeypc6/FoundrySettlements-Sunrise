@@ -36,7 +36,7 @@ pub fn is_window(screen: Screen) -> bool {
 
 /// ANIMALS: `animals::ui_tab` and `animals::ui_animal` build these and fill `Targets::rows`.
 fn animal_screen(screen: Screen) -> bool {
-    matches!(screen, Screen::Animals(_) | Screen::Animal(_) | Screen::HutAnimals(_))
+    matches!(screen, Screen::Animals(_) | Screen::Animal(_) | Screen::HutAnimals(_) | Screen::Golems)
 }
 
 /// The window for `screen` as `viewer` sees it, scrolled to `scroll`; `None` when what it shows is gone.
@@ -45,6 +45,7 @@ pub fn view(camp: &Camp, screen: Screen, viewer: u128, live: &Live, scroll: u16)
         Screen::Animals(page) => return crate::core::animals::ui_tab::view(camp, page, viewer, live, scroll),
         Screen::Animal(uuid) => return crate::core::animals::ui_animal::view(camp, uuid, viewer, live, scroll),
         Screen::HutAnimals(wp) => return crate::core::animals::ui_animal::hut_view(camp, wp, viewer, live, scroll),
+        Screen::Golems => return crate::core::mobs::ui_golems::view(camp, viewer, live, scroll),
         _ => {}
     }
     // The hut window and the body sheet build their own (`hut.rs`, `body.rs`).
@@ -272,6 +273,7 @@ fn recent_events(camp: &Camp) -> Vec<Txt> {
             What::Researched => "event_researched",
             What::Raid => "event_raid",
             What::Fire => "event_fire",
+            What::Boss => "event_boss",
         };
         dated.push((e.at, key(name, e.name.clone())));
     }

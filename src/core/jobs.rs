@@ -119,6 +119,11 @@ pub enum JobKey {
     Slaughter { target: u64 },
     RescueAnimal { target: u64, bed: Pos },
     Butcher { target: u64, table: Pos },
+    PackHaul { animal: u64 },
+    HiveHarvest { pos: Pos },
+    Cure { target: u64 },
+    RepairGolem { golem: u64 },
+    BuildGolem { order: u32 },
 }
 
 impl JobKey {
@@ -151,6 +156,11 @@ impl JobKey {
             JobKey::Tame { .. } | JobKey::Train { .. } | JobKey::FeedAnimal { .. } | JobKey::FillTrough { .. } | JobKey::DropFeed { .. } => Work::Ranch,
             JobKey::Gather { .. } | JobKey::Rope { .. } | JobKey::Slaughter { .. } | JobKey::RescueAnimal { .. } => Work::Ranch,
             JobKey::Butcher { .. } => Work::Cook,
+            JobKey::PackHaul { .. } => Work::Haul,
+            JobKey::HiveHarvest { .. } => Work::Ranch,
+            JobKey::Cure { .. } => Work::Doctor,
+            JobKey::RepairGolem { .. } => Work::Smith,
+            JobKey::BuildGolem { .. } => Work::Build,
         }
     }
 }
@@ -241,6 +251,11 @@ pub enum Detail {
     Slaughter { kind: String },
     RescueAnimal { kind: String, to: Pos },
     Butcher { kind: String, table: Pos },
+    PackHaul { animal: u64, from: Pos, to: Pos, item: String, count: u32 },
+    HiveHarvest { tool: String },
+    Cure { kind: String, bed: Pos },
+    RepairGolem { kind: String },
+    BuildGolem { kind: super::mobs::GolemKind, pos: Pos },
 }
 
 /// One thing a colonist does where it stands.
@@ -339,6 +354,12 @@ pub enum Action {
     /// Set the carried animal down at `to`.
     LayAnimal { target: u64, to: Pos },
     ButcherAnimal { target: u64, table: Pos },
+    PackLoad { target: u64, from: Pos, item: String, count: u32 },
+    PackUnload { target: u64, to: Pos },
+    HiveHarvest { pos: Pos, tool: String },
+    CureMob { target: u64, bed: Pos },
+    RepairGolem { target: u64 },
+    BuildGolem { order: u32, kind: super::mobs::GolemKind, pos: Pos },
     /// FILTH-FL4: clean one level of the filth at `pos`, one after another until it is gone.
     Clean { pos: Pos },
 }
