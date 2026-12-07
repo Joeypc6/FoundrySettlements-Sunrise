@@ -168,6 +168,11 @@ pub(super) fn queue(uuid: u128, dimension: &str, kind: &'static str, pos: [f64; 
     book().joins.insert(uuid, Join { dimension: dimension.to_owned(), kind, pos, from_disk, from_cure: false });
 }
 
+// VILLAGES-V2: lets V5 remove a vanilla-cured villager from V1's queue before drain converts it.
+pub fn forget(uuid: u128) {
+    book().joins.remove(&uuid);
+}
+
 fn near(a: [f64; 3], b: [f64; 3]) -> bool {
     (0..3).map(|i| (a[i] - b[i]).powi(2)).sum::<f64>() <= 4.0
 }
@@ -205,12 +210,18 @@ pub fn drain(host: &mut dyn ServerHost, level: LevelRef) {
         match_cures(&mut book, &dimension);
         book.joins.iter().filter(|(_, j)| j.dimension == dimension).map(|(u, j)| (*u, j.clone())).collect()
     };
+    // Cap conversions per tick so large trading halls stay bounded; the rest remain queued.
+    const MAX_CONVERTS_PER_TICK: usize = 4;
     let convert_on = CONVERT.load(Ordering::Relaxed);
+    let mut converted = 0usize;
     for (uuid, join) in waiting {
         let Some(entity) = level.entity_by_uuid(&*host, EntityUuid(uuid)) else { continue };
         let Some(baby) = host.living(entity).and_then(|l| l.baby(&*host)) else { continue };
         let answer = rules::drain(mode, convert_on, join.kind, join.from_disk, join.from_cure, baby);
         if answer == Drain::Hold {
+            continue;
+        }
+        if answer == Drain::Convert && converted >= MAX_CONVERTS_PER_TICK {
             continue;
         }
         book().joins.remove(&uuid);
@@ -222,14 +233,14 @@ pub fn drain(host: &mut dyn ServerHost, level: LevelRef) {
                     log::warn!("Foundry Settlements: a newborn villager could not be removed");
                 }
             }
-            Drain::Convert => convert(host, level, entity, join.kind),
+            Drain::Convert => {
+                converted += 1;
+                super::village_convert::convert(host, level, &dimension, entity, uuid, join.kind);
+            }
             Drain::Hold | Drain::Keep => {}
         }
     }
 }
-
-/// Slice V3 turns the villager or trader into a Sim here.
-fn convert(_host: &mut dyn ServerHost, _level: LevelRef, _entity: EntityRef, _kind: &str) {}
 
 /// Each overworld tick, state held: takes the world's rules and returns the commands to run once it is free.
 pub fn sync(host: &dyn ServerHost, state: &mut State) -> Vec<String> {
@@ -327,5 +338,19 @@ mod tests {
         assert_eq!(player_created_of(&nbt), Some(true));
         nbt.insert(JavaString::from("PlayerCreated"), Tag::Int(0));
         assert_eq!(player_created_of(&nbt), None);
+    }
+
+    #[test]
+    fn forget_removes_only_the_named_queued_join() {
+        let _q = state::QUEUE_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        reset();
+        queue(10, "minecraft:overworld", rules::VILLAGER, [0.0; 3], false);
+        queue(20, "minecraft:overworld", rules::VILLAGER, [1.0; 3], false);
+        forget(10);
+        let b = book();
+        assert!(!b.joins.contains_key(&10));
+        assert!(b.joins.contains_key(&20));
+        drop(b);
+        reset();
     }
 }
