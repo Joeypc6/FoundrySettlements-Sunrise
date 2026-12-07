@@ -400,7 +400,12 @@ pub fn spawn_allowed(buildings: &[Site], p: Pos) -> bool {
 }
 
 fn loaded(w: &dyn World, p: Pos) -> bool {
-    w.block(p) != BlockView::Unloaded
+    w.block(p) != BlockView::Unloaded && w.chunk_ticking(p)
+}
+
+fn ticking_with_margin(w: &dyn World, p: Pos) -> bool {
+    loaded(w, p)
+        && [[16, 0], [-16, 0], [0, 16], [0, -16]].into_iter().all(|[dx, dz]| w.chunk_ticking([p[0] + dx, p[1], p[2] + dz]))
 }
 
 /// Steps 48 blocks at a time from `start` toward `toward` through loaded ground (10 steps); the last
@@ -418,7 +423,7 @@ fn walk_out(w: &dyn World, own: Pos, start: Pos, toward: Pos, buildings: &[Site]
             break;
         }
         at = [at[0] + sx, at[1], at[2] + sz];
-        if !loaded(w, at) {
+        if !ticking_with_margin(w, at) {
             break;
         }
         if spawn_allowed(buildings, at) && !w.foreign_claim(at, own) {
