@@ -98,6 +98,9 @@ pub struct State {
     pub next_colony: u32,
     /// VILLAGES-V1: the game rules' values from before they were turned off.
     pub villages: crate::core::village_rules::VillageRules,
+    // VILLAGES-V2: converted villagers/traders roaming outside any camp, and first-conversion notice flag.
+    pub strays: Vec<crate::core::strays::Stray>,
+    pub villages_converted: bool,
     pub dirty: bool,
     pub last_save: u64,
 }
@@ -359,6 +362,8 @@ pub fn load(host: &mut dyn ServerHost, state: &mut State) {
             Err(e) => log::error!("Foundry Settlements: the saved village game rules can't be read: {e}"),
         }
     }
+    // VILLAGES-V2: older saves have none
+    load_strays(&data, state);
     if let Some(Tag::Compound(cargo)) = data.get(&key("cargo")) {
         for (k, v) in cargo.iter() {
             let Ok(name) = k.to_string() else { continue };
@@ -410,10 +415,29 @@ pub fn save(host: &mut dyn ServerHost, state: &mut State) {
     data.insert(key("visited"), Tag::ByteArray(crate::core::map::encode_visited(&state.visited).into_bytes()));
     // VILLAGES-V1
     data.insert(key("villages"), Tag::ByteArray(state.villages.encode().into_bytes()));
+    // VILLAGES-V2
+    save_strays(&mut data, state);
     if let Err(e) = save.set(host, Holder::Level, data) {
         log::warn!("Foundry Settlements: saving the camps failed: {e:?}");
     }
     state.dirty = false;
+}
+
+fn load_strays(data: &Compound, state: &mut State) {
+    if let Some(Tag::ByteArray(bytes)) = data.get(&key("strays")) {
+        match crate::core::strays::decode(&String::from_utf8_lossy(bytes)) {
+            Ok(strays) => state.strays = strays,
+            Err(e) => log::error!("Foundry Settlements: the saved strays can't be read: {e}"),
+        }
+    }
+    if let Some(Tag::Byte(told)) = data.get(&key("villages_converted")) {
+        state.villages_converted = *told != 0;
+    }
+}
+
+fn save_strays(data: &mut Compound, state: &State) {
+    data.insert(key("strays"), Tag::ByteArray(crate::core::strays::encode(&state.strays).into_bytes()));
+    data.insert(key("villages_converted"), Tag::Byte(i8::from(state.villages_converted)));
 }
 
 #[cfg(test)]
@@ -435,5 +459,46 @@ mod reentrancy_tests {
         assert_eq!(take_deferred_hurts().iter().filter(|h| h.0 == 1 && h.3 == 3.0).count(), 1);
         assert!(take_deferred_deaths().iter().any(|d| d.uuid == 7));
         assert!(try_with_state(|_| ()).is_some(), "free again once the outer call returns");
+    }
+
+    #[test]
+    fn strays_and_old_saves_round_trip_through_state_nbt() {
+        use crate::core::Work;
+        use crate::core::strays::{Stray, StrayKind, remove};
+
+        let mut old_state = State::default();
+        load_strays(&Compound::new(), &mut old_state);
+        assert!(old_state.strays.is_empty());
+        assert!(!old_state.villages_converted);
+
+        let mut state = State::default();
+        state.strays.push(Stray {
+            uuid: 0x1234_5678_9abc_def0_0fed_cba9_8765_4321,
+            name: "Bob".into(),
+            what: StrayKind::Settler { skill: Work::Farm, level: 4 },
+            dimension: "minecraft:overworld".into(),
+        });
+        state.strays.push(Stray {
+            uuid: 0x42,
+            name: "Marek".into(),
+            what: StrayKind::Trader,
+            dimension: "minecraft:the_nether".into(),
+        });
+        state.villages_converted = true;
+        let mut data = Compound::new();
+        save_strays(&mut data, &state);
+
+        let mut loaded = State::default();
+        load_strays(&data, &mut loaded);
+        assert_eq!(loaded.strays, state.strays);
+        assert!(loaded.villages_converted);
+
+        assert!(remove(&mut loaded.strays, 0x42));
+        let mut after_remove = Compound::new();
+        save_strays(&mut after_remove, &loaded);
+        let mut reloaded = State::default();
+        load_strays(&after_remove, &mut reloaded);
+        assert_eq!(reloaded.strays.len(), 1);
+        assert_eq!(reloaded.strays[0].name, "Bob");
     }
 }

@@ -53,7 +53,10 @@ pub mod stack_quality;
 pub mod state;
 pub mod theme;
 pub mod townhall;
-// VILLAGES-V1
+// VILLAGES-V1 / V2
+pub mod village_convert;
+pub mod village_extras;
+pub mod village_infect;
 pub mod villages;
 pub mod window;
 pub mod world;
@@ -208,6 +211,8 @@ pub fn colonist_death_vetoed(host: &mut dyn ServerHost, entity: EntityRef) -> bo
 
 /// The overworld's tick: load once, run every camp, save now and then.
 pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
+    // VILLAGES-V2 (R3): infection/cure tick runs before villages::drain on every level.
+    village_infect::tick(host, level);
     // VILLAGES-V1: every level's joins, before the overworld-only return
     villages::drain(host, level);
     if host.level(DIMENSION) != Some(level) {
@@ -256,6 +261,10 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
         if state.loaded {
             animals::level_tick(host, level, state, time);
         }
+        // Deaths the hooks saw while a command or a tick held the state (includes strays with no camp).
+        for death in state::take_deferred_deaths() {
+            apply_death(host, state, &death, Some(level), time);
+        }
         if state.camps.is_empty() {
             if day_ended {
                 end_day(host, state, &[]);
@@ -276,10 +285,6 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
             return;
         }
         let now = time;
-        // Deaths and hits the hooks saw while a command or a tick held the state (see `state::try_with_state`).
-        for death in state::take_deferred_deaths() {
-            apply_death(host, state, &death, Some(level), time);
-        }
         state.hurts.extend(state::take_deferred_hurts());
         for (victim, attacker, damage, amount) in std::mem::take(&mut state.hurts) {
             let Some(uuid) = host.entity(victim).and_then(|e| e.uuid(host)) else { continue };
@@ -304,7 +309,24 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
         if hands.is_none() {
             log::warn!("foundry: no fake player for the overworld this tick");
         }
-        let camps = std::mem::take(&mut state.camps);
+        let mut camps = std::mem::take(&mut state.camps);
+        // VILLAGES-V2: adopt loaded overworld strays every SCAN ticks, outside Camp::trade_tick.
+        if time % crate::core::traders::SCAN == 0 && !state.strays.is_empty() {
+            let mut w = world::SunriseWorld {
+                host: RefCell::new(&mut *host),
+                level,
+                entities: HashMap::new(),
+                cargo: &mut state.cargo,
+                known: RefCell::new(&mut state.creatures),
+                uuids: HashMap::new(),
+                hands,
+                time,
+                night,
+            };
+            if crate::core::strays::adopt(&mut state.strays, &mut camps, &mut w, time) > 0 {
+                state.dirty = true;
+            }
+        }
         // Each site sees what its sister sites (same leader) are short of, for couriers.
         let exports: Vec<(u128, crate::core::camp::Sister)> = camps.iter().filter_map(|c| c.export().map(|s| (c.owner, s))).collect();
         let mut out = Vec::with_capacity(camps.len());
@@ -421,8 +443,9 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
             state::save(host, state);
         }
     });
-    // VILLAGES-V1
+    // VILLAGES-V1 / V2
     villages::run(host, village_commands);
+    village_extras::tick(host);
     citizens::sync(host, level, time);
     map::sync(host, level, time);
     raider_render::sync(host, level, time);
@@ -574,7 +597,7 @@ pub fn colonist_died(host: &mut dyn ServerHost, entity: EntityRef, cause: String
 }
 
 /// The camp side of a colonist's death (see [`colonist_died`]).
-fn apply_death(host: &mut dyn ServerHost, state: &mut state::State, death: &state::PendingDeath, level: Option<LevelRef>, now: u64) {
+pub(crate) fn apply_death(host: &mut dyn ServerHost, state: &mut state::State, death: &state::PendingDeath, level: Option<LevelRef>, now: u64) {
     let (uuid, pos, cause) = (death.uuid, death.pos, &death.cause);
     let at = pos.map_or([0, 0, 0], |p| [p[0].floor() as i32, p[1].floor() as i32, p[2].floor() as i32]);
     {
@@ -631,6 +654,11 @@ fn apply_death(host: &mut dyn ServerHost, state: &mut state::State, death: &stat
             for (_, s) in gear {
                 let _ = level.spawn_item(host, p[0], p[1] + 0.5, p[2], s, 10);
             }
+        }
+        // VILLAGES-V2: a stray that dies is removed from the list (also with no camp).
+        if !found && crate::core::strays::remove(&mut state.strays, uuid) {
+            state.dirty = true;
+            found = true;
         }
         if !found {
             return;

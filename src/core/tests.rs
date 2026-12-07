@@ -3570,3 +3570,5 @@ mod raid_fate_tests;
 mod kidnap_tests;
 // RAIDS-R4B
 mod raid_fire_units_tests;
+// VILLAGES-V2: filled by V5.
+mod infected_tests;

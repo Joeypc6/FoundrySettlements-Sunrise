@@ -107,7 +107,10 @@ pub mod temperature;
 pub mod thoughts;
 pub mod traits;
 pub mod ui;
-// VILLAGES-V1
+// VILLAGES-V1 / V2
+pub mod infected;
+pub mod strays;
+pub mod village_convert;
 pub mod village_rules;
 pub mod wardrobe;
 pub mod wealth;

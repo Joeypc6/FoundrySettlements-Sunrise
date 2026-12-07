@@ -96,6 +96,20 @@ pub enum Role {
     Refugee { skill: Work, level: u32, sheltered: Option<u64> },
     /// Downed after a transport pod crash.
     Survivor { skill: Work, level: u32, rescue: Rescue, capture: bool },
+    // VILLAGES-V2: adopted former villager who never leaves and hires free.
+    Settler { skill: Work, level: u32 },
+    // VILLAGES-V2: cured former colonist awaiting free re-hire.
+    Cured,
+}
+
+impl Role {
+    pub fn hire_fee(&self) -> Option<u32> {
+        match self {
+            Role::Hireable { fee, .. } => Some(*fee),
+            Role::Settler { .. } | Role::Cured => Some(0),
+            Role::Escort | Role::Wanderer { .. } | Role::Refugee { .. } | Role::Survivor { .. } => None,
+        }
+    }
 }
 
 /// A person at the camp who is no colonist (yet).
@@ -174,7 +188,8 @@ impl Camp {
         let gi = self.trade.guests.iter().position(|g| g.uuid == uuid)?;
         let g = self.trade.guests[gi].clone();
         let (skill, level) = match g.role {
-            Role::Hireable { skill, level, .. } | Role::Wanderer { skill, level } | Role::Refugee { skill, level, .. } | Role::Survivor { skill, level, .. } => (skill, level),
+            Role::Hireable { skill, level, .. } | Role::Wanderer { skill, level } | Role::Refugee { skill, level, .. } | Role::Survivor { skill, level, .. } | Role::Settler { skill, level } => (skill, level),
+            Role::Cured => return super::infected::hire(self, uuid, now),
             Role::Escort => return None,
         };
         let id = self.recruit(g.uuid, &g.name, now)?;
@@ -500,6 +515,8 @@ impl Camp {
                     }
                 }
             },
+            // VILLAGES-V2: V4 adds never-leave handling and homeward walking.
+            Role::Settler { .. } | Role::Cured => {}
         }
         Some(g)
     }
