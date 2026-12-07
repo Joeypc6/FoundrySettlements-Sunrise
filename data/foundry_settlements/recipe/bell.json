@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    " S ",
+    "GGG",
+    "G G"
+  ],
+  "key": {
+    "S": "minecraft:stick",
+    "G": "minecraft:gold_ingot"
+  },
+  "result": {
+    "id": "minecraft:bell",
+    "count": 1
+  }
+}

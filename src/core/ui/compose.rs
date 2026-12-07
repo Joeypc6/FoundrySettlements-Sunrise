@@ -85,7 +85,7 @@ pub struct Env<'a> {
 pub fn size(kind: Kind) -> [f32; 2] {
     match kind {
         Kind::TownHall => TOWN_SIZE,
-        Kind::Prison | Kind::Arrest | Kind::Research => BOOK_SIZE,
+        Kind::Prison | Kind::Arrest | Kind::Research | Kind::Factions => BOOK_SIZE,
         Kind::Hut | Kind::Body | Kind::Sheet => paper::SIZE,
     }
 }
@@ -101,6 +101,9 @@ pub fn list_geom(view: &View) -> Option<ListGeom> {
         Body::Arrest(rows) => Some(ListGeom { rect: [book_x + LEFT_PAGE, CONTENT_Y - 4.0, 306.0, 154.0], row_h: 22.0, rows: rows.len() }),
         Body::Hut(p) | Body::Colonist(p) | Body::Stock(p) | Body::Zones(p) | Body::Trade(p) | Body::Operations(p) | Body::Bench(p) => Some(paper::geom(p)),
         Body::Orders(_) | Body::Requests(_) | Body::Rooms(_) | Body::Research(_) => draw_c::geom(view, book_x),
+        // FACTIONS-EVO U1 (begin)
+        Body::Factions(f) => Some(ListGeom { rect: [book_x + RIGHT_PAGE, 114.0, 140.0, 90.0], row_h: 11.0, rows: f.pane_rows() }),
+        // FACTIONS-EVO U1 (end)
     }
 }
 
@@ -151,6 +154,9 @@ pub fn compose(view: &View, scroll: usize, env: &Env) -> Frame {
             c.rooms(view, r, geom.unwrap_or_else(empty_geom), scroll)
         }
         Body::Research(r) => c.research(view, r, geom.unwrap_or_else(empty_geom), scroll),
+        // FACTIONS-EVO U1 (begin)
+        Body::Factions(f) => c.factions(view, f, geom.unwrap_or_else(empty_geom), scroll),
+        // FACTIONS-EVO U1 (end)
     };
     // The tooltip of the reactive rectangle under the pointer, drawn last.
     if let Some(tip) = c.hits.iter().rev().find(|h| inside(h.rect, env.pointer)).and_then(|h| h.tip.clone()) {
@@ -445,6 +451,9 @@ impl C<'_> {
             ("ui.foundry_settlements.link_research", Link::Research),
             ("ui.foundry_settlements.link_requests", Link::Requests),
             ("ui.foundry_settlements.link_prison", Link::Prison),
+            // FACTIONS-EVO U1 (begin)
+            ("ui.foundry_settlements.link_factions", Link::Factions),
+            // FACTIONS-EVO U1 (end)
         ];
         for (i, (key, link)) in buttons.into_iter().enumerate() {
             let label = self.key(key);
@@ -453,13 +462,13 @@ impl C<'_> {
         }
         // Recent events under the links, Close at the foot of the page.
         let caption = self.key("ui.foundry_settlements.events_title");
-        let ey = CONTENT_Y + 4.0 + 4.0 * 19.0;
+        let ey = CONTENT_Y + 4.0 + 5.0 * 19.0;
         self.text(&caption, rx + 10.0, ey, MUTED, false);
         if o.events.is_empty() {
             let s = self.key("ui.foundry_settlements.events_none");
             self.fit(&s, rx + 10.0, ey + 11.0, 129.0, OFF);
         }
-        for (i, e) in o.events.iter().take(5).enumerate() {
+        for (i, e) in o.events.iter().take(3).enumerate() {
             let s = self.txt(e);
             let at = ey + 11.0 + 10.0 * i as f32;
             // A line cut short reads whole under the pointer.
@@ -685,4 +694,201 @@ impl C<'_> {
         self.button([self.bx + LEFT_PAGE + 306.0 - 86.0 + 18.0, 200.0, 86.0, BUTTON_H], &back, true, target, None, false);
         self.scrollbar(geom, scroll)
     }
+
+    // FACTIONS-EVO U1 (begin)
+    fn factions(&mut self, view: &View, f: &super::factions::FactionsView, geom: ListGeom, scroll: usize) -> Option<ListInfo> {
+        let status_colour = |s: u8| match s {
+            0 => BAD,
+            2 => GOOD,
+            _ => MUTED,
+        };
+        let lx = self.bx + LEFT_PAGE;
+        let lright = lx + PAGE_W;
+        let title = self.key("ui.foundry_settlements.factions_title");
+        self.page_title(&title, LEFT_PAGE);
+        let evo_str = format!("{:.2}", f32::from(f.evo_permille) / 1000.0);
+        let evo_line = self.txt(&Txt::Key {
+            key: "ui.foundry_settlements.evo_header".into(),
+            args: vec![Txt::lit(evo_str), f.evo_tier_name.clone()],
+        });
+        self.fit(&evo_line, lx, 48.0, PAGE_W, INK);
+        self.bar([lx, 60.0, PAGE_W, 7.0], f32::from(f.evo_permille) / 1000.0, 0xFF3A6EA5);
+        for t in [0.2f32, 0.4, 0.6, 0.8, 0.9] {
+            let tx = lx + 1.0 + ((PAGE_W - 2.0) * t).round();
+            self.fill([tx, 61.0, 1.0, 5.0], 0x901B1409);
+        }
+        let evo_tip = self.txt(&f.evo_tip);
+        self.info([lx, 47.0, PAGE_W, 21.0], evo_tip);
+        let parts = [
+            ("ui.foundry_settlements.evo_time", f.evo_breakdown[0]),
+            ("ui.foundry_settlements.evo_colony", f.evo_breakdown[1]),
+            ("ui.foundry_settlements.evo_industry", f.evo_breakdown[2]),
+            ("ui.foundry_settlements.evo_fighting", f.evo_breakdown[3]),
+        ];
+        for (i, (k, v)) in parts.into_iter().enumerate() {
+            let y = 70.0 + 9.0 * i as f32;
+            let lbl = self.key(k);
+            self.text(&lbl, lx, y, MUTED, false);
+            self.right(&format!("{:.2}", f32::from(v) / 1000.0), lright, y, INK);
+        }
+        self.fill([lx, 112.0, PAGE_W, 1.0], 0x40000000);
+        for (i, row) in f.factions.iter().take(9).enumerate() {
+            let y = 118.0 + 10.0 * i as f32;
+            let rect = [lx, y, PAGE_W, 9.0];
+            let sel = usize::from(f.selected) == i;
+            if sel {
+                self.fill(rect, 0x50B8860B);
+            } else if self.hovered(rect) {
+                self.fill(rect, 0x30FFFFFF);
+            }
+            let max_w = if f.has_camp { PAGE_W - 32.0 } else { PAGE_W - 4.0 };
+            let cut = self.fit(&row.name, lx + 2.0, y + 1.0, max_w, if sel { TITLE } else { INK }) != row.name;
+            if f.has_camp {
+                let gw = format!("{:+}", row.goodwill);
+                self.right(&gw, lright - 2.0, y + 1.0, status_colour(row.status));
+            }
+            let tip = if row.locked {
+                Some(self.key("ui.foundry_settlements.faction_locked_tip"))
+            } else {
+                cut.then(|| row.name.clone())
+            };
+            self.hit(rect, Target::Send(Id::new(Act::FactionSelect, i as u16)), true, tip);
+        }
+        let rx = self.bx + RIGHT_PAGE;
+        let rright = rx + PAGE_W;
+        if let Some(d) = &f.detail {
+            self.cmds.push(Cmd::Item { item: d.banner.clone(), at: [rx, 24.0], size: 16.0 });
+            if self.fit(&d.name, rx + 20.0, 26.0, PAGE_W - 20.0, TITLE) != d.name {
+                self.info([rx + 20.0, 25.0, PAGE_W - 20.0, 10.0], d.name.clone());
+            }
+            let leader = format!("{} {}", self.txt(&d.leader_title), d.leader);
+            if self.fit(&leader, rx, 48.0, PAGE_W, INK) != leader {
+                self.info([rx, 47.0, PAGE_W, 10.0], leader);
+            }
+            let type_tech = self.txt(&Txt::Key {
+                key: "ui.foundry_settlements.faction_type_tech".into(),
+                args: vec![d.faction_type.clone(), d.tech_tier.clone()],
+            });
+            if self.fit(&type_tech, rx, 58.0, PAGE_W, MUTED) != type_tech {
+                self.info([rx, 57.0, PAGE_W, 10.0], type_tech);
+            }
+            if f.has_camp {
+                self.bar([rx, 70.0, PAGE_W, 9.0], (f32::from(d.goodwill) + 100.0) / 200.0, status_colour(d.status));
+                for m in [0.125f32, 0.5, 0.875] {
+                    let mx = rx + 1.0 + ((PAGE_W - 2.0) * m).round();
+                    self.fill([mx, 71.0, 1.0, 7.0], 0x901B1409);
+                }
+                if d.locked {
+                    let tip = self.key("ui.foundry_settlements.faction_locked_tip");
+                    self.info([rx, 69.0, PAGE_W, 11.0], tip);
+                }
+            } else {
+                let note = self.key("ui.foundry_settlements.factions_no_camp");
+                self.fit(&note, rx, 71.0, PAGE_W, MUTED);
+            }
+            let beliefs = d.beliefs.iter().map(|b| self.txt(b)).collect::<Vec<_>>().join(", ");
+            if f.has_camp {
+                let st = format!("{:+} {}", d.goodwill, self.txt(&d.status_name));
+                self.fit(&st, rx, 82.0, 72.0, status_colour(d.status));
+                let sw = self.w(&st).min(72.0) + 4.0;
+                let avail = (PAGE_W - sw).max(0.0);
+                let shown = ellipsize(&beliefs, avail, self.env.measure);
+                self.right(&shown, rright, 82.0, MUTED);
+                if shown != beliefs {
+                    self.info([rx + sw, 81.0, avail, 10.0], beliefs);
+                }
+            } else if self.fit(&beliefs, rx, 82.0, PAGE_W, MUTED) != beliefs {
+                self.info([rx, 81.0, PAGE_W, 10.0], beliefs);
+            }
+            let panes = [
+                ("ui.foundry_settlements.faction_pane_recent", rx),
+                ("ui.foundry_settlements.faction_pane_relations", rx + 52.0),
+                ("ui.foundry_settlements.faction_pane_colonies", rx + 104.0),
+            ];
+            for (i, (k, x)) in panes.into_iter().enumerate() {
+                let lbl = self.key(k);
+                self.button([x, 94.0, 44.0, 16.0], &lbl, true, Target::Send(Id::new(Act::FactionPane, i as u16)), None, usize::from(f.pane) == i);
+            }
+            match f.pane {
+                0 => {
+                    if !f.has_camp {
+                        let s = self.key("ui.foundry_settlements.factions_no_camp");
+                        self.fit(&s, rx, 118.0, 140.0, OFF);
+                    } else if d.recent.is_empty() {
+                        let s = self.key("ui.foundry_settlements.factions_no_recent");
+                        self.fit(&s, rx, 118.0, 140.0, OFF);
+                    } else {
+                        for row in geom.window(scroll) {
+                            let Some(r) = geom.row_rect(row, scroll) else { continue };
+                            let item = &d.recent[row];
+                            let line = self.txt(&Txt::Key {
+                                key: "ui.foundry_settlements.faction_recent_row".into(),
+                                args: vec![Txt::lit(item.day.to_string()), Txt::lit(format!("{:+}", item.delta)), item.why.clone()],
+                            });
+                            let col = if item.delta < 0 { BAD } else if item.delta > 0 { GOOD } else { INK };
+                            if self.fit(&line, r[0], r[1] + 1.0, r[2] - 2.0, col) != line {
+                                self.info(r, line);
+                            }
+                        }
+                    }
+                }
+                1 => {
+                    for row in geom.window(scroll) {
+                        let Some(r) = geom.row_rect(row, scroll) else { continue };
+                        let rel = &d.relations[row];
+                        let st = self.txt(&rel.status_name);
+                        let stw = self.w(&st) + 4.0;
+                        let nw = (r[2] - stw - 2.0).max(0.0);
+                        let cut = self.fit(&rel.name, r[0], r[1] + 1.0, nw, INK) != rel.name;
+                        self.right(&st, r[0] + r[2] - 2.0, r[1] + 1.0, status_colour(rel.status));
+                        if cut {
+                            self.info(r, rel.name.clone());
+                        }
+                    }
+                }
+                _ => {
+                    if d.colonies.is_empty() {
+                        let s = self.key("ui.foundry_settlements.factions_no_colonies");
+                        self.fit(&s, rx, 118.0, 140.0, OFF);
+                    } else {
+                        for row in geom.window(scroll) {
+                            let Some(r) = geom.row_rect(row, scroll) else { continue };
+                            let col = &d.colonies[row];
+                            let dir = self.key(super::factions::dir_key(col.dir));
+                            let state = self.txt(&col.state);
+                            let line = format!("{}  {} m {}  {}", col.name, col.distance, dir, state);
+                            if self.fit(&line, r[0], r[1] + 1.0, r[2] - 2.0, INK) != line {
+                                self.info(r, line);
+                            }
+                        }
+                    }
+                }
+            }
+            if f.has_camp {
+                let back = self.key("screen.foundry_settlements.back");
+                self.button([rx, 214.0, 44.0, 16.0], &back, true, Target::Send(self.id(Act::Back, 0)), None, false);
+            } else {
+                let close = self.key("screen.foundry_settlements.close");
+                self.button([rx, 214.0, 44.0, 16.0], &close, true, Target::Send(self.id(Act::Close, 0)), None, false);
+            }
+            let can_gift = view.manage && f.has_camp && !d.locked;
+            let gift = self.key("ui.foundry_settlements.faction_gift");
+            let tip = Some(self.key("ui.foundry_settlements.faction_gift_tip"));
+            self.button([rx + 104.0, 214.0, 44.0, 16.0], &gift, can_gift, Target::Send(self.id(Act::FactionGift, 0)), tip, false);
+            if !can_gift {
+                let reason = if d.locked {
+                    Some(self.key("ui.foundry_settlements.faction_locked_tip"))
+                } else if !f.has_camp {
+                    Some(self.key("ui.foundry_settlements.factions_no_camp"))
+                } else {
+                    None
+                };
+                if let (Some(reason), Some(hit)) = (reason, self.hits.last_mut()) {
+                    hit.tip = Some(reason);
+                }
+            }
+        }
+        self.scrollbar(geom, scroll)
+    }
+    // FACTIONS-EVO U1 (end)
 }

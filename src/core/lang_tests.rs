@@ -154,7 +154,7 @@ fn every_en_us_key_is_in_de_de() {
 /// them (plus placeholders and punctuation) may equal its en_us value.
 const SAME_IN_GERMAN: &[&str] = &[
     "Foundry", "Settlements", "Veteran", "neutral", "Neutral", "Mine", "Optimist", "Pessimist", "Psychopath",
-    "Arm", "Hand", "Finger", "normal", "Gore", "In", "in", "x", "s", "Jarl", "Sand", "Guano", "Illager", "Piglins", "Golems",
+    "Arm", "Hand", "Finger", "normal", "Gore", "In", "in", "x", "s", "Jarl", "Sand", "N", "S", "W", "SW", "NW", "Guano", "Illager", "Piglins", "Golems",
 ];
 
 #[test]

@@ -1058,7 +1058,13 @@ pub fn all() -> Vec<CommandRegistration> {
                 Ok(1)
             })
         }),
+        // FACTIONS-EVO U1 (begin): `/foundry factions` opens the window; `list` keeps the text output.
         Command::new("foundry factions").executes(|host, source, _| {
+            let player = player_of(source)?;
+            super::screens::open(host, player, Screen::Factions { faction: 0, pane: 0 }).map_err(Box::new)?;
+            Ok(1)
+        }),
+        Command::new("foundry factions list").executes(|host, source, _| {
             with_camp(host, source, |host, camp| {
                 for f in &camp.factions.list {
                     say(host, trx!("message.foundry_settlements.faction_row", "%s (%s): goodwill %s, %s", lit(f.name.clone()), text(&f.kind.title()), lit(format!("{:.0}", f.goodwill)), text(&f.status.title())));
@@ -1066,6 +1072,7 @@ pub fn all() -> Vec<CommandRegistration> {
                 Ok(camp.factions.list.len() as i32)
             })
         }),
+        // FACTIONS-EVO U1 (end)
         Command::op("foundry goodwill <faction:word> <value:integer(-100,100)>", 2).executes(|host, source, cmd| {
             let name = word(cmd, "faction").unwrap_or_default().to_owned();
             let value = int(cmd, "value").unwrap_or(0);
