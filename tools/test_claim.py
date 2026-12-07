@@ -137,13 +137,13 @@ class ParseCommandTests(unittest.TestCase):
 class HandleCommentTests(unittest.TestCase):
     def test_claim_success_swaps_labels_and_reacts(self) -> None:
         api = FakeAPI()
-        api.add_issue(10, labels=["help wanted", "villages"])
+        api.add_issue(10, labels=["help needed", "villages"])
         res = claim.handle_comment(
             api, issue_number=10, comment_id=501, body="/claim", author="alice", author_association="NONE"
         )
         self.assertEqual(res, "claimed")
         self.assertEqual([a["login"] for a in api.issues[10]["assignees"]], ["alice"])
-        self.assertEqual({l["name"] for l in api.issues[10]["labels"]}, {"claimed", "villages"})
+        self.assertEqual({l["name"] for l in api.issues[10]["labels"]}, {"active", "villages"})
         self.assertEqual(api.reactions, [(501, "+1")])
         self.assertEqual(api.comments, [])
 
@@ -208,8 +208,8 @@ class HandleCommentTests(unittest.TestCase):
     def test_claim_limit_and_exemptions(self) -> None:
         api = FakeAPI()
         for n in range(1, 11):
-            api.add_issue(n, assignees=["alice"], labels=["claimed"])
-        api.add_issue(11, labels=["help wanted"])
+            api.add_issue(n, assignees=["alice"], labels=["active"])
+        api.add_issue(11, labels=["help needed"])
 
         res = claim.handle_comment(api, issue_number=11, comment_id=11, body="/claim", author="alice", author_association="NONE")
         self.assertEqual(res, "refused:limit")
@@ -222,7 +222,7 @@ class HandleCommentTests(unittest.TestCase):
         self.assertEqual(res_exempt, "claimed")
 
         # Exempt via COLLABORATOR.
-        api.add_issue(12, labels=["help wanted"])
+        api.add_issue(12, labels=["help needed"])
         res_collab = claim.handle_comment(
             api, issue_number=12, comment_id=13, body="/claim", author="alice", author_association="COLLABORATOR"
         )
@@ -231,32 +231,32 @@ class HandleCommentTests(unittest.TestCase):
         # Having an open PR on one of the 10 reduces unlinked count to 9 -> allowed.
         api2 = FakeAPI()
         for n in range(1, 11):
-            api2.add_issue(n, assignees=["carol"], labels=["claimed"])
+            api2.add_issue(n, assignees=["carol"], labels=["active"])
         api2.closing_prs[1] = [{"number": 200, "author": "carol"}]
-        api2.add_issue(11, labels=["help wanted"])
+        api2.add_issue(11, labels=["help needed"])
         res_ok = claim.handle_comment(api2, issue_number=11, comment_id=14, body="/claim", author="carol", author_association="NONE")
         self.assertEqual(res_ok, "claimed")
 
     def test_silently_dropped_assignee(self) -> None:
         api = FakeAPI()
-        api.add_issue(20, labels=["help wanted"])
+        api.add_issue(20, labels=["help needed"])
         api.drop_assignees.add("alice")
         res = claim.handle_comment(api, issue_number=20, comment_id=20, body="/claim", author="alice", author_association="NONE")
         self.assertEqual(res, "refused:unassignable")
         self.assertEqual(api.reactions, [])
-        self.assertEqual({l["name"] for l in api.issues[20]["labels"]}, {"help wanted"})
+        self.assertEqual({l["name"] for l in api.issues[20]["labels"]}, {"help needed"})
         self.assertIn("dropped", api.comments[-1][1])
 
     def test_unclaim_self_and_collaborator_other(self) -> None:
         api = FakeAPI()
-        api.add_issue(30, assignees=["alice"], labels=["claimed"])
+        api.add_issue(30, assignees=["alice"], labels=["active"])
         res = claim.handle_comment(api, issue_number=30, comment_id=30, body="/unclaim", author="alice", author_association="NONE")
         self.assertEqual(res, "unclaimed")
         self.assertEqual(api.issues[30]["assignees"], [])
-        self.assertEqual({l["name"] for l in api.issues[30]["labels"]}, {"help wanted"})
+        self.assertEqual({l["name"] for l in api.issues[30]["labels"]}, {"help needed"})
         self.assertEqual(api.reactions, [(30, "+1")])
 
-        api.add_issue(31, assignees=["alice"], labels=["claimed"])
+        api.add_issue(31, assignees=["alice"], labels=["active"])
         denied = claim.handle_comment(
             api, issue_number=31, comment_id=31, body="/unclaim @alice", author="bob", author_association="CONTRIBUTOR"
         )
@@ -277,19 +277,19 @@ class ReleaseStaleTests(unittest.TestCase):
         fresh = (now - timedelta(days=2)).isoformat().replace("+00:00", "Z")
 
         api = FakeAPI()
-        api.add_issue(101, assignees=["alice"], labels=["claimed"])
+        api.add_issue(101, assignees=["alice"], labels=["active"])
         api.timelines[101] = [{"event": "assigned", "assignee": {"login": "alice"}, "actor": {"login": "github-actions[bot]"}, "created_at": old}]
 
         # Hand-assigned > 5 days ago: must never be released.
-        api.add_issue(102, assignees=["bob"], labels=["claimed"])
+        api.add_issue(102, assignees=["bob"], labels=["active"])
         api.timelines[102] = [{"event": "assigned", "assignee": {"login": "bob"}, "actor": {"login": "Joeypc6"}, "created_at": old}]
 
         # Bot-assigned <= 5 days ago: keep.
-        api.add_issue(103, assignees=["carol"], labels=["claimed"])
+        api.add_issue(103, assignees=["carol"], labels=["active"])
         api.timelines[103] = [{"event": "assigned", "assignee": {"login": "carol"}, "actor": {"login": "github-actions[bot]"}, "created_at": fresh}]
 
         # Bot-assigned > 5 days ago, but has linked open PR: keep.
-        api.add_issue(104, assignees=["dave"], labels=["claimed"])
+        api.add_issue(104, assignees=["dave"], labels=["active"])
         api.timelines[104] = [{"event": "assigned", "assignee": {"login": "dave"}, "actor": {"login": "github-actions[bot]"}, "created_at": old}]
         api.closing_prs[104] = [{"number": 55, "author": "dave"}]
 
@@ -305,7 +305,7 @@ class ReleaseStaleTests(unittest.TestCase):
         released = claim.release_stale(api, now=now, dry_run=False)
         self.assertEqual(released, [(101, "alice")])
         self.assertEqual(api.issues[101]["assignees"], [])
-        self.assertEqual({l["name"] for l in api.issues[101]["labels"]}, {"help wanted"})
+        self.assertEqual({l["name"] for l in api.issues[101]["labels"]}, {"help needed"})
         self.assertEqual(len(api.comments), 1)
         self.assertEqual([a["login"] for a in api.issues[102]["assignees"]], ["bob"])
         self.assertEqual([a["login"] for a in api.issues[103]["assignees"]], ["carol"])

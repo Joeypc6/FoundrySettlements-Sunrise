@@ -7,10 +7,10 @@ Work happens through pull requests against `main`. Each open piece of work ("sli
 
 Comment `/claim` on an open issue before starting work so two contributors do not duplicate the same slice.
 
-- The bot assigns the issue to you, swaps `help wanted` for `claimed`, and reacts with 👍.
+- The bot assigns the issue to you, swaps `help needed` for `active`, and reacts with 👍.
 - Comment `/unclaim` if you stop working on it; maintainers and collaborators can release another user's claim with `/unclaim @login`.
 - Issues labeled `tracker`, `proposal`, or `not claimable`, closed or locked issues, and pull requests cannot be claimed.
-- Contributors can hold up to 10 claimed open issues without a linked open pull request.
+- Contributors can hold up to 10 active (claimed) open issues without a linked open pull request.
 - Claims older than 5 days with no linked open pull request are released automatically each day.
 
 ## Setup
