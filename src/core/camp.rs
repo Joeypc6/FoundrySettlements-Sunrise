@@ -1202,14 +1202,15 @@ impl Camp {
         }
     }
 
-    /// A colonist was hurt by a player (`player`) or a creature (`by` = type id).
-    pub fn attacked(&mut self, id: ColonistId, by: &str, player: Option<u128>, now: u64) {
+    /// A colonist was hurt by a player (`player`) or a creature (`by` = type id, or the damage type with no attacker) for `amount`.
+    pub fn attacked(&mut self, id: ColonistId, by: &str, player: Option<u128>, amount: f32, now: u64) {
         let Some(i) = self.index(id) else { return };
         let c = &mut self.colonists[i];
         c.memory.record(now, EventKind::Attacked { by: by.to_owned() });
         if let Some(p) = player {
             c.bonds.adjust_player(p, -15);
         }
+        super::infected::bite(c, by, amount, now);
     }
 
     /// A player gave a colonist something (it is in the colonist's cargo already).
@@ -1230,7 +1231,9 @@ impl Camp {
     }
 
     pub fn by_name(&self, name: &str) -> Option<ColonistId> {
-        self.colonists.iter().find(|c| c.name.eq_ignore_ascii_case(name)).map(|c| c.id)
+        // Commands take a single word, so captives named "Pillager 6" are typed as "Pillager_6".
+        let spaced = name.replace('_', " ");
+        self.colonists.iter().find(|c| c.name.eq_ignore_ascii_case(name) || c.name.eq_ignore_ascii_case(&spaced)).map(|c| c.id)
     }
 
     pub fn add_zone(&mut self, kind: ZoneKind, a: Pos, b: Pos) -> Result<u32, Line> {
@@ -1751,10 +1754,18 @@ impl Camp {
         self.rt.body_dead.push(id);
         // B-4: the positions of who stands near, read before the death (the mourning runs in `died`).
         self.note_positions(&*w);
+        // VILLAGES-V5: a win puts the id in `turning` before the kill; `apply_death` reads it.
+        let now = self.rt.last_tick.unwrap_or(0);
+        let turns = self.index(id).is_some_and(|i| super::infected::roll(&mut self.colonists[i], w.difficulty_id(), now));
+        if turns {
+            self.rt.turning.push(id);
+        }
         // The body is dead: the entity's death must go through (the hooks cancel it while protected).
         w.protect_from_death(id, false);
         if w.kill(id, &cause).is_ok() {
             self.rt.jail.notes.push(cause);
+        } else if turns {
+            self.rt.turning.retain(|t| *t != id);
         }
     }
 
