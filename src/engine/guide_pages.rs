@@ -3,7 +3,7 @@
 //! (assets/foundry_settlements/lang), so the guide is translated with the rest of the mod.
 
 /// Pages in reading order, with how many lines each has.
-pub const PAGES: [(&str, usize); 11] = [
+pub const PAGES: [(&str, usize); 12] = [
     ("start", 4),
     ("zones", 4),
     ("building", 5),
@@ -12,6 +12,7 @@ pub const PAGES: [(&str, usize); 11] = [
     ("people", 4),
     ("gear", 3),
     ("bionics", 5),
+    ("filth", 4),
     ("research", 3),
     ("sites", 3),
     ("raids", 5),
@@ -71,4 +72,24 @@ pub fn contents() -> Vec<Text> {
         out.push(Text::literal("- ").append(link(Text::translate(format!("guide.foundry_settlements.{name}"), vec![]), name)));
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::Value;
+
+    #[test]
+    fn filth_guide_page_has_en_and_de_lines() {
+        let lines = PAGES.iter().find(|p| p.0 == "filth").expect("filth page").1;
+        assert!(lines >= 3);
+        let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("assets/foundry_settlements/lang");
+        for lang in ["en_us.json", "de_de.json"] {
+            let map: Value = serde_json::from_str(&std::fs::read_to_string(root.join(lang)).unwrap()).unwrap();
+            assert!(map["guide.foundry_settlements.filth"].is_string(), "{lang} title");
+            for n in 0..lines {
+                assert!(map[format!("guide.foundry_settlements.filth.{n}")].is_string(), "{lang} line {n}");
+            }
+        }
+    }
 }
