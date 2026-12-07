@@ -337,7 +337,9 @@ pub fn tick(camp: &mut Camp, w: &mut dyn World) {
     if now % (5 * STEP) == 0 && !camp.raids.restore.is_empty() {
         restore(camp, w);
     }
-    let Some(raid) = camp.raids.active.as_ref() else { return };
+    if camp.raids.active.is_none() {
+        return;
+    }
     if w.peaceful() {
         return end(camp, w, Ending::Peaceful);
     }

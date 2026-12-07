@@ -156,7 +156,7 @@ impl World for Sea {
 
 fn colony() -> Camp {
     let mut camp = Camp::new(OWNER, "Port", [0, WATER_Y + 2, 0]);
-    for i in 0..8 {
+    for i in 0u32..8 {
         camp.enlist(u128::from(i) + 1, &format!("C{i}"), 0);
     }
     camp.raids.beds = 8;
@@ -227,7 +227,7 @@ fn fit_needs_85_percent_and_depth() {
                 if (x + z) % 2 == 0 {
                     sea.set([at[0] + x, WATER_Y, at[2] + z], "minecraft:ice", &[]);
                 } else {
-                    sea.set([at[0] + x, WATER_Y, at[2] + z], "minecraft:iron_bars", &[("waterlogged", "true")]);
+                    sea.set([at[0] + x, WATER_Y, at[2] + z], "minecraft:rail", &[("waterlogged", "true")]);
                 }
             }
         }
