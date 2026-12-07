@@ -223,7 +223,7 @@ pub fn breakable(camp: &Camp, w: &dyn World, raid: &Active, p: Pos) -> bool {
         || blueprint::acts_as(&id).ends_with("_bed")
         || matches!(id.as_str(), "minecraft:bedrock" | "minecraft:water" | "minecraft:lava")
         || (id.ends_with("_door") && !camp.rt.raid_settings.break_doors)
-        || raid.points.iter().any(|point| point.restore.iter().any(|r| r.pos == p))
+        || raid.points.iter().any(|point| point.restore.iter().any(|r| r.pos == p) || super::raid_ships::is_ship_block(point, p))
         || w.container(p).is_some()
         || w.hardness(p).is_none_or(|h| h < 0.0))
 }
