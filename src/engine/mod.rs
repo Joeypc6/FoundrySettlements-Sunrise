@@ -34,6 +34,7 @@ pub mod jade;
 pub mod frontier;
 pub mod map;
 pub mod mobs;
+pub mod carryon;
 // RAIDS: one engine file per slice.
 pub mod kidnap_world;
 pub mod raid_damage;
@@ -145,6 +146,7 @@ pub fn register(r: &mut dyn Registrar) {
     animals::register(r);
     infest::register(r);
     mobs::register(r);
+    carryon::register(r);
     r.entity_part(COLONIST, ColonistPart);
 }
 
@@ -494,6 +496,10 @@ fn run_deferred(host: &mut dyn ServerHost) {
             Deferred::ScreenClosed { player, window } => {
                 let _ = screens::closed_core(player, window);
             }
+            Deferred::CarryCapture { uuid } => state::with_state(|s| carryon::picked_up(s, uuid)),
+            Deferred::CarryRelease { uuid, to, dimension, at } => carried_released(host, uuid, to, &dimension, at),
+            Deferred::CorpseCapture { player, pos } => state::with_state(|s| carryon::corpse_picked_up(s, player, pos)),
+            Deferred::CorpseRelease { player, to, dimension, at } => carried_corpse_released(host, player, to, &dimension, at),
             Deferred::Raid(note) => {
                 raid_world::apply(host, &note);
                 raid_damage::apply(host, note);
@@ -502,6 +508,36 @@ fn run_deferred(host: &mut dyn ServerHost) {
             Deferred::Infest(note) => infest::apply(host, &note),
             Deferred::Mob(note) => mobs::apply(host, &note),
         }
+    }
+}
+
+/// A carried colonist was set down or thrown away; a thrown-away one spills what the camp kept for it.
+fn carried_released(host: &mut dyn ServerHost, uuid: u128, to: crate::core::carried::SetDown, dimension: &str, at: [f64; 3]) {
+    let now = host.level(DIMENSION).and_then(|l| l.game_time(&*host)).unwrap_or(0).max(0) as u64;
+    let Some(spill) = state::with_state(|state| carryon::released(state, uuid, to, at, now)) else { return };
+    // Carry On discards with no loaded dimension too: the camp must still lose the colonist.
+    let Some(level) = host.level(dimension) else {
+        log::warn!("Foundry Settlements: a thrown-away colonist's items are lost, dimension '{dimension}' is not loaded");
+        return;
+    };
+    let part = spill.part.and_then(|h| part_block::part_stack(&*host, &h.item, h.hp, h.rot, now, None));
+    for stack in spill.stacks.into_iter().chain(part) {
+        let _ = level.spawn_item(host, at[0], at[1] + 0.5, at[2], stack, 10);
+    }
+}
+
+/// A carried corpse was set down or thrown away; one set down out of the colony's world is taken away again.
+fn carried_corpse_released(host: &mut dyn ServerHost, player: u128, to: crate::core::carried::SetDown, dimension: &str, at: crate::core::Pos) {
+    let released = state::with_state(|state| carryon::corpse_released(state, player, to, at));
+    if !released || to != crate::core::carried::SetDown::OtherDimension {
+        return;
+    }
+    let Some(level) = host.level(dimension) else { return };
+    let reader: &dyn ServerHost = &*host;
+    let there = level.block_state(reader, at).is_some_and(|s| s.block().id(reader) == Some(crate::core::corpses::BLOCK));
+    let air = host.block_states().metadata().and_then(|meta| meta.default_state(meta.key("minecraft:air")?).ok());
+    if let Some(air) = air.filter(|_| there) {
+        let _ = level.set_block(host, at, air, BlockUpdateFlags::CLIENTS);
     }
 }
 

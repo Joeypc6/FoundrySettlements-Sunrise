@@ -5,8 +5,8 @@
 //! has no published number, so the waits here are ours.
 
 use super::body::{Capacities, DOWNED_BELOW};
-use super::camp::{Camp, DANGER, Task, TaskKind, block_of};
-use super::jobs::{Action, JobKey, Stage};
+use super::camp::{Camp, DANGER, block_of};
+use super::jobs::JobKey;
 use super::recreation::Pose;
 use super::{BlockView, ColonistId, Pos, Vec3, World, short};
 use crate::line;
@@ -180,12 +180,8 @@ impl Camp {
             return;
         }
         w.set_downed_body(id, false, false);
-        let hospital = self.hospital_beds().contains(&bed);
-        let c = &mut self.colonists[i];
-        c.sickbed = hospital.then_some(bed);
-        c.sick = true;
-        c.task = Some(Task::new(TaskKind::Sleep, vec![Stage::new(bed, Action::Sleep { bed })], vec![], now));
-        let name = c.name.clone();
+        self.settle_in_bed(i, bed, now);
+        let name = self.colonists[i].name.clone();
         self.rt.jail.notes.push(line!("message.foundry_settlements.colonist_crawled", "%s crawled to a bed.", name));
     }
 }
