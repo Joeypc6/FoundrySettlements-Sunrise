@@ -31,6 +31,8 @@ pub struct SunriseWorld<'h, 'c> {
 static LAST_HEALTH: Mutex<Option<HashMap<u128, (u64, f32)>>> = Mutex::new(None);
 /// The HEALTH_BOOST bonus last written to each colonist entity.
 static HEALTH_BONUS: Mutex<Option<HashMap<u128, f32>>> = Mutex::new(None);
+/// Last movement speed base written per colonist entity (modded entities lack a catalog live-attribute supplier).
+static LAST_MOVE_SPEED: Mutex<Option<HashMap<u128, f64>>> = Mutex::new(None);
 /// How often the entity's health is polled for blows (ticks).
 const POLL_EVERY: u64 = 20;
 const MOVE_SPEED: &str = "minecraft:movement_speed";
@@ -1044,11 +1046,12 @@ impl World for SunriseWorld<'_, '_> {
     /// Writes the walk speed attribute for `factor` times a healthy colonist's pace (`speed_attribute`).
     /// From the colonist's fixed base, not the last value: the attribute is saved with the entity.
     fn set_move_speed(&mut self, c: ColonistId, factor: f32) -> bool {
-        let Some(living) = self.living(c) else { return false };
+        let (Some(&uuid), Some(living)) = (self.uuids.get(&c), self.living(c)) else { return false };
+        let Ok(mut guard) = LAST_MOVE_SPEED.lock() else { return false };
+        let cache = guard.get_or_insert_with(HashMap::new);
         let host = &mut **self.host.get_mut();
-        let Some(now) = living.attribute_base(&*host, MOVE_SPEED) else { return false };
-        let want = crate::core::crawl::speed_attribute(factor);
-        (now - want).abs() < 1e-6 || living.set_attribute_base(host, MOVE_SPEED, want)
+        let live = living.attribute_base(&*host, MOVE_SPEED);
+        apply_move_speed(cache, uuid, factor, live, |want| living.set_attribute_base(host, MOVE_SPEED, want))
     }
 
     /// A low box for a colonist on the ground (`prone.rs`); a crawler neither jumps (so climbs nothing a
@@ -2294,5 +2297,56 @@ fn slot_of(slot: Slot) -> EquipmentSlot {
         Slot::Feet => EquipmentSlot::Feet,
         Slot::MainHand => EquipmentSlot::MainHand,
         Slot::OffHand => EquipmentSlot::OffHand,
+    }
+}
+
+fn apply_move_speed(
+    cache: &mut HashMap<u128, f64>,
+    uuid: u128,
+    factor: f32,
+    live_base: Option<f64>,
+    write_base: impl FnOnce(f64) -> bool,
+) -> bool {
+    let want = crate::core::crawl::speed_attribute(factor);
+    let current = live_base.or_else(|| cache.get(&uuid).copied());
+    if current.is_some_and(|now| (now - want).abs() < 1e-6) {
+        cache.insert(uuid, want);
+        return true;
+    }
+    let ok = write_base(want);
+    if ok {
+        cache.insert(uuid, want);
+    }
+    ok
+}
+
+#[cfg(test)]
+mod move_speed_tests {
+    use super::*;
+
+    #[test]
+    fn writes_movement_speed_when_attribute_base_read_returns_none() {
+        let mut cache = HashMap::new();
+        let mut written = Vec::new();
+        assert!(apply_move_speed(&mut cache, 1, 1.0, None, |v| {
+            written.push(v);
+            true
+        }));
+        assert!(apply_move_speed(&mut cache, 1, 1.0, None, |v| {
+            written.push(v);
+            true
+        }));
+        assert!(apply_move_speed(&mut cache, 1, 0.3, None, |v| {
+            written.push(v);
+            true
+        }));
+        assert!(apply_move_speed(&mut cache, 1, 1.25, None, |v| {
+            written.push(v);
+            true
+        }));
+        assert_eq!(written.len(), 3);
+        let [healthy, peg_missing, bionic] = [written[0], written[1], written[2]];
+        assert!((healthy - 0.5).abs() < 1e-6);
+        assert!(peg_missing < healthy && healthy < bionic, "{peg_missing} < {healthy} < {bionic}");
     }
 }
