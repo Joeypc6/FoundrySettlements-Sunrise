@@ -248,5 +248,6 @@ fn no_world_cap_on_founded_sites() {
             regions_with_founded += 1;
         }
     }
-    assert!(regions_with_founded > 950, "expected founding across regions without cap, got {regions_with_founded}");
+    // With 6 seed sets (including V6 settlement), more of each region is within MIN_SITE_SPACING.
+    assert!(regions_with_founded > 750, "expected founding across regions without cap, got {regions_with_founded}");
 }

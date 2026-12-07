@@ -37,13 +37,19 @@ pub struct SeedSet {
 }
 
 /// The seed sets; the index is `SiteKey::Seed`'s `set`.
-pub const SETS: [SeedSet; 5] = [
+pub const SETS: [SeedSet; 6] = [
     SeedSet { name: "empty_colony", spacing: 95, separation: 45, salt: 1_225_566_777 },
     SeedSet { name: "amazon_camp", spacing: 55, separation: 25, salt: 1_223_366_777 },
     SeedSet { name: "barbarian_camp", spacing: 55, separation: 25, salt: 1_223_366_777 },
     SeedSet { name: "desert_camp", spacing: 55, separation: 25, salt: 1_223_366_777 },
     SeedSet { name: "ship", spacing: 55, separation: 25, salt: 1_225_566_777 },
+    // VILLAGES V6: index 5 keeps saved SiteKey::Seed values valid.
+    SeedSet { name: "settlement", spacing: 50, separation: 20, salt: 1_229_911_377 },
 ];
+
+pub fn is_colony_set(set: u8) -> bool {
+    SETS.get(usize::from(set)).is_some_and(|s| matches!(s.name, "empty_colony" | "settlement"))
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum SiteKey {
@@ -187,7 +193,7 @@ fn roll(seed: u64, set: u8, cx: i32, cz: i32, stream: u64) -> u64 {
 pub fn owner(seed: u64, set: u8, cx: i32, cz: i32, structure: &str, inhabited_percent: i32) -> Option<FactionKind> {
     use FactionKind::*;
     Some(match SETS.get(usize::from(set))?.name {
-        "empty_colony" => {
+        "empty_colony" | "settlement" => {
             if (roll(seed, set, cx, cz, 0) % 100) as i64 >= i64::from(inhabited_percent) {
                 return None;
             }
@@ -313,7 +319,7 @@ impl Site {
                 state: SiteState::Inhabited,
                 name: name(seed, set, cx, cz, kind).to_owned(),
                 style,
-                population: 0.6 * capacity(set == 0, 0),
+                population: 0.6 * capacity(is_colony_set(set), 0),
                 wealth: 0.0,
                 tier: 0,
                 last_tick: 0,
@@ -342,7 +348,7 @@ impl Site {
 
     pub fn is_colony(&self) -> bool {
         match self.key {
-            SiteKey::Seed { set, .. } => set == 0,
+            SiteKey::Seed { set, .. } => is_colony_set(set),
             SiteKey::Founded { .. } => FactionKind::from_id(self.faction).is_some_and(is_colony_faction),
         }
     }
