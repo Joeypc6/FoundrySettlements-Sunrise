@@ -1,7 +1,23 @@
 //! Animal corpses and rot (spec 3). A2.
 
+use super::knock::is_forced_damage_type;
 use super::{CorpseState, Settings};
 use crate::core::camp::Camp;
+use crate::core::corpses;
+
+/// The item a dessicated body still gives (spec 3.2).
+pub const BONES_ITEM: &str = "minecraft:bone";
+/// Bones a dessicated body gives: one or two.
+pub const BONES_MIN: u32 = 1;
+pub const BONES_MAX: u32 = 2;
+/// A rotting body gives half the death drops (spec 3.2).
+pub const ROTTING_YIELD: f32 = 0.5;
+/// Ticks between two rot passes of one loaded body, staggered by entity id.
+pub const ROT_STEP: u64 = 200;
+/// Ticks a camp's kill mark or a butchering waits for its blow before it is forgotten.
+pub const MARK_TTL: u64 = 1200;
+/// A body's rot is set by `/foundry animal rot <n>` as `n / 1000`.
+pub const ROT_PERMILLE: f32 = 1000.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Stage {
@@ -11,25 +27,97 @@ pub enum Stage {
     Gone,
 }
 
-/// The stage of a rot value. Filled by A2.
-pub fn stage(_corpse: &CorpseState) -> Stage {
-    Stage::Fresh
+/// One stack of a body's drops as the butchering sees it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Stack {
+    pub count: u32,
+    /// Worn or held gear: never scaled.
+    pub equipment: bool,
 }
 
-/// Advances the rot to `now` at `rate`. Filled by A2 (through `corpses::advance`).
-pub fn advance(_corpse: &mut CorpseState, _rate: f32, _now: u64) {}
-
-/// The share of the drops butchering gives at this stage, before efficiency. Filled by A2.
-pub fn yield_factor(_stage: Stage) -> f32 {
-    1.0
+/// The stage of a rot value.
+pub fn stage(corpse: &CorpseState) -> Stage {
+    if corpse.rot >= corpses::GONE_AT {
+        return Stage::Gone;
+    }
+    match corpses::stage_of(corpse.rot) {
+        corpses::Stage::Fresh => Stage::Fresh,
+        corpses::Stage::Rotting => Stage::Rotting,
+        corpses::Stage::Dessicated => Stage::Dessicated,
+    }
 }
 
-/// Whether a camp's kill keeps a body: A2 owns "no butcher table, hunting is unchanged" (spec 5.7). Filled by A2.
-pub fn keeps_corpse(_camp: &Camp, _hunt: bool) -> bool {
-    false
+/// Advances the rot to `now` at `rate` (through `corpses::advance`, so a body unloaded for days catches up).
+pub fn advance(corpse: &mut CorpseState, rate: f32, now: u64) {
+    corpses::advance(&mut corpse.rot, rate, now.saturating_sub(corpse.last));
+    corpse.last = corpse.last.max(now);
 }
 
-/// Which loaded corpse (index into death ticks) goes first over the cap. Filled by A2.
-pub fn over_cap(_died: &[u64], _rules: &Settings) -> Option<usize> {
-    None
+/// The share of the drops butchering gives at this stage, before efficiency.
+pub fn yield_factor(stage: Stage) -> f32 {
+    match stage {
+        Stage::Fresh => 1.0,
+        Stage::Rotting => ROTTING_YIELD,
+        Stage::Dessicated | Stage::Gone => 0.0,
+    }
+}
+
+/// The bones a body gives at this stage; `roll` is any random number.
+pub fn bones_for(stage: Stage, roll: u32) -> u32 {
+    if stage == Stage::Dessicated { BONES_MIN + roll % (BONES_MAX - BONES_MIN + 1) } else { 0 }
+}
+
+/// A new body: died now, not rotted, `burnt` when it was on fire.
+pub fn fresh(now: u64, burnt: bool) -> CorpseState {
+    CorpseState { died: now, rot: 0.0, last: now, burnt }
+}
+
+/// The rot value `/foundry animal rot <permille>` sets (the number is rot x 1000, up to the whole span).
+pub fn rot_of_permille(permille: u32) -> f32 {
+    (permille as f32 / ROT_PERMILLE).min(corpses::GONE_AT)
+}
+
+/// Whether a camp's kill keeps a body: corpses on, and a hunt only when the camp has a butcher table
+/// (spec 5.7: a colony without a table keeps its meat).
+pub fn keeps_corpse(camp: &Camp, hunt: bool) -> bool {
+    let rules = &camp.rt.animal_rules;
+    rules.animals && rules.corpses && rules.corpse_cap > 0 && (!hunt || !camp.rt.butcher_tables.is_empty())
+}
+
+/// Whether a death by this damage type, with no camp mark, leaves a body: `/kill`, the void and lava do not.
+pub fn death_keeps_body(damage_type: &str) -> bool {
+    !is_forced_damage_type(damage_type) && crate::core::short(damage_type) != "lava"
+}
+
+/// Which loaded corpse (index into death ticks) goes first when one more body would pass the cap.
+pub fn over_cap(died: &[u64], rules: &Settings) -> Option<usize> {
+    let cap = rules.corpse_cap.max(0) as usize;
+    if died.is_empty() || died.len() < cap {
+        return None;
+    }
+    died.iter().enumerate().min_by_key(|(_, t)| **t).map(|(i, _)| i)
+}
+
+/// A drop count scaled by `factor`, the fraction rounded up with that chance (`roll` is 0..999 permille).
+pub fn scaled(count: u32, factor: f32, roll: u32) -> u32 {
+    let exact = f64::from(count) * f64::from(factor.max(0.0));
+    let whole = exact.floor();
+    let fraction = exact - whole;
+    whole as u32 + u32::from(f64::from(roll % 1000) / 1000.0 < fraction)
+}
+
+/// The new counts of a body's stacks: equipment stays, the rest is scaled by `factor` with a roll per stack.
+pub fn scale_drops(stacks: &[Stack], factor: f32, seed: u64) -> Vec<u32> {
+    stacks
+        .iter()
+        .enumerate()
+        .map(|(i, s)| if s.equipment { s.count } else { scaled(s.count, factor, mix(seed, i as u64)) })
+        .collect()
+}
+
+fn mix(seed: u64, i: u64) -> u32 {
+    let mut z = seed.wrapping_add(i.wrapping_mul(0x9E37_79B9_7F4A_7C15)).wrapping_add(0x9E37_79B9_7F4A_7C15);
+    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    ((z ^ (z >> 31)) >> 32) as u32
 }
