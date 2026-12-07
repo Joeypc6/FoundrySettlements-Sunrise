@@ -1058,7 +1058,13 @@ pub fn all() -> Vec<CommandRegistration> {
                 Ok(1)
             })
         }),
+        // FACTIONS-EVO U1 (begin): `/foundry factions` opens the window; `list` keeps the text output.
         Command::new("foundry factions").executes(|host, source, _| {
+            let player = player_of(source)?;
+            super::screens::open(host, player, Screen::Factions { faction: 0, pane: 0 }).map_err(Box::new)?;
+            Ok(1)
+        }),
+        Command::new("foundry factions list").executes(|host, source, _| {
             with_camp(host, source, |host, camp| {
                 for f in &camp.factions.list {
                     say(host, trx!("message.foundry_settlements.faction_row", "%s (%s): goodwill %s, %s", lit(f.name.clone()), text(&f.kind.title()), lit(format!("{:.0}", f.goodwill)), text(&f.status.title())));
@@ -1066,6 +1072,7 @@ pub fn all() -> Vec<CommandRegistration> {
                 Ok(camp.factions.list.len() as i32)
             })
         }),
+        // FACTIONS-EVO U1 (end)
         Command::op("foundry goodwill <faction:word> <value:integer(-100,100)>", 2).executes(|host, source, cmd| {
             let name = word(cmd, "faction").unwrap_or_default().to_owned();
             let value = int(cmd, "value").unwrap_or(0);
@@ -1925,6 +1932,45 @@ pub fn all() -> Vec<CommandRegistration> {
             }
             Ok(1)
         }),
+        // FACTIONS-EVO S2 (begin)
+        Command::op("foundry sites near", 2).executes(|host, source, _| debug_sites(host, source)),
+        Command::op("foundry sites known", 2).executes(|host, source, _| {
+            let me = player_of(source)?;
+            let at = me.entity().position(&*host);
+            let lines = with_state(|state| {
+                let Some(i) = super::camp_of(state, me.uuid(), at) else { return Vec::new() };
+                let camp = &state.camps[i];
+                let origin = camp.hall.unwrap_or(camp.center);
+                let roster = state.roster.clone().unwrap_or_default();
+                camp.known
+                    .iter()
+                    .map(|k| {
+                        let holder = roster.get(k.faction).map_or_else(|| format!("#{}", k.faction), |r| r.name.clone());
+                        let away = f64::from(k.pos[0] - origin[0]).hypot(f64::from(k.pos[1] - origin[2])) as i32;
+                        tr!(
+                            "message.foundry_settlements.sites_known_row",
+                            "%s (%s) at %s ~ %s (%s blocks, %s)",
+                            k.name.clone(),
+                            holder,
+                            k.pos[0],
+                            k.pos[1],
+                            away,
+                            k.state.as_str().to_owned()
+                        )
+                    })
+                    .collect::<Vec<_>>()
+            });
+            if lines.is_empty() {
+                say(host, tr!("message.foundry_settlements.sites_known_none", "No faction sites known yet."));
+                return Ok(0);
+            }
+            let n = lines.len() as i32;
+            for l in lines {
+                say(host, l);
+            }
+            Ok(n)
+        }),
+        // FACTIONS-EVO S2 (end)
         Command::new("foundry guide [page:word]").executes(|host, _source, cmd| {
             let lines = match word(cmd, "page") {
                 Some(p) => super::guide_pages::page(p),

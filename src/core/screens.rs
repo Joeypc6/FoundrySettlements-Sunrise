@@ -50,6 +50,9 @@ pub enum Screen {
     Animals(u8),
     Animal(u128),
     HutAnimals(u32),
+    // FACTIONS-EVO U1 (begin)
+    Factions { faction: u8, pane: u8 },
+    // FACTIONS-EVO U1 (end)
     Infestation,
 }
 
@@ -114,6 +117,9 @@ pub enum Click {
     Banish { id: ColonistId },
     // ANIMALS
     Animal(super::animals::AnimalClick),
+    // FACTIONS-EVO U1 (begin)
+    FactionGift { faction: u8 },
+    // FACTIONS-EVO U1 (end)
     Infest(super::infest::InfestClick),
     Close,
 }
@@ -163,6 +169,10 @@ pub struct Live {
     pub orders: Vec<(u32, u32, u32)>,
     /// The bills the open hut's Upgrade, Repair and Remove would build (the adapter knows the styles).
     pub hut_bills: Vec<HutBill>,
+    // FACTIONS-EVO U1 (begin)
+    pub evolution: super::evolution::Evolution,
+    pub roster: Option<super::diplomacy::Roster>,
+    // FACTIONS-EVO U1 (end)
 }
 
 /// The materials of one hut's actions: the next level (Upgrade) and the standing building (Repair, Remove).
@@ -355,6 +365,9 @@ fn apply_click(camp: &mut Camp, screen: Screen, click: &Click, right: bool, styl
         }
         Click::Op(op) => super::operations::apply_click(camp, op, right, screen),
         Click::Animal(click) => super::animals::ui_tab::apply(camp, screen, click),
+        // FACTIONS-EVO U1 (begin)
+        Click::FactionGift { .. } => Some(screen),
+        // FACTIONS-EVO U1 (end)
         Click::Infest(click) => super::infest::ui::apply(camp, screen, click),
     }
 }
