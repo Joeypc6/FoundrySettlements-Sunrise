@@ -197,6 +197,7 @@ pub enum Deferred {
     Raid(crate::core::raids::Note),
     /// ANIMALS: something a hook saw of an animal.
     Animal(crate::core::animals::Note),
+    Mob(crate::core::mobs::Note),
 }
 
 static DEFERRED: Mutex<Vec<Deferred>> = Mutex::new(Vec::new());

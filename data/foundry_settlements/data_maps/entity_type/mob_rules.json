@@ -2,6 +2,12 @@
   "values": {
     "minecraft:creeper": {
       "behaviour": "neutral"
+    },
+    "minecraft:witch": {
+      "behaviour": "neutral"
+    },
+    "minecraft:enderman": {
+      "behaviour": "neutral"
     }
   }
 }

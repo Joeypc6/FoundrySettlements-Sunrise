@@ -315,6 +315,16 @@ pub const FOUNDRY_NODES: &[FoundryNode] = &[
         requires: &["foundry/masonry"],
         icon: "foundry_settlements:sterile_tile",
     },
+    FoundryNode {
+        id: "foundry/golemcraft",
+        name: "Golemcraft",
+        blurb: "Order iron and snow golems",
+        parent: Some("foundry/metallurgy"),
+        costs: &[("minecraft:iron_block", 4), ("minecraft:carved_pumpkin", 2)],
+        building: Some(("smith", 1)),
+        requires: &[],
+        icon: "minecraft:carved_pumpkin",
+    },
 ];
 
 /// The camp's old eight topics: the Foundry node it became, the other nodes it marks done (a hut it

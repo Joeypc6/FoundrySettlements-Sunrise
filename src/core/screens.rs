@@ -50,6 +50,7 @@ pub enum Screen {
     Animals(u8),
     Animal(u128),
     HutAnimals(u32),
+    Golems,
     // FACTIONS-EVO U1 (begin)
     Factions { faction: u8, pane: u8 },
     // FACTIONS-EVO U1 (end)
@@ -116,6 +117,7 @@ pub enum Click {
     Banish { id: ColonistId },
     // ANIMALS
     Animal(super::animals::AnimalClick),
+    Mob(super::mobs::MobClick),
     // FACTIONS-EVO U1 (begin)
     FactionGift { faction: u8 },
     // FACTIONS-EVO U1 (end)
@@ -363,6 +365,10 @@ fn apply_click(camp: &mut Camp, screen: Screen, click: &Click, right: bool, styl
         }
         Click::Op(op) => super::operations::apply_click(camp, op, right, screen),
         Click::Animal(click) => super::animals::ui_tab::apply(camp, screen, click),
+        Click::Mob(click) => match click {
+            super::mobs::MobClick::PackLoad { .. } | super::mobs::MobClick::PackUnload { .. } => super::mobs::ui_pack::apply(camp, screen, click),
+            _ => super::mobs::ui_golems::apply(camp, screen, click),
+        },
         // FACTIONS-EVO U1 (begin)
         Click::FactionGift { .. } => Some(screen),
         // FACTIONS-EVO U1 (end)

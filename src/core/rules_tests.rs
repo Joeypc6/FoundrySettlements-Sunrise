@@ -10,7 +10,7 @@ fn defaults_match_the_table() {
         (8, 4, 20, 3, 0)
     );
     assert_eq!((r.abandon_clear_officers, r.research_speed, r.debug_away_speed, r.op_bypass_level, r.creative_research_completion), (false, 100, 1, 2, false));
-    assert_eq!(r.list().len(), 69);
+    assert_eq!(r.list().len(), 97);
     assert!(!r.raid_doctors_shelter);
     // VILLAGES-V1
     assert_eq!((r.villages_vanilla, r.villages_convert), (false, true));
@@ -178,4 +178,55 @@ fn animal_keys_have_the_spec_defaults_and_ranges() {
     let old = Rules::decode(r#"{"research_speed": 250}"#);
     assert!(old.animals && old.animal_corpses && !old.tamed_undead_burn);
     assert_eq!(old.animal_downed_seconds, 120);
+}
+
+#[test]
+fn mobs_keys_have_the_spec_defaults_and_ranges() {
+    let mut r = Rules::default();
+    for (key, default, low, high) in [
+        ("undead_rise_percent", 25, 0, 100),
+        ("undead_rise_after_hours", 24, 0, 240),
+        ("undead_rise_cap", 4, 0, 32),
+        ("phantom_after_days", 3, 1, 30),
+        ("enderman_theft_percent", 10, 0, 100),
+        ("golem_cap", 4, 0, 32),
+        ("mob_event_days", 8, 1, 60),
+    ] {
+        assert_eq!(r.get(key), Some(default.to_string()), "{key}");
+        r.set(key, &low.to_string()).unwrap();
+        r.set(key, &high.to_string()).unwrap();
+        assert!(r.set(key, &(low - 1).to_string()).is_err(), "{key}");
+        assert!(r.set(key, &(high + 1).to_string()).is_err(), "{key}");
+    }
+    for (key, default) in [
+        ("pack_animals", true),
+        ("caravan_animals", true),
+        ("predators", true),
+        ("fox_theft", true),
+        ("overworld_hoglins", true),
+        ("bat_guano", true),
+        ("fisher_water_life", true),
+        ("undead_rise", true),
+        ("sleepless_phantoms", true),
+        ("witch_trader", true),
+        ("snow_golem_melts", false),
+        ("mob_events", true),
+        ("event_rampage", true),
+        ("event_insanity", true),
+        ("event_migration", true),
+        ("event_sniffer", true),
+        ("event_undead", true),
+        ("piglin_faction", true),
+        ("illager_raids", true),
+        ("old_dangers", true),
+        ("boss_remains", true),
+    ] {
+        assert_eq!(r.get(key), Some(default.to_string()), "{key}");
+        let flipped = (!default).to_string();
+        r.set(key, &flipped).unwrap();
+        assert_eq!(r.get(key), Some(flipped), "{key}");
+    }
+    let old = Rules::decode(r#"{"research_speed": 250}"#);
+    assert!(old.pack_animals && old.undead_rise && !old.snow_golem_melts && old.boss_remains);
+    assert_eq!((old.undead_rise_percent, old.golem_cap, old.mob_event_days), (25, 4, 8));
 }

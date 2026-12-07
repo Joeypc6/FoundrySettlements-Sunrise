@@ -180,6 +180,12 @@ pub const KNOWN: &[&ThoughtDef] = &[
     &super::corpses::AWFUL_ROT_STINK,
     &super::part_spoil::CARRYING_ROT,
     &super::part_spoil::ROT_STINK,
+    &super::mobs::PET_CAT,
+    &super::mobs::PET_PARROT,
+    &super::mobs::SAW_RISEN_FRIEND,
+    &super::mobs::SLEEPLESS,
+    &super::mobs::OLD_DANGER_CLEARED,
+    &super::mobs::GREAT_BEAST_SLAIN,
 ];
 
 pub fn find(key: &str) -> Option<&'static ThoughtDef> {

@@ -1229,8 +1229,8 @@ impl World for SunriseWorld<'_, '_> {
             let Some(uuid) = e.uuid(host) else { continue };
             let handle = creature_handle(uuid);
             known.insert(handle, uuid);
-            let crate::core::animals::Flags { tamed, downed, corpse, baby, owner } = flags;
-            out.push(Creature { handle, kind, pos, hostile, can_breed: !hostile && !baby, woolly, tamed, downed, corpse, baby, owner });
+            let crate::core::animals::Flags { tamed, downed, corpse, baby, owner, calm, mad, loot, .. } = flags;
+            out.push(Creature { handle, kind, pos, hostile, can_breed: !hostile && !baby, woolly, tamed, downed, corpse, baby, owner, calm, mad, carrying_loot: loot });
         }
         out
     }

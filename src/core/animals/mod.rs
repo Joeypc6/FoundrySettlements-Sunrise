@@ -128,6 +128,8 @@ pub struct AnimalData {
     pub training: [u8; 4],
     pub decay_at: u64,
     pub next_product: Vec<u64>,
+    pub breed: u8,
+    pub pack_key: u128,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -168,6 +170,13 @@ pub struct Flags {
     pub corpse: bool,
     pub baby: bool,
     pub owner: Option<Owner>,
+    pub tameable: bool,
+    pub downable: bool,
+    pub corpse_ok: bool,
+    pub calm: bool,
+    pub hive: bool,
+    pub mad: bool,
+    pub loot: bool,
 }
 
 /// The animal rules (spec 10) as the camp and the hooks read them.
