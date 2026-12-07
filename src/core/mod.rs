@@ -20,6 +20,17 @@ pub mod body_sheet;
 pub mod break_visual;
 pub mod building;
 pub mod camp;
+// KIDNAP (begin)
+pub mod captive_quests;
+pub mod captive_thoughts;
+pub mod captivity;
+pub mod kinship;
+pub mod markers;
+pub mod prison_camp;
+pub mod ransom;
+pub mod rumour;
+pub mod turned;
+// KIDNAP (end)
 pub mod claims;
 pub mod map;
 pub mod colony_distance;
@@ -1402,6 +1413,15 @@ pub trait World {
     fn kidnap_drop(&mut self, captive: ColonistId) {
         let _ = captive;
     }
+    // KIDNAP (begin)
+    fn managers_online(&self, perms: &permissions::Permissions, owner: u128) -> bool {
+        let managers = perms.managers(owner);
+        self.any_online(&managers)
+    }
+    fn world_seed(&self) -> u64 {
+        0
+    }
+    // KIDNAP (end)
 
     // ---- FIRE-F5: what burning containers hold
     /// The stacks the block at `p` itself holds (of a double chest, only that half's slots).

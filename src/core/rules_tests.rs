@@ -10,7 +10,7 @@ fn defaults_match_the_table() {
         (8, 4, 20, 3, 0)
     );
     assert_eq!((r.abandon_clear_officers, r.research_speed, r.debug_away_speed, r.op_bypass_level, r.creative_research_completion), (false, 100, 1, 2, false));
-    assert_eq!(r.list().len(), 97);
+    assert_eq!(r.list().len(), 155);
     assert!(!r.raid_doctors_shelter);
     // VILLAGES-V1
     assert_eq!((r.villages_vanilla, r.villages_convert), (false, true));
@@ -178,6 +178,23 @@ fn animal_keys_have_the_spec_defaults_and_ranges() {
     let old = Rules::decode(r#"{"research_speed": 250}"#);
     assert!(old.animals && old.animal_corpses && !old.tamed_undead_burn);
     assert_eq!(old.animal_downed_seconds, 120);
+}
+
+#[test]
+fn kidnap_keys_have_spec_defaults_and_bounds() {
+    let mut r = Rules::default();
+    assert_eq!((r.captive_max_records, r.captive_max_days, r.debug_captive_speed), (8, 20, 1));
+    assert_eq!((r.romance_enabled, r.children_enabled), (true, true));
+    assert_eq!(r.mood_my_lover_died, -20);
+    r.set("captive_max_records", "1").unwrap();
+    r.set("captive_max_records", "32").unwrap();
+    assert!(r.set("captive_max_records", "0").is_err());
+    assert!(r.set("captive_max_records", "33").is_err());
+    r.set("mood_kidnapped_lover", "-50").unwrap();
+    r.set("mood_kidnapped_lover", "50").unwrap();
+    assert!(r.set("mood_kidnapped_lover", "-51").is_err());
+    assert!(r.set("mood_kidnapped_lover", "51").is_err());
+    assert_eq!(Rules::decode(r#"{"research_speed": 250}"#).captive_max_days, 20);
 }
 
 #[test]
