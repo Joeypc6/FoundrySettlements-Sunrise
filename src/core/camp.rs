@@ -399,6 +399,8 @@ pub struct Colonist {
     // VILLAGES-V2: tick of last zombie bite (set/cleared in Camp::attacked by V5).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bitten: Option<u64>,
+    #[serde(default)]
+    pub last_slept: u64,
 }
 
 /// The placeholder generator of a colonist saved before BP1: [`Camp::body_pass`] seeds it from the UUID.
@@ -748,6 +750,7 @@ pub struct Runtime {
     pub turning: Vec<ColonistId>,
     pub restored_gear: Vec<(u128, u128)>,
     pub advancements: Vec<VillageAdvancement>,
+    pub mob_rules: super::mobs::Settings,
 }
 
 // VILLAGES-V2: advancement triggers drained by engine/village_extras.rs (V7).
@@ -911,9 +914,47 @@ pub struct Camp {
     // VILLAGES-V2: infected colonists turning, roaming as zombies, or cured awaiting hire.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub infected: Vec<super::infected::Infected>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub golem_orders: Vec<super::mobs::GolemOrder>,
+    #[serde(default, skip_serializing_if = "super::mobs::MobEventClock::is_empty")]
+    pub mob_events: super::mobs::MobEventClock,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub dangers: Vec<super::mobs::Danger>,
+    // FACTIONS-EVO S2
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub known: Vec<Known>,
     #[serde(skip)]
     pub rt: Runtime,
 }
+
+// FACTIONS-EVO S2 (begin)
+pub const MAX_KNOWN: usize = 64;
+pub use super::sites::SiteState as KnownState;
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Known {
+    pub key: super::sites::SiteKey,
+    pub pos: [i32; 2],
+    pub faction: u8,
+    pub name: String,
+    pub state: KnownState,
+    pub seen_day: u64,
+}
+
+impl Default for Known {
+    fn default() -> Self {
+        Known {
+            key: super::sites::SiteKey::Seed { set: 0, cx: 0, cz: 0 },
+            pos: [0, 0],
+            faction: 0,
+            name: String::new(),
+            state: KnownState::Inhabited,
+            seen_day: 0,
+        }
+    }
+}
+// FACTIONS-EVO S2 (end)
 
 /// A traveller: a skilled stranger who stays a while and joins for the gift it asks.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -1003,6 +1044,11 @@ impl Camp {
             pens: BTreeMap::new(),
             troughs: Default::default(),
             infected: Vec::new(),
+            golem_orders: Vec::new(),
+            mob_events: Default::default(),
+            dangers: Vec::new(),
+            // FACTIONS-EVO S2
+            known: Vec::new(),
             rt: Runtime::default(),
         }
     }
@@ -1033,6 +1079,39 @@ impl Camp {
     pub fn can(&self, player: u128, action: super::permissions::Action) -> bool {
         self.permissions.can(player, self.owner, action)
     }
+
+    // FACTIONS-EVO S2 (begin)
+    pub fn is_manager(&self, player: u128) -> bool {
+        matches!(self.permissions.rank_of(player, self.owner), super::permissions::Rank::Owner | super::permissions::Rank::Officer)
+    }
+
+    pub fn remember_site(&mut self, entry: Known) -> bool {
+        if let Some(existing) = self.known.iter_mut().find(|k| k.key == entry.key) {
+            if *existing == entry {
+                return false;
+            }
+            *existing = entry;
+            return true;
+        }
+        self.known.push(entry);
+        let origin = self.hall.unwrap_or(self.center);
+        while self.known.len() > MAX_KNOWN {
+            let drop_at = self
+                .known
+                .iter()
+                .enumerate()
+                .max_by_key(|(_, k)| {
+                    let dx = i64::from(k.pos[0]) - i64::from(origin[0]);
+                    let dz = i64::from(k.pos[1]) - i64::from(origin[2]);
+                    (dx * dx + dz * dz, std::cmp::Reverse(k.seen_day))
+                })
+                .map(|(i, _)| i)
+                .unwrap_or(0);
+            self.known.remove(drop_at);
+        }
+        true
+    }
+    // FACTIONS-EVO S2 (end)
 
     /// Moves the legacy `members` into Officers (H2); a no-op on a current save.
     pub fn migrate_permissions(&mut self) {
@@ -1141,6 +1220,7 @@ impl Camp {
             hand: None,
             burning: None,
             bitten: None,
+            last_slept: now,
         });
         id
     }
@@ -1187,6 +1267,7 @@ impl Camp {
         // B-4: every route of death ends here, so the mourning is applied once, here.
         self.on_colonist_died(id, at, now);
         let body = self.add_corpse(name.clone(), super::corpses::Origin::Colonist, true, None, at, now);
+        self.set_corpse_person(body, id.0);
         self.dress_corpse(body, apparel);
         for o in self.colonists.iter_mut().filter(|o| o.id != id) {
             o.memory.record(now, EventKind::SawDeath { name: name.clone() });
@@ -1333,7 +1414,7 @@ impl Camp {
     }
 
     pub fn restricted(&self, p: Pos) -> bool {
-        self.zones.iter().any(|z| z.kind == ZoneKind::Restricted && z.contains(p))
+        self.zones.iter().any(|z| z.kind == ZoneKind::Restricted && z.contains(p)) || super::mobs::in_danger(self, p)
     }
 
     /// The trade a colonist is seen in: its hired work, else the one work it puts first (priority 1).
@@ -1555,6 +1636,7 @@ impl Camp {
             self.rt.last_threats = Some(now);
             self.watch(w);
             super::animals::tick(self, w, now);
+            super::mobs::tick(self, w, now);
             super::defence::threats(self, w);
         }
         if std::mem::take(&mut self.rt.replan) || self.rt.last_plan.is_none_or(|t| now >= t + PLAN_EVERY || now < t) {
@@ -2766,7 +2848,7 @@ impl Camp {
             if let Some(stage) = task.stages.front_mut() {
                 let target = match &stage.action {
                     Action::Attack { target } | Action::Interact { target, .. } => Some(*target),
-                    other => super::animals::action_target(other),
+                    other => super::animals::action_target(other).or_else(|| super::mobs::action_target(other)),
                 };
                 if let Some(t) = target {
                     let found = (self.rt.threats.iter())
@@ -2809,7 +2891,7 @@ impl Camp {
             // FIRE-F4: a fighter goes to its spot, not just within reach of it (which may be in the fire).
             Action::Hold | Action::Sleep { .. } | Action::Watch | Action::Recreate { .. } | Action::Beat { .. } | Action::Splash { .. } => 2.0,
             Action::Attack { .. } | Action::Interact { .. } | Action::BeatOut { .. } => MELEE2,
-            _ if super::animals::action_target(&stage.action).is_some() => MELEE2,
+            _ if super::animals::action_target(&stage.action).is_some() || super::mobs::action_target(&stage.action).is_some() => MELEE2,
             _ => REACH2,
         };
         let fleeing = matches!(task.kind, TaskKind::Flee);
@@ -3088,7 +3170,10 @@ impl Camp {
                 }
                 Ok(true)
             }
-            Action::Sleep { bed } => w.sleep(id, Some(*bed)).map(|_| true),
+            Action::Sleep { bed } => {
+                self.colonists[i].last_slept = now;
+                w.sleep(id, Some(*bed)).map(|_| true)
+            }
             Action::Equip { slot, item } => {
                 if w.cargo(id).get(item).copied().unwrap_or(0) == 0 {
                     return Err(Reason::WaitingFor(item.clone()));
@@ -3210,6 +3295,12 @@ impl Camp {
             | Action::CarryAnimal { .. }
             | Action::LayAnimal { .. }
             | Action::ButcherAnimal { .. } => super::animals::act(self, i, w, action, now),
+            Action::PackLoad { .. }
+            | Action::PackUnload { .. }
+            | Action::HiveHarvest { .. }
+            | Action::CureMob { .. }
+            | Action::RepairGolem { .. }
+            | Action::BuildGolem { .. } => super::mobs::act(self, i, w, action, now),
         }
     }
 
@@ -3743,6 +3834,11 @@ impl Camp {
             | JobKey::Slaughter { .. }
             | JobKey::RescueAnimal { .. }
             | JobKey::Butcher { .. } => super::animals::permitted(self, c, j),
+            JobKey::PackHaul { .. }
+            | JobKey::HiveHarvest { .. }
+            | JobKey::Cure { .. }
+            | JobKey::RepairGolem { .. }
+            | JobKey::BuildGolem { .. } => super::mobs::permitted(self, c, j),
             _ => true,
         }
     }
@@ -4421,6 +4517,11 @@ pub fn describe(job: &Job) -> Line {
         | Detail::Slaughter { .. }
         | Detail::RescueAnimal { .. }
         | Detail::Butcher { .. } => super::animals::describe(job),
+        Detail::PackHaul { .. }
+        | Detail::HiveHarvest { .. }
+        | Detail::Cure { .. }
+        | Detail::RepairGolem { .. }
+        | Detail::BuildGolem { .. } => super::mobs::describe(job),
     }
 }
 

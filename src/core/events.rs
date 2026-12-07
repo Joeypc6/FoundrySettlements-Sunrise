@@ -44,6 +44,12 @@ pub enum Kind {
     Visitor,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EventTarget {
+    Recruit(Kind),
+    Mob(super::mobs::MobEventKind),
+}
+
 impl Kind {
     pub const ALL: [Kind; 4] = [Kind::Wanderer, Kind::Refugee, Kind::Crash, Kind::Visitor];
 
@@ -58,6 +64,13 @@ impl Kind {
 
     pub fn parse(s: &str) -> Option<Kind> {
         Kind::ALL.into_iter().find(|k| k.key().eq_ignore_ascii_case(s))
+    }
+
+    pub fn parse_command(s: &str) -> Option<EventTarget> {
+        if let Some(k) = Kind::parse(s) {
+            return Some(EventTarget::Recruit(k));
+        }
+        super::mobs::MobEventKind::parse(s).map(EventTarget::Mob)
     }
 
     /// Ticks before the same event may fire again.
