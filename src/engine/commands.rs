@@ -84,7 +84,15 @@ fn overworld_time(host: &mut dyn ServerHost) -> u64 {
     host.level(DIMENSION).and_then(|l| l.game_time(&*host)).unwrap_or(0).max(0) as u64
 }
 
-/// Runs `f` with the camp and a world view of it (for reports that read containers and blocks).
+fn mutate_camp_view<R>(state: &mut State, i: usize, f: impl FnOnce(&mut Camp, &mut State) -> R) -> R {
+    let mut camp = std::mem::replace(&mut state.camps[i], Camp::new(0, "", [0, 0, 0]));
+    let out = f(&mut camp, state);
+    state.camps[i] = camp;
+    state.dirty = true;
+    out
+}
+
+/// Runs `f` with the camp and a world view of it, marking state dirty for save.
 pub(super) fn with_view(host: &mut dyn ServerHost, source: &CommandSource, f: impl FnOnce(&mut Camp, &mut world::SunriseWorld<'_, '_>) -> Vec<Text>) -> Answer {
     let player = player_of(source)?;
     let owner = player.uuid();
@@ -92,30 +100,30 @@ pub(super) fn with_view(host: &mut dyn ServerHost, source: &CommandSource, f: im
     let Some(level) = host.level(DIMENSION) else { return fail(tr!("message.foundry_settlements.no_overworld", "The overworld isn't loaded.")) };
     let lines = with_state(|state: &mut State| {
         let i = camp_of(state, owner, at)?;
-        let mut camp = std::mem::replace(&mut state.camps[i], Camp::new(0, "", [0, 0, 0]));
-        let mut uuids = HashMap::new();
-        let mut entities = HashMap::new();
-        for c in &camp.colonists {
-            uuids.insert(c.id, c.uuid);
-            if let Some(e) = level.entity_by_uuid(&*host, EntityUuid(c.uuid)) {
-                entities.insert(c.id, e);
-            }
-        }
         let time = level.game_time(&*host).unwrap_or(0).max(0) as u64;
-        camp.rt.rules = state.rules.clone();
-        let mut w = world::SunriseWorld {
-            host: RefCell::new(&mut *host),
-            level,
-            entities,
-            cargo: &mut state.cargo,
-            known: RefCell::new(&mut state.creatures),
-            uuids,
-            hands: None,
-            time,
-            night: false,
-        };
-        let lines = f(&mut camp, &mut w);
-        state.camps[i] = camp;
+        let lines = mutate_camp_view(state, i, |camp, state| {
+            let mut uuids = HashMap::new();
+            let mut entities = HashMap::new();
+            for c in &camp.colonists {
+                uuids.insert(c.id, c.uuid);
+                if let Some(e) = level.entity_by_uuid(&*host, EntityUuid(c.uuid)) {
+                    entities.insert(c.id, e);
+                }
+            }
+            camp.rt.rules = state.rules.clone();
+            let mut w = world::SunriseWorld {
+                host: RefCell::new(&mut *host),
+                level,
+                entities,
+                cargo: &mut state.cargo,
+                known: RefCell::new(&mut state.creatures),
+                uuids,
+                hands: None,
+                time,
+                night: false,
+            };
+            f(camp, &mut w)
+        });
         Some(lines)
     });
     let Some(lines) = lines else { return fail(tr!("message.foundry_settlements.no_camp_found", "You have no camp. Found one with /foundry found <name>.")) };
@@ -2591,5 +2599,44 @@ mod debug_colony_tests {
         assert!(!Claim::of(&state.camps[0]).admits(1));
         assert!(found_camp(&mut state, 1, "Mine", [40, 64, 0]).is_err());
         assert!(found_camp(&mut state, 1, "Mine", [400, 64, 0]).is_ok());
+    }
+
+    #[test]
+    fn body_set_via_camp_view_marks_state_dirty() {
+        use crate::core::body::{Kind, Side, State as PartState};
+        use crate::core::body_debug::Want;
+        use crate::core::{BlockView, ColonistId, Counts, Face, Pos, Reason, Vec3, World};
+
+        struct DummyWorld;
+        impl World for DummyWorld {
+            fn time(&self) -> u64 { 0 }
+            fn is_night(&self) -> bool { false }
+            fn colonist_pos(&self, _: ColonistId) -> Option<Vec3> { None }
+            fn walk_to(&mut self, _: ColonistId, _: Pos, _: f64) {}
+            fn stop(&mut self, _: ColonistId) {}
+            fn block(&self, _: Pos) -> BlockView { BlockView::Air }
+            fn container(&self, _: Pos) -> Option<Counts> { None }
+            fn cargo(&self, _: ColonistId) -> Counts { Counts::new() }
+            fn take(&mut self, _: ColonistId, _: Pos, _: Face, _: &str, _: u32) -> Result<u32, Reason> { Err(Reason::NoStation) }
+            fn put(&mut self, _: ColonistId, _: Pos, _: Face, _: &str, _: u32) -> Result<u32, Reason> { Err(Reason::NoStation) }
+            fn place(&mut self, _: ColonistId, _: Pos, _: &str, _: Option<f32>, _: &[(String, String)]) -> Result<(), Reason> { Err(Reason::NoStation) }
+            fn harvest(&mut self, _: ColonistId, _: Pos) -> Result<(), Reason> { Err(Reason::NoStation) }
+            fn use_on(&mut self, _: ColonistId, _: Pos, _: &str) -> Result<(), Reason> { Err(Reason::NoStation) }
+            fn eat(&mut self, _: ColonistId, _: &str) -> Result<u32, Reason> { Err(Reason::NoFood) }
+            fn sleep(&mut self, _: ColonistId, _: Option<Pos>) -> Result<(), Reason> { Ok(()) }
+        }
+
+        let mut state = State::default();
+        assert!(found_camp(&mut state, 1, "Mine", [0, 64, 0]).is_ok());
+        assert!(state.camps[0].recruit(101, "Ada", 0).is_some());
+        state.dirty = false;
+        let res = mutate_camp_view(&mut state, 0, |camp, _| {
+            let mut w = DummyWorld;
+            camp.debug_set_part(0, &mut w, Kind::Leg, Some(Side::Left), Want::Missing, 0)
+        });
+        assert_eq!(res, Ok(1));
+        assert!(state.dirty);
+        let leg = state.camps[0].colonists[0].body.find(Kind::Leg, Side::Left).unwrap();
+        assert_eq!(state.camps[0].colonists[0].body.parts[leg].state, PartState::Missing);
     }
 }

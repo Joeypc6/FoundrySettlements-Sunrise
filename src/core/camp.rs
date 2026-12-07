@@ -1866,6 +1866,7 @@ impl Camp {
                 let protected = w.protect_from_death(id, true);
                 w.set_health(id, super::downed::entity_health(frac, max, protected));
                 self.update_downed(i, w, now);
+                self.apply_body_speed(i, w, now);
             }
             Some(d) => self.kill_colonist(id, d, w),
         }
@@ -2018,24 +2019,30 @@ impl Camp {
         Ok(true)
     }
 
+    pub(crate) fn apply_body_speed(&self, i: usize, w: &mut dyn World, now: u64) {
+        let c = &self.colonists[i];
+        let sick = self.poison_mods(c.id, now);
+        let down = self.rt.downed.contains(&c.id);
+        let crawling = self.colonist_crawling(c.id);
+        let factor = if crawling {
+            1.0
+        } else if down {
+            0.0
+        } else {
+            c.capacities().move_speed() * sick.moving * sick.consciousness
+        };
+        let _ = w.set_move_speed(c.id, factor);
+    }
+
     /// Each social pass: a hurt body walks slower.
     pub(crate) fn body_speeds(&mut self, w: &mut dyn World) {
         let now = w.time();
         let health_bonus = super::research_effects::health_bonus(self);
-        for c in &self.colonists {
-            // The world writes the speed only when it changes, so a healed body costs nothing.
-            let sick = self.poison_mods(c.id, now);
+        for i in 0..self.colonists.len() {
+            self.apply_body_speed(i, w, now);
+            let c = &self.colonists[i];
             let down = self.rt.downed.contains(&c.id);
             let crawling = self.colonist_crawling(c.id);
-            // Downed: still, but for a crawl, whose pace is in its walk order.
-            let factor = if crawling {
-                1.0
-            } else if down {
-                0.0
-            } else {
-                c.capacities().move_speed() * sick.moving * sick.consciousness
-            };
-            let _ = w.set_move_speed(c.id, factor);
             let in_bed = c.asleep || matches!(c.task.as_ref().map(|t| &t.kind), Some(TaskKind::Sleep));
             w.set_downed_body(c.id, down && !in_bed, crawling);
             let _ = w.set_health_bonus(c.id, health_bonus);
