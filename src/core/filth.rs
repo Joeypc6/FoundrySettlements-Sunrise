@@ -377,6 +377,18 @@ impl Camp {
         self.queue_filth(w, Pending { at, kind: Kind::Blood, n: 1, drip: true, tracked: false })
     }
 
+    /// Queues filth without a world handle, drained on the next camp tick.
+    pub(crate) fn defer_filth(&mut self, at: Pos, kind: Kind, n: u8) -> bool {
+        if self.rt.filth.settings.off || !self.filth_claim(at) {
+            return false;
+        }
+        let room = self.rt.filth.queue.len() + self.rt.filth.others < QUEUE_MAX;
+        if room {
+            self.rt.filth.queue.push_back(Pending { at, kind, n, drip: false, tracked: false });
+        }
+        room
+    }
+
     pub(super) fn queue_filth(&mut self, w: &mut dyn World, p: Pending) -> bool {
         if self.rt.filth.settings.off || !self.filth_claim(p.at) {
             return false;

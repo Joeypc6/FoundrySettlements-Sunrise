@@ -472,7 +472,7 @@ pub fn spawn_point(w: &dyn World, own: Pos, buildings: &[Site], rng: &mut Rng) -
     let nearest = buildings.iter().min_by_key(|s| manhattan(s.at, toward))?.at;
     // MineColonies tries the same walk eight times; nothing in it is random, so once is the same.
     let out = walk_out(w, own, [nearest[0], center[1], nearest[2]], toward, buildings)?;
-    floor_near(w, out, 30, 3)
+    floor_near(w, out, 0, 3).or_else(|| super::raid_ships::water_surface(w, out, 4)).or_else(|| floor_near(w, out, 30, 3))
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -533,6 +533,11 @@ pub struct Point {
     pub campfires: Vec<Pos>,
     /// Ship spawners (R8).
     pub spawners: Vec<Pos>,
+    pub ship_amount: u32,
+    pub spawners_initial: u32,
+    pub ship_kills: u32,
+    pub clear_spawners: Vec<Pos>,
+    pub ship_blocks: Vec<Replaced>,
     pub restore: Vec<Replaced>,
 }
 
@@ -625,11 +630,13 @@ pub struct RaidState {
     pub beds: u32,
     /// Blocks of ended raids still to put back (their ground was not loaded).
     pub restore: Vec<Replaced>,
+    /// Ship blocks of defeated raids waiting for the next nightfall before removal.
+    pub ship_restore: Vec<Replaced>,
 }
 
 impl Default for RaidState {
     fn default() -> RaidState {
-        RaidState { difficulty: START_DIFFICULTY, nights_since: 0, extra_days: 0, next: None, enabled: true, history: Vec::new(), active: None, spawn_adjust: 1.0, night: None, beds: 0, restore: Vec::new() }
+        RaidState { difficulty: START_DIFFICULTY, nights_since: 0, extra_days: 0, next: None, enabled: true, history: Vec::new(), active: None, spawn_adjust: 1.0, night: None, beds: 0, restore: Vec::new(), ship_restore: Vec::new() }
     }
 }
 
@@ -834,15 +841,19 @@ pub fn plan(camp: &Camp, w: &dyn World, forced: bool, culture: Option<Culture>, 
     // One culture per raid (the saved state), rolled at the first point; the ship test is per point.
     let (rand, coin) = ((rng.next_u64() % 100) as u32, f64::from(rng.f32()));
     let (chosen, _) = choose_culture(want, biome, rand, coin, |c| super::raid_ships::fits(w, spawns[0], c, each));
-    let points = spawns
+    let points: Vec<Point> = spawns
         .iter()
-        .map(|&spawn| Point { spawn, horde: Horde::of(each), ship: chosen.sails() && super::raid_ships::fits(w, spawn, chosen, each), ..Point::default() })
+        .map(|&spawn| {
+            let ship = chosen.sails() && super::raid_ships::fits(w, spawn, chosen, each);
+            Point { spawn, horde: Horde::of(each), ship, ship_amount: if ship { each } else { 0 }, ..Point::default() }
+        })
         .collect();
+    let nights_left = if points.iter().any(|p| p.ship) { super::raid_ships::SHIP_NIGHTS_LEFT } else { NIGHTS_LEFT };
     let active = Active {
         culture: chosen,
         faction: raid_faction(picked, chosen),
         started: now,
-        nights_left: NIGHTS_LEFT,
+        nights_left,
         amount: total,
         level,
         diff_mod: diff_mod(camp.raids.difficulty, rules.difficulty, world, adjust),

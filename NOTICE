@@ -59,6 +59,10 @@ Copied from MineColonies, with changes:
   assets/foundry_settlements/{textures,models,items,equipment,sounds}, data/foundry_settlements/loot_table/entities);
   the raider stats and equipment (RaiderMobUtils.java and the raider entities) ported to src/core/raiders.rs and the
   models' animations to src/engine/raider_render.rs.
+- Raid ships (RAIDS R8): the pirate and Norse ship blueprints (src/main/resources/blueprints/minecolonies/original/
+  decorations/ships/{small,medium,big}_{pirate,norsemen}_ship.blueprint), converted by tools/import_ships.py into
+  data/foundry_settlements/raid_ships/; the ship fit test, size table, landing parties and spawner rules
+  (AbstractShipRaidEvent.java, ShipBasedRaiderUtils.java, ShipSize.java) ported to src/core/raid_ships.rs.
 
 Everything else in Foundry Settlements is original work by Joeypc6, also under GPL-3.0.
 

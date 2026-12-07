@@ -92,6 +92,7 @@ impl Camp {
         // Read while the block still stands.
         let full = w.sturdy_top(pos);
         let charcoal = chars(w, pos, block);
+        let old_filth = w.filth_at(pos).map(|(k, _)| k);
         let building = self.standing_part(pos);
         let mut loss = Loss { items: 0, owned: self.footprint(pos).is_some() || w.container(pos).is_some() };
         self.damage(w, pos, damage::Cause::Fire);
@@ -103,6 +104,10 @@ impl Camp {
         }
         if !w.burn_away(pos, block) {
             return loss;
+        }
+        if let Some(kind) = old_filth {
+            self.filth.remove(pos);
+            self.rt.rooms.adjust(pos, Some(kind.id()), None);
         }
         self.ledger.boxes.retain(|b| b.pos != pos);
         if is_bed(block) {

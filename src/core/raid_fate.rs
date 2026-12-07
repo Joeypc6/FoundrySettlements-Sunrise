@@ -40,6 +40,8 @@ const FLEE_SPEED: f64 = 1.2;
 const LIFT: f64 = 2.0;
 /// A downed raider that never loads again is forgotten after this long.
 const FORGET: u64 = BLEED_OUT + DAY;
+pub const HIT_BLOOD_P: f32 = 0.35;
+pub const DEATH_BLOOD: u8 = 3;
 
 /// `final = max(d, (d - min(d,7)) + min(d,7) x 0.03 x maxHealth)`: a player's hit on a raider.
 pub fn player_hit(damage: f32, max_health: f32) -> f32 {
@@ -193,12 +195,22 @@ pub fn spill_all_loot(camp: &mut Camp, w: &mut dyn World) {
 pub fn died(camp: &mut Camp, uuid: u128, kind: &str, at: Option<Vec3>, now: u64) -> bool {
     let down = camp.raid_ai.fates.downed.iter().find(|d| d.uuid == uuid).map(|d| d.faction);
     let faction = down.unwrap_or_else(|| camp.raids.active.as_ref().and_then(|r| r.faction));
+    let torch = camp.raid_ai.fire.is_torch_carrier(uuid);
     if !raid_run::died(camp, uuid) && down.is_none() {
         return false;
     }
+    let filth_at = at.map(super::filth_sources::feet_cell);
     let at = at.map(block_of);
     camp.raid_ai.fates.forget(uuid);
+    camp.raid_ai.fire.torches.retain(|t| t.uuid != uuid);
     drop_loot(camp, uuid, at.unwrap_or(camp.center));
+    if let Some(pos) = filth_at {
+        // Fuel goes first so blood spills beside it rather than being overwritten.
+        if torch {
+            camp.defer_filth(pos, super::filth::Kind::Fuel, 1);
+        }
+        camp.defer_filth(pos, super::filth::Kind::Blood, DEATH_BLOOD);
+    }
     if let (Some(name), Some(at)) = (body_name(kind), at) {
         camp.raider_died(name, faction, at, now);
         cap_bodies(camp);
@@ -449,8 +461,14 @@ pub fn tick(camp: &mut Camp, w: &mut dyn World) {
         camp.raid_ai.groups.clear();
     }
     for (uuid, _) in roster(camp) {
+        let pos = w.raider_pos(uuid).map(super::filth_sources::feet_cell);
         for hit in w.raider_hits(uuid) {
-            hurt(camp, uuid, hit);
+            let positive = hit.amount > 0.0;
+            if hurt(camp, uuid, hit) && positive {
+                if let Some(at) = pos.filter(|_| camp.filth_roll(HIT_BLOOD_P)) {
+                    camp.add_filth(w, at, super::filth::Kind::Blood, 1);
+                }
+            }
         }
     }
     go_down(camp, w, now);

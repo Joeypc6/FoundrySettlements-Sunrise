@@ -113,10 +113,20 @@ fn victory(initial: u32) -> &'static str {
 
 fn bar(camp: &Camp, raid: &Active) -> Bar {
     let from = raid.points.first().map_or(colony_heart(camp), |p| p.spawn);
+    let progress = if super::raid_ships::has_ship(raid) {
+        let left = super::raid_ships::spawners_left(raid);
+        if left > 0 {
+            (left as f32 / super::raid_ships::spawners_initial(raid).max(1) as f32).min(1.0)
+        } else {
+            (alive(raid) as f32 / raid.initial.max(1) as f32).min(0.15)
+        }
+    } else {
+        (alive(raid) as f32 / raid.initial.max(1) as f32).min(1.0)
+    };
     Bar {
         key: (camp.center, raid.started),
         title: line!("raid.foundry_settlements.bar", "%s - %s", raid.culture.title(), direction(colony_heart(camp), from)),
-        progress: (alive(raid) as f32 / raid.initial.max(1) as f32).min(1.0),
+        progress,
         players: receivers(camp),
     }
 }
@@ -161,9 +171,17 @@ pub fn launch(camp: &mut Camp, w: &mut dyn World, raid: &mut Active) -> bool {
     let mut rng = Rng::new(raid.started ^ (camp.center[0] as u64).rotate_left(24) ^ (camp.center[2] as u64).rotate_left(48) ^ 0x5241_4944);
     let hordes: Vec<Horde> = raid.points.iter().map(|p| p.horde).collect();
     let units = raiders::units(raid.culture, &hordes, raid.tier, raid.amount);
-    // The live cap counts the tier's extras and riders too.
+    let heart = colony_heart(camp);
     let mut room = camp.rt.raid_settings.max_raiders.max(0) as usize + 1;
+    let mut any_land = false;
     for (point, list) in raid.points.iter_mut().zip(units) {
+        if point.ship {
+            if super::raid_ships::place(w, point, raid.culture, &mut rng) {
+                super::raid_ships::spawn_landing(w, point, raid.culture, raid.level, raid.diff_mod, raid.tier, heart, &mut room);
+            }
+            continue;
+        }
+        any_land = true;
         let (fires, restore) = light_fires(w, point.spawn, point.horde.total(), &mut rng);
         for unit in list {
             let size = 1 + usize::from(unit.rider.is_some());
@@ -182,15 +200,18 @@ pub fn launch(camp: &mut Camp, w: &mut dyn World, raid: &mut Active) -> bool {
         point.restore = restore;
     }
     raid.initial = alive(raid);
-    if raid.initial == 0 {
+    if !any_land {
+        raid.phase = Phase::Raiding;
+    }
+    if raid.initial == 0 && super::raid_ships::spawners_left(raid) == 0 {
         for point in &mut raid.points {
             camp.raids.restore.append(&mut point.restore);
+            camp.raids.restore.append(&mut point.ship_blocks);
         }
         restore(camp, w);
         return false;
     }
     raid.updated = raid.started;
-    let heart = colony_heart(camp);
     for point in &raid.points {
         let note = warning(raid.culture, &point.horde, direction(heart, point.spawn), &camp.name);
         camp.rt.jail.notes.push(note);
@@ -218,6 +239,7 @@ pub fn end(camp: &mut Camp, w: &mut dyn World, why: Ending) {
     super::raid_fate::spill_all_loot(camp, w);
     let Some(raid) = camp.raids.active.as_mut() else { return };
     let mut blocks = Vec::new();
+    let mut ship_blocks = Vec::new();
     for point in &mut raid.points {
         for member in point.members.drain(..) {
             // The downed lie on until captured or dead.
@@ -226,11 +248,19 @@ pub fn end(camp: &mut Camp, w: &mut dyn World, why: Ending) {
             }
         }
         point.campfires.clear();
+        point.spawners.clear();
+        point.clear_spawners.clear();
         blocks.append(&mut point.restore);
+        ship_blocks.append(&mut point.ship_blocks);
     }
     let (culture, initial, started) = (raid.culture, raid.initial, raid.started);
     let spawns: Vec<Pos> = raid.points.iter().map(|p| p.spawn).collect();
     camp.raids.restore.append(&mut blocks);
+    if why == Ending::Defeated {
+        camp.raids.ship_restore.append(&mut ship_blocks);
+    } else {
+        camp.raids.restore.append(&mut ship_blocks);
+    }
     w.raid_bar_remove((camp.center, started));
     if why == Ending::Peaceful {
         camp.rt.jail.notes.push(line!("message.foundry_settlements.raid_peace", "The raiders are gone: there are no raids on peaceful."));
@@ -307,17 +337,25 @@ pub fn tick(camp: &mut Camp, w: &mut dyn World) {
     if now % (5 * STEP) == 0 && !camp.raids.restore.is_empty() {
         restore(camp, w);
     }
-    let Some(raid) = camp.raids.active.as_ref() else { return };
+    if camp.raids.active.is_none() {
+        return;
+    }
     if w.peaceful() {
         return end(camp, w, Ending::Peaceful);
     }
     if now % STEP != 0 {
         return;
     }
-    let left = alive(raid);
+    let Some(mut raid) = camp.raids.active.take() else { return };
+    for point in &mut raid.points {
+        super::raid_ships::prune_spawners(w, point);
+    }
+    let left = alive(&raid);
+    let is_ship = super::raid_ships::has_ship(&raid);
+    let spawners = super::raid_ships::spawners_left(&raid);
     let over = if raid.mercy {
         Some(Ending::Mercy)
-    } else if left == 0 || left < raid.initial / 10 {
+    } else if (is_ship && spawners == 0 && left == 0) || (!is_ship && (left == 0 || left < raid.initial / 10)) {
         Some(Ending::Defeated)
     } else if raid.nights_left < 0 {
         Some(Ending::Nightfall)
@@ -325,18 +363,25 @@ pub fn tick(camp: &mut Camp, w: &mut dyn World) {
         None
     };
     if let Some(why) = over {
+        camp.raids.active = Some(raid);
         return end(camp, w, why);
     }
-    let Some(mut raid) = camp.raids.active.take() else { return };
     if raid.phase == Phase::Preparing && now >= raid.started + prepare_ticks(camp, &raid) {
         raid.phase = Phase::Raiding;
     }
     if now >= raid.updated + UPDATE {
         raid.updated = now;
         respawn(camp, w, &mut raid);
+        let heart = colony_heart(camp);
+        let cap = camp.rt.raid_settings.max_raiders.max(0) as usize + 1;
+        let mut room = cap.saturating_sub(alive(&raid) as usize);
+        let (culture, level, diff_mod, tier) = (raid.culture, raid.level, raid.diff_mod, raid.tier);
+        for point in &mut raid.points {
+            super::raid_ships::spawn_landing(w, point, culture, level, diff_mod, tier, heart, &mut room);
+        }
     }
-    // Fewer than 15% left: they glow.
-    if u64::from(alive(&raid)) * 100 < u64::from(raid.initial) * 15 {
+    let glow = if is_ship { spawners == 0 } else { u64::from(alive(&raid)) * 100 < u64::from(raid.initial) * 15 };
+    if glow {
         for member in raid.points.iter().flat_map(|p| &p.members) {
             w.raider_glow(member.uuid);
         }
@@ -345,33 +390,44 @@ pub fn tick(camp: &mut Camp, w: &mut dyn World) {
     camp.raids.active = Some(raid);
 }
 
-/// A nightfall, before the schedule: the running raid counts its nights.
-pub fn nightfall(camp: &mut Camp, _w: &mut dyn World) {
+/// A nightfall, before the schedule: the running raid counts its nights and defeated ships depart.
+pub fn nightfall(camp: &mut Camp, w: &mut dyn World) {
+    if !camp.raids.ship_restore.is_empty() {
+        camp.raids.restore.append(&mut camp.raids.ship_restore);
+        restore(camp, w);
+    }
     if let Some(raid) = camp.raids.active.as_mut() {
         raid.nights_left = raid.nights_left.saturating_sub(1);
     }
 }
 
 pub(crate) fn drop_member(camp: &mut Camp, uuid: u128) -> bool {
-    let Some(raid) = camp.raids.active.as_mut() else { return false };
-    for point in &mut raid.points {
+    drop_member_at(camp, uuid).is_some()
+}
+
+fn drop_member_at(camp: &mut Camp, uuid: u128) -> Option<usize> {
+    let raid = camp.raids.active.as_mut()?;
+    for (pi, point) in raid.points.iter_mut().enumerate() {
         if let Some(i) = point.members.iter().position(|m| m.uuid == uuid) {
             point.members.remove(i);
-            return true;
+            return Some(pi);
         }
     }
-    false
+    None
 }
 
 /// A raider of the raid died; false when it is not one.
 pub fn died(camp: &mut Camp, uuid: u128) -> bool {
-    if !drop_member(camp, uuid) {
+    let Some(pi) = drop_member_at(camp, uuid) else {
         return false;
-    }
+    };
     camp.raids.raider_dead();
     if let Some(raid) = camp.raids.active.as_mut() {
+        if let Some(point) = raid.points.get_mut(pi) {
+            super::raid_ships::on_kill(point);
+        }
         let left = alive(raid);
-        if (1..=FEW).contains(&left) && !raid.few_said {
+        if !super::raid_ships::has_ship(raid) && (1..=FEW).contains(&left) && !raid.few_said {
             raid.few_said = true;
             camp.rt.jail.notes.push(line!("message.foundry_settlements.raid_few", "Only %s raiders left!", left));
         }
