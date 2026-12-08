@@ -1,0 +1,7 @@
+{
+  "entity": "minecraft:zombie_nautilus",
+  "body": "foundry_settlements:fish",
+  "health_scale": 1.0,
+  "body_size": 1.0,
+  "corpse_hp": "auto"
+}

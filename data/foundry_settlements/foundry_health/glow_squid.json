@@ -1,0 +1,7 @@
+{
+  "entity": "minecraft:glow_squid",
+  "body": "foundry_settlements:fish",
+  "health_scale": 0.7,
+  "body_size": 0.8,
+  "corpse_hp": "auto"
+}

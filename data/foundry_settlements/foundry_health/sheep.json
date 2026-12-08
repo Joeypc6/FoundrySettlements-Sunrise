@@ -1,0 +1,7 @@
+{
+  "entity": "minecraft:sheep",
+  "body": "foundry_settlements:quadruped",
+  "health_scale": 0.7,
+  "body_size": 1.2,
+  "corpse_hp": "auto"
+}

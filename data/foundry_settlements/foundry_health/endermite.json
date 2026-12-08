@@ -1,0 +1,7 @@
+{
+  "entity": "minecraft:endermite",
+  "body": "foundry_settlements:insect",
+  "health_scale": 0.25,
+  "body_size": 0.15,
+  "corpse_hp": "auto"
+}
