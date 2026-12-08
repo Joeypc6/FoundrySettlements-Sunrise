@@ -137,6 +137,11 @@ impl Hooks for Mod {
         engine::freezer::add_blocks(event);
     }
 
+    /// LIGHT1: client-local dynamic lights pushed into Sunrise's visual frame (touches no server state).
+    fn visuals(&self, host: &dyn ClientHost, event: &mut VisualsEvent<'_>) {
+        engine::lights::visuals(host, event);
+    }
+
     /// Prosthetics, bionics and relic parts say what they do (client, touches no state).
     fn item_tooltip(&self, host: &dyn ClientHost, event: &mut ItemTooltipEvent<'_>) {
         engine::part_item::bionic_tooltip(host, event);
@@ -492,9 +497,19 @@ impl Hooks for Mod {
     }
     // FACTIONS-EVO WS (end)
 
-    // REPAIR-RP2: every changed state, for the damage books (never takes the state).
+    // REPAIR-RP2 & PWR1: every changed state (neither takes the state lock).
     fn block_changed(&self, level: &dyn LevelHost, event: &mut BlockChangedEvent) {
         engine::damage::block_changed(level, event);
+        engine::power::block_changed(level, event);
+    }
+
+    // PWR1: chunk-aware power network recomputation (never touches state).
+    fn chunk_load(&self, _host: &mut dyn ServerHost, event: &mut ChunkLoadEvent<'_>) {
+        engine::power::chunk_load(event.dimension, event.chunk);
+    }
+
+    fn chunk_unload(&self, _host: &mut dyn ServerHost, event: &mut ChunkUnloadEvent<'_>) {
+        engine::power::chunk_unload(event.dimension, event.chunk);
     }
 
     /// Colony land: only its owner and the players it let in break blocks there.
@@ -633,6 +648,11 @@ impl Hooks for Mod {
                     if !matches!(serum, Flow::Continue) {
                         return serum;
                     }
+                    // PWR1: multimeter inspection & transformer mode toggle.
+                    let meter = engine::power::right_click_block(host, event);
+                    if !matches!(meter, Flow::Continue) {
+                        return meter;
+                    }
                     // FIRE-F2
                     engine::fire::right_click(host, event);
                     engine::graves::read_epitaph(host, event.click.player, event.click.pos);
@@ -656,6 +676,7 @@ impl Hooks for Mod {
         engine::raid_fire::reset();
         engine::preview::reset();
         engine::damage::reset();
+        engine::power::reset();
         engine::townhall::refresh(&[]);
         engine::map::reset();
         engine::markers::reset();
@@ -663,6 +684,8 @@ impl Hooks for Mod {
         engine::discovery::reset(&*_host);
         // FACTIONS-EVO S3
         engine::faction_npcs::reset();
+        // FACTIONS-EVO S4
+        engine::colony_build::reset();
         engine::animals::reset();
         engine::infest::reset();
         engine::mobs::reset();

@@ -141,7 +141,7 @@ impl Camp {
             _ => Bed::None,
         };
         let cleanliness = pos.and_then(|p| self.rt.rooms.room_at(p)).map(|r| r.stats.cleanliness);
-        let light = pos.and_then(|p| w.light_at(p)).unwrap_or(1.0);
+        let light = pos.and_then(|p| self.effective_light_at(w, p)).unwrap_or(1.0);
         Setting {
             skill: self.colonists[doctor].skill(Work::Doctor),
             manipulation: caps.manipulation.min(1.0),

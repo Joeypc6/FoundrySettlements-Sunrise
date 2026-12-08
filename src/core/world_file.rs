@@ -4,6 +4,7 @@
 use super::burns::PlayerBurns;
 use super::diplomacy::Roster;
 use super::evolution::EvoState;
+use super::power::PowerGrid;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::io::{self, ErrorKind};
@@ -23,6 +24,9 @@ pub struct WorldFile {
     /// Per-player burn injuries, keyed by 32-hex UUID string.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub player_burns: BTreeMap<String, PlayerBurns>,
+    /// PWR1: world-wide power grid nodes (cables, transformers, machines); networks recompute on chunk load.
+    #[serde(default, skip_serializing_if = "PowerGrid::is_empty")]
+    pub power: PowerGrid,
 }
 
 /// What reading the file found.

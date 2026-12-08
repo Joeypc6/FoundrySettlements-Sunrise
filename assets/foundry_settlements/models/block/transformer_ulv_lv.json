@@ -1,0 +1,9 @@
+{
+  "parent": "minecraft:block/orientable",
+  "textures": {
+    "top": "foundry_settlements:block/transformer_top",
+    "front": "foundry_settlements:block/transformer_ulv_lv_front",
+    "side": "foundry_settlements:block/transformer_ulv_lv_side",
+    "particle": "foundry_settlements:block/transformer_ulv_lv_side"
+  }
+}

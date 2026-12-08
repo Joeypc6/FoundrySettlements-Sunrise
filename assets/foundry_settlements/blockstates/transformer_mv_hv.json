@@ -1,0 +1,19 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "foundry_settlements:block/transformer_mv_hv"
+    },
+    "facing=east": {
+      "model": "foundry_settlements:block/transformer_mv_hv",
+      "y": 90
+    },
+    "facing=south": {
+      "model": "foundry_settlements:block/transformer_mv_hv",
+      "y": 180
+    },
+    "facing=west": {
+      "model": "foundry_settlements:block/transformer_mv_hv",
+      "y": 270
+    }
+  }
+}

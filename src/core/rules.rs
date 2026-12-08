@@ -251,6 +251,20 @@ pub struct Rules {
     pub crop_yield_percent: i32,
     /// Scales retuned crop growth speed in percent (25..=300).
     pub crop_growth_percent: i32,
+    // PWR1: GregTech-style electricity rules.
+    /// Off disables power packet routing, transformers and cable shocks.
+    pub power_enabled: bool,
+    /// On: overvoltage destroys and ignites the machine; off: burns it out without an explosion.
+    pub power_overvolt_explodes: bool,
+    /// On: cables lose EU per packet per block travelled.
+    pub power_cable_loss: bool,
+    /// On: energized uninsulated wires shock living entities that touch them.
+    pub power_shock_damage: bool,
+    /// On: demand exceeding supply triggers brownout throttling (PWR3).
+    pub power_brownout: bool,
+    // LIGHT1
+    /// Enables carried/dynamic lights for colonists, raider torch carriers, and burning entities.
+    pub lights_dynamic: bool,
 }
 
 /// One switch per carryable kind; the pickup reads them at each click.
@@ -486,6 +500,14 @@ impl Default for Rules {
             food_rebalance_affects_player: true,
             crop_yield_percent: 100,
             crop_growth_percent: 100,
+            // PWR1
+            power_enabled: true,
+            power_overvolt_explodes: true,
+            power_cable_loss: true,
+            power_shock_damage: true,
+            power_brownout: true,
+            // LIGHT1
+            lights_dynamic: true,
         }
     }
 }
@@ -496,7 +518,7 @@ enum Kind {
     Bool,
 }
 
-const KEYS: [(&str, Kind); 186] = [
+const KEYS: [(&str, Kind); 192] = [
     ("min_colony_distance", Kind::Int(1, 200)),
     ("initial_colony_size", Kind::Int(1, 15)),
     ("max_colony_size", Kind::Int(1, 250)),
@@ -699,6 +721,14 @@ const KEYS: [(&str, Kind); 186] = [
     ("food_rebalance_affects_player", Kind::Bool),
     ("crop_yield_percent", Kind::Int(25, 300)),
     ("crop_growth_percent", Kind::Int(25, 300)),
+    // PWR1
+    ("power_enabled", Kind::Bool),
+    ("power_overvolt_explodes", Kind::Bool),
+    ("power_cable_loss", Kind::Bool),
+    ("power_shock_damage", Kind::Bool),
+    ("power_brownout", Kind::Bool),
+    // LIGHT1
+    ("lights_dynamic", Kind::Bool),
 ];
 
 impl Rules {
@@ -911,6 +941,14 @@ impl Rules {
             // FOOD1 / FOOD2
             "food_rebalance" => &mut self.food_rebalance,
             "food_rebalance_affects_player" => &mut self.food_rebalance_affects_player,
+            // PWR1
+            "power_enabled" => &mut self.power_enabled,
+            "power_overvolt_explodes" => &mut self.power_overvolt_explodes,
+            "power_cable_loss" => &mut self.power_cable_loss,
+            "power_shock_damage" => &mut self.power_shock_damage,
+            "power_brownout" => &mut self.power_brownout,
+            // LIGHT1
+            "lights_dynamic" => &mut self.lights_dynamic,
             _ => return None,
         })
     }

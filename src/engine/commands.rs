@@ -2119,6 +2119,35 @@ pub fn all() -> Vec<CommandRegistration> {
             Ok(n)
         }),
         // FACTIONS-EVO S2 (end)
+        // FACTIONS-EVO S4 (begin)
+        Command::op("foundry sites founded", 2).executes(|host, _source, _| {
+            let roster = with_state(|state| state.roster.clone().unwrap_or_default());
+            let mut sites = super::discovery::founded_sites();
+            sites.sort_by_key(|(coord, s)| (*coord, s.key));
+            if sites.is_empty() {
+                say(host, tr!("message.foundry_settlements.sites_founded_none", "No founded faction sites in loaded regions."));
+                return Ok(0);
+            }
+            let n = sites.len() as i32;
+            for (_coord, site) in sites {
+                let holder = roster.get(site.faction).map_or_else(|| format!("#{}", site.faction), |r| r.name.clone());
+                say(
+                    host,
+                    tr!(
+                        "message.foundry_settlements.sites_founded_row",
+                        "%s (%s) at %s ~ %s [%s, %s pieces]",
+                        site.name,
+                        holder,
+                        site.pos[0],
+                        site.pos[1],
+                        site.state.as_str().to_owned(),
+                        site.built
+                    ),
+                );
+            }
+            Ok(n)
+        }),
+        // FACTIONS-EVO S4 (end)
         Command::new("foundry guide [page:word]").executes(|host, _source, cmd| {
             let lines = match word(cmd, "page") {
                 Some(p) => super::guide_pages::page(p),
