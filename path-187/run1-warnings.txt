@@ -1,0 +1,8 @@
+[16:13:25] [Server thread/WARN]: [mod_foundry_settlements::core::camp] foundry: PathTest: colonist c4 found no way to [6, 104, 6] from [-9, 100, 7]
+[16:13:30] [Server thread/WARN]: [mod_foundry_settlements::core::camp] foundry: PathTest: colonist c3 found no way to [-4, 104, 6] from [0, 100, 9]
+[16:13:35] [Server thread/WARN]: [mod_foundry_settlements::core::camp] foundry: PathTest: colonist c2 found no way to [6, 104, -4] from [6, 104, -6]
+[16:14:03] [Server thread/WARN]: [mod_foundry_settlements::core::camp] foundry: PathTest: colonist c4 found no way to [6, 100, 6] from [1, 100, 9]
+[16:14:04] [Server thread/WARN]: [mod_foundry_settlements::core::camp] foundry: PathTest: colonist c1 found no way to [-4, 100, -4] from [-5, 100, -3]
+[16:14:08] [Server thread/WARN]: [mod_foundry_settlements::core::camp] foundry: PathTest: colonist c2 found no way to [6, 100, -4] from [5, 100, -3]
+[16:14:36] [Server thread/WARN]: [mod_foundry_settlements::core::camp] foundry: PathTest: colonist c4 found no way to [7, 104, 5] from [6, 104, 4]
+[16:15:11] [Server thread/WARN]: [mod_foundry_settlements::core::camp] foundry: PathTest: colonist c1 found no way to [-3, 104, -5] from [-4, 104, -6]
