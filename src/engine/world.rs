@@ -2273,6 +2273,12 @@ impl World for SunriseWorld<'_, '_> {
         let level = self.level;
         super::prison_camp_world::clear_tags(&mut **self.host.get_mut(), level, uuid);
     }
+
+    fn set_child_scale(&mut self, c: ColonistId, child: bool) {
+        let (Some(&uuid), Some(living)) = (self.uuids.get(&c), self.living(c)) else { return };
+        let host = &mut **self.host.get_mut();
+        super::children::sync_scale(host, living, uuid, child);
+    }
     // KIDNAP (end)
 
     fn spawn_raiders(&mut self, at: Pos, n: u32) -> u32 {

@@ -376,7 +376,7 @@ fn skill_sum(c: &super::camp::Colonist) -> u32 {
 
 /// The camp's raid level now; `beds` from [`home_beds`].
 pub fn colony_level(camp: &Camp, beds: u32) -> u32 {
-    let skills: Vec<u32> = camp.colonists.iter().filter(|c| c.prisoner.is_none()).map(skill_sum).collect();
+    let skills: Vec<u32> = camp.colonists.iter().filter(|c| c.prisoner.is_none() && c.child_until.is_none()).map(skill_sum).collect();
     let built: Vec<u32> = buildings(camp).iter().map(|s| s.level).collect();
     level_of(&skills, &built, camp.research.done.len(), max_colonists(beds))
 }

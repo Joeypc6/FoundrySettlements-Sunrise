@@ -433,7 +433,7 @@ impl Colonist {
     /// Skill level (1-10) in a work type.
     /// Whether it stands guard (hired as one or given guard work): it keeps a weapon.
     pub fn guards(&self) -> bool {
-        self.hired == Some(Work::Guard) || self.priorities.get(Work::Guard).is_some()
+        self.child_until.is_none() && (self.hired == Some(Work::Guard) || self.priorities.get(Work::Guard).is_some())
     }
 
     pub fn skill(&self, w: Work) -> u32 {
@@ -947,6 +947,8 @@ pub struct Camp {
     pub quests: Vec<super::captive_quests::CaptiveQuest>,
     #[serde(default, skip_serializing_if = "super::captive_quests::QuestState::is_empty")]
     pub quest_state: super::captive_quests::QuestState,
+    #[serde(default)]
+    pub last_birth_day: u64,
     // KIDNAP (end)
     /// FIRE-F1: the fires burning on this camp's ground.
     #[serde(default, skip_serializing_if = "super::fire::FireBook::is_empty")]
@@ -1119,6 +1121,7 @@ impl Camp {
             rumour_carriers: Vec::new(),
             quests: Vec::new(),
             quest_state: Default::default(),
+            last_birth_day: 0,
             // KIDNAP (end)
             fires: Default::default(),
             // REPAIR-RP1
@@ -1555,6 +1558,13 @@ impl Camp {
     /// Hires a colonist into the workplace of `work` with room (its priority for that work becomes 1).
     pub fn hire(&mut self, id: ColonistId, work: Work) -> Result<u32, Line> {
         let i = self.index(id).ok_or_else(|| line!("error.foundry_settlements.no_such_colonist", "no such colonist"))?;
+        if self.colonists[i].child_until.is_some() {
+            return Err(line!(
+                "error.foundry_settlements.child_cannot_hire",
+                "%s is a child and cannot take a job.",
+                self.colonists[i].name.clone()
+            ));
+        }
         let wp = self
             .workplaces
             .iter()
@@ -1585,6 +1595,13 @@ impl Camp {
             return Err(line!("error.foundry_settlements.hut_full", "the hut has room for %s workers", blueprint::workers(wp.tier)));
         }
         let i = self.index(id).ok_or_else(|| line!("error.foundry_settlements.no_such_colonist", "no such colonist"))?;
+        if self.colonists[i].child_until.is_some() {
+            return Err(line!(
+                "error.foundry_settlements.child_cannot_hire",
+                "%s is a child and cannot take a job.",
+                self.colonists[i].name.clone()
+            ));
+        }
         let c = &mut self.colonists[i];
         if let Some(old) = c.hired {
             if old != wp.work && c.priorities.get(old) == Some(1) {
@@ -3001,7 +3018,7 @@ impl Camp {
         let armed = w.equipment(c.id).get(&Slot::MainHand).is_some_and(|h| is_weapon(h));
         // Cornered (the threat is at arm's length): anyone fights back rather than be hit in the back.
         let cornered = dist2(pos, block_of(threat.pos)) < 2.5 * 2.5;
-        let fights = c.guards() || armed || traits::stands_ground(&c.traits) || cornered;
+        let fights = !c.is_child(now) && (c.guards() || armed || traits::stands_ground(&c.traits) || cornered);
         if fights {
             let key = JobKey::Defend { target: threat.handle };
             let at = block_of(threat.pos);
@@ -3785,7 +3802,7 @@ impl Camp {
             if assigned >= ASSIGN_PER_PASS {
                 break;
             }
-            if self.colonists[i].task.is_some() || w.colonist_pos(self.colonists[i].id).is_none() || self.colonists[i].asleep || self.jail_busy(i) || self.colonists[i].mind.active.is_some() || self.rt.downed.contains(&self.colonists[i].id) {
+            if self.colonists[i].task.is_some() || w.colonist_pos(self.colonists[i].id).is_none() || self.colonists[i].asleep || self.jail_busy(i) || self.colonists[i].mind.active.is_some() || self.rt.downed.contains(&self.colonists[i].id) || self.colonists[i].is_child(now) {
                 continue;
             }
             self.rt.acting = Some(self.colonists[i].id);

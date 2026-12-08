@@ -353,7 +353,7 @@ fn revealed_captive_marks_members_only_and_drops_when_ended() {
     let col = camp.colonists.remove(0);
     let info = Kidnapped { record_id: col.id.0, name: "Ada".into(), faction: 6, by_kind: "barbarian".into(), since: 0, ransom: 70, demanded: false };
     let mut rec = KidnappedRecord::new(info, col, 101, 0);
-    rec.reveal = Some(Reveal { pos: [250, 64, -120], until: 216, named: true, guards: 2, built: false, sleeper: false, spied: false });
+    rec.reveal = Some(Reveal { pos: [250, 64, -120], until: 216, named: true, guards: 2, built: false, sleeper: false, spied: false, read: false });
     camp.kidnapped.push(rec);
 
     let c = Colony::of(&camp);

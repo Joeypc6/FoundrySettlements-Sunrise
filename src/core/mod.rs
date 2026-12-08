@@ -26,6 +26,7 @@ pub mod building;
 pub mod burns;
 pub mod camp;
 // KIDNAP (begin)
+pub mod births;
 pub mod captive_quests;
 pub mod captive_thoughts;
 pub mod captivity;
@@ -98,6 +99,7 @@ pub mod people;
 pub mod perish;
 pub mod permissions;
 pub mod poison;
+pub mod presence;
 pub mod prison;
 pub mod quality_stack;
 pub mod research_effects;
@@ -1489,6 +1491,10 @@ pub trait World {
     /// K7a: removes outpost tags from an escorted captive entity once it rejoins the colony roster.
     fn outpost_clear_tags(&mut self, uuid: u128) {
         let _ = uuid;
+    }
+    /// K4: sets a loaded colonist's entity scale (0.5 while a child, 1.0 as an adult).
+    fn set_child_scale(&mut self, c: ColonistId, child: bool) {
+        let _ = (c, child);
     }
     // KIDNAP (end)
 

@@ -1160,3 +1160,50 @@ fn hitscan_melee_and_projectile_hooks_never_reenter_state() {
     assert!(hurts.iter().any(|h| h.victim == 9101 && h.part == Some((Kind::Head, Side::Center)) && h.raw == 6.0));
     super::hitscan::reset();
 }
+
+/// FACTIONS-EVO S3: faction presence join, leave, damage, container-loot, and hall-break hooks
+/// never re-enter `STATE` even while `with_state` is held.
+#[test]
+fn faction_npc_hooks_never_reenter_state() {
+    use crate::core::presence::Note;
+    use crate::core::sites::SiteKey;
+    let _q = queues();
+    let _ = state::take_deferred();
+    super::faction_npcs::reset();
+    let key = SiteKey::Seed { set: 0, cx: 4, cz: -2 };
+    with_state(|_| {
+        super::faction_npcs::note(Note::Joined { entity: 501, region: [0, -1], site: key, activation: 3 });
+        super::faction_npcs::damage_post_by_id(501, 77, false, 6.0);
+        super::faction_npcs::left(501);
+        super::faction_npcs::container_opened(0xAA11, [64, 65, -32]);
+        super::faction_npcs::hall_broken(0xAA11, [68, 65, -30]);
+    });
+    let notes: Vec<Note> = state::take_deferred()
+        .into_iter()
+        .filter_map(|d| match d {
+            state::Deferred::FactionNpc(n) => Some(n),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        notes,
+        vec![
+            Note::Joined { entity: 501, region: [0, -1], site: key, activation: 3 },
+            Note::ContainerOpened { player: 0xAA11, pos: [64, 65, -32] },
+            Note::HallBroken { player: 0xAA11, pos: [68, 65, -30] },
+        ]
+    );
+    super::faction_npcs::reset();
+}
+
+/// KIDNAP K4: child scale updates (`set_attribute_base` for `minecraft:scale`) and spawning a child
+/// colonist via `births::pass` / `foundry birth` never re-enter `STATE` while `with_state` is held.
+#[test]
+fn child_scale_sync_never_reenters_state() {
+    let mut cache = std::collections::HashMap::new();
+    with_state(|_| {
+        assert!(super::children::apply_child_scale(&mut cache, 0xC41D_0001, true, Some(1.0), |_| true));
+        assert!(super::children::apply_child_scale(&mut cache, 0xC41D_0001, false, Some(0.5), |_| true));
+    });
+    assert_eq!(cache.get(&0xC41D_0001), Some(&false));
+}

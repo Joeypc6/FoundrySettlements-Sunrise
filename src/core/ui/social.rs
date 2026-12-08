@@ -16,7 +16,7 @@ use crate::core::kidnap::NewsKind;
 use crate::core::kinship::{self, Relation};
 use crate::core::people::{self, Standing};
 use crate::core::screens::{Click, Screen};
-use crate::core::{ColonistId, captivity, ransom};
+use crate::core::{ColonistId, captivity, ransom, rumour};
 use crate::line;
 use std::cmp::Reverse;
 
@@ -153,8 +153,9 @@ pub fn build(b: &mut Rows<'_>, c: &Colonist) {
                         return;
                     }
                 }
-                if let Some(rv) = rec.reveal.as_ref().filter(|rv| rec.hours < rv.until) {
-                    let days_left = rv.until.saturating_sub(rec.hours).div_ceil(captivity::HOURS_PER_DAY).max(1);
+                if rumour::has_letter(rec) {
+                    let rv = rec.reveal.as_ref().unwrap();
+                    let days_left = rumour::days_left(rec.hours, rv.until);
                     let label = Txt::from(line!(
                         "ui.foundry_settlements.social_read_letter",
                         "Read the letter (%s days left)",
@@ -517,7 +518,7 @@ mod tests {
         let fenn_idx = camp.colonists.iter().position(|c| c.id == fenn).unwrap();
         let _ = make_record(&mut camp, fenn_idx, 3);
         camp.kidnapped[0].demand = Some(Demand { amount: 120, until: 24 });
-        camp.kidnapped[0].reveal = Some(Reveal { pos: [300, 64, 300], until: 216, named: true, guards: 3, built: false, sleeper: false, spied: false });
+        camp.kidnapped[0].reveal = Some(Reveal { pos: [300, 64, 300], until: 216, named: true, guards: 3, built: false, sleeper: false, spied: false, read: false });
         camp.kidnapped[0].hours = 6;
 
         let view = build::view(&camp, Screen::ColonistTab(alda, SOCIAL), camp.owner, &Live::default(), 0).unwrap().0;
@@ -549,5 +550,99 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn read_letter_button_only_when_letter_exists() {
+        let (mut camp, ids) = social_camp(&["Alda", "Bram"]);
+        let alda = ids[0];
+        let rec_id = make_record(&mut camp, 1, 3);
+
+        // No letter yet (and even a waiting undelivered rumour): no Read letter button.
+        let (_, t0) = built(&camp, Screen::ColonistTab(alda, SOCIAL), &Live::default());
+        assert!(row_of(&t0, &Click::ReadLetter { record: rec_id }).is_none());
+
+        camp.kidnapped[0].rumour = Some(crate::core::kidnap::Rumour { due: 72 });
+        let (_, t1) = built(&camp, Screen::ColonistTab(alda, SOCIAL), &Live::default());
+        assert!(row_of(&t1, &Click::ReadLetter { record: rec_id }).is_none());
+
+        // Deliver the K7b letter (auto = true, so unread): Read letter button appears in en + de.
+        camp.kidnapped[0].hours = 48;
+        rumour::deliver_with_claim_check(&mut camp, rec_id, 91_2026, 49_000, true, |_| false).unwrap();
+        assert!(!camp.kidnapped[0].reveal.as_ref().unwrap().read);
+
+        let (p2, t2) = built(&camp, Screen::ColonistTab(alda, SOCIAL), &Live::default());
+        let btn_idx = row_of(&t2, &Click::ReadLetter { record: rec_id }).expect("Read letter button");
+        let de_tr = german();
+        match &p2.rows[btn_idx] {
+            Row::Button { label, enabled, .. } => {
+                assert!(*enabled);
+                assert_eq!(en(label), "Read the letter (9 days left)");
+                assert_eq!(label.render(&de_tr), "Brief lesen (noch 9 Tage)");
+            }
+            other => panic!("expected Button, got {other:?}"),
+        }
+
+        // Once expired (hours >= until), the button is gone again.
+        let until = camp.kidnapped[0].reveal.as_ref().unwrap().until;
+        camp.kidnapped[0].hours = until;
+        let (_, t3) = built(&camp, Screen::ColonistTab(alda, SOCIAL), &Live::default());
+        assert!(row_of(&t3, &Click::ReadLetter { record: rec_id }).is_none());
+    }
+
+    #[test]
+    fn read_letter_click_opens_k7b_letter_and_marks_read() {
+        let (mut camp, ids) = social_camp(&["Alda", "Bram"]);
+        let alda = ids[0];
+        let rec_id = make_record(&mut camp, 1, 3);
+        let friend = 0xF41E7D;
+        camp.permissions.set_rank(friend, Rank::Friend);
+        camp.kidnapped[0].hours = 48;
+        rumour::deliver_with_claim_check(&mut camp, rec_id, 91_2026, 49_000, true, |_| false).unwrap();
+        assert!(!camp.kidnapped[0].reveal.as_ref().unwrap().read);
+
+        // Resolve the Social tab button id -> Click::ReadLetter { record }.
+        let (_, t) = built(&camp, Screen::ColonistTab(alda, SOCIAL), &Live::default());
+        let btn_idx = row_of(&t, &Click::ReadLetter { record: rec_id }).expect("Read letter button");
+        let click = build::resolve(&t, Id::new(Act::PaperRow, btn_idx as u16)).expect("resolved click");
+        assert_eq!(click, Click::ReadLetter { record: rec_id });
+
+        // Clicking opens K7b's drawn parchment letter window and marks the letter read.
+        let next = screens::apply_by(&mut camp, friend, Screen::ColonistTab(alda, SOCIAL), &click, false, &|_, _, _| None);
+        assert_eq!(next, Some(Screen::Letter(rec_id)));
+        assert!(camp.kidnapped[0].reveal.as_ref().unwrap().read);
+        assert!(build::is_window(Screen::Letter(rec_id)));
+
+        // The opened screen renders the exact K7b letter text in both English and German.
+        let (opened, _) = build::view(&camp, Screen::Letter(rec_id), camp.owner, &Live::default(), 0).expect("opened letter");
+        let (k7b, _) = crate::core::ui::letter::view(&camp, rec_id, camp.owner, 0).expect("k7b letter");
+        assert_eq!(opened, k7b);
+        let Body::Letter(paper) = &opened.body else { panic!("expected drawn Body::Letter") };
+        let en_tr = english();
+        let de_tr = german();
+        for (lang_name, tr) in [("en", &en_tr as &dyn Fn(&str) -> Option<String>), ("de", &de_tr as &dyn Fn(&str) -> Option<String>)] {
+            let lines: Vec<String> = paper
+                .rows
+                .iter()
+                .filter_map(|r| match r {
+                    Row::Text { text, .. } => Some(text.render(tr)),
+                    _ => None,
+                })
+                .collect();
+            assert!(!lines.is_empty());
+            for line in &lines {
+                assert!(!line.contains(".foundry_settlements."), "{lang_name} missing key: {line}");
+            }
+            assert!(lines.iter().any(|l| l.contains("Bram")), "{lang_name}: missing captive name in {lines:?}");
+        }
+
+        // Forged or expired record ids are refused (stay on Social tab).
+        let owner = camp.owner;
+        let forged = screens::apply_by(&mut camp, owner, Screen::ColonistTab(alda, SOCIAL), &Click::ReadLetter { record: 99999 }, false, &|_, _, _| None);
+        assert_eq!(forged, Some(Screen::ColonistTab(alda, SOCIAL)));
+        let until = camp.kidnapped[0].reveal.as_ref().unwrap().until;
+        camp.kidnapped[0].hours = until;
+        let expired = screens::apply_by(&mut camp, owner, Screen::ColonistTab(alda, SOCIAL), &Click::ReadLetter { record: rec_id }, false, &|_, _, _| None);
+        assert_eq!(expired, Some(Screen::ColonistTab(alda, SOCIAL)));
     }
 }

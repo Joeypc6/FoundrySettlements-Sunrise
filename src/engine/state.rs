@@ -224,6 +224,8 @@ pub enum Deferred {
     PrisonCamp(crate::core::prison_camp::Note),
     /// KIDNAP K7b: something a hook saw of a betrayed sleeper entity.
     Rumour(crate::core::rumour::Note),
+    /// FACTIONS-EVO S3: something a hook saw of a faction presence NPC, chest, or town hall.
+    FactionNpc(crate::core::presence::Note),
     /// ANIMALS: something a hook saw of an animal.
     Animal(crate::core::animals::Note),
     Infest(crate::core::infest::Note),

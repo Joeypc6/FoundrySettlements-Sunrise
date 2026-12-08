@@ -181,7 +181,7 @@ fn no_roll_while_demand_or_reveal_open() {
     assert_eq!(with_rumour.state, CaptiveState::Held);
 
     let mut with_reveal = make_record(&camp, 0, FactionKind::Barbarians.slot(), 1000);
-    with_reveal.reveal = Some(Reveal { pos: [250, 64, 0], until: 300, named: true, guards: 2, built: false, sleeper: false, spied: false });
+    with_reveal.reveal = Some(Reveal { pos: [250, 64, 0], until: 300, named: true, guards: 2, built: false, sleeper: false, spied: false, read: false });
     with_reveal.hours = 10 * HOURS_PER_DAY;
     captivity::advance(&mut with_reveal, &rules, ctx);
     assert_eq!(with_reveal.state, CaptiveState::Held);
