@@ -2430,5 +2430,7 @@
   "message.foundry_settlements.medicine_policy_help": "Medizinregeln: no_care, no_medicine, herbal, medicine, advanced, smart.",
   "message.foundry_settlements.medicine_policy_set": "Medizinregel für %s auf %s gesetzt.",
   "message.foundry_settlements.medicine_default_help": "Gruppen: colonist oder prisoner.",
-  "message.foundry_settlements.medicine_default_set": "Standard-Medizinregel für %s auf %s gesetzt."
+  "message.foundry_settlements.medicine_default_set": "Standard-Medizinregel für %s auf %s gesetzt.",
+  "entity.foundry_settlements.turned_raider": "Übergelaufener PlÜnderer",
+  "message.foundry_settlements.turned_raider_spotted": "%s kämpft fÜr %s!"
 }

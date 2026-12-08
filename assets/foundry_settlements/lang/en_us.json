@@ -2430,5 +2430,7 @@
   "message.foundry_settlements.medicine_policy_help": "Medicine policies: no_care, no_medicine, herbal, medicine, advanced, smart.",
   "message.foundry_settlements.medicine_policy_set": "%s medicine policy set to %s.",
   "message.foundry_settlements.medicine_default_help": "Groups: colonist or prisoner.",
-  "message.foundry_settlements.medicine_default_set": "Default %s medicine policy set to %s."
+  "message.foundry_settlements.medicine_default_set": "Default %s medicine policy set to %s.",
+  "entity.foundry_settlements.turned_raider": "Turned Raider",
+  "message.foundry_settlements.turned_raider_spotted": "%s is fighting for %s!"
 }

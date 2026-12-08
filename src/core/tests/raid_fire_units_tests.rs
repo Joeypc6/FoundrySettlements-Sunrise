@@ -32,7 +32,7 @@ fn camp_with_raid(count: u32, culture: Culture, phase: Phase) -> (Camp, Mock) {
         };
         let uuid = 100 + u128::from(i);
         m.raid.raiders.insert(uuid, (kind, [10.5, 64.0, 10.5]));
-        members.push(Member { uuid, kind: kind.to_owned(), elite: false });
+        members.push(Member { uuid, kind: kind.to_owned(), elite: false, turned_record: None });
     }
     camp.raids.active = Some(Active {
         culture,

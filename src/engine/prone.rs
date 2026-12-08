@@ -57,7 +57,11 @@ fn low_box(pose: Pose, colonist: impl FnOnce() -> bool) -> Option<[f32; 3]> {
 /// `Hooks::entity_size`.
 pub fn size(host: &dyn mod_api::Host, event: &mut EntitySizeEvent<'_>) {
     let entity = event.entity;
-    let colonist = || entity.kind(host).and_then(|k| k.id(host)).is_some_and(|n| n.as_str() == super::COLONIST || crate::core::raids::raider(n.as_str()).is_some());
+    let colonist = || {
+        entity.kind(host).and_then(|k| k.id(host)).is_some_and(|n| {
+            n.as_str() == super::COLONIST || crate::core::raids::raider(n.as_str()).is_some() || n.as_str() == crate::core::turned::ENTITY
+        })
+    };
     if let Some(size) = low_box(event.pose, colonist) {
         *event.size = size;
     }

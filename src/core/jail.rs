@@ -125,6 +125,9 @@ pub struct Transit {
     pub faction: Option<u8>,
     pub cot: Pos,
     pub since: u64,
+    /// KIDNAP K10: captive record id when the captured raider is a turned colonist.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turned_record: Option<u32>,
 }
 
 /// The prison's saved state (B-3).
@@ -472,7 +475,9 @@ impl Camp {
                     if IMPRISONED_ON_RECRUIT {
                         self.thought_one(id, &WAS_IMPRISONED, now);
                     }
-                    if !p.was_colonist {
+                    if p.was_turned_captive {
+                        super::captive_thoughts::on_home_recruited(self, id, now);
+                    } else if !p.was_colonist {
                         let seed = self.seed();
                         super::kinship::on_join(self, id, seed);
                     }
@@ -785,8 +790,24 @@ impl Camp {
             if dist2(pos, at) < NEAR2 {
                 // The record first: capture and transit are never apart.
                 self.jail_save.transit.retain(|t| t.carrier != id);
-                let faction = Some(kind.default_faction());
-                self.jail_save.transit.push(Transit { carrier: id, kind, faction, cot, since: now });
+                let turned_record = self
+                    .raid_ai
+                    .fates
+                    .downed
+                    .iter()
+                    .find(|d| super::raid_fate::handle(d.uuid) == target)
+                    .and_then(|d| d.turned_record)
+                    .or_else(|| {
+                        self.raids
+                            .active
+                            .as_ref()
+                            .and_then(|r| r.points.iter().flat_map(|p| &p.members).find(|m| super::raid_fate::handle(m.uuid) == target))
+                            .and_then(|m| m.turned_record)
+                    });
+                let faction = turned_record
+                    .and_then(|rec_id| self.kidnapped.iter().find(|r| r.info.record_id == rec_id).map(|r| r.info.faction))
+                    .or_else(|| Some(kind.default_faction()));
+                self.jail_save.transit.push(Transit { carrier: id, kind, faction, cot, since: now, turned_record });
                 if w.capture(id, target).is_ok() {
                     self.rt.jail.spared.remove(&target);
                     self.rt.jail.events.push(JailEvent::Captured { kind, faction });
@@ -866,6 +887,28 @@ impl Camp {
     /// The carried captive is put in the cell: a prisoner colonist stands there in the uniform, and
     /// its transit record (if any) is done.
     fn lock_up(&mut self, w: &mut dyn World, carrier: Option<ColonistId>, kind: Kind, cot: Pos, now: u64) -> bool {
+        let turned_rec = carrier
+            .and_then(|c| self.jail_save.transit.iter().find(|t| t.carrier == c))
+            .and_then(|t| t.turned_record);
+        if let Some(rec_id) = turned_rec {
+            if let Some(name) = self.kidnapped.iter().find(|r| r.info.record_id == rec_id).map(|r| r.info.name.clone()) {
+                return match w.jail(&name, cot) {
+                    Ok(uuid) => {
+                        if let Some(cid) = super::turned::on_captured(self, rec_id, cot, now) {
+                            if let Some(idx) = self.index(cid) {
+                                self.colonists[idx].uuid = uuid;
+                            }
+                        }
+                        if let Some(c) = carrier {
+                            self.jail_save.transit.retain(|t| t.carrier != c);
+                        }
+                        self.rt.jail.notes.push(line!("message.foundry_settlements.prisoner_locked", "%s was locked in a cell.", name));
+                        true
+                    }
+                    Err(_) => false,
+                };
+            }
+        }
         let name = format!("{} {}", kind.title(), self.next_id);
         match w.jail(&name, cot) {
             Ok(uuid) => {
