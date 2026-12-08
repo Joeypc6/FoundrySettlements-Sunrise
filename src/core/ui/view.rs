@@ -6,11 +6,12 @@
 //! test suite checks every key exists in `en_us` and `de_de`), or literal text (names).
 
 use super::paper::PaperView;
+use super::registry::Window;
 use super::wire::{Reader, Writer};
 use crate::core::{Arg, Line};
 
 /// The format's version: a client that gets another one draws nothing and closes.
-pub const VERSION: u8 = 3;
+pub const VERSION: u8 = 4;
 /// The most the client will take (the SDK's budget is 32 KiB; stay under).
 pub const MAX_BYTES: usize = 30_000;
 const MAX_DEPTH: usize = 6;
@@ -284,7 +285,22 @@ pub struct View {
     pub manage: bool,
     /// The viewer may edit permissions.
     pub edit_perms: bool,
+    /// The side strip's slots to leave out, one bit each (`registry::hidden`).
+    pub hidden_tabs: u32,
     pub body: Body,
+}
+
+impl Body {
+    /// The side strip the window draws, if it has one.
+    pub fn strip(&self) -> Option<Window> {
+        match self {
+            Body::Hut(_) => Some(Window::Hut),
+            Body::Colonist(_) => Some(Window::Body),
+            Body::Stock(_) | Body::Zones(_) | Body::Trade(_) | Body::Operations(_) | Body::Bench(_) => Some(Window::Colony),
+            Body::Overview(_) | Body::Citizens(_) | Body::Permissions(_) | Body::Orders(_) | Body::Requests(_) | Body::Rooms(_) => Some(Window::Hall),
+            Body::Prison(_) | Body::Arrest(_) | Body::Research(_) | Body::Factions(_) | Body::Letter(_) => None,
+        }
+    }
 }
 
 impl View {
@@ -340,6 +356,7 @@ impl View {
         w.u16(self.scroll);
         w.bool(self.manage);
         w.bool(self.edit_perms);
+        w.u32(self.hidden_tabs);
         match &self.body {
             Body::Overview(o) => {
                 w.u8(0);
@@ -502,6 +519,7 @@ impl View {
         let scroll = r.u16()?;
         let manage = r.bool()?;
         let edit_perms = r.bool()?;
+        let hidden_tabs = r.u32()?;
         let body = match r.u8()? {
             0 => Body::Overview(Overview {
                 name: r.str()?,
@@ -598,6 +616,6 @@ impl View {
             // KIDNAP K7b (end)
             _ => return None,
         };
-        r.done().then_some(View { title, scroll, manage, edit_perms, body })
+        r.done().then_some(View { title, scroll, manage, edit_perms, hidden_tabs, body })
     }
 }

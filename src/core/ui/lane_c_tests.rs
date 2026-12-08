@@ -51,7 +51,7 @@ fn sends(f: &compose::Frame) -> Vec<(Act, u16, bool)> {
 // ---------------------------------------------------------------- sample views
 
 fn view(manage: bool, body: Body) -> View {
-    View { title: Txt::lit("Ironhold - research (1 running, 2 researchers)"), scroll: 0, manage, edit_perms: manage, body }
+    View { title: Txt::lit("Ironhold - research (1 running, 2 researchers)"), scroll: 0, manage, edit_perms: manage, hidden_tabs: 0, body }
 }
 
 fn key(k: &str) -> Txt {

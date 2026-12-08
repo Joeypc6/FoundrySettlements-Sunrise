@@ -2,12 +2,13 @@
 //! and the building window's module tabs): what the server shows for one workplace on each tab, and
 //! the click every row of it stands for. Drawing is `compose::paper`.
 //!
-//! Tabs: 0 the hut (its workers and a summary), 1 the workers (fire, hire), 2 build and repair
-//! (Upgrade, Repair, Remove with their materials and state), 3 the settings (`builder_mode`,
-//! `recipes` and the rest of the hut's `modules::defs`), 4 the hut's work orders and requests.
+//! Tabs: the hut (its workers and a summary), the workers (fire, hire), build and repair
+//! (Upgrade, Repair, Remove with their materials and state), the settings (`builder_mode`,
+//! `recipes` and the rest of the hut's `modules::defs`), the hut's work orders and requests.
 
 use super::build::Targets;
 use super::paper::{PaperView, Row, Rows, Tone};
+use super::registry::{self, Subject, TabCtx, TabDef, Window};
 use super::view::{Body, Txt, View};
 use crate::core::camp::{Camp, Workplace};
 use crate::core::garments::{self, Material};
@@ -17,32 +18,46 @@ use crate::core::screens::{self, Click, Live, Screen};
 use crate::core::{Counts, Line, Work, blueprint, building};
 use crate::line;
 
-/// The hut window's side tabs.
-pub const TABS: u8 = 5;
+pub const HOME: TabDef = TabDef::rows(Window::Hut, "foundry:hut/home", "info", "ui.foundry_settlements.hut_tab_home", 100, 17, |b, x| {
+    if let Some(w) = x.hut() {
+        home(b, w)
+    }
+});
+pub const WORKERS: TabDef = TabDef::rows(Window::Hut, "foundry:hut/workers", "workers", "ui.foundry_settlements.hut_tab_workers", 200, 19, |b, x| {
+    if let Some(w) = x.hut() {
+        workers(b, w)
+    }
+});
+pub const BUILD: TabDef = TabDef::rows(Window::Hut, "foundry:hut/build", "stats", "ui.foundry_settlements.hut_tab_build", 300, 17, |b, x| {
+    if let Some(w) = x.hut() {
+        build(b, w, x.live)
+    }
+});
+pub const SETTINGS: TabDef = TabDef::rows(Window::Hut, "foundry:hut/settings", "settings", "ui.foundry_settlements.hut_tab_settings", 400, 19, |b, x| {
+    if let Some(w) = x.hut() {
+        settings(b, w)
+    }
+});
+pub const REQUESTS: TabDef = TabDef::rows(Window::Hut, "foundry:hut/requests", "requests", "ui.foundry_settlements.hut_tab_requests", 500, 24, |b, x| {
+    if let Some(w) = x.hut() {
+        requests(b, w, x.live)
+    }
+});
+
+/// The screen of the hut window at `tab`.
+pub fn open(wp: u32, tab: &TabDef) -> Screen {
+    Screen::HutTab(wp, registry::slot(tab))
+}
 
 /// The window for `screen` if it is a hut window (`None` for another screen or a hut that is gone).
 pub fn view(camp: &Camp, screen: Screen, viewer: u128, live: &Live, scroll: u16) -> Option<(View, Targets)> {
-    let (wp, tab) = match screen {
+    let (wp, slot) = match screen {
         Screen::Hut(wp) => (wp, 0),
-        Screen::HutTab(wp, tab) => (wp, tab.min(TABS - 1)),
+        Screen::HutTab(wp, slot) => (wp, slot),
         _ => return None,
     };
     let w = camp.workplaces.iter().find(|w| w.id == wp)?;
-    let mut b = Rows::new(camp, viewer);
-    let row_h = match tab {
-        0 => 17,
-        1 => 19,
-        2 => 17,
-        3 => 19,
-        _ => 24,
-    };
-    match tab {
-        0 => home(&mut b, w, live),
-        1 => workers(&mut b, w),
-        2 => build(&mut b, w, live),
-        3 => settings(&mut b, w),
-        _ => requests(&mut b, w, live),
-    }
+    let (tab, row_h, mut b) = registry::page(Window::Hut, slot, &TabCtx { camp, viewer, live, subject: Subject::Hut(w) })?;
     let title = Txt::from(line!("screen.foundry_settlements.hut_title", "%s - level %s", building::title(w.building_id()), w.tier));
     let open = open_orders(camp, w).count();
     let sub: Txt = if !m::enabled(camp, wp) {
@@ -57,7 +72,7 @@ pub fn view(camp: &Camp, screen: Screen, viewer: u128, live: &Live, scroll: u16)
     let rows = std::mem::take(&mut b.rows);
     let clicks = std::mem::take(&mut b.clicks);
     let paper = PaperView { tab, title: title.clone(), sub, row_h, rows, back: true };
-    let view = View { title, scroll, manage: camp.can(viewer, Action::ManageHuts), edit_perms: camp.can(viewer, Action::EditPermissions), body: Body::Hut(paper) };
+    let view = View { title, scroll, manage: camp.can(viewer, Action::ManageHuts), edit_perms: camp.can(viewer, Action::EditPermissions), hidden_tabs: 0, body: Body::Hut(paper) };
     Some((view, super::paper::targets(screen, clicks)))
 }
 
@@ -73,7 +88,7 @@ fn staff<'a>(camp: &'a Camp, w: &Workplace) -> Vec<&'a crate::core::camp::Coloni
     camp.colonists.iter().filter(|c| c.workplace == Some(w.id)).collect()
 }
 
-fn home(b: &mut Rows, w: &Workplace, _live: &Live) {
+fn home(b: &mut Rows, w: &Workplace) {
     let camp = b.camp;
     let room = m::max_workers(w.building_id(), w.tier);
     let staff = staff(camp, w);
@@ -93,29 +108,12 @@ fn home(b: &mut Rows, w: &Workplace, _live: &Live) {
         let manual = screens::builder_mode(camp, w.id) == "manual";
         b.push(Row::pair(Txt::key("screen.foundry_settlements.builder_mode"), Txt::key(if manual { "screen.foundry_settlements.builder_mode_manual" } else { "screen.foundry_settlements.builder_mode_auto" })));
     }
-    let to = |tab: u8| Click::Open(Screen::HutTab(w.id, tab));
+    let mut to = |tab: &TabDef| b.button(None, Txt::key(tab.title), None, Click::Open(open(w.id, tab)), true, false);
     if room > 0 {
-        b.button(None, Txt::key("ui.foundry_settlements.hut_tab_workers"), None, to(1), true, false);
+        to(&WORKERS);
     }
-    b.button(None, Txt::key("ui.foundry_settlements.hut_tab_build"), None, to(2), true, false);
-    b.button(None, Txt::key("ui.foundry_settlements.hut_tab_settings"), None, to(3), true, false);
-    b.button(None, Txt::key("ui.foundry_settlements.hut_tab_requests"), None, to(4), true, false);
-    if w.building_id() == "graveyard" {
-        resting(b, w);
-    }
-}
-
-/// The graveyard's dead (MineColonies' resting citizens), latest first.
-fn resting(b: &mut Rows, w: &Workplace) {
-    let camp = b.camp;
-    b.push(Row::Header(Txt::key("ui.foundry_settlements.hut_resting")));
-    let mut any = false;
-    for r in camp.burials.iter().rev().filter(|r| r.hut == Some(w.id)).take(60) {
-        any = true;
-        b.push(Row::pair(lit(r.name.clone()), Txt::Key { key: "ui.foundry_settlements.grave_day".into(), args: vec![lit((r.died / crate::core::thoughts::DAY).to_string())] }));
-    }
-    if !any {
-        b.push(Row::text(Txt::key("ui.foundry_settlements.hut_resting_none"), Tone::Muted));
+    for tab in [&BUILD, &SETTINGS, &REQUESTS] {
+        to(tab);
     }
 }
 

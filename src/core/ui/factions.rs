@@ -493,7 +493,7 @@ pub fn view_campless(roster: &Roster, evo: &Evolution, faction: u8, pane: u8, sc
         factions: summaries,
         detail,
     };
-    (View { title, scroll, manage: false, edit_perms: false, body: Body::Factions(fv) }, t)
+    (View { title, scroll, manage: false, edit_perms: false, hidden_tabs: 0, body: Body::Factions(fv) }, t)
 }
 
 #[cfg(test)]

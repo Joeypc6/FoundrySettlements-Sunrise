@@ -36,6 +36,7 @@ pub(crate) fn sample_overview() -> View {
         scroll: 0,
         manage: true,
         edit_perms: true,
+        hidden_tabs: 0,
         body: Body::Overview(Overview {
             name: "Ironhold".into(),
             colonists: 7,
@@ -77,6 +78,7 @@ pub(crate) fn sample_citizens(n: usize) -> View {
         scroll: 0,
         manage: true,
         edit_perms: true,
+        hidden_tabs: 0,
         body: Body::Citizens(
             (0..n)
                 .map(|i| CitizenRow {
@@ -97,6 +99,7 @@ pub(crate) fn sample_permissions(can: bool) -> View {
         scroll: 0,
         manage: can,
         edit_perms: can,
+        hidden_tabs: 0,
         body: Body::Permissions(Permissions {
             rank: 2,
             ranks: ["owner", "officer", "friend", "neutral", "hostile"].iter().map(|r| Txt::key(&format!("perm.rank.{r}"))).collect(),
@@ -116,6 +119,7 @@ pub(crate) fn sample_prison(manage: bool) -> View {
         scroll: 0,
         manage,
         edit_perms: false,
+        hidden_tabs: 0,
         body: Body::Prison(vec![
             PrisonerRow { name: "Grimbold Vane".into(), faction: "Ashen Raiders".into(), guilty: true, resistance: 62, resistance_max: 80, mood: -45, fed: 70, order: 1 },
             PrisonerRow { name: "Wanda Pike".into(), faction: "Ironhold".into(), guilty: false, resistance: 0, resistance_max: 70, mood: 10, fed: 100, order: 0 },
@@ -132,6 +136,7 @@ pub(crate) fn sample_arrest(n: usize) -> View {
         scroll: 0,
         manage: true,
         edit_perms: false,
+        hidden_tabs: 0,
         body: Body::Arrest((0..n).map(|i| GuestRow { name: format!("Visitor {i}"), caravan: i % 2 == 0 }).collect()),
     }
 }
@@ -297,7 +302,10 @@ fn every_button_id_maps_to_the_click_it_stands_for() {
     assert_eq!(r(&hall, Act::Tab, 0), Some(Click::Open(Screen::Camp)));
     assert_eq!(r(&hall, Act::Tab, 1), Some(Click::Open(Screen::Citizens)));
     assert_eq!(r(&hall, Act::Tab, 2), Some(Click::Open(Screen::Permissions(2))));
-    assert_eq!(r(&hall, Act::Tab, 3), None);
+    assert_eq!(r(&hall, Act::Tab, 3), Some(Click::Open(Screen::WorkOrders(0))));
+    assert_eq!(r(&hall, Act::Tab, 4), Some(Click::Open(Screen::Rooms)));
+    assert_eq!(r(&hall, Act::Tab, 5), Some(Click::Open(Screen::Stock)));
+    assert_eq!(r(&hall, Act::Tab, 6), None);
     assert_eq!(r(&hall, Act::Close, 0), Some(Click::Close));
     for link in Link::ALL {
         assert_eq!(r(&hall, Act::Link, link.row()), Some(Click::Open(link.screen())));
@@ -573,16 +581,16 @@ fn the_town_hall_tabs_open_their_pages() {
     let mut tabs = vec![];
     for h in &f.hits {
         if let Target::Send(id) = h.target {
-            if matches!(id.act, Act::Tab) || (id.act == Act::Link && h.rect[0] < layout::TOWN_BOOK[0]) {
-                tabs.push((id.act, id.row));
+            if matches!(id.act, Act::Tab) {
+                tabs.push(id.row);
             }
         }
     }
-    assert_eq!(tabs, vec![(Act::Tab, 0), (Act::Tab, 1), (Act::Tab, 2), (Act::Link, Link::WorkOrders.row()), (Act::Link, Link::Rooms.row()), (Act::Link, Link::Stock.row())]);
+    assert_eq!(tabs, [0, 1, 2, 3, 4, 5]);
     // The current tab shows its label ribbon without the pointer; a hovered one does too.
     let labels = |f: &compose::Frame| texts(f).into_iter().filter(|t| ["Overview", "Citizens", "Permissions", "Work orders", "Rooms", "Stock"].contains(&t.as_str())).collect::<Vec<_>>();
     assert_eq!(labels(&f), ["Overview"]);
-    let rooms = f.hits.iter().find(|h| matches!(h.target, Target::Send(i) if i.act == Act::Link && i.row == Link::Rooms.row()) && h.rect[0] < 92.0).unwrap().rect;
+    let rooms = f.hits.iter().find(|h| matches!(h.target, Target::Send(i) if i.act == Act::Tab && i.row == 4)).unwrap().rect;
     let hovered = run(&sample_overview(), 0, [rooms[0] + 5.0, rooms[1] + 5.0]);
     assert_eq!(labels(&hovered), ["Overview"], "only the current tab is long");
     assert!(hovered.cmds.iter().any(|c| matches!(c, Cmd::Tooltip(l) if l[0] == "Rooms")), "a hovered seal names its page");
