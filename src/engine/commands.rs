@@ -2673,12 +2673,15 @@ pub fn all() -> Vec<CommandRegistration> {
                 let Some(idx) = crate::core::captivity::find_record(camp, &name) else {
                     return fail(tr!("error.foundry_settlements.ransom_unknown", "No captive named %s.", name));
                 };
-                if camp.kidnapped[idx].reveal.is_none() {
+                if !crate::core::rumour::has_letter(&camp.kidnapped[idx]) {
                     return fail(tr!("error.foundry_settlements.captive_no_outpost", "No known camp for %s.", name));
                 }
-                found = Some(((camp.owner, camp.name.clone()), camp.kidnapped[idx].info.record_id));
+                let record_id = camp.kidnapped[idx].info.record_id;
+                crate::core::rumour::open_letter(camp, record_id);
+                found = Some(((camp.owner, camp.name.clone()), record_id));
                 Ok(1)
             })?;
+            with_state(|state| state.dirty = true);
             let (camp_key, record_id) = found.expect("set by with_camp");
             super::screens::open_in(host, player, camp_key, Screen::Letter(record_id))
                 .map_err(Box::new)?;

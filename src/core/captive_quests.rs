@@ -471,6 +471,7 @@ fn spawn_unknown_quest(camp: &mut Camp, w: &dyn World, salt: u64) -> Result<Line
                 built: false,
                 sleeper: false,
                 spied: false,
+                read: false,
             }),
             until: quest_until,
         });
@@ -504,6 +505,7 @@ fn spawn_unknown_quest(camp: &mut Camp, w: &dyn World, salt: u64) -> Result<Line
                 built: false,
                 sleeper: false,
                 spied: false,
+                read: false,
             }),
             until: quest_until,
         });
