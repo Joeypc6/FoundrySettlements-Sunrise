@@ -1,0 +1,9 @@
+{
+  "parent": "minecraft:block/orientable",
+  "textures": {
+    "top": "foundry_settlements:block/rf_converter_top",
+    "front": "foundry_settlements:block/rf_converter_front",
+    "side": "foundry_settlements:block/rf_converter_side",
+    "particle": "foundry_settlements:block/rf_converter_side"
+  }
+}
