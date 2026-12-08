@@ -2612,5 +2612,9 @@
   "guide.foundry_settlements.food.1": "Colonists need 2 to 3 meals a day. Eating uncooked non-fruit produce applies an Ate raw food mood penalty, while cooked meals and stews avoid it and restore much more hunger.",
   "guide.foundry_settlements.food.2": "Crops grow according to local temperature, light level, soil moisture and crop_growth_percent, and their mature harvests scale with crop_yield_percent. Too cold, too hot or low light halts growth.",
   "guide.foundry_settlements.food.3": "Four new survival crops join wheat, potatoes, carrots and beetroots: Rice (fast ~3-day growth for emergencies), Corn (slow ~9.5-day growth with high yield and long shelf life), Strawberry (edible raw with no mood penalty, spoils quickly) and Soybean (protein-rich crop for hearty stews).",
-  "guide.foundry_settlements.food.4": "Find survival crop seeds by breaking wild grass or buying them from Bulk traders, or craft seeds from produce. Farmers plant and harvest all crops in Farm zones, and Cooks prepare Rice Bowls, Roasted Corn and Soybean Stew."
+  "guide.foundry_settlements.food.4": "Find survival crop seeds by breaking wild grass or buying them from Bulk traders, or craft seeds from produce. Farmers plant and harvest all crops in Farm zones, and Cooks prepare Rice Bowls, Roasted Corn and Soybean Stew.",
+  "message.foundry_settlements.animal_bonded": "%s has bonded with you.",
+  "message.foundry_settlements.animal_nuzzled": "%s nuzzled you.",
+  "message.foundry_settlements.animal_bonded_died": "Your bonded animal %s has died.",
+  "message.foundry_settlements.animal_bonded_lost": "Your bonded animal %s is gone."
 }

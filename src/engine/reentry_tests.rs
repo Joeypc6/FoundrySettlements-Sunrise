@@ -1250,6 +1250,15 @@ fn child_scale_sync_never_reenters_state() {
     assert_eq!(cache.get(&0xC41D_0001), Some(&false));
 }
 
+/// ANIMALS H5+B1: training and bonding helpers touch no state lock while `with_state` is held.
+#[test]
+fn animal_train_and_bond_hooks_take_no_state() {
+    with_state(|_| {
+        super::animals::train::probe(0x5501);
+        super::animals::bond::probe(0x5502);
+    });
+}
+
 /// PWR1: chunk_load, chunk_unload, and multimeter right-click never re-enter `STATE`.
 #[test]
 fn power_hooks_never_reenter_state() {

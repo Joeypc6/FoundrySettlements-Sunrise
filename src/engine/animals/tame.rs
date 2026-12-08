@@ -142,7 +142,7 @@ fn is_food_key(host: &dyn Host, def: &AnimalDef, item: ItemKey) -> bool {
     false
 }
 
-fn is_food_id(host: &dyn Host, def: &AnimalDef, item_id: &str) -> bool {
+pub(super) fn is_food_id(host: &dyn Host, def: &AnimalDef, item_id: &str) -> bool {
     for entry in def.foods() {
         if let Some(tag_name) = entry.strip_prefix('#') {
             let item_key = Identifier::parse(item_id).ok().and_then(|id| host.item_key(&id));
@@ -176,6 +176,14 @@ fn spawn_particles(host: &mut dyn ServerHost, entity: EntityRef, key: Option<&Pa
     let Some(pos) = entity.position(&*host) else { return };
     let options = ParticleOptions::simple(key);
     let _ = level.send_particles(host, &options, None, [pos[0], pos[1] + 0.8, pos[2]], [0.35, 0.35, 0.35], 0.02, count);
+}
+
+pub(super) fn spawn_hearts(host: &mut dyn ServerHost, entity: EntityRef) {
+    spawn_particles(host, entity, HEART.get(), 7);
+}
+
+pub(super) fn spawn_smoke(host: &mut dyn ServerHost, entity: EntityRef) {
+    spawn_particles(host, entity, SMOKE.get(), 7);
 }
 
 fn consume_hand_one(host: &mut dyn ServerHost, player: PlayerRef, hand: Hand) -> bool {
@@ -217,6 +225,13 @@ fn tame_entity(
     let baby = host.living(animal).and_then(|l| l.baby(&*host)) == Some(true);
     let max_food = def.body_size() * if baby { 0.6 } else { 1.0 };
     core_tame::apply_tame(&mut data, owner, master, now, max_food);
+    if snapshot_settings().bonding && data.bonded.is_none() {
+        let who = actor_player.map(MasterRef::Player).or(master);
+        if let Some(who) = who {
+            let seed = now ^ u64::from(animal.id()) ^ 0x5441_4D45;
+            super::bond::roll_bond(host, animal, &mut data, who, crate::core::animals::bond::Cause::Tamed, seed);
+        }
+    }
     let _ = super::write(host, animal, &data);
     let _ = animal.add_tag(host, TAG_TAMED);
     super::table::set_tamed(host, animal, Some(owner));
@@ -518,6 +533,22 @@ pub fn attempt(w: &mut SunriseWorld<'_, '_>, c: ColonistId, animal: EntityRef, i
     if core_tame::roll_succeeds(p, roll) {
         let owner = Owner::Colony(colony_id);
         tame_entity(host, animal, &kind, &def, owner, None, None, now, true);
+        if snap.settings.bonding {
+            if let Some(mut updated) = super::read(host, animal) {
+                if updated.bonded.is_none()
+                    && super::bond::roll_bond(
+                        host,
+                        animal,
+                        &mut updated,
+                        MasterRef::Colonist(c.0),
+                        crate::core::animals::bond::Cause::Tamed,
+                        seed ^ 0x5441_4D45,
+                    )
+                {
+                    let _ = super::write(host, animal, &updated);
+                }
+            }
+        }
         Ok(true)
     } else {
         data.next_tame = now.saturating_add(core_tame::TAME_COOLDOWN);
@@ -643,12 +674,18 @@ pub fn release(host: &mut dyn ServerHost, animal: EntityRef) -> bool {
     if !flags.tamed && data.owner.is_none() && !vanilla_tamed {
         return false;
     }
+    let old_data = data.clone();
     let old_owner = data.owner;
     core_tame::apply_release(&mut data);
     let _ = super::write(host, animal, &data);
     let _ = animal.remove_tag(host, TAG_TAMED);
     super::table::set_tamed(host, animal, None);
     let kind = animal.kind(&*host).and_then(|k| k.id(&*host)).map(|n| n.as_str().to_owned()).unwrap_or_default();
+    if old_data.bonded.is_some() {
+        let label = animal_label(&*host, animal, &kind);
+        let now = game_time(&*host);
+        super::bond::on_released(host, &old_data, label, now);
+    }
     if let Some(mob) = host.mob(animal) {
         let _ = mob.clear_restriction(host);
         let sitting = mob.is_in_sitting_pose(&*host) == Some(true);

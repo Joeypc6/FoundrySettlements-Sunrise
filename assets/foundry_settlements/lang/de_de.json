@@ -2612,5 +2612,9 @@
   "guide.foundry_settlements.food.1": "Kolonisten brauchen 2 bis 3 Mahlzeiten pro Tag. Rohes Gemüse sorgt für einen Stimmungsabzug wegen roher Nahrung, während gekochte Mahlzeiten und Eintöpfe diesen vermeiden und deutlich mehr Hunger stillen.",
   "guide.foundry_settlements.food.2": "Feldfrüchte wachsen abhängig von Temperatur, Lichtstärke, Bodenfeuchte und crop_growth_percent; ihre Ernten skalieren mit crop_yield_percent. Zu kalt, zu heiß oder zu wenig Licht stoppt das Wachstum.",
   "guide.foundry_settlements.food.3": "Vier neue Feldfrüchte ergänzen Weizen, Kartoffeln, Karotten und Rote Bete: Reis (schnelles ~3-Tage-Wachstum für Notfälle), Mais (langsames ~9,5-Tage-Wachstum mit hohem Ertrag und langer Haltbarkeit), Erdbeere (roh ohne Abzug essbar, verdirbt schnell) und Sojabohne (proteinreich für herzhafte Eintöpfe).",
-  "guide.foundry_settlements.food.4": "Samen der neuen Feldfrüchte findest du in wildem Gras oder bei Großhändlern, oder stellst sie aus der Ernte her. Bauern pflanzen und ernten alle Sorten in Farmzonen, und Köche bereiten Reisschalen, gerösteten Mais und Sojabohneneintopf zu."
+  "guide.foundry_settlements.food.4": "Samen der neuen Feldfrüchte findest du in wildem Gras oder bei Großhändlern, oder stellst sie aus der Ernte her. Bauern pflanzen und ernten alle Sorten in Farmzonen, und Köche bereiten Reisschalen, gerösteten Mais und Sojabohneneintopf zu.",
+  "message.foundry_settlements.animal_bonded": "%s hat eine Bindung zu dir aufgebaut.",
+  "message.foundry_settlements.animal_nuzzled": "%s hat sich an dich geschmiegt.",
+  "message.foundry_settlements.animal_bonded_died": "Dein vertrautes Tier %s ist gestorben.",
+  "message.foundry_settlements.animal_bonded_lost": "Dein vertrautes Tier %s ist fort."
 }
