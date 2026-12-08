@@ -3256,6 +3256,10 @@ impl Camp {
             w.walk_to(id, stage.at, if urgent { RUN } else { SPEED } * pace * load);
             return;
         }
+        // Being there is progress: one pushed or woken off its spot later is walked back, not failed.
+        task.since = now;
+        task.best = f64::INFINITY;
+        task.repathed = false;
         if matches!(stage.action, Action::Hold | Action::Watch) && matches!(task.kind, TaskKind::Order | TaskKind::Flee | TaskKind::Post | TaskKind::Draft) {
             w.stop(id);
             return;
@@ -3296,9 +3300,6 @@ impl Camp {
                 }),
             };
             let task = self.colonists[i].task.as_mut().expect("task checked above");
-            // At work is not stuck: one that strays is walked back, not failed on a timer from the way here.
-            task.since = now;
-            task.best = f64::INFINITY;
             if task.worked < dwell * 100 {
                 task.worked += (speed * 100.0) as u32;
                 return;

@@ -18,8 +18,6 @@ const MAX_VISITED: usize = 2000;
 /// Ticks between two searches for the same goal, and after one that found nothing.
 const REPLAN_TICKS: u64 = 20;
 const RETRY_TICKS: u64 = 40;
-/// Ticks before a path the navigation dropped is handed over again.
-const RESUPPLY_TICKS: u64 = 5;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Kind {
@@ -290,10 +288,8 @@ pub fn find(read: &dyn Fn(Pos) -> Cell, at: Vec3, goal: Pos) -> Option<Path> {
 /// What the game should do with the colonist this tick.
 #[derive(Clone, PartialEq, Debug)]
 pub enum Order {
-    /// Hand these cells to the navigation.
+    /// Hand these cells to the navigation, every tick: a block change or the brain may swap its path.
     Follow(Vec<Pos>),
-    /// The navigation has the path already.
-    Keep,
     /// Move by this velocity (ladders, which the navigation cannot climb).
     Climb(Vec3),
     /// No path of its own: leave it to the game's walking.
@@ -314,7 +310,6 @@ pub struct Walker {
     best_left: usize,
     progressed: u64,
     planned: Option<u64>,
-    supplied: Option<u64>,
     opened: Vec<Pos>,
 }
 
@@ -337,14 +332,12 @@ impl Walker {
 
     /// Stops following; answers the doors it held open and the colonist at `at` is not standing in.
     pub fn release(&mut self, at: Vec3) -> Vec<Pos> {
-        self.supplied = None;
         let inside = |p: &Pos| p[0] == at[0].floor() as i32 && p[2] == at[2].floor() as i32;
         std::mem::take(&mut self.opened).into_iter().filter(|p| !inside(p)).collect()
     }
 
     fn plan(&mut self, read: &dyn Fn(Pos) -> Cell, at: Vec3, now: u64) {
         self.planned = Some(now);
-        self.supplied = None;
         self.nodes.clear();
         self.feet.clear();
         self.hung.clear();
@@ -368,8 +361,8 @@ impl Walker {
         dx.abs() < 0.45 && dz.abs() < 0.45 && dy.abs() < tall
     }
 
-    /// One tick toward `goal`; `idle` when the navigation follows no path.
-    pub fn drive(&mut self, read: &dyn Fn(Pos) -> Cell, at: Vec3, goal: Pos, now: u64, idle: bool) -> (Order, Vec<(Pos, bool)>) {
+    /// One tick toward `goal`.
+    pub fn drive(&mut self, read: &dyn Fn(Pos) -> Cell, at: Vec3, goal: Pos, now: u64) -> (Order, Vec<(Pos, bool)>) {
         let moved = self.goal.map(|old| (0..3).map(|i| (goal[i] - old[i]).abs()).sum::<i32>());
         let since = self.planned.map(|t| now.saturating_sub(t));
         if moved.is_none_or(|m| m > 2) {
@@ -415,20 +408,15 @@ impl Walker {
         let before = i.saturating_sub(1);
         let climbing = self.hung[i] || self.hung[before];
         if climbing && !self.reached(i, at) {
-            self.supplied = None;
             let p = self.nodes[i];
             let toward = |want: f64, have: f64| (want - have).clamp(-0.15, 0.15);
             let dy = self.feet[i] - at[1];
             let vy = if dy > 0.1 { 0.2 } else if dy < -0.1 { -0.15 } else { dy };
             return (Order::Climb([toward(f64::from(p[0]) + 0.5, at[0]), vy, toward(f64::from(p[2]) + 0.5, at[2])]), doors);
         }
-        if self.supplied.is_none_or(|t| idle && now.saturating_sub(t) >= RESUPPLY_TICKS) {
-            self.supplied = Some(now);
-            // The stretch up to the next ladder.
-            let end = (i..=last).take_while(|&k| k == i || !self.hung[k]).last().unwrap_or(i);
-            return (Order::Follow(self.nodes[i..=end].to_vec()), doors);
-        }
-        (Order::Keep, doors)
+        // The stretch up to the next ladder.
+        let end = (i..=last).take_while(|&k| k == i || !self.hung[k]).last().unwrap_or(i);
+        (Order::Follow(self.nodes[i..=end].to_vec()), doors)
     }
 
     /// Opens the shut doors just ahead and shuts the ones left behind.

@@ -1504,6 +1504,19 @@ fn direct_move_order_holds_until_cleared() {
 }
 
 #[test]
+fn one_pushed_off_a_held_spot_walks_back_instead_of_failing() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    let c = camp.colonists[0].id;
+    camp.command(c, Some(DirectOrder::MoveTo([5, 64, 5])));
+    assert!(run(&mut camp, &mut m, 200, |_, m| dist2(m.pos[&c], [5, 64, 5]) < 1.0));
+    run(&mut camp, &mut m, crate::core::camp::STUCK_TICKS + 40, |_, _| false);
+    m.pos.insert(c, [8.5, 64.0, 5.5]);
+    assert!(run(&mut camp, &mut m, 100, |_, m| dist2(m.pos[&c], [5, 64, 5]) <= 2.0), "{:?}", m.pos[&c]);
+    assert!(camp.rt.fails.is_empty(), "{:?}", camp.rt.fails);
+}
+
+#[test]
 fn camp_list_keeps_full_size_uuids() {
     let mut m = Mock::default();
     let mut camp = camp_with(2, &mut m);
