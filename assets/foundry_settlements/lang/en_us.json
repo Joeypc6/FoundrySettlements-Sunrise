@@ -2540,5 +2540,6 @@
   "error.foundry_settlements.hitscan_no_ray": "Could not read your aim ray.",
   "error.foundry_settlements.hitscan_no_colonist": "No colonist named %s found.",
   "error.foundry_settlements.hitscan_unloaded": "%s is not currently loaded.",
-  "message.foundry_settlements.hitscan_preview": "Aim ray on %s resolves to %s."
+  "message.foundry_settlements.hitscan_preview": "Aim ray on %s resolves to %s.",
+  "thought.foundry_settlements.in_darkness": "In darkness"
 }

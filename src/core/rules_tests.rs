@@ -10,7 +10,7 @@ fn defaults_match_the_table() {
         (8, 4, 20, 3, 0)
     );
     assert_eq!((r.abandon_clear_officers, r.research_speed, r.debug_away_speed, r.op_bypass_level, r.creative_research_completion), (false, 100, 1, 2, false));
-    assert_eq!(r.list().len(), 186);
+    assert_eq!(r.list().len(), 187);
     assert!(!r.revival_serum_craftable);
     assert!(r.revival_side_effects);
     assert!(!r.raid_doctors_shelter);
@@ -41,6 +41,8 @@ fn defaults_match_the_table() {
     assert_eq!((r.fire_burns, r.player_burns, r.burn_severity_percent), (true, true, 100));
     // FOOD1 / FOOD2
     assert_eq!((r.food_rebalance, r.food_rebalance_affects_player, r.crop_yield_percent, r.crop_growth_percent), (true, true, 100, 100));
+    // LIGHT1
+    assert!(r.lights_dynamic);
     // TS4: held spoilage is on by default, the cap of placed parts is 256.
     assert_eq!((r.held_spoilage, r.max_placed_parts), (true, 256));
     assert!(r.list().iter().all(|(_, v, d)| v == d));
