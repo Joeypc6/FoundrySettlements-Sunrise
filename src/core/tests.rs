@@ -3617,6 +3617,7 @@ mod ransom_tests;
 mod rumour_tests;
 mod turned_tests;
 // KIDNAP (end)
+mod revival_tests;
 
 #[test]
 fn by_name_matches_underscore_for_spaced_captive_name() {

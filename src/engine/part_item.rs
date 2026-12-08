@@ -154,7 +154,9 @@ impl TooltipAppender for PartTooltip {
 /// appender above is not asked for a fresh part.
 pub fn bionic_tooltip(host: &dyn ClientHost, event: &mut ItemTooltipEvent<'_>) {
     let Some(item) = event.stack.item().id(host) else { return };
-    for (i, line) in part_items::bionic_lines(item).iter().enumerate() {
+    let mut lines = part_items::bionic_lines(item);
+    lines.extend(crate::core::revival::tooltip_lines(item));
+    for (i, line) in lines.iter().enumerate() {
         let mut style = TextStyle::default();
         style.color = Some(GREY.to_owned());
         let at = (i + 1).min(event.lines.len());

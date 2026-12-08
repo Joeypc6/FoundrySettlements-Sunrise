@@ -572,6 +572,10 @@ impl Hooks for Mod {
             HostSide::Server(host) => {
                 let flow = engine::townhall::right_click(host, event);
                 if matches!(flow, Flow::Continue) {
+                    let serum = engine::graves::use_serum_on_corpse(host, event);
+                    if !matches!(serum, Flow::Continue) {
+                        return serum;
+                    }
                     // FIRE-F2
                     engine::fire::right_click(host, event);
                     engine::graves::read_epitaph(host, event.click.player, event.click.pos);
