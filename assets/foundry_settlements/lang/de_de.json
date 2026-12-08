@@ -1435,6 +1435,8 @@
   "order.stage.non_solid": "Angebaute Blöcke",
   "order.stage.decor": "Dekoration",
   "order.stage.remove": "Entfernen",
+  "job.foundry_settlements.order_paused": "Angehalten: %s bei %s ist im Weg",
+  "message.foundry_settlements.order_paused": "Auftrag #%s ist angehalten: %s bei %s ist im Weg und wird nie abgegraben.",
   "order.kind.build": "Bauen",
   "order.kind.upgrade": "Verbessern",
   "order.kind.repair": "Reparieren",

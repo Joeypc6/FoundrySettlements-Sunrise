@@ -458,6 +458,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
             })
             .collect();
         let mut abandon_notices: Vec<crate::core::Line> = Vec::new();
+        let mut camp_notices: Vec<(u128, crate::core::Line)> = Vec::new();
         for mut camp in camps {
             camp.rt.sisters = exports.iter().filter(|(o, s)| *o == camp.owner && s.name != camp.name).map(|(_, s)| s.clone()).collect();
             let mut entities = HashMap::new();
@@ -532,6 +533,9 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
             // W1-abandoned
             camp.rt.managers_in_range = Some(crate::core::abandon::manager_in_range(&camp, &online_managers));
             camp.tick(&mut w);
+            for note in std::mem::take(&mut camp.rt.notices) {
+                camp_notices.extend(online_managers.iter().filter(|(player, _)| camp.is_manager(*player)).map(|(player, _)| (*player, note.clone())));
+            }
             if let Some(note) = camp.rt.abandon_notice.take() {
                 abandon_notices.push(note);
             }
@@ -554,6 +558,11 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
             out.push(camp);
         }
         state.camps = out;
+        for p in host.players().server_players() {
+            for (_, note) in camp_notices.iter().filter(|(player, _)| *player == p.uuid()) {
+                let _ = p.tell(host, lang::text(note));
+            }
+        }
         if !abandon_notices.is_empty() {
             state.dirty = true;
             townhall::refresh(&state.camps);

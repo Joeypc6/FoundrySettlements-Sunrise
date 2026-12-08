@@ -205,7 +205,7 @@ fn building(camp: &mut Camp, w: &mut Ground, blocks: &[(Pos, &str)]) {
     }
     camp.orders.push(BuildOrder {
         id: 1,
-        blueprint: Blueprint { name: "test".into(), parts, style: None, graves: Vec::new() },
+        blueprint: Blueprint { name: "test".into(), parts, style: None, graves: Vec::new(), volume: None },
         origin: HOME,
         rot: 0,
         staging: None,
