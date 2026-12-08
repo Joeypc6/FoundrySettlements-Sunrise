@@ -321,7 +321,7 @@ pub(crate) fn covers(worn: &[WornGarment], part: garments::Coverage) -> bool {
 
 /// Server: the garments worn as the wire carries them, inner layer first (so each draws over the
 /// ones under it): skin, middle, outer, headgear, then by kind.
-fn worn_garments(list: &[Garment]) -> Vec<WornGarment> {
+pub(super) fn worn_garments(list: &[Garment]) -> Vec<WornGarment> {
     let index = |k: GarmentKind| GarmentKind::ALL.iter().position(|x| *x == k).unwrap_or(0);
     let mut sorted: Vec<&Garment> = list.iter().collect();
     sorted.sort_by_key(|g| (g.layer, index(g.kind)));
@@ -338,7 +338,7 @@ fn worn_garments(list: &[Garment]) -> Vec<WornGarment> {
 
 /// Server: whether the citizen model's own clothes (the job outfit of a colonist saved before AP0)
 /// are worn. Real garments in the middle layer replace them, so a shirt never shows over the outfit.
-fn job_outfit(a: &Apparel) -> bool {
+pub(super) fn job_outfit(a: &Apparel) -> bool {
     a.wears(crate::core::apparel::Layer::Middle) && !a.worn().iter().any(|g| g.layer == garments::Layer::Middle)
 }
 
@@ -1006,7 +1006,7 @@ pub(super) fn draw_armour(draw: &mut dyn BlockEntityDrawContext, citizen: &Model
 }
 
 /// Server: what the body shows (`Look.limbs`); empty for an unhurt one, so a healthy colony sends nothing extra.
-fn limbs_of(body: &crate::core::body::Body) -> Vec<u8> {
+pub(super) fn limbs_of(body: &crate::core::body::Body) -> Vec<u8> {
     let sig = body_look::limb_states(body);
     if sig.is_natural() { Vec::new() } else { body_look::encode(&sig) }
 }
@@ -1332,6 +1332,8 @@ fn looks(host: &dyn ServerHost, level: LevelRef) -> Looks {
                 });
             }
             // KIDNAP K7b (end)
+            // KIDNAP K10: render turned raiders with their saved colonist look and body_look.
+            super::turned::looks(host, level, camp, &mut all);
         }
         Looks { all }
     })

@@ -48,6 +48,7 @@ fn make_prisoner(c: &mut Colonist) {
         guilty_until: 0,
         was_colonist: false,
         factionless: false,
+        was_turned_captive: false,
     });
 }
 

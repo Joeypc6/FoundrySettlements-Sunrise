@@ -73,6 +73,9 @@ pub struct Down {
     #[serde(default)]
     pub faction: Option<u8>,
     pub since: u64,
+    /// KIDNAP K10: captive record id when this downed raider is a turned colonist.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turned_record: Option<u32>,
 }
 
 /// Supplies a fleeing raider carries.
@@ -193,8 +196,15 @@ pub fn spill_all_loot(camp: &mut Camp, w: &mut dyn World) {
 
 /// A raider died; false when it is none of this camp's (so a second notice changes nothing).
 pub fn died(camp: &mut Camp, uuid: u128, kind: &str, at: Option<Vec3>, now: u64) -> bool {
-    let down = camp.raid_ai.fates.downed.iter().find(|d| d.uuid == uuid).map(|d| d.faction);
-    let faction = down.unwrap_or_else(|| camp.raids.active.as_ref().and_then(|r| r.faction));
+    let down = camp.raid_ai.fates.downed.iter().find(|d| d.uuid == uuid).map(|d| (d.faction, d.turned_record));
+    let roster_turned = camp
+        .raids
+        .active
+        .as_ref()
+        .and_then(|r| r.points.iter().flat_map(|p| &p.members).find(|m| m.uuid == uuid))
+        .and_then(|m| m.turned_record);
+    let turned_record = roster_turned.or_else(|| down.and_then(|(_, t)| t));
+    let faction = down.map(|(f, _)| f).unwrap_or_else(|| camp.raids.active.as_ref().and_then(|r| r.faction));
     let torch = camp.raid_ai.fire.is_torch_carrier(uuid);
     if !raid_run::died(camp, uuid) && down.is_none() {
         return false;
@@ -211,7 +221,14 @@ pub fn died(camp: &mut Camp, uuid: u128, kind: &str, at: Option<Vec3>, now: u64)
         }
         camp.defer_filth(pos, super::filth::Kind::Blood, DEATH_BLOOD);
     }
-    if let (Some(name), Some(at)) = (body_name(kind), at) {
+    if let Some(rec_id) = turned_record {
+        let info = camp.kidnapped.iter().find(|r| r.info.record_id == rec_id).map(|r| (r.info.name.clone(), r.info.faction));
+        if let (Some((name, rf)), Some(at)) = (info, at) {
+            camp.raider_died(&name, Some(rf), at, now);
+            cap_bodies(camp);
+        }
+        super::turned::on_killed(camp, rec_id, now);
+    } else if let (Some(name), Some(at)) = (body_name(kind), at) {
         camp.raider_died(name, faction, at, now);
         cap_bodies(camp);
     }
@@ -278,7 +295,13 @@ fn go_down(camp: &mut Camp, w: &mut dyn World, now: u64) {
             Fate::Dies => w.raider_kill(uuid),
             Fate::Downed => {
                 let faction = camp.raids.active.as_ref().and_then(|r| r.faction);
-                camp.raid_ai.fates.downed.push(Down { uuid, kind, faction, since: now });
+                let turned_record = camp
+                    .raids
+                    .active
+                    .as_ref()
+                    .and_then(|r| r.points.iter().flat_map(|p| &p.members).find(|m| m.uuid == uuid))
+                    .and_then(|m| m.turned_record);
+                camp.raid_ai.fates.downed.push(Down { uuid, kind, faction, since: now, turned_record });
                 let dropped: Vec<u128> = camp.raid_ai.fates.carrying.iter().filter(|c| c.0 == uuid).map(|c| c.1).collect();
                 if !dropped.is_empty() {
                     camp.raid_ai.fates.carrying.retain(|c| c.0 != uuid);
@@ -349,9 +372,19 @@ fn got_away() -> Line {
 fn leave(camp: &mut Camp, w: &mut dyn World, uuid: u128) {
     let ally = camp.raid_ai.fates.carrying.iter().find(|c| c.0 == uuid).map(|c| c.1);
     for gone in ally.into_iter().chain([uuid]) {
+        let turned_rec = camp
+            .raids
+            .active
+            .as_ref()
+            .and_then(|r| r.points.iter().flat_map(|p| &p.members).find(|m| m.uuid == gone))
+            .and_then(|m| m.turned_record)
+            .or_else(|| camp.raid_ai.fates.downed.iter().find(|d| d.uuid == gone).and_then(|d| d.turned_record));
         w.raider_remove(gone);
         raid_run::drop_member(camp, gone);
         camp.raid_ai.fates.forget(gone);
+        if let Some(rec_id) = turned_rec {
+            super::turned::on_raid_ended(camp, rec_id);
+        }
     }
     let before = camp.raid_ai.fates.loot.len();
     camp.raid_ai.fates.loot.retain(|l| l.carrier != uuid);

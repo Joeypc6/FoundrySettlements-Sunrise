@@ -62,6 +62,7 @@ pub mod stack_quality;
 pub mod state;
 pub mod theme;
 pub mod townhall;
+pub mod turned;
 // VILLAGES-V1 / V2
 pub mod village_convert;
 pub mod village_extras;

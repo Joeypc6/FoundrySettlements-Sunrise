@@ -522,6 +522,9 @@ pub struct Member {
     pub kind: String,
     #[serde(default)]
     pub elite: bool,
+    /// KIDNAP K10: captive record id when this member is a turned colonist.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turned_record: Option<u32>,
 }
 
 /// One spawn point of a raid.

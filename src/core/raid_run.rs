@@ -174,6 +174,8 @@ pub fn launch(camp: &mut Camp, w: &mut dyn World, raid: &mut Active) -> bool {
     let heart = colony_heart(camp);
     let mut room = camp.rt.raid_settings.max_raiders.max(0) as usize + 1;
     let mut any_land = false;
+    let raid_faction = raid.faction.unwrap_or_else(|| super::kidnap::faction_for_culture(raid.culture));
+    let mut turned_pending = super::turned::pick_for_raid(camp, raid_faction);
     let sites = raids::buildings(camp);
     let mut failed_ships = Vec::new();
     for (idx, (point, list)) in raid.points.iter_mut().zip(units).enumerate() {
@@ -202,16 +204,35 @@ pub fn launch(camp: &mut Camp, w: &mut dyn World, raid: &mut Active) -> bool {
         }
         any_land = true;
         let (fires, restore) = light_fires(w, point.spawn, point.horde.total(), &mut rng);
-        for unit in list {
+        let replace_idx = turned_pending
+            .and_then(|_| list.iter().rposition(|u| u.rider.is_none() && !u.elite).or_else(|| list.iter().position(|u| u.rider.is_none())));
+        for (ui, unit) in list.into_iter().enumerate() {
             let size = 1 + usize::from(unit.rider.is_some());
             if size > room {
                 continue;
             }
             let at = centred(muster(w, point.spawn, &fires, &mut rng));
+            if Some(ui) == replace_idx {
+                if let Some(rec_id) = turned_pending {
+                    if let Some(tspawn) = super::turned::build_spawn(camp, rec_id, raid.culture, at, raid.level, raid.diff_mod, raid.tier) {
+                        if let Some(uuid) = w.turned_spawn(&tspawn) {
+                            point.members.push(Member {
+                                uuid,
+                                kind: super::turned::ENTITY.to_owned(),
+                                elite: false,
+                                turned_record: Some(rec_id),
+                            });
+                            room -= 1;
+                            turned_pending = None;
+                            continue;
+                        }
+                    }
+                }
+            }
             let spawn = Spawn { kind: unit.kind, at, level: raid.level, diff_mod: raid.diff_mod, tier: raid.tier, elite: unit.elite, rider: unit.rider };
             let kinds = std::iter::once((unit.kind, unit.elite)).chain(unit.rider.map(|r| (r, false)));
             for (uuid, (kind, elite)) in w.raider_spawn(&spawn).into_iter().zip(kinds) {
-                point.members.push(Member { uuid, kind: kind.to_owned(), elite });
+                point.members.push(Member { uuid, kind: kind.to_owned(), elite, turned_record: None });
                 room -= 1;
             }
         }
@@ -262,11 +283,15 @@ pub fn end(camp: &mut Camp, w: &mut dyn World, why: Ending) {
     let Some(raid) = camp.raids.active.as_mut() else { return };
     let mut blocks = Vec::new();
     let mut ship_blocks = Vec::new();
+    let mut ended_turned = Vec::new();
     for point in &mut raid.points {
         for member in point.members.drain(..) {
             // The downed lie on until captured or dead.
             if why == Ending::Peaceful || !camp.raid_ai.fates.is_down(member.uuid) {
                 w.raider_remove(member.uuid);
+                if let Some(rec_id) = member.turned_record {
+                    ended_turned.push(rec_id);
+                }
             }
         }
         point.campfires.clear();
@@ -315,6 +340,9 @@ pub fn end(camp: &mut Camp, w: &mut dyn World, why: Ending) {
         }
     }
     restore(camp, w);
+    for rec_id in ended_turned {
+        super::turned::on_raid_ended(camp, rec_id);
+    }
 }
 
 /// A loaded standing cell for a raider that was unloaded: its spawn point, else on the way to the colony.
@@ -335,9 +363,17 @@ fn respawn(camp: &Camp, w: &mut dyn World, raid: &mut Active) {
             if camp.raid_ai.fates.is_down(member.uuid) || w.raider_pos(member.uuid).is_some() {
                 continue;
             }
-            let Some(kind) = raiders::unit_id(&member.kind) else { continue };
             let Some(cell) = at.or_else(|| way_back(w, point.spawn, heart)) else { break };
             at = Some(cell);
+            if let Some(rec_id) = member.turned_record {
+                if let Some(tspawn) = super::turned::build_spawn(camp, rec_id, raid.culture, centred(cell), level, diff_mod, tier) {
+                    if let Some(uuid) = w.turned_spawn(&tspawn) {
+                        member.uuid = uuid;
+                    }
+                }
+                continue;
+            }
+            let Some(kind) = raiders::unit_id(&member.kind) else { continue };
             let spawn = Spawn { kind, at: centred(cell), level, diff_mod, tier, elite: member.elite, rider: None };
             if let Some(&uuid) = w.raider_spawn(&spawn).first() {
                 member.uuid = uuid;
@@ -412,6 +448,7 @@ pub fn tick(camp: &mut Camp, w: &mut dyn World) {
     }
     w.raid_bar(&bar(camp, &raid));
     camp.raids.active = Some(raid);
+    super::turned::check_sight(camp, w, now);
 }
 
 /// A nightfall, before the schedule: the running raid counts its nights and defeated ships depart.

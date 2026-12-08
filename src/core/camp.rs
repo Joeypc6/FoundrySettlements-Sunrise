@@ -943,6 +943,8 @@ pub struct Camp {
     pub rumour_carriers: Vec<super::rumour::RumourCarrier>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub quests: Vec<super::captive_quests::CaptiveQuest>,
+    #[serde(default, skip_serializing_if = "super::captive_quests::QuestState::is_empty")]
+    pub quest_state: super::captive_quests::QuestState,
     // KIDNAP (end)
     /// FIRE-F1: the fires burning on this camp's ground.
     #[serde(default, skip_serializing_if = "super::fire::FireBook::is_empty")]
@@ -1114,6 +1116,7 @@ impl Camp {
             outpost_sites: Vec::new(),
             rumour_carriers: Vec::new(),
             quests: Vec::new(),
+            quest_state: Default::default(),
             // KIDNAP (end)
             fires: Default::default(),
             // REPAIR-RP1

@@ -233,7 +233,7 @@ impl Hooks for Mod {
 
     /// RAIDS R4: raider drops, damage rules and no conversion.
     fn living_drops(&self, host: &mut dyn ServerHost, event: &mut LivingDropsEvent<'_>) -> Flow {
-        if crate::core::raids::raider(event.kind).is_some() {
+        if crate::core::raids::raider(event.kind).is_some() || event.kind == crate::core::turned::ENTITY {
             if engine::raiders::probe_drops(host, event) {
                 return Flow::Continue;
             }
@@ -280,7 +280,7 @@ impl Hooks for Mod {
         if engine::villages::siege_blocked() { Flow::Cancel } else { Flow::Continue }
     }
     fn living_incoming_damage(&self, level: &mut dyn HitHost, event: &mut LivingIncomingDamageEvent<'_>) -> Flow {
-        if crate::core::raids::raider(event.kind).is_some() {
+        if crate::core::raids::raider(event.kind).is_some() || event.kind == crate::core::turned::ENTITY {
             return engine::raid_damage::incoming(level, event);
         }
         if matches!(engine::animals::incoming_damage(level, event), Flow::Cancel) {

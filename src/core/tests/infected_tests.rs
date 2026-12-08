@@ -148,6 +148,7 @@ fn difficulty_and_prisoner_rules() {
         guilty_until: 0,
         was_colonist: false,
         factionless: false,
+        was_turned_captive: false,
     });
     pcamp.attacked(pid, "minecraft:zombie", None, 4.0, 100);
     assert!(!infected::roll(&mut pcamp.colonists[0], 3, 100));

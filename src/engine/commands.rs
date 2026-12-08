@@ -2789,6 +2789,27 @@ pub fn all() -> Vec<CommandRegistration> {
             with_state(|state| state.dirty = true);
             answer
         }),
+        Command::new("foundry quest accept <name:word>").executes(|host, source, cmd| {
+            let uuid = player_of(source)?.uuid();
+            let name = word(cmd, "name").unwrap_or_default().to_owned();
+            let answer = with_camp(host, source, |host, camp| match crate::core::captive_quests::queue_accept(camp, &name, uuid) {
+                Ok(line) => {
+                    say(host, text(&line));
+                    Ok(1)
+                }
+                Err(line) => fail(text(&line)),
+            });
+            with_state(|state| state.dirty = true);
+            answer
+        }),
+        Command::op("foundry captive stranger", 2).executes(|host, source, _| {
+            let now = overworld_time(host);
+            let answer = with_view(host, source, move |camp, w| match crate::core::captive_quests::force_stranger(camp, w, now) {
+                Ok(line) | Err(line) => vec![text(&line)],
+            });
+            with_state(|state| state.dirty = true);
+            answer
+        }),
         // KIDNAP (end)
     ]
 }
