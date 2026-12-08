@@ -60,6 +60,15 @@ pub(crate) fn snapshot_settings() -> Settings {
         .unwrap_or_default()
 }
 
+pub(super) fn colonist_skill(uuid: u128) -> u32 {
+    SNAPSHOT
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .and_then(|s| s.colonists.get(&uuid).map(|(_, skill)| *skill))
+        .unwrap_or(2)
+}
+
 pub(super) fn next_roll(seed: u64) -> u32 {
     let n = RNG_SEQ.fetch_add(1, Ordering::Relaxed);
     let mut x = seed ^ n.wrapping_mul(0x9E37_79B9_7F4A_7C15);
