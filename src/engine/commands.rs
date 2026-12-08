@@ -2472,6 +2472,17 @@ pub fn all() -> Vec<CommandRegistration> {
                 Ok(1)
             })
         }),
+        Command::op("foundry caravan", 2).executes(|host, source, _| {
+            with_camp(host, source, |host, camp| {
+                if camp.trade.caravan.is_some() {
+                    return fail(tr!("message.foundry_settlements.caravan_here", "A caravan is already here."));
+                }
+                let kind = crate::core::traders::Kind::Bulk;
+                camp.rt.trade.force_caravan = Some(kind);
+                say(host, tr!("message.foundry_settlements.caravan_coming", "A %s caravan is on its way to %s.", kind.key(), camp.name));
+                Ok(1)
+            })
+        }),
         Command::op("foundry caravan <kind:word>", 2).executes(|host, source, cmd| {
             let Some(kind) = word(cmd, "kind").and_then(crate::core::traders::Kind::parse) else {
                 return fail(tr!("message.foundry_settlements.caravan_kinds", "Caravans: bulk, combat, exotic, slaver."));
@@ -2730,7 +2741,7 @@ pub fn all() -> Vec<CommandRegistration> {
             let mut found: Option<((u128, String), u32)> = None;
             with_camp(host, source, |_, camp| {
                 if !camp.can(uuid, Action::AccessHuts) {
-                    return fail(tr!("message.foundry_settlements.no_manage_huts", "Your rank may not manage huts."));
+                    return fail(tr!("message.foundry_settlements.no_access_huts", "Your rank may not access huts."));
                 }
                 let Some(idx) = crate::core::captivity::find_record(camp, &name) else {
                     return fail(tr!("error.foundry_settlements.ransom_unknown", "No captive named %s.", name));
@@ -2938,5 +2949,139 @@ mod debug_colony_tests {
         assert!(state.dirty);
         let leg = state.camps[0].colonists[0].body.find(Kind::Leg, Side::Left).unwrap();
         assert_eq!(state.camps[0].colonists[0].body.parts[leg].state, PartState::Missing);
+    }
+}
+
+#[cfg(test)]
+mod kidnap_k11_command_tests {
+    /// Parses every `Command::new("...")` and `Command::op("...", level)` in shipped `commands.rs`
+    /// (skipping `#[cfg(test)]` items and `//` comment lines), returning `(usage, op_level)`.
+    fn registered_commands() -> Vec<(String, Option<u32>)> {
+        let mut shipped = include_str!("commands.rs").to_owned();
+        while let Some(at) = shipped.find("#[cfg(test)]") {
+            let after = at + "#[cfg(test)]".len();
+            let end = match shipped[after..].find(['{', ';']).map(|i| after + i) {
+                None => shipped.len(),
+                Some(i) if shipped.as_bytes()[i] == b';' => i + 1,
+                Some(i) => {
+                    let mut depth = 0usize;
+                    let mut end = shipped.len();
+                    for (j, b) in shipped.bytes().enumerate().skip(i) {
+                        match b {
+                            b'{' => depth += 1,
+                            b'}' => {
+                                depth -= 1;
+                                if depth == 0 {
+                                    end = j + 1;
+                                    break;
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                    end
+                }
+            };
+            shipped.replace_range(at..end, "");
+        }
+        let mut out = Vec::new();
+        for line in shipped.lines() {
+            let trimmed = line.trim_start();
+            if trimmed.starts_with("//") {
+                continue;
+            }
+            for (needle, is_op) in [("Command::new(\"", false), ("Command::op(\"", true)] {
+                let mut rest = trimmed;
+                while let Some(at) = rest.find(needle) {
+                    let after = &rest[at + needle.len()..];
+                    let Some(end) = after.find('"') else { break };
+                    let usage = after[..end].to_owned();
+                    let op = if is_op {
+                        let tail = after[end + 1..].trim_start().strip_prefix(',').unwrap_or("").trim_start();
+                        let digits: String = tail.chars().take_while(|c| c.is_ascii_digit()).collect();
+                        Some(digits.parse::<u32>().unwrap_or(0))
+                    } else {
+                        None
+                    };
+                    out.push((usage, op));
+                    rest = &after[end + 1..];
+                }
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn no_usage_has_two_optionals() {
+        let cmds = registered_commands();
+        assert!(cmds.len() > 80, "command scanner found only {} commands", cmds.len());
+        for (usage, _) in &cmds {
+            let optionals = usage.matches('[').count();
+            assert!(
+                optionals <= 1,
+                "command usage has {optionals} optional arguments (max 1): {usage}"
+            );
+            let is_kidnap = usage == "foundry captives"
+                || usage.starts_with("foundry captive ")
+                || usage.starts_with("foundry ransom ")
+                || usage.starts_with("foundry quest ")
+                || usage.starts_with("foundry kin ")
+                || usage == "foundry birth";
+            if is_kidnap {
+                assert_eq!(
+                    optionals, 0,
+                    "KIDNAP command usage must not use optional arguments: {usage}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn debug_commands_need_op() {
+        let cmds = registered_commands();
+        for (usage, op) in &cmds {
+            if usage == "foundry debug" || usage.starts_with("foundry debug ") {
+                assert!(
+                    op.is_some_and(|lvl| lvl >= 2),
+                    "debug command must require op >= 2: {usage} (got {op:?})"
+                );
+            }
+        }
+
+        let kidnap_debug = [
+            "foundry captive take <colonist:word> <faction:integer(0,8)>",
+            "foundry captive truth",
+            "foundry captive age <name:word> <hours:integer(1,10000)>",
+            "foundry captive fate <name:word> <what:word>",
+            "foundry captive demand <name:word>",
+            "foundry captive reveal <name:word>",
+            "foundry captive rumour <name:word>",
+            "foundry captive sleeper <name:word> <value:integer(0,1)>",
+            "foundry captive stranger",
+            "foundry kin <a:word> <b:word> <tie:word>",
+            "foundry birth",
+        ];
+        for expected in kidnap_debug {
+            let found = cmds.iter().find(|(u, _)| u == expected);
+            assert!(
+                matches!(found, Some((_, Some(lvl))) if *lvl >= 2),
+                "KIDNAP debug command must be registered with op >= 2: {expected} (found {found:?})"
+            );
+        }
+
+        let kidnap_player = [
+            "foundry captives",
+            "foundry ransom pay <name:word>",
+            "foundry quest accept <name:word>",
+            "foundry captive compass <name:word>",
+            "foundry captive letter <name:word>",
+        ];
+        for expected in kidnap_player {
+            let found = cmds.iter().find(|(u, _)| u == expected);
+            assert!(
+                matches!(found, Some((_, None))),
+                "KIDNAP player command must be registered as non-op: {expected} (found {found:?})"
+            );
+        }
     }
 }

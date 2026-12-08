@@ -2541,6 +2541,13 @@
   "error.foundry_settlements.hitscan_no_colonist": "Kein Kolonist namens %s gefunden.",
   "error.foundry_settlements.hitscan_unloaded": "%s ist derzeit nicht geladen.",
   "message.foundry_settlements.hitscan_preview": "Zielstrahl auf %s trifft %s.",
+  "guide.foundry_settlements.captives": "Gefangene und Familie",
+  "guide.foundry_settlements.captives.0": "Plünderer können niedergeschlagene Kolonisten verschleppen, wenn raid_kidnapping aktiviert ist. Die Gefangenenzeit läuft nur weiter, solange der Besitzer oder ein Offizier online ist; prüfe den Wissensstand deiner Kolonie mit /foundry captives oder im Reiter Soziales (/foundry menu <Name> social).",
+  "guide.foundry_settlements.captives.1": "Entführer können eine eintägige Lösegeldforderung in Smaragden schicken. Zahle aus dem Lager mit /foundry ransom pay <Name> oder über die Schaltfläche im Reiter Soziales, damit der Gefangene sicher heimkehrt.",
+  "guide.foundry_settlements.captives.2": "Ein Händler, Reisender oder Bote mit einem '?' über dem Kopf trägt einen Gerüchtebrief über einen Gefangenen. Lies ihn mit /foundry captive letter <Name>, hole einen Kompass mit /foundry captive compass <Name>, besiege die Wachen am Außenposten und führe den Gefangenen per Rechtsklick heim.",
+  "guide.foundry_settlements.captives.3": "In einem Gerüchtebrief kannst du Smaragde oder Wohlwollen zahlen, um vor der Rettung die Treue prüfen zu lassen. Ein unerkannter Schläfer kann dich später verraten, und übergelaufene Gefangene kehren bei späteren Überfällen zurück und lassen sich gefangen nehmen und erneut anwerben.",
+  "guide.foundry_settlements.captives.4": "Die engste Bezugsperson eines Gefangenen kann einen Rettungsauftrag anbieten (/foundry quest accept <Name>), um Späher nach einem Brief auszusenden, und unbekannte Außenposten bergen manchmal einen Vermissten oder einen Fremden, der sich deinem Lager anschließt.",
+  "guide.foundry_settlements.captives.5": "Kolonisten knüpfen Freundschaften, Rivalitäten, Liebesbeziehungen und Familienbande, die im Reiter Soziales erscheinen. Enge Bindungen verstärken die Stimmungswirkung, wenn jemand entführt, gerettet oder verloren wird.",
   "message.foundry_settlements.sites_founded_none": "Keine gegründeten Fraktionssiedlungen in geladenen Regionen.",
   "message.foundry_settlements.sites_founded_row": "%s (%s) bei %s ~ %s [%s, %s Teile]"
 }

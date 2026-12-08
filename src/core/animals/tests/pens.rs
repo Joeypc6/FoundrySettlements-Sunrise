@@ -1,1 +1,306 @@
-//! `animals_tests::pens`.
+//! `animals_tests::pens` (specs/ANIMALS.md 5.6, 5.7, H3).
+
+use super::super::corpse::keeps_corpse;
+use super::super::data::AnimalDef;
+use super::super::pens::{XP_ROPE, XP_SLAUGHTER, pen_of};
+use super::super::{AnimalData, HerdAnimal, Marks, MasterRef, Owner, Pen, handle_of};
+use crate::core::camp::{Camp, Zone, ZoneKind};
+use crate::core::jobs::{Action, JobKey, Stage};
+use crate::core::{BlockView, ColonistId, Counts, Creature, Face, Pos, Reason, Vec3, Work, World};
+use std::collections::HashMap;
+
+#[derive(Default)]
+struct TestWorld {
+    time: u64,
+    creatures: Vec<Creature>,
+    defs: HashMap<String, AnimalDef>,
+    leashes: Vec<(ColonistId, u64, bool)>,
+    restrictions: Vec<(u64, Option<(Pos, i32)>)>,
+    slaughters: Vec<(ColonistId, u64)>,
+}
+
+impl World for TestWorld {
+    fn time(&self) -> u64 {
+        self.time
+    }
+    fn is_night(&self) -> bool {
+        false
+    }
+    fn colonist_pos(&self, _c: ColonistId) -> Option<Vec3> {
+        Some([0.5, 64.0, 0.5])
+    }
+    fn walk_to(&mut self, _c: ColonistId, _target: Pos, _speed: f64) {}
+    fn stop(&mut self, _c: ColonistId) {}
+    fn block(&self, _p: Pos) -> BlockView {
+        BlockView::Air
+    }
+    fn container(&self, _p: Pos) -> Option<Counts> {
+        None
+    }
+    fn cargo(&self, _c: ColonistId) -> Counts {
+        Counts::new()
+    }
+    fn take(&mut self, _c: ColonistId, _from: Pos, _face: Face, _item: &str, _n: u32) -> Result<u32, Reason> {
+        Ok(0)
+    }
+    fn put(&mut self, _c: ColonistId, _to: Pos, _face: Face, _item: &str, _n: u32) -> Result<u32, Reason> {
+        Ok(0)
+    }
+    fn place(&mut self, _c: ColonistId, _pos: Pos, _item: &str, _yaw: Option<f32>, _props: &[(String, String)]) -> Result<(), Reason> {
+        Ok(())
+    }
+    fn harvest(&mut self, _c: ColonistId, _pos: Pos) -> Result<(), Reason> {
+        Ok(())
+    }
+    fn use_on(&mut self, _c: ColonistId, _pos: Pos, _item: &str) -> Result<(), Reason> {
+        Ok(())
+    }
+    fn eat(&mut self, _c: ColonistId, _item: &str) -> Result<u32, Reason> {
+        Ok(0)
+    }
+    fn sleep(&mut self, _c: ColonistId, _bed: Option<Pos>) -> Result<(), Reason> {
+        Ok(())
+    }
+    fn creatures(&self, around: Pos, radius: i32) -> Vec<Creature> {
+        let r = radius as f64;
+        self.creatures
+            .iter()
+            .filter(|c| (c.pos[0] - around[0] as f64).abs() <= r && (c.pos[2] - around[2] as f64).abs() <= r)
+            .cloned()
+            .collect()
+    }
+    fn animal_def(&self, kind: &str) -> Option<AnimalDef> {
+        self.defs.get(kind).cloned()
+    }
+    fn leash_animal(&mut self, c: ColonistId, handle: u64, on: bool) -> Result<(), Reason> {
+        self.leashes.push((c, handle, on));
+        Ok(())
+    }
+    fn restrict_animal(&mut self, handle: u64, area: Option<(Pos, i32)>) {
+        self.restrictions.push((handle, area));
+    }
+    fn slaughter_animal(&mut self, c: ColonistId, handle: u64) -> Result<(), Reason> {
+        self.slaughters.push((c, handle));
+        Ok(())
+    }
+}
+
+fn pasture(id: u32, min: Pos, max: Pos) -> Zone {
+    Zone { id, kind: ZoneKind::Pasture, min, max }
+}
+
+fn cow_def() -> AnimalDef {
+    AnimalDef { pen: Some(true), herd: Some("cowboy".into()), ..Default::default() }
+}
+
+fn wolf_def() -> AnimalDef {
+    AnimalDef { pen: Some(false), ..Default::default() }
+}
+
+fn creature(uuid: u128, kind: &str, pos: Vec3, tamed: bool, baby: bool) -> Creature {
+    Creature {
+        handle: handle_of(uuid),
+        kind: kind.into(),
+        pos,
+        tamed,
+        baby,
+        owner: if tamed { Some(Owner::Colony(1)) } else { None },
+        ..Default::default()
+    }
+}
+
+fn row(uuid: u128, kind: &str, pos: Pos, pen: Option<u32>, bonded: Option<MasterRef>) -> HerdAnimal {
+    HerdAnimal {
+        uuid,
+        kind: kind.into(),
+        name: String::new(),
+        pos,
+        marks: Marks::default(),
+        pen,
+        data: AnimalData { owner: Some(Owner::Colony(1)), bonded, ..Default::default() },
+    }
+}
+
+#[test]
+fn pen_assignment_kind_filter_and_restrict() {
+    let mut camp = Camp::new(1, "PenCamp", [0, 64, 0]);
+    camp.colony_id = 1;
+    camp.zones.push(pasture(1, [0, 64, 0], [10, 64, 10]));
+    camp.zones.push(pasture(2, [20, 64, 0], [30, 64, 10]));
+    camp.pens.insert(1, Pen { kinds: vec!["minecraft:sheep".into()], max_adults: 0 });
+    camp.pens.insert(2, Pen { kinds: vec!["minecraft:cow".into()], max_adults: 0 });
+
+    let mut w = TestWorld::default();
+    w.defs.insert("minecraft:cow".into(), cow_def());
+    w.defs.insert("minecraft:wolf".into(), wolf_def());
+
+    let cow = 1u128;
+    let wolf = 2u128;
+    camp.herd.push(row(cow, "minecraft:cow", [25, 64, 5], None, None));
+    camp.herd.push(row(wolf, "minecraft:wolf", [25, 64, 5], None, None));
+    camp.rt.tamed_animals = vec![
+        creature(cow, "minecraft:cow", [25.5, 64.0, 5.5], true, false),
+        creature(wolf, "minecraft:wolf", [25.5, 64.0, 5.5], true, false),
+    ];
+
+    super::super::pens::tick(&mut camp, &mut w, 100);
+
+    assert_eq!(pen_of(&camp, cow), Some(2), "cow assigned to cow pen, skipping sheep-only pen 1");
+    assert_eq!(pen_of(&camp, wolf), None, "non-pen wolf is not auto-assigned");
+    assert_eq!(w.restrictions.len(), 1);
+    assert_eq!(w.restrictions[0].0, handle_of(cow));
+    assert_eq!(w.restrictions[0].1, Some(([25, 64, 5], 5)));
+}
+
+#[test]
+fn rope_job_planned_staged_and_acted_for_stray_pen_animal() {
+    let mut camp = Camp::new(1, "RopeCamp", [0, 64, 0]);
+    camp.colony_id = 1;
+    camp.enlist(100, "Ada", 0);
+    camp.colonists[0].traits.clear();
+    camp.zones.push(pasture(3, [0, 64, 0], [8, 64, 8]));
+
+    let mut w = TestWorld::default();
+    w.defs.insert("minecraft:cow".into(), cow_def());
+
+    let stray = 10u128;
+    let inside = 11u128;
+    camp.herd.push(row(stray, "minecraft:cow", [20, 64, 20], Some(3), None));
+    camp.herd.push(row(inside, "minecraft:cow", [4, 64, 4], Some(3), None));
+    camp.rt.tamed_animals = vec![
+        creature(stray, "minecraft:cow", [20.5, 64.0, 20.5], true, false),
+        creature(inside, "minecraft:cow", [4.5, 64.0, 4.5], true, false),
+    ];
+
+    let mut board = Vec::new();
+    super::super::pens::plan(&camp, &w, &mut board);
+    assert_eq!(board.len(), 1, "only stray outside pen gets Rope job");
+    let job = board.pop().unwrap();
+    assert_eq!(job.key, JobKey::Rope { target: handle_of(stray), pen: 3 });
+
+    let mut stages: Vec<Stage> = Vec::new();
+    let mut reserved = Vec::new();
+    super::super::pens::stage(&mut camp, 0, &job, &w, &Counts::new(), &mut stages, &mut reserved).unwrap();
+    assert_eq!(stages.len(), 2);
+    assert!(matches!(stages[0].action, Action::Leash { target } if target == handle_of(stray)));
+    assert!(matches!(stages[1].action, Action::Unleash { target, pen: 3 } if target == handle_of(stray)));
+
+    let xp_before = camp.colonists[0].xp.0[Work::Ranch.index()];
+    assert!(super::super::pens::act(&mut camp, 0, &mut w, &stages[0].action, 500).unwrap());
+    assert!(super::super::pens::act(&mut camp, 0, &mut w, &stages[1].action, 520).unwrap());
+    assert_eq!(w.leashes.len(), 2);
+    assert!(w.leashes[0].2);
+    assert!(!w.leashes[1].2);
+    assert_eq!(w.restrictions.len(), 1);
+    assert_eq!(w.restrictions[0].0, handle_of(stray));
+    assert_eq!(camp.colonists[0].xp.0[Work::Ranch.index()], xp_before + XP_ROPE);
+}
+
+#[test]
+fn auto_slaughter_marks_oldest_excess_adults_skipping_babies_bonded_and_already_marked() {
+    let mut camp = Camp::new(1, "AutoSlaughterCamp", [0, 64, 0]);
+    camp.colony_id = 1;
+    camp.zones.push(pasture(1, [0, 64, 0], [10, 64, 10]));
+    camp.pens.insert(1, Pen { kinds: Vec::new(), max_adults: 2 });
+
+    let mut w = TestWorld::default();
+    w.defs.insert("minecraft:cow".into(), cow_def());
+
+    let baby = 20u128;
+    let bonded = 21u128;
+    let old1 = 22u128;
+    let old2 = 23u128;
+    let young_adult = 24u128;
+
+    camp.herd.push(row(baby, "minecraft:cow", [5, 64, 5], Some(1), None));
+    camp.herd.push(row(bonded, "minecraft:cow", [5, 64, 5], Some(1), Some(MasterRef::Colonist(1))));
+    camp.herd.push(row(old1, "minecraft:cow", [5, 64, 5], Some(1), None));
+    camp.herd.push(row(old2, "minecraft:cow", [5, 64, 5], Some(1), None));
+    camp.herd.push(row(young_adult, "minecraft:cow", [5, 64, 5], Some(1), None));
+
+    camp.rt.tamed_animals = vec![
+        creature(baby, "minecraft:cow", [5.0, 64.0, 5.0], true, true),
+        creature(bonded, "minecraft:cow", [5.0, 64.0, 5.0], true, false),
+        creature(old1, "minecraft:cow", [5.0, 64.0, 5.0], true, false),
+        creature(old2, "minecraft:cow", [5.0, 64.0, 5.0], true, false),
+        creature(young_adult, "minecraft:cow", [5.0, 64.0, 5.0], true, false),
+    ];
+
+    super::super::pens::tick(&mut camp, &mut w, 100);
+    // 4 adults total (bonded, old1, old2, young_adult), max_adults = 2 -> excess = 2 -> old1 & old2 marked.
+    assert!(!camp.herd[0].marks.slaughter, "baby never marked");
+    assert!(!camp.herd[1].marks.slaughter, "bonded never marked");
+    assert!(camp.herd[2].marks.slaughter, "oldest non-bonded adult marked");
+    assert!(camp.herd[3].marks.slaughter, "second oldest non-bonded adult marked");
+    assert!(!camp.herd[4].marks.slaughter, "newest adult kept");
+
+    // Second tick must not mark a 3rd adult while the first 2 are still waiting for slaughter.
+    super::super::pens::tick(&mut camp, &mut w, 200);
+    assert!(!camp.herd[4].marks.slaughter);
+}
+
+#[test]
+fn slaughter_job_planned_staged_and_acted() {
+    let mut camp = Camp::new(1, "SlaughterCamp", [0, 64, 0]);
+    camp.colony_id = 1;
+    camp.enlist(100, "Ada", 0);
+    camp.colonists[0].traits.clear();
+
+    let mut w = TestWorld::default();
+    let cow = 30u128;
+    let mut r = row(cow, "minecraft:cow", [4, 64, 4], None, None);
+    r.marks.slaughter = true;
+    camp.herd.push(r);
+    camp.rt.tamed_animals = vec![creature(cow, "minecraft:cow", [4.5, 64.0, 4.5], true, false)];
+
+    let mut board = Vec::new();
+    super::super::pens::plan(&camp, &w, &mut board);
+    assert_eq!(board.len(), 1);
+    assert_eq!(board[0].key, JobKey::Slaughter { target: handle_of(cow) });
+
+    let mut stages = Vec::new();
+    let mut reserved = Vec::new();
+    super::super::pens::stage(&mut camp, 0, &board[0], &w, &Counts::new(), &mut stages, &mut reserved).unwrap();
+    assert_eq!(stages.len(), 1);
+    assert!(matches!(stages[0].action, Action::SlaughterAnimal { target } if target == handle_of(cow)));
+
+    let xp_before = camp.colonists[0].xp.0[Work::Ranch.index()];
+    assert!(super::super::pens::act(&mut camp, 0, &mut w, &stages[0].action, 900).unwrap());
+    assert_eq!(w.slaughters.len(), 1);
+    assert_eq!(w.slaughters[0].1, handle_of(cow));
+    assert_eq!(camp.colonists[0].xp.0[Work::Ranch.index()], xp_before + XP_SLAUGHTER);
+    assert!(!camp.herd[0].marks.slaughter);
+}
+
+#[test]
+fn hunting_skips_tamed_and_penned_animals_and_corpse_depends_on_butcher_table() {
+    let mut camp = Camp::new(1, "HuntCamp", [0, 64, 0]);
+    camp.colony_id = 1;
+    let w = TestWorld::default();
+
+    let wild_pig = 40u128;
+    let stray_penned_cow = 41u128;
+    let tamed_pig = 42u128;
+
+    camp.herd.push(row(stray_penned_cow, "minecraft:cow", [15, 64, 0], Some(1), None));
+    camp.rt.wild = vec![
+        creature(wild_pig, "minecraft:pig", [10.0, 64.0, 0.0], false, false),
+        creature(stray_penned_cow, "minecraft:cow", [15.0, 64.0, 0.0], false, false),
+        creature(tamed_pig, "minecraft:pig", [12.0, 64.0, 0.0], true, false),
+    ];
+
+    let mut board = Vec::new();
+    camp.plan_chores(&w, &mut board);
+    let hunts: Vec<u64> = board
+        .iter()
+        .filter_map(|j| match j.key {
+            JobKey::Hunt { target } => Some(target),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(hunts, vec![handle_of(wild_pig)], "only truly wild non-penned game is hunted");
+
+    assert!(!keeps_corpse(&camp, true), "hunt without butcher table keeps vanilla drops");
+    camp.rt.butcher_tables.push([2, 64, 2]);
+    assert!(keeps_corpse(&camp, true), "hunt with butcher table leaves corpse for butchering");
+}
