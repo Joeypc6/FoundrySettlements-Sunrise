@@ -1255,8 +1255,9 @@ impl World for SunriseWorld<'_, '_> {
                     return std::ops::ControlFlow::Continue(());
                 }
                 if let Some(pos) = e.position(host) {
+                    let hostile = crate::core::animals::data::is_hostile(is_monster, def.as_ref());
                     let woolly = crate::core::animals::data::is_woolly(&kind, def.as_ref());
-                    seen.push((e, is_monster, pos, kind, woolly));
+                    seen.push((e, hostile, pos, kind, woolly));
                 }
                 std::ops::ControlFlow::Continue(())
             });

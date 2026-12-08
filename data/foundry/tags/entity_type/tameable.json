@@ -35,6 +35,14 @@
     "minecraft:ravager",
     "minecraft:sniffer",
     "minecraft:strider",
-    "minecraft:allay"
+    "minecraft:allay",
+    {
+      "id": "crocodile:crocodile",
+      "required": false
+    },
+    {
+      "id": "scorpions:scorpion",
+      "required": false
+    }
   ]
 }

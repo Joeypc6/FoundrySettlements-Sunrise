@@ -58,6 +58,10 @@ pub struct AnimalDef {
     pub mood: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "flag_field")]
     pub hauls: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "flag_field")]
+    pub huntable: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "flag_field")]
+    pub hostile: Option<bool>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -172,7 +176,8 @@ impl AnimalDef {
         take!(
             wildness, min_handling, foods, trainability, body_size, revenge_tame, revenge_harm,
             pen, herd, nuzzle_hours, tame_only_when_downed, guards, hunger, grazes, products,
-            tameable, downable, corpse, breeds, pack_slots, kin_revenge, predator, thief, ward, mood, hauls
+            tameable, downable, corpse, breeds, pack_slots, kin_revenge, predator, thief, ward, mood, hauls,
+            huntable, hostile
         );
     }
 
@@ -277,6 +282,14 @@ impl AnimalDef {
     pub fn hauls(&self) -> bool {
         self.hauls.unwrap_or(false)
     }
+
+    pub fn huntable(&self) -> Option<bool> {
+        self.huntable
+    }
+
+    pub fn hostile(&self) -> Option<bool> {
+        self.hostile
+    }
 }
 
 /// Decodes one `foundry_settlements:animal` JSON value, calling `on_err` when refused whole.
@@ -322,4 +335,40 @@ pub fn breed_food(kind: &str, def: Option<&AnimalDef>) -> Option<String> {
         }
     }
     crate::core::work::breed_food(kind).map(str::to_owned)
+}
+
+/// Whether hunters may take `kind` when wild: data-map `huntable`, falling back to `chores::GAME`.
+pub fn is_huntable(kind: &str, def: Option<&AnimalDef>) -> bool {
+    match def.and_then(AnimalDef::huntable) {
+        Some(b) => b,
+        None => crate::core::chores::GAME.contains(&kind),
+    }
+}
+
+/// Whether `kind` counts as hostile while wild: data-map `hostile`, falling back to `MobCategory::Monster`.
+pub fn is_hostile(is_monster: bool, def: Option<&AnimalDef>) -> bool {
+    def.and_then(AnimalDef::hostile).unwrap_or(is_monster)
+}
+
+/// One-line resolved summary for `/foundry animal info`.
+pub fn info_summary(kind: &str, def: &AnimalDef) -> String {
+    let mut parts = vec![
+        format!("kind {kind}"),
+        format!("wildness {:.2}", def.wildness()),
+        format!("tameable {}", def.tameable()),
+        format!("huntable {}", is_huntable(kind, Some(def))),
+        format!("hostile {}", is_hostile(false, Some(def))),
+        format!("pen {}", def.pen()),
+    ];
+    if let Some(herd) = def.herd.as_deref() {
+        parts.push(format!("herd {herd}"));
+    }
+    if def.tame_only_when_downed() {
+        parts.push("tame_only_when_downed true".to_owned());
+    }
+    if def.guards() {
+        parts.push("guards true".to_owned());
+    }
+    parts.push(format!("foods [{}]", def.foods().join(", ")));
+    parts.join(", ")
 }
