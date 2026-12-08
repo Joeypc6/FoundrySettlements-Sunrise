@@ -51,7 +51,7 @@ pub fn chance(s: u32, wildness: f32) -> f32 {
 }
 
 pub fn colonist_may(def: &AnimalDef, s: u32) -> bool {
-    def.wildness() < 1.0 && s >= u32::from(def.min_handling())
+    def.tameable() && def.wildness() < 1.0 && s >= u32::from(def.min_handling())
 }
 
 pub fn attempt_refusal(def: &AnimalDef, data: &AnimalData, downed: bool, rules: &Settings, now: u64) -> Option<Refusal> {
@@ -64,7 +64,7 @@ pub fn attempt_refusal(def: &AnimalDef, data: &AnimalData, downed: bool, rules: 
     if data.owner.is_some() {
         return Some(Refusal::AlreadyTamed);
     }
-    if def.wildness() >= 1.0 {
+    if !def.tameable() || def.wildness() >= 1.0 {
         return Some(Refusal::Untameable);
     }
     if def.tame_only_when_downed() {
