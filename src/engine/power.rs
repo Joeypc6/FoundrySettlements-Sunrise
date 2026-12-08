@@ -8,8 +8,9 @@
 
 use super::state::{self, State};
 use crate::core::power::{
-    self, BURNT_CABLE_BLOCK, BurnReason, MULTIMETER_ITEM, MeterLine, PowerEvent, PowerNode, TransformerMode,
+    self, BURNT_CABLE_BLOCK, BurnReason, Face, MULTIMETER_ITEM, MeterLine, PowerEvent, PowerNode, TransformerMode,
 };
+use crate::core::rf_converter::{self, RF_CONVERTER_BLOCK};
 use crate::core::{Pos, fire::Cause};
 use crate::tr;
 use mod_api::*;
@@ -43,6 +44,21 @@ pub(crate) fn take_notes() -> Vec<PowerNote> {
 
 pub fn reset() {
     let _ = take_notes();
+}
+
+pub fn register(r: &mut dyn Registrar) {
+    let _ = r.block_entity_type("rf_converter").blocks(&["rf_converter"]).build();
+    let block = r.block_key(RF_CONVERTER_BLOCK);
+    r.block_energy(
+        &block,
+        ModEnergyBuffer {
+            capacity: rf_converter::MAX_PUSH_BUFFER_RF as i32,
+            max_insert: rf_converter::MAX_PUSH_BUFFER_RF as i32,
+            max_extract: 0,
+            insert_faces: [true; 6],
+            extract_faces: [false; 6],
+        },
+    );
 }
 
 /// `Hooks::chunk_load` (server): marks a chunk loaded for lazy network recomputation.
@@ -83,6 +99,16 @@ pub fn block_changed(level: &dyn LevelHost, event: &BlockChangedEvent) {
 /// State-free / `try_with_state` half of the multimeter right-click (callable from `reentry_tests`).
 pub(crate) enum MeterAction {
     Reading(MeterLine),
+    RfConverter {
+        stored_eu: u32,
+        capacity_eu: u32,
+        last_rf_in: u32,
+        last_eu_out: u32,
+        wear_percent: u32,
+        worn_out: bool,
+        eff_percent: u32,
+        enabled: bool,
+    },
     Toggled(TransformerMode),
 }
 
@@ -101,7 +127,19 @@ pub(crate) fn try_meter_action(pos: Pos, crouching: bool, fallback_node: Option<
                 return Some(MeterAction::Toggled(mode));
             }
         }
-        state.power.read_meter(pos).map(|r| MeterAction::Reading(r.into_line()))
+        state.power.read_meter(pos).map(|r| match r.into_line() {
+            MeterLine::RfConverter { stored_eu, capacity_eu, last_rf_in, last_eu_out, wear_percent, worn_out } => MeterAction::RfConverter {
+                stored_eu,
+                capacity_eu,
+                last_rf_in,
+                last_eu_out,
+                wear_percent,
+                worn_out: worn_out && state.rules.power_rf_wear,
+                eff_percent: rf_converter::clamp_efficiency(state.rules.power_rf_efficiency_percent),
+                enabled: state.rules.power_enabled && state.rules.power_rf_converter,
+            },
+            line => MeterAction::Reading(line),
+        })
     })
     .flatten()
 }
@@ -181,6 +219,23 @@ pub fn right_click_block(host: &mut dyn ServerHost, event: &mut RightClickBlockE
                 tier, stored_eu, capacity_eu, voltage, amps
             )
         }
+        MeterAction::Reading(MeterLine::RfConverter { .. }) => {
+            tr!("message.foundry_settlements.power_meter_rf_converter_disabled", "RF->LV Converter: disabled by power_rf_converter rule.")
+        }
+        MeterAction::RfConverter { stored_eu, capacity_eu, last_rf_in, last_eu_out, wear_percent, worn_out, eff_percent, enabled } => {
+            if !enabled {
+                tr!("message.foundry_settlements.power_meter_rf_converter_disabled", "RF->LV Converter: disabled by power_rf_converter rule.")
+            } else if worn_out {
+                tr!("message.foundry_settlements.power_meter_rf_converter_worn", "RF->LV Converter: worn out (100%% wear) and needs repair.")
+            } else {
+                let loss_percent = 100u32.saturating_sub(eff_percent);
+                tr!(
+                    "message.foundry_settlements.power_meter_rf_converter",
+                    "RF->LV Converter (%s%% eff, %s%% loss): %s RF/t in -> %s EU/t out, buffer %s/%s EU, wear %s%%.",
+                    eff_percent, loss_percent, last_rf_in, last_eu_out, stored_eu, capacity_eu, wear_percent
+                )
+            }
+        }
     };
     let _ = player.tell(host, msg);
     *event.cancellation_result = InteractionResult::Consume;
@@ -215,7 +270,11 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State,
     }
 
     state.power.begin_tick();
+    if state.rules.power_rf_converter {
+        pull_rf_for_converters(host, level, state);
+    }
     let mut events = Vec::new();
+    state.power.step_rf_converters(&state.rules, &mut events);
     state.power.step_transformers(&state.rules, &mut events);
 
     for ev in events {
@@ -233,6 +292,69 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State,
 fn state_of(host: &dyn ServerHost, id: &str) -> Option<BlockState> {
     let key = host.block_key(id)?;
     host.block_states().default_state(key).ok()
+}
+
+fn face_to_direction(face: Face) -> Direction {
+    match face {
+        Face::North => Direction::North,
+        Face::South => Direction::South,
+        Face::East => Direction::East,
+        Face::West => Direction::West,
+        Face::Up => Direction::Up,
+        Face::Down => Direction::Down,
+    }
+}
+
+fn drain_self_energy_buffer(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, want: u32) -> u32 {
+    if want == 0 {
+        return 0;
+    }
+    let Some(entity) = host.block_entity(level, pos) else { return 0 };
+    let Some(data) = entity.data(&*host) else { return 0 };
+    let key = JavaString::from("energy");
+    let stored = match data.get(&key) {
+        Some(Tag::Int(v)) if *v > 0 => *v as u32,
+        _ => return 0,
+    };
+    let take = stored.min(want);
+    let rem = (stored - take) as i32;
+    let _ = entity.merge_data_quiet(host, Compound::from([(key, Tag::Int(rem))]));
+    take
+}
+
+fn pull_rf_for_converters(host: &mut dyn ServerHost, level: LevelRef, state: &mut State) {
+    let converters = state.power.loaded_rf_converters();
+    for (pos, out_face) in converters {
+        let want = match state.power.node(pos) {
+            Some(PowerNode::RfConverter(c)) => c.want_rf(&state.rules),
+            _ => 0,
+        };
+        if want == 0 {
+            continue;
+        }
+        let mut taken = drain_self_energy_buffer(host, level, pos, want);
+        for face in Face::ALL {
+            if face == out_face {
+                continue;
+            }
+            let remaining = want.saturating_sub(taken);
+            if remaining == 0 {
+                break;
+            }
+            let nb = face.step(pos);
+            let side = face_to_direction(face.opposite());
+            if let Some(cap) = level.capability(host, &ENERGY, nb, Some(side)) {
+                let pulled = host.transaction(|host, tx| cap.extract(host, tx, remaining)).unwrap_or(0);
+                taken = taken.saturating_add(pulled);
+            }
+        }
+        if taken > 0 {
+            if let Some(PowerNode::RfConverter(c)) = state.power.node_mut(pos) {
+                c.accept_rf(taken, state.rules.power_rf_efficiency_percent);
+                state.dirty = true;
+            }
+        }
+    }
 }
 
 fn apply_event(host: &mut dyn ServerHost, level: LevelRef, state: &mut State, ev: PowerEvent) {

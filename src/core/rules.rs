@@ -262,6 +262,10 @@ pub struct Rules {
     pub power_shock_damage: bool,
     /// On: demand exceeding supply triggers brownout throttling (PWR3).
     pub power_brownout: bool,
+    // PWR4: lossy one-way RF -> LV converter.
+    pub power_rf_converter: bool,
+    pub power_rf_efficiency_percent: i32,
+    pub power_rf_wear: bool,
     // LIGHT1
     /// Enables carried/dynamic lights for colonists, raider torch carriers, and burning entities.
     pub lights_dynamic: bool,
@@ -506,6 +510,10 @@ impl Default for Rules {
             power_cable_loss: true,
             power_shock_damage: true,
             power_brownout: true,
+            // PWR4
+            power_rf_converter: true,
+            power_rf_efficiency_percent: 75,
+            power_rf_wear: true,
             // LIGHT1
             lights_dynamic: true,
         }
@@ -518,7 +526,7 @@ enum Kind {
     Bool,
 }
 
-const KEYS: [(&str, Kind); 192] = [
+const KEYS: [(&str, Kind); 195] = [
     ("min_colony_distance", Kind::Int(1, 200)),
     ("initial_colony_size", Kind::Int(1, 15)),
     ("max_colony_size", Kind::Int(1, 250)),
@@ -727,6 +735,10 @@ const KEYS: [(&str, Kind); 192] = [
     ("power_cable_loss", Kind::Bool),
     ("power_shock_damage", Kind::Bool),
     ("power_brownout", Kind::Bool),
+    // PWR4
+    ("power_rf_converter", Kind::Bool),
+    ("power_rf_efficiency_percent", Kind::Int(10, 90)),
+    ("power_rf_wear", Kind::Bool),
     // LIGHT1
     ("lights_dynamic", Kind::Bool),
 ];
@@ -851,6 +863,8 @@ impl Rules {
             // FOOD1 / FOOD2
             "crop_yield_percent" => &mut self.crop_yield_percent,
             "crop_growth_percent" => &mut self.crop_growth_percent,
+            // PWR4
+            "power_rf_efficiency_percent" => &mut self.power_rf_efficiency_percent,
             _ => return None,
         })
     }
@@ -947,6 +961,9 @@ impl Rules {
             "power_cable_loss" => &mut self.power_cable_loss,
             "power_shock_damage" => &mut self.power_shock_damage,
             "power_brownout" => &mut self.power_brownout,
+            // PWR4
+            "power_rf_converter" => &mut self.power_rf_converter,
+            "power_rf_wear" => &mut self.power_rf_wear,
             // LIGHT1
             "lights_dynamic" => &mut self.lights_dynamic,
             _ => return None,

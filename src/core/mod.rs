@@ -104,6 +104,9 @@ pub mod poison;
 pub mod power;
 #[cfg(test)]
 mod power_tests;
+pub mod rf_converter;
+#[cfg(test)]
+mod rf_converter_tests;
 pub mod presence;
 pub mod prison;
 pub mod quality_stack;

@@ -156,6 +156,7 @@ pub fn register(r: &mut dyn Registrar) {
     filth::register(r);
     // FIRE-F2
     fire::register(r);
+    power::register(r);
     lights::register(r);
     food::register(r);
     map::register(r);
