@@ -105,6 +105,13 @@ impl Camp {
         self.colonists[i].status = super::camp::idle();
     }
 
+    /// A click on `block` may be a move order only with the block and a drafted colonist within [`ORDER_REACH`] of the player at `at`.
+    pub fn takes_move_click(&self, player: u128, bypass: bool, at: Vec3, block: Pos, locate: impl Fn(u128) -> Option<Vec3>) -> bool {
+        dist2(at, block) <= ORDER_REACH * ORDER_REACH
+            && self.may_draft(player, bypass)
+            && self.colonists.iter().any(|c| c.drafted && locate(c.uuid).is_some_and(|p| ranged::apart(p, at) <= ORDER_REACH))
+    }
+
     /// The drafted colonists who can take an order pointing at `at`.
     fn squad(&self, w: &dyn World, at: Pos) -> Vec<usize> {
         (0..self.colonists.len())

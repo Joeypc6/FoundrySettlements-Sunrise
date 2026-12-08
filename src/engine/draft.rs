@@ -4,7 +4,7 @@ use super::state::{State, try_with_state};
 use super::{COLONIST, DIMENSION, kind_of, lang, townhall, world};
 use crate::core::camp::Camp;
 use crate::core::draft::{OrderGate, Refusal};
-use crate::core::{Line, Pos, World};
+use crate::core::{Line, Pos, Vec3, World};
 use crate::line;
 use mod_api::*;
 use std::cell::RefCell;
@@ -107,8 +107,16 @@ fn commands(camp: &Camp, player: u128, bypass: bool) -> bool {
     camp.colonists.iter().any(|c| c.drafted) && camp.may_draft(player, bypass)
 }
 
-fn has_squad(player: u128, bypass: bool) -> bool {
-    try_with_state(|s| s.camps.iter().any(|c| commands(c, player, bypass))).unwrap_or(false)
+/// `None` while the state is held.
+pub(crate) fn move_click_core(player: u128, bypass: bool, at: Vec3, block: Pos, locate: impl Fn(u128) -> Option<Vec3>) -> Option<bool> {
+    try_with_state(|s| s.camps.iter().any(|c| c.takes_move_click(player, bypass, at, block, &locate)))
+}
+
+/// Whether an order on this creature has anyone to hear it; `colonist` is its UUID when it is one. `None` while the state is held.
+pub(crate) fn entity_order_core(player: u128, bypass: bool, colonist: Option<u128>) -> Option<bool> {
+    try_with_state(|s| {
+        s.camps.iter().filter(|c| commands(c, player, bypass)).any(|c| colonist.is_none_or(|u| c.by_uuid(u).is_some_and(|id| c.colonist_downed(id))))
+    })
 }
 
 /// Runs `order` on every camp with drafted colonists that `player` commands, with a world view of it.
@@ -153,10 +161,7 @@ pub fn entity_interact(host: &mut HostSide<'_>, event: &mut EntityInteractEvent<
     let uuid = entity.uuid(host)?;
     let who = player.uuid();
     let bypass = townhall::op_bypass(host, who);
-    let wanted = try_with_state(|s| {
-        s.camps.iter().filter(|c| commands(c, who, bypass)).any(|c| !colonist || c.by_uuid(uuid).is_some_and(|id| c.colonist_downed(id)))
-    });
-    if wanted != Some(true) {
+    if entity_order_core(who, bypass, colonist.then_some(uuid)) != Some(true) {
         return None;
     }
     if !pass(who, now) {
@@ -176,18 +181,51 @@ pub fn entity_interact(host: &mut HostSide<'_>, event: &mut EntityInteractEvent<
     Some(InteractionResult::Success)
 }
 
-/// A block is where the drafted move to.
-pub fn right_click_block(host: &mut dyn ServerHost, event: &mut RightClickBlockEvent<'_>) -> Flow {
-    let Some(player) = host.player(event.click.player) else { return Flow::Continue };
-    if !orders(host, player, event.click.hand, event.click.stack) {
+struct MoveClick {
+    player: PlayerRef,
+    level: LevelRef,
+    now: u64,
+    bypass: bool,
+}
+
+fn move_click(host: &mut dyn ServerHost, click: &BlockClick<'_>) -> Option<MoveClick> {
+    let player = host.player(click.player)?;
+    if !orders(host, player, click.hand, click.stack) {
+        return None;
+    }
+    let (level, now) = here(host, player)?;
+    let at = player.entity().position(&*host)?;
+    let bypass = townhall::op_bypass(host, player.uuid());
+    let near = move_click_core(player.uuid(), bypass, at, click.pos, |u| level.entity_by_uuid(&*host, EntityUuid(u))?.position(&*host));
+    (near == Some(true)).then_some(MoveClick { player, level, now, bypass })
+}
+
+/// An empty hand reaches the item phase only when forced, and only if the block (a door, a chest, any use) passed the click on.
+fn await_block(use_item: &mut TriState) {
+    if *use_item != TriState::False {
+        *use_item = TriState::True;
+    }
+}
+
+/// A door or a chest takes its click in the block phase, so no earlier phase may be an order.
+fn orders_in(phase: UsePhase) -> bool {
+    phase == UsePhase::ItemAfterBlock
+}
+
+/// Before the block's own use: nothing is taken yet.
+pub fn right_click_block(host: &mut dyn ServerHost, event: &mut RightClickBlockEvent<'_>) {
+    if move_click(host, event.click).is_some() {
+        await_block(event.use_item);
+    }
+}
+
+/// A block that passed the click on is where the drafted move to.
+pub fn use_item_on_block(host: &mut dyn ServerHost, event: &mut UseItemOnBlockEvent<'_>) -> Flow {
+    if !orders_in(event.phase) {
         return Flow::Continue;
     }
-    let Some((level, now)) = here(host, player) else { return Flow::Continue };
+    let Some(MoveClick { player, level, now, bypass }) = move_click(host, event.click) else { return Flow::Continue };
     let who = player.uuid();
-    let bypass = townhall::op_bypass(host, who);
-    if !has_squad(who, bypass) {
-        return Flow::Continue;
-    }
     let (pos, face) = (event.click.pos, event.click.hit.face);
     let to: Pos = [pos[0] + face[0], pos[1] + face[1], pos[2] + face[2]];
     if pass(who, now) {
@@ -198,4 +236,26 @@ pub fn right_click_block(host: &mut dyn ServerHost, event: &mut RightClickBlockE
     }
     *event.cancellation_result = InteractionResult::Success;
     Flow::Cancel
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn door_and_chest_clicks_pass_through_to_the_block() {
+        assert!(!orders_in(UsePhase::ItemBeforeBlock));
+        assert!(!orders_in(UsePhase::Block));
+        assert!(orders_in(UsePhase::ItemAfterBlock), "reached only when the block passed");
+    }
+
+    #[test]
+    fn an_order_click_only_asks_for_the_phase_after_the_blocks_own_use() {
+        let mut use_item = TriState::Default;
+        await_block(&mut use_item);
+        assert_eq!(use_item, TriState::True);
+        let mut denied = TriState::False;
+        await_block(&mut denied);
+        assert_eq!(denied, TriState::False, "another listener's refusal stands");
+    }
 }

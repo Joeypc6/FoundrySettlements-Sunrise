@@ -640,9 +640,7 @@ impl Hooks for Mod {
     fn right_click_block(&self, host: HostSide<'_>, event: &mut RightClickBlockEvent<'_>) -> Flow {
         match host {
             HostSide::Server(host) => {
-                if matches!(engine::draft::right_click_block(host, event), Flow::Cancel) {
-                    return Flow::Cancel;
-                }
+                engine::draft::right_click_block(host, event);
                 let flow = engine::townhall::right_click(host, event);
                 if matches!(flow, Flow::Continue) {
                     let serum = engine::graves::use_serum_on_corpse(host, event);
@@ -670,6 +668,14 @@ impl Hooks for Mod {
                 }
                 flow
             }
+            HostSide::Client(_) => Flow::Continue,
+        }
+    }
+
+    /// #192: the drafted's move order, on a block that passed the click on.
+    fn use_item_on_block(&self, host: HostSide<'_>, event: &mut UseItemOnBlockEvent<'_>) -> Flow {
+        match host {
+            HostSide::Server(host) => engine::draft::use_item_on_block(host, event),
             HostSide::Client(_) => Flow::Continue,
         }
     }

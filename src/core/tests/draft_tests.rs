@@ -76,6 +76,22 @@ fn a_move_order_walks_them_there_and_a_far_one_is_not_taken() {
 }
 
 #[test]
+fn only_a_nearby_drafted_colonist_makes_a_click_a_move_order() {
+    let (mut camp, m) = camp(1);
+    let id = camp.colonists[0].id;
+    let takes = |camp: &Camp, who: u128, at: Vec3, block: Pos| camp.takes_move_click(who, false, at, block, |_| m.colonist_pos(id));
+    let near = [2.0, 64.0, 0.0];
+    assert!(!takes(&camp, OWNER, near, [8, 64, 0]), "nobody is drafted");
+    draft(&mut camp, 0);
+    assert!(takes(&camp, OWNER, near, [8, 64, 0]));
+    assert!(!takes(&camp, OWNER, [200.0, 64.0, 0.0], [200, 64, 2]), "the drafted are far from the player");
+    assert!(!takes(&camp, OWNER, near, [100, 64, 0]), "the block is far from the player");
+    assert!(!takes(&camp, OWNER + 1, near, [8, 64, 0]), "a stranger commands nobody");
+    assert!(!camp.takes_move_click(OWNER, false, near, [8, 64, 0], |_| None), "an unloaded colonist hears nothing");
+    assert_eq!(camp.order_move(&m, OWNER, [8, 65, 0], false), Ok(1));
+}
+
+#[test]
 fn an_attack_order_overrides_ignore_and_ends_with_the_target() {
     let (mut camp, mut m) = camp(1);
     let id = camp.colonists[0].id;
