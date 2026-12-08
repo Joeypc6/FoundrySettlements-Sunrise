@@ -1,0 +1,23 @@
+{
+  "template": "minecraft:iron_block",
+  "properties": {
+    "hardness": 2.5,
+    "explosion_resistance": 6.0,
+    "sounds": "minecraft:iron_block"
+  },
+  "state_properties": {
+    "lit": {
+      "type": "boolean"
+    }
+  },
+  "default_state": {
+    "lit": "false"
+  },
+  "state_light": {
+    "property": "lit",
+    "values": {
+      "true": 12
+    },
+    "default": 0
+  }
+}

@@ -81,6 +81,8 @@ pub fn foundry(path: &str) -> Option<Option<Material>> {
         {
             NEVER
         }
+        // LIGHT2: metal/glass lamps and raid alarm lights do not burn.
+        "colored_lamp" | "raid_alarm_light" => NEVER,
         // FILTH-FL1: the world reads the filth block as `filth_<kind>`; only a fuel puddle burns.
         "filth_fuel" => m(2.0, 30.0),
         p if p.starts_with("filth_") => NEVER,

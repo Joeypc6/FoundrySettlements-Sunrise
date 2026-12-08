@@ -262,9 +262,15 @@ pub struct Rules {
     pub power_shock_damage: bool,
     /// On: demand exceeding supply triggers brownout throttling (PWR3).
     pub power_brownout: bool,
-    // LIGHT1
+    // LIGHT1 / LIGHT2
     /// Enables carried/dynamic lights for colonists, raider torch carriers, and burning entities.
     pub lights_dynamic: bool,
+    /// Enables coloured visual lights for lamps, medical bays, fires, and soul camps.
+    pub lights_colored: bool,
+    /// Enables raid alarm lights turning on during active raids.
+    pub lights_alarm: bool,
+    /// Enables warm flicker on fire/torch lights and pulsing on raid alarm lights.
+    pub lights_flicker: bool,
 }
 
 /// One switch per carryable kind; the pickup reads them at each click.
@@ -506,8 +512,11 @@ impl Default for Rules {
             power_cable_loss: true,
             power_shock_damage: true,
             power_brownout: true,
-            // LIGHT1
+            // LIGHT1 / LIGHT2
             lights_dynamic: true,
+            lights_colored: true,
+            lights_alarm: true,
+            lights_flicker: true,
         }
     }
 }
@@ -518,7 +527,7 @@ enum Kind {
     Bool,
 }
 
-const KEYS: [(&str, Kind); 192] = [
+const KEYS: [(&str, Kind); 195] = [
     ("min_colony_distance", Kind::Int(1, 200)),
     ("initial_colony_size", Kind::Int(1, 15)),
     ("max_colony_size", Kind::Int(1, 250)),
@@ -727,8 +736,11 @@ const KEYS: [(&str, Kind); 192] = [
     ("power_cable_loss", Kind::Bool),
     ("power_shock_damage", Kind::Bool),
     ("power_brownout", Kind::Bool),
-    // LIGHT1
+    // LIGHT1 / LIGHT2
     ("lights_dynamic", Kind::Bool),
+    ("lights_colored", Kind::Bool),
+    ("lights_alarm", Kind::Bool),
+    ("lights_flicker", Kind::Bool),
 ];
 
 impl Rules {
@@ -947,8 +959,11 @@ impl Rules {
             "power_cable_loss" => &mut self.power_cable_loss,
             "power_shock_damage" => &mut self.power_shock_damage,
             "power_brownout" => &mut self.power_brownout,
-            // LIGHT1
+            // LIGHT1 / LIGHT2
             "lights_dynamic" => &mut self.lights_dynamic,
+            "lights_colored" => &mut self.lights_colored,
+            "lights_alarm" => &mut self.lights_alarm,
+            "lights_flicker" => &mut self.lights_flicker,
             _ => return None,
         })
     }

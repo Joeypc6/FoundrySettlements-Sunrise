@@ -1,0 +1,45 @@
+{
+  "template": "minecraft:iron_block",
+  "properties": {
+    "hardness": 1.5,
+    "explosion_resistance": 4.0,
+    "sounds": "minecraft:glass"
+  },
+  "state_properties": {
+    "color": {
+      "type": "enum",
+      "values": [
+        "white",
+        "orange",
+        "magenta",
+        "light_blue",
+        "yellow",
+        "lime",
+        "pink",
+        "gray",
+        "light_gray",
+        "cyan",
+        "purple",
+        "blue",
+        "brown",
+        "green",
+        "red",
+        "black"
+      ]
+    },
+    "lit": {
+      "type": "boolean"
+    }
+  },
+  "default_state": {
+    "color": "white",
+    "lit": "true"
+  },
+  "state_light": {
+    "property": "lit",
+    "values": {
+      "true": 15
+    },
+    "default": 0
+  }
+}
