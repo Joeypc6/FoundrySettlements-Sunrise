@@ -1,0 +1,7 @@
+{
+  "entity": "minecraft:copper_golem",
+  "body": "foundry_settlements:golem",
+  "health_scale": 0.6,
+  "body_size": 0.5,
+  "corpse_hp": "auto"
+}

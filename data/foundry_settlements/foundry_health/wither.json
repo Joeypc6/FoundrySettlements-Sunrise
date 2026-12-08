@@ -1,0 +1,7 @@
+{
+  "entity": "minecraft:wither",
+  "body": "foundry_settlements:undead_humanoid",
+  "health_scale": 12.0,
+  "body_size": 4.0,
+  "corpse_hp": "auto"
+}

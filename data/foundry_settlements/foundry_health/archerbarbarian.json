@@ -1,0 +1,7 @@
+{
+  "entity": "foundry_settlements:archerbarbarian",
+  "body": "foundry_settlements:humanoid",
+  "health_scale": 1.0,
+  "body_size": 1.0,
+  "corpse_hp": "auto"
+}

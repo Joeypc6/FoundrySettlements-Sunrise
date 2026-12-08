@@ -499,6 +499,7 @@ mod tests {
             name: "prison_hut_1".into(),
             style: None,
             graves: Vec::new(),
+            volume: None,
             parts: vec![
                 crate::core::blueprint::Part { at: [0, 0, 0], block: WARDEN_DESK.into(), item: WARDEN_DESK.into(), facing: None, props: vec![("facing".into(), "south".into())] },
                 crate::core::blueprint::Part { at: [2, 0, -4], block: PRISONER_COT.into(), item: PRISONER_COT.into(), facing: None, props: vec![("facing".into(), "south".into())] },

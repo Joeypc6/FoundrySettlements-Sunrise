@@ -22,6 +22,10 @@ Usage: python tools/make_prison.py
 import base64
 import json
 import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import blueprint_cells  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, "data", "foundry_settlements", "foundry_blueprints")
@@ -63,6 +67,8 @@ class Plan:
             raw += bytes([x, y, z]) + i.to_bytes(2, "little")
         a = [anchor[0] - lo[0], anchor[1] - lo[1], anchor[2] - lo[2]]
         out = {"size": size, "anchor": a, "palette": palette, "parts": base64.b64encode(bytes(raw)).decode()}
+        out["cells"] = blueprint_cells.encode([blueprint_cells.AIR if y >= a[1] and (x + lo[0], y + lo[1], z + lo[2]) not in self.blocks else blueprint_cells.KEEP
+                                               for y in range(size[1]) for z in range(size[2]) for x in range(size[0])])
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "w", encoding="utf-8", newline="\n") as f:
             f.write(json.dumps(out, separators=(",", ":")))

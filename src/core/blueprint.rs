@@ -43,6 +43,77 @@ pub struct Blueprint {
     /// builder, filled by the Undertaker.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub graves: Vec<(Pos, u8)>,
+    /// The box around the building, for the cells the builder digs clear. None: it clears none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub volume: Option<Volume>,
+}
+
+/// A blueprint's box and its cells, as runs in y, z, x order.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Volume {
+    /// The lowest corner, relative to the origin before rotation.
+    pub min: Pos,
+    pub size: Pos,
+    /// Each run is `length << 2 | kind`: 0 left as it is, 1 air, 2 solid ground.
+    pub runs: Vec<u32>,
+}
+
+impl Volume {
+    fn from_kinds(min: Pos, size: Pos, kinds: impl Iterator<Item = u32>) -> Volume {
+        let mut runs: Vec<u32> = Vec::new();
+        for kind in kinds {
+            match runs.last_mut() {
+                Some(run) if *run & 3 == kind => *run += 4,
+                _ => runs.push(4 | kind),
+            }
+        }
+        Volume { min, size, runs }
+    }
+
+    /// The box of the data's `cells` string; None where it doesn't cover the box exactly.
+    fn from_cells(min: Pos, size: Pos, text: &str) -> Option<Volume> {
+        let mut runs = Vec::new();
+        let (mut value, mut shift) = (0u32, 0);
+        for byte in base64(text)? {
+            value |= u32::from(byte & 0x7f).checked_shl(shift)?;
+            shift += 7;
+            if byte & 0x80 == 0 {
+                runs.push(value);
+                (value, shift) = (0, 0);
+            }
+        }
+        let covered: u64 = runs.iter().map(|r| u64::from(r >> 2)).sum();
+        (covered == size.iter().map(|&s| s.max(0) as u64).product::<u64>()).then_some(Volume { min, size, runs })
+    }
+
+    /// A built-in building's volume: everything above its floor that holds no block is air.
+    fn around(parts: &[Part]) -> Option<Volume> {
+        let mut min = parts.first()?.at;
+        let mut max = min;
+        for p in parts {
+            for k in 0..3 {
+                min[k] = min[k].min(p.at[k]);
+                max[k] = max[k].max(p.at[k]);
+            }
+        }
+        let size = [max[0] - min[0] + 1, max[1] - min[1] + 1, max[2] - min[2] + 1];
+        let taken: std::collections::HashSet<Pos> = parts.iter().map(|p| p.at).collect();
+        let cells = (min[1]..=max[1]).flat_map(|y| (min[2]..=max[2]).flat_map(move |z| (min[0]..=max[0]).map(move |x| [x, y, z])));
+        let kinds = cells.map(|p| u32::from(p[1] > min[1] && !taken.contains(&p)));
+        Some(Volume::from_kinds(min, size, kinds))
+    }
+
+    /// Every cell wanted as air, as an offset from the origin before rotation.
+    pub fn air(&self) -> impl Iterator<Item = Pos> + '_ {
+        let [sx, _, sz] = self.size;
+        let mut next = 0i32;
+        self.runs.iter().flat_map(move |run| {
+            let start = next;
+            next += (run >> 2) as i32;
+            let end = if run & 3 == 1 { next } else { start };
+            (start..end).map(move |i| [self.min[0] + i % sx, self.min[1] + i / (sx * sz), self.min[2] + i / sx % sz])
+        })
+    }
 }
 
 impl Blueprint {
@@ -190,6 +261,10 @@ pub fn second_half(block: &str, at: Pos, turn: Option<u8>) -> Option<(Pos, &'sta
 struct Imported {
     #[serde(default)]
     graves: Vec<[i32; 4]>,
+    #[serde(default)]
+    size: [i32; 3],
+    #[serde(default)]
+    cells: Option<String>,
     anchor: [i32; 3],
     palette: Vec<(String, std::collections::BTreeMap<String, String>, String)>,
     /// Base64 of five bytes per block: x, y, z, palette index (u16, little end), in build order.
@@ -217,7 +292,8 @@ impl Blueprint {
             parts.push(Part { at: [b[0] as i32 - ax, b[1] as i32 - ay, b[2] as i32 - az], block: block.clone(), item: item.clone(), facing, props });
         }
         let graves = imp.graves.iter().map(|g| ([g[0] - ax, g[1] - ay, g[2] - az], g[3] as u8)).collect();
-        Ok(Blueprint { name: name.to_owned(), parts, style: Some(style.to_owned()), graves })
+        let volume = imp.cells.as_deref().map(|c| Volume::from_cells([-ax, -ay, -az], imp.size, c).ok_or("bad cells")).transpose()?;
+        Ok(Blueprint { name: name.to_owned(), parts, style: Some(style.to_owned()), graves, volume })
     }
 }
 
@@ -413,7 +489,8 @@ pub fn hut(work: Work, tier: u8) -> Blueprint {
     if work == Work::Smith {
         parts.push(part([-1, 1, 1 - r], "minecraft:crafting_table"));
     }
-    Blueprint { name: format!("{}_hut_{tier}", work.name()), parts, style: None, graves: Vec::new() }
+    let volume = Volume::around(&parts);
+    Blueprint { name: format!("{}_hut_{tier}", work.name()), parts, style: None, graves: Vec::new(), volume }
 }
 
 /// The camp's first building: a 5x5 timber workshop with a door on the south side (+z before
@@ -450,7 +527,8 @@ pub fn workshop() -> Blueprint {
     // Fittings.
     parts.push(part([-1, 1, -1], "minecraft:crafting_table"));
     parts.push(part([1, 1, -1], "minecraft:chest"));
-    Blueprint { name: "workshop".into(), parts, style: None, graves: Vec::new() }
+    let volume = Volume::around(&parts);
+    Blueprint { name: "workshop".into(), parts, style: None, graves: Vec::new(), volume }
 }
 
 #[cfg(test)]

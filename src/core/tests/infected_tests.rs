@@ -14,6 +14,7 @@ fn generic_hit(amount: f32) -> Hit {
 
 fn setup_hard_camp() -> (Camp, Mock, ColonistId) {
     let mut camp = Camp::new(1, "Oak", [0, 64, 0]);
+    camp.rt.rules.zombie_infection = true;
     let id = camp.enlist(0xA11CE, "Ada", 0);
     let mut w = Mock::default();
     w.difficulty = Some(3);
@@ -268,4 +269,24 @@ fn save_round_trip_cured_survives_peaceful_and_cured_guest_death_leaves_corpse()
     assert!(!loaded.trade.guests.iter().any(|g| g.uuid == 0x6003));
     assert!(loaded.died(restored.id, "minecraft:skeleton", [3, 64, 3], 310).is_some());
     assert_eq!(loaded.corpses.len(), 1);
+}
+
+#[test]
+fn zombie_kill_leaves_corpse_and_no_zombie_by_default() {
+    let mut camp = Camp::new(1, "Oak", [0, 64, 0]);
+    assert!(!camp.rt.rules.zombie_infection, "zombie_infection defaults to off");
+    let id = camp.enlist(0xA11CE, "Ada", 0);
+    let mut w = Mock::default();
+    w.difficulty = Some(3);
+    w.pos.insert(id, [1.0, 64.0, 1.0]);
+
+    blow_until_dead(&mut camp, &mut w, id, "minecraft:zombie", 6.0);
+    assert_eq!(w.killed.len(), 1, "entity killed once");
+    assert!(!camp.rt.turning.contains(&id), "default rule never turns a colonist into a zombie");
+    assert!(camp.infected.is_empty(), "no infected zombie record created");
+
+    let corpse_id = camp.died(id, "minecraft:zombie", [1, 64, 1], w.time);
+    assert!(corpse_id.is_some(), "zombie kill produces a corpse record");
+    assert_eq!(camp.corpses.len(), 1);
+    assert!(camp.infected.is_empty());
 }

@@ -147,7 +147,7 @@ impl Camp {
         };
         let order = BuildOrder {
             id: self.next(),
-            blueprint: Blueprint { name, parts, style, graves: Vec::new() },
+            blueprint: Blueprint { name, parts, style, graves: Vec::new(), volume: None },
             origin: building,
             rot: 0,
             staging: None,

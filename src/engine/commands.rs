@@ -1101,6 +1101,7 @@ pub fn all() -> Vec<CommandRegistration> {
                 "citizens" => Screen::Citizens,
                 "permissions" | "ranks" => Screen::Permissions(0),
                 "stock" => Screen::Stock,
+                "activity" => Screen::Activity,
                 "research" => Screen::Research,
                 "orders" | "workorders" | "work_orders" => Screen::WorkOrders(0),
                 "zones" => Screen::Orders,

@@ -130,7 +130,7 @@ fn bleeder(m: &mut Mock) -> Camp {
 fn doctor_hut(camp: &mut Camp, m: &mut Mock) -> Pos {
     let origin = [0, 64, 34];
     let part = |z: i32| crate::core::blueprint::Part { at: [0, 0, z], block: "minecraft:white_bed".into(), item: "minecraft:white_bed".into(), facing: None, props: vec![] };
-    let blueprint = crate::core::blueprint::Blueprint { name: "doctor_1".into(), parts: vec![part(0), part(1)], style: None, graves: vec![] };
+    let blueprint = crate::core::blueprint::Blueprint { name: "doctor_1".into(), parts: vec![part(0), part(1)], style: None, graves: vec![], volume: None };
     let id = camp.add_order(blueprint, origin, 0, None).expect("order");
     camp.orders.iter_mut().find(|o| o.id == id).expect("order").done = true;
     bed(m, origin);
