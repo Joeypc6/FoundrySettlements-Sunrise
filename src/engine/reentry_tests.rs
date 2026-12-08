@@ -1376,3 +1376,35 @@ fn colony_build_helpers_never_reenter_state() {
         let _ = super::discovery::founded_sites();
     });
 }
+
+#[test]
+fn abandoned_town_hall_and_claim_hooks_never_reenter_state() {
+    use crate::core::abandon;
+    use crate::core::permissions::Action;
+    let _q = queues();
+    let centre = [48, 72, -32];
+    let mut camp = colony_at(centre);
+    camp.hall = Some(centre);
+    abandon::abandon(&mut camp, true);
+    assert!(camp.fully_abandoned);
+
+    townhall::refresh(&[camp.clone()]);
+    with_state(|s| s.camps.push(camp));
+
+    let stranger = 0x5712C;
+    assert_eq!(townhall::hall_core(stranger, centre), Some((true, true, true)));
+    with_state(|_| {
+        assert_eq!(townhall::hall_core(stranger, centre), None);
+        assert!(townhall::may_with(stranger, centre, Action::BreakBlocks, || townhall::bypass_core(0, false)));
+        assert!(townhall::may_with(stranger, centre, Action::PlaceBlocks, || townhall::bypass_core(0, false)));
+        assert!(townhall::may_with(stranger, centre, Action::OpenContainer, || townhall::bypass_core(0, false)));
+        assert!(!townhall::may_with(stranger, centre, Action::ManageHuts, || townhall::bypass_core(4, true)));
+        assert!(!townhall::may_with(stranger, centre, Action::EditPermissions, || townhall::bypass_core(4, true)));
+        assert!(!townhall::may_with(stranger, centre, Action::TeleportToColony, || townhall::bypass_core(4, true)));
+        assert!(!townhall::may_with(stranger, centre, Action::Explode, || townhall::bypass_core(4, true)));
+        assert!(!townhall::may_with(stranger, centre, Action::RallyGuards, || townhall::bypass_core(4, true)));
+    });
+
+    with_state(|s| s.camps.retain(|c| c.hall != Some(centre)));
+    townhall::refresh(&[]);
+}
