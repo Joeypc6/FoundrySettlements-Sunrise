@@ -260,6 +260,7 @@ pub fn joined(host: &mut dyn ServerHost, entity: EntityRef, kind: &str) {
 
 pub fn left(entity: u32) {
     table::leave(entity);
+    trained::left(entity);
 }
 
 pub fn entity_tick(host: &mut HostSide<'_>, event: &mut EntityTickPostEvent<'_>) {
@@ -312,6 +313,7 @@ pub fn damage_post(level: &mut dyn HitHost, event: &mut LivingDamagePostEvent<'_
     downed::damaged(level, event);
     revenge::damaged(level, event);
     mobrules::damaged(level, event);
+    trained::damaged(level, event);
 }
 
 pub fn conversion(host: &mut dyn ServerHost, event: &mut LivingConversionPreEvent<'_>) -> Flow {
@@ -365,4 +367,5 @@ pub fn reset() {
     creeper::reset();
     volatile_oil::reset();
     revenge::reset();
+    trained::reset();
 }
