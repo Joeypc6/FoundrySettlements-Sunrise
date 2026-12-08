@@ -25,7 +25,7 @@ use super::{
 };
 use crate::line;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 
 /// The save format's version.
 pub const VERSION: u32 = 2;
@@ -520,13 +520,15 @@ pub struct Task {
     pub last_at: Option<Pos>,
     /// The current stage has moved its stuck colonist once.
     pub rescued: bool,
+    /// The path was searched again since the colonist last gained ground.
+    pub repathed: bool,
     /// The block this task works at from beside it.
     pub bench: Option<Pos>,
 }
 
 impl Task {
     pub(crate) fn new(kind: TaskKind, stages: Vec<Stage>, reserved: Vec<(Pos, String, u32)>, now: u64) -> Task {
-        Task { kind, stages: stages.into(), reserved, extra: Vec::new(), best: f64::INFINITY, since: now, worked: 0, last_at: None, rescued: false, bench: None }
+        Task { kind, stages: stages.into(), reserved, extra: Vec::new(), best: f64::INFINITY, since: now, worked: 0, last_at: None, rescued: false, repathed: false, bench: None }
     }
 }
 
@@ -700,6 +702,8 @@ pub struct Runtime {
     pub attempts: HashMap<JobKey, u32>,
     /// The last few "no path" failures (for `/foundry debug`): who, what and where.
     pub fails: Vec<String>,
+    /// Stuck colonists already logged, by where they were heading.
+    pub stuck_logged: HashSet<(ColonistId, Pos)>,
     /// Monsters near the camp, and animals in its pastures, as of the last scan.
     pub threats: Vec<Creature>,
     /// RAIDS R5: raiders among the threats, alerts and the rally.
@@ -3181,20 +3185,35 @@ impl Camp {
             _ => (false, false),
         };
         if in_way || (d2 > close && !reached) {
-            if d2 + 0.25 < task.best {
+            let closer = d2 + 0.25 < task.best;
+            if closer {
                 task.best = d2;
-                task.since = now;
+            }
+            // Along its own path the walker says when it gained ground: the way down a stair may lead off first.
+            let gained = match w.walk_progress(id) {
+                Some(at) => (at > task.since).then_some(at),
+                None => closer.then_some(now),
+            };
+            if let Some(at) = gained {
+                task.since = at;
+                task.repathed = false;
             } else if now > task.since + STUCK_TICKS && !matches!(stage.action, Action::Attack { .. }) {
                 // MineColonies' stuck handler: a citizen that cannot walk out is moved to its work.
                 let kind = task.kind.clone();
                 let tried = std::mem::replace(&mut task.rescued, true);
                 if !tried && !matches!(kind, TaskKind::Flee | TaskKind::Order) {
-                    if let Some(spot) = self.freeing_spot(w, pos, stage.at, close) {
+                    // The end of its own path first (the last place known walkable), else a free spot by the work.
+                    let end = w.path_end(id).filter(|end| !in_way && block_of(*end) != block_of(pos) && dist2(*end, stage.at) <= close);
+                    let spot = end.or_else(|| self.freeing_spot(w, pos, stage.at, close).map(|p| [p[0] as f64 + 0.5, p[1] as f64, p[2] as f64 + 0.5]));
+                    if let Some(spot) = spot {
+                        if self.rt.stuck_logged.insert((id, stage.at)) {
+                            log::warn!("foundry: {}: colonist c{} stuck at {:?} on the way to {:?}, moved to {:?}", self.name, id.0, block_of(pos), stage.at, block_of(spot));
+                        }
                         let task = self.colonists[i].task.as_mut().expect("task checked above");
                         task.best = f64::INFINITY;
                         task.since = now;
                         w.stop(id);
-                        w.place_colonist(id, [spot[0] as f64 + 0.5, spot[1] as f64, spot[2] as f64 + 0.5]);
+                        w.place_colonist(id, spot);
                         return;
                     }
                 }
@@ -3210,9 +3229,15 @@ impl Camp {
                     self.rt.fails.remove(0);
                 }
                 self.rt.fails.push(note);
+                if self.rt.stuck_logged.insert((id, stage.at)) {
+                    log::warn!("foundry: {}: colonist c{} found no way to {:?} from {:?}", self.name, id.0, stage.at, block_of(pos));
+                }
                 self.fail(i, reason, now);
                 w.stop(id);
                 return;
+            } else if now > task.since + STUCK_TICKS / 2 && !task.repathed {
+                task.repathed = true;
+                w.repath(id);
             }
             let urgent = fleeing || matches!(stage.action, Action::Attack { .. }) || matches!(&task.kind, TaskKind::Job(k) if super::fire_fighting::is_fire_work(k));
             let pace = traits::move_mult(&self.colonists[i].traits) * f64::from(super::research_effects::walk_mult(self));
@@ -3282,6 +3307,7 @@ impl Camp {
                 task.since = now;
                 task.worked = 0;
                 task.rescued = false;
+                task.repathed = false;
                 if task.stages.is_empty() {
                     self.finish(i, now);
                 } else if self.fight_after_stage(i) {
@@ -3301,16 +3327,14 @@ impl Camp {
         }
     }
 
-    /// Where to move a colonist that is stuck short of `at`: only one that walking may not free (two or
-    /// more below its target, as in a pit or under the site, or inside a building site), to the highest
-    /// open spot from which it reaches `at`.
+    /// A spot by `at` for a stuck colonist two or more levels off it or on a building site, else `None`.
     fn freeing_spot(&self, w: &dyn World, pos: Vec3, at: Pos, close: f64) -> Option<Pos> {
         let here = block_of(pos);
         let on_site = self.orders.iter().filter(|o| !o.done).any(|o| {
             let (min, max) = o.bounds();
             (min[0]..=max[0]).contains(&here[0]) && (min[2]..=max[2]).contains(&here[2]) && (min[1] - 4..=max[1]).contains(&here[1])
         });
-        if at[1] - here[1] < 2 && !on_site {
+        if (at[1] - here[1]).abs() < 2 && !on_site {
             return None;
         }
         let mut best: Option<((i32, u32), Pos)> = None;
@@ -3319,7 +3343,8 @@ impl Camp {
                 for dz in -3i32..=3 {
                     let p = [at[0] + dx, at[1] + dy, at[2] + dz];
                     if p != here && dist2([p[0] as f64 + 0.5, p[1] as f64, p[2] as f64 + 0.5], at) <= close && standable(w, p) && !self.burning_cell(p) {
-                        let score = (-p[1], manhattan(p, at));
+                        let level = if here[1] - at[1] >= 2 { dy.abs() } else { -p[1] };
+                        let score = (level, manhattan(p, at));
                         if best.is_none_or(|(s, _)| score < s) {
                             best = Some((score, p));
                         }

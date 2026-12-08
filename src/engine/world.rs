@@ -1,7 +1,7 @@
 //! `core::World` on Sunrise's mod API: block reads, container transfers, cargo and the colonist's
 //! player-style actions through a scoped fake player.
 
-use super::state::{Cargo, steer};
+use super::state::Cargo;
 use super::stack_quality;
 use crate::core::garments::Quality;
 use crate::core::recreation::Weather;
@@ -397,15 +397,29 @@ impl World for SunriseWorld<'_, '_> {
     }
 
     fn walk_to(&mut self, c: ColonistId, target: Pos, speed: f64) {
-        if let Some(e) = self.entities.get(&c) {
-            steer(*e, Some((target, speed)));
+        if let Some(&e) = self.entities.get(&c) {
+            super::pathing::walk(&mut **self.host.get_mut(), self.level, e, target, speed, self.time);
         }
     }
 
     fn stop(&mut self, c: ColonistId) {
-        if let Some(e) = self.entities.get(&c) {
-            steer(*e, None);
+        if let Some(&e) = self.entities.get(&c) {
+            super::pathing::stop(&mut **self.host.get_mut(), self.level, e);
         }
+    }
+
+    fn walk_progress(&self, c: ColonistId) -> Option<u64> {
+        super::pathing::progressed(*self.entities.get(&c)?)
+    }
+
+    fn repath(&mut self, c: ColonistId) {
+        if let Some(&e) = self.entities.get(&c) {
+            super::pathing::repath(e);
+        }
+    }
+
+    fn path_end(&self, c: ColonistId) -> Option<Vec3> {
+        super::pathing::end(*self.entities.get(&c)?)
     }
 
     fn block_changes(&self) -> Vec<Pos> {
@@ -1710,8 +1724,9 @@ impl World for SunriseWorld<'_, '_> {
 
     fn place_colonist(&mut self, c: ColonistId, at: Vec3) {
         let Some(e) = self.entities.get(&c).copied() else { return };
-        steer(e, None);
+        let level = self.level;
         let host = &mut **self.host.get_mut();
+        super::pathing::stop(host, level, e);
         let _ = e.teleport_to(host, at, None);
     }
 
@@ -1720,8 +1735,9 @@ impl World for SunriseWorld<'_, '_> {
         let (dx, dz) = (face[0] - at[0], face[2] - at[2]);
         // Minecraft yaw: 0 faces south (+z), 90 west (-x).
         let yaw = (-dx).atan2(dz).to_degrees() as f32;
-        steer(e, None);
+        let level = self.level;
         let host = &mut **self.host.get_mut();
+        super::pathing::stop(host, level, e);
         let _ = e.teleport_to(host, at, Some([yaw, 0.0]));
     }
 
@@ -1868,8 +1884,9 @@ impl World for SunriseWorld<'_, '_> {
 
     fn dismiss(&mut self, c: ColonistId) {
         let Some(e) = self.entities.get(&c).copied() else { return };
+        let level = self.level;
         let host = &mut **self.host.get_mut();
-        steer(e, None);
+        super::pathing::stop(host, level, e);
         let _ = e.discard(host);
     }
 
@@ -1970,10 +1987,10 @@ impl World for SunriseWorld<'_, '_> {
     }
 
     fn guest_walk(&mut self, uuid: u128, target: Pos, speed: f64) {
-        let level = self.level;
-        let host = &**self.host.get_mut();
-        if let Some(e) = level.entity_by_uuid(host, EntityUuid(uuid)) {
-            steer(e, Some((target, speed)));
+        let (level, now) = (self.level, self.time);
+        let host = &mut **self.host.get_mut();
+        if let Some(e) = level.entity_by_uuid(&*host, EntityUuid(uuid)) {
+            super::pathing::walk(host, level, e, target, speed, now);
         }
     }
 
@@ -1981,7 +1998,7 @@ impl World for SunriseWorld<'_, '_> {
         let level = self.level;
         let host = &mut **self.host.get_mut();
         if let Some(e) = level.entity_by_uuid(&*host, EntityUuid(uuid)) {
-            steer(e, None);
+            super::pathing::stop(host, level, e);
             let _ = e.teleport_to(host, at, None);
         }
     }
@@ -1990,7 +2007,7 @@ impl World for SunriseWorld<'_, '_> {
         let level = self.level;
         let host = &mut **self.host.get_mut();
         if let Some(e) = level.entity_by_uuid(&*host, EntityUuid(uuid)) {
-            steer(e, None);
+            super::pathing::stop(host, level, e);
             let _ = e.set_custom_name(host, Some(Text::literal(name.to_owned())));
         }
     }
@@ -2018,7 +2035,7 @@ impl World for SunriseWorld<'_, '_> {
         let level = self.level;
         let host = &mut **self.host.get_mut();
         if let Some(e) = level.entity_by_uuid(&*host, EntityUuid(uuid)) {
-            steer(e, None);
+            super::pathing::stop(host, level, e);
             let _ = e.discard(host);
         }
     }
@@ -2446,7 +2463,7 @@ fn with_props(host: &dyn Host, state: BlockState, props: &[(String, String)]) ->
 }
 
 /// Tells the damage hooks which state Foundry is about to write at `pos`, so its follow-up change is no damage.
-fn intend_state(host: &dyn Host, pos: Pos, state: BlockState) {
+pub(super) fn intend_state(host: &dyn Host, pos: Pos, state: BlockState) {
     let (Some(meta), Some(id)) = (host.block_states().metadata(), state.block().id(host)) else { return };
     let mut props = Vec::new();
     if state.visit_properties(&*meta, &mut |k, v| props.push((k.to_owned(), v.to_owned()))).is_ok() {

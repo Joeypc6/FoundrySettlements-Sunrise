@@ -91,6 +91,10 @@ struct Mock {
     laid: Vec<(ColonistId, Pos)>,
     poses: HashMap<ColonistId, u8>,
     placed: Vec<(ColonistId, Vec3)>,
+    /// Colonists gaining ground along a path of their own, and where each one's path ends.
+    along: Vec<ColonistId>,
+    path_ends: HashMap<ColonistId, Vec3>,
+    repaths: Vec<(ColonistId, u64)>,
     /// Crawling: the last walk order's speed, and each colonist's (prone, crawling) body.
     walk_speeds: HashMap<ColonistId, f64>,
     bodies_down: HashMap<ColonistId, (bool, bool)>,
@@ -341,6 +345,15 @@ impl World for Mock {
     }
     fn stop(&mut self, c: ColonistId) {
         self.target.remove(&c);
+    }
+    fn walk_progress(&self, c: ColonistId) -> Option<u64> {
+        self.along.contains(&c).then_some(self.time)
+    }
+    fn repath(&mut self, c: ColonistId) {
+        self.repaths.push((c, self.time));
+    }
+    fn path_end(&self, c: ColonistId) -> Option<Vec3> {
+        self.path_ends.get(&c).copied()
     }
     fn block(&self, p: Pos) -> BlockView {
         self.blocks.get(&p).cloned().unwrap_or(if p[1] < 64 {
@@ -1403,6 +1416,50 @@ fn stuck_walker_reports_no_path_and_backs_off() {
     assert!(camp.rt.reserved.is_empty(), "the failed task released its reservation");
 }
 
+/// A builder whose colonist cannot move, sent to a far stockpile for one plank.
+fn frozen_builder() -> (Camp, Mock, ColonistId) {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    let id = camp.colonists[0].id;
+    m.frozen.push(id);
+    m.containers.insert([2, 64, 40], Counts::new());
+    camp.add_zone(ZoneKind::Stockpile, [2, 64, 40], [2, 64, 40]).unwrap();
+    add(m.containers.get_mut(&[2, 64, 40]).unwrap(), "minecraft:oak_planks", 64);
+    let bp = Blueprint { name: "one".into(), parts: vec![blueprint::Part {
+        at: [0, 0, 30], block: "minecraft:oak_planks".into(), item: "minecraft:oak_planks".into(), facing: None, props: Vec::new(),
+    }], style: None, graves: Vec::new() };
+    camp.add_order(bp, [0, 64, 0], 0, None).unwrap();
+    (camp, m, id)
+}
+
+#[test]
+fn a_stuck_walker_searches_again_then_moves_to_the_end_of_its_path() {
+    let (mut camp, mut m, id) = frozen_builder();
+    let end = [2.5, 64.0, 39.5];
+    m.path_ends.insert(id, end);
+    let start = m.time;
+    assert!(run(&mut camp, &mut m, 400, |_, m| !m.placed.is_empty()));
+    assert_eq!(m.placed, [(id, end)]);
+    assert!(m.repaths.first().is_some_and(|&(c, at)| c == id && at > start && at < m.time), "{:?}", m.repaths);
+    assert_eq!(camp.rt.stuck_logged.len(), 1);
+}
+
+#[test]
+fn ground_gained_along_the_path_is_not_stuck_though_no_closer() {
+    let (mut camp, mut m, id) = frozen_builder();
+    m.along.push(id);
+    assert!(!run(&mut camp, &mut m, 600, |c, m| !m.placed.is_empty() || c.colonists[0].status.to_english() == "No Path"));
+    assert!(m.repaths.is_empty());
+}
+
+#[test]
+fn a_walker_stuck_a_storey_up_is_moved_down_to_its_work() {
+    let (mut camp, mut m, id) = frozen_builder();
+    m.pos.insert(id, [2.5, 68.0, 30.5]);
+    assert!(run(&mut camp, &mut m, 400, |_, m| !m.placed.is_empty()));
+    assert_eq!(m.placed[0].1[1], 64.0, "{:?}", m.placed);
+}
+
 #[test]
 fn cook_loads_and_unloads_a_smoker() {
     let mut m = Mock::default();
@@ -1979,7 +2036,7 @@ fn stand_spot_avoids_others_and_stays_in_reach() {
         since: 0,
         worked: 0,
         last_at: None,
-        rescued: false, bench: None,
+        rescued: false, repathed: false, bench: None,
     });
     let other = camp.stand_spot(&m, target, planned, 0);
     assert_ne!(other, planned);

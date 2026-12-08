@@ -64,6 +64,7 @@ pub mod lang;
 pub mod part_block;
 pub mod part_item;
 pub mod part_player;
+pub mod pathing;
 pub mod power;
 pub mod preview;
 pub mod prone;
@@ -105,8 +106,7 @@ pub const DIMENSION: &str = "minecraft:overworld";
 /// Ticks between saves of the camp attachment.
 const SAVE_EVERY: u64 = 200;
 
-/// The colonist's walk-order behavior: while the camp steers it, it keeps the brain's walk target on
-/// the camp's destination, so the villager brain's own walking (doors included) takes it there.
+/// Keeps the brain's walk target on the camp's destination, or on the colonist itself while `pathing` walks it.
 #[derive(Default)]
 pub struct FollowOrder;
 
@@ -121,7 +121,12 @@ impl Behavior for FollowOrder {
         steering(cx.mob().entity()).is_some()
     }
     fn tick(&mut self, cx: &mut BehaviorCx<'_>) {
-        if let Some((at, speed)) = steering(cx.mob().entity()) {
+        let entity = cx.mob().entity();
+        if let Some((mut at, speed)) = steering(entity) {
+            // On its own path the brain's target is where it already is, so its walk sink stays out.
+            if pathing::following(entity) {
+                at = entity.position(cx.host()).map_or(at, crate::core::camp::block_of);
+            }
             cx.set_walk_target(at, speed, 1);
         }
     }
