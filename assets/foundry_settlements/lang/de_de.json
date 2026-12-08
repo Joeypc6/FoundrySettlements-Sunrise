@@ -2384,5 +2384,6 @@
   "message.foundry_settlements.burn_self_tended": "Verbrennungen versorgt (Qualität %s%%).",
   "message.foundry_settlements.burn_cooled": "Das Wasser kühlt deine frischen Verbrennungen.",
   "message.foundry_settlements.burn_infected": "Eine deiner Verbrennungen hat sich entzündet!",
-  "message.foundry_settlements.burn_infection_cured": "Deine Brandwunden-Infektion ist abgeklungen."
+  "message.foundry_settlements.burn_infection_cured": "Deine Brandwunden-Infektion ist abgeklungen.",
+  "filth.foundry_settlements.blood_pool": "Blutlache"
 }

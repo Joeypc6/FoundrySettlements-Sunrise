@@ -59,6 +59,8 @@ pub struct Crawl {
     best: f64,
     progress_at: u64,
     retry_at: u64,
+    /// Last cell that received a crawling blood trail stain (NEW-BLOOD1).
+    last_trail: Option<Pos>,
 }
 
 impl Crawl {
@@ -133,6 +135,17 @@ impl Camp {
             state.moving = true;
             w.set_pose(id, Pose::Crawl as u8);
             w.set_move_speed(id, 1.0);
+        }
+        // NEW-BLOOD1: crawling bleeding colonists leave a level-1 blood trail along their path.
+        if self.colonists[i].body.bleed_rate() > 0.0 {
+            let cell = super::filth_sources::feet_cell(pos);
+            let leave = self.rt.crawl.get(&id).is_none_or(|s| s.last_trail != Some(cell));
+            if leave {
+                if let Some(s) = self.rt.crawl.get_mut(&id) {
+                    s.last_trail = Some(cell);
+                }
+                self.add_filth(w, cell, super::filth::Kind::Blood, 1);
+            }
         }
         w.set_downed_body(id, true, true);
         w.walk_to(id, goal, walk_modifier(pace));

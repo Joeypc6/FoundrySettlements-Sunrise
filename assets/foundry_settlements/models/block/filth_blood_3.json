@@ -1,20 +1,20 @@
 {
   "render_type": "minecraft:cutout",
   "textures": {
-    "decal": "foundry_settlements:block/filth_blood_3",
-    "particle": "foundry_settlements:block/filth_blood_3"
+    "decal": "foundry_settlements:block/filth_blood_1",
+    "particle": "foundry_settlements:block/filth_blood_1"
   },
   "elements": [
     {
       "from": [
+        0.29,
         0,
-        0,
-        0
+        0.29
       ],
       "to": [
-        16,
-        1,
-        16
+        15.71,
+        0.14,
+        15.71
       ],
       "faces": {
         "up": {
@@ -25,7 +25,8 @@
             16,
             16
           ],
-          "tintindex": 0
+          "tintindex": 0,
+          "rotation": 180
         },
         "down": {
           "texture": "#decal",
@@ -36,8 +37,111 @@
             16
           ],
           "cullface": "down",
-          "tintindex": 0
+          "tintindex": 0,
+          "rotation": 180
         }
+      }
+    },
+    {
+      "from": [
+        1.93,
+        0.225,
+        0.0
+      ],
+      "to": [
+        16.0,
+        0.245,
+        14.07
+      ],
+      "faces": {
+        "up": {
+          "texture": "#decal",
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "tintindex": 0,
+          "rotation": 90
+        }
+      },
+      "rotation": {
+        "origin": [
+          8.96,
+          0.245,
+          7.04
+        ],
+        "axis": "y",
+        "angle": -22.5
+      }
+    },
+    {
+      "from": [
+        2.71,
+        0.33,
+        0.0
+      ],
+      "to": [
+        14.12,
+        0.35,
+        11.41
+      ],
+      "faces": {
+        "up": {
+          "texture": "#decal",
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "tintindex": 0,
+          "rotation": 270
+        }
+      },
+      "rotation": {
+        "origin": [
+          8.41,
+          0.35,
+          5.71
+        ],
+        "axis": "y",
+        "angle": 45.0
+      }
+    },
+    {
+      "from": [
+        4.07,
+        0.435,
+        2.3
+      ],
+      "to": [
+        15.5,
+        0.455,
+        13.73
+      ],
+      "faces": {
+        "up": {
+          "texture": "#decal",
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "tintindex": 0,
+          "rotation": 90
+        }
+      },
+      "rotation": {
+        "origin": [
+          9.79,
+          0.455,
+          8.02
+        ],
+        "axis": "y",
+        "angle": 22.5
       }
     }
   ]

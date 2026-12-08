@@ -984,3 +984,18 @@ fn camp_raider_spawner_hooks_take_no_state() {
     });
     super::raiders::reset();
 }
+
+/// NEW-BLOOD1: combat blood hit queueing never touches `STATE`.
+#[test]
+fn combat_blood_damage_hook_never_reenters_state() {
+    let _q = queues();
+    super::filth::reset();
+    with_state(|_| {
+        super::filth::note_combat_hit(42, "minecraft:player", "minecraft:mob_attack", 6.0);
+        // Non-bleeding damage types and non-bleeding mobs are ignored.
+        super::filth::note_combat_hit(43, "minecraft:player", "minecraft:drown", 4.0);
+        super::filth::note_combat_hit(44, "minecraft:skeleton", "minecraft:player_attack", 8.0);
+    });
+    assert_eq!(super::filth::take_combat_hits(), vec![(42, "minecraft:player".to_owned(), "minecraft:mob_attack".to_owned(), 6.0)]);
+    super::filth::reset();
+}
