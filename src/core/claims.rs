@@ -98,6 +98,11 @@ pub fn claimed_by(claims: &[Claim], p: Pos) -> Option<usize> {
     claims.iter().position(|c| c.holds(p))
 }
 
+/// The colony `player` is standing in and belongs to; a fully abandoned one is nobody's.
+pub fn own_colony_at(camps: &[Camp], player: u128, p: Pos) -> Option<usize> {
+    camps.iter().position(|c| !c.fully_abandoned && c.admits(player) && Claim::of(c).holds(p))
+}
+
 /// Whether `player` may do `action` at `p`: unclaimed land is free, a claim asks the player's rank.
 pub fn may(claims: &[Claim], player: u128, p: Pos, action: Action) -> bool {
     claimed_by(claims, p).is_none_or(|i| claims[i].can(player, action))
@@ -138,4 +143,30 @@ pub fn founding(claims: &[Claim], player: u128, p: Pos, rules: &Rules) -> Result
     // B3-colony-distance: distance, claim range and the colonies-per-player cap.
     super::colony_distance::check(claims, player, p, rules)?;
     Ok(Founding::New)
+}
+
+#[cfg(test)]
+mod own_colony_tests {
+    use super::super::permissions::Rank;
+    use super::*;
+
+    #[test]
+    fn the_key_finds_only_a_colony_the_player_stands_in_and_belongs_to() {
+        let (owner, friend, stranger) = (1, 2, 3);
+        let mut first = Camp::new(owner, "Dawn", [0, 64, 0]);
+        first.claim_radius = 2;
+        first.permissions.set_rank(friend, Rank::Friend);
+        let mut second = Camp::new(stranger, "Dusk", [800, 64, 0]);
+        second.claim_radius = 2;
+        second.hall = Some([1600, 64, 0]);
+        let mut camps = [first, second];
+        assert_eq!(own_colony_at(&camps, owner, [0, 64, 0]), Some(0));
+        assert_eq!(own_colony_at(&camps, friend, [47, -10, -32]), Some(0));
+        assert_eq!(own_colony_at(&camps, owner, [48, 64, 0]), None);
+        assert_eq!(own_colony_at(&camps, stranger, [0, 64, 0]), None);
+        assert_eq!(own_colony_at(&camps, stranger, [800, 64, 0]), None);
+        assert_eq!(own_colony_at(&camps, stranger, [1600, 64, 0]), Some(1));
+        camps[0].fully_abandoned = true;
+        assert_eq!(own_colony_at(&camps, owner, [0, 64, 0]), None);
+    }
 }

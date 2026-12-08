@@ -2851,5 +2851,8 @@
   "work_desc.foundry_settlements.art": "Makes works of art.",
   "work_desc.foundry_settlements.warden": "Feeds prisoners and talks them down.",
   "work_desc.foundry_settlements.fish": "Catches fish.",
-  "work_desc.foundry_settlements.electrician": "Wires and repairs the power grid."
+  "work_desc.foundry_settlements.electrician": "Wires and repairs the power grid.",
+  "key.categories.foundry_settlements": "Foundry Settlements",
+  "key.foundry_settlements.colony_menu": "Open colony management",
+  "message.foundry_settlements.not_in_colony": "Not in a colony."
 }

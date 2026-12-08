@@ -50,6 +50,7 @@ pub(crate) fn texts_of(p: &PaperView) -> Vec<String> {
             Row::Item { title, sub, .. } => out.extend([en(title), en(sub)]),
             Row::Button { lead, label, .. } => out.extend(lead.iter().map(en).chain([en(label)])),
             Row::Skill { name, .. } => out.push(en(name)),
+            Row::Hint { text, tip } => out.extend([en(text), en(tip)]),
             Row::Goods { title, sub, buttons, .. } => out.extend([en(title), en(sub)].into_iter().chain(buttons.iter().map(|b| en(&b.label)))),
         }
     }
@@ -527,4 +528,39 @@ fn dump_the_paper_windows_for_the_preview() {
     if std::env::var_os("FOUNDRY_UI_DUMP").is_some() {
         std::fs::write(root().join("tools/ui_preview_cmds_b.json"), out).unwrap();
     }
+}
+
+#[test]
+fn a_trait_is_a_plain_label_that_explains_itself_only_under_the_pointer() {
+    let (mut camp, _, worker) = camp();
+    camp.colonists[0].traits = vec![crate::core::people::Trait::Diligent];
+    let mood = super::body::open(worker, &super::body::MOOD);
+    let (view, targets) = build::view(&camp, mood, camp.owner, &Live::default(), 0).unwrap();
+    let Body::Colonist(p) = &view.body else { panic!("not the body sheet") };
+    let row = p.rows.iter().position(|r| matches!(r, Row::Hint { .. })).unwrap();
+    let Row::Hint { text, tip } = &p.rows[row] else { unreachable!() };
+    let (name, desc) = (en(text), en(tip));
+    assert!(!p.rows[row].pressable());
+    assert_eq!(targets.rows[row], Click::Nothing);
+
+    let geom = compose::list_geom(&view).unwrap();
+    let scroll = geom.clamp(row as i64);
+    let [x, y, _, h] = geom.row_rect(row, scroll).unwrap();
+    let label_end = x + measure(&name) + 4.0;
+    let tooltip = |pointer| {
+        frames(&camp, mood, scroll, pointer).cmds.into_iter().find_map(|c| match c {
+            Cmd::Tooltip(lines) => Some(lines),
+            _ => None,
+        })
+    };
+    let lines = tooltip([x + 3.0, y + h / 2.0]).expect("a tooltip over the label");
+    assert_eq!(lines[0], name);
+    assert_eq!(lines[1..].join(" "), desc);
+    assert!(lines[1..].iter().all(|l| measure(l) <= 200.0));
+    assert_eq!(tooltip([label_end + 1.0, y + h / 2.0]), None);
+
+    let f = frames(&camp, mood, scroll, [x + 3.0, y + h / 2.0]);
+    let hit = f.hit_at([x + 3.0, y + h / 2.0]).unwrap();
+    assert_eq!(hit.target, Target::Info);
+    assert!(!f.cmds.iter().any(|c| matches!(c, Cmd::Sprite { dst, .. } | Cmd::Fill { rect: dst, .. } if dst[0] == x && dst[1] == y && dst[2] < 200.0)));
 }

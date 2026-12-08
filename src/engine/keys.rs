@@ -1,0 +1,59 @@
+//! The colony management key: the server answers a press with the book of the colony the player stands in.
+
+use super::state::with_state;
+use super::{DIMENSION, screens};
+use crate::core::claims;
+use crate::core::screens::Screen;
+use crate::tr;
+use mod_api::*;
+use std::sync::OnceLock;
+
+const MOD_ID: &str = "foundry_settlements";
+const KEY_ID: &str = "colony_menu";
+const NET_OPEN: &str = "foundry_settlements:colony_menu";
+
+static TO_SERVER: OnceLock<ToServer<u8>> = OnceLock::new();
+
+pub fn register(r: &mut dyn Registrar) {
+    r.register_key_mapping(
+        KeyRegistration::new(KEY_ID, "key.keyboard.y")
+            .label("key.foundry_settlements.colony_menu")
+            .category("key.categories.foundry_settlements")
+            .context(KeyConflictContext::InGame),
+    );
+    let token = r.payload_handlers().registrar("1").play_to_server_typed::<u8>(PayloadId(NET_OPEN.into()), |_, cx| {
+        let player = cx.player().map_err(|e| format!("{e:?}"))?;
+        let host = cx.server_host().map_err(|e| format!("{e:?}"))?;
+        open_here(host, player);
+        Ok(())
+    });
+    let _ = TO_SERVER.set(token);
+}
+
+fn open_here(host: &mut dyn ServerHost, player: PlayerRef) {
+    let overworld = player.level(&*host).is_some_and(|l| host.level(DIMENSION) == Some(l));
+    let at = overworld.then(|| player.entity().position(&*host)).flatten();
+    let camp = at.and_then(|p| {
+        let pos = p.map(|v| v.floor() as i32);
+        with_state(|s| claims::own_colony_at(&s.camps, player.uuid(), pos).map(|i| (s.camps[i].owner, s.camps[i].name.clone())))
+    });
+    let said = match camp {
+        Some(id) => screens::open_in(host, player, id, Screen::Camp),
+        None => Err(tr!("message.foundry_settlements.not_in_colony", "Not in a colony.")),
+    };
+    if let Err(why) = said {
+        let _ = player.tell(host, why);
+    }
+}
+
+pub fn client_tick(host: &mut dyn ClientHost) {
+    let Ok(mapping) = host.mod_key_mapping(MOD_ID, KEY_ID) else { return };
+    let mut pressed = false;
+    while mapping.consume_click(host).unwrap_or(false) {
+        pressed = true;
+    }
+    let Some(token) = TO_SERVER.get().filter(|_| pressed) else { return };
+    if let Err(e) = token.send(host, &0) {
+        log::warn!("foundry: the colony key's request wasn't sent: {e:?}");
+    }
+}
