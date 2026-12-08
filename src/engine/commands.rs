@@ -1045,7 +1045,8 @@ pub fn all() -> Vec<CommandRegistration> {
                 "mood" => 3,
                 "skills" => 4,
                 "gear" => 5,
-                _ => return fail(tr!("message.foundry_settlements.menu_tabs", "Tabs: overview, body, operations, mood, skills, gear.")),
+                "social" => 6,
+                _ => return fail(tr!("message.foundry_settlements.menu_tabs", "Tabs: overview, body, operations, mood, skills, gear, social.")),
             };
             let owner = player.uuid();
             let at = player.entity().position(&*host);
