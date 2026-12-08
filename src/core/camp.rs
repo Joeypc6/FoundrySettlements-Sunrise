@@ -1849,6 +1849,7 @@ impl Camp {
     fn body_pass(&mut self, w: &mut dyn World, now: u64, dt: f32) {
         self.apply_set_downs(w, now);
         self.carry_follow(w);
+        super::animals::butcher::carry_follow(self, w);
         if !self.rt.downed_seen {
             self.rt.downed_seen = true;
             for i in 0..self.colonists.len() {
@@ -3136,7 +3137,7 @@ impl Camp {
             }
             let urgent = fleeing || matches!(stage.action, Action::Attack { .. }) || matches!(&task.kind, TaskKind::Job(k) if super::fire_fighting::is_fire_work(k));
             let pace = traits::move_mult(&self.colonists[i].traits) * f64::from(super::research_effects::walk_mult(self));
-            let load = if self.rt.carrying.iter().any(|(_, c)| *c == id) { 0.8 } else { 1.0 };
+            let load = if self.rt.carrying.iter().any(|(_, c)| *c == id) || self.rt.carried_animal.values().any(|&c| c == id) { 0.8 } else { 1.0 };
             w.walk_to(id, stage.at, if urgent { RUN } else { SPEED } * pace * load);
             return;
         }

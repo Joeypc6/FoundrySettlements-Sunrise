@@ -1,13 +1,76 @@
-//! Carrying an animal. Filled by A3.
+//! Carrying an animal (spec 5.4). A3.
 
+use crate::core::animals::butcher::CARRY_Y_OFFSET;
+use crate::core::animals::{TAG_CORPSE, TAG_DOWNED, TAG_TAMED};
 use crate::core::{ColonistId, Pos, Reason};
 use crate::engine::world::SunriseWorld;
 use mod_api::*;
 
-/// A3.
-pub fn carry(_w: &mut SunriseWorld<'_, '_>, _c: ColonistId, _animal: EntityRef, _to: Option<Pos>) -> Result<(), Reason> {
-    Err(Reason::Refused("interactions unsupported".into()))
+/// Sets or clears `NoGravity` on an entity via NBT merge (always safe across all mobs).
+pub(super) fn set_no_gravity(host: &mut dyn ServerHost, entity: EntityRef, no_gravity: bool) {
+    let mut nbt = Compound::new();
+    nbt.insert(JavaString::from("NoGravity"), Tag::Byte(i8::from(no_gravity)));
+    let _ = entity.merge_nbt(host, nbt);
 }
 
-/// A3.
-pub fn joined(_host: &mut dyn ServerHost, _entity: EntityRef, _kind: &str) {}
+fn is_tagged_animal(host: &dyn Host, entity: EntityRef) -> bool {
+    let f = super::table::get(entity.id());
+    if f.corpse || f.downed || f.tamed {
+        return true;
+    }
+    entity.tags(host).is_some_and(|tags| tags.contains(TAG_CORPSE) || tags.contains(TAG_DOWNED) || tags.contains(TAG_TAMED))
+}
+
+/// Lifts/holds `animal` 1.2 blocks above carrier `c` (`to == None`), or sets it down at `to` and restores gravity. A3.
+pub fn carry(w: &mut SunriseWorld<'_, '_>, c: ColonistId, animal: EntityRef, to: Option<Pos>) -> Result<(), Reason> {
+    let level = w.level;
+    let carrier = w.entities.get(&c).copied();
+    let host = &mut **w.host.get_mut();
+    if animal.is_alive(&*host) != Some(true) {
+        return Err(Reason::Unloaded);
+    }
+    match to {
+        None => {
+            let carrier = carrier.ok_or(Reason::Unloaded)?;
+            let pos = carrier.position(&*host).ok_or(Reason::Unloaded)?;
+            set_no_gravity(host, animal, true);
+            if let Some(mob) = host.mob(animal) {
+                let _ = mob.set_ai_paused(host, true);
+            }
+            let _ = animal.detach_leash(host, true);
+            let _ = animal.stop_riding(host);
+            let _ = animal.teleport_to(host, [pos[0], pos[1] + CARRY_Y_OFFSET, pos[2]], None);
+            Ok(())
+        }
+        Some(pos) => {
+            set_no_gravity(host, animal, false);
+            let occupied = level.block_state(&*host, pos).is_some_and(|bs| {
+                bs.block()
+                    .id(&*host)
+                    .is_some_and(|id| id != "minecraft:air" && id != "minecraft:cave_air" && id != "minecraft:void_air")
+            });
+            let y = if occupied { f64::from(pos[1]) + 1.0 } else { f64::from(pos[1]) + 0.05 };
+            let _ = animal.teleport_to(host, [f64::from(pos[0]) + 0.5, y, f64::from(pos[2]) + 0.5], None);
+            let f = super::table::get(animal.id());
+            if !f.downed && !f.corpse {
+                if let Some(mob) = host.mob(animal) {
+                    let _ = mob.set_ai_paused(host, false);
+                }
+            }
+            Ok(())
+        }
+    }
+}
+
+/// Clears `NoGravity` on tagged animals when they join a level so a save mid-carry never leaves one floating (spec 5.4). A3.
+pub fn joined(host: &mut dyn ServerHost, entity: EntityRef, _kind: &str) {
+    if is_tagged_animal(&*host, entity) {
+        set_no_gravity(host, entity, false);
+    }
+}
+
+/// Probe for `reentry_tests`: confirms carry hooks only touch `table`, never `with_state`.
+#[cfg(test)]
+pub(crate) fn probe(id: u32) {
+    let _ = super::table::get(id);
+}
