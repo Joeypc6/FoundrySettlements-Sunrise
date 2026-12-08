@@ -2773,5 +2773,12 @@
   "thought.foundry_settlements.saw_night_lights": "Nachtlichter gesehen",
   "thought.foundry_settlements.attended_feast": "Koloniefest besucht",
   "thought.foundry_settlements.crafted_masterwork": "Meisterwerk gefertigt",
-  "thought.foundry_settlements.colony_milestone": "Kolonie-Meilenstein"
+  "thought.foundry_settlements.colony_milestone": "Kolonie-Meilenstein",
+  "ui.foundry_settlements.response_header": "Bei Bedrohung",
+  "ui.foundry_settlements.response_attack": "Angreifen",
+  "ui.foundry_settlements.response_flee": "In Deckung fliehen",
+  "ui.foundry_settlements.response_ignore": "Ignorieren",
+  "ui.foundry_settlements.response_default": "Kolonie-Standard (%s)",
+  "ui.foundry_settlements.response_colony": "Kolonie-Standard",
+  "ui.foundry_settlements.response_colony_tip": "Ändert, was jeder Kolonist ohne eigene Wahl tut"
 }

@@ -87,6 +87,7 @@ pub mod garments;
 pub mod hall;
 pub mod hearth;
 pub mod heating;
+pub mod hostility;
 pub mod icebox;
 pub mod infection;
 pub mod infest;
