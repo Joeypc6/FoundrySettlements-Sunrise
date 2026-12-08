@@ -172,6 +172,8 @@ struct RaidMock {
     spawned_colonists: Vec<(u128, String, Vec3)>,
     // RAIDS-R4B
     offhand: std::collections::BTreeMap<u128, Option<String>>,
+    // KIDNAP K10
+    turned_spawns: Vec<turned::TurnedSpawn>,
 }
 
 impl World for Mock {
@@ -187,6 +189,15 @@ impl World for Mock {
                 self.raid.next
             })
             .collect()
+    }
+    fn turned_spawn(&mut self, raider: &turned::TurnedSpawn) -> Option<u128> {
+        if !self.raid.on {
+            return None;
+        }
+        self.raid.next += 1;
+        self.raid.raiders.insert(self.raid.next, (turned::ENTITY, raider.at));
+        self.raid.turned_spawns.push(raider.clone());
+        Some(self.raid.next)
     }
     fn raider_pos(&self, uuid: u128) -> Option<Vec3> {
         self.raid.raiders.get(&uuid).map(|r| r.1)
@@ -3605,6 +3616,7 @@ mod markers_tests;
 mod prison_camp_tests;
 mod ransom_tests;
 mod rumour_tests;
+mod turned_tests;
 // KIDNAP (end)
 mod revival_tests;
 

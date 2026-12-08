@@ -69,7 +69,7 @@ fn death_leaves_a_corpse_with_name_time_and_a_block() {
 fn prisoners_guests_and_raiders_leave_corpses_too() {
     let (mut m, mut camp) = setup(2);
     let (pris, other) = (camp.colonists[0].id, camp.colonists[1].id);
-    camp.colonists[0].prisoner = Some(crate::core::prison::Prisoner { id: 1, kind: crate::core::prison::Kind::Raider, resistance: 1.0, order: crate::core::prison::Order::ReduceResistance, mood: 0, food: 1.0, cot: [0, 64, 0], break_in: 100.0, since_talk: 0, faction: Some(2), guilty_until: 0, was_colonist: false, factionless: false });
+    camp.colonists[0].prisoner = Some(crate::core::prison::Prisoner { id: 1, kind: crate::core::prison::Kind::Raider, resistance: 1.0, order: crate::core::prison::Order::ReduceResistance, mood: 0, food: 1.0, cot: [0, 64, 0], break_in: 100.0, since_talk: 0, faction: Some(2), guilty_until: 0, was_colonist: false, factionless: false, was_turned_captive: false });
     camp.died(pris, "minecraft:zombie", [3, 64, 3], 50);
     camp.trade.guests.push(crate::core::events::Guest { uuid: 77, name: "Wanderer".into(), ..Default::default() });
     assert!(camp.guest_died(77, Some([7, 64, 7]), 60));
@@ -123,7 +123,7 @@ fn rot_stink_is_a_mood_debuff_for_those_near_and_in_the_room_not_far_off() {
     m.pos.insert(near, [6.5, 64.0, 5.5]);
     m.pos.insert(far, [60.5, 64.0, 5.5]);
     m.pos.insert(camp.colonists[2].id, [5.5, 64.0, 6.5]);
-    camp.colonists[2].prisoner = Some(crate::core::prison::Prisoner { id: 1, kind: crate::core::prison::Kind::Raider, resistance: 1.0, order: crate::core::prison::Order::ReduceResistance, mood: 0, food: 1.0, cot: [0, 64, 0], break_in: 100.0, since_talk: 0, faction: None, guilty_until: 0, was_colonist: false, factionless: false });
+    camp.colonists[2].prisoner = Some(crate::core::prison::Prisoner { id: 1, kind: crate::core::prison::Kind::Raider, resistance: 1.0, order: crate::core::prison::Order::ReduceResistance, mood: 0, food: 1.0, cot: [0, 64, 0], break_in: 100.0, since_talk: 0, faction: None, guilty_until: 0, was_colonist: false, factionless: false, was_turned_captive: false });
     lay(&mut camp, &mut m, [5, 64, 5]);
     camp.observe_corpses(&m, m.time);
     assert_eq!(thought(&camp, 0, "rot_stink", m.time), 0, "a fresh corpse does not stink");
