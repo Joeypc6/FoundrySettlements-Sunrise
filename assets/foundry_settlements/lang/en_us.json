@@ -2521,5 +2521,17 @@
   "message.foundry_settlements.quest_stranger_row": "Quest: Someone is being held at %s %s (%s h left)",
   "thought.foundry_settlements.ate_raw_food": "Ate raw food",
   "tooltip.foundry_settlements.food_rebalance": "Food: %s | Saturation: %s",
-  "tooltip.foundry_settlements.food_raw_penalty": "Raw food (mood penalty for colonists)"
+  "tooltip.foundry_settlements.food_raw_penalty": "Raw food (mood penalty for colonists)",
+  "message.foundry_settlements.animal_herd_empty": "No animals in the herd.",
+  "guide.foundry_settlements.people.4": "Lover couples (a man and a woman) with a free home bed nearby can have children, who eat, sleep and shelter until they grow up.",
+  "message.foundry_settlements.child_born": "%s was born to %s and %s!",
+  "message.foundry_settlements.child_grew_up": "%s has grown up!",
+  "message.foundry_settlements.kin_child_no_lover": "Children cannot be lovers.",
+  "error.foundry_settlements.child_cannot_hire": "%s is a child and cannot take a job.",
+  "error.foundry_settlements.birth_disabled": "Births are disabled.",
+  "error.foundry_settlements.birth_cap_full": "The camp is at its population cap.",
+  "error.foundry_settlements.birth_needs_adults": "A birth needs at least two adult colonists.",
+  "error.foundry_settlements.birth_no_bed": "A birth needs a free home bed.",
+  "error.foundry_settlements.birth_no_couple": "No man-and-woman lover couple has a free home bed within 50 blocks.",
+  "error.foundry_settlements.birth_spawn_failed": "Could not spawn the child here."
 }
