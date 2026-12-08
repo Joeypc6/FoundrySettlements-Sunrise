@@ -9,7 +9,7 @@ pub const PAGES: [(&str, usize); 13] = [
     ("building", 5),
     ("professions", 4),
     ("hiring", 3),
-    ("people", 4),
+    ("people", 5),
     ("gear", 3),
     ("bionics", 5),
     ("filth", 4),
@@ -90,6 +90,20 @@ mod tests {
             assert!(map["guide.foundry_settlements.filth"].is_string(), "{lang} title");
             for n in 0..lines {
                 assert!(map[format!("guide.foundry_settlements.filth.{n}")].is_string(), "{lang} line {n}");
+            }
+        }
+    }
+
+    #[test]
+    fn people_guide_page_has_en_and_de_lines() {
+        let lines = PAGES.iter().find(|p| p.0 == "people").expect("people page").1;
+        assert!(lines >= 5);
+        let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("assets/foundry_settlements/lang");
+        for lang in ["en_us.json", "de_de.json"] {
+            let map: Value = serde_json::from_str(&std::fs::read_to_string(root.join(lang)).unwrap()).unwrap();
+            assert!(map["guide.foundry_settlements.people"].is_string(), "{lang} title");
+            for n in 0..lines {
+                assert!(map[format!("guide.foundry_settlements.people.{n}")].is_string(), "{lang} line {n}");
             }
         }
     }

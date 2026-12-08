@@ -94,6 +94,8 @@ struct Mock {
     /// Crawling: the last walk order's speed, and each colonist's (prone, crawling) body.
     walk_speeds: HashMap<ColonistId, f64>,
     bodies_down: HashMap<ColonistId, (bool, bool)>,
+    /// KIDNAP K4: last child scale flag written per colonist.
+    child_scales: HashMap<ColonistId, bool>,
     /// TS1: the climate every position has (None: unknown).
     climate: Option<temperature::Climate>,
     /// AP-quality-stack: items given with a quality (non-Normal ones), and the per-quality stock the
@@ -651,6 +653,9 @@ impl World for Mock {
     }
     fn set_downed_body(&mut self, c: ColonistId, prone: bool, crawling: bool) {
         self.bodies_down.insert(c, (prone, crawling));
+    }
+    fn set_child_scale(&mut self, c: ColonistId, child: bool) {
+        self.child_scales.insert(c, child);
     }
     fn place_colonist(&mut self, c: ColonistId, at: Vec3) {
         self.pos.insert(c, at);
@@ -3608,6 +3613,7 @@ mod raid_fire_units_tests;
 // VILLAGES-V2: filled by V5.
 mod infected_tests;
 // KIDNAP (begin)
+mod births_tests;
 mod captive_quests_tests;
 mod captive_thoughts_tests;
 mod captivity_tests;

@@ -130,7 +130,7 @@ pub fn has_live_tie(camp: &Camp, target: ColonistId) -> bool {
     camp.colonists.iter().any(|c| c.prisoner.is_none() && relation(&camp.kin, c.id, target).is_some())
 }
 
-fn ensure_min_bond(camp: &mut Camp, a: ColonistId, b: ColonistId, min: i32) {
+pub(crate) fn ensure_min_bond(camp: &mut Camp, a: ColonistId, b: ColonistId, min: i32) {
     for c in &mut camp.colonists {
         if c.id == a {
             let e = c.bonds.colonists.entry(b.0).or_insert(0);
@@ -159,7 +159,7 @@ fn ensure_min_bond(camp: &mut Camp, a: ColonistId, b: ColonistId, min: i32) {
     }
 }
 
-fn add_symmetric_tie(camp: &mut Camp, a: ColonistId, b: ColonistId, kind: TieKind) -> bool {
+pub(crate) fn add_symmetric_tie(camp: &mut Camp, a: ColonistId, b: ColonistId, kind: TieKind) -> bool {
     if a == b || camp.kin.len() >= KIN_CAP {
         return false;
     }
@@ -374,6 +374,10 @@ pub fn set_tie_by_name(camp: &mut Camp, a_name: &str, b_name: &str, tie: &str) -
             Ok(line!("message.foundry_settlements.kin_cleared", "Cleared tie between %s and %s.", name_a, name_b))
         }
         "lover" => {
+            let is_child = |id: ColonistId| camp.colonists.iter().any(|c| c.id == id && c.child_until.is_some());
+            if is_child(a) || is_child(b) {
+                return Err(line!("message.foundry_settlements.kin_child_no_lover", "Children cannot be lovers."));
+            }
             if is_kin(&camp.kin, a, b) {
                 return Err(line!("message.foundry_settlements.kin_already_kin", "%s and %s are kin and cannot be lovers.", name_a, name_b));
             }

@@ -10,6 +10,7 @@ pub mod animals;
 pub mod bench;
 pub mod buildings;
 pub mod burns;
+pub mod children;
 pub mod citizens;
 pub mod climate;
 pub mod commands;
