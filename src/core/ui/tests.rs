@@ -305,7 +305,8 @@ fn every_button_id_maps_to_the_click_it_stands_for() {
     assert_eq!(r(&hall, Act::Tab, 3), Some(Click::Open(Screen::WorkOrders(0))));
     assert_eq!(r(&hall, Act::Tab, 4), Some(Click::Open(Screen::Rooms)));
     assert_eq!(r(&hall, Act::Tab, 5), Some(Click::Open(Screen::Stock)));
-    assert_eq!(r(&hall, Act::Tab, 6), None);
+    assert_eq!(r(&hall, Act::Tab, 6), Some(Click::Open(Screen::Activity)));
+    assert_eq!(r(&hall, Act::Tab, 7), None);
     assert_eq!(r(&hall, Act::Close, 0), Some(Click::Close));
     for link in Link::ALL {
         assert_eq!(r(&hall, Act::Link, link.row()), Some(Click::Open(link.screen())));
@@ -586,9 +587,9 @@ fn the_town_hall_tabs_open_their_pages() {
             }
         }
     }
-    assert_eq!(tabs, [0, 1, 2, 3, 4, 5]);
+    assert_eq!(tabs, [0, 1, 2, 3, 4, 5, 6]);
     // The current tab shows its label ribbon without the pointer; a hovered one does too.
-    let labels = |f: &compose::Frame| texts(f).into_iter().filter(|t| ["Overview", "Citizens", "Permissions", "Work orders", "Rooms", "Stock"].contains(&t.as_str())).collect::<Vec<_>>();
+    let labels = |f: &compose::Frame| texts(f).into_iter().filter(|t| ["Overview", "Citizens", "Permissions", "Work orders", "Rooms", "Stock", "Activity"].contains(&t.as_str())).collect::<Vec<_>>();
     assert_eq!(labels(&f), ["Overview"]);
     let rooms = f.hits.iter().find(|h| matches!(h.target, Target::Send(i) if i.act == Act::Tab && i.row == 4)).unwrap().rect;
     let hovered = run(&sample_overview(), 0, [rooms[0] + 5.0, rooms[1] + 5.0]);
