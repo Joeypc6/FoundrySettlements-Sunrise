@@ -2081,7 +2081,7 @@ impl Camp {
         self.note_positions(&*w);
         // VILLAGES-V5: a win puts the id in `turning` before the kill; `apply_death` reads it.
         let now = self.rt.last_tick.unwrap_or(0);
-        let turns = self.index(id).is_some_and(|i| super::infected::roll(&mut self.colonists[i], w.difficulty_id(), now));
+        let turns = self.rt.rules.zombie_infection && self.index(id).is_some_and(|i| super::infected::roll(&mut self.colonists[i], w.difficulty_id(), now));
         if turns {
             self.rt.turning.push(id);
         }
