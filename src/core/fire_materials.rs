@@ -77,7 +77,8 @@ pub fn foundry(path: &str) -> Option<Option<Material>> {
             || p.starts_with("copper_wire_")
             || p.starts_with("gold_cable_")
             || p.starts_with("gold_wire_")
-            || p.starts_with("transformer_") =>
+            || p.starts_with("transformer_")
+            || p.starts_with("battery_buffer_") =>
         {
             NEVER
         }

@@ -7,6 +7,7 @@
 //! - here: the tick driver, the colonist entity's setup and its brain behavior.
 
 pub mod animals;
+pub mod battery;
 pub mod bench;
 pub mod buildings;
 pub mod burns;
@@ -148,6 +149,7 @@ pub fn register(r: &mut dyn Registrar) {
     freezer::register(r);
     preview::register(r);
     stack_quality::register(r);
+    battery::register(r);
     part_item::register(r);
     part_block::register(r);
     part_player::register(r);

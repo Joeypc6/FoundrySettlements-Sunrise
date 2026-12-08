@@ -509,6 +509,7 @@ pub enum PowerNode {
     BurntCable,
     Transformer(TransformerState),
     Machine(MachineNode),
+    BatteryBuffer(super::battery::BatteryBufferState),
 }
 
 impl PowerNode {
@@ -527,6 +528,9 @@ impl PowerNode {
         if let Some(pair) = TransformerPair::from_block_id(id) {
             let face = facing.map(Face::from_name).unwrap_or(Face::North);
             return Some(PowerNode::Transformer(TransformerState::new(pair, face)));
+        }
+        if let Some(buf) = super::battery::BatteryBufferState::from_block(id, facing) {
+            return Some(PowerNode::BatteryBuffer(buf));
         }
         None
     }
@@ -553,6 +557,7 @@ pub enum MeterReading {
     BurntCable,
     Transformer { pair: TransformerPair, mode: TransformerMode, hv_face: Face, stored_eu: u32, capacity_eu: u32, last_voltage: u32, last_amps: u32 },
     Machine { max_tier: VoltageTier, stored_eu: u32, capacity_eu: u32, last_voltage: u32, last_amps: u32 },
+    BatteryBuffer { tier: VoltageTier, batteries: usize, slots: usize, stored_eu: u64, capacity_eu: u64, comparator: u8, last_voltage: u32, last_amps: u32 },
 }
 
 /// Connected component of loaded cables.
@@ -629,6 +634,8 @@ pub struct PowerGrid {
     tick_amps: BTreeMap<Pos, u32>,
     #[serde(skip)]
     sink_amps: BTreeMap<Pos, u32>,
+    #[serde(skip)]
+    scattered_batteries: Vec<(Pos, Vec<super::battery::BatteryItem>)>,
 }
 
 impl PowerGrid {
@@ -732,7 +739,7 @@ impl PowerGrid {
                                 queue.push_back(nb);
                             }
                         }
-                        Some(PowerNode::Transformer(_)) | Some(PowerNode::Machine(_)) => {
+                        Some(PowerNode::Transformer(_)) | Some(PowerNode::Machine(_)) | Some(PowerNode::BatteryBuffer(_)) => {
                             let ep = (nb, face.opposite());
                             if !net.endpoints.contains(&ep) {
                                 net.endpoints.push(ep);
@@ -769,6 +776,10 @@ impl PowerGrid {
                     m.last_voltage = 0;
                     m.last_amps = 0;
                 }
+                PowerNode::BatteryBuffer(b) => {
+                    b.last_voltage = 0;
+                    b.last_amps = 0;
+                }
                 PowerNode::BurntCable => {}
             }
         }
@@ -785,6 +796,10 @@ impl PowerGrid {
 
     /// Multimeter readout at `pos` (only inspects loaded nodes, or returns persisted info if loaded).
     pub fn read_meter(&mut self, pos: Pos) -> Option<MeterReading> {
+        self.read_meter_with_rules(pos, &Rules::default())
+    }
+
+    pub fn read_meter_with_rules(&mut self, pos: Pos, rules: &Rules) -> Option<MeterReading> {
         self.recompute_if_dirty();
         let net_size = self.pos_to_net.get(&pos).and_then(|&i| self.networks.get(i)).map_or(0, |n| n.cables.len());
         match self.nodes.get(&pos)? {
@@ -807,6 +822,16 @@ impl PowerGrid {
                 capacity_eu: m.capacity_eu,
                 last_voltage: m.last_voltage,
                 last_amps: m.last_amps,
+            }),
+            PowerNode::BatteryBuffer(b) => Some(MeterReading::BatteryBuffer {
+                tier: b.tier,
+                batteries: b.battery_count(),
+                slots: b.slot_count(),
+                stored_eu: b.total_stored_eu(),
+                capacity_eu: b.total_capacity_eu(rules),
+                comparator: b.comparator_signal(rules),
+                last_voltage: b.last_voltage,
+                last_amps: b.last_amps,
             }),
         }
     }
@@ -849,7 +874,10 @@ impl PowerGrid {
         }
 
         // Direct adjacency (no cable between source and sink).
-        if matches!(self.nodes.get(&start), Some(PowerNode::Machine(_)) | Some(PowerNode::Transformer(_))) {
+        if matches!(
+            self.nodes.get(&start),
+            Some(PowerNode::Machine(_)) | Some(PowerNode::Transformer(_)) | Some(PowerNode::BatteryBuffer(_))
+        ) {
             let mut sent = 0;
             for _ in 0..packet.amps {
                 if self.deliver_to_sink(start, via_face.opposite(), packet.voltage, rules, events) {
@@ -868,7 +896,7 @@ impl PowerGrid {
         let mut sent = 0;
         for _ in 0..packet.amps {
             self.recompute_if_dirty();
-            let Some(path_target) = self.find_sink_path(start, from) else {
+            let Some(path_target) = self.find_sink_path(start, from, rules) else {
                 break;
             };
             let (path, sink_pos, sink_face) = path_target;
@@ -985,6 +1013,53 @@ impl PowerGrid {
         }
     }
 
+    /// Steps all loaded battery buffers: emits up to 1 A per charged battery out of `out_face`.
+    pub fn step_battery_buffers(&mut self, rules: &Rules, events: &mut Vec<PowerEvent>) {
+        if !rules.power_enabled {
+            return;
+        }
+        self.recompute_if_dirty();
+        let buffers: Vec<Pos> = self
+            .nodes
+            .iter()
+            .filter_map(|(&pos, node)| matches!(node, PowerNode::BatteryBuffer(_)).then_some(pos))
+            .filter(|&pos| self.is_pos_loaded(pos))
+            .collect();
+
+        for pos in buffers {
+            let Some((v, amps, out_face)) = (match self.nodes.get(&pos) {
+                Some(PowerNode::BatteryBuffer(b)) => Some((b.max_voltage(), b.max_amps_out(), b.out_face)),
+                _ => None,
+            }) else {
+                continue;
+            };
+            if amps == 0 {
+                continue;
+            }
+            let used = self.inject_packet(pos, out_face, Packet::new(v, amps), rules, events);
+            if used > 0 {
+                if let Some(PowerNode::BatteryBuffer(b)) = self.nodes.get_mut(&pos) {
+                    for _ in 0..used {
+                        b.drain_one_packet();
+                    }
+                }
+            }
+        }
+    }
+
+    /// Drains batteries scattered by overvoltage explosions for `engine::battery` to spawn.
+    pub fn take_scattered_batteries(&mut self) -> Vec<(Pos, Vec<super::battery::BatteryItem>)> {
+        std::mem::take(&mut self.scattered_batteries)
+    }
+
+    /// Total stored EU and total capacity EU across all battery buffers, for the Power tab.
+    pub fn buffer_summary(&self, rules: &Rules) -> (u64, u64) {
+        self.nodes.values().fold((0u64, 0u64), |(stored, cap), node| match node {
+            PowerNode::BatteryBuffer(b) => (stored.saturating_add(b.total_stored_eu()), cap.saturating_add(b.total_capacity_eu(rules))),
+            _ => (stored, cap),
+        })
+    }
+
     fn burn_cable(&mut self, pos: Pos, reason: BurnReason, events: &mut Vec<PowerEvent>) {
         self.nodes.insert(pos, PowerNode::BurntCable);
         self.dirty = true;
@@ -993,7 +1068,7 @@ impl PowerGrid {
 
     /// BFS from `start_cable` through loaded cables to the nearest sink that can accept a packet
     /// right now (not `source_pos`). Returns `(cable_path, sink_pos, sink_face)`.
-    fn find_sink_path(&self, start_cable: Pos, source_pos: Pos) -> Option<(Vec<Pos>, Pos, Face)> {
+    fn find_sink_path(&self, start_cable: Pos, source_pos: Pos, rules: &Rules) -> Option<(Vec<Pos>, Pos, Face)> {
         if !matches!(self.nodes.get(&start_cable), Some(PowerNode::Cable { .. })) || !self.is_pos_loaded(start_cable) {
             return None;
         }
@@ -1015,9 +1090,9 @@ impl PowerGrid {
                             queue.push_back(nb);
                         }
                     }
-                    Some(PowerNode::Machine(_)) | Some(PowerNode::Transformer(_)) => {
+                    Some(PowerNode::Machine(_)) | Some(PowerNode::Transformer(_)) | Some(PowerNode::BatteryBuffer(_)) => {
                         let sink_face = face.opposite();
-                        if self.sink_can_accept(nb, sink_face) {
+                        if self.sink_can_accept(nb, sink_face, rules) {
                             let mut path = Vec::new();
                             let mut step = Some(cur);
                             while let Some(p) = step {
@@ -1035,7 +1110,7 @@ impl PowerGrid {
         None
     }
 
-    fn sink_can_accept(&self, pos: Pos, face: Face) -> bool {
+    fn sink_can_accept(&self, pos: Pos, face: Face, rules: &Rules) -> bool {
         let used = self.sink_amps.get(&pos).copied().unwrap_or(0);
         match self.nodes.get(&pos) {
             Some(PowerNode::Machine(m)) => used < m.max_amps && m.stored_eu < m.capacity_eu,
@@ -1049,12 +1124,13 @@ impl PowerGrid {
                 };
                 used < max_in
             }
+            Some(PowerNode::BatteryBuffer(b)) => b.accepts_on_face(face) && used < b.max_amps_in(rules),
             _ => false,
         }
     }
 
     fn deliver_to_sink(&mut self, pos: Pos, face: Face, voltage: u32, rules: &Rules, events: &mut Vec<PowerEvent>) -> bool {
-        if !self.sink_can_accept(pos, face) {
+        if !self.sink_can_accept(pos, face, rules) {
             return false;
         }
         match self.nodes.get_mut(&pos) {
@@ -1089,6 +1165,23 @@ impl PowerGrid {
                 *self.sink_amps.entry(pos).or_default() += 1;
                 true
             }
+            Some(PowerNode::BatteryBuffer(b)) => match b.accept_packet(voltage, rules) {
+                Ok(accepted) if accepted > 0 => {
+                    *self.sink_amps.entry(pos).or_default() += 1;
+                    true
+                }
+                Ok(_) => false,
+                Err(OvervoltageError { received_v, max_v }) => {
+                    let scattered = b.scatter_on_overvolt();
+                    if !scattered.is_empty() {
+                        self.scattered_batteries.push((pos, scattered));
+                    }
+                    self.nodes.remove(&pos);
+                    self.dirty = true;
+                    events.push(PowerEvent::Overvoltage { pos, received_v, max_v, explodes: rules.power_overvolt_explodes });
+                    true
+                }
+            },
             _ => false,
         }
     }
@@ -1124,6 +1217,16 @@ pub enum MeterLine {
         voltage: u32,
         amps: u32,
     },
+    BatteryBuffer {
+        tier: &'static str,
+        batteries: usize,
+        slots: usize,
+        stored_eu: u64,
+        capacity_eu: u64,
+        comparator: u8,
+        voltage: u32,
+        amps: u32,
+    },
 }
 
 impl MeterReading {
@@ -1156,6 +1259,18 @@ impl MeterReading {
                 voltage: last_voltage,
                 amps: last_amps,
             },
+            MeterReading::BatteryBuffer { tier, batteries, slots, stored_eu, capacity_eu, comparator, last_voltage, last_amps } => {
+                MeterLine::BatteryBuffer {
+                    tier: tier.name(),
+                    batteries,
+                    slots,
+                    stored_eu,
+                    capacity_eu,
+                    comparator,
+                    voltage: last_voltage,
+                    amps: last_amps,
+                }
+            }
         }
     }
 }
