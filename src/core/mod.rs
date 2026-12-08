@@ -1440,6 +1440,39 @@ pub trait World {
     fn world_seed(&self) -> u64 {
         0
     }
+    /// K7a: whether any non-spectator overworld player is within `radius` blocks of `pos`.
+    fn player_within(&self, pos: Pos, radius: f64) -> bool {
+        let _ = (pos, radius);
+        false
+    }
+    /// K7a: position of an online non-spectator overworld player; `None` if offline, elsewhere, or spectating.
+    fn player_pos(&self, player: u128) -> Option<Vec3> {
+        let _ = player;
+        None
+    }
+    /// K7a: whether `pos` holds a block entity (never overwritten when building an outpost).
+    fn has_block_entity(&self, pos: Pos) -> bool {
+        let _ = pos;
+        false
+    }
+    /// K7a: spawns a tagged outpost guard with `raid_mods` gear; its entity UUID.
+    fn outpost_spawn_guard(&mut self, camp_center: Pos, record_id: u32, spawn: &raids::Spawn) -> Option<u128> {
+        let _ = (camp_center, record_id, spawn);
+        None
+    }
+    /// K7a: spawns a tagged outpost captive entity in the cage (no AI/trading, locator range 512); its UUID.
+    fn outpost_spawn_captive(&mut self, camp_center: Pos, record_id: u32, name: &str, at: Vec3, downed: bool) -> Option<u128> {
+        let _ = (camp_center, record_id, name, at, downed);
+        None
+    }
+    /// K7a: enables (`free = true`) or disables AI on a captive entity when freed for escort.
+    fn outpost_set_captive_free(&mut self, uuid: u128, free: bool) {
+        let _ = (uuid, free);
+    }
+    /// K7a: removes outpost tags from an escorted captive entity once it rejoins the colony roster.
+    fn outpost_clear_tags(&mut self, uuid: u128) {
+        let _ = uuid;
+    }
     // KIDNAP (end)
 
     // ---- FIRE-F5: what burning containers hold

@@ -39,6 +39,7 @@ pub mod mobs;
 pub mod carryon;
 // RAIDS: one engine file per slice.
 pub mod kidnap_world;
+pub mod prison_camp_world;
 pub mod raid_damage;
 // RAIDS-R4B
 pub mod raid_fire;
@@ -553,6 +554,7 @@ fn run_deferred(host: &mut dyn ServerHost) {
                 raid_world::apply(host, &note);
                 raid_damage::apply(host, note);
             }
+            Deferred::PrisonCamp(note) => prison_camp_world::apply(host, &note),
             Deferred::Animal(note) => animals::apply(host, &note),
             Deferred::Infest(note) => infest::apply(host, &note),
             Deferred::Mob(note) => mobs::apply(host, &note),

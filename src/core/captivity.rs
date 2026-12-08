@@ -53,6 +53,7 @@ pub enum StepEvent {
 #[derive(Clone, Debug, Default)]
 pub struct CaptiveRt {
     pub seen_at: Option<u64>,
+    pub kin_day: Option<u64>,
     pub pay_queue: Vec<(u32, u128)>,
     pub spy_queue: Vec<(u32, u128, bool)>,
     pub quest_queue: Vec<(String, u128)>,
@@ -390,6 +391,14 @@ pub fn social_pass(camp: &mut Camp, w: &mut dyn World, now: u64) {
     super::prison_camp::pass(camp, w, now);
     super::rumour::pass(camp, w, now);
     super::captive_quests::pass(camp, w, now);
+    let today = now / DAY;
+    if camp.rt.captivity.kin_day.is_none_or(|d| d != today) {
+        let advance_day = camp.rt.captivity.kin_day.is_some_and(|d| today > d);
+        camp.rt.captivity.kin_day = Some(today);
+        if advance_day {
+            super::kinship::daily_pass(camp, now, world_seed);
+        }
+    }
     prune(camp);
 }
 
@@ -554,7 +563,7 @@ pub fn truth_lines(camp: &Camp) -> Vec<Line> {
             let news = known_status_line(camp, r.info.faction, known_status(r));
             line!(
                 "message.foundry_settlements.captive_truth_row",
-                "%s (#%s, %s): %s, %s h (sim %s h), news: %s, body: %s",
+                "%s (#%s, %s): %s, %s h (sim %s h), news: %s, body: %s, kin: %s",
                 r.info.name.clone(),
                 r.info.record_id,
                 who,
@@ -562,7 +571,8 @@ pub fn truth_lines(camp: &Camp) -> Vec<Line> {
                 r.hours,
                 r.done,
                 news,
-                body_summary(&r.colonist.body)
+                body_summary(&r.colonist.body),
+                super::kinship::summary(camp, ColonistId(r.info.record_id))
             )
         })
         .collect()
