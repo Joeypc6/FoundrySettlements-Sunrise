@@ -973,6 +973,15 @@ fn animal_butcher_and_carry_hooks_take_no_state() {
     });
 }
 
+/// H2's gather and H3's pens hooks touch only slice-local locks and `engine::animals::table`, never the state.
+#[test]
+fn animal_gather_and_pens_hooks_take_no_state() {
+    with_state(|_| {
+        super::animals::gather::probe(996);
+        super::animals::pens::probe(996);
+    });
+}
+
 #[test]
 fn golem_join_stopgap_reads_claim_when_free_and_skips_when_held() {
     use crate::core::village_rules::Mode;

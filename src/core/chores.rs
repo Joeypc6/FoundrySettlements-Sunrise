@@ -208,7 +208,18 @@ impl Camp {
         if food >= HUNT_BELOW {
             return;
         }
-        let mut wild: Vec<_> = self.rt.wild.iter().filter(|a| !self.restricted(block_of(a.pos))).collect();
+        let mut wild: Vec<_> = self
+            .rt
+            .wild
+            .iter()
+            .filter(|a| {
+                !a.tamed
+                    && !self.restricted(block_of(a.pos))
+                    && !self.herd.iter().any(|h| {
+                        super::animals::handle_of(h.uuid) == a.handle && (h.data.owner.is_some() || h.pen.is_some())
+                    })
+            })
+            .collect();
         wild.sort_by_key(|a| manhattan(block_of(a.pos), self.center));
         for a in wild.into_iter().take(HUNTS) {
             board.push(Job { key: JobKey::Hunt { target: a.handle }, at: block_of(a.pos), urgent: false, detail: Detail::Hunt { kind: a.kind.clone() } });
