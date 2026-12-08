@@ -2420,5 +2420,15 @@
   "story.foundry_settlements.camp_1": "A hastily pitched supply camp, crates stacked neatly beneath a canvas roof ready for a new settlement.",
   "story.foundry_settlements.camp_2": "Tools, timber and rations sit ready in the camp stores - enough to raise a town hall before nightfall.",
   "story.foundry_settlements.ship_1": "A sturdy supply ship moored along the shore, its hold packed with timber and provisions for a coastal colony.",
-  "story.foundry_settlements.ship_2": "Salt-streaked sails hang furled above decks loaded with building supplies waiting to be carried inland."
+  "story.foundry_settlements.ship_2": "Salt-streaked sails hang furled above decks loaded with building supplies waiting to be carried inland.",
+  "item.foundry_settlements.herbal_medicine": "Herbal Medicine",
+  "item.foundry_settlements.medicine": "Medicine",
+  "item.foundry_settlements.advanced_medicine": "Advanced Medicine",
+  "screen.foundry_settlements.medicine_policy_no_care": "no care",
+  "screen.foundry_settlements.medicine_policy_no_medicine": "no medicine",
+  "screen.foundry_settlements.medicine_policy_smart": "smart",
+  "message.foundry_settlements.medicine_policy_help": "Medicine policies: no_care, no_medicine, herbal, medicine, advanced, smart.",
+  "message.foundry_settlements.medicine_policy_set": "%s medicine policy set to %s.",
+  "message.foundry_settlements.medicine_default_help": "Groups: colonist or prisoner.",
+  "message.foundry_settlements.medicine_default_set": "Default %s medicine policy set to %s."
 }

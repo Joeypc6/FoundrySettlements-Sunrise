@@ -3536,6 +3536,7 @@ mod sculpture_tests;
 mod mind_tests;
 mod body_wiring_tests;
 mod medical_tests;
+mod medicine_policy_tests;
 mod cold_camp_tests;
 mod body_look_camp_tests;
 

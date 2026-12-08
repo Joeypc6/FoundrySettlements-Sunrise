@@ -358,6 +358,9 @@ pub struct Colonist {
     /// AP1-AP3: which garments it may wear and how it picks them (anything, worker, soldier).
     #[serde(default)]
     pub outfit: super::garments::Policy,
+    /// MED: per-colonist medicine allowance rule (defaults to `Smart`).
+    #[serde(default)]
+    pub medicine_policy: super::medical_policy::MedicinePolicy,
     /// RC1: set while the colonist is a prisoner (it wears the uniform and does no work).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prisoner: Option<super::prison::Prisoner>,
@@ -822,6 +825,12 @@ pub struct Camp {
     pub orders: Vec<BuildOrder>,
     /// Cooked meals the cooks keep in the stockpile.
     pub meal_target: u32,
+    /// MED: default medicine policy for newly recruited colonists.
+    #[serde(default)]
+    pub default_colonist_med: super::medical_policy::MedicinePolicy,
+    /// MED: default medicine policy for newly captured prisoners.
+    #[serde(default = "super::medical_policy::default_prisoner_policy")]
+    pub default_prisoner_med: super::medical_policy::MedicinePolicy,
     pub next_id: u32,
     #[serde(default)]
     pub workplaces: Vec<Workplace>,
@@ -1058,6 +1067,8 @@ impl Camp {
             zones: Vec::new(),
             orders: Vec::new(),
             meal_target: 8,
+            default_colonist_med: super::medical_policy::MedicinePolicy::Smart,
+            default_prisoner_med: super::medical_policy::default_prisoner_policy(),
             chronicle: Vec::new(),
             next_id: 1,
             workplaces: Vec::new(),
@@ -1285,6 +1296,7 @@ impl Camp {
             sickbed: None,
             apparel: super::apparel::Apparel::starting(),
             outfit: Default::default(),
+            medicine_policy: self.default_colonist_med,
             prisoner: None,
             leaving: None,
             duty: None,
@@ -4218,6 +4230,28 @@ impl Camp {
             vec![(src, item, 1)],
             now,
         ))
+    }
+
+    /// MED: sets a colonist's medicine allowance rule.
+    pub fn set_medicine_policy(&mut self, id: ColonistId, policy: super::medical_policy::MedicinePolicy) -> bool {
+        let Some(i) = self.index(id) else { return false };
+        self.colonists[i].medicine_policy = policy;
+        true
+    }
+
+    /// MED: sets the camp default medicine rule for `"colonist"` / `"colonists"` or `"prisoner"` / `"prisoners"`.
+    pub fn set_default_medicine_policy(&mut self, group: &str, policy: super::medical_policy::MedicinePolicy) -> bool {
+        match group.trim().to_ascii_lowercase().as_str() {
+            "colonist" | "colonists" => {
+                self.default_colonist_med = policy;
+                true
+            }
+            "prisoner" | "prisoners" => {
+                self.default_prisoner_med = policy;
+                true
+            }
+            _ => false,
+        }
     }
 
     /// Beds of a doctor's hut, and beds inside a hospital room (RC4: a room of a Doctor building with a

@@ -4,9 +4,10 @@
 //! The rules (chances, gates, numbers) are `surgery.rs`; the part item data is `part_items.rs`. This
 //! file is the glue to the camp, kept out of `camp.rs` and `work.rs` so those stay small.
 
-use super::body::{Kind, Medicine, PartItem, Rng, State, Storage};
+use super::body::{HERBAL_MEDICINE, Kind, Medicine, PartItem, Rng, State, Storage};
 use super::camp::{Camp, block_of};
 use super::jobs::{Action, Detail, Job, JobKey, Stage};
+use super::medical_policy::MedicinePolicy;
 use super::part_items;
 use super::part_spoil;
 use super::people::EventKind;
@@ -34,11 +35,20 @@ pub enum BillError {
 
 /// The best medicine item in `have` (an item and its grade), highest potency first.
 pub fn best_medicine(have: &dyn Fn(&str) -> u32) -> Option<(&'static str, Medicine)> {
-    MEDICINES
-        .iter()
-        .map(|(m, _)| (*m, Medicine::of_item(m)))
-        .filter(|(m, g)| *g != Medicine::None && have(m) > 0)
-        .max_by(|a, b| a.1.potency().partial_cmp(&b.1.potency()).unwrap_or(std::cmp::Ordering::Equal))
+    best_medicine_for(MedicinePolicy::Advanced, have)
+}
+
+/// The best medicine item in `have` allowed for surgery under `policy`, highest potency first
+/// (prefers dedicated Foundry items over vanilla fallbacks of equal potency).
+pub fn best_medicine_for(policy: MedicinePolicy, have: &dyn Fn(&str) -> u32) -> Option<(&'static str, Medicine)> {
+    let mut best: Option<(&'static str, Medicine)> = None;
+    for (m, _) in MEDICINES {
+        let g = Medicine::of_item(m);
+        if policy.allows_surgery(g) && have(m) > 0 && best.is_none_or(|(_, bg)| g.potency() > bg.potency()) {
+            best = Some((m, g));
+        }
+    }
+    best
 }
 
 /// The patient kind a colonist is on the table.
@@ -155,7 +165,7 @@ impl Camp {
             .iter()
             .filter(|d| d.id != id && d.prisoner.is_none() && d.skill(Work::Doctor) >= need)
             .max_by_key(|d| d.skill(Work::Doctor))?;
-        let medicine = best_medicine(&|m| stock.get(m).copied().unwrap_or(0)).map_or(Medicine::None, |m| m.1);
+        let medicine = best_medicine_for(c.medicine_policy, &|m| stock.get(m).copied().unwrap_or(0)).map_or(Medicine::None, |m| m.1);
         let hospital = !self.hospital_beds().is_empty();
         let room = self.rt.rooms.rooms.iter().find(|r| r.role == super::rooms::Role::Hospital);
         let caps = doctor.body.capacities();
@@ -244,7 +254,11 @@ impl Camp {
                     }
                     continue;
                 }
-                let medicine = best_medicine(&|m| self.stock(w, m)).map_or_else(|| MEDICINES[MEDICINES.len() - 1].0, |m| m.0);
+                if !c.medicine_policy.allows_surgery(Medicine::Herbal) {
+                    gaps.push(((c.id.0, b.id), Reason::Refused("medicine policy forbids surgery".into())));
+                    continue;
+                }
+                let medicine = best_medicine_for(c.medicine_policy, &|m| self.stock(w, m)).map_or(HERBAL_MEDICINE, |m| m.0);
                 board.push(Job {
                     key: JobKey::Operate { patient: c.id.0, bill: b.id },
                     at: block_of(pos),
@@ -357,8 +371,12 @@ impl Camp {
         let prisoner = self.colonists[p].prisoner.is_some();
         let kind = patient_kind(prisoner);
         // What the surgeon works with.
+        let policy = self.colonists[p].medicine_policy;
+        if !policy.allows_surgery(Medicine::Herbal) {
+            return Err(Reason::Refused("medicine policy forbids surgery".into()));
+        }
         let cargo = w.cargo(id);
-        let (med_item, grade) = best_medicine(&|m| cargo.get(m).copied().unwrap_or(0)).ok_or_else(|| Reason::WaitingFor(MEDICINES[MEDICINES.len() - 1].0.to_owned()))?;
+        let (med_item, grade) = best_medicine_for(policy, &|m| cargo.get(m).copied().unwrap_or(0)).ok_or_else(|| Reason::WaitingFor(HERBAL_MEDICINE.to_owned()))?;
         let need = surgery::medicine_needed(b.op, b.item.as_deref());
         if cargo.get(med_item).copied().unwrap_or(0) < need {
             return Err(Reason::WaitingFor(med_item.to_owned()));

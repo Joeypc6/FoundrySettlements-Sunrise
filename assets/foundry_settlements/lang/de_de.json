@@ -2420,5 +2420,15 @@
   "story.foundry_settlements.camp_1": "Ein rasch aufgeschlagenes Versorgungslager mit sauber gestapelten Kisten unter einem Zeltdach, bereit für eine neue Siedlung.",
   "story.foundry_settlements.camp_2": "Werkzeuge, Holz und Vorräte liegen im Lager bereit - genug, um noch vor Einbruch der Nacht ein Rathaus zu errichten.",
   "story.foundry_settlements.ship_1": "Ein robustes Versorgungsschiff liegt an der Küste vor Anker, der Laderaum voller Holz und Vorräte für eine Küstenkolonie.",
-  "story.foundry_settlements.ship_2": "Salzverkrustete Segel hängen gerefft über den Decks voller Baumaterialien, die nur darauf warten, an Land gebracht zu werden."
+  "story.foundry_settlements.ship_2": "Salzverkrustete Segel hängen gerefft über den Decks voller Baumaterialien, die nur darauf warten, an Land gebracht zu werden.",
+  "item.foundry_settlements.herbal_medicine": "Kräutermedizin",
+  "item.foundry_settlements.medicine": "Medizin",
+  "item.foundry_settlements.advanced_medicine": "Fortschrittliche Medizin",
+  "screen.foundry_settlements.medicine_policy_no_care": "keine Behandlung",
+  "screen.foundry_settlements.medicine_policy_no_medicine": "ohne Medizin",
+  "screen.foundry_settlements.medicine_policy_smart": "automatisch",
+  "message.foundry_settlements.medicine_policy_help": "Medizinregeln: no_care, no_medicine, herbal, medicine, advanced, smart.",
+  "message.foundry_settlements.medicine_policy_set": "Medizinregel für %s auf %s gesetzt.",
+  "message.foundry_settlements.medicine_default_help": "Gruppen: colonist oder prisoner.",
+  "message.foundry_settlements.medicine_default_set": "Standard-Medizinregel für %s auf %s gesetzt."
 }

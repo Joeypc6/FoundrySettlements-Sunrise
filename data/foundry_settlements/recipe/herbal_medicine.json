@@ -1,0 +1,13 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    "minecraft:paper",
+    "minecraft:glow_berries",
+    "minecraft:sweet_berries"
+  ],
+  "result": {
+    "id": "foundry_settlements:herbal_medicine",
+    "count": 2
+  }
+}
