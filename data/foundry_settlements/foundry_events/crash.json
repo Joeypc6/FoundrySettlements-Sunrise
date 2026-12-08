@@ -1,0 +1,15 @@
+{
+  "category": "neutral",
+  "weight": 1.0,
+  "cooldown_days": 7,
+  "requires": {
+    "room_or_jail": true,
+    "no_active_guest": "survivor"
+  },
+  "effects": [
+    {
+      "type": "guest",
+      "kind": "crash"
+    }
+  ]
+}

@@ -1,0 +1,653 @@
+use super::events::Kind as GuestKind;
+use super::recreation::roll;
+use super::rules::Rules;
+use super::traders::DAY;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::fmt;
+
+pub const SHIPPED_EVENTS: [(&str, &str); 4] = [
+    ("foundry_settlements:wanderer", include_str!("../../data/foundry_settlements/foundry_events/wanderer.json")),
+    ("foundry_settlements:refugee", include_str!("../../data/foundry_settlements/foundry_events/refugee.json")),
+    ("foundry_settlements:crash", include_str!("../../data/foundry_settlements/foundry_events/crash.json")),
+    ("foundry_settlements:visitor", include_str!("../../data/foundry_settlements/foundry_events/visitor.json")),
+];
+
+pub const KNOWN_EFFECT_TYPES: [&str; 7] = [
+    "mood",
+    "spawn_mobs",
+    "spawn_items",
+    "temperature_offset",
+    "faction_goodwill",
+    "marker",
+    "guest",
+];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EventCategory {
+    ThreatBig,
+    ThreatSmall,
+    Good,
+    Neutral,
+    Weather,
+}
+
+impl EventCategory {
+    pub fn key(self) -> &'static str {
+        match self {
+            EventCategory::ThreatBig => "threat_big",
+            EventCategory::ThreatSmall => "threat_small",
+            EventCategory::Good => "good",
+            EventCategory::Neutral => "neutral",
+            EventCategory::Weather => "weather",
+        }
+    }
+
+    pub fn is_big_threat(self) -> bool {
+        matches!(self, EventCategory::ThreatBig)
+    }
+
+    pub fn threat_cost(self) -> f32 {
+        match self {
+            EventCategory::ThreatBig => 100.0,
+            EventCategory::ThreatSmall => 35.0,
+            EventCategory::Good | EventCategory::Neutral | EventCategory::Weather => 0.0,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EventDifficulty {
+    Easy,
+    Normal,
+    Hard,
+}
+
+impl EventDifficulty {
+    pub fn parse(s: &str) -> Option<EventDifficulty> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "easy" => Some(EventDifficulty::Easy),
+            "normal" => Some(EventDifficulty::Normal),
+            "hard" => Some(EventDifficulty::Hard),
+            _ => None,
+        }
+    }
+
+    pub fn key(self) -> &'static str {
+        match self {
+            EventDifficulty::Easy => "easy",
+            EventDifficulty::Normal => "normal",
+            EventDifficulty::Hard => "hard",
+        }
+    }
+
+    pub fn budget_scale(self) -> f32 {
+        match self {
+            EventDifficulty::Easy => 0.65,
+            EventDifficulty::Normal => 1.0,
+            EventDifficulty::Hard => 1.45,
+        }
+    }
+
+    pub fn gap_scale(self) -> f64 {
+        match self {
+            EventDifficulty::Easy => 1.3,
+            EventDifficulty::Normal => 1.0,
+            EventDifficulty::Hard => 0.75,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct EventSettings {
+    pub enabled: bool,
+    pub difficulty: EventDifficulty,
+    pub min_gap_days: u32,
+}
+
+impl EventSettings {
+    pub fn of(r: &Rules) -> EventSettings {
+        EventSettings {
+            enabled: r.events_enabled,
+            difficulty: EventDifficulty::parse(&r.events_difficulty).unwrap_or(EventDifficulty::Normal),
+            min_gap_days: r.events_min_gap_days.max(0) as u32,
+        }
+    }
+
+    pub fn min_gap_ticks(self) -> u64 {
+        u64::from(self.min_gap_days) * DAY
+    }
+}
+
+impl Default for EventSettings {
+    fn default() -> EventSettings {
+        EventSettings::of(&Rules::default())
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum IntRange {
+    Fixed(u32),
+    Range([u32; 2]),
+}
+
+impl IntRange {
+    pub fn bounds(self) -> (u32, u32) {
+        match self {
+            IntRange::Fixed(n) => (n, n),
+            IntRange::Range([lo, hi]) => (lo, hi),
+        }
+    }
+
+    pub fn roll(self, seed: u64) -> u32 {
+        let (lo, hi) = self.bounds();
+        if hi <= lo {
+            return lo;
+        }
+        lo + (roll(seed) % u64::from(hi - lo + 1)) as u32
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DurationSpec {
+    Ticks(IntRange),
+    Days(IntRange),
+}
+
+impl DurationSpec {
+    pub fn validate(self) -> Result<(), String> {
+        let (lo, hi) = match self {
+            DurationSpec::Ticks(r) | DurationSpec::Days(r) => r.bounds(),
+        };
+        if lo > hi {
+            return Err(format!("duration min ({lo}) exceeds max ({hi})"));
+        }
+        Ok(())
+    }
+
+    pub fn roll_ticks(self, seed: u64) -> u64 {
+        match self {
+            DurationSpec::Ticks(r) => u64::from(r.roll(seed)),
+            DurationSpec::Days(r) => u64::from(r.roll(seed)) * DAY,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LetterKind {
+    Good,
+    Bad,
+    #[default]
+    Neutral,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LetterSpec {
+    pub key: String,
+    #[serde(default)]
+    pub fallback: Option<String>,
+    #[serde(default)]
+    pub kind: LetterKind,
+    #[serde(default)]
+    pub sound: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct EventRequires {
+    pub buildings: Vec<String>,
+    pub blocks: Vec<String>,
+    pub research: Vec<String>,
+    pub rules: Vec<String>,
+    pub room: bool,
+    pub room_or_jail: bool,
+    pub no_active_guest: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MoodTargets {
+    #[default]
+    All,
+    Random(u32),
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MobDisposition {
+    #[default]
+    Hostile,
+    Frenzied,
+    Tame,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SpawnAt {
+    #[default]
+    Edge,
+    Point,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FactionTarget {
+    #[default]
+    RandomFriendly,
+    RandomNonHostile,
+    RandomAny,
+    Named(String),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GuestEventKind {
+    Wanderer,
+    Refugee,
+    Crash,
+    Visitor,
+}
+
+impl GuestEventKind {
+    pub fn to_kind(self) -> GuestKind {
+        match self {
+            GuestEventKind::Wanderer => GuestKind::Wanderer,
+            GuestEventKind::Refugee => GuestKind::Refugee,
+            GuestEventKind::Crash => GuestKind::Crash,
+            GuestEventKind::Visitor => GuestKind::Visitor,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+pub enum EffectStep {
+    Mood {
+        thought: String,
+        #[serde(default)]
+        raw: Option<i32>,
+        #[serde(default)]
+        duration_days: Option<u32>,
+        #[serde(default)]
+        targets: MoodTargets,
+        #[serde(default)]
+        area: Option<u32>,
+    },
+    SpawnMobs {
+        entity: String,
+        count: IntRange,
+        #[serde(default)]
+        disposition: MobDisposition,
+        #[serde(default)]
+        at: SpawnAt,
+    },
+    SpawnItems {
+        #[serde(default)]
+        loot_table: Option<String>,
+        #[serde(default)]
+        item: Option<String>,
+        #[serde(default)]
+        count: Option<IntRange>,
+        #[serde(default)]
+        crates: bool,
+        #[serde(default)]
+        at: SpawnAt,
+    },
+    TemperatureOffset {
+        delta_c: f32,
+        #[serde(default)]
+        duration_ticks: Option<u64>,
+    },
+    FactionGoodwill {
+        #[serde(default)]
+        faction: FactionTarget,
+        delta: f32,
+    },
+    Marker {
+        label_key: String,
+        #[serde(default)]
+        label_fallback: Option<String>,
+        #[serde(default)]
+        colour: Option<u32>,
+        #[serde(default)]
+        duration_hours: Option<u32>,
+        #[serde(default)]
+        at: SpawnAt,
+    },
+    Guest {
+        kind: GuestEventKind,
+    },
+}
+
+impl EffectStep {
+    pub fn validate(&self) -> Result<(), String> {
+        match self {
+            EffectStep::Mood { thought, targets, .. } => {
+                if thought.trim().is_empty() {
+                    return Err("mood effect requires a non-empty thought id".into());
+                }
+                if let MoodTargets::Random(0) = targets {
+                    return Err("mood effect random target count must be at least 1".into());
+                }
+                Ok(())
+            }
+            EffectStep::SpawnMobs { entity, count, .. } => {
+                if entity.trim().is_empty() {
+                    return Err("spawn_mobs effect requires a non-empty entity id".into());
+                }
+                let (lo, hi) = count.bounds();
+                if lo > hi || hi == 0 {
+                    return Err(format!("spawn_mobs count range [{lo}, {hi}] is invalid"));
+                }
+                Ok(())
+            }
+            EffectStep::SpawnItems { loot_table, item, count, .. } => {
+                let has_table = loot_table.as_deref().is_some_and(|s| !s.trim().is_empty());
+                let has_item = item.as_deref().is_some_and(|s| !s.trim().is_empty());
+                if !has_table && !has_item {
+                    return Err("spawn_items effect requires loot_table or item".into());
+                }
+                if let Some(c) = count {
+                    let (lo, hi) = c.bounds();
+                    if lo > hi || hi == 0 {
+                        return Err(format!("spawn_items count range [{lo}, {hi}] is invalid"));
+                    }
+                }
+                Ok(())
+            }
+            EffectStep::TemperatureOffset { delta_c, .. } => {
+                if !delta_c.is_finite() {
+                    return Err("temperature_offset delta_c must be finite".into());
+                }
+                Ok(())
+            }
+            EffectStep::FactionGoodwill { delta, .. } => {
+                if !delta.is_finite() {
+                    return Err("faction_goodwill delta must be finite".into());
+                }
+                Ok(())
+            }
+            EffectStep::Marker { label_key, .. } => {
+                if label_key.trim().is_empty() {
+                    return Err("marker effect requires a non-empty label_key".into());
+                }
+                Ok(())
+            }
+            EffectStep::Guest { .. } => Ok(()),
+        }
+    }
+}
+
+fn default_weight() -> f64 {
+    1.0
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EventFile {
+    pub category: EventCategory,
+    #[serde(default = "default_weight")]
+    pub weight: f64,
+    #[serde(default)]
+    pub cooldown_days: u32,
+    #[serde(default)]
+    pub min_colonists: u32,
+    #[serde(default)]
+    pub min_wealth: f32,
+    #[serde(default)]
+    pub seasons: Vec<String>,
+    #[serde(default)]
+    pub biomes: Vec<String>,
+    #[serde(default)]
+    pub dimensions: Vec<String>,
+    #[serde(default)]
+    pub requires: EventRequires,
+    #[serde(default)]
+    pub duration: Option<DurationSpec>,
+    #[serde(default)]
+    pub letter: Option<LetterSpec>,
+    pub effects: Vec<EffectStep>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct EventDef {
+    pub id: String,
+    pub category: EventCategory,
+    pub weight: f64,
+    pub cooldown_days: u32,
+    pub min_colonists: u32,
+    pub min_wealth: f32,
+    pub seasons: Vec<String>,
+    pub biomes: Vec<String>,
+    pub dimensions: Vec<String>,
+    pub requires: EventRequires,
+    pub duration: Option<DurationSpec>,
+    pub letter: Option<LetterSpec>,
+    pub effects: Vec<EffectStep>,
+}
+
+impl EventDef {
+    pub fn short_id(&self) -> &str {
+        self.id.strip_prefix("foundry_settlements:").unwrap_or(&self.id)
+    }
+
+    pub fn cooldown_ticks(&self) -> u64 {
+        u64::from(self.cooldown_days) * DAY
+    }
+
+    pub fn guest_kind(&self) -> Option<GuestKind> {
+        self.effects.iter().find_map(|step| match step {
+            EffectStep::Guest { kind } => Some(kind.to_kind()),
+            _ => None,
+        })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum EventLoadError {
+    InvalidJson { id: String, detail: String },
+    UnknownEffect { id: String, effect_type: String },
+    Validation { id: String, detail: String },
+}
+
+impl fmt::Display for EventLoadError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            EventLoadError::InvalidJson { id, detail } => write!(f, "event '{id}': invalid JSON: {detail}"),
+            EventLoadError::UnknownEffect { id, effect_type } => {
+                write!(f, "event '{id}': unknown effect type '{effect_type}' (known: {})", KNOWN_EFFECT_TYPES.join(", "))
+            }
+            EventLoadError::Validation { id, detail } => write!(f, "event '{id}': {detail}"),
+        }
+    }
+}
+
+impl std::error::Error for EventLoadError {}
+
+pub fn parse_event(id: &str, json: &str) -> Result<EventDef, EventLoadError> {
+    if id.trim().is_empty() {
+        return Err(EventLoadError::Validation { id: id.to_owned(), detail: "event id must not be empty".into() });
+    }
+    let raw: serde_json::Value = serde_json::from_str(json).map_err(|e| EventLoadError::InvalidJson {
+        id: id.to_owned(),
+        detail: e.to_string(),
+    })?;
+    // Check effect types before typed deserialization so unknown types get a clear diagnostic.
+    if let Some(arr) = raw.get("effects").and_then(|v| v.as_array()) {
+        for item in arr {
+            if let Some(ty) = item.get("type").and_then(|v| v.as_str()) {
+                if !KNOWN_EFFECT_TYPES.contains(&ty) {
+                    return Err(EventLoadError::UnknownEffect { id: id.to_owned(), effect_type: ty.to_owned() });
+                }
+            }
+        }
+    }
+    let file: EventFile = serde_json::from_value(raw).map_err(|e| EventLoadError::InvalidJson {
+        id: id.to_owned(),
+        detail: e.to_string(),
+    })?;
+    if !file.weight.is_finite() || file.weight < 0.0 {
+        return Err(EventLoadError::Validation { id: id.to_owned(), detail: "weight must be finite and >= 0".into() });
+    }
+    if !file.min_wealth.is_finite() || file.min_wealth < 0.0 {
+        return Err(EventLoadError::Validation { id: id.to_owned(), detail: "min_wealth must be finite and >= 0".into() });
+    }
+    if let Some(dur) = file.duration {
+        dur.validate().map_err(|detail| EventLoadError::Validation { id: id.to_owned(), detail })?;
+    }
+    if let Some(letter) = &file.letter {
+        if letter.key.trim().is_empty() {
+            return Err(EventLoadError::Validation { id: id.to_owned(), detail: "letter.key must not be empty".into() });
+        }
+    }
+    if file.effects.is_empty() {
+        return Err(EventLoadError::Validation { id: id.to_owned(), detail: "effects must not be empty".into() });
+    }
+    for (idx, step) in file.effects.iter().enumerate() {
+        step.validate().map_err(|detail| EventLoadError::Validation {
+            id: id.to_owned(),
+            detail: format!("effects[{idx}]: {detail}"),
+        })?;
+    }
+    Ok(EventDef {
+        id: id.to_owned(),
+        category: file.category,
+        weight: file.weight,
+        cooldown_days: file.cooldown_days,
+        min_colonists: file.min_colonists,
+        min_wealth: file.min_wealth,
+        seasons: file.seasons,
+        biomes: file.biomes,
+        dimensions: file.dimensions,
+        requires: file.requires,
+        duration: file.duration,
+        letter: file.letter,
+        effects: file.effects,
+    })
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct EventRegistry {
+    events: BTreeMap<String, EventDef>,
+}
+
+impl EventRegistry {
+    pub fn empty() -> EventRegistry {
+        EventRegistry { events: BTreeMap::new() }
+    }
+
+    pub fn shipped() -> EventRegistry {
+        let mut reg = EventRegistry::empty();
+        for (id, json) in SHIPPED_EVENTS {
+            let def = parse_event(id, json).expect("shipped event JSON must be valid");
+            reg.insert(def);
+        }
+        reg
+    }
+
+    pub fn insert(&mut self, def: EventDef) {
+        self.events.insert(def.id.clone(), def);
+    }
+
+    pub fn load_json(&mut self, id: &str, json: &str) -> Result<&EventDef, EventLoadError> {
+        let def = parse_event(id, json)?;
+        let key = def.id.clone();
+        self.events.insert(key.clone(), def);
+        Ok(self.events.get(&key).expect("just inserted"))
+    }
+
+    pub fn get(&self, id: &str) -> Option<&EventDef> {
+        if let Some(def) = self.events.get(id) {
+            return Some(def);
+        }
+        // Accept bare names (`wanderer`) and default-namespaced command ids (`minecraft:wanderer`).
+        let bare = id.strip_prefix("minecraft:").unwrap_or(id);
+        let qualified = format!("foundry_settlements:{bare}");
+        self.events.get(&qualified).or_else(|| {
+            self.events.values().find(|e| e.short_id().eq_ignore_ascii_case(bare) || e.id.eq_ignore_ascii_case(id))
+        })
+    }
+
+    pub fn all(&self) -> impl Iterator<Item = &EventDef> {
+        self.events.values()
+    }
+
+    pub fn len(&self) -> usize {
+        self.events.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.events.is_empty()
+    }
+}
+
+/// Converts a resource id like `mymod:foundry_events/cold_snap.json` into `mymod:cold_snap`.
+pub fn resource_to_event_id(namespace: &str, path: &str) -> Option<String> {
+    let trimmed = path.strip_prefix("foundry_events/")?.strip_suffix(".json")?;
+    if trimmed.is_empty() {
+        return None;
+    }
+    Some(format!("{namespace}:{trimmed}"))
+}
+
+/// Threat budget grows with population, colony wealth, and days survived, scaled by difficulty.
+pub fn threat_budget(colonists: u32, wealth: f32, days_survived: u64, difficulty: EventDifficulty) -> f32 {
+    let pop_pts = colonists as f32 * 18.0;
+    let wealth_pts = (wealth.max(0.0) / 100.0).min(500.0) * 1.5;
+    let day_pts = (days_survived.min(365) as f32) * 2.5;
+    (pop_pts + wealth_pts + day_pts) * difficulty.budget_scale()
+}
+
+pub fn can_schedule_big_threat(last_big_threat_at: Option<u64>, now: u64, settings: EventSettings) -> bool {
+    match last_big_threat_at {
+        None => true,
+        Some(prev) => now >= prev.saturating_add(settings.min_gap_ticks()),
+    }
+}
+
+/// Weighted deterministic pick among eligible events, enforcing the big-threat gap and budget.
+pub fn pick_weighted<'a>(
+    candidates: &[&'a EventDef],
+    budget: f32,
+    last_big_threat_at: Option<u64>,
+    now: u64,
+    settings: EventSettings,
+    seed: u64,
+) -> Option<&'a EventDef> {
+    let big_ok = can_schedule_big_threat(last_big_threat_at, now, settings);
+    let filtered: Vec<&EventDef> = candidates
+        .iter()
+        .copied()
+        .filter(|e| e.weight > 0.0)
+        .filter(|e| !e.category.is_big_threat() || big_ok)
+        .filter(|e| e.category.threat_cost() <= budget || e.category.threat_cost() == 0.0)
+        .collect();
+    if filtered.is_empty() {
+        return None;
+    }
+    let total: f64 = filtered.iter().map(|e| e.weight).sum();
+    if total <= 0.0 {
+        return None;
+    }
+    let unit = (roll(seed) % 1_000_000) as f64 / 1_000_000.0;
+    let mut target = unit * total;
+    for def in &filtered {
+        target -= def.weight;
+        if target < 0.0 {
+            return Some(*def);
+        }
+    }
+    filtered.last().copied()
+}
+
+/// Computes the ticks until the next event pass after one fires, scaled by difficulty.
+pub fn next_event_delay(seed: u64, settings: EventSettings) -> u64 {
+    let base = DAY + roll(seed ^ 0xE7) % (2 * DAY);
+    ((base as f64) * settings.difficulty.gap_scale()).round().max((DAY / 2) as f64) as u64
+}

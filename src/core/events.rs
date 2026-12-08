@@ -6,16 +6,21 @@
 //! that are no colonists until they join, the same way traders walk in (`traders.rs`).
 
 use super::camp::{Camp, block_of};
-use super::factions::Why;
+use super::event_registry::{
+    self, EffectStep, EventCategory, EventDef, EventRegistry, EventSettings, FactionTarget, MoodTargets, SpawnAt,
+};
+use super::factions::{Status as FactionStatus, Why};
 use super::jail::Duty;
 use super::people::{self, EventKind};
 use super::prison;
 use super::recreation::roll;
+use super::thoughts::{self, DEFAULT_MULT};
 use super::traders::{DAY, centre, pick_name};
 use super::{ColonistId, Line, Pos, WORKS, Work, World, dist2};
 use crate::line;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+use std::sync::{Arc, OnceLock};
 
 /// No random event in the colony's first days.
 pub const FIRST_EVENT_DAY: u64 = 3;
@@ -166,12 +171,54 @@ pub fn stay_done(g: &Guest, now: u64) -> bool {
     matches!(g.role, Role::Hireable { tavern: true, .. }) && g.stay_from.is_some_and(|s| now >= s + TAVERN_STAY)
 }
 
+/// A planned upcoming event shown by `/foundry event next`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PlannedEvent {
+    pub id: String,
+    pub at: u64,
+}
+
+/// An active outdoor temperature offset applied by a random event.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct TempOffsetEffect {
+    pub id: String,
+    pub delta_c: f32,
+    pub until: u64,
+}
+
+/// An active map marker placed by a random event.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EventMarker {
+    pub id: String,
+    pub pos: Pos,
+    pub dimension: String,
+    pub label_key: String,
+    pub label_fallback: String,
+    pub colour: u32,
+    pub expires_at: u64,
+}
+
 /// The event schedule: when the next one rolls, and when each kind last fired.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct EventState {
     pub next_at: u64,
     pub count: u32,
     pub last: BTreeMap<String, u64>,
+    #[serde(default)]
+    pub last_big_threat_at: Option<u64>,
+    #[serde(default)]
+    pub planned: Option<PlannedEvent>,
+    #[serde(default)]
+    pub temp_offsets: Vec<TempOffsetEffect>,
+    #[serde(default)]
+    pub markers: Vec<EventMarker>,
+    #[serde(default)]
+    pub last_tick: u64,
+}
+
+fn shipped_registry() -> Arc<EventRegistry> {
+    static SHIPPED: OnceLock<Arc<EventRegistry>> = OnceLock::new();
+    Arc::clone(SHIPPED.get_or_init(|| Arc::new(EventRegistry::shipped())))
 }
 
 /// A skill and level for a newcomer, from a roll.
@@ -267,8 +314,138 @@ impl Camp {
         self.rt.beds.iter().copied().find(|b| !held.contains(b) && !own.contains(b) && !hospital.contains(b))
     }
 
+    pub fn event_registry(&self) -> Arc<EventRegistry> {
+        self.rt.trade.event_registry.as_ref().map(Arc::clone).unwrap_or_else(shipped_registry)
+    }
+
+    pub fn event_settings(&self) -> EventSettings {
+        EventSettings::of(&self.rt.rules)
+    }
+
+    /// Approximate colony wealth from scanned rooms plus colonist baseline.
+    pub fn colony_wealth(&self) -> f32 {
+        let rooms: f32 = self.rt.rooms.rooms.iter().map(|r| r.stats.wealth).sum();
+        let people = self.colonists.iter().filter(|c| c.prisoner.is_none()).count() as f32 * 200.0;
+        rooms + people
+    }
+
+    /// Sum of active event temperature offsets at `now`.
+    pub fn event_temp_offset(&self, now: u64) -> f32 {
+        self.trade.events.temp_offsets.iter().filter(|o| o.until > now).map(|o| o.delta_c).sum()
+    }
+
+    /// Remaining cooldown ticks for `def` at `now` (0 if ready).
+    pub fn event_cooldown_left(&self, def: &EventDef, now: u64) -> u64 {
+        let last = self
+            .trade
+            .events
+            .last
+            .get(&def.id)
+            .or_else(|| self.trade.events.last.get(def.short_id()))
+            .copied();
+        let Some(t) = last else { return 0 };
+        t.saturating_add(def.cooldown_ticks()).saturating_sub(now)
+    }
+
+    fn has_active_guest(&self, tag: &str) -> bool {
+        self.trade.guests.iter().any(|g| match tag {
+            "wanderer" => matches!(g.role, Role::Wanderer { .. }),
+            "refugee" => matches!(g.role, Role::Refugee { .. }),
+            "survivor" | "crash" => matches!(g.role, Role::Survivor { .. }),
+            "visitor" => matches!(g.role, Role::Hireable { tavern: true, .. }),
+            _ => false,
+        })
+    }
+
+    fn has_building(&self, name: &str) -> bool {
+        if name.eq_ignore_ascii_case("tavern") {
+            return self.tavern_spot().is_some();
+        }
+        if name.eq_ignore_ascii_case("townhall") || name.eq_ignore_ascii_case("hall") {
+            return self.hall.is_some();
+        }
+        self.workplaces.iter().any(|wp| {
+            wp.work.building().eq_ignore_ascii_case(name) || wp.work.title().eq_ignore_ascii_case(name)
+        })
+    }
+
+    /// Whether a registered event may fire now under cooldowns and requirements.
+    pub fn event_def_ok(&self, def: &EventDef, now: u64) -> bool {
+        if self.event_cooldown_left(def, now) > 0 {
+            return false;
+        }
+        let living = self.colonists.iter().filter(|c| c.prisoner.is_none()).count() as u32;
+        if living < def.min_colonists {
+            return false;
+        }
+        if def.min_wealth > 0.0 && self.colony_wealth() < def.min_wealth {
+            return false;
+        }
+        if !def.dimensions.is_empty() && !def.dimensions.iter().any(|d| d == "minecraft:overworld") {
+            return false;
+        }
+        if def.requires.room && !self.room() {
+            return false;
+        }
+        if def.requires.room_or_jail && !(self.room() || !self.jail_cells().is_empty()) {
+            return false;
+        }
+        if let Some(tag) = &def.requires.no_active_guest {
+            if self.has_active_guest(tag) {
+                return false;
+            }
+        }
+        for b in &def.requires.buildings {
+            if !self.has_building(b) {
+                return false;
+            }
+        }
+        for r in &def.requires.research {
+            if !self.research.done.contains(r) {
+                return false;
+            }
+        }
+        for rule in &def.requires.rules {
+            if self.rt.rules.get(rule).as_deref() != Some("true") {
+                return false;
+            }
+        }
+        true
+    }
+
+    /// Next planned event id, category, and scheduled tick (for `/foundry event next`).
+    pub fn next_planned_event(&self, now: u64) -> Option<(String, EventCategory, u64)> {
+        let reg = self.event_registry();
+        if let Some(p) = &self.trade.events.planned {
+            if let Some(def) = reg.get(&p.id) {
+                return Some((def.id.clone(), def.category, p.at));
+            }
+        }
+        let at = if self.trade.events.next_at > 0 { self.trade.events.next_at } else { now + FIRST_EVENT_DAY * DAY };
+        let seed = self.seed() ^ u64::from(self.trade.events.count).wrapping_mul(0x9E37) ^ at;
+        let def = self.pick_scheduled_event(&reg, at, seed)?;
+        Some((def.id.clone(), def.category, at))
+    }
+
+    fn pick_scheduled_event<'a>(&self, reg: &'a EventRegistry, now: u64, seed: u64) -> Option<&'a EventDef> {
+        let settings = self.event_settings();
+        let living = self.colonists.iter().filter(|c| c.prisoner.is_none()).count() as u32;
+        let budget = event_registry::threat_budget(living, self.colony_wealth(), now / DAY, settings.difficulty);
+        let eligible: Vec<&EventDef> = reg.all().filter(|d| self.event_def_ok(d, now)).collect();
+        event_registry::pick_weighted(&eligible, budget, self.trade.events.last_big_threat_at, now, settings, seed)
+    }
+
+    fn plan_next(&mut self, reg: &EventRegistry, at: u64, seed: u64) {
+        self.trade.events.planned = self
+            .pick_scheduled_event(reg, at, seed ^ at)
+            .map(|def| PlannedEvent { id: def.id.clone(), at });
+    }
+
     /// The random events: forced ones, then the schedule.
     pub(crate) fn events_step(&mut self, w: &mut dyn World, now: u64) {
+        self.trade.events.last_tick = now;
+        self.trade.events.temp_offsets.retain(|o| o.until > now);
+        self.trade.events.markers.retain(|m| m.expires_at > now);
         for (uuid, name) in std::mem::take(&mut self.rt.trade.renames) {
             w.guest_rename(uuid, &name);
         }
@@ -276,32 +453,68 @@ impl Camp {
             w.guest_remove(uuid);
         }
         self.rescue_scan(w, now);
+        if let Some((id, at)) = self.rt.trade.force_event_id.take() {
+            let _ = self.fire_event_by_id(w, now, &id, at);
+            return;
+        }
         if let Some(kind) = self.rt.trade.force_event.take() {
             self.begin_event(w, now, kind);
             return;
         }
+        let settings = self.event_settings();
+        if !settings.enabled {
+            return;
+        }
+        let reg = self.event_registry();
         let seed = self.seed() ^ u64::from(self.trade.events.count).wrapping_mul(0x9E37);
         if self.trade.events.next_at == 0 {
-            self.trade.events.next_at = now + FIRST_EVENT_DAY * DAY + roll(seed) % DAY;
+            let at = now + FIRST_EVENT_DAY * DAY + roll(seed) % DAY;
+            self.trade.events.next_at = at;
+            self.plan_next(&reg, at, seed);
             return;
         }
         if now < self.trade.events.next_at {
+            if self.trade.events.planned.is_none() {
+                let at = self.trade.events.next_at;
+                self.plan_next(&reg, at, seed);
+            }
             return;
         }
-        let eligible: Vec<Kind> = Kind::ALL.into_iter().filter(|k| self.event_ok(*k, now)).collect();
-        if eligible.is_empty() {
-            self.trade.events.next_at = now + DAY / 2;
+        let planned_def = self
+            .trade
+            .events
+            .planned
+            .as_ref()
+            .and_then(|p| reg.get(&p.id))
+            .filter(|d| self.event_def_ok(d, now))
+            .filter(|d| !d.category.is_big_threat() || event_registry::can_schedule_big_threat(self.trade.events.last_big_threat_at, now, settings))
+            .filter(|d| {
+                let living = self.colonists.iter().filter(|c| c.prisoner.is_none()).count() as u32;
+                let budget = event_registry::threat_budget(living, self.colony_wealth(), now / DAY, settings.difficulty);
+                d.category.threat_cost() == 0.0 || d.category.threat_cost() <= budget
+            });
+        let picked = planned_def.or_else(|| self.pick_scheduled_event(&reg, now, seed ^ now)).cloned();
+        let Some(def) = picked else {
+            let retry = now + DAY / 2;
+            self.trade.events.next_at = retry;
+            self.trade.events.planned = None;
             return;
-        }
-        let kind = eligible[(roll(seed ^ now) % eligible.len() as u64) as usize];
-        if self.begin_event(w, now, kind) {
+        };
+        if self.fire_event_def(w, now, &def, None, false) {
             self.trade.events.count += 1;
-            self.trade.events.next_at = now + DAY + roll(seed ^ 0xE7) % (2 * DAY);
+            let next_seed = self.seed() ^ u64::from(self.trade.events.count).wrapping_mul(0x9E37);
+            let next_at = now + event_registry::next_event_delay(seed, settings);
+            self.trade.events.next_at = next_at;
+            self.plan_next(&reg, next_at, next_seed);
         }
     }
 
     /// Whether the event may fire now: its cooldown is over, nobody of its kind is still here, and there is room.
     pub fn event_ok(&self, kind: Kind, now: u64) -> bool {
+        let reg = self.event_registry();
+        if let Some(def) = reg.get(kind.key()) {
+            return self.event_def_ok(def, now);
+        }
         if self.trade.events.last.get(kind.key()).is_some_and(|t| now < t + kind.cooldown()) {
             return false;
         }
@@ -314,11 +527,188 @@ impl Camp {
         }
     }
 
+    /// Fires a registered event by id (or short name) at an optional position override.
+    pub fn fire_event_by_id(&mut self, w: &mut dyn World, now: u64, id: &str, at: Option<Pos>) -> Result<String, String> {
+        let reg = self.event_registry();
+        let Some(def) = reg.get(id).cloned() else {
+            return Err(format!("Unknown event '{id}'"));
+        };
+        if self.fire_event_def(w, now, &def, at, true) {
+            Ok(def.id)
+        } else {
+            Err(format!("Event '{}' could not spawn here", def.id))
+        }
+    }
+
+    /// Runs a registered event's effects and records cooldown and pacing state.
+    pub fn fire_event_def(&mut self, w: &mut dyn World, now: u64, def: &EventDef, at: Option<Pos>, _forced: bool) -> bool {
+        let seed = self.seed() ^ now.wrapping_mul(31) ^ hash_id(&def.id);
+        let rolled_duration = def.duration.map(|d| d.roll_ticks(seed ^ 0xD04A));
+        let mut any_ok = false;
+        for (idx, step) in def.effects.iter().enumerate() {
+            let step_seed = roll(seed ^ (idx as u64).wrapping_mul(0x9E37_79B9));
+            if self.execute_effect(w, now, def, step, at, rolled_duration, step_seed) {
+                any_ok = true;
+            }
+        }
+        if !any_ok {
+            return false;
+        }
+        if let Some(letter) = &def.letter {
+            let fallback = letter.fallback.clone().unwrap_or_else(|| letter.key.clone());
+            self.rt.jail.notes.push(Line::lit(fallback));
+        }
+        self.trade.events.last.insert(def.short_id().to_owned(), now);
+        if def.short_id() != def.id {
+            self.trade.events.last.insert(def.id.clone(), now);
+        }
+        if def.category.is_big_threat() {
+            self.trade.events.last_big_threat_at = Some(now);
+        }
+        true
+    }
+
+    fn resolve_event_spot(&self, w: &dyn World, at: Option<Pos>, mode: SpawnAt, salt: u64) -> Option<Pos> {
+        if let Some(p) = at {
+            return Some(p);
+        }
+        match mode {
+            SpawnAt::Edge => self.edge_spot(w, salt),
+            SpawnAt::Point => Some(self.hall.unwrap_or(self.center)),
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn execute_effect(
+        &mut self,
+        w: &mut dyn World,
+        now: u64,
+        def: &EventDef,
+        step: &EffectStep,
+        at: Option<Pos>,
+        rolled_duration: Option<u64>,
+        seed: u64,
+    ) -> bool {
+        match step {
+            EffectStep::Guest { kind } => self.begin_guest_event(w, now, kind.to_kind()),
+            EffectStep::Mood { thought, raw, duration_days, targets, area } => {
+                let origin = at.unwrap_or_else(|| self.hall.unwrap_or(self.center));
+                let mut indices: Vec<usize> = (0..self.colonists.len())
+                    .filter(|&i| self.colonists[i].prisoner.is_none())
+                    .filter(|&i| match area {
+                        None => true,
+                        Some(r) => w
+                            .colonist_pos(self.colonists[i].id)
+                            .is_none_or(|p| dist2(p, origin) <= f64::from(*r) * f64::from(*r)),
+                    })
+                    .collect();
+                if let MoodTargets::Random(n) = *targets {
+                    let keep = (n as usize).min(indices.len());
+                    let mut picked = Vec::with_capacity(keep);
+                    for k in 0..keep {
+                        let j = (roll(seed ^ k as u64) % indices.len() as u64) as usize;
+                        picked.push(indices.swap_remove(j));
+                    }
+                    indices = picked;
+                }
+                let known = thoughts::find(thought);
+                let span = duration_days
+                    .map(|d| u64::from(d) * DAY)
+                    .or(rolled_duration)
+                    .or_else(|| known.map(|d| d.span))
+                    .unwrap_or(DAY);
+                for i in indices {
+                    let c = &mut self.colonists[i];
+                    if let (Some(kdef), None, None) = (known, raw, duration_days) {
+                        c.thoughts.add(kdef, now, &c.traits);
+                    } else {
+                        let pts = raw.or_else(|| known.map(|d| d.raw)).unwrap_or(0);
+                        c.thoughts.add_raw(thought, pts, span, 1, DEFAULT_MULT, now, None);
+                    }
+                }
+                true
+            }
+            EffectStep::SpawnMobs { entity, count, disposition, at: mode } => {
+                let Some(pos) = self.resolve_event_spot(w, at, *mode, 0xE7E1 ^ seed) else { return false };
+                let n = count.roll(seed ^ 0xA10B);
+                w.spawn_event_mobs(entity, pos, n, *disposition) > 0
+            }
+            EffectStep::SpawnItems { loot_table, item, count, crates, at: mode } => {
+                let Some(pos) = self.resolve_event_spot(w, at, *mode, 0xE7E2 ^ seed) else { return false };
+                let n = count.map_or(1, |r| r.roll(seed ^ 0x17E3));
+                w.spawn_event_items(pos, loot_table.as_deref(), item.as_deref(), n, *crates) > 0
+            }
+            EffectStep::TemperatureOffset { delta_c, duration_ticks } => {
+                let span = duration_ticks.or(rolled_duration).unwrap_or(DAY);
+                self.trade.events.temp_offsets.push(TempOffsetEffect {
+                    id: def.id.clone(),
+                    delta_c: *delta_c,
+                    until: now.saturating_add(span),
+                });
+                true
+            }
+            EffectStep::FactionGoodwill { faction, delta } => {
+                let target = match faction {
+                    FactionTarget::Named(name) => self.factions.find(name).map(|f| f.id),
+                    FactionTarget::RandomFriendly => self.factions.pick_friendly(seed, 1),
+                    FactionTarget::RandomNonHostile => {
+                        let pool: Vec<u8> = self
+                            .factions
+                            .list
+                            .iter()
+                            .filter(|f| f.status != FactionStatus::Hostile && !f.locked())
+                            .map(|f| f.id)
+                            .collect();
+                        (!pool.is_empty()).then(|| pool[(roll(seed) % pool.len() as u64) as usize])
+                    }
+                    FactionTarget::RandomAny => {
+                        let pool: Vec<u8> = self.factions.list.iter().filter(|f| !f.locked()).map(|f| f.id).collect();
+                        (!pool.is_empty()).then(|| pool[(roll(seed) % pool.len() as u64) as usize])
+                    }
+                };
+                let Some(fid) = target else { return false };
+                self.factions.change_goodwill(fid, *delta, Why::Event, now);
+                true
+            }
+            EffectStep::Marker { label_key, label_fallback, colour, duration_hours, at: mode } => {
+                let Some(pos) = self.resolve_event_spot(w, at, *mode, 0xE7E3 ^ seed) else { return false };
+                let span = duration_hours
+                    .map(|h| u64::from(h) * 1_000)
+                    .or(rolled_duration)
+                    .unwrap_or(DAY);
+                let marker_id = format!("event-{}-{}-{}", def.short_id(), pos[0], pos[2]);
+                self.trade.events.markers.retain(|m| m.id != marker_id);
+                self.trade.events.markers.push(EventMarker {
+                    id: marker_id,
+                    pos,
+                    dimension: "minecraft:overworld".to_owned(),
+                    label_key: label_key.clone(),
+                    label_fallback: label_fallback.clone().unwrap_or_else(|| def.short_id().to_owned()),
+                    colour: colour.unwrap_or(0xF1C40F),
+                    expires_at: now.saturating_add(span),
+                });
+                true
+            }
+        }
+    }
+
     /// Starts an event. False when there was no place to spawn (it is tried again at the next pass).
     pub fn begin_event(&mut self, w: &mut dyn World, now: u64, kind: Kind) -> bool {
+        let reg = self.event_registry();
+        if let Some(def) = reg.get(kind.key()).cloned() {
+            return self.fire_event_def(w, now, &def, None, true);
+        }
+        let ok = self.begin_guest_event(w, now, kind);
+        if ok {
+            self.trade.events.last.insert(kind.key().to_owned(), now);
+        }
+        ok
+    }
+
+    fn begin_guest_event(&mut self, w: &mut dyn World, now: u64, kind: Kind) -> bool {
         let seed = self.seed() ^ now.wrapping_mul(31) ^ (kind as u64);
         let Some(edge) = self.edge_spot(w, 0xE7E0 ^ (kind as u64) << 8) else { return false };
-        let ok = match kind {
+        match kind {
             Kind::Visitor => match hireable(self, w, now, edge, false, seed) {
                 Ok(g) => {
                     let (name, spot) = (g.name.clone(), self.meeting_spot());
@@ -384,11 +774,7 @@ impl Camp {
                     Err(_) => false,
                 }
             }
-        };
-        if ok {
-            self.trade.events.last.insert(kind.key().to_owned(), now);
         }
-        ok
     }
 
     /// The guests' rounds: arrival, shelter, stays, departures.
@@ -710,4 +1096,8 @@ impl Camp {
 /// The line for a kind's debug name list.
 pub fn kinds_line() -> Line {
     Line::lit(Kind::ALL.iter().map(|k| k.key()).collect::<Vec<_>>().join(", "))
+}
+
+fn hash_id(id: &str) -> u64 {
+    id.bytes().fold(0xCBF2_9CE4_8422_2325u64, |h, b| h.wrapping_mul(0x1000_0000_01B3) ^ u64::from(b))
 }

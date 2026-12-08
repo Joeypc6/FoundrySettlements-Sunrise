@@ -57,6 +57,7 @@ pub mod deteriorate;
 pub mod diplomacy;
 pub mod downed;
 pub mod downed_fate;
+pub mod event_registry;
 pub mod evolution;
 pub mod expansion;
 pub mod exposure;
@@ -178,6 +179,9 @@ mod modules_tests;
 mod permissions_tests;
 #[cfg(test)]
 mod rules_tests;
+#[cfg(test)]
+#[path = "tests/events_framework_tests.rs"]
+mod events_framework_tests;
 #[cfg(test)]
 mod tests;
 
@@ -1268,6 +1272,16 @@ pub trait World {
     /// Spawns up to `n` raiders at `at` (they chase a refugee); how many came.
     fn spawn_raiders(&mut self, at: Pos, n: u32) -> u32 {
         let _ = (at, n);
+        0
+    }
+    /// Spawns up to `count` mobs of `entity` at `at` for a random event; how many came.
+    fn spawn_event_mobs(&mut self, entity: &str, at: Pos, count: u32, disposition: event_registry::MobDisposition) -> u32 {
+        let _ = (entity, at, count, disposition);
+        0
+    }
+    /// Spawns event items at `at` from `loot_table` or `item` (with optional `count` and sky `crates`); how many stacks dropped.
+    fn spawn_event_items(&mut self, at: Pos, loot_table: Option<&str>, item: Option<&str>, count: u32, crates: bool) -> u32 {
+        let _ = (at, loot_table, item, count, crates);
         0
     }
     /// Takes up to `n` of `item` out of the stockpile container at `at` (traded away); the count taken.

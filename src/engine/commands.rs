@@ -2580,6 +2580,77 @@ pub fn all() -> Vec<CommandRegistration> {
                 Ok(1)
             })
         }),
+        Command::new("foundry event list").executes(|host, source, _| {
+            let reg = super::events::get(&*host);
+            let now = overworld_time(host);
+            with_camp(host, source, |host, camp| {
+                say(host, tr!("message.foundry_settlements.event_list_header", "Registered events (%s):", reg.len()));
+                for def in reg.all() {
+                    let left = camp.event_cooldown_left(def, now);
+                    if left == 0 {
+                        say(host, tr!("message.foundry_settlements.event_list_ready", "  %s [%s] — ready", def.id, def.category.key()));
+                    } else {
+                        let hours = left.div_ceil(1_000);
+                        say(host, tr!("message.foundry_settlements.event_list_cooldown", "  %s [%s] — cooldown %sh", def.id, def.category.key(), hours));
+                    }
+                }
+                Ok(1)
+            })
+        }),
+        Command::op("foundry event fire <id:id>", 2).executes(|host, source, cmd| {
+            let Some(CommandArgumentValue::Id(raw_id)) = cmd.argument("id") else {
+                return fail(tr!("message.foundry_settlements.event_unknown", "Unknown event: %s.", ""));
+            };
+            let reg = super::events::get(&*host);
+            let Some(def) = reg.get(raw_id.as_str()) else {
+                return fail(tr!("message.foundry_settlements.event_unknown", "Unknown event: %s.", raw_id.as_str()));
+            };
+            let id = def.id.clone();
+            with_camp(host, source, |host, camp| {
+                camp.rt.trade.force_event_id = Some((id.clone(), None));
+                say(host, tr!("message.foundry_settlements.event_coming", "The %s event starts at the next pass.", id));
+                Ok(1)
+            })
+        }),
+        Command::op("foundry event fire <id:id> here", 2).executes(|host, source, cmd| {
+            let player = player_of(source)?;
+            let Some(p) = player.entity().position(&*host) else {
+                return fail(tr!("message.foundry_settlements.only_player", "Only a player can run this."));
+            };
+            let here = [p[0].floor() as i32, p[1].floor() as i32, p[2].floor() as i32];
+            let Some(CommandArgumentValue::Id(raw_id)) = cmd.argument("id") else {
+                return fail(tr!("message.foundry_settlements.event_unknown", "Unknown event: %s.", ""));
+            };
+            let reg = super::events::get(&*host);
+            let Some(def) = reg.get(raw_id.as_str()) else {
+                return fail(tr!("message.foundry_settlements.event_unknown", "Unknown event: %s.", raw_id.as_str()));
+            };
+            let id = def.id.clone();
+            with_camp(host, source, |host, camp| {
+                camp.rt.trade.force_event_id = Some((id.clone(), Some(here)));
+                say(host, tr!("message.foundry_settlements.event_coming_here", "The %s event starts here at the next pass.", id));
+                Ok(1)
+            })
+        }),
+        Command::op("foundry event next", 2).executes(|host, source, _| {
+            let now = overworld_time(host);
+            let reg = super::events::get(&*host);
+            with_camp(host, source, |host, camp| {
+                if !camp.event_settings().enabled {
+                    say(host, tr!("message.foundry_settlements.event_next_disabled", "Random events are disabled."));
+                    return Ok(1);
+                }
+                camp.rt.trade.event_registry = Some(std::sync::Arc::clone(&reg));
+                match camp.next_planned_event(now) {
+                    Some((id, cat, at)) => {
+                        let hours = at.saturating_sub(now).div_ceil(1_000);
+                        say(host, tr!("message.foundry_settlements.event_next", "Next planned event: %s [%s] in ~%sh.", id, cat.key(), hours));
+                    }
+                    None => say(host, tr!("message.foundry_settlements.event_next_none", "No eligible random event is planned.")),
+                }
+                Ok(1)
+            })
+        }),
         Command::op("foundry event <kind:word>", 2).executes(|host, source, cmd| {
             if word(cmd, "kind").is_some_and(|k| k.eq_ignore_ascii_case("infestation")) {
                 return super::infest::cmd_event(host, source);

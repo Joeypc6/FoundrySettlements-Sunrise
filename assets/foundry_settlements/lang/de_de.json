@@ -2732,5 +2732,15 @@
   "message.foundry_settlements.power_meter_electric_furnace": "Elektroofen (%s, %s): %s/%s EU, Verbrauch %s EU/t, zuletzt %s V @ %s A.",
   "message.foundry_settlements.power_meter_electric_workshop": "Elektrische Werkbank (%s, %s): %s/%s EU, Verbrauch %s EU/t, zuletzt %s V @ %s A.",
   "message.foundry_settlements.jade_electric_freezer_cold": "Elektrischer Gefrierschrank: %s °C (mit Strom)",
-  "message.foundry_settlements.jade_electric_freezer_warm": "Elektrischer Gefrierschrank: ohne Strom (warm)"
+  "message.foundry_settlements.jade_electric_freezer_warm": "Elektrischer Gefrierschrank: ohne Strom (warm)",
+  "message.foundry_settlements.config_choice": "%s muss einer dieser Werte sein: %s.",
+  "faction.foundry_settlements.why_event": "ein Kolonieereignis",
+  "message.foundry_settlements.event_list_header": "Registrierte Ereignisse (%s):",
+  "message.foundry_settlements.event_list_ready": "  %s [%s] — bereit",
+  "message.foundry_settlements.event_list_cooldown": "  %s [%s] — Abklingzeit %s Std.",
+  "message.foundry_settlements.event_unknown": "Unbekanntes Ereignis: %s.",
+  "message.foundry_settlements.event_coming_here": "Das Ereignis %s startet beim nächsten Durchlauf hier.",
+  "message.foundry_settlements.event_next_disabled": "Zufallsereignisse sind deaktiviert.",
+  "message.foundry_settlements.event_next": "Nächstes geplantes Ereignis: %s [%s] in ~%s Std.",
+  "message.foundry_settlements.event_next_none": "Kein passendes Zufallsereignis geplant."
 }
