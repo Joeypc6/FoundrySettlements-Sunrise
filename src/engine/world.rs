@@ -1039,10 +1039,15 @@ impl World for SunriseWorld<'_, '_> {
         let drop = seen.1 - now_hp;
         *seen = (self.time, now_hp);
         if drop > 0.01 {
-            vec![Hit { raw: drop, fin: drop, source: "minecraft:generic".into(), weapon: None, attacker: None }]
+            vec![Hit { raw: drop, fin: drop, source: "minecraft:generic".into(), weapon: None, attacker: None, part: None }]
         } else {
             Vec::new()
         }
+    }
+
+    fn armour(&self, c: ColonistId) -> Option<[(f32, f32); 4]> {
+        self.living(c)?;
+        Some(crate::core::body_armour::armour_from_equipment(&self.equipment(c)))
     }
 
     /// The body lives (`on`): the entity's lethal hits are clamped to 1 health left (`living_damage_pre`)

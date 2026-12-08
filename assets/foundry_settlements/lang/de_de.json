@@ -2536,5 +2536,9 @@
   "error.foundry_settlements.birth_spawn_failed": "Das Kind konnte hier nicht erscheinen.",
   "message.foundry_settlements.faction_site_destroyed": "%s (%s) wurde zerstört.",
   "message.foundry_settlements.faction_leader_killed": "%s, Anführer von %s, wurde getötet.",
-  "message.foundry_settlements.faction_leader_succeeded": "%s ist jetzt der neue Anführer von %s."
+  "message.foundry_settlements.faction_leader_succeeded": "%s ist jetzt der neue Anführer von %s.",
+  "error.foundry_settlements.hitscan_no_ray": "Dein Zielstrahl konnte nicht gelesen werden.",
+  "error.foundry_settlements.hitscan_no_colonist": "Kein Kolonist namens %s gefunden.",
+  "error.foundry_settlements.hitscan_unloaded": "%s ist derzeit nicht geladen.",
+  "message.foundry_settlements.hitscan_preview": "Zielstrahl auf %s trifft %s."
 }

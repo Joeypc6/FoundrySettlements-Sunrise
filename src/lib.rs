@@ -342,7 +342,21 @@ impl Hooks for Mod {
         // NEW-BLOOD1: combat blood splatter hits (queued without locking state).
         engine::filth::damage_post(event);
         if event.kind == engine::COLONIST && event.entity > 0 {
-            let hit = (event.entity as u32, event.source.causing, event.source.damage_type.to_owned(), event.container.new_damage());
+            let victim = event.entity as u32;
+            let part = engine::hitscan::take_part(victim).map(|p| (p.kind, p.side));
+            let weapon = level
+                .causing()
+                .and_then(|c| c.with_hand_item(Hand::Main, |v| v.project()).flatten())
+                .map(|s| s.item());
+            let hit = engine::state::ColonistHurt {
+                victim,
+                attacker: event.source.causing,
+                damage: event.source.damage_type.to_owned(),
+                raw: event.container.original(),
+                fin: event.container.new_damage(),
+                weapon,
+                part,
+            };
             engine::state::note_hurt(hit);
         }
         if event.entity > 0 && crate::core::raiders::unit_id(event.kind).is_some() {
@@ -350,6 +364,12 @@ impl Hooks for Mod {
         }
         // FACTIONS-EVO S3: hits on faction presence NPCs (deferred; never locks state).
         engine::faction_npcs::damage_post(event);
+    }
+
+    /// Hit-scan (#93): resolve which colonist body part a player's melee aim ray strikes.
+    fn attack_entity(&self, host: &mut dyn ServerHost, event: &mut AttackEntityEvent<'_>) -> Flow {
+        engine::hitscan::attack_entity(host, event);
+        Flow::Continue
     }
 
     /// A downed colonist lies in the swimming pose, whose box is low (both sides; touches no state).
@@ -588,8 +608,9 @@ impl Hooks for Mod {
     }
     // FIRE-F4 (end)
 
-    // RAIDS-R4B: burning arrows from pharaohs and fire archers ignite flammable blocks in claims.
+    // RAIDS-R4B + Hit-scan (#93): burning arrows ignite blocks; arrows hitting colonists resolve struck body part.
     fn projectile_impact(&self, host: &mut dyn ServerHost, event: &mut ProjectileImpactEvent<'_>) -> Flow {
+        engine::hitscan::projectile_impact(host, event);
         engine::raid_fire::projectile_impact(host, event);
         Flow::Continue
     }
@@ -624,6 +645,7 @@ impl Hooks for Mod {
 
     fn server_stopped(&self, _host: &mut dyn ServerHost, _event: &mut ServerStoppedEvent) {
         engine::state::reset();
+        engine::hitscan::reset();
         engine::burns::reset();
         engine::world::reset_colonist_hits();
         engine::filth::reset();

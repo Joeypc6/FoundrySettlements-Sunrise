@@ -9,7 +9,7 @@ use crate::core::people::Trait;
 use crate::core::{Hit, Work};
 
 fn generic_hit(amount: f32) -> Hit {
-    Hit { raw: amount, fin: amount, source: "generic".into(), weapon: None, attacker: None }
+    Hit { raw: amount, fin: amount, source: "generic".into(), weapon: None, attacker: None, part: None }
 }
 
 fn setup_hard_camp() -> (Camp, Mock, ColonistId) {

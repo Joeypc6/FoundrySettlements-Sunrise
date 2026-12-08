@@ -63,6 +63,28 @@ impl Cargo {
     }
 }
 
+/// One colonist hit recorded from `living_damage_post` for resolution on the next tick.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ColonistHurt {
+    pub victim: u32,
+    pub attacker: i32,
+    pub damage: String,
+    /// Damage before armour (`container.original()`).
+    pub raw: f32,
+    /// Vanilla damage after armour (`container.new_damage()`).
+    pub fin: f32,
+    /// Attacker's main-hand weapon item key, if any (resolved to its string id on the next tick).
+    pub weapon: Option<ItemKey>,
+    /// Exact body part resolved by hit-scan (`attack_entity` or `projectile_impact`), if any.
+    pub part: Option<(crate::core::body::Kind, crate::core::body::Side)>,
+}
+
+impl ColonistHurt {
+    pub fn simple(victim: u32, attacker: i32, damage: String, amount: f32) -> Self {
+        Self { victim, attacker, damage, raw: amount, fin: amount, weapon: None, part: None }
+    }
+}
+
 /// Everything the server side keeps between ticks.
 #[derive(Default)]
 pub struct State {
@@ -72,9 +94,8 @@ pub struct State {
     pub cargo: HashMap<u128, Cargo>,
     /// Creature handles the camps hold (targets for fights, feeding, shearing) to entity UUIDs.
     pub creatures: HashMap<u64, u128>,
-    /// Hits on colonists since the last tick: victim entity id, attacker entity id (0 = none),
-    /// damage type. Hit hooks can't read entities, so the tick resolves them.
-    pub hurts: Vec<(u32, i32, String, f32)>,
+    /// Hits on colonists since the last tick. Hit hooks can't read entities, so the tick resolves them.
+    pub hurts: Vec<ColonistHurt>,
     /// Foundry screens players have open, by player UUID.
     pub screens: HashMap<u128, super::screens::Open>,
     /// W1-abandoned: pending `/foundry abandon` confirmations (player UUID -> (camp key, tick)).
@@ -248,7 +269,7 @@ pub struct PendingDeath {
 }
 
 static PENDING_DEATHS: Mutex<Vec<PendingDeath>> = Mutex::new(Vec::new());
-static PENDING_HURTS: Mutex<Vec<(u32, i32, String, f32)>> = Mutex::new(Vec::new());
+static PENDING_HURTS: Mutex<Vec<ColonistHurt>> = Mutex::new(Vec::new());
 
 pub fn defer_death(d: PendingDeath) {
     let mut q = PENDING_DEATHS.lock().unwrap_or_else(|e| e.into_inner());
@@ -262,7 +283,7 @@ pub fn take_deferred_deaths() -> Vec<PendingDeath> {
 }
 
 /// Records a hit on a colonist for the next tick, whether or not the state is free right now.
-pub fn note_hurt(hit: (u32, i32, String, f32)) {
+pub fn note_hurt(hit: ColonistHurt) {
     let hit = match try_with_state(|state| {
         if state.hurts.len() < 256 {
             state.hurts.push(hit.clone());
@@ -278,7 +299,7 @@ pub fn note_hurt(hit: (u32, i32, String, f32)) {
 }
 
 /// The hits that arrived while the state was held.
-pub fn take_deferred_hurts() -> Vec<(u32, i32, String, f32)> {
+pub fn take_deferred_hurts() -> Vec<ColonistHurt> {
     std::mem::take(&mut *PENDING_HURTS.lock().unwrap_or_else(|e| e.into_inner()))
 }
 
@@ -475,12 +496,12 @@ mod reentrancy_tests {
         let _q = QUEUE_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let inner = with_state(|_| {
             let seen = try_with_state(|_| ()).is_none();
-            note_hurt((1, 0, "minecraft:generic".into(), 3.0));
+            note_hurt(ColonistHurt::simple(1, 0, "minecraft:generic".into(), 3.0));
             defer_death(PendingDeath { uuid: 7, pos: None, cause: "test".into(), gear: Vec::new(), killer: None });
             seen
         });
         assert!(inner, "the state is held, so the hook must not lock it again");
-        assert_eq!(take_deferred_hurts().iter().filter(|h| h.0 == 1 && h.3 == 3.0).count(), 1);
+        assert_eq!(take_deferred_hurts().iter().filter(|h| h.victim == 1 && h.fin == 3.0).count(), 1);
         assert!(take_deferred_deaths().iter().any(|d| d.uuid == 7));
         assert!(try_with_state(|_| ()).is_some(), "free again once the outer call returns");
     }

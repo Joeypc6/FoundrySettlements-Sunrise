@@ -331,7 +331,7 @@ impl Hook {
             Hook::LevelSave => {
                 try_with_state(|_| ());
             }
-            Hook::LivingDamagePost => state::note_hurt((8001, 0, "minecraft:generic".into(), 3.0)),
+            Hook::LivingDamagePost => state::note_hurt(state::ColonistHurt::simple(8001, 0, "minecraft:generic".into(), 3.0)),
             // The protection hooks ask whether an operator bypasses the claim's ranks.
             Hook::EntityPlace | Hook::ContainerOpened => {
                 let _ = townhall::bypass_core(4, true);
@@ -773,7 +773,7 @@ fn every_host_op_under_the_held_state_fires_its_hooks_without_relocking() {
     }
     assert!(queued.iter().any(|d| matches!(d, Deferred::Raid(crate::core::raids::Note::Died { uuid: 9001, .. }))), "a raider's death waits for the tick");
     assert!(take_deferred_deaths().iter().any(|d| d.uuid == 8001));
-    assert!(take_deferred_hurts().iter().any(|h| h.0 == 8001));
+    assert!(take_deferred_hurts().iter().any(|h| h.victim == 8001));
     assert!(super::filth::take_deaths().iter().any(|d| d.0 == "minecraft:cow" && d.1 == POS), "a kill under the held state is queued");
     assert!(super::filth::take_explosions().iter().all(|cells| cells.len() == super::filth::CELLS_PER_EXPLOSION));
 }
@@ -1131,6 +1131,34 @@ fn food_and_crop_hooks_never_reenter_state() {
     });
     super::crops::reset();
     super::food::reset();
+}
+
+/// Hit-scan (#93): `attack_entity` and `projectile_impact` part staging and `living_damage_post` hurt
+/// forwarding never re-enter `STATE`.
+#[test]
+fn hitscan_melee_and_projectile_hooks_never_reenter_state() {
+    use crate::core::body::{Kind, Side};
+    use crate::core::hitboxes::HitPart;
+    let _q = queues();
+    let _ = take_deferred_hurts();
+    super::hitscan::reset();
+    with_state(|_| {
+        super::hitscan::record_part(9101, HitPart::new(Kind::Head, Side::Center));
+        let staged = super::hitscan::take_part(9101);
+        assert_eq!(staged, Some(HitPart::new(Kind::Head, Side::Center)));
+        state::note_hurt(state::ColonistHurt {
+            victim: 9101,
+            attacker: 42,
+            damage: "minecraft:player_attack".into(),
+            raw: 6.0,
+            fin: 5.0,
+            weapon: None,
+            part: staged.map(|p| (p.kind, p.side)),
+        });
+    });
+    let hurts = take_deferred_hurts();
+    assert!(hurts.iter().any(|h| h.victim == 9101 && h.part == Some((Kind::Head, Side::Center)) && h.raw == 6.0));
+    super::hitscan::reset();
 }
 
 /// FACTIONS-EVO S3: faction presence join, leave, damage, container-loot, and hall-break hooks

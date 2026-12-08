@@ -16,10 +16,11 @@ pub mod beauty;
 pub mod bed_feeding;
 pub mod bionics;
 pub mod body;
-mod body_armour;
+pub(crate) mod body_armour;
 pub mod body_debug;
 pub mod body_look;
 pub mod body_sheet;
+pub mod hitboxes;
 pub mod break_visual;
 pub mod building;
 pub mod burns;
@@ -568,6 +569,8 @@ pub struct Hit {
     pub weapon: Option<String>,
     /// The attacker's entity type id, if known (animal bites).
     pub attacker: Option<String>,
+    /// Exact body part resolved by hit-scan (melee aim ray or arrow impact); `None` falls back to coverage roll.
+    pub part: Option<(body::Kind, body::Side)>,
 }
 
 /// A living thing near the camp, as the camp sees it.
