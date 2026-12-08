@@ -45,6 +45,8 @@ pub struct Rules {
     /// Faction NPCs, founding and discovery.
     pub factions_enabled: bool,
     pub faction_inhabited_percent: i32,
+    /// Blocks outside a colony's border at which it is discovered on the map.
+    pub map_discovery_radius: i32,
     /// Days of one expansion epoch; 0 = no founding.
     pub faction_expansion_days: i32,
     pub faction_expansion_percent: i32,
@@ -286,6 +288,8 @@ pub struct Rules {
     pub events_enabled: bool,
     pub events_difficulty: String,
     pub events_min_gap_days: i32,
+    // ORES (#232)
+    pub ore_worldgen: bool,
 }
 
 /// One switch per carryable kind; the pickup reads them at each click.
@@ -351,6 +355,7 @@ impl Default for Rules {
             evolution_destroy_weight: 29000,
             evolution_kill_weight: 720,
             faction_inhabited_percent: 70,
+            map_discovery_radius: 64,
             faction_expansion_days: 10,
             faction_expansion_percent: 15,
             faction_resettle_days: 20,
@@ -544,6 +549,8 @@ impl Default for Rules {
             events_enabled: true,
             events_difficulty: "normal".to_owned(),
             events_min_gap_days: 2,
+            // ORES (#232)
+            ore_worldgen: true,
         }
     }
 }
@@ -555,7 +562,7 @@ enum Kind {
     Choice(&'static [&'static str]),
 }
 
-const KEYS: [(&str, Kind); 204] = [
+const KEYS: [(&str, Kind); 206] = [
     ("min_colony_distance", Kind::Int(1, 200)),
     ("initial_colony_size", Kind::Int(1, 15)),
     ("max_colony_size", Kind::Int(1, 250)),
@@ -578,6 +585,7 @@ const KEYS: [(&str, Kind); 204] = [
     ("evolution_destroy_weight", Kind::Int(0, 1_000_000)),
     ("evolution_kill_weight", Kind::Int(0, 1_000_000)),
     ("faction_inhabited_percent", Kind::Int(0, 100)),
+    ("map_discovery_radius", Kind::Int(0, 512)),
     ("faction_expansion_days", Kind::Int(0, 1_000)),
     ("faction_expansion_percent", Kind::Int(0, 100)),
     ("faction_resettle_days", Kind::Int(1, 1_000)),
@@ -781,6 +789,8 @@ const KEYS: [(&str, Kind); 204] = [
     ("events_enabled", Kind::Bool),
     ("events_difficulty", Kind::Choice(&["easy", "normal", "hard"])),
     ("events_min_gap_days", Kind::Int(0, 30)),
+    // ORES (#232)
+    ("ore_worldgen", Kind::Bool),
 ];
 
 impl Rules {
@@ -803,6 +813,7 @@ impl Rules {
             "evolution_destroy_weight" => &mut self.evolution_destroy_weight,
             "evolution_kill_weight" => &mut self.evolution_kill_weight,
             "faction_inhabited_percent" => &mut self.faction_inhabited_percent,
+            "map_discovery_radius" => &mut self.map_discovery_radius,
             "faction_expansion_days" => &mut self.faction_expansion_days,
             "faction_expansion_percent" => &mut self.faction_expansion_percent,
             "faction_resettle_days" => &mut self.faction_resettle_days,
@@ -1018,6 +1029,8 @@ impl Rules {
             "lights_flicker" => &mut self.lights_flicker,
             // EVENTS (#172)
             "events_enabled" => &mut self.events_enabled,
+            // ORES (#232)
+            "ore_worldgen" => &mut self.ore_worldgen,
             _ => return None,
         })
     }

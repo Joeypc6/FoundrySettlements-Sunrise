@@ -3395,16 +3395,26 @@ impl Camp {
             // FILTH-FL4
             Action::Clean { pos } => self.scrub(i, w, *pos, now),
             Action::Break { pos, tool } => {
+                let before = w.block(*pos).id().map(str::to_owned);
                 let held = match tool {
-                    Some(kind) => Some(self.ready_tool(id, w, *kind)?),
+                    Some(kind) => match before.as_deref().and_then(super::ores::min_tool_tier) {
+                        Some(tier) => Some(self.ready_tool_tier(id, w, *kind, tier)?),
+                        None => Some(self.ready_tool(id, w, *kind)?),
+                    },
                     None => None,
                 };
                 let chop = matches!(self.colonists[i].task.as_ref().map(|t| &t.kind), Some(TaskKind::Job(JobKey::Chop { .. })));
-                let log = if chop { w.block(*pos).id().map(str::to_owned) } else { None };
+                let log = if chop { before.clone() } else { None };
                 let filth = w.filth_at(*pos);
-                // FILTH-FL2
-                let before = w.block(*pos).id().map(str::to_owned);
-                w.break_with(id, *pos, held.as_deref())?;
+                let is_foundry_ore = before.as_deref().is_some_and(super::ores::is_ore_block);
+                if is_foundry_ore {
+                    w.set_active_mining_skill(Some(self.colonists[i].skill(Work::Mine)));
+                }
+                let res = w.break_with(id, *pos, held.as_deref());
+                if is_foundry_ore {
+                    w.set_active_mining_skill(None);
+                }
+                res?;
                 if let (Some(TaskKind::Job(job)), Some(before)) = (self.colonists[i].task.as_ref().map(|t| t.kind.clone()), before) {
                     self.rubble_of(w, &job, *pos, &before);
                 }
@@ -3598,6 +3608,26 @@ impl Camp {
             | Action::CureMob { .. }
             | Action::RepairGolem { .. }
             | Action::BuildGolem { .. } => super::mobs::act(self, i, w, action, now),
+        }
+    }
+
+    /// The colonist's tool of `kind` meeting `min_tier`: in hand already, or the best qualifying one from cargo.
+    pub(crate) fn ready_tool_tier(&mut self, id: ColonistId, w: &mut dyn World, kind: ToolKind, min_tier: super::ores::ToolTier) -> Result<String, Reason> {
+        let qualifies = |item: &str| kind.matches(item) && super::ores::pickaxe_tier(item).is_some_and(|t| t >= min_tier);
+        let held = w.equipment(id).get(&Slot::MainHand).cloned();
+        if let Some(h) = held.filter(|h| qualifies(h)) {
+            return Ok(h);
+        }
+        let best = w.cargo(id).keys().filter(|k| qualifies(k)).max_by_key(|k| gear_rank(k)).cloned();
+        match best {
+            Some(tool) => {
+                let _ = w.equip(id, Slot::MainHand, Some(&tool));
+                Ok(tool)
+            }
+            None => {
+                *self.rt.tool_demand.entry(kind).or_default() += 1;
+                Err(Reason::NoTool(min_tier.label().into()))
+            }
         }
     }
 
@@ -4403,6 +4433,33 @@ impl Camp {
         task.extra = extra;
         task.bench = matches!(job.key, JobKey::Fabricate { .. } | JobKey::Sew { .. } | JobKey::SewOrder { .. }).then_some(job.at);
         Ok(task)
+    }
+
+    /// Adds stages that fetch a tool of `kind` meeting `min_tier` from stock when the colonist lacks one.
+    pub(crate) fn fetch_tool_tier(
+        &mut self,
+        i: usize,
+        w: &dyn World,
+        kind: ToolKind,
+        min_tier: super::ores::ToolTier,
+        cargo: &Counts,
+        stages: &mut Vec<Stage>,
+        reserved: &mut Vec<(Pos, String, u32)>,
+    ) -> Result<(), Reason> {
+        let qualifies = |item: &str| kind.matches(item) && super::ores::pickaxe_tier(item).is_some_and(|t| t >= min_tier);
+        let id = self.colonists[i].id;
+        let held = w.equipment(id).get(&Slot::MainHand).is_some_and(|h| qualifies(h));
+        if held || cargo.keys().any(|k| qualifies(k)) {
+            return Ok(());
+        }
+        let here = w.colonist_pos(id).map(block_of).unwrap_or(self.center);
+        let Some((src, tool)) = self.source_where(w, here, |k| qualifies(k)) else {
+            *self.rt.tool_demand.entry(kind).or_default() += 1;
+            return Err(Reason::NoTool(min_tier.label().into()));
+        };
+        stages.push(Stage::new(src, Action::Take { from: src, face: Face::Up, item: tool.clone(), count: 1 }));
+        reserved.push((src, tool, 1));
+        Ok(())
     }
 
     /// Adds stages that fetch a tool of `kind` from stock when the colonist has none.

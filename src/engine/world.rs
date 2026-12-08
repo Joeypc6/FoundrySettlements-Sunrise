@@ -966,6 +966,10 @@ impl World for SunriseWorld<'_, '_> {
         Ok(())
     }
 
+    fn set_active_mining_skill(&mut self, skill: Option<u32>) {
+        super::ores::set_active_mining_skill(skill);
+    }
+
     fn equipment(&self, c: ColonistId) -> BTreeMap<Slot, String> {
         let mut out = BTreeMap::new();
         let Some(living) = self.living(c) else { return out };

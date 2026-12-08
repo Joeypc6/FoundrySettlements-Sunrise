@@ -405,6 +405,9 @@ pub const MELEE2: f64 = 2.5 * 2.5;
 
 /// Base ticks to dig a block by its id (vanilla hardness, roughly, with the right tool).
 pub fn dig_ticks(block: &str) -> u32 {
+    if let Some(t) = super::ores::dig_ticks(block) {
+        return t;
+    }
     let path = super::short(block);
     if path.contains("obsidian") {
         200

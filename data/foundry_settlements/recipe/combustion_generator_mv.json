@@ -7,7 +7,7 @@
     "GWG"
   ],
   "key": {
-    "G": "minecraft:gold_ingot",
+    "G": "foundry_settlements:plasteel",
     "P": "minecraft:piston",
     "R": "minecraft:redstone_block",
     "B": "foundry_settlements:combustion_generator_lv",

@@ -1,0 +1,39 @@
+{
+  "id": "foundry_settlements:uranium_ore",
+  "deepslate_id": "foundry_settlements:deepslate_uranium_ore",
+  "drop_item": "foundry_settlements:uranium",
+  "hit_points": 4000,
+  "yield": 40,
+  "min_tool_tier": "iron",
+  "explosion_resistance": 6.0,
+  "trade_value": 18,
+  "trader_pool": {
+    "kind": "exotic",
+    "lot": 10
+  },
+  "worldgen": {
+    "feature": "foundry_settlements:ore_uranium",
+    "vein_size": 5,
+    "veins_per_chunk": 2,
+    "min_y": -64,
+    "max_y": 16,
+    "distribution": "uniform"
+  },
+  "texture": {
+    "pattern": "crystals",
+    "item_shape": "core",
+    "palette": [[34, 46, 30], [88, 152, 46], [148, 224, 62], [212, 252, 118]]
+  },
+  "lang": {
+    "en_us": {
+      "block": "Uranium Ore",
+      "deepslate": "Deepslate Uranium Ore",
+      "item": "Uranium"
+    },
+    "de_de": {
+      "block": "Uranerz",
+      "deepslate": "Tiefenschiefer-Uranerz",
+      "item": "Uran"
+    }
+  }
+}

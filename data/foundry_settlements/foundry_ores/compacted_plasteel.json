@@ -1,0 +1,39 @@
+{
+  "id": "foundry_settlements:compacted_plasteel",
+  "deepslate_id": "foundry_settlements:deepslate_compacted_plasteel",
+  "drop_item": "foundry_settlements:plasteel",
+  "hit_points": 8000,
+  "yield": 40,
+  "min_tool_tier": "diamond",
+  "explosion_resistance": 9.0,
+  "trade_value": 27,
+  "trader_pool": {
+    "kind": "exotic",
+    "lot": 10
+  },
+  "worldgen": {
+    "feature": "foundry_settlements:ore_compacted_plasteel",
+    "vein_size": 4,
+    "veins_per_chunk": 1,
+    "min_y": -64,
+    "max_y": 0,
+    "distribution": "uniform"
+  },
+  "texture": {
+    "pattern": "plates",
+    "item_shape": "bar_diag",
+    "palette": [[52, 76, 88], [118, 166, 184], [176, 224, 236], [228, 250, 255]]
+  },
+  "lang": {
+    "en_us": {
+      "block": "Compacted Plasteel",
+      "deepslate": "Deepslate Compacted Plasteel",
+      "item": "Plasteel"
+    },
+    "de_de": {
+      "block": "Verdichteter Plaststahl",
+      "deepslate": "Tiefenschiefer-Verdichteter Plaststahl",
+      "item": "Plaststahl"
+    }
+  }
+}
