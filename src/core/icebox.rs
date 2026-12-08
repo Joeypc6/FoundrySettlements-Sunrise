@@ -278,6 +278,17 @@ pub fn station_line(pos: Pos) -> Line {
 
 /// Jade's lines over an ice box block (state as of the last pass).
 pub fn jade_lines(camp: &Camp, pos: Pos) -> Vec<Line> {
+    if camp.is_electric_freezer(pos) {
+        return if camp.is_powered_electric_freezer(pos) {
+            vec![line!(
+                "message.foundry_settlements.jade_electric_freezer_cold",
+                "Electric freezer: %s C (powered)",
+                format!("{:.0}", super::power_machines::ELECTRIC_FREEZER_TEMP_C)
+            )]
+        } else {
+            vec![line!("message.foundry_settlements.jade_electric_freezer_warm", "Electric freezer: unpowered (warm)")]
+        };
+    }
     let Some(b) = camp.freezer.at(pos) else { return Vec::new() };
     if b.cold() {
         let c = b.kind.map_or(0.0, internal_c);
@@ -304,6 +315,14 @@ impl Camp {
         self.freezer.at(pos).is_some()
     }
 
+    pub fn is_electric_freezer(&self, pos: Pos) -> bool {
+        self.rt.electric_freezers.contains(&pos) || self.rt.powered_freezers.contains(&pos)
+    }
+
+    pub fn is_powered_electric_freezer(&self, pos: Pos) -> bool {
+        self.rt.powered_freezers.contains(&pos)
+    }
+
     /// Ice inside a box is fuel, not stock.
     pub(crate) fn is_ice_stock(&self, pos: Pos, item: &str) -> bool {
         is_ice(item) && self.is_icebox(pos)
@@ -323,7 +342,8 @@ impl Camp {
 
     /// Whether the cell above `pos` is the top of an active ice box (the cold shelf for parts).
     pub fn on_active_icebox(&self, pos: Pos) -> bool {
-        self.freezer.at([pos[0], pos[1] - 1, pos[2]]).is_some_and(IceBox::cold)
+        let below = [pos[0], pos[1] - 1, pos[2]];
+        self.freezer.at(below).is_some_and(IceBox::cold) || self.is_powered_electric_freezer(below)
     }
 
     /// Where a part keeps (rot stops): a freezer, or on the cold shelf (TS4).
@@ -333,12 +353,17 @@ impl Camp {
 
     /// A freezer: an ice box with ice burning, or a container in a roofed room below 0 C (outdoors is not).
     pub fn is_freezer(&self, pos: Pos) -> bool {
-        self.freezer.at(pos).is_some_and(IceBox::cold) || (!self.is_icebox(pos) && self.room_t(pos).is_some_and(|t| t < 0.0))
+        self.freezer.at(pos).is_some_and(IceBox::cold)
+            || self.is_powered_electric_freezer(pos)
+            || (!self.is_icebox(pos) && !self.is_electric_freezer(pos) && self.room_t(pos).is_some_and(|t| t < 0.0))
     }
 
     /// The temperature inside the container at `pos`: an ice box's while its ice burns (the TS2 ledger
     /// reads this), else the room's.
     pub fn container_temp(&self, w: &dyn World, pos: Pos) -> Option<f32> {
+        if self.is_powered_electric_freezer(pos) {
+            return Some(super::power_machines::ELECTRIC_FREEZER_TEMP_C);
+        }
         let ambient = self.ambient_at(w, pos);
         match self.freezer.at(pos) {
             Some(b) if b.cold() => Some(b.temp(ambient.unwrap_or(20.0))),

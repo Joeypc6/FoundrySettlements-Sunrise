@@ -10,6 +10,7 @@ use super::state::{self, State};
 use crate::core::power::{
     self, BURNT_CABLE_BLOCK, BurnReason, Face, MULTIMETER_ITEM, MeterLine, PowerEvent, PowerNode, TransformerMode,
 };
+use crate::core::power_machines::{self, ConsumerKind, GeneratorKind};
 use crate::core::rf_converter::{self, RF_CONVERTER_BLOCK};
 use crate::core::{Pos, fire::Cause};
 use crate::tr;
@@ -112,6 +113,26 @@ pub(crate) enum MeterAction {
     Toggled(TransformerMode),
 }
 
+pub(crate) fn try_insert_fuel(pos: Pos, item_id: &str, fallback_node: Option<PowerNode>) -> Option<(u64, Option<&'static str>)> {
+    state::try_with_state(|state| {
+        if state.power.node(pos).is_none() {
+            if let Some(node) = fallback_node {
+                state.power.on_chunk_load(power::chunk_of(pos));
+                state.power.set_node(pos, node);
+                state.dirty = true;
+            }
+        }
+        if let Some(PowerNode::Generator(g)) = state.power.node_mut(pos) {
+            if let Some(res) = g.add_fuel_item(item_id) {
+                state.dirty = true;
+                return Some(res);
+            }
+        }
+        None
+    })
+    .flatten()
+}
+
 pub(crate) fn try_meter_action(pos: Pos, crouching: bool, fallback_node: Option<PowerNode>) -> Option<MeterAction> {
     state::try_with_state(|state| {
         if state.power.node(pos).is_none() {
@@ -153,9 +174,9 @@ pub fn right_click_block(host: &mut dyn ServerHost, event: &mut RightClickBlockE
     let Some(stack) = event.click.stack else {
         return Flow::Continue;
     };
-    if stack.item().id(&*host) != Some(MULTIMETER_ITEM) {
+    let Some(item_id) = stack.item().id(&*host) else {
         return Flow::Continue;
-    }
+    };
     let Some(player) = host.player(event.click.player) else {
         return Flow::Continue;
     };
@@ -163,6 +184,42 @@ pub fn right_click_block(host: &mut dyn ServerHost, event: &mut RightClickBlockE
         return Flow::Continue;
     };
     let pos = event.click.pos;
+    if item_id != MULTIMETER_ITEM {
+        if power_machines::solid_fuel_eu(item_id).is_none() {
+            return Flow::Continue;
+        }
+        let Some(block_state) = level.block_state(&*host, pos) else {
+            return Flow::Continue;
+        };
+        let Some(block_id) = block_state.block().id(&*host) else {
+            return Flow::Continue;
+        };
+        if !matches!(GeneratorKind::from_block_id(block_id), Some(GeneratorKind::CombustionLv | GeneratorKind::CombustionMv)) {
+            return Flow::Continue;
+        }
+        let facing = host.block_states().metadata().and_then(|m| block_state.property(&*m, "facing").ok().flatten().map(str::to_owned));
+        let fallback = PowerNode::from_block(block_id, facing.as_deref());
+        let Some((added_eu, return_item)) = try_insert_fuel(pos, item_id, fallback) else {
+            let _ = player.tell(host, tr!("message.foundry_settlements.power_generator_fuel_full", "Generator fuel buffer is full."));
+            *event.cancellation_result = InteractionResult::Consume;
+            return Flow::Cancel;
+        };
+        if player.game_mode(&*host) != Some(GameMode::Creative) {
+            if let Some(living) = host.living(player.entity()) {
+                let _ = living.set_hand_item(host, event.click.hand, stack.clone().shrink(1));
+            }
+            if let Some(ret_id) = return_item {
+                if let Some(ret_stack) = Identifier::parse(ret_id).ok().and_then(|k| host.item_key(&k)).and_then(|k| ItemStack::new(k, 1)) {
+                    if let Ok(Some(rest)) = player.give_stack(host, ret_stack) {
+                        let _ = level.spawn_item(host, f64::from(pos[0]) + 0.5, f64::from(pos[1]) + 0.5, f64::from(pos[2]) + 0.5, rest, 10);
+                    }
+                }
+            }
+        }
+        let _ = player.tell(host, tr!("message.foundry_settlements.power_generator_fueled", "Added %s EU of fuel to generator.", added_eu));
+        *event.cancellation_result = InteractionResult::SuccessServer;
+        return Flow::Cancel;
+    }
     let fallback = level.block_state(&*host, pos).and_then(|s| {
         let id = s.block().id(&*host)?;
         let facing = host.block_states().metadata().and_then(|m| s.property(&*m, "facing").ok().flatten().map(str::to_owned));
@@ -243,6 +300,48 @@ pub fn right_click_block(host: &mut dyn ServerHost, event: &mut RightClickBlockE
                 tier, batteries, slots, stored_eu, capacity_eu, comparator, voltage, amps
             )
         }
+        MeterAction::Reading(MeterLine::Generator { kind, tier, stored_eu, capacity_eu, fuel_eu, steam_mb, last_eu_out, voltage, amps, .. }) => match kind {
+            GeneratorKind::SteamTurbineLv => tr!(
+                "message.foundry_settlements.power_meter_steam_turbine",
+                "Steam Turbine (%s): %s/%s EU, steam %s mB, out %s EU/t (%s V @ %s A).",
+                tier, stored_eu, capacity_eu, steam_mb, last_eu_out, voltage, amps
+            ),
+            GeneratorKind::CombustionLv | GeneratorKind::CombustionMv => tr!(
+                "message.foundry_settlements.power_meter_combustion",
+                "Combustion Generator (%s): %s/%s EU, fuel %s EU, out %s EU/t (%s V @ %s A).",
+                tier, stored_eu, capacity_eu, fuel_eu, last_eu_out, voltage, amps
+            ),
+            GeneratorKind::SolarPanelUlv => tr!(
+                "message.foundry_settlements.power_meter_solar",
+                "Solar Panel (%s): %s/%s EU, out %s EU/t (%s V @ %s A).",
+                tier, stored_eu, capacity_eu, last_eu_out, voltage, amps
+            ),
+        },
+        MeterAction::Reading(MeterLine::Consumer { kind, tier, stored_eu, capacity_eu, draw_eu, powered, voltage, amps, .. }) => {
+            let status = if powered { "ON" } else { "OFF" };
+            match kind {
+                ConsumerKind::ElectricLight => tr!(
+                    "message.foundry_settlements.power_meter_electric_light",
+                    "Electric Light (%s, %s): %s/%s EU, draw %s EU/t, last %s V @ %s A.",
+                    tier, status, stored_eu, capacity_eu, draw_eu, voltage, amps
+                ),
+                ConsumerKind::ElectricFreezer => tr!(
+                    "message.foundry_settlements.power_meter_electric_freezer",
+                    "Electric Freezer (%s, %s): %s/%s EU, draw %s EU/t, last %s V @ %s A.",
+                    tier, status, stored_eu, capacity_eu, draw_eu, voltage, amps
+                ),
+                ConsumerKind::ElectricFurnace => tr!(
+                    "message.foundry_settlements.power_meter_electric_furnace",
+                    "Electric Furnace (%s, %s): %s/%s EU, draw %s EU/t, last %s V @ %s A.",
+                    tier, status, stored_eu, capacity_eu, draw_eu, voltage, amps
+                ),
+                ConsumerKind::ElectricWorkshop => tr!(
+                    "message.foundry_settlements.power_meter_electric_workshop",
+                    "Electric Workshop (%s, %s): %s/%s EU, draw %s EU/t, last %s V @ %s A.",
+                    tier, status, stored_eu, capacity_eu, draw_eu, voltage, amps
+                ),
+            }
+        }
     };
     let _ = player.tell(host, msg);
     *event.cancellation_result = InteractionResult::Consume;
@@ -273,6 +372,9 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State,
     }
 
     if !state.rules.power_enabled || state.power.is_empty() {
+        for camp in &mut state.camps {
+            camp.sync_power(&state.power);
+        }
         return;
     }
 
@@ -280,16 +382,34 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State,
     if state.rules.power_rf_converter {
         pull_rf_for_converters(host, level, state);
     }
+    pull_fluids_for_generators(host, level, state);
+    let day_time = level.day_time(&*host).unwrap_or(0).rem_euclid(24_000);
+    let is_day = !(13_000..23_000).contains(&day_time);
+    let raining = level.is_raining(&*host).unwrap_or(false);
     let mut events = Vec::new();
+    state.power.step_generators(
+        |pos| (is_day && level.can_see_sky(&*host, [pos[0], pos[1] + 1, pos[2]]) == Some(true), raining),
+        &state.rules,
+        &mut events,
+    );
     state.power.step_rf_converters(&state.rules, &mut events);
     state.power.step_transformers(&state.rules, &mut events);
     state.power.step_battery_buffers(&state.rules, &mut events);
+    let light_changes = state.power.step_consumers(&state.rules);
+    step_electric_furnaces(host, level, state);
 
+    for (pos, lit) in light_changes {
+        let _ = level.set_block_property(host, pos, "lit", if lit { "true" } else { "false" }, BlockUpdateFlags::CLIENTS);
+    }
     for ev in events {
         apply_event(host, level, state, ev);
     }
     super::battery::spawn_scattered(host, level, state);
     super::battery::tick_player_batteries(host, level, state, time);
+
+    for camp in &mut state.camps {
+        camp.sync_power(&state.power);
+    }
 
     if time % SHOCK_INTERVAL == 0 && state.rules.power_shock_damage {
         let live_wires = state.power.energized_bare_wires(&state.rules);
@@ -362,6 +482,134 @@ fn pull_rf_for_converters(host: &mut dyn ServerHost, level: LevelRef, state: &mu
             if let Some(PowerNode::RfConverter(c)) = state.power.node_mut(pos) {
                 c.accept_rf(taken, state.rules.power_rf_efficiency_percent);
                 state.dirty = true;
+            }
+        }
+    }
+}
+
+fn pull_fluids_for_generators(host: &mut dyn ServerHost, level: LevelRef, state: &mut State) {
+    let gens = state.power.loaded_generators();
+    for (pos, kind, out_face) in gens {
+        match kind {
+            GeneratorKind::SteamTurbineLv => {
+                let want = match state.power.node(pos) {
+                    Some(PowerNode::Generator(g)) => g.want_steam_mb().min(200),
+                    _ => 0,
+                };
+                if want == 0 {
+                    continue;
+                }
+                let mut taken = 0u32;
+                for face in Face::ALL {
+                    if face == out_face {
+                        continue;
+                    }
+                    let rem = want.saturating_sub(taken);
+                    if rem == 0 {
+                        break;
+                    }
+                    let nb = face.step(pos);
+                    let side = face_to_direction(face.opposite());
+                    let Some(cap) = level.capability(host, &FLUIDS, nb, Some(side)) else { continue };
+                    for slot in 0..cap.size(host) {
+                        let Some(res) = cap.resource(host, slot) else { continue };
+                        if cap.amount(host, slot) == 0 {
+                            continue;
+                        }
+                        if res.fluid().key().and_then(|k| k.id(&*host)).is_some_and(power_machines::is_steam_fluid) {
+                            let got = host.transaction(|h, tx| cap.extract(h, tx, &res, rem)).unwrap_or(0);
+                            taken = taken.saturating_add(got);
+                            break;
+                        }
+                    }
+                }
+                if taken > 0 {
+                    if let Some(PowerNode::Generator(g)) = state.power.node_mut(pos) {
+                        g.add_steam(taken);
+                        state.dirty = true;
+                    }
+                }
+            }
+            GeneratorKind::CombustionLv | GeneratorKind::CombustionMv => {
+                let want = match state.power.node(pos) {
+                    Some(PowerNode::Generator(g)) => g.want_lava_mb().min(100),
+                    _ => 0,
+                };
+                if want == 0 {
+                    continue;
+                }
+                let mut taken = 0u32;
+                for face in Face::ALL {
+                    if face == out_face {
+                        continue;
+                    }
+                    let rem = want.saturating_sub(taken);
+                    if rem == 0 {
+                        break;
+                    }
+                    let nb = face.step(pos);
+                    let side = face_to_direction(face.opposite());
+                    let Some(cap) = level.capability(host, &FLUIDS, nb, Some(side)) else { continue };
+                    for slot in 0..cap.size(host) {
+                        let Some(res) = cap.resource(host, slot) else { continue };
+                        if cap.amount(host, slot) == 0 {
+                            continue;
+                        }
+                        if res.fluid().key().and_then(|k| k.id(&*host)) == Some("minecraft:lava") {
+                            let got = host.transaction(|h, tx| cap.extract(h, tx, &res, rem)).unwrap_or(0);
+                            taken = taken.saturating_add(got);
+                            break;
+                        }
+                    }
+                }
+                if taken > 0 {
+                    if let Some(PowerNode::Generator(g)) = state.power.node_mut(pos) {
+                        g.add_lava_mb(taken);
+                        state.dirty = true;
+                    }
+                }
+            }
+            GeneratorKind::SolarPanelUlv => {}
+        }
+    }
+}
+
+fn step_electric_furnaces(host: &mut dyn ServerHost, level: LevelRef, state: &mut State) {
+    let furnaces = state.power.loaded_furnaces();
+    for pos in furnaces {
+        let Some(cap) = level.capability(host, &ITEMS, pos, None) else { continue };
+        let mut found: Option<(ItemResource, &'static str)> = None;
+        for slot in 0..cap.size(host) {
+            let Some(res) = cap.resource(host, slot) else { continue };
+            if cap.amount(host, slot) == 0 {
+                continue;
+            }
+            if let Some(out_id) = res.item().id(&*host).and_then(power_machines::smelt_recipe) {
+                found = Some((res, out_id));
+                break;
+            }
+        }
+        let completed = match state.power.node_mut(pos) {
+            Some(PowerNode::Consumer(c)) => c.advance_smelt(found.is_some()),
+            _ => false,
+        };
+        if completed {
+            if let Some((in_res, out_id)) = found {
+                if let Some(out_key) = Identifier::parse(out_id).ok().and_then(|k| host.item_key(&k)) {
+                    if let Some(out_stack) = ItemStack::new(out_key, 1) {
+                        let out_res = ItemResource::of(&out_stack);
+                        let _ = host.transaction(|h, tx| -> Result<(), ()> {
+                            if cap.extract(h, tx, &in_res, 1).unwrap_or(0) != 1 {
+                                return Err(());
+                            }
+                            if cap.insert(h, tx, &out_res, 1).unwrap_or(0) != 1 {
+                                return Err(());
+                            }
+                            Ok(())
+                        });
+                        state.dirty = true;
+                    }
+                }
             }
         }
     }

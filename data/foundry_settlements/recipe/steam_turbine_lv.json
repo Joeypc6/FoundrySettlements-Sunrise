@@ -1,0 +1,20 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "redstone",
+  "pattern": [
+    "ICI",
+    "RPR",
+    "IWI"
+  ],
+  "key": {
+    "I": "minecraft:iron_ingot",
+    "C": "minecraft:copper_ingot",
+    "R": "minecraft:redstone",
+    "P": "minecraft:piston",
+    "W": "foundry_settlements:tin_cable_1x"
+  },
+  "result": {
+    "id": "foundry_settlements:steam_turbine_lv",
+    "count": 1
+  }
+}

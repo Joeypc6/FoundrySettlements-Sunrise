@@ -1,0 +1,7 @@
+{
+  "variants": {
+    "": {
+      "model": "foundry_settlements:block/solar_panel_ulv"
+    }
+  }
+}

@@ -105,6 +105,9 @@ pub mod perish;
 pub mod permissions;
 pub mod poison;
 pub mod power;
+pub mod power_machines;
+#[cfg(test)]
+mod power_machines_tests;
 #[cfg(test)]
 mod power_tests;
 pub mod rf_converter;

@@ -1,0 +1,9 @@
+{
+  "parent": "minecraft:block/orientable",
+  "textures": {
+    "top": "foundry_settlements:block/combustion_generator_lv_top",
+    "front": "foundry_settlements:block/combustion_generator_lv_front",
+    "side": "foundry_settlements:block/combustion_generator_lv_side",
+    "particle": "foundry_settlements:block/combustion_generator_lv_side"
+  }
+}
