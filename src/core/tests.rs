@@ -1609,6 +1609,7 @@ fn guard_arms_up_and_fights_while_others_flee() {
     let mut m = Mock::default();
     let mut camp = camp_with(2, &mut m);
     let (guard, other) = (camp.colonists[0].id, camp.colonists[1].id);
+    camp.response = super::hostility::Response::Flee;
     camp.colonists[0].priorities.set(Work::Guard, 1);
     camp.colonists[1].traits = vec![Trait::Diligent, Trait::Quick];
     stock(&mut m, "minecraft:iron_sword", 1);
@@ -3667,6 +3668,7 @@ mod relic_tests;
 mod bleeding_tests;
 mod raids_tests;
 mod defence_tests;
+mod hostility_tests;
 mod damage_repair_tests;
 mod raid_fate_tests;
 mod kidnap_tests;

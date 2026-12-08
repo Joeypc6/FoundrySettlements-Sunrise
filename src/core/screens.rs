@@ -121,6 +121,9 @@ pub enum Click {
     DamageRepair { building: super::Pos },
     /// B-4: banish a colonist from the camp (MANAGE_HUTS; the UI lane adds the button).
     Banish { id: ColonistId },
+    /// #192: a colonist's hostility response (`None`: the colony's default).
+    Response { id: ColonistId, response: Option<super::hostility::Response> },
+    ColonyResponse(super::hostility::Response),
     // ANIMALS
     Animal(super::animals::AnimalClick),
     Mob(super::mobs::MobClick),
@@ -387,6 +390,14 @@ fn apply_click(camp: &mut Camp, player: u128, screen: Screen, click: &Click, rig
         // KIDNAP K9 (end)
         Click::Order { id, order } => {
             camp.set_prisoner_order(*id, *order);
+            Some(screen)
+        }
+        Click::Response { id, response } => {
+            camp.set_response(*id, *response);
+            Some(screen)
+        }
+        Click::ColonyResponse(response) => {
+            camp.set_default_response(*response);
             Some(screen)
         }
         Click::Outfit { id, preset } => {

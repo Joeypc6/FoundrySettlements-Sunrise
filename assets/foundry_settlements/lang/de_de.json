@@ -2778,5 +2778,12 @@
   "message.foundry_settlements.health_header": "%s: Körper %s, Gesundheitsfaktor %s, Körpergröße %s",
   "message.foundry_settlements.health_estimated": "Geschätzt: Für dieses Lebewesen gibt es keine Gesundheitsdaten.",
   "message.foundry_settlements.health_parts": "Trefferpunkte der Körperteile: %s",
-  "message.foundry_settlements.health_bad_stage": "Unbekanntes Stadium %s. Nutze adult, juvenile oder baby."
+  "message.foundry_settlements.health_bad_stage": "Unbekanntes Stadium %s. Nutze adult, juvenile oder baby.",
+  "ui.foundry_settlements.response_header": "Bei Bedrohung",
+  "ui.foundry_settlements.response_attack": "Angreifen",
+  "ui.foundry_settlements.response_flee": "In Deckung fliehen",
+  "ui.foundry_settlements.response_ignore": "Ignorieren",
+  "ui.foundry_settlements.response_default": "Kolonie-Standard (%s)",
+  "ui.foundry_settlements.response_colony": "Kolonie-Standard",
+  "ui.foundry_settlements.response_colony_tip": "Ändert, was jeder Kolonist ohne eigene Wahl tut"
 }

@@ -15,6 +15,7 @@
 //! meant to do (its intent), its memory, bonds and levels are saved.
 
 use super::blueprint::{self, Blueprint};
+use super::hostility::{self, React, Response};
 use super::jobs::{Action, Detail, Job, JobKey, MELEE2, REACH2, Stage};
 use super::Line;
 use super::people::{self, Bonds, EventKind, Memorial, Memory, Trait};
@@ -307,6 +308,9 @@ pub struct Colonist {
     pub xp: Xp,
     pub bed: Option<Pos>,
     pub order: Option<DirectOrder>,
+    /// #192: its own hostility response; `None` follows the colony's default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub response: Option<super::hostility::Response>,
     /// The profession it was hired into, and the workplace.
     #[serde(default)]
     pub hired: Option<Work>,
@@ -893,6 +897,9 @@ pub struct Camp {
     /// H2-permissions: ranks and what each may do.
     #[serde(default)]
     pub permissions: super::permissions::Permissions,
+    /// #192: the colony's default hostility response.
+    #[serde(default)]
+    pub response: super::hostility::Response,
     /// Stock targets: how many of an item the camp keeps; couriers fill them from sister sites.
     #[serde(default)]
     pub wants: BTreeMap<String, u32>,
@@ -1117,6 +1124,7 @@ impl Camp {
             members: Vec::new(),
             claim_radius: super::claims::CLAIM_RADIUS,
             permissions: super::permissions::Permissions::defaults(),
+            response: Default::default(),
             wants: BTreeMap::new(),
             visitor: None,
             last_visit: 0,
@@ -1307,6 +1315,7 @@ impl Camp {
             xp: Xp::default(),
             bed: None,
             order: None,
+            response: None,
             hired: None,
             workplace: None,
             traits: Trait::pick(uuid),
@@ -3028,15 +3037,16 @@ impl Camp {
         night != traits::night_owl(&self.colonists[i].traits)
     }
 
-    /// A monster close by: an armed (or brave) colonist, or a guard, fights it; anyone else runs to the
-    /// camp's centre until it's gone.
+    /// A hostile close by: the colonist's response (`hostility`) says whether it fights, shelters or carries on.
     fn safety(&mut self, i: usize, w: &dyn World, pos: Vec3, now: u64) {
         let c = &self.colonists[i];
         if c.asleep || matches!(c.task.as_ref().map(|t| &t.kind), Some(TaskKind::Job(JobKey::Defend { .. }))) {
             return;
         }
-        let range = DANGER + traits::flee_extra(&c.traits);
-        let Some(threat) = self
+        let fleeing = matches!(c.task.as_ref().map(|t| &t.kind), Some(TaskKind::Flee));
+        // A sheltering colonist stays put until the threat is well away.
+        let range = (DANGER + traits::flee_extra(&c.traits)) * if fleeing { 2.0 } else { 1.0 };
+        let threat = self
             .rt
             .threats
             .iter()
@@ -3046,32 +3056,35 @@ impl Camp {
                 d < range * range
             })
             .min_by(|a, b| dist2(pos, block_of(a.pos)).total_cmp(&dist2(pos, block_of(b.pos))))
-            .cloned()
-        else {
-            if matches!(c.task.as_ref().map(|t| &t.kind), Some(TaskKind::Flee)) {
+            .cloned();
+        let react = threat.as_ref().map_or(React::CarryOn, |t| {
+            let cornered = dist2(pos, block_of(t.pos)) < 2.5 * 2.5;
+            hostility::react(self.response_of(c), cornered, c.is_child(now), self.rt.downed.contains(&c.id))
+        });
+        match threat {
+            Some(threat) if react == React::Fight => {
+                let key = JobKey::Defend { target: threat.handle };
+                let at = block_of(threat.pos);
+                self.abort(i);
+                self.rt.claims.insert(key.clone(), self.colonists[i].id);
+                let mut task = Task::new(TaskKind::Job(key), vec![Stage::new(at, Action::Attack { target: threat.handle })], vec![], now);
+                task.worked = HIT_EVERY * 100;
+                self.colonists[i].task = Some(task);
+                self.colonists[i].status = line!("status.foundry_settlements.fighting", "Fighting a %s", short(&threat.kind));
+            }
+            Some(threat) if react == React::Flee => {
+                if !fleeing {
+                    self.abort(i);
+                    let safe = hostility::refuge(self.shelters(i), pos, threat.pos).unwrap_or_else(|| self.safe_spot(&threat, pos));
+                    self.colonists[i].task = Some(Task::new(TaskKind::Flee, vec![Stage::new(safe, Action::Watch)], vec![], now));
+                    self.colonists[i].status = line!("status.foundry_settlements.fleeing", "Fleeing a %s", short(&threat.kind));
+                }
+            }
+            _ if fleeing => {
                 self.abort(i);
                 self.colonists[i].status = idle();
             }
-            return;
-        };
-        let armed = w.equipment(c.id).get(&Slot::MainHand).is_some_and(|h| is_weapon(h));
-        // Cornered (the threat is at arm's length): anyone fights back rather than be hit in the back.
-        let cornered = dist2(pos, block_of(threat.pos)) < 2.5 * 2.5;
-        let fights = !c.is_child(now) && (c.guards() || armed || traits::stands_ground(&c.traits) || cornered);
-        if fights {
-            let key = JobKey::Defend { target: threat.handle };
-            let at = block_of(threat.pos);
-            self.abort(i);
-            self.rt.claims.insert(key.clone(), self.colonists[i].id);
-            let mut task = Task::new(TaskKind::Job(key), vec![Stage::new(at, Action::Attack { target: threat.handle })], vec![], now);
-            task.worked = HIT_EVERY * 100;
-            self.colonists[i].task = Some(task);
-            self.colonists[i].status = line!("status.foundry_settlements.fighting", "Fighting a %s", short(&threat.kind));
-        } else if !matches!(c.task.as_ref().map(|t| &t.kind), Some(TaskKind::Flee)) {
-            self.abort(i);
-            let safe = self.safe_spot(&threat, pos);
-            self.colonists[i].task = Some(Task::new(TaskKind::Flee, vec![Stage::new(safe, Action::Watch)], vec![], now));
-            self.colonists[i].status = line!("status.foundry_settlements.fleeing", "Fleeing a %s", short(&threat.kind));
+            _ => {}
         }
     }
 
@@ -4245,6 +4258,7 @@ impl Camp {
         match &j.key {
             // Fighting is for guards or the willing (priority set); patrols only for hired guards.
             JobKey::Patrol { .. } => c.hired == Some(Work::Guard),
+            JobKey::Defend { .. } => self.response_of(c) == Response::Attack,
             JobKey::Breed { .. } => self.research.has("Husbandry"),
             JobKey::Craft { .. } => self.research.has("Metallurgy"),
             // BN1: the recipe's research, and a smith skilled enough.
