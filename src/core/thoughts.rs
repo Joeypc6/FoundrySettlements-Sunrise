@@ -134,6 +134,18 @@ pub const SLEPT_HOT: ThoughtDef = ThoughtDef {
     nullified_by: &[],
 };
 
+/// LIGHT1: awake colonist in darkness (< light level 4) without a carried light.
+pub const IN_DARKNESS: ThoughtDef = ThoughtDef {
+    key: "in_darkness",
+    lang: "thought.foundry_settlements.in_darkness",
+    en: "In darkness",
+    raw: -5,
+    span: super::lights::DARKNESS_SPAN,
+    stack_limit: 1,
+    stack_mult: DEFAULT_MULT,
+    nullified_by: &[],
+};
+
 /// Every def the engine can name by key (lanes add theirs here).
 pub const KNOWN: &[&ThoughtDef] = &[
     &CATHARSIS,
@@ -146,6 +158,7 @@ pub const KNOWN: &[&ThoughtDef] = &[
     &OVERHEATED,
     &SLEPT_COLD,
     &SLEPT_HOT,
+    &IN_DARKNESS,
     &super::jail::EXECUTED_GUILTY,
     &super::jail::EXECUTED_INNOCENT,
     &super::jail::COLONIST_EXECUTED,

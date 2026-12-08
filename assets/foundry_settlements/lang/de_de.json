@@ -2550,6 +2550,7 @@
   "guide.foundry_settlements.captives.5": "Kolonisten knüpfen Freundschaften, Rivalitäten, Liebesbeziehungen und Familienbande, die im Reiter Soziales erscheinen. Enge Bindungen verstärken die Stimmungswirkung, wenn jemand entführt, gerettet oder verloren wird.",
   "message.foundry_settlements.sites_founded_none": "Keine gegründeten Fraktionssiedlungen in geladenen Regionen.",
   "message.foundry_settlements.sites_founded_row": "%s (%s) bei %s ~ %s [%s, %s Teile]",
+  "thought.foundry_settlements.in_darkness": "Im Dunkeln",
   "block.foundry_settlements.tin_cable_1x": "1x Zinnkabel",
   "block.foundry_settlements.tin_cable_2x": "2x Zinnkabel",
   "block.foundry_settlements.tin_cable_4x": "4x Zinnkabel",

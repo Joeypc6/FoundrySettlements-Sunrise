@@ -262,6 +262,9 @@ pub struct Rules {
     pub power_shock_damage: bool,
     /// On: demand exceeding supply triggers brownout throttling (PWR3).
     pub power_brownout: bool,
+    // LIGHT1
+    /// Enables carried/dynamic lights for colonists, raider torch carriers, and burning entities.
+    pub lights_dynamic: bool,
 }
 
 /// One switch per carryable kind; the pickup reads them at each click.
@@ -503,6 +506,8 @@ impl Default for Rules {
             power_cable_loss: true,
             power_shock_damage: true,
             power_brownout: true,
+            // LIGHT1
+            lights_dynamic: true,
         }
     }
 }
@@ -513,7 +518,7 @@ enum Kind {
     Bool,
 }
 
-const KEYS: [(&str, Kind); 191] = [
+const KEYS: [(&str, Kind); 192] = [
     ("min_colony_distance", Kind::Int(1, 200)),
     ("initial_colony_size", Kind::Int(1, 15)),
     ("max_colony_size", Kind::Int(1, 250)),
@@ -722,6 +727,8 @@ const KEYS: [(&str, Kind); 191] = [
     ("power_cable_loss", Kind::Bool),
     ("power_shock_damage", Kind::Bool),
     ("power_brownout", Kind::Bool),
+    // LIGHT1
+    ("lights_dynamic", Kind::Bool),
 ];
 
 impl Rules {
@@ -940,6 +947,8 @@ impl Rules {
             "power_cable_loss" => &mut self.power_cable_loss,
             "power_shock_damage" => &mut self.power_shock_damage,
             "power_brownout" => &mut self.power_brownout,
+            // LIGHT1
+            "lights_dynamic" => &mut self.lights_dynamic,
             _ => return None,
         })
     }

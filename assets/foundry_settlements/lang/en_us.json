@@ -2550,6 +2550,7 @@
   "guide.foundry_settlements.captives.5": "Colonists form friendships, rivalries, lover ties and family, shown on the Social tab. Strong ties deepen the mood impact when someone is taken, rescued or lost.",
   "message.foundry_settlements.sites_founded_none": "No founded faction sites in loaded regions.",
   "message.foundry_settlements.sites_founded_row": "%s (%s) at %s ~ %s [%s, %s pieces]",
+  "thought.foundry_settlements.in_darkness": "In darkness",
   "block.foundry_settlements.tin_cable_1x": "1x Tin Cable",
   "block.foundry_settlements.tin_cable_2x": "2x Tin Cable",
   "block.foundry_settlements.tin_cable_4x": "4x Tin Cable",

@@ -137,6 +137,11 @@ impl Hooks for Mod {
         engine::freezer::add_blocks(event);
     }
 
+    /// LIGHT1: client-local dynamic lights pushed into Sunrise's visual frame (touches no server state).
+    fn visuals(&self, host: &dyn ClientHost, event: &mut VisualsEvent<'_>) {
+        engine::lights::visuals(host, event);
+    }
+
     /// Prosthetics, bionics and relic parts say what they do (client, touches no state).
     fn item_tooltip(&self, host: &dyn ClientHost, event: &mut ItemTooltipEvent<'_>) {
         engine::part_item::bionic_tooltip(host, event);
