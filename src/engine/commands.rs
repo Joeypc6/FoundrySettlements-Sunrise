@@ -885,6 +885,74 @@ pub fn all() -> Vec<CommandRegistration> {
             say(host, tr!("message.foundry_settlements.founded", "Founded %s at %s %s %s. Recruit colonists with /foundry recruit.", name, center[0], center[1], center[2]));
             Ok(answer)
         }),
+        // W1-abandoned: explicit owner abandonment (confirm twice within 30 s).
+        Command::new("foundry abandon").executes(|host, source, _| {
+            let player = player_of(source)?;
+            let owner = player.uuid();
+            let at = player.entity().position(&*host);
+            let now = host.level(DIMENSION).and_then(|l| l.game_time(&*host)).unwrap_or(0).max(0) as u64;
+            enum Outcome {
+                NoOwned,
+                Confirm(String),
+                Abandoned(crate::core::Line),
+            }
+            let outcome = with_state(|state| {
+                let idx = state
+                    .camps
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, c)| c.owner == owner)
+                    .min_by(|(_, a), (_, b)| {
+                        let da = at.map_or(0.0, |p| {
+                            let h = a.hall.unwrap_or(a.center);
+                            (f64::from(h[0]) - p[0]).powi(2) + (f64::from(h[2]) - p[2]).powi(2)
+                        });
+                        let db = at.map_or(0.0, |p| {
+                            let h = b.hall.unwrap_or(b.center);
+                            (f64::from(h[0]) - p[0]).powi(2) + (f64::from(h[2]) - p[2]).powi(2)
+                        });
+                        da.total_cmp(&db)
+                    })
+                    .map(|(i, _)| i);
+                let Some(idx) = idx else { return Outcome::NoOwned };
+                let key = (state.camps[idx].owner, state.camps[idx].name.clone());
+                let confirmed = state
+                    .abandon_confirm
+                    .get(&owner)
+                    .is_some_and(|(k, t)| *k == key && now.saturating_sub(*t) <= 600);
+                if !confirmed {
+                    state.abandon_confirm.insert(owner, (key.clone(), now));
+                    return Outcome::Confirm(key.1);
+                }
+                state.abandon_confirm.remove(&owner);
+                let clear_officers = state.rules.abandon_clear_officers;
+                let note = crate::core::abandon::abandon(&mut state.camps[idx], clear_officers);
+                super::townhall::refresh(&state.camps);
+                state.dirty = true;
+                Outcome::Abandoned(note)
+            });
+            match outcome {
+                Outcome::NoOwned => fail(tr!("message.foundry_settlements.abandon_none", "You don't own a colony to abandon.")),
+                Outcome::Confirm(name) => {
+                    let _ = player.tell(
+                        host,
+                        tr!(
+                            "message.foundry_settlements.abandon_confirm",
+                            "Run /foundry abandon again within 30 seconds to abandon %s. You will lose ownership.",
+                            name
+                        ),
+                    );
+                    Ok(1)
+                }
+                Outcome::Abandoned(note) => {
+                    let msg = super::lang::text(&note);
+                    for p in host.players().server_players() {
+                        let _ = p.tell(host, msg.clone());
+                    }
+                    Ok(1)
+                }
+            }
+        }),
         Command::new("foundry recruit").executes(|host, source, _| {
             let player = player_of(source)?;
             let owner = player.uuid();

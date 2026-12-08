@@ -340,6 +340,11 @@ pub(crate) fn hall_broken_core(player: u128, pos: Pos) -> Option<Option<String>>
 /// Founds a colony at the town hall `pos` for `uuid`, or gives the player's colony there its hall,
 /// telling the player how it went.
 pub(crate) fn found(host: &mut dyn ServerHost, uuid: u128, level: LevelRef, pos: Pos) {
+    found_named(host, uuid, level, pos, None);
+}
+
+/// Like [`found`], with an optional preset colony name (used by W1-abandoned's Reactivate screen).
+pub(crate) fn found_named(host: &mut dyn ServerHost, uuid: u128, level: LevelRef, pos: Pos, preset_name: Option<String>) {
     let player_name = host.players().profile_by_uuid(uuid).map(|p| p.name.to_owned()).unwrap_or_else(|| "Settler".to_owned());
     let Some(founded) = try_with_state(|s| {
         // REPAIR-RP2
@@ -355,13 +360,17 @@ pub(crate) fn found(host: &mut dyn ServerHost, uuid: u128, level: LevelRef, pos:
                 Ok((s.camps[i].name.clone(), false))
             }
             Ok(Founding::New) => {
-                let mut name = format!("{player_name}'s Colony");
+                let base = preset_name
+                    .filter(|n| !n.trim().is_empty())
+                    .unwrap_or_else(|| format!("{player_name}'s Colony"));
+                let mut name = base.clone();
                 let mut n = 2;
                 while s.camps.iter().any(|c| c.owner == uuid && c.name.eq_ignore_ascii_case(&name)) {
-                    name = format!("{player_name}'s Colony {n}");
+                    name = format!("{base} {n}");
                     n += 1;
                 }
                 let mut camp = Camp::new(uuid, &name, pos);
+                camp.owner_name = player_name.clone();
                 camp.claim_radius = s.rules.initial_colony_size;
                 camp.hall = Some(pos);
                 s.camps.push(camp);
@@ -408,9 +417,16 @@ pub(crate) fn found(host: &mut dyn ServerHost, uuid: u128, level: LevelRef, pos:
     }
 }
 
-/// The state half of a use of the town hall: (a colony of the player's owns it, any colony does); `None` when held.
-pub(crate) fn hall_core(player: u128, pos: Pos) -> Option<(bool, bool)> {
-    try_with_state(|s| (s.camps.iter().any(|c| c.hall == Some(pos) && c.admits(player)), s.camps.iter().any(|c| c.hall == Some(pos))))
+/// The state half of a use of the town hall: (a colony of the player's owns it, any colony does,
+/// a fully abandoned colony does); `None` when held.
+pub(crate) fn hall_core(player: u128, pos: Pos) -> Option<(bool, bool, bool)> {
+    try_with_state(|s| {
+        (
+            s.camps.iter().any(|c| c.hall == Some(pos) && c.admits(player)),
+            s.camps.iter().any(|c| c.hall == Some(pos)),
+            s.camps.iter().any(|c| c.hall == Some(pos) && c.fully_abandoned),
+        )
+    })
 }
 
 /// The town hall block's part.
@@ -438,10 +454,16 @@ impl BlockPart for TownHallPart {
                 }
                 let Some(p) = host.player(player) else { return Some(InteractionResult::Pass) };
                 let pos = event.click.pos;
-                let Some((ours, hall)) = hall_core(player, pos) else { return Some(InteractionResult::Pass) };
+                let Some((ours, hall, fully_abandoned)) = hall_core(player, pos) else { return Some(InteractionResult::Pass) };
+                if fully_abandoned {
+                    // W1-abandoned: a fully abandoned colony's hall opens the Reactivate screen for take-over.
+                    if let Err(e) = super::screens::open_reactivate(host, p, pos) {
+                        let _ = p.tell(host, e);
+                    }
+                    return Some(InteractionResult::SuccessServer);
+                }
                 if !hall && owner_name(pos).is_empty() {
-                    // A town hall nobody's colony owns (an abandoned colony from world generation):
-                    // using it claims it, by the same rules as placing one.
+                    // W1-abandoned: an ownerless town hall (world-gen abandoned colony) opens the Reactivate screen.
                     let level = p.level(&*host);
                     if level.is_none() || level != host.level(DIMENSION) {
                         let _ = p.tell(host, tr!("message.foundry_settlements.found_overworld_only", "Camps can only be founded in the overworld for now."));
@@ -453,7 +475,9 @@ impl BlockPart for TownHallPart {
                             let _ = p.tell(host, tr!("message.foundry_settlements.hall_inhabited", "%s lives here.", holder));
                             return Some(InteractionResult::Consume);
                         }
-                        found(host, player, level, pos);
+                        if let Err(e) = super::screens::open_reactivate(host, p, pos) {
+                            let _ = p.tell(host, e);
+                        }
                     }
                     return Some(InteractionResult::SuccessServer);
                 }

@@ -17,6 +17,7 @@ fn claim(owner: u128, center: [i32; 3], perms: Permissions) -> Claim {
         radius: 4,
         farming: 0,
         ores: 0,
+        fully_abandoned: false,
     }
 }
 
