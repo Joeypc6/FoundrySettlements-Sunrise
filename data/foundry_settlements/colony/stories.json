@@ -1,0 +1,88 @@
+{
+  "entries": [
+    {
+      "type": "abandoned_name",
+      "biome_tags": [
+        "minecraft:is_river",
+        "minecraft:is_beach",
+        "minecraft:is_ocean",
+        "c:is_plains",
+        "c:is_wet"
+      ],
+      "strings": [
+        "Clearwater",
+        "Riverdale",
+        "Lakeside",
+        "Brookside",
+        "Willow Creek",
+        "Serenity Springs"
+      ]
+    },
+    {
+      "type": "abandoned_name",
+      "biome_tags": [
+        "minecraft:is_taiga",
+        "c:is_snowy",
+        "c:is_cold",
+        "minecraft:is_mountain"
+      ],
+      "strings": [
+        "Silvervale",
+        "Frostfield",
+        "Misty Hollow",
+        "Frostwood"
+      ]
+    },
+    {
+      "type": "abandoned_name",
+      "biome_tags": [
+        "minecraft:is_badlands",
+        "c:is_desert",
+        "c:is_dry",
+        "minecraft:is_savanna"
+      ],
+      "strings": [
+        "Goldenridge",
+        "Ashford"
+      ]
+    },
+    {
+      "type": "abandoned_name",
+      "biome_tags": [],
+      "strings": [
+        "Oakstead",
+        "Alderbrook",
+        "Briarhaven",
+        "Stoneford",
+        "Hearthglen",
+        "Millhaven"
+      ]
+    },
+    {
+      "type": "abandoned",
+      "biome_tags": [],
+      "strings": [
+        "story.foundry_settlements.abandoned_1",
+        "story.foundry_settlements.abandoned_2",
+        "story.foundry_settlements.abandoned_3",
+        "story.foundry_settlements.abandoned_4"
+      ]
+    },
+    {
+      "type": "camp",
+      "biome_tags": [],
+      "strings": [
+        "story.foundry_settlements.camp_1",
+        "story.foundry_settlements.camp_2"
+      ]
+    },
+    {
+      "type": "ship",
+      "biome_tags": [],
+      "strings": [
+        "story.foundry_settlements.ship_1",
+        "story.foundry_settlements.ship_2"
+      ]
+    }
+  ]
+}
