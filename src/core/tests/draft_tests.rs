@@ -1,0 +1,249 @@
+//! #192: drafting, archers and rescue in the camp tick.
+
+use super::*;
+use crate::core::draft::{OrderGate, Refusal};
+use crate::core::hostility::Response;
+use crate::core::jobs::Action;
+use crate::core::permissions::Rank;
+
+const OWNER: u128 = 7;
+const BED: Pos = [3, 64, 3];
+const FAR_BED: Pos = [20, 64, 20];
+const ARROW: &str = "minecraft:arrow";
+
+fn camp(n: usize) -> (Camp, Mock) {
+    let mut m = Mock::default();
+    let camp = camp_with(n, &mut m);
+    (camp, m)
+}
+
+fn zombie(m: &mut Mock, at: Vec3) {
+    m.creatures.retain(|c| c.handle != 9);
+    m.creatures.push(creature(9, "minecraft:zombie", at, true));
+    m.raid.raiders.insert(9, ("minecraft:zombie", at));
+}
+
+fn kind(camp: &Camp, i: usize) -> Option<TaskKind> {
+    camp.colonists[i].task.as_ref().map(|t| t.kind.clone())
+}
+
+fn stage_at(camp: &Camp, i: usize) -> Option<Pos> {
+    camp.colonists[i].task.as_ref().and_then(|t| t.stages.front()).map(|s| s.at)
+}
+
+fn defending(camp: &Camp, i: usize) -> bool {
+    matches!(kind(camp, i), Some(TaskKind::Job(JobKey::Defend { target: 9 })))
+}
+
+fn step(camp: &mut Camp, m: &mut Mock, ticks: u32) {
+    for _ in 0..ticks {
+        camp.tick(m);
+        m.advance();
+    }
+}
+
+fn draft(camp: &mut Camp, i: usize) {
+    let id = camp.colonists[i].id;
+    camp.draft(OWNER, id, true, false).unwrap();
+}
+
+#[test]
+fn the_drafted_stop_working_and_hold_where_they_are() {
+    let (mut camp, mut m) = camp(1);
+    let id = camp.colonists[0].id;
+    m.containers.get_mut(&STOCK).unwrap().insert("minecraft:bread".into(), 4);
+    camp.colonists[0].hunger = 1.0;
+    draft(&mut camp, 0);
+    step(&mut camp, &mut m, 60);
+    assert_eq!(kind(&camp, 0), Some(TaskKind::Draft), "no eating and no work");
+    assert_eq!(stage_at(&camp, 0), Some([0, 64, 0]));
+    camp.draft(OWNER, id, false, false).unwrap();
+    step(&mut camp, &mut m, 60);
+    assert!(!camp.colonists[0].drafted);
+    assert_ne!(kind(&camp, 0), Some(TaskKind::Draft), "undrafting restores normal behaviour");
+}
+
+#[test]
+fn a_move_order_walks_them_there_and_a_far_one_is_not_taken() {
+    let (mut camp, mut m) = camp(1);
+    draft(&mut camp, 0);
+    step(&mut camp, &mut m, 2);
+    assert_eq!(camp.order_move(&m, OWNER, [200, 64, 0], false), Err(Refusal::NobodyDrafted));
+    assert_eq!(camp.order_move(&m, OWNER, [8, 64, 0], false), Ok(1));
+    step(&mut camp, &mut m, 200);
+    assert!(dist2(m.pos[&camp.colonists[0].id], [8, 64, 0]) <= 2.0, "{:?}", m.pos[&camp.colonists[0].id]);
+    assert_eq!(kind(&camp, 0), Some(TaskKind::Draft));
+}
+
+#[test]
+fn an_attack_order_overrides_ignore_and_ends_with_the_target() {
+    let (mut camp, mut m) = camp(1);
+    let id = camp.colonists[0].id;
+    camp.set_response(id, Some(Response::Ignore));
+    draft(&mut camp, 0);
+    assert_eq!(camp.response_of(&camp.colonists[0]), Response::Attack);
+    zombie(&mut m, [20.5, 64.0, 0.5]);
+    step(&mut camp, &mut m, 2);
+    assert!(!defending(&camp, 0), "out of reach of its post");
+    assert_eq!(camp.order_attack(&m, OWNER, 9, false), Ok(1));
+    step(&mut camp, &mut m, 2);
+    assert!(defending(&camp, 0), "{:?}", kind(&camp, 0));
+    m.creatures.clear();
+    m.raid.raiders.clear();
+    step(&mut camp, &mut m, 60);
+    assert_eq!(kind(&camp, 0), Some(TaskKind::Draft));
+}
+
+#[test]
+fn drafting_follows_the_rank_rule() {
+    let (mut camp, m) = camp(1);
+    let id = camp.colonists[0].id;
+    let (friend, officer) = (21, 22);
+    camp.permissions.set_rank(friend, Rank::Friend);
+    camp.permissions.set_rank(officer, Rank::Officer);
+    assert_eq!(camp.draft(99, id, true, false), Err(Refusal::NotAllowed));
+    assert_eq!(camp.draft(friend, id, true, false), Err(Refusal::NotAllowed));
+    assert_eq!(camp.draft(officer, id, true, false), Ok(()));
+    assert_eq!(camp.order_move(&m, friend, [1, 64, 0], false), Err(Refusal::NotAllowed));
+    camp.rt.rules.draft_permission_rank = "owner".into();
+    assert_eq!(camp.draft(officer, id, false, false), Err(Refusal::NotAllowed));
+    assert_eq!(camp.draft(99, id, false, true), Ok(()), "an operator bypasses");
+    camp.rt.rules.draft_permission_rank = "friend".into();
+    assert_eq!(camp.draft(friend, id, true, false), Ok(()));
+}
+
+#[test]
+fn going_down_ends_the_draft_and_the_downed_cannot_be_drafted() {
+    let (mut camp, mut m) = camp(1);
+    let id = camp.colonists[0].id;
+    draft(&mut camp, 0);
+    camp.colonists[0].body.blood = 0.15;
+    camp.update_downed(0, &mut m, 0);
+    assert!(!camp.colonists[0].drafted);
+    assert_eq!(camp.draft(OWNER, id, true, false), Err(Refusal::CannotDraft));
+}
+
+#[test]
+fn a_player_gets_one_request_every_few_ticks() {
+    let mut gate = OrderGate::default();
+    assert!(gate.pass(1, 100));
+    assert!(!gate.pass(1, 101));
+    assert!(gate.pass(2, 101), "each player has its own");
+    assert!(gate.pass(1, 104));
+}
+
+fn archer(m: &mut Mock, camp: &Camp, arrows: u32) -> ColonistId {
+    let id = camp.colonists[0].id;
+    m.equipment.entry(id).or_default().insert(Slot::MainHand, "minecraft:bow".into());
+    if arrows > 0 {
+        m.cargo.entry(id).or_default().insert(ARROW.into(), arrows);
+    }
+    id
+}
+
+#[test]
+fn an_archer_backs_off_and_spends_arrows() {
+    let (mut camp, mut m) = camp(1);
+    let id = archer(&mut m, &camp, 3);
+    zombie(&mut m, [4.5, 64.0, 0.5]);
+    let before = m.pos[&id];
+    step(&mut camp, &mut m, 40);
+    assert!(!m.shots.is_empty(), "it shot");
+    assert_eq!(m.cargo[&id].get(ARROW).copied().unwrap_or(0), 3 - m.shots.len() as u32);
+    assert!(m.pos[&id][0] < before[0], "away from the zombie: {:?}", m.pos[&id]);
+}
+
+#[test]
+fn an_archer_shoots_from_range_without_closing_and_holds_fire_behind_a_colonist() {
+    let (mut camp, mut m) = camp(2);
+    let id = archer(&mut m, &camp, 16);
+    let friend = camp.colonists[1].id;
+    camp.set_response(friend, Some(Response::Ignore));
+    m.frozen.push(friend);
+    m.pos.insert(friend, [5.0, 64.0, 0.5]);
+    m.pos.insert(id, [0.0, 64.0, 0.5]);
+    zombie(&mut m, [10.0, 64.0, 0.5]);
+    camp.engage(0, &creature(9, "minecraft:zombie", [10.0, 64.0, 0.5], true), 0);
+    camp.rt.threats = m.creatures.clone();
+    camp.run_stage(0, &mut m, [0.0, 64.0, 0.5], 0);
+    assert!(m.shots.is_empty(), "a colonist is in the line");
+    m.pos.insert(friend, [5.0, 64.0, 8.0]);
+    camp.run_stage(0, &mut m, [0.0, 64.0, 0.5], 1);
+    assert_eq!(m.shots.len(), 1);
+}
+
+#[test]
+fn an_archer_with_no_arrows_takes_them_from_stock_when_the_foe_is_far() {
+    let (mut camp, mut m) = camp(1);
+    let id = archer(&mut m, &camp, 0);
+    m.containers.get_mut(&STOCK).unwrap().insert(ARROW.into(), 40);
+    camp.rt.stockpiles = vec![STOCK];
+    zombie(&mut m, [12.0, 64.0, 0.5]);
+    camp.rt.threats = m.creatures.clone();
+    camp.engage(0, &creature(9, "minecraft:zombie", [12.0, 64.0, 0.5], true), 0);
+    let at = m.pos[&id];
+    camp.run_stage(0, &mut m, at, 0);
+    assert_eq!(stage_at(&camp, 0), Some(STOCK));
+}
+
+/// Colonist 0 downed at the origin, colonist 1 ten blocks off, a near bed and a far one.
+fn rescue_scene() -> (Camp, Mock, ColonistId) {
+    let (mut camp, mut m) = camp(2);
+    let patient = camp.colonists[0].id;
+    m.pos.insert(camp.colonists[1].id, [10.0, 64.0, 0.0]);
+    for at in [FAR_BED, BED] {
+        m.blocks.insert(at, BlockView::Block { id: "minecraft:red_bed".into(), mature: false });
+        m.blocks.insert([at[0], at[1], at[2] + 1], BlockView::Block { id: "minecraft:red_bed".into(), mature: false });
+        camp.rt.beds.push(at);
+    }
+    camp.colonists[0].body.blood = 0.15;
+    camp.update_downed(0, &mut m, 0);
+    (camp, m, patient)
+}
+
+fn rescuing(camp: &Camp, patient: ColonistId) -> Option<Pos> {
+    let t = camp.colonists[1].task.as_ref()?;
+    if t.kind != TaskKind::Job(JobKey::Rescue { patient: patient.0 }) {
+        return None;
+    }
+    t.stages.iter().find_map(|s| match s.action {
+        Action::Carry { to, .. } => Some(to),
+        _ => None,
+    })
+}
+
+#[test]
+fn a_drafted_colonist_carries_to_the_nearest_bed_when_told() {
+    let (mut camp, m, patient) = rescue_scene();
+    draft(&mut camp, 1);
+    assert_eq!(camp.order_rescue(&m, OWNER, patient, false), Ok(camp.colonists[1].id));
+    let mut m = m;
+    step(&mut camp, &mut m, 2);
+    assert_eq!(rescuing(&camp, patient), Some(BED));
+}
+
+#[test]
+fn no_rescue_starts_while_a_hostile_is_near_the_downed() {
+    let (mut camp, mut m, patient) = rescue_scene();
+    let helper = camp.colonists[1].id;
+    camp.set_response(helper, Some(Response::Ignore));
+    zombie(&mut m, [2.5, 64.0, 0.5]);
+    step(&mut camp, &mut m, 45);
+    assert_eq!(rescuing(&camp, patient), None);
+    assert!(camp.rt.carrying.is_empty());
+    m.creatures.clear();
+    m.raid.raiders.clear();
+    assert!(run(&mut camp, &mut m, 2000, |_, m| m.laid.iter().any(|(p, _)| *p == patient)), "carried once it is safe");
+}
+
+#[test]
+fn rescue_downed_off_leaves_them_unless_a_drafted_colonist_is_told() {
+    let (mut camp, mut m, patient) = rescue_scene();
+    camp.rt.rules.rescue_downed = false;
+    step(&mut camp, &mut m, 60);
+    assert_eq!(rescuing(&camp, patient), None);
+    draft(&mut camp, 1);
+    camp.order_rescue(&m, OWNER, patient, false).unwrap();
+    step(&mut camp, &mut m, 2);
+    assert_eq!(rescuing(&camp, patient), Some(BED));
+}

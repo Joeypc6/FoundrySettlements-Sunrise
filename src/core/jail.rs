@@ -447,7 +447,7 @@ impl Camp {
             let pick = (0..self.colonists.len())
                 .filter(|&i| {
                     let c = &self.colonists[i];
-                    c.prisoner.is_none() && c.duty.is_none() && c.leaving.is_none() && !c.asleep && !c.sick
+                    c.prisoner.is_none() && c.duty.is_none() && c.leaving.is_none() && !c.asleep && !c.sick && !c.drafted
                 })
                 .filter_map(|i| Some((i, dist2(w.colonist_pos(self.colonists[i].id)?, at))))
                 .filter(|(_, d)| *d < 40.0 * 40.0)
@@ -595,7 +595,7 @@ impl Camp {
                 if want_talk || want_meal {
                     if let Some(wi) = (0..self.colonists.len()).find(|&j| {
                         let c = &self.colonists[j];
-                        is_warden(c) && c.duty.is_none() && !c.asleep && !c.sick && w.colonist_pos(c.id).is_some()
+                        is_warden(c) && c.duty.is_none() && !c.asleep && !c.sick && !c.drafted && w.colonist_pos(c.id).is_some()
                     }) {
                         let duty = if want_talk { Some(Duty::Talk { prisoner: id, since: now }) } else if MEALS.iter().any(|m| self.stock(w, m) > 0) {
                             Some(Duty::Feed { prisoner: id, item: None, since: now })
@@ -1016,7 +1016,7 @@ impl Camp {
                 if matches!(self.colonists[i].duty, Some(Duty::Carry { picked: true, .. })) {
                     continue;
                 }
-                if fresh {
+                if fresh && !self.colonists[i].drafted {
                     self.abort(i);
                     self.colonists[i].duty = Some(Duty::Carry { target: 0, kind: t.kind, cot: t.cot, picked: true, since: t.since.min(now), next_try: 0 });
                     self.colonists[i].status = line!("status.foundry_settlements.capturing", "Taking a downed %s to the prison", t.kind.title().to_lowercase());

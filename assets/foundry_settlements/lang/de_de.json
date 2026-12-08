@@ -2854,5 +2854,17 @@
   "work_desc.foundry_settlements.electrician": "Verkabelt und repariert das Stromnetz.",
   "key.categories.foundry_settlements": "Foundry Settlements",
   "key.foundry_settlements.colony_menu": "Kolonieverwaltung öffnen",
-  "message.foundry_settlements.not_in_colony": "Nicht in einer Kolonie."
+  "message.foundry_settlements.not_in_colony": "Nicht in einer Kolonie.",
+  "key.foundry_settlements.draft": "Angeschauten Kolonisten einberufen oder entlassen",
+  "status.foundry_settlements.drafted": "Einberufen",
+  "ui.foundry_settlements.draft_state": "Unter deinem Befehl",
+  "ui.foundry_settlements.draft": "Einberufen",
+  "ui.foundry_settlements.undraft": "Entlassen",
+  "ui.foundry_settlements.draft_tip": "Mit leerer Hand: Rechtsklick auf einen Block verlegt die Einberufenen, auf ein Monster greift es an, auf einen niedergestreckten Kolonisten rettet ihn. Schleichen benutzt Dinge wie gewohnt.",
+  "message.foundry_settlements.drafted": "%s ist einberufen.",
+  "message.foundry_settlements.undrafted": "%s arbeitet wieder.",
+  "message.foundry_settlements.draft_not_allowed": "Dein Rang darf die Leute dieser Kolonie nicht einberufen.",
+  "message.foundry_settlements.draft_cannot": "Das geht gerade nicht.",
+  "message.foundry_settlements.draft_nobody": "Kein einberufener Kolonist ist nah genug.",
+  "message.foundry_settlements.draft_no_bed": "Es gibt kein freies Bett, in das sie getragen werden können."
 }

@@ -1066,7 +1066,7 @@ impl Camp {
             let pick = (0..self.colonists.len())
                 .filter(|&i| {
                     let c = &self.colonists[i];
-                    c.prisoner.is_none() && c.duty.is_none() && c.leaving.is_none() && !c.asleep && !c.sick
+                    c.prisoner.is_none() && c.duty.is_none() && c.leaving.is_none() && !c.asleep && !c.sick && !c.drafted
                 })
                 .filter_map(|i| Some((i, dist2(w.colonist_pos(self.colonists[i].id)?, at))))
                 .filter(|(_, d)| *d < 60.0 * 60.0)

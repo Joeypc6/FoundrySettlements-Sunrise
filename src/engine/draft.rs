@@ -1,0 +1,201 @@
+//! #192: the draft key, and the orders given by right-clicking with an empty hand (sneaking uses things as usual).
+
+use super::state::{State, try_with_state};
+use super::{COLONIST, DIMENSION, kind_of, lang, townhall, world};
+use crate::core::camp::Camp;
+use crate::core::draft::{OrderGate, Refusal};
+use crate::core::{Line, Pos, World};
+use crate::line;
+use mod_api::*;
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::sync::{Mutex, OnceLock};
+
+const MOD_ID: &str = "foundry_settlements";
+const KEY_ID: &str = "draft";
+const NET_DRAFT: &str = "foundry_settlements:draft";
+/// How far the key picks a colonist.
+const REACH: f64 = 32.0;
+
+/// The request carries nothing: the server works out who is looked at.
+static TO_SERVER: OnceLock<ToServer<u8>> = OnceLock::new();
+static GATE: Mutex<Option<OrderGate>> = Mutex::new(None);
+
+pub fn register(r: &mut dyn Registrar) {
+    r.register_key_mapping(
+        KeyRegistration::new(KEY_ID, "key.keyboard.r")
+            .label("key.foundry_settlements.draft")
+            .category("key.categories.foundry_settlements")
+            .context(KeyConflictContext::InGame),
+    );
+    let token = r.payload_handlers().registrar("1").play_to_server_typed::<u8>(PayloadId(NET_DRAFT.into()), |_, cx| {
+        let player = cx.player().map_err(|e| format!("{e:?}"))?;
+        let host = cx.server_host().map_err(|e| format!("{e:?}"))?;
+        toggle_looked_at(host, player);
+        Ok(())
+    });
+    let _ = TO_SERVER.set(token);
+}
+
+pub fn client_tick(host: &mut dyn ClientHost) {
+    let Ok(mapping) = host.mod_key_mapping(MOD_ID, KEY_ID) else { return };
+    let mut pressed = false;
+    while mapping.consume_click(host).unwrap_or(false) {
+        pressed = true;
+    }
+    let Some(token) = TO_SERVER.get().filter(|_| pressed) else { return };
+    if let Err(e) = token.send(host, &0) {
+        log::warn!("foundry: the draft request wasn't sent: {e:?}");
+    }
+}
+
+pub fn reset() {
+    if let Ok(mut gate) = GATE.lock() {
+        gate.take();
+    }
+}
+
+/// The overworld and its time, when `player` is in it.
+fn here(host: &dyn ServerHost, player: PlayerRef) -> Option<(LevelRef, u64)> {
+    let level = player.level(host).filter(|&l| host.level(DIMENSION) == Some(l))?;
+    Some((level, level.game_time(host).unwrap_or(0).max(0) as u64))
+}
+
+fn pass(player: u128, now: u64) -> bool {
+    GATE.lock().is_ok_and(|mut g| g.get_or_insert_with(Default::default).pass(player, now))
+}
+
+fn tell(host: &mut dyn ServerHost, player: PlayerRef, line: &Line) {
+    let _ = player.tell(host, lang::text(line));
+}
+
+fn toggle_looked_at(host: &mut dyn ServerHost, player: PlayerRef) {
+    let Some((level, now)) = here(host, player) else { return };
+    let me = player.entity();
+    let (Some(eye), Some(view)) = (me.eye_position(&*host), me.view_vector(&*host)) else { return };
+    let end = [eye[0] + view[0] * REACH, eye[1] + view[1] * REACH, eye[2] + view[2] * REACH];
+    let wall = me.pick(&*host, REACH, false).filter(|h| !h.miss).map(|h| (0..3).map(|k| (h.location[k] - eye[k]).powi(2)).sum::<f64>().sqrt());
+    let seen: &dyn Host = &*host;
+    let hit = level.ray_trace_nearest_entity(seen, eye, end, 0.3, Some(me), &mut |e| kind_of(seen, e) == COLONIST);
+    let Some(hit) = hit.ok().flatten().filter(|h| wall.is_none_or(|w| h.distance <= w)) else { return };
+    let Some(uuid) = hit.entity.uuid(host) else { return };
+    let who = player.uuid();
+    if !pass(who, now) {
+        return;
+    }
+    let bypass = townhall::op_bypass(host, who);
+    let said = try_with_state(|s| {
+        let camp = s.camps.iter_mut().find(|c| c.by_uuid(uuid).is_some())?;
+        let id = camp.by_uuid(uuid)?;
+        let c = &camp.colonists[camp.index(id)?];
+        let (on, name) = (!c.drafted, c.name.clone());
+        let said = match camp.draft(who, id, on, bypass) {
+            Ok(()) if on => line!("message.foundry_settlements.drafted", "%s is drafted.", name),
+            Ok(()) => line!("message.foundry_settlements.undrafted", "%s is back to work.", name),
+            Err(why) => why.line(),
+        };
+        s.dirty = true;
+        Some(said)
+    })
+    .flatten();
+    if let Some(said) = said {
+        tell(host, player, &said);
+    }
+}
+
+fn commands(camp: &Camp, player: u128, bypass: bool) -> bool {
+    camp.colonists.iter().any(|c| c.drafted) && camp.may_draft(player, bypass)
+}
+
+fn has_squad(player: u128, bypass: bool) -> bool {
+    try_with_state(|s| s.camps.iter().any(|c| commands(c, player, bypass))).unwrap_or(false)
+}
+
+/// Runs `order` on every camp with drafted colonists that `player` commands, with a world view of it.
+fn each_squad(host: &mut dyn ServerHost, level: LevelRef, now: u64, player: u128, bypass: bool, order: impl Fn(&mut Camp, &dyn World) -> Option<Result<(), Refusal>>) -> Option<Result<(), Refusal>> {
+    try_with_state(|state| {
+        let State { camps, cargo, creatures, dirty, .. } = state;
+        let mut answer: Option<Result<(), Refusal>> = None;
+        for camp in camps.iter_mut().filter(|c| commands(c, player, bypass)) {
+            let uuids: HashMap<_, _> = camp.colonists.iter().map(|c| (c.id, c.uuid)).collect();
+            let entities = uuids.iter().filter_map(|(id, u)| Some((*id, level.entity_by_uuid(&*host, EntityUuid(*u))?))).collect();
+            let w = world::SunriseWorld { host: RefCell::new(&mut *host), level, entities, cargo: &mut *cargo, known: RefCell::new(&mut *creatures), uuids, hands: None, time: now, night: false };
+            let Some(result) = order(camp, &w) else { continue };
+            *dirty = true;
+            if answer != Some(Ok(())) {
+                answer = Some(result);
+            }
+        }
+        answer
+    })
+    .flatten()
+}
+
+/// An empty main hand and no sneaking: the click may be an order.
+fn orders(host: &dyn ServerHost, player: PlayerRef, hand: Hand, stack: Option<&ItemStack>) -> bool {
+    hand == Hand::Main && stack.is_none_or(|s| s.count() == 0) && player.is_secondary_use_active(host) != Some(true)
+}
+
+/// A monster is attacked and a downed colonist rescued.
+pub fn entity_interact(host: &mut HostSide<'_>, event: &mut EntityInteractEvent<'_>) -> Option<InteractionResult> {
+    let HostSide::Server(host) = host else { return None };
+    let host: &mut dyn ServerHost = &mut **host;
+    let player = host.players().acting_player()?;
+    if !orders(host, player, event.hand, event.stack) {
+        return None;
+    }
+    let (level, now) = here(host, player)?;
+    let entity = host.entity(u32::try_from(event.entity).ok()?)?;
+    let colonist = event.kind == COLONIST;
+    if !colonist && entity.classification(&*host) != Some(MobCategory::Monster) {
+        return None;
+    }
+    let uuid = entity.uuid(host)?;
+    let who = player.uuid();
+    let bypass = townhall::op_bypass(host, who);
+    let wanted = try_with_state(|s| {
+        s.camps.iter().filter(|c| commands(c, who, bypass)).any(|c| !colonist || c.by_uuid(uuid).is_some_and(|id| c.colonist_downed(id)))
+    });
+    if wanted != Some(true) {
+        return None;
+    }
+    if !pass(who, now) {
+        return Some(InteractionResult::Success);
+    }
+    let answer = each_squad(host, level, now, who, bypass, |camp, w| {
+        if colonist {
+            let id = camp.by_uuid(uuid)?;
+            Some(camp.order_rescue(w, who, id, bypass).map(|_| ()))
+        } else {
+            Some(camp.order_attack(w, who, uuid, bypass).map(|_| ()))
+        }
+    });
+    if let Some(Err(why)) = answer {
+        tell(host, player, &why.line());
+    }
+    Some(InteractionResult::Success)
+}
+
+/// A block is where the drafted move to.
+pub fn right_click_block(host: &mut dyn ServerHost, event: &mut RightClickBlockEvent<'_>) -> Flow {
+    let Some(player) = host.player(event.click.player) else { return Flow::Continue };
+    if !orders(host, player, event.click.hand, event.click.stack) {
+        return Flow::Continue;
+    }
+    let Some((level, now)) = here(host, player) else { return Flow::Continue };
+    let who = player.uuid();
+    let bypass = townhall::op_bypass(host, who);
+    if !has_squad(who, bypass) {
+        return Flow::Continue;
+    }
+    let (pos, face) = (event.click.pos, event.click.hit.face);
+    let to: Pos = [pos[0] + face[0], pos[1] + face[1], pos[2] + face[2]];
+    if pass(who, now) {
+        let answer = each_squad(host, level, now, who, bypass, |camp, w| Some(camp.order_move(w, who, to, bypass).map(|_| ())));
+        if let Some(Err(why)) = answer {
+            tell(host, player, &why.line());
+        }
+    }
+    *event.cancellation_result = InteractionResult::Success;
+    Flow::Cancel
+}

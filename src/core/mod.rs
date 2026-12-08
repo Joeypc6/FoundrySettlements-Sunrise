@@ -91,6 +91,8 @@ mod health_tests;
 pub mod hearth;
 pub mod heating;
 pub mod hostility;
+pub mod draft;
+pub mod ranged;
 pub mod icebox;
 pub mod infection;
 pub mod infest;
@@ -1047,6 +1049,16 @@ pub trait World {
     fn creatures(&self, around: Pos, radius: i32) -> Vec<Creature> {
         let _ = (around, radius);
         Vec::new()
+    }
+    /// Whether nothing solid is between the colonist's eyes and the creature.
+    fn sees(&self, c: ColonistId, target: u64) -> bool {
+        let _ = (c, target);
+        true
+    }
+    /// Looses one `arrow` from the colonist's cargo at `from` with `velocity` (blocks per tick).
+    fn shoot(&mut self, c: ColonistId, from: Vec3, velocity: Vec3, arrow: &str) -> Result<(), Reason> {
+        let _ = (c, from, velocity, arrow);
+        Err(Reason::Refused("shooting unsupported".into()))
     }
     /// The colonist hits the creature with what it holds; whether the hit landed.
     fn attack(&mut self, c: ColonistId, target: u64) -> Result<bool, Reason> {

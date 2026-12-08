@@ -62,7 +62,7 @@ pub struct Look {
     pub garments: Vec<WornGarment>,
     /// BN2: how the body shows (`body_look::encode`: a byte per limb/face slot, then the organ cues). Empty = all natural.
     pub limbs: Vec<u8>,
-    /// KIDNAP K7b: overhead carrier mark (`0` = none, `1` = rumour `"?"`).
+    /// Overhead mark: `0` none, `1` the rumour carrier's `"?"` (KIDNAP K7b), `2` the sword of the drafted (#192).
     pub mark: u8,
 }
 
@@ -886,16 +886,35 @@ fn question_mark_model() -> ModelPart {
     LayerDefinition::create(mesh, 16, 16).bake_root()
 }
 
-fn draw_question_mark(draw: &mut dyn BlockEntityDrawContext, age: f32, mark: u8) {
-    if mark != 1 {
-        return;
-    }
-    let Ok(mut guard) = QUESTION_MARK.lock() else { return };
-    let model = guard.get_or_insert_with(question_mark_model);
+const DRAFTED_MARK: u8 = 2;
+static SWORD_MARK: Mutex<Option<ModelPart>> = Mutex::new(None);
+
+fn sword_mark_model() -> ModelPart {
+    let mut mesh = MeshDefinition::new();
+    let root = mesh.root();
+    let cubes = CubeListBuilder::create()
+        .tex_offs(0, 0)
+        .add_box([-1.0, -13.0, -1.0], [2.0, 2.0, 2.0])
+        .add_box([-0.5, -15.0, -0.5], [1.0, 2.0, 1.0])
+        .add_box([-3.5, -16.5, -1.0], [7.0, 1.5, 2.0])
+        .add_box([-1.0, -23.0, -0.5], [2.0, 6.5, 1.0])
+        .add_box([-0.5, -24.0, -0.5], [1.0, 1.0, 1.0]);
+    mesh.add_or_replace_child(root, "sword", cubes, PartPose::ZERO);
+    LayerDefinition::create(mesh, 16, 16).bake_root()
+}
+
+fn draw_mark(draw: &mut dyn BlockEntityDrawContext, age: f32, mark: u8) {
+    let (slot, bake, tint): (_, fn() -> ModelPart, u32) = match mark {
+        1 => (&QUESTION_MARK, question_mark_model, 0xFFD83D),
+        DRAFTED_MARK => (&SWORD_MARK, sword_mark_model, 0xE0452B),
+        _ => return,
+    };
+    let Ok(mut guard) = slot.lock() else { return };
+    let model = guard.get_or_insert_with(bake);
     draw.push();
     draw.translate([0.0, -(age * 0.12).sin() * 0.05, 0.0]);
     draw.unlit(true);
-    draw_sprite(draw, model, MARK_SPRITE, 0xFFD83D);
+    draw_sprite(draw, model, MARK_SPRITE, tint);
     draw.unlit(false);
     draw.pop();
 }
@@ -969,7 +988,7 @@ impl EntityRenderLayer for CitizenLayer {
         draw_garments(draw, root, &look.garments, tint, &sig);
         draw_armour(draw, root, &look.armour, tint, &sig);
         draw_red_eyes(draw, root, brk);
-        draw_question_mark(draw, entity.age, look.mark);
+        draw_mark(draw, entity.age, look.mark);
         if let (Some(stack), Some(h)) = (head.as_ref(), root.get_child("head")) {
             // CustomHeadLayer: on the head along its pose.
             draw.push();
@@ -1313,7 +1332,7 @@ fn looks(host: &dyn ServerHost, level: LevelRef) -> Looks {
                     brk: visual_of(c).as_u8(),
                     garments: worn_garments(c.apparel.worn()),
                     limbs: limbs_of(&c.body),
-                    mark: 0,
+                    mark: if c.drafted { DRAFTED_MARK } else { 0 },
                 });
             }
             // KIDNAP K7a: render held and escorted outpost captives with their saved look and body.

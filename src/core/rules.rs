@@ -76,6 +76,10 @@ pub struct Rules {
     pub raid_break_doors: bool,
     /// Off: doctors stay on duty during raids instead of sheltering.
     pub raid_doctors_shelter: bool,
+    /// #192: the lowest colony rank that may draft and command colonists.
+    pub draft_permission_rank: String,
+    /// #192: colonists carry the downed to a bed on their own.
+    pub rescue_downed: bool,
     // ---- end RAIDS
     // FIRE-F1
     /// Off: no sparks and no spread into colonies; lit blocks still burn out and can be fought.
@@ -373,6 +377,8 @@ impl Default for Rules {
             raid_break_blocks: true,
             raid_break_doors: true,
             raid_doctors_shelter: false,
+            draft_permission_rank: "officer".into(),
+            rescue_downed: true,
             // ---- end RAIDS
             // FIRE-F1
             fire_spread: true,
@@ -562,7 +568,7 @@ enum Kind {
     Choice(&'static [&'static str]),
 }
 
-const KEYS: [(&str, Kind); 206] = [
+const KEYS: [(&str, Kind); 208] = [
     ("min_colony_distance", Kind::Int(1, 200)),
     ("initial_colony_size", Kind::Int(1, 15)),
     ("max_colony_size", Kind::Int(1, 250)),
@@ -603,6 +609,8 @@ const KEYS: [(&str, Kind); 206] = [
     ("raid_break_blocks", Kind::Bool),
     ("raid_break_doors", Kind::Bool),
     ("raid_doctors_shelter", Kind::Bool),
+    ("draft_permission_rank", Kind::Choice(&["owner", "officer", "friend"])),
+    ("rescue_downed", Kind::Bool),
     // ---- end RAIDS
     // FIRE-F1
     ("fire_spread", Kind::Bool),
@@ -938,6 +946,7 @@ impl Rules {
             "raid_break_blocks" => &mut self.raid_break_blocks,
             "raid_break_doors" => &mut self.raid_break_doors,
             "raid_doctors_shelter" => &mut self.raid_doctors_shelter,
+            "rescue_downed" => &mut self.rescue_downed,
             "fire_spread" => &mut self.fire_spread,
             "arson" => &mut self.arson,
             "fire_burns" => &mut self.fire_burns,
@@ -1038,6 +1047,7 @@ impl Rules {
     fn choice_mut(&mut self, key: &str) -> Option<&mut String> {
         Some(match key {
             "events_difficulty" => &mut self.events_difficulty,
+            "draft_permission_rank" => &mut self.draft_permission_rank,
             _ => return None,
         })
     }

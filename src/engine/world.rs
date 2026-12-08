@@ -1351,6 +1351,33 @@ impl World for SunriseWorld<'_, '_> {
         Ok(n)
     }
 
+    fn sees(&self, c: ColonistId, target: u64) -> bool {
+        let (Some(living), Some(e)) = (self.living(c), self.creature(target)) else { return false };
+        living.has_line_of_sight(&**self.host.borrow(), e) == Some(true)
+    }
+
+    fn shoot(&mut self, c: ColonistId, from: Vec3, velocity: Vec3, arrow: &str) -> Result<(), Reason> {
+        let uuid = *self.uuids.get(&c).ok_or(Reason::Unloaded)?;
+        let stack = self.stack_of(arrow, 1).ok_or_else(|| Reason::Refused("unknown arrow".into()))?;
+        self.consume(c, arrow)?;
+        let owner = [96, 64, 32, 0].map(|shift| (uuid >> shift) as u32 as i32);
+        let nbt = Compound::from([
+            (JavaString::from("Motion"), Tag::List(velocity.map(|v| Tag::Double(v.to_bits())).to_vec())),
+            (JavaString::from("Owner"), Tag::IntArray(owner.to_vec())),
+            (JavaString::from("pickup"), Tag::Byte(1)),
+        ]);
+        let level = self.level;
+        let host = &mut **self.host.get_mut();
+        if !matches!(level.summon(host, arrow, from, nbt), Ok(Some(_))) {
+            if let Some(cargo) = self.cargo_mut(c) {
+                cargo.add(stack);
+            }
+            return Err(Reason::Refused("no arrow".into()));
+        }
+        level.play_sound(&mut **self.host.get_mut(), "minecraft:entity.arrow.shoot", from, SoundSource::Neutral, 1.0, 1.0, None);
+        Ok(())
+    }
+
     fn attack(&mut self, c: ColonistId, target: u64) -> Result<bool, Reason> {
         let e = self.creature(target).ok_or(Reason::Refused("gone".into()))?;
         let point = {
