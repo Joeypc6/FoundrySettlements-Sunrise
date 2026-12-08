@@ -262,7 +262,7 @@ impl Hooks for Mod {
         if engine::villages::spawn_blocked(event.dimension, event.kind, event.reason, event.pos) {
             event.spawn_cancelled = true;
         }
-        engine::raiders::finalize(event.kind)
+        engine::raiders::finalize(event.kind, event.reason, event.pos)
     }
 
     // VILLAGES-V1

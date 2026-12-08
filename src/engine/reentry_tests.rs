@@ -409,7 +409,7 @@ impl Hook {
                 let _ = super::raider_goals::order_of(9);
             }
             Hook::RaiderConversion => assert!(matches!(super::raiders::conversion(RAIDER), mod_api::Flow::Cancel)),
-            Hook::RaiderFinalize => assert!(matches!(super::raiders::finalize(RAIDER), mod_api::Flow::Cancel)),
+            Hook::RaiderFinalize => assert!(matches!(super::raiders::finalize(RAIDER, mod_api::SpawnReason::Event, [0.0; 3]), mod_api::Flow::Cancel)),
             Hook::RaiderExperience => {
                 let mut amount = 12;
                 super::raiders::experience(RAIDER, &mut amount);
@@ -968,4 +968,19 @@ fn player_burn_damage_and_self_tend_hooks_never_reenter_state() {
     assert!(super::burns::try_self_tend(player, Medicine::Medicine).is_some(), "free: self-tend succeeds");
     super::burns::reset();
     state::reset();
+}
+
+/// RAIDS R9: spawner-born camp raider `finalize_spawn` and `CampWalkAI` home registration use only
+/// slice-local locks and never touch colony state.
+#[test]
+fn camp_raider_spawner_hooks_take_no_state() {
+    let _q = queues();
+    let pos = [120.5, 68.0, -44.5];
+    with_state(|_| {
+        assert!(matches!(super::raiders::finalize("foundry_settlements:barbarian", mod_api::SpawnReason::Spawner, pos), mod_api::Flow::Cancel));
+        super::raider_goals::register_camp(9_101, [120, 68, -45]);
+        assert!(super::raider_goals::camp_home_of(9_101).is_some());
+        super::raider_goals::forget(9_101);
+    });
+    super::raiders::reset();
 }

@@ -97,6 +97,7 @@ pub mod research_effects;
 pub mod research_tree;
 pub mod preview;
 pub mod raid_ai;
+pub mod raid_camp;
 // RAIDS: R0 owns `raids`; the others are the later slices' (stubs until then).
 pub mod defence;
 pub mod kidnap;

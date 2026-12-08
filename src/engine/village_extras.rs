@@ -163,11 +163,26 @@ fn advancement_id(adv: VillageAdvancement) -> &'static str {
     }
 }
 
-fn advancement_command(player_name: &str, adv: VillageAdvancement) -> Option<String> {
-    if player_name.is_empty() || player_name.chars().any(char::is_whitespace) {
-        return None;
+fn advancement_identifier(adv: VillageAdvancement) -> Option<Identifier> {
+    Identifier::parse(advancement_id(adv)).ok()
+}
+
+fn plan_advancement_grants(pending: Vec<(Vec<u128>, VillageAdvancement)>) -> Vec<(u128, Identifier)> {
+    let mut seen: BTreeSet<(u128, &'static str)> = BTreeSet::new();
+    let mut grants = Vec::new();
+    for (members, adv) in pending {
+        let id_str = advancement_id(adv);
+        let Some(id) = advancement_identifier(adv) else {
+            log::warn!("Foundry Settlements: invalid advancement id `{id_str}`");
+            continue;
+        };
+        for uuid in members {
+            if seen.insert((uuid, id_str)) {
+                grants.push((uuid, id.clone()));
+            }
+        }
     }
-    Some(format!("advancement grant {player_name} only {}", advancement_id(adv)))
+    grants
 }
 
 fn grant_advancements(host: &mut dyn ServerHost) {
@@ -187,18 +202,10 @@ fn grant_advancements(host: &mut dyn ServerHost) {
     if pending.is_empty() {
         return;
     }
-    let mut granted: BTreeSet<(u128, &'static str)> = BTreeSet::new();
-    for (members, adv) in pending {
-        let id = advancement_id(adv);
-        for uuid in members {
-            if !granted.insert((uuid, id)) || host.player(uuid).is_none() {
-                continue;
-            }
-            let Some(profile) = host.players().profile_by_uuid(uuid) else { continue };
-            let Some(cmd) = advancement_command(&profile.name, adv) else { continue };
-            if !host.commands().run_command(&cmd) {
-                log::warn!("Foundry Settlements: `{cmd}` did not run");
-            }
+    for (uuid, id) in plan_advancement_grants(pending) {
+        let Some(player) = host.player(uuid) else { continue };
+        if let Err(err) = player.award_advancement(host, &id, None) {
+            log::warn!("Foundry Settlements: awarding `{id}` to {uuid:032x} failed: {err}");
         }
     }
 }
@@ -250,11 +257,34 @@ mod tests {
     }
 
     #[test]
-    fn advancement_commands_match_spec() {
-        assert_eq!(advancement_command("Steve", VillageAdvancement::HeroOfTheVillage).as_deref(), Some("advancement grant Steve only minecraft:adventure/hero_of_the_village"));
-        assert_eq!(advancement_command("Steve", VillageAdvancement::Trade).as_deref(), Some("advancement grant Steve only minecraft:adventure/trade"));
-        assert_eq!(advancement_command("", VillageAdvancement::Trade), None);
-        assert_eq!(advancement_command("bad name", VillageAdvancement::Trade), None);
+    fn advancement_identifiers_match_spec() {
+        assert_eq!(
+            advancement_identifier(VillageAdvancement::HeroOfTheVillage).as_ref().map(Identifier::as_str),
+            Some("minecraft:adventure/hero_of_the_village")
+        );
+        assert_eq!(
+            advancement_identifier(VillageAdvancement::Trade).as_ref().map(Identifier::as_str),
+            Some("minecraft:adventure/trade")
+        );
+    }
+
+    #[test]
+    fn plan_advancement_grants_deduplicates_per_player_and_advancement() {
+        let planned = plan_advancement_grants(vec![
+            (vec![1, 2, 1], VillageAdvancement::HeroOfTheVillage),
+            (vec![2, 3], VillageAdvancement::HeroOfTheVillage),
+            (vec![1], VillageAdvancement::Trade),
+        ]);
+        let summary: Vec<(u128, &str)> = planned.iter().map(|(u, id)| (*u, id.as_str())).collect();
+        assert_eq!(
+            summary,
+            vec![
+                (1, "minecraft:adventure/hero_of_the_village"),
+                (2, "minecraft:adventure/hero_of_the_village"),
+                (3, "minecraft:adventure/hero_of_the_village"),
+                (1, "minecraft:adventure/trade"),
+            ]
+        );
     }
 
     #[test]
