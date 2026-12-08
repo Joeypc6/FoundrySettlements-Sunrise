@@ -146,6 +146,17 @@
     "foundry_settlements:herbal_medicine",
     "foundry_settlements:medicine",
     "foundry_settlements:advanced_medicine",
-    "foundry_settlements:revival_serum"
+    "foundry_settlements:revival_serum",
+    "foundry_settlements:rice_seeds",
+    "foundry_settlements:corn_seeds",
+    "foundry_settlements:strawberry_seeds",
+    "foundry_settlements:soybean_seeds",
+    "foundry_settlements:rice",
+    "foundry_settlements:corn",
+    "foundry_settlements:strawberry",
+    "foundry_settlements:soybean",
+    "foundry_settlements:rice_bowl",
+    "foundry_settlements:roasted_corn",
+    "foundry_settlements:soybean_stew"
   ]
 }

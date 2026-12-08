@@ -1,0 +1,6 @@
+{
+  "parent": "minecraft:block/crop",
+  "textures": {
+    "crop": "foundry_settlements:block/corn_stage3"
+  }
+}

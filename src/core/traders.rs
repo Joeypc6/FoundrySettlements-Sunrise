@@ -103,6 +103,10 @@ impl Kind {
                 ("minecraft:copper_ingot", 8),
                 ("minecraft:redstone", 8),
                 ("foundry_settlements:herbal_medicine", 4),
+                ("foundry_settlements:rice_seeds", 8),
+                ("foundry_settlements:corn_seeds", 8),
+                ("foundry_settlements:strawberry_seeds", 8),
+                ("foundry_settlements:soybean_seeds", 8),
             ],
             Kind::Combat => &[
                 ("minecraft:iron_sword", 1),
@@ -152,11 +156,21 @@ pub fn value(item: &str) -> Option<u32> {
     let item = parse_book_move(item).map_or(item, |(id, _, _)| id);
     Some(match item {
         "minecraft:cobblestone" => 1,
-        "minecraft:wheat" | "minecraft:carrot" | "minecraft:potato" | "minecraft:bone" => 2,
-        "minecraft:apple" | "minecraft:oak_log" => 3,
-        "minecraft:string" | "minecraft:white_wool" | "minecraft:bread" => 5,
-        "minecraft:coal" | "minecraft:redstone" | "minecraft:gunpowder" | "minecraft:glowstone_dust" | "minecraft:lapis_lazuli" => 6,
-        "minecraft:cooked_beef" | "minecraft:cooked_porkchop" | "minecraft:cooked_mutton" | "minecraft:leather" | "minecraft:copper_ingot" | "minecraft:slime_ball" => 8,
+        "minecraft:wheat"
+        | "minecraft:carrot"
+        | "minecraft:potato"
+        | "minecraft:bone"
+        | "foundry_settlements:rice"
+        | "foundry_settlements:corn"
+        | "foundry_settlements:soybean"
+        | "foundry_settlements:rice_seeds"
+        | "foundry_settlements:corn_seeds"
+        | "foundry_settlements:strawberry_seeds"
+        | "foundry_settlements:soybean_seeds" => 2,
+        "minecraft:apple" | "minecraft:oak_log" | "foundry_settlements:strawberry" => 3,
+        "minecraft:string" | "minecraft:white_wool" | "minecraft:bread" | "foundry_settlements:rice_bowl" => 5,
+        "minecraft:coal" | "minecraft:redstone" | "minecraft:gunpowder" | "minecraft:glowstone_dust" | "minecraft:lapis_lazuli" | "foundry_settlements:roasted_corn" => 6,
+        "minecraft:cooked_beef" | "minecraft:cooked_porkchop" | "minecraft:cooked_mutton" | "minecraft:leather" | "minecraft:copper_ingot" | "minecraft:slime_ball" | "foundry_settlements:soybean_stew" => 8,
         "minecraft:cooked_chicken" => 6,
         "minecraft:arrow" => 2,
         "minecraft:iron_ingot" | "minecraft:honey_bottle" => 15,

@@ -1648,8 +1648,8 @@ pub fn nutrition(item: &str) -> Option<u32> {
     food::colonist_nutrition(item, false).map(|n| n.round().max(1.0) as u32)
 }
 
-/// Raw foods a cook smelts, and what they become (vanilla smoker/furnace recipes).
-pub const COOKABLE: [(&str, &str); 7] = [
+/// Raw foods a cook smelts, and what they become (vanilla and survival crop smoker/furnace recipes).
+pub const COOKABLE: [(&str, &str); 10] = [
     ("minecraft:potato", "minecraft:baked_potato"),
     ("minecraft:beef", "minecraft:cooked_beef"),
     ("minecraft:porkchop", "minecraft:cooked_porkchop"),
@@ -1657,17 +1657,24 @@ pub const COOKABLE: [(&str, &str); 7] = [
     ("minecraft:mutton", "minecraft:cooked_mutton"),
     ("minecraft:cod", "minecraft:cooked_cod"),
     ("minecraft:salmon", "minecraft:cooked_salmon"),
+    ("foundry_settlements:rice", "foundry_settlements:rice_bowl"),
+    ("foundry_settlements:corn", "foundry_settlements:roasted_corn"),
+    ("foundry_settlements:soybean", "foundry_settlements:soybean_stew"),
 ];
 
 /// Furnace fuels a cook uses, in the order it prefers them.
 pub const FUELS: [&str; 4] = ["minecraft:coal", "minecraft:charcoal", "minecraft:oak_log", "minecraft:oak_planks"];
 
 /// Crops a grower plants: seed item, crop block.
-pub const CROPS: [(&str, &str); 4] = [
+pub const CROPS: [(&str, &str); 8] = [
     ("minecraft:wheat_seeds", "minecraft:wheat"),
     ("minecraft:potato", "minecraft:potatoes"),
     ("minecraft:carrot", "minecraft:carrots"),
     ("minecraft:beetroot_seeds", "minecraft:beetroots"),
+    ("foundry_settlements:rice_seeds", "foundry_settlements:rice"),
+    ("foundry_settlements:corn_seeds", "foundry_settlements:corn"),
+    ("foundry_settlements:strawberry_seeds", "foundry_settlements:strawberry"),
+    ("foundry_settlements:soybean_seeds", "foundry_settlements:soybean"),
 ];
 
 // RC2 traders and RC3 events.

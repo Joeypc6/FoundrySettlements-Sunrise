@@ -1,0 +1,9 @@
+{
+  "template": "minecraft:beetroot_soup",
+  "components": {
+    "minecraft:food": {
+      "nutrition": 8,
+      "saturation": 9.6
+    }
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    "foundry_settlements:corn"
+  ],
+  "result": {
+    "id": "foundry_settlements:corn_seeds",
+    "count": 1
+  }
+}

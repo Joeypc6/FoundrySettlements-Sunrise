@@ -1,0 +1,13 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    "minecraft:bowl",
+    "foundry_settlements:soybean",
+    "foundry_settlements:soybean"
+  ],
+  "result": {
+    "id": "foundry_settlements:soybean_stew",
+    "count": 1
+  }
+}

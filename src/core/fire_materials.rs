@@ -61,6 +61,7 @@ pub fn foundry(path: &str) -> Option<Option<Material>> {
         "chair" | "dining_table" | "chess_table" | "billiards_table" | "poker_table" | "game_of_ur_board" | "horseshoe_pin" | "sculptors_table" | "food_trough" | "prisoner_cot" | "butcher_table" | "feed_trough" => FURNITURE,
         "animal_bed" => BED,
         "feeding_spot" => HAY,
+        "rice" | "corn" | "strawberry" | "soybean" => PLANT,
         "hive" => m(1.0, 90.0),
         "corpse" => m(0.7, 40.0), // flam [wiki pawn]
         p if p.starts_with("placed_part_") => m(0.7, 40.0),

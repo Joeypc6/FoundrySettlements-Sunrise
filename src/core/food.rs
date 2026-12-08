@@ -109,6 +109,14 @@ pub const FOODS: &[FoodDef] = &[
     FoodDef { id: "minecraft:rabbit_stew", vanilla_nutrition: 10.0, vanilla_saturation: 12.0, nutrition: 6.0, saturation: 7.2, raw: false, raw_safe: true, meal_tier: MealTier::Hearty, shelf_days: Some(4.0), colonist_edible: true },
     FoodDef { id: "minecraft:golden_carrot", vanilla_nutrition: 6.0, vanilla_saturation: 14.4, nutrition: 4.0, saturation: 7.2, raw: false, raw_safe: true, meal_tier: MealTier::Hearty, shelf_days: None, colonist_edible: false },
     FoodDef { id: "minecraft:golden_apple", vanilla_nutrition: 4.0, vanilla_saturation: 9.6, nutrition: 3.0, saturation: 5.4, raw: false, raw_safe: true, meal_tier: MealTier::Hearty, shelf_days: None, colonist_edible: false },
+    // FOOD3: New survival crops (produce and cooked meals)
+    FoodDef { id: "foundry_settlements:rice", vanilla_nutrition: 1.0, vanilla_saturation: 0.6, nutrition: 0.75, saturation: 0.4, raw: true, raw_safe: false, meal_tier: MealTier::Raw, shelf_days: Some(40.0), colonist_edible: true },
+    FoodDef { id: "foundry_settlements:corn", vanilla_nutrition: 2.0, vanilla_saturation: 1.2, nutrition: 1.0, saturation: 0.8, raw: true, raw_safe: false, meal_tier: MealTier::Raw, shelf_days: Some(60.0), colonist_edible: true },
+    FoodDef { id: "foundry_settlements:strawberry", vanilla_nutrition: 2.0, vanilla_saturation: 1.2, nutrition: 1.5, saturation: 0.8, raw: true, raw_safe: true, meal_tier: MealTier::Raw, shelf_days: Some(10.0), colonist_edible: true },
+    FoodDef { id: "foundry_settlements:soybean", vanilla_nutrition: 2.0, vanilla_saturation: 1.2, nutrition: 1.0, saturation: 0.8, raw: true, raw_safe: false, meal_tier: MealTier::Raw, shelf_days: Some(50.0), colonist_edible: true },
+    FoodDef { id: "foundry_settlements:rice_bowl", vanilla_nutrition: 5.0, vanilla_saturation: 6.0, nutrition: 3.0, saturation: 3.2, raw: false, raw_safe: true, meal_tier: MealTier::Simple, shelf_days: Some(4.0), colonist_edible: true },
+    FoodDef { id: "foundry_settlements:roasted_corn", vanilla_nutrition: 6.0, vanilla_saturation: 7.2, nutrition: 3.5, saturation: 4.0, raw: false, raw_safe: true, meal_tier: MealTier::Fine, shelf_days: Some(5.0), colonist_edible: true },
+    FoodDef { id: "foundry_settlements:soybean_stew", vanilla_nutrition: 8.0, vanilla_saturation: 9.6, nutrition: 5.0, saturation: 6.0, raw: false, raw_safe: true, meal_tier: MealTier::Hearty, shelf_days: Some(4.0), colonist_edible: true },
 ];
 
 /// Look up a food definition by item id.

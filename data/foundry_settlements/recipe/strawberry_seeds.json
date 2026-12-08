@@ -1,0 +1,11 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    "foundry_settlements:strawberry"
+  ],
+  "result": {
+    "id": "foundry_settlements:strawberry_seeds",
+    "count": 1
+  }
+}
