@@ -1256,6 +1256,7 @@ fn animal_train_and_bond_hooks_take_no_state() {
     with_state(|_| {
         super::animals::train::probe(0x5501);
         super::animals::bond::probe(0x5502);
+    });
 }
 
 /// PWR1: chunk_load, chunk_unload, and multimeter right-click never re-enter `STATE`.
