@@ -2522,6 +2522,7 @@
   "thought.foundry_settlements.ate_raw_food": "Ate raw food",
   "tooltip.foundry_settlements.food_rebalance": "Food: %s | Saturation: %s",
   "tooltip.foundry_settlements.food_raw_penalty": "Raw food (mood penalty for colonists)",
+  "message.foundry_settlements.animal_herd_empty": "No animals in the herd.",
   "guide.foundry_settlements.people.4": "Lover couples (a man and a woman) with a free home bed nearby can have children, who eat, sleep and shelter until they grow up.",
   "message.foundry_settlements.child_born": "%s was born to %s and %s!",
   "message.foundry_settlements.child_grew_up": "%s has grown up!",

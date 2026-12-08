@@ -2522,6 +2522,7 @@
   "thought.foundry_settlements.ate_raw_food": "Rohes Essen gegessen",
   "tooltip.foundry_settlements.food_rebalance": "Nahrung: %s | Sättigung: %s",
   "tooltip.foundry_settlements.food_raw_penalty": "Rohes Essen (Stimmungsabzug für Kolonisten)",
+  "message.foundry_settlements.animal_herd_empty": "Keine Tiere in der Herde.",
   "guide.foundry_settlements.people.4": "Liebespaare (ein Mann und eine Frau) mit einem freien Bett in der Nähe können Kinder bekommen, die essen, schlafen und Schutz suchen, bis sie erwachsen sind.",
   "message.foundry_settlements.child_born": "%s wurde als Kind von %s und %s geboren!",
   "message.foundry_settlements.child_grew_up": "%s ist erwachsen geworden!",

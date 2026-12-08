@@ -766,6 +766,8 @@ pub struct Runtime {
     pub downed_animals: Vec<Creature>,
     pub dead_animals: Vec<Creature>,
     pub tamed_animals: Vec<Creature>,
+    /// Cached `min_handling` per seen animal kind, for `animals::jobs::permitted`.
+    pub animal_min_handling: BTreeMap<String, u8>,
     /// Animals being carried: handle to carrier.
     pub carried_animal: HashMap<u64, ColonistId>,
     pub butcher_tables: Vec<Pos>,
@@ -2327,6 +2329,26 @@ impl Camp {
         self.rt.downed_animals = downed;
         self.rt.dead_animals = dead;
         self.rt.tamed_animals = tamed;
+        self.refresh_animal_min_handling(w);
+    }
+
+    /// Caches `min_handling` for every kind currently in the herd or last scan so `permitted` can gate `Tame` jobs.
+    fn refresh_animal_min_handling(&mut self, w: &dyn World) {
+        let mut kinds: Vec<String> = self.herd.iter().map(|h| h.kind.clone()).collect();
+        for c in (self.rt.animals.iter().map(|(_, a)| a))
+            .chain(self.rt.wild.iter())
+            .chain(self.rt.downed_animals.iter())
+            .chain(self.rt.tamed_animals.iter())
+        {
+            if !kinds.iter().any(|k| k == &c.kind) {
+                kinds.push(c.kind.clone());
+            }
+        }
+        for kind in kinds {
+            if let Some(def) = w.animal_def(&kind) {
+                self.rt.animal_min_handling.insert(kind, def.min_handling());
+            }
+        }
     }
 
     /// Re-derives the board from orders, zones, workplaces and the world.
@@ -2352,6 +2374,7 @@ impl Camp {
         self.plan_builds(w, &mut board, now);
         self.plan_farms(w, &mut board);
         self.plan_cooking(w, &mut board);
+        self.refresh_animal_min_handling(w);
         self.plan_professions(w, &mut board);
         self.rt.board = board;
     }
@@ -4021,7 +4044,15 @@ impl Camp {
             })
             .min_by_key(|(p, j)| {
                 let work = j.key.work();
-                (*p, !j.urgent, std::cmp::Reverse(self.job_rank(j)), c.last_work != Some(work), u32::MAX - c.skill(work), manhattan(here, j.at))
+                (
+                    *p,
+                    !j.urgent,
+                    !super::animals::jobs::prefers_job(self, c, w, j),
+                    std::cmp::Reverse(self.job_rank(j)),
+                    c.last_work != Some(work),
+                    u32::MAX - c.skill(work),
+                    manhattan(here, j.at),
+                )
             })
             .map(|(_, j)| j.clone())
     }

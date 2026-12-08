@@ -932,6 +932,14 @@ fn animal_hunger_hooks_take_no_state() {
     });
 }
 
+/// H1's herd join hook touches only its slice-local queue and `engine::animals::table`, never the state.
+#[test]
+fn animal_herd_hooks_take_no_state() {
+    with_state(|_| {
+        super::animals::herd::probe(997);
+    });
+}
+
 /// A3's carry and butcher hooks touch only slice-local locks and `engine::animals::table`, never the state.
 #[test]
 fn animal_butcher_and_carry_hooks_take_no_state() {
