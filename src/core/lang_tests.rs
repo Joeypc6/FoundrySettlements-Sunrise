@@ -174,3 +174,53 @@ fn de_de_values_are_not_english_copies() {
         .collect();
     assert!(copies.is_empty(), "{} de_de value(s) are untranslated English copies:\n{}", copies.len(), copies.join("\n"));
 }
+
+#[test]
+fn lang_complete() {
+    let en: serde_json::Map<String, serde_json::Value> = serde_json::from_str(EN).unwrap();
+    let de: serde_json::Map<String, serde_json::Value> = serde_json::from_str(DE).unwrap();
+
+    // Every code key is present in both en_us and de_de.
+    for (k, _) in keys_in_code() {
+        assert!(en.contains_key(&k), "en_us.json missing key used in code: {k}");
+        assert!(de.contains_key(&k), "de_de.json missing key used in code: {k}");
+    }
+
+    // Every guide page (including "captives") has title + lines in both languages and is translated in de_de.
+    for (name, lines) in crate::engine::guide_pages::PAGES {
+        let title_key = format!("guide.foundry_settlements.{name}");
+        let en_title = en.get(&title_key).and_then(|v| v.as_str()).unwrap_or_else(|| panic!("en_us.json missing {title_key}"));
+        let de_title = de.get(&title_key).and_then(|v| v.as_str()).unwrap_or_else(|| panic!("de_de.json missing {title_key}"));
+        assert_ne!(en_title, de_title, "de_de.json guide title is untranslated: {title_key}");
+        for n in 0..lines {
+            let line_key = format!("guide.foundry_settlements.{name}.{n}");
+            let en_line = en.get(&line_key).and_then(|v| v.as_str()).unwrap_or_else(|| panic!("en_us.json missing {line_key}"));
+            let de_line = de.get(&line_key).and_then(|v| v.as_str()).unwrap_or_else(|| panic!("de_de.json missing {line_key}"));
+            assert_ne!(en_line, de_line, "de_de.json guide line is untranslated: {line_key}");
+        }
+    }
+
+    // Every kidnap/captive/kin/social/letter/quest/birth/turned key in en_us.json is present and translated in de_de.json.
+    let kidnap_tokens = [
+        "captive", "kidnap", "ransom", "rumour", "letter_", "social_", "body_tab_social",
+        "kin_", "quest_", "turned_", "home_colonist", "home_friend", "home_family", "home_lover",
+        "rescued_from_captivity", "my_lover_died", "my_family_died", "broke_up", "child_", "birth_",
+    ];
+    let mut checked = 0usize;
+    for (k, v) in &en {
+        if !kidnap_tokens.iter().any(|t| k.contains(t)) {
+            continue;
+        }
+        let Some(en_str) = v.as_str() else { continue };
+        let de_str = de.get(k).and_then(|v| v.as_str()).unwrap_or_else(|| panic!("de_de.json missing kidnap key: {k}"));
+        let has_words = en_str
+            .split(|c: char| !c.is_alphabetic())
+            .filter(|w| !w.is_empty())
+            .any(|w| !SAME_IN_GERMAN.contains(&w));
+        if has_words {
+            assert_ne!(en_str, de_str, "de_de.json kidnap key is untranslated English: {k} = {en_str:?}");
+        }
+        checked += 1;
+    }
+    assert!(checked >= 90, "expected >= 90 kidnap lang keys, checked only {checked}");
+}

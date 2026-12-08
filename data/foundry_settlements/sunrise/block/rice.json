@@ -1,0 +1,5 @@
+{
+  "template": "minecraft:wheat",
+  "item": false,
+  "pick_item": "foundry_settlements:rice_seeds"
+}

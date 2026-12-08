@@ -82,8 +82,11 @@ fn block_lines(host: &mut dyn ServerHost, req: &jade::Request, lines: &mut Vec<j
         lines.extend(super::part_block::jade_lines(s, req.pos));
         lines
     });
-    // FILTH-FL1: kind and thickness of a filth block.
-    let found = found.into_iter().chain(super::filth::jade_line(host, req.pos));
+    // FILTH-FL1: kind and thickness of a filth block; FOOD3: crop growth & limiting condition.
+    let found = found
+        .into_iter()
+        .chain(super::filth::jade_line(host, req.pos))
+        .chain(super::crops::jade_line(host, req.pos));
     for l in found {
         lines.push(jade::Line::text(marker(&l)));
     }

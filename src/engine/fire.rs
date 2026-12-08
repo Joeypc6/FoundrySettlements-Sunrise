@@ -608,6 +608,13 @@ fn no_overworld() -> Text {
     tr!("message.foundry_settlements.no_overworld", "The overworld isn't loaded.")
 }
 
+/// PWR1: starts a Foundry fire at `pos` in whichever colony owns that spot (if any).
+pub fn ignite_in_colony(host: &mut dyn ServerHost, level: LevelRef, state: &mut State, pos: Pos, size: f32, cause: Cause) -> bool {
+    let areas: Vec<Footprint> = state.camps.iter().map(Camp::fire_footprint).collect();
+    let Some(i) = owner_of(&areas, pos) else { return false };
+    with_world(host, level, state, i, |camp, w| camp.ignite_at(w, pos, size, cause))
+}
+
 /// `/foundry blaze ignite [size]`: lights the block looked at (or the fuel beside it).
 pub fn ignite_command(host: &mut dyn ServerHost, player: PlayerRef, size: f32) -> Result<Text, Text> {
     let level = host.level(DIMENSION).ok_or_else(no_overworld)?;

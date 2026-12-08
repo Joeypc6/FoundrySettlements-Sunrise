@@ -495,8 +495,13 @@ impl World for Mock {
             return Err(Reason::Refused("not ripe".into()));
         };
         self.blocks.insert(pos, BlockView::Air);
-        let drop = if id == "minecraft:wheat" { "minecraft:wheat" } else { "minecraft:potato" };
+        let drop = crops::def(&id).map_or("minecraft:potato", |c| c.produce);
         add(self.cargo.entry(c).or_default(), drop, 2);
+        if let Some(cdef) = crops::def(&id) {
+            if cdef.id.starts_with("foundry_settlements:") && cdef.seed != cdef.produce {
+                add(self.cargo.entry(c).or_default(), cdef.seed, 1);
+            }
+        }
         Ok(())
     }
     fn use_on(&mut self, c: ColonistId, pos: Pos, item: &str) -> Result<(), Reason> {

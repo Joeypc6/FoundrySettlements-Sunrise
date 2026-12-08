@@ -412,6 +412,13 @@ pub struct Colonist {
     // KIDNAP (end)
     #[serde(default)]
     pub last_slept: u64,
+    // LIGHT1: tracked carried light level (0..=15), kind, and optional offhand light item.
+    #[serde(skip)]
+    pub carried_light: u8,
+    #[serde(skip)]
+    pub carried_light_kind: Option<super::lights::LightSourceKind>,
+    #[serde(skip)]
+    pub carried_light_item: Option<&'static str>,
 }
 
 /// The placeholder generator of a colonist saved before BP1: [`Camp::body_pass`] seeds it from the UUID.
@@ -623,6 +630,8 @@ pub struct Runtime {
     pub fight: super::fire_fighting::FightRt,
     /// FILTH-FL1: rules, the tick's write share and what waits for it.
     pub filth: super::filth::FilthRt,
+    /// LIGHT1: dynamic/carried light settings mirrored from `Rules`.
+    pub lights: super::lights::Settings,
     /// Litter for cleaners: cobwebs and snow on floors, with the block id.
     pub litter: Vec<(Pos, String)>,
     /// Works of art standing in the camp.
@@ -1328,6 +1337,9 @@ impl Camp {
             child_until: None,
             // KIDNAP (end)
             last_slept: now,
+            carried_light: 0,
+            carried_light_kind: None,
+            carried_light_item: None,
         });
         id
     }
@@ -1786,6 +1798,7 @@ impl Camp {
         }
         if self.rt.last_threats.is_none_or(|t| now >= t + THREAT_EVERY || now < t) {
             self.rt.last_threats = Some(now);
+            self.refresh_carried_lights(w);
             self.watch(w);
             super::animals::tick(self, w, now);
             super::mobs::tick(self, w, now);
@@ -3210,9 +3223,13 @@ impl Camp {
         };
         if dwell > 0 {
             // FIRE-F4: a blow takes the same time whatever the skill (the colony sim's firefighting has none).
+            let light_mult = w
+                .colonist_pos(id)
+                .and_then(|p| self.effective_light_level(w, block_of(p)))
+                .map_or(1.0, super::lights::work_speed_factor);
             let speed = match stage.action {
                 Action::Beat { .. } | Action::BeatOut { .. } | Action::Splash { .. } => self.fight_speed(i),
-                _ => work.map_or(1.0, |wk| self.colonists[i].speed(wk) * self.colonists[i].capacities().work_speed(super::body::work_class(wk)) * self.poison_work(i, now)),
+                _ => work.map_or(1.0, |wk| self.colonists[i].speed(wk) * self.colonists[i].capacities().work_speed(super::body::work_class(wk)) * self.poison_work(i, now) * light_mult),
             };
             let task = self.colonists[i].task.as_mut().expect("task checked above");
             // At work is not stuck: one that strays is walked back, not failed on a timer from the way here.
@@ -3744,9 +3761,54 @@ impl Camp {
         }
     }
 
+    /// LIGHT1: updates every colonist's tracked carried-light level, kind, and offhand item.
+    pub fn refresh_carried_lights(&mut self, w: &dyn World) {
+        let updated: Vec<Option<super::lights::CarriedLight>> = self
+            .colonists
+            .iter()
+            .map(|c| super::lights::colonist_carried_light(self, c, w))
+            .collect();
+        for (c, cl) in self.colonists.iter_mut().zip(updated) {
+            match cl {
+                Some(l) => {
+                    c.carried_light = l.level;
+                    c.carried_light_kind = Some(l.kind);
+                    c.carried_light_item = l.offhand_item;
+                }
+                None => {
+                    c.carried_light = 0;
+                    c.carried_light_kind = None;
+                    c.carried_light_item = None;
+                }
+            }
+        }
+    }
+
+    /// LIGHT1: effective gameplay light level (0..=15) at `at`, combining world light and carried lights.
+    pub fn effective_light_level(&self, w: &dyn World, at: Pos) -> Option<u8> {
+        let ambient = w.light_level(at)?;
+        let sources = super::lights::camp_light_sources(self, w);
+        Some(super::lights::effective_light_level(ambient, at, &sources))
+    }
+
+    /// LIGHT1: effective normalized gameplay light (0.0..=1.0) at `at` (used by surgery).
+    pub fn effective_light_at(&self, w: &dyn World, at: Pos) -> Option<f32> {
+        let ambient = w.light_at(at)?;
+        let sources = super::lights::camp_light_sources(self, w);
+        Some(super::lights::effective_light_fraction(ambient, at, &sources))
+    }
+
+    /// LIGHT1: average effective room light quality (0.0..=1.0) incorporating carried lights.
+    pub fn room_light_quality(&self, w: &dyn World, room: &super::rooms::Room) -> Option<f32> {
+        let sources = super::lights::camp_light_sources(self, w);
+        super::lights::room_light_quality_for(room, w, &sources)
+    }
+
     /// Mood and health refresh.
     pub(crate) fn social(&mut self, w: &dyn World, now: u64) {
         self.wear_garments(now);
+        self.refresh_carried_lights(w);
+        let light_sources = super::lights::camp_light_sources(self, w);
         let owner = self.owner;
         let research_mood = super::research_effects::mood_bonus(self);
         let night = w.is_night();
@@ -3760,6 +3822,18 @@ impl Camp {
         let none = Bonds::default();
         for c in self.colonists.iter_mut() {
             c.thoughts.prune(now);
+            // LIGHT1: awake non-prisoner colonist in darkness (< DARKNESS_THRESHOLD) without carried light gets darkness thought
+            // (prisoners have their own cell-lighting mood term in `jail.rs`).
+            if !c.asleep && c.prisoner.is_none() {
+                if let Some(pos) = w.colonist_pos(c.id) {
+                    let at = block_of(pos);
+                    if let Some(ambient) = w.light_level(at) {
+                        if super::lights::effective_light_level(ambient, at, &light_sources) < super::lights::DARKNESS_THRESHOLD {
+                            c.thoughts.add_def(&super::thoughts::IN_DARKNESS, super::thoughts::IN_DARKNESS.raw, now, &c.traits, None);
+                        }
+                    }
+                }
+            }
             c.health = w.health(c.id);
             // BP1: the body's share wins once it carries a wound; the entity's own value is what a
             // healthy body (or a game that cannot say) leaves.

@@ -1,0 +1,50 @@
+{
+  "type": "minecraft:block",
+  "modifier": {
+    "type": "minecraft:explosion_decay"
+  },
+  "pools": [
+    {
+      "rolls": 1,
+      "entries": [
+        {
+          "type": "minecraft:alternatives",
+          "children": [
+            {
+              "type": "minecraft:item",
+              "condition": {
+                "type": "minecraft:match_block",
+                "blocks": "foundry_settlements:rice",
+                "state": {
+                  "age": "7"
+                }
+              },
+              "name": "foundry_settlements:rice"
+            },
+            {
+              "type": "minecraft:item",
+              "name": "foundry_settlements:rice_seeds"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "rolls": 1,
+      "condition": {
+        "type": "minecraft:match_block",
+        "blocks": "foundry_settlements:rice",
+        "state": {
+          "age": "7"
+        }
+      },
+      "entries": [
+        {
+          "type": "minecraft:item",
+          "name": "foundry_settlements:rice_seeds"
+        }
+      ]
+    }
+  ],
+  "random_sequence": "foundry_settlements:blocks/rice"
+}

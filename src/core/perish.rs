@@ -57,15 +57,18 @@ pub fn rot_days(item: &str) -> Option<f32> {
         return Some(PART_ROT_DAYS);
     }
     Some(match s {
-        "bread" | "baked_potato" | "mushroom_stew" | "beetroot_soup" | "rabbit_stew" | "pumpkin_pie" => 4.0,
+        "bread" | "baked_potato" | "mushroom_stew" | "beetroot_soup" | "rabbit_stew" | "pumpkin_pie" | "rice_bowl" | "soybean_stew" => 4.0,
+        "roasted_corn" => 5.0,
         _ if s.starts_with("cooked_") => 4.0,
         "beef" | "porkchop" | "chicken" | "mutton" | "rabbit" => 2.0,
         "cod" | "salmon" | "tropical_fish" | "pufferfish" => 2.0,
+        "strawberry" => 10.0,
         "egg" => 15.0,
         "potato" | "poisonous_potato" | "carrot" | "beetroot" => 30.0,
-        "wheat" => 40.0,
+        "wheat" | "rice" => 40.0,
+        "soybean" => 50.0,
         "apple" | "sweet_berries" | "glow_berries" | "melon_slice" | "chorus_fruit" => 14.0,
-        "hay_block" => 60.0,
+        "hay_block" | "corn" => 60.0,
         "dried_kelp" | "cookie" => 70.0,
         "herbal_medicine" => 150.0,
         _ => return None,

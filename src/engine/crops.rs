@@ -1,10 +1,11 @@
-//! FOOD2: crop growth-rate (`crop_grow_pre`) and harvest yield (`block_drops`) hooks for retuned
-//! vanilla crops (`wheat`, `potatoes`, `carrots`, `beetroots`).
+//! FOOD2 + FOOD3: crop growth-rate (`crop_grow_pre`), harvest yield & wild grass seed drops
+//! (`block_drops`), and Jade crop inspection (`jade_line`) for retuned vanilla crops and new
+//! survival crops (`rice`, `corn`, `strawberry`, `soybean`).
 //!
 //! Touches no camp `STATE` lock inside hooks: reads only its own short-lived snapshot published
 //! from `level_tick`.
 
-use crate::core::Pos;
+use crate::core::{Line, Pos};
 use crate::core::camp::Camp;
 use crate::core::crops as core;
 use crate::core::rules::Rules;
@@ -30,6 +31,9 @@ static CROP_CFG: Mutex<CropCfg> = Mutex::new(CropCfg { rebalance: true, growth_p
 /// does not expose `biome_at`/`biome_properties`. Crops within 128 blocks of a camp use that
 /// camp's outdoor temperature; crops outside any camp fall back to a temperate 20 C.
 static CAMP_TEMPS: Mutex<Vec<(Pos, f32)>> = Mutex::new(Vec::new());
+/// Cached `ItemKey`s for survival crop seeds so `block_drops` can add wild grass seed drops
+/// without needing `&dyn Host`.
+static SEED_KEYS: Mutex<Vec<(&'static str, ItemKey)>> = Mutex::new(Vec::new());
 
 /// Publishes the current crop rules snapshot (and camp outdoor temperatures when a level is given).
 pub fn publish(rules: &Rules) {
@@ -48,12 +52,23 @@ pub fn publish_climates(host: &dyn Host, level: LevelRef, camps: &[Camp]) {
         }
     }
     *CAMP_TEMPS.lock().unwrap_or_else(|e| e.into_inner()) = temps;
+    let mut keys = SEED_KEYS.lock().unwrap_or_else(|e| e.into_inner());
+    if keys.is_empty() {
+        for &seed_id in core::SURVIVAL_SEEDS {
+            if let Ok(ident) = Identifier::parse(seed_id) {
+                if let Some(key) = host.item_key(&ident) {
+                    keys.push((seed_id, key));
+                }
+            }
+        }
+    }
 }
 
 /// Resets the snapshots on server stop.
 pub fn reset() {
     *CROP_CFG.lock().unwrap_or_else(|e| e.into_inner()) = CropCfg::default();
     CAMP_TEMPS.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    SEED_KEYS.lock().unwrap_or_else(|e| e.into_inner()).clear();
 }
 
 fn temp_near(pos: Pos) -> f32 {
@@ -104,14 +119,31 @@ pub fn crop_grow_pre(level: &mut dyn LevelRandomHost, event: &mut CropGrowPreEve
     };
 }
 
-/// `block_drops` hook: retunes mature crop harvest drops to match `CropDef` yields before colony
-/// research bonuses are added.
+/// `block_drops` hook: adds rare wild grass seed drops for survival crops and retunes mature
+/// crop harvest drops to match `CropDef` yields before colony research bonuses are added.
 pub fn block_drops(level: &dyn LevelHost, event: &mut BlockDropsEvent<'_>) -> Flow {
+    let Some(block_id) = level.state_block(event.state) else { return Flow::Continue };
+    let pos = [event.pos.x, event.pos.y, event.pos.z];
+
+    // Wild grass occasionally drops survival crop seeds regardless of food_rebalance.
+    if let Some(seed_id) = core::grass_seed_drop(block_id, core::roll_at(pos, 11), core::roll_at(pos, 29)) {
+        let key = SEED_KEYS
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .iter()
+            .find(|(id, _)| *id == seed_id)
+            .map(|(_, k)| *k);
+        if let Some(stack) = key.and_then(|k| ItemStack::new(k, 1)) {
+            let at = [f64::from(pos[0]) + 0.5, f64::from(pos[1]) + 0.5, f64::from(pos[2]) + 0.5];
+            event.drops.push(ItemDrop::new(stack, at, [0.0, 0.2, 0.0], 10));
+        }
+        return Flow::Continue;
+    }
+
     let cfg = *CROP_CFG.lock().unwrap_or_else(|e| e.into_inner());
     if !cfg.rebalance {
         return Flow::Continue;
     }
-    let Some(block_id) = level.state_block(event.state) else { return Flow::Continue };
     let Some(def) = core::def(block_id) else { return Flow::Continue };
 
     // Only retune mature crops; immature breaks keep their single vanilla seed drop.
@@ -123,7 +155,6 @@ pub fn block_drops(level: &dyn LevelHost, event: &mut BlockDropsEvent<'_>) -> Fl
         return Flow::Continue;
     }
 
-    let pos = [event.pos.x, event.pos.y, event.pos.z];
     let produce_count = core::roll_yield(def, cfg.yield_percent, core::roll_at(pos, 1));
     let seed_count = core::roll_seeds(def, core::roll_at(pos, 2));
 
@@ -164,6 +195,28 @@ pub fn block_drops(level: &dyn LevelHost, event: &mut BlockDropsEvent<'_>) -> Fl
         }
     }
     Flow::Continue
+}
+
+/// Jade inspection line for any crop block in [`core::CROP_DEFS`]: shows growth % and any
+/// limiting condition (temperature, light, dry soil).
+pub fn jade_line(host: &mut dyn ServerHost, pos: Pos) -> Option<Line> {
+    let host: &dyn ServerHost = host;
+    let level = host.level(super::DIMENSION)?;
+    let state = level.block_state(host, pos)?;
+    let block_id = state.block().id(host)?;
+    let def = core::def(block_id)?;
+    let meta = host.block_states().metadata()?;
+    let age = state.property(&*meta, "age").ok().flatten()?.parse::<u8>().ok()?;
+    let temp_c = temp_near(pos);
+    let below = [pos[0], pos[1] - 1, pos[2]];
+    let fertility = level
+        .block_state(host, below)
+        .and_then(|st| st.property(&*meta, "moisture").ok().flatten()?.parse::<u8>().ok())
+        .map(core::farmland_fertility)
+        .unwrap_or(core::FERTILITY_HYDRATED);
+    // Use optimal light fallback when level light query is unavailable; Jade still reports temp/soil.
+    let light = def.min_light;
+    Some(core::jade_status(def, age, temp_c, light, fertility))
 }
 
 /// Pure helper exposed for `reentry_tests`: reads the crop config snapshot without touching `STATE`.
