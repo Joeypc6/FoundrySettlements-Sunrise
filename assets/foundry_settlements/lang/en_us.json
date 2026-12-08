@@ -2485,5 +2485,6 @@
   "tooltip.foundry_settlements.revival_serum_use": "Use on an intact colonist corpse to revive them.",
   "tooltip.foundry_settlements.revival_serum_risk": "Cannot revive dessicated remains; decayed bodies risk side effects.",
   "entity.foundry_settlements.turned_raider": "Turned Raider",
-  "message.foundry_settlements.turned_raider_spotted": "%s is fighting for %s!"
+  "message.foundry_settlements.turned_raider_spotted": "%s is fighting for %s!",
+  "message.foundry_settlements.animal_herd_empty": "No animals in the herd."
 }
