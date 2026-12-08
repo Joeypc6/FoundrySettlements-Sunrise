@@ -2811,6 +2811,14 @@ pub fn all() -> Vec<CommandRegistration> {
             with_state(|state| state.dirty = true);
             answer
         }),
+        Command::op("foundry birth", 2).executes(|host, source, _| {
+            let now = overworld_time(host);
+            let answer = with_view(host, source, move |camp, w| match crate::core::births::force_birth(camp, w, now) {
+                Ok(line) | Err(line) => vec![text(&line)],
+            });
+            with_state(|state| state.dirty = true);
+            answer
+        }),
         // KIDNAP (end)
     ]
 }

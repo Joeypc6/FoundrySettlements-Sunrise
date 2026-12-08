@@ -405,6 +405,7 @@ pub fn social_pass(camp: &mut Camp, w: &mut dyn World, now: u64) {
             super::kinship::daily_pass(camp, now, world_seed);
         }
     }
+    super::births::pass(camp, w, now);
     prune(camp);
 }
 
