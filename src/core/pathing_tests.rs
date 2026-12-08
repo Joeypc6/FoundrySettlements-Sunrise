@@ -289,7 +289,7 @@ fn follow(land: &Land, walker: &mut Walker, mut at: Vec3, goal: Pos) -> (Vec3, V
     let (mut doors, mut climbed) = (Vec::new(), false);
     let mut route: Vec<Pos> = Vec::new();
     for now in 0..600 {
-        let (order, toggles) = walker.drive(&read, at, goal, now, route.is_empty());
+        let (order, toggles) = walker.drive(&read, at, goal, now);
         doors.extend(toggles);
         match order {
             Order::Follow(nodes) => route = nodes,
@@ -299,7 +299,6 @@ fn follow(land: &Land, walker: &mut Walker, mut at: Vec3, goal: Pos) -> (Vec3, V
                 at = [at[0] + v[0], at[1] + v[1], at[2] + v[2]];
                 continue;
             }
-            Order::Keep => {}
             Order::Vanilla => panic!("no path from {at:?}"),
         }
         if let Some(&next) = route.first() {
@@ -342,19 +341,113 @@ fn the_walker_opens_a_gate_ahead_and_shuts_it_behind() {
     assert_eq!(doors.last(), Some(&([2, 1, 0], false)), "{doors:?}");
 }
 
+/// Five bottom slabs and blocks rising half a block each toward `d`, to a landing three up.
+fn slab_stairs(d: [i32; 2]) -> (Land, Vec<Pos>, Pos) {
+    let mut land = Land::flat();
+    let mut steps = Vec::new();
+    let at = |n: i32, y: i32| [d[0] * n, y, d[1] * n];
+    for n in 1..=5 {
+        let (full, half) = (n / 2, n % 2 == 1);
+        if full > 0 {
+            land.fill(at(n, 1), at(n, full), &[FULL]);
+        }
+        if half {
+            land.set(at(n, full + 1), "minecraft:oak_slab", false, &[SLAB]);
+        }
+        steps.push(at(n, full + 1 + i32::from(half)));
+    }
+    for n in 6..=8 {
+        land.fill(at(n, 1), at(n, 3), &[FULL]);
+    }
+    (land, steps, at(7, 4))
+}
+
+#[test]
+fn slab_steps_are_walked_up_and_down_in_every_facing() {
+    for d in FACINGS {
+        let (land, steps, top) = slab_stairs(d);
+        for (from, to) in [([0, 1, 0], top), (top, [0, 1, 0])] {
+            let path = walks(&land, from, to);
+            for step in &steps {
+                assert!(path.contains(step), "{d:?} {from:?}: {path:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn the_walker_goes_down_stairs_and_slab_steps_in_every_facing() {
+    for d in FACINGS {
+        for (land, _, top) in [staircase(d), slab_stairs(d)] {
+            let from = mid(top, f64::from(top[1]));
+            let (at, _, climbed) = follow(&land, &mut Walker::default(), from, [0, 1, 0]);
+            assert!(!climbed && (at[1] - 1.0).abs() < 0.3, "{d:?}: {at:?}");
+        }
+    }
+}
+
+#[test]
+fn wooden_doors_open_from_both_sides_and_shut_behind() {
+    let land = walled("minecraft:oak_door", false, &[SHUT_DOOR]);
+    for (from, goal) in [([0, 1, 0], [6, 1, 0]), ([4, 1, 0], [-3, 1, 0])] {
+        let (at, doors, _) = follow(&land, &mut Walker::default(), mid(from, 1.0), goal);
+        assert!((at[0] - f64::from(goal[0])).abs() < 2.0, "{at:?}");
+        assert!(doors.contains(&([2, 1, 0], true)), "{from:?}: {doors:?}");
+        assert_eq!(doors.last(), Some(&([2, 1, 0], false)), "{from:?}: {doors:?}");
+    }
+}
+
+/// Two floors four apart in a 7x7 shell, joined only by a ladder on the north wall through a hole,
+/// capped by `hatch` when given.
+fn ladder_hut(hatch: Option<[f64; 6]>) -> Land {
+    let mut land = Land::flat();
+    land.fill([0, 1, 0], [6, 7, 6], &[FULL]);
+    land.fill([1, 1, 1], [5, 3, 5], &[]);
+    land.fill([1, 5, 1], [5, 7, 5], &[]);
+    for y in 1..=4 {
+        land.set([3, y, 1], "minecraft:ladder", false, &[[0.0, 0.0, 0.0, 1.0, 1.0, 0.1875]]);
+    }
+    if let Some(boxes) = hatch {
+        land.set([3, 4, 1], "minecraft:oak_trapdoor", false, &[boxes]);
+    }
+    land
+}
+
+#[test]
+fn a_ladder_through_a_floor_is_climbed_down_as_well_as_up() {
+    for hatch in [None, Some(HIGH_HATCH)] {
+        let land = ladder_hut(hatch);
+        let (top, _, climbed) = follow(&land, &mut Walker::default(), [1.5, 1.0, 4.5], [5, 5, 4]);
+        assert!(climbed && (top[1] - 5.0).abs() < 0.3, "up {hatch:?}: {top:?}");
+        let (bottom, _, climbed) = follow(&land, &mut Walker::default(), top, [1, 1, 4]);
+        assert!(climbed && (bottom[1] - 1.0).abs() < 0.3, "down {hatch:?}: {bottom:?}");
+    }
+}
+
+#[test]
+fn the_path_is_handed_over_every_tick_since_the_game_may_replace_it() {
+    let land = Land::flat();
+    let read = land.read();
+    let mut walker = Walker::default();
+    let first = walker.drive(&read, [0.5, 1.0, 0.5], [6, 1, 0], 0).0;
+    assert!(matches!(first, Order::Follow(_)), "{first:?}");
+    let after = walker.drive(&read, [0.5, 1.0, 2.5], [6, 1, 0], 1).0;
+    assert!(matches!(after, Order::Follow(_)), "{after:?}");
+}
+
 #[test]
 fn progress_counts_only_new_ground_along_the_path() {
     let (land, _, top) = staircase([0, -1]);
     let read = land.read();
     let mut walker = Walker::default();
     let start = [0.5, 1.0, 0.5];
-    walker.drive(&read, start, top, 100, true);
+    walker.drive(&read, start, top, 100);
     assert_eq!(walker.progressed(), Some(100));
-    walker.drive(&read, [0.5, 2.0, -0.5], top, 130, false);
+    walker.drive(&read, [0.5, 2.0, -0.5], top, 130);
     assert_eq!(walker.progressed(), Some(130));
     walker.repath();
-    walker.drive(&read, start, top, 200, true);
-    walker.drive(&read, [0.5, 2.0, -0.5], top, 230, false);
+    walker.drive(&read, start, top, 200);
+    walker.drive(&read, [0.5, 2.0, -0.5], top, 230);
     assert_eq!(walker.progressed(), Some(130), "the same stretch again is not progress");
     assert_eq!(walker.end(), Some(mid(top, 6.0)));
 }
@@ -367,7 +460,7 @@ fn a_goal_beyond_one_search_is_walked_in_stretches() {
     let path = find(&read, [0.5, 1.0, 0.5], [3000, 1, 0]).expect("a first stretch");
     assert!(!path.complete && path.nodes.len() > 100, "{}", path.nodes.len());
     let mut walker = Walker::default();
-    walker.drive(&read, [0.5, 1.0, 0.5], [3000, 1, 0], 0, true);
+    walker.drive(&read, [0.5, 1.0, 0.5], [3000, 1, 0], 0);
     assert_eq!(walker.end(), None);
 }
 
@@ -381,6 +474,6 @@ fn a_goal_with_no_way_leaves_the_game_to_walk() {
     land.fill([4, 4, -2], [8, 4, 2], &[FULL]);
     let read = land.read();
     let mut walker = Walker::default();
-    assert_eq!(walker.drive(&read, [0.5, 1.0, 0.5], [6, 1, 0], 0, true).0, Order::Vanilla);
+    assert_eq!(walker.drive(&read, [0.5, 1.0, 0.5], [6, 1, 0], 0).0, Order::Vanilla);
     assert_eq!((walker.progressed(), walker.end()), (None, None));
 }

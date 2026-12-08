@@ -58,9 +58,8 @@ pub fn walk(host: &mut dyn ServerHost, level: LevelRef, entity: EntityRef, goal:
         steer(entity, Some((goal, speed)));
         return;
     }
-    let idle = mob.is_done(&*host).unwrap_or(true);
     let mut follow = follows(|m| m.remove(&entity)).unwrap_or_default();
-    let (order, doors) = follow.walker.drive(&|p| cell(&*host, level, p), at, goal, now, idle);
+    let (order, doors) = follow.walker.drive(&|p| cell(&*host, level, p), at, goal, now);
     follow.own = order != Order::Vanilla;
     follows(|m| m.insert(entity, follow));
     for (p, open) in doors {
@@ -77,7 +76,7 @@ pub fn walk(host: &mut dyn ServerHost, level: LevelRef, entity: EntityRef, goal:
             mob.stop(host);
             let _ = entity.set_delta_movement(host, velocity);
         }
-        Order::Keep | Order::Vanilla => {}
+        Order::Vanilla => {}
     }
 }
 
