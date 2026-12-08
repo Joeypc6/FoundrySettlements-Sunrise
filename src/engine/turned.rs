@@ -15,14 +15,52 @@ use std::collections::BTreeSet;
 /// body-scaled stats, culture/tier loadout (with faction-coloured leather tunic when chest is
 /// unarmoured), raider AI goals, and `RAID_TAG`.
 pub fn spawn(host: &mut dyn ServerHost, level: LevelRef, turned: &TurnedSpawn) -> Option<u128> {
+    spawn_entity(host, level, turned, super::raid_world::RAID_TAG, None)
+}
+
+/// Spawns a betrayed sleeper as `foundry_settlements:turned_raider` keeping their colonist gear.
+pub fn spawn_betrayed(
+    host: &mut dyn ServerHost,
+    level: LevelRef,
+    turned: &TurnedSpawn,
+    keep_from: Option<EntityRef>,
+) -> Option<u128> {
+    spawn_entity(host, level, turned, super::rumour_world::BETRAYED_TAG, keep_from)
+}
+
+fn spawn_entity(
+    host: &mut dyn ServerHost,
+    level: LevelRef,
+    turned: &TurnedSpawn,
+    tag: &str,
+    keep_from: Option<EntityRef>,
+) -> Option<u128> {
+    let kept = keep_from.and_then(|src| host.living(src)).map(|living| {
+        [
+            EquipmentSlot::MainHand,
+            EquipmentSlot::OffHand,
+            EquipmentSlot::Head,
+            EquipmentSlot::Chest,
+            EquipmentSlot::Legs,
+            EquipmentSlot::Feet,
+        ]
+        .map(|slot| (slot, living.with_equipment(&*host, slot, |v| v.project()).flatten()))
+    });
     let entity = level.spawn_mob(host, turned::ENTITY, turned.at, SpawnReason::Event)?;
     if let Some(mob) = host.mob(entity) {
         let _ = mob.set_persistence_required(host);
     }
-    let _ = entity.add_tag(host, super::raid_world::RAID_TAG);
+    let _ = entity.add_tag(host, tag);
     let _ = entity.set_custom_name(host, Some(Text::literal(turned.name.clone())));
     let _ = entity.set_custom_name_visible(host, true);
     equip(host, entity, turned);
+    if let (Some(living), Some(kept)) = (host.living(entity), kept) {
+        for (slot, stack) in kept {
+            if let Some(stack) = stack {
+                let _ = living.set_equipment(host, slot, Some(stack));
+            }
+        }
+    }
     raiders::behave(host, entity, turned::ENTITY);
     entity.uuid(host)
 }
@@ -86,7 +124,11 @@ pub fn looks(host: &dyn ServerHost, level: LevelRef, camp: &Camp, out: &mut Vec<
         .downed
         .iter()
         .filter_map(|d| Some((d.uuid, d.turned_record?)));
-    for (uuid, rec_id) in active_iter.chain(downed_iter) {
+    let betrayed_iter = camp.kidnapped.iter().filter_map(|r| match r.state {
+        crate::core::kidnap::CaptiveState::Betrayed { entity } => Some((entity, r.info.record_id)),
+        _ => None,
+    });
+    for (uuid, rec_id) in active_iter.chain(downed_iter).chain(betrayed_iter) {
         if !seen.insert(uuid) {
             continue;
         }
@@ -116,6 +158,7 @@ pub fn looks(host: &dyn ServerHost, level: LevelRef, camp: &Camp, out: &mut Vec<
             brk: 0,
             garments: citizens::worn_garments(rec.colonist.apparel.worn()),
             limbs: citizens::limbs_of(&rec.colonist.body),
+            mark: 0,
         });
     }
 }
