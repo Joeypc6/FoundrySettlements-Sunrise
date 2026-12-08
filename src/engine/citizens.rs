@@ -1306,6 +1306,32 @@ fn looks(host: &dyn ServerHost, level: LevelRef) -> Looks {
                     limbs: limbs_of(&rec.colonist.body),
                 });
             }
+            // KIDNAP K7b (begin): render rumour messenger guests with the citizen model.
+            for g in &camp.trade.guests {
+                if !matches!(g.role, crate::core::events::Role::Messenger) {
+                    continue;
+                }
+                let Some(e) = level.entity_by_uuid(host, EntityUuid(g.uuid)) else { continue };
+                let (female, variant, suffix) = look_traits(&g.name, g.uuid);
+                all.push(Look {
+                    id: e.id(),
+                    job: "none".to_owned(),
+                    female,
+                    variant,
+                    suffix,
+                    hand: String::new(),
+                    armour: Vec::new(),
+                    working: false,
+                    meta: Vec::new(),
+                    pose: 0,
+                    act: 0,
+                    outfit: false,
+                    brk: 0,
+                    garments: Vec::new(),
+                    limbs: Vec::new(),
+                });
+            }
+            // KIDNAP K7b (end)
         }
         Looks { all }
     })

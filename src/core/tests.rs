@@ -3603,6 +3603,7 @@ mod kinship_tests;
 mod markers_tests;
 mod prison_camp_tests;
 mod ransom_tests;
+mod rumour_tests;
 // KIDNAP (end)
 
 #[test]

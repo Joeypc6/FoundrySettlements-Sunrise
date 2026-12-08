@@ -31,7 +31,7 @@ pub struct Targets {
 /// Whether `screen` is drawn as a window. Every screen is: there are no chest menus (`sheet_tests`
 /// walks every variant).
 pub fn is_window(screen: Screen) -> bool {
-    matches!(screen, Screen::Camp | Screen::Citizens | Screen::Permissions(_) | Screen::Prison | Screen::Arrest | Screen::Factions { .. } | Screen::Infestation | Screen::Reactivate { .. }) || animal_screen(screen) || super::paper_screen(screen) || super::lane_c::is_window(screen) || super::sheet::is_sheet(screen)
+    matches!(screen, Screen::Camp | Screen::Citizens | Screen::Permissions(_) | Screen::Prison | Screen::Arrest | Screen::Factions { .. } | Screen::Infestation | Screen::Letter(_) | Screen::Reactivate { .. }) || animal_screen(screen) || super::paper_screen(screen) || super::lane_c::is_window(screen) || super::sheet::is_sheet(screen)
 }
 
 /// ANIMALS: `animals::ui_tab` and `animals::ui_animal` build these and fill `Targets::rows`.
@@ -47,6 +47,7 @@ pub fn view(camp: &Camp, screen: Screen, viewer: u128, live: &Live, scroll: u16)
         Screen::HutAnimals(wp) => return crate::core::animals::ui_animal::hut_view(camp, wp, viewer, live, scroll),
         Screen::Infestation => return crate::core::infest::ui::view(camp, viewer, live, scroll),
         Screen::Golems => return crate::core::mobs::ui_golems::view(camp, viewer, live, scroll),
+        Screen::Letter(record_id) => return super::letter::view(camp, record_id, viewer, scroll),
         Screen::Reactivate { pos } => {
             let (name, story) = crate::core::abandon::reactivate_proposal(pos, &[], camp.fully_abandoned.then_some(camp.name.as_str()));
             return Some(reactivate_view(pos, &name, &story, camp.fully_abandoned, scroll));
@@ -262,6 +263,13 @@ pub fn resolve(t: &Targets, id: Id) -> Option<Click> {
             _ => t.rows.get(usize::from(id.row)).cloned().filter(|c| *c != Click::Nothing),
         };
     }
+    if matches!(t.screen, Screen::Letter(_)) {
+        return match id.act {
+            Act::Close => Some(Click::Close),
+            Act::PaperRow => t.rows.get(usize::from(id.row)).filter(|c| **c != Click::Nothing).cloned(),
+            _ => None,
+        };
+    }
     if super::paper_screen(t.screen) {
         return super::paper_resolve(t, id);
     }
@@ -354,6 +362,7 @@ fn recent_events(camp: &Camp) -> Vec<Txt> {
             What::Fire => "event_fire",
             What::Infestation => "event_infestation",
             What::Boss => "event_boss",
+            What::Rumour => "event_rumour",
         };
         dated.push((e.at, key(name, e.name.clone())));
     }

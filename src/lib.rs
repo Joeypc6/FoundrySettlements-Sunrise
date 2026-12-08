@@ -212,6 +212,7 @@ impl Hooks for Mod {
         engine::filth::death(host, event);
         // KIDNAP K7a: outpost guard and captive deaths (deferred; never locks state).
         engine::prison_camp_world::living_death(host, event);
+        engine::rumour_world::living_death(host, event);
         // VILLAGES-V2: infected zombies and cured guests run before ordinary colonist/guest death.
         if engine::village_infect::living_death(host, event) {
             return Flow::Continue;
@@ -507,10 +508,11 @@ impl Hooks for Mod {
         if let Some(result) = engine::mobs::entity_interact(&mut host, event) {
             return Some(result);
         }
-        // KIDNAP K7a + VILLAGES-V2: right-click on an outpost captive or stray colonist.
+        // KIDNAP K7a + K7b + VILLAGES-V2: right-click on an outpost captive, rumour carrier, or stray colonist.
         if event.kind == engine::COLONIST {
             return match host {
                 HostSide::Server(host) => engine::prison_camp_world::interact(host, event)
+                    .or_else(|| engine::rumour_world::interact(host, event))
                     .or_else(|| engine::village_convert::interact(host, event)),
                 HostSide::Client(_) => None,
             };
