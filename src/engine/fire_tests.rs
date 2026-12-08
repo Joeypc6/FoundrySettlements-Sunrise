@@ -134,3 +134,11 @@ fn only_a_punch_on_a_shown_flame_is_taken() {
     shown(&[]);
     assert!(!on_punch(&areas, &mut queue, shown_at));
 }
+
+#[test]
+fn primed_tnt_summon_spec_centers_block_and_sets_default_fuse() {
+    assert_eq!(materials::TNT_ID, "minecraft:tnt");
+    assert_eq!(primed_tnt_pos([3, 64, -7]), [3.5, 64.0, -6.5]);
+    let nbt = primed_tnt_nbt();
+    assert_eq!(nbt.get(&JavaString::from("fuse")), Some(&Tag::Short(80)));
+}

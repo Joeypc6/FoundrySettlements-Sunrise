@@ -235,7 +235,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
     screens::flush(host);
     let day = level.day_time(&*host).unwrap_or(0).rem_euclid(24000);
     let night = (13000..23000).contains(&day);
-    let mut village_commands = Vec::new();
+    let mut village_writes = Vec::new();
     with_state(|state| {
         if !state.loaded {
             state::load(host, state);
@@ -246,7 +246,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
             });
         }
         // VILLAGES-V1: before the no-camp return
-        village_commands = villages::sync(&*host, state);
+        village_writes = villages::sync(&*host, state);
         // FACTIONS-EVO WS: `world.json`, the faction clock, the queued inputs and whether a day ended.
         let mut day_ended = false;
         if state.loaded && regions::load(&*host, state) {
@@ -465,7 +465,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
         }
     });
     // VILLAGES-V1 / V2
-    villages::run(host, village_commands);
+    villages::run(host, level, village_writes);
     village_extras::tick(host);
     citizens::sync(host, level, time);
     map::sync(host, level, time);
