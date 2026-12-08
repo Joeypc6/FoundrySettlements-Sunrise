@@ -98,6 +98,7 @@ pub mod people;
 pub mod perish;
 pub mod permissions;
 pub mod poison;
+pub mod presence;
 pub mod prison;
 pub mod quality_stack;
 pub mod research_effects;

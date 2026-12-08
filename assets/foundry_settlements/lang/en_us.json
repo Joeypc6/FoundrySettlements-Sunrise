@@ -2533,5 +2533,8 @@
   "error.foundry_settlements.birth_needs_adults": "A birth needs at least two adult colonists.",
   "error.foundry_settlements.birth_no_bed": "A birth needs a free home bed.",
   "error.foundry_settlements.birth_no_couple": "No man-and-woman lover couple has a free home bed within 50 blocks.",
-  "error.foundry_settlements.birth_spawn_failed": "Could not spawn the child here."
+  "error.foundry_settlements.birth_spawn_failed": "Could not spawn the child here.",
+  "message.foundry_settlements.faction_site_destroyed": "%s (%s) has been destroyed.",
+  "message.foundry_settlements.faction_leader_killed": "%s, leader of %s, has been killed.",
+  "message.foundry_settlements.faction_leader_succeeded": "%s is now the new leader of %s."
 }

@@ -2533,5 +2533,8 @@
   "error.foundry_settlements.birth_needs_adults": "Für eine Geburt werden mindestens zwei erwachsene Siedler benötigt.",
   "error.foundry_settlements.birth_no_bed": "Für eine Geburt wird ein freies Bett benötigt.",
   "error.foundry_settlements.birth_no_couple": "Kein Liebespaar (Mann und Frau) hat ein freies Bett im Umkreis von 50 Blöcken.",
-  "error.foundry_settlements.birth_spawn_failed": "Das Kind konnte hier nicht erscheinen."
+  "error.foundry_settlements.birth_spawn_failed": "Das Kind konnte hier nicht erscheinen.",
+  "message.foundry_settlements.faction_site_destroyed": "%s (%s) wurde zerstört.",
+  "message.foundry_settlements.faction_leader_killed": "%s, Anführer von %s, wurde getötet.",
+  "message.foundry_settlements.faction_leader_succeeded": "%s ist jetzt der neue Anführer von %s."
 }

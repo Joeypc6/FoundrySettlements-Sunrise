@@ -418,6 +418,80 @@ impl RegionCache {
             }
         }
     }
+
+    // FACTIONS-EVO S3 (begin): site queries and mutations for faction presence and destruction.
+    pub fn inhabited_sites_near(
+        &mut self,
+        players: &[Pos],
+        reach: i32,
+        faction_clock: u64,
+        evo: f64,
+        roster: Option<&crate::core::diplomacy::Roster>,
+    ) -> Vec<(RegionCoord, Site)> {
+        let reach2 = i64::from(reach) * i64::from(reach);
+        let mut seen = BTreeSet::new();
+        let mut out = Vec::new();
+        for &p in players {
+            let p2 = [p[0], p[2]];
+            for coord in regions_within(p[0], p[2], reach) {
+                let Some(entry) = self.regions.get_mut(&coord) else { continue };
+                for site in &mut entry.state.sites {
+                    if site.state != SiteState::Inhabited {
+                        continue;
+                    }
+                    if dist2_2d(site.pos, p2) > reach2 {
+                        continue;
+                    }
+                    if !seen.insert((coord, site.key)) {
+                        continue;
+                    }
+                    let before_tick = site.last_tick;
+                    match roster {
+                        Some(r) => sites::advance_with_roster(site, faction_clock, evo, r),
+                        None => sites::advance(site, faction_clock, evo),
+                    }
+                    if site.last_tick != before_tick {
+                        entry.dirty = true;
+                    }
+                    out.push((coord, site.clone()));
+                }
+            }
+        }
+        out
+    }
+
+    pub fn with_site_mut<T>(&mut self, coord: RegionCoord, key: SiteKey, f: impl FnOnce(&mut Site) -> T) -> Option<T> {
+        let entry = self.regions.get_mut(&coord)?;
+        let site = entry.state.sites.iter_mut().find(|s| s.key == key)?;
+        let out = f(site);
+        entry.dirty = true;
+        Some(out)
+    }
+
+    pub fn with_inhabited_site_at_mut<T>(
+        &mut self,
+        pos: Pos,
+        only_colony: bool,
+        f: impl FnOnce(RegionCoord, &mut Site) -> T,
+    ) -> Option<T> {
+        let p2 = [pos[0], pos[2]];
+        let r2 = i64::from(SITE_RADIUS) * i64::from(SITE_RADIUS);
+        for coord in regions_within(pos[0], pos[2], SITE_RADIUS) {
+            let Some(entry) = self.regions.get_mut(&coord) else { continue };
+            if let Some(site) = entry
+                .state
+                .sites
+                .iter_mut()
+                .find(|s| s.state == SiteState::Inhabited && (!only_colony || s.is_colony()) && dist2_2d(s.pos, p2) <= r2)
+            {
+                let out = f(coord, site);
+                entry.dirty = true;
+                return Some(out);
+            }
+        }
+        None
+    }
+    // FACTIONS-EVO S3 (end)
 }
 
 static CACHE: Mutex<Option<RegionCache>> = Mutex::new(None);
@@ -538,6 +612,30 @@ pub fn reset(host: &dyn ServerHost) {
     }
     *CACHE.lock().unwrap_or_else(|e| e.into_inner()) = None;
 }
+
+// FACTIONS-EVO S3 (begin): region-cache helpers for `engine::faction_npcs`.
+pub fn inhabited_sites_near(
+    players: &[Pos],
+    reach: i32,
+    faction_clock: u64,
+    evo: f64,
+    roster: Option<&crate::core::diplomacy::Roster>,
+) -> Vec<(RegionCoord, Site)> {
+    with_cache(|cache| cache.inhabited_sites_near(players, reach, faction_clock, evo, roster))
+}
+
+pub fn with_site_mut<T>(coord: RegionCoord, key: SiteKey, f: impl FnOnce(&mut Site) -> T) -> Option<T> {
+    with_cache(|cache| cache.with_site_mut(coord, key, f))
+}
+
+pub fn with_inhabited_site_at_mut<T>(
+    pos: Pos,
+    only_colony: bool,
+    f: impl FnOnce(RegionCoord, &mut Site) -> T,
+) -> Option<T> {
+    with_cache(|cache| cache.with_inhabited_site_at_mut(pos, only_colony, f))
+}
+// FACTIONS-EVO S3 (end)
 
 #[cfg(test)]
 mod tests {

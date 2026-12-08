@@ -307,6 +307,8 @@ pub fn break_block(host: &mut dyn ServerHost, event: &mut BreakBlockEvent<'_>) -
             if let Some(level) = host.player(uuid).and_then(|p| p.level(&*host)) {
                 super::discovery::resolve_hall(&*host, level, event.pos);
             }
+            // FACTIONS-EVO S3: breaking an inhabited faction colony's town hall ruins it.
+            super::faction_npcs::hall_broken(uuid, event.pos);
         }
         hall_broken(host, uuid, event.pos);
     }
