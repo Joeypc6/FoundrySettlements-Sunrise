@@ -71,6 +71,8 @@ pub enum Row {
     /// A line with an item's icon: a name (and an optional second line), a value at the right and up to
     /// two buttons, which stand for the row's one click (the second may press it as a right click).
     Goods { icon: String, title: Txt, sub: Txt, value: Txt, tone: Tone, buttons: Vec<RowButton> },
+    /// A plain label that explains itself under the pointer (a trait); pressing it does nothing.
+    Hint { text: Txt, tip: Txt },
 }
 
 /// A button of a [`Row::Goods`].
@@ -99,7 +101,7 @@ impl Row {
     /// Whether pressing the row sends a button id.
     pub fn pressable(&self) -> bool {
         match self {
-            Row::Header(_) | Row::Text { .. } | Row::Pair { .. } | Row::Meter { .. } => false,
+            Row::Header(_) | Row::Text { .. } | Row::Pair { .. } | Row::Meter { .. } | Row::Hint { .. } => false,
             Row::Part { act, .. } | Row::Item { act, .. } | Row::Skill { act, .. } => *act,
             Row::Button { .. } => true,
             Row::Goods { buttons, .. } => buttons.iter().any(|b| b.enabled),
@@ -131,6 +133,10 @@ impl Row {
                 lead.iter().chain(tip.iter()).for_each(|t| t.keys(out));
             }
             Row::Skill { name, .. } => name.keys(out),
+            Row::Hint { text, tip } => {
+                text.keys(out);
+                tip.keys(out);
+            }
             Row::Goods { title, sub, value, buttons, .. } => {
                 title.keys(out);
                 sub.keys(out);
@@ -215,6 +221,11 @@ impl Row {
                     w.bool(b.marked);
                 }
             }
+            Row::Hint { text, tip } => {
+                w.u8(9);
+                text.write(w);
+                tip.write(w);
+            }
         }
     }
 
@@ -250,6 +261,7 @@ impl Row {
                 let buttons = (0..n).map(|_| Some(RowButton { label: Txt::read(r, 0)?, tip: read_opt(r)?, right: r.bool()?, enabled: r.bool()?, marked: r.bool()? })).collect::<Option<Vec<_>>>()?;
                 Row::Goods { icon, title, sub, value, tone, buttons }
             }
+            9 => Row::Hint { text: Txt::read(r, 0)?, tip: Txt::read(r, 0)? },
             _ => return None,
         })
     }

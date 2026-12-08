@@ -219,8 +219,7 @@ fn mood(b: &mut Rows, c: &Colonist) {
     if !c.traits.is_empty() || !c.perks.is_empty() {
         b.push(Row::Header(Txt::key("ui.foundry_settlements.body_traits")));
         for t in &c.traits {
-            b.push(Row::text(Txt::from(t.name_line()), Tone::Ink));
-            b.push(Row::text(Txt::from(t.desc_line()), Tone::Muted));
+            b.push(Row::Hint { text: Txt::from(t.name_line()), tip: Txt::from(t.desc_line()) });
         }
         for k in &c.perks {
             b.push(Row::text(Txt::from(people::perk_line(k)), Tone::Good));

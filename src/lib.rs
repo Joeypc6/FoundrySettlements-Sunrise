@@ -424,6 +424,7 @@ impl Hooks for Mod {
         engine::burns::client_tick(host);
         engine::jade::client_tick(host);
         engine::titles::client_tick(host);
+        engine::keys::client_tick(host);
     }
 
     /// Colony names from one server are never offered on the next.
