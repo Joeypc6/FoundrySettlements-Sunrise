@@ -10,7 +10,7 @@ fn near(a: f32, b: f32) -> bool {
 }
 
 fn blow(source: &str, weapon: Option<&str>, raw: f32) -> Hit {
-    Hit { raw, fin: raw, source: source.into(), weapon: weapon.map(str::to_owned), attacker: None }
+    Hit { raw, fin: raw, source: source.into(), weapon: weapon.map(str::to_owned), attacker: None, part: None }
 }
 
 #[test]

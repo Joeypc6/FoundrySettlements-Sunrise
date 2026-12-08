@@ -331,7 +331,7 @@ impl Hook {
             Hook::LevelSave => {
                 try_with_state(|_| ());
             }
-            Hook::LivingDamagePost => state::note_hurt((8001, 0, "minecraft:generic".into(), 3.0)),
+            Hook::LivingDamagePost => state::note_hurt(state::ColonistHurt::simple(8001, 0, "minecraft:generic".into(), 3.0)),
             // The protection hooks ask whether an operator bypasses the claim's ranks.
             Hook::EntityPlace | Hook::ContainerOpened => {
                 let _ = townhall::bypass_core(4, true);
@@ -773,7 +773,7 @@ fn every_host_op_under_the_held_state_fires_its_hooks_without_relocking() {
     }
     assert!(queued.iter().any(|d| matches!(d, Deferred::Raid(crate::core::raids::Note::Died { uuid: 9001, .. }))), "a raider's death waits for the tick");
     assert!(take_deferred_deaths().iter().any(|d| d.uuid == 8001));
-    assert!(take_deferred_hurts().iter().any(|h| h.0 == 8001));
+    assert!(take_deferred_hurts().iter().any(|h| h.victim == 8001));
     assert!(super::filth::take_deaths().iter().any(|d| d.0 == "minecraft:cow" && d.1 == POS), "a kill under the held state is queued");
     assert!(super::filth::take_explosions().iter().all(|cells| cells.len() == super::filth::CELLS_PER_EXPLOSION));
 }
@@ -1140,4 +1140,79 @@ fn food_and_crop_hooks_never_reenter_state() {
     });
     super::crops::reset();
     super::food::reset();
+}
+
+/// Hit-scan (#93): `attack_entity` and `projectile_impact` part staging and `living_damage_post` hurt
+/// forwarding never re-enter `STATE`.
+#[test]
+fn hitscan_melee_and_projectile_hooks_never_reenter_state() {
+    use crate::core::body::{Kind, Side};
+    use crate::core::hitboxes::HitPart;
+    let _q = queues();
+    let _ = take_deferred_hurts();
+    super::hitscan::reset();
+    with_state(|_| {
+        super::hitscan::record_part(9101, HitPart::new(Kind::Head, Side::Center));
+        let staged = super::hitscan::take_part(9101);
+        assert_eq!(staged, Some(HitPart::new(Kind::Head, Side::Center)));
+        state::note_hurt(state::ColonistHurt {
+            victim: 9101,
+            attacker: 42,
+            damage: "minecraft:player_attack".into(),
+            raw: 6.0,
+            fin: 5.0,
+            weapon: None,
+            part: staged.map(|p| (p.kind, p.side)),
+        });
+    });
+    let hurts = take_deferred_hurts();
+    assert!(hurts.iter().any(|h| h.victim == 9101 && h.part == Some((Kind::Head, Side::Center)) && h.raw == 6.0));
+    super::hitscan::reset();
+}
+
+/// FACTIONS-EVO S3: faction presence join, leave, damage, container-loot, and hall-break hooks
+/// never re-enter `STATE` even while `with_state` is held.
+#[test]
+fn faction_npc_hooks_never_reenter_state() {
+    use crate::core::presence::Note;
+    use crate::core::sites::SiteKey;
+    let _q = queues();
+    let _ = state::take_deferred();
+    super::faction_npcs::reset();
+    let key = SiteKey::Seed { set: 0, cx: 4, cz: -2 };
+    with_state(|_| {
+        super::faction_npcs::note(Note::Joined { entity: 501, region: [0, -1], site: key, activation: 3 });
+        super::faction_npcs::damage_post_by_id(501, 77, false, 6.0);
+        super::faction_npcs::left(501);
+        super::faction_npcs::container_opened(0xAA11, [64, 65, -32]);
+        super::faction_npcs::hall_broken(0xAA11, [68, 65, -30]);
+    });
+    let notes: Vec<Note> = state::take_deferred()
+        .into_iter()
+        .filter_map(|d| match d {
+            state::Deferred::FactionNpc(n) => Some(n),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        notes,
+        vec![
+            Note::Joined { entity: 501, region: [0, -1], site: key, activation: 3 },
+            Note::ContainerOpened { player: 0xAA11, pos: [64, 65, -32] },
+            Note::HallBroken { player: 0xAA11, pos: [68, 65, -30] },
+        ]
+    );
+    super::faction_npcs::reset();
+}
+
+/// KIDNAP K4: child scale updates (`set_attribute_base` for `minecraft:scale`) and spawning a child
+/// colonist via `births::pass` / `foundry birth` never re-enter `STATE` while `with_state` is held.
+#[test]
+fn child_scale_sync_never_reenters_state() {
+    let mut cache = std::collections::HashMap::new();
+    with_state(|_| {
+        assert!(super::children::apply_child_scale(&mut cache, 0xC41D_0001, true, Some(1.0), |_| true));
+        assert!(super::children::apply_child_scale(&mut cache, 0xC41D_0001, false, Some(0.5), |_| true));
+    });
+    assert_eq!(cache.get(&0xC41D_0001), Some(&false));
 }

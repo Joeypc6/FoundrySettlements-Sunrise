@@ -119,7 +119,7 @@ fn wake(camp: &mut Camp, i: usize, w: &mut dyn World) {
 
 /// Doctors stay on duty during raids unless `raid_doctors_shelter` is on.
 fn is_doctor(c: &super::camp::Colonist) -> bool {
-    c.hired == Some(Work::Doctor) || c.priorities.get(Work::Doctor) == Some(1)
+    c.child_until.is_none() && (c.hired == Some(Work::Doctor) || c.priorities.get(Work::Doctor) == Some(1))
 }
 
 /// Whether a patient is inside a shelter or hospital (where doctors take new patients during a raid).

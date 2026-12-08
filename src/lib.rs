@@ -177,10 +177,14 @@ impl Hooks for Mod {
         if event.kind == engine::COLONIST {
             engine::colonist_joined(host, event.subject);
             engine::prison_camp_world::joined(&*host, event.subject, event.kind);
+            // FACTIONS-EVO S3
+            engine::faction_npcs::joined(&*host, event.subject, event.kind);
         } else {
             engine::raiders::joined(host, event.subject, event.kind);
             engine::raid_world::joined(event.subject.id(), event.kind);
             engine::prison_camp_world::joined(&*host, event.subject, event.kind);
+            // FACTIONS-EVO S3
+            engine::faction_npcs::joined(&*host, event.subject, event.kind);
             engine::animals::joined(host, event.subject, event.kind);
             engine::infest::joined(host, event.subject, event.kind);
             engine::mobs::joined(host, event.subject, event.kind);
@@ -199,6 +203,8 @@ impl Hooks for Mod {
     fn entity_leave_level(&self, host: HostSide<'_>, event: &mut EntityLeaveLevelEvent<'_>) {
         if matches!(host, HostSide::Server(_)) {
             engine::raiders::forget(event.entity);
+            // FACTIONS-EVO S3
+            engine::faction_npcs::left(event.entity);
             engine::animals::left(event.entity);
             engine::mobs::left(event.entity);
         }
@@ -227,6 +233,8 @@ impl Hooks for Mod {
         // KIDNAP K7a: outpost guard and captive deaths (deferred; never locks state).
         engine::prison_camp_world::living_death(host, event);
         engine::rumour_world::living_death(host, event);
+        // FACTIONS-EVO S3: faction presence NPC deaths (deferred; never locks state).
+        engine::faction_npcs::living_death(host, event);
         // VILLAGES-V2: infected zombies and cured guests run before ordinary colonist/guest death.
         if engine::village_infect::living_death(host, event) {
             return Flow::Continue;
@@ -334,12 +342,34 @@ impl Hooks for Mod {
         // NEW-BLOOD1: combat blood splatter hits (queued without locking state).
         engine::filth::damage_post(event);
         if event.kind == engine::COLONIST && event.entity > 0 {
-            let hit = (event.entity as u32, event.source.causing, event.source.damage_type.to_owned(), event.container.new_damage());
+            let victim = event.entity as u32;
+            let part = engine::hitscan::take_part(victim).map(|p| (p.kind, p.side));
+            let weapon = level
+                .causing()
+                .and_then(|c| c.with_hand_item(Hand::Main, |v| v.project()).flatten())
+                .map(|s| s.item());
+            let hit = engine::state::ColonistHurt {
+                victim,
+                attacker: event.source.causing,
+                damage: event.source.damage_type.to_owned(),
+                raw: event.container.original(),
+                fin: event.container.new_damage(),
+                weapon,
+                part,
+            };
             engine::state::note_hurt(hit);
         }
         if event.entity > 0 && crate::core::raiders::unit_id(event.kind).is_some() {
             engine::raid_damage::damage_post(level, event);
         }
+        // FACTIONS-EVO S3: hits on faction presence NPCs (deferred; never locks state).
+        engine::faction_npcs::damage_post(event);
+    }
+
+    /// Hit-scan (#93): resolve which colonist body part a player's melee aim ray strikes.
+    fn attack_entity(&self, host: &mut dyn ServerHost, event: &mut AttackEntityEvent<'_>) -> Flow {
+        engine::hitscan::attack_entity(host, event);
+        Flow::Continue
     }
 
     /// A downed colonist lies in the swimming pose, whose box is low (both sides; touches no state).
@@ -498,6 +528,15 @@ impl Hooks for Mod {
         let flow = engine::townhall::container_opened(host, event);
         if matches!(flow, Flow::Continue) {
             engine::part_player::container_opened(host, event);
+            // FACTIONS-EVO S3: looting chests in an inhabited faction colony (deferred; never locks state).
+            if let Some(pos) = event.pos {
+                if event.player != engine::FAKE_UUID
+                    && crate::core::permissions::is_container_menu(event.kind)
+                    && !engine::townhall::on_claim(pos)
+                {
+                    engine::faction_npcs::container_opened(event.player, pos);
+                }
+            }
         }
         flow
     }
@@ -569,8 +608,9 @@ impl Hooks for Mod {
     }
     // FIRE-F4 (end)
 
-    // RAIDS-R4B: burning arrows from pharaohs and fire archers ignite flammable blocks in claims.
+    // RAIDS-R4B + Hit-scan (#93): burning arrows ignite blocks; arrows hitting colonists resolve struck body part.
     fn projectile_impact(&self, host: &mut dyn ServerHost, event: &mut ProjectileImpactEvent<'_>) -> Flow {
+        engine::hitscan::projectile_impact(host, event);
         engine::raid_fire::projectile_impact(host, event);
         Flow::Continue
     }
@@ -605,6 +645,7 @@ impl Hooks for Mod {
 
     fn server_stopped(&self, _host: &mut dyn ServerHost, _event: &mut ServerStoppedEvent) {
         engine::state::reset();
+        engine::hitscan::reset();
         engine::burns::reset();
         engine::world::reset_colonist_hits();
         engine::filth::reset();
@@ -620,6 +661,8 @@ impl Hooks for Mod {
         engine::markers::reset();
         // FACTIONS-EVO S2
         engine::discovery::reset(&*_host);
+        // FACTIONS-EVO S3
+        engine::faction_npcs::reset();
         engine::animals::reset();
         engine::infest::reset();
         engine::mobs::reset();

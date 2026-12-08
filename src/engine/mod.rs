@@ -10,6 +10,7 @@ pub mod animals;
 pub mod bench;
 pub mod buildings;
 pub mod burns;
+pub mod children;
 pub mod citizens;
 pub mod climate;
 pub mod commands;
@@ -21,6 +22,8 @@ pub mod evolution;
 pub mod regions;
 // FACTIONS-EVO S2
 pub mod discovery;
+// FACTIONS-EVO S3
+pub mod faction_npcs;
 // FILTH-FL1
 pub mod filth;
 pub mod fire;
@@ -31,6 +34,7 @@ pub mod gore_client;
 pub mod graves;
 pub mod guide_pages;
 pub mod hall;
+pub mod hitscan;
 pub mod huts;
 pub mod infest;
 pub mod jade;
@@ -309,18 +313,29 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
         }
         let now = time;
         state.hurts.extend(state::take_deferred_hurts());
-        for (victim, attacker, damage, amount) in std::mem::take(&mut state.hurts) {
-            let Some(uuid) = host.entity(victim).and_then(|e| e.uuid(host)) else { continue };
-            let (by, player) = match host.entity(attacker.max(0) as u32).filter(|_| attacker > 0) {
+        for hurt in std::mem::take(&mut state.hurts) {
+            let Some(uuid) = host.entity(hurt.victim).and_then(|e| e.uuid(host)) else { continue };
+            let (by, player, attacker_kind) = match host.entity(hurt.attacker.max(0) as u32).filter(|_| hurt.attacker > 0) {
                 Some(e) => {
                     let kind = kind_of(host, e);
                     let player = if kind == "minecraft:player" { e.uuid(host) } else { None };
-                    (kind, player)
+                    (kind.clone(), player, Some(kind))
                 }
-                None => (damage.clone(), None),
+                None => (hurt.damage.clone(), None, None),
             };
-            if crate::core::burns::BurnSource::from_damage_type(&damage).is_some() && amount > 0.0 {
-                world::note_colonist_hit(uuid, crate::core::Hit { raw: amount, fin: amount, source: damage, weapon: None, attacker: None });
+            let amount = hurt.fin.max(hurt.raw);
+            if hurt.fin > 0.0 || (hurt.part.is_some() && hurt.raw > 0.0) {
+                world::note_colonist_hit(
+                    uuid,
+                    crate::core::Hit {
+                        raw: hurt.raw.max(hurt.fin),
+                        fin: hurt.fin.max(0.0),
+                        source: hurt.damage,
+                        weapon: hurt.weapon.and_then(|k| k.id(&*host).map(str::to_owned)),
+                        attacker: attacker_kind,
+                        part: hurt.part,
+                    },
+                );
             }
             for camp in &mut state.camps {
                 if let Some(id) = camp.by_uuid(uuid) {
@@ -526,6 +541,8 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
     markers::sync(host, level, time);
     // FACTIONS-EVO S2
     discovery::tick(host, level, time);
+    // FACTIONS-EVO S3
+    faction_npcs::tick(host, level, time);
     raider_render::sync(host, level, time);
     preview::sync(host, level, time);
     // FILTH-FL3
@@ -567,6 +584,8 @@ fn run_deferred(host: &mut dyn ServerHost) {
             }
             Deferred::PrisonCamp(note) => prison_camp_world::apply(host, &note),
             Deferred::Rumour(note) => rumour_world::apply(host, &note),
+            // FACTIONS-EVO S3
+            Deferred::FactionNpc(note) => faction_npcs::apply(host, &note),
             Deferred::Animal(note) => animals::apply(host, &note),
             Deferred::Infest(note) => infest::apply(host, &note),
             Deferred::Mob(note) => mobs::apply(host, &note),

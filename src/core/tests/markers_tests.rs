@@ -20,7 +20,7 @@ fn captive_record(camp: &mut Camp, name: &str, faction: u8) -> KidnappedRecord {
 }
 
 fn reveal(pos: Pos, until: u32, named: bool) -> Reveal {
-    Reveal { pos, until, named, guards: 2, built: false, sleeper: false, spied: false }
+    Reveal { pos, until, named, guards: 2, built: false, sleeper: false, spied: false, read: false }
 }
 
 #[test]

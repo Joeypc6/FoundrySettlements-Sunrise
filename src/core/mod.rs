@@ -16,15 +16,17 @@ pub mod beauty;
 pub mod bed_feeding;
 pub mod bionics;
 pub mod body;
-mod body_armour;
+pub(crate) mod body_armour;
 pub mod body_debug;
 pub mod body_look;
 pub mod body_sheet;
+pub mod hitboxes;
 pub mod break_visual;
 pub mod building;
 pub mod burns;
 pub mod camp;
 // KIDNAP (begin)
+pub mod births;
 pub mod captive_quests;
 pub mod captive_thoughts;
 pub mod captivity;
@@ -97,6 +99,7 @@ pub mod people;
 pub mod perish;
 pub mod permissions;
 pub mod poison;
+pub mod presence;
 pub mod prison;
 pub mod quality_stack;
 pub mod research_effects;
@@ -566,6 +569,8 @@ pub struct Hit {
     pub weapon: Option<String>,
     /// The attacker's entity type id, if known (animal bites).
     pub attacker: Option<String>,
+    /// Exact body part resolved by hit-scan (melee aim ray or arrow impact); `None` falls back to coverage roll.
+    pub part: Option<(body::Kind, body::Side)>,
 }
 
 /// A living thing near the camp, as the camp sees it.
@@ -1486,6 +1491,10 @@ pub trait World {
     /// K7a: removes outpost tags from an escorted captive entity once it rejoins the colony roster.
     fn outpost_clear_tags(&mut self, uuid: u128) {
         let _ = uuid;
+    }
+    /// K4: sets a loaded colonist's entity scale (0.5 while a child, 1.0 as an adult).
+    fn set_child_scale(&mut self, c: ColonistId, child: bool) {
+        let _ = (c, child);
     }
     // KIDNAP (end)
 

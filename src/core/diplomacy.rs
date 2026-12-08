@@ -2,10 +2,14 @@
 //! each other. All of it follows from the world seed; each camp's goodwill with them is `factions.rs`.
 //! Pure: no engine type.
 
-use super::factions::{Faction, FactionBook, FactionKind, FactionType, Status};
+use super::factions::{DAY, Faction, FactionBook, FactionKind, FactionType, Status};
 use super::line::Line;
+use super::sites::SiteKey;
 use crate::line;
 use serde::{Deserialize, Serialize};
+
+/// Days after a faction leader's death before a successor is named (FACTIONS-EVO 3.1).
+pub const LEADER_SUCCESSION_DAYS: u64 = 3;
 
 /// A belief (FACTIONS-EVO 3.1) **[Foundry choice]**.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -178,6 +182,12 @@ pub struct Row {
     /// Which leader this is: 0 at first, one more after each succession.
     pub generation: u32,
     pub beliefs: Vec<Precept>,
+    /// FACTIONS-EVO S3: the faction's seat (first inhabited site discovered by a player).
+    #[serde(default)]
+    pub seat: Option<SiteKey>,
+    /// FACTIONS-EVO S3: game tick when the leader was killed; successor named after 3 days.
+    #[serde(default)]
+    pub leader_dead_at: Option<u64>,
 }
 
 /// The world's factions.
@@ -194,7 +204,7 @@ impl Roster {
             .into_iter()
             .map(|kind| {
                 let id = kind.slot();
-                Row { id, name: kind.names()[(roll(seed, id, 0) % 24) as usize].to_owned(), leader: leader_name(seed, kind, 0), generation: 0, beliefs: beliefs(seed, id) }
+                Row { id, name: kind.names()[(roll(seed, id, 0) % 24) as usize].to_owned(), leader: leader_name(seed, kind, 0), generation: 0, beliefs: beliefs(seed, id), seat: None, leader_dead_at: None }
             })
             .collect();
         Roster { seed, rows }
@@ -271,7 +281,56 @@ impl Roster {
         let row = self.rows.iter_mut().find(|r| r.id == id)?;
         row.generation = row.generation.wrapping_add(1);
         row.leader = leader_name(seed, kind, row.generation);
+        row.leader_dead_at = None;
         Some(&row.leader)
+    }
+
+    /// FACTIONS-EVO S3: assigns the faction's seat if it does not have one yet.
+    pub fn assign_seat(&mut self, id: u8, key: SiteKey) -> bool {
+        let Some(row) = self.rows.iter_mut().find(|r| r.id == id) else { return false };
+        if row.seat.is_some() {
+            return false;
+        }
+        row.seat = Some(key);
+        true
+    }
+
+    /// FACTIONS-EVO S3: clears the faction's seat if it matched `key` (e.g. when ruined or claimed).
+    pub fn clear_seat(&mut self, id: u8, key: SiteKey) -> bool {
+        let Some(row) = self.rows.iter_mut().find(|r| r.id == id) else { return false };
+        if row.seat != Some(key) {
+            return false;
+        }
+        row.seat = None;
+        true
+    }
+
+    /// FACTIONS-EVO S3: records that the faction's leader was killed at `now`.
+    pub fn leader_killed(&mut self, id: u8, now: u64) -> bool {
+        let Some(row) = self.rows.iter_mut().find(|r| r.id == id) else { return false };
+        if row.leader_dead_at.is_some() {
+            return false;
+        }
+        row.leader_dead_at = Some(now);
+        true
+    }
+
+    /// FACTIONS-EVO S3: names a successor for any faction whose leader died at least 3 days ago.
+    pub fn tick_succession(&mut self, now: u64) -> Vec<(u8, String)> {
+        let delay = LEADER_SUCCESSION_DAYS * DAY;
+        let due: Vec<u8> = self
+            .rows
+            .iter()
+            .filter(|r| r.leader_dead_at.is_some_and(|t| now >= t.saturating_add(delay)))
+            .map(|r| r.id)
+            .collect();
+        let mut out = Vec::new();
+        for id in due {
+            if let Some(new_name) = self.succeed(id) {
+                out.push((id, new_name.to_owned()));
+            }
+        }
+        out
     }
 
     /// What faction `a` and faction `b` are to each other.

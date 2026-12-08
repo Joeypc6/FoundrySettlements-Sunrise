@@ -95,6 +95,7 @@ fn demand_time_rolled_once() {
         built: false,
         sleeper: false,
         spied: false,
+        read: false,
     });
     let now = m.time;
     captivity::social_pass(&mut camp, &mut m, now);
