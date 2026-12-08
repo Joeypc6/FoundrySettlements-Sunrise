@@ -2866,8 +2866,9 @@ impl Camp {
             }
         }
         {
+            let base_hunger = super::food::hunger_per_tick(&self.rt.rules);
             let c = &mut self.colonists[i];
-            let hunger = HUNGER_PER_TICK * traits::hunger_mult(&c.traits);
+            let hunger = base_hunger * traits::hunger_mult(&c.traits);
             c.hunger = (c.hunger - hunger * dt).max(0.0);
             let rest = REST_PER_TICK * traits::rest_mult(&c.traits);
             c.rest = if c.asleep { (c.rest + rest * dt).min(FULL) } else { (c.rest - TIRE_PER_TICK * dt).max(0.0) };
@@ -3350,9 +3351,11 @@ impl Camp {
             Action::Eat { item } => {
                 let gained = w.eat(id, item)?;
                 let sat = super::research_effects::saturation_mult(self);
+                let gain = super::food::colonist_nutrition(item, self.rt.rules.food_rebalance)
+                    .map_or_else(|| gained as f32 * 5.0 * sat, |n| n * 5.0 * sat);
                 self.ate(i, item, now);
                 let c = &mut self.colonists[i];
-                c.hunger = (c.hunger + gained as f32 * 5.0 * sat).min(FULL);
+                c.hunger = (c.hunger + gain).min(FULL);
                 c.recreation.on_eat(item);
                 // Meals together make friends.
                 let here = w.colonist_pos(id);

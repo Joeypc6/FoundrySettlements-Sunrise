@@ -2504,5 +2504,8 @@
   "message.foundry_settlements.quest_rescue_scouts_row": "Auftrag: Späher suchen nach %s (noch %s Std.)",
   "message.foundry_settlements.quest_rescue_row": "Auftrag: Finde %s (noch %s Std.; /foundry quest accept %s)",
   "message.foundry_settlements.quest_stranger_named_row": "Auftrag: %s bei %s %s festgehalten (noch %s Std.)",
-  "message.foundry_settlements.quest_stranger_row": "Auftrag: Jemand wird bei %s %s festgehalten (noch %s Std.)"
+  "message.foundry_settlements.quest_stranger_row": "Auftrag: Jemand wird bei %s %s festgehalten (noch %s Std.)",
+  "thought.foundry_settlements.ate_raw_food": "Rohes Essen gegessen",
+  "tooltip.foundry_settlements.food_rebalance": "Nahrung: %s | Sättigung: %s",
+  "tooltip.foundry_settlements.food_raw_penalty": "Rohes Essen (Stimmungsabzug für Kolonisten)"
 }

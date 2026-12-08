@@ -1282,7 +1282,7 @@ fn hungry_colonist_eats_from_stockpile() {
     camp.colonists[0].hunger = 10.0;
     let ate = run(&mut camp, &mut m, 500, |_, m| m.eaten == 1);
     assert!(ate);
-    assert!(camp.colonists[0].hunger > 30.0);
+    assert!(camp.colonists[0].hunger > 20.0);
     assert_eq!(m.containers[&STOCK]["minecraft:bread"], 1);
 }
 
@@ -3619,6 +3619,8 @@ mod rumour_tests;
 mod turned_tests;
 // KIDNAP (end)
 mod revival_tests;
+mod food_rebalance_tests;
+mod crops_tests;
 
 #[test]
 fn by_name_matches_underscore_for_spaced_captive_name() {

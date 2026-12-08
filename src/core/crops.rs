@@ -1,0 +1,241 @@
+//! FOOD2: retuned vanilla crop table (`wheat`, `potatoes`, `carrots`, `beetroots`) with distinct
+//! growth time, yield, fertility, light and temperature profiles. Pure data and math; `engine/crops.rs`
+//! hooks `crop_grow_pre` and `block_drops`.
+
+/// Expected vanilla random ticks per block per Minecraft day (24 000 ticks * 3 / 4096).
+pub const RANDOM_TICKS_PER_DAY: f32 = 24_000.0 * 3.0 / 4096.0;
+
+/// Soil fertility level for hydrated farmland.
+pub const FERTILITY_HYDRATED: f32 = 1.0;
+/// Soil fertility level for dry farmland.
+pub const FERTILITY_DRY: f32 = 0.5;
+/// Soil fertility level for enriched/composted farmland.
+pub const FERTILITY_ENRICHED: f32 = 1.3;
+
+/// Growth, yield and environmental requirements for a crop block.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CropDef {
+    /// Crop block id (e.g. `"minecraft:wheat"`).
+    pub id: &'static str,
+    /// Seed item id (e.g. `"minecraft:wheat_seeds"`).
+    pub seed: &'static str,
+    /// Harvested produce item id (e.g. `"minecraft:wheat"`).
+    pub produce: &'static str,
+    /// Target days to grow from age 0 to `max_age` at optimal temp, sufficient light, fertility 1.0.
+    pub growth_days: f32,
+    /// Maximum `age` property value of the crop block (7 for wheat/potatoes/carrots, 3 for beetroots).
+    pub max_age: u8,
+    /// Retuned produce drop count range (inclusive) at 100% `crop_yield_percent`.
+    pub yield_min: u32,
+    pub yield_max: u32,
+    /// Seed drop count range on mature harvest when seed != produce (0..=0 when produce IS seed).
+    pub seed_min: u32,
+    pub seed_max: u32,
+    /// How strongly soil fertility alters growth speed (0.0 = insensitive, 1.0 = full scaling).
+    pub fertility_sensitivity: f32,
+    /// Minimum light level required to grow (0..=15).
+    pub min_light: u8,
+    /// Minimum temperature (C): growth stops at or below this.
+    pub min_temp_c: f32,
+    /// Lower bound of optimal temperature band (C).
+    pub optimal_min_c: f32,
+    /// Upper bound of optimal temperature band (C).
+    pub optimal_max_c: f32,
+    /// Maximum temperature (C): growth stops at or above this.
+    pub max_temp_c: f32,
+    /// Whether the produce can be eaten raw without a raw-food mood penalty.
+    pub raw_safe: bool,
+}
+
+/// Retuned existing vanilla crops.
+pub const CROP_DEFS: &[CropDef] = &[
+    // Wheat: moderate-long growth (~5.5 days), modest grain yield, very long shelf life, moderate fertility sensitivity.
+    CropDef {
+        id: "minecraft:wheat",
+        seed: "minecraft:wheat_seeds",
+        produce: "minecraft:wheat",
+        growth_days: 5.5,
+        max_age: 7,
+        yield_min: 1,
+        yield_max: 2,
+        seed_min: 1,
+        seed_max: 2,
+        fertility_sensitivity: 0.5,
+        min_light: 9,
+        min_temp_c: 2.0,
+        optimal_min_c: 12.0,
+        optimal_max_c: 28.0,
+        max_temp_c: 40.0,
+        raw_safe: false,
+    },
+    // Potato: hardy, low fertility sensitivity, cool-tolerant, ~5 days, nerfed yield (1-2 vs vanilla 1-5).
+    CropDef {
+        id: "minecraft:potatoes",
+        seed: "minecraft:potato",
+        produce: "minecraft:potato",
+        growth_days: 5.0,
+        max_age: 7,
+        yield_min: 1,
+        yield_max: 2,
+        seed_min: 0,
+        seed_max: 0,
+        fertility_sensitivity: 0.25,
+        min_light: 8,
+        min_temp_c: -2.0,
+        optimal_min_c: 8.0,
+        optimal_max_c: 24.0,
+        max_temp_c: 36.0,
+        raw_safe: false,
+    },
+    // Carrot: fast-medium growth (~4 days), moderate yield (1-2), moderate fertility sensitivity.
+    CropDef {
+        id: "minecraft:carrots",
+        seed: "minecraft:carrot",
+        produce: "minecraft:carrot",
+        growth_days: 4.0,
+        max_age: 7,
+        yield_min: 1,
+        yield_max: 2,
+        seed_min: 0,
+        seed_max: 0,
+        fertility_sensitivity: 0.5,
+        min_light: 9,
+        min_temp_c: 0.0,
+        optimal_min_c: 10.0,
+        optimal_max_c: 26.0,
+        max_temp_c: 38.0,
+        raw_safe: false,
+    },
+    // Beetroot: cold-hardy root crop, low fertility sensitivity, reliable in harsh biomes.
+    CropDef {
+        id: "minecraft:beetroots",
+        seed: "minecraft:beetroot_seeds",
+        produce: "minecraft:beetroot",
+        growth_days: 4.5,
+        max_age: 3,
+        yield_min: 1,
+        yield_max: 1,
+        seed_min: 1,
+        seed_max: 2,
+        fertility_sensitivity: 0.2,
+        min_light: 7,
+        min_temp_c: -5.0,
+        optimal_min_c: 5.0,
+        optimal_max_c: 22.0,
+        max_temp_c: 34.0,
+        raw_safe: false,
+    },
+];
+
+/// Look up a crop definition by block id (e.g. `"minecraft:wheat"`).
+pub fn def(block_id: &str) -> Option<&'static CropDef> {
+    CROP_DEFS.iter().find(|c| c.id == block_id)
+}
+
+/// Look up a crop definition by seed item id (e.g. `"minecraft:wheat_seeds"`).
+pub fn by_seed(seed_id: &str) -> Option<&'static CropDef> {
+    CROP_DEFS.iter().find(|c| c.seed == seed_id)
+}
+
+/// Temperature multiplier in `0.0..=1.0`:
+/// - `0.0` at or below `min_temp_c` or at or above `max_temp_c`;
+/// - `1.0` inside `optimal_min_c..=optimal_max_c`;
+/// - linear ramp between min..optimal_min and optimal_max..max.
+pub fn temp_factor(def: &CropDef, temp_c: f32) -> f32 {
+    if temp_c <= def.min_temp_c || temp_c >= def.max_temp_c {
+        0.0
+    } else if temp_c < def.optimal_min_c {
+        let span = (def.optimal_min_c - def.min_temp_c).max(0.01);
+        ((temp_c - def.min_temp_c) / span).clamp(0.0, 1.0)
+    } else if temp_c > def.optimal_max_c {
+        let span = (def.max_temp_c - def.optimal_max_c).max(0.01);
+        ((def.max_temp_c - temp_c) / span).clamp(0.0, 1.0)
+    } else {
+        1.0
+    }
+}
+
+/// Light multiplier: `0.0` below `min_light`, `1.0` at or above.
+pub fn light_factor(def: &CropDef, light: u8) -> f32 {
+    if light < def.min_light { 0.0 } else { 1.0 }
+}
+
+/// Fertility multiplier scaled by `fertility_sensitivity`:
+/// `1.0 + (soil_fertility - 1.0) * sensitivity`, floored at `0.1`.
+pub fn fertility_factor(def: &CropDef, soil_fertility: f32) -> f32 {
+    (1.0 + (soil_fertility - 1.0) * def.fertility_sensitivity).max(0.1)
+}
+
+/// Combined growth-rate multiplier (0.0 when blocked by temp or light).
+pub fn growth_rate(def: &CropDef, temp_c: f32, light: u8, soil_fertility: f32, growth_percent: i32) -> f32 {
+    let tf = temp_factor(def, temp_c);
+    let lf = light_factor(def, light);
+    if tf <= 0.0 || lf <= 0.0 {
+        return 0.0;
+    }
+    let ff = fertility_factor(def, soil_fertility);
+    let pct = growth_percent.clamp(25, 300) as f32 / 100.0;
+    tf * lf * ff * pct
+}
+
+/// Per-random-tick probability of advancing one growth stage (`0.0..=1.0`).
+pub fn growth_chance(def: &CropDef, temp_c: f32, light: u8, soil_fertility: f32, growth_percent: i32) -> f32 {
+    let rate = growth_rate(def, temp_c, light, soil_fertility, growth_percent);
+    if rate <= 0.0 || def.growth_days <= 0.0 {
+        return 0.0;
+    }
+    let base_per_tick = f32::from(def.max_age) / (def.growth_days * RANDOM_TICKS_PER_DAY);
+    (base_per_tick * rate).clamp(0.0, 1.0)
+}
+
+/// Whether a crop random tick with uniform `roll` in `[0.0, 1.0)` advances a stage.
+pub fn allow_growth_step(def: &CropDef, temp_c: f32, light: u8, soil_fertility: f32, growth_percent: i32, roll: f32) -> bool {
+    let p = growth_chance(def, temp_c, light, soil_fertility, growth_percent);
+    p > 0.0 && roll < p
+}
+
+/// Retuned produce yield for a mature crop harvest, scaled by `crop_yield_percent` (25..=300).
+pub fn roll_yield(def: &CropDef, yield_percent: i32, roll: f32) -> u32 {
+    let span = def.yield_max.saturating_sub(def.yield_min);
+    let base = if span == 0 {
+        def.yield_min
+    } else {
+        let idx = ((roll.clamp(0.0, 0.9999) * (span + 1) as f32).floor() as u32).min(span);
+        def.yield_min + idx
+    };
+    let scaled = (base as f32 * yield_percent.clamp(25, 300) as f32 / 100.0).round() as u32;
+    scaled.max(1)
+}
+
+/// Retuned seed drop count for a mature crop harvest whose seed differs from its produce.
+/// Returns `0` for crops where `seed == produce` (e.g. potato, carrot).
+pub fn roll_seeds(def: &CropDef, roll: f32) -> u32 {
+    if def.seed_max == 0 {
+        return 0;
+    }
+    let span = def.seed_max.saturating_sub(def.seed_min);
+    if span == 0 {
+        return def.seed_min;
+    }
+    let idx = ((roll.clamp(0.0, 0.9999) * (span + 1) as f32).floor() as u32).min(span);
+    def.seed_min + idx
+}
+
+/// Soil fertility from farmland moisture (`moisture > 0` => hydrated, `0` => dry).
+pub fn farmland_fertility(moisture: u8) -> f32 {
+    if moisture > 0 { FERTILITY_HYDRATED } else { FERTILITY_DRY }
+}
+
+/// Deterministic roll in `[0.0, 1.0)` from block position and game time (or salt).
+pub fn roll_at(pos: [i32; 3], salt: u64) -> f32 {
+    let mut z = (pos[0] as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15)
+        ^ (pos[1] as u64).wrapping_mul(0xBF58_476D_1CE4_E5B9)
+        ^ (pos[2] as u64).wrapping_mul(0x94D0_49BB_1331_11EB)
+        ^ salt.wrapping_mul(0x517C_C1B7_2722_0A95);
+    z ^= z >> 30;
+    z = z.wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    z ^= z >> 27;
+    z = z.wrapping_mul(0x94D0_49BB_1331_11EB);
+    z ^= z >> 31;
+    ((z >> 40) as f32) / ((1u32 << 24) as f32)
+}

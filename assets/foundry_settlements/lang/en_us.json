@@ -2504,5 +2504,8 @@
   "message.foundry_settlements.quest_rescue_scouts_row": "Quest: Scouts searching for %s (%s h left)",
   "message.foundry_settlements.quest_rescue_row": "Quest: Find %s (%s h left; /foundry quest accept %s)",
   "message.foundry_settlements.quest_stranger_named_row": "Quest: %s held at %s %s (%s h left)",
-  "message.foundry_settlements.quest_stranger_row": "Quest: Someone is being held at %s %s (%s h left)"
+  "message.foundry_settlements.quest_stranger_row": "Quest: Someone is being held at %s %s (%s h left)",
+  "thought.foundry_settlements.ate_raw_food": "Ate raw food",
+  "tooltip.foundry_settlements.food_rebalance": "Food: %s | Saturation: %s",
+  "tooltip.foundry_settlements.food_raw_penalty": "Raw food (mood penalty for colonists)"
 }
