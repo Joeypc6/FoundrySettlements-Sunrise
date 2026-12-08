@@ -557,6 +557,7 @@
   Skill { name: Key { key: "work.foundry_settlements.art", args: [] }, level: 1, prio: 3, xp: 0, act: true } => Priority { id: ColonistId(1), work: Art }
   Skill { name: Key { key: "work.foundry_settlements.warden", args: [] }, level: 1, prio: 0, xp: 0, act: true } => Priority { id: ColonistId(1), work: Warden }
   Skill { name: Key { key: "work.foundry_settlements.fish", args: [] }, level: 1, prio: 3, xp: 0, act: true } => Priority { id: ColonistId(1), work: Fish }
+  Skill { name: Key { key: "work.foundry_settlements.electrician", args: [] }, level: 1, prio: 3, xp: 0, act: true } => Priority { id: ColonistId(1), work: Electrician }
 == ColonistTab(ColonistId(1), 5)
   sprite tab_left_side1 [0.0, 10.0, 32.0, 26.0]
   sprite main [5.0, 13.0, 20.0, 20.0]
