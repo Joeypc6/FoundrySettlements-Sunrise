@@ -1,0 +1,33 @@
+{
+  "template": "minecraft:stone",
+  "properties": {
+    "hardness": 0.6,
+    "explosion_resistance": 1.0,
+    "sounds": "minecraft:copper_block",
+    "occludes": false
+  },
+  "shapes": {
+    "default": [
+      [
+        0.25,
+        0.25,
+        0.25,
+        0.75,
+        0.75,
+        0.75
+      ]
+    ]
+  },
+  "collision_shapes": {
+    "default": [
+      [
+        0.25,
+        0.25,
+        0.25,
+        0.75,
+        0.75,
+        0.75
+      ]
+    ]
+  }
+}

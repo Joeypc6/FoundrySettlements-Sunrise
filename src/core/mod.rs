@@ -99,6 +99,9 @@ pub mod people;
 pub mod perish;
 pub mod permissions;
 pub mod poison;
+pub mod power;
+#[cfg(test)]
+mod power_tests;
 pub mod presence;
 pub mod prison;
 pub mod quality_stack;

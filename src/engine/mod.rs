@@ -59,6 +59,7 @@ pub mod lang;
 pub mod part_block;
 pub mod part_item;
 pub mod part_player;
+pub mod power;
 pub mod preview;
 pub mod prone;
 pub mod resync;
@@ -287,6 +288,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
             animals::level_tick(host, level, state, time);
             infest::level_tick(host, level, state, time);
             mobs::level_tick(host, level, state, time);
+            power::level_tick(host, level, state, time);
         }
         // Deaths the hooks saw while a command or a tick held the state (includes strays with no camp).
         for death in state::take_deferred_deaths() {

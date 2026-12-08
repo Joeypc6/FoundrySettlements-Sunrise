@@ -216,9 +216,14 @@ enum Hook {
     MobChangeBlock,
     MobEnderTeleport,
     CarryPickup,
+    // PWR1
+    PowerChunkLoad,
+    PowerChunkUnload,
+    PowerBlockChanged,
+    PowerRightClick,
 }
 
-const ALL_HOOKS: [Hook; 90] = [
+const ALL_HOOKS: [Hook; 94] = [
     Hook::FurnaceSmelt,
     Hook::LevelSave,
     Hook::BlockChanged,
@@ -309,6 +314,10 @@ const ALL_HOOKS: [Hook; 90] = [
     Hook::MobChangeBlock,
     Hook::MobEnderTeleport,
     Hook::CarryPickup,
+    Hook::PowerChunkLoad,
+    Hook::PowerChunkUnload,
+    Hook::PowerBlockChanged,
+    Hook::PowerRightClick,
 ];
 
 const RAIDER: &str = "foundry_settlements:barbarian";
@@ -519,6 +528,15 @@ impl Hook {
             }
             // Held, the pickup is refused without a message; free, an unknown colonist is refused with one.
             Hook::CarryPickup => assert_eq!(matches!(super::carryon::ask(PLAYER, 8002, false), super::carryon::Pickup::Refuse(None)), held()),
+            // PWR1: chunk load/unload & block_changed only push to power's own queue; multimeter uses try_with_state.
+            Hook::PowerChunkLoad => super::power::chunk_load(super::DIMENSION, [0, 0]),
+            Hook::PowerChunkUnload => super::power::chunk_unload(super::DIMENSION, [0, 0]),
+            Hook::PowerBlockChanged => {
+                super::power::chunk_load(super::DIMENSION, crate::core::power::chunk_of(POS));
+            }
+            Hook::PowerRightClick => {
+                assert!(super::power::try_meter_action(POS, false, None).is_none() || !held());
+            }
         }
     }
 }
@@ -580,9 +598,11 @@ enum Op {
     MobBlockChange,
     EnderTeleport,
     PlayerCarry,
+    ChunkLoad,
+    ChunkUnload,
 }
 
-const ALL_OPS: [Op; 52] = [
+const ALL_OPS: [Op; 54] = [
     Op::GameSmelt,
     Op::WorldSave,
     Op::HurtNonLethal,
@@ -635,6 +655,8 @@ const ALL_OPS: [Op; 52] = [
     Op::MobBlockChange,
     Op::EnderTeleport,
     Op::PlayerCarry,
+    Op::ChunkLoad,
+    Op::ChunkUnload,
 ];
 
 /// The hooks of this mod the game fires inside `op` (see the table at the top; SDK names in the comments).
@@ -689,13 +711,13 @@ fn hooks_of(op: Op) -> &'static [Hook] {
         Op::Convert => &[Hook::AnimalConversion, Hook::MobConversion, Hook::RaiderConversion, Hook::ColonistConversion],
         // "No heal or damage hook runs"; a mob at 0 health dies on a later tick.
         Op::SetHealth => &[],
-        Op::SetBlock => &[Hook::BlockChanged],
+        Op::SetBlock => &[Hook::BlockChanged, Hook::PowerBlockChanged],
         // `right_click_block`, then the `use_item_on_block` phase, then `entity_place` and `set_placed_by`.
         Op::PlayerPlace | Op::CrewPlace => &[Hook::RightClickBlock, Hook::FireplaceUseItemOn, Hook::BlockChanged, Hook::EntityPlace, Hook::InfestEntityPlace, Hook::MobEntityPlace, Hook::HutSetPlacedBy, Hook::HallSetPlacedBy],
         // `player_break_block` (a player's, the crew's fake player's, a carrier's).
         Op::PlayerBreak | Op::CrewBreak | Op::CarrierBreak => &[Hook::BreakBlock, Hook::InfestBreakBlock, Hook::BlockChanged, Hook::BlockDrops, Hook::InfestBlockDrops],
         // The crew's click: `right_click_block`, `use_item_on_block`, `block_use_without_item`.
-        Op::CrewUse => &[Hook::RightClickBlock, Hook::FireplaceUseItemOn, Hook::HutUseWithoutItem, Hook::HallUseWithoutItem, Hook::FireplaceUseWithoutItem, Hook::BenchUseWithoutItem],
+        Op::CrewUse => &[Hook::RightClickBlock, Hook::PowerRightClick, Hook::FireplaceUseItemOn, Hook::HutUseWithoutItem, Hook::HallUseWithoutItem, Hook::FireplaceUseWithoutItem, Hook::BenchUseWithoutItem],
         // Guest-only: never the host player, never a menu this mod opens.
         Op::GuestOpenMenu => &[Hook::ContainerOpened],
         Op::GuestCloseMenu => &[Hook::PlayerContainerClose],
@@ -721,6 +743,8 @@ fn hooks_of(op: Op) -> &'static [Hook] {
         Op::MobBlockChange => &[Hook::MobChangeBlockPre, Hook::MobChangeBlock],
         Op::EnderTeleport => &[Hook::MobEnderTeleport],
         Op::PlayerCarry => &[Hook::CarryPickup],
+        Op::ChunkLoad => &[Hook::PowerChunkLoad],
+        Op::ChunkUnload => &[Hook::PowerChunkUnload],
         Op::OpenModMenu => &[],
         Op::GameSmelt => &[Hook::FurnaceSmelt],
         Op::WorldSave => &[Hook::LevelSave],
@@ -1206,4 +1230,27 @@ fn child_scale_sync_never_reenters_state() {
         assert!(super::children::apply_child_scale(&mut cache, 0xC41D_0001, false, Some(0.5), |_| true));
     });
     assert_eq!(cache.get(&0xC41D_0001), Some(&false));
+}
+
+/// PWR1: chunk_load, chunk_unload, and multimeter right-click never re-enter `STATE`.
+#[test]
+fn power_hooks_never_reenter_state() {
+    use crate::core::power::{CableMaterial, CableSpec, CableThickness, PowerNode};
+    let _q = queues();
+    super::power::reset();
+    let tin = PowerNode::cable(CableSpec::new(CableMaterial::Tin, CableThickness::X1, true));
+    with_state(|_| {
+        super::power::chunk_load(super::DIMENSION, [2, -3]);
+        super::power::chunk_unload(super::DIMENSION, [2, -3]);
+        // Multimeter fails closed while state is held.
+        assert!(super::power::try_meter_action(POS, false, Some(tin.clone())).is_none());
+    });
+    let notes = super::power::take_notes();
+    assert_eq!(
+        notes,
+        vec![super::power::PowerNote::ChunkLoad([2, -3]), super::power::PowerNote::ChunkUnload([2, -3])]
+    );
+    // When state is free, multimeter reads cleanly.
+    assert!(super::power::try_meter_action(POS, false, Some(tin)).is_some());
+    super::power::reset();
 }
