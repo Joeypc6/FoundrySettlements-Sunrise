@@ -3,7 +3,7 @@
 #![cfg_attr(not(feature = "carryon"), allow(dead_code))]
 
 use super::state::State;
-use crate::core::carried::{self, MayCarry, SetDown, animal, animal_allowed, may_carry, may_carry_corpse};
+use crate::core::carried::{self, MayCarry, SetDown, animal_allowed, may_carry, may_carry_corpse};
 use crate::core::part_spoil::HeldPart;
 use crate::core::{Line, Pos, Vec3};
 use mod_api::ItemStack;
@@ -57,8 +57,21 @@ pub(crate) fn corpse_released(state: &mut State, player: u128, to: SetDown, at: 
 }
 
 /// An animal is only ever allowed here: otherwise Carry On's own animal rules decide.
-fn allows_animal(uuid: u128) -> bool {
-    super::state::try_with_state(|s| animal_allowed(&s.rules.carry, animal(&s.camps, uuid))).unwrap_or(false)
+fn allows_animal_flags(a: carried::Animal) -> bool {
+    super::state::try_with_state(|s| animal_allowed(&s.rules.carry, a)).unwrap_or(false)
+}
+
+/// True while an entity is in its death animation or already dead (refused by Carry On pickup).
+pub(crate) fn is_dying_state(alive: Option<bool>, health: Option<f32>, death_time: i32) -> bool {
+    alive == Some(false) || health.is_some_and(|h| h <= 0.0) || death_time > 0
+}
+
+#[cfg(feature = "carryon")]
+fn is_dying(host: &mut dyn ServerHost, entity: EntityRef) -> bool {
+    let alive = entity.is_alive(&*host);
+    let health = host.living(entity).and_then(|l| l.health(&*host));
+    let death_time = entity.nbt(host).map(|n| super::animals::corpse::death_time_of(&n)).unwrap_or(0);
+    is_dying_state(alive, health, death_time)
 }
 
 pub(crate) fn picked_up(state: &mut State, uuid: u128) {
@@ -108,8 +121,15 @@ fn may_say(player: u128, now: u64) -> bool {
 
 #[cfg(feature = "carryon")]
 fn pickup(_: &crate::Mod, host: &mut dyn ServerHost, event: &mut carryon::api::EntityPickupEvent) -> Flow {
+    if is_dying(host, event.entity) {
+        return Flow::Cancel;
+    }
     if event.kind != super::COLONIST {
-        event.allow |= event.entity.uuid(host).is_some_and(allows_animal);
+        let flags = super::animals::table::get(event.entity.id());
+        let corpse = flags.corpse || event.entity.tags(&*host).is_some_and(|t| t.contains(crate::core::animals::TAG_CORPSE));
+        let downed = flags.downed || event.entity.tags(&*host).is_some_and(|t| t.contains(crate::core::animals::TAG_DOWNED));
+        let a = carried::Animal { downed, corpse, tamed: flags.tamed };
+        event.allow |= allows_animal_flags(a);
         return Flow::Continue;
     }
     let bypass = super::townhall::op_bypass(&*host, event.player);
@@ -187,6 +207,13 @@ fn set_down_of(release: carryon::api::Release, dimension: &str) -> SetDown {
 #[cfg(feature = "carryon")]
 fn capture(_: &crate::Mod, host: &mut dyn ServerHost, event: &mut carryon::api::EntityCaptureEvent) {
     if event.kind != super::COLONIST {
+        let flags = super::animals::table::get(event.entity.id());
+        let lying = flags.corpse
+            || flags.downed
+            || event.entity.tags(&*host).is_some_and(|t| t.contains(crate::core::animals::TAG_CORPSE) || t.contains(crate::core::animals::TAG_DOWNED));
+        if lying {
+            super::animals::corpse::clear_death_spin(host, event.entity);
+        }
         return;
     }
     // Before the data is saved, or it keeps the sleeping position and the bed stays occupied.
@@ -199,8 +226,19 @@ fn capture(_: &crate::Mod, host: &mut dyn ServerHost, event: &mut carryon::api::
 }
 
 #[cfg(feature = "carryon")]
-fn release(_: &crate::Mod, _: &mut dyn ServerHost, event: &mut carryon::api::EntityReleasedEvent) {
-    let Some(uuid) = event.uuid.filter(|_| event.kind == super::COLONIST) else { return };
+fn release(_: &crate::Mod, host: &mut dyn ServerHost, event: &mut carryon::api::EntityReleasedEvent) {
+    if event.kind != super::COLONIST {
+        let Some(entity) = event.entity else { return };
+        let flags = super::animals::table::get(entity.id());
+        let corpse = flags.corpse || entity.tags(&*host).is_some_and(|t| t.contains(crate::core::animals::TAG_CORPSE));
+        let downed = flags.downed || entity.tags(&*host).is_some_and(|t| t.contains(crate::core::animals::TAG_DOWNED));
+        if corpse || downed {
+            let yaw = host.player(event.player).and_then(|p| p.entity().rotation(&*host)).map(|[y, _]| y);
+            super::animals::corpse::settle_placed_corpse(host, entity, &event.kind, event.pos, yaw, corpse);
+        }
+        return;
+    }
+    let Some(uuid) = event.uuid else { return };
     // Protection is by entity id and this entity is new: cover a colonist until the tick.
     let colonist = super::state::try_with_state(|s| s.camps.iter().any(|c| c.by_uuid(uuid).is_some())).unwrap_or(true);
     if let Some(e) = event.entity.filter(|_| colonist) {
