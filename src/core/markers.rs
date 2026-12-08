@@ -84,6 +84,18 @@ pub fn markers(camp: &Camp) -> Vec<MapMarker> {
         });
     }
 
+    for em in &camp.trade.events.markers {
+        let hours_left = (em.expires_at.saturating_sub(camp.trade.events.last_tick) / captivity::HOUR_TICKS) as u32;
+        out.push(MapMarker {
+            id: em.id.clone(),
+            pos: em.pos,
+            dimension: em.dimension.clone(),
+            label: Line::lit(em.label_fallback.clone()),
+            colour: em.colour,
+            hours_left,
+        });
+    }
+
     out.sort_by(|a, b| a.id.cmp(&b.id));
     out
 }

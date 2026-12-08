@@ -147,6 +147,7 @@ pub fn view(camp: &Camp, record_id: u32, viewer: u128, scroll: u16) -> Option<(V
         scroll,
         manage: camp.can(viewer, Action::ManageHuts),
         edit_perms: camp.can(viewer, Action::EditPermissions),
+        hidden_tabs: 0,
         body: Body::Letter(paper),
     };
     let t = targets(Screen::Letter(record_id), b.clicks);

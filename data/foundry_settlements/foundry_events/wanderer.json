@@ -1,0 +1,15 @@
+{
+  "category": "good",
+  "weight": 1.0,
+  "cooldown_days": 3,
+  "requires": {
+    "room": true,
+    "no_active_guest": "wanderer"
+  },
+  "effects": [
+    {
+      "type": "guest",
+      "kind": "wanderer"
+    }
+  ]
+}

@@ -2295,6 +2295,61 @@ impl World for SunriseWorld<'_, '_> {
         made
     }
 
+    fn spawn_event_mobs(&mut self, entity: &str, at: Pos, count: u32, disposition: crate::core::event_registry::MobDisposition) -> u32 {
+        use crate::core::event_registry::MobDisposition;
+        let level = self.level;
+        let host = &mut **self.host.get_mut();
+        let mut made = 0;
+        for k in 0..count {
+            let spot = [f64::from(at[0]) + 0.5 + f64::from(k % 3), f64::from(at[1]), f64::from(at[2]) + 0.5 + f64::from(k / 3)];
+            if let Some(mob) = level.spawn_mob(host, entity, spot, SpawnReason::Event) {
+                match disposition {
+                    MobDisposition::Hostile => {}
+                    MobDisposition::Frenzied => {
+                        super::animals::table::set_mob_tag(host, mob, crate::core::mobs::traits::MobTag::Mad, true);
+                    }
+                    MobDisposition::Tame => {
+                        let _ = mob.add_tag(host, crate::core::animals::TAG_TAMED);
+                    }
+                }
+                made += 1;
+            }
+        }
+        made
+    }
+
+    fn spawn_event_items(&mut self, at: Pos, loot_table: Option<&str>, item: Option<&str>, count: u32, crates: bool) -> u32 {
+        let x = f64::from(at[0]) + 0.5;
+        let y = f64::from(at[1]) + if crates { 16.0 } else { 1.2 };
+        let z = f64::from(at[2]) + 0.5;
+        let mut dropped = 0u32;
+        if let Some(table) = loot_table {
+            let level = self.level;
+            let host = &mut **self.host.get_mut();
+            if let Ok(Some(stacks)) = level.roll_loot(host, table, [x, y, z], None, None, 0.0) {
+                for stack in stacks {
+                    if level.spawn_item(host, x, y, z, stack, 10).is_ok() {
+                        dropped += 1;
+                    }
+                }
+            }
+        }
+        if let Some(item_id) = item {
+            let mut left = count.max(1);
+            while left > 0 {
+                let k = left.min(64);
+                let Some(stack) = self.trade_stack(item_id, k) else { break };
+                let level = self.level;
+                let host = &mut **self.host.get_mut();
+                if level.spawn_item(host, x, y, z, stack, 10).is_ok() {
+                    dropped += 1;
+                }
+                left -= k;
+            }
+        }
+        dropped
+    }
+
     fn stock_take(&mut self, at: Pos, item: &str, n: u32) -> u32 {
         let level = self.level;
         let host = &mut **self.host.get_mut();

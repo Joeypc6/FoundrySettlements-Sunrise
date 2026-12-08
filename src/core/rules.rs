@@ -280,6 +280,10 @@ pub struct Rules {
     pub lights_alarm: bool,
     /// Enables warm flicker on fire/torch lights and pulsing on raid alarm lights.
     pub lights_flicker: bool,
+    // EVENTS (#172)
+    pub events_enabled: bool,
+    pub events_difficulty: String,
+    pub events_min_gap_days: i32,
 }
 
 /// One switch per carryable kind; the pickup reads them at each click.
@@ -533,6 +537,10 @@ impl Default for Rules {
             lights_colored: true,
             lights_alarm: true,
             lights_flicker: true,
+            // EVENTS (#172)
+            events_enabled: true,
+            events_difficulty: "normal".to_owned(),
+            events_min_gap_days: 2,
         }
     }
 }
@@ -541,9 +549,10 @@ impl Default for Rules {
 enum Kind {
     Int(i32, i32),
     Bool,
+    Choice(&'static [&'static str]),
 }
 
-const KEYS: [(&str, Kind); 200] = [
+const KEYS: [(&str, Kind); 203] = [
     ("min_colony_distance", Kind::Int(1, 200)),
     ("initial_colony_size", Kind::Int(1, 15)),
     ("max_colony_size", Kind::Int(1, 250)),
@@ -764,6 +773,10 @@ const KEYS: [(&str, Kind); 200] = [
     ("lights_colored", Kind::Bool),
     ("lights_alarm", Kind::Bool),
     ("lights_flicker", Kind::Bool),
+    // EVENTS (#172)
+    ("events_enabled", Kind::Bool),
+    ("events_difficulty", Kind::Choice(&["easy", "normal", "hard"])),
+    ("events_min_gap_days", Kind::Int(0, 30)),
 ];
 
 impl Rules {
@@ -890,6 +903,8 @@ impl Rules {
             "battery_capacity_percent" => &mut self.battery_capacity_percent,
             // PWR4
             "power_rf_efficiency_percent" => &mut self.power_rf_efficiency_percent,
+            // EVENTS (#172)
+            "events_min_gap_days" => &mut self.events_min_gap_days,
             _ => return None,
         })
     }
@@ -996,6 +1011,15 @@ impl Rules {
             "lights_colored" => &mut self.lights_colored,
             "lights_alarm" => &mut self.lights_alarm,
             "lights_flicker" => &mut self.lights_flicker,
+            // EVENTS (#172)
+            "events_enabled" => &mut self.events_enabled,
+            _ => return None,
+        })
+    }
+
+    fn choice_mut(&mut self, key: &str) -> Option<&mut String> {
+        Some(match key {
+            "events_difficulty" => &mut self.events_difficulty,
             _ => return None,
         })
     }
@@ -1005,6 +1029,9 @@ impl Rules {
         let mut me = self.clone();
         if let Some(v) = me.int_mut(key) {
             return Some(v.to_string());
+        }
+        if let Some(v) = me.choice_mut(key) {
+            return Some(v.clone());
         }
         me.bool_mut(key).map(|v| v.to_string())
     }
@@ -1032,6 +1059,20 @@ impl Rules {
                 };
                 if let Some(slot) = self.bool_mut(key) {
                     *slot = b;
+                }
+            }
+            Kind::Choice(allowed) => {
+                let norm = value.trim().to_ascii_lowercase();
+                if !allowed.iter().any(|&a| a == norm) {
+                    return Err(line!(
+                        "message.foundry_settlements.config_choice",
+                        "%s must be one of: %s.",
+                        key,
+                        allowed.join(", ")
+                    ));
+                }
+                if let Some(slot) = self.choice_mut(key) {
+                    *slot = norm;
                 }
             }
         }

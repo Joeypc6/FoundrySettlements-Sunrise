@@ -6,8 +6,10 @@
 mod paper;
 
 use super::ids::{Act, Id, Link};
+use super::hall;
 use super::layout::*;
 use super::list::{ListGeom, Rect, ellipsize, inside};
+use super::registry::{self, TabDef, Window};
 use super::view::{Body, CitizenRow, GuestRow, Kind, Overview, Permissions, PrisonerRow, Txt, View};
 use crate::core::people;
 use crate::core::prison::Order;
@@ -126,31 +128,31 @@ pub fn compose(view: &View, scroll: usize, env: &Env) -> Frame {
     c.sprite("townhall_book", book(kind));
     let list = match &view.body {
         Body::Overview(o) => {
-            c.tabs(0);
+            c.tabs(&hall::OVERVIEW, view.hidden_tabs);
             c.overview(view, o);
             None
         }
         Body::Citizens(rows) => {
-            c.tabs(1);
+            c.tabs(&hall::CITIZENS, view.hidden_tabs);
             c.citizens(view, rows, geom.unwrap_or_else(empty_geom), scroll)
         }
         Body::Permissions(p) => {
-            c.tabs(2);
+            c.tabs(&hall::PERMISSIONS, view.hidden_tabs);
             c.permissions(view, p, geom.unwrap_or_else(empty_geom), scroll)
         }
         Body::Prison(rows) => c.prison(view, rows, geom.unwrap_or_else(empty_geom), scroll),
         Body::Arrest(rows) => c.arrest(view, rows, geom.unwrap_or_else(empty_geom), scroll),
         Body::Hut(_) | Body::Colonist(_) | Body::Stock(_) | Body::Zones(_) | Body::Trade(_) | Body::Operations(_) | Body::Bench(_) | Body::Letter(_) => None,
         Body::Orders(o) => {
-            c.tabs(3);
+            c.tabs(&hall::WORK_ORDERS, view.hidden_tabs);
             c.orders(view, o, geom.unwrap_or_else(empty_geom), scroll)
         }
         Body::Requests(q) => {
-            c.tabs(3);
+            c.tabs(&hall::WORK_ORDERS, view.hidden_tabs);
             c.requests(view, q, geom.unwrap_or_else(empty_geom), scroll)
         }
         Body::Rooms(r) => {
-            c.tabs(4);
+            c.tabs(&hall::ROOMS, view.hidden_tabs);
             c.rooms(view, r, geom.unwrap_or_else(empty_geom), scroll)
         }
         Body::Research(r) => c.research(view, r, geom.unwrap_or_else(empty_geom), scroll),
@@ -293,27 +295,20 @@ impl C<'_> {
     }
 
     /// The side tabs: ribbons and wax icons; the current and the hovered tab show their label ribbon.
-    fn tabs(&mut self, current: usize) {
-        let tabs: [(&str, &str, u8, Target); TAB_COUNT] = [
-            ("red_wax_home", "ui.foundry_settlements.tab_overview", 1, Target::Send(self.id(Act::Tab, 0))),
-            ("red_wax_citizens", "ui.foundry_settlements.tab_citizens", 4, Target::Send(self.id(Act::Tab, 1))),
-            ("red_wax_permissions", "ui.foundry_settlements.tab_permissions", 3, Target::Send(self.id(Act::Tab, 2))),
-            ("red_wax_work_orders", "ui.foundry_settlements.tab_work_orders", 2, Target::Send(self.id(Act::Link, Link::WorkOrders.row()))),
-            ("red_wax_information", "ui.foundry_settlements.tab_rooms", 5, Target::Send(self.id(Act::Link, Link::Rooms.row()))),
-            ("red_wax_actions", "ui.foundry_settlements.tab_stock", 6, Target::Send(self.id(Act::Link, Link::Stock.row()))),
-        ];
-        for (i, (icon, label, ribbon, target)) in tabs.into_iter().enumerate() {
+    fn tabs(&mut self, current: &TabDef, hidden: u32) {
+        for (i, (slot, tab)) in registry::shown(Window::Hall, hidden).enumerate() {
             let y = TAB_Y + TAB_STEP * i as f32;
             let hit = [self.bx + TAB_RIBBON_DX, y - 2.0, TAB_RIBBON[0], 18.0];
-            let show = i == current;
-            if show {
+            let ribbon = TAB_RIBBONS[i % TAB_RIBBONS.len()];
+            if tab.id == current.id {
                 self.sprite(&format!("bookmark_medium_ribbon_{ribbon:02}"), [TAB_EXT_X, y, TAB_EXT[0], TAB_EXT[1]]);
-                let text = self.key(label);
+                let text = self.key(tab.title);
                 self.text(&text, TAB_EXT_X + 8.0, y + 3.0, WHITE, true);
             }
             self.sprite(&format!("bookmark_short_ribbon_{ribbon:02}"), [self.bx + TAB_RIBBON_DX, y, TAB_RIBBON[0], TAB_RIBBON[1]]);
-            self.sprite(icon, [self.bx + TAB_ICON_DX, y + TAB_ICON_DY, 17.0, 17.0]);
-            let tip = self.key(label);
+            self.sprite(tab.icon, [self.bx + TAB_ICON_DX, y + TAB_ICON_DY, 17.0, 17.0]);
+            let tip = self.key(tab.title);
+            let target = Target::Send(self.id(Act::Tab, u16::from(slot)));
             self.hit(hit, target, true, Some(tip));
         }
     }

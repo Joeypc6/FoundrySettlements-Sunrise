@@ -13,6 +13,7 @@ use crate::line;
 use crate::core::claims::{self, Claim, Founding};
 use crate::core::people;
 use crate::core::screens::Screen;
+use crate::core::ui::{body, social};
 use crate::core::sites;
 use crate::core::Face;
 use crate::core::sculpture::{Material, Size, order_sculpture};
@@ -1121,20 +1122,20 @@ pub fn all() -> Vec<CommandRegistration> {
             let player = player_of(source)?;
             let who = word(cmd, "who").unwrap_or_default().to_owned();
             let tab = match word(cmd, "tab").unwrap_or_default().to_ascii_lowercase().as_str() {
-                "overview" => 0,
-                "body" | "health" => 1,
-                "operations" => 2,
-                "mood" => 3,
-                "skills" => 4,
-                "gear" => 5,
-                "social" => 6,
+                "overview" => &body::OVERVIEW,
+                "body" | "health" => &body::BODY,
+                "operations" => &body::OPERATIONS,
+                "mood" => &body::MOOD,
+                "skills" => &body::SKILLS,
+                "gear" => &body::GEAR,
+                "social" => &social::TAB,
                 _ => return fail(tr!("message.foundry_settlements.menu_tabs", "Tabs: overview, body, operations, mood, skills, gear, social.")),
             };
             let owner = player.uuid();
             let at = player.entity().position(&*host);
             let id = with_state(|s| camp_of(s, owner, at).and_then(|i| named(&s.camps[i], &who)));
             let id = id.ok_or_else(|| Box::new(tr!("message.foundry_settlements.menu_unknown", "Open roster, stock, research or a colonist's screen; no colonist named %s.", who)))?;
-            super::screens::open(host, player, Screen::ColonistTab(id, tab)).map_err(Box::new)?;
+            super::screens::open(host, player, body::open(id, tab)).map_err(Box::new)?;
             Ok(1)
         }),
         Command::new("foundry roster").executes(|host, source, _| {
@@ -2577,6 +2578,77 @@ pub fn all() -> Vec<CommandRegistration> {
                 }
                 camp.rt.trade.force_caravan = Some(kind);
                 say(host, tr!("message.foundry_settlements.caravan_coming", "A %s caravan is on its way to %s.", kind.key(), camp.name));
+                Ok(1)
+            })
+        }),
+        Command::new("foundry event list").executes(|host, source, _| {
+            let reg = super::events::get(&*host);
+            let now = overworld_time(host);
+            with_camp(host, source, |host, camp| {
+                say(host, tr!("message.foundry_settlements.event_list_header", "Registered events (%s):", reg.len()));
+                for def in reg.all() {
+                    let left = camp.event_cooldown_left(def, now);
+                    if left == 0 {
+                        say(host, tr!("message.foundry_settlements.event_list_ready", "  %s [%s] — ready", def.id, def.category.key()));
+                    } else {
+                        let hours = left.div_ceil(1_000);
+                        say(host, tr!("message.foundry_settlements.event_list_cooldown", "  %s [%s] — cooldown %sh", def.id, def.category.key(), hours));
+                    }
+                }
+                Ok(1)
+            })
+        }),
+        Command::op("foundry event fire <id:id>", 2).executes(|host, source, cmd| {
+            let Some(CommandArgumentValue::Id(raw_id)) = cmd.argument("id") else {
+                return fail(tr!("message.foundry_settlements.event_unknown", "Unknown event: %s.", ""));
+            };
+            let reg = super::events::get(&*host);
+            let Some(def) = reg.get(raw_id.as_str()) else {
+                return fail(tr!("message.foundry_settlements.event_unknown", "Unknown event: %s.", raw_id.as_str()));
+            };
+            let id = def.id.clone();
+            with_camp(host, source, |host, camp| {
+                camp.rt.trade.force_event_id = Some((id.clone(), None));
+                say(host, tr!("message.foundry_settlements.event_coming", "The %s event starts at the next pass.", id));
+                Ok(1)
+            })
+        }),
+        Command::op("foundry event fire <id:id> here", 2).executes(|host, source, cmd| {
+            let player = player_of(source)?;
+            let Some(p) = player.entity().position(&*host) else {
+                return fail(tr!("message.foundry_settlements.only_player", "Only a player can run this."));
+            };
+            let here = [p[0].floor() as i32, p[1].floor() as i32, p[2].floor() as i32];
+            let Some(CommandArgumentValue::Id(raw_id)) = cmd.argument("id") else {
+                return fail(tr!("message.foundry_settlements.event_unknown", "Unknown event: %s.", ""));
+            };
+            let reg = super::events::get(&*host);
+            let Some(def) = reg.get(raw_id.as_str()) else {
+                return fail(tr!("message.foundry_settlements.event_unknown", "Unknown event: %s.", raw_id.as_str()));
+            };
+            let id = def.id.clone();
+            with_camp(host, source, |host, camp| {
+                camp.rt.trade.force_event_id = Some((id.clone(), Some(here)));
+                say(host, tr!("message.foundry_settlements.event_coming_here", "The %s event starts here at the next pass.", id));
+                Ok(1)
+            })
+        }),
+        Command::op("foundry event next", 2).executes(|host, source, _| {
+            let now = overworld_time(host);
+            let reg = super::events::get(&*host);
+            with_camp(host, source, |host, camp| {
+                if !camp.event_settings().enabled {
+                    say(host, tr!("message.foundry_settlements.event_next_disabled", "Random events are disabled."));
+                    return Ok(1);
+                }
+                camp.rt.trade.event_registry = Some(std::sync::Arc::clone(&reg));
+                match camp.next_planned_event(now) {
+                    Some((id, cat, at)) => {
+                        let hours = at.saturating_sub(now).div_ceil(1_000);
+                        say(host, tr!("message.foundry_settlements.event_next", "Next planned event: %s [%s] in ~%sh.", id, cat.key(), hours));
+                    }
+                    None => say(host, tr!("message.foundry_settlements.event_next_none", "No eligible random event is planned.")),
+                }
                 Ok(1)
             })
         }),

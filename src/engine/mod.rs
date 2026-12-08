@@ -19,6 +19,7 @@ pub mod crops;
 // REPAIR-RP2
 pub mod damage;
 // FACTIONS-EVO WS
+pub mod events;
 pub mod evolution;
 pub mod regions;
 // FACTIONS-EVO S2
@@ -97,6 +98,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 
 pub const COLONIST: &str = "foundry_settlements:colonist";
+pub const COLONIST_TEMPLATE: &str = "minecraft:villager";
 /// Camps live in the overworld for the first milestone (level attachments address the host's
 /// current dimension).
 pub const DIMENSION: &str = "minecraft:overworld";
@@ -137,6 +139,11 @@ impl EntityPart for ColonistPart {
     }
 }
 
+pub(crate) fn declare_colonist_attributes(r: &mut dyn EntityAttributesRegistrar) {
+    // Without a declared attribute row, Sunrise's equipment tick logs UnknownEntity every tick.
+    let _ = r.declare_entity_attributes(COLONIST, COLONIST_TEMPLATE, Vec::new());
+}
+
 pub fn register(r: &mut dyn Registrar) {
     state::register(r);
     gore::register(r);
@@ -169,6 +176,7 @@ pub fn register(r: &mut dyn Registrar) {
     infest::register(r);
     mobs::register(r);
     carryon::register(r);
+    declare_colonist_attributes(r);
     r.entity_part(COLONIST, ColonistPart);
 }
 
@@ -441,6 +449,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
                     }
                 }
             }
+            let event_registry = events::get(&*host);
             let mut w = world::SunriseWorld {
                 host: RefCell::new(&mut *host),
                 level,
@@ -454,6 +463,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
             };
             w.keep_hands();
             camp.rt.research_speed = state.rules.research_speed;
+            camp.rt.trade.event_registry = Some(event_registry);
             // KIDNAP (begin)
             camp.rt.rules = state.rules.clone();
             // KIDNAP (end)
@@ -943,5 +953,57 @@ mod tests {
         let after_visitor = camps[0].factions.get(faction).unwrap().goodwill;
         assert!(after_visitor <= 85.0, "allied visitor kill -5: {after_visitor}");
         assert_eq!(camps[1].factions.get(faction).unwrap().goodwill, 90.0);
+    }
+
+    #[test]
+    fn every_entity_type_file_declares_matching_attributes() {
+        #[derive(Default)]
+        struct Recorder(Vec<(String, String, Vec<(String, f64)>)>);
+        impl EntityAttributesRegistrar for Recorder {
+            fn declare_entity_attributes(
+                &mut self,
+                path: &str,
+                template: &str,
+                attributes: Vec<(String, f64)>,
+            ) -> Result<(), EntityAttributeError> {
+                self.0.push((path.to_owned(), template.to_owned(), attributes));
+                Ok(())
+            }
+            fn modify_entity_attributes(
+                &mut self,
+                _entity: &str,
+                _attributes: Vec<(String, Option<f64>)>,
+            ) -> Result<(), EntityAttributeError> {
+                Ok(())
+            }
+        }
+
+        let mut rec = Recorder::default();
+        declare_colonist_attributes(&mut rec);
+        raiders::declare_entity_attributes(&mut rec);
+
+        let mut declared = std::collections::BTreeMap::new();
+        for (id, template, overrides) in rec.0 {
+            assert!(overrides.is_empty(), "{id}: unexpected base overrides");
+            assert!(declared.insert(id.clone(), template).is_none(), "duplicate entity attribute declaration: {id}");
+        }
+        assert_eq!(declared.get(COLONIST).map(String::as_str), Some(COLONIST_TEMPLATE));
+
+        let dir = format!("{}/data/foundry_settlements/sunrise/entity_type", env!("CARGO_MANIFEST_DIR"));
+        let mut seen = std::collections::BTreeSet::new();
+        for entry in std::fs::read_dir(&dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.extension().and_then(|e| e.to_str()) != Some("json") {
+                continue;
+            }
+            let stem = path.file_stem().unwrap().to_str().unwrap();
+            let id = format!("foundry_settlements:{stem}");
+            let file: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+            let expected = file["template"].as_str().unwrap();
+            assert_eq!(declared.get(&id).map(String::as_str), Some(expected), "{id}: missing or mismatched declare_entity_attributes");
+            assert!(file.get("attributes").is_none(), "{id}: declared row replaces inline attributes");
+            seen.insert(id);
+        }
+        assert_eq!(declared.len(), seen.len(), "declared entity attributes must match entity_type JSON files");
     }
 }

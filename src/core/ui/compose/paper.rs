@@ -7,8 +7,9 @@ use super::{C, Cmd, Env, Frame, ListInfo, Target};
 use crate::core::ui::ids::Act;
 use crate::core::ui::layout::{BAD, BUTTON_H, GOOD, INK, MUTED, OFF, TITLE};
 use crate::core::ui::list::{ListGeom, Rect, ellipsize, inside};
-use crate::core::ui::paper::{PartState, Paper, PaperView, Row, Tone, tabs};
-use crate::core::ui::view::{Body, Txt, View};
+use crate::core::ui::paper::{PartState, PaperView, Row, Tone};
+use crate::core::ui::registry::{self, Window};
+use crate::core::ui::view::{Txt, View};
 
 /// The window: the tabs (32 wide, overlapping the paper by 12) and the 400 x 244 page.
 pub const SIZE: [f32; 2] = [420.0, 244.0];
@@ -32,15 +33,6 @@ pub fn geom(p: &PaperView) -> ListGeom {
     ListGeom { rect: LIST, row_h: f32::from(p.row_h), rows: p.rows.len() }
 }
 
-fn window_of(view: &View) -> Paper {
-    match view.body {
-        Body::Colonist(_) => Paper::Body,
-        Body::Stock(_) | Body::Zones(_) | Body::Trade(_) | Body::Operations(_) | Body::Bench(_) => Paper::Colony,
-        Body::Letter(_) => Paper::Letter,
-        _ => Paper::Hut,
-    }
-}
-
 fn colour(t: Tone) -> u32 {
     match t {
         Tone::Ink => INK,
@@ -61,12 +53,14 @@ fn capital(s: &str) -> String {
 pub fn compose(view: &View, p: &PaperView, scroll: usize, env: &Env) -> Frame {
     let geom = geom(p);
     let scroll = geom.clamp(scroll as i64);
-    let window = window_of(view);
+    let window = view.body.strip();
     // The colony sheets have their own action ids, so a press made on one can't land on a hut or a body sheet.
-    let (tab_act, row_act) = if window == Paper::Colony { (Act::SheetTab, Act::SheetRow) } else { (Act::PaperTab, Act::PaperRow) };
+    let (tab_act, row_act) = if window == Some(Window::Colony) { (Act::SheetTab, Act::SheetRow) } else { (Act::PaperTab, Act::PaperRow) };
     let mut c = C { env, cmds: Vec::new(), hits: Vec::new(), scroll: scroll as u16, bx: PX };
     c.sprite("builder_paper_wide2", [PX, 0.0, PAGE_W, 244.0]);
-    c.paper_tabs(window, p.tab, tab_act);
+    if let Some(window) = window {
+        c.paper_tabs(window, view.hidden_tabs, p.tab, tab_act);
+    }
     // The header strip: the sketch and the title, the state under it.
     c.sprite("builder_sketch_left", [PX + 24.0, 12.0, 6.0, 15.0]);
     c.sprite("builder_sketch_center", [PX + 30.0, 12.0, 346.0, 15.0]);
@@ -97,19 +91,19 @@ pub fn compose(view: &View, p: &PaperView, scroll: usize, env: &Env) -> Frame {
 }
 
 impl C<'_> {
-    fn paper_tabs(&mut self, window: Paper, current: u8, act: Act) {
-        for (i, (icon, label)) in tabs(window).iter().enumerate() {
+    fn paper_tabs(&mut self, window: Window, hidden: u32, current: u8, act: Act) {
+        for (i, (slot, tab)) in registry::shown(window, hidden).enumerate() {
             let y = TAB_Y + TAB_STEP * i as f32;
             // The page's tab sticks out of the page; the open one is drawn pushed in.
-            let x = if usize::from(current) == i { 6.0 } else { 0.0 };
+            let x = if current == slot { 6.0 } else { 0.0 };
             self.sprite(SIDE_TEXTURES[i % SIDE_TEXTURES.len()], [x, y, TAB[0], TAB[1]]);
-            self.sprite(icon, [x + 5.0, y + 3.0, 20.0, 20.0]);
+            self.sprite(tab.icon, [x + 5.0, y + 3.0, 20.0, 20.0]);
             let rect = [0.0, y, TAB[0] + 6.0, TAB[1]];
-            if usize::from(current) != i && self.hovered(rect) {
+            if current != slot && self.hovered(rect) {
                 self.fill([x, y, TAB[0], TAB[1]], 0x30FFFFFF);
             }
-            let tip = Some(self.key(label));
-            let target = Target::Send(self.id(act, i as u16));
+            let tip = Some(self.key(tab.title));
+            let target = Target::Send(self.id(act, u16::from(slot)));
             self.hit(rect, target, true, tip);
         }
     }

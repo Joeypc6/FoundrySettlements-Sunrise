@@ -5,9 +5,10 @@
 use super::build::{self, Targets};
 use super::compose::{self, Cmd, Env, Frame, Target, compose};
 use super::ids::{Act, Id};
-use super::paper::{self, Paper, PaperView, Row, RowButton, Tone};
+use super::paper::{self, PaperView, Row, RowButton, Tone};
 use super::paper_tests::{en, english};
-use super::sheet::{self, TAB_SCREENS};
+use super::registry::{self, Window};
+use super::sheet;
 use super::view::{Body, MAX_BYTES, View};
 use crate::core::body::{Kind, Side};
 use crate::core::camp::{Camp, ZoneKind};
@@ -230,10 +231,7 @@ fn every_enabled_button_resolves_to_a_click_of_the_servers_list() {
 #[test]
 fn the_side_tabs_back_and_close_are_the_chest_pages_bottom_row() {
     let f = fixture();
-    assert_eq!(paper::tabs(Paper::Colony).len(), TAB_SCREENS.len());
-    for want in [Screen::Camp, Screen::Orders, Screen::Stock, Screen::Requests, Screen::Research, Screen::Rooms, Screen::Permissions(Rank::Friend.id() as u8)] {
-        assert!(TAB_SCREENS.contains(&want), "{want:?}");
-    }
+    let pages = [Screen::Camp, Screen::Orders, Screen::Stock, Screen::Requests, Screen::Research, Screen::Rooms, Screen::Permissions(Rank::Friend.id() as u8)];
     let arm = part_of(&f.camp, f.worker, Kind::Arm, Side::Left);
     for (screen, back) in [
         (Screen::Stock, Screen::Camp),
@@ -248,10 +246,10 @@ fn the_side_tabs_back_and_close_are_the_chest_pages_bottom_row() {
         let r = |act, row| build::resolve(&t, Id::new(act, row));
         assert_eq!(r(Act::Back, 0), Some(Click::Open(back)), "{screen:?}");
         assert_eq!(r(Act::Close, 0), Some(Click::Close));
-        for (i, to) in TAB_SCREENS.iter().enumerate() {
+        for (i, to) in pages.iter().enumerate() {
             assert_eq!(r(Act::SheetTab, i as u16), Some(Click::Open(*to)));
         }
-        assert_eq!(r(Act::SheetTab, TAB_SCREENS.len() as u16), None);
+        assert_eq!(r(Act::SheetTab, pages.len() as u16), None);
         assert_eq!(r(Act::SheetRow, 4000), None);
         // Another window's actions are refused: a hut's or a body sheet's rows, a prison order.
         for act in [Act::PaperRow, Act::PaperTab, Act::PrisonerOrder, Act::Tab, Act::PermToggle, Act::OrderCancel] {
@@ -448,7 +446,7 @@ fn every_lang_key_of_the_sheets_is_in_both_languages() {
         }
     }
     keys.extend(asked.into_inner());
-    keys.extend(paper::tabs(Paper::Colony).iter().map(|t| t.1.to_owned()));
+    keys.extend(registry::tabs(Window::Colony).iter().map(|t| t.title.to_owned()));
     keys.sort();
     keys.dedup();
     let lang = |name: &str| -> serde_json::Value { serde_json::from_str(&std::fs::read_to_string(root().join(format!("assets/foundry_settlements/lang/{name}.json"))).unwrap()).unwrap() };
@@ -474,7 +472,7 @@ fn a_goods_row_survives_the_wire_and_a_third_button_is_refused() {
         buttons: vec![RowButton { label: super::view::Txt::lit("a"), tip: None, right: true, enabled: true, marked: false }; 2],
     };
     let paper = PaperView { tab: 0, title: super::view::Txt::lit("t"), sub: super::view::Txt::lit("s"), row_h: 20, rows: vec![row.clone()], back: true };
-    let view = View { title: super::view::Txt::lit("t"), scroll: 0, manage: true, edit_perms: true, body: Body::Stock(paper) };
+    let view = View { title: super::view::Txt::lit("t"), scroll: 0, manage: true, edit_perms: true, hidden_tabs: 0, body: Body::Stock(paper) };
     assert_eq!(View::decode(&view.encode()), Some(view.clone()));
     for cut in 0..view.encode().len() {
         assert_eq!(View::decode(&view.encode()[..cut]), None);

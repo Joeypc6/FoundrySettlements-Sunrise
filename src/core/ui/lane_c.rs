@@ -33,6 +33,8 @@ pub struct Ext {
     pub selected: Option<usize>,
     /// Where the Back button of a colony sheet leads (`sheet.rs`).
     pub sheet_back: Option<Screen>,
+    /// The strip's slots left out of the window (`registry::hidden`).
+    pub hidden_tabs: u32,
 }
 
 /// Whether `screen` is one of these windows.
@@ -66,12 +68,7 @@ pub fn resolve(t: &Targets, id: Id) -> Option<Option<Click>> {
     Some((|| {
         Some(match id.act {
             // The town hall's side tabs and links (the research window is a book without them).
-            Act::Tab if hall => Click::Open(match id.row {
-                0 => Screen::Camp,
-                1 => Screen::Citizens,
-                2 => Screen::Permissions(t.rank),
-                _ => return None,
-            }),
+            Act::Tab if hall => super::hall::press(t, id.row)?,
             Act::Link if hall => Click::Open(Link::from_row(id.row)?.screen()),
             Act::Close => Click::Close,
             Act::Back if !hall => Click::Open(Screen::Camp),

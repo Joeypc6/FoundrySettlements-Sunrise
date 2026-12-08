@@ -380,6 +380,8 @@ pub enum Why {
     EnemyColonyDestroyed,
     /// KIDNAP K7b: asked a friendly faction for intel on a captive.
     Spy,
+    /// Random event goodwill shift (#172).
+    Event,
 }
 
 impl Why {
@@ -399,7 +401,7 @@ impl Why {
             Why::LootChest => LOOT_CHEST,
             Why::EnemyCampDestroyed => ENEMY_CAMP_DESTROYED,
             Why::EnemyColonyDestroyed => ENEMY_COLONY_DESTROYED,
-            Why::Release | Why::Trade | Why::Gift | Why::Damage | Why::Arrest | Why::ColonyDestroyed | Why::Spy => return None,
+            Why::Release | Why::Trade | Why::Gift | Why::Damage | Why::Arrest | Why::ColonyDestroyed | Why::Spy | Why::Event => return None,
         })
     }
 
@@ -429,6 +431,7 @@ impl Why {
             Why::EnemyCampDestroyed => line!("faction.foundry_settlements.why_enemy_camp", "destroyed an enemy camp"),
             Why::EnemyColonyDestroyed => line!("faction.foundry_settlements.why_enemy_colony", "destroyed an enemy colony"),
             Why::Spy => line!("faction.foundry_settlements.why_spy", "asked for captive intel"),
+            Why::Event => line!("faction.foundry_settlements.why_event", "a colony event"),
         }
     }
 }
