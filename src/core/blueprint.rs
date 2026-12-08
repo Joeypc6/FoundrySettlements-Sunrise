@@ -225,10 +225,15 @@ pub fn same_block(placed: &str, want: &str) -> bool {
     placed == want || floor_form(placed) == floor_form(want) || (want == "minecraft:dirt" && DIRT.contains(&placed))
 }
 
+/// Two-part beds (vanilla beds and the 1x2 prisoner's cot, excluding the 1x1 animal bed).
+pub fn is_two_part_bed(block: &str) -> bool {
+    (block.ends_with("_bed") && block != super::animals::ANIMAL_BED) || block == super::prison::PRISONER_COT
+}
+
 /// Blocks of two halves (doors, beds, tall plants): placed by one item facing the builder's way,
 /// so their facing becomes the builder's turn and their halves are left to the game.
 pub fn two_part(block: &str) -> bool {
-    block.ends_with("_door") || block.ends_with("_bed") || ["tall_grass", "large_fern", "sunflower", "lilac", "rose_bush", "peony", "pitcher_plant", "tall_seagrass"].iter().any(|t| block.ends_with(t))
+    block.ends_with("_door") || is_two_part_bed(block) || ["tall_grass", "large_fern", "sunflower", "lilac", "rose_bush", "peony", "pitcher_plant", "tall_seagrass"].iter().any(|t| block.ends_with(t))
 }
 
 /// The other half of a two-part block placed at `at` facing the builder's `turn` (0 south, 1 west,
@@ -238,7 +243,7 @@ pub fn second_half(block: &str, at: Pos, turn: Option<u8>) -> Option<(Pos, &'sta
     if !two_part(block) {
         return None;
     }
-    if block.ends_with("_bed") {
+    if is_two_part_bed(block) {
         let (dx, dz) = match turn.map(|t| t % 4) {
             Some(1) => (-1, 0),
             Some(2) => (0, -1),
@@ -539,6 +544,8 @@ mod second_half_tests {
         assert_eq!(second_half("minecraft:red_bed", [3, 64, 5], Some(1)), Some(([2, 64, 5], "part", "head")));
         assert_eq!(second_half("minecraft:red_bed", [3, 64, 5], Some(2)), Some(([3, 64, 4], "part", "head")));
         assert_eq!(second_half("minecraft:red_bed", [3, 64, 5], Some(3)), Some(([4, 64, 5], "part", "head")));
+        assert_eq!(second_half("foundry_settlements:prisoner_cot", [3, 64, 5], Some(2)), Some(([3, 64, 4], "part", "head")));
+        assert_eq!(second_half("foundry_settlements:animal_bed", [3, 64, 5], Some(0)), None);
         assert_eq!(second_half("minecraft:tall_grass", [0, 64, 0], None), Some(([0, 65, 0], "half", "upper")));
         assert_eq!(second_half("minecraft:oak_planks", [0, 64, 0], Some(1)), None);
     }

@@ -6,12 +6,23 @@
       "entries": [
         {
           "type": "minecraft:item",
-          "name": "foundry_settlements:prisoner_cot"
+          "name": "foundry_settlements:prisoner_cot",
+          "conditions": [
+            {
+              "condition": "minecraft:block_state_property",
+              "block": "foundry_settlements:prisoner_cot",
+              "properties": {
+                "part": "head"
+              }
+            }
+          ]
         }
       ],
-      "condition": {
-        "type": "minecraft:survives_explosion"
-      }
+      "conditions": [
+        {
+          "condition": "minecraft:survives_explosion"
+        }
+      ]
     }
   ],
   "random_sequence": "foundry_settlements:blocks/prisoner_cot"

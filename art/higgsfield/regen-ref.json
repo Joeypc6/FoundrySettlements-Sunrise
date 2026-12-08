@@ -1,0 +1,1217 @@
+{
+"block/animal_bed_bottom": [
+84.9,
+58.3,
+32.2
+],
+"block/animal_bed_cushion": [
+189.6,
+175.8,
+151.2
+],
+"block/animal_bed_side": [
+115.4,
+83.3,
+48.3
+],
+"block/battery_buffer_hv_16_front": [
+123.2,
+105.7,
+70.2
+],
+"block/battery_buffer_hv_1_front": [
+124.5,
+110.8,
+76.0
+],
+"block/battery_buffer_hv_4_front": [
+112.2,
+98.9,
+69.6
+],
+"block/battery_buffer_hv_9_front": [
+107.1,
+94.6,
+69.0
+],
+"block/battery_buffer_hv_side": [
+127.1,
+114.2,
+87.2
+],
+"block/battery_buffer_hv_top": [
+116.4,
+106.7,
+81.3
+],
+"block/battery_buffer_lv_16_front": [
+93.9,
+123.9,
+109.0
+],
+"block/battery_buffer_lv_1_front": [
+105.9,
+128.2,
+120.7
+],
+"block/battery_buffer_lv_4_front": [
+96.1,
+117.4,
+111.0
+],
+"block/battery_buffer_lv_9_front": [
+92.7,
+111.9,
+107.1
+],
+"block/battery_buffer_lv_side": [
+131.6,
+133.6,
+141.2
+],
+"block/battery_buffer_lv_top": [
+118.7,
+125.4,
+133.0
+],
+"block/battery_buffer_mv_16_front": [
+78.8,
+119.0,
+146.7
+],
+"block/battery_buffer_mv_1_front": [
+87.6,
+124.1,
+151.1
+],
+"block/battery_buffer_mv_4_front": [
+78.4,
+113.2,
+140.9
+],
+"block/battery_buffer_mv_9_front": [
+76.5,
+108.0,
+135.3
+],
+"block/battery_buffer_mv_side": [
+100.5,
+131.1,
+160.8
+],
+"block/battery_buffer_mv_top": [
+96.6,
+121.2,
+150.2
+],
+"block/battery_buffer_ulv_16_front": [
+127.3,
+86.8,
+49.2
+],
+"block/battery_buffer_ulv_1_front": [
+127.4,
+89.2,
+52.8
+],
+"block/battery_buffer_ulv_4_front": [
+117.5,
+80.0,
+46.3
+],
+"block/battery_buffer_ulv_9_front": [
+112.8,
+76.9,
+45.6
+],
+"block/battery_buffer_ulv_side": [
+130.9,
+92.9,
+60.5
+],
+"block/battery_buffer_ulv_top": [
+120.3,
+84.2,
+54.4
+],
+"block/blood": [
+92.6,
+27.8,
+23.8
+],
+"block/blood_clean": [
+100.4,
+92.1,
+81.8
+],
+"block/burnt_cable": [
+38.8,
+32.5,
+29.6
+],
+"block/butcher_table_iron": [
+142.8,
+148.2,
+156.9
+],
+"block/butcher_table_leg": [
+101.4,
+67.7,
+38.4
+],
+"block/butcher_table_side": [
+124.7,
+94.7,
+67.7
+],
+"block/butcher_table_top": [
+166.0,
+129.4,
+88.1
+],
+"block/chair_seat": [
+162.5,
+127.2,
+78.9
+],
+"block/chair_wood": [
+148.5,
+106.6,
+62.8
+],
+"block/colored_lamp_black": [
+68.8,
+72.6,
+89.9
+],
+"block/colored_lamp_blue": [
+61.5,
+98.1,
+157.9
+],
+"block/colored_lamp_brown": [
+120.4,
+87.0,
+67.0
+],
+"block/colored_lamp_cyan": [
+49.3,
+137.5,
+154.4
+],
+"block/colored_lamp_gray": [
+99.8,
+106.7,
+119.7
+],
+"block/colored_lamp_green": [
+58.2,
+137.5,
+81.5
+],
+"block/colored_lamp_light_blue": [
+77.7,
+132.1,
+160.2
+],
+"block/colored_lamp_light_gray": [
+130.1,
+135.9,
+145.8
+],
+"block/colored_lamp_lime": [
+93.1,
+156.1,
+74.8
+],
+"block/colored_lamp_magenta": [
+138.5,
+68.8,
+155.0
+],
+"block/colored_lamp_off": [
+63.1,
+67.6,
+77.2
+],
+"block/colored_lamp_orange": [
+154.2,
+102.9,
+56.4
+],
+"block/colored_lamp_pink": [
+154.2,
+99.4,
+132.3
+],
+"block/colored_lamp_purple": [
+114.5,
+76.1,
+158.2
+],
+"block/colored_lamp_red": [
+154.2,
+59.7,
+63.7
+],
+"block/colored_lamp_white": [
+154.2,
+154.3,
+151.2
+],
+"block/colored_lamp_yellow": [
+154.2,
+147.7,
+74.8
+],
+"block/combustion_generator_lv_front": [
+111.8,
+102.1,
+91.8
+],
+"block/combustion_generator_lv_side": [
+98.8,
+109.5,
+117.7
+],
+"block/combustion_generator_lv_top": [
+94.7,
+105.1,
+113.2
+],
+"block/combustion_generator_mv_front": [
+108.4,
+94.5,
+84.3
+],
+"block/combustion_generator_mv_side": [
+97.8,
+100.1,
+105.9
+],
+"block/combustion_generator_mv_top": [
+92.8,
+95.0,
+100.6
+],
+"block/copper_cable_1x": [
+57.1,
+50.4,
+49.9
+],
+"block/copper_cable_2x": [
+59.3,
+50.3,
+48.5
+],
+"block/copper_cable_4x": [
+67.8,
+54.6,
+48.8
+],
+"block/copper_wire_1x": [
+185.3,
+111.5,
+66.9
+],
+"block/copper_wire_2x": [
+172.4,
+100.8,
+59.3
+],
+"block/copper_wire_4x": [
+164.9,
+94.6,
+54.7
+],
+"block/corn_stage0": [
+67.4,
+134.6,
+53.4
+],
+"block/corn_stage1": [
+62.1,
+128.5,
+50.0
+],
+"block/corn_stage2": [
+63.9,
+129.0,
+51.1
+],
+"block/corn_stage3": [
+97.5,
+142.1,
+53.1
+],
+"block/corpse_cloth": [
+121.3,
+111.3,
+97.3
+],
+"block/corpse_skin": [
+196.5,
+158.5,
+128.5
+],
+"block/dining_table_leg": [
+101.7,
+68.3,
+42.8
+],
+"block/dining_table_top": [
+151.9,
+112.9,
+73.8
+],
+"block/electric_freezer_front": [
+139.4,
+169.3,
+189.5
+],
+"block/electric_freezer_side": [
+130.3,
+150.4,
+167.1
+],
+"block/electric_freezer_top": [
+136.6,
+163.1,
+181.5
+],
+"block/electric_furnace_front": [
+103.5,
+87.5,
+83.4
+],
+"block/electric_furnace_side": [
+102.3,
+99.2,
+102.7
+],
+"block/electric_furnace_top": [
+104.1,
+101.7,
+104.8
+],
+"block/electric_light_off": [
+93.4,
+100.6,
+109.5
+],
+"block/electric_light_on": [
+136.6,
+136.7,
+127.5
+],
+"block/electric_workshop_front": [
+97.6,
+103.7,
+101.7
+],
+"block/electric_workshop_side": [
+105.1,
+111.1,
+111.7
+],
+"block/electric_workshop_top": [
+110.4,
+115.7,
+113.1
+],
+"block/fabrication_bench_iron": [
+95.9,
+103.6,
+115.5
+],
+"block/fabrication_bench_lamp": [
+253.8,
+237.0,
+178.2
+],
+"block/fabrication_bench_light": [
+95.0,
+178.7,
+242.1
+],
+"block/fabrication_bench_steel": [
+132.6,
+140.2,
+150.1
+],
+"block/fabrication_bench_top": [
+110.2,
+127.7,
+129.5
+],
+"block/feed_trough_feed": [
+178.8,
+146.6,
+69.8
+],
+"block/feed_trough_inside": [
+80.0,
+55.4,
+30.5
+],
+"block/feed_trough_side": [
+101.2,
+75.2,
+47.5
+],
+"block/feeding_spot_side": [
+159.7,
+128.6,
+59.2
+],
+"block/feeding_spot_top": [
+174.8,
+144.4,
+72.8
+],
+"block/filth_animal_filth_1": [
+92.3,
+72.4,
+35.7
+],
+"block/filth_animal_filth_2": [
+94.6,
+74.3,
+36.8
+],
+"block/filth_animal_filth_3": [
+96.9,
+76.0,
+37.6
+],
+"block/filth_animal_filth_4": [
+98.2,
+77.1,
+38.2
+],
+"block/filth_animal_filth_5": [
+98.9,
+77.5,
+38.4
+],
+"block/filth_ash_1": [
+73.3,
+72.8,
+73.7
+],
+"block/filth_ash_2": [
+73.2,
+72.7,
+73.8
+],
+"block/filth_ash_3": [
+75.4,
+75.0,
+76.0
+],
+"block/filth_ash_4": [
+77.4,
+76.9,
+77.9
+],
+"block/filth_ash_5": [
+79.2,
+78.7,
+79.6
+],
+"block/filth_bile_1": [
+204.1,
+204.1,
+204.1
+],
+"block/filth_bile_2": [
+206.8,
+206.8,
+206.8
+],
+"block/filth_bile_3": [
+212.3,
+212.3,
+212.3
+],
+"block/filth_bile_4": [
+215.5,
+215.5,
+215.5
+],
+"block/filth_bile_5": [
+218.2,
+218.2,
+218.2
+],
+"block/filth_blood_1": [
+203.5,
+203.5,
+203.5
+],
+"block/filth_dirt_1": [
+97.8,
+73.3,
+48.8
+],
+"block/filth_dirt_2": [
+99.5,
+74.6,
+49.7
+],
+"block/filth_dirt_3": [
+100.7,
+75.5,
+50.3
+],
+"block/filth_dirt_4": [
+102.0,
+76.4,
+50.9
+],
+"block/filth_dirt_5": [
+103.7,
+77.7,
+51.7
+],
+"block/filth_fuel_1": [
+158.6,
+112.4,
+42.4
+],
+"block/filth_fuel_2": [
+161.3,
+114.2,
+43.1
+],
+"block/filth_fuel_3": [
+164.4,
+116.8,
+44.4
+],
+"block/filth_fuel_4": [
+166.1,
+117.8,
+44.6
+],
+"block/filth_fuel_5": [
+167.2,
+118.4,
+44.7
+],
+"block/filth_insect_blood_1": [
+201.9,
+201.9,
+201.9
+],
+"block/filth_insect_blood_2": [
+210.0,
+210.0,
+210.0
+],
+"block/filth_insect_blood_3": [
+215.1,
+215.1,
+215.1
+],
+"block/filth_insect_blood_4": [
+218.3,
+218.3,
+218.3
+],
+"block/filth_insect_blood_5": [
+221.3,
+221.3,
+221.3
+],
+"block/filth_rock_rubble_1": [
+115.4,
+115.4,
+115.1
+],
+"block/filth_rock_rubble_2": [
+109.8,
+109.8,
+109.8
+],
+"block/filth_rock_rubble_3": [
+113.3,
+113.3,
+113.1
+],
+"block/filth_rock_rubble_4": [
+115.1,
+115.1,
+114.8
+],
+"block/filth_rock_rubble_5": [
+113.4,
+113.4,
+113.3
+],
+"block/filth_rubble_1": [
+135.5,
+114.1,
+97.9
+],
+"block/filth_rubble_2": [
+135.6,
+116.1,
+100.3
+],
+"block/filth_rubble_3": [
+135.6,
+115.9,
+100.4
+],
+"block/filth_rubble_4": [
+135.7,
+115.0,
+99.0
+],
+"block/filth_rubble_5": [
+135.8,
+114.7,
+98.2
+],
+"block/filth_sand_1": [
+202.3,
+185.3,
+135.3
+],
+"block/filth_sand_2": [
+207.4,
+190.0,
+138.6
+],
+"block/filth_sand_3": [
+211.6,
+193.8,
+141.3
+],
+"block/filth_sand_4": [
+216.5,
+198.4,
+145.1
+],
+"block/filth_sand_5": [
+220.5,
+202.2,
+148.0
+],
+"block/filth_slime_1": [
+107.9,
+180.6,
+92.5
+],
+"block/filth_slime_2": [
+107.6,
+182.8,
+92.1
+],
+"block/filth_slime_3": [
+109.5,
+186.2,
+93.7
+],
+"block/filth_slime_4": [
+112.1,
+190.0,
+95.9
+],
+"block/filth_slime_5": [
+112.1,
+191.8,
+95.9
+],
+"block/filth_trash_1": [
+125.4,
+133.6,
+108.6
+],
+"block/filth_trash_2": [
+125.9,
+133.8,
+116.7
+],
+"block/filth_trash_3": [
+129.7,
+134.9,
+117.3
+],
+"block/filth_trash_4": [
+130.5,
+135.5,
+117.1
+],
+"block/filth_trash_5": [
+129.3,
+133.5,
+113.3
+],
+"block/filth_vomit_1": [
+120.9,
+123.9,
+62.2
+],
+"block/filth_vomit_2": [
+122.0,
+125.4,
+62.8
+],
+"block/filth_vomit_3": [
+124.3,
+127.4,
+64.0
+],
+"block/filth_vomit_4": [
+125.5,
+128.9,
+64.6
+],
+"block/filth_vomit_5": [
+128.8,
+131.8,
+66.4
+],
+"block/fireplace_ash_log": [
+88.6,
+84.8,
+81.2
+],
+"block/fireplace_front": [
+90.2,
+87.6,
+84.5
+],
+"block/fireplace_side": [
+113.7,
+111.7,
+108.4
+],
+"block/fireplace_soot": [
+31.3,
+29.8,
+28.3
+],
+"block/fireplace_top": [
+102.3,
+100.4,
+97.6
+],
+"block/gold_cable_1x": [
+58.5,
+57.5,
+49.1
+],
+"block/gold_cable_2x": [
+60.9,
+58.2,
+46.9
+],
+"block/gold_cable_4x": [
+69.8,
+65.3,
+46.7
+],
+"block/gold_wire_1x": [
+196.2,
+159.4,
+57.7
+],
+"block/gold_wire_2x": [
+183.3,
+145.9,
+50.4
+],
+"block/gold_wire_4x": [
+176.0,
+138.3,
+46.0
+],
+"block/grave_earth": [
+104.6,
+78.6,
+52.6
+],
+"block/hut_gatehouse_bell": [
+200.5,
+164.7,
+64.4
+],
+"block/hut_stable_saddle": [
+132.9,
+71.2,
+40.3
+],
+"block/ice_box_frost": [
+155.8,
+165.0,
+163.0
+],
+"block/ice_box_metal": [
+105.0,
+109.4,
+117.9
+],
+"block/ice_box_wood": [
+133.0,
+107.3,
+79.9
+],
+"block/raid_alarm_light_off": [
+76.5,
+48.2,
+42.0
+],
+"block/raid_alarm_light_on": [
+130.3,
+65.7,
+55.4
+],
+"block/rf_converter_front": [
+99.4,
+98.7,
+90.6
+],
+"block/rf_converter_side": [
+110.7,
+91.4,
+88.7
+],
+"block/rf_converter_top": [
+94.9,
+95.1,
+100.1
+],
+"block/rice_stage0": [
+89.2,
+151.6,
+64.8
+],
+"block/rice_stage1": [
+89.7,
+150.5,
+65.1
+],
+"block/rice_stage2": [
+92.8,
+153.7,
+67.1
+],
+"block/rice_stage3": [
+131.4,
+164.6,
+81.3
+],
+"block/sculptors_table_block": [
+172.1,
+166.2,
+156.5
+],
+"block/sculptors_table_tool": [
+87.7,
+89.7,
+95.6
+],
+"block/sculptors_table_top": [
+146.2,
+114.9,
+79.7
+],
+"block/sculptors_table_wood": [
+101.7,
+68.3,
+42.8
+],
+"block/sculpture_dark": [
+93.1,
+87.2,
+81.4
+],
+"block/sculpture_figure": [
+163.0,
+155.2,
+141.6
+],
+"block/sculpture_plinth": [
+124.7,
+122.7,
+116.9
+],
+"block/shingles": [
+118.4,
+66.1,
+40.7
+],
+"block/solar_panel_ulv_side": [
+84.9,
+94.9,
+111.8
+],
+"block/solar_panel_ulv_top": [
+84.3,
+106.4,
+148.0
+],
+"block/soybean_stage0": [
+49.0,
+115.8,
+57.2
+],
+"block/soybean_stage1": [
+47.8,
+114.3,
+56.3
+],
+"block/soybean_stage2": [
+48.4,
+116.6,
+57.2
+],
+"block/soybean_stage3": [
+71.7,
+134.8,
+65.0
+],
+"block/steam_turbine_lv_front": [
+108.0,
+111.9,
+111.4
+],
+"block/steam_turbine_lv_side": [
+109.3,
+111.7,
+112.2
+],
+"block/steam_turbine_lv_top": [
+116.2,
+120.2,
+122.8
+],
+"block/sterile_tile": [
+226.2,
+232.5,
+236.9
+],
+"block/strawberry_stage0": [
+55.5,
+123.5,
+52.5
+],
+"block/strawberry_stage1": [
+52.7,
+124.5,
+51.1
+],
+"block/strawberry_stage2": [
+68.1,
+135.8,
+66.1
+],
+"block/strawberry_stage3": [
+93.1,
+113.5,
+55.9
+],
+"block/timber_frame": [
+171.9,
+153.6,
+122.3
+],
+"block/tin_cable_1x": [
+54.0,
+58.2,
+65.4
+],
+"block/tin_cable_2x": [
+54.9,
+59.3,
+66.6
+],
+"block/tin_cable_4x": [
+62.0,
+66.4,
+73.3
+],
+"block/tin_wire_1x": [
+157.8,
+165.8,
+176.3
+],
+"block/tin_wire_2x": [
+144.4,
+152.3,
+163.0
+],
+"block/tin_wire_4x": [
+137.3,
+145.1,
+155.8
+],
+"block/transformer_lv_mv_front": [
+73.2,
+114.7,
+138.8
+],
+"block/transformer_lv_mv_side": [
+105.5,
+118.4,
+122.6
+],
+"block/transformer_mv_hv_front": [
+128.5,
+107.3,
+87.8
+],
+"block/transformer_mv_hv_side": [
+80.1,
+108.9,
+136.9
+],
+"block/transformer_top": [
+131.6,
+124.2,
+125.8
+],
+"block/transformer_ulv_lv_front": [
+112.6,
+107.9,
+108.5
+],
+"block/transformer_ulv_lv_side": [
+122.6,
+83.2,
+49.4
+],
+"block/vomit": [
+131.0,
+137.2,
+67.3
+],
+"item/advanced_medicine": [
+77.2,
+138.8,
+122.9
+],
+"item/battery_hv": [
+131.8,
+108.5,
+91.1
+],
+"item/battery_lv": [
+104.8,
+109.0,
+99.0
+],
+"item/battery_mv": [
+70.9,
+114.9,
+146.8
+],
+"item/battery_ulv": [
+118.3,
+79.2,
+47.7
+],
+"item/colonist_body": [
+163.5,
+141.0,
+105.9
+],
+"item/corn": [
+140.6,
+147.3,
+50.7
+],
+"item/corn_seeds": [
+142.7,
+112.9,
+34.5
+],
+"item/herbal_medicine": [
+66.1,
+115.2,
+56.6
+],
+"item/hut_remove": [
+130.4,
+105.1,
+107.0
+],
+"item/hut_repair": [
+108.1,
+102.7,
+103.4
+],
+"item/lighting_tool": [
+145.8,
+130.6,
+126.4
+],
+"item/medicine": [
+167.9,
+138.6,
+140.0
+],
+"item/multimeter": [
+107.4,
+94.4,
+56.3
+],
+"item/revival_serum": [
+101.2,
+160.5,
+153.5
+],
+"item/rice": [
+155.0,
+146.0,
+95.4
+],
+"item/rice_bowl": [
+211.0,
+208.8,
+190.6
+],
+"item/rice_seeds": [
+133.0,
+120.5,
+85.5
+],
+"item/roasted_corn": [
+139.9,
+103.2,
+36.9
+],
+"item/soybean": [
+118.0,
+158.0,
+71.1
+],
+"item/soybean_seeds": [
+97.5,
+120.0,
+55.8
+],
+"item/soybean_stew": [
+126.8,
+90.8,
+48.6
+],
+"item/stranger_body": [
+104.8,
+104.4,
+108.9
+],
+"item/strawberry": [
+151.1,
+61.0,
+54.4
+],
+"item/strawberry_seeds": [
+120.8,
+67.8,
+47.7
+]
+}
