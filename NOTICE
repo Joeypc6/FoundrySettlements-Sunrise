@@ -77,7 +77,7 @@ hoopstone, horseshoe pit and pin) and the prison textures (prison iron and wood,
 and mattress, warden's desk top, front and ledger, food trough side and gruel, the prisoner's tunic and
 trousers icons, and the stripe colours of the prisoner uniform's equipment layers) are AI-generated
 with Higgsfield (GPT Image 2) and cut to 16x16 by tools/ai_textures.py; the sheets
-(furniture-sheet-1.png, prison-sheet-1.png, parts-sheet-1.png, bionics-sheet-1.png) and their prompts are in art/higgsfield/. The part and bionic item icons are drawn by tools/ai_textures.py in the colours and design of the parts and bionics sheets.
+(furniture-sheet-1.png, prison-sheet-1.png, parts-sheet-1.png, bionics-sheet-1.png) and their prompts are in art/higgsfield/. The part and bionic item icons are drawn by tools/ai_textures.py in the colours and design of the parts and bionics sheets. The textures marked done in art/higgsfield/REGEN-INVENTORY.md are AI-generated with Higgsfield (GPT Image 2) on the art/higgsfield/regen-*.png sheets and cut to 16x16 by tools/ai_regen.py.
 
 The prison (`foundry_blueprints/medievaloak/prison*.json`, tools/make_prison.py) and its blocks,
 including the warden's desk hut block (`hut_warden`), are Foundry's own; MineColonies has no prison.
