@@ -1,0 +1,160 @@
+# Data-driven Random Events (`foundry_events`)
+
+Foundry Settlements loads random events from server data packs at:
+
+```text
+data/<namespace>/foundry_events/<id>.json
+```
+
+Any mod or data pack can add new events or override existing ones by placing JSON files under `data/<ns>/foundry_events/`. The resulting event id is `<namespace>:<id>` (events in `foundry_settlements` can also be referenced by their short `<id>`).
+
+## Schema
+
+Every event file is a JSON object with the following fields:
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `category` | `"threat_big" \| "threat_small" \| "good" \| "neutral" \| "weather"` | required | Pacing bucket used by the scheduler. |
+| `weight` | number (`>= 0`) | `1.0` | Relative selection weight among eligible events. |
+| `cooldown_days` | integer (`>= 0`) | `0` | Minimum Foundry days (24,000 ticks each) before this event may fire again. |
+| `min_colonists` | integer (`>= 0`) | `0` | Minimum non-prisoner colonists required. |
+| `min_wealth` | number (`>= 0`) | `0.0` | Minimum colony wealth required. |
+| `seasons` | string[] | `[]` | Optional season filter (empty = any). |
+| `biomes` | string[] | `[]` | Optional biome filter (empty = any). |
+| `dimensions` | string[] | `[]` | Optional dimension filter, e.g. `["minecraft:overworld"]` (empty = any). |
+| `requires` | object | `{}` | Optional prerequisites: `buildings`, `blocks`, `research`, `rules`, `room`, `room_or_jail`, `no_active_guest`. |
+| `duration` | `{ "ticks": n \| [min, max] }` or `{ "days": n \| [min, max] }` | omitted | Optional duration range rolled when the event starts. |
+| `letter` | `{ "key", "fallback"?, "kind"?: "good" \| "bad" \| "neutral", "sound"? }` | omitted | Optional notification line delivered to the colony. |
+| `effects` | array of effect steps | required (non-empty) | Ordered list of typed effect steps run when the event fires. |
+
+Unknown fields or unknown effect types are rejected with a clear error message.
+
+## Effect steps
+
+Each entry in `effects` is tagged by `"type"`:
+
+- **`mood`**: adds a timed thought to colonists.
+  - `thought` (string, required): known thought key or custom thought id.
+  - `raw` (integer, optional): raw mood points override (doubled to Foundry mood scale).
+  - `duration_days` (integer, optional): duration override in days.
+  - `targets` (`"all"` or `{ "random": n }`, default `"all"`).
+  - `area` (integer radius in blocks, optional): restrict to colonists within `area` of the event spot.
+- **`spawn_mobs`**: spawns mobs at the colony edge or event point.
+  - `entity` (string, required): entity type id (e.g. `"minecraft:wolf"`).
+  - `count` (integer or `[min, max]`, required): number of mobs to spawn.
+  - `disposition` (`"hostile" | "frenzied" | "tame"`, default `"hostile"`).
+  - `at` (`"edge" | "point"`, default `"edge"`).
+- **`spawn_items`**: drops items from a loot table or an explicit item id.
+  - `loot_table` (string, optional): loot table id to roll.
+  - `item` (string, optional): item id to drop.
+  - `count` (integer or `[min, max]`, optional, default `1`): stack count when using `item`.
+  - `crates` (boolean, default `false`): when `true`, drops from overhead sky height.
+  - `at` (`"edge" | "point"`, default `"edge"`).
+- **`temperature_offset`**: shifts outdoor temperature around the colony for a duration.
+  - `delta_c` (number, required): temperature shift in degrees Celsius (negative for cold snaps, positive for heat waves).
+  - `duration_ticks` (integer, optional): overrides the event's rolled `duration` (defaults to 1 day).
+- **`faction_goodwill`**: shifts goodwill with a world faction.
+  - `faction` (`"random_friendly" | "random_non_hostile" | "random_any"` or `{ "named": "<name>" }`, default `"random_friendly"`).
+  - `delta` (number, required): goodwill change.
+- **`marker`**: places a timed map marker (synced to Frontier and lodestone compasses).
+  - `label_key` (string, required): translation key for the marker label.
+  - `label_fallback` (string, optional): fallback English label.
+  - `colour` (integer RGB, optional, default `0xF1C40F`).
+  - `duration_hours` (integer, optional): marker lifetime in game hours (1,000 ticks each).
+  - `at` (`"edge" | "point"`, default `"edge"`).
+- **`guest`**: runs one of the built-in guest arrival flows (`"wanderer"`, `"refugee"`, `"crash"`, `"visitor"`).
+
+Additional effect steps (`weather`, `light_offset`, `crop_effect`, `power_effect`, `health`, `structure`, `run_function`) are planned for follow-up PRs.
+
+## Pacing and rules
+
+The scheduler maintains a **threat budget** that scales with colony population, colony wealth, days survived, and difficulty:
+
+- `events_enabled` (`true` / `false`, default `true`): enables or pauses automatic random events (forced `/foundry event fire` still runs).
+- `events_difficulty` (`"easy"` / `"normal"` / `"hard"`, default `"normal"`): scales the threat budget (`0.65x`, `1.0x`, `1.45x`) and spacing between events.
+- `events_min_gap_days` (`0..=30`, default `2`): minimum days between two `threat_big` events so major threats never stack back-to-back.
+
+## Commands
+
+- `/foundry event list`: lists every registered event, its category, and remaining cooldown.
+- `/foundry event fire <id> [here]` (op 2): queues an event to fire on the next pass, optionally centred at your current position.
+- `/foundry event next` (op 2): displays the next planned event and approximate time until it fires.
+
+## Worked examples
+
+### Example 1: Supply drop (`data/example_pack/foundry_events/supply_drop.json`)
+
+Drops supplies from the sky at the colony edge, marks the drop site on the map, and gives all colonists a short mood boost:
+
+```json
+{
+  "category": "good",
+  "weight": 1.2,
+  "cooldown_days": 5,
+  "min_colonists": 2,
+  "duration": { "days": 1 },
+  "letter": {
+    "key": "message.example_pack.supply_drop",
+    "fallback": "A supply crate fell near the colony!",
+    "kind": "good"
+  },
+  "effects": [
+    {
+      "type": "spawn_items",
+      "item": "minecraft:bread",
+      "count": [6, 12],
+      "crates": true,
+      "at": "edge"
+    },
+    {
+      "type": "marker",
+      "label_key": "marker.example_pack.supply_drop",
+      "label_fallback": "Supply drop",
+      "colour": 3066993,
+      "duration_hours": 12,
+      "at": "edge"
+    },
+    {
+      "type": "mood",
+      "thought": "supply_drop_boost",
+      "raw": 4,
+      "duration_days": 1,
+      "targets": "all"
+    }
+  ]
+}
+```
+
+### Example 2: Sudden cold snap (`data/example_pack/foundry_events/cold_snap.json`)
+
+Drops outdoor temperatures by 18 C for 1-2 days, lowers goodwill with a friendly faction if ignored, and spawns a small pack of frenzied wolves at the edge:
+
+```json
+{
+  "category": "weather",
+  "weight": 0.8,
+  "cooldown_days": 8,
+  "min_colonists": 3,
+  "min_wealth": 500.0,
+  "dimensions": ["minecraft:overworld"],
+  "duration": { "days": [1, 2] },
+  "letter": {
+    "key": "message.example_pack.cold_snap",
+    "fallback": "A bitter cold snap has settled over the colony.",
+    "kind": "bad"
+  },
+  "effects": [
+    {
+      "type": "temperature_offset",
+      "delta_c": -18.0
+    },
+    {
+      "type": "spawn_mobs",
+      "entity": "minecraft:wolf",
+      "count": [2, 4],
+      "disposition": "frenzied",
+      "at": "edge"
+    }
+  ]
+}
+```

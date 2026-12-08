@@ -1,0 +1,16 @@
+{
+  "category": "good",
+  "weight": 1.0,
+  "cooldown_days": 4,
+  "requires": {
+    "buildings": ["tavern"],
+    "room": true,
+    "no_active_guest": "visitor"
+  },
+  "effects": [
+    {
+      "type": "guest",
+      "kind": "visitor"
+    }
+  ]
+}

@@ -398,7 +398,8 @@ impl super::camp::Camp {
         if let Some(t) = self.rt.rooms.room_at(pos).and_then(|r| r.t_c) {
             return Some(t);
         }
-        w.climate_at(pos).map(|c| outdoor_c(&c))
+        let offset = self.event_temp_offset(w.time());
+        w.climate_at(pos).map(|c| outdoor_c(&c) + offset)
     }
 
     /// The thermal pass: call from the rooms' update tick.
@@ -417,10 +418,11 @@ impl super::camp::Camp {
             },
             _ => heating.is_on(pos, src, now),
         };
+        let event_offset = self.event_temp_offset(now);
         self.rt.rooms.update_thermal(
             now,
             PASS_BUDGET,
-            &|r| w.climate_at(r.centre()).map(|c| outdoor_c(&c)),
+            &|r| w.climate_at(r.centre()).map(|c| outdoor_c(&c) + event_offset),
             &|r| spots.iter().filter(|p| r.contains(**p)).count() as u32,
             &on,
         );

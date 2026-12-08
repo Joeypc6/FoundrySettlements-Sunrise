@@ -2707,5 +2707,15 @@
   "guide.foundry_settlements.burns.1": "Burns hurt more per hit point than cuts and carry a 30% base infection risk; severe untended burns can leave permanent scars.",
   "guide.foundry_settlements.burns.2": "Jump into water within 10 seconds of a fresh burn to cool it, right-click medicine to self-tend, or rest near a colony hospital bed for a Doctor to tend you.",
   "guide.foundry_settlements.burns.3": "Use /foundry burns to inspect your burn state, and /foundry config fire_burns, player_burns, or burn_severity_percent to tune or toggle burns.",
-  "title.foundry_settlements.entering": "Entering %s"
+  "title.foundry_settlements.entering": "Entering %s",
+  "message.foundry_settlements.config_choice": "%s must be one of: %s.",
+  "faction.foundry_settlements.why_event": "a colony event",
+  "message.foundry_settlements.event_list_header": "Registered events (%s):",
+  "message.foundry_settlements.event_list_ready": "  %s [%s] — ready",
+  "message.foundry_settlements.event_list_cooldown": "  %s [%s] — cooldown %sh",
+  "message.foundry_settlements.event_unknown": "Unknown event: %s.",
+  "message.foundry_settlements.event_coming_here": "The %s event starts here at the next pass.",
+  "message.foundry_settlements.event_next_disabled": "Random events are disabled.",
+  "message.foundry_settlements.event_next": "Next planned event: %s [%s] in ~%sh.",
+  "message.foundry_settlements.event_next_none": "No eligible random event is planned."
 }

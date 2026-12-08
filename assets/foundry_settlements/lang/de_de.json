@@ -2707,5 +2707,15 @@
   "guide.foundry_settlements.burns.1": "Verbrennungen schmerzen pro Trefferpunkt stärker als Schnitte und bergen 30 % Grundrisiko für Infektionen; schwere unversorgte Verbrennungen können Narben hinterlassen.",
   "guide.foundry_settlements.burns.2": "Springe binnen 10 Sekunden in Wasser, um frische Verbrennungen zu kühlen, nutze Medizin per Rechtsklick oder ruhe nahe einem Kolonie-Krankenhausbett für einen Arzt.",
   "guide.foundry_settlements.burns.3": "Nutze /foundry burns für deinen Brandstatus sowie /foundry config fire_burns, player_burns oder burn_severity_percent zum Anpassen.",
-  "title.foundry_settlements.entering": "Du betrittst %s"
+  "title.foundry_settlements.entering": "Du betrittst %s",
+  "message.foundry_settlements.config_choice": "%s muss einer dieser Werte sein: %s.",
+  "faction.foundry_settlements.why_event": "ein Kolonieereignis",
+  "message.foundry_settlements.event_list_header": "Registrierte Ereignisse (%s):",
+  "message.foundry_settlements.event_list_ready": "  %s [%s] — bereit",
+  "message.foundry_settlements.event_list_cooldown": "  %s [%s] — Abklingzeit %s Std.",
+  "message.foundry_settlements.event_unknown": "Unbekanntes Ereignis: %s.",
+  "message.foundry_settlements.event_coming_here": "Das Ereignis %s startet beim nächsten Durchlauf hier.",
+  "message.foundry_settlements.event_next_disabled": "Zufallsereignisse sind deaktiviert.",
+  "message.foundry_settlements.event_next": "Nächstes geplantes Ereignis: %s [%s] in ~%s Std.",
+  "message.foundry_settlements.event_next_none": "Kein passendes Zufallsereignis geplant."
 }

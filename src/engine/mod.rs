@@ -19,6 +19,7 @@ pub mod crops;
 // REPAIR-RP2
 pub mod damage;
 // FACTIONS-EVO WS
+pub mod events;
 pub mod evolution;
 pub mod regions;
 // FACTIONS-EVO S2
@@ -441,6 +442,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
                     }
                 }
             }
+            let event_registry = events::get(&*host);
             let mut w = world::SunriseWorld {
                 host: RefCell::new(&mut *host),
                 level,
@@ -454,6 +456,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
             };
             w.keep_hands();
             camp.rt.research_speed = state.rules.research_speed;
+            camp.rt.trade.event_registry = Some(event_registry);
             // KIDNAP (begin)
             camp.rt.rules = state.rules.clone();
             // KIDNAP (end)

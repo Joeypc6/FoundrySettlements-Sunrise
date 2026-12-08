@@ -1,0 +1,15 @@
+{
+  "category": "threat_small",
+  "weight": 1.0,
+  "cooldown_days": 5,
+  "requires": {
+    "room": true,
+    "no_active_guest": "refugee"
+  },
+  "effects": [
+    {
+      "type": "guest",
+      "kind": "refugee"
+    }
+  ]
+}
