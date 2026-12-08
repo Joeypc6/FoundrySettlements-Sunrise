@@ -419,6 +419,7 @@ impl Hooks for Mod {
         engine::preview::client_tick(host);
         engine::gore_client::client_tick(host);
         engine::burns::client_tick(host);
+        engine::jade::client_tick(host);
     }
 
     fn render_gui_post(&self, host: &dyn ClientHost, event: &mut RenderGuiPostEvent<'_>) {
