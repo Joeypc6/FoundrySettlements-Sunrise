@@ -2521,5 +2521,6 @@
   "message.foundry_settlements.quest_stranger_row": "Quest: Someone is being held at %s %s (%s h left)",
   "thought.foundry_settlements.ate_raw_food": "Ate raw food",
   "tooltip.foundry_settlements.food_rebalance": "Food: %s | Saturation: %s",
-  "tooltip.foundry_settlements.food_raw_penalty": "Raw food (mood penalty for colonists)"
+  "tooltip.foundry_settlements.food_raw_penalty": "Raw food (mood penalty for colonists)",
+  "message.foundry_settlements.animal_herd_empty": "No animals in the herd."
 }

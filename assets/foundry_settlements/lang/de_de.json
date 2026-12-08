@@ -2521,5 +2521,6 @@
   "message.foundry_settlements.quest_stranger_row": "Auftrag: Jemand wird bei %s %s festgehalten (noch %s Std.)",
   "thought.foundry_settlements.ate_raw_food": "Rohes Essen gegessen",
   "tooltip.foundry_settlements.food_rebalance": "Nahrung: %s | Sättigung: %s",
-  "tooltip.foundry_settlements.food_raw_penalty": "Rohes Essen (Stimmungsabzug für Kolonisten)"
+  "tooltip.foundry_settlements.food_raw_penalty": "Rohes Essen (Stimmungsabzug für Kolonisten)",
+  "message.foundry_settlements.animal_herd_empty": "Keine Tiere in der Herde."
 }
