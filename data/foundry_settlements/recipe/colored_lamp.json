@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    "IGI",
+    "GLG",
+    "IGI"
+  ],
+  "key": {
+    "I": "minecraft:iron_nugget",
+    "G": "minecraft:glass",
+    "L": "minecraft:glowstone_dust"
+  },
+  "result": {
+    "id": "foundry_settlements:colored_lamp",
+    "count": 2
+  }
+}

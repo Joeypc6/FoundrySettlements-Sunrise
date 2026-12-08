@@ -1,0 +1,6 @@
+{
+  "parent": "minecraft:block/cube_all",
+  "textures": {
+    "all": "foundry_settlements:block/colored_lamp_cyan"
+  }
+}
