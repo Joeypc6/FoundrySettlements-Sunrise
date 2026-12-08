@@ -21,6 +21,8 @@ struct EventMockWorld {
     spawned_mobs: Vec<(String, Pos, u32, MobDisposition)>,
     spawned_items: Vec<(Pos, Option<String>, Option<String>, u32, bool)>,
     spawned_raiders: u32,
+    short_circuits: Vec<(Pos, u32)>,
+    crop_blights: Vec<(Pos, u32, u64)>,
 }
 
 impl World for EventMockWorld {
@@ -88,6 +90,14 @@ impl World for EventMockWorld {
         self.spawned_items.push((at, loot_table.map(str::to_owned), item.map(str::to_owned), count, crates));
         1
     }
+    fn event_short_circuit(&mut self, at: Pos, radius: u32) -> bool {
+        self.short_circuits.push((at, radius));
+        true
+    }
+    fn event_crop_blight(&mut self, at: Pos, radius: u32, seed: u64) -> u32 {
+        self.crop_blights.push((at, radius, seed));
+        3
+    }
 }
 
 fn test_camp(colonists: usize) -> Camp {
@@ -115,10 +125,30 @@ fn shipped_event_files_parse_and_validate() {
         reg.load_json(&id, &raw).unwrap_or_else(|e| panic!("shipped file failed: {e}"));
         count += 1;
     }
-    assert!(count >= 4, "expected at least 4 shipped events, got {count}");
+    assert_eq!(count, 19, "expected 19 shipped events, got {count}");
     let shipped = EventRegistry::shipped();
     assert_eq!(shipped.len(), count);
-    for key in ["wanderer", "refugee", "crash", "visitor"] {
+    for key in [
+        "wanderer",
+        "refugee",
+        "crash",
+        "visitor",
+        "night_lights",
+        "colony_feast",
+        "animals_join",
+        "animal_self_tame",
+        "supply_crates",
+        "meteorite",
+        "masterwork",
+        "heat_wave",
+        "cold_snap",
+        "eclipse",
+        "power_storm",
+        "short_circuit",
+        "mad_animal",
+        "crop_blight",
+        "social_letter",
+    ] {
         assert!(shipped.get(key).is_some(), "missing shipped event {key}");
         assert!(shipped.get(&format!("minecraft:{key}")).is_some(), "bare command id lookup failed for {key}");
     }
@@ -353,4 +383,155 @@ fn event_rules_validate_choices_and_bounds() {
     assert_eq!(decoded.events_min_gap_days, 2);
     assert_eq!(EventSettings::of(&r).difficulty, EventDifficulty::Hard);
     assert_eq!(EventCategory::ThreatBig.key(), "threat_big");
+}
+
+#[test]
+fn every_easy_event_fires_with_seeded_rng() {
+    let now = 10 * DAY;
+
+    let mut camp = test_camp(3);
+    let mut w = EventMockWorld { time: now, ..Default::default() };
+    assert_eq!(camp.fire_event_by_id(&mut w, now, "night_lights", None).unwrap(), "foundry_settlements:night_lights");
+    assert!(camp.colonists.iter().all(|c| c.thoughts.list.iter().any(|t| t.key == "saw_night_lights" && t.raw == 7)));
+
+    let mut camp = test_camp(3);
+    camp.hall = Some([0, 64, 0]);
+    let mut w = EventMockWorld { time: now, ..Default::default() };
+    assert_eq!(camp.fire_event_by_id(&mut w, now, "colony_feast", None).unwrap(), "foundry_settlements:colony_feast");
+    assert!(camp.colonists.iter().all(|c| c.thoughts.list.iter().any(|t| t.key == "attended_feast" && t.raw == 4)));
+
+    let mut camp = test_camp(2);
+    let mut w = EventMockWorld { time: now, ..Default::default() };
+    assert_eq!(camp.fire_event_by_id(&mut w, now, "animals_join", None).unwrap(), "foundry_settlements:animals_join");
+    assert_eq!(w.spawned_mobs.len(), 1);
+    assert_eq!(w.spawned_mobs[0].0, "minecraft:sheep");
+    assert!((2..=5).contains(&w.spawned_mobs[0].2));
+    assert_eq!(w.spawned_mobs[0].3, MobDisposition::Tame);
+
+    let mut camp = test_camp(2);
+    let mut w = EventMockWorld { time: now, ..Default::default() };
+    assert_eq!(camp.fire_event_by_id(&mut w, now, "animal_self_tame", None).unwrap(), "foundry_settlements:animal_self_tame");
+    assert_eq!(w.spawned_mobs.len(), 1);
+    assert_eq!(w.spawned_mobs[0].2, 1);
+    assert_eq!(w.spawned_mobs[0].3, MobDisposition::Tame);
+
+    let mut camp = test_camp(2);
+    let mut w = EventMockWorld { time: now, ..Default::default() };
+    assert_eq!(camp.fire_event_by_id(&mut w, now, "supply_crates", None).unwrap(), "foundry_settlements:supply_crates");
+    assert_eq!(w.spawned_items.len(), 1);
+    assert!(w.spawned_items[0].4);
+    assert!((3..=6).contains(&w.spawned_items[0].3));
+    assert!(markers::markers(&camp).iter().any(|m| m.id.starts_with("event-supply_crates") && m.label.to_english() == "Supply crates"));
+
+    let mut camp = test_camp(2);
+    let mut w = EventMockWorld { time: now, ..Default::default() };
+    assert_eq!(camp.fire_event_by_id(&mut w, now, "meteorite", None).unwrap(), "foundry_settlements:meteorite");
+    assert_eq!(w.spawned_items.len(), 3);
+    assert!(markers::markers(&camp).iter().any(|m| m.id.starts_with("event-meteorite") && m.label.to_english() == "Meteorite"));
+
+    let mut camp = test_camp(3);
+    let mut w = EventMockWorld { time: now, ..Default::default() };
+    assert_eq!(camp.fire_event_by_id(&mut w, now, "masterwork", None).unwrap(), "foundry_settlements:masterwork");
+    let proud = camp.colonists.iter().filter(|c| c.thoughts.list.iter().any(|t| t.key == "crafted_masterwork")).count();
+    assert_eq!(proud, 1);
+
+    let mut camp = test_camp(2);
+    let mut w = EventMockWorld { time: now, ..Default::default() };
+    assert_eq!(camp.fire_event_by_id(&mut w, now, "heat_wave", None).unwrap(), "foundry_settlements:heat_wave");
+    assert!((camp.event_temp_offset(now) - 17.0).abs() < 1e-3);
+
+    let mut camp = test_camp(2);
+    let mut w = EventMockWorld { time: now, ..Default::default() };
+    assert_eq!(camp.fire_event_by_id(&mut w, now, "cold_snap", None).unwrap(), "foundry_settlements:cold_snap");
+    assert!((camp.event_temp_offset(now) - (-20.0)).abs() < 1e-3);
+
+    let mut camp = test_camp(2);
+    let mut w = EventMockWorld { time: now, ..Default::default() };
+    assert_eq!(camp.fire_event_by_id(&mut w, now, "eclipse", None).unwrap(), "foundry_settlements:eclipse");
+    assert_eq!(camp.event_light_offset(now), -15);
+    camp.events_step(&mut w, now + 31_000);
+    assert_eq!(camp.event_light_offset(now + 31_000), 0);
+
+    let mut camp = test_camp(2);
+    let mut w = EventMockWorld { time: now, ..Default::default() };
+    assert_eq!(camp.fire_event_by_id(&mut w, now, "power_storm", None).unwrap(), "foundry_settlements:power_storm");
+    assert!(camp.event_power_outage(now));
+    camp.events_step(&mut w, now + 13_000);
+    assert!(!camp.event_power_outage(now + 13_000));
+
+    let mut camp = test_camp(2);
+    let mut w = EventMockWorld { time: now, ..Default::default() };
+    assert_eq!(camp.fire_event_by_id(&mut w, now, "short_circuit", None).unwrap(), "foundry_settlements:short_circuit");
+    assert_eq!(w.short_circuits.len(), 1);
+    assert_eq!(w.short_circuits[0].1, 24);
+
+    let mut camp = test_camp(2);
+    let mut w = EventMockWorld { time: now, ..Default::default() };
+    assert_eq!(camp.fire_event_by_id(&mut w, now, "mad_animal", None).unwrap(), "foundry_settlements:mad_animal");
+    assert_eq!(w.spawned_mobs.len(), 1);
+    assert_eq!(w.spawned_mobs[0].2, 1);
+    assert_eq!(w.spawned_mobs[0].3, MobDisposition::Frenzied);
+
+    let mut camp = test_camp(2);
+    let mut w = EventMockWorld { time: now, ..Default::default() };
+    assert_eq!(camp.fire_event_by_id(&mut w, now, "crop_blight", None).unwrap(), "foundry_settlements:crop_blight");
+    assert_eq!(w.crop_blights.len(), 1);
+    assert_eq!(w.crop_blights[0].1, 3);
+
+    let mut camp = test_camp(3);
+    let mut w = EventMockWorld { time: now, ..Default::default() };
+    assert_eq!(camp.fire_event_by_id(&mut w, now, "social_letter", None).unwrap(), "foundry_settlements:social_letter");
+    let social = camp.colonists.iter().filter(|c| c.thoughts.list.iter().any(|t| t.key == "colony_milestone")).count();
+    assert_eq!(social, 2);
+}
+
+#[test]
+fn cooldowns_enforced_for_blight_short_circuit_and_meteorite() {
+    let mut camp = test_camp(3);
+    let mut w = EventMockWorld { time: 5 * DAY, ..Default::default() };
+    let t0 = w.time;
+    let reg = camp.event_registry();
+
+    camp.fire_event_by_id(&mut w, t0, "crop_blight", None).unwrap();
+    let blight = reg.get("crop_blight").unwrap();
+    assert!(!camp.event_def_ok(blight, t0 + 29 * DAY));
+    assert!(camp.event_def_ok(blight, t0 + 30 * DAY));
+
+    camp.fire_event_by_id(&mut w, t0, "short_circuit", None).unwrap();
+    let sc = reg.get("short_circuit").unwrap();
+    assert!(!camp.event_def_ok(sc, t0 + 7 * DAY));
+    assert!(camp.event_def_ok(sc, t0 + 8 * DAY));
+
+    camp.fire_event_by_id(&mut w, t0, "meteorite", None).unwrap();
+    let meteor = reg.get("meteorite").unwrap();
+    assert!(!camp.event_def_ok(meteor, t0 + 359 * DAY));
+    assert!(camp.event_def_ok(meteor, t0 + 360 * DAY));
+}
+
+#[test]
+fn shipped_events_have_en_and_de_lang_keys() {
+    use crate::core::event_registry::EffectStep;
+    let en: serde_json::Value = serde_json::from_str(include_str!("../../../assets/foundry_settlements/lang/en_us.json")).unwrap();
+    let de: serde_json::Value = serde_json::from_str(include_str!("../../../assets/foundry_settlements/lang/de_de.json")).unwrap();
+    let reg = EventRegistry::shipped();
+    for def in reg.all() {
+        if let Some(letter) = &def.letter {
+            assert!(en.get(&letter.key).is_some(), "en_us.json missing {}", letter.key);
+            assert!(de.get(&letter.key).is_some(), "de_de.json missing {}", letter.key);
+        }
+        for step in &def.effects {
+            match step {
+                EffectStep::Marker { label_key, .. } => {
+                    assert!(en.get(label_key).is_some(), "en_us.json missing {label_key}");
+                    assert!(de.get(label_key).is_some(), "de_de.json missing {label_key}");
+                }
+                EffectStep::Mood { thought, .. } => {
+                    let key = format!("thought.foundry_settlements.{thought}");
+                    assert!(en.get(&key).is_some(), "en_us.json missing {key}");
+                    assert!(de.get(&key).is_some(), "de_de.json missing {key}");
+                }
+                _ => {}
+            }
+        }
+    }
 }

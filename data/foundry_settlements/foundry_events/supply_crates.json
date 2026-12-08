@@ -1,0 +1,29 @@
+{
+  "category": "good",
+  "weight": 1.2,
+  "cooldown_days": 6,
+  "dimensions": ["minecraft:overworld"],
+  "letter": {
+    "key": "message.foundry_settlements.event_supply_crates",
+    "fallback": "Supply crates have fallen from the sky near the colony!",
+    "kind": "good"
+  },
+  "effects": [
+    {
+      "type": "spawn_items",
+      "loot_table": "minecraft:chests/village/village_plains_house",
+      "item": "minecraft:bread",
+      "count": [3, 6],
+      "crates": true,
+      "at": "edge"
+    },
+    {
+      "type": "marker",
+      "label_key": "marker.foundry_settlements.supply_crates",
+      "label_fallback": "Supply crates",
+      "colour": 3066993,
+      "duration_hours": 12,
+      "at": "edge"
+    }
+  ]
+}

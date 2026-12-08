@@ -1,0 +1,19 @@
+{
+  "category": "weather",
+  "weight": 0.9,
+  "cooldown_days": 14,
+  "min_colonists": 2,
+  "dimensions": ["minecraft:overworld"],
+  "duration": { "ticks": [36000, 84000] },
+  "letter": {
+    "key": "message.foundry_settlements.event_heat_wave",
+    "fallback": "A sweltering heat wave has settled over the colony (+17 C).",
+    "kind": "bad"
+  },
+  "effects": [
+    {
+      "type": "temperature_offset",
+      "delta_c": 17.0
+    }
+  ]
+}

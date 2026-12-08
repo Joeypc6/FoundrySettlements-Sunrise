@@ -1,0 +1,24 @@
+{
+  "category": "good",
+  "weight": 1.0,
+  "cooldown_days": 10,
+  "min_colonists": 2,
+  "requires": {
+    "buildings": ["townhall"]
+  },
+  "duration": { "ticks": [2000, 6000] },
+  "letter": {
+    "key": "message.foundry_settlements.event_colony_feast",
+    "fallback": "A colonist is hosting a colony feast at the gathering hall!",
+    "kind": "good"
+  },
+  "effects": [
+    {
+      "type": "mood",
+      "thought": "attended_feast",
+      "raw": 4,
+      "duration_days": 10,
+      "targets": "all"
+    }
+  ]
+}

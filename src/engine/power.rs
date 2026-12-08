@@ -371,7 +371,8 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State,
         }
     }
 
-    if !state.rules.power_enabled || state.power.is_empty() {
+    let outage = state.camps.iter().any(|c| c.event_power_outage(time));
+    if !state.rules.power_enabled || state.power.is_empty() || outage {
         for camp in &mut state.camps {
             camp.sync_power_with_rules(&state.power, &state.rules);
         }
@@ -384,7 +385,8 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State,
     }
     pull_fluids_for_generators(host, level, state);
     let day_time = level.day_time(&*host).unwrap_or(0).rem_euclid(24_000);
-    let is_day = !(13_000..23_000).contains(&day_time);
+    let eclipsed = state.camps.iter().any(|c| c.event_light_offset(time) <= -10);
+    let is_day = !eclipsed && !(13_000..23_000).contains(&day_time);
     let raining = level.is_raining(&*host).unwrap_or(false);
     let mut events = Vec::new();
     state.power.step_generators(

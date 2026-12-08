@@ -1,0 +1,20 @@
+{
+  "category": "good",
+  "weight": 0.6,
+  "cooldown_days": 10,
+  "min_colonists": 1,
+  "letter": {
+    "key": "message.foundry_settlements.event_masterwork",
+    "fallback": "A colonist has crafted a masterwork piece of exceptional quality!",
+    "kind": "good"
+  },
+  "effects": [
+    {
+      "type": "mood",
+      "thought": "crafted_masterwork",
+      "raw": 4,
+      "duration_days": 3,
+      "targets": { "random": 1 }
+    }
+  ]
+}

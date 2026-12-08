@@ -1,0 +1,18 @@
+{
+  "category": "weather",
+  "weight": 0.8,
+  "cooldown_days": 15,
+  "dimensions": ["minecraft:overworld"],
+  "duration": { "ticks": [18000, 30000] },
+  "letter": {
+    "key": "message.foundry_settlements.event_eclipse",
+    "fallback": "An eclipse has darkened the sky. Crops pause and solar power is cut.",
+    "kind": "neutral"
+  },
+  "effects": [
+    {
+      "type": "light_offset",
+      "delta": -15
+    }
+  ]
+}
