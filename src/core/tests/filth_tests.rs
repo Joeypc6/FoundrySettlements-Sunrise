@@ -316,13 +316,27 @@ fn the_block_declares_every_kind_and_level_with_art_and_names() {
         for level in 1..=5 {
             let name = format!("filth_{}_{level}", kind.key());
             let turns = variants["variants"][format!("kind={},level={level}", kind.key())].as_array().expect("a variant");
-            assert!(turns.len() == 4 && turns.iter().all(|t| t["model"] == format!("foundry_settlements:block/{name}")), "{name}");
-            assert!(root().join(format!("assets/foundry_settlements/models/block/{name}.json")).is_file(), "{name}");
-            assert!(root().join(format!("assets/foundry_settlements/textures/block/{name}.png")).is_file(), "{name}");
+            if kind == Kind::Blood {
+                // NEW-BLOOD2: 3 noise variants x 4 Y rotations = 12 entries sharing the single base stain texture.
+                assert_eq!(turns.len(), 12, "{name}");
+                for t in turns {
+                    let model = t["model"].as_str().expect("model string");
+                    let short = model.strip_prefix("foundry_settlements:block/").expect("our block model");
+                    assert!(short.starts_with(&name), "{model}");
+                    assert!(root().join(format!("assets/foundry_settlements/models/block/{short}.json")).is_file(), "{short}");
+                }
+                assert!(root().join("assets/foundry_settlements/textures/block/filth_blood_1.png").is_file(), "base blood texture");
+            } else {
+                assert!(turns.len() == 4 && turns.iter().all(|t| t["model"] == format!("foundry_settlements:block/{name}")), "{name}");
+                assert!(root().join(format!("assets/foundry_settlements/models/block/{name}.json")).is_file(), "{name}");
+                assert!(root().join(format!("assets/foundry_settlements/textures/block/{name}.png")).is_file(), "{name}");
+            }
         }
         assert_eq!(langs[0][kind.def().lang], kind.def().en);
         assert!(langs[1][kind.def().lang].is_string(), "{}", kind.key());
     }
+    assert_eq!(langs[0]["filth.foundry_settlements.blood_pool"], "Blood pool");
+    assert!(langs[1]["filth.foundry_settlements.blood_pool"].is_string());
     assert!(BLOCK.ends_with(":filth") && langs[0]["block.foundry_settlements.filth"].is_string());
 }
 
@@ -337,9 +351,73 @@ fn the_filth_rules_have_their_bounds() {
     assert!(r.set("filth_tracking_percent", "500").is_ok());
     assert!(r.set("filth_tracking_percent", "501").is_err());
     assert!(r.set("filth_tracking_percent", "-1").is_err());
-    assert_eq!(filth::Settings::of(&r), filth::Settings { off: true, tracking_percent: 500 });
+    assert_eq!(r.get("filth_blood_percent").as_deref(), Some("100"));
+    assert!(r.set("filth_blood_percent", "300").is_ok());
+    assert!(r.set("filth_blood_percent", "301").is_err());
+    assert!(r.set("filth_blood_percent", "-1").is_err());
+    assert_eq!(filth::Settings::of(&r), filth::Settings { off: true, tracking_percent: 500, blood_percent: 300 });
     // Older saved rules load with the defaults.
     assert!(Rules::decode("{}").filth);
+    assert_eq!(Rules::decode("{}").filth_blood_percent, 100);
+}
+
+#[test]
+fn blood_at_max_level_spills_into_adjacent_cell_to_grow_pool() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(0, &mut m);
+    assert!(camp.add_filth(&mut m, AT, Kind::Blood, 5));
+    assert_eq!(lies(&m, AT), Some((Kind::Blood, 5)));
+    assert!(filth::is_blood_pool(Kind::Blood, 5));
+    // Pre-seed a non-first neighbour with blood level 1: overflow prefers thickening existing blood first.
+    let south = [AT[0], AT[1], AT[2] + 1];
+    assert!(camp.add_filth(&mut m, south, Kind::Blood, 1));
+    assert!(camp.add_filth(&mut m, AT, Kind::Blood, 3));
+    assert_eq!(lies(&m, south), Some((Kind::Blood, 2)), "spill-on-full thickens adjacent blood by 1");
+    // Fill south to 5; next spill from AT widens onto the first empty neighbour.
+    assert!(camp.add_filth(&mut m, south, Kind::Blood, 3));
+    assert_eq!(lies(&m, south), Some((Kind::Blood, 5)));
+    assert!(camp.add_filth(&mut m, AT, Kind::Blood, 2));
+    assert_eq!(lies(&m, [AT[0] + 1, AT[1], AT[2]]), Some((Kind::Blood, 1)));
+}
+
+#[test]
+fn partial_clean_steps_blood_pool_down_level_by_level() {
+    let mut m = Mock::default();
+    m.time = 1_000_000;
+    let mut camp = camp_with(1, &mut m);
+    let spot = hut(&mut m, &mut camp);
+    camp.rescan_rooms(&m);
+    let clean_before = camp.rt.rooms.room_at(spot).unwrap().stats.cleanliness;
+    assert!(camp.add_filth(&mut m, spot, Kind::Blood, 5));
+    assert!(camp.rt.rooms.room_at(spot).unwrap().stats.cleanliness < clean_before);
+    for expected in [4u8, 3, 2, 1] {
+        let done = camp.scrub(0, &mut m, spot, 100).unwrap();
+        assert!(!done, "partial clean keeps scrubbing at level {expected}");
+        assert_eq!(lies(&m, spot), Some((Kind::Blood, expected)));
+        assert_eq!(filth::is_blood_pool(Kind::Blood, expected), expected >= 3);
+    }
+    let done = camp.scrub(0, &mut m, spot, 200).unwrap();
+    assert!(done, "final scrub clears the cell");
+    assert_eq!(lies(&m, spot), None);
+    assert!((camp.rt.rooms.room_at(spot).unwrap().stats.cleanliness - clean_before).abs() < 1e-4);
+}
+
+#[test]
+fn filth_blood_percent_zero_suppresses_new_blood_only() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(0, &mut m);
+    camp.rt.filth.settings.blood_percent = 0;
+    assert!(!camp.add_filth(&mut m, AT, Kind::Blood, 2));
+    assert!(!camp.add_drip(&mut m, AT));
+    assert!(!camp.defer_filth(AT, Kind::Blood, 3));
+    assert!(!camp.combat_blood(&mut m, AT, "minecraft:player_attack", 10.0));
+    assert!(!camp.surgery_blood(&mut m, AT, true, false));
+    assert_eq!(lies(&m, AT), None);
+    // Non-blood filth is unaffected.
+    assert!(camp.add_filth(&mut m, AT, Kind::Dirt, 2));
+    assert_eq!(lies(&m, AT), Some((Kind::Dirt, 2)));
+    assert!(camp.add_filth(&mut m, AT, Kind::Vomit, 1));
+    assert_eq!(lies(&m, AT), Some((Kind::Vomit, 2)));
 }
 
 /// A closed 5 x 5 plank hut registered as a finished building; a floor cell inside it.

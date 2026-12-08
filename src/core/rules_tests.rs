@@ -10,7 +10,7 @@ fn defaults_match_the_table() {
         (8, 4, 20, 3, 0)
     );
     assert_eq!((r.abandon_clear_officers, r.research_speed, r.debug_away_speed, r.op_bypass_level, r.creative_research_completion), (false, 100, 1, 2, false));
-    assert_eq!(r.list().len(), 179);
+    assert_eq!(r.list().len(), 180);
     assert!(!r.raid_doctors_shelter);
     // VILLAGES-V1
     assert_eq!((r.villages_vanilla, r.villages_convert), (false, true));
@@ -31,8 +31,8 @@ fn defaults_match_the_table() {
         (r.creeper_death_explosion, r.creeper_death_fire, r.creeper_death_block_damage, r.creeper_swell_block_damage, r.volatile_oil_explodes),
         (true, true, false, true, true)
     );
-    // FILTH-FL1
-    assert_eq!((r.filth, r.filth_tracking_percent, r.filth_weathering, r.rubble_slows_players), (true, 100, true, true));
+    // FILTH-FL1 / NEW-BLOOD1
+    assert_eq!((r.filth, r.filth_tracking_percent, r.filth_blood_percent, r.filth_weathering, r.rubble_slows_players), (true, 100, 100, true, true));
     // FIRE-F1
     assert_eq!((r.fire_spread, r.fire_spread_percent, r.arson), (true, 100, true));
     // BURN1 / BURN2
