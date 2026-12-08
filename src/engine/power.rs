@@ -374,7 +374,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State,
     let outage = state.camps.iter().any(|c| c.event_power_outage(time));
     if !state.rules.power_enabled || state.power.is_empty() || outage {
         for camp in &mut state.camps {
-            camp.sync_power(&state.power);
+            camp.sync_power_with_rules(&state.power, &state.rules);
         }
         return;
     }
@@ -410,7 +410,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State,
     super::battery::tick_player_batteries(host, level, state, time);
 
     for camp in &mut state.camps {
-        camp.sync_power(&state.power);
+        camp.sync_power_with_rules(&state.power, &state.rules);
     }
 
     if time % SHOCK_INTERVAL == 0 && state.rules.power_shock_damage {

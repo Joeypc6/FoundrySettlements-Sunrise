@@ -188,7 +188,7 @@ pub enum Trait {
 
 
 /// Every perk: its lang key and English name (perks are saved by English name).
-pub const PERKS: [(&str, &str); 60] = [
+pub const PERKS: [(&str, &str); super::WORKS * 3] = [
     ("perk.foundry_settlements.steady_hands", "Steady Hands"),
     ("perk.foundry_settlements.scaffold_sense", "Scaffold Sense"),
     ("perk.foundry_settlements.master_builder", "Master Builder"),
@@ -251,6 +251,9 @@ pub const PERKS: [(&str, &str); 60] = [
     ("perk.foundry_settlements.patient_angler", "Patient Angler"),
     ("perk.foundry_settlements.deep_caster", "Deep Caster"),
     ("perk.foundry_settlements.master_angler", "Master Angler"),
+    ("perk.foundry_settlements.grounded", "Grounded"),
+    ("perk.foundry_settlements.circuit_savant", "Circuit Savant"),
+    ("perk.foundry_settlements.master_electrician", "Master Electrician"),
 ];
 
 /// A perk a colonist earns at skill levels 3, 6 and 9 of a work type.

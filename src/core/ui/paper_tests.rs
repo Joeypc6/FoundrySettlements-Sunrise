@@ -4,7 +4,8 @@ use super::build::{self, Targets};
 use super::compose::{self, Cmd, Env, Frame, Target, compose};
 use super::ids::{Act, Id};
 use super::layout::{self, TEXTURES};
-use super::paper::{self, Paper, PaperView, PartState, Row, Tone};
+use super::paper::{PaperView, PartState, Row, Tone};
+use super::registry::{self, Window};
 use super::view::{Body, MAX_BYTES, Txt, View};
 use crate::core::body::{Kind, Side};
 use crate::core::camp::Camp;
@@ -75,11 +76,22 @@ pub(crate) fn camp() -> (Camp, u32, ColonistId) {
 }
 
 fn hut_screens(wp: u32) -> Vec<Screen> {
-    std::iter::once(Screen::Hut(wp)).chain((0..super::hut::TABS).map(|t| Screen::HutTab(wp, t))).collect()
+    std::iter::once(Screen::Hut(wp)).chain(registry::tabs(Window::Hut).iter().map(|t| super::hut::open(wp, t))).collect()
 }
 
 fn body_screens(id: ColonistId) -> Vec<Screen> {
-    std::iter::once(Screen::Colonist(id)).chain((0..=super::body::CONFIRM).map(|t| Screen::ColonistTab(id, t))).collect()
+    std::iter::once(Screen::Colonist(id)).chain(registry::tabs(Window::Body).iter().map(|t| super::body::open(id, t))).collect()
+}
+
+/// A graveyard with a burial: the hut whose page has a section.
+fn with_graveyard(camp: &mut Camp) -> u32 {
+    let order = camp.place_order(blueprint::hut(Work::Haul, 1), [200, 64, 0], 0, None, &[], None).unwrap();
+    camp.finish_order(order, 1);
+    let w = camp.workplaces.last_mut().unwrap();
+    w.building = "graveyard".into();
+    let wp = w.id;
+    camp.burials.push(crate::core::corpses::Burial { name: "Ada".into(), grave: [3, 64, 0], died: 3 * crate::core::thoughts::DAY, buried: 0, hut: Some(wp) });
+    wp
 }
 
 /// A colonist with a missing finger, a fitted arm, a wound and an order that waits for a part.
@@ -94,7 +106,8 @@ fn hurt(camp: &mut Camp, i: usize) {
 fn all_screens() -> Vec<(Camp, Screen)> {
     let (mut camp, wp, worker) = camp();
     hurt(&mut camp, 0);
-    hut_screens(wp).into_iter().chain(body_screens(worker)).map(|s| (camp.clone(), s)).collect()
+    let graveyard = with_graveyard(&mut camp);
+    hut_screens(wp).into_iter().chain(hut_screens(graveyard)).chain(body_screens(worker)).map(|s| (camp.clone(), s)).collect()
 }
 
 #[test]
@@ -123,17 +136,17 @@ fn tab_back_close_and_row_ids_map_to_their_clicks() {
     let (camp, wp, worker) = camp();
     let r = |t: &Targets, act, row| build::resolve(t, Id::new(act, row));
     let (_, hut) = built(&camp, Screen::Hut(wp), &Live::default());
-    for tab in 0..super::hut::TABS {
+    for tab in 0..5 {
         assert_eq!(r(&hut, Act::PaperTab, u16::from(tab)), Some(Click::Open(Screen::HutTab(wp, tab))));
     }
-    assert_eq!(r(&hut, Act::PaperTab, u16::from(super::hut::TABS)), None);
+    assert_eq!(r(&hut, Act::PaperTab, 5), None);
     assert_eq!(r(&hut, Act::Back, 0), Some(Click::Open(Screen::Orders)));
     assert_eq!(r(&hut, Act::Close, 0), Some(Click::Close));
     let (_, body) = built(&camp, Screen::Colonist(worker), &Live::default());
-    for tab in 0..super::body::TABS {
+    for tab in 0..7 {
         assert_eq!(r(&body, Act::PaperTab, u16::from(tab)), Some(Click::Open(Screen::ColonistTab(worker, tab))));
     }
-    assert_eq!(r(&body, Act::PaperTab, u16::from(super::body::CONFIRM)), None, "the confirmation is not a tab");
+    assert_eq!(r(&body, Act::PaperTab, u16::from(registry::slot(&super::body::CONFIRM))), None, "the confirmation is not a tab");
     assert_eq!(r(&body, Act::Back, 0), Some(Click::Open(Screen::Citizens)));
     // A row id is the server's row; a row that isn't a button, or past the list, is refused.
     for (screen, camp) in [(Screen::HutTab(wp, 1), &camp), (Screen::HutTab(wp, 2), &camp), (Screen::ColonistTab(worker, 4), &camp)] {
@@ -309,11 +322,12 @@ fn banish_asks_before_it_does_it() {
     let live = Live::default();
     let (_, t) = built(&camp, Screen::Colonist(worker), &live);
     assert!(row_of(&t, &Click::Banish { id: worker }).is_none(), "the overview only asks");
-    assert!(row_of(&t, &Click::Open(Screen::ColonistTab(worker, super::body::CONFIRM))).is_some());
-    let (_, t) = built(&camp, Screen::ColonistTab(worker, super::body::CONFIRM), &live);
+    let confirm = super::body::open(worker, &super::body::CONFIRM);
+    assert!(row_of(&t, &Click::Open(confirm)).is_some());
+    let (_, t) = built(&camp, confirm, &live);
     assert!(row_of(&t, &Click::Banish { id: worker }).is_some());
     assert!(row_of(&t, &Click::Open(Screen::Colonist(worker))).is_some(), "and offers to keep them");
-    let next = screens::apply(&mut camp, Screen::ColonistTab(worker, super::body::CONFIRM), &Click::Banish { id: worker }, false);
+    let next = screens::apply(&mut camp, confirm, &Click::Banish { id: worker }, false);
     assert_eq!(next, Some(Screen::Citizens), "their sheet is gone with them");
 }
 
@@ -325,8 +339,8 @@ fn banish_is_greyed_without_manage_huts_on_both_steps() {
         let Body::Colonist(p) = view.body else { panic!("not the colonist window") };
         matches!(p.rows[row_of(&t, &click).unwrap()], Row::Button { enabled: true, .. })
     };
-    let ask = Click::Open(Screen::ColonistTab(worker, super::body::CONFIRM));
-    let confirm = Screen::ColonistTab(worker, super::body::CONFIRM);
+    let confirm = super::body::open(worker, &super::body::CONFIRM);
+    let ask = Click::Open(confirm);
     assert!(lit(camp.owner, Screen::Colonist(worker), ask.clone()) && lit(camp.owner, confirm, Click::Banish { id: worker }));
     let stranger = camp.owner + 1;
     assert!(!lit(stranger, Screen::Colonist(worker), ask));
@@ -388,7 +402,7 @@ fn the_side_tabs_and_footer_send_their_ids() {
     let (camp, wp, _) = camp();
     let f = frames(&camp, Screen::HutTab(wp, 3), 0, [0.0, 0.0]);
     let sent: Vec<(Act, u16)> = f.hits.iter().filter_map(|h| if let Target::Send(id) = h.target { Some((id.act, id.row)) } else { None }).collect();
-    for tab in 0..paper::tabs(Paper::Hut).len() {
+    for tab in 0..registry::tabs(Window::Hut).len() {
         assert!(sent.contains(&(Act::PaperTab, tab as u16)));
     }
     assert!(sent.contains(&(Act::Back, 0)) && sent.contains(&(Act::Close, 0)));
@@ -417,6 +431,7 @@ fn every_paper_text_exists_in_english_and_german() {
     }
     camp.research.grant(crate::core::research_tree::tree().nodes.iter().find(|n| n.effects.iter().any(|e| e.id == "minecolonies:effects/buildermodeunlock")).unwrap().id.as_str());
     camp.upgrade(wp, None, |_, _, _| None).unwrap();
+    with_graveyard(&mut camp);
     let mut screens: Vec<Screen> = camp.workplaces.iter().flat_map(|w| hut_screens(w.id)).collect();
     screens.extend(body_screens(worker));
     let asked = std::cell::RefCell::new(Vec::<String>::new());
@@ -436,7 +451,7 @@ fn every_paper_text_exists_in_english_and_german() {
         }
     }
     keys.extend(asked.into_inner());
-    keys.extend(paper::tabs(Paper::Hut).iter().chain(paper::tabs(Paper::Body)).map(|t| t.1.to_owned()));
+    keys.extend(registry::tabs(Window::Hut).iter().chain(&registry::tabs(Window::Body)).map(|t| t.title.to_owned()));
     keys.sort();
     keys.dedup();
     assert!(keys.len() > 80, "{} keys", keys.len());

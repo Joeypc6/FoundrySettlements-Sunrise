@@ -637,6 +637,8 @@ pub struct Runtime {
     pub powered_freezers: Vec<Pos>,
     pub powered_workshops: Vec<Pos>,
     pub powered_furnaces: Vec<Pos>,
+    pub power: super::power::PowerSummary,
+    pub power_repairs: Vec<super::power::PowerRepairRecord>,
     /// Litter for cleaners: cobwebs and snow on floors, with the block id.
     pub litter: Vec<(Pos, String)>,
     /// Works of art standing in the camp.
@@ -1582,16 +1584,21 @@ impl Camp {
                 self.colonists[i].name.clone()
             ));
         }
-        let wp = self
-            .workplaces
-            .iter()
-            .filter(|p| p.work == work)
-            .find(|p| {
-                let staff = self.colonists.iter().filter(|c| c.workplace == Some(p.id) && c.id != id).count();
-                staff < blueprint::workers(p.tier)
-            })
-            .map(|p| p.id)
-            .ok_or_else(|| line!("error.foundry_settlements.no_hut_room", "no %s hut with room; build a %s_hut first", work.title_line(), work.name()))?;
+        let wp = if work.has_hut() {
+            Some(
+                self.workplaces
+                    .iter()
+                    .filter(|p| p.work == work)
+                    .find(|p| {
+                        let staff = self.colonists.iter().filter(|c| c.workplace == Some(p.id) && c.id != id).count();
+                        staff < blueprint::workers(p.tier)
+                    })
+                    .map(|p| p.id)
+                    .ok_or_else(|| line!("error.foundry_settlements.no_hut_room", "no %s hut with room; build a %s_hut first", work.title_line(), work.name()))?,
+            )
+        } else {
+            None
+        };
         let c = &mut self.colonists[i];
         if let Some(old) = c.hired {
             if old != work && c.priorities.get(old) == Some(1) {
@@ -1599,9 +1606,9 @@ impl Camp {
             }
         }
         c.hired = Some(work);
-        c.workplace = Some(wp);
+        c.workplace = wp;
         c.priorities.set(work, 1);
-        Ok(wp)
+        Ok(wp.unwrap_or(0))
     }
 
     /// Hires a colonist into one workplace (the hut menu's Hire), if it has room.
@@ -2395,6 +2402,7 @@ impl Camp {
         self.plan_cooking(w, &mut board);
         self.refresh_animal_min_handling(w);
         self.plan_professions(w, &mut board);
+        self.plan_electrician(w, &mut board);
         self.rt.board = board;
     }
 
@@ -3825,11 +3833,36 @@ impl Camp {
     }
 
     pub fn sync_power(&mut self, grid: &super::power::PowerGrid) {
+        self.sync_power_with_rules(grid, &super::rules::Rules::default());
+    }
+
+    pub fn sync_power_with_rules(&mut self, grid: &super::power::PowerGrid, rules: &super::rules::Rules) {
         use super::power_machines::ConsumerKind;
         self.rt.powered_lights = grid.powered_consumers(ConsumerKind::ElectricLight);
         self.rt.powered_freezers = grid.powered_consumers(ConsumerKind::ElectricFreezer);
         self.rt.powered_workshops = grid.powered_consumers(ConsumerKind::ElectricWorkshop);
         self.rt.powered_furnaces = grid.powered_consumers(ConsumerKind::ElectricFurnace);
+        self.rt.power = grid.colony_summary(self.center, self.radius, rules);
+        self.rt.power_repairs = grid.repairs_in_range(self.center, self.radius);
+    }
+
+    fn plan_electrician(&self, w: &dyn World, board: &mut Vec<Job>) {
+        for rec in &self.rt.power_repairs {
+            if self.burning_cell(rec.pos) || w.block(rec.pos).id() == Some(rec.block_id.as_str()) {
+                continue;
+            }
+            let have = self.stock(w, &rec.block_id) > 0 || self.colonists.iter().any(|c| w.cargo(c.id).contains_key(&rec.block_id));
+            if !have {
+                continue;
+            }
+            let clear_burnt = w.block(rec.pos).id() == Some(super::power::BURNT_CABLE_BLOCK);
+            board.push(Job {
+                key: JobKey::RepairPower { pos: rec.pos },
+                at: rec.pos,
+                urgent: true,
+                detail: Detail::RepairPower { block: rec.block_id.clone(), props: rec.props.clone(), clear_burnt },
+            });
+        }
     }
 
     pub fn workshop_power_bonus(&self, at: Pos, work: Work) -> f32 {
@@ -3859,9 +3892,19 @@ impl Camp {
         self.guilt.retain(|g| g.1 > now);
         let guilt: i32 = self.guilt.iter().map(|g| g.0).sum();
         super::captive_thoughts::refresh_held(self, now);
+        let lights_shed = self.rt.power.lights_shed;
+        let freezer_shed = self.rt.power.freezer_shed;
         let none = Bonds::default();
         for c in self.colonists.iter_mut() {
             c.thoughts.prune(now);
+            if c.prisoner.is_none() {
+                if lights_shed {
+                    c.thoughts.add(&super::thoughts::BROWNOUT_DARKNESS, now, &c.traits);
+                }
+                if freezer_shed {
+                    c.thoughts.add(&super::thoughts::BROWNOUT_FOOD_RISK, now, &c.traits);
+                }
+            }
             // LIGHT1: awake non-prisoner colonist in darkness (< DARKNESS_THRESHOLD) without carried light gets darkness thought
             // (prisoners have their own cell-lighting mood term in `jail.rs`).
             if !c.asleep && c.prisoner.is_none() {
@@ -4011,6 +4054,7 @@ impl Camp {
                 Detail::Fish { .. } => super::fishing::carried(&cargo) < super::fishing::MAX_FISHES_IN_INV,
                 // FILTH-FL4: scrubbing needs no free hands.
                 Detail::Tidy { .. } => true,
+                Detail::RepairPower { block, .. } => cargo.contains_key(block),
                 _ => false,
             };
             if !cargo.is_empty() && !uses {
@@ -4823,6 +4867,7 @@ pub fn still_open(job: &Job, w: &dyn World) -> bool {
         Detail::Tidy { block, .. } => w.block(job.at).id() == Some(block.as_str()),
         Detail::Decorate { .. } | Detail::Furnish { .. } => w.block(job.at) == BlockView::Air,
         Detail::Fish { .. } => w.block_id(job.at).as_deref() == Some("minecraft:water"),
+        Detail::RepairPower { block, .. } => w.block(job.at).id() != Some(block.as_str()),
         _ => true,
     }
 }
@@ -4891,6 +4936,7 @@ pub fn describe(job: &Job) -> Line {
         | Detail::Cure { .. }
         | Detail::RepairGolem { .. }
         | Detail::BuildGolem { .. } => super::mobs::describe(job),
+        Detail::RepairPower { block, .. } => line!("job.foundry_settlements.repair_power", "Repair %s at %s", short(block), at(job.at)),
     }
 }
 

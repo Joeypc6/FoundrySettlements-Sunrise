@@ -121,6 +121,9 @@ pub fn of(id: &str, mature: bool, tag: &dyn Fn(&str) -> bool, odds: &dyn Fn() ->
     if let Some((_, class)) = CLASSES.iter().find(|(name, _)| tag(&format!("foundry_settlements:fire/{name}"))) {
         return *class;
     }
+    if is_safe_heat_or_light(id) || is_intentional_fire_base(id) {
+        return NEVER;
+    }
     if let Some(path) = id.strip_prefix("foundry_settlements:") {
         if let Some(class) = foundry(path) {
             return class;
@@ -178,6 +181,36 @@ pub fn wet_through(w: &dyn World, p: Pos) -> bool {
 
 pub fn is_fire(id: &str) -> bool {
     id == "minecraft:fire" || id == "minecraft:soul_fire"
+}
+
+/// Intentional heat, cooking or lighting blocks that are never unwanted fires or fuel.
+pub fn is_safe_heat_or_light(id: &str) -> bool {
+    let path = short(id);
+    matches!(
+        path,
+        "campfire"
+            | "soul_campfire"
+            | "furnace"
+            | "blast_furnace"
+            | "smoker"
+            | "fireplace"
+            | "candle"
+            | "candle_cake"
+            | "torch"
+            | "lantern"
+            | "lava"
+            | "lava_cauldron"
+    ) || path.ends_with("_campfire")
+        || path.ends_with("_furnace")
+        || path.ends_with("_candle")
+        || path.ends_with("_candle_cake")
+        || path.ends_with("_torch")
+        || path.ends_with("_lantern")
+}
+
+/// Blocks on which vanilla fire or soul fire burns on purpose.
+pub fn is_intentional_fire_base(id: &str) -> bool {
+    matches!(short(id), "netherrack" | "magma_block" | "soul_sand" | "soul_soil")
 }
 
 /// The material of the block standing at `p`; `None` when it can't burn (or isn't loaded). `special`

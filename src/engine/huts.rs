@@ -25,7 +25,7 @@ const FACINGS: [&str; 4] = ["north", "east", "south", "west"];
 pub fn register(r: &mut dyn Registrar) {
     let mut keys = Vec::new();
     // A block per work's own hut, per extra building (H1a), the tavern and the residence.
-    for name in Work::ALL.iter().map(|w| w.name()).chain(crate::core::building::extra_ids()).chain(std::iter::once("residence")) {
+    for name in Work::ALL.iter().filter(|w| w.has_hut()).map(|w| w.name()).chain(crate::core::building::extra_ids()).chain(std::iter::once("residence")) {
         let key = r.block_key(&format!("foundry_settlements:hut_{name}"));
         r.block_part(key, HutPart);
         keys.push((key, name));

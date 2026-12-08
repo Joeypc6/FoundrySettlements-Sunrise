@@ -13,6 +13,7 @@ use crate::line;
 use crate::core::claims::{self, Claim, Founding};
 use crate::core::people;
 use crate::core::screens::Screen;
+use crate::core::ui::{body, social};
 use crate::core::sites;
 use crate::core::Face;
 use crate::core::sculpture::{Material, Size, order_sculpture};
@@ -1121,20 +1122,20 @@ pub fn all() -> Vec<CommandRegistration> {
             let player = player_of(source)?;
             let who = word(cmd, "who").unwrap_or_default().to_owned();
             let tab = match word(cmd, "tab").unwrap_or_default().to_ascii_lowercase().as_str() {
-                "overview" => 0,
-                "body" | "health" => 1,
-                "operations" => 2,
-                "mood" => 3,
-                "skills" => 4,
-                "gear" => 5,
-                "social" => 6,
+                "overview" => &body::OVERVIEW,
+                "body" | "health" => &body::BODY,
+                "operations" => &body::OPERATIONS,
+                "mood" => &body::MOOD,
+                "skills" => &body::SKILLS,
+                "gear" => &body::GEAR,
+                "social" => &social::TAB,
                 _ => return fail(tr!("message.foundry_settlements.menu_tabs", "Tabs: overview, body, operations, mood, skills, gear, social.")),
             };
             let owner = player.uuid();
             let at = player.entity().position(&*host);
             let id = with_state(|s| camp_of(s, owner, at).and_then(|i| named(&s.camps[i], &who)));
             let id = id.ok_or_else(|| Box::new(tr!("message.foundry_settlements.menu_unknown", "Open roster, stock, research or a colonist's screen; no colonist named %s.", who)))?;
-            super::screens::open(host, player, Screen::ColonistTab(id, tab)).map_err(Box::new)?;
+            super::screens::open(host, player, body::open(id, tab)).map_err(Box::new)?;
             Ok(1)
         }),
         Command::new("foundry roster").executes(|host, source, _| {

@@ -129,3 +129,38 @@ fn stored_items_burn_by_what_they_are() {
     }
     assert_eq!(item_flam("somemod:silk", &|t| t == "foundry_settlements:fire/cloth"), 1.2);
 }
+
+#[test]
+fn safe_heat_light_and_intentional_fire_bases_never_burn() {
+    let safe = [
+        "minecraft:campfire",
+        "minecraft:soul_campfire",
+        "minecraft:furnace",
+        "minecraft:blast_furnace",
+        "minecraft:smoker",
+        "ironfurnaces:iron_furnace",
+        "foundry_settlements:fireplace",
+        "minecraft:candle",
+        "minecraft:white_candle",
+        "minecraft:candle_cake",
+        "minecraft:red_candle_cake",
+        "minecraft:torch",
+        "minecraft:wall_torch",
+        "minecraft:soul_torch",
+        "minecraft:redstone_torch",
+        "minecraft:lantern",
+        "minecraft:soul_lantern",
+        "minecraft:lava",
+        "minecraft:lava_cauldron",
+    ];
+    for id in safe {
+        assert!(is_safe_heat_or_light(id), "{id}");
+        assert_eq!(of(id, false, &|_| false, &|| Some((30, 60))), None, "{id} must never burn");
+    }
+    for id in ["minecraft:netherrack", "minecraft:magma_block", "minecraft:soul_sand", "minecraft:soul_soil"] {
+        assert!(is_intentional_fire_base(id), "{id}");
+        assert_eq!(of(id, false, &|_| false, &|| Some((30, 60))), None, "{id} must never burn");
+    }
+    assert!(!is_safe_heat_or_light("minecraft:oak_planks"));
+    assert!(!is_intentional_fire_base("minecraft:oak_planks"));
+}
