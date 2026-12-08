@@ -622,7 +622,7 @@ mod tests {
                         Cmd::Fill { rect, .. } => *rect,
                         Cmd::Text { at, text, .. } => [at[0], at[1], measure(text), 8.0],
                         Cmd::Item { at, size, .. } => [at[0], at[1], *size, *size],
-                        Cmd::Tooltip(_) => continue,
+                        Cmd::Tooltip(_) | Cmd::Slanted { .. } => continue,
                     };
                     assert!(
                         r[0] >= -0.01 && r[1] >= -0.01 && r[0] + r[2] <= f.size[0] + 0.01 && r[1] + r[3] <= f.size[1] + 0.01,

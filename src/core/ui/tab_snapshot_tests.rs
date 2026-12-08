@@ -51,7 +51,7 @@ fn fixture() -> Fixture {
     screens.extend((0..8).map(|t| Screen::ColonistTab(worker, t)));
     screens.push(Screen::ColonistTab(worker, 200));
     screens.extend([Screen::Camp, Screen::Orders, Screen::Stock, Screen::Activity, Screen::Requests, Screen::Research, Screen::Rooms, Screen::Permissions(2), Screen::Citizens, Screen::WorkOrders(0)]);
-    screens.extend([Screen::Trade, Screen::Bench, Screen::Operations(worker), Screen::Prison, Screen::Reactivate { pos: [0, 64, 0] }]);
+    screens.extend([Screen::Work, Screen::Trade, Screen::Bench, Screen::Operations(worker), Screen::Prison, Screen::Reactivate { pos: [0, 64, 0] }]);
     Fixture { camp, live, screens }
 }
 
@@ -70,7 +70,7 @@ fn click_of(t: &Targets, target: &Target) -> Option<Click> {
 
 /// The side strip as drawn: its textures, then each tab's place, name and what pressing it opens.
 fn strip(view: &View, f: &Frame, t: &Targets, out: &mut String) {
-    let paper = matches!(view.body, Body::Hut(_) | Body::Colonist(_) | Body::Stock(_) | Body::Zones(_) | Body::Trade(_) | Body::Operations(_) | Body::Bench(_) | Body::Letter(_) | Body::Activity(_));
+    let paper = matches!(view.body, Body::Hut(_) | Body::Colonist(_) | Body::Stock(_) | Body::Zones(_) | Body::Trade(_) | Body::Operations(_) | Body::Bench(_) | Body::Letter(_) | Body::Work(_) | Body::Activity(_));
     for c in &f.cmds {
         let Cmd::Sprite { tex, dst } = c else { continue };
         // A paper page starts at x 20; its strip is what sticks out left of it.
@@ -98,6 +98,12 @@ fn dump(f: &Fixture, full: bool) -> String {
             writeln!(out, "  page tab {} row_h {} back {} title {:?} sub {:?}", p.tab, p.row_h, p.back, p.title, p.sub).unwrap();
             for (row, click) in p.rows.iter().zip(&t.rows) {
                 writeln!(out, "  {row:?} => {click:?}").unwrap();
+            }
+        }
+        if let Body::Work(w) = &view.body {
+            writeln!(out, "  work simple {} title {:?}", w.simple, view.title).unwrap();
+            for row in &w.rows {
+                writeln!(out, "  {row:?}").unwrap();
             }
         }
         if full {

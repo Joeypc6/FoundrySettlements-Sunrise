@@ -1,0 +1,232 @@
+//! The Work window: its headers' layout, what its cells show and do, and who may press them.
+
+use super::build::{self, Targets};
+use super::compose::work::{CELL_W, COLUMNS, GRID_X, NAME_END_Y, NAME_X, ROW_H, ROWS_Y};
+use super::compose::{Cmd, Env, Frame, Target, compose_at};
+use super::ids::{Act, Id};
+use super::paper_tests::{camp, cmd_json};
+use super::view::{Body, View};
+use super::work::WorkView;
+use crate::core::camp::Camp;
+use crate::core::permissions::Rank;
+use crate::core::screens::{self, Click, Live, Screen};
+use crate::core::{ColonistId, WORKS, Work};
+
+const FRIEND: u128 = 0xF41E7D;
+
+fn lang(name: &str) -> serde_json::Value {
+    let path = format!("{}/assets/foundry_settlements/lang/{name}.json", env!("CARGO_MANIFEST_DIR"));
+    serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+}
+
+/// The widest a character of the game's font is, so a name that fits here fits in the game.
+fn measure(s: &str) -> f32 {
+    s.chars().count() as f32 * 6.0
+}
+
+fn frame(view: &View, language: &str, column: usize, pointer: [f32; 2]) -> Frame {
+    let file = lang(language);
+    let tr = move |k: &str| file.get(k).and_then(|v| v.as_str()).map(str::to_owned);
+    compose_at(view, 0, column, &Env { measure: &measure, tr: &tr, pointer, pressed: None })
+}
+
+fn open(camp: &Camp, viewer: u128) -> (View, Targets) {
+    build::view(camp, Screen::Work, viewer, &Live::default(), 0).expect("the Work window")
+}
+
+fn work(view: &View) -> &WorkView {
+    match &view.body {
+        Body::Work(w) => w,
+        other => panic!("not the Work window: {other:?}"),
+    }
+}
+
+/// The test camp (its first colonist is a hired farmer) with the second one a child.
+fn colony() -> (Camp, ColonistId) {
+    let (mut camp, _, farmer) = camp();
+    camp.colonists[1].child_until = Some(u64::MAX);
+    camp.permissions.set_rank(FRIEND, Rank::Friend);
+    (camp, farmer)
+}
+
+fn press(camp: &mut Camp, viewer: u128, t: &Targets, id: Id, right: bool) -> Option<Screen> {
+    let click = build::resolve(t, id)?;
+    if screens::click_needs(&click).is_some_and(|need| !camp.can(viewer, need)) {
+        return Some(t.screen);
+    }
+    screens::apply_by(camp, viewer, t.screen, &click, right, &|_, _, _| None)
+}
+
+fn cell(row: usize, work: Work) -> Id {
+    Id::new(Act::WorkCell, (row * WORKS + work.index()) as u16)
+}
+
+/// Where the middle of a cell is.
+fn middle(row: usize, slot: usize) -> [f32; 2] {
+    [GRID_X + (slot as f32 + 0.5) * CELL_W, ROWS_Y + (row as f32 + 0.5) * ROW_H]
+}
+
+fn tooltip(f: &Frame) -> Vec<String> {
+    f.cmds.iter().find_map(|c| if let Cmd::Tooltip(lines) = c { Some(lines.clone()) } else { None }).unwrap_or_default()
+}
+
+#[test]
+fn every_job_has_its_whole_name_over_its_column_in_both_languages() {
+    let (camp, _) = colony();
+    let (view, _) = open(&camp, camp.owner);
+    for language in ["en_us", "de_de"] {
+        let file = lang(language);
+        let mut seen = std::collections::BTreeSet::new();
+        for column in 0..=WORKS - COLUMNS {
+            let f = frame(&view, language, column, [0.0, 0.0]);
+            let names: Vec<_> = f.cmds.iter().filter_map(|c| if let Cmd::Slanted { text, end, .. } = c { Some((text.clone(), *end)) } else { None }).collect();
+            assert_eq!(names.len(), COLUMNS);
+            for (slot, (text, end)) in names.iter().enumerate() {
+                let job = Work::ALL[column + slot];
+                let whole = file[format!("work.foundry_settlements.{}", job.name())].as_str().unwrap();
+                assert_eq!(text, whole, "{language}: cut or missing");
+                // Slanted 45 degrees, the name rises from its end by the same amount it reaches left.
+                let rise = (measure(text) + 4.0) * std::f32::consts::FRAC_1_SQRT_2;
+                assert!(end[1] - rise >= 27.0 && end[0] - rise >= NAME_X, "{language}: {text} leaves the header ({rise})");
+                assert_eq!(end[0], GRID_X + (slot as f32 + 0.5) * CELL_W);
+                seen.insert(job.index());
+            }
+        }
+        assert_eq!(seen.len(), WORKS, "every column can be scrolled to");
+        for (simple, key) in [(false, "ui.foundry_settlements.work_manual_on"), (true, "ui.foundry_settlements.work_manual_off")] {
+            let (mut other, _) = colony();
+            other.simple_work = simple;
+            let f = frame(&open(&other, other.owner).0, language, 0, [0.0, 0.0]);
+            let whole = file[key].as_str().unwrap();
+            assert!(f.cmds.iter().any(|c| matches!(c, Cmd::Text { text, .. } if text == whole)), "{language}: the switch cuts {whole}");
+        }
+        for job in Work::ALL {
+            let key = format!("work_desc.foundry_settlements.{}", job.name());
+            assert!(file.get(&key).and_then(|v| v.as_str()).is_some_and(|s| !s.is_empty()), "{key} is not in {language}");
+        }
+    }
+    assert!(NAME_END_Y < ROWS_Y);
+}
+
+#[test]
+fn rows_show_each_colonists_priorities_hired_job_and_childhood() {
+    let (mut camp, farmer) = colony();
+    camp.colonists[0].priorities.0[Work::Farm.index()] = 3;
+    let (view, t) = open(&camp, camp.owner);
+    let w = work(&view);
+    assert_eq!(t.citizens, camp.colonists.iter().map(|c| c.id).collect::<Vec<_>>());
+    assert_eq!(t.citizens[0], farmer);
+    assert_eq!((w.rows[0].hired, w.rows[0].prio[Work::Farm.index()]), (Some(Work::Farm.index() as u8), 1));
+    assert!(w.rows[1].child && !w.rows[0].child);
+    assert_eq!(w.rows[2].prio[Work::Guard.index()], 0, "guarding starts off");
+    assert_eq!(View::decode(&view.encode()), Some(view.clone()));
+    // A cell can't be pressed for a child or on the hired job; it can everywhere else.
+    let f = frame(&view, "en_us", 0, [0.0, 0.0]);
+    let enabled = |id: Id| f.hits.iter().find(|h| matches!(h.target, Target::Send(s) if (s.act, s.row) == (id.act, id.row))).unwrap().enabled;
+    assert!(!enabled(cell(0, Work::Farm)) && !enabled(cell(1, Work::Mine)));
+    assert!(enabled(cell(0, Work::Mine)) && enabled(cell(2, Work::Farm)));
+    let off = f.cmds.iter().any(|c| matches!(c, Cmd::Text { text, .. } if text == "x"));
+    assert!(off, "a child's cells are crossed out");
+}
+
+#[test]
+fn a_press_steps_the_priority_and_the_switch_makes_it_on_or_off() {
+    let (mut camp, _) = colony();
+    let owner = camp.owner;
+    let at = Work::Mine.index();
+    let (_, t) = open(&camp, owner);
+    assert_eq!(press(&mut camp, owner, &t, cell(2, Work::Mine), false), Some(Screen::Work));
+    assert_eq!(camp.colonists[2].priorities.0[at], 4);
+    press(&mut camp, owner, &t, cell(2, Work::Mine), true);
+    assert_eq!(camp.colonists[2].priorities.0[at], 3);
+    press(&mut camp, owner, &t, Id::new(Act::WorkMode, 0), false);
+    assert!(camp.simple_work && work(&open(&camp, owner).0).simple);
+    press(&mut camp, owner, &t, cell(2, Work::Mine), false);
+    assert_eq!(camp.colonists[2].priorities.0[at], 0);
+    press(&mut camp, owner, &t, cell(2, Work::Mine), true);
+    assert_eq!(camp.colonists[2].priorities.0[at], 3);
+    // The hired job and a child's work stay as they are, whatever id is sent.
+    let before = camp.colonists.clone();
+    press(&mut camp, owner, &t, cell(0, Work::Farm), false);
+    press(&mut camp, owner, &t, cell(1, Work::Mine), false);
+    assert_eq!(camp.colonists, before);
+    assert_eq!(build::resolve(&t, cell(40, Work::Mine)), None);
+}
+
+#[test]
+fn a_scrolled_cell_id_counts_from_the_first_shown_colonist() {
+    let (mut camp, _) = colony();
+    for k in 0..12u128 {
+        camp.enlist(500 + k, &format!("N{k}"), 0);
+    }
+    let (view, t) = open(&camp, camp.owner);
+    let tr = |_: &str| None;
+    let f = compose_at(&view, 5, 0, &Env { measure: &measure, tr: &tr, pointer: [0.0, 0.0], pressed: None });
+    let hit = f.hit_at(middle(0, Work::Mine.index())).unwrap();
+    let Target::Send(id) = hit.target else { panic!("{hit:?}") };
+    assert_eq!(build::resolve(&t, id), Some(Click::Priority { id: camp.colonists[5].id, work: Work::Mine }));
+}
+
+#[test]
+fn a_friend_looks_but_changes_nothing() {
+    let (mut camp, _) = colony();
+    let (view, t) = open(&camp, FRIEND);
+    assert!(!view.manage);
+    let before = camp.colonists.clone();
+    press(&mut camp, FRIEND, &t, cell(2, Work::Mine), false);
+    press(&mut camp, FRIEND, &t, Id::new(Act::WorkMode, 0), false);
+    assert!(camp.colonists == before && !camp.simple_work);
+    assert_eq!(build::resolve(&t, Id::new(Act::Back, 0)), Some(Click::Open(Screen::Camp)));
+}
+
+#[test]
+fn the_pointer_highlights_row_and_column_and_explains_both() {
+    let (camp, _) = colony();
+    let (view, _) = open(&camp, camp.owner);
+    let plain = frame(&view, "en_us", 0, [0.0, 0.0]);
+    let over = frame(&view, "en_us", 0, middle(2, 1));
+    let fills = |f: &Frame, rect: [f32; 4]| f.cmds.iter().any(|c| matches!(c, Cmd::Fill { rect: r, .. } if *r == rect));
+    let row = [NAME_X, ROWS_Y + 2.0 * ROW_H, GRID_X + COLUMNS as f32 * CELL_W - NAME_X, ROW_H];
+    let column = [GRID_X + CELL_W, 99.0, CELL_W, ROWS_Y + 4.0 * ROW_H - 99.0];
+    assert!(fills(&over, row) && fills(&over, column));
+    assert!(!fills(&plain, row) && !fills(&plain, column));
+    let tip = tooltip(&over);
+    assert_eq!(tip[0], "Farmer");
+    assert!(tip.iter().any(|l| l.starts_with("C2: skill ")), "{tip:?}");
+    assert!(tip.contains(&"Priority 3".to_owned()), "{tip:?}");
+    // On the slanted name itself, halfway up the second column's.
+    let name = frame(&view, "en_us", 0, [GRID_X + 1.5 * CELL_W - 14.0, NAME_END_Y - 14.0]);
+    assert_eq!(tooltip(&name)[0], "Farmer");
+    assert!(tooltip(&name).len() > 1, "the job is described");
+}
+
+/// Writes the commands of the Work window for `tools/ui_preview.py` (run with `FOUNDRY_UI_DUMP=1`).
+#[test]
+fn dump_the_work_window_for_the_preview() {
+    let (mut camp, _) = colony();
+    let names = ["Ada", "Bartholomew", "Cleo", "Dmitri", "Esme", "Fionnuala", "Gus", "Hana", "Ivo"];
+    for (k, name) in names.iter().enumerate().skip(camp.colonists.len()) {
+        camp.enlist(600 + k as u128, name, 0);
+    }
+    for (c, name) in camp.colonists.iter_mut().zip(names) {
+        c.name = name.to_owned();
+    }
+    for (i, level) in [1, 2, 4, 3, 0, 1, 2].into_iter().enumerate() {
+        camp.colonists[2].priorities.0[i] = level;
+    }
+    let owner = camp.owner;
+    let mut windows = Vec::new();
+    let mut shot = |camp: &Camp, name: &str, column: usize, pointer: [f32; 2]| {
+        let f = frame(&open(camp, owner).0, "en_us", column, pointer);
+        windows.push(serde_json::json!({"name": name, "size": f.size, "pointer": pointer, "cmds": f.cmds.iter().map(cmd_json).collect::<Vec<_>>()}));
+    };
+    shot(&camp, "work", 0, [0.0, 0.0]);
+    shot(&camp, "work-hover", 0, middle(2, 1));
+    shot(&camp, "work-scrolled", WORKS - COLUMNS, [0.0, 0.0]);
+    camp.simple_work = true;
+    shot(&camp, "work-simple", 0, [0.0, 0.0]);
+    let out = serde_json::to_string_pretty(&serde_json::json!({"windows": windows, "font_px": 6.0})).unwrap();
+    if std::env::var_os("FOUNDRY_UI_DUMP").is_some() {
+        std::fs::write(format!("{}/tools/ui_preview_cmds_work.json", env!("CARGO_MANIFEST_DIR")), out).unwrap();
+    }
+}

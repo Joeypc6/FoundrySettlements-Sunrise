@@ -34,12 +34,19 @@ pub const CONTENT_Y: f32 = 48.0;
 pub const TAB_RIBBONS: [u8; 6] = [1, 4, 3, 2, 5, 6];
 pub const TAB_STEP: f32 = 24.0;
 pub const TAB_Y: f32 = 73.0;
+/// The lowest a ribbon's press may reach, above the book cover's edge.
+pub const TAB_BOTTOM: f32 = 238.0;
 pub const TAB_RIBBON: [f32; 2] = [31.0, 14.0];
 pub const TAB_RIBBON_DX: f32 = -19.0;
 pub const TAB_ICON_DX: f32 = -13.0;
 pub const TAB_ICON_DY: f32 = -2.0;
 pub const TAB_EXT: [f32; 2] = [104.0, 14.0];
 pub const TAB_EXT_X: f32 = 0.0;
+
+/// A strip's distance between tabs: `step`, closer when `n` tabs `h` high from `top` would pass `bottom`.
+pub fn strip_step(n: usize, step: f32, top: f32, h: f32, bottom: f32) -> f32 {
+    step.min(((bottom - top - h) / n.saturating_sub(1).max(1) as f32).floor())
+}
 
 /// Buttons: the textures are `builderhut/builder_button_*`; a button's width picks its texture.
 pub const BUTTON_H: f32 = 17.0;
@@ -79,6 +86,7 @@ pub const TEXTURES: &[(&str, [f32; 2])] = &[
     ("red_wax_work_orders", [17.0, 17.0]),
     ("red_wax_information", [17.0, 17.0]),
     ("red_wax_actions", [17.0, 17.0]),
+    ("red_wax_work", [17.0, 17.0]),
     ("happy_icon", [16.0, 16.0]),
     ("satisfied_icon", [16.0, 16.0]),
     ("unsatisfied_icon", [16.0, 16.0]),

@@ -305,15 +305,21 @@ pub(crate) fn window_button(host: &mut dyn ServerHost, uuid: u128, raw: i32) {
 }
 
 // FACTIONS-EVO U1 (begin)
-// W1-abandoned
+// W1-abandoned: a colony made or taken over shows its town hall; otherwise the window closes.
 fn handle_reactivate_create(host: &mut dyn ServerHost, player: PlayerRef, uuid: u128, pos: crate::core::Pos) {
-    go_next(host, player, uuid, no_camp(), Screen::Reactivate { pos }, None, 0);
+    let camp = reactivate(host, player, uuid, pos).then(|| with_state(|s| s.camps.iter().find(|c| c.hall == Some(pos)).map(|c| (c.owner, c.name.clone())))).flatten();
+    let next = camp.is_some().then_some(Screen::Camp);
+    go_next(host, player, uuid, camp.unwrap_or_else(no_camp), Screen::Reactivate { pos }, next, 0);
+}
+
+/// Whether a colony was made or taken over at `pos`; the player is told why not.
+fn reactivate(host: &mut dyn ServerHost, player: PlayerRef, uuid: u128, pos: crate::core::Pos) -> bool {
     let level = player.level(&*host);
     if level.is_none() || level != host.level(DIMENSION) {
         let _ = player.tell(host, tr!("message.foundry_settlements.found_overworld_only", "Camps can only be founded in the overworld for now."));
-        return;
+        return false;
     }
-    let Some(level) = level else { return };
+    let Some(level) = level else { return false };
     let player_name = host.players().profile_by_uuid(uuid).map(|p| p.name.to_owned()).unwrap_or_else(|| "Settler".to_owned());
     let takeover = with_state(|s| {
         let idx = s.camps.iter().position(|c| c.hall == Some(pos) && c.fully_abandoned)?;
@@ -325,26 +331,20 @@ fn handle_reactivate_create(host: &mut dyn ServerHost, player: PlayerRef, uuid: 
         Some(res)
     });
     if let Some(res) = takeover {
-        match res {
-            Ok(msg) => {
-                let _ = player.tell(host, super::lang::text(&msg));
-                let _ = super::hall::open_hall(host, player);
-            }
-            Err(why) => {
-                let _ = player.tell(host, super::lang::text(&why));
-            }
-        }
-        return;
+        let (msg, taken) = match res {
+            Ok(msg) => (msg, true),
+            Err(why) => (why, false),
+        };
+        let _ = player.tell(host, super::lang::text(&msg));
+        return taken;
     }
     if let Some(holder) = super::discovery::hall_inhabited_owner(&*host, level, pos) {
         let _ = player.tell(host, tr!("message.foundry_settlements.hall_inhabited", "%s lives here.", holder));
-        return;
+        return false;
     }
     let tags = biome_tags_at(&*host, level, pos);
     let (name, _) = crate::core::abandon::reactivate_proposal(pos, &tags, None);
-    if super::townhall::found_named(host, uuid, level, pos, Some(name)) {
-        let _ = super::hall::open_hall(host, player);
-    }
+    super::townhall::found_named(host, uuid, level, pos, Some(name))
 }
 
 fn biome_tags_at(host: &dyn Host, level: LevelRef, pos: crate::core::Pos) -> Vec<&'static str> {

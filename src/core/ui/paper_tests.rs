@@ -110,6 +110,18 @@ fn all_screens() -> Vec<(Camp, Screen)> {
     hut_screens(wp).into_iter().chain(hut_screens(graveyard)).chain(body_screens(worker)).map(|s| (camp.clone(), s)).collect()
 }
 
+/// A draw command as `tools/ui_preview.py` reads it.
+pub(crate) fn cmd_json(c: &Cmd) -> serde_json::Value {
+    match c {
+        Cmd::Sprite { tex, dst } => serde_json::json!({"op": "sprite", "tex": tex, "dst": dst}),
+        Cmd::Fill { rect, argb } => serde_json::json!({"op": "fill", "rect": rect, "argb": argb}),
+        Cmd::Text { text, at, argb, shadow } => serde_json::json!({"op": "text", "text": text, "at": at, "argb": argb, "shadow": shadow}),
+        Cmd::Item { item, at, size } => serde_json::json!({"op": "item", "item": item, "at": at, "size": size}),
+        Cmd::Tooltip(lines) => serde_json::json!({"op": "tooltip", "lines": lines}),
+        Cmd::Slanted { text, end, argb } => serde_json::json!({"op": "slanted", "text": text, "end": end, "argb": argb}),
+    }
+}
+
 #[test]
 fn every_tab_of_both_windows_survives_the_wire() {
     for (camp, screen) in all_screens() {
@@ -388,7 +400,7 @@ fn nothing_is_drawn_outside_a_paper_window_and_every_texture_ships() {
                     Cmd::Fill { rect, .. } => *rect,
                     Cmd::Text { at, text, .. } => [at[0], at[1], measure(text), 8.0],
                     Cmd::Item { at, size, .. } => [at[0], at[1], *size, *size],
-                    Cmd::Tooltip(_) => continue,
+                    Cmd::Tooltip(_) | Cmd::Slanted { .. } => continue,
                 };
                 assert!(r[0] >= -0.01 && r[1] >= -0.01 && r[0] + r[2] <= f.size[0] + 0.01 && r[1] + r[3] <= f.size[1] + 0.01, "{screen:?}: {c:?} outside {:?}", f.size);
             }
@@ -493,13 +505,7 @@ fn dump_the_paper_windows_for_the_preview() {
         let cmds: Vec<_> = f
             .cmds
             .iter()
-            .map(|c| match c {
-                Cmd::Sprite { tex, dst } => serde_json::json!({"op": "sprite", "tex": tex, "dst": dst}),
-                Cmd::Fill { rect, argb } => serde_json::json!({"op": "fill", "rect": rect, "argb": argb}),
-                Cmd::Text { text, at, argb, shadow } => serde_json::json!({"op": "text", "text": text, "at": at, "argb": argb, "shadow": shadow}),
-                Cmd::Item { item, at, size } => serde_json::json!({"op": "item", "item": item, "at": at, "size": size}),
-                Cmd::Tooltip(lines) => serde_json::json!({"op": "tooltip", "lines": lines}),
-            })
+            .map(cmd_json)
             .collect();
         serde_json::json!({"name": name, "size": f.size, "pointer": pointer, "cmds": cmds})
     };

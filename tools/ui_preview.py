@@ -2,7 +2,8 @@
 
     python tools/ui_preview.py [out-dir] [commands-file-pattern]
 
-`tools/ui_preview_cmds_b.json` (hut.png, body.png and their other tabs) comes from `dump_the_paper_windows`.
+`tools/ui_preview_cmds_b.json` (hut.png, body.png and their other tabs) comes from `dump_the_paper_windows`,
+`tools/ui_preview_cmds_work.json` from `dump_the_work_window_for_the_preview`.
 `tools/ui_preview_cmds.json` is what `core::ui::compose` returns for the sample windows (the unit test
 `dump_the_windows_for_the_preview` writes it: `FOUNDRY_UI_DUMP=1 cargo test --lib dump_the_windows`). This script
 executes those commands exactly like `engine/window.rs` executes them on the game's draw context: sprites from
@@ -80,6 +81,13 @@ def draw_window(win, font_px):
         layer = Image.new("RGBA", (max(1, box[2] - box[0]), max(1, box[3] - box[1])), colour)
         img.alpha_composite(layer, (box[0], box[1]))
 
+    def slanted(text, end, colour):
+        side = 2 * (int(d.textlength(text, font=f)) + 8 * SCALE)
+        layer = Image.new("RGBA", (side, side), (0, 0, 0, 0))
+        ImageDraw.Draw(layer).text((side / 2, side / 2), text, font=f, fill=argb(colour), anchor="rm")
+        layer = layer.rotate(-45, resample=Image.BICUBIC)
+        img.paste(layer, (round(ox + end[0] * SCALE - side / 2), round(oy + end[1] * SCALE - side / 2)), layer)
+
     def item(name, at, size):
         # The game draws the item's model; here the texture of that name (the mod's, or a prepared
         # vanilla one), else a lettered tile.
@@ -107,6 +115,8 @@ def draw_window(win, font_px):
             if c.get("shadow"):
                 d.text((px + SCALE, py + SCALE), c["text"], font=f, fill=argb(c["argb"], True), anchor="ls")
             d.text((px, py), c["text"], font=f, fill=argb(c["argb"]), anchor="ls")
+        elif op == "slanted":
+            slanted(c["text"], c["end"], c["argb"])
         elif op == "item":
             item(c["item"], c["at"], c["size"])
         elif op == "tooltip":

@@ -5,7 +5,7 @@
 //!   citizens do), or gives the player's colony on that land its town hall. Where it may not stand
 //!   (another colony's land, too close to one, a second hall) the placement is cancelled and the
 //!   player keeps the block.
-//! - Using it opens the Colony screen.
+//! - Using it opens the town hall's book.
 //! - Breaking it leaves the colony standing without a hall until a new one is placed on its land.
 //! - Only a colony's owner and the players it let in break or place blocks on its land. The crew's
 //!   own fake player always may (it builds for the colony).
@@ -407,7 +407,7 @@ pub(crate) fn found_named(host: &mut dyn ServerHost, uuid: u128, level: LevelRef
             }
             refuse(host, uuid, tr!(
                 "message.foundry_settlements.hall_founded",
-                "Founded %s. Its land reaches %s chunks around the town hall. %s arrived. Use the town hall to open the Colony screen.",
+                "Founded %s. Its land reaches %s chunks around the town hall. %s arrived. Use the town hall to open its book.",
                 name,
                 claims::CLAIM_RADIUS,
                 arrived.join(", ")
@@ -453,7 +453,7 @@ impl BlockPart for TownHallPart {
         found(host, uuid, event.level, event.pos);
     }
 
-    /// Used: the Colony screen.
+    /// Used: the town hall's book.
     fn use_without_item(&self, host: HostSide, event: &mut UseWithoutItemEvent<'_>) -> Option<InteractionResult> {
         match host {
             HostSide::Server(host) => {
@@ -494,7 +494,7 @@ impl BlockPart for TownHallPart {
                     let _ = p.tell(host, tr!("message.foundry_settlements.town_hall_not_yours", "This town hall belongs to %s.", owner_name(pos)));
                     return Some(InteractionResult::Consume);
                 }
-                if let Err(e) = super::hall::open_hall(host, p) {
+                if let Err(e) = super::screens::open(host, p, crate::core::screens::Screen::Camp) {
                     let _ = p.tell(host, e);
                 }
                 Some(InteractionResult::SuccessServer)

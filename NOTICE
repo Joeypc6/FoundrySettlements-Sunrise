@@ -26,6 +26,7 @@ Copied from MineColonies, with changes:
   The research window also uses gui/research/{research_button_medium_{blue,light_gray,light_green},icon_start,
   icon_check,locked_icon_light_gray}.png, copied unchanged by the same tool. The work orders window
   follows assets/minecolonies/gui/layouthuts/layoutworkorders.xml and layouttasklist.xml.
+  red_wax_work.png (the Work ribbon) is made from those six seals: their blank wax with a hammer drawn on it.
   The hut window and the body sheet also use gui/builderhut/{builder_paper_wide2,builder_sketch_{left,center,right}}.png
   and gui/modules/{tab_left_side{1,2,3,4},info,workers,stats,settings,requests,main,happiness,inventory,family}.png, copied
   unchanged by the same tool; they follow MineColonies' hut, hire and citizen windows (parchment page, side tabs).
