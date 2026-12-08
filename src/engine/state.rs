@@ -77,6 +77,8 @@ pub struct State {
     pub hurts: Vec<(u32, i32, String, f32)>,
     /// Foundry screens players have open, by player UUID.
     pub screens: HashMap<u128, super::screens::Open>,
+    /// W1-abandoned: pending `/foundry abandon` confirmations (player UUID -> (camp key, tick)).
+    pub abandon_confirm: HashMap<u128, (super::screens::CampKey, u64)>,
     /// Screens to (re)draw on the next tick: opening a menu inside a click only stages it.
     pub redraw: Vec<(u128, super::screens::CampKey, crate::core::screens::Screen, u16)>,
     /// CFG-rules: the world's rules, saved with the camps.

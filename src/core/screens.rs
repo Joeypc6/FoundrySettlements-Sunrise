@@ -55,6 +55,8 @@ pub enum Screen {
     Factions { faction: u8, pane: u8 },
     // FACTIONS-EVO U1 (end)
     Infestation,
+    // W1-abandoned
+    Reactivate { pos: super::Pos },
 }
 
 /// What a press on a window's button does.
@@ -123,6 +125,8 @@ pub enum Click {
     FactionGift { faction: u8 },
     // FACTIONS-EVO U1 (end)
     Infest(super::infest::InfestClick),
+    // W1-abandoned
+    ReactivateCreate { pos: super::Pos },
     Close,
 }
 
@@ -309,6 +313,7 @@ fn apply_click(camp: &mut Camp, screen: Screen, click: &Click, right: bool, styl
             let now = camp.permissions.rank_of(*player, camp.owner);
             if *player != camp.owner {
                 camp.permissions.set_rank(*player, Permissions::cycle(now));
+                camp.fully_abandoned = super::abandon::is_fully(camp);
             }
             Some(screen)
         }
@@ -375,6 +380,8 @@ fn apply_click(camp: &mut Camp, screen: Screen, click: &Click, right: bool, styl
         Click::FactionGift { .. } => Some(screen),
         // FACTIONS-EVO U1 (end)
         Click::Infest(click) => super::infest::ui::apply(camp, screen, click),
+        // W1-abandoned (handled by engine/screens.rs before run_click)
+        Click::ReactivateCreate { .. } => None,
     }
 }
 
@@ -475,7 +482,7 @@ pub fn hut_upgrade_gate(camp: &Camp, wp: u32) -> Result<(), Line> {
 /// What a click needs from the player's rank in the colony (checked on the server for every click).
 pub fn click_needs(click: &Click) -> Option<Action> {
     match click {
-        Click::Nothing | Click::Open(_) | Click::Close | Click::ResearchView { .. } => None,
+        Click::Nothing | Click::Open(_) | Click::Close | Click::ResearchView { .. } | Click::ReactivateCreate { .. } => None,
         Click::PermToggle { .. } | Click::PermPlayer { .. } => Some(Action::EditPermissions),
         _ => Some(Action::ManageHuts),
     }
