@@ -7,14 +7,14 @@
   "elements": [
     {
       "from": [
+        0.35,
         0,
-        0,
-        0
+        0.35
       ],
       "to": [
-        16,
-        1,
-        16
+        15.65,
+        0.14,
+        15.65
       ],
       "faces": {
         "up": {
@@ -25,7 +25,8 @@
             16,
             16
           ],
-          "tintindex": 0
+          "tintindex": 0,
+          "rotation": 180
         },
         "down": {
           "texture": "#decal",
@@ -36,7 +37,8 @@
             16
           ],
           "cullface": "down",
-          "tintindex": 0
+          "tintindex": 0,
+          "rotation": 180
         }
       }
     }

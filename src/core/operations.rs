@@ -439,6 +439,10 @@ impl Camp {
         if report.success {
             self.remove_bill(ColonistId(patient), bill);
         }
+        // NEW-BLOOD1: surgery cuts and amputations drop blood under/beside the hospital bed.
+        if let Some(op_at) = w.colonist_pos(ColonistId(patient)).map(super::filth_sources::feet_cell).or(self.colonists[p].bed) {
+            self.surgery_blood(w, op_at, install_item.is_none(), !report.success);
+        }
         // A natural part that came out is carried in the surgeon's hand (TS4); a prosthetic goes to the
         // stockpile with what the surgeon carries.
         for out in report.item.iter().chain(report.replaced.iter()) {

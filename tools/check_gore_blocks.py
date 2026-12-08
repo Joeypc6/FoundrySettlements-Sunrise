@@ -2,6 +2,7 @@
 Gore OFF (the sealed part cases and blood_clean) never has a blood-red pixel; gore ON (the raw parts and the blood
 splatter) does read as flesh or blood. Exit 0 = pass; prints one line per failure. Used by core/tests/gore_tests.rs."""
 import glob
+import json
 import os
 import struct
 import sys
@@ -9,6 +10,7 @@ import zlib
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BLOCKS = os.path.join(ROOT, "assets", "foundry_settlements", "textures", "block")
+MODELS = os.path.join(ROOT, "assets", "foundry_settlements", "models", "block")
 
 
 def pixels(path):
@@ -70,6 +72,28 @@ def main():
     for path in raw:
         if "_raw_fresh" in path and sum(red_lean(p) for p in pixels(path)) < 8:
             bad.append(f"{os.path.basename(path)}: a fresh raw part must read as flesh")
+    # NEW-BLOOD2: every quad in every filth_blood_* model uses tintindex 0 and distinct micro-Y offsets.
+    blood_models = sorted(glob.glob(os.path.join(MODELS, "filth_blood_*.json")))
+    if len(blood_models) < 15:
+        bad.append(f"expected at least 15 filth_blood_* models, found {len(blood_models)}")
+    for path in blood_models:
+        name = os.path.basename(path)
+        data = json.load(open(path, encoding="utf-8"))
+        if data.get("textures", {}).get("decal") != "foundry_settlements:block/filth_blood_1":
+            bad.append(f"{name}: expected single shared decal texture filth_blood_1")
+        elems = data.get("elements", [])
+        if not elems:
+            bad.append(f"{name}: no elements")
+            continue
+        ys = set()
+        for idx, elem in enumerate(elems):
+            y_top = elem["to"][1]
+            if y_top in ys:
+                bad.append(f"{name}: duplicate micro-Y offset {y_top} on element {idx}")
+            ys.add(y_top)
+            for fname, face in elem.get("faces", {}).items():
+                if face.get("tintindex") != 0:
+                    bad.append(f"{name}: element {idx} face {fname} missing tintindex 0")
     print("\n".join(bad))
     return 1 if bad else 0
 

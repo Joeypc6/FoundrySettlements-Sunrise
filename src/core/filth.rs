@@ -23,6 +23,13 @@ pub const PER_CHUNK: usize = 64;
 pub const PER_CAMP: usize = 2048;
 /// The cells tried for new filth, in order (the same as [`super::spill_cell`]).
 pub(super) const NEAR: [[i32; 2]; 9] = [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
+/// Thickness at which blood stains visually and semantically form a blood pool (`NEW-BLOOD1`/`NEW-BLOOD2`).
+pub const POOL_LEVEL: u8 = 3;
+
+/// Whether `(kind, level)` is a blood pool (thickness 3..=5).
+pub fn is_blood_pool(kind: Kind, level: u8) -> bool {
+    kind == Kind::Blood && level >= POOL_LEVEL
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum Kind {
@@ -251,17 +258,27 @@ pub struct Settings {
     pub off: bool,
     /// Scales tracked-in and animal filth (FL2).
     pub tracking_percent: i32,
+    /// Scales blood stains and pools (NEW-BLOOD1; 0 suppresses new blood only).
+    pub blood_percent: i32,
 }
 
 impl Default for Settings {
     fn default() -> Settings {
-        Settings { off: false, tracking_percent: 100 }
+        Settings { off: false, tracking_percent: 100, blood_percent: 100 }
     }
 }
 
 impl Settings {
     pub fn of(rules: &Rules) -> Settings {
-        Settings { off: !rules.filth, tracking_percent: rules.filth_tracking_percent }
+        Settings { off: !rules.filth, tracking_percent: rules.filth_tracking_percent, blood_percent: rules.filth_blood_percent }
+    }
+
+    pub fn blood_suppressed(self) -> bool {
+        self.blood_percent <= 0
+    }
+
+    pub fn blood_scale(self) -> f32 {
+        self.blood_percent.max(0) as f32 / 100.0
     }
 }
 
@@ -336,19 +353,48 @@ fn answer(w: &dyn World, c: Pos, kind: Kind, n: u8) -> Option<(Stacked, bool)> {
 }
 
 /// Puts the filth at `at` or a neighbour `may` allows; the cell written.
+///
+/// For `Kind::Blood`, when the centre cell is already at max thickness (5) and `!p.drip`,
+/// overflow spills 1 level into an adjacent floor cell, preferring cells that already hold
+/// blood below max thickness before empty floor cells so pools grow organically.
 fn place(w: &mut dyn World, p: Pending, may: &mut dyn FnMut(&dyn World, Pos, bool) -> bool) -> Option<(Pos, Option<Kind>, Kind)> {
-    for (i, d) in NEAR.iter().enumerate() {
-        let c = [p.at[0] + d[0], p.at[1], p.at[2] + d[1]];
-        let Some((stacked, new)) = answer(w, c, p.kind, p.n) else { continue };
+    let mut center_full = false;
+    if let Some((stacked, new)) = answer(w, p.at, p.kind, p.n) {
         match stacked {
             Stacked::Set(kind, level) => {
-                if may(w, c, new) {
-                    let old = w.filth_at(c).map(|(k, _)| k);
-                    return w.set_filth(c, Some((kind, level))).is_ok().then_some((c, old, kind));
+                if may(w, p.at, new) {
+                    let old = w.filth_at(p.at).map(|(k, _)| k);
+                    return w.set_filth(p.at, Some((kind, level))).is_ok().then_some((p.at, old, kind));
                 }
             }
-            Stacked::Full if p.drip && i == 0 => return None,
-            Stacked::Full | Stacked::Weaker => {}
+            Stacked::Full if p.drip => return None,
+            Stacked::Full => center_full = true,
+            Stacked::Weaker => {}
+        }
+    }
+    let spill_n = if p.kind == Kind::Blood && center_full { 1 } else { p.n };
+    // When blood overflows a full cell, thicken an adjacent blood stain first so pools connect.
+    if p.kind == Kind::Blood && center_full {
+        for d in &NEAR[1..] {
+            let c = [p.at[0] + d[0], p.at[1], p.at[2] + d[1]];
+            if !matches!(w.filth_at(c), Some((Kind::Blood, l)) if l < Kind::Blood.def().max) {
+                continue;
+            }
+            let Some((Stacked::Set(kind, level), new)) = answer(w, c, p.kind, spill_n) else { continue };
+            if may(w, c, new) {
+                let old = w.filth_at(c).map(|(k, _)| k);
+                return w.set_filth(c, Some((kind, level))).is_ok().then_some((c, old, kind));
+            }
+        }
+    }
+    for d in &NEAR[1..] {
+        let c = [p.at[0] + d[0], p.at[1], p.at[2] + d[1]];
+        let Some((stacked, new)) = answer(w, c, p.kind, spill_n) else { continue };
+        if let Stacked::Set(kind, level) = stacked {
+            if may(w, c, new) {
+                let old = w.filth_at(c).map(|(k, _)| k);
+                return w.set_filth(c, Some((kind, level))).is_ok().then_some((c, old, kind));
+            }
         }
     }
     None
@@ -379,7 +425,7 @@ impl Camp {
 
     /// Queues filth without a world handle, drained on the next camp tick.
     pub(crate) fn defer_filth(&mut self, at: Pos, kind: Kind, n: u8) -> bool {
-        if self.rt.filth.settings.off || !self.filth_claim(at) {
+        if self.rt.filth.settings.off || (kind == Kind::Blood && self.rt.filth.settings.blood_suppressed()) || !self.filth_claim(at) {
             return false;
         }
         let room = self.rt.filth.queue.len() + self.rt.filth.others < QUEUE_MAX;
@@ -390,7 +436,7 @@ impl Camp {
     }
 
     pub(super) fn queue_filth(&mut self, w: &mut dyn World, p: Pending) -> bool {
-        if self.rt.filth.settings.off || !self.filth_claim(p.at) {
+        if self.rt.filth.settings.off || (p.kind == Kind::Blood && self.rt.filth.settings.blood_suppressed()) || !self.filth_claim(p.at) {
             return false;
         }
         if self.rt.filth.allowance == Some(0) {
@@ -434,7 +480,7 @@ impl Camp {
     pub(crate) fn filth_tick(&mut self, w: &mut dyn World) {
         while self.rt.filth.allowance != Some(0) {
             let Some(p) = self.rt.filth.queue.pop_front() else { break };
-            if !self.rt.filth.settings.off {
+            if !self.rt.filth.settings.off && !(p.kind == Kind::Blood && self.rt.filth.settings.blood_suppressed()) {
                 self.write_filth(w, p);
             }
         }

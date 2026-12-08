@@ -984,3 +984,47 @@ fn camp_raider_spawner_hooks_take_no_state() {
     });
     super::raiders::reset();
 }
+
+/// KIDNAP K7a: prison outpost `entity_join_level` and `living_death` hooks only defer notes onto
+/// `state::defer` and never lock `STATE`, even when fired synchronously under `with_state`.
+#[test]
+fn prison_camp_join_and_death_hooks_defer_without_reentering_state() {
+    use crate::core::prison_camp::Note;
+    let _q = queues();
+    let _ = state::take_deferred();
+    with_state(|_| {
+        super::prison_camp_world::note(Note::Joined { entity: 401 });
+        super::prison_camp_world::note(Note::GuardDied { uuid: 0xDEAD_0001 });
+        super::prison_camp_world::note(Note::CaptiveDied { uuid: 0xDEAD_0002 });
+    });
+    let notes: Vec<Note> = state::take_deferred()
+        .into_iter()
+        .filter_map(|d| match d {
+            state::Deferred::PrisonCamp(n) => Some(n),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        notes,
+        vec![
+            Note::Joined { entity: 401 },
+            Note::GuardDied { uuid: 0xDEAD_0001 },
+            Note::CaptiveDied { uuid: 0xDEAD_0002 },
+        ]
+    );
+}
+
+/// NEW-BLOOD1: combat blood hit queueing never touches `STATE`.
+#[test]
+fn combat_blood_damage_hook_never_reenters_state() {
+    let _q = queues();
+    super::filth::reset();
+    with_state(|_| {
+        super::filth::note_combat_hit(42, "minecraft:player", "minecraft:mob_attack", 6.0);
+        // Non-bleeding damage types and non-bleeding mobs are ignored.
+        super::filth::note_combat_hit(43, "minecraft:player", "minecraft:drown", 4.0);
+        super::filth::note_combat_hit(44, "minecraft:skeleton", "minecraft:player_attack", 8.0);
+    });
+    assert_eq!(super::filth::take_combat_hits(), vec![(42, "minecraft:player".to_owned(), "minecraft:mob_attack".to_owned(), 6.0)]);
+    super::filth::reset();
+}

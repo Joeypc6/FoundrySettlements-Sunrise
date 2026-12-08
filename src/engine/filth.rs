@@ -4,7 +4,7 @@
 use super::commands::{Answer, int, player_of, with_view, word};
 use super::lang::{lit, text};
 use crate::core::camp::Camp;
-use crate::core::filth::{BLOCK, Kind, OLD_BLOOD, OLD_VOMIT, QUEUE_MAX, Walker, rubble_slow};
+use crate::core::filth::{BLOCK, Kind, OLD_BLOOD, OLD_VOMIT, QUEUE_MAX, Walker, is_blood_pool, rubble_slow};
 use crate::core::room_info::cleanliness_line;
 use crate::core::{Line, Pos, Reason, World, poison};
 use crate::line;
@@ -160,6 +160,7 @@ pub fn reset() {
     WEATHER_REMOVALS.lock().unwrap_or_else(|e| e.into_inner()).clear();
     take_deaths();
     take_explosions();
+    take_combat_hits();
 }
 
 fn shelter_snapshot() -> Arc<Shelter> {
@@ -290,8 +291,10 @@ pub fn slow_pass(host: &mut dyn ServerHost, level: LevelRef, time: u64) {
 pub const DEATHS_MAX: usize = 64;
 pub const EXPLOSIONS_MAX: usize = 16;
 pub const CELLS_PER_EXPLOSION: usize = 8;
+pub const COMBAT_HITS_MAX: usize = 128;
 static DEATHS: Mutex<VecDeque<(String, Pos)>> = Mutex::new(VecDeque::new());
 static EXPLOSIONS: Mutex<VecDeque<Vec<Pos>>> = Mutex::new(VecDeque::new());
+static COMBAT_HITS: Mutex<VecDeque<(u32, String, String, f32)>> = Mutex::new(VecDeque::new());
 
 fn push<T>(queue: &Mutex<VecDeque<T>>, max: usize, item: T) {
     let mut q = queue.lock().unwrap_or_else(|e| e.into_inner());
@@ -319,6 +322,27 @@ pub fn take_deaths() -> Vec<(String, Pos)> {
 
 pub fn take_explosions() -> Vec<Vec<Pos>> {
     drain(&EXPLOSIONS)
+}
+
+/// Queues a combat hit for blood splatter without touching `STATE` (NEW-BLOOD1).
+pub fn note_combat_hit(entity_id: u32, kind: &str, damage_type: &str, amount: f32) {
+    if amount <= 0.0 || !crate::core::filth_sources::combat_bleeds(kind) || !crate::core::filth_sources::bleeding_damage_type(damage_type) {
+        return;
+    }
+    push(&COMBAT_HITS, COMBAT_HITS_MAX, (entity_id, kind.to_owned(), damage_type.to_owned(), amount));
+}
+
+pub fn take_combat_hits() -> Vec<(u32, String, String, f32)> {
+    drain(&COMBAT_HITS)
+}
+
+/// `living_damage_post`: captures combat hits on colonists, players and bleeding mobs without locking `STATE`.
+/// Raiders have their own hit-blood path in `core::raid_fate`.
+pub fn damage_post(event: &LivingDamagePostEvent<'_>) {
+    if event.entity <= 0 || crate::core::raiders::unit_id(event.kind).is_some() {
+        return;
+    }
+    note_combat_hit(event.entity as u32, event.kind, event.source.damage_type, event.container.new_damage());
 }
 
 /// `living_death`: what an animal or monster of the overworld leaves where it dies. Takes no state.
@@ -355,7 +379,12 @@ pub fn explosion(dimension: &str, blocks: &[Pos]) {
 }
 
 fn thickness_line(kind: Kind, level: u8) -> Line {
-    line!("message.foundry_settlements.filth_jade", "%s, thickness %s", kind.line(), level)
+    let label = if is_blood_pool(kind, level) {
+        Line::new("filth.foundry_settlements.blood_pool", "Blood pool")
+    } else {
+        kind.line()
+    };
+    line!("message.foundry_settlements.filth_jade", "%s, thickness %s", label, level)
 }
 
 /// Jade on a filth block.
