@@ -823,30 +823,46 @@ fn apply_break(root: &mut ModelPart, brk: BreakVisual, age: f32) {
     }
 }
 
-/// MB2: the red eyes of berserk and rage: the hat layer alone, drawn with a texture that holds only
-/// the eyes (it stands half a pixel out from the face, so nothing z-fights), over the finished body.
-fn draw_red_eyes(draw: &mut dyn BlockEntityDrawContext, root: &mut ModelPart) {
-    const OTHERS: [&str; 6] = ["head", "body", "right_arm", "left_arm", "right_leg", "left_leg"];
-    let mut was = Vec::with_capacity(OTHERS.len() + 1);
-    for name in OTHERS {
-        if let Some(p) = root.get_child_mut(name) {
-            was.push((name, p.visible));
-            p.visible = false;
-        }
+/// Client: the baked red-eye overlay model (128x64 to match `rage_eyes.png`), posed from the citizen's head.
+static EYES: Mutex<Option<ModelPart>> = Mutex::new(None);
+
+/// MB2: which eye overlay sprite a break shows, or `None` when the citizen's normal eyes stay.
+fn eye_sprite(brk: BreakVisual) -> Option<&'static str> {
+    brk.red_eyes().then_some(EYES_SPRITE)
+}
+
+/// MB2: the red-eye overlay on the citizen's head (128x64 to match `rage_eyes.png`, standing
+/// 0.2 px in front of the base face so it never z-fights with the skin, bionic eyes or second skin).
+fn eyes_model() -> ModelPart {
+    let mut mesh = MeshDefinition::new();
+    let root = mesh.root();
+    let head = CubeListBuilder::create()
+        .tex_offs(0, 0)
+        .add_box_with([-4.0, -8.0, -4.0], [8.0, 8.0, 8.0], CubeDeformation::new(0.2));
+    mesh.add_or_replace_child(root, "head", head, PartPose::ZERO);
+    LayerDefinition::create(mesh, 128, 64).bake_root()
+}
+
+/// Copies the citizen's head pose and visibility onto the red-eye overlay model.
+fn pose_eyes(citizen: &ModelPart, eyes: &mut ModelPart) {
+    copy_pose(citizen, eyes);
+    if let (Some(src), Some(dst)) = (citizen.get_child("head"), eyes.get_child_mut("head")) {
+        dst.visible = src.visible;
     }
-    let hat_was = root.get_child("hat").map(|h| h.visible);
-    if let Some(h) = root.get_child_mut("hat") {
-        h.visible = true;
+}
+
+/// MB2: the red eyes of berserk and rage: a dedicated head-posed overlay drawn unlit over the
+/// finished face (so it follows head turns, crouching and 128x128 job models without touching `hat`).
+fn draw_red_eyes(draw: &mut dyn BlockEntityDrawContext, citizen: &ModelPart, brk: BreakVisual) {
+    let Some(sprite) = eye_sprite(brk) else { return };
+    let Ok(mut guard) = EYES.lock() else { return };
+    let model = guard.get_or_insert_with(eyes_model);
+    pose_eyes(citizen, model);
+    draw.unlit(true);
+    if !draw.model_part(model, sprite, 0xFFFFFF) {
+        log_once(sprite, || format!("foundry: no eye sprite {sprite}"));
     }
-    draw.model_part(root, EYES_SPRITE, 0xFFFFFF);
-    if let (Some(v), Some(h)) = (hat_was, root.get_child_mut("hat")) {
-        h.visible = v;
-    }
-    for (name, v) in was {
-        if let Some(p) = root.get_child_mut(name) {
-            p.visible = v;
-        }
-    }
+    draw.unlit(false);
 }
 
 const EYES_SPRITE: &str = "foundry_settlements:entity/citizen/rage_eyes";
@@ -919,9 +935,7 @@ impl EntityRenderLayer for CitizenLayer {
         draw_limbs(draw, root, &sig, GoreMode::of(GORE_ON.load(Ordering::Relaxed)), torso_covered, tint);
         draw_garments(draw, root, &look.garments, tint, &sig);
         draw_armour(draw, root, &look.armour, tint, &sig);
-        if brk.red_eyes() {
-            draw_red_eyes(draw, root);
-        }
+        draw_red_eyes(draw, root, brk);
         if let (Some(stack), Some(h)) = (head.as_ref(), root.get_child("head")) {
             // CustomHeadLayer: on the head along its pose.
             draw.push();
@@ -1655,5 +1669,42 @@ mod tests {
         let b = a.clone();
         a.garments.push(WornGarment { kind: 1, material: 2, quality: 3, tainted: true });
         assert_ne!(a, b, "a change of clothes is a change of look (re-sent)");
+    }
+
+    #[test]
+    fn berserk_and_rage_select_red_eyes_and_follow_head_pose() {
+        // Eye-state selection: only Berserk and Rage draw the red-eye overlay; ending the break
+        // (BreakVisual::None) and every other break leave the citizen's normal eyes.
+        for b in BreakVisual::ALL {
+            let want = matches!(b, BreakVisual::Berserk | BreakVisual::Rage).then_some(EYES_SPRITE);
+            assert_eq!(eye_sprite(b), want, "{b:?}");
+        }
+        let tex = format!("{}/assets/foundry_settlements/textures/entity/citizen/rage_eyes.png", env!("CARGO_MANIFEST_DIR"));
+        assert!(std::path::Path::new(&tex).exists(), "{tex}");
+
+        // The overlay follows the citizen's head pose (turn, pitch, crouch) and visibility, even
+        // while the citizen's own `hat` part stays hidden and unposed.
+        let mut citizen = bake("none_male").expect("none_male model");
+        let mut eyes = eyes_model();
+        {
+            let head = citizen.get_child_mut("head").expect("head");
+            head.x = 0.25;
+            head.y = 4.2;
+            head.z = -0.5;
+            head.x_rot = -0.35;
+            head.y_rot = 0.8;
+            head.z_rot = 0.1;
+        }
+        pose_eyes(&citizen, &mut eyes);
+        let e = eyes.get_child("head").expect("eyes head");
+        assert!(e.visible);
+        assert_eq!((e.x, e.y, e.z), (0.25, 4.2, -0.5));
+        assert_eq!((e.x_rot, e.y_rot, e.z_rot), (-0.35, 0.8, 0.1));
+        assert!(!citizen.get_child("hat").expect("hat").visible);
+
+        // If the citizen's head is hidden, the eye overlay hides with it.
+        citizen.get_child_mut("head").expect("head").visible = false;
+        pose_eyes(&citizen, &mut eyes);
+        assert!(!eyes.get_child("head").expect("eyes head").visible);
     }
 }
