@@ -39,6 +39,7 @@ pub fn is_prison(bp: &Blueprint) -> bool {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Cell {
     pub cot: Pos,
+    pub foot: Option<Pos>,
     pub trough: Option<Pos>,
     pub door: Option<Pos>,
 }
@@ -54,6 +55,17 @@ fn d2(a: Pos, b: Pos) -> i32 {
 /// The prison's cells: one per cot, with the nearest trough and cell door not already another
 /// cell's. Empty for any other building.
 pub fn cells(bp: &Blueprint) -> Vec<Cell> {
+    fn legacy_foot(p: &super::blueprint::Part) -> Option<Pos> {
+        let (_, facing) = p.props.iter().find(|(k, _)| k == "facing")?;
+        let (dx, dz) = match facing.as_str() {
+            "north" => (0, -1),
+            "south" => (0, 1),
+            "west" => (-1, 0),
+            "east" => (1, 0),
+            _ => return None,
+        };
+        Some([p.at[0] + dx, p.at[1], p.at[2] + dz])
+    }
     if !is_prison(bp) {
         return Vec::new();
     }
@@ -63,9 +75,17 @@ pub fn cells(bp: &Blueprint) -> Vec<Cell> {
         let i = (0..list.len()).min_by_key(|i| d2(list[*i], at))?;
         Some(list.remove(i))
     }
-    of(bp, PRISONER_COT)
-        .into_iter()
-        .map(|cot| Cell { cot, trough: take(&mut troughs, cot), door: take(&mut doors, cot) })
+    bp.parts
+        .iter()
+        .filter(|p| p.block == PRISONER_COT)
+        .map(|p| {
+            // `cot` is the head half; a saved 1x1 cot has no `facing` and its foot lies toward its old `facing` prop.
+            let (cot, foot) = match p.facing.and_then(|t| super::blueprint::second_half(&p.block, p.at, Some(t))) {
+                Some((head, _, _)) => (head, Some(p.at)),
+                None => (p.at, legacy_foot(p)),
+            };
+            Cell { cot, foot, trough: take(&mut troughs, cot), door: take(&mut doors, cot) }
+        })
         .collect()
 }
 
@@ -464,9 +484,30 @@ mod tests {
                 assert!(d2(t, c.cot) <= 4, "the trough is beside the cot");
                 assert_eq!(c.cot[1], 0, "cots stand on the floor (the desk's level)");
             }
-            // The cot keeps its facing (it is not a two-part bed to the builder).
-            assert!(bp.parts.iter().filter(|p| p.block == PRISONER_COT).all(|p| p.facing.is_none() && !p.props.is_empty()));
+            // The 1x2 cot is a two-part bed to the builder (`facing` points foot -> head).
+            assert!(bp.parts.iter().filter(|p| p.block == PRISONER_COT).all(|p| p.facing.is_some()));
+            for c in &cells {
+                let foot = c.foot.expect("1x2 cot has a foot half");
+                assert_eq!((c.cot[0] - foot[0]).abs() + (c.cot[1] - foot[1]).abs() + (c.cot[2] - foot[2]).abs(), 1);
+            }
         }
+    }
+
+    #[test]
+    fn legacy_1x1_cot_blueprint_still_produces_cell() {
+        let bp = Blueprint {
+            name: "prison_hut_1".into(),
+            style: None,
+            graves: Vec::new(),
+            parts: vec![
+                crate::core::blueprint::Part { at: [0, 0, 0], block: WARDEN_DESK.into(), item: WARDEN_DESK.into(), facing: None, props: vec![("facing".into(), "south".into())] },
+                crate::core::blueprint::Part { at: [2, 0, -4], block: PRISONER_COT.into(), item: PRISONER_COT.into(), facing: None, props: vec![("facing".into(), "south".into())] },
+            ],
+        };
+        let cs = cells(&bp);
+        assert_eq!(cs.len(), 1);
+        assert_eq!(cs[0].cot, [2, 0, -4]);
+        assert_eq!(cs[0].foot, Some([2, 0, -3]));
     }
 
     #[test]

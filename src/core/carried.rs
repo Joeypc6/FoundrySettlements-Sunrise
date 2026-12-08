@@ -290,9 +290,9 @@ impl Camp {
         for (uuid, clicked) in std::mem::take(&mut self.rt.guest_set_down) {
             if w.guest_pos(uuid).is_none() {
                 self.rt.guest_set_down.push((uuid, clicked));
-            } else if self.jail_cells().iter().any(|c| c.cot == clicked) {
-                if !self.held_cots(None).contains(&clicked) {
-                    self.jail_survivor(w, uuid, clicked, now);
+            } else if let Some(cot) = self.jail_cells().iter().find(|c| c.has_cot(clicked)).map(|c| c.cot) {
+                if !self.held_cots(None).contains(&cot) {
+                    self.jail_survivor(w, uuid, cot, now);
                 }
             } else if let Some(bed) = self.free_bed_at(w, clicked, None) {
                 self.rest_survivor(w, uuid, bed, now);
@@ -313,14 +313,14 @@ impl Camp {
             w.stop(id);
             let down = self.rt.downed.contains(&id);
             if let SetDown::Bed(clicked) = to {
-                let cot = self.jail_cells().iter().any(|c| c.cot == clicked);
+                let cot = self.jail_cells().iter().find(|c| c.has_cot(clicked)).map(|c| c.cot);
                 let (sick, prisoner) = (self.colonists[i].sick, self.colonists[i].prisoner.is_some());
-                if (down || (sick && !prisoner && !cot)) && self.bed_down(i, w, clicked, now) {
+                if (down || (sick && !prisoner && cot.is_none())) && self.bed_down(i, w, clicked, now) {
                     continue;
                 }
-                if cot && !self.held_cots(Some(id)).contains(&clicked) {
+                if let Some(cot) = cot.filter(|cot| !self.held_cots(Some(id)).contains(cot)) {
                     if let Some(p) = self.colonists[i].prisoner.as_mut() {
-                        p.cot = clicked;
+                        p.cot = cot;
                     }
                 }
             }
@@ -353,8 +353,8 @@ impl Camp {
     /// free bed takes it as a patient. False when nothing is assigned.
     fn bed_down(&mut self, i: usize, w: &mut dyn World, clicked: Pos, now: u64) -> bool {
         let id = self.colonists[i].id;
-        if self.jail_cells().iter().any(|c| c.cot == clicked) {
-            return self.cot_down(i, w, clicked, now);
+        if let Some(cot) = self.jail_cells().iter().find(|c| c.has_cot(clicked)).map(|c| c.cot) {
+            return self.cot_down(i, w, cot, now);
         }
         let Some(bed) = self.free_bed_at(w, clicked, Some(id)) else { return false };
         if self.colonists[i].prisoner.is_some() || w.lay_in_bed(id, bed).is_err() {
