@@ -492,6 +492,117 @@ impl RegionCache {
         None
     }
     // FACTIONS-EVO S3 (end)
+
+    // FACTIONS-EVO S4 (begin): expansion epochs and colony-building queries on loaded regions.
+    #[allow(clippy::too_many_arguments)]
+    pub fn run_epochs(
+        &mut self,
+        seed: u64,
+        faction_clock: u64,
+        evo: f64,
+        rules: &crate::core::rules::Rules,
+        roster: Option<&crate::core::diplomacy::Roster>,
+        claims: &[crate::core::claims::Claim],
+        world_spawn: [i32; 2],
+    ) -> usize {
+        let mut total = 0;
+        for (&coord, entry) in &mut self.regions {
+            let ctx = crate::core::expansion::EpochContext {
+                seed,
+                region: coord,
+                now: faction_clock,
+                evo,
+                rules,
+                roster,
+                claims,
+                world_spawn,
+            };
+            let ran = crate::core::expansion::run_epochs(&mut entry.state, &ctx);
+            if ran > 0 {
+                entry.dirty = true;
+                total += ran;
+            }
+        }
+        total
+    }
+
+    pub fn build_candidates(
+        &mut self,
+        faction_clock: u64,
+        evo: f64,
+        roster: Option<&crate::core::diplomacy::Roster>,
+    ) -> Vec<(RegionCoord, Site)> {
+        let mut out = Vec::new();
+        for (&coord, entry) in &mut self.regions {
+            for site in &mut entry.state.sites {
+                if !matches!(site.state, SiteState::Planned | SiteState::Inhabited) {
+                    continue;
+                }
+                let before_tick = site.last_tick;
+                match roster {
+                    Some(r) => sites::advance_with_roster(site, faction_clock, evo, r),
+                    None => sites::advance(site, faction_clock, evo),
+                }
+                if site.last_tick != before_tick {
+                    entry.dirty = true;
+                }
+                if crate::core::colony_build::needs_build(site) {
+                    out.push((coord, site.clone()));
+                }
+            }
+        }
+        out
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn repick_planned_site(
+        &mut self,
+        coord: RegionCoord,
+        key: SiteKey,
+        seed: u64,
+        attempt: u32,
+        claims: &[crate::core::claims::Claim],
+        world_spawn: [i32; 2],
+    ) -> Option<[i32; 2]> {
+        let entry = self.regions.get_mut(&coord)?;
+        let min_chunk = [(coord[0] - 1) * REGION_CHUNKS, (coord[1] - 1) * REGION_CHUNKS];
+        let max_chunk = [(coord[0] + 2) * REGION_CHUNKS - 1, (coord[1] + 2) * REGION_CHUNKS - 1];
+        let seed_positions: Vec<[i32; 2]> = sites::candidates_in_chunk_box(seed as i64, min_chunk, max_chunk)
+            .into_iter()
+            .filter_map(|k| match k {
+                SiteKey::Seed { cx, cz, .. } => Some(sites::centre([cx, cz])),
+                SiteKey::Founded { .. } => None,
+            })
+            .collect();
+        let new_pos = crate::core::colony_build::repick_spot(
+            seed,
+            coord,
+            key,
+            attempt,
+            &seed_positions,
+            &entry.state.sites,
+            claims,
+            world_spawn,
+        )?;
+        let site = entry.state.sites.iter_mut().find(|s| s.key == key && s.state == SiteState::Planned)?;
+        site.pos = new_pos;
+        site.y = None;
+        entry.dirty = true;
+        Some(new_pos)
+    }
+
+    pub fn founded_sites(&self) -> Vec<(RegionCoord, Site)> {
+        let mut out = Vec::new();
+        for (&coord, entry) in &self.regions {
+            for site in &entry.state.sites {
+                if matches!(site.key, SiteKey::Founded { .. }) || site.state == SiteState::Planned || site.built > 0 {
+                    out.push((coord, site.clone()));
+                }
+            }
+        }
+        out
+    }
+    // FACTIONS-EVO S4 (end)
 }
 
 static CACHE: Mutex<Option<RegionCache>> = Mutex::new(None);
@@ -505,14 +616,16 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, time: u64) {
     if host.level(DIMENSION) != Some(level) {
         return;
     }
-    let Some((enabled, inhabited, evo, camps_snapshot)) = try_with_state(|s| {
-        (s.rules.factions_enabled, s.rules.faction_inhabited_percent, s.evolution.evolution.factor(), s.camps.clone())
+    let Some((rules, faction_clock, evo, roster, camps_snapshot)) = try_with_state(|s| {
+        (s.rules.clone(), s.faction_clock, s.evolution.evolution.factor(), s.roster.clone(), s.camps.clone())
     }) else {
         return;
     };
-    if !enabled {
+    if !rules.factions_enabled {
         return;
     }
+    let inhabited = rules.faction_inhabited_percent;
+    let claims: Vec<crate::core::claims::Claim> = camps_snapshot.iter().map(crate::core::claims::Claim::of).collect();
     let Some(seed) = level.seed(&*host) else { return };
     let world_dir = host.world_dir();
     let mut player_pos = Vec::new();
@@ -532,6 +645,8 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, time: u64) {
         cache.probe_near(world_dir.as_deref(), seed, &player_pos, &camps_snapshot, inhabited, evo, time, |set, chunk| {
             super::map::probe(&*host, level, set, chunk)
         });
+        // FACTIONS-EVO S4: run per-region expansion and resettlement epochs on loaded regions.
+        cache.run_epochs(seed as u64, faction_clock, evo, &rules, roster.as_ref(), &claims, [0, 0]);
         let due = time >= cache.last_save + SAVE_EVERY || time < cache.last_save;
         if due {
             cache.last_save = time;
@@ -636,6 +751,31 @@ pub fn with_inhabited_site_at_mut<T>(
     with_cache(|cache| cache.with_inhabited_site_at_mut(pos, only_colony, f))
 }
 // FACTIONS-EVO S3 (end)
+
+// FACTIONS-EVO S4 (begin): region-cache helpers for `engine::colony_build` and `/foundry sites founded`.
+pub fn build_candidates(
+    faction_clock: u64,
+    evo: f64,
+    roster: Option<&crate::core::diplomacy::Roster>,
+) -> Vec<(RegionCoord, Site)> {
+    with_cache(|cache| cache.build_candidates(faction_clock, evo, roster))
+}
+
+pub fn repick_planned_site(
+    coord: RegionCoord,
+    key: SiteKey,
+    seed: u64,
+    attempt: u32,
+    claims: &[crate::core::claims::Claim],
+    world_spawn: [i32; 2],
+) -> Option<[i32; 2]> {
+    with_cache(|cache| cache.repick_planned_site(coord, key, seed, attempt, claims, world_spawn))
+}
+
+pub fn founded_sites() -> Vec<(RegionCoord, Site)> {
+    with_cache(|cache| cache.founded_sites())
+}
+// FACTIONS-EVO S4 (end)
 
 #[cfg(test)]
 mod tests {
@@ -959,5 +1099,32 @@ mod tests {
         val.as_object_mut().unwrap().remove("known");
         let loaded: Camp = ::serde_json::from_value(val).unwrap();
         assert!(loaded.known.is_empty());
+    }
+
+    #[test]
+    fn epochs_found_planned_sites_and_repick_updates_region() {
+        let dir = tmp_dir("epochs_s4");
+        let mut cache = RegionCache::default();
+        cache.sync_active_regions(Some(&dir), &[[500, 64, 500]], 100);
+        let mut rules = crate::core::rules::Rules::default();
+        rules.faction_expansion_percent = 25;
+        let ran = cache.run_epochs(42_001, 2 * 10 * DAY_TICKS, 0.3, &rules, None, &[], [0, 0]);
+        assert!(ran > 0);
+        let candidates = cache.build_candidates(2 * 10 * DAY_TICKS, 0.3, None);
+        assert!(!candidates.is_empty(), "expected at least one Planned site from expansion epochs");
+        let (coord, first) = candidates[0].clone();
+        assert_eq!(first.state, SiteState::Planned);
+
+        let moved = cache.repick_planned_site(coord, first.key, 42_001, 0, &[], [0, 0]);
+        assert!(moved.is_some());
+        assert_ne!(moved.unwrap(), first.pos);
+
+        // Save and reload verifies Planned/Founded sites persist in the region file.
+        cache.save_dirty(&dir);
+        match read_region(&dir, coord).unwrap() {
+            RegionLoad::Found(r) => assert!(r.sites.iter().any(|s| s.key == first.key && s.pos == moved.unwrap())),
+            other => panic!("expected saved region, got {other:?}"),
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
