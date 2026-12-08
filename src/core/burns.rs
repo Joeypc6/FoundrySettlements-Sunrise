@@ -268,6 +268,15 @@ impl BurnZone {
             BurnZone::Face => 3,
         }
     }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            BurnZone::Hands => "hands",
+            BurnZone::Feet => "feet",
+            BurnZone::Torso => "torso",
+            BurnZone::Face => "face",
+        }
+    }
 }
 
 /// One burn wound on a player.
@@ -482,6 +491,67 @@ impl PlayerBurns {
         Some(q)
     }
 
+    /// Colony Doctor tending a burned player resting near/in a hospital bed.
+    pub fn doctor_tend(&mut self, doctor_skill: u32, medicine: Medicine, hospital_bed: bool) -> Option<f32> {
+        if !self.needs_tend(medicine) {
+            return None;
+        }
+        let skill_base = 0.40 + 0.03 * (doctor_skill.min(20) as f32);
+        let bed_bonus = if hospital_bed { 0.10 } else { 0.0 };
+        let pot = if medicine == Medicine::None { 0.50 } else { medicine.potency() };
+        let q = ((skill_base + bed_bonus) * pot).clamp(0.25, medicine.max_q());
+        for w in &mut self.wounds {
+            if w.tended.is_none() && w.severity > 0.0 {
+                w.tended = Some(q);
+            }
+            if let Some(f) = w.infection.as_mut().filter(|f| f.tended_left <= 0.0) {
+                f.tended_q = Some(q);
+                f.tended_left = infection::TEND_HOURS;
+            }
+        }
+        if medicine == Medicine::Advanced {
+            for s in &mut self.scars {
+                *s = (*s - 0.05).max(0.0);
+            }
+        }
+        Some(q)
+    }
+
+    pub fn clear(&mut self) {
+        self.wounds.clear();
+        self.scars = [0.0; 4];
+        self.last_contact_tick = 0;
+    }
+
+    /// Compact summary synced to the owning client for the burn HUD.
+    pub fn summary(&self, enabled: bool) -> PlayerBurnSummary {
+        if !enabled || self.is_empty() {
+            return PlayerBurnSummary::default();
+        }
+        let worst_sev = self.wounds.iter().map(|w| w.severity).fold(0.0f32, f32::max);
+        let worst_degree = if worst_sev > 0.0 { BurnDegree::of_severity(worst_sev).as_u8() } else { 0 };
+        let untended = self
+            .wounds
+            .iter()
+            .filter(|w| (w.tended.is_none() && w.severity > 0.0) || w.infection.is_some_and(|f| f.tended_left <= 0.0))
+            .count()
+            .min(u8::MAX as usize) as u8;
+        let tended = !self.wounds.is_empty() && untended == 0;
+        let pain_pct = (self.pain() * 100.0).round().clamp(0.0, 100.0) as u8;
+        let infection_pct = (self.worst_infection() * 100.0).round().clamp(0.0, 100.0) as u8;
+        let worst_scar = self.scars.iter().copied().fold(0.0f32, f32::max);
+        let scar_pct = (worst_scar * 100.0).round().clamp(0.0, 100.0) as u8;
+        PlayerBurnSummary {
+            worst_severity_x10: (worst_sev * 10.0).round().clamp(0.0, f32::from(u16::MAX)) as u16,
+            worst_degree,
+            pain_pct,
+            untended,
+            tended,
+            infection_pct,
+            scar_pct,
+        }
+    }
+
     /// Active burn pain in `[0.0, 1.0]` (reusing [`BURN_PAIN_MULT`] and [`infection::PAIN`]).
     pub fn pain(&self) -> f32 {
         let mut p = 0.0;
@@ -559,6 +629,83 @@ impl PlayerBurns {
         self.wounds.retain(|w| w.severity > 0.0 || w.infection.is_some());
         self.rng = rng.0;
         out
+    }
+}
+
+/// Burn severity classification shared by colonist body sheets and the player burn HUD.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum BurnDegree {
+    Minor,
+    Moderate,
+    Severe,
+}
+
+impl BurnDegree {
+    pub fn of_severity(hp: f32) -> Self {
+        if hp >= 12.0 {
+            Self::Severe
+        } else if hp >= BURN_SCAR_MIN_HP {
+            Self::Moderate
+        } else {
+            Self::Minor
+        }
+    }
+
+    pub fn as_u8(self) -> u8 {
+        match self {
+            Self::Minor => 1,
+            Self::Moderate => 2,
+            Self::Severe => 3,
+        }
+    }
+
+    pub fn from_u8(v: u8) -> Option<Self> {
+        match v {
+            1 => Some(Self::Minor),
+            2 => Some(Self::Moderate),
+            3 => Some(Self::Severe),
+            _ => None,
+        }
+    }
+}
+
+/// True when a colonist carries an untended severe burn (drives subtle smoke/ember cues).
+pub fn has_severe_fresh_burn(body: &Body) -> bool {
+    body.parts
+        .iter()
+        .flat_map(|p| p.injuries.iter())
+        .any(|i| i.kind == Damage::Burn && i.tended.is_none() && i.hp >= 12.0)
+}
+
+/// Compact server-to-client summary for the player burn HUD and edge tint.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PlayerBurnSummary {
+    pub worst_severity_x10: u16,
+    pub worst_degree: u8,
+    pub pain_pct: u8,
+    pub untended: u8,
+    pub tended: bool,
+    pub infection_pct: u8,
+    pub scar_pct: u8,
+}
+
+impl PlayerBurnSummary {
+    pub fn is_active(&self) -> bool {
+        self.worst_degree > 0 || self.infection_pct > 0 || self.scar_pct > 0
+    }
+
+    pub fn degree(&self) -> Option<BurnDegree> {
+        BurnDegree::from_u8(self.worst_degree)
+    }
+
+    /// Subtle edge-tint alpha (`0` when calm, `16..=56` for untended moderate/severe burns or infection).
+    pub fn tint_alpha(&self) -> u8 {
+        let untended_bad = self.untended > 0 && self.worst_degree >= BurnDegree::Moderate.as_u8();
+        if !untended_bad && self.infection_pct == 0 {
+            return 0;
+        }
+        let intensity = self.pain_pct.max(self.infection_pct);
+        16 + ((u16::from(intensity) * 40) / 100) as u8
     }
 }
 
