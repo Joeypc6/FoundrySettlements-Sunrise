@@ -15,6 +15,8 @@ import urllib.request
 BOT_ACTOR = "github-actions[bot]"
 CLAIM_LABEL = "active"
 HELP_WANTED_LABEL = "help needed"
+IN_PROGRESS_STATUS = "In progress"
+BACKLOG_STATUS = "Backlog"
 BLOCKED_LABELS = frozenset({"tracker", "proposal", "not claimable"})
 PRIVILEGED_ASSOCIATIONS = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})
 CLAIM_LIMIT = 10
@@ -135,6 +137,20 @@ class GitHubAPI:
             if "(404)" not in str(exc):
                 raise
 
+    def set_status(self, number: int, status_name: str) -> None:
+        """Set the issue's planning status (e.g. "In progress", "Backlog") so the Active tab matches the claim."""
+        node_id = self.get_issue(number)["node_id"]
+        query = 'query($o:String!,$n:String!){repository(owner:$o,name:$n){planningStatuses(first:50){nodes{id name}}}}'
+        body, _ = self._req("POST", "/graphql", {"query": query, "variables": {"o": self.owner, "n": self.name}})
+        nodes = (((body or {}).get("data") or {}).get("repository") or {}).get("planningStatuses", {}).get("nodes") or []
+        status_id = next((s["id"] for s in nodes if s["name"].lower() == status_name.lower()), None)
+        if not status_id:
+            raise RuntimeError(f"no issue status named {status_name!r}")
+        mutation = "mutation($i:ID!,$s:ID!){setIssueStatus(input:{issueId:$i,statusId:$s}){clientMutationId}}"
+        body, _ = self._req("POST", "/graphql", {"query": mutation, "variables": {"i": node_id, "s": status_id}})
+        if body and body.get("errors"):
+            raise RuntimeError(f"GraphQL error: {body['errors']}")
+
     def post_comment(self, number: int, body: str) -> None:
         self._req("POST", f"/repos/{self.repo}/issues/{number}/comments", {"body": body})
 
@@ -161,6 +177,17 @@ def swap_labels(api: Any, number: int, current_labels: list[dict[str, Any]], *, 
         api.add_label(number, add_lbl)
     if rem_lbl in names:
         api.remove_label(number, rem_lbl)
+    set_status = getattr(api, "set_status", None)
+    if set_status is not None:
+        try:
+            set_status(number, IN_PROGRESS_STATUS if claimed else BACKLOG_STATUS)
+        except RuntimeError as exc:
+            print(f"::warning::could not set the status of #{number}: {exc}")
+
+
+def handle_closed(api: Any, number: int) -> None:
+    """A closed issue is no longer being worked on: drop the claim label."""
+    api.remove_label(number, CLAIM_LABEL)
 
 
 def is_exempt(login: str, association: str, exempt_raw: str) -> bool:
@@ -283,6 +310,7 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("detect")
     sub.add_parser("handle")
     sub.add_parser("release").add_argument("--dry-run", action="store_true")
+    sub.add_parser("closed")
     args = parser.parse_args(argv)
 
     if args.mode == "detect":
@@ -307,6 +335,11 @@ def main(argv: list[str] | None = None) -> int:
             exempt_raw=os.environ.get("CLAIM_LIMIT_EXEMPT", ""),
         )
         print(f"claim-bot: {res}")
+        return 0
+
+    if args.mode == "closed":
+        handle_closed(api, int(os.environ["ISSUE_NUMBER"]))
+        print("claim-bot: closed issue unlabelled")
         return 0
 
     released = release_stale(api, dry_run=args.dry_run)
