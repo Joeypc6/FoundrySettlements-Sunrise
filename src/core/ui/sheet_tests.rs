@@ -103,6 +103,7 @@ impl Fixture {
     pub fn screens(&self) -> Vec<Screen> {
         vec![
             Screen::Stock,
+            Screen::Activity,
             Screen::Orders,
             Screen::Trade,
             Screen::Bench,
@@ -125,7 +126,7 @@ impl Fixture {
 
 pub(crate) fn paper_of(view: View) -> PaperView {
     match view.body {
-        Body::Stock(p) | Body::Zones(p) | Body::Trade(p) | Body::Operations(p) | Body::Bench(p) => p,
+        Body::Stock(p) | Body::Zones(p) | Body::Trade(p) | Body::Operations(p) | Body::Bench(p) | Body::Activity(p) => p,
         other => panic!("not a colony sheet: {other:?}"),
     }
 }
@@ -231,10 +232,11 @@ fn every_enabled_button_resolves_to_a_click_of_the_servers_list() {
 #[test]
 fn the_side_tabs_back_and_close_are_the_chest_pages_bottom_row() {
     let f = fixture();
-    let pages = [Screen::Camp, Screen::Orders, Screen::Stock, Screen::Requests, Screen::Research, Screen::Rooms, Screen::Permissions(Rank::Friend.id() as u8), Screen::Work];
+    let pages = [Screen::Camp, Screen::Orders, Screen::Stock, Screen::Requests, Screen::Research, Screen::Rooms, Screen::Permissions(Rank::Friend.id() as u8), Screen::Work, Screen::Activity];
     let arm = part_of(&f.camp, f.worker, Kind::Arm, Side::Left);
     for (screen, back) in [
         (Screen::Stock, Screen::Camp),
+        (Screen::Activity, Screen::Camp),
         (Screen::Orders, Screen::Camp),
         (Screen::Trade, Screen::Camp),
         (Screen::Bench, Screen::Camp),

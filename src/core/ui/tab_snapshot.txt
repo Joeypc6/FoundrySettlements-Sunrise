@@ -692,50 +692,56 @@
   sprite bookmark_medium_ribbon_01 [0.0, 73.0, 104.0, 14.0]
   sprite bookmark_short_ribbon_01 [73.0, 73.0, 31.0, 14.0]
   sprite red_wax_home [79.0, 71.0, 17.0, 17.0]
-  sprite bookmark_short_ribbon_04 [73.0, 97.0, 31.0, 14.0]
-  sprite red_wax_citizens [79.0, 95.0, 17.0, 17.0]
-  sprite bookmark_short_ribbon_03 [73.0, 121.0, 31.0, 14.0]
-  sprite red_wax_permissions [79.0, 119.0, 17.0, 17.0]
-  sprite bookmark_short_ribbon_02 [73.0, 145.0, 31.0, 14.0]
-  sprite red_wax_work_orders [79.0, 143.0, 17.0, 17.0]
-  sprite bookmark_short_ribbon_05 [73.0, 169.0, 31.0, 14.0]
-  sprite red_wax_information [79.0, 167.0, 17.0, 17.0]
-  sprite bookmark_short_ribbon_06 [73.0, 193.0, 31.0, 14.0]
-  sprite red_wax_actions [79.0, 191.0, 17.0, 17.0]
-  sprite bookmark_short_ribbon_01 [73.0, 217.0, 31.0, 14.0]
-  sprite red_wax_work [79.0, 215.0, 17.0, 17.0]
+  sprite bookmark_short_ribbon_04 [73.0, 94.0, 31.0, 14.0]
+  sprite red_wax_citizens [79.0, 92.0, 17.0, 17.0]
+  sprite bookmark_short_ribbon_03 [73.0, 115.0, 31.0, 14.0]
+  sprite red_wax_permissions [79.0, 113.0, 17.0, 17.0]
+  sprite bookmark_short_ribbon_02 [73.0, 136.0, 31.0, 14.0]
+  sprite red_wax_work_orders [79.0, 134.0, 17.0, 17.0]
+  sprite bookmark_short_ribbon_05 [73.0, 157.0, 31.0, 14.0]
+  sprite red_wax_information [79.0, 155.0, 17.0, 17.0]
+  sprite bookmark_short_ribbon_06 [73.0, 178.0, 31.0, 14.0]
+  sprite red_wax_actions [79.0, 176.0, 17.0, 17.0]
+  sprite bookmark_short_ribbon_01 [73.0, 199.0, 31.0, 14.0]
+  sprite red_wax_work [79.0, 197.0, 17.0, 17.0]
+  sprite bookmark_short_ribbon_04 [73.0, 220.0, 31.0, 14.0]
+  sprite red_wax_information [79.0, 218.0, 17.0, 17.0]
   tab [73.0, 71.0, 31.0, 18.0] Some("Overview") -> Some(Open(Camp))
-  tab [73.0, 95.0, 31.0, 18.0] Some("Citizens") -> Some(Open(Citizens))
-  tab [73.0, 119.0, 31.0, 18.0] Some("Permissions") -> Some(Open(Permissions(2)))
-  tab [73.0, 143.0, 31.0, 18.0] Some("Work orders") -> Some(Open(WorkOrders(0)))
-  tab [73.0, 167.0, 31.0, 18.0] Some("Rooms") -> Some(Open(Rooms))
-  tab [73.0, 191.0, 31.0, 18.0] Some("Stock") -> Some(Open(Stock))
-  tab [73.0, 215.0, 31.0, 18.0] Some("Work") -> Some(Open(Work))
+  tab [73.0, 92.0, 31.0, 18.0] Some("Citizens") -> Some(Open(Citizens))
+  tab [73.0, 113.0, 31.0, 18.0] Some("Permissions") -> Some(Open(Permissions(2)))
+  tab [73.0, 134.0, 31.0, 18.0] Some("Work orders") -> Some(Open(WorkOrders(0)))
+  tab [73.0, 155.0, 31.0, 18.0] Some("Rooms") -> Some(Open(Rooms))
+  tab [73.0, 176.0, 31.0, 18.0] Some("Stock") -> Some(Open(Stock))
+  tab [73.0, 197.0, 31.0, 18.0] Some("Work") -> Some(Open(Work))
+  tab [73.0, 218.0, 31.0, 18.0] Some("Activity") -> Some(Open(Activity))
 == Orders
   sprite tab_left_side1 [0.0, 10.0, 32.0, 26.0]
   sprite main [5.0, 13.0, 20.0, 20.0]
-  sprite tab_left_side2 [6.0, 38.0, 32.0, 26.0]
-  sprite info [11.0, 41.0, 20.0, 20.0]
-  sprite tab_left_side3 [0.0, 66.0, 32.0, 26.0]
-  sprite inventory [5.0, 69.0, 20.0, 20.0]
-  sprite tab_left_side4 [0.0, 94.0, 32.0, 26.0]
-  sprite requests [5.0, 97.0, 20.0, 20.0]
-  sprite tab_left_side1 [0.0, 122.0, 32.0, 26.0]
-  sprite stats [5.0, 125.0, 20.0, 20.0]
-  sprite tab_left_side2 [0.0, 150.0, 32.0, 26.0]
-  sprite happiness [5.0, 153.0, 20.0, 20.0]
-  sprite tab_left_side1 [0.0, 178.0, 32.0, 26.0]
-  sprite workers [5.0, 181.0, 20.0, 20.0]
-  sprite tab_left_side2 [0.0, 206.0, 32.0, 26.0]
-  sprite settings [5.0, 209.0, 20.0, 20.0]
+  sprite tab_left_side2 [6.0, 36.0, 32.0, 26.0]
+  sprite info [11.0, 39.0, 20.0, 20.0]
+  sprite tab_left_side3 [0.0, 62.0, 32.0, 26.0]
+  sprite inventory [5.0, 65.0, 20.0, 20.0]
+  sprite tab_left_side4 [0.0, 88.0, 32.0, 26.0]
+  sprite requests [5.0, 91.0, 20.0, 20.0]
+  sprite tab_left_side1 [0.0, 114.0, 32.0, 26.0]
+  sprite stats [5.0, 117.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 140.0, 32.0, 26.0]
+  sprite happiness [5.0, 143.0, 20.0, 20.0]
+  sprite tab_left_side1 [0.0, 166.0, 32.0, 26.0]
+  sprite workers [5.0, 169.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 192.0, 32.0, 26.0]
+  sprite settings [5.0, 195.0, 20.0, 20.0]
+  sprite tab_left_side3 [0.0, 218.0, 32.0, 26.0]
+  sprite info [5.0, 221.0, 20.0, 20.0]
   tab [0.0, 10.0, 38.0, 26.0] Some("Roster") -> Some(Open(Camp))
-  tab [0.0, 38.0, 38.0, 26.0] Some("Orders and zones") -> Some(Open(Orders))
-  tab [0.0, 66.0, 38.0, 26.0] Some("Stock") -> Some(Open(Stock))
-  tab [0.0, 94.0, 38.0, 26.0] Some("Requests") -> Some(Open(Requests))
-  tab [0.0, 122.0, 38.0, 26.0] Some("Research") -> Some(Open(Research))
-  tab [0.0, 150.0, 38.0, 26.0] Some("Rooms") -> Some(Open(Rooms))
-  tab [0.0, 178.0, 38.0, 26.0] Some("Permissions") -> Some(Open(Permissions(2)))
-  tab [0.0, 206.0, 38.0, 26.0] Some("Work") -> Some(Open(Work))
+  tab [0.0, 36.0, 38.0, 26.0] Some("Orders and zones") -> Some(Open(Orders))
+  tab [0.0, 62.0, 38.0, 26.0] Some("Stock") -> Some(Open(Stock))
+  tab [0.0, 88.0, 38.0, 26.0] Some("Requests") -> Some(Open(Requests))
+  tab [0.0, 114.0, 38.0, 26.0] Some("Research") -> Some(Open(Research))
+  tab [0.0, 140.0, 38.0, 26.0] Some("Rooms") -> Some(Open(Rooms))
+  tab [0.0, 166.0, 38.0, 26.0] Some("Permissions") -> Some(Open(Permissions(2)))
+  tab [0.0, 192.0, 38.0, 26.0] Some("Work") -> Some(Open(Work))
+  tab [0.0, 218.0, 38.0, 26.0] Some("Activity") -> Some(Open(Activity))
   page tab 1 row_h 20 back true title Key { key: "screen.foundry_settlements.orders_title", args: [Lit("Test")] } sub Key { key: "ui.foundry_settlements.zones_sum", args: [Lit("5"), Lit("0")] }
   Button { lead: None, label: Key { key: "screen.foundry_settlements.work_orders", args: [] }, tip: Some(Key { key: "screen.foundry_settlements.work_orders_lore", args: [Lit("0")] }), enabled: true, marked: false } => Open(WorkOrders(0))
   Header(Key { key: "ui.foundry_settlements.zones_workplaces", args: [] }) => Nothing
@@ -749,171 +755,225 @@
 == Stock
   sprite tab_left_side1 [0.0, 10.0, 32.0, 26.0]
   sprite main [5.0, 13.0, 20.0, 20.0]
-  sprite tab_left_side2 [0.0, 38.0, 32.0, 26.0]
-  sprite info [5.0, 41.0, 20.0, 20.0]
-  sprite tab_left_side3 [6.0, 66.0, 32.0, 26.0]
-  sprite inventory [11.0, 69.0, 20.0, 20.0]
-  sprite tab_left_side4 [0.0, 94.0, 32.0, 26.0]
-  sprite requests [5.0, 97.0, 20.0, 20.0]
-  sprite tab_left_side1 [0.0, 122.0, 32.0, 26.0]
-  sprite stats [5.0, 125.0, 20.0, 20.0]
-  sprite tab_left_side2 [0.0, 150.0, 32.0, 26.0]
-  sprite happiness [5.0, 153.0, 20.0, 20.0]
-  sprite tab_left_side1 [0.0, 178.0, 32.0, 26.0]
-  sprite workers [5.0, 181.0, 20.0, 20.0]
-  sprite tab_left_side2 [0.0, 206.0, 32.0, 26.0]
-  sprite settings [5.0, 209.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 36.0, 32.0, 26.0]
+  sprite info [5.0, 39.0, 20.0, 20.0]
+  sprite tab_left_side3 [6.0, 62.0, 32.0, 26.0]
+  sprite inventory [11.0, 65.0, 20.0, 20.0]
+  sprite tab_left_side4 [0.0, 88.0, 32.0, 26.0]
+  sprite requests [5.0, 91.0, 20.0, 20.0]
+  sprite tab_left_side1 [0.0, 114.0, 32.0, 26.0]
+  sprite stats [5.0, 117.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 140.0, 32.0, 26.0]
+  sprite happiness [5.0, 143.0, 20.0, 20.0]
+  sprite tab_left_side1 [0.0, 166.0, 32.0, 26.0]
+  sprite workers [5.0, 169.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 192.0, 32.0, 26.0]
+  sprite settings [5.0, 195.0, 20.0, 20.0]
+  sprite tab_left_side3 [0.0, 218.0, 32.0, 26.0]
+  sprite info [5.0, 221.0, 20.0, 20.0]
   tab [0.0, 10.0, 38.0, 26.0] Some("Roster") -> Some(Open(Camp))
-  tab [0.0, 38.0, 38.0, 26.0] Some("Orders and zones") -> Some(Open(Orders))
-  tab [0.0, 66.0, 38.0, 26.0] Some("Stock") -> Some(Open(Stock))
-  tab [0.0, 94.0, 38.0, 26.0] Some("Requests") -> Some(Open(Requests))
-  tab [0.0, 122.0, 38.0, 26.0] Some("Research") -> Some(Open(Research))
-  tab [0.0, 150.0, 38.0, 26.0] Some("Rooms") -> Some(Open(Rooms))
-  tab [0.0, 178.0, 38.0, 26.0] Some("Permissions") -> Some(Open(Permissions(2)))
-  tab [0.0, 206.0, 38.0, 26.0] Some("Work") -> Some(Open(Work))
+  tab [0.0, 36.0, 38.0, 26.0] Some("Orders and zones") -> Some(Open(Orders))
+  tab [0.0, 62.0, 38.0, 26.0] Some("Stock") -> Some(Open(Stock))
+  tab [0.0, 88.0, 38.0, 26.0] Some("Requests") -> Some(Open(Requests))
+  tab [0.0, 114.0, 38.0, 26.0] Some("Research") -> Some(Open(Research))
+  tab [0.0, 140.0, 38.0, 26.0] Some("Rooms") -> Some(Open(Rooms))
+  tab [0.0, 166.0, 38.0, 26.0] Some("Permissions") -> Some(Open(Permissions(2)))
+  tab [0.0, 192.0, 38.0, 26.0] Some("Work") -> Some(Open(Work))
+  tab [0.0, 218.0, 38.0, 26.0] Some("Activity") -> Some(Open(Activity))
   page tab 2 row_h 18 back true title Key { key: "screen.foundry_settlements.stock_title", args: [Lit("Test")] } sub Key { key: "ui.foundry_settlements.stock_sum", args: [Lit("1"), Lit("12")] }
   Goods { icon: "minecraft:bread", title: Lit("bread"), sub: Lit(""), value: Key { key: "screen.foundry_settlements.in_stock", args: [Lit("12")] }, tone: Muted, buttons: [] } => Nothing
+== Activity
+  sprite tab_left_side1 [0.0, 10.0, 32.0, 26.0]
+  sprite main [5.0, 13.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 36.0, 32.0, 26.0]
+  sprite info [5.0, 39.0, 20.0, 20.0]
+  sprite tab_left_side3 [0.0, 62.0, 32.0, 26.0]
+  sprite inventory [5.0, 65.0, 20.0, 20.0]
+  sprite tab_left_side4 [0.0, 88.0, 32.0, 26.0]
+  sprite requests [5.0, 91.0, 20.0, 20.0]
+  sprite tab_left_side1 [0.0, 114.0, 32.0, 26.0]
+  sprite stats [5.0, 117.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 140.0, 32.0, 26.0]
+  sprite happiness [5.0, 143.0, 20.0, 20.0]
+  sprite tab_left_side1 [0.0, 166.0, 32.0, 26.0]
+  sprite workers [5.0, 169.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 192.0, 32.0, 26.0]
+  sprite settings [5.0, 195.0, 20.0, 20.0]
+  sprite tab_left_side3 [6.0, 218.0, 32.0, 26.0]
+  sprite info [11.0, 221.0, 20.0, 20.0]
+  tab [0.0, 10.0, 38.0, 26.0] Some("Roster") -> Some(Open(Camp))
+  tab [0.0, 36.0, 38.0, 26.0] Some("Orders and zones") -> Some(Open(Orders))
+  tab [0.0, 62.0, 38.0, 26.0] Some("Stock") -> Some(Open(Stock))
+  tab [0.0, 88.0, 38.0, 26.0] Some("Requests") -> Some(Open(Requests))
+  tab [0.0, 114.0, 38.0, 26.0] Some("Research") -> Some(Open(Research))
+  tab [0.0, 140.0, 38.0, 26.0] Some("Rooms") -> Some(Open(Rooms))
+  tab [0.0, 166.0, 38.0, 26.0] Some("Permissions") -> Some(Open(Permissions(2)))
+  tab [0.0, 192.0, 38.0, 26.0] Some("Work") -> Some(Open(Work))
+  tab [0.0, 218.0, 38.0, 26.0] Some("Activity") -> Some(Open(Activity))
+  page tab 8 row_h 24 back true title Key { key: "ui.foundry_settlements.activity_title", args: [Lit("Test")] } sub Key { key: "ui.foundry_settlements.activity_sum", args: [Lit("4"), Lit("0")] }
+  Item { title: Key { key: "ui.foundry_settlements.activity_row", args: [Lit("C0"), Key { key: "status.foundry_settlements.idle", args: [] }] }, sub: Key { key: "ui.foundry_settlements.activity_unloaded", args: [] }, tone: Off, act: true } => Open(Colonist(ColonistId(1)))
+  Item { title: Key { key: "ui.foundry_settlements.activity_row", args: [Lit("C1"), Key { key: "status.foundry_settlements.idle", args: [] }] }, sub: Key { key: "ui.foundry_settlements.activity_unloaded", args: [] }, tone: Off, act: true } => Open(Colonist(ColonistId(2)))
+  Item { title: Key { key: "ui.foundry_settlements.activity_row", args: [Lit("C2"), Key { key: "status.foundry_settlements.idle", args: [] }] }, sub: Key { key: "ui.foundry_settlements.activity_unloaded", args: [] }, tone: Off, act: true } => Open(Colonist(ColonistId(3)))
+  Item { title: Key { key: "ui.foundry_settlements.activity_row", args: [Lit("C3"), Key { key: "status.foundry_settlements.idle", args: [] }] }, sub: Key { key: "ui.foundry_settlements.activity_unloaded", args: [] }, tone: Off, act: true } => Open(Colonist(ColonistId(4)))
 == Requests
   sprite bookmark_short_ribbon_01 [73.0, 73.0, 31.0, 14.0]
   sprite red_wax_home [79.0, 71.0, 17.0, 17.0]
-  sprite bookmark_short_ribbon_04 [73.0, 97.0, 31.0, 14.0]
-  sprite red_wax_citizens [79.0, 95.0, 17.0, 17.0]
-  sprite bookmark_short_ribbon_03 [73.0, 121.0, 31.0, 14.0]
-  sprite red_wax_permissions [79.0, 119.0, 17.0, 17.0]
-  sprite bookmark_medium_ribbon_02 [0.0, 145.0, 104.0, 14.0]
-  sprite bookmark_short_ribbon_02 [73.0, 145.0, 31.0, 14.0]
-  sprite red_wax_work_orders [79.0, 143.0, 17.0, 17.0]
-  sprite bookmark_short_ribbon_05 [73.0, 169.0, 31.0, 14.0]
-  sprite red_wax_information [79.0, 167.0, 17.0, 17.0]
-  sprite bookmark_short_ribbon_06 [73.0, 193.0, 31.0, 14.0]
-  sprite red_wax_actions [79.0, 191.0, 17.0, 17.0]
-  sprite bookmark_short_ribbon_01 [73.0, 217.0, 31.0, 14.0]
-  sprite red_wax_work [79.0, 215.0, 17.0, 17.0]
+  sprite bookmark_short_ribbon_04 [73.0, 94.0, 31.0, 14.0]
+  sprite red_wax_citizens [79.0, 92.0, 17.0, 17.0]
+  sprite bookmark_short_ribbon_03 [73.0, 115.0, 31.0, 14.0]
+  sprite red_wax_permissions [79.0, 113.0, 17.0, 17.0]
+  sprite bookmark_medium_ribbon_02 [0.0, 136.0, 104.0, 14.0]
+  sprite bookmark_short_ribbon_02 [73.0, 136.0, 31.0, 14.0]
+  sprite red_wax_work_orders [79.0, 134.0, 17.0, 17.0]
+  sprite bookmark_short_ribbon_05 [73.0, 157.0, 31.0, 14.0]
+  sprite red_wax_information [79.0, 155.0, 17.0, 17.0]
+  sprite bookmark_short_ribbon_06 [73.0, 178.0, 31.0, 14.0]
+  sprite red_wax_actions [79.0, 176.0, 17.0, 17.0]
+  sprite bookmark_short_ribbon_01 [73.0, 199.0, 31.0, 14.0]
+  sprite red_wax_work [79.0, 197.0, 17.0, 17.0]
+  sprite bookmark_short_ribbon_04 [73.0, 220.0, 31.0, 14.0]
+  sprite red_wax_information [79.0, 218.0, 17.0, 17.0]
   tab [73.0, 71.0, 31.0, 18.0] Some("Overview") -> Some(Open(Camp))
-  tab [73.0, 95.0, 31.0, 18.0] Some("Citizens") -> Some(Open(Citizens))
-  tab [73.0, 119.0, 31.0, 18.0] Some("Permissions") -> Some(Open(Permissions(2)))
-  tab [73.0, 143.0, 31.0, 18.0] Some("Work orders") -> Some(Open(WorkOrders(0)))
-  tab [73.0, 167.0, 31.0, 18.0] Some("Rooms") -> Some(Open(Rooms))
-  tab [73.0, 191.0, 31.0, 18.0] Some("Stock") -> Some(Open(Stock))
-  tab [73.0, 215.0, 31.0, 18.0] Some("Work") -> Some(Open(Work))
+  tab [73.0, 92.0, 31.0, 18.0] Some("Citizens") -> Some(Open(Citizens))
+  tab [73.0, 113.0, 31.0, 18.0] Some("Permissions") -> Some(Open(Permissions(2)))
+  tab [73.0, 134.0, 31.0, 18.0] Some("Work orders") -> Some(Open(WorkOrders(0)))
+  tab [73.0, 155.0, 31.0, 18.0] Some("Rooms") -> Some(Open(Rooms))
+  tab [73.0, 176.0, 31.0, 18.0] Some("Stock") -> Some(Open(Stock))
+  tab [73.0, 197.0, 31.0, 18.0] Some("Work") -> Some(Open(Work))
+  tab [73.0, 218.0, 31.0, 18.0] Some("Activity") -> Some(Open(Activity))
 == Research
 == Rooms
   sprite bookmark_short_ribbon_01 [73.0, 73.0, 31.0, 14.0]
   sprite red_wax_home [79.0, 71.0, 17.0, 17.0]
-  sprite bookmark_short_ribbon_04 [73.0, 97.0, 31.0, 14.0]
-  sprite red_wax_citizens [79.0, 95.0, 17.0, 17.0]
-  sprite bookmark_short_ribbon_03 [73.0, 121.0, 31.0, 14.0]
-  sprite red_wax_permissions [79.0, 119.0, 17.0, 17.0]
-  sprite bookmark_short_ribbon_02 [73.0, 145.0, 31.0, 14.0]
-  sprite red_wax_work_orders [79.0, 143.0, 17.0, 17.0]
-  sprite bookmark_medium_ribbon_05 [0.0, 169.0, 104.0, 14.0]
-  sprite bookmark_short_ribbon_05 [73.0, 169.0, 31.0, 14.0]
-  sprite red_wax_information [79.0, 167.0, 17.0, 17.0]
-  sprite bookmark_short_ribbon_06 [73.0, 193.0, 31.0, 14.0]
-  sprite red_wax_actions [79.0, 191.0, 17.0, 17.0]
-  sprite bookmark_short_ribbon_01 [73.0, 217.0, 31.0, 14.0]
-  sprite red_wax_work [79.0, 215.0, 17.0, 17.0]
+  sprite bookmark_short_ribbon_04 [73.0, 94.0, 31.0, 14.0]
+  sprite red_wax_citizens [79.0, 92.0, 17.0, 17.0]
+  sprite bookmark_short_ribbon_03 [73.0, 115.0, 31.0, 14.0]
+  sprite red_wax_permissions [79.0, 113.0, 17.0, 17.0]
+  sprite bookmark_short_ribbon_02 [73.0, 136.0, 31.0, 14.0]
+  sprite red_wax_work_orders [79.0, 134.0, 17.0, 17.0]
+  sprite bookmark_medium_ribbon_05 [0.0, 157.0, 104.0, 14.0]
+  sprite bookmark_short_ribbon_05 [73.0, 157.0, 31.0, 14.0]
+  sprite red_wax_information [79.0, 155.0, 17.0, 17.0]
+  sprite bookmark_short_ribbon_06 [73.0, 178.0, 31.0, 14.0]
+  sprite red_wax_actions [79.0, 176.0, 17.0, 17.0]
+  sprite bookmark_short_ribbon_01 [73.0, 199.0, 31.0, 14.0]
+  sprite red_wax_work [79.0, 197.0, 17.0, 17.0]
+  sprite bookmark_short_ribbon_04 [73.0, 220.0, 31.0, 14.0]
+  sprite red_wax_information [79.0, 218.0, 17.0, 17.0]
   tab [73.0, 71.0, 31.0, 18.0] Some("Overview") -> Some(Open(Camp))
-  tab [73.0, 95.0, 31.0, 18.0] Some("Citizens") -> Some(Open(Citizens))
-  tab [73.0, 119.0, 31.0, 18.0] Some("Permissions") -> Some(Open(Permissions(2)))
-  tab [73.0, 143.0, 31.0, 18.0] Some("Work orders") -> Some(Open(WorkOrders(0)))
-  tab [73.0, 167.0, 31.0, 18.0] Some("Rooms") -> Some(Open(Rooms))
-  tab [73.0, 191.0, 31.0, 18.0] Some("Stock") -> Some(Open(Stock))
-  tab [73.0, 215.0, 31.0, 18.0] Some("Work") -> Some(Open(Work))
+  tab [73.0, 92.0, 31.0, 18.0] Some("Citizens") -> Some(Open(Citizens))
+  tab [73.0, 113.0, 31.0, 18.0] Some("Permissions") -> Some(Open(Permissions(2)))
+  tab [73.0, 134.0, 31.0, 18.0] Some("Work orders") -> Some(Open(WorkOrders(0)))
+  tab [73.0, 155.0, 31.0, 18.0] Some("Rooms") -> Some(Open(Rooms))
+  tab [73.0, 176.0, 31.0, 18.0] Some("Stock") -> Some(Open(Stock))
+  tab [73.0, 197.0, 31.0, 18.0] Some("Work") -> Some(Open(Work))
+  tab [73.0, 218.0, 31.0, 18.0] Some("Activity") -> Some(Open(Activity))
 == Permissions(2)
   sprite bookmark_short_ribbon_01 [73.0, 73.0, 31.0, 14.0]
   sprite red_wax_home [79.0, 71.0, 17.0, 17.0]
-  sprite bookmark_short_ribbon_04 [73.0, 97.0, 31.0, 14.0]
-  sprite red_wax_citizens [79.0, 95.0, 17.0, 17.0]
-  sprite bookmark_medium_ribbon_03 [0.0, 121.0, 104.0, 14.0]
-  sprite bookmark_short_ribbon_03 [73.0, 121.0, 31.0, 14.0]
-  sprite red_wax_permissions [79.0, 119.0, 17.0, 17.0]
-  sprite bookmark_short_ribbon_02 [73.0, 145.0, 31.0, 14.0]
-  sprite red_wax_work_orders [79.0, 143.0, 17.0, 17.0]
-  sprite bookmark_short_ribbon_05 [73.0, 169.0, 31.0, 14.0]
-  sprite red_wax_information [79.0, 167.0, 17.0, 17.0]
-  sprite bookmark_short_ribbon_06 [73.0, 193.0, 31.0, 14.0]
-  sprite red_wax_actions [79.0, 191.0, 17.0, 17.0]
-  sprite bookmark_short_ribbon_01 [73.0, 217.0, 31.0, 14.0]
-  sprite red_wax_work [79.0, 215.0, 17.0, 17.0]
+  sprite bookmark_short_ribbon_04 [73.0, 94.0, 31.0, 14.0]
+  sprite red_wax_citizens [79.0, 92.0, 17.0, 17.0]
+  sprite bookmark_medium_ribbon_03 [0.0, 115.0, 104.0, 14.0]
+  sprite bookmark_short_ribbon_03 [73.0, 115.0, 31.0, 14.0]
+  sprite red_wax_permissions [79.0, 113.0, 17.0, 17.0]
+  sprite bookmark_short_ribbon_02 [73.0, 136.0, 31.0, 14.0]
+  sprite red_wax_work_orders [79.0, 134.0, 17.0, 17.0]
+  sprite bookmark_short_ribbon_05 [73.0, 157.0, 31.0, 14.0]
+  sprite red_wax_information [79.0, 155.0, 17.0, 17.0]
+  sprite bookmark_short_ribbon_06 [73.0, 178.0, 31.0, 14.0]
+  sprite red_wax_actions [79.0, 176.0, 17.0, 17.0]
+  sprite bookmark_short_ribbon_01 [73.0, 199.0, 31.0, 14.0]
+  sprite red_wax_work [79.0, 197.0, 17.0, 17.0]
+  sprite bookmark_short_ribbon_04 [73.0, 220.0, 31.0, 14.0]
+  sprite red_wax_information [79.0, 218.0, 17.0, 17.0]
   tab [73.0, 71.0, 31.0, 18.0] Some("Overview") -> Some(Open(Camp))
-  tab [73.0, 95.0, 31.0, 18.0] Some("Citizens") -> Some(Open(Citizens))
-  tab [73.0, 119.0, 31.0, 18.0] Some("Permissions") -> Some(Open(Permissions(2)))
-  tab [73.0, 143.0, 31.0, 18.0] Some("Work orders") -> Some(Open(WorkOrders(0)))
-  tab [73.0, 167.0, 31.0, 18.0] Some("Rooms") -> Some(Open(Rooms))
-  tab [73.0, 191.0, 31.0, 18.0] Some("Stock") -> Some(Open(Stock))
-  tab [73.0, 215.0, 31.0, 18.0] Some("Work") -> Some(Open(Work))
+  tab [73.0, 92.0, 31.0, 18.0] Some("Citizens") -> Some(Open(Citizens))
+  tab [73.0, 113.0, 31.0, 18.0] Some("Permissions") -> Some(Open(Permissions(2)))
+  tab [73.0, 134.0, 31.0, 18.0] Some("Work orders") -> Some(Open(WorkOrders(0)))
+  tab [73.0, 155.0, 31.0, 18.0] Some("Rooms") -> Some(Open(Rooms))
+  tab [73.0, 176.0, 31.0, 18.0] Some("Stock") -> Some(Open(Stock))
+  tab [73.0, 197.0, 31.0, 18.0] Some("Work") -> Some(Open(Work))
+  tab [73.0, 218.0, 31.0, 18.0] Some("Activity") -> Some(Open(Activity))
 == Citizens
   sprite bookmark_short_ribbon_01 [73.0, 73.0, 31.0, 14.0]
   sprite red_wax_home [79.0, 71.0, 17.0, 17.0]
-  sprite bookmark_medium_ribbon_04 [0.0, 97.0, 104.0, 14.0]
-  sprite bookmark_short_ribbon_04 [73.0, 97.0, 31.0, 14.0]
-  sprite red_wax_citizens [79.0, 95.0, 17.0, 17.0]
-  sprite bookmark_short_ribbon_03 [73.0, 121.0, 31.0, 14.0]
-  sprite red_wax_permissions [79.0, 119.0, 17.0, 17.0]
-  sprite bookmark_short_ribbon_02 [73.0, 145.0, 31.0, 14.0]
-  sprite red_wax_work_orders [79.0, 143.0, 17.0, 17.0]
-  sprite bookmark_short_ribbon_05 [73.0, 169.0, 31.0, 14.0]
-  sprite red_wax_information [79.0, 167.0, 17.0, 17.0]
-  sprite bookmark_short_ribbon_06 [73.0, 193.0, 31.0, 14.0]
-  sprite red_wax_actions [79.0, 191.0, 17.0, 17.0]
-  sprite bookmark_short_ribbon_01 [73.0, 217.0, 31.0, 14.0]
-  sprite red_wax_work [79.0, 215.0, 17.0, 17.0]
+  sprite bookmark_medium_ribbon_04 [0.0, 94.0, 104.0, 14.0]
+  sprite bookmark_short_ribbon_04 [73.0, 94.0, 31.0, 14.0]
+  sprite red_wax_citizens [79.0, 92.0, 17.0, 17.0]
+  sprite bookmark_short_ribbon_03 [73.0, 115.0, 31.0, 14.0]
+  sprite red_wax_permissions [79.0, 113.0, 17.0, 17.0]
+  sprite bookmark_short_ribbon_02 [73.0, 136.0, 31.0, 14.0]
+  sprite red_wax_work_orders [79.0, 134.0, 17.0, 17.0]
+  sprite bookmark_short_ribbon_05 [73.0, 157.0, 31.0, 14.0]
+  sprite red_wax_information [79.0, 155.0, 17.0, 17.0]
+  sprite bookmark_short_ribbon_06 [73.0, 178.0, 31.0, 14.0]
+  sprite red_wax_actions [79.0, 176.0, 17.0, 17.0]
+  sprite bookmark_short_ribbon_01 [73.0, 199.0, 31.0, 14.0]
+  sprite red_wax_work [79.0, 197.0, 17.0, 17.0]
+  sprite bookmark_short_ribbon_04 [73.0, 220.0, 31.0, 14.0]
+  sprite red_wax_information [79.0, 218.0, 17.0, 17.0]
   tab [73.0, 71.0, 31.0, 18.0] Some("Overview") -> Some(Open(Camp))
-  tab [73.0, 95.0, 31.0, 18.0] Some("Citizens") -> Some(Open(Citizens))
-  tab [73.0, 119.0, 31.0, 18.0] Some("Permissions") -> Some(Open(Permissions(2)))
-  tab [73.0, 143.0, 31.0, 18.0] Some("Work orders") -> Some(Open(WorkOrders(0)))
-  tab [73.0, 167.0, 31.0, 18.0] Some("Rooms") -> Some(Open(Rooms))
-  tab [73.0, 191.0, 31.0, 18.0] Some("Stock") -> Some(Open(Stock))
-  tab [73.0, 215.0, 31.0, 18.0] Some("Work") -> Some(Open(Work))
+  tab [73.0, 92.0, 31.0, 18.0] Some("Citizens") -> Some(Open(Citizens))
+  tab [73.0, 113.0, 31.0, 18.0] Some("Permissions") -> Some(Open(Permissions(2)))
+  tab [73.0, 134.0, 31.0, 18.0] Some("Work orders") -> Some(Open(WorkOrders(0)))
+  tab [73.0, 155.0, 31.0, 18.0] Some("Rooms") -> Some(Open(Rooms))
+  tab [73.0, 176.0, 31.0, 18.0] Some("Stock") -> Some(Open(Stock))
+  tab [73.0, 197.0, 31.0, 18.0] Some("Work") -> Some(Open(Work))
+  tab [73.0, 218.0, 31.0, 18.0] Some("Activity") -> Some(Open(Activity))
 == WorkOrders(0)
   sprite bookmark_short_ribbon_01 [73.0, 73.0, 31.0, 14.0]
   sprite red_wax_home [79.0, 71.0, 17.0, 17.0]
-  sprite bookmark_short_ribbon_04 [73.0, 97.0, 31.0, 14.0]
-  sprite red_wax_citizens [79.0, 95.0, 17.0, 17.0]
-  sprite bookmark_short_ribbon_03 [73.0, 121.0, 31.0, 14.0]
-  sprite red_wax_permissions [79.0, 119.0, 17.0, 17.0]
-  sprite bookmark_medium_ribbon_02 [0.0, 145.0, 104.0, 14.0]
-  sprite bookmark_short_ribbon_02 [73.0, 145.0, 31.0, 14.0]
-  sprite red_wax_work_orders [79.0, 143.0, 17.0, 17.0]
-  sprite bookmark_short_ribbon_05 [73.0, 169.0, 31.0, 14.0]
-  sprite red_wax_information [79.0, 167.0, 17.0, 17.0]
-  sprite bookmark_short_ribbon_06 [73.0, 193.0, 31.0, 14.0]
-  sprite red_wax_actions [79.0, 191.0, 17.0, 17.0]
-  sprite bookmark_short_ribbon_01 [73.0, 217.0, 31.0, 14.0]
-  sprite red_wax_work [79.0, 215.0, 17.0, 17.0]
+  sprite bookmark_short_ribbon_04 [73.0, 94.0, 31.0, 14.0]
+  sprite red_wax_citizens [79.0, 92.0, 17.0, 17.0]
+  sprite bookmark_short_ribbon_03 [73.0, 115.0, 31.0, 14.0]
+  sprite red_wax_permissions [79.0, 113.0, 17.0, 17.0]
+  sprite bookmark_medium_ribbon_02 [0.0, 136.0, 104.0, 14.0]
+  sprite bookmark_short_ribbon_02 [73.0, 136.0, 31.0, 14.0]
+  sprite red_wax_work_orders [79.0, 134.0, 17.0, 17.0]
+  sprite bookmark_short_ribbon_05 [73.0, 157.0, 31.0, 14.0]
+  sprite red_wax_information [79.0, 155.0, 17.0, 17.0]
+  sprite bookmark_short_ribbon_06 [73.0, 178.0, 31.0, 14.0]
+  sprite red_wax_actions [79.0, 176.0, 17.0, 17.0]
+  sprite bookmark_short_ribbon_01 [73.0, 199.0, 31.0, 14.0]
+  sprite red_wax_work [79.0, 197.0, 17.0, 17.0]
+  sprite bookmark_short_ribbon_04 [73.0, 220.0, 31.0, 14.0]
+  sprite red_wax_information [79.0, 218.0, 17.0, 17.0]
   tab [73.0, 71.0, 31.0, 18.0] Some("Overview") -> Some(Open(Camp))
-  tab [73.0, 95.0, 31.0, 18.0] Some("Citizens") -> Some(Open(Citizens))
-  tab [73.0, 119.0, 31.0, 18.0] Some("Permissions") -> Some(Open(Permissions(2)))
-  tab [73.0, 143.0, 31.0, 18.0] Some("Work orders") -> Some(Open(WorkOrders(0)))
-  tab [73.0, 167.0, 31.0, 18.0] Some("Rooms") -> Some(Open(Rooms))
-  tab [73.0, 191.0, 31.0, 18.0] Some("Stock") -> Some(Open(Stock))
-  tab [73.0, 215.0, 31.0, 18.0] Some("Work") -> Some(Open(Work))
+  tab [73.0, 92.0, 31.0, 18.0] Some("Citizens") -> Some(Open(Citizens))
+  tab [73.0, 113.0, 31.0, 18.0] Some("Permissions") -> Some(Open(Permissions(2)))
+  tab [73.0, 134.0, 31.0, 18.0] Some("Work orders") -> Some(Open(WorkOrders(0)))
+  tab [73.0, 155.0, 31.0, 18.0] Some("Rooms") -> Some(Open(Rooms))
+  tab [73.0, 176.0, 31.0, 18.0] Some("Stock") -> Some(Open(Stock))
+  tab [73.0, 197.0, 31.0, 18.0] Some("Work") -> Some(Open(Work))
+  tab [73.0, 218.0, 31.0, 18.0] Some("Activity") -> Some(Open(Activity))
 == Work
   sprite tab_left_side1 [0.0, 10.0, 32.0, 26.0]
   sprite main [5.0, 13.0, 20.0, 20.0]
-  sprite tab_left_side2 [0.0, 38.0, 32.0, 26.0]
-  sprite info [5.0, 41.0, 20.0, 20.0]
-  sprite tab_left_side3 [0.0, 66.0, 32.0, 26.0]
-  sprite inventory [5.0, 69.0, 20.0, 20.0]
-  sprite tab_left_side4 [0.0, 94.0, 32.0, 26.0]
-  sprite requests [5.0, 97.0, 20.0, 20.0]
-  sprite tab_left_side1 [0.0, 122.0, 32.0, 26.0]
-  sprite stats [5.0, 125.0, 20.0, 20.0]
-  sprite tab_left_side2 [0.0, 150.0, 32.0, 26.0]
-  sprite happiness [5.0, 153.0, 20.0, 20.0]
-  sprite tab_left_side1 [0.0, 178.0, 32.0, 26.0]
-  sprite workers [5.0, 181.0, 20.0, 20.0]
-  sprite tab_left_side2 [6.0, 206.0, 32.0, 26.0]
-  sprite settings [11.0, 209.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 36.0, 32.0, 26.0]
+  sprite info [5.0, 39.0, 20.0, 20.0]
+  sprite tab_left_side3 [0.0, 62.0, 32.0, 26.0]
+  sprite inventory [5.0, 65.0, 20.0, 20.0]
+  sprite tab_left_side4 [0.0, 88.0, 32.0, 26.0]
+  sprite requests [5.0, 91.0, 20.0, 20.0]
+  sprite tab_left_side1 [0.0, 114.0, 32.0, 26.0]
+  sprite stats [5.0, 117.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 140.0, 32.0, 26.0]
+  sprite happiness [5.0, 143.0, 20.0, 20.0]
+  sprite tab_left_side1 [0.0, 166.0, 32.0, 26.0]
+  sprite workers [5.0, 169.0, 20.0, 20.0]
+  sprite tab_left_side2 [6.0, 192.0, 32.0, 26.0]
+  sprite settings [11.0, 195.0, 20.0, 20.0]
+  sprite tab_left_side3 [0.0, 218.0, 32.0, 26.0]
+  sprite info [5.0, 221.0, 20.0, 20.0]
   tab [0.0, 10.0, 38.0, 26.0] Some("Roster") -> Some(Open(Camp))
-  tab [0.0, 38.0, 38.0, 26.0] Some("Orders and zones") -> Some(Open(Orders))
-  tab [0.0, 66.0, 38.0, 26.0] Some("Stock") -> Some(Open(Stock))
-  tab [0.0, 94.0, 38.0, 26.0] Some("Requests") -> Some(Open(Requests))
-  tab [0.0, 122.0, 38.0, 26.0] Some("Research") -> Some(Open(Research))
-  tab [0.0, 150.0, 38.0, 26.0] Some("Rooms") -> Some(Open(Rooms))
-  tab [0.0, 178.0, 38.0, 26.0] Some("Permissions") -> Some(Open(Permissions(2)))
-  tab [0.0, 206.0, 38.0, 26.0] Some("Work") -> Some(Open(Work))
+  tab [0.0, 36.0, 38.0, 26.0] Some("Orders and zones") -> Some(Open(Orders))
+  tab [0.0, 62.0, 38.0, 26.0] Some("Stock") -> Some(Open(Stock))
+  tab [0.0, 88.0, 38.0, 26.0] Some("Requests") -> Some(Open(Requests))
+  tab [0.0, 114.0, 38.0, 26.0] Some("Research") -> Some(Open(Research))
+  tab [0.0, 140.0, 38.0, 26.0] Some("Rooms") -> Some(Open(Rooms))
+  tab [0.0, 166.0, 38.0, 26.0] Some("Permissions") -> Some(Open(Permissions(2)))
+  tab [0.0, 192.0, 38.0, 26.0] Some("Work") -> Some(Open(Work))
+  tab [0.0, 218.0, 38.0, 26.0] Some("Activity") -> Some(Open(Activity))
   work simple false title Key { key: "screen.foundry_settlements.work_title", args: [Lit("Test")] }
   WorkRow { name: "C0", child: false, hired: Some(1), prio: [3, 1, 3, 3, 3, 3, 0, 3, 3, 3, 3, 0, 1, 0, 3, 3, 3, 3, 0, 3, 3], skill: [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1] }
   WorkRow { name: "C1", child: false, hired: None, prio: [3, 3, 3, 3, 3, 3, 0, 3, 3, 3, 3, 0, 1, 0, 3, 3, 3, 3, 0, 3, 3], skill: [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1] }
@@ -922,28 +982,31 @@
 == Trade
   sprite tab_left_side1 [0.0, 10.0, 32.0, 26.0]
   sprite main [5.0, 13.0, 20.0, 20.0]
-  sprite tab_left_side2 [0.0, 38.0, 32.0, 26.0]
-  sprite info [5.0, 41.0, 20.0, 20.0]
-  sprite tab_left_side3 [0.0, 66.0, 32.0, 26.0]
-  sprite inventory [5.0, 69.0, 20.0, 20.0]
-  sprite tab_left_side4 [0.0, 94.0, 32.0, 26.0]
-  sprite requests [5.0, 97.0, 20.0, 20.0]
-  sprite tab_left_side1 [0.0, 122.0, 32.0, 26.0]
-  sprite stats [5.0, 125.0, 20.0, 20.0]
-  sprite tab_left_side2 [0.0, 150.0, 32.0, 26.0]
-  sprite happiness [5.0, 153.0, 20.0, 20.0]
-  sprite tab_left_side1 [0.0, 178.0, 32.0, 26.0]
-  sprite workers [5.0, 181.0, 20.0, 20.0]
-  sprite tab_left_side2 [0.0, 206.0, 32.0, 26.0]
-  sprite settings [5.0, 209.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 36.0, 32.0, 26.0]
+  sprite info [5.0, 39.0, 20.0, 20.0]
+  sprite tab_left_side3 [0.0, 62.0, 32.0, 26.0]
+  sprite inventory [5.0, 65.0, 20.0, 20.0]
+  sprite tab_left_side4 [0.0, 88.0, 32.0, 26.0]
+  sprite requests [5.0, 91.0, 20.0, 20.0]
+  sprite tab_left_side1 [0.0, 114.0, 32.0, 26.0]
+  sprite stats [5.0, 117.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 140.0, 32.0, 26.0]
+  sprite happiness [5.0, 143.0, 20.0, 20.0]
+  sprite tab_left_side1 [0.0, 166.0, 32.0, 26.0]
+  sprite workers [5.0, 169.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 192.0, 32.0, 26.0]
+  sprite settings [5.0, 195.0, 20.0, 20.0]
+  sprite tab_left_side3 [0.0, 218.0, 32.0, 26.0]
+  sprite info [5.0, 221.0, 20.0, 20.0]
   tab [0.0, 10.0, 38.0, 26.0] Some("Roster") -> Some(Open(Camp))
-  tab [0.0, 38.0, 38.0, 26.0] Some("Orders and zones") -> Some(Open(Orders))
-  tab [0.0, 66.0, 38.0, 26.0] Some("Stock") -> Some(Open(Stock))
-  tab [0.0, 94.0, 38.0, 26.0] Some("Requests") -> Some(Open(Requests))
-  tab [0.0, 122.0, 38.0, 26.0] Some("Research") -> Some(Open(Research))
-  tab [0.0, 150.0, 38.0, 26.0] Some("Rooms") -> Some(Open(Rooms))
-  tab [0.0, 178.0, 38.0, 26.0] Some("Permissions") -> Some(Open(Permissions(2)))
-  tab [0.0, 206.0, 38.0, 26.0] Some("Work") -> Some(Open(Work))
+  tab [0.0, 36.0, 38.0, 26.0] Some("Orders and zones") -> Some(Open(Orders))
+  tab [0.0, 62.0, 38.0, 26.0] Some("Stock") -> Some(Open(Stock))
+  tab [0.0, 88.0, 38.0, 26.0] Some("Requests") -> Some(Open(Requests))
+  tab [0.0, 114.0, 38.0, 26.0] Some("Research") -> Some(Open(Research))
+  tab [0.0, 140.0, 38.0, 26.0] Some("Rooms") -> Some(Open(Rooms))
+  tab [0.0, 166.0, 38.0, 26.0] Some("Permissions") -> Some(Open(Permissions(2)))
+  tab [0.0, 192.0, 38.0, 26.0] Some("Work") -> Some(Open(Work))
+  tab [0.0, 218.0, 38.0, 26.0] Some("Activity") -> Some(Open(Activity))
   page tab 255 row_h 20 back true title Key { key: "screen.foundry_settlements.trade_title", args: [Lit("Test")] } sub Key { key: "screen.foundry_settlements.trade_nobody", args: [] }
   Goods { icon: "minecraft:emerald", title: Key { key: "screen.foundry_settlements.trade_treasury", args: [Lit("0")] }, sub: Key { key: "screen.foundry_settlements.trade_treasury_lore", args: [] }, value: Lit(""), tone: Muted, buttons: [] } => Nothing
   Text { text: Key { key: "screen.foundry_settlements.trade_nobody_lore", args: [] }, tone: Muted } => Nothing
@@ -952,28 +1015,31 @@
 == Bench
   sprite tab_left_side1 [0.0, 10.0, 32.0, 26.0]
   sprite main [5.0, 13.0, 20.0, 20.0]
-  sprite tab_left_side2 [0.0, 38.0, 32.0, 26.0]
-  sprite info [5.0, 41.0, 20.0, 20.0]
-  sprite tab_left_side3 [0.0, 66.0, 32.0, 26.0]
-  sprite inventory [5.0, 69.0, 20.0, 20.0]
-  sprite tab_left_side4 [0.0, 94.0, 32.0, 26.0]
-  sprite requests [5.0, 97.0, 20.0, 20.0]
-  sprite tab_left_side1 [0.0, 122.0, 32.0, 26.0]
-  sprite stats [5.0, 125.0, 20.0, 20.0]
-  sprite tab_left_side2 [0.0, 150.0, 32.0, 26.0]
-  sprite happiness [5.0, 153.0, 20.0, 20.0]
-  sprite tab_left_side1 [0.0, 178.0, 32.0, 26.0]
-  sprite workers [5.0, 181.0, 20.0, 20.0]
-  sprite tab_left_side2 [0.0, 206.0, 32.0, 26.0]
-  sprite settings [5.0, 209.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 36.0, 32.0, 26.0]
+  sprite info [5.0, 39.0, 20.0, 20.0]
+  sprite tab_left_side3 [0.0, 62.0, 32.0, 26.0]
+  sprite inventory [5.0, 65.0, 20.0, 20.0]
+  sprite tab_left_side4 [0.0, 88.0, 32.0, 26.0]
+  sprite requests [5.0, 91.0, 20.0, 20.0]
+  sprite tab_left_side1 [0.0, 114.0, 32.0, 26.0]
+  sprite stats [5.0, 117.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 140.0, 32.0, 26.0]
+  sprite happiness [5.0, 143.0, 20.0, 20.0]
+  sprite tab_left_side1 [0.0, 166.0, 32.0, 26.0]
+  sprite workers [5.0, 169.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 192.0, 32.0, 26.0]
+  sprite settings [5.0, 195.0, 20.0, 20.0]
+  sprite tab_left_side3 [0.0, 218.0, 32.0, 26.0]
+  sprite info [5.0, 221.0, 20.0, 20.0]
   tab [0.0, 10.0, 38.0, 26.0] Some("Roster") -> Some(Open(Camp))
-  tab [0.0, 38.0, 38.0, 26.0] Some("Orders and zones") -> Some(Open(Orders))
-  tab [0.0, 66.0, 38.0, 26.0] Some("Stock") -> Some(Open(Stock))
-  tab [0.0, 94.0, 38.0, 26.0] Some("Requests") -> Some(Open(Requests))
-  tab [0.0, 122.0, 38.0, 26.0] Some("Research") -> Some(Open(Research))
-  tab [0.0, 150.0, 38.0, 26.0] Some("Rooms") -> Some(Open(Rooms))
-  tab [0.0, 178.0, 38.0, 26.0] Some("Permissions") -> Some(Open(Permissions(2)))
-  tab [0.0, 206.0, 38.0, 26.0] Some("Work") -> Some(Open(Work))
+  tab [0.0, 36.0, 38.0, 26.0] Some("Orders and zones") -> Some(Open(Orders))
+  tab [0.0, 62.0, 38.0, 26.0] Some("Stock") -> Some(Open(Stock))
+  tab [0.0, 88.0, 38.0, 26.0] Some("Requests") -> Some(Open(Requests))
+  tab [0.0, 114.0, 38.0, 26.0] Some("Research") -> Some(Open(Research))
+  tab [0.0, 140.0, 38.0, 26.0] Some("Rooms") -> Some(Open(Rooms))
+  tab [0.0, 166.0, 38.0, 26.0] Some("Permissions") -> Some(Open(Permissions(2)))
+  tab [0.0, 192.0, 38.0, 26.0] Some("Work") -> Some(Open(Work))
+  tab [0.0, 218.0, 38.0, 26.0] Some("Activity") -> Some(Open(Activity))
   page tab 255 row_h 20 back true title Key { key: "fabrication.foundry_settlements.title", args: [Lit("Test")] } sub Key { key: "fabrication.foundry_settlements.on_order", args: [Lit("0")] }
   Header(Key { key: "ui.foundry_settlements.bench_ordered", args: [] }) => Nothing
   Text { text: Key { key: "ui.foundry_settlements.bench_empty", args: [] }, tone: Muted } => Nothing
@@ -996,28 +1062,31 @@
 == Operations(ColonistId(1))
   sprite tab_left_side1 [0.0, 10.0, 32.0, 26.0]
   sprite main [5.0, 13.0, 20.0, 20.0]
-  sprite tab_left_side2 [0.0, 38.0, 32.0, 26.0]
-  sprite info [5.0, 41.0, 20.0, 20.0]
-  sprite tab_left_side3 [0.0, 66.0, 32.0, 26.0]
-  sprite inventory [5.0, 69.0, 20.0, 20.0]
-  sprite tab_left_side4 [0.0, 94.0, 32.0, 26.0]
-  sprite requests [5.0, 97.0, 20.0, 20.0]
-  sprite tab_left_side1 [0.0, 122.0, 32.0, 26.0]
-  sprite stats [5.0, 125.0, 20.0, 20.0]
-  sprite tab_left_side2 [0.0, 150.0, 32.0, 26.0]
-  sprite happiness [5.0, 153.0, 20.0, 20.0]
-  sprite tab_left_side1 [0.0, 178.0, 32.0, 26.0]
-  sprite workers [5.0, 181.0, 20.0, 20.0]
-  sprite tab_left_side2 [0.0, 206.0, 32.0, 26.0]
-  sprite settings [5.0, 209.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 36.0, 32.0, 26.0]
+  sprite info [5.0, 39.0, 20.0, 20.0]
+  sprite tab_left_side3 [0.0, 62.0, 32.0, 26.0]
+  sprite inventory [5.0, 65.0, 20.0, 20.0]
+  sprite tab_left_side4 [0.0, 88.0, 32.0, 26.0]
+  sprite requests [5.0, 91.0, 20.0, 20.0]
+  sprite tab_left_side1 [0.0, 114.0, 32.0, 26.0]
+  sprite stats [5.0, 117.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 140.0, 32.0, 26.0]
+  sprite happiness [5.0, 143.0, 20.0, 20.0]
+  sprite tab_left_side1 [0.0, 166.0, 32.0, 26.0]
+  sprite workers [5.0, 169.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 192.0, 32.0, 26.0]
+  sprite settings [5.0, 195.0, 20.0, 20.0]
+  sprite tab_left_side3 [0.0, 218.0, 32.0, 26.0]
+  sprite info [5.0, 221.0, 20.0, 20.0]
   tab [0.0, 10.0, 38.0, 26.0] Some("Roster") -> Some(Open(Camp))
-  tab [0.0, 38.0, 38.0, 26.0] Some("Orders and zones") -> Some(Open(Orders))
-  tab [0.0, 66.0, 38.0, 26.0] Some("Stock") -> Some(Open(Stock))
-  tab [0.0, 94.0, 38.0, 26.0] Some("Requests") -> Some(Open(Requests))
-  tab [0.0, 122.0, 38.0, 26.0] Some("Research") -> Some(Open(Research))
-  tab [0.0, 150.0, 38.0, 26.0] Some("Rooms") -> Some(Open(Rooms))
-  tab [0.0, 178.0, 38.0, 26.0] Some("Permissions") -> Some(Open(Permissions(2)))
-  tab [0.0, 206.0, 38.0, 26.0] Some("Work") -> Some(Open(Work))
+  tab [0.0, 36.0, 38.0, 26.0] Some("Orders and zones") -> Some(Open(Orders))
+  tab [0.0, 62.0, 38.0, 26.0] Some("Stock") -> Some(Open(Stock))
+  tab [0.0, 88.0, 38.0, 26.0] Some("Requests") -> Some(Open(Requests))
+  tab [0.0, 114.0, 38.0, 26.0] Some("Research") -> Some(Open(Research))
+  tab [0.0, 140.0, 38.0, 26.0] Some("Rooms") -> Some(Open(Rooms))
+  tab [0.0, 166.0, 38.0, 26.0] Some("Permissions") -> Some(Open(Permissions(2)))
+  tab [0.0, 192.0, 38.0, 26.0] Some("Work") -> Some(Open(Work))
+  tab [0.0, 218.0, 38.0, 26.0] Some("Activity") -> Some(Open(Activity))
   page tab 255 row_h 20 back true title Key { key: "operations.foundry_settlements.title", args: [Lit("C0")] } sub Key { key: "operations.foundry_settlements.bills_count", args: [Lit("1"), Lit("5")] }
   Header(Key { key: "ui.foundry_settlements.ops_ordered", args: [] }) => Nothing
   Goods { icon: "minecraft:shears", title: Key { key: "operations.foundry_settlements.bill", args: [Key { key: "operations.foundry_settlements.remove", args: [] }, Key { key: "body.foundry_settlements.left_of", args: [Key { key: "body.foundry_settlements.eye", args: [] }] }] }, sub: Template { en: "%s", args: [Key { key: "operations.foundry_settlements.chance", args: [Lit("7")] }] }, value: Lit(""), tone: Muted, buttons: [RowButton { label: Key { key: "ui.foundry_settlements.ops_cancel", args: [] }, tip: Some(Key { key: "operations.foundry_settlements.bill_skill", args: [Lit("0")] }), right: true, enabled: true, marked: false }] } => Op(Bill { id: ColonistId(1), bill: 1 })
@@ -1072,28 +1141,31 @@
 == Reactivate { pos: [0, 64, 0] }
   sprite tab_left_side1 [0.0, 10.0, 32.0, 26.0]
   sprite main [5.0, 13.0, 20.0, 20.0]
-  sprite tab_left_side2 [0.0, 38.0, 32.0, 26.0]
-  sprite info [5.0, 41.0, 20.0, 20.0]
-  sprite tab_left_side3 [0.0, 66.0, 32.0, 26.0]
-  sprite inventory [5.0, 69.0, 20.0, 20.0]
-  sprite tab_left_side4 [0.0, 94.0, 32.0, 26.0]
-  sprite requests [5.0, 97.0, 20.0, 20.0]
-  sprite tab_left_side1 [0.0, 122.0, 32.0, 26.0]
-  sprite stats [5.0, 125.0, 20.0, 20.0]
-  sprite tab_left_side2 [0.0, 150.0, 32.0, 26.0]
-  sprite happiness [5.0, 153.0, 20.0, 20.0]
-  sprite tab_left_side1 [0.0, 178.0, 32.0, 26.0]
-  sprite workers [5.0, 181.0, 20.0, 20.0]
-  sprite tab_left_side2 [0.0, 206.0, 32.0, 26.0]
-  sprite settings [5.0, 209.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 36.0, 32.0, 26.0]
+  sprite info [5.0, 39.0, 20.0, 20.0]
+  sprite tab_left_side3 [0.0, 62.0, 32.0, 26.0]
+  sprite inventory [5.0, 65.0, 20.0, 20.0]
+  sprite tab_left_side4 [0.0, 88.0, 32.0, 26.0]
+  sprite requests [5.0, 91.0, 20.0, 20.0]
+  sprite tab_left_side1 [0.0, 114.0, 32.0, 26.0]
+  sprite stats [5.0, 117.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 140.0, 32.0, 26.0]
+  sprite happiness [5.0, 143.0, 20.0, 20.0]
+  sprite tab_left_side1 [0.0, 166.0, 32.0, 26.0]
+  sprite workers [5.0, 169.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 192.0, 32.0, 26.0]
+  sprite settings [5.0, 195.0, 20.0, 20.0]
+  sprite tab_left_side3 [0.0, 218.0, 32.0, 26.0]
+  sprite info [5.0, 221.0, 20.0, 20.0]
   tab [0.0, 10.0, 38.0, 26.0] Some("Roster") -> Some(Open(Camp))
-  tab [0.0, 38.0, 38.0, 26.0] Some("Orders and zones") -> Some(Open(Orders))
-  tab [0.0, 66.0, 38.0, 26.0] Some("Stock") -> Some(Open(Stock))
-  tab [0.0, 94.0, 38.0, 26.0] Some("Requests") -> Some(Open(Requests))
-  tab [0.0, 122.0, 38.0, 26.0] Some("Research") -> Some(Open(Research))
-  tab [0.0, 150.0, 38.0, 26.0] Some("Rooms") -> Some(Open(Rooms))
-  tab [0.0, 178.0, 38.0, 26.0] Some("Permissions") -> Some(Open(Permissions(2)))
-  tab [0.0, 206.0, 38.0, 26.0] Some("Work") -> Some(Open(Work))
+  tab [0.0, 36.0, 38.0, 26.0] Some("Orders and zones") -> Some(Open(Orders))
+  tab [0.0, 62.0, 38.0, 26.0] Some("Stock") -> Some(Open(Stock))
+  tab [0.0, 88.0, 38.0, 26.0] Some("Requests") -> Some(Open(Requests))
+  tab [0.0, 114.0, 38.0, 26.0] Some("Research") -> Some(Open(Research))
+  tab [0.0, 140.0, 38.0, 26.0] Some("Rooms") -> Some(Open(Rooms))
+  tab [0.0, 166.0, 38.0, 26.0] Some("Permissions") -> Some(Open(Permissions(2)))
+  tab [0.0, 192.0, 38.0, 26.0] Some("Work") -> Some(Open(Work))
+  tab [0.0, 218.0, 38.0, 26.0] Some("Activity") -> Some(Open(Activity))
   page tab 255 row_h 18 back false title Key { key: "screen.foundry_settlements.reactivate_title", args: [Lit("Stoneford")] } sub Lit("0 64 0")
   Header(Lit("Stoneford")) => Nothing
   Text { text: Key { key: "story.foundry_settlements.abandoned_1", args: [] }, tone: Ink } => Nothing

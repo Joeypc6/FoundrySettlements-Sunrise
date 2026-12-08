@@ -1,5 +1,5 @@
 use super::build::{self, Targets};
-use super::compose::{Env, Frame, Target, compose};
+use super::compose::{Cmd, Env, Frame, Target, compose};
 use super::ids::{Act, Id};
 use super::layout;
 use super::paper::{Row, Rows, Tone};
@@ -80,15 +80,28 @@ fn every_registered_name_is_in_english_and_german_and_every_icon_ships() {
 #[test]
 fn every_strip_fits_its_window() {
     let (camp, wp, worker) = camp();
-    for screen in [Screen::Hut(wp), Screen::Colonist(worker), Screen::Stock, Screen::Camp] {
+    for screen in [Screen::Hut(wp), Screen::Colonist(worker), Screen::Stock, Screen::Work, Screen::Activity, Screen::Camp] {
         let view = build::view(&camp, screen, camp.owner, &Live::default(), 0).unwrap().0;
         let f = frame(&view);
-        for h in &f.hits {
-            if matches!(h.target, Target::Send(id) if matches!(id.act, Act::Tab | Act::PaperTab | Act::SheetTab)) {
-                assert!(h.rect[1] + h.rect[3] <= f.size[1], "{screen:?}: {:?} below {:?}", h.rect, f.size);
+        let hits: Vec<_> = f.hits.iter().filter(|h| matches!(h.target, Target::Send(id) if matches!(id.act, Act::Tab | Act::PaperTab | Act::SheetTab))).map(|h| h.rect).collect();
+        assert!(hits.windows(2).all(|p| p[0][1] + p[0][3] <= p[1][1]), "{screen:?}: tabs overlap {hits:?}");
+        assert!(hits.iter().all(|r| r[1] >= 0.0 && r[1] + r[3] <= f.size[1]), "{screen:?}: {hits:?} outside {:?}", f.size);
+        for cmd in &f.cmds {
+            let Cmd::Sprite { tex, dst } = cmd else { continue };
+            if ["tab_left_side", "bookmark_", "red_wax_"].iter().any(|p| tex.starts_with(p)) {
+                assert!(dst[1] >= 0.0 && dst[1] + dst[3] <= f.size[1], "{screen:?}: {tex} {dst:?} outside {:?}", f.size);
             }
         }
     }
+}
+
+#[test]
+fn the_town_hall_book_holds_all_its_ribbons() {
+    let (camp, ..) = camp();
+    let view = build::view(&camp, Screen::Camp, camp.owner, &Live::default(), 0).unwrap().0;
+    let ribbons = strip(&view);
+    assert_eq!(ribbons.len(), tabs(Window::Hall).len());
+    assert!(ribbons.iter().all(|r| r.2 + 18.0 <= layout::TAB_BOTTOM), "{ribbons:?}");
 }
 
 fn probe(window: Window, id: &'static str, order: u16) -> TabDef {

@@ -62,6 +62,8 @@ pub enum Screen {
     Reactivate { pos: super::Pos },
     /// The work priority grid (`ui::work`).
     Work,
+    /// Live activity list of all colonists.
+    Activity,
 }
 
 /// What a press on a window's button does.
@@ -200,6 +202,10 @@ pub struct Live {
     pub evolution: super::evolution::Evolution,
     pub roster: Option<super::diplomacy::Roster>,
     // FACTIONS-EVO U1 (end)
+    /// Live block positions of loaded colonists (for the Activity tab).
+    pub positions: Vec<(ColonistId, super::Pos)>,
+    /// Viewer's block position (for compass direction on the Activity tab).
+    pub viewer_pos: Option<super::Pos>,
 }
 
 /// The materials of one hut's actions: the next level (Upgrade) and the standing building (Repair, Remove).

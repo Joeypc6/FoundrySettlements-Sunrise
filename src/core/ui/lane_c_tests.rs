@@ -673,6 +673,7 @@ fn rp5_work_orders_damaged_section_rows_counts_and_actions() {
         ],
         style: None,
         graves: Vec::new(),
+        volume: None,
     };
     let id = camp.add_order(bp, res_origin, 0, None).unwrap();
     assert!(camp.finish_order(id, 0));

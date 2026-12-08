@@ -28,6 +28,7 @@ pub static TABS: &[&TabDef] = &[
     &sheet::RESEARCH,
     &sheet::ROOMS,
     &sheet::PERMISSIONS,
+    &sheet::ACTIVITY,
     &hall::OVERVIEW,
     &hall::CITIZENS,
     &hall::WORK,
@@ -35,6 +36,7 @@ pub static TABS: &[&TabDef] = &[
     &hall::WORK_ORDERS,
     &hall::ROOMS,
     &hall::STOCK,
+    &hall::ACTIVITY,
 ];
 
 pub static SECTIONS: &[&SectionDef] = &[&graveyard::RESTING, &threat::THREAT];

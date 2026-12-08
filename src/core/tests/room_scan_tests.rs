@@ -105,6 +105,10 @@ fn a_residence_built_block_by_block_becomes_a_room_when_the_order_completes() {
     ground(&mut m);
     let mut camp = camp_with(1, &mut m);
     let id = camp.add_order(bp.clone(), ORIGIN, 0, None).unwrap();
+    let order = camp.orders.iter().find(|o| o.id == id).unwrap().clone();
+    for p in camp.survey(&order, &m).dig {
+        m.blocks.insert(p, BlockView::Air);
+    }
     for chunk in bp.parts.chunks(25) {
         for part in chunk {
             let at = [ORIGIN[0] + part.at[0], ORIGIN[1] + part.at[1], ORIGIN[2] + part.at[2]];

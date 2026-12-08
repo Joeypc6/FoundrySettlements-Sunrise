@@ -5,7 +5,7 @@
 
 use super::{C, Cmd, Env, Frame, ListInfo, Target};
 use crate::core::ui::ids::Act;
-use crate::core::ui::layout::{BAD, BUTTON_H, GOOD, INK, MUTED, OFF, TITLE};
+use crate::core::ui::layout::{BAD, BUTTON_H, GOOD, INK, MUTED, OFF, TITLE, strip_step};
 use crate::core::ui::list::{ListGeom, Rect, ellipsize, inside};
 use crate::core::ui::paper::{PartState, PaperView, Row, Tone};
 use crate::core::ui::registry::{self, Window};
@@ -99,8 +99,9 @@ impl C<'_> {
     }
 
     fn paper_tabs(&mut self, window: Window, hidden: u32, current: u8, act: Act) {
+        let step = strip_step(registry::tabs(window).len(), TAB_STEP, TAB_Y, TAB[1], SIZE[1]);
         for (i, (slot, tab)) in registry::shown(window, hidden).enumerate() {
-            let y = TAB_Y + TAB_STEP * i as f32;
+            let y = TAB_Y + step * i as f32;
             // The page's tab sticks out of the page; the open one is drawn pushed in.
             let x = if current == slot { 6.0 } else { 0.0 };
             self.sprite(SIDE_TEXTURES[i % SIDE_TEXTURES.len()], [x, y, TAB[0], TAB[1]]);

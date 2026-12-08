@@ -121,7 +121,7 @@ pub fn list_geom(view: &View) -> Option<ListGeom> {
         Body::Permissions(p) => Some(ListGeom { rect: [book_x + RIGHT_PAGE, CONTENT_Y - 2.0, 129.0, 168.0], row_h: 14.0, rows: p.actions.len() }),
         Body::Prison(rows) => Some(ListGeom { rect: [book_x + LEFT_PAGE, CONTENT_Y - 4.0, 306.0, 140.0], row_h: 46.0, rows: rows.len() }),
         Body::Arrest(rows) => Some(ListGeom { rect: [book_x + LEFT_PAGE, CONTENT_Y - 4.0, 306.0, 154.0], row_h: 22.0, rows: rows.len() }),
-        Body::Hut(p) | Body::Colonist(p) | Body::Stock(p) | Body::Zones(p) | Body::Trade(p) | Body::Operations(p) | Body::Bench(p) | Body::Letter(p) => Some(paper::geom(p)),
+        Body::Hut(p) | Body::Colonist(p) | Body::Stock(p) | Body::Zones(p) | Body::Trade(p) | Body::Operations(p) | Body::Bench(p) | Body::Letter(p) | Body::Activity(p) => Some(paper::geom(p)),
         Body::Orders(_) | Body::Requests(_) | Body::Rooms(_) | Body::Research(_) => draw_c::geom(view, book_x),
         // FACTIONS-EVO U1 (begin)
         Body::Factions(f) => Some(ListGeom { rect: [book_x + RIGHT_PAGE, 114.0, 140.0, 90.0], row_h: 11.0, rows: f.pane_rows() }),
@@ -147,7 +147,7 @@ pub fn compose_at(view: &View, scroll: usize, column: usize, env: &Env) -> Frame
         return work::compose(view, w, scroll, column, env);
     }
     // The hut window, the body sheet and the colony sheets are paper windows (`compose/paper.rs`).
-    if let Body::Hut(p) | Body::Colonist(p) | Body::Stock(p) | Body::Zones(p) | Body::Trade(p) | Body::Operations(p) | Body::Bench(p) | Body::Letter(p) = &view.body {
+    if let Body::Hut(p) | Body::Colonist(p) | Body::Stock(p) | Body::Zones(p) | Body::Trade(p) | Body::Operations(p) | Body::Bench(p) | Body::Letter(p) | Body::Activity(p) = &view.body {
         return paper::compose(view, p, scroll, env);
     }
     let kind = view.kind();
@@ -171,7 +171,7 @@ pub fn compose_at(view: &View, scroll: usize, column: usize, env: &Env) -> Frame
         }
         Body::Prison(rows) => c.prison(view, rows, geom.unwrap_or_else(empty_geom), scroll),
         Body::Arrest(rows) => c.arrest(view, rows, geom.unwrap_or_else(empty_geom), scroll),
-        Body::Hut(_) | Body::Colonist(_) | Body::Stock(_) | Body::Zones(_) | Body::Trade(_) | Body::Operations(_) | Body::Bench(_) | Body::Letter(_) | Body::Work(_) => None,
+        Body::Hut(_) | Body::Colonist(_) | Body::Stock(_) | Body::Zones(_) | Body::Trade(_) | Body::Operations(_) | Body::Bench(_) | Body::Letter(_) | Body::Work(_) | Body::Activity(_) => None,
         Body::Orders(o) => {
             c.tabs(&hall::WORK_ORDERS, view.hidden_tabs);
             c.orders(view, o, geom.unwrap_or_else(empty_geom), scroll)
@@ -329,8 +329,9 @@ impl C<'_> {
 
     /// The side tabs: ribbons and wax icons; the current and the hovered tab show their label ribbon.
     fn tabs(&mut self, current: &TabDef, hidden: u32) {
+        let step = strip_step(registry::tabs(Window::Hall).len(), TAB_STEP, TAB_Y - 2.0, 18.0, TAB_BOTTOM);
         for (i, (slot, tab)) in registry::shown(Window::Hall, hidden).enumerate() {
-            let y = TAB_Y + TAB_STEP * i as f32;
+            let y = TAB_Y + step * i as f32;
             let hit = [self.bx + TAB_RIBBON_DX, y - 2.0, TAB_RIBBON[0], 18.0];
             let ribbon = TAB_RIBBONS[i % TAB_RIBBONS.len()];
             if tab.id == current.id {

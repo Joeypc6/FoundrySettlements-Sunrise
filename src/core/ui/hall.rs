@@ -12,6 +12,7 @@ pub const PERMISSIONS: TabDef = TabDef::opens(Window::Hall, "foundry:hall/permis
 pub const WORK_ORDERS: TabDef = TabDef::opens(Window::Hall, "foundry:hall/work_orders", "red_wax_work_orders", "ui.foundry_settlements.tab_work_orders", 400, Screen::WorkOrders(0));
 pub const ROOMS: TabDef = TabDef::opens(Window::Hall, "foundry:hall/rooms", "red_wax_information", "ui.foundry_settlements.tab_rooms", 500, Screen::Rooms);
 pub const STOCK: TabDef = TabDef::opens(Window::Hall, "foundry:hall/stock", "red_wax_actions", "ui.foundry_settlements.tab_stock", 600, Screen::Stock);
+pub const ACTIVITY: TabDef = TabDef::opens(Window::Hall, "foundry:hall/activity", "red_wax_information", "ui.foundry_settlements.tab_activity", 800, Screen::Activity);
 
 /// The click of a ribbon press. The permissions page opens at the rank the window already shows.
 pub fn press(t: &Targets, row: u16) -> Option<Click> {

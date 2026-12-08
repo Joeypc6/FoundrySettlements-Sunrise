@@ -492,6 +492,7 @@ fn the_graveyard_blueprint_keeps_its_grave_spots_and_the_hut_needs_remembrance()
     let text = std::fs::read_to_string(root.join("graveyard1.json")).unwrap();
     let mut bp = crate::core::blueprint::Blueprint::from_import("graveyard_hut_1", "medievaloak", &text).unwrap();
     bp.parts.truncate(1);
+    bp.volume = None;
     let first = bp.graves[0];
     let part = (bp.parts[0].at, bp.parts[0].block.clone());
     camp.research.grant_huts("graveyard");

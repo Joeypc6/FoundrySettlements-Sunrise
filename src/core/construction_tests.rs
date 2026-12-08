@@ -12,7 +12,7 @@ fn part(at: Pos, block: &str) -> Part {
 
 /// An order of the given blocks at [0, 64, 0]; the parts are in the given order.
 fn order_of(camp: &mut Camp, parts: &[(Pos, &str)]) -> BuildOrder {
-    let bp = Blueprint { name: "test".into(), parts: parts.iter().map(|(at, b)| part(*at, b)).collect(), style: None, graves: Vec::new() };
+    let bp = Blueprint { name: "test".into(), parts: parts.iter().map(|(at, b)| part(*at, b)).collect(), style: None, graves: Vec::new(), volume: None };
     let id = camp.add_order(bp, [0, 64, 0], 0, None).unwrap();
     camp.orders.iter().find(|o| o.id == id).unwrap().clone()
 }
@@ -133,7 +133,7 @@ fn repair_replaces_only_missing_parts() {
     let mut got: Vec<Pos> = jobs.iter().map(|j| j.0).collect();
     got.sort();
     assert_eq!(got, want);
-    assert!(!camp.rt.board.iter().any(|j| matches!(j.detail, Detail::Clear)), "a repair clears nothing");
+    assert!(!camp.rt.board.iter().any(|j| matches!(j.detail, Detail::Clear { .. })), "a repair clears nothing");
     // A second order at the same hut is refused while it is open.
     assert!(camp.repair(wid, None, |_, _, _| None).is_err());
 }
@@ -181,7 +181,7 @@ fn highest_priority_unclaimed_order_is_picked() {
     let mut camp = Camp::new(7, "Test", CENTER);
     let a = camp.recruit(1, "A", 0).unwrap();
     let b = camp.recruit(2, "B", 0).unwrap();
-    let ids: Vec<u32> = (0..3).map(|k| camp.add_order(Blueprint { name: "t".into(), parts: vec![part([0, 0, 0], STONE)], style: None, graves: Vec::new() }, [k * 200, 64, 0], 0, None).unwrap()).collect();
+    let ids: Vec<u32> = (0..3).map(|k| camp.add_order(Blueprint { name: "t".into(), parts: vec![part([0, 0, 0], STONE)], style: None, graves: Vec::new(), volume: None }, [k * 200, 64, 0], 0, None).unwrap()).collect();
     assert_eq!(construction::pick_order(&camp.orders, a), Some(0), "ties go to the oldest");
     assert_eq!(camp.set_priority(ids[1], 3).unwrap(), 3);
     assert_eq!(camp.set_priority(ids[2], 3).unwrap(), 3);

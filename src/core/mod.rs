@@ -147,6 +147,7 @@ pub mod rooms;
 pub mod rules;
 pub mod screens;
 pub mod sculpture;
+pub mod site;
 pub mod sites;
 pub mod surgery;
 pub mod tailoring;
