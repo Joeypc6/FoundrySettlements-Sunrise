@@ -46,6 +46,7 @@ pub const FLAG_ESCAPED: u8 = 1 << 3;
 pub const FLAG_DEATH_NEWS_ROLLED: u8 = 1 << 4;
 pub const FLAG_SLEEPER: u8 = 1 << 5;
 pub const FLAG_SPIED: u8 = 1 << 6;
+pub const FLAG_RESCUE_QUEST_OFFERED: u8 = 1 << 7;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum DeathCause {
@@ -560,9 +561,11 @@ pub fn tick(camp: &mut Camp, w: &mut dyn World) {
     let now = w.time();
     follow_and_check(camp, w, now);
     super::ransom::process_queue(camp, w, now);
+    super::captive_quests::process_queue(camp, w, now);
     if now % STEP != 0 {
         return;
     }
     super::prison_camp::tick(camp, w, now);
+    super::captive_quests::tick(camp, w, now);
     seek_and_pickup(camp, w);
 }
