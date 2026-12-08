@@ -1045,3 +1045,22 @@ fn revival_serum_right_click_hook_never_reenters_state() {
         assert!(super::graves::try_plan_revive(0x1111, [0, 64, 0]).is_none());
     });
 }
+
+/// KIDNAP K7b: betrayed sleeper death hook defers without re-entering `STATE`.
+#[test]
+fn rumour_betrayal_death_hook_defers_without_reentering_state() {
+    use crate::core::rumour::Note;
+    let _q = queues();
+    let _ = state::take_deferred();
+    with_state(|_| {
+        super::rumour_world::note(Note::BetrayedDied { uuid: 0xDEAD_7B01 });
+    });
+    let notes: Vec<Note> = state::take_deferred()
+        .into_iter()
+        .filter_map(|d| match d {
+            state::Deferred::Rumour(n) => Some(n),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(notes, vec![Note::BetrayedDied { uuid: 0xDEAD_7B01 }]);
+}

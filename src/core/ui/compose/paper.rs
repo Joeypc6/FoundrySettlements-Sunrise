@@ -36,6 +36,7 @@ fn window_of(view: &View) -> Paper {
     match view.body {
         Body::Colonist(_) => Paper::Body,
         Body::Stock(_) | Body::Zones(_) | Body::Trade(_) | Body::Operations(_) | Body::Bench(_) => Paper::Colony,
+        Body::Letter(_) => Paper::Letter,
         _ => Paper::Hut,
     }
 }
