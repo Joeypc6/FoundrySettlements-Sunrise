@@ -585,3 +585,40 @@ fn the_intent_list_stays_bounded_and_prunes() {
     pending.prune(INTENT_TICKS + 1);
     assert!(pending.intended.is_empty());
 }
+
+#[test]
+fn player_breaking_a_building_block_leaves_a_player_ghost_while_crew_is_excused() {
+    let mut rig = Rig::row(PLANKS, &[], 2);
+    let t = rig.land.time;
+    // Real player break is not excused and tags the ghost with Cause::Player.
+    rig.pending.player_broke(at(0), t + EXCUSE_TICKS);
+    assert_eq!(rig.remove(at(0)), Verdict::Queued);
+    // Colony crew (FAKE_UUID) break is excused and leaves no ghost.
+    rig.pending.excuse(at(1), t, t + EXCUSE_TICKS);
+    assert_eq!(rig.remove(at(1)), Verdict::Excused);
+    assert!(rig.tick());
+    assert_eq!(rig.ghosts(), vec![at(0)]);
+    assert_eq!(rig.camps[0].damage.ghosts()[0].cause, Cause::Player);
+
+    // Accepting the change removes the part from the blueprint and changes the snapshot stamp.
+    let before = stamp(&rig.camps);
+    rig.camps[0].forget_damage(Some(O));
+    assert_ne!(stamp(&rig.camps), before);
+    let next = Snapshot::of(&rig.camps);
+    assert!(!next.cells.contains_key(&at(0)), "accepted cell is no longer in the footprint snapshot");
+}
+
+#[test]
+fn broken_by_only_excuses_fake_uuid_not_players() {
+    let _guard = state::QUEUE_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    reset();
+    set_now(10);
+    broken_by(OWNER, at(0));
+    broken_by(FAKE_UUID, at(1));
+    hooked(|p| {
+        assert!(!p.covers(at(0), 10), "owner break must not be excused");
+        assert!(p.was_player_break(at(0), PLANKS, 10));
+        assert!(p.covers(at(1), 10), "crew break must be excused");
+    });
+    reset();
+}

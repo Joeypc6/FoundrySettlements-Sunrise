@@ -66,13 +66,29 @@ impl Camp {
         }
     }
 
-    /// A player's cancel: a cancelled repair stays cancelled until new damage or a Repair.
+    /// A player's cancel on a repair accepts the change: drops its ghosts and updates the blueprint.
     pub fn cancel_by_player(&mut self, id: u32) -> bool {
-        let repair = self.orders.iter().find(|o| o.id == id && o.ghosts && !o.done).map(|o| o.origin);
+        let repair = self.orders.iter().find(|o| o.id == id && o.ghosts && !o.done).map(|o| {
+            let cells: Vec<Pos> = (0..o.blueprint.parts.len()).map(|i| o.part_pos(i)).collect();
+            (o.origin, cells)
+        });
         if !self.cancel_order(id) {
             return false;
         }
-        if let Some(building) = repair {
+        if let Some((building, order_cells)) = repair {
+            let mut accepted = Vec::new();
+            let mut removed = Vec::new();
+            for g in self.damage.ghosts().iter().filter(|g| g.building == building) {
+                let partner = damage::partner(g.pos, &g.block, &g.props);
+                if order_cells.contains(&g.pos) || partner.is_some_and(|p| order_cells.contains(&p)) {
+                    accepted.push(g.pos);
+                    if !g.turned {
+                        removed.push(g.pos);
+                    }
+                }
+            }
+            self.accept_ghosts(building, &accepted);
+            self.remove_blueprint_cells(building, &removed);
             if !self.damage.paused.contains(&building) && self.damage.ghosts().iter().any(|g| g.building == building) {
                 self.damage.paused.push(building);
             }
@@ -80,8 +96,15 @@ impl Camp {
         true
     }
 
-    /// The Clear button and command: the ghosts go, and the repair of them with them.
+    /// The Clear button and command: accepts the changes, drops ghosts and repair orders, and updates blueprints.
     pub fn forget_damage(&mut self, building: Option<Pos>) -> usize {
+        let mut by_building: std::collections::BTreeMap<Pos, Vec<Pos>> = std::collections::BTreeMap::new();
+        for g in self.damage.ghosts().iter().filter(|g| !g.turned && building.is_none_or(|b| b == g.building)) {
+            by_building.entry(g.building).or_default().push(g.pos);
+        }
+        for (origin, cells) in by_building {
+            self.remove_blueprint_cells(origin, &cells);
+        }
         let orders: Vec<Pos> = self.orders.iter().filter(|o| o.ghosts && !o.done && building.is_none_or(|b| b == o.origin)).map(|o| o.origin).collect();
         for origin in orders {
             self.drop_ghost_order(origin);

@@ -351,7 +351,12 @@ impl Camp {
     }
 
     /// Cells the hooks saw go from the building at `building`; a door's or bed's halves are recorded together.
-    pub fn record_removed(&mut self, building: Pos, mut cells: Vec<Seen>, now: u64) -> bool {
+    pub fn record_removed(&mut self, building: Pos, cells: Vec<Seen>, now: u64) -> bool {
+        self.record_removed_with(building, cells, Cause::Other, now)
+    }
+
+    /// Like [`Self::record_removed`], attributing the damage to `cause`.
+    pub fn record_removed_with(&mut self, building: Pos, mut cells: Vec<Seen>, cause: Cause, now: u64) -> bool {
         let mut recorded = false;
         while !cells.is_empty() {
             let first = cells.remove(0);
@@ -360,7 +365,7 @@ impl Camp {
             if let Some(i) = cells.iter().position(|c| Some(c.pos) == other && c.block == group[0].block) {
                 group.push(cells.remove(i));
             }
-            recorded |= self.record_damage(building, group, Cause::Other, now);
+            recorded |= self.record_damage(building, group, cause, now);
         }
         recorded
     }
@@ -521,15 +526,24 @@ impl Camp {
         !cleared.is_empty()
     }
 
-    /// A member built something else on the ghost at `pos`: the ghost (and its other half) goes.
+    /// A member built something else on the ghost at `pos`: the ghost (and its other half) goes and the blueprint updates.
     pub fn redesign(&mut self, w: &dyn World, pos: Pos) -> bool {
         let Some(ghost) = self.damage.get(pos) else { return false };
-        let BlockView::Block { id, .. } = w.block(pos) else { return false };
-        if !ghostable(&id, &[]) || blueprint::same_block(&id, &ghost.block) {
+        let (id, props) = match w.full_state(pos) {
+            Some(state) => state,
+            None => match w.block(pos) {
+                BlockView::Block { id, .. } => (id, Vec::new()),
+                _ => return false,
+            },
+        };
+        if !ghostable(&id, &props) || blueprint::same_block(&id, &ghost.block) {
             return false;
         }
         let (other, building) = (self.damage.other_half(ghost), ghost.building);
         let cleared = !self.damage.remove(|g| g.pos == pos || Some(g.pos) == other).is_empty();
+        if cleared {
+            self.replace_blueprint_cell(building, pos, &id, &props);
+        }
         // No builder may tear the new block out.
         self.drop_ghost_order(building);
         cleared
@@ -557,6 +571,62 @@ impl Camp {
     pub(crate) fn standing_orders(&self) -> Vec<&BuildOrder> {
         let mut seen = HashSet::new();
         self.orders.iter().rev().filter(|o| o.done && seen.insert(o.origin) && o.kind != Kind::Remove).collect()
+    }
+
+    pub(crate) fn standing_order_mut(&mut self, building: Pos) -> Option<&mut BuildOrder> {
+        let idx = self.orders.iter().rposition(|o| o.done && o.origin == building)?;
+        (self.orders[idx].kind != Kind::Remove).then(|| &mut self.orders[idx])
+    }
+
+    /// Removes accepted-broken cells from the standing building's blueprint.
+    pub(crate) fn remove_blueprint_cells(&mut self, building: Pos, cells: &[Pos]) {
+        if cells.is_empty() {
+            return;
+        }
+        let Some(order) = self.standing_order_mut(building) else { return };
+        let rot = order.rot;
+        let kept: Vec<_> = order
+            .blueprint
+            .parts
+            .iter()
+            .enumerate()
+            .filter(|(k, part)| {
+                let at = order.part_pos(*k);
+                let second = blueprint::second_half(&part.block, at, part.facing.map(|f| (f + rot) % 4)).map(|(other, ..)| other);
+                !cells.contains(&at) && !second.is_some_and(|s| cells.contains(&s))
+            })
+            .map(|(_, part)| part.clone())
+            .collect();
+        order.blueprint.parts = kept;
+    }
+
+    /// Updates a standing building's blueprint part at `pos` after a member replaces it.
+    pub(crate) fn replace_blueprint_cell(&mut self, building: Pos, pos: Pos, block: &str, props: &[(String, String)]) {
+        let Some(order) = self.standing_order_mut(building) else { return };
+        let rot = order.rot;
+        let inv_rot = (4 - (rot % 4)) % 4;
+        let idx = order.blueprint.parts.iter().enumerate().find_map(|(k, part)| {
+            let at = order.part_pos(k);
+            let second = blueprint::second_half(&part.block, at, part.facing.map(|f| (f + rot) % 4)).map(|(other, ..)| other);
+            (at == pos || second == Some(pos)).then_some(k)
+        });
+        let Some(k) = idx else { return };
+        let local_props = blueprint::rotate_props(&restorable(props), inv_rot);
+        let facing = prop(&local_props, "facing").and_then(|f| ["south", "west", "north", "east"].iter().position(|s| *s == f)).map(|i| i as u8);
+        let part = &mut order.blueprint.parts[k];
+        part.block = block.to_owned();
+        part.item = item_for(block).unwrap_or_else(|| block.to_owned());
+        part.facing = facing;
+        part.props = local_props;
+    }
+
+    /// Drops ghosts at `cells` (and their watch entries); returns how many went.
+    pub(crate) fn accept_ghosts(&mut self, building: Pos, cells: &[Pos]) -> usize {
+        if cells.is_empty() {
+            return 0;
+        }
+        self.rt.damage.watch.retain(|e| !(e.building == building && cells.contains(&e.seen.pos)));
+        self.damage.remove(|g| g.building == building && cells.contains(&g.pos)).len()
     }
 
     /// Whether a first Clear press on `building` still waits for its second.
