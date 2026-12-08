@@ -80,6 +80,19 @@ fn with_camp(host: &mut dyn ServerHost, source: &CommandSource, f: impl FnOnce(&
     })
 }
 
+fn with_camp_claims(host: &mut dyn ServerHost, source: &CommandSource, f: impl FnOnce(&mut dyn ServerHost, &mut Camp) -> Answer) -> Answer {
+    let player = player_of(source)?;
+    let owner = player.uuid();
+    let at = player.entity().position(&*host);
+    with_state(|state| {
+        let Some(i) = camp_of(state, owner, at) else { return fail(tr!("message.foundry_settlements.no_camp_found", "You have no camp. Found one with /foundry found <name>.")) };
+        let answer = f(host, &mut state.camps[i]);
+        super::townhall::refresh(&state.camps);
+        state.dirty = true;
+        answer
+    })
+}
+
 fn overworld_time(host: &mut dyn ServerHost) -> u64 {
     host.level(DIMENSION).and_then(|l| l.game_time(&*host)).unwrap_or(0).max(0) as u64
 }
@@ -2050,7 +2063,7 @@ pub fn all() -> Vec<CommandRegistration> {
             let me = player_of(source)?.uuid();
             let Some(CommandArgumentValue::Player(guest)) = cmd.argument("who") else { return fail(tr!("message.foundry_settlements.name_player", "Name a player.")) };
             let guest = guest.uuid();
-            with_camp(host, source, |host, camp| {
+            with_camp_claims(host, source, |host, camp| {
                 if !camp.can(me, Action::EditPermissions) {
                     return fail(tr!("message.foundry_settlements.invite_leader_only", "Only the camp's leader can invite."));
                 }
@@ -2066,11 +2079,12 @@ pub fn all() -> Vec<CommandRegistration> {
             let me = player_of(source)?.uuid();
             let Some(CommandArgumentValue::Player(guest)) = cmd.argument("who") else { return fail(tr!("message.foundry_settlements.name_player", "Name a player.")) };
             let guest = guest.uuid();
-            with_camp(host, source, |host, camp| {
+            with_camp_claims(host, source, |host, camp| {
                 if !camp.can(me, Action::EditPermissions) {
                     return fail(tr!("message.foundry_settlements.leader_only", "Only the camp's leader can do that."));
                 }
                 camp.permissions.set_rank(guest, Rank::Neutral);
+                camp.fully_abandoned = crate::core::abandon::is_fully(camp);
                 say(host, tr!("message.foundry_settlements.uninvited", "Removed from %s.", camp.name));
                 Ok(1)
             })
@@ -2082,13 +2096,14 @@ pub fn all() -> Vec<CommandRegistration> {
             let Some(rank) = word(cmd, "rank").and_then(Rank::parse) else {
                 return fail(tr!("message.foundry_settlements.perm_bad_rank", "Ranks: officer, friend, neutral, hostile."));
             };
-            with_camp(host, source, |host, camp| {
+            with_camp_claims(host, source, |host, camp| {
                 if !camp.can(me, Action::EditPermissions) {
                     return fail(tr!("message.foundry_settlements.perm_owner_only", "Only the colony's owner can change ranks."));
                 }
                 if guest == camp.owner || !camp.permissions.set_rank(guest, rank) {
                     return fail(tr!("message.foundry_settlements.perm_owner_fixed", "The owner's rank can't change, and nobody else can be made owner."));
                 }
+                camp.fully_abandoned = crate::core::abandon::is_fully(camp);
                 say(host, tr!("message.foundry_settlements.perm_rank_set", "They are %s of %s now.", word(cmd, "rank").unwrap_or_default(), camp.name));
                 Ok(1)
             })
@@ -2103,7 +2118,7 @@ pub fn all() -> Vec<CommandRegistration> {
                 Some("off" | "false" | "no" | "deny") => false,
                 _ => return fail(tr!("message.foundry_settlements.perm_bad_state", "The last word is on or off.")),
             };
-            with_camp(host, source, |host, camp| {
+            with_camp_claims(host, source, |host, camp| {
                 if !camp.can(me, Action::EditPermissions) {
                     return fail(tr!("message.foundry_settlements.perm_owner_only", "Only the colony's owner can change ranks."));
                 }

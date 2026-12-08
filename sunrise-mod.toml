@@ -21,3 +21,5 @@ jade = { version = "^26.3.17", optional = true }
 frontier = { version = "^1.0.4", optional = true }
 # Optional: carrying downed colonists (src/engine/carryon.rs, specs/integrations/carryon.md).
 carryon = { version = "^0.6", optional = true }
+# Optional: "Entering <colony>" titles (src/engine/titles.rs). Ship only once Traveler's Titles publishes its region API.
+travelerstitles = { version = "^0.6", optional = true, side = "client" }

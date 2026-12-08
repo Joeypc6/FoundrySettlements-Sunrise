@@ -90,7 +90,11 @@ fn show(host: &mut dyn ServerHost, player: PlayerRef, camp_id: CampKey, screen: 
                         .map(|c| c.name.clone())
                 });
                 let takeover = existing.is_some();
-                let (name, story_key) = crate::core::abandon::reactivate_proposal(pos, &[], existing.as_deref());
+                let tags = host
+                    .level(DIMENSION)
+                    .map(|l| biome_tags_at(&*host, l, pos))
+                    .unwrap_or_default();
+                let (name, story_key) = crate::core::abandon::reactivate_proposal(pos, &tags, existing.as_deref());
                 ui::build::reactivate_view(pos, &name, &story_key, takeover, scroll)
             }
             _ => return Err(gone()),
@@ -220,6 +224,9 @@ pub(crate) fn run_click(s: &mut State, uuid: u128, camp_id: &CampKey, screen: Sc
     }
     let changes = !matches!(click, Click::Nothing | Click::Open(_) | Click::Close | Click::ResearchView { .. });
     let next = screens::apply_by(camp, uuid, screen, click, right, styled);
+    if matches!(click, Click::PermPlayer { .. } | Click::PermToggle { .. }) {
+        super::townhall::refresh(&s.camps);
+    }
     if changes {
         s.dirty = true;
     }
@@ -310,8 +317,23 @@ fn handle_reactivate_create(host: &mut dyn ServerHost, player: PlayerRef, uuid: 
         let _ = player.tell(host, tr!("message.foundry_settlements.hall_inhabited", "%s lives here.", holder));
         return;
     }
-    let (name, _) = crate::core::abandon::reactivate_proposal(pos, &[], None);
-    super::townhall::found_named(host, uuid, level, pos, Some(name));
+    let tags = biome_tags_at(&*host, level, pos);
+    let (name, _) = crate::core::abandon::reactivate_proposal(pos, &tags, None);
+    if super::townhall::found_named(host, uuid, level, pos, Some(name)) {
+        let _ = super::hall::open_hall(host, player);
+    }
+}
+
+fn biome_tags_at(host: &dyn Host, level: LevelRef, pos: crate::core::Pos) -> Vec<&'static str> {
+    let Some(here) = level.biome_at(host, pos) else { return Vec::new() };
+    let Ok(registry) = Identifier::parse("minecraft:worldgen/biome") else { return Vec::new() };
+    crate::core::abandon::known_biome_tags()
+        .into_iter()
+        .filter(|tag| {
+            let Ok(id) = Identifier::parse(tag) else { return false };
+            matches!(host.tags().registry_tag(&registry, &id), TagMembers::Members(m) if m.iter().any(|b| b.as_str() == here))
+        })
+        .collect()
 }
 
 fn handle_faction_gift(host: &mut dyn ServerHost, player: PlayerRef, uuid: u128, camp_id: CampKey, screen: Screen, faction: u8, scroll: u16) {
