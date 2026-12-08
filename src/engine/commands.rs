@@ -2624,6 +2624,14 @@ pub fn all() -> Vec<CommandRegistration> {
             with_state(|state| state.dirty = true);
             answer
         }),
+        Command::op("foundry captive reveal <name:word>", 2).executes(|host, source, cmd| {
+            let name = word(cmd, "name").unwrap_or_default().to_owned();
+            let answer = with_view(host, source, move |camp, w| match crate::core::prison_camp::reveal_by_name(camp, w, &name) {
+                Ok((_, line)) | Err(line) => vec![text(&line)],
+            });
+            with_state(|state| state.dirty = true);
+            answer
+        }),
         // KIDNAP (end)
     ]
 }

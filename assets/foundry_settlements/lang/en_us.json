@@ -2362,5 +2362,19 @@
   "message.foundry_settlements.burn_self_tended": "Tended your burns (quality %s%%).",
   "message.foundry_settlements.burn_cooled": "The water cools your fresh burns.",
   "message.foundry_settlements.burn_infected": "One of your burns has become infected!",
-  "message.foundry_settlements.burn_infection_cured": "Your burn infection has cleared."
+  "message.foundry_settlements.burn_infection_cured": "Your burn infection has cleared.",
+  "message.foundry_settlements.captive_outpost_revealed": "%s hold %s at an outpost at %s %s (%s blocks %s, about %s guards, %s days left).",
+  "message.foundry_settlements.captive_reveal_debug": "Outpost for %s revealed at %s %s (%s guards).",
+  "error.foundry_settlements.captive_already_revealed": "An outpost is already open for %s.",
+  "error.foundry_settlements.captive_no_spot": "Could not find an unclaimed spot for the outpost.",
+  "message.foundry_settlements.captive_found_dead": "%s was found dead at the outpost.",
+  "error.foundry_settlements.captive_not_found": "No captive is held here.",
+  "error.foundry_settlements.captive_spectator": "Spectators cannot free captives.",
+  "error.foundry_settlements.captive_members_only": "Only colony members may free %s.",
+  "error.foundry_settlements.captive_already_freed": "%s is already being escorted.",
+  "error.foundry_settlements.captive_guarded": "Defeat the %s remaining guards before freeing %s.",
+  "message.foundry_settlements.captive_freed_escort": "%s has been freed and is following you home.",
+  "message.foundry_settlements.captive_travel_unseen": "%s fell behind and is making their own way home.",
+  "message.foundry_settlements.captive_outpost_moved": "The captors moved %s.",
+  "message.foundry_settlements.captive_died_outpost": "%s died at the outpost."
 }
