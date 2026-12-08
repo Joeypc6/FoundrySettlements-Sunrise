@@ -1,0 +1,7 @@
+{
+  "entity": "minecraft:ravager",
+  "body": "foundry_settlements:quadruped",
+  "health_scale": 3.5,
+  "body_size": 2.5,
+  "corpse_hp": "auto"
+}

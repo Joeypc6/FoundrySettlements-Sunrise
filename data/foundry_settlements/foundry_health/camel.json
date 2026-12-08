@@ -1,0 +1,7 @@
+{
+  "entity": "minecraft:camel",
+  "body": "foundry_settlements:quadruped",
+  "health_scale": 1.6,
+  "body_size": 2.7,
+  "corpse_hp": "auto"
+}

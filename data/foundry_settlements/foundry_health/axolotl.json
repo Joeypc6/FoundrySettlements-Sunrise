@@ -1,0 +1,7 @@
+{
+  "entity": "minecraft:axolotl",
+  "body": "foundry_settlements:quadruped",
+  "health_scale": 0.5,
+  "body_size": 0.4,
+  "corpse_hp": "auto"
+}

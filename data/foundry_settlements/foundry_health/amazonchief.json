@@ -1,0 +1,7 @@
+{
+  "entity": "foundry_settlements:amazonchief",
+  "body": "foundry_settlements:humanoid",
+  "health_scale": 1.5,
+  "body_size": 1.0,
+  "corpse_hp": "auto"
+}

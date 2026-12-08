@@ -1,0 +1,7 @@
+{
+  "entity": "minecraft:elder_guardian",
+  "body": "foundry_settlements:fish",
+  "health_scale": 3.6,
+  "body_size": 4.0,
+  "corpse_hp": "auto"
+}

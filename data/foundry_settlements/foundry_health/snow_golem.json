@@ -1,0 +1,7 @@
+{
+  "entity": "minecraft:snow_golem",
+  "body": "foundry_settlements:golem",
+  "health_scale": 0.3,
+  "body_size": 0.8,
+  "corpse_hp": "auto"
+}

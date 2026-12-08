@@ -1,0 +1,7 @@
+{
+  "entity": "minecraft:sniffer",
+  "body": "foundry_settlements:quadruped",
+  "health_scale": 3.6,
+  "body_size": 4.0,
+  "corpse_hp": "auto"
+}
