@@ -248,6 +248,9 @@ pub enum Body {
     // FACTIONS-EVO U1 (begin)
     Factions(super::factions::FactionsView),
     // FACTIONS-EVO U1 (end)
+    // KIDNAP K7b (begin)
+    Letter(PaperView),
+    // KIDNAP K7b (end)
 }
 
 /// Which window a view is.
@@ -289,7 +292,7 @@ impl View {
             Body::Hut(_) => Kind::Hut,
             Body::Colonist(_) => Kind::Body,
             Body::Research(_) => Kind::Research,
-            Body::Stock(_) | Body::Zones(_) | Body::Trade(_) | Body::Operations(_) | Body::Bench(_) => Kind::Sheet,
+            Body::Stock(_) | Body::Zones(_) | Body::Trade(_) | Body::Operations(_) | Body::Bench(_) | Body::Letter(_) => Kind::Sheet,
             // FACTIONS-EVO U1 (begin)
             Body::Factions(_) => Kind::Factions,
             // FACTIONS-EVO U1 (end)
@@ -315,7 +318,7 @@ impl View {
             Body::Permissions(p) => p.actions.len(),
             Body::Prison(r) => r.len(),
             Body::Arrest(r) => r.len(),
-            Body::Hut(p) | Body::Colonist(p) | Body::Stock(p) | Body::Zones(p) | Body::Trade(p) | Body::Operations(p) | Body::Bench(p) => p.rows.len(),
+            Body::Hut(p) | Body::Colonist(p) | Body::Stock(p) | Body::Zones(p) | Body::Trade(p) | Body::Operations(p) | Body::Bench(p) | Body::Letter(p) => p.rows.len(),
             Body::Orders(o) => o.rows.len(),
             Body::Requests(q) => q.rows.len(),
             Body::Rooms(r) => r.rows.len(),
@@ -470,6 +473,12 @@ impl View {
                 f.write(&mut w);
             }
             // FACTIONS-EVO U1 (end)
+            // KIDNAP K7b (begin)
+            Body::Letter(p) => {
+                w.u8(17);
+                p.write(&mut w);
+            }
+            // KIDNAP K7b (end)
         }
         w.buf
     }
@@ -576,6 +585,9 @@ impl View {
             // FACTIONS-EVO U1 (begin)
             16 => Body::Factions(super::factions::FactionsView::read(&mut r)?),
             // FACTIONS-EVO U1 (end)
+            // KIDNAP K7b (begin)
+            17 => Body::Letter(PaperView::read(&mut r)?),
+            // KIDNAP K7b (end)
             _ => return None,
         };
         r.done().then_some(View { title, scroll, manage, edit_perms, body })

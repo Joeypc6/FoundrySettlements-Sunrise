@@ -245,7 +245,7 @@ pub fn reveal_by_name(camp: &mut Camp, w: &dyn World, name: &str) -> Result<(Pos
     Ok((pos, msg))
 }
 
-fn reveal_with_claim_check(
+pub(crate) fn reveal_with_claim_check(
     camp: &mut Camp,
     record_id: u32,
     world_seed: u64,
@@ -755,19 +755,23 @@ fn finish_escort_arrival(camp: &mut Camp, w: &mut dyn World, idx: usize, captive
     w.outpost_clear_tags(uuid);
     w.outpost_set_captive_free(uuid, true);
     let rec = camp.kidnapped.remove(idx);
+    let faction = rec.info.faction;
+    let flags = rec.flags;
     let mut restored = rec.colonist;
     restored.uuid = uuid;
     restored.look_uuid = Some(rec.look);
+    let jailed = super::rumour::apply_arrival(camp, w, &mut restored, faction, flags, now);
     let cid = restored.id;
     camp.next_id = camp.next_id.max(cid.0 + 1);
     camp.colonists.push(restored);
     camp.rt.downed_seen = false;
     super::captive_thoughts::on_home(camp, cid, now, from_outpost);
-    camp.rt.jail.notes.push(line!(
-        "message.foundry_settlements.captive_came_home",
-        "%s came home.",
-        name
-    ));
+    let note = if jailed {
+        line!("message.foundry_settlements.captive_arrived_jailed", "%s was brought home and placed in a cell.", name)
+    } else {
+        line!("message.foundry_settlements.captive_came_home", "%s came home.", name)
+    };
+    camp.rt.jail.notes.push(note);
     true
 }
 

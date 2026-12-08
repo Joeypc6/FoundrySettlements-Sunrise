@@ -1466,6 +1466,11 @@ pub trait World {
     fn outpost_set_captive_free(&mut self, uuid: u128, free: bool) {
         let _ = (uuid, free);
     }
+    /// K7b: spawns a hostile betrayed sleeper raider with their name and tags; its entity UUID.
+    fn spawn_betrayed_sleeper(&mut self, camp_center: Pos, record_id: u32, name: &str, spawn: &raids::Spawn) -> Option<u128> {
+        let _ = (camp_center, record_id, name, spawn);
+        None
+    }
     /// K7a: removes outpost tags from an escorted captive entity once it rejoins the colony roster.
     fn outpost_clear_tags(&mut self, uuid: u128) {
         let _ = uuid;

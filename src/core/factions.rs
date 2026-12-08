@@ -378,6 +378,8 @@ pub enum Why {
     EnemyCampDestroyed,
     /// A colony of a faction at war with this one was destroyed.
     EnemyColonyDestroyed,
+    /// KIDNAP K7b: asked a friendly faction for intel on a captive.
+    Spy,
 }
 
 impl Why {
@@ -397,7 +399,7 @@ impl Why {
             Why::LootChest => LOOT_CHEST,
             Why::EnemyCampDestroyed => ENEMY_CAMP_DESTROYED,
             Why::EnemyColonyDestroyed => ENEMY_COLONY_DESTROYED,
-            Why::Release | Why::Trade | Why::Gift | Why::Damage | Why::Arrest | Why::ColonyDestroyed => return None,
+            Why::Release | Why::Trade | Why::Gift | Why::Damage | Why::Arrest | Why::ColonyDestroyed | Why::Spy => return None,
         })
     }
 
@@ -426,6 +428,7 @@ impl Why {
             Why::ColonyDestroyed => line!("faction.foundry_settlements.why_colony_destroyed", "destroyed their colony"),
             Why::EnemyCampDestroyed => line!("faction.foundry_settlements.why_enemy_camp", "destroyed an enemy camp"),
             Why::EnemyColonyDestroyed => line!("faction.foundry_settlements.why_enemy_colony", "destroyed an enemy colony"),
+            Why::Spy => line!("faction.foundry_settlements.why_spy", "asked for captive intel"),
         }
     }
 }

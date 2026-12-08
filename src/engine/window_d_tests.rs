@@ -177,7 +177,7 @@ fn every_screen(f: &Fixture) -> Vec<Screen> {
         match s {
             Camp | Citizens | Colonist(_) | Stock | Research | Orders | Prison | Arrest | Trade | Requests | Hut(_) | Rooms | Room(_) | Permissions(_) | Operations(_) | OperationPart(..) | WorkOrders(_) | HutTab(..) | ColonistTab(..) | Bench | Factions { .. } => {}
             // ANIMALS/MOBS/INFESTATION: nothing opens these until U1, U2, G1 and I7 draw them; they then join `all`.
-            Animals(_) | Animal(_) | HutAnimals(_) | Golems | Infestation => {}
+            Animals(_) | Animal(_) | HutAnimals(_) | Golems | Infestation | Letter(_) => {}
         }
     }
     all.to_vec()

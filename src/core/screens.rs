@@ -55,6 +55,9 @@ pub enum Screen {
     Factions { faction: u8, pane: u8 },
     // FACTIONS-EVO U1 (end)
     Infestation,
+    // KIDNAP K7b (begin): drawn parchment rumour letter (no side tabs).
+    Letter(u32),
+    // KIDNAP K7b (end)
 }
 
 /// What a press on a window's button does.
@@ -123,6 +126,9 @@ pub enum Click {
     FactionGift { faction: u8 },
     // FACTIONS-EVO U1 (end)
     Infest(super::infest::InfestClick),
+    // KIDNAP K7b (begin): spy offer on the rumour letter (`ManageHuts`).
+    Spy { record: u32, use_goodwill: bool },
+    // KIDNAP K7b (end)
     Close,
 }
 
@@ -375,6 +381,12 @@ fn apply_click(camp: &mut Camp, screen: Screen, click: &Click, right: bool, styl
         Click::FactionGift { .. } => Some(screen),
         // FACTIONS-EVO U1 (end)
         Click::Infest(click) => super::infest::ui::apply(camp, screen, click),
+        // KIDNAP K7b (begin)
+        Click::Spy { record, use_goodwill } => {
+            let _ = super::rumour::queue_spy(camp, *record, camp.owner, *use_goodwill);
+            Some(screen)
+        }
+        // KIDNAP K7b (end)
     }
 }
 

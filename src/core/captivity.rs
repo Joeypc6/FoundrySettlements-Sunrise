@@ -10,7 +10,7 @@ use super::traders;
 use super::{BlockView, ColonistId, Line, World};
 use crate::line;
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
 pub const HOUR_TICKS: u64 = 1000;
 pub const HOURS_PER_DAY: u32 = 24;
@@ -57,6 +57,7 @@ pub struct CaptiveRt {
     pub pay_queue: Vec<(u32, u128)>,
     pub spy_queue: Vec<(u32, u128, bool)>,
     pub quest_queue: Vec<(String, u128)>,
+    pub rumour_day: BTreeMap<u32, u32>,
 }
 
 fn splitmix(mut x: u64) -> u64 {
@@ -318,15 +319,20 @@ pub fn restore_home(camp: &mut Camp, w: &mut dyn World, idx: usize, now: u64) ->
     let Some(spot) = spot else { return false };
     let Ok(uuid) = w.guest_spawn(&name, traders::centre(spot)) else { return false };
     let rec = camp.kidnapped.remove(idx);
+    let faction = rec.info.faction;
+    let flags = rec.flags;
     let mut restored = rec.colonist;
     restored.uuid = uuid;
     restored.look_uuid = Some(rec.look);
+    let jailed = super::rumour::apply_arrival(camp, w, &mut restored, faction, flags, now);
     let cid = restored.id;
     camp.next_id = camp.next_id.max(cid.0 + 1);
     camp.colonists.push(restored);
     camp.rt.downed_seen = false;
     super::captive_thoughts::on_home(camp, cid, now, from_outpost);
-    let note = if escaped {
+    let note = if jailed {
+        line!("message.foundry_settlements.captive_arrived_jailed", "%s was brought home and placed in a cell.", name)
+    } else if escaped {
         line!("message.foundry_settlements.captive_escaped_home", "%s escaped and walked home.", name)
     } else {
         line!("message.foundry_settlements.captive_came_home", "%s came home.", name)

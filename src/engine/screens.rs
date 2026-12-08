@@ -192,6 +192,13 @@ pub(crate) fn run_click(s: &mut State, uuid: u128, camp_id: &CampKey, screen: Sc
     if screens::click_needs(click).is_some_and(|need| !camp.can(uuid, need)) {
         return Some(screen);
     }
+    // KIDNAP K7b: queue spy checks with the clicking player's UUID so rank and double-click gating stay exact.
+    if let Click::Spy { record, use_goodwill } = click {
+        if crate::core::rumour::queue_spy(camp, *record, uuid, *use_goodwill).is_ok() {
+            s.dirty = true;
+        }
+        return Some(screen);
+    }
     let changes = !matches!(click, Click::Nothing | Click::Open(_) | Click::Close | Click::ResearchView { .. });
     let next = screens::apply_styled(camp, screen, click, right, styled);
     if changes {
