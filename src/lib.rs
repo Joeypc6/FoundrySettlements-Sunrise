@@ -587,6 +587,7 @@ impl Hooks for Mod {
         engine::damage::reset();
         engine::townhall::refresh(&[]);
         engine::map::reset();
+        engine::markers::reset();
         // FACTIONS-EVO S2
         engine::discovery::reset(&*_host);
         engine::animals::reset();
@@ -601,10 +602,12 @@ impl Hooks for Mod {
 
     fn player_logged_in(&self, _host: &mut dyn ServerHost, event: &mut PlayerLoggedInEvent<'_>) {
         engine::map::forget(event.player);
+        engine::markers::forget(event.player);
     }
 
     fn player_logged_out(&self, _host: &mut dyn ServerHost, event: &mut PlayerLoggedOutEvent<'_>) {
         engine::map::forget(event.player);
+        engine::markers::forget(event.player);
     }
 }
 

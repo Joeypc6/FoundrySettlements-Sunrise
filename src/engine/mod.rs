@@ -34,6 +34,7 @@ pub mod infest;
 pub mod jade;
 pub mod frontier;
 pub mod map;
+pub mod markers;
 pub mod mobs;
 pub mod carryon;
 // RAIDS: one engine file per slice.
@@ -469,6 +470,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
     village_extras::tick(host);
     citizens::sync(host, level, time);
     map::sync(host, level, time);
+    markers::sync(host, level, time);
     // FACTIONS-EVO S2
     discovery::tick(host, level, time);
     raider_render::sync(host, level, time);

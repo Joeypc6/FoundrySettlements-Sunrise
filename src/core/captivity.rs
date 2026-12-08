@@ -500,13 +500,18 @@ pub fn set_fate(camp: &mut Camp, w: &mut dyn World, name: &str, what: &str, now:
 }
 
 pub fn known_lines(camp: &Camp) -> Vec<Line> {
-    if camp.kidnapped.is_empty() && camp.past.is_empty() {
+    let revealed = super::markers::markers(camp);
+    if camp.kidnapped.is_empty() && camp.past.is_empty() && revealed.is_empty() {
         return vec![line!("message.foundry_settlements.captives_none", "No captives.")];
     }
+    let origin = camp.hall.unwrap_or(camp.center);
     let mut out = Vec::new();
     for r in &camp.kidnapped {
         let st = known_status_line(camp, r.info.faction, known_status(r));
         out.push(line!("message.foundry_settlements.captives_row", "%s: %s", r.info.name.clone(), st));
+    }
+    for m in &revealed {
+        out.push(super::markers::location_line(origin, m));
     }
     for p in &camp.past {
         let st = known_status_line(camp, p.faction, p.news);
