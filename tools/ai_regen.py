@@ -40,6 +40,7 @@ KEEP = {
     "block/battery_buffer_ulv_16_front", "block/combustion_generator_lv_front", "block/combustion_generator_lv_top",
     "block/combustion_generator_mv_front", "block/combustion_generator_mv_top", "block/steam_turbine_lv_front",
     "block/electric_workshop_front", "block/electric_workshop_side", "block/raid_alarm_light_on",
+    "block/dining_table_leg", "block/timber_frame",
 }
 
 STEEL = "grey steel casing"
@@ -121,25 +122,7 @@ JOBS = {
         ("block/copper_cable_4x", "face", "dark rubber cable face with four round copper cores in a 2x2 square"),
         ("block/sterile_tile", "face", "clean white ceramic floor tiles in a 2x2 layout with light grey grout lines"),
     ]),
-    "power-5": (BLOCK, "bare metal wires and insulated cables", 0.7, [
-        ("block/copper_wire_1x", "face", "one thick bundle of shiny bare copper wire strands running diagonally"),
-        ("block/copper_wire_2x", "face", "two parallel bundles of bare copper wire strands running vertically"),
-        ("block/copper_wire_4x", "face", "four bundles of bare copper wire strands in a 2x2 square"),
-        ("block/gold_cable_1x", "face", "dark rubber cable face with one round gold core in the centre"),
-        ("block/gold_cable_2x", "face", "dark rubber cable face with two round gold cores side by side"),
-        ("block/gold_cable_4x", "face", "dark rubber cable face with four round gold cores in a 2x2 square"),
-        ("block/gold_wire_1x", "face", "one thick bundle of shiny bare gold wire strands running diagonally"),
-        ("block/gold_wire_2x", "face", "two parallel bundles of bare gold wire strands running vertically"),
-        ("block/gold_wire_4x", "face", "four bundles of bare gold wire strands in a 2x2 square"),
-        ("block/tin_cable_1x", "face", "dark rubber cable face with one round silver tin core in the centre"),
-        ("block/tin_cable_2x", "face", "dark rubber cable face with two round silver tin cores side by side"),
-        ("block/tin_cable_4x", "face", "dark rubber cable face with four round silver tin cores in a 2x2 square"),
-        ("block/tin_wire_1x", "face", "one thick bundle of shiny bare silver tin wire strands running diagonally"),
-        ("block/tin_wire_2x", "face", "two parallel bundles of bare silver tin wire strands running vertically"),
-        ("block/tin_wire_4x", "face", "four bundles of bare silver tin wire strands in a 2x2 square"),
-        ("block/shingles", "face", "overlapping red-brown clay roof shingles in staggered rows"),
-    ]),
-    "lamps": (BLOCK, "glowing coloured lamps, each a dark grey bevelled casing around a glowing round lamp glass brightest in the middle", 0.8, [
+    "lamps": (BLOCK, "glowing coloured lamps, each a dark grey bevelled casing around a glowing round lamp glass brightest in the middle", 0.0, [
         (f"block/colored_lamp_{c}", "face", f"{w} glowing lamp") for c, w in (
             ("white", "white"), ("light_gray", "light grey"), ("gray", "grey"), ("black", "very dark grey dim"),
             ("brown", "brown"), ("red", "red"), ("orange", "orange"), ("yellow", "yellow"),
@@ -258,6 +241,7 @@ JOBS = {
         ("item/soybean_stew", "icon", "wooden bowl of brown soybean stew"),
         ("item/strawberry", "icon", "ripe red strawberry with green leaves and tiny seeds"),
         ("item/strawberry_seeds", "icon", "four tiny brown strawberry seeds"),
+        ("block/shingles", "face", "a full square tile of overlapping red-brown clay roof shingles in staggered rows filling the whole cell edge to edge"),
     ]),
 }
 
