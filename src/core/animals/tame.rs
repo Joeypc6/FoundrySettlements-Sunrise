@@ -214,6 +214,8 @@ pub fn apply_release(data: &mut AnimalData) {
     data.master = None;
     data.bonded = None;
     data.training = [0; 4];
+    data.train_want = [false; 4];
+    data.next_train = 0;
     data.decay_at = 0;
 }
 

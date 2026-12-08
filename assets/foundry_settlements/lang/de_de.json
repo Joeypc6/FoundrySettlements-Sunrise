@@ -2540,5 +2540,9 @@
   "error.foundry_settlements.hitscan_no_ray": "Dein Zielstrahl konnte nicht gelesen werden.",
   "error.foundry_settlements.hitscan_no_colonist": "Kein Kolonist namens %s gefunden.",
   "error.foundry_settlements.hitscan_unloaded": "%s ist derzeit nicht geladen.",
-  "message.foundry_settlements.hitscan_preview": "Zielstrahl auf %s trifft %s."
+  "message.foundry_settlements.hitscan_preview": "Zielstrahl auf %s trifft %s.",
+  "message.foundry_settlements.animal_bonded": "%s hat eine Bindung zu dir aufgebaut.",
+  "message.foundry_settlements.animal_nuzzled": "%s hat sich an dich geschmiegt.",
+  "message.foundry_settlements.animal_bonded_died": "Dein vertrautes Tier %s ist gestorben.",
+  "message.foundry_settlements.animal_bonded_lost": "Dein vertrautes Tier %s ist fort."
 }

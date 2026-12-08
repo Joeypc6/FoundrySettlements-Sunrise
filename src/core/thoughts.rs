@@ -202,6 +202,11 @@ pub const KNOWN: &[&ThoughtDef] = &[
     &super::revival::BACK_FROM_THE_DEAD,
     &super::revival::REVIVED_LOVED_ONE,
     &super::food::ATE_RAW_FOOD,
+    &super::animals::bond::BONDED_MASTER,
+    &super::animals::bond::BONDED_NOT_MASTER,
+    &super::animals::bond::BONDED_ANIMAL_DIED,
+    &super::animals::bond::BONDED_ANIMAL_LOST,
+    &super::animals::bond::NUZZLED,
 ];
 
 pub fn find(key: &str) -> Option<&'static ThoughtDef> {

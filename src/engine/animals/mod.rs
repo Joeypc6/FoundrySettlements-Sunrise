@@ -239,9 +239,9 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State,
 /// What a hook saw while the state was held. S0.
 pub fn apply(host: &mut dyn ServerHost, note: &Note) {
     crate::engine::state::with_state(|state| {
+        bond::note(host, state, note);
         herd::note(host, state, note);
         tame::note(host, state, note);
-        bond::note(host, state, note);
         window::note(host, state, note);
     });
 }

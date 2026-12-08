@@ -79,6 +79,15 @@ pub enum Trainable {
 impl Trainable {
     pub const ALL: [Trainable; 4] = [Trainable::Obedience, Trainable::Release, Trainable::Rescue, Trainable::Haul];
 
+    pub fn index(self) -> usize {
+        match self {
+            Trainable::Obedience => 0,
+            Trainable::Release => 1,
+            Trainable::Rescue => 2,
+            Trainable::Haul => 3,
+        }
+    }
+
     pub fn name(self) -> &'static str {
         match self {
             Trainable::Obedience => "obedience",
@@ -126,6 +135,8 @@ pub struct AnimalData {
     pub master: Option<MasterRef>,
     pub bonded: Option<MasterRef>,
     pub training: [u8; 4],
+    pub train_want: [bool; 4],
+    pub next_train: u64,
     pub decay_at: u64,
     pub next_product: Vec<u64>,
     pub breed: u8,
@@ -274,6 +285,7 @@ pub(crate) fn tick(camp: &mut Camp, w: &mut dyn World, now: u64) {
     }
     herd::tick(camp, w, now);
     pens::tick(camp, w, now);
+    train::tick(camp, w, now);
     bond::tick(camp, w, now);
 }
 
