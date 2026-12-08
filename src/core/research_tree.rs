@@ -304,6 +304,16 @@ pub const FOUNDRY_NODES: &[FoundryNode] = &[
         requires: &[],
         icon: "foundry_settlements:relic_arm",
     },
+    FoundryNode {
+        id: "foundry/revival_serum",
+        name: "Revival Serum",
+        blurb: "End-of-tree revival serum synthesis and administration",
+        parent: Some("foundry/relic"),
+        costs: &[("minecraft:nether_star", 2), ("minecraft:echo_shard", 16), ("minecraft:netherite_ingot", 4)],
+        building: Some(("university", 5)),
+        requires: &[],
+        icon: "foundry_settlements:revival_serum",
+    },
     // FILTH-FL6: sterile flooring for hospitals and kitchens.
     FoundryNode {
         id: "foundry/sterile_tiles",

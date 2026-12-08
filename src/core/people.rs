@@ -437,6 +437,9 @@ pub struct Memorial {
     /// The grave they were laid in, once a hauler buried the body (B-corpses).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub buried: Option<super::Pos>,
+    /// Game tick when the colonist was brought back by a revival serum, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revived: Option<u64>,
 }
 
 /// Whether a colonist is drawn as a woman: the camp's own names say so; any other name (a traveller's)
