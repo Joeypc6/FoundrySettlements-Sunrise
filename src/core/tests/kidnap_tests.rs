@@ -1,12 +1,14 @@
 //! RAIDS R6: kidnapping, the one-day ransom, kidnapped thoughts (`KIDNAP.md` 0.1) and raid thoughts.
 
 use super::*;
-use crate::core::downed_fate::{DAY, KIDNAP_DEMAND_AFTER, ransom_cost};
-use crate::core::kidnap::{self, DEMAND_OPEN, KidnappedRecord};
+use crate::core::captivity::{self, HOUR_TICKS};
+use crate::core::downed_fate::{DAY, ransom_cost};
+use crate::core::kidnap::{self, KidnappedRecord};
 use crate::core::people::Trait;
 use crate::core::raid_fate;
 use crate::core::raid_run::{self, Ending};
 use crate::core::raids::{self, Culture, Phase, Start};
+use crate::core::ransom::{self, WALK_HOURS};
 use crate::core::traders::EMERALD;
 
 const OWNER: u128 = 0xB0B;
@@ -204,32 +206,44 @@ fn ransom_restores_with_rescued() {
     m.raid.raiders.get_mut(&carrier).unwrap().1 = [60.5, 64.0, 0.5];
     step(&mut camp, &mut m, 1040);
     let cost = camp.kidnapped[0].info.ransom;
-    // Before 1 day: no demand yet, payment refused.
-    assert!(kidnap::pay_ransom(&mut camp, &mut m, "C0").is_err());
-    // After 1 day: demand arrives.
-    step(&mut camp, &mut m, 1040 + KIDNAP_DEMAND_AFTER);
+    camp.rt.rules.captive_demand_from_hour = 24;
+    camp.rt.rules.captive_demand_to_hour = 24;
+    camp.rt.rules.captive_ransom_hours = 24;
+    camp.rt.rules.captive_escape_percent = 0;
+    camp.rt.rules.captive_execute_enemy_percent = 0;
+    camp.rt.rules.captive_turn_enemy_percent = 0;
+    // Before 1 captive day: no demand yet, payment refused.
+    assert!(ransom::queue_pay_by_name(&mut camp, "C0", OWNER).is_err());
+    // After 1 captive day: demand arrives.
+    let t_demand = 1040 + 24 * HOUR_TICKS;
+    m.time = t_demand;
+    captivity::social_pass(&mut camp, &mut m, t_demand);
     assert!(camp.kidnapped[0].info.demanded);
-    assert!(kidnap::demand_open(&camp.kidnapped[0], 1040 + KIDNAP_DEMAND_AFTER));
+    assert!(kidnap::demand_open(&camp.kidnapped[0]));
     assert!(camp.rt.jail.notes.iter().any(|l| l.key == "message.foundry_settlements.ransom_demand"));
     // Too few emeralds: refused and demand stays open.
     let stock = [4, 64, 4];
     camp.rt.stockpiles = vec![stock];
     add(m.containers.entry(stock).or_default(), EMERALD, cost - 1);
-    assert!(kidnap::pay_ransom(&mut camp, &mut m, "C0").is_err());
+    assert!(ransom::queue_pay_by_name(&mut camp, "C0", OWNER).is_ok());
+    kidnap::tick(&mut camp, &mut m);
     assert_eq!(m.containers[&stock].get(EMERALD), Some(&(cost - 1)), "nothing taken on refusal");
     assert_eq!(camp.kidnapped.len(), 1);
-    // Add the missing emerald and pay; fill the camp to cap to prove return ignores population cap.
+    assert!(kidnap::demand_open(&camp.kidnapped[0]));
+    // Add the missing emeralds and pay; fill the camp to cap to prove return ignores population cap.
     add(m.containers.entry(stock).or_default(), EMERALD, 11);
     while camp.colonists.len() < camp.cap() {
         let k = camp.next_id as u128;
         camp.enlist(50_000 + k, &format!("Extra{k}"), 1040);
     }
-    let pay_at = 1040 + KIDNAP_DEMAND_AFTER + 200;
-    m.time = pay_at;
-    let ok = kidnap::pay_ransom(&mut camp, &mut m, "C0");
-    assert!(ok.is_ok(), "{ok:?}");
-    assert!(camp.kidnapped.is_empty());
+    assert!(ransom::queue_pay_by_name(&mut camp, "C0", OWNER).is_ok());
+    kidnap::tick(&mut camp, &mut m);
     assert_eq!(m.containers[&stock].get(EMERALD), Some(&10), "exact ransom deducted");
+    // 6 captive hours later: walks home and restores with same id, skills and thoughts.
+    let pay_at = m.time + u64::from(WALK_HOURS) * HOUR_TICKS;
+    m.time = pay_at;
+    captivity::social_pass(&mut camp, &mut m, pay_at);
+    assert!(camp.kidnapped.is_empty());
     assert_eq!(m.raid.spawned_colonists.len(), 1);
     // Same ColonistId, preserved skills, Rescued thought on returnee.
     let idx = camp.index(victim).expect("restored with same id");
@@ -260,25 +274,35 @@ fn expiry_keeps_record_without_second_demand() {
     step(&mut camp, &mut m, 1020);
     m.raid.raiders.get_mut(&carrier).unwrap().1 = [60.5, 64.0, 0.5];
     step(&mut camp, &mut m, 1040);
-    let t_demand = 1040 + KIDNAP_DEMAND_AFTER;
-    step(&mut camp, &mut m, t_demand);
+    camp.rt.rules.captive_demand_from_hour = 24;
+    camp.rt.rules.captive_demand_to_hour = 24;
+    camp.rt.rules.captive_ransom_hours = 24;
+    camp.rt.rules.captive_escape_percent = 0;
+    camp.rt.rules.captive_execute_enemy_percent = 0;
+    camp.rt.rules.captive_turn_enemy_percent = 0;
+    let t_demand = 1040 + 24 * HOUR_TICKS;
+    m.time = t_demand;
+    captivity::social_pass(&mut camp, &mut m, t_demand);
     assert_eq!(camp.rt.jail.notes.iter().filter(|l| l.key == "message.foundry_settlements.ransom_demand").count(), 1);
     let thoughts_before = camp.colonists[camp.index(friend).unwrap()].thoughts.list.len();
-    // Past the 1-day open window: demand closes, record stays, stopped-waiting note once.
-    let t_expire = t_demand + DEMAND_OPEN;
-    step(&mut camp, &mut m, t_expire);
+    // Past the 1-day open window in captive time: demand closes, record stays, stopped-waiting note once.
+    let t_expire = t_demand + 24 * HOUR_TICKS;
+    m.time = t_expire;
+    captivity::social_pass(&mut camp, &mut m, t_expire);
     assert_eq!(camp.kidnapped.len(), 1, "record lives on past expiry");
-    assert!(!kidnap::demand_open(&camp.kidnapped[0], t_expire));
+    assert!(!kidnap::demand_open(&camp.kidnapped[0]));
     assert_eq!(camp.rt.jail.notes.iter().filter(|l| l.key == "message.foundry_settlements.ransom_expired").count(), 1);
     assert_eq!(camp.colonists[camp.index(friend).unwrap()].thoughts.list.len(), thoughts_before, "no second thought at expiry");
     // Late payment refused even with plenty of emeralds.
     let stock = [4, 64, 4];
     camp.rt.stockpiles = vec![stock];
     add(m.containers.entry(stock).or_default(), EMERALD, 500);
-    assert!(kidnap::pay_ransom(&mut camp, &mut m, "C0").is_err());
+    assert!(ransom::queue_pay_by_name(&mut camp, "C0", OWNER).is_err());
     // Days later: still kept, no second demand, no duplicate expiry note.
     for d in 1..=5 {
-        step(&mut camp, &mut m, t_expire + d * DAY);
+        let now = t_expire + d * DAY;
+        m.time = now;
+        captivity::social_pass(&mut camp, &mut m, now);
     }
     assert_eq!(camp.kidnapped.len(), 1);
     assert_eq!(camp.rt.jail.notes.iter().filter(|l| l.key == "message.foundry_settlements.ransom_demand").count(), 1);
