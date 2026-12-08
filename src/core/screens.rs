@@ -55,6 +55,11 @@ pub enum Screen {
     Factions { faction: u8, pane: u8 },
     // FACTIONS-EVO U1 (end)
     Infestation,
+    // KIDNAP K7b (begin): drawn parchment rumour letter (no side tabs).
+    Letter(u32),
+    // KIDNAP K7b (end)
+    // W1-abandoned
+    Reactivate { pos: super::Pos },
 }
 
 /// What a press on a window's button does.
@@ -127,6 +132,11 @@ pub enum Click {
     ReadLetter { record: u32 },
     // KIDNAP K5 (end)
     Infest(super::infest::InfestClick),
+    // KIDNAP K7b (begin): spy offer on the rumour letter (`ManageHuts`).
+    Spy { record: u32, use_goodwill: bool },
+    // KIDNAP K7b (end)
+    // W1-abandoned
+    ReactivateCreate { pos: super::Pos },
     Close,
 }
 
@@ -319,6 +329,7 @@ fn apply_click(camp: &mut Camp, player: u128, screen: Screen, click: &Click, rig
             let now = camp.permissions.rank_of(*player, camp.owner);
             if *player != camp.owner {
                 camp.permissions.set_rank(*player, Permissions::cycle(now));
+                camp.fully_abandoned = super::abandon::is_fully(camp);
             }
             Some(screen)
         }
@@ -392,6 +403,14 @@ fn apply_click(camp: &mut Camp, player: u128, screen: Screen, click: &Click, rig
         Click::FactionGift { .. } => Some(screen),
         // FACTIONS-EVO U1 (end)
         Click::Infest(click) => super::infest::ui::apply(camp, screen, click),
+        // KIDNAP K7b (begin)
+        Click::Spy { record, use_goodwill } => {
+            let _ = super::rumour::queue_spy(camp, *record, camp.owner, *use_goodwill);
+            Some(screen)
+        }
+        // KIDNAP K7b (end)
+        // W1-abandoned (handled by engine/screens.rs before run_click)
+        Click::ReactivateCreate { .. } => None,
     }
 }
 
@@ -492,7 +511,7 @@ pub fn hut_upgrade_gate(camp: &Camp, wp: u32) -> Result<(), Line> {
 /// What a click needs from the player's rank in the colony (checked on the server for every click).
 pub fn click_needs(click: &Click) -> Option<Action> {
     match click {
-        Click::Nothing | Click::Open(_) | Click::Close | Click::ResearchView { .. } | Click::ReadLetter { .. } => None,
+        Click::Nothing | Click::Open(_) | Click::Close | Click::ResearchView { .. } | Click::ReadLetter { .. } | Click::ReactivateCreate { .. } => None,
         Click::PermToggle { .. } | Click::PermPlayer { .. } => Some(Action::EditPermissions),
         _ => Some(Action::ManageHuts),
     }

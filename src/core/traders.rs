@@ -85,7 +85,7 @@ impl Kind {
     }
 
     /// What this kind may offer: item and lot size.
-    fn pool(self) -> &'static [(&'static str, u32)] {
+    pub fn pool(self) -> &'static [(&'static str, u32)] {
         match self {
             Kind::Bulk => &[
                 ("minecraft:wheat", 16),
@@ -102,6 +102,7 @@ impl Kind {
                 ("minecraft:potato", 16),
                 ("minecraft:copper_ingot", 8),
                 ("minecraft:redstone", 8),
+                ("foundry_settlements:herbal_medicine", 4),
             ],
             Kind::Combat => &[
                 ("minecraft:iron_sword", 1),
@@ -117,6 +118,7 @@ impl Kind {
                 ("minecraft:iron_axe", 1),
                 ("minecraft:diamond_sword", 1),
                 ("minecraft:cooked_beef", 8),
+                ("foundry_settlements:medicine", 2),
             ],
             Kind::Exotic => &[
                 ("minecraft:diamond", 1),
@@ -130,6 +132,8 @@ impl Kind {
                 ("minecraft:experience_bottle", 4),
                 ("minecraft:honey_bottle", 2),
                 ("minecraft:slime_ball", 4),
+                ("foundry_settlements:medicine", 2),
+                ("foundry_settlements:advanced_medicine", 1),
             ],
             Kind::Slaver => &[
                 ("minecraft:iron_sword", 1),
@@ -174,8 +178,13 @@ pub fn value(item: &str) -> Option<u32> {
         "minecraft:netherite_scrap" => 400,
         "minecraft:totem_of_undying" => 500,
         "minecraft:enchanted_golden_apple" => 600,
+        "foundry_settlements:herbal_medicine" => 55,
+        "foundry_settlements:medicine" => 150,
+        "foundry_settlements:advanced_medicine" => 400,
         // The colony sim's 2 800 silver at 30 to the emerald is about 90 emeralds to buy (640 x 1.4 / 10).
         i if RELIC_PARTS.contains(&i) => RELIC_VALUE,
+        // Revival serum: ~140 emeralds to buy (1000 x 1.4 / 10), rarer and pricier than relic parts.
+        i if i == super::revival::SERUM_ITEM => REVIVAL_SERUM_VALUE,
         _ => return None,
     })
 }
@@ -186,6 +195,10 @@ const RELIC_VALUE: u32 = 640;
 pub const RELIC_PARTS: [&str; 3] = ["foundry_settlements:relic_arm", "foundry_settlements:relic_leg", "foundry_settlements:relic_eye"];
 /// One exotic caravan in this many brings a relic part.
 pub const RELIC_ONE_IN: u64 = 8;
+/// What a revival serum is worth, in value units (~140 emeralds to buy at level 1).
+const REVIVAL_SERUM_VALUE: u32 = 1000;
+/// One exotic caravan in this many brings a revival serum (rarer than relic parts).
+pub const REVIVAL_SERUM_ONE_IN: u64 = 12;
 pub const ENCHANTED_BOOK: &str = "minecraft:enchanted_book";
 pub const GLOBE_PATTERN: &str = "minecraft:globe_banner_pattern";
 
@@ -880,6 +893,11 @@ pub fn make_offers(kind: Kind, r: u64) -> Vec<Offer> {
                 let part = RELIC_PARTS[(rare / RELIC_ONE_IN % RELIC_PARTS.len() as u64) as usize];
                 *first = Offer { item: part.to_owned(), lot: 1, left: 1 };
             }
+        }
+        // Very rarely one revival serum (~1 in 12 exotic caravans, at most 1 in stock).
+        let serum = roll(r ^ 0x5E20);
+        if serum % REVIVAL_SERUM_ONE_IN == 0 {
+            offers.push(Offer { item: super::revival::SERUM_ITEM.to_owned(), lot: 1, left: 1 });
         }
     }
     offers

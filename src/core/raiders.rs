@@ -27,9 +27,11 @@ pub const WITCH: &str = "minecraft:witch";
 pub const EVOKER: &str = "minecraft:evoker";
 pub const RAVAGER: &str = "minecraft:ravager";
 
-/// The static id of anything a raid spawns: a raider type or a tier's extra (hooks carry a borrowed one).
+/// The static id of anything a raid spawns: a raider type, a turned captive, or a tier's extra (hooks carry a borrowed one).
 pub fn unit_id(kind: &str) -> Option<&'static str> {
-    super::raids::raider_id(kind).or_else(|| [WITCH, EVOKER, RAVAGER].into_iter().find(|&k| k == kind))
+    super::raids::raider_id(kind)
+        .or_else(|| (kind == super::turned::ENTITY).then_some(super::turned::ENTITY))
+        .or_else(|| [WITCH, EVOKER, RAVAGER].into_iter().find(|&k| k == kind))
 }
 
 /// The raider type of a culture and role.

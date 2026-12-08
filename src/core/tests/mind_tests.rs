@@ -511,7 +511,7 @@ fn a_prisoner_breaks_and_the_prison_break_timer_feeds_on_it() {
     assert_eq!(mind::prisoner_break_in(1000.0, Tier::Extreme), 0.0);
     let mut m = Mock::default();
     let mut camp = camp_with(2, &mut m);
-    let mut p = Prisoner { id: 9, kind: Kind::Raider, resistance: 10.0, order: Order::Recruit, mood: -60, food: 0.5, cot: [4, 64, 4], break_in: 100_000.0, since_talk: 0, faction: None, guilty_until: 0, was_colonist: false, factionless: false };
+    let mut p = Prisoner { id: 9, kind: Kind::Raider, resistance: 10.0, order: Order::Recruit, mood: -60, food: 0.5, cot: [4, 64, 4], break_in: 100_000.0, since_talk: 0, faction: None, guilty_until: 0, was_colonist: false, factionless: false, was_turned_captive: false };
     camp.colonists[1].prisoner = Some(p.clone());
     camp.colonists[1].mood = -60;
     let mut now = 0;

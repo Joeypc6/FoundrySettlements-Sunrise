@@ -172,6 +172,8 @@ struct RaidMock {
     spawned_colonists: Vec<(u128, String, Vec3)>,
     // RAIDS-R4B
     offhand: std::collections::BTreeMap<u128, Option<String>>,
+    // KIDNAP K10
+    turned_spawns: Vec<turned::TurnedSpawn>,
 }
 
 impl World for Mock {
@@ -187,6 +189,15 @@ impl World for Mock {
                 self.raid.next
             })
             .collect()
+    }
+    fn turned_spawn(&mut self, raider: &turned::TurnedSpawn) -> Option<u128> {
+        if !self.raid.on {
+            return None;
+        }
+        self.raid.next += 1;
+        self.raid.raiders.insert(self.raid.next, (turned::ENTITY, raider.at));
+        self.raid.turned_spawns.push(raider.clone());
+        Some(self.raid.next)
     }
     fn raider_pos(&self, uuid: u128) -> Option<Vec3> {
         self.raid.raiders.get(&uuid).map(|r| r.1)
@@ -1271,7 +1282,7 @@ fn hungry_colonist_eats_from_stockpile() {
     camp.colonists[0].hunger = 10.0;
     let ate = run(&mut camp, &mut m, 500, |_, m| m.eaten == 1);
     assert!(ate);
-    assert!(camp.colonists[0].hunger > 30.0);
+    assert!(camp.colonists[0].hunger > 20.0);
     assert_eq!(m.containers[&STOCK]["minecraft:bread"], 1);
 }
 
@@ -3536,6 +3547,7 @@ mod sculpture_tests;
 mod mind_tests;
 mod body_wiring_tests;
 mod medical_tests;
+mod medicine_policy_tests;
 mod cold_camp_tests;
 mod body_look_camp_tests;
 
@@ -3596,12 +3608,19 @@ mod raid_fire_units_tests;
 // VILLAGES-V2: filled by V5.
 mod infected_tests;
 // KIDNAP (begin)
+mod captive_quests_tests;
 mod captive_thoughts_tests;
 mod captivity_tests;
 mod kinship_tests;
 mod markers_tests;
+mod prison_camp_tests;
 mod ransom_tests;
+mod rumour_tests;
+mod turned_tests;
 // KIDNAP (end)
+mod revival_tests;
+mod food_rebalance_tests;
+mod crops_tests;
 
 #[test]
 fn by_name_matches_underscore_for_spaced_captive_name() {

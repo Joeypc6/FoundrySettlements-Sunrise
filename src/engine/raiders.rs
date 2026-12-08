@@ -45,6 +45,7 @@ pub fn register(r: &mut dyn Registrar) {
         // A refusal fails the mod's load by itself.
         let _ = r.declare_entity_attributes(kind, template(kind), Vec::new());
     }
+    let _ = r.declare_entity_attributes(crate::core::turned::ENTITY, "minecraft:skeleton", Vec::new());
     super::raider_render::register(r);
 }
 
@@ -118,13 +119,13 @@ fn equip_inner(host: &mut dyn ServerHost, entity: EntityRef, raider: &Spawn, mar
     }
 }
 
-fn stack(host: &dyn Host, id: &str) -> Option<ItemStack> {
+pub(super) fn stack(host: &dyn Host, id: &str) -> Option<ItemStack> {
     let key = host.item_key(&Identifier::parse(id).ok()?)?;
     ItemStack::new(key, 1)
 }
 
 /// `stack` with one component set; unchanged (and logged) where the game refuses the value.
-fn with(host: &dyn Host, stack: ItemStack, id: &str, value: Tag) -> ItemStack {
+pub(super) fn with(host: &dyn Host, stack: ItemStack, id: &str, value: Tag) -> ItemStack {
     let Some(component) = ComponentId::new(id) else { return stack };
     match ItemResource::of(&stack).with_component(host, &component, value) {
         Ok(r) => r.to_stack(stack.count()).unwrap_or(stack),
@@ -135,7 +136,7 @@ fn with(host: &dyn Host, stack: ItemStack, id: &str, value: Tag) -> ItemStack {
     }
 }
 
-fn hand_stack(host: &dyn Host, hand: Hand) -> Option<ItemStack> {
+pub(super) fn hand_stack(host: &dyn Host, hand: Hand) -> Option<ItemStack> {
     let mut out = stack(host, hand.item)?;
     // The raider's own damage is all of its damage: the weapon adds none.
     out = with(host, out, "minecraft:attribute_modifiers", Tag::List(Vec::new()));
@@ -148,7 +149,7 @@ fn hand_stack(host: &dyn Host, hand: Hand) -> Option<ItemStack> {
     Some(out)
 }
 
-fn armour_stack(host: &dyn Host, piece: Piece) -> Option<ItemStack> {
+pub(super) fn armour_stack(host: &dyn Host, piece: Piece) -> Option<ItemStack> {
     let out = stack(host, piece.item)?;
     Some(match piece.quality {
         Some(q) => super::stack_quality::with_quality(host, out, quality(q)),
@@ -163,8 +164,8 @@ fn quality(q: beauty::Quality) -> garments::Quality {
 
 /// Raiders hunt players and colonists (never mind the sun, wolves or the template's other prey).
 /// Goals are not saved, so this runs at every join and may run twice.
-fn behave(host: &mut dyn ServerHost, entity: EntityRef, kind: &str) {
-    if raids::raider(kind).is_none() {
+pub(super) fn behave(host: &mut dyn ServerHost, entity: EntityRef, kind: &str) {
+    if raids::raider(kind).is_none() && kind != crate::core::turned::ENTITY {
         return;
     }
     let Some(mob) = host.mob(entity) else { return };
@@ -209,6 +210,13 @@ fn strip_vanilla_stroll(host: &mut dyn ServerHost, entity: EntityRef) {
 
 /// A raider came into a level (spawned or loaded).
 pub fn joined(host: &mut dyn ServerHost, entity: EntityRef, kind: &str) {
+    if kind == crate::core::turned::ENTITY {
+        if let Ok(mut loaded) = LOADED.lock() {
+            loaded.insert(entity.id());
+        }
+        behave(host, entity, crate::core::turned::ENTITY);
+        return;
+    }
     let Some(static_kind) = raids::raider_id(kind) else { return };
     if let Ok(mut loaded) = LOADED.lock() {
         loaded.insert(entity.id());
@@ -254,7 +262,7 @@ pub fn reset() {
 
 /// `living_conversion_pre`: a raider never converts.
 pub fn conversion(kind: &str) -> Flow {
-    if raids::raider(kind).is_some() { Flow::Cancel } else { Flow::Continue }
+    if raids::raider(kind).is_some() || kind == crate::core::turned::ENTITY { Flow::Cancel } else { Flow::Continue }
 }
 
 /// `finalize_spawn`: no template roll (a baby, a jockey, random gear) reaches a raider;
@@ -270,7 +278,7 @@ pub fn finalize(kind: &str, reason: SpawnReason, pos: [f64; 3]) -> Flow {
 
 /// `living_experience_drop`: every raider gives the same.
 pub fn experience(kind: &str, amount: &mut i32) {
-    if raids::raider(kind).is_some() {
+    if raids::raider(kind).is_some() || kind == crate::core::turned::ENTITY {
         *amount = raiders::XP;
     }
 }
@@ -291,7 +299,8 @@ fn note_slain(at: [f64; 3]) {
 /// villager from a villager (a colonist is one underneath) it kills; a raider is no zombie.
 pub fn killed(host: &dyn Host, event: &LivingDeathEvent<'_>) {
     let Some(killer) = u32::try_from(event.source.causing).ok().filter(|&id| id > 0).and_then(|id| host.entity(id)) else { return };
-    if raids::raider(&super::kind_of(host, killer)).is_none() {
+    let killer_kind = super::kind_of(host, killer);
+    if raids::raider(&killer_kind).is_none() && killer_kind != crate::core::turned::ENTITY {
         return;
     }
     if let Some(at) = host.entity(event.entity).and_then(|e| e.position(host)) {

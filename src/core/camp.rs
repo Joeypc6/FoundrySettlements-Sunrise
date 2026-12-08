@@ -358,6 +358,9 @@ pub struct Colonist {
     /// AP1-AP3: which garments it may wear and how it picks them (anything, worker, soldier).
     #[serde(default)]
     pub outfit: super::garments::Policy,
+    /// MED: per-colonist medicine allowance rule (defaults to `Smart`).
+    #[serde(default)]
+    pub medicine_policy: super::medical_policy::MedicinePolicy,
     /// RC1: set while the colonist is a prisoner (it wears the uniform and does no work).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prisoner: Option<super::prison::Prisoner>,
@@ -779,6 +782,9 @@ pub struct Runtime {
     pub restored_gear: Vec<(u128, u128)>,
     pub advancements: Vec<VillageAdvancement>,
     pub mob_rules: super::mobs::Settings,
+    // W1-abandoned
+    pub managers_in_range: Option<bool>,
+    pub abandon_notice: Option<Line>,
 }
 
 // VILLAGES-V2: advancement triggers drained by engine/village_extras.rs (V7).
@@ -819,6 +825,12 @@ pub struct Camp {
     pub orders: Vec<BuildOrder>,
     /// Cooked meals the cooks keep in the stockpile.
     pub meal_target: u32,
+    /// MED: default medicine policy for newly recruited colonists.
+    #[serde(default)]
+    pub default_colonist_med: super::medical_policy::MedicinePolicy,
+    /// MED: default medicine policy for newly captured prisoners.
+    #[serde(default = "super::medical_policy::default_prisoner_policy")]
+    pub default_prisoner_med: super::medical_policy::MedicinePolicy,
     pub next_id: u32,
     #[serde(default)]
     pub workplaces: Vec<Workplace>,
@@ -926,7 +938,13 @@ pub struct Camp {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub ruins: Vec<super::prison_camp::Ruins>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub outpost_sites: Vec<super::prison_camp::OutpostSite>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rumour_carriers: Vec<super::rumour::RumourCarrier>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub quests: Vec<super::captive_quests::CaptiveQuest>,
+    #[serde(default, skip_serializing_if = "super::captive_quests::QuestState::is_empty")]
+    pub quest_state: super::captive_quests::QuestState,
     // KIDNAP (end)
     /// FIRE-F1: the fires burning on this camp's ground.
     #[serde(default, skip_serializing_if = "super::fire::FireBook::is_empty")]
@@ -967,6 +985,15 @@ pub struct Camp {
     pub infest_sites: Vec<super::infest::Site>,
     #[serde(default, skip_serializing_if = "super::infest::InfestState::is_empty")]
     pub infest: super::infest::InfestState,
+    // W1-abandoned
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub owner_name: String,
+    #[serde(default)]
+    pub away_hours: u32,
+    #[serde(default)]
+    pub away_ticks: u32,
+    #[serde(default)]
+    pub fully_abandoned: bool,
     #[serde(skip)]
     pub rt: Runtime,
 }
@@ -1044,6 +1071,8 @@ impl Camp {
             zones: Vec::new(),
             orders: Vec::new(),
             meal_target: 8,
+            default_colonist_med: super::medical_policy::MedicinePolicy::Smart,
+            default_prisoner_med: super::medical_policy::default_prisoner_policy(),
             chronicle: Vec::new(),
             next_id: 1,
             workplaces: Vec::new(),
@@ -1084,7 +1113,10 @@ impl Camp {
             past: Vec::new(),
             kin: Vec::new(),
             ruins: Vec::new(),
+            outpost_sites: Vec::new(),
+            rumour_carriers: Vec::new(),
             quests: Vec::new(),
+            quest_state: Default::default(),
             // KIDNAP (end)
             fires: Default::default(),
             // REPAIR-RP1
@@ -1102,6 +1134,11 @@ impl Camp {
             known: Vec::new(),
             infest_sites: Vec::new(),
             infest: Default::default(),
+            // W1-abandoned
+            owner_name: String::new(),
+            away_hours: 0,
+            away_ticks: 0,
+            fully_abandoned: false,
             rt: Runtime::default(),
         }
     }
@@ -1130,6 +1167,9 @@ impl Camp {
 
     /// Whether `player`'s rank in this colony allows `action`.
     pub fn can(&self, player: u128, action: super::permissions::Action) -> bool {
+        if self.fully_abandoned && super::permissions::fully_abandoned_allows(action) {
+            return true;
+        }
         self.permissions.can(player, self.owner, action)
     }
 
@@ -1262,6 +1302,7 @@ impl Camp {
             sickbed: None,
             apparel: super::apparel::Apparel::starting(),
             outfit: Default::default(),
+            medicine_policy: self.default_colonist_med,
             prisoner: None,
             leaving: None,
             duty: None,
@@ -1312,6 +1353,23 @@ impl Camp {
         // Death takes what can come off, tainting the garments; the underwear stays on the body.
         let apparel = self.colonists[i].apparel.strip_corpse();
         self.colonists[i].apparel.strip();
+        let peer_bonds: Vec<(u32, i32)> = self
+            .colonists
+            .iter()
+            .filter(|o| o.id != id)
+            .filter_map(|o| o.bonds.colonists.get(&id.0).copied().map(|s| (o.id.0, s)))
+            .collect();
+        let mut snap_colonist = self.colonists[i].clone();
+        snap_colonist.task = None;
+        snap_colonist.status = Line::default();
+        snap_colonist.duty = None;
+        snap_colonist.asleep = false;
+        snap_colonist.health = None;
+        snap_colonist.mood = 0;
+        snap_colonist.last_work = None;
+        snap_colonist.sick = false;
+        snap_colonist.sickbed = None;
+        let snapshot = super::revival::DeadColonist { colonist: Box::new(snap_colonist), peer_bonds };
         let c = &self.colonists[i];
         let remembered: Vec<String> = c.memory.recent.iter().rev().take(5).map(|e| e.kind.describe().to_english()).collect();
         self.memorials.push(Memorial {
@@ -1324,6 +1382,7 @@ impl Camp {
             remembered,
             apparel: c.apparel.clone(),
             buried: None,
+            revived: None,
         });
         let name = c.name.clone();
         // B-4: every route of death ends here, so the mourning is applied once, here.
@@ -1331,6 +1390,7 @@ impl Camp {
         super::kinship::on_death(self, id);
         let body = self.add_corpse(name.clone(), super::corpses::Origin::Colonist, true, None, at, now);
         self.set_corpse_person(body, id.0);
+        self.set_corpse_snapshot(body, snapshot);
         self.dress_corpse(body, apparel);
         self.defer_filth(at, super::filth::Kind::Blood, 3);
         for o in self.colonists.iter_mut().filter(|o| o.id != id) {
@@ -1677,6 +1737,15 @@ impl Camp {
         let now = w.time();
         let dt = self.rt.last_tick.map_or(1, |t| now.saturating_sub(t).clamp(0, 200)) as f32;
         self.rt.last_tick = Some(now);
+        // W1-abandoned
+        if let Some(in_range) = self.rt.managers_in_range {
+            let away_dt = (dt as u32).saturating_mul(self.rt.rules.debug_away_speed.max(1) as u32);
+            if in_range || away_dt > 0 {
+                if let Some(note) = super::abandon::tick_away(self, in_range, away_dt) {
+                    self.rt.abandon_notice = Some(note);
+                }
+            }
+        }
         for (id, activity) in std::mem::take(&mut self.rt.force_play) {
             if let Some(i) = self.index(id) {
                 if let Some(task) = self.force_play(i, w, activity, now) {
@@ -1783,6 +1852,7 @@ impl Camp {
     fn body_pass(&mut self, w: &mut dyn World, now: u64, dt: f32) {
         self.apply_set_downs(w, now);
         self.carry_follow(w);
+        super::animals::butcher::carry_follow(self, w);
         if !self.rt.downed_seen {
             self.rt.downed_seen = true;
             for i in 0..self.colonists.len() {
@@ -1818,10 +1888,31 @@ impl Camp {
             } else {
                 super::body::Rest::Ground
             };
-            let (before, blood) = (c.body.health_fraction(), c.body.blood);
+            let (before, blood, had_sick) = (c.body.health_fraction(), c.body.blood, c.body.revival_sickness.is_some());
+            let had_psych = c.body.revival_effects.iter().find(|e| e.kind == super::revival::SideEffectKind::RevivalPsychosis).map(|e| e.severity);
             c.body.tick(&mut c.body_rng, hours * regen, rest);
+            let vomit = c.body.revival_sickness.is_some_and(|s| c.body_rng.chance(s.vomit_chance(hours)));
+            let psych_break = c.prisoner.is_none()
+                && c.mind.active.is_none()
+                && c.body.revival_effects.iter().any(|e| e.kind == super::revival::SideEffectKind::RevivalPsychosis && e.severity >= 0.4)
+                && c.body_rng.chance((0.12 * hours).clamp(0.0, 1.0));
+            let now_sick = c.body.revival_sickness.is_some();
+            let now_psych = c.body.revival_effects.iter().find(|e| e.kind == super::revival::SideEffectKind::RevivalPsychosis).map(|e| e.severity);
+            let cid = c.id;
+            if vomit {
+                if let Some(pos) = w.colonist_pos(cid).map(block_of) {
+                    self.rt.vomits.push(pos);
+                }
+            }
+            if psych_break {
+                self.start_break(i, w, super::mind::BreakKind::Berserk, super::mind::Tier::Extreme, None, super::mind::Cause::Mood, now);
+            }
             // A blood change alone counts too: extreme loss holds the health share still down to death.
-            if (c.body.health_fraction() - before).abs() > 1e-4 || c.body.blood != blood {
+            if (self.colonists[i].body.health_fraction() - before).abs() > 1e-4
+                || self.colonists[i].body.blood != blood
+                || now_sick != had_sick
+                || now_psych != had_psych
+            {
                 self.sync_body(i, w, now);
             }
         }
@@ -2775,8 +2866,9 @@ impl Camp {
             }
         }
         {
+            let base_hunger = super::food::hunger_per_tick(&self.rt.rules);
             let c = &mut self.colonists[i];
-            let hunger = HUNGER_PER_TICK * traits::hunger_mult(&c.traits);
+            let hunger = base_hunger * traits::hunger_mult(&c.traits);
             c.hunger = (c.hunger - hunger * dt).max(0.0);
             let rest = REST_PER_TICK * traits::rest_mult(&c.traits);
             c.rest = if c.asleep { (c.rest + rest * dt).min(FULL) } else { (c.rest - TIRE_PER_TICK * dt).max(0.0) };
@@ -3049,7 +3141,7 @@ impl Camp {
             }
             let urgent = fleeing || matches!(stage.action, Action::Attack { .. }) || matches!(&task.kind, TaskKind::Job(k) if super::fire_fighting::is_fire_work(k));
             let pace = traits::move_mult(&self.colonists[i].traits) * f64::from(super::research_effects::walk_mult(self));
-            let load = if self.rt.carrying.iter().any(|(_, c)| *c == id) { 0.8 } else { 1.0 };
+            let load = if self.rt.carrying.iter().any(|(_, c)| *c == id) || self.rt.carried_animal.values().any(|&c| c == id) { 0.8 } else { 1.0 };
             w.walk_to(id, stage.at, if urgent { RUN } else { SPEED } * pace * load);
             return;
         }
@@ -3259,9 +3351,11 @@ impl Camp {
             Action::Eat { item } => {
                 let gained = w.eat(id, item)?;
                 let sat = super::research_effects::saturation_mult(self);
+                let gain = super::food::colonist_nutrition(item, self.rt.rules.food_rebalance)
+                    .map_or_else(|| gained as f32 * 5.0 * sat, |n| n * 5.0 * sat);
                 self.ate(i, item, now);
                 let c = &mut self.colonists[i];
-                c.hunger = (c.hunger + gained as f32 * 5.0 * sat).min(FULL);
+                c.hunger = (c.hunger + gain).min(FULL);
                 c.recreation.on_eat(item);
                 // Meals together make friends.
                 let here = w.colonist_pos(id);
@@ -4186,6 +4280,28 @@ impl Camp {
             vec![(src, item, 1)],
             now,
         ))
+    }
+
+    /// MED: sets a colonist's medicine allowance rule.
+    pub fn set_medicine_policy(&mut self, id: ColonistId, policy: super::medical_policy::MedicinePolicy) -> bool {
+        let Some(i) = self.index(id) else { return false };
+        self.colonists[i].medicine_policy = policy;
+        true
+    }
+
+    /// MED: sets the camp default medicine rule for `"colonist"` / `"colonists"` or `"prisoner"` / `"prisoners"`.
+    pub fn set_default_medicine_policy(&mut self, group: &str, policy: super::medical_policy::MedicinePolicy) -> bool {
+        match group.trim().to_ascii_lowercase().as_str() {
+            "colonist" | "colonists" => {
+                self.default_colonist_med = policy;
+                true
+            }
+            "prisoner" | "prisoners" => {
+                self.default_prisoner_med = policy;
+                true
+            }
+            _ => false,
+        }
     }
 
     /// Beds of a doctor's hut, and beds inside a hospital room (RC4: a room of a Doctor building with a

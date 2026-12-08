@@ -20,6 +20,8 @@ pub enum Paper {
     Body,
     /// The colony sheets: stock, orders and zones, trade, operations (`sheet.rs`).
     Colony,
+    /// KIDNAP K7b: the rumour letter (parchment page, no side tabs).
+    Letter,
 }
 
 /// How a row's text is coloured.
@@ -351,6 +353,7 @@ pub fn tabs(window: Paper) -> &'static [(&'static str, &'static str)] {
             ("happiness", "screen.foundry_settlements.rooms_button"),
             ("workers", "screen.foundry_settlements.permissions"),
         ],
+        Paper::Letter => &[],
     }
 }
 

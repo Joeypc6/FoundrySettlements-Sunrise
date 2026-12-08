@@ -924,6 +924,23 @@ fn animal_corpse_hooks_take_no_state() {
     });
 }
 
+/// N1's hunger hooks touch only slice-local locks and `engine::animals::table`, never the state.
+#[test]
+fn animal_hunger_hooks_take_no_state() {
+    with_state(|_| {
+        super::animals::hunger::probe(998);
+    });
+}
+
+/// A3's carry and butcher hooks touch only slice-local locks and `engine::animals::table`, never the state.
+#[test]
+fn animal_butcher_and_carry_hooks_take_no_state() {
+    with_state(|_| {
+        super::animals::carry::probe(997);
+        super::animals::butcher::probe(997);
+    });
+}
+
 #[test]
 fn golem_join_stopgap_reads_claim_when_free_and_skips_when_held() {
     use crate::core::village_rules::Mode;
@@ -985,6 +1002,35 @@ fn camp_raider_spawner_hooks_take_no_state() {
     super::raiders::reset();
 }
 
+/// KIDNAP K7a: prison outpost `entity_join_level` and `living_death` hooks only defer notes onto
+/// `state::defer` and never lock `STATE`, even when fired synchronously under `with_state`.
+#[test]
+fn prison_camp_join_and_death_hooks_defer_without_reentering_state() {
+    use crate::core::prison_camp::Note;
+    let _q = queues();
+    let _ = state::take_deferred();
+    with_state(|_| {
+        super::prison_camp_world::note(Note::Joined { entity: 401 });
+        super::prison_camp_world::note(Note::GuardDied { uuid: 0xDEAD_0001 });
+        super::prison_camp_world::note(Note::CaptiveDied { uuid: 0xDEAD_0002 });
+    });
+    let notes: Vec<Note> = state::take_deferred()
+        .into_iter()
+        .filter_map(|d| match d {
+            state::Deferred::PrisonCamp(n) => Some(n),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        notes,
+        vec![
+            Note::Joined { entity: 401 },
+            Note::GuardDied { uuid: 0xDEAD_0001 },
+            Note::CaptiveDied { uuid: 0xDEAD_0002 },
+        ]
+    );
+}
+
 /// NEW-BLOOD1: combat blood hit queueing never touches `STATE`.
 #[test]
 fn combat_blood_damage_hook_never_reenters_state() {
@@ -998,4 +1044,83 @@ fn combat_blood_damage_hook_never_reenters_state() {
     });
     assert_eq!(super::filth::take_combat_hits(), vec![(42, "minecraft:player".to_owned(), "minecraft:mob_attack".to_owned(), 6.0)]);
     super::filth::reset();
+}
+
+/// Revival serum (#84): right-clicking a corpse block with revival serum uses `try_with_state` and fails closed when held.
+#[test]
+fn revival_serum_right_click_hook_never_reenters_state() {
+    let _q = queues();
+    with_state(|_| {
+        assert!(super::graves::try_plan_revive(0x1111, [0, 64, 0]).is_none());
+    });
+}
+
+/// KIDNAP K7b: betrayed sleeper death hook defers without re-entering `STATE`.
+#[test]
+fn rumour_betrayal_death_hook_defers_without_reentering_state() {
+    use crate::core::rumour::Note;
+    let _q = queues();
+    let _ = state::take_deferred();
+    with_state(|_| {
+        super::rumour_world::note(Note::BetrayedDied { uuid: 0xDEAD_7B01 });
+    });
+    let notes: Vec<Note> = state::take_deferred()
+        .into_iter()
+        .filter_map(|d| match d {
+            state::Deferred::Rumour(n) => Some(n),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(notes, vec![Note::BetrayedDied { uuid: 0xDEAD_7B01 }]);
+}
+
+/// KIDNAP K10: turned raider `finalize_spawn`, `entity_join_level`, and `living_death` hooks reuse
+/// the raid deferred queue and never touch `STATE`, even while `with_state` is held.
+#[test]
+fn turned_raider_hooks_never_reenter_state() {
+    use crate::core::raids::Note;
+    use crate::core::turned;
+    let _q = queues();
+    let _ = state::take_deferred();
+    with_state(|_| {
+        assert!(matches!(super::raiders::finalize(turned::ENTITY, mod_api::SpawnReason::Event, [1.0, 64.0, 1.0]), mod_api::Flow::Cancel));
+        assert!(matches!(super::raiders::conversion(turned::ENTITY), mod_api::Flow::Cancel));
+        let mut xp = 0;
+        super::raiders::experience(turned::ENTITY, &mut xp);
+        assert_eq!(xp, crate::core::raiders::XP);
+        super::raid_world::joined(777, turned::ENTITY);
+        super::raid_damage::died(0xCAFE_0010, turned::ENTITY, Some([2.0, 64.0, 2.0]), None);
+    });
+    let notes: Vec<Note> = state::take_deferred()
+        .into_iter()
+        .filter_map(|d| match d {
+            state::Deferred::Raid(n) => Some(n),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        notes,
+        vec![
+            Note::Joined { entity: 777 },
+            Note::Died { uuid: 0xCAFE_0010, kind: turned::ENTITY, at: Some([2.0, 64.0, 2.0]), by: None },
+        ]
+    );
+}
+
+/// FOOD1 / FOOD2: player food rebalance and crop growth/drop snapshots never re-enter `STATE`.
+#[test]
+fn food_and_crop_hooks_never_reenter_state() {
+    let mut rules = crate::core::rules::Rules::default();
+    rules.food_rebalance = true;
+    rules.food_rebalance_affects_player = false;
+    rules.crop_growth_percent = 150;
+    rules.crop_yield_percent = 75;
+    super::crops::publish(&rules);
+    with_state(|_| {
+        let _ = super::food::snapshot_for_test();
+        let snap = super::crops::snapshot_for_test();
+        assert_eq!(snap, (true, 150, 75));
+    });
+    super::crops::reset();
+    super::food::reset();
 }

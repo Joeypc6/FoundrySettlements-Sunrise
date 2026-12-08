@@ -140,6 +140,20 @@ impl Hooks for Mod {
     /// Prosthetics, bionics and relic parts say what they do (client, touches no state).
     fn item_tooltip(&self, host: &dyn ClientHost, event: &mut ItemTooltipEvent<'_>) {
         engine::part_item::bionic_tooltip(host, event);
+        engine::food::tooltip(host, event);
+    }
+
+    fn living_entity_use_item_start(&self, host: HostSide<'_>, event: &mut LivingEntityUseItemStartEvent<'_>) -> Flow {
+        engine::food::use_item_start(host, event);
+        Flow::Continue
+    }
+
+    fn living_entity_use_item_finish(&self, host: HostSide<'_>, event: &mut LivingEntityUseItemFinishEvent<'_>) {
+        engine::food::use_item_finish(host, event);
+    }
+
+    fn crop_grow_pre(&self, level: &mut dyn LevelRandomHost, event: &mut CropGrowPreEvent<'_>) {
+        engine::crops::crop_grow_pre(level, event);
     }
 
     fn register_commands(&self, _host: &mut dyn ServerHost, event: &mut RegisterCommandsEvent<'_>) {
@@ -162,9 +176,11 @@ impl Hooks for Mod {
     fn entity_join_level(&self, host: &mut dyn ServerHost, event: &mut EntityJoinLevelEvent<'_>) -> Flow {
         if event.kind == engine::COLONIST {
             engine::colonist_joined(host, event.subject);
+            engine::prison_camp_world::joined(&*host, event.subject, event.kind);
         } else {
             engine::raiders::joined(host, event.subject, event.kind);
             engine::raid_world::joined(event.subject.id(), event.kind);
+            engine::prison_camp_world::joined(&*host, event.subject, event.kind);
             engine::animals::joined(host, event.subject, event.kind);
             engine::infest::joined(host, event.subject, event.kind);
             engine::mobs::joined(host, event.subject, event.kind);
@@ -208,6 +224,9 @@ impl Hooks for Mod {
         engine::raiders::killed(&*host, event);
         // FILTH-FL2: runs under the state on a hunter's kill, so it only queues.
         engine::filth::death(host, event);
+        // KIDNAP K7a: outpost guard and captive deaths (deferred; never locks state).
+        engine::prison_camp_world::living_death(host, event);
+        engine::rumour_world::living_death(host, event);
         // VILLAGES-V2: infected zombies and cured guests run before ordinary colonist/guest death.
         if engine::village_infect::living_death(host, event) {
             return Flow::Continue;
@@ -228,7 +247,7 @@ impl Hooks for Mod {
 
     /// RAIDS R4: raider drops, damage rules and no conversion.
     fn living_drops(&self, host: &mut dyn ServerHost, event: &mut LivingDropsEvent<'_>) -> Flow {
-        if crate::core::raids::raider(event.kind).is_some() {
+        if crate::core::raids::raider(event.kind).is_some() || event.kind == crate::core::turned::ENTITY {
             if engine::raiders::probe_drops(host, event) {
                 return Flow::Continue;
             }
@@ -275,7 +294,7 @@ impl Hooks for Mod {
         if engine::villages::siege_blocked() { Flow::Cancel } else { Flow::Continue }
     }
     fn living_incoming_damage(&self, level: &mut dyn HitHost, event: &mut LivingIncomingDamageEvent<'_>) -> Flow {
-        if crate::core::raids::raider(event.kind).is_some() {
+        if crate::core::raids::raider(event.kind).is_some() || event.kind == crate::core::turned::ENTITY {
             return engine::raid_damage::incoming(level, event);
         }
         if matches!(engine::animals::incoming_damage(level, event), Flow::Cancel) {
@@ -464,6 +483,9 @@ impl Hooks for Mod {
 
     /// Research: FARMING and MORE_ORES add drops to the camp's crew and allowed players on colony land.
     fn block_drops(&self, level: &dyn LevelHost, event: &mut BlockDropsEvent<'_>) -> Flow {
+        if matches!(engine::crops::block_drops(level, event), Flow::Cancel) {
+            return Flow::Cancel;
+        }
         if matches!(engine::townhall::block_drops(level, event), Flow::Cancel) {
             return Flow::Cancel;
         }
@@ -503,10 +525,12 @@ impl Hooks for Mod {
         if let Some(result) = engine::mobs::entity_interact(&mut host, event) {
             return Some(result);
         }
-        // VILLAGES-V2: right-click on a stray colonist (V3).
+        // KIDNAP K7a + K7b + VILLAGES-V2: right-click on an outpost captive, rumour carrier, or stray colonist.
         if event.kind == engine::COLONIST {
             return match host {
-                HostSide::Server(host) => engine::village_convert::interact(host, event),
+                HostSide::Server(host) => engine::prison_camp_world::interact(host, event)
+                    .or_else(|| engine::rumour_world::interact(host, event))
+                    .or_else(|| engine::village_convert::interact(host, event)),
                 HostSide::Client(_) => None,
             };
         }
@@ -565,6 +589,10 @@ impl Hooks for Mod {
             HostSide::Server(host) => {
                 let flow = engine::townhall::right_click(host, event);
                 if matches!(flow, Flow::Continue) {
+                    let serum = engine::graves::use_serum_on_corpse(host, event);
+                    if !matches!(serum, Flow::Continue) {
+                        return serum;
+                    }
                     // FIRE-F2
                     engine::fire::right_click(host, event);
                     engine::graves::read_epitaph(host, event.click.player, event.click.pos);
@@ -600,11 +628,14 @@ impl Hooks for Mod {
         engine::village_convert::reset();
         engine::village_infect::reset();
         engine::village_extras::reset();
+        engine::food::reset();
+        engine::crops::reset();
     }
 
-    fn player_logged_in(&self, _host: &mut dyn ServerHost, event: &mut PlayerLoggedInEvent<'_>) {
+    fn player_logged_in(&self, host: &mut dyn ServerHost, event: &mut PlayerLoggedInEvent<'_>) {
         engine::map::forget(event.player);
         engine::markers::forget(event.player);
+        engine::food::sync_player(host, event.player);
     }
 
     fn player_logged_out(&self, _host: &mut dyn ServerHost, event: &mut PlayerLoggedOutEvent<'_>) {

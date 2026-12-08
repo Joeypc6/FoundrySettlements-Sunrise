@@ -174,6 +174,10 @@ pub struct Overview {
     pub threats: u16,
     /// The last few things that happened, newest first (at most 5 are shown).
     pub events: Vec<Txt>,
+    /// W1-abandoned: 0 = active, 1 = abandoned (officers remain), 2 = fully abandoned.
+    pub abandoned: u8,
+    /// W1-abandoned: whole hours with no manager in range (0 when active).
+    pub away_hours: u32,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -248,6 +252,9 @@ pub enum Body {
     // FACTIONS-EVO U1 (begin)
     Factions(super::factions::FactionsView),
     // FACTIONS-EVO U1 (end)
+    // KIDNAP K7b (begin)
+    Letter(PaperView),
+    // KIDNAP K7b (end)
 }
 
 /// Which window a view is.
@@ -289,7 +296,7 @@ impl View {
             Body::Hut(_) => Kind::Hut,
             Body::Colonist(_) => Kind::Body,
             Body::Research(_) => Kind::Research,
-            Body::Stock(_) | Body::Zones(_) | Body::Trade(_) | Body::Operations(_) | Body::Bench(_) => Kind::Sheet,
+            Body::Stock(_) | Body::Zones(_) | Body::Trade(_) | Body::Operations(_) | Body::Bench(_) | Body::Letter(_) => Kind::Sheet,
             // FACTIONS-EVO U1 (begin)
             Body::Factions(_) => Kind::Factions,
             // FACTIONS-EVO U1 (end)
@@ -315,7 +322,7 @@ impl View {
             Body::Permissions(p) => p.actions.len(),
             Body::Prison(r) => r.len(),
             Body::Arrest(r) => r.len(),
-            Body::Hut(p) | Body::Colonist(p) | Body::Stock(p) | Body::Zones(p) | Body::Trade(p) | Body::Operations(p) | Body::Bench(p) => p.rows.len(),
+            Body::Hut(p) | Body::Colonist(p) | Body::Stock(p) | Body::Zones(p) | Body::Trade(p) | Body::Operations(p) | Body::Bench(p) | Body::Letter(p) => p.rows.len(),
             Body::Orders(o) => o.rows.len(),
             Body::Requests(q) => q.rows.len(),
             Body::Rooms(r) => r.rows.len(),
@@ -360,6 +367,8 @@ impl View {
                 w.u16(o.guards);
                 w.u16(o.threats);
                 write_args(&mut w, &o.events);
+                w.u8(o.abandoned);
+                w.u32(o.away_hours);
             }
             Body::Citizens(rows) => {
                 w.u8(1);
@@ -470,6 +479,12 @@ impl View {
                 f.write(&mut w);
             }
             // FACTIONS-EVO U1 (end)
+            // KIDNAP K7b (begin)
+            Body::Letter(p) => {
+                w.u8(17);
+                p.write(&mut w);
+            }
+            // KIDNAP K7b (end)
         }
         w.buf
     }
@@ -509,6 +524,8 @@ impl View {
                 guards: r.u16()?,
                 threats: r.u16()?,
                 events: read_args(&mut r, 0)?,
+                abandoned: r.u8()?,
+                away_hours: r.u32()?,
             }),
             1 => {
                 let n = r.count(8)?;
@@ -576,6 +593,9 @@ impl View {
             // FACTIONS-EVO U1 (begin)
             16 => Body::Factions(super::factions::FactionsView::read(&mut r)?),
             // FACTIONS-EVO U1 (end)
+            // KIDNAP K7b (begin)
+            17 => Body::Letter(PaperView::read(&mut r)?),
+            // KIDNAP K7b (end)
             _ => return None,
         };
         r.done().then_some(View { title, scroll, manage, edit_perms, body })

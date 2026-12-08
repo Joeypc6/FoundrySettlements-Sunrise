@@ -2056,6 +2056,11 @@ impl World for SunriseWorld<'_, '_> {
         super::raid_world::spawn(&mut **self.host.get_mut(), level, raider)
     }
 
+    fn turned_spawn(&mut self, raider: &crate::core::turned::TurnedSpawn) -> Option<u128> {
+        let level = self.level;
+        super::turned::spawn(&mut **self.host.get_mut(), level, raider)
+    }
+
     fn raider_pos(&self, uuid: u128) -> Option<Vec3> {
         let host = self.host.borrow();
         super::raid_world::pos(&**host, self.level, uuid)
@@ -2204,6 +2209,64 @@ impl World for SunriseWorld<'_, '_> {
     fn world_seed(&self) -> u64 {
         let host = self.host.borrow();
         self.level.seed(&**host).unwrap_or(0) as u64
+    }
+
+    fn player_within(&self, pos: Pos, radius: f64) -> bool {
+        let host = self.host.borrow();
+        let host: &dyn ServerHost = &**host;
+        let r2 = radius * radius;
+        let cx = f64::from(pos[0]) + 0.5;
+        let cz = f64::from(pos[2]) + 0.5;
+        host.players().server_players().into_iter().any(|p| {
+            if p.level(host) != Some(self.level) || p.game_mode(host) == Some(GameMode::Spectator) {
+                return false;
+            }
+            p.entity().position(host).is_some_and(|at| {
+                let dx = at[0] - cx;
+                let dz = at[2] - cz;
+                dx * dx + dz * dz <= r2
+            })
+        })
+    }
+
+    fn player_pos(&self, player: u128) -> Option<Vec3> {
+        let host = self.host.borrow();
+        let host: &dyn ServerHost = &**host;
+        let p = host.player(player)?;
+        if p.level(host) != Some(self.level) || p.game_mode(host) == Some(GameMode::Spectator) {
+            return None;
+        }
+        p.entity().position(host)
+    }
+
+    fn has_block_entity(&self, pos: Pos) -> bool {
+        let host = self.host.borrow();
+        host.block_entity(self.level, pos).is_some()
+    }
+
+    fn outpost_spawn_guard(&mut self, camp_center: Pos, record_id: u32, spawn: &crate::core::raids::Spawn) -> Option<u128> {
+        let level = self.level;
+        super::prison_camp_world::spawn_guard(&mut **self.host.get_mut(), level, camp_center, record_id, spawn)
+    }
+
+    fn outpost_spawn_captive(&mut self, camp_center: Pos, record_id: u32, name: &str, at: Vec3, downed: bool) -> Option<u128> {
+        let level = self.level;
+        super::prison_camp_world::spawn_captive(&mut **self.host.get_mut(), level, camp_center, record_id, name, at, downed)
+    }
+
+    fn outpost_set_captive_free(&mut self, uuid: u128, free: bool) {
+        let level = self.level;
+        super::prison_camp_world::set_captive_free(&mut **self.host.get_mut(), level, uuid, free);
+    }
+
+    fn spawn_betrayed_sleeper(&mut self, camp_center: Pos, record_id: u32, name: &str, spawn: &crate::core::raids::Spawn) -> Option<u128> {
+        let level = self.level;
+        super::rumour_world::spawn_betrayed(&mut **self.host.get_mut(), level, camp_center, record_id, name, spawn)
+    }
+
+    fn outpost_clear_tags(&mut self, uuid: u128) {
+        let level = self.level;
+        super::prison_camp_world::clear_tags(&mut **self.host.get_mut(), level, uuid);
     }
     // KIDNAP (end)
 

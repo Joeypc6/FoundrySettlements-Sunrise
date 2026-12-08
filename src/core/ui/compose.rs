@@ -99,7 +99,7 @@ pub fn list_geom(view: &View) -> Option<ListGeom> {
         Body::Permissions(p) => Some(ListGeom { rect: [book_x + RIGHT_PAGE, CONTENT_Y - 2.0, 129.0, 168.0], row_h: 14.0, rows: p.actions.len() }),
         Body::Prison(rows) => Some(ListGeom { rect: [book_x + LEFT_PAGE, CONTENT_Y - 4.0, 306.0, 140.0], row_h: 46.0, rows: rows.len() }),
         Body::Arrest(rows) => Some(ListGeom { rect: [book_x + LEFT_PAGE, CONTENT_Y - 4.0, 306.0, 154.0], row_h: 22.0, rows: rows.len() }),
-        Body::Hut(p) | Body::Colonist(p) | Body::Stock(p) | Body::Zones(p) | Body::Trade(p) | Body::Operations(p) | Body::Bench(p) => Some(paper::geom(p)),
+        Body::Hut(p) | Body::Colonist(p) | Body::Stock(p) | Body::Zones(p) | Body::Trade(p) | Body::Operations(p) | Body::Bench(p) | Body::Letter(p) => Some(paper::geom(p)),
         Body::Orders(_) | Body::Requests(_) | Body::Rooms(_) | Body::Research(_) => draw_c::geom(view, book_x),
         // FACTIONS-EVO U1 (begin)
         Body::Factions(f) => Some(ListGeom { rect: [book_x + RIGHT_PAGE, 114.0, 140.0, 90.0], row_h: 11.0, rows: f.pane_rows() }),
@@ -116,7 +116,7 @@ fn book(kind: Kind) -> Rect {
 
 pub fn compose(view: &View, scroll: usize, env: &Env) -> Frame {
     // The hut window, the body sheet and the colony sheets are paper windows (`compose/paper.rs`).
-    if let Body::Hut(p) | Body::Colonist(p) | Body::Stock(p) | Body::Zones(p) | Body::Trade(p) | Body::Operations(p) | Body::Bench(p) = &view.body {
+    if let Body::Hut(p) | Body::Colonist(p) | Body::Stock(p) | Body::Zones(p) | Body::Trade(p) | Body::Operations(p) | Body::Bench(p) | Body::Letter(p) = &view.body {
         return paper::compose(view, p, scroll, env);
     }
     let kind = view.kind();
@@ -140,7 +140,7 @@ pub fn compose(view: &View, scroll: usize, env: &Env) -> Frame {
         }
         Body::Prison(rows) => c.prison(view, rows, geom.unwrap_or_else(empty_geom), scroll),
         Body::Arrest(rows) => c.arrest(view, rows, geom.unwrap_or_else(empty_geom), scroll),
-        Body::Hut(_) | Body::Colonist(_) | Body::Stock(_) | Body::Zones(_) | Body::Trade(_) | Body::Operations(_) | Body::Bench(_) => None,
+        Body::Hut(_) | Body::Colonist(_) | Body::Stock(_) | Body::Zones(_) | Body::Trade(_) | Body::Operations(_) | Body::Bench(_) | Body::Letter(_) => None,
         Body::Orders(o) => {
             c.tabs(3);
             c.orders(view, o, geom.unwrap_or_else(empty_geom), scroll)
@@ -435,6 +435,26 @@ impl C<'_> {
             let spoiled = Txt::Key { key: "screen.foundry_settlements.spoiled".into(), args: vec![Txt::lit(o.spoiled.to_string())] };
             let s = self.txt(&spoiled);
             self.fit(&s, lx, y + 26.0, PAGE_W, BAD);
+        }
+        // W1-abandoned: status banner and away hours when > 0.
+        let mut ay = y + 38.0;
+        if o.abandoned > 0 {
+            let key = if o.abandoned >= 2 {
+                "ui.foundry_settlements.overview_fully_abandoned"
+            } else {
+                "ui.foundry_settlements.overview_abandoned"
+            };
+            let s = self.key(key);
+            self.fit(&s, lx, ay, PAGE_W, BAD);
+            ay += 12.0;
+        }
+        if o.away_hours > 0 {
+            let away = Txt::Key {
+                key: "ui.foundry_settlements.overview_away_hours".into(),
+                args: vec![Txt::lit(o.away_hours.to_string())],
+            };
+            let s = self.txt(&away);
+            self.fit(&s, lx, ay, PAGE_W, MUTED);
         }
         // Defence: the guards on the roster and the hostiles near.
         let dy = 190.0;

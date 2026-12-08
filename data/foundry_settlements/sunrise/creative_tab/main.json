@@ -142,6 +142,10 @@
     "foundry_settlements:volatile_oil",
     "foundry_settlements:sterile_tile",
     "foundry_settlements:hive",
-    "foundry_settlements:hive_jelly"
+    "foundry_settlements:hive_jelly",
+    "foundry_settlements:herbal_medicine",
+    "foundry_settlements:medicine",
+    "foundry_settlements:advanced_medicine",
+    "foundry_settlements:revival_serum"
   ]
 }

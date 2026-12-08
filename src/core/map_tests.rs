@@ -13,7 +13,7 @@ const STRANGER: u128 = 3;
 const HOSTILE: u128 = 4;
 
 fn claim(owner: u128, center: [i32; 3], radius: i32) -> Claim {
-    Claim { owner, perms: Permissions::defaults(), name: format!("Camp {}", center[0]), hall: None, center, radius, farming: 0, ores: 0 }
+    Claim { owner, perms: Permissions::defaults(), name: format!("Camp {}", center[0]), hall: None, center, radius, farming: 0, ores: 0, fully_abandoned: false }
 }
 
 fn colony(claim: Claim) -> Colony {

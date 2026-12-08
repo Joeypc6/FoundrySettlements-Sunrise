@@ -20,6 +20,8 @@ pub enum What {
     Fire,
     Infestation,
     Boss,
+    /// KIDNAP K7b: a rumour letter revealed a captive's outpost (`name`: the captive).
+    Rumour,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

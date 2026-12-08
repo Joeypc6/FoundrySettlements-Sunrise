@@ -31,7 +31,7 @@ fn raid(camp: &mut Camp, m: &mut Mock, at: &[Vec3]) -> Vec<u64> {
         .map(|(k, &p)| {
             let uuid = 500 + k as u128;
             m.raid.raiders.insert(uuid, ("foundry_settlements:barbarian", p));
-            Member { uuid, kind: "foundry_settlements:barbarian".into(), elite: false }
+            Member { uuid, kind: "foundry_settlements:barbarian".into(), elite: false, turned_record: None }
         })
         .collect();
     let initial = members.len() as u32;

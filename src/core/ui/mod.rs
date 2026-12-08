@@ -19,6 +19,7 @@ pub mod hut;
 pub mod ids;
 pub mod lane_c;
 pub mod layout;
+pub mod letter;
 pub mod list;
 pub mod operations;
 pub mod orders;

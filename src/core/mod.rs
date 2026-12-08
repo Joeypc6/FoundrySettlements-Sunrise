@@ -5,6 +5,9 @@
 //! Sunrise adapter (`crate::engine`) implements and the unit tests mock. The engine API is expected to
 //! change (a planned Sunrise API change), so nothing in this module may name a `mod_api` type.
 
+pub mod abandon;
+#[cfg(test)]
+mod abandon_tests;
 pub mod animals;
 pub mod mobs;
 pub mod apparel;
@@ -41,6 +44,7 @@ pub mod chronicle;
 pub mod construction;
 pub mod corpses;
 pub mod crawl;
+pub mod crops;
 pub mod death_thoughts;
 pub mod decor;
 pub mod deteriorate;
@@ -51,6 +55,7 @@ pub mod evolution;
 pub mod expansion;
 pub mod exposure;
 pub mod factions;
+pub mod food;
 pub mod goodwill;
 pub mod world_file;
 pub mod fabrication;
@@ -82,6 +87,7 @@ pub mod jade_view;
 pub mod jail;
 pub mod jobs;
 pub mod line;
+pub mod medical_policy;
 pub mod mind;
 pub mod modules;
 pub mod operations;
@@ -111,6 +117,7 @@ pub mod raid_ships;
 pub mod raiders;
 pub mod raids;
 pub mod recreation;
+pub mod revival;
 pub mod room_info;
 pub mod room_mood;
 pub mod rooms;
@@ -1319,6 +1326,11 @@ pub trait World {
         let _ = raider;
         Vec::new()
     }
+    /// KIDNAP K10: spawns one turned captive as a `foundry_settlements:turned_raider`.
+    fn turned_spawn(&mut self, raider: &turned::TurnedSpawn) -> Option<u128> {
+        let _ = raider;
+        None
+    }
     /// R2: where the raider is; None when it isn't loaded.
     fn raider_pos(&self, uuid: u128) -> Option<Vec3> {
         let _ = uuid;
@@ -1436,6 +1448,44 @@ pub trait World {
     }
     fn world_seed(&self) -> u64 {
         0
+    }
+    /// K7a: whether any non-spectator overworld player is within `radius` blocks of `pos`.
+    fn player_within(&self, pos: Pos, radius: f64) -> bool {
+        let _ = (pos, radius);
+        false
+    }
+    /// K7a: position of an online non-spectator overworld player; `None` if offline, elsewhere, or spectating.
+    fn player_pos(&self, player: u128) -> Option<Vec3> {
+        let _ = player;
+        None
+    }
+    /// K7a: whether `pos` holds a block entity (never overwritten when building an outpost).
+    fn has_block_entity(&self, pos: Pos) -> bool {
+        let _ = pos;
+        false
+    }
+    /// K7a: spawns a tagged outpost guard with `raid_mods` gear; its entity UUID.
+    fn outpost_spawn_guard(&mut self, camp_center: Pos, record_id: u32, spawn: &raids::Spawn) -> Option<u128> {
+        let _ = (camp_center, record_id, spawn);
+        None
+    }
+    /// K7a: spawns a tagged outpost captive entity in the cage (no AI/trading, locator range 512); its UUID.
+    fn outpost_spawn_captive(&mut self, camp_center: Pos, record_id: u32, name: &str, at: Vec3, downed: bool) -> Option<u128> {
+        let _ = (camp_center, record_id, name, at, downed);
+        None
+    }
+    /// K7a: enables (`free = true`) or disables AI on a captive entity when freed for escort.
+    fn outpost_set_captive_free(&mut self, uuid: u128, free: bool) {
+        let _ = (uuid, free);
+    }
+    /// K7b: spawns a hostile betrayed sleeper raider with their name and tags; its entity UUID.
+    fn spawn_betrayed_sleeper(&mut self, camp_center: Pos, record_id: u32, name: &str, spawn: &raids::Spawn) -> Option<u128> {
+        let _ = (camp_center, record_id, name, spawn);
+        None
+    }
+    /// K7a: removes outpost tags from an escorted captive entity once it rejoins the colony roster.
+    fn outpost_clear_tags(&mut self, uuid: u128) {
+        let _ = uuid;
     }
     // KIDNAP (end)
 
@@ -1579,22 +1629,9 @@ pub fn manhattan(a: Pos, b: Pos) -> u32 {
     (a[0] - b[0]).unsigned_abs() + (a[1] - b[1]).unsigned_abs() + (a[2] - b[2]).unsigned_abs()
 }
 
-/// Hunger restored by foods a cook makes or a stockpile holds (vanilla nutrition values).
+/// Hunger restored by foods a cook makes or a stockpile holds (legacy integer values; see `core::food` for rebalanced values).
 pub fn nutrition(item: &str) -> Option<u32> {
-    if let Some(n) = infest::jelly::nutrition(item) {
-        return Some(n);
-    }
-    Some(match item {
-        "minecraft:bread" => 5,
-        "minecraft:baked_potato" => 5,
-        "minecraft:cooked_beef" | "minecraft:cooked_porkchop" => 8,
-        "minecraft:cooked_chicken" | "minecraft:cooked_mutton" | "minecraft:cooked_salmon" => 6,
-        "minecraft:cooked_cod" | "minecraft:cooked_rabbit" => 5,
-        "minecraft:carrot" => 3,
-        "minecraft:apple" => 4,
-        "minecraft:beetroot_soup" | "minecraft:mushroom_stew" => 6,
-        _ => return None,
-    })
+    food::colonist_nutrition(item, false).map(|n| n.round().max(1.0) as u32)
 }
 
 /// Raw foods a cook smelts, and what they become (vanilla smoker/furnace recipes).

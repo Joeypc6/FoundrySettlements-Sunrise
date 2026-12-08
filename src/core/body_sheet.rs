@@ -123,7 +123,21 @@ pub fn wounds(body: &Body) -> Vec<(Line, Flow, Line)> {
 pub fn lines(camp: &Camp, c: &Colonist) -> Vec<Line> {
     let mut out = pain_lines(c);
     out.extend(wound_lines(c));
+    out.extend(revival_lines(c));
     out.extend(downed_lines(camp, c));
+    out
+}
+
+/// Revival sickness and decay side effects, with severity percentages.
+pub fn revival_lines(c: &Colonist) -> Vec<Line> {
+    let mut out = Vec::new();
+    if let Some(sick) = c.body.revival_sickness {
+        let pct = format!("{:.0}", sick.severity() * 100.0);
+        out.push(line!("screen.foundry_settlements.revival_sickness_line", "Revival sickness: %s%%", pct));
+    }
+    for eff in &c.body.revival_effects {
+        out.push(eff.kind.sheet_line(eff.severity));
+    }
     out
 }
 
@@ -146,9 +160,10 @@ pub fn downed_lines(camp: &Camp, c: &Colonist) -> Vec<Line> {
     )]
 }
 
-/// RC4: "Untended wounds: N" and the medicine the doctor would use (the policy with full stock).
+/// RC4 + MED: "Untended wounds: N" and the medicine the doctor would use under the colonist's policy.
 pub fn wound_lines(c: &Colonist) -> Vec<Line> {
     use super::body::Medicine;
+    use super::medical_policy::MedicinePolicy;
     let untended = c.body.needing_tend().len();
     if c.body.is_unhurt() {
         return Vec::new();
@@ -158,11 +173,15 @@ pub fn wound_lines(c: &Colonist) -> Vec<Line> {
         out.extend(infection_lines(c));
         return out;
     }
-    let grade = match super::work::choose_medicine(&c.body, &|_| 1).map_or(Medicine::None, |p| p.medicine) {
-        Medicine::None => line!("screen.foundry_settlements.medicine_none", "none"),
-        Medicine::Herbal => line!("screen.foundry_settlements.medicine_herbal", "herbal"),
-        Medicine::Medicine => line!("screen.foundry_settlements.medicine_medicine", "medicine"),
-        Medicine::Advanced => line!("screen.foundry_settlements.medicine_advanced", "advanced"),
+    let grade = if c.medicine_policy == MedicinePolicy::NoCare {
+        MedicinePolicy::NoCare.label()
+    } else {
+        match super::work::choose_medicine_for(&c.body, c.medicine_policy, &|_| 1).map_or(Medicine::None, |p| p.medicine) {
+            Medicine::None => line!("screen.foundry_settlements.medicine_none", "none"),
+            Medicine::Herbal => line!("screen.foundry_settlements.medicine_herbal", "herbal"),
+            Medicine::Medicine => line!("screen.foundry_settlements.medicine_medicine", "medicine"),
+            Medicine::Advanced => line!("screen.foundry_settlements.medicine_advanced", "advanced"),
+        }
     };
     let mut out = vec![
         line!("screen.foundry_settlements.untended_line", "Untended wounds: %s", untended.to_string()),

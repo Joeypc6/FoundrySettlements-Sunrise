@@ -156,7 +156,7 @@ fn every_death_route_mourns_and_prisoners_do_not() {
     assert_eq!(camp.colonists[0].thoughts.list.iter().filter(|t| t.key == "colonist_died").count(), 1);
     // A prisoner's death mourns nobody.
     let mut camp = camp_with(2, &mut m);
-    camp.colonists[0].prisoner = Some(crate::core::prison::Prisoner { id: 1, kind: crate::core::prison::Kind::Raider, resistance: 1.0, order: crate::core::prison::Order::ReduceResistance, mood: 0, food: 1.0, cot: [0, 64, 0], break_in: 1.0, since_talk: 0, faction: None, guilty_until: 0, was_colonist: false, factionless: false });
+    camp.colonists[0].prisoner = Some(crate::core::prison::Prisoner { id: 1, kind: crate::core::prison::Kind::Raider, resistance: 1.0, order: crate::core::prison::Order::ReduceResistance, mood: 0, food: 1.0, cot: [0, 64, 0], break_in: 1.0, since_talk: 0, faction: None, guilty_until: 0, was_colonist: false, factionless: false, was_turned_captive: false });
     let p = camp.colonists[0].id;
     camp.died(p, "x", [0, 64, 0], 5);
     assert!(camp.colonists[0].thoughts.list.is_empty());
@@ -253,6 +253,6 @@ fn banishing_a_colonist_shakes_the_camp() {
     assert!(camp.rt.jail.notes.iter().any(|l| l.to_english().contains("was banished")));
     // Nobody to banish, or a prisoner: refused.
     assert!(!camp.banish(ids[0]));
-    camp.colonists[0].prisoner = Some(crate::core::prison::Prisoner { id: 1, kind: crate::core::prison::Kind::Raider, resistance: 1.0, order: crate::core::prison::Order::ReduceResistance, mood: 0, food: 1.0, cot: [0, 64, 0], break_in: 1.0, since_talk: 0, faction: None, guilty_until: 0, was_colonist: false, factionless: false });
+    camp.colonists[0].prisoner = Some(crate::core::prison::Prisoner { id: 1, kind: crate::core::prison::Kind::Raider, resistance: 1.0, order: crate::core::prison::Order::ReduceResistance, mood: 0, food: 1.0, cot: [0, 64, 0], break_in: 1.0, since_talk: 0, faction: None, guilty_until: 0, was_colonist: false, factionless: false, was_turned_captive: false });
     assert!(!camp.banish(camp.colonists[0].id));
 }
