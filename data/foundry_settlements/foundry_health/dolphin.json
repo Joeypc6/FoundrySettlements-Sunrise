@@ -1,0 +1,7 @@
+{
+  "entity": "minecraft:dolphin",
+  "body": "foundry_settlements:fish",
+  "health_scale": 0.8,
+  "body_size": 1.2,
+  "corpse_hp": "auto"
+}

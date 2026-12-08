@@ -1,0 +1,7 @@
+{
+  "entity": "minecraft:happy_ghast",
+  "body": "foundry_settlements:slime",
+  "health_scale": 1.0,
+  "body_size": 4.0,
+  "corpse_hp": "auto"
+}

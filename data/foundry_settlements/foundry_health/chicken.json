@@ -1,0 +1,7 @@
+{
+  "entity": "minecraft:chicken",
+  "body": "foundry_settlements:bird",
+  "health_scale": 0.35,
+  "body_size": 0.3,
+  "corpse_hp": "auto"
+}
