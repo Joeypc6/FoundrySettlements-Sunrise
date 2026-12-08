@@ -202,6 +202,7 @@ fn apply_reveal(camp: &mut Camp, idx: usize, pos: Pos) -> Pos {
         built: false,
         sleeper: false,
         spied: false,
+        read: false,
     });
     let name = rec.info.name.clone();
     let faction = rec.info.faction;

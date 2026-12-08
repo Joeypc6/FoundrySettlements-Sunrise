@@ -367,7 +367,13 @@ fn apply_click(camp: &mut Camp, player: u128, screen: Screen, click: &Click, rig
             let _ = super::ransom::queue_pay(camp, *record, player);
             Some(screen)
         }
-        Click::ReadLetter { .. } => Some(screen),
+        Click::ReadLetter { record } => {
+            if super::rumour::open_letter(camp, *record) {
+                Some(Screen::Letter(*record))
+            } else {
+                Some(screen)
+            }
+        }
         // KIDNAP K5 (end)
         Click::Order { id, order } => {
             camp.set_prisoner_order(*id, *order);

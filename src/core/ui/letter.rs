@@ -17,7 +17,7 @@ use crate::line;
 /// Builds the rumour letter window for `record_id` if that captive currently has an open outpost.
 pub fn view(camp: &Camp, record_id: u32, viewer: u128, scroll: u16) -> Option<(View, Targets)> {
     let rec = camp.kidnapped.iter().find(|r| r.info.record_id == record_id)?;
-    let rev = rec.reveal.as_ref()?;
+    let rev = rec.reveal.as_ref().filter(|rv| rec.hours < rv.until)?;
     let name = rec.info.name.clone();
     let who = kidnap::faction_title(camp, rec.info.faction);
     let origin = camp.hall.unwrap_or(camp.center);
