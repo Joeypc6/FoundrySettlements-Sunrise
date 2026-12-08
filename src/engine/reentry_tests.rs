@@ -1216,3 +1216,14 @@ fn child_scale_sync_never_reenters_state() {
     });
     assert_eq!(cache.get(&0xC41D_0001), Some(&false));
 }
+
+/// FACTIONS-EVO S4: `colony_build` tracker reset and region-cache build/founded queries never
+/// lock `STATE` while `with_state` is held.
+#[test]
+fn colony_build_helpers_never_reenter_state() {
+    with_state(|_| {
+        super::colony_build::reset();
+        let _ = super::discovery::build_candidates(0, 0.0, None);
+        let _ = super::discovery::founded_sites();
+    });
+}

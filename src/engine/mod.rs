@@ -24,6 +24,8 @@ pub mod regions;
 pub mod discovery;
 // FACTIONS-EVO S3
 pub mod faction_npcs;
+// FACTIONS-EVO S4
+pub mod colony_build;
 // FILTH-FL1
 pub mod filth;
 pub mod fire;
@@ -541,6 +543,8 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
     markers::sync(host, level, time);
     // FACTIONS-EVO S2
     discovery::tick(host, level, time);
+    // FACTIONS-EVO S4
+    colony_build::tick(host, level);
     // FACTIONS-EVO S3
     faction_npcs::tick(host, level, time);
     raider_render::sync(host, level, time);

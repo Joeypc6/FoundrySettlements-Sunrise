@@ -663,6 +663,8 @@ impl Hooks for Mod {
         engine::discovery::reset(&*_host);
         // FACTIONS-EVO S3
         engine::faction_npcs::reset();
+        // FACTIONS-EVO S4
+        engine::colony_build::reset();
         engine::animals::reset();
         engine::infest::reset();
         engine::mobs::reset();
