@@ -145,6 +145,7 @@
     "foundry_settlements:hive_jelly",
     "foundry_settlements:herbal_medicine",
     "foundry_settlements:medicine",
-    "foundry_settlements:advanced_medicine"
+    "foundry_settlements:advanced_medicine",
+    "foundry_settlements:revival_serum"
   ]
 }

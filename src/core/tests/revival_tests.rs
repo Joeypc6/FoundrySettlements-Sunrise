@@ -1,0 +1,239 @@
+//! Unit tests for issue #84: revival serum, corpse snapshots, decay-scaled side effects,
+//! exotic trader stock, late-tech research/config gates, and save compatibility.
+
+use super::*;
+use crate::core::body::{Damage, Kind, Rest, Rng, Side, State};
+use crate::core::body_sheet;
+use crate::core::camp::{Camp, decode, encode};
+use crate::core::corpses;
+use crate::core::people::Trait;
+use crate::core::revival::{
+    self, BACK_FROM_THE_DEAD, REVIVED_LOVED_ONE, RevivalSideEffect, ReviveError, SERUM_ITEM,
+    SideEffectKind, SynthesisRefusal,
+};
+use crate::core::rules::Rules;
+use crate::core::traders;
+
+#[test]
+fn fresh_corpse_revives_with_skills_traits_and_bonds_intact() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(2, &mut m);
+    let ada_id = camp.colonists[0].id;
+    let bram_id = camp.colonists[1].id;
+    camp.colonists[0].name = "Ada".into();
+    camp.colonists[0].xp.0[Work::Smith as usize] = 450;
+    camp.colonists[0].traits = vec![Trait::Tough, Trait::Optimist];
+    camp.colonists[0].bonds.colonists.insert(bram_id.0, 55);
+    camp.colonists[1].bonds.colonists.insert(ada_id.0, 60);
+    // Keep side effects disabled here to deterministically assert clean restoration.
+    camp.rt.rules.revival_side_effects = false;
+
+    let corpse_id = camp.died(ada_id, "stab", [2, 64, 2], 1_000).expect("corpse recorded");
+    assert_eq!(camp.colonists.len(), 1);
+    assert!(!camp.colonists[0].bonds.colonists.contains_key(&ada_id.0));
+
+    // Place the corpse block in the mock world.
+    camp.corpses[0].placed = true;
+    m.blocks.insert(camp.corpses[0].pos, BlockView::Block { id: corpses::BLOCK.into(), mature: false });
+
+    let out = camp.revive_corpse(corpse_id, 0xFACE_0001, 1_500, &mut m).expect("revived");
+    assert_eq!(out.id, ada_id);
+    assert_eq!(out.name, "Ada");
+    assert_eq!(out.side_effect, None);
+    assert!(camp.corpses.is_empty(), "corpse record removed on revival");
+    assert_eq!(m.block(out.pos), BlockView::Air, "corpse marker block cleared");
+
+    let ada = camp.colonists.iter().find(|c| c.id == ada_id).expect("Ada restored");
+    assert_eq!(ada.uuid, 0xFACE_0001);
+    assert_eq!(ada.xp.0[Work::Smith as usize], 450);
+    assert_eq!(ada.traits, vec![Trait::Tough, Trait::Optimist]);
+    assert_eq!(ada.bonds.colonists.get(&bram_id.0), Some(&55));
+    assert!(ada.thoughts.list.iter().any(|t| t.key == BACK_FROM_THE_DEAD.key));
+
+    let bram = camp.colonists.iter().find(|c| c.id == bram_id).expect("Bram present");
+    assert_eq!(bram.bonds.colonists.get(&ada_id.0), Some(&60));
+    assert!(bram.thoughts.list.iter().any(|t| t.key == REVIVED_LOVED_ONE.key));
+
+    assert_eq!(camp.memorials.last().and_then(|m| m.revived), Some(1_500));
+}
+
+#[test]
+fn dessicated_corpse_refuses_serum_and_consumes_nothing() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    let ada_id = camp.colonists[0].id;
+    let corpse_id = camp.died(ada_id, "fall", [1, 64, 1], 100).expect("corpse recorded");
+    camp.corpses[0].placed = true;
+    let pos = camp.corpses[0].pos;
+    m.blocks.insert(pos, BlockView::Block { id: corpses::BLOCK.into(), mature: false });
+
+    // Advance rot past 2.0 (dessicated): snapshot is stripped and revival is refused.
+    camp.corpses[0].advance(1.0, 24_000 * 6);
+    assert!(camp.corpses[0].rot >= 2.0);
+    assert!(camp.corpses[0].snapshot.is_none(), "snapshot stripped when dessicated");
+
+    let err = camp.revive_corpse(corpse_id, 0xBEEF, 200_000, &mut m).unwrap_err();
+    assert_eq!(err, ReviveError::Dessicated);
+    assert_eq!(camp.corpses.len(), 1, "corpse stays on refusal");
+    assert_eq!(m.block(pos).id(), Some(corpses::BLOCK));
+    assert!(camp.colonists.is_empty());
+}
+
+#[test]
+fn revival_heals_lethal_wound_and_applies_revival_sickness() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    camp.rt.rules.revival_side_effects = false;
+    let ada_id = camp.colonists[0].id;
+
+    // Destroy heart (vital) and left arm (non-vital limb) before death.
+    let heart = camp.colonists[0].body.find(Kind::Heart, Side::Center).unwrap();
+    let arm = camp.colonists[0].body.find(Kind::Arm, Side::Left).unwrap();
+    camp.colonists[0].body.parts[arm].state = State::Missing;
+    let blow = camp.colonists[0].body.hurt(heart, 100.0, Damage::Stab);
+    assert!(blow.death.is_some());
+    assert!(camp.colonists[0].body.is_dead());
+
+    let corpse_id = camp.died(ada_id, "heart", [0, 64, 0], 500).expect("corpse");
+    let out = camp.revive_corpse(corpse_id, 0x1234, 600, &mut m).expect("revived");
+    assert_eq!(out.id, ada_id);
+
+    let ada = &mut camp.colonists[0];
+    assert!(!ada.body.is_dead(), "lethal wound healed");
+    assert_eq!(ada.body.parts[heart].state, State::Natural, "vital heart regenerated");
+    assert_eq!(ada.body.parts[arm].state, State::Missing, "missing non-vital arm stays missing");
+    assert!((ada.body.blood - revival::RECOVERY_BLOOD).abs() < 1e-4);
+    assert!(ada.body.revival_sickness.is_some(), "revival sickness applied");
+
+    // Initially downed/weak from revival sickness, recovers after ~2.5 game days.
+    let initial_caps = ada.body.capacities();
+    assert!(initial_caps.consciousness < crate::core::body::DOWNED_BELOW);
+    let mut rng = Rng::new(7);
+    ada.body.tick(&mut rng, revival::SICKNESS_HOURS + 1.0, Rest::Bed);
+    assert!(ada.body.revival_sickness.is_none(), "sickness clears after 2.5 days");
+    assert!(ada.body.capacities().consciousness > 0.9);
+}
+
+#[test]
+fn decay_raises_side_effect_probability_monotonically() {
+    let samples = [0.0_f32, 0.05, 0.14, 0.15, 0.4, 0.8, 0.99, 1.0, 1.3, 1.6, 1.99];
+    for pair in samples.windows(2) {
+        let a = revival::side_effect_chance(pair[0]);
+        let b = revival::side_effect_chance(pair[1]);
+        assert!(b > a, "expected chance({})={} > chance({})={}", pair[1], b, pair[0], a);
+    }
+    assert!(revival::side_effect_chance(0.0) <= 0.03);
+    assert!(revival::side_effect_chance(1.0) >= 0.24 && revival::side_effect_chance(1.0) <= 0.26);
+    assert!(revival::side_effect_chance(1.99) >= 0.79);
+
+    // Monte Carlo sanity: rotting corpses roll far more side effects than very fresh ones.
+    let mut rng_fresh = Rng::new(42);
+    let mut rng_rotting = Rng::new(42);
+    let fresh_hits = (0..1000).filter(|_| revival::roll_side_effect(0.05, &mut rng_fresh).is_some()).count();
+    let rotting_hits = (0..1000).filter(|_| revival::roll_side_effect(1.8, &mut rng_rotting).is_some()).count();
+    assert!(fresh_hits < 60, "fresh hits too high: {fresh_hits}");
+    assert!(rotting_hits > 600, "rotting hits too low: {rotting_hits}");
+}
+
+#[test]
+fn exotic_trader_stocks_revival_serum_rarely_at_high_price() {
+    let mut exotic_with_serum = 0usize;
+    let total = 240u64;
+    for seed in 1..=total {
+        let offers = traders::make_offers(traders::Kind::Exotic, seed);
+        let serums: Vec<_> = offers.iter().filter(|o| o.item == SERUM_ITEM).collect();
+        assert!(serums.len() <= 1, "at most 1 revival serum per exotic caravan");
+        if let Some(o) = serums.first() {
+            assert_eq!(o.lot, 1);
+            assert_eq!(o.left, 1);
+            exotic_with_serum += 1;
+        }
+        // Non-exotic caravans never stock revival serum.
+        for kind in [traders::Kind::Bulk, traders::Kind::Combat, traders::Kind::Slaver] {
+            let other = traders::make_offers(kind, seed);
+            assert!(!other.iter().any(|o| o.item == SERUM_ITEM));
+        }
+    }
+    assert!(exotic_with_serum > 0, "exotic trader should occasionally stock revival serum");
+    assert!(exotic_with_serum < 60, "revival serum should be very rare (got {exotic_with_serum}/{total})");
+
+    let price = traders::buy_price(SERUM_ITEM, 1, 1).expect("serum has a buy price");
+    let relic_price = traders::buy_price(traders::RELIC_PARTS[0], 1, 1).expect("relic has a buy price");
+    assert!(price >= 130 && price <= 150, "expected 130-150 emeralds, got {price}");
+    assert!(price > relic_price, "revival serum ({price}) must cost more than a relic part ({relic_price})");
+}
+
+#[test]
+fn revival_serum_not_craftable_early_and_respects_config_gate() {
+    let mut camp = Camp::new(1, "Ashford", [0, 64, 0]);
+    let mut rules = Rules::default();
+    assert!(!rules.revival_serum_craftable, "disabled by default");
+    assert_eq!(revival::can_synthesize(&camp, &rules), Err(SynthesisRefusal::Disabled));
+
+    // Even when the config toggle is enabled, early colonies without end-of-tree research are refused.
+    rules.revival_serum_craftable = true;
+    assert_eq!(revival::can_synthesize(&camp, &rules), Err(SynthesisRefusal::NeedsResearch(revival::RESEARCH)));
+
+    // Verify research node sits at the end of the tree under foundry/relic at University level 5.
+    let node = crate::core::research_tree::tree().node(revival::RESEARCH).expect("revival_serum research node");
+    assert_eq!(node.parent.as_deref(), Some("foundry/relic"));
+    assert!(node.building_reqs.iter().any(|b| b.buildings.iter().any(|n| n == "university") && b.level == 5));
+
+    // Granting the end-of-tree research unlocks synthesis when the rule is enabled.
+    camp.research.done.insert(revival::RESEARCH.to_owned());
+    assert_eq!(revival::can_synthesize(&camp, &rules), Ok(()));
+}
+
+#[test]
+fn old_save_without_corpse_snapshot_loads_cleanly() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    let ada_id = camp.colonists[0].id;
+    let corpse_id = camp.died(ada_id, "fall", [3, 64, 3], 100).expect("corpse");
+    let raw = encode(&camp);
+
+    // Strip snapshot from corpse JSON and revival fields from body/memorial to simulate an older save.
+    let mut val: serde_json::Value = serde_json::from_str(&raw).unwrap();
+    for c in val["corpses"].as_array_mut().unwrap() {
+        c.as_object_mut().unwrap().remove("snapshot");
+    }
+    for mem in val["memorials"].as_array_mut().unwrap() {
+        mem.as_object_mut().unwrap().remove("revived");
+    }
+    let legacy = serde_json::to_string(&val).unwrap();
+    let mut loaded = decode(&legacy).expect("old save loads cleanly");
+    assert_eq!(loaded.corpses.len(), 1);
+    assert!(loaded.corpses[0].snapshot.is_none());
+
+    let err = loaded.revive_corpse(corpse_id, 0x9999, 200, &mut m).unwrap_err();
+    assert_eq!(err, ReviveError::NoSnapshot);
+    assert_eq!(err.line().to_english(), "These remains cannot be revived.");
+}
+
+#[test]
+fn side_effects_affect_capacities_psychosis_progresses_and_sheet_displays_them() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    let base_caps = camp.colonists[0].body.capacities();
+
+    camp.colonists[0].body.revival_sickness = Some(revival::RevivalSickness::new());
+    camp.colonists[0].body.revival_effects.push(RevivalSideEffect { kind: SideEffectKind::Blindness, severity: 0.8 });
+    camp.colonists[0].body.revival_effects.push(RevivalSideEffect { kind: SideEffectKind::CognitiveImpairment, severity: 0.6 });
+    camp.colonists[0].body.revival_effects.push(RevivalSideEffect { kind: SideEffectKind::RevivalPsychosis, severity: 0.2 });
+
+    let impaired = camp.colonists[0].body.capacities();
+    assert!(impaired.sight < base_caps.sight * 0.5, "blindness degrades sight");
+    assert!(impaired.consciousness < base_caps.consciousness, "cognitive impairment + sickness reduce consciousness");
+    assert!(camp.colonists[0].body.learning_mult() < 1.0, "cognitive impairment lowers learning rate");
+
+    let lines: Vec<String> = body_sheet::lines(&camp, &camp.colonists[0]).iter().map(|l| l.to_english()).collect();
+    assert!(lines.iter().any(|l| l.contains("Revival sickness")), "body sheet shows sickness: {lines:?}");
+    assert!(lines.iter().any(|l| l.contains("Revival blindness")), "body sheet shows blindness: {lines:?}");
+    assert!(lines.iter().any(|l| l.contains("Cognitive impairment")), "body sheet shows cognitive impairment: {lines:?}");
+    assert!(lines.iter().any(|l| l.contains("Revival psychosis")), "body sheet shows psychosis: {lines:?}");
+
+    // Untreated revival psychosis progresses over several days and eventually kills.
+    let mut rng = Rng::new(99);
+    camp.colonists[0].body.tick(&mut rng, revival::PSYCHOSIS_DAYS_TO_FATAL * 24.0, Rest::Active);
+    assert!(camp.colonists[0].body.is_dead(), "untreated revival psychosis reaches fatal severity");
+}

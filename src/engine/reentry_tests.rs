@@ -1037,6 +1037,15 @@ fn combat_blood_damage_hook_never_reenters_state() {
     super::filth::reset();
 }
 
+/// Revival serum (#84): right-clicking a corpse block with revival serum uses `try_with_state` and fails closed when held.
+#[test]
+fn revival_serum_right_click_hook_never_reenters_state() {
+    let _q = queues();
+    with_state(|_| {
+        assert!(super::graves::try_plan_revive(0x1111, [0, 64, 0]).is_none());
+    });
+}
+
 /// KIDNAP K7b: betrayed sleeper death hook defers without re-entering `STATE`.
 #[test]
 fn rumour_betrayal_death_hook_defers_without_reentering_state() {

@@ -115,6 +115,7 @@ pub mod raid_ships;
 pub mod raiders;
 pub mod raids;
 pub mod recreation;
+pub mod revival;
 pub mod room_info;
 pub mod room_mood;
 pub mod rooms;
