@@ -1259,6 +1259,14 @@ fn animal_train_and_bond_hooks_take_no_state() {
     });
 }
 
+/// ANIMALS H6: trained behaviour hooks touch no state lock while `with_state` is held.
+#[test]
+fn animal_trained_hooks_take_no_state() {
+    with_state(|_| {
+        super::animals::trained::probe(0x5601);
+    });
+}
+
 /// PWR1: chunk_load, chunk_unload, and multimeter right-click never re-enter `STATE`.
 #[test]
 fn power_hooks_never_reenter_state() {
