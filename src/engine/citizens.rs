@@ -62,6 +62,8 @@ pub struct Look {
     pub garments: Vec<WornGarment>,
     /// BN2: how the body shows (`body_look::encode`: a byte per limb/face slot, then the organ cues). Empty = all natural.
     pub limbs: Vec<u8>,
+    /// KIDNAP K7b: overhead carrier mark (`0` = none, `1` = rumour `"?"`).
+    pub mark: u8,
 }
 
 /// One worn garment, as the server sends it (indexes into `GarmentKind::ALL`, `Material::ALL` and
@@ -866,6 +868,37 @@ fn draw_red_eyes(draw: &mut dyn BlockEntityDrawContext, citizen: &ModelPart, brk
 }
 
 const EYES_SPRITE: &str = "foundry_settlements:entity/citizen/rage_eyes";
+const MARK_SPRITE: &str = "minecraft:block/white_concrete";
+static QUESTION_MARK: Mutex<Option<ModelPart>> = Mutex::new(None);
+
+fn question_mark_model() -> ModelPart {
+    let mut mesh = MeshDefinition::new();
+    let root = mesh.root();
+    let cubes = CubeListBuilder::create()
+        .tex_offs(0, 0)
+        .add_box([-1.0, -13.0, -1.0], [2.0, 2.0, 2.0])
+        .add_box([-1.0, -17.0, -1.0], [2.0, 2.5, 2.0])
+        .add_box([0.5, -19.0, -1.0], [2.5, 2.0, 2.0])
+        .add_box([1.0, -21.5, -1.0], [2.0, 2.5, 2.0])
+        .add_box([-2.5, -23.0, -1.0], [5.5, 2.0, 2.0])
+        .add_box([-2.5, -21.0, -1.0], [2.0, 1.5, 2.0]);
+    mesh.add_or_replace_child(root, "qmark", cubes, PartPose::ZERO);
+    LayerDefinition::create(mesh, 16, 16).bake_root()
+}
+
+fn draw_question_mark(draw: &mut dyn BlockEntityDrawContext, age: f32, mark: u8) {
+    if mark != 1 {
+        return;
+    }
+    let Ok(mut guard) = QUESTION_MARK.lock() else { return };
+    let model = guard.get_or_insert_with(question_mark_model);
+    draw.push();
+    draw.translate([0.0, -(age * 0.12).sin() * 0.05, 0.0]);
+    draw.unlit(true);
+    draw_sprite(draw, model, MARK_SPRITE, 0xFFD83D);
+    draw.unlit(false);
+    draw.pop();
+}
 
 /// Player-sized, as MineColonies draws its citizens.
 const SCALE: f32 = 0.9375;
@@ -936,6 +969,7 @@ impl EntityRenderLayer for CitizenLayer {
         draw_garments(draw, root, &look.garments, tint, &sig);
         draw_armour(draw, root, &look.armour, tint, &sig);
         draw_red_eyes(draw, root, brk);
+        draw_question_mark(draw, entity.age, look.mark);
         if let (Some(stack), Some(h)) = (head.as_ref(), root.get_child("head")) {
             // CustomHeadLayer: on the head along its pose.
             draw.push();
@@ -1148,7 +1182,7 @@ fn tint_mask(tint: u32) -> u32 {
 
 /// Before any look arrived: an unemployed citizen chosen by the entity id.
 fn default_look(id: u32) -> Look {
-    Look { id, job: "none".into(), female: id % 2 == 0, variant: (id % 3) as u8 + 1, suffix: (id / 3 % 4) as u8, hand: String::new(), armour: Vec::new(), working: false, meta: Vec::new(), pose: 0, act: 0, outfit: false, brk: 0, garments: Vec::new(), limbs: Vec::new() }
+    Look { id, job: "none".into(), female: id % 2 == 0, variant: (id % 3) as u8 + 1, suffix: (id / 3 % 4) as u8, hand: String::new(), armour: Vec::new(), working: false, meta: Vec::new(), pose: 0, act: 0, outfit: false, brk: 0, garments: Vec::new(), limbs: Vec::new(), mark: 0 }
 }
 
 /// Client: hides the villager body (and the layers drawn on it) of every colonist.
@@ -1279,6 +1313,7 @@ fn looks(host: &dyn ServerHost, level: LevelRef) -> Looks {
                     brk: visual_of(c).as_u8(),
                     garments: worn_garments(c.apparel.worn()),
                     limbs: limbs_of(&c.body),
+                    mark: 0,
                 });
             }
             // KIDNAP K7a: render held and escorted outpost captives with their saved look and body.
@@ -1304,9 +1339,56 @@ fn looks(host: &dyn ServerHost, level: LevelRef) -> Looks {
                     brk: 0,
                     garments: worn_garments(rec.colonist.apparel.worn()),
                     limbs: limbs_of(&rec.colonist.body),
+                    mark: 0,
                 });
             }
-            // KIDNAP K7b (begin): render rumour messenger guests with the citizen model.
+            // KIDNAP K7b (begin): render rumour carriers (caravan lead trader, traveller, messenger) with the "?" mark.
+            if let Some(c) = camp.trade.caravan.as_ref() {
+                if let Some(e) = level.entity_by_uuid(host, EntityUuid(c.uuid)) {
+                    let (female, variant, suffix) = look_traits(&c.name, c.uuid);
+                    all.push(Look {
+                        id: e.id(),
+                        job: "none".to_owned(),
+                        female,
+                        variant,
+                        suffix,
+                        hand: String::new(),
+                        armour: Vec::new(),
+                        working: false,
+                        meta: Vec::new(),
+                        pose: 0,
+                        act: 0,
+                        outfit: false,
+                        brk: 0,
+                        garments: Vec::new(),
+                        limbs: Vec::new(),
+                        mark: u8::from(crate::core::rumour::is_carrier(camp, c.uuid)),
+                    });
+                }
+            }
+            if let Some(v) = camp.visitor.as_ref() {
+                if let Some(e) = level.entity_by_uuid(host, EntityUuid(v.uuid)) {
+                    let (female, variant, suffix) = look_traits(&v.name, v.uuid);
+                    all.push(Look {
+                        id: e.id(),
+                        job: "none".to_owned(),
+                        female,
+                        variant,
+                        suffix,
+                        hand: String::new(),
+                        armour: Vec::new(),
+                        working: false,
+                        meta: Vec::new(),
+                        pose: 0,
+                        act: 0,
+                        outfit: false,
+                        brk: 0,
+                        garments: Vec::new(),
+                        limbs: Vec::new(),
+                        mark: u8::from(crate::core::rumour::is_carrier(camp, v.uuid)),
+                    });
+                }
+            }
             for g in &camp.trade.guests {
                 if !matches!(g.role, crate::core::events::Role::Messenger) {
                     continue;
@@ -1329,6 +1411,7 @@ fn looks(host: &dyn ServerHost, level: LevelRef) -> Looks {
                     brk: 0,
                     garments: Vec::new(),
                     limbs: Vec::new(),
+                    mark: u8::from(crate::core::rumour::is_carrier(camp, g.uuid)),
                 });
             }
             // KIDNAP K7b (end)
@@ -1759,5 +1842,16 @@ mod tests {
         citizen.get_child_mut("head").expect("head").visible = false;
         pose_eyes(&citizen, &mut eyes);
         assert!(!eyes.get_child("head").expect("eyes head").visible);
+    }
+
+    #[test]
+    fn rumour_question_mark_model_bakes_and_look_carries_mark() {
+        let model = question_mark_model();
+        let part = model.get_child("qmark").expect("qmark part");
+        assert!(part.visible);
+        let mut l = default_look(42);
+        assert_eq!(l.mark, 0);
+        l.mark = 1;
+        assert_eq!(l.mark, 1);
     }
 }

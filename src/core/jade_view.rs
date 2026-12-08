@@ -1,9 +1,121 @@
-//! What Jade shows for an animal (spec 10). J1.
+//! What Jade shows for colony blocks, colonists and animals, as plain data (`engine/jade.rs` sends it).
 
-use super::Line;
 use super::animals::{AnimalData, Flags};
+use super::camp::{Camp, Colonist};
+use super::hall::{self, HutView, Txt};
+use super::{Line, Pos, blueprint, construction, icebox, room_info};
 
 /// The tooltip lines of one tameable animal. Filled by J1.
 pub fn lines(_flags: Flags, _data: &AnimalData, _owner_name: Option<&str>, _now: u64) -> Vec<Line> {
     Vec::new()
 }
+
+/// Which of the toggleable block lines the asking player wants.
+#[derive(Clone, Copy, Debug)]
+pub struct BlockShow {
+    pub building: bool,
+    pub room: bool,
+}
+
+impl BlockShow {
+    pub const ALL: BlockShow = BlockShow { building: true, room: true };
+}
+
+/// The building of the hut block at `pos`: a workplace, else its highest built level and any level on order.
+fn hut_at(camp: &Camp, pos: Pos) -> Option<HutView> {
+    if let Some(wp) = camp.workplaces.iter().find(|w| w.origin == pos) {
+        return Some(hall::workplace_view(camp, wp));
+    }
+    let mut built: Option<HutView> = None;
+    let mut pending: Option<(HutView, u8)> = None;
+    for o in camp.orders.iter().filter(|o| o.origin == pos) {
+        let Some((building, level)) = hall::building_level(&o.blueprint.name) else { continue };
+        if !o.done {
+            pending = Some((hall::order_view(o, &building, level), level));
+        } else if o.kind == construction::Kind::Remove {
+            built = None;
+        } else if built.as_ref().is_none_or(|b| b.level < level) {
+            built = Some(hall::order_view(o, &building, level));
+        }
+    }
+    match (built, pending) {
+        (Some(mut built), Some((next, level))) if level > built.level => {
+            built.state = next.state;
+            Some(built)
+        }
+        (Some(built), _) => Some(built),
+        (None, pending) => pending.map(|p| p.0),
+    }
+}
+
+fn staff_line(names: &[String], room: u32) -> Line {
+    crate::line!("message.foundry_settlements.jade_staff", "%s of %s workers %s", names.len(), room, names.join(", "))
+}
+
+/// Lines for the hut block at `pos`, or empty.
+pub fn hut_card(camp: &Camp, pos: Pos) -> Vec<Txt> {
+    let Some(hut) = hut_at(camp, pos) else { return Vec::new() };
+    let mut lines = Vec::new();
+    if hut.level > 0 {
+        let mut head = Txt::from(crate::line!("message.foundry_settlements.jade_building", "%s, level %s", "", hut.level));
+        head.args[0] = hut.title;
+        lines.push(head);
+    } else {
+        lines.push(hut.title);
+        lines.push(hut.state.clone());
+    }
+    if hut.room > 0 {
+        let names: Vec<String> = hut.workers.into_iter().map(|w| w.1).collect();
+        lines.push(staff_line(&names, hut.room).into());
+    }
+    if hut.level > 0 && hut.state != Txt::from(hall::built_line()) {
+        lines.push(hut.state);
+    }
+    lines
+}
+
+/// A workstation names its building, tier and staff; a block of an unfinished order, what is being built.
+fn work_lines(camp: &Camp, pos: Pos) -> Vec<Txt> {
+    let mut lines = Vec::new();
+    if let Some(wp) = camp.workplaces.iter().find(|w| w.station == pos) {
+        let names: Vec<String> = camp.colonists.iter().filter(|c| c.workplace == Some(wp.id)).map(|c| c.name.clone()).collect();
+        let mut head = Txt::from(crate::line!("message.foundry_settlements.jade_hut", "%s of %s, tier %s", "", &camp.name, wp.tier));
+        head.args[0] = hall::hut_title(wp.building_id());
+        lines.push(head);
+        lines.push(staff_line(&names, blueprint::workers(wp.tier) as u32).into());
+    }
+    if let Some(o) = camp.orders.iter().filter(|o| !o.done && !o.ghosts).find(|o| (0..o.blueprint.parts.len()).any(|k| o.part_pos(k) == pos)) {
+        lines.push(crate::line!("message.foundry_settlements.jade_order", "Being built: %s (order #%s)", o.blueprint.name.replace('_', " "), o.id).into());
+    }
+    lines
+}
+
+/// Everything the camp says about the block at `pos`, the hut card first.
+pub fn block_card(camp: &Camp, pos: Pos, show: BlockShow) -> Vec<Txt> {
+    let mut lines = Vec::new();
+    if show.building {
+        lines = hut_card(camp, pos);
+        if lines.is_empty() {
+            lines = work_lines(camp, pos);
+        }
+    }
+    let mut rest: Vec<Line> = camp.burial_at(pos).into_iter().flat_map(|b| b.epitaph()).collect();
+    rest.extend(icebox::jade_lines(camp, pos));
+    rest.extend(camp.bench_jade(pos));
+    rest.extend(camp.rot_lines(pos));
+    if show.room {
+        rest.extend(room_info::room_lines(camp, pos));
+    }
+    lines.extend(rest.into_iter().map(Txt::from));
+    lines
+}
+
+/// The body's own health, for a wounded colonist on its feet (Jade's hearts show the entity's, which can differ).
+pub fn health_line(camp: &Camp, c: &Colonist) -> Option<Line> {
+    (!camp.colonist_downed(c.id) && !c.body.is_unhurt())
+        .then(|| crate::line!("message.foundry_settlements.jade_health", "Health %s%%", format!("{:.0}", c.body.health_fraction() * 100.0)))
+}
+
+#[cfg(test)]
+#[path = "tests/jade_view_tests.rs"]
+mod tests;

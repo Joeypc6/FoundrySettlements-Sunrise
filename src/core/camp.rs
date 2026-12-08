@@ -2400,7 +2400,7 @@ impl Camp {
 
     /// Finds stockpile containers, beds, stations, smelters, tables and desks in the camp's zones and
     /// radius.
-    fn scan(&mut self, w: &dyn World) {
+    pub(crate) fn scan(&mut self, w: &dyn World) {
         let mut stockpiles = Vec::new();
         for z in self.zones.iter().filter(|z| z.kind == ZoneKind::Stockpile) {
             stockpiles.extend(z.cells().filter(|&p| w.container(p).is_some()));
@@ -2428,7 +2428,9 @@ impl Camp {
                     }
                     if let BlockView::Block { id, .. } = w.block(p) {
                         let id = super::blueprint::acts_as(&id).to_owned();
-                        if id.ends_with("_bed") {
+                        if id == super::animals::ANIMAL_BED {
+                            animal_beds.push(p);
+                        } else if id.ends_with("_bed") {
                             // One claimable position per bed: skip the second half.
                             if !beds.iter().any(|&b: &Pos| manhattan(b, p) == 1) {
                                 beds.push(p);
@@ -2458,8 +2460,6 @@ impl Camp {
                             graves.push(p);
                         } else if id == super::animals::BUTCHER_TABLE {
                             butcher_tables.push(p);
-                        } else if id == super::animals::ANIMAL_BED {
-                            animal_beds.push(p);
                         } else if id == super::animals::FEED_TROUGH {
                             feed_troughs.push(p);
                         } else if id == super::animals::FEEDING_SPOT {
@@ -2529,6 +2529,10 @@ impl Camp {
         self.rt.sculpt_tables = sculpt_tables;
         self.rt.benches = benches;
         self.rt.graves = graves;
+        self.rt.butcher_tables = butcher_tables;
+        self.rt.animal_beds = animal_beds;
+        self.rt.feed_troughs = feed_troughs;
+        self.rt.feeding_spots = feeding_spots;
         // TS3: ice boxes in the camp's radius are stockpile containers, whatever the zones say.
         self.sync_iceboxes(&iceboxes, w);
         self.rt.electric_freezers = electric_freezers.clone();
@@ -4684,29 +4688,6 @@ impl Camp {
     }
 
     /// One line per pending step of an order: the pinned chain view.
-    /// What the camp says about a block (Jade's lines): a workplace's station names the hut, its tier and
-    /// staff; a block of an unfinished order names what is being built.
-    pub fn block_lines(&self, pos: Pos) -> Vec<Line> {
-        let mut lines = Vec::new();
-        if let Some(wp) = self.workplaces.iter().find(|w| w.station == pos) {
-            let staff: Vec<String> = self.colonists.iter().filter(|c| c.workplace == Some(wp.id)).map(|c| c.name.clone()).collect();
-            lines.push(crate::line!("message.foundry_settlements.jade_hut", "%s hut of %s, tier %s", wp.work.title_line(), &self.name, wp.tier));
-            lines.push(crate::line!("message.foundry_settlements.jade_staff", "%s of %s workers %s", staff.len(), super::blueprint::workers(wp.tier), staff.join(", ")));
-        }
-        for o in self.orders.iter().filter(|o| !o.done && !o.ghosts) {
-            if (0..o.blueprint.parts.len()).any(|k| o.part_pos(k) == pos) {
-                lines.push(crate::line!("message.foundry_settlements.jade_order", "Being built: %s (order #%s)", o.blueprint.name.replace('_', " "), o.id));
-                break;
-            }
-        }
-        lines.extend(self.burial_at(pos).into_iter().flat_map(|b| b.epitaph()));
-        lines.extend(super::icebox::jade_lines(self, pos));
-        lines.extend(self.bench_jade(pos));
-        lines.extend(self.rot_lines(pos));
-        lines.extend(super::room_info::room_lines(self, pos));
-        lines
-    }
-
     pub fn order_report(&self, id: u32, w: &dyn World) -> Vec<Line> {
         let Some(order) = self.orders.iter().find(|o| o.id == id) else { return vec![] };
         let total = order.blueprint.parts.len();

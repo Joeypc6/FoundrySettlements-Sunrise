@@ -1120,7 +1120,7 @@ fn rumour_betrayal_death_hook_defers_without_reentering_state() {
     let _q = queues();
     let _ = state::take_deferred();
     with_state(|_| {
-        super::rumour_world::note(Note::BetrayedDied { uuid: 0xDEAD_7B01 });
+        super::rumour_world::note(Note::BetrayedDied { uuid: 0xDEAD_7B01, at: Some([2.0, 64.0, 2.0]) });
     });
     let notes: Vec<Note> = state::take_deferred()
         .into_iter()
@@ -1129,7 +1129,7 @@ fn rumour_betrayal_death_hook_defers_without_reentering_state() {
             _ => None,
         })
         .collect();
-    assert_eq!(notes, vec![Note::BetrayedDied { uuid: 0xDEAD_7B01 }]);
+    assert_eq!(notes, vec![Note::BetrayedDied { uuid: 0xDEAD_7B01, at: Some([2.0, 64.0, 2.0]) }]);
 }
 
 /// KIDNAP K10: turned raider `finalize_spawn`, `entity_join_level`, and `living_death` hooks reuse
@@ -1380,4 +1380,44 @@ fn colony_build_helpers_never_reenter_state() {
         let _ = super::discovery::build_candidates(0, 0.0, None);
         let _ = super::discovery::founded_sites();
     });
+}
+
+/// ANIMALS H4: rescue helpers read only the animal flag table and never re-enter `STATE`.
+#[test]
+fn animal_rescue_hooks_take_no_state() {
+    with_state(|_| {
+        super::animals::rescue::probe(9999);
+    });
+}
+
+#[test]
+fn abandoned_town_hall_and_claim_hooks_never_reenter_state() {
+    use crate::core::abandon;
+    use crate::core::permissions::Action;
+    let _q = queues();
+    let centre = [48, 72, -32];
+    let mut camp = colony_at(centre);
+    camp.hall = Some(centre);
+    abandon::abandon(&mut camp, true);
+    assert!(camp.fully_abandoned);
+
+    townhall::refresh(&[camp.clone()]);
+    with_state(|s| s.camps.push(camp));
+
+    let stranger = 0x5712C;
+    assert_eq!(townhall::hall_core(stranger, centre), Some((true, true, true)));
+    with_state(|_| {
+        assert_eq!(townhall::hall_core(stranger, centre), None);
+        assert!(townhall::may_with(stranger, centre, Action::BreakBlocks, || townhall::bypass_core(0, false)));
+        assert!(townhall::may_with(stranger, centre, Action::PlaceBlocks, || townhall::bypass_core(0, false)));
+        assert!(townhall::may_with(stranger, centre, Action::OpenContainer, || townhall::bypass_core(0, false)));
+        assert!(!townhall::may_with(stranger, centre, Action::ManageHuts, || townhall::bypass_core(4, true)));
+        assert!(!townhall::may_with(stranger, centre, Action::EditPermissions, || townhall::bypass_core(4, true)));
+        assert!(!townhall::may_with(stranger, centre, Action::TeleportToColony, || townhall::bypass_core(4, true)));
+        assert!(!townhall::may_with(stranger, centre, Action::Explode, || townhall::bypass_core(4, true)));
+        assert!(!townhall::may_with(stranger, centre, Action::RallyGuards, || townhall::bypass_core(4, true)));
+    });
+
+    with_state(|s| s.camps.retain(|c| c.hall != Some(centre)));
+    townhall::refresh(&[]);
 }

@@ -286,3 +286,50 @@ fn abandoned_fields_survive_save_round_trip_and_old_saves_load() {
     assert_eq!(old.away_ticks, 0);
     assert!(!old.fully_abandoned);
 }
+
+#[test]
+fn known_biome_tags_cover_vanilla_and_mod_tags_without_duplicates() {
+    let tags = abandon::known_biome_tags();
+    for expected in [
+        "minecraft:is_river",
+        "minecraft:has_structure/village_plains",
+        "foundry_settlements:humidbiomes",
+        "minecraft:is_taiga",
+        "foundry_settlements:coldbiomes",
+        "minecraft:is_badlands",
+        "minecraft:is_savanna",
+        "minecraft:has_structure/desert_pyramid",
+        "foundry_settlements:drybiomes",
+    ] {
+        assert!(tags.contains(&expected), "missing biome tag {expected}");
+    }
+    let mut uniq = tags.clone();
+    uniq.sort_unstable();
+    uniq.dedup();
+    assert_eq!(uniq.len(), tags.len(), "known_biome_tags must not contain duplicates");
+
+    let seed = [64, 64, -64];
+    let (humid, _) = abandon::reactivate_proposal(seed, &["foundry_settlements:humidbiomes"], None);
+    assert!(["Clearwater", "Riverdale", "Lakeside", "Brookside", "Willow Creek", "Serenity Springs"].contains(&humid.as_str()));
+    let (cold, _) = abandon::reactivate_proposal(seed, &["foundry_settlements:coldbiomes"], None);
+    assert!(["Silvervale", "Frostfield", "Misty Hollow", "Frostwood"].contains(&cold.as_str()));
+    let (dry, _) = abandon::reactivate_proposal(seed, &["foundry_settlements:drybiomes"], None);
+    assert!(["Goldenridge", "Ashford"].contains(&dry.as_str()));
+}
+
+#[test]
+fn demoting_last_officer_of_abandoned_colony_makes_it_fully_abandoned() {
+    let mut camp = sample_camp("Riverdale", [0, 64, 0]);
+    camp.permissions.set_rank(OFFICER, Rank::Officer);
+    abandon::abandon(&mut camp, false);
+    assert!(abandon::is_abandoned(&camp));
+    assert!(!camp.fully_abandoned);
+    assert!(!Claim::of(&camp).fully_abandoned);
+
+    camp.permissions.set_rank(OFFICER, Rank::Neutral);
+    camp.fully_abandoned = abandon::is_fully(&camp);
+    assert!(camp.fully_abandoned);
+    assert!(Claim::of(&camp).fully_abandoned);
+    assert!(Claim::of(&camp).can(STRANGER, Action::BreakBlocks));
+    assert!(!Claim::of(&camp).can(STRANGER, Action::ManageHuts));
+}

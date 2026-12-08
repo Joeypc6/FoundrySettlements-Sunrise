@@ -534,3 +534,28 @@ fn stranger_outpost_expires_after_48_hours_and_round_trips_save() {
     // Note: BUILD_RADIUS is referenced so unused-import lint stays happy.
     assert!(BUILD_RADIUS > NAME_REVEAL_RADIUS);
 }
+
+#[test]
+fn queue_accept_record_takes_goods_once_and_rejects_forged() {
+    let (mut camp, mut w) = setup_camp();
+    let ada = camp.recruit(0x1001, "Ada", 100).unwrap();
+    let bob = add_held_captive(&mut camp, 42, "Bob", 3, 12);
+    camp.kin.push(Tie { a: ada, b: bob, kind: TieKind::Lover });
+    camp.captive_clock = 12_000;
+    captive_quests::pass(&mut camp, &mut w, 1_000);
+    assert_eq!(camp.quests.len(), 1);
+
+    // Forged record id is rejected.
+    assert!(captive_quests::queue_accept_record(&mut camp, 99999, OWNER).is_err());
+
+    // Duplicate button clicks queue twice, but stockpile is charged only once.
+    w.set_stock(EMERALD, 20);
+    w.set_stock(BREAD, 20);
+    assert!(captive_quests::queue_accept_record(&mut camp, bob.0, OWNER).is_ok());
+    assert!(captive_quests::queue_accept_record(&mut camp, bob.0, OWNER).is_ok());
+    captive_quests::process_queue(&mut camp, &mut w, 1_200);
+    assert_eq!(w.stock_of(EMERALD), 20 - RESCUE_EMERALDS);
+    assert_eq!(w.stock_of(BREAD), 20 - RESCUE_BREAD);
+    assert!(camp.quest_state.rescue_accepted);
+    assert!(captive_quests::queue_accept_record(&mut camp, bob.0, OWNER).is_err());
+}

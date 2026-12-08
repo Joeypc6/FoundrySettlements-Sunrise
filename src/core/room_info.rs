@@ -189,4 +189,4 @@ fn role_line_cap(role: Role) -> Line {
 
 #[cfg(test)]
 #[path = "tests/room_info_tests.rs"]
-mod tests;
+pub(crate) mod tests;

@@ -1,29 +1,27 @@
-//! Jade's lines for colonists (optional: only with Jade installed). Over a colonist, Jade shows its
-//! profession and level, what it is doing, its mood, and food and rest. The server answers (it has the
-//! camp); over a hut's workstation, the hut, its tier and staff; over an order's block, what is
-//! being built. The text goes as Jade's translation markers, so each client reads it in its own language.
+//! Jade's colonist and block lines (optional): the server sends translation markers; `core/jade_view.rs` says what.
 
 #[cfg(feature = "jade")]
-use crate::core::{Arg, Line};
+use crate::core::{hall::Txt, jade_view};
+use mod_api::ClientHost;
 #[cfg(feature = "jade")]
 use mod_api::*;
 
-/// A core line as Jade's translation marker (nested lines nest).
 #[cfg(feature = "jade")]
-fn marker(l: &Line) -> String {
-    let args: Vec<String> = l
-        .args
-        .iter()
-        .map(|a| match a {
-            Arg::Str(s) => s.clone(),
-            Arg::Line(n) => marker(n),
-        })
-        .collect();
-    if l.key.is_empty() {
-        return l.to_english();
+const COLONIST_OPTION: &str = "plugin_foundry_settlements.colonist";
+#[cfg(feature = "jade")]
+const BUILDING_OPTION: &str = "plugin_foundry_settlements.building";
+#[cfg(feature = "jade")]
+const ROOM_OPTION: &str = "plugin_foundry_settlements.room";
+
+/// A core text as Jade's translation marker (nested texts nest).
+#[cfg(feature = "jade")]
+fn marker(t: &Txt) -> String {
+    if t.key.is_empty() {
+        return t.english();
     }
+    let args: Vec<String> = t.args.iter().map(marker).collect();
     let refs: Vec<&str> = args.iter().map(String::as_str).collect();
-    jade::tr(l.key, &l.en, &refs)
+    jade::tr(&t.key, &t.en, &refs)
 }
 
 #[cfg(feature = "jade")]
@@ -32,11 +30,11 @@ fn colonist_lines(host: &mut dyn ServerHost, _req: &jade::Request, e: EntityRef,
     if crate::core::raids::raider(&kind).is_some() {
         let Some(uuid) = e.uuid(host) else { return };
         if super::state::with_state(|s| s.camps.iter().any(|c| c.raid_ai.fates.is_down(uuid))) {
-            lines.push(jade::Line::text(marker(&crate::line!("message.foundry_settlements.jade_raider_downed", "Downed"))));
+            lines.push(jade::Line::text(marker(&Txt::from(crate::line!("message.foundry_settlements.jade_raider_downed", "Downed")))));
         }
         return;
     }
-    if kind != super::COLONIST {
+    if kind != super::COLONIST || !jade::plugin_on(&*host, COLONIST_OPTION) {
         return;
     }
     let Some(uuid) = e.uuid(host) else { return };
@@ -54,6 +52,7 @@ fn colonist_lines(host: &mut dyn ServerHost, _req: &jade::Request, e: EntityRef,
             });
             Some(vec![
                 down.unwrap_or_default(),
+                jade_view::health_line(camp, c).unwrap_or_default(),
                 crate::line!("message.foundry_settlements.jade_level", "Level %s %s of %s", c.level(), role, &camp.name),
                 c.status.clone(),
                 crate::line!("message.foundry_settlements.jade_needs", "Food %s, rest %s", format!("{:.0}", c.hunger), format!("{:.0}", c.rest)),
@@ -64,40 +63,66 @@ fn colonist_lines(host: &mut dyn ServerHost, _req: &jade::Request, e: EntityRef,
             ])
         })
     });
-    for l in found.unwrap_or_default() {
-        if !l.is_empty() {
-            lines.push(jade::Line::text(marker(&l)));
-        }
+    for l in found.unwrap_or_default().iter().filter(|l| !l.is_empty()) {
+        lines.push(jade::Line::text(marker(&Txt::from(l))));
     }
 }
 
-/// Hut stations and order sites: the camp's lines for the block.
+/// Hut blocks, stations, order sites and rooms: the camp's lines for the block.
 #[cfg(feature = "jade")]
 fn block_lines(host: &mut dyn ServerHost, req: &jade::Request, lines: &mut Vec<jade::Line>) {
     if req.dimension != super::DIMENSION {
         return;
     }
-    let found = super::state::with_state(|s| {
-        let mut lines = s.camps.iter().flat_map(|c| c.block_lines(req.pos)).collect::<Vec<_>>();
-        lines.extend(super::part_block::jade_lines(s, req.pos));
-        lines
+    let show = jade_view::BlockShow { building: jade::plugin_on(&*host, BUILDING_OPTION), room: jade::plugin_on(&*host, ROOM_OPTION) };
+    let mut found = super::state::with_state(|s| {
+        let mut found: Vec<Txt> = s.camps.iter().flat_map(|c| jade_view::block_card(c, req.pos, show)).collect();
+        found.extend(super::part_block::jade_lines(s, req.pos).into_iter().map(Txt::from));
+        found
     });
     // FILTH-FL1: kind and thickness of a filth block; FOOD3: crop growth & limiting condition.
-    let found = found
-        .into_iter()
-        .chain(super::filth::jade_line(host, req.pos))
-        .chain(super::crops::jade_line(host, req.pos));
-    for l in found {
-        lines.push(jade::Line::text(marker(&l)));
-    }
+    found.extend(super::filth::jade_line(host, req.pos).map(Txt::from));
+    found.extend(super::crops::jade_line(host, req.pos).map(Txt::from));
+    lines.extend(found.iter().map(|t| jade::Line::text(marker(t))));
 }
 
-/// Registers the provider (idempotent; call from a server hook behind `if_installed!`).
+/// The three toggles on Jade's Plugin Settings screen (the labels are lang keys).
+#[cfg(feature = "jade")]
+fn options() {
+    jade::register_option(COLONIST_OPTION, "config.jade.plugin_foundry_settlements.colonist", true);
+    jade::register_option(BUILDING_OPTION, "config.jade.plugin_foundry_settlements.building", true);
+    jade::register_option(ROOM_OPTION, "config.jade.plugin_foundry_settlements.room", true);
+}
+
+/// Colonists are nitwits only to keep vanilla's villager brain idle: Jade's profession line says nothing.
+#[cfg(feature = "jade")]
+fn hide_profession(host: &dyn ClientHost, target: &jade::Target, lines: &mut Vec<jade::Line>) {
+    if !matches!(target, jade::Target::Entity { kind, .. } if kind == super::COLONIST) {
+        return;
+    }
+    let name = host.translate("entity.minecraft.villager.nitwit").unwrap_or_else(|| "nitwit".to_owned());
+    let nitwit = jade::El::Text(format!("§f{name}"));
+    lines.retain(|l| !l.els.iter().filter(|e| !matches!(e, jade::El::Priority(_))).eq([&nitwit]));
+}
+
+/// Registers the providers (idempotent; call from a server hook behind `if_installed!`).
 #[cfg(feature = "jade")]
 pub fn register() {
-    jade::register_server_entity(colonist_lines);
+    options();
+    jade::register_server_entity_at("foundry_settlements:colonist", jade::position::BODY, colonist_lines);
     jade::register_server(block_lines);
 }
 
 #[cfg(not(feature = "jade"))]
 pub fn register() {}
+
+/// The client's half, once: a player on a dedicated server needs the toggles too.
+pub fn client_tick(host: &mut dyn ClientHost) {
+    mod_api::if_installed!(host, jade, {
+        static REGISTERED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+        if !REGISTERED.swap(true, std::sync::atomic::Ordering::Relaxed) {
+            options();
+            jade::add_tooltip_collected_callback(0, hide_profession);
+        }
+    });
+}

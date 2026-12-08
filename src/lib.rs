@@ -419,6 +419,13 @@ impl Hooks for Mod {
         engine::preview::client_tick(host);
         engine::gore_client::client_tick(host);
         engine::burns::client_tick(host);
+        engine::jade::client_tick(host);
+        engine::titles::client_tick(host);
+    }
+
+    /// Colony names from one server are never offered on the next.
+    fn client_player_logging_out(&self, _host: &mut dyn ClientHost, _event: &mut ClientPlayerLoggingOutEvent) {
+        engine::titles::clear();
     }
 
     fn render_gui_post(&self, host: &dyn ClientHost, event: &mut RenderGuiPostEvent<'_>) {
@@ -471,6 +478,7 @@ impl Hooks for Mod {
     fn client_resources_reloaded(&self, _context: &dyn ClientReloadHost, _event: &mut ClientResourcesReloadedEvent) {
         engine::hall::forget_lang();
         engine::preview::forget_models();
+        engine::titles::invalidate();
     }
 
     /// Colony land: only its owner and the players it let in place blocks there; town halls found

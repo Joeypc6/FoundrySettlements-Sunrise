@@ -16,7 +16,7 @@ use crate::core::kidnap::NewsKind;
 use crate::core::kinship::{self, Relation};
 use crate::core::people::{self, Standing};
 use crate::core::screens::{Click, Screen};
-use crate::core::{ColonistId, captivity, ransom, rumour};
+use crate::core::{ColonistId, captive_quests, captivity, ransom, rumour};
 use crate::line;
 use std::cmp::Reverse;
 
@@ -120,20 +120,21 @@ fn act_row(b: &mut Rows<'_>, row: Row, click: Click) -> bool {
     true
 }
 
-fn button_row(b: &mut Rows<'_>, label: Txt, click: Click) -> bool {
+fn button_row(b: &mut Rows<'_>, label: Txt, tip: Option<Txt>, click: Click) -> bool {
     if b.rows.len() >= MAX_ROWS {
         return false;
     }
-    b.button(None, label, None, click, true, false);
+    b.button(None, label, tip, click, true, false);
     true
 }
 
 /// Builds the Social tab rows for colonist `c`.
 pub fn build(b: &mut Rows<'_>, c: &Colonist) {
     let camp = b.camp;
+    let stranger_quest = captive_quests::stranger_quest_display(camp);
 
-    // 1. Taken (open captives, then past ones, on every colonist's tab).
-    if !camp.kidnapped.is_empty() || !camp.past.is_empty() {
+    // 1. Taken (open captives, active unknown-person quest, then past captives, on every colonist's tab).
+    if !camp.kidnapped.is_empty() || !camp.past.is_empty() || stranger_quest.is_some() {
         if push_header(b, "ui.foundry_settlements.social_taken") {
             for rec in &camp.kidnapped {
                 let status = captivity::known_status(rec);
@@ -149,7 +150,7 @@ pub fn build(b: &mut Rows<'_>, c: &Colonist) {
                         demand.amount,
                         hours_left
                     ));
-                    if !button_row(b, label, Click::PayRansom { record: rec.info.record_id }) {
+                    if !button_row(b, label, None, Click::PayRansom { record: rec.info.record_id }) {
                         return;
                     }
                 }
@@ -161,9 +162,61 @@ pub fn build(b: &mut Rows<'_>, c: &Colonist) {
                         "Read the letter (%s days left)",
                         days_left
                     ));
-                    if !button_row(b, label, Click::ReadLetter { record: rec.info.record_id }) {
+                    if !button_row(b, label, None, Click::ReadLetter { record: rec.info.record_id }) {
                         return;
                     }
+                }
+                if let Some(sleeper) = rumour::spied_verdict(rec) {
+                    let tone = if sleeper { Tone::Bad } else { Tone::Good };
+                    if !push_row(b, Row::text(Txt::from(rumour::spy_verdict_line(&rec.info.name, sleeper)), tone)) {
+                        return;
+                    }
+                }
+                if let Some((hours_left, accepted)) = captive_quests::rescue_quest_hours(camp, rec.info.record_id) {
+                    if accepted {
+                        let left = Txt::key("ui.foundry_settlements.social_quest_scouts");
+                        let right = Txt::from(line!(
+                            "ui.foundry_settlements.social_hours_left",
+                            "%s h left",
+                            hours_left
+                        ));
+                        if !push_row(b, Row::Pair { left, right, tone: Tone::Muted }) {
+                            return;
+                        }
+                    } else {
+                        let label = Txt::from(line!(
+                            "ui.foundry_settlements.social_accept_quest",
+                            "Send scouts (%s h left)",
+                            hours_left
+                        ));
+                        let tip = Some(Txt::from(line!(
+                            "ui.foundry_settlements.social_accept_quest_tip",
+                            "Find %s (%s emeralds, %s bread)",
+                            rec.info.name.clone(),
+                            captive_quests::RESCUE_EMERALDS,
+                            captive_quests::RESCUE_BREAD
+                        )));
+                        if !button_row(b, label, tip, Click::AcceptRescueQuest { record: rec.info.record_id }) {
+                            return;
+                        }
+                    }
+                }
+            }
+            if let Some((name, pos, hours_left)) = stranger_quest {
+                let tone = if name.is_some() { Tone::Ink } else { Tone::Muted };
+                let left = match name {
+                    Some(n) => Txt::lit(n),
+                    None => Txt::key("ui.foundry_settlements.social_quest_unknown"),
+                };
+                let right = Txt::from(line!(
+                    "ui.foundry_settlements.social_quest_at",
+                    "%s %s (%s h left)",
+                    pos[0],
+                    pos[2],
+                    hours_left
+                ));
+                if !push_row(b, Row::Pair { left, right, tone }) {
+                    return;
                 }
             }
             for p in &camp.past {
@@ -516,10 +569,27 @@ mod tests {
         camp.colonists[0].bonds.colonists.insert(fenn.0, 35);
 
         let fenn_idx = camp.colonists.iter().position(|c| c.id == fenn).unwrap();
-        let _ = make_record(&mut camp, fenn_idx, 3);
+        let fenn_rec = make_record(&mut camp, fenn_idx, 3);
         camp.kidnapped[0].demand = Some(Demand { amount: 120, until: 24 });
         camp.kidnapped[0].reveal = Some(Reveal { pos: [300, 64, 300], until: 216, named: true, guards: 3, built: false, sleeper: false, spied: false, read: false });
         camp.kidnapped[0].hours = 6;
+        let elin_idx = camp.colonists.iter().position(|c| c.id == elin).unwrap();
+        let elin_rec = make_record(&mut camp, elin_idx, 3);
+        let _ = fenn_rec;
+        camp.quests.push(captive_quests::CaptiveQuest {
+            kind: captive_quests::QuestKind::Rescue,
+            record: Some(elin_rec),
+            stranger: None,
+            reveal: None,
+            until: 48_000,
+        });
+        camp.quests.push(captive_quests::CaptiveQuest {
+            kind: captive_quests::QuestKind::Stranger,
+            record: None,
+            stranger: Some(captive_quests::StrangerCaptive { seed: 42, faction: 3 }),
+            reveal: Some(Reveal { pos: [310, 64, -220], until: 48, named: false, guards: 2, built: false, sleeper: false, spied: false, read: false }),
+            until: 48_000,
+        });
 
         let view = build::view(&camp, Screen::ColonistTab(alda, SOCIAL), camp.owner, &Live::default(), 0).unwrap().0;
         let Body::Colonist(PaperView { row_h, .. }) = &view.body else { panic!() };
@@ -644,5 +714,162 @@ mod tests {
         camp.kidnapped[0].hours = until;
         let expired = screens::apply_by(&mut camp, owner, Screen::ColonistTab(alda, SOCIAL), &Click::ReadLetter { record: rec_id }, false, &|_, _, _| None);
         assert_eq!(expired, Some(Screen::ColonistTab(alda, SOCIAL)));
+    }
+
+    #[test]
+    fn spied_verdict_shown_on_social_tab_and_never_leaks_unspied() {
+        let (mut camp, ids) = social_camp(&["Alda", "Bram"]);
+        let alda = ids[0];
+        let _rec_id = make_record(&mut camp, 1, 3);
+        camp.kidnapped[0].hours = 48;
+        camp.kidnapped[0].reveal = Some(Reveal {
+            pos: [240, 64, 0],
+            until: 48 + 9 * 24,
+            named: true,
+            guards: 2,
+            built: false,
+            sleeper: true,
+            spied: false,
+            read: false,
+        });
+
+        let (v0, _) = built(&camp, Screen::ColonistTab(alda, SOCIAL), &Live::default());
+        let t0 = texts_of(&v0);
+        assert!(!t0.iter().any(|s| s.contains("turned") || s.contains("one of ours")), "unspied must not leak: {t0:?}");
+
+        camp.kidnapped[0].reveal.as_mut().unwrap().spied = true;
+        camp.kidnapped[0].reveal.as_mut().unwrap().sleeper = false;
+        let (p1, _) = built(&camp, Screen::ColonistTab(alda, SOCIAL), &Live::default());
+        assert!(p1.rows.iter().any(|r| matches!(r, Row::Text { text, tone: Tone::Good } if en(text).contains("still one of ours"))));
+
+        camp.kidnapped[0].reveal.as_mut().unwrap().sleeper = true;
+        let (p2, _) = built(&camp, Screen::ColonistTab(alda, SOCIAL), &Live::default());
+        assert!(p2.rows.iter().any(|r| matches!(r, Row::Text { text, tone: Tone::Bad } if en(text).contains("has been turned"))));
+        let v2 = build::view(&camp, Screen::ColonistTab(alda, SOCIAL), camp.owner, &Live::default(), 0).unwrap().0;
+
+        // Escorted/escaping home after rescue preserves spied verdict via flags.
+        camp.kidnapped[0].reveal = None;
+        camp.kidnapped[0].flags |= crate::core::kidnap::FLAG_SPIED | crate::core::kidnap::FLAG_SLEEPER;
+        camp.kidnapped[0].state = CaptiveState::Escaping { arrives: 60, safe: true };
+        let (p3, _) = built(&camp, Screen::ColonistTab(alda, SOCIAL), &Live::default());
+        assert!(p3.rows.iter().any(|r| matches!(r, Row::Text { text, tone: Tone::Bad } if en(text).contains("has been turned"))));
+
+        // Both English and German verdict lines resolve and compose cleanly inside the Social tab.
+        let en_tr = english();
+        let de_tr = german();
+        for (lang_name, tr) in [("en", &en_tr as &dyn Fn(&str) -> Option<String>), ("de", &de_tr as &dyn Fn(&str) -> Option<String>)] {
+            for r in &p2.rows {
+                if let Row::Text { text, .. } = r {
+                    let s = text.render(tr);
+                    assert!(!s.contains(".foundry_settlements."), "{lang_name} missing key: {s}");
+                }
+            }
+            let f = compose(&v2, 0, &Env { measure: &measure, tr, pointer: [10.0, 185.0], pressed: None });
+            assert!(!f.cmds.is_empty(), "{lang_name} composed empty");
+        }
+    }
+
+    #[test]
+    fn rescue_quest_button_needs_offer_and_right() {
+        let (mut camp, ids) = social_camp(&["Alda", "Bram"]);
+        let alda = ids[0];
+        let rec_id = make_record(&mut camp, 1, 3);
+        let friend = 0xF41E7D;
+        camp.permissions.set_rank(friend, Rank::Friend);
+
+        // No rescue quest yet: no AcceptRescueQuest button.
+        let (_, t0) = built(&camp, Screen::ColonistTab(alda, SOCIAL), &Live::default());
+        assert!(row_of(&t0, &Click::AcceptRescueQuest { record: rec_id }).is_none());
+
+        // Offered rescue quest: owner gets enabled button; Friend gets disabled button.
+        camp.captive_clock = 10_000;
+        camp.quests.push(captive_quests::CaptiveQuest {
+            kind: captive_quests::QuestKind::Rescue,
+            record: Some(rec_id),
+            stranger: None,
+            reveal: None,
+            until: 58_000,
+        });
+        let (p_owner, t_owner) = built(&camp, Screen::ColonistTab(alda, SOCIAL), &Live::default());
+        let btn_idx = row_of(&t_owner, &Click::AcceptRescueQuest { record: rec_id }).expect("Accept button");
+        let de_tr = german();
+        match &p_owner.rows[btn_idx] {
+            Row::Button { label, tip, enabled, .. } => {
+                assert!(*enabled);
+                assert_eq!(en(label), "Send scouts (48 h left)");
+                assert_eq!(label.render(&de_tr), "Späher senden (48 Std.)");
+                let tip = tip.as_ref().expect("tooltip");
+                assert_eq!(en(tip), "Find Bram (8 emeralds, 8 bread)");
+                assert_eq!(tip.render(&de_tr), "Bram suchen (8 Smaragde, 8 Brot)");
+            }
+            other => panic!("expected Button, got {other:?}"),
+        }
+
+        let (v_friend, t_friend) = build::view(&camp, Screen::ColonistTab(alda, SOCIAL), friend, &Live::default(), 0).unwrap();
+        let Body::Colonist(p_friend) = v_friend.body else { panic!("expected Colonist body") };
+        let f_idx = row_of(&t_friend, &Click::AcceptRescueQuest { record: rec_id }).expect("Accept button for friend");
+        assert!(matches!(p_friend.rows[f_idx], Row::Button { enabled: false, .. }));
+
+        // Clicking as friend or with a forged id does not queue; clicking as owner queues once.
+        let owner = camp.owner;
+        screens::apply_by(&mut camp, friend, Screen::ColonistTab(alda, SOCIAL), &Click::AcceptRescueQuest { record: rec_id }, false, &|_, _, _| None);
+        screens::apply_by(&mut camp, owner, Screen::ColonistTab(alda, SOCIAL), &Click::AcceptRescueQuest { record: 99999 }, false, &|_, _, _| None);
+        assert!(camp.rt.captivity.quest_queue.is_empty());
+
+        let click = build::resolve(&t_owner, Id::new(Act::PaperRow, btn_idx as u16)).expect("resolved click");
+        assert_eq!(click, Click::AcceptRescueQuest { record: rec_id });
+        screens::apply_by(&mut camp, owner, Screen::ColonistTab(alda, SOCIAL), &click, false, &|_, _, _| None);
+        assert_eq!(camp.rt.captivity.quest_queue, vec![("Bram".to_owned(), owner)]);
+
+        // Once accepted, the button becomes a non-clickable scouts-searching row.
+        camp.quest_state.rescue_accepted = true;
+        camp.quests[0].until = 22_000;
+        let (p_acc, t_acc) = built(&camp, Screen::ColonistTab(alda, SOCIAL), &Live::default());
+        assert!(row_of(&t_acc, &Click::AcceptRescueQuest { record: rec_id }).is_none());
+        let scouts_row = p_acc
+            .rows
+            .iter()
+            .position(|r| matches!(r, Row::Pair { left, right, .. } if en(left) == "Scouts searching" && en(right) == "12 h left"))
+            .expect("scouts row");
+        assert_eq!(t_acc.rows[scouts_row], Click::Nothing);
+
+        // Once expired, no quest row or button is shown.
+        camp.captive_clock = 22_000;
+        let (p_exp, t_exp) = built(&camp, Screen::ColonistTab(alda, SOCIAL), &Live::default());
+        assert!(row_of(&t_exp, &Click::AcceptRescueQuest { record: rec_id }).is_none());
+        assert!(!p_exp.rows.iter().any(|r| matches!(r, Row::Pair { left, .. } if en(left) == "Scouts searching")));
+    }
+
+    #[test]
+    fn stranger_quest_row_hides_name_until_revealed() {
+        let (mut camp, ids) = social_camp(&["Alda"]);
+        let alda = ids[0];
+        let stranger = captive_quests::StrangerCaptive { seed: 777, faction: 3 };
+        let real_name = captive_quests::stranger_name(&camp, &stranger);
+        camp.captive_clock = 2_000;
+        camp.quests.push(captive_quests::CaptiveQuest {
+            kind: captive_quests::QuestKind::Stranger,
+            record: None,
+            stranger: Some(stranger),
+            reveal: Some(Reveal { pos: [240, 64, -180], until: 50, named: false, guards: 2, built: false, sleeper: false, spied: false, read: false }),
+            until: 50_000,
+        });
+
+        // Unnamed: shows "Unknown captive" and coordinates, never leaking the stranger's real name.
+        let (p0, t0) = built(&camp, Screen::ColonistTab(alda, SOCIAL), &Live::default());
+        let texts0 = texts_of(&p0);
+        assert!(texts0.iter().any(|s| s == "Taken"), "{texts0:?}");
+        assert!(!texts0.iter().any(|s| s.contains(&real_name)), "leaked {real_name} in {texts0:?}");
+        let row0 = p0
+            .rows
+            .iter()
+            .position(|r| matches!(r, Row::Pair { left, right, tone: Tone::Muted } if en(left) == "Unknown captive" && en(right) == "240 -180 (48 h left)"))
+            .expect("unnamed stranger row");
+        assert_eq!(t0.rows[row0], Click::Nothing);
+
+        // Named (within 16 blocks): shows the real name and coordinates.
+        camp.quests[0].reveal.as_mut().unwrap().named = true;
+        let (p1, _) = built(&camp, Screen::ColonistTab(alda, SOCIAL), &Live::default());
+        assert!(p1.rows.iter().any(|r| matches!(r, Row::Pair { left, right, tone: Tone::Ink } if en(left) == real_name && en(right) == "240 -180 (48 h left)")));
     }
 }

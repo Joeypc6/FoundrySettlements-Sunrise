@@ -4,7 +4,7 @@
 //!
 //! Work columns come from [`Work::ALL`], so new work types show up without changes here.
 
-use super::camp::{Camp, Colonist, FULL};
+use super::camp::{BuildOrder, Camp, Colonist, FULL, Workplace};
 use super::blueprint::{self, MAX_TIER};
 use super::{Arg, ColonistId, Line, Pos, Work, people};
 use serde::{Deserialize, Serialize};
@@ -163,7 +163,7 @@ pub struct HutView {
 }
 
 /// The building a blueprint is (a work's name, `residence` or `townhall`) and its level.
-fn building_level(name: &str) -> Option<(String, u8)> {
+pub(crate) fn building_level(name: &str) -> Option<(String, u8)> {
     if let Some((w, t)) = name.rsplit_once("_hut_") {
         return Some((w.to_owned(), t.parse().ok()?));
     }
@@ -184,54 +184,67 @@ pub(crate) fn hut_title(building: &str) -> Txt {
     Txt { key, en, args: Vec::new() }
 }
 
+pub(crate) fn built_line() -> Line {
+    crate::line!("screen.foundry_settlements.hut_built", "Built")
+}
+
+/// A workplace's hut, without the hiring candidates.
+pub(crate) fn workplace_view(camp: &Camp, wp: &Workplace) -> HutView {
+    let state: Line = match wp.upgrading {
+        Some(_) => crate::line!("screen.foundry_settlements.hut_upgrading", "Upgrading to level %s", wp.tier + 1),
+        None => built_line(),
+    };
+    HutView {
+        at: wp.origin,
+        title: hut_title(wp.building_id()),
+        level: wp.tier,
+        max: MAX_TIER,
+        style: wp.style.clone().unwrap_or_default(),
+        state: state.into(),
+        workers: camp.colonists.iter().filter(|c| c.workplace == Some(wp.id)).map(|c| (c.id.0, c.name.clone())).collect(),
+        room: blueprint::workers(wp.tier) as u32,
+        candidates: Vec::new(),
+        can_upgrade: wp.upgrading.is_none() && wp.tier < MAX_TIER,
+    }
+}
+
+/// The hut an order for `building` at `level` makes.
+pub(crate) fn order_view(o: &BuildOrder, building: &str, level: u8) -> HutView {
+    let state: Line = if o.done {
+        built_line()
+    } else if o.builders.is_empty() {
+        crate::line!("screen.foundry_settlements.hut_waiting", "Waiting for a builder (order #%s)", o.id)
+    } else {
+        crate::line!("screen.foundry_settlements.hut_building", "Being built (order #%s)", o.id)
+    };
+    HutView {
+        at: o.origin,
+        title: hut_title(building),
+        level: if o.done { level } else { 0 },
+        max: MAX_TIER,
+        style: o.blueprint.style.clone().unwrap_or_default(),
+        state: state.into(),
+        workers: Vec::new(),
+        room: 0,
+        candidates: Vec::new(),
+        can_upgrade: false,
+    }
+}
+
 /// The colony's huts: workplaces, and orders for huts, residences and town halls.
 pub fn huts(camp: &Camp) -> Vec<HutView> {
     let mut out: Vec<HutView> = Vec::new();
     for wp in &camp.workplaces {
-        let state: Line = match wp.upgrading {
-            Some(_) => crate::line!("screen.foundry_settlements.hut_upgrading", "Upgrading to level %s", wp.tier + 1),
-            None => crate::line!("screen.foundry_settlements.hut_built", "Built"),
-        };
-        let workers: Vec<(u32, String)> = camp.colonists.iter().filter(|c| c.workplace == Some(wp.id)).map(|c| (c.id.0, c.name.clone())).collect();
         let mut candidates: Vec<(u32, String, u32)> = camp.colonists.iter().filter(|c| c.hired.is_none()).map(|c| (c.id.0, c.name.clone(), c.skill(wp.work))).collect();
         candidates.sort_by(|a, b| b.2.cmp(&a.2).then(a.1.cmp(&b.1)));
-        out.push(HutView {
-            at: wp.origin,
-            title: hut_title(wp.building_id()),
-            level: wp.tier,
-            max: MAX_TIER,
-            style: wp.style.clone().unwrap_or_default(),
-            state: state.into(),
-            workers,
-            room: blueprint::workers(wp.tier) as u32,
-            candidates,
-            can_upgrade: wp.upgrading.is_none() && wp.tier < MAX_TIER,
-        });
+        out.push(HutView { candidates, ..workplace_view(camp, wp) });
     }
     for o in &camp.orders {
         let Some((building, level)) = building_level(&o.blueprint.name) else { continue };
         if out.iter().any(|h| h.at == o.origin) {
             continue;
         }
-        let state: Line = if o.done {
-            crate::line!("screen.foundry_settlements.hut_built", "Built")
-        } else if o.builders.is_empty() {
-            crate::line!("screen.foundry_settlements.hut_waiting", "Waiting for a builder (order #%s)", o.id)
-        } else {
-            crate::line!("screen.foundry_settlements.hut_building", "Being built (order #%s)", o.id)
-        };
-        out.push(HutView {
-            at: o.origin,
-            title: hut_title(&building),
-            level: if o.done { level } else { 0 },
-            max: MAX_TIER,
-            style: o.blueprint.style.clone().unwrap_or_default(),
-            state: state.into(),
-            workers: Vec::new(),
-            room: 0,
-            candidates: Vec::new(),
-            can_upgrade: false,
-        });
+        out.push(order_view(o, &building, level));
     }
     out
 }

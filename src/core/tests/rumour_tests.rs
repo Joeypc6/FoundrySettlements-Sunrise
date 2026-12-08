@@ -15,11 +15,12 @@ use crate::core::kidnap::{
 use crate::core::kinship::{Tie, TieKind};
 use crate::core::people::Trait;
 use crate::core::prison::{PRISONER_COT, WARDEN_DESK};
-use crate::core::raids::Spawn;
+use crate::core::raid_fate;
 use crate::core::rules::Rules;
 use crate::core::rumour;
 use crate::core::screens::{Live, Screen};
 use crate::core::traders::{Caravan, EMERALD, Kind as TraderKind};
+use crate::core::turned::{self, TurnedSpawn};
 use crate::core::ui::build;
 use crate::core::ui::paper::Row;
 use crate::core::ui::view::Body;
@@ -35,6 +36,9 @@ struct RumourWorld {
     colonist_pos: HashMap<ColonistId, Vec3>,
     guests: HashMap<u128, (String, Vec3)>,
     raiders: HashMap<u128, Vec3>,
+    raider_health: HashMap<u128, (f32, f32)>,
+    downed_raiders: Vec<u128>,
+    betrayed_spawns: Vec<TurnedSpawn>,
     removed_raiders: Vec<u128>,
     next_uuid: u128,
 }
@@ -49,6 +53,9 @@ impl Default for RumourWorld {
             colonist_pos: HashMap::new(),
             guests: HashMap::new(),
             raiders: HashMap::new(),
+            raider_health: HashMap::new(),
+            downed_raiders: Vec::new(),
+            betrayed_spawns: Vec::new(),
             removed_raiders: Vec::new(),
             next_uuid: 0x7000_0001,
         }
@@ -126,13 +133,20 @@ impl World for RumourWorld {
     }
     fn guest_remove(&mut self, uuid: u128) { self.guests.remove(&uuid); }
     fn raider_pos(&self, uuid: u128) -> Option<Vec3> { self.raiders.get(&uuid).copied() }
+    fn raider_health(&self, uuid: u128) -> Option<(f32, f32)> { self.raider_health.get(&uuid).copied() }
+    fn raider_down(&mut self, uuid: u128, down: bool) {
+        if down {
+            self.downed_raiders.push(uuid);
+        }
+    }
     fn raider_remove(&mut self, uuid: u128) {
         self.raiders.remove(&uuid);
         self.removed_raiders.push(uuid);
     }
-    fn spawn_betrayed_sleeper(&mut self, _: Pos, _: u32, _: &str, spawn: &Spawn) -> Option<u128> {
+    fn spawn_betrayed_sleeper(&mut self, _: Pos, _: u128, spawn: &TurnedSpawn) -> Option<u128> {
         let u = self.alloc();
         self.raiders.insert(u, spawn.at);
+        self.betrayed_spawns.push(spawn.clone());
         Some(u)
     }
 }
@@ -550,4 +564,54 @@ fn spied_sleeper_arrives_jailed() {
     let cora = camp2.colonists.iter().find(|c| c.name == "Cora").unwrap();
     assert!(cora.prisoner.is_none(), "no free cot -> arrives as colonist");
     assert!(cora.sleeper.is_some(), "still carries sleeper when no free cot");
+}
+
+#[test]
+fn betrayal_spawns_turned_raider_and_supports_downing_capture_and_death_corpse() {
+    let (mut camp, mut w, rid) = setup_camp_with_captive("Ada", FactionKind::Barbarians.slot());
+    camp.kidnapped[0].flags |= FLAG_OUTPOST_RESCUE | FLAG_SLEEPER;
+    camp.kidnapped[0].state = CaptiveState::Escaping { arrives: 10, safe: true };
+    camp.kidnapped[0].hours = 10;
+    assert!(captivity::restore_home(&mut camp, &mut w, 0, 10_000));
+    let ada_id = camp.colonists.iter().find(|c| c.name == "Ada").unwrap().id;
+    w.colonist_pos.insert(ada_id, [3.5, 64.0, 4.5]);
+
+    rumour::trigger_betrayal(&mut camp, &mut w, ada_id, 20_000).expect("betrayal");
+    assert_eq!(w.betrayed_spawns.len(), 1);
+    assert_eq!(w.betrayed_spawns[0].record_id, rid);
+    assert_eq!(w.betrayed_spawns[0].name, "Ada");
+    assert_eq!(w.betrayed_spawns[0].at, [3.5, 64.0, 4.5]);
+    let CaptiveState::Betrayed { entity } = camp.kidnapped[0].state else {
+        panic!("expected Betrayed state");
+    };
+
+    // Downing a betrayed sleeper works even with no active raid and records turned_record for warden capture.
+    camp.rt.rules.raid_kidnapping = true;
+    w.raider_health.insert(entity, (2.0, 20.0));
+    assert!(raid_fate::hurt(&mut camp, entity, crate::core::downed_fate::HitCtx::new(None, 6.0, crate::core::body::Damage::Blunt)));
+    raid_fate::tick(&mut camp, &mut w);
+    let was_downed = camp.raid_ai.fates.downed.iter().any(|d| d.uuid == entity && d.turned_record == Some(rid));
+    if was_downed {
+        let captured = turned::on_captured(&mut camp, rid, [6, 64, 6], 21_000).expect("captured");
+        assert_eq!(captured, ada_id);
+        let ada = camp.colonists.iter().find(|c| c.id == ada_id).unwrap();
+        assert!(ada.sleeper.is_none());
+        assert!(ada.prisoner.as_ref().is_some_and(|p| p.was_colonist));
+    }
+
+    // Death of a betrayed sleeper lays a named corpse and closes the record as Dead.
+    let (mut camp2, mut w2, rid2) = setup_camp_with_captive("Cora", FactionKind::Barbarians.slot());
+    camp2.kidnapped[0].flags |= FLAG_OUTPOST_RESCUE | FLAG_SLEEPER;
+    camp2.kidnapped[0].state = CaptiveState::Escaping { arrives: 10, safe: true };
+    camp2.kidnapped[0].hours = 10;
+    assert!(captivity::restore_home(&mut camp2, &mut w2, 0, 10_000));
+    let cora_id = camp2.colonists.iter().find(|c| c.name == "Cora").unwrap().id;
+    rumour::trigger_betrayal(&mut camp2, &mut w2, cora_id, 20_000).expect("betrayal");
+    let CaptiveState::Betrayed { entity: ent2 } = camp2.kidnapped[0].state else {
+        panic!("expected Betrayed state");
+    };
+    assert!(rumour::on_betrayed_died(&mut camp2, ent2, Some([8.5, 64.0, 9.5]), 22_000));
+    assert!(camp2.kidnapped.is_empty());
+    assert!(camp2.past.iter().any(|p| p.id == rid2 && p.news == NewsKind::Dead));
+    assert!(camp2.corpses.iter().any(|b| b.name == "Cora" && b.pos == [8, 64, 9]));
 }
