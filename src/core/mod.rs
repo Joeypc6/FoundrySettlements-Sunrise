@@ -19,6 +19,7 @@ pub mod body_look;
 pub mod body_sheet;
 pub mod break_visual;
 pub mod building;
+pub mod burns;
 pub mod camp;
 // KIDNAP (begin)
 pub mod captive_quests;

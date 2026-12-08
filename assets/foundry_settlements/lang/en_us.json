@@ -2255,6 +2255,11 @@
   "error.foundry_settlements.captive_no_sleeper": "That colonist is not a returned sleeper.",
   "error.foundry_settlements.captive_fate_usage": "Fate must be die, execute, turn, escape or betray.",
   "error.foundry_settlements.captive_not_ready": "This captivity action is not enabled yet.",
+  "marker.foundry_settlements.captive_camp": "Camp of %s",
+  "marker.foundry_settlements.unknown_camp": "Unknown captive camp",
+  "message.foundry_settlements.captive_marker_at": "%s: %s %s (%s, %s blocks %s, %s h left)",
+  "error.foundry_settlements.captive_no_outpost": "No known camp for %s.",
+  "error.foundry_settlements.inventory_full": "No free inventory slot for the compass.",
   "message.foundry_settlements.gift_no_emeralds": "You have no emeralds to send.",
   "ui.foundry_settlements.link_factions": "Factions",
   "ui.foundry_settlements.factions_title": "Factions",
@@ -2353,5 +2358,9 @@
   "message.foundry_settlements.mobs_awake_set": "%s has now been awake for %s days.",
   "message.foundry_settlements.hall_inhabited": "%s lives here.",
   "message.foundry_settlements.sites_known_none": "No faction sites known yet.",
-  "message.foundry_settlements.sites_known_row": "%s (%s) at %s ~ %s (%s blocks, %s)"
+  "message.foundry_settlements.sites_known_row": "%s (%s) at %s ~ %s (%s blocks, %s)",
+  "message.foundry_settlements.burn_self_tended": "Tended your burns (quality %s%%).",
+  "message.foundry_settlements.burn_cooled": "The water cools your fresh burns.",
+  "message.foundry_settlements.burn_infected": "One of your burns has become infected!",
+  "message.foundry_settlements.burn_infection_cured": "Your burn infection has cleared."
 }

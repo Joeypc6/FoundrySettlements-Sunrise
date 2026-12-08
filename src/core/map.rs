@@ -34,16 +34,20 @@ const MAX_PROBED: usize = 4096;
 pub const PALETTE: [u32; 8] = [0x3AB3DA, 0xE67E22, 0x2ECC71, 0x9B59B6, 0xF1C40F, 0xE84393, 0x16A085, 0xECF0F1];
 pub const RAID_COLOR: u32 = 0xE74C3C;
 pub const FIRE_COLOR: u32 = 0xFF7A1A;
+pub const CAPTIVE_COLOR: u32 = super::markers::CAPTIVE_COLOR;
 pub const RAID_LETTER: char = 'R';
 pub const FIRE_LETTER: char = 'F';
+pub const CAPTIVE_LETTER: char = super::markers::CAPTIVE_LETTER;
 
-/// What the server knows of one colony: its claim, its fires, and its raid if one has been announced.
+/// What the server knows of one colony: its claim, its fires, its raid if announced, and revealed captive camps.
 #[derive(Clone, Debug)]
 pub struct Colony {
     pub claim: Claim,
     pub fires: Vec<Pos>,
     /// The announced raid's spawn point; None while only scheduled.
     pub raid: Option<Pos>,
+    /// Revealed captive outposts and quest spots (`core/markers.rs`, KIDNAP K8).
+    pub captives: Vec<super::markers::MapMarker>,
 }
 
 impl Colony {
@@ -52,6 +56,7 @@ impl Colony {
             claim: Claim::of(camp),
             fires: camp.fires.fires.iter().map(|f| f.at).collect(),
             raid: camp.raids.active.as_ref().and_then(|a| a.points.first()).map(|p| p.spawn),
+            captives: super::markers::markers(camp),
         }
     }
 }
@@ -211,16 +216,21 @@ pub fn view(areas: &Areas, colonies: &[Colony], visited: &Visited, roster: &Rost
     let from_near = |p: &Pos| (dist2([p[0], p[2]], [near[0], near[2]]), *p);
     let mut raids: Vec<Pos> = colonies.iter().filter(|c| c.claim.admits(player)).filter_map(|c| c.raid).collect();
     raids.sort_by_key(from_near);
+    let mut captives: Vec<super::markers::MapMarker> =
+        colonies.iter().filter(|c| c.claim.admits(player)).flat_map(|c| c.captives.iter().cloned()).collect();
+    captives.sort_by_key(|m| (from_near(&m.pos), m.id.clone()));
+    captives.dedup_by(|a, b| a.id == b.id);
     let held = |p: &Pos| claims::claimed_by(&areas.claims, *p).is_some_and(|i| areas.claims[i].admits(player));
     let mut fires: Vec<Pos> = colonies.iter().flat_map(|c| c.fires.iter().copied()).filter(held).collect();
     fires.sort_by_key(from_near);
     fires.dedup();
     let raids = raids.into_iter().map(|r| Mark { id: format!("raid-{}-{}", r[0], r[2]), letter: RAID_LETTER, color: RAID_COLOR, pos: r });
+    let captives = captives.into_iter().map(|m| Mark { id: m.id, letter: CAPTIVE_LETTER, color: m.colour, pos: m.pos });
     let fires = fires.into_iter().map(|f| Mark { id: format!("fire-{}-{}-{}", f[0], f[1], f[2]), letter: FIRE_LETTER, color: FIRE_COLOR, pos: f });
 
     let mut out = View::default();
     let mut room = MAX_BYTES - json_len(&out);
-    for mark in raids.chain(fires) {
+    for mark in raids.chain(captives).chain(fires) {
         if out.marks.len() < MAX_MARKERS && take(&mut room, &mark) {
             out.marks.push(mark);
         }

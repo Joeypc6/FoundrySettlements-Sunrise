@@ -2543,6 +2543,28 @@ pub fn all() -> Vec<CommandRegistration> {
                 Ok(camp.kidnapped.len() as i32)
             })
         }),
+        Command::new("foundry captive compass <name:word>").executes(|host, source, cmd| {
+            let player = player_of(source)?;
+            let uuid = player.uuid();
+            let name = word(cmd, "name").unwrap_or_default().to_owned();
+            let mut found: Option<(crate::core::markers::MapMarker, crate::core::Pos)> = None;
+            with_camp(host, source, |_, camp| {
+                if !camp.can(uuid, Action::ManageHuts) {
+                    return fail(tr!("message.foundry_settlements.no_manage_huts", "Your rank may not manage huts."));
+                }
+                let Some(marker) = crate::core::markers::find_revealed_marker(camp, &name) else {
+                    return fail(tr!("error.foundry_settlements.captive_no_outpost", "No known camp for %s.", name));
+                };
+                found = Some((marker, camp.hall.unwrap_or(camp.center)));
+                Ok(1)
+            })?;
+            let (marker, origin) = found.expect("set by with_camp");
+            if !super::markers::give_compass(host, player, &marker) {
+                return fail(tr!("error.foundry_settlements.inventory_full", "No free inventory slot for the compass."));
+            }
+            say(host, text(&crate::core::markers::location_line(origin, &marker)));
+            Ok(1)
+        }),
         Command::op("foundry captive take <colonist:word> <faction:integer(0,8)>", 2).executes(|host, source, cmd| {
             let name = word(cmd, "colonist").unwrap_or_default().to_owned();
             let faction = int(cmd, "faction").unwrap_or(6).clamp(0, 8) as u8;

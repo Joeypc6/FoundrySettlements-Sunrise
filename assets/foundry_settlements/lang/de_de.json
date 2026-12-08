@@ -2255,6 +2255,11 @@
   "error.foundry_settlements.captive_no_sleeper": "Dieser Kolonist ist kein zurückgekehrter Schläfer.",
   "error.foundry_settlements.captive_fate_usage": "Schicksal muss die, execute, turn, escape oder betray sein.",
   "error.foundry_settlements.captive_not_ready": "Diese Gefangenschaftsaktion ist noch nicht verfügbar.",
+  "marker.foundry_settlements.captive_camp": "Lager von %s",
+  "marker.foundry_settlements.unknown_camp": "Unbekanntes Gefangenenlager",
+  "message.foundry_settlements.captive_marker_at": "%s: %s %s (%s, %s Blöcke %s, noch %s Std.)",
+  "error.foundry_settlements.captive_no_outpost": "Kein bekanntes Lager für %s.",
+  "error.foundry_settlements.inventory_full": "Kein freier Inventarplatz für den Kompass.",
   "message.foundry_settlements.gift_no_emeralds": "Du hast keine Smaragde zum Verschenken.",
   "ui.foundry_settlements.link_factions": "Fraktionen",
   "ui.foundry_settlements.factions_title": "Fraktionen",
@@ -2353,5 +2358,9 @@
   "message.foundry_settlements.mobs_awake_set": "%s ist jetzt seit %s Tagen wach.",
   "message.foundry_settlements.hall_inhabited": "Hier lebt %s.",
   "message.foundry_settlements.sites_known_none": "Noch keine Fraktionsorte bekannt.",
-  "message.foundry_settlements.sites_known_row": "%s (%s) bei %s ~ %s (%s Blöcke, %s)"
+  "message.foundry_settlements.sites_known_row": "%s (%s) bei %s ~ %s (%s Blöcke, %s)",
+  "message.foundry_settlements.burn_self_tended": "Verbrennungen versorgt (Qualität %s%%).",
+  "message.foundry_settlements.burn_cooled": "Das Wasser kühlt deine frischen Verbrennungen.",
+  "message.foundry_settlements.burn_infected": "Eine deiner Verbrennungen hat sich entzündet!",
+  "message.foundry_settlements.burn_infection_cured": "Deine Brandwunden-Infektion ist abgeklungen."
 }

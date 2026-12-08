@@ -451,9 +451,20 @@ pub fn burn_away(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, block: &s
     gone
 }
 
-/// Turns the TNT block at `pos` of the overworld into primed TNT (vanilla's priming by fire is cancelled with the
-/// burn). `tnt_explodes` off keeps the block, as vanilla does. TODO(sunrise-org/sunrise#8297): there is no typed way to prime
-/// TNT, so this uses `summon` (which skips `tnt_primed`); a fake player's flint-and-steel UseOn is an untested alternative.
+const PRIMED_TNT_FUSE: i16 = 80;
+
+fn primed_tnt_pos(pos: Pos) -> [f64; 3] {
+    [f64::from(pos[0]) + 0.5, f64::from(pos[1]), f64::from(pos[2]) + 0.5]
+}
+
+fn primed_tnt_nbt() -> Compound {
+    Compound::from([(JavaString::from("fuse"), Tag::Short(PRIMED_TNT_FUSE))])
+}
+
+/// Turns the TNT block at `pos` into primed TNT (vanilla's priming by fire is cancelled with the
+/// burn). `tnt_explodes` off keeps the block, as vanilla does. Uses `LevelRef::summon` so it works
+/// in singleplayer as well as LAN/dedicated; TODO(sunrise-org/sunrise#8297): `summon` still skips
+/// `tnt_primed` until a dedicated prime-TNT API exists.
 pub fn prime_tnt(host: &mut dyn ServerHost, level: LevelRef, pos: Pos) -> bool {
     if host.game_rule("minecraft:tnt_explodes") == Ok(GameRuleValue::Bool(false)) {
         return false;
@@ -462,10 +473,13 @@ pub fn prime_tnt(host: &mut dyn ServerHost, level: LevelRef, pos: Pos) -> bool {
         return false;
     }
     let Some(air) = state_of(&*host, "minecraft:air") else { return false };
-    // The console runs in the overworld, where every managed fire is.
-    let line = format!("summon minecraft:tnt {:.1} {} {:.1} {{fuse:80}}", f64::from(pos[0]) + 0.5, pos[1], f64::from(pos[2]) + 0.5);
-    if !host.commands().run_command(&line) {
-        return false;
+    match level.summon(host, materials::TNT_ID, primed_tnt_pos(pos), primed_tnt_nbt()) {
+        Ok(Some(_)) => {}
+        Ok(None) => return false,
+        Err(err) => {
+            log::warn!("Foundry Settlements: summoning primed TNT at {pos:?} failed: {err:?}");
+            return false;
+        }
     }
     let _ = level.set_block(host, pos, air, BlockUpdateFlags::NEIGHBORS | BlockUpdateFlags::CLIENTS);
     let centre = [f64::from(pos[0]) + 0.5, f64::from(pos[1]) + 0.5, f64::from(pos[2]) + 0.5];
