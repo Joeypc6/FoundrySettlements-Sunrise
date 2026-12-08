@@ -15,7 +15,7 @@ fn defaults_match_the_table() {
     assert!(r.revival_side_effects);
     assert!(!r.raid_doctors_shelter);
     // VILLAGES-V1
-    assert_eq!((r.villages_vanilla, r.villages_convert), (false, true));
+    assert_eq!((r.villages_vanilla, r.villages_convert, r.zombie_infection), (false, true, false));
     // ANIMALS
     assert_eq!(
         (r.animals, r.animal_downed, r.animal_downed_seconds, r.animal_death_down_percent, r.animal_low_health_down_percent),

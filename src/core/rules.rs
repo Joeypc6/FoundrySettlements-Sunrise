@@ -136,6 +136,8 @@ pub struct Rules {
     pub villages_vanilla: bool,
     /// Existing and commanded villagers and traders become Sims.
     pub villages_convert: bool,
+    /// Colonists killed by zombies rise as zombie villagers instead of leaving a corpse.
+    pub zombie_infection: bool,
     // INFESTATION (specs/INFESTATION.md 8)
     pub infestations: bool,
     pub infestation_first_day: i32,
@@ -413,6 +415,7 @@ impl Default for Rules {
             // VILLAGES-V1
             villages_vanilla: false,
             villages_convert: true,
+            zombie_infection: false,
             // INFESTATION
             infestations: true,
             infestation_first_day: 10,
@@ -640,6 +643,7 @@ const KEYS: [(&str, Kind); 204] = [
     // VILLAGES-V1
     ("villages.vanilla", Kind::Bool),
     ("villages.convert", Kind::Bool),
+    ("zombie_infection", Kind::Bool),
     // INFESTATION
     ("infestations", Kind::Bool),
     ("infestation_first_day", Kind::Int(0, 1000)),
@@ -956,6 +960,7 @@ impl Rules {
             // VILLAGES-V1
             "villages.vanilla" => &mut self.villages_vanilla,
             "villages.convert" => &mut self.villages_convert,
+            "zombie_infection" => &mut self.zombie_infection,
             // INFESTATION
             "infestations" => &mut self.infestations,
             "infestation_spread" => &mut self.infestation_spread,

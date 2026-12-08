@@ -114,7 +114,7 @@ fn camp_of_row(land: &mut Land, block: &str, state: &[(&str, &str)], n: i32) -> 
     let mut camp = Camp::new(OWNER, "Test", O);
     camp.orders.push(BuildOrder {
         id: 1,
-        blueprint: Blueprint { name: "test".into(), parts, style: None, graves: Vec::new() },
+        blueprint: Blueprint { name: "test".into(), parts, style: None, graves: Vec::new(), volume: None },
         origin: O,
         rot: 0,
         staging: None,

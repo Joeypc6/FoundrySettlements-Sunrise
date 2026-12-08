@@ -1,0 +1,7 @@
+{
+  "entity": "minecraft:giant",
+  "body": "foundry_settlements:undead_humanoid",
+  "health_scale": 4.0,
+  "body_size": 6.0,
+  "corpse_hp": "auto"
+}

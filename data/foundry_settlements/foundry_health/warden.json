@@ -1,0 +1,7 @@
+{
+  "entity": "minecraft:warden",
+  "body": "foundry_settlements:humanoid",
+  "health_scale": 8.0,
+  "body_size": 3.0,
+  "corpse_hp": "auto"
+}

@@ -322,3 +322,37 @@ class ReleaseStaleTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+
+class StatusSyncTests(unittest.TestCase):
+    def test_swap_labels_sets_issue_status(self):
+        calls = []
+
+        class Api:
+            def add_label(self, n, l): pass
+            def remove_label(self, n, l): pass
+            def set_status(self, n, name): calls.append((n, name))
+
+        claim.swap_labels(Api(), 7, [{"name": "help needed"}], claimed=True)
+        claim.swap_labels(Api(), 7, [{"name": "active"}], claimed=False)
+        self.assertEqual(calls, [(7, "In progress"), (7, "Backlog")])
+
+    def test_status_failure_is_only_a_warning(self):
+        class Api:
+            def add_label(self, n, l): pass
+            def remove_label(self, n, l): pass
+            def set_status(self, n, name): raise RuntimeError("boom")
+
+        with redirect_stdout(io.StringIO()) as out:
+            claim.swap_labels(Api(), 3, [], claimed=True)
+        self.assertIn("could not set the status", out.getvalue())
+
+    def test_handle_closed_removes_active_label(self):
+        removed = []
+
+        class Api:
+            def remove_label(self, n, l): removed.append((n, l))
+
+        claim.handle_closed(Api(), 9)
+        self.assertEqual(removed, [(9, "active")])

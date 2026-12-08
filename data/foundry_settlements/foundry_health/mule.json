@@ -1,0 +1,7 @@
+{
+  "entity": "minecraft:mule",
+  "body": "foundry_settlements:quadruped",
+  "health_scale": 1.6,
+  "body_size": 2.4,
+  "corpse_hp": "auto"
+}

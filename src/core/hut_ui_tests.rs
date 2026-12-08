@@ -44,7 +44,7 @@ fn repair_click_orders_the_styled_building_of_the_hut() {
     let asked = std::cell::RefCell::new(Vec::new());
     let styled = |s: &str, b: &str, l: u8| {
         asked.borrow_mut().push((s.to_owned(), b.to_owned(), l));
-        Some(Blueprint { name: "nordic.farmer1".into(), parts: vec![Part { at: [0, 0, 0], block: "minecraft:stone".into(), item: "minecraft:stone".into(), facing: None, props: vec![] }], style: Some("nordic".into()), graves: Vec::new() })
+        Some(Blueprint { name: "nordic.farmer1".into(), parts: vec![Part { at: [0, 0, 0], block: "minecraft:stone".into(), item: "minecraft:stone".into(), facing: None, props: vec![] }], style: Some("nordic".into()), graves: Vec::new(), volume: None })
     };
     screens::apply_styled(&mut camp, Screen::Hut(wid), &Click::HutRepair { wp: wid }, false, &styled);
     assert_eq!(asked.borrow().len(), 1);
