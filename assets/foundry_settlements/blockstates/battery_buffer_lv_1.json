@@ -1,0 +1,19 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "foundry_settlements:block/battery_buffer_lv_1"
+    },
+    "facing=east": {
+      "model": "foundry_settlements:block/battery_buffer_lv_1",
+      "y": 90
+    },
+    "facing=south": {
+      "model": "foundry_settlements:block/battery_buffer_lv_1",
+      "y": 180
+    },
+    "facing=west": {
+      "model": "foundry_settlements:block/battery_buffer_lv_1",
+      "y": 270
+    }
+  }
+}
