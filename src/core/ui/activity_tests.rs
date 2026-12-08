@@ -1,0 +1,179 @@
+use super::activity::{compass_key, hut_at, stuck_secs};
+use super::build;
+use super::ids::{Act, Id};
+use super::paper::{Row, Tone};
+use super::paper_tests::english;
+use super::registry::{self, Window};
+use super::view::{Body, View};
+use crate::core::camp::{Camp, DirectOrder, Task, TaskKind};
+use crate::core::jobs::{Action, JobKey, Stage};
+use crate::core::prison;
+use crate::core::screens::{Click, Live, Screen};
+use crate::core::{Line, Work, blueprint};
+use crate::line;
+
+fn german() -> impl Fn(&str) -> Option<String> {
+    let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("assets/foundry_settlements/lang/de_de.json");
+    let map: std::collections::HashMap<String, String> = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    move |k| map.get(k).cloned()
+}
+
+fn fixture() -> (Camp, Live) {
+    let mut camp = Camp::new(1, "Oakridge", [0, 64, 0]);
+    camp.hall = Some([0, 64, 0]);
+    camp.rt.last_tick = Some(1000);
+    let order = camp.place_order(blueprint::hut(Work::Farm, 1), [20, 64, 20], 0, None, &[], None).unwrap();
+    camp.finish_order(order, 1);
+    let farm_station = camp.workplaces[0].station;
+
+    let mut add = |uuid: u128, name: &str| camp.recruit(uuid, name, 0).unwrap();
+    let zed = add(10, "Zed");
+    let ada = add(11, "Ada");
+    let bram = add(12, "Bram");
+    let cora = add(13, "Cora");
+    let dave = add(14, "Dave");
+    let eve = add(15, "Eve");
+    let finn = add(16, "Finn");
+    let gina = add(17, "Gina");
+    let _captive = camp.add_prisoner(99, "Prisoner Pete", prison::Kind::Raider, [5, 64, 5], 0);
+
+    fn set(camp: &mut Camp, id: crate::core::ColonistId) -> &mut crate::core::camp::Colonist {
+        camp.colonists.iter_mut().find(|c| c.id == id).unwrap()
+    }
+    set(&mut camp, ada).status = line!("job.foundry_settlements.harvest", "Harvest");
+    set(&mut camp, bram).asleep = true;
+    set(&mut camp, bram).status = line!("status.foundry_settlements.sleeping", "Sleeping");
+    set(&mut camp, cora).status = line!("job.foundry_settlements.dig", "Dig %s", "10 64 -40");
+    set(&mut camp, cora).task = Some(Task::new(
+        TaskKind::Job(JobKey::Dig { pos: [10, 64, -40] }),
+        vec![Stage { at: [10, 64, -40], action: Action::Break { pos: [10, 64, -40], tool: None }, dwell: 0 }],
+        Vec::new(),
+        760,
+    ));
+    set(&mut camp, dave).status = line!("status.foundry_settlements.eating", "Eating");
+    set(&mut camp, eve).status = line!("status.foundry_settlements.fleeing", "Fleeing a %s", "zombie");
+    set(&mut camp, finn).status = Line::default();
+    camp.rt.downed.push(finn);
+    set(&mut camp, gina).status = Line::default();
+    set(&mut camp, gina).order = Some(DirectOrder::MoveTo([30, 64, 0]));
+    set(&mut camp, zed).status = line!("status.foundry_settlements.idle", "Idle");
+
+    let live = Live {
+        viewer_pos: Some([0, 64, 0]),
+        positions: vec![
+            (ada, [40, 64, 0]),
+            (bram, farm_station),
+            (cora, [0, 64, -30]),
+            (dave, [0, 64, 0]),
+            (eve, [-20, 64, 20]),
+            (finn, [-30, 64, 0]),
+            (gina, [30, 64, 30]),
+        ],
+        ..Default::default()
+    };
+    (camp, live)
+}
+
+#[test]
+fn activity_tab_lists_colonists_in_order_with_activity_where_stuck_and_click() {
+    let (camp, live) = fixture();
+    let tr = english();
+    let (view, targets) = build::view(&camp, Screen::Activity, camp.owner, &live, 0).expect("activity window");
+    let encoded = view.encode();
+    assert_eq!(View::decode(&encoded).as_ref(), Some(&view));
+    let Body::Activity(page) = &view.body else { panic!("expected Body::Activity") };
+
+    assert_eq!(page.title.render(&tr), "Oakridge - Activity");
+    assert_eq!(page.sub.render(&tr), "8 colonists, 5 active, 1 stuck");
+    assert_eq!(page.rows.len(), 8, "prisoners are excluded");
+
+    let rendered: Vec<(String, String, Tone)> = page
+        .rows
+        .iter()
+        .map(|r| match r {
+            Row::Item { title, sub, tone, act } => {
+                assert!(*act);
+                (title.render(&tr), sub.render(&tr), *tone)
+            }
+            other => panic!("unexpected row {other:?}"),
+        })
+        .collect();
+
+    assert_eq!(rendered[0], ("Ada: Harvest".into(), "at 40, 64, 0 (E)".into(), Tone::Muted));
+    assert_eq!(rendered[1], ("Bram: Sleeping".into(), "in Farmer hut".into(), Tone::Muted));
+    assert_eq!(rendered[2], ("Cora: Dig 10 64 -40".into(), "at 0, 64, -30 (N) (stuck 12 s)".into(), Tone::Bad));
+    assert_eq!(rendered[3], ("Dave: Eating".into(), "in Town Hall".into(), Tone::Muted));
+    assert_eq!(rendered[4], ("Eve: Fleeing a zombie".into(), "at -20, 64, 20 (SW)".into(), Tone::Bad));
+    assert_eq!(rendered[5], ("Finn: Downed".into(), "at -30, 64, 0 (W)".into(), Tone::Bad));
+    assert_eq!(rendered[6], ("Gina: Drafted".into(), "at 30, 64, 30 (SE)".into(), Tone::Muted));
+    assert_eq!(rendered[7], ("Zed: Idle".into(), "unloaded".into(), Tone::Off));
+
+    let ada_id = camp.colonists.iter().find(|c| c.name == "Ada").unwrap().id;
+    let zed_id = camp.colonists.iter().find(|c| c.name == "Zed").unwrap().id;
+    assert_eq!(build::resolve(&targets, Id::new(Act::SheetRow, 0)), Some(Click::Open(Screen::Colonist(ada_id))));
+    assert_eq!(build::resolve(&targets, Id::new(Act::SheetRow, 7)), Some(Click::Open(Screen::Colonist(zed_id))));
+    assert_eq!(build::resolve(&targets, Id::new(Act::Back, 0)), Some(Click::Open(Screen::Camp)));
+}
+
+#[test]
+fn activity_tab_keys_exist_in_english_and_german() {
+    let (camp, live) = fixture();
+    let (view, _) = build::view(&camp, Screen::Activity, camp.owner, &live, 0).expect("activity window");
+    let Body::Activity(page) = &view.body else { panic!("expected Body::Activity") };
+    let mut keys = Vec::new();
+    page.title.keys(&mut keys);
+    page.sub.keys(&mut keys);
+    for row in &page.rows {
+        row.keys(&mut keys);
+    }
+    let en = english();
+    let de = german();
+    for k in &keys {
+        assert!(en(k).is_some(), "missing en_us key {k}");
+        assert!(de(k).is_some(), "missing de_de key {k}");
+    }
+    assert_eq!(de("ui.foundry_settlements.tab_activity").as_deref(), Some("Aktivität"));
+    assert_eq!(en("ui.foundry_settlements.tab_activity").as_deref(), Some("Activity"));
+}
+
+#[test]
+fn activity_tab_is_registered_on_hall_and_colony_strips() {
+    assert!(registry::tabs(Window::Hall).iter().any(|t| t.id == "foundry:hall/activity"));
+    assert!(registry::tabs(Window::Colony).iter().any(|t| t.id == "foundry:colony/activity"));
+}
+
+#[test]
+fn compass_covers_all_eight_directions_and_same_spot() {
+    let o = [0, 64, 0];
+    assert_eq!(compass_key(o, [0, 64, 0]), None);
+    assert_eq!(compass_key(o, [0, 64, -10]), Some("ui.foundry_settlements.dir_n"));
+    assert_eq!(compass_key(o, [10, 64, -10]), Some("ui.foundry_settlements.dir_ne"));
+    assert_eq!(compass_key(o, [10, 64, 0]), Some("ui.foundry_settlements.dir_e"));
+    assert_eq!(compass_key(o, [10, 64, 10]), Some("ui.foundry_settlements.dir_se"));
+    assert_eq!(compass_key(o, [0, 64, 10]), Some("ui.foundry_settlements.dir_s"));
+    assert_eq!(compass_key(o, [-10, 64, 10]), Some("ui.foundry_settlements.dir_sw"));
+    assert_eq!(compass_key(o, [-10, 64, 0]), Some("ui.foundry_settlements.dir_w"));
+    assert_eq!(compass_key(o, [-10, 64, -10]), Some("ui.foundry_settlements.dir_nw"));
+}
+
+#[test]
+fn empty_colony_shows_empty_row_and_hut_and_stuck_helpers_behave() {
+    let camp = Camp::new(1, "Quiet", [0, 64, 0]);
+    let (view, _) = build::view(&camp, Screen::Activity, camp.owner, &Live::default(), 0).expect("activity window");
+    let Body::Activity(page) = &view.body else { panic!("expected Body::Activity") };
+    let tr = english();
+    assert_eq!(page.rows.len(), 1);
+    match &page.rows[0] {
+        Row::Text { text, tone } => {
+            assert_eq!(text.render(&tr), "No colonists yet");
+            assert_eq!(*tone, Tone::Muted);
+        }
+        other => panic!("expected empty text row, got {other:?}"),
+    }
+    assert!(hut_at(&camp, [50, 64, 50]).is_none());
+    let mut c = crate::core::camp::Camp::new(1, "T", [0, 64, 0]);
+    c.rt.last_tick = Some(200);
+    let id = c.recruit(1, "Bob", 0).unwrap();
+    assert_eq!(stuck_secs(&c, &c.colonists[0]), None);
+    let _ = id;
+}

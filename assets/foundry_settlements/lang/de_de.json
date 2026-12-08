@@ -2787,5 +2787,19 @@
   "ui.foundry_settlements.response_ignore": "Ignorieren",
   "ui.foundry_settlements.response_default": "Kolonie-Standard (%s)",
   "ui.foundry_settlements.response_colony": "Kolonie-Standard",
-  "ui.foundry_settlements.response_colony_tip": "Ändert, was jeder Kolonist ohne eigene Wahl tut"
+  "ui.foundry_settlements.response_colony_tip": "Ändert, was jeder Kolonist ohne eigene Wahl tut",
+  "ui.foundry_settlements.tab_activity": "Aktivität",
+  "ui.foundry_settlements.activity_title": "%s - Aktivität",
+  "ui.foundry_settlements.activity_sum": "%s Kolonisten, %s aktiv",
+  "ui.foundry_settlements.activity_sum_stuck": "%s Kolonisten, %s aktiv, %s stecken fest",
+  "ui.foundry_settlements.activity_row": "%s: %s",
+  "ui.foundry_settlements.activity_empty": "Noch keine Kolonisten",
+  "ui.foundry_settlements.activity_in_hut": "in %s",
+  "ui.foundry_settlements.activity_at_dir": "bei %s, %s, %s (%s)",
+  "ui.foundry_settlements.activity_at": "bei %s, %s, %s",
+  "ui.foundry_settlements.activity_where_stuck": "%s (steckt %s s fest)",
+  "ui.foundry_settlements.activity_unloaded": "nicht geladen",
+  "ui.foundry_settlements.activity_town_hall": "Rathaus",
+  "ui.foundry_settlements.activity_drafted": "Einberufen",
+  "ui.foundry_settlements.activity_fleeing": "Flieht"
 }
