@@ -23,6 +23,8 @@ pub const MAX_BYTES: usize = 16 * 1024;
 pub const MAX_LABEL: usize = 48;
 /// A faction site is visited from its claim radius plus 32 blocks.
 pub const VISIT_REACH: i32 = claims::CLAIM_RADIUS * 16 + 32;
+/// Default blocks outside a colony's border at which it is discovered on the map.
+pub const DEFAULT_DISCOVERY_RADIUS: i32 = 64;
 /// Faction sites kept per player, the oldest forgotten first.
 pub const MAX_SEEN: usize = 128;
 /// Ticks between two structure lookups for one player.
@@ -147,6 +149,55 @@ pub struct Areas {
     areas: Vec<Option<Area>>,
 }
 
+/// Stable area id for a player colony.
+pub fn colony_id(claim: &Claim) -> String {
+    format!("colony-{}-{}", claim.center[0], claim.center[2])
+}
+
+/// Whether `at` is within `radius` blocks of `claim`'s chunk border (including inside).
+pub fn near_claim_border(claim: &Claim, at: Pos, radius: i32) -> bool {
+    let [cx, cz] = claims::chunk(claim.heart());
+    let r = claim.radius.max(0);
+    let min_x = (cx - r) * 16;
+    let max_x = (cx + r + 1) * 16 - 1;
+    let min_z = (cz - r) * 16;
+    let max_z = (cz + r + 1) * 16 - 1;
+    let dx = if at[0] < min_x { min_x - at[0] } else if at[0] > max_x { at[0] - max_x } else { 0 };
+    let dz = if at[2] < min_z { min_z - at[2] } else if at[2] > max_z { at[2] - max_z } else { 0 };
+    let lim = i64::from(radius.max(0));
+    i64::from(dx) * i64::from(dx) + i64::from(dz) * i64::from(dz) <= lim * lim
+}
+
+/// Player colonies each player has discovered on the map, saved with the world.
+pub type DiscoveredColonies = BTreeMap<u128, Vec<String>>;
+
+pub fn encode_discovered(discovered: &DiscoveredColonies) -> String {
+    serde_json::to_string(discovered).unwrap_or_default()
+}
+
+pub fn decode_discovered(text: &str) -> Result<DiscoveredColonies, String> {
+    serde_json::from_str(text).map_err(|e| e.to_string())
+}
+
+/// Records any colony whose border is within `discovery_radius` blocks of `at`; true when one was added.
+pub fn discover_colonies(colonies: &[Colony], seen: &mut Vec<String>, at: Pos, discovery_radius: i32) -> bool {
+    let mut added = false;
+    for colony in colonies {
+        if !near_claim_border(&colony.claim, at, discovery_radius) {
+            continue;
+        }
+        let id = colony_id(&colony.claim);
+        if !seen.contains(&id) {
+            seen.push(id);
+            if seen.len() > MAX_SEEN {
+                seen.remove(0);
+            }
+            added = true;
+        }
+    }
+    added
+}
+
 impl Areas {
     pub fn new(claims: Vec<Claim>) -> Areas {
         let areas = owned_chunks(&claims)
@@ -154,7 +205,7 @@ impl Areas {
             .zip(&claims)
             .map(|(chunks, c)| {
                 let runs = runs(&chunks);
-                (!runs.is_empty()).then(|| Area { id: format!("colony-{}-{}", c.center[0], c.center[2]), color: colour_of(c.center), label: label(&c.name), runs, faction: None })
+                (!runs.is_empty()).then(|| Area { id: colony_id(c), color: colour_of(c.center), label: label(&c.name), runs, faction: None })
             })
             .collect();
         Areas { claims, areas }
@@ -201,9 +252,25 @@ impl Discovery {
     /// structure that really starts there) is asked at most once per [`PROBE_EVERY`] and never for a known site.
     #[allow(clippy::too_many_arguments)]
     pub fn visit(&mut self, player: u128, seen: &mut Vec<Seen>, at: Pos, time: u64, seed: i64, inhabited_percent: i32, probe: impl FnOnce(&SeedSet, [i32; 2]) -> Option<String>) -> bool {
+        self.visit_with_radius(player, seen, at, time, seed, inhabited_percent, VISIT_REACH - claims::CLAIM_RADIUS * 16, probe)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn visit_with_radius(
+        &mut self,
+        player: u128,
+        seen: &mut Vec<Seen>,
+        at: Pos,
+        time: u64,
+        seed: i64,
+        inhabited_percent: i32,
+        discovery_radius: i32,
+        probe: impl FnOnce(&SeedSet, [i32; 2]) -> Option<String>,
+    ) -> bool {
         let mut probe = Some(probe);
         let mut added = false;
-        for key in sites::near(seed, at, VISIT_REACH) {
+        let reach = claims::CLAIM_RADIUS * 16 + discovery_radius.max(0);
+        for key in sites::near(seed, at, reach) {
             let SiteKey::Seed { set, cx, cz } = key else { continue };
             if seen.iter().any(|s| s.key == key) {
                 continue;
@@ -262,8 +329,20 @@ fn faction_area(claims: &[Claim], roster: &Roster, site: &Seen) -> Option<Area> 
 
 /// The view for `player`, from the cached areas, the colonies (in the same order as the claims) and the sites
 /// the player knows. It is within every cap by construction: raids are added first, then fires, then the
-/// player's colony areas, then faction areas, each nearest first.
+/// player's colony areas, then discovered colonies, then faction areas, each nearest first.
 pub fn view(areas: &Areas, colonies: &[Colony], visited: &Visited, roster: &Roster, player: u128, near: Pos) -> View {
+    view_with_discovered(areas, colonies, visited, &DiscoveredColonies::new(), roster, player, near)
+}
+
+pub fn view_with_discovered(
+    areas: &Areas,
+    colonies: &[Colony],
+    visited: &Visited,
+    discovered: &DiscoveredColonies,
+    roster: &Roster,
+    player: u128,
+    near: Pos,
+) -> View {
     let from_near = |p: &Pos| (dist2([p[0], p[2]], [near[0], near[2]]), *p);
     let mut raids: Vec<Pos> = colonies.iter().filter(|c| c.claim.admits(player)).filter_map(|c| c.raid).collect();
     raids.sort_by_key(from_near);
@@ -289,12 +368,18 @@ pub fn view(areas: &Areas, colonies: &[Colony], visited: &Visited, roster: &Rost
     }
     let mut mine: Vec<usize> = (0..colonies.len()).filter(|&i| colonies[i].claim.admits(player)).collect();
     mine.sort_by_key(|&i| dist2(claims::chunk(colonies[i].claim.heart()), claims::chunk(near)));
+    let known_colonies = discovered.get(&player);
+    let mut others: Vec<usize> = (0..colonies.len())
+        .filter(|&i| !colonies[i].claim.admits(player) && known_colonies.is_some_and(|list| list.contains(&colony_id(&colonies[i].claim))))
+        .collect();
+    others.sort_by_key(|&i| dist2(claims::chunk(colonies[i].claim.heart()), claims::chunk(near)));
     let mut known: Vec<&Seen> = visited.get(&player).into_iter().flatten().collect();
     known.sort_by_key(|s| dist2(s.pos, [near[0], near[2]]));
     let mine = mine.into_iter().filter_map(|i| areas.areas[i].clone());
+    let others = others.into_iter().filter_map(|i| areas.areas[i].clone());
     let theirs = known.into_iter().filter_map(|s| faction_area(&areas.claims, roster, s));
     let mut chunks = 0;
-    for area in mine.chain(theirs) {
+    for area in mine.chain(others).chain(theirs) {
         let n = area.chunk_count();
         if out.areas.len() < MAX_AREAS && chunks + n <= MAX_CHUNKS as u64 && take(&mut room, &area) {
             chunks += n;
