@@ -1120,7 +1120,7 @@ fn rumour_betrayal_death_hook_defers_without_reentering_state() {
     let _q = queues();
     let _ = state::take_deferred();
     with_state(|_| {
-        super::rumour_world::note(Note::BetrayedDied { uuid: 0xDEAD_7B01 });
+        super::rumour_world::note(Note::BetrayedDied { uuid: 0xDEAD_7B01, at: Some([2.0, 64.0, 2.0]) });
     });
     let notes: Vec<Note> = state::take_deferred()
         .into_iter()
@@ -1129,7 +1129,7 @@ fn rumour_betrayal_death_hook_defers_without_reentering_state() {
             _ => None,
         })
         .collect();
-    assert_eq!(notes, vec![Note::BetrayedDied { uuid: 0xDEAD_7B01 }]);
+    assert_eq!(notes, vec![Note::BetrayedDied { uuid: 0xDEAD_7B01, at: Some([2.0, 64.0, 2.0]) }]);
 }
 
 /// KIDNAP K10: turned raider `finalize_spawn`, `entity_join_level`, and `living_death` hooks reuse

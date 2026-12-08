@@ -165,6 +165,12 @@ pub fn build(b: &mut Rows<'_>, c: &Colonist) {
                         return;
                     }
                 }
+                if let Some(sleeper) = rumour::spied_verdict(rec) {
+                    let tone = if sleeper { Tone::Bad } else { Tone::Good };
+                    if !push_row(b, Row::text(Txt::from(rumour::spy_verdict_line(&rec.info.name, sleeper)), tone)) {
+                        return;
+                    }
+                }
             }
             for p in &camp.past {
                 let left = captive_left(c, &camp.kin, &p.name, ColonistId(p.id));
@@ -644,5 +650,58 @@ mod tests {
         camp.kidnapped[0].hours = until;
         let expired = screens::apply_by(&mut camp, owner, Screen::ColonistTab(alda, SOCIAL), &Click::ReadLetter { record: rec_id }, false, &|_, _, _| None);
         assert_eq!(expired, Some(Screen::ColonistTab(alda, SOCIAL)));
+    }
+
+    #[test]
+    fn spied_verdict_shown_on_social_tab_and_never_leaks_unspied() {
+        let (mut camp, ids) = social_camp(&["Alda", "Bram"]);
+        let alda = ids[0];
+        let _rec_id = make_record(&mut camp, 1, 3);
+        camp.kidnapped[0].hours = 48;
+        camp.kidnapped[0].reveal = Some(Reveal {
+            pos: [240, 64, 0],
+            until: 48 + 9 * 24,
+            named: true,
+            guards: 2,
+            built: false,
+            sleeper: true,
+            spied: false,
+            read: false,
+        });
+
+        let (v0, _) = built(&camp, Screen::ColonistTab(alda, SOCIAL), &Live::default());
+        let t0 = texts_of(&v0);
+        assert!(!t0.iter().any(|s| s.contains("turned") || s.contains("one of ours")), "unspied must not leak: {t0:?}");
+
+        camp.kidnapped[0].reveal.as_mut().unwrap().spied = true;
+        camp.kidnapped[0].reveal.as_mut().unwrap().sleeper = false;
+        let (p1, _) = built(&camp, Screen::ColonistTab(alda, SOCIAL), &Live::default());
+        assert!(p1.rows.iter().any(|r| matches!(r, Row::Text { text, tone: Tone::Good } if en(text).contains("still one of ours"))));
+
+        camp.kidnapped[0].reveal.as_mut().unwrap().sleeper = true;
+        let (p2, _) = built(&camp, Screen::ColonistTab(alda, SOCIAL), &Live::default());
+        assert!(p2.rows.iter().any(|r| matches!(r, Row::Text { text, tone: Tone::Bad } if en(text).contains("has been turned"))));
+        let v2 = build::view(&camp, Screen::ColonistTab(alda, SOCIAL), camp.owner, &Live::default(), 0).unwrap().0;
+
+        // Escorted/escaping home after rescue preserves spied verdict via flags.
+        camp.kidnapped[0].reveal = None;
+        camp.kidnapped[0].flags |= crate::core::kidnap::FLAG_SPIED | crate::core::kidnap::FLAG_SLEEPER;
+        camp.kidnapped[0].state = CaptiveState::Escaping { arrives: 60, safe: true };
+        let (p3, _) = built(&camp, Screen::ColonistTab(alda, SOCIAL), &Live::default());
+        assert!(p3.rows.iter().any(|r| matches!(r, Row::Text { text, tone: Tone::Bad } if en(text).contains("has been turned"))));
+
+        // Both English and German verdict lines resolve and compose cleanly inside the Social tab.
+        let en_tr = english();
+        let de_tr = german();
+        for (lang_name, tr) in [("en", &en_tr as &dyn Fn(&str) -> Option<String>), ("de", &de_tr as &dyn Fn(&str) -> Option<String>)] {
+            for r in &p2.rows {
+                if let Row::Text { text, .. } = r {
+                    let s = text.render(tr);
+                    assert!(!s.contains(".foundry_settlements."), "{lang_name} missing key: {s}");
+                }
+            }
+            let f = compose(&v2, 0, &Env { measure: &measure, tr, pointer: [10.0, 185.0], pressed: None });
+            assert!(!f.cmds.is_empty(), "{lang_name} composed empty");
+        }
     }
 }

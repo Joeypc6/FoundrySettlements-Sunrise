@@ -246,7 +246,11 @@ pub fn captured(camp: &mut Camp, uuid: u128) -> bool {
 
 /// A hit on a raider of this camp; the last few weigh on its death roll.
 pub fn hurt(camp: &mut Camp, uuid: u128, hit: HitCtx) -> bool {
-    if !raid_run::on_roster(camp, uuid) {
+    let betrayed = camp
+        .kidnapped
+        .iter()
+        .any(|r| matches!(r.state, super::kidnap::CaptiveState::Betrayed { entity } if entity == uuid));
+    if !raid_run::on_roster(camp, uuid) && !betrayed {
         return false;
     }
     let hits = camp.raid_ai.fates.hits.entry(uuid).or_default();
@@ -268,8 +272,18 @@ pub fn damage_of(weapon: Option<&str>) -> Damage {
 }
 
 fn roster(camp: &Camp) -> Vec<(u128, String)> {
-    let Some(raid) = camp.raids.active.as_ref() else { return Vec::new() };
-    raid.points.iter().flat_map(|p| p.members.iter().map(|m| (m.uuid, m.kind.clone()))).collect()
+    let mut out: Vec<(u128, String)> = camp
+        .raids
+        .active
+        .as_ref()
+        .map(|raid| raid.points.iter().flat_map(|p| p.members.iter().map(|m| (m.uuid, m.kind.clone()))).collect())
+        .unwrap_or_default();
+    for rec in &camp.kidnapped {
+        if let super::kidnap::CaptiveState::Betrayed { entity } = rec.state {
+            out.push((entity, super::turned::ENTITY.to_owned()));
+        }
+    }
+    out
 }
 
 /// First sight of a raider at a third of its health: it dies of it, or lies there.
@@ -294,13 +308,20 @@ fn go_down(camp: &mut Camp, w: &mut dyn World, now: u64) {
         match fate {
             Fate::Dies => w.raider_kill(uuid),
             Fate::Downed => {
-                let faction = camp.raids.active.as_ref().and_then(|r| r.faction);
-                let turned_record = camp
-                    .raids
-                    .active
-                    .as_ref()
-                    .and_then(|r| r.points.iter().flat_map(|p| &p.members).find(|m| m.uuid == uuid))
-                    .and_then(|m| m.turned_record);
+                let betrayed = camp.kidnapped.iter().find_map(|r| match r.state {
+                    super::kidnap::CaptiveState::Betrayed { entity } if entity == uuid => Some((r.info.faction, r.info.record_id)),
+                    _ => None,
+                });
+                let faction = betrayed
+                    .map(|(f, _)| f)
+                    .or_else(|| camp.raids.active.as_ref().and_then(|r| r.faction));
+                let turned_record = betrayed.map(|(_, id)| id).or_else(|| {
+                    camp.raids
+                        .active
+                        .as_ref()
+                        .and_then(|r| r.points.iter().flat_map(|p| &p.members).find(|m| m.uuid == uuid))
+                        .and_then(|m| m.turned_record)
+                });
                 camp.raid_ai.fates.downed.push(Down { uuid, kind, faction, since: now, turned_record });
                 let dropped: Vec<u128> = camp.raid_ai.fates.carrying.iter().filter(|c| c.0 == uuid).map(|c| c.1).collect();
                 if !dropped.is_empty() {
@@ -485,12 +506,20 @@ pub fn tick(camp: &mut Camp, w: &mut dyn World) {
     }
     if camp.raids.active.is_none() {
         spill_all_loot(camp, w);
+        let betrayed: BTreeSet<u128> = camp
+            .kidnapped
+            .iter()
+            .filter_map(|r| match r.state {
+                super::kidnap::CaptiveState::Betrayed { entity } => Some(entity),
+                _ => None,
+            })
+            .collect();
         let fates = &mut camp.raid_ai.fates;
         fates.raid = None;
         fates.carrying.clear();
-        fates.hits.clear();
+        fates.hits.retain(|u, _| betrayed.contains(u));
         let down: BTreeSet<u128> = fates.downed.iter().map(|d| d.uuid).collect();
-        fates.rolled.retain(|u| down.contains(u));
+        fates.rolled.retain(|u| down.contains(u) || betrayed.contains(u));
         camp.raid_ai.groups.clear();
     }
     for (uuid, _) in roster(camp) {
