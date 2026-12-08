@@ -1,0 +1,7 @@
+{
+  "entity": "foundry_settlements:pharao",
+  "body": "foundry_settlements:undead_humanoid",
+  "health_scale": 4.5,
+  "body_size": 1.0,
+  "corpse_hp": "auto"
+}

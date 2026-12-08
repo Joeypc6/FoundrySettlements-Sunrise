@@ -1,0 +1,7 @@
+{
+  "entity": "minecraft:fox",
+  "body": "foundry_settlements:quadruped",
+  "health_scale": 0.7,
+  "body_size": 0.55,
+  "corpse_hp": "auto"
+}

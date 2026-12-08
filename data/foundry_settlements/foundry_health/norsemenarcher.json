@@ -1,0 +1,7 @@
+{
+  "entity": "foundry_settlements:norsemenarcher",
+  "body": "foundry_settlements:humanoid",
+  "health_scale": 0.8,
+  "body_size": 1.0,
+  "corpse_hp": "auto"
+}

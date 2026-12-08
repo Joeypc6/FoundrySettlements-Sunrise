@@ -1,0 +1,7 @@
+{
+  "entity": "minecraft:frog",
+  "body": "foundry_settlements:quadruped",
+  "health_scale": 0.29,
+  "body_size": 0.2,
+  "corpse_hp": "auto"
+}

@@ -1,0 +1,7 @@
+{
+  "entity": "minecraft:bat",
+  "body": "foundry_settlements:bird",
+  "health_scale": 0.1,
+  "body_size": 0.15,
+  "corpse_hp": "auto"
+}

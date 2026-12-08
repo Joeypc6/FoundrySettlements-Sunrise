@@ -38,6 +38,7 @@ pub mod gore_client;
 pub mod graves;
 pub mod guide_pages;
 pub mod hall;
+pub mod health;
 pub mod hitscan;
 pub mod huts;
 pub mod infest;
