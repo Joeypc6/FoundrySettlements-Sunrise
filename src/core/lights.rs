@@ -11,9 +11,12 @@
 //!   Sunrise Extras' built-in dynamic lights.
 
 use super::camp::{Camp, Colonist, TaskKind, block_of};
-use super::rooms::Room;
+use super::power::{PowerGrid, PowerNode};
+use super::raids::Culture;
+use super::rooms::{Role, Room};
 use super::{Pos, Slot, Vec3, Work, World};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 
 /// Light level below which a space counts as dark (triggers darkness mood thought and work penalty).
 pub const DARKNESS_THRESHOLD: u8 = 4;
@@ -43,27 +46,203 @@ pub const BURNING_LEVEL: u8 = 15;
 pub const TORCH_ITEM: &str = "minecraft:torch";
 pub const LANTERN_ITEM: &str = "minecraft:lantern";
 
+/// LIGHT2 block and item identifiers.
+pub const COLORED_LAMP_BLOCK: &str = "foundry_settlements:colored_lamp";
+pub const RAID_ALARM_BLOCK: &str = "foundry_settlements:raid_alarm_light";
+pub const LIGHTING_TOOL_ITEM: &str = "foundry_settlements:lighting_tool";
+
+pub const LAMP_LEVEL: u8 = 15;
+pub const ALARM_LEVEL: u8 = 12;
+pub const MEDICAL_BAY_LEVEL: u8 = 12;
+pub const CAMPFIRE_LEVEL: u8 = 14;
+pub const FESTIVAL_LEVEL: u8 = 13;
+
 /// Runtime settings mirrored from [`super::rules::Rules`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Settings {
     pub dynamic: bool,
+    pub colored: bool,
+    pub alarm: bool,
+    pub flicker: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { dynamic: true }
+        Self { dynamic: true, colored: true, alarm: true, flicker: true }
     }
 }
 
 impl Settings {
     pub fn of(r: &super::rules::Rules) -> Self {
-        Self { dynamic: r.lights_dynamic }
+        Self {
+            dynamic: r.lights_dynamic,
+            colored: r.lights_colored,
+            alarm: r.lights_alarm,
+            flicker: r.lights_flicker,
+        }
     }
 }
 
-/// Kind of dynamic light source (LIGHT1 covers carried lights, raider torches, and fire).
+/// 16 dye colours supported by `foundry_settlements:colored_lamp`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LampColor {
+    #[default]
+    White,
+    Orange,
+    Magenta,
+    LightBlue,
+    Yellow,
+    Lime,
+    Pink,
+    Gray,
+    LightGray,
+    Cyan,
+    Purple,
+    Blue,
+    Brown,
+    Green,
+    Red,
+    Black,
+}
+
+impl LampColor {
+    pub const ALL: [LampColor; 16] = [
+        Self::White,
+        Self::Orange,
+        Self::Magenta,
+        Self::LightBlue,
+        Self::Yellow,
+        Self::Lime,
+        Self::Pink,
+        Self::Gray,
+        Self::LightGray,
+        Self::Cyan,
+        Self::Purple,
+        Self::Blue,
+        Self::Brown,
+        Self::Green,
+        Self::Red,
+        Self::Black,
+    ];
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::White => "white",
+            Self::Orange => "orange",
+            Self::Magenta => "magenta",
+            Self::LightBlue => "light_blue",
+            Self::Yellow => "yellow",
+            Self::Lime => "lime",
+            Self::Pink => "pink",
+            Self::Gray => "gray",
+            Self::LightGray => "light_gray",
+            Self::Cyan => "cyan",
+            Self::Purple => "purple",
+            Self::Blue => "blue",
+            Self::Brown => "brown",
+            Self::Green => "green",
+            Self::Red => "red",
+            Self::Black => "black",
+        }
+    }
+
+    pub fn from_str(s: &str) -> Option<Self> {
+        match s {
+            "white" => Some(Self::White),
+            "orange" => Some(Self::Orange),
+            "magenta" => Some(Self::Magenta),
+            "light_blue" => Some(Self::LightBlue),
+            "yellow" => Some(Self::Yellow),
+            "lime" => Some(Self::Lime),
+            "pink" => Some(Self::Pink),
+            "gray" => Some(Self::Gray),
+            "light_gray" => Some(Self::LightGray),
+            "cyan" => Some(Self::Cyan),
+            "purple" => Some(Self::Purple),
+            "blue" => Some(Self::Blue),
+            "brown" => Some(Self::Brown),
+            "green" => Some(Self::Green),
+            "red" => Some(Self::Red),
+            "black" => Some(Self::Black),
+            _ => None,
+        }
+    }
+
+    pub fn from_dye_item(item: &str) -> Option<Self> {
+        let bare = item.strip_prefix("minecraft:")?.strip_suffix("_dye")?;
+        Self::from_str(bare)
+    }
+
+    pub const fn next(self) -> Self {
+        match self {
+            Self::White => Self::Orange,
+            Self::Orange => Self::Magenta,
+            Self::Magenta => Self::LightBlue,
+            Self::LightBlue => Self::Yellow,
+            Self::Yellow => Self::Lime,
+            Self::Lime => Self::Pink,
+            Self::Pink => Self::Gray,
+            Self::Gray => Self::LightGray,
+            Self::LightGray => Self::Cyan,
+            Self::Cyan => Self::Purple,
+            Self::Purple => Self::Blue,
+            Self::Blue => Self::Brown,
+            Self::Brown => Self::Green,
+            Self::Green => Self::Red,
+            Self::Red => Self::Black,
+            Self::Black => Self::White,
+        }
+    }
+
+    /// Visual RGB tint (`0xRRGGBB`) emitted by a coloured lamp of this colour.
+    pub const fn rgb(self) -> u32 {
+        match self {
+            Self::White => 0xFFF8E7,
+            Self::Orange => 0xFF8C24,
+            Self::Magenta => 0xD946EF,
+            Self::LightBlue => 0x5CC8FF,
+            Self::Yellow => 0xFFE84A,
+            Self::Lime => 0x7CFF4A,
+            Self::Pink => 0xFF85C0,
+            Self::Gray => 0x8A94A6,
+            Self::LightGray => 0xC8D0DC,
+            Self::Cyan => 0x22D3EE,
+            Self::Purple => 0xA855F7,
+            Self::Blue => 0x3B82F6,
+            Self::Brown => 0xB46B3A,
+            Self::Green => 0x34D358,
+            Self::Red => 0xFF3333,
+            Self::Black => 0x4A4E69,
+        }
+    }
+
+    pub const fn lang_key(self) -> &'static str {
+        match self {
+            Self::White => "color.foundry_settlements.white",
+            Self::Orange => "color.foundry_settlements.orange",
+            Self::Magenta => "color.foundry_settlements.magenta",
+            Self::LightBlue => "color.foundry_settlements.light_blue",
+            Self::Yellow => "color.foundry_settlements.yellow",
+            Self::Lime => "color.foundry_settlements.lime",
+            Self::Pink => "color.foundry_settlements.pink",
+            Self::Gray => "color.foundry_settlements.gray",
+            Self::LightGray => "color.foundry_settlements.light_gray",
+            Self::Cyan => "color.foundry_settlements.cyan",
+            Self::Purple => "color.foundry_settlements.purple",
+            Self::Blue => "color.foundry_settlements.blue",
+            Self::Brown => "color.foundry_settlements.brown",
+            Self::Green => "color.foundry_settlements.green",
+            Self::Red => "color.foundry_settlements.red",
+            Self::Black => "color.foundry_settlements.black",
+        }
+    }
+}
+
+/// Kind of dynamic or coloured light source (LIGHT1 + LIGHT2).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum LightSourceKind {
+    RaidAlarm,
     BurningEntity,
     BurningBuilding,
     RaiderTorch,
@@ -71,12 +250,18 @@ pub enum LightSourceKind {
     CarriedTorch,
     CarriedSoul,
     CarriedItem,
+    ColoredLamp,
+    MedicalBay,
+    SoulFire,
+    Campfire,
+    Festival,
 }
 
 impl LightSourceKind {
-    /// Importance rank: lower numbers win under the engine cap (leaves rank 0 for LIGHT2 alarms).
+    /// Importance rank: lower numbers win under the engine cap (alarms first, then fire/carried, then decorative).
     pub const fn priority(self) -> u8 {
         match self {
+            Self::RaidAlarm => 0,
             Self::BurningEntity => 1,
             Self::BurningBuilding => 2,
             Self::RaiderTorch => 3,
@@ -84,12 +269,18 @@ impl LightSourceKind {
             Self::CarriedTorch => 5,
             Self::CarriedSoul => 6,
             Self::CarriedItem => 7,
+            Self::ColoredLamp => 8,
+            Self::MedicalBay => 9,
+            Self::SoulFire => 10,
+            Self::Campfire => 11,
+            Self::Festival => 12,
         }
     }
 
     /// Default RGB tint (`0xRRGGBB`) for visual lights.
     pub const fn rgb(self) -> u32 {
         match self {
+            Self::RaidAlarm => 0xFF1A1A,
             Self::BurningEntity => 0xFF6B1A,
             Self::BurningBuilding => 0xFF7B24,
             Self::RaiderTorch => 0xFF9433,
@@ -97,7 +288,23 @@ impl LightSourceKind {
             Self::CarriedTorch => 0xFFA84C,
             Self::CarriedSoul => 0x4CD4FF,
             Self::CarriedItem => 0xFFE6A3,
+            Self::ColoredLamp => LampColor::White.rgb(),
+            Self::MedicalBay => 0xD6F0FF,
+            Self::SoulFire => 0x38C6FF,
+            Self::Campfire => 0xFF8C2B,
+            Self::Festival => 0xFF55AA,
         }
+    }
+
+    pub const fn flickers(self) -> bool {
+        matches!(
+            self,
+            Self::BurningEntity
+                | Self::BurningBuilding
+                | Self::RaiderTorch
+                | Self::CarriedTorch
+                | Self::Campfire
+        )
     }
 }
 
@@ -125,12 +332,17 @@ pub struct DynamicLight {
 impl DynamicLight {
     /// Builds a validated visual light from world position, kind, and light level (1..=15).
     pub fn new(pos: [f64; 3], kind: LightSourceKind, level: u8) -> Self {
+        Self::colored(pos, kind, level, kind.rgb())
+    }
+
+    /// Builds a validated visual light with an explicit RGB tint (`0xRRGGBB`).
+    pub fn colored(pos: [f64; 3], kind: LightSourceKind, level: u8, rgb: u32) -> Self {
         let clamped = level.clamp(1, 15);
         Self {
             pos,
             kind,
             level: clamped,
-            rgb: kind.rgb(),
+            rgb: rgb & 0x00FF_FFFF,
             radius: (f32::from(clamped)).clamp(0.25, 16.0),
             intensity: ((f32::from(clamped) / 15.0) * 0.85).clamp(0.0, 1.0),
             priority: kind.priority(),
@@ -437,6 +649,296 @@ pub fn rank_visual_lights(
     ranked.into_iter().map(|(_, _, l)| l).collect()
 }
 
+/// Pulsing intensity for raid alarm lights (0.35x..=1.0x base when flicker is enabled).
+pub fn alarm_pulse_intensity(base: f32, time_secs: f32, flicker: bool) -> f32 {
+    let b = base.clamp(0.0, 1.0);
+    if !flicker {
+        return b;
+    }
+    let wave = 0.5 + 0.5 * (time_secs * std::f32::consts::TAU * 1.25).sin();
+    (b * (0.35 + 0.65 * wave)).clamp(0.0, 1.0)
+}
+
+/// Subtle warm flicker for fire/torch/campfire lights (0.85x..=1.0x base when flicker is enabled).
+pub fn fire_flicker_intensity(base: f32, pos: [f64; 3], time_secs: f32, flicker: bool) -> f32 {
+    let b = base.clamp(0.0, 1.0);
+    if !flicker {
+        return b;
+    }
+    let seed = (pos[0] * 1.7 + pos[1] * 2.3 + pos[2] * 3.1) as f32;
+    let wave = 0.5 + 0.5 * (time_secs * 9.0 + seed).sin() * (time_secs * 5.3 + seed * 0.7).cos();
+    (b * (0.85 + 0.15 * wave)).clamp(0.0, 1.0)
+}
+
+/// Smooth hue cycle (`0xRRGGBB`) for party, wedding, and festival lights.
+pub fn festival_rgb(time_secs: f32) -> u32 {
+    let hue = (time_secs * 0.18).rem_euclid(1.0) * 6.0;
+    let sector = hue.floor() as u32 % 6;
+    let frac = hue - hue.floor();
+    let (r, g, b) = match sector {
+        0 => (1.0, frac, 0.2),
+        1 => (1.0 - frac * 0.8, 1.0, 0.2),
+        2 => (0.2, 1.0, 0.2 + frac * 0.8),
+        3 => (0.2, 1.0 - frac * 0.8, 1.0),
+        4 => (0.2 + frac * 0.8, 0.2, 1.0),
+        _ => (1.0, 0.2, 1.0 - frac * 0.8),
+    };
+    let ri = (r.clamp(0.0, 1.0) * 255.0).round() as u32;
+    let gi = (g.clamp(0.0, 1.0) * 255.0).round() as u32;
+    let bi = (b.clamp(0.0, 1.0) * 255.0).round() as u32;
+    (ri << 16) | (gi << 8) | bi
+}
+
+/// Applies client-side pulse, flicker, or colour-cycle animation to a visual light.
+pub fn animate_visual_light(mut light: DynamicLight, time_secs: f32, flicker: bool) -> DynamicLight {
+    match light.kind {
+        LightSourceKind::RaidAlarm => {
+            light.intensity = alarm_pulse_intensity(light.intensity, time_secs, flicker);
+        }
+        LightSourceKind::Festival => {
+            if flicker {
+                light.rgb = festival_rgb(time_secs);
+            }
+        }
+        k if k.flickers() => {
+            light.intensity = fire_flicker_intensity(light.intensity, light.pos, time_secs, flicker);
+        }
+        _ => {}
+    }
+    light
+}
+
+/// Saved state of a placed `foundry_settlements:colored_lamp` block.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LampEntry {
+    pub color: LampColor,
+    #[serde(default = "default_true")]
+    pub lit: bool,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+impl Default for LampEntry {
+    fn default() -> Self {
+        Self { color: LampColor::White, lit: true }
+    }
+}
+
+/// Saved state of a placed `foundry_settlements:raid_alarm_light` block.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AlarmEntry {
+    #[serde(default)]
+    pub active: bool,
+}
+
+mod pos_map {
+    use super::Pos;
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+    use std::collections::BTreeMap;
+
+    pub fn serialize<V: Serialize, S: Serializer>(map: &BTreeMap<Pos, V>, s: S) -> Result<S::Ok, S::Error> {
+        let string_map: BTreeMap<String, &V> = map.iter().map(|(p, v)| (format!("{},{},{}", p[0], p[1], p[2]), v)).collect();
+        string_map.serialize(s)
+    }
+
+    pub fn deserialize<'de, V: Deserialize<'de>, D: Deserializer<'de>>(d: D) -> Result<BTreeMap<Pos, V>, D::Error> {
+        let string_map = BTreeMap::<String, V>::deserialize(d)?;
+        let mut out = BTreeMap::new();
+        for (k, v) in string_map {
+            let mut it = k.split(',');
+            let (Some(x), Some(y), Some(z), None) = (it.next(), it.next(), it.next(), it.next()) else { continue };
+            if let (Ok(x), Ok(y), Ok(z)) = (x.parse(), y.parse(), z.parse()) {
+                out.insert([x, y, z], v);
+            }
+        }
+        Ok(out)
+    }
+}
+
+/// World-wide store of placed coloured lamps and raid alarm lights, persisted in `world.json`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LightStore {
+    #[serde(with = "pos_map", default)]
+    pub lamps: BTreeMap<Pos, LampEntry>,
+    #[serde(with = "pos_map", default)]
+    pub alarms: BTreeMap<Pos, AlarmEntry>,
+}
+
+impl LightStore {
+    pub fn is_empty(&self) -> bool {
+        self.lamps.is_empty() && self.alarms.is_empty()
+    }
+
+    pub fn lamp(&self, pos: Pos) -> Option<LampEntry> {
+        self.lamps.get(&pos).copied()
+    }
+
+    pub fn alarm(&self, pos: Pos) -> Option<AlarmEntry> {
+        self.alarms.get(&pos).copied()
+    }
+
+    pub fn set_lamp(&mut self, pos: Pos, color: LampColor, lit: bool) {
+        self.alarms.remove(&pos);
+        self.lamps.insert(pos, LampEntry { color, lit });
+    }
+
+    pub fn set_alarm(&mut self, pos: Pos, active: bool) {
+        self.lamps.remove(&pos);
+        self.alarms.insert(pos, AlarmEntry { active });
+    }
+
+    pub fn remove(&mut self, pos: Pos) -> bool {
+        self.lamps.remove(&pos).is_some() || self.alarms.remove(&pos).is_some()
+    }
+
+    pub fn set_lamp_color(&mut self, pos: Pos, color: LampColor) -> Option<LampEntry> {
+        let entry = self.lamps.get_mut(&pos)?;
+        entry.color = color;
+        Some(*entry)
+    }
+
+    pub fn cycle_lamp_color(&mut self, pos: Pos) -> Option<LampEntry> {
+        let entry = self.lamps.get_mut(&pos)?;
+        entry.color = entry.color.next();
+        Some(*entry)
+    }
+
+    pub fn toggle_lamp(&mut self, pos: Pos) -> Option<LampEntry> {
+        let entry = self.lamps.get_mut(&pos)?;
+        entry.lit = !entry.lit;
+        Some(*entry)
+    }
+}
+
+/// Whether `pos` lies inside `camp`'s claimed chunk radius.
+pub fn camp_contains_pos(camp: &Camp, pos: Pos) -> bool {
+    let heart = camp.hall.unwrap_or(camp.center);
+    let dx = (pos[0].div_euclid(16) - heart[0].div_euclid(16)).abs();
+    let dz = (pos[2].div_euclid(16) - heart[2].div_euclid(16)).abs();
+    dx <= camp.claim_radius && dz <= camp.claim_radius
+}
+
+/// Checks whether a raid alarm at `pos` has power: intact adjacent power node when wired, or standalone when unwired.
+pub fn alarm_has_power(grid: &PowerGrid, pos: Pos, power_enabled: bool) -> bool {
+    if !power_enabled {
+        return true;
+    }
+    let neighbors = [
+        [pos[0] + 1, pos[1], pos[2]],
+        [pos[0] - 1, pos[1], pos[2]],
+        [pos[0], pos[1] + 1, pos[2]],
+        [pos[0], pos[1] - 1, pos[2]],
+        [pos[0], pos[1], pos[2] + 1],
+        [pos[0], pos[1], pos[2] - 1],
+    ];
+    let mut saw_node = false;
+    for n in neighbors {
+        if let Some(node) = grid.node(n) {
+            saw_node = true;
+            if !matches!(node, PowerNode::BurntCable) {
+                return true;
+            }
+        }
+    }
+    !saw_node
+}
+
+/// Updates every placed raid alarm light from active colony raids and returns `(pos, active)` transitions.
+pub fn update_alarm_states(
+    camps: &[Camp],
+    grid: &PowerGrid,
+    store: &mut LightStore,
+    alarm_enabled: bool,
+    power_enabled: bool,
+) -> Vec<(Pos, bool)> {
+    let mut changes = Vec::new();
+    for (&pos, entry) in &mut store.alarms {
+        let want = alarm_enabled
+            && alarm_has_power(grid, pos, power_enabled)
+            && camps.iter().any(|c| c.raids.active.is_some() && camp_contains_pos(c, pos));
+        if entry.active != want {
+            entry.active = want;
+            changes.push((pos, want));
+        }
+    }
+    changes
+}
+
+/// Collects visual lights for placed coloured lamps and active raid alarm lights.
+pub fn store_visual_lights(store: &LightStore, settings: Settings) -> Vec<DynamicLight> {
+    let mut out = Vec::new();
+    if settings.alarm {
+        for (&pos, entry) in &store.alarms {
+            if entry.active {
+                out.push(DynamicLight::new(
+                    [f64::from(pos[0]) + 0.5, f64::from(pos[1]) + 0.5, f64::from(pos[2]) + 0.5],
+                    LightSourceKind::RaidAlarm,
+                    ALARM_LEVEL,
+                ));
+            }
+        }
+    }
+    if settings.colored {
+        for (&pos, entry) in &store.lamps {
+            if entry.lit {
+                out.push(DynamicLight::colored(
+                    [f64::from(pos[0]) + 0.5, f64::from(pos[1]) + 0.5, f64::from(pos[2]) + 0.5],
+                    LightSourceKind::ColoredLamp,
+                    LAMP_LEVEL,
+                    entry.color.rgb(),
+                ));
+            }
+        }
+    }
+    out
+}
+
+/// Collects camp-derived coloured lights (medical bay cool white, pharaoh raid soul blue).
+pub fn camp_colored_lights(camp: &Camp, settings: Settings) -> Vec<DynamicLight> {
+    let mut out = Vec::new();
+    if !settings.colored {
+        return out;
+    }
+    for room in &camp.rt.rooms.rooms {
+        if room.role == Role::Hospital && !room.cells.is_empty() {
+            let n = room.cells.len() as f64;
+            let (mut sx, mut sy, mut sz) = (0.0, 0.0, 0.0);
+            for c in &room.cells {
+                sx += f64::from(c[0]) + 0.5;
+                sy += f64::from(c[1]) + 1.5;
+                sz += f64::from(c[2]) + 0.5;
+            }
+            out.push(DynamicLight::new([sx / n, sy / n, sz / n], LightSourceKind::MedicalBay, MEDICAL_BAY_LEVEL));
+        }
+    }
+    if let Some(active) = &camp.raids.active {
+        let is_soul = active.culture == Culture::Egyptian;
+        let kind = if is_soul { LightSourceKind::SoulFire } else { LightSourceKind::Campfire };
+        let level = if is_soul { SOUL_LEVEL } else { CAMPFIRE_LEVEL };
+        for pt in &active.points {
+            if pt.campfires.is_empty() && is_soul {
+                out.push(DynamicLight::new(
+                    [f64::from(pt.spawn[0]) + 0.5, f64::from(pt.spawn[1]) + 1.0, f64::from(pt.spawn[2]) + 0.5],
+                    kind,
+                    level,
+                ));
+            } else {
+                for &cf in &pt.campfires {
+                    out.push(DynamicLight::new(
+                        [f64::from(cf[0]) + 0.5, f64::from(cf[1]) + 0.8, f64::from(cf[2]) + 0.5],
+                        kind,
+                        level,
+                    ));
+                }
+            }
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -696,5 +1198,179 @@ mod tests {
         let visuals = camp_visual_lights(&camp, &w);
         assert!(visuals.iter().any(|l| l.kind == LightSourceKind::RaiderTorch && l.level == TORCH_LEVEL));
         assert!(visuals.iter().any(|l| l.kind == LightSourceKind::BurningBuilding && l.level == BURNING_LEVEL));
+    }
+
+    #[test]
+    fn lamp_color_round_trip_dye_mapping_and_distinct_rgb() {
+        let mut seen = std::collections::HashSet::new();
+        for c in LampColor::ALL {
+            assert_eq!(LampColor::from_str(c.as_str()), Some(c));
+            let dye = format!("minecraft:{}_dye", c.as_str());
+            assert_eq!(LampColor::from_dye_item(&dye), Some(c));
+            assert!(c.rgb() <= 0xFF_FFFF);
+            assert!(seen.insert(c.rgb()), "duplicate lamp RGB for {:?}", c);
+        }
+        assert_eq!(LampColor::from_dye_item("minecraft:stick"), None);
+        // Cycling 16 times returns to White.
+        let mut cur = LampColor::White;
+        for _ in 0..16 {
+            cur = cur.next();
+        }
+        assert_eq!(cur, LampColor::White);
+    }
+
+    #[test]
+    fn colour_per_source_type_and_animations() {
+        assert_eq!(LightSourceKind::RaidAlarm.rgb(), 0xFF1A1A);
+        assert_eq!(LightSourceKind::MedicalBay.rgb(), 0xD6F0FF);
+        assert_eq!(LightSourceKind::SoulFire.rgb(), 0x38C6FF);
+        assert_eq!(LightSourceKind::Campfire.rgb(), 0xFF8C2B);
+
+        // Alarm pulses when flicker is enabled, steady when disabled.
+        let steady = alarm_pulse_intensity(0.8, 0.25, false);
+        assert_eq!(steady, 0.8);
+        let hi = alarm_pulse_intensity(0.8, 0.2, true);
+        let lo = alarm_pulse_intensity(0.8, 0.6, true);
+        assert!(hi > lo && lo >= 0.8 * 0.35 - 1e-4 && hi <= 0.8 + 1e-4);
+
+        // Fire flicker stays bounded and responds to flicker setting.
+        let f_off = fire_flicker_intensity(0.8, [1.0, 64.0, 2.0], 1.0, false);
+        assert_eq!(f_off, 0.8);
+        let f_on = fire_flicker_intensity(0.8, [1.0, 64.0, 2.0], 1.0, true);
+        assert!(f_on >= 0.8 * 0.85 - 1e-4 && f_on <= 0.8 + 1e-4);
+
+        // Festival cycles RGB over time.
+        assert_ne!(festival_rgb(0.0), festival_rgb(2.0));
+        let fest = DynamicLight::new([0.0, 65.0, 0.0], LightSourceKind::Festival, FESTIVAL_LEVEL);
+        let anim = animate_visual_light(fest, 2.0, true);
+        assert_eq!(anim.rgb, festival_rgb(2.0));
+    }
+
+    #[test]
+    fn raid_alarm_turns_on_during_raid_and_off_when_raid_ends() {
+        let mut camp = Camp::new(1, "Test", [0, 64, 0]);
+        let grid = PowerGrid::default();
+        let mut store = LightStore::default();
+        let in_camp = [4, 66, 4];
+        let outside = [400, 66, 400];
+        store.set_alarm(in_camp, false);
+        store.set_alarm(outside, false);
+
+        // No active raid: both alarms stay off.
+        assert!(update_alarm_states(&[camp.clone()], &grid, &mut store, true, true).is_empty());
+        assert!(!store.alarm(in_camp).unwrap().active);
+        assert!(!store.alarm(outside).unwrap().active);
+
+        // Start a raid on the camp: in-camp alarm turns on, far alarm stays off.
+        camp.raids.active = Some(crate::core::raids::Active {
+            culture: Culture::Egyptian,
+            phase: crate::core::raids::Phase::Raiding,
+            points: vec![crate::core::raids::Point {
+                spawn: [20, 64, 0],
+                campfires: vec![[20, 64, 0]],
+                ..Default::default()
+            }],
+            ..Default::default()
+        });
+        let on = update_alarm_states(&[camp.clone()], &grid, &mut store, true, true);
+        assert_eq!(on, vec![(in_camp, true)]);
+        assert!(store.alarm(in_camp).unwrap().active);
+        assert!(!store.alarm(outside).unwrap().active);
+
+        // Egyptian raid camp emits blue SoulFire light.
+        let camp_lights = camp_colored_lights(&camp, Settings::default());
+        assert!(camp_lights.iter().any(|l| l.kind == LightSourceKind::SoulFire && l.rgb == LightSourceKind::SoulFire.rgb()));
+
+        // Config switch off turns alarm off.
+        let disabled = update_alarm_states(&[camp.clone()], &grid, &mut store, false, true);
+        assert_eq!(disabled, vec![(in_camp, false)]);
+        assert!(!store.alarm(in_camp).unwrap().active);
+
+        // Re-enable, then end raid: alarm turns back off.
+        assert_eq!(update_alarm_states(&[camp.clone()], &grid, &mut store, true, true), vec![(in_camp, true)]);
+        camp.raids.active = None;
+        let off = update_alarm_states(&[camp], &grid, &mut store, true, true);
+        assert_eq!(off, vec![(in_camp, false)]);
+        assert!(!store.alarm(in_camp).unwrap().active);
+    }
+
+    #[test]
+    fn alarm_with_only_burnt_adjacent_cable_loses_power() {
+        let mut grid = PowerGrid::default();
+        let alarm_pos = [10, 64, 10];
+        // Standalone (no adjacent power nodes): powered.
+        assert!(alarm_has_power(&grid, alarm_pos, true));
+        // Adjacent burnt cable only: unpowered when power_enabled is true.
+        grid.set_node([11, 64, 10], PowerNode::BurntCable);
+        assert!(!alarm_has_power(&grid, alarm_pos, true));
+        assert!(alarm_has_power(&grid, alarm_pos, false));
+        // Adding an intact cable restores power.
+        grid.set_node(
+            [9, 64, 10],
+            PowerNode::cable(crate::core::power::CableSpec {
+                material: crate::core::power::CableMaterial::Copper,
+                thickness: crate::core::power::CableThickness::X1,
+                insulated: true,
+            }),
+        );
+        assert!(alarm_has_power(&grid, alarm_pos, true));
+    }
+
+    #[test]
+    fn source_ranking_places_alarms_first_and_lamps_after_carried_under_cap() {
+        let viewer = [0.0, 64.0, 0.0];
+        let mut sources = Vec::new();
+        // 16 coloured lamps right next to the viewer
+        for i in 1..=16 {
+            sources.push(DynamicLight::colored(
+                [f64::from(i), 65.0, 0.0],
+                LightSourceKind::ColoredLamp,
+                LAMP_LEVEL,
+                LampColor::Cyan.rgb(),
+            ));
+        }
+        // 2 carried torches further away
+        sources.push(DynamicLight::new([20.0, 65.0, 0.0], LightSourceKind::CarriedTorch, TORCH_LEVEL));
+        sources.push(DynamicLight::new([22.0, 65.0, 0.0], LightSourceKind::CarriedLantern, LANTERN_LEVEL));
+        // 2 raid alarms even further away (within 32 blocks)
+        sources.push(DynamicLight::new([28.0, 65.0, 0.0], LightSourceKind::RaidAlarm, ALARM_LEVEL));
+        sources.push(DynamicLight::new([30.0, 65.0, 0.0], LightSourceKind::RaidAlarm, ALARM_LEVEL));
+
+        let top16 = rank_visual_lights(&sources, viewer, VISUAL_MAX_DIST, DYNAMIC_LIGHT_CAP);
+        assert_eq!(top16.len(), DYNAMIC_LIGHT_CAP);
+        assert_eq!(top16[0].kind, LightSourceKind::RaidAlarm);
+        assert_eq!(top16[0].pos[0], 28.0);
+        assert_eq!(top16[1].kind, LightSourceKind::RaidAlarm);
+        assert_eq!(top16[1].pos[0], 30.0);
+        assert_eq!(top16[2].kind, LightSourceKind::CarriedLantern);
+        assert_eq!(top16[3].kind, LightSourceKind::CarriedTorch);
+        assert_eq!(top16[4].kind, LightSourceKind::ColoredLamp);
+        assert_eq!(top16[4].rgb, LampColor::Cyan.rgb());
+    }
+
+    #[test]
+    fn light_store_saves_and_reloads_lamp_colours_and_alarms() {
+        let mut store = LightStore::default();
+        store.set_lamp([1, 64, 2], LampColor::Magenta, true);
+        store.set_lamp([-5, 70, 9], LampColor::LightBlue, false);
+        store.set_alarm([3, 68, -4], true);
+
+        let json = serde_json::to_string(&store).unwrap();
+        let loaded: LightStore = serde_json::from_str(&json).unwrap();
+        assert_eq!(loaded, store);
+        assert_eq!(loaded.lamp([1, 64, 2]), Some(LampEntry { color: LampColor::Magenta, lit: true }));
+        assert_eq!(loaded.lamp([-5, 70, 9]), Some(LampEntry { color: LampColor::LightBlue, lit: false }));
+        assert_eq!(loaded.alarm([3, 68, -4]), Some(AlarmEntry { active: true }));
+
+        // Also round-trips through WorldFile and old WorldFile JSON without `lights` loads empty.
+        let wf = crate::core::world_file::WorldFile {
+            version: crate::core::world_file::VERSION,
+            lights: store.clone(),
+            ..Default::default()
+        };
+        let wf_loaded: crate::core::world_file::WorldFile = serde_json::from_str(&wf.encode()).unwrap();
+        assert_eq!(wf_loaded.lights, store);
+        let old_wf: crate::core::world_file::WorldFile = serde_json::from_str(r#"{"version":1}"#).unwrap();
+        assert!(old_wf.lights.is_empty());
     }
 }

@@ -1,0 +1,6 @@
+{
+  "variants": {
+    "lit=false": { "model": "foundry_settlements:block/raid_alarm_light_off" },
+    "lit=true": { "model": "foundry_settlements:block/raid_alarm_light_on" }
+  }
+}

@@ -296,6 +296,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
             infest::level_tick(host, level, state, time);
             mobs::level_tick(host, level, state, time);
             power::level_tick(host, level, state, time);
+            lights::level_tick(state, time);
         }
         // Deaths the hooks saw while a command or a tick held the state (includes strays with no camp).
         for death in state::take_deferred_deaths() {

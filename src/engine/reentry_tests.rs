@@ -1271,6 +1271,14 @@ fn animal_train_and_bond_hooks_take_no_state() {
     });
 }
 
+/// ANIMALS H6: trained behaviour hooks touch no state lock while `with_state` is held.
+#[test]
+fn animal_trained_hooks_take_no_state() {
+    with_state(|_| {
+        super::animals::trained::probe(0x5601);
+    });
+}
+
 /// PWR1: chunk_load, chunk_unload, and multimeter right-click never re-enter `STATE`.
 #[test]
 fn power_hooks_never_reenter_state() {
@@ -1329,6 +1337,32 @@ fn lights_visuals_hook_never_reenters_state() {
     let ranked = with_state(|_| super::lights::test_client_visuals_rank(lights, [0.0, 64.0, 0.0]));
     assert_eq!(ranked.len(), 2);
     assert_eq!(ranked[0].rgb, LightSourceKind::RaiderTorch.rgb());
+    super::lights::reset();
+}
+
+/// LIGHT2: lamp/alarm interaction uses `try_with_state` and fails closed while `STATE` is held.
+#[test]
+fn lights_lamp_interact_never_reenters_state() {
+    use crate::core::lights::{COLORED_LAMP_BLOCK, LampColor, RAID_ALARM_BLOCK};
+    let _q = queues();
+    super::lights::reset();
+    with_state(|_| {
+        assert!(super::lights::try_lamp_interact(POS, COLORED_LAMP_BLOCK, LampColor::White, true, Some(LampColor::Red), false, false).is_none());
+        assert!(super::lights::try_lamp_interact(POS, RAID_ALARM_BLOCK, LampColor::White, false, None, true, false).is_none());
+    });
+    // When state is free, dyeing, cycling, toggling, and alarm inspection work cleanly.
+    assert_eq!(
+        super::lights::try_lamp_interact(POS, COLORED_LAMP_BLOCK, LampColor::White, true, Some(LampColor::Cyan), false, false),
+        Some(super::lights::LampInteract::ColorSet(LampColor::Cyan))
+    );
+    assert_eq!(
+        super::lights::try_lamp_interact(POS, COLORED_LAMP_BLOCK, LampColor::Cyan, true, None, true, true),
+        Some(super::lights::LampInteract::Toggled(false))
+    );
+    assert_eq!(
+        super::lights::try_lamp_interact([POS[0] + 1, POS[1], POS[2]], RAID_ALARM_BLOCK, LampColor::White, false, None, true, false),
+        Some(super::lights::LampInteract::AlarmStatus(false))
+    );
     super::lights::reset();
 }
 
