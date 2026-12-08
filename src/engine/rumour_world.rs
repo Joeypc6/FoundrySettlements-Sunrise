@@ -11,9 +11,10 @@ use super::DIMENSION;
 use crate::core::camp::Camp;
 use crate::core::claims::Claim;
 use crate::core::events::Role;
-use crate::core::raids::{self, Spawn};
+use crate::core::raids;
 use crate::core::rumour::{self, Note};
 use crate::core::screens::Screen;
+use crate::core::turned::{self, TurnedSpawn};
 use crate::core::Pos;
 use crate::tr;
 use mod_api::*;
@@ -29,27 +30,21 @@ fn record_tag(record_id: u32) -> String {
     format!("foundry_sleeper_rec:{record_id}")
 }
 
-/// Spawns a tagged hostile raider for a betrayed sleeper with their visible name.
+/// Spawns a tagged `foundry_settlements:turned_raider` for a betrayed sleeper, keeping their gear.
 pub fn spawn_betrayed(
     host: &mut dyn ServerHost,
     level: LevelRef,
     camp_center: Pos,
-    record_id: u32,
-    name: &str,
-    spawn: &Spawn,
+    colonist_uuid: u128,
+    spawn: &TurnedSpawn,
 ) -> Option<u128> {
-    let spawned = super::raiders::spawn(host, level, spawn);
-    let uuid = *spawned.first()?;
+    let keep_from = level.entity_by_uuid(&*host, EntityUuid(colonist_uuid));
+    let uuid = super::turned::spawn_betrayed(host, level, spawn, keep_from)?;
     let ctag = camp_tag(camp_center);
-    let rtag = record_tag(record_id);
-    for &u in &spawned {
-        if let Some(entity) = level.entity_by_uuid(&*host, EntityUuid(u)) {
-            let _ = entity.set_custom_name(host, Some(lit(name)));
-            let _ = entity.set_custom_name_visible(host, true);
-            let _ = entity.add_tag(host, BETRAYED_TAG);
-            let _ = entity.add_tag(host, &ctag);
-            let _ = entity.add_tag(host, &rtag);
-        }
+    let rtag = record_tag(spawn.record_id);
+    if let Some(entity) = level.entity_by_uuid(&*host, EntityUuid(uuid)) {
+        let _ = entity.add_tag(host, &ctag);
+        let _ = entity.add_tag(host, &rtag);
     }
     Some(uuid)
 }
@@ -68,11 +63,8 @@ pub fn sync_carrier_marks(host: &mut dyn ServerHost, level: LevelRef, camp: &Cam
     if let Some(v) = camp.visitor.as_ref() {
         if let Some(ent) = level.entity_by_uuid(&*host, EntityUuid(v.uuid)) {
             let marked = rumour::is_carrier(camp, v.uuid);
-            let label = if marked {
-                lit(format!("? {} (traveller)", v.name))
-            } else {
-                tr!("message.foundry_settlements.traveller_name", "%s (traveller)", &v.name)
-            };
+            let base = tr!("message.foundry_settlements.traveller_name", "%s (traveller)", &v.name);
+            let label = if marked { lit("? ").append(base) } else { base };
             let _ = ent.set_custom_name(host, Some(label));
             let _ = ent.set_custom_name_visible(host, true);
         }
@@ -138,7 +130,7 @@ pub fn interact(host: &mut dyn ServerHost, event: &EntityInteractEvent<'_>) -> O
 
 /// `living_death`: defers betrayed sleeper raider death handling. Never locks `STATE`.
 pub fn living_death(host: &mut dyn ServerHost, event: &LivingDeathEvent<'_>) {
-    if raids::raider(event.kind).is_none() {
+    if event.kind != turned::ENTITY && raids::raider(event.kind).is_none() {
         return;
     }
     let Some(entity) = host.entity(event.entity) else { return };
@@ -146,7 +138,8 @@ pub fn living_death(host: &mut dyn ServerHost, event: &LivingDeathEvent<'_>) {
         return;
     }
     let Some(uuid) = entity.uuid(host) else { return };
-    note(Note::BetrayedDied { uuid });
+    let at = entity.position(&*host);
+    note(Note::BetrayedDied { uuid, at });
 }
 
 /// Queues a rumour/sleeper hook note for the next level tick (safe while `STATE` is held).
@@ -165,9 +158,9 @@ pub fn apply(host: &mut dyn ServerHost, note: &Note) {
         .unwrap_or(0)
         .max(0) as u64;
     match *note {
-        Note::BetrayedDied { uuid } => {
+        Note::BetrayedDied { uuid, at } => {
             state::try_with_state(|s| {
-                if s.camps.iter_mut().any(|c| rumour::on_betrayed_died(c, uuid, now)) {
+                if s.camps.iter_mut().any(|c| rumour::on_betrayed_died(c, uuid, at, now)) {
                     s.dirty = true;
                 }
             });
