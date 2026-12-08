@@ -2056,6 +2056,11 @@ impl World for SunriseWorld<'_, '_> {
         super::raid_world::spawn(&mut **self.host.get_mut(), level, raider)
     }
 
+    fn turned_spawn(&mut self, raider: &crate::core::turned::TurnedSpawn) -> Option<u128> {
+        let level = self.level;
+        super::turned::spawn(&mut **self.host.get_mut(), level, raider)
+    }
+
     fn raider_pos(&self, uuid: u128) -> Option<Vec3> {
         let host = self.host.borrow();
         super::raid_world::pos(&**host, self.level, uuid)

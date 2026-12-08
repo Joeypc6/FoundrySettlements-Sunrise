@@ -1324,6 +1324,11 @@ pub trait World {
         let _ = raider;
         Vec::new()
     }
+    /// KIDNAP K10: spawns one turned captive as a `foundry_settlements:turned_raider`.
+    fn turned_spawn(&mut self, raider: &turned::TurnedSpawn) -> Option<u128> {
+        let _ = raider;
+        None
+    }
     /// R2: where the raider is; None when it isn't loaded.
     fn raider_pos(&self, uuid: u128) -> Option<Vec3> {
         let _ = uuid;

@@ -833,7 +833,7 @@ fn a_captive_with_no_cell_is_lost_and_said() {
     let mut m = M::default();
     let mut camp = jail_camp(1, true, &mut m);
     camp.workplaces.clear();
-    camp.jail_save.transit.push(super::jail::Transit { carrier: ColonistId(999), kind: Kind::Raider, faction: None, cot: [20, 64, 20], since: 0 });
+    camp.jail_save.transit.push(super::jail::Transit { carrier: ColonistId(999), kind: Kind::Raider, faction: None, cot: [20, 64, 20], since: 0, turned_record: None });
     go(&mut camp, &mut m, 3, |_, _| false);
     assert!(camp.jail_save.transit.is_empty());
     assert!(camp.rt.jail.notes.iter().any(|n| n.to_english().contains("captive was lost")));

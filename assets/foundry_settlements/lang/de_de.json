@@ -2483,5 +2483,7 @@
   "message.foundry_settlements.revived": "%s wurde wiederbelebt.",
   "message.foundry_settlements.revived_with_effect": "%s wurde wiederbelebt, leidet aber an %s.",
   "tooltip.foundry_settlements.revival_serum_use": "Auf eine intakte Kolonistenleiche anwenden, um sie wiederzubeleben.",
-  "tooltip.foundry_settlements.revival_serum_risk": "Wirkt nicht bei vertrockneten Überresten; verweste Körper bergen Nebenwirkungen."
+  "tooltip.foundry_settlements.revival_serum_risk": "Wirkt nicht bei vertrockneten Überresten; verweste Körper bergen Nebenwirkungen.",
+  "entity.foundry_settlements.turned_raider": "Übergelaufener Plünderer",
+  "message.foundry_settlements.turned_raider_spotted": "%s kämpft für %s!"
 }

@@ -412,7 +412,7 @@ fn state_round_trip_and_old_save() {
     camp.raids.next = Some(Pending { forced: true, day_at: Some(3) });
     camp.raids.begin(Active {
         culture: Culture::Amazon,
-        points: vec![Point { spawn: [1, 64, 2], horde: Horde::of(5), members: vec![Member { uuid: 7, kind: "foundry_settlements:amazon".into(), elite: false }], restore: vec![Replaced { pos: [1, 64, 2], block: "minecraft:air".into(), props: vec![], placed: "minecraft:campfire".into() }], ..Point::default() }],
+        points: vec![Point { spawn: [1, 64, 2], horde: Horde::of(5), members: vec![Member { uuid: 7, kind: "foundry_settlements:amazon".into(), elite: false, turned_record: None }], restore: vec![Replaced { pos: [1, 64, 2], block: "minecraft:air".into(), props: vec![], placed: "minecraft:campfire".into() }], ..Point::default() }],
         ..raid(2)
     });
     let colonist = camp.colonists[0].clone();
