@@ -174,6 +174,10 @@ pub struct Overview {
     pub threats: u16,
     /// The last few things that happened, newest first (at most 5 are shown).
     pub events: Vec<Txt>,
+    /// W1-abandoned: 0 = active, 1 = abandoned (officers remain), 2 = fully abandoned.
+    pub abandoned: u8,
+    /// W1-abandoned: whole hours with no manager in range (0 when active).
+    pub away_hours: u32,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -363,6 +367,8 @@ impl View {
                 w.u16(o.guards);
                 w.u16(o.threats);
                 write_args(&mut w, &o.events);
+                w.u8(o.abandoned);
+                w.u32(o.away_hours);
             }
             Body::Citizens(rows) => {
                 w.u8(1);
@@ -518,6 +524,8 @@ impl View {
                 guards: r.u16()?,
                 threats: r.u16()?,
                 events: read_args(&mut r, 0)?,
+                abandoned: r.u8()?,
+                away_hours: r.u32()?,
             }),
             1 => {
                 let n = r.count(8)?;

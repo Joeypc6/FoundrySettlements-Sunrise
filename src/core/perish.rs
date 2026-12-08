@@ -67,6 +67,7 @@ pub fn rot_days(item: &str) -> Option<f32> {
         "apple" | "sweet_berries" | "glow_berries" | "melon_slice" | "chorus_fruit" => 14.0,
         "hay_block" => 60.0,
         "dried_kelp" | "cookie" => 70.0,
+        "herbal_medicine" => 150.0,
         _ => return None,
     })
 }

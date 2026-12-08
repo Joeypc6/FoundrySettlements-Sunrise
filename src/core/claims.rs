@@ -28,11 +28,23 @@ pub struct Claim {
     /// FARMING / MORE_ORES research, in thousandths of extra drops (`block_drops` reads them here).
     pub farming: u32,
     pub ores: u32,
+    /// W1-abandoned: everyone gets all actions except the five restricted ones.
+    pub fully_abandoned: bool,
 }
 
 impl Claim {
     pub fn of(camp: &Camp) -> Claim {
-        Claim { owner: camp.owner, perms: camp.permissions.clone(), name: camp.name.clone(), hall: camp.hall, center: camp.center, radius: camp.claim_radius, farming: super::research_effects::drop_permille(camp, super::research_effects::DropKind::Crop), ores: super::research_effects::drop_permille(camp, super::research_effects::DropKind::Ore) }
+        Claim {
+            owner: camp.owner,
+            perms: camp.permissions.clone(),
+            name: camp.name.clone(),
+            hall: camp.hall,
+            center: camp.center,
+            radius: camp.claim_radius,
+            farming: super::research_effects::drop_permille(camp, super::research_effects::DropKind::Crop),
+            ores: super::research_effects::drop_permille(camp, super::research_effects::DropKind::Ore),
+            fully_abandoned: camp.fully_abandoned,
+        }
     }
 
     /// Where the claim is centred: the town hall, else the camp's centre.
@@ -42,6 +54,9 @@ impl Claim {
 
     /// Whether `player` may do `action` in this colony.
     pub fn can(&self, player: u128, action: Action) -> bool {
+        if self.fully_abandoned && super::permissions::fully_abandoned_allows(action) {
+            return true;
+        }
         self.perms.can(player, self.owner, action)
     }
 

@@ -436,6 +436,26 @@ impl C<'_> {
             let s = self.txt(&spoiled);
             self.fit(&s, lx, y + 26.0, PAGE_W, BAD);
         }
+        // W1-abandoned: status banner and away hours when > 0.
+        let mut ay = y + 38.0;
+        if o.abandoned > 0 {
+            let key = if o.abandoned >= 2 {
+                "ui.foundry_settlements.overview_fully_abandoned"
+            } else {
+                "ui.foundry_settlements.overview_abandoned"
+            };
+            let s = self.key(key);
+            self.fit(&s, lx, ay, PAGE_W, BAD);
+            ay += 12.0;
+        }
+        if o.away_hours > 0 {
+            let away = Txt::Key {
+                key: "ui.foundry_settlements.overview_away_hours".into(),
+                args: vec![Txt::lit(o.away_hours.to_string())],
+            };
+            let s = self.txt(&away);
+            self.fit(&s, lx, ay, PAGE_W, MUTED);
+        }
         // Defence: the guards on the roster and the hostiles near.
         let dy = 190.0;
         label(self, "ui.foundry_settlements.overview_defence", dy);

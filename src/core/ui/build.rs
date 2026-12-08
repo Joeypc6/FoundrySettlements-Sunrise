@@ -31,7 +31,7 @@ pub struct Targets {
 /// Whether `screen` is drawn as a window. Every screen is: there are no chest menus (`sheet_tests`
 /// walks every variant).
 pub fn is_window(screen: Screen) -> bool {
-    matches!(screen, Screen::Camp | Screen::Citizens | Screen::Permissions(_) | Screen::Prison | Screen::Arrest | Screen::Factions { .. } | Screen::Infestation | Screen::Letter(_)) || animal_screen(screen) || super::paper_screen(screen) || super::lane_c::is_window(screen) || super::sheet::is_sheet(screen)
+    matches!(screen, Screen::Camp | Screen::Citizens | Screen::Permissions(_) | Screen::Prison | Screen::Arrest | Screen::Factions { .. } | Screen::Infestation | Screen::Letter(_) | Screen::Reactivate { .. }) || animal_screen(screen) || super::paper_screen(screen) || super::lane_c::is_window(screen) || super::sheet::is_sheet(screen)
 }
 
 /// ANIMALS: `animals::ui_tab` and `animals::ui_animal` build these and fill `Targets::rows`.
@@ -48,6 +48,10 @@ pub fn view(camp: &Camp, screen: Screen, viewer: u128, live: &Live, scroll: u16)
         Screen::Infestation => return crate::core::infest::ui::view(camp, viewer, live, scroll),
         Screen::Golems => return crate::core::mobs::ui_golems::view(camp, viewer, live, scroll),
         Screen::Letter(record_id) => return super::letter::view(camp, record_id, viewer, scroll),
+        Screen::Reactivate { pos } => {
+            let (name, story) = crate::core::abandon::reactivate_proposal(pos, &[], camp.fully_abandoned.then_some(camp.name.as_str()));
+            return Some(reactivate_view(pos, &name, &story, camp.fully_abandoned, scroll));
+        }
         _ => {}
     }
     // The hut window and the body sheet build their own (`hut.rs`, `body.rs`).
@@ -91,6 +95,8 @@ pub fn view(camp: &Camp, screen: Screen, viewer: u128, live: &Live, scroll: u16)
                 guards: free.iter().filter(|c| c.hired == Some(crate::core::Work::Guard)).count() as u16,
                 threats: camp.rt.threats.len().min(999) as u16,
                 events: recent_events(camp),
+                abandoned: if camp.fully_abandoned { 2 } else if crate::core::abandon::is_abandoned(camp) { 1 } else { 0 },
+                away_hours: camp.away_hours,
             };
             (title, Body::Overview(o))
         }
@@ -194,6 +200,58 @@ fn takes(screen: Screen, act: Act) -> bool {
     }
 }
 
+/// W1-abandoned: drawn Reactivate window shown when using an ownerless or fully-abandoned town hall.
+pub fn reactivate_view(pos: crate::core::Pos, name: &str, story_key: &str, takeover: bool, scroll: u16) -> (View, Targets) {
+    use super::paper::{PaperView, Row, Tone, targets};
+    let title = Txt::Key {
+        key: "screen.foundry_settlements.reactivate_title".into(),
+        args: vec![Txt::lit(name)],
+    };
+    let sub = Txt::lit(format!("{} {} {}", pos[0], pos[1], pos[2]));
+    let mut rows = Vec::new();
+    let mut clicks = Vec::new();
+    rows.push(Row::Header(Txt::lit(name)));
+    clicks.push(Click::Nothing);
+    rows.push(Row::text(Txt::key(story_key), Tone::Ink));
+    clicks.push(Click::Nothing);
+    if takeover {
+        rows.push(Row::text(Txt::key("screen.foundry_settlements.reactivate_takeover_warn"), Tone::Bad));
+        clicks.push(Click::Nothing);
+    }
+    rows.push(Row::Button {
+        lead: None,
+        label: Txt::key("screen.foundry_settlements.reactivate_create"),
+        tip: None,
+        enabled: true,
+        marked: true,
+    });
+    clicks.push(Click::ReactivateCreate { pos });
+    rows.push(Row::Button {
+        lead: None,
+        label: Txt::key("screen.foundry_settlements.reactivate_cancel"),
+        tip: None,
+        enabled: true,
+        marked: false,
+    });
+    clicks.push(Click::Close);
+    let paper = PaperView {
+        tab: super::sheet::NO_TAB,
+        title: title.clone(),
+        sub,
+        row_h: 18,
+        rows,
+        back: false,
+    };
+    let view = View {
+        title,
+        scroll,
+        manage: true,
+        edit_perms: false,
+        body: Body::Trade(paper),
+    };
+    (view, targets(Screen::Reactivate { pos }, clicks))
+}
+
 /// The click a button id stands for in this window, or `None` for an id the window doesn't have
 /// (an unknown action, another window's action, a row out of range). The server still checks the
 /// player's rank for the click (`screens::click_needs`) before it changes anything.
@@ -215,7 +273,7 @@ pub fn resolve(t: &Targets, id: Id) -> Option<Click> {
     if super::paper_screen(t.screen) {
         return super::paper_resolve(t, id);
     }
-    if super::sheet::is_sheet(t.screen) {
+    if super::sheet::is_sheet(t.screen) || matches!(t.screen, Screen::Reactivate { .. }) {
         return super::sheet::resolve(t, id);
     }
     if let Some(click) = super::lane_c::resolve(t, id) {

@@ -62,23 +62,42 @@ pub(crate) fn open_in(host: &mut dyn ServerHost, player: PlayerRef, camp_id: Cam
     show(host, player, camp_id, screen, MenuReplace::CloseFirst, 0)
 }
 
+/// W1-abandoned: opens the Reactivate window for an ownerless or fully-abandoned town hall at `pos`.
+pub(crate) fn open_reactivate(host: &mut dyn ServerHost, player: PlayerRef, pos: crate::core::Pos) -> Result<(), Text> {
+    show(host, player, no_camp(), Screen::Reactivate { pos }, MenuReplace::CloseFirst, 0)
+}
+
 /// Builds the window and (re)opens the menu.
 fn show(host: &mut dyn ServerHost, player: PlayerRef, camp_id: CampKey, screen: Screen, replace: MenuReplace, scroll: u16) -> Result<(), Text> {
     let uuid = player.uuid();
     let gone = || if matches!(screen, Screen::Room(_)) { tr!("message.foundry_settlements.room_gone", "That room is gone.") } else { tr!("message.foundry_settlements.screen_gone", "That screen is gone.") };
     let failed = |e: String| tr!("message.foundry_settlements.screen_failed", "The screen couldn't open: %s", e);
-    // FACTIONS-EVO U1 (begin): campless factions window reads world roster and evolution.
+    // FACTIONS-EVO U1 / W1-abandoned: campless windows (Factions without a camp, Reactivate).
     let (view, targets) = if is_campless(&camp_id) {
-        let Screen::Factions { faction, pane } = screen else { return Err(gone()) };
-        let seed = host.level(DIMENSION).and_then(|l| l.seed(&*host)).unwrap_or(0) as u64;
-        with_state(|s| {
-            let roster = s.roster.clone().unwrap_or_else(|| crate::core::diplomacy::Roster::for_world(seed, s.camps.iter().map(|c| &c.factions)));
-            ui::factions::view_campless(&roster, &s.evolution.evolution, faction, pane, scroll)
-        })
+        match screen {
+            Screen::Factions { faction, pane } => {
+                let seed = host.level(DIMENSION).and_then(|l| l.seed(&*host)).unwrap_or(0) as u64;
+                with_state(|s| {
+                    let roster = s.roster.clone().unwrap_or_else(|| crate::core::diplomacy::Roster::for_world(seed, s.camps.iter().map(|c| &c.factions)));
+                    ui::factions::view_campless(&roster, &s.evolution.evolution, faction, pane, scroll)
+                })
+            }
+            Screen::Reactivate { pos } => {
+                let existing = with_state(|s| {
+                    s.camps
+                        .iter()
+                        .find(|c| c.hall == Some(pos) && c.fully_abandoned)
+                        .map(|c| c.name.clone())
+                });
+                let takeover = existing.is_some();
+                let (name, story_key) = crate::core::abandon::reactivate_proposal(pos, &[], existing.as_deref());
+                ui::build::reactivate_view(pos, &name, &story_key, takeover, scroll)
+            }
+            _ => return Err(gone()),
+        }
     } else {
         with_camp(host, &camp_id, screen, |camp, live| ui::build::view(camp, screen, uuid, live, scroll)).ok_or_else(gone)?
     };
-    // FACTIONS-EVO U1 (end)
     let menu = window::open(host, player, &view, replace).map_err(failed)?;
     // A veto by another mod leaves the old window as it was.
     let Some(menu) = menu else { return Ok(()) };
@@ -245,12 +264,56 @@ pub(crate) fn window_button(host: &mut dyn ServerHost, uuid: u128, raw: i32) {
         return;
     }
     // FACTIONS-EVO U1 (end)
+    // W1-abandoned: Create button on the Reactivate window claims or takes over the colony.
+    if let Click::ReactivateCreate { pos } = click {
+        handle_reactivate_create(host, player, uuid, pos);
+        return;
+    }
     let lookup = &*host;
     let next = with_state(|s| run_click(s, uuid, &camp_id, screen, &click, id.right, &|st, b, l| super::buildings::styled(lookup, st, b, l)));
     go_next(host, player, uuid, camp_id, screen, next, id.scroll);
 }
 
 // FACTIONS-EVO U1 (begin)
+// W1-abandoned
+fn handle_reactivate_create(host: &mut dyn ServerHost, player: PlayerRef, uuid: u128, pos: crate::core::Pos) {
+    go_next(host, player, uuid, no_camp(), Screen::Reactivate { pos }, None, 0);
+    let level = player.level(&*host);
+    if level.is_none() || level != host.level(DIMENSION) {
+        let _ = player.tell(host, tr!("message.foundry_settlements.found_overworld_only", "Camps can only be founded in the overworld for now."));
+        return;
+    }
+    let Some(level) = level else { return };
+    let player_name = host.players().profile_by_uuid(uuid).map(|p| p.name.to_owned()).unwrap_or_else(|| "Settler".to_owned());
+    let takeover = with_state(|s| {
+        let idx = s.camps.iter().position(|c| c.hall == Some(pos) && c.fully_abandoned)?;
+        let res = crate::core::abandon::takeover(&mut s.camps, idx, uuid, &player_name, &s.rules);
+        if res.is_ok() {
+            super::townhall::refresh(&s.camps);
+            s.dirty = true;
+        }
+        Some(res)
+    });
+    if let Some(res) = takeover {
+        match res {
+            Ok(msg) => {
+                let _ = player.tell(host, super::lang::text(&msg));
+                let _ = super::hall::open_hall(host, player);
+            }
+            Err(why) => {
+                let _ = player.tell(host, super::lang::text(&why));
+            }
+        }
+        return;
+    }
+    if let Some(holder) = super::discovery::hall_inhabited_owner(&*host, level, pos) {
+        let _ = player.tell(host, tr!("message.foundry_settlements.hall_inhabited", "%s lives here.", holder));
+        return;
+    }
+    let (name, _) = crate::core::abandon::reactivate_proposal(pos, &[], None);
+    super::townhall::found_named(host, uuid, level, pos, Some(name));
+}
+
 fn handle_faction_gift(host: &mut dyn ServerHost, player: PlayerRef, uuid: u128, camp_id: CampKey, screen: Screen, faction: u8, scroll: u16) {
     if is_campless(&camp_id) {
         return;

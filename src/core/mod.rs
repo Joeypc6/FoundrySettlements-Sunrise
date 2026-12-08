@@ -5,6 +5,9 @@
 //! Sunrise adapter (`crate::engine`) implements and the unit tests mock. The engine API is expected to
 //! change (a planned Sunrise API change), so nothing in this module may name a `mod_api` type.
 
+pub mod abandon;
+#[cfg(test)]
+mod abandon_tests;
 pub mod animals;
 pub mod mobs;
 pub mod apparel;
@@ -82,6 +85,7 @@ pub mod jade_view;
 pub mod jail;
 pub mod jobs;
 pub mod line;
+pub mod medical_policy;
 pub mod mind;
 pub mod modules;
 pub mod operations;

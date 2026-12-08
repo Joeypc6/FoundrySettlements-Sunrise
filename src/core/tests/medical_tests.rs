@@ -126,7 +126,8 @@ fn choose_medicine_table() {
     bled.blood = 0.3;
     bled.hurt(bled.find(Kind::Arm, Side::Left).unwrap(), 2.0, Damage::Cut);
     let pick = choose_medicine(&bled, &all).unwrap();
-    assert_eq!((pick.medicine, pick.item), (Medicine::Advanced, Some("minecraft:golden_apple")));
+    assert_eq!((pick.medicine, pick.item), (Medicine::Advanced, Some(crate::core::body::ADVANCED_MEDICINE)));
+    assert_eq!(choose_medicine(&bled, &stocked("minecraft:golden_apple", 1)).unwrap().item, Some("minecraft:golden_apple"));
     assert_eq!(choose_medicine(&bled, &stocked("minecraft:glistering_melon_slice", 1)).unwrap().medicine, Medicine::Medicine);
 }
 

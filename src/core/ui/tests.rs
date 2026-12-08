@@ -59,6 +59,8 @@ pub(crate) fn sample_overview() -> View {
                 event(9, "event_died", "Alda"),
                 event(8, "event_raid", "3"),
             ],
+            abandoned: 0,
+            away_hours: 0,
         }),
     }
 }
