@@ -142,6 +142,7 @@ pub fn register(r: &mut dyn Registrar) {
     tame::register(r);
     mobrules::register(r);
     corpse::register(r);
+    butcher::register(r);
     hunger::register(r);
     bond::register(r);
     volatile_oil::register(r);

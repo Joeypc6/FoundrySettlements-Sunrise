@@ -140,6 +140,20 @@ impl Hooks for Mod {
     /// Prosthetics, bionics and relic parts say what they do (client, touches no state).
     fn item_tooltip(&self, host: &dyn ClientHost, event: &mut ItemTooltipEvent<'_>) {
         engine::part_item::bionic_tooltip(host, event);
+        engine::food::tooltip(host, event);
+    }
+
+    fn living_entity_use_item_start(&self, host: HostSide<'_>, event: &mut LivingEntityUseItemStartEvent<'_>) -> Flow {
+        engine::food::use_item_start(host, event);
+        Flow::Continue
+    }
+
+    fn living_entity_use_item_finish(&self, host: HostSide<'_>, event: &mut LivingEntityUseItemFinishEvent<'_>) {
+        engine::food::use_item_finish(host, event);
+    }
+
+    fn crop_grow_pre(&self, level: &mut dyn LevelRandomHost, event: &mut CropGrowPreEvent<'_>) {
+        engine::crops::crop_grow_pre(level, event);
     }
 
     fn register_commands(&self, _host: &mut dyn ServerHost, event: &mut RegisterCommandsEvent<'_>) {
@@ -469,6 +483,9 @@ impl Hooks for Mod {
 
     /// Research: FARMING and MORE_ORES add drops to the camp's crew and allowed players on colony land.
     fn block_drops(&self, level: &dyn LevelHost, event: &mut BlockDropsEvent<'_>) -> Flow {
+        if matches!(engine::crops::block_drops(level, event), Flow::Cancel) {
+            return Flow::Cancel;
+        }
         if matches!(engine::townhall::block_drops(level, event), Flow::Cancel) {
             return Flow::Cancel;
         }
@@ -611,11 +628,14 @@ impl Hooks for Mod {
         engine::village_convert::reset();
         engine::village_infect::reset();
         engine::village_extras::reset();
+        engine::food::reset();
+        engine::crops::reset();
     }
 
-    fn player_logged_in(&self, _host: &mut dyn ServerHost, event: &mut PlayerLoggedInEvent<'_>) {
+    fn player_logged_in(&self, host: &mut dyn ServerHost, event: &mut PlayerLoggedInEvent<'_>) {
         engine::map::forget(event.player);
         engine::markers::forget(event.player);
+        engine::food::sync_player(host, event.player);
     }
 
     fn player_logged_out(&self, _host: &mut dyn ServerHost, event: &mut PlayerLoggedOutEvent<'_>) {

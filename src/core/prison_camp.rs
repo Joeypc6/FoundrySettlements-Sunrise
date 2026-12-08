@@ -134,23 +134,25 @@ fn spot_along(origin: Pos, angle: f64, dist: i32) -> Pos {
 
 /// Picks a deterministic outpost spot 200..=400 blocks from the town hall, outside every claim
 /// (checked via `in_any_claim`).
-pub fn pick_spot(
+pub(crate) fn pick_spot_for(
     camp: &Camp,
-    record: &KidnappedRecord,
+    faction: u8,
+    id: u32,
+    since: u64,
     world_seed: u64,
     in_any_claim: impl Fn(Pos) -> bool,
 ) -> Option<Pos> {
     let origin = camp.hall.unwrap_or(camp.center);
     let base_angle = outpost_bearing(
         origin,
-        record.info.faction,
+        faction,
         world_seed,
         camp.seed(),
-        record.info.record_id,
-        record.info.since,
+        id,
+        since,
         camp.rt.rules.faction_inhabited_percent,
     );
-    let base_dist = outpost_distance(world_seed, camp.seed(), record.info.record_id, record.info.since);
+    let base_dist = outpost_distance(world_seed, camp.seed(), id, since);
     for step in 0..BEARING_TRIES {
         let angle = base_angle + (step as f64) * (PI / 6.0);
         let p = spot_along(origin, angle, base_dist);
@@ -169,6 +171,17 @@ pub fn pick_spot(
         }
     }
     None
+}
+
+/// Picks a deterministic outpost spot 200..=400 blocks from the town hall, outside every claim
+/// (checked via `in_any_claim`).
+pub fn pick_spot(
+    camp: &Camp,
+    record: &KidnappedRecord,
+    world_seed: u64,
+    in_any_claim: impl Fn(Pos) -> bool,
+) -> Option<Pos> {
+    pick_spot_for(camp, record.info.faction, record.info.record_id, record.info.since, world_seed, in_any_claim)
 }
 
 fn apply_reveal(camp: &mut Camp, idx: usize, pos: Pos) -> Pos {
@@ -462,7 +475,7 @@ fn guard_spawn_pos(origin: Pos, idx: u8) -> Vec3 {
     ]
 }
 
-fn move_blocks_to_ruins(camp: &mut Camp, origin: Pos, mut blocks: Vec<SavedBlock>) {
+pub(crate) fn move_blocks_to_ruins(camp: &mut Camp, origin: Pos, mut blocks: Vec<SavedBlock>) {
     if blocks.is_empty() {
         return;
     }
@@ -474,7 +487,7 @@ fn move_blocks_to_ruins(camp: &mut Camp, origin: Pos, mut blocks: Vec<SavedBlock
     }
 }
 
-fn detach_site_to_ruins(camp: &mut Camp, record_id: u32) -> Option<OutpostSite> {
+pub(crate) fn detach_site_to_ruins(camp: &mut Camp, record_id: u32) -> Option<OutpostSite> {
     let pos = camp.outpost_sites.iter().position(|s| s.record_id == record_id)?;
     let mut site = camp.outpost_sites.remove(pos);
     let blocks = std::mem::take(&mut site.blocks);
@@ -482,17 +495,20 @@ fn detach_site_to_ruins(camp: &mut Camp, record_id: u32) -> Option<OutpostSite> 
     Some(site)
 }
 
-fn build_outpost_at(camp: &mut Camp, w: &mut dyn World, idx: usize, origin: Pos) {
-    let record_id = camp.kidnapped[idx].info.record_id;
-    let faction = camp.kidnapped[idx].info.faction;
-    let name = camp.kidnapped[idx].info.name.clone();
-    let level = camp.kidnapped[idx].colonist.level();
-    let downed = camp.kidnapped[idx].colonist.body.capacities().is_downed();
-    let want_guards = if w.peaceful() {
-        0
-    } else {
-        camp.kidnapped[idx].reveal.as_ref().map_or(0, |r| r.guards)
-    };
+/// Places outpost blocks, guards, and captive entity at `origin`, returning the created `OutpostSite`.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn build_site_blocks_and_guards(
+    camp: &mut Camp,
+    w: &mut dyn World,
+    site_id: u32,
+    faction: u8,
+    level: u32,
+    want_guards: u8,
+    display_name: &str,
+    downed: bool,
+    origin: Pos,
+) -> OutpostSite {
+    let want_guards = if w.peaceful() { 0 } else { want_guards };
 
     // Place blocks: only air and replaceable natural blocks, never a block entity.
     let mut saved: Vec<SavedBlock> = Vec::new();
@@ -530,7 +546,7 @@ fn build_outpost_at(camp: &mut Camp, w: &mut dyn World, idx: usize, origin: Pos)
             elite: false,
             rider: None,
         };
-        if let Some(uuid) = w.outpost_spawn_guard(camp.center, record_id, &spawn) {
+        if let Some(uuid) = w.outpost_spawn_guard(camp.center, site_id, &spawn) {
             guard_entities.push(uuid);
         }
     }
@@ -541,21 +557,67 @@ fn build_outpost_at(camp: &mut Camp, w: &mut dyn World, idx: usize, origin: Pos)
         f64::from(origin[1] + CAGE_INTERIOR[1]),
         f64::from(origin[2] + CAGE_INTERIOR[2]) + 0.5,
     ];
-    let captive_entity = w.outpost_spawn_captive(camp.center, record_id, &name, cage_at, downed);
+    let captive_entity = w.outpost_spawn_captive(camp.center, site_id, display_name, cage_at, downed);
 
-    if let Some(rev) = camp.kidnapped[idx].reveal.as_mut() {
-        rev.pos = origin;
-        rev.built = true;
-        rev.guards = if w.peaceful() { 0 } else { guard_entities.len() as u8 };
-    }
-    camp.outpost_sites.retain(|s| s.record_id != record_id);
-    camp.outpost_sites.push(OutpostSite {
-        record_id,
+    OutpostSite {
+        record_id: site_id,
         origin,
         blocks: saved,
         captive_entity,
         guard_entities,
-    });
+    }
+}
+
+/// Resolves a buildable dry, low-slope surface near `pos` (rotating bearing by 30 deg if needed).
+/// Returns `Ok(surface)` when ready to build, `Err(Some(shifted))` if rotated to an unloaded chunk,
+/// or `Err(None)` if unloaded / unsuitable.
+pub(crate) fn find_build_surface(camp: &Camp, w: &dyn World, pos: Pos) -> Result<Pos, Option<Pos>> {
+    if w.block(pos) == BlockView::Unloaded {
+        return Err(None);
+    }
+    if let Some(surface) = valid_surface(w, pos) {
+        return Ok(surface);
+    }
+    let origin = camp.hall.unwrap_or(camp.center);
+    let dx = f64::from(pos[0] - origin[0]);
+    let dz = f64::from(pos[2] - origin[2]);
+    let dist = dx.hypot(dz).round().clamp(f64::from(OUTPOST_MIN_DIST), f64::from(OUTPOST_MAX_DIST)) as i32;
+    let base_angle = dz.atan2(dx);
+    let claim = Claim::of(camp);
+    for step in 1..BEARING_TRIES {
+        let angle = base_angle + (step as f64) * (PI / 6.0);
+        let cand = spot_along(origin, angle, dist);
+        if claim.holds(cand) || w.foreign_claim(cand, camp.center) {
+            continue;
+        }
+        if w.block(cand) == BlockView::Unloaded {
+            return Err(Some(cand));
+        }
+        if let Some(surface) = valid_surface(w, cand) {
+            return Ok(surface);
+        }
+    }
+    if let Some(cy) = surface_y(w, pos[0], pos[2], pos[1]) {
+        return Ok([pos[0], cy, pos[2]]);
+    }
+    Err(None)
+}
+
+fn build_outpost_at(camp: &mut Camp, w: &mut dyn World, idx: usize, origin: Pos) {
+    let record_id = camp.kidnapped[idx].info.record_id;
+    let faction = camp.kidnapped[idx].info.faction;
+    let name = camp.kidnapped[idx].info.name.clone();
+    let level = camp.kidnapped[idx].colonist.level();
+    let downed = camp.kidnapped[idx].colonist.body.capacities().is_downed();
+    let want_guards = camp.kidnapped[idx].reveal.as_ref().map_or(0, |r| r.guards);
+    let site = build_site_blocks_and_guards(camp, w, record_id, faction, level, want_guards, &name, downed, origin);
+    if let Some(rev) = camp.kidnapped[idx].reveal.as_mut() {
+        rev.pos = origin;
+        rev.built = true;
+        rev.guards = if w.peaceful() { 0 } else { site.guard_entities.len() as u8 };
+    }
+    camp.outpost_sites.retain(|s| s.record_id != record_id);
+    camp.outpost_sites.push(site);
 }
 
 fn try_build_revealed(camp: &mut Camp, w: &mut dyn World, idx: usize, now: u64) -> bool {
@@ -649,6 +711,13 @@ pub fn clear_guards_if_peaceful(camp: &mut Camp, w: &mut dyn World) {
             }
         }
     }
+    for q in &mut camp.quests {
+        if let Some(rev) = q.reveal.as_mut() {
+            if rev.built && rev.guards > 0 {
+                rev.guards = 0;
+            }
+        }
+    }
 }
 
 /// Restores saved outpost blocks in `Camp.ruins` when their chunk is loaded, only where the
@@ -682,8 +751,12 @@ pub fn try_free_captive(
         return Err(line!("error.foundry_settlements.captive_not_found", "No captive is held here."));
     };
     let record_id = camp.outpost_sites[site_idx].record_id;
-    let Some(rec_idx) = camp.kidnapped.iter().position(|r| r.info.record_id == record_id) else {
-        return Err(line!("error.foundry_settlements.captive_not_found", "No captive is held here."));
+    let rec_idx = camp
+        .kidnapped
+        .iter()
+        .position(|r| r.info.record_id == record_id && (r.reveal.is_some() || matches!(r.state, CaptiveState::Escorted { .. })));
+    let Some(rec_idx) = rec_idx else {
+        return super::captive_quests::try_free_quest_captive(camp, player, is_spectator, captive_uuid);
     };
     if is_spectator {
         return Err(line!("error.foundry_settlements.captive_spectator", "Spectators cannot free captives."));
@@ -910,6 +983,7 @@ pub fn on_guard_died(camp: &mut Camp, guard_uuid: u128) -> bool {
                     rev.guards = remaining;
                 }
             }
+            super::captive_quests::on_guard_died(camp, rid, remaining);
             return true;
         }
     }
@@ -924,6 +998,9 @@ pub fn on_captive_died(camp: &mut Camp, captive_uuid: u128, now: u64) -> bool {
         return false;
     };
     let record_id = camp.outpost_sites[site_pos].record_id;
+    if super::captive_quests::on_captive_died(camp, record_id, now) {
+        return true;
+    }
     let _ = detach_site_to_ruins(camp, record_id);
     let Some(rec_idx) = camp.kidnapped.iter().position(|r| r.info.record_id == record_id) else {
         return true;
@@ -953,6 +1030,9 @@ pub fn is_known_entity(camps: &[Camp], uuid: u128) -> bool {
             let matches_guard = site.guard_entities.contains(&uuid);
             if !matches_captive && !matches_guard {
                 continue;
+            }
+            if super::captive_quests::is_known_entity(camp, site, matches_captive, matches_guard) {
+                return true;
             }
             let Some(rec) = camp.kidnapped.iter().find(|r| r.info.record_id == site.record_id) else {
                 continue;

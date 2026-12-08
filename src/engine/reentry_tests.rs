@@ -940,6 +940,15 @@ fn animal_herd_hooks_take_no_state() {
     });
 }
 
+/// A3's carry and butcher hooks touch only slice-local locks and `engine::animals::table`, never the state.
+#[test]
+fn animal_butcher_and_carry_hooks_take_no_state() {
+    with_state(|_| {
+        super::animals::carry::probe(997);
+        super::animals::butcher::probe(997);
+    });
+}
+
 #[test]
 fn golem_join_stopgap_reads_claim_when_free_and_skips_when_held() {
     use crate::core::village_rules::Mode;
@@ -1104,4 +1113,22 @@ fn turned_raider_hooks_never_reenter_state() {
             Note::Died { uuid: 0xCAFE_0010, kind: turned::ENTITY, at: Some([2.0, 64.0, 2.0]), by: None },
         ]
     );
+}
+
+/// FOOD1 / FOOD2: player food rebalance and crop growth/drop snapshots never re-enter `STATE`.
+#[test]
+fn food_and_crop_hooks_never_reenter_state() {
+    let mut rules = crate::core::rules::Rules::default();
+    rules.food_rebalance = true;
+    rules.food_rebalance_affects_player = false;
+    rules.crop_growth_percent = 150;
+    rules.crop_yield_percent = 75;
+    super::crops::publish(&rules);
+    with_state(|_| {
+        let _ = super::food::snapshot_for_test();
+        let snap = super::crops::snapshot_for_test();
+        assert_eq!(snap, (true, 150, 75));
+    });
+    super::crops::reset();
+    super::food::reset();
 }
