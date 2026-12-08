@@ -1,0 +1,20 @@
+{
+  "category": "neutral",
+  "weight": 1.0,
+  "cooldown_days": 5,
+  "min_colonists": 2,
+  "letter": {
+    "key": "message.foundry_settlements.event_social_letter",
+    "fallback": "Word is going around the colony about a milestone among the colonists.",
+    "kind": "neutral"
+  },
+  "effects": [
+    {
+      "type": "mood",
+      "thought": "colony_milestone",
+      "raw": 2,
+      "duration_days": 2,
+      "targets": { "random": 2 }
+    }
+  ]
+}

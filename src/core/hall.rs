@@ -120,6 +120,63 @@ pub struct ColonistView {
     pub body: Vec<Txt>,
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PowerView {
+    pub generation_eu: u32,
+    pub demand_eu: u32,
+    pub stored_eu: u64,
+    pub capacity_eu: u64,
+    pub brownout: bool,
+    pub shed_count: u32,
+    pub burnt_cables: u32,
+    pub broken_machines: u32,
+}
+
+impl PowerView {
+    pub fn has_grid(&self) -> bool {
+        self.generation_eu > 0 || self.demand_eu > 0 || self.capacity_eu > 0 || self.brownout || self.burnt_cables > 0 || self.broken_machines > 0
+    }
+}
+
+pub fn power_view(camp: &Camp) -> PowerView {
+    let p = &camp.rt.power;
+    PowerView {
+        generation_eu: p.generation_eu,
+        demand_eu: p.demand_eu,
+        stored_eu: p.stored_eu,
+        capacity_eu: p.capacity_eu,
+        brownout: p.brownout,
+        shed_count: p.shed_count,
+        burnt_cables: p.burnt_cables,
+        broken_machines: p.broken_machines,
+    }
+}
+
+pub fn power_readout(p: &PowerView) -> Txt {
+    if p.brownout {
+        crate::line!(
+            "screen.foundry_settlements.hall_power_brownout",
+            "Power: %s/%s EU/t · Stored %s/%s EU · BROWNOUT (%s shed)",
+            p.generation_eu,
+            p.demand_eu,
+            p.stored_eu,
+            p.capacity_eu,
+            p.shed_count
+        )
+        .into()
+    } else {
+        crate::line!(
+            "screen.foundry_settlements.hall_power_ok",
+            "Power: %s/%s EU/t · Stored %s/%s EU · OK",
+            p.generation_eu,
+            p.demand_eu,
+            p.stored_eu,
+            p.capacity_eu
+        )
+        .into()
+    }
+}
+
 /// Everything the Colony screen shows.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct HallView {
@@ -141,6 +198,8 @@ pub struct HallView {
     /// Open on this hut's page (its hut block was used).
     #[serde(default)]
     pub focus: Option<Pos>,
+    #[serde(default)]
+    pub power: PowerView,
 }
 
 /// A hut on the Huts page (MineColonies' hut window: level, state, workers, hiring, upgrade).
@@ -328,6 +387,7 @@ pub fn view(camp: &Camp, open: bool) -> HallView {
         note: Txt::default(),
         huts: huts(camp),
         focus: None,
+        power: power_view(camp),
     }
 }
 

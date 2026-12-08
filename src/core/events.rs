@@ -7,7 +7,8 @@
 
 use super::camp::{Camp, block_of};
 use super::event_registry::{
-    self, EffectStep, EventCategory, EventDef, EventRegistry, EventSettings, FactionTarget, MoodTargets, SpawnAt,
+    self, CropAction, EffectStep, EventCategory, EventDef, EventRegistry, EventSettings, FactionTarget, MoodTargets,
+    PowerAction, SpawnAt,
 };
 use super::factions::{Status as FactionStatus, Why};
 use super::jail::Duty;
@@ -186,6 +187,19 @@ pub struct TempOffsetEffect {
     pub until: u64,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LightOffsetEffect {
+    pub id: String,
+    pub delta: i8,
+    pub until: u64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PowerOutageEffect {
+    pub id: String,
+    pub until: u64,
+}
+
 /// An active map marker placed by a random event.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EventMarker {
@@ -210,6 +224,10 @@ pub struct EventState {
     pub planned: Option<PlannedEvent>,
     #[serde(default)]
     pub temp_offsets: Vec<TempOffsetEffect>,
+    #[serde(default)]
+    pub light_offsets: Vec<LightOffsetEffect>,
+    #[serde(default)]
+    pub power_outages: Vec<PowerOutageEffect>,
     #[serde(default)]
     pub markers: Vec<EventMarker>,
     #[serde(default)]
@@ -334,6 +352,14 @@ impl Camp {
         self.trade.events.temp_offsets.iter().filter(|o| o.until > now).map(|o| o.delta_c).sum()
     }
 
+    pub fn event_light_offset(&self, now: u64) -> i32 {
+        self.trade.events.light_offsets.iter().filter(|o| o.until > now).map(|o| i32::from(o.delta)).sum()
+    }
+
+    pub fn event_power_outage(&self, now: u64) -> bool {
+        self.trade.events.power_outages.iter().any(|o| o.until > now)
+    }
+
     /// Remaining cooldown ticks for `def` at `now` (0 if ready).
     pub fn event_cooldown_left(&self, def: &EventDef, now: u64) -> u64 {
         let last = self
@@ -445,6 +471,8 @@ impl Camp {
     pub(crate) fn events_step(&mut self, w: &mut dyn World, now: u64) {
         self.trade.events.last_tick = now;
         self.trade.events.temp_offsets.retain(|o| o.until > now);
+        self.trade.events.light_offsets.retain(|o| o.until > now);
+        self.trade.events.power_outages.retain(|o| o.until > now);
         self.trade.events.markers.retain(|m| m.expires_at > now);
         for (uuid, name) in std::mem::take(&mut self.rt.trade.renames) {
             w.guest_rename(uuid, &name);
@@ -647,6 +675,36 @@ impl Camp {
                 });
                 true
             }
+            EffectStep::LightOffset { delta, duration_ticks } => {
+                let span = duration_ticks.or(rolled_duration).unwrap_or(DAY);
+                self.trade.events.light_offsets.push(LightOffsetEffect {
+                    id: def.id.clone(),
+                    delta: *delta,
+                    until: now.saturating_add(span),
+                });
+                true
+            }
+            EffectStep::PowerEffect { action, duration_ticks, radius } => match action {
+                PowerAction::Outage => {
+                    let span = duration_ticks.or(rolled_duration).unwrap_or(DAY / 4);
+                    self.trade.events.power_outages.push(PowerOutageEffect {
+                        id: def.id.clone(),
+                        until: now.saturating_add(span),
+                    });
+                    true
+                }
+                PowerAction::ShortCircuit => {
+                    let Some(pos) = self.resolve_event_spot(w, at, SpawnAt::Point, 0xE7E4 ^ seed) else { return false };
+                    w.event_short_circuit(pos, radius.unwrap_or(24))
+                }
+            },
+            EffectStep::CropEffect { action, radius } => match action {
+                CropAction::Blight => {
+                    let Some(pos) = self.resolve_event_spot(w, at, SpawnAt::Point, 0xE7E5 ^ seed) else { return false };
+                    let _ = w.event_crop_blight(pos, *radius, seed);
+                    true
+                }
+            },
             EffectStep::FactionGoodwill { faction, delta } => {
                 let target = match faction {
                     FactionTarget::Named(name) => self.factions.find(name).map(|f| f.id),

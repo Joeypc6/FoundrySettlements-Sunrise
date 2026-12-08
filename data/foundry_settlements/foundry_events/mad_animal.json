@@ -1,0 +1,21 @@
+{
+  "category": "threat_small",
+  "weight": 1.0,
+  "cooldown_days": 6,
+  "min_colonists": 1,
+  "dimensions": ["minecraft:overworld"],
+  "letter": {
+    "key": "message.foundry_settlements.event_mad_animal",
+    "fallback": "A wild animal near the colony has gone mad and turned hostile!",
+    "kind": "bad"
+  },
+  "effects": [
+    {
+      "type": "spawn_mobs",
+      "entity": "minecraft:wolf",
+      "count": 1,
+      "disposition": "frenzied",
+      "at": "edge"
+    }
+  ]
+}

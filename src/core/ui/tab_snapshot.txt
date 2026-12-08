@@ -1,0 +1,1020 @@
+== Hut(6)
+  sprite tab_left_side1 [6.0, 10.0, 32.0, 26.0]
+  sprite info [11.0, 13.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 38.0, 32.0, 26.0]
+  sprite workers [5.0, 41.0, 20.0, 20.0]
+  sprite tab_left_side3 [0.0, 66.0, 32.0, 26.0]
+  sprite stats [5.0, 69.0, 20.0, 20.0]
+  sprite tab_left_side4 [0.0, 94.0, 32.0, 26.0]
+  sprite settings [5.0, 97.0, 20.0, 20.0]
+  sprite tab_left_side1 [0.0, 122.0, 32.0, 26.0]
+  sprite requests [5.0, 125.0, 20.0, 20.0]
+  tab [0.0, 10.0, 38.0, 26.0] Some("Hut") -> Some(Open(HutTab(6, 0)))
+  tab [0.0, 38.0, 38.0, 26.0] Some("Workers") -> Some(Open(HutTab(6, 1)))
+  tab [0.0, 66.0, 38.0, 26.0] Some("Build and repair") -> Some(Open(HutTab(6, 2)))
+  tab [0.0, 94.0, 38.0, 26.0] Some("Settings") -> Some(Open(HutTab(6, 3)))
+  tab [0.0, 122.0, 38.0, 26.0] Some("Orders and requests") -> Some(Open(HutTab(6, 4)))
+  page tab 0 row_h 17 back true title Key { key: "screen.foundry_settlements.hut_title", args: [Lit("Farmer hut"), Lit("1")] } sub Key { key: "screen.foundry_settlements.hut_built", args: [] }
+  Pair { left: Key { key: "ui.foundry_settlements.hut_workers", args: [] }, right: Lit("1 / 2"), tone: Ink } => Nothing
+  Text { text: Key { key: "ui.foundry_settlements.hut_worker_row", args: [Lit("C0"), Lit("1")] }, tone: Ink } => Nothing
+  Pair { left: Key { key: "ui.foundry_settlements.hut_open_orders", args: [] }, right: Lit("0"), tone: Ink } => Nothing
+  Pair { left: Key { key: "ui.foundry_settlements.hut_open_requests", args: [] }, right: Lit("0"), tone: Ink } => Nothing
+  Button { lead: None, label: Key { key: "ui.foundry_settlements.hut_tab_workers", args: [] }, tip: None, enabled: true, marked: false } => Open(HutTab(6, 1))
+  Button { lead: None, label: Key { key: "ui.foundry_settlements.hut_tab_build", args: [] }, tip: None, enabled: true, marked: false } => Open(HutTab(6, 2))
+  Button { lead: None, label: Key { key: "ui.foundry_settlements.hut_tab_settings", args: [] }, tip: None, enabled: true, marked: false } => Open(HutTab(6, 3))
+  Button { lead: None, label: Key { key: "ui.foundry_settlements.hut_tab_requests", args: [] }, tip: None, enabled: true, marked: false } => Open(HutTab(6, 4))
+== Colonist(ColonistId(1))
+  sprite tab_left_side1 [6.0, 10.0, 32.0, 26.0]
+  sprite main [11.0, 13.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 38.0, 32.0, 26.0]
+  sprite stats [5.0, 41.0, 20.0, 20.0]
+  sprite tab_left_side3 [0.0, 66.0, 32.0, 26.0]
+  sprite requests [5.0, 69.0, 20.0, 20.0]
+  sprite tab_left_side4 [0.0, 94.0, 32.0, 26.0]
+  sprite happiness [5.0, 97.0, 20.0, 20.0]
+  sprite tab_left_side1 [0.0, 122.0, 32.0, 26.0]
+  sprite workers [5.0, 125.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 150.0, 32.0, 26.0]
+  sprite inventory [5.0, 153.0, 20.0, 20.0]
+  sprite tab_left_side1 [0.0, 178.0, 32.0, 26.0]
+  sprite family [5.0, 181.0, 20.0, 20.0]
+  tab [0.0, 10.0, 38.0, 26.0] Some("Overview") -> Some(Open(ColonistTab(ColonistId(1), 0)))
+  tab [0.0, 38.0, 38.0, 26.0] Some("Body") -> Some(Open(ColonistTab(ColonistId(1), 1)))
+  tab [0.0, 66.0, 38.0, 26.0] Some("Operations") -> Some(Open(ColonistTab(ColonistId(1), 2)))
+  tab [0.0, 94.0, 38.0, 26.0] Some("Mood") -> Some(Open(ColonistTab(ColonistId(1), 3)))
+  tab [0.0, 122.0, 38.0, 26.0] Some("Skills") -> Some(Open(ColonistTab(ColonistId(1), 4)))
+  tab [0.0, 150.0, 38.0, 26.0] Some("Gear and rooms") -> Some(Open(ColonistTab(ColonistId(1), 5)))
+  tab [0.0, 178.0, 38.0, 26.0] Some("Social") -> Some(Open(ColonistTab(ColonistId(1), 6)))
+  page tab 0 row_h 17 back true title Key { key: "screen.foundry_settlements.colonist_title", args: [Lit("C0"), Lit("1")] } sub Key { key: "screen.foundry_settlements.sheet_role_mood", args: [Key { key: "work.foundry_settlements.farm", args: [] }, Key { key: "mood.foundry_settlements.content", args: [] }] }
+  Text { text: Key { key: "screen.foundry_settlements.doing", args: [Key { key: "status.foundry_settlements.idle", args: [] }] }, tone: Ink } => Nothing
+  Meter { label: Key { key: "ui.foundry_settlements.body_health", args: [] }, value: Lit("14 / 20"), pct: 70, tone: Good } => Nothing
+  Meter { label: Key { key: "ui.foundry_settlements.body_food", args: [] }, value: Lit("100%"), pct: 100, tone: Good } => Nothing
+  Meter { label: Key { key: "ui.foundry_settlements.body_rest", args: [] }, value: Lit("100%"), pct: 100, tone: Good } => Nothing
+  Text { text: Key { key: "screen.foundry_settlements.recreation_line", args: [Lit("100")] }, tone: Muted } => Nothing
+  Text { text: Key { key: "screen.foundry_settlements.untended_line", args: [Lit("0")] }, tone: Muted } => Nothing
+  Text { text: Key { key: "screen.foundry_settlements.comfort_line", args: [Lit("16"), Lit("26")] }, tone: Muted } => Nothing
+  Button { lead: None, label: Key { key: "screen.foundry_settlements.operations_button", args: [] }, tip: Some(Key { key: "screen.foundry_settlements.operations_lore", args: [] }), enabled: true, marked: false } => Open(Operations(ColonistId(1)))
+  Button { lead: None, label: Key { key: "ui.foundry_settlements.body_banish", args: [] }, tip: Some(Key { key: "ui.foundry_settlements.body_banish_tip", args: [] }), enabled: true, marked: false } => Open(ColonistTab(ColonistId(1), 7))
+== HutTab(6, 0)
+  sprite tab_left_side1 [6.0, 10.0, 32.0, 26.0]
+  sprite info [11.0, 13.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 38.0, 32.0, 26.0]
+  sprite workers [5.0, 41.0, 20.0, 20.0]
+  sprite tab_left_side3 [0.0, 66.0, 32.0, 26.0]
+  sprite stats [5.0, 69.0, 20.0, 20.0]
+  sprite tab_left_side4 [0.0, 94.0, 32.0, 26.0]
+  sprite settings [5.0, 97.0, 20.0, 20.0]
+  sprite tab_left_side1 [0.0, 122.0, 32.0, 26.0]
+  sprite requests [5.0, 125.0, 20.0, 20.0]
+  tab [0.0, 10.0, 38.0, 26.0] Some("Hut") -> Some(Open(HutTab(6, 0)))
+  tab [0.0, 38.0, 38.0, 26.0] Some("Workers") -> Some(Open(HutTab(6, 1)))
+  tab [0.0, 66.0, 38.0, 26.0] Some("Build and repair") -> Some(Open(HutTab(6, 2)))
+  tab [0.0, 94.0, 38.0, 26.0] Some("Settings") -> Some(Open(HutTab(6, 3)))
+  tab [0.0, 122.0, 38.0, 26.0] Some("Orders and requests") -> Some(Open(HutTab(6, 4)))
+  page tab 0 row_h 17 back true title Key { key: "screen.foundry_settlements.hut_title", args: [Lit("Farmer hut"), Lit("1")] } sub Key { key: "screen.foundry_settlements.hut_built", args: [] }
+  Pair { left: Key { key: "ui.foundry_settlements.hut_workers", args: [] }, right: Lit("1 / 2"), tone: Ink } => Nothing
+  Text { text: Key { key: "ui.foundry_settlements.hut_worker_row", args: [Lit("C0"), Lit("1")] }, tone: Ink } => Nothing
+  Pair { left: Key { key: "ui.foundry_settlements.hut_open_orders", args: [] }, right: Lit("0"), tone: Ink } => Nothing
+  Pair { left: Key { key: "ui.foundry_settlements.hut_open_requests", args: [] }, right: Lit("0"), tone: Ink } => Nothing
+  Button { lead: None, label: Key { key: "ui.foundry_settlements.hut_tab_workers", args: [] }, tip: None, enabled: true, marked: false } => Open(HutTab(6, 1))
+  Button { lead: None, label: Key { key: "ui.foundry_settlements.hut_tab_build", args: [] }, tip: None, enabled: true, marked: false } => Open(HutTab(6, 2))
+  Button { lead: None, label: Key { key: "ui.foundry_settlements.hut_tab_settings", args: [] }, tip: None, enabled: true, marked: false } => Open(HutTab(6, 3))
+  Button { lead: None, label: Key { key: "ui.foundry_settlements.hut_tab_requests", args: [] }, tip: None, enabled: true, marked: false } => Open(HutTab(6, 4))
+== HutTab(6, 1)
+  sprite tab_left_side1 [0.0, 10.0, 32.0, 26.0]
+  sprite info [5.0, 13.0, 20.0, 20.0]
+  sprite tab_left_side2 [6.0, 38.0, 32.0, 26.0]
+  sprite workers [11.0, 41.0, 20.0, 20.0]
+  sprite tab_left_side3 [0.0, 66.0, 32.0, 26.0]
+  sprite stats [5.0, 69.0, 20.0, 20.0]
+  sprite tab_left_side4 [0.0, 94.0, 32.0, 26.0]
+  sprite settings [5.0, 97.0, 20.0, 20.0]
+  sprite tab_left_side1 [0.0, 122.0, 32.0, 26.0]
+  sprite requests [5.0, 125.0, 20.0, 20.0]
+  tab [0.0, 10.0, 38.0, 26.0] Some("Hut") -> Some(Open(HutTab(6, 0)))
+  tab [0.0, 38.0, 38.0, 26.0] Some("Workers") -> Some(Open(HutTab(6, 1)))
+  tab [0.0, 66.0, 38.0, 26.0] Some("Build and repair") -> Some(Open(HutTab(6, 2)))
+  tab [0.0, 94.0, 38.0, 26.0] Some("Settings") -> Some(Open(HutTab(6, 3)))
+  tab [0.0, 122.0, 38.0, 26.0] Some("Orders and requests") -> Some(Open(HutTab(6, 4)))
+  page tab 1 row_h 19 back true title Key { key: "screen.foundry_settlements.hut_title", args: [Lit("Farmer hut"), Lit("1")] } sub Key { key: "screen.foundry_settlements.hut_built", args: [] }
+  Header(Key { key: "ui.foundry_settlements.hut_assigned", args: [Lit("1"), Lit("2")] }) => Nothing
+  Button { lead: Some(Key { key: "ui.foundry_settlements.hut_worker_row", args: [Lit("C0"), Lit("1")] }), label: Key { key: "ui.foundry_settlements.hut_fire", args: [] }, tip: Some(Key { key: "ui.foundry_settlements.hut_fire_tip", args: [] }), enabled: true, marked: false } => Fire { id: ColonistId(1) }
+  Header(Key { key: "ui.foundry_settlements.hut_free", args: [] }) => Nothing
+  Button { lead: Some(Key { key: "ui.foundry_settlements.hut_candidate", args: [Lit("C1"), Lit("1")] }), label: Key { key: "ui.foundry_settlements.hut_hire", args: [] }, tip: Some(Key { key: "ui.foundry_settlements.hut_hire_tip", args: [] }), enabled: true, marked: false } => Hire { wp: 6, id: ColonistId(2) }
+  Button { lead: Some(Key { key: "ui.foundry_settlements.hut_candidate", args: [Lit("C2"), Lit("1")] }), label: Key { key: "ui.foundry_settlements.hut_hire", args: [] }, tip: Some(Key { key: "ui.foundry_settlements.hut_hire_tip", args: [] }), enabled: true, marked: false } => Hire { wp: 6, id: ColonistId(3) }
+  Button { lead: Some(Key { key: "ui.foundry_settlements.hut_candidate", args: [Lit("C3"), Lit("1")] }), label: Key { key: "ui.foundry_settlements.hut_hire", args: [] }, tip: Some(Key { key: "ui.foundry_settlements.hut_hire_tip", args: [] }), enabled: true, marked: false } => Hire { wp: 6, id: ColonistId(4) }
+== HutTab(6, 2)
+  sprite tab_left_side1 [0.0, 10.0, 32.0, 26.0]
+  sprite info [5.0, 13.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 38.0, 32.0, 26.0]
+  sprite workers [5.0, 41.0, 20.0, 20.0]
+  sprite tab_left_side3 [6.0, 66.0, 32.0, 26.0]
+  sprite stats [11.0, 69.0, 20.0, 20.0]
+  sprite tab_left_side4 [0.0, 94.0, 32.0, 26.0]
+  sprite settings [5.0, 97.0, 20.0, 20.0]
+  sprite tab_left_side1 [0.0, 122.0, 32.0, 26.0]
+  sprite requests [5.0, 125.0, 20.0, 20.0]
+  tab [0.0, 10.0, 38.0, 26.0] Some("Hut") -> Some(Open(HutTab(6, 0)))
+  tab [0.0, 38.0, 38.0, 26.0] Some("Workers") -> Some(Open(HutTab(6, 1)))
+  tab [0.0, 66.0, 38.0, 26.0] Some("Build and repair") -> Some(Open(HutTab(6, 2)))
+  tab [0.0, 94.0, 38.0, 26.0] Some("Settings") -> Some(Open(HutTab(6, 3)))
+  tab [0.0, 122.0, 38.0, 26.0] Some("Orders and requests") -> Some(Open(HutTab(6, 4)))
+  page tab 2 row_h 17 back true title Key { key: "screen.foundry_settlements.hut_title", args: [Lit("Farmer hut"), Lit("1")] } sub Key { key: "screen.foundry_settlements.hut_built", args: [] }
+  Button { lead: None, label: Key { key: "ui.foundry_settlements.hut_upgrade_to", args: [Lit("2")] }, tip: None, enabled: true, marked: false } => HutUpgrade { wp: 6 }
+  Text { text: Key { key: "ui.foundry_settlements.hut_needs_header", args: [] }, tone: Muted } => Nothing
+  Pair { left: Lit("shingles"), right: Lit("x49"), tone: Muted } => Nothing
+  Pair { left: Lit("cobblestone"), right: Lit("x49"), tone: Muted } => Nothing
+  Pair { left: Lit("timber frame"), right: Lit("x38"), tone: Muted } => Nothing
+  Pair { left: Lit("oak log"), right: Lit("x8"), tone: Muted } => Nothing
+  Text { text: Key { key: "ui.foundry_settlements.hut_more_kinds", args: [Lit("3")] }, tone: Muted } => Nothing
+  Button { lead: None, label: Key { key: "screen.foundry_settlements.hut_repair", args: [] }, tip: None, enabled: true, marked: false } => HutRepair { wp: 6 }
+  Text { text: Key { key: "ui.foundry_settlements.hut_repair_short", args: [] }, tone: Muted } => Nothing
+  Pair { left: Lit("shingles"), right: Lit("x25"), tone: Muted } => Nothing
+  Pair { left: Lit("oak planks"), right: Lit("x25"), tone: Muted } => Nothing
+  Pair { left: Lit("timber frame"), right: Lit("x22"), tone: Muted } => Nothing
+  Pair { left: Lit("oak log"), right: Lit("x8"), tone: Muted } => Nothing
+  Text { text: Key { key: "ui.foundry_settlements.hut_more_kinds", args: [Lit("3")] }, tone: Muted } => Nothing
+  Button { lead: None, label: Key { key: "screen.foundry_settlements.hut_remove", args: [] }, tip: None, enabled: true, marked: false } => HutRemove { wp: 6 }
+  Text { text: Key { key: "ui.foundry_settlements.hut_returns_header", args: [] }, tone: Muted } => Nothing
+  Pair { left: Lit("shingles"), right: Lit("x12"), tone: Muted } => Nothing
+  Pair { left: Lit("oak planks"), right: Lit("x12"), tone: Muted } => Nothing
+  Pair { left: Lit("timber frame"), right: Lit("x11"), tone: Muted } => Nothing
+  Pair { left: Lit("oak log"), right: Lit("x4"), tone: Muted } => Nothing
+== HutTab(6, 3)
+  sprite tab_left_side1 [0.0, 10.0, 32.0, 26.0]
+  sprite info [5.0, 13.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 38.0, 32.0, 26.0]
+  sprite workers [5.0, 41.0, 20.0, 20.0]
+  sprite tab_left_side3 [0.0, 66.0, 32.0, 26.0]
+  sprite stats [5.0, 69.0, 20.0, 20.0]
+  sprite tab_left_side4 [6.0, 94.0, 32.0, 26.0]
+  sprite settings [11.0, 97.0, 20.0, 20.0]
+  sprite tab_left_side1 [0.0, 122.0, 32.0, 26.0]
+  sprite requests [5.0, 125.0, 20.0, 20.0]
+  tab [0.0, 10.0, 38.0, 26.0] Some("Hut") -> Some(Open(HutTab(6, 0)))
+  tab [0.0, 38.0, 38.0, 26.0] Some("Workers") -> Some(Open(HutTab(6, 1)))
+  tab [0.0, 66.0, 38.0, 26.0] Some("Build and repair") -> Some(Open(HutTab(6, 2)))
+  tab [0.0, 94.0, 38.0, 26.0] Some("Settings") -> Some(Open(HutTab(6, 3)))
+  tab [0.0, 122.0, 38.0, 26.0] Some("Orders and requests") -> Some(Open(HutTab(6, 4)))
+  page tab 3 row_h 19 back true title Key { key: "screen.foundry_settlements.hut_title", args: [Lit("Farmer hut"), Lit("1")] } sub Key { key: "screen.foundry_settlements.hut_built", args: [] }
+  Button { lead: Some(Key { key: "screen.foundry_settlements.set_enabled", args: [] }), label: Key { key: "screen.foundry_settlements.val_on", args: [] }, tip: Some(Key { key: "screen.foundry_settlements.click_hint", args: [] }), enabled: true, marked: false } => Setting { wp: 6, key: "enabled" }
+  Button { lead: Some(Key { key: "screen.foundry_settlements.set_hiring", args: [] }), label: Key { key: "screen.foundry_settlements.val_manual", args: [] }, tip: Some(Key { key: "screen.foundry_settlements.click_hint", args: [] }), enabled: true, marked: false } => Setting { wp: 6, key: "hiring" }
+  Button { lead: Some(Key { key: "screen.foundry_settlements.set_crop", args: [] }), label: Key { key: "screen.foundry_settlements.val_any", args: [] }, tip: Some(Key { key: "screen.foundry_settlements.click_hint", args: [] }), enabled: true, marked: false } => Setting { wp: 6, key: "crop" }
+== HutTab(6, 4)
+  sprite tab_left_side1 [0.0, 10.0, 32.0, 26.0]
+  sprite info [5.0, 13.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 38.0, 32.0, 26.0]
+  sprite workers [5.0, 41.0, 20.0, 20.0]
+  sprite tab_left_side3 [0.0, 66.0, 32.0, 26.0]
+  sprite stats [5.0, 69.0, 20.0, 20.0]
+  sprite tab_left_side4 [0.0, 94.0, 32.0, 26.0]
+  sprite settings [5.0, 97.0, 20.0, 20.0]
+  sprite tab_left_side1 [6.0, 122.0, 32.0, 26.0]
+  sprite requests [11.0, 125.0, 20.0, 20.0]
+  tab [0.0, 10.0, 38.0, 26.0] Some("Hut") -> Some(Open(HutTab(6, 0)))
+  tab [0.0, 38.0, 38.0, 26.0] Some("Workers") -> Some(Open(HutTab(6, 1)))
+  tab [0.0, 66.0, 38.0, 26.0] Some("Build and repair") -> Some(Open(HutTab(6, 2)))
+  tab [0.0, 94.0, 38.0, 26.0] Some("Settings") -> Some(Open(HutTab(6, 3)))
+  tab [0.0, 122.0, 38.0, 26.0] Some("Orders and requests") -> Some(Open(HutTab(6, 4)))
+  page tab 4 row_h 24 back true title Key { key: "screen.foundry_settlements.hut_title", args: [Lit("Farmer hut"), Lit("1")] } sub Key { key: "screen.foundry_settlements.hut_built", args: [] }
+  Header(Key { key: "ui.foundry_settlements.hut_orders_header", args: [] }) => Nothing
+  Text { text: Key { key: "ui.foundry_settlements.hut_no_orders", args: [] }, tone: Muted } => Nothing
+  Header(Key { key: "ui.foundry_settlements.hut_requests_header", args: [] }) => Nothing
+  Text { text: Key { key: "screen.foundry_settlements.no_requests", args: [] }, tone: Muted } => Nothing
+== HutTab(8, 0)
+  sprite tab_left_side1 [6.0, 10.0, 32.0, 26.0]
+  sprite info [11.0, 13.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 38.0, 32.0, 26.0]
+  sprite workers [5.0, 41.0, 20.0, 20.0]
+  sprite tab_left_side3 [0.0, 66.0, 32.0, 26.0]
+  sprite stats [5.0, 69.0, 20.0, 20.0]
+  sprite tab_left_side4 [0.0, 94.0, 32.0, 26.0]
+  sprite settings [5.0, 97.0, 20.0, 20.0]
+  sprite tab_left_side1 [0.0, 122.0, 32.0, 26.0]
+  sprite requests [5.0, 125.0, 20.0, 20.0]
+  tab [0.0, 10.0, 38.0, 26.0] Some("Hut") -> Some(Open(HutTab(8, 0)))
+  tab [0.0, 38.0, 38.0, 26.0] Some("Workers") -> Some(Open(HutTab(8, 1)))
+  tab [0.0, 66.0, 38.0, 26.0] Some("Build and repair") -> Some(Open(HutTab(8, 2)))
+  tab [0.0, 94.0, 38.0, 26.0] Some("Settings") -> Some(Open(HutTab(8, 3)))
+  tab [0.0, 122.0, 38.0, 26.0] Some("Orders and requests") -> Some(Open(HutTab(8, 4)))
+  page tab 0 row_h 17 back true title Key { key: "screen.foundry_settlements.hut_title", args: [Lit("Builder hut"), Lit("1")] } sub Key { key: "screen.foundry_settlements.hut_built", args: [] }
+  Pair { left: Key { key: "ui.foundry_settlements.hut_workers", args: [] }, right: Lit("0 / 2"), tone: Ink } => Nothing
+  Text { text: Key { key: "ui.foundry_settlements.hut_nobody", args: [] }, tone: Muted } => Nothing
+  Pair { left: Key { key: "ui.foundry_settlements.hut_open_orders", args: [] }, right: Lit("0"), tone: Ink } => Nothing
+  Pair { left: Key { key: "ui.foundry_settlements.hut_open_requests", args: [] }, right: Lit("0"), tone: Ink } => Nothing
+  Button { lead: None, label: Key { key: "ui.foundry_settlements.hut_tab_workers", args: [] }, tip: None, enabled: true, marked: false } => Open(HutTab(8, 1))
+  Button { lead: None, label: Key { key: "ui.foundry_settlements.hut_tab_build", args: [] }, tip: None, enabled: true, marked: false } => Open(HutTab(8, 2))
+  Button { lead: None, label: Key { key: "ui.foundry_settlements.hut_tab_settings", args: [] }, tip: None, enabled: true, marked: false } => Open(HutTab(8, 3))
+  Button { lead: None, label: Key { key: "ui.foundry_settlements.hut_tab_requests", args: [] }, tip: None, enabled: true, marked: false } => Open(HutTab(8, 4))
+== HutTab(8, 3)
+  sprite tab_left_side1 [0.0, 10.0, 32.0, 26.0]
+  sprite info [5.0, 13.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 38.0, 32.0, 26.0]
+  sprite workers [5.0, 41.0, 20.0, 20.0]
+  sprite tab_left_side3 [0.0, 66.0, 32.0, 26.0]
+  sprite stats [5.0, 69.0, 20.0, 20.0]
+  sprite tab_left_side4 [6.0, 94.0, 32.0, 26.0]
+  sprite settings [11.0, 97.0, 20.0, 20.0]
+  sprite tab_left_side1 [0.0, 122.0, 32.0, 26.0]
+  sprite requests [5.0, 125.0, 20.0, 20.0]
+  tab [0.0, 10.0, 38.0, 26.0] Some("Hut") -> Some(Open(HutTab(8, 0)))
+  tab [0.0, 38.0, 38.0, 26.0] Some("Workers") -> Some(Open(HutTab(8, 1)))
+  tab [0.0, 66.0, 38.0, 26.0] Some("Build and repair") -> Some(Open(HutTab(8, 2)))
+  tab [0.0, 94.0, 38.0, 26.0] Some("Settings") -> Some(Open(HutTab(8, 3)))
+  tab [0.0, 122.0, 38.0, 26.0] Some("Orders and requests") -> Some(Open(HutTab(8, 4)))
+  page tab 3 row_h 19 back true title Key { key: "screen.foundry_settlements.hut_title", args: [Lit("Builder hut"), Lit("1")] } sub Key { key: "screen.foundry_settlements.hut_built", args: [] }
+  Button { lead: Some(Key { key: "screen.foundry_settlements.set_enabled", args: [] }), label: Key { key: "screen.foundry_settlements.val_on", args: [] }, tip: Some(Key { key: "screen.foundry_settlements.click_hint", args: [] }), enabled: true, marked: false } => Setting { wp: 8, key: "enabled" }
+  Button { lead: Some(Key { key: "screen.foundry_settlements.set_hiring", args: [] }), label: Key { key: "screen.foundry_settlements.val_manual", args: [] }, tip: Some(Key { key: "screen.foundry_settlements.click_hint", args: [] }), enabled: true, marked: false } => Setting { wp: 8, key: "hiring" }
+== HutTab(10, 3)
+  sprite tab_left_side1 [0.0, 10.0, 32.0, 26.0]
+  sprite info [5.0, 13.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 38.0, 32.0, 26.0]
+  sprite workers [5.0, 41.0, 20.0, 20.0]
+  sprite tab_left_side3 [0.0, 66.0, 32.0, 26.0]
+  sprite stats [5.0, 69.0, 20.0, 20.0]
+  sprite tab_left_side4 [6.0, 94.0, 32.0, 26.0]
+  sprite settings [11.0, 97.0, 20.0, 20.0]
+  sprite tab_left_side1 [0.0, 122.0, 32.0, 26.0]
+  sprite requests [5.0, 125.0, 20.0, 20.0]
+  tab [0.0, 10.0, 38.0, 26.0] Some("Hut") -> Some(Open(HutTab(10, 0)))
+  tab [0.0, 38.0, 38.0, 26.0] Some("Workers") -> Some(Open(HutTab(10, 1)))
+  tab [0.0, 66.0, 38.0, 26.0] Some("Build and repair") -> Some(Open(HutTab(10, 2)))
+  tab [0.0, 94.0, 38.0, 26.0] Some("Settings") -> Some(Open(HutTab(10, 3)))
+  tab [0.0, 122.0, 38.0, 26.0] Some("Orders and requests") -> Some(Open(HutTab(10, 4)))
+  page tab 3 row_h 19 back true title Key { key: "screen.foundry_settlements.hut_title", args: [Lit("Fisher hut"), Lit("1")] } sub Key { key: "screen.foundry_settlements.hut_built", args: [] }
+  Button { lead: Some(Key { key: "screen.foundry_settlements.set_enabled", args: [] }), label: Key { key: "screen.foundry_settlements.val_on", args: [] }, tip: Some(Key { key: "screen.foundry_settlements.click_hint", args: [] }), enabled: true, marked: false } => Setting { wp: 10, key: "enabled" }
+  Button { lead: Some(Key { key: "screen.foundry_settlements.set_hiring", args: [] }), label: Key { key: "screen.foundry_settlements.val_manual", args: [] }, tip: Some(Key { key: "screen.foundry_settlements.click_hint", args: [] }), enabled: true, marked: false } => Setting { wp: 10, key: "hiring" }
+  Button { lead: Some(Key { key: "screen.foundry_settlements.set_catch", args: [] }), label: Key { key: "screen.foundry_settlements.val_any", args: [] }, tip: Some(Key { key: "screen.foundry_settlements.click_hint", args: [] }), enabled: true, marked: false } => Setting { wp: 10, key: "catch" }
+  Text { text: Key { key: "screen.foundry_settlements.fish_rod_no", args: [] }, tone: Ink } => Nothing
+  Text { text: Key { key: "screen.foundry_settlements.fish_no_pond", args: [Lit("50")] }, tone: Muted } => Nothing
+  Text { text: Key { key: "screen.foundry_settlements.fish_carrying", args: [Lit("0"), Lit("10")] }, tone: Muted } => Nothing
+== HutTab(12, 4)
+  sprite tab_left_side1 [0.0, 10.0, 32.0, 26.0]
+  sprite info [5.0, 13.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 38.0, 32.0, 26.0]
+  sprite workers [5.0, 41.0, 20.0, 20.0]
+  sprite tab_left_side3 [0.0, 66.0, 32.0, 26.0]
+  sprite stats [5.0, 69.0, 20.0, 20.0]
+  sprite tab_left_side4 [0.0, 94.0, 32.0, 26.0]
+  sprite settings [5.0, 97.0, 20.0, 20.0]
+  sprite tab_left_side1 [6.0, 122.0, 32.0, 26.0]
+  sprite requests [11.0, 125.0, 20.0, 20.0]
+  tab [0.0, 10.0, 38.0, 26.0] Some("Hut") -> Some(Open(HutTab(12, 0)))
+  tab [0.0, 38.0, 38.0, 26.0] Some("Workers") -> Some(Open(HutTab(12, 1)))
+  tab [0.0, 66.0, 38.0, 26.0] Some("Build and repair") -> Some(Open(HutTab(12, 2)))
+  tab [0.0, 94.0, 38.0, 26.0] Some("Settings") -> Some(Open(HutTab(12, 3)))
+  tab [0.0, 122.0, 38.0, 26.0] Some("Orders and requests") -> Some(Open(HutTab(12, 4)))
+  page tab 4 row_h 24 back true title Key { key: "screen.foundry_settlements.hut_title", args: [Lit("Tailor hut"), Lit("1")] } sub Key { key: "screen.foundry_settlements.hut_built", args: [] }
+  Header(Key { key: "ui.foundry_settlements.sew_header", args: [] }) => Nothing
+  Button { lead: Some(Key { key: "item.foundry_settlements.cloth_thermals", args: [] }), label: Key { key: "ui.foundry_settlements.sew_order", args: [] }, tip: Some(Key { key: "ui.foundry_settlements.sew_tip", args: [Key { key: "ui.foundry_settlements.sew_input_string", args: [] }, Lit("12")] }), enabled: true, marked: false } => Sew { kind: Thermals, material: Cloth }
+  Button { lead: Some(Key { key: "item.foundry_settlements.wool_thermals", args: [] }), label: Key { key: "ui.foundry_settlements.sew_order", args: [] }, tip: Some(Key { key: "ui.foundry_settlements.sew_tip", args: [Key { key: "ui.foundry_settlements.sew_input_wool", args: [] }, Lit("3")] }), enabled: true, marked: false } => Sew { kind: Thermals, material: Wool }
+  Button { lead: Some(Key { key: "item.foundry_settlements.leather_thermals", args: [] }), label: Key { key: "ui.foundry_settlements.sew_order", args: [] }, tip: Some(Key { key: "ui.foundry_settlements.sew_tip", args: [Key { key: "ui.foundry_settlements.sew_input_leather", args: [] }, Lit("3")] }), enabled: true, marked: false } => Sew { kind: Thermals, material: Leather }
+  Button { lead: Some(Key { key: "item.foundry_settlements.cloth_shirt", args: [] }), label: Key { key: "ui.foundry_settlements.sew_order", args: [] }, tip: Some(Key { key: "ui.foundry_settlements.sew_tip", args: [Key { key: "ui.foundry_settlements.sew_input_string", args: [] }, Lit("8")] }), enabled: true, marked: false } => Sew { kind: Shirt, material: Cloth }
+  Button { lead: Some(Key { key: "item.foundry_settlements.wool_shirt", args: [] }), label: Key { key: "ui.foundry_settlements.sew_order", args: [] }, tip: Some(Key { key: "ui.foundry_settlements.sew_tip", args: [Key { key: "ui.foundry_settlements.sew_input_wool", args: [] }, Lit("2")] }), enabled: true, marked: false } => Sew { kind: Shirt, material: Wool }
+  Button { lead: Some(Key { key: "item.foundry_settlements.leather_shirt", args: [] }), label: Key { key: "ui.foundry_settlements.sew_order", args: [] }, tip: Some(Key { key: "ui.foundry_settlements.sew_tip", args: [Key { key: "ui.foundry_settlements.sew_input_leather", args: [] }, Lit("2")] }), enabled: true, marked: false } => Sew { kind: Shirt, material: Leather }
+  Button { lead: Some(Key { key: "item.foundry_settlements.cloth_trousers", args: [] }), label: Key { key: "ui.foundry_settlements.sew_order", args: [] }, tip: Some(Key { key: "ui.foundry_settlements.sew_tip", args: [Key { key: "ui.foundry_settlements.sew_input_string", args: [] }, Lit("4")] }), enabled: true, marked: false } => Sew { kind: Trousers, material: Cloth }
+  Button { lead: Some(Key { key: "item.foundry_settlements.wool_trousers", args: [] }), label: Key { key: "ui.foundry_settlements.sew_order", args: [] }, tip: Some(Key { key: "ui.foundry_settlements.sew_tip", args: [Key { key: "ui.foundry_settlements.sew_input_wool", args: [] }, Lit("1")] }), enabled: true, marked: false } => Sew { kind: Trousers, material: Wool }
+  Button { lead: Some(Key { key: "item.foundry_settlements.leather_trousers", args: [] }), label: Key { key: "ui.foundry_settlements.sew_order", args: [] }, tip: Some(Key { key: "ui.foundry_settlements.sew_tip", args: [Key { key: "ui.foundry_settlements.sew_input_leather", args: [] }, Lit("1")] }), enabled: true, marked: false } => Sew { kind: Trousers, material: Leather }
+  Button { lead: Some(Key { key: "item.foundry_settlements.cloth_jacket", args: [] }), label: Key { key: "ui.foundry_settlements.sew_order", args: [] }, tip: Some(Key { key: "ui.foundry_settlements.sew_tip", args: [Key { key: "ui.foundry_settlements.sew_input_string", args: [] }, Lit("12")] }), enabled: true, marked: false } => Sew { kind: Jacket, material: Cloth }
+  Button { lead: Some(Key { key: "item.foundry_settlements.wool_jacket", args: [] }), label: Key { key: "ui.foundry_settlements.sew_order", args: [] }, tip: Some(Key { key: "ui.foundry_settlements.sew_tip", args: [Key { key: "ui.foundry_settlements.sew_input_wool", args: [] }, Lit("3")] }), enabled: true, marked: false } => Sew { kind: Jacket, material: Wool }
+  Button { lead: Some(Key { key: "item.foundry_settlements.leather_jacket", args: [] }), label: Key { key: "ui.foundry_settlements.sew_order", args: [] }, tip: Some(Key { key: "ui.foundry_settlements.sew_tip", args: [Key { key: "ui.foundry_settlements.sew_input_leather", args: [] }, Lit("3")] }), enabled: true, marked: false } => Sew { kind: Jacket, material: Leather }
+  Button { lead: Some(Key { key: "item.foundry_settlements.cloth_duster", args: [] }), label: Key { key: "ui.foundry_settlements.sew_order", args: [] }, tip: Some(Key { key: "ui.foundry_settlements.sew_tip", args: [Key { key: "ui.foundry_settlements.sew_input_string", args: [] }, Lit("16")] }), enabled: true, marked: false } => Sew { kind: Duster, material: Cloth }
+  Button { lead: Some(Key { key: "item.foundry_settlements.wool_duster", args: [] }), label: Key { key: "ui.foundry_settlements.sew_order", args: [] }, tip: Some(Key { key: "ui.foundry_settlements.sew_tip", args: [Key { key: "ui.foundry_settlements.sew_input_wool", args: [] }, Lit("4")] }), enabled: true, marked: false } => Sew { kind: Duster, material: Wool }
+  Button { lead: Some(Key { key: "item.foundry_settlements.leather_duster", args: [] }), label: Key { key: "ui.foundry_settlements.sew_order", args: [] }, tip: Some(Key { key: "ui.foundry_settlements.sew_tip", args: [Key { key: "ui.foundry_settlements.sew_input_leather", args: [] }, Lit("4")] }), enabled: true, marked: false } => Sew { kind: Duster, material: Leather }
+  Button { lead: Some(Key { key: "item.foundry_settlements.cloth_parka", args: [] }), label: Key { key: "ui.foundry_settlements.sew_order", args: [] }, tip: Some(Key { key: "ui.foundry_settlements.sew_tip", args: [Key { key: "ui.foundry_settlements.sew_input_string", args: [] }, Lit("16")] }), enabled: true, marked: false } => Sew { kind: Parka, material: Cloth }
+  Button { lead: Some(Key { key: "item.foundry_settlements.wool_parka", args: [] }), label: Key { key: "ui.foundry_settlements.sew_order", args: [] }, tip: Some(Key { key: "ui.foundry_settlements.sew_tip", args: [Key { key: "ui.foundry_settlements.sew_input_wool", args: [] }, Lit("4")] }), enabled: true, marked: false } => Sew { kind: Parka, material: Wool }
+  Button { lead: Some(Key { key: "item.foundry_settlements.leather_parka", args: [] }), label: Key { key: "ui.foundry_settlements.sew_order", args: [] }, tip: Some(Key { key: "ui.foundry_settlements.sew_tip", args: [Key { key: "ui.foundry_settlements.sew_input_leather", args: [] }, Lit("4")] }), enabled: true, marked: false } => Sew { kind: Parka, material: Leather }
+  Button { lead: Some(Key { key: "item.foundry_settlements.cloth_hat", args: [] }), label: Key { key: "ui.foundry_settlements.sew_order", args: [] }, tip: Some(Key { key: "ui.foundry_settlements.sew_tip", args: [Key { key: "ui.foundry_settlements.sew_input_string", args: [] }, Lit("4")] }), enabled: true, marked: false } => Sew { kind: Hat, material: Cloth }
+  Button { lead: Some(Key { key: "item.foundry_settlements.wool_hat", args: [] }), label: Key { key: "ui.foundry_settlements.sew_order", args: [] }, tip: Some(Key { key: "ui.foundry_settlements.sew_tip", args: [Key { key: "ui.foundry_settlements.sew_input_wool", args: [] }, Lit("1")] }), enabled: true, marked: false } => Sew { kind: Hat, material: Wool }
+  Button { lead: Some(Key { key: "item.foundry_settlements.leather_hat", args: [] }), label: Key { key: "ui.foundry_settlements.sew_order", args: [] }, tip: Some(Key { key: "ui.foundry_settlements.sew_tip", args: [Key { key: "ui.foundry_settlements.sew_input_leather", args: [] }, Lit("1")] }), enabled: true, marked: false } => Sew { kind: Hat, material: Leather }
+  Button { lead: Some(Key { key: "item.foundry_settlements.cloth_cap", args: [] }), label: Key { key: "ui.foundry_settlements.sew_order", args: [] }, tip: Some(Key { key: "ui.foundry_settlements.sew_tip", args: [Key { key: "ui.foundry_settlements.sew_input_string", args: [] }, Lit("4")] }), enabled: true, marked: false } => Sew { kind: Cap, material: Cloth }
+  Button { lead: Some(Key { key: "item.foundry_settlements.wool_cap", args: [] }), label: Key { key: "ui.foundry_settlements.sew_order", args: [] }, tip: Some(Key { key: "ui.foundry_settlements.sew_tip", args: [Key { key: "ui.foundry_settlements.sew_input_wool", args: [] }, Lit("1")] }), enabled: true, marked: false } => Sew { kind: Cap, material: Wool }
+  Button { lead: Some(Key { key: "item.foundry_settlements.leather_cap", args: [] }), label: Key { key: "ui.foundry_settlements.sew_order", args: [] }, tip: Some(Key { key: "ui.foundry_settlements.sew_tip", args: [Key { key: "ui.foundry_settlements.sew_input_leather", args: [] }, Lit("1")] }), enabled: true, marked: false } => Sew { kind: Cap, material: Leather }
+  Header(Key { key: "ui.foundry_settlements.hut_orders_header", args: [] }) => Nothing
+  Text { text: Key { key: "ui.foundry_settlements.hut_no_orders", args: [] }, tone: Muted } => Nothing
+  Header(Key { key: "ui.foundry_settlements.hut_requests_header", args: [] }) => Nothing
+  Text { text: Key { key: "screen.foundry_settlements.no_requests", args: [] }, tone: Muted } => Nothing
+== HutTab(14, 0)
+  sprite tab_left_side1 [6.0, 10.0, 32.0, 26.0]
+  sprite info [11.0, 13.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 38.0, 32.0, 26.0]
+  sprite workers [5.0, 41.0, 20.0, 20.0]
+  sprite tab_left_side3 [0.0, 66.0, 32.0, 26.0]
+  sprite stats [5.0, 69.0, 20.0, 20.0]
+  sprite tab_left_side4 [0.0, 94.0, 32.0, 26.0]
+  sprite settings [5.0, 97.0, 20.0, 20.0]
+  sprite tab_left_side1 [0.0, 122.0, 32.0, 26.0]
+  sprite requests [5.0, 125.0, 20.0, 20.0]
+  tab [0.0, 10.0, 38.0, 26.0] Some("Hut") -> Some(Open(HutTab(14, 0)))
+  tab [0.0, 38.0, 38.0, 26.0] Some("Workers") -> Some(Open(HutTab(14, 1)))
+  tab [0.0, 66.0, 38.0, 26.0] Some("Build and repair") -> Some(Open(HutTab(14, 2)))
+  tab [0.0, 94.0, 38.0, 26.0] Some("Settings") -> Some(Open(HutTab(14, 3)))
+  tab [0.0, 122.0, 38.0, 26.0] Some("Orders and requests") -> Some(Open(HutTab(14, 4)))
+  page tab 0 row_h 17 back true title Key { key: "screen.foundry_settlements.hut_title", args: [Lit("Graveyard"), Lit("1")] } sub Key { key: "screen.foundry_settlements.hut_built", args: [] }
+  Pair { left: Key { key: "ui.foundry_settlements.hut_workers", args: [] }, right: Lit("0 / 1"), tone: Ink } => Nothing
+  Text { text: Key { key: "ui.foundry_settlements.hut_nobody", args: [] }, tone: Muted } => Nothing
+  Pair { left: Key { key: "ui.foundry_settlements.hut_open_orders", args: [] }, right: Lit("0"), tone: Ink } => Nothing
+  Pair { left: Key { key: "ui.foundry_settlements.hut_open_requests", args: [] }, right: Lit("0"), tone: Ink } => Nothing
+  Button { lead: None, label: Key { key: "ui.foundry_settlements.hut_tab_workers", args: [] }, tip: None, enabled: true, marked: false } => Open(HutTab(14, 1))
+  Button { lead: None, label: Key { key: "ui.foundry_settlements.hut_tab_build", args: [] }, tip: None, enabled: true, marked: false } => Open(HutTab(14, 2))
+  Button { lead: None, label: Key { key: "ui.foundry_settlements.hut_tab_settings", args: [] }, tip: None, enabled: true, marked: false } => Open(HutTab(14, 3))
+  Button { lead: None, label: Key { key: "ui.foundry_settlements.hut_tab_requests", args: [] }, tip: None, enabled: true, marked: false } => Open(HutTab(14, 4))
+  Header(Key { key: "ui.foundry_settlements.hut_resting", args: [] }) => Nothing
+  Pair { left: Lit("Ada"), right: Key { key: "ui.foundry_settlements.grave_day", args: [Lit("3")] }, tone: Ink } => Nothing
+== HutTab(6, 200)
+  sprite tab_left_side1 [0.0, 10.0, 32.0, 26.0]
+  sprite info [5.0, 13.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 38.0, 32.0, 26.0]
+  sprite workers [5.0, 41.0, 20.0, 20.0]
+  sprite tab_left_side3 [0.0, 66.0, 32.0, 26.0]
+  sprite stats [5.0, 69.0, 20.0, 20.0]
+  sprite tab_left_side4 [0.0, 94.0, 32.0, 26.0]
+  sprite settings [5.0, 97.0, 20.0, 20.0]
+  sprite tab_left_side1 [6.0, 122.0, 32.0, 26.0]
+  sprite requests [11.0, 125.0, 20.0, 20.0]
+  tab [0.0, 10.0, 38.0, 26.0] Some("Hut") -> Some(Open(HutTab(6, 0)))
+  tab [0.0, 38.0, 38.0, 26.0] Some("Workers") -> Some(Open(HutTab(6, 1)))
+  tab [0.0, 66.0, 38.0, 26.0] Some("Build and repair") -> Some(Open(HutTab(6, 2)))
+  tab [0.0, 94.0, 38.0, 26.0] Some("Settings") -> Some(Open(HutTab(6, 3)))
+  tab [0.0, 122.0, 38.0, 26.0] Some("Orders and requests") -> Some(Open(HutTab(6, 4)))
+  page tab 4 row_h 24 back true title Key { key: "screen.foundry_settlements.hut_title", args: [Lit("Farmer hut"), Lit("1")] } sub Key { key: "screen.foundry_settlements.hut_built", args: [] }
+  Header(Key { key: "ui.foundry_settlements.hut_orders_header", args: [] }) => Nothing
+  Text { text: Key { key: "ui.foundry_settlements.hut_no_orders", args: [] }, tone: Muted } => Nothing
+  Header(Key { key: "ui.foundry_settlements.hut_requests_header", args: [] }) => Nothing
+  Text { text: Key { key: "screen.foundry_settlements.no_requests", args: [] }, tone: Muted } => Nothing
+== ColonistTab(ColonistId(1), 0)
+  sprite tab_left_side1 [6.0, 10.0, 32.0, 26.0]
+  sprite main [11.0, 13.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 38.0, 32.0, 26.0]
+  sprite stats [5.0, 41.0, 20.0, 20.0]
+  sprite tab_left_side3 [0.0, 66.0, 32.0, 26.0]
+  sprite requests [5.0, 69.0, 20.0, 20.0]
+  sprite tab_left_side4 [0.0, 94.0, 32.0, 26.0]
+  sprite happiness [5.0, 97.0, 20.0, 20.0]
+  sprite tab_left_side1 [0.0, 122.0, 32.0, 26.0]
+  sprite workers [5.0, 125.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 150.0, 32.0, 26.0]
+  sprite inventory [5.0, 153.0, 20.0, 20.0]
+  sprite tab_left_side1 [0.0, 178.0, 32.0, 26.0]
+  sprite family [5.0, 181.0, 20.0, 20.0]
+  tab [0.0, 10.0, 38.0, 26.0] Some("Overview") -> Some(Open(ColonistTab(ColonistId(1), 0)))
+  tab [0.0, 38.0, 38.0, 26.0] Some("Body") -> Some(Open(ColonistTab(ColonistId(1), 1)))
+  tab [0.0, 66.0, 38.0, 26.0] Some("Operations") -> Some(Open(ColonistTab(ColonistId(1), 2)))
+  tab [0.0, 94.0, 38.0, 26.0] Some("Mood") -> Some(Open(ColonistTab(ColonistId(1), 3)))
+  tab [0.0, 122.0, 38.0, 26.0] Some("Skills") -> Some(Open(ColonistTab(ColonistId(1), 4)))
+  tab [0.0, 150.0, 38.0, 26.0] Some("Gear and rooms") -> Some(Open(ColonistTab(ColonistId(1), 5)))
+  tab [0.0, 178.0, 38.0, 26.0] Some("Social") -> Some(Open(ColonistTab(ColonistId(1), 6)))
+  page tab 0 row_h 17 back true title Key { key: "screen.foundry_settlements.colonist_title", args: [Lit("C0"), Lit("1")] } sub Key { key: "screen.foundry_settlements.sheet_role_mood", args: [Key { key: "work.foundry_settlements.farm", args: [] }, Key { key: "mood.foundry_settlements.content", args: [] }] }
+  Text { text: Key { key: "screen.foundry_settlements.doing", args: [Key { key: "status.foundry_settlements.idle", args: [] }] }, tone: Ink } => Nothing
+  Meter { label: Key { key: "ui.foundry_settlements.body_health", args: [] }, value: Lit("14 / 20"), pct: 70, tone: Good } => Nothing
+  Meter { label: Key { key: "ui.foundry_settlements.body_food", args: [] }, value: Lit("100%"), pct: 100, tone: Good } => Nothing
+  Meter { label: Key { key: "ui.foundry_settlements.body_rest", args: [] }, value: Lit("100%"), pct: 100, tone: Good } => Nothing
+  Text { text: Key { key: "screen.foundry_settlements.recreation_line", args: [Lit("100")] }, tone: Muted } => Nothing
+  Text { text: Key { key: "screen.foundry_settlements.untended_line", args: [Lit("0")] }, tone: Muted } => Nothing
+  Text { text: Key { key: "screen.foundry_settlements.comfort_line", args: [Lit("16"), Lit("26")] }, tone: Muted } => Nothing
+  Button { lead: None, label: Key { key: "screen.foundry_settlements.operations_button", args: [] }, tip: Some(Key { key: "screen.foundry_settlements.operations_lore", args: [] }), enabled: true, marked: false } => Open(Operations(ColonistId(1)))
+  Button { lead: None, label: Key { key: "ui.foundry_settlements.body_banish", args: [] }, tip: Some(Key { key: "ui.foundry_settlements.body_banish_tip", args: [] }), enabled: true, marked: false } => Open(ColonistTab(ColonistId(1), 7))
+== ColonistTab(ColonistId(1), 1)
+  sprite tab_left_side1 [0.0, 10.0, 32.0, 26.0]
+  sprite main [5.0, 13.0, 20.0, 20.0]
+  sprite tab_left_side2 [6.0, 38.0, 32.0, 26.0]
+  sprite stats [11.0, 41.0, 20.0, 20.0]
+  sprite tab_left_side3 [0.0, 66.0, 32.0, 26.0]
+  sprite requests [5.0, 69.0, 20.0, 20.0]
+  sprite tab_left_side4 [0.0, 94.0, 32.0, 26.0]
+  sprite happiness [5.0, 97.0, 20.0, 20.0]
+  sprite tab_left_side1 [0.0, 122.0, 32.0, 26.0]
+  sprite workers [5.0, 125.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 150.0, 32.0, 26.0]
+  sprite inventory [5.0, 153.0, 20.0, 20.0]
+  sprite tab_left_side1 [0.0, 178.0, 32.0, 26.0]
+  sprite family [5.0, 181.0, 20.0, 20.0]
+  tab [0.0, 10.0, 38.0, 26.0] Some("Overview") -> Some(Open(ColonistTab(ColonistId(1), 0)))
+  tab [0.0, 38.0, 38.0, 26.0] Some("Body") -> Some(Open(ColonistTab(ColonistId(1), 1)))
+  tab [0.0, 66.0, 38.0, 26.0] Some("Operations") -> Some(Open(ColonistTab(ColonistId(1), 2)))
+  tab [0.0, 94.0, 38.0, 26.0] Some("Mood") -> Some(Open(ColonistTab(ColonistId(1), 3)))
+  tab [0.0, 122.0, 38.0, 26.0] Some("Skills") -> Some(Open(ColonistTab(ColonistId(1), 4)))
+  tab [0.0, 150.0, 38.0, 26.0] Some("Gear and rooms") -> Some(Open(ColonistTab(ColonistId(1), 5)))
+  tab [0.0, 178.0, 38.0, 26.0] Some("Social") -> Some(Open(ColonistTab(ColonistId(1), 6)))
+  page tab 1 row_h 12 back true title Key { key: "screen.foundry_settlements.colonist_title", args: [Lit("C0"), Lit("1")] } sub Key { key: "screen.foundry_settlements.sheet_role_mood", args: [Key { key: "work.foundry_settlements.farm", args: [] }, Key { key: "mood.foundry_settlements.content", args: [] }] }
+  Header(Key { key: "ui.foundry_settlements.body_capacities", args: [] }) => Nothing
+  Meter { label: Key { key: "ui.foundry_settlements.cap_consciousness", args: [] }, value: Lit("100%"), pct: 100, tone: Good } => Nothing
+  Meter { label: Key { key: "ui.foundry_settlements.cap_moving", args: [] }, value: Lit("100%"), pct: 100, tone: Good } => Nothing
+  Meter { label: Key { key: "ui.foundry_settlements.cap_manipulation", args: [] }, value: Lit("96%"), pct: 96, tone: Good } => Nothing
+  Meter { label: Key { key: "ui.foundry_settlements.cap_sight", args: [] }, value: Lit("100%"), pct: 100, tone: Good } => Nothing
+  Meter { label: Key { key: "ui.foundry_settlements.cap_hearing", args: [] }, value: Lit("100%"), pct: 100, tone: Good } => Nothing
+  Meter { label: Key { key: "ui.foundry_settlements.cap_breathing", args: [] }, value: Lit("100%"), pct: 100, tone: Good } => Nothing
+  Meter { label: Key { key: "ui.foundry_settlements.cap_blood_pumping", args: [] }, value: Lit("100%"), pct: 100, tone: Good } => Nothing
+  Meter { label: Key { key: "ui.foundry_settlements.cap_filtration", args: [] }, value: Lit("100%"), pct: 100, tone: Good } => Nothing
+  Meter { label: Key { key: "ui.foundry_settlements.body_blood", args: [] }, value: Lit("100%"), pct: 100, tone: Good } => Nothing
+  Pair { left: Key { key: "ui.foundry_settlements.body_blood_loss", args: [] }, right: Key { key: "screen.foundry_settlements.blood_loss_none", args: [] }, tone: Muted } => Nothing
+  Pair { left: Key { key: "ui.foundry_settlements.body_bleeding", args: [] }, right: Key { key: "screen.foundry_settlements.bleeding_none", args: [] }, tone: Muted } => Nothing
+  Header(Key { key: "ui.foundry_settlements.body_parts", args: [] }) => Nothing
+  Part { label: Key { key: "body.foundry_settlements.head", args: [] }, depth: 0, pct: 100, state: Natural, note: None, act: true } => Open(OperationPart(ColonistId(1), PartRef { kind: Head, side: Center, index: 0 }))
+  Part { label: Key { key: "body.foundry_settlements.brain", args: [] }, depth: 1, pct: 100, state: Natural, note: None, act: true } => Open(OperationPart(ColonistId(1), PartRef { kind: Brain, side: Center, index: 0 }))
+  Part { label: Key { key: "body.foundry_settlements.left_of", args: [Key { key: "body.foundry_settlements.eye", args: [] }] }, depth: 1, pct: 100, state: Natural, note: None, act: true } => Open(OperationPart(ColonistId(1), PartRef { kind: Eye, side: Left, index: 0 }))
+  Part { label: Key { key: "body.foundry_settlements.left_of", args: [Key { key: "body.foundry_settlements.ear", args: [] }] }, depth: 1, pct: 100, state: Natural, note: None, act: true } => Open(OperationPart(ColonistId(1), PartRef { kind: Ear, side: Left, index: 0 }))
+  Part { label: Key { key: "body.foundry_settlements.right_of", args: [Key { key: "body.foundry_settlements.eye", args: [] }] }, depth: 1, pct: 100, state: Natural, note: None, act: true } => Open(OperationPart(ColonistId(1), PartRef { kind: Eye, side: Right, index: 0 }))
+  Part { label: Key { key: "body.foundry_settlements.right_of", args: [Key { key: "body.foundry_settlements.ear", args: [] }] }, depth: 1, pct: 100, state: Natural, note: None, act: true } => Open(OperationPart(ColonistId(1), PartRef { kind: Ear, side: Right, index: 0 }))
+  Part { label: Key { key: "body.foundry_settlements.jaw", args: [] }, depth: 1, pct: 100, state: Natural, note: None, act: true } => Open(OperationPart(ColonistId(1), PartRef { kind: Jaw, side: Center, index: 0 }))
+  Part { label: Key { key: "body.foundry_settlements.nose", args: [] }, depth: 1, pct: 100, state: Natural, note: None, act: true } => Open(OperationPart(ColonistId(1), PartRef { kind: Nose, side: Center, index: 0 }))
+  Part { label: Key { key: "body.foundry_settlements.torso", args: [] }, depth: 0, pct: 100, state: Natural, note: None, act: true } => Open(OperationPart(ColonistId(1), PartRef { kind: Torso, side: Center, index: 0 }))
+  Part { label: Key { key: "body.foundry_settlements.heart", args: [] }, depth: 1, pct: 100, state: Natural, note: None, act: true } => Open(OperationPart(ColonistId(1), PartRef { kind: Heart, side: Center, index: 0 }))
+  Part { label: Key { key: "body.foundry_settlements.liver", args: [] }, depth: 1, pct: 100, state: Natural, note: None, act: true } => Open(OperationPart(ColonistId(1), PartRef { kind: Liver, side: Center, index: 0 }))
+  Part { label: Key { key: "body.foundry_settlements.stomach", args: [] }, depth: 1, pct: 100, state: Natural, note: None, act: true } => Open(OperationPart(ColonistId(1), PartRef { kind: Stomach, side: Center, index: 0 }))
+  Part { label: Key { key: "body.foundry_settlements.spine", args: [] }, depth: 1, pct: 100, state: Natural, note: None, act: true } => Open(OperationPart(ColonistId(1), PartRef { kind: Spine, side: Center, index: 0 }))
+  Part { label: Key { key: "body.foundry_settlements.left_of", args: [Key { key: "body.foundry_settlements.lung", args: [] }] }, depth: 1, pct: 100, state: Natural, note: None, act: true } => Open(OperationPart(ColonistId(1), PartRef { kind: Lung, side: Left, index: 0 }))
+  Part { label: Key { key: "body.foundry_settlements.left_of", args: [Key { key: "body.foundry_settlements.kidney", args: [] }] }, depth: 1, pct: 100, state: Natural, note: None, act: true } => Open(OperationPart(ColonistId(1), PartRef { kind: Kidney, side: Left, index: 0 }))
+  Part { label: Key { key: "body.foundry_settlements.right_of", args: [Key { key: "body.foundry_settlements.lung", args: [] }] }, depth: 1, pct: 100, state: Natural, note: None, act: true } => Open(OperationPart(ColonistId(1), PartRef { kind: Lung, side: Right, index: 0 }))
+  Part { label: Key { key: "body.foundry_settlements.right_of", args: [Key { key: "body.foundry_settlements.kidney", args: [] }] }, depth: 1, pct: 100, state: Natural, note: None, act: true } => Open(OperationPart(ColonistId(1), PartRef { kind: Kidney, side: Right, index: 0 }))
+  Part { label: Key { key: "body.foundry_settlements.left_of", args: [Key { key: "body.foundry_settlements.arm", args: [] }] }, depth: 0, pct: 100, state: Natural, note: None, act: true } => Open(OperationPart(ColonistId(1), PartRef { kind: Arm, side: Left, index: 0 }))
+  Part { label: Key { key: "body.foundry_settlements.left_of", args: [Key { key: "body.foundry_settlements.hand", args: [] }] }, depth: 1, pct: 100, state: Natural, note: None, act: true } => Open(OperationPart(ColonistId(1), PartRef { kind: Hand, side: Left, index: 0 }))
+  Part { label: Key { key: "body.foundry_settlements.digit_n", args: [Key { key: "body.foundry_settlements.left_of", args: [Key { key: "body.foundry_settlements.finger", args: [] }] }, Lit("1")] }, depth: 2, pct: 0, state: Missing, note: None, act: true } => Open(OperationPart(ColonistId(1), PartRef { kind: Finger, side: Left, index: 0 }))
+  Part { label: Key { key: "body.foundry_settlements.digit_n", args: [Key { key: "body.foundry_settlements.left_of", args: [Key { key: "body.foundry_settlements.finger", args: [] }] }, Lit("2")] }, depth: 2, pct: 100, state: Natural, note: None, act: true } => Open(OperationPart(ColonistId(1), PartRef { kind: Finger, side: Left, index: 1 }))
+  Part { label: Key { key: "body.foundry_settlements.digit_n", args: [Key { key: "body.foundry_settlements.left_of", args: [Key { key: "body.foundry_settlements.finger", args: [] }] }, Lit("3")] }, depth: 2, pct: 100, state: Natural, note: None, act: true } => Open(OperationPart(ColonistId(1), PartRef { kind: Finger, side: Left, index: 2 }))
+  Part { label: Key { key: "body.foundry_settlements.digit_n", args: [Key { key: "body.foundry_settlements.left_of", args: [Key { key: "body.foundry_settlements.finger", args: [] }] }, Lit("4")] }, depth: 2, pct: 100, state: Natural, note: None, act: true } => Open(OperationPart(ColonistId(1), PartRef { kind: Finger, side: Left, index: 3 }))
+  Part { label: Key { key: "body.foundry_settlements.digit_n", args: [Key { key: "body.foundry_settlements.left_of", args: [Key { key: "body.foundry_settlements.finger", args: [] }] }, Lit("5")] }, depth: 2, pct: 100, state: Natural, note: None, act: true } => Open(OperationPart(ColonistId(1), PartRef { kind: Finger, side: Left, index: 4 }))
+  Part { label: Key { key: "body.foundry_settlements.right_of", args: [Key { key: "body.foundry_settlements.arm", args: [] }] }, depth: 0, pct: 100, state: Natural, note: None, act: true } => Open(OperationPart(ColonistId(1), PartRef { kind: Arm, side: Right, index: 0 }))
+  Part { label: Key { key: "body.foundry_settlements.right_of", args: [Key { key: "body.foundry_settlements.hand", args: [] }] }, depth: 1, pct: 100, state: Natural, note: None, act: true } => Open(OperationPart(ColonistId(1), PartRef { kind: Hand, side: Right, index: 0 }))
+  Part { label: Key { key: "body.foundry_settlements.digit_n", args: [Key { key: "body.foundry_settlements.right_of", args: [Key { key: "body.foundry_settlements.finger", args: [] }] }, Lit("1")] }, depth: 2, pct: 100, state: Natural, note: None, act: true } => Open(OperationPart(ColonistId(1), PartRef { kind: Finger, side: Right, index: 0 }))
+  Part { label: Key { key: "body.foundry_settlements.digit_n", args: [Key { key: "body.foundry_settlements.right_of", args: [Key { key: "body.foundry_settlements.finger", args: [] }] }, Lit("2")] }, depth: 2, pct: 100, state: Natural, note: None, act: true } => Open(OperationPart(ColonistId(1), PartRef { kind: Finger, side: Right, index: 1 }))
+  Part { label: Key { key: "body.foundry_settlements.digit_n", args: [Key { key: "body.foundry_settlements.right_of", args: [Key { key: "body.foundry_settlements.finger", args: [] }] }, Lit("3")] }, depth: 2, pct: 100, state: Natural, note: None, act: true } => Open(OperationPart(ColonistId(1), PartRef { kind: Finger, side: Right, index: 2 }))
+  Part { label: Key { key: "body.foundry_settlements.digit_n", args: [Key { key: "body.foundry_settlements.right_of", args: [Key { key: "body.foundry_settlements.finger", args: [] }] }, Lit("4")] }, depth: 2, pct: 100, state: Natural, note: None, act: true } => Open(OperationPart(ColonistId(1), PartRef { kind: Finger, side: Right, index: 3 }))
+  Part { label: Key { key: "body.foundry_settlements.digit_n", args: [Key { key: "body.foundry_settlements.right_of", args: [Key { key: "body.foundry_settlements.finger", args: [] }] }, Lit("5")] }, depth: 2, pct: 100, state: Natural, note: None, act: true } => Open(OperationPart(ColonistId(1), PartRef { kind: Finger, side: Right, index: 4 }))
+  Part { label: Key { key: "body.foundry_settlements.left_of", args: [Key { key: "body.foundry_settlements.leg", args: [] }] }, depth: 0, pct: 100, state: Natural, note: None, act: true } => Open(OperationPart(ColonistId(1), PartRef { kind: Leg, side: Left, index: 0 }))
+  Part { label: Key { key: "body.foundry_settlements.left_of", args: [Key { key: "body.foundry_settlements.foot", args: [] }] }, depth: 1, pct: 100, state: Natural, note: None, act: true } => Open(OperationPart(ColonistId(1), PartRef { kind: Foot, side: Left, index: 0 }))
+  Part { label: Key { key: "body.foundry_settlements.digit_n", args: [Key { key: "body.foundry_settlements.left_of", args: [Key { key: "body.foundry_settlements.toe", args: [] }] }, Lit("1")] }, depth: 2, pct: 100, state: Natural, note: None, act: true } => Open(OperationPart(ColonistId(1), PartRef { kind: Toe, side: Left, index: 0 }))
+  Part { label: Key { key: "body.foundry_settlements.digit_n", args: [Key { key: "body.foundry_settlements.left_of", args: [Key { key: "body.foundry_settlements.toe", args: [] }] }, Lit("2")] }, depth: 2, pct: 100, state: Natural, note: None, act: true } => Open(OperationPart(ColonistId(1), PartRef { kind: Toe, side: Left, index: 1 }))
+  Part { label: Key { key: "body.foundry_settlements.digit_n", args: [Key { key: "body.foundry_settlements.left_of", args: [Key { key: "body.foundry_settlements.toe", args: [] }] }, Lit("3")] }, depth: 2, pct: 100, state: Natural, note: None, act: true } => Open(OperationPart(ColonistId(1), PartRef { kind: Toe, side: Left, index: 2 }))
+  Part { label: Key { key: "body.foundry_settlements.digit_n", args: [Key { key: "body.foundry_settlements.left_of", args: [Key { key: "body.foundry_settlements.toe", args: [] }] }, Lit("4")] }, depth: 2, pct: 100, state: Natural, note: None, act: true } => Open(OperationPart(ColonistId(1), PartRef { kind: Toe, side: Left, index: 3 }))
+  Part { label: Key { key: "body.foundry_settlements.digit_n", args: [Key { key: "body.foundry_settlements.left_of", args: [Key { key: "body.foundry_settlements.toe", args: [] }] }, Lit("5")] }, depth: 2, pct: 100, state: Natural, note: None, act: true } => Open(OperationPart(ColonistId(1), PartRef { kind: Toe, side: Left, index: 4 }))
+  Part { label: Key { key: "body.foundry_settlements.right_of", args: [Key { key: "body.foundry_settlements.leg", args: [] }] }, depth: 0, pct: 100, state: Natural, note: None, act: true } => Open(OperationPart(ColonistId(1), PartRef { kind: Leg, side: Right, index: 0 }))
+  Part { label: Key { key: "body.foundry_settlements.right_of", args: [Key { key: "body.foundry_settlements.foot", args: [] }] }, depth: 1, pct: 100, state: Natural, note: None, act: true } => Open(OperationPart(ColonistId(1), PartRef { kind: Foot, side: Right, index: 0 }))
+  Part { label: Key { key: "body.foundry_settlements.digit_n", args: [Key { key: "body.foundry_settlements.right_of", args: [Key { key: "body.foundry_settlements.toe", args: [] }] }, Lit("1")] }, depth: 2, pct: 100, state: Natural, note: None, act: true } => Open(OperationPart(ColonistId(1), PartRef { kind: Toe, side: Right, index: 0 }))
+  Part { label: Key { key: "body.foundry_settlements.digit_n", args: [Key { key: "body.foundry_settlements.right_of", args: [Key { key: "body.foundry_settlements.toe", args: [] }] }, Lit("2")] }, depth: 2, pct: 100, state: Natural, note: None, act: true } => Open(OperationPart(ColonistId(1), PartRef { kind: Toe, side: Right, index: 1 }))
+  Part { label: Key { key: "body.foundry_settlements.digit_n", args: [Key { key: "body.foundry_settlements.right_of", args: [Key { key: "body.foundry_settlements.toe", args: [] }] }, Lit("3")] }, depth: 2, pct: 100, state: Natural, note: None, act: true } => Open(OperationPart(ColonistId(1), PartRef { kind: Toe, side: Right, index: 2 }))
+  Part { label: Key { key: "body.foundry_settlements.digit_n", args: [Key { key: "body.foundry_settlements.right_of", args: [Key { key: "body.foundry_settlements.toe", args: [] }] }, Lit("4")] }, depth: 2, pct: 100, state: Natural, note: None, act: true } => Open(OperationPart(ColonistId(1), PartRef { kind: Toe, side: Right, index: 3 }))
+  Part { label: Key { key: "body.foundry_settlements.digit_n", args: [Key { key: "body.foundry_settlements.right_of", args: [Key { key: "body.foundry_settlements.toe", args: [] }] }, Lit("5")] }, depth: 2, pct: 100, state: Natural, note: None, act: true } => Open(OperationPart(ColonistId(1), PartRef { kind: Toe, side: Right, index: 4 }))
+== ColonistTab(ColonistId(1), 2)
+  sprite tab_left_side1 [0.0, 10.0, 32.0, 26.0]
+  sprite main [5.0, 13.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 38.0, 32.0, 26.0]
+  sprite stats [5.0, 41.0, 20.0, 20.0]
+  sprite tab_left_side3 [6.0, 66.0, 32.0, 26.0]
+  sprite requests [11.0, 69.0, 20.0, 20.0]
+  sprite tab_left_side4 [0.0, 94.0, 32.0, 26.0]
+  sprite happiness [5.0, 97.0, 20.0, 20.0]
+  sprite tab_left_side1 [0.0, 122.0, 32.0, 26.0]
+  sprite workers [5.0, 125.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 150.0, 32.0, 26.0]
+  sprite inventory [5.0, 153.0, 20.0, 20.0]
+  sprite tab_left_side1 [0.0, 178.0, 32.0, 26.0]
+  sprite family [5.0, 181.0, 20.0, 20.0]
+  tab [0.0, 10.0, 38.0, 26.0] Some("Overview") -> Some(Open(ColonistTab(ColonistId(1), 0)))
+  tab [0.0, 38.0, 38.0, 26.0] Some("Body") -> Some(Open(ColonistTab(ColonistId(1), 1)))
+  tab [0.0, 66.0, 38.0, 26.0] Some("Operations") -> Some(Open(ColonistTab(ColonistId(1), 2)))
+  tab [0.0, 94.0, 38.0, 26.0] Some("Mood") -> Some(Open(ColonistTab(ColonistId(1), 3)))
+  tab [0.0, 122.0, 38.0, 26.0] Some("Skills") -> Some(Open(ColonistTab(ColonistId(1), 4)))
+  tab [0.0, 150.0, 38.0, 26.0] Some("Gear and rooms") -> Some(Open(ColonistTab(ColonistId(1), 5)))
+  tab [0.0, 178.0, 38.0, 26.0] Some("Social") -> Some(Open(ColonistTab(ColonistId(1), 6)))
+  page tab 2 row_h 24 back true title Key { key: "screen.foundry_settlements.colonist_title", args: [Lit("C0"), Lit("1")] } sub Key { key: "screen.foundry_settlements.sheet_role_mood", args: [Key { key: "work.foundry_settlements.farm", args: [] }, Key { key: "mood.foundry_settlements.content", args: [] }] }
+  Text { text: Key { key: "operations.foundry_settlements.bills_count", args: [Lit("1"), Lit("5")] }, tone: Ink } => Nothing
+  Text { text: Key { key: "ui.foundry_settlements.body_bill_hint", args: [] }, tone: Muted } => Nothing
+  Item { title: Key { key: "operations.foundry_settlements.bill", args: [Key { key: "operations.foundry_settlements.remove", args: [] }, Key { key: "body.foundry_settlements.left_of", args: [Key { key: "body.foundry_settlements.eye", args: [] }] }] }, sub: Template { en: "%s", args: [Key { key: "operations.foundry_settlements.chance", args: [Lit("7")] }] }, tone: Muted, act: true } => Op(Bill { id: ColonistId(1), bill: 1 })
+  Button { lead: None, label: Key { key: "screen.foundry_settlements.operations_button", args: [] }, tip: Some(Key { key: "screen.foundry_settlements.operations_lore", args: [] }), enabled: true, marked: false } => Open(Operations(ColonistId(1)))
+== ColonistTab(ColonistId(1), 3)
+  sprite tab_left_side1 [0.0, 10.0, 32.0, 26.0]
+  sprite main [5.0, 13.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 38.0, 32.0, 26.0]
+  sprite stats [5.0, 41.0, 20.0, 20.0]
+  sprite tab_left_side3 [0.0, 66.0, 32.0, 26.0]
+  sprite requests [5.0, 69.0, 20.0, 20.0]
+  sprite tab_left_side4 [6.0, 94.0, 32.0, 26.0]
+  sprite happiness [11.0, 97.0, 20.0, 20.0]
+  sprite tab_left_side1 [0.0, 122.0, 32.0, 26.0]
+  sprite workers [5.0, 125.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 150.0, 32.0, 26.0]
+  sprite inventory [5.0, 153.0, 20.0, 20.0]
+  sprite tab_left_side1 [0.0, 178.0, 32.0, 26.0]
+  sprite family [5.0, 181.0, 20.0, 20.0]
+  tab [0.0, 10.0, 38.0, 26.0] Some("Overview") -> Some(Open(ColonistTab(ColonistId(1), 0)))
+  tab [0.0, 38.0, 38.0, 26.0] Some("Body") -> Some(Open(ColonistTab(ColonistId(1), 1)))
+  tab [0.0, 66.0, 38.0, 26.0] Some("Operations") -> Some(Open(ColonistTab(ColonistId(1), 2)))
+  tab [0.0, 94.0, 38.0, 26.0] Some("Mood") -> Some(Open(ColonistTab(ColonistId(1), 3)))
+  tab [0.0, 122.0, 38.0, 26.0] Some("Skills") -> Some(Open(ColonistTab(ColonistId(1), 4)))
+  tab [0.0, 150.0, 38.0, 26.0] Some("Gear and rooms") -> Some(Open(ColonistTab(ColonistId(1), 5)))
+  tab [0.0, 178.0, 38.0, 26.0] Some("Social") -> Some(Open(ColonistTab(ColonistId(1), 6)))
+  page tab 3 row_h 13 back true title Key { key: "screen.foundry_settlements.colonist_title", args: [Lit("C0"), Lit("1")] } sub Key { key: "screen.foundry_settlements.sheet_role_mood", args: [Key { key: "work.foundry_settlements.farm", args: [] }, Key { key: "mood.foundry_settlements.content", args: [] }] }
+  Meter { label: Key { key: "ui.foundry_settlements.body_mood", args: [] }, value: Template { en: "%s (%s)", args: [Key { key: "mood.foundry_settlements.content", args: [] }, Lit("+0")] }, pct: 50, tone: Ink } => Nothing
+  Header(Key { key: "ui.foundry_settlements.body_thoughts", args: [] }) => Nothing
+  Text { text: Key { key: "ui.foundry_settlements.body_no_thoughts", args: [] }, tone: Muted } => Nothing
+  Header(Key { key: "ui.foundry_settlements.body_traits", args: [] }) => Nothing
+  Text { text: Key { key: "trait.foundry_settlements.pessimist", args: [] }, tone: Ink } => Nothing
+  Text { text: Key { key: "trait.foundry_settlements.too_smart", args: [] }, tone: Ink } => Nothing
+  Header(Key { key: "screen.foundry_settlements.memories", args: [] }) => Nothing
+  Text { text: Key { key: "event.foundry_settlements.joined", args: [] }, tone: Ink } => Nothing
+== ColonistTab(ColonistId(1), 4)
+  sprite tab_left_side1 [0.0, 10.0, 32.0, 26.0]
+  sprite main [5.0, 13.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 38.0, 32.0, 26.0]
+  sprite stats [5.0, 41.0, 20.0, 20.0]
+  sprite tab_left_side3 [0.0, 66.0, 32.0, 26.0]
+  sprite requests [5.0, 69.0, 20.0, 20.0]
+  sprite tab_left_side4 [0.0, 94.0, 32.0, 26.0]
+  sprite happiness [5.0, 97.0, 20.0, 20.0]
+  sprite tab_left_side1 [6.0, 122.0, 32.0, 26.0]
+  sprite workers [11.0, 125.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 150.0, 32.0, 26.0]
+  sprite inventory [5.0, 153.0, 20.0, 20.0]
+  sprite tab_left_side1 [0.0, 178.0, 32.0, 26.0]
+  sprite family [5.0, 181.0, 20.0, 20.0]
+  tab [0.0, 10.0, 38.0, 26.0] Some("Overview") -> Some(Open(ColonistTab(ColonistId(1), 0)))
+  tab [0.0, 38.0, 38.0, 26.0] Some("Body") -> Some(Open(ColonistTab(ColonistId(1), 1)))
+  tab [0.0, 66.0, 38.0, 26.0] Some("Operations") -> Some(Open(ColonistTab(ColonistId(1), 2)))
+  tab [0.0, 94.0, 38.0, 26.0] Some("Mood") -> Some(Open(ColonistTab(ColonistId(1), 3)))
+  tab [0.0, 122.0, 38.0, 26.0] Some("Skills") -> Some(Open(ColonistTab(ColonistId(1), 4)))
+  tab [0.0, 150.0, 38.0, 26.0] Some("Gear and rooms") -> Some(Open(ColonistTab(ColonistId(1), 5)))
+  tab [0.0, 178.0, 38.0, 26.0] Some("Social") -> Some(Open(ColonistTab(ColonistId(1), 6)))
+  page tab 4 row_h 13 back true title Key { key: "screen.foundry_settlements.colonist_title", args: [Lit("C0"), Lit("1")] } sub Key { key: "screen.foundry_settlements.sheet_role_mood", args: [Key { key: "work.foundry_settlements.farm", args: [] }, Key { key: "mood.foundry_settlements.content", args: [] }] }
+  Text { text: Key { key: "ui.foundry_settlements.body_skills_hint", args: [] }, tone: Muted } => Nothing
+  Skill { name: Key { key: "work.foundry_settlements.build", args: [] }, level: 1, prio: 3, xp: 0, act: true } => Priority { id: ColonistId(1), work: Build }
+  Skill { name: Key { key: "work.foundry_settlements.farm", args: [] }, level: 1, prio: 1, xp: 0, act: true } => Priority { id: ColonistId(1), work: Farm }
+  Skill { name: Key { key: "work.foundry_settlements.mine", args: [] }, level: 1, prio: 3, xp: 0, act: true } => Priority { id: ColonistId(1), work: Mine }
+  Skill { name: Key { key: "work.foundry_settlements.haul", args: [] }, level: 1, prio: 3, xp: 0, act: true } => Priority { id: ColonistId(1), work: Haul }
+  Skill { name: Key { key: "work.foundry_settlements.smith", args: [] }, level: 1, prio: 3, xp: 0, act: true } => Priority { id: ColonistId(1), work: Smith }
+  Skill { name: Key { key: "work.foundry_settlements.cook", args: [] }, level: 1, prio: 3, xp: 0, act: true } => Priority { id: ColonistId(1), work: Cook }
+  Skill { name: Key { key: "work.foundry_settlements.guard", args: [] }, level: 1, prio: 0, xp: 0, act: true } => Priority { id: ColonistId(1), work: Guard }
+  Skill { name: Key { key: "work.foundry_settlements.doctor", args: [] }, level: 1, prio: 3, xp: 0, act: true } => Priority { id: ColonistId(1), work: Doctor }
+  Skill { name: Key { key: "work.foundry_settlements.lumber", args: [] }, level: 1, prio: 3, xp: 0, act: true } => Priority { id: ColonistId(1), work: Lumber }
+  Skill { name: Key { key: "work.foundry_settlements.research", args: [] }, level: 1, prio: 3, xp: 0, act: true } => Priority { id: ColonistId(1), work: Research }
+  Skill { name: Key { key: "work.foundry_settlements.ranch", args: [] }, level: 1, prio: 3, xp: 0, act: true } => Priority { id: ColonistId(1), work: Ranch }
+  Skill { name: Key { key: "work.foundry_settlements.operate", args: [] }, level: 1, prio: 0, xp: 0, act: true } => Priority { id: ColonistId(1), work: Operate }
+  Skill { name: Key { key: "work.foundry_settlements.firefight", args: [] }, level: 1, prio: 1, xp: 0, act: true } => Priority { id: ColonistId(1), work: Firefight }
+  Skill { name: Key { key: "work.foundry_settlements.hunt", args: [] }, level: 1, prio: 0, xp: 0, act: true } => Priority { id: ColonistId(1), work: Hunt }
+  Skill { name: Key { key: "work.foundry_settlements.clean", args: [] }, level: 1, prio: 3, xp: 0, act: true } => Priority { id: ColonistId(1), work: Clean }
+  Skill { name: Key { key: "work.foundry_settlements.tailor", args: [] }, level: 1, prio: 3, xp: 0, act: true } => Priority { id: ColonistId(1), work: Tailor }
+  Skill { name: Key { key: "work.foundry_settlements.craft", args: [] }, level: 1, prio: 3, xp: 0, act: true } => Priority { id: ColonistId(1), work: Craft }
+  Skill { name: Key { key: "work.foundry_settlements.art", args: [] }, level: 1, prio: 3, xp: 0, act: true } => Priority { id: ColonistId(1), work: Art }
+  Skill { name: Key { key: "work.foundry_settlements.warden", args: [] }, level: 1, prio: 0, xp: 0, act: true } => Priority { id: ColonistId(1), work: Warden }
+  Skill { name: Key { key: "work.foundry_settlements.fish", args: [] }, level: 1, prio: 3, xp: 0, act: true } => Priority { id: ColonistId(1), work: Fish }
+  Skill { name: Key { key: "work.foundry_settlements.electrician", args: [] }, level: 1, prio: 3, xp: 0, act: true } => Priority { id: ColonistId(1), work: Electrician }
+== ColonistTab(ColonistId(1), 5)
+  sprite tab_left_side1 [0.0, 10.0, 32.0, 26.0]
+  sprite main [5.0, 13.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 38.0, 32.0, 26.0]
+  sprite stats [5.0, 41.0, 20.0, 20.0]
+  sprite tab_left_side3 [0.0, 66.0, 32.0, 26.0]
+  sprite requests [5.0, 69.0, 20.0, 20.0]
+  sprite tab_left_side4 [0.0, 94.0, 32.0, 26.0]
+  sprite happiness [5.0, 97.0, 20.0, 20.0]
+  sprite tab_left_side1 [0.0, 122.0, 32.0, 26.0]
+  sprite workers [5.0, 125.0, 20.0, 20.0]
+  sprite tab_left_side2 [6.0, 150.0, 32.0, 26.0]
+  sprite inventory [11.0, 153.0, 20.0, 20.0]
+  sprite tab_left_side1 [0.0, 178.0, 32.0, 26.0]
+  sprite family [5.0, 181.0, 20.0, 20.0]
+  tab [0.0, 10.0, 38.0, 26.0] Some("Overview") -> Some(Open(ColonistTab(ColonistId(1), 0)))
+  tab [0.0, 38.0, 38.0, 26.0] Some("Body") -> Some(Open(ColonistTab(ColonistId(1), 1)))
+  tab [0.0, 66.0, 38.0, 26.0] Some("Operations") -> Some(Open(ColonistTab(ColonistId(1), 2)))
+  tab [0.0, 94.0, 38.0, 26.0] Some("Mood") -> Some(Open(ColonistTab(ColonistId(1), 3)))
+  tab [0.0, 122.0, 38.0, 26.0] Some("Skills") -> Some(Open(ColonistTab(ColonistId(1), 4)))
+  tab [0.0, 150.0, 38.0, 26.0] Some("Gear and rooms") -> Some(Open(ColonistTab(ColonistId(1), 5)))
+  tab [0.0, 178.0, 38.0, 26.0] Some("Social") -> Some(Open(ColonistTab(ColonistId(1), 6)))
+  page tab 5 row_h 17 back true title Key { key: "screen.foundry_settlements.colonist_title", args: [Lit("C0"), Lit("1")] } sub Key { key: "screen.foundry_settlements.sheet_role_mood", args: [Key { key: "work.foundry_settlements.farm", args: [] }, Key { key: "mood.foundry_settlements.content", args: [] }] }
+  Header(Key { key: "ui.foundry_settlements.body_outfit", args: [] }) => Nothing
+  Button { lead: Some(Key { key: "ui.foundry_settlements.outfit_anything", args: [] }), label: Key { key: "ui.foundry_settlements.outfit_chosen", args: [] }, tip: Some(Key { key: "ui.foundry_settlements.outfit_anything_tip", args: [] }), enabled: false, marked: true } => Outfit { id: ColonistId(1), preset: Anything }
+  Button { lead: Some(Key { key: "ui.foundry_settlements.outfit_worker", args: [] }), label: Key { key: "ui.foundry_settlements.outfit_choose", args: [] }, tip: Some(Key { key: "ui.foundry_settlements.outfit_worker_tip", args: [] }), enabled: true, marked: false } => Outfit { id: ColonistId(1), preset: Worker }
+  Button { lead: Some(Key { key: "ui.foundry_settlements.outfit_soldier", args: [] }), label: Key { key: "ui.foundry_settlements.outfit_choose", args: [] }, tip: Some(Key { key: "ui.foundry_settlements.outfit_soldier_tip", args: [] }), enabled: true, marked: false } => Outfit { id: ColonistId(1), preset: Soldier }
+  Header(Key { key: "ui.foundry_settlements.body_worn", args: [] }) => Nothing
+  Text { text: Key { key: "ui.foundry_settlements.body_no_clothes", args: [] }, tone: Muted } => Nothing
+  Header(Key { key: "ui.foundry_settlements.body_rooms", args: [] }) => Nothing
+  Text { text: Key { key: "room.foundry_settlements.no_bedroom", args: [] }, tone: Muted } => Nothing
+  Text { text: Key { key: "room.foundry_settlements.no_dining", args: [] }, tone: Muted } => Nothing
+  Text { text: Key { key: "room.foundry_settlements.no_rec", args: [] }, tone: Muted } => Nothing
+== ColonistTab(ColonistId(1), 6)
+  sprite tab_left_side1 [0.0, 10.0, 32.0, 26.0]
+  sprite main [5.0, 13.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 38.0, 32.0, 26.0]
+  sprite stats [5.0, 41.0, 20.0, 20.0]
+  sprite tab_left_side3 [0.0, 66.0, 32.0, 26.0]
+  sprite requests [5.0, 69.0, 20.0, 20.0]
+  sprite tab_left_side4 [0.0, 94.0, 32.0, 26.0]
+  sprite happiness [5.0, 97.0, 20.0, 20.0]
+  sprite tab_left_side1 [0.0, 122.0, 32.0, 26.0]
+  sprite workers [5.0, 125.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 150.0, 32.0, 26.0]
+  sprite inventory [5.0, 153.0, 20.0, 20.0]
+  sprite tab_left_side1 [6.0, 178.0, 32.0, 26.0]
+  sprite family [11.0, 181.0, 20.0, 20.0]
+  tab [0.0, 10.0, 38.0, 26.0] Some("Overview") -> Some(Open(ColonistTab(ColonistId(1), 0)))
+  tab [0.0, 38.0, 38.0, 26.0] Some("Body") -> Some(Open(ColonistTab(ColonistId(1), 1)))
+  tab [0.0, 66.0, 38.0, 26.0] Some("Operations") -> Some(Open(ColonistTab(ColonistId(1), 2)))
+  tab [0.0, 94.0, 38.0, 26.0] Some("Mood") -> Some(Open(ColonistTab(ColonistId(1), 3)))
+  tab [0.0, 122.0, 38.0, 26.0] Some("Skills") -> Some(Open(ColonistTab(ColonistId(1), 4)))
+  tab [0.0, 150.0, 38.0, 26.0] Some("Gear and rooms") -> Some(Open(ColonistTab(ColonistId(1), 5)))
+  tab [0.0, 178.0, 38.0, 26.0] Some("Social") -> Some(Open(ColonistTab(ColonistId(1), 6)))
+  page tab 6 row_h 24 back true title Key { key: "screen.foundry_settlements.colonist_title", args: [Lit("C0"), Lit("1")] } sub Key { key: "screen.foundry_settlements.sheet_role_mood", args: [Key { key: "work.foundry_settlements.farm", args: [] }, Key { key: "mood.foundry_settlements.content", args: [] }] }
+  Header(Key { key: "ui.foundry_settlements.social_family", args: [] }) => Nothing
+  Item { title: Lit("C1  +55"), sub: Template { en: "%s - %s", args: [Key { key: "ui.foundry_settlements.social_tie_lover", args: [] }, Key { key: "ui.foundry_settlements.social_at_home", args: [] }] }, tone: Good, act: true } => Open(ColonistTab(ColonistId(2), 6))
+  Header(Key { key: "ui.foundry_settlements.social_others", args: [] }) => Nothing
+  Item { title: Lit("C2  0"), sub: Template { en: "%s - %s", args: [Key { key: "mood.foundry_settlements.standing_neutral", args: [] }, Key { key: "ui.foundry_settlements.social_at_home", args: [] }] }, tone: Muted, act: true } => Open(ColonistTab(ColonistId(3), 6))
+  Item { title: Lit("C3  0"), sub: Template { en: "%s - %s", args: [Key { key: "mood.foundry_settlements.standing_neutral", args: [] }, Key { key: "ui.foundry_settlements.social_at_home", args: [] }] }, tone: Muted, act: true } => Open(ColonistTab(ColonistId(4), 6))
+== ColonistTab(ColonistId(1), 7)
+  sprite tab_left_side1 [0.0, 10.0, 32.0, 26.0]
+  sprite main [5.0, 13.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 38.0, 32.0, 26.0]
+  sprite stats [5.0, 41.0, 20.0, 20.0]
+  sprite tab_left_side3 [0.0, 66.0, 32.0, 26.0]
+  sprite requests [5.0, 69.0, 20.0, 20.0]
+  sprite tab_left_side4 [0.0, 94.0, 32.0, 26.0]
+  sprite happiness [5.0, 97.0, 20.0, 20.0]
+  sprite tab_left_side1 [0.0, 122.0, 32.0, 26.0]
+  sprite workers [5.0, 125.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 150.0, 32.0, 26.0]
+  sprite inventory [5.0, 153.0, 20.0, 20.0]
+  sprite tab_left_side1 [0.0, 178.0, 32.0, 26.0]
+  sprite family [5.0, 181.0, 20.0, 20.0]
+  tab [0.0, 10.0, 38.0, 26.0] Some("Overview") -> Some(Open(ColonistTab(ColonistId(1), 0)))
+  tab [0.0, 38.0, 38.0, 26.0] Some("Body") -> Some(Open(ColonistTab(ColonistId(1), 1)))
+  tab [0.0, 66.0, 38.0, 26.0] Some("Operations") -> Some(Open(ColonistTab(ColonistId(1), 2)))
+  tab [0.0, 94.0, 38.0, 26.0] Some("Mood") -> Some(Open(ColonistTab(ColonistId(1), 3)))
+  tab [0.0, 122.0, 38.0, 26.0] Some("Skills") -> Some(Open(ColonistTab(ColonistId(1), 4)))
+  tab [0.0, 150.0, 38.0, 26.0] Some("Gear and rooms") -> Some(Open(ColonistTab(ColonistId(1), 5)))
+  tab [0.0, 178.0, 38.0, 26.0] Some("Social") -> Some(Open(ColonistTab(ColonistId(1), 6)))
+  page tab 7 row_h 17 back true title Key { key: "screen.foundry_settlements.colonist_title", args: [Lit("C0"), Lit("1")] } sub Key { key: "screen.foundry_settlements.sheet_role_mood", args: [Key { key: "work.foundry_settlements.farm", args: [] }, Key { key: "mood.foundry_settlements.content", args: [] }] }
+  Text { text: Key { key: "ui.foundry_settlements.body_banish_ask", args: [Lit("C0")] }, tone: Bad } => Nothing
+  Text { text: Key { key: "ui.foundry_settlements.body_banish_lore", args: [] }, tone: Muted } => Nothing
+  Button { lead: None, label: Key { key: "ui.foundry_settlements.body_banish", args: [] }, tip: None, enabled: true, marked: false } => Banish { id: ColonistId(1) }
+  Button { lead: None, label: Key { key: "ui.foundry_settlements.body_cancel", args: [] }, tip: None, enabled: true, marked: false } => Open(Colonist(ColonistId(1)))
+== ColonistTab(ColonistId(1), 200)
+  sprite tab_left_side1 [0.0, 10.0, 32.0, 26.0]
+  sprite main [5.0, 13.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 38.0, 32.0, 26.0]
+  sprite stats [5.0, 41.0, 20.0, 20.0]
+  sprite tab_left_side3 [0.0, 66.0, 32.0, 26.0]
+  sprite requests [5.0, 69.0, 20.0, 20.0]
+  sprite tab_left_side4 [0.0, 94.0, 32.0, 26.0]
+  sprite happiness [5.0, 97.0, 20.0, 20.0]
+  sprite tab_left_side1 [0.0, 122.0, 32.0, 26.0]
+  sprite workers [5.0, 125.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 150.0, 32.0, 26.0]
+  sprite inventory [5.0, 153.0, 20.0, 20.0]
+  sprite tab_left_side1 [0.0, 178.0, 32.0, 26.0]
+  sprite family [5.0, 181.0, 20.0, 20.0]
+  tab [0.0, 10.0, 38.0, 26.0] Some("Overview") -> Some(Open(ColonistTab(ColonistId(1), 0)))
+  tab [0.0, 38.0, 38.0, 26.0] Some("Body") -> Some(Open(ColonistTab(ColonistId(1), 1)))
+  tab [0.0, 66.0, 38.0, 26.0] Some("Operations") -> Some(Open(ColonistTab(ColonistId(1), 2)))
+  tab [0.0, 94.0, 38.0, 26.0] Some("Mood") -> Some(Open(ColonistTab(ColonistId(1), 3)))
+  tab [0.0, 122.0, 38.0, 26.0] Some("Skills") -> Some(Open(ColonistTab(ColonistId(1), 4)))
+  tab [0.0, 150.0, 38.0, 26.0] Some("Gear and rooms") -> Some(Open(ColonistTab(ColonistId(1), 5)))
+  tab [0.0, 178.0, 38.0, 26.0] Some("Social") -> Some(Open(ColonistTab(ColonistId(1), 6)))
+  page tab 7 row_h 17 back true title Key { key: "screen.foundry_settlements.colonist_title", args: [Lit("C0"), Lit("1")] } sub Key { key: "screen.foundry_settlements.sheet_role_mood", args: [Key { key: "work.foundry_settlements.farm", args: [] }, Key { key: "mood.foundry_settlements.content", args: [] }] }
+  Text { text: Key { key: "ui.foundry_settlements.body_banish_ask", args: [Lit("C0")] }, tone: Bad } => Nothing
+  Text { text: Key { key: "ui.foundry_settlements.body_banish_lore", args: [] }, tone: Muted } => Nothing
+  Button { lead: None, label: Key { key: "ui.foundry_settlements.body_banish", args: [] }, tip: None, enabled: true, marked: false } => Banish { id: ColonistId(1) }
+  Button { lead: None, label: Key { key: "ui.foundry_settlements.body_cancel", args: [] }, tip: None, enabled: true, marked: false } => Open(Colonist(ColonistId(1)))
+== Camp
+  sprite bookmark_medium_ribbon_01 [0.0, 73.0, 104.0, 14.0]
+  sprite bookmark_short_ribbon_01 [73.0, 73.0, 31.0, 14.0]
+  sprite red_wax_home [79.0, 71.0, 17.0, 17.0]
+  sprite bookmark_short_ribbon_04 [73.0, 97.0, 31.0, 14.0]
+  sprite red_wax_citizens [79.0, 95.0, 17.0, 17.0]
+  sprite bookmark_short_ribbon_03 [73.0, 121.0, 31.0, 14.0]
+  sprite red_wax_permissions [79.0, 119.0, 17.0, 17.0]
+  sprite bookmark_short_ribbon_02 [73.0, 145.0, 31.0, 14.0]
+  sprite red_wax_work_orders [79.0, 143.0, 17.0, 17.0]
+  sprite bookmark_short_ribbon_05 [73.0, 169.0, 31.0, 14.0]
+  sprite red_wax_information [79.0, 167.0, 17.0, 17.0]
+  sprite bookmark_short_ribbon_06 [73.0, 193.0, 31.0, 14.0]
+  sprite red_wax_actions [79.0, 191.0, 17.0, 17.0]
+  tab [73.0, 71.0, 31.0, 18.0] Some("Overview") -> Some(Open(Camp))
+  tab [73.0, 95.0, 31.0, 18.0] Some("Citizens") -> Some(Open(Citizens))
+  tab [73.0, 119.0, 31.0, 18.0] Some("Permissions") -> Some(Open(Permissions(2)))
+  tab [73.0, 143.0, 31.0, 18.0] Some("Work orders") -> Some(Open(WorkOrders(0)))
+  tab [73.0, 167.0, 31.0, 18.0] Some("Rooms") -> Some(Open(Rooms))
+  tab [73.0, 191.0, 31.0, 18.0] Some("Stock") -> Some(Open(Stock))
+== Orders
+  sprite tab_left_side1 [0.0, 10.0, 32.0, 26.0]
+  sprite main [5.0, 13.0, 20.0, 20.0]
+  sprite tab_left_side2 [6.0, 38.0, 32.0, 26.0]
+  sprite info [11.0, 41.0, 20.0, 20.0]
+  sprite tab_left_side3 [0.0, 66.0, 32.0, 26.0]
+  sprite inventory [5.0, 69.0, 20.0, 20.0]
+  sprite tab_left_side4 [0.0, 94.0, 32.0, 26.0]
+  sprite requests [5.0, 97.0, 20.0, 20.0]
+  sprite tab_left_side1 [0.0, 122.0, 32.0, 26.0]
+  sprite stats [5.0, 125.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 150.0, 32.0, 26.0]
+  sprite happiness [5.0, 153.0, 20.0, 20.0]
+  sprite tab_left_side1 [0.0, 178.0, 32.0, 26.0]
+  sprite workers [5.0, 181.0, 20.0, 20.0]
+  tab [0.0, 10.0, 38.0, 26.0] Some("Roster") -> Some(Open(Camp))
+  tab [0.0, 38.0, 38.0, 26.0] Some("Orders and zones") -> Some(Open(Orders))
+  tab [0.0, 66.0, 38.0, 26.0] Some("Stock") -> Some(Open(Stock))
+  tab [0.0, 94.0, 38.0, 26.0] Some("Requests") -> Some(Open(Requests))
+  tab [0.0, 122.0, 38.0, 26.0] Some("Research") -> Some(Open(Research))
+  tab [0.0, 150.0, 38.0, 26.0] Some("Rooms") -> Some(Open(Rooms))
+  tab [0.0, 178.0, 38.0, 26.0] Some("Permissions") -> Some(Open(Permissions(2)))
+  page tab 1 row_h 20 back true title Key { key: "screen.foundry_settlements.orders_title", args: [Lit("Test")] } sub Key { key: "ui.foundry_settlements.zones_sum", args: [Lit("5"), Lit("0")] }
+  Button { lead: None, label: Key { key: "screen.foundry_settlements.work_orders", args: [] }, tip: Some(Key { key: "screen.foundry_settlements.work_orders_lore", args: [Lit("0")] }), enabled: true, marked: false } => Open(WorkOrders(0))
+  Header(Key { key: "ui.foundry_settlements.zones_workplaces", args: [] }) => Nothing
+  Goods { icon: "minecraft:wheat", title: Key { key: "screen.foundry_settlements.workplace_name", args: [Lit("6"), Key { key: "work.foundry_settlements.farm", args: [] }] }, sub: Key { key: "screen.foundry_settlements.workplace_lore", args: [Lit("1"), Lit("1"), Lit("2")] }, value: Lit(""), tone: Muted, buttons: [RowButton { label: Key { key: "ui.foundry_settlements.sheet_open", args: [] }, tip: None, right: false, enabled: true, marked: false }] } => Open(Hut(6))
+  Goods { icon: "minecraft:bricks", title: Key { key: "screen.foundry_settlements.workplace_name", args: [Lit("8"), Key { key: "work.foundry_settlements.build", args: [] }] }, sub: Key { key: "screen.foundry_settlements.workplace_lore", args: [Lit("1"), Lit("0"), Lit("2")] }, value: Lit(""), tone: Muted, buttons: [RowButton { label: Key { key: "ui.foundry_settlements.sheet_open", args: [] }, tip: None, right: false, enabled: true, marked: false }] } => Open(Hut(8))
+  Goods { icon: "minecraft:fishing_rod", title: Key { key: "screen.foundry_settlements.workplace_name", args: [Lit("10"), Key { key: "work.foundry_settlements.fish", args: [] }] }, sub: Key { key: "screen.foundry_settlements.workplace_lore", args: [Lit("1"), Lit("0"), Lit("2")] }, value: Lit(""), tone: Muted, buttons: [RowButton { label: Key { key: "ui.foundry_settlements.sheet_open", args: [] }, tip: None, right: false, enabled: true, marked: false }] } => Open(Hut(10))
+  Goods { icon: "minecraft:white_wool", title: Key { key: "screen.foundry_settlements.workplace_name", args: [Lit("12"), Key { key: "work.foundry_settlements.tailor", args: [] }] }, sub: Key { key: "screen.foundry_settlements.workplace_lore", args: [Lit("1"), Lit("0"), Lit("2")] }, value: Lit(""), tone: Muted, buttons: [RowButton { label: Key { key: "ui.foundry_settlements.sheet_open", args: [] }, tip: None, right: false, enabled: true, marked: false }] } => Open(Hut(12))
+  Goods { icon: "minecraft:chest_minecart", title: Key { key: "screen.foundry_settlements.workplace_name", args: [Lit("14"), Key { key: "work.foundry_settlements.haul", args: [] }] }, sub: Key { key: "screen.foundry_settlements.workplace_lore", args: [Lit("1"), Lit("0"), Lit("2")] }, value: Lit(""), tone: Muted, buttons: [RowButton { label: Key { key: "ui.foundry_settlements.sheet_open", args: [] }, tip: None, right: false, enabled: true, marked: false }] } => Open(Hut(14))
+  Header(Key { key: "ui.foundry_settlements.zones_zones", args: [] }) => Nothing
+  Text { text: Key { key: "ui.foundry_settlements.zones_no_zones", args: [] }, tone: Muted } => Nothing
+== Stock
+  sprite tab_left_side1 [0.0, 10.0, 32.0, 26.0]
+  sprite main [5.0, 13.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 38.0, 32.0, 26.0]
+  sprite info [5.0, 41.0, 20.0, 20.0]
+  sprite tab_left_side3 [6.0, 66.0, 32.0, 26.0]
+  sprite inventory [11.0, 69.0, 20.0, 20.0]
+  sprite tab_left_side4 [0.0, 94.0, 32.0, 26.0]
+  sprite requests [5.0, 97.0, 20.0, 20.0]
+  sprite tab_left_side1 [0.0, 122.0, 32.0, 26.0]
+  sprite stats [5.0, 125.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 150.0, 32.0, 26.0]
+  sprite happiness [5.0, 153.0, 20.0, 20.0]
+  sprite tab_left_side1 [0.0, 178.0, 32.0, 26.0]
+  sprite workers [5.0, 181.0, 20.0, 20.0]
+  tab [0.0, 10.0, 38.0, 26.0] Some("Roster") -> Some(Open(Camp))
+  tab [0.0, 38.0, 38.0, 26.0] Some("Orders and zones") -> Some(Open(Orders))
+  tab [0.0, 66.0, 38.0, 26.0] Some("Stock") -> Some(Open(Stock))
+  tab [0.0, 94.0, 38.0, 26.0] Some("Requests") -> Some(Open(Requests))
+  tab [0.0, 122.0, 38.0, 26.0] Some("Research") -> Some(Open(Research))
+  tab [0.0, 150.0, 38.0, 26.0] Some("Rooms") -> Some(Open(Rooms))
+  tab [0.0, 178.0, 38.0, 26.0] Some("Permissions") -> Some(Open(Permissions(2)))
+  page tab 2 row_h 18 back true title Key { key: "screen.foundry_settlements.stock_title", args: [Lit("Test")] } sub Key { key: "ui.foundry_settlements.stock_sum", args: [Lit("1"), Lit("12")] }
+  Goods { icon: "minecraft:bread", title: Lit("bread"), sub: Lit(""), value: Key { key: "screen.foundry_settlements.in_stock", args: [Lit("12")] }, tone: Muted, buttons: [] } => Nothing
+== Requests
+  sprite bookmark_short_ribbon_01 [73.0, 73.0, 31.0, 14.0]
+  sprite red_wax_home [79.0, 71.0, 17.0, 17.0]
+  sprite bookmark_short_ribbon_04 [73.0, 97.0, 31.0, 14.0]
+  sprite red_wax_citizens [79.0, 95.0, 17.0, 17.0]
+  sprite bookmark_short_ribbon_03 [73.0, 121.0, 31.0, 14.0]
+  sprite red_wax_permissions [79.0, 119.0, 17.0, 17.0]
+  sprite bookmark_medium_ribbon_02 [0.0, 145.0, 104.0, 14.0]
+  sprite bookmark_short_ribbon_02 [73.0, 145.0, 31.0, 14.0]
+  sprite red_wax_work_orders [79.0, 143.0, 17.0, 17.0]
+  sprite bookmark_short_ribbon_05 [73.0, 169.0, 31.0, 14.0]
+  sprite red_wax_information [79.0, 167.0, 17.0, 17.0]
+  sprite bookmark_short_ribbon_06 [73.0, 193.0, 31.0, 14.0]
+  sprite red_wax_actions [79.0, 191.0, 17.0, 17.0]
+  tab [73.0, 71.0, 31.0, 18.0] Some("Overview") -> Some(Open(Camp))
+  tab [73.0, 95.0, 31.0, 18.0] Some("Citizens") -> Some(Open(Citizens))
+  tab [73.0, 119.0, 31.0, 18.0] Some("Permissions") -> Some(Open(Permissions(2)))
+  tab [73.0, 143.0, 31.0, 18.0] Some("Work orders") -> Some(Open(WorkOrders(0)))
+  tab [73.0, 167.0, 31.0, 18.0] Some("Rooms") -> Some(Open(Rooms))
+  tab [73.0, 191.0, 31.0, 18.0] Some("Stock") -> Some(Open(Stock))
+== Research
+== Rooms
+  sprite bookmark_short_ribbon_01 [73.0, 73.0, 31.0, 14.0]
+  sprite red_wax_home [79.0, 71.0, 17.0, 17.0]
+  sprite bookmark_short_ribbon_04 [73.0, 97.0, 31.0, 14.0]
+  sprite red_wax_citizens [79.0, 95.0, 17.0, 17.0]
+  sprite bookmark_short_ribbon_03 [73.0, 121.0, 31.0, 14.0]
+  sprite red_wax_permissions [79.0, 119.0, 17.0, 17.0]
+  sprite bookmark_short_ribbon_02 [73.0, 145.0, 31.0, 14.0]
+  sprite red_wax_work_orders [79.0, 143.0, 17.0, 17.0]
+  sprite bookmark_medium_ribbon_05 [0.0, 169.0, 104.0, 14.0]
+  sprite bookmark_short_ribbon_05 [73.0, 169.0, 31.0, 14.0]
+  sprite red_wax_information [79.0, 167.0, 17.0, 17.0]
+  sprite bookmark_short_ribbon_06 [73.0, 193.0, 31.0, 14.0]
+  sprite red_wax_actions [79.0, 191.0, 17.0, 17.0]
+  tab [73.0, 71.0, 31.0, 18.0] Some("Overview") -> Some(Open(Camp))
+  tab [73.0, 95.0, 31.0, 18.0] Some("Citizens") -> Some(Open(Citizens))
+  tab [73.0, 119.0, 31.0, 18.0] Some("Permissions") -> Some(Open(Permissions(2)))
+  tab [73.0, 143.0, 31.0, 18.0] Some("Work orders") -> Some(Open(WorkOrders(0)))
+  tab [73.0, 167.0, 31.0, 18.0] Some("Rooms") -> Some(Open(Rooms))
+  tab [73.0, 191.0, 31.0, 18.0] Some("Stock") -> Some(Open(Stock))
+== Permissions(2)
+  sprite bookmark_short_ribbon_01 [73.0, 73.0, 31.0, 14.0]
+  sprite red_wax_home [79.0, 71.0, 17.0, 17.0]
+  sprite bookmark_short_ribbon_04 [73.0, 97.0, 31.0, 14.0]
+  sprite red_wax_citizens [79.0, 95.0, 17.0, 17.0]
+  sprite bookmark_medium_ribbon_03 [0.0, 121.0, 104.0, 14.0]
+  sprite bookmark_short_ribbon_03 [73.0, 121.0, 31.0, 14.0]
+  sprite red_wax_permissions [79.0, 119.0, 17.0, 17.0]
+  sprite bookmark_short_ribbon_02 [73.0, 145.0, 31.0, 14.0]
+  sprite red_wax_work_orders [79.0, 143.0, 17.0, 17.0]
+  sprite bookmark_short_ribbon_05 [73.0, 169.0, 31.0, 14.0]
+  sprite red_wax_information [79.0, 167.0, 17.0, 17.0]
+  sprite bookmark_short_ribbon_06 [73.0, 193.0, 31.0, 14.0]
+  sprite red_wax_actions [79.0, 191.0, 17.0, 17.0]
+  tab [73.0, 71.0, 31.0, 18.0] Some("Overview") -> Some(Open(Camp))
+  tab [73.0, 95.0, 31.0, 18.0] Some("Citizens") -> Some(Open(Citizens))
+  tab [73.0, 119.0, 31.0, 18.0] Some("Permissions") -> Some(Open(Permissions(2)))
+  tab [73.0, 143.0, 31.0, 18.0] Some("Work orders") -> Some(Open(WorkOrders(0)))
+  tab [73.0, 167.0, 31.0, 18.0] Some("Rooms") -> Some(Open(Rooms))
+  tab [73.0, 191.0, 31.0, 18.0] Some("Stock") -> Some(Open(Stock))
+== Citizens
+  sprite bookmark_short_ribbon_01 [73.0, 73.0, 31.0, 14.0]
+  sprite red_wax_home [79.0, 71.0, 17.0, 17.0]
+  sprite bookmark_medium_ribbon_04 [0.0, 97.0, 104.0, 14.0]
+  sprite bookmark_short_ribbon_04 [73.0, 97.0, 31.0, 14.0]
+  sprite red_wax_citizens [79.0, 95.0, 17.0, 17.0]
+  sprite bookmark_short_ribbon_03 [73.0, 121.0, 31.0, 14.0]
+  sprite red_wax_permissions [79.0, 119.0, 17.0, 17.0]
+  sprite bookmark_short_ribbon_02 [73.0, 145.0, 31.0, 14.0]
+  sprite red_wax_work_orders [79.0, 143.0, 17.0, 17.0]
+  sprite bookmark_short_ribbon_05 [73.0, 169.0, 31.0, 14.0]
+  sprite red_wax_information [79.0, 167.0, 17.0, 17.0]
+  sprite bookmark_short_ribbon_06 [73.0, 193.0, 31.0, 14.0]
+  sprite red_wax_actions [79.0, 191.0, 17.0, 17.0]
+  tab [73.0, 71.0, 31.0, 18.0] Some("Overview") -> Some(Open(Camp))
+  tab [73.0, 95.0, 31.0, 18.0] Some("Citizens") -> Some(Open(Citizens))
+  tab [73.0, 119.0, 31.0, 18.0] Some("Permissions") -> Some(Open(Permissions(2)))
+  tab [73.0, 143.0, 31.0, 18.0] Some("Work orders") -> Some(Open(WorkOrders(0)))
+  tab [73.0, 167.0, 31.0, 18.0] Some("Rooms") -> Some(Open(Rooms))
+  tab [73.0, 191.0, 31.0, 18.0] Some("Stock") -> Some(Open(Stock))
+== WorkOrders(0)
+  sprite bookmark_short_ribbon_01 [73.0, 73.0, 31.0, 14.0]
+  sprite red_wax_home [79.0, 71.0, 17.0, 17.0]
+  sprite bookmark_short_ribbon_04 [73.0, 97.0, 31.0, 14.0]
+  sprite red_wax_citizens [79.0, 95.0, 17.0, 17.0]
+  sprite bookmark_short_ribbon_03 [73.0, 121.0, 31.0, 14.0]
+  sprite red_wax_permissions [79.0, 119.0, 17.0, 17.0]
+  sprite bookmark_medium_ribbon_02 [0.0, 145.0, 104.0, 14.0]
+  sprite bookmark_short_ribbon_02 [73.0, 145.0, 31.0, 14.0]
+  sprite red_wax_work_orders [79.0, 143.0, 17.0, 17.0]
+  sprite bookmark_short_ribbon_05 [73.0, 169.0, 31.0, 14.0]
+  sprite red_wax_information [79.0, 167.0, 17.0, 17.0]
+  sprite bookmark_short_ribbon_06 [73.0, 193.0, 31.0, 14.0]
+  sprite red_wax_actions [79.0, 191.0, 17.0, 17.0]
+  tab [73.0, 71.0, 31.0, 18.0] Some("Overview") -> Some(Open(Camp))
+  tab [73.0, 95.0, 31.0, 18.0] Some("Citizens") -> Some(Open(Citizens))
+  tab [73.0, 119.0, 31.0, 18.0] Some("Permissions") -> Some(Open(Permissions(2)))
+  tab [73.0, 143.0, 31.0, 18.0] Some("Work orders") -> Some(Open(WorkOrders(0)))
+  tab [73.0, 167.0, 31.0, 18.0] Some("Rooms") -> Some(Open(Rooms))
+  tab [73.0, 191.0, 31.0, 18.0] Some("Stock") -> Some(Open(Stock))
+== Trade
+  sprite tab_left_side1 [0.0, 10.0, 32.0, 26.0]
+  sprite main [5.0, 13.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 38.0, 32.0, 26.0]
+  sprite info [5.0, 41.0, 20.0, 20.0]
+  sprite tab_left_side3 [0.0, 66.0, 32.0, 26.0]
+  sprite inventory [5.0, 69.0, 20.0, 20.0]
+  sprite tab_left_side4 [0.0, 94.0, 32.0, 26.0]
+  sprite requests [5.0, 97.0, 20.0, 20.0]
+  sprite tab_left_side1 [0.0, 122.0, 32.0, 26.0]
+  sprite stats [5.0, 125.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 150.0, 32.0, 26.0]
+  sprite happiness [5.0, 153.0, 20.0, 20.0]
+  sprite tab_left_side1 [0.0, 178.0, 32.0, 26.0]
+  sprite workers [5.0, 181.0, 20.0, 20.0]
+  tab [0.0, 10.0, 38.0, 26.0] Some("Roster") -> Some(Open(Camp))
+  tab [0.0, 38.0, 38.0, 26.0] Some("Orders and zones") -> Some(Open(Orders))
+  tab [0.0, 66.0, 38.0, 26.0] Some("Stock") -> Some(Open(Stock))
+  tab [0.0, 94.0, 38.0, 26.0] Some("Requests") -> Some(Open(Requests))
+  tab [0.0, 122.0, 38.0, 26.0] Some("Research") -> Some(Open(Research))
+  tab [0.0, 150.0, 38.0, 26.0] Some("Rooms") -> Some(Open(Rooms))
+  tab [0.0, 178.0, 38.0, 26.0] Some("Permissions") -> Some(Open(Permissions(2)))
+  page tab 255 row_h 20 back true title Key { key: "screen.foundry_settlements.trade_title", args: [Lit("Test")] } sub Key { key: "screen.foundry_settlements.trade_nobody", args: [] }
+  Goods { icon: "minecraft:emerald", title: Key { key: "screen.foundry_settlements.trade_treasury", args: [Lit("0")] }, sub: Key { key: "screen.foundry_settlements.trade_treasury_lore", args: [] }, value: Lit(""), tone: Muted, buttons: [] } => Nothing
+  Text { text: Key { key: "screen.foundry_settlements.trade_nobody_lore", args: [] }, tone: Muted } => Nothing
+  Header(Key { key: "ui.foundry_settlements.trade_sell_header", args: [] }) => Nothing
+  Text { text: Key { key: "ui.foundry_settlements.trade_nothing_to_sell", args: [] }, tone: Muted } => Nothing
+== Bench
+  sprite tab_left_side1 [0.0, 10.0, 32.0, 26.0]
+  sprite main [5.0, 13.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 38.0, 32.0, 26.0]
+  sprite info [5.0, 41.0, 20.0, 20.0]
+  sprite tab_left_side3 [0.0, 66.0, 32.0, 26.0]
+  sprite inventory [5.0, 69.0, 20.0, 20.0]
+  sprite tab_left_side4 [0.0, 94.0, 32.0, 26.0]
+  sprite requests [5.0, 97.0, 20.0, 20.0]
+  sprite tab_left_side1 [0.0, 122.0, 32.0, 26.0]
+  sprite stats [5.0, 125.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 150.0, 32.0, 26.0]
+  sprite happiness [5.0, 153.0, 20.0, 20.0]
+  sprite tab_left_side1 [0.0, 178.0, 32.0, 26.0]
+  sprite workers [5.0, 181.0, 20.0, 20.0]
+  tab [0.0, 10.0, 38.0, 26.0] Some("Roster") -> Some(Open(Camp))
+  tab [0.0, 38.0, 38.0, 26.0] Some("Orders and zones") -> Some(Open(Orders))
+  tab [0.0, 66.0, 38.0, 26.0] Some("Stock") -> Some(Open(Stock))
+  tab [0.0, 94.0, 38.0, 26.0] Some("Requests") -> Some(Open(Requests))
+  tab [0.0, 122.0, 38.0, 26.0] Some("Research") -> Some(Open(Research))
+  tab [0.0, 150.0, 38.0, 26.0] Some("Rooms") -> Some(Open(Rooms))
+  tab [0.0, 178.0, 38.0, 26.0] Some("Permissions") -> Some(Open(Permissions(2)))
+  page tab 255 row_h 20 back true title Key { key: "fabrication.foundry_settlements.title", args: [Lit("Test")] } sub Key { key: "fabrication.foundry_settlements.on_order", args: [Lit("0")] }
+  Header(Key { key: "ui.foundry_settlements.bench_ordered", args: [] }) => Nothing
+  Text { text: Key { key: "ui.foundry_settlements.bench_empty", args: [] }, tone: Muted } => Nothing
+  Header(Key { key: "ui.foundry_settlements.bench_recipes", args: [] }) => Nothing
+  Goods { icon: "foundry_settlements:peg_leg", title: Key { key: "item.foundry_settlements.peg_leg", args: [] }, sub: Template { en: "%s | %s", args: [Template { en: "%s, %s", args: [Key { key: "ui.foundry_settlements.bench_mat_stick", args: [Lit("6")] }, Key { key: "ui.foundry_settlements.bench_mat_leather", args: [Lit("1")] }] }, Key { key: "ui.foundry_settlements.bench_skill", args: [Lit("0")] }] }, value: Lit("60%"), tone: Muted, buttons: [RowButton { label: Key { key: "ui.foundry_settlements.bench_order", args: [] }, tip: Some(Template { en: "%s. %s", args: [Template { en: "%s, %s", args: [Key { key: "ui.foundry_settlements.bench_mat_stick", args: [Lit("6")] }, Key { key: "ui.foundry_settlements.bench_mat_leather", args: [Lit("1")] }] }, Key { key: "fabrication.foundry_settlements.work", args: [Lit("0"), Lit("40")] }] }), right: false, enabled: true, marked: false }] } => Fabricate { def: 0 }
+  Goods { icon: "foundry_settlements:wooden_hand", title: Key { key: "item.foundry_settlements.wooden_hand", args: [] }, sub: Template { en: "%s | %s", args: [Template { en: "%s, %s", args: [Key { key: "ui.foundry_settlements.bench_mat_stick", args: [Lit("4")] }, Key { key: "ui.foundry_settlements.bench_mat_leather", args: [Lit("1")] }] }, Key { key: "ui.foundry_settlements.bench_skill", args: [Lit("0")] }] }, value: Lit("60%"), tone: Muted, buttons: [RowButton { label: Key { key: "ui.foundry_settlements.bench_order", args: [] }, tip: Some(Template { en: "%s. %s", args: [Template { en: "%s, %s", args: [Key { key: "ui.foundry_settlements.bench_mat_stick", args: [Lit("4")] }, Key { key: "ui.foundry_settlements.bench_mat_leather", args: [Lit("1")] }] }, Key { key: "fabrication.foundry_settlements.work", args: [Lit("0"), Lit("30")] }] }), right: false, enabled: true, marked: false }] } => Fabricate { def: 1 }
+  Goods { icon: "foundry_settlements:simple_prosthetic_arm", title: Key { key: "item.foundry_settlements.simple_prosthetic_arm", args: [] }, sub: Key { key: "screen.foundry_settlements.needs_topic", args: [Lit("Prosthetics")] }, value: Lit("50%"), tone: Off, buttons: [RowButton { label: Key { key: "ui.foundry_settlements.bench_order", args: [] }, tip: Some(Template { en: "%s, %s", args: [Key { key: "ui.foundry_settlements.bench_mat_iron_ingot", args: [Lit("4")] }, Key { key: "ui.foundry_settlements.bench_mat_leather", args: [Lit("2")] }] }), right: false, enabled: false, marked: false }] } => Fabricate { def: 2 }
+  Goods { icon: "foundry_settlements:simple_prosthetic_leg", title: Key { key: "item.foundry_settlements.simple_prosthetic_leg", args: [] }, sub: Key { key: "screen.foundry_settlements.needs_topic", args: [Lit("Prosthetics")] }, value: Lit("85%"), tone: Off, buttons: [RowButton { label: Key { key: "ui.foundry_settlements.bench_order", args: [] }, tip: Some(Template { en: "%s, %s", args: [Key { key: "ui.foundry_settlements.bench_mat_iron_ingot", args: [Lit("5")] }, Key { key: "ui.foundry_settlements.bench_mat_leather", args: [Lit("2")] }] }), right: false, enabled: false, marked: false }] } => Fabricate { def: 3 }
+  Goods { icon: "foundry_settlements:cochlear_implant", title: Key { key: "item.foundry_settlements.cochlear_implant", args: [] }, sub: Key { key: "screen.foundry_settlements.needs_topic", args: [Lit("Prosthetics")] }, value: Lit("65%"), tone: Off, buttons: [RowButton { label: Key { key: "ui.foundry_settlements.bench_order", args: [] }, tip: Some(Template { en: "%s, %s, %s", args: [Key { key: "ui.foundry_settlements.bench_mat_copper_ingot", args: [Lit("4")] }, Key { key: "ui.foundry_settlements.bench_mat_iron_ingot", args: [Lit("2")] }, Key { key: "ui.foundry_settlements.bench_mat_redstone", args: [Lit("2")] }] }), right: false, enabled: false, marked: false }] } => Fabricate { def: 4 }
+  Goods { icon: "foundry_settlements:bionic_arm", title: Key { key: "item.foundry_settlements.bionic_arm", args: [] }, sub: Key { key: "screen.foundry_settlements.needs_topic", args: [Lit("Bionics")] }, value: Lit("125%"), tone: Off, buttons: [RowButton { label: Key { key: "ui.foundry_settlements.bench_order", args: [] }, tip: Some(Template { en: "%s, %s, %s", args: [Key { key: "ui.foundry_settlements.bench_mat_iron_ingot", args: [Lit("8")] }, Key { key: "ui.foundry_settlements.bench_mat_gold_ingot", args: [Lit("4")] }, Key { key: "ui.foundry_settlements.bench_mat_redstone", args: [Lit("8")] }] }), right: false, enabled: false, marked: false }] } => Fabricate { def: 5 }
+  Goods { icon: "foundry_settlements:bionic_leg", title: Key { key: "item.foundry_settlements.bionic_leg", args: [] }, sub: Key { key: "screen.foundry_settlements.needs_topic", args: [Lit("Bionics")] }, value: Lit("125%"), tone: Off, buttons: [RowButton { label: Key { key: "ui.foundry_settlements.bench_order", args: [] }, tip: Some(Template { en: "%s, %s, %s", args: [Key { key: "ui.foundry_settlements.bench_mat_iron_ingot", args: [Lit("10")] }, Key { key: "ui.foundry_settlements.bench_mat_gold_ingot", args: [Lit("4")] }, Key { key: "ui.foundry_settlements.bench_mat_redstone", args: [Lit("8")] }] }), right: false, enabled: false, marked: false }] } => Fabricate { def: 6 }
+  Goods { icon: "foundry_settlements:bionic_eye", title: Key { key: "item.foundry_settlements.bionic_eye", args: [] }, sub: Key { key: "screen.foundry_settlements.needs_topic", args: [Lit("Bionics")] }, value: Lit("125%"), tone: Off, buttons: [RowButton { label: Key { key: "ui.foundry_settlements.bench_order", args: [] }, tip: Some(Template { en: "%s, %s, %s", args: [Key { key: "ui.foundry_settlements.bench_mat_gold_ingot", args: [Lit("2")] }, Key { key: "ui.foundry_settlements.bench_mat_redstone", args: [Lit("4")] }, Key { key: "ui.foundry_settlements.bench_mat_diamond", args: [Lit("1")] }] }), right: false, enabled: false, marked: false }] } => Fabricate { def: 7 }
+  Goods { icon: "foundry_settlements:bionic_ear", title: Key { key: "item.foundry_settlements.bionic_ear", args: [] }, sub: Key { key: "screen.foundry_settlements.needs_topic", args: [Lit("Bionics")] }, value: Lit("125%"), tone: Off, buttons: [RowButton { label: Key { key: "ui.foundry_settlements.bench_order", args: [] }, tip: Some(Template { en: "%s, %s, %s", args: [Key { key: "ui.foundry_settlements.bench_mat_gold_ingot", args: [Lit("2")] }, Key { key: "ui.foundry_settlements.bench_mat_copper_ingot", args: [Lit("4")] }, Key { key: "ui.foundry_settlements.bench_mat_redstone", args: [Lit("4")] }] }), right: false, enabled: false, marked: false }] } => Fabricate { def: 8 }
+  Goods { icon: "foundry_settlements:bionic_spine", title: Key { key: "item.foundry_settlements.bionic_spine", args: [] }, sub: Key { key: "screen.foundry_settlements.needs_topic", args: [Lit("Bionics")] }, value: Lit("100%"), tone: Off, buttons: [RowButton { label: Key { key: "ui.foundry_settlements.bench_order", args: [] }, tip: Some(Template { en: "%s, %s, %s, %s", args: [Key { key: "ui.foundry_settlements.bench_mat_iron_ingot", args: [Lit("8")] }, Key { key: "ui.foundry_settlements.bench_mat_gold_ingot", args: [Lit("6")] }, Key { key: "ui.foundry_settlements.bench_mat_redstone", args: [Lit("12")] }, Key { key: "ui.foundry_settlements.bench_mat_diamond", args: [Lit("1")] }] }), right: false, enabled: false, marked: false }] } => Fabricate { def: 9 }
+  Goods { icon: "foundry_settlements:bionic_heart", title: Key { key: "item.foundry_settlements.bionic_heart", args: [] }, sub: Key { key: "screen.foundry_settlements.needs_topic", args: [Lit("Bionics")] }, value: Lit("125%"), tone: Off, buttons: [RowButton { label: Key { key: "ui.foundry_settlements.bench_order", args: [] }, tip: Some(Template { en: "%s, %s, %s, %s", args: [Key { key: "ui.foundry_settlements.bench_mat_iron_ingot", args: [Lit("6")] }, Key { key: "ui.foundry_settlements.bench_mat_gold_ingot", args: [Lit("6")] }, Key { key: "ui.foundry_settlements.bench_mat_redstone", args: [Lit("12")] }, Key { key: "ui.foundry_settlements.bench_mat_diamond", args: [Lit("2")] }] }), right: false, enabled: false, marked: false }] } => Fabricate { def: 10 }
+  Goods { icon: "foundry_settlements:bionic_stomach", title: Key { key: "item.foundry_settlements.bionic_stomach", args: [] }, sub: Key { key: "screen.foundry_settlements.needs_topic", args: [Lit("Bionics")] }, value: Lit("125%"), tone: Off, buttons: [RowButton { label: Key { key: "ui.foundry_settlements.bench_order", args: [] }, tip: Some(Template { en: "%s, %s, %s", args: [Key { key: "ui.foundry_settlements.bench_mat_iron_ingot", args: [Lit("6")] }, Key { key: "ui.foundry_settlements.bench_mat_gold_ingot", args: [Lit("3")] }, Key { key: "ui.foundry_settlements.bench_mat_redstone", args: [Lit("8")] }] }), right: false, enabled: false, marked: false }] } => Fabricate { def: 11 }
+  Goods { icon: "foundry_settlements:advanced_bionic_arm", title: Key { key: "item.foundry_settlements.advanced_bionic_arm", args: [] }, sub: Key { key: "screen.foundry_settlements.needs_topic", args: [Lit("Advanced Bionics")] }, value: Lit("135%"), tone: Off, buttons: [RowButton { label: Key { key: "ui.foundry_settlements.bench_order", args: [] }, tip: Some(Template { en: "%s, %s, %s, %s, %s", args: [Key { key: "ui.foundry_settlements.bench_mat_iron_ingot", args: [Lit("8")] }, Key { key: "ui.foundry_settlements.bench_mat_gold_ingot", args: [Lit("6")] }, Key { key: "ui.foundry_settlements.bench_mat_diamond", args: [Lit("3")] }, Key { key: "ui.foundry_settlements.bench_mat_redstone", args: [Lit("12")] }, Key { key: "ui.foundry_settlements.bench_mat_netherite_ingot", args: [Lit("1")] }] }), right: false, enabled: false, marked: false }] } => Fabricate { def: 12 }
+  Goods { icon: "foundry_settlements:advanced_bionic_leg", title: Key { key: "item.foundry_settlements.advanced_bionic_leg", args: [] }, sub: Key { key: "screen.foundry_settlements.needs_topic", args: [Lit("Advanced Bionics")] }, value: Lit("135%"), tone: Off, buttons: [RowButton { label: Key { key: "ui.foundry_settlements.bench_order", args: [] }, tip: Some(Template { en: "%s, %s, %s, %s, %s", args: [Key { key: "ui.foundry_settlements.bench_mat_iron_ingot", args: [Lit("10")] }, Key { key: "ui.foundry_settlements.bench_mat_gold_ingot", args: [Lit("6")] }, Key { key: "ui.foundry_settlements.bench_mat_diamond", args: [Lit("3")] }, Key { key: "ui.foundry_settlements.bench_mat_redstone", args: [Lit("12")] }, Key { key: "ui.foundry_settlements.bench_mat_netherite_ingot", args: [Lit("1")] }] }), right: false, enabled: false, marked: false }] } => Fabricate { def: 13 }
+  Goods { icon: "foundry_settlements:advanced_bionic_eye", title: Key { key: "item.foundry_settlements.advanced_bionic_eye", args: [] }, sub: Key { key: "screen.foundry_settlements.needs_topic", args: [Lit("Advanced Bionics")] }, value: Lit("135%"), tone: Off, buttons: [RowButton { label: Key { key: "ui.foundry_settlements.bench_order", args: [] }, tip: Some(Template { en: "%s, %s, %s, %s", args: [Key { key: "ui.foundry_settlements.bench_mat_gold_ingot", args: [Lit("4")] }, Key { key: "ui.foundry_settlements.bench_mat_redstone", args: [Lit("8")] }, Key { key: "ui.foundry_settlements.bench_mat_diamond", args: [Lit("3")] }, Key { key: "ui.foundry_settlements.bench_mat_netherite_scrap", args: [Lit("2")] }] }), right: false, enabled: false, marked: false }] } => Fabricate { def: 14 }
+== Operations(ColonistId(1))
+  sprite tab_left_side1 [0.0, 10.0, 32.0, 26.0]
+  sprite main [5.0, 13.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 38.0, 32.0, 26.0]
+  sprite info [5.0, 41.0, 20.0, 20.0]
+  sprite tab_left_side3 [0.0, 66.0, 32.0, 26.0]
+  sprite inventory [5.0, 69.0, 20.0, 20.0]
+  sprite tab_left_side4 [0.0, 94.0, 32.0, 26.0]
+  sprite requests [5.0, 97.0, 20.0, 20.0]
+  sprite tab_left_side1 [0.0, 122.0, 32.0, 26.0]
+  sprite stats [5.0, 125.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 150.0, 32.0, 26.0]
+  sprite happiness [5.0, 153.0, 20.0, 20.0]
+  sprite tab_left_side1 [0.0, 178.0, 32.0, 26.0]
+  sprite workers [5.0, 181.0, 20.0, 20.0]
+  tab [0.0, 10.0, 38.0, 26.0] Some("Roster") -> Some(Open(Camp))
+  tab [0.0, 38.0, 38.0, 26.0] Some("Orders and zones") -> Some(Open(Orders))
+  tab [0.0, 66.0, 38.0, 26.0] Some("Stock") -> Some(Open(Stock))
+  tab [0.0, 94.0, 38.0, 26.0] Some("Requests") -> Some(Open(Requests))
+  tab [0.0, 122.0, 38.0, 26.0] Some("Research") -> Some(Open(Research))
+  tab [0.0, 150.0, 38.0, 26.0] Some("Rooms") -> Some(Open(Rooms))
+  tab [0.0, 178.0, 38.0, 26.0] Some("Permissions") -> Some(Open(Permissions(2)))
+  page tab 255 row_h 20 back true title Key { key: "operations.foundry_settlements.title", args: [Lit("C0")] } sub Key { key: "operations.foundry_settlements.bills_count", args: [Lit("1"), Lit("5")] }
+  Header(Key { key: "ui.foundry_settlements.ops_ordered", args: [] }) => Nothing
+  Goods { icon: "minecraft:shears", title: Key { key: "operations.foundry_settlements.bill", args: [Key { key: "operations.foundry_settlements.remove", args: [] }, Key { key: "body.foundry_settlements.left_of", args: [Key { key: "body.foundry_settlements.eye", args: [] }] }] }, sub: Template { en: "%s", args: [Key { key: "operations.foundry_settlements.chance", args: [Lit("7")] }] }, value: Lit(""), tone: Muted, buttons: [RowButton { label: Key { key: "ui.foundry_settlements.ops_cancel", args: [] }, tip: Some(Key { key: "operations.foundry_settlements.bill_skill", args: [Lit("0")] }), right: true, enabled: true, marked: false }] } => Op(Bill { id: ColonistId(1), bill: 1 })
+  Text { text: Key { key: "operations.foundry_settlements.bills_note", args: [] }, tone: Muted } => Nothing
+  Header(Key { key: "ui.foundry_settlements.body_parts", args: [] }) => Nothing
+  Part { label: Key { key: "body.foundry_settlements.head", args: [] }, depth: 0, pct: 100, state: Natural, note: None, act: true } => Open(OperationPart(ColonistId(1), PartRef { kind: Head, side: Center, index: 0 }))
+  Part { label: Key { key: "body.foundry_settlements.brain", args: [] }, depth: 1, pct: 100, state: Natural, note: None, act: true } => Open(OperationPart(ColonistId(1), PartRef { kind: Brain, side: Center, index: 0 }))
+  Part { label: Key { key: "body.foundry_settlements.left_of", args: [Key { key: "body.foundry_settlements.eye", args: [] }] }, depth: 1, pct: 100, state: Natural, note: None, act: true } => Open(OperationPart(ColonistId(1), PartRef { kind: Eye, side: Left, index: 0 }))
+  Part { label: Key { key: "body.foundry_settlements.left_of", args: [Key { key: "body.foundry_settlements.ear", args: [] }] }, depth: 1, pct: 100, state: Natural, note: None, act: true } => Open(OperationPart(ColonistId(1), PartRef { kind: Ear, side: Left, index: 0 }))
+  Part { label: Key { key: "body.foundry_settlements.right_of", args: [Key { key: "body.foundry_settlements.eye", args: [] }] }, depth: 1, pct: 100, state: Natural, note: None, act: true } => Open(OperationPart(ColonistId(1), PartRef { kind: Eye, side: Right, index: 0 }))
+  Part { label: Key { key: "body.foundry_settlements.right_of", args: [Key { key: "body.foundry_settlements.ear", args: [] }] }, depth: 1, pct: 100, state: Natural, note: None, act: true } => Open(OperationPart(ColonistId(1), PartRef { kind: Ear, side: Right, index: 0 }))
+  Part { label: Key { key: "body.foundry_settlements.jaw", args: [] }, depth: 1, pct: 100, state: Natural, note: None, act: true } => Open(OperationPart(ColonistId(1), PartRef { kind: Jaw, side: Center, index: 0 }))
+  Part { label: Key { key: "body.foundry_settlements.nose", args: [] }, depth: 1, pct: 100, state: Natural, note: None, act: true } => Open(OperationPart(ColonistId(1), PartRef { kind: Nose, side: Center, index: 0 }))
+  Part { label: Key { key: "body.foundry_settlements.torso", args: [] }, depth: 0, pct: 100, state: Natural, note: None, act: true } => Open(OperationPart(ColonistId(1), PartRef { kind: Torso, side: Center, index: 0 }))
+  Part { label: Key { key: "body.foundry_settlements.heart", args: [] }, depth: 1, pct: 100, state: Natural, note: None, act: true } => Open(OperationPart(ColonistId(1), PartRef { kind: Heart, side: Center, index: 0 }))
+  Part { label: Key { key: "body.foundry_settlements.liver", args: [] }, depth: 1, pct: 100, state: Natural, note: None, act: true } => Open(OperationPart(ColonistId(1), PartRef { kind: Liver, side: Center, index: 0 }))
+  Part { label: Key { key: "body.foundry_settlements.stomach", args: [] }, depth: 1, pct: 100, state: Natural, note: None, act: true } => Open(OperationPart(ColonistId(1), PartRef { kind: Stomach, side: Center, index: 0 }))
+  Part { label: Key { key: "body.foundry_settlements.spine", args: [] }, depth: 1, pct: 100, state: Natural, note: None, act: true } => Open(OperationPart(ColonistId(1), PartRef { kind: Spine, side: Center, index: 0 }))
+  Part { label: Key { key: "body.foundry_settlements.left_of", args: [Key { key: "body.foundry_settlements.lung", args: [] }] }, depth: 1, pct: 100, state: Natural, note: None, act: true } => Open(OperationPart(ColonistId(1), PartRef { kind: Lung, side: Left, index: 0 }))
+  Part { label: Key { key: "body.foundry_settlements.left_of", args: [Key { key: "body.foundry_settlements.kidney", args: [] }] }, depth: 1, pct: 100, state: Natural, note: None, act: true } => Open(OperationPart(ColonistId(1), PartRef { kind: Kidney, side: Left, index: 0 }))
+  Part { label: Key { key: "body.foundry_settlements.right_of", args: [Key { key: "body.foundry_settlements.lung", args: [] }] }, depth: 1, pct: 100, state: Natural, note: None, act: true } => Open(OperationPart(ColonistId(1), PartRef { kind: Lung, side: Right, index: 0 }))
+  Part { label: Key { key: "body.foundry_settlements.right_of", args: [Key { key: "body.foundry_settlements.kidney", args: [] }] }, depth: 1, pct: 100, state: Natural, note: None, act: true } => Open(OperationPart(ColonistId(1), PartRef { kind: Kidney, side: Right, index: 0 }))
+  Part { label: Key { key: "body.foundry_settlements.left_of", args: [Key { key: "body.foundry_settlements.arm", args: [] }] }, depth: 0, pct: 100, state: Natural, note: None, act: true } => Open(OperationPart(ColonistId(1), PartRef { kind: Arm, side: Left, index: 0 }))
+  Part { label: Key { key: "body.foundry_settlements.left_of", args: [Key { key: "body.foundry_settlements.hand", args: [] }] }, depth: 1, pct: 100, state: Natural, note: None, act: true } => Open(OperationPart(ColonistId(1), PartRef { kind: Hand, side: Left, index: 0 }))
+  Part { label: Key { key: "body.foundry_settlements.digit_n", args: [Key { key: "body.foundry_settlements.left_of", args: [Key { key: "body.foundry_settlements.finger", args: [] }] }, Lit("1")] }, depth: 2, pct: 0, state: Missing, note: None, act: true } => Open(OperationPart(ColonistId(1), PartRef { kind: Finger, side: Left, index: 0 }))
+  Part { label: Key { key: "body.foundry_settlements.digit_n", args: [Key { key: "body.foundry_settlements.left_of", args: [Key { key: "body.foundry_settlements.finger", args: [] }] }, Lit("2")] }, depth: 2, pct: 100, state: Natural, note: None, act: true } => Open(OperationPart(ColonistId(1), PartRef { kind: Finger, side: Left, index: 1 }))
+  Part { label: Key { key: "body.foundry_settlements.digit_n", args: [Key { key: "body.foundry_settlements.left_of", args: [Key { key: "body.foundry_settlements.finger", args: [] }] }, Lit("3")] }, depth: 2, pct: 100, state: Natural, note: None, act: true } => Open(OperationPart(ColonistId(1), PartRef { kind: Finger, side: Left, index: 2 }))
+  Part { label: Key { key: "body.foundry_settlements.digit_n", args: [Key { key: "body.foundry_settlements.left_of", args: [Key { key: "body.foundry_settlements.finger", args: [] }] }, Lit("4")] }, depth: 2, pct: 100, state: Natural, note: None, act: true } => Open(OperationPart(ColonistId(1), PartRef { kind: Finger, side: Left, index: 3 }))
+  Part { label: Key { key: "body.foundry_settlements.digit_n", args: [Key { key: "body.foundry_settlements.left_of", args: [Key { key: "body.foundry_settlements.finger", args: [] }] }, Lit("5")] }, depth: 2, pct: 100, state: Natural, note: None, act: true } => Open(OperationPart(ColonistId(1), PartRef { kind: Finger, side: Left, index: 4 }))
+  Part { label: Key { key: "body.foundry_settlements.right_of", args: [Key { key: "body.foundry_settlements.arm", args: [] }] }, depth: 0, pct: 100, state: Natural, note: None, act: true } => Open(OperationPart(ColonistId(1), PartRef { kind: Arm, side: Right, index: 0 }))
+  Part { label: Key { key: "body.foundry_settlements.right_of", args: [Key { key: "body.foundry_settlements.hand", args: [] }] }, depth: 1, pct: 100, state: Natural, note: None, act: true } => Open(OperationPart(ColonistId(1), PartRef { kind: Hand, side: Right, index: 0 }))
+  Part { label: Key { key: "body.foundry_settlements.digit_n", args: [Key { key: "body.foundry_settlements.right_of", args: [Key { key: "body.foundry_settlements.finger", args: [] }] }, Lit("1")] }, depth: 2, pct: 100, state: Natural, note: None, act: true } => Open(OperationPart(ColonistId(1), PartRef { kind: Finger, side: Right, index: 0 }))
+  Part { label: Key { key: "body.foundry_settlements.digit_n", args: [Key { key: "body.foundry_settlements.right_of", args: [Key { key: "body.foundry_settlements.finger", args: [] }] }, Lit("2")] }, depth: 2, pct: 100, state: Natural, note: None, act: true } => Open(OperationPart(ColonistId(1), PartRef { kind: Finger, side: Right, index: 1 }))
+  Part { label: Key { key: "body.foundry_settlements.digit_n", args: [Key { key: "body.foundry_settlements.right_of", args: [Key { key: "body.foundry_settlements.finger", args: [] }] }, Lit("3")] }, depth: 2, pct: 100, state: Natural, note: None, act: true } => Open(OperationPart(ColonistId(1), PartRef { kind: Finger, side: Right, index: 2 }))
+  Part { label: Key { key: "body.foundry_settlements.digit_n", args: [Key { key: "body.foundry_settlements.right_of", args: [Key { key: "body.foundry_settlements.finger", args: [] }] }, Lit("4")] }, depth: 2, pct: 100, state: Natural, note: None, act: true } => Open(OperationPart(ColonistId(1), PartRef { kind: Finger, side: Right, index: 3 }))
+  Part { label: Key { key: "body.foundry_settlements.digit_n", args: [Key { key: "body.foundry_settlements.right_of", args: [Key { key: "body.foundry_settlements.finger", args: [] }] }, Lit("5")] }, depth: 2, pct: 100, state: Natural, note: None, act: true } => Open(OperationPart(ColonistId(1), PartRef { kind: Finger, side: Right, index: 4 }))
+  Part { label: Key { key: "body.foundry_settlements.left_of", args: [Key { key: "body.foundry_settlements.leg", args: [] }] }, depth: 0, pct: 100, state: Natural, note: None, act: true } => Open(OperationPart(ColonistId(1), PartRef { kind: Leg, side: Left, index: 0 }))
+  Part { label: Key { key: "body.foundry_settlements.left_of", args: [Key { key: "body.foundry_settlements.foot", args: [] }] }, depth: 1, pct: 100, state: Natural, note: None, act: true } => Open(OperationPart(ColonistId(1), PartRef { kind: Foot, side: Left, index: 0 }))
+  Part { label: Key { key: "body.foundry_settlements.digit_n", args: [Key { key: "body.foundry_settlements.left_of", args: [Key { key: "body.foundry_settlements.toe", args: [] }] }, Lit("1")] }, depth: 2, pct: 100, state: Natural, note: None, act: true } => Open(OperationPart(ColonistId(1), PartRef { kind: Toe, side: Left, index: 0 }))
+  Part { label: Key { key: "body.foundry_settlements.digit_n", args: [Key { key: "body.foundry_settlements.left_of", args: [Key { key: "body.foundry_settlements.toe", args: [] }] }, Lit("2")] }, depth: 2, pct: 100, state: Natural, note: None, act: true } => Open(OperationPart(ColonistId(1), PartRef { kind: Toe, side: Left, index: 1 }))
+  Part { label: Key { key: "body.foundry_settlements.digit_n", args: [Key { key: "body.foundry_settlements.left_of", args: [Key { key: "body.foundry_settlements.toe", args: [] }] }, Lit("3")] }, depth: 2, pct: 100, state: Natural, note: None, act: true } => Open(OperationPart(ColonistId(1), PartRef { kind: Toe, side: Left, index: 2 }))
+  Part { label: Key { key: "body.foundry_settlements.digit_n", args: [Key { key: "body.foundry_settlements.left_of", args: [Key { key: "body.foundry_settlements.toe", args: [] }] }, Lit("4")] }, depth: 2, pct: 100, state: Natural, note: None, act: true } => Open(OperationPart(ColonistId(1), PartRef { kind: Toe, side: Left, index: 3 }))
+  Part { label: Key { key: "body.foundry_settlements.digit_n", args: [Key { key: "body.foundry_settlements.left_of", args: [Key { key: "body.foundry_settlements.toe", args: [] }] }, Lit("5")] }, depth: 2, pct: 100, state: Natural, note: None, act: true } => Open(OperationPart(ColonistId(1), PartRef { kind: Toe, side: Left, index: 4 }))
+  Part { label: Key { key: "body.foundry_settlements.right_of", args: [Key { key: "body.foundry_settlements.leg", args: [] }] }, depth: 0, pct: 100, state: Natural, note: None, act: true } => Open(OperationPart(ColonistId(1), PartRef { kind: Leg, side: Right, index: 0 }))
+  Part { label: Key { key: "body.foundry_settlements.right_of", args: [Key { key: "body.foundry_settlements.foot", args: [] }] }, depth: 1, pct: 100, state: Natural, note: None, act: true } => Open(OperationPart(ColonistId(1), PartRef { kind: Foot, side: Right, index: 0 }))
+  Part { label: Key { key: "body.foundry_settlements.digit_n", args: [Key { key: "body.foundry_settlements.right_of", args: [Key { key: "body.foundry_settlements.toe", args: [] }] }, Lit("1")] }, depth: 2, pct: 100, state: Natural, note: None, act: true } => Open(OperationPart(ColonistId(1), PartRef { kind: Toe, side: Right, index: 0 }))
+  Part { label: Key { key: "body.foundry_settlements.digit_n", args: [Key { key: "body.foundry_settlements.right_of", args: [Key { key: "body.foundry_settlements.toe", args: [] }] }, Lit("2")] }, depth: 2, pct: 100, state: Natural, note: None, act: true } => Open(OperationPart(ColonistId(1), PartRef { kind: Toe, side: Right, index: 1 }))
+  Part { label: Key { key: "body.foundry_settlements.digit_n", args: [Key { key: "body.foundry_settlements.right_of", args: [Key { key: "body.foundry_settlements.toe", args: [] }] }, Lit("3")] }, depth: 2, pct: 100, state: Natural, note: None, act: true } => Open(OperationPart(ColonistId(1), PartRef { kind: Toe, side: Right, index: 2 }))
+  Part { label: Key { key: "body.foundry_settlements.digit_n", args: [Key { key: "body.foundry_settlements.right_of", args: [Key { key: "body.foundry_settlements.toe", args: [] }] }, Lit("4")] }, depth: 2, pct: 100, state: Natural, note: None, act: true } => Open(OperationPart(ColonistId(1), PartRef { kind: Toe, side: Right, index: 3 }))
+  Part { label: Key { key: "body.foundry_settlements.digit_n", args: [Key { key: "body.foundry_settlements.right_of", args: [Key { key: "body.foundry_settlements.toe", args: [] }] }, Lit("5")] }, depth: 2, pct: 100, state: Natural, note: None, act: true } => Open(OperationPart(ColonistId(1), PartRef { kind: Toe, side: Right, index: 4 }))
+== Prison
+== Reactivate { pos: [0, 64, 0] }
+  sprite tab_left_side1 [0.0, 10.0, 32.0, 26.0]
+  sprite main [5.0, 13.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 38.0, 32.0, 26.0]
+  sprite info [5.0, 41.0, 20.0, 20.0]
+  sprite tab_left_side3 [0.0, 66.0, 32.0, 26.0]
+  sprite inventory [5.0, 69.0, 20.0, 20.0]
+  sprite tab_left_side4 [0.0, 94.0, 32.0, 26.0]
+  sprite requests [5.0, 97.0, 20.0, 20.0]
+  sprite tab_left_side1 [0.0, 122.0, 32.0, 26.0]
+  sprite stats [5.0, 125.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 150.0, 32.0, 26.0]
+  sprite happiness [5.0, 153.0, 20.0, 20.0]
+  sprite tab_left_side1 [0.0, 178.0, 32.0, 26.0]
+  sprite workers [5.0, 181.0, 20.0, 20.0]
+  tab [0.0, 10.0, 38.0, 26.0] Some("Roster") -> Some(Open(Camp))
+  tab [0.0, 38.0, 38.0, 26.0] Some("Orders and zones") -> Some(Open(Orders))
+  tab [0.0, 66.0, 38.0, 26.0] Some("Stock") -> Some(Open(Stock))
+  tab [0.0, 94.0, 38.0, 26.0] Some("Requests") -> Some(Open(Requests))
+  tab [0.0, 122.0, 38.0, 26.0] Some("Research") -> Some(Open(Research))
+  tab [0.0, 150.0, 38.0, 26.0] Some("Rooms") -> Some(Open(Rooms))
+  tab [0.0, 178.0, 38.0, 26.0] Some("Permissions") -> Some(Open(Permissions(2)))
+  page tab 255 row_h 18 back false title Key { key: "screen.foundry_settlements.reactivate_title", args: [Lit("Stoneford")] } sub Lit("0 64 0")
+  Header(Lit("Stoneford")) => Nothing
+  Text { text: Key { key: "story.foundry_settlements.abandoned_1", args: [] }, tone: Ink } => Nothing
+  Button { lead: None, label: Key { key: "screen.foundry_settlements.reactivate_create", args: [] }, tip: None, enabled: true, marked: true } => ReactivateCreate { pos: [0, 64, 0] }
+  Button { lead: None, label: Key { key: "screen.foundry_settlements.reactivate_cancel", args: [] }, tip: None, enabled: true, marked: false } => Close

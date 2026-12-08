@@ -6,6 +6,7 @@
 //! - `layout`/`compose`/`list`: the geometry, the draw commands and hit rectangles, the scroll math.
 //! - `paper`/`hut`/`body`: the parchment windows with side tabs (the hut window, the body sheet).
 //! - `sheet`/`stock`/`zones`/`trade`/`operations`: the colony sheets, parchment windows too.
+//! - `registry`: every window's side tabs and the sections that add rows to them.
 //!
 //! Nothing here names an engine type: the client executes `compose`'s commands on the game's draw
 //! context (`engine/window.rs`) and the offline preview (`tools/ui_preview.py`) executes them too.
@@ -15,6 +16,8 @@ pub mod body;
 pub mod build;
 pub mod compose;
 pub mod factions;
+pub mod graveyard;
+pub mod hall;
 pub mod hut;
 pub mod ids;
 pub mod lane_c;
@@ -24,6 +27,7 @@ pub mod list;
 pub mod operations;
 pub mod orders;
 pub mod paper;
+pub mod registry;
 pub mod research;
 pub mod rooms;
 pub mod sheet;
@@ -46,19 +50,19 @@ pub fn paper_screen(screen: Screen) -> bool {
 /// a button) is `None`.
 pub fn paper_resolve(t: &build::Targets, id: ids::Id) -> Option<Click> {
     use ids::Act;
+    use registry::Window;
     let row = usize::from(id.row);
     let (window, who) = match t.screen {
-        Screen::Hut(w) | Screen::HutTab(w, _) => (paper::Paper::Hut, w),
-        Screen::Colonist(c) | Screen::ColonistTab(c, _) => (paper::Paper::Body, c.0),
+        Screen::Hut(w) | Screen::HutTab(w, _) => (Window::Hut, w),
+        Screen::Colonist(c) | Screen::ColonistTab(c, _) => (Window::Body, c.0),
         _ => return None,
     };
     match id.act {
         Act::Close => Some(Click::Close),
         // Back: the hut returns to the workplace list, the body sheet to the town hall's citizens.
-        Act::Back => Some(Click::Open(if window == paper::Paper::Hut { Screen::Orders } else { Screen::Citizens })),
-        Act::PaperTab => (row < paper::tabs(window).len()).then(|| {
-            let tab = row as u8;
-            Click::Open(if window == paper::Paper::Hut { Screen::HutTab(who, tab) } else { Screen::ColonistTab(crate::core::ColonistId(who), tab) })
+        Act::Back => Some(Click::Open(if window == Window::Hut { Screen::Orders } else { Screen::Citizens })),
+        Act::PaperTab => registry::pressed(window, id.row, t.ext.hidden_tabs).map(|(slot, _)| {
+            Click::Open(if window == Window::Hut { Screen::HutTab(who, slot) } else { Screen::ColonistTab(crate::core::ColonistId(who), slot) })
         }),
         Act::PaperRow => t.rows.get(row).filter(|c| **c != Click::Nothing).cloned(),
         _ => None,
@@ -73,3 +77,7 @@ pub(crate) mod tests;
 pub(crate) mod lane_c_tests;
 #[cfg(test)]
 pub(crate) mod sheet_tests;
+#[cfg(test)]
+mod tab_snapshot_tests;
+#[cfg(test)]
+mod registry_tests;

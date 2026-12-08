@@ -199,6 +199,8 @@ const UI: &[(&str, &str)] = &[
     ("screen.foundry_settlements.hut_fire", "Fire"),
     ("screen.foundry_settlements.hut_upgrade", "Upgrade"),
     ("screen.foundry_settlements.hut_none", "No huts yet. Place a hut block on your colony's land."),
+    ("screen.foundry_settlements.hall_power_ok", "Power: %s/%s EU/t · Stored %s/%s EU · OK"),
+    ("screen.foundry_settlements.hall_power_brownout", "Power: %s/%s EU/t · Stored %s/%s EU · BROWNOUT (%s shed)"),
 ];
 
 fn collect_keys(t: &Txt, out: &mut Vec<String>) {
@@ -650,15 +652,16 @@ pub fn draw(d: &mut dyn DrawContext, screen: &ScreenView<'_>) {
     let label = format!("{}  ·  {count}", view.camp);
     let lw = d.text_width(&label);
     d.text(&label, [win.x + win.w - PAD - lw, win.y + TITLE_H + 10.0], GREY, false);
-    // The footer: a refusal, else the page's hint.
-    let note = if !view.note.is_empty() {
-        show(&view.note)
+    // The footer: a refusal, else the page's hint or compact Power readout.
+    let (note, colour) = if !view.note.is_empty() {
+        (show(&view.note), SUNNY)
     } else if page == WORK {
-        ui("screen.foundry_settlements.hall_hint", "Click a cell: 1 → 2 → 3 → 4 → off. 1 comes first.")
+        (ui("screen.foundry_settlements.hall_hint", "Click a cell: 1 → 2 → 3 → 4 → off. 1 comes first."), DIM)
+    } else if view.power.has_grid() {
+        (show(&hall::power_readout(&view.power)), if view.power.brownout { SUNNY } else { GREY })
     } else {
-        String::new()
+        (String::new(), DIM)
     };
-    let colour = if view.note.is_empty() { DIM } else { SUNNY };
     d.text(&fit(&*d, &note, win.cw() - 88.0), [win.cx(), win.foot() + 6.0], colour, false);
     if page == HUTS {
         draw_huts(d, win, &view, screen.mouse);

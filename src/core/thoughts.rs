@@ -146,6 +146,28 @@ pub const IN_DARKNESS: ThoughtDef = ThoughtDef {
     nullified_by: &[],
 };
 
+pub const BROWNOUT_DARKNESS: ThoughtDef = ThoughtDef {
+    key: "brownout_darkness",
+    lang: "thought.foundry_settlements.brownout_darkness",
+    en: "Power brownout (darkness)",
+    raw: -4,
+    span: THERMAL_SPAN,
+    stack_limit: 1,
+    stack_mult: DEFAULT_MULT,
+    nullified_by: &[],
+};
+
+pub const BROWNOUT_FOOD_RISK: ThoughtDef = ThoughtDef {
+    key: "brownout_food_risk",
+    lang: "thought.foundry_settlements.brownout_food_risk",
+    en: "Power brownout (food spoiling)",
+    raw: -6,
+    span: THERMAL_SPAN,
+    stack_limit: 1,
+    stack_mult: DEFAULT_MULT,
+    nullified_by: &[],
+};
+
 /// Every def the engine can name by key (lanes add theirs here).
 pub const KNOWN: &[&ThoughtDef] = &[
     &CATHARSIS,
@@ -159,6 +181,8 @@ pub const KNOWN: &[&ThoughtDef] = &[
     &SLEPT_COLD,
     &SLEPT_HOT,
     &IN_DARKNESS,
+    &BROWNOUT_DARKNESS,
+    &BROWNOUT_FOOD_RISK,
     &super::jail::EXECUTED_GUILTY,
     &super::jail::EXECUTED_INNOCENT,
     &super::jail::COLONIST_EXECUTED,

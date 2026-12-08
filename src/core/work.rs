@@ -774,6 +774,16 @@ impl Camp {
             | Detail::Cure { .. }
             | Detail::RepairGolem { .. }
             | Detail::BuildGolem { .. } => super::mobs::stage(self, i, job, w, cargo, stages, reserved)?,
+            Detail::RepairPower { block, props, clear_burnt } => {
+                if !cargo.contains_key(block) {
+                    self.fetch(w, block, 1, job.at, cargo, stages, reserved)?;
+                }
+                let stand = self.stand_spot(w, job.at, job.at, i);
+                if *clear_burnt {
+                    stages.push(Stage::timed(stand, Action::Break { pos: job.at, tool: None }, 15));
+                }
+                stages.push(Stage::timed(stand, Action::Place { pos: job.at, item: block.clone(), block: block.clone(), yaw: None, props: props.clone() }, 15));
+            }
             _ => return Err(Reason::Refused("unknown job".into())),
         }
         Ok(())

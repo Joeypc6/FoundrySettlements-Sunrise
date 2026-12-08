@@ -1,0 +1,19 @@
+{
+  "category": "threat_small",
+  "weight": 0.8,
+  "cooldown_days": 8,
+  "min_colonists": 2,
+  "dimensions": ["minecraft:overworld"],
+  "letter": {
+    "key": "message.foundry_settlements.event_short_circuit",
+    "fallback": "An exposed power line sparked and caused a short circuit!",
+    "kind": "bad"
+  },
+  "effects": [
+    {
+      "type": "power_effect",
+      "action": "short_circuit",
+      "radius": 24
+    }
+  ]
+}

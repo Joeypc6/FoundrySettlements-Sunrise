@@ -30,7 +30,7 @@ static CROP_CFG: Mutex<CropCfg> = Mutex::new(CropCfg { rebalance: true, growth_p
 /// Cached `(camp_center, outdoor_temp_c)` refreshed from `level_tick`, since `LevelRandomHost`
 /// does not expose `biome_at`/`biome_properties`. Crops within 128 blocks of a camp use that
 /// camp's outdoor temperature; crops outside any camp fall back to a temperate 20 C.
-static CAMP_TEMPS: Mutex<Vec<(Pos, f32)>> = Mutex::new(Vec::new());
+static CAMP_TEMPS: Mutex<Vec<(Pos, f32, i32)>> = Mutex::new(Vec::new());
 /// Cached `ItemKey`s for survival crop seeds so `block_drops` can add wild grass seed drops
 /// without needing `&dyn Host`.
 static SEED_KEYS: Mutex<Vec<(&'static str, ItemKey)>> = Mutex::new(Vec::new());
@@ -44,11 +44,11 @@ pub fn publish(rules: &Rules) {
 }
 
 /// Refreshes cached outdoor temperatures for active camps from `level_tick`.
-pub fn publish_climates(host: &dyn Host, level: LevelRef, camps: &[Camp]) {
+pub fn publish_climates(host: &dyn Host, level: LevelRef, camps: &[Camp], time: u64) {
     let mut temps = Vec::with_capacity(camps.len());
     for camp in camps {
         if let Some(climate) = super::climate::read(host, level, camp.center) {
-            temps.push((camp.center, outdoor_c(&climate)));
+            temps.push((camp.center, outdoor_c(&climate) + camp.event_temp_offset(time), camp.event_light_offset(time)));
         }
     }
     *CAMP_TEMPS.lock().unwrap_or_else(|e| e.into_inner()) = temps;
@@ -71,17 +71,17 @@ pub fn reset() {
     SEED_KEYS.lock().unwrap_or_else(|e| e.into_inner()).clear();
 }
 
-fn temp_near(pos: Pos) -> f32 {
+fn climate_near(pos: Pos) -> (f32, i32) {
     let temps = CAMP_TEMPS.lock().unwrap_or_else(|e| e.into_inner());
     temps
         .iter()
-        .filter_map(|&(center, t)| {
+        .filter_map(|&(center, t, l)| {
             let dx = (pos[0] - center[0]).abs();
             let dz = (pos[2] - center[2]).abs();
-            (dx <= 128 && dz <= 128).then_some((dx + dz, t))
+            (dx <= 128 && dz <= 128).then_some((dx + dz, t, l))
         })
-        .min_by_key(|&(d, _)| d)
-        .map_or(20.0, |(_, t)| t)
+        .min_by_key(|&(d, _, _)| d)
+        .map_or((20.0, 0), |(_, t, l)| (t, l))
 }
 
 /// `crop_grow_pre` hook: gates retuned crop random-tick growth by local temperature, light,
@@ -95,10 +95,11 @@ pub fn crop_grow_pre(level: &mut dyn LevelRandomHost, event: &mut CropGrowPreEve
     let Some(def) = core::def(block_id) else { return };
     let pos = [event.pos.x, event.pos.y, event.pos.z];
 
-    let temp_c = temp_near(pos);
+    let (temp_c, light_offset) = climate_near(pos);
 
     let sky_darken = level.sky_darken().unwrap_or(0);
-    let light = level.raw_brightness(pos, sky_darken).clamp(0, 15) as u8;
+    let raw_light = level.raw_brightness(pos, sky_darken).clamp(0, 15);
+    let light = (raw_light + light_offset).clamp(0, 15) as u8;
 
     let below = [pos[0], pos[1] - 1, pos[2]];
     let fertility = level
@@ -207,7 +208,7 @@ pub fn jade_line(host: &mut dyn ServerHost, pos: Pos) -> Option<Line> {
     let def = core::def(block_id)?;
     let meta = host.block_states().metadata()?;
     let age = state.property(&*meta, "age").ok().flatten()?.parse::<u8>().ok()?;
-    let temp_c = temp_near(pos);
+    let (temp_c, _) = climate_near(pos);
     let below = [pos[0], pos[1] - 1, pos[2]];
     let fertility = level
         .block_state(host, below)

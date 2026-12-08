@@ -2,6 +2,7 @@
 //! [`Targets`] the server keeps beside it so a button id can be resolved without trusting the client.
 
 use super::ids::{Act, Id, Link};
+use super::registry::{self, Subject, TabCtx};
 use super::view::{Body, CitizenRow, GuestRow, Overview, PermRow, Permissions, PrisonerRow, Txt, View};
 use crate::core::camp::{Camp, FULL, HUNGER_PER_TICK};
 use crate::core::chronicle::What;
@@ -41,6 +42,16 @@ fn animal_screen(screen: Screen) -> bool {
 
 /// The window for `screen` as `viewer` sees it, scrolled to `scroll`; `None` when what it shows is gone.
 pub fn view(camp: &Camp, screen: Screen, viewer: u128, live: &Live, scroll: u16) -> Option<(View, Targets)> {
+    let (mut view, mut t) = window(camp, screen, viewer, live, scroll)?;
+    if let Some(strip) = view.body.strip() {
+        let ctx = TabCtx { camp, viewer, live, subject: Subject::of(camp, screen)? };
+        view.hidden_tabs = registry::hidden(strip, &ctx);
+        t.ext.hidden_tabs = view.hidden_tabs;
+    }
+    Some((view, t))
+}
+
+fn window(camp: &Camp, screen: Screen, viewer: u128, live: &Live, scroll: u16) -> Option<(View, Targets)> {
     match screen {
         Screen::Animals(page) => return crate::core::animals::ui_tab::view(camp, page, viewer, live, scroll),
         Screen::Animal(uuid) => return crate::core::animals::ui_animal::view(camp, uuid, viewer, live, scroll),
@@ -173,7 +184,7 @@ pub fn view(camp: &Camp, screen: Screen, viewer: u128, live: &Live, scroll: u16)
         // FACTIONS-EVO U1 (end)
         _ => super::lane_c::view(camp, screen, live, &mut t, title)?,
     };
-    Some((View { title, scroll, manage, edit_perms, body }, t))
+    Some((View { title, scroll, manage, edit_perms, hidden_tabs: 0, body }, t))
 }
 
 /// The faction a prisoner belongs to, by name (an arrested colonist belongs to none).
@@ -247,6 +258,7 @@ pub fn reactivate_view(pos: crate::core::Pos, name: &str, story_key: &str, takeo
         scroll,
         manage: true,
         edit_perms: false,
+        hidden_tabs: 0,
         body: Body::Trade(paper),
     };
     (view, targets(Screen::Reactivate { pos }, clicks))
@@ -284,12 +296,7 @@ pub fn resolve(t: &Targets, id: Id) -> Option<Click> {
     }
     let row = usize::from(id.row);
     Some(match id.act {
-        Act::Tab => Click::Open(match id.row {
-            0 => Screen::Camp,
-            1 => Screen::Citizens,
-            2 => Screen::Permissions(t.rank),
-            _ => return None,
-        }),
+        Act::Tab => super::hall::press(t, id.row)?,
         Act::Close => Click::Close,
         Act::Back => Click::Open(if t.screen == Screen::Arrest { Screen::Prison } else { Screen::Camp }),
         Act::OpenCitizen => Click::Open(Screen::Colonist(*t.citizens.get(row)?)),
