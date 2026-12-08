@@ -1,12 +1,23 @@
-//! Breeding and shearing in pastures (spec 5.3). H1.
+//! Breeding and shearing in pastures (spec 5.2, 5.3). H1.
 
-use super::data;
+use super::data::{self, AnimalDef};
+use super::{hunger, jobs};
 use crate::core::camp::{Camp, block_of};
 use crate::core::jobs::{Detail, Job, JobKey};
 use crate::core::work::HERD_CAP;
 use crate::core::{Creature, World};
 
-/// `plan_ranching`: shear the woolly, breed ready pairs (skipping babies). H1 extends it.
+/// Herd cap for a pasture of `def`: base `HERD_CAP` plus `4 x hut_level` for the matching herder hut (spec 5.2).
+pub fn herd_cap(camp: &Camp, def: Option<&AnimalDef>) -> usize {
+    let bonus = def
+        .and_then(|d| d.herd.as_deref())
+        .map(|h| usize::from(jobs::hut_level(camp, h)) * 4)
+        .unwrap_or(0);
+    HERD_CAP + bonus
+}
+
+/// `plan_ranching`: shear the woolly, breed ready pairs (skipping babies and hungry tamed animals;
+/// herder hut level raises the herd cap by 4 x level).
 pub(crate) fn plan(camp: &Camp, w: &dyn World, board: &mut Vec<Job>) {
     let mut herds: std::collections::BTreeMap<(u32, String), Vec<&Creature>> = Default::default();
     for (zone, a) in &camp.rt.animals {
@@ -15,16 +26,30 @@ pub(crate) fn plan(camp: &Camp, w: &dyn World, board: &mut Vec<Job>) {
             board.push(Job { key: JobKey::Shear { target: a.handle }, at: block_of(a.pos), urgent: false, detail: Detail::Shear });
         }
     }
+    let check_hunger = camp.rt.animal_rules.animals && camp.rt.animal_rules.hunger;
     for ((zone, kind), herd) in herds {
-        if herd.len() >= HERD_CAP {
+        let def = w.animal_def(&kind);
+        if herd.len() >= herd_cap(camp, def.as_ref()) {
             continue;
         }
-        let def = w.animal_def(&kind);
         let Some(food) = data::breed_food(&kind, def.as_ref()) else { continue };
         if camp.stock(w, &food) < 2 {
             continue;
         }
-        let ready: Vec<&&Creature> = herd.iter().filter(|a| a.can_breed && !a.baby && !a.downed && !a.corpse).take(2).collect();
+        let ready: Vec<&&Creature> = herd
+            .iter()
+            .filter(|a| a.can_breed && !a.baby && !a.downed && !a.corpse)
+            .filter(|a| {
+                if !check_hunger || !a.tamed {
+                    return true;
+                }
+                match (def.as_ref(), w.animal_data(a.handle)) {
+                    (Some(d), Some(data)) => hunger::hunger_stage(&data, d, a.baby).may_breed(),
+                    _ => true,
+                }
+            })
+            .take(2)
+            .collect();
         if ready.len() < 2 {
             continue;
         }
