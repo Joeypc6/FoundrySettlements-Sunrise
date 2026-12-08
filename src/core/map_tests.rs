@@ -17,7 +17,7 @@ fn claim(owner: u128, center: [i32; 3], radius: i32) -> Claim {
 }
 
 fn colony(claim: Claim) -> Colony {
-    Colony { claim, fires: Vec::new(), raid: None }
+    Colony { claim, fires: Vec::new(), raid: None, captives: Vec::new() }
 }
 
 fn view_of(colonies: &[Colony], player: u128) -> map::View {
@@ -339,4 +339,34 @@ fn runs_round_trip_to_the_same_chunks() {
 #[test]
 fn colour_is_from_the_palette() {
     assert!(map::PALETTE.contains(&map::colour_of([1234, 64, -987])));
+}
+
+#[test]
+fn revealed_captive_marks_members_only_and_drops_when_ended() {
+    use super::downed_fate::Kidnapped;
+    use super::kidnap::{KidnappedRecord, Reveal};
+
+    let mut camp = Camp::new(OWNER, "Haven", [0, 64, 0]);
+    camp.permissions.set_rank(FRIEND, Rank::Friend);
+    camp.permissions.set_rank(HOSTILE, Rank::Hostile);
+    camp.enlist(101, "Ada", 100);
+    let col = camp.colonists.remove(0);
+    let info = Kidnapped { record_id: col.id.0, name: "Ada".into(), faction: 6, by_kind: "barbarian".into(), since: 0, ransom: 70, demanded: false };
+    let mut rec = KidnappedRecord::new(info, col, 101, 0);
+    rec.reveal = Some(Reveal { pos: [250, 64, -120], until: 216, named: true, guards: 2, built: false, sleeper: false, spied: false });
+    camp.kidnapped.push(rec);
+
+    let c = Colony::of(&camp);
+    let v_owner = view_of(&[c.clone()], OWNER);
+    assert_eq!(v_owner.marks.len(), 1);
+    assert_eq!(v_owner.marks[0].letter, map::CAPTIVE_LETTER);
+    assert_eq!(v_owner.marks[0].color, map::CAPTIVE_COLOR);
+    assert_eq!(v_owner.marks[0].pos, [250, 64, -120]);
+    assert_eq!(view_of(&[c.clone()], FRIEND).marks, v_owner.marks);
+    assert!(view_of(&[c.clone()], STRANGER).marks.is_empty());
+    assert!(view_of(&[c], HOSTILE).marks.is_empty());
+
+    camp.kidnapped[0].reveal = None;
+    let c_ended = Colony::of(&camp);
+    assert!(view_of(&[c_ended], OWNER).marks.is_empty());
 }

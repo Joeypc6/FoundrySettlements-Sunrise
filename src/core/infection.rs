@@ -90,16 +90,26 @@ pub enum InfectionEvent {
     Lethal,
 }
 
-/// `hours` pass on one wound: the timer, the roll, the course.
-pub fn step(inj: &mut Injury, hours: f32, rng: &mut Rng) -> InfectionEvent {
+/// `hours` pass on one wound's infection fields: the timer, the roll, the course.
+/// Shared by colonist [`Injury`] and player burns.
+pub fn step_fields(
+    infect_p: f32,
+    tended: Option<f32>,
+    tend_room: Option<f32>,
+    infect_in: &mut Option<f32>,
+    infection: &mut Option<Infection>,
+    hours: f32,
+    rng: &mut Rng,
+) -> InfectionEvent {
     let mut event = InfectionEvent::None;
-    if let Some(left) = inj.infect_in {
+    if let Some(left) = *infect_in {
         if left > hours {
-            inj.infect_in = Some(left - hours);
+            *infect_in = Some(left - hours);
         } else {
-            inj.infect_in = None;
-            if inj.infection.is_none() && rng.chance(roll_p(inj)) {
-                inj.infection = Some(Infection { severity: 0.0, immunity: 0.0, tended_q: None, tended_left: 0.0 });
+            *infect_in = None;
+            let p = tended_p(infect_p, tended) * tend_room.unwrap_or(1.0);
+            if infection.is_none() && rng.chance(p) {
+                *infection = Some(Infection { severity: 0.0, immunity: 0.0, tended_q: None, tended_left: 0.0 });
                 event = InfectionEvent::Started;
             }
         }
@@ -107,7 +117,7 @@ pub fn step(inj: &mut Injury, hours: f32, rng: &mut Rng) -> InfectionEvent {
             return event;
         }
     }
-    let Some(mut f) = inj.infection else { return event };
+    let Some(mut f) = *infection else { return event };
     let h = hours / 24.0;
     let held = f.tended_left.min(hours).max(0.0);
     f.tended_left = (f.tended_left - hours).max(0.0);
@@ -119,15 +129,20 @@ pub fn step(inj: &mut Injury, hours: f32, rng: &mut Rng) -> InfectionEvent {
     }
     f.immunity += IMMUNITY_PER_DAY * h;
     if f.severity <= 0.0 {
-        inj.infection = None;
+        *infection = None;
         return InfectionEvent::Cured;
     }
-    inj.infection = Some(f);
+    *infection = Some(f);
     if f.severity >= 1.0 {
         InfectionEvent::Lethal
     } else {
         InfectionEvent::None
     }
+}
+
+/// `hours` pass on one wound: the timer, the roll, the course.
+pub fn step(inj: &mut Injury, hours: f32, rng: &mut Rng) -> InfectionEvent {
+    step_fields(inj.infect_p, inj.tended, inj.tend_room, &mut inj.infect_in, &mut inj.infection, hours, rng)
 }
 
 #[cfg(test)]

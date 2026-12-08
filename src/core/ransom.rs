@@ -1,9 +1,236 @@
+//! KIDNAP K6: ransom demands on captive time and queued stockpile payment (`KIDNAP.md` 6.1).
+
 use super::camp::Camp;
+use super::captivity::{self, PURPOSE_DEMAND_HOUR};
+use super::downed_fate;
+use super::kidnap::{self, CaptiveState, Demand, FLAG_DEMAND_MADE, KidnappedRecord, News, NewsKind};
+use super::permissions::Action;
+use super::rules::Rules;
+use super::traders::EMERALD;
 use super::{Line, World};
+use crate::line;
 
-pub fn pass(_camp: &mut Camp, _w: &mut dyn World, _now: u64) {}
+/// Captive hours a ransomed colonist takes to walk home safely (`KIDNAP.md` 6.1).
+pub const WALK_HOURS: u32 = 6;
 
+/// Deterministic captive hour at which the single ransom demand opens (`captive_demand_from_hour..=captive_demand_to_hour`).
+pub fn demand_hour(record: &KidnappedRecord, rules: &Rules, world_seed: u64, camp_seed: u64) -> u32 {
+    let to = rules.captive_demand_to_hour.max(1) as u32;
+    let from = (rules.captive_demand_from_hour.max(1) as u32).min(to);
+    let span = u64::from(to - from) + 1;
+    let mut rng = captivity::roll(world_seed, camp_seed, record.info.record_id, record.info.since, PURPOSE_DEMAND_HOUR, 0);
+    from + (rng.next_u64() % span) as u32
+}
+
+/// Whether `record` currently has an open ransom demand at its captive hour.
+pub fn is_open(record: &KidnappedRecord) -> bool {
+    record.demand.is_some_and(|d| record.hours < d.until)
+}
+
+/// Whole captive hours left on `record`'s open ransom demand, if any.
+pub fn hours_left(record: &KidnappedRecord) -> Option<u32> {
+    let d = record.demand?;
+    (record.hours < d.until).then(|| d.until - record.hours)
+}
+
+fn count_emeralds(camp: &Camp, w: &dyn World) -> u32 {
+    camp.rt
+        .stockpiles
+        .iter()
+        .filter_map(|&p| w.container(p))
+        .map(|c| c.get(EMERALD).copied().unwrap_or(0))
+        .sum()
+}
+
+fn take_emeralds(camp: &Camp, w: &mut dyn World, cost: u32) {
+    let mut left = cost;
+    for &p in &camp.rt.stockpiles {
+        if left == 0 {
+            break;
+        }
+        left -= w.stock_take(p, EMERALD, left).min(left);
+    }
+}
+
+fn open_demand(camp: &mut Camp, idx: usize) -> Line {
+    let open_hours = camp.rt.rules.captive_ransom_hours.max(1) as u32;
+    let rec = &mut camp.kidnapped[idx];
+    let amount = if rec.info.ransom > 0 {
+        rec.info.ransom
+    } else {
+        let cost = downed_fate::ransom_cost(rec.colonist.level());
+        rec.info.ransom = cost;
+        cost
+    };
+    let until = rec.hours.saturating_add(open_hours);
+    rec.demand = Some(Demand { amount, until });
+    rec.flags |= FLAG_DEMAND_MADE;
+    rec.info.demanded = true;
+    rec.news = News { what: NewsKind::Alive, hour: rec.hours };
+    let name = rec.info.name.clone();
+    let faction = rec.info.faction;
+    let who = kidnap::faction_title(camp, faction);
+    let cmd_name = name.replace(' ', "_");
+    line!(
+        "message.foundry_settlements.ransom_demand",
+        "%s demand %s emeralds for %s (%s h left; /foundry ransom pay %s).",
+        who,
+        amount,
+        name,
+        open_hours,
+        cmd_name
+    )
+}
+
+/// Debug helper (`foundry captive demand <name>`): opens a demand immediately for a held captive.
+pub fn force_demand(camp: &mut Camp, name: &str) -> Result<Line, Line> {
+    let Some(idx) = captivity::find_record(camp, name) else {
+        return Err(line!("error.foundry_settlements.ransom_unknown", "No captive named %s.", name));
+    };
+    let rec = &camp.kidnapped[idx];
+    if rec.state != CaptiveState::Held {
+        return Err(line!("error.foundry_settlements.ransom_not_held", "%s is not currently held.", rec.info.name.clone()));
+    }
+    if is_open(rec) {
+        return Err(line!("error.foundry_settlements.ransom_already_open", "A ransom demand is already open for %s.", rec.info.name.clone()));
+    }
+    let note = open_demand(camp, idx);
+    camp.rt.jail.notes.push(note.clone());
+    Ok(note)
+}
+
+/// Queues a ransom payment for `record_id` by `player`; checked and applied on the next camp tick.
 pub fn queue_pay(camp: &mut Camp, record_id: u32, player: u128) -> Result<(), Line> {
+    if !camp.can(player, Action::ManageHuts) {
+        return Err(line!("message.foundry_settlements.no_manage_huts", "Your rank may not manage huts."));
+    }
+    let Some(rec) = camp.kidnapped.iter().find(|r| r.info.record_id == record_id) else {
+        return Err(line!("error.foundry_settlements.ransom_unknown", "No captive named %s.", record_id));
+    };
+    match rec.demand {
+        None if (rec.flags & FLAG_DEMAND_MADE) == 0 => {
+            return Err(line!("error.foundry_settlements.ransom_not_yet", "No ransom has been demanded for %s yet.", rec.info.name.clone()));
+        }
+        None => {
+            return Err(line!("error.foundry_settlements.ransom_closed", "The ransom offer for %s has expired.", rec.info.name.clone()));
+        }
+        Some(d) if rec.hours >= d.until => {
+            return Err(line!("error.foundry_settlements.ransom_closed", "The ransom offer for %s has expired.", rec.info.name.clone()));
+        }
+        Some(_) => {}
+    }
     camp.rt.captivity.pay_queue.push((record_id, player));
     Ok(())
+}
+
+/// Queues a ransom payment for the captive matching `name` (spaces or underscores) by `player`.
+pub fn queue_pay_by_name(camp: &mut Camp, name: &str, player: u128) -> Result<(), Line> {
+    if !camp.can(player, Action::ManageHuts) {
+        return Err(line!("message.foundry_settlements.no_manage_huts", "Your rank may not manage huts."));
+    }
+    let Some(idx) = captivity::find_record(camp, name) else {
+        return Err(line!("error.foundry_settlements.ransom_unknown", "No captive named %s.", name));
+    };
+    let record_id = camp.kidnapped[idx].info.record_id;
+    queue_pay(camp, record_id, player)
+}
+
+fn process_one_payment(camp: &mut Camp, w: &mut dyn World, record_id: u32, player: u128, now: u64) {
+    if !camp.can(player, Action::ManageHuts) {
+        return;
+    }
+    let Some(idx) = camp.kidnapped.iter().position(|r| r.info.record_id == record_id) else {
+        return;
+    };
+    let Some(demand) = camp.kidnapped[idx].demand else {
+        return;
+    };
+    if camp.kidnapped[idx].hours >= demand.until {
+        return;
+    }
+    match camp.kidnapped[idx].state {
+        CaptiveState::Dead { .. } => {
+            let name = camp.kidnapped[idx].info.name.clone();
+            let id = camp.kidnapped[idx].info.record_id;
+            let hour = camp.kidnapped[idx].hours;
+            camp.kidnapped[idx].demand = None;
+            camp.kidnapped[idx].news = News { what: NewsKind::Dead, hour };
+            super::captive_thoughts::on_learned_death(camp, id, &name, now);
+            camp.rt.jail.notes.push(line!(
+                "message.foundry_settlements.ransom_dead",
+                "No emeralds were taken: word came back that %s is already dead.",
+                name
+            ));
+            captivity::close_record(camp, idx, NewsKind::Dead, now);
+            return;
+        }
+        CaptiveState::Held => {}
+        _ => {
+            camp.kidnapped[idx].demand = None;
+            return;
+        }
+    }
+    let cost = demand.amount;
+    let have = count_emeralds(camp, w);
+    if have < cost {
+        camp.rt.jail.notes.push(line!(
+            "error.foundry_settlements.ransom_short",
+            "Not enough emeralds in the stockpile: need %s, have %s.",
+            cost,
+            have
+        ));
+        return;
+    }
+    take_emeralds(camp, w, cost);
+    let rec = &mut camp.kidnapped[idx];
+    let captive_name = rec.info.name.clone();
+    rec.demand = None;
+    let arrives = rec.hours.saturating_add(WALK_HOURS);
+    rec.state = CaptiveState::Escaping { arrives, safe: true };
+    rec.state_hour = rec.hours;
+    rec.news = News { what: NewsKind::Alive, hour: rec.hours };
+    camp.rt.jail.notes.push(line!(
+        "message.foundry_settlements.ransom_paid",
+        "%s was ransomed for %s emeralds and is on the way home.",
+        captive_name,
+        cost
+    ));
+}
+
+/// Applies all queued ransom payments in one step so duplicate presses only charge once.
+pub fn process_queue(camp: &mut Camp, w: &mut dyn World, now: u64) {
+    if camp.rt.captivity.pay_queue.is_empty() {
+        return;
+    }
+    let queued = std::mem::take(&mut camp.rt.captivity.pay_queue);
+    for (record_id, player) in queued {
+        process_one_payment(camp, w, record_id, player, now);
+    }
+}
+
+/// Social pass over captives: expires overdue demands, opens due demands, and drains queued payments.
+pub fn pass(camp: &mut Camp, w: &mut dyn World, now: u64) {
+    let world_seed = w.world_seed();
+    let camp_seed = camp.seed();
+    let rules = camp.rt.rules.clone();
+    let mut notes = Vec::new();
+    for i in 0..camp.kidnapped.len() {
+        if let Some(d) = camp.kidnapped[i].demand {
+            if camp.kidnapped[i].hours >= d.until {
+                let name = camp.kidnapped[i].info.name.clone();
+                camp.kidnapped[i].demand = None;
+                notes.push(line!("message.foundry_settlements.ransom_expired", "%s's captors stopped waiting.", name));
+            }
+            continue;
+        }
+        let rec = &camp.kidnapped[i];
+        if (rec.flags & FLAG_DEMAND_MADE) != 0 || rec.state != CaptiveState::Held || rec.rumour.is_some() || rec.reveal.is_some() {
+            continue;
+        }
+        if rec.hours >= demand_hour(rec, &rules, world_seed, camp_seed) {
+            notes.push(open_demand(camp, i));
+        }
+    }
+    camp.rt.jail.notes.extend(notes);
+    process_queue(camp, w, now);
 }

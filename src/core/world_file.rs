@@ -1,9 +1,11 @@
 //! FACTIONS-EVO 4: `<world>/foundry_settlements/world.json`, the world-wide state that does not grow with
 //! the world. A file that can't be read is renamed `.bad`, never overwritten.
 
+use super::burns::PlayerBurns;
 use super::diplomacy::Roster;
 use super::evolution::EvoState;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 
@@ -18,6 +20,9 @@ pub struct WorldFile {
     /// Advances by `debug_faction_speed` per game tick and never goes back.
     pub faction_clock: u64,
     pub roster: Option<Roster>,
+    /// Per-player burn injuries, keyed by 32-hex UUID string.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub player_burns: BTreeMap<String, PlayerBurns>,
 }
 
 /// What reading the file found.

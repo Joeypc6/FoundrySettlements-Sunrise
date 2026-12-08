@@ -247,8 +247,8 @@ pub fn drain(host: &mut dyn ServerHost, level: LevelRef) {
     }
 }
 
-/// Each overworld tick, state held: takes the world's rules and returns the commands to run once it is free.
-pub fn sync(host: &dyn ServerHost, state: &mut State) -> Vec<String> {
+/// Each overworld tick, state held: takes the world's rules and returns the game-rule writes to apply once it is free.
+pub fn sync(host: &dyn ServerHost, state: &mut State) -> Vec<(&'static str, bool)> {
     if !state.loaded {
         return Vec::new();
     }
@@ -261,15 +261,22 @@ pub fn sync(host: &dyn ServerHost, state: &mut State) -> Vec<String> {
         _ => None,
     });
     state.dirty |= state.villages != before;
-    writes.into_iter().map(|(id, value)| format!("gamerule {id} {value}")).collect()
+    writes
 }
 
-pub fn run(host: &mut dyn ServerHost, commands: Vec<String>) {
-    for command in commands {
-        if !host.commands().run_command(&command) {
-            log::warn!("Foundry Settlements: the command failed: {command}");
+pub fn run(host: &mut dyn ServerHost, level: LevelRef, writes: Vec<(&'static str, bool)>) {
+    apply_rule_writes(writes, |id, value| level.set_game_rule(host, id, value));
+}
+
+fn apply_rule_writes(writes: Vec<(&'static str, bool)>, mut apply: impl FnMut(&'static str, GameRuleValue) -> bool) -> usize {
+    let mut failed = 0;
+    for (id, value) in writes {
+        if !apply(id, GameRuleValue::Bool(value)) {
+            log::warn!("Foundry Settlements: setting game rule `{id}` to `{value}` failed");
+            failed += 1;
         }
     }
+    failed
 }
 
 pub fn siege_blocked() -> bool {
@@ -357,5 +364,22 @@ mod tests {
         assert!(b.joins.contains_key(&20));
         drop(b);
         reset();
+    }
+
+    #[test]
+    fn apply_rule_writes_forwards_typed_bools_and_counts_failures() {
+        let mut seen = Vec::new();
+        let failed = apply_rule_writes(vec![(rules::TRADERS_RULE, false), (rules::RAIDS_RULE, true)], |id, value| {
+            seen.push((id, value));
+            id != rules::TRADERS_RULE
+        });
+        assert_eq!(
+            seen,
+            vec![
+                (rules::TRADERS_RULE, GameRuleValue::Bool(false)),
+                (rules::RAIDS_RULE, GameRuleValue::Bool(true)),
+            ]
+        );
+        assert_eq!(failed, 1);
     }
 }

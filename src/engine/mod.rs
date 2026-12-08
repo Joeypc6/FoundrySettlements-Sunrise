@@ -9,6 +9,7 @@
 pub mod animals;
 pub mod bench;
 pub mod buildings;
+pub mod burns;
 pub mod citizens;
 pub mod climate;
 pub mod commands;
@@ -33,6 +34,7 @@ pub mod infest;
 pub mod jade;
 pub mod frontier;
 pub mod map;
+pub mod markers;
 pub mod mobs;
 pub mod carryon;
 // RAIDS: one engine file per slice.
@@ -234,7 +236,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
     screens::flush(host);
     let day = level.day_time(&*host).unwrap_or(0).rem_euclid(24000);
     let night = (13000..23000).contains(&day);
-    let mut village_commands = Vec::new();
+    let mut village_writes = Vec::new();
     with_state(|state| {
         if !state.loaded {
             state::load(host, state);
@@ -245,7 +247,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
             });
         }
         // VILLAGES-V1: before the no-camp return
-        village_commands = villages::sync(&*host, state);
+        village_writes = villages::sync(&*host, state);
         // FACTIONS-EVO WS: `world.json`, the faction clock, the queued inputs and whether a day ended.
         let mut day_ended = false;
         if state.loaded && regions::load(&*host, state) {
@@ -304,8 +306,11 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
                     let player = if kind == "minecraft:player" { e.uuid(host) } else { None };
                     (kind, player)
                 }
-                None => (damage, None),
+                None => (damage.clone(), None),
             };
+            if crate::core::burns::BurnSource::from_damage_type(&damage).is_some() && amount > 0.0 {
+                world::note_colonist_hit(uuid, crate::core::Hit { raw: amount, fin: amount, source: damage, weapon: None, attacker: None });
+            }
             for camp in &mut state.camps {
                 if let Some(id) = camp.by_uuid(uuid) {
                     camp.attacked(id, &by, player, amount, now);
@@ -461,16 +466,19 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
         }
     });
     // VILLAGES-V1 / V2
-    villages::run(host, village_commands);
+    villages::run(host, level, village_writes);
     village_extras::tick(host);
     citizens::sync(host, level, time);
     map::sync(host, level, time);
+    markers::sync(host, level, time);
     // FACTIONS-EVO S2
     discovery::tick(host, level, time);
     raider_render::sync(host, level, time);
     preview::sync(host, level, time);
     // FILTH-FL3
     filth::slow_pass(host, level, time);
+    // BURN2
+    burns::tick(host, level, time);
 }
 
 /// FACTIONS-EVO WS: closes the evolution day with the camps' points and workers; a new tier is told to all.

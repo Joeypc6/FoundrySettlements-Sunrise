@@ -1826,11 +1826,32 @@ impl Camp {
     pub(crate) fn apply_hits(&mut self, i: usize, w: &mut dyn World, hits: Vec<super::Hit>, now: u64) {
         let id = self.colonists[i].id;
         let armour = w.armour(id);
+        let burn_settings = super::burns::Settings::of(&self.rt.rules);
+        let firefighting = matches!(
+            self.colonists[i].task.as_ref().map(|t| &t.kind),
+            Some(TaskKind::Job(k)) if super::fire_fighting::is_fire_work(k)
+        );
         let mut finished = false;
         for hit in &hits {
             let was_down = self.rt.downed.contains(&id);
             let c = &mut self.colonists[i];
-            super::body_armour::apply_hit(&mut c.body, &mut c.body_rng, hit, armour.as_ref());
+            if let Some(burn_src) = super::burns::BurnSource::from_damage_type(&hit.source).filter(|_| burn_settings.fire_burns) {
+                let outcome = super::burns::apply_colonist_burn(
+                    &mut c.body,
+                    &mut c.body_rng,
+                    burn_src,
+                    hit.raw.max(hit.fin),
+                    armour.as_ref(),
+                    1.0,
+                    burn_settings,
+                    firefighting,
+                );
+                if outcome.burn_points > 0.0 {
+                    *self.fires.burns.entry(id.0).or_default() += outcome.burn_points;
+                }
+            } else {
+                super::body_armour::apply_hit(&mut c.body, &mut c.body_rng, hit, armour.as_ref());
+            }
             // C: a hit on a colonist who was already down may finish them (theme B's roll).
             if was_down && !finished && c.body.death().is_none() {
                 let kind = match super::body::damage_kind(&hit.source, hit.weapon.as_deref(), hit.attacker.as_deref()) {

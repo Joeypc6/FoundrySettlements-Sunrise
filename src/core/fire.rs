@@ -763,6 +763,7 @@ impl Camp {
             }
             allowance = self.rt.blaze.spare.unwrap_or(0);
         }
+        self.burning_colonist_tick(w, now);
         if self.fires.fires.is_empty() && self.fires.clears.is_empty() && self.fires.incidents.is_empty() && self.fires.burns.is_empty() {
             self.rt.blaze.spare = Some(allowance);
             return;
@@ -773,6 +774,42 @@ impl Camp {
         let mut events = Vec::new();
         self.fires.close_incidents(burning, &mut events);
         self.fire_events(w, events);
+    }
+
+    /// BURN1: actively burning colonists take periodic `OnFire` burns (and extinguish in water).
+    fn burning_colonist_tick(&mut self, w: &mut dyn World, now: u64) {
+        let burn_settings = super::burns::Settings::of(&self.rt.rules);
+        let mut events = Vec::new();
+        for i in 0..self.colonists.len() {
+            let Some(mut attached) = self.colonists[i].burning else { continue };
+            let id = self.colonists[i].id;
+            if w.colonist_pos(id).map(super::camp::block_of).is_some_and(|p| w.is_water(p)) {
+                self.colonists[i].burning = None;
+                continue;
+            }
+            if attached.next > now {
+                continue;
+            }
+            attached.next = now + PASS_TICKS;
+            self.colonists[i].burning = Some(attached);
+            if !burn_settings.fire_burns {
+                continue;
+            }
+            let armour = w.armour(id);
+            let raw = 0.5 + attached.size;
+            let outcome = {
+                let c = &mut self.colonists[i];
+                super::burns::apply_colonist_burn(&mut c.body, &mut c.body_rng, super::burns::BurnSource::OnFire, raw, armour.as_ref(), 1.0, burn_settings, false)
+            };
+            if outcome.burn_points > 0.0 {
+                *self.fires.burns.entry(id.0).or_default() += outcome.burn_points;
+                events.push(FireEvent::ColonistBurnt { who: id, points: outcome.burn_points });
+            }
+            self.sync_body(i, w, now);
+        }
+        if !events.is_empty() {
+            self.fire_events(w, events);
+        }
     }
 
     /// A blow or a splash on a fire or on a burning colonist; true when that put it out.

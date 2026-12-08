@@ -262,7 +262,7 @@ impl Hooks for Mod {
         if engine::villages::spawn_blocked(event.dimension, event.kind, event.reason, event.pos) {
             event.spawn_cancelled = true;
         }
-        engine::raiders::finalize(event.kind)
+        engine::raiders::finalize(event.kind, event.reason, event.pos)
     }
 
     // VILLAGES-V1
@@ -310,6 +310,8 @@ impl Hooks for Mod {
     fn living_damage_post(&self, level: &mut dyn HitHost, event: &mut LivingDamagePostEvent<'_>) {
         engine::animals::damage_post(level, event);
         engine::mobs::living_damage_post(level, event);
+        // BURN2: player fire/lava contact hits (queued without locking state).
+        engine::burns::damage_post(event);
         if event.kind == engine::COLONIST && event.entity > 0 {
             let hit = (event.entity as u32, event.source.causing, event.source.damage_type.to_owned(), event.container.new_damage());
             engine::state::note_hurt(hit);
@@ -547,6 +549,14 @@ impl Hooks for Mod {
         Flow::Continue
     }
 
+    /// BURN2: self-tend player burns by right-clicking with a medicine item.
+    fn right_click_item(&self, host: HostSide<'_>, event: &mut RightClickItemEvent<'_>) -> Flow {
+        match host {
+            HostSide::Server(host) => engine::burns::right_click_item(host, event),
+            HostSide::Client(_) => Flow::Continue,
+        }
+    }
+
     /// Colony land: a right-click on a block needs RIGHTCLICK_BLOCK.
     fn right_click_block(&self, host: HostSide<'_>, event: &mut RightClickBlockEvent<'_>) -> Flow {
         match host {
@@ -565,6 +575,8 @@ impl Hooks for Mod {
 
     fn server_stopped(&self, _host: &mut dyn ServerHost, _event: &mut ServerStoppedEvent) {
         engine::state::reset();
+        engine::burns::reset();
+        engine::world::reset_colonist_hits();
         engine::filth::reset();
         engine::raid_world::reset();
         engine::raiders::reset();
@@ -575,6 +587,7 @@ impl Hooks for Mod {
         engine::damage::reset();
         engine::townhall::refresh(&[]);
         engine::map::reset();
+        engine::markers::reset();
         // FACTIONS-EVO S2
         engine::discovery::reset(&*_host);
         engine::animals::reset();
@@ -589,10 +602,12 @@ impl Hooks for Mod {
 
     fn player_logged_in(&self, _host: &mut dyn ServerHost, event: &mut PlayerLoggedInEvent<'_>) {
         engine::map::forget(event.player);
+        engine::markers::forget(event.player);
     }
 
     fn player_logged_out(&self, _host: &mut dyn ServerHost, event: &mut PlayerLoggedOutEvent<'_>) {
         engine::map::forget(event.player);
+        engine::markers::forget(event.player);
     }
 }
 

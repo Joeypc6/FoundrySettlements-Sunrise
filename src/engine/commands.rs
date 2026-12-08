@@ -426,12 +426,18 @@ fn raid_rally(host: &mut dyn ServerHost, source: &CommandSource) -> Answer {
     }
 }
 
-/// `foundry ransom pay <name>`: success is announced through the camp's notes.
+/// `foundry ransom pay <name>`: queues payment; processed on the next camp tick.
 fn ransom_pay(host: &mut dyn ServerHost, source: &CommandSource, name: Option<&str>) -> Answer {
+    let uuid = player_of(source)?.uuid();
     let name = name.unwrap_or_default().to_string();
-    with_raid_view(host, source, true, move |camp, w| match crate::core::kidnap::pay_ransom(camp, w, &name) {
-        Ok(_) => Vec::new(),
-        Err(line) => vec![super::lang::text(&line)],
+    with_camp(host, source, |host, camp| {
+        match crate::core::ransom::queue_pay_by_name(camp, &name, uuid) {
+            Ok(()) => {
+                say(host, tr!("message.foundry_settlements.ransom_queued", "Ransom payment for %s queued.", name.replace('_', " ")));
+                Ok(1)
+            }
+            Err(line) => fail(text(&line)),
+        }
     })
 }
 
@@ -2153,8 +2159,8 @@ pub fn all() -> Vec<CommandRegistration> {
         Command::op("foundry raid <culture:word>", 2).executes(|host, source, cmd| raid_start(host, source, word(cmd, "culture"), None)),
         Command::op("foundry raid <culture:word> <amount:integer(1,80)>", 2).executes(|host, source, cmd| raid_start(host, source, word(cmd, "culture"), int(cmd, "amount"))),
         Command::op("foundry rally", 2).executes(|host, source, _| raid_rally(host, source)),
-        // R6 fills
-        Command::op("foundry ransom pay <name:word>", 2).executes(|host, source, cmd| ransom_pay(host, source, word(cmd, "name"))),
+        // R6 / K6: player command, checks ManageHuts and queues payment.
+        Command::new("foundry ransom pay <name:word>").executes(|host, source, cmd| ransom_pay(host, source, word(cmd, "name"))),
         Command::op("foundry debug raid tonight", 2).executes(|host, source, _| raid_tonight(host, source)),
         Command::op("foundry debug raid now <amount:integer(1,80)>", 2).executes(|host, source, cmd| raid_now(host, source, int(cmd, "amount"))),
         Command::op("foundry debug raid state", 2).executes(|host, source, _| raid_state(host, source)),
@@ -2537,6 +2543,28 @@ pub fn all() -> Vec<CommandRegistration> {
                 Ok(camp.kidnapped.len() as i32)
             })
         }),
+        Command::new("foundry captive compass <name:word>").executes(|host, source, cmd| {
+            let player = player_of(source)?;
+            let uuid = player.uuid();
+            let name = word(cmd, "name").unwrap_or_default().to_owned();
+            let mut found: Option<(crate::core::markers::MapMarker, crate::core::Pos)> = None;
+            with_camp(host, source, |_, camp| {
+                if !camp.can(uuid, Action::ManageHuts) {
+                    return fail(tr!("message.foundry_settlements.no_manage_huts", "Your rank may not manage huts."));
+                }
+                let Some(marker) = crate::core::markers::find_revealed_marker(camp, &name) else {
+                    return fail(tr!("error.foundry_settlements.captive_no_outpost", "No known camp for %s.", name));
+                };
+                found = Some((marker, camp.hall.unwrap_or(camp.center)));
+                Ok(1)
+            })?;
+            let (marker, origin) = found.expect("set by with_camp");
+            if !super::markers::give_compass(host, player, &marker) {
+                return fail(tr!("error.foundry_settlements.inventory_full", "No free inventory slot for the compass."));
+            }
+            say(host, text(&crate::core::markers::location_line(origin, &marker)));
+            Ok(1)
+        }),
         Command::op("foundry captive take <colonist:word> <faction:integer(0,8)>", 2).executes(|host, source, cmd| {
             let name = word(cmd, "colonist").unwrap_or_default().to_owned();
             let faction = int(cmd, "faction").unwrap_or(6).clamp(0, 8) as u8;
@@ -2580,6 +2608,18 @@ pub fn all() -> Vec<CommandRegistration> {
             let now = overworld_time(host);
             let answer = with_view(host, source, move |camp, w| match crate::core::captivity::set_fate(camp, w, &name, &what, now) {
                 Ok(line) | Err(line) => vec![text(&line)],
+            });
+            with_state(|state| state.dirty = true);
+            answer
+        }),
+        Command::op("foundry captive demand <name:word>", 2).executes(|host, source, cmd| {
+            let name = word(cmd, "name").unwrap_or_default().to_owned();
+            let answer = with_camp(host, source, |host, camp| match crate::core::ransom::force_demand(camp, &name) {
+                Ok(line) => {
+                    say(host, text(&line));
+                    Ok(1)
+                }
+                Err(line) => fail(text(&line)),
             });
             with_state(|state| state.dirty = true);
             answer
