@@ -166,6 +166,7 @@ pub fn work_item(w: Work) -> &'static str {
         Work::Art => "minecraft:painting",
         Work::Warden => "minecraft:iron_bars",
         Work::Fish => "minecraft:fishing_rod",
+        Work::Electrician => "foundry_settlements:multimeter",
     }
 }
 

@@ -125,6 +125,7 @@ pub enum JobKey {
     Cure { target: u64 },
     RepairGolem { golem: u64 },
     BuildGolem { order: u32 },
+    RepairPower { pos: Pos },
 }
 
 impl JobKey {
@@ -162,6 +163,7 @@ impl JobKey {
             JobKey::Cure { .. } => Work::Doctor,
             JobKey::RepairGolem { .. } => Work::Smith,
             JobKey::BuildGolem { .. } => Work::Build,
+            JobKey::RepairPower { .. } => Work::Electrician,
         }
     }
 }
@@ -258,6 +260,7 @@ pub enum Detail {
     Cure { kind: String, bed: Pos },
     RepairGolem { kind: String },
     BuildGolem { kind: super::mobs::GolemKind, pos: Pos },
+    RepairPower { block: String, props: Vec<(String, String)>, clear_burnt: bool },
 }
 
 /// One thing a colonist does where it stands.

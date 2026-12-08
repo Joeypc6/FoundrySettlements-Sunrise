@@ -311,6 +311,17 @@ impl Face {
             _ => Face::North,
         }
     }
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Face::North => "north",
+            Face::South => "south",
+            Face::East => "east",
+            Face::West => "west",
+            Face::Up => "up",
+            Face::Down => "down",
+        }
+    }
 }
 
 /// Adjacent voltage tier pairs for transformers.
@@ -549,6 +560,24 @@ impl PowerNode {
         }
         None
     }
+
+    pub fn block_id_and_props(&self) -> Option<(String, Vec<(String, String)>)> {
+        match self {
+            PowerNode::Cable { spec, .. } => Some((spec.block_id().to_owned(), Vec::new())),
+            PowerNode::Transformer(t) => Some((t.pair.block_id().to_owned(), vec![("facing".into(), t.hv_face.as_str().into())])),
+            PowerNode::RfConverter(c) => Some((RF_CONVERTER_BLOCK.to_owned(), vec![("facing".into(), c.out_face.as_str().into())])),
+            PowerNode::BatteryBuffer(b) => Some((
+                format!("foundry_settlements:battery_buffer_{}_{}", b.tier.name().to_ascii_lowercase(), b.slot_count()),
+                vec![("facing".into(), b.out_face.as_str().into())],
+            )),
+            PowerNode::Generator(g) => {
+                let props = if g.kind == GeneratorKind::SolarPanelUlv { Vec::new() } else { vec![("facing".into(), g.out_face.as_str().into())] };
+                Some((g.kind.block_id().to_owned(), props))
+            }
+            PowerNode::Consumer(c) => Some((c.kind.block_id().to_owned(), Vec::new())),
+            PowerNode::Machine(_) | PowerNode::BurntCable => None,
+        }
+    }
 }
 
 /// Why a cable burned into a burnt cable block.
@@ -633,6 +662,36 @@ mod pos_map {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum PowerRepairKind {
+    BurntCable,
+    CutCable,
+    ExplodedMachine,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PowerRepairRecord {
+    pub pos: Pos,
+    pub block_id: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub props: Vec<(String, String)>,
+    pub kind: PowerRepairKind,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PowerSummary {
+    pub generation_eu: u32,
+    pub demand_eu: u32,
+    pub stored_eu: u64,
+    pub capacity_eu: u64,
+    pub brownout: bool,
+    pub shed_count: u32,
+    pub lights_shed: bool,
+    pub freezer_shed: bool,
+    pub burnt_cables: u32,
+    pub broken_machines: u32,
+}
+
 /// World-wide power grid state. Saved in `world.json`; networks are recomputed lazily when chunks
 /// load or blocks change, and never tick unloaded chunks.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -640,6 +699,8 @@ mod pos_map {
 pub struct PowerGrid {
     #[serde(with = "pos_map", default)]
     nodes: BTreeMap<Pos, PowerNode>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    repairs: Vec<PowerRepairRecord>,
     #[serde(skip)]
     loaded_chunks: BTreeSet<[i32; 2]>,
     #[serde(skip)]
@@ -690,6 +751,9 @@ impl PowerGrid {
     }
 
     pub fn set_node(&mut self, pos: Pos, node: PowerNode) {
+        if !matches!(node, PowerNode::BurntCable) {
+            self.repairs.retain(|r| r.pos != pos);
+        }
         self.nodes.insert(pos, node);
         self.dirty = true;
     }
@@ -700,6 +764,42 @@ impl PowerGrid {
             self.dirty = true;
         }
         removed
+    }
+
+    pub fn repairs(&self) -> &[PowerRepairRecord] {
+        &self.repairs
+    }
+
+    pub fn repairs_in_range(&self, center: Pos, radius: i32) -> Vec<PowerRepairRecord> {
+        self.repairs
+            .iter()
+            .filter(|r| (r.pos[0] - center[0]).abs() <= radius && (r.pos[2] - center[2]).abs() <= radius)
+            .cloned()
+            .collect()
+    }
+
+    pub fn record_repair(&mut self, rec: PowerRepairRecord) {
+        self.repairs.retain(|r| r.pos != rec.pos);
+        self.repairs.push(rec);
+    }
+
+    pub fn clear_repair(&mut self, pos: Pos) {
+        self.repairs.retain(|r| r.pos != pos);
+    }
+
+    pub fn cut_cable(&mut self, pos: Pos) -> bool {
+        let Some(&PowerNode::Cable { spec, .. }) = self.nodes.get(&pos) else {
+            return false;
+        };
+        self.nodes.remove(&pos);
+        self.dirty = true;
+        self.record_repair(PowerRepairRecord {
+            pos,
+            block_id: spec.block_id().to_owned(),
+            props: Vec::new(),
+            kind: PowerRepairKind::CutCable,
+        });
+        true
     }
 
     /// Marks a chunk loaded and schedules network recomputation if any tracked nodes exist.
@@ -1203,13 +1303,15 @@ impl PowerGrid {
 
     pub fn step_consumers(&mut self, rules: &Rules) -> Vec<(Pos, bool)> {
         let mut light_changes = Vec::new();
+        let shed_set = if rules.power_enabled && rules.power_brownout { self.compute_brownout_shed(rules) } else { BTreeSet::new() };
         let loaded = &self.loaded_chunks;
         for (&pos, node) in &mut self.nodes {
             if !loaded.contains(&chunk_of(pos)) {
                 continue;
             }
             let PowerNode::Consumer(c) = node else { continue };
-            if !rules.power_enabled {
+            c.shed = shed_set.contains(&pos);
+            if !rules.power_enabled || c.shed {
                 let was = c.powered;
                 c.powered = false;
                 c.working = false;
@@ -1235,6 +1337,144 @@ impl PowerGrid {
             }
         }
         light_changes
+    }
+
+    fn compute_brownout_shed(&self, rules: &Rules) -> BTreeSet<Pos> {
+        let mut shed = BTreeSet::new();
+        let mut visited = BTreeSet::new();
+        let loaded_nodes: Vec<Pos> = self
+            .nodes
+            .iter()
+            .filter_map(|(&pos, node)| (!matches!(node, PowerNode::BurntCable) && self.is_pos_loaded(pos)).then_some(pos))
+            .collect();
+
+        for start in loaded_nodes {
+            if !visited.insert(start) {
+                continue;
+            }
+            let mut queue = VecDeque::new();
+            queue.push_back(start);
+            let mut has_source = false;
+            let mut supply_eu: u32 = 0;
+            let mut consumers: Vec<(Pos, ConsumerKind, u32)> = Vec::new();
+
+            while let Some(cur) = queue.pop_front() {
+                match self.nodes.get(&cur) {
+                    Some(PowerNode::Generator(g)) => {
+                        has_source = true;
+                        supply_eu = supply_eu.saturating_add(g.last_supply_eu);
+                    }
+                    Some(PowerNode::RfConverter(c)) => {
+                        has_source = true;
+                        if rules.power_rf_converter && c.is_active(rules) {
+                            let avail = c.last_eu_out.max(if c.stored_eu >= VoltageTier::Lv.voltage() { VoltageTier::Lv.voltage() } else { 0 });
+                            supply_eu = supply_eu.saturating_add(avail);
+                        }
+                    }
+                    Some(PowerNode::BatteryBuffer(b)) => {
+                        has_source = true;
+                        supply_eu = supply_eu.saturating_add(b.max_amps_out().saturating_mul(b.max_voltage()));
+                    }
+                    Some(PowerNode::Consumer(c)) => {
+                        consumers.push((cur, c.kind, c.kind.draw_eu_per_tick()));
+                    }
+                    _ => {}
+                }
+                for face in Face::ALL {
+                    let nb = face.step(cur);
+                    if self.is_pos_loaded(nb)
+                        && self.nodes.get(&nb).is_some_and(|n| !matches!(n, PowerNode::BurntCable))
+                        && visited.insert(nb)
+                    {
+                        queue.push_back(nb);
+                    }
+                }
+            }
+
+            let demand_eu: u32 = consumers.iter().map(|(_, _, d)| *d).sum();
+            if !has_source || demand_eu <= supply_eu {
+                continue;
+            }
+            consumers.sort_by_key(|&(pos, kind, _)| (kind.keep_priority(), pos));
+            let mut remaining = demand_eu;
+            for (pos, _kind, draw) in consumers {
+                if remaining <= supply_eu {
+                    break;
+                }
+                shed.insert(pos);
+                remaining = remaining.saturating_sub(draw);
+            }
+        }
+        shed
+    }
+
+    pub fn colony_summary(&self, center: Pos, radius: i32, rules: &Rules) -> PowerSummary {
+        let mut s = PowerSummary::default();
+        let in_range = |pos: Pos| (pos[0] - center[0]).abs() <= radius && (pos[2] - center[2]).abs() <= radius;
+        for (&pos, node) in &self.nodes {
+            if !in_range(pos) {
+                continue;
+            }
+            match node {
+                PowerNode::Generator(g) => {
+                    if self.is_pos_loaded(pos) {
+                        s.generation_eu = s.generation_eu.saturating_add(g.last_supply_eu);
+                    }
+                    s.stored_eu = s.stored_eu.saturating_add(u64::from(g.stored_eu));
+                    s.capacity_eu = s.capacity_eu.saturating_add(u64::from(g.capacity_eu()));
+                }
+                PowerNode::RfConverter(c) => {
+                    if self.is_pos_loaded(pos) && rules.power_rf_converter && c.is_active(rules) {
+                        let avail = c.last_eu_out.max(if c.stored_eu >= VoltageTier::Lv.voltage() { VoltageTier::Lv.voltage() } else { 0 });
+                        s.generation_eu = s.generation_eu.saturating_add(avail);
+                    }
+                    s.stored_eu = s.stored_eu.saturating_add(u64::from(c.stored_eu));
+                    s.capacity_eu = s.capacity_eu.saturating_add(u64::from(c.capacity_eu()));
+                }
+                PowerNode::BatteryBuffer(b) => {
+                    s.stored_eu = s.stored_eu.saturating_add(b.total_stored_eu());
+                    s.capacity_eu = s.capacity_eu.saturating_add(b.total_capacity_eu(rules));
+                }
+                PowerNode::Transformer(t) => {
+                    s.stored_eu = s.stored_eu.saturating_add(u64::from(t.stored_eu));
+                    s.capacity_eu = s.capacity_eu.saturating_add(u64::from(t.capacity_eu()));
+                }
+                PowerNode::Consumer(c) => {
+                    if self.is_pos_loaded(pos) {
+                        s.demand_eu = s.demand_eu.saturating_add(c.kind.draw_eu_per_tick());
+                        if c.shed {
+                            s.brownout = true;
+                            s.shed_count = s.shed_count.saturating_add(1);
+                            if c.kind == ConsumerKind::ElectricLight {
+                                s.lights_shed = true;
+                            } else if c.kind == ConsumerKind::ElectricFreezer {
+                                s.freezer_shed = true;
+                            }
+                        }
+                    }
+                    s.stored_eu = s.stored_eu.saturating_add(u64::from(c.stored_eu));
+                    s.capacity_eu = s.capacity_eu.saturating_add(u64::from(c.capacity_eu()));
+                }
+                PowerNode::BurntCable => {
+                    s.burnt_cables = s.burnt_cables.saturating_add(1);
+                }
+                PowerNode::Cable { .. } | PowerNode::Machine(_) => {}
+            }
+        }
+        for rec in &self.repairs {
+            if !in_range(rec.pos) {
+                continue;
+            }
+            match rec.kind {
+                PowerRepairKind::ExplodedMachine => s.broken_machines = s.broken_machines.saturating_add(1),
+                PowerRepairKind::CutCable => s.burnt_cables = s.burnt_cables.saturating_add(1),
+                PowerRepairKind::BurntCable => {}
+            }
+        }
+        if s.demand_eu > s.generation_eu && s.demand_eu > 0 {
+            s.brownout = true;
+        }
+        s
     }
 
     pub fn powered_consumers(&self, kind: ConsumerKind) -> Vec<Pos> {
@@ -1295,9 +1535,18 @@ impl PowerGrid {
     }
 
     fn burn_cable(&mut self, pos: Pos, reason: BurnReason, events: &mut Vec<PowerEvent>) {
+        if let Some((block_id, props)) = self.nodes.get(&pos).and_then(PowerNode::block_id_and_props) {
+            self.record_repair(PowerRepairRecord { pos, block_id, props, kind: PowerRepairKind::BurntCable });
+        }
         self.nodes.insert(pos, PowerNode::BurntCable);
         self.dirty = true;
         events.push(PowerEvent::CableBurned { pos, reason });
+    }
+
+    fn record_exploded(&mut self, pos: Pos) {
+        if let Some((block_id, props)) = self.nodes.get(&pos).and_then(PowerNode::block_id_and_props) {
+            self.record_repair(PowerRepairRecord { pos, block_id, props, kind: PowerRepairKind::ExplodedMachine });
+        }
     }
 
     /// BFS from `start_cable` through loaded cables to the nearest sink that can accept a packet
@@ -1366,7 +1615,9 @@ impl PowerGrid {
             Some(PowerNode::RfConverter(c)) => face == c.out_face && voltage > VoltageTier::Lv.voltage(),
             Some(PowerNode::BatteryBuffer(b)) => b.accepts_on_face(face) && used < b.max_amps_in(rules),
             Some(PowerNode::Generator(g)) => g.emits_on_face(face) && voltage > g.max_voltage(),
-            Some(PowerNode::Consumer(c)) => used < c.max_amps() && (c.stored_eu < c.capacity_eu() || voltage > c.max_voltage()),
+            Some(PowerNode::Consumer(c)) => {
+                used < c.max_amps() && (voltage > c.max_voltage() || (!c.shed && c.stored_eu < c.capacity_eu()))
+            }
             _ => false,
         }
     }
@@ -1392,6 +1643,7 @@ impl PowerGrid {
             Some(PowerNode::Transformer(t)) => {
                 let max_v = t.max_voltage_on_face(face);
                 if voltage > max_v {
+                    self.record_exploded(pos);
                     self.nodes.remove(&pos);
                     self.dirty = true;
                     events.push(PowerEvent::Overvoltage { pos, received_v: voltage, max_v, explodes: rules.power_overvolt_explodes });
@@ -1410,6 +1662,7 @@ impl PowerGrid {
             Some(PowerNode::RfConverter(_)) => {
                 let max_v = VoltageTier::Lv.voltage();
                 if voltage > max_v {
+                    self.record_exploded(pos);
                     self.nodes.remove(&pos);
                     self.dirty = true;
                     events.push(PowerEvent::Overvoltage { pos, received_v: voltage, max_v, explodes: rules.power_overvolt_explodes });
@@ -1428,6 +1681,7 @@ impl PowerGrid {
                     if !scattered.is_empty() {
                         self.scattered_batteries.push((pos, scattered));
                     }
+                    self.record_exploded(pos);
                     self.nodes.remove(&pos);
                     self.dirty = true;
                     events.push(PowerEvent::Overvoltage { pos, received_v, max_v, explodes: rules.power_overvolt_explodes });
@@ -1437,6 +1691,7 @@ impl PowerGrid {
             Some(PowerNode::Generator(g)) => {
                 let max_v = g.max_voltage();
                 if voltage > max_v {
+                    self.record_exploded(pos);
                     self.nodes.remove(&pos);
                     self.dirty = true;
                     events.push(PowerEvent::Overvoltage { pos, received_v: voltage, max_v, explodes: rules.power_overvolt_explodes });
@@ -1451,6 +1706,7 @@ impl PowerGrid {
                 }
                 Ok(_) => false,
                 Err(OvervoltageError { received_v, max_v }) => {
+                    self.record_exploded(pos);
                     self.nodes.remove(&pos);
                     self.dirty = true;
                     events.push(PowerEvent::Overvoltage { pos, received_v, max_v, explodes: rules.power_overvolt_explodes });
