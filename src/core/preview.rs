@@ -334,7 +334,7 @@ mod tests {
     }
 
     fn bp(parts: Vec<Part>) -> Blueprint {
-        Blueprint { name: "farm_hut_1".into(), parts, style: Some("medievaloak".into()), graves: Vec::new() }
+        Blueprint { name: "farm_hut_1".into(), parts, style: Some("medievaloak".into()), graves: Vec::new(), volume: None }
     }
 
     #[test]

@@ -522,6 +522,7 @@ fn spied_sleeper_arrives_jailed() {
         ],
         style: None,
         graves: Vec::new(),
+        volume: None,
     };
     let origin = [10, 64, 10];
     let oid = camp.add_order(bp, origin, 0, None).unwrap();

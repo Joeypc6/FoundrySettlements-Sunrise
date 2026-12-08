@@ -1435,6 +1435,8 @@
   "order.stage.non_solid": "Attached blocks",
   "order.stage.decor": "Decoration",
   "order.stage.remove": "Removing",
+  "job.foundry_settlements.order_paused": "Paused: %s at %s is in the way",
+  "message.foundry_settlements.order_paused": "Order #%s is paused: the %s at %s is in the way and is never dug.",
   "order.kind.build": "Build",
   "order.kind.upgrade": "Upgrade",
   "order.kind.repair": "Repair",
