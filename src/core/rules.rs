@@ -251,6 +251,9 @@ pub struct Rules {
     pub crop_yield_percent: i32,
     /// Scales retuned crop growth speed in percent (25..=300).
     pub crop_growth_percent: i32,
+    // LIGHT1
+    /// Enables carried/dynamic lights for colonists, raider torch carriers, and burning entities.
+    pub lights_dynamic: bool,
 }
 
 /// One switch per carryable kind; the pickup reads them at each click.
@@ -486,6 +489,8 @@ impl Default for Rules {
             food_rebalance_affects_player: true,
             crop_yield_percent: 100,
             crop_growth_percent: 100,
+            // LIGHT1
+            lights_dynamic: true,
         }
     }
 }
@@ -496,7 +501,7 @@ enum Kind {
     Bool,
 }
 
-const KEYS: [(&str, Kind); 186] = [
+const KEYS: [(&str, Kind); 187] = [
     ("min_colony_distance", Kind::Int(1, 200)),
     ("initial_colony_size", Kind::Int(1, 15)),
     ("max_colony_size", Kind::Int(1, 250)),
@@ -699,6 +704,8 @@ const KEYS: [(&str, Kind); 186] = [
     ("food_rebalance_affects_player", Kind::Bool),
     ("crop_yield_percent", Kind::Int(25, 300)),
     ("crop_growth_percent", Kind::Int(25, 300)),
+    // LIGHT1
+    ("lights_dynamic", Kind::Bool),
 ];
 
 impl Rules {
@@ -911,6 +918,8 @@ impl Rules {
             // FOOD1 / FOOD2
             "food_rebalance" => &mut self.food_rebalance,
             "food_rebalance_affects_player" => &mut self.food_rebalance_affects_player,
+            // LIGHT1
+            "lights_dynamic" => &mut self.lights_dynamic,
             _ => return None,
         })
     }

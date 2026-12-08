@@ -2549,5 +2549,6 @@
   "guide.foundry_settlements.captives.4": "A captive's closest tie may offer a rescue quest (/foundry quest accept <name>) to send scouts for a letter, and unknown-person outposts may hold a missing colonist or a stranger who joins your camp.",
   "guide.foundry_settlements.captives.5": "Colonists form friendships, rivalries, lover ties and family, shown on the Social tab. Strong ties deepen the mood impact when someone is taken, rescued or lost.",
   "message.foundry_settlements.sites_founded_none": "No founded faction sites in loaded regions.",
-  "message.foundry_settlements.sites_founded_row": "%s (%s) at %s ~ %s [%s, %s pieces]"
+  "message.foundry_settlements.sites_founded_row": "%s (%s) at %s ~ %s [%s, %s pieces]",
+  "thought.foundry_settlements.in_darkness": "In darkness"
 }

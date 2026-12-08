@@ -41,6 +41,7 @@ pub mod huts;
 pub mod infest;
 pub mod jade;
 pub mod frontier;
+pub mod lights;
 pub mod map;
 pub mod markers;
 pub mod mobs;
@@ -154,6 +155,7 @@ pub fn register(r: &mut dyn Registrar) {
     filth::register(r);
     // FIRE-F2
     fire::register(r);
+    lights::register(r);
     food::register(r);
     map::register(r);
     graves::register(r);
@@ -455,7 +457,10 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
             camp.rt.evolution = state.evolution.evolution.factor();
             // FIRE-F1
             fire_records -= camp.fires.fires.len();
+            // FIRE-F1
             camp.rt.blaze.settings = crate::core::fire::Settings::of(&state.rules);
+            // LIGHT1
+            camp.rt.lights = crate::core::lights::Settings::of(&state.rules);
             camp.rt.blaze.others = fire_records;
             // FACTIONS-EVO F1: every camp knows the same factions.
             if let Some(roster) = &state.roster {
@@ -539,6 +544,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
     villages::run(host, level, village_writes);
     village_extras::tick(host);
     citizens::sync(host, level, time);
+    lights::sync(host, level, time);
     map::sync(host, level, time);
     markers::sync(host, level, time);
     // FACTIONS-EVO S2

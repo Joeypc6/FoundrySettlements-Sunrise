@@ -2549,5 +2549,6 @@
   "guide.foundry_settlements.captives.4": "Die engste Bezugsperson eines Gefangenen kann einen Rettungsauftrag anbieten (/foundry quest accept <Name>), um Späher nach einem Brief auszusenden, und unbekannte Außenposten bergen manchmal einen Vermissten oder einen Fremden, der sich deinem Lager anschließt.",
   "guide.foundry_settlements.captives.5": "Kolonisten knüpfen Freundschaften, Rivalitäten, Liebesbeziehungen und Familienbande, die im Reiter Soziales erscheinen. Enge Bindungen verstärken die Stimmungswirkung, wenn jemand entführt, gerettet oder verloren wird.",
   "message.foundry_settlements.sites_founded_none": "Keine gegründeten Fraktionssiedlungen in geladenen Regionen.",
-  "message.foundry_settlements.sites_founded_row": "%s (%s) bei %s ~ %s [%s, %s Teile]"
+  "message.foundry_settlements.sites_founded_row": "%s (%s) bei %s ~ %s [%s, %s Teile]",
+  "thought.foundry_settlements.in_darkness": "Im Dunkeln"
 }

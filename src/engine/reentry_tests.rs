@@ -109,6 +109,11 @@
 //! updates via `Deferred::Animal`. `modify_default_components` runs at data load and `living_model_posed`/`render_living_pre`
 //! run on the client thread only, touching no state.
 //!
+//! LIGHT1: `Hooks::visuals` runs on the client thread only, reading only `engine/lights.rs`'s client-local
+//! `CLIENT_LIGHTS` mutex (populated by the play-to-client packet), never touching server `state`. Server
+//! `lights::sync` gathers a snapshot under `with_state` and releases the lock before calling `set_equipment`,
+//! `set_remaining_fire_ticks`, or sending the packet.
+//!
 //! **Any new hook that touches the state, and any new host op that can fire one, must be added to this table**
 //! (`Hook`, `ALL_HOOKS`, `Op`, `ALL_OPS`, `hooks_of`); `every_hook_is_fired_by_some_op` fails when a hook has no op.
 //!
@@ -1215,6 +1220,21 @@ fn child_scale_sync_never_reenters_state() {
         assert!(super::children::apply_child_scale(&mut cache, 0xC41D_0001, false, Some(0.5), |_| true));
     });
     assert_eq!(cache.get(&0xC41D_0001), Some(&false));
+}
+
+/// LIGHT1: client `visuals` hook ranking path reads only client-local state and never re-enters `STATE`.
+#[test]
+fn lights_visuals_hook_never_reenters_state() {
+    use crate::core::lights::{DynamicLight, LightSourceKind, TORCH_LEVEL};
+    super::lights::reset();
+    let lights = vec![
+        DynamicLight::new([2.0, 65.0, 0.0], LightSourceKind::CarriedTorch, TORCH_LEVEL),
+        DynamicLight::new([5.0, 65.0, 0.0], LightSourceKind::RaiderTorch, TORCH_LEVEL),
+    ];
+    let ranked = with_state(|_| super::lights::test_client_visuals_rank(lights, [0.0, 64.0, 0.0]));
+    assert_eq!(ranked.len(), 2);
+    assert_eq!(ranked[0].rgb, LightSourceKind::RaiderTorch.rgb());
+    super::lights::reset();
 }
 
 /// FACTIONS-EVO S4: `colony_build` tracker reset and region-cache build/founded queries never
