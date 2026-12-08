@@ -1,32 +1,162 @@
 //! Butcher job and colonist carrying (spec 3.3, 5.4). A3.
 
-use crate::core::camp::Camp;
-use crate::core::jobs::{Action, Job, Stage};
-use crate::core::{Counts, Pos, Reason, World};
+use super::corpse::{self, Stage as CorpseStage};
+use super::{BUTCHER_TABLE, jobs};
+use crate::core::camp::{Camp, TaskKind, block_of};
+use crate::core::filth::Kind as FilthKind;
+use crate::core::jobs::{Action, Detail, Job, JobKey, Stage};
+use crate::core::{Counts, Pos, Reason, Work, World, manhattan};
 
-/// Filled by A3.
-pub(crate) fn plan(_camp: &Camp, _w: &dyn World, _board: &mut Vec<Job>) {}
+/// Base ticks spent butchering at a butcher table before work-speed scaling (spec 3.3).
+pub const BUTCHER_TICKS: u32 = 180;
+/// Ticks spent lifting an animal before carrying it (matches colonist Rescue / Bury).
+pub const CARRY_LIFT_TICKS: u32 = 20;
+/// Vertical offset in blocks while a colonist carries an animal (spec 5.4).
+pub const CARRY_Y_OFFSET: f64 = 1.2;
+/// Cook XP awarded for finishing a butcher job.
+pub const BUTCHER_XP: u32 = 4;
 
-/// Filled by A3.
+/// Whether an item id looks like an axe (fallback when item tags are unavailable).
+pub fn is_axe_id(item_id: &str) -> bool {
+    let short = crate::core::short(item_id);
+    short == "axe" || short.ends_with("_axe")
+}
+
+/// Share of the drops a cook of `level` gets (spec 3.3: `0.75 + 0.025 * s`, `s = 2 * level`).
+pub fn efficiency(level: u32) -> f32 {
+    0.75 + 0.025 * jobs::skill(level) as f32
+}
+
+/// Effective drop factor for a cook of `level` on a corpse at `stage`.
+pub fn yield_for(level: u32, stage: CorpseStage) -> f32 {
+    efficiency(level) * corpse::yield_factor(stage)
+}
+
+/// Nearest butcher table in the camp to `from`, if any.
+fn nearest_table(camp: &Camp, from: Pos) -> Option<Pos> {
+    camp.rt.butcher_tables.iter().copied().min_by_key(|t| (manhattan(from, *t), *t))
+}
+
+fn has_table(camp: &Camp, w: &dyn World, table: Pos) -> bool {
+    w.block(table).id() == Some(BUTCHER_TABLE) || camp.rt.butcher_tables.contains(&table)
+}
+
+fn is_butcherable(w: &dyn World, handle: u64) -> bool {
+    match w.animal_data(handle).and_then(|d| d.corpse) {
+        Some(cs) => !matches!(corpse::stage(&cs), CorpseStage::Dessicated | CorpseStage::Gone),
+        None => true,
+    }
+}
+
+/// Plans `JobKey::Butcher` for each non-dessicated animal corpse in the camp when a butcher table exists (spec 3.3, 5.3).
+pub(crate) fn plan(camp: &Camp, w: &dyn World, board: &mut Vec<Job>) {
+    if !camp.rt.animal_rules.animals || !camp.rt.animal_rules.corpses || camp.rt.butcher_tables.is_empty() {
+        return;
+    }
+    for body in &camp.rt.dead_animals {
+        if !body.corpse {
+            continue;
+        }
+        if !is_butcherable(w, body.handle) {
+            continue;
+        }
+        let at = block_of(body.pos);
+        let Some(table) = nearest_table(camp, at) else { continue };
+        board.push(Job {
+            key: JobKey::Butcher { target: body.handle, table },
+            at,
+            urgent: false,
+            detail: Detail::Butcher { kind: body.kind.clone(), table },
+        });
+    }
+}
+
+/// Stages a `Butcher` job: walk to corpse & lift, carry to butcher table & set down, butcher for 180 ticks / speed.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn stage(
-    _camp: &mut Camp,
-    _i: usize,
-    _job: &Job,
-    _w: &dyn World,
+    camp: &mut Camp,
+    i: usize,
+    job: &Job,
+    w: &dyn World,
     _cargo: &Counts,
-    _stages: &mut Vec<Stage>,
+    stages: &mut Vec<Stage>,
     _reserved: &mut Vec<(Pos, String, u32)>,
 ) -> Result<(), Reason> {
-    Err(Reason::Refused("unknown job".into()))
+    let (JobKey::Butcher { target, table }, Detail::Butcher { .. }) = (&job.key, &job.detail) else {
+        return Err(Reason::Refused("unknown job".into()));
+    };
+    if !has_table(camp, w, *table) {
+        return Err(Reason::NoStation);
+    }
+    let carrier = camp.colonists[i].id;
+    if camp.rt.carried_animal.get(target).is_some_and(|&by| by != carrier) {
+        return Err(Reason::Refused("carried by someone else".into()));
+    }
+    let from = super::seen(camp, *target).map(|c| block_of(c.pos)).unwrap_or(job.at);
+    stages.push(Stage::timed(from, Action::CarryAnimal { target: *target, to: *table }, CARRY_LIFT_TICKS));
+    stages.push(Stage::new(*table, Action::CarryAnimal { target: *target, to: *table }));
+    stages.push(Stage::timed(*table, Action::ButcherAnimal { target: *target, table: *table }, BUTCHER_TICKS));
+    Ok(())
 }
 
-/// Filled by A3.
-pub(crate) fn act(_camp: &mut Camp, _i: usize, _w: &mut dyn World, _action: &Action, _now: u64) -> Result<bool, Reason> {
-    Ok(true)
+/// Executes `Action::CarryAnimal` (lift / set down) and `Action::ButcherAnimal` (spec 3.3, 5.4).
+pub(crate) fn act(camp: &mut Camp, i: usize, w: &mut dyn World, action: &Action, now: u64) -> Result<bool, Reason> {
+    let c = camp.colonists[i].id;
+    match action {
+        Action::CarryAnimal { target, to } => match camp.rt.carried_animal.get(target).copied() {
+            None => {
+                w.carry_animal(c, *target, None)?;
+                camp.rt.carried_animal.insert(*target, c);
+                Ok(true)
+            }
+            Some(by) if by != c => Err(Reason::Refused("carried by someone else".into())),
+            Some(_) => {
+                w.carry_animal(c, *target, Some(*to))?;
+                camp.rt.carried_animal.remove(target);
+                Ok(true)
+            }
+        },
+        Action::ButcherAnimal { target, table } => {
+            if !has_table(camp, w, *table) {
+                return Err(Reason::NoStation);
+            }
+            camp.rt.carried_animal.remove(target);
+            let level = camp.colonists[i].skill(Work::Cook);
+            let factor = efficiency(level);
+            w.butcher_animal(c, *target, *table, factor)?;
+            camp.gain(i, Work::Cook, BUTCHER_XP, now);
+            // Blood decal beside the butcher table (respects filth_blood_percent and client Gore tint).
+            if !camp.rt.filth.settings.off && !camp.rt.filth.settings.blood_suppressed() {
+                let spot = w.colonist_pos(c).map(block_of).unwrap_or(*table);
+                camp.add_filth(w, spot, FilthKind::Blood, 1);
+            }
+            Ok(true)
+        }
+        _ => Ok(true),
+    }
 }
 
-/// Share of the drops a cook of `level` gets. Filled by A3.
-pub fn efficiency(_level: u32) -> f32 {
-    1.0
+/// Keeps every carried animal riding with its carrier each tick; if the carrier drops the job or is gone, sets it down (spec 5.4).
+pub(crate) fn carry_follow(camp: &mut Camp, w: &mut dyn World) {
+    if camp.rt.carried_animal.is_empty() {
+        return;
+    }
+    let carried = std::mem::take(&mut camp.rt.carried_animal);
+    for (handle, carrier) in carried {
+        let still_carrying = !camp.rt.downed.contains(&carrier)
+            && camp.index(carrier).is_some_and(|ci| {
+                camp.colonists[ci].task.as_ref().is_some_and(|t| {
+                    matches!(
+                        &t.kind,
+                        TaskKind::Job(JobKey::Butcher { target, .. } | JobKey::RescueAnimal { target, .. }) if *target == handle
+                    ) && t.stages.iter().any(|s| matches!(s.action, Action::CarryAnimal { target, .. } if target == handle))
+                })
+            });
+        if still_carrying && w.carry_animal(carrier, handle, None).is_ok() {
+            camp.rt.carried_animal.insert(handle, carrier);
+        } else {
+            let drop_at = w.colonist_pos(carrier).map(block_of).unwrap_or(camp.center);
+            let _ = w.carry_animal(carrier, handle, Some(drop_at));
+        }
+    }
 }

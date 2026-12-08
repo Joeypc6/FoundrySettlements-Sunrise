@@ -932,6 +932,15 @@ fn animal_hunger_hooks_take_no_state() {
     });
 }
 
+/// A3's carry and butcher hooks touch only slice-local locks and `engine::animals::table`, never the state.
+#[test]
+fn animal_butcher_and_carry_hooks_take_no_state() {
+    with_state(|_| {
+        super::animals::carry::probe(997);
+        super::animals::butcher::probe(997);
+    });
+}
+
 #[test]
 fn golem_join_stopgap_reads_claim_when_free_and_skips_when_held() {
     use crate::core::village_rules::Mode;
