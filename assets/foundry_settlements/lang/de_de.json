@@ -2701,5 +2701,6 @@
   "guide.foundry_settlements.burns.0": "Feuer, Lagerfeuer, heiße Böden und Lava fügen Kolonisten und Spielern skalierte Brandwunden zu. Lava brennt am stärksten und trifft mehrere Körperteile, während Rüstung schützt.",
   "guide.foundry_settlements.burns.1": "Verbrennungen schmerzen pro Trefferpunkt stärker als Schnitte und bergen 30 % Grundrisiko für Infektionen; schwere unversorgte Verbrennungen können Narben hinterlassen.",
   "guide.foundry_settlements.burns.2": "Springe binnen 10 Sekunden in Wasser, um frische Verbrennungen zu kühlen, nutze Medizin per Rechtsklick oder ruhe nahe einem Kolonie-Krankenhausbett für einen Arzt.",
-  "guide.foundry_settlements.burns.3": "Nutze /foundry burns für deinen Brandstatus sowie /foundry config fire_burns, player_burns oder burn_severity_percent zum Anpassen."
+  "guide.foundry_settlements.burns.3": "Nutze /foundry burns für deinen Brandstatus sowie /foundry config fire_burns, player_burns oder burn_severity_percent zum Anpassen.",
+  "title.foundry_settlements.entering": "Du betrittst %s"
 }

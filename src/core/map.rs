@@ -68,6 +68,9 @@ pub struct Area {
     pub color: u32,
     pub label: String,
     pub runs: Vec<[i32; 3]>,
+    /// The owning faction's name; None for a player colony.
+    #[serde(default)]
+    pub faction: Option<String>,
 }
 
 impl Area {
@@ -104,7 +107,7 @@ impl Areas {
             .zip(&claims)
             .map(|(chunks, c)| {
                 let runs = runs(&chunks);
-                (!runs.is_empty()).then(|| Area { id: format!("colony-{}-{}", c.center[0], c.center[2]), color: colour_of(c.center), label: label(&c.name), runs })
+                (!runs.is_empty()).then(|| Area { id: format!("colony-{}-{}", c.center[0], c.center[2]), color: colour_of(c.center), label: label(&c.name), runs, faction: None })
             })
             .collect();
         Areas { claims, areas }
@@ -206,6 +209,7 @@ fn faction_area(claims: &[Claim], roster: &Roster, site: &Seen) -> Option<Area> 
         color: faction_colour(FactionKind::from_id(site.faction)?),
         label: label(&roster.get(site.faction)?.name),
         runs: (cz - r..=cz + r).map(|z| [z, cx - r, cx + r]).collect(),
+        faction: None,
     })
 }
 
@@ -322,9 +326,27 @@ pub fn runs(chunks: &[[i32; 2]]) -> Vec<[i32; 3]> {
     out
 }
 
-/// The chunks of a run list, for the client's Frontier call.
+/// The chunks of a run list, for the client's map and title calls.
 pub fn expand(runs: &[[i32; 3]]) -> Vec<[i32; 2]> {
     runs.iter().flat_map(|r| (r[1]..=r[2]).map(move |x| [x, r[0]])).collect()
+}
+
+/// One "Entering <colony>" region, as Traveler's Titles takes it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TitleRegion {
+    pub id: String,
+    pub chunks: Vec<[i32; 2]>,
+    pub title: String,
+    pub subtitle: Option<String>,
+    pub color: u32,
+}
+
+/// The title regions of the areas a player was sent; `entering` is the translated template with one `%s`.
+pub fn title_regions(areas: &[Area], entering: &str) -> Vec<TitleRegion> {
+    areas
+        .iter()
+        .map(|a| TitleRegion { id: a.id.clone(), chunks: expand(&a.runs), title: entering.replacen("%s", &a.label, 1), subtitle: a.faction.clone(), color: a.color })
+        .collect()
 }
 
 pub fn colour_of(center: Pos) -> u32 {
