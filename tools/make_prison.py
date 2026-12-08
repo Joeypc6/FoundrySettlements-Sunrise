@@ -135,7 +135,7 @@ def prison(level):
                 p.fill(x, 1, bars_z, x, 2, bars_z, "minecraft:iron_bars", bars(True))
             p.put(x, 3, bars_z, "minecraft:oak_planks")
         p.put(x0 + 1, 2, 0, "minecraft:iron_bars", bars(True))
-        p.put(x0, 1, 1, f"{NS}:prisoner_cot", {"facing": "south"})  # head against the back wall
+        p.put(x0, 1, 2, f"{NS}:prisoner_cot", {"facing": "north", "part": "foot"})  # foot extends into cell, head at z=1 against back wall
         p.put(x0 + 2, 1, 1, f"{NS}:food_trough", {"facing": "east"})
         p.put(x0 + 1, 3, cd if cd > 3 else 2, "minecraft:lantern", {"hanging": "true"})
         if cd > 3:

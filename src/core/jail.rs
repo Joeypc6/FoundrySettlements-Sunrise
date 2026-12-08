@@ -9,7 +9,7 @@ use super::jobs::JobKey;
 use super::people::Trait;
 use super::prison::{self, Kind, Order, Outcome, Prisoner};
 use super::thoughts::{DAY, DEFAULT_MULT, ThoughtDef};
-use super::{ColonistId, Face, Line, Pos, Slot, Vec3, Work, World, dist2, short};
+use super::{BlockView, ColonistId, Face, Line, Pos, Slot, Vec3, Work, World, dist2, short};
 use crate::line;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -52,10 +52,52 @@ const RETRY_EVERY: u64 = 200;
 #[derive(Clone, Debug, PartialEq)]
 pub struct WorldCell {
     pub cot: Pos,
+    pub foot: Option<Pos>,
     pub trough: Option<Pos>,
     pub door: Option<Pos>,
     /// The warden's desk of this prison.
     pub desk: Pos,
+}
+
+impl WorldCell {
+    pub fn has_cot(&self, pos: Pos) -> bool {
+        self.cot == pos || self.foot == Some(pos)
+    }
+}
+
+/// A saved 1x1 cot loads as a lone foot half, which the next neighbour update would delete: rebuild it as 1x2.
+pub(crate) fn mend_cots(w: &mut dyn World, cells: &[WorldCell]) {
+    let part_at = |w: &dyn World, p: Pos| {
+        let (id, props) = w.full_state(p)?;
+        if id != prison::PRISONER_COT {
+            return None;
+        }
+        let get = |key: &str| props.iter().find(|(k, _)| k == key).map(|(_, v)| v.clone());
+        Some((get("part")?, get("facing")?))
+    };
+    for c in cells {
+        let (Some(foot), Some((part, facing))) = (c.foot, part_at(w, c.cot)) else { continue };
+        let (dx, dz) = match facing.as_str() {
+            "north" => (0, -1),
+            "south" => (0, 1),
+            "west" => (-1, 0),
+            _ => (1, 0),
+        };
+        if part != "foot" || part_at(w, [c.cot[0] + dx, c.cot[1], c.cot[2] + dz]).is_some_and(|(other, _)| other == "head") {
+            continue;
+        }
+        let facing = match (c.cot[0] - foot[0], c.cot[2] - foot[2]) {
+            (1, 0) => "east",
+            (-1, 0) => "west",
+            (0, 1) => "south",
+            _ => "north",
+        };
+        let state = |part: &str| [("facing".to_owned(), facing.to_owned()), ("part".to_owned(), part.to_owned())];
+        if matches!(w.block(foot), BlockView::Air) {
+            w.restore_block(foot, prison::PRISONER_COT, &state("foot"));
+        }
+        w.restore_block(c.cot, prison::PRISONER_COT, &state("head"));
+    }
 }
 
 /// What a warden or carrier is doing for the prison; it takes them off the job board until done.
@@ -243,7 +285,7 @@ impl Camp {
         for wp in self.workplaces.iter().filter(|w| w.work == Work::Warden) {
             let Some(order) = self.orders.iter().filter(|o| o.done && o.origin == wp.origin).next_back() else { continue };
             for cell in prison::cells(&order.blueprint) {
-                out.push(WorldCell { cot: order.at(cell.cot), trough: cell.trough.map(|p| order.at(p)), door: cell.door.map(|p| order.at(p)), desk: wp.station });
+                out.push(WorldCell { cot: order.at(cell.cot), foot: cell.foot.map(|p| order.at(p)), trough: cell.trough.map(|p| order.at(p)), door: cell.door.map(|p| order.at(p)), desk: wp.station });
             }
         }
         out
@@ -374,6 +416,7 @@ impl Camp {
         self.rt.jail.events.clear();
         self.jail_arrests(w, now);
         let cells = self.jail_cells();
+        mend_cots(w, &cells);
         if cells.is_empty() && self.jail_save.transit.is_empty() && !self.colonists.iter().any(|c| c.prisoner.is_some() || c.duty.is_some()) {
             self.rt.jail.spared.clear();
             return;
@@ -445,6 +488,10 @@ impl Camp {
             // A prisoner stays in its cell (one held for an open door does not move at all).
             if let Some(pos) = w.colonist_pos(id).filter(|_| !self.rt.jail.held.contains_key(&id)) {
                 if dist2(pos, p.cot) > 6.0 * 6.0 {
+                    if self.colonists[i].asleep {
+                        let _ = w.sleep(id, None);
+                        self.colonists[i].asleep = false;
+                    }
                     w.walk_to(id, p.cot, 0.8);
                 } else if let Some(door) = self.rt.jail.admit.get(&id).copied() {
                     if dist2(pos, p.cot) <= NEAR2 {
@@ -452,6 +499,15 @@ impl Camp {
                         w.set_door(door, false);
                         w.set_door([door[0], door[1] + 1, door[2]], false);
                         self.rt.jail.admit.remove(&id);
+                    }
+                } else if !self.rt.downed.contains(&id) && !self.colonists[i].sick {
+                    if w.is_night() {
+                        if !self.colonists[i].asleep && w.sleep(id, Some(p.cot)).is_ok() {
+                            self.colonists[i].asleep = true;
+                        }
+                    } else if self.colonists[i].asleep {
+                        let _ = w.sleep(id, None);
+                        self.colonists[i].asleep = false;
                     }
                 }
             }

@@ -185,7 +185,7 @@ fn paste_blueprint(host: &mut dyn ServerHost, bp: &Blueprint, origin: [i32; 3], 
                     }
                 }
                 // A two-part block keeps no props in its blueprint: its turn is the builder's.
-                if let (Some(f), true) = (part.facing, part.block.ends_with("_door") || part.block.ends_with("_bed")) {
+                if let (Some(f), true) = (part.facing, part.block.ends_with("_door") || crate::core::blueprint::is_two_part_bed(&part.block)) {
                     if let Ok(next) = meta.with(st, "facing", ["south", "west", "north", "east"][((f + rot) % 4) as usize]) {
                         st = next;
                     }
@@ -210,7 +210,7 @@ fn paste_blueprint(host: &mut dyn ServerHost, bp: &Blueprint, origin: [i32; 3], 
                 let states = host.block_states();
                 states.metadata().and_then(|meta| {
                     let mut st = meta.default_state(meta.key(&part.block)?).ok()?;
-                    if let (Some(d), true) = (dir, part.block.ends_with("_door") || part.block.ends_with("_bed")) {
+                    if let (Some(d), true) = (dir, part.block.ends_with("_door") || crate::core::blueprint::is_two_part_bed(&part.block)) {
                         if let Ok(next) = meta.with(st, "facing", d) {
                             st = next;
                         }
