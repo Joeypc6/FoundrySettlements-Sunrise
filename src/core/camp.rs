@@ -926,6 +926,8 @@ pub struct Camp {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub ruins: Vec<super::prison_camp::Ruins>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub outpost_sites: Vec<super::prison_camp::OutpostSite>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub quests: Vec<super::captive_quests::CaptiveQuest>,
     // KIDNAP (end)
     /// FIRE-F1: the fires burning on this camp's ground.
@@ -1084,6 +1086,7 @@ impl Camp {
             past: Vec::new(),
             kin: Vec::new(),
             ruins: Vec::new(),
+            outpost_sites: Vec::new(),
             quests: Vec::new(),
             // KIDNAP (end)
             fires: Default::default(),

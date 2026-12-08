@@ -162,9 +162,11 @@ impl Hooks for Mod {
     fn entity_join_level(&self, host: &mut dyn ServerHost, event: &mut EntityJoinLevelEvent<'_>) -> Flow {
         if event.kind == engine::COLONIST {
             engine::colonist_joined(host, event.subject);
+            engine::prison_camp_world::joined(&*host, event.subject, event.kind);
         } else {
             engine::raiders::joined(host, event.subject, event.kind);
             engine::raid_world::joined(event.subject.id(), event.kind);
+            engine::prison_camp_world::joined(&*host, event.subject, event.kind);
             engine::animals::joined(host, event.subject, event.kind);
             engine::infest::joined(host, event.subject, event.kind);
             engine::mobs::joined(host, event.subject, event.kind);
@@ -208,6 +210,8 @@ impl Hooks for Mod {
         engine::raiders::killed(&*host, event);
         // FILTH-FL2: runs under the state on a hunter's kill, so it only queues.
         engine::filth::death(host, event);
+        // KIDNAP K7a: outpost guard and captive deaths (deferred; never locks state).
+        engine::prison_camp_world::living_death(host, event);
         // VILLAGES-V2: infected zombies and cured guests run before ordinary colonist/guest death.
         if engine::village_infect::living_death(host, event) {
             return Flow::Continue;
@@ -503,10 +507,11 @@ impl Hooks for Mod {
         if let Some(result) = engine::mobs::entity_interact(&mut host, event) {
             return Some(result);
         }
-        // VILLAGES-V2: right-click on a stray colonist (V3).
+        // KIDNAP K7a + VILLAGES-V2: right-click on an outpost captive or stray colonist.
         if event.kind == engine::COLONIST {
             return match host {
-                HostSide::Server(host) => engine::village_convert::interact(host, event),
+                HostSide::Server(host) => engine::prison_camp_world::interact(host, event)
+                    .or_else(|| engine::village_convert::interact(host, event)),
                 HostSide::Client(_) => None,
             };
         }

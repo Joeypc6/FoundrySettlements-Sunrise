@@ -44,6 +44,8 @@ pub const FLAG_RUMOUR_USED: u8 = 1 << 1;
 pub const FLAG_OUTPOST_RESCUE: u8 = 1 << 2;
 pub const FLAG_ESCAPED: u8 = 1 << 3;
 pub const FLAG_DEATH_NEWS_ROLLED: u8 = 1 << 4;
+pub const FLAG_SLEEPER: u8 = 1 << 5;
+pub const FLAG_SPIED: u8 = 1 << 6;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum DeathCause {
@@ -561,5 +563,6 @@ pub fn tick(camp: &mut Camp, w: &mut dyn World) {
     if now % STEP != 0 {
         return;
     }
+    super::prison_camp::tick(camp, w, now);
     seek_and_pickup(camp, w);
 }

@@ -3600,6 +3600,7 @@ mod captive_thoughts_tests;
 mod captivity_tests;
 mod kinship_tests;
 mod markers_tests;
+mod prison_camp_tests;
 mod ransom_tests;
 // KIDNAP (end)
 

@@ -985,6 +985,35 @@ fn camp_raider_spawner_hooks_take_no_state() {
     super::raiders::reset();
 }
 
+/// KIDNAP K7a: prison outpost `entity_join_level` and `living_death` hooks only defer notes onto
+/// `state::defer` and never lock `STATE`, even when fired synchronously under `with_state`.
+#[test]
+fn prison_camp_join_and_death_hooks_defer_without_reentering_state() {
+    use crate::core::prison_camp::Note;
+    let _q = queues();
+    let _ = state::take_deferred();
+    with_state(|_| {
+        super::prison_camp_world::note(Note::Joined { entity: 401 });
+        super::prison_camp_world::note(Note::GuardDied { uuid: 0xDEAD_0001 });
+        super::prison_camp_world::note(Note::CaptiveDied { uuid: 0xDEAD_0002 });
+    });
+    let notes: Vec<Note> = state::take_deferred()
+        .into_iter()
+        .filter_map(|d| match d {
+            state::Deferred::PrisonCamp(n) => Some(n),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        notes,
+        vec![
+            Note::Joined { entity: 401 },
+            Note::GuardDied { uuid: 0xDEAD_0001 },
+            Note::CaptiveDied { uuid: 0xDEAD_0002 },
+        ]
+    );
+}
+
 /// NEW-BLOOD1: combat blood hit queueing never touches `STATE`.
 #[test]
 fn combat_blood_damage_hook_never_reenters_state() {

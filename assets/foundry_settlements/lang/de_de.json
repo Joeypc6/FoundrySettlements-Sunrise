@@ -2385,5 +2385,19 @@
   "message.foundry_settlements.burn_cooled": "Das Wasser kühlt deine frischen Verbrennungen.",
   "message.foundry_settlements.burn_infected": "Eine deiner Verbrennungen hat sich entzündet!",
   "message.foundry_settlements.burn_infection_cured": "Deine Brandwunden-Infektion ist abgeklungen.",
-  "filth.foundry_settlements.blood_pool": "Blutlache"
+  "filth.foundry_settlements.blood_pool": "Blutlache",
+  "message.foundry_settlements.captive_outpost_revealed": "%s halten %s in einem Außenposten bei %s %s (%s Blöcke %s, etwa %s Wachen, noch %s Tage).",
+  "message.foundry_settlements.captive_reveal_debug": "Außenposten für %s bei %s %s aufgedeckt (%s Wachen).",
+  "error.foundry_settlements.captive_already_revealed": "Für %s ist bereits ein Außenposten offen.",
+  "error.foundry_settlements.captive_no_spot": "Konnte keinen unbeanspruchten Platz für den Außenposten finden.",
+  "message.foundry_settlements.captive_found_dead": "%s wurde tot im Außenposten aufgefunden.",
+  "error.foundry_settlements.captive_not_found": "Hier wird kein Gefangener festgehalten.",
+  "error.foundry_settlements.captive_spectator": "Zuschauer können keine Gefangenen befreien.",
+  "error.foundry_settlements.captive_members_only": "Nur Koloniemitglieder dürfen %s befreien.",
+  "error.foundry_settlements.captive_already_freed": "%s wird bereits eskortiert.",
+  "error.foundry_settlements.captive_guarded": "Besiege erst die %s verbleibenden Wachen, bevor du %s befreist.",
+  "message.foundry_settlements.captive_freed_escort": "%s wurde befreit und folgt dir nach Hause.",
+  "message.foundry_settlements.captive_travel_unseen": "%s ist zurückgefallen und macht sich allein auf den Heimweg.",
+  "message.foundry_settlements.captive_outpost_moved": "Die Entführer haben %s verlegt.",
+  "message.foundry_settlements.captive_died_outpost": "%s ist im Außenposten gestorben."
 }
