@@ -1,39 +1,169 @@
 {
   "parent": "minecraft:block/block",
   "textures": {
-    "particle": "minecraft:block/hay_block_top",
-    "all": "minecraft:block/hay_block_top"
+    "particle": "foundry_settlements:block/feeding_spot_top",
+    "top": "foundry_settlements:block/feeding_spot_top",
+    "side": "foundry_settlements:block/feeding_spot_side",
+    "wood": "foundry_settlements:block/feed_trough_side"
   },
   "elements": [
     {
       "from": [
+        1,
         0,
-        0,
-        0
+        1
       ],
       "to": [
-        16,
-        1.0,
-        16
+        15,
+        1,
+        15
       ],
       "faces": {
         "down": {
-          "texture": "#all"
+          "texture": "#top"
         },
         "up": {
-          "texture": "#all"
+          "texture": "#top"
         },
         "north": {
-          "texture": "#all"
+          "texture": "#side"
         },
         "south": {
-          "texture": "#all"
+          "texture": "#side"
         },
         "west": {
-          "texture": "#all"
+          "texture": "#side"
         },
         "east": {
-          "texture": "#all"
+          "texture": "#side"
+        }
+      }
+    },
+    {
+      "from": [
+        0.5,
+        0,
+        0.5
+      ],
+      "to": [
+        2,
+        1.5,
+        2
+      ],
+      "faces": {
+        "down": {
+          "texture": "#wood"
+        },
+        "up": {
+          "texture": "#wood"
+        },
+        "north": {
+          "texture": "#wood"
+        },
+        "south": {
+          "texture": "#wood"
+        },
+        "west": {
+          "texture": "#wood"
+        },
+        "east": {
+          "texture": "#wood"
+        }
+      }
+    },
+    {
+      "from": [
+        14,
+        0,
+        0.5
+      ],
+      "to": [
+        15.5,
+        1.5,
+        2
+      ],
+      "faces": {
+        "down": {
+          "texture": "#wood"
+        },
+        "up": {
+          "texture": "#wood"
+        },
+        "north": {
+          "texture": "#wood"
+        },
+        "south": {
+          "texture": "#wood"
+        },
+        "west": {
+          "texture": "#wood"
+        },
+        "east": {
+          "texture": "#wood"
+        }
+      }
+    },
+    {
+      "from": [
+        0.5,
+        0,
+        14
+      ],
+      "to": [
+        2,
+        1.5,
+        15.5
+      ],
+      "faces": {
+        "down": {
+          "texture": "#wood"
+        },
+        "up": {
+          "texture": "#wood"
+        },
+        "north": {
+          "texture": "#wood"
+        },
+        "south": {
+          "texture": "#wood"
+        },
+        "west": {
+          "texture": "#wood"
+        },
+        "east": {
+          "texture": "#wood"
+        }
+      }
+    },
+    {
+      "from": [
+        14,
+        0,
+        14
+      ],
+      "to": [
+        15.5,
+        1.5,
+        15.5
+      ],
+      "faces": {
+        "down": {
+          "texture": "#wood"
+        },
+        "up": {
+          "texture": "#wood"
+        },
+        "north": {
+          "texture": "#wood"
+        },
+        "south": {
+          "texture": "#wood"
+        },
+        "west": {
+          "texture": "#wood"
+        },
+        "east": {
+          "texture": "#wood"
         }
       }
     }

@@ -438,8 +438,16 @@ fn is_graze_ground(id: &str) -> bool {
     id == "minecraft:grass_block"
 }
 
-fn in_allowed_bounds(state: &State, animal_pos: Pos, target: Pos) -> bool {
-    // If the animal is inside a pasture zone, keep its food search inside that pasture.
+fn in_allowed_bounds(state: &State, uuid: Option<u128>, animal_pos: Pos, target: Pos) -> bool {
+    if let Some(u) = uuid {
+        for camp in &state.camps {
+            if let Some(zid) = crate::core::animals::pens::pen_of(camp, u) {
+                if let Some(zone) = camp.zones.iter().find(|z| z.id == zid && z.kind == ZoneKind::Pasture) {
+                    return zone.contains(target);
+                }
+            }
+        }
+    }
     for camp in &state.camps {
         if let Some(zone) = camp.zones.iter().find(|z| z.kind == ZoneKind::Pasture && z.contains(animal_pos)) {
             return zone.contains(target);
@@ -448,10 +456,12 @@ fn in_allowed_bounds(state: &State, animal_pos: Pos, target: Pos) -> bool {
     true
 }
 
+#[allow(clippy::too_many_arguments)]
 fn try_eat_from_trough(
     host: &mut dyn ServerHost,
     state: &mut State,
     entity: EntityRef,
+    uuid: Option<u128>,
     pos: [f64; 3],
     block_pos: Pos,
     def: &AnimalDef,
@@ -464,7 +474,7 @@ fn try_eat_from_trough(
             if (tp[0] - block_pos[0]).abs() > SEEK_RADIUS || (tp[2] - block_pos[2]).abs() > SEEK_RADIUS {
                 continue;
             }
-            if !in_allowed_bounds(state, block_pos, tp) {
+            if !in_allowed_bounds(state, uuid, block_pos, tp) {
                 continue;
             }
             if camp.troughs.food_at(tp, |item| is_food_id(&*host, def, item)).is_none() {
@@ -505,11 +515,13 @@ fn try_eat_from_trough(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn try_eat_loose_item(
     host: &mut dyn ServerHost,
     level: LevelRef,
     state: &State,
     entity: EntityRef,
+    uuid: Option<u128>,
     pos: [f64; 3],
     block_pos: Pos,
     def: &AnimalDef,
@@ -527,7 +539,7 @@ fn try_eat_loose_item(
                 e.position(&*host),
             ) {
                 let ib = [ip[0].floor() as i32, ip[1].floor() as i32, ip[2].floor() as i32];
-                if count > 0 && is_food_id(&*host, def, &id) && in_allowed_bounds(state, block_pos, ib) {
+                if count > 0 && is_food_id(&*host, def, &id) && in_allowed_bounds(state, uuid, block_pos, ib) {
                     let d2 = (ip[0] - pos[0]).powi(2) + (ip[1] - pos[1]).powi(2) + (ip[2] - pos[2]).powi(2);
                     if best.as_ref().is_none_or(|(bd, _, _, _, _)| d2 < *bd) {
                         best = Some((d2, e, id, count, ip));
@@ -580,11 +592,13 @@ fn try_eat_loose_item(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn try_graze(
     host: &mut dyn ServerHost,
     level: LevelRef,
     state: &State,
     entity: EntityRef,
+    uuid: Option<u128>,
     pos: [f64; 3],
     block_pos: Pos,
     def: &AnimalDef,
@@ -605,7 +619,7 @@ fn try_graze(
         [block_pos[0], block_pos[1], block_pos[2] - 1],
     ];
     for p in immediate_foliage {
-        if !in_allowed_bounds(state, block_pos, p) {
+        if !in_allowed_bounds(state, uuid, block_pos, p) {
             continue;
         }
         if level.block_state(&*host, p).and_then(|s| s.block().id(&*host)).is_some_and(is_graze_foliage) {
@@ -619,7 +633,7 @@ fn try_graze(
     }
 
     let underfoot = [block_pos[0], block_pos[1] - 1, block_pos[2]];
-    if in_allowed_bounds(state, block_pos, block_pos)
+    if in_allowed_bounds(state, uuid, block_pos, block_pos)
         && level.block_state(&*host, underfoot).and_then(|s| s.block().id(&*host)).is_some_and(is_graze_ground)
     {
         if grief {
@@ -644,7 +658,7 @@ fn try_graze(
                 continue;
             }
             let cand = [block_pos[0] + dx, block_pos[1], block_pos[2] + dz];
-            if !in_allowed_bounds(state, block_pos, cand) {
+            if !in_allowed_bounds(state, uuid, block_pos, cand) {
                 continue;
             }
             let d2 = dx * dx + dz * dz;
@@ -737,17 +751,18 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State,
 
         let Some(pos) = entity.position(&*host) else { continue };
         let block_pos = entity_block_pos(&*host, entity);
+        let uuid = entity.uuid(host);
         let before = data.food;
 
-        let acted = try_eat_from_trough(host, state, entity, pos, block_pos, &def, flags.baby, &mut data)
-            || try_eat_loose_item(host, level, state, entity, pos, block_pos, &def, flags.baby, &mut data)
-            || try_graze(host, level, state, entity, pos, block_pos, &def, flags.baby, &mut data);
+        let acted = try_eat_from_trough(host, state, entity, uuid, pos, block_pos, &def, flags.baby, &mut data)
+            || try_eat_loose_item(host, level, state, entity, uuid, pos, block_pos, &def, flags.baby, &mut data)
+            || try_graze(host, level, state, entity, uuid, pos, block_pos, &def, flags.baby, &mut data);
 
         if acted && (data.food - before).abs() > 1e-6 {
             data.fed_at = now;
             let _ = super::write(host, entity, &data);
-            if let Some(uuid) = entity.uuid(host) {
-                sync_herd_data(state, uuid, &data);
+            if let Some(u) = uuid {
+                sync_herd_data(state, u, &data);
             }
         }
     }
@@ -783,6 +798,9 @@ pub fn feed(w: &mut SunriseWorld<'_, '_>, c: ColonistId, animal: EntityRef, item
     core_hunger::eat_nutrition(&mut data, &def, flags.baby, nutrition);
     data.fed_at = now;
     let _ = super::write(host, animal, &data);
+    if let Some(living) = host.living(animal) {
+        let _ = living.heal(host, core_hunger::FEED_HEAL);
+    }
     spawn_happy(host, animal);
     Ok(())
 }

@@ -3,13 +3,13 @@
 use super::super::data::AnimalDef;
 use super::super::hunger::{
     self, DAY_TICKS, DROP_FEED_COUNT, GRAZE_NUTRITION, Hunger, MALNUTRITION_DEATH, MALNUTRITION_DOWNED,
-    TROUGH_CAP, Troughs, advance, catch_up_unloaded, eat_nutrition, hunger_stage, is_starvation_dead,
+    TROUGH_CAP, Troughs, XP_FEED, advance, catch_up_unloaded, eat_nutrition, hunger_stage, is_starvation_dead,
     is_starvation_downed, malnutrition_hunger_mult, malnutrition_speed_mult, max_food, needs_food,
 };
-use super::super::{AnimalData, FEED_TROUGH, FEEDING_SPOT, Settings};
+use super::super::{AnimalData, FEED_TROUGH, FEEDING_SPOT, HerdAnimal, Owner, Settings, handle_of};
 use crate::core::camp::{Camp, Zone, ZoneKind};
 use crate::core::jobs::{Action, Detail, Job, JobKey, Stage};
-use crate::core::{BlockView, ColonistId, Counts, Creature, Face, Loose, Pos, Reason, Vec3, World};
+use crate::core::{BlockView, ColonistId, Counts, Creature, Face, Loose, Pos, Reason, Vec3, Work, World};
 use std::collections::HashMap;
 
 fn cow_def() -> AnimalDef {
@@ -360,4 +360,187 @@ fn feed_job_planning_staging_and_acting() {
     hunger::plan(&camp, &w, &mut board);
     let feed_job: Job = board.into_iter().find(|j| matches!(j.key, JobKey::FeedAnimal { target: 88 })).expect("FeedAnimal planned");
     assert!(feed_job.urgent);
+}
+
+#[test]
+fn chicken_tag_food_resolves_to_seeds_not_wheat() {
+    let mut camp = Camp::new(1, "Coop", [0, 64, 0]);
+    camp.zones.push(Zone { id: 1, kind: ZoneKind::Pasture, min: [-4, 63, -4], max: [4, 68, 4] });
+    let trough_pos = [1, 64, 1];
+    camp.rt.feed_troughs.push(trough_pos);
+    camp.rt.tamed_animals.push(Creature {
+        handle: 42,
+        kind: "minecraft:chicken".into(),
+        pos: [0.0, 64.0, 0.0],
+        tamed: true,
+        ..Default::default()
+    });
+
+    let mut w = HungerWorld::default();
+    w.defs.insert(
+        "minecraft:chicken".into(),
+        AnimalDef {
+            body_size: Some(0.3),
+            hunger: Some(0.22),
+            grazes: Some(true),
+            foods: Some(vec!["#minecraft:chicken_food".into()]),
+            ..Default::default()
+        },
+    );
+    w.blocks.insert(trough_pos, FEED_TROUGH.into());
+
+    let mut board = Vec::new();
+    hunger::plan(&camp, &w, &mut board);
+    let fill = board
+        .iter()
+        .find(|j| matches!(j.key, JobKey::FillTrough { pos } if pos == trough_pos))
+        .expect("chicken trough planned");
+    assert_eq!(fill.detail, Detail::FillTrough { item: "minecraft:wheat_seeds".into(), count: TROUGH_CAP });
+}
+
+#[test]
+fn explicit_pen_assignment_and_zero_hunger_animals() {
+    let mut camp = Camp::new(1, "Pens", [0, 64, 0]);
+    camp.zones.push(Zone { id: 1, kind: ZoneKind::Pasture, min: [-4, 63, -4], max: [4, 68, 4] });
+    let trough_pos = [0, 64, 0];
+    camp.rt.feed_troughs.push(trough_pos);
+
+    let uuid = 0x1234_5678_9abc_def0_u128;
+    let handle = handle_of(uuid);
+    camp.herd.push(HerdAnimal {
+        uuid,
+        kind: "minecraft:cow".into(),
+        pen: Some(1),
+        data: AnimalData { owner: Some(Owner::Colony(1)), ..Default::default() },
+        ..Default::default()
+    });
+    // Cow is temporarily outside pasture 1, but explicitly assigned to pen 1.
+    camp.rt.tamed_animals.push(Creature {
+        handle,
+        kind: "minecraft:cow".into(),
+        pos: [20.0, 64.0, 20.0],
+        tamed: true,
+        ..Default::default()
+    });
+
+    let mut w = HungerWorld::default();
+    w.defs.insert("minecraft:cow".into(), cow_def());
+    w.blocks.insert(trough_pos, FEED_TROUGH.into());
+
+    let mut board = Vec::new();
+    hunger::plan(&camp, &w, &mut board);
+    assert!(
+        board.iter().any(|j| matches!(j.key, JobKey::FillTrough { pos } if pos == trough_pos)),
+        "assigned pen animal should plan trough refill"
+    );
+
+    // Zero-hunger animal (e.g. jellyfish) plans no feed jobs even when starving.
+    let mut zero_camp = Camp::new(2, "Aquarium", [0, 64, 0]);
+    zero_camp.rt.feed_troughs.push(trough_pos);
+    zero_camp.rt.tamed_animals.push(Creature {
+        handle: 99,
+        kind: "jellyfish:jellyfish".into(),
+        pos: [0.0, 64.0, 0.0],
+        tamed: true,
+        ..Default::default()
+    });
+    w.defs.insert(
+        "jellyfish:jellyfish".into(),
+        AnimalDef { hunger: Some(0.0), ..Default::default() },
+    );
+    w.animal_data.insert(99, AnimalData { food: 0.0, ..Default::default() });
+    board.clear();
+    hunger::plan(&zero_camp, &w, &mut board);
+    assert!(board.is_empty(), "zero-hunger animal must plan no feed jobs: {board:?}");
+}
+
+#[test]
+fn standing_starving_animal_plans_feed_only_when_no_food_reachable() {
+    let mut camp = Camp::new(1, "Barn", [0, 64, 0]);
+    camp.zones.push(Zone { id: 1, kind: ZoneKind::Pasture, min: [-4, 63, -4], max: [4, 68, 4] });
+    let trough_pos = [2, 64, 2];
+    camp.rt.tamed_animals.push(Creature {
+        handle: 55,
+        kind: "minecraft:cow".into(),
+        pos: [0.0, 64.0, 0.0],
+        tamed: true,
+        ..Default::default()
+    });
+
+    let mut w = HungerWorld::default();
+    w.defs.insert("minecraft:cow".into(), cow_def());
+    w.animal_data.insert(55, AnimalData { food: 0.0, malnutrition: 0.2, ..Default::default() });
+
+    let mut board = Vec::new();
+    hunger::plan(&camp, &w, &mut board);
+    assert!(
+        board.iter().any(|j| matches!(j.key, JobKey::FeedAnimal { target: 55 }) && j.urgent),
+        "standing starving cow with no food in pen should plan urgent FeedAnimal"
+    );
+
+    // Once a trough inside the pen has wheat, FeedAnimal is no longer needed.
+    camp.troughs.fill(trough_pos, "minecraft:wheat", 4);
+    board.clear();
+    hunger::plan(&camp, &w, &mut board);
+    assert!(
+        !board.iter().any(|j| matches!(j.key, JobKey::FeedAnimal { target: 55 })),
+        "cow with stocked trough in pen should eat from it instead of needing hand-feed"
+    );
+}
+
+#[test]
+fn feed_and_stock_actions_award_handling_xp_and_refresh_herd() {
+    let mut camp = Camp::new(1, "XPTest", [0, 64, 0]);
+    camp.enlist(0xBB, "Sam", 0);
+    let uuid = 0x5555_u128;
+    let handle = handle_of(uuid);
+    camp.herd.push(HerdAnimal {
+        uuid,
+        kind: "minecraft:cow".into(),
+        data: AnimalData { owner: Some(Owner::Colony(1)), food: 0.0, ..Default::default() },
+        ..Default::default()
+    });
+    let trough_pos = [1, 64, 1];
+    camp.rt.feed_troughs.push(trough_pos);
+
+    let mut w = HungerWorld::default();
+    w.blocks.insert(trough_pos, FEED_TROUGH.into());
+    w.animal_data.insert(handle, AnimalData { owner: Some(Owner::Colony(1)), food: 0.25, fed_at: 200, ..Default::default() });
+
+    let xp0 = camp.colonists[0].xp.0[Work::Ranch.index()];
+    hunger::act(&mut camp, 0, &mut w, &Action::StockFeed { pos: trough_pos, item: "minecraft:wheat".into(), count: 4 }, 100)
+        .expect("stock succeeds");
+    let xp1 = camp.colonists[0].xp.0[Work::Ranch.index()];
+    assert_eq!(xp1 - xp0, XP_FEED);
+
+    hunger::act(&mut camp, 0, &mut w, &Action::FeedAnimal { target: handle, item: "minecraft:wheat".into() }, 200)
+        .expect("feed succeeds");
+    let xp2 = camp.colonists[0].xp.0[Work::Ranch.index()];
+    assert_eq!(xp2 - xp1, XP_FEED);
+    assert!((camp.herd[0].data.food - 0.25).abs() < 1e-6);
+    assert_eq!(camp.herd[0].data.fed_at, 200);
+}
+
+#[test]
+fn every_concrete_food_in_animal_json_is_in_animal_food_json() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let animal_raw = std::fs::read_to_string(root.join("data/foundry_settlements/data_maps/entity_type/animal.json")).unwrap();
+    let food_raw = std::fs::read_to_string(root.join("data/foundry_settlements/data_maps/item/animal_food.json")).unwrap();
+    let animal_json: serde_json::Value = serde_json::from_str(&animal_raw).unwrap();
+    let food_json: serde_json::Value = serde_json::from_str(&food_raw).unwrap();
+    let food_values = food_json["values"].as_object().expect("animal_food values");
+
+    for (kind, entry) in animal_json["values"].as_object().expect("animal values") {
+        let obj = entry.get("value").unwrap_or(entry);
+        let Some(foods) = obj.get("foods").and_then(|v| v.as_array()) else {
+            continue;
+        };
+        for f in foods.iter().filter_map(|v| v.as_str()) {
+            if f.starts_with('#') {
+                continue;
+            }
+            let val = food_values.get(f).and_then(|v| v.as_f64()).unwrap_or(0.0);
+            assert!(val > 0.0, "food {f} (used by {kind}) missing or non-positive in animal_food.json");
+        }
+    }
 }
