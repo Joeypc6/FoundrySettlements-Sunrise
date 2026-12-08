@@ -360,7 +360,7 @@ fn try_offer_rescue(camp: &mut Camp) {
     }
 }
 
-fn advance_rescue_quest(camp: &mut Camp, w: &mut dyn World) {
+fn advance_rescue_quest(camp: &mut Camp, w: &mut dyn World, now: u64) {
     let Some(qi) = camp.quests.iter().position(|q| q.kind == QuestKind::Rescue) else {
         return;
     };
@@ -388,7 +388,7 @@ fn advance_rescue_quest(camp: &mut Camp, w: &mut dyn World) {
         return;
     }
     if camp.quest_state.rescue_accepted {
-        let _ = prison_camp::reveal_record(camp, w, rid);
+        let _ = super::rumour::deliver(camp, w, rid, now, true);
         camp.quests.remove(qi);
         camp.quest_state.clear_rescue();
     } else {
@@ -961,7 +961,7 @@ pub fn tick(camp: &mut Camp, w: &mut dyn World, now: u64) {
 /// Runs on the 200-tick social pass (`captivity::social_pass`).
 pub fn pass(camp: &mut Camp, w: &mut dyn World, now: u64) {
     process_queue(camp, w, now);
-    advance_rescue_quest(camp, w);
+    advance_rescue_quest(camp, w, now);
     try_offer_rescue(camp);
 
     // Handle unseen-travelling stranger arrival.
