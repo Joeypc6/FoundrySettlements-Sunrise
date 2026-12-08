@@ -1,0 +1,79 @@
+{
+  "render_type": "minecraft:cutout",
+  "textures": {
+    "decal": "foundry_settlements:block/filth_blood_1",
+    "particle": "foundry_settlements:block/filth_blood_1"
+  },
+  "elements": [
+    {
+      "from": [
+        0.27,
+        0,
+        0.27
+      ],
+      "to": [
+        15.73,
+        0.14,
+        15.73
+      ],
+      "faces": {
+        "up": {
+          "texture": "#decal",
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "tintindex": 0,
+          "rotation": 180
+        },
+        "down": {
+          "texture": "#decal",
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "cullface": "down",
+          "tintindex": 0,
+          "rotation": 180
+        }
+      }
+    },
+    {
+      "from": [
+        2.59,
+        0.225,
+        1.6
+      ],
+      "to": [
+        15.06,
+        0.245,
+        14.07
+      ],
+      "faces": {
+        "up": {
+          "texture": "#decal",
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "tintindex": 0
+        }
+      },
+      "rotation": {
+        "origin": [
+          8.82,
+          0.245,
+          7.83
+        ],
+        "axis": "y",
+        "angle": -22.5
+      }
+    }
+  ]
+}

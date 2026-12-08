@@ -1323,6 +1323,7 @@ impl Camp {
             self.remove(id);
             let body = self.add_corpse(name, super::corpses::Origin::Prisoner, true, p.faction, at, now);
             self.dress_corpse(body, apparel);
+            self.defer_filth(at, super::filth::Kind::Blood, 3);
             return Some(body);
         }
         // Death takes what can come off, tainting the garments; the underwear stays on the body.
@@ -1347,6 +1348,7 @@ impl Camp {
         let body = self.add_corpse(name.clone(), super::corpses::Origin::Colonist, true, None, at, now);
         self.set_corpse_person(body, id.0);
         self.dress_corpse(body, apparel);
+        self.defer_filth(at, super::filth::Kind::Blood, 3);
         for o in self.colonists.iter_mut().filter(|o| o.id != id) {
             o.memory.record(now, EventKind::SawDeath { name: name.clone() });
             o.bonds.colonists.remove(&id.0);

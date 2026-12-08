@@ -312,6 +312,8 @@ impl Hooks for Mod {
         engine::mobs::living_damage_post(level, event);
         // BURN2: player fire/lava contact hits (queued without locking state).
         engine::burns::damage_post(event);
+        // NEW-BLOOD1: combat blood splatter hits (queued without locking state).
+        engine::filth::damage_post(event);
         if event.kind == engine::COLONIST && event.entity > 0 {
             let hit = (event.entity as u32, event.source.causing, event.source.damage_type.to_owned(), event.container.new_damage());
             engine::state::note_hurt(hit);

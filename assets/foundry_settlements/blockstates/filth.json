@@ -196,6 +196,38 @@
       {
         "model": "foundry_settlements:block/filth_blood_1",
         "y": 270
+      },
+      {
+        "model": "foundry_settlements:block/filth_blood_1_v1",
+        "y": 0
+      },
+      {
+        "model": "foundry_settlements:block/filth_blood_1_v1",
+        "y": 90
+      },
+      {
+        "model": "foundry_settlements:block/filth_blood_1_v1",
+        "y": 180
+      },
+      {
+        "model": "foundry_settlements:block/filth_blood_1_v1",
+        "y": 270
+      },
+      {
+        "model": "foundry_settlements:block/filth_blood_1_v2",
+        "y": 0
+      },
+      {
+        "model": "foundry_settlements:block/filth_blood_1_v2",
+        "y": 90
+      },
+      {
+        "model": "foundry_settlements:block/filth_blood_1_v2",
+        "y": 180
+      },
+      {
+        "model": "foundry_settlements:block/filth_blood_1_v2",
+        "y": 270
       }
     ],
     "kind=blood,level=2": [
@@ -213,6 +245,38 @@
       },
       {
         "model": "foundry_settlements:block/filth_blood_2",
+        "y": 270
+      },
+      {
+        "model": "foundry_settlements:block/filth_blood_2_v1",
+        "y": 0
+      },
+      {
+        "model": "foundry_settlements:block/filth_blood_2_v1",
+        "y": 90
+      },
+      {
+        "model": "foundry_settlements:block/filth_blood_2_v1",
+        "y": 180
+      },
+      {
+        "model": "foundry_settlements:block/filth_blood_2_v1",
+        "y": 270
+      },
+      {
+        "model": "foundry_settlements:block/filth_blood_2_v2",
+        "y": 0
+      },
+      {
+        "model": "foundry_settlements:block/filth_blood_2_v2",
+        "y": 90
+      },
+      {
+        "model": "foundry_settlements:block/filth_blood_2_v2",
+        "y": 180
+      },
+      {
+        "model": "foundry_settlements:block/filth_blood_2_v2",
         "y": 270
       }
     ],
@@ -232,6 +296,38 @@
       {
         "model": "foundry_settlements:block/filth_blood_3",
         "y": 270
+      },
+      {
+        "model": "foundry_settlements:block/filth_blood_3_v1",
+        "y": 0
+      },
+      {
+        "model": "foundry_settlements:block/filth_blood_3_v1",
+        "y": 90
+      },
+      {
+        "model": "foundry_settlements:block/filth_blood_3_v1",
+        "y": 180
+      },
+      {
+        "model": "foundry_settlements:block/filth_blood_3_v1",
+        "y": 270
+      },
+      {
+        "model": "foundry_settlements:block/filth_blood_3_v2",
+        "y": 0
+      },
+      {
+        "model": "foundry_settlements:block/filth_blood_3_v2",
+        "y": 90
+      },
+      {
+        "model": "foundry_settlements:block/filth_blood_3_v2",
+        "y": 180
+      },
+      {
+        "model": "foundry_settlements:block/filth_blood_3_v2",
+        "y": 270
       }
     ],
     "kind=blood,level=4": [
@@ -250,6 +346,38 @@
       {
         "model": "foundry_settlements:block/filth_blood_4",
         "y": 270
+      },
+      {
+        "model": "foundry_settlements:block/filth_blood_4_v1",
+        "y": 0
+      },
+      {
+        "model": "foundry_settlements:block/filth_blood_4_v1",
+        "y": 90
+      },
+      {
+        "model": "foundry_settlements:block/filth_blood_4_v1",
+        "y": 180
+      },
+      {
+        "model": "foundry_settlements:block/filth_blood_4_v1",
+        "y": 270
+      },
+      {
+        "model": "foundry_settlements:block/filth_blood_4_v2",
+        "y": 0
+      },
+      {
+        "model": "foundry_settlements:block/filth_blood_4_v2",
+        "y": 90
+      },
+      {
+        "model": "foundry_settlements:block/filth_blood_4_v2",
+        "y": 180
+      },
+      {
+        "model": "foundry_settlements:block/filth_blood_4_v2",
+        "y": 270
       }
     ],
     "kind=blood,level=5": [
@@ -267,6 +395,38 @@
       },
       {
         "model": "foundry_settlements:block/filth_blood_5",
+        "y": 270
+      },
+      {
+        "model": "foundry_settlements:block/filth_blood_5_v1",
+        "y": 0
+      },
+      {
+        "model": "foundry_settlements:block/filth_blood_5_v1",
+        "y": 90
+      },
+      {
+        "model": "foundry_settlements:block/filth_blood_5_v1",
+        "y": 180
+      },
+      {
+        "model": "foundry_settlements:block/filth_blood_5_v1",
+        "y": 270
+      },
+      {
+        "model": "foundry_settlements:block/filth_blood_5_v2",
+        "y": 0
+      },
+      {
+        "model": "foundry_settlements:block/filth_blood_5_v2",
+        "y": 90
+      },
+      {
+        "model": "foundry_settlements:block/filth_blood_5_v2",
+        "y": 180
+      },
+      {
+        "model": "foundry_settlements:block/filth_blood_5_v2",
         "y": 270
       }
     ],

@@ -351,8 +351,19 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
         // FILTH-FL1: the new-filth writes and the waiting queue are per world.
         let mut filth_queued: usize = camps.iter().map(|c| c.rt.filth.queue.len()).sum();
         let mut filth_writes = crate::core::filth::WRITES_PER_TICK;
-        // FILTH-FL2: what the death and explosion hooks queued.
+        // FILTH-FL2 / NEW-BLOOD1: what the death, explosion and combat-hit hooks queued.
         let (deaths, explosions) = (filth::take_deaths(), filth::take_explosions());
+        let combat_hits: Vec<(String, crate::core::Pos, String, f32)> = filth::take_combat_hits()
+            .into_iter()
+            .filter_map(|(eid, kind, damage_type, amount)| {
+                let entity = host.entity(eid)?;
+                if entity.level(&*host) != Some(level) {
+                    return None;
+                }
+                let at = crate::core::filth_sources::feet_cell(entity.position(&*host)?);
+                Some((kind, at, damage_type, amount))
+            })
+            .collect();
         // FIRE-F2: what the fire hooks queued, by the camp whose ground it is.
         let mut fire_asks = fire::take(&camps).into_iter();
         // RAIDS-R4B: burning raider arrow hits inside claims.
@@ -430,6 +441,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
             camp.rt.filth.others = filth_queued;
             camp.rt.filth.allowance = Some(filth_writes);
             camp.filth_events(&mut w, &deaths, &explosions);
+            camp.filth_combat_hits(&mut w, &combat_hits);
             // FIRE-F2: ignitions the hooks saw spend the tick's block writes first.
             camp.rt.blaze.spare = Some(fire_writes);
             fire::apply(&mut camp, &mut w, fire_asks.next().unwrap_or_default());

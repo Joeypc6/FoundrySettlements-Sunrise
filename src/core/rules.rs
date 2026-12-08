@@ -94,6 +94,8 @@ pub struct Rules {
     pub filth: bool,
     /// Scales tracked-in and animal filth, in percent.
     pub filth_tracking_percent: i32,
+    /// Scales blood stains and pools, in percent (0..=300; 0 suppresses new blood only).
+    pub filth_blood_percent: i32,
     /// Off: rain and time remove no filth.
     pub filth_weathering: bool,
     /// Off: rubble slows colonists only.
@@ -330,6 +332,7 @@ impl Default for Rules {
             // FILTH-FL1
             filth: true,
             filth_tracking_percent: 100,
+            filth_blood_percent: 100,
             filth_weathering: true,
             rubble_slows_players: true,
             // REPAIR-RP1
@@ -473,7 +476,7 @@ enum Kind {
     Bool,
 }
 
-const KEYS: [(&str, Kind); 179] = [
+const KEYS: [(&str, Kind); 180] = [
     ("min_colony_distance", Kind::Int(1, 200)),
     ("initial_colony_size", Kind::Int(1, 15)),
     ("max_colony_size", Kind::Int(1, 250)),
@@ -525,6 +528,7 @@ const KEYS: [(&str, Kind); 179] = [
     // FILTH-FL1
     ("filth", Kind::Bool),
     ("filth_tracking_percent", Kind::Int(0, 500)),
+    ("filth_blood_percent", Kind::Int(0, 300)),
     ("filth_weathering", Kind::Bool),
     ("rubble_slows_players", Kind::Bool),
     // REPAIR-RP1
@@ -701,6 +705,7 @@ impl Rules {
             "fire_spread_percent" => &mut self.fire_spread_percent,
             "burn_severity_percent" => &mut self.burn_severity_percent,
             "filth_tracking_percent" => &mut self.filth_tracking_percent,
+            "filth_blood_percent" => &mut self.filth_blood_percent,
             // REPAIR-RP1
             "repair_delay_seconds" => &mut self.repair_delay_seconds,
             "repair_ghost_cap" => &mut self.repair_ghost_cap,

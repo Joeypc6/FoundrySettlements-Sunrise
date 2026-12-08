@@ -24,6 +24,8 @@ pub const WITNESSED_OUTSIDER_DEATH: ThoughtDef = def("witnessed_outsider_death",
 pub const WITNESSED_FAMILY_DEATH: ThoughtDef = def("witnessed_family_death", "thought.foundry_settlements.witnessed_family_death", "Witnessed family death", -6, 6.0, 1, DEFAULT_MULT, &[Trait::Psychopath, Trait::Bloodlust]);
 pub const MY_FRIEND_DIED: ThoughtDef = def("my_friend_died", "thought.foundry_settlements.my_friend_died", "My friend died", -10, 20.0, 5, DEFAULT_MULT, &[Trait::Psychopath]);
 pub const MY_RIVAL_DIED: ThoughtDef = def("my_rival_died", "thought.foundry_settlements.my_rival_died", "My rival died", 10, 10.0, 5, DEFAULT_MULT, &[]);
+pub const MY_LOVER_DIED: ThoughtDef = def("my_lover_died", "thought.foundry_settlements.my_lover_died", "My lover died", -20, 30.0, 5, DEFAULT_MULT, &[Trait::Psychopath]);
+pub const MY_FAMILY_DIED: ThoughtDef = def("my_family_died", "thought.foundry_settlements.my_family_died", "My family member died", -14, 30.0, 5, DEFAULT_MULT, &[Trait::Psychopath]);
 /// A guest (wanderer, refugee, visitor, survivor) died in the camp's care.
 pub const TRAVELER_DIED: ThoughtDef = def("traveler_died", "thought.foundry_settlements.traveler_died", "Traveler died", -12, 10.0, 5, DEFAULT_MULT, &[Trait::Psychopath]);
 pub const COLONIST_LOST: ThoughtDef = def("colonist_lost", "thought.foundry_settlements.colonist_lost", "Colonist lost", -6, 6.0, 5, 0.75, &[Trait::Psychopath]);
@@ -41,8 +43,9 @@ pub const HELD_OFF_RAID: ThoughtDef = def("held_off_raid", "thought.foundry_sett
 pub const RAIDERS_BROKE_US: ThoughtDef = def("raiders_broke_us", "thought.foundry_settlements.raiders_broke_us", "Raiders broke us", -4, 3.0, 1, DEFAULT_MULT, &[]);
 
 /// Every def of this lane, for `thoughts::KNOWN`.
-pub const DEFS: [&ThoughtDef; 17] = [
+pub const DEFS: [&ThoughtDef; 19] = [
     &COLONIST_DIED, &WITNESSED_ALLY_DEATH, &WITNESSED_OUTSIDER_DEATH, &WITNESSED_FAMILY_DEATH, &MY_FRIEND_DIED, &MY_RIVAL_DIED,
+    &MY_LOVER_DIED, &MY_FAMILY_DIED,
     &TRAVELER_DIED, &COLONIST_LOST, &RESCUED, &MY_FRIEND_LOST, &MY_RIVAL_LOST, &COLONIST_BANISHED,
     &ORGAN_HARVESTED_COLONY, &ORGAN_HARVESTED_MINE, &ENJOYED_OPERATION, &HELD_OFF_RAID, &RAIDERS_BROKE_US,
 ];
@@ -60,9 +63,13 @@ fn near(a: Pos, b: Pos) -> bool {
 impl Camp {
     /// Colonist `i`'s thought `def` (a trait may nullify it).
     fn give(&mut self, id: ColonistId, def: &ThoughtDef, now: u64) {
+        self.give_raw(id, def, def.raw, None, now);
+    }
+
+    fn give_raw(&mut self, id: ColonistId, def: &ThoughtDef, raw: i32, source: Option<u32>, now: u64) {
         if let Some(i) = self.index(id) {
             let traits = self.colonists[i].traits.clone();
-            self.colonists[i].thoughts.add_def(def, def.raw, now, &traits, None);
+            self.colonists[i].thoughts.add_def(def, raw, now, &traits, source);
         }
     }
 
@@ -93,26 +100,58 @@ impl Camp {
         }
     }
 
-    /// The colonist `dead` died at `at`: the camp mourns, those near witness, friends grieve and
-    /// rivals rejoice. Call it before the colonist leaves the roster; prisoners mourn nobody.
+    /// The colonist `dead` died at `at`: the camp mourns, those near witness, lovers/family/friends
+    /// grieve and rivals rejoice. Call it before the colonist leaves the roster; prisoners mourn nobody.
     pub fn on_colonist_died(&mut self, dead: ColonistId, at: Pos, now: u64) {
         if self.index(dead).is_some_and(|i| self.colonists[i].prisoner.is_some()) {
             return;
         }
-        let bonds: Vec<(ColonistId, i32, Option<Pos>)> =
-            self.colonists.iter().filter(|c| c.id != dead && c.prisoner.is_none()).map(|c| (c.id, c.bonds.colonists.get(&dead.0).copied().unwrap_or(0), self.rt.last_pos.get(&c.id).copied())).collect();
-        for (id, score, pos) in bonds {
+        self.apply_death_mourning(dead, Some(at), now);
+        self.rt.last_pos.remove(&dead);
+    }
+
+    /// Mourning for a colonist's death (`witness_at` is `None` for confirmed captivity deaths).
+    /// Lover and family ties replace friend/rival thoughts; a nearby relative witnesses a family
+    /// death instead of an ally death (`KIDNAP.md` 4.3).
+    pub(crate) fn apply_death_mourning(&mut self, dead: ColonistId, witness_at: Option<Pos>, now: u64) {
+        let mood_lover = self.rt.rules.mood_my_lover_died;
+        let mood_family = self.rt.rules.mood_my_family_died;
+        let observers: Vec<(ColonistId, i32, Option<super::kinship::Relation>, Option<Pos>)> = self
+            .colonists
+            .iter()
+            .filter(|c| c.id != dead && c.prisoner.is_none())
+            .map(|c| {
+                (
+                    c.id,
+                    c.bonds.colonists.get(&dead.0).copied().unwrap_or(0),
+                    super::kinship::relation(&self.kin, c.id, dead),
+                    self.rt.last_pos.get(&c.id).copied(),
+                )
+            })
+            .collect();
+        for (id, score, rel, pos) in observers {
             self.give(id, &COLONIST_DIED, now);
-            if pos.is_some_and(|p| near(p, at)) {
-                self.give(id, &WITNESSED_ALLY_DEATH, now);
+            if let (Some(at), Some(p)) = (witness_at, pos) {
+                if near(p, at) {
+                    if matches!(rel, Some(super::kinship::Relation::Parent | super::kinship::Relation::Child | super::kinship::Relation::Sibling)) {
+                        self.give(id, &WITNESSED_FAMILY_DEATH, now);
+                    } else {
+                        self.give(id, &WITNESSED_ALLY_DEATH, now);
+                    }
+                }
             }
-            match people::standing(score) {
-                people::Standing::Friend | people::Standing::Friendly => self.give(id, &MY_FRIEND_DIED, now),
-                people::Standing::Rival => self.give(id, &MY_RIVAL_DIED, now),
-                _ => {}
+            match rel {
+                Some(super::kinship::Relation::Lover) => self.give_raw(id, &MY_LOVER_DIED, mood_lover, Some(dead.0), now),
+                Some(super::kinship::Relation::Parent | super::kinship::Relation::Child | super::kinship::Relation::Sibling) => {
+                    self.give_raw(id, &MY_FAMILY_DIED, mood_family, Some(dead.0), now);
+                }
+                None => match people::standing(score) {
+                    people::Standing::Friend | people::Standing::Friendly => self.give(id, &MY_FRIEND_DIED, now),
+                    people::Standing::Rival => self.give(id, &MY_RIVAL_DIED, now),
+                    _ => {}
+                },
             }
         }
-        self.rt.last_pos.remove(&dead);
     }
 
     /// A guest died in the camp's care (`at` where, when known): "Traveler died" for everyone,
