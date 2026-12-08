@@ -131,6 +131,9 @@ pub enum Click {
     PayRansom { record: u32 },
     ReadLetter { record: u32 },
     // KIDNAP K5 (end)
+    // KIDNAP K9 (begin)
+    AcceptRescueQuest { record: u32 },
+    // KIDNAP K9 (end)
     Infest(super::infest::InfestClick),
     // KIDNAP K7b (begin): spy offer on the rumour letter (`ManageHuts`).
     Spy { record: u32, use_goodwill: bool },
@@ -375,6 +378,12 @@ fn apply_click(camp: &mut Camp, player: u128, screen: Screen, click: &Click, rig
             }
         }
         // KIDNAP K5 (end)
+        // KIDNAP K9 (begin)
+        Click::AcceptRescueQuest { record } => {
+            let _ = super::captive_quests::queue_accept_record(camp, *record, player);
+            Some(screen)
+        }
+        // KIDNAP K9 (end)
         Click::Order { id, order } => {
             camp.set_prisoner_order(*id, *order);
             Some(screen)

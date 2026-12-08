@@ -251,6 +251,80 @@ pub fn queue_accept(camp: &mut Camp, name: &str, player: u128) -> Result<Line, L
     ))
 }
 
+pub fn queue_accept_record(camp: &mut Camp, record: u32, player: u128) -> Result<Line, Line> {
+    if !camp.can(player, Action::ManageHuts) {
+        return Err(line!(
+            "message.foundry_settlements.no_manage_huts",
+            "Your rank may not manage huts."
+        ));
+    }
+    let Some(qi) = camp.quests.iter().position(|q| q.kind == QuestKind::Rescue && q.record == Some(record)) else {
+        return Err(line!(
+            "error.foundry_settlements.quest_not_found",
+            "No rescue quest is open for %s.",
+            record
+        ));
+    };
+    let Some(rec_name) = camp.kidnapped.iter().find(|r| r.info.record_id == record).map(|r| r.info.name.clone()) else {
+        return Err(line!(
+            "error.foundry_settlements.quest_not_found",
+            "No rescue quest is open for %s.",
+            record
+        ));
+    };
+    if camp.quest_state.rescue_accepted {
+        return Err(line!(
+            "error.foundry_settlements.quest_already_accepted",
+            "Scouts are already searching for %s.",
+            rec_name
+        ));
+    }
+    if camp.captive_clock >= camp.quests[qi].until {
+        return Err(line!(
+            "error.foundry_settlements.quest_expired",
+            "The rescue quest for %s has lapsed.",
+            rec_name
+        ));
+    }
+    camp.rt.captivity.quest_queue.push((rec_name.clone(), player));
+    Ok(line!(
+        "message.foundry_settlements.quest_accept_queued",
+        "Rescue scouts for %s queued.",
+        rec_name
+    ))
+}
+
+pub fn rescue_quest_hours(camp: &Camp, record: u32) -> Option<(u32, bool)> {
+    let q = camp.quests.iter().find(|q| q.kind == QuestKind::Rescue && q.record == Some(record))?;
+    if camp.captive_clock >= q.until {
+        return None;
+    }
+    let rec = camp.kidnapped.iter().find(|r| r.info.record_id == record)?;
+    if rec.reveal.is_some() {
+        return None;
+    }
+    let hours_left = (q.until.saturating_sub(camp.captive_clock) / HOUR_TICKS) as u32;
+    Some((hours_left, camp.quest_state.rescue_accepted))
+}
+
+pub fn stranger_quest_display(camp: &Camp) -> Option<(Option<String>, Pos, u32)> {
+    let q = camp.quests.iter().find(|q| q.kind == QuestKind::Stranger)?;
+    let rev = q.reveal.as_ref()?;
+    if camp.captive_clock >= q.until && !rev.built {
+        return None;
+    }
+    let hours_left = (q.until.saturating_sub(camp.captive_clock) / HOUR_TICKS) as u32;
+    let name = if rev.named {
+        q.record
+            .and_then(|rid| camp.kidnapped.iter().find(|r| r.info.record_id == rid))
+            .map(|r| r.info.name.clone())
+            .or_else(|| q.stranger.as_ref().map(|s| stranger_name(camp, s)))
+    } else {
+        None
+    };
+    Some((name, rev.pos, hours_left))
+}
+
 fn process_one_accept(camp: &mut Camp, w: &mut dyn World, name: &str, player: u128) {
     if !camp.can(player, Action::ManageHuts) {
         return;
