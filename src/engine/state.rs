@@ -311,6 +311,7 @@ pub fn take_deferred_hurts() -> Vec<ColonistHurt> {
 pub fn reset() {
     super::part_block::reset();
     super::part_player::reset();
+    super::pathing::reset();
     super::evolution::reset();
     *STATE.lock().unwrap_or_else(|e| e.into_inner()) = None;
     *STEER.lock().unwrap_or_else(|e| e.into_inner()) = None;

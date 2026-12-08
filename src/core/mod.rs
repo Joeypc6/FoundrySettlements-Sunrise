@@ -101,6 +101,7 @@ pub mod modules;
 pub mod operations;
 pub mod part_items;
 pub mod part_spoil;
+pub mod pathing;
 pub mod people;
 pub mod perish;
 pub mod permissions;
@@ -837,6 +838,16 @@ pub trait World {
     fn walk_to(&mut self, c: ColonistId, target: Pos, speed: f64);
     /// Release the colonist's steering.
     fn stop(&mut self, c: ColonistId);
+    /// When the colonist last gained new ground along its own path; `None` while it has none.
+    fn walk_progress(&self, _c: ColonistId) -> Option<u64> {
+        None
+    }
+    /// Searches the colonist's path again.
+    fn repath(&mut self, _c: ColonistId) {}
+    /// The last cell of the colonist's own path, when that path reaches its goal.
+    fn path_end(&self, _c: ColonistId) -> Option<Vec3> {
+        None
+    }
     fn block(&self, p: Pos) -> BlockView;
     /// Sets the corpse marker [`corpses::BLOCK`] on a free floor cell at or next to `pos`
     /// ([`spill_cell`]: air above a block, never over another block, so nothing is overwritten).

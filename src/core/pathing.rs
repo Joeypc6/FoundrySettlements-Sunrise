@@ -1,0 +1,466 @@
+//! Colonist path search over block collision shapes, and the follower that feeds the game's navigation.
+
+use std::cmp::Reverse;
+use std::collections::{BinaryHeap, HashMap};
+
+use super::{Pos, Vec3};
+
+/// A colonist's body: a column this far into the cell from each side, this tall.
+const BODY: [f64; 2] = [0.2, 0.8];
+const HEIGHT: f64 = 1.95;
+/// The highest rise walked without a jump, the highest jumped, and the longest drop taken.
+const STEP: f64 = 0.6;
+const JUMP: f64 = 1.125;
+const FALL: f64 = 3.0;
+const EPS: f64 = 1e-4;
+/// Cells expanded before a search settles for the closest node it saw.
+const MAX_VISITED: usize = 2000;
+/// Ticks between two searches for the same goal, and after one that found nothing.
+const REPLAN_TICKS: u64 = 20;
+const RETRY_TICKS: u64 = 40;
+/// Ticks before a path the navigation dropped is handed over again.
+const RESUPPLY_TICKS: u64 = 5;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Kind {
+    Plain,
+    /// A door or fence gate a colonist opens by hand.
+    Door,
+    /// A trapdoor it opens when it caps a ladder.
+    Hatch,
+    Climb,
+    Water,
+    Danger,
+}
+
+/// One block as a walker meets it.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Cell {
+    pub kind: Kind,
+    /// Lowest and highest collision over the cell's middle, block-local (a fence reaches 1.5).
+    pub solid: Option<(f64, f64)>,
+    /// A door, gate or hatch that is shut now.
+    pub shut: bool,
+}
+
+impl Cell {
+    pub const AIR: Cell = Cell { kind: Kind::Plain, solid: None, shut: false };
+    pub const UNKNOWN: Cell = Cell { kind: Kind::Danger, solid: None, shut: false };
+
+    /// The cell of block `id` with collision `boxes` (`[min x, y, z, max x, y, z]`).
+    pub fn of(id: &str, open: bool, boxes: &[[f64; 6]]) -> Cell {
+        let name = id.split_once(':').map_or(id, |(_, n)| n);
+        let solid = boxes
+            .iter()
+            .filter(|b| b[0] < BODY[1] && b[3] > BODY[0] && b[2] < BODY[1] && b[5] > BODY[0])
+            .map(|b| (b[1], b[4]))
+            .reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)));
+        let cell = |kind, solid, shut| Cell { kind, solid, shut };
+        match name {
+            "lava" | "fire" | "soul_fire" | "cactus" | "magma_block" | "sweet_berry_bush" | "campfire" | "soul_campfire" | "wither_rose" | "powder_snow" => cell(Kind::Danger, solid, false),
+            "water" | "bubble_column" => cell(Kind::Water, None, false),
+            "ladder" | "vine" | "scaffolding" | "weeping_vines" | "weeping_vines_plant" | "twisting_vines" | "twisting_vines_plant" | "cave_vines" | "cave_vines_plant" => cell(Kind::Climb, None, false),
+            // Iron answers to redstone only: shut, it is a wall.
+            "iron_door" if !open => cell(Kind::Plain, Some((0.0, 1.0)), false),
+            "iron_door" | "iron_trapdoor" => cell(Kind::Plain, solid, false),
+            n if n.ends_with("_trapdoor") => cell(Kind::Hatch, solid, !open),
+            n if n.ends_with("_door") || n.ends_with("_fence_gate") => cell(Kind::Door, None, !open),
+            _ => cell(Kind::Plain, solid, false),
+        }
+    }
+}
+
+/// A found path: the cells to walk, start first; `complete` when it ends at the goal.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Path {
+    pub nodes: Vec<Pos>,
+    pub complete: bool,
+}
+
+struct Grid<'a> {
+    read: &'a dyn Fn(Pos) -> Cell,
+    cells: HashMap<Pos, Cell>,
+}
+
+fn up([x, y, z]: Pos, by: i32) -> Pos {
+    [x, y + by, z]
+}
+
+impl<'a> Grid<'a> {
+    fn new(read: &'a dyn Fn(Pos) -> Cell) -> Self {
+        Grid { read, cells: HashMap::new() }
+    }
+
+    fn cell(&mut self, p: Pos) -> Cell {
+        let read = self.read;
+        *self.cells.entry(p).or_insert_with(|| read(p))
+    }
+
+    /// A ladder cell, or the trapdoor that caps one.
+    fn climbable(&mut self, p: Pos) -> bool {
+        match self.cell(p).kind {
+            Kind::Climb => true,
+            Kind::Hatch => self.cell(up(p, -1)).kind == Kind::Climb,
+            _ => false,
+        }
+    }
+
+    fn solid(&mut self, p: Pos) -> Option<(f64, f64)> {
+        if self.climbable(p) { None } else { self.cell(p).solid }
+    }
+
+    /// Whether the body's column at `x`, `z` is free between the heights `from` and `to`.
+    fn clear(&mut self, x: i32, z: i32, from: f64, to: f64) -> bool {
+        (from.floor() as i32 - 1..=(to - EPS).floor() as i32).all(|y| {
+            self.solid([x, y, z]).is_none_or(|(lo, hi)| f64::from(y) + hi <= from + EPS || f64::from(y) + lo >= to - EPS)
+        })
+    }
+
+    /// The floor under a colonist whose cell is `p` (the cell is `floor(feet + 0.5)`), if any.
+    fn floor(&mut self, p: Pos) -> Option<f64> {
+        let y = f64::from(p[1]);
+        match self.solid(p) {
+            Some((_, hi)) if hi >= 0.5 => None,
+            Some((_, hi)) => Some(y + hi),
+            None => match self.solid(up(p, -1)) {
+                Some((_, hi)) if (0.5..1.5).contains(&hi) => Some(y - 1.0 + hi),
+                _ => None,
+            },
+        }
+    }
+
+    /// Feet height of a colonist standing, climbing or wading in `p`; `None` where it cannot be.
+    fn feet(&mut self, p: Pos) -> Option<f64> {
+        let (own, below) = (self.cell(p), self.cell(up(p, -1)));
+        if own.kind == Kind::Danger || below.kind == Kind::Danger {
+            return None;
+        }
+        if self.solid(p).is_some_and(|(_, hi)| hi >= 0.5) {
+            return None;
+        }
+        let feet = self.floor(p).or_else(|| {
+            let hold = self.climbable(p) || self.climbable(up(p, -1)) || own.kind == Kind::Water && self.cell(up(p, 1)).kind != Kind::Water;
+            hold.then_some(f64::from(p[1]))
+        })?;
+        self.clear(p[0], p[2], feet, feet + HEIGHT).then_some(feet)
+    }
+
+    /// Where one step toward `x`, `z` from a node with feet `from` lands.
+    fn step(&mut self, a: Pos, from: f64, x: i32, z: i32) -> Option<(Pos, f64)> {
+        for y in (a[1] - 3..=a[1] + 1).rev() {
+            let p = [x, y, z];
+            let Some(to) = self.feet(p) else { continue };
+            let rise = to - from;
+            if rise > JUMP + EPS {
+                continue;
+            }
+            if rise < -FALL - EPS {
+                return None;
+            }
+            if rise > STEP && !self.clear(a[0], a[2], from, to + HEIGHT) {
+                continue;
+            }
+            if rise < -EPS && !self.clear(x, z, to, from + HEIGHT) {
+                continue;
+            }
+            return Some((p, to));
+        }
+        None
+    }
+
+    fn neighbours(&mut self, a: Pos, out: &mut Vec<(Pos, f32)>) {
+        out.clear();
+        let Some(from) = self.feet(a) else { return };
+        let mut flat = [false; 4];
+        const DIRS: [[i32; 2]; 4] = [[0, -1], [1, 0], [0, 1], [-1, 0]];
+        for (i, d) in DIRS.iter().enumerate() {
+            let Some((p, to)) = self.step(a, from, a[0] + d[0], a[2] + d[1]) else { continue };
+            let cell = self.cell(p);
+            flat[i] = (to - from).abs() < EPS && cell.kind == Kind::Plain;
+            let rise = (to - from) as f32;
+            let mut cost = 1.0 + 0.5 * rise.abs();
+            if rise < -1.0 {
+                cost += 2.0;
+            }
+            cost += match cell.kind {
+                Kind::Water => 8.0,
+                Kind::Door => 1.0,
+                _ => 0.0,
+            };
+            out.push((p, cost));
+        }
+        // Diagonals on level ground only, with both sides open so no corner is clipped.
+        for i in 0..4 {
+            let j = (i + 1) % 4;
+            if flat[i] && flat[j] {
+                let p = [a[0] + DIRS[i][0] + DIRS[j][0], a[1], a[2] + DIRS[i][1] + DIRS[j][1]];
+                if self.cell(p).kind == Kind::Plain && self.feet(p).is_some_and(|to| (to - from).abs() < EPS) {
+                    out.push((p, std::f32::consts::SQRT_2));
+                }
+            }
+        }
+        if self.climbable(a) {
+            let p = up(a, 1);
+            if self.feet(p).is_some() && self.clear(a[0], a[2], from, from + 1.0 + HEIGHT) {
+                out.push((p, 1.2));
+            }
+        }
+        if self.climbable(up(a, -1)) && self.feet(up(a, -1)).is_some() {
+            out.push((up(a, -1), 1.2));
+        }
+    }
+
+    /// The cell a colonist at `at` starts from, looking under the edges of its box too.
+    fn start(&mut self, at: Vec3) -> Option<Pos> {
+        let y = (at[1] + 0.5).floor() as i32;
+        let mut columns = vec![[at[0].floor() as i32, at[2].floor() as i32]];
+        for (dx, dz) in [(-0.3, -0.3), (-0.3, 0.3), (0.3, -0.3), (0.3, 0.3)] {
+            columns.push([(at[0] + dx).floor() as i32, (at[2] + dz).floor() as i32]);
+        }
+        [0, -1, 1].iter().flat_map(|dy| columns.iter().map(move |c| [c[0], y + dy, c[1]])).find(|p| self.feet(*p).is_some())
+    }
+}
+
+fn estimate(a: Pos, b: Pos) -> f32 {
+    let (dx, dz) = ((a[0] - b[0]).abs() as f32, (a[2] - b[2]).abs() as f32);
+    dx.max(dz) + (std::f32::consts::SQRT_2 - 1.0) * dx.min(dz) + 0.5 * (a[1] - b[1]).abs() as f32
+}
+
+/// Beside, on or just over the goal.
+fn near(p: Pos, goal: Pos) -> bool {
+    (p[0] - goal[0]).abs() + (p[2] - goal[2]).abs() <= 1 && (p[1] - goal[1]).abs() <= 1
+}
+
+/// A* from the colonist at `at` to `goal`; `None` when no way leads there.
+pub fn find(read: &dyn Fn(Pos) -> Cell, at: Vec3, goal: Pos) -> Option<Path> {
+    let mut grid = Grid::new(read);
+    let start = grid.start(at)?;
+    let exact = grid.feet(goal).is_some();
+    let key = |f: f32| (f * 1000.0) as i64;
+    let mut best: HashMap<Pos, (f32, Pos)> = HashMap::from([(start, (0.0, start))]);
+    let mut open = BinaryHeap::from([Reverse((key(estimate(start, goal)), 0i64, start))]);
+    let (mut beside, mut closest) = (None, start);
+    let mut next = Vec::new();
+    let mut visited = 0;
+    let mut found = None;
+    while let Some(Reverse((_, pushed, p))) = open.pop() {
+        let g = best[&p].0;
+        if key(g) < -pushed {
+            continue;
+        }
+        if p == goal || !exact && near(p, goal) {
+            found = Some(p);
+            break;
+        }
+        if beside.is_none() && near(p, goal) {
+            beside = Some(p);
+        }
+        if estimate(p, goal) < estimate(closest, goal) {
+            closest = p;
+        }
+        visited += 1;
+        if visited >= MAX_VISITED {
+            break;
+        }
+        grid.neighbours(p, &mut next);
+        for &(q, c) in &next {
+            let g = g + c;
+            if best.get(&q).is_none_or(|(old, _)| g < *old) {
+                best.insert(q, (g, p));
+                open.push(Reverse((key(g + estimate(q, goal)), -key(g), q)));
+            }
+        }
+    }
+    let (end, complete) = match found.or(beside) {
+        Some(p) => (p, true),
+        // A goal too far for one search: walk the best part of the way and search again.
+        None if visited >= MAX_VISITED && closest != start => (closest, false),
+        None => return None,
+    };
+    let mut nodes = vec![end];
+    let mut p = end;
+    while p != start {
+        p = best[&p].1;
+        nodes.push(p);
+    }
+    nodes.reverse();
+    Some(Path { nodes, complete })
+}
+
+/// What the game should do with the colonist this tick.
+#[derive(Clone, PartialEq, Debug)]
+pub enum Order {
+    /// Hand these cells to the navigation.
+    Follow(Vec<Pos>),
+    /// The navigation has the path already.
+    Keep,
+    /// Move by this velocity (ladders, which the navigation cannot climb).
+    Climb(Vec3),
+    /// No path of its own: leave it to the game's walking.
+    Vanilla,
+}
+
+/// One colonist's walk toward one goal.
+#[derive(Clone, Debug, Default)]
+pub struct Walker {
+    goal: Option<Pos>,
+    nodes: Vec<Pos>,
+    /// Feet height at each node.
+    feet: Vec<f64>,
+    /// Whether each node is held by hand (a ladder, or the air over one) rather than a floor.
+    hung: Vec<bool>,
+    complete: bool,
+    next: usize,
+    best_left: usize,
+    progressed: u64,
+    planned: Option<u64>,
+    supplied: Option<u64>,
+    opened: Vec<Pos>,
+}
+
+impl Walker {
+    /// When the colonist last got further along its path than ever before for this goal.
+    pub fn progressed(&self) -> Option<u64> {
+        (!self.nodes.is_empty()).then_some(self.progressed)
+    }
+
+    /// Where the path ends, when it reaches the goal.
+    pub fn end(&self) -> Option<Vec3> {
+        let (p, y) = (self.nodes.last()?, *self.feet.last()?);
+        self.complete.then(|| [f64::from(p[0]) + 0.5, y, f64::from(p[2]) + 0.5])
+    }
+
+    /// Search again on the next tick.
+    pub fn repath(&mut self) {
+        self.planned = None;
+    }
+
+    /// Stops following; answers the doors it held open and the colonist at `at` is not standing in.
+    pub fn release(&mut self, at: Vec3) -> Vec<Pos> {
+        self.supplied = None;
+        let inside = |p: &Pos| p[0] == at[0].floor() as i32 && p[2] == at[2].floor() as i32;
+        std::mem::take(&mut self.opened).into_iter().filter(|p| !inside(p)).collect()
+    }
+
+    fn plan(&mut self, read: &dyn Fn(Pos) -> Cell, at: Vec3, now: u64) {
+        self.planned = Some(now);
+        self.supplied = None;
+        self.nodes.clear();
+        self.feet.clear();
+        self.hung.clear();
+        let Some(path) = self.goal.and_then(|goal| find(read, at, goal)) else { return };
+        let mut grid = Grid::new(read);
+        for &p in &path.nodes {
+            let floor = grid.floor(p);
+            self.feet.push(grid.feet(p).unwrap_or(f64::from(p[1])));
+            self.hung.push(floor.is_none() && grid.cell(p).kind != Kind::Water);
+        }
+        self.complete = path.complete;
+        self.next = 1.min(path.nodes.len() - 1);
+        self.nodes = path.nodes;
+    }
+
+    fn reached(&self, i: usize, at: Vec3) -> bool {
+        let p = self.nodes[i];
+        let (dx, dz) = (at[0] - f64::from(p[0]) - 0.5, at[2] - f64::from(p[2]) - 0.5);
+        let dy = at[1] - self.feet[i];
+        let tall = if self.hung[i] { 0.25 } else { 0.7 };
+        dx.abs() < 0.45 && dz.abs() < 0.45 && dy.abs() < tall
+    }
+
+    /// One tick toward `goal`; `idle` when the navigation follows no path.
+    pub fn drive(&mut self, read: &dyn Fn(Pos) -> Cell, at: Vec3, goal: Pos, now: u64, idle: bool) -> (Order, Vec<(Pos, bool)>) {
+        let moved = self.goal.map(|old| (0..3).map(|i| (goal[i] - old[i]).abs()).sum::<i32>());
+        let since = self.planned.map(|t| now.saturating_sub(t));
+        if moved.is_none_or(|m| m > 2) {
+            (self.goal, self.best_left, self.progressed) = (Some(goal), usize::MAX, now);
+            self.plan(read, at, now);
+        } else if since.is_none() {
+            self.goal = Some(goal);
+            self.plan(read, at, now);
+        } else if self.nodes.is_empty() {
+            if since.is_some_and(|s| s >= RETRY_TICKS) {
+                self.goal = Some(goal);
+                self.plan(read, at, now);
+            }
+        } else {
+            let (p, y) = (self.nodes[self.next], self.feet[self.next]);
+            let spent = !self.complete && self.next + 1 >= self.nodes.len() && self.reached(self.next, at);
+            let off = (at[0] - f64::from(p[0]) - 0.5).abs() + (at[2] - f64::from(p[2]) - 0.5).abs() > 4.0 || (at[1] - y).abs() > 4.0;
+            if (spent || off || moved != Some(0)) && since.is_some_and(|s| s >= REPLAN_TICKS) {
+                // The next stretch of a long way counts its own ground.
+                if spent {
+                    self.best_left = usize::MAX;
+                }
+                self.goal = Some(goal);
+                self.plan(read, at, now);
+            }
+        }
+        if self.nodes.is_empty() {
+            return (Order::Vanilla, Vec::new());
+        }
+        // The furthest of the next few nodes it stands on is behind it.
+        let last = self.nodes.len() - 1;
+        let from = self.next;
+        if let Some(i) = (from..=last.min(from + 3)).rev().find(|&i| self.reached(i, at)) {
+            self.next = (i + 1).min(last);
+            let left = last - i;
+            if left < self.best_left {
+                self.best_left = left;
+                self.progressed = now;
+            }
+        }
+        let doors = self.doors(read, at);
+        let i = self.next;
+        let before = i.saturating_sub(1);
+        let climbing = self.hung[i] || self.hung[before];
+        if climbing && !self.reached(i, at) {
+            self.supplied = None;
+            let p = self.nodes[i];
+            let toward = |want: f64, have: f64| (want - have).clamp(-0.15, 0.15);
+            let dy = self.feet[i] - at[1];
+            let vy = if dy > 0.1 { 0.2 } else if dy < -0.1 { -0.15 } else { dy };
+            return (Order::Climb([toward(f64::from(p[0]) + 0.5, at[0]), vy, toward(f64::from(p[2]) + 0.5, at[2])]), doors);
+        }
+        if self.supplied.is_none_or(|t| idle && now.saturating_sub(t) >= RESUPPLY_TICKS) {
+            self.supplied = Some(now);
+            // The stretch up to the next ladder.
+            let end = (i..=last).take_while(|&k| k == i || !self.hung[k]).last().unwrap_or(i);
+            return (Order::Follow(self.nodes[i..=end].to_vec()), doors);
+        }
+        (Order::Keep, doors)
+    }
+
+    /// Opens the shut doors just ahead and shuts the ones left behind.
+    fn doors(&mut self, read: &dyn Fn(Pos) -> Cell, at: Vec3) -> Vec<(Pos, bool)> {
+        let ahead: Vec<Pos> = self.nodes.iter().skip(self.next.saturating_sub(1)).take(3).copied().collect();
+        let mut out = Vec::new();
+        for p in &ahead {
+            let cell = read(*p);
+            let wanted = match cell.kind {
+                Kind::Door => true,
+                Kind::Hatch => read(up(*p, -1)).kind == Kind::Climb,
+                _ => false,
+            };
+            if wanted && cell.shut {
+                out.push((*p, true));
+                if !self.opened.contains(p) {
+                    self.opened.push(*p);
+                }
+            }
+        }
+        self.opened.retain(|p| {
+            let (dx, dz) = (at[0] - f64::from(p[0]) - 0.5, at[2] - f64::from(p[2]) - 0.5);
+            let behind = !ahead.contains(p) && dx * dx + dz * dz + (at[1] - f64::from(p[1])).powi(2) > 2.25;
+            if behind {
+                out.push((*p, false));
+            }
+            !behind
+        });
+        out
+    }
+}
+
+#[cfg(test)]
+#[path = "pathing_tests.rs"]
+mod tests;
