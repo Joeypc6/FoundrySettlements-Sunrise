@@ -3,6 +3,8 @@ name: Issue Claim Bot
 on:
   issue_comment:
     types: [created]
+  issues:
+    types: [closed]
   schedule:
     - cron: '37 5 * * *'
   workflow_dispatch:
@@ -106,3 +108,26 @@ jobs:
           else
             python3 tools/claim.py release
           fi
+
+  closed:
+    if: >-
+      github.repository == 'Joeypc6/FoundrySettlements-Sunrise' &&
+      github.event_name == 'issues' &&
+      contains(github.event.issue.labels.*.name, 'active')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch || 'main' }}
+          sparse-checkout: |
+            tools/claim.py
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+        run: python3 tools/claim.py closed

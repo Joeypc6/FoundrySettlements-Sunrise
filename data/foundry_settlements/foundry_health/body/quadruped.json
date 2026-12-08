@@ -1,0 +1,31 @@
+{
+  "bleeds": true,
+  "parts": [
+    {"name": "torso", "hp": 40, "coverage": 1.0, "vital": "torso"},
+    {"name": "spine", "hp": 25, "coverage": 0.03, "parent": "torso", "inside": true},
+    {"name": "stomach", "hp": 20, "coverage": 0.03, "parent": "torso", "inside": true},
+    {"name": "heart", "hp": 15, "coverage": 0.03, "parent": "torso", "inside": true, "vital": "heart"},
+    {"name": "left_lung", "hp": 15, "coverage": 0.03, "parent": "torso", "inside": true, "vital": "lung"},
+    {"name": "right_lung", "hp": 15, "coverage": 0.03, "parent": "torso", "inside": true, "vital": "lung"},
+    {"name": "left_kidney", "hp": 15, "coverage": 0.03, "parent": "torso", "inside": true, "vital": "kidney"},
+    {"name": "right_kidney", "hp": 15, "coverage": 0.03, "parent": "torso", "inside": true, "vital": "kidney"},
+    {"name": "liver", "hp": 20, "coverage": 0.03, "parent": "torso", "inside": true, "vital": "liver"},
+    {"name": "neck", "hp": 25, "coverage": 0.22, "parent": "torso", "vital": "neck"},
+    {"name": "head", "hp": 25, "coverage": 0.75, "parent": "neck", "vital": "head"},
+    {"name": "brain", "hp": 10, "coverage": 0.18, "parent": "head", "inside": true, "vital": "brain"},
+    {"name": "left_eye", "hp": 10, "coverage": 0.12, "parent": "head"},
+    {"name": "right_eye", "hp": 10, "coverage": 0.12, "parent": "head"},
+    {"name": "left_ear", "hp": 12, "coverage": 0.08, "parent": "head"},
+    {"name": "right_ear", "hp": 12, "coverage": 0.08, "parent": "head"},
+    {"name": "nose", "hp": 10, "coverage": 0.1, "parent": "head"},
+    {"name": "jaw", "hp": 10, "coverage": 0.1, "parent": "head"},
+    {"name": "front_left_leg", "hp": 30, "coverage": 0.07, "parent": "torso"},
+    {"name": "front_left_foot", "hp": 10, "coverage": 0.15, "parent": "front_left_leg"},
+    {"name": "front_right_leg", "hp": 30, "coverage": 0.07, "parent": "torso"},
+    {"name": "front_right_foot", "hp": 10, "coverage": 0.15, "parent": "front_right_leg"},
+    {"name": "rear_left_leg", "hp": 30, "coverage": 0.07, "parent": "torso"},
+    {"name": "rear_left_foot", "hp": 10, "coverage": 0.15, "parent": "rear_left_leg"},
+    {"name": "rear_right_leg", "hp": 30, "coverage": 0.07, "parent": "torso"},
+    {"name": "rear_right_foot", "hp": 10, "coverage": 0.15, "parent": "rear_right_leg"}
+  ]
+}

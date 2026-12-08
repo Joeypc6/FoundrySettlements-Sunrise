@@ -256,6 +256,7 @@ pub enum Body {
     // KIDNAP K7b (begin)
     Letter(PaperView),
     // KIDNAP K7b (end)
+    Activity(PaperView),
 }
 
 /// Which window a view is.
@@ -296,7 +297,7 @@ impl Body {
         match self {
             Body::Hut(_) => Some(Window::Hut),
             Body::Colonist(_) => Some(Window::Body),
-            Body::Stock(_) | Body::Zones(_) | Body::Trade(_) | Body::Operations(_) | Body::Bench(_) => Some(Window::Colony),
+            Body::Stock(_) | Body::Zones(_) | Body::Trade(_) | Body::Operations(_) | Body::Bench(_) | Body::Activity(_) => Some(Window::Colony),
             Body::Overview(_) | Body::Citizens(_) | Body::Permissions(_) | Body::Orders(_) | Body::Requests(_) | Body::Rooms(_) => Some(Window::Hall),
             Body::Prison(_) | Body::Arrest(_) | Body::Research(_) | Body::Factions(_) | Body::Letter(_) => None,
         }
@@ -312,7 +313,7 @@ impl View {
             Body::Hut(_) => Kind::Hut,
             Body::Colonist(_) => Kind::Body,
             Body::Research(_) => Kind::Research,
-            Body::Stock(_) | Body::Zones(_) | Body::Trade(_) | Body::Operations(_) | Body::Bench(_) | Body::Letter(_) => Kind::Sheet,
+            Body::Stock(_) | Body::Zones(_) | Body::Trade(_) | Body::Operations(_) | Body::Bench(_) | Body::Letter(_) | Body::Activity(_) => Kind::Sheet,
             // FACTIONS-EVO U1 (begin)
             Body::Factions(_) => Kind::Factions,
             // FACTIONS-EVO U1 (end)
@@ -338,7 +339,7 @@ impl View {
             Body::Permissions(p) => p.actions.len(),
             Body::Prison(r) => r.len(),
             Body::Arrest(r) => r.len(),
-            Body::Hut(p) | Body::Colonist(p) | Body::Stock(p) | Body::Zones(p) | Body::Trade(p) | Body::Operations(p) | Body::Bench(p) | Body::Letter(p) => p.rows.len(),
+            Body::Hut(p) | Body::Colonist(p) | Body::Stock(p) | Body::Zones(p) | Body::Trade(p) | Body::Operations(p) | Body::Bench(p) | Body::Letter(p) | Body::Activity(p) => p.rows.len(),
             Body::Orders(o) => o.rows.len(),
             Body::Requests(q) => q.rows.len(),
             Body::Rooms(r) => r.rows.len(),
@@ -502,6 +503,10 @@ impl View {
                 p.write(&mut w);
             }
             // KIDNAP K7b (end)
+            Body::Activity(p) => {
+                w.u8(18);
+                p.write(&mut w);
+            }
         }
         w.buf
     }
@@ -614,6 +619,7 @@ impl View {
             // KIDNAP K7b (begin)
             17 => Body::Letter(PaperView::read(&mut r)?),
             // KIDNAP K7b (end)
+            18 => Body::Activity(PaperView::read(&mut r)?),
             _ => return None,
         };
         r.done().then_some(View { title, scroll, manage, edit_perms, hidden_tabs, body })

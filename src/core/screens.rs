@@ -60,6 +60,8 @@ pub enum Screen {
     // KIDNAP K7b (end)
     // W1-abandoned
     Reactivate { pos: super::Pos },
+    /// Live activity list of all colonists.
+    Activity,
 }
 
 /// What a press on a window's button does.
@@ -121,6 +123,9 @@ pub enum Click {
     DamageRepair { building: super::Pos },
     /// B-4: banish a colonist from the camp (MANAGE_HUTS; the UI lane adds the button).
     Banish { id: ColonistId },
+    /// #192: a colonist's hostility response (`None`: the colony's default).
+    Response { id: ColonistId, response: Option<super::hostility::Response> },
+    ColonyResponse(super::hostility::Response),
     // ANIMALS
     Animal(super::animals::AnimalClick),
     Mob(super::mobs::MobClick),
@@ -193,6 +198,10 @@ pub struct Live {
     pub evolution: super::evolution::Evolution,
     pub roster: Option<super::diplomacy::Roster>,
     // FACTIONS-EVO U1 (end)
+    /// Live block positions of loaded colonists (for the Activity tab).
+    pub positions: Vec<(ColonistId, super::Pos)>,
+    /// Viewer's block position (for compass direction on the Activity tab).
+    pub viewer_pos: Option<super::Pos>,
 }
 
 /// The materials of one hut's actions: the next level (Upgrade) and the standing building (Repair, Remove).
@@ -387,6 +396,14 @@ fn apply_click(camp: &mut Camp, player: u128, screen: Screen, click: &Click, rig
         // KIDNAP K9 (end)
         Click::Order { id, order } => {
             camp.set_prisoner_order(*id, *order);
+            Some(screen)
+        }
+        Click::Response { id, response } => {
+            camp.set_response(*id, *response);
+            Some(screen)
+        }
+        Click::ColonyResponse(response) => {
+            camp.set_default_response(*response);
             Some(screen)
         }
         Click::Outfit { id, preset } => {

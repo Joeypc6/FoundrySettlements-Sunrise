@@ -57,6 +57,15 @@ fn site(stockpile: bool) -> Site {
 }
 
 impl Site {
+    /// Digs the site out, for tests about what happens after.
+    fn dug(mut self) -> Site {
+        let o = self.camp.orders.iter().find(|o| o.id == self.order).unwrap().clone();
+        for p in self.camp.survey(&o, &self.m).dig {
+            self.m.blocks.insert(p, BlockView::Air);
+        }
+        self
+    }
+
     /// Blueprint parts standing as the blueprint has them.
     fn standing(&self) -> usize {
         let o = self.camp.orders.iter().find(|o| o.id == self.order).unwrap();
@@ -77,14 +86,18 @@ struct Seen {
     trips: usize,
     /// Blocks placed plus cleared at the end of each 1000 ticks.
     progress: Vec<usize>,
+    /// Whether a chest was ever remembered as out of reach.
+    out_of_reach: bool,
 }
 
 fn replay(s: &mut Site, ticks: u64) -> Seen {
     let start = s.standing();
     let (mut run, mut longest, mut trips, mut storing) = (0u64, 0u64, 0usize, false);
     let mut progress = Vec::new();
+    let mut out_of_reach = false;
     for t in 1..=ticks {
         s.camp.tick(&mut s.m);
+        out_of_reach |= s.camp.rt.no_path.keys().any(|(c, p)| *c == s.id && (*p == CHEST_A || *p == CHEST_B));
         let c = &s.camp.colonists[0];
         match c.status.to_english().as_str() {
             "Storing cargo" => run += 1,
@@ -100,7 +113,7 @@ fn replay(s: &mut Site, ticks: u64) -> Seen {
         }
         s.m.advance();
     }
-    let seen = Seen { placed: s.standing().saturating_sub(start), cleared: s.m.broken.len(), longest_storing: longest, trips, progress };
+    let seen = Seen { placed: s.standing().saturating_sub(start), cleared: s.m.broken.len(), longest_storing: longest, trips, progress, out_of_reach };
     println!("{seen:?}");
     seen
 }
@@ -132,6 +145,8 @@ fn the_residence_replay_without_any_stockpile_still_works() {
 #[test]
 fn a_stockpile_with_no_path_to_it_does_not_stop_the_builder() {
     let mut s = site(true);
+    // The site stays off the box sealing the chests, or digging it out would open them.
+    s.camp.orders[0].origin = [0, 100, 24];
     s.m.unreachable = vec![CHEST_A, CHEST_B];
     // Sealed in: no open spot to reach them from, so the stuck handler can't help either.
     for x in 4..=12 {
@@ -146,7 +161,7 @@ fn a_stockpile_with_no_path_to_it_does_not_stop_the_builder() {
     let seen = replay(&mut s, 5000);
     assert!(seen.cleared > 60, "{seen:?}");
     assert!(seen.longest_storing <= STORING_MOST, "{seen:?}");
-    assert!(s.camp.rt.no_path.keys().any(|(c, p)| *c == s.id && (*p == CHEST_A || *p == CHEST_B)), "the chest is remembered as out of reach");
+    assert!(seen.out_of_reach, "the chest is remembered as out of reach");
 }
 
 #[test]
@@ -307,7 +322,7 @@ fn a_builder_does_not_break_the_floor_under_its_own_feet() {
 
 #[test]
 fn parts_that_just_failed_do_not_hold_the_placing_window() {
-    let mut s = site(true);
+    let mut s = site(true).dug();
     let places = |s: &Site| s.camp.rt.board.iter().filter(|j| matches!(j.key, JobKey::Place { .. }) && !s.camp.rt.backoff.contains_key(&j.key)).map(|j| j.key.clone()).collect::<Vec<_>>();
     s.camp.tick(&mut s.m);
     let first = places(&s);
@@ -403,7 +418,7 @@ fn a_builder_sets_the_next_blocks_from_where_it_stands() {
 
 #[test]
 fn a_builder_takes_loads_and_keeps_what_the_order_still_needs() {
-    let mut s = site(true);
+    let mut s = site(true).dug();
     let mut most = 0;
     for _ in 0..3000 {
         s.camp.tick(&mut s.m);

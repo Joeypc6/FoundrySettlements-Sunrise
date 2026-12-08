@@ -169,6 +169,11 @@ impl Hooks for Mod {
         event.commands.extend(engine::animals::commands::all());
         event.commands.extend(engine::infest::commands());
         event.commands.extend(engine::mobs::commands::all());
+        event.commands.extend(engine::health::commands());
+    }
+
+    fn add_server_reload_listeners(&self, _context: &dyn ReloadContext, event: &mut AddServerReloadListenersEvent<'_>) {
+        engine::health::add_reload_listener(event.listeners);
     }
 
     /// The camps run in the overworld's own tick, while that level is in place (the crew's fake

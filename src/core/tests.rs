@@ -1241,7 +1241,7 @@ fn reservations_never_overdraw() {
     let bp = Blueprint { name: "two".into(), parts: vec![
         blueprint::Part { at: [0, 0, 0], block: "minecraft:oak_planks".into(), item: "minecraft:oak_planks".into(), facing: None, props: Vec::new() },
         blueprint::Part { at: [3, 0, 0], block: "minecraft:oak_planks".into(), item: "minecraft:oak_planks".into(), facing: None, props: Vec::new() },
-    ], style: None, graves: Vec::new() };
+    ], style: None, graves: Vec::new(), volume: None };
     camp.add_order(bp, [0, 64, 0], 0, None).unwrap();
     for _ in 0..30 {
         camp.tick(&mut m);
@@ -1407,7 +1407,7 @@ fn stuck_walker_reports_no_path_and_backs_off() {
     add(m.containers.get_mut(&[2, 64, 40]).unwrap(), "minecraft:oak_planks", 64);
     let bp = Blueprint { name: "one".into(), parts: vec![blueprint::Part {
         at: [0, 0, 30], block: "minecraft:oak_planks".into(), item: "minecraft:oak_planks".into(), facing: None, props: Vec::new(),
-    }], style: None, graves: Vec::new() };
+    }], style: None, graves: Vec::new(), volume: None };
     camp.add_order(bp, [0, 64, 0], 0, None).unwrap();
     let failed = run(&mut camp, &mut m, 400, |c, _| c.colonists[0].status.to_english() == "No Path");
     assert!(failed);
@@ -1427,7 +1427,7 @@ fn frozen_builder() -> (Camp, Mock, ColonistId) {
     add(m.containers.get_mut(&[2, 64, 40]).unwrap(), "minecraft:oak_planks", 64);
     let bp = Blueprint { name: "one".into(), parts: vec![blueprint::Part {
         at: [0, 0, 30], block: "minecraft:oak_planks".into(), item: "minecraft:oak_planks".into(), facing: None, props: Vec::new(),
-    }], style: None, graves: Vec::new() };
+    }], style: None, graves: Vec::new(), volume: None };
     camp.add_order(bp, [0, 64, 0], 0, None).unwrap();
     (camp, m, id)
 }
@@ -1609,6 +1609,7 @@ fn guard_arms_up_and_fights_while_others_flee() {
     let mut m = Mock::default();
     let mut camp = camp_with(2, &mut m);
     let (guard, other) = (camp.colonists[0].id, camp.colonists[1].id);
+    camp.response = super::hostility::Response::Flee;
     camp.colonists[0].priorities.set(Work::Guard, 1);
     camp.colonists[1].traits = vec![Trait::Diligent, Trait::Quick];
     stock(&mut m, "minecraft:iron_sword", 1);
@@ -1791,11 +1792,14 @@ fn hiring_needs_a_hut_and_huts_upgrade() {
     // The crew clears the old walls inside the new footprint (the board asks for it).
     let new: Vec<Pos> = (0..o.blueprint.parts.len()).map(|i| o.part_pos(i)).collect();
     camp.plan(&m);
-    let clears: Vec<Pos> = camp.rt.board.iter().filter_map(|j| match j.key { JobKey::Clear { pos, .. } => Some(pos), _ => None }).collect();
-    assert!(!clears.is_empty(), "the upgrade clears the old hut first");
-    for p in clears {
-        assert!(!new.contains(&p));
-        m.blocks.insert(p, BlockView::Air);
+    let clears = |camp: &Camp| camp.rt.board.iter().filter_map(|j| match j.key { JobKey::Clear { pos, .. } => Some(pos), _ => None }).collect::<Vec<Pos>>();
+    assert!(!clears(&camp).is_empty(), "the upgrade clears the old hut first");
+    while !clears(&camp).is_empty() {
+        for p in clears(&camp) {
+            assert!(!new.iter().zip(&o.blueprint.parts).any(|(at, part)| *at == p && m.block(p).id() == Some(part.block.as_str())), "a block already right stays");
+            m.blocks.insert(p, BlockView::Air);
+        }
+        camp.plan(&m);
     }
     for (i, p) in o.blueprint.parts.iter().enumerate() {
         m.blocks.insert(o.part_pos(i), BlockView::Block { id: p.block.clone(), mature: false });
@@ -2005,7 +2009,7 @@ fn combined_haul_carries_several_deliveries_in_one_trip() {
         blueprint::Part { at: [0, 0, 0], block: "minecraft:oak_planks".into(), item: "minecraft:oak_planks".into(), facing: None, props: Vec::new() },
         blueprint::Part { at: [1, 0, 0], block: "minecraft:cobblestone".into(), item: "minecraft:cobblestone".into(), facing: None, props: Vec::new() },
         blueprint::Part { at: [2, 0, 0], block: "minecraft:glass".into(), item: "minecraft:glass".into(), facing: None, props: Vec::new() },
-    ], style: None, graves: Vec::new() };
+    ], style: None, graves: Vec::new(), volume: None };
     stock(&mut m, "minecraft:oak_planks", 1);
     stock(&mut m, "minecraft:cobblestone", 1);
     stock(&mut m, "minecraft:glass", 1);
@@ -2397,7 +2401,7 @@ fn imported_buildings_clear_the_ground_they_replace() {
     m.blocks.insert([0, 64, 0], BlockView::Block { id: "minecraft:grass_block".into(), mature: false });
     let bp = Blueprint { name: "path".into(), parts: vec![blueprint::Part {
         at: [0, 0, 0], block: "minecraft:coarse_dirt".into(), item: "minecraft:coarse_dirt".into(), facing: None, props: Vec::new(),
-    }], style: Some("medievaloak".into()), graves: Vec::new() };
+    }], style: Some("medievaloak".into()), graves: Vec::new(), volume: None };
     camp.add_order(bp, [0, 64, 0], 0, None).unwrap();
     let done = run(&mut camp, &mut m, 3000, |_, m| m.blocks.get(&[0, 64, 0]) == Some(&BlockView::Block { id: "minecraft:coarse_dirt".into(), mature: false }));
     assert!(done, "the grass is replaced by the building's coarse dirt");
@@ -2412,7 +2416,7 @@ fn styled_workplaces_upgrade_to_their_styles_next_level() {
     let up = camp
         .upgrade(7, None, |s, w, l| {
             *asked.borrow_mut() = Some((s.to_owned(), w.to_owned(), l));
-            Some(Blueprint { name: "lumber_hut_2".into(), parts: vec![blueprint::Part { at: [0, 0, 0], block: "minecraft:oak_log".into(), item: "minecraft:oak_log".into(), facing: None, props: Vec::new() }], style: Some(s.to_owned()), graves: Vec::new() })
+            Some(Blueprint { name: "lumber_hut_2".into(), parts: vec![blueprint::Part { at: [0, 0, 0], block: "minecraft:oak_log".into(), item: "minecraft:oak_log".into(), facing: None, props: Vec::new() }], style: Some(s.to_owned()), graves: Vec::new(), volume: None })
         })
         .unwrap();
     assert_eq!(*asked.borrow(), Some(("nordic".to_owned(), "lumber".to_owned(), 2)));
@@ -3171,18 +3175,18 @@ fn built_hut(camp: &mut Camp, m: &mut Mock, building: &str, work: Work, origin: 
 #[test]
 fn every_extra_building_is_a_hut_of_its_work_and_knows_its_own_id() {
     for (id, work, _) in building::EXTRA {
-        let bp = Blueprint { name: format!("{id}_hut_3"), parts: Vec::new(), style: None, graves: Vec::new() };
+        let bp = Blueprint { name: format!("{id}_hut_3"), parts: Vec::new(), style: None, graves: Vec::new(), volume: None };
         assert_eq!(bp.workplace(), Some((*work, 3)), "{id}");
         assert_eq!(bp.building_id().as_deref(), Some(*id), "{id}");
         assert_eq!(Blueprint::named(&format!("{id}_hut_2")).and_then(|b| b.workplace()), Some((*work, 2)), "{id} by command");
     }
     // A work's own hut keeps its older id, the warden's its `prison` files.
-    let own = Blueprint { name: "cook_hut_1".into(), parts: Vec::new(), style: None, graves: Vec::new() };
+    let own = Blueprint { name: "cook_hut_1".into(), parts: Vec::new(), style: None, graves: Vec::new(), volume: None };
     assert_eq!(own.building_id().as_deref(), Some("cook"));
-    let prison = Blueprint { name: "warden_hut_2".into(), parts: Vec::new(), style: None, graves: Vec::new() };
+    let prison = Blueprint { name: "warden_hut_2".into(), parts: Vec::new(), style: None, graves: Vec::new(), volume: None };
     assert_eq!((prison.workplace(), prison.building_id().as_deref()), (Some((Work::Warden, 2)), Some("prison")));
     // The tavern and the residence are no workplace but are levels of a building all the same.
-    let tavern = Blueprint { name: "tavern_2".into(), parts: Vec::new(), style: None, graves: Vec::new() };
+    let tavern = Blueprint { name: "tavern_2".into(), parts: Vec::new(), style: None, graves: Vec::new(), volume: None };
     assert_eq!((tavern.workplace(), tavern.building_id().as_deref()), (None, Some("tavern")));
 }
 
@@ -3644,6 +3648,7 @@ mod icebox_camp_tests;
 #[path = "tests/room_scan_tests.rs"]
 mod room_scan_tests;
 mod builder_stall_tests;
+mod site_tests;
 mod cleaning_tests;
 mod rot_camp_tests;
 mod spill_tests;
@@ -3667,6 +3672,7 @@ mod relic_tests;
 mod bleeding_tests;
 mod raids_tests;
 mod defence_tests;
+mod hostility_tests;
 mod damage_repair_tests;
 mod raid_fate_tests;
 mod kidnap_tests;

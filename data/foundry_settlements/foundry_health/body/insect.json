@@ -1,0 +1,22 @@
+{
+  "bleeds": true,
+  "parts": [
+    {"name": "torso", "hp": 30, "coverage": 1.0, "vital": "torso"},
+    {"name": "stomach", "hp": 20, "coverage": 0.05, "parent": "torso", "inside": true},
+    {"name": "heart", "hp": 20, "coverage": 0.03, "parent": "torso", "inside": true, "vital": "heart"},
+    {"name": "thorax", "hp": 20, "coverage": 0.18, "parent": "torso", "vital": "thorax"},
+    {"name": "head", "hp": 30, "coverage": 0.65, "parent": "thorax", "vital": "head"},
+    {"name": "brain", "hp": 10, "coverage": 0.2, "parent": "head", "inside": true, "vital": "brain"},
+    {"name": "left_eye", "hp": 10, "coverage": 0.15, "parent": "head"},
+    {"name": "right_eye", "hp": 10, "coverage": 0.15, "parent": "head"},
+    {"name": "left_antenna", "hp": 10, "coverage": 0.1, "parent": "head"},
+    {"name": "right_antenna", "hp": 10, "coverage": 0.1, "parent": "head"},
+    {"name": "jaw", "hp": 10, "coverage": 0.1, "parent": "head"},
+    {"name": "leg_1", "hp": 20, "coverage": 0.06, "parent": "torso"},
+    {"name": "leg_2", "hp": 20, "coverage": 0.06, "parent": "torso"},
+    {"name": "leg_3", "hp": 20, "coverage": 0.06, "parent": "torso"},
+    {"name": "leg_4", "hp": 20, "coverage": 0.06, "parent": "torso"},
+    {"name": "leg_5", "hp": 20, "coverage": 0.06, "parent": "torso"},
+    {"name": "leg_6", "hp": 20, "coverage": 0.06, "parent": "torso"}
+  ]
+}
