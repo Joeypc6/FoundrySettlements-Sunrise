@@ -384,7 +384,12 @@
   "message.foundry_settlements.jade_needs": "Essen %s, Ruhe %s",
   "message.foundry_settlements.holds": "%s hält %s",
   "message.foundry_settlements.learned": "%s hat %s erforscht.",
-  "message.foundry_settlements.jade_hut": "%s-Hütte von %s, Stufe %s",
+  "message.foundry_settlements.jade_hut": "%s von %s, Stufe %s",
+  "message.foundry_settlements.jade_building": "%s, Stufe %s",
+  "message.foundry_settlements.jade_health": "Gesundheit %s%%",
+  "config.jade.plugin_foundry_settlements.colonist": "Siedler",
+  "config.jade.plugin_foundry_settlements.building": "Gebäude",
+  "config.jade.plugin_foundry_settlements.room": "Räume",
   "message.foundry_settlements.jade_staff": "%s von %s Arbeitern %s",
   "message.foundry_settlements.jade_order": "Im Bau: %s (Auftrag #%s)",
   "itemGroup.foundry_settlements": "Foundry Settlements",
@@ -2707,5 +2712,6 @@
   "guide.foundry_settlements.burns.0": "Feuer, Lagerfeuer, heiße Böden und Lava fügen Kolonisten und Spielern skalierte Brandwunden zu. Lava brennt am stärksten und trifft mehrere Körperteile, während Rüstung schützt.",
   "guide.foundry_settlements.burns.1": "Verbrennungen schmerzen pro Trefferpunkt stärker als Schnitte und bergen 30 % Grundrisiko für Infektionen; schwere unversorgte Verbrennungen können Narben hinterlassen.",
   "guide.foundry_settlements.burns.2": "Springe binnen 10 Sekunden in Wasser, um frische Verbrennungen zu kühlen, nutze Medizin per Rechtsklick oder ruhe nahe einem Kolonie-Krankenhausbett für einen Arzt.",
-  "guide.foundry_settlements.burns.3": "Nutze /foundry burns für deinen Brandstatus sowie /foundry config fire_burns, player_burns oder burn_severity_percent zum Anpassen."
+  "guide.foundry_settlements.burns.3": "Nutze /foundry burns für deinen Brandstatus sowie /foundry config fire_burns, player_burns oder burn_severity_percent zum Anpassen.",
+  "title.foundry_settlements.entering": "Du betrittst %s"
 }

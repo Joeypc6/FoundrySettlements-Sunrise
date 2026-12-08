@@ -40,6 +40,18 @@ pub fn stories() -> &'static Stories {
     TABLE.get_or_init(|| serde_json::from_str(STORIES_JSON).expect("stories.json is valid JSON"))
 }
 
+pub fn known_biome_tags() -> Vec<&'static str> {
+    let mut tags = Vec::new();
+    for g in &stories().entries {
+        for t in &g.biome_tags {
+            if !tags.iter().any(|existing: &&str| existing.eq_ignore_ascii_case(t)) {
+                tags.push(t.as_str());
+            }
+        }
+    }
+    tags
+}
+
 /// Deterministic 64-bit seed from a block position so every player sees the same name and story.
 pub fn pos_seed(pos: Pos) -> u64 {
     let x = (pos[0] as i64 as u64) & 0x3FF_FFFF;
