@@ -8,7 +8,7 @@ use crate::core::{BlockView, Pos};
 use std::collections::HashMap;
 
 #[derive(Default)]
-struct Grid {
+pub(crate) struct Grid {
     blocks: HashMap<Pos, String>,
 }
 
@@ -27,7 +27,7 @@ impl Grid {
         self.blocks.insert(p, id.to_owned());
     }
     /// A 5 x 5 x 3 hut with its west wall at x = `x0 - 1`; returns the scan bounds.
-    fn hut(&mut self, x0: i32) -> (Pos, Pos) {
+    pub(crate) fn hut(&mut self, x0: i32) -> (Pos, Pos) {
         for x in x0 - 1..=x0 + 5 {
             for z in -1..=5 {
                 for y in 64..67 {
@@ -42,7 +42,7 @@ impl Grid {
     }
 }
 
-fn camp_with_rooms(huts: &[(i32, u32)]) -> (Camp, Grid) {
+pub(crate) fn camp_with_rooms(huts: &[(i32, u32)]) -> (Camp, Grid) {
     let mut g = Grid::default();
     let mut camp = Camp::new(7, "Test", [0, 64, 0]);
     for &(x0, id) in huts {

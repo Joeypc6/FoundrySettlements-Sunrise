@@ -15,8 +15,8 @@ game = "26.3"
 sunrise = "846e8b1944d5bfce2578a65685952165eb133aee"
 
 [dependencies]
-# Optional: colonist lines in Jade (src/engine/jade.rs).
-jade = { version = "^26.3.17-alpha.2", optional = true }
+# Optional: colonist and block lines in Jade (src/engine/jade.rs).
+jade = { version = "^26.3.17", optional = true }
 # Optional: the Frontier minimap (src/engine/frontier.rs, specs/MAP.md). Pinned build pending.
 frontier = { version = "^1.0.4", optional = true }
 # Optional: carrying downed colonists (src/engine/carryon.rs, specs/integrations/carryon.md).

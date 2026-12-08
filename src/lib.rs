@@ -419,6 +419,7 @@ impl Hooks for Mod {
         engine::preview::client_tick(host);
         engine::gore_client::client_tick(host);
         engine::burns::client_tick(host);
+        engine::jade::client_tick(host);
         engine::titles::client_tick(host);
     }
 

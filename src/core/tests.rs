@@ -2263,14 +2263,14 @@ fn orders_screen_lists_orders_zones_and_workplaces() {
     assert!(texts[at + 1].starts_with("Tier 3, "), "{texts:?}");
     assert!(targets.rows.contains(&screens::Click::Open(screens::Screen::Hut(99))));
     // Jade's block lines: the station names the hut; an order's block what is being built.
-    let hut = camp.block_lines([0, 65, 0]);
-    assert!(hut[0].to_english().starts_with("Smith hut of "), "{:?}", hut[0].to_english());
-    assert!(hut[0].to_english().ends_with("tier 3"));
-    assert!(hut[1].to_english().starts_with("0 of 4 workers"));
+    let card = |pos| super::jade_view::block_card(&camp, pos, super::jade_view::BlockShow::ALL);
+    let hut = card([0, 65, 0]);
+    assert_eq!(hut[0].english(), format!("Smith hut of {}, tier 3", camp.name));
+    assert!(hut[1].english().starts_with("0 of 4 workers"));
     let order = camp.orders.iter().find(|o| o.id == id).unwrap();
     let site = order.part_pos(0);
-    assert_eq!(camp.block_lines(site)[0].to_english(), format!("Being built: workshop (order #{id})"));
-    assert!(camp.block_lines([500, 0, 500]).is_empty());
+    assert_eq!(card(site)[0].english(), format!("Being built: workshop (order #{id})"));
+    assert!(card([500, 0, 500]).is_empty());
 }
 
 #[test]
