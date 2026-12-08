@@ -418,6 +418,11 @@ impl Hooks for Mod {
         engine::hall::client_tick(host);
         engine::preview::client_tick(host);
         engine::gore_client::client_tick(host);
+        engine::burns::client_tick(host);
+    }
+
+    fn render_gui_post(&self, host: &dyn ClientHost, event: &mut RenderGuiPostEvent<'_>) {
+        engine::burns::render_hud(host, event.draw);
     }
 
     /// GORE: the player flipped a setting; drop the cached mode (client).
@@ -709,11 +714,13 @@ impl Hooks for Mod {
         engine::map::forget(event.player);
         engine::markers::forget(event.player);
         engine::food::sync_player(host, event.player);
+        engine::burns::sync_player(host, event.player);
     }
 
     fn player_logged_out(&self, _host: &mut dyn ServerHost, event: &mut PlayerLoggedOutEvent<'_>) {
         engine::map::forget(event.player);
         engine::markers::forget(event.player);
+        engine::burns::forget(event.player);
     }
 }
 

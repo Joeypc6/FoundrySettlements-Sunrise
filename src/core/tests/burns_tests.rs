@@ -244,3 +244,90 @@ fn player_burns_survive_save_reload() {
     let legacy: WorldFile = serde_json::from_str(r#"{"version":1}"#).unwrap();
     assert!(legacy.player_burns.is_empty());
 }
+
+#[test]
+fn burn_degree_and_colonist_sheet_labels_and_scars() {
+    assert_eq!(BurnDegree::of_severity(3.0), BurnDegree::Minor);
+    assert_eq!(BurnDegree::of_severity(6.0), BurnDegree::Moderate);
+    assert_eq!(BurnDegree::of_severity(12.0), BurnDegree::Severe);
+
+    let mut body = Body::new();
+    let torso = body.parts.iter().position(|p| p.kind == Kind::Torso).unwrap();
+    body.hurt(torso, 3.0, Damage::Burn);
+    body.hurt(torso, 8.0, Damage::Burn);
+    body.hurt(torso, 14.0, Damage::Burn);
+    body.parts[torso].scar = 0.15;
+
+    assert!(has_severe_fresh_burn(&body));
+    let wounds = crate::core::body_sheet::wounds(&body);
+    let keys: Vec<&str> = wounds
+        .iter()
+        .map(|(l, _, _)| match l.args.get(1) {
+            Some(crate::core::Arg::Line(inner)) => inner.key,
+            _ => "",
+        })
+        .collect();
+    assert!(keys.contains(&"screen.foundry_settlements.wound_burn_minor"), "keys: {keys:?}");
+    assert!(keys.contains(&"screen.foundry_settlements.wound_burn_moderate"), "keys: {keys:?}");
+    assert!(keys.contains(&"screen.foundry_settlements.wound_burn_severe"), "keys: {keys:?}");
+
+    let rows = crate::core::body_sheet::rows(&body);
+    let torso_row = rows.iter().find(|r| r.part.kind == Kind::Torso).unwrap();
+    assert!((torso_row.scar - 0.15).abs() < 1e-5);
+
+    for inj in &mut body.parts[torso].injuries {
+        inj.tended = Some(0.8);
+    }
+    assert!(!has_severe_fresh_burn(&body));
+}
+
+#[test]
+fn player_burn_summary_and_hud_tint_alpha() {
+    let mut pb = PlayerBurns::with_seed(101);
+    assert!(!pb.summary(true).is_active());
+    assert_eq!(pb.summary(true).tint_alpha(), 0);
+
+    // Light campfire burn -> Minor, no edge tint.
+    pb.record_contact(BurnSource::Campfire, 1.0, 100, Settings::default());
+    let minor = pb.summary(true);
+    assert!(minor.is_active());
+    assert_eq!(minor.degree(), Some(BurnDegree::Minor));
+    assert_eq!(minor.tint_alpha(), 0);
+
+    // Severe lava burn -> Moderate/Severe untended, non-zero edge tint.
+    pb.record_contact(BurnSource::Lava, 6.0, 200, Settings::default());
+    let severe = pb.summary(true);
+    assert!(severe.worst_degree >= BurnDegree::Moderate.as_u8());
+    assert!(severe.untended > 0);
+    assert!(!severe.tended);
+    assert!(severe.tint_alpha() >= 16);
+
+    // Tending clears edge tint while keeping HUD badge active in tended state.
+    assert!(pb.self_tend(Medicine::Medicine).is_some());
+    let tended = pb.summary(true);
+    assert!(tended.is_active());
+    assert!(tended.tended);
+    assert_eq!(tended.tint_alpha(), 0);
+
+    // Disabling player_burns or clearing resets summary to inactive.
+    assert!(!pb.summary(false).is_active());
+    pb.clear();
+    assert!(!pb.summary(true).is_active());
+}
+
+#[test]
+fn colony_doctor_tends_player_burns_with_skill_and_hospital_bonus() {
+    let mut low = PlayerBurns::with_seed(202);
+    low.record_contact(BurnSource::InFire, 4.0, 100, Settings::default());
+    let q_low = low.doctor_tend(2, Medicine::Medicine, false).expect("doctor tends");
+
+    let mut high = PlayerBurns::with_seed(202);
+    high.record_contact(BurnSource::InFire, 4.0, 100, Settings::default());
+    let q_high = high.doctor_tend(15, Medicine::Medicine, true).expect("skilled doctor in hospital");
+    assert!(q_high > q_low, "expected higher quality with skill + hospital bed: {q_high} vs {q_low}");
+    assert!(high.wounds.iter().all(|w| w.tended.is_some()));
+
+    high.scars[BurnZone::Hands.index()] = 0.10;
+    assert!(high.doctor_tend(15, Medicine::Advanced, true).is_some());
+    assert!(high.scars[BurnZone::Hands.index()] < 0.10);
+}

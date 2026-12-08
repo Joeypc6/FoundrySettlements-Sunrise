@@ -140,7 +140,11 @@ fn body(b: &mut Rows, c: &Colonist) {
         } else {
             PartState::Natural
         };
-        let note = r.fitted.as_deref().map(|i| lit(short(i).replace('_', " ")));
+        let note = r
+            .fitted
+            .as_deref()
+            .map(|i| lit(short(i).replace('_', " ")))
+            .or_else(|| (r.scar > 0.005).then(|| Txt::from(line!("ui.foundry_settlements.body_part_scarred", "Scarred %s%%", format!("{:.0}", r.scar * 100.0)))));
         let row = Row::Part { label: Txt::from(r.label()), depth: r.depth, pct: pct(r.hp), state, note, act: true };
         b.act(row, Click::Open(Screen::OperationPart(c.id, r.part)));
     }
