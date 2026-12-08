@@ -924,6 +924,14 @@ fn animal_corpse_hooks_take_no_state() {
     });
 }
 
+/// N1's hunger hooks touch only slice-local locks and `engine::animals::table`, never the state.
+#[test]
+fn animal_hunger_hooks_take_no_state() {
+    with_state(|_| {
+        super::animals::hunger::probe(998);
+    });
+}
+
 #[test]
 fn golem_join_stopgap_reads_claim_when_free_and_skips_when_held() {
     use crate::core::village_rules::Mode;
