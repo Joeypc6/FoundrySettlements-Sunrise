@@ -3,6 +3,8 @@
 //! The goals read only the order board, never the colony state: they run inside the mob's AI step,
 //! and are registered inside spawns the level tick makes.
 
+use crate::core::body::Rng;
+use crate::core::raid_camp::{self, CampHome};
 use crate::core::raiders::unit_id;
 use crate::core::raids::RAIDERS;
 use crate::core::{Pos, Vec3};
@@ -17,6 +19,9 @@ const CLIMB_PRIORITY: i32 = 0;
 const CAMP_PRIORITY: i32 = 1;
 // Lower priority than BowAttack (4), MeleeAttack (3/4), and RangedAttack (2) so fights preempt marching.
 const MARCH_PRIORITY: i32 = 5;
+// Lower priority than March (5) and combat goals (2-4), higher than vanilla RandomStroll (7).
+const CAMP_WALK_PRIORITY: i32 = 6;
+const CAMP_HOMES_CAP: usize = 1024;
 /// The push into the wall and up while on a ladder.
 const CLIMB_PUSH: f64 = 0.15;
 const CLIMB_UP: f64 = 0.2;
@@ -33,10 +38,32 @@ pub struct Order {
 }
 
 static ORDERS: Mutex<BTreeMap<u32, Order>> = Mutex::new(BTreeMap::new());
+static CAMP_HOMES: Mutex<BTreeMap<u32, CampHome>> = Mutex::new(BTreeMap::new());
 static SEQ: AtomicU64 = AtomicU64::new(1);
 
 pub fn order_of(entity: u32) -> Option<Order> {
     ORDERS.lock().ok().and_then(|o| o.get(&entity).copied())
+}
+
+/// Registers a world-gen camp raider's stroll anchor (RAIDS R9, `CampWalkAI`).
+pub fn register_camp(entity: u32, origin: Pos) {
+    if let Ok(mut homes) = CAMP_HOMES.lock() {
+        if homes.len() >= CAMP_HOMES_CAP && !homes.contains_key(&entity) {
+            homes.clear();
+        }
+        homes.entry(entity).or_insert_with(|| CampHome::new(origin));
+    }
+}
+
+pub fn camp_home_of(entity: u32) -> Option<CampHome> {
+    CAMP_HOMES.lock().ok().and_then(|h| h.get(&entity).copied())
+}
+
+fn step_camp_home(entity: u32, now: u64) -> Option<Pos> {
+    let mut homes = CAMP_HOMES.lock().ok()?;
+    let home = homes.get_mut(&entity)?;
+    let mut rng = Rng::new(u64::from(entity).wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ now.wrapping_add(1));
+    home.step(now, &mut rng)
 }
 
 fn send(entity: u32, to: Pos, speed: f64, camping: bool) {
@@ -49,11 +76,17 @@ pub fn forget(entity: u32) {
     if let Ok(mut orders) = ORDERS.lock() {
         orders.remove(&entity);
     }
+    if let Ok(mut homes) = CAMP_HOMES.lock() {
+        homes.remove(&entity);
+    }
 }
 
 pub fn reset() {
     if let Ok(mut orders) = ORDERS.lock() {
         orders.clear();
+    }
+    if let Ok(mut homes) = CAMP_HOMES.lock() {
+        homes.clear();
     }
 }
 
@@ -179,6 +212,59 @@ impl Goal for March {
     }
 }
 
+/// RAIDS R9 (`CampWalkAI`): world-gen camp raiders stroll inside a ±10 x ±5 box around their
+/// spawn point every 30 s when idle, with no ties to any colony raid.
+struct CampWalk {
+    target: Option<Pos>,
+    started: u64,
+}
+
+fn game_time(cx: &GoalContext<'_>) -> u64 {
+    let host = cx.host();
+    cx.mob().entity().level(host).and_then(|l| l.game_time(host)).unwrap_or(0).max(0) as u64
+}
+
+impl Goal for CampWalk {
+    fn flags(&self) -> GoalFlags {
+        GoalFlags::MOVE
+    }
+    fn can_use(&mut self, cx: &mut GoalContext<'_>) -> bool {
+        let host = cx.host();
+        let entity = cx.mob().entity();
+        let id = entity.id();
+        let Some(home) = camp_home_of(id) else { return false };
+        let has_target = target_pos(host, cx.mob()).is_some();
+        let hurt = host.living(entity).and_then(|l| l.last_attacker(host)).is_some();
+        raid_camp::should_stroll(order_of(id).is_some(), true, has_target, hurt, game_time(cx), home.next_tick)
+    }
+    fn can_continue(&mut self, cx: &mut GoalContext<'_>) -> bool {
+        let Some(target) = self.target else { return false };
+        let host = cx.host();
+        let entity = cx.mob().entity();
+        let Some(at) = entity.position(host) else { return false };
+        let has_target = target_pos(host, cx.mob()).is_some();
+        let hurt = host.living(entity).and_then(|l| l.last_attacker(host)).is_some();
+        let elapsed = game_time(cx).saturating_sub(self.started);
+        raid_camp::keep_strolling(order_of(entity.id()).is_some(), has_target, hurt, at, target, elapsed)
+    }
+    fn start(&mut self, cx: &mut GoalContext<'_>) {
+        let now = game_time(cx);
+        let id = cx.mob().entity().id();
+        self.started = now;
+        self.target = step_camp_home(id, now);
+        if let Some(target) = self.target {
+            cx.move_to(centre(target), raid_camp::STROLL_SPEED);
+        }
+    }
+    fn stop(&mut self, cx: &mut GoalContext<'_>) {
+        self.target = None;
+        cx.stop_navigation();
+    }
+    fn name(&self) -> &'static str {
+        "FoundryCampWalk"
+    }
+}
+
 /// Idle without an order, so a raid's vanilla extras can carry it too.
 struct RaiderPart;
 
@@ -188,6 +274,7 @@ impl EntityPart for RaiderPart {
         event.goals.add_goal(CLIMB_PRIORITY, Climb);
         event.goals.add_goal(CAMP_PRIORITY, March { camping: true, sent: 0 });
         event.goals.add_goal(MARCH_PRIORITY, March { camping: false, sent: 0 });
+        event.goals.add_goal(CAMP_WALK_PRIORITY, CampWalk { target: None, started: 0 });
     }
 }
 
@@ -300,5 +387,20 @@ mod tests {
         assert!(order_of(4001).unwrap().seq > first.seq);
         forget(4001);
         assert_eq!(order_of(4001), None);
+    }
+
+    #[test]
+    fn camp_walk_registers_steps_within_box_and_forgets() {
+        assert!(CAMP_WALK_PRIORITY > MARCH_PRIORITY);
+        let id = 4099;
+        let origin = [50, 64, -20];
+        forget(id);
+        register_camp(id, origin);
+        assert_eq!(camp_home_of(id), Some(CampHome::new(origin)));
+        let dest = step_camp_home(id, 100).expect("first stroll");
+        assert!(raid_camp::in_box(origin, dest));
+        assert_eq!(step_camp_home(id, 500), None, "30 s cooldown");
+        forget(id);
+        assert_eq!(camp_home_of(id), None);
     }
 }
