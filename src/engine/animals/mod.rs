@@ -358,6 +358,7 @@ pub fn reset() {
     table::reset();
     downed::reset();
     corpse::reset();
+    hunger::reset();
     mobrules::reset();
     allegiance::reset();
     creeper::reset();

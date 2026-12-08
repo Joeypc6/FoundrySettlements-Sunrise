@@ -468,6 +468,7 @@ impl Camp {
                 Outcome::Recruited => {
                     let c = &mut self.colonists[i];
                     c.prisoner = None;
+                    c.sleeper = None;
                     c.mood = 0;
                     c.memory.record(now, super::people::EventKind::Joined);
                     let name = c.name.clone();
@@ -475,6 +476,7 @@ impl Camp {
                     if IMPRISONED_ON_RECRUIT {
                         self.thought_one(id, &WAS_IMPRISONED, now);
                     }
+                    super::captive_thoughts::clear_turned(self, id.0);
                     if p.was_turned_captive {
                         super::captive_thoughts::on_home_recruited(self, id, now);
                     } else if !p.was_colonist {

@@ -115,6 +115,9 @@ pub enum Role {
     Settler { skill: Work, level: u32 },
     // VILLAGES-V2: cured former colonist awaiting free re-hire.
     Cured,
+    // KIDNAP K7b (begin): rumour messenger walking in with a letter.
+    Messenger,
+    // KIDNAP K7b (end)
 }
 
 impl Role {
@@ -122,7 +125,7 @@ impl Role {
         match self {
             Role::Hireable { fee, .. } => Some(*fee),
             Role::Settler { .. } | Role::Cured => Some(0),
-            Role::Escort | Role::Wanderer { .. } | Role::Refugee { .. } | Role::Survivor { .. } => None,
+            Role::Escort | Role::Wanderer { .. } | Role::Refugee { .. } | Role::Survivor { .. } | Role::Messenger => None,
         }
     }
 }
@@ -205,7 +208,7 @@ impl Camp {
         let (skill, level) = match g.role {
             Role::Hireable { skill, level, .. } | Role::Wanderer { skill, level } | Role::Refugee { skill, level, .. } | Role::Survivor { skill, level, .. } | Role::Settler { skill, level } => (skill, level),
             Role::Cured => return super::infected::hire(self, uuid, now),
-            Role::Escort => return None,
+            Role::Escort | Role::Messenger => return None,
         };
         let id = self.recruit(g.uuid, &g.name, now)?;
         self.trade.guests.remove(gi);
@@ -544,6 +547,14 @@ impl Camp {
                     w.guest_walk(g.uuid, self.hall.unwrap_or(self.center), 0.9);
                 }
             }
+            // KIDNAP K7b (begin)
+            Role::Messenger => {
+                let target = self.hall.unwrap_or(self.center);
+                if dist2(pos, target) > THERE2 {
+                    w.guest_walk(g.uuid, target, 1.0);
+                }
+            }
+            // KIDNAP K7b (end)
         }
         Some(g)
     }
