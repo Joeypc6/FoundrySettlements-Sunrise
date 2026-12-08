@@ -32,16 +32,16 @@ References: `block/furniture_wood`, `block/prison_iron`, `block/warden_desk_fron
 ## Counts
 
 - PNGs under textures/: 1038
-- In scope: 228; done: 82; kept original after review (cut read worse): 14; pending: 132
+- In scope: 228; done: 53; kept original after review (cut read worse): 75; pending: 100
 - Out of scope: 810 (power: provided by other mods 15; already Higgsfield 51; MineColonies and style-pack copies 392; part blocks 270; part icons 35; clothing #200 41; model UV sheets 3; UV-sampled feature textures 3)
 
 ## Inventory
 
 | path | size | current source | in scope | reason if not / status |
 |---|---|---|---|---|
-| block/animal_bed_bottom.png | 16x16 | procedural (make_animal_bed.py) | yes | done (furniture-1) |
-| block/animal_bed_cushion.png | 16x16 | procedural (make_animal_bed.py) | yes | done (furniture-1) |
-| block/animal_bed_side.png | 16x16 | procedural (make_animal_bed.py) | yes | done (furniture-1) |
+| block/animal_bed_bottom.png | 16x16 | procedural (make_animal_bed.py) | yes | kept original (cut read worse; furniture-1) |
+| block/animal_bed_cushion.png | 16x16 | procedural (make_animal_bed.py) | yes | kept original (cut read worse; furniture-1) |
+| block/animal_bed_side.png | 16x16 | procedural (make_animal_bed.py) | yes | kept original (cut read worse; furniture-1) |
 | block/battery_buffer_hv_16_front.png | 16x16 | hand/script-made (no tool in repo) | yes | kept original (cut read worse; power-1) |
 | block/battery_buffer_hv_1_front.png | 16x16 | hand/script-made (no tool in repo) | yes | done (power-1) |
 | block/battery_buffer_hv_4_front.png | 16x16 | hand/script-made (no tool in repo) | yes | done (power-1) |
@@ -71,30 +71,30 @@ References: `block/furniture_wood`, `block/prison_iron`, `block/warden_desk_fron
 | block/blood.png | 16x16 | hand/script-made (no tool in repo) | yes | pending (filth) |
 | block/blood_clean.png | 16x16 | hand/script-made (no tool in repo) | yes | pending (filth) |
 | block/burnt_cable.png | 16x16 | hand/script-made (no tool in repo) | yes | done (power-4) |
-| block/butcher_table_iron.png | 16x16 | procedural (make_art_batch.py) | yes | done (furniture-1) |
-| block/butcher_table_leg.png | 16x16 | procedural (make_art_batch.py) | yes | done (furniture-1) |
-| block/butcher_table_side.png | 16x16 | procedural (make_art_batch.py) | yes | done (furniture-1) |
-| block/butcher_table_top.png | 16x16 | procedural (make_art_batch.py) | yes | done (furniture-1) |
-| block/chair_seat.png | 16x16 | procedural (make_art_batch.py) | yes | done (furniture-1) |
-| block/chair_wood.png | 16x16 | procedural (make_art_batch.py) | yes | done (furniture-1) |
+| block/butcher_table_iron.png | 16x16 | procedural (make_art_batch.py) | yes | kept original (cut read worse; furniture-1) |
+| block/butcher_table_leg.png | 16x16 | procedural (make_art_batch.py) | yes | kept original (cut read worse; furniture-1) |
+| block/butcher_table_side.png | 16x16 | procedural (make_art_batch.py) | yes | kept original (cut read worse; furniture-1) |
+| block/butcher_table_top.png | 16x16 | procedural (make_art_batch.py) | yes | kept original (cut read worse; furniture-1) |
+| block/chair_seat.png | 16x16 | procedural (make_art_batch.py) | yes | kept original (cut read worse; furniture-1) |
+| block/chair_wood.png | 16x16 | procedural (make_art_batch.py) | yes | kept original (cut read worse; furniture-1) |
 | block/chess_table_top.png | 16x16 | Higgsfield (ai_textures.py) | no | already Higgsfield |
-| block/colored_lamp_black.png | 16x16 | hand/script-made (no tool in repo) | yes | done (lamps) |
-| block/colored_lamp_blue.png | 16x16 | hand/script-made (no tool in repo) | yes | done (lamps) |
-| block/colored_lamp_brown.png | 16x16 | hand/script-made (no tool in repo) | yes | done (lamps) |
-| block/colored_lamp_cyan.png | 16x16 | hand/script-made (no tool in repo) | yes | done (lamps) |
-| block/colored_lamp_gray.png | 16x16 | hand/script-made (no tool in repo) | yes | done (lamps) |
-| block/colored_lamp_green.png | 16x16 | hand/script-made (no tool in repo) | yes | done (lamps) |
-| block/colored_lamp_light_blue.png | 16x16 | hand/script-made (no tool in repo) | yes | done (lamps) |
-| block/colored_lamp_light_gray.png | 16x16 | hand/script-made (no tool in repo) | yes | done (lamps) |
-| block/colored_lamp_lime.png | 16x16 | hand/script-made (no tool in repo) | yes | done (lamps) |
-| block/colored_lamp_magenta.png | 16x16 | hand/script-made (no tool in repo) | yes | done (lamps) |
+| block/colored_lamp_black.png | 16x16 | hand/script-made (no tool in repo) | yes | kept original (cut read worse; lamps) |
+| block/colored_lamp_blue.png | 16x16 | hand/script-made (no tool in repo) | yes | kept original (cut read worse; lamps) |
+| block/colored_lamp_brown.png | 16x16 | hand/script-made (no tool in repo) | yes | kept original (cut read worse; lamps) |
+| block/colored_lamp_cyan.png | 16x16 | hand/script-made (no tool in repo) | yes | kept original (cut read worse; lamps) |
+| block/colored_lamp_gray.png | 16x16 | hand/script-made (no tool in repo) | yes | kept original (cut read worse; lamps) |
+| block/colored_lamp_green.png | 16x16 | hand/script-made (no tool in repo) | yes | kept original (cut read worse; lamps) |
+| block/colored_lamp_light_blue.png | 16x16 | hand/script-made (no tool in repo) | yes | kept original (cut read worse; lamps) |
+| block/colored_lamp_light_gray.png | 16x16 | hand/script-made (no tool in repo) | yes | kept original (cut read worse; lamps) |
+| block/colored_lamp_lime.png | 16x16 | hand/script-made (no tool in repo) | yes | kept original (cut read worse; lamps) |
+| block/colored_lamp_magenta.png | 16x16 | hand/script-made (no tool in repo) | yes | kept original (cut read worse; lamps) |
 | block/colored_lamp_off.png | 16x16 | hand/script-made (no tool in repo) | yes | done (power-4) |
-| block/colored_lamp_orange.png | 16x16 | hand/script-made (no tool in repo) | yes | done (lamps) |
-| block/colored_lamp_pink.png | 16x16 | hand/script-made (no tool in repo) | yes | done (lamps) |
-| block/colored_lamp_purple.png | 16x16 | hand/script-made (no tool in repo) | yes | done (lamps) |
-| block/colored_lamp_red.png | 16x16 | hand/script-made (no tool in repo) | yes | done (lamps) |
-| block/colored_lamp_white.png | 16x16 | hand/script-made (no tool in repo) | yes | done (lamps) |
-| block/colored_lamp_yellow.png | 16x16 | hand/script-made (no tool in repo) | yes | done (lamps) |
+| block/colored_lamp_orange.png | 16x16 | hand/script-made (no tool in repo) | yes | kept original (cut read worse; lamps) |
+| block/colored_lamp_pink.png | 16x16 | hand/script-made (no tool in repo) | yes | kept original (cut read worse; lamps) |
+| block/colored_lamp_purple.png | 16x16 | hand/script-made (no tool in repo) | yes | kept original (cut read worse; lamps) |
+| block/colored_lamp_red.png | 16x16 | hand/script-made (no tool in repo) | yes | kept original (cut read worse; lamps) |
+| block/colored_lamp_white.png | 16x16 | hand/script-made (no tool in repo) | yes | kept original (cut read worse; lamps) |
+| block/colored_lamp_yellow.png | 16x16 | hand/script-made (no tool in repo) | yes | kept original (cut read worse; lamps) |
 | block/combustion_generator_lv_front.png | 16x16 | hand/script-made (no tool in repo) | yes | kept original (cut read worse; power-3) |
 | block/combustion_generator_lv_side.png | 16x16 | hand/script-made (no tool in repo) | yes | done (power-3) |
 | block/combustion_generator_lv_top.png | 16x16 | hand/script-made (no tool in repo) | yes | kept original (cut read worse; power-3) |
@@ -111,10 +111,10 @@ References: `block/furniture_wood`, `block/prison_iron`, `block/warden_desk_fron
 | block/corn_stage1.png | 16x16 | procedural (make_crops.py) | yes | pending (crops) |
 | block/corn_stage2.png | 16x16 | procedural (make_crops.py) | yes | pending (crops) |
 | block/corn_stage3.png | 16x16 | procedural (make_crops.py) | yes | pending (crops) |
-| block/corpse_cloth.png | 16x16 | procedural (make_corpse_blocks.py) | yes | done (furniture-1) |
-| block/corpse_skin.png | 16x16 | procedural (make_corpse_blocks.py) | yes | done (furniture-1) |
+| block/corpse_cloth.png | 16x16 | procedural (make_corpse_blocks.py) | yes | kept original (cut read worse; furniture-1) |
+| block/corpse_skin.png | 16x16 | procedural (make_corpse_blocks.py) | yes | kept original (cut read worse; furniture-1) |
 | block/dining_table_leg.png | 16x16 | procedural (make_dining.py) | yes | kept original (cut read worse; furniture-1) |
-| block/dining_table_top.png | 16x16 | procedural (make_dining.py) | yes | done (furniture-1) |
+| block/dining_table_top.png | 16x16 | procedural (make_dining.py) | yes | kept original (cut read worse; furniture-1) |
 | block/electric_freezer_front.png | 16x16 | hand/script-made (no tool in repo) | yes | done (power-4) |
 | block/electric_freezer_side.png | 16x16 | hand/script-made (no tool in repo) | yes | done (power-4) |
 | block/electric_freezer_top.png | 16x16 | hand/script-made (no tool in repo) | yes | done (power-4) |
@@ -128,16 +128,16 @@ References: `block/furniture_wood`, `block/prison_iron`, `block/warden_desk_fron
 | block/electric_workshop_top.png | 16x16 | hand/script-made (no tool in repo) | yes | done (power-4) |
 | block/fabrication_bench_board.png | 16x16 | procedural (make_bench.py) | no | model UVs sample positioned features (swatches, tools, drawers) of this texture |
 | block/fabrication_bench_drawers.png | 16x16 | procedural (make_bench.py) | no | model UVs sample positioned features (swatches, tools, drawers) of this texture |
-| block/fabrication_bench_iron.png | 16x16 | procedural (make_bench.py) | yes | pending (furniture-2) |
-| block/fabrication_bench_lamp.png | 16x16 | procedural (make_bench.py) | yes | pending (furniture-2) |
-| block/fabrication_bench_light.png | 16x16 | procedural (make_bench.py) | yes | pending (furniture-2) |
-| block/fabrication_bench_steel.png | 16x16 | procedural (make_bench.py) | yes | pending (furniture-2) |
-| block/fabrication_bench_top.png | 16x16 | procedural (make_bench.py) | yes | pending (furniture-2) |
-| block/feed_trough_feed.png | 16x16 | procedural (make_feed_blocks.py) | yes | pending (furniture-2) |
-| block/feed_trough_inside.png | 16x16 | procedural (make_feed_blocks.py) | yes | pending (furniture-2) |
-| block/feed_trough_side.png | 16x16 | procedural (make_feed_blocks.py) | yes | pending (furniture-2) |
-| block/feeding_spot_side.png | 16x16 | procedural (make_feed_blocks.py) | yes | pending (furniture-2) |
-| block/feeding_spot_top.png | 16x16 | procedural (make_feed_blocks.py) | yes | pending (furniture-2) |
+| block/fabrication_bench_iron.png | 16x16 | procedural (make_bench.py) | yes | kept original (cut read worse; furniture-2) |
+| block/fabrication_bench_lamp.png | 16x16 | procedural (make_bench.py) | yes | kept original (cut read worse; furniture-2) |
+| block/fabrication_bench_light.png | 16x16 | procedural (make_bench.py) | yes | kept original (cut read worse; furniture-2) |
+| block/fabrication_bench_steel.png | 16x16 | procedural (make_bench.py) | yes | kept original (cut read worse; furniture-2) |
+| block/fabrication_bench_top.png | 16x16 | procedural (make_bench.py) | yes | kept original (cut read worse; furniture-2) |
+| block/feed_trough_feed.png | 16x16 | procedural (make_feed_blocks.py) | yes | kept original (cut read worse; furniture-2) |
+| block/feed_trough_inside.png | 16x16 | procedural (make_feed_blocks.py) | yes | kept original (cut read worse; furniture-2) |
+| block/feed_trough_side.png | 16x16 | procedural (make_feed_blocks.py) | yes | kept original (cut read worse; furniture-2) |
+| block/feeding_spot_side.png | 16x16 | procedural (make_feed_blocks.py) | yes | kept original (cut read worse; furniture-2) |
+| block/feeding_spot_top.png | 16x16 | procedural (make_feed_blocks.py) | yes | kept original (cut read worse; furniture-2) |
 | block/filth_animal_filth_1.png | 16x16 | procedural (make_filth.py) | yes | pending (filth) |
 | block/filth_animal_filth_2.png | 16x16 | procedural (make_filth.py) | yes | pending (filth) |
 | block/filth_animal_filth_3.png | 16x16 | procedural (make_filth.py) | yes | pending (filth) |
@@ -199,11 +199,11 @@ References: `block/furniture_wood`, `block/prison_iron`, `block/warden_desk_fron
 | block/filth_vomit_3.png | 16x16 | procedural (make_filth.py) | yes | pending (filth) |
 | block/filth_vomit_4.png | 16x16 | procedural (make_filth.py) | yes | pending (filth) |
 | block/filth_vomit_5.png | 16x16 | procedural (make_filth.py) | yes | pending (filth) |
-| block/fireplace_ash_log.png | 16x16 | procedural (make_fireplace.py) | yes | pending (furniture-2) |
-| block/fireplace_front.png | 16x16 | procedural (make_fireplace.py) | yes | pending (furniture-2) |
-| block/fireplace_side.png | 16x16 | procedural (make_fireplace.py) | yes | pending (furniture-2) |
-| block/fireplace_soot.png | 16x16 | procedural (make_fireplace.py) | yes | done (furniture-1) |
-| block/fireplace_top.png | 16x16 | procedural (make_fireplace.py) | yes | pending (furniture-2) |
+| block/fireplace_ash_log.png | 16x16 | procedural (make_fireplace.py) | yes | kept original (cut read worse; furniture-2) |
+| block/fireplace_front.png | 16x16 | procedural (make_fireplace.py) | yes | kept original (cut read worse; furniture-2) |
+| block/fireplace_side.png | 16x16 | procedural (make_fireplace.py) | yes | kept original (cut read worse; furniture-2) |
+| block/fireplace_soot.png | 16x16 | procedural (make_fireplace.py) | yes | kept original (cut read worse; furniture-1) |
+| block/fireplace_top.png | 16x16 | procedural (make_fireplace.py) | yes | kept original (cut read worse; furniture-2) |
 | block/food_trough_gruel.png | 16x16 | Higgsfield (ai_textures.py) | no | already Higgsfield |
 | block/food_trough_side.png | 16x16 | Higgsfield (ai_textures.py) | no | already Higgsfield |
 | block/furniture_pieces.png | 16x16 | procedural (make_blocks.py) | no | model UVs sample positioned features (swatches, tools, drawers) of this texture |
@@ -219,11 +219,11 @@ References: `block/furniture_wood`, `block/prison_iron`, `block/warden_desk_fron
 | block/hoopstone.png | 16x16 | Higgsfield (ai_textures.py) | no | already Higgsfield |
 | block/horseshoe_pin.png | 16x16 | Higgsfield (ai_textures.py) | no | already Higgsfield |
 | block/horseshoe_pit.png | 16x16 | Higgsfield (ai_textures.py) | no | already Higgsfield |
-| block/hut_gatehouse_bell.png | 16x16 | procedural (make_art_batch.py) | yes | pending (furniture-2) |
-| block/hut_stable_saddle.png | 16x16 | procedural (make_art_batch.py) | yes | pending (furniture-2) |
-| block/ice_box_frost.png | 16x16 | procedural (make_icebox.py) | yes | pending (decor-items) |
-| block/ice_box_metal.png | 16x16 | procedural (make_icebox.py) | yes | pending (decor-items) |
-| block/ice_box_wood.png | 16x16 | procedural (make_icebox.py) | yes | pending (decor-items) |
+| block/hut_gatehouse_bell.png | 16x16 | procedural (make_art_batch.py) | yes | kept original (cut read worse; furniture-2) |
+| block/hut_stable_saddle.png | 16x16 | procedural (make_art_batch.py) | yes | kept original (cut read worse; furniture-2) |
+| block/ice_box_frost.png | 16x16 | procedural (make_icebox.py) | yes | kept original (cut read worse; decor-items) |
+| block/ice_box_metal.png | 16x16 | procedural (make_icebox.py) | yes | kept original (cut read worse; decor-items) |
+| block/ice_box_wood.png | 16x16 | procedural (make_icebox.py) | yes | kept original (cut read worse; decor-items) |
 | block/minecolonies/block_dyer.png | 32x32 | MineColonies copy | no | third-party MineColonies art |
 | block/minecolonies/block_fisher.png | 32x32 | MineColonies copy | no | third-party MineColonies art |
 | block/minecolonies/blockalchemist.png | 32x32 | MineColonies copy | no | third-party MineColonies art |
@@ -547,13 +547,13 @@ References: `block/furniture_wood`, `block/prison_iron`, `block/warden_desk_fron
 | block/rice_stage1.png | 16x16 | procedural (make_crops.py) | yes | pending (crops) |
 | block/rice_stage2.png | 16x16 | procedural (make_crops.py) | yes | pending (crops) |
 | block/rice_stage3.png | 16x16 | procedural (make_crops.py) | yes | pending (crops) |
-| block/sculptors_table_block.png | 16x16 | procedural (make_sculptures.py) | yes | pending (decor-items) |
-| block/sculptors_table_tool.png | 16x16 | procedural (make_sculptures.py) | yes | pending (decor-items) |
-| block/sculptors_table_top.png | 16x16 | procedural (make_sculptures.py) | yes | pending (decor-items) |
-| block/sculptors_table_wood.png | 16x16 | procedural (make_sculptures.py) | yes | pending (decor-items) |
-| block/sculpture_dark.png | 16x16 | procedural (make_sculptures.py) | yes | pending (decor-items) |
-| block/sculpture_figure.png | 16x16 | procedural (make_sculptures.py) | yes | pending (decor-items) |
-| block/sculpture_plinth.png | 16x16 | procedural (make_sculptures.py) | yes | pending (decor-items) |
+| block/sculptors_table_block.png | 16x16 | procedural (make_sculptures.py) | yes | kept original (cut read worse; decor-items) |
+| block/sculptors_table_tool.png | 16x16 | procedural (make_sculptures.py) | yes | kept original (cut read worse; decor-items) |
+| block/sculptors_table_top.png | 16x16 | procedural (make_sculptures.py) | yes | kept original (cut read worse; decor-items) |
+| block/sculptors_table_wood.png | 16x16 | procedural (make_sculptures.py) | yes | kept original (cut read worse; decor-items) |
+| block/sculpture_dark.png | 16x16 | procedural (make_sculptures.py) | yes | kept original (cut read worse; decor-items) |
+| block/sculpture_figure.png | 16x16 | procedural (make_sculptures.py) | yes | kept original (cut read worse; decor-items) |
+| block/sculpture_plinth.png | 16x16 | procedural (make_sculptures.py) | yes | kept original (cut read worse; decor-items) |
 | block/shingles.png | 16x16 | procedural (make_blocks.py) | yes | pending (items-2) |
 | block/solar_panel_ulv_side.png | 16x16 | hand/script-made (no tool in repo) | yes | done (power-3) |
 | block/solar_panel_ulv_top.png | 16x16 | hand/script-made (no tool in repo) | yes | done (power-3) |
@@ -1030,17 +1030,17 @@ References: `block/furniture_wood`, `block/prison_iron`, `block/warden_desk_fron
 | item/relic_leg.png | 16x16 | procedural (make_part_icons.py) | no | owner rejected the Higgsfield part icons; hand-finished set gated by check_part_icons.py (specs/ART-part-icons.md) |
 | item/relic_leg_clean.png | 16x16 | procedural (make_part_icons.py) | no | owner rejected the Higgsfield part icons; hand-finished set gated by check_part_icons.py (specs/ART-part-icons.md) |
 | item/revival_serum.png | 16x16 | hand/script-made (no tool in repo) | yes | pending (items) |
-| item/rice.png | 16x16 | procedural (make_crops.py) | yes | pending (decor-items) |
-| item/rice_bowl.png | 16x16 | procedural (make_art_batch.py) | yes | pending (decor-items) |
-| item/rice_seeds.png | 16x16 | procedural (make_crops.py) | yes | pending (decor-items) |
-| item/roasted_corn.png | 16x16 | procedural (make_crops.py) | yes | pending (decor-items) |
+| item/rice.png | 16x16 | procedural (make_crops.py) | yes | kept original (cut read worse; decor-items) |
+| item/rice_bowl.png | 16x16 | procedural (make_art_batch.py) | yes | kept original (cut read worse; decor-items) |
+| item/rice_seeds.png | 16x16 | procedural (make_crops.py) | yes | kept original (cut read worse; decor-items) |
+| item/roasted_corn.png | 16x16 | procedural (make_crops.py) | yes | kept original (cut read worse; decor-items) |
 | item/scimitar.png | 16x16 | MineColonies copy (import_raiders.py) | no | third-party MineColonies art |
 | item/simple_prosthetic_arm.png | 16x16 | procedural (make_part_icons.py) | no | owner rejected the Higgsfield part icons; hand-finished set gated by check_part_icons.py (specs/ART-part-icons.md) |
 | item/simple_prosthetic_arm_clean.png | 16x16 | Higgsfield (ai_textures.py) | no | already Higgsfield |
 | item/simple_prosthetic_leg.png | 16x16 | procedural (make_part_icons.py) | no | owner rejected the Higgsfield part icons; hand-finished set gated by check_part_icons.py (specs/ART-part-icons.md) |
 | item/simple_prosthetic_leg_clean.png | 16x16 | Higgsfield (ai_textures.py) | no | already Higgsfield |
-| item/soybean.png | 16x16 | procedural (make_crops.py) | yes | pending (decor-items) |
-| item/soybean_seeds.png | 16x16 | procedural (make_crops.py) | yes | pending (decor-items) |
+| item/soybean.png | 16x16 | procedural (make_crops.py) | yes | kept original (cut read worse; decor-items) |
+| item/soybean_seeds.png | 16x16 | procedural (make_crops.py) | yes | kept original (cut read worse; decor-items) |
 | item/soybean_stew.png | 16x16 | procedural (make_crops.py) | yes | pending (items-2) |
 | item/stranger_body.png | 16x16 | procedural (make_body_items.py) | yes | pending (items) |
 | item/strawberry.png | 16x16 | procedural (make_crops.py) | yes | pending (items-2) |

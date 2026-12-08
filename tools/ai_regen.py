@@ -41,6 +41,9 @@ KEEP = {
     "block/combustion_generator_mv_front", "block/combustion_generator_mv_top", "block/steam_turbine_lv_front",
     "block/electric_workshop_front", "block/electric_workshop_side", "block/raid_alarm_light_on",
     "block/dining_table_leg", "block/timber_frame",
+    *(f"block/{n}" for n in (
+        "animal_bed_bottom", "animal_bed_cushion", "animal_bed_side", "butcher_table_iron", "butcher_table_leg", "butcher_table_side",
+        "butcher_table_top", "chair_seat", "chair_wood", "corpse_cloth", "corpse_skin", "dining_table_top", "fireplace_soot")),
 }
 
 STEEL = "grey steel casing"
@@ -122,7 +125,7 @@ JOBS = {
         ("block/copper_cable_4x", "face", "dark rubber cable face with four round copper cores in a 2x2 square"),
         ("block/sterile_tile", "face", "clean white ceramic floor tiles in a 2x2 layout with light grey grout lines"),
     ]),
-    "lamps": (BLOCK, "glowing coloured lamps, each a dark grey bevelled casing around a glowing round lamp glass brightest in the middle", 0.0, [
+    "lamps": (BLOCK, "glowing coloured lamps, each a dark grey bevelled casing around a glowing round lamp glass brightest in the middle", 0.8, [
         (f"block/colored_lamp_{c}", "face", f"{w} glowing lamp") for c, w in (
             ("white", "white"), ("light_gray", "light grey"), ("gray", "grey"), ("black", "very dark grey dim"),
             ("brown", "brown"), ("red", "red"), ("orange", "orange"), ("yellow", "yellow"),
@@ -297,6 +300,9 @@ def targets():
                         yield job, f"block/{name}_{s}"
             else:
                 yield job, name
+
+
+KEEP.update(n for job, n in targets() if job in ("lamps", "furniture-2", "decor-items"))
 
 
 def snapshot():
