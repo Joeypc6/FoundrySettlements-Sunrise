@@ -960,7 +960,8 @@ impl Body {
                 continue;
             }
             for i in &part.injuries {
-                p += i.hp * 0.01 * if i.tended.is_some() { 0.5 } else { 1.0 };
+                let kind_mult = if i.kind == Damage::Burn { super::burns::BURN_PAIN_MULT } else { 1.0 };
+                p += i.hp * 0.01 * kind_mult * if i.tended.is_some() { 0.5 } else { 1.0 };
                 p += super::infection::PAIN * i.infection.map_or(0.0, |f| f.severity);
             }
         }
@@ -1143,7 +1144,8 @@ impl Body {
                 i.age += hours;
                 let per_day = if i.stump_of.is_some() && i.tended.is_none() { 0.0 } else { heal_per_day(rest, i.tended) };
                 i.hp = (i.hp - per_day / 24.0 * hours - repair).max(0.0);
-                if was_open && i.hp <= 0.0 && natural && (brain || rng.chance(scar_chance(i.original))) {
+                let scar_p = if i.kind == Damage::Burn { super::burns::burn_scar_chance(i.original, i.tended) } else { scar_chance(i.original) };
+                if was_open && i.hp <= 0.0 && natural && (brain || rng.chance(scar_p)) {
                     scar += 0.05;
                 }
             }

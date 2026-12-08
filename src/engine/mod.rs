@@ -9,6 +9,7 @@
 pub mod animals;
 pub mod bench;
 pub mod buildings;
+pub mod burns;
 pub mod citizens;
 pub mod climate;
 pub mod commands;
@@ -304,8 +305,11 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
                     let player = if kind == "minecraft:player" { e.uuid(host) } else { None };
                     (kind, player)
                 }
-                None => (damage, None),
+                None => (damage.clone(), None),
             };
+            if crate::core::burns::BurnSource::from_damage_type(&damage).is_some() && amount > 0.0 {
+                world::note_colonist_hit(uuid, crate::core::Hit { raw: amount, fin: amount, source: damage, weapon: None, attacker: None });
+            }
             for camp in &mut state.camps {
                 if let Some(id) = camp.by_uuid(uuid) {
                     camp.attacked(id, &by, player, amount, now);
@@ -471,6 +475,8 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
     preview::sync(host, level, time);
     // FILTH-FL3
     filth::slow_pass(host, level, time);
+    // BURN2
+    burns::tick(host, level, time);
 }
 
 /// FACTIONS-EVO WS: closes the evolution day with the camps' points and workers; a new tier is told to all.

@@ -21,6 +21,11 @@ pub fn load(host: &dyn ServerHost, state: &mut State) -> bool {
             state.evolution = file.evolution;
             state.faction_clock = file.faction_clock;
             state.roster = file.roster;
+            state.player_burns = file
+                .player_burns
+                .into_iter()
+                .filter_map(|(k, v)| u128::from_str_radix(&k, 16).ok().map(|u| (u, v)))
+                .collect();
         }
         // An older world: the evolution the level attachment held carries over.
         Ok(Loaded::Missing) => {}
@@ -40,7 +45,13 @@ pub fn save(host: &dyn ServerHost, state: &mut State) {
         return;
     }
     let Some(dir) = dir(host) else { return };
-    let file = WorldFile { version: VERSION, evolution: state.evolution.clone(), faction_clock: state.faction_clock, roster: state.roster.clone() };
+    let player_burns = state
+        .player_burns
+        .iter()
+        .filter(|(_, b)| !b.is_empty())
+        .map(|(u, b)| (format!("{u:032x}"), b.clone()))
+        .collect();
+    let file = WorldFile { version: VERSION, evolution: state.evolution.clone(), faction_clock: state.faction_clock, roster: state.roster.clone(), player_burns };
     let text = file.encode();
     if text == state.world_written {
         return;
