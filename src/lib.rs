@@ -18,8 +18,8 @@ struct Mod;
 
 #[mod_api::sunrise_mod]
 impl Hooks for Mod {
-    fn register(&self, r: &mut dyn Registrar, _cx: &RegistrationContext) {
-        engine::register(r);
+    fn register(&self, r: &mut dyn Registrar, cx: &RegistrationContext) {
+        engine::register(r, cx);
     }
 
     // ---- ANIMALS: each only fans out into `engine::animals`.
@@ -545,6 +545,9 @@ impl Hooks for Mod {
     /// Research: FARMING and MORE_ORES add drops to the camp's crew and allowed players on colony land.
     fn block_drops(&self, level: &dyn LevelHost, event: &mut BlockDropsEvent<'_>) -> Flow {
         if matches!(engine::crops::block_drops(level, event), Flow::Cancel) {
+            return Flow::Cancel;
+        }
+        if matches!(engine::ores::block_drops(level, event), Flow::Cancel) {
             return Flow::Cancel;
         }
         if matches!(engine::townhall::block_drops(level, event), Flow::Cancel) {

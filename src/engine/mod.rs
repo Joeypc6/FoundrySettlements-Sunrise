@@ -48,6 +48,7 @@ pub mod map;
 pub mod markers;
 pub mod mobs;
 pub mod carryon;
+pub mod ores;
 // RAIDS: one engine file per slice.
 pub mod kidnap_world;
 pub mod prison_camp_world;
@@ -149,7 +150,7 @@ pub(crate) fn declare_colonist_attributes(r: &mut dyn EntityAttributesRegistrar)
     let _ = r.declare_entity_attributes(COLONIST, COLONIST_TEMPLATE, Vec::new());
 }
 
-pub fn register(r: &mut dyn Registrar) {
+pub fn register(r: &mut dyn Registrar, cx: &RegistrationContext) {
     state::register(r);
     gore::register(r);
     screens::register(r);
@@ -181,6 +182,7 @@ pub fn register(r: &mut dyn Registrar) {
     infest::register(r);
     mobs::register(r);
     carryon::register(r);
+    ores::register(r, cx);
     declare_colonist_attributes(r);
     r.entity_part(COLONIST, ColonistPart);
 }
@@ -299,6 +301,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
         part_block::set_cap(state.rules.max_placed_parts);
         food::publish(host, &state.rules);
         crops::publish(&state.rules);
+        ores::publish_difficulty(level.difficulty(&*host));
         if state.loaded && time % 200 == 0 {
             crops::publish_climates(&*host, level, &state.camps, time);
         }

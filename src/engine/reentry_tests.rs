@@ -407,8 +407,9 @@ impl Hook {
             Hook::FireplaceUseWithoutItem => {
                 let _ = super::climate::fuel_left_core(POS);
             }
-            // FARMING / MORE_ORES: the claims copy only, never the state.
+            // FARMING / MORE_ORES / ORES: own snapshots only, never the state.
             Hook::BlockDrops => {
+                let _ = super::ores::drop_count_core(Some(super::FAKE_UUID), crate::core::ores::COMPACTED_STEEL);
                 let _ = townhall::drop_bonus_core(Some(super::FAKE_UUID), POS, "minecraft:wheat");
             }
             Hook::FilthDeath => super::filth::note_death("minecraft:cow", POS),

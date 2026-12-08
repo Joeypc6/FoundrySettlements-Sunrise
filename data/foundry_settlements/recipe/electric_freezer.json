@@ -7,7 +7,7 @@
     "IWI"
   ],
   "key": {
-    "I": "minecraft:iron_ingot",
+    "I": "foundry_settlements:steel",
     "P": "minecraft:packed_ice",
     "B": "foundry_settlements:ice_box",
     "W": "foundry_settlements:tin_cable_1x"

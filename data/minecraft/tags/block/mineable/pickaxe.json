@@ -9,6 +9,16 @@
     "foundry_settlements:fireplace",
     "foundry_settlements:named_grave",
     "foundry_settlements:fabrication_bench",
-    "foundry_settlements:sterile_tile"
+    "foundry_settlements:sterile_tile",
+    "foundry_settlements:compacted_plasteel",
+    "foundry_settlements:deepslate_compacted_plasteel",
+    "foundry_settlements:silver_ore",
+    "foundry_settlements:deepslate_silver_ore",
+    "foundry_settlements:compacted_steel",
+    "foundry_settlements:deepslate_compacted_steel",
+    "foundry_settlements:uranium_ore",
+    "foundry_settlements:deepslate_uranium_ore",
+    "foundry_settlements:jade_ore",
+    "foundry_settlements:deepslate_jade_ore"
   ]
 }

@@ -117,6 +117,7 @@ pub mod rf_converter;
 mod rf_converter_tests;
 pub mod presence;
 pub mod prison;
+pub mod ores;
 pub mod quality_stack;
 pub mod research_effects;
 pub mod research_tree;
@@ -176,6 +177,8 @@ mod jail_tests;
 mod lang_tests;
 #[cfg(test)]
 mod modules_tests;
+#[cfg(test)]
+mod ores_tests;
 #[cfg(test)]
 mod permissions_tests;
 #[cfg(test)]
@@ -936,6 +939,8 @@ pub trait World {
         let _ = tool;
         self.harvest(c, pos)
     }
+    /// Sets the active colonist's Mining skill while breaking an ore block so `block_drops` can scale yield.
+    fn set_active_mining_skill(&mut self, _skill: Option<u32>) {}
     /// What the colonist wears and holds, by slot.
     fn equipment(&self, c: ColonistId) -> std::collections::BTreeMap<Slot, String> {
         let _ = c;

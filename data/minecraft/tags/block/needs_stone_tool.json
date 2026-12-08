@@ -1,0 +1,9 @@
+{
+  "replace": false,
+  "values": [
+    "foundry_settlements:silver_ore",
+    "foundry_settlements:deepslate_silver_ore",
+    "foundry_settlements:compacted_steel",
+    "foundry_settlements:deepslate_compacted_steel"
+  ]
+}

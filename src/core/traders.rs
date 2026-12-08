@@ -107,6 +107,8 @@ impl Kind {
                 ("foundry_settlements:corn_seeds", 8),
                 ("foundry_settlements:strawberry_seeds", 8),
                 ("foundry_settlements:soybean_seeds", 8),
+                ("foundry_settlements:steel", 20),
+                ("foundry_settlements:silver", 20),
             ],
             Kind::Combat => &[
                 ("minecraft:iron_sword", 1),
@@ -138,6 +140,9 @@ impl Kind {
                 ("minecraft:slime_ball", 4),
                 ("foundry_settlements:medicine", 2),
                 ("foundry_settlements:advanced_medicine", 1),
+                ("foundry_settlements:plasteel", 10),
+                ("foundry_settlements:uranium", 10),
+                ("foundry_settlements:jade", 12),
             ],
             Kind::Slaver => &[
                 ("minecraft:iron_sword", 1),
@@ -195,6 +200,11 @@ pub fn value(item: &str) -> Option<u32> {
         "foundry_settlements:herbal_medicine" => 55,
         "foundry_settlements:medicine" => 150,
         "foundry_settlements:advanced_medicine" => 400,
+        "foundry_settlements:silver" => 3,
+        "foundry_settlements:steel" => 6,
+        "foundry_settlements:jade" => 15,
+        "foundry_settlements:uranium" => 18,
+        "foundry_settlements:plasteel" => 27,
         // The colony sim's 2 800 silver at 30 to the emerald is about 90 emeralds to buy (640 x 1.4 / 10).
         i if RELIC_PARTS.contains(&i) => RELIC_VALUE,
         // Revival serum: ~140 emeralds to buy (1000 x 1.4 / 10), rarer and pricier than relic parts.

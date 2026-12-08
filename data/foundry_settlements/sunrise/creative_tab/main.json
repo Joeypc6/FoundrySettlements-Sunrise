@@ -157,6 +157,21 @@
     "foundry_settlements:soybean",
     "foundry_settlements:rice_bowl",
     "foundry_settlements:roasted_corn",
-    "foundry_settlements:soybean_stew"
+    "foundry_settlements:soybean_stew",
+    "foundry_settlements:compacted_plasteel",
+    "foundry_settlements:deepslate_compacted_plasteel",
+    "foundry_settlements:plasteel",
+    "foundry_settlements:silver_ore",
+    "foundry_settlements:deepslate_silver_ore",
+    "foundry_settlements:silver",
+    "foundry_settlements:compacted_steel",
+    "foundry_settlements:deepslate_compacted_steel",
+    "foundry_settlements:steel",
+    "foundry_settlements:uranium_ore",
+    "foundry_settlements:deepslate_uranium_ore",
+    "foundry_settlements:uranium",
+    "foundry_settlements:jade_ore",
+    "foundry_settlements:deepslate_jade_ore",
+    "foundry_settlements:jade"
   ]
 }

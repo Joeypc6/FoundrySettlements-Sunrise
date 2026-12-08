@@ -284,6 +284,8 @@ pub struct Rules {
     pub events_enabled: bool,
     pub events_difficulty: String,
     pub events_min_gap_days: i32,
+    // ORES (#232)
+    pub ore_worldgen: bool,
 }
 
 /// One switch per carryable kind; the pickup reads them at each click.
@@ -541,6 +543,8 @@ impl Default for Rules {
             events_enabled: true,
             events_difficulty: "normal".to_owned(),
             events_min_gap_days: 2,
+            // ORES (#232)
+            ore_worldgen: true,
         }
     }
 }
@@ -552,7 +556,7 @@ enum Kind {
     Choice(&'static [&'static str]),
 }
 
-const KEYS: [(&str, Kind); 203] = [
+const KEYS: [(&str, Kind); 204] = [
     ("min_colony_distance", Kind::Int(1, 200)),
     ("initial_colony_size", Kind::Int(1, 15)),
     ("max_colony_size", Kind::Int(1, 250)),
@@ -777,6 +781,8 @@ const KEYS: [(&str, Kind); 203] = [
     ("events_enabled", Kind::Bool),
     ("events_difficulty", Kind::Choice(&["easy", "normal", "hard"])),
     ("events_min_gap_days", Kind::Int(0, 30)),
+    // ORES (#232)
+    ("ore_worldgen", Kind::Bool),
 ];
 
 impl Rules {
@@ -1013,6 +1019,8 @@ impl Rules {
             "lights_flicker" => &mut self.lights_flicker,
             // EVENTS (#172)
             "events_enabled" => &mut self.events_enabled,
+            // ORES (#232)
+            "ore_worldgen" => &mut self.ore_worldgen,
             _ => return None,
         })
     }
