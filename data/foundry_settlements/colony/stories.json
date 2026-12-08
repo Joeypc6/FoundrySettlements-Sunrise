@@ -6,6 +6,8 @@
         "minecraft:is_river",
         "minecraft:is_beach",
         "minecraft:is_ocean",
+        "minecraft:has_structure/village_plains",
+        "foundry_settlements:humidbiomes",
         "c:is_plains",
         "c:is_wet"
       ],
@@ -22,9 +24,10 @@
       "type": "abandoned_name",
       "biome_tags": [
         "minecraft:is_taiga",
+        "minecraft:is_mountain",
+        "foundry_settlements:coldbiomes",
         "c:is_snowy",
-        "c:is_cold",
-        "minecraft:is_mountain"
+        "c:is_cold"
       ],
       "strings": [
         "Silvervale",
@@ -37,9 +40,11 @@
       "type": "abandoned_name",
       "biome_tags": [
         "minecraft:is_badlands",
+        "minecraft:is_savanna",
+        "minecraft:has_structure/desert_pyramid",
+        "foundry_settlements:drybiomes",
         "c:is_desert",
-        "c:is_dry",
-        "minecraft:is_savanna"
+        "c:is_dry"
       ],
       "strings": [
         "Goldenridge",
