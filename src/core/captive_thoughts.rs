@@ -262,6 +262,7 @@ pub fn on_learned_death(camp: &mut Camp, record_id: u32, name: &str, now: u64) {
         remembered,
         apparel,
         buried: None,
+        revived: None,
     });
     camp.apply_death_mourning(ColonistId(record_id), None, now);
     kinship::on_death(camp, ColonistId(record_id));
@@ -292,4 +293,29 @@ pub fn on_learned_turned(camp: &mut Camp, record_id: u32, now: u64) {
 /// Removes turned thoughts for `record_id` (e.g. when a turned captive is captured as a prisoner).
 pub fn clear_turned(camp: &mut Camp, record_id: u32) {
     remove_by_keys(camp, record_id, &TURNED_KEYS);
+}
+
+/// Recruited turned captive comes home (`KIDNAP.md` 2.5): section 4.2 cheer without `RESCUED`.
+pub fn on_home_recruited(camp: &mut Camp, id: ColonistId, now: u64) {
+    let source = Some(id.0);
+    remove_by_keys(camp, id.0, &TAKEN_KEYS);
+    remove_by_keys(camp, id.0, &TURNED_KEYS);
+    let rules = camp.rt.rules.clone();
+    let tiers: Vec<(usize, TieTier)> = (0..camp.colonists.len())
+        .filter(|&i| camp.colonists[i].id != id && camp.colonists[i].prisoner.is_none())
+        .map(|i| (i, strongest_tie(camp, i, id)))
+        .collect();
+    for (i, tier) in tiers {
+        let pick = match tier {
+            TieTier::Lover => Some((&HOME_LOVER, rules.mood_home_lover)),
+            TieTier::Family => Some((&HOME_FAMILY, rules.mood_home_family)),
+            TieTier::Friend => Some((&HOME_FRIEND, rules.mood_home_friend)),
+            TieTier::Rival => None,
+            TieTier::Colonist => Some((&HOME_COLONIST, rules.mood_home_colonist)),
+        };
+        if let Some((def, raw)) = pick {
+            let c = &mut camp.colonists[i];
+            c.thoughts.add_def(def, raw, now, &c.traits, source);
+        }
+    }
 }

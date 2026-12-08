@@ -101,6 +101,9 @@ pub enum Kind {
 impl Kind {
     /// What a captured creature of this entity type is: the raiders (None: not capturable).
     pub fn of_entity(entity: &str) -> Option<Kind> {
+        if entity == super::turned::ENTITY {
+            return Some(Kind::Raider);
+        }
         if let Some((culture, _)) = super::raids::raider(entity) {
             return Some(if culture == super::raids::Culture::Pirate { Kind::Raider } else { Kind::Barbarian });
         }
@@ -177,6 +180,9 @@ pub struct Prisoner {
     /// A stranger of no faction (a wanderer): no goodwill moves with what happens to it.
     #[serde(default)]
     pub factionless: bool,
+    /// KIDNAP K10: a turned captive recaptured in a raid; recruiting brings them home (4.2 without RESCUED).
+    #[serde(default)]
+    pub was_turned_captive: bool,
 }
 
 impl Prisoner {
@@ -254,6 +260,7 @@ pub fn capture_of(seed: u64, id: u64, kind: Kind, faction: Option<u8>, downed: b
             guilty_until: 0,
             was_colonist: false,
             factionless: false,
+            was_turned_captive: false,
         },
         angers_faction: !kind.guilty(),
         faction,

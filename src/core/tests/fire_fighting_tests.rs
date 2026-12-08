@@ -204,7 +204,7 @@ fn only_a_free_colonist_with_the_column_on_who_is_no_pyromaniac_fights() {
     camp.rt.downed.push(camp.colonists[0].id);
     assert!(!camp.can_fight(0));
     camp.rt.downed.clear();
-    camp.colonists[0].prisoner = Some(crate::core::prison::Prisoner { id: 1, kind: crate::core::prison::Kind::Raider, resistance: 1.0, order: crate::core::prison::Order::Recruit, mood: 0, food: 1.0, cot: [0, 64, 0], break_in: 100.0, since_talk: 0, faction: None, guilty_until: 0, was_colonist: false, factionless: false });
+    camp.colonists[0].prisoner = Some(crate::core::prison::Prisoner { id: 1, kind: crate::core::prison::Kind::Raider, resistance: 1.0, order: crate::core::prison::Order::Recruit, mood: 0, food: 1.0, cot: [0, 64, 0], break_in: 100.0, since_talk: 0, faction: None, guilty_until: 0, was_colonist: false, factionless: false, was_turned_captive: false });
     assert!(!camp.can_fight(0));
     camp.colonists[0].prisoner = None;
     camp.colonists[0].burning = Some(Attached { size: 0.2, next: 0 });

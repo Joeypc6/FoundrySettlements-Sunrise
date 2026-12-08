@@ -278,7 +278,7 @@ fn spawner_removed_per_kill_threshold() {
     assert_eq!(sea.id_at(first_spawner), SPAWNER);
     for k in 1..=7 {
         let uid = 10_000 + k;
-        camp.raids.active.as_mut().unwrap().points[0].members.push(Member { uuid: uid, kind: "foundry_settlements:pirate".into(), elite: false });
+        camp.raids.active.as_mut().unwrap().points[0].members.push(Member { uuid: uid, kind: "foundry_settlements:pirate".into(), elite: false, turned_record: None });
         assert!(raid_run::died(&mut camp, uid));
         let left = camp.raids.active.as_ref().unwrap().points[0].spawners.len();
         if k <= 6 {

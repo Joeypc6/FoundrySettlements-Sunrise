@@ -101,7 +101,7 @@ fn death_leaves_corpse_once_and_caps() {
     camp.add_corpse("Ann".into(), crate::core::corpses::Origin::Colonist, true, None, [1, 64, 1], 0);
     for i in 0..CORPSE_CAP as u128 + 5 {
         let uuid = 50_000 + i;
-        camp.raid_ai.fates.downed.push(raid_fate::Down { uuid, kind: "foundry_settlements:pirate".into(), faction: None, since: 0 });
+        camp.raid_ai.fates.downed.push(raid_fate::Down { uuid, kind: "foundry_settlements:pirate".into(), faction: None, since: 0, turned_record: None });
         assert!(raid_fate::died(&mut camp, uuid, "foundry_settlements:pirate", fell, 2000 + i as u64));
     }
     let raiders: Vec<_> = camp.corpses.iter().filter(|c| c.origin == crate::core::corpses::Origin::Raider).collect();

@@ -207,7 +207,7 @@ fn hiring_respects_room_and_prisoners() {
     assert!(assign(&mut camp, 9, ids[2]).is_err(), "no such hut");
     assert!(unassign(&mut camp, ids[0]));
     assert!(assign(&mut camp, 2, ids[2]).is_ok());
-    camp.colonists[3].prisoner = Some(super::prison::Prisoner { id: 1, kind: super::prison::Kind::Raider, resistance: 5.0, order: super::prison::Order::Recruit, mood: 0, food: 1.0, cot: [0, 64, 0], break_in: 100.0, since_talk: 0, faction: None, guilty_until: 0, was_colonist: false, factionless: false });
+    camp.colonists[3].prisoner = Some(super::prison::Prisoner { id: 1, kind: super::prison::Kind::Raider, resistance: 5.0, order: super::prison::Order::Recruit, mood: 0, food: 1.0, cot: [0, 64, 0], break_in: 100.0, since_talk: 0, faction: None, guilty_until: 0, was_colonist: false, factionless: false, was_turned_captive: false });
     assert!(assign(&mut camp, 3, ids[3]).is_err(), "a prisoner can't work");
 }
 

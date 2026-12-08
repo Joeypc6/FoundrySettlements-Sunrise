@@ -102,6 +102,123 @@ pub fn read_epitaph(host: &mut dyn ServerHost, player: u128, pos: Pos) {
     }
 }
 
+/// Pure state half of checking whether `player` may use revival serum on a corpse at `pos`.
+/// Uses `try_with_state` and fails closed (`None`) when `STATE` is held (re-entrancy safe).
+pub(crate) fn try_plan_revive(player: u128, pos: Pos) -> Option<Result<(usize, u32, String), crate::core::Line>> {
+    state::try_with_state(|state| {
+        for (ci, camp) in state.camps.iter().enumerate() {
+            let Some(corpse) = camp.corpse_at(pos) else { continue };
+            if !camp.can(player, crate::core::permissions::Action::ManageHuts) {
+                return Err(line!("message.foundry_settlements.no_manage_huts", "Your rank may not manage huts."));
+            }
+            return match camp.can_revive_corpse(corpse.id) {
+                Ok((_, name)) => Ok((ci, corpse.id, name.to_owned())),
+                Err(err) => Err(err.line()),
+            };
+        }
+        Err(crate::core::revival::ReviveError::NoCorpse.line())
+    })
+}
+
+/// `right_click_block` hook (server): use `foundry_settlements:revival_serum` on a `corpse` block.
+pub fn use_serum_on_corpse(host: &mut dyn ServerHost, event: &mut RightClickBlockEvent<'_>) -> Flow {
+    if event.click.hand != Hand::Main {
+        return Flow::Continue;
+    }
+    let Some(stack) = event.click.stack else {
+        return Flow::Continue;
+    };
+    if stack.item().id(&*host) != Some(crate::core::revival::SERUM_ITEM) {
+        return Flow::Continue;
+    }
+    let Some(player) = host.player(event.click.player) else {
+        return Flow::Continue;
+    };
+    let Some(level) = player.level(&*host) else {
+        return Flow::Continue;
+    };
+    let pos = event.click.pos;
+    if !level.block_state(&*host, pos).is_some_and(|s| s.block().id(&*host) == Some(corpses::BLOCK)) {
+        return Flow::Continue;
+    }
+    let Some(plan) = try_plan_revive(event.click.player, pos) else {
+        return Flow::Continue;
+    };
+    let (camp_idx, corpse_id, name) = match plan {
+        Ok(p) => p,
+        Err(msg) => {
+            let _ = player.action_bar(host, lang::text(&msg));
+            *event.cancellation_result = InteractionResult::Consume;
+            return Flow::Cancel;
+        }
+    };
+    let spawn_at = [pos[0] as f64 + 0.5, pos[1] as f64, pos[2] as f64 + 0.5];
+    let Some(entity) = level.spawn_mob(host, super::COLONIST, spawn_at, SpawnReason::Command) else {
+        let _ = player.action_bar(host, crate::tr!("message.foundry_settlements.recruit_spawn_failed", "The colonist couldn't be spawned here."));
+        *event.cancellation_result = InteractionResult::Consume;
+        return Flow::Cancel;
+    };
+    let Some(uuid) = entity.uuid(host) else {
+        let _ = entity.discard(host);
+        *event.cancellation_result = InteractionResult::Consume;
+        return Flow::Cancel;
+    };
+    super::colonist_joined(host, entity);
+    let _ = entity.set_custom_name(host, Some(Text::literal(name)));
+    let now = level.game_time(&*host).unwrap_or(0).max(0) as u64;
+    let finished = state::try_with_state(|state| {
+        let Some(camp) = state.camps.get_mut(camp_idx) else {
+            return Err(crate::core::revival::ReviveError::NoCorpse);
+        };
+        let res = camp.revive_corpse_record(corpse_id, uuid, now);
+        if res.is_ok() {
+            state.dirty = true;
+        }
+        res
+    });
+    match finished {
+        Some(Ok((outcome, placed))) => {
+            if placed && level.block_state(&*host, outcome.pos).is_some_and(|s| s.block().id(&*host) == Some(corpses::BLOCK)) {
+                let air = {
+                    let states = host.block_states();
+                    states.metadata().and_then(|meta| meta.default_state(meta.key("minecraft:air")?).ok())
+                };
+                if let Some(air) = air {
+                    super::damage::excuse(outcome.pos);
+                    let _ = level.set_block(host, outcome.pos, air, BlockUpdateFlags::CLIENTS);
+                }
+            }
+            if player.game_mode(&*host) != Some(GameMode::Creative) {
+                if let Some(living) = host.living(player.entity()) {
+                    let _ = living.set_hand_item(host, event.click.hand, stack.clone().shrink(1));
+                }
+            }
+            let notice = match outcome.side_effect {
+                Some(kind) => line!(
+                    "message.foundry_settlements.revived_with_effect",
+                    "%s was revived, but suffers from %s.",
+                    outcome.name,
+                    kind.name_line()
+                ),
+                None => line!("message.foundry_settlements.revived", "%s was revived.", outcome.name),
+            };
+            let _ = player.tell(host, lang::text(&notice));
+            *event.cancellation_result = InteractionResult::SuccessServer;
+            Flow::Cancel
+        }
+        Some(Err(err)) => {
+            let _ = entity.discard(host);
+            let _ = player.action_bar(host, lang::text(&err.line()));
+            *event.cancellation_result = InteractionResult::Consume;
+            Flow::Cancel
+        }
+        None => {
+            let _ = entity.discard(host);
+            Flow::Continue
+        }
+    }
+}
+
 /// "Here lies <name>, died on day <n>" for the grave at `pos`.
 pub fn epitaph(state: &state::State, pos: Pos) -> Option<crate::core::Line> {
     let burial = state.camps.iter().find_map(|c| c.burial_at(pos))?;

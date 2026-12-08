@@ -238,6 +238,10 @@ pub struct Rules {
     pub boss_remains: bool,
     /// Who a player may carry with Carry On (`carry.*`).
     pub carry: CarryRules,
+    /// Revival serum: allow late-tech synthesis after `foundry/revival_serum` research (default false).
+    pub revival_serum_craftable: bool,
+    /// Revival serum: roll decay-scaled side effects on revival (default true).
+    pub revival_side_effects: bool,
     // FOOD1 / FOOD2
     /// Enables rebalanced food nutrition, colonist hunger drain, and crop growth/yield tuning.
     pub food_rebalance: bool,
@@ -475,6 +479,8 @@ impl Default for Rules {
             old_dangers: true,
             boss_remains: true,
             carry: CarryRules::default(),
+            revival_serum_craftable: false,
+            revival_side_effects: true,
             // FOOD1 / FOOD2
             food_rebalance: true,
             food_rebalance_affects_player: true,
@@ -490,7 +496,7 @@ enum Kind {
     Bool,
 }
 
-const KEYS: [(&str, Kind); 184] = [
+const KEYS: [(&str, Kind); 186] = [
     ("min_colony_distance", Kind::Int(1, 200)),
     ("initial_colony_size", Kind::Int(1, 15)),
     ("max_colony_size", Kind::Int(1, 250)),
@@ -685,6 +691,9 @@ const KEYS: [(&str, Kind); 184] = [
     ("carry.animals_downed", Kind::Bool),
     ("carry.animal_corpses", Kind::Bool),
     ("carry.animals_tamed", Kind::Bool),
+    // REVIVAL
+    ("revival_serum_craftable", Kind::Bool),
+    ("revival_side_effects", Kind::Bool),
     // FOOD1 / FOOD2
     ("food_rebalance", Kind::Bool),
     ("food_rebalance_affects_player", Kind::Bool),
@@ -897,6 +906,8 @@ impl Rules {
             "carry.animals_downed" => &mut self.carry.animals_downed,
             "carry.animal_corpses" => &mut self.carry.animal_corpses,
             "carry.animals_tamed" => &mut self.carry.animals_tamed,
+            "revival_serum_craftable" => &mut self.revival_serum_craftable,
+            "revival_side_effects" => &mut self.revival_side_effects,
             // FOOD1 / FOOD2
             "food_rebalance" => &mut self.food_rebalance,
             "food_rebalance_affects_player" => &mut self.food_rebalance_affects_player,

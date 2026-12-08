@@ -369,7 +369,7 @@ pub fn spawn_landing(w: &mut dyn World, point: &mut Point, culture: Culture, lev
             }
             let req = Spawn { kind, at, level, diff_mod, tier, elite: false, rider: None };
             if let Some(&uuid) = w.raider_spawn(&req).first() {
-                point.members.push(Member { uuid, kind: kind.to_owned(), elite: false });
+                point.members.push(Member { uuid, kind: kind.to_owned(), elite: false, turned_record: None });
                 room -= 1;
                 *global_room = global_room.saturating_sub(1);
                 spawned += 1;

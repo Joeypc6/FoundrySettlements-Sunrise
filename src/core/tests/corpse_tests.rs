@@ -69,7 +69,7 @@ fn death_leaves_a_corpse_with_name_time_and_a_block() {
 fn prisoners_guests_and_raiders_leave_corpses_too() {
     let (mut m, mut camp) = setup(2);
     let (pris, other) = (camp.colonists[0].id, camp.colonists[1].id);
-    camp.colonists[0].prisoner = Some(crate::core::prison::Prisoner { id: 1, kind: crate::core::prison::Kind::Raider, resistance: 1.0, order: crate::core::prison::Order::ReduceResistance, mood: 0, food: 1.0, cot: [0, 64, 0], break_in: 100.0, since_talk: 0, faction: Some(2), guilty_until: 0, was_colonist: false, factionless: false });
+    camp.colonists[0].prisoner = Some(crate::core::prison::Prisoner { id: 1, kind: crate::core::prison::Kind::Raider, resistance: 1.0, order: crate::core::prison::Order::ReduceResistance, mood: 0, food: 1.0, cot: [0, 64, 0], break_in: 100.0, since_talk: 0, faction: Some(2), guilty_until: 0, was_colonist: false, factionless: false, was_turned_captive: false });
     camp.died(pris, "minecraft:zombie", [3, 64, 3], 50);
     camp.trade.guests.push(crate::core::events::Guest { uuid: 77, name: "Wanderer".into(), ..Default::default() });
     assert!(camp.guest_died(77, Some([7, 64, 7]), 60));
@@ -103,7 +103,7 @@ fn a_corpse_rots_fresh_rotting_dessicated_then_is_gone() {
 #[test]
 fn cold_stops_the_rot_and_warmth_runs_it_at_the_ledger_rate() {
     assert_eq!((perish::rate(-5.0), perish::rate(0.0), perish::rate(5.0), perish::rate(20.0)), (0.0, 0.0, 0.5, 1.0));
-    let mut c = Corpse { id: 1, name: "x".into(), origin: Origin::Colonist, human: true, faction: None, died: 0, pos: [0, 64, 0], rot: 0.0, placed: true, last: 0, apparel: vec![], gear: vec![], gear_key: 0, risen: false, person: None, held_by: None };
+    let mut c = Corpse { id: 1, name: "x".into(), origin: Origin::Colonist, human: true, faction: None, died: 0, pos: [0, 64, 0], rot: 0.0, placed: true, last: 0, apparel: vec![], gear: vec![], gear_key: 0, risen: false, person: None, held_by: None, snapshot: None };
     c.advance(0.0, 100 * DAY);
     assert_eq!(c.rot, 0.0);
     c.advance(0.5, (corpses::FRESH_DAYS * DAY as f32) as u64);
@@ -123,7 +123,7 @@ fn rot_stink_is_a_mood_debuff_for_those_near_and_in_the_room_not_far_off() {
     m.pos.insert(near, [6.5, 64.0, 5.5]);
     m.pos.insert(far, [60.5, 64.0, 5.5]);
     m.pos.insert(camp.colonists[2].id, [5.5, 64.0, 6.5]);
-    camp.colonists[2].prisoner = Some(crate::core::prison::Prisoner { id: 1, kind: crate::core::prison::Kind::Raider, resistance: 1.0, order: crate::core::prison::Order::ReduceResistance, mood: 0, food: 1.0, cot: [0, 64, 0], break_in: 100.0, since_talk: 0, faction: None, guilty_until: 0, was_colonist: false, factionless: false });
+    camp.colonists[2].prisoner = Some(crate::core::prison::Prisoner { id: 1, kind: crate::core::prison::Kind::Raider, resistance: 1.0, order: crate::core::prison::Order::ReduceResistance, mood: 0, food: 1.0, cot: [0, 64, 0], break_in: 100.0, since_talk: 0, faction: None, guilty_until: 0, was_colonist: false, factionless: false, was_turned_captive: false });
     lay(&mut camp, &mut m, [5, 64, 5]);
     camp.observe_corpses(&m, m.time);
     assert_eq!(thought(&camp, 0, "rot_stink", m.time), 0, "a fresh corpse does not stink");
@@ -166,7 +166,7 @@ fn grave_setup() -> (Mock, Camp, Pos) {
 #[test]
 fn a_colonist_buries_a_corpse_in_a_grave() {
     let (mut m, mut camp, grave) = grave_setup();
-    camp.memorials.push(crate::core::people::Memorial { name: "Ada".into(), died: m.time, at: [8, 64, 8], cause: "x".into(), level: 1, profession: None, remembered: vec![], apparel: crate::core::apparel::Apparel::starting(), buried: None });
+    camp.memorials.push(crate::core::people::Memorial { name: "Ada".into(), died: m.time, at: [8, 64, 8], cause: "x".into(), level: 1, profession: None, remembered: vec![], apparel: crate::core::apparel::Apparel::starting(), buried: None, revived: None });
     let id = lay(&mut camp, &mut m, [8, 64, 8]);
     let at = camp.corpses[0].pos;
     assert!(run(&mut camp, &mut m, 600, |c, _| c.corpses.is_empty()), "{} / {:?}", camp.colonists[0].status, camp.rt.board.iter().map(|j| &j.key).collect::<Vec<_>>());
@@ -376,7 +376,7 @@ fn the_undertaker_buries_into_a_graveyard_spot_and_lays_a_named_grave() {
     let (undertaker, other) = (camp.colonists[0].id, camp.colonists[1].id);
     camp.colonists[1].priorities.set(Work::Clean, 1);
     camp.colonists[1].priorities.set(Work::Haul, 1);
-    camp.memorials.push(crate::core::people::Memorial { name: "Ada".into(), died: m.time, at: [8, 64, 8], cause: "x".into(), level: 1, profession: None, remembered: vec![], apparel: crate::core::apparel::Apparel::starting(), buried: None });
+    camp.memorials.push(crate::core::people::Memorial { name: "Ada".into(), died: m.time, at: [8, 64, 8], cause: "x".into(), level: 1, profession: None, remembered: vec![], apparel: crate::core::apparel::Apparel::starting(), buried: None, revived: None });
     let died = m.time;
     lay(&mut camp, &mut m, [8, 64, 8]);
     camp.plan(&m);

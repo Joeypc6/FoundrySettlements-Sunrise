@@ -578,6 +578,12 @@ pub struct Body {
     /// Killed outright, not by a wound (`Death::Other`).
     #[serde(default)]
     pub slain: bool,
+    /// Temporary post-revival sickness (revival serum).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revival_sickness: Option<super::revival::RevivalSickness>,
+    /// Decay-scaled side effects from revival serum.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub revival_effects: Vec<super::revival::RevivalSideEffect>,
 }
 
 impl Default for Body {
@@ -647,7 +653,7 @@ impl Body {
         }
         // BN2: the nose, last, so the indexes of every older body stay as they were.
         add(Kind::Nose, Side::Center, 0, Some(head), 0.04, false);
-        Body { parts, blood: 1.0, slain: false }
+        Body { parts, blood: 1.0, slain: false, revival_sickness: None, revival_effects: Vec::new() }
     }
 
     // ---- lookup
@@ -819,10 +825,44 @@ impl Body {
         self.blood = 1.0;
         for p in &mut self.parts {
             p.injuries.clear();
-            if p.state == State::Missing && matches!(p.kind, Kind::Brain | Kind::Heart | Kind::Lung | Kind::Liver | Kind::Kidney) {
+            if p.state == State::Missing
+                && matches!(
+                    p.kind,
+                    Kind::Head | Kind::Brain | Kind::Torso | Kind::Heart | Kind::Lung | Kind::Liver | Kind::Kidney | Kind::Stomach
+                )
+            {
                 p.state = State::Natural;
             }
         }
+    }
+
+    /// Revives a dead body with a revival serum: heals lethal wounds, regenerates missing vital
+    /// organs, sets blood to the recovery floor, applies [`RevivalSickness`], and optionally rolls
+    /// a decay-scaled [`RevivalSideEffect`]. Non-vital scars, missing limbs and prosthetics stay.
+    pub fn revive_with_serum(
+        &mut self,
+        rot: f32,
+        side_effects_enabled: bool,
+        rng: &mut Rng,
+    ) -> Option<super::revival::SideEffectKind> {
+        self.revive();
+        self.blood = super::revival::RECOVERY_BLOOD;
+        self.revival_sickness = Some(super::revival::RevivalSickness::new());
+        if !side_effects_enabled {
+            return None;
+        }
+        let eff = super::revival::roll_side_effect(rot, rng)?;
+        if let Some(existing) = self.revival_effects.iter_mut().find(|e| e.kind == eff.kind) {
+            existing.severity = existing.severity.max(eff.severity);
+        } else {
+            self.revival_effects.push(eff);
+        }
+        Some(eff.kind)
+    }
+
+    /// Learning/XP multiplier from revival side effects (1.0 when unaffected).
+    pub fn learning_mult(&self) -> f32 {
+        self.revival_effects.iter().fold(1.0_f32, |acc, e| acc * e.learning_mult())
     }
 
     /// A hit on a given part.
@@ -1007,17 +1047,26 @@ impl Body {
         let filtration = self.sum_eff(Kind::Liver) * self.sum_eff(Kind::Kidney).min(1.0);
         let vital = (0.5 + 0.5 * pumping.min(1.0)) * (0.5 + 0.5 * breathing.min(1.0));
         let unbled = self.consciousness_unbled();
-        let consciousness = self.blood_loss().map_or(unbled, |s| s.apply(unbled)).clamp(0.0, 1.0);
+        let mut consciousness = self.blood_loss().map_or(unbled, |s| s.apply(unbled)).clamp(0.0, 1.0);
+        if let Some(sick) = self.revival_sickness {
+            consciousness = (consciousness - sick.consciousness_penalty()).clamp(0.0, 1.0);
+        }
+        for eff in &self.revival_effects {
+            consciousness = (consciousness * eff.consciousness_mult()).clamp(0.0, 1.0);
+        }
         let c = consciousness.min(1.0);
-        let sight = self.sum_eff(Kind::Eye) / 2.0 * c;
+        let sight_mult = self.revival_effects.iter().fold(1.0_f32, |acc, e| acc * e.sight_mult());
+        let sight = self.sum_eff(Kind::Eye) / 2.0 * c * sight_mult;
         let hearing = self.sum_eff(Kind::Ear) / 2.0 * c;
         let legs: Vec<usize> = self.all(Kind::Leg);
         let leg_avg = legs.iter().map(|&l| self.chain(l)).sum::<f32>() / legs.len().max(1) as f32;
         let spine = self.sum_eff(Kind::Spine);
-        let moving = leg_avg * spine * c * vital;
+        let sick_move = self.revival_sickness.map_or(1.0, |s| s.moving_mult());
+        let sick_manip = self.revival_sickness.map_or(1.0, |s| s.manipulation_mult());
+        let moving = leg_avg * spine * c * vital * sick_move;
         let arms: Vec<usize> = self.all(Kind::Arm);
         let arm_avg = arms.iter().map(|&a| self.chain(a)).sum::<f32>() / arms.len().max(1) as f32;
-        let manipulation = arm_avg * c * vital;
+        let manipulation = arm_avg * c * vital * sick_manip;
         Capacities { consciousness, sight, hearing, moving, manipulation, breathing, blood_pumping: pumping, filtration }
     }
 
@@ -1052,6 +1101,9 @@ impl Body {
         }
         if self.infection_load() >= 1.0 {
             return Some(Death::Infection);
+        }
+        if self.revival_effects.iter().any(|e| e.kind == super::revival::SideEffectKind::RevivalPsychosis && e.severity >= 1.0) {
+            return Some(Death::Brain);
         }
         let c = self.capacities();
         if c.blood_pumping <= 0.0 {
@@ -1166,6 +1218,12 @@ impl Body {
             }
             p.injuries.retain(|i| i.hp > 0.0 || i.infection.is_some());
             p.scar = (p.scar + scar).min(0.5);
+        }
+        if let Some(mut sick) = self.revival_sickness {
+            self.revival_sickness = sick.tick(hours).then_some(sick);
+        }
+        for eff in &mut self.revival_effects {
+            eff.tick(hours);
         }
     }
 }

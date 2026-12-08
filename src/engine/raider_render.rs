@@ -243,7 +243,7 @@ impl EntityRenderLayer for RaiderLayer {
 
 /// Client: hides the template's body.
 pub fn hide_body(event: &mut RenderLivingPreEvent<'_>) {
-    if raids::raider(event.entity.kind).is_none() {
+    if raids::raider(event.entity.kind).is_none() && event.entity.kind != crate::core::turned::ENTITY {
         return;
     }
     let root = event.model.root().index;
@@ -263,6 +263,17 @@ pub fn register_layers(layers: &mut dyn EntityLayers) {
         if let Err(e) = layers.add(target, Arc::new(RaiderLayer { kind })) {
             log::warn!("foundry: the {kind} layer was refused: {e}");
         }
+    }
+    // KIDNAP K10: turned raiders draw with the citizen model, look and body_look.
+    let target = LayerTarget::Entity(crate::core::turned::ENTITY.to_owned());
+    let stock: Vec<StockLayer> = layers.stock_layers(&target).iter().copied().filter(|l| matches!(l, StockLayer::HeldItem(_) | StockLayer::Armor(..) | StockLayer::CustomHead)).collect();
+    for l in stock {
+        if let Err(e) = layers.hide(target.clone(), l) {
+            log::warn!("foundry: couldn't hide turned_raider's {l:?}: {e}");
+        }
+    }
+    if let Err(e) = layers.add(target, Arc::new(citizens::CitizenLayer)) {
+        log::warn!("foundry: the turned_raider layer was refused: {e}");
     }
 }
 

@@ -358,6 +358,7 @@ fn defender_within_six_blocks_and_prisoners_never_taken() {
         guilty_until: 0,
         was_colonist: false,
         factionless: false,
+        was_turned_captive: false,
     });
     camp2.rt.downed.push(prisoner);
     m2.pos.insert(prisoner, [30.5, 64.0, 0.5]);

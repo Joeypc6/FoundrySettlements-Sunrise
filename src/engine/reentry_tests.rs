@@ -1037,6 +1037,15 @@ fn combat_blood_damage_hook_never_reenters_state() {
     super::filth::reset();
 }
 
+/// Revival serum (#84): right-clicking a corpse block with revival serum uses `try_with_state` and fails closed when held.
+#[test]
+fn revival_serum_right_click_hook_never_reenters_state() {
+    let _q = queues();
+    with_state(|_| {
+        assert!(super::graves::try_plan_revive(0x1111, [0, 64, 0]).is_none());
+    });
+}
+
 /// KIDNAP K7b: betrayed sleeper death hook defers without re-entering `STATE`.
 #[test]
 fn rumour_betrayal_death_hook_defers_without_reentering_state() {
@@ -1054,6 +1063,39 @@ fn rumour_betrayal_death_hook_defers_without_reentering_state() {
         })
         .collect();
     assert_eq!(notes, vec![Note::BetrayedDied { uuid: 0xDEAD_7B01 }]);
+}
+
+/// KIDNAP K10: turned raider `finalize_spawn`, `entity_join_level`, and `living_death` hooks reuse
+/// the raid deferred queue and never touch `STATE`, even while `with_state` is held.
+#[test]
+fn turned_raider_hooks_never_reenter_state() {
+    use crate::core::raids::Note;
+    use crate::core::turned;
+    let _q = queues();
+    let _ = state::take_deferred();
+    with_state(|_| {
+        assert!(matches!(super::raiders::finalize(turned::ENTITY, mod_api::SpawnReason::Event, [1.0, 64.0, 1.0]), mod_api::Flow::Cancel));
+        assert!(matches!(super::raiders::conversion(turned::ENTITY), mod_api::Flow::Cancel));
+        let mut xp = 0;
+        super::raiders::experience(turned::ENTITY, &mut xp);
+        assert_eq!(xp, crate::core::raiders::XP);
+        super::raid_world::joined(777, turned::ENTITY);
+        super::raid_damage::died(0xCAFE_0010, turned::ENTITY, Some([2.0, 64.0, 2.0]), None);
+    });
+    let notes: Vec<Note> = state::take_deferred()
+        .into_iter()
+        .filter_map(|d| match d {
+            state::Deferred::Raid(n) => Some(n),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        notes,
+        vec![
+            Note::Joined { entity: 777 },
+            Note::Died { uuid: 0xCAFE_0010, kind: turned::ENTITY, at: Some([2.0, 64.0, 2.0]), by: None },
+        ]
+    );
 }
 
 /// FOOD1 / FOOD2: player food rebalance and crop growth/drop snapshots never re-enter `STATE`.
