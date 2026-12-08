@@ -1,0 +1,205 @@
+{
+  "render_type": "minecraft:cutout",
+  "textures": {
+    "decal": "foundry_settlements:block/filth_blood_1",
+    "particle": "foundry_settlements:block/filth_blood_1"
+  },
+  "elements": [
+    {
+      "from": [
+        0.28,
+        0,
+        0.28
+      ],
+      "to": [
+        15.72,
+        0.14,
+        15.72
+      ],
+      "faces": {
+        "up": {
+          "texture": "#decal",
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "tintindex": 0,
+          "rotation": 270
+        },
+        "down": {
+          "texture": "#decal",
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "cullface": "down",
+          "tintindex": 0,
+          "rotation": 270
+        }
+      }
+    },
+    {
+      "from": [
+        1.74,
+        0.225,
+        1.74
+      ],
+      "to": [
+        16.0,
+        0.245,
+        16.0
+      ],
+      "faces": {
+        "up": {
+          "texture": "#decal",
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "tintindex": 0,
+          "rotation": 180
+        }
+      },
+      "rotation": {
+        "origin": [
+          8.87,
+          0.245,
+          8.87
+        ],
+        "axis": "y",
+        "angle": 22.5
+      }
+    },
+    {
+      "from": [
+        0.09,
+        0.33,
+        0.0
+      ],
+      "to": [
+        12.3,
+        0.35,
+        12.21
+      ],
+      "faces": {
+        "up": {
+          "texture": "#decal",
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "tintindex": 0
+        }
+      },
+      "rotation": {
+        "origin": [
+          6.2,
+          0.35,
+          6.11
+        ],
+        "axis": "y",
+        "angle": 45.0
+      }
+    },
+    {
+      "from": [
+        0.0,
+        0.435,
+        0.0
+      ],
+      "to": [
+        15.09,
+        0.455,
+        15.09
+      ],
+      "faces": {
+        "up": {
+          "texture": "#decal",
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "tintindex": 0,
+          "rotation": 90
+        }
+      }
+    },
+    {
+      "from": [
+        0.0,
+        0.54,
+        4.29
+      ],
+      "to": [
+        11.71,
+        0.56,
+        16.0
+      ],
+      "faces": {
+        "up": {
+          "texture": "#decal",
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "tintindex": 0,
+          "rotation": 270
+        }
+      },
+      "rotation": {
+        "origin": [
+          5.86,
+          0.56,
+          10.14
+        ],
+        "axis": "y",
+        "angle": 45.0
+      }
+    },
+    {
+      "from": [
+        0.6,
+        0.645,
+        0.0
+      ],
+      "to": [
+        16.0,
+        0.665,
+        15.4
+      ],
+      "faces": {
+        "up": {
+          "texture": "#decal",
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "tintindex": 0
+        }
+      },
+      "rotation": {
+        "origin": [
+          8.3,
+          0.665,
+          7.7
+        ],
+        "axis": "y",
+        "angle": -22.5
+      }
+    }
+  ]
+}

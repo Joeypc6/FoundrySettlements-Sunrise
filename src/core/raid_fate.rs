@@ -464,9 +464,13 @@ pub fn tick(camp: &mut Camp, w: &mut dyn World) {
         let pos = w.raider_pos(uuid).map(super::filth_sources::feet_cell);
         for hit in w.raider_hits(uuid) {
             let positive = hit.amount > 0.0;
+            let heavy = hit.amount >= 8.0;
             if hurt(camp, uuid, hit) && positive {
-                if let Some(at) = pos.filter(|_| camp.filth_roll(HIT_BLOOD_P)) {
-                    camp.add_filth(w, at, super::filth::Kind::Blood, 1);
+                let p = (HIT_BLOOD_P * camp.rt.filth.settings.blood_scale()).min(1.0);
+                if p > 0.0 {
+                    if let Some(at) = pos.filter(|_| camp.filth_roll(p)) {
+                        camp.add_filth(w, at, super::filth::Kind::Blood, if heavy { 2 } else { 1 });
+                    }
                 }
             }
         }

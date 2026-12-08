@@ -77,6 +77,50 @@ pub fn animal_rate(kind: &str) -> f32 {
     }
 }
 
+/// Whether a Minecraft damage type causes bleeding splatter (excludes fire, drowning, magic, starvation, etc.).
+pub fn bleeding_damage_type(damage_type: &str) -> bool {
+    !matches!(
+        short(damage_type),
+        "in_fire"
+            | "on_fire"
+            | "lava"
+            | "hot_floor"
+            | "campfire"
+            | "drown"
+            | "starve"
+            | "freeze"
+            | "magic"
+            | "indirect_magic"
+            | "wither"
+            | "in_wall"
+            | "cramming"
+            | "dry_out"
+            | "out_of_world"
+            | "generic_kill"
+            | "outside_border"
+            | "sonic_boom"
+    )
+}
+
+/// Blood splatter rolled for a combat hit: `(levels, base_chance, splash_neighbor)`.
+pub fn combat_hit_blood(damage_type: &str, amount: f32) -> Option<(u8, f32, bool)> {
+    if !amount.is_finite() || amount <= 0.0 || !bleeding_damage_type(damage_type) {
+        return None;
+    }
+    if amount >= 8.0 {
+        Some((2, 0.85, true))
+    } else if amount >= 2.0 {
+        Some((1, 0.50, false))
+    } else {
+        Some((1, 0.25, false))
+    }
+}
+
+/// Whether an entity kind bleeds red blood on combat hits (colonists, players, animals and humanoid mobs).
+pub fn combat_bleeds(kind: &str) -> bool {
+    matches!(kind, "minecraft:player" | "foundry_settlements:colonist") || matches!(death_filth(kind), Some((Kind::Blood, _)))
+}
+
 /// What a death of a `kind` leaves. Colonists and raiders have their own rules; skeletons and creepers none.
 pub fn death_filth(kind: &str) -> Option<(Kind, u8)> {
     let filth = match kind.strip_prefix("minecraft:")? {
@@ -218,21 +262,71 @@ impl Camp {
         }
     }
 
-    /// GORE / B-corpses: bleeding colonists drip at a rate scaled by blood loss; clotted/tended wounds stop.
+    /// GORE / B-corpses / NEW-BLOOD1: bleeding colonists drip at a rate scaled by blood loss and `filth_blood_percent`;
+    /// clotted/tended wounds stop. Heavy/arterial bleeding (>= 100%/day) drops thicker stains that can spill into a pool.
     pub(crate) fn drip_blood(&mut self, w: &mut dyn World, now: u64) {
         let last = self.rt.filth.sources.drip_at;
         if now >= last && now < last + DRIP_EVERY {
             return;
         }
         self.rt.filth.sources.drip_at = now;
+        let scale = self.rt.filth.settings.blood_scale();
+        if self.rt.filth.settings.off || scale <= 0.0 {
+            return;
+        }
         for i in 0..self.colonists.len() {
             // Percent of all blood lost per day, as the body sheet shows it.
             let percent = self.colonists[i].body.bleed_rate() * 2400.0;
-            if percent <= 0.0 || !self.filth_roll((percent / 50.0).clamp(0.1, 1.0)) {
+            if percent <= 0.0 || !self.filth_roll(((percent / 50.0).clamp(0.1, 1.0) * scale).min(1.0)) {
                 continue;
             }
             if let Some(v) = w.colonist_pos(self.colonists[i].id) {
-                self.add_drip(w, feet_cell(v));
+                let cell = feet_cell(v);
+                if percent >= 100.0 {
+                    self.add_filth(w, cell, Kind::Blood, 2);
+                } else {
+                    self.add_drip(w, cell);
+                }
+            }
+        }
+    }
+
+    /// NEW-BLOOD1: combat hit blood splatter at `at`, scaled by `filth_blood_percent`.
+    /// Heavy/critical hits drop thicker stains and may splash an adjacent floor cell.
+    pub fn combat_blood(&mut self, w: &mut dyn World, at: Pos, damage_type: &str, amount: f32) -> bool {
+        let scale = self.rt.filth.settings.blood_scale();
+        if self.rt.filth.settings.off || scale <= 0.0 || !self.filth_claim(at) {
+            return false;
+        }
+        let Some((levels, base_p, splash)) = combat_hit_blood(damage_type, amount) else {
+            return false;
+        };
+        if !self.filth_roll((base_p * scale).min(1.0)) {
+            return false;
+        }
+        let placed = self.add_filth(w, at, Kind::Blood, levels);
+        if placed && splash && self.filth_roll((0.4 * scale).min(1.0)) {
+            let idx = 1 + ((at[0].wrapping_mul(31) ^ at[2].wrapping_mul(17) ^ (amount.to_bits() as i32)) as usize % (NEAR.len() - 1));
+            let d = NEAR[idx];
+            self.add_filth(w, [at[0] + d[0], at[1], at[2] + d[1]], Kind::Blood, 1);
+        }
+        placed
+    }
+
+    /// NEW-BLOOD1: surgery cuts and amputations drop blood under/beside the hospital bed.
+    pub fn surgery_blood(&mut self, w: &mut dyn World, at: Pos, amputation: bool, failed: bool) -> bool {
+        if self.rt.filth.settings.off || self.rt.filth.settings.blood_suppressed() {
+            return false;
+        }
+        let levels = if amputation || failed { 2 } else { 1 };
+        self.add_filth(w, at, Kind::Blood, levels)
+    }
+
+    /// NEW-BLOOD1: combat hits queued by `living_damage_post` inside claims (colonists, prisoners, players, animals).
+    pub fn filth_combat_hits(&mut self, w: &mut dyn World, hits: &[(String, Pos, String, f32)]) {
+        for (entity_kind, at, damage_type, amount) in hits {
+            if combat_bleeds(entity_kind) {
+                self.combat_blood(w, *at, damage_type, *amount);
             }
         }
     }

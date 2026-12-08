@@ -245,3 +245,79 @@ fn dug_rock_and_removed_blocks_leave_rubble() {
     assert!((200..300).contains(&clear), "{clear}");
     assert_eq!(made(&mut camp, &mut m, JobKey::Clear { order: 1, pos: AT }, "minecraft:oak_leaves"), 0);
 }
+
+#[test]
+fn crawling_bleeding_colonist_leaves_blood_trail() {
+    use super::super::crawl::{Crawl, WAIT_TICKS};
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    let id = camp.colonists[0].id;
+    // Remove both legs so the colonist is downed, and add a bleeding torso cut.
+    for side in [Side::Left, Side::Right] {
+        let leg = camp.colonists[0].body.find(Part::Leg, side).unwrap();
+        camp.colonists[0].body.hurt(leg, 100.0, Damage::Cut);
+    }
+    let torso = camp.colonists[0].body.find(Part::Torso, Side::Center).unwrap();
+    camp.colonists[0].body.hurt(torso, 6.0, Damage::Cut);
+    assert!(camp.colonists[0].body.bleed_rate() > 0.0);
+    // Give them a bed to crawl toward and start the crawl past WAIT_TICKS.
+    let bed = [28, 64, 20];
+    camp.colonists[0].bed = Some(bed);
+    camp.rt.crawl.insert(id, Crawl::new(0));
+    let path = [[20, 64, 20], [21, 64, 20], [22, 64, 20]];
+    for (step, cell) in path.iter().enumerate() {
+        let pos = [cell[0] as f64 + 0.5, cell[1] as f64, cell[2] as f64 + 0.5];
+        m.pos.insert(id, pos);
+        camp.crawl_step(0, &mut m, pos, WAIT_TICKS + 20 + step as u64 * 10);
+    }
+    for cell in path {
+        assert_eq!(m.filth_at(cell), Some((Kind::Blood, 1)), "crawl trail at {cell:?}");
+    }
+}
+
+#[test]
+fn surgery_and_amputation_leave_blood_under_bed() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    let bed = [22, 64, 22];
+    // Place a bed block at `bed` (not plain air): blood spills onto an adjacent floor cell.
+    m.blocks.insert(bed, solid("minecraft:red_bed"));
+    assert!(camp.surgery_blood(&mut m, bed, false, false));
+    assert_eq!(levels(&m, Kind::Blood), 1, "minor surgery drops level 1 blood");
+    wipe(&mut camp, &mut m);
+    assert!(camp.surgery_blood(&mut m, bed, true, false));
+    assert_eq!(levels(&m, Kind::Blood), 2, "amputation drops level 2 blood");
+    wipe(&mut camp, &mut m);
+    assert!(camp.surgery_blood(&mut m, bed, false, true));
+    assert_eq!(levels(&m, Kind::Blood), 2, "failed surgery drops level 2 blood");
+}
+
+#[test]
+fn combat_hits_and_colonist_death_leave_blood_splatter() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    let id = camp.colonists[0].id;
+    // Non-bleeding damage types and non-bleeding mobs leave no blood.
+    camp.filth_combat_hits(
+        &mut m,
+        &[
+            ("minecraft:player".into(), AT, "minecraft:drown".into(), 10.0),
+            ("minecraft:skeleton".into(), AT, "minecraft:player_attack".into(), 10.0),
+        ],
+    );
+    assert_eq!(levels(&m, Kind::Blood), 0);
+    // Repeated heavy player/animal hits inside the claim drop blood splatter and splash neighbours.
+    let mut hits = Vec::new();
+    for _ in 0..12 {
+        hits.push(("minecraft:player".into(), AT, "minecraft:mob_attack".into(), 10.0));
+    }
+    camp.filth_combat_hits(&mut m, &hits);
+    assert!(levels(&m, Kind::Blood) >= 5, "heavy combat hits build a blood pool");
+    assert!(camp.filth_cells(&m).len() >= 2, "heavy hits / overflow widen across adjacent cells");
+    // Colonist death queues level-3 blood at the death spot.
+    wipe(&mut camp, &mut m);
+    let death_pos = [26, 64, 26];
+    assert!(camp.died(id, "stab", death_pos, 1000).is_some());
+    camp.filth_tick(&mut m);
+    assert_eq!(m.filth_at(death_pos), Some((Kind::Blood, 3)));
+}
