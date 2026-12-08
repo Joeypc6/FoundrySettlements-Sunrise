@@ -72,6 +72,7 @@ pub mod screens;
 pub mod stack_quality;
 pub mod state;
 pub mod theme;
+pub mod titles;
 pub mod townhall;
 pub mod turned;
 // VILLAGES-V1 / V2

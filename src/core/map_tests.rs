@@ -306,7 +306,7 @@ fn walking_among_the_same_marks_gives_the_same_view() {
 
 #[test]
 fn the_client_refuses_a_view_over_any_cap() {
-    let area = |runs: Vec<[i32; 3]>| map::Area { id: "a".into(), color: 0, label: String::new(), runs };
+    let area = |runs: Vec<[i32; 3]>| map::Area { id: "a".into(), color: 0, label: String::new(), runs, faction: None };
     let mark = map::Mark { id: "m".into(), letter: 'F', color: 0, pos: [0, 0, 0] };
     let send = |areas: Vec<map::Area>, marks: Vec<map::Mark>| map::decode(&[serde_json::to_string(&map::View { areas, marks }).unwrap()]);
     let huge = area(vec![[0, i32::MIN, i32::MAX]]);
@@ -369,4 +369,72 @@ fn revealed_captive_marks_members_only_and_drops_when_ended() {
     camp.kidnapped[0].reveal = None;
     let c_ended = Colony::of(&camp);
     assert!(view_of(&[c_ended], OWNER).marks.is_empty());
+}
+
+fn titles_of(colonies: &[Colony], player: u128) -> Vec<map::TitleRegion> {
+    map::title_regions(&view_of(colonies, player).areas, "Entering %s")
+}
+
+#[test]
+fn a_member_gets_a_title_region_over_the_whole_claim() {
+    let regions = titles_of(&[colony(claim(OWNER, [-160, 64, 32], 4))], OWNER);
+    assert_eq!(regions.len(), 1);
+    let r = &regions[0];
+    assert_eq!(r.id, "colony--160-32");
+    assert_eq!(r.title, "Entering Camp -160");
+    assert_eq!(r.subtitle, None);
+    assert_eq!(r.color, map::colour_of([-160, 64, 32]));
+    let mut chunks = r.chunks.clone();
+    chunks.sort();
+    let want: Vec<[i32; 2]> = (-14..=-6).flat_map(|x| (-2..=6).map(move |z| [x, z])).collect();
+    assert_eq!(chunks, want);
+}
+
+#[test]
+fn a_player_who_does_not_know_the_colony_gets_no_title_region() {
+    let mut c = claim(OWNER, [0, 64, 0], 4);
+    c.perms.set_rank(HOSTILE, Rank::Hostile);
+    let colonies = [colony(c)];
+    assert!(titles_of(&colonies, STRANGER).is_empty());
+    assert!(titles_of(&colonies, HOSTILE).is_empty());
+}
+
+#[test]
+fn only_known_colonies_get_regions_and_overlap_stays_with_the_first_claim() {
+    let colonies = [colony(claim(OWNER, [0, 64, 0], 4)), colony(claim(FRIEND, [128, 64, 0], 4))];
+    let regions = titles_of(&colonies, FRIEND);
+    assert_eq!(regions.len(), 1);
+    assert_eq!(regions[0].title, "Entering Camp 128");
+    assert_eq!(regions[0].chunks.len(), 81 - 9);
+}
+
+#[test]
+fn a_visited_faction_colony_is_titled_by_its_name_without_a_subtitle() {
+    let visited = Visited::from([(OWNER, vec![seen(40, FactionKind::CivilGuild)])]);
+    let areas = view_knowing(&[], &visited, OWNER).areas;
+    let regions = map::title_regions(&areas, "Entering %s");
+    assert_eq!(regions.len(), 1);
+    assert_eq!(regions[0].title, format!("Entering {}", areas[0].label));
+    assert_eq!(regions[0].subtitle, None);
+    assert!(map::title_regions(&view_knowing(&[], &visited, STRANGER).areas, "Entering %s").is_empty());
+}
+
+#[test]
+fn a_faction_area_gets_the_faction_as_subtitle() {
+    let mut areas = view_of(&[colony(claim(OWNER, [0, 64, 0], 4))], OWNER).areas;
+    areas[0].faction = Some("Iron Pact".into());
+    assert_eq!(map::title_regions(&areas, "Entering %s")[0].subtitle.as_deref(), Some("Iron Pact"));
+}
+
+#[test]
+fn a_colony_name_is_put_into_the_translated_template_once() {
+    let mut areas = view_of(&[colony(claim(OWNER, [0, 64, 0], 4))], OWNER).areas;
+    areas[0].label = "100%s".into();
+    assert_eq!(map::title_regions(&areas, "Du betrittst %s")[0].title, "Du betrittst 100%s");
+}
+
+#[test]
+fn an_area_without_a_faction_field_still_parses() {
+    let area: map::Area = serde_json::from_str(r#"{"id":"a","color":1,"label":"A","runs":[[0,0,0]]}"#).unwrap();
+    assert_eq!(area.faction, None);
 }

@@ -4653,29 +4653,6 @@ impl Camp {
     }
 
     /// One line per pending step of an order: the pinned chain view.
-    /// What the camp says about a block (Jade's lines): a workplace's station names the hut, its tier and
-    /// staff; a block of an unfinished order names what is being built.
-    pub fn block_lines(&self, pos: Pos) -> Vec<Line> {
-        let mut lines = Vec::new();
-        if let Some(wp) = self.workplaces.iter().find(|w| w.station == pos) {
-            let staff: Vec<String> = self.colonists.iter().filter(|c| c.workplace == Some(wp.id)).map(|c| c.name.clone()).collect();
-            lines.push(crate::line!("message.foundry_settlements.jade_hut", "%s hut of %s, tier %s", wp.work.title_line(), &self.name, wp.tier));
-            lines.push(crate::line!("message.foundry_settlements.jade_staff", "%s of %s workers %s", staff.len(), super::blueprint::workers(wp.tier), staff.join(", ")));
-        }
-        for o in self.orders.iter().filter(|o| !o.done && !o.ghosts) {
-            if (0..o.blueprint.parts.len()).any(|k| o.part_pos(k) == pos) {
-                lines.push(crate::line!("message.foundry_settlements.jade_order", "Being built: %s (order #%s)", o.blueprint.name.replace('_', " "), o.id));
-                break;
-            }
-        }
-        lines.extend(self.burial_at(pos).into_iter().flat_map(|b| b.epitaph()));
-        lines.extend(super::icebox::jade_lines(self, pos));
-        lines.extend(self.bench_jade(pos));
-        lines.extend(self.rot_lines(pos));
-        lines.extend(super::room_info::room_lines(self, pos));
-        lines
-    }
-
     pub fn order_report(&self, id: u32, w: &dyn World) -> Vec<Line> {
         let Some(order) = self.orders.iter().find(|o| o.id == id) else { return vec![] };
         let total = order.blueprint.parts.len();

@@ -392,7 +392,7 @@ fn the_undertaker_buries_into_a_graveyard_spot_and_lays_a_named_grave() {
     let b = camp.burial_at(at).unwrap();
     assert_eq!((b.name.as_str(), b.died, b.hut), ("Ada", died, Some(40)));
     assert_eq!(m.inscribed, [("Ada".to_owned(), died / DAY)]);
-    let lines: Vec<String> = camp.block_lines(at).iter().map(|l| l.to_english()).collect();
+    let lines: Vec<String> = crate::core::jade_view::block_card(&camp, at, crate::core::jade_view::BlockShow::ALL).iter().map(|l| l.english()).collect();
     assert!(lines.contains(&"Here lies Ada".to_owned()) && lines.contains(&format!("Died on day {}", died / DAY)), "{lines:?}");
     // The next body gets the other spot; with both taken the graveyard offers none.
     lay(&mut camp, &mut m, [8, 64, 8]);
