@@ -3598,6 +3598,7 @@ mod infected_tests;
 // KIDNAP (begin)
 mod captivity_tests;
 mod markers_tests;
+mod ransom_tests;
 // KIDNAP (end)
 
 #[test]

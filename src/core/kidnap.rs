@@ -2,7 +2,7 @@
 
 use super::camp::{Camp, Colonist};
 use super::death_thoughts::MY_RIVAL_LOST;
-use super::downed_fate::{self, DAY, KIDNAP_DEMAND_AFTER, Kidnapped};
+use super::downed_fate::{self, DAY, Kidnapped};
 use super::factions::FactionKind;
 use super::line::Line;
 use super::people::{self, Standing, Trait};
@@ -11,7 +11,6 @@ use super::raid_fate;
 use super::raid_run;
 use super::raids::{Culture, Phase};
 use super::thoughts::ThoughtDef;
-use super::traders::{self, EMERALD};
 use super::{ColonistId, Pos, Slot, Vec3, World};
 use crate::line;
 use serde::{Deserialize, Serialize};
@@ -22,8 +21,6 @@ const STEP: u64 = 20;
 const CARRY_SPEED: f64 = 1.2;
 const APPROACH_SPEED: f64 = 1.2;
 
-/// How long a ransom demand stays open once made (one in-game day).
-pub const DEMAND_OPEN: u64 = DAY;
 /// The non-friend kidnapped thought caps at six days while held.
 pub const COLONIST_THOUGHT_CAP: u64 = 6 * DAY;
 /// Span of the "while held" kidnapped thoughts before the social pass refreshes them.
@@ -224,7 +221,6 @@ pub struct Carry {
 pub struct KidnapRt {
     pub carrying: Vec<Carry>,
     pub seeking: BTreeSet<u128>,
-    pub expired_noted: BTreeSet<u32>,
 }
 
 /// Maps a raid culture to its default captor faction when a raid carries no faction id.
@@ -238,9 +234,9 @@ pub fn faction_for_culture(culture: Culture) -> u8 {
     }
 }
 
-/// Whether the one-day ransom demand for `record` is currently open.
-pub fn demand_open(record: &KidnappedRecord, now: u64) -> bool {
-    record.info.demanded && now < record.info.since.saturating_add(KIDNAP_DEMAND_AFTER + DEMAND_OPEN)
+/// Whether `record` currently has an open ransom demand (delegates to [`super::ransom::is_open`]).
+pub fn demand_open(record: &KidnappedRecord) -> bool {
+    super::ransom::is_open(record)
 }
 
 /// Whether `carrier` is currently carrying off a colonist.
@@ -557,87 +553,13 @@ fn seek_and_pickup(camp: &mut Camp, w: &mut dyn World) {
     }
 }
 
-fn ransom_pass(camp: &mut Camp, now: u64) {
-    let mut notes = Vec::new();
-    for i in 0..camp.kidnapped.len() {
-        let info = &camp.kidnapped[i].info;
-        let close_at = info.since.saturating_add(KIDNAP_DEMAND_AFTER + DEMAND_OPEN);
-        if info.demand_due(now) {
-            let (id, name, faction, ransom) = (info.record_id, info.name.clone(), info.faction, info.ransom);
-            camp.kidnapped[i].info.demanded = true;
-            if now < close_at {
-                let who = faction_title(camp, faction);
-                notes.push(line!(
-                    "message.foundry_settlements.ransom_demand",
-                    "%s demand %s emeralds for %s (open for one day; /foundry ransom pay %s).",
-                    who,
-                    ransom,
-                    name.clone(),
-                    name
-                ));
-            } else {
-                camp.rt.kidnap.expired_noted.insert(id);
-            }
-        } else if info.demanded && now >= close_at && camp.rt.kidnap.expired_noted.insert(info.record_id) {
-            notes.push(line!("message.foundry_settlements.ransom_expired", "%s's captors stopped waiting.", info.name.clone()));
-        }
-    }
-    camp.rt.jail.notes.extend(notes);
-}
-
-/// Pays the open ransom for `name` from the camp's stockpiles and brings the colonist home.
-pub fn pay_ransom(camp: &mut Camp, w: &mut dyn World, name: &str) -> Result<Line, Line> {
-    let spaced = name.replace('_', " ");
-    let Some(idx) = camp.kidnapped.iter().position(|r| r.info.name.eq_ignore_ascii_case(name) || r.info.name.eq_ignore_ascii_case(&spaced)) else {
-        return Err(line!("error.foundry_settlements.ransom_unknown", "No captive named %s.", name));
-    };
-    let now = w.time();
-    let rec = &camp.kidnapped[idx];
-    if !rec.info.demanded {
-        return Err(line!("error.foundry_settlements.ransom_not_yet", "No ransom has been demanded for %s yet.", rec.info.name.clone()));
-    }
-    if !demand_open(rec, now) {
-        return Err(line!("error.foundry_settlements.ransom_closed", "The ransom offer for %s has expired.", rec.info.name.clone()));
-    }
-    let cost = rec.info.ransom;
-    let have: u32 = camp.rt.stockpiles.iter().filter_map(|&p| w.container(p)).map(|c| c.get(EMERALD).copied().unwrap_or(0)).sum();
-    if have < cost {
-        return Err(line!("error.foundry_settlements.ransom_short", "Not enough emeralds in the stockpile: need %s, have %s.", cost, have));
-    }
-    let record_id = rec.info.record_id;
-    let captive_name = rec.info.name.clone();
-    let spot = camp.edge_spot(w, u64::from(record_id) ^ now).unwrap_or_else(|| camp.hall.unwrap_or(camp.center));
-    let uuid = w.guest_spawn(&captive_name, traders::centre(spot)).map_err(|_| {
-        line!("error.foundry_settlements.ransom_spawn", "Could not return %s right now; try again.", captive_name.clone())
-    })?;
-    let mut left = cost;
-    for &p in &camp.rt.stockpiles {
-        if left == 0 {
-            break;
-        }
-        left -= w.stock_take(p, EMERALD, left).min(left);
-    }
-    let rec = camp.kidnapped.remove(idx);
-    let mut restored = rec.colonist;
-    restored.uuid = uuid;
-    restored.look_uuid = Some(rec.look);
-    let cid = restored.id;
-    camp.next_id = camp.next_id.max(cid.0 + 1);
-    camp.colonists.push(restored);
-    camp.rt.downed_seen = false;
-    super::captive_thoughts::on_home(camp, cid, now, false);
-    let msg = line!("message.foundry_settlements.ransom_paid", "%s was ransomed for %s emeralds and returned home.", captive_name, cost);
-    camp.rt.jail.notes.push(msg.clone());
-    Ok(msg)
-}
-
-/// Every camp tick: carried captives follow their carrier; kidnappers seek downed colonists; ransom windows run.
+/// Every camp tick: carried captives follow their carrier; queued ransom payments run; kidnappers seek downed colonists.
 pub fn tick(camp: &mut Camp, w: &mut dyn World) {
     let now = w.time();
     follow_and_check(camp, w, now);
+    super::ransom::process_queue(camp, w, now);
     if now % STEP != 0 {
         return;
     }
     seek_and_pickup(camp, w);
-    ransom_pass(camp, now);
 }
