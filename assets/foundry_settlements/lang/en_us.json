@@ -2548,6 +2548,8 @@
   "guide.foundry_settlements.captives.3": "On a rumour letter you can pay emeralds or goodwill to check a captive's loyalty before rescuing them. An unspied sleeper may betray you later, and captives turned by enemies can return in future raids and be captured and recruited back.",
   "guide.foundry_settlements.captives.4": "A captive's closest tie may offer a rescue quest (/foundry quest accept <name>) to send scouts for a letter, and unknown-person outposts may hold a missing colonist or a stranger who joins your camp.",
   "guide.foundry_settlements.captives.5": "Colonists form friendships, rivalries, lover ties and family, shown on the Social tab. Strong ties deepen the mood impact when someone is taken, rescued or lost.",
+  "message.foundry_settlements.sites_founded_none": "No founded faction sites in loaded regions.",
+  "message.foundry_settlements.sites_founded_row": "%s (%s) at %s ~ %s [%s, %s pieces]",
   "block.foundry_settlements.tin_cable_1x": "1x Tin Cable",
   "block.foundry_settlements.tin_cable_2x": "2x Tin Cable",
   "block.foundry_settlements.tin_cable_4x": "4x Tin Cable",

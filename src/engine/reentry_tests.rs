@@ -1263,3 +1263,14 @@ fn power_hooks_never_reenter_state() {
     assert!(super::power::try_meter_action(POS, false, Some(tin)).is_some());
     super::power::reset();
 }
+
+/// FACTIONS-EVO S4: `colony_build` tracker reset and region-cache build/founded queries never
+/// lock `STATE` while `with_state` is held.
+#[test]
+fn colony_build_helpers_never_reenter_state() {
+    with_state(|_| {
+        super::colony_build::reset();
+        let _ = super::discovery::build_candidates(0, 0.0, None);
+        let _ = super::discovery::founded_sites();
+    });
+}

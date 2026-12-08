@@ -2548,6 +2548,8 @@
   "guide.foundry_settlements.captives.3": "In einem Gerüchtebrief kannst du Smaragde oder Wohlwollen zahlen, um vor der Rettung die Treue prüfen zu lassen. Ein unerkannter Schläfer kann dich später verraten, und übergelaufene Gefangene kehren bei späteren Überfällen zurück und lassen sich gefangen nehmen und erneut anwerben.",
   "guide.foundry_settlements.captives.4": "Die engste Bezugsperson eines Gefangenen kann einen Rettungsauftrag anbieten (/foundry quest accept <Name>), um Späher nach einem Brief auszusenden, und unbekannte Außenposten bergen manchmal einen Vermissten oder einen Fremden, der sich deinem Lager anschließt.",
   "guide.foundry_settlements.captives.5": "Kolonisten knüpfen Freundschaften, Rivalitäten, Liebesbeziehungen und Familienbande, die im Reiter Soziales erscheinen. Enge Bindungen verstärken die Stimmungswirkung, wenn jemand entführt, gerettet oder verloren wird.",
+  "message.foundry_settlements.sites_founded_none": "Keine gegründeten Fraktionssiedlungen in geladenen Regionen.",
+  "message.foundry_settlements.sites_founded_row": "%s (%s) bei %s ~ %s [%s, %s Teile]",
   "block.foundry_settlements.tin_cable_1x": "1x Zinnkabel",
   "block.foundry_settlements.tin_cable_2x": "2x Zinnkabel",
   "block.foundry_settlements.tin_cable_4x": "4x Zinnkabel",
