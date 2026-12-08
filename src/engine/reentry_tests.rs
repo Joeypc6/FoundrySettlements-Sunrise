@@ -945,3 +945,27 @@ fn golem_join_stopgap_reads_claim_when_free_and_skips_when_held() {
     });
     state::reset();
 }
+
+/// BURN2: player fire/lava damage queueing never touches `STATE`, and medicine self-tend fails closed when `STATE` is held.
+#[test]
+fn player_burn_damage_and_self_tend_hooks_never_reenter_state() {
+    use crate::core::body::Medicine;
+    use crate::core::burns::{BurnSource, PlayerBurns, Settings};
+    let _q = queues();
+    state::reset();
+    super::burns::reset();
+    let player = 0xB041_1234u128;
+    with_state(|s| {
+        let mut pb = PlayerBurns::with_seed(42);
+        pb.record_contact(BurnSource::Lava, 4.0, 100, Settings::default());
+        s.player_burns.insert(player, pb);
+        // While STATE is held: damage hook queues without locking, self-tend fails closed (None).
+        super::burns::note_player_hit(7, "minecraft:lava", 4.0);
+        assert_eq!(super::burns::try_self_tend(player, Medicine::Medicine), None, "held: fails closed");
+    });
+    assert_eq!(super::burns::take_player_hits(), vec![(7, "minecraft:lava".to_owned(), 4.0)]);
+    // Once STATE is free: self-tend succeeds.
+    assert!(super::burns::try_self_tend(player, Medicine::Medicine).is_some(), "free: self-tend succeeds");
+    super::burns::reset();
+    state::reset();
+}

@@ -101,6 +101,8 @@ pub struct State {
     // VILLAGES-V2: converted villagers/traders roaming outside any camp, and first-conversion notice flag.
     pub strays: Vec<crate::core::strays::Stray>,
     pub villages_converted: bool,
+    /// BURN2: per-player burn injuries, persisted in `world.json`.
+    pub player_burns: std::collections::BTreeMap<u128, crate::core::burns::PlayerBurns>,
     pub dirty: bool,
     pub last_save: u64,
 }

@@ -310,6 +310,8 @@ impl Hooks for Mod {
     fn living_damage_post(&self, level: &mut dyn HitHost, event: &mut LivingDamagePostEvent<'_>) {
         engine::animals::damage_post(level, event);
         engine::mobs::living_damage_post(level, event);
+        // BURN2: player fire/lava contact hits (queued without locking state).
+        engine::burns::damage_post(event);
         if event.kind == engine::COLONIST && event.entity > 0 {
             let hit = (event.entity as u32, event.source.causing, event.source.damage_type.to_owned(), event.container.new_damage());
             engine::state::note_hurt(hit);
@@ -547,6 +549,14 @@ impl Hooks for Mod {
         Flow::Continue
     }
 
+    /// BURN2: self-tend player burns by right-clicking with a medicine item.
+    fn right_click_item(&self, host: HostSide<'_>, event: &mut RightClickItemEvent<'_>) -> Flow {
+        match host {
+            HostSide::Server(host) => engine::burns::right_click_item(host, event),
+            HostSide::Client(_) => Flow::Continue,
+        }
+    }
+
     /// Colony land: a right-click on a block needs RIGHTCLICK_BLOCK.
     fn right_click_block(&self, host: HostSide<'_>, event: &mut RightClickBlockEvent<'_>) -> Flow {
         match host {
@@ -565,6 +575,8 @@ impl Hooks for Mod {
 
     fn server_stopped(&self, _host: &mut dyn ServerHost, _event: &mut ServerStoppedEvent) {
         engine::state::reset();
+        engine::burns::reset();
+        engine::world::reset_colonist_hits();
         engine::filth::reset();
         engine::raid_world::reset();
         engine::raiders::reset();
