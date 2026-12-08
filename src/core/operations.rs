@@ -228,7 +228,7 @@ impl Camp {
             let c = &self.colonists[i];
             let lying = c.asleep || matches!(c.task.as_ref().map(|t| &t.kind), Some(super::camp::TaskKind::Sleep));
             let busy = matches!(c.task.as_ref().map(|t| &t.kind), Some(super::camp::TaskKind::Flee | super::camp::TaskKind::Eat | super::camp::TaskKind::Job(JobKey::Defend { .. })));
-            if lying || busy || c.duty.is_some() || c.leaving.is_some() {
+            if lying || busy || c.drafted || c.duty.is_some() || c.leaving.is_some() {
                 continue;
             }
             if let Some(task) = self.plan_sickbed(i, now) {

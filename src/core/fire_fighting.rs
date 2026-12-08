@@ -224,7 +224,7 @@ impl Camp {
             && c.burning.is_none()
             && c.mind.active.is_none()
             && !c.recreation.refuses()
-            && !self.jail_busy(i)
+            && !self.off_board(i)
             && !self.rt.downed.contains(&c.id)
             && !self.rt.fight.quit.contains(&c.id)
     }

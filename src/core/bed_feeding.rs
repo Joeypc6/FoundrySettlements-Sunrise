@@ -96,7 +96,7 @@ impl Camp {
         (0..self.colonists.len())
             .filter_map(|i| {
                 let c = &self.colonists[i];
-                if c.id == id || c.sick || c.prisoner.is_some() || c.leaving.is_some() || c.mind.active.is_some() || self.jail_busy(i) || self.rt.downed.contains(&c.id) {
+                if c.id == id || c.sick || c.prisoner.is_some() || c.leaving.is_some() || c.mind.active.is_some() || self.off_board(i) || self.rt.downed.contains(&c.id) {
                     return None;
                 }
                 let doctor = c.hired == Some(Work::Doctor) || c.priorities.get(Work::Doctor) == Some(1);

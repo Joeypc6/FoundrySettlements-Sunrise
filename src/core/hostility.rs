@@ -73,6 +73,9 @@ pub fn refuge(places: impl IntoIterator<Item = Pos>, from: Vec3, threat: Vec3) -
 
 impl Camp {
     pub fn response_of(&self, c: &Colonist) -> Response {
+        if c.drafted {
+            return Response::Attack;
+        }
         let child = c.is_child(self.rt.last_tick.unwrap_or(0));
         effective(c.response, self.response, c.guards(), child, traits::stands_ground(&c.traits))
     }
@@ -101,6 +104,9 @@ impl Camp {
 
     /// Drops a fight, flight or post so the next tick decides again.
     fn stand_down(&mut self, i: usize) {
+        if self.colonists[i].drafted {
+            return;
+        }
         let kind = self.colonists[i].task.as_ref().map(|t| &t.kind);
         if matches!(kind, Some(TaskKind::Flee | TaskKind::Post | TaskKind::Job(JobKey::Defend { .. }))) {
             self.abort(i);

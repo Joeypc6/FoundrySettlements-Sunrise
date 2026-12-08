@@ -511,6 +511,9 @@ impl Camp {
     /// C-downed-colonists: a downed colonist is carried to a bed, and tended there (`send_rescuers`
     /// picks who carries).
     fn plan_rescue(&self, w: &dyn World, board: &mut Vec<Job>) {
+        if !self.rt.rules.rescue_downed {
+            return;
+        }
         for c in &self.colonists {
             let in_bed = c.asleep || matches!(c.task.as_ref().map(|t| &t.kind), Some(TaskKind::Sleep));
             if !self.rt.downed.contains(&c.id) || c.prisoner.is_some() || in_bed {
@@ -526,7 +529,8 @@ impl Camp {
     /// Whether a downed colonist lying at `from` can be got to a bed: there is a bed, someone to carry,
     /// and the last try did not fail (no way there).
     pub(crate) fn rescue_possible(&self, patient: &super::camp::Colonist, from: Pos) -> bool {
-        patient.prisoner.is_none()
+        self.rt.rules.rescue_downed
+            && patient.prisoner.is_none()
             && !self.rt.backoff.contains_key(&JobKey::Rescue { patient: patient.id.0 })
             && self.rescue_dest(patient, from).is_some()
             && (0..self.colonists.len()).any(|r| self.can_rescue(r, patient.id))

@@ -24,6 +24,7 @@ pub mod evolution;
 pub mod regions;
 // FACTIONS-EVO S2
 pub mod discovery;
+pub mod draft;
 // FACTIONS-EVO S3
 pub mod faction_npcs;
 // FACTIONS-EVO S4
@@ -179,6 +180,7 @@ pub fn register(r: &mut dyn Registrar, cx: &RegistrationContext) {
     citizens::register(r);
     townhall::register(r);
     keys::register(r);
+    draft::register(r);
     huts::register(r);
     bench::register(r);
     climate::register(r);

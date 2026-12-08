@@ -11,6 +11,8 @@ use std::collections::HashMap;
 struct Mock {
     /// Cells whose place sound the builder played.
     sounds: Vec<Pos>,
+    /// Arrows loosed: who, and with what velocity.
+    shots: Vec<(ColonistId, Vec3)>,
     time: u64,
     night: bool,
     blocks: HashMap<Pos, BlockView>,
@@ -183,6 +185,14 @@ struct RaidMock {
 }
 
 impl World for Mock {
+    fn item_in_tag(&self, item: &str, tag: &str) -> bool {
+        tag == crate::core::ranged::WEAPONS && matches!(item, "minecraft:bow" | "minecraft:crossbow")
+    }
+    fn shoot(&mut self, c: ColonistId, _from: Vec3, velocity: Vec3, arrow: &str) -> Result<(), Reason> {
+        self.consume(c, arrow)?;
+        self.shots.push((c, velocity));
+        Ok(())
+    }
     fn raider_spawn(&mut self, raider: &raids::Spawn) -> Vec<u128> {
         if !self.raid.on {
             return Vec::new();
@@ -3673,6 +3683,7 @@ mod bleeding_tests;
 mod raids_tests;
 mod defence_tests;
 mod hostility_tests;
+mod draft_tests;
 mod damage_repair_tests;
 mod raid_fate_tests;
 mod kidnap_tests;
