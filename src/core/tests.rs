@@ -3596,6 +3596,7 @@ mod raid_fire_units_tests;
 // VILLAGES-V2: filled by V5.
 mod infected_tests;
 // KIDNAP (begin)
+mod captive_thoughts_tests;
 mod captivity_tests;
 mod kinship_tests;
 mod markers_tests;
