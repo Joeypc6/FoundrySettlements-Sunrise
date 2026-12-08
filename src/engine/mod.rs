@@ -21,6 +21,8 @@ pub mod evolution;
 pub mod regions;
 // FACTIONS-EVO S2
 pub mod discovery;
+// FACTIONS-EVO S3
+pub mod faction_npcs;
 // FILTH-FL1
 pub mod filth;
 pub mod fire;
@@ -526,6 +528,8 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
     markers::sync(host, level, time);
     // FACTIONS-EVO S2
     discovery::tick(host, level, time);
+    // FACTIONS-EVO S3
+    faction_npcs::tick(host, level, time);
     raider_render::sync(host, level, time);
     preview::sync(host, level, time);
     // FILTH-FL3
@@ -567,6 +571,8 @@ fn run_deferred(host: &mut dyn ServerHost) {
             }
             Deferred::PrisonCamp(note) => prison_camp_world::apply(host, &note),
             Deferred::Rumour(note) => rumour_world::apply(host, &note),
+            // FACTIONS-EVO S3
+            Deferred::FactionNpc(note) => faction_npcs::apply(host, &note),
             Deferred::Animal(note) => animals::apply(host, &note),
             Deferred::Infest(note) => infest::apply(host, &note),
             Deferred::Mob(note) => mobs::apply(host, &note),

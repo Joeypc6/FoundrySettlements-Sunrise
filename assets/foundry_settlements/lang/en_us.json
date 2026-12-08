@@ -2507,5 +2507,8 @@
   "message.foundry_settlements.quest_stranger_row": "Quest: Someone is being held at %s %s (%s h left)",
   "thought.foundry_settlements.ate_raw_food": "Ate raw food",
   "tooltip.foundry_settlements.food_rebalance": "Food: %s | Saturation: %s",
-  "tooltip.foundry_settlements.food_raw_penalty": "Raw food (mood penalty for colonists)"
+  "tooltip.foundry_settlements.food_raw_penalty": "Raw food (mood penalty for colonists)",
+  "message.foundry_settlements.faction_site_destroyed": "%s (%s) has been destroyed.",
+  "message.foundry_settlements.faction_leader_killed": "%s, leader of %s, has been killed.",
+  "message.foundry_settlements.faction_leader_succeeded": "%s is now the new leader of %s."
 }
