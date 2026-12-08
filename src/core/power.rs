@@ -10,6 +10,7 @@
 //! Endpoints here implement [`EuEndpoint`] so a future shared Sunrise EU capability can be
 //! adopted directly without rewriting routing.
 
+use super::rf_converter::{self, RF_CONVERTER_BLOCK, RfConverterState};
 use super::rules::Rules;
 use super::Pos;
 use serde::{Deserialize, Serialize};
@@ -509,6 +510,7 @@ pub enum PowerNode {
     BurntCable,
     Transformer(TransformerState),
     Machine(MachineNode),
+    RfConverter(RfConverterState),
     BatteryBuffer(super::battery::BatteryBufferState),
 }
 
@@ -528,6 +530,10 @@ impl PowerNode {
         if let Some(pair) = TransformerPair::from_block_id(id) {
             let face = facing.map(Face::from_name).unwrap_or(Face::North);
             return Some(PowerNode::Transformer(TransformerState::new(pair, face)));
+        }
+        if id == RF_CONVERTER_BLOCK {
+            let face = facing.map(Face::from_name).unwrap_or(Face::North);
+            return Some(PowerNode::RfConverter(RfConverterState::new(face)));
         }
         if let Some(buf) = super::battery::BatteryBufferState::from_block(id, facing) {
             return Some(PowerNode::BatteryBuffer(buf));
@@ -557,6 +563,7 @@ pub enum MeterReading {
     BurntCable,
     Transformer { pair: TransformerPair, mode: TransformerMode, hv_face: Face, stored_eu: u32, capacity_eu: u32, last_voltage: u32, last_amps: u32 },
     Machine { max_tier: VoltageTier, stored_eu: u32, capacity_eu: u32, last_voltage: u32, last_amps: u32 },
+    RfConverter { stored_eu: u32, capacity_eu: u32, last_rf_in: u32, last_eu_out: u32, wear_percent: u32, worn_out: bool },
     BatteryBuffer { tier: VoltageTier, batteries: usize, slots: usize, stored_eu: u64, capacity_eu: u64, comparator: u8, last_voltage: u32, last_amps: u32 },
 }
 
@@ -739,7 +746,10 @@ impl PowerGrid {
                                 queue.push_back(nb);
                             }
                         }
-                        Some(PowerNode::Transformer(_)) | Some(PowerNode::Machine(_)) | Some(PowerNode::BatteryBuffer(_)) => {
+                        Some(PowerNode::Transformer(_))
+                        | Some(PowerNode::Machine(_))
+                        | Some(PowerNode::RfConverter(_))
+                        | Some(PowerNode::BatteryBuffer(_)) => {
                             let ep = (nb, face.opposite());
                             if !net.endpoints.contains(&ep) {
                                 net.endpoints.push(ep);
@@ -775,6 +785,9 @@ impl PowerGrid {
                 PowerNode::Machine(m) => {
                     m.last_voltage = 0;
                     m.last_amps = 0;
+                }
+                PowerNode::RfConverter(c) => {
+                    c.reset_tick_telemetry();
                 }
                 PowerNode::BatteryBuffer(b) => {
                     b.last_voltage = 0;
@@ -822,6 +835,14 @@ impl PowerGrid {
                 capacity_eu: m.capacity_eu,
                 last_voltage: m.last_voltage,
                 last_amps: m.last_amps,
+            }),
+            PowerNode::RfConverter(c) => Some(MeterReading::RfConverter {
+                stored_eu: c.stored_eu,
+                capacity_eu: c.capacity_eu(),
+                last_rf_in: c.last_rf_in,
+                last_eu_out: c.last_eu_out,
+                wear_percent: c.wear_percent(),
+                worn_out: c.is_worn_out(),
             }),
             PowerNode::BatteryBuffer(b) => Some(MeterReading::BatteryBuffer {
                 tier: b.tier,
@@ -876,7 +897,10 @@ impl PowerGrid {
         // Direct adjacency (no cable between source and sink).
         if matches!(
             self.nodes.get(&start),
-            Some(PowerNode::Machine(_)) | Some(PowerNode::Transformer(_)) | Some(PowerNode::BatteryBuffer(_))
+            Some(PowerNode::Machine(_))
+                | Some(PowerNode::Transformer(_))
+                | Some(PowerNode::RfConverter(_))
+                | Some(PowerNode::BatteryBuffer(_))
         ) {
             let mut sent = 0;
             for _ in 0..packet.amps {
@@ -896,7 +920,7 @@ impl PowerGrid {
         let mut sent = 0;
         for _ in 0..packet.amps {
             self.recompute_if_dirty();
-            let Some(path_target) = self.find_sink_path(start, from, rules) else {
+            let Some(path_target) = self.find_sink_path(start, from, packet.voltage, rules) else {
                 break;
             };
             let (path, sink_pos, sink_face) = path_target;
@@ -1013,6 +1037,49 @@ impl PowerGrid {
         }
     }
 
+    /// Steps all loaded RF->LV converters: emits at most 1A of LV (32 V) out of `out_face`.
+    pub fn step_rf_converters(&mut self, rules: &Rules, events: &mut Vec<PowerEvent>) {
+        if !rules.power_enabled || !rules.power_rf_converter {
+            return;
+        }
+        self.recompute_if_dirty();
+        let converters: Vec<Pos> = self
+            .nodes
+            .iter()
+            .filter_map(|(&pos, node)| matches!(node, PowerNode::RfConverter(_)).then_some(pos))
+            .filter(|&pos| self.is_pos_loaded(pos))
+            .collect();
+
+        let lv = VoltageTier::Lv.voltage();
+        for pos in converters {
+            let Some(PowerNode::RfConverter(c)) = self.nodes.get(&pos).cloned() else {
+                continue;
+            };
+            if !c.is_active(rules) || c.stored_eu < lv {
+                continue;
+            }
+            let used = self.inject_packet(pos, c.out_face, Packet::new(lv, rf_converter::OUTPUT_AMPS), rules, events);
+            if used > 0 {
+                if let Some(PowerNode::RfConverter(c_mut)) = self.nodes.get_mut(&pos) {
+                    let spent = used * lv;
+                    c_mut.stored_eu = c_mut.stored_eu.saturating_sub(spent);
+                    c_mut.last_eu_out = c_mut.last_eu_out.saturating_add(spent);
+                    c_mut.record_wear(rules);
+                }
+            }
+        }
+    }
+
+    pub fn loaded_rf_converters(&self) -> Vec<(Pos, Face)> {
+        self.nodes
+            .iter()
+            .filter_map(|(&pos, node)| match node {
+                PowerNode::RfConverter(c) if self.is_pos_loaded(pos) => Some((pos, c.out_face)),
+                _ => None,
+            })
+            .collect()
+    }
+
     /// Steps all loaded battery buffers: emits up to 1 A per charged battery out of `out_face`.
     pub fn step_battery_buffers(&mut self, rules: &Rules, events: &mut Vec<PowerEvent>) {
         if !rules.power_enabled {
@@ -1068,7 +1135,7 @@ impl PowerGrid {
 
     /// BFS from `start_cable` through loaded cables to the nearest sink that can accept a packet
     /// right now (not `source_pos`). Returns `(cable_path, sink_pos, sink_face)`.
-    fn find_sink_path(&self, start_cable: Pos, source_pos: Pos, rules: &Rules) -> Option<(Vec<Pos>, Pos, Face)> {
+    fn find_sink_path(&self, start_cable: Pos, source_pos: Pos, voltage: u32, rules: &Rules) -> Option<(Vec<Pos>, Pos, Face)> {
         if !matches!(self.nodes.get(&start_cable), Some(PowerNode::Cable { .. })) || !self.is_pos_loaded(start_cable) {
             return None;
         }
@@ -1090,9 +1157,12 @@ impl PowerGrid {
                             queue.push_back(nb);
                         }
                     }
-                    Some(PowerNode::Machine(_)) | Some(PowerNode::Transformer(_)) | Some(PowerNode::BatteryBuffer(_)) => {
+                    Some(PowerNode::Machine(_))
+                    | Some(PowerNode::Transformer(_))
+                    | Some(PowerNode::RfConverter(_))
+                    | Some(PowerNode::BatteryBuffer(_)) => {
                         let sink_face = face.opposite();
-                        if self.sink_can_accept(nb, sink_face, rules) {
+                        if self.sink_can_accept(nb, sink_face, voltage, rules) {
                             let mut path = Vec::new();
                             let mut step = Some(cur);
                             while let Some(p) = step {
@@ -1110,7 +1180,7 @@ impl PowerGrid {
         None
     }
 
-    fn sink_can_accept(&self, pos: Pos, face: Face, rules: &Rules) -> bool {
+    fn sink_can_accept(&self, pos: Pos, face: Face, voltage: u32, rules: &Rules) -> bool {
         let used = self.sink_amps.get(&pos).copied().unwrap_or(0);
         match self.nodes.get(&pos) {
             Some(PowerNode::Machine(m)) => used < m.max_amps && m.stored_eu < m.capacity_eu,
@@ -1124,13 +1194,14 @@ impl PowerGrid {
                 };
                 used < max_in
             }
+            Some(PowerNode::RfConverter(c)) => face == c.out_face && voltage > VoltageTier::Lv.voltage(),
             Some(PowerNode::BatteryBuffer(b)) => b.accepts_on_face(face) && used < b.max_amps_in(rules),
             _ => false,
         }
     }
 
     fn deliver_to_sink(&mut self, pos: Pos, face: Face, voltage: u32, rules: &Rules, events: &mut Vec<PowerEvent>) -> bool {
-        if !self.sink_can_accept(pos, face, rules) {
+        if !self.sink_can_accept(pos, face, voltage, rules) {
             return false;
         }
         match self.nodes.get_mut(&pos) {
@@ -1164,6 +1235,16 @@ impl PowerGrid {
                 t.last_amps = t.last_amps.saturating_add(1);
                 *self.sink_amps.entry(pos).or_default() += 1;
                 true
+            }
+            Some(PowerNode::RfConverter(_)) => {
+                let max_v = VoltageTier::Lv.voltage();
+                if voltage > max_v {
+                    self.nodes.remove(&pos);
+                    self.dirty = true;
+                    events.push(PowerEvent::Overvoltage { pos, received_v: voltage, max_v, explodes: rules.power_overvolt_explodes });
+                    return true;
+                }
+                false
             }
             Some(PowerNode::BatteryBuffer(b)) => match b.accept_packet(voltage, rules) {
                 Ok(accepted) if accepted > 0 => {
@@ -1217,6 +1298,14 @@ pub enum MeterLine {
         voltage: u32,
         amps: u32,
     },
+    RfConverter {
+        stored_eu: u32,
+        capacity_eu: u32,
+        last_rf_in: u32,
+        last_eu_out: u32,
+        wear_percent: u32,
+        worn_out: bool,
+    },
     BatteryBuffer {
         tier: &'static str,
         batteries: usize,
@@ -1258,6 +1347,14 @@ impl MeterReading {
                 capacity_eu,
                 voltage: last_voltage,
                 amps: last_amps,
+            },
+            MeterReading::RfConverter { stored_eu, capacity_eu, last_rf_in, last_eu_out, wear_percent, worn_out } => MeterLine::RfConverter {
+                stored_eu,
+                capacity_eu,
+                last_rf_in,
+                last_eu_out,
+                wear_percent,
+                worn_out,
             },
             MeterReading::BatteryBuffer { tier, batteries, slots, stored_eu, capacity_eu, comparator, last_voltage, last_amps } => {
                 MeterLine::BatteryBuffer {

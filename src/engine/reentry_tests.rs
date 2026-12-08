@@ -1297,8 +1297,10 @@ fn power_hooks_never_reenter_state() {
         notes,
         vec![super::power::PowerNote::ChunkLoad([2, -3]), super::power::PowerNote::ChunkUnload([2, -3])]
     );
-    // When state is free, multimeter reads cleanly.
+    // When state is free, multimeter reads cleanly (including RF->LV converter).
     assert!(super::power::try_meter_action(POS, false, Some(tin)).is_some());
+    let conv = PowerNode::from_block(crate::core::rf_converter::RF_CONVERTER_BLOCK, Some("east"));
+    assert!(super::power::try_meter_action([POS[0] + 1, POS[1], POS[2]], false, conv).is_some());
     super::power::reset();
 }
 

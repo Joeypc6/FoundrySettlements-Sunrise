@@ -23,6 +23,7 @@ pub struct SheetRow {
     pub fitted: Option<String>,
     /// Health share 0 to 1 (0 when missing).
     pub hp: f32,
+    pub scar: f32,
 }
 
 impl SheetRow {
@@ -49,6 +50,7 @@ pub fn rows(body: &Body) -> Vec<SheetRow> {
                 _ => None,
             },
             hp: if matches!(p.state, State::Missing) { 0.0 } else { body.eff_hp(i) },
+            scar: if matches!(p.state, State::Natural) { p.scar } else { 0.0 },
         });
         for c in body.children(i) {
             walk(body, c, depth + 1, out);
@@ -90,7 +92,11 @@ fn wound_kind(i: &Injury) -> Line {
         Damage::Stab => line!("screen.foundry_settlements.wound_stab", "stab"),
         Damage::Bullet => line!("screen.foundry_settlements.wound_bullet", "gunshot"),
         Damage::Blunt => line!("screen.foundry_settlements.wound_blunt", "bruise"),
-        Damage::Burn => line!("screen.foundry_settlements.wound_burn", "burn"),
+        Damage::Burn => match super::burns::BurnDegree::of_severity(i.hp) {
+            super::burns::BurnDegree::Minor => line!("screen.foundry_settlements.wound_burn_minor", "minor burn"),
+            super::burns::BurnDegree::Moderate => line!("screen.foundry_settlements.wound_burn_moderate", "moderate burn"),
+            super::burns::BurnDegree::Severe => line!("screen.foundry_settlements.wound_burn_severe", "severe burn"),
+        },
         Damage::Bite => line!("screen.foundry_settlements.wound_bite", "bite"),
     }
 }

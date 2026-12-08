@@ -849,6 +849,75 @@ pub fn all() -> Vec<CommandRegistration> {
             }
         }),
         // FIRE-F2 (end)
+        Command::new("foundry burns").executes(|host, source, _| {
+            let player = player_of(source)?;
+            let lines = super::burns::cmd_status(host, player);
+            for line in &lines {
+                say(host, line.clone());
+            }
+            Ok(lines.len() as i32)
+        }),
+        Command::op("foundry burns add <source:word>", 2).executes(|host, source, cmd| {
+            let player = player_of(source)?;
+            let src = word(cmd, "source").unwrap_or_default().to_owned();
+            let time = overworld_time(host);
+            match super::burns::cmd_add(host, player, &src, 4.0, time) {
+                Ok(line) => {
+                    say(host, line);
+                    Ok(1)
+                }
+                Err(why) => fail(why),
+            }
+        }),
+        Command::op("foundry burns add <source:word> <damage:number>", 2).executes(|host, source, cmd| {
+            let player = player_of(source)?;
+            let src = word(cmd, "source").unwrap_or_default().to_owned();
+            let dmg = match cmd.argument("damage") {
+                Some(CommandArgumentValue::Number(n)) => *n as f32,
+                _ => 4.0,
+            };
+            let time = overworld_time(host);
+            match super::burns::cmd_add(host, player, &src, dmg, time) {
+                Ok(line) => {
+                    say(host, line);
+                    Ok(1)
+                }
+                Err(why) => fail(why),
+            }
+        }),
+        Command::op("foundry burns cool", 2).executes(|host, source, _| {
+            let player = player_of(source)?;
+            let line = super::burns::cmd_cool(host, player);
+            say(host, line);
+            Ok(1)
+        }),
+        Command::op("foundry burns tend", 2).executes(|host, source, _| {
+            let player = player_of(source)?;
+            match super::burns::cmd_tend(host, player, None) {
+                Ok(line) => {
+                    say(host, line);
+                    Ok(1)
+                }
+                Err(why) => fail(why),
+            }
+        }),
+        Command::op("foundry burns tend <medicine:word>", 2).executes(|host, source, cmd| {
+            let player = player_of(source)?;
+            let med = word(cmd, "medicine").map(str::to_owned);
+            match super::burns::cmd_tend(host, player, med.as_deref()) {
+                Ok(line) => {
+                    say(host, line);
+                    Ok(1)
+                }
+                Err(why) => fail(why),
+            }
+        }),
+        Command::op("foundry burns clear", 2).executes(|host, source, _| {
+            let player = player_of(source)?;
+            let line = super::burns::cmd_clear(host, player);
+            say(host, line);
+            Ok(1)
+        }),
         // CFG-rules
         Command::op("foundry config", 2).executes(|host, _source, _| {
             let rows = with_state(|state| state.rules.list());
