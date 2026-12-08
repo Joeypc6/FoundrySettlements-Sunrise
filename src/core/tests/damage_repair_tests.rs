@@ -94,26 +94,27 @@ fn without_auto_only_repair_now_orders_and_lifts_a_pause() {
     lose(&mut camp, &mut m, at(1));
     camp.repair_tick(100);
     assert!(ghost_orders(&camp).is_empty());
-    assert_eq!(camp.repair_now(), Ordered { orders: 1, held: 0 });
-    let id = ghost_orders(&camp)[0].id;
-    assert!(camp.cancel_by_player(id));
-    assert_eq!(camp.damage.paused, vec![ORIGIN]);
+    camp.damage.paused.push(ORIGIN);
     assert_eq!(camp.repair_now(), Ordered { orders: 1, held: 0 });
     assert!(camp.damage.paused.is_empty());
 }
 
 #[test]
-fn a_players_cancel_pauses_until_new_damage() {
+fn a_players_cancel_accepts_change_and_updates_blueprint() {
     let (mut camp, mut m) = built();
     lose(&mut camp, &mut m, at(1));
     camp.repair_tick(100);
     let id = ghost_orders(&camp)[0].id;
     assert!(camp.cancel_by_player(id));
+    assert!(ghost_orders(&camp).is_empty());
+    assert!(camp.damage.ghosts().is_empty(), "accepted change drops the ghost");
+    assert_eq!(camp.footprint(at(1)), None, "accepted cell is removed from the building blueprint");
     camp.repair_tick(200);
-    assert!(ghost_orders(&camp).is_empty(), "paused");
+    assert!(ghost_orders(&camp).is_empty());
     lose(&mut camp, &mut m, at(2));
     camp.repair_tick(300);
-    assert_eq!(ghost_orders(&camp)[0].blueprint.parts.len(), 2);
+    assert_eq!(ghost_orders(&camp)[0].blueprint.parts.len(), 1, "new damage only repairs the new break, never the accepted one");
+    assert_eq!(ghost_orders(&camp)[0].part_pos(0), at(2));
 }
 
 #[test]
@@ -280,4 +281,100 @@ fn rp5_damaged_chat_fires_once_per_incident_and_throttles_600_ticks() {
     let notes: Vec<_> = std::mem::take(&mut camp.rt.jail.notes);
     assert_eq!(notes.len(), 1, "{notes:?}");
     assert_eq!(notes[0].key, "message.foundry_settlements.building_damaged");
+}
+
+#[test]
+fn broken_block_leaves_ghost_preview_visible_repair_order_and_uses_colony_stock() {
+    let (mut camp, mut m) = built();
+    assert!(camp.damage(&m, at(1), Cause::Player));
+    m.blocks.insert(at(1), BlockView::Air);
+    let ghosts = super::super::preview::repairs_near(std::slice::from_ref(&camp), [0.0, 64.0, 0.0], |p, want| m.block(p).id().is_some_and(|id| blueprint::same_block(id, want)), 64);
+    assert_eq!(ghosts.len(), 1);
+    assert!(ghosts[0].repair);
+    assert_eq!(ghosts[0].parts.len(), 1);
+
+    // Without stock: repair order is visible, needs planks, and builder cannot rebuild for free.
+    run(&mut camp, &mut m, 400, |_, _| false);
+    let visible = super::super::work_orders_ui::sorted(&camp);
+    assert_eq!(visible.len(), 1);
+    assert_eq!(visible[0].kind, Kind::Repair);
+    assert_eq!(super::super::work_orders_ui::first_missing(&camp, visible[0]), Some((PLANKS.into(), 1)));
+    assert_eq!(m.block(at(1)), BlockView::Air, "no free rebuild without colony stock");
+
+    // Supplying stock lets the builder restore the block and clears the ghost.
+    let before = total(&m, PLANKS);
+    stock(&mut m, PLANKS, 2);
+    assert!(run(&mut camp, &mut m, 20_000, |c, _| c.damage.ghosts().is_empty() && c.orders.iter().all(|o| !o.ghosts)));
+    assert_eq!(m.block(at(1)).id(), Some(PLANKS));
+    assert_eq!(total(&m, PLANKS), before + 2, "one plank moved from colony stock into the wall");
+    assert_eq!(m.containers.get(&STOCK).and_then(|c| c.get(PLANKS)).copied().unwrap_or(0), 1);
+}
+
+#[test]
+fn officer_cancel_and_clear_update_blueprint_and_hut_repair_respects_it() {
+    let mut m = Mock::default();
+    m.raid.on = true;
+    let mut camp = camp_with(1, &mut m);
+    let id = camp.place_order(blueprint::hut(Work::Farm, 1), ORIGIN, 1, None, &[], None).unwrap();
+    let placed = camp.orders.iter().find(|o| o.id == id).unwrap().clone();
+    for i in 0..placed.blueprint.parts.len() {
+        stand(&mut m, placed.part_pos(i), &placed.blueprint.parts[i].block, &[]);
+    }
+    assert!(camp.finish_order(id, 0));
+    let wp = camp.workplaces[0].id;
+    let part_count = camp.standing_orders()[0].blueprint.parts.len();
+    camp.rt.damage.settings.delay = 0;
+
+    // Break one block, cancel its repair via work orders UI -> ghost gone and blueprint drops that part.
+    let broken = placed.part_pos(1);
+    assert!(camp.damage(&m, broken, Cause::Player));
+    m.blocks.insert(broken, BlockView::Air);
+    camp.repair_tick(100);
+    let repair_id = ghost_orders(&camp)[0].id;
+    camp.rt.last_tick = Some(100);
+    assert_eq!(super::super::work_orders_ui::click_cancel(&mut camp, repair_id), super::super::work_orders_ui::Cancel::Armed);
+    assert_eq!(super::super::work_orders_ui::click_cancel(&mut camp, repair_id), super::super::work_orders_ui::Cancel::Done);
+    assert!(camp.damage.ghosts().is_empty());
+    assert_eq!(camp.footprint(broken), None);
+    assert_eq!(camp.standing_orders()[0].blueprint.parts.len(), part_count - 1);
+
+    // Full hut Repair uses the updated standing blueprint and does not re-add the accepted break.
+    let full_id = camp.repair(wp, None, |_, _, _| None).unwrap();
+    let full = camp.orders.iter().find(|o| o.id == full_id).unwrap();
+    assert_eq!(full.blueprint.parts.len(), part_count - 1);
+    assert!((0..full.blueprint.parts.len()).all(|k| full.part_pos(k) != broken));
+    assert!(camp.cancel_order(full_id));
+
+    // Clear (forget_damage) also updates the blueprint.
+    let broken2 = placed.part_pos(2);
+    assert!(camp.damage(&m, broken2, Cause::Player));
+    m.blocks.insert(broken2, BlockView::Air);
+    assert_eq!(camp.forget_damage(Some(ORIGIN)), 1);
+    assert_eq!(camp.footprint(broken2), None);
+    assert_eq!(camp.standing_orders()[0].blueprint.parts.len(), part_count - 2);
+}
+
+#[test]
+fn redesign_updates_standing_blueprint_and_only_officers_can_cancel() {
+    use super::super::permissions::{Action, Rank};
+    use super::super::screens::{Click, click_needs};
+
+    let (mut camp, mut m) = built();
+    lose(&mut camp, &mut m, at(1));
+    stand(&mut m, at(1), "minecraft:stone", &[]);
+    assert!(camp.redesign(&m, at(1)));
+    let standing = camp.standing_orders()[0];
+    let updated = standing.blueprint.parts.iter().enumerate().find(|(k, _)| standing.part_pos(*k) == at(1)).unwrap().1;
+    assert_eq!(updated.block, "minecraft:stone");
+    assert_eq!(updated.item, "minecraft:stone");
+
+    let (officer, friend) = (2u128, 3u128);
+    camp.permissions.set_rank(officer, Rank::Officer);
+    camp.permissions.set_rank(friend, Rank::Friend);
+    for click in [Click::OrderCancel { id: 1 }, Click::DamageClear { building: ORIGIN }] {
+        assert_eq!(click_needs(&click), Some(Action::ManageHuts));
+        assert!(camp.can(camp.owner, Action::ManageHuts));
+        assert!(camp.can(officer, Action::ManageHuts));
+        assert!(!camp.can(friend, Action::ManageHuts));
+    }
 }

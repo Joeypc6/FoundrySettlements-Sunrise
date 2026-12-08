@@ -389,8 +389,11 @@ impl Camp {
         }
     }
 
-    /// The blueprint a workplace stands as now (its style's level, else Foundry's own hut).
+    /// The blueprint a workplace stands as now (its accepted standing blueprint, else style or default hut).
     fn standing(&self, wp: &Workplace, styled: &impl Fn(&str, &str, u8) -> Option<Blueprint>) -> Blueprint {
+        if let Some(o) = self.standing_orders().into_iter().find(|o| o.origin == wp.origin && o.blueprint.style == wp.style && o.blueprint.workplace().is_none_or(|(_, tier)| tier == wp.tier)) {
+            return o.blueprint.clone();
+        }
         wp.style.as_deref().and_then(|s| styled(s, wp.building_id(), wp.tier)).unwrap_or_else(|| blueprint::hut(wp.work, wp.tier))
     }
 
