@@ -5,7 +5,7 @@
 
 use super::{C, Cmd, Env, Frame, ListInfo, Target};
 use crate::core::ui::ids::Act;
-use crate::core::ui::layout::{BAD, BUTTON_H, GOOD, INK, MUTED, OFF, TITLE};
+use crate::core::ui::layout::{BAD, BUTTON_H, GOOD, INK, MUTED, OFF, TITLE, strip_step};
 use crate::core::ui::list::{ListGeom, Rect, ellipsize, inside};
 use crate::core::ui::paper::{PartState, PaperView, Row, Tone};
 use crate::core::ui::registry::{self, Window};
@@ -57,16 +57,7 @@ pub fn compose(view: &View, p: &PaperView, scroll: usize, env: &Env) -> Frame {
     // The colony sheets have their own action ids, so a press made on one can't land on a hut or a body sheet.
     let (tab_act, row_act) = if window == Some(Window::Colony) { (Act::SheetTab, Act::SheetRow) } else { (Act::PaperTab, Act::PaperRow) };
     let mut c = C { env, cmds: Vec::new(), hits: Vec::new(), scroll: scroll as u16, bx: PX };
-    c.sprite("builder_paper_wide2", [PX, 0.0, PAGE_W, 244.0]);
-    if let Some(window) = window {
-        c.paper_tabs(window, view.hidden_tabs, p.tab, tab_act);
-    }
-    // The header strip: the sketch and the title, the state under it.
-    c.sprite("builder_sketch_left", [PX + 24.0, 12.0, 6.0, 15.0]);
-    c.sprite("builder_sketch_center", [PX + 30.0, 12.0, 346.0, 15.0]);
-    c.sprite("builder_sketch_right", [PX + 376.0, 12.0, 6.0, 15.0]);
-    let title = c.txt(&p.title);
-    c.center(&title, PX + 30.0, 346.0, 16.0, TITLE, false);
+    c.paper_page(window, view.hidden_tabs, p.tab, tab_act, &p.title);
     let sub = c.txt(&p.sub);
     c.center(&sub, PX + 30.0, 346.0, 32.0, MUTED, false);
     for row in geom.window(scroll) {
@@ -74,26 +65,43 @@ pub fn compose(view: &View, p: &PaperView, scroll: usize, env: &Env) -> Frame {
             c.paper_row(&p.rows[row], (row_act, row), r, row % 2 == 1);
         }
     }
-    // The footer.
-    if p.back {
-        let back = c.key("screen.foundry_settlements.back");
-        let target = Target::Send(c.id(Act::Back, 0));
-        c.small_button([PX + 24.0, 216.0, SMALL, BUTTON_H], &back, true, target, None, false);
-    }
-    let close = c.key("screen.foundry_settlements.close");
-    let target = Target::Send(c.id(Act::Close, 0));
-    c.small_button([PX + PAGE_W - 24.0 - SMALL, 216.0, SMALL, BUTTON_H], &close, true, target, None, false);
+    c.paper_footer(p.back);
     let list: Option<ListInfo> = c.scrollbar(geom, scroll);
     if let Some(tip) = c.hits.iter().rev().find(|h| inside(h.rect, env.pointer)).and_then(|h| h.tip.clone()) {
         c.cmds.push(Cmd::Tooltip(tip.split('\n').map(str::to_owned).collect()));
     }
-    Frame { size: SIZE, cmds: c.cmds, hits: c.hits, list, scroll }
+    Frame { size: SIZE, cmds: c.cmds, hits: c.hits, list, scroll, pan: None }
 }
 
 impl C<'_> {
+    /// The page, its side tabs and the sketched header strip with the title.
+    pub(super) fn paper_page(&mut self, window: Option<Window>, hidden: u32, tab: u8, tab_act: Act, title: &Txt) {
+        self.sprite("builder_paper_wide2", [PX, 0.0, PAGE_W, 244.0]);
+        if let Some(window) = window {
+            self.paper_tabs(window, hidden, tab, tab_act);
+        }
+        self.sprite("builder_sketch_left", [PX + 24.0, 12.0, 6.0, 15.0]);
+        self.sprite("builder_sketch_center", [PX + 30.0, 12.0, 346.0, 15.0]);
+        self.sprite("builder_sketch_right", [PX + 376.0, 12.0, 6.0, 15.0]);
+        let title = self.txt(title);
+        self.center(&title, PX + 30.0, 346.0, 16.0, TITLE, false);
+    }
+
+    pub(super) fn paper_footer(&mut self, back: bool) {
+        if back {
+            let label = self.key("screen.foundry_settlements.back");
+            let target = Target::Send(self.id(Act::Back, 0));
+            self.small_button([PX + 24.0, 216.0, SMALL, BUTTON_H], &label, true, target, None, false);
+        }
+        let label = self.key("screen.foundry_settlements.close");
+        let target = Target::Send(self.id(Act::Close, 0));
+        self.small_button([PX + PAGE_W - 24.0 - SMALL, 216.0, SMALL, BUTTON_H], &label, true, target, None, false);
+    }
+
     fn paper_tabs(&mut self, window: Window, hidden: u32, current: u8, act: Act) {
+        let step = strip_step(registry::tabs(window).len(), TAB_STEP, TAB_Y, TAB[1], SIZE[1]);
         for (i, (slot, tab)) in registry::shown(window, hidden).enumerate() {
-            let y = TAB_Y + TAB_STEP * i as f32;
+            let y = TAB_Y + step * i as f32;
             // The page's tab sticks out of the page; the open one is drawn pushed in.
             let x = if current == slot { 6.0 } else { 0.0 };
             self.sprite(SIDE_TEXTURES[i % SIDE_TEXTURES.len()], [x, y, TAB[0], TAB[1]]);
@@ -110,7 +118,7 @@ impl C<'_> {
 
     /// A button that keeps its own reason as the tooltip when it is disabled (the town hall's
     /// buttons only say "no rights").
-    fn small_button(&mut self, rect: Rect, label: &str, enabled: bool, target: Target, tip: Option<String>, marked: bool) {
+    pub(super) fn small_button(&mut self, rect: Rect, label: &str, enabled: bool, target: Target, tip: Option<String>, marked: bool) {
         let tip = if enabled { tip } else { Some(tip.unwrap_or_else(|| self.key("ui.foundry_settlements.no_rights"))) };
         self.button(rect, label, enabled, target, tip.clone(), marked);
         // `button` replaces a disabled one's tooltip: put the reason back.

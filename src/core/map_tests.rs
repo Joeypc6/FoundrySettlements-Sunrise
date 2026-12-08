@@ -520,3 +520,60 @@ fn stranger_fire_never_merges_with_or_shifts_member_marker() {
     assert_eq!(v.marks.len(), 1);
     assert_eq!(v.marks[0].pos, [78, 64, 0]);
 }
+
+#[test]
+fn near_claim_border_checks_distance_to_claim_edge() {
+    // Radius 4 around chunk (0,0) spans x in [-64, 79], z in [-64, 79].
+    let c = claim(OWNER, [0, 64, 0], 4);
+    assert!(map::near_claim_border(&c, [0, 64, 0], 64));
+    assert!(map::near_claim_border(&c, [79 + 64, 64, 0], 64));
+    assert!(!map::near_claim_border(&c, [79 + 65, 64, 0], 64));
+    assert!(map::near_claim_border(&c, [-64 - 64, 64, 0], 64));
+    assert!(!map::near_claim_border(&c, [-64 - 65, 64, 0], 64));
+    assert!(map::near_claim_border(&c, [79, 64, 79], 0));
+    assert!(!map::near_claim_border(&c, [80, 64, 79], 0));
+}
+
+#[test]
+fn discovered_colony_stays_on_map_per_player_and_survives_save() {
+    let mut c = colony(claim(OWNER, [0, 64, 0], 4));
+    c.fires = vec![[4, 64, 4]];
+    let colonies = [c];
+    let areas = Areas::new(colonies.iter().map(|c| c.claim.clone()).collect());
+    let mut seen = Vec::new();
+    assert!(!map::discover_colonies(&colonies, &mut seen, [79 + 65, 64, 0], 64));
+    assert!(seen.is_empty());
+    assert!(map::discover_colonies(&colonies, &mut seen, [79 + 64, 64, 0], 64));
+    assert_eq!(seen, vec!["colony-0-0".to_owned()]);
+    assert!(!map::discover_colonies(&colonies, &mut seen, [0, 64, 0], 64));
+
+    let discovered = map::DiscoveredColonies::from([(STRANGER, seen)]);
+    let round_trip = map::decode_discovered(&map::encode_discovered(&discovered)).unwrap();
+    assert_eq!(round_trip, discovered);
+    assert_eq!(map::decode_discovered("{}"), Ok(map::DiscoveredColonies::new()));
+
+    // Once discovered, STRANGER still sees the colony area even after walking far away, but not its fires.
+    let v = map::view_with_discovered(&areas, &colonies, &Visited::new(), &round_trip, &Roster::new(1), STRANGER, [5000, 64, 5000]);
+    assert_eq!(v.areas.len(), 1);
+    assert_eq!(v.areas[0].id, "colony-0-0");
+    assert!(v.marks.is_empty(), "non-member should not see internal fire markers");
+
+    // Another player who has not approached it still sees nothing.
+    let other = map::view_with_discovered(&areas, &colonies, &Visited::new(), &round_trip, &Roster::new(1), FRIEND, [5000, 64, 5000]);
+    assert!(other.areas.is_empty());
+}
+
+#[test]
+fn faction_site_discovery_respects_configurable_radius() {
+    let (key, at) = a_colony_site();
+    let probe = |_: &sites::SeedSet, _: [i32; 2]| Some(OAK.to_owned());
+    let mut known = Vec::new();
+    // 4 chunks (64 blocks) + 64 block discovery radius = 128 blocks from center.
+    assert!(!Discovery::default().visit_with_radius(OWNER, &mut known, [at[0] + 129, 64, at[2]], 0, 3, 100, 64, probe));
+    assert!(!known.iter().any(|s: &Seen| s.key == key));
+    let mut discovery = Discovery::default();
+    for t in 0..20 {
+        discovery.visit_with_radius(OWNER, &mut known, [at[0] + 128, 64, at[2]], t * map::PROBE_EVERY, 3, 100, 64, probe);
+    }
+    assert!(known.iter().any(|s| s.key == key && s.pos == [at[0], at[2]]));
+}

@@ -60,6 +60,10 @@ pub enum Screen {
     // KIDNAP K7b (end)
     // W1-abandoned
     Reactivate { pos: super::Pos },
+    /// The work priority grid (`ui::work`).
+    Work,
+    /// Live activity list of all colonists.
+    Activity,
 }
 
 /// What a press on a window's button does.
@@ -67,8 +71,10 @@ pub enum Screen {
 pub enum Click {
     Nothing,
     Open(Screen),
-    /// Step a colonist's priority for a work type (forward on a left click, back on a right click).
+    /// Left or right click on a priority: the next or previous number, or on/off with simple priorities.
     Priority { id: ColonistId, work: Work },
+    /// Switch the camp between priority numbers and simple on/off boxes.
+    WorkMode,
     /// The research window's shown branch (`tab`) and selected topic (`page`: topic + 1, 0 none); a view only.
     ResearchView { tab: u8, page: u8 },
     /// B-3: arrest this guest (by name; the prison tick does it).
@@ -121,6 +127,9 @@ pub enum Click {
     DamageRepair { building: super::Pos },
     /// B-4: banish a colonist from the camp (MANAGE_HUTS; the UI lane adds the button).
     Banish { id: ColonistId },
+    /// #192: a colonist's hostility response (`None`: the colony's default).
+    Response { id: ColonistId, response: Option<super::hostility::Response> },
+    ColonyResponse(super::hostility::Response),
     // ANIMALS
     Animal(super::animals::AnimalClick),
     Mob(super::mobs::MobClick),
@@ -193,6 +202,10 @@ pub struct Live {
     pub evolution: super::evolution::Evolution,
     pub roster: Option<super::diplomacy::Roster>,
     // FACTIONS-EVO U1 (end)
+    /// Live block positions of loaded colonists (for the Activity tab).
+    pub positions: Vec<(ColonistId, super::Pos)>,
+    /// Viewer's block position (for compass direction on the Activity tab).
+    pub viewer_pos: Option<super::Pos>,
 }
 
 /// The materials of one hut's actions: the next level (Upgrade) and the standing building (Repair, Remove).
@@ -242,10 +255,21 @@ fn apply_click(camp: &mut Camp, player: u128, screen: Screen, click: &Click, rig
         Click::Open(s) => Some(*s),
         Click::Close => None,
         Click::Priority { id, work } => {
-            if let Some(i) = camp.index(*id) {
-                let p = &mut camp.colonists[i].priorities;
-                p.0[work.index()] = step(p.0[work.index()], right);
+            let simple = camp.simple_work;
+            if let Some(c) = camp.index(*id).map(|i| &mut camp.colonists[i]).filter(|c| c.child_until.is_none() && c.hired != Some(*work)) {
+                let p = &mut c.priorities.0[work.index()];
+                *p = match (simple, *p) {
+                    (false, level) => step(level, right),
+                    (true, 0) => 3,
+                    (true, _) => 0,
+                };
+                let now = camp.rt.last_tick.unwrap_or(0);
+                camp.note_order(*id, now);
             }
+            Some(screen)
+        }
+        Click::WorkMode => {
+            camp.simple_work = !camp.simple_work;
             Some(screen)
         }
         Click::ResearchView { tab, page } => {
@@ -387,6 +411,14 @@ fn apply_click(camp: &mut Camp, player: u128, screen: Screen, click: &Click, rig
         // KIDNAP K9 (end)
         Click::Order { id, order } => {
             camp.set_prisoner_order(*id, *order);
+            Some(screen)
+        }
+        Click::Response { id, response } => {
+            camp.set_response(*id, *response);
+            Some(screen)
+        }
+        Click::ColonyResponse(response) => {
+            camp.set_default_response(*response);
             Some(screen)
         }
         Click::Outfit { id, preset } => {

@@ -239,7 +239,7 @@ pub(crate) fn partner(pos: Pos, block: &str, props: &[(String, String)]) -> Opti
             _ => None,
         };
     }
-    if !block.ends_with("_bed") {
+    if !super::blueprint::is_two_part_bed(block) {
         return None;
     }
     let (dx, dz) = match prop(props, "facing")? {

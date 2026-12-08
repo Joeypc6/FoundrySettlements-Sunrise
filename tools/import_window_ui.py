@@ -33,9 +33,34 @@ def find(name):
     raise SystemExit(f"{name}.png not found under {GUI}")
 
 
+SEALS = ("home", "citizens", "permissions", "work_orders", "information", "actions")
+HAMMER = ("..#####..", "#########", "##.###.##", "...###...", "...###...", "...###...", "...###...")
+
+
+def work_seal():
+    """red_wax_work.png: the six seals' blank wax (their per-pixel median) with a hammer on it."""
+    from PIL import Image
+
+    seals = [Image.open(os.path.join(OUT, f"red_wax_{n}.png")).convert("RGBA") for n in SEALS]
+    out = Image.new("RGBA", seals[0].size)
+    for y in range(out.height):
+        for x in range(out.width):
+            pixels = sorted((s.getpixel((x, y)) for s in seals), key=lambda p: p[0])
+            out.putpixel((x, y), pixels[len(pixels) // 2])
+    cells = {(x, y) for y, row in enumerate(HAMMER) for x, c in enumerate(row) if c == "#"}
+    for x, y in cells:
+        out.putpixel((4 + x, 4 + y), (72, 5, 5, 255))
+    for x, y in cells:
+        if (x, y + 1) not in cells:
+            out.putpixel((4 + x, 5 + y), (196, 30, 30, 255))
+    out.save(os.path.join(OUT, "red_wax_work.png"), optimize=True)
+
+
 def main():
     os.makedirs(OUT, exist_ok=True)
     for name, w, h in table():
+        if name == "red_wax_work":
+            continue
         src = find(name)
         with open(src, "rb") as f:
             head = f.read(24)
@@ -44,6 +69,7 @@ def main():
             raise SystemExit(f"{name}: file is {pw}x{ph}, layout.rs says {int(w)}x{int(h)}")
         shutil.copyfile(src, os.path.join(OUT, name + ".png"))
         print("copied", name)
+    work_seal()
 
 
 main()

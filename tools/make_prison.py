@@ -22,6 +22,10 @@ Usage: python tools/make_prison.py
 import base64
 import json
 import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import blueprint_cells  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, "data", "foundry_settlements", "foundry_blueprints")
@@ -63,6 +67,8 @@ class Plan:
             raw += bytes([x, y, z]) + i.to_bytes(2, "little")
         a = [anchor[0] - lo[0], anchor[1] - lo[1], anchor[2] - lo[2]]
         out = {"size": size, "anchor": a, "palette": palette, "parts": base64.b64encode(bytes(raw)).decode()}
+        out["cells"] = blueprint_cells.encode([blueprint_cells.AIR if y >= a[1] and (x + lo[0], y + lo[1], z + lo[2]) not in self.blocks else blueprint_cells.KEEP
+                                               for y in range(size[1]) for z in range(size[2]) for x in range(size[0])])
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "w", encoding="utf-8", newline="\n") as f:
             f.write(json.dumps(out, separators=(",", ":")))
@@ -129,7 +135,7 @@ def prison(level):
                 p.fill(x, 1, bars_z, x, 2, bars_z, "minecraft:iron_bars", bars(True))
             p.put(x, 3, bars_z, "minecraft:oak_planks")
         p.put(x0 + 1, 2, 0, "minecraft:iron_bars", bars(True))
-        p.put(x0, 1, 1, f"{NS}:prisoner_cot", {"facing": "south"})  # head against the back wall
+        p.put(x0, 1, 2, f"{NS}:prisoner_cot", {"facing": "north", "part": "foot"})  # foot extends into cell, head at z=1 against back wall
         p.put(x0 + 2, 1, 1, f"{NS}:food_trough", {"facing": "east"})
         p.put(x0 + 1, 3, cd if cd > 3 else 2, "minecraft:lantern", {"hanging": "true"})
         if cd > 3:

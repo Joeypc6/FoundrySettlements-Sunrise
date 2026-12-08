@@ -530,3 +530,16 @@ fn peaceful_clears_guards() {
     // Captive can now be freed immediately.
     assert!(prison_camp::try_free_captive(&mut camp, OWNER, false, captive_uuid).is_ok());
 }
+
+#[test]
+fn saved_single_cot_is_rebuilt_as_two_halves() {
+    let (_, mut w) = setup_camp();
+    let (head, foot) = ([2, 64, 1], [2, 64, 2]);
+    let cot = crate::core::prison::PRISONER_COT;
+    let state = |facing: &str, part: &str| vec![("facing".to_owned(), facing.to_owned()), ("part".to_owned(), part.to_owned())];
+    assert!(w.restore_block(head, cot, &state("south", "foot")));
+    let cells = [crate::core::jail::WorldCell { cot: head, foot: Some(foot), trough: None, door: None, desk: [0, 64, 0] }];
+    crate::core::jail::mend_cots(&mut w, &cells);
+    assert_eq!(w.full_state(head), Some((cot.to_owned(), state("north", "head"))));
+    assert_eq!(w.full_state(foot), Some((cot.to_owned(), state("north", "foot"))));
+}

@@ -136,7 +136,9 @@ pub fn death_filth(kind: &str) -> Option<(Kind, u8)> {
 /// Rock a miner's pick breaks into rubble.
 pub fn is_rock(id: &str) -> bool {
     let s = short(id);
-    matches!(s, "stone" | "cobblestone" | "granite" | "diorite" | "andesite" | "deepslate" | "cobbled_deepslate" | "tuff" | "calcite" | "basalt" | "blackstone" | "netherrack" | "end_stone" | "sandstone" | "red_sandstone" | "dripstone_block") || s.ends_with("_ore")
+    matches!(s, "stone" | "cobblestone" | "granite" | "diorite" | "andesite" | "deepslate" | "cobbled_deepslate" | "tuff" | "calcite" | "basalt" | "blackstone" | "netherrack" | "end_stone" | "sandstone" | "red_sandstone" | "dripstone_block")
+        || s.ends_with("_ore")
+        || super::ores::is_ore_path(s)
 }
 
 /// The cell a body at `v` stands in; a hair up, so a path's lower top still reads the cell above it.

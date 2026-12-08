@@ -37,7 +37,7 @@ fn workable(camp: &Camp, g: &GhostBlock) -> bool {
     if g.turned {
         return true;
     }
-    let second = prop(&g.props, "half") == Some("upper") && g.block.ends_with("_door") || prop(&g.props, "part") == Some("head") && g.block.ends_with("_bed");
+    let second = prop(&g.props, "half") == Some("upper") && g.block.ends_with("_door") || prop(&g.props, "part") == Some("head") && super::blueprint::is_two_part_bed(&g.block);
     let with_first = second && damage::partner(g.pos, &g.block, &g.props).is_some_and(|first| camp.damage.get(first).is_some_and(|f| f.block == g.block));
     g.item.is_some() && prop(&g.props, "type") != Some("double") && !with_first
 }
@@ -170,7 +170,7 @@ impl Camp {
         };
         let order = BuildOrder {
             id: self.next(),
-            blueprint: Blueprint { name, parts, style, graves: Vec::new() },
+            blueprint: Blueprint { name, parts, style, graves: Vec::new(), volume: None },
             origin: building,
             rot: 0,
             staging: None,

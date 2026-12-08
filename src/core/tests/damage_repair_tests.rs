@@ -36,7 +36,7 @@ fn built() -> (Camp, Mock) {
         part([2, 0, 0], PLANKS, None, &[]),
         part([3, 0, 0], DOOR, Some(0), &[]),
     ];
-    let id = camp.add_order(Blueprint { name: "residence_1".into(), parts, style: None, graves: Vec::new() }, ORIGIN, 0, None).unwrap();
+    let id = camp.add_order(Blueprint { name: "residence_1".into(), parts, style: None, graves: Vec::new(), volume: None }, ORIGIN, 0, None).unwrap();
     stand(&mut m, at(0), LOG, &[("axis", "y")]);
     stand(&mut m, at(1), PLANKS, &[]);
     stand(&mut m, at(2), PLANKS, &[]);
@@ -241,7 +241,7 @@ fn clear_redesign_upgrade_and_remove_cancel_without_pausing() {
 #[test]
 fn finishing_two_repairs_in_one_pass_removes_both() {
     let (mut camp, mut m) = built();
-    let id = camp.add_order(Blueprint { name: "residence_1".into(), parts: vec![part([0, 0, 0], PLANKS, None, &[])], style: None, graves: Vec::new() }, [0, 64, 8], 0, None).unwrap();
+    let id = camp.add_order(Blueprint { name: "residence_1".into(), parts: vec![part([0, 0, 0], PLANKS, None, &[])], style: None, graves: Vec::new(), volume: None }, [0, 64, 8], 0, None).unwrap();
     stand(&mut m, [0, 64, 8], PLANKS, &[]);
     assert!(camp.finish_order(id, 0));
     lose(&mut camp, &mut m, at(1));

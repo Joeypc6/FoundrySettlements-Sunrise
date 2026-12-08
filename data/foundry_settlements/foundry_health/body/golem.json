@@ -1,0 +1,19 @@
+{
+  "bleeds": false,
+  "parts": [
+    {"name": "torso", "hp": 45, "coverage": 1.0, "vital": "torso"},
+    {"name": "core", "hp": 20, "coverage": 0.05, "parent": "torso", "inside": true, "vital": "core"},
+    {"name": "head", "hp": 30, "coverage": 0.15, "parent": "torso"},
+    {"name": "processor", "hp": 10, "coverage": 0.2, "parent": "head", "inside": true, "vital": "processor"},
+    {"name": "left_sensor", "hp": 10, "coverage": 0.08, "parent": "head"},
+    {"name": "right_sensor", "hp": 10, "coverage": 0.08, "parent": "head"},
+    {"name": "left_arm", "hp": 40, "coverage": 0.12, "parent": "torso"},
+    {"name": "left_hand", "hp": 20, "coverage": 0.3, "parent": "left_arm"},
+    {"name": "left_leg", "hp": 40, "coverage": 0.14, "parent": "torso"},
+    {"name": "left_foot", "hp": 25, "coverage": 0.25, "parent": "left_leg"},
+    {"name": "right_arm", "hp": 40, "coverage": 0.12, "parent": "torso"},
+    {"name": "right_hand", "hp": 20, "coverage": 0.3, "parent": "right_arm"},
+    {"name": "right_leg", "hp": 40, "coverage": 0.14, "parent": "torso"},
+    {"name": "right_foot", "hp": 25, "coverage": 0.25, "parent": "right_leg"}
+  ]
+}

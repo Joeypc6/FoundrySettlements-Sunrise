@@ -11,6 +11,7 @@
 //! Nothing here names an engine type: the client executes `compose`'s commands on the game's draw
 //! context (`engine/window.rs`) and the offline preview (`tools/ui_preview.py`) executes them too.
 
+pub mod activity;
 pub mod bench;
 pub mod body;
 pub mod build;
@@ -33,9 +34,11 @@ pub mod rooms;
 pub mod sheet;
 pub mod social;
 pub mod stock;
+pub mod threat;
 pub mod trade;
 pub mod view;
 pub mod wire;
+pub mod work;
 pub mod zones;
 
 use crate::core::screens::{Click, Screen};
@@ -81,3 +84,7 @@ pub(crate) mod sheet_tests;
 mod tab_snapshot_tests;
 #[cfg(test)]
 mod registry_tests;
+#[cfg(test)]
+mod work_tests;
+#[cfg(test)]
+mod activity_tests;

@@ -1,18 +1,33 @@
 {
   "variants": {
-    "facing=north": {
-      "model": "foundry_settlements:block/prisoner_cot"
+    "facing=north,part=head": {
+      "model": "foundry_settlements:block/prisoner_cot_head"
     },
-    "facing=east": {
-      "model": "foundry_settlements:block/prisoner_cot",
+    "facing=north,part=foot": {
+      "model": "foundry_settlements:block/prisoner_cot_foot"
+    },
+    "facing=east,part=head": {
+      "model": "foundry_settlements:block/prisoner_cot_head",
       "y": 90
     },
-    "facing=south": {
-      "model": "foundry_settlements:block/prisoner_cot",
+    "facing=east,part=foot": {
+      "model": "foundry_settlements:block/prisoner_cot_foot",
+      "y": 90
+    },
+    "facing=south,part=head": {
+      "model": "foundry_settlements:block/prisoner_cot_head",
       "y": 180
     },
-    "facing=west": {
-      "model": "foundry_settlements:block/prisoner_cot",
+    "facing=south,part=foot": {
+      "model": "foundry_settlements:block/prisoner_cot_foot",
+      "y": 180
+    },
+    "facing=west,part=head": {
+      "model": "foundry_settlements:block/prisoner_cot_head",
+      "y": 270
+    },
+    "facing=west,part=foot": {
+      "model": "foundry_settlements:block/prisoner_cot_foot",
       "y": 270
     }
   }
