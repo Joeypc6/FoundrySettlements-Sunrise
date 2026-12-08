@@ -42,6 +42,7 @@ pub mod hitscan;
 pub mod huts;
 pub mod infest;
 pub mod jade;
+pub mod keys;
 pub mod frontier;
 pub mod lights;
 pub mod map;
@@ -177,6 +178,7 @@ pub fn register(r: &mut dyn Registrar, cx: &RegistrationContext) {
     screens::register(r);
     citizens::register(r);
     townhall::register(r);
+    keys::register(r);
     huts::register(r);
     bench::register(r);
     climate::register(r);

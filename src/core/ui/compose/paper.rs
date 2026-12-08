@@ -27,6 +27,8 @@ const WIDE: f32 = 169.0;
 const SMALL: f32 = 86.0;
 /// An item row's buttons: the first from the right is wide enough for a word, a second one for "All".
 const GOODS_BUTTON: [f32; 2] = [60.0, 40.0];
+/// A hint's explanation wraps at this width.
+const HINT_W: f32 = 200.0;
 
 /// The list a paper window scrolls.
 pub fn geom(p: &PaperView) -> ListGeom {
@@ -288,6 +290,12 @@ impl C<'_> {
                     }
                 }
                 self.fill([x, y + h - 1.0, w, 1.0], 0x20000000);
+            }
+            Row::Hint { text, tip } => {
+                let s = self.txt(text);
+                let shown = self.fit(&s, x + 2.0, ty, w - 4.0, INK);
+                let tip = self.wrap(&self.txt(tip), HINT_W).join("\n");
+                self.info([x, y, self.w(&shown) + 4.0, h], format!("{s}\n{tip}"));
             }
         }
     }

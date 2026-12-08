@@ -2851,5 +2851,8 @@
   "work_desc.foundry_settlements.art": "Erschafft Kunstwerke.",
   "work_desc.foundry_settlements.warden": "Versorgt Gefangene und redet auf sie ein.",
   "work_desc.foundry_settlements.fish": "Fängt Fische.",
-  "work_desc.foundry_settlements.electrician": "Verkabelt und repariert das Stromnetz."
+  "work_desc.foundry_settlements.electrician": "Verkabelt und repariert das Stromnetz.",
+  "key.categories.foundry_settlements": "Foundry Settlements",
+  "key.foundry_settlements.colony_menu": "Kolonieverwaltung öffnen",
+  "message.foundry_settlements.not_in_colony": "Nicht in einer Kolonie."
 }

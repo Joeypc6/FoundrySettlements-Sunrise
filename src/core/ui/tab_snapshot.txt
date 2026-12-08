@@ -521,10 +521,8 @@
   Header(Key { key: "ui.foundry_settlements.body_thoughts", args: [] }) => Nothing
   Text { text: Key { key: "ui.foundry_settlements.body_no_thoughts", args: [] }, tone: Muted } => Nothing
   Header(Key { key: "ui.foundry_settlements.body_traits", args: [] }) => Nothing
-  Text { text: Key { key: "trait.foundry_settlements.pessimist", args: [] }, tone: Ink } => Nothing
-  Text { text: Key { key: "trait_desc.foundry_settlements.pessimist", args: [] }, tone: Muted } => Nothing
-  Text { text: Key { key: "trait.foundry_settlements.too_smart", args: [] }, tone: Ink } => Nothing
-  Text { text: Key { key: "trait_desc.foundry_settlements.too_smart", args: [] }, tone: Muted } => Nothing
+  Hint { text: Key { key: "trait.foundry_settlements.pessimist", args: [] }, tip: Key { key: "trait_desc.foundry_settlements.pessimist", args: [] } } => Nothing
+  Hint { text: Key { key: "trait.foundry_settlements.too_smart", args: [] }, tip: Key { key: "trait_desc.foundry_settlements.too_smart", args: [] } } => Nothing
   Header(Key { key: "screen.foundry_settlements.memories", args: [] }) => Nothing
   Text { text: Key { key: "event.foundry_settlements.joined", args: [] }, tone: Ink } => Nothing
 == ColonistTab(ColonistId(1), 4)
