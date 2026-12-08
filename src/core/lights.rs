@@ -588,6 +588,9 @@ pub fn camp_light_sources(camp: &Camp, w: &dyn World) -> Vec<(Vec3, u8)> {
             BURNING_LEVEL,
         ));
     }
+    for &p in &camp.rt.powered_lights {
+        out.push(([f64::from(p[0]) + 0.5, f64::from(p[1]) + 0.5, f64::from(p[2]) + 0.5], super::power_machines::ELECTRIC_LIGHT_LEVEL));
+    }
     out
 }
 

@@ -1,0 +1,9 @@
+{
+  "parent": "minecraft:block/cube_bottom_top",
+  "textures": {
+    "top": "foundry_settlements:block/electric_furnace_front",
+    "bottom": "foundry_settlements:block/electric_furnace_top",
+    "side": "foundry_settlements:block/electric_furnace_side",
+    "particle": "foundry_settlements:block/electric_furnace_side"
+  }
+}

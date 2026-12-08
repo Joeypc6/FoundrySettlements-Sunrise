@@ -10,6 +10,7 @@
 //! Endpoints here implement [`EuEndpoint`] so a future shared Sunrise EU capability can be
 //! adopted directly without rewriting routing.
 
+use super::power_machines::{ConsumerKind, ConsumerState, GeneratorKind, GeneratorState};
 use super::rf_converter::{self, RF_CONVERTER_BLOCK, RfConverterState};
 use super::rules::Rules;
 use super::Pos;
@@ -512,6 +513,8 @@ pub enum PowerNode {
     Machine(MachineNode),
     RfConverter(RfConverterState),
     BatteryBuffer(super::battery::BatteryBufferState),
+    Generator(GeneratorState),
+    Consumer(ConsumerState),
 }
 
 impl PowerNode {
@@ -537,6 +540,12 @@ impl PowerNode {
         }
         if let Some(buf) = super::battery::BatteryBufferState::from_block(id, facing) {
             return Some(PowerNode::BatteryBuffer(buf));
+        }
+        if let Some(g) = GeneratorState::from_block(id, facing) {
+            return Some(PowerNode::Generator(g));
+        }
+        if let Some(con) = ConsumerState::from_block(id) {
+            return Some(PowerNode::Consumer(con));
         }
         None
     }
@@ -565,6 +574,8 @@ pub enum MeterReading {
     Machine { max_tier: VoltageTier, stored_eu: u32, capacity_eu: u32, last_voltage: u32, last_amps: u32 },
     RfConverter { stored_eu: u32, capacity_eu: u32, last_rf_in: u32, last_eu_out: u32, wear_percent: u32, worn_out: bool },
     BatteryBuffer { tier: VoltageTier, batteries: usize, slots: usize, stored_eu: u64, capacity_eu: u64, comparator: u8, last_voltage: u32, last_amps: u32 },
+    Generator { kind: GeneratorKind, stored_eu: u32, capacity_eu: u32, fuel_eu: u64, steam_mb: u32, last_eu_out: u32, last_voltage: u32, last_amps: u32, active: bool },
+    Consumer { kind: ConsumerKind, stored_eu: u32, capacity_eu: u32, powered: bool, working: bool, last_voltage: u32, last_amps: u32 },
 }
 
 /// Connected component of loaded cables.
@@ -749,7 +760,9 @@ impl PowerGrid {
                         Some(PowerNode::Transformer(_))
                         | Some(PowerNode::Machine(_))
                         | Some(PowerNode::RfConverter(_))
-                        | Some(PowerNode::BatteryBuffer(_)) => {
+                        | Some(PowerNode::BatteryBuffer(_))
+                        | Some(PowerNode::Generator(_))
+                        | Some(PowerNode::Consumer(_)) => {
                             let ep = (nb, face.opposite());
                             if !net.endpoints.contains(&ep) {
                                 net.endpoints.push(ep);
@@ -792,6 +805,12 @@ impl PowerGrid {
                 PowerNode::BatteryBuffer(b) => {
                     b.last_voltage = 0;
                     b.last_amps = 0;
+                }
+                PowerNode::Generator(g) => {
+                    g.reset_tick_telemetry();
+                }
+                PowerNode::Consumer(c) => {
+                    c.reset_tick_telemetry();
                 }
                 PowerNode::BurntCable => {}
             }
@@ -854,6 +873,26 @@ impl PowerGrid {
                 last_voltage: b.last_voltage,
                 last_amps: b.last_amps,
             }),
+            PowerNode::Generator(g) => Some(MeterReading::Generator {
+                kind: g.kind,
+                stored_eu: g.stored_eu,
+                capacity_eu: g.capacity_eu(),
+                fuel_eu: g.fuel_eu,
+                steam_mb: g.steam_mb,
+                last_eu_out: g.last_eu_out,
+                last_voltage: g.last_voltage,
+                last_amps: g.last_amps,
+                active: g.active,
+            }),
+            PowerNode::Consumer(c) => Some(MeterReading::Consumer {
+                kind: c.kind,
+                stored_eu: c.stored_eu,
+                capacity_eu: c.capacity_eu(),
+                powered: c.powered,
+                working: c.working,
+                last_voltage: c.last_voltage,
+                last_amps: c.last_amps,
+            }),
         }
     }
 
@@ -901,6 +940,8 @@ impl PowerGrid {
                 | Some(PowerNode::Transformer(_))
                 | Some(PowerNode::RfConverter(_))
                 | Some(PowerNode::BatteryBuffer(_))
+                | Some(PowerNode::Generator(_))
+                | Some(PowerNode::Consumer(_))
         ) {
             let mut sent = 0;
             for _ in 0..packet.amps {
@@ -1080,6 +1121,132 @@ impl PowerGrid {
             .collect()
     }
 
+    pub fn loaded_generators(&self) -> Vec<(Pos, GeneratorKind, Face)> {
+        self.nodes
+            .iter()
+            .filter_map(|(&pos, node)| match node {
+                PowerNode::Generator(g) if self.is_pos_loaded(pos) => Some((pos, g.kind, g.out_face)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    pub fn loaded_furnaces(&self) -> Vec<Pos> {
+        self.nodes
+            .iter()
+            .filter_map(|(&pos, node)| match node {
+                PowerNode::Consumer(c) if c.kind == ConsumerKind::ElectricFurnace && self.is_pos_loaded(pos) => Some(pos),
+                _ => None,
+            })
+            .collect()
+    }
+
+    pub fn step_generators<F>(&mut self, sky_env: F, rules: &Rules, events: &mut Vec<PowerEvent>)
+    where
+        F: Fn(Pos) -> (bool, bool),
+    {
+        if !rules.power_enabled {
+            return;
+        }
+        self.recompute_if_dirty();
+        let gens: Vec<Pos> = self
+            .nodes
+            .iter()
+            .filter_map(|(&pos, node)| matches!(node, PowerNode::Generator(_)).then_some(pos))
+            .filter(|&pos| self.is_pos_loaded(pos))
+            .collect();
+
+        for pos in gens {
+            let (sky_lit, raining) = match self.nodes.get(&pos) {
+                Some(PowerNode::Generator(g)) if g.kind == GeneratorKind::SolarPanelUlv => sky_env(pos),
+                _ => (false, false),
+            };
+            let Some((kind, out_face, v, can_emit)) = (match self.nodes.get_mut(&pos) {
+                Some(PowerNode::Generator(g)) => {
+                    g.produce_tick(sky_lit, raining);
+                    let v = g.kind.voltage();
+                    Some((g.kind, g.out_face, v, g.stored_eu >= v))
+                }
+                _ => None,
+            }) else {
+                continue;
+            };
+            if !can_emit {
+                continue;
+            }
+            let used = if kind == GeneratorKind::SolarPanelUlv {
+                let mut sent = 0;
+                for face in Face::ALL {
+                    if face == Face::Up {
+                        continue;
+                    }
+                    sent = self.inject_packet(pos, face, Packet::new(v, 1), rules, events);
+                    if sent > 0 {
+                        break;
+                    }
+                }
+                sent
+            } else {
+                self.inject_packet(pos, out_face, Packet::new(v, kind.max_amps()), rules, events)
+            };
+            if used > 0 {
+                if let Some(PowerNode::Generator(g)) = self.nodes.get_mut(&pos) {
+                    let spent = used * v;
+                    g.stored_eu = g.stored_eu.saturating_sub(spent);
+                    g.last_eu_out = g.last_eu_out.saturating_add(spent);
+                    g.last_voltage = g.last_voltage.max(v);
+                    g.last_amps = g.last_amps.saturating_add(used);
+                }
+            }
+        }
+    }
+
+    pub fn step_consumers(&mut self, rules: &Rules) -> Vec<(Pos, bool)> {
+        let mut light_changes = Vec::new();
+        let loaded = &self.loaded_chunks;
+        for (&pos, node) in &mut self.nodes {
+            if !loaded.contains(&chunk_of(pos)) {
+                continue;
+            }
+            let PowerNode::Consumer(c) = node else { continue };
+            if !rules.power_enabled {
+                let was = c.powered;
+                c.powered = false;
+                c.working = false;
+                if c.kind == ConsumerKind::ElectricLight && was {
+                    light_changes.push((pos, false));
+                }
+                continue;
+            }
+            match c.kind {
+                ConsumerKind::ElectricLight => {
+                    let was = c.powered;
+                    let now = c.tick_consume(true);
+                    if now != was {
+                        light_changes.push((pos, now));
+                    }
+                }
+                ConsumerKind::ElectricFreezer | ConsumerKind::ElectricWorkshop => {
+                    c.tick_consume(true);
+                }
+                ConsumerKind::ElectricFurnace => {
+                    c.powered = c.stored_eu >= c.kind.draw_eu_per_tick();
+                }
+            }
+        }
+        light_changes
+    }
+
+    pub fn powered_consumers(&self, kind: ConsumerKind) -> Vec<Pos> {
+        self.nodes
+            .iter()
+            .filter_map(|(&pos, node)| match node {
+                PowerNode::Consumer(c) if c.kind == kind && c.powered && self.is_pos_loaded(pos) => Some(pos),
+                _ => None,
+            })
+            .collect()
+    }
+
     /// Steps all loaded battery buffers: emits up to 1 A per charged battery out of `out_face`.
     pub fn step_battery_buffers(&mut self, rules: &Rules, events: &mut Vec<PowerEvent>) {
         if !rules.power_enabled {
@@ -1160,7 +1327,9 @@ impl PowerGrid {
                     Some(PowerNode::Machine(_))
                     | Some(PowerNode::Transformer(_))
                     | Some(PowerNode::RfConverter(_))
-                    | Some(PowerNode::BatteryBuffer(_)) => {
+                    | Some(PowerNode::BatteryBuffer(_))
+                    | Some(PowerNode::Generator(_))
+                    | Some(PowerNode::Consumer(_)) => {
                         let sink_face = face.opposite();
                         if self.sink_can_accept(nb, sink_face, voltage, rules) {
                             let mut path = Vec::new();
@@ -1196,6 +1365,8 @@ impl PowerGrid {
             }
             Some(PowerNode::RfConverter(c)) => face == c.out_face && voltage > VoltageTier::Lv.voltage(),
             Some(PowerNode::BatteryBuffer(b)) => b.accepts_on_face(face) && used < b.max_amps_in(rules),
+            Some(PowerNode::Generator(g)) => g.emits_on_face(face) && voltage > g.max_voltage(),
+            Some(PowerNode::Consumer(c)) => used < c.max_amps() && (c.stored_eu < c.capacity_eu() || voltage > c.max_voltage()),
             _ => false,
         }
     }
@@ -1263,6 +1434,29 @@ impl PowerGrid {
                     true
                 }
             },
+            Some(PowerNode::Generator(g)) => {
+                let max_v = g.max_voltage();
+                if voltage > max_v {
+                    self.nodes.remove(&pos);
+                    self.dirty = true;
+                    events.push(PowerEvent::Overvoltage { pos, received_v: voltage, max_v, explodes: rules.power_overvolt_explodes });
+                    return true;
+                }
+                false
+            }
+            Some(PowerNode::Consumer(c)) => match c.accept_packet(voltage) {
+                Ok(accepted) if accepted > 0 => {
+                    *self.sink_amps.entry(pos).or_default() += 1;
+                    true
+                }
+                Ok(_) => false,
+                Err(OvervoltageError { received_v, max_v }) => {
+                    self.nodes.remove(&pos);
+                    self.dirty = true;
+                    events.push(PowerEvent::Overvoltage { pos, received_v, max_v, explodes: rules.power_overvolt_explodes });
+                    true
+                }
+            },
             _ => false,
         }
     }
@@ -1316,6 +1510,29 @@ pub enum MeterLine {
         voltage: u32,
         amps: u32,
     },
+    Generator {
+        kind: GeneratorKind,
+        tier: &'static str,
+        stored_eu: u32,
+        capacity_eu: u32,
+        fuel_eu: u64,
+        steam_mb: u32,
+        last_eu_out: u32,
+        voltage: u32,
+        amps: u32,
+        active: bool,
+    },
+    Consumer {
+        kind: ConsumerKind,
+        tier: &'static str,
+        stored_eu: u32,
+        capacity_eu: u32,
+        draw_eu: u32,
+        powered: bool,
+        working: bool,
+        voltage: u32,
+        amps: u32,
+    },
 }
 
 impl MeterReading {
@@ -1364,6 +1581,33 @@ impl MeterReading {
                     stored_eu,
                     capacity_eu,
                     comparator,
+                    voltage: last_voltage,
+                    amps: last_amps,
+                }
+            }
+            MeterReading::Generator { kind, stored_eu, capacity_eu, fuel_eu, steam_mb, last_eu_out, last_voltage, last_amps, active } => {
+                MeterLine::Generator {
+                    kind,
+                    tier: kind.tier().name(),
+                    stored_eu,
+                    capacity_eu,
+                    fuel_eu,
+                    steam_mb,
+                    last_eu_out,
+                    voltage: last_voltage,
+                    amps: last_amps,
+                    active,
+                }
+            }
+            MeterReading::Consumer { kind, stored_eu, capacity_eu, powered, working, last_voltage, last_amps } => {
+                MeterLine::Consumer {
+                    kind,
+                    tier: kind.max_tier().name(),
+                    stored_eu,
+                    capacity_eu,
+                    draw_eu: kind.draw_eu_per_tick(),
+                    powered,
+                    working,
                     voltage: last_voltage,
                     amps: last_amps,
                 }

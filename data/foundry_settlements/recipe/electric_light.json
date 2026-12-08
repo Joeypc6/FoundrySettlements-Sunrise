@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "redstone",
+  "pattern": [
+    "IGI",
+    "GRG",
+    "IWI"
+  ],
+  "key": {
+    "I": "minecraft:iron_nugget",
+    "G": "minecraft:glass",
+    "R": "minecraft:glowstone_dust",
+    "W": "foundry_settlements:tin_cable_1x"
+  },
+  "result": {
+    "id": "foundry_settlements:electric_light",
+    "count": 2
+  }
+}

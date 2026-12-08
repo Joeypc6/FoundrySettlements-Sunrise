@@ -1,0 +1,20 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "redstone",
+  "pattern": [
+    "GGG",
+    "LRL",
+    "IWI"
+  ],
+  "key": {
+    "G": "minecraft:glass",
+    "L": "minecraft:lapis_lazuli",
+    "R": "minecraft:redstone",
+    "I": "minecraft:iron_ingot",
+    "W": "foundry_settlements:tin_cable_1x"
+  },
+  "result": {
+    "id": "foundry_settlements:solar_panel_ulv",
+    "count": 1
+  }
+}

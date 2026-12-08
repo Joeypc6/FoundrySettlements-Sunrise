@@ -1,0 +1,56 @@
+{
+  "variants": {
+    "facing=up,open=false": {
+      "model": "foundry_settlements:block/electric_furnace"
+    },
+    "facing=up,open=true": {
+      "model": "foundry_settlements:block/electric_furnace"
+    },
+    "facing=down,open=false": {
+      "model": "foundry_settlements:block/electric_furnace",
+      "x": 180
+    },
+    "facing=down,open=true": {
+      "model": "foundry_settlements:block/electric_furnace",
+      "x": 180
+    },
+    "facing=north,open=false": {
+      "model": "foundry_settlements:block/electric_furnace",
+      "x": 90
+    },
+    "facing=north,open=true": {
+      "model": "foundry_settlements:block/electric_furnace",
+      "x": 90
+    },
+    "facing=east,open=false": {
+      "model": "foundry_settlements:block/electric_furnace",
+      "x": 90,
+      "y": 90
+    },
+    "facing=east,open=true": {
+      "model": "foundry_settlements:block/electric_furnace",
+      "x": 90,
+      "y": 90
+    },
+    "facing=south,open=false": {
+      "model": "foundry_settlements:block/electric_furnace",
+      "x": 90,
+      "y": 180
+    },
+    "facing=south,open=true": {
+      "model": "foundry_settlements:block/electric_furnace",
+      "x": 90,
+      "y": 180
+    },
+    "facing=west,open=false": {
+      "model": "foundry_settlements:block/electric_furnace",
+      "x": 90,
+      "y": 270
+    },
+    "facing=west,open=true": {
+      "model": "foundry_settlements:block/electric_furnace",
+      "x": 90,
+      "y": 270
+    }
+  }
+}

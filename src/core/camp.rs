@@ -632,6 +632,11 @@ pub struct Runtime {
     pub filth: super::filth::FilthRt,
     /// LIGHT1: dynamic/carried light settings mirrored from `Rules`.
     pub lights: super::lights::Settings,
+    pub electric_freezers: Vec<Pos>,
+    pub powered_lights: Vec<Pos>,
+    pub powered_freezers: Vec<Pos>,
+    pub powered_workshops: Vec<Pos>,
+    pub powered_furnaces: Vec<Pos>,
     /// Litter for cleaners: cobwebs and snow on floors, with the block id.
     pub litter: Vec<(Pos, String)>,
     /// Works of art standing in the camp.
@@ -2407,6 +2412,7 @@ impl Camp {
         let (mut beds, mut stations, mut smelters, mut tables, mut desks) = (vec![], vec![], vec![], vec![], vec![]);
         let (mut fires, mut litter, mut art) = (vec![], vec![], vec![]);
         let mut iceboxes: Vec<Pos> = vec![];
+        let mut electric_freezers: Vec<Pos> = vec![];
         let mut sculpt_tables = vec![];
         let mut benches: Vec<Pos> = vec![];
         let mut graves: Vec<Pos> = vec![];
@@ -2432,7 +2438,7 @@ impl Camp {
                             if id == "minecraft:furnace" {
                                 smelters.push(p);
                             }
-                        } else if id == "minecraft:blast_furnace" {
+                        } else if id == "minecraft:blast_furnace" || id == super::power_machines::ELECTRIC_FURNACE {
                             smelters.push(p);
                         } else if id == "minecraft:crafting_table" {
                             tables.push(p);
@@ -2442,6 +2448,8 @@ impl Camp {
                             fires.push(p);
                         } else if id == super::icebox::ICE_BOX {
                             iceboxes.push(p);
+                        } else if id == super::power_machines::ELECTRIC_FREEZER {
+                            electric_freezers.push(p);
                         } else if id == super::sculpture::TABLE {
                             sculpt_tables.push(p);
                         } else if id == super::bionics::BENCH {
@@ -2523,7 +2531,8 @@ impl Camp {
         self.rt.graves = graves;
         // TS3: ice boxes in the camp's radius are stockpile containers, whatever the zones say.
         self.sync_iceboxes(&iceboxes, w);
-        for p in iceboxes {
+        self.rt.electric_freezers = electric_freezers.clone();
+        for p in iceboxes.into_iter().chain(electric_freezers) {
             if !self.rt.stockpiles.contains(&p) && w.container(p).is_some() && !self.orders.iter().any(|o| o.staging == Some(p)) {
                 self.rt.stockpiles.push(p);
             }
@@ -3230,7 +3239,13 @@ impl Camp {
                 .map_or(1.0, super::lights::work_speed_factor);
             let speed = match stage.action {
                 Action::Beat { .. } | Action::BeatOut { .. } | Action::Splash { .. } => self.fight_speed(i),
-                _ => work.map_or(1.0, |wk| self.colonists[i].speed(wk) * self.colonists[i].capacities().work_speed(super::body::work_class(wk)) * self.poison_work(i, now) * light_mult),
+                _ => work.map_or(1.0, |wk| {
+                    self.colonists[i].speed(wk)
+                        * self.colonists[i].capacities().work_speed(super::body::work_class(wk))
+                        * self.poison_work(i, now)
+                        * light_mult
+                        * self.workshop_power_bonus(stage.at, wk)
+                }),
             };
             let task = self.colonists[i].task.as_mut().expect("task checked above");
             // At work is not stuck: one that strays is walked back, not failed on a timer from the way here.
@@ -3803,6 +3818,26 @@ impl Camp {
     pub fn room_light_quality(&self, w: &dyn World, room: &super::rooms::Room) -> Option<f32> {
         let sources = super::lights::camp_light_sources(self, w);
         super::lights::room_light_quality_for(room, w, &sources)
+    }
+
+    pub fn sync_power(&mut self, grid: &super::power::PowerGrid) {
+        use super::power_machines::ConsumerKind;
+        self.rt.powered_lights = grid.powered_consumers(ConsumerKind::ElectricLight);
+        self.rt.powered_freezers = grid.powered_consumers(ConsumerKind::ElectricFreezer);
+        self.rt.powered_workshops = grid.powered_consumers(ConsumerKind::ElectricWorkshop);
+        self.rt.powered_furnaces = grid.powered_consumers(ConsumerKind::ElectricFurnace);
+    }
+
+    pub fn workshop_power_bonus(&self, at: Pos, work: Work) -> f32 {
+        if !matches!(work, Work::Craft | Work::Smith | Work::Tailor | Work::Cook | Work::Art | Work::Operate) {
+            return 1.0;
+        }
+        let r = super::power_machines::ELECTRIC_WORKSHOP_RADIUS;
+        if self.rt.powered_workshops.iter().any(|&p| (p[0] - at[0]).abs() <= r && (p[1] - at[1]).abs() <= r && (p[2] - at[2]).abs() <= r) {
+            super::power_machines::ELECTRIC_WORKSHOP_SPEED_MULT
+        } else {
+            1.0
+        }
     }
 
     /// Mood and health refresh.
