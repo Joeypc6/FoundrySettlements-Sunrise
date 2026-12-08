@@ -6,9 +6,41 @@
 use super::bionics::{self, Tier};
 use super::body::{Blow, Body, DAMAGE_SCALE, Death, HitKind, Kind, Rng, State, damage_kind};
 use super::{Hit, Slot};
+use std::collections::BTreeMap;
 
 /// Armour points and toughness per slot, in [`Slot::ARMOUR`] order (head, chest, legs, feet).
 pub type Armour = [(f32, f32); 4];
+
+/// Vanilla armour `(points, toughness)` for one worn item id (0, 0 for unknown or non-armour items).
+pub fn armour_stats(item_id: &str) -> (f32, f32) {
+    let short = item_id.rsplit(':').next().unwrap_or(item_id);
+    match short {
+        "leather_helmet" | "leather_boots" | "chainmail_boots" | "golden_boots" | "copper_boots" => (1.0, 0.0),
+        "leather_leggings" | "chainmail_helmet" | "golden_helmet" | "iron_helmet" | "iron_boots" | "turtle_helmet" | "copper_helmet" => (2.0, 0.0),
+        "leather_chestplate" | "golden_leggings" | "copper_leggings" => (3.0, 0.0),
+        "chainmail_leggings" | "copper_chestplate" => (4.0, 0.0),
+        "chainmail_chestplate" | "golden_chestplate" | "iron_leggings" => (5.0, 0.0),
+        "iron_chestplate" => (6.0, 0.0),
+        "diamond_helmet" | "diamond_boots" => (3.0, 2.0),
+        "diamond_leggings" => (6.0, 2.0),
+        "diamond_chestplate" => (8.0, 2.0),
+        "netherite_helmet" | "netherite_boots" => (3.0, 3.0),
+        "netherite_leggings" => (6.0, 3.0),
+        "netherite_chestplate" => (8.0, 3.0),
+        _ => (0.0, 0.0),
+    }
+}
+
+/// Builds per-slot [`Armour`] from a colonist's equipped items map.
+pub fn armour_from_equipment(worn: &BTreeMap<Slot, String>) -> Armour {
+    let mut out: Armour = [(0.0, 0.0); 4];
+    for (i, slot) in Slot::ARMOUR.iter().enumerate() {
+        if let Some(id) = worn.get(slot) {
+            out[i] = armour_stats(id);
+        }
+    }
+    out
+}
 
 /// The armour slot that guards a part, `None` when nothing can: a missing part, hands and fingers
 /// (gloves are not armour), and the foot a wooden leg replaced.
@@ -57,7 +89,7 @@ pub fn apply_hit_in(body: &mut Body, rng: &mut Rng, hit: &Hit, armour: Option<&A
         HitKind::Instant => body.slay(),
         HitKind::Diffuse => blows = body.damage_diffuse(rng, hit.fin * DAMAGE_SCALE),
         HitKind::Wound(kind) => {
-            let picked = body.pick(rng, kind);
+            let picked = hit.part.and_then(|(k, s)| body.find(k, s)).unwrap_or_else(|| body.pick(rng, kind));
             let idx = body.landing(picked);
             let amount = match armour {
                 Some(a) => match slot_for(body.parts[idx].kind, &body.parts[idx].state).and_then(|s| Slot::ARMOUR.iter().position(|x| *x == s)) {

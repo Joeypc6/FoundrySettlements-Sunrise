@@ -31,6 +31,7 @@ pub mod gore_client;
 pub mod graves;
 pub mod guide_pages;
 pub mod hall;
+pub mod hitscan;
 pub mod huts;
 pub mod infest;
 pub mod jade;
@@ -309,18 +310,29 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
         }
         let now = time;
         state.hurts.extend(state::take_deferred_hurts());
-        for (victim, attacker, damage, amount) in std::mem::take(&mut state.hurts) {
-            let Some(uuid) = host.entity(victim).and_then(|e| e.uuid(host)) else { continue };
-            let (by, player) = match host.entity(attacker.max(0) as u32).filter(|_| attacker > 0) {
+        for hurt in std::mem::take(&mut state.hurts) {
+            let Some(uuid) = host.entity(hurt.victim).and_then(|e| e.uuid(host)) else { continue };
+            let (by, player, attacker_kind) = match host.entity(hurt.attacker.max(0) as u32).filter(|_| hurt.attacker > 0) {
                 Some(e) => {
                     let kind = kind_of(host, e);
                     let player = if kind == "minecraft:player" { e.uuid(host) } else { None };
-                    (kind, player)
+                    (kind.clone(), player, Some(kind))
                 }
-                None => (damage.clone(), None),
+                None => (hurt.damage.clone(), None, None),
             };
-            if crate::core::burns::BurnSource::from_damage_type(&damage).is_some() && amount > 0.0 {
-                world::note_colonist_hit(uuid, crate::core::Hit { raw: amount, fin: amount, source: damage, weapon: None, attacker: None });
+            let amount = hurt.fin.max(hurt.raw);
+            if hurt.fin > 0.0 || (hurt.part.is_some() && hurt.raw > 0.0) {
+                world::note_colonist_hit(
+                    uuid,
+                    crate::core::Hit {
+                        raw: hurt.raw.max(hurt.fin),
+                        fin: hurt.fin.max(0.0),
+                        source: hurt.damage,
+                        weapon: hurt.weapon.and_then(|k| k.id(&*host).map(str::to_owned)),
+                        attacker: attacker_kind,
+                        part: hurt.part,
+                    },
+                );
             }
             for camp in &mut state.camps {
                 if let Some(id) = camp.by_uuid(uuid) {

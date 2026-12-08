@@ -411,7 +411,7 @@ mod tests {
     fn a_hurt_colonists_card_carries_pain_and_consciousness() {
         let mut camp = camp();
         assert!(view(&camp, true).colonists[0].body.is_empty(), "an unhurt body shows nothing");
-        let hit = crate::core::Hit { raw: 6.0, fin: 6.0, source: "minecraft:generic".into(), weapon: None, attacker: None };
+        let hit = crate::core::Hit { raw: 6.0, fin: 6.0, source: "minecraft:generic".into(), weapon: None, attacker: None, part: None };
         let c = &mut camp.colonists[0];
         c.body_rng = crate::core::body::Rng::new(5);
         crate::core::body_armour::apply_hit(&mut c.body, &mut c.body_rng, &hit, None);

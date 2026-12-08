@@ -2507,5 +2507,9 @@
   "message.foundry_settlements.quest_stranger_row": "Auftrag: Jemand wird bei %s %s festgehalten (noch %s Std.)",
   "thought.foundry_settlements.ate_raw_food": "Rohes Essen gegessen",
   "tooltip.foundry_settlements.food_rebalance": "Nahrung: %s | Sättigung: %s",
-  "tooltip.foundry_settlements.food_raw_penalty": "Rohes Essen (Stimmungsabzug für Kolonisten)"
+  "tooltip.foundry_settlements.food_raw_penalty": "Rohes Essen (Stimmungsabzug für Kolonisten)",
+  "error.foundry_settlements.hitscan_no_ray": "Dein Zielstrahl konnte nicht gelesen werden.",
+  "error.foundry_settlements.hitscan_no_colonist": "Kein Kolonist namens %s gefunden.",
+  "error.foundry_settlements.hitscan_unloaded": "%s ist derzeit nicht geladen.",
+  "message.foundry_settlements.hitscan_preview": "Zielstrahl auf %s trifft %s."
 }

@@ -1381,7 +1381,7 @@ pub fn all() -> Vec<CommandRegistration> {
                 let Some(i) = camp.by_name(&name).and_then(|id| camp.index(id)) else {
                     return vec![tr!("message.foundry_settlements.no_colonist_in", "No colonist named %s in %s.", name, camp.name)];
                 };
-                let hit = crate::core::Hit { raw: amount, fin: amount, source: src.to_owned(), weapon: weapon.map(str::to_owned), attacker: attacker.map(str::to_owned) };
+                let hit = crate::core::Hit { raw: amount, fin: amount, source: src.to_owned(), weapon: weapon.map(str::to_owned), attacker: attacker.map(str::to_owned), part: None };
                 let now = w.time();
                 camp.apply_hits(i, w, vec![hit], now);
                 vec![tr!("message.foundry_settlements.body_hit", "%s took a %s hit of %s.", name, kind, amount as i32)]
@@ -1416,6 +1416,39 @@ pub fn all() -> Vec<CommandRegistration> {
                     Err(_) => vec![tr!("message.foundry_settlements.body_part_none", "%s has no %s to hit.", name, part)],
                 }
             })
+        }),
+        // Debug (op): resolves which body part the caller's current aim ray hits on a colonist.
+        Command::op("foundry body hitscan <colonist:word>", 2).executes(|host, source, cmd| {
+            let name = word(cmd, "colonist").unwrap_or_default().to_owned();
+            let player = player_of(source)?;
+            let entity = player.entity();
+            let Some(eye) = entity.eye_position(&*host) else {
+                return fail(tr!("error.foundry_settlements.hitscan_no_ray", "Could not read your aim ray."));
+            };
+            let Some([yaw, pitch]) = entity.rotation(&*host) else {
+                return fail(tr!("error.foundry_settlements.hitscan_no_ray", "Could not read your aim ray."));
+            };
+            let Some(level) = host.level(DIMENSION) else {
+                return fail(tr!("message.foundry_settlements.no_overworld", "The overworld isn't loaded."));
+            };
+            let uuid = super::state::try_with_state(|s| {
+                s.camps.iter().find_map(|c| c.by_name(&name).and_then(|id| c.index(id)).map(|i| c.colonists[i].uuid))
+            }).flatten();
+            let Some(uuid) = uuid else {
+                return fail(tr!("error.foundry_settlements.hitscan_no_colonist", "No colonist named %s found.", name));
+            };
+            let Some(target) = level.entity_by_uuid(&*host, EntityUuid(uuid)) else {
+                return fail(tr!("error.foundry_settlements.hitscan_unloaded", "%s is not currently loaded.", name));
+            };
+            let tf = super::hitscan::target_transform(&*host, target, [0.0, 0.0, 0.0]);
+            let part = crate::core::hitboxes::resolve_ray(
+                eye,
+                crate::core::hitboxes::look_dir(yaw, pitch),
+                crate::core::hitboxes::MELEE_MAX_REACH,
+                tf,
+            );
+            say(host, tr!("message.foundry_settlements.hitscan_preview", "Aim ray on %s resolves to %s.", name, part.label()));
+            Ok(1)
         }),
         // Debug (op): a non-lethal downing: cuts the legs (then arms, feet, hands, torso) to one hit point short of
         // destroyed until the colonist is down. They bleed and need a doctor; never the head, brain or heart.
