@@ -1,10 +1,10 @@
 //! Hunger, troughs and feed jobs (spec 5A). N1.
 
-use super::data::{AnimalDef, DEFAULT_FOOD};
-use super::{AnimalData, FEED_TROUGH, Settings};
+use super::data::{self, AnimalDef, DEFAULT_FOOD};
+use super::{AnimalData, FEED_TROUGH, Settings, pens};
 use crate::core::camp::{Camp, ZoneKind, block_of};
 use crate::core::jobs::{Action, Detail, Job, JobKey, Stage};
-use crate::core::{Counts, Creature, Line, Pos, Reason, World, manhattan};
+use crate::core::{Counts, Creature, Line, Pos, Reason, Work, World, manhattan};
 use crate::line;
 use serde::{Deserialize, Serialize};
 
@@ -34,6 +34,10 @@ pub const MALNUTRITION_RATE_PER_DAY: f32 = 0.45;
 pub const MALNUTRITION_DOWNED: f32 = 0.8;
 /// Malnutrition severity at which the animal dies (spec 5A).
 pub const MALNUTRITION_DEATH: f32 = 1.0;
+/// Handling XP awarded for feeding an animal or stocking feed (spec 5.1).
+pub const XP_FEED: u32 = 2;
+/// Health restored by a handler's FeedAnimal action (spec 5.3).
+pub const FEED_HEAL: f32 = 4.0;
 
 /// The feed ledger of the colony's troughs (`Camp::troughs`): cell, item, count.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -276,8 +280,8 @@ pub fn catch_up_unloaded(data: &mut AnimalData, def: &AnimalDef, baby: bool, dt:
     data.food = (data.food.min(max) - loss).max(0.0);
 }
 
-/// Concrete item IDs an animal accepts as feed (skipping `#tag` entries; falls back to `DEFAULT_FOOD`).
-fn concrete_foods(def: Option<&AnimalDef>) -> Vec<String> {
+/// Concrete item IDs an animal accepts as feed (resolves `#tag` via `data::breed_food`, else `DEFAULT_FOOD`).
+fn concrete_foods(kind: &str, def: Option<&AnimalDef>) -> Vec<String> {
     let mut out = Vec::new();
     if let Some(d) = def {
         for f in d.foods() {
@@ -287,9 +291,18 @@ fn concrete_foods(def: Option<&AnimalDef>) -> Vec<String> {
         }
     }
     if out.is_empty() {
-        out.push(DEFAULT_FOOD.to_owned());
+        if let Some(fallback) = data::breed_food(kind, def) {
+            out.push(fallback);
+        } else {
+            out.push(DEFAULT_FOOD.to_owned());
+        }
     }
     out
+}
+
+fn assigned_pen(camp: &Camp, handle: u64) -> Option<u32> {
+    let row = camp.herd.iter().find(|r| super::handle_of(r.uuid) == handle)?;
+    pens::pen_of(camp, row.uuid)
 }
 
 /// Collects tamed living animals from the camp's last scan, deduplicated by handle.
@@ -312,10 +325,13 @@ fn camp_animals(camp: &Camp) -> Vec<&Creature> {
     out
 }
 
-/// Animals that live in the same pasture zone as `pos`, or within [`SEEK_RADIUS`] if `pos` is outside a pasture.
+/// Animals in `pos`'s pasture (standing inside or explicitly assigned via `pens::pen_of`), or within `SEEK_RADIUS`.
 fn animals_for_station<'a>(camp: &'a Camp, all: &[&'a Creature], pos: Pos) -> Vec<&'a Creature> {
     if let Some(zone) = camp.zones.iter().find(|z| z.kind == ZoneKind::Pasture && z.contains(pos)) {
-        all.iter().copied().filter(|a| zone.contains(block_of(a.pos))).collect()
+        all.iter()
+            .copied()
+            .filter(|a| zone.contains(block_of(a.pos)) || assigned_pen(camp, a.handle) == Some(zone.id))
+            .collect()
     } else {
         all.iter()
             .copied()
@@ -327,13 +343,15 @@ fn animals_for_station<'a>(camp: &'a Camp, all: &[&'a Creature], pos: Pos) -> Ve
     }
 }
 
-/// Picks a feed item for `animals`: prefers the first accepted item currently in stock;
-/// if none is in stock, returns `(first_accepted, false)` so callers can decide whether to plan or wait.
+/// Picks a feed item for `animals`: prefers stock, else first accepted concrete item; skips zero-hunger kinds.
 fn pick_feed(camp: &Camp, w: &dyn World, animals: &[&Creature]) -> Option<(String, bool)> {
     let mut candidates = Vec::new();
     for a in animals {
         let def = w.animal_def(&a.kind);
-        for item in concrete_foods(def.as_ref()) {
+        if def.as_ref().is_some_and(|d| d.hunger() <= 0.0) {
+            continue;
+        }
+        for item in concrete_foods(&a.kind, def.as_ref()) {
             if !candidates.contains(&item) {
                 candidates.push(item);
             }
@@ -343,6 +361,28 @@ fn pick_feed(camp: &Camp, w: &dyn World, animals: &[&Creature]) -> Option<(Strin
         return Some((in_stock.clone(), true));
     }
     candidates.into_iter().next().map(|item| (item, false))
+}
+
+/// Whether `animal` has a stocked trough or loose feed within reach inside its pen/area.
+fn has_reachable_food(camp: &Camp, w: &dyn World, animal: &Creature, def: &AnimalDef) -> bool {
+    let ap = block_of(animal.pos);
+    let foods = concrete_foods(&animal.kind, Some(def));
+    let pen = assigned_pen(camp, animal.handle)
+        .and_then(|zid| camp.zones.iter().find(|z| z.id == zid && z.kind == ZoneKind::Pasture))
+        .or_else(|| camp.zones.iter().find(|z| z.kind == ZoneKind::Pasture && z.contains(ap)));
+    let in_bounds = |p: Pos| {
+        (p[0] - ap[0]).abs() <= SEEK_RADIUS
+            && (p[2] - ap[2]).abs() <= SEEK_RADIUS
+            && pen.is_none_or(|z| z.contains(p))
+    };
+    if camp.troughs.positions().into_iter().any(|tp| {
+        in_bounds(tp) && camp.troughs.food_at(tp, |it| foods.iter().any(|f| f == it)).is_some()
+    }) {
+        return true;
+    }
+    w.items(ap, SEEK_RADIUS).iter().any(|l| {
+        l.count > 0 && in_bounds(block_of(l.pos)) && foods.iter().any(|f| f == &l.item)
+    })
 }
 
 /// Plans `FillTrough`, `DropFeed`, and `FeedAnimal` (for downed/starving tamed animals).
@@ -392,7 +432,9 @@ pub(crate) fn plan(camp: &Camp, w: &dyn World, board: &mut Vec<Job>) {
         };
         let has_loose = w.items(pos, 1).iter().any(|l| {
             let lp = block_of(l.pos);
-            manhattan(lp, pos) <= 1 && l.count > 0 && eaters.iter().any(|a| concrete_foods(w.animal_def(&a.kind).as_ref()).contains(&l.item))
+            manhattan(lp, pos) <= 1
+                && l.count > 0
+                && eaters.iter().any(|a| concrete_foods(&a.kind, w.animal_def(&a.kind).as_ref()).contains(&l.item))
         });
         if has_loose {
             continue;
@@ -405,7 +447,8 @@ pub(crate) fn plan(camp: &Camp, w: &dyn World, board: &mut Vec<Job>) {
         });
     }
 
-    // 3. Hand-feed downed/starving tamed animals.
+    // 3. Hand-feed downed starving tamed animals and standing starving ones that cannot reach food (spec 5.3).
+    let mut planned_feed = Vec::new();
     for a in camp.rt.downed_animals.iter().filter(|a| a.tamed && !a.corpse) {
         let def = w.animal_def(&a.kind);
         let needs_hand = w.animal_data(a.handle).is_some_and(|d| {
@@ -418,6 +461,32 @@ pub(crate) fn plan(camp: &Camp, w: &dyn World, board: &mut Vec<Job>) {
         let Some((food, _)) = pick_feed(camp, w, &[a]) else {
             continue;
         };
+        planned_feed.push(a.handle);
+        board.push(Job {
+            key: JobKey::FeedAnimal { target: a.handle },
+            at: block_of(a.pos),
+            urgent: true,
+            detail: Detail::FeedAnimal { kind: a.kind.clone(), food },
+        });
+    }
+    for a in animals.iter().copied().filter(|a| a.tamed && !a.downed && !a.corpse) {
+        if planned_feed.contains(&a.handle) {
+            continue;
+        }
+        let Some(def) = w.animal_def(&a.kind) else {
+            continue;
+        };
+        if def.hunger() <= 0.0 {
+            continue;
+        }
+        let starving = w.animal_data(a.handle).is_some_and(|d| hunger_stage(&d, &def, a.baby) == Hunger::Starving);
+        if !starving || has_reachable_food(camp, w, a, &def) {
+            continue;
+        }
+        let Some((food, _)) = pick_feed(camp, w, &[a]) else {
+            continue;
+        };
+        planned_feed.push(a.handle);
         board.push(Job {
             key: JobKey::FeedAnimal { target: a.handle },
             at: block_of(a.pos),
@@ -473,8 +542,8 @@ pub(crate) fn stage(
     }
 }
 
-/// Executes `Action::StockFeed` and `Action::FeedAnimal`.
-pub(crate) fn act(camp: &mut Camp, i: usize, w: &mut dyn World, action: &Action, _now: u64) -> Result<bool, Reason> {
+/// Executes `Action::StockFeed` and `Action::FeedAnimal`, awarding Handling XP.
+pub(crate) fn act(camp: &mut Camp, i: usize, w: &mut dyn World, action: &Action, now: u64) -> Result<bool, Reason> {
     let c = camp.colonists[i].id;
     match action {
         Action::StockFeed { pos, item, count } => {
@@ -487,15 +556,25 @@ pub(crate) fn act(camp: &mut Camp, i: usize, w: &mut dyn World, action: &Action,
                 let taken = w.stock_feed(c, *pos, item, want)?;
                 if taken > 0 {
                     camp.troughs.fill(*pos, item, taken);
+                    camp.gain(i, Work::Ranch, XP_FEED, now);
                 }
                 Ok(true)
             } else {
-                let _ = w.stock_feed(c, *pos, item, *count)?;
+                let taken = w.stock_feed(c, *pos, item, *count)?;
+                if taken > 0 {
+                    camp.gain(i, Work::Ranch, XP_FEED, now);
+                }
                 Ok(true)
             }
         }
         Action::FeedAnimal { target, item } => {
             w.feed_animal(c, *target, item)?;
+            camp.gain(i, Work::Ranch, XP_FEED, now);
+            if let Some(row) = camp.herd.iter_mut().find(|r| super::handle_of(r.uuid) == *target) {
+                if let Some(data) = w.animal_data(*target) {
+                    row.data = data;
+                }
+            }
             Ok(true)
         }
         _ => Ok(true),
