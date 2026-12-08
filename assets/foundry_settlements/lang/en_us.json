@@ -2541,5 +2541,14 @@
   "error.foundry_settlements.hitscan_no_colonist": "No colonist named %s found.",
   "error.foundry_settlements.hitscan_unloaded": "%s is not currently loaded.",
   "message.foundry_settlements.hitscan_preview": "Aim ray on %s resolves to %s.",
+  "guide.foundry_settlements.captives": "Captives and family",
+  "guide.foundry_settlements.captives.0": "Raiders can carry off downed colonists when raid_kidnapping is on. Captive time advances only while the owner or an officer is online; check what your colony knows with /foundry captives or the Social tab (/foundry menu <name> social).",
+  "guide.foundry_settlements.captives.1": "Captors may send a one-day ransom demand in emeralds. Pay from the stockpile with /foundry ransom pay <name> or the Social tab button so the captive walks safely home.",
+  "guide.foundry_settlements.captives.2": "A trader, traveller or messenger with a '?' over their head carries a rumour letter about a held colonist. Read it with /foundry captive letter <name>, take a compass with /foundry captive compass <name>, defeat the outpost guards and right-click the captive to lead them home.",
+  "guide.foundry_settlements.captives.3": "On a rumour letter you can pay emeralds or goodwill to check a captive's loyalty before rescuing them. An unspied sleeper may betray you later, and captives turned by enemies can return in future raids and be captured and recruited back.",
+  "guide.foundry_settlements.captives.4": "A captive's closest tie may offer a rescue quest (/foundry quest accept <name>) to send scouts for a letter, and unknown-person outposts may hold a missing colonist or a stranger who joins your camp.",
+  "guide.foundry_settlements.captives.5": "Colonists form friendships, rivalries, lover ties and family, shown on the Social tab. Strong ties deepen the mood impact when someone is taken, rescued or lost.",
+  "message.foundry_settlements.sites_founded_none": "No founded faction sites in loaded regions.",
+  "message.foundry_settlements.sites_founded_row": "%s (%s) at %s ~ %s [%s, %s pieces]",
   "thought.foundry_settlements.in_darkness": "In darkness"
 }

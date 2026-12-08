@@ -1,35 +1,251 @@
 //! Pens, roping, slaughter, hunting (spec 5.6, 5.7). H3.
 
-use crate::core::camp::Camp;
-use crate::core::jobs::{Action, Job, Stage};
-use crate::core::{Counts, Pos, Reason, World};
+use super::{Order, herd};
+use crate::core::camp::{Camp, Zone, ZoneKind, block_of};
+use crate::core::jobs::{Action, Detail, Job, JobKey, Stage};
+use crate::core::{Counts, Creature, Pos, Reason, Work, World, manhattan};
 
-/// Filled by H3.
-pub(crate) fn plan(_camp: &Camp, _w: &dyn World, _board: &mut Vec<Job>) {}
+/// Handling XP for roping an animal back to its pen (spec 5.1).
+pub const XP_ROPE: u32 = 2;
+/// Handling XP for slaughtering an animal (spec 5.1).
+pub const XP_SLAUGHTER: u32 = 4;
 
-/// Filled by H3.
+/// Dwell ticks for leashing, unleashing and slaughtering.
+const LEASH_DWELL: u32 = 10;
+const UNLEASH_DWELL: u32 = 10;
+const SLAUGHTER_DWELL: u32 = 20;
+
+/// Radius used for `restrict_to` around a pasture zone's centre.
+pub fn pen_radius(z: &Zone) -> i32 {
+    ((z.max[0] - z.min[0]).max(z.max[2] - z.min[2]) / 2).max(2)
+}
+
+/// Whether pasture zone `z` accepts animals of `kind` according to `camp.pens` (empty `kinds` = any).
+pub fn accepts_kind(camp: &Camp, zone_id: u32, kind: &str) -> bool {
+    match camp.pens.get(&zone_id) {
+        None => true,
+        Some(pen) => pen.kinds.is_empty() || pen.kinds.iter().any(|k| k == kind),
+    }
+}
+
+fn pasture_zone(camp: &Camp, zone_id: u32) -> Option<&Zone> {
+    camp.zones.iter().find(|z| z.id == zone_id && z.kind == ZoneKind::Pasture)
+}
+
+fn pick_pen(camp: &Camp, kind: &str, pos: Pos) -> Option<u32> {
+    let mut best_inside: Option<(u32, u32)> = None;
+    let mut best_any: Option<(u32, u32)> = None;
+    for z in camp.zones.iter().filter(|z| z.kind == ZoneKind::Pasture) {
+        if !accepts_kind(camp, z.id, kind) {
+            continue;
+        }
+        let d = manhattan(pos, z.center());
+        if z.contains(pos) {
+            if best_inside.is_none_or(|(bd, bid)| (d, z.id) < (bd, bid)) {
+                best_inside = Some((d, z.id));
+            }
+        }
+        if best_any.is_none_or(|(bd, bid)| (d, z.id) < (bd, bid)) {
+            best_any = Some((d, z.id));
+        }
+    }
+    best_inside.or(best_any).map(|(_, id)| id)
+}
+
+fn find_creature(camp: &Camp, w: &dyn World, handle: u64) -> Option<Creature> {
+    if let Some(c) = super::seen(camp, handle) {
+        return Some(c.clone());
+    }
+    let r = camp.radius.min(32);
+    w.creatures(camp.center, r).into_iter().find(|c| c.handle == handle)
+}
+
+/// Plans `JobKey::Slaughter` for marked animals and `JobKey::Rope` for penned animals outside their pen (spec 5.3, 5.6, 5.7).
+pub(crate) fn plan(camp: &Camp, w: &dyn World, board: &mut Vec<Job>) {
+    if !camp.rt.animal_rules.animals {
+        return;
+    }
+    for row in &camp.herd {
+        if row.data.corpse.is_some() {
+            continue;
+        }
+        let handle = super::handle_of(row.uuid);
+        let Some(creature) = find_creature(camp, w, handle) else {
+            continue;
+        };
+        if creature.corpse {
+            continue;
+        }
+        if row.marks.slaughter {
+            board.push(Job {
+                key: JobKey::Slaughter { target: handle },
+                at: block_of(creature.pos),
+                urgent: false,
+                detail: Detail::Slaughter { kind: creature.kind },
+            });
+            continue;
+        }
+        if row.data.owner.is_none() || creature.downed {
+            continue;
+        }
+        let Some(zid) = pen_of(camp, row.uuid) else {
+            continue;
+        };
+        let Some(def) = w.animal_def(&creature.kind) else {
+            continue;
+        };
+        if !def.pen() {
+            continue;
+        }
+        let Some(z) = pasture_zone(camp, zid) else {
+            continue;
+        };
+        if !z.contains_point(creature.pos) {
+            board.push(Job {
+                key: JobKey::Rope { target: handle, pen: zid },
+                at: block_of(creature.pos),
+                urgent: false,
+                detail: Detail::Rope { kind: creature.kind, to: z.center() },
+            });
+        }
+    }
+}
+
+/// Stages `JobKey::Rope` (leash, walk to pen centre, unleash) and `JobKey::Slaughter` (walk, slaughter).
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn stage(
-    _camp: &mut Camp,
+    camp: &mut Camp,
     _i: usize,
-    _job: &Job,
+    job: &Job,
     _w: &dyn World,
     _cargo: &Counts,
-    _stages: &mut Vec<Stage>,
+    stages: &mut Vec<Stage>,
     _reserved: &mut Vec<(Pos, String, u32)>,
 ) -> Result<(), Reason> {
-    Err(Reason::Refused("unknown job".into()))
+    if !camp.rt.animal_rules.animals {
+        return Err(Reason::Refused("animals disabled".into()));
+    }
+    match (&job.key, &job.detail) {
+        (JobKey::Rope { target, pen }, Detail::Rope { to, .. }) => {
+            stages.push(Stage::timed(job.at, Action::Leash { target: *target }, LEASH_DWELL));
+            stages.push(Stage::timed(*to, Action::Unleash { target: *target, pen: *pen }, UNLEASH_DWELL));
+            Ok(())
+        }
+        (JobKey::Slaughter { target }, Detail::Slaughter { .. }) => {
+            stages.push(Stage::timed(job.at, Action::SlaughterAnimal { target: *target }, SLAUGHTER_DWELL));
+            Ok(())
+        }
+        _ => Err(Reason::Refused("unknown job".into())),
+    }
 }
 
-/// Filled by H3.
-pub(crate) fn act(_camp: &mut Camp, _i: usize, _w: &mut dyn World, _action: &Action, _now: u64) -> Result<bool, Reason> {
-    Ok(true)
+/// Executes `Action::Leash`, `Action::Unleash` and `Action::SlaughterAnimal`.
+pub(crate) fn act(camp: &mut Camp, i: usize, w: &mut dyn World, action: &Action, now: u64) -> Result<bool, Reason> {
+    let c = camp.colonists[i].id;
+    match action {
+        Action::Leash { target } => {
+            w.leash_animal(c, *target, true)?;
+            Ok(true)
+        }
+        Action::Unleash { target, pen } => {
+            let _ = w.leash_animal(c, *target, false);
+            if let Some(z) = pasture_zone(camp, *pen) {
+                w.restrict_animal(*target, Some((z.center(), pen_radius(z))));
+            }
+            camp.gain(i, Work::Ranch, XP_ROPE, now);
+            Ok(true)
+        }
+        Action::SlaughterAnimal { target } => {
+            w.slaughter_animal(c, *target)?;
+            camp.gain(i, Work::Ranch, XP_SLAUGHTER, now);
+            if let Some(row) = camp.herd.iter_mut().find(|r| super::handle_of(r.uuid) == *target) {
+                row.marks.slaughter = false;
+            }
+            Ok(true)
+        }
+        _ => Ok(true),
+    }
 }
 
-/// The camp tick's pen pass: restrictions and auto-slaughter marks. Filled by H3.
-pub(crate) fn tick(_camp: &mut Camp, _w: &mut dyn World, _now: u64) {}
+/// The camp tick's pen pass: assigns `pen` kinds to matching pastures, applies `restrict_to`,
+/// and marks oldest excess adults for auto-slaughter (never babies, bonded or already-marked) (spec 5.6).
+pub(crate) fn tick(camp: &mut Camp, w: &mut dyn World, _now: u64) {
+    if !camp.rt.animal_rules.animals {
+        return;
+    }
 
-/// The pasture zone an animal belongs in (read by N1 and U1). Filled by H3.
-pub fn pen_of(_camp: &Camp, _uuid: u128) -> Option<u32> {
-    None
+    // 1. Assign pens for `pen` kinds and keep in-pen / area-assigned animals restricted.
+    let mut restrictions: Vec<(u64, Pos, i32)> = Vec::new();
+    let herd_len = camp.herd.len();
+    for idx in 0..herd_len {
+        let (uuid, kind, pos, owner, order, corpse, current_pen) = {
+            let row = &camp.herd[idx];
+            (row.uuid, row.kind.clone(), row.pos, row.data.owner, row.data.order, row.data.corpse.is_some(), row.pen)
+        };
+        if owner.is_none() || corpse {
+            continue;
+        }
+        let is_pen_kind = w.animal_def(&kind).is_some_and(|d| d.pen());
+        let assigned = if is_pen_kind {
+            let valid = current_pen.filter(|&zid| pasture_zone(camp, zid).is_some() && accepts_kind(camp, zid, &kind));
+            let next = valid.or_else(|| pick_pen(camp, &kind, pos));
+            camp.herd[idx].pen = next;
+            next
+        } else {
+            current_pen.filter(|&zid| pasture_zone(camp, zid).is_some())
+        };
+
+        if let Some(zid) = assigned {
+            let handle = super::handle_of(uuid);
+            if let (Some(z), Some(creature)) = (pasture_zone(camp, zid), super::seen(camp, handle)) {
+                if !creature.downed && !creature.corpse && (is_pen_kind || order == Order::Free) && z.contains_point(creature.pos) {
+                    restrictions.push((handle, z.center(), pen_radius(z)));
+                }
+            }
+        }
+    }
+    for (handle, center, radius) in restrictions {
+        w.restrict_animal(handle, Some((center, radius)));
+    }
+
+    // 2. Auto-slaughter pass per pen with `max_adults > 0` (spec 5.6).
+    let caps: Vec<(u32, usize)> = camp
+        .pens
+        .iter()
+        .filter(|&(zid, p)| p.max_adults > 0 && pasture_zone(camp, *zid).is_some())
+        .map(|(&zid, p)| (zid, usize::from(p.max_adults)))
+        .collect();
+
+    for (zid, max_adults) in caps {
+        let mut total_adults = 0usize;
+        let mut already_marked = 0usize;
+        let mut eligible: Vec<usize> = Vec::new();
+        for (idx, row) in camp.herd.iter().enumerate() {
+            if row.pen != Some(zid) || row.data.owner.is_none() || row.data.corpse.is_some() {
+                continue;
+            }
+            let handle = super::handle_of(row.uuid);
+            let is_baby = super::seen(camp, handle).is_some_and(|c| c.baby);
+            if is_baby {
+                continue;
+            }
+            total_adults += 1;
+            if row.marks.slaughter {
+                already_marked += 1;
+            } else if row.data.bonded.is_none() {
+                eligible.push(idx);
+            }
+        }
+        let excess = total_adults.saturating_sub(max_adults).saturating_sub(already_marked);
+        for idx in eligible.into_iter().take(excess) {
+            camp.herd[idx].marks.slaughter = true;
+        }
+    }
+}
+
+/// The pasture zone an animal belongs in (read by N1 and U1).
+pub fn pen_of(camp: &Camp, uuid: u128) -> Option<u32> {
+    let row = herd::row(camp, uuid)?;
+    let zid = row.pen?;
+    pasture_zone(camp, zid).map(|z| z.id)
 }

@@ -40,6 +40,7 @@ pub mod turned;
 pub mod carried;
 pub mod claims;
 pub mod map;
+pub mod colony_build;
 pub mod colony_distance;
 pub mod chores;
 pub mod chronicle;
