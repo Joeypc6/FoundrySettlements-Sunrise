@@ -1,0 +1,209 @@
+//! Side tabs and their sections: each is one definition in its own module and one line in [`TABS`] or [`SECTIONS`].
+
+use super::paper::{Row, Rows};
+use super::view::Txt;
+use super::{body, graveyard, hall, hut, sheet, social};
+use crate::core::camp::{Camp, Colonist, Workplace};
+use crate::core::screens::{Live, Screen};
+
+pub static TABS: &[&TabDef] = &[
+    &hut::HOME,
+    &hut::WORKERS,
+    &hut::BUILD,
+    &hut::SETTINGS,
+    &hut::REQUESTS,
+    &body::OVERVIEW,
+    &body::BODY,
+    &body::OPERATIONS,
+    &body::MOOD,
+    &body::SKILLS,
+    &body::GEAR,
+    &social::TAB,
+    &body::CONFIRM,
+    &sheet::ROSTER,
+    &sheet::ORDERS,
+    &sheet::STOCK,
+    &sheet::REQUESTS,
+    &sheet::RESEARCH,
+    &sheet::ROOMS,
+    &sheet::PERMISSIONS,
+    &hall::OVERVIEW,
+    &hall::CITIZENS,
+    &hall::PERMISSIONS,
+    &hall::WORK_ORDERS,
+    &hall::ROOMS,
+    &hall::STOCK,
+];
+
+pub static SECTIONS: &[&SectionDef] = &[&graveyard::RESTING];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Window {
+    Hut,
+    Body,
+    /// The colony sheets (`sheet.rs`).
+    Colony,
+    /// The ribbons of the town hall's book.
+    Hall,
+}
+
+/// What a window is about.
+#[derive(Clone, Copy)]
+pub enum Subject<'a> {
+    Colony,
+    Hut(&'a Workplace),
+    Colonist(&'a Colonist),
+}
+
+impl<'a> Subject<'a> {
+    /// `None` when the hut or colonist `screen` shows is gone.
+    pub fn of(camp: &'a Camp, screen: Screen) -> Option<Self> {
+        match screen {
+            Screen::Hut(wp) | Screen::HutTab(wp, _) => camp.workplaces.iter().find(|w| w.id == wp).map(Subject::Hut),
+            Screen::Colonist(id) | Screen::ColonistTab(id, _) => camp.colonists.iter().find(|c| c.id == id).map(Subject::Colonist),
+            _ => Some(Subject::Colony),
+        }
+    }
+}
+
+pub struct TabCtx<'a> {
+    pub camp: &'a Camp,
+    pub viewer: u128,
+    pub live: &'a Live,
+    pub subject: Subject<'a>,
+}
+
+impl<'a> TabCtx<'a> {
+    pub fn hut(&self) -> Option<&'a Workplace> {
+        match self.subject {
+            Subject::Hut(w) => Some(w),
+            _ => None,
+        }
+    }
+
+    pub fn colonist(&self) -> Option<&'a Colonist> {
+        match self.subject {
+            Subject::Colonist(c) => Some(c),
+            _ => None,
+        }
+    }
+}
+
+pub type Visible = fn(&TabCtx) -> bool;
+pub type Build = fn(&mut Rows, &TabCtx);
+
+pub enum Page {
+    /// A list built into the hut window or the body sheet.
+    Rows { row_h: u8, build: Build },
+    /// A screen with its own builder, which the tab opens.
+    Screen(Screen),
+}
+
+pub struct TabDef {
+    /// Stable name; sections and code refer to a tab by this, never by its place.
+    pub id: &'static str,
+    pub window: Window,
+    /// The strip's icon texture.
+    pub icon: &'static str,
+    /// The lang key of the tab's name.
+    pub title: &'static str,
+    /// Sort key in the strip; leave gaps.
+    pub order: u16,
+    /// Whether the strip shows the tab; a hidden one can still be opened by a button.
+    pub visible: Visible,
+    pub page: Page,
+}
+
+impl TabDef {
+    pub const fn rows(window: Window, id: &'static str, icon: &'static str, title: &'static str, order: u16, row_h: u8, build: Build) -> TabDef {
+        TabDef { id, window, icon, title, order, visible: always, page: Page::Rows { row_h, build } }
+    }
+
+    pub const fn opens(window: Window, id: &'static str, icon: &'static str, title: &'static str, order: u16, screen: Screen) -> TabDef {
+        TabDef { id, window, icon, title, order, visible: always, page: Page::Screen(screen) }
+    }
+
+    pub const fn hidden(mut self) -> TabDef {
+        self.visible = never;
+        self
+    }
+}
+
+/// Rows a feature adds below a tab's own.
+pub struct SectionDef {
+    /// The id of the tab: a [`Page::Rows`] one, or a colony sheet's.
+    pub tab: &'static str,
+    pub order: u16,
+    /// The lang key of a header above the rows.
+    pub header: Option<&'static str>,
+    pub visible: Visible,
+    pub build: Build,
+}
+
+fn always(_: &TabCtx) -> bool {
+    true
+}
+
+fn never(_: &TabCtx) -> bool {
+    false
+}
+
+/// In strip order; a tab's index here is its slot, which `PaperView::tab`, strip button ids and tab screens carry.
+pub fn tabs(window: Window) -> Vec<&'static TabDef> {
+    ordered(TABS, window)
+}
+
+pub(super) fn ordered<'a>(defs: &[&'a TabDef], window: Window) -> Vec<&'a TabDef> {
+    let mut tabs: Vec<_> = defs.iter().copied().filter(|t| t.window == window).collect();
+    tabs.sort_by_key(|t| t.order);
+    tabs
+}
+
+pub fn slot(tab: &TabDef) -> u8 {
+    tabs(tab.window).iter().position(|t| t.id == tab.id).expect("a registered tab") as u8
+}
+
+/// The slots the strip leaves out, one bit each.
+pub fn hidden(window: Window, ctx: &TabCtx) -> u32 {
+    hidden_of(&tabs(window), ctx)
+}
+
+pub(super) fn hidden_of(tabs: &[&TabDef], ctx: &TabCtx) -> u32 {
+    tabs.iter().enumerate().filter(|(_, t)| !(t.visible)(ctx)).fold(0, |mask, (slot, _)| mask | 1 << slot)
+}
+
+/// The strip, top to bottom: each shown tab with its slot.
+pub fn shown(window: Window, hidden: u32) -> impl Iterator<Item = (u8, &'static TabDef)> {
+    tabs(window).into_iter().enumerate().filter(move |(slot, _)| hidden & (1 << slot) == 0).map(|(slot, t)| (slot as u8, t))
+}
+
+/// The tab a strip press names; `None` for a slot the strip doesn't show.
+pub fn pressed(window: Window, row: u16, hidden: u32) -> Option<(u8, &'static TabDef)> {
+    shown(window, hidden).find(|(slot, _)| u16::from(*slot) == row)
+}
+
+/// The hut or body list at `slot` (past the end: the last tab) with its sections, as (slot, row height, rows).
+pub fn page<'a>(window: Window, slot: u8, ctx: &TabCtx<'a>) -> Option<(u8, u8, Rows<'a>)> {
+    let tabs = tabs(window);
+    let slot = usize::from(slot).min(tabs.len().checked_sub(1)?);
+    let Page::Rows { row_h, build } = tabs[slot].page else { return None };
+    let mut b = Rows::new(ctx.camp, ctx.viewer);
+    build(&mut b, ctx);
+    sections(tabs[slot].id, &mut b, ctx);
+    Some((slot as u8, row_h, b))
+}
+
+pub fn sections(tab: &str, b: &mut Rows, ctx: &TabCtx) {
+    add_sections(SECTIONS, tab, b, ctx);
+}
+
+pub(super) fn add_sections(defs: &[&SectionDef], tab: &str, b: &mut Rows, ctx: &TabCtx) {
+    let mut found: Vec<_> = defs.iter().filter(|s| s.tab == tab && (s.visible)(ctx)).collect();
+    found.sort_by_key(|s| s.order);
+    for section in found {
+        if let Some(header) = section.header {
+            b.push(Row::Header(Txt::key(header)));
+        }
+        (section.build)(b, ctx);
+    }
+}

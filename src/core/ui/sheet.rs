@@ -7,14 +7,21 @@
 use super::build::Targets;
 use super::ids::{Act, Id};
 use super::paper::{MAX_PAPER_ROWS, PaperView, Row, Rows, Tone, targets};
+use super::registry::{self, Page, Subject, TabCtx, TabDef, Window};
 use super::view::{Body, Txt, View};
 use super::wire::Writer;
 use crate::core::camp::Camp;
 use crate::core::permissions::{Action, Rank};
 use crate::core::screens::{Click, Live, Screen};
 
-/// What the side tabs open, in the order of `paper::tabs(Paper::Colony)`.
-pub const TAB_SCREENS: [Screen; 7] = [Screen::Camp, Screen::Orders, Screen::Stock, Screen::Requests, Screen::Research, Screen::Rooms, Screen::Permissions(Rank::Friend as u8)];
+pub const ROSTER: TabDef = TabDef::opens(Window::Colony, "foundry:colony/roster", "main", "screen.foundry_settlements.roster", 100, Screen::Camp);
+pub const ORDERS: TabDef = TabDef::opens(Window::Colony, "foundry:colony/orders", "info", "screen.foundry_settlements.orders", 200, Screen::Orders);
+pub const STOCK: TabDef = TabDef::opens(Window::Colony, "foundry:colony/stock", "inventory", "screen.foundry_settlements.stock", 300, Screen::Stock);
+pub const REQUESTS: TabDef = TabDef::opens(Window::Colony, "foundry:colony/requests", "requests", "screen.foundry_settlements.requests", 400, Screen::Requests);
+pub const RESEARCH: TabDef = TabDef::opens(Window::Colony, "foundry:colony/research", "stats", "screen.foundry_settlements.research", 500, Screen::Research);
+pub const ROOMS: TabDef = TabDef::opens(Window::Colony, "foundry:colony/rooms", "happiness", "screen.foundry_settlements.rooms_button", 600, Screen::Rooms);
+pub const PERMISSIONS: TabDef = TabDef::opens(Window::Colony, "foundry:colony/permissions", "workers", "screen.foundry_settlements.permissions", 700, Screen::Permissions(Rank::Friend as u8));
+
 /// A sheet that is none of the side tabs' pages (trade, operations).
 pub const NO_TAB: u8 = u8::MAX;
 /// The most bytes a sheet's rows may take, under the opening's [`super::view::MAX_BYTES`].
@@ -25,9 +32,13 @@ pub fn is_sheet(screen: Screen) -> bool {
     matches!(screen, Screen::Stock | Screen::Orders | Screen::Trade | Screen::Operations(_) | Screen::OperationPart(..) | Screen::Bench)
 }
 
+fn tab_opening(screen: Screen) -> Option<&'static TabDef> {
+    registry::tabs(Window::Colony).into_iter().find(|t| matches!(t.page, Page::Screen(s) if s == screen))
+}
+
 /// The side tab that opens `screen` ([`NO_TAB`] for none).
 pub fn tab_of(screen: Screen) -> u8 {
-    TAB_SCREENS.iter().position(|s| *s == screen).map_or(NO_TAB, |i| i as u8)
+    tab_opening(screen).map_or(NO_TAB, registry::slot)
 }
 
 /// One sheet as its builder leaves it.
@@ -47,7 +58,7 @@ pub struct Sheet<'a> {
 /// that is gone).
 pub fn view(camp: &Camp, screen: Screen, viewer: u128, live: &Live, scroll: u16) -> Option<(View, Targets)> {
     let rows = Rows::new(camp, viewer);
-    let sheet = match screen {
+    let mut sheet = match screen {
         Screen::Stock => super::stock::page(rows, live),
         Screen::Orders => super::zones::page(rows),
         Screen::Trade => super::trade::page(rows),
@@ -56,6 +67,9 @@ pub fn view(camp: &Camp, screen: Screen, viewer: u128, live: &Live, scroll: u16)
         Screen::OperationPart(id, part) => super::operations::part_page(rows, id, part, live)?,
         _ => return None,
     };
+    if let Some(tab) = tab_opening(screen) {
+        registry::sections(tab.id, &mut sheet.rows, &TabCtx { camp, viewer, live, subject: Subject::Colony });
+    }
     Some(finish(camp, screen, viewer, scroll, sheet))
 }
 
@@ -87,7 +101,7 @@ fn finish(camp: &Camp, screen: Screen, viewer: u128, scroll: u16, s: Sheet) -> (
         b.push(Row::text(Txt::Key { key: "ui.foundry_settlements.sheet_more".into(), args: vec![Txt::lit(more.to_string())] }, Tone::Muted));
     }
     let paper = PaperView { tab, title: title.clone(), sub, row_h, rows: std::mem::take(&mut b.rows), back: true };
-    let view = View { title, scroll, manage: camp.can(viewer, Action::ManageHuts), edit_perms: camp.can(viewer, Action::EditPermissions), body: body(paper) };
+    let view = View { title, scroll, manage: camp.can(viewer, Action::ManageHuts), edit_perms: camp.can(viewer, Action::EditPermissions), hidden_tabs: 0, body: body(paper) };
     let mut t = targets(screen, std::mem::take(&mut b.clicks));
     t.ext.sheet_back = Some(back);
     (view, t)
@@ -100,7 +114,10 @@ pub fn resolve(t: &Targets, id: Id) -> Option<Click> {
     match id.act {
         Act::Close => Some(Click::Close),
         Act::Back => t.ext.sheet_back.map(Click::Open),
-        Act::SheetTab => TAB_SCREENS.get(row).copied().map(Click::Open),
+        Act::SheetTab => registry::pressed(Window::Colony, id.row, t.ext.hidden_tabs).and_then(|(_, tab)| match tab.page {
+            Page::Screen(screen) => Some(Click::Open(screen)),
+            Page::Rows { .. } => None,
+        }),
         Act::SheetRow => t.rows.get(row).filter(|c| **c != Click::Nothing).cloned(),
         _ => None,
     }

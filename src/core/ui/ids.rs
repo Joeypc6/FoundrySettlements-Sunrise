@@ -25,7 +25,7 @@ pub const MAX_SCROLL: u16 = 0x3FF;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
 pub enum Act {
-    /// Row = the town hall's tab (0 overview, 1 citizens, 2 permissions).
+    /// Row = the slot of a town hall ribbon (`registry::tabs(Window::Hall)`).
     Tab = 1,
     Close = 2,
     /// The prison's Back (to the town hall) and the arrest list's Back (to the prison).
@@ -48,7 +48,7 @@ pub enum Act {
     /// Row = the guest's row: order the arrest.
     ArrestGuest = 12,
     // 32..=63: the hut window and the body sheet (the paper windows).
-    /// Row = the side tab of the hut window or the body sheet.
+    /// Row = the slot of a side tab of the hut window or the body sheet.
     PaperTab = 32,
     /// Row = a row of the paper window's list (an index into the server's own `Targets::rows`).
     PaperRow = 33,
@@ -86,7 +86,7 @@ pub enum Act {
     FactionGift = 80,
     // FACTIONS-EVO U1 (end)
     // 128 and up: the colony sheets (stock, orders and zones, trade, operations).
-    /// Row = the side tab of a colony sheet (an index into `paper::tabs(Paper::Colony)`).
+    /// Row = the slot of a side tab of a colony sheet (`registry::tabs(Window::Colony)`).
     SheetTab = 128,
     /// Row = a row of the sheet's list (an index into the server's own `Targets::rows`). The right bit
     /// is the second action of a row that has one (sell all, cancel a bill).
