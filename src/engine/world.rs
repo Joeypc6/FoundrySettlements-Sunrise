@@ -33,6 +33,8 @@ static LAST_HEALTH: Mutex<Option<HashMap<u128, (u64, f32)>>> = Mutex::new(None);
 static HEALTH_BONUS: Mutex<Option<HashMap<u128, f32>>> = Mutex::new(None);
 /// Last movement speed base written per colonist entity (modded entities lack a catalog live-attribute supplier).
 static LAST_MOVE_SPEED: Mutex<Option<HashMap<u128, f64>>> = Mutex::new(None);
+/// Last jump strength base written per colonist entity (modded entities lack a catalog live-attribute supplier).
+static LAST_JUMP_STRENGTH: Mutex<Option<HashMap<u128, f64>>> = Mutex::new(None);
 /// How often the entity's health is polled for blows (ticks).
 const POLL_EVERY: u64 = 20;
 const MOVE_SPEED: &str = "minecraft:movement_speed";
@@ -1061,24 +1063,24 @@ impl World for SunriseWorld<'_, '_> {
     }
 
     /// A low box for a colonist on the ground (`prone.rs`); a crawler neither jumps (so climbs nothing a
-    /// step does not) nor paths through water. The jump strength is saved with the entity, so it also says
-    /// whether there is anything to undo.
+    /// step does not) nor paths through water. The last written jump strength is cached per UUID because
+    /// modded entities lack a catalog live-attribute supplier.
     fn set_downed_body(&mut self, c: ColonistId, prone: bool, crawling: bool) {
         let Some(&e) = self.entities.get(&c) else { return };
         super::prone::lie(&mut super::prone::Mob { host: &mut **self.host.get_mut(), entity: e }, prone);
-        let Some(living) = self.living(c) else { return };
+        let (Some(&uuid), Some(living)) = (self.uuids.get(&c), self.living(c)) else { return };
+        let Ok(mut guard) = LAST_JUMP_STRENGTH.lock() else { return };
+        let cache = guard.get_or_insert_with(HashMap::new);
         let host = &mut **self.host.get_mut();
-        let Some(now) = living.attribute_base(&*host, JUMP_STRENGTH) else { return };
-        let want = if crawling { 0.0 } else { JUMP };
-        let changed = (now - want).abs() > 1e-6;
+        let live = living.attribute_base(&*host, JUMP_STRENGTH);
+        let water_malus = apply_jump_strength(cache, uuid, crawling, live, |want| {
+            living.set_attribute_base(host, JUMP_STRENGTH, want)
+        });
         // The path costs are not saved: a crawler's are written again after a reload too.
-        if crawling || changed {
+        if let Some(malus) = water_malus {
             if let Some(mob) = host.mob(e) {
-                let _ = mob.set_pathfinding_malus(host, PathType::Water, if crawling { -1.0 } else { WATER_MALUS });
+                let _ = mob.set_pathfinding_malus(host, PathType::Water, malus);
             }
-        }
-        if changed {
-            let _ = living.set_attribute_base(host, JUMP_STRENGTH, want);
         }
     }
 
@@ -2326,6 +2328,24 @@ fn apply_move_speed(
     ok
 }
 
+fn apply_jump_strength(
+    cache: &mut HashMap<u128, f64>,
+    uuid: u128,
+    crawling: bool,
+    live_base: Option<f64>,
+    write_base: impl FnOnce(f64) -> bool,
+) -> Option<f32> {
+    let want = if crawling { 0.0 } else { JUMP };
+    let current = live_base.or_else(|| cache.get(&uuid).copied());
+    let changed = !current.is_some_and(|now| (now - want).abs() < 1e-6);
+    if !changed {
+        cache.insert(uuid, want);
+    } else if write_base(want) {
+        cache.insert(uuid, want);
+    }
+    (crawling || changed).then_some(if crawling { -1.0 } else { WATER_MALUS })
+}
+
 #[cfg(test)]
 mod move_speed_tests {
     use super::*;
@@ -2354,5 +2374,66 @@ mod move_speed_tests {
         let [healthy, peg_missing, bionic] = [written[0], written[1], written[2]];
         assert!((healthy - 0.5).abs() < 1e-6);
         assert!(peg_missing < healthy && healthy < bionic, "{peg_missing} < {healthy} < {bionic}");
+    }
+
+    #[test]
+    fn writes_jump_strength_when_attribute_base_read_returns_none() {
+        let mut cache = HashMap::new();
+        let mut written = Vec::new();
+        // Crawling with no live attribute base: writes 0.0 and forbids water pathing.
+        assert_eq!(
+            apply_jump_strength(&mut cache, 1, true, None, |v| {
+                written.push(v);
+                true
+            }),
+            Some(-1.0)
+        );
+        // Repeated crawl tick: skips redundant attribute write, keeps refreshing water malus.
+        assert_eq!(
+            apply_jump_strength(&mut cache, 1, true, None, |v| {
+                written.push(v);
+                true
+            }),
+            Some(-1.0)
+        );
+        // Recovery: restores jump strength and water malus.
+        assert_eq!(
+            apply_jump_strength(&mut cache, 1, false, None, |v| {
+                written.push(v);
+                true
+            }),
+            Some(WATER_MALUS)
+        );
+        // Steady standing state: no further attribute or malus writes.
+        assert_eq!(
+            apply_jump_strength(&mut cache, 1, false, None, |v| {
+                written.push(v);
+                true
+            }),
+            None
+        );
+        assert_eq!(written, vec![0.0, JUMP]);
+    }
+
+    #[test]
+    fn failed_jump_strength_write_is_not_cached() {
+        let mut cache = HashMap::new();
+        let mut calls = 0;
+        assert_eq!(
+            apply_jump_strength(&mut cache, 7, true, None, |_| {
+                calls += 1;
+                false
+            }),
+            Some(-1.0)
+        );
+        assert_eq!(
+            apply_jump_strength(&mut cache, 7, true, None, |_| {
+                calls += 1;
+                true
+            }),
+            Some(-1.0)
+        );
+        assert_eq!(calls, 2);
+        assert_eq!(cache.get(&7).copied(), Some(0.0));
     }
 }
