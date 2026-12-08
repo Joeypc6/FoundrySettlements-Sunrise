@@ -39,13 +39,17 @@ fn template(kind: &str) -> &'static str {
     if SKELETONS.contains(&kind) { "minecraft:skeleton" } else { "minecraft:zombie" }
 }
 
-pub fn register(r: &mut dyn Registrar) {
+pub(crate) fn declare_entity_attributes(r: &mut dyn EntityAttributesRegistrar) {
     // A type only its JSON file defines has no attribute row, so armour and the marker range cannot be written.
     for (kind, ..) in raids::RAIDERS {
         // A refusal fails the mod's load by itself.
         let _ = r.declare_entity_attributes(kind, template(kind), Vec::new());
     }
     let _ = r.declare_entity_attributes(crate::core::turned::ENTITY, "minecraft:skeleton", Vec::new());
+}
+
+pub fn register(r: &mut dyn Registrar) {
+    declare_entity_attributes(r);
     super::raider_render::register(r);
 }
 
