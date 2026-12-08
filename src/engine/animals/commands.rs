@@ -35,6 +35,7 @@ fn info(host: &mut dyn ServerHost, animal: EntityRef) -> bool {
     }
     let kind = crate::engine::kind_of(&*host, animal);
     if let Some(def) = super::def(&*host, &kind) {
+        say(host, lit(crate::core::animals::data::info_summary(&kind, &def)));
         if def.pack_slots() > 0 {
             say(host, lit(format!("pack_slots {}", def.pack_slots())));
         }
