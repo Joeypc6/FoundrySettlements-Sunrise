@@ -1028,3 +1028,12 @@ fn combat_blood_damage_hook_never_reenters_state() {
     assert_eq!(super::filth::take_combat_hits(), vec![(42, "minecraft:player".to_owned(), "minecraft:mob_attack".to_owned(), 6.0)]);
     super::filth::reset();
 }
+
+/// Revival serum (#84): right-clicking a corpse block with revival serum uses `try_with_state` and fails closed when held.
+#[test]
+fn revival_serum_right_click_hook_never_reenters_state() {
+    let _q = queues();
+    with_state(|_| {
+        assert!(super::graves::try_plan_revive(0x1111, [0, 64, 0]).is_none());
+    });
+}

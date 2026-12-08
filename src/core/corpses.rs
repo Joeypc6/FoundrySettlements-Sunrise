@@ -162,6 +162,9 @@ pub struct Corpse {
     /// The player who has it in their arms (Carry On); it stays so across a save.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub held_by: Option<u128>,
+    /// Snapshot of the dead colonist for revival serum; stripped once dessicated (`rot >= 2.0`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub snapshot: Option<super::revival::DeadColonist>,
 }
 
 /// The rot value at which the remains are gone.
@@ -210,6 +213,9 @@ impl Corpse {
     /// Rots by `dt` ticks at rot rate `rate` ([`perish::rate`]).
     pub fn advance(&mut self, rate: f32, dt: u64) {
         advance(&mut self.rot, rate, dt);
+        if self.rot >= 2.0 {
+            self.snapshot = None;
+        }
     }
 
     /// Whether anything is left to strip.
@@ -262,7 +268,7 @@ impl Camp {
         let pos = if at == [0, 0, 0] { self.center } else { at };
         self.next_corpse += 1;
         let id = self.next_corpse;
-        self.corpses.push(Corpse { id, name, origin, human, faction, died: now, pos, rot: 0.0, placed: false, last: now, apparel: Vec::new(), gear: Vec::new(), gear_key: 0, risen: false, person: None, held_by: None });
+        self.corpses.push(Corpse { id, name, origin, human, faction, died: now, pos, rot: 0.0, placed: false, last: now, apparel: Vec::new(), gear: Vec::new(), gear_key: 0, risen: false, person: None, held_by: None, snapshot: None });
         while self.corpses.len() > MAX_CORPSES {
             // Dessicated remains first, then a stranger's, then the oldest; never one in a player's arms.
             let first = |f: fn(&Corpse) -> bool| self.corpses.iter().position(|c| c.held_by.is_none() && f(c));
@@ -284,6 +290,12 @@ impl Camp {
     pub fn set_corpse_person(&mut self, corpse: u32, person: u32) {
         if let Some(c) = self.corpses.iter_mut().find(|c| c.id == corpse) {
             c.person = Some(person);
+        }
+    }
+
+    pub fn set_corpse_snapshot(&mut self, corpse: u32, snapshot: super::revival::DeadColonist) {
+        if let Some(c) = self.corpses.iter_mut().find(|c| c.id == corpse) {
+            c.snapshot = Some(snapshot);
         }
     }
 

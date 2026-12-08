@@ -1335,6 +1335,23 @@ impl Camp {
         // Death takes what can come off, tainting the garments; the underwear stays on the body.
         let apparel = self.colonists[i].apparel.strip_corpse();
         self.colonists[i].apparel.strip();
+        let peer_bonds: Vec<(u32, i32)> = self
+            .colonists
+            .iter()
+            .filter(|o| o.id != id)
+            .filter_map(|o| o.bonds.colonists.get(&id.0).copied().map(|s| (o.id.0, s)))
+            .collect();
+        let mut snap_colonist = self.colonists[i].clone();
+        snap_colonist.task = None;
+        snap_colonist.status = Line::default();
+        snap_colonist.duty = None;
+        snap_colonist.asleep = false;
+        snap_colonist.health = None;
+        snap_colonist.mood = 0;
+        snap_colonist.last_work = None;
+        snap_colonist.sick = false;
+        snap_colonist.sickbed = None;
+        let snapshot = super::revival::DeadColonist { colonist: Box::new(snap_colonist), peer_bonds };
         let c = &self.colonists[i];
         let remembered: Vec<String> = c.memory.recent.iter().rev().take(5).map(|e| e.kind.describe().to_english()).collect();
         self.memorials.push(Memorial {
@@ -1347,6 +1364,7 @@ impl Camp {
             remembered,
             apparel: c.apparel.clone(),
             buried: None,
+            revived: None,
         });
         let name = c.name.clone();
         // B-4: every route of death ends here, so the mourning is applied once, here.
@@ -1354,6 +1372,7 @@ impl Camp {
         super::kinship::on_death(self, id);
         let body = self.add_corpse(name.clone(), super::corpses::Origin::Colonist, true, None, at, now);
         self.set_corpse_person(body, id.0);
+        self.set_corpse_snapshot(body, snapshot);
         self.dress_corpse(body, apparel);
         self.defer_filth(at, super::filth::Kind::Blood, 3);
         for o in self.colonists.iter_mut().filter(|o| o.id != id) {
@@ -1850,10 +1869,31 @@ impl Camp {
             } else {
                 super::body::Rest::Ground
             };
-            let (before, blood) = (c.body.health_fraction(), c.body.blood);
+            let (before, blood, had_sick) = (c.body.health_fraction(), c.body.blood, c.body.revival_sickness.is_some());
+            let had_psych = c.body.revival_effects.iter().find(|e| e.kind == super::revival::SideEffectKind::RevivalPsychosis).map(|e| e.severity);
             c.body.tick(&mut c.body_rng, hours * regen, rest);
+            let vomit = c.body.revival_sickness.is_some_and(|s| c.body_rng.chance(s.vomit_chance(hours)));
+            let psych_break = c.prisoner.is_none()
+                && c.mind.active.is_none()
+                && c.body.revival_effects.iter().any(|e| e.kind == super::revival::SideEffectKind::RevivalPsychosis && e.severity >= 0.4)
+                && c.body_rng.chance((0.12 * hours).clamp(0.0, 1.0));
+            let now_sick = c.body.revival_sickness.is_some();
+            let now_psych = c.body.revival_effects.iter().find(|e| e.kind == super::revival::SideEffectKind::RevivalPsychosis).map(|e| e.severity);
+            let cid = c.id;
+            if vomit {
+                if let Some(pos) = w.colonist_pos(cid).map(block_of) {
+                    self.rt.vomits.push(pos);
+                }
+            }
+            if psych_break {
+                self.start_break(i, w, super::mind::BreakKind::Berserk, super::mind::Tier::Extreme, None, super::mind::Cause::Mood, now);
+            }
             // A blood change alone counts too: extreme loss holds the health share still down to death.
-            if (c.body.health_fraction() - before).abs() > 1e-4 || c.body.blood != blood {
+            if (self.colonists[i].body.health_fraction() - before).abs() > 1e-4
+                || self.colonists[i].body.blood != blood
+                || now_sick != had_sick
+                || now_psych != had_psych
+            {
                 self.sync_body(i, w, now);
             }
         }

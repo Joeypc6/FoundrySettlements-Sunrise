@@ -123,7 +123,21 @@ pub fn wounds(body: &Body) -> Vec<(Line, Flow, Line)> {
 pub fn lines(camp: &Camp, c: &Colonist) -> Vec<Line> {
     let mut out = pain_lines(c);
     out.extend(wound_lines(c));
+    out.extend(revival_lines(c));
     out.extend(downed_lines(camp, c));
+    out
+}
+
+/// Revival sickness and decay side effects, with severity percentages.
+pub fn revival_lines(c: &Colonist) -> Vec<Line> {
+    let mut out = Vec::new();
+    if let Some(sick) = c.body.revival_sickness {
+        let pct = format!("{:.0}", sick.severity() * 100.0);
+        out.push(line!("screen.foundry_settlements.revival_sickness_line", "Revival sickness: %s%%", pct));
+    }
+    for eff in &c.body.revival_effects {
+        out.push(eff.kind.sheet_line(eff.severity));
+    }
     out
 }
 

@@ -3603,6 +3603,7 @@ mod markers_tests;
 mod prison_camp_tests;
 mod ransom_tests;
 // KIDNAP (end)
+mod revival_tests;
 
 #[test]
 fn by_name_matches_underscore_for_spaced_captive_name() {
