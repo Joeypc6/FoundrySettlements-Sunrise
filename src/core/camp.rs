@@ -1221,7 +1221,10 @@ impl Camp {
         if self.colonists.iter().filter(|c| c.prisoner.is_none()).count() >= self.cap() {
             return None;
         }
-        Some(self.enlist(uuid, name, now))
+        let id = self.enlist(uuid, name, now);
+        let seed = self.seed();
+        super::kinship::on_join(self, id, seed);
+        Some(id)
     }
 
     /// Adds a colonist without checking the cap (a prisoner, or a recruit the cap already allowed).
@@ -1325,6 +1328,7 @@ impl Camp {
         let name = c.name.clone();
         // B-4: every route of death ends here, so the mourning is applied once, here.
         self.on_colonist_died(id, at, now);
+        super::kinship::on_death(self, id);
         let body = self.add_corpse(name.clone(), super::corpses::Origin::Colonist, true, None, at, now);
         self.set_corpse_person(body, id.0);
         self.dress_corpse(body, apparel);
