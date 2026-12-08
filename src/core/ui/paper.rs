@@ -341,6 +341,7 @@ pub fn tabs(window: Paper) -> &'static [(&'static str, &'static str)] {
             ("happiness", "ui.foundry_settlements.body_tab_mood"),
             ("workers", "ui.foundry_settlements.body_tab_skills"),
             ("inventory", "ui.foundry_settlements.body_tab_gear"),
+            ("family", "ui.foundry_settlements.body_tab_social"),
         ],
         // The pages the chest menus' bottom row linked to (`sheet::TAB_SCREENS`, same order).
         Paper::Colony => &[

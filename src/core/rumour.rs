@@ -71,6 +71,24 @@ pub fn days_left(hours: u32, until: u32) -> u32 {
     rem.div_ceil(HOURS_PER_DAY).max(1)
 }
 
+/// Whether `rec` currently holds an open (unexpired) rumour letter.
+pub fn has_letter(rec: &KidnappedRecord) -> bool {
+    rec.reveal.as_ref().is_some_and(|rv| rec.hours < rv.until)
+}
+
+/// Opens the K7b letter for `record_id` if one is currently active, marking it read.
+pub fn open_letter(camp: &mut Camp, record_id: u32) -> bool {
+    let Some(rec) = camp.kidnapped.iter_mut().find(|r| r.info.record_id == record_id) else {
+        return false;
+    };
+    let hours = rec.hours;
+    let Some(rv) = rec.reveal.as_mut().filter(|rv| hours < rv.until) else {
+        return false;
+    };
+    rv.read = true;
+    true
+}
+
 /// Sleeper loyalty chance (0..=captive_sleeper_max_percent) at outpost delivery (`KIDNAP.md` §6.2):
 /// `(base + day_percent * captive_days) * belief_scales * trait_scales`, capped at `max_percent`.
 pub fn sleeper_chance(
@@ -339,6 +357,7 @@ pub fn deliver_by_carrier_with_claims(
         .map(|r| r.info.name.clone())
         .unwrap_or_default();
     deliver_with_claim_check(camp, record_id, world_seed, now, false, in_any_claim)?;
+    open_letter(camp, record_id);
     Ok((
         record_id,
         line!("message.foundry_settlements.captive_letter_delivered", "You received a letter about %s.", name),

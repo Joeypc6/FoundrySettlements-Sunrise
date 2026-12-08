@@ -4,8 +4,9 @@
 //!
 //! Tabs: 0 overview (needs, health, the actions), 1 the body (capacities and every part, fingers and
 //! toes under their hand or foot, from `body_sheet::rows`), 2 the operation bills with their reasons,
-//! 3 mood with its thoughts, bonds and memories, 4 skills and work priorities, 5 clothes, gear and rooms.
-//! Tab 6 is not in the strip: Banish asks to be confirmed there.
+//! 3 mood with its thoughts and memories, 4 skills and work priorities, 5 clothes, gear and rooms,
+//! 6 social (taken captives, partner and family, friends, rivals, others).
+//! Tab 7 is not in the strip: Banish asks to be confirmed there.
 
 use super::build::Targets;
 use super::paper::{PartState, PaperView, Row, Rows, Tone};
@@ -20,7 +21,9 @@ use crate::core::{Line, Reason, Work, body_sheet, people, short};
 use crate::line;
 
 /// The tabs in the strip; the banish confirmation is one past them.
-pub const TABS: u8 = 6;
+pub const TABS: u8 = 7;
+/// The social tab (KIDNAP K5).
+pub const SOCIAL: u8 = 6;
 pub const CONFIRM: u8 = TABS;
 
 /// The window for `screen` if it is a body sheet (`None` for another screen or a colonist who is gone).
@@ -35,7 +38,7 @@ pub fn view(camp: &Camp, screen: Screen, viewer: u128, live: &Live, scroll: u16)
     let row_h = match tab {
         0 | 5 | CONFIRM => 17,
         1 => 12,
-        2 => 24,
+        2 | SOCIAL => 24,
         _ => 13,
     };
     match tab {
@@ -45,6 +48,7 @@ pub fn view(camp: &Camp, screen: Screen, viewer: u128, live: &Live, scroll: u16)
         3 => mood(&mut b, c),
         4 => skills(&mut b, c),
         5 => gear(&mut b, c, live),
+        SOCIAL => super::social::build(&mut b, c),
         _ => confirm(&mut b, c),
     }
     let title = Txt::from(line!("screen.foundry_settlements.colonist_title", "%s - level %s", &c.name, c.level()));
@@ -196,21 +200,6 @@ fn mood(b: &mut Rows, c: &Colonist) {
         for k in &c.perks {
             b.push(Row::text(Txt::from(people::perk_line(k)), Tone::Good));
         }
-    }
-    b.push(Row::Header(Txt::key("screen.foundry_settlements.bonds")));
-    let mut any = false;
-    for (o, v) in &c.bonds.colonists {
-        if let Some(x) = camp.colonists.iter().find(|x| x.id.0 == *o) {
-            any = true;
-            b.push(Row::pair(lit(x.name.clone()), Txt::from(people::standing(*v).line())));
-        }
-    }
-    if let Some(v) = c.bonds.players.get(&camp.owner) {
-        any = true;
-        b.push(Row::pair(Txt::key("ui.foundry_settlements.body_you"), Txt::from(people::standing(*v).line())));
-    }
-    if !any {
-        b.push(Row::text(Txt::key("screen.foundry_settlements.no_bonds"), Tone::Muted));
     }
     b.push(Row::Header(Txt::key("screen.foundry_settlements.memories")));
     let mem: Vec<Line> = c.memory.recent.iter().rev().take(8).map(|e| e.kind.describe()).collect();

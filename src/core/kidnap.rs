@@ -103,6 +103,8 @@ pub struct Reveal {
     pub built: bool,
     pub sleeper: bool,
     pub spied: bool,
+    #[serde(default)]
+    pub read: bool,
 }
 
 #[derive(Deserialize)]

@@ -1045,7 +1045,8 @@ pub fn all() -> Vec<CommandRegistration> {
                 "mood" => 3,
                 "skills" => 4,
                 "gear" => 5,
-                _ => return fail(tr!("message.foundry_settlements.menu_tabs", "Tabs: overview, body, operations, mood, skills, gear.")),
+                "social" => 6,
+                _ => return fail(tr!("message.foundry_settlements.menu_tabs", "Tabs: overview, body, operations, mood, skills, gear, social.")),
             };
             let owner = player.uuid();
             let at = player.entity().position(&*host);
@@ -2672,12 +2673,15 @@ pub fn all() -> Vec<CommandRegistration> {
                 let Some(idx) = crate::core::captivity::find_record(camp, &name) else {
                     return fail(tr!("error.foundry_settlements.ransom_unknown", "No captive named %s.", name));
                 };
-                if camp.kidnapped[idx].reveal.is_none() {
+                if !crate::core::rumour::has_letter(&camp.kidnapped[idx]) {
                     return fail(tr!("error.foundry_settlements.captive_no_outpost", "No known camp for %s.", name));
                 }
-                found = Some(((camp.owner, camp.name.clone()), camp.kidnapped[idx].info.record_id));
+                let record_id = camp.kidnapped[idx].info.record_id;
+                crate::core::rumour::open_letter(camp, record_id);
+                found = Some(((camp.owner, camp.name.clone()), record_id));
                 Ok(1)
             })?;
+            with_state(|state| state.dirty = true);
             let (camp_key, record_id) = found.expect("set by with_camp");
             super::screens::open_in(host, player, camp_key, Screen::Letter(record_id))
                 .map_err(Box::new)?;
@@ -2805,6 +2809,14 @@ pub fn all() -> Vec<CommandRegistration> {
         Command::op("foundry captive stranger", 2).executes(|host, source, _| {
             let now = overworld_time(host);
             let answer = with_view(host, source, move |camp, w| match crate::core::captive_quests::force_stranger(camp, w, now) {
+                Ok(line) | Err(line) => vec![text(&line)],
+            });
+            with_state(|state| state.dirty = true);
+            answer
+        }),
+        Command::op("foundry birth", 2).executes(|host, source, _| {
+            let now = overworld_time(host);
+            let answer = with_view(host, source, move |camp, w| match crate::core::births::force_birth(camp, w, now) {
                 Ok(line) | Err(line) => vec![text(&line)],
             });
             with_state(|state| state.dirty = true);

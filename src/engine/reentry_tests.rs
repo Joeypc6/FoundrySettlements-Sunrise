@@ -932,6 +932,14 @@ fn animal_hunger_hooks_take_no_state() {
     });
 }
 
+/// H1's herd join hook touches only its slice-local queue and `engine::animals::table`, never the state.
+#[test]
+fn animal_herd_hooks_take_no_state() {
+    with_state(|_| {
+        super::animals::herd::probe(997);
+    });
+}
+
 /// A3's carry and butcher hooks touch only slice-local locks and `engine::animals::table`, never the state.
 #[test]
 fn animal_butcher_and_carry_hooks_take_no_state() {
@@ -1158,4 +1166,16 @@ fn faction_npc_hooks_never_reenter_state() {
         ]
     );
     super::faction_npcs::reset();
+}
+
+/// KIDNAP K4: child scale updates (`set_attribute_base` for `minecraft:scale`) and spawning a child
+/// colonist via `births::pass` / `foundry birth` never re-enter `STATE` while `with_state` is held.
+#[test]
+fn child_scale_sync_never_reenters_state() {
+    let mut cache = std::collections::HashMap::new();
+    with_state(|_| {
+        assert!(super::children::apply_child_scale(&mut cache, 0xC41D_0001, true, Some(1.0), |_| true));
+        assert!(super::children::apply_child_scale(&mut cache, 0xC41D_0001, false, Some(0.5), |_| true));
+    });
+    assert_eq!(cache.get(&0xC41D_0001), Some(&false));
 }

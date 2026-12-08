@@ -219,7 +219,7 @@ pub(crate) fn run_click(s: &mut State, uuid: u128, camp_id: &CampKey, screen: Sc
         return Some(screen);
     }
     let changes = !matches!(click, Click::Nothing | Click::Open(_) | Click::Close | Click::ResearchView { .. });
-    let next = screens::apply_styled(camp, screen, click, right, styled);
+    let next = screens::apply_by(camp, uuid, screen, click, right, styled);
     if changes {
         s.dirty = true;
     }
