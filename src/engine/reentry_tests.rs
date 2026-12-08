@@ -1124,7 +1124,8 @@ fn turned_raider_hooks_never_reenter_state() {
     );
 }
 
-/// FOOD1 / FOOD2: player food rebalance and crop growth/drop snapshots never re-enter `STATE`.
+/// FOOD1 / FOOD2 / FOOD3: player food rebalance, crop growth/drop/grass-seed snapshots, and Jade
+/// crop status helpers never re-enter `STATE`.
 #[test]
 fn food_and_crop_hooks_never_reenter_state() {
     let mut rules = crate::core::rules::Rules::default();
@@ -1137,6 +1138,9 @@ fn food_and_crop_hooks_never_reenter_state() {
         let _ = super::food::snapshot_for_test();
         let snap = super::crops::snapshot_for_test();
         assert_eq!(snap, (true, 150, 75));
+        assert!(crate::core::crops::grass_seed_drop("minecraft:short_grass", 0.01, 0.25).is_some());
+        let rice = crate::core::crops::def("foundry_settlements:rice").unwrap();
+        let _ = crate::core::crops::jade_status(rice, 3, 20.0, 15, crate::core::crops::FERTILITY_HYDRATED);
     });
     super::crops::reset();
     super::food::reset();

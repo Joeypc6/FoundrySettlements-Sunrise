@@ -3,13 +3,14 @@
 //! (assets/foundry_settlements/lang), so the guide is translated with the rest of the mod.
 
 /// Pages in reading order, with how many lines each has.
-pub const PAGES: [(&str, usize); 14] = [
+pub const PAGES: [(&str, usize); 15] = [
     ("start", 4),
     ("zones", 4),
     ("building", 5),
     ("professions", 4),
     ("hiring", 3),
     ("people", 5),
+    ("food", 5),
     ("gear", 3),
     ("bionics", 5),
     ("filth", 4),
@@ -105,6 +106,20 @@ mod tests {
             assert!(map["guide.foundry_settlements.people"].is_string(), "{lang} title");
             for n in 0..lines {
                 assert!(map[format!("guide.foundry_settlements.people.{n}")].is_string(), "{lang} line {n}");
+            }
+        }
+    }
+
+    #[test]
+    fn food_guide_page_has_en_and_de_lines() {
+        let lines = PAGES.iter().find(|p| p.0 == "food").expect("food page").1;
+        assert!(lines >= 5);
+        let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("assets/foundry_settlements/lang");
+        for lang in ["en_us.json", "de_de.json"] {
+            let map: Value = serde_json::from_str(&std::fs::read_to_string(root.join(lang)).unwrap()).unwrap();
+            assert!(map["guide.foundry_settlements.food"].is_string(), "{lang} title");
+            for n in 0..lines {
+                assert!(map[format!("guide.foundry_settlements.food.{n}")].is_string(), "{lang} line {n}");
             }
         }
     }

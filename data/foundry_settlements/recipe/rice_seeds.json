@@ -1,0 +1,11 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    "foundry_settlements:rice"
+  ],
+  "result": {
+    "id": "foundry_settlements:rice_seeds",
+    "count": 1
+  }
+}

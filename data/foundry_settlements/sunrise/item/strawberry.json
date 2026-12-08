@@ -1,0 +1,9 @@
+{
+  "template": "minecraft:sweet_berries",
+  "components": {
+    "minecraft:food": {
+      "nutrition": 2,
+      "saturation": 1.2
+    }
+  }
+}

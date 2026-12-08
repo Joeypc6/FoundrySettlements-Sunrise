@@ -1,0 +1,10 @@
+{
+  "type": "minecraft:smelting",
+  "category": "food",
+  "cookingtime": 200,
+  "experience": 0.35,
+  "ingredient": "foundry_settlements:soybean",
+  "result": {
+    "id": "foundry_settlements:soybean_stew"
+  }
+}

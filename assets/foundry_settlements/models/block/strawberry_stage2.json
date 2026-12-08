@@ -1,0 +1,6 @@
+{
+  "parent": "minecraft:block/crop",
+  "textures": {
+    "crop": "foundry_settlements:block/strawberry_stage2"
+  }
+}

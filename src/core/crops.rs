@@ -1,6 +1,10 @@
-//! FOOD2: retuned vanilla crop table (`wheat`, `potatoes`, `carrots`, `beetroots`) with distinct
-//! growth time, yield, fertility, light and temperature profiles. Pure data and math; `engine/crops.rs`
-//! hooks `crop_grow_pre` and `block_drops`.
+//! FOOD2 + FOOD3: crop table for retuned vanilla crops (`wheat`, `potatoes`, `carrots`, `beetroots`)
+//! and new survival crops (`rice`, `corn`, `strawberry`, `soybean`) with distinct growth time, yield,
+//! fertility, light and temperature profiles. Pure data and math; `engine/crops.rs` hooks
+//! `crop_grow_pre`, `block_drops`, and Jade crop inspection.
+
+use super::Line;
+use crate::line;
 
 /// Expected vanilla random ticks per block per Minecraft day (24 000 ticks * 3 / 4096).
 pub const RANDOM_TICKS_PER_DAY: f32 = 24_000.0 * 3.0 / 4096.0;
@@ -125,7 +129,127 @@ pub const CROP_DEFS: &[CropDef] = &[
         max_temp_c: 34.0,
         raw_safe: false,
     },
+    // FOOD3: New survival crops.
+    // Rice: fast ~3-day growth, high fertility sensitivity, low per-harvest yield (early survival).
+    CropDef {
+        id: "foundry_settlements:rice",
+        seed: "foundry_settlements:rice_seeds",
+        produce: "foundry_settlements:rice",
+        growth_days: 3.0,
+        max_age: 7,
+        yield_min: 1,
+        yield_max: 2,
+        seed_min: 1,
+        seed_max: 2,
+        fertility_sensitivity: 0.85,
+        min_light: 9,
+        min_temp_c: 8.0,
+        optimal_min_c: 18.0,
+        optimal_max_c: 32.0,
+        max_temp_c: 44.0,
+        raw_safe: false,
+    },
+    // Corn: slow ~9.5-day growth, high yield per harvest, high fertility sensitivity, long shelf life.
+    CropDef {
+        id: "foundry_settlements:corn",
+        seed: "foundry_settlements:corn_seeds",
+        produce: "foundry_settlements:corn",
+        growth_days: 9.5,
+        max_age: 7,
+        yield_min: 3,
+        yield_max: 5,
+        seed_min: 1,
+        seed_max: 2,
+        fertility_sensitivity: 0.8,
+        min_light: 10,
+        min_temp_c: 5.0,
+        optimal_min_c: 15.0,
+        optimal_max_c: 30.0,
+        max_temp_c: 42.0,
+        raw_safe: false,
+    },
+    // Strawberry: medium ~4.5-day growth, raw-safe (no raw-food mood penalty), short shelf life.
+    CropDef {
+        id: "foundry_settlements:strawberry",
+        seed: "foundry_settlements:strawberry_seeds",
+        produce: "foundry_settlements:strawberry",
+        growth_days: 4.5,
+        max_age: 7,
+        yield_min: 2,
+        yield_max: 3,
+        seed_min: 1,
+        seed_max: 2,
+        fertility_sensitivity: 0.5,
+        min_light: 8,
+        min_temp_c: 0.0,
+        optimal_min_c: 10.0,
+        optimal_max_c: 26.0,
+        max_temp_c: 36.0,
+        raw_safe: true,
+    },
+    // Soybean: medium-long ~6-day growth, protein-rich crop for Cook stews/meals, long shelf life.
+    CropDef {
+        id: "foundry_settlements:soybean",
+        seed: "foundry_settlements:soybean_seeds",
+        produce: "foundry_settlements:soybean",
+        growth_days: 6.0,
+        max_age: 7,
+        yield_min: 2,
+        yield_max: 3,
+        seed_min: 1,
+        seed_max: 2,
+        fertility_sensitivity: 0.6,
+        min_light: 9,
+        min_temp_c: 4.0,
+        optimal_min_c: 14.0,
+        optimal_max_c: 28.0,
+        max_temp_c: 40.0,
+        raw_safe: false,
+    },
 ];
+
+/// Survival crop seed item ids dropped rarely by wild grass and sold by bulk traders.
+pub const SURVIVAL_SEEDS: &[&str] = &[
+    "foundry_settlements:rice_seeds",
+    "foundry_settlements:corn_seeds",
+    "foundry_settlements:strawberry_seeds",
+    "foundry_settlements:soybean_seeds",
+];
+
+/// Wild grass chance (8%) to drop one of the survival crop seeds when broken.
+pub const GRASS_SEED_CHANCE: f32 = 0.08;
+
+/// Rolls whether breaking `block_id` (`short_grass` / `tall_grass`) drops a survival crop seed.
+pub fn grass_seed_drop(block_id: &str, roll: f32, kind_roll: f32) -> Option<&'static str> {
+    if !matches!(block_id, "minecraft:short_grass" | "minecraft:tall_grass") {
+        return None;
+    }
+    if roll < 0.0 || roll >= GRASS_SEED_CHANCE {
+        return None;
+    }
+    let idx = ((kind_roll.clamp(0.0, 0.9999) * SURVIVAL_SEEDS.len() as f32).floor() as usize)
+        .min(SURVIVAL_SEEDS.len() - 1);
+    Some(SURVIVAL_SEEDS[idx])
+}
+
+/// Jade inspection line for a crop block: growth percentage and limiting condition (if any).
+pub fn jade_status(def: &CropDef, age: u8, temp_c: f32, light: u8, soil_fertility: f32) -> Line {
+    if age >= def.max_age {
+        return line!("message.foundry_settlements.jade_crop_mature", "Mature (100%)");
+    }
+    let pct = ((f32::from(age) / f32::from(def.max_age.max(1))) * 100.0).round() as u32;
+    if temp_c <= def.min_temp_c {
+        line!("message.foundry_settlements.jade_crop_cold", "Growth %s%% - Too cold", pct)
+    } else if temp_c >= def.max_temp_c {
+        line!("message.foundry_settlements.jade_crop_hot", "Growth %s%% - Too hot", pct)
+    } else if light < def.min_light {
+        line!("message.foundry_settlements.jade_crop_dark", "Growth %s%% - Low light", pct)
+    } else if soil_fertility < FERTILITY_HYDRATED {
+        line!("message.foundry_settlements.jade_crop_dry", "Growth %s%% - Dry soil", pct)
+    } else {
+        line!("message.foundry_settlements.jade_crop_growing", "Growth %s%%", pct)
+    }
+}
 
 /// Look up a crop definition by block id (e.g. `"minecraft:wheat"`).
 pub fn def(block_id: &str) -> Option<&'static CropDef> {
