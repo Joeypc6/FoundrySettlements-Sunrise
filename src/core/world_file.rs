@@ -4,6 +4,7 @@
 use super::burns::PlayerBurns;
 use super::diplomacy::Roster;
 use super::evolution::EvoState;
+use super::lights::LightStore;
 use super::power::PowerGrid;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -27,6 +28,9 @@ pub struct WorldFile {
     /// PWR1: world-wide power grid nodes (cables, transformers, machines); networks recompute on chunk load.
     #[serde(default, skip_serializing_if = "PowerGrid::is_empty")]
     pub power: PowerGrid,
+    /// LIGHT2: placed coloured lamps and raid alarm lights.
+    #[serde(default, skip_serializing_if = "LightStore::is_empty")]
+    pub lights: LightStore,
 }
 
 /// What reading the file found.

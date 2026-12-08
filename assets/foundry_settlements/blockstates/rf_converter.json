@@ -1,0 +1,19 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "foundry_settlements:block/rf_converter"
+    },
+    "facing=east": {
+      "model": "foundry_settlements:block/rf_converter",
+      "y": 90
+    },
+    "facing=south": {
+      "model": "foundry_settlements:block/rf_converter",
+      "y": 180
+    },
+    "facing=west": {
+      "model": "foundry_settlements:block/rf_converter",
+      "y": 270
+    }
+  }
+}

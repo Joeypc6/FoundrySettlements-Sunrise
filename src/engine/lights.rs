@@ -11,18 +11,46 @@
 //!
 //! Client `visuals` touches only the client-local `CLIENT_LIGHTS` mutex and never locks server `state`.
 
-use super::state::with_state;
+use super::state::{self, State, with_state};
 use super::DIMENSION;
 use crate::core::lights::{
-    self, BURNING_LEVEL, DynamicLight, LightSourceKind, TORCH_LEVEL, VISUAL_LIGHT_CAP,
-    VISUAL_MAX_DIST,
+    self, BURNING_LEVEL, COLORED_LAMP_BLOCK, DynamicLight, LIGHTING_TOOL_ITEM, LampColor,
+    LightSourceKind, RAID_ALARM_BLOCK, Settings, TORCH_LEVEL, VISUAL_LIGHT_CAP, VISUAL_MAX_DIST,
 };
+use crate::core::Pos;
+use crate::tr;
 use mod_api::*;
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
+use std::time::Instant;
 
 const NET_LIGHTS: &str = "foundry_settlements:lights";
 const FIRE_KEEPALIVE_TICKS: i32 = 40;
+const QUEUE_CAP: usize = 512;
+
+/// Block-change notifications queued without locking `STATE`, drained on the overworld tick.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum LightNote {
+    Lamp { pos: Pos, color: LampColor, lit: bool },
+    Alarm { pos: Pos, lit: bool },
+    Removed(Pos),
+}
+
+static QUEUE: Mutex<Vec<LightNote>> = Mutex::new(Vec::new());
+static PENDING_ALARM_LIT: Mutex<Vec<(Pos, bool)>> = Mutex::new(Vec::new());
+static CLIENT_START: OnceLock<Instant> = OnceLock::new();
+
+fn push_note(note: LightNote) {
+    if let Ok(mut q) = QUEUE.lock() {
+        if q.len() < QUEUE_CAP {
+            q.push(note);
+        }
+    }
+}
+
+pub(crate) fn take_notes() -> Vec<LightNote> {
+    QUEUE.lock().map(|mut q| std::mem::take(&mut *q)).unwrap_or_default()
+}
 
 #[derive(Wire, Clone, Debug, PartialEq)]
 struct WireLight {
@@ -40,13 +68,14 @@ struct WireLight {
 #[derive(Wire, Clone, Debug, Default, PartialEq)]
 struct LightFrame {
     enabled: bool,
+    flicker: bool,
     sources: Vec<WireLight>,
 }
 
 static TOKEN: OnceLock<ToClient<LightFrame>> = OnceLock::new();
 static CLIENT_LIGHTS: Mutex<Option<LightFrame>> = Mutex::new(None);
 static LAST_OFFHAND: Mutex<Option<HashMap<u128, Option<&'static str>>>> = Mutex::new(None);
-static LAST_SENT: Mutex<Option<(bool, Vec<([i32; 3], u8, u8, u32)>, u64)>> = Mutex::new(None);
+static LAST_SENT: Mutex<Option<(bool, bool, Vec<([i32; 3], u8, u8, u32)>, u64)>> = Mutex::new(None);
 
 fn kind_to_u8(k: LightSourceKind) -> u8 {
     match k {
@@ -57,6 +86,12 @@ fn kind_to_u8(k: LightSourceKind) -> u8 {
         LightSourceKind::CarriedTorch => 4,
         LightSourceKind::CarriedSoul => 5,
         LightSourceKind::CarriedItem => 6,
+        LightSourceKind::RaidAlarm => 7,
+        LightSourceKind::ColoredLamp => 8,
+        LightSourceKind::MedicalBay => 9,
+        LightSourceKind::SoulFire => 10,
+        LightSourceKind::Campfire => 11,
+        LightSourceKind::Festival => 12,
     }
 }
 
@@ -68,6 +103,13 @@ fn kind_from_u8(v: u8) -> LightSourceKind {
         3 => LightSourceKind::CarriedLantern,
         4 => LightSourceKind::CarriedTorch,
         5 => LightSourceKind::CarriedSoul,
+        6 => LightSourceKind::CarriedItem,
+        7 => LightSourceKind::RaidAlarm,
+        8 => LightSourceKind::ColoredLamp,
+        9 => LightSourceKind::MedicalBay,
+        10 => LightSourceKind::SoulFire,
+        11 => LightSourceKind::Campfire,
+        12 => LightSourceKind::Festival,
         _ => LightSourceKind::CarriedItem,
     }
 }
@@ -116,9 +158,200 @@ pub fn register(r: &mut dyn Registrar) {
     let _ = TOKEN.set(token);
 }
 
+/// `Hooks::block_changed` (server): tracks placement/removal of coloured lamps and raid alarm lights.
+/// Never touches `STATE`.
+pub fn block_changed(level: &dyn LevelHost, event: &BlockChangedEvent) {
+    if event.dimension != LevelDimension::Overworld {
+        return;
+    }
+    let states = level.block_states();
+    let Some(meta) = states.metadata() else { return };
+    let (Ok(old), Ok(new)) = (meta.name(event.old.block()), meta.name(event.new.block())) else { return };
+    let old_ours = old == COLORED_LAMP_BLOCK || old == RAID_ALARM_BLOCK;
+    let new_ours = new == COLORED_LAMP_BLOCK || new == RAID_ALARM_BLOCK;
+    if !old_ours && !new_ours {
+        return;
+    }
+    let pos = [event.pos.x, event.pos.y, event.pos.z];
+    if new == COLORED_LAMP_BLOCK {
+        let color = event.new.property(&*meta, "color").ok().flatten().and_then(LampColor::from_str).unwrap_or_default();
+        let lit = event.new.property(&*meta, "lit").ok().flatten() != Some("false");
+        push_note(LightNote::Lamp { pos, color, lit });
+    } else if new == RAID_ALARM_BLOCK {
+        let lit = event.new.property(&*meta, "lit").ok().flatten() == Some("true");
+        push_note(LightNote::Alarm { pos, lit });
+    } else {
+        push_note(LightNote::Removed(pos));
+    }
+}
+
+/// Drains queued block notes and updates raid alarm states under `STATE`.
+pub fn level_tick(state: &mut State, time: u64) {
+    for note in take_notes() {
+        match note {
+            LightNote::Lamp { pos, color, lit } => {
+                if state.lights.lamp(pos) != Some(lights::LampEntry { color, lit }) {
+                    state.lights.set_lamp(pos, color, lit);
+                    state.dirty = true;
+                }
+            }
+            LightNote::Alarm { pos, lit } => {
+                if state.lights.alarm(pos).is_none() {
+                    state.lights.set_alarm(pos, lit);
+                    state.dirty = true;
+                }
+            }
+            LightNote::Removed(pos) => {
+                if state.lights.remove(pos) {
+                    state.dirty = true;
+                }
+            }
+        }
+    }
+    if time % 10 != 0 {
+        return;
+    }
+    let changes = lights::update_alarm_states(
+        &state.camps,
+        &state.power,
+        &mut state.lights,
+        state.rules.lights_alarm,
+        state.rules.power_enabled,
+    );
+    if !changes.is_empty() {
+        state.dirty = true;
+        if let Ok(mut pending) = PENDING_ALARM_LIT.lock() {
+            pending.extend(changes);
+        }
+    }
+}
+
+/// Result of a state-safe lamp/alarm right-click (callable from `reentry_tests`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum LampInteract {
+    ColorSet(LampColor),
+    Toggled(bool),
+    AlarmStatus(bool),
+}
+
+pub(crate) fn try_lamp_interact(
+    pos: Pos,
+    block_id: &str,
+    fallback_color: LampColor,
+    fallback_lit: bool,
+    dye: Option<LampColor>,
+    tool: bool,
+    crouching: bool,
+) -> Option<LampInteract> {
+    state::try_with_state(|state| match block_id {
+        COLORED_LAMP_BLOCK => {
+            if state.lights.lamp(pos).is_none() {
+                state.lights.set_lamp(pos, fallback_color, fallback_lit);
+                state.dirty = true;
+            }
+            if let Some(color) = dye {
+                state.lights.set_lamp_color(pos, color)?;
+                state.dirty = true;
+                Some(LampInteract::ColorSet(color))
+            } else if tool && crouching {
+                let entry = state.lights.toggle_lamp(pos)?;
+                state.dirty = true;
+                Some(LampInteract::Toggled(entry.lit))
+            } else if tool {
+                let entry = state.lights.cycle_lamp_color(pos)?;
+                state.dirty = true;
+                Some(LampInteract::ColorSet(entry.color))
+            } else {
+                None
+            }
+        }
+        RAID_ALARM_BLOCK if tool => {
+            if state.lights.alarm(pos).is_none() {
+                state.lights.set_alarm(pos, fallback_lit);
+                state.dirty = true;
+            }
+            let active = state.lights.alarm(pos).is_some_and(|a| a.active);
+            Some(LampInteract::AlarmStatus(active))
+        }
+        _ => None,
+    })
+    .flatten()
+}
+
+/// `Hooks::right_click_block` (server): dyes or lighting tool configure coloured lamps and inspect alarms.
+pub fn right_click_block(host: &mut dyn ServerHost, event: &mut RightClickBlockEvent<'_>) -> Flow {
+    if event.click.hand != Hand::Main {
+        return Flow::Continue;
+    }
+    let Some(stack) = event.click.stack else {
+        return Flow::Continue;
+    };
+    let Some(item_id) = stack.item().id(&*host).map(str::to_owned) else {
+        return Flow::Continue;
+    };
+    let tool = item_id == LIGHTING_TOOL_ITEM;
+    let dye = LampColor::from_dye_item(&item_id);
+    if !tool && dye.is_none() {
+        return Flow::Continue;
+    }
+    let Some(player) = host.player(event.click.player) else {
+        return Flow::Continue;
+    };
+    let Some(level) = player.level(&*host) else {
+        return Flow::Continue;
+    };
+    let pos = event.click.pos;
+    let Some(block_state) = level.block_state(&*host, pos) else {
+        return Flow::Continue;
+    };
+    let Some(block_id) = block_state.block().id(&*host).map(str::to_owned) else {
+        return Flow::Continue;
+    };
+    if block_id != COLORED_LAMP_BLOCK && block_id != RAID_ALARM_BLOCK {
+        return Flow::Continue;
+    }
+    let (fallback_color, fallback_lit) = host
+        .block_states()
+        .metadata()
+        .map(|m| {
+            let c = block_state.property(&*m, "color").ok().flatten().and_then(LampColor::from_str).unwrap_or_default();
+            let l = block_state.property(&*m, "lit").ok().flatten() != Some("false");
+            (c, l)
+        })
+        .unwrap_or((LampColor::White, true));
+    let crouching = player.entity().is_crouching(&*host).unwrap_or(false);
+    let Some(action) = try_lamp_interact(pos, &block_id, fallback_color, fallback_lit, dye, tool, crouching) else {
+        return Flow::Continue;
+    };
+    let msg = match action {
+        LampInteract::ColorSet(color) => {
+            let _ = level.set_block_property(host, pos, "color", color.as_str(), BlockUpdateFlags::CLIENTS);
+            tr!("message.foundry_settlements.lamp_color_set", "Lamp colour set to %s.", color.as_str())
+        }
+        LampInteract::Toggled(true) => {
+            let _ = level.set_block_property(host, pos, "lit", "true", BlockUpdateFlags::CLIENTS);
+            tr!("message.foundry_settlements.lamp_turned_on", "Coloured lamp turned on.")
+        }
+        LampInteract::Toggled(false) => {
+            let _ = level.set_block_property(host, pos, "lit", "false", BlockUpdateFlags::CLIENTS);
+            tr!("message.foundry_settlements.lamp_turned_off", "Coloured lamp turned off.")
+        }
+        LampInteract::AlarmStatus(true) => {
+            tr!("message.foundry_settlements.alarm_status_active", "Raid alarm light: ACTIVE (raid in progress).")
+        }
+        LampInteract::AlarmStatus(false) => {
+            tr!("message.foundry_settlements.alarm_status_standby", "Raid alarm light: Standby.")
+        }
+    };
+    let _ = player.tell(host, msg);
+    *event.cancellation_result = InteractionResult::Consume;
+    Flow::Cancel
+}
+
 /// Snapshot gathered under `with_state`, then applied to host/network after state is released.
 struct SyncSnapshot {
     enabled: bool,
+    flicker: bool,
     visuals: Vec<DynamicLight>,
     offhands: Vec<(u128, Option<&'static str>)>,
     burning: Vec<u128>,
@@ -126,16 +359,18 @@ struct SyncSnapshot {
 
 fn gather_snapshot(host: &dyn ServerHost, level: LevelRef) -> SyncSnapshot {
     with_state(|s| {
-        let enabled = s.rules.lights_dynamic;
-        let mut visuals = Vec::new();
+        let settings = Settings::of(&s.rules);
+        let enabled = settings.dynamic || settings.colored || settings.alarm;
+        let mut visuals = lights::store_visual_lights(&s.lights, settings);
         let mut offhands = Vec::new();
         let mut burning = Vec::new();
         for camp in &s.camps {
+            visuals.extend(lights::camp_colored_lights(camp, settings));
             for c in &camp.colonists {
                 let Some(e) = level.entity_by_uuid(host, EntityUuid(c.uuid)) else {
                     continue;
                 };
-                offhands.push((c.uuid, if enabled { c.carried_light_item } else { None }));
+                offhands.push((c.uuid, if settings.dynamic { c.carried_light_item } else { None }));
                 if c.burning.is_some() {
                     burning.push(c.uuid);
                 }
@@ -146,7 +381,7 @@ fn gather_snapshot(host: &dyn ServerHost, level: LevelRef) -> SyncSnapshot {
                     }
                 }
             }
-            if enabled {
+            if settings.dynamic {
                 for carrier in &camp.raid_ai.fire.torches {
                     if carrier.shown {
                         if let Some(e) = level.entity_by_uuid(host, EntityUuid(carrier.uuid)) {
@@ -188,6 +423,7 @@ fn gather_snapshot(host: &dyn ServerHost, level: LevelRef) -> SyncSnapshot {
         }
         SyncSnapshot {
             enabled,
+            flicker: settings.flicker,
             visuals,
             offhands,
             burning,
@@ -201,6 +437,23 @@ pub fn sync(host: &mut dyn ServerHost, level: LevelRef, time: u64) {
     if level != host.level(DIMENSION).unwrap_or(level) {
         return;
     }
+    // 0. Apply queued raid alarm block-state updates outside `with_state`.
+    let alarm_updates: Vec<(Pos, bool)> = PENDING_ALARM_LIT
+        .lock()
+        .map(|mut v| std::mem::take(&mut *v))
+        .unwrap_or_default();
+    for (pos, lit) in alarm_updates {
+        if level.block_state(&*host, pos).and_then(|s| s.block().id(&*host)) == Some(RAID_ALARM_BLOCK) {
+            let _ = level.set_block_property(
+                host,
+                pos,
+                "lit",
+                if lit { "true" } else { "false" },
+                BlockUpdateFlags::CLIENTS,
+            );
+        }
+    }
+
     if time % 5 != 0 {
         return;
     }
@@ -273,12 +526,13 @@ pub fn sync(host: &mut dyn ServerHost, level: LevelRef, time: u64) {
         .collect();
     sig.sort_unstable();
     let Ok(mut last) = LAST_SENT.lock() else { return };
-    let changed = last.as_ref().is_none_or(|(en, prev, at)| {
-        *en != snap.enabled || *prev != sig || time >= at + 100 || time < *at
+    let changed = last.as_ref().is_none_or(|(en, fl, prev, at)| {
+        *en != snap.enabled || *fl != snap.flicker || *prev != sig || time >= at + 100 || time < *at
     });
     if changed {
         let frame = LightFrame {
             enabled: snap.enabled,
+            flicker: snap.flicker,
             sources: if snap.enabled {
                 snap.visuals.iter().map(WireLight::from).collect()
             } else {
@@ -288,7 +542,7 @@ pub fn sync(host: &mut dyn ServerHost, level: LevelRef, time: u64) {
         if let Err(e) = token.send_to_all(host, &frame) {
             log::warn!("foundry: dynamic lights not sent: {e:?}");
         }
-        *last = Some((snap.enabled, sig, time));
+        *last = Some((snap.enabled, snap.flicker, sig, time));
     }
 }
 
@@ -304,9 +558,11 @@ pub fn visuals(host: &dyn ClientHost, event: &mut VisualsEvent<'_>) {
     let Some(viewer) = host.local_player().and_then(|p| p.entity().position(host)) else {
         return;
     };
+    let time_secs = CLIENT_START.get_or_init(Instant::now).elapsed().as_secs_f32();
     let decoded: Vec<DynamicLight> = frame.sources.iter().map(DynamicLight::from).collect();
     for l in lights::rank_visual_lights(&decoded, viewer, VISUAL_MAX_DIST, VISUAL_LIGHT_CAP) {
-        event.lights.push(ColoredLight::new(l.pos, l.rgb, l.radius, l.intensity));
+        let anim = lights::animate_visual_light(l, time_secs, frame.flicker);
+        event.lights.push(ColoredLight::new(anim.pos, anim.rgb, anim.radius, anim.intensity));
     }
 }
 
@@ -321,6 +577,10 @@ pub fn reset() {
     if let Ok(mut g) = LAST_SENT.lock() {
         *g = None;
     }
+    let _ = take_notes();
+    if let Ok(mut g) = PENDING_ALARM_LIT.lock() {
+        g.clear();
+    }
 }
 
 /// Test helper: populates client-local lights and exercises the ranking path without touching server `state`.
@@ -328,6 +588,7 @@ pub fn reset() {
 pub(crate) fn test_client_visuals_rank(sources: Vec<DynamicLight>, viewer: [f64; 3]) -> Vec<ColoredLight> {
     let frame = LightFrame {
         enabled: true,
+        flicker: true,
         sources: sources.iter().map(WireLight::from).collect(),
     };
     if let Ok(mut g) = CLIENT_LIGHTS.lock() {

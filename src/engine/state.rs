@@ -128,6 +128,8 @@ pub struct State {
     pub player_burns: std::collections::BTreeMap<u128, crate::core::burns::PlayerBurns>,
     /// PWR1: world-wide electricity grid, persisted in `world.json`.
     pub power: crate::core::power::PowerGrid,
+    /// LIGHT2: placed coloured lamps and raid alarm lights, persisted in `world.json`.
+    pub lights: crate::core::lights::LightStore,
     pub dirty: bool,
     pub last_save: u64,
 }

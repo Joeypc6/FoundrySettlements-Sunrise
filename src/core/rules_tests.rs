@@ -10,7 +10,7 @@ fn defaults_match_the_table() {
         (8, 4, 20, 3, 0)
     );
     assert_eq!((r.abandon_clear_officers, r.research_speed, r.debug_away_speed, r.op_bypass_level, r.creative_research_completion), (false, 100, 1, 2, false));
-    assert_eq!(r.list().len(), 194);
+    assert_eq!(r.list().len(), 200);
     assert!(!r.revival_serum_craftable);
     assert!(r.revival_side_effects);
     assert!(!r.raid_doctors_shelter);
@@ -45,8 +45,10 @@ fn defaults_match_the_table() {
     assert_eq!((r.power_enabled, r.power_overvolt_explodes, r.power_cable_loss, r.power_shock_damage, r.power_brownout), (true, true, true, true, true));
     // BAT1/BAT2
     assert_eq!((r.battery_self_discharge, r.battery_capacity_percent), (true, 100));
-    // LIGHT1
-    assert!(r.lights_dynamic);
+    // PWR4
+    assert_eq!((r.power_rf_converter, r.power_rf_efficiency_percent, r.power_rf_wear), (true, 75, true));
+    // LIGHT1 / LIGHT2
+    assert_eq!((r.lights_dynamic, r.lights_colored, r.lights_alarm, r.lights_flicker), (true, true, true, true));
     // TS4: held spoilage is on by default, the cap of placed parts is 256.
     assert_eq!((r.held_spoilage, r.max_placed_parts), (true, 256));
     assert!(r.list().iter().all(|(_, v, d)| v == d));

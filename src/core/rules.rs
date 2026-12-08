@@ -267,9 +267,19 @@ pub struct Rules {
     pub battery_self_discharge: bool,
     /// Scales battery EU capacities in percent (25..=300).
     pub battery_capacity_percent: i32,
-    // LIGHT1
+    // PWR4: lossy one-way RF -> LV converter.
+    pub power_rf_converter: bool,
+    pub power_rf_efficiency_percent: i32,
+    pub power_rf_wear: bool,
+    // LIGHT1 / LIGHT2
     /// Enables carried/dynamic lights for colonists, raider torch carriers, and burning entities.
     pub lights_dynamic: bool,
+    /// Enables coloured visual lights for lamps, medical bays, fires, and soul camps.
+    pub lights_colored: bool,
+    /// Enables raid alarm lights turning on during active raids.
+    pub lights_alarm: bool,
+    /// Enables warm flicker on fire/torch lights and pulsing on raid alarm lights.
+    pub lights_flicker: bool,
 }
 
 /// One switch per carryable kind; the pickup reads them at each click.
@@ -514,8 +524,15 @@ impl Default for Rules {
             // BAT1/BAT2
             battery_self_discharge: true,
             battery_capacity_percent: 100,
-            // LIGHT1
+            // PWR4
+            power_rf_converter: true,
+            power_rf_efficiency_percent: 75,
+            power_rf_wear: true,
+            // LIGHT1 / LIGHT2
             lights_dynamic: true,
+            lights_colored: true,
+            lights_alarm: true,
+            lights_flicker: true,
         }
     }
 }
@@ -526,7 +543,7 @@ enum Kind {
     Bool,
 }
 
-const KEYS: [(&str, Kind); 194] = [
+const KEYS: [(&str, Kind); 200] = [
     ("min_colony_distance", Kind::Int(1, 200)),
     ("initial_colony_size", Kind::Int(1, 15)),
     ("max_colony_size", Kind::Int(1, 250)),
@@ -738,8 +755,15 @@ const KEYS: [(&str, Kind); 194] = [
     // BAT1/BAT2
     ("battery_self_discharge", Kind::Bool),
     ("battery_capacity_percent", Kind::Int(25, 300)),
-    // LIGHT1
+    // PWR4
+    ("power_rf_converter", Kind::Bool),
+    ("power_rf_efficiency_percent", Kind::Int(10, 90)),
+    ("power_rf_wear", Kind::Bool),
+    // LIGHT1 / LIGHT2
     ("lights_dynamic", Kind::Bool),
+    ("lights_colored", Kind::Bool),
+    ("lights_alarm", Kind::Bool),
+    ("lights_flicker", Kind::Bool),
 ];
 
 impl Rules {
@@ -864,6 +888,8 @@ impl Rules {
             "crop_growth_percent" => &mut self.crop_growth_percent,
             // BAT1/BAT2
             "battery_capacity_percent" => &mut self.battery_capacity_percent,
+            // PWR4
+            "power_rf_efficiency_percent" => &mut self.power_rf_efficiency_percent,
             _ => return None,
         })
     }
@@ -962,8 +988,14 @@ impl Rules {
             "power_brownout" => &mut self.power_brownout,
             // BAT1/BAT2
             "battery_self_discharge" => &mut self.battery_self_discharge,
-            // LIGHT1
+            // PWR4
+            "power_rf_converter" => &mut self.power_rf_converter,
+            "power_rf_wear" => &mut self.power_rf_wear,
+            // LIGHT1 / LIGHT2
             "lights_dynamic" => &mut self.lights_dynamic,
+            "lights_colored" => &mut self.lights_colored,
+            "lights_alarm" => &mut self.lights_alarm,
+            "lights_flicker" => &mut self.lights_flicker,
             _ => return None,
         })
     }

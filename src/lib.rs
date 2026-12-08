@@ -503,10 +503,11 @@ impl Hooks for Mod {
     }
     // FACTIONS-EVO WS (end)
 
-    // REPAIR-RP2 & PWR1: every changed state (neither takes the state lock).
+    // REPAIR-RP2, PWR1 & LIGHT2: every changed state (none takes the state lock).
     fn block_changed(&self, level: &dyn LevelHost, event: &mut BlockChangedEvent) {
         engine::damage::block_changed(level, event);
         engine::power::block_changed(level, event);
+        engine::lights::block_changed(level, event);
     }
 
     // PWR1: chunk-aware power network recomputation (never touches state).
@@ -659,6 +660,11 @@ impl Hooks for Mod {
                     let meter = engine::power::right_click_block(host, event);
                     if !matches!(meter, Flow::Continue) {
                         return meter;
+                    }
+                    // LIGHT2: coloured lamp dyeing / lighting tool & raid alarm inspection.
+                    let lamp = engine::lights::right_click_block(host, event);
+                    if !matches!(lamp, Flow::Continue) {
+                        return lamp;
                     }
                     // BAT2: battery buffer insert/extract.
                     let bat = engine::battery::right_click_block(host, event);

@@ -69,7 +69,7 @@ pub fn foundry(path: &str) -> Option<Option<Material>> {
         p if p.starts_with("sculpture_") => NEVER,
         // A burnt hut block would delete the colony's building.
         p if p.starts_with("hut_") => NEVER,
-        "town_hall" | "fireplace" | "fabrication_bench" | "grave" | "named_grave" | "hoopstone_ring" | "blood" | "vomit" | "filth" | "sterile_tile" | "boss_remains" | "burnt_cable" => NEVER,
+        "town_hall" | "fireplace" | "fabrication_bench" | "grave" | "named_grave" | "hoopstone_ring" | "blood" | "vomit" | "filth" | "sterile_tile" | "boss_remains" | "burnt_cable" | "rf_converter" => NEVER,
         // PWR1: metal cables, wires and transformers are non-combustible.
         p if p.starts_with("tin_cable_")
             || p.starts_with("tin_wire_")
@@ -82,6 +82,8 @@ pub fn foundry(path: &str) -> Option<Option<Material>> {
         {
             NEVER
         }
+        // LIGHT2: metal/glass lamps and raid alarm lights do not burn.
+        "colored_lamp" | "raid_alarm_light" => NEVER,
         // FILTH-FL1: the world reads the filth block as `filth_<kind>`; only a fuel puddle burns.
         "filth_fuel" => m(2.0, 30.0),
         p if p.starts_with("filth_") => NEVER,
