@@ -2802,5 +2802,20 @@
   "ui.foundry_settlements.activity_town_hall": "Town Hall",
   "ui.foundry_settlements.activity_drafted": "Drafted",
   "ui.foundry_settlements.activity_fleeing": "Fleeing",
-  "config.foundry_settlements.zombie_infection": "Colonist zombie infection"
+  "config.foundry_settlements.zombie_infection": "Colonist zombie infection",
+  "block.foundry_settlements.compacted_plasteel": "Compacted Plasteel",
+  "block.foundry_settlements.deepslate_compacted_plasteel": "Deepslate Compacted Plasteel",
+  "block.foundry_settlements.silver_ore": "Silver Ore",
+  "block.foundry_settlements.deepslate_silver_ore": "Deepslate Silver Ore",
+  "block.foundry_settlements.compacted_steel": "Compacted Steel",
+  "block.foundry_settlements.deepslate_compacted_steel": "Deepslate Compacted Steel",
+  "block.foundry_settlements.uranium_ore": "Uranium Ore",
+  "block.foundry_settlements.deepslate_uranium_ore": "Deepslate Uranium Ore",
+  "block.foundry_settlements.jade_ore": "Jade Ore",
+  "block.foundry_settlements.deepslate_jade_ore": "Deepslate Jade Ore",
+  "item.foundry_settlements.plasteel": "Plasteel",
+  "item.foundry_settlements.silver": "Silver",
+  "item.foundry_settlements.steel": "Steel",
+  "item.foundry_settlements.uranium": "Uranium",
+  "item.foundry_settlements.jade": "Jade"
 }

@@ -633,7 +633,11 @@ impl Camp {
                 stages.push(Stage::timed(at, Action::UseOn { pos: at, item: sapling.clone() }, 4));
             }
             Detail::Dig { tool, ticks } => {
-                self.fetch_tool(i, w, *tool, cargo, stages, reserved)?;
+                if let Some(tier) = w.block(at).id().and_then(super::ores::min_tool_tier) {
+                    self.fetch_tool_tier(i, w, *tool, tier, cargo, stages, reserved)?;
+                } else {
+                    self.fetch_tool(i, w, *tool, cargo, stages, reserved)?;
+                }
                 let stand = self.stand_spot(w, at, [at[0] + 2, at[1] + 1, at[2]], i);
                 stages.push(Stage::timed(stand, Action::Break { pos: at, tool: Some(*tool) }, *ticks));
             }

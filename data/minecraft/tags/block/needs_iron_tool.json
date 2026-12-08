@@ -1,0 +1,9 @@
+{
+  "replace": false,
+  "values": [
+    "foundry_settlements:jade_ore",
+    "foundry_settlements:deepslate_jade_ore",
+    "foundry_settlements:uranium_ore",
+    "foundry_settlements:deepslate_uranium_ore"
+  ]
+}

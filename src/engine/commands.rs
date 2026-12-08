@@ -948,6 +948,10 @@ pub fn all() -> Vec<CommandRegistration> {
             });
             match answer {
                 Ok(l) => {
+                    if key == "ore_worldgen" && word(cmd, "value").is_some() {
+                        let enabled = with_state(|state| state.rules.ore_worldgen);
+                        super::ores::write_worldgen_config(host.config_dir(), enabled);
+                    }
                     say(host, text(&l));
                     Ok(1)
                 }

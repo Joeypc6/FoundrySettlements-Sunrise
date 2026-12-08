@@ -1,8 +1,8 @@
 //! Lint: every block json's `sounds` must be a real vanilla block id (a bad one, `minecraft:wood`, crashed the game
 //! at load and `sunrise-mod check` did not catch it).
 
-const VANILLA: [&str; 14] = [
-    "minecraft:oak_planks", "minecraft:stone", "minecraft:iron_block", "minecraft:white_wool", "minecraft:glass", "minecraft:dirt", "minecraft:gravel",
+const VANILLA: [&str; 15] = [
+    "minecraft:oak_planks", "minecraft:stone", "minecraft:deepslate", "minecraft:iron_block", "minecraft:white_wool", "minecraft:glass", "minecraft:dirt", "minecraft:gravel",
     "minecraft:sand", "minecraft:copper_block", "minecraft:gold_block", "minecraft:bricks", "minecraft:hay_block",
     "minecraft:slime_block", "minecraft:honey_block",
 ];

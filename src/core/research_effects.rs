@@ -105,7 +105,7 @@ pub fn drop_kind(block_id: &str) -> Option<DropKind> {
     ];
     if CROPS.contains(&block_id) {
         Some(DropKind::Crop)
-    } else if block_id.ends_with("_ore") || block_id == "minecraft:ancient_debris" {
+    } else if block_id.ends_with("_ore") || block_id == "minecraft:ancient_debris" || super::ores::is_ore_block(block_id) {
         Some(DropKind::Ore)
     } else {
         None

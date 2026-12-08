@@ -1,0 +1,7 @@
+{
+  "variants": {
+    "": {
+      "model": "foundry_settlements:block/jade_ore"
+    }
+  }
+}
