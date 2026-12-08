@@ -1,0 +1,7 @@
+{
+  "entity": "minecraft:piglin_brute",
+  "body": "foundry_settlements:humanoid",
+  "health_scale": 1.5,
+  "body_size": 1.2,
+  "corpse_hp": "auto"
+}

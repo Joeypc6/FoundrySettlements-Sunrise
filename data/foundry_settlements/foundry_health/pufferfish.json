@@ -1,0 +1,7 @@
+{
+  "entity": "minecraft:pufferfish",
+  "body": "foundry_settlements:fish",
+  "health_scale": 0.25,
+  "body_size": 0.2,
+  "corpse_hp": "auto"
+}
