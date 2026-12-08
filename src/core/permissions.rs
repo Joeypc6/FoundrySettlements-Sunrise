@@ -273,6 +273,23 @@ const OP_RANK: u32 = bit(Action::AccessHuts)
 /// The owner can never lose these (`upgradePermissions`, "Fix bad saved values").
 const OWNER_LOCKED: u32 = bit(Action::EditPermissions) | bit(Action::AccessHuts) | bit(Action::ManageHuts);
 
+/// W1-abandoned (`Permissions.fullyAbandonedPermissionsFlag`): every action except
+/// `EDIT_PERMISSIONS`, `MANAGE_HUTS`, `TELEPORT_TO_COLONY`, `EXPLODE`, `RALLY_GUARDS`.
+const FULLY_ABANDONED_DENIED: u32 = bit(Action::EditPermissions)
+    | bit(Action::ManageHuts)
+    | bit(Action::TeleportToColony)
+    | bit(Action::Explode)
+    | bit(Action::RallyGuards);
+
+pub const fn fully_abandoned_flag() -> u32 {
+    let all_mask = (1u32 << ACTION_COUNT) - 1;
+    all_mask & !FULLY_ABANDONED_DENIED
+}
+
+pub const fn fully_abandoned_allows(action: Action) -> bool {
+    fully_abandoned_flag() & bit(action) != 0
+}
+
 /// The current saved format.
 pub const VERSION: u8 = 1;
 

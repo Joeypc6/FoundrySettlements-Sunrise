@@ -77,6 +77,8 @@ pub struct State {
     pub hurts: Vec<(u32, i32, String, f32)>,
     /// Foundry screens players have open, by player UUID.
     pub screens: HashMap<u128, super::screens::Open>,
+    /// W1-abandoned: pending `/foundry abandon` confirmations (player UUID -> (camp key, tick)).
+    pub abandon_confirm: HashMap<u128, (super::screens::CampKey, u64)>,
     /// Screens to (re)draw on the next tick: opening a menu inside a click only stages it.
     pub redraw: Vec<(u128, super::screens::CampKey, crate::core::screens::Screen, u16)>,
     /// CFG-rules: the world's rules, saved with the camps.
@@ -197,6 +199,8 @@ pub enum Deferred {
     ScreenClosed { player: u128, window: Option<i32> },
     /// RAIDS: something a hook saw of a raider.
     Raid(crate::core::raids::Note),
+    /// KIDNAP K7a: something a hook saw of a prison outpost entity.
+    PrisonCamp(crate::core::prison_camp::Note),
     /// ANIMALS: something a hook saw of an animal.
     Animal(crate::core::animals::Note),
     Infest(crate::core::infest::Note),

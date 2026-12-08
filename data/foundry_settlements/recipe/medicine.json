@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    " H ",
+    "CG ",
+    " H "
+  ],
+  "key": {
+    "H": "foundry_settlements:herbal_medicine",
+    "C": "foundry_settlements:cloth_bolt",
+    "G": "minecraft:glowstone_dust"
+  },
+  "result": {
+    "id": "foundry_settlements:medicine",
+    "count": 2
+  }
+}

@@ -3536,6 +3536,7 @@ mod sculpture_tests;
 mod mind_tests;
 mod body_wiring_tests;
 mod medical_tests;
+mod medicine_policy_tests;
 mod cold_camp_tests;
 mod body_look_camp_tests;
 
@@ -3596,9 +3597,11 @@ mod raid_fire_units_tests;
 // VILLAGES-V2: filled by V5.
 mod infected_tests;
 // KIDNAP (begin)
-mod captivity_tests;
 mod captive_thoughts_tests;
+mod captivity_tests;
+mod kinship_tests;
 mod markers_tests;
+mod prison_camp_tests;
 mod ransom_tests;
 // KIDNAP (end)
 

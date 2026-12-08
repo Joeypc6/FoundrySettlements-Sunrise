@@ -11,7 +11,7 @@ use crate::core::sites::{self, REGION_BLOCKS, REGION_CHUNKS, RegionState, Site, 
 use crate::core::world_file;
 
 fn claim_at(center: [i32; 3], radius: i32) -> Claim {
-    Claim { owner: 1, perms: Permissions::default(), name: "Home".into(), hall: Some(center), center, radius, farming: 0, ores: 0 }
+    Claim { owner: 1, perms: Permissions::default(), name: "Home".into(), hall: Some(center), center, radius, farming: 0, ores: 0, fully_abandoned: false }
 }
 
 fn dist_sq(a: [i32; 2], b: [i32; 2]) -> i64 {

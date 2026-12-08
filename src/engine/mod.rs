@@ -39,6 +39,7 @@ pub mod mobs;
 pub mod carryon;
 // RAIDS: one engine file per slice.
 pub mod kidnap_world;
+pub mod prison_camp_world;
 pub mod raid_damage;
 // RAIDS-R4B
 pub mod raid_fire;
@@ -370,6 +371,20 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
         let mut raid_arrow_hits = raid_fire::take_hits(&camps).into_iter();
         let mut smoke = fire::smoke_budget();
         let mut days = Vec::new();
+        // W1-abandoned: online players in the overworld, for manager-in-range checks.
+        let online_managers: Vec<(u128, crate::core::Pos)> = host
+            .players()
+            .server_players()
+            .into_iter()
+            .filter_map(|p| {
+                if p.level(&*host) != Some(level) {
+                    return None;
+                }
+                let pos = p.entity().position(&*host)?;
+                Some((p.uuid(), [pos[0].floor() as i32, pos[1].floor() as i32, pos[2].floor() as i32]))
+            })
+            .collect();
+        let mut abandon_notices: Vec<crate::core::Line> = Vec::new();
         for mut camp in camps {
             camp.rt.sisters = exports.iter().filter(|(o, s)| *o == camp.owner && s.name != camp.name).map(|(_, s)| s.clone()).collect();
             let mut entities = HashMap::new();
@@ -436,7 +451,12 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
                 crate::core::raid_fire_units::on_arrow_hit(&mut camp, &mut w, hit);
             }
             camp.rt.blaze.allowance = camp.rt.blaze.spare;
+            // W1-abandoned
+            camp.rt.managers_in_range = Some(crate::core::abandon::manager_in_range(&camp, &online_managers));
             camp.tick(&mut w);
+            if let Some(note) = camp.rt.abandon_notice.take() {
+                abandon_notices.push(note);
+            }
             if day_ended {
                 days.push(crate::core::evolution::camp_day(&camp, &w));
             }
@@ -455,6 +475,16 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
             out.push(camp);
         }
         state.camps = out;
+        if !abandon_notices.is_empty() {
+            state.dirty = true;
+            townhall::refresh(&state.camps);
+            for note in abandon_notices {
+                let text = lang::text(&note);
+                for p in host.players().server_players() {
+                    let _ = p.tell(host, text.clone());
+                }
+            }
+        }
         if day_ended {
             end_day(host, state, &days);
         }
@@ -524,6 +554,7 @@ fn run_deferred(host: &mut dyn ServerHost) {
                 raid_world::apply(host, &note);
                 raid_damage::apply(host, note);
             }
+            Deferred::PrisonCamp(note) => prison_camp_world::apply(host, &note),
             Deferred::Animal(note) => animals::apply(host, &note),
             Deferred::Infest(note) => infest::apply(host, &note),
             Deferred::Mob(note) => mobs::apply(host, &note),

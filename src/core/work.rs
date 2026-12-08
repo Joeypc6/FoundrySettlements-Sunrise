@@ -2,9 +2,10 @@
 //! machine operators find to do, and the stages their jobs run as. (Builders, haulers, farmers and cooks
 //! are planned in `camp.rs`.)
 
-use super::body::{Body, Medicine};
+use super::body::{ADVANCED_MEDICINE, Body, HERBAL_MEDICINE, INDUSTRIAL_MEDICINE, Medicine};
 use super::camp::{Camp, TaskKind, ZoneKind, block_of};
 use super::jobs::{Action, Detail, Job, JobKey, Stage, dig_ticks, dig_tool};
+use super::medical_policy::MedicinePolicy;
 use super::{BlockView, COOKABLE, Counts, FUELS, Face, Pos, Reason, Slot, ToolKind, World, manhattan, short};
 
 /// Most open jobs of one kind per zone or station each planning pass (keeps the board small).
@@ -17,7 +18,11 @@ pub const INJURED: f32 = 0.7;
 pub const POSTS: u8 = 4;
 
 /// Medicines a doctor uses, and the health each restores.
-pub const MEDICINES: [(&str, f32); 4] = [
+/// Dedicated Foundry medicine items are listed first so stockpiles prefer them over vanilla fallbacks.
+pub const MEDICINES: [(&str, f32); 7] = [
+    (ADVANCED_MEDICINE, 12.0),
+    (INDUSTRIAL_MEDICINE, 8.0),
+    (HERBAL_MEDICINE, 4.0),
     ("minecraft:golden_apple", 10.0),
     ("minecraft:glistering_melon_slice", 6.0),
     ("minecraft:honey_bottle", 4.0),
@@ -76,22 +81,44 @@ pub fn bench_spot(w: &dyn World, bench: Pos, from: Pos, avoid: &dyn Fn(Pos) -> b
     })
 }
 
-/// Medicine policy "best that is not wasteful" (RC4). `None` when nothing needs tending.
-/// * life-threatening (consciousness under 0.5, blood under 0.4, an infection at half severity): the best there is, advanced medicine too;
-/// * bleeding or 5 or more untended wound hit points: medicine, else herbal;
-/// * minor: herbal if there is any, else bare hands.
+/// Medicine policy "best that is not wasteful" (RC4), using [`MedicinePolicy::Smart`].
+/// `None` when nothing needs tending.
 pub fn choose_medicine(body: &Body, stock: &dyn Fn(&str) -> u32) -> Option<Pick> {
+    choose_medicine_for(body, MedicinePolicy::Smart, stock)
+}
+
+/// Chooses the medicine for `body` under `policy` and `stock`.
+/// * [`MedicinePolicy::NoCare`]: `None` (doctor skips the patient).
+/// * [`MedicinePolicy::NoMedicine`]: bare hands (`Medicine::None`, no item fetched).
+/// * [`MedicinePolicy::Herbal`] / [`MedicinePolicy::Medicine`] / [`MedicinePolicy::Advanced`]:
+///   highest stocked tier at or below the cap, falling back down to bare hands.
+/// * [`MedicinePolicy::Smart`]: severity-based escalation ladder (RC4).
+pub fn choose_medicine_for(body: &Body, policy: MedicinePolicy, stock: &dyn Fn(&str) -> u32) -> Option<Pick> {
+    if policy == MedicinePolicy::NoCare {
+        return None;
+    }
     let wounds = body.needing_tend();
     if wounds.is_empty() {
         return None;
     }
+    if policy == MedicinePolicy::NoMedicine {
+        return Some(Pick { medicine: Medicine::None, item: None });
+    }
     let has = |grade: Medicine| MEDICINES.iter().map(|(m, _)| *m).find(|m| Medicine::of_item(m) == grade && stock(m) > 0);
-    let ladder: &[Medicine] = if body.capacities().consciousness < 0.5 || body.blood < 0.4 || body.infection_load() >= super::infection::LIFE_THREATENING {
-        &[Medicine::Advanced, Medicine::Medicine, Medicine::Herbal]
-    } else if wounds.iter().any(|w| w.bleeding > 0.0) || wounds.iter().map(|w| w.hp).sum::<f32>() >= 5.0 {
-        &[Medicine::Medicine, Medicine::Herbal]
-    } else {
-        &[Medicine::Herbal]
+    let ladder: &[Medicine] = match policy {
+        MedicinePolicy::Herbal => &[Medicine::Herbal],
+        MedicinePolicy::Medicine => &[Medicine::Medicine, Medicine::Herbal],
+        MedicinePolicy::Advanced => &[Medicine::Advanced, Medicine::Medicine, Medicine::Herbal],
+        MedicinePolicy::Smart => {
+            if body.capacities().consciousness < 0.5 || body.blood < 0.4 || body.infection_load() >= super::infection::LIFE_THREATENING {
+                &[Medicine::Advanced, Medicine::Medicine, Medicine::Herbal]
+            } else if wounds.iter().any(|w| w.bleeding > 0.0) || wounds.iter().map(|w| w.hp).sum::<f32>() >= 5.0 {
+                &[Medicine::Medicine, Medicine::Herbal]
+            } else {
+                &[Medicine::Herbal]
+            }
+        }
+        MedicinePolicy::NoCare | MedicinePolicy::NoMedicine => &[],
     };
     for grade in ladder {
         if let Some(item) = has(*grade) {
@@ -447,7 +474,7 @@ impl Camp {
             if hospital && !(c.sick && c.asleep) && !on_ground {
                 continue;
             }
-            let Some(pick) = choose_medicine(&c.body, &|m| self.stock(w, m)) else { continue };
+            let Some(pick) = choose_medicine_for(&c.body, c.medicine_policy, &|m| self.stock(w, m)) else { continue };
             let Some(pos) = w.colonist_pos(c.id) else { continue };
             if self.raids.active.is_some() && !super::defence::in_shelter(self, c, block_of(pos)) {
                 continue;

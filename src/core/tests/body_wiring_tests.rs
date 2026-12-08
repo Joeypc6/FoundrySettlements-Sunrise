@@ -221,7 +221,7 @@ fn healing_bed_tended40_23_2() {
 
 #[test]
 fn tend_quality_clamped_to_medicine_max() {
-    for (m, max) in [(Medicine::None, 0.7), (Medicine::Herbal, 0.7), (Medicine::Medicine, 1.0), (Medicine::Advanced, 1.3)] {
+    for (m, max) in [(Medicine::None, 0.7), (Medicine::Herbal, 1.0), (Medicine::Medicine, 1.3), (Medicine::Advanced, 1.5)] {
         assert!(near(m.max_q(), max));
         let mut rng = Rng::new(9);
         for _ in 0..50 {

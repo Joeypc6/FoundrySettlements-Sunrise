@@ -309,6 +309,7 @@ impl Camp {
             }
             if let Some(i) = self.index(id) {
                 self.colonists[i].prisoner = Some(cap.prisoner);
+                self.colonists[i].medicine_policy = self.default_prisoner_med;
                 self.colonists[i].status = line!("status.foundry_settlements.prisoner", "Prisoner");
             }
         }
@@ -321,6 +322,7 @@ impl Camp {
         let seed = uuid as u64 ^ (uuid >> 64) as u64;
         if let (Some(cap), Some(i)) = (prison::capture_of(seed, id.0 as u64, Kind::Innocent, None, true, false, Some(cot)), self.index(id)) {
             self.colonists[i].prisoner = Some(prison::Prisoner { factionless: true, ..cap.prisoner });
+            self.colonists[i].medicine_policy = self.default_prisoner_med;
             self.colonists[i].status = line!("status.foundry_settlements.prisoner", "Prisoner");
         }
         id
@@ -469,6 +471,10 @@ impl Camp {
                     self.rt.jail.events.push(JailEvent::Recruited { id, by: None });
                     if IMPRISONED_ON_RECRUIT {
                         self.thought_one(id, &WAS_IMPRISONED, now);
+                    }
+                    if !p.was_colonist {
+                        let seed = self.seed();
+                        super::kinship::on_join(self, id, seed);
                     }
                     w.undress(id);
                     self.rt.jail.notes.push(line!("message.foundry_settlements.prisoner_recruited", "%s stopped resisting and joined the camp.", name));
