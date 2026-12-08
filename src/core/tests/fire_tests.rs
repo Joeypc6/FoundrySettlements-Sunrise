@@ -832,3 +832,35 @@ fn a_fuel_puddle_burns_though_only_its_view_names_the_fuel_and_burns_away() {
     }
     assert_eq!(land.burnt, [AT]);
 }
+
+#[test]
+fn intentional_soul_fire_and_safe_heat_blocks_are_not_adopted() {
+    let (mut camp, mut land) = (camp(), Land::new());
+    land.set(AT, PLANKS);
+    for (fire_id, base_id) in [
+        ("minecraft:soul_fire", "minecraft:soul_sand"),
+        ("minecraft:soul_fire", "minecraft:soul_soil"),
+        (FIRE, "minecraft:netherrack"),
+        (FIRE, "minecraft:magma_block"),
+        (FIRE, "foundry_settlements:fireplace"),
+    ] {
+        land.set(BESIDE, fire_id);
+        land.set([1, 63, 0], base_id);
+        assert!(!camp.adopt_fire(&mut land, BESIDE, Cause::Adopted), "{fire_id} on {base_id}");
+    }
+    for safe_block in [
+        "minecraft:campfire",
+        "minecraft:soul_campfire",
+        "minecraft:furnace",
+        "minecraft:blast_furnace",
+        "foundry_settlements:fireplace",
+        "minecraft:candle",
+        "minecraft:torch",
+        "minecraft:lava",
+    ] {
+        land.set(BESIDE, safe_block);
+        land.set([1, 63, 0], STONE);
+        assert!(!camp.adopt_fire(&mut land, BESIDE, Cause::Adopted), "{safe_block}");
+    }
+    assert!(camp.fires.fires.is_empty() && camp.fires.incidents.is_empty());
+}

@@ -275,20 +275,33 @@ fn a_fire_is_shown_only_to_those_who_admit_the_claim_holding_it() {
 
 #[test]
 fn raids_come_before_fires_and_fires_go_nearest_first() {
-    let mut burning = colony(claim(OWNER, [0, 64, 0], 4));
-    burning.fires = (0..200).map(|i| [63 - i % 64, 64 + i / 64, 0]).collect();
+    let stride = map::FIRE_MERGE_RADIUS + 2;
+    let mut colonies: Vec<Colony> = (0..10)
+        .map(|k| {
+            let cx = k * 9 * 16;
+            let mut c = colony(claim(OWNER, [cx, 64, 0], 4));
+            for i in 0..20 {
+                let x = cx - 40 + (i % 5) * stride;
+                let z = -40 + (i / 5) * stride;
+                c.fires.push([x, 64, z]);
+            }
+            c
+        })
+        .collect();
     let mut raided = colony(claim(OWNER, [4000, 64, 0], 4));
     raided.raid = Some([4100, 64, 0]);
-    let v = view_of(&[burning, raided], OWNER);
+    colonies.push(raided);
+    let v = view_of(&colonies, OWNER);
     assert_eq!(v.marks.len(), map::MAX_MARKERS);
     assert!(v.marks.iter().any(|m| m.letter == map::RAID_LETTER));
-    // The fires kept are the nearest: every kept x is at most every dropped x.
-    let kept: Vec<i32> = v.marks.iter().filter(|m| m.letter == map::FIRE_LETTER).map(|m| m.pos[0]).collect();
+    // The fires kept are the nearest: every kept distance is at most every dropped distance.
+    let dist = |p: [i32; 3]| i64::from(p[0]).pow(2) + i64::from(p[2]).pow(2);
+    let kept: Vec<i64> = v.marks.iter().filter(|m| m.letter == map::FIRE_LETTER).map(|m| dist(m.pos)).collect();
     let worst = kept.iter().copied().max().unwrap();
-    let all: Vec<i32> = (0..200).map(|i| 63 - i % 64).collect();
+    let all: Vec<i64> = colonies.iter().flat_map(|c| c.fires.iter()).map(|&p| dist(p)).collect();
     let dropped = all.len() - kept.len();
-    assert_eq!(all.iter().filter(|&&x| x > worst).count() <= dropped, true, "{kept:?}");
-    assert!(kept.contains(&0));
+    assert!(all.iter().filter(|&&d| d > worst).count() <= dropped, "{kept:?}");
+    assert!(kept.contains(&all.iter().copied().min().unwrap()));
 }
 
 #[test]
@@ -437,4 +450,73 @@ fn a_colony_name_is_put_into_the_translated_template_once() {
 fn an_area_without_a_faction_field_still_parses() {
     let area: map::Area = serde_json::from_str(r#"{"id":"a","color":1,"label":"A","runs":[[0,0,0]]}"#).unwrap();
     assert_eq!(area.faction, None);
+}
+
+#[test]
+fn colony_of_excludes_safe_heat_blocks_and_extinguished_fires() {
+    use super::fire::{Cause, Fire, MIN_SIZE};
+    let mut camp = Camp::new(OWNER, "Haven", [0, 64, 0]);
+    let record = |at, block: &str, size, hp| Fire { at, block: block.into(), size, hp, flam: 1.0, cause: Cause::Adopted, next: 0, visual: None, incident: 1 };
+    camp.fires.fires = vec![
+        record([0, 64, 0], "minecraft:oak_planks", 0.5, 90.0),
+        record([20, 64, 0], "minecraft:campfire", 0.5, 90.0),
+        record([21, 64, 0], "minecraft:soul_campfire", 0.5, 90.0),
+        record([22, 64, 0], "minecraft:furnace", 0.5, 90.0),
+        record([23, 64, 0], "foundry_settlements:fireplace", 0.5, 90.0),
+        record([24, 64, 0], "minecraft:white_candle", 0.5, 90.0),
+        record([25, 64, 0], "minecraft:torch", 0.5, 90.0),
+        record([26, 64, 0], "minecraft:lava", 0.5, 90.0),
+        record([27, 64, 0], "minecraft:netherrack", 0.5, 90.0),
+        record([28, 64, 0], "minecraft:soul_sand", 0.5, 90.0),
+        record([29, 64, 0], "minecraft:soul_soil", 0.5, 90.0),
+        record([30, 64, 0], "minecraft:oak_planks", 0.5, 0.0),
+        record([31, 64, 0], "minecraft:oak_planks", MIN_SIZE - 0.01, 90.0),
+    ];
+    let c = Colony::of(&camp);
+    assert_eq!(c.fires, vec![[0, 64, 0]]);
+    let v = view_of(&[c], OWNER);
+    assert_eq!(v.marks.len(), 1);
+    assert_eq!(v.marks[0].pos, [0, 64, 0]);
+}
+
+#[test]
+fn fires_outside_colony_claim_produce_no_marker() {
+    let mut c = colony(claim(OWNER, [0, 64, 0], 4));
+    // Claim radius 4 around chunk (0,0) ends at x = 4*16 + 15 = 79; x = 80 is in the rim outside the claim.
+    c.fires = vec![[80, 64, 0], [-65, 64, 0], [0, 64, 80]];
+    assert!(view_of(&[c], OWNER).marks.is_empty());
+}
+
+#[test]
+fn dousing_a_fire_removes_its_marker() {
+    use super::fire::{Cause, Doused, Fire};
+    let mut camp = Camp::new(OWNER, "Haven", [0, 64, 0]);
+    camp.fires.fires.push(Fire { at: [4, 64, 4], block: "minecraft:oak_planks".into(), size: 0.6, hp: 90.0, flam: 1.0, cause: Cause::Spark, next: 0, visual: None, incident: 1 });
+    assert_eq!(view_of(&[Colony::of(&camp)], OWNER).marks.len(), 1);
+    assert!(camp.fires.douse([4, 64, 4], Doused::Beaten, &mut Vec::new()));
+    assert!(view_of(&[Colony::of(&camp)], OWNER).marks.is_empty());
+}
+
+#[test]
+fn nearby_fires_merge_into_one_marker_while_distant_fires_stay_separate() {
+    let mut c = colony(claim(OWNER, [0, 64, 0], 4));
+    // Cluster 1: connected chain within FIRE_MERGE_RADIUS around (4, 64, 0).
+    // Cluster 2: separate blaze far away at (40, 64, 40).
+    c.fires = vec![[0, 64, 0], [4, 64, 0], [8, 64, 0], [40, 64, 40], [42, 65, 42]];
+    let v = view_of(&[c], OWNER);
+    let mut positions: Vec<[i32; 3]> = v.marks.iter().filter(|m| m.letter == map::FIRE_LETTER).map(|m| m.pos).collect();
+    positions.sort();
+    assert_eq!(positions, vec![[4, 64, 0], [41, 64, 41]]);
+}
+
+#[test]
+fn stranger_fire_never_merges_with_or_shifts_member_marker() {
+    let mut first = colony(claim(OWNER, [0, 64, 0], 4));
+    first.fires = vec![[78, 64, 0]];
+    let mut second = colony(claim(STRANGER, [160, 64, 0], 4));
+    // Inside STRANGER's claim, 2 blocks from OWNER's fire.
+    second.fires = vec![[80, 64, 0]];
+    let v = view_of(&[first, second], OWNER);
+    assert_eq!(v.marks.len(), 1);
+    assert_eq!(v.marks[0].pos, [78, 64, 0]);
 }
