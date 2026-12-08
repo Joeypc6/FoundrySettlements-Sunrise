@@ -5,18 +5,24 @@
 //!
 //! Nothing here reads the colony state: the join hook fires inside spawns the level tick makes.
 
+use crate::core::raid_camp;
 use crate::core::raiders::{self, Hand, Loadout, Piece};
 use crate::core::raids::{self, Role, Spawn};
-use crate::core::{beauty, garments};
+use crate::core::{Pos, beauty, garments};
 use mod_api::*;
 use std::collections::BTreeSet;
 use std::sync::Mutex;
 
 /// Marks a raider the debug command spawned: its drops are the PC probe's.
 pub const PROBE_TAG: &str = "foundry_raid_probe";
+/// Marks a raider spawned by a world-gen camp spawner (RAIDS R9): base stats/gear, `CampWalkAI`, no raid ties.
+pub const CAMP_TAG: &str = "foundry_camp_raider";
 
 /// Raiders loaded now, by entity id (for the look sync).
 static LOADED: Mutex<BTreeSet<u32>> = Mutex::new(BTreeSet::new());
+/// Raiders just born from a world-gen spawner in `finalize_spawn`, waiting for `entity_join_level`.
+static SPAWNER_BORN: Mutex<Vec<(&'static str, [f64; 3])>> = Mutex::new(Vec::new());
+const SPAWNER_BORN_CAP: usize = 64;
 
 /// The raiders whose type file copies the skeleton; the rest copy the zombie.
 const SKELETONS: [&str; 7] = [
@@ -68,8 +74,12 @@ pub fn spawn(host: &mut dyn ServerHost, level: LevelRef, raider: &Spawn) -> Vec<
     spawned
 }
 
-/// Stats, gear, spawn protection and the chief's marker.
+/// Stats, gear, spawn protection and (for raid chiefs) the locator-bar marker.
 fn equip(host: &mut dyn ServerHost, entity: EntityRef, raider: &Spawn) {
+    equip_inner(host, entity, raider, true);
+}
+
+fn equip_inner(host: &mut dyn ServerHost, entity: EntityRef, raider: &Spawn, mark_chief: bool) {
     let Some(living) = host.living(entity) else { return };
     let Some(stats) = raiders::stats(raider.kind, raider.level, raider.diff_mod, raider.elite) else { return };
     for (attribute, value) in [
@@ -100,7 +110,7 @@ fn equip(host: &mut dyn ServerHost, entity: EntityRef, raider: &Spawn) {
     if let Some(key) = resistance {
         let _ = living.add_effect(host, &ActiveEffect::new(key, raiders::SPAWN_PROTECTION, 4, false, false, false));
     }
-    if raids::raider(raider.kind).is_some_and(|r| r.1 == Role::Chief) {
+    if mark_chief && raids::raider(raider.kind).is_some_and(|r| r.1 == Role::Chief) {
         if !living.set_attribute_base(host, "minecraft:waypoint_transmit_range", raiders::MARKER_RANGE) {
             log::warn!("foundry: {} has no minecraft:waypoint_transmit_range", raider.kind);
         }
@@ -168,15 +178,55 @@ fn behave(host: &mut dyn ServerHost, entity: EntityRef, kind: &str) {
     }
 }
 
+fn block_pos(at: [f64; 3]) -> Pos {
+    [at[0].floor() as i32, at[1].floor() as i32, at[2].floor() as i32]
+}
+
+fn note_spawner_born(kind: &'static str, pos: [f64; 3]) {
+    if let Ok(mut born) = SPAWNER_BORN.lock() {
+        if born.len() >= SPAWNER_BORN_CAP {
+            born.remove(0);
+        }
+        born.push((kind, pos));
+    }
+}
+
+fn take_spawner_born(kind: &'static str, pos: [f64; 3]) -> bool {
+    let Ok(mut born) = SPAWNER_BORN.lock() else { return false };
+    let found = born.iter().position(|(k, at)| {
+        *k == kind && at.iter().zip(pos).all(|(a, b)| (a - b).abs() < 0.05)
+    });
+    found.map(|i| born.remove(i)).is_some()
+}
+
+fn strip_vanilla_stroll(host: &mut dyn ServerHost, entity: EntityRef) {
+    if let Some(mob) = host.mob(entity) {
+        for goal in ["water_avoiding_random_stroll", "random_stroll"] {
+            let _ = mob.remove_goal(host, goal);
+        }
+    }
+}
+
 /// A raider came into a level (spawned or loaded).
 pub fn joined(host: &mut dyn ServerHost, entity: EntityRef, kind: &str) {
-    if raids::raider(kind).is_none() {
-        return;
-    }
+    let Some(static_kind) = raids::raider_id(kind) else { return };
     if let Ok(mut loaded) = LOADED.lock() {
         loaded.insert(entity.id());
     }
-    behave(host, entity, kind);
+    behave(host, entity, static_kind);
+    let Some(pos) = entity.position(&*host) else { return };
+    if take_spawner_born(static_kind, pos) {
+        let _ = entity.add_tag(host, CAMP_TAG);
+        if let Some(mob) = host.mob(entity) {
+            let _ = mob.set_persistence_required(host);
+        }
+        equip_inner(host, entity, &raid_camp::camp_spawn(static_kind, pos), false);
+        strip_vanilla_stroll(host, entity);
+        super::raider_goals::register_camp(entity.id(), block_pos(pos));
+    } else if entity.tags(&*host).is_some_and(|t| t.contains(CAMP_TAG)) {
+        strip_vanilla_stroll(host, entity);
+        super::raider_goals::register_camp(entity.id(), block_pos(pos));
+    }
 }
 
 /// The ids of the raiders that have joined since the server started.
@@ -197,6 +247,9 @@ pub fn reset() {
     if let Ok(mut loaded) = LOADED.lock() {
         loaded.clear();
     }
+    if let Ok(mut born) = SPAWNER_BORN.lock() {
+        born.clear();
+    }
 }
 
 /// `living_conversion_pre`: a raider never converts.
@@ -204,8 +257,14 @@ pub fn conversion(kind: &str) -> Flow {
     if raids::raider(kind).is_some() { Flow::Cancel } else { Flow::Continue }
 }
 
-/// `finalize_spawn`: no template roll (a baby, a jockey, random gear) reaches a raider.
-pub fn finalize(kind: &str) -> Flow {
+/// `finalize_spawn`: no template roll (a baby, a jockey, random gear) reaches a raider;
+/// spawner-born raiders are noted so `joined` equips them as world-gen camp raiders (RAIDS R9).
+pub fn finalize(kind: &str, reason: SpawnReason, pos: [f64; 3]) -> Flow {
+    if let Some(static_kind) = raids::raider_id(kind) {
+        if matches!(reason, SpawnReason::Spawner) {
+            note_spawner_born(static_kind, pos);
+        }
+    }
     conversion(kind)
 }
 
@@ -288,5 +347,16 @@ mod tests {
         assert!(!risen("minecraft:zombie_villager", SpawnReason::Conversion, [0.0, 64.0, 0.0]), "another zombie's kill");
         assert!(risen("minecraft:zombie_villager", SpawnReason::Conversion, at));
         assert!(!risen("minecraft:zombie_villager", SpawnReason::Conversion, at), "once");
+    }
+
+    #[test]
+    fn spawner_born_raider_is_noted_and_consumed_once() {
+        let pos = [42.5, 65.0, -18.5];
+        assert!(matches!(finalize("foundry_settlements:barbarian", SpawnReason::Event, pos), Flow::Cancel));
+        assert!(!take_spawner_born("foundry_settlements:barbarian", pos), "raid spawns are not camp raiders");
+        assert!(matches!(finalize("foundry_settlements:barbarian", SpawnReason::Spawner, pos), Flow::Cancel));
+        assert!(!take_spawner_born("foundry_settlements:pirate", pos), "different type");
+        assert!(take_spawner_born("foundry_settlements:barbarian", pos), "spawner raider matched");
+        assert!(!take_spawner_born("foundry_settlements:barbarian", pos), "consumed once");
     }
 }
