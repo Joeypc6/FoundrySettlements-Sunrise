@@ -5,8 +5,23 @@ use crate::core::mobs::{BOSS_REMAINS, GUANO, TAG_HOSTILE, TAG_NEUTRAL, WaterLife
 use std::collections::{BTreeMap, HashMap};
 
 #[derive(serde::Deserialize)]
+#[serde(untagged)]
+enum DataMapEntry<V> {
+    Conditional { value: V },
+    Direct(V),
+}
+
+impl<V> DataMapEntry<V> {
+    fn into_inner(self) -> V {
+        match self {
+            DataMapEntry::Conditional { value } | DataMapEntry::Direct(value) => value,
+        }
+    }
+}
+
+#[derive(serde::Deserialize)]
 struct DataMapFile<V> {
-    values: HashMap<String, V>,
+    values: HashMap<String, DataMapEntry<V>>,
 }
 
 const ANIMAL_JSON: &str = include_str!("../../../../data/foundry_settlements/data_maps/entity_type/animal.json");
@@ -65,28 +80,33 @@ fn new_fields_decode_and_merge() {
 
 #[test]
 fn shipped_data_maps_decode_and_obey_exclusions() {
-    let animals: DataMapFile<AnimalDef> = serde_json::from_str(ANIMAL_JSON).unwrap();
-    assert_eq!(animals.values["minecraft:horse"].pack_slots(), 4);
-    assert_eq!(animals.values["minecraft:donkey"].pack_slots(), 6);
-    assert_eq!(animals.values["minecraft:mule"].pack_slots(), 6);
-    assert_eq!(animals.values["minecraft:llama"].pack_slots(), 5);
-    assert_eq!(animals.values["minecraft:trader_llama"].pack_slots(), 5);
-    assert_eq!(animals.values["minecraft:camel"].pack_slots(), 7);
-    assert_eq!(animals.values["minecraft:strider"].pack_slots(), 5);
-    assert_eq!(animals.values["minecraft:wolf"].breeds().len(), 2);
-    assert_eq!(animals.values["minecraft:fox"].thief(), Some(ThiefKind::Food));
-    assert_eq!(animals.values["minecraft:cat"].ward(), Some(WardKind::Phantom));
-    assert_eq!(animals.values["minecraft:parrot"].ward(), Some(WardKind::Raid));
-    assert!(animals.values["minecraft:allay"].hauls());
-    assert!(!animals.values["minecraft:allay"].corpse());
-    assert!(!animals.values["minecraft:bee"].downable());
-    assert!(!animals.values["minecraft:zombie_villager"].tameable());
-    assert!(animals.values["minecraft:zombie_villager"].downable());
-    assert!(!animals.values["minecraft:zombie_villager"].corpse());
-    assert_eq!(animals.values["minecraft:spider"].pack_slots(), 2);
-    assert!((animals.values["minecraft:spider"].wildness() - 0.4).abs() < 1e-6);
-    assert!((animals.values["minecraft:cave_spider"].wildness() - 0.3).abs() < 1e-6);
-    assert!((animals.values["minecraft:silverfish"].wildness() - 0.2).abs() < 1e-6);
+    let animals: HashMap<String, AnimalDef> = serde_json::from_str::<DataMapFile<AnimalDef>>(ANIMAL_JSON)
+        .unwrap()
+        .values
+        .into_iter()
+        .map(|(k, v)| (k, v.into_inner()))
+        .collect();
+    assert_eq!(animals["minecraft:horse"].pack_slots(), 4);
+    assert_eq!(animals["minecraft:donkey"].pack_slots(), 6);
+    assert_eq!(animals["minecraft:mule"].pack_slots(), 6);
+    assert_eq!(animals["minecraft:llama"].pack_slots(), 5);
+    assert_eq!(animals["minecraft:trader_llama"].pack_slots(), 5);
+    assert_eq!(animals["minecraft:camel"].pack_slots(), 7);
+    assert_eq!(animals["minecraft:strider"].pack_slots(), 5);
+    assert_eq!(animals["minecraft:wolf"].breeds().len(), 2);
+    assert_eq!(animals["minecraft:fox"].thief(), Some(ThiefKind::Food));
+    assert_eq!(animals["minecraft:cat"].ward(), Some(WardKind::Phantom));
+    assert_eq!(animals["minecraft:parrot"].ward(), Some(WardKind::Raid));
+    assert!(animals["minecraft:allay"].hauls());
+    assert!(!animals["minecraft:allay"].corpse());
+    assert!(!animals["minecraft:bee"].downable());
+    assert!(!animals["minecraft:zombie_villager"].tameable());
+    assert!(animals["minecraft:zombie_villager"].downable());
+    assert!(!animals["minecraft:zombie_villager"].corpse());
+    assert_eq!(animals["minecraft:spider"].pack_slots(), 2);
+    assert!((animals["minecraft:spider"].wildness() - 0.4).abs() < 1e-6);
+    assert!((animals["minecraft:cave_spider"].wildness() - 0.3).abs() < 1e-6);
+    assert!((animals["minecraft:silverfish"].wildness() - 0.2).abs() < 1e-6);
 
     for excluded in [
         "minecraft:ender_dragon",
@@ -105,18 +125,28 @@ fn shipped_data_maps_decode_and_obey_exclusions() {
         "minecraft:iron_golem",
         "minecraft:snow_golem",
     ] {
-        assert!(!animals.values.contains_key(excluded), "{excluded} must have no animal row");
+        assert!(!animals.contains_key(excluded), "{excluded} must have no animal row");
     }
 
-    let water: DataMapFile<WaterLife> = serde_json::from_str(WATER_LIFE_JSON).unwrap();
-    assert_eq!(water.values.get("minecraft:cod"), Some(&WaterLife::School));
-    assert_eq!(water.values.get("minecraft:squid"), Some(&WaterLife::Ink));
-    assert_eq!(water.values.get("minecraft:dolphin"), Some(&WaterLife::Helper));
+    let water: HashMap<String, WaterLife> = serde_json::from_str::<DataMapFile<WaterLife>>(WATER_LIFE_JSON)
+        .unwrap()
+        .values
+        .into_iter()
+        .map(|(k, v)| (k, v.into_inner()))
+        .collect();
+    assert_eq!(water.get("minecraft:cod"), Some(&WaterLife::School));
+    assert_eq!(water.get("minecraft:squid"), Some(&WaterLife::Ink));
+    assert_eq!(water.get("minecraft:dolphin"), Some(&WaterLife::Helper));
 
-    let rules: DataMapFile<MobRule> = serde_json::from_str(MOB_RULES_JSON).unwrap();
-    assert_eq!(rules.values["minecraft:witch"].behaviour, Some(Behaviour::Neutral));
-    assert_eq!(rules.values["minecraft:enderman"].behaviour, Some(Behaviour::Neutral));
-    assert_eq!(rules.values["minecraft:creeper"].behaviour, Some(Behaviour::Neutral));
+    let rules: HashMap<String, MobRule> = serde_json::from_str::<DataMapFile<MobRule>>(MOB_RULES_JSON)
+        .unwrap()
+        .values
+        .into_iter()
+        .map(|(k, v)| (k, v.into_inner()))
+        .collect();
+    assert_eq!(rules["minecraft:witch"].behaviour, Some(Behaviour::Neutral));
+    assert_eq!(rules["minecraft:enderman"].behaviour, Some(Behaviour::Neutral));
+    assert_eq!(rules["minecraft:creeper"].behaviour, Some(Behaviour::Neutral));
 }
 
 #[test]

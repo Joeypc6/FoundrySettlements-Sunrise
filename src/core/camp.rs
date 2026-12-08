@@ -2305,7 +2305,8 @@ impl Camp {
                 tamed.push(c);
                 continue;
             }
-            if !c.hostile && super::chores::GAME.contains(&c.kind.as_str()) && !pastures.iter().any(|z| z.contains_point(c.pos)) {
+            let def = w.animal_def(&c.kind);
+            if !c.hostile && super::animals::data::is_huntable(&c.kind, def.as_ref()) && !pastures.iter().any(|z| z.contains_point(c.pos)) {
                 wild.push(c);
             }
         }

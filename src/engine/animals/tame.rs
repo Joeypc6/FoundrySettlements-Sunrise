@@ -815,6 +815,9 @@ pub(super) fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut
                 prune.push(id);
                 continue;
             }
+            if !crate::core::animals::trained::should_apply_order(data.order, super::trained::is_busy(id)) {
+                continue;
+            }
             match data.order {
                 Order::Follow => {
                     let target_pos = match data.master {
@@ -871,6 +874,15 @@ pub(super) fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut
             }
         }
     }
+}
+
+pub(super) fn tracked_ids() -> Vec<u32> {
+    TRACKED
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .map(|s| s.iter().copied().collect())
+        .unwrap_or_default()
 }
 
 pub(super) fn reset() {

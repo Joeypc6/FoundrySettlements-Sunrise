@@ -111,6 +111,7 @@ impl Hooks for Mod {
     /// `foundry_settlements:quality` on garment stacks (AP-quality-stack).
     fn component_types(&self, _cx: &RegistrationContext, event: &mut ComponentTypesEvent<'_>) {
         engine::stack_quality::component_types(event);
+        engine::battery::component_types(event);
         engine::part_item::component_types(event);
         engine::resync::component_types(event);
     }
@@ -523,6 +524,7 @@ impl Hooks for Mod {
             // REPAIR-RP2
             engine::damage::break_block(host, event);
             engine::infest::break_block(host, event);
+            engine::battery::break_block(host, event);
         }
         flow
     }
@@ -658,6 +660,11 @@ impl Hooks for Mod {
                     let lamp = engine::lights::right_click_block(host, event);
                     if !matches!(lamp, Flow::Continue) {
                         return lamp;
+                    }
+                    // BAT2: battery buffer insert/extract.
+                    let bat = engine::battery::right_click_block(host, event);
+                    if !matches!(bat, Flow::Continue) {
+                        return bat;
                     }
                     // FIRE-F2
                     engine::fire::right_click(host, event);

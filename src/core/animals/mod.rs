@@ -18,6 +18,7 @@ pub mod ranch;
 pub mod rescue;
 pub mod tame;
 pub mod train;
+pub mod trained;
 pub mod ui_animal;
 pub mod ui_tab;
 pub mod volatile_oil;

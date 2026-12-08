@@ -262,6 +262,11 @@ pub struct Rules {
     pub power_shock_damage: bool,
     /// On: demand exceeding supply triggers brownout throttling (PWR3).
     pub power_brownout: bool,
+    // BAT1/BAT2: batteries and battery buffers.
+    /// On: batteries stored outside a buffer slowly self-discharge over days.
+    pub battery_self_discharge: bool,
+    /// Scales battery EU capacities in percent (25..=300).
+    pub battery_capacity_percent: i32,
     // LIGHT1 / LIGHT2
     /// Enables carried/dynamic lights for colonists, raider torch carriers, and burning entities.
     pub lights_dynamic: bool,
@@ -512,6 +517,9 @@ impl Default for Rules {
             power_cable_loss: true,
             power_shock_damage: true,
             power_brownout: true,
+            // BAT1/BAT2
+            battery_self_discharge: true,
+            battery_capacity_percent: 100,
             // LIGHT1 / LIGHT2
             lights_dynamic: true,
             lights_colored: true,
@@ -527,7 +535,7 @@ enum Kind {
     Bool,
 }
 
-const KEYS: [(&str, Kind); 195] = [
+const KEYS: [(&str, Kind); 197] = [
     ("min_colony_distance", Kind::Int(1, 200)),
     ("initial_colony_size", Kind::Int(1, 15)),
     ("max_colony_size", Kind::Int(1, 250)),
@@ -736,6 +744,9 @@ const KEYS: [(&str, Kind); 195] = [
     ("power_cable_loss", Kind::Bool),
     ("power_shock_damage", Kind::Bool),
     ("power_brownout", Kind::Bool),
+    // BAT1/BAT2
+    ("battery_self_discharge", Kind::Bool),
+    ("battery_capacity_percent", Kind::Int(25, 300)),
     // LIGHT1 / LIGHT2
     ("lights_dynamic", Kind::Bool),
     ("lights_colored", Kind::Bool),
@@ -863,6 +874,8 @@ impl Rules {
             // FOOD1 / FOOD2
             "crop_yield_percent" => &mut self.crop_yield_percent,
             "crop_growth_percent" => &mut self.crop_growth_percent,
+            // BAT1/BAT2
+            "battery_capacity_percent" => &mut self.battery_capacity_percent,
             _ => return None,
         })
     }
@@ -959,6 +972,8 @@ impl Rules {
             "power_cable_loss" => &mut self.power_cable_loss,
             "power_shock_damage" => &mut self.power_shock_damage,
             "power_brownout" => &mut self.power_brownout,
+            // BAT1/BAT2
+            "battery_self_discharge" => &mut self.battery_self_discharge,
             // LIGHT1 / LIGHT2
             "lights_dynamic" => &mut self.lights_dynamic,
             "lights_colored" => &mut self.lights_colored,
