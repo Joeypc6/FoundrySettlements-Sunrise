@@ -292,3 +292,29 @@ fn the_clean_block_textures_have_no_red_dominant_pixel() {
         Err(e) => eprintln!("python3 not available ({e}); palette check skipped"),
     }
 }
+
+/// NEW-BLOOD2: every quad in every `filth_blood_*` model shares `filth_blood_1`, carries `tintindex: 0`,
+/// and uses strictly distinct micro-Y offsets to prevent Z-fighting.
+#[test]
+fn stacked_blood_pool_models_use_single_texture_tintindex_and_distinct_micro_y() {
+    let expected_layers = [(1, 1usize), (2, 2), (3, 4), (4, 6), (5, 8)];
+    for (level, layers) in expected_layers {
+        for suffix in ["", "_v1", "_v2"] {
+            let name = format!("filth_blood_{level}{suffix}");
+            let model = json(&format!("models/block/{name}.json"));
+            assert_eq!(model["textures"]["decal"], "foundry_settlements:block/filth_blood_1", "{name}");
+            let elems = model["elements"].as_array().expect("elements");
+            assert_eq!(elems.len(), layers, "{name} layer count");
+            let mut ys = std::collections::BTreeSet::new();
+            for (idx, elem) in elems.iter().enumerate() {
+                let y_top = elem["to"][1].as_f64().expect("y_top");
+                assert!(y_top > 0.0 && y_top < 1.0, "{name} elem {idx} y_top {y_top} out of range");
+                let key = (y_top * 1000.0).round() as i64;
+                assert!(ys.insert(key), "{name} elem {idx} duplicate micro-Y {y_top}");
+                for (fname, face) in elem["faces"].as_object().expect("faces") {
+                    assert_eq!(face["tintindex"], 0, "{name} elem {idx} face {fname} missing tintindex 0");
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,139 @@
+{
+  "render_type": "minecraft:cutout",
+  "textures": {
+    "decal": "foundry_settlements:block/filth_blood_1",
+    "particle": "foundry_settlements:block/filth_blood_1"
+  },
+  "elements": [
+    {
+      "from": [
+        0.28,
+        0,
+        0.28
+      ],
+      "to": [
+        15.72,
+        0.14,
+        15.72
+      ],
+      "faces": {
+        "up": {
+          "texture": "#decal",
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "tintindex": 0,
+          "rotation": 90
+        },
+        "down": {
+          "texture": "#decal",
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "cullface": "down",
+          "tintindex": 0,
+          "rotation": 90
+        }
+      }
+    },
+    {
+      "from": [
+        2.61,
+        0.225,
+        1.56
+      ],
+      "to": [
+        16.0,
+        0.245,
+        14.95
+      ],
+      "faces": {
+        "up": {
+          "texture": "#decal",
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "tintindex": 0,
+          "rotation": 270
+        }
+      }
+    },
+    {
+      "from": [
+        1.14,
+        0.33,
+        0.0
+      ],
+      "to": [
+        14.61,
+        0.35,
+        13.47
+      ],
+      "faces": {
+        "up": {
+          "texture": "#decal",
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "tintindex": 0,
+          "rotation": 270
+        }
+      },
+      "rotation": {
+        "origin": [
+          7.88,
+          0.35,
+          6.74
+        ],
+        "axis": "y",
+        "angle": 22.5
+      }
+    },
+    {
+      "from": [
+        1.8,
+        0.435,
+        3.39
+      ],
+      "to": [
+        14.41,
+        0.455,
+        16.0
+      ],
+      "faces": {
+        "up": {
+          "texture": "#decal",
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "tintindex": 0,
+          "rotation": 90
+        }
+      },
+      "rotation": {
+        "origin": [
+          8.11,
+          0.455,
+          9.7
+        ],
+        "axis": "y",
+        "angle": 45.0
+      }
+    }
+  ]
+}

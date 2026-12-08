@@ -2373,5 +2373,6 @@
   "message.foundry_settlements.burn_self_tended": "Tended your burns (quality %s%%).",
   "message.foundry_settlements.burn_cooled": "The water cools your fresh burns.",
   "message.foundry_settlements.burn_infected": "One of your burns has become infected!",
-  "message.foundry_settlements.burn_infection_cured": "Your burn infection has cleared."
+  "message.foundry_settlements.burn_infection_cured": "Your burn infection has cleared.",
+  "filth.foundry_settlements.blood_pool": "Blood pool"
 }
