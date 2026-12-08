@@ -1,0 +1,302 @@
+[
+  {
+    "id": "foundry_settlements:compacted_plasteel",
+    "deepslate_id": "foundry_settlements:deepslate_compacted_plasteel",
+    "drop_item": "foundry_settlements:plasteel",
+    "hit_points": 8000,
+    "yield": 40,
+    "min_tool_tier": "diamond",
+    "explosion_resistance": 9.0,
+    "trade_value": 27,
+    "trader_pool": {
+      "kind": "exotic",
+      "lot": 10
+    },
+    "worldgen": {
+      "feature": "foundry_settlements:ore_compacted_plasteel",
+      "vein_size": 4,
+      "veins_per_chunk": 1,
+      "min_y": -64,
+      "max_y": 0,
+      "distribution": "uniform"
+    },
+    "texture": {
+      "pattern": "plates",
+      "item_shape": "bar_diag",
+      "palette": [
+        [
+          52,
+          76,
+          88
+        ],
+        [
+          118,
+          166,
+          184
+        ],
+        [
+          176,
+          224,
+          236
+        ],
+        [
+          228,
+          250,
+          255
+        ]
+      ]
+    },
+    "lang": {
+      "en_us": {
+        "block": "Compacted Plasteel",
+        "deepslate": "Deepslate Compacted Plasteel",
+        "item": "Plasteel"
+      },
+      "de_de": {
+        "block": "Verdichteter Plaststahl",
+        "deepslate": "Tiefenschiefer-Verdichteter Plaststahl",
+        "item": "Plaststahl"
+      }
+    }
+  },
+  {
+    "id": "foundry_settlements:compacted_steel",
+    "deepslate_id": "foundry_settlements:deepslate_compacted_steel",
+    "drop_item": "foundry_settlements:steel",
+    "hit_points": 1500,
+    "yield": 40,
+    "min_tool_tier": "stone",
+    "explosion_resistance": 3.0,
+    "trade_value": 6,
+    "trader_pool": {
+      "kind": "bulk",
+      "lot": 20
+    },
+    "worldgen": {
+      "feature": "foundry_settlements:ore_compacted_steel",
+      "vein_size": 12,
+      "veins_per_chunk": 10,
+      "min_y": -32,
+      "max_y": 96,
+      "distribution": "trapezoid"
+    },
+    "texture": {
+      "pattern": "seams",
+      "item_shape": "plate",
+      "palette": [
+        [
+          56,
+          60,
+          68
+        ],
+        [
+          104,
+          112,
+          122
+        ],
+        [
+          148,
+          158,
+          168
+        ],
+        [
+          192,
+          200,
+          208
+        ]
+      ]
+    },
+    "lang": {
+      "en_us": {
+        "block": "Compacted Steel",
+        "deepslate": "Deepslate Compacted Steel",
+        "item": "Steel"
+      },
+      "de_de": {
+        "block": "Verdichteter Stahl",
+        "deepslate": "Tiefenschiefer-Verdichteter Stahl",
+        "item": "Stahl"
+      }
+    }
+  },
+  {
+    "id": "foundry_settlements:jade_ore",
+    "deepslate_id": "foundry_settlements:deepslate_jade_ore",
+    "drop_item": "foundry_settlements:jade",
+    "hit_points": 1500,
+    "yield": 40,
+    "min_tool_tier": "iron",
+    "explosion_resistance": 3.0,
+    "trade_value": 15,
+    "trader_pool": {
+      "kind": "exotic",
+      "lot": 12
+    },
+    "worldgen": {
+      "feature": "foundry_settlements:ore_jade",
+      "vein_size": 6,
+      "veins_per_chunk": 4,
+      "min_y": -48,
+      "max_y": 32,
+      "distribution": "trapezoid"
+    },
+    "texture": {
+      "pattern": "gems",
+      "item_shape": "gem",
+      "palette": [
+        [
+          22,
+          68,
+          48
+        ],
+        [
+          46,
+          144,
+          96
+        ],
+        [
+          94,
+          206,
+          144
+        ],
+        [
+          174,
+          244,
+          198
+        ]
+      ]
+    },
+    "lang": {
+      "en_us": {
+        "block": "Jade Ore",
+        "deepslate": "Deepslate Jade Ore",
+        "item": "Jade"
+      },
+      "de_de": {
+        "block": "Jadeerz",
+        "deepslate": "Tiefenschiefer-Jadeerz",
+        "item": "Jadestein"
+      }
+    }
+  },
+  {
+    "id": "foundry_settlements:silver_ore",
+    "deepslate_id": "foundry_settlements:deepslate_silver_ore",
+    "drop_item": "foundry_settlements:silver",
+    "hit_points": 1500,
+    "yield": 40,
+    "min_tool_tier": "stone",
+    "explosion_resistance": 3.0,
+    "trade_value": 3,
+    "trader_pool": {
+      "kind": "bulk",
+      "lot": 20
+    },
+    "worldgen": {
+      "feature": "foundry_settlements:ore_silver",
+      "vein_size": 9,
+      "veins_per_chunk": 7,
+      "min_y": -48,
+      "max_y": 48,
+      "distribution": "trapezoid"
+    },
+    "texture": {
+      "pattern": "nuggets",
+      "item_shape": "coins",
+      "palette": [
+        [
+          96,
+          104,
+          114
+        ],
+        [
+          168,
+          178,
+          190
+        ],
+        [
+          218,
+          226,
+          236
+        ],
+        [
+          246,
+          250,
+          255
+        ]
+      ]
+    },
+    "lang": {
+      "en_us": {
+        "block": "Silver Ore",
+        "deepslate": "Deepslate Silver Ore",
+        "item": "Silver"
+      },
+      "de_de": {
+        "block": "Silbererz",
+        "deepslate": "Tiefenschiefer-Silbererz",
+        "item": "Silber"
+      }
+    }
+  },
+  {
+    "id": "foundry_settlements:uranium_ore",
+    "deepslate_id": "foundry_settlements:deepslate_uranium_ore",
+    "drop_item": "foundry_settlements:uranium",
+    "hit_points": 4000,
+    "yield": 40,
+    "min_tool_tier": "iron",
+    "explosion_resistance": 6.0,
+    "trade_value": 18,
+    "trader_pool": {
+      "kind": "exotic",
+      "lot": 10
+    },
+    "worldgen": {
+      "feature": "foundry_settlements:ore_uranium",
+      "vein_size": 5,
+      "veins_per_chunk": 2,
+      "min_y": -64,
+      "max_y": 16,
+      "distribution": "uniform"
+    },
+    "texture": {
+      "pattern": "crystals",
+      "item_shape": "core",
+      "palette": [
+        [
+          34,
+          46,
+          30
+        ],
+        [
+          88,
+          152,
+          46
+        ],
+        [
+          148,
+          224,
+          62
+        ],
+        [
+          212,
+          252,
+          118
+        ]
+      ]
+    },
+    "lang": {
+      "en_us": {
+        "block": "Uranium Ore",
+        "deepslate": "Deepslate Uranium Ore",
+        "item": "Uranium"
+      },
+      "de_de": {
+        "block": "Uranerz",
+        "deepslate": "Tiefenschiefer-Uranerz",
+        "item": "Uran"
+      }
+    }
+  }
+]

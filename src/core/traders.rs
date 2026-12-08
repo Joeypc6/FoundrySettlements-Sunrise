@@ -199,7 +199,7 @@ pub fn value(item: &str) -> Option<u32> {
         i if RELIC_PARTS.contains(&i) => RELIC_VALUE,
         // Revival serum: ~140 emeralds to buy (1000 x 1.4 / 10), rarer and pricier than relic parts.
         i if i == super::revival::SERUM_ITEM => REVIVAL_SERUM_VALUE,
-        _ => return None,
+        _ => return super::ores::trade_value(item),
     })
 }
 
@@ -879,7 +879,8 @@ impl Camp {
 
 /// A caravan's goods: five to eight different items of its pool, one to three lots of each.
 pub fn make_offers(kind: Kind, r: u64) -> Vec<Offer> {
-    let pool = kind.pool();
+    let mut pool: Vec<(String, u32)> = kind.pool().iter().map(|(i, l)| ((*i).to_owned(), *l)).collect();
+    pool.extend(super::ores::trader_pool(kind.key()));
     let total = (5 + (r % 4) as usize).min(pool.len());
     let from_pool = if kind == Kind::Exotic { total.saturating_sub(2) } else { total };
     let mut picked: Vec<usize> = Vec::new();
@@ -895,7 +896,7 @@ pub fn make_offers(kind: Kind, r: u64) -> Vec<Offer> {
     let mut offers: Vec<Offer> = picked
         .into_iter()
         .enumerate()
-        .map(|(j, i)| Offer { item: pool[i].0.to_owned(), lot: pool[i].1, left: 1 + (roll(r ^ (j as u64 + 99)) % 3) as u32 })
+        .map(|(j, i)| Offer { item: pool[i].0.clone(), lot: pool[i].1, left: 1 + (roll(r ^ (j as u64 + 99)) % 3) as u32 })
         .collect();
     if kind == Kind::Exotic {
         offers.push(Offer { item: GLOBE_PATTERN.to_owned(), lot: 1, left: 1 });
