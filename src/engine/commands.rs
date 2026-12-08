@@ -2624,6 +2624,20 @@ pub fn all() -> Vec<CommandRegistration> {
             with_state(|state| state.dirty = true);
             answer
         }),
+        Command::op("foundry kin <a:word> <b:word> <tie:word>", 2).executes(|host, source, cmd| {
+            let a = word(cmd, "a").unwrap_or_default().to_owned();
+            let b = word(cmd, "b").unwrap_or_default().to_owned();
+            let tie = word(cmd, "tie").unwrap_or_default().to_owned();
+            let answer = with_camp(host, source, |host, camp| match crate::core::kinship::set_tie_by_name(camp, &a, &b, &tie) {
+                Ok(line) => {
+                    say(host, text(&line));
+                    Ok(1)
+                }
+                Err(line) => fail(text(&line)),
+            });
+            with_state(|state| state.dirty = true);
+            answer
+        }),
         // KIDNAP (end)
     ]
 }
