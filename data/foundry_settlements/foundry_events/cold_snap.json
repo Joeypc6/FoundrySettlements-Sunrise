@@ -1,0 +1,19 @@
+{
+  "category": "weather",
+  "weight": 0.9,
+  "cooldown_days": 14,
+  "min_colonists": 2,
+  "dimensions": ["minecraft:overworld"],
+  "duration": { "ticks": [36000, 84000] },
+  "letter": {
+    "key": "message.foundry_settlements.event_cold_snap",
+    "fallback": "A bitter cold snap has settled over the colony (-20 C).",
+    "kind": "bad"
+  },
+  "effects": [
+    {
+      "type": "temperature_offset",
+      "delta_c": -20.0
+    }
+  ]
+}

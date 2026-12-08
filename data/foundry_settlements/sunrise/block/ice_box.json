@@ -3,6 +3,19 @@
   "properties": {
     "hardness": 2.0,
     "explosion_resistance": 2.0,
-    "sounds": "minecraft:oak_planks"
+    "sounds": "minecraft:oak_planks",
+    "occludes": false
+  },
+  "shapes": {
+    "default": [
+      [
+        0.03125,
+        0.0,
+        0.03125,
+        0.96875,
+        1.0,
+        0.96875
+      ]
+    ]
   }
 }

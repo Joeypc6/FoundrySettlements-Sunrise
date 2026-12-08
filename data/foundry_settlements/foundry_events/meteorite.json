@@ -1,0 +1,42 @@
+{
+  "category": "good",
+  "weight": 0.5,
+  "cooldown_days": 360,
+  "dimensions": ["minecraft:overworld"],
+  "letter": {
+    "key": "message.foundry_settlements.event_meteorite",
+    "fallback": "A meteorite struck near the colony, leaving a crater of mixed ore!",
+    "kind": "good"
+  },
+  "effects": [
+    {
+      "type": "spawn_items",
+      "item": "minecraft:raw_iron",
+      "count": [10, 18],
+      "crates": true,
+      "at": "edge"
+    },
+    {
+      "type": "spawn_items",
+      "item": "minecraft:raw_copper",
+      "count": [8, 16],
+      "crates": true,
+      "at": "edge"
+    },
+    {
+      "type": "spawn_items",
+      "item": "minecraft:raw_gold",
+      "count": [3, 6],
+      "crates": true,
+      "at": "edge"
+    },
+    {
+      "type": "marker",
+      "label_key": "marker.foundry_settlements.meteorite",
+      "label_fallback": "Meteorite",
+      "colour": 15105570,
+      "duration_hours": 24,
+      "at": "edge"
+    }
+  ]
+}

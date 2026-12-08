@@ -1,0 +1,19 @@
+{
+  "category": "threat_small",
+  "weight": 0.7,
+  "cooldown_days": 30,
+  "min_colonists": 2,
+  "dimensions": ["minecraft:overworld"],
+  "letter": {
+    "key": "message.foundry_settlements.event_crop_blight",
+    "fallback": "Crop blight has struck a planted field! Clear infected plants before it spreads.",
+    "kind": "bad"
+  },
+  "effects": [
+    {
+      "type": "crop_effect",
+      "action": "blight",
+      "radius": 3
+    }
+  ]
+}

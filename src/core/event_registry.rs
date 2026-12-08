@@ -6,18 +6,36 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fmt;
 
-pub const SHIPPED_EVENTS: [(&str, &str); 4] = [
+pub const SHIPPED_EVENTS: [(&str, &str); 19] = [
     ("foundry_settlements:wanderer", include_str!("../../data/foundry_settlements/foundry_events/wanderer.json")),
     ("foundry_settlements:refugee", include_str!("../../data/foundry_settlements/foundry_events/refugee.json")),
     ("foundry_settlements:crash", include_str!("../../data/foundry_settlements/foundry_events/crash.json")),
     ("foundry_settlements:visitor", include_str!("../../data/foundry_settlements/foundry_events/visitor.json")),
+    ("foundry_settlements:night_lights", include_str!("../../data/foundry_settlements/foundry_events/night_lights.json")),
+    ("foundry_settlements:colony_feast", include_str!("../../data/foundry_settlements/foundry_events/colony_feast.json")),
+    ("foundry_settlements:animals_join", include_str!("../../data/foundry_settlements/foundry_events/animals_join.json")),
+    ("foundry_settlements:animal_self_tame", include_str!("../../data/foundry_settlements/foundry_events/animal_self_tame.json")),
+    ("foundry_settlements:supply_crates", include_str!("../../data/foundry_settlements/foundry_events/supply_crates.json")),
+    ("foundry_settlements:meteorite", include_str!("../../data/foundry_settlements/foundry_events/meteorite.json")),
+    ("foundry_settlements:masterwork", include_str!("../../data/foundry_settlements/foundry_events/masterwork.json")),
+    ("foundry_settlements:heat_wave", include_str!("../../data/foundry_settlements/foundry_events/heat_wave.json")),
+    ("foundry_settlements:cold_snap", include_str!("../../data/foundry_settlements/foundry_events/cold_snap.json")),
+    ("foundry_settlements:eclipse", include_str!("../../data/foundry_settlements/foundry_events/eclipse.json")),
+    ("foundry_settlements:power_storm", include_str!("../../data/foundry_settlements/foundry_events/power_storm.json")),
+    ("foundry_settlements:short_circuit", include_str!("../../data/foundry_settlements/foundry_events/short_circuit.json")),
+    ("foundry_settlements:mad_animal", include_str!("../../data/foundry_settlements/foundry_events/mad_animal.json")),
+    ("foundry_settlements:crop_blight", include_str!("../../data/foundry_settlements/foundry_events/crop_blight.json")),
+    ("foundry_settlements:social_letter", include_str!("../../data/foundry_settlements/foundry_events/social_letter.json")),
 ];
 
-pub const KNOWN_EFFECT_TYPES: [&str; 7] = [
+pub const KNOWN_EFFECT_TYPES: [&str; 10] = [
     "mood",
     "spawn_mobs",
     "spawn_items",
     "temperature_offset",
+    "light_offset",
+    "power_effect",
+    "crop_effect",
     "faction_goodwill",
     "marker",
     "guest",
@@ -265,6 +283,19 @@ impl GuestEventKind {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PowerAction {
+    Outage,
+    ShortCircuit,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CropAction {
+    Blight,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum EffectStep {
@@ -304,6 +335,23 @@ pub enum EffectStep {
         #[serde(default)]
         duration_ticks: Option<u64>,
     },
+    LightOffset {
+        delta: i8,
+        #[serde(default)]
+        duration_ticks: Option<u64>,
+    },
+    PowerEffect {
+        action: PowerAction,
+        #[serde(default)]
+        duration_ticks: Option<u64>,
+        #[serde(default)]
+        radius: Option<u32>,
+    },
+    CropEffect {
+        action: CropAction,
+        #[serde(default = "default_crop_radius")]
+        radius: u32,
+    },
     FactionGoodwill {
         #[serde(default)]
         faction: FactionTarget,
@@ -323,6 +371,10 @@ pub enum EffectStep {
     Guest {
         kind: GuestEventKind,
     },
+}
+
+fn default_crop_radius() -> u32 {
+    3
 }
 
 impl EffectStep {
@@ -364,6 +416,24 @@ impl EffectStep {
             EffectStep::TemperatureOffset { delta_c, .. } => {
                 if !delta_c.is_finite() {
                     return Err("temperature_offset delta_c must be finite".into());
+                }
+                Ok(())
+            }
+            EffectStep::LightOffset { delta, .. } => {
+                if !(-15..=15).contains(delta) {
+                    return Err(format!("light_offset delta ({delta}) must be in -15..=15"));
+                }
+                Ok(())
+            }
+            EffectStep::PowerEffect { radius, .. } => {
+                if radius.is_some_and(|r| r == 0 || r > 64) {
+                    return Err("power_effect radius must be in 1..=64".into());
+                }
+                Ok(())
+            }
+            EffectStep::CropEffect { radius, .. } => {
+                if *radius == 0 || *radius > 32 {
+                    return Err(format!("crop_effect radius ({radius}) must be in 1..=32"));
                 }
                 Ok(())
             }

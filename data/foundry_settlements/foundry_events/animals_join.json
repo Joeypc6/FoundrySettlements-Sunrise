@@ -1,0 +1,20 @@
+{
+  "category": "good",
+  "weight": 1.0,
+  "cooldown_days": 12,
+  "dimensions": ["minecraft:overworld"],
+  "letter": {
+    "key": "message.foundry_settlements.event_animals_join",
+    "fallback": "A small herd of tame animals has wandered in and joined the colony.",
+    "kind": "good"
+  },
+  "effects": [
+    {
+      "type": "spawn_mobs",
+      "entity": "minecraft:sheep",
+      "count": [2, 5],
+      "disposition": "tame",
+      "at": "edge"
+    }
+  ]
+}
