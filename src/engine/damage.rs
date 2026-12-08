@@ -69,7 +69,7 @@ fn stamp(camps: &[Camp]) -> u64 {
     for c in camps {
         (c.owner, &c.name, c.hall, c.damage.revision()).hash(&mut h);
         for o in c.orders.iter().filter(|o| o.done) {
-            (o.id, o.origin).hash(&mut h);
+            (o.id, o.origin, o.blueprint.parts.len()).hash(&mut h);
         }
     }
     h.finish()
@@ -81,7 +81,7 @@ fn neighbours([x, y, z]: Pos) -> [Pos; 6] {
 
 enum What {
     /// The block went, or (`turned`) stayed and now stands another way.
-    Gone { block: String, props: Props, turned: bool },
+    Gone { block: String, props: Props, turned: bool, cause: Cause },
     /// The ghost's block went in (`placed`) or changed its state.
     Filled { placed: bool },
     /// A member placed a block on the ghost.
@@ -103,6 +103,8 @@ pub(crate) struct Pending {
     /// Notes the full queue turned away, by building.
     lost: BTreeMap<(CampKey, Pos), usize>,
     excused: HashMap<Pos, (u64, u64)>,
+    /// Cells recently broken by a player, so their ghosts are attributed to Cause::Player.
+    player_breaks: HashMap<Pos, u64>,
     /// The state Foundry itself wrote at a cell and until when: a change ending in it is no damage.
     intended: HashMap<Pos, (u64, String, Props)>,
 }
@@ -174,8 +176,28 @@ impl Pending {
         (std::mem::take(&mut self.notes), std::mem::take(&mut self.lost))
     }
 
+    pub(crate) fn player_broke(&mut self, pos: Pos, until: u64) {
+        if self.player_breaks.len() >= EXCUSE_CAP {
+            self.player_breaks.retain(|_, t| *t >= until.saturating_sub(EXCUSE_TICKS));
+        }
+        if self.player_breaks.len() >= EXCUSE_CAP {
+            if let Some(oldest) = self.player_breaks.iter().min_by_key(|(_, t)| **t).map(|(p, _)| *p) {
+                self.player_breaks.remove(&oldest);
+            }
+        }
+        self.player_breaks.insert(pos, until);
+    }
+
+    pub(crate) fn was_player_break(&self, pos: Pos, block: &str, at: u64) -> bool {
+        if self.player_breaks.get(&pos).is_some_and(|&until| at <= until) {
+            return true;
+        }
+        neighbours(pos).into_iter().any(|n| self.player_breaks.get(&n).is_some_and(|&until| at <= until) && damage::attached(block, pos[1] > n[1]))
+    }
+
     pub(crate) fn prune(&mut self, now: u64) {
         self.excused.retain(|_, e| e.1 >= now);
+        self.player_breaks.retain(|_, until| *until >= now);
         self.intended.retain(|_, e| e.0 >= now);
     }
 }
@@ -210,7 +232,8 @@ pub(crate) fn on_change(snap: &Snapshot, pending: &mut Pending, change: Change, 
             return Verdict::Excused;
         }
         let Some(&site) = snap.cells.get(&pos) else { return Verdict::Ignored };
-        pending.push(snap.note(site, pos, now, What::Gone { block: old, props: old_props, turned: false }));
+        let cause = if pending.was_player_break(pos, &old, now) { Cause::Player } else { Cause::Other };
+        pending.push(snap.note(site, pos, now, What::Gone { block: old, props: old_props, turned: false, cause }));
         return Verdict::Queued;
     }
     if let Some((site, block)) = snap.ghosts.get(&pos).filter(|(_, block)| blueprint::same_block(&new, block)) {
@@ -227,7 +250,7 @@ pub(crate) fn on_change(snap: &Snapshot, pending: &mut Pending, change: Change, 
     if pending.covers(pos, now) {
         return Verdict::Excused;
     }
-    pending.push(snap.note(site, pos, now, What::Gone { block: old, props: old_props, turned: true }));
+    pending.push(snap.note(site, pos, now, What::Gone { block: old, props: old_props, turned: true, cause: Cause::Other }));
     Verdict::Queued
 }
 
@@ -257,20 +280,25 @@ pub(crate) fn on_piston(snap: &Snapshot, pending: &mut Pending, pos: Pos, dir: P
 pub(crate) fn apply(camps: &mut [Camp], w: &mut dyn World, notes: Vec<Note>, lost: BTreeMap<(CampKey, Pos), usize>, excused: &dyn Fn(Pos, u64) -> bool) -> bool {
     let before: Vec<(u64, Option<Pos>)> = camps.iter().map(|c| (c.damage.revision(), c.hall)).collect();
     let now = w.time();
-    let mut gone: BTreeMap<(CampKey, Pos), Vec<Seen>> = BTreeMap::new();
+    let mut gone: BTreeMap<(CampKey, Pos, u8), (Cause, Vec<Seen>)> = BTreeMap::new();
     let mut back = Vec::new();
     for note in notes {
         match note.what {
             // A piston's own marks can come after the write they excuse.
             What::Gone { .. } if excused(note.pos, note.at) => {}
-            What::Gone { block, props, turned } => gone.entry((note.camp, note.building)).or_default().push(Seen { pos: note.pos, block, props, turned }),
+            What::Gone { block, props, turned, cause } => {
+                gone.entry((note.camp, note.building, cause as u8))
+                    .or_insert_with(|| (cause, Vec::new()))
+                    .1
+                    .push(Seen { pos: note.pos, block, props, turned });
+            }
             what => back.push((note.camp, note.pos, what)),
         }
     }
     let find = |camps: &[Camp], key: &CampKey| camps.iter().position(|c| c.owner == key.0 && c.name == key.1);
-    for ((key, building), cells) in gone {
+    for ((key, building, _), (cause, cells)) in gone {
         if let Some(i) = find(camps, &key) {
-            camps[i].record_removed(building, cells, now);
+            camps[i].record_removed_with(building, cells, cause, now);
         }
     }
     for (key, pos, what) in back {
@@ -414,7 +442,7 @@ pub(crate) fn changed_core(pos: Pos) {
     assert_eq!(heard(&snap, change) == Verdict::OwnWrite, state::held());
 }
 
-/// `break_block`, once protection let it pass: a member's (or the crew's) break is a redesign.
+/// `break_block`: only the colony crew's own breaks are excused; player breaks leave ghosts (#188).
 pub fn break_block(host: &mut dyn ServerHost, event: &BreakBlockEvent<'_>) {
     if let Some(player) = host.players().acting_player() {
         broken_by(player.uuid(), event.pos);
@@ -422,8 +450,11 @@ pub fn break_block(host: &mut dyn ServerHost, event: &BreakBlockEvent<'_>) {
 }
 
 pub(crate) fn broken_by(player: u128, pos: Pos) {
-    if player == FAKE_UUID || townhall::member(player, pos) {
+    if player == FAKE_UUID {
         excuse(pos);
+    } else {
+        let t = now();
+        hooked(|p| p.player_broke(pos, t + EXCUSE_TICKS));
     }
 }
 
