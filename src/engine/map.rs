@@ -60,8 +60,8 @@ pub fn sync(host: &mut dyn ServerHost, level: LevelRef, time: u64) {
         return;
     }
     let Some(token) = TO_CLIENT.get() else { return };
-    let (colonies, roster, factions, inhabited): (Vec<Colony>, _, _, _) =
-        with_state(|s| (s.camps.iter().map(Colony::of).collect(), s.roster.clone().unwrap_or_default(), s.rules.factions_enabled, s.rules.faction_inhabited_percent));
+    let (colonies, roster, factions, inhabited, discovery_radius): (Vec<Colony>, _, _, _, _) =
+        with_state(|s| (s.camps.iter().map(Colony::of).collect(), s.roster.clone().unwrap_or_default(), s.rules.factions_enabled, s.rules.faction_inhabited_percent, s.rules.map_discovery_radius));
     let players = host.players().server_players();
     let seed = level.seed(&*host);
     let nobody = Visited::new();
@@ -72,17 +72,25 @@ pub fn sync(host: &mut dyn ServerHost, level: LevelRef, time: u64) {
         let uuid = player.uuid();
         let Some(at) = player.entity().position(&*host) else { continue };
         let at = at.map(|v| v.floor() as i32);
+        if player.level(&*host) == Some(level) {
+            with_state(|s| {
+                let entry = s.discovered_colonies.entry(uuid).or_default();
+                if map::discover_colonies(&colonies, entry, at, discovery_radius) {
+                    s.dirty = true;
+                }
+            });
+        }
         if let Some(seed) = seed.filter(|_| factions && player.level(&*host) == Some(level)) {
             let mut seen = with_state(|s| s.visited.get(&uuid).cloned().unwrap_or_default());
             let mut discovery = DISCOVERY.lock().unwrap_or_else(|e| e.into_inner());
-            if discovery.get_or_insert_with(Discovery::default).visit(uuid, &mut seen, at, time, seed, inhabited, |set, chunk| probe(&*host, level, set, chunk)) {
+            if discovery.get_or_insert_with(Discovery::default).visit_with_radius(uuid, &mut seen, at, time, seed, inhabited, discovery_radius, |set, chunk| probe(&*host, level, set, chunk)) {
                 with_state(|s| {
                     s.visited.insert(uuid, seen);
                     s.dirty = true;
                 });
             }
         }
-        let view = with_state(|s| map::view(areas, &colonies, if factions { &s.visited } else { &nobody }, &roster, uuid, at));
+        let view = with_state(|s| map::view_with_discovered(areas, &colonies, if factions { &s.visited } else { &nobody }, &s.discovered_colonies, &roster, uuid, at));
         if sent().get(&uuid) == Some(&view) {
             continue;
         }

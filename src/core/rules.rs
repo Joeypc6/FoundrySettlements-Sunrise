@@ -45,6 +45,8 @@ pub struct Rules {
     /// Faction NPCs, founding and discovery.
     pub factions_enabled: bool,
     pub faction_inhabited_percent: i32,
+    /// Blocks outside a colony's border at which it is discovered on the map.
+    pub map_discovery_radius: i32,
     /// Days of one expansion epoch; 0 = no founding.
     pub faction_expansion_days: i32,
     pub faction_expansion_percent: i32,
@@ -349,6 +351,7 @@ impl Default for Rules {
             evolution_destroy_weight: 29000,
             evolution_kill_weight: 720,
             faction_inhabited_percent: 70,
+            map_discovery_radius: 64,
             faction_expansion_days: 10,
             faction_expansion_percent: 15,
             faction_resettle_days: 20,
@@ -575,6 +578,7 @@ const KEYS: [(&str, Kind); 203] = [
     ("evolution_destroy_weight", Kind::Int(0, 1_000_000)),
     ("evolution_kill_weight", Kind::Int(0, 1_000_000)),
     ("faction_inhabited_percent", Kind::Int(0, 100)),
+    ("map_discovery_radius", Kind::Int(0, 512)),
     ("faction_expansion_days", Kind::Int(0, 1_000)),
     ("faction_expansion_percent", Kind::Int(0, 100)),
     ("faction_resettle_days", Kind::Int(1, 1_000)),
@@ -799,6 +803,7 @@ impl Rules {
             "evolution_destroy_weight" => &mut self.evolution_destroy_weight,
             "evolution_kill_weight" => &mut self.evolution_kill_weight,
             "faction_inhabited_percent" => &mut self.faction_inhabited_percent,
+            "map_discovery_radius" => &mut self.map_discovery_radius,
             "faction_expansion_days" => &mut self.faction_expansion_days,
             "faction_expansion_percent" => &mut self.faction_expansion_percent,
             "faction_resettle_days" => &mut self.faction_resettle_days,
