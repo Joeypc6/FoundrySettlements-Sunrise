@@ -4,6 +4,7 @@
 //! client runs; the engine only executes the commands on the game's `DrawContext`.
 
 mod paper;
+pub mod work;
 
 use super::ids::{Act, Id, Link};
 use super::hall;
@@ -26,6 +27,8 @@ pub enum Cmd {
     Item { item: String, at: [f32; 2], size: f32 },
     /// A tooltip at the pointer.
     Tooltip(Vec<String>),
+    /// Text falling to the right at 45 degrees, its right end (vertically centred) at `end`.
+    Slanted { text: String, end: [f32; 2], argb: u32 },
 }
 
 /// What a press on a rectangle does.
@@ -37,6 +40,8 @@ pub enum Target {
     Scroll(i64),
     /// A press on the scrollbar's track: page toward the press.
     Track,
+    /// Move the sideways columns by this many.
+    Pan(i64),
     /// Only a tooltip: a press does nothing.
     Info,
 }
@@ -64,6 +69,21 @@ pub struct Frame {
     pub list: Option<ListInfo>,
     /// The scroll after clamping.
     pub scroll: usize,
+    /// The sideways columns, for a window that has them.
+    pub pan: Option<ColumnScroll>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ColumnScroll {
+    /// The first column shown.
+    pub column: usize,
+    pub max: usize,
+}
+
+impl ColumnScroll {
+    pub fn moved(self, delta: i64) -> usize {
+        (self.column as i64 + delta).clamp(0, self.max as i64) as usize
+    }
 }
 
 impl Frame {
@@ -106,6 +126,7 @@ pub fn list_geom(view: &View) -> Option<ListGeom> {
         // FACTIONS-EVO U1 (begin)
         Body::Factions(f) => Some(ListGeom { rect: [book_x + RIGHT_PAGE, 114.0, 140.0, 90.0], row_h: 11.0, rows: f.pane_rows() }),
         // FACTIONS-EVO U1 (end)
+        Body::Work(w) => Some(work::geom(w)),
     }
 }
 
@@ -117,6 +138,14 @@ fn book(kind: Kind) -> Rect {
 }
 
 pub fn compose(view: &View, scroll: usize, env: &Env) -> Frame {
+    compose_at(view, scroll, 0, env)
+}
+
+/// [`compose`] with the first sideways column to show (the Work window).
+pub fn compose_at(view: &View, scroll: usize, column: usize, env: &Env) -> Frame {
+    if let Body::Work(w) = &view.body {
+        return work::compose(view, w, scroll, column, env);
+    }
     // The hut window, the body sheet and the colony sheets are paper windows (`compose/paper.rs`).
     if let Body::Hut(p) | Body::Colonist(p) | Body::Stock(p) | Body::Zones(p) | Body::Trade(p) | Body::Operations(p) | Body::Bench(p) | Body::Letter(p) = &view.body {
         return paper::compose(view, p, scroll, env);
@@ -142,7 +171,7 @@ pub fn compose(view: &View, scroll: usize, env: &Env) -> Frame {
         }
         Body::Prison(rows) => c.prison(view, rows, geom.unwrap_or_else(empty_geom), scroll),
         Body::Arrest(rows) => c.arrest(view, rows, geom.unwrap_or_else(empty_geom), scroll),
-        Body::Hut(_) | Body::Colonist(_) | Body::Stock(_) | Body::Zones(_) | Body::Trade(_) | Body::Operations(_) | Body::Bench(_) | Body::Letter(_) => None,
+        Body::Hut(_) | Body::Colonist(_) | Body::Stock(_) | Body::Zones(_) | Body::Trade(_) | Body::Operations(_) | Body::Bench(_) | Body::Letter(_) | Body::Work(_) => None,
         Body::Orders(o) => {
             c.tabs(&hall::WORK_ORDERS, view.hidden_tabs);
             c.orders(view, o, geom.unwrap_or_else(empty_geom), scroll)
@@ -164,7 +193,7 @@ pub fn compose(view: &View, scroll: usize, env: &Env) -> Frame {
     if let Some(tip) = c.hits.iter().rev().find(|h| inside(h.rect, env.pointer)).and_then(|h| h.tip.clone()) {
         c.cmds.push(Cmd::Tooltip(tip.split('\n').map(str::to_owned).collect()));
     }
-    Frame { size: size(kind), cmds: c.cmds, hits: c.hits, list, scroll }
+    Frame { size: size(kind), cmds: c.cmds, hits: c.hits, list, scroll, pan: None }
 }
 
 // Lane C's drawing (work orders, requests, rooms, research): a child, so it uses `C`'s helpers as they are.
@@ -258,15 +287,19 @@ impl C<'_> {
             self.fill(rect, 0x30000000);
         }
         if marked {
-            let [x, y, w, h] = rect;
-            for r in [[x, y, w, 1.0], [x, y + h - 1.0, w, 1.0], [x, y, 1.0, h], [x + w - 1.0, y, 1.0, h]] {
-                self.fill(r, 0xFFB8860B);
-            }
+            self.frame(rect, 0xFFB8860B);
         }
         let colour = if enabled { INK } else { OFF_LABEL };
         self.center(label, rect[0] + 2.0, rect[2] - 4.0, rect[1] + (rect[3] - 8.0) / 2.0 + if pressed { 0.0 } else { -1.0 }, colour, false);
         let tip = if enabled { tip } else { Some(self.key("ui.foundry_settlements.no_rights")) };
         self.hit(rect, target, enabled, tip);
+    }
+
+    /// A one pixel outline.
+    fn frame(&mut self, [x, y, w, h]: Rect, argb: u32) {
+        for r in [[x, y, w, 1.0], [x, y + h - 1.0, w, 1.0], [x, y, 1.0, h], [x + w - 1.0, y, 1.0, h]] {
+            self.fill(r, argb);
+        }
     }
 
     fn face(&mut self, mood: i32, x: f32, y: f32, size: f32) {

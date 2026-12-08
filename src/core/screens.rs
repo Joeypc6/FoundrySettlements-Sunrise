@@ -60,6 +60,8 @@ pub enum Screen {
     // KIDNAP K7b (end)
     // W1-abandoned
     Reactivate { pos: super::Pos },
+    /// The work priority grid (`ui::work`).
+    Work,
 }
 
 /// What a press on a window's button does.
@@ -67,8 +69,10 @@ pub enum Screen {
 pub enum Click {
     Nothing,
     Open(Screen),
-    /// Step a colonist's priority for a work type (forward on a left click, back on a right click).
+    /// Left or right click on a priority: the next or previous number, or on/off with simple priorities.
     Priority { id: ColonistId, work: Work },
+    /// Switch the camp between priority numbers and simple on/off boxes.
+    WorkMode,
     /// The research window's shown branch (`tab`) and selected topic (`page`: topic + 1, 0 none); a view only.
     ResearchView { tab: u8, page: u8 },
     /// B-3: arrest this guest (by name; the prison tick does it).
@@ -245,10 +249,21 @@ fn apply_click(camp: &mut Camp, player: u128, screen: Screen, click: &Click, rig
         Click::Open(s) => Some(*s),
         Click::Close => None,
         Click::Priority { id, work } => {
-            if let Some(i) = camp.index(*id) {
-                let p = &mut camp.colonists[i].priorities;
-                p.0[work.index()] = step(p.0[work.index()], right);
+            let simple = camp.simple_work;
+            if let Some(c) = camp.index(*id).map(|i| &mut camp.colonists[i]).filter(|c| c.child_until.is_none() && c.hired != Some(*work)) {
+                let p = &mut c.priorities.0[work.index()];
+                *p = match (simple, *p) {
+                    (false, level) => step(level, right),
+                    (true, 0) => 3,
+                    (true, _) => 0,
+                };
+                let now = camp.rt.last_tick.unwrap_or(0);
+                camp.note_order(*id, now);
             }
+            Some(screen)
+        }
+        Click::WorkMode => {
+            camp.simple_work = !camp.simple_work;
             Some(screen)
         }
         Click::ResearchView { tab, page } => {

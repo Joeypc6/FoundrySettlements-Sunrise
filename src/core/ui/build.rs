@@ -32,7 +32,7 @@ pub struct Targets {
 /// Whether `screen` is drawn as a window. Every screen is: there are no chest menus (`sheet_tests`
 /// walks every variant).
 pub fn is_window(screen: Screen) -> bool {
-    matches!(screen, Screen::Camp | Screen::Citizens | Screen::Permissions(_) | Screen::Prison | Screen::Arrest | Screen::Factions { .. } | Screen::Infestation | Screen::Letter(_) | Screen::Reactivate { .. }) || animal_screen(screen) || super::paper_screen(screen) || super::lane_c::is_window(screen) || super::sheet::is_sheet(screen)
+    matches!(screen, Screen::Camp | Screen::Citizens | Screen::Work |Screen::Permissions(_) | Screen::Prison | Screen::Arrest | Screen::Factions { .. } | Screen::Infestation | Screen::Letter(_) | Screen::Reactivate { .. }) || animal_screen(screen) || super::paper_screen(screen) || super::lane_c::is_window(screen) || super::sheet::is_sheet(screen)
 }
 
 /// ANIMALS: `animals::ui_tab` and `animals::ui_animal` build these and fill `Targets::rows`.
@@ -71,6 +71,9 @@ fn window(camp: &Camp, screen: Screen, viewer: u128, live: &Live, scroll: u16) -
     }
     if super::sheet::is_sheet(screen) {
         return super::sheet::view(camp, screen, viewer, live, scroll);
+    }
+    if screen == Screen::Work {
+        return Some(super::work::view(camp, viewer, scroll));
     }
     let manage = camp.can(viewer, Action::ManageHuts);
     let edit_perms = camp.can(viewer, Action::EditPermissions);
@@ -287,6 +290,9 @@ pub fn resolve(t: &Targets, id: Id) -> Option<Click> {
     }
     if super::sheet::is_sheet(t.screen) || matches!(t.screen, Screen::Reactivate { .. }) {
         return super::sheet::resolve(t, id);
+    }
+    if t.screen == Screen::Work {
+        return super::work::resolve(t, id);
     }
     if let Some(click) = super::lane_c::resolve(t, id) {
         return click;

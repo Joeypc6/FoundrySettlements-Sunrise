@@ -37,6 +37,7 @@ pub mod threat;
 pub mod trade;
 pub mod view;
 pub mod wire;
+pub mod work;
 pub mod zones;
 
 use crate::core::screens::{Click, Screen};
@@ -82,3 +83,5 @@ pub(crate) mod sheet_tests;
 mod tab_snapshot_tests;
 #[cfg(test)]
 mod registry_tests;
+#[cfg(test)]
+mod work_tests;

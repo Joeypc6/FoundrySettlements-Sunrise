@@ -1,12 +1,11 @@
-//! The orders and zones window: the link to the work orders, the workplaces (each opens its hut
-//! window) and the marked zones. It is where the hut window's Back button leads.
+//! The orders and zones window: work orders, power grid, huts and zones; a hut window's Back leads here.
 
 use super::paper::{Row, RowButton, Rows, Tone};
 use super::sheet::{Sheet, goods, tab_of};
 use super::view::{Body, Txt};
 use crate::core::camp::ZoneKind;
 use crate::core::screens::{Click, Screen, work_item};
-use crate::core::{Line, Pos, blueprint};
+use crate::core::{Line, Pos, hall};
 use crate::line;
 
 /// The zone kind's icon and name.
@@ -25,6 +24,10 @@ fn at(p: Pos) -> String {
     format!("{} {} {}", p[0], p[1], p[2])
 }
 
+fn joined(parts: Vec<Txt>) -> Txt {
+    Txt::Template { en: vec!["%s"; parts.len()].join(" - "), args: parts }
+}
+
 pub(super) fn page(mut b: Rows) -> Sheet {
     let camp = b.camp;
     let open = camp.orders.iter().filter(|o| !o.done).count();
@@ -36,20 +39,37 @@ pub(super) fn page(mut b: Rows) -> Sheet {
         true,
         false,
     );
+    let power = hall::power_view(camp);
+    if power.has_grid() {
+        let tone = if power.brownout { Tone::Bad } else { Tone::Muted };
+        b.push(Row::text(Txt::from(&hall::power_readout(&power)), tone));
+    }
     b.push(Row::Header(Txt::key("ui.foundry_settlements.zones_workplaces")));
     for w in &camp.workplaces {
-        let workers = camp.colonists.iter().filter(|c| c.workplace == Some(w.id)).count();
+        let hut = hall::workplace_view(camp, w);
+        let mut sub = vec![Txt::from(line!("screen.foundry_settlements.workplace_lore", "Tier %s, %s of %s workers", w.tier, hut.workers.len(), hut.room))];
+        if w.upgrading.is_some() {
+            sub.push(Txt::from(&hut.state));
+        }
+        sub.push(Txt::lit(at(w.origin)));
+        if !hut.style.is_empty() {
+            sub.push(Txt::lit(hut.style));
+        }
         let row = Row::Goods {
             icon: work_item(w.work).to_owned(),
             title: Txt::from(line!("screen.foundry_settlements.workplace_name", "#%s %s", w.id, w.work.title_line())),
-            sub: Txt::from(line!("screen.foundry_settlements.workplace_lore", "Tier %s, %s of %s workers", w.tier, workers, blueprint::workers(w.tier))),
+            sub: joined(sub),
             value: Txt::lit(""),
             tone: Tone::Muted,
             buttons: vec![RowButton { label: Txt::key("ui.foundry_settlements.sheet_open"), tip: None, right: false, enabled: true, marked: false }],
         };
         b.act(row, Click::Open(Screen::Hut(w.id)));
     }
-    if camp.workplaces.is_empty() {
+    let others: Vec<_> = hall::huts(camp).into_iter().filter(|h| !camp.workplaces.iter().any(|w| w.origin == h.at)).collect();
+    for hut in &others {
+        b.push(goods("minecraft:bricks", Txt::from(&hut.title), joined(vec![Txt::from(&hut.state), Txt::lit(at(hut.at))]), Txt::lit("")));
+    }
+    if camp.workplaces.is_empty() && others.is_empty() {
         b.push(Row::text(Txt::key("ui.foundry_settlements.zones_no_workplaces"), Tone::Muted));
     }
     b.push(Row::Header(Txt::key("ui.foundry_settlements.zones_zones")));

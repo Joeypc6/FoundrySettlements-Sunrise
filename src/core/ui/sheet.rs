@@ -15,6 +15,7 @@ use crate::core::permissions::{Action, Rank};
 use crate::core::screens::{Click, Live, Screen};
 
 pub const ROSTER: TabDef = TabDef::opens(Window::Colony, "foundry:colony/roster", "main", "screen.foundry_settlements.roster", 100, Screen::Camp);
+pub const WORK: TabDef = TabDef::opens(Window::Colony, "foundry:colony/work", "settings", "screen.foundry_settlements.work_tab", 800, Screen::Work);
 pub const ORDERS: TabDef = TabDef::opens(Window::Colony, "foundry:colony/orders", "info", "screen.foundry_settlements.orders", 200, Screen::Orders);
 pub const STOCK: TabDef = TabDef::opens(Window::Colony, "foundry:colony/stock", "inventory", "screen.foundry_settlements.stock", 300, Screen::Stock);
 pub const REQUESTS: TabDef = TabDef::opens(Window::Colony, "foundry:colony/requests", "requests", "screen.foundry_settlements.requests", 400, Screen::Requests);

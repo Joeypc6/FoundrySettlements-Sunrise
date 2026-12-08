@@ -851,6 +851,9 @@ pub struct Camp {
     pub orders: Vec<BuildOrder>,
     /// Cooked meals the cooks keep in the stockpile.
     pub meal_target: u32,
+    /// The Work window shows on/off boxes instead of priority numbers.
+    #[serde(default)]
+    pub simple_work: bool,
     /// MED: default medicine policy for newly recruited colonists.
     #[serde(default)]
     pub default_colonist_med: super::medical_policy::MedicinePolicy,
@@ -1102,6 +1105,7 @@ impl Camp {
             zones: Vec::new(),
             orders: Vec::new(),
             meal_target: 8,
+            simple_work: false,
             default_colonist_med: super::medical_policy::MedicinePolicy::Smart,
             default_prisoner_med: super::medical_policy::default_prisoner_policy(),
             chronicle: Vec::new(),

@@ -135,7 +135,7 @@ fn a_hut_block_finds_its_workplace_only_for_a_player_the_colony_admits() {
     assert_eq!(found(owner, at), Some(wp));
     assert_eq!(found(FRIEND, at), Some(wp), "a Friend may look at the hut");
     assert_eq!(found(STRANGER, at), None);
-    assert_eq!(found(owner, [900, 0, 900]), None, "no workplace: the Colony screen answers");
+    assert_eq!(found(owner, [900, 0, 900]), None, "no workplace: the list of huts answers");
     // The window it opens is the hut's, with the viewer's own rights.
     let (v, t) = view(&camps[0], Screen::Hut(wp), FRIEND, &f.live, 0).unwrap();
     assert_eq!((t.screen, v.manage), (Screen::Hut(wp), false));
@@ -173,10 +173,11 @@ fn every_screen(f: &Fixture) -> Vec<Screen> {
         Bench,
         Factions { faction: 0, pane: 0 },
         Reactivate { pos: [0, 64, 0] },
+        Work,
     ];
     for s in all {
         match s {
-            Camp | Citizens | Colonist(_) | Stock | Research | Orders | Prison | Arrest | Trade | Requests | Hut(_) | Rooms | Room(_) | Permissions(_) | Operations(_) | OperationPart(..) | WorkOrders(_) | HutTab(..) | ColonistTab(..) | Bench | Factions { .. } | Reactivate { .. } => {}
+            Work | Camp |Citizens | Colonist(_) | Stock | Research | Orders | Prison | Arrest | Trade | Requests | Hut(_) | Rooms | Room(_) | Permissions(_) | Operations(_) | OperationPart(..) | WorkOrders(_) | HutTab(..) | ColonistTab(..) | Bench | Factions { .. } | Reactivate { .. } => {}
             // ANIMALS/MOBS/INFESTATION: nothing opens these until U1, U2, G1 and I7 draw them; they then join `all`.
             Animals(_) | Animal(_) | HutAnimals(_) | Golems | Infestation | Letter(_) => {}
         }

@@ -5,7 +5,7 @@
 //! - placed elsewhere it is refused (the player keeps it: `resync` puts their client right);
 //! - broken while its building is still only an order, the order is cancelled;
 //! - used, it opens the hut window (`core::ui::hut`); a hut still being built, or a residence (which has
-//!   no workplace), opens its page of the Colony screen (`hall`).
+//!   no workplace), opens its colony's list of huts.
 
 use super::buildings;
 use super::state::{Deferred, try_with_state};
@@ -253,6 +253,15 @@ pub(crate) fn workplace_core(uuid: u128, pos: [i32; 3]) -> Option<Option<(super:
     try_with_state(|s| workplace_of(&s.camps, uuid, pos))
 }
 
+/// A hut block with no workplace (on order, a residence): its colony's list of huts.
+fn open_hut_list(host: &mut dyn ServerHost, player: PlayerRef, at: [i32; 3]) -> Result<(), Text> {
+    let uuid = player.uuid();
+    let camp = try_with_state(|s| s.camps.iter().find(|c| c.admits(uuid) && crate::core::hall::huts(c).iter().any(|h| h.at == at)).map(|c| (c.owner, c.name.clone())))
+        .flatten()
+        .ok_or_else(|| tr!("message.foundry_settlements.hut_unknown", "This hut isn't part of your colony; place hut blocks on your colony's land."))?;
+    super::screens::open_in(host, player, camp, crate::core::screens::Screen::Orders)
+}
+
 pub struct HutPart;
 
 #[mod_api::sunrise_part]
@@ -290,7 +299,7 @@ impl BlockPart for HutPart {
                 let Some(workplace) = workplace_core(event.click.player, event.click.pos) else { return Some(InteractionResult::Pass) };
                 let opened = match workplace {
                     Some((camp, wp)) => super::screens::open_in(host, p, camp, crate::core::screens::Screen::Hut(wp)),
-                    None => super::hall::open_hut(host, p, event.click.pos),
+                    None => open_hut_list(host, p, event.click.pos),
                 };
                 if let Err(e) = opened {
                     let _ = p.tell(host, e);

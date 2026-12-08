@@ -1085,7 +1085,7 @@ pub fn all() -> Vec<CommandRegistration> {
         }),
         Command::new("foundry hall").executes(|host, source, _| {
             let player = player_of(source)?;
-            super::hall::open_hall(host, player).map_err(Box::new)?;
+            super::screens::open(host, player, Screen::Camp).map_err(Box::new)?;
             Ok(1)
         }),
         Command::new("foundry menu").executes(|host, source, _| {
@@ -1099,6 +1099,7 @@ pub fn all() -> Vec<CommandRegistration> {
             let screen = match what.to_ascii_lowercase().as_str() {
                 "roster" | "camp" => Screen::Camp,
                 "citizens" => Screen::Citizens,
+                "work" | "priorities" => Screen::Work,
                 "permissions" | "ranks" => Screen::Permissions(0),
                 "stock" => Screen::Stock,
                 "research" => Screen::Research,

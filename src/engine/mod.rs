@@ -37,7 +37,6 @@ pub mod gore;
 pub mod gore_client;
 pub mod graves;
 pub mod guide_pages;
-pub mod hall;
 pub mod health;
 pub mod hitscan;
 pub mod huts;
@@ -74,7 +73,6 @@ pub mod rooms;
 pub mod screens;
 pub mod stack_quality;
 pub mod state;
-pub mod theme;
 pub mod titles;
 pub mod townhall;
 pub mod turned;
@@ -177,7 +175,6 @@ pub fn register(r: &mut dyn Registrar) {
     gore::register(r);
     screens::register(r);
     citizens::register(r);
-    hall::register(r);
     townhall::register(r);
     huts::register(r);
     bench::register(r);
@@ -771,6 +768,21 @@ fn killer_of_parts(kind: &str, uuid: Option<u128>) -> Option<crate::core::goodwi
         COLONIST => uuid.map(Killer::Colonist),
         _ => None,
     }
+}
+
+/// `s` cut into pieces of at most `max` bytes, at character boundaries (a payload string holds 4096).
+pub fn chunks(s: &str, max: usize) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut rest = s;
+    while !rest.is_empty() {
+        let mut cut = rest.len().min(max);
+        while !rest.is_char_boundary(cut) {
+            cut -= 1;
+        }
+        out.push(rest[..cut].to_owned());
+        rest = &rest[cut..];
+    }
+    out
 }
 
 /// An entity's type id (`minecraft:zombie`).

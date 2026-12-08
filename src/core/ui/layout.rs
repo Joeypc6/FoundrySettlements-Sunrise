@@ -79,6 +79,7 @@ pub const TEXTURES: &[(&str, [f32; 2])] = &[
     ("red_wax_work_orders", [17.0, 17.0]),
     ("red_wax_information", [17.0, 17.0]),
     ("red_wax_actions", [17.0, 17.0]),
+    ("red_wax_work", [17.0, 17.0]),
     ("happy_icon", [16.0, 16.0]),
     ("satisfied_icon", [16.0, 16.0]),
     ("unsatisfied_icon", [16.0, 16.0]),

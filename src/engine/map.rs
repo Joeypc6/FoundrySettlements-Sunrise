@@ -87,7 +87,7 @@ pub fn sync(host: &mut dyn ServerHost, level: LevelRef, time: u64) {
             continue;
         }
         let Ok(json) = ::serde_json::to_string(&view) else { continue };
-        if let Err(e) = token.send(host, player, &super::hall::chunks(&json, 4000)) {
+        if let Err(e) = token.send(host, player, &super::chunks(&json, 4000)) {
             log::warn!("foundry: the minimap view wasn't sent: {e:?}");
             continue;
         }
