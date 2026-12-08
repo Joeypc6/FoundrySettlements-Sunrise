@@ -1,29 +1,17 @@
-//! Foundry ore blocks, raw materials, mining yield scaling, tool tiers, and worldgen metadata.
+//! Data-driven ore registry: every ore family is one JSON row under `data/<ns>/foundry_ores/*.json`.
+//! No hardcoded ore lists, no `match` on ore ids, and no enum of ores; other namespaces and datapacks
+//! can add or override entries without Rust changes.
 
-pub const BASE_YIELD: u32 = 40;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::path::Path;
+use std::sync::{Arc, OnceLock, RwLock};
 
-pub const COMPACTED_PLASTEEL: &str = "foundry_settlements:compacted_plasteel";
-pub const SILVER_ORE: &str = "foundry_settlements:silver_ore";
-pub const COMPACTED_STEEL: &str = "foundry_settlements:compacted_steel";
-pub const URANIUM_ORE: &str = "foundry_settlements:uranium_ore";
-pub const JADE_ORE: &str = "foundry_settlements:jade_ore";
-
-pub const DEEPSLATE_COMPACTED_PLASTEEL: &str = "foundry_settlements:deepslate_compacted_plasteel";
-pub const DEEPSLATE_SILVER_ORE: &str = "foundry_settlements:deepslate_silver_ore";
-pub const DEEPSLATE_COMPACTED_STEEL: &str = "foundry_settlements:deepslate_compacted_steel";
-pub const DEEPSLATE_URANIUM_ORE: &str = "foundry_settlements:deepslate_uranium_ore";
-pub const DEEPSLATE_JADE_ORE: &str = "foundry_settlements:deepslate_jade_ore";
-
-pub const PLASTEEL: &str = "foundry_settlements:plasteel";
-pub const SILVER: &str = "foundry_settlements:silver";
-pub const STEEL: &str = "foundry_settlements:steel";
-pub const URANIUM: &str = "foundry_settlements:uranium";
-pub const JADE: &str = "foundry_settlements:jade";
-
-pub const ALL_MATERIALS: [&str; 5] = [PLASTEEL, SILVER, STEEL, URANIUM, JADE];
+const SHIPPED_BUNDLE: &str = include_str!("../../data/foundry_settlements/foundry_ores_bundle.json");
 
 /// Minimum pickaxe tier required to harvest an ore block.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum ToolTier {
     Wood = 0,
     Stone = 1,
@@ -38,8 +26,7 @@ impl ToolTier {
             ToolTier::Wood => None,
             ToolTier::Stone => Some("minecraft:needs_stone_tool"),
             ToolTier::Iron => Some("minecraft:needs_iron_tool"),
-            ToolTier::Diamond => Some("minecraft:needs_diamond_tool"),
-            ToolTier::Netherite => Some("minecraft:needs_diamond_tool"),
+            ToolTier::Diamond | ToolTier::Netherite => Some("minecraft:needs_diamond_tool"),
         }
     }
 
@@ -54,11 +41,83 @@ impl ToolTier {
     }
 }
 
-/// One Foundry ore block definition (stone or deepslate variant).
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct OreDef {
-    pub block_id: &'static str,
-    pub material_id: &'static str,
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TraderPoolSpec {
+    pub kind: String,
+    pub lot: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorldgenSpec {
+    pub feature: String,
+    pub vein_size: u32,
+    pub veins_per_chunk: u32,
+    pub min_y: i32,
+    pub max_y: i32,
+    #[serde(default = "default_distribution")]
+    pub distribution: String,
+}
+
+fn default_distribution() -> String {
+    "trapezoid".to_owned()
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TextureSpec {
+    pub pattern: String,
+    #[serde(default)]
+    pub item_shape: String,
+    pub palette: Vec<[u8; 3]>,
+}
+
+/// One ore family row loaded from `data/<ns>/foundry_ores/<name>.json`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct OreRow {
+    pub id: String,
+    #[serde(default)]
+    pub deepslate_id: Option<String>,
+    pub drop_item: String,
+    pub hit_points: u32,
+    #[serde(rename = "yield")]
+    pub base_yield: u32,
+    pub min_tool_tier: ToolTier,
+    #[serde(default = "default_resistance")]
+    pub explosion_resistance: f32,
+    #[serde(default)]
+    pub trade_value: Option<u32>,
+    #[serde(default)]
+    pub trader_pool: Option<TraderPoolSpec>,
+    #[serde(default)]
+    pub worldgen: Option<WorldgenSpec>,
+    #[serde(default)]
+    pub texture: Option<TextureSpec>,
+}
+
+fn default_resistance() -> f32 {
+    3.0
+}
+
+impl OreRow {
+    /// Hardness scaled from HP (1,500 HP = 3.0 stone, 4.5 deepslate).
+    pub fn hardness(&self, is_deepslate: bool) -> f32 {
+        let base = (self.hit_points as f32 / 1500.0) * 3.0;
+        let scaled = if is_deepslate { base * 1.5 } else { base };
+        (scaled * 10.0).round() / 10.0
+    }
+
+    /// Miner dig ticks scaled from HP (1,500 HP = 40 ticks stone, 50 ticks deepslate).
+    pub fn dig_ticks(&self, is_deepslate: bool) -> u32 {
+        let base = (self.hit_points as f32 / 1500.0) * 40.0;
+        let scaled = if is_deepslate { base * 1.25 } else { base };
+        scaled.round().max(1.0) as u32
+    }
+}
+
+/// Resolved per-block entry (stone or deepslate variant of an [`OreRow`]).
+#[derive(Clone, Debug, PartialEq)]
+pub struct OreBlock {
+    pub block_id: String,
+    pub material_id: String,
     pub hp: u32,
     pub hardness: f32,
     pub explosion_resistance: f32,
@@ -68,204 +127,220 @@ pub struct OreDef {
     pub is_deepslate: bool,
 }
 
-pub const ORE_DEFS: [OreDef; 10] = [
-    OreDef {
-        block_id: COMPACTED_PLASTEEL,
-        material_id: PLASTEEL,
-        hp: 8000,
-        hardness: 16.0,
-        explosion_resistance: 9.0,
-        min_tier: ToolTier::Diamond,
-        base_yield: BASE_YIELD,
-        dig_ticks: 210,
-        is_deepslate: false,
-    },
-    OreDef {
-        block_id: DEEPSLATE_COMPACTED_PLASTEEL,
-        material_id: PLASTEEL,
-        hp: 8000,
-        hardness: 24.0,
-        explosion_resistance: 9.0,
-        min_tier: ToolTier::Diamond,
-        base_yield: BASE_YIELD,
-        dig_ticks: 270,
-        is_deepslate: true,
-    },
-    OreDef {
-        block_id: SILVER_ORE,
-        material_id: SILVER,
-        hp: 1500,
-        hardness: 3.0,
-        explosion_resistance: 3.0,
-        min_tier: ToolTier::Stone,
-        base_yield: BASE_YIELD,
-        dig_ticks: 40,
-        is_deepslate: false,
-    },
-    OreDef {
-        block_id: DEEPSLATE_SILVER_ORE,
-        material_id: SILVER,
-        hp: 1500,
-        hardness: 4.5,
-        explosion_resistance: 3.0,
-        min_tier: ToolTier::Stone,
-        base_yield: BASE_YIELD,
-        dig_ticks: 50,
-        is_deepslate: true,
-    },
-    OreDef {
-        block_id: COMPACTED_STEEL,
-        material_id: STEEL,
-        hp: 1500,
-        hardness: 3.0,
-        explosion_resistance: 3.0,
-        min_tier: ToolTier::Stone,
-        base_yield: BASE_YIELD,
-        dig_ticks: 40,
-        is_deepslate: false,
-    },
-    OreDef {
-        block_id: DEEPSLATE_COMPACTED_STEEL,
-        material_id: STEEL,
-        hp: 1500,
-        hardness: 4.5,
-        explosion_resistance: 3.0,
-        min_tier: ToolTier::Stone,
-        base_yield: BASE_YIELD,
-        dig_ticks: 50,
-        is_deepslate: true,
-    },
-    OreDef {
-        block_id: URANIUM_ORE,
-        material_id: URANIUM,
-        hp: 4000,
-        hardness: 8.0,
-        explosion_resistance: 6.0,
-        min_tier: ToolTier::Iron,
-        base_yield: BASE_YIELD,
-        dig_ticks: 105,
-        is_deepslate: false,
-    },
-    OreDef {
-        block_id: DEEPSLATE_URANIUM_ORE,
-        material_id: URANIUM,
-        hp: 4000,
-        hardness: 12.0,
-        explosion_resistance: 6.0,
-        min_tier: ToolTier::Iron,
-        base_yield: BASE_YIELD,
-        dig_ticks: 135,
-        is_deepslate: true,
-    },
-    OreDef {
-        block_id: JADE_ORE,
-        material_id: JADE,
-        hp: 1500,
-        hardness: 3.0,
-        explosion_resistance: 3.0,
-        min_tier: ToolTier::Iron,
-        base_yield: BASE_YIELD,
-        dig_ticks: 40,
-        is_deepslate: false,
-    },
-    OreDef {
-        block_id: DEEPSLATE_JADE_ORE,
-        material_id: JADE,
-        hp: 1500,
-        hardness: 4.5,
-        explosion_resistance: 3.0,
-        min_tier: ToolTier::Iron,
-        base_yield: BASE_YIELD,
-        dig_ticks: 50,
-        is_deepslate: true,
-    },
-];
-
-/// Data-driven worldgen vein descriptor (veins of 4-12 blocks in rarity order).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct WorldgenDef {
-    pub feature_id: &'static str,
-    pub placed_id: &'static str,
-    pub stone_block: &'static str,
-    pub deepslate_block: &'static str,
-    pub vein_size: u32,
-    pub veins_per_chunk: u32,
-    pub min_y: i32,
-    pub max_y: i32,
+/// Live registry of all loaded ore rows across all namespaces and datapacks.
+#[derive(Clone, Debug, Default)]
+pub struct OreRegistry {
+    rows: BTreeMap<String, OreRow>,
+    blocks: BTreeMap<String, OreBlock>,
+    short_paths: BTreeMap<String, String>,
+    trade_values: BTreeMap<String, u32>,
+    trader_pools: BTreeMap<String, Vec<(String, u32)>>,
 }
 
-/// Ordered from rarest to most common: plasteel & uranium, then jade, then silver & steel (vanilla gold ore is used for gold).
-pub const WORLDGEN_DEFS: [WorldgenDef; 5] = [
-    WorldgenDef {
-        feature_id: "foundry_settlements:ore_compacted_plasteel",
-        placed_id: "foundry_settlements:ore_compacted_plasteel",
-        stone_block: COMPACTED_PLASTEEL,
-        deepslate_block: DEEPSLATE_COMPACTED_PLASTEEL,
-        vein_size: 4,
-        veins_per_chunk: 1,
-        min_y: -64,
-        max_y: 0,
-    },
-    WorldgenDef {
-        feature_id: "foundry_settlements:ore_uranium",
-        placed_id: "foundry_settlements:ore_uranium",
-        stone_block: URANIUM_ORE,
-        deepslate_block: DEEPSLATE_URANIUM_ORE,
-        vein_size: 5,
-        veins_per_chunk: 2,
-        min_y: -64,
-        max_y: 16,
-    },
-    WorldgenDef {
-        feature_id: "foundry_settlements:ore_jade",
-        placed_id: "foundry_settlements:ore_jade",
-        stone_block: JADE_ORE,
-        deepslate_block: DEEPSLATE_JADE_ORE,
-        vein_size: 6,
-        veins_per_chunk: 4,
-        min_y: -48,
-        max_y: 32,
-    },
-    WorldgenDef {
-        feature_id: "foundry_settlements:ore_silver",
-        placed_id: "foundry_settlements:ore_silver",
-        stone_block: SILVER_ORE,
-        deepslate_block: DEEPSLATE_SILVER_ORE,
-        vein_size: 9,
-        veins_per_chunk: 7,
-        min_y: -48,
-        max_y: 48,
-    },
-    WorldgenDef {
-        feature_id: "foundry_settlements:ore_compacted_steel",
-        placed_id: "foundry_settlements:ore_compacted_steel",
-        stone_block: COMPACTED_STEEL,
-        deepslate_block: DEEPSLATE_COMPACTED_STEEL,
-        vein_size: 12,
-        veins_per_chunk: 10,
-        min_y: -32,
-        max_y: 96,
-    },
-];
+impl OreRegistry {
+    pub fn new() -> Self {
+        Self::default()
+    }
 
-pub fn def(block_id: &str) -> Option<&'static OreDef> {
-    ORE_DEFS.iter().find(|d| d.block_id == block_id)
+    /// Loads all shipped `data/foundry_settlements/foundry_ores/*.json` rows (bundled by `tools/make_ores.py`).
+    pub fn shipped() -> Self {
+        let rows: Vec<OreRow> = serde_json::from_str(SHIPPED_BUNDLE).expect("shipped ore bundle is valid json");
+        let mut reg = Self::new();
+        for row in rows {
+            reg.insert(row);
+        }
+        reg
+    }
+
+    /// Loads every `*.json` file from `dir` into this registry (for datapacks and tests).
+    pub fn load_dir(&mut self, dir: &Path) -> Result<usize, String> {
+        let mut paths = Vec::new();
+        let rd = std::fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        for entry in rd.flatten() {
+            let p = entry.path();
+            if p.extension().and_then(|e| e.to_str()) == Some("json") {
+                paths.push(p);
+            }
+        }
+        paths.sort();
+        let mut loaded = 0;
+        for p in paths {
+            let text = std::fs::read_to_string(&p).map_err(|e| format!("{}: {e}", p.display()))?;
+            self.load_json(&text).map_err(|e| format!("{}: {e}", p.display()))?;
+            loaded += 1;
+        }
+        Ok(loaded)
+    }
+
+    /// Parses and inserts (or overrides by `id`) one ore JSON row.
+    pub fn load_json(&mut self, raw: &str) -> Result<(), String> {
+        let row: OreRow = serde_json::from_str(raw).map_err(|e| e.to_string())?;
+        self.insert(row);
+        Ok(())
+    }
+
+    pub fn insert(&mut self, row: OreRow) {
+        self.rows.insert(row.id.clone(), row);
+        self.rebuild_indexes();
+    }
+
+    fn rebuild_indexes(&mut self) {
+        self.blocks.clear();
+        self.short_paths.clear();
+        self.trade_values.clear();
+        self.trader_pools.clear();
+
+        for row in self.rows.values() {
+            let stone = OreBlock {
+                block_id: row.id.clone(),
+                material_id: row.drop_item.clone(),
+                hp: row.hit_points,
+                hardness: row.hardness(false),
+                explosion_resistance: row.explosion_resistance,
+                min_tier: row.min_tool_tier,
+                base_yield: row.base_yield,
+                dig_ticks: row.dig_ticks(false),
+                is_deepslate: false,
+            };
+            self.short_paths.insert(super::short(&stone.block_id).to_owned(), stone.block_id.clone());
+            self.blocks.insert(stone.block_id.clone(), stone);
+
+            if let Some(deep_id) = &row.deepslate_id {
+                let deep = OreBlock {
+                    block_id: deep_id.clone(),
+                    material_id: row.drop_item.clone(),
+                    hp: row.hit_points,
+                    hardness: row.hardness(true),
+                    explosion_resistance: row.explosion_resistance,
+                    min_tier: row.min_tool_tier,
+                    base_yield: row.base_yield,
+                    dig_ticks: row.dig_ticks(true),
+                    is_deepslate: true,
+                };
+                self.short_paths.insert(super::short(&deep.block_id).to_owned(), deep.block_id.clone());
+                self.blocks.insert(deep.block_id.clone(), deep);
+            }
+
+            if let Some(val) = row.trade_value {
+                self.trade_values.insert(row.drop_item.clone(), val);
+            }
+            if let Some(pool) = &row.trader_pool {
+                self.trader_pools.entry(pool.kind.clone()).or_default().push((row.drop_item.clone(), pool.lot));
+            }
+        }
+    }
+
+    pub fn rows(&self) -> impl Iterator<Item = &OreRow> {
+        self.rows.values()
+    }
+
+    pub fn blocks(&self) -> impl Iterator<Item = &OreBlock> {
+        self.blocks.values()
+    }
+
+    pub fn block(&self, block_id: &str) -> Option<&OreBlock> {
+        self.blocks.get(block_id)
+    }
+
+    pub fn is_ore_block(&self, block_id: &str) -> bool {
+        self.blocks.contains_key(block_id)
+    }
+
+    pub fn is_ore_path(&self, path: &str) -> bool {
+        self.short_paths.contains_key(path)
+    }
+
+    pub fn dig_ticks(&self, block_id: &str) -> Option<u32> {
+        self.block(block_id).map(|b| b.dig_ticks)
+    }
+
+    pub fn min_tool_tier(&self, block_id: &str) -> Option<ToolTier> {
+        self.block(block_id).map(|b| b.min_tier)
+    }
+
+    pub fn trade_value(&self, item_id: &str) -> Option<u32> {
+        self.trade_values.get(item_id).copied()
+    }
+
+    pub fn trader_pool(&self, kind_key: &str) -> Vec<(String, u32)> {
+        self.trader_pools.get(kind_key).cloned().unwrap_or_default()
+    }
+
+    pub fn placed_features(&self) -> Vec<String> {
+        self.rows.values().filter_map(|r| r.worldgen.as_ref().map(|w| w.feature.clone())).collect()
+    }
+
+    /// Final drop count for an ore block in this registry. Players mining by hand (`colonist_skill == None`)
+    /// get exact `base_yield` (no Fortune); colonists scale `base_yield` by Mining skill and difficulty.
+    pub fn ore_drop_count(&self, block_id: &str, colonist_skill: Option<u32>, difficulty: u8) -> Option<u32> {
+        let b = self.block(block_id)?;
+        let count = match colonist_skill {
+            Some(skill) => (b.base_yield as f32 * mining_yield_mult(skill) * difficulty_yield_mult(difficulty)).round().max(1.0) as u32,
+            None => b.base_yield,
+        };
+        Some(count)
+    }
+
+    pub fn can_mine_with(&self, block_id: &str, tool_id: &str) -> bool {
+        let Some(req) = self.min_tool_tier(block_id) else { return true };
+        pickaxe_tier(tool_id).is_some_and(|t| t >= req)
+    }
+}
+
+static LIVE_REGISTRY: OnceLock<RwLock<Arc<OreRegistry>>> = OnceLock::new();
+
+fn live_lock() -> &'static RwLock<Arc<OreRegistry>> {
+    LIVE_REGISTRY.get_or_init(|| RwLock::new(Arc::new(OreRegistry::shipped())))
+}
+
+/// Returns the current live ore registry (shipped defaults + any datapack overrides/additions).
+pub fn registry() -> Arc<OreRegistry> {
+    Arc::clone(&live_lock().read().unwrap_or_else(|e| e.into_inner()))
+}
+
+/// Replaces the live ore registry (called by engine data load or tests).
+pub fn publish_registry(reg: OreRegistry) {
+    *live_lock().write().unwrap_or_else(|e| e.into_inner()) = Arc::new(reg);
+}
+
+pub fn reset_registry() {
+    publish_registry(OreRegistry::shipped());
+}
+
+pub fn def(block_id: &str) -> Option<OreBlock> {
+    registry().block(block_id).cloned()
 }
 
 pub fn is_ore_block(block_id: &str) -> bool {
-    def(block_id).is_some()
+    registry().is_ore_block(block_id)
 }
 
 pub fn is_ore_path(path: &str) -> bool {
-    ORE_DEFS.iter().any(|d| super::short(d.block_id) == path)
+    registry().is_ore_path(path)
 }
 
 pub fn dig_ticks(block_id: &str) -> Option<u32> {
-    def(block_id).map(|d| d.dig_ticks)
+    registry().dig_ticks(block_id)
 }
 
 pub fn min_tool_tier(block_id: &str) -> Option<ToolTier> {
-    def(block_id).map(|d| d.min_tier)
+    registry().min_tool_tier(block_id)
+}
+
+pub fn trade_value(item_id: &str) -> Option<u32> {
+    registry().trade_value(item_id)
+}
+
+pub fn trader_pool(kind_key: &str) -> Vec<(String, u32)> {
+    registry().trader_pool(kind_key)
+}
+
+pub fn ore_drop_count(block_id: &str, colonist_skill: Option<u32>, difficulty: u8) -> Option<u32> {
+    registry().ore_drop_count(block_id, colonist_skill, difficulty)
+}
+
+pub fn can_mine_with(block_id: &str, tool_id: &str) -> bool {
+    registry().can_mine_with(block_id, tool_id)
 }
 
 /// Harvest tier of a pickaxe item id; non-pickaxes return `None`.
@@ -287,12 +362,6 @@ pub fn pickaxe_tier(item_id: &str) -> Option<ToolTier> {
     })
 }
 
-/// Whether `tool_id` meets the minimum pickaxe tier for `block_id`. Non-Foundry blocks return `true`.
-pub fn can_mine_with(block_id: &str, tool_id: &str) -> bool {
-    let Some(req) = min_tool_tier(block_id) else { return true };
-    pickaxe_tier(tool_id).is_some_and(|t| t >= req)
-}
-
 /// Colonist mining yield multiplier from Mining skill (1..=10): 50% at skill 1, 100% at skill 6, 140% at skill 10.
 pub fn mining_yield_mult(skill: u32) -> f32 {
     0.50 + 0.10 * (skill.clamp(1, 10) - 1) as f32
@@ -308,27 +377,13 @@ pub fn difficulty_yield_mult(difficulty: u8) -> f32 {
     }
 }
 
-/// Final drop count for a Foundry ore block. Players mining by hand (`colonist_skill == None`) always get 40;
-/// colonists scale 40 by their Mining skill yield and world difficulty. Fortune never applies.
-pub fn ore_drop_count(block_id: &str, colonist_skill: Option<u32>, difficulty: u8) -> Option<u32> {
-    let d = def(block_id)?;
-    let count = match colonist_skill {
-        Some(skill) => (d.base_yield as f32 * mining_yield_mult(skill) * difficulty_yield_mult(difficulty)).round().max(1.0) as u32,
-        None => d.base_yield,
-    };
-    Some(count)
-}
-
 /// Parses `ore_worldgen = true|false` from a simple `foundry_settlements.toml` config text (default `true`).
 pub fn parse_ore_worldgen_toml(text: &str) -> bool {
     for raw in text.lines() {
         let line = raw.split('#').next().unwrap_or("").trim();
         let Some((k, v)) = line.split_once('=') else { continue };
         if k.trim() == "ore_worldgen" {
-            return match v.trim().to_ascii_lowercase().as_str() {
-                "false" | "0" | "no" | "off" => false,
-                _ => true,
-            };
+            return !matches!(v.trim().to_ascii_lowercase().as_str(), "false" | "0" | "no" | "off");
         }
     }
     true

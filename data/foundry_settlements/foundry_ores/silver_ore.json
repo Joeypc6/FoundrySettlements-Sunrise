@@ -1,0 +1,39 @@
+{
+  "id": "foundry_settlements:silver_ore",
+  "deepslate_id": "foundry_settlements:deepslate_silver_ore",
+  "drop_item": "foundry_settlements:silver",
+  "hit_points": 1500,
+  "yield": 40,
+  "min_tool_tier": "stone",
+  "explosion_resistance": 3.0,
+  "trade_value": 3,
+  "trader_pool": {
+    "kind": "bulk",
+    "lot": 20
+  },
+  "worldgen": {
+    "feature": "foundry_settlements:ore_silver",
+    "vein_size": 9,
+    "veins_per_chunk": 7,
+    "min_y": -48,
+    "max_y": 48,
+    "distribution": "trapezoid"
+  },
+  "texture": {
+    "pattern": "nuggets",
+    "item_shape": "coins",
+    "palette": [[96, 104, 114], [168, 178, 190], [218, 226, 236], [246, 250, 255]]
+  },
+  "lang": {
+    "en_us": {
+      "block": "Silver Ore",
+      "deepslate": "Deepslate Silver Ore",
+      "item": "Silver"
+    },
+    "de_de": {
+      "block": "Silbererz",
+      "deepslate": "Tiefenschiefer-Silbererz",
+      "item": "Silber"
+    }
+  }
+}

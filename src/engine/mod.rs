@@ -301,6 +301,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
         part_block::set_cap(state.rules.max_placed_parts);
         food::publish(host, &state.rules);
         crops::publish(&state.rules);
+        ores::ensure_loaded(&*host);
         ores::publish_difficulty(level.difficulty(&*host));
         if state.loaded && time % 200 == 0 {
             crops::publish_climates(&*host, level, &state.camps, time);

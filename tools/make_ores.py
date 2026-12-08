@@ -1,4 +1,17 @@
-"""Generator for #232 Foundry ores, materials, worldgen features, tags, models, 16x16 textures, and contact sheet."""
+"""Data-driven generator for #232 Foundry ores.
+
+Reads every ore row from `data/<ns>/foundry_ores/*.json` (no hardcoded ore list) and generates:
+- Sunrise block & item definitions (`hardness` derived from `hit_points`)
+- Loot tables (exact `yield`, no Fortune)
+- Worldgen configured & placed features
+- Minecraft pickaxe & tool-tier block tags
+- Creative tab entries
+- Blockstates, block models, item definitions, item models
+- 16x16 vanilla-style textures from each row's `texture.pattern`, `texture.item_shape`, and `texture.palette`
+- en_us & de_de lang keys
+- Contact sheet at `docs/art/ores-232.png`
+"""
+import glob
 import json
 import os
 import random
@@ -16,12 +29,12 @@ def shade(rgb, k):
     return (clamp(rgb[0] * k), clamp(rgb[1] * k), clamp(rgb[2] * k))
 
 
-def blend(a, b, t):
-    return (
-        clamp(a[0] * (1 - t) + b[0] * t),
-        clamp(a[1] * (1 - t) + b[1] * t),
-        clamp(a[2] * (1 - t) + b[2] * t),
-    )
+def short_id(full_id):
+    return full_id.split(":", 1)[1] if ":" in full_id else full_id
+
+
+def ns_of(full_id):
+    return full_id.split(":", 1)[0] if ":" in full_id else NS
 
 
 def put_json(rel_path, data):
@@ -36,103 +49,14 @@ def put_json(rel_path, data):
         f.write(json.dumps(data, indent=2) + "\n")
 
 
-def save_tex(kind, name, img):
-    path = os.path.join(ROOT, "assets", NS, "textures", kind, f"{name}.png")
+def save_tex(ns, kind, name, img):
+    path = os.path.join(ROOT, "assets", ns, "textures", kind, f"{name}.png")
     os.makedirs(os.path.dirname(path), exist_ok=True)
     img.save(path)
 
 
-ORES = [
-    {
-        "stone": "compacted_plasteel",
-        "deepslate": "deepslate_compacted_plasteel",
-        "material": "plasteel",
-        "feature": "ore_compacted_plasteel",
-        "hp": 8000,
-        "hardness_stone": 16.0,
-        "hardness_deep": 24.0,
-        "resistance": 9.0,
-        "tier": "needs_diamond_tool",
-        "vein_size": 4,
-        "veins_per_chunk": 1,
-        "min_y": -64,
-        "max_y": 0,
-        "dist": "uniform",
-        "label": "Plasteel",
-    },
-    {
-        "stone": "silver_ore",
-        "deepslate": "deepslate_silver_ore",
-        "material": "silver",
-        "feature": "ore_silver",
-        "hp": 1500,
-        "hardness_stone": 3.0,
-        "hardness_deep": 4.5,
-        "resistance": 3.0,
-        "tier": "needs_stone_tool",
-        "vein_size": 9,
-        "veins_per_chunk": 7,
-        "min_y": -48,
-        "max_y": 48,
-        "dist": "trapezoid",
-        "label": "Silver",
-    },
-    {
-        "stone": "compacted_steel",
-        "deepslate": "deepslate_compacted_steel",
-        "material": "steel",
-        "feature": "ore_compacted_steel",
-        "hp": 1500,
-        "hardness_stone": 3.0,
-        "hardness_deep": 4.5,
-        "resistance": 3.0,
-        "tier": "needs_stone_tool",
-        "vein_size": 12,
-        "veins_per_chunk": 10,
-        "min_y": -32,
-        "max_y": 96,
-        "dist": "trapezoid",
-        "label": "Steel",
-    },
-    {
-        "stone": "uranium_ore",
-        "deepslate": "deepslate_uranium_ore",
-        "material": "uranium",
-        "feature": "ore_uranium",
-        "hp": 4000,
-        "hardness_stone": 8.0,
-        "hardness_deep": 12.0,
-        "resistance": 6.0,
-        "tier": "needs_iron_tool",
-        "vein_size": 5,
-        "veins_per_chunk": 2,
-        "min_y": -64,
-        "max_y": 16,
-        "dist": "uniform",
-        "label": "Uranium",
-    },
-    {
-        "stone": "jade_ore",
-        "deepslate": "deepslate_jade_ore",
-        "material": "jade",
-        "feature": "ore_jade",
-        "hp": 1500,
-        "hardness_stone": 3.0,
-        "hardness_deep": 4.5,
-        "resistance": 3.0,
-        "tier": "needs_iron_tool",
-        "vein_size": 6,
-        "veins_per_chunk": 4,
-        "min_y": -48,
-        "max_y": 32,
-        "dist": "trapezoid",
-        "label": "Jade",
-    },
-]
-
-
 # ---------------------------------------------------------------------------
-# Original shaded stone & deepslate rock bases (zero copied vanilla pixels)
+# Generic stone & deepslate rock bases + reusable ore patterns & item shapes
 # ---------------------------------------------------------------------------
 
 def draw_stone_base(seed):
@@ -184,10 +108,9 @@ def draw_deepslate_base(seed):
     return img
 
 
-# Distinct 16x16 ore vein masks: 0=rock, 1=shadow/rim, 2=midtone, 3=bright, 4=specular
-ORE_MASKS = {
-    # Compacted plasteel: crisp geometric high-tech composite plates/striations
-    "plasteel": [
+# Reusable vein pattern templates keyed by `texture.pattern` (0=rock, 1..4=palette[0..3])
+ORE_PATTERNS = {
+    "plates": [
         "0000000000000000",
         "0004332100000000",
         "0043322100000000",
@@ -205,8 +128,7 @@ ORE_MASKS = {
         "0000000221100000",
         "0000000000000000",
     ],
-    # Silver ore: clustered bright metallic nuggets
-    "silver": [
+    "nuggets": [
         "0000000000000000",
         "0000000004320000",
         "0043200043221000",
@@ -224,8 +146,7 @@ ORE_MASKS = {
         "0003210000000000",
         "0000000000000000",
     ],
-    # Compacted steel: heavy industrial layered iron-steel seams
-    "steel": [
+    "seams": [
         "0000000000000000",
         "0004321000000000",
         "0043222100004320",
@@ -243,8 +164,7 @@ ORE_MASKS = {
         "0000000032210000",
         "0000000001100000",
     ],
-    # Uranium ore: jagged glowing crystal veins
-    "uranium": [
+    "crystals": [
         "0000000000000000",
         "0000014310000000",
         "0000134210000000",
@@ -262,8 +182,7 @@ ORE_MASKS = {
         "0000000143210000",
         "0000000011100000",
     ],
-    # Jade ore: faceted lush gemstone seams
-    "jade": [
+    "gems": [
         "0000000000000000",
         "0000432000000000",
         "0004332100000000",
@@ -283,24 +202,107 @@ ORE_MASKS = {
     ],
 }
 
-# Color palettes: (rim/shadow, midtone, bright, specular)
-ORE_PALETTES = {
-    "plasteel": ((52, 76, 88), (118, 166, 184), (176, 224, 236), (228, 250, 255)),
-    "silver": ((96, 104, 114), (168, 178, 190), (218, 226, 236), (246, 250, 255)),
-    "steel": ((56, 60, 68), (104, 112, 122), (148, 158, 168), (192, 200, 208)),
-    "uranium": ((34, 46, 30), (88, 152, 46), (148, 224, 62), (212, 252, 118)),
-    "jade": ((22, 68, 48), (46, 144, 96), (94, 206, 144), (174, 244, 198)),
+# Reusable 16x16 item shape templates keyed by `texture.item_shape` (o=outline, D/S/M/B/H=palette ramp)
+ITEM_SHAPES = {
+    "bar_diag": [
+        "................",
+        "................",
+        "........oooo....",
+        "......ooHBBoo...",
+        ".....oHHBBMMoo..",
+        "....oHBBMMMSMo..",
+        "...oHBBMMMSSMo..",
+        "..oHBBMMMSSSMo..",
+        "..oBMMMSSSDDSo..",
+        "..oMMSSSDDDSo...",
+        "..oMSSSDDDSo....",
+        "..ooSDDDSoo.....",
+        "...ooSSoo.......",
+        ".....oo.........",
+        "................",
+        "................",
+    ],
+    "coins": [
+        "................",
+        "................",
+        ".....oooooo.....",
+        "...ooHHBBBBoo...",
+        "..oHHBBBBMMMo...",
+        "..oHBBMMMMSSo...",
+        "..ooMMMMSSSoo...",
+        "..oHooSSSooBo...",
+        "..oHBooooBMMo...",
+        "..oBBMMMMSSSo...",
+        "..ooMMMMSSSoo...",
+        "..oBBMMSSSSSo...",
+        "...ooSSSSSoo....",
+        ".....oooooo.....",
+        "................",
+        "................",
+    ],
+    "plate": [
+        "................",
+        "................",
+        "................",
+        ".....ooooooo....",
+        "...ooHHBBBBBoo..",
+        "..oHHBBMMMMMBo..",
+        "..oHBBMMMSSSMo..",
+        "..oBBMMSSSSSDoo.",
+        "..oBMMSSSDDDSo..",
+        "..oMMSSDDDDDSo..",
+        "..ooSSDDDDDSoo..",
+        "...ooDDDDDDoo...",
+        "....oooooooo....",
+        "................",
+        "................",
+        "................",
+    ],
+    "core": [
+        "................",
+        "................",
+        "......oooo......",
+        "....ooDDDDoo....",
+        "...oDDMMMSDDo...",
+        "..oDDMBBBMSDDo..",
+        "..oDMBHHHMMDDo..",
+        "..oDDMMMMMMDDo..",
+        "..oSDDMMMMDDS...",
+        "..oSSDDDDDDSSo..",
+        "..oSSDMHHMDSSo..",
+        "...oSDMMMMDSo...",
+        "...ooDDDDDSoo...",
+        ".....oooooo.....",
+        "................",
+        "................",
+    ],
+    "gem": [
+        "................",
+        "................",
+        "......oooo......",
+        ".....oHBBBo.....",
+        "....oHHBBBMo....",
+        "...oHBBMMMMMo...",
+        "..oHBBMMMSSSMo..",
+        "..oBBMMMSSSDSo..",
+        "..oBMMMSSSDDSo..",
+        "...oMMSSSDDSo...",
+        "...oMSSSDDDSo...",
+        "....oSSDDDSo....",
+        ".....oDDDSo.....",
+        "......oooo......",
+        "................",
+        "................",
+    ],
 }
 
 
-def draw_ore_block(material, is_deepslate, seed):
+def draw_ore_block(pattern, palette, is_deepslate, seed):
     base = draw_deepslate_base(seed) if is_deepslate else draw_stone_base(seed)
     px = base.load()
-    mask = ORE_MASKS[material]
-    c1, c2, c3, c4 = ORE_PALETTES[material]
+    mask = ORE_PATTERNS.get(pattern, ORE_PATTERNS["seams"])
+    colors = {i + 1: tuple(palette[i]) for i in range(4)}
     rnd = random.Random(seed + 77)
-    colors = {1: c1, 2: c2, 3: c3, 4: c4}
-    # Subtle dark rock recess immediately below/right of ore clusters for depth.
     for y in range(16):
         for x in range(16):
             v = int(mask[y][x])
@@ -315,11 +317,17 @@ def draw_ore_block(material, is_deepslate, seed):
     return base
 
 
-# ---------------------------------------------------------------------------
-# 16x16 RGBA Material Item Textures (original pixel art, distinct silhouettes)
-# ---------------------------------------------------------------------------
-
-def render_item_pattern(rows, cmap):
+def draw_item_from_palette(shape_name, palette):
+    rows = ITEM_SHAPES.get(shape_name, ITEM_SHAPES["plate"])
+    c0, c1, c2, c3 = [tuple(c) for c in palette]
+    cmap = {
+        "o": shade(c0, 0.58),
+        "D": c0,
+        "S": shade(c1, 0.84),
+        "M": c1,
+        "B": c2,
+        "H": c3,
+    }
     img = Image.new("RGBA", (16, 16), (0, 0, 0, 0))
     px = img.load()
     for y, row in enumerate(rows):
@@ -330,154 +338,23 @@ def render_item_pattern(rows, cmap):
     return img
 
 
-ITEM_SPRITES = {
-    # Plasteel: sleek beveled futuristic alloy bar with bright cyan-silver sheen
-    "plasteel": (
-        [
-            "................",
-            "................",
-            "........oooo....",
-            "......ooHBBoo...",
-            ".....oHHBBMMoo..",
-            "....oHBBMMMSMo..",
-            "...oHBBMMMSSMo..",
-            "..oHBBMMMSSSMo..",
-            "..oBMMMSSSDDSo..",
-            "..oMMSSSDDDSo...",
-            "..oMSSSDDDSo....",
-            "..ooSDDDSoo.....",
-            "...ooSSoo.......",
-            ".....oo.........",
-            "................",
-            "................",
-        ],
-        {
-            "o": (28, 46, 56),
-            "D": (64, 102, 118),
-            "S": (96, 146, 164),
-            "M": (138, 192, 208),
-            "B": (186, 232, 242),
-            "H": (236, 252, 255),
-        },
-    ),
-    # Silver: gleaming stacked silver coins / bullion cluster
-    "silver": (
-        [
-            "................",
-            "................",
-            ".....oooooo.....",
-            "...ooHHBBBBoo...",
-            "..oHHBBBBMMMo...",
-            "..oHBBMMMMSSo...",
-            "..ooMMMMSSSoo...",
-            "..oHooSSSooBo...",
-            "..oHBooooBMMo...",
-            "..oBBMMMMSSSo...",
-            "..ooMMMMSSSoo...",
-            "..oBBMMSSSSSo...",
-            "...ooSSSSSoo....",
-            ".....oooooo.....",
-            "................",
-            "................",
-        ],
-        {
-            "o": (52, 58, 66),
-            "S": (122, 132, 144),
-            "M": (172, 182, 194),
-            "B": (216, 224, 234),
-            "H": (248, 252, 255),
-        },
-    ),
-    # Steel: heavy industrial beveled steel bar/plate
-    "steel": (
-        [
-            "................",
-            "................",
-            "................",
-            ".....ooooooo....",
-            "...ooHHBBBBBoo..",
-            "..oHHBBMMMMMBo..",
-            "..oHBBMMMSSSMo..",
-            "..oBBMMSSSSSDoo.",
-            "..oBMMSSSDDDSo..",
-            "..oMMSSDDDDDSo..",
-            "..ooSSDDDDDSoo..",
-            "...ooDDDDDDoo...",
-            "....oooooooo....",
-            "................",
-            "................",
-            "................",
-        ],
-        {
-            "o": (34, 38, 44),
-            "D": (72, 78, 86),
-            "S": (102, 110, 120),
-            "M": (138, 148, 158),
-            "B": (176, 184, 194),
-            "H": (214, 222, 230),
-        },
-    ),
-    # Uranium: heavy dark metallic fuel-pellet cluster with glowing green core
-    "uranium": (
-        [
-            "................",
-            "................",
-            "......oooo......",
-            "....ooDDDDoo....",
-            "...oDDGGGSDDo...",
-            "..oDDGHHHGSDDo..",
-            "..oDGHHHHGGDDo..",
-            "..oDDGGGGGGDDo..",
-            "..oSDDGGGGDDS...",
-            "..oSSDDDDDDSSo..",
-            "..oSSDGHHGDSSo..",
-            "...oSDGGGGDSo...",
-            "...ooDDDDDSoo...",
-            ".....oooooo.....",
-            "................",
-            "................",
-        ],
-        {
-            "o": (22, 30, 22),
-            "D": (48, 60, 48),
-            "S": (72, 86, 70),
-            "G": (108, 196, 48),
-            "H": (196, 252, 92),
-        },
-    ),
-    # Jade: faceted translucent emerald-jade gemstone
-    "jade": (
-        [
-            "................",
-            "................",
-            "......oooo......",
-            ".....oHBBBo.....",
-            "....oHHBBBMo....",
-            "...oHBBMMMMMo...",
-            "..oHBBMMMSSSMo..",
-            "..oBBMMMSSSDSo..",
-            "..oBMMMSSSDDSo..",
-            "...oMMSSSDDSo...",
-            "...oMSSSDDDSo...",
-            "....oSSDDDSo....",
-            ".....oDDDSo.....",
-            "......oooo......",
-            "................",
-            "................",
-        ],
-        {
-            "o": (16, 48, 34),
-            "D": (28, 96, 64),
-            "S": (48, 146, 98),
-            "M": (76, 186, 128),
-            "B": (126, 224, 166),
-            "H": (198, 252, 218),
-        },
-    ),
-}
+def load_ore_rows():
+    pattern = os.path.join(ROOT, "data", "*", "foundry_ores", "*.json")
+    rows = []
+    for path in sorted(glob.glob(pattern)):
+        with open(path, "r", encoding="utf-8") as f:
+            rows.append(json.load(f))
+    return rows
+
+
+def hardness_of(hp, is_deepslate):
+    base = (hp / 1500.0) * 3.0
+    return round(base * 1.5 if is_deepslate else base, 1)
 
 
 def generate_data_and_assets():
+    rows = load_ore_rows()
+    put_json(f"data/{NS}/foundry_ores_bundle.json", rows)
     stone_imgs = []
     deep_imgs = []
     item_imgs = []
@@ -489,34 +366,50 @@ def generate_data_and_assets():
         "needs_diamond_tool": [],
     }
     creative_entries = []
+    lang_additions = {"en_us.json": [], "de_de.json": []}
 
-    for idx, ore in enumerate(ORES):
-        mat = ore["material"]
-        stone = ore["stone"]
-        deep = ore["deepslate"]
-        feat = ore["feature"]
+    tier_to_tag = {
+        "stone": "needs_stone_tool",
+        "iron": "needs_iron_tool",
+        "diamond": "needs_diamond_tool",
+        "netherite": "needs_diamond_tool",
+    }
 
-        # 1. Sunrise block definitions (stone + deepslate)
-        for name, hardness, sounds in [
-            (stone, ore["hardness_stone"], "minecraft:stone"),
-            (deep, ore["hardness_deep"], "minecraft:deepslate"),
-        ]:
+    for idx, row in enumerate(rows):
+        block_ns = ns_of(row["id"])
+        stone = short_id(row["id"])
+        deep = short_id(row["deepslate_id"]) if row.get("deepslate_id") else None
+        mat_ns = ns_of(row["drop_item"])
+        mat = short_id(row["drop_item"])
+        hp = row["hit_points"]
+        drop_yield = row["yield"]
+        res = row.get("explosion_resistance", 3.0)
+        tier_tag = tier_to_tag.get(row["min_tool_tier"])
+        tex = row.get("texture", {})
+        pat = tex.get("pattern", "seams")
+        shape = tex.get("item_shape", "plate")
+        pal = tex.get("palette", [[60, 60, 60], [110, 110, 110], [160, 160, 160], [210, 210, 210]])
+
+        variants = [(stone, False, "minecraft:stone")]
+        if deep:
+            variants.append((deep, True, "minecraft:deepslate"))
+
+        for name, is_deep, sounds in variants:
             put_json(
-                f"data/{NS}/sunrise/block/{name}.json",
+                f"data/{block_ns}/sunrise/block/{name}.json",
                 {
                     "template": "minecraft:stone",
                     "properties": {
-                        "hardness": hardness,
-                        "explosion_resistance": ore["resistance"],
+                        "hardness": hardness_of(hp, is_deep),
+                        "explosion_resistance": res,
                         "sounds": sounds,
                         "requires_tool": True,
                         "ignited_by_lava": False,
                     },
                 },
             )
-            # Loot table: exact 40 drops, no Fortune bonus
             put_json(
-                f"data/{NS}/loot_table/blocks/{name}.json",
+                f"data/{block_ns}/loot_table/blocks/{name}.json",
                 {
                     "type": "minecraft:block",
                     "pools": [
@@ -525,122 +418,126 @@ def generate_data_and_assets():
                             "entries": [
                                 {
                                     "type": "minecraft:item",
-                                    "name": f"{NS}:{mat}",
+                                    "name": row["drop_item"],
                                     "functions": [
                                         {
                                             "function": "minecraft:set_count",
-                                            "count": 40,
+                                            "count": drop_yield,
                                         }
                                     ],
                                 }
                             ],
-                            "conditions": [
-                                {
-                                    "condition": "minecraft:survives_explosion",
-                                }
-                            ],
+                            "conditions": [{"condition": "minecraft:survives_explosion"}],
                         }
                     ],
-                    "random_sequence": f"{NS}:blocks/{name}",
+                    "random_sequence": f"{block_ns}:blocks/{name}",
                 },
             )
-            # Blockstate, block model, block item def
             put_json(
-                f"assets/{NS}/blockstates/{name}.json",
-                {"variants": {"": {"model": f"{NS}:block/{name}"}}},
+                f"assets/{block_ns}/blockstates/{name}.json",
+                {"variants": {"": {"model": f"{block_ns}:block/{name}"}}},
             )
             put_json(
-                f"assets/{NS}/models/block/{name}.json",
-                {"parent": "minecraft:block/cube_all", "textures": {"all": f"{NS}:block/{name}"}},
+                f"assets/{block_ns}/models/block/{name}.json",
+                {"parent": "minecraft:block/cube_all", "textures": {"all": f"{block_ns}:block/{name}"}},
             )
             put_json(
-                f"assets/{NS}/items/{name}.json",
-                {"model": {"type": "minecraft:model", "model": f"{NS}:block/{name}"}},
+                f"assets/{block_ns}/items/{name}.json",
+                {"model": {"type": "minecraft:model", "model": f"{block_ns}:block/{name}"}},
             )
-            full_id = f"{NS}:{name}"
+            full_id = f"{block_ns}:{name}"
             pickaxe_blocks.append(full_id)
-            tier_buckets[ore["tier"]].append(full_id)
+            if tier_tag:
+                tier_buckets[tier_tag].append(full_id)
             creative_entries.append(full_id)
 
-        # 2. Sunrise material item definition (vanilla max stack 64; #230 handles overrides)
         put_json(
-            f"data/{NS}/sunrise/item/{mat}.json",
+            f"data/{mat_ns}/sunrise/item/{mat}.json",
             {"template": "minecraft:paper", "max_stack_size": 64},
         )
         put_json(
-            f"assets/{NS}/items/{mat}.json",
-            {"model": {"type": "minecraft:model", "model": f"{NS}:item/{mat}"}},
+            f"assets/{mat_ns}/items/{mat}.json",
+            {"model": {"type": "minecraft:model", "model": f"{mat_ns}:item/{mat}"}},
         )
         put_json(
-            f"assets/{NS}/models/item/{mat}.json",
-            {"parent": "minecraft:item/generated", "textures": {"layer0": f"{NS}:item/{mat}"}},
+            f"assets/{mat_ns}/models/item/{mat}.json",
+            {"parent": "minecraft:item/generated", "textures": {"layer0": f"{mat_ns}:item/{mat}"}},
         )
-        creative_entries.append(f"{NS}:{mat}")
+        creative_entries.append(row["drop_item"])
 
-        # 3. Data-driven worldgen configured feature & placed feature
-        put_json(
-            f"data/{NS}/worldgen/feature/{feat}.json",
-            {
-                "type": "minecraft:ore",
-                "size": ore["vein_size"],
-                "discard_chance_on_air_exposure": 0.0,
-                "targets": [
+        wg = row.get("worldgen")
+        if wg:
+            feat_ns = ns_of(wg["feature"])
+            feat = short_id(wg["feature"])
+            targets = [
+                {
+                    "target": {"predicate_type": "minecraft:tag_match", "tag": "minecraft:stone_ore_replaceables"},
+                    "state": row["id"],
+                }
+            ]
+            if row.get("deepslate_id"):
+                targets.append(
                     {
-                        "target": {
-                            "predicate_type": "minecraft:tag_match",
-                            "tag": "minecraft:stone_ore_replaceables",
+                        "target": {"predicate_type": "minecraft:tag_match", "tag": "minecraft:deepslate_ore_replaceables"},
+                        "state": row["deepslate_id"],
+                    }
+                )
+            put_json(
+                f"data/{feat_ns}/worldgen/feature/{feat}.json",
+                {
+                    "type": "minecraft:ore",
+                    "size": wg["vein_size"],
+                    "discard_chance_on_air_exposure": 0.0,
+                    "targets": targets,
+                },
+            )
+            put_json(
+                f"data/{feat_ns}/worldgen/placed_feature/{feat}.json",
+                {
+                    "feature": wg["feature"],
+                    "placement": [
+                        {"type": "minecraft:count", "count": wg["veins_per_chunk"]},
+                        {"type": "minecraft:in_square"},
+                        {
+                            "type": "minecraft:height_range",
+                            "height": {
+                                "type": f"minecraft:{wg.get('distribution', 'trapezoid')}",
+                                "min_inclusive": {"absolute": wg["min_y"]},
+                                "max_inclusive": {"absolute": wg["max_y"]},
+                            },
                         },
-                        "state": f"{NS}:{stone}",
-                    },
-                    {
-                        "target": {
-                            "predicate_type": "minecraft:tag_match",
-                            "tag": "minecraft:deepslate_ore_replaceables",
-                        },
-                        "state": f"{NS}:{deep}",
-                    },
-                ],
-            },
-        )
-        height_spec = {
-            "type": f"minecraft:{ore['dist']}",
-            "min_inclusive": {"absolute": ore["min_y"]},
-            "max_inclusive": {"absolute": ore["max_y"]},
-        }
-        put_json(
-            f"data/{NS}/worldgen/placed_feature/{feat}.json",
-            {
-                "feature": f"{NS}:{feat}",
-                "placement": [
-                    {"type": "minecraft:count", "count": ore["veins_per_chunk"]},
-                    {"type": "minecraft:in_square"},
-                    {"type": "minecraft:height_range", "height": height_spec},
-                    {"type": "minecraft:biome"},
-                ],
-            },
-        )
+                        {"type": "minecraft:biome"},
+                    ],
+                },
+            )
 
-        # 4. Textures
-        s_img = draw_ore_block(mat, False, 2320 + idx * 17)
-        d_img = draw_ore_block(mat, True, 2320 + idx * 17 + 5)
-        rows, cmap = ITEM_SPRITES[mat]
-        i_img = render_item_pattern(rows, cmap)
+        s_img = draw_ore_block(pat, pal, False, 2320 + idx * 17)
+        save_tex(block_ns, "block", stone, s_img)
+        lbl = row.get("lang", {}).get("en_us", {}).get("item", mat.capitalize())
+        stone_imgs.append((lbl, s_img))
 
-        save_tex("block", stone, s_img)
-        save_tex("block", deep, d_img)
-        save_tex("item", mat, i_img)
-        stone_imgs.append((ore["label"], s_img))
-        deep_imgs.append((f"Deep {ore['label']}", d_img))
-        item_imgs.append((mat.capitalize(), i_img))
+        if deep:
+            d_img = draw_ore_block(pat, pal, True, 2320 + idx * 17 + 5)
+            save_tex(block_ns, "block", deep, d_img)
+            deep_imgs.append((f"Deep {lbl}", d_img))
 
-    # 5. Tool tier tags (new files)
+        i_img = draw_item_from_palette(shape, pal)
+        save_tex(mat_ns, "item", mat, i_img)
+        item_imgs.append((lbl, i_img))
+
+        for loc_key, fname in [("en_us", "en_us.json"), ("de_de", "de_de.json")]:
+            loc = row.get("lang", {}).get(loc_key, {})
+            if "block" in loc:
+                lang_additions[fname].append((f"block.{block_ns}.{stone}", loc["block"]))
+            if deep and "deepslate" in loc:
+                lang_additions[fname].append((f"block.{block_ns}.{deep}", loc["deepslate"]))
+            if "item" in loc:
+                lang_additions[fname].append((f"item.{mat_ns}.{mat}", loc["item"]))
+
     for tag_name, values in tier_buckets.items():
-        put_json(
-            f"data/minecraft/tags/block/{tag_name}.json",
-            {"replace": False, "values": values},
-        )
+        if values:
+            put_json(f"data/minecraft/tags/block/{tag_name}.json", {"replace": False, "values": values})
 
-    # 6. Append to pickaxe.json preserving existing entries and line endings
     pickaxe_path = os.path.join(ROOT, "data/minecraft/tags/block/mineable/pickaxe.json")
     with open(pickaxe_path, "rb") as f:
         raw = f.read()
@@ -652,7 +549,6 @@ def generate_data_and_assets():
     with open(pickaxe_path, "w", encoding="utf-8", newline=nl) as f:
         f.write(json.dumps(pdata, indent=2) + "\n")
 
-    # 7. Append to creative_tab/main.json preserving existing entries and line endings
     tab_path = os.path.join(ROOT, f"data/{NS}/sunrise/creative_tab/main.json")
     with open(tab_path, "rb") as f:
         raw = f.read()
@@ -664,43 +560,6 @@ def generate_data_and_assets():
     with open(tab_path, "w", encoding="utf-8", newline=nl) as f:
         f.write(json.dumps(tdata, indent=2) + "\n")
 
-    # 8. Append lang keys to en_us.json and de_de.json without re-serialising existing lines
-    lang_additions = {
-        "en_us.json": [
-            ("block.foundry_settlements.compacted_plasteel", "Compacted Plasteel"),
-            ("block.foundry_settlements.deepslate_compacted_plasteel", "Deepslate Compacted Plasteel"),
-            ("block.foundry_settlements.silver_ore", "Silver Ore"),
-            ("block.foundry_settlements.deepslate_silver_ore", "Deepslate Silver Ore"),
-            ("block.foundry_settlements.compacted_steel", "Compacted Steel"),
-            ("block.foundry_settlements.deepslate_compacted_steel", "Deepslate Compacted Steel"),
-            ("block.foundry_settlements.uranium_ore", "Uranium Ore"),
-            ("block.foundry_settlements.deepslate_uranium_ore", "Deepslate Uranium Ore"),
-            ("block.foundry_settlements.jade_ore", "Jade Ore"),
-            ("block.foundry_settlements.deepslate_jade_ore", "Deepslate Jade Ore"),
-            ("item.foundry_settlements.plasteel", "Plasteel"),
-            ("item.foundry_settlements.silver", "Silver"),
-            ("item.foundry_settlements.steel", "Steel"),
-            ("item.foundry_settlements.uranium", "Uranium"),
-            ("item.foundry_settlements.jade", "Jade"),
-        ],
-        "de_de.json": [
-            ("block.foundry_settlements.compacted_plasteel", "Verdichteter Plaststahl"),
-            ("block.foundry_settlements.deepslate_compacted_plasteel", "Tiefenschiefer-Verdichteter Plaststahl"),
-            ("block.foundry_settlements.silver_ore", "Silbererz"),
-            ("block.foundry_settlements.deepslate_silver_ore", "Tiefenschiefer-Silbererz"),
-            ("block.foundry_settlements.compacted_steel", "Verdichteter Stahl"),
-            ("block.foundry_settlements.deepslate_compacted_steel", "Tiefenschiefer-Verdichteter Stahl"),
-            ("block.foundry_settlements.uranium_ore", "Uranerz"),
-            ("block.foundry_settlements.deepslate_uranium_ore", "Tiefenschiefer-Uranerz"),
-            ("block.foundry_settlements.jade_ore", "Jadeerz"),
-            ("block.foundry_settlements.deepslate_jade_ore", "Tiefenschiefer-Jadeerz"),
-            ("item.foundry_settlements.plasteel", "Plaststahl"),
-            ("item.foundry_settlements.silver", "Silber"),
-            ("item.foundry_settlements.steel", "Stahl"),
-            ("item.foundry_settlements.uranium", "Uran"),
-            ("item.foundry_settlements.jade", "Jadestein"),
-        ],
-    }
     for fname, entries in lang_additions.items():
         lpath = os.path.join(ROOT, "assets", NS, "lang", fname)
         with open(lpath, "rb") as f:
@@ -717,30 +576,23 @@ def generate_data_and_assets():
             with open(lpath, "wb") as f:
                 f.write(out)
 
-    # 9. Contact sheet (docs/art/ores-232.png)
+    # Contact sheet
     scale = 6
-    tile = 16 * scale  # 96px
+    tile = 16 * scale
     pad = 22
     label_h = 20
     header_h = 36
-    cols = len(ORES)
-    rows_n = 3
+    cols = len(rows)
     w = pad + cols * (tile + pad)
-    h = header_h + pad + rows_n * (tile + label_h + pad)
+    h = header_h + pad + 3 * (tile + label_h + pad)
     sheet = Image.new("RGB", (w, h), (26, 28, 34))
     draw = ImageDraw.Draw(sheet)
-    draw.text((pad, 12), "Foundry Settlements #232 - Ore Blocks (Stone & Deepslate) & Material Items (16x16 @ 6x)", fill=(230, 234, 242))
+    draw.text((pad, 12), "Foundry Settlements #232 - Data-Driven Ores & Material Items (16x16 @ 6x)", fill=(230, 234, 242))
 
-    row_groups = [
-        ("Stone Ores", stone_imgs),
-        ("Deepslate Ores", deep_imgs),
-        ("Material Items", item_imgs),
-    ]
-    for r, (_, group) in enumerate(row_groups):
+    for r, group in enumerate([stone_imgs, deep_imgs, item_imgs]):
         y0 = header_h + pad + r * (tile + label_h + pad)
         for c, (lbl, im) in enumerate(group):
             x0 = pad + c * (tile + pad)
-            # Subtle dark slot background for transparent items
             draw.rectangle([x0 - 3, y0 - 3, x0 + tile + 2, y0 + tile + 2], fill=(42, 46, 54), outline=(74, 80, 92))
             up = im.resize((tile, tile), Image.NEAREST)
             if up.mode == "RGBA":
@@ -752,7 +604,7 @@ def generate_data_and_assets():
     sheet_path = os.path.join(ROOT, "docs", "art", "ores-232.png")
     os.makedirs(os.path.dirname(sheet_path), exist_ok=True)
     sheet.save(sheet_path)
-    print("Generated ores, items, worldgen, tags, textures, and contact sheet:", sheet_path)
+    print(f"Generated {len(rows)} data-driven ores and contact sheet:", sheet_path)
 
 
 if __name__ == "__main__":
