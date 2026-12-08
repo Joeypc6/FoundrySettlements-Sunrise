@@ -2,14 +2,14 @@
 //! and the citizen tabs): what the server shows for one colonist on each tab, and the click every row
 //! of it stands for. Drawing is `compose::paper`.
 //!
-//! Tabs: 0 overview (needs, health, the actions), 1 the body (capacities and every part, fingers and
-//! toes under their hand or foot, from `body_sheet::rows`), 2 the operation bills with their reasons,
-//! 3 mood with its thoughts and memories, 4 skills and work priorities, 5 clothes, gear and rooms,
-//! 6 social (taken captives, partner and family, friends, rivals, others).
-//! Tab 7 is not in the strip: Banish asks to be confirmed there.
+//! Tabs: overview (needs, health, the actions), the body (capacities and every part, fingers and
+//! toes under their hand or foot, from `body_sheet::rows`), the operation bills with their reasons,
+//! mood with its thoughts and memories, skills and work priorities, clothes, gear and rooms,
+//! social (`social.rs`). Banish asks to be confirmed on a page the strip doesn't show.
 
 use super::build::Targets;
 use super::paper::{PartState, PaperView, Row, Rows, Tone};
+use super::registry::{self, Subject, TabCtx, TabDef, Window};
 use super::view::{Body, Txt, View};
 use crate::core::body::Flow;
 use crate::core::camp::{Camp, Colonist, FULL};
@@ -17,47 +17,67 @@ use crate::core::garments::Preset;
 use crate::core::operations::{chance_line, op_line, part_line};
 use crate::core::permissions::Action;
 use crate::core::screens::{Click, Live, Screen};
-use crate::core::{Line, Reason, Work, body_sheet, people, short};
+use crate::core::{ColonistId, Line, Reason, Work, body_sheet, people, short};
 use crate::line;
 
-/// The tabs in the strip; the banish confirmation is one past them.
-pub const TABS: u8 = 7;
-/// The social tab (KIDNAP K5).
-pub const SOCIAL: u8 = 6;
-pub const CONFIRM: u8 = TABS;
+pub const OVERVIEW: TabDef = TabDef::rows(Window::Body, "foundry:body/overview", "main", "ui.foundry_settlements.body_tab_overview", 100, 17, |b, x| {
+    if let Some(c) = x.colonist() {
+        overview(b, c, x.live)
+    }
+});
+pub const BODY: TabDef = TabDef::rows(Window::Body, "foundry:body/body", "stats", "ui.foundry_settlements.body_tab_body", 200, 12, |b, x| {
+    if let Some(c) = x.colonist() {
+        body(b, c)
+    }
+});
+pub const OPERATIONS: TabDef = TabDef::rows(Window::Body, "foundry:body/operations", "requests", "ui.foundry_settlements.body_tab_operations", 300, 24, |b, x| {
+    if let Some(c) = x.colonist() {
+        operations(b, c, x.live)
+    }
+});
+pub const MOOD: TabDef = TabDef::rows(Window::Body, "foundry:body/mood", "happiness", "ui.foundry_settlements.body_tab_mood", 400, 13, |b, x| {
+    if let Some(c) = x.colonist() {
+        mood(b, c)
+    }
+});
+pub const SKILLS: TabDef = TabDef::rows(Window::Body, "foundry:body/skills", "workers", "ui.foundry_settlements.body_tab_skills", 500, 13, |b, x| {
+    if let Some(c) = x.colonist() {
+        skills(b, c)
+    }
+});
+pub const GEAR: TabDef = TabDef::rows(Window::Body, "foundry:body/gear", "inventory", "ui.foundry_settlements.body_tab_gear", 600, 17, |b, x| {
+    if let Some(c) = x.colonist() {
+        gear(b, c, x.live)
+    }
+});
+pub const CONFIRM: TabDef = TabDef::rows(Window::Body, "foundry:body/banish_confirm", "main", "ui.foundry_settlements.body_banish", u16::MAX, 17, |b, x| {
+    if let Some(c) = x.colonist() {
+        confirm(b, c)
+    }
+})
+.hidden();
+
+/// The screen of the body sheet at `tab`.
+pub fn open(id: ColonistId, tab: &TabDef) -> Screen {
+    Screen::ColonistTab(id, registry::slot(tab))
+}
 
 /// The window for `screen` if it is a body sheet (`None` for another screen or a colonist who is gone).
 pub fn view(camp: &Camp, screen: Screen, viewer: u128, live: &Live, scroll: u16) -> Option<(View, Targets)> {
-    let (id, tab) = match screen {
+    let (id, slot) = match screen {
         Screen::Colonist(id) => (id, 0),
-        Screen::ColonistTab(id, tab) => (id, tab.min(CONFIRM)),
+        Screen::ColonistTab(id, slot) => (id, slot),
         _ => return None,
     };
     let c = camp.colonists.iter().find(|c| c.id == id)?;
-    let mut b = Rows::new(camp, viewer);
-    let row_h = match tab {
-        0 | 5 | CONFIRM => 17,
-        1 => 12,
-        2 | SOCIAL => 24,
-        _ => 13,
-    };
-    match tab {
-        0 => overview(&mut b, c, live),
-        1 => body(&mut b, c),
-        2 => operations(&mut b, c, live),
-        3 => mood(&mut b, c),
-        4 => skills(&mut b, c),
-        5 => gear(&mut b, c, live),
-        SOCIAL => super::social::build(&mut b, c),
-        _ => confirm(&mut b, c),
-    }
+    let (tab, row_h, mut b) = registry::page(Window::Body, slot, &TabCtx { camp, viewer, live, subject: Subject::Colonist(c) })?;
     let title = Txt::from(line!("screen.foundry_settlements.colonist_title", "%s - level %s", &c.name, c.level()));
     let role: Line = c.hired.map_or_else(|| line!("message.foundry_settlements.colonist_cap", "Colonist"), |w| w.title_line());
     let sub = Txt::from(line!("screen.foundry_settlements.sheet_role_mood", "%s - %s", role, people::mood_line(c.mood)));
     let rows = std::mem::take(&mut b.rows);
     let clicks = std::mem::take(&mut b.clicks);
     let paper = PaperView { tab, title: title.clone(), sub, row_h, rows, back: true };
-    let view = View { title, scroll, manage: camp.can(viewer, Action::ManageHuts), edit_perms: camp.can(viewer, Action::EditPermissions), body: Body::Colonist(paper) };
+    let view = View { title, scroll, manage: camp.can(viewer, Action::ManageHuts), edit_perms: camp.can(viewer, Action::EditPermissions), hidden_tabs: 0, body: Body::Colonist(paper) };
     Some((view, super::paper::targets(screen, clicks)))
 }
 
@@ -93,9 +113,8 @@ fn overview(b: &mut Rows, c: &Colonist, live: &Live) {
     if let Some(stage) = c.poison.as_ref().and_then(|p| crate::core::poison::stage(p, camp.rt.last_tick.unwrap_or(0))) {
         b.push(Row::text(Txt::from(line!("screen.foundry_settlements.food_poisoning", "Food poisoning (%s)", stage.line())), Tone::Bad));
     }
-    let to = |tab: u8| Click::Open(Screen::ColonistTab(c.id, tab));
     b.button(None, Txt::key("screen.foundry_settlements.operations_button"), Some(Txt::from(line!("screen.foundry_settlements.operations_lore", "Order surgery: remove, install or replace parts"))), Click::Open(Screen::Operations(c.id)), true, false);
-    b.button(None, Txt::key("ui.foundry_settlements.body_banish"), Some(Txt::key("ui.foundry_settlements.body_banish_tip")), to(CONFIRM), c.prisoner.is_none() && b.allowed(&Click::Banish { id: c.id }), false);
+    b.button(None, Txt::key("ui.foundry_settlements.body_banish"), Some(Txt::key("ui.foundry_settlements.body_banish_tip")), Click::Open(open(c.id, &CONFIRM)), c.prisoner.is_none() && b.allowed(&Click::Banish { id: c.id }), false);
 }
 
 fn body(b: &mut Rows, c: &Colonist) {

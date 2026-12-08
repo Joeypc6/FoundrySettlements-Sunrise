@@ -13,17 +13,6 @@ use super::wire::{Reader, Writer};
 /// The most rows a paper window carries.
 pub const MAX_PAPER_ROWS: usize = 300;
 
-/// Which paper window a view is.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Paper {
-    Hut,
-    Body,
-    /// The colony sheets: stock, orders and zones, trade, operations (`sheet.rs`).
-    Colony,
-    /// KIDNAP K7b: the rumour letter (parchment page, no side tabs).
-    Letter,
-}
-
 /// How a row's text is coloured.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
@@ -283,7 +272,7 @@ fn read_opt(r: &mut Reader) -> Option<Option<Txt>> {
 /// One tab of a paper window.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PaperView {
-    /// The side tab shown (an index into [`tabs`] of the window, or one past them for a hidden page).
+    /// The slot of the tab shown (`registry::tabs`).
     pub tab: u8,
     /// The header strip's text.
     pub title: Txt,
@@ -321,39 +310,6 @@ impl PaperView {
             rows.push(Row::read(r)?);
         }
         (row_h >= 8).then_some(PaperView { tab, title, sub, row_h, rows, back })
-    }
-}
-
-/// The side tabs of a paper window: (the icon texture, the lang key of its name).
-pub fn tabs(window: Paper) -> &'static [(&'static str, &'static str)] {
-    match window {
-        Paper::Hut => &[
-            ("info", "ui.foundry_settlements.hut_tab_home"),
-            ("workers", "ui.foundry_settlements.hut_tab_workers"),
-            ("stats", "ui.foundry_settlements.hut_tab_build"),
-            ("settings", "ui.foundry_settlements.hut_tab_settings"),
-            ("requests", "ui.foundry_settlements.hut_tab_requests"),
-        ],
-        Paper::Body => &[
-            ("main", "ui.foundry_settlements.body_tab_overview"),
-            ("stats", "ui.foundry_settlements.body_tab_body"),
-            ("requests", "ui.foundry_settlements.body_tab_operations"),
-            ("happiness", "ui.foundry_settlements.body_tab_mood"),
-            ("workers", "ui.foundry_settlements.body_tab_skills"),
-            ("inventory", "ui.foundry_settlements.body_tab_gear"),
-            ("family", "ui.foundry_settlements.body_tab_social"),
-        ],
-        // The pages the chest menus' bottom row linked to (`sheet::TAB_SCREENS`, same order).
-        Paper::Colony => &[
-            ("main", "screen.foundry_settlements.roster"),
-            ("info", "screen.foundry_settlements.orders"),
-            ("inventory", "screen.foundry_settlements.stock"),
-            ("requests", "screen.foundry_settlements.requests"),
-            ("stats", "screen.foundry_settlements.research"),
-            ("happiness", "screen.foundry_settlements.rooms_button"),
-            ("workers", "screen.foundry_settlements.permissions"),
-        ],
-        Paper::Letter => &[],
     }
 }
 

@@ -30,7 +30,8 @@ pub const CONTENT_Y: f32 = 48.0;
 
 /// The side tabs (MineColonies: ribbons 31 x 14 at x 56 from y 73, every 24 px; wax icons 17 x 17 at x 62;
 /// the hover label 104 x 14 at x -17).
-pub const TAB_COUNT: usize = 6;
+/// The ribbon textures down the strip, by place.
+pub const TAB_RIBBONS: [u8; 6] = [1, 4, 3, 2, 5, 6];
 pub const TAB_STEP: f32 = 24.0;
 pub const TAB_Y: f32 = 73.0;
 pub const TAB_RIBBON: [f32; 2] = [31.0, 14.0];
