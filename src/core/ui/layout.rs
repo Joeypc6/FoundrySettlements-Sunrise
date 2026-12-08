@@ -115,6 +115,7 @@ pub const TEXTURES: &[(&str, [f32; 2])] = &[
     ("main", [20.0, 20.0]),
     ("happiness", [20.0, 20.0]),
     ("inventory", [20.0, 20.0]),
+    ("family", [20.0, 20.0]),
     // The research window (`textures/gui/research/`).
     ("research_button_medium_blue", [175.0, 21.0]),
     ("research_button_medium_light_gray", [175.0, 21.0]),

@@ -192,8 +192,8 @@ pub(crate) fn run_click(s: &mut State, uuid: u128, camp_id: &CampKey, screen: Sc
     if screens::click_needs(click).is_some_and(|need| !camp.can(uuid, need)) {
         return Some(screen);
     }
-    let changes = !matches!(click, Click::Nothing | Click::Open(_) | Click::Close | Click::ResearchView { .. });
-    let next = screens::apply_styled(camp, screen, click, right, styled);
+    let changes = !matches!(click, Click::Nothing | Click::Open(_) | Click::Close | Click::ResearchView { .. } | Click::ReadLetter { .. });
+    let next = screens::apply_by(camp, uuid, screen, click, right, styled);
     if changes {
         s.dirty = true;
     }

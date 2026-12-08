@@ -122,6 +122,10 @@ pub enum Click {
     // FACTIONS-EVO U1 (begin)
     FactionGift { faction: u8 },
     // FACTIONS-EVO U1 (end)
+    // KIDNAP K5 (begin)
+    PayRansom { record: u32 },
+    ReadLetter { record: u32 },
+    // KIDNAP K5 (end)
     Infest(super::infest::InfestClick),
     Close,
 }
@@ -196,7 +200,13 @@ pub type Styled<'a> = &'a dyn Fn(&str, &str, u8) -> Option<super::blueprint::Blu
 /// [`apply`] with the adapter's styled-blueprint lookup, which a hut's Repair and Remove clicks need
 /// to order the building the hut stands as (its style, building and level), as `/foundry repair` does.
 pub fn apply_styled(camp: &mut Camp, screen: Screen, click: &Click, right: bool, styled: Styled) -> Option<Screen> {
-    let next = apply_click(camp, screen, click, right, styled);
+    let owner = camp.owner;
+    apply_by(camp, owner, screen, click, right, styled)
+}
+
+/// [`apply_styled`] attributed to `player` (used for clicks that queue a player-authorized action).
+pub fn apply_by(camp: &mut Camp, player: u128, screen: Screen, click: &Click, right: bool, styled: Styled) -> Option<Screen> {
+    let next = apply_click(camp, player, screen, click, right, styled);
     // A room's Back button returns to the screen it was opened from.
     match (click, next) {
         (Click::Open(Screen::Room(_)), Some(Screen::Room(_))) if !matches!(screen, Screen::Room(_)) => {
@@ -212,7 +222,7 @@ pub fn apply_styled(camp: &mut Camp, screen: Screen, click: &Click, right: bool,
     next
 }
 
-fn apply_click(camp: &mut Camp, screen: Screen, click: &Click, right: bool, styled: Styled) -> Option<Screen> {
+fn apply_click(camp: &mut Camp, player: u128, screen: Screen, click: &Click, right: bool, styled: Styled) -> Option<Screen> {
     match click {
         Click::Nothing => Some(screen),
         Click::Open(s) => Some(*s),
@@ -341,6 +351,13 @@ fn apply_click(camp: &mut Camp, screen: Screen, click: &Click, right: bool, styl
             // The colonist's own sheet is gone with them: back to the town hall's list.
             Some(if matches!(screen, Screen::Colonist(_) | Screen::ColonistTab(..)) { Screen::Citizens } else { screen })
         }
+        // KIDNAP K5 (begin)
+        Click::PayRansom { record } => {
+            let _ = super::ransom::queue_pay(camp, *record, player);
+            Some(screen)
+        }
+        Click::ReadLetter { .. } => Some(screen),
+        // KIDNAP K5 (end)
         Click::Order { id, order } => {
             camp.set_prisoner_order(*id, *order);
             Some(screen)
@@ -475,7 +492,7 @@ pub fn hut_upgrade_gate(camp: &Camp, wp: u32) -> Result<(), Line> {
 /// What a click needs from the player's rank in the colony (checked on the server for every click).
 pub fn click_needs(click: &Click) -> Option<Action> {
     match click {
-        Click::Nothing | Click::Open(_) | Click::Close | Click::ResearchView { .. } => None,
+        Click::Nothing | Click::Open(_) | Click::Close | Click::ResearchView { .. } | Click::ReadLetter { .. } => None,
         Click::PermToggle { .. } | Click::PermPlayer { .. } => Some(Action::EditPermissions),
         _ => Some(Action::ManageHuts),
     }
