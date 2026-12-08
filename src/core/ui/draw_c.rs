@@ -108,14 +108,6 @@ impl C<'_> {
         lines
     }
 
-    /// The gold frame of a chosen row.
-    fn frame(&mut self, rect: Rect, argb: u32) {
-        let [x, y, w, h] = rect;
-        for r in [[x, y, w, 1.0], [x, y + h - 1.0, w, 1.0], [x, y, 1.0, h], [x + w - 1.0, y, 1.0, h]] {
-            self.fill(r, argb);
-        }
-    }
-
     /// The two tabs of the work orders page: the orders and the requests.
     fn work_tabs(&mut self, current: usize, orders: usize, requests: usize) {
         let x = self.bx + LEFT_PAGE;

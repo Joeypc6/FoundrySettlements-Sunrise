@@ -14,6 +14,7 @@ use super::view::{Body, Txt, View};
 use crate::core::body::Flow;
 use crate::core::camp::{Camp, Colonist, FULL};
 use crate::core::garments::Preset;
+use crate::core::hall::shown_priority;
 use crate::core::operations::{chance_line, op_line, part_line};
 use crate::core::permissions::Action;
 use crate::core::screens::{Click, Live, Screen};
@@ -219,6 +220,7 @@ fn mood(b: &mut Rows, c: &Colonist) {
         b.push(Row::Header(Txt::key("ui.foundry_settlements.body_traits")));
         for t in &c.traits {
             b.push(Row::text(Txt::from(t.name_line()), Tone::Ink));
+            b.push(Row::text(Txt::from(t.desc_line()), Tone::Muted));
         }
         for k in &c.perks {
             b.push(Row::text(Txt::from(people::perk_line(k)), Tone::Good));
@@ -235,11 +237,18 @@ fn mood(b: &mut Rows, c: &Colonist) {
 }
 
 fn skills(b: &mut Rows, c: &Colonist) {
-    b.push(Row::text(Txt::key("ui.foundry_settlements.body_skills_hint"), Tone::Muted));
+    let hint = if b.camp.simple_work { "ui.foundry_settlements.body_skills_hint_simple" } else { "ui.foundry_settlements.body_skills_hint" };
+    b.push(Row::text(Txt::key(hint), Tone::Muted));
+    if c.child_until.is_some() {
+        b.push(Row::text(Txt::key("ui.foundry_settlements.work_child"), Tone::Muted));
+    } else if let Some(w) = c.hired {
+        let job = Txt::from(w.title_line());
+        b.push(Row::text(Txt::Key { key: "ui.foundry_settlements.work_hired_as".into(), args: vec![job] }, Tone::Muted));
+    }
     for w in Work::ALL {
         let click = Click::Priority { id: c.id, work: w };
         let act = b.allowed(&click);
-        let row = Row::Skill { name: Txt::from(w.title_line()), level: c.skill(w).min(255) as u8, prio: c.priorities.0[w.index()], xp: c.xp.0[w.index()], act };
+        let row = Row::Skill { name: Txt::from(w.title_line()), level: c.skill(w).min(255) as u8, prio: shown_priority(c, w), xp: c.xp.0[w.index()], act };
         b.act(row, click);
     }
 }

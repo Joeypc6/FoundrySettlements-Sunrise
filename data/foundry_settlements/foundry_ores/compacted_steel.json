@@ -1,0 +1,39 @@
+{
+  "id": "foundry_settlements:compacted_steel",
+  "deepslate_id": "foundry_settlements:deepslate_compacted_steel",
+  "drop_item": "foundry_settlements:steel",
+  "hit_points": 1500,
+  "yield": 40,
+  "min_tool_tier": "stone",
+  "explosion_resistance": 3.0,
+  "trade_value": 6,
+  "trader_pool": {
+    "kind": "bulk",
+    "lot": 20
+  },
+  "worldgen": {
+    "feature": "foundry_settlements:ore_compacted_steel",
+    "vein_size": 12,
+    "veins_per_chunk": 10,
+    "min_y": -32,
+    "max_y": 96,
+    "distribution": "trapezoid"
+  },
+  "texture": {
+    "pattern": "seams",
+    "item_shape": "plate",
+    "palette": [[56, 60, 68], [104, 112, 122], [148, 158, 168], [192, 200, 208]]
+  },
+  "lang": {
+    "en_us": {
+      "block": "Compacted Steel",
+      "deepslate": "Deepslate Compacted Steel",
+      "item": "Steel"
+    },
+    "de_de": {
+      "block": "Verdichteter Stahl",
+      "deepslate": "Tiefenschiefer-Verdichteter Stahl",
+      "item": "Stahl"
+    }
+  }
+}

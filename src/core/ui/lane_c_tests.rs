@@ -436,7 +436,7 @@ fn nothing_is_drawn_outside_the_window() {
                     Cmd::Fill { rect, .. } => *rect,
                     Cmd::Text { at, text, .. } => [at[0], at[1], measure(text), 8.0],
                     Cmd::Item { at, size, .. } => [at[0], at[1], *size, *size],
-                    Cmd::Tooltip(_) => continue,
+                    Cmd::Tooltip(_) | Cmd::Slanted { .. } => continue,
                 };
                 assert!(r[0] >= -0.01 && r[1] >= -0.01 && r[0] + r[2] <= f.size[0] + 0.01 && r[1] + r[3] <= f.size[1] + 0.01, "{name}: {c:?} outside {:?}", f.size);
             }
@@ -528,13 +528,7 @@ fn dump_the_lane_c_windows_for_the_preview() {
         let cmds: Vec<_> = f
             .cmds
             .iter()
-            .map(|c| match c {
-                Cmd::Sprite { tex, dst } => serde_json::json!({"op": "sprite", "tex": tex, "dst": dst}),
-                Cmd::Fill { rect, argb } => serde_json::json!({"op": "fill", "rect": rect, "argb": argb}),
-                Cmd::Text { text, at, argb, shadow } => serde_json::json!({"op": "text", "text": text, "at": at, "argb": argb, "shadow": shadow}),
-                Cmd::Item { item, at, size } => serde_json::json!({"op": "item", "item": item, "at": at, "size": size}),
-                Cmd::Tooltip(lines) => serde_json::json!({"op": "tooltip", "lines": lines}),
-            })
+            .map(crate::core::ui::paper_tests::cmd_json)
             .collect();
         windows.push(serde_json::json!({"name": name, "size": f.size, "pointer": pointer, "cmds": cmds}));
     }
@@ -679,6 +673,7 @@ fn rp5_work_orders_damaged_section_rows_counts_and_actions() {
         ],
         style: None,
         graves: Vec::new(),
+        volume: None,
     };
     let id = camp.add_order(bp, res_origin, 0, None).unwrap();
     assert!(camp.finish_order(id, 0));

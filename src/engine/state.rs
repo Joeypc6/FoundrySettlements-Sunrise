@@ -117,6 +117,8 @@ pub struct State {
     pub roster: Option<crate::core::diplomacy::Roster>,
     /// MAP: the faction sites each player has come to.
     pub visited: crate::core::map::Visited,
+    /// MAP: player colonies each player has discovered on the map.
+    pub discovered_colonies: crate::core::map::DiscoveredColonies,
     /// ANIMALS: the last colony number given out.
     pub next_colony: u32,
     /// VILLAGES-V1: the game rules' values from before they were turned off.
@@ -405,6 +407,12 @@ pub fn load(host: &mut dyn ServerHost, state: &mut State) {
             Err(e) => log::error!("Foundry Settlements: the visited faction sites can't be read: {e}"),
         }
     }
+    if let Some(Tag::ByteArray(bytes)) = data.get(&key("discovered_colonies")) {
+        match crate::core::map::decode_discovered(&String::from_utf8_lossy(bytes)) {
+            Ok(discovered) => state.discovered_colonies = discovered,
+            Err(e) => log::error!("Foundry Settlements: the discovered colonies can't be read: {e}"),
+        }
+    }
     // VILLAGES-V1: older saves have none
     if let Some(Tag::ByteArray(bytes)) = data.get(&key("villages")) {
         match crate::core::village_rules::VillageRules::decode(&String::from_utf8_lossy(bytes)) {
@@ -463,6 +471,7 @@ pub fn save(host: &mut dyn ServerHost, state: &mut State) {
     data.insert(key("next_colony"), Tag::Int(state.next_colony as i32));
     // MAP
     data.insert(key("visited"), Tag::ByteArray(crate::core::map::encode_visited(&state.visited).into_bytes()));
+    data.insert(key("discovered_colonies"), Tag::ByteArray(crate::core::map::encode_discovered(&state.discovered_colonies).into_bytes()));
     // VILLAGES-V1
     data.insert(key("villages"), Tag::ByteArray(state.villages.encode().into_bytes()));
     // VILLAGES-V2

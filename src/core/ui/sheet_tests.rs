@@ -189,7 +189,7 @@ fn every_sheet_survives_the_wire_and_stays_inside_the_window() {
                             Cmd::Fill { rect, .. } => *rect,
                             Cmd::Text { at, text, .. } => [at[0], at[1], measure(text), 8.0],
                             Cmd::Item { at, size, .. } => [at[0], at[1], *size, *size],
-                            Cmd::Tooltip(_) => continue,
+                            Cmd::Tooltip(_) | Cmd::Slanted { .. } => continue,
                         };
                         assert!(r[0] >= -0.01 && r[1] >= -0.01 && r[0] + r[2] <= frame.size[0] + 0.01 && r[1] + r[3] <= frame.size[1] + 0.01, "{screen:?}: {c:?} outside {:?}", frame.size);
                     }
@@ -232,7 +232,7 @@ fn every_enabled_button_resolves_to_a_click_of_the_servers_list() {
 #[test]
 fn the_side_tabs_back_and_close_are_the_chest_pages_bottom_row() {
     let f = fixture();
-    let pages = [Screen::Camp, Screen::Orders, Screen::Stock, Screen::Requests, Screen::Research, Screen::Rooms, Screen::Permissions(Rank::Friend.id() as u8), Screen::Activity];
+    let pages = [Screen::Camp, Screen::Orders, Screen::Stock, Screen::Requests, Screen::Research, Screen::Rooms, Screen::Permissions(Rank::Friend.id() as u8), Screen::Work, Screen::Activity];
     let arm = part_of(&f.camp, f.worker, Kind::Arm, Side::Left);
     for (screen, back) in [
         (Screen::Stock, Screen::Camp),
@@ -495,13 +495,7 @@ fn dump_the_sheets_for_the_preview() {
         let cmds: Vec<_> = frame
             .cmds
             .iter()
-            .map(|c| match c {
-                Cmd::Sprite { tex, dst } => serde_json::json!({"op": "sprite", "tex": tex, "dst": dst}),
-                Cmd::Fill { rect, argb } => serde_json::json!({"op": "fill", "rect": rect, "argb": argb}),
-                Cmd::Text { text, at, argb, shadow } => serde_json::json!({"op": "text", "text": text, "at": at, "argb": argb, "shadow": shadow}),
-                Cmd::Item { item, at, size } => serde_json::json!({"op": "item", "item": item, "at": at, "size": size}),
-                Cmd::Tooltip(lines) => serde_json::json!({"op": "tooltip", "lines": lines}),
-            })
+            .map(crate::core::ui::paper_tests::cmd_json)
             .collect();
         serde_json::json!({"name": format!("windows-d-{name}"), "size": frame.size, "pointer": pointer, "cmds": cmds})
     };

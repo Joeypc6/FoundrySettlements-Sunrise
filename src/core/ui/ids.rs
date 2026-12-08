@@ -91,10 +91,14 @@ pub enum Act {
     /// Row = a row of the sheet's list (an index into the server's own `Targets::rows`). The right bit
     /// is the second action of a row that has one (sell all, cancel a bill).
     SheetRow = 129,
+    /// Row = `(colonist row - scroll) * WORKS + work` in the Work window.
+    WorkCell = 130,
+    /// The Work window's manual priorities switch.
+    WorkMode = 131,
 }
 
 impl Act {
-    pub const ALL: [Act; 33] = [
+    pub const ALL: [Act; 35] = [
         Act::Tab,
         Act::Close,
         Act::Back,
@@ -130,6 +134,8 @@ impl Act {
         // FACTIONS-EVO U1 (end)
         Act::SheetTab,
         Act::SheetRow,
+        Act::WorkCell,
+        Act::WorkMode,
     ];
 
     pub fn from_u8(v: u8) -> Option<Act> {

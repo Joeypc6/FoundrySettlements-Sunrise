@@ -110,7 +110,7 @@ pub fn convert(host: &mut dyn ServerHost, level: LevelRef, dimension: &str, enti
     }
 }
 
-// V3: cancels colonist -> minecraft:witch conversion from lightning in every mode.
+// V3/216: cancels colonist -> witch and colonist -> zombie_villager conversions in every mode.
 pub fn conversion(kind: &str, outcome: &str) -> Flow {
     if core::cancel_conversion(kind, outcome) { Flow::Cancel } else { Flow::Continue }
 }
@@ -165,10 +165,11 @@ mod tests {
     }
 
     #[test]
-    fn conversion_cancels_colonist_to_witch_and_allows_others() {
+    fn conversion_cancels_colonist_to_witch_and_zombie_villager_and_allows_others() {
         assert!(matches!(conversion(super::super::COLONIST, "minecraft:witch"), Flow::Cancel));
+        assert!(matches!(conversion(super::super::COLONIST, "minecraft:zombie_villager"), Flow::Cancel));
         assert!(matches!(conversion("minecraft:villager", "minecraft:witch"), Flow::Continue));
-        assert!(matches!(conversion(super::super::COLONIST, "minecraft:zombie_villager"), Flow::Continue));
+        assert!(matches!(conversion("minecraft:villager", "minecraft:zombie_villager"), Flow::Continue));
     }
 
     #[test]

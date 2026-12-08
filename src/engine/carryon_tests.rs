@@ -99,3 +99,24 @@ fn a_release_without_a_held_body_changes_nothing() {
     corpse_picked_up(&mut s, 7, [0, 64, 0]);
     assert!(!s.dirty);
 }
+
+#[test]
+fn dying_entities_are_refused_for_carryon_pickup() {
+    assert!(is_dying_state(Some(false), Some(10.0), 0));
+    assert!(is_dying_state(Some(true), Some(0.0), 0));
+    assert!(is_dying_state(Some(true), Some(-1.0), 0));
+    assert!(is_dying_state(Some(true), Some(1.0), 1));
+    assert!(!is_dying_state(Some(true), Some(1.0), 0));
+    assert!(!is_dying_state(None, None, 0));
+}
+
+#[test]
+fn animal_corpse_pickup_follows_carry_rule() {
+    use crate::engine::state::with_state;
+    let corpse = carried::Animal { downed: false, corpse: true, tamed: false };
+    with_state(|s| s.rules.set("carry.animal_corpses", "on").map(|_| ())).unwrap();
+    assert!(allows_animal_flags(corpse));
+    with_state(|s| s.rules.set("carry.animal_corpses", "off").map(|_| ())).unwrap();
+    assert!(!allows_animal_flags(corpse));
+    with_state(|s| s.rules.set("carry.animal_corpses", "on").map(|_| ())).unwrap();
+}

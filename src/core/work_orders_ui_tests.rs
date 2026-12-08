@@ -11,7 +11,7 @@ use super::*;
 
 fn bp(n: usize, block: &str) -> Blueprint {
     let parts = (0..n as i32).map(|x| Part { at: [x, 0, 0], block: block.into(), item: block.into(), facing: None, props: vec![] }).collect();
-    Blueprint { name: "test_house".into(), parts, style: None, graves: Vec::new() }
+    Blueprint { name: "test_house".into(), parts, style: None, graves: Vec::new(), volume: None }
 }
 
 fn orders(camp: &mut Camp, n: i32) -> Vec<u32> {

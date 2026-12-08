@@ -811,6 +811,10 @@ pub struct Runtime {
     // W1-abandoned
     pub managers_in_range: Option<bool>,
     pub abandon_notice: Option<Line>,
+    /// Orders paused by a protected block in their way: the block and its id.
+    pub paused: HashMap<u32, (Pos, String)>,
+    /// Lines for the colony's managers, told after the tick.
+    pub notices: Vec<Line>,
 }
 
 // VILLAGES-V2: advancement triggers drained by engine/village_extras.rs (V7).
@@ -851,6 +855,9 @@ pub struct Camp {
     pub orders: Vec<BuildOrder>,
     /// Cooked meals the cooks keep in the stockpile.
     pub meal_target: u32,
+    /// The Work window shows on/off boxes instead of priority numbers.
+    #[serde(default)]
+    pub simple_work: bool,
     /// MED: default medicine policy for newly recruited colonists.
     #[serde(default)]
     pub default_colonist_med: super::medical_policy::MedicinePolicy,
@@ -1102,6 +1109,7 @@ impl Camp {
             zones: Vec::new(),
             orders: Vec::new(),
             meal_target: 8,
+            simple_work: false,
             default_colonist_med: super::medical_policy::MedicinePolicy::Smart,
             default_prisoner_med: super::medical_policy::default_prisoner_policy(),
             chronicle: Vec::new(),
@@ -2077,7 +2085,7 @@ impl Camp {
         self.note_positions(&*w);
         // VILLAGES-V5: a win puts the id in `turning` before the kill; `apply_death` reads it.
         let now = self.rt.last_tick.unwrap_or(0);
-        let turns = self.index(id).is_some_and(|i| super::infected::roll(&mut self.colonists[i], w.difficulty_id(), now));
+        let turns = self.rt.rules.zombie_infection && self.index(id).is_some_and(|i| super::infected::roll(&mut self.colonists[i], w.difficulty_id(), now));
         if turns {
             self.rt.turning.push(id);
         }
@@ -2566,6 +2574,7 @@ impl Camp {
 
     fn plan_builds(&mut self, w: &dyn World, board: &mut Vec<Job>, now: u64) {
         use super::construction::{self, Kind};
+        let paused = std::mem::take(&mut self.rt.paused);
         let mut made = Counts::new();
         let mut build = Counts::new();
         let mut wanted = Counts::new();
@@ -2589,14 +2598,15 @@ impl Camp {
                 self.plan_remove(o, w, board, now);
                 continue;
             }
+            // The site is dug clear before the blocks go up, as MineColonies' builders do.
+            let mut survey = self.survey(&self.orders[o], w);
+            if let Some(blocked) = survey.blocked.take() {
+                self.pause_order(o, blocked, &paused);
+                continue;
+            }
             let order = &self.orders[o];
-            // A repair replaces a differing block like an imported building does.
-            let replace_over = order.blueprint.style.is_some() || order.kind == Kind::Repair;
             let mut pending = Vec::new();
-            let mut unloaded = false;
-            // An imported building replaces what stands where its blocks go (ground, stone), as
-            // MineColonies' builders do: cleared first, then placed.
-            let mut replace = Vec::new();
+            let mut unloaded = survey.unloaded;
             let mut turned = Vec::new();
             for (i, part) in order.blueprint.parts.iter().enumerate() {
                 match w.block(order.part_pos(i)) {
@@ -2606,60 +2616,19 @@ impl Camp {
                             turned.push(i);
                         }
                     }
-                    // REPAIR-RP4: a repair never digs out a chest or a grave that took a block's place.
-                    BlockView::Block { id, .. } if order.ghosts && (id == super::corpses::NAMED_GRAVE || w.container(order.part_pos(i)).is_some()) => pending.push(i),
-                    // FILTH-FL2: placing breaks the filth; it needs no clearing job of its own.
-                    BlockView::Block { id, .. } if replace_over && !super::beauty::is_filth_block(&id) => {
-                        replace.push(order.part_pos(i));
-                        pending.push(i);
-                    }
                     _ => pending.push(i),
                 }
             }
-            // An upgrade first clears what the new building doesn't have, above the floor.
-            let mut clearing = replace;
-            if order.clear {
-                let (min, max) = order.bounds();
-                let mut wanted: std::collections::HashSet<Pos> = (0..order.blueprint.parts.len()).map(|i| order.part_pos(i)).collect();
-                // A bed or door is one part and two blocks: breaking the other half takes the part with
-                // it, and the order would place and break it for ever.
-                for (i, part) in order.blueprint.parts.iter().enumerate() {
-                    let at = order.part_pos(i);
-                    let turn = part.facing.map(|f| (f + order.rot) % 4);
-                    // Which way an unturned bed lies is the placer's: any side may be its head.
-                    let turns = if turn.is_some() { vec![turn] } else { (0..4).map(Some).collect() };
-                    wanted.extend(turns.into_iter().filter_map(|t| blueprint::second_half(&part.block, at, t)).map(|half| half.0));
-                }
-                for y in (min[1] + 1)..=max[1] {
-                    for x in min[0]..=max[0] {
-                        for z in min[2]..=max[2] {
-                            let p = [x, y, z];
-                            if wanted.contains(&p) {
-                                continue;
-                            }
-                            if let BlockView::Block { id, .. } = w.block(p) {
-                                // The upper half of a door goes with its lower half.
-                                if id == super::corpses::NAMED_GRAVE || super::beauty::is_filth_block(&id) {
-                                    continue;
-                                }
-                                // A gravestone outlives an upgrade.
-                                if id != super::corpses::NAMED_GRAVE && (!id.ends_with("_door") || w.block([x, y - 1, z]).id() != Some(id.as_str())) {
-                                    clearing.push(p);
-                                }
-                            }
-                        }
-                    }
-                }
+            // Snow settling on a finished roof doesn't keep the order open.
+            if pending.is_empty() {
+                survey.dig.retain(|p| w.block(*p).id() != Some("minecraft:snow"));
             }
-            // Parts standing where something must be cleared wait for the clearing.
-            for p in &clearing {
-                board.push(Job { key: JobKey::Clear { order: order.id, pos: *p }, at: *p, urgent: order.urgent, detail: Detail::Clear });
-            }
+            let clearing = self.plan_clearing(order, &survey, w, board);
             for &i in &turned {
                 let pos = order.part_pos(i);
                 board.push(Job { key: JobKey::Place { order: order.id, part: i as u32 }, at: pos, urgent: order.urgent, detail: Detail::Turn { pos } });
             }
-            if pending.is_empty() && turned.is_empty() && clearing.is_empty() && !unloaded {
+            if pending.is_empty() && turned.is_empty() && survey.dig.is_empty() && !unloaded {
                 self.complete(o, now);
                 continue;
             }
@@ -2675,6 +2644,10 @@ impl Camp {
             visible.sort_by_key(|&i| construction::order_key(order, i, manual, held(i)));
             if let Some(stage) = construction::current_stage(order, &pending) {
                 stages.push((o, stage));
+            }
+            // The blocks wait for the digging.
+            if clearing {
+                visible.clear();
             }
             // A part that just failed waits without holding a place in the window, so a few that can't be
             // done for now don't stop the rest (it stays listed, with its reason).
@@ -2777,7 +2750,7 @@ impl Camp {
     /// Debug: the id of the open (unfinished) order whose plot centre is nearest `at` (horizontally).
     /// A finished order's jobs leave the board and whoever is on one stops: a clear planned before the
     /// building went up would break it.
-    fn drop_order_work(&mut self, id: u32) -> Vec<usize> {
+    pub(super) fn drop_order_work(&mut self, id: u32) -> Vec<usize> {
         let mut stopped = Vec::new();
         let of = |k: &JobKey| matches!(k, JobKey::Place { order, .. } | JobKey::Clear { order, .. } | JobKey::Deliver { order, .. } if *order == id);
         for i in 0..self.colonists.len() {
@@ -3426,16 +3399,26 @@ impl Camp {
             // FILTH-FL4
             Action::Clean { pos } => self.scrub(i, w, *pos, now),
             Action::Break { pos, tool } => {
+                let before = w.block(*pos).id().map(str::to_owned);
                 let held = match tool {
-                    Some(kind) => Some(self.ready_tool(id, w, *kind)?),
+                    Some(kind) => match before.as_deref().and_then(super::ores::min_tool_tier) {
+                        Some(tier) => Some(self.ready_tool_tier(id, w, *kind, tier)?),
+                        None => Some(self.ready_tool(id, w, *kind)?),
+                    },
                     None => None,
                 };
                 let chop = matches!(self.colonists[i].task.as_ref().map(|t| &t.kind), Some(TaskKind::Job(JobKey::Chop { .. })));
-                let log = if chop { w.block(*pos).id().map(str::to_owned) } else { None };
+                let log = if chop { before.clone() } else { None };
                 let filth = w.filth_at(*pos);
-                // FILTH-FL2
-                let before = w.block(*pos).id().map(str::to_owned);
-                w.break_with(id, *pos, held.as_deref())?;
+                let is_foundry_ore = before.as_deref().is_some_and(super::ores::is_ore_block);
+                if is_foundry_ore {
+                    w.set_active_mining_skill(Some(self.colonists[i].skill(Work::Mine)));
+                }
+                let res = w.break_with(id, *pos, held.as_deref());
+                if is_foundry_ore {
+                    w.set_active_mining_skill(None);
+                }
+                res?;
                 if let (Some(TaskKind::Job(job)), Some(before)) = (self.colonists[i].task.as_ref().map(|t| t.kind.clone()), before) {
                     self.rubble_of(w, &job, *pos, &before);
                 }
@@ -3629,6 +3612,26 @@ impl Camp {
             | Action::CureMob { .. }
             | Action::RepairGolem { .. }
             | Action::BuildGolem { .. } => super::mobs::act(self, i, w, action, now),
+        }
+    }
+
+    /// The colonist's tool of `kind` meeting `min_tier`: in hand already, or the best qualifying one from cargo.
+    pub(crate) fn ready_tool_tier(&mut self, id: ColonistId, w: &mut dyn World, kind: ToolKind, min_tier: super::ores::ToolTier) -> Result<String, Reason> {
+        let qualifies = |item: &str| kind.matches(item) && super::ores::pickaxe_tier(item).is_some_and(|t| t >= min_tier);
+        let held = w.equipment(id).get(&Slot::MainHand).cloned();
+        if let Some(h) = held.filter(|h| qualifies(h)) {
+            return Ok(h);
+        }
+        let best = w.cargo(id).keys().filter(|k| qualifies(k)).max_by_key(|k| gear_rank(k)).cloned();
+        match best {
+            Some(tool) => {
+                let _ = w.equip(id, Slot::MainHand, Some(&tool));
+                Ok(tool)
+            }
+            None => {
+                *self.rt.tool_demand.entry(kind).or_default() += 1;
+                Err(Reason::NoTool(min_tier.label().into()))
+            }
         }
     }
 
@@ -4080,13 +4083,13 @@ impl Camp {
             // still need stay with a builder.
             let mut cargo = keepable(&w.cargo(self.colonists[i].id), self.colonists[i].hired, self.colonists[i].guards());
             let held = cargo.clone();
-            if matches!(job.detail, Detail::Clear | Detail::Place { .. } | Detail::Turn { .. }) {
+            if matches!(job.detail, Detail::Clear { .. } | Detail::Place { .. } | Detail::Turn { .. }) {
                 cargo = self.surplus(cargo);
             }
             // Building goes on with a light load; see [`BUILDER_LOAD`].
             let light = cargo.values().sum::<u32>() <= BUILDER_LOAD;
             let uses = match &job.detail {
-                Detail::Clear | Detail::Turn { .. } => light,
+                Detail::Clear { .. } | Detail::Turn { .. } => light,
                 Detail::Place { item, .. } => light || held.contains_key(item),
                 Detail::Plant { seed: item } | Detail::Replant { sapling: item } => cargo.contains_key(item),
                 Detail::Fish { .. } => super::fishing::carried(&cargo) < super::fishing::MAX_FISHES_IN_INV,
@@ -4342,10 +4345,13 @@ impl Camp {
                 let stand = self.break_spot(w, *pos, i, attempt);
                 stages.push(Stage::timed(stand, Action::Turn { pos: *pos }, self.build_dwell(i, false)));
             }
-            Detail::Clear => {
+            Detail::Clear { tool } => {
+                if let Some(kind) = tool {
+                    self.fetch_tool(i, w, *kind, &cargo, &mut stages, &mut reserved)?;
+                }
                 let attempt = self.rt.attempts.get(&job.key).copied().unwrap_or(0);
                 let stand = self.break_spot(w, job.at, i, attempt);
-                stages.push(Stage::timed(stand, Action::Break { pos: job.at, tool: None }, self.build_dwell(i, true)));
+                stages.push(Stage::timed(stand, Action::Break { pos: job.at, tool: *tool }, self.build_dwell(i, true)));
             }
             Detail::Deliver { item, count, to } => {
                 let level = self.colonists[i].skill(Work::Haul);
@@ -4431,6 +4437,33 @@ impl Camp {
         task.extra = extra;
         task.bench = matches!(job.key, JobKey::Fabricate { .. } | JobKey::Sew { .. } | JobKey::SewOrder { .. }).then_some(job.at);
         Ok(task)
+    }
+
+    /// Adds stages that fetch a tool of `kind` meeting `min_tier` from stock when the colonist lacks one.
+    pub(crate) fn fetch_tool_tier(
+        &mut self,
+        i: usize,
+        w: &dyn World,
+        kind: ToolKind,
+        min_tier: super::ores::ToolTier,
+        cargo: &Counts,
+        stages: &mut Vec<Stage>,
+        reserved: &mut Vec<(Pos, String, u32)>,
+    ) -> Result<(), Reason> {
+        let qualifies = |item: &str| kind.matches(item) && super::ores::pickaxe_tier(item).is_some_and(|t| t >= min_tier);
+        let id = self.colonists[i].id;
+        let held = w.equipment(id).get(&Slot::MainHand).is_some_and(|h| qualifies(h));
+        if held || cargo.keys().any(|k| qualifies(k)) {
+            return Ok(());
+        }
+        let here = w.colonist_pos(id).map(block_of).unwrap_or(self.center);
+        let Some((src, tool)) = self.source_where(w, here, |k| qualifies(k)) else {
+            *self.rt.tool_demand.entry(kind).or_default() += 1;
+            return Err(Reason::NoTool(min_tier.label().into()));
+        };
+        stages.push(Stage::new(src, Action::Take { from: src, face: Face::Up, item: tool.clone(), count: 1 }));
+        reserved.push((src, tool, 1));
+        Ok(())
     }
 
     /// Adds stages that fetch a tool of `kind` from stock when the colonist has none.
@@ -4883,6 +4916,7 @@ pub fn keeps(item: &str, hired: Option<Work>, guard: bool) -> bool {
 fn job_tool(detail: &Detail) -> Option<ToolKind> {
     match detail {
         Detail::Dig { tool, .. } => Some(*tool),
+        Detail::Clear { tool } => *tool,
         Detail::Chop { .. } => Some(ToolKind::Axe),
         Detail::Till => Some(ToolKind::Hoe),
         Detail::Shear => Some(ToolKind::Shears),
@@ -4901,7 +4935,7 @@ pub fn still_open(job: &Job, w: &dyn World) -> bool {
         Detail::Place { pos, block, .. } => !w.block(*pos).id().is_some_and(|id| blueprint::same_block(id, block)),
         Detail::Plant { .. } | Detail::Replant { .. } => w.block([job.at[0], job.at[1] + 1, job.at[2]]) == BlockView::Air,
         Detail::Harvest => matches!(w.block(job.at), BlockView::Block { mature: true, .. }),
-        Detail::Clear | Detail::Chop { .. } | Detail::Dig { .. } => matches!(w.block(job.at), BlockView::Block { .. }),
+        Detail::Clear { .. } | Detail::Chop { .. } | Detail::Dig { .. } => matches!(w.block(job.at), BlockView::Block { .. }),
         Detail::Till => matches!(w.block(job.at).id(), Some("minecraft:dirt" | "minecraft:grass_block")),
         Detail::Tidy { block, .. } => w.block(job.at).id() == Some(block.as_str()),
         Detail::Decorate { .. } | Detail::Furnish { .. } => w.block(job.at) == BlockView::Air,
@@ -4916,7 +4950,7 @@ pub fn describe(job: &Job) -> Line {
     let at = |p: Pos| format!("{} {} {}", p[0], p[1], p[2]);
     match &job.detail {
         Detail::Place { item, pos, .. } => line!("job.foundry_settlements.place", "Place %s at %s", short(item), at(*pos)),
-        Detail::Clear => line!("job.foundry_settlements.clear", "Clear %s", at(job.at)),
+        Detail::Clear { .. } => line!("job.foundry_settlements.clear", "Clear %s", at(job.at)),
         Detail::Turn { pos } => line!("job.foundry_settlements.turn", "Turn the block at %s", at(*pos)),
         Detail::Deliver { item, count, .. } => line!("job.foundry_settlements.deliver", "Deliver %s %s", *count, short(item)),
         Detail::Till => line!("job.foundry_settlements.till", "Till %s", at(job.at)),

@@ -96,7 +96,7 @@ fn part(at: Pos, block: &str, item: &str, facing: Option<u8>) -> Part {
 fn order(origin: Pos, parts: Vec<Part>, done: bool, kind: Kind) -> BuildOrder {
     BuildOrder {
         id: 1,
-        blueprint: Blueprint { name: "test".into(), parts, style: None, graves: Vec::new() },
+        blueprint: Blueprint { name: "test".into(), parts, style: None, graves: Vec::new(), volume: None },
         origin,
         rot: 0,
         staging: None,

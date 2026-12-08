@@ -7,7 +7,7 @@
     "IWI"
   ],
   "key": {
-    "I": "minecraft:iron_ingot",
+    "I": "foundry_settlements:steel",
     "C": "minecraft:copper_ingot",
     "R": "minecraft:redstone",
     "F": "minecraft:blast_furnace",
