@@ -37,7 +37,7 @@ pub mod gore;
 pub mod gore_client;
 pub mod graves;
 pub mod guide_pages;
-pub mod hall;
+pub mod health;
 pub mod hitscan;
 pub mod huts;
 pub mod infest;
@@ -48,6 +48,7 @@ pub mod map;
 pub mod markers;
 pub mod mobs;
 pub mod carryon;
+pub mod ores;
 // RAIDS: one engine file per slice.
 pub mod kidnap_world;
 pub mod prison_camp_world;
@@ -73,7 +74,6 @@ pub mod rooms;
 pub mod screens;
 pub mod stack_quality;
 pub mod state;
-pub mod theme;
 pub mod titles;
 pub mod townhall;
 pub mod turned;
@@ -132,6 +132,25 @@ impl Behavior for FollowOrder {
     }
 }
 
+/// Overrules the villager's panic walk-away (#192): only the colony's hostility response moves a colonist.
+#[derive(Default)]
+pub struct HoldGround;
+
+impl Behavior for HoldGround {
+    fn name(&self) -> &'static str {
+        "FoundryHoldGround"
+    }
+    // `can_still_use` stays false so `stop` runs this same brain tick, after panic's own walk targets were set.
+    fn stop(&mut self, cx: &mut BehaviorCx<'_>) {
+        let entity = cx.mob().entity();
+        if steering(entity).is_none() {
+            if let Some(at) = entity.position(cx.host()) {
+                cx.set_walk_target(crate::core::camp::block_of(at), 0.5, 1);
+            }
+        }
+    }
+}
+
 /// The colonist entity type's Part.
 pub struct ColonistPart;
 
@@ -141,6 +160,9 @@ impl EntityPart for ColonistPart {
         if let Err(e) = event.behaviors.add(Activity::Core, 0, 1, 1_000_000, &[], FollowOrder) {
             log::error!("Foundry Settlements: the colonist's walk behavior was refused: {e}");
         }
+        if let Err(e) = event.behaviors.add(Activity::Panic, 0, 1, 1, &[], HoldGround) {
+            log::error!("Foundry Settlements: the colonist's panic override was refused: {e}");
+        }
     }
 }
 
@@ -149,12 +171,11 @@ pub(crate) fn declare_colonist_attributes(r: &mut dyn EntityAttributesRegistrar)
     let _ = r.declare_entity_attributes(COLONIST, COLONIST_TEMPLATE, Vec::new());
 }
 
-pub fn register(r: &mut dyn Registrar) {
+pub fn register(r: &mut dyn Registrar, cx: &RegistrationContext) {
     state::register(r);
     gore::register(r);
     screens::register(r);
     citizens::register(r);
-    hall::register(r);
     townhall::register(r);
     huts::register(r);
     bench::register(r);
@@ -181,6 +202,7 @@ pub fn register(r: &mut dyn Registrar) {
     infest::register(r);
     mobs::register(r);
     carryon::register(r);
+    ores::register(r, cx);
     declare_colonist_attributes(r);
     r.entity_part(COLONIST, ColonistPart);
 }
@@ -266,7 +288,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
     damage::set_now(time);
     run_deferred(host);
     resync::tick(host);
-    screens::flush(host);
+    screens::flush(host, time);
     let day = level.day_time(&*host).unwrap_or(0).rem_euclid(24000);
     let night = (13000..23000).contains(&day);
     let mut village_writes = Vec::new();
@@ -299,6 +321,8 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
         part_block::set_cap(state.rules.max_placed_parts);
         food::publish(host, &state.rules);
         crops::publish(&state.rules);
+        ores::ensure_loaded(&*host);
+        ores::publish_difficulty(level.difficulty(&*host));
         if state.loaded && time % 200 == 0 {
             crops::publish_climates(&*host, level, &state.camps, time);
         }
@@ -435,6 +459,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
             })
             .collect();
         let mut abandon_notices: Vec<crate::core::Line> = Vec::new();
+        let mut camp_notices: Vec<(u128, crate::core::Line)> = Vec::new();
         for mut camp in camps {
             camp.rt.sisters = exports.iter().filter(|(o, s)| *o == camp.owner && s.name != camp.name).map(|(_, s)| s.clone()).collect();
             let mut entities = HashMap::new();
@@ -509,6 +534,9 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
             // W1-abandoned
             camp.rt.managers_in_range = Some(crate::core::abandon::manager_in_range(&camp, &online_managers));
             camp.tick(&mut w);
+            for note in std::mem::take(&mut camp.rt.notices) {
+                camp_notices.extend(online_managers.iter().filter(|(player, _)| camp.is_manager(*player)).map(|(player, _)| (*player, note.clone())));
+            }
             if let Some(note) = camp.rt.abandon_notice.take() {
                 abandon_notices.push(note);
             }
@@ -531,6 +559,11 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
             out.push(camp);
         }
         state.camps = out;
+        for p in host.players().server_players() {
+            for (_, note) in camp_notices.iter().filter(|(player, _)| *player == p.uuid()) {
+                let _ = p.tell(host, lang::text(note));
+            }
+        }
         if !abandon_notices.is_empty() {
             state.dirty = true;
             townhall::refresh(&state.camps);
@@ -748,6 +781,21 @@ fn killer_of_parts(kind: &str, uuid: Option<u128>) -> Option<crate::core::goodwi
         COLONIST => uuid.map(Killer::Colonist),
         _ => None,
     }
+}
+
+/// `s` cut into pieces of at most `max` bytes, at character boundaries (a payload string holds 4096).
+pub fn chunks(s: &str, max: usize) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut rest = s;
+    while !rest.is_empty() {
+        let mut cut = rest.len().min(max);
+        while !rest.is_char_boundary(cut) {
+            cut -= 1;
+        }
+        out.push(rest[..cut].to_owned());
+        rest = &rest[cut..];
+    }
+    out
 }
 
 /// An entity's type id (`minecraft:zombie`).

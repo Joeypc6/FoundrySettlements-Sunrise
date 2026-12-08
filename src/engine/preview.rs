@@ -72,7 +72,7 @@ pub fn register(r: &mut dyn Registrar) {
 
 fn send(host: &mut dyn ServerHost, player: PlayerRef, token: Option<&ToClient<Vec<String>>>, json: &str) {
     let Some(token) = token else { return };
-    if let Err(e) = token.send(host, player, &super::hall::chunks(json, 4000)) {
+    if let Err(e) = token.send(host, player, &super::chunks(json, 4000)) {
         log::warn!("foundry: a build preview wasn't sent: {e:?}");
     }
 }

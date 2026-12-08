@@ -518,13 +518,13 @@ fn town_hall_power_readout_reports_generation_demand_stored_and_brownout() {
 
     let mut camp = Camp::new(1, "HallTest".into(), [0, 64, 0]);
     camp.sync_power_with_rules(&grid, &rules);
-    let view = super::hall::view(&camp, true);
-    assert_eq!(view.power.generation_eu, 32);
-    assert_eq!(view.power.demand_eu, 2);
-    assert!(view.power.stored_eu > 0);
-    assert!(view.power.capacity_eu >= view.power.stored_eu);
-    assert!(!view.power.brownout);
-    let ok_text = super::hall::power_readout(&view.power).english();
+    let power = super::hall::power_view(&camp);
+    assert_eq!(power.generation_eu, 32);
+    assert_eq!(power.demand_eu, 2);
+    assert!(power.stored_eu > 0);
+    assert!(power.capacity_eu >= power.stored_eu);
+    assert!(!power.brownout);
+    let ok_text = super::hall::power_readout(&power).english();
     assert!(ok_text.contains("32/2 EU/t") && ok_text.contains("OK"), "{ok_text}");
 
     grid.set_node(ws_pos, PowerNode::Consumer(ConsumerState::new(ConsumerKind::ElectricWorkshop)));
@@ -535,14 +535,11 @@ fn town_hall_power_readout_reports_generation_demand_stored_and_brownout() {
     grid.step_consumers(&rules);
     camp.sync_power_with_rules(&grid, &rules);
 
-    let view2 = super::hall::view(&camp, true);
-    assert_eq!(view2.power.generation_eu, 32);
-    assert_eq!(view2.power.demand_eu, 38);
-    assert!(view2.power.brownout);
-    assert_eq!(view2.power.shed_count, 1);
-    let bo_text = super::hall::power_readout(&view2.power).english();
+    let power = super::hall::power_view(&camp);
+    assert_eq!(power.generation_eu, 32);
+    assert_eq!(power.demand_eu, 38);
+    assert!(power.brownout);
+    assert_eq!(power.shed_count, 1);
+    let bo_text = super::hall::power_readout(&power).english();
     assert!(bo_text.contains("32/38 EU/t") && bo_text.contains("BROWNOUT"), "{bo_text}");
-
-    let round: super::hall::HallView = serde_json::from_str(&serde_json::to_string(&view2).unwrap()).unwrap();
-    assert_eq!(round.power, view2.power);
 }

@@ -41,6 +41,7 @@
 //! | `set_block` (also the corpse marker's `spill`, `clear_block` and the fireplace's `lit`), the builder's `play_sound`, equip, spawn (item, body item), teleport, sleep, give, `open_mod_menu`, stack component writes | no other |
 //! | spawn of a mob                                   | `finalize_spawn` (a raider: refused), `entity_join_level` (a raider: noted) |
 //! | (startup) VILLAGES-V1 `add_pack_finders`          | runs at repository discovery, never inside a host op, and touches no state |
+//! | (data load) `add_server_reload_listeners` (#217)  | runs at server load and `/reload`, never inside a host op, and touches no state |
 //! | VILLAGES-V1: spawn of a villager or iron golem; the game's siege tick | `finalize_spawn`, `entity_join_level` (villager queued; golem stopgap uses `try_with_state` and skips while held); `village_siege`: none re-locks the state, and the gamerule commands run after it is released |
 //! | VILLAGES-V2/V3: colonist lightning conversion; stray right-click; infection cure finalize | `living_conversion_pre`, `entity_interact` (`try_with_state`), `finalize_spawn` (village_infect) |
 //! | discard (also a chunk unload)                    | `entity_leave_level` (a raider: forgotten by the renderer; no state) |
@@ -407,8 +408,9 @@ impl Hook {
             Hook::FireplaceUseWithoutItem => {
                 let _ = super::climate::fuel_left_core(POS);
             }
-            // FARMING / MORE_ORES: the claims copy only, never the state.
+            // FARMING / MORE_ORES / ORES: own snapshots only, never the state.
             Hook::BlockDrops => {
+                let _ = super::ores::drop_count_core(Some(super::FAKE_UUID), "foundry_settlements:compacted_steel");
                 let _ = townhall::drop_bonus_core(Some(super::FAKE_UUID), POS, "minecraft:wheat");
             }
             Hook::FilthDeath => super::filth::note_death("minecraft:cow", POS),

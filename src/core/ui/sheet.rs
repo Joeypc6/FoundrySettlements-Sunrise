@@ -15,12 +15,14 @@ use crate::core::permissions::{Action, Rank};
 use crate::core::screens::{Click, Live, Screen};
 
 pub const ROSTER: TabDef = TabDef::opens(Window::Colony, "foundry:colony/roster", "main", "screen.foundry_settlements.roster", 100, Screen::Camp);
+pub const WORK: TabDef = TabDef::opens(Window::Colony, "foundry:colony/work", "settings", "screen.foundry_settlements.work_tab", 800, Screen::Work);
 pub const ORDERS: TabDef = TabDef::opens(Window::Colony, "foundry:colony/orders", "info", "screen.foundry_settlements.orders", 200, Screen::Orders);
 pub const STOCK: TabDef = TabDef::opens(Window::Colony, "foundry:colony/stock", "inventory", "screen.foundry_settlements.stock", 300, Screen::Stock);
 pub const REQUESTS: TabDef = TabDef::opens(Window::Colony, "foundry:colony/requests", "requests", "screen.foundry_settlements.requests", 400, Screen::Requests);
 pub const RESEARCH: TabDef = TabDef::opens(Window::Colony, "foundry:colony/research", "stats", "screen.foundry_settlements.research", 500, Screen::Research);
 pub const ROOMS: TabDef = TabDef::opens(Window::Colony, "foundry:colony/rooms", "happiness", "screen.foundry_settlements.rooms_button", 600, Screen::Rooms);
 pub const PERMISSIONS: TabDef = TabDef::opens(Window::Colony, "foundry:colony/permissions", "workers", "screen.foundry_settlements.permissions", 700, Screen::Permissions(Rank::Friend as u8));
+pub const ACTIVITY: TabDef = TabDef::opens(Window::Colony, "foundry:colony/activity", "info", "ui.foundry_settlements.tab_activity", 900, Screen::Activity);
 
 /// A sheet that is none of the side tabs' pages (trade, operations).
 pub const NO_TAB: u8 = u8::MAX;
@@ -29,7 +31,7 @@ pub const ROW_BUDGET: usize = 26_000;
 
 /// Whether `screen` is a colony sheet.
 pub fn is_sheet(screen: Screen) -> bool {
-    matches!(screen, Screen::Stock | Screen::Orders | Screen::Trade | Screen::Operations(_) | Screen::OperationPart(..) | Screen::Bench)
+    matches!(screen, Screen::Stock | Screen::Orders | Screen::Trade | Screen::Operations(_) | Screen::OperationPart(..) | Screen::Bench | Screen::Activity)
 }
 
 fn tab_opening(screen: Screen) -> Option<&'static TabDef> {
@@ -63,6 +65,7 @@ pub fn view(camp: &Camp, screen: Screen, viewer: u128, live: &Live, scroll: u16)
         Screen::Orders => super::zones::page(rows),
         Screen::Trade => super::trade::page(rows),
         Screen::Bench => super::bench::page(rows, live),
+        Screen::Activity => super::activity::page(rows, live),
         Screen::Operations(id) => super::operations::page(rows, id, live)?,
         Screen::OperationPart(id, part) => super::operations::part_page(rows, id, part, live)?,
         _ => return None,

@@ -296,9 +296,9 @@ impl Room {
         self.cells.contains(&p)
     }
 
-    /// Number of beds (a bed is two blocks).
+    /// Number of beds (a bed is two blocks; cots may be 1x2 pairs or legacy 1x1 blocks).
     pub fn bed_count(&self) -> usize {
-        self.beds.len().div_ceil(2) + self.cots.len()
+        self.beds.len().div_ceil(2) + count_cots(&self.cots)
     }
 
     /// Whether `bed` (either half) is one of its beds.
@@ -311,9 +311,25 @@ impl Room {
     }
 }
 
+fn count_cots(cots: &[Pos]) -> usize {
+    let mut used = vec![false; cots.len()];
+    let mut n = 0;
+    for i in 0..cots.len() {
+        if used[i] {
+            continue;
+        }
+        used[i] = true;
+        if let Some(j) = (i + 1..cots.len()).find(|&j| !used[j] && manhattan(cots[i], cots[j]) == 1) {
+            used[j] = true;
+        }
+        n += 1;
+    }
+    n
+}
+
 fn role_of(r: &Room) -> Role {
     let beds = r.beds.len().div_ceil(2);
-    let cots = r.cots.len();
+    let cots = count_cots(&r.cots);
     let h = r.hint;
     // (role, score) in the wiki table's order: the earlier role wins a tie.
     let mut scores: Vec<(Role, f64)> = Vec::new();
@@ -972,13 +988,24 @@ mod tests {
         assert_eq!(hospital[0].role, Role::Hospital);
         let prison = scan(&g, b, Hint { hospital: false, prison: true }, 1).unwrap().rooms;
         assert_eq!(prison[0].role, Role::PrisonCell);
-        // A cot is a cell outside the prison hint too; two cots are a prison barracks.
+        // A cot is a cell outside the prison hint too; two cots are a prison barracks (legacy 1x1).
         let mut g = Grid::default();
         let b = g.hut(5, 5, 3, true);
         g.set([1, 64, 1], "foundry_settlements:prisoner_cot");
         assert_eq!(one(&g, b)[0].role, Role::PrisonCell);
         g.set([3, 64, 1], "foundry_settlements:prisoner_cot");
         assert_eq!(one(&g, b)[0].role, Role::PrisonBarracks);
+        // 1x2 cots (adjacent head + foot) count as one cot each.
+        let mut g = Grid::default();
+        let b = g.hut(5, 5, 3, true);
+        g.set([1, 64, 1], "foundry_settlements:prisoner_cot");
+        g.set([1, 64, 2], "foundry_settlements:prisoner_cot");
+        assert_eq!(one(&g, b)[0].role, Role::PrisonCell);
+        assert_eq!(one(&g, b)[0].bed_count(), 1);
+        g.set([3, 64, 1], "foundry_settlements:prisoner_cot");
+        g.set([3, 64, 2], "foundry_settlements:prisoner_cot");
+        assert_eq!(one(&g, b)[0].role, Role::PrisonBarracks);
+        assert_eq!(one(&g, b)[0].bed_count(), 2);
     }
 
     #[test]

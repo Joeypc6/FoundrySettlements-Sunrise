@@ -11,10 +11,12 @@ use super::screens;
 use crate::core::ui::compose::{self, Cmd, Env, Frame, Target};
 use crate::core::ui::ids::Id;
 use crate::core::ui::layout::{SPRITE_DIR, texture_size};
-use crate::core::ui::list::wheel_rows;
+use crate::core::ui::list::{inside, wheel_rows};
 use crate::core::ui::view::View;
+use mod_api::client::hud_layout::PoseOp;
 use mod_api::prelude::*;
 use mod_api::*;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 /// The window's menu type (`data/foundry_settlements/sunrise/menu/window.json`).
@@ -74,16 +76,19 @@ struct Ui {
     /// (the pressed button's id, when).
     pressed: Option<(i32, u64)>,
     list: Option<compose::ListInfo>,
+    pan: Option<compose::ColumnScroll>,
 }
 
 /// The window open on this client (the wheel hook has no handle on it).
 static ACTIVE: Mutex<Option<Arc<Mutex<Ui>>>> = Mutex::new(None);
+/// The first job column of the Work window, kept across the redraw after each click.
+static COLUMN: AtomicUsize = AtomicUsize::new(0);
 
 /// The screen factory: decodes the opening bytes into a view; a bad one declines the opening.
 pub(crate) fn create(_host: &dyn ClientHost, open: MenuScreenOpen<'_>) -> Option<MenuScreen> {
     let view = View::decode(open.extra)?;
     let [width, height] = compose::size(view.kind());
-    let ui = Arc::new(Mutex::new(Ui { scroll: usize::from(view.scroll), view, pressed: None, list: None }));
+    let ui = Arc::new(Mutex::new(Ui { scroll: usize::from(view.scroll), view, pressed: None, list: None, pan: None }));
     *ACTIVE.lock().unwrap_or_else(|e| e.into_inner()) = Some(ui.clone());
     let layout = MenuScreenLayout {
         width,
@@ -115,9 +120,10 @@ fn frame_of(ui: &mut Ui, host: &dyn ClientHost, measure: &dyn Fn(&str) -> f32, p
     }
     let tr = translator(host);
     let env = Env { measure, tr: &tr, pointer, pressed: ui.pressed.map(|p| p.0) };
-    let frame = compose::compose(&ui.view, ui.scroll, &env);
+    let frame = compose::compose_at(&ui.view, ui.scroll, COLUMN.load(Ordering::Relaxed), &env);
     ui.scroll = frame.scroll;
     ui.list = frame.list;
+    ui.pan = frame.pan;
     frame
 }
 
@@ -146,7 +152,17 @@ fn draw(ui: &Arc<Mutex<Ui>>, host: &dyn ClientHost, origin: [f32; 2], at: [f32; 
                 let lines: Vec<Text> = lines.iter().map(|l| Text::literal(l.clone())).collect();
                 let _ = ctx.gui_tooltip(&lines, [pointer[0] as f32, pointer[1] as f32]);
             }
+            Cmd::Slanted { text, end, argb } => slanted(ctx, text, [end[0] + ox, end[1] + oy], *argb),
         }
+    }
+}
+
+fn slanted(ctx: &mut dyn DrawContext, text: &str, end: [f32; 2], argb: u32) {
+    let width = ctx.text_width(text);
+    let text = Text::literal(text.to_owned());
+    let pose = [PoseOp::Translate(end[0], end[1]), PoseOp::Rotate(std::f32::consts::FRAC_PI_4)];
+    if let Err(e) = ctx.draw_gui(&mut |canvas| canvas.scope(&pose, None, &mut |canvas| canvas.text(&text, [-width, -4.0], argb, false))) {
+        log::warn!("foundry: slanted text wasn't drawn: {e:?}");
     }
 }
 
@@ -172,6 +188,12 @@ fn press(ui: &Arc<Mutex<Ui>>, host: &dyn ClientHost, at: [f32; 2], right: bool) 
             None
         }
         Target::Info => None,
+        Target::Pan(delta) => {
+            if let Some(pan) = frame.pan {
+                COLUMN.store(pan.moved(delta), Ordering::Relaxed);
+            }
+            None
+        }
         Target::Track => {
             if let Some(list) = frame.list {
                 let page = list.geom.track_page(list.track, at, ui.scroll);
@@ -182,7 +204,7 @@ fn press(ui: &Arc<Mutex<Ui>>, host: &dyn ClientHost, at: [f32; 2], right: bool) 
     }
 }
 
-/// The wheel over the window scrolls its list; nothing else reads it then.
+/// The wheel scrolls the list, or the sideways columns when it turns sideways or is off the list.
 pub fn wheel(event: &ScreenMouseScrolledPreEvent<'_>) -> Flow {
     if event.screen.menu != Some(MENU) {
         return Flow::Continue;
@@ -190,8 +212,12 @@ pub fn wheel(event: &ScreenMouseScrolledPreEvent<'_>) -> Flow {
     let active = ACTIVE.lock().unwrap_or_else(|e| e.into_inner()).clone();
     if let Some(ui) = active {
         if let Ok(mut ui) = ui.lock() {
-            if let Some(list) = ui.list {
-                ui.scroll = list.geom.scrolled(ui.scroll, wheel_rows(event.scroll[1]));
+            let at = [event.screen.mouse[0] - event.screen.rect[0], event.screen.mouse[1] - event.screen.rect[1]];
+            let [across, down] = [event.scroll[0], event.scroll[1]];
+            match (ui.list.filter(|l| across == 0.0 && (ui.pan.is_none() || inside(l.geom.rect, at))), ui.pan) {
+                (Some(list), _) => ui.scroll = list.geom.scrolled(ui.scroll, wheel_rows(down)),
+                (None, Some(pan)) => COLUMN.store(pan.moved(wheel_rows(if across == 0.0 { down } else { across })), Ordering::Relaxed),
+                (None, None) => {}
             }
         }
     }

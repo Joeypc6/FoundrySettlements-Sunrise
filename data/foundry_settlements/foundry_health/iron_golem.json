@@ -1,0 +1,7 @@
+{
+  "entity": "minecraft:iron_golem",
+  "body": "foundry_settlements:golem",
+  "health_scale": 4.32,
+  "body_size": 3.0,
+  "corpse_hp": "auto"
+}

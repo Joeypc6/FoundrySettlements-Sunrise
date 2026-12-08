@@ -305,7 +305,9 @@ fn every_button_id_maps_to_the_click_it_stands_for() {
     assert_eq!(r(&hall, Act::Tab, 3), Some(Click::Open(Screen::WorkOrders(0))));
     assert_eq!(r(&hall, Act::Tab, 4), Some(Click::Open(Screen::Rooms)));
     assert_eq!(r(&hall, Act::Tab, 5), Some(Click::Open(Screen::Stock)));
-    assert_eq!(r(&hall, Act::Tab, 6), None);
+    assert_eq!(r(&hall, Act::Tab, 6), Some(Click::Open(Screen::Work)));
+    assert_eq!(r(&hall, Act::Tab, 7), Some(Click::Open(Screen::Activity)));
+    assert_eq!(r(&hall, Act::Tab, 8), None);
     assert_eq!(r(&hall, Act::Close, 0), Some(Click::Close));
     for link in Link::ALL {
         assert_eq!(r(&hall, Act::Link, link.row()), Some(Click::Open(link.screen())));
@@ -586,9 +588,9 @@ fn the_town_hall_tabs_open_their_pages() {
             }
         }
     }
-    assert_eq!(tabs, [0, 1, 2, 3, 4, 5]);
+    assert_eq!(tabs, [0, 1, 2, 3, 4, 5, 6, 7]);
     // The current tab shows its label ribbon without the pointer; a hovered one does too.
-    let labels = |f: &compose::Frame| texts(f).into_iter().filter(|t| ["Overview", "Citizens", "Permissions", "Work orders", "Rooms", "Stock"].contains(&t.as_str())).collect::<Vec<_>>();
+    let labels = |f: &compose::Frame| texts(f).into_iter().filter(|t| ["Overview", "Citizens", "Permissions", "Work orders", "Rooms", "Stock", "Work", "Activity"].contains(&t.as_str())).collect::<Vec<_>>();
     assert_eq!(labels(&f), ["Overview"]);
     let rooms = f.hits.iter().find(|h| matches!(h.target, Target::Send(i) if i.act == Act::Tab && i.row == 4)).unwrap().rect;
     let hovered = run(&sample_overview(), 0, [rooms[0] + 5.0, rooms[1] + 5.0]);
@@ -693,7 +695,7 @@ fn nothing_is_drawn_outside_the_window() {
                     Cmd::Fill { rect, .. } => *rect,
                     Cmd::Text { at, text, .. } => [at[0], at[1], measure(text), 8.0],
                     Cmd::Item { at, size, .. } => [at[0], at[1], *size, *size],
-                    Cmd::Tooltip(_) => continue,
+                    Cmd::Tooltip(_) | Cmd::Slanted { .. } => continue,
                 };
                 assert!(r[0] >= -0.01 && r[1] >= -0.01 && r[0] + r[2] <= f.size[0] + 0.01 && r[1] + r[3] <= f.size[1] + 0.01, "{name}: {c:?} outside {:?}", f.size);
             }
@@ -722,13 +724,7 @@ fn dump_the_windows_for_the_preview() {
         let cmds: Vec<_> = f
             .cmds
             .iter()
-            .map(|c| match c {
-                Cmd::Sprite { tex, dst } => serde_json::json!({"op": "sprite", "tex": tex, "dst": dst}),
-                Cmd::Fill { rect, argb } => serde_json::json!({"op": "fill", "rect": rect, "argb": argb}),
-                Cmd::Text { text, at, argb, shadow } => serde_json::json!({"op": "text", "text": text, "at": at, "argb": argb, "shadow": shadow}),
-                Cmd::Item { item, at, size } => serde_json::json!({"op": "item", "item": item, "at": at, "size": size}),
-                Cmd::Tooltip(lines) => serde_json::json!({"op": "tooltip", "lines": lines}),
-            })
+            .map(crate::core::ui::paper_tests::cmd_json)
             .collect();
         windows.push(serde_json::json!({"name": name, "size": f.size, "pointer": pointer, "cmds": cmds}));
     }

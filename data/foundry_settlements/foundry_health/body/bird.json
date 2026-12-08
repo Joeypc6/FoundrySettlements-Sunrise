@@ -1,0 +1,25 @@
+{
+  "bleeds": true,
+  "parts": [
+    {"name": "torso", "hp": 40, "coverage": 1.0, "vital": "torso"},
+    {"name": "tail", "hp": 10, "coverage": 0.1, "parent": "torso"},
+    {"name": "spine", "hp": 25, "coverage": 0.05, "parent": "torso", "inside": true},
+    {"name": "stomach", "hp": 20, "coverage": 0.04, "parent": "torso", "inside": true},
+    {"name": "heart", "hp": 15, "coverage": 0.03, "parent": "torso", "inside": true, "vital": "heart"},
+    {"name": "left_lung", "hp": 15, "coverage": 0.04, "parent": "torso", "inside": true, "vital": "lung"},
+    {"name": "right_lung", "hp": 15, "coverage": 0.04, "parent": "torso", "inside": true, "vital": "lung"},
+    {"name": "left_kidney", "hp": 15, "coverage": 0.03, "parent": "torso", "inside": true, "vital": "kidney"},
+    {"name": "right_kidney", "hp": 15, "coverage": 0.03, "parent": "torso", "inside": true, "vital": "kidney"},
+    {"name": "liver", "hp": 20, "coverage": 0.05, "parent": "torso", "inside": true, "vital": "liver"},
+    {"name": "neck", "hp": 25, "coverage": 0.2, "parent": "torso", "vital": "neck"},
+    {"name": "head", "hp": 25, "coverage": 0.75, "parent": "neck", "vital": "head"},
+    {"name": "brain", "hp": 10, "coverage": 0.18, "parent": "head", "inside": true, "vital": "brain"},
+    {"name": "left_eye", "hp": 10, "coverage": 0.12, "parent": "head"},
+    {"name": "right_eye", "hp": 10, "coverage": 0.12, "parent": "head"},
+    {"name": "beak", "hp": 20, "coverage": 0.25, "parent": "head"},
+    {"name": "left_leg", "hp": 30, "coverage": 0.1, "parent": "torso"},
+    {"name": "left_foot", "hp": 25, "coverage": 0.5, "parent": "left_leg"},
+    {"name": "right_leg", "hp": 30, "coverage": 0.1, "parent": "torso"},
+    {"name": "right_foot", "hp": 25, "coverage": 0.5, "parent": "right_leg"}
+  ]
+}

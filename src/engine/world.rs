@@ -820,7 +820,7 @@ impl World for SunriseWorld<'_, '_> {
                 }
                 // The builder's facing where the blueprint names none: a door, bed, stair or gate faces
                 // the way it looks, anything else faces back at it.
-                let two = block.ends_with("_door") || block.ends_with("_bed");
+                let two = block.ends_with("_door") || crate::core::blueprint::is_two_part_bed(block);
                 if let Some(yaw) = yaw.filter(|_| two || !props.iter().any(|(k, _)| k == "facing")) {
                     let away = two || block.ends_with("_stairs") || block.ends_with("_fence_gate");
                     let turn = ((yaw / 90.0).round() as i32 + if away { 0 } else { 2 }).rem_euclid(4) as usize;
@@ -964,6 +964,10 @@ impl World for SunriseWorld<'_, '_> {
         // The drops fell into the world: gather the ones at the block.
         self.gather(c, pos);
         Ok(())
+    }
+
+    fn set_active_mining_skill(&mut self, skill: Option<u32>) {
+        super::ores::set_active_mining_skill(skill);
     }
 
     fn equipment(&self, c: ColonistId) -> BTreeMap<Slot, String> {

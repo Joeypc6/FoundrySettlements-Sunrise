@@ -36,6 +36,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import nbt  # noqa: E402
+import blueprint_cells  # noqa: E402
 import dining_tables  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -400,6 +401,7 @@ def convert_blueprint(path, stats, work=None):
     spots = grave_spots(b, (sx, sy, sz), shorts)
     if spots:
         out["graves"] = spots
+    out["cells"] = blueprint_cells.mask(b)
     return out
 
 

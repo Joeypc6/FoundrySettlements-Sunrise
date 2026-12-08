@@ -340,7 +340,7 @@ fn a_burnt_corpse_is_gone() {
 fn order(id: u32, origin: Pos, kind: Order, block: &str) -> BuildOrder {
     BuildOrder {
         id,
-        blueprint: Blueprint { name: "hut".into(), parts: vec![Part { at: [0, 0, 0], block: block.into(), item: block.into(), facing: None, props: Default::default() }], style: None, graves: Vec::new() },
+        blueprint: Blueprint { name: "hut".into(), parts: vec![Part { at: [0, 0, 0], block: block.into(), item: block.into(), facing: None, props: Default::default() }], style: None, graves: Vec::new(), volume: None },
         origin,
         rot: 0,
         staging: None,

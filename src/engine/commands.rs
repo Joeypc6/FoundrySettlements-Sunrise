@@ -185,7 +185,7 @@ fn paste_blueprint(host: &mut dyn ServerHost, bp: &Blueprint, origin: [i32; 3], 
                     }
                 }
                 // A two-part block keeps no props in its blueprint: its turn is the builder's.
-                if let (Some(f), true) = (part.facing, part.block.ends_with("_door") || part.block.ends_with("_bed")) {
+                if let (Some(f), true) = (part.facing, part.block.ends_with("_door") || crate::core::blueprint::is_two_part_bed(&part.block)) {
                     if let Ok(next) = meta.with(st, "facing", ["south", "west", "north", "east"][((f + rot) % 4) as usize]) {
                         st = next;
                     }
@@ -210,7 +210,7 @@ fn paste_blueprint(host: &mut dyn ServerHost, bp: &Blueprint, origin: [i32; 3], 
                 let states = host.block_states();
                 states.metadata().and_then(|meta| {
                     let mut st = meta.default_state(meta.key(&part.block)?).ok()?;
-                    if let (Some(d), true) = (dir, part.block.ends_with("_door") || part.block.ends_with("_bed")) {
+                    if let (Some(d), true) = (dir, part.block.ends_with("_door") || crate::core::blueprint::is_two_part_bed(&part.block)) {
                         if let Ok(next) = meta.with(st, "facing", d) {
                             st = next;
                         }
@@ -948,6 +948,10 @@ pub fn all() -> Vec<CommandRegistration> {
             });
             match answer {
                 Ok(l) => {
+                    if key == "ore_worldgen" && word(cmd, "value").is_some() {
+                        let enabled = with_state(|state| state.rules.ore_worldgen);
+                        super::ores::write_worldgen_config(host.config_dir(), enabled);
+                    }
                     say(host, text(&l));
                     Ok(1)
                 }
@@ -1085,7 +1089,7 @@ pub fn all() -> Vec<CommandRegistration> {
         }),
         Command::new("foundry hall").executes(|host, source, _| {
             let player = player_of(source)?;
-            super::hall::open_hall(host, player).map_err(Box::new)?;
+            super::screens::open(host, player, Screen::Camp).map_err(Box::new)?;
             Ok(1)
         }),
         Command::new("foundry menu").executes(|host, source, _| {
@@ -1099,8 +1103,10 @@ pub fn all() -> Vec<CommandRegistration> {
             let screen = match what.to_ascii_lowercase().as_str() {
                 "roster" | "camp" => Screen::Camp,
                 "citizens" => Screen::Citizens,
+                "work" | "priorities" => Screen::Work,
                 "permissions" | "ranks" => Screen::Permissions(0),
                 "stock" => Screen::Stock,
+                "activity" => Screen::Activity,
                 "research" => Screen::Research,
                 "orders" | "workorders" | "work_orders" => Screen::WorkOrders(0),
                 "zones" => Screen::Orders,

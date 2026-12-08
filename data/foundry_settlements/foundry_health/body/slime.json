@@ -1,0 +1,7 @@
+{
+  "bleeds": false,
+  "parts": [
+    {"name": "torso", "hp": 40, "coverage": 1.0, "vital": "torso"},
+    {"name": "core", "hp": 15, "coverage": 0.1, "parent": "torso", "inside": true, "vital": "core"}
+  ]
+}

@@ -18,8 +18,8 @@ struct Mod;
 
 #[mod_api::sunrise_mod]
 impl Hooks for Mod {
-    fn register(&self, r: &mut dyn Registrar, _cx: &RegistrationContext) {
-        engine::register(r);
+    fn register(&self, r: &mut dyn Registrar, cx: &RegistrationContext) {
+        engine::register(r, cx);
     }
 
     // ---- ANIMALS: each only fans out into `engine::animals`.
@@ -169,6 +169,11 @@ impl Hooks for Mod {
         event.commands.extend(engine::animals::commands::all());
         event.commands.extend(engine::infest::commands());
         event.commands.extend(engine::mobs::commands::all());
+        event.commands.extend(engine::health::commands());
+    }
+
+    fn add_server_reload_listeners(&self, _context: &dyn ReloadContext, event: &mut AddServerReloadListenersEvent<'_>) {
+        engine::health::add_reload_listener(event.listeners);
     }
 
     /// The camps run in the overworld's own tick, while that level is in place (the crew's fake
@@ -413,9 +418,7 @@ impl Hooks for Mod {
         Flow::Continue
     }
 
-    /// The Colony screen remounts after a scroll or a selection.
     fn client_tick_post(&self, host: &mut dyn ClientHost, _event: &mut ClientTickPostEvent) {
-        engine::hall::client_tick(host);
         engine::preview::client_tick(host);
         engine::gore_client::client_tick(host);
         engine::burns::client_tick(host);
@@ -442,41 +445,12 @@ impl Hooks for Mod {
         engine::preview::draw(host, event.view, event.draw);
     }
 
-    /// The Colony screen's buttons: tabs, trait chips, the Work grid's cells.
-    fn screen_init_post(&self, host: &dyn ClientHost, event: &mut ScreenInitPostEvent<'_>) {
-        if engine::hall::is_ours(event.screen) {
-            engine::hall::init(host, event.screen, event.widgets);
-        }
-    }
-
-    /// The Colony screen itself is drawn under its buttons.
-    fn screen_render_background(&self, _host: &dyn ClientHost, event: &mut ScreenRenderBackgroundEvent<'_>) {
-        if engine::hall::is_ours(event.screen) {
-            engine::hall::draw(event.draw, event.screen);
-        }
-    }
-
-    /// A click on the Colony screen's list selects a colonist.
-    fn screen_mouse_button_pressed_pre(&self, _host: &mut dyn ClientHost, event: &mut ScreenMouseButtonPressedPreEvent<'_>) -> Flow {
-        if event.button == 0 && engine::hall::is_ours(event.screen) && engine::hall::mouse_pressed(event.screen) {
-            return Flow::Cancel;
-        }
-        Flow::Continue
-    }
-
-    /// The wheel scrolls the Colony screen's list or grid.
+    /// The wheel scrolls a Foundry window's list or columns.
     fn screen_mouse_scrolled_pre(&self, _host: &mut dyn ClientHost, event: &mut ScreenMouseScrolledPreEvent<'_>) -> Flow {
-        if event.screen.menu == Some(engine::window::MENU) {
-            return engine::window::wheel(event);
-        }
-        if engine::hall::is_ours(event.screen) && engine::hall::scrolled(event.screen, event.scroll[1]) {
-            return Flow::Cancel;
-        }
-        Flow::Continue
+        engine::window::wheel(event)
     }
 
     fn client_resources_reloaded(&self, _context: &dyn ClientReloadHost, _event: &mut ClientResourcesReloadedEvent) {
-        engine::hall::forget_lang();
         engine::preview::forget_models();
         engine::titles::invalidate();
     }
@@ -545,6 +519,9 @@ impl Hooks for Mod {
     /// Research: FARMING and MORE_ORES add drops to the camp's crew and allowed players on colony land.
     fn block_drops(&self, level: &dyn LevelHost, event: &mut BlockDropsEvent<'_>) -> Flow {
         if matches!(engine::crops::block_drops(level, event), Flow::Cancel) {
+            return Flow::Cancel;
+        }
+        if matches!(engine::ores::block_drops(level, event), Flow::Cancel) {
             return Flow::Cancel;
         }
         if matches!(engine::townhall::block_drops(level, event), Flow::Cancel) {

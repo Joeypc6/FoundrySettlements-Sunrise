@@ -11,6 +11,15 @@ use crate::tr;
 use mod_api::*;
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::sync::Mutex;
+
+const ACTIVITY_REFRESH_TICKS: u64 = 40;
+
+static ACTIVITY_CACHE: Mutex<Option<HashMap<u128, (u64, u16, Vec<u8>)>>> = Mutex::new(None);
+
+fn activity_cache<T>(f: impl FnOnce(&mut HashMap<u128, (u64, u16, Vec<u8>)>) -> T) -> T {
+    f(ACTIVITY_CACHE.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(HashMap::new))
+}
 
 /// A camp's identity: its leader and name.
 pub type CampKey = (u128, String);
@@ -72,6 +81,8 @@ fn show(host: &mut dyn ServerHost, player: PlayerRef, camp_id: CampKey, screen: 
     let uuid = player.uuid();
     let gone = || if matches!(screen, Screen::Room(_)) { tr!("message.foundry_settlements.room_gone", "That room is gone.") } else { tr!("message.foundry_settlements.screen_gone", "That screen is gone.") };
     let failed = |e: String| tr!("message.foundry_settlements.screen_failed", "The screen couldn't open: %s", e);
+    let viewer_pos = player.entity().position(&*host).map(crate::core::camp::block_of);
+    let now = host.level(DIMENSION).and_then(|l| l.game_time(&*host)).unwrap_or(0).max(0) as u64;
     // FACTIONS-EVO U1 / W1-abandoned: campless windows (Factions without a camp, Reactivate).
     let (view, targets) = if is_campless(&camp_id) {
         match screen {
@@ -100,8 +111,9 @@ fn show(host: &mut dyn ServerHost, player: PlayerRef, camp_id: CampKey, screen: 
             _ => return Err(gone()),
         }
     } else {
-        with_camp(host, &camp_id, screen, |camp, live| ui::build::view(camp, screen, uuid, live, scroll)).ok_or_else(gone)?
+        with_camp(host, &camp_id, screen, viewer_pos, |camp, live| ui::build::view(camp, screen, uuid, live, scroll)).ok_or_else(gone)?
     };
+    let encoded = (screen == Screen::Activity).then(|| view.encode());
     let menu = window::open(host, player, &view, replace).map_err(failed)?;
     // A veto by another mod leaves the old window as it was.
     let Some(menu) = menu else { return Ok(()) };
@@ -109,11 +121,16 @@ fn show(host: &mut dyn ServerHost, player: PlayerRef, camp_id: CampKey, screen: 
     with_state(|s| {
         s.screens.insert(uuid, Open { camp: camp_id, screen, shown: Shown::Window(targets), window });
     });
+    if let Some(bytes) = encoded {
+        activity_cache(|m| m.insert(uuid, (now, scroll, bytes)));
+    } else {
+        activity_cache(|m| m.remove(&uuid));
+    }
     Ok(())
 }
 
 /// Runs `f` on the camp with the live numbers `screen` shows (read through a world view).
-fn with_camp<R>(host: &mut dyn ServerHost, camp_id: &CampKey, screen: Screen, f: impl FnOnce(&crate::core::camp::Camp, &Live) -> Option<R>) -> Option<R> {
+fn with_camp<R>(host: &mut dyn ServerHost, camp_id: &CampKey, screen: Screen, viewer_pos: Option<crate::core::Pos>, f: impl FnOnce(&crate::core::camp::Camp, &Live) -> Option<R>) -> Option<R> {
     let level = host.level(DIMENSION)?;
     with_state(|state| {
         let i = state.camps.iter().position(|c| c.owner == camp_id.0 && c.name == camp_id.1)?;
@@ -138,10 +155,15 @@ fn with_camp<R>(host: &mut dyn ServerHost, camp_id: &CampKey, screen: Screen, f:
             time,
             night: false,
         };
-        let mut live = Live::default();
+        let mut live = Live { viewer_pos, ..Default::default() };
         for c in &camp.colonists {
             if let Some((h, m)) = w.health(c.id) {
                 live.health.push((c.id, h, m));
+            }
+            if screen == Screen::Activity {
+                if let Some(p) = w.colonist_pos(c.id) {
+                    live.positions.push((c.id, crate::core::camp::block_of(p)));
+                }
             }
             if matches!(screen, Screen::Colonist(id) | Screen::ColonistTab(id, _) if id == c.id) {
                 live.gear.push((c.id, w.equipment(c.id).into_iter().collect()));
@@ -283,15 +305,21 @@ pub(crate) fn window_button(host: &mut dyn ServerHost, uuid: u128, raw: i32) {
 }
 
 // FACTIONS-EVO U1 (begin)
-// W1-abandoned
+// W1-abandoned: a colony made or taken over shows its town hall; otherwise the window closes.
 fn handle_reactivate_create(host: &mut dyn ServerHost, player: PlayerRef, uuid: u128, pos: crate::core::Pos) {
-    go_next(host, player, uuid, no_camp(), Screen::Reactivate { pos }, None, 0);
+    let camp = reactivate(host, player, uuid, pos).then(|| with_state(|s| s.camps.iter().find(|c| c.hall == Some(pos)).map(|c| (c.owner, c.name.clone())))).flatten();
+    let next = camp.is_some().then_some(Screen::Camp);
+    go_next(host, player, uuid, camp.unwrap_or_else(no_camp), Screen::Reactivate { pos }, next, 0);
+}
+
+/// Whether a colony was made or taken over at `pos`; the player is told why not.
+fn reactivate(host: &mut dyn ServerHost, player: PlayerRef, uuid: u128, pos: crate::core::Pos) -> bool {
     let level = player.level(&*host);
     if level.is_none() || level != host.level(DIMENSION) {
         let _ = player.tell(host, tr!("message.foundry_settlements.found_overworld_only", "Camps can only be founded in the overworld for now."));
-        return;
+        return false;
     }
-    let Some(level) = level else { return };
+    let Some(level) = level else { return false };
     let player_name = host.players().profile_by_uuid(uuid).map(|p| p.name.to_owned()).unwrap_or_else(|| "Settler".to_owned());
     let takeover = with_state(|s| {
         let idx = s.camps.iter().position(|c| c.hall == Some(pos) && c.fully_abandoned)?;
@@ -303,26 +331,20 @@ fn handle_reactivate_create(host: &mut dyn ServerHost, player: PlayerRef, uuid: 
         Some(res)
     });
     if let Some(res) = takeover {
-        match res {
-            Ok(msg) => {
-                let _ = player.tell(host, super::lang::text(&msg));
-                let _ = super::hall::open_hall(host, player);
-            }
-            Err(why) => {
-                let _ = player.tell(host, super::lang::text(&why));
-            }
-        }
-        return;
+        let (msg, taken) = match res {
+            Ok(msg) => (msg, true),
+            Err(why) => (why, false),
+        };
+        let _ = player.tell(host, super::lang::text(&msg));
+        return taken;
     }
     if let Some(holder) = super::discovery::hall_inhabited_owner(&*host, level, pos) {
         let _ = player.tell(host, tr!("message.foundry_settlements.hall_inhabited", "%s lives here.", holder));
-        return;
+        return false;
     }
     let tags = biome_tags_at(&*host, level, pos);
     let (name, _) = crate::core::abandon::reactivate_proposal(pos, &tags, None);
-    if super::townhall::found_named(host, uuid, level, pos, Some(name)) {
-        let _ = super::hall::open_hall(host, player);
-    }
+    super::townhall::found_named(host, uuid, level, pos, Some(name))
 }
 
 fn biome_tags_at(host: &dyn Host, level: LevelRef, pos: crate::core::Pos) -> Vec<&'static str> {
@@ -399,16 +421,55 @@ pub(crate) fn click_allowed() -> bool {
 }
 
 /// Draws the screens clicks asked for (called each server tick, outside any click).
-pub fn flush(host: &mut dyn ServerHost) {
+pub fn flush(host: &mut dyn ServerHost, time: u64) {
     let todo = with_state(|s| std::mem::take(&mut s.redraw));
+    let mut redrawn = Vec::with_capacity(todo.len());
     for (uuid, camp_id, screen, scroll) in todo {
         let Some(player) = host.player(uuid) else { continue };
         // The player closed it meanwhile: leave it closed.
         if !with_state(|s| s.screens.contains_key(&uuid)) {
             continue;
         }
+        redrawn.push(uuid);
         if let Err(e) = show(host, player, camp_id, screen, MenuReplace::InPlace, scroll) {
             super::state::trace(format!("redraw failed: {e:?}"));
+        }
+    }
+    let due: Vec<(u128, CampKey, u16)> = with_state(|s| {
+        s.screens
+            .iter()
+            .filter(|(uuid, open)| open.screen == Screen::Activity && !redrawn.contains(uuid))
+            .filter_map(|(&uuid, open)| {
+                let (last, scroll) = activity_cache(|m| m.get(&uuid).map(|(t, sc, _)| (*t, *sc)))?;
+                (time.saturating_sub(last) >= ACTIVITY_REFRESH_TICKS).then(|| (uuid, open.camp.clone(), scroll))
+            })
+            .collect()
+    });
+    for (uuid, camp_id, scroll) in due {
+        let Some(player) = host.player(uuid) else { continue };
+        let viewer_pos = player.entity().position(&*host).map(crate::core::camp::block_of);
+        let built = with_camp(host, &camp_id, Screen::Activity, viewer_pos, |camp, live| ui::build::view(camp, Screen::Activity, uuid, live, scroll));
+        let Some((view, targets)) = built else { continue };
+        let bytes = view.encode();
+        let changed = activity_cache(|m| match m.get_mut(&uuid) {
+            Some((last, _, prev)) => {
+                *last = time;
+                if *prev != bytes {
+                    *prev = bytes.clone();
+                    true
+                } else {
+                    false
+                }
+            }
+            None => false,
+        });
+        if changed {
+            if let Ok(Some(menu)) = window::open(host, player, &view, MenuReplace::InPlace) {
+                let window = menu.container_id(&*host);
+                with_state(|s| {
+                    s.screens.insert(uuid, Open { camp: camp_id, screen: Screen::Activity, shown: Shown::Window(targets), window });
+                });
+            }
         }
     }
 }
@@ -429,6 +490,7 @@ pub(crate) fn closed_core(uuid: u128, window: Option<i32>) -> bool {
             // recorded, and that close must not forget the new screen.
             if open.window == window {
                 s.screens.remove(&uuid);
+                activity_cache(|m| m.remove(&uuid));
             }
         }
     });
