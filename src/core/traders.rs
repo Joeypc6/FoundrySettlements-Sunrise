@@ -85,7 +85,7 @@ impl Kind {
     }
 
     /// What this kind may offer: item and lot size.
-    fn pool(self) -> &'static [(&'static str, u32)] {
+    pub fn pool(self) -> &'static [(&'static str, u32)] {
         match self {
             Kind::Bulk => &[
                 ("minecraft:wheat", 16),
@@ -102,6 +102,7 @@ impl Kind {
                 ("minecraft:potato", 16),
                 ("minecraft:copper_ingot", 8),
                 ("minecraft:redstone", 8),
+                ("foundry_settlements:herbal_medicine", 4),
             ],
             Kind::Combat => &[
                 ("minecraft:iron_sword", 1),
@@ -117,6 +118,7 @@ impl Kind {
                 ("minecraft:iron_axe", 1),
                 ("minecraft:diamond_sword", 1),
                 ("minecraft:cooked_beef", 8),
+                ("foundry_settlements:medicine", 2),
             ],
             Kind::Exotic => &[
                 ("minecraft:diamond", 1),
@@ -130,6 +132,8 @@ impl Kind {
                 ("minecraft:experience_bottle", 4),
                 ("minecraft:honey_bottle", 2),
                 ("minecraft:slime_ball", 4),
+                ("foundry_settlements:medicine", 2),
+                ("foundry_settlements:advanced_medicine", 1),
             ],
             Kind::Slaver => &[
                 ("minecraft:iron_sword", 1),
@@ -174,6 +178,9 @@ pub fn value(item: &str) -> Option<u32> {
         "minecraft:netherite_scrap" => 400,
         "minecraft:totem_of_undying" => 500,
         "minecraft:enchanted_golden_apple" => 600,
+        "foundry_settlements:herbal_medicine" => 55,
+        "foundry_settlements:medicine" => 150,
+        "foundry_settlements:advanced_medicine" => 400,
         // The colony sim's 2 800 silver at 30 to the emerald is about 90 emeralds to buy (640 x 1.4 / 10).
         i if RELIC_PARTS.contains(&i) => RELIC_VALUE,
         // Revival serum: ~140 emeralds to buy (1000 x 1.4 / 10), rarer and pricier than relic parts.

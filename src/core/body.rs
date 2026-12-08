@@ -462,8 +462,13 @@ impl Death {
     }
 }
 
+/// Dedicated Foundry medicine item IDs (issue #89).
+pub const HERBAL_MEDICINE: &str = "foundry_settlements:herbal_medicine";
+pub const INDUSTRIAL_MEDICINE: &str = "foundry_settlements:medicine";
+pub const ADVANCED_MEDICINE: &str = "foundry_settlements:advanced_medicine";
+
 /// The medicine a doctor uses.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum Medicine {
     None,
     Herbal,
@@ -472,7 +477,7 @@ pub enum Medicine {
 }
 
 impl Medicine {
-    /// How much of a doctor's skill the medicine carries into a treatment (the colony sim's medical potency).
+    /// How much of a doctor's skill the medicine carries into a treatment (medical potency).
     pub fn potency(self) -> f32 {
         match self {
             Medicine::None => 0.3,
@@ -484,17 +489,27 @@ impl Medicine {
     /// The best quality a treatment with it can reach.
     pub fn max_q(self) -> f32 {
         match self {
-            Medicine::None | Medicine::Herbal => 0.7,
-            Medicine::Medicine => 1.0,
-            Medicine::Advanced => 1.3,
+            Medicine::None => 0.7,
+            Medicine::Herbal => 1.0,
+            Medicine::Medicine => 1.3,
+            Medicine::Advanced => 1.5,
+        }
+    }
+    /// The dedicated Foundry item ID for this tier (`None` for bare hands).
+    pub fn item_id(self) -> Option<&'static str> {
+        match self {
+            Medicine::None => None,
+            Medicine::Herbal => Some(HERBAL_MEDICINE),
+            Medicine::Medicine => Some(INDUSTRIAL_MEDICINE),
+            Medicine::Advanced => Some(ADVANCED_MEDICINE),
         }
     }
     /// The medicine a stock item counts as (`work::MEDICINES`' items).
     pub fn of_item(id: &str) -> Medicine {
         match id {
-            "minecraft:glow_berries" | "minecraft:honey_bottle" => Medicine::Herbal,
-            "minecraft:glistering_melon_slice" => Medicine::Medicine,
-            "minecraft:golden_apple" | "minecraft:enchanted_golden_apple" => Medicine::Advanced,
+            HERBAL_MEDICINE | "minecraft:glow_berries" | "minecraft:honey_bottle" => Medicine::Herbal,
+            INDUSTRIAL_MEDICINE | "minecraft:glistering_melon_slice" => Medicine::Medicine,
+            ADVANCED_MEDICINE | "minecraft:golden_apple" | "minecraft:enchanted_golden_apple" => Medicine::Advanced,
             _ => Medicine::None,
         }
     }
