@@ -1,0 +1,9 @@
+{
+  "parent": "minecraft:block/orientable",
+  "textures": {
+    "top": "foundry_settlements:block/battery_buffer_lv_top",
+    "front": "foundry_settlements:block/battery_buffer_lv_1_front",
+    "side": "foundry_settlements:block/battery_buffer_lv_side",
+    "particle": "foundry_settlements:block/battery_buffer_lv_side"
+  }
+}

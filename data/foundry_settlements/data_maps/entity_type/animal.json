@@ -584,6 +584,286 @@
       "tameable": false,
       "downable": true,
       "corpse": false
+    },
+    "elephant:elephant": {
+      "neoforge:conditions": [
+        {
+          "type": "neoforge:mod_loaded",
+          "modid": "elephant"
+        }
+      ],
+      "value": {
+        "wildness": 0.35,
+        "min_handling": 4,
+        "foods": [
+          "minecraft:sugar_cane",
+          "minecraft:hay_block"
+        ],
+        "trainability": "intermediate",
+        "body_size": 4.0,
+        "pen": true,
+        "herd": "stable",
+        "grazes": true,
+        "hunger": 1.44,
+        "pack_slots": 8,
+        "tameable": false
+      }
+    },
+    "vulture:vulture": {
+      "neoforge:conditions": [
+        {
+          "type": "neoforge:mod_loaded",
+          "modid": "vulture"
+        }
+      ],
+      "value": {
+        "foods": [
+          "minecraft:chicken",
+          "minecraft:beef",
+          "minecraft:porkchop",
+          "minecraft:mutton",
+          "minecraft:rabbit"
+        ],
+        "body_size": 1.2,
+        "hunger": 0.45,
+        "pack_slots": 4,
+        "tameable": false
+      }
+    },
+    "snow_leopard:snow_leopard": {
+      "neoforge:conditions": [
+        {
+          "type": "neoforge:mod_loaded",
+          "modid": "snow_leopard"
+        }
+      ],
+      "value": {
+        "wildness": 0.8,
+        "min_handling": 8,
+        "foods": [
+          "minecraft:mutton",
+          "minecraft:rabbit",
+          "minecraft:beef",
+          "minecraft:porkchop",
+          "minecraft:chicken"
+        ],
+        "trainability": "advanced",
+        "body_size": 1.4,
+        "hunger": 0.55,
+        "revenge_tame": 0.15,
+        "revenge_harm": 0.5,
+        "guards": true,
+        "tameable": false,
+        "predator": {
+          "max_prey_size": 1.2
+        }
+      }
+    },
+    "crocodile:crocodile": {
+      "neoforge:conditions": [
+        {
+          "type": "neoforge:mod_loaded",
+          "modid": "crocodile"
+        }
+      ],
+      "value": {
+        "wildness": 0.85,
+        "min_handling": 12,
+        "foods": [
+          "minecraft:cod",
+          "minecraft:salmon",
+          "minecraft:beef",
+          "minecraft:porkchop",
+          "minecraft:mutton",
+          "minecraft:chicken"
+        ],
+        "trainability": "intermediate",
+        "body_size": 2.2,
+        "hunger": 0.8,
+        "revenge_tame": 0.5,
+        "revenge_harm": 0.8,
+        "tame_only_when_downed": true,
+        "guards": true,
+        "hostile": true,
+        "predator": {
+          "max_prey_size": 2.4
+        }
+      }
+    },
+    "toucan:toucan": {
+      "neoforge:conditions": [
+        {
+          "type": "neoforge:mod_loaded",
+          "modid": "toucan"
+        }
+      ],
+      "value": {
+        "wildness": 0.4,
+        "min_handling": 4,
+        "foods": [
+          "minecraft:melon_slice"
+        ],
+        "trainability": "simple",
+        "body_size": 0.35,
+        "hunger": 0.1,
+        "nuzzle_hours": 24,
+        "tameable": false
+      }
+    },
+    "blackbirds:blackbird": {
+      "neoforge:conditions": [
+        {
+          "type": "neoforge:mod_loaded",
+          "modid": "blackbirds"
+        }
+      ],
+      "value": {
+        "wildness": 0.35,
+        "min_handling": 3,
+        "foods": [
+          "minecraft:sweet_berries",
+          "minecraft:wheat_seeds"
+        ],
+        "trainability": "simple",
+        "body_size": 0.2,
+        "hunger": 0.06,
+        "nuzzle_hours": 24,
+        "tameable": false
+      }
+    },
+    "seagulls:seagull": {
+      "neoforge:conditions": [
+        {
+          "type": "neoforge:mod_loaded",
+          "modid": "seagulls"
+        }
+      ],
+      "value": {
+        "wildness": 0.45,
+        "min_handling": 4,
+        "foods": [
+          "minecraft:cod",
+          "minecraft:salmon"
+        ],
+        "trainability": "simple",
+        "body_size": 0.35,
+        "hunger": 0.12,
+        "thief": "food",
+        "tameable": false
+      }
+    },
+    "auk:auk": {
+      "neoforge:conditions": [
+        {
+          "type": "neoforge:mod_loaded",
+          "modid": "auk"
+        }
+      ],
+      "value": {
+        "wildness": 0.4,
+        "min_handling": 4,
+        "foods": [
+          "minecraft:cod",
+          "minecraft:salmon"
+        ],
+        "trainability": "simple",
+        "body_size": 0.6,
+        "hunger": 0.22,
+        "huntable": true,
+        "tameable": false
+      }
+    },
+    "gecko:gecko": {
+      "neoforge:conditions": [
+        {
+          "type": "neoforge:mod_loaded",
+          "modid": "gecko"
+        }
+      ],
+      "value": {
+        "wildness": 0.5,
+        "min_handling": 5,
+        "foods": [
+          "minecraft:spider_eye"
+        ],
+        "trainability": "none",
+        "body_size": 0.25,
+        "hunger": 0.08,
+        "tameable": false
+      }
+    },
+    "fairies:fairy": {
+      "neoforge:conditions": [
+        {
+          "type": "neoforge:mod_loaded",
+          "modid": "fairies"
+        }
+      ],
+      "value": {
+        "foods": [
+          "minecraft:glow_berries",
+          "minecraft:sweet_berries"
+        ],
+        "body_size": 0.2,
+        "hunger": 0.05,
+        "tameable": false,
+        "downable": false,
+        "corpse": false
+      }
+    },
+    "scorpions:scorpion": {
+      "neoforge:conditions": [
+        {
+          "type": "neoforge:mod_loaded",
+          "modid": "scorpions"
+        }
+      ],
+      "value": {
+        "wildness": 0.6,
+        "min_handling": 8,
+        "foods": [
+          "minecraft:spider_eye",
+          "foundry_settlements:hive_jelly"
+        ],
+        "trainability": "intermediate",
+        "body_size": 0.3,
+        "hunger": 0.2,
+        "revenge_tame": 0.5,
+        "revenge_harm": 0.6,
+        "tame_only_when_downed": true,
+        "guards": true,
+        "hostile": true
+      }
+    },
+    "jellyfish:jellyfish": {
+      "neoforge:conditions": [
+        {
+          "type": "neoforge:mod_loaded",
+          "modid": "jellyfish"
+        }
+      ],
+      "value": {
+        "hunger": 0.0,
+        "tameable": false,
+        "downable": false,
+        "corpse": false,
+        "hostile": true
+      }
+    },
+    "flying_fish:flying_fish": {
+      "neoforge:conditions": [
+        {
+          "type": "neoforge:mod_loaded",
+          "modid": "flying_fish"
+        }
+      ],
+      "value": {
+        "hunger": 0.0,
+        "tameable": false,
+        "downable": false,
+        "corpse": false,
+        "huntable": true
+      }
     }
   }
 }

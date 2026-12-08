@@ -226,9 +226,12 @@ enum Hook {
     PowerChunkUnload,
     PowerBlockChanged,
     PowerRightClick,
+    // BAT1/BAT2
+    BatteryRightClick,
+    BatteryBreakBlock,
 }
 
-const ALL_HOOKS: [Hook; 94] = [
+const ALL_HOOKS: [Hook; 96] = [
     Hook::FurnaceSmelt,
     Hook::LevelSave,
     Hook::BlockChanged,
@@ -323,6 +326,8 @@ const ALL_HOOKS: [Hook; 94] = [
     Hook::PowerChunkUnload,
     Hook::PowerBlockChanged,
     Hook::PowerRightClick,
+    Hook::BatteryRightClick,
+    Hook::BatteryBreakBlock,
 ];
 
 const RAIDER: &str = "foundry_settlements:barbarian";
@@ -542,6 +547,13 @@ impl Hook {
             Hook::PowerRightClick => {
                 assert!(super::power::try_meter_action(POS, false, None).is_none() || !held());
             }
+            // BAT1/BAT2: buffer insert/extract and break-drop use try_with_state and fail closed when held.
+            Hook::BatteryRightClick => {
+                assert!(super::battery::try_extract_battery(POS, 0).is_none() || !held());
+            }
+            Hook::BatteryBreakBlock => {
+                assert!(super::battery::try_take_buffer_on_break(POS, 0).is_none() || !held());
+            }
         }
     }
 }
@@ -720,9 +732,9 @@ fn hooks_of(op: Op) -> &'static [Hook] {
         // `right_click_block`, then the `use_item_on_block` phase, then `entity_place` and `set_placed_by`.
         Op::PlayerPlace | Op::CrewPlace => &[Hook::RightClickBlock, Hook::FireplaceUseItemOn, Hook::BlockChanged, Hook::EntityPlace, Hook::InfestEntityPlace, Hook::MobEntityPlace, Hook::HutSetPlacedBy, Hook::HallSetPlacedBy],
         // `player_break_block` (a player's, the crew's fake player's, a carrier's).
-        Op::PlayerBreak | Op::CrewBreak | Op::CarrierBreak => &[Hook::BreakBlock, Hook::InfestBreakBlock, Hook::BlockChanged, Hook::BlockDrops, Hook::InfestBlockDrops],
+        Op::PlayerBreak | Op::CrewBreak | Op::CarrierBreak => &[Hook::BreakBlock, Hook::InfestBreakBlock, Hook::BatteryBreakBlock, Hook::BlockChanged, Hook::BlockDrops, Hook::InfestBlockDrops],
         // The crew's click: `right_click_block`, `use_item_on_block`, `block_use_without_item`.
-        Op::CrewUse => &[Hook::RightClickBlock, Hook::PowerRightClick, Hook::FireplaceUseItemOn, Hook::HutUseWithoutItem, Hook::HallUseWithoutItem, Hook::FireplaceUseWithoutItem, Hook::BenchUseWithoutItem],
+        Op::CrewUse => &[Hook::RightClickBlock, Hook::PowerRightClick, Hook::BatteryRightClick, Hook::FireplaceUseItemOn, Hook::HutUseWithoutItem, Hook::HallUseWithoutItem, Hook::FireplaceUseWithoutItem, Hook::BenchUseWithoutItem],
         // Guest-only: never the host player, never a menu this mod opens.
         Op::GuestOpenMenu => &[Hook::ContainerOpened],
         Op::GuestCloseMenu => &[Hook::PlayerContainerClose],
@@ -1282,6 +1294,27 @@ fn power_hooks_never_reenter_state() {
     let conv = PowerNode::from_block(crate::core::rf_converter::RF_CONVERTER_BLOCK, Some("east"));
     assert!(super::power::try_meter_action([POS[0] + 1, POS[1], POS[2]], false, conv).is_some());
     super::power::reset();
+}
+
+/// BAT1/BAT2: battery buffer right-click and break-block hooks never re-enter `STATE`.
+#[test]
+fn battery_hooks_never_reenter_state() {
+    use crate::core::battery::{BatteryBufferState, BatteryItem, BufferSize, InsertResult};
+    use crate::core::power::{Face, PowerNode, VoltageTier};
+    let _q = queues();
+    let buf = PowerNode::BatteryBuffer(BatteryBufferState::new(VoltageTier::Lv, BufferSize::S4, Face::North));
+    let bat = BatteryItem::new_empty(VoltageTier::Lv);
+    with_state(|_| {
+        assert!(super::battery::try_insert_battery(POS, bat, 100, Some(buf.clone())).is_none());
+        assert!(super::battery::try_extract_battery(POS, 100).is_none());
+        assert!(super::battery::try_take_buffer_on_break(POS, 100).is_none());
+    });
+    assert_eq!(
+        super::battery::try_insert_battery(POS, bat, 100, Some(buf)),
+        Some(InsertResult::Inserted { slot: 0 })
+    );
+    assert!(super::battery::try_extract_battery(POS, 200).is_some());
+    assert!(super::battery::try_take_buffer_on_break(POS, 300).is_some());
 }
 
 /// LIGHT1: client `visuals` hook ranking path reads only client-local state and never re-enters `STATE`.

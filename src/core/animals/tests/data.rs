@@ -100,7 +100,12 @@ fn every_shipped_row_decodes() {
     };
 
     let tag = read("data/foundry/tags/entity_type/tameable.json");
-    let tag_ids: Vec<&str> = tag["values"].as_array().expect("tag values").iter().map(|v| v.as_str().expect("id")).collect();
+    let tag_ids: Vec<&str> = tag["values"]
+        .as_array()
+        .expect("tag values")
+        .iter()
+        .map(|v| v.as_str().or_else(|| v.get("id").and_then(Value::as_str)).expect("id"))
+        .collect();
     assert!(!tag_ids.is_empty());
 
     let map = read("data/foundry_settlements/data_maps/entity_type/animal.json");
@@ -109,8 +114,9 @@ fn every_shipped_row_decodes() {
 
     let mut decoded = std::collections::HashMap::new();
     for (k, v) in values {
+        let payload = v.get("value").unwrap_or(v);
         let mut errs = Vec::new();
-        let def = data::decode_with_log(v, |e| errs.push(e.to_owned())).unwrap_or_else(|| panic!("{k} failed to decode: {errs:?}"));
+        let def = data::decode_with_log(payload, |e| errs.push(e.to_owned())).unwrap_or_else(|| panic!("{k} failed to decode: {errs:?}"));
         assert!(errs.is_empty(), "{k}: {errs:?}");
         decoded.insert(k.as_str(), def);
     }
@@ -152,5 +158,112 @@ fn every_shipped_row_decodes() {
     for (k, v) in foods_map {
         let n: f32 = serde_json::from_value(v.clone()).unwrap_or_else(|e| panic!("animal_food {k}: {e}"));
         assert!(n > 0.0, "animal_food {k}: {n}");
+    }
+}
+
+#[test]
+fn sunrise_creatures_entries_are_mod_gated_and_exclude_non_animals() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let read = |rel: &str| -> Value {
+        let text = std::fs::read_to_string(root.join(rel)).unwrap_or_else(|e| panic!("{rel}: {e}"));
+        serde_json::from_str(&text).unwrap_or_else(|e| panic!("{rel}: {e}"))
+    };
+
+    let tag = read("data/foundry/tags/entity_type/tameable.json");
+    let tag_entries = tag["values"].as_array().expect("tag values");
+    let mut tag_mod_ids = Vec::new();
+    for entry in tag_entries {
+        if let Some(id) = entry.as_str() {
+            assert!(id.starts_with("minecraft:"), "modded tag entry must be optional: {id}");
+        } else {
+            let id = entry["id"].as_str().expect("optional tag id");
+            assert_eq!(entry["required"].as_bool(), Some(false), "{id} must have required: false");
+            tag_mod_ids.push(id.to_owned());
+        }
+    }
+    assert!(tag_mod_ids.iter().any(|id| id == "crocodile:crocodile"));
+    assert!(tag_mod_ids.iter().any(|id| id == "scorpions:scorpion"));
+
+    let map = read("data/foundry_settlements/data_maps/entity_type/animal.json");
+    let values = map["values"].as_object().expect("animal map values");
+
+    let mut modded = std::collections::HashMap::new();
+    for (k, v) in values {
+        if k.starts_with('#') || k.starts_with("minecraft:") {
+            continue;
+        }
+        let expected_mod = k.split(':').next().expect("namespaced id");
+        let conds = v["neoforge:conditions"].as_array().unwrap_or_else(|| panic!("{k} missing neoforge:conditions"));
+        assert!(
+            conds.iter().any(|c| c["type"] == "neoforge:mod_loaded" && c["modid"] == expected_mod),
+            "{k} must gate on neoforge:mod_loaded for {expected_mod}"
+        );
+        let inner = v.get("value").unwrap_or_else(|| panic!("{k} missing wrapped value"));
+        let def = data::decode(inner).unwrap_or_else(|| panic!("{k} failed to decode"));
+        modded.insert(k.as_str(), def);
+    }
+
+    for id in &tag_mod_ids {
+        assert!(modded.contains_key(id.as_str()), "tagged modded kind {id} missing from animal.json");
+    }
+
+    for forbidden in [
+        "cyclops:boulder",
+        "scorpions:thrown_dagger",
+        "magma_golem:magma_glob",
+        "gecko:gecko_egg",
+        "cyclops:cyclops",
+        "magma_golem:magma_golem",
+        "storm_spirits:storm_spirit",
+        "aether_maw:aether_maw",
+        "sporelins:sporelin",
+        "living_flowers:living_flower",
+        "butterflies:butterfly",
+        "butterflies:moth",
+        "fireflies:firefly",
+        "ladybugs:ladybug",
+        "phasmids:leaf_insect",
+        "phasmids:stick_insect",
+        "dung_beetles:dung_beetle",
+        "worms:worm",
+    ] {
+        assert!(!values.contains_key(forbidden), "{forbidden} must not appear in animal.json");
+        assert!(!tag_mod_ids.iter().any(|id| id == forbidden), "{forbidden} must not appear in tameable.json");
+    }
+
+    // Huntable defaults to chores::GAME, and data-map huntable overrides it.
+    assert!(data::is_huntable("minecraft:cow", None));
+    assert!(!data::is_huntable("minecraft:wolf", None));
+    assert!(data::is_huntable("auk:auk", modded.get("auk:auk")));
+    assert!(data::is_huntable("flying_fish:flying_fish", modded.get("flying_fish:flying_fish")));
+    assert!(!data::is_huntable("elephant:elephant", modded.get("elephant:elephant")));
+
+    // Hostile data-map flag lets wandering_trader-template threats count as hostile while wild.
+    assert!(data::is_hostile(false, modded.get("scorpions:scorpion")));
+    assert!(data::is_hostile(false, modded.get("crocodile:crocodile")));
+    assert!(data::is_hostile(false, modded.get("jellyfish:jellyfish")));
+    assert!(!data::is_hostile(false, modded.get("elephant:elephant")));
+    assert!(data::is_hostile(true, None));
+
+    // Own-taming creatures stay out of Foundry taming.
+    for own in ["elephant:elephant", "vulture:vulture", "fairies:fairy", "snow_leopard:snow_leopard", "toucan:toucan", "blackbirds:blackbird", "seagulls:seagull", "auk:auk", "gecko:gecko"] {
+        let def = &modded[own];
+        assert!(!def.tameable(), "{own} has its own taming");
+        assert!(!super::super::tame::colonist_may(def, 20), "{own} must not be Foundry-tamed");
+    }
+
+    // `/foundry animal info` summary resolves one creature from each role.
+    for (kind, needle) in [
+        ("elephant:elephant", "herd stable"),
+        ("vulture:vulture", "tameable false"),
+        ("snow_leopard:snow_leopard", "guards true"),
+        ("crocodile:crocodile", "tame_only_when_downed true"),
+        ("auk:auk", "huntable true"),
+        ("scorpions:scorpion", "hostile true"),
+        ("jellyfish:jellyfish", "hostile true"),
+        ("flying_fish:flying_fish", "huntable true"),
+    ] {
+        let line = data::info_summary(kind, &modded[kind]);
+        assert!(line.contains(needle), "{kind} info summary `{line}` missing `{needle}`");
     }
 }
