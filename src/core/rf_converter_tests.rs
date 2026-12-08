@@ -1,0 +1,237 @@
+use super::power::{
+    CableMaterial, CableSpec, CableThickness, Face, MachineNode, MeterReading, Packet, PowerEvent, PowerGrid, PowerNode, VoltageTier, chunk_of,
+};
+use super::rf_converter::{
+    self, BUFFER_CAPACITY_EU, MAX_WEAR_TICKS, RF_CONVERTER_BLOCK, RfConverterState, clamp_efficiency,
+};
+use super::rules::Rules;
+
+fn loaded_grid(positions: &[[i32; 3]]) -> PowerGrid {
+    let mut g = PowerGrid::default();
+    for &p in positions {
+        g.on_chunk_load(chunk_of(p));
+    }
+    g
+}
+
+#[test]
+fn sixteen_rf_gives_exactly_three_eu_at_75_percent() {
+    let mut c = RfConverterState::new(Face::East);
+    assert_eq!(c.accept_rf(16, 75), 3);
+    assert_eq!(c.stored_eu, 3);
+    assert_eq!(c.scaled_eu_rem, 0);
+    assert_eq!(c.last_rf_in, 16);
+
+    assert_eq!(c.accept_rf(32, 75), 6);
+    assert_eq!(c.stored_eu, 9);
+    assert_eq!(c.scaled_eu_rem, 0);
+}
+
+#[test]
+fn fractional_rf_is_buffered_and_never_rounded_up() {
+    let mut c = RfConverterState::new(Face::East);
+    let mut total_eu = 0u32;
+    for i in 1..=16u32 {
+        let gained = c.accept_rf(1, 75);
+        total_eu += gained;
+        let expected_floor = (i * 75) / 400;
+        assert_eq!(total_eu, expected_floor, "after {i} RF at 75%");
+    }
+    assert_eq!(total_eu, 3);
+    assert_eq!(c.scaled_eu_rem, 0);
+
+    // Small pulses broken and replaced never yield free EU.
+    for small in 1..=5u32 {
+        let mut fresh = RfConverterState::new(Face::North);
+        assert_eq!(fresh.accept_rf(small, 75), 0);
+        assert_eq!(fresh.stored_eu, 0);
+    }
+
+    // Even at maximum 90% efficiency, small inputs never round up.
+    let mut c90 = RfConverterState::new(Face::North);
+    for i in 1..=40u32 {
+        c90.accept_rf(1, 90);
+        assert_eq!(c90.stored_eu, (i * 90) / 400);
+    }
+}
+
+#[test]
+fn output_is_capped_at_one_amp_of_lv() {
+    let conv_pos = [0, 64, 0];
+    let cable_pos = [1, 64, 0];
+    let sink_pos = [2, 64, 0];
+    let mut grid = loaded_grid(&[conv_pos, cable_pos, sink_pos]);
+    let mut conv = RfConverterState::new(Face::East);
+    conv.stored_eu = BUFFER_CAPACITY_EU;
+    grid.set_node(conv_pos, PowerNode::RfConverter(conv));
+    grid.set_node(cable_pos, PowerNode::cable(CableSpec::new(CableMaterial::Tin, CableThickness::X4, true)));
+    grid.set_node(sink_pos, PowerNode::Machine(MachineNode::new(VoltageTier::Lv, 4, 256)));
+
+    let mut rules = Rules::default();
+    rules.power_cable_loss = false;
+    let mut events = Vec::new();
+    grid.begin_tick();
+    grid.step_rf_converters(&rules, &mut events);
+
+    assert!(events.is_empty());
+    let Some(PowerNode::Machine(m)) = grid.node(sink_pos) else { panic!("missing sink") };
+    assert_eq!(m.stored_eu, 32);
+    assert_eq!(m.last_amps, 1);
+    let Some(PowerNode::RfConverter(c)) = grid.node(conv_pos) else { panic!("missing converter") };
+    assert_eq!(c.stored_eu, BUFFER_CAPACITY_EU - 32);
+    assert_eq!(c.last_eu_out, 32);
+}
+
+#[test]
+fn efficiency_rule_is_clamped_to_at_most_90_percent() {
+    let mut rules = Rules::default();
+    assert_eq!(rules.power_rf_efficiency_percent, 75);
+    assert!(rules.set("power_rf_efficiency_percent", "100").is_err());
+    assert!(rules.set("power_rf_efficiency_percent", "91").is_err());
+    assert!(rules.set("power_rf_efficiency_percent", "9").is_err());
+    assert!(rules.set("power_rf_efficiency_percent", "90").is_ok());
+    assert_eq!(rules.power_rf_efficiency_percent, 90);
+    assert!(rules.set("power_rf_efficiency_percent", "10").is_ok());
+    assert_eq!(rules.power_rf_efficiency_percent, 10);
+
+    assert_eq!(clamp_efficiency(100), 90);
+    assert_eq!(clamp_efficiency(250), 90);
+    assert_eq!(clamp_efficiency(0), 10);
+
+    // Core math enforces the 90% ceiling even if a save file is hand-edited above 90.
+    let mut c = RfConverterState::new(Face::North);
+    assert_eq!(c.accept_rf(40, 100), 9);
+}
+
+#[test]
+fn no_path_converts_eu_back_to_rf() {
+    let src_pos = [2, 64, 0];
+    let cable_pos = [1, 64, 0];
+    let conv_pos = [0, 64, 0];
+    let mut grid = loaded_grid(&[src_pos, cable_pos, conv_pos]);
+    grid.set_node(conv_pos, PowerNode::RfConverter(RfConverterState::new(Face::East)));
+    grid.set_node(cable_pos, PowerNode::cable(CableSpec::new(CableMaterial::Tin, CableThickness::X1, true)));
+
+    let rules = Rules::default();
+    let mut events = Vec::new();
+    grid.begin_tick();
+    let sent_lv = grid.inject_packet(src_pos, Face::West, Packet::new(VoltageTier::Lv.voltage(), 1), &rules, &mut events);
+    let sent_ulv = grid.inject_packet(src_pos, Face::West, Packet::new(VoltageTier::Ulv.voltage(), 1), &rules, &mut events);
+
+    assert_eq!(sent_lv, 0);
+    assert_eq!(sent_ulv, 0);
+    assert!(events.is_empty());
+    let Some(PowerNode::RfConverter(c)) = grid.node(conv_pos) else { panic!("converter should remain") };
+    assert_eq!(c.stored_eu, 0);
+    assert_eq!(c.scaled_eu_rem, 0);
+}
+
+#[test]
+fn higher_tier_voltage_into_output_explodes_converter() {
+    let src_pos = [2, 64, 0];
+    let cable_pos = [1, 64, 0];
+    let conv_pos = [0, 64, 0];
+    let mut grid = loaded_grid(&[src_pos, cable_pos, conv_pos]);
+    grid.set_node(conv_pos, PowerNode::RfConverter(RfConverterState::new(Face::East)));
+    grid.set_node(cable_pos, PowerNode::cable(CableSpec::new(CableMaterial::Copper, CableThickness::X1, true)));
+
+    let mut rules = Rules::default();
+    rules.power_cable_loss = false;
+    let mut events = Vec::new();
+    grid.begin_tick();
+    let sent = grid.inject_packet(src_pos, Face::West, Packet::new(VoltageTier::Mv.voltage(), 1), &rules, &mut events);
+
+    assert_eq!(sent, 1);
+    assert!(grid.node(conv_pos).is_none());
+    assert_eq!(
+        events,
+        vec![PowerEvent::Overvoltage {
+            pos: conv_pos,
+            received_v: VoltageTier::Mv.voltage(),
+            max_v: VoltageTier::Lv.voltage(),
+            explodes: true,
+        }]
+    );
+}
+
+#[test]
+fn buffer_and_remainder_are_lost_when_block_is_broken() {
+    let pos = [4, 64, 4];
+    let mut grid = loaded_grid(&[pos]);
+    let mut conv = RfConverterState::new(Face::South);
+    conv.accept_rf(21, 75);
+    assert_eq!(conv.stored_eu, 3);
+    assert_eq!(conv.scaled_eu_rem, 375);
+    grid.set_node(pos, PowerNode::RfConverter(conv));
+
+    assert!(grid.remove_node(pos).is_some());
+    let fresh = PowerNode::from_block(RF_CONVERTER_BLOCK, Some("south")).expect("from_block");
+    grid.set_node(pos, fresh);
+
+    let Some(PowerNode::RfConverter(c)) = grid.node(pos) else { panic!("missing converter") };
+    assert_eq!(c.stored_eu, 0);
+    assert_eq!(c.scaled_eu_rem, 0);
+}
+
+#[test]
+fn wear_and_config_rules_control_converter_operation() {
+    let conv_pos = [0, 64, 0];
+    let sink_pos = [1, 64, 0];
+    let mut grid = loaded_grid(&[conv_pos, sink_pos]);
+    let mut conv = RfConverterState::new(Face::East);
+    conv.stored_eu = 64;
+    conv.wear = MAX_WEAR_TICKS;
+    grid.set_node(conv_pos, PowerNode::RfConverter(conv));
+    grid.set_node(sink_pos, PowerNode::Machine(MachineNode::new(VoltageTier::Lv, 1, 128)));
+
+    let mut rules = Rules::default();
+    let mut events = Vec::new();
+    grid.begin_tick();
+    assert_eq!(
+        match grid.node(conv_pos) {
+            Some(PowerNode::RfConverter(c)) => c.want_rf(&rules),
+            _ => 999,
+        },
+        0
+    );
+    grid.step_rf_converters(&rules, &mut events);
+    let Some(PowerNode::Machine(m)) = grid.node(sink_pos) else { panic!("missing sink") };
+    assert_eq!(m.stored_eu, 0);
+
+    // Disabling power_rf_wear lets a worn converter run again.
+    rules.power_rf_wear = false;
+    grid.step_rf_converters(&rules, &mut events);
+    let Some(PowerNode::Machine(m)) = grid.node(sink_pos) else { panic!("missing sink") };
+    assert_eq!(m.stored_eu, 32);
+
+    // Repairing restores operation even with power_rf_wear enabled.
+    rules.power_rf_wear = true;
+    if let Some(PowerNode::RfConverter(c)) = grid.node_mut(conv_pos) {
+        c.repair();
+        assert!(!c.is_worn_out());
+    }
+    // Turning off power_rf_converter halts existing converters.
+    rules.power_rf_converter = false;
+    grid.step_rf_converters(&rules, &mut events);
+    let Some(PowerNode::Machine(m)) = grid.node(sink_pos) else { panic!("missing sink") };
+    assert_eq!(m.stored_eu, 32);
+}
+
+#[test]
+fn multimeter_reads_converter_and_grid_round_trips_json() {
+    let pos = [3, 64, -2];
+    let mut grid = loaded_grid(&[pos]);
+    let mut conv = RfConverterState::new(Face::West);
+    conv.accept_rf(rf_converter::max_rf_per_tick(75), 75);
+    grid.set_node(pos, PowerNode::RfConverter(conv));
+
+    let reading = grid.read_meter(pos);
+    assert!(matches!(reading, Some(MeterReading::RfConverter { last_rf_in: 171, stored_eu: 32, .. })));
+
+    let json = serde_json::to_string(&grid).expect("serialize");
+    let reloaded: PowerGrid = serde_json::from_str(&json).expect("deserialize");
+    let Some(PowerNode::RfConverter(c)) = reloaded.node(pos) else { panic!("reloaded converter missing") };
+    assert_eq!(c.out_face, Face::West);
+    assert_eq!(c.stored_eu, 32);
+    assert_eq!(c.scaled_eu_rem, 25);
+}
