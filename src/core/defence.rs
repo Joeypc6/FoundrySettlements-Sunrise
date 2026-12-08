@@ -179,7 +179,7 @@ pub fn shelter(camp: &mut Camp, i: usize, w: &mut dyn World, now: u64) -> bool {
 /// A hired guard that can answer a call now.
 fn ready(camp: &Camp, i: usize, w: &dyn World) -> bool {
     let c = &camp.colonists[i];
-    c.hired == Some(Work::Guard) && camp.response_of(c) == Response::Attack && !c.sick && c.mind.active.is_none() && !camp.rt.downed.contains(&c.id) && !camp.jail_busy(i) && w.colonist_pos(c.id).is_some()
+    c.hired == Some(Work::Guard) && camp.response_of(c) == Response::Attack && !c.sick && c.mind.active.is_none() && !camp.rt.downed.contains(&c.id) && !camp.off_board(i) && w.colonist_pos(c.id).is_some()
 }
 
 /// The post of a guard whose hut is set to hold.

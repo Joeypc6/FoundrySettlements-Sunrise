@@ -425,6 +425,7 @@ impl Hooks for Mod {
         engine::jade::client_tick(host);
         engine::titles::client_tick(host);
         engine::keys::client_tick(host);
+        engine::draft::client_tick(host);
     }
 
     /// Colony names from one server are never offered on the next.
@@ -567,6 +568,9 @@ impl Hooks for Mod {
 
     /// TS4: no armor stand or allay takes a body part.
     fn entity_interact(&self, mut host: HostSide<'_>, event: &mut EntityInteractEvent<'_>) -> Option<InteractionResult> {
+        if let Some(result) = engine::draft::entity_interact(&mut host, event) {
+            return Some(result);
+        }
         if let Some(result) = engine::animals::entity_interact(&mut host, event) {
             return Some(result);
         }
@@ -636,6 +640,7 @@ impl Hooks for Mod {
     fn right_click_block(&self, host: HostSide<'_>, event: &mut RightClickBlockEvent<'_>) -> Flow {
         match host {
             HostSide::Server(host) => {
+                engine::draft::right_click_block(host, event);
                 let flow = engine::townhall::right_click(host, event);
                 if matches!(flow, Flow::Continue) {
                     let serum = engine::graves::use_serum_on_corpse(host, event);
@@ -667,9 +672,18 @@ impl Hooks for Mod {
         }
     }
 
+    /// #192: the drafted's move order, on a block that passed the click on.
+    fn use_item_on_block(&self, host: HostSide<'_>, event: &mut UseItemOnBlockEvent<'_>) -> Flow {
+        match host {
+            HostSide::Server(host) => engine::draft::use_item_on_block(host, event),
+            HostSide::Client(_) => Flow::Continue,
+        }
+    }
+
     fn server_stopped(&self, _host: &mut dyn ServerHost, _event: &mut ServerStoppedEvent) {
         engine::state::reset();
         engine::hitscan::reset();
+        engine::draft::reset();
         engine::burns::reset();
         engine::world::reset_colonist_hits();
         engine::filth::reset();

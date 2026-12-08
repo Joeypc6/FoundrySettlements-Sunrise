@@ -130,6 +130,8 @@ pub enum Click {
     /// #192: a colonist's hostility response (`None`: the colony's default).
     Response { id: ColonistId, response: Option<super::hostility::Response> },
     ColonyResponse(super::hostility::Response),
+    /// #192: draft or undraft (checked against rule `draft_permission_rank`, not a colony action).
+    Draft { id: ColonistId, on: bool },
     // ANIMALS
     Animal(super::animals::AnimalClick),
     Mob(super::mobs::MobClick),
@@ -421,6 +423,10 @@ fn apply_click(camp: &mut Camp, player: u128, screen: Screen, click: &Click, rig
             camp.set_default_response(*response);
             Some(screen)
         }
+        Click::Draft { id, on } => {
+            let _ = camp.draft(player, *id, *on, false);
+            Some(screen)
+        }
         Click::Outfit { id, preset } => {
             camp.set_outfit(*id, super::wardrobe::preset_name(*preset));
             Some(screen)
@@ -559,7 +565,7 @@ pub fn hut_upgrade_gate(camp: &Camp, wp: u32) -> Result<(), Line> {
 /// What a click needs from the player's rank in the colony (checked on the server for every click).
 pub fn click_needs(click: &Click) -> Option<Action> {
     match click {
-        Click::Nothing | Click::Open(_) | Click::Close | Click::ResearchView { .. } | Click::ReadLetter { .. } | Click::ReactivateCreate { .. } => None,
+        Click::Nothing | Click::Open(_) | Click::Close | Click::ResearchView { .. } | Click::ReadLetter { .. } | Click::ReactivateCreate { .. } | Click::Draft { .. } => None,
         Click::PermToggle { .. } | Click::PermPlayer { .. } => Some(Action::EditPermissions),
         _ => Some(Action::ManageHuts),
     }

@@ -115,6 +115,9 @@
 //! `lights::sync` gathers a snapshot under `with_state` and releases the lock before calling `set_equipment`,
 //! `set_remaining_fire_ticks`, or sending the packet.
 //!
+//! DRAFT (#192): `right_click_block`, `use_item_on_block` and `entity_interact` of `engine/draft.rs` use `try_with_state` and
+//! give no order while it is held; the draft key's payload handler is network input, never inside a host op.
+//!
 //! **Any new hook that touches the state, and any new host op that can fire one, must be added to this table**
 //! (`Hook`, `ALL_HOOKS`, `Op`, `ALL_OPS`, `hooks_of`); `every_hook_is_fired_by_some_op` fails when a hook has no op.
 //!
@@ -230,9 +233,16 @@ enum Hook {
     // BAT1/BAT2
     BatteryRightClick,
     BatteryBreakBlock,
+    // DRAFT (#192)
+    DraftRightClick,
+    DraftUseItemOn,
+    DraftEntityInteract,
 }
 
-const ALL_HOOKS: [Hook; 96] = [
+const ALL_HOOKS: [Hook; 99] = [
+    Hook::DraftRightClick,
+    Hook::DraftUseItemOn,
+    Hook::DraftEntityInteract,
     Hook::FurnaceSmelt,
     Hook::LevelSave,
     Hook::BlockChanged,
@@ -364,6 +374,14 @@ impl Hook {
             Hook::RightClickBlock => {
                 let _ = townhall::bypass_core(4, true);
                 assert_eq!(try_with_state(|s| super::graves::epitaph(s, POS)).is_none(), held());
+            }
+            Hook::DraftRightClick | Hook::DraftUseItemOn => {
+                let _ = townhall::bypass_core(4, true);
+                assert_eq!(super::draft::move_click_core(PLAYER, false, [10.0, 64.0, 10.0], POS, |_| None).is_none(), held());
+            }
+            Hook::DraftEntityInteract => {
+                let _ = townhall::bypass_core(4, true);
+                assert_eq!(super::draft::entity_order_core(PLAYER, false, Some(8001)).is_none(), held());
             }
             // A town hall or a hut broken by a player.
             Hook::BreakBlock => {
@@ -732,11 +750,11 @@ fn hooks_of(op: Op) -> &'static [Hook] {
         Op::SetHealth => &[],
         Op::SetBlock => &[Hook::BlockChanged, Hook::PowerBlockChanged],
         // `right_click_block`, then the `use_item_on_block` phase, then `entity_place` and `set_placed_by`.
-        Op::PlayerPlace | Op::CrewPlace => &[Hook::RightClickBlock, Hook::FireplaceUseItemOn, Hook::BlockChanged, Hook::EntityPlace, Hook::InfestEntityPlace, Hook::MobEntityPlace, Hook::HutSetPlacedBy, Hook::HallSetPlacedBy],
+        Op::PlayerPlace | Op::CrewPlace => &[Hook::RightClickBlock, Hook::DraftRightClick, Hook::DraftUseItemOn,Hook::FireplaceUseItemOn, Hook::BlockChanged, Hook::EntityPlace, Hook::InfestEntityPlace, Hook::MobEntityPlace, Hook::HutSetPlacedBy, Hook::HallSetPlacedBy],
         // `player_break_block` (a player's, the crew's fake player's, a carrier's).
         Op::PlayerBreak | Op::CrewBreak | Op::CarrierBreak => &[Hook::BreakBlock, Hook::InfestBreakBlock, Hook::BatteryBreakBlock, Hook::BlockChanged, Hook::BlockDrops, Hook::InfestBlockDrops],
         // The crew's click: `right_click_block`, `use_item_on_block`, `block_use_without_item`.
-        Op::CrewUse => &[Hook::RightClickBlock, Hook::PowerRightClick, Hook::BatteryRightClick, Hook::FireplaceUseItemOn, Hook::HutUseWithoutItem, Hook::HallUseWithoutItem, Hook::FireplaceUseWithoutItem, Hook::BenchUseWithoutItem],
+        Op::CrewUse => &[Hook::RightClickBlock, Hook::DraftRightClick, Hook::DraftUseItemOn,Hook::PowerRightClick, Hook::BatteryRightClick, Hook::FireplaceUseItemOn, Hook::HutUseWithoutItem, Hook::HallUseWithoutItem, Hook::FireplaceUseWithoutItem, Hook::BenchUseWithoutItem],
         // Guest-only: never the host player, never a menu this mod opens.
         Op::GuestOpenMenu => &[Hook::ContainerOpened],
         Op::GuestCloseMenu => &[Hook::PlayerContainerClose],
@@ -754,7 +772,7 @@ fn hooks_of(op: Op) -> &'static [Hook] {
         Op::BreedAnimal => &[Hook::AnimalBabySpawn, Hook::MobBabySpawn],
         Op::VanillaTame => &[Hook::AnimalEntityTame],
         Op::DespawnCheck => &[Hook::AnimalMobDespawn, Hook::MobDespawn],
-        Op::InteractEntity => &[Hook::AnimalInteract, Hook::MobInteract, Hook::StrayInteract],
+        Op::InteractEntity => &[Hook::DraftEntityInteract, Hook::AnimalInteract, Hook::MobInteract, Hook::StrayInteract],
         Op::Discard => &[Hook::AnimalLeft, Hook::MobLeft],
         Op::RaidArrowShot => &[Hook::RaidArrowJoined],
         Op::RaidArrowHit => &[Hook::RaidProjectileImpact],

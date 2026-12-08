@@ -2854,5 +2854,17 @@
   "work_desc.foundry_settlements.electrician": "Wires and repairs the power grid.",
   "key.categories.foundry_settlements": "Foundry Settlements",
   "key.foundry_settlements.colony_menu": "Open colony management",
-  "message.foundry_settlements.not_in_colony": "Not in a colony."
+  "message.foundry_settlements.not_in_colony": "Not in a colony.",
+  "key.foundry_settlements.draft": "Draft or undraft the colonist you look at",
+  "status.foundry_settlements.drafted": "Drafted",
+  "ui.foundry_settlements.draft_state": "Under your command",
+  "ui.foundry_settlements.draft": "Draft",
+  "ui.foundry_settlements.undraft": "Undraft",
+  "ui.foundry_settlements.draft_tip": "With an empty hand, right-click a block to move the drafted, a monster to attack it, a downed colonist to rescue them. Sneak to use things as usual.",
+  "message.foundry_settlements.drafted": "%s is drafted.",
+  "message.foundry_settlements.undrafted": "%s is back to work.",
+  "message.foundry_settlements.draft_not_allowed": "Your rank may not draft the people of this colony.",
+  "message.foundry_settlements.draft_cannot": "They cannot be drafted now.",
+  "message.foundry_settlements.draft_nobody": "No drafted colonist is close enough.",
+  "message.foundry_settlements.draft_no_bed": "There is no free bed to carry them to."
 }
