@@ -25,6 +25,7 @@ pub fn register(r: &mut dyn Registrar) {
         let view = map::decode(&parts)?;
         let host = cx.client_host().map_err(|e| format!("{e:?}"))?;
         super::frontier::show(host, &view);
+        super::titles::show(&view.areas);
         Ok(())
     });
     let _ = TO_CLIENT.set(to_client);
