@@ -342,11 +342,11 @@ pub(crate) fn hall_broken_core(player: u128, pos: Pos) -> Option<Option<String>>
 /// Founds a colony at the town hall `pos` for `uuid`, or gives the player's colony there its hall,
 /// telling the player how it went.
 pub(crate) fn found(host: &mut dyn ServerHost, uuid: u128, level: LevelRef, pos: Pos) {
-    found_named(host, uuid, level, pos, None);
+    let _ = found_named(host, uuid, level, pos, None);
 }
 
 /// Like [`found`], with an optional preset colony name (used by W1-abandoned's Reactivate screen).
-pub(crate) fn found_named(host: &mut dyn ServerHost, uuid: u128, level: LevelRef, pos: Pos, preset_name: Option<String>) {
+pub(crate) fn found_named(host: &mut dyn ServerHost, uuid: u128, level: LevelRef, pos: Pos, preset_name: Option<String>) -> bool {
     let player_name = host.players().profile_by_uuid(uuid).map(|p| p.name.to_owned()).unwrap_or_else(|| "Settler".to_owned());
     let Some(founded) = try_with_state(|s| {
         // REPAIR-RP2
@@ -388,7 +388,7 @@ pub(crate) fn found_named(host: &mut dyn ServerHost, uuid: u128, level: LevelRef
     }) else {
         // Placed inside a host call made under the state's lock: founded at the start of the next tick.
         super::state::defer(Deferred::HallPlaced { player: uuid, level, pos });
-        return;
+        return false;
     };
     match founded {
         Ok((name, true)) => {
@@ -412,10 +412,17 @@ pub(crate) fn found_named(host: &mut dyn ServerHost, uuid: u128, level: LevelRef
                 claims::CLAIM_RADIUS,
                 arrived.join(", ")
             ));
+            true
         }
-        Ok((name, false)) => refuse(host, uuid, tr!("message.foundry_settlements.hall_restored", "%s has its town hall again.", name)),
+        Ok((name, false)) => {
+            refuse(host, uuid, tr!("message.foundry_settlements.hall_restored", "%s has its town hall again.", name));
+            true
+        }
         // Placed past the placement check (a race): the block stays, the colony unchanged.
-        Err(why) => refuse(host, uuid, trx!("message.foundry_settlements.hall_refused", "The town hall can't stand here: %s.", text(&why))),
+        Err(why) => {
+            refuse(host, uuid, trx!("message.foundry_settlements.hall_refused", "The town hall can't stand here: %s.", text(&why)));
+            false
+        }
     }
 }
 
