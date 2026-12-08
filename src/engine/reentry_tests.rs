@@ -1377,6 +1377,14 @@ fn colony_build_helpers_never_reenter_state() {
     });
 }
 
+/// ANIMALS H4: rescue helpers read only the animal flag table and never re-enter `STATE`.
+#[test]
+fn animal_rescue_hooks_take_no_state() {
+    with_state(|_| {
+        super::animals::rescue::probe(9999);
+    });
+}
+
 #[test]
 fn abandoned_town_hall_and_claim_hooks_never_reenter_state() {
     use crate::core::abandon;

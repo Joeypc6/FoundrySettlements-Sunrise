@@ -1,8 +1,47 @@
-//! Carrying hurt animals to animal beds. Filled by H4.
+//! Carrying hurt animals to animal beds (spec 5.5). H4.
 
+use crate::core::animals::Order;
+use crate::core::animals::rescue::is_on_bed;
 use crate::engine::state::State;
 use mod_api::*;
 
+const BED_FREE_STEP: u64 = 20;
+
 /// H4.
-pub fn level_tick(_host: &mut dyn ServerHost, _level: LevelRef, _state: &mut State, _now: u64) {
+pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State, now: u64) {
+    if now % BED_FREE_STEP != 0 || !state.rules.animals || !state.rules.animal_downed {
+        return;
+    }
+    for camp in &mut state.camps {
+        if camp.rt.animal_beds.is_empty() {
+            continue;
+        }
+        for row in &mut camp.herd {
+            let Some(entity) = level.entity_by_uuid(&*host, EntityUuid(row.uuid)) else {
+                continue;
+            };
+            if !super::table::get(entity.id()).downed {
+                continue;
+            }
+            let Some(pos) = entity.position(&*host) else {
+                continue;
+            };
+            if !camp.rt.animal_beds.iter().any(|&bed| is_on_bed(pos, bed)) {
+                continue;
+            }
+            // Spec 5.5: a downed animal resting on an animal bed stays Free after waking.
+            let mut data = super::read(host, entity).unwrap_or_else(|| row.data.clone());
+            if data.order != Order::Free {
+                data.order = Order::Free;
+                super::write(host, entity, &data);
+                row.data.order = Order::Free;
+                state.dirty = true;
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn probe(id: u32) {
+    let _ = super::table::get(id);
 }

@@ -149,7 +149,9 @@ pub(crate) fn carry_follow(camp: &mut Camp, w: &mut dyn World) {
                     matches!(
                         &t.kind,
                         TaskKind::Job(JobKey::Butcher { target, .. } | JobKey::RescueAnimal { target, .. }) if *target == handle
-                    ) && t.stages.iter().any(|s| matches!(s.action, Action::CarryAnimal { target, .. } if target == handle))
+                    ) && t.stages.iter().any(|s| {
+                        matches!(s.action, Action::CarryAnimal { target, .. } | Action::LayAnimal { target, .. } if target == handle)
+                    })
                 })
             });
         if still_carrying && w.carry_animal(carrier, handle, None).is_ok() {

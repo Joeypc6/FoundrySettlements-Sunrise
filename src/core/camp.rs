@@ -2395,7 +2395,7 @@ impl Camp {
 
     /// Finds stockpile containers, beds, stations, smelters, tables and desks in the camp's zones and
     /// radius.
-    fn scan(&mut self, w: &dyn World) {
+    pub(crate) fn scan(&mut self, w: &dyn World) {
         let mut stockpiles = Vec::new();
         for z in self.zones.iter().filter(|z| z.kind == ZoneKind::Stockpile) {
             stockpiles.extend(z.cells().filter(|&p| w.container(p).is_some()));
@@ -2422,7 +2422,9 @@ impl Camp {
                     }
                     if let BlockView::Block { id, .. } = w.block(p) {
                         let id = super::blueprint::acts_as(&id).to_owned();
-                        if id.ends_with("_bed") {
+                        if id == super::animals::ANIMAL_BED {
+                            animal_beds.push(p);
+                        } else if id.ends_with("_bed") {
                             // One claimable position per bed: skip the second half.
                             if !beds.iter().any(|&b: &Pos| manhattan(b, p) == 1) {
                                 beds.push(p);
@@ -2450,8 +2452,6 @@ impl Camp {
                             graves.push(p);
                         } else if id == super::animals::BUTCHER_TABLE {
                             butcher_tables.push(p);
-                        } else if id == super::animals::ANIMAL_BED {
-                            animal_beds.push(p);
                         } else if id == super::animals::FEED_TROUGH {
                             feed_troughs.push(p);
                         } else if id == super::animals::FEEDING_SPOT {
@@ -2521,6 +2521,10 @@ impl Camp {
         self.rt.sculpt_tables = sculpt_tables;
         self.rt.benches = benches;
         self.rt.graves = graves;
+        self.rt.butcher_tables = butcher_tables;
+        self.rt.animal_beds = animal_beds;
+        self.rt.feed_troughs = feed_troughs;
+        self.rt.feeding_spots = feeding_spots;
         // TS3: ice boxes in the camp's radius are stockpile containers, whatever the zones say.
         self.sync_iceboxes(&iceboxes, w);
         for p in iceboxes {

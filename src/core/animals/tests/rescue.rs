@@ -1,1 +1,272 @@
-//! `animals_tests::rescue`.
+//! `animals_tests::rescue` (specs/ANIMALS.md 5.3, 5.4, 5.5).
+
+use super::super::butcher::{self, CARRY_LIFT_TICKS};
+use super::super::rescue::{self, RESCUE_XP, bed_occupied, free_bed, is_on_bed};
+use super::super::{ANIMAL_BED, AnimalData, HerdAnimal, Order, Owner, handle_of};
+use crate::core::camp::{Camp, Task, TaskKind};
+use crate::core::jobs::{Action, JobKey};
+use crate::core::{BlockView, ColonistId, Counts, Creature, Face, Pos, Reason, Vec3, Work, World};
+use std::collections::HashMap;
+use std::path::Path;
+
+#[derive(Default)]
+struct RescueWorld {
+    time: u64,
+    blocks: HashMap<Pos, String>,
+    colonists: HashMap<ColonistId, Vec3>,
+    animal_data: HashMap<u64, AnimalData>,
+    carries: Vec<(ColonistId, u64, Option<Pos>)>,
+}
+
+impl World for RescueWorld {
+    fn time(&self) -> u64 {
+        self.time
+    }
+    fn is_night(&self) -> bool {
+        false
+    }
+    fn colonist_pos(&self, c: ColonistId) -> Option<Vec3> {
+        self.colonists.get(&c).copied()
+    }
+    fn walk_to(&mut self, _c: ColonistId, _target: Pos, _speed: f64) {}
+    fn stop(&mut self, _c: ColonistId) {}
+    fn block(&self, p: Pos) -> BlockView {
+        match self.blocks.get(&p) {
+            Some(id) => BlockView::Block { id: id.clone(), mature: false },
+            None => BlockView::Air,
+        }
+    }
+    fn container(&self, _p: Pos) -> Option<Counts> {
+        None
+    }
+    fn cargo(&self, _c: ColonistId) -> Counts {
+        Counts::new()
+    }
+    fn take(&mut self, _c: ColonistId, _from: Pos, _face: Face, _item: &str, _n: u32) -> Result<u32, Reason> {
+        Ok(0)
+    }
+    fn put(&mut self, _c: ColonistId, _to: Pos, _face: Face, _item: &str, _n: u32) -> Result<u32, Reason> {
+        Ok(0)
+    }
+    fn place(&mut self, _c: ColonistId, _pos: Pos, _item: &str, _yaw: Option<f32>, _props: &[(String, String)]) -> Result<(), Reason> {
+        Ok(())
+    }
+    fn harvest(&mut self, _c: ColonistId, _pos: Pos) -> Result<(), Reason> {
+        Ok(())
+    }
+    fn use_on(&mut self, _c: ColonistId, _pos: Pos, _item: &str) -> Result<(), Reason> {
+        Ok(())
+    }
+    fn eat(&mut self, _c: ColonistId, _item: &str) -> Result<u32, Reason> {
+        Ok(0)
+    }
+    fn sleep(&mut self, _c: ColonistId, _bed: Option<Pos>) -> Result<(), Reason> {
+        Ok(())
+    }
+    fn animal_data(&self, handle: u64) -> Option<AnimalData> {
+        self.animal_data.get(&handle).cloned()
+    }
+    fn set_animal_data(&mut self, handle: u64, data: &AnimalData) -> bool {
+        self.animal_data.insert(handle, data.clone());
+        true
+    }
+    fn carry_animal(&mut self, c: ColonistId, handle: u64, to: Option<Pos>) -> Result<(), Reason> {
+        self.carries.push((c, handle, to));
+        Ok(())
+    }
+}
+
+fn downed_creature(handle: u64, kind: &str, pos: Vec3, tamed: bool) -> Creature {
+    Creature {
+        handle,
+        kind: kind.to_owned(),
+        pos,
+        hostile: false,
+        can_breed: false,
+        woolly: false,
+        tamed,
+        downed: true,
+        corpse: false,
+        baby: false,
+        owner: None,
+        calm: false,
+        mad: false,
+        carrying_loot: false,
+    }
+}
+
+fn camp_with_handler() -> (Camp, ColonistId) {
+    let mut camp = Camp::new(1, "TestCamp", [0, 64, 0]);
+    camp.colony_id = 7;
+    camp.enlist(1, "Ada", 0);
+    let id = camp.colonists[0].id;
+    (camp, id)
+}
+
+#[test]
+fn scan_indexes_animal_beds_separately_from_colonist_beds() {
+    let (mut camp, _) = camp_with_handler();
+    let animal_bed = [2, 64, 0];
+    let colonist_bed = [4, 64, 0];
+    let mut w = RescueWorld::default();
+    w.blocks.insert(animal_bed, ANIMAL_BED.to_owned());
+    w.blocks.insert(colonist_bed, "minecraft:red_bed".to_owned());
+
+    camp.scan(&w);
+
+    assert!(camp.rt.animal_beds.contains(&animal_bed), "scan must index animal_bed in rt.animal_beds");
+    assert!(!camp.rt.beds.contains(&animal_bed), "animal_bed must not be claimed as a colonist bed");
+    assert!(camp.rt.beds.contains(&colonist_bed));
+    assert!(!camp.rt.animal_beds.contains(&colonist_bed));
+}
+
+#[test]
+fn plan_assigns_nearest_free_bed_one_per_animal_and_skips_wild_or_already_on_bed() {
+    let (mut camp, _) = camp_with_handler();
+    let bed_a = [2, 64, 0];
+    let bed_b = [10, 64, 0];
+    camp.rt.animal_beds = vec![bed_b, bed_a];
+    camp.rt.downed_animals = vec![
+        downed_creature(10, "minecraft:wolf", [1.5, 64.0, 0.5], true),
+        downed_creature(11, "minecraft:cow", [3.5, 64.0, 0.5], true),
+        downed_creature(12, "minecraft:pig", [5.5, 64.0, 0.5], false),
+        downed_creature(13, "minecraft:sheep", [2.5, 64.35, 0.5], true),
+    ];
+    let mut w = RescueWorld::default();
+    w.animal_data.insert(10, AnimalData { owner: Some(Owner::Colony(7)), ..Default::default() });
+    w.animal_data.insert(11, AnimalData { owner: Some(Owner::Colony(7)), ..Default::default() });
+    w.animal_data.insert(13, AnimalData { owner: Some(Owner::Colony(7)), ..Default::default() });
+
+    let mut board = Vec::new();
+    rescue::plan(&camp, &w, &mut board);
+
+    // bed_a is occupied by animal 13; wild animal 12 is skipped; animal 10 gets bed_b; animal 11 has no bed left.
+    assert_eq!(board.len(), 1);
+    assert!(matches!(board[0].key, JobKey::RescueAnimal { target: 10, bed } if bed == bed_b));
+    assert!(board[0].urgent);
+    assert_eq!(board[0].key.work(), Work::Ranch);
+    assert!(is_on_bed([2.5, 64.35, 0.5], bed_a));
+    assert!(is_on_bed([2.5, 65.0, 0.5], bed_a));
+    assert!(bed_occupied(&camp, bed_a, None));
+    assert_eq!(free_bed(&camp, [1, 64, 0], None, &[]), Some(bed_b));
+}
+
+#[test]
+fn plan_respects_rules_disabled_and_other_colony_owners() {
+    let (mut camp, _) = camp_with_handler();
+    camp.rt.animal_beds = vec![[2, 64, 0]];
+    camp.rt.downed_animals = vec![
+        downed_creature(20, "minecraft:wolf", [1.0, 64.0, 0.0], true),
+        downed_creature(21, "minecraft:wolf", [3.0, 64.0, 0.0], true),
+    ];
+    let mut w = RescueWorld::default();
+    w.animal_data.insert(20, AnimalData { owner: Some(Owner::Colony(99)), ..Default::default() });
+    w.animal_data.insert(21, AnimalData { owner: Some(Owner::Colony(7)), ..Default::default() });
+
+    let mut board = Vec::new();
+    rescue::plan(&camp, &w, &mut board);
+    assert_eq!(board.len(), 1);
+    assert!(matches!(board[0].key, JobKey::RescueAnimal { target: 21, .. }));
+
+    board.clear();
+    camp.rt.animal_rules.downed = false;
+    rescue::plan(&camp, &w, &mut board);
+    assert!(board.is_empty());
+}
+
+#[test]
+fn stage_and_act_lift_carry_follow_lay_down_sets_free_and_awards_handling_xp() {
+    let (mut camp, handler) = camp_with_handler();
+    let bed = [4, 64, 0];
+    let uuid: u128 = 0x1234_5678_9abc_def0;
+    let handle = handle_of(uuid);
+    camp.rt.animal_beds = vec![bed];
+    camp.rt.downed_animals = vec![downed_creature(handle, "minecraft:wolf", [1.5, 64.0, 0.5], true)];
+    camp.herd.push(HerdAnimal {
+        uuid,
+        kind: "minecraft:wolf".to_owned(),
+        name: "Bramble".to_owned(),
+        pos: [1, 64, 0],
+        pen: None,
+        data: AnimalData {
+            owner: Some(Owner::Colony(7)),
+            order: Order::Stay,
+            ..Default::default()
+        },
+        marks: Default::default(),
+    });
+
+    let mut w = RescueWorld::default();
+    w.blocks.insert(bed, ANIMAL_BED.to_owned());
+    w.colonists.insert(handler, [2.0, 64.0, 0.0]);
+    w.animal_data.insert(handle, camp.herd[0].data.clone());
+
+    let mut board = Vec::new();
+    rescue::plan(&camp, &w, &mut board);
+    assert_eq!(board.len(), 1);
+    let job = board.pop().unwrap();
+
+    let mut stages = Vec::new();
+    let mut reserved = Vec::new();
+    rescue::stage(&mut camp, 0, &job, &w, &Counts::new(), &mut stages, &mut reserved).expect("stage succeeds");
+    assert_eq!(stages.len(), 2);
+    assert_eq!(stages[0].dwell, CARRY_LIFT_TICKS);
+    assert!(matches!(stages[0].action, Action::CarryAnimal { target, to } if target == handle && to == bed));
+    assert!(matches!(stages[1].action, Action::LayAnimal { target, to } if target == handle && to == bed));
+
+    // Stage 1 lifts the downed animal.
+    butcher::act(&mut camp, 0, &mut w, &stages[0].action, 100).expect("lift succeeds");
+    assert_eq!(camp.rt.carried_animal.get(&handle), Some(&handler));
+
+    // While walking to the bed with only the LayAnimal stage left, carry_follow must keep holding the animal.
+    camp.colonists[0].task = Some(Task::new(TaskKind::Job(job.key.clone()), vec![stages[1].clone()], Vec::new(), 100));
+    butcher::carry_follow(&mut camp, &mut w);
+    assert_eq!(camp.rt.carried_animal.get(&handle), Some(&handler), "carry_follow must retain animal during LayAnimal");
+
+    // Stage 2 sets the animal down on the bed, switches order to Free, and awards Handling XP.
+    let xp_before = camp.colonists[0].xp.0[Work::Ranch.index()];
+    rescue::act(&mut camp, 0, &mut w, &stages[1].action, 140).expect("lay down succeeds");
+    assert!(!camp.rt.carried_animal.contains_key(&handle));
+    assert_eq!(w.carries.last(), Some(&(handler, handle, Some(bed))));
+    assert_eq!(w.animal_data[&handle].order, Order::Free);
+    assert_eq!(camp.herd[0].data.order, Order::Free);
+    assert_eq!(camp.colonists[0].xp.0[Work::Ranch.index()], xp_before + RESCUE_XP);
+}
+
+#[test]
+fn act_with_missing_bed_sets_animal_down_and_returns_no_bed() {
+    let (mut camp, handler) = camp_with_handler();
+    let bed = [4, 64, 0];
+    let handle = 55;
+    camp.rt.carried_animal.insert(handle, handler);
+
+    let mut w = RescueWorld::default();
+    w.colonists.insert(handler, [2.0, 64.0, 0.0]);
+
+    let err = rescue::act(&mut camp, 0, &mut w, &Action::LayAnimal { target: handle, to: bed }, 200).unwrap_err();
+    assert_eq!(err, Reason::NoBed);
+    assert!(!camp.rt.carried_animal.contains_key(&handle));
+    assert_eq!(w.carries.last(), Some(&(handler, handle, Some([2, 64, 0]))));
+}
+
+#[test]
+fn animal_bed_assets_and_recipe_match_spec() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    for tex in ["animal_bed_side.png", "animal_bed_cushion.png", "animal_bed_bottom.png"] {
+        let p = root.join("assets/foundry_settlements/textures/block").join(tex);
+        let bytes = std::fs::read(&p).unwrap_or_else(|e| panic!("missing {tex}: {e}"));
+        assert!(bytes.starts_with(&[137, 80, 78, 71, 13, 10, 26, 10]), "{tex} must be a valid PNG");
+        let w = u32::from_be_bytes(bytes[16..20].try_into().unwrap());
+        let h = u32::from_be_bytes(bytes[20..24].try_into().unwrap());
+        assert_eq!((w, h), (16, 16), "{tex} must be 16x16");
+    }
+    let model = std::fs::read_to_string(root.join("assets/foundry_settlements/models/block/animal_bed.json")).unwrap();
+    assert!(model.contains("foundry_settlements:block/animal_bed_side"));
+    assert!(model.contains("foundry_settlements:block/animal_bed_cushion"));
+    assert!(!model.contains("hay_block"), "placeholder hay_block texture must be gone");
+
+    let recipe = std::fs::read_to_string(root.join("data/foundry_settlements/recipe/animal_bed.json")).unwrap();
+    assert!(recipe.contains("#minecraft:wool"));
+    assert!(recipe.contains("#minecraft:planks"));
+    assert!(recipe.contains("foundry_settlements:animal_bed"));
+}
