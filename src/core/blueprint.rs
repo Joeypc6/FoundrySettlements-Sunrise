@@ -305,6 +305,7 @@ pub fn station_block(work: Work) -> &'static str {
         // The prison's own hut block, the warden's desk (`tools/make_blocks.py`).
         Work::Warden => super::prison::WARDEN_DESK,
         Work::Fish => "minecraft:grindstone",
+        Work::Electrician => "minecraft:crafting_table",
     }
 }
 

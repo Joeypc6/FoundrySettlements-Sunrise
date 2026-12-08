@@ -1,5 +1,8 @@
 use super::camp::Camp;
-use super::power::{CableMaterial, CableSpec, CableThickness, Face, MeterLine, PowerEvent, PowerGrid, PowerNode, TransformerPair, TransformerState, VoltageTier, chunk_of};
+use super::power::{
+    BURNT_CABLE_BLOCK, CableMaterial, CableSpec, CableThickness, Face, MeterLine, Packet, PowerEvent, PowerGrid, PowerNode, TransformerPair,
+    TransformerState, VoltageTier, chunk_of,
+};
 use super::power_machines::*;
 use super::rules::Rules;
 use super::{BlockView, ColonistId, Counts, Pos, Reason, Vec3, Work, World};
@@ -303,4 +306,243 @@ fn pwr2_nodes_round_trip_json_and_have_all_assets() {
         assert!(super::fire_materials::foundry(path).is_some(), "missing fire_materials entry for {path}");
     }
     let _ = BlockView::Air;
+}
+
+struct RepairWorld {
+    blocks: std::collections::HashMap<Pos, String>,
+    containers: std::collections::HashMap<Pos, super::Counts>,
+}
+
+impl RepairWorld {
+    fn new() -> Self {
+        Self { blocks: std::collections::HashMap::new(), containers: std::collections::HashMap::new() }
+    }
+}
+
+impl World for RepairWorld {
+    fn time(&self) -> u64 { 0 }
+    fn is_night(&self) -> bool { false }
+    fn colonist_pos(&self, _: ColonistId) -> Option<Vec3> { Some([0.0, 64.0, 0.0]) }
+    fn walk_to(&mut self, _: ColonistId, _: Pos, _: f64) {}
+    fn stop(&mut self, _: ColonistId) {}
+    fn block(&self, pos: Pos) -> super::BlockView {
+        if let Some(id) = self.blocks.get(&pos) {
+            return super::BlockView::Block { id: id.clone(), mature: false };
+        }
+        if pos[1] < 64 {
+            super::BlockView::Block { id: "minecraft:stone".into(), mature: false }
+        } else {
+            super::BlockView::Air
+        }
+    }
+    fn cargo(&self, _: ColonistId) -> Counts { Counts::new() }
+    fn container(&self, pos: Pos) -> Option<super::Counts> {
+        self.containers.get(&pos).cloned()
+    }
+    fn take(&mut self, _: ColonistId, _: Pos, _: super::Face, _: &str, _: u32) -> Result<u32, Reason> { Ok(0) }
+    fn put(&mut self, _: ColonistId, _: Pos, _: super::Face, _: &str, _: u32) -> Result<u32, Reason> { Ok(0) }
+    fn place(&mut self, _: ColonistId, _: Pos, _: &str, _: Option<f32>, _: &[(String, String)]) -> Result<(), Reason> { Ok(()) }
+    fn harvest(&mut self, _: ColonistId, _: Pos) -> Result<(), Reason> { Ok(()) }
+    fn use_on(&mut self, _: ColonistId, _: Pos, _: &str) -> Result<(), Reason> { Ok(()) }
+    fn eat(&mut self, _: ColonistId, _: &str) -> Result<u32, Reason> { Ok(0) }
+    fn sleep(&mut self, _: ColonistId, _: Option<Pos>) -> Result<(), Reason> { Ok(()) }
+}
+
+#[test]
+fn brownout_sheds_by_priority_and_adds_mood_thoughts() {
+    let mut rules = Rules::default();
+    let mut grid = PowerGrid::default();
+    let gen_pos = [0, 64, 0];
+    let cable_pos = [1, 64, 0];
+    let ws_pos = [2, 64, 0];
+    let furn_pos = [1, 64, 1];
+    let light_pos = [1, 64, -1];
+    let freeze_pos = [1, 65, 0];
+
+    let mut generator = GeneratorState::new(GeneratorKind::CombustionLv, Face::East);
+    generator.fuel_eu = 10_000;
+    grid.set_node(gen_pos, PowerNode::Generator(generator));
+    grid.set_node(cable_pos, PowerNode::cable(CableSpec::new(CableMaterial::Tin, CableThickness::X4, true)));
+    for (p, kind) in [
+        (ws_pos, ConsumerKind::ElectricWorkshop),
+        (furn_pos, ConsumerKind::ElectricFurnace),
+        (light_pos, ConsumerKind::ElectricLight),
+        (freeze_pos, ConsumerKind::ElectricFreezer),
+    ] {
+        let mut c = ConsumerState::new(kind);
+        c.stored_eu = 100;
+        grid.set_node(p, PowerNode::Consumer(c));
+    }
+    load_line(&mut grid, &[gen_pos, cable_pos, ws_pos, furn_pos, light_pos, freeze_pos]);
+
+    // Total demand = 12 + 16 + 2 + 8 = 38 EU/t; LV combustion supplies 32 EU/t -> workshop shed first.
+    let mut events = Vec::new();
+    grid.begin_tick();
+    grid.step_generators(|_| (true, false), &rules, &mut events);
+    grid.step_consumers(&rules);
+    let shed = |g: &PowerGrid, p: Pos| match g.node(p) {
+        Some(PowerNode::Consumer(c)) => c.shed,
+        _ => panic!("expected consumer"),
+    };
+    assert!(shed(&grid, ws_pos), "workshop must shed first");
+    assert!(!shed(&grid, furn_pos), "furnace stays on when 26 <= 32");
+    assert!(!shed(&grid, light_pos), "lights stay on");
+    assert!(!shed(&grid, freeze_pos), "freezer stays on");
+
+    // Drop supply to 8 EU/t (solar clear day): workshop, furnace, and light shed; freezer kept.
+    grid.set_node(gen_pos, PowerNode::Generator(GeneratorState::new(GeneratorKind::SolarPanelUlv, Face::Down)));
+    grid.begin_tick();
+    grid.step_generators(|_| (true, false), &rules, &mut events);
+    let light_changes = grid.step_consumers(&rules);
+    assert!(shed(&grid, ws_pos));
+    assert!(shed(&grid, furn_pos));
+    assert!(shed(&grid, light_pos), "lights shed after workshop/furnace");
+    assert!(!shed(&grid, freeze_pos), "freezer kept at 8 EU/t");
+    assert_eq!(light_changes, vec![(light_pos, false)]);
+
+    let mut camp = Camp::new(1, "Grid".into(), [0, 64, 0]);
+    camp.recruit(10, "Ada", 0).unwrap();
+    camp.sync_power_with_rules(&grid, &rules);
+    camp.social(&EmptyWorld, 100);
+    assert!(camp.colonists[0].thoughts.list.iter().any(|t| t.key == super::thoughts::BROWNOUT_DARKNESS.key));
+    assert!(!camp.colonists[0].thoughts.list.iter().any(|t| t.key == super::thoughts::BROWNOUT_FOOD_RISK.key));
+
+    // Drop supply to 0 EU/t (night): freezer also sheds and triggers spoiled-food-risk thought.
+    grid.begin_tick();
+    grid.step_generators(|_| (false, false), &rules, &mut events);
+    grid.step_consumers(&rules);
+    assert!(shed(&grid, freeze_pos));
+    camp.sync_power_with_rules(&grid, &rules);
+    camp.social(&EmptyWorld, 200);
+    assert!(camp.colonists[0].thoughts.list.iter().any(|t| t.key == super::thoughts::BROWNOUT_FOOD_RISK.key));
+
+    // With power_brownout disabled, shedding does not shut off consumers.
+    rules.power_brownout = false;
+    grid.begin_tick();
+    grid.step_generators(|_| (false, false), &rules, &mut events);
+    grid.step_consumers(&rules);
+    assert!(!shed(&grid, ws_pos));
+    assert!(!shed(&grid, freeze_pos));
+}
+
+#[test]
+fn electrician_repairs_burnt_cut_cables_and_exploded_machines() {
+    let rules = Rules::default();
+    let mut grid = PowerGrid::default();
+    let burnt_pos = [2, 64, 0];
+    let cut_pos = [3, 64, 0];
+    let explode_pos = [4, 64, 0];
+    let src_pos = [1, 64, 0];
+
+    let tin1 = CableSpec::new(CableMaterial::Tin, CableThickness::X1, true);
+    let extra_sink = [3, 64, 1];
+    grid.set_node(burnt_pos, PowerNode::cable(tin1));
+    grid.set_node(cut_pos, PowerNode::cable(tin1));
+    grid.set_node(explode_pos, PowerNode::Consumer(ConsumerState::new(ConsumerKind::ElectricFreezer)));
+    grid.set_node(extra_sink, PowerNode::Consumer(ConsumerState::new(ConsumerKind::ElectricLight)));
+    load_line(&mut grid, &[src_pos, burnt_pos, cut_pos, explode_pos, extra_sink]);
+    let mut events = Vec::new();
+    grid.begin_tick();
+    grid.inject_packet(src_pos, Face::East, Packet::new(VoltageTier::Lv.voltage(), 2), &rules, &mut events);
+    assert!(matches!(grid.node(burnt_pos), Some(PowerNode::BurntCable)));
+
+    assert!(grid.cut_cable(cut_pos));
+
+    grid.begin_tick();
+    grid.inject_packet([4, 64, 1], Face::North, Packet::new(VoltageTier::Mv.voltage(), 1), &rules, &mut events);
+    assert!(grid.node(explode_pos).is_none());
+    assert_eq!(grid.repairs().len(), 3);
+
+    let saved = serde_json::to_string(&grid).unwrap();
+    let restored: PowerGrid = serde_json::from_str(&saved).unwrap();
+    assert_eq!(restored.repairs(), grid.repairs());
+
+    let mut camp = Camp::new(1, "Sparks".into(), [0, 64, 0]);
+    camp.recruit(20, "Volt", 0).unwrap();
+    assert_eq!(Work::parse("electrician"), Some(Work::Electrician));
+    camp.hire(camp.colonists[0].id, Work::Electrician).unwrap();
+    camp.add_zone(super::camp::ZoneKind::Stockpile, [-2, 64, 0], [-2, 64, 0]);
+    camp.sync_power_with_rules(&grid, &rules);
+
+    let mut world = RepairWorld::new();
+    world.blocks.insert(burnt_pos, BURNT_CABLE_BLOCK.into());
+    let mut stock = super::Counts::new();
+    stock.insert(tin1.block_id().into(), 4);
+    stock.insert(ELECTRIC_FREEZER.into(), 1);
+    world.containers.insert([-2, 64, 0], stock);
+
+    camp.plan(&world);
+    let repair_jobs: Vec<_> = camp.rt.board.iter().filter(|j| j.key.work() == Work::Electrician).cloned().collect();
+    assert_eq!(repair_jobs.len(), 3, "expected 3 electrician repair jobs");
+
+    let burnt_job = repair_jobs.iter().find(|j| j.at == burnt_pos).unwrap();
+    let task = camp.stage_job(0, burnt_job, &world, 0).expect("stage burnt cable repair");
+    assert!(task.stages.iter().any(|s| matches!(s.action, super::jobs::Action::Take { ref item, .. } if item == tin1.block_id())));
+    assert!(task.stages.iter().any(|s| matches!(s.action, super::jobs::Action::Break { pos, .. } if pos == burnt_pos)));
+    assert!(task.stages.iter().any(|s| matches!(s.action, super::jobs::Action::Place { pos, ref item, .. } if pos == burnt_pos && item == tin1.block_id())));
+
+    let explode_job = repair_jobs.iter().find(|j| j.at == explode_pos).unwrap();
+    let task2 = camp.stage_job(0, explode_job, &world, 0).expect("stage exploded machine repair");
+    assert!(!task2.stages.iter().any(|s| matches!(s.action, super::jobs::Action::Break { .. })));
+    assert!(task2.stages.iter().any(|s| matches!(s.action, super::jobs::Action::Place { pos, ref item, .. } if pos == explode_pos && item == ELECTRIC_FREEZER)));
+
+    grid.set_node(burnt_pos, PowerNode::cable(tin1));
+    assert_eq!(grid.repairs().len(), 2);
+}
+
+#[test]
+fn town_hall_power_readout_reports_generation_demand_stored_and_brownout() {
+    let rules = Rules::default();
+    let mut grid = PowerGrid::default();
+    let gen_pos = [0, 64, 0];
+    let cable_pos = [1, 64, 0];
+    let light_pos = [2, 64, 0];
+    let ws_pos = [1, 64, 1];
+    let furn_pos = [1, 64, -1];
+    let freeze_pos = [1, 65, 0];
+
+    let mut generator = GeneratorState::new(GeneratorKind::CombustionLv, Face::East);
+    generator.fuel_eu = 10_000;
+    generator.stored_eu = 64;
+    grid.set_node(gen_pos, PowerNode::Generator(generator));
+    grid.set_node(cable_pos, PowerNode::cable(CableSpec::new(CableMaterial::Tin, CableThickness::X4, true)));
+    let mut light = ConsumerState::new(ConsumerKind::ElectricLight);
+    light.stored_eu = 100;
+    grid.set_node(light_pos, PowerNode::Consumer(light));
+    load_line(&mut grid, &[gen_pos, cable_pos, light_pos, ws_pos, furn_pos, freeze_pos]);
+
+    let mut events = Vec::new();
+    grid.begin_tick();
+    grid.step_generators(|_| (true, false), &rules, &mut events);
+    grid.step_consumers(&rules);
+
+    let mut camp = Camp::new(1, "HallTest".into(), [0, 64, 0]);
+    camp.sync_power_with_rules(&grid, &rules);
+    let view = super::hall::view(&camp, true);
+    assert_eq!(view.power.generation_eu, 32);
+    assert_eq!(view.power.demand_eu, 2);
+    assert!(view.power.stored_eu > 0);
+    assert!(view.power.capacity_eu >= view.power.stored_eu);
+    assert!(!view.power.brownout);
+    let ok_text = super::hall::power_readout(&view.power).english();
+    assert!(ok_text.contains("32/2 EU/t") && ok_text.contains("OK"), "{ok_text}");
+
+    grid.set_node(ws_pos, PowerNode::Consumer(ConsumerState::new(ConsumerKind::ElectricWorkshop)));
+    grid.set_node(furn_pos, PowerNode::Consumer(ConsumerState::new(ConsumerKind::ElectricFurnace)));
+    grid.set_node(freeze_pos, PowerNode::Consumer(ConsumerState::new(ConsumerKind::ElectricFreezer)));
+    grid.begin_tick();
+    grid.step_generators(|_| (true, false), &rules, &mut events);
+    grid.step_consumers(&rules);
+    camp.sync_power_with_rules(&grid, &rules);
+
+    let view2 = super::hall::view(&camp, true);
+    assert_eq!(view2.power.generation_eu, 32);
+    assert_eq!(view2.power.demand_eu, 38);
+    assert!(view2.power.brownout);
+    assert_eq!(view2.power.shed_count, 1);
+    let bo_text = super::hall::power_readout(&view2.power).english();
+    assert!(bo_text.contains("32/38 EU/t") && bo_text.contains("BROWNOUT"), "{bo_text}");
+
+    let round: super::hall::HallView = serde_json::from_str(&serde_json::to_string(&view2).unwrap()).unwrap();
+    assert_eq!(round.power, view2.power);
 }

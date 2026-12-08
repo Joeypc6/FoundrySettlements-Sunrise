@@ -220,10 +220,11 @@ pub enum Work {
     Warden,
     // H1: the fisherman's catch.
     Fish,
+    Electrician,
 }
 
 /// How many work columns there are.
-pub const WORKS: usize = 20;
+pub const WORKS: usize = 21;
 
 impl Work {
     pub const ALL: [Work; WORKS] = [
@@ -247,6 +248,7 @@ impl Work {
         Work::Art,
         Work::Warden,
         Work::Fish,
+        Work::Electrician,
     ];
 
     pub fn index(self) -> usize {
@@ -275,6 +277,7 @@ impl Work {
             Work::Art => "art",
             Work::Warden => "warden",
             Work::Fish => "fish",
+            Work::Electrician => "electrician",
         }
     }
 
@@ -301,6 +304,7 @@ impl Work {
             Work::Art => "A",
             Work::Warden => "Wa",
             Work::Fish => "Fs",
+            Work::Electrician => "El",
         }
     }
 
@@ -327,6 +331,7 @@ impl Work {
             Work::Art => "Artist",
             Work::Warden => "Warden",
             Work::Fish => "Fisher",
+            Work::Electrician => "Electrician",
         }
     }
 
@@ -353,6 +358,7 @@ impl Work {
             Work::Art => "work.foundry_settlements.art",
             Work::Warden => "work.foundry_settlements.warden",
             Work::Fish => "work.foundry_settlements.fish",
+            Work::Electrician => "work.foundry_settlements.electrician",
         };
         Line::new(key, self.title())
     }
@@ -369,6 +375,7 @@ impl Work {
             "artistic" => Some(Work::Art),
             "prison" | "jailer" | "wardening" => Some(Work::Warden),
             "fishing" | "fisherman" | "fisher" => Some(Work::Fish),
+            "electric" | "power" | "wiring" => Some(Work::Electrician),
             "lumberjack" | "wood" => Some(Work::Lumber),
             "operator" | "machines" => Some(Work::Operate),
             _ => None,
@@ -382,6 +389,10 @@ impl Work {
             Work::Warden => "prison",
             w => w.name(),
         }
+    }
+
+    pub const fn has_hut(self) -> bool {
+        !matches!(self, Work::Electrician)
     }
 
     /// The tool kind a job of this work needs in hand, if any (checked per job; see `jobs::JobKey::tool`).

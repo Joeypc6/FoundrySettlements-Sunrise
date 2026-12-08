@@ -2732,5 +2732,15 @@
   "message.foundry_settlements.power_meter_electric_furnace": "Elektroofen (%s, %s): %s/%s EU, Verbrauch %s EU/t, zuletzt %s V @ %s A.",
   "message.foundry_settlements.power_meter_electric_workshop": "Elektrische Werkbank (%s, %s): %s/%s EU, Verbrauch %s EU/t, zuletzt %s V @ %s A.",
   "message.foundry_settlements.jade_electric_freezer_cold": "Elektrischer Gefrierschrank: %s °C (mit Strom)",
-  "message.foundry_settlements.jade_electric_freezer_warm": "Elektrischer Gefrierschrank: ohne Strom (warm)"
+  "message.foundry_settlements.jade_electric_freezer_warm": "Elektrischer Gefrierschrank: ohne Strom (warm)",
+  "work.foundry_settlements.electrician": "Elektriker",
+  "work_short.foundry_settlements.electrician": "Elek",
+  "job.foundry_settlements.repair_power": "%s bei %s reparieren",
+  "thought.foundry_settlements.brownout_darkness": "Stromausfall (Dunkelheit)",
+  "thought.foundry_settlements.brownout_food_risk": "Stromausfall (Lebensmittel gefährdet)",
+  "screen.foundry_settlements.hall_power_ok": "Strom: %s/%s EU/t · Speicher %s/%s EU · OK",
+  "screen.foundry_settlements.hall_power_brownout": "Strom: %s/%s EU/t · Speicher %s/%s EU · UNTERVERSORGUNG (%s abgeworfen)",
+  "perk.foundry_settlements.grounded": "Geerdet",
+  "perk.foundry_settlements.circuit_savant": "Schaltungskenner",
+  "perk.foundry_settlements.master_electrician": "Meisterelektriker"
 }

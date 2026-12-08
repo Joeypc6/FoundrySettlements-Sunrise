@@ -2732,5 +2732,15 @@
   "message.foundry_settlements.power_meter_electric_furnace": "Electric Furnace (%s, %s): %s/%s EU, draw %s EU/t, last %s V @ %s A.",
   "message.foundry_settlements.power_meter_electric_workshop": "Electric Workshop (%s, %s): %s/%s EU, draw %s EU/t, last %s V @ %s A.",
   "message.foundry_settlements.jade_electric_freezer_cold": "Electric freezer: %s C (powered)",
-  "message.foundry_settlements.jade_electric_freezer_warm": "Electric freezer: unpowered (warm)"
+  "message.foundry_settlements.jade_electric_freezer_warm": "Electric freezer: unpowered (warm)",
+  "work.foundry_settlements.electrician": "Electrician",
+  "work_short.foundry_settlements.electrician": "Elec",
+  "job.foundry_settlements.repair_power": "Repair %s at %s",
+  "thought.foundry_settlements.brownout_darkness": "Power brownout (darkness)",
+  "thought.foundry_settlements.brownout_food_risk": "Power brownout (food spoiling)",
+  "screen.foundry_settlements.hall_power_ok": "Power: %s/%s EU/t · Stored %s/%s EU · OK",
+  "screen.foundry_settlements.hall_power_brownout": "Power: %s/%s EU/t · Stored %s/%s EU · BROWNOUT (%s shed)",
+  "perk.foundry_settlements.grounded": "Grounded",
+  "perk.foundry_settlements.circuit_savant": "Circuit Savant",
+  "perk.foundry_settlements.master_electrician": "Master Electrician"
 }

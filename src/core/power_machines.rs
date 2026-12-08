@@ -102,6 +102,8 @@ pub struct GeneratorState {
     #[serde(skip)]
     pub last_eu_out: u32,
     #[serde(skip)]
+    pub last_supply_eu: u32,
+    #[serde(skip)]
     pub last_voltage: u32,
     #[serde(skip)]
     pub last_amps: u32,
@@ -117,7 +119,7 @@ impl Default for GeneratorState {
 
 impl GeneratorState {
     pub const fn new(kind: GeneratorKind, out_face: Face) -> Self {
-        Self { kind, out_face, stored_eu: 0, fuel_eu: 0, steam_mb: 0, steam_rem: 0, last_eu_out: 0, last_voltage: 0, last_amps: 0, active: false }
+        Self { kind, out_face, stored_eu: 0, fuel_eu: 0, steam_mb: 0, steam_rem: 0, last_eu_out: 0, last_supply_eu: 0, last_voltage: 0, last_amps: 0, active: false }
     }
 
     pub fn from_block(id: &str, facing: Option<&str>) -> Option<Self> {
@@ -146,8 +148,30 @@ impl GeneratorState {
 
     pub fn reset_tick_telemetry(&mut self) {
         self.last_eu_out = 0;
+        self.last_supply_eu = 0;
         self.last_voltage = 0;
         self.last_amps = 0;
+    }
+
+    pub fn supply_capacity(&self, sky_lit: bool, raining: bool) -> u32 {
+        match self.kind {
+            GeneratorKind::SteamTurbineLv => {
+                let max_eu = self.kind.voltage();
+                let ops_needed = max_eu.div_ceil(STEAM_EU_PER_OP);
+                let ops_avail = self.steam_mb.saturating_add(self.steam_rem) / STEAM_MB_PER_OP_LV;
+                (ops_needed.min(ops_avail) * STEAM_EU_PER_OP).min(max_eu)
+            }
+            GeneratorKind::CombustionLv | GeneratorKind::CombustionMv => self.fuel_eu.min(self.kind.voltage() as u64) as u32,
+            GeneratorKind::SolarPanelUlv => {
+                if !sky_lit {
+                    0
+                } else if raining {
+                    SOLAR_RAIN_EU_PER_TICK
+                } else {
+                    SOLAR_CLEAR_EU_PER_TICK
+                }
+            }
+        }
     }
 
     pub fn want_steam_mb(&self) -> u32 {
@@ -191,6 +215,7 @@ impl GeneratorState {
     }
 
     pub fn produce_tick(&mut self, sky_lit: bool, raining: bool) -> u32 {
+        self.last_supply_eu = self.supply_capacity(sky_lit, raining);
         let cap = self.capacity_eu();
         let room = cap.saturating_sub(self.stored_eu);
         if room == 0 {
@@ -286,6 +311,15 @@ impl ConsumerKind {
         }
     }
 
+    pub const fn keep_priority(self) -> u8 {
+        match self {
+            ConsumerKind::ElectricWorkshop => 1,
+            ConsumerKind::ElectricFurnace => 2,
+            ConsumerKind::ElectricLight => 3,
+            ConsumerKind::ElectricFreezer => 4,
+        }
+    }
+
     pub const fn capacity_eu(self) -> u32 {
         match self {
             ConsumerKind::ElectricLight => 128,
@@ -328,6 +362,8 @@ pub struct ConsumerState {
     pub last_amps: u32,
     #[serde(skip)]
     pub working: bool,
+    #[serde(skip)]
+    pub shed: bool,
 }
 
 impl Default for ConsumerState {
@@ -338,7 +374,7 @@ impl Default for ConsumerState {
 
 impl ConsumerState {
     pub const fn new(kind: ConsumerKind) -> Self {
-        Self { kind, stored_eu: 0, powered: false, smelt_ticks: 0, last_voltage: 0, last_amps: 0, working: false }
+        Self { kind, stored_eu: 0, powered: false, smelt_ticks: 0, last_voltage: 0, last_amps: 0, working: false, shed: false }
     }
 
     pub fn from_block(id: &str) -> Option<Self> {
