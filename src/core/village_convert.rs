@@ -6,6 +6,7 @@ use super::village_rules;
 
 pub const COLONIST: &str = "foundry_settlements:colonist";
 pub const WITCH: &str = "minecraft:witch";
+pub const ZOMBIE_VILLAGER: &str = "minecraft:zombie_villager";
 
 const NAMES: [&str; 24] = [
     "Aldric", "Brenna", "Corwin", "Dara", "Edric", "Fenna", "Garrick", "Hilda", "Ivor", "Jora", "Kestrel", "Lyra", "Marek", "Nessa", "Osric", "Petra", "Quill", "Rowan", "Sable", "Tobias", "Una", "Varek", "Wren", "Yara",
@@ -67,7 +68,7 @@ pub fn plan(kind: &str, old_uuid: u128, custom_name: Option<&str>, profession: O
 }
 
 pub fn cancel_conversion(kind: &str, outcome: &str) -> bool {
-    kind == COLONIST && outcome == WITCH
+    kind == COLONIST && matches!(outcome, WITCH | ZOMBIE_VILLAGER)
 }
 
 #[cfg(test)]
@@ -146,10 +147,11 @@ mod tests {
     }
 
     #[test]
-    fn lightning_conversion_to_witch_is_cancelled_only_for_colonists() {
+    fn lightning_and_zombie_conversions_are_cancelled_only_for_colonists() {
         assert!(cancel_conversion(COLONIST, WITCH));
-        assert!(!cancel_conversion(COLONIST, "minecraft:zombie_villager"));
+        assert!(cancel_conversion(COLONIST, ZOMBIE_VILLAGER));
         assert!(!cancel_conversion(village_rules::VILLAGER, WITCH));
+        assert!(!cancel_conversion(village_rules::VILLAGER, ZOMBIE_VILLAGER));
         assert!(!cancel_conversion("minecraft:pig", "minecraft:zombified_piglin"));
     }
 }

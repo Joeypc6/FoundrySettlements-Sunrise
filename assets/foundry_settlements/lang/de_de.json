@@ -2773,5 +2773,6 @@
   "thought.foundry_settlements.saw_night_lights": "Nachtlichter gesehen",
   "thought.foundry_settlements.attended_feast": "Koloniefest besucht",
   "thought.foundry_settlements.crafted_masterwork": "Meisterwerk gefertigt",
-  "thought.foundry_settlements.colony_milestone": "Kolonie-Meilenstein"
+  "thought.foundry_settlements.colony_milestone": "Kolonie-Meilenstein",
+  "config.foundry_settlements.zombie_infection": "Kolonisten-Zombieinfektion"
 }
