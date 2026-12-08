@@ -241,3 +241,15 @@ fn doctors_only_take_patients_in_shelter_during_raid() {
     assert!(camp.rt.board.iter().any(|j| j.key == JobKey::Treat { patient: p1 }), "patient in shelter is offered");
     assert!(!camp.rt.board.iter().any(|j| j.key == JobKey::Treat { patient: p2 }), "guard outside shelter is not offered during raid");
 }
+
+#[test]
+fn a_guard_told_to_ignore_is_not_called_to_the_raid() {
+    let (mut camp, mut m) = camp(2);
+    hire(&mut camp, &[0, 1]);
+    let quiet = camp.colonists[1].id;
+    camp.set_response(quiet, Some(crate::core::hostility::Response::Ignore));
+    let handles = raid(&mut camp, &mut m, &[[70.0, 64.0, 0.0]]);
+    camp.tick(&mut m);
+    assert!(fighting(&camp, 0, handles[0]), "{:?}", kind_of(&camp, 0));
+    assert!(!fighting(&camp, 1, handles[0]), "{:?}", kind_of(&camp, 1));
+}

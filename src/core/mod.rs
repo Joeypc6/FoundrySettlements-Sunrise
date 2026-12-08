@@ -85,8 +85,12 @@ pub mod furniture;
 pub mod gore;
 pub mod garments;
 pub mod hall;
+pub mod health;
+#[cfg(test)]
+mod health_tests;
 pub mod hearth;
 pub mod heating;
+pub mod hostility;
 pub mod icebox;
 pub mod infection;
 pub mod infest;

@@ -1,0 +1,19 @@
+{
+  "bleeds": true,
+  "parts": [
+    {"name": "torso", "hp": 30, "coverage": 1.0, "vital": "torso"},
+    {"name": "spine", "hp": 25, "coverage": 0.05, "parent": "torso", "inside": true},
+    {"name": "stomach", "hp": 20, "coverage": 0.04, "parent": "torso", "inside": true},
+    {"name": "heart", "hp": 15, "coverage": 0.03, "parent": "torso", "inside": true, "vital": "heart"},
+    {"name": "left_gill", "hp": 15, "coverage": 0.06, "parent": "torso", "vital": "gill"},
+    {"name": "right_gill", "hp": 15, "coverage": 0.06, "parent": "torso", "vital": "gill"},
+    {"name": "head", "hp": 25, "coverage": 0.2, "parent": "torso", "vital": "head"},
+    {"name": "brain", "hp": 10, "coverage": 0.2, "parent": "head", "inside": true, "vital": "brain"},
+    {"name": "left_eye", "hp": 10, "coverage": 0.12, "parent": "head"},
+    {"name": "right_eye", "hp": 10, "coverage": 0.12, "parent": "head"},
+    {"name": "jaw", "hp": 10, "coverage": 0.2, "parent": "head"},
+    {"name": "left_fin", "hp": 10, "coverage": 0.08, "parent": "torso"},
+    {"name": "right_fin", "hp": 10, "coverage": 0.08, "parent": "torso"},
+    {"name": "tail", "hp": 15, "coverage": 0.15, "parent": "torso"}
+  ]
+}

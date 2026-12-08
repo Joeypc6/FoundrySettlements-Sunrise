@@ -55,6 +55,12 @@
   Text { text: Key { key: "screen.foundry_settlements.comfort_line", args: [Lit("16"), Lit("26")] }, tone: Muted } => Nothing
   Button { lead: None, label: Key { key: "screen.foundry_settlements.operations_button", args: [] }, tip: Some(Key { key: "screen.foundry_settlements.operations_lore", args: [] }), enabled: true, marked: false } => Open(Operations(ColonistId(1)))
   Button { lead: None, label: Key { key: "ui.foundry_settlements.body_banish", args: [] }, tip: Some(Key { key: "ui.foundry_settlements.body_banish_tip", args: [] }), enabled: true, marked: false } => Open(ColonistTab(ColonistId(1), 7))
+  Header(Key { key: "ui.foundry_settlements.response_header", args: [] }) => Nothing
+  Button { lead: Some(Key { key: "ui.foundry_settlements.response_default", args: [Key { key: "ui.foundry_settlements.response_attack", args: [] }] }), label: Key { key: "ui.foundry_settlements.outfit_chosen", args: [] }, tip: None, enabled: false, marked: true } => Response { id: ColonistId(1), response: None }
+  Button { lead: Some(Key { key: "ui.foundry_settlements.response_attack", args: [] }), label: Key { key: "ui.foundry_settlements.outfit_choose", args: [] }, tip: None, enabled: true, marked: false } => Response { id: ColonistId(1), response: Some(Attack) }
+  Button { lead: Some(Key { key: "ui.foundry_settlements.response_flee", args: [] }), label: Key { key: "ui.foundry_settlements.outfit_choose", args: [] }, tip: None, enabled: true, marked: false } => Response { id: ColonistId(1), response: Some(Flee) }
+  Button { lead: Some(Key { key: "ui.foundry_settlements.response_ignore", args: [] }), label: Key { key: "ui.foundry_settlements.outfit_choose", args: [] }, tip: None, enabled: true, marked: false } => Response { id: ColonistId(1), response: Some(Ignore) }
+  Button { lead: Some(Key { key: "ui.foundry_settlements.response_colony", args: [] }), label: Key { key: "ui.foundry_settlements.response_attack", args: [] }, tip: Some(Key { key: "ui.foundry_settlements.response_colony_tip", args: [] }), enabled: true, marked: false } => ColonyResponse(Flee)
 == HutTab(6, 0)
   sprite tab_left_side1 [6.0, 10.0, 32.0, 26.0]
   sprite info [11.0, 13.0, 20.0, 20.0]
@@ -374,6 +380,12 @@
   Text { text: Key { key: "screen.foundry_settlements.comfort_line", args: [Lit("16"), Lit("26")] }, tone: Muted } => Nothing
   Button { lead: None, label: Key { key: "screen.foundry_settlements.operations_button", args: [] }, tip: Some(Key { key: "screen.foundry_settlements.operations_lore", args: [] }), enabled: true, marked: false } => Open(Operations(ColonistId(1)))
   Button { lead: None, label: Key { key: "ui.foundry_settlements.body_banish", args: [] }, tip: Some(Key { key: "ui.foundry_settlements.body_banish_tip", args: [] }), enabled: true, marked: false } => Open(ColonistTab(ColonistId(1), 7))
+  Header(Key { key: "ui.foundry_settlements.response_header", args: [] }) => Nothing
+  Button { lead: Some(Key { key: "ui.foundry_settlements.response_default", args: [Key { key: "ui.foundry_settlements.response_attack", args: [] }] }), label: Key { key: "ui.foundry_settlements.outfit_chosen", args: [] }, tip: None, enabled: false, marked: true } => Response { id: ColonistId(1), response: None }
+  Button { lead: Some(Key { key: "ui.foundry_settlements.response_attack", args: [] }), label: Key { key: "ui.foundry_settlements.outfit_choose", args: [] }, tip: None, enabled: true, marked: false } => Response { id: ColonistId(1), response: Some(Attack) }
+  Button { lead: Some(Key { key: "ui.foundry_settlements.response_flee", args: [] }), label: Key { key: "ui.foundry_settlements.outfit_choose", args: [] }, tip: None, enabled: true, marked: false } => Response { id: ColonistId(1), response: Some(Flee) }
+  Button { lead: Some(Key { key: "ui.foundry_settlements.response_ignore", args: [] }), label: Key { key: "ui.foundry_settlements.outfit_choose", args: [] }, tip: None, enabled: true, marked: false } => Response { id: ColonistId(1), response: Some(Ignore) }
+  Button { lead: Some(Key { key: "ui.foundry_settlements.response_colony", args: [] }), label: Key { key: "ui.foundry_settlements.response_attack", args: [] }, tip: Some(Key { key: "ui.foundry_settlements.response_colony_tip", args: [] }), enabled: true, marked: false } => ColonyResponse(Flee)
 == ColonistTab(ColonistId(1), 1)
   sprite tab_left_side1 [0.0, 10.0, 32.0, 26.0]
   sprite main [5.0, 13.0, 20.0, 20.0]

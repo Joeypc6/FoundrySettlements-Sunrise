@@ -38,6 +38,7 @@ pub mod gore_client;
 pub mod graves;
 pub mod guide_pages;
 pub mod hall;
+pub mod health;
 pub mod hitscan;
 pub mod huts;
 pub mod infest;
@@ -132,6 +133,25 @@ impl Behavior for FollowOrder {
     }
 }
 
+/// Overrules the villager's panic walk-away (#192): only the colony's hostility response moves a colonist.
+#[derive(Default)]
+pub struct HoldGround;
+
+impl Behavior for HoldGround {
+    fn name(&self) -> &'static str {
+        "FoundryHoldGround"
+    }
+    // `can_still_use` stays false so `stop` runs this same brain tick, after panic's own walk targets were set.
+    fn stop(&mut self, cx: &mut BehaviorCx<'_>) {
+        let entity = cx.mob().entity();
+        if steering(entity).is_none() {
+            if let Some(at) = entity.position(cx.host()) {
+                cx.set_walk_target(crate::core::camp::block_of(at), 0.5, 1);
+            }
+        }
+    }
+}
+
 /// The colonist entity type's Part.
 pub struct ColonistPart;
 
@@ -140,6 +160,9 @@ impl EntityPart for ColonistPart {
     fn register_behaviors(&self, _host: &mut dyn ServerHost, event: &mut RegisterBehaviorsEvent<'_, '_>) {
         if let Err(e) = event.behaviors.add(Activity::Core, 0, 1, 1_000_000, &[], FollowOrder) {
             log::error!("Foundry Settlements: the colonist's walk behavior was refused: {e}");
+        }
+        if let Err(e) = event.behaviors.add(Activity::Panic, 0, 1, 1, &[], HoldGround) {
+            log::error!("Foundry Settlements: the colonist's panic override was refused: {e}");
         }
     }
 }

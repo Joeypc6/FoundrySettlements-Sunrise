@@ -1,0 +1,7 @@
+{
+  "entity": "minecraft:ocelot",
+  "body": "foundry_settlements:quadruped",
+  "health_scale": 0.8,
+  "body_size": 0.6,
+  "corpse_hp": "auto"
+}
