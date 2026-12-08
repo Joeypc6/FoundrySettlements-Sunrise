@@ -101,7 +101,7 @@ pub(crate) fn try_meter_action(pos: Pos, crouching: bool, fallback_node: Option<
                 return Some(MeterAction::Toggled(mode));
             }
         }
-        state.power.read_meter(pos).map(|r| MeterAction::Reading(r.into_line()))
+        state.power.read_meter_with_rules(pos, &state.rules).map(|r| MeterAction::Reading(r.into_line()))
     })
     .flatten()
 }
@@ -181,6 +181,13 @@ pub fn right_click_block(host: &mut dyn ServerHost, event: &mut RightClickBlockE
                 tier, stored_eu, capacity_eu, voltage, amps
             )
         }
+        MeterAction::Reading(MeterLine::BatteryBuffer { tier, batteries, slots, stored_eu, capacity_eu, comparator, voltage, amps }) => {
+            tr!(
+                "message.foundry_settlements.power_meter_battery_buffer",
+                "Battery Buffer (%s, %s/%s batteries): %s/%s EU, redstone %s/15, last %s V @ %s A.",
+                tier, batteries, slots, stored_eu, capacity_eu, comparator, voltage, amps
+            )
+        }
     };
     let _ = player.tell(host, msg);
     *event.cancellation_result = InteractionResult::Consume;
@@ -217,10 +224,13 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State,
     state.power.begin_tick();
     let mut events = Vec::new();
     state.power.step_transformers(&state.rules, &mut events);
+    state.power.step_battery_buffers(&state.rules, &mut events);
 
     for ev in events {
         apply_event(host, level, state, ev);
     }
+    super::battery::spawn_scattered(host, level, state);
+    super::battery::tick_player_batteries(host, level, state, time);
 
     if time % SHOCK_INTERVAL == 0 && state.rules.power_shock_damage {
         let live_wires = state.power.energized_bare_wires(&state.rules);

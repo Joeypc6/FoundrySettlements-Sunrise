@@ -1,0 +1,9 @@
+{
+  "parent": "minecraft:block/orientable",
+  "textures": {
+    "top": "foundry_settlements:block/battery_buffer_ulv_top",
+    "front": "foundry_settlements:block/battery_buffer_ulv_9_front",
+    "side": "foundry_settlements:block/battery_buffer_ulv_side",
+    "particle": "foundry_settlements:block/battery_buffer_ulv_side"
+  }
+}

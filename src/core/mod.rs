@@ -9,6 +9,9 @@ pub mod abandon;
 #[cfg(test)]
 mod abandon_tests;
 pub mod animals;
+pub mod battery;
+#[cfg(test)]
+mod battery_tests;
 pub mod mobs;
 pub mod apparel;
 pub mod blueprint;
