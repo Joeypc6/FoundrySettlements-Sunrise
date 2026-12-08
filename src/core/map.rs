@@ -38,6 +38,53 @@ pub const CAPTIVE_COLOR: u32 = super::markers::CAPTIVE_COLOR;
 pub const RAID_LETTER: char = 'R';
 pub const FIRE_LETTER: char = 'F';
 pub const CAPTIVE_LETTER: char = super::markers::CAPTIVE_LETTER;
+/// Fires within this Chebyshev distance are merged into a single minimap marker.
+pub const FIRE_MERGE_RADIUS: i32 = super::fire::INCIDENT_GAP;
+
+/// Whether a fire record is an active, unwanted fire eligible for a minimap marker.
+pub fn is_unwanted_fire(fire: &super::fire::Fire) -> bool {
+    fire.hp > 0.0
+        && fire.size >= super::fire::MIN_SIZE
+        && !super::fire_materials::is_safe_heat_or_light(&fire.block)
+        && !super::fire_materials::is_intentional_fire_base(&fire.block)
+}
+
+/// Merges nearby fire positions (connected components within `radius` Chebyshev) into one centroid per blaze.
+pub fn merge_fires(fires: &[Pos], radius: i32) -> Vec<Pos> {
+    let mut unique = fires.to_vec();
+    unique.sort_unstable();
+    unique.dedup();
+    let mut visited = vec![false; unique.len()];
+    let mut out = Vec::new();
+    let mut stack = Vec::new();
+    for start in 0..unique.len() {
+        if visited[start] {
+            continue;
+        }
+        visited[start] = true;
+        stack.push(start);
+        let (mut sx, mut sy, mut sz, mut count) = (0i64, 0i64, 0i64, 0i64);
+        while let Some(i) = stack.pop() {
+            let p = unique[i];
+            sx += i64::from(p[0]);
+            sy += i64::from(p[1]);
+            sz += i64::from(p[2]);
+            count += 1;
+            for j in 0..unique.len() {
+                if !visited[j] {
+                    let q = unique[j];
+                    let d = (p[0] - q[0]).abs().max((p[1] - q[1]).abs()).max((p[2] - q[2]).abs());
+                    if d <= radius {
+                        visited[j] = true;
+                        stack.push(j);
+                    }
+                }
+            }
+        }
+        out.push([(sx / count) as i32, (sy / count) as i32, (sz / count) as i32]);
+    }
+    out
+}
 
 /// What the server knows of one colony: its claim, its fires, its raid if announced, and revealed captive camps.
 #[derive(Clone, Debug)]
@@ -54,7 +101,7 @@ impl Colony {
     pub fn of(camp: &Camp) -> Colony {
         Colony {
             claim: Claim::of(camp),
-            fires: camp.fires.fires.iter().map(|f| f.at).collect(),
+            fires: camp.fires.fires.iter().filter(|f| is_unwanted_fire(f)).map(|f| f.at).collect(),
             raid: camp.raids.active.as_ref().and_then(|a| a.points.first()).map(|p| p.spawn),
             captives: super::markers::markers(camp),
         }
@@ -225,7 +272,8 @@ pub fn view(areas: &Areas, colonies: &[Colony], visited: &Visited, roster: &Rost
     captives.sort_by_key(|m| (from_near(&m.pos), m.id.clone()));
     captives.dedup_by(|a, b| a.id == b.id);
     let held = |p: &Pos| claims::claimed_by(&areas.claims, *p).is_some_and(|i| areas.claims[i].admits(player));
-    let mut fires: Vec<Pos> = colonies.iter().flat_map(|c| c.fires.iter().copied()).filter(held).collect();
+    let held_fires: Vec<Pos> = colonies.iter().flat_map(|c| c.fires.iter().copied()).filter(held).collect();
+    let mut fires = merge_fires(&held_fires, FIRE_MERGE_RADIUS);
     fires.sort_by_key(from_near);
     fires.dedup();
     let raids = raids.into_iter().map(|r| Mark { id: format!("raid-{}-{}", r[0], r[2]), letter: RAID_LETTER, color: RAID_COLOR, pos: r });

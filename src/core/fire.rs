@@ -49,6 +49,16 @@ const RAIN_LOOK: u64 = 200;
 pub const ADOPT_LOOK: u64 = 100;
 /// FIRE-F2: fire on these never goes out in vanilla and gets no record.
 pub const INFINIBURN: &str = "minecraft:infiniburn_overworld";
+/// Soul fire on soul sand/soil burns on purpose and gets no record.
+pub const SOUL_FIRE_BASE: &str = "minecraft:soul_fire_base_blocks";
+
+/// Whether a fire block at `at` sits on an intentional base (netherrack, soul sand/soil, fireplace, etc.).
+pub fn is_intentional_fire(w: &dyn World, at: Pos) -> bool {
+    let below = [at[0], at[1] - 1, at[2]];
+    w.block_in_tag(below, INFINIBURN)
+        || w.block_in_tag(below, SOUL_FIRE_BASE)
+        || w.block_id(below).is_some_and(|id| materials::is_intentional_fire_base(&id) || materials::is_safe_heat_or_light(&id))
+}
 /// Undrained events kept for the engine.
 const EVENTS_KEPT: usize = 256;
 
@@ -446,8 +456,8 @@ impl FireBook {
     fn flush_clears(&mut self, w: &mut dyn World, ctx: &mut Ctx) {
         while let Some(&v) = self.clears.first() {
             // Another fire may be shown by the same block.
-            // FIRE-F4: a netherrack flame is not ours to put out.
-            if !self.fires.iter().any(|f| f.visual == Some(v)) && w.block(v) != BlockView::Unloaded && w.block_id(v).is_some_and(|id| materials::is_fire(&id)) && !w.block_in_tag([v[0], v[1] - 1, v[2]], INFINIBURN) {
+            // FIRE-F4: an intentional flame (netherrack, soul sand/soil, etc.) is not ours to put out.
+            if !self.fires.iter().any(|f| f.visual == Some(v)) && w.block(v) != BlockView::Unloaded && w.block_id(v).is_some_and(|id| materials::is_fire(&id)) && !is_intentional_fire(w, v) {
                 if !ctx.write() {
                     return;
                 }
@@ -727,7 +737,7 @@ impl Camp {
             return false;
         }
         let beside = |f: &Fire| materials::FACES.iter().any(|&d| offset(at, d) == f.at);
-        if self.fires.fires.iter().any(|f| f.visual == Some(at) || beside(f)) || w.block_in_tag([at[0], at[1] - 1, at[2]], INFINIBURN) {
+        if self.fires.fires.iter().any(|f| f.visual == Some(at) || beside(f)) || is_intentional_fire(w, at) {
             return false;
         }
         self.ignite_at(w, at, MIN_SIZE, cause)
