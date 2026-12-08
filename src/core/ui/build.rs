@@ -327,15 +327,17 @@ struct Larder {
 /// A colonist eats a food item for `nutrition * 5` hunger (times the saturation research) and loses
 /// `HUNGER_PER_TICK` all day (a Gourmand faster): the same numbers the camp's eating runs on.
 fn larder(camp: &Camp, stock: &Counts) -> Larder {
+    let rebalance = camp.rt.rules.food_rebalance;
     let (mut meals, mut points) = (0u32, 0.0f32);
     for (item, &count) in stock {
-        if let Some(n) = nutrition(item) {
+        if let Some(n) = crate::core::food::colonist_nutrition(item, rebalance) {
             meals = meals.saturating_add(count);
-            points += (n * 5) as f32 * count as f32;
+            points += n * 5.0 * count as f32;
         }
     }
     points *= crate::core::research_effects::saturation_mult(camp);
-    let daily: f32 = camp.colonists.iter().filter(|c| c.prisoner.is_none()).map(|c| HUNGER_PER_TICK * 24_000.0 * crate::core::traits::hunger_mult(&c.traits)).sum();
+    let per_tick = crate::core::food::hunger_per_tick(&camp.rt.rules);
+    let daily: f32 = camp.colonists.iter().filter(|c| c.prisoner.is_none()).map(|c| per_tick * 24_000.0 * crate::core::traits::hunger_mult(&c.traits)).sum();
     let percent = if camp.meal_target == 0 { 100 } else { (u64::from(meals) * 100 / u64::from(camp.meal_target)).min(100) as u8 };
     // The small addition keeps a whole number of days from rounding down to one less.
     let days = (daily > 0.0).then(|| (points / daily + 0.001).floor().min(999.0) as u16);

@@ -45,6 +45,7 @@ pub mod chronicle;
 pub mod construction;
 pub mod corpses;
 pub mod crawl;
+pub mod crops;
 pub mod death_thoughts;
 pub mod decor;
 pub mod deteriorate;
@@ -55,6 +56,7 @@ pub mod evolution;
 pub mod expansion;
 pub mod exposure;
 pub mod factions;
+pub mod food;
 pub mod goodwill;
 pub mod world_file;
 pub mod fabrication;
@@ -1632,22 +1634,9 @@ pub fn manhattan(a: Pos, b: Pos) -> u32 {
     (a[0] - b[0]).unsigned_abs() + (a[1] - b[1]).unsigned_abs() + (a[2] - b[2]).unsigned_abs()
 }
 
-/// Hunger restored by foods a cook makes or a stockpile holds (vanilla nutrition values).
+/// Hunger restored by foods a cook makes or a stockpile holds (legacy integer values; see `core::food` for rebalanced values).
 pub fn nutrition(item: &str) -> Option<u32> {
-    if let Some(n) = infest::jelly::nutrition(item) {
-        return Some(n);
-    }
-    Some(match item {
-        "minecraft:bread" => 5,
-        "minecraft:baked_potato" => 5,
-        "minecraft:cooked_beef" | "minecraft:cooked_porkchop" => 8,
-        "minecraft:cooked_chicken" | "minecraft:cooked_mutton" | "minecraft:cooked_salmon" => 6,
-        "minecraft:cooked_cod" | "minecraft:cooked_rabbit" => 5,
-        "minecraft:carrot" => 3,
-        "minecraft:apple" => 4,
-        "minecraft:beetroot_soup" | "minecraft:mushroom_stew" => 6,
-        _ => return None,
-    })
+    food::colonist_nutrition(item, false).map(|n| n.round().max(1.0) as u32)
 }
 
 /// Raw foods a cook smelts, and what they become (vanilla smoker/furnace recipes).

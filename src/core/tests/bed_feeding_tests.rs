@@ -80,12 +80,12 @@ fn rotten_food_is_not_brought() {
         // No ledger pass: it would remove the spoiled lot itself.
         camp.rt.last_ledger = Some(m.time);
         camp.tick(&mut m);
-        if camp.colonists[1].hunger > 35.0 {
+        if camp.colonists[1].hunger > 30.0 {
             break;
         }
         m.advance();
     }
-    assert!(camp.colonists[1].hunger > 35.0, "fed the carrot");
+    assert!(camp.colonists[1].hunger > 30.0, "fed the carrot");
     assert_eq!(total(&m, "minecraft:cooked_beef"), 2);
     assert_eq!(total(&m, "minecraft:carrot"), 1);
 }
@@ -131,7 +131,7 @@ fn a_patient_who_can_walk_feeds_themselves() {
         m.advance();
     }
     assert_eq!(m.eaten, 1);
-    assert!(camp.colonists[1].hunger > 25.0);
+    assert!(camp.colonists[1].hunger > 15.0);
 }
 
 /// With no doctor, someone with free time brings it; a rescue still comes first.

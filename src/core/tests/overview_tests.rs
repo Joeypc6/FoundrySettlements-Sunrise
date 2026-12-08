@@ -34,14 +34,18 @@ fn the_food_is_the_stock_against_the_meal_target_and_the_days_it_lasts() {
     camp.meal_target = 64;
     let o = overview(&camp, &m);
     assert_eq!((o.food, o.meals, o.food_days, o.fed), (0, 0, Some(0), 100), "an empty larder");
-    // Bread feeds 25 hunger; two colonists lose 80 a day: 32 loaves are 10 days.
+    // Under food_rebalance (default on): bread feeds 12.5 hunger; two colonists lose 120 a day -> 32 loaves last 3 days.
     stock(&mut m, "minecraft:bread", 32);
     stock(&mut m, "minecraft:cobblestone", 64);
     let o = overview(&camp, &m);
-    assert_eq!((o.food, o.meals, o.meal_target, o.food_days), (50, 32, 64, Some(10)));
-    // A Gourmand eats half as much again, so the same bread lasts 8 days.
+    assert_eq!((o.food, o.meals, o.meal_target, o.food_days), (50, 32, 64, Some(3)));
+    // A Gourmand eats half as much again (150/day total), so 400 hunger lasts 2 days.
     camp.colonists[0].traits = vec![Trait::Gourmand];
+    assert_eq!(overview(&camp, &m).food_days, Some(2));
+    // With food_rebalance off: legacy bread (25) and drain (40/day) -> 8 days with a Gourmand.
+    camp.rt.rules.food_rebalance = false;
     assert_eq!(overview(&camp, &m).food_days, Some(8));
+    camp.rt.rules.food_rebalance = true;
     // Over the target is still 100%.
     stock(&mut m, "minecraft:cooked_beef", 100);
     assert_eq!(overview(&camp, &m).food, 100);

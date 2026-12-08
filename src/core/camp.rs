@@ -1869,6 +1869,7 @@ impl Camp {
     fn body_pass(&mut self, w: &mut dyn World, now: u64, dt: f32) {
         self.apply_set_downs(w, now);
         self.carry_follow(w);
+        super::animals::butcher::carry_follow(self, w);
         if !self.rt.downed_seen {
             self.rt.downed_seen = true;
             for i in 0..self.colonists.len() {
@@ -2882,8 +2883,9 @@ impl Camp {
             }
         }
         {
+            let base_hunger = super::food::hunger_per_tick(&self.rt.rules);
             let c = &mut self.colonists[i];
-            let hunger = HUNGER_PER_TICK * traits::hunger_mult(&c.traits);
+            let hunger = base_hunger * traits::hunger_mult(&c.traits);
             c.hunger = (c.hunger - hunger * dt).max(0.0);
             let rest = REST_PER_TICK * traits::rest_mult(&c.traits);
             c.rest = if c.asleep { (c.rest + rest * dt).min(FULL) } else { (c.rest - TIRE_PER_TICK * dt).max(0.0) };
@@ -3156,7 +3158,7 @@ impl Camp {
             }
             let urgent = fleeing || matches!(stage.action, Action::Attack { .. }) || matches!(&task.kind, TaskKind::Job(k) if super::fire_fighting::is_fire_work(k));
             let pace = traits::move_mult(&self.colonists[i].traits) * f64::from(super::research_effects::walk_mult(self));
-            let load = if self.rt.carrying.iter().any(|(_, c)| *c == id) { 0.8 } else { 1.0 };
+            let load = if self.rt.carrying.iter().any(|(_, c)| *c == id) || self.rt.carried_animal.values().any(|&c| c == id) { 0.8 } else { 1.0 };
             w.walk_to(id, stage.at, if urgent { RUN } else { SPEED } * pace * load);
             return;
         }
@@ -3366,9 +3368,11 @@ impl Camp {
             Action::Eat { item } => {
                 let gained = w.eat(id, item)?;
                 let sat = super::research_effects::saturation_mult(self);
+                let gain = super::food::colonist_nutrition(item, self.rt.rules.food_rebalance)
+                    .map_or_else(|| gained as f32 * 5.0 * sat, |n| n * 5.0 * sat);
                 self.ate(i, item, now);
                 let c = &mut self.colonists[i];
-                c.hunger = (c.hunger + gained as f32 * 5.0 * sat).min(FULL);
+                c.hunger = (c.hunger + gain).min(FULL);
                 c.recreation.on_eat(item);
                 // Meals together make friends.
                 let here = w.colonist_pos(id);
