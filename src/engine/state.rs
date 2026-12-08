@@ -126,6 +126,8 @@ pub struct State {
     pub villages_converted: bool,
     /// BURN2: per-player burn injuries, persisted in `world.json`.
     pub player_burns: std::collections::BTreeMap<u128, crate::core::burns::PlayerBurns>,
+    /// PWR1: world-wide electricity grid, persisted in `world.json`.
+    pub power: crate::core::power::PowerGrid,
     pub dirty: bool,
     pub last_save: u64,
 }
