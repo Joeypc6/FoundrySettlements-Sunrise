@@ -2461,5 +2461,8 @@
   "message.foundry_settlements.captive_betrayed_captured": "%s was captured and placed in a cell.",
   "error.foundry_settlements.captive_already_spied": "You already have a spy report on %s.",
   "error.foundry_settlements.captive_spy_no_faction": "No friendly faction has enough goodwill to ask.",
-  "error.foundry_settlements.captive_no_rumour": "No letter is waiting here."
+  "error.foundry_settlements.captive_no_rumour": "No letter is waiting here.",
+  "thought.foundry_settlements.ate_raw_food": "Ate raw food",
+  "tooltip.foundry_settlements.food_rebalance": "Food: %s | Saturation: %s",
+  "tooltip.foundry_settlements.food_raw_penalty": "Raw food (mood penalty for colonists)"
 }

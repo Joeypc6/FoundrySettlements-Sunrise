@@ -1055,3 +1055,21 @@ fn rumour_betrayal_death_hook_defers_without_reentering_state() {
         .collect();
     assert_eq!(notes, vec![Note::BetrayedDied { uuid: 0xDEAD_7B01 }]);
 }
+
+/// FOOD1 / FOOD2: player food rebalance and crop growth/drop snapshots never re-enter `STATE`.
+#[test]
+fn food_and_crop_hooks_never_reenter_state() {
+    let mut rules = crate::core::rules::Rules::default();
+    rules.food_rebalance = true;
+    rules.food_rebalance_affects_player = false;
+    rules.crop_growth_percent = 150;
+    rules.crop_yield_percent = 75;
+    super::crops::publish(&rules);
+    with_state(|_| {
+        let _ = super::food::snapshot_for_test();
+        let snap = super::crops::snapshot_for_test();
+        assert_eq!(snap, (true, 150, 75));
+    });
+    super::crops::reset();
+    super::food::reset();
+}

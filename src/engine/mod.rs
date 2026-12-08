@@ -13,6 +13,7 @@ pub mod burns;
 pub mod citizens;
 pub mod climate;
 pub mod commands;
+pub mod crops;
 // REPAIR-RP2
 pub mod damage;
 // FACTIONS-EVO WS
@@ -23,6 +24,7 @@ pub mod discovery;
 // FILTH-FL1
 pub mod filth;
 pub mod fire;
+pub mod food;
 pub mod freezer;
 pub mod gore;
 pub mod gore_client;
@@ -145,6 +147,7 @@ pub fn register(r: &mut dyn Registrar) {
     filth::register(r);
     // FIRE-F2
     fire::register(r);
+    food::register(r);
     map::register(r);
     graves::register(r);
     animals::register(r);
@@ -266,6 +269,11 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
         // TS4: placed parts and the parts and food in inventories (every pass), with or without a camp.
         part_block::set_now(time);
         part_block::set_cap(state.rules.max_placed_parts);
+        food::publish(host, &state.rules);
+        crops::publish(&state.rules);
+        if state.loaded && time % 200 == 0 {
+            crops::publish_climates(&*host, level, &state.camps);
+        }
         if state.loaded && time % crate::core::part_spoil::PASS == 0 {
             part_block::placed_pass(host, level, state, time);
             part_player::pass(host, level, state, time);

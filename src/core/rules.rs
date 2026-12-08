@@ -238,6 +238,15 @@ pub struct Rules {
     pub boss_remains: bool,
     /// Who a player may carry with Carry On (`carry.*`).
     pub carry: CarryRules,
+    // FOOD1 / FOOD2
+    /// Enables rebalanced food nutrition, colonist hunger drain, and crop growth/yield tuning.
+    pub food_rebalance: bool,
+    /// Applies rebalanced food nutrition and saturation to player eating as well (when `food_rebalance` is on).
+    pub food_rebalance_affects_player: bool,
+    /// Scales retuned crop harvest yields in percent (25..=300).
+    pub crop_yield_percent: i32,
+    /// Scales retuned crop growth speed in percent (25..=300).
+    pub crop_growth_percent: i32,
 }
 
 /// One switch per carryable kind; the pickup reads them at each click.
@@ -466,6 +475,11 @@ impl Default for Rules {
             old_dangers: true,
             boss_remains: true,
             carry: CarryRules::default(),
+            // FOOD1 / FOOD2
+            food_rebalance: true,
+            food_rebalance_affects_player: true,
+            crop_yield_percent: 100,
+            crop_growth_percent: 100,
         }
     }
 }
@@ -476,7 +490,7 @@ enum Kind {
     Bool,
 }
 
-const KEYS: [(&str, Kind); 180] = [
+const KEYS: [(&str, Kind); 184] = [
     ("min_colony_distance", Kind::Int(1, 200)),
     ("initial_colony_size", Kind::Int(1, 15)),
     ("max_colony_size", Kind::Int(1, 250)),
@@ -671,6 +685,11 @@ const KEYS: [(&str, Kind); 180] = [
     ("carry.animals_downed", Kind::Bool),
     ("carry.animal_corpses", Kind::Bool),
     ("carry.animals_tamed", Kind::Bool),
+    // FOOD1 / FOOD2
+    ("food_rebalance", Kind::Bool),
+    ("food_rebalance_affects_player", Kind::Bool),
+    ("crop_yield_percent", Kind::Int(25, 300)),
+    ("crop_growth_percent", Kind::Int(25, 300)),
 ];
 
 impl Rules {
@@ -790,6 +809,9 @@ impl Rules {
             "enderman_theft_percent" => &mut self.enderman_theft_percent,
             "golem_cap" => &mut self.golem_cap,
             "mob_event_days" => &mut self.mob_event_days,
+            // FOOD1 / FOOD2
+            "crop_yield_percent" => &mut self.crop_yield_percent,
+            "crop_growth_percent" => &mut self.crop_growth_percent,
             _ => return None,
         })
     }
@@ -875,6 +897,9 @@ impl Rules {
             "carry.animals_downed" => &mut self.carry.animals_downed,
             "carry.animal_corpses" => &mut self.carry.animal_corpses,
             "carry.animals_tamed" => &mut self.carry.animals_tamed,
+            // FOOD1 / FOOD2
+            "food_rebalance" => &mut self.food_rebalance,
+            "food_rebalance_affects_player" => &mut self.food_rebalance_affects_player,
             _ => return None,
         })
     }

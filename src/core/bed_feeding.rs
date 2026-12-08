@@ -17,7 +17,7 @@ pub(crate) type MealAt = (Option<Pos>, String);
 
 /// Food that needs no more work (cooked, baked, a stew), as against raw produce.
 pub fn is_prepared(item: &str) -> bool {
-    nutrition(item).is_some() && !matches!(item, "minecraft:carrot" | "minecraft:apple")
+    super::food::is_prepared(item)
 }
 
 impl Camp {
@@ -213,11 +213,12 @@ impl Camp {
         // So it does when they are on someone's shoulders just now.
         let Some(p) = self.index(patient).filter(|_| self.rt.downed.contains(&patient) && !self.carried(patient)) else { return Ok(true) };
         w.consume(id, item)?;
-        let gained = nutrition(item).unwrap_or(1) as f32;
         let sat = super::research_effects::saturation_mult(self);
+        let gain = super::food::colonist_nutrition(item, self.rt.rules.food_rebalance)
+            .map_or_else(|| nutrition(item).unwrap_or(1) as f32 * 5.0 * sat, |n| n * 5.0 * sat);
         self.ate_from(i, p, item, now);
         let c = &mut self.colonists[p];
-        c.hunger = (c.hunger + gained * 5.0 * sat).min(super::camp::FULL);
+        c.hunger = (c.hunger + gain).min(super::camp::FULL);
         self.bond(id, patient, 3, now);
         Ok(true)
     }

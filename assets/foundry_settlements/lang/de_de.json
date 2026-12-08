@@ -2461,5 +2461,8 @@
   "message.foundry_settlements.captive_betrayed_captured": "%s wurde gefangen genommen und in eine Zelle gesperrt.",
   "error.foundry_settlements.captive_already_spied": "Ihr habt bereits einen Spionagebericht über %s.",
   "error.foundry_settlements.captive_spy_no_faction": "Keine freundliche Fraktion hat genug Wohlwollen.",
-  "error.foundry_settlements.captive_no_rumour": "Hier wartet kein Brief."
+  "error.foundry_settlements.captive_no_rumour": "Hier wartet kein Brief.",
+  "thought.foundry_settlements.ate_raw_food": "Rohes Essen gegessen",
+  "tooltip.foundry_settlements.food_rebalance": "Nahrung: %s | Sättigung: %s",
+  "tooltip.foundry_settlements.food_raw_penalty": "Rohes Essen (Stimmungsabzug für Kolonisten)"
 }
