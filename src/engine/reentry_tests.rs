@@ -409,7 +409,7 @@ impl Hook {
                 let _ = super::raider_goals::order_of(9);
             }
             Hook::RaiderConversion => assert!(matches!(super::raiders::conversion(RAIDER), mod_api::Flow::Cancel)),
-            Hook::RaiderFinalize => assert!(matches!(super::raiders::finalize(RAIDER), mod_api::Flow::Cancel)),
+            Hook::RaiderFinalize => assert!(matches!(super::raiders::finalize(RAIDER, mod_api::SpawnReason::Event, [0.0; 3]), mod_api::Flow::Cancel)),
             Hook::RaiderExperience => {
                 let mut amount = 12;
                 super::raiders::experience(RAIDER, &mut amount);
@@ -944,4 +944,43 @@ fn golem_join_stopgap_reads_claim_when_free_and_skips_when_held() {
         assert_eq!(super::villages::golem_claim_colonists(Mode::Removed, "minecraft:overworld", [12.0, 100.0, 40.0]), None);
     });
     state::reset();
+}
+
+/// BURN2: player fire/lava damage queueing never touches `STATE`, and medicine self-tend fails closed when `STATE` is held.
+#[test]
+fn player_burn_damage_and_self_tend_hooks_never_reenter_state() {
+    use crate::core::body::Medicine;
+    use crate::core::burns::{BurnSource, PlayerBurns, Settings};
+    let _q = queues();
+    state::reset();
+    super::burns::reset();
+    let player = 0xB041_1234u128;
+    with_state(|s| {
+        let mut pb = PlayerBurns::with_seed(42);
+        pb.record_contact(BurnSource::Lava, 4.0, 100, Settings::default());
+        s.player_burns.insert(player, pb);
+        // While STATE is held: damage hook queues without locking, self-tend fails closed (None).
+        super::burns::note_player_hit(7, "minecraft:lava", 4.0);
+        assert_eq!(super::burns::try_self_tend(player, Medicine::Medicine), None, "held: fails closed");
+    });
+    assert_eq!(super::burns::take_player_hits(), vec![(7, "minecraft:lava".to_owned(), 4.0)]);
+    // Once STATE is free: self-tend succeeds.
+    assert!(super::burns::try_self_tend(player, Medicine::Medicine).is_some(), "free: self-tend succeeds");
+    super::burns::reset();
+    state::reset();
+}
+
+/// RAIDS R9: spawner-born camp raider `finalize_spawn` and `CampWalkAI` home registration use only
+/// slice-local locks and never touch colony state.
+#[test]
+fn camp_raider_spawner_hooks_take_no_state() {
+    let _q = queues();
+    let pos = [120.5, 68.0, -44.5];
+    with_state(|_| {
+        assert!(matches!(super::raiders::finalize("foundry_settlements:barbarian", mod_api::SpawnReason::Spawner, pos), mod_api::Flow::Cancel));
+        super::raider_goals::register_camp(9_101, [120, 68, -45]);
+        assert!(super::raider_goals::camp_home_of(9_101).is_some());
+        super::raider_goals::forget(9_101);
+    });
+    super::raiders::reset();
 }

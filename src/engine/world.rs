@@ -29,6 +29,23 @@ pub struct SunriseWorld<'h, 'c> {
 
 /// BP1 fallback for the missing hurt hook: each colonist entity's health at the last poll (tick, health).
 static LAST_HEALTH: Mutex<Option<HashMap<u128, (u64, f32)>>> = Mutex::new(None);
+/// Typed hits (e.g. fire/lava/campfire burns) queued from `living_damage_post` per colonist UUID.
+static COLONIST_TYPED_HITS: Mutex<Option<HashMap<u128, Vec<Hit>>>> = Mutex::new(None);
+
+pub fn note_colonist_hit(uuid: u128, hit: Hit) {
+    if let Ok(mut guard) = COLONIST_TYPED_HITS.lock() {
+        let entry = guard.get_or_insert_with(HashMap::new).entry(uuid).or_default();
+        if entry.len() < 32 {
+            entry.push(hit);
+        }
+    }
+}
+
+pub fn reset_colonist_hits() {
+    if let Ok(mut guard) = COLONIST_TYPED_HITS.lock() {
+        guard.take();
+    }
+}
 /// The HEALTH_BOOST bonus last written to each colonist entity.
 static HEALTH_BONUS: Mutex<Option<HashMap<u128, f32>>> = Mutex::new(None);
 /// Last movement speed base written per colonist entity (modded entities lack a catalog live-attribute supplier).
@@ -993,8 +1010,8 @@ impl World for SunriseWorld<'_, '_> {
         Some((living.health(&**host)?, living.max_health(&**host)?))
     }
 
-    /// Fallback until the game reports hurt events: every 20 ticks a drop in the entity's health is one
-    /// `minecraft:generic` blow whose raw and final damage are that drop.
+    /// Drains typed hits recorded from `living_damage_post` (such as fire/lava burns) first;
+    /// otherwise falls back to polling entity health every 20 ticks for untyped `minecraft:generic` blows.
     fn drain_hits(&mut self, c: ColonistId) -> Vec<Hit> {
         let (Some(&uuid), Some(living)) = (self.uuids.get(&c), self.living(c)) else { return Vec::new() };
         let Some(now_hp) = ({
@@ -1003,6 +1020,17 @@ impl World for SunriseWorld<'_, '_> {
         }) else {
             return Vec::new();
         };
+        let typed = COLONIST_TYPED_HITS
+            .lock()
+            .ok()
+            .and_then(|mut g| g.as_mut().and_then(|m| m.remove(&uuid)))
+            .unwrap_or_default();
+        if !typed.is_empty() {
+            if let Ok(mut guard) = LAST_HEALTH.lock() {
+                guard.get_or_insert_with(HashMap::new).insert(uuid, (self.time, now_hp));
+            }
+            return typed;
+        }
         let Ok(mut guard) = LAST_HEALTH.lock() else { return Vec::new() };
         let seen = guard.get_or_insert_with(HashMap::new).entry(uuid).or_insert((self.time, now_hp));
         if self.time >= seen.0 && self.time < seen.0 + POLL_EVERY {

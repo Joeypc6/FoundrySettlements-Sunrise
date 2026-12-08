@@ -2354,5 +2354,9 @@
   "message.foundry_settlements.mobs_awake_set": "%s has now been awake for %s days.",
   "message.foundry_settlements.hall_inhabited": "%s lives here.",
   "message.foundry_settlements.sites_known_none": "No faction sites known yet.",
-  "message.foundry_settlements.sites_known_row": "%s (%s) at %s ~ %s (%s blocks, %s)"
+  "message.foundry_settlements.sites_known_row": "%s (%s) at %s ~ %s (%s blocks, %s)",
+  "message.foundry_settlements.burn_self_tended": "Tended your burns (quality %s%%).",
+  "message.foundry_settlements.burn_cooled": "The water cools your fresh burns.",
+  "message.foundry_settlements.burn_infected": "One of your burns has become infected!",
+  "message.foundry_settlements.burn_infection_cured": "Your burn infection has cleared."
 }

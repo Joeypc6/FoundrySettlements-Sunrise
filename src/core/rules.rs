@@ -82,6 +82,13 @@ pub struct Rules {
     pub fire_spread_percent: i32,
     /// Off: no pyromaniac fires and no raider fire.
     pub arson: bool,
+    // BURN1 / BURN2
+    /// Off: disables detailed burn injury mechanics on colonists.
+    pub fire_burns: bool,
+    /// Off: disables burn injuries, pain modifiers and infection on players.
+    pub player_burns: bool,
+    /// Scales burn injury severity in percent (0..=300).
+    pub burn_severity_percent: i32,
     // FILTH-FL1
     /// Off: no new filth (what lies there stays and is cleaned).
     pub filth: bool,
@@ -316,6 +323,10 @@ impl Default for Rules {
             fire_spread: true,
             fire_spread_percent: 100,
             arson: true,
+            // BURN1 / BURN2
+            fire_burns: true,
+            player_burns: true,
+            burn_severity_percent: 100,
             // FILTH-FL1
             filth: true,
             filth_tracking_percent: 100,
@@ -462,7 +473,7 @@ enum Kind {
     Bool,
 }
 
-const KEYS: [(&str, Kind); 176] = [
+const KEYS: [(&str, Kind); 179] = [
     ("min_colony_distance", Kind::Int(1, 200)),
     ("initial_colony_size", Kind::Int(1, 15)),
     ("max_colony_size", Kind::Int(1, 250)),
@@ -507,6 +518,10 @@ const KEYS: [(&str, Kind); 176] = [
     ("fire_spread", Kind::Bool),
     ("fire_spread_percent", Kind::Int(0, 500)),
     ("arson", Kind::Bool),
+    // BURN1 / BURN2
+    ("fire_burns", Kind::Bool),
+    ("player_burns", Kind::Bool),
+    ("burn_severity_percent", Kind::Int(0, 300)),
     // FILTH-FL1
     ("filth", Kind::Bool),
     ("filth_tracking_percent", Kind::Int(0, 500)),
@@ -684,6 +699,7 @@ impl Rules {
             "raid_min_nights" => &mut self.raid_min_nights,
             "raid_average_nights" => &mut self.raid_average_nights,
             "fire_spread_percent" => &mut self.fire_spread_percent,
+            "burn_severity_percent" => &mut self.burn_severity_percent,
             "filth_tracking_percent" => &mut self.filth_tracking_percent,
             // REPAIR-RP1
             "repair_delay_seconds" => &mut self.repair_delay_seconds,
@@ -789,6 +805,8 @@ impl Rules {
             "raid_doctors_shelter" => &mut self.raid_doctors_shelter,
             "fire_spread" => &mut self.fire_spread,
             "arson" => &mut self.arson,
+            "fire_burns" => &mut self.fire_burns,
+            "player_burns" => &mut self.player_burns,
             "filth" => &mut self.filth,
             "filth_weathering" => &mut self.filth_weathering,
             "rubble_slows_players" => &mut self.rubble_slows_players,

@@ -23,7 +23,7 @@ and its structure templates (`structures/<style>/*.nbt`) into `data/foundry_sett
   water. Jigsaws stay (their pools renamed; Desert Oasis' jigsaws that name pools MineColonies never
   made, `fundamentals/roads` and the like, lead to `desertoasis/roads`; a pool element whose template
   MineColonies doesn't ship is dropped). Block entities keep only what 26.3 reads unchanged: loot
-  tables, simple chest items, spawner mobs (MineColonies' camp raiders as the nearest vanilla mob).
+  tables, simple chest items, spawner mobs (MineColonies' camp raiders as Foundry's 15 raider types).
 
 Usage: python tools/import_worldgen.py [MINECOLONIES_SRC]
 """
@@ -69,10 +69,25 @@ HUT_EXTRA = {"citizen": "residence"}
 HUT_STAND_INS = {"warehouse": "minecraft:chest", "tavern": "minecraft:barrel", "field": "minecraft:hay_block",
                  "postbox": "minecraft:barrel"}
 
-# MineColonies' camp raiders (spawner mobs) -> the nearest vanilla mob.
-RAIDERS = {"amazon": "minecraft:skeleton", "barbarian": "minecraft:vindicator", "egyptian": "minecraft:husk",
-           "mummy": "minecraft:husk", "pharao": "minecraft:husk", "pirate": "minecraft:pillager",
-           "norsemen": "minecraft:vindicator", "shieldmaiden": "minecraft:vindicator", "drownedpirate": "minecraft:drowned"}
+# MineColonies' camp raiders (spawner mobs) -> Foundry's 15 raider types (RAIDS R9).
+RAIDERS = {
+    "barbarian": f"{NS}:barbarian",
+    "archerbarbarian": f"{NS}:archerbarbarian",
+    "chiefbarbarian": f"{NS}:chiefbarbarian",
+    "pirate": f"{NS}:pirate",
+    "archerpirate": f"{NS}:archerpirate",
+    "chiefpirate": f"{NS}:chiefpirate",
+    "mummy": f"{NS}:mummy",
+    "archermummy": f"{NS}:archermummy",
+    "pharao": f"{NS}:pharao",
+    "shieldmaiden": f"{NS}:shieldmaiden",
+    "norsemenarcher": f"{NS}:norsemenarcher",
+    "norsemenchief": f"{NS}:norsemenchief",
+    "amazonspearman": f"{NS}:amazonspearman",
+    "amazon": f"{NS}:amazon",
+    "amazonchief": f"{NS}:amazonchief",
+    "drownedpirate": "minecraft:drowned",
+}
 
 # Forge's biome tags (which 26.3 lacks) as the vanilla biomes they hold.
 FORGE_TAGS = {
@@ -271,10 +286,9 @@ def convert_state(name, props, tex, subs):
 def raider(mob):
     if not mob.startswith("minecolonies:"):
         return mob
-    name = id_path(mob).removeprefix("camp").removeprefix("archer").removeprefix("chief")
-    for k, v in RAIDERS.items():
-        if k in name:
-            return v
+    name = id_path(mob).removeprefix("camp")
+    if name in RAIDERS:
+        return RAIDERS[name]
     stats["unknown raider: " + mob] += 1
     return "minecraft:zombie"
 
