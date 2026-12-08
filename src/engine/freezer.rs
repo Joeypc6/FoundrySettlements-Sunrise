@@ -9,22 +9,24 @@ use mod_api::{BlockEntityTypeAddBlocksEvent, BlockEntityTypeKey, BlockKey, Regis
 use std::sync::OnceLock;
 
 /// The ice box block's key and the barrel's block entity type, kept from `register` for the validity hook.
-static KEYS: OnceLock<(BlockKey, BlockEntityTypeKey)> = OnceLock::new();
+static KEYS: OnceLock<([BlockKey; 3], BlockEntityTypeKey)> = OnceLock::new();
 
 /// Keeps the keys the validity hook needs. The block is declared on the barrel template (data), but a data
 /// block gets no block entity until its type accepts it: without this the ice box was a plain block with no
 /// inventory (`item replace block` answered "not a container", and the box did not open).
 pub fn register(r: &mut dyn Registrar) {
-    let block = r.block_key(icebox::ICE_BOX);
+    let ice_box = r.block_key(icebox::ICE_BOX);
+    let electric_freezer = r.block_key(crate::core::power_machines::ELECTRIC_FREEZER);
+    let electric_furnace = r.block_key(crate::core::power_machines::ELECTRIC_FURNACE);
     let barrel = r.block_entity_type_key("minecraft:barrel");
-    let _ = KEYS.set((block, barrel));
+    let _ = KEYS.set(([ice_box, electric_freezer, electric_furnace], barrel));
 }
 
 /// `Hooks::block_entity_type_add_blocks`: the ice box is a valid block of the vanilla barrel entity type, so the
 /// barrel's entity (27 slots, the barrel screen, saved items) is created for it, as for a vanilla barrel.
 pub fn add_blocks(event: &mut BlockEntityTypeAddBlocksEvent<'_>) {
-    if let Some((block, barrel)) = KEYS.get() {
-        event.modify(*barrel, &[*block]);
+    if let Some((blocks, barrel)) = KEYS.get() {
+        event.modify(*barrel, blocks);
     }
 }
 

@@ -2265,9 +2265,9 @@ impl World for SunriseWorld<'_, '_> {
         super::prison_camp_world::set_captive_free(&mut **self.host.get_mut(), level, uuid, free);
     }
 
-    fn spawn_betrayed_sleeper(&mut self, camp_center: Pos, record_id: u32, name: &str, spawn: &crate::core::raids::Spawn) -> Option<u128> {
+    fn spawn_betrayed_sleeper(&mut self, camp_center: Pos, colonist_uuid: u128, spawn: &crate::core::turned::TurnedSpawn) -> Option<u128> {
         let level = self.level;
-        super::rumour_world::spawn_betrayed(&mut **self.host.get_mut(), level, camp_center, record_id, name, spawn)
+        super::rumour_world::spawn_betrayed(&mut **self.host.get_mut(), level, camp_center, colonist_uuid, spawn)
     }
 
     fn outpost_clear_tags(&mut self, uuid: u128) {

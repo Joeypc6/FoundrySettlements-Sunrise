@@ -106,6 +106,9 @@ pub mod perish;
 pub mod permissions;
 pub mod poison;
 pub mod power;
+pub mod power_machines;
+#[cfg(test)]
+mod power_machines_tests;
 #[cfg(test)]
 mod power_tests;
 pub mod rf_converter;
@@ -1508,9 +1511,9 @@ pub trait World {
     fn outpost_set_captive_free(&mut self, uuid: u128, free: bool) {
         let _ = (uuid, free);
     }
-    /// K7b: spawns a hostile betrayed sleeper raider with their name and tags; its entity UUID.
-    fn spawn_betrayed_sleeper(&mut self, camp_center: Pos, record_id: u32, name: &str, spawn: &raids::Spawn) -> Option<u128> {
-        let _ = (camp_center, record_id, name, spawn);
+    /// K7b: spawns a hostile betrayed sleeper as a `turned_raider` keeping their gear; its entity UUID.
+    fn spawn_betrayed_sleeper(&mut self, camp_center: Pos, colonist_uuid: u128, spawn: &turned::TurnedSpawn) -> Option<u128> {
+        let _ = (camp_center, colonist_uuid, spawn);
         None
     }
     /// K7a: removes outpost tags from an escorted captive entity once it rejoins the colony roster.

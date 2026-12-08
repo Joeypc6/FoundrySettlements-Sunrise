@@ -1120,7 +1120,7 @@ fn rumour_betrayal_death_hook_defers_without_reentering_state() {
     let _q = queues();
     let _ = state::take_deferred();
     with_state(|_| {
-        super::rumour_world::note(Note::BetrayedDied { uuid: 0xDEAD_7B01 });
+        super::rumour_world::note(Note::BetrayedDied { uuid: 0xDEAD_7B01, at: Some([2.0, 64.0, 2.0]) });
     });
     let notes: Vec<Note> = state::take_deferred()
         .into_iter()
@@ -1129,7 +1129,7 @@ fn rumour_betrayal_death_hook_defers_without_reentering_state() {
             _ => None,
         })
         .collect();
-    assert_eq!(notes, vec![Note::BetrayedDied { uuid: 0xDEAD_7B01 }]);
+    assert_eq!(notes, vec![Note::BetrayedDied { uuid: 0xDEAD_7B01, at: Some([2.0, 64.0, 2.0]) }]);
 }
 
 /// KIDNAP K10: turned raider `finalize_spawn`, `entity_join_level`, and `living_death` hooks reuse
@@ -1286,21 +1286,26 @@ fn power_hooks_never_reenter_state() {
     let _q = queues();
     super::power::reset();
     let tin = PowerNode::cable(CableSpec::new(CableMaterial::Tin, CableThickness::X1, true));
+    let comb_gen = PowerNode::from_block(crate::core::power_machines::COMBUSTION_GEN_LV, Some("north"));
+    let gen_pos = [POS[0] + 2, POS[1], POS[2]];
     with_state(|_| {
         super::power::chunk_load(super::DIMENSION, [2, -3]);
         super::power::chunk_unload(super::DIMENSION, [2, -3]);
-        // Multimeter fails closed while state is held.
+        // Multimeter and fuel insertion fail closed while state is held.
         assert!(super::power::try_meter_action(POS, false, Some(tin.clone())).is_none());
+        assert!(super::power::try_insert_fuel(gen_pos, "minecraft:coal", comb_gen.clone()).is_none());
     });
     let notes = super::power::take_notes();
     assert_eq!(
         notes,
         vec![super::power::PowerNote::ChunkLoad([2, -3]), super::power::PowerNote::ChunkUnload([2, -3])]
     );
-    // When state is free, multimeter reads cleanly (including RF->LV converter).
+    // When state is free, multimeter and fuel insertion work cleanly.
     assert!(super::power::try_meter_action(POS, false, Some(tin)).is_some());
     let conv = PowerNode::from_block(crate::core::rf_converter::RF_CONVERTER_BLOCK, Some("east"));
     assert!(super::power::try_meter_action([POS[0] + 1, POS[1], POS[2]], false, conv).is_some());
+    assert!(super::power::try_insert_fuel(gen_pos, "minecraft:coal", comb_gen).is_some());
+    assert!(super::power::try_meter_action(gen_pos, false, None).is_some());
     super::power::reset();
 }
 
@@ -1374,6 +1379,14 @@ fn colony_build_helpers_never_reenter_state() {
         super::colony_build::reset();
         let _ = super::discovery::build_candidates(0, 0.0, None);
         let _ = super::discovery::founded_sites();
+    });
+}
+
+/// ANIMALS H4: rescue helpers read only the animal flag table and never re-enter `STATE`.
+#[test]
+fn animal_rescue_hooks_take_no_state() {
+    with_state(|_| {
+        super::animals::rescue::probe(9999);
     });
 }
 

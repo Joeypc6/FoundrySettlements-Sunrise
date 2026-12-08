@@ -1,6 +1,7 @@
 //! KIDNAP K7b: rumour roll, carrier "?" / messenger, letter delivery (wired into K7a's reveal),
 //! spy offer, sleeper loyalty and betrayal (`specs/KIDNAP.md` §6.2).
 
+use super::body_look;
 use super::camp::{Camp, Colonist};
 use super::captivity::{self, HOURS_PER_DAY, PURPOSE_RUMOUR, PURPOSE_SLEEPER};
 use super::chronicle::What;
@@ -16,7 +17,8 @@ use super::people::Trait;
 use super::permissions::Action;
 use super::prison::{self, Order};
 use super::prison_camp;
-use super::raids::{self, Culture, Role as RaidRole, Spawn};
+use super::raids::{self, Culture};
+use super::turned::{self, TurnedSpawn};
 use super::rules::Rules;
 use super::traders::{self, EMERALD};
 use super::{BlockView, ColonistId, Line, Pos, Vec3, World};
@@ -52,9 +54,9 @@ pub struct RumourCarrier {
 }
 
 /// Deferred hook events for sleeper betrayal entities (applied on the next tick when `STATE` is free).
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Note {
-    BetrayedDied { uuid: u128 },
+    BetrayedDied { uuid: u128, at: Option<Vec3> },
 }
 
 /// Number of waiting rumours plus open outposts currently on `camp`.
@@ -69,6 +71,14 @@ pub fn active_count(camp: &Camp) -> usize {
 pub fn days_left(hours: u32, until: u32) -> u32 {
     let rem = until.saturating_sub(hours);
     rem.div_ceil(HOURS_PER_DAY).max(1)
+}
+
+/// Exact spy verdict if the colony has spied on `rec` (`Some(true)` = turned, `Some(false)` = loyal).
+pub fn spied_verdict(rec: &KidnappedRecord) -> Option<bool> {
+    if let Some(rv) = rec.reveal.as_ref().filter(|rv| rv.spied) {
+        return Some(rv.sleeper);
+    }
+    ((rec.flags & FLAG_SPIED) != 0).then_some((rec.flags & FLAG_SLEEPER) != 0)
 }
 
 /// Whether `rec` currently holds an open (unexpired) rumour letter.
@@ -536,21 +546,15 @@ pub fn apply_arrival(
     false
 }
 
-fn betrayal_raider_kind(faction: u8) -> &'static str {
-    let culture = raids::culture_of_faction(faction).unwrap_or(Culture::Barbarian);
-    raids::RAIDERS
-        .iter()
-        .find(|(_, c, r)| *c == culture && *r == RaidRole::Melee)
-        .map_or("foundry_settlements:barbarian", |r| r.0)
-}
-
 fn dist3(a: Vec3, b: Vec3) -> f64 {
     ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt()
 }
 
+fn block_of(p: Vec3) -> Pos {
+    [p[0].floor() as i32, p[1].floor() as i32, p[2].floor() as i32]
+}
+
 /// Triggers a returned sleeper's betrayal (`KIDNAP.md` §6.2; also `/foundry captive fate <name> betray`).
-/// Moves the colonist off the roster into a `Betrayed` record (ignoring `captive_max_records`),
-/// applies turned thoughts (4.4), and spawns a hostile raider where they stand.
 pub fn trigger_betrayal(camp: &mut Camp, w: &mut dyn World, id: ColonistId, now: u64) -> Result<Line, Line> {
     let Some(i) = camp.index(id) else {
         return Err(line!("error.foundry_settlements.captive_no_sleeper", "That colonist is not a returned sleeper."));
@@ -565,20 +569,30 @@ pub fn trigger_betrayal(camp: &mut Camp, w: &mut dyn World, id: ColonistId, now:
         let c = camp.hall.unwrap_or(camp.center);
         [f64::from(c[0]) + 0.5, f64::from(c[1]), f64::from(c[2]) + 0.5]
     });
-    let level = camp.colonists[i].level();
-    let name = camp.colonists[i].name.clone();
+    let col = &camp.colonists[i];
+    let level = col.level();
+    let name = col.name.clone();
+    let colonist_uuid = col.uuid;
     let faction = sleeper.faction;
-    let spawn = Spawn {
-        kind: betrayal_raider_kind(faction),
+    let culture = raids::culture_of_faction(faction).unwrap_or(Culture::Barbarian);
+    let caps = col.body.capacities();
+    let spawn = TurnedSpawn {
+        record_id: id.0,
+        name: name.clone(),
+        faction,
+        culture,
         at,
         level,
         diff_mod: 1.0,
         tier: 0,
-        elite: false,
-        rider: None,
+        ranged: turned::is_ranged(col),
+        moving: caps.moving,
+        manipulation: caps.manipulation,
+        look: col.look_id(),
+        limbs: body_look::encode(&body_look::limb_states(&col.body)),
     };
     let entity = w
-        .spawn_betrayed_sleeper(camp.center, id.0, &name, &spawn)
+        .spawn_betrayed_sleeper(camp.center, colonist_uuid, &spawn)
         .unwrap_or_else(|| u128::from(id.0) ^ 0xBE74_A7ED_0000_0000);
     let mut saved = camp.colonists.remove(i);
     let look = saved.look_id();
@@ -653,8 +667,8 @@ pub fn capture_betrayed(
     Some(cid)
 }
 
-/// Handles a betrayed sleeper entity's death: closes the record as `Dead { Raid }`, learned.
-pub fn on_betrayed_died(camp: &mut Camp, entity_uuid: u128, now: u64) -> bool {
+/// Handles a betrayed sleeper entity's death: lays a named corpse, memorial, mourning (4.3), and closes as `Dead { Raid }`.
+pub fn on_betrayed_died(camp: &mut Camp, entity_uuid: u128, at: Option<Vec3>, now: u64) -> bool {
     let Some(idx) = camp
         .kidnapped
         .iter()
@@ -664,7 +678,12 @@ pub fn on_betrayed_died(camp: &mut Camp, entity_uuid: u128, now: u64) -> bool {
     };
     let record_id = camp.kidnapped[idx].info.record_id;
     let name = camp.kidnapped[idx].info.name.clone();
+    let faction = camp.kidnapped[idx].info.faction;
     let hour = camp.kidnapped[idx].hours;
+    camp.raid_ai.fates.forget(entity_uuid);
+    if let Some(pos) = at {
+        camp.raider_died(&name, Some(faction), block_of(pos), now);
+    }
     camp.kidnapped[idx].state = CaptiveState::Dead { cause: DeathCause::Raid };
     camp.kidnapped[idx].state_hour = hour;
     camp.kidnapped[idx].news = News { what: NewsKind::Dead, hour };
@@ -799,8 +818,12 @@ pub fn pass(camp: &mut Camp, w: &mut dyn World, now: u64) {
     // 4. Betrayed sleepers not stopped within 1 day or 160 blocks out become `Turned`.
     let hall = camp.hall.unwrap_or(camp.center);
     let hall_v = [f64::from(hall[0]) + 0.5, f64::from(hall[1]), f64::from(hall[2]) + 0.5];
-    for rec in &mut camp.kidnapped {
-        let CaptiveState::Betrayed { entity } = rec.state else { continue };
+    for idx in 0..camp.kidnapped.len() {
+        let CaptiveState::Betrayed { entity } = camp.kidnapped[idx].state else { continue };
+        if camp.raid_ai.fates.is_down(entity) {
+            continue;
+        }
+        let rec = &mut camp.kidnapped[idx];
         let timed_out = rec.hours.saturating_sub(rec.state_hour) >= BETRAYAL_DURATION_HOURS;
         let too_far = w
             .raider_pos(entity)

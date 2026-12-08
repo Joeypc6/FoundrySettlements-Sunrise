@@ -1,0 +1,19 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "foundry_settlements:block/combustion_generator_lv"
+    },
+    "facing=east": {
+      "model": "foundry_settlements:block/combustion_generator_lv",
+      "y": 90
+    },
+    "facing=south": {
+      "model": "foundry_settlements:block/combustion_generator_lv",
+      "y": 180
+    },
+    "facing=west": {
+      "model": "foundry_settlements:block/combustion_generator_lv",
+      "y": 270
+    }
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "redstone",
+  "pattern": [
+    "ICI",
+    "RTR",
+    "IWI"
+  ],
+  "key": {
+    "I": "minecraft:iron_ingot",
+    "C": "minecraft:copper_ingot",
+    "R": "minecraft:redstone",
+    "T": "minecraft:crafting_table",
+    "W": "foundry_settlements:tin_cable_1x"
+  },
+  "result": {
+    "id": "foundry_settlements:electric_workshop",
+    "count": 1
+  }
+}

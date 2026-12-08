@@ -364,7 +364,10 @@ impl Camp {
     fn plan_smithing(&mut self, w: &dyn World, board: &mut Vec<Job>) {
         for &station in &self.rt.smelters {
             let Some(inside) = w.container(station) else { continue };
-            let blast = w.block(station).id() == Some("minecraft:blast_furnace");
+            let block_view = w.block(station);
+            let block_id = block_view.id();
+            let electric = block_id == Some(super::power_machines::ELECTRIC_FURNACE);
+            let blast = block_id == Some("minecraft:blast_furnace");
             let jelly_cook = super::infest::jelly::cook_recipe();
             let is_food = |i: &str| COOKABLE.iter().copied().chain(jelly_cook).any(|(raw, out)| raw == i || out == i);
             if let Some((out, &n)) = inside.iter().find(|(i, _)| !is_ore(i) && !FUELS.contains(&i.as_str()) && !is_food(i)) {
@@ -378,15 +381,29 @@ impl Camp {
             if inside.keys().any(|i| is_ore(i) || COOKABLE.iter().copied().chain(jelly_cook).any(|(raw, _)| raw == i)) {
                 continue;
             }
+            if electric && !self.rt.powered_furnaces.contains(&station) {
+                continue;
+            }
             let ore = self.rt.stockpiles.iter().flat_map(|&p| w.container(p).unwrap_or_default().into_keys()).find(|k| is_ore(k) && self.stock(w, k) > 0);
-            let fuel = FUELS.iter().find(|f| self.stock(w, f) > 0 || inside.contains_key(**f));
-            if let (Some(ore), Some(fuel)) = (ore, fuel) {
-                board.push(Job {
-                    key: JobKey::SmeltLoad { station },
-                    at: station,
-                    urgent: false,
-                    detail: Detail::SmeltLoad { ore, fuel: (*fuel).to_owned(), blast },
-                });
+            if electric {
+                if let Some(ore) = ore {
+                    board.push(Job {
+                        key: JobKey::SmeltLoad { station },
+                        at: station,
+                        urgent: false,
+                        detail: Detail::SmeltLoad { ore, fuel: String::new(), blast: false },
+                    });
+                }
+            } else {
+                let fuel = FUELS.iter().find(|f| self.stock(w, f) > 0 || inside.contains_key(**f));
+                if let (Some(ore), Some(fuel)) = (ore, fuel) {
+                    board.push(Job {
+                        key: JobKey::SmeltLoad { station },
+                        at: station,
+                        urgent: false,
+                        detail: Detail::SmeltLoad { ore, fuel: (*fuel).to_owned(), blast },
+                    });
+                }
             }
         }
         // Tools the camp asked for and doesn't have: craft them at a table.
@@ -625,7 +642,7 @@ impl Camp {
                 let n = n.min(16);
                 stages.push(Stage::new(src, Action::Take { from: src, face: Face::Up, item: ore.clone(), count: n }));
                 reserved.push((src, ore.clone(), n));
-                if !w.container(at).is_some_and(|c| c.contains_key(fuel)) {
+                if !fuel.is_empty() && !w.container(at).is_some_and(|c| c.contains_key(fuel)) {
                     self.fetch(w, fuel, 2, at, cargo, stages, reserved)?;
                     stages.push(Stage::new(at, Action::Put { to: at, face: Face::Side, item: fuel.clone(), count: 2 }));
                 }

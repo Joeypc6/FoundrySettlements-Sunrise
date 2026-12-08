@@ -44,12 +44,12 @@ pub fn carry(w: &mut SunriseWorld<'_, '_>, c: ColonistId, animal: EntityRef, to:
         }
         Some(pos) => {
             set_no_gravity(host, animal, false);
-            let occupied = level.block_state(&*host, pos).is_some_and(|bs| {
-                bs.block()
-                    .id(&*host)
-                    .is_some_and(|id| id != "minecraft:air" && id != "minecraft:cave_air" && id != "minecraft:void_air")
-            });
-            let y = if occupied { f64::from(pos[1]) + 1.0 } else { f64::from(pos[1]) + 0.05 };
+            let block_id = level.block_state(&*host, pos).and_then(|bs| bs.block().id(&*host).map(str::to_owned));
+            let y = match block_id.as_deref() {
+                Some(crate::core::animals::ANIMAL_BED) => f64::from(pos[1]) + 0.35,
+                Some(id) if id != "minecraft:air" && id != "minecraft:cave_air" && id != "minecraft:void_air" => f64::from(pos[1]) + 1.0,
+                _ => f64::from(pos[1]) + 0.05,
+            };
             let _ = animal.teleport_to(host, [f64::from(pos[0]) + 0.5, y, f64::from(pos[2]) + 0.5], None);
             let f = super::table::get(animal.id());
             if !f.downed && !f.corpse {

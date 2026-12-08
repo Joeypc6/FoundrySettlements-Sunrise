@@ -1,0 +1,10 @@
+{
+  "variants": {
+    "lit=false": {
+      "model": "foundry_settlements:block/electric_light_off"
+    },
+    "lit=true": {
+      "model": "foundry_settlements:block/electric_light_on"
+    }
+  }
+}

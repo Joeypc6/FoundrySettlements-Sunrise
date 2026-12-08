@@ -1,27 +1,145 @@
 //! Animal bed and rescue (spec 5.5). H4.
 
-use crate::core::camp::Camp;
-use crate::core::jobs::{Action, Job, Stage};
-use crate::core::{Counts, Pos, Reason, World};
+use super::butcher::CARRY_LIFT_TICKS;
+use super::{ANIMAL_BED, Order, Owner};
+use crate::core::camp::{Camp, TaskKind, block_of};
+use crate::core::jobs::{Action, Detail, Job, JobKey, Stage};
+use crate::core::{Counts, Pos, Reason, Vec3, Work, World, manhattan};
 
-/// Filled by H4.
-pub(crate) fn plan(_camp: &Camp, _w: &dyn World, _board: &mut Vec<Job>) {}
+pub const RESCUE_XP: u32 = 3;
 
-/// Filled by H4.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn stage(
-    _camp: &mut Camp,
-    _i: usize,
-    _job: &Job,
-    _w: &dyn World,
-    _cargo: &Counts,
-    _stages: &mut Vec<Stage>,
-    _reserved: &mut Vec<(Pos, String, u32)>,
-) -> Result<(), Reason> {
-    Err(Reason::Refused("unknown job".into()))
+pub fn is_on_bed(pos: Vec3, bed: Pos) -> bool {
+    let at = block_of(pos);
+    at == bed || [at[0], at[1] - 1, at[2]] == bed
 }
 
-/// Filled by H4.
-pub(crate) fn act(_camp: &mut Camp, _i: usize, _w: &mut dyn World, _action: &Action, _now: u64) -> Result<bool, Reason> {
+fn has_bed(camp: &Camp, w: &dyn World, bed: Pos) -> bool {
+    w.block(bed).id() == Some(ANIMAL_BED) || camp.rt.animal_beds.contains(&bed)
+}
+
+pub fn bed_occupied(camp: &Camp, bed: Pos, exclude_handle: Option<u64>) -> bool {
+    let animal_on = camp.rt.downed_animals.iter().any(|c| {
+        Some(c.handle) != exclude_handle && c.downed && !c.corpse && is_on_bed(c.pos, bed)
+    });
+    if animal_on {
+        return true;
+    }
+    let claimed = camp.rt.claims.keys().any(|k| {
+        matches!(k, JobKey::RescueAnimal { target, bed: b } if *b == bed && Some(*target) != exclude_handle)
+    });
+    if claimed {
+        return true;
+    }
+    camp.colonists.iter().any(|c| {
+        c.task.as_ref().is_some_and(|t| {
+            matches!(&t.kind, TaskKind::Job(JobKey::RescueAnimal { target, bed: b }) if *b == bed && Some(*target) != exclude_handle)
+        })
+    })
+}
+
+pub fn free_bed(camp: &Camp, from: Pos, exclude_handle: Option<u64>, extra_taken: &[Pos]) -> Option<Pos> {
+    camp.rt
+        .animal_beds
+        .iter()
+        .copied()
+        .filter(|bed| !extra_taken.contains(bed) && !bed_occupied(camp, *bed, exclude_handle))
+        .min_by_key(|bed| (manhattan(from, *bed), *bed))
+}
+
+fn belongs_to_camp(camp: &Camp, w: &dyn World, handle: u64) -> bool {
+    match w.animal_data(handle).and_then(|d| d.owner) {
+        Some(Owner::Colony(cid)) => cid == camp.colony_id,
+        Some(Owner::Player(_)) | None => true,
+    }
+}
+
+pub(crate) fn plan(camp: &Camp, w: &dyn World, board: &mut Vec<Job>) {
+    if !camp.rt.animal_rules.animals || !camp.rt.animal_rules.downed || camp.rt.animal_beds.is_empty() {
+        return;
+    }
+    let mut reserved_beds = Vec::new();
+    for animal in &camp.rt.downed_animals {
+        if !animal.downed || !animal.tamed || animal.corpse {
+            continue;
+        }
+        if !belongs_to_camp(camp, w, animal.handle) {
+            continue;
+        }
+        if camp.rt.carried_animal.contains_key(&animal.handle) {
+            continue;
+        }
+        if camp.rt.animal_beds.iter().any(|&bed| is_on_bed(animal.pos, bed)) {
+            continue;
+        }
+        let at = block_of(animal.pos);
+        let Some(bed) = free_bed(camp, at, Some(animal.handle), &reserved_beds) else {
+            continue;
+        };
+        reserved_beds.push(bed);
+        board.push(Job {
+            key: JobKey::RescueAnimal { target: animal.handle, bed },
+            at,
+            urgent: true,
+            detail: Detail::RescueAnimal { kind: animal.kind.clone(), to: bed },
+        });
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn stage(
+    camp: &mut Camp,
+    i: usize,
+    job: &Job,
+    w: &dyn World,
+    _cargo: &Counts,
+    stages: &mut Vec<Stage>,
+    _reserved: &mut Vec<(Pos, String, u32)>,
+) -> Result<(), Reason> {
+    let (JobKey::RescueAnimal { target, bed }, Detail::RescueAnimal { .. }) = (&job.key, &job.detail) else {
+        return Err(Reason::Refused("unknown job".into()));
+    };
+    if !has_bed(camp, w, *bed) || bed_occupied(camp, *bed, Some(*target)) {
+        return Err(Reason::NoBed);
+    }
+    let carrier = camp.colonists[i].id;
+    if camp.rt.carried_animal.get(target).is_some_and(|&by| by != carrier) {
+        return Err(Reason::Refused("carried by someone else".into()));
+    }
+    if let Some(seen) = super::seen(camp, *target) {
+        if !seen.downed || seen.corpse {
+            return Err(Reason::Refused("not downed".into()));
+        }
+    }
+    let from = super::seen(camp, *target).map(|c| block_of(c.pos)).unwrap_or(job.at);
+    stages.push(Stage::timed(from, Action::CarryAnimal { target: *target, to: *bed }, CARRY_LIFT_TICKS));
+    stages.push(Stage::new(*bed, Action::LayAnimal { target: *target, to: *bed }));
+    Ok(())
+}
+
+pub(crate) fn act(camp: &mut Camp, i: usize, w: &mut dyn World, action: &Action, now: u64) -> Result<bool, Reason> {
+    let Action::LayAnimal { target, to } = action else {
+        return Ok(true);
+    };
+    let c = camp.colonists[i].id;
+    if camp.rt.carried_animal.get(target).is_some_and(|&by| by != c) {
+        return Err(Reason::Refused("carried by someone else".into()));
+    }
+    if !has_bed(camp, w, *to) {
+        if camp.rt.carried_animal.remove(target).is_some() {
+            let drop_at = w.colonist_pos(c).map(block_of).unwrap_or(*to);
+            let _ = w.carry_animal(c, *target, Some(drop_at));
+        }
+        return Err(Reason::NoBed);
+    }
+    w.carry_animal(c, *target, Some(*to))?;
+    camp.rt.carried_animal.remove(target);
+    if let Some(mut data) = w.animal_data(*target) {
+        data.order = Order::Free;
+        let _ = w.set_animal_data(*target, &data);
+    }
+    if let Some(row) = camp.herd.iter_mut().find(|r| super::handle_of(r.uuid) == *target) {
+        row.data.order = Order::Free;
+    }
+    camp.gain(i, Work::Ranch, RESCUE_XP, now);
     Ok(true)
 }
