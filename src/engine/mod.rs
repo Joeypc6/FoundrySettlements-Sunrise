@@ -288,7 +288,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
         food::publish(host, &state.rules);
         crops::publish(&state.rules);
         if state.loaded && time % 200 == 0 {
-            crops::publish_climates(&*host, level, &state.camps);
+            crops::publish_climates(&*host, level, &state.camps, time);
         }
         if state.loaded && time % crate::core::part_spoil::PASS == 0 {
             part_block::placed_pass(host, level, state, time);

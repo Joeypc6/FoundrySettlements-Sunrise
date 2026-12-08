@@ -2350,6 +2350,54 @@ impl World for SunriseWorld<'_, '_> {
         dropped
     }
 
+    fn event_short_circuit(&mut self, at: Pos, _radius: u32) -> bool {
+        let spot = [at[0], at[1] + 1, at[2]];
+        if self.block(spot) != BlockView::Air {
+            return true;
+        }
+        let fire_state = {
+            let host = self.host.borrow();
+            let states = host.block_states();
+            states.metadata().and_then(|meta| meta.default_state(meta.key("minecraft:fire")?).ok())
+        };
+        if let Some(state) = fire_state {
+            let level = self.level;
+            let host = &mut **self.host.get_mut();
+            let _ = level.set_block(host, spot, state, BlockUpdateFlags::CLIENTS);
+        }
+        true
+    }
+
+    fn event_crop_blight(&mut self, at: Pos, radius: u32, _seed: u64) -> u32 {
+        let r = radius.min(16) as i32;
+        let air_state = {
+            let host = self.host.borrow();
+            let states = host.block_states();
+            states.metadata().and_then(|meta| meta.default_state(meta.key("minecraft:air")?).ok())
+        };
+        let Some(state) = air_state else { return 0 };
+        let mut targets = Vec::new();
+        for dx in -r..=r {
+            for dz in -r..=r {
+                for dy in -2..=2 {
+                    let p = [at[0] + dx, at[1] + dy, at[2] + dz];
+                    if self.block(p).id().is_some_and(|id| crate::core::crops::def(id).is_some()) {
+                        targets.push(p);
+                    }
+                }
+            }
+        }
+        let level = self.level;
+        let host = &mut **self.host.get_mut();
+        let mut cleared = 0u32;
+        for p in targets {
+            if matches!(level.set_block(host, p, state, BlockUpdateFlags::CLIENTS), Ok(true)) {
+                cleared += 1;
+            }
+        }
+        cleared
+    }
+
     fn stock_take(&mut self, at: Pos, item: &str, n: u32) -> u32 {
         let level = self.level;
         let host = &mut **self.host.get_mut();

@@ -1284,6 +1284,14 @@ pub trait World {
         let _ = (at, loot_table, item, count, crates);
         0
     }
+    fn event_short_circuit(&mut self, at: Pos, radius: u32) -> bool {
+        let _ = (at, radius);
+        true
+    }
+    fn event_crop_blight(&mut self, at: Pos, radius: u32, seed: u64) -> u32 {
+        let _ = (at, radius, seed);
+        0
+    }
     /// Takes up to `n` of `item` out of the stockpile container at `at` (traded away); the count taken.
     fn stock_take(&mut self, at: Pos, item: &str, n: u32) -> u32 {
         let _ = (at, item, n);

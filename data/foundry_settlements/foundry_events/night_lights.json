@@ -1,0 +1,21 @@
+{
+  "category": "good",
+  "weight": 1.0,
+  "cooldown_days": 6,
+  "dimensions": ["minecraft:overworld"],
+  "duration": { "ticks": [3000, 8000] },
+  "letter": {
+    "key": "message.foundry_settlements.event_night_lights",
+    "fallback": "Coloured lights shimmer across the night sky!",
+    "kind": "good"
+  },
+  "effects": [
+    {
+      "type": "mood",
+      "thought": "saw_night_lights",
+      "raw": 7,
+      "duration_days": 1,
+      "targets": "all"
+    }
+  ]
+}

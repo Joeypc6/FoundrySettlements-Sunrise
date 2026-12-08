@@ -1,0 +1,19 @@
+{
+  "category": "threat_small",
+  "weight": 0.7,
+  "cooldown_days": 12,
+  "min_colonists": 2,
+  "dimensions": ["minecraft:overworld"],
+  "duration": { "ticks": [3600, 12000] },
+  "letter": {
+    "key": "message.foundry_settlements.event_power_storm",
+    "fallback": "A magnetic power storm has knocked out the electric grid!",
+    "kind": "bad"
+  },
+  "effects": [
+    {
+      "type": "power_effect",
+      "action": "outage"
+    }
+  ]
+}

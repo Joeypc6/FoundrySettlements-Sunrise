@@ -53,6 +53,16 @@ Each entry in `effects` is tagged by `"type"`:
 - **`temperature_offset`**: shifts outdoor temperature around the colony for a duration.
   - `delta_c` (number, required): temperature shift in degrees Celsius (negative for cold snaps, positive for heat waves).
   - `duration_ticks` (integer, optional): overrides the event's rolled `duration` (defaults to 1 day).
+- **`light_offset`**: shifts effective daylight around the colony for a duration (pauses crops and cuts solar power during eclipses).
+  - `delta` (integer `-15..=15`, required): light level offset.
+  - `duration_ticks` (integer, optional): overrides the event's rolled `duration` (defaults to 1 day).
+- **`power_effect`**: disrupts the colony's electric grid.
+  - `action` (`"outage" | "short_circuit"`, required): `"outage"` pauses the electric grid while batteries hold; `"short_circuit"` sparks a small fire near an exposed power line or the event spot.
+  - `duration_ticks` (integer, optional): outage duration override (defaults to rolled `duration` or 0.25 days).
+  - `radius` (integer `1..=64`, optional): search radius for `"short_circuit"` (default `24`).
+- **`crop_effect`**: affects planted crops near the colony.
+  - `action` (`"blight"`, required): infects and clears crops within `radius` blocks of a planted field.
+  - `radius` (integer `1..=32`, optional, default `3`): blight radius in blocks.
 - **`faction_goodwill`**: shifts goodwill with a world faction.
   - `faction` (`"random_friendly" | "random_non_hostile" | "random_any"` or `{ "named": "<name>" }`, default `"random_friendly"`).
   - `delta` (number, required): goodwill change.
@@ -64,7 +74,7 @@ Each entry in `effects` is tagged by `"type"`:
   - `at` (`"edge" | "point"`, default `"edge"`).
 - **`guest`**: runs one of the built-in guest arrival flows (`"wanderer"`, `"refugee"`, `"crash"`, `"visitor"`).
 
-Additional effect steps (`weather`, `light_offset`, `crop_effect`, `power_effect`, `health`, `structure`, `run_function`) are planned for follow-up PRs.
+Additional effect steps (`weather`, `health`, `structure`, `run_function`) are planned for follow-up PRs.
 
 ## Pacing and rules
 
