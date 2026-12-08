@@ -1,0 +1,7 @@
+{
+  "entity": "foundry_settlements:turned_raider",
+  "body": "foundry_settlements:undead_humanoid",
+  "health_scale": 1.0,
+  "body_size": 1.0,
+  "corpse_hp": "auto"
+}

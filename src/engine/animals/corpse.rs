@@ -141,6 +141,37 @@ fn make_room(host: &mut dyn ServerHost, settings: &Settings) {
     }
 }
 
+pub(crate) fn death_time_of(nbt: &Compound) -> i32 {
+    match nbt.get(&JavaString::from("DeathTime")) {
+        Some(Tag::Short(n)) => i32::from(*n),
+        Some(Tag::Int(n)) => *n,
+        Some(Tag::Byte(n)) => i32::from(*n),
+        _ => 0,
+    }
+}
+
+pub(crate) fn clear_death_spin(host: &mut dyn ServerHost, entity: EntityRef) {
+    let mut nbt = Compound::new();
+    nbt.insert(JavaString::from("DeathTime"), Tag::Short(0));
+    nbt.insert(JavaString::from("HurtTime"), Tag::Short(0));
+    let _ = entity.merge_nbt(host, nbt);
+}
+
+pub(crate) fn settle_placed_corpse(host: &mut dyn ServerHost, entity: EntityRef, kind: &str, pos: [f64; 3], yaw: Option<f32>, corpse: bool) {
+    clear_death_spin(host, entity);
+    if let Some(mob) = host.mob(entity) {
+        let _ = mob.set_ai_paused(host, true);
+    }
+    if corpse {
+        let _ = entity.set_silent(host, true);
+    }
+    if let Some(yaw) = yaw {
+        let _ = entity.teleport_to(host, pos, Some([yaw, 0.0]));
+    }
+    let now = game_time(&*host);
+    apply_lying_pose(host, entity, kind, now);
+}
+
 fn make_corpse(host: &mut dyn ServerHost, entity: EntityRef, kind: &str, damage_type: &str, settings: &Settings) {
     let now = game_time(&*host);
     let burnt = entity.fire_ticks(&*host).is_some_and(|t| t > 0);
@@ -164,6 +195,7 @@ fn make_corpse(host: &mut dyn ServerHost, entity: EntityRef, kind: &str, damage_
     let _ = entity.detach_leash(host, true);
     let _ = entity.stop_riding(host);
     let _ = entity.eject_passengers(host);
+    clear_death_spin(host, entity);
     apply_lying_pose(host, entity, kind, now);
     if host.entity_type_in_tag(kind, UNDEAD_TAG) {
         let on_flame = host.level(crate::engine::DIMENSION).is_some_and(|l| in_fire_or_lava(&*host, l, entity));
@@ -199,6 +231,7 @@ pub fn joined(host: &mut dyn ServerHost, entity: EntityRef, kind: &str) {
         let _ = mob.set_ai_paused(host, true);
     }
     let _ = entity.set_silent(host, true);
+    clear_death_spin(host, entity);
     apply_lying_pose(host, entity, kind, now);
     add_loaded(entity.id(), saved.map_or(now, |c| c.died));
 }
@@ -470,5 +503,17 @@ mod tests {
         assert_eq!(current_settings().corpse_cap, 5);
         reset();
         assert_eq!(current_settings(), Settings::default());
+    }
+
+    #[test]
+    fn death_time_of_reads_short_int_byte_and_defaults_to_zero() {
+        let mut nbt = Compound::new();
+        assert_eq!(death_time_of(&nbt), 0);
+        nbt.insert(JavaString::from("DeathTime"), Tag::Short(7));
+        assert_eq!(death_time_of(&nbt), 7);
+        nbt.insert(JavaString::from("DeathTime"), Tag::Int(12));
+        assert_eq!(death_time_of(&nbt), 12);
+        nbt.insert(JavaString::from("DeathTime"), Tag::Byte(3));
+        assert_eq!(death_time_of(&nbt), 3);
     }
 }

@@ -1,0 +1,7 @@
+{
+  "entity": "minecraft:trader_llama",
+  "body": "foundry_settlements:quadruped",
+  "health_scale": 1.0,
+  "body_size": 1.8,
+  "corpse_hp": "auto"
+}

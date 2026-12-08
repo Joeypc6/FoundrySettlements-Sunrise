@@ -1,0 +1,7 @@
+{
+  "entity": "minecraft:shulker",
+  "body": "foundry_settlements:golem",
+  "health_scale": 1.5,
+  "body_size": 1.0,
+  "corpse_hp": "auto"
+}

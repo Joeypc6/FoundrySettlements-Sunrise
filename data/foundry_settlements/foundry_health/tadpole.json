@@ -1,0 +1,7 @@
+{
+  "entity": "minecraft:tadpole",
+  "body": "foundry_settlements:fish",
+  "health_scale": 0.1,
+  "body_size": 0.1,
+  "corpse_hp": "auto"
+}

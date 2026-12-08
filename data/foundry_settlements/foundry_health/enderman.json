@@ -1,0 +1,7 @@
+{
+  "entity": "minecraft:enderman",
+  "body": "foundry_settlements:humanoid",
+  "health_scale": 1.3,
+  "body_size": 1.2,
+  "corpse_hp": "auto"
+}

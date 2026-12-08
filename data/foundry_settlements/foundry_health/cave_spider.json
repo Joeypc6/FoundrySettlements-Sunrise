@@ -1,0 +1,7 @@
+{
+  "entity": "minecraft:cave_spider",
+  "body": "foundry_settlements:insect",
+  "health_scale": 0.4,
+  "body_size": 0.4,
+  "corpse_hp": "auto"
+}

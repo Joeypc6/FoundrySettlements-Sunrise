@@ -1,8 +1,19 @@
-//! What other mods may ask about an animal. None of these locks the colony state.
+//! What other mods may ask about an animal or creature. None of these locks the colony state.
 
 use mod_api::*;
 
 use crate::core::animals::{TAG_CORPSE, TAG_DOWNED, TAG_TAMED};
+pub use crate::core::health::Stage;
+
+/// Max hit points of one body part of an entity type (`"minecraft:cow"`, `"head"`).
+pub fn part_hp(host: &dyn Host, entity: &str, part: &str, stage: Stage) -> Option<f32> {
+    crate::engine::health::part_hp(host, entity, part, stage)
+}
+
+/// Body size of an entity type, a human being 1.
+pub fn body_size(host: &dyn Host, entity: &str, stage: Stage) -> Option<f32> {
+    crate::engine::health::body_size(host, entity, stage)
+}
 
 fn tagged(host: &dyn Host, entity: EntityRef, tag: &str) -> bool {
     entity.tags(host).is_some_and(|t| t.contains(tag))

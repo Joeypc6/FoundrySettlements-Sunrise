@@ -185,7 +185,8 @@ pub struct Job {
 pub enum Detail {
     /// `props`: the block-state properties the builder sets after placing (rotated already).
     Place { pos: Pos, item: String, block: String, yaw: Option<f32>, stand: Pos, props: Vec<(String, String)> },
-    Clear,
+    /// Dig the block out; `tool`: what it needs to drop itself.
+    Clear { tool: Option<ToolKind> },
     /// Set the block at `pos` back the way it stood (a repair order's turned block; no item).
     Turn { pos: Pos },
     Deliver { item: String, count: u32, to: Pos },
