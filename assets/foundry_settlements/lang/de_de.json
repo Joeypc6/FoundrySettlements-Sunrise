@@ -2801,5 +2801,6 @@
   "ui.foundry_settlements.activity_unloaded": "nicht geladen",
   "ui.foundry_settlements.activity_town_hall": "Rathaus",
   "ui.foundry_settlements.activity_drafted": "Einberufen",
-  "ui.foundry_settlements.activity_fleeing": "Flieht"
+  "ui.foundry_settlements.activity_fleeing": "Flieht",
+  "config.foundry_settlements.zombie_infection": "Kolonisten-Zombieinfektion"
 }

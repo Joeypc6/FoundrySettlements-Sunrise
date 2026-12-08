@@ -2801,5 +2801,6 @@
   "ui.foundry_settlements.activity_unloaded": "unloaded",
   "ui.foundry_settlements.activity_town_hall": "Town Hall",
   "ui.foundry_settlements.activity_drafted": "Drafted",
-  "ui.foundry_settlements.activity_fleeing": "Fleeing"
+  "ui.foundry_settlements.activity_fleeing": "Fleeing",
+  "config.foundry_settlements.zombie_infection": "Colonist zombie infection"
 }
