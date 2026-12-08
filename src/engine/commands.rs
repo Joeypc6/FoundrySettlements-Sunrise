@@ -1042,6 +1042,33 @@ pub fn all() -> Vec<CommandRegistration> {
                 Ok(1)
             })
         }),
+        Command::new("foundry medicine <colonist:word> <policy:word>").executes(|host, source, cmd| {
+            let name = word(cmd, "colonist").unwrap_or_default().to_owned();
+            let raw = word(cmd, "policy").unwrap_or_default().to_owned();
+            with_camp(host, source, |host, camp| {
+                let id = colonist(camp, &name)?;
+                let Some(policy) = crate::core::medical_policy::MedicinePolicy::parse(&raw) else {
+                    return fail(tr!("message.foundry_settlements.medicine_policy_help", "Medicine policies: no_care, no_medicine, herbal, medicine, advanced, smart."));
+                };
+                camp.set_medicine_policy(id, policy);
+                say(host, trx!("message.foundry_settlements.medicine_policy_set", "%s medicine policy set to %s.", lit(name), text(&policy.label())));
+                Ok(1)
+            })
+        }),
+        Command::new("foundry medicine default <group:word> <policy:word>").executes(|host, source, cmd| {
+            let group = word(cmd, "group").unwrap_or_default().to_owned();
+            let raw = word(cmd, "policy").unwrap_or_default().to_owned();
+            with_camp(host, source, |host, camp| {
+                let Some(policy) = crate::core::medical_policy::MedicinePolicy::parse(&raw) else {
+                    return fail(tr!("message.foundry_settlements.medicine_policy_help", "Medicine policies: no_care, no_medicine, herbal, medicine, advanced, smart."));
+                };
+                if !camp.set_default_medicine_policy(&group, policy) {
+                    return fail(tr!("message.foundry_settlements.medicine_default_help", "Groups: colonist or prisoner."));
+                }
+                say(host, trx!("message.foundry_settlements.medicine_default_set", "Default %s medicine policy set to %s.", lit(group.to_ascii_lowercase()), text(&policy.label())));
+                Ok(1)
+            })
+        }),
         Command::op("foundry thoughts <colonist:word>", 2).executes(|host, source, cmd| {
             let name = word(cmd, "colonist").unwrap_or_default().to_owned();
             with_camp(host, source, |host, camp| {

@@ -309,6 +309,7 @@ impl Camp {
             }
             if let Some(i) = self.index(id) {
                 self.colonists[i].prisoner = Some(cap.prisoner);
+                self.colonists[i].medicine_policy = self.default_prisoner_med;
                 self.colonists[i].status = line!("status.foundry_settlements.prisoner", "Prisoner");
             }
         }
@@ -321,6 +322,7 @@ impl Camp {
         let seed = uuid as u64 ^ (uuid >> 64) as u64;
         if let (Some(cap), Some(i)) = (prison::capture_of(seed, id.0 as u64, Kind::Innocent, None, true, false, Some(cot)), self.index(id)) {
             self.colonists[i].prisoner = Some(prison::Prisoner { factionless: true, ..cap.prisoner });
+            self.colonists[i].medicine_policy = self.default_prisoner_med;
             self.colonists[i].status = line!("status.foundry_settlements.prisoner", "Prisoner");
         }
         id

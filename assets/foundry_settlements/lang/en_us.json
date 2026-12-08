@@ -2373,5 +2373,15 @@
   "message.foundry_settlements.burn_self_tended": "Tended your burns (quality %s%%).",
   "message.foundry_settlements.burn_cooled": "The water cools your fresh burns.",
   "message.foundry_settlements.burn_infected": "One of your burns has become infected!",
-  "message.foundry_settlements.burn_infection_cured": "Your burn infection has cleared."
+  "message.foundry_settlements.burn_infection_cured": "Your burn infection has cleared.",
+  "item.foundry_settlements.herbal_medicine": "Herbal Medicine",
+  "item.foundry_settlements.medicine": "Medicine",
+  "item.foundry_settlements.advanced_medicine": "Advanced Medicine",
+  "screen.foundry_settlements.medicine_policy_no_care": "no care",
+  "screen.foundry_settlements.medicine_policy_no_medicine": "no medicine",
+  "screen.foundry_settlements.medicine_policy_smart": "smart",
+  "message.foundry_settlements.medicine_policy_help": "Medicine policies: no_care, no_medicine, herbal, medicine, advanced, smart.",
+  "message.foundry_settlements.medicine_policy_set": "%s medicine policy set to %s.",
+  "message.foundry_settlements.medicine_default_help": "Groups: colonist or prisoner.",
+  "message.foundry_settlements.medicine_default_set": "Default %s medicine policy set to %s."
 }

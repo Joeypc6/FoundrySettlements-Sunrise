@@ -2373,5 +2373,15 @@
   "message.foundry_settlements.burn_self_tended": "Verbrennungen versorgt (Qualität %s%%).",
   "message.foundry_settlements.burn_cooled": "Das Wasser kühlt deine frischen Verbrennungen.",
   "message.foundry_settlements.burn_infected": "Eine deiner Verbrennungen hat sich entzündet!",
-  "message.foundry_settlements.burn_infection_cured": "Deine Brandwunden-Infektion ist abgeklungen."
+  "message.foundry_settlements.burn_infection_cured": "Deine Brandwunden-Infektion ist abgeklungen.",
+  "item.foundry_settlements.herbal_medicine": "Kräutermedizin",
+  "item.foundry_settlements.medicine": "Medizin",
+  "item.foundry_settlements.advanced_medicine": "Fortschrittliche Medizin",
+  "screen.foundry_settlements.medicine_policy_no_care": "keine Behandlung",
+  "screen.foundry_settlements.medicine_policy_no_medicine": "ohne Medizin",
+  "screen.foundry_settlements.medicine_policy_smart": "automatisch",
+  "message.foundry_settlements.medicine_policy_help": "Medizinregeln: no_care, no_medicine, herbal, medicine, advanced, smart.",
+  "message.foundry_settlements.medicine_policy_set": "Medizinregel für %s auf %s gesetzt.",
+  "message.foundry_settlements.medicine_default_help": "Gruppen: colonist oder prisoner.",
+  "message.foundry_settlements.medicine_default_set": "Standard-Medizinregel für %s auf %s gesetzt."
 }

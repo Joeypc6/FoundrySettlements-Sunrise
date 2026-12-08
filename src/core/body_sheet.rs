@@ -146,9 +146,10 @@ pub fn downed_lines(camp: &Camp, c: &Colonist) -> Vec<Line> {
     )]
 }
 
-/// RC4: "Untended wounds: N" and the medicine the doctor would use (the policy with full stock).
+/// RC4 + MED: "Untended wounds: N" and the medicine the doctor would use under the colonist's policy.
 pub fn wound_lines(c: &Colonist) -> Vec<Line> {
     use super::body::Medicine;
+    use super::medical_policy::MedicinePolicy;
     let untended = c.body.needing_tend().len();
     if c.body.is_unhurt() {
         return Vec::new();
@@ -158,11 +159,15 @@ pub fn wound_lines(c: &Colonist) -> Vec<Line> {
         out.extend(infection_lines(c));
         return out;
     }
-    let grade = match super::work::choose_medicine(&c.body, &|_| 1).map_or(Medicine::None, |p| p.medicine) {
-        Medicine::None => line!("screen.foundry_settlements.medicine_none", "none"),
-        Medicine::Herbal => line!("screen.foundry_settlements.medicine_herbal", "herbal"),
-        Medicine::Medicine => line!("screen.foundry_settlements.medicine_medicine", "medicine"),
-        Medicine::Advanced => line!("screen.foundry_settlements.medicine_advanced", "advanced"),
+    let grade = if c.medicine_policy == MedicinePolicy::NoCare {
+        MedicinePolicy::NoCare.label()
+    } else {
+        match super::work::choose_medicine_for(&c.body, c.medicine_policy, &|_| 1).map_or(Medicine::None, |p| p.medicine) {
+            Medicine::None => line!("screen.foundry_settlements.medicine_none", "none"),
+            Medicine::Herbal => line!("screen.foundry_settlements.medicine_herbal", "herbal"),
+            Medicine::Medicine => line!("screen.foundry_settlements.medicine_medicine", "medicine"),
+            Medicine::Advanced => line!("screen.foundry_settlements.medicine_advanced", "advanced"),
+        }
     };
     let mut out = vec![
         line!("screen.foundry_settlements.untended_line", "Untended wounds: %s", untended.to_string()),
