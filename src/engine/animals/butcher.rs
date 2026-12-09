@@ -89,7 +89,8 @@ pub fn butcher(w: &mut SunriseWorld<'_, '_>, _c: ColonistId, body_entity: Entity
     }
     let corpse_state = super::read(host, body_entity).and_then(|d| d.corpse);
     let stage = corpse_state.map(|cs| body::stage(&cs)).unwrap_or(Stage::Fresh);
-    let effective = factor.max(0.0) * body::yield_factor(stage) * stage_size_scale(&*host, body_entity);
+    let parts_factor = corpse_state.map_or(1.0, |cs| body::parts_yield_factor(cs.missing_parts));
+    let effective = factor.max(0.0) * body::yield_factor(stage) * stage_size_scale(&*host, body_entity) * parts_factor;
     let roll = super::tame::next_roll(now ^ u64::from(body_entity.id()));
     let bones = body::bones_for(stage, roll);
     let burnt = corpse_state.is_some_and(|cs| cs.burnt);
@@ -131,7 +132,8 @@ pub fn interact(host: &mut HostSide<'_>, event: &mut EntityInteractEvent<'_>) ->
     let now = game_time(&*host);
     let corpse_state = super::read(host, entity).and_then(|d| d.corpse);
     let stage = corpse_state.map(|cs| body::stage(&cs)).unwrap_or(Stage::Fresh);
-    let factor = body::yield_factor(stage) * stage_size_scale(&*host, entity);
+    let parts_factor = corpse_state.map_or(1.0, |cs| body::parts_yield_factor(cs.missing_parts));
+    let factor = body::yield_factor(stage) * stage_size_scale(&*host, entity) * parts_factor;
     let roll = super::tame::next_roll(now ^ u64::from(entity.id()));
     let bones = body::bones_for(stage, roll);
     let burnt = corpse_state.is_some_and(|cs| cs.burnt);

@@ -248,7 +248,7 @@ fn herd_upsert_mark_forget_and_tick_refreshes_loaded_and_drops_dead() {
             pos: [0, 64, 0],
             marks: Marks::default(),
             pen: None,
-            data: AnimalData { owner: Some(Owner::Colony(7)), corpse: Some(CorpseState { died: 10, rot: 0.0, last: 10, burnt: false }), ..Default::default() },
+            data: AnimalData { owner: Some(Owner::Colony(7)), corpse: Some(CorpseState { died: 10, rot: 0.0, last: 10, burnt: false, ..CorpseState::default() }), ..Default::default() },
         },
     );
     herd::tick(&mut camp, &mut w, 260);

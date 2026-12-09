@@ -112,13 +112,19 @@ impl Trainable {
     }
 }
 
-/// A body: when it died, how far it rotted (0..3), the last rot pass, whether it burnt.
+/// A body: when it died, how far it rotted (0..3), the last rot pass, whether it burnt, and its HP/damage state.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct CorpseState {
     pub died: u64,
     pub rot: f32,
     pub last: u64,
     pub burnt: bool,
+    pub hp: f32,
+    pub max_hp: f32,
+    pub damage_factor: f32,
+    pub missing_parts: f32,
+    pub mechanical: bool,
 }
 
 /// What an animal's entity attachment holds (spec 0.2).
