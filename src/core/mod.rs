@@ -1057,8 +1057,8 @@ pub trait World {
         true
     }
     /// Looses one `arrow` from the colonist's cargo at `from` with `velocity` (blocks per tick).
-    fn shoot(&mut self, c: ColonistId, from: Vec3, velocity: Vec3, arrow: &str) -> Result<(), Reason> {
-        let _ = (c, from, velocity, arrow);
+    fn shoot(&mut self, c: ColonistId, from: Vec3, velocity: Vec3, arrow: &str, weapon: &str) -> Result<(), Reason> {
+        let _ = (c, from, velocity, arrow, weapon);
         Err(Reason::Refused("shooting unsupported".into()))
     }
     /// The colonist hits the creature with what it holds; whether the hit landed.

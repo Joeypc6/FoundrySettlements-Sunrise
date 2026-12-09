@@ -202,6 +202,66 @@ fn an_archer_with_no_arrows_takes_them_from_stock_when_the_foe_is_far() {
     assert_eq!(stage_at(&camp, 0), Some(STOCK));
 }
 
+#[test]
+fn bow_wears_durability_and_breaks_after_last_shot() {
+    let (mut camp, mut m) = camp(1);
+    let id = archer(&mut m, &camp, 8);
+    m.tool_damage.insert((id, "minecraft:bow".into()), 382);
+    zombie(&mut m, [10.0, 64.0, 0.5]);
+    camp.rt.threats = m.creatures.clone();
+    camp.engage(0, &creature(9, "minecraft:zombie", [10.0, 64.0, 0.5], true), 0);
+    let at = m.pos[&id];
+    camp.run_stage(0, &mut m, at, 0);
+    assert_eq!(m.shots.len(), 1);
+    assert_eq!(m.tool_damage.get(&(id, "minecraft:bow".into())).copied(), Some(383));
+    assert!(m.equipment[&id].contains_key(&Slot::MainHand));
+    camp.run_stage(0, &mut m, at, crate::core::ranged::SHOT_EVERY);
+    assert_eq!(m.shots.len(), 2);
+    assert_eq!(m.worn_out, vec!["minecraft:bow".to_owned()]);
+    assert!(!m.equipment[&id].contains_key(&Slot::MainHand), "broken bow is removed");
+}
+
+#[test]
+fn crossbow_reloads_slower_reaches_farther_and_wears_durability() {
+    let (mut camp, mut m) = camp(1);
+    let id = camp.colonists[0].id;
+    m.equipment.entry(id).or_default().insert(Slot::MainHand, "minecraft:crossbow".into());
+    m.cargo.entry(id).or_default().insert(ARROW.into(), 8);
+    zombie(&mut m, [17.0, 64.0, 0.5]);
+    camp.rt.threats = m.creatures.clone();
+    camp.engage(0, &creature(9, "minecraft:zombie", [17.0, 64.0, 0.5], true), 0);
+    let at = m.pos[&id];
+    camp.run_stage(0, &mut m, at, 0);
+    assert_eq!(m.shots.len(), 1, "crossbow shoots at 17 blocks");
+    assert_eq!(m.shot_meta[0], (ARROW.into(), "minecraft:crossbow".into()));
+    assert_eq!(m.tool_damage.get(&(id, "minecraft:crossbow".into())).copied(), Some(1));
+    camp.run_stage(0, &mut m, at, crate::core::ranged::SHOT_EVERY);
+    assert_eq!(m.shots.len(), 1, "still reloading at bow cooldown");
+    camp.run_stage(0, &mut m, at, crate::core::ranged::CROSSBOW_EVERY);
+    assert_eq!(m.shots.len(), 2, "fires again at crossbow cooldown");
+}
+
+#[test]
+fn archer_shoots_and_fetches_tipped_arrows() {
+    let (mut camp, mut m) = camp(1);
+    let id = archer(&mut m, &camp, 0);
+    let tipped = "minecraft:tipped_arrow";
+    m.containers.get_mut(&STOCK).unwrap().insert(tipped.into(), 6);
+    camp.rt.stockpiles = vec![STOCK];
+    zombie(&mut m, [12.0, 64.0, 0.5]);
+    camp.rt.threats = m.creatures.clone();
+    camp.engage(0, &creature(9, "minecraft:zombie", [12.0, 64.0, 0.5], true), 0);
+    let at = m.pos[&id];
+    camp.run_stage(0, &mut m, at, 0);
+    assert_eq!(stage_at(&camp, 0), Some(STOCK), "fetches tipped arrows from stock");
+    m.cargo.entry(id).or_default().insert(tipped.into(), 3);
+    camp.engage(0, &creature(9, "minecraft:zombie", [12.0, 64.0, 0.5], true), 1);
+    camp.run_stage(0, &mut m, at, 1);
+    assert_eq!(m.shots.len(), 1);
+    assert_eq!(m.shot_meta[0].0, tipped);
+    assert_eq!(m.cargo[&id].get(tipped).copied(), Some(2));
+}
+
 /// Colonist 0 downed at the origin, colonist 1 ten blocks off, a near bed and a far one.
 fn rescue_scene() -> (Camp, Mock, ColonistId) {
     let (mut camp, mut m) = camp(2);

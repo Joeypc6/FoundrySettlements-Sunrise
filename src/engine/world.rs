@@ -1356,25 +1356,54 @@ impl World for SunriseWorld<'_, '_> {
         living.has_line_of_sight(&**self.host.borrow(), e) == Some(true)
     }
 
-    fn shoot(&mut self, c: ColonistId, from: Vec3, velocity: Vec3, arrow: &str) -> Result<(), Reason> {
+    fn shoot(&mut self, c: ColonistId, from: Vec3, velocity: Vec3, arrow: &str, weapon: &str) -> Result<(), Reason> {
         let uuid = *self.uuids.get(&c).ok_or(Reason::Unloaded)?;
-        let stack = self.stack_of(arrow, 1).ok_or_else(|| Reason::Refused("unknown arrow".into()))?;
-        self.consume(c, arrow)?;
+        let taken = {
+            let host = self.host.borrow();
+            let host: &dyn Host = &**host;
+            self.cargo.get_mut(&uuid).and_then(|cargo| cargo.take_one(host, arrow))
+        }
+        .ok_or_else(|| Reason::WaitingFor(arrow.to_owned()))?;
         let owner = [96, 64, 32, 0].map(|shift| (uuid >> shift) as u32 as i32);
-        let nbt = Compound::from([
+        let mut nbt = Compound::from([
             (JavaString::from("Motion"), Tag::List(velocity.map(|v| Tag::Double(v.to_bits())).to_vec())),
             (JavaString::from("Owner"), Tag::IntArray(owner.to_vec())),
             (JavaString::from("pickup"), Tag::Byte(1)),
         ]);
+        if arrow == "minecraft:tipped_arrow" {
+            let mut item = Compound::from([
+                (JavaString::from("id"), Tag::String(JavaString::from(arrow))),
+                (JavaString::from("count"), Tag::Int(1)),
+            ]);
+            if let Some(potion) = ComponentId::new("minecraft:potion_contents").and_then(|cid| ItemResource::of(&taken).component(&cid)) {
+                item.insert(
+                    JavaString::from("components"),
+                    Tag::Compound(Compound::from([(JavaString::from("minecraft:potion_contents"), potion)])),
+                );
+            }
+            nbt.insert(JavaString::from("item"), Tag::Compound(item));
+        }
+        if crate::core::ranged::is_crossbow(weapon) {
+            nbt.insert(JavaString::from("crit"), Tag::Byte(1));
+            nbt.insert(
+                JavaString::from("weapon"),
+                Tag::Compound(Compound::from([
+                    (JavaString::from("id"), Tag::String(JavaString::from(weapon))),
+                    (JavaString::from("count"), Tag::Int(1)),
+                ])),
+            );
+        }
+        let entity_kind = crate::core::ranged::arrow_entity_kind(arrow);
+        let sound = crate::core::ranged::shot_sound(weapon);
         let level = self.level;
         let host = &mut **self.host.get_mut();
-        if !matches!(level.summon(host, arrow, from, nbt), Ok(Some(_))) {
+        if !matches!(level.summon(host, entity_kind, from, nbt), Ok(Some(_))) {
             if let Some(cargo) = self.cargo_mut(c) {
-                cargo.add(stack);
+                cargo.add(taken);
             }
             return Err(Reason::Refused("no arrow".into()));
         }
-        level.play_sound(&mut **self.host.get_mut(), "minecraft:entity.arrow.shoot", from, SoundSource::Neutral, 1.0, 1.0, None);
+        level.play_sound(&mut **self.host.get_mut(), sound, from, SoundSource::Neutral, 1.0, 1.0, None);
         Ok(())
     }
 
