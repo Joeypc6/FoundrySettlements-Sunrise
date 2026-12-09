@@ -31,9 +31,9 @@ References: `block/furniture_wood`, `block/prison_iron`, `block/warden_desk_fron
 
 ## Counts
 
-- PNGs under textures/: 1038
-- In scope: 228; done: 53; kept original after review (cut read worse): 75; pending: 100
-- Out of scope: 810 (power: provided by other mods 15; already Higgsfield 51; MineColonies and style-pack copies 392; part blocks 270; part icons 35; clothing #200 41; model UV sheets 3; UV-sampled feature textures 3)
+- PNGs under textures/: 1044 (plus 3 items currently using vanilla placeholders: `guano`, `hive_jelly`, `volatile_oil`)
+- In scope: 236; done: 53; kept original after review (cut read worse): 75; pending: 108
+- Out of scope: 811 (power: provided by other mods 15; already Higgsfield 51; MineColonies and style-pack copies 393; part blocks 270; part icons 35; clothing #200 41; model UV sheets 3; UV-sampled feature textures 3)
 
 ## Inventory
 
@@ -876,6 +876,7 @@ References: `block/furniture_wood`, `block/prison_iron`, `block/warden_desk_fron
 | gui/window/red_wax_home.png | 17x17 | MineColonies copy (import_window_ui.py) | no | third-party MineColonies UI art |
 | gui/window/red_wax_information.png | 17x17 | MineColonies copy (import_window_ui.py) | no | third-party MineColonies UI art |
 | gui/window/red_wax_permissions.png | 17x17 | MineColonies copy (import_window_ui.py) | no | third-party MineColonies UI art |
+| gui/window/red_wax_work.png | 17x17 | MineColonies copy (import_window_ui.py) | no | third-party MineColonies UI art |
 | gui/window/red_wax_work_orders.png | 17x17 | MineColonies copy (import_window_ui.py) | no | third-party MineColonies UI art |
 | gui/window/requests.png | 20x20 | MineColonies copy (import_window_ui.py) | no | third-party MineColonies UI art |
 | gui/window/research_button_medium_blue.png | 175x21 | MineColonies copy (import_window_ui.py) | no | third-party MineColonies UI art |
@@ -967,9 +968,12 @@ References: `block/furniture_wood`, `block/prison_iron`, `block/warden_desk_fron
 | item/colonist_body.png | 16x16 | procedural (make_body_items.py) | yes | pending (items) |
 | item/corn.png | 16x16 | procedural (make_crops.py) | yes | pending (items) |
 | item/corn_seeds.png | 16x16 | procedural (make_crops.py) | yes | pending (items) |
+| item/guano.png | — | vanilla placeholder (minecraft:item/brown_dye) | yes | pending (items-2) |
 | item/herbal_medicine.png | 16x16 | procedural (make_medicine_items.py) | yes | pending (items) |
+| item/hive_jelly.png | — | vanilla placeholder (minecraft:item/honeycomb) | yes | pending (items-2) |
 | item/hut_remove.png | 16x16 | procedural (make_hut_icons.py) | yes | pending (items) |
 | item/hut_repair.png | 16x16 | procedural (make_hut_icons.py) | yes | pending (items) |
+| item/jade.png | 16x16 | procedural (make_ores.py) | yes | pending (items-2) |
 | item/leather_cap.png | 16x16 | procedural (make_garments.py) | no | clothing, redone in #200 |
 | item/leather_duster.png | 16x16 | procedural (make_garments.py) | no | clothing, redone in #200 |
 | item/leather_hat.png | 16x16 | procedural (make_garments.py) | no | clothing, redone in #200 |
@@ -1021,6 +1025,7 @@ References: `block/furniture_wood`, `block/prison_iron`, `block/warden_desk_fron
 | item/pirate_legs.png | 16x16 | MineColonies copy (import_raiders.py) | no | third-party MineColonies art |
 | item/pirate_shoes.png | 16x16 | MineColonies copy (import_raiders.py) | no | third-party MineColonies art |
 | item/pirate_top.png | 16x16 | MineColonies copy (import_raiders.py) | no | third-party MineColonies art |
+| item/plasteel.png | 16x16 | procedural (make_ores.py) | yes | pending (items-2) |
 | item/prisoner_trousers.png | 16x16 | Higgsfield (ai_textures.py) | no | already Higgsfield |
 | item/prisoner_tunic.png | 16x16 | Higgsfield (ai_textures.py) | no | already Higgsfield |
 | item/relic_arm.png | 16x16 | procedural (make_part_icons.py) | no | owner rejected the Higgsfield part icons; hand-finished set gated by check_part_icons.py (specs/ART-part-icons.md) |
@@ -1035,6 +1040,7 @@ References: `block/furniture_wood`, `block/prison_iron`, `block/warden_desk_fron
 | item/rice_seeds.png | 16x16 | procedural (make_crops.py) | yes | kept original (cut read worse; decor-items) |
 | item/roasted_corn.png | 16x16 | procedural (make_crops.py) | yes | kept original (cut read worse; decor-items) |
 | item/scimitar.png | 16x16 | MineColonies copy (import_raiders.py) | no | third-party MineColonies art |
+| item/silver.png | 16x16 | procedural (make_ores.py) | yes | pending (items-2) |
 | item/simple_prosthetic_arm.png | 16x16 | procedural (make_part_icons.py) | no | owner rejected the Higgsfield part icons; hand-finished set gated by check_part_icons.py (specs/ART-part-icons.md) |
 | item/simple_prosthetic_arm_clean.png | 16x16 | Higgsfield (ai_textures.py) | no | already Higgsfield |
 | item/simple_prosthetic_leg.png | 16x16 | procedural (make_part_icons.py) | no | owner rejected the Higgsfield part icons; hand-finished set gated by check_part_icons.py (specs/ART-part-icons.md) |
@@ -1042,9 +1048,12 @@ References: `block/furniture_wood`, `block/prison_iron`, `block/warden_desk_fron
 | item/soybean.png | 16x16 | procedural (make_crops.py) | yes | kept original (cut read worse; decor-items) |
 | item/soybean_seeds.png | 16x16 | procedural (make_crops.py) | yes | kept original (cut read worse; decor-items) |
 | item/soybean_stew.png | 16x16 | procedural (make_crops.py) | yes | pending (items-2) |
+| item/steel.png | 16x16 | procedural (make_ores.py) | yes | pending (items-2) |
 | item/stranger_body.png | 16x16 | procedural (make_body_items.py) | yes | pending (items) |
 | item/strawberry.png | 16x16 | procedural (make_crops.py) | yes | pending (items-2) |
 | item/strawberry_seeds.png | 16x16 | procedural (make_crops.py) | yes | pending (items-2) |
+| item/uranium.png | 16x16 | procedural (make_ores.py) | yes | pending (items-2) |
+| item/volatile_oil.png | — | vanilla placeholder (minecraft:item/honey_bottle) | yes | pending (items-2) |
 | item/wooden_hand.png | 16x16 | Higgsfield (ai_textures.py) | no | already Higgsfield |
 | item/wool_cap.png | 16x16 | procedural (make_garments.py) | no | clothing, redone in #200 |
 | item/wool_duster.png | 16x16 | procedural (make_garments.py) | no | clothing, redone in #200 |
