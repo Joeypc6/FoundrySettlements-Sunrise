@@ -132,6 +132,10 @@ pub const TEXTURES: &[(&str, [f32; 2])] = &[
     ("icon_start", [16.0, 16.0]),
     ("icon_check", [16.0, 16.0]),
     ("locked_icon_light_gray", [32.0, 32.0]),
+    ("room_stat_impressiveness", [16.0, 16.0]),
+    ("room_stat_beauty", [16.0, 16.0]),
+    ("room_stat_space", [16.0, 16.0]),
+    ("room_stat_clean", [16.0, 16.0]),
 ];
 
 /// A texture's size, or `None` for a name that isn't registered.
