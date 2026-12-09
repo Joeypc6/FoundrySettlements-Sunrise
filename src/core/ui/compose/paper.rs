@@ -364,6 +364,7 @@ impl C<'_> {
                 if tlines + slines <= 2 { base_h } else { base_h.max((tlines + slines) as f32 * LINE_H + 4.0) }
             }
             Row::Hint { text, .. } => Self::lines_h(self.wrap(&self.txt(text), w - 4.0).len(), base_h),
+            Row::Trade { .. } => base_h,
         }
     }
 
@@ -620,7 +621,7 @@ impl C<'_> {
                 }
                 let ink = if *accepted { INK } else { OFF };
                 let name = capital(&self.txt(title));
-                self.fit(&name, x + 21.0, ty, 104.0, ink);
+                let cut_name = self.table_cell(&name, x + 21.0, ty, 104.0, ink);
                 let col_s = if *colony > 0 { colony.to_string() } else { "-".to_owned() };
                 self.right(&col_s, x + 154.0, ty, if *accepted && *colony > 0 { INK } else { OFF });
                 let price_s = self.txt(price);
@@ -629,6 +630,8 @@ impl C<'_> {
                 let row_tip = tip.as_ref().map(|t| self.txt(t)).filter(|s| !s.is_empty());
                 if let Some(rt) = row_tip {
                     self.info([x, y, 200.0, h], format!("{name}\n{rt}"));
+                } else if cut_name {
+                    self.info([x, y, 200.0, h], name);
                 }
                 let by = y + ((h - 14.0) / 2.0).floor();
                 let bh = 14.0;
