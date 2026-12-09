@@ -3,7 +3,7 @@
 use super::state::{State, try_with_state};
 use super::{COLONIST, DIMENSION, kind_of, lang, townhall, world};
 use crate::core::camp::Camp;
-use crate::core::draft::{OrderGate, Refusal};
+use crate::core::draft::{OrderGate, Refusal, is_baton, is_order_item};
 use crate::core::{Line, Pos, Vec3, World};
 use crate::line;
 use mod_api::*;
@@ -69,16 +69,7 @@ fn tell(host: &mut dyn ServerHost, player: PlayerRef, line: &Line) {
     let _ = player.tell(host, lang::text(line));
 }
 
-fn toggle_looked_at(host: &mut dyn ServerHost, player: PlayerRef) {
-    let Some((level, now)) = here(host, player) else { return };
-    let me = player.entity();
-    let (Some(eye), Some(view)) = (me.eye_position(&*host), me.view_vector(&*host)) else { return };
-    let end = [eye[0] + view[0] * REACH, eye[1] + view[1] * REACH, eye[2] + view[2] * REACH];
-    let wall = me.pick(&*host, REACH, false).filter(|h| !h.miss).map(|h| (0..3).map(|k| (h.location[k] - eye[k]).powi(2)).sum::<f64>().sqrt());
-    let seen: &dyn Host = &*host;
-    let hit = level.ray_trace_nearest_entity(seen, eye, end, 0.3, Some(me), &mut |e| kind_of(seen, e) == COLONIST);
-    let Some(hit) = hit.ok().flatten().filter(|h| wall.is_none_or(|w| h.distance <= w)) else { return };
-    let Some(uuid) = hit.entity.uuid(host) else { return };
+fn toggle_draft_by_uuid(host: &mut dyn ServerHost, player: PlayerRef, uuid: u128, now: u64) {
     let who = player.uuid();
     if !pass(who, now) {
         return;
@@ -101,6 +92,19 @@ fn toggle_looked_at(host: &mut dyn ServerHost, player: PlayerRef) {
     if let Some(said) = said {
         tell(host, player, &said);
     }
+}
+
+fn toggle_looked_at(host: &mut dyn ServerHost, player: PlayerRef) {
+    let Some((level, now)) = here(host, player) else { return };
+    let me = player.entity();
+    let (Some(eye), Some(view)) = (me.eye_position(&*host), me.view_vector(&*host)) else { return };
+    let end = [eye[0] + view[0] * REACH, eye[1] + view[1] * REACH, eye[2] + view[2] * REACH];
+    let wall = me.pick(&*host, REACH, false).filter(|h| !h.miss).map(|h| (0..3).map(|k| (h.location[k] - eye[k]).powi(2)).sum::<f64>().sqrt());
+    let seen: &dyn Host = &*host;
+    let hit = level.ray_trace_nearest_entity(seen, eye, end, 0.3, Some(me), &mut |e| kind_of(seen, e) == COLONIST);
+    let Some(hit) = hit.ok().flatten().filter(|h| wall.is_none_or(|w| h.distance <= w)) else { return };
+    let Some(uuid) = hit.entity.uuid(host) else { return };
+    toggle_draft_by_uuid(host, player, uuid, now);
 }
 
 fn commands(camp: &Camp, player: u128, bypass: bool) -> bool {
@@ -144,16 +148,20 @@ fn each_squad(host: &mut dyn ServerHost, level: LevelRef, now: u64, player: u128
     .flatten()
 }
 
-/// An empty main hand and no sneaking: the click may be an order.
+fn held_item_id<'a>(host: &'a dyn ServerHost, stack: Option<&ItemStack>) -> Option<&'a str> {
+    stack.filter(|s| s.count() > 0).and_then(|s| s.item().id(host))
+}
+
+/// An empty main hand or the command baton, and no sneaking: the click may be an order.
 fn orders(host: &dyn ServerHost, player: PlayerRef, hand: Hand, stack: Option<&ItemStack>) -> bool {
-    hand == Hand::Main && stack.is_none_or(|s| s.count() == 0) && player.is_secondary_use_active(host) != Some(true)
+    hand == Hand::Main && is_order_item(held_item_id(host, stack)) && player.is_secondary_use_active(host) != Some(true)
 }
 
 pub(crate) fn attackable_mob(is_colonist: bool, is_mob: bool, alive: bool) -> bool {
     !is_colonist && is_mob && alive
 }
 
-/// A living mob is attacked and a downed colonist rescued.
+/// A living mob is attacked, a downed colonist is rescued, and a standing colonist clicked with a command baton toggles draft.
 pub fn entity_interact(host: &mut HostSide<'_>, event: &mut EntityInteractEvent<'_>) -> Option<InteractionResult> {
     let HostSide::Server(host) = host else { return None };
     let host: &mut dyn ServerHost = &mut **host;
@@ -175,6 +183,10 @@ pub fn entity_interact(host: &mut HostSide<'_>, event: &mut EntityInteractEvent<
     let bypass = townhall::op_bypass(host, who);
     let near = entity_order_core(who, bypass, at, target, colonist.then_some(uuid), |u| level.entity_by_uuid(&*host, EntityUuid(u))?.position(&*host));
     if near != Some(true) {
+        if colonist && is_baton(held_item_id(host, event.stack)) {
+            toggle_draft_by_uuid(host, player, uuid, now);
+            return Some(InteractionResult::Success);
+        }
         return None;
     }
     if !pass(who, now) {
