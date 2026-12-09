@@ -137,8 +137,7 @@ fn activity_tab_keys_exist_in_english_and_german() {
 }
 
 #[test]
-fn activity_tab_is_registered_on_hall_and_colony_strips() {
-    assert!(registry::tabs(Window::Hall).iter().any(|t| t.id == "foundry:hall/activity"));
+fn activity_tab_is_registered_on_colony_strip() {
     assert!(registry::tabs(Window::Colony).iter().any(|t| t.id == "foundry:colony/activity"));
 }
 

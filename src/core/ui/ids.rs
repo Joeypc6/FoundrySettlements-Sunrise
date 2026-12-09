@@ -25,8 +25,6 @@ pub const MAX_SCROLL: u16 = 0x3FF;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
 pub enum Act {
-    /// Row = the slot of a town hall ribbon (`registry::tabs(Window::Hall)`).
-    Tab = 1,
     Close = 2,
     /// The prison's Back (to the town hall) and the arrest list's Back (to the prison).
     Back = 3,
@@ -99,8 +97,7 @@ pub enum Act {
 }
 
 impl Act {
-    pub const ALL: [Act; 35] = [
-        Act::Tab,
+    pub const ALL: [Act; 34] = [
         Act::Close,
         Act::Back,
         Act::OpenCitizen,

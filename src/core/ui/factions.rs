@@ -502,9 +502,9 @@ mod tests {
     use crate::core::factions::Why;
     use crate::core::screens::Click;
     use crate::core::ui::build;
-    use crate::core::ui::compose::{Cmd, Env, compose};
+    use crate::core::ui::compose::{Cmd, Env, compose, size};
     use crate::core::ui::ids::{Act, Id};
-    use crate::core::ui::layout::BOOK_SIZE;
+    use crate::core::ui::view::Kind;
     use std::cell::RefCell;
 
     fn measure(s: &str) -> f32 {
@@ -560,9 +560,10 @@ mod tests {
     }
 
     #[test]
-    fn compose_layout_stays_inside_the_book_for_all_panes_and_campless() {
+    fn compose_layout_stays_inside_the_paper_for_all_panes_and_campless() {
         let (camp, live) = sample_camp();
         let tr = english();
+        let paper_size = size(Kind::Sheet);
         let mut views = Vec::new();
         for (faction, pane) in [(0, 0), (0, 1), (0, 2), (3, 0)] {
             let (mut v, _) = build::view(&camp, Screen::Factions { faction, pane }, camp.owner, &live, 0).unwrap();
@@ -578,8 +579,9 @@ mod tests {
         views.push(view_campless(&Roster::new(42), &live.evolution, 0, 1, 0).0);
         for v in &views {
             for scroll in [0, 3, 99] {
-                let frame = compose(v, scroll, &Env { measure: &measure, tr: &tr, pointer: [50.0, 62.0], pressed: None });
-                assert_eq!(frame.size, BOOK_SIZE);
+                let frame = compose(v, scroll, &Env { measure: &measure, tr: &tr, pointer: [60.0, 44.0], pressed: None });
+                assert_eq!(frame.size, paper_size);
+                assert!(frame.cmds.iter().any(|c| matches!(c, Cmd::Sprite { tex, .. } if tex == "builder_paper_wide2")));
                 for c in &frame.cmds {
                     let r = match c {
                         Cmd::Sprite { dst, .. } => *dst,
@@ -589,8 +591,8 @@ mod tests {
                         Cmd::Tooltip(_) | Cmd::Slanted { .. } => continue,
                     };
                     assert!(
-                        r[0] >= -0.01 && r[1] >= -0.01 && r[0] + r[2] <= BOOK_SIZE[0] + 0.01 && r[1] + r[3] <= BOOK_SIZE[1] + 0.01,
-                        "{c:?} outside {BOOK_SIZE:?}"
+                        r[0] >= -0.01 && r[1] >= -0.01 && r[0] + r[2] <= paper_size[0] + 0.01 && r[1] + r[3] <= paper_size[1] + 0.01,
+                        "{c:?} outside {paper_size:?}"
                     );
                 }
             }
@@ -603,10 +605,10 @@ mod tests {
         let tr = english();
         // Faction 3 is Pirates (locked permanent enemy).
         let (v, _) = build::view(&camp, Screen::Factions { faction: 3, pane: 0 }, camp.owner, &live, 0).unwrap();
-        let evo_frame = compose(&v, 0, &Env { measure: &measure, tr: &tr, pointer: [50.0, 63.0], pressed: None });
+        let evo_frame = compose(&v, 0, &Env { measure: &measure, tr: &tr, pointer: [60.0, 44.0], pressed: None });
         assert!(evo_frame.cmds.iter().any(|c| matches!(c, Cmd::Tooltip(lines) if !lines.is_empty())));
-        let gift_frame = compose(&v, 0, &Env { measure: &measure, tr: &tr, pointer: [320.0, 220.0], pressed: None });
-        let hit = gift_frame.hit_at([320.0, 220.0]).unwrap();
+        let gift_frame = compose(&v, 0, &Env { measure: &measure, tr: &tr, pointer: [240.0, 224.0], pressed: None });
+        let hit = gift_frame.hit_at([240.0, 224.0]).unwrap();
         assert!(!hit.enabled);
         assert!(hit.tip.as_deref().is_some_and(|t| t.contains("Never changes")), "tip was {:?}", hit.tip);
     }

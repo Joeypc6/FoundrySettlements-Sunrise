@@ -2,7 +2,7 @@
 
 use super::paper::{Row, Rows};
 use super::view::Txt;
-use super::{body, graveyard, hall, hut, sheet, social, threat};
+use super::{body, graveyard, hut, sheet, social, threat};
 use crate::core::camp::{Camp, Colonist, Workplace};
 use crate::core::screens::{Live, Screen};
 
@@ -31,14 +31,6 @@ pub static TABS: &[&TabDef] = &[
     &sheet::ROOMS,
     &sheet::PERMISSIONS,
     &sheet::ACTIVITY,
-    &hall::OVERVIEW,
-    &hall::CITIZENS,
-    &hall::WORK,
-    &hall::PERMISSIONS,
-    &hall::WORK_ORDERS,
-    &hall::ROOMS,
-    &hall::STOCK,
-    &hall::ACTIVITY,
 ];
 
 pub static SECTIONS: &[&SectionDef] = &[&graveyard::RESTING, &threat::THREAT];
@@ -49,8 +41,6 @@ pub enum Window {
     Body,
     /// The colony sheets (`sheet.rs`).
     Colony,
-    /// The ribbons of the town hall's book.
-    Hall,
 }
 
 /// What a window is about.

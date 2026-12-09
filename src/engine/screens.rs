@@ -753,7 +753,7 @@ mod window_tests {
         // A player with no window.
         assert!(window_click(&s, 0xDEAD, Id::new(Act::Close, 0)).is_none());
         // An id the open window does not offer: another window's action, a row past the list, a tab on the prison.
-        for id in [Id::new(Act::Tab, 1), Id::new(Act::PermToggle, 0), Id::new(Act::ArrestGuest, 0), Id::new(Act::PrisonerOrder, 4 * 9), Id::new(Act::PrisonerOps, 9), Id::new(Act::OpenCitizen, 0)] {
+        for id in [Id::new(Act::SheetTab, 1), Id::new(Act::PermToggle, 0), Id::new(Act::ArrestGuest, 0), Id::new(Act::PrisonerOrder, 4 * 9), Id::new(Act::PrisonerOps, 9), Id::new(Act::OpenCitizen, 0)] {
             assert!(window_click(&s, owner, id).is_none(), "{id:?}");
         }
         let _ = key;

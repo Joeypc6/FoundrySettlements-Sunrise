@@ -302,7 +302,6 @@ pub fn resolve(t: &Targets, id: Id) -> Option<Click> {
     }
     let row = usize::from(id.row);
     Some(match id.act {
-        Act::Tab => super::hall::press(t, id.row)?,
         Act::SheetTab => super::registry::pressed(super::registry::Window::Colony, id.row, t.ext.hidden_tabs).and_then(|(_, tab)| match tab.page {
             super::registry::Page::Screen(Screen::Permissions(_)) => Some(Click::Open(Screen::Permissions(t.rank))),
             super::registry::Page::Screen(s) => Some(Click::Open(s)),

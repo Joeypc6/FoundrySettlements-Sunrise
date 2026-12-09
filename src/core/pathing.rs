@@ -145,11 +145,16 @@ impl<'a> Grid<'a> {
 
     /// Where one step toward `x`, `z` from a node with feet `from` lands.
     fn step(&mut self, a: Pos, from: f64, x: i32, z: i32) -> Option<(Pos, f64)> {
+        let hung = self.floor(a).is_none();
         for y in (a[1] - 3..=a[1] + 1).rev() {
             let p = [x, y, z];
             let Some(to) = self.feet(p) else { continue };
             let rise = to - from;
             if rise > JUMP + EPS {
+                continue;
+            }
+            // Climb vertically off a ladder before stepping sideways so any capping trapdoor is entered and opened.
+            if hung && rise > STEP {
                 continue;
             }
             if rise < -FALL - EPS {
@@ -171,6 +176,7 @@ impl<'a> Grid<'a> {
         let Some(from) = self.feet(a) else { return };
         let mut flat = [false; 4];
         const DIRS: [[i32; 2]; 4] = [[0, -1], [1, 0], [0, 1], [-1, 0]];
+        let from_hatch = self.cell(a).kind == Kind::Hatch && self.climbable(a);
         for (i, d) in DIRS.iter().enumerate() {
             let Some((p, to)) = self.step(a, from, a[0] + d[0], a[2] + d[1]) else { continue };
             let cell = self.cell(p);
@@ -179,6 +185,10 @@ impl<'a> Grid<'a> {
             let mut cost = 1.0 + 0.5 * rise.abs();
             if rise < -1.0 {
                 cost += 2.0;
+            }
+            // Prefer climbing over a ladder's trapdoor rather than walking sideways into its open vertical leaf.
+            if from_hatch || (cell.kind == Kind::Hatch && self.climbable(p)) {
+                cost += 3.0;
             }
             cost += match cell.kind {
                 Kind::Water => 8.0,
@@ -409,10 +419,17 @@ impl Walker {
         let climbing = self.hung[i] || self.hung[before];
         if climbing && !self.reached(i, at) {
             let p = self.nodes[i];
+            let (wx, wz) = (f64::from(p[0]) + 0.5, f64::from(p[2]) + 0.5);
+            let horiz = (wx - at[0]).abs().max((wz - at[2]).abs());
+            let target_y = if !self.hung[i] && self.hung[before] && horiz > 0.45 {
+                self.feet[before].max(self.feet[i])
+            } else {
+                self.feet[i]
+            };
             let toward = |want: f64, have: f64| (want - have).clamp(-0.15, 0.15);
-            let dy = self.feet[i] - at[1];
+            let dy = target_y - at[1];
             let vy = if dy > 0.1 { 0.2 } else if dy < -0.1 { -0.15 } else { dy };
-            return (Order::Climb([toward(f64::from(p[0]) + 0.5, at[0]), vy, toward(f64::from(p[2]) + 0.5, at[2])]), doors);
+            return (Order::Climb([toward(wx, at[0]), vy, toward(wz, at[2])]), doors);
         }
         // The stretch up to the next ladder.
         let end = (i..=last).take_while(|&k| k == i || !self.hung[k]).last().unwrap_or(i);
