@@ -59,7 +59,7 @@ fn window(camp: &Camp, screen: Screen, viewer: u128, live: &Live, scroll: u16) -
         Screen::Infestation => return crate::core::infest::ui::view(camp, viewer, live, scroll),
         Screen::Golems => return crate::core::mobs::ui_golems::view(camp, viewer, live, scroll),
         Screen::Letter(record_id) => return super::letter::view(camp, record_id, viewer, scroll),
-        Screen::Build(_) => return super::build_window::view(camp, screen, viewer, scroll),
+        Screen::Build(_) => return super::build_window::view(camp, screen, viewer, live, scroll),
         Screen::Reactivate { pos } => {
             let (name, story) = crate::core::abandon::reactivate_proposal(pos, &[], camp.fully_abandoned.then_some(camp.name.as_str()));
             return Some(reactivate_view(pos, &name, &story, camp.fully_abandoned, scroll));

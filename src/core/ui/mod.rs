@@ -82,6 +82,12 @@ pub fn paper_resolve(t: &build::Targets, id: ids::Id) -> Option<Click> {
             })
         }),
         Act::PaperRow => t.rows.get(row).filter(|c| **c != Click::Nothing).cloned(),
+        Act::OrderStep if t.screen == Screen::Build(build_window::PLACED_SLOT) => {
+            t.ext.orders.get(row / 2).copied().filter(|&id| id != 0).map(|id| Click::OrderStep { id, up: row % 2 == 1 })
+        }
+        Act::OrderCancel if t.screen == Screen::Build(build_window::PLACED_SLOT) => {
+            t.ext.orders.get(row).copied().filter(|&id| id != 0).map(|id| Click::BuildOrderCancel { id })
+        }
         _ => None,
     }
 }

@@ -38,6 +38,7 @@ pub static TABS: &[&TabDef] = &[
     &build_window::DEFENCE,
     &build_window::DECOR,
     &build_window::HUTS,
+    &build_window::PLACED,
 ];
 
 pub static SECTIONS: &[&SectionDef] = &[&graveyard::RESTING, &threat::THREAT];
