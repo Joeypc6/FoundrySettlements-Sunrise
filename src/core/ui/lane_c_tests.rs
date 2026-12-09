@@ -358,7 +358,7 @@ fn research_rows_draw_their_state() {
         assert!(sprites.contains(&tex), "{tex} not drawn");
     }
     // The running row (Metallurgy, 45%) carries a progress strip of 45% of its width, indented one tier.
-    let geom = f.list.map(|l| l.geom);
+    let geom = f.list.as_ref().map(|l| l.geom.clone());
     let geom = geom.unwrap_or_else(|| compose::list_geom(&sample_research(true, Some(1), NodeState::Running(45))).unwrap());
     let row = geom.row_rect(1, 0).unwrap();
     let want = ((row[2] - 6.0 - 2.0) * 0.45).round();

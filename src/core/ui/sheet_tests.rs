@@ -148,10 +148,12 @@ fn run(view: &View, scroll: usize, pointer: [f32; 2]) -> Frame {
 
 /// The button ids a frame can send from enabled buttons, over every scroll position.
 fn sendable(view: &View) -> Vec<Id> {
-    let max = compose::list_geom(view).unwrap().max_scroll();
+    let first = run(view, 0, [-1.0, -1.0]);
+    let max = first.list.as_ref().map_or(0, |l| l.geom.max_scroll());
     let mut out: Vec<Id> = Vec::new();
     for scroll in 0..=max {
-        for h in run(view, scroll, [-1.0, -1.0]).hits {
+        let frame = if scroll == 0 { first.clone() } else { run(view, scroll, [-1.0, -1.0]) };
+        for h in frame.hits {
             if let Target::Send(id) = h.target {
                 let id = id.with_scroll(0);
                 if h.enabled && !out.contains(&id) {

@@ -388,7 +388,7 @@ fn the_window_view_is_built_for_the_viewer() {
 // ---------------------------------------------------------------- scroll math
 
 fn geom(rows: usize) -> ListGeom {
-    ListGeom { rect: [10.0, 20.0, 100.0, 50.0], row_h: 10.0, rows }
+    ListGeom::fixed([10.0, 20.0, 100.0, 50.0], 10.0, rows)
 }
 
 #[test]
@@ -499,7 +499,7 @@ fn the_citizens_list_shows_only_the_rows_in_the_window() {
     assert!(names >= rows, "{names}");
     // Scrolled to row 5, row 5 is first: the button on the first line opens citizen 5, carrying the scroll.
     let f = run(&view, 5, [0.0, 0.0]);
-    let list = f.list.unwrap().geom;
+    let list = &f.list.as_ref().unwrap().geom;
     let first = list.row_rect(5, 5).unwrap();
     let hit = f.hit_at([first[0] + 20.0, first[1] + 4.0]).unwrap();
     assert_eq!(hit.target, Target::Send(Id::new(Act::OpenCitizen, 5).with_scroll(5)));
@@ -571,7 +571,7 @@ fn the_pointer_hovers_and_the_pressed_button_shows_pressed() {
 fn the_active_prison_order_is_marked_and_long_names_are_cut() {
     let f = run(&sample_prison(true), 0, [0.0, 0.0]);
     let gold = f.cmds.iter().filter(|c| matches!(c, Cmd::Fill { argb: 0xFFB8860B, .. })).count();
-    let shown = f.list.unwrap().geom.visible().min(5);
+    let shown = f.list.as_ref().unwrap().geom.visible().min(5);
     assert_eq!(gold, 4 * shown, "one frame (four edges) per listed prisoner: {gold}");
     let t = texts(&f);
     assert!(t.iter().any(|s| s.starts_with("Odo the") && s.ends_with("...")), "{t:?}");

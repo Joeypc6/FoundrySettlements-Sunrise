@@ -139,7 +139,7 @@ fn frame_of(ui: &mut Ui, host: &dyn ClientHost, measure: &dyn Fn(&str) -> f32, p
         compose::compose_at(&ui.view, ui.scroll, COLUMN.load(Ordering::Relaxed), &env)
     };
     ui.scroll = frame.scroll;
-    ui.list = frame.list;
+    ui.list = frame.list.clone();
     ui.pan = frame.pan;
     frame
 }
@@ -206,7 +206,7 @@ fn press(ui: &Arc<Mutex<Ui>>, host: &dyn ClientHost, at: [f32; 2], right: bool) 
             Some(id.with_right(right || id.right).encode())
         }
         Target::Scroll(rows) => {
-            if let Some(list) = frame.list {
+            if let Some(list) = &frame.list {
                 ui.scroll = list.geom.scrolled(ui.scroll, rows);
             }
             None
@@ -219,7 +219,7 @@ fn press(ui: &Arc<Mutex<Ui>>, host: &dyn ClientHost, at: [f32; 2], right: bool) 
             None
         }
         Target::Track => {
-            if let Some(list) = frame.list {
+            if let Some(list) = &frame.list {
                 let page = list.geom.track_page(list.track, at, ui.scroll);
                 ui.scroll = list.geom.scrolled(ui.scroll, page);
             }
@@ -255,8 +255,11 @@ pub fn wheel(event: &ScreenMouseScrolledPreEvent<'_>) -> Flow {
         if let Ok(mut ui) = ui.lock() {
             let at = [event.screen.mouse[0] - event.screen.rect[0], event.screen.mouse[1] - event.screen.rect[1]];
             let [across, down] = [event.scroll[0], event.scroll[1]];
-            match (ui.list.filter(|l| across == 0.0 && (ui.pan.is_none() || inside(l.geom.rect, at))), ui.pan) {
-                (Some(list), _) => ui.scroll = list.geom.scrolled(ui.scroll, wheel_rows(down)),
+            match (ui.list.as_ref().filter(|l| across == 0.0 && (ui.pan.is_none() || inside(l.geom.rect, at))), ui.pan) {
+                (Some(list), _) => {
+                    let next = list.geom.scrolled(ui.scroll, wheel_rows(down));
+                    ui.scroll = next;
+                }
                 (None, Some(pan)) => COLUMN.store(pan.moved(wheel_rows(if across == 0.0 { down } else { across })), Ordering::Relaxed),
                 (None, None) => {}
             }
