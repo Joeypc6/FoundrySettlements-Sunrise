@@ -1,0 +1,511 @@
+use super::DIMENSION;
+use super::lang;
+use super::screens::CampKey;
+use super::state::with_state;
+use crate::core::Pos;
+use crate::core::camp::ZoneKind;
+use crate::core::claims::Claim;
+use crate::core::permissions::Action;
+use crate::core::zone_tool::{
+    ClientAction, REMOVE_CONFIRM_COLOR, SyncPacket, ZONE_REACH, ZoneOutline, ZoneToolMode, aim_cell, cancel_mode,
+    pick_zone, preview_color, snap_end, validate_box, validate_box_raw, validate_corner, zone_color,
+};
+use crate::tr;
+use mod_api::*;
+use std::collections::HashMap;
+use std::sync::{Mutex, OnceLock};
+
+const NET_ACTION: &str = "foundry_settlements:zone_tool_action";
+const NET_SYNC: &str = "foundry_settlements:zone_tool_sync";
+
+static TO_SERVER: OnceLock<ToServer<String>> = OnceLock::new();
+static TO_CLIENT: OnceLock<ToClient<String>> = OnceLock::new();
+
+#[derive(Clone, Debug)]
+struct ServerSession {
+    camp: CampKey,
+    mode: ZoneToolMode,
+}
+
+static SESSIONS: Mutex<Option<HashMap<u128, ServerSession>>> = Mutex::new(None);
+static CLIENT: Mutex<Option<SyncPacket>> = Mutex::new(None);
+
+pub fn register(r: &mut dyn Registrar) {
+    let mut payloads = r.payload_handlers();
+    let mut reg = payloads.registrar("1");
+    let to_server = reg.play_to_server_typed::<String>(PayloadId(NET_ACTION.into()), |json, cx| {
+        let action: ClientAction = ::serde_json::from_str(&json).map_err(|e| e.to_string())?;
+        let player = cx.player().map_err(|e| format!("{e:?}"))?;
+        let host = cx.server_host().map_err(|e| format!("{e:?}"))?;
+        handle_action(host, player, action);
+        Ok(())
+    });
+    let to_client = reg.play_to_client_typed::<String>(PayloadId(NET_SYNC.into()), |json, _cx| {
+        let packet: SyncPacket = ::serde_json::from_str(&json).map_err(|e| e.to_string())?;
+        apply_sync(packet);
+        Ok(())
+    });
+    let _ = TO_SERVER.set(to_server);
+    let _ = TO_CLIENT.set(to_client);
+}
+
+fn send_sync(host: &mut dyn ServerHost, player: PlayerRef, packet: &SyncPacket) {
+    let (Some(token), Ok(json)) = (TO_CLIENT.get(), ::serde_json::to_string(packet)) else { return };
+    if let Err(e) = token.send(host, player, &json) {
+        log::warn!("foundry: zone tool sync wasn't sent: {e:?}");
+    }
+}
+
+fn send_inactive(host: &mut dyn ServerHost, player: PlayerRef) {
+    send_sync(host, player, &SyncPacket { active: None, claim_heart: [0, 0, 0], claim_radius: 0, zones: Vec::new() });
+}
+
+fn build_sync(camp_id: &CampKey, mode: Option<ZoneToolMode>) -> Option<SyncPacket> {
+    with_state(|s| {
+        let camp = s.camps.iter().find(|c| c.owner == camp_id.0 && c.name == camp_id.1)?;
+        let claim = Claim::of(camp);
+        let zones = camp.zones.iter().map(ZoneOutline::of).collect();
+        Some(SyncPacket { active: mode, claim_heart: claim.heart(), claim_radius: claim.radius, zones })
+    })
+}
+
+pub fn start_draw(host: &mut dyn ServerHost, player: PlayerRef, camp_id: CampKey, kind: ZoneKind) {
+    let mode = ZoneToolMode::Draw { kind, first: None };
+    {
+        let mut guard = SESSIONS.lock().unwrap_or_else(|e| e.into_inner());
+        guard.get_or_insert_with(HashMap::new).insert(player.uuid(), ServerSession { camp: camp_id.clone(), mode });
+    }
+    if let Some(packet) = build_sync(&camp_id, Some(mode)) {
+        send_sync(host, player, &packet);
+    }
+    let _ = player.tell(
+        host,
+        tr!("message.foundry_settlements.zone_tool_start", "%s zone: click start corner, then end corner (right-click or Esc to cancel).", kind.name()),
+    );
+}
+
+pub fn start_remove(host: &mut dyn ServerHost, player: PlayerRef, camp_id: CampKey) {
+    let has_zones = with_state(|s| {
+        s.camps.iter().find(|c| c.owner == camp_id.0 && c.name == camp_id.1).is_some_and(|c| !c.zones.is_empty())
+    });
+    if !has_zones {
+        cancel_for(host, player);
+        let _ = player.tell(host, tr!("message.foundry_settlements.zone_tool_no_zones", "This colony has no zones to remove."));
+        return;
+    }
+    let mode = ZoneToolMode::Remove { pending: None };
+    {
+        let mut guard = SESSIONS.lock().unwrap_or_else(|e| e.into_inner());
+        guard.get_or_insert_with(HashMap::new).insert(player.uuid(), ServerSession { camp: camp_id.clone(), mode });
+    }
+    if let Some(packet) = build_sync(&camp_id, Some(mode)) {
+        send_sync(host, player, &packet);
+    }
+    let _ = player.tell(
+        host,
+        tr!("message.foundry_settlements.zone_tool_remove_start", "Remove zone: click a zone outline to select it, click again to remove (right-click or Esc to cancel)."),
+    );
+}
+
+pub fn cancel_for(host: &mut dyn ServerHost, player: PlayerRef) {
+    let removed = SESSIONS.lock().unwrap_or_else(|e| e.into_inner()).as_mut().and_then(|m| m.remove(&player.uuid())).is_some();
+    if removed {
+        send_inactive(host, player);
+    }
+}
+
+pub fn forget(player: u128) {
+    if let Some(m) = SESSIONS.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+        m.remove(&player);
+    }
+}
+
+pub fn reset() {
+    *SESSIONS.lock().unwrap_or_else(|e| e.into_inner()) = None;
+}
+
+pub fn clear_client() {
+    *CLIENT.lock().unwrap_or_else(|e| e.into_inner()) = None;
+}
+
+fn within_reach(host: &dyn ServerHost, player: PlayerRef, pos: Pos) -> bool {
+    player.entity().position(host).is_some_and(|p| {
+        let d = [p[0] - (pos[0] as f64 + 0.5), p[1] - (pos[1] as f64 + 0.5), p[2] - (pos[2] as f64 + 0.5)];
+        d[0] * d[0] + d[1] * d[1] + d[2] * d[2] <= ZONE_REACH * ZONE_REACH
+    })
+}
+
+fn handle_action(host: &mut dyn ServerHost, player: PlayerRef, action: ClientAction) {
+    let uuid = player.uuid();
+    let session = SESSIONS.lock().unwrap_or_else(|e| e.into_inner()).as_ref().and_then(|m| m.get(&uuid).cloned());
+    let Some(mut session) = session else {
+        send_inactive(host, player);
+        return;
+    };
+
+    if matches!(action, ClientAction::Cancel) {
+        let next = cancel_mode(session.mode);
+        let msg = match (session.mode, next) {
+            (ZoneToolMode::Draw { first: Some(_), .. }, Some(_)) => {
+                tr!("message.foundry_settlements.zone_tool_corner_cancelled", "Start corner cancelled.")
+            }
+            (ZoneToolMode::Remove { pending: Some(_) }, Some(_)) => {
+                tr!("message.foundry_settlements.zone_tool_remove_cancelled", "Zone removal cancelled.")
+            }
+            _ => tr!("message.foundry_settlements.zone_tool_closed", "Zone tool closed."),
+        };
+        if let Some(m) = next {
+            session.mode = m;
+            if let Some(map) = SESSIONS.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+                map.insert(uuid, session.clone());
+            }
+            if let Some(packet) = build_sync(&session.camp, Some(m)) {
+                send_sync(host, player, &packet);
+            }
+        } else {
+            forget(uuid);
+            send_inactive(host, player);
+        }
+        let _ = player.tell(host, msg);
+        return;
+    }
+
+    let in_overworld = player.level(&*host).is_some_and(|l| host.level(DIMENSION) == Some(l));
+    if !in_overworld {
+        forget(uuid);
+        send_inactive(host, player);
+        return;
+    }
+
+    match (session.mode, action) {
+        (ZoneToolMode::Draw { kind, first: None }, ClientAction::ClickCorner { pos }) => {
+            if !within_reach(&*host, player, pos) {
+                return;
+            }
+            let check = with_state(|s| {
+                let camp = s.camps.iter().find(|c| c.owner == session.camp.0 && c.name == session.camp.1)?;
+                if !camp.admits(uuid) || !camp.can(uuid, Action::ManageHuts) {
+                    return None;
+                }
+                let claim = Claim::of(camp);
+                Some(validate_corner(camp, &claim, kind, pos))
+            });
+            match check {
+                None => {
+                    forget(uuid);
+                    send_inactive(host, player);
+                }
+                Some(Err(err)) => {
+                    let _ = player.tell(host, lang::text(&err.line()));
+                }
+                Some(Ok(())) => {
+                    let next = ZoneToolMode::Draw { kind, first: Some(pos) };
+                    session.mode = next;
+                    if let Some(map) = SESSIONS.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+                        map.insert(uuid, session.clone());
+                    }
+                    if let Some(packet) = build_sync(&session.camp, Some(next)) {
+                        send_sync(host, player, &packet);
+                    }
+                    let _ = player.tell(
+                        host,
+                        tr!(
+                            "message.foundry_settlements.zone_tool_first_set",
+                            "Start corner set at (%s, %s, %s). Click end corner, or right-click / Esc to cancel.",
+                            pos[0],
+                            pos[1],
+                            pos[2]
+                        ),
+                    );
+                }
+            }
+        }
+        (ZoneToolMode::Draw { kind, first: Some(start) }, ClientAction::ClickCorner { pos }) => {
+            if !within_reach(&*host, player, pos) {
+                return;
+            }
+            let snapped = snap_end(kind, start, pos);
+            let res = with_state(|s| {
+                let camp = s.camps.iter_mut().find(|c| c.owner == session.camp.0 && c.name == session.camp.1)?;
+                if !camp.admits(uuid) || !camp.can(uuid, Action::ManageHuts) {
+                    return None;
+                }
+                let claim = Claim::of(camp);
+                let (min, max) = match validate_box(camp, &claim, kind, start, snapped) {
+                    Ok(bounds) => bounds,
+                    Err(err) => return Some(Err(err.line())),
+                };
+                match camp.add_zone(kind, min, max) {
+                    Ok(id) => {
+                        s.dirty = true;
+                        Some(Ok(id))
+                    }
+                    Err(line) => Some(Err(line)),
+                }
+            });
+            match res {
+                None => {
+                    forget(uuid);
+                    send_inactive(host, player);
+                }
+                Some(Err(line)) => {
+                    let _ = player.tell(host, lang::text(&line));
+                }
+                Some(Ok(id)) => {
+                    forget(uuid);
+                    send_inactive(host, player);
+                    let _ = player.tell(
+                        host,
+                        tr!("message.foundry_settlements.zone_marked", "Zone #%s (%s) marked.", id, format!("{kind:?}")),
+                    );
+                }
+            }
+        }
+        (ZoneToolMode::Remove { pending }, ClientAction::ClickRemove { zone_id }) => {
+            let Some(id) = zone_id else {
+                let _ = player.tell(host, tr!("message.foundry_settlements.zone_tool_aim_zone", "Aim at a zone outline to remove it."));
+                return;
+            };
+            if pending == Some(id) {
+                let outcome = with_state(|s| {
+                    let camp = s.camps.iter_mut().find(|c| c.owner == session.camp.0 && c.name == session.camp.1)?;
+                    if !camp.admits(uuid) || !camp.can(uuid, Action::ManageHuts) {
+                        return None;
+                    }
+                    let removed = camp.remove_zone(id);
+                    if removed {
+                        s.dirty = true;
+                    }
+                    Some((removed, !camp.zones.is_empty()))
+                });
+                match outcome {
+                    None => {
+                        forget(uuid);
+                        send_inactive(host, player);
+                    }
+                    Some((true, has_more)) => {
+                        let _ = player.tell(host, tr!("message.foundry_settlements.zone_removed", "Zone #%s removed.", id));
+                        if has_more {
+                            let next = ZoneToolMode::Remove { pending: None };
+                            session.mode = next;
+                            if let Some(map) = SESSIONS.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+                                map.insert(uuid, session.clone());
+                            }
+                            if let Some(packet) = build_sync(&session.camp, Some(next)) {
+                                send_sync(host, player, &packet);
+                            }
+                        } else {
+                            forget(uuid);
+                            send_inactive(host, player);
+                        }
+                    }
+                    Some((false, _)) => {
+                        let _ = player.tell(host, tr!("message.foundry_settlements.no_zone", "No zone #%s.", id));
+                    }
+                }
+            } else {
+                let found = with_state(|s| {
+                    let camp = s.camps.iter().find(|c| c.owner == session.camp.0 && c.name == session.camp.1)?;
+                    if !camp.admits(uuid) || !camp.can(uuid, Action::ManageHuts) {
+                        return None;
+                    }
+                    Some(camp.zones.iter().find(|z| z.id == id).map(|z| z.kind))
+                });
+                match found {
+                    None => {
+                        forget(uuid);
+                        send_inactive(host, player);
+                    }
+                    Some(None) => {
+                        let _ = player.tell(host, tr!("message.foundry_settlements.no_zone", "No zone #%s.", id));
+                    }
+                    Some(Some(kind)) => {
+                        let next = ZoneToolMode::Remove { pending: Some(id) };
+                        session.mode = next;
+                        if let Some(map) = SESSIONS.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+                            map.insert(uuid, session.clone());
+                        }
+                        if let Some(packet) = build_sync(&session.camp, Some(next)) {
+                            send_sync(host, player, &packet);
+                        }
+                        let _ = player.tell(
+                            host,
+                            tr!(
+                                "message.foundry_settlements.zone_tool_remove_confirm",
+                                "Click %s zone #%s again to remove it, or right-click / Esc to cancel.",
+                                kind.name(),
+                                id
+                            ),
+                        );
+                    }
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+// ---- Client ------------------------------------------------------------------------------------------------------
+
+fn apply_sync(packet: SyncPacket) {
+    let mut guard = CLIENT.lock().unwrap_or_else(|e| e.into_inner());
+    if packet.active.is_none() {
+        *guard = None;
+    } else {
+        *guard = Some(packet);
+    }
+}
+
+fn send_action(host: &mut dyn ClientHost, action: &ClientAction) {
+    let (Some(token), Ok(json)) = (TO_SERVER.get(), ::serde_json::to_string(action)) else { return };
+    if let Err(e) = token.send(host, &json) {
+        log::warn!("foundry: zone tool action wasn't sent: {e:?}");
+    }
+}
+
+fn is_container_block(id: &str) -> bool {
+    id.contains("chest") || id.contains("barrel") || id.contains("ice_box") || id.contains("shulker") || id.contains("drawer") || id.contains("crate")
+}
+
+fn aimed_draw_cell(host: &dyn ClientHost, kind: ZoneKind) -> Option<Pos> {
+    let Some(CrosshairTarget::Block { pos, state, hit }) = host.crosshair_target() else { return None };
+    let container = state.block().id(host).is_some_and(is_container_block);
+    Some(aim_cell(kind, [pos.x, pos.y, pos.z], hit.face, container))
+}
+
+fn aimed_zone(host: &dyn ClientHost, zones: &[ZoneOutline]) -> Option<u32> {
+    let player = host.local_player()?;
+    let fallback = match host.crosshair_target() {
+        Some(CrosshairTarget::Block { pos, .. }) => Some([pos.x, pos.y, pos.z]),
+        _ => None,
+    };
+    let entity = player.entity();
+    let (Some(eye), Some(dir)) = (entity.eye_position(host), entity.view_vector(host)) else {
+        return fallback.and_then(|p| zones.iter().find(|z| z.contains(p)).map(|z| z.id));
+    };
+    pick_zone(zones, eye, dir, 32.0, fallback)
+}
+
+pub fn interaction_key_mapping_triggered(host: &mut dyn ClientHost, event: &mut InteractionKeyMappingTriggeredEvent) -> Flow {
+    let snapshot = CLIENT.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let Some(state) = snapshot else { return Flow::Continue };
+    let Some(mode) = state.active else { return Flow::Continue };
+    match event.key {
+        InteractionKey::Attack => {
+            event.swing_hand = false;
+            if event.attempt == InteractionAttempt::Press && event.hand == Hand::Main {
+                match mode {
+                    ZoneToolMode::Draw { kind, .. } => {
+                        if let Some(pos) = aimed_draw_cell(&*host, kind) {
+                            send_action(host, &ClientAction::ClickCorner { pos });
+                        }
+                    }
+                    ZoneToolMode::Remove { .. } => {
+                        let zone_id = aimed_zone(&*host, &state.zones);
+                        send_action(host, &ClientAction::ClickRemove { zone_id });
+                    }
+                }
+            }
+            Flow::Cancel
+        }
+        InteractionKey::Use => {
+            event.swing_hand = false;
+            if event.attempt == InteractionAttempt::Press && event.hand == Hand::Main {
+                send_action(host, &ClientAction::Cancel);
+            }
+            Flow::Cancel
+        }
+        _ => Flow::Continue,
+    }
+}
+
+pub fn input_key(host: &mut dyn ClientHost, event: &mut InputKeyEvent<'_>) {
+    if event.action != KeyAction::Press || event.key != "key.keyboard.escape" {
+        return;
+    }
+    let active = CLIENT.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|s| s.active.is_some());
+    if active {
+        send_action(host, &ClientAction::Cancel);
+    }
+}
+
+fn box_lines(a: Pos, b: Pos, color: u32, width: f32, depth: WorldDepth) -> Vec<WorldLine> {
+    let lo = [a[0] as f64, a[1] as f64, a[2] as f64];
+    let hi = [b[0] as f64 + 1.0, b[1] as f64 + 1.0, b[2] as f64 + 1.0];
+    let c = |x: bool, y: bool, z: bool| [if x { hi[0] } else { lo[0] }, if y { hi[1] } else { lo[1] }, if z { hi[2] } else { lo[2] }];
+    let mut out = Vec::with_capacity(12);
+    for &(p, q) in &[
+        ((false, false, false), (true, false, false)),
+        ((false, false, true), (true, false, true)),
+        ((false, true, false), (true, true, false)),
+        ((false, true, true), (true, true, true)),
+        ((false, false, false), (false, false, true)),
+        ((true, false, false), (true, false, true)),
+        ((false, true, false), (false, true, true)),
+        ((true, true, false), (true, true, true)),
+        ((false, false, false), (false, true, false)),
+        ((true, false, false), (true, true, false)),
+        ((false, false, true), (false, true, true)),
+        ((true, false, true), (true, true, true)),
+    ] {
+        out.push(WorldLine::new(c(p.0, p.1, p.2), c(q.0, q.1, q.2), color, width, depth));
+    }
+    out
+}
+
+fn label_pos(min: Pos, max: Pos) -> [f64; 3] {
+    [(min[0] + max[0]) as f64 / 2.0 + 0.5, max[1] as f64 + 1.35, (min[2] + max[2]) as f64 / 2.0 + 0.5]
+}
+
+pub fn draw(host: &dyn ClientHost, draw: &mut dyn WorldDrawContext) {
+    let snapshot = CLIENT.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let Some(state) = snapshot else { return };
+    let Some(mode) = state.active else { return };
+
+    let hovered = matches!(mode, ZoneToolMode::Remove { .. }).then(|| aimed_zone(host, &state.zones)).flatten();
+    for z in &state.zones {
+        let (color, width, depth) = match mode {
+            ZoneToolMode::Remove { pending } if pending == Some(z.id) => (REMOVE_CONFIRM_COLOR, 3.0, WorldDepth::ThroughWalls),
+            ZoneToolMode::Remove { .. } if hovered == Some(z.id) => (0xFFFF_FFFF, 2.5, WorldDepth::ThroughWalls),
+            ZoneToolMode::Remove { .. } => (zone_color(z.kind), 2.0, WorldDepth::ThroughWalls),
+            ZoneToolMode::Draw { .. } => ((zone_color(z.kind) & 0x00FF_FFFF) | 0x9000_0000, 1.5, WorldDepth::Tested),
+        };
+        let _ = draw.lines(&box_lines(z.min, z.max, color, width, depth));
+        if matches!(mode, ZoneToolMode::Remove { .. }) {
+            let label = if matches!(mode, ZoneToolMode::Remove { pending } if pending == Some(z.id)) {
+                tr!("ui.foundry_settlements.zone_remove_confirm_tag", "Remove #%s %s? Click again", z.id, z.kind.name())
+            } else {
+                Text::literal(format!("#{} {}", z.id, z.kind.name()))
+            };
+            let _ = draw.name_tag(label_pos(z.min, z.max), &label, NameTagOptions::new(true, true, 0xF0));
+        }
+    }
+
+    if let ZoneToolMode::Draw { kind, first } = mode {
+        let aimed = aimed_draw_cell(host, kind);
+        let Some((start, end)) = (match (first, aimed) {
+            (Some(a), Some(b)) => Some((a, snap_end(kind, a, b))),
+            (Some(a), None) => Some((a, a)),
+            (None, Some(b)) => Some((b, b)),
+            (None, None) => None,
+        }) else {
+            return;
+        };
+        let verdict = validate_box_raw(state.claim_heart, state.claim_radius, &state.zones, kind, start, end);
+        let (min, max) = crate::core::zone_tool::normalize_box(start, end);
+        let color = preview_color(kind, verdict.is_ok());
+        let _ = draw.lines(&box_lines(min, max, color, 2.5, WorldDepth::ThroughWalls));
+        let tag = match verdict {
+            Ok(_) => {
+                let dims = [max[0] - min[0] + 1, max[1] - min[1] + 1, max[2] - min[2] + 1];
+                if first.is_some() {
+                    Text::literal(format!("{} ({}x{}x{})", kind.name(), dims[0], dims[1], dims[2]))
+                } else {
+                    Text::literal(format!("{} (start)", kind.name()))
+                }
+            }
+            Err(err) => lang::text(&err.line()),
+        };
+        let _ = draw.name_tag(label_pos(min, max), &tag, NameTagOptions::new(true, true, 0xF0));
+    }
+}

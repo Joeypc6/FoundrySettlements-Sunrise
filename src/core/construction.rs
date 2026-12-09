@@ -513,15 +513,20 @@ impl Camp {
 
     /// A remove order is done: the workplace goes, its workers are let go, half its bill is refunded.
     pub(super) fn finish_remove(&mut self, order: &BuildOrder) {
-        let Some(work) = order.blueprint.workplace().map(|w| w.0) else { return };
-        let Some(wp) = self.workplaces.iter().find(|p| p.origin == order.origin && p.work == work).map(|p| p.id) else { return };
-        let staff: Vec<ColonistId> = self.colonists.iter().filter(|c| c.workplace == Some(wp)).map(|c| c.id).collect();
-        for id in staff {
-            self.fire(id);
+        if let Some(work) = order.blueprint.workplace().map(|w| w.0) {
+            let Some(wp) = self.workplaces.iter().find(|p| p.origin == order.origin && p.work == work).map(|p| p.id) else { return };
+            let staff: Vec<ColonistId> = self.colonists.iter().filter(|c| c.workplace == Some(wp)).map(|c| c.id).collect();
+            for id in staff {
+                self.fire(id);
+            }
+            self.workplaces.retain(|p| p.id != wp);
+            self.modules.settings.remove(&wp);
+            for (item, n) in refund(order) {
+                *self.rt.refunds.entry(item).or_default() += n;
+            }
+            return;
         }
-        self.workplaces.retain(|p| p.id != wp);
-        self.modules.settings.remove(&wp);
-        for (item, n) in refund(order) {
+        for (item, n) in order.blueprint.bill() {
             *self.rt.refunds.entry(item).or_default() += n;
         }
     }

@@ -27,6 +27,7 @@ pub mod hitboxes;
 pub mod break_visual;
 pub mod build_menu;
 pub mod build_supply;
+pub mod build_orders;
 pub mod placement;
 pub mod building;
 pub mod burns;
@@ -118,6 +119,7 @@ pub mod permissions;
 pub mod poison;
 pub mod power;
 pub mod power_machines;
+pub mod zone_tool;
 #[cfg(test)]
 mod power_machines_tests;
 #[cfg(test)]
