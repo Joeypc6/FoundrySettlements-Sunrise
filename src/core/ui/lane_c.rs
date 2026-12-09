@@ -64,15 +64,20 @@ pub fn resolve(t: &Targets, id: Id) -> Option<Option<Click>> {
     }
     let e = &t.ext;
     let row = usize::from(id.row);
-    let hall = !matches!(t.screen, Screen::Research);
+    let hall = !matches!(t.screen, Screen::Research | Screen::Rooms | Screen::Room(_));
+    let rooms = matches!(t.screen, Screen::Rooms | Screen::Room(_));
     Some((|| {
         Some(match id.act {
             // The town hall's side tabs and links (the research window is a book without them).
             Act::Tab if hall => super::hall::press(t, id.row)?,
             Act::Link if hall => Click::Open(Link::from_row(id.row)?.screen()),
+            Act::SheetTab if rooms => super::registry::pressed(super::registry::Window::Colony, id.row, e.hidden_tabs).and_then(|(_, tab)| match tab.page {
+                super::registry::Page::Screen(s) => Some(Click::Open(s)),
+                _ => None,
+            })?,
             Act::Close => Click::Close,
+            Act::Back if rooms => Click::Open(e.back.map_or(Screen::Camp, Screen::Colonist)),
             Act::Back if !hall => Click::Open(Screen::Camp),
-            Act::Back if matches!(t.screen, Screen::Room(_)) => Click::Open(Screen::Colonist(e.back?)),
             // Work orders and requests.
             Act::WorkTab if matches!(t.screen, Screen::WorkOrders(_) | Screen::Requests) => Click::Open(match id.row {
                 0 => Screen::WorkOrders(0),

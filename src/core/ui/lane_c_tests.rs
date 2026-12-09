@@ -421,7 +421,7 @@ fn the_rooms_table_lists_every_column_and_selects() {
     assert!(sends(&f).contains(&(Act::RoomSelect, 6, true)), "seven rows fit");
     assert!(!sends(&f).iter().any(|s| s.0 == Act::RoomSelect && s.1 == 7));
     assert!(sends(&f).contains(&(Act::RoomOwner, 1, true)));
-    assert!(!sends(&f).iter().any(|s| s.0 == Act::Back));
+    assert!(sends(&f).contains(&(Act::Back, 0, true)));
     assert!(sends(&run(&sample_rooms(3, Some(1), true), 0, [0.0, 0.0])).contains(&(Act::Back, 0, true)));
 }
 
