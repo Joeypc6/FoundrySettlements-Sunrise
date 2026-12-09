@@ -254,7 +254,7 @@ fn the_side_tabs_back_and_close_are_the_chest_pages_bottom_row() {
         assert_eq!(r(Act::SheetTab, pages.len() as u16), None);
         assert_eq!(r(Act::SheetRow, 4000), None);
         // Another window's actions are refused: a hut's or a body sheet's rows, a prison order.
-        for act in [Act::PaperRow, Act::PaperTab, Act::PrisonerOrder, Act::Tab, Act::PermToggle, Act::OrderCancel] {
+        for act in [Act::PaperRow, Act::PaperTab, Act::PrisonerOrder, Act::PermToggle, Act::OrderCancel] {
             assert_eq!(r(act, 0), None, "{screen:?} {act:?}");
         }
     }

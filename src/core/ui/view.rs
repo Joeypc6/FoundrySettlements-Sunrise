@@ -275,18 +275,10 @@ pub enum Body {
 /// Which window a view is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
-    TownHall,
-    Prison,
-    Arrest,
     Hut,
     Body,
-    /// The research window: a book without the town hall's side tabs.
-    Research,
-    /// A colony sheet: a paper window with the colony's side tabs.
+    /// A colony sheet or standalone paper window.
     Sheet,
-    // FACTIONS-EVO U1 (begin)
-    Factions,
-    // FACTIONS-EVO U1 (end)
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -319,14 +311,9 @@ impl Body {
 impl View {
     pub fn kind(&self) -> Kind {
         match self.body {
-            Body::Prison(_) => Kind::Prison,
-            Body::Arrest(_) => Kind::Arrest,
             Body::Hut(_) => Kind::Hut,
             Body::Colonist(_) => Kind::Body,
-            Body::Stock(_) | Body::Zones(_) | Body::Trade(_) | Body::Operations(_) | Body::Bench(_) | Body::Letter(_) | Body::Work(_) | Body::Activity(_) | Body::Rooms(_) | Body::Overview(_) | Body::Citizens(_) | Body::Permissions(_) | Body::Orders(_) | Body::Requests(_) | Body::Research(_) => Kind::Sheet,
-            // FACTIONS-EVO U1 (begin)
-            Body::Factions(_) => Kind::Factions,
-            // FACTIONS-EVO U1 (end)
+            _ => Kind::Sheet,
         }
     }
 

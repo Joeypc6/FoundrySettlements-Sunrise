@@ -69,19 +69,16 @@ fn click_of(t: &Targets, target: &Target) -> Option<Click> {
 }
 
 /// The side strip as drawn: its textures, then each tab's place, name and what pressing it opens.
-fn strip(view: &View, f: &Frame, t: &Targets, out: &mut String) {
-    let paper = matches!(view.kind(), super::view::Kind::Hut | super::view::Kind::Body | super::view::Kind::Sheet);
+fn strip(_view: &View, f: &Frame, t: &Targets, out: &mut String) {
     for c in &f.cmds {
         let Cmd::Sprite { tex, dst } = c else { continue };
         // A paper page starts at x 20; its strip is what sticks out left of it.
-        let on_strip = if paper { dst[0] < 20.0 } else { tex.starts_with("red_wax") || tex.starts_with("bookmark") };
-        if on_strip {
+        if dst[0] < 20.0 {
             writeln!(out, "  sprite {tex} {dst:?}").unwrap();
         }
     }
     for h in &f.hits {
-        let tab = if paper { h.rect[0] == 0.0 } else { h.rect[2] == super::layout::TAB_RIBBON[0] };
-        if tab {
+        if h.rect[0] == 0.0 {
             writeln!(out, "  tab {:?} {:?} -> {:?}", h.rect, h.tip, click_of(t, &h.target)).unwrap();
         }
     }
