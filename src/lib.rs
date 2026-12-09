@@ -444,6 +444,7 @@ impl Hooks for Mod {
     /// Colony names from one server are never offered on the next.
     fn client_player_logging_out(&self, _host: &mut dyn ClientHost, _event: &mut ClientPlayerLoggingOutEvent) {
         engine::titles::clear();
+        engine::corpse_render::clear();
     }
 
     fn render_gui_post(&self, host: &dyn ClientHost, event: &mut RenderGuiPostEvent<'_>) {

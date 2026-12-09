@@ -396,7 +396,7 @@ impl Camp {
     }
 
     /// Everybody in the camp (no prisoner) gets a thought, unless a trait of theirs nullifies it.
-    fn thought_all(&mut self, def: &ThoughtDef, now: u64) {
+    pub(super) fn thought_all(&mut self, def: &ThoughtDef, now: u64) {
         for c in self.colonists.iter_mut().filter(|c| c.prisoner.is_none()) {
             let traits = c.traits.clone();
             c.thoughts.add(def, now, &traits);

@@ -10,12 +10,16 @@
 //! `guest_*` methods), like the prisoners' entities. Everything here is plain Rust over the `World`
 //! trait and is unit-tested with a mock (`trade_tests.rs`).
 
-use super::camp::Camp;
+use std::collections::{BTreeMap, HashSet};
+
+use super::camp::{Camp, ZoneKind};
 use super::events::{self, EventState, Guest, Role};
 use super::factions::{Status, visit_chance};
+use super::jail::{JailEvent, PRISONER_SOLD};
 use super::prison;
 use super::recreation::roll;
-use super::{BlockView, Counts, Line, Pos, Vec3, World, dist2, hazard, short};
+use super::stock::Category;
+use super::{BlockView, ColonistId, Counts, Line, Pos, Vec3, World, dist2, hazard, short};
 use crate::line;
 use serde::{Deserialize, Serialize};
 
@@ -36,6 +40,9 @@ pub const UNITS: u32 = 10;
 /// The colony sells to a trader at this share of the value, and buys from one at this multiple.
 pub const SELL_MULT: f64 = 0.6;
 pub const BUY_MULT: f64 = 1.4;
+pub const FURNITURE_SELL_MULT: f64 = 0.7;
+pub const SCULPTURE_SELL_MULT: f64 = 1.1;
+pub const WEAPON_SELL_MULT: f64 = 0.2;
 /// Ticks between the trade and guest passes.
 pub const SCAN: u64 = 20;
 
@@ -149,6 +156,91 @@ impl Kind {
             ],
         }
     }
+
+    pub fn accepted_categories(self) -> &'static [Category] {
+        match self {
+            Kind::Bulk => &[Category::Food, Category::Materials, Category::Medicine, Category::Misc],
+            Kind::Combat => &[Category::Weapons, Category::Apparel, Category::Medicine, Category::Food],
+            Kind::Exotic => &[Category::Materials, Category::Medicine, Category::BodyParts, Category::Misc, Category::Food],
+            Kind::Slaver => &[Category::Weapons, Category::Apparel, Category::Food, Category::Materials],
+        }
+    }
+
+    pub fn accepts_item(self, item: &str) -> bool {
+        if item == EMERALD || value(item).is_none() {
+            return false;
+        }
+        if is_precious(item) || is_sculpture(item) {
+            return true;
+        }
+        if self.pool().iter().any(|(id, _)| *id == item) {
+            return true;
+        }
+        self.accepted_categories().contains(&Category::of(item))
+    }
+
+    pub fn accepts_prisoners(self) -> bool {
+        self == Kind::Slaver
+    }
+
+    pub fn accepts_animals(self) -> bool {
+        matches!(self, Kind::Bulk | Kind::Exotic | Kind::Slaver)
+    }
+}
+
+pub fn is_sculpture(item: &str) -> bool {
+    short(item).starts_with("sculpture_")
+}
+
+pub fn is_weapon(item: &str) -> bool {
+    let s = short(item);
+    Category::of(item) == Category::Weapons || (s.ends_with("_axe") && !s.ends_with("_pickaxe"))
+}
+
+pub fn is_furniture(item: &str) -> bool {
+    let s = short(item);
+    matches!(
+        s,
+        "dining_table"
+            | "sculptors_table"
+            | "butcher_table"
+            | "ice_box"
+            | "animal_bed"
+            | "feed_trough"
+            | "bookshelf"
+            | "lectern"
+            | "crafting_table"
+            | "loom"
+            | "cartography_table"
+            | "smithing_table"
+            | "chest"
+            | "barrel"
+    ) || s.ends_with("_bed")
+        || s.ends_with("_table")
+        || s.ends_with("_chair")
+        || s.ends_with("_bench")
+        || s.ends_with("_stool")
+}
+
+pub fn is_precious(item: &str) -> bool {
+    if item == EMERALD {
+        return false;
+    }
+    let s = short(item);
+    matches!(s, "gold_ingot" | "gold_nugget" | "gold_block" | "raw_gold" | "silver_ingot" | "silver_nugget" | "silver_block" | "raw_silver")
+        || (s.contains("silver") && !s.contains("silverfish"))
+}
+
+pub fn sell_kind_mult(item: &str) -> f64 {
+    if is_sculpture(item) {
+        SCULPTURE_SELL_MULT
+    } else if is_weapon(item) {
+        WEAPON_SELL_MULT
+    } else if is_furniture(item) {
+        FURNITURE_SELL_MULT
+    } else {
+        1.0
+    }
 }
 
 /// An item's value in units (ten make an emerald); `None`: the trader won't take it.
@@ -175,6 +267,18 @@ pub fn value(item: &str) -> Option<u32> {
         "minecraft:arrow" => 2,
         "minecraft:iron_ingot" | "minecraft:honey_bottle" => 15,
         "minecraft:gold_ingot" | "minecraft:book" => 30,
+        "minecraft:gold_nugget" => 4,
+        "minecraft:raw_gold" => 25,
+        "minecraft:gold_block" => 270,
+        "foundry_settlements:sculpture_small" => 120,
+        "foundry_settlements:sculpture_large" => 240,
+        "foundry_settlements:sculpture_grand" => 500,
+        "foundry_settlements:dining_table" | "minecraft:bookshelf" => 30,
+        "foundry_settlements:sculptors_table" => 40,
+        "foundry_settlements:butcher_table" => 35,
+        "foundry_settlements:ice_box" => 45,
+        "foundry_settlements:animal_bed" | "minecraft:chest" | "minecraft:barrel" => 20,
+        i if short(i).ends_with("_bed") => 35,
         "minecraft:experience_bottle" => 40,
         "minecraft:shield" => 45,
         "minecraft:bow" => 40,
@@ -273,13 +377,43 @@ pub fn social_mult(level: u32) -> f64 {
 /// Emeralds the colony gets for `n` of `item` (rounded down; 0: not worth the trip).
 pub fn sell_price(item: &str, n: u32, level: u32) -> Option<u32> {
     let v = value(item)?;
-    Some((f64::from(v) * f64::from(n) * SELL_MULT * social_mult(level) / f64::from(UNITS) + 1e-9).floor() as u32)
+    Some((f64::from(v) * f64::from(n) * SELL_MULT * sell_kind_mult(item) * social_mult(level) / f64::from(UNITS) + 1e-9).floor() as u32)
 }
 
 /// Emeralds the colony pays for `n` of `item` (rounded up, at least one).
 pub fn buy_price(item: &str, n: u32, level: u32) -> Option<u32> {
     let v = value(item)?;
     Some(((f64::from(v) * f64::from(n) * BUY_MULT / social_mult(level) / f64::from(UNITS) - 1e-9).ceil() as u32).max(1))
+}
+
+pub fn unit_sell_value(item: &str, level: u32) -> Option<f64> {
+    Some(f64::from(value(item)?) * SELL_MULT * sell_kind_mult(item) * social_mult(level) / f64::from(UNITS))
+}
+
+pub fn unit_buy_value(item: &str, level: u32) -> Option<f64> {
+    Some(f64::from(value(item)?) * BUY_MULT / social_mult(level) / f64::from(UNITS))
+}
+
+pub fn prisoner_sell_price(kind: prison::Kind, level: u32) -> u32 {
+    let base: u32 = match kind {
+        prison::Kind::Innocent => 250,
+        prison::Kind::Barbarian => 350,
+        _ => 300,
+    };
+    ((f64::from(base) * SELL_MULT * social_mult(level) / f64::from(UNITS) + 1e-9).floor() as u32).max(1)
+}
+
+pub fn animal_value(kind: &str) -> u32 {
+    match short(kind) {
+        "horse" | "mule" | "donkey" | "cow" | "mooshroom" | "llama" | "trader_llama" | "camel" => 120,
+        "sheep" | "pig" | "goat" | "wolf" | "cat" | "ocelot" | "fox" | "panda" | "polar_bear" => 80,
+        "chicken" | "rabbit" | "parrot" | "bee" | "frog" => 40,
+        _ => 60,
+    }
+}
+
+pub fn animal_sell_price(kind: &str, level: u32) -> u32 {
+    ((f64::from(animal_value(kind)) * SELL_MULT * social_mult(level) / f64::from(UNITS) + 1e-9).floor() as u32).max(1)
 }
 
 /// How many of `item` one click sells: the fewest that pay at least an emerald (all of a dear item is one).
@@ -399,6 +533,58 @@ pub enum Act {
     Captive(usize),
     /// Switch the visitor list page in the trade window.
     GuestPage(usize),
+    /// Adjust pending trade quantity for an item (+ buys, - sells).
+    AdjustItem { item: String, delta: i32 },
+    /// Toggle selling a colony prisoner in the pending trade cart.
+    TogglePrisoner(ColonistId),
+    /// Toggle selling a tamed colony animal in the pending trade cart.
+    ToggleAnimal(u128),
+    /// Toggle buying a slaver's captive in the pending trade cart.
+    ToggleCaptive(usize),
+    /// Execute all pending cart trades (server re-validates every line).
+    Accept,
+    /// Clear all pending cart amounts.
+    Reset,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct TradeCart {
+    pub items: BTreeMap<String, i32>,
+    pub sell_prisoners: Vec<ColonistId>,
+    pub sell_animals: Vec<u128>,
+    pub buy_captives: Vec<usize>,
+}
+
+impl TradeCart {
+    pub fn is_empty(&self) -> bool {
+        self.items.values().all(|&q| q == 0)
+            && self.sell_prisoners.is_empty()
+            && self.sell_animals.is_empty()
+            && self.buy_captives.is_empty()
+    }
+
+    pub fn clear(&mut self) {
+        self.items.clear();
+        self.sell_prisoners.clear();
+        self.sell_animals.clear();
+        self.buy_captives.clear();
+    }
+
+    pub fn item_qty(&self, item: &str) -> i32 {
+        self.items.get(item).copied().unwrap_or(0)
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CartSummary {
+    pub buy_total: u32,
+    pub sell_total: u32,
+    pub net: i64,
+    pub trader_pays: u32,
+    pub gift_excess: u32,
+    pub colony_pays: u32,
+    pub can_afford: bool,
+    pub has_cells: bool,
 }
 
 /// The trade's runtime: the stockpile as the trade sees it, and the item moves still to do.
@@ -410,6 +596,10 @@ pub struct TradeRt {
     pub moves: Vec<(String, i64)>,
     /// Captives bought and not yet locked in a cell: name, kind, price.
     pub captives: Vec<(String, prison::Kind, u32)>,
+    /// Prisoners sold and awaiting world dismissal.
+    pub dismiss_prisoners: Vec<ColonistId>,
+    /// Pending two-sided trade cart amounts.
+    pub cart: TradeCart,
     pub last: Option<u64>,
     /// Debug commands: a caravan and an event now.
     pub force_caravan: Option<Kind>,
@@ -517,19 +707,76 @@ impl Camp {
             self.trade.start = Some(now);
         }
         self.trade_stock(w);
+        for id in std::mem::take(&mut self.rt.trade.dismiss_prisoners) {
+            w.dismiss(id);
+        }
         self.caravan_step(w, now);
         self.guests_step(w, now);
         self.captives_step(w, now);
         self.events_step(w, now);
     }
 
-    /// Does the queued stockpile moves and re-reads what the stockpile holds of what is traded.
+    /// Collects all colony storage containers (stockpiles, ice boxes, freezers, huts) within the colony or near the trade spot.
+    fn trade_containers(&self) -> Vec<Pos> {
+        let spot = self.trade.caravan.as_ref().map(|c| c.spot);
+        let in_scope = |p: Pos| {
+            let dx = (p[0] - self.center[0]).abs();
+            let dz = (p[2] - self.center[2]).abs();
+            if dx <= self.radius && dz <= self.radius {
+                return true;
+            }
+            if spot.is_some_and(|s| (p[0] - s[0]).abs() <= 16 && (p[2] - s[2]).abs() <= 16) {
+                return true;
+            }
+            self.zones.iter().any(|z| z.contains(p))
+                || self.rt.rooms.rooms.iter().any(|r| r.cells.contains(&p))
+                || self.footprint(p).is_some()
+        };
+        let mut seen = HashSet::new();
+        let mut out = Vec::new();
+        let mut push = |p: Pos| {
+            if in_scope(p) && seen.insert(p) {
+                out.push(p);
+            }
+        };
+        for &p in &self.rt.stockpiles {
+            push(p);
+        }
+        for b in &self.freezer.boxes {
+            push(b.pos);
+        }
+        for &p in &self.rt.electric_freezers {
+            push(p);
+        }
+        for wp in &self.workplaces {
+            push(wp.station);
+        }
+        for o in self.orders.iter().filter(|o| o.done) {
+            for k in 0..o.blueprint.parts.len() {
+                let p = o.part_pos(k);
+                if !self.machines.iter().any(|m| m.at == p) {
+                    push(p);
+                }
+            }
+        }
+        for z in self.zones.iter().filter(|z| z.kind == ZoneKind::Stockpile) {
+            for p in z.cells() {
+                if !self.machines.iter().any(|m| m.at == p) {
+                    push(p);
+                }
+            }
+        }
+        out
+    }
+
+    /// Does the queued stockpile moves and re-reads what the colony holds of what is traded.
     fn trade_stock(&mut self, w: &mut dyn World) {
         let stockpiles = self.rt.stockpiles.clone();
+        let containers = self.trade_containers();
         for (item, delta) in std::mem::take(&mut self.rt.trade.moves) {
             if delta < 0 {
                 let mut left = (-delta) as u32;
-                for &p in &stockpiles {
+                for &p in &containers {
                     if left == 0 {
                         break;
                     }
@@ -543,7 +790,7 @@ impl Camp {
                     }
                     left -= w.stock_give(p, &item, left).min(left);
                 }
-                if let (true, Some(&p)) = (left > 0, stockpiles.first()) {
+                if let (true, Some(&p)) = (left > 0, stockpiles.first().or(containers.first())) {
                     w.stock_spill(p, &item, left);
                 }
             }
@@ -551,18 +798,83 @@ impl Camp {
         let wanted = self.trade.caravan.is_some() || self.trade.guests.iter().any(|g| g.role.hire_fee().is_some());
         let mut stock = Counts::new();
         if wanted {
-            for &p in &stockpiles {
+            for &p in &containers {
                 for (k, v) in w.container(p).unwrap_or_default() {
-                    if k == EMERALD || value(&k).is_some() {
-                        let free = v.saturating_sub(self.rt.reserved.get(&(p, k.clone())).copied().unwrap_or(0));
-                        if free > 0 {
-                            *stock.entry(k).or_default() += free;
-                        }
+                    let free = v.saturating_sub(self.rt.reserved.get(&(p, k.clone())).copied().unwrap_or(0));
+                    if free > 0 {
+                        *stock.entry(k).or_default() += free;
                     }
                 }
             }
         }
         self.rt.trade.stock = stock;
+    }
+
+    /// Total individual items of `item` offered by the current caravan.
+    pub fn trader_item_count(&self, item: &str) -> u32 {
+        self.trade
+            .caravan
+            .as_ref()
+            .map_or(0, |car| car.offers.iter().filter(|o| o.item == item).map(|o| o.lot.saturating_mul(o.left)).sum())
+    }
+
+    /// Computes totals, net silver balance, trader silver cap, and gift excess for the pending cart.
+    pub fn trade_cart_summary(&self) -> CartSummary {
+        let level = self.social_level();
+        let emeralds = self.rt.trade.stock.get(EMERALD).copied().unwrap_or(0);
+        let purse = self.trade.caravan.as_ref().map_or(0, |c| c.purse);
+        let mut buy_total: u32 = 0;
+        let mut sell_total: u32 = 0;
+        for (item, &qty) in &self.rt.trade.cart.items {
+            if qty > 0 {
+                buy_total = buy_total.saturating_add(buy_price(item, qty as u32, level).unwrap_or(0));
+            } else if qty < 0 {
+                sell_total = sell_total.saturating_add(sell_price(item, (-qty) as u32, level).unwrap_or(0));
+            }
+        }
+        for &pid in &self.rt.trade.cart.sell_prisoners {
+            if let Some(p) = self.index(pid).and_then(|i| self.colonists[i].prisoner.as_ref()) {
+                sell_total = sell_total.saturating_add(prisoner_sell_price(p.kind, level));
+            }
+        }
+        for &aid in &self.rt.trade.cart.sell_animals {
+            if let Some(a) = self.herd.iter().find(|a| a.uuid == aid && a.data.corpse.is_none()) {
+                sell_total = sell_total.saturating_add(animal_sell_price(&a.kind, level));
+            }
+        }
+        if let Some(car) = self.trade.caravan.as_ref() {
+            for &idx in &self.rt.trade.cart.buy_captives {
+                if let Some(cap) = car.captives.get(idx) {
+                    buy_total = buy_total.saturating_add(cap.price);
+                }
+            }
+        }
+        let net = i64::from(sell_total) - i64::from(buy_total);
+        let (trader_pays, gift_excess, colony_pays) = if net >= 0 {
+            let owed = net as u32;
+            let paid = owed.min(purse);
+            (paid, owed.saturating_sub(purse), 0)
+        } else {
+            (0, 0, (-net) as u32)
+        };
+        let need_cells = self.rt.trade.cart.buy_captives.len();
+        let has_cells = if need_cells == 0 {
+            true
+        } else {
+            let cells = self.jail_cells();
+            let used = self.prisoners().len() + self.rt.trade.captives.len();
+            self.free_cot(&cells).is_some() && cells.len() >= used + need_cells
+        };
+        CartSummary {
+            buy_total,
+            sell_total,
+            net,
+            trader_pays,
+            gift_excess,
+            colony_pays,
+            can_afford: colony_pays <= emeralds,
+            has_cells,
+        }
     }
 
     /// The caravan's arrival, trading stay and departure; the schedule's next arrival.
@@ -606,6 +918,7 @@ impl Camp {
 
     /// The caravan is over: its people are removed.
     fn end_caravan(&mut self, w: &mut dyn World, car: &Caravan, left: bool) {
+        self.rt.trade.cart.clear();
         w.guest_remove(car.uuid);
         for &a in &car.pack_animals {
             w.guest_remove(a);
@@ -760,6 +1073,7 @@ impl Camp {
         match self.trade.caravan.clone() {
             Some(car) if car.uuid == uuid => {
                 self.trade.caravan = None;
+                self.rt.trade.cart.clear();
                 self.rt.trade.despawn.extend(car.pack_animals.iter().copied());
                 self.rt.trade.despawn.extend(self.trade.guests.iter().filter(|g| g.caravan).map(|g| g.uuid));
                 self.trade.guests.retain(|g| !g.caravan);
@@ -794,9 +1108,40 @@ impl Camp {
 
     /// Acts on a click in the trade screen. The message goes to the camp's people.
     pub fn trade_act(&mut self, act: &Act, all: bool, now: u64) -> bool {
-        if let Act::GuestPage(page) = act {
-            self.rt.trade.guest_page = *page;
-            return false;
+        match act {
+            Act::GuestPage(page) => {
+                self.rt.trade.guest_page = *page;
+                return false;
+            }
+            Act::Reset => {
+                self.rt.trade.cart.clear();
+                return false;
+            }
+            Act::AdjustItem { item, delta } => {
+                if let Err(line) = self.cart_adjust_item(item, *delta) {
+                    self.rt.jail.notes.push(line);
+                }
+                return false;
+            }
+            Act::TogglePrisoner(id) => {
+                if let Err(line) = self.cart_toggle_prisoner(*id) {
+                    self.rt.jail.notes.push(line);
+                }
+                return false;
+            }
+            Act::ToggleAnimal(uuid) => {
+                if let Err(line) = self.cart_toggle_animal(*uuid) {
+                    self.rt.jail.notes.push(line);
+                }
+                return false;
+            }
+            Act::ToggleCaptive(i) => {
+                if let Err(line) = self.cart_toggle_captive(*i) {
+                    self.rt.jail.notes.push(line);
+                }
+                return false;
+            }
+            _ => {}
         }
         let result = self.trade_act_inner(act, all, now);
         let ok = result.is_ok();
@@ -804,6 +1149,73 @@ impl Camp {
             Ok(line) | Err(line) => line,
         });
         ok
+    }
+
+    fn cart_adjust_item(&mut self, item: &str, delta: i32) -> Result<(), Line> {
+        let car = self.trade.caravan.as_ref().filter(|c| !c.departing).ok_or_else(|| line!("message.foundry_settlements.no_caravan", "No trader is here."))?;
+        if item == EMERALD {
+            return Err(line!("message.foundry_settlements.trader_refuses", "The trader will not buy that."));
+        }
+        let max_buy = self.trader_item_count(item) as i32;
+        let accepts = car.kind.accepts_item(item);
+        let max_sell = if accepts { self.rt.trade.stock.get(item).copied().unwrap_or(0) as i32 } else { 0 };
+        let cur = self.rt.trade.cart.item_qty(item);
+        if delta < 0 && cur <= 0 && !accepts {
+            return Err(line!("message.foundry_settlements.trader_refuses", "The trader will not buy that."));
+        }
+        let next = cur.saturating_add(delta).clamp(-max_sell, max_buy);
+        if next == 0 {
+            self.rt.trade.cart.items.remove(item);
+        } else {
+            self.rt.trade.cart.items.insert(item.to_owned(), next);
+        }
+        Ok(())
+    }
+
+    fn cart_toggle_prisoner(&mut self, id: ColonistId) -> Result<(), Line> {
+        let car = self.trade.caravan.as_ref().filter(|c| !c.departing).ok_or_else(|| line!("message.foundry_settlements.no_caravan", "No trader is here."))?;
+        if !car.kind.accepts_prisoners() {
+            return Err(line!("message.foundry_settlements.trader_refuses", "The trader will not buy that."));
+        }
+        let is_prisoner = self.index(id).is_some_and(|i| self.colonists[i].prisoner.is_some());
+        if !is_prisoner {
+            return Err(line!("message.foundry_settlements.nothing_to_sell", "The stockpile has none of that."));
+        }
+        if let Some(pos) = self.rt.trade.cart.sell_prisoners.iter().position(|&x| x == id) {
+            self.rt.trade.cart.sell_prisoners.remove(pos);
+        } else {
+            self.rt.trade.cart.sell_prisoners.push(id);
+        }
+        Ok(())
+    }
+
+    fn cart_toggle_animal(&mut self, uuid: u128) -> Result<(), Line> {
+        let car = self.trade.caravan.as_ref().filter(|c| !c.departing).ok_or_else(|| line!("message.foundry_settlements.no_caravan", "No trader is here."))?;
+        if !car.kind.accepts_animals() {
+            return Err(line!("message.foundry_settlements.trader_refuses", "The trader will not buy that."));
+        }
+        if !self.herd.iter().any(|a| a.uuid == uuid && a.data.corpse.is_none()) {
+            return Err(line!("message.foundry_settlements.nothing_to_sell", "The stockpile has none of that."));
+        }
+        if let Some(pos) = self.rt.trade.cart.sell_animals.iter().position(|&x| x == uuid) {
+            self.rt.trade.cart.sell_animals.remove(pos);
+        } else {
+            self.rt.trade.cart.sell_animals.push(uuid);
+        }
+        Ok(())
+    }
+
+    fn cart_toggle_captive(&mut self, idx: usize) -> Result<(), Line> {
+        let car = self.trade.caravan.as_ref().filter(|c| !c.departing && c.kind == Kind::Slaver).ok_or_else(|| line!("message.foundry_settlements.no_slaver", "No slaver is here."))?;
+        if idx >= car.captives.len() {
+            return Err(line!("message.foundry_settlements.sold_out", "Sold out."));
+        }
+        if let Some(pos) = self.rt.trade.cart.buy_captives.iter().position(|&x| x == idx) {
+            self.rt.trade.cart.buy_captives.remove(pos);
+        } else {
+            self.rt.trade.cart.buy_captives.push(idx);
+        }
+        Ok(())
     }
 
     fn trade_act_inner(&mut self, act: &Act, all: bool, now: u64) -> Result<Line, Line> {
@@ -831,6 +1243,9 @@ impl Camp {
             }
             Act::Sell(item) => {
                 let car = self.trade.caravan.as_ref().filter(|c| !c.departing).ok_or_else(|| line!("message.foundry_settlements.no_caravan", "No trader is here."))?;
+                if !car.kind.accepts_item(item) {
+                    return Err(line!("message.foundry_settlements.trader_refuses", "The trader will not buy that."));
+                }
                 let have = self.rt.trade.stock.get(item).copied().unwrap_or(0);
                 let n = if all { have } else { have.min(sell_lot(item)) };
                 if n == 0 {
@@ -893,7 +1308,164 @@ impl Camp {
                 }
                 Ok(line!("message.foundry_settlements.hired", "%s will join the camp (%s emeralds).", g.name, pay))
             }
-            Act::GuestPage(_) => unreachable!(),
+            Act::Accept => self.accept_cart(now),
+            Act::GuestPage(_)
+            | Act::AdjustItem { .. }
+            | Act::TogglePrisoner(_)
+            | Act::ToggleAnimal(_)
+            | Act::ToggleCaptive(_)
+            | Act::Reset => unreachable!(),
+        }
+    }
+
+    fn accept_cart(&mut self, now: u64) -> Result<Line, Line> {
+        let car = self.trade.caravan.as_ref().filter(|c| !c.departing).ok_or_else(|| line!("message.foundry_settlements.no_caravan", "No trader is here."))?;
+        if self.rt.trade.cart.is_empty() {
+            return Err(line!("message.foundry_settlements.trade_empty", "Nothing selected to trade."));
+        }
+        let kind = car.kind;
+        let faction = car.faction;
+        let cart = self.rt.trade.cart.clone();
+        // Server re-validates every item, prisoner, animal, and captive in the cart.
+        for (item, &qty) in &cart.items {
+            if qty > 0 {
+                if self.trader_item_count(item) < qty as u32 {
+                    return Err(line!("message.foundry_settlements.sold_out", "Sold out."));
+                }
+            } else if qty < 0 {
+                if !kind.accepts_item(item) {
+                    return Err(line!("message.foundry_settlements.trader_refuses", "The trader will not buy that."));
+                }
+                let have = self.rt.trade.stock.get(item).copied().unwrap_or(0);
+                if have < (-qty) as u32 {
+                    return Err(line!("message.foundry_settlements.nothing_to_sell", "The stockpile has none of that."));
+                }
+            }
+        }
+        if !cart.sell_prisoners.is_empty() && !kind.accepts_prisoners() {
+            return Err(line!("message.foundry_settlements.trader_refuses", "The trader will not buy that."));
+        }
+        for &pid in &cart.sell_prisoners {
+            if !self.index(pid).is_some_and(|i| self.colonists[i].prisoner.is_some()) {
+                return Err(line!("message.foundry_settlements.nothing_to_sell", "The stockpile has none of that."));
+            }
+        }
+        if !cart.sell_animals.is_empty() && !kind.accepts_animals() {
+            return Err(line!("message.foundry_settlements.trader_refuses", "The trader will not buy that."));
+        }
+        for &aid in &cart.sell_animals {
+            if !self.herd.iter().any(|a| a.uuid == aid && a.data.corpse.is_none()) {
+                return Err(line!("message.foundry_settlements.nothing_to_sell", "The stockpile has none of that."));
+            }
+        }
+        if !cart.buy_captives.is_empty() && kind != Kind::Slaver {
+            return Err(line!("message.foundry_settlements.no_slaver", "No slaver is here."));
+        }
+        for &idx in &cart.buy_captives {
+            if idx >= car.captives.len() {
+                return Err(line!("message.foundry_settlements.sold_out", "Sold out."));
+            }
+        }
+        let summary = self.trade_cart_summary();
+        if !summary.can_afford {
+            return Err(line!("message.foundry_settlements.cant_afford", "The stockpile does not hold %s emeralds.", summary.colony_pays));
+        }
+        if !summary.has_cells {
+            return Err(line!("message.foundry_settlements.no_cell", "No free prison cell for a captive."));
+        }
+
+        // Apply item transfers both ways.
+        for (item, &qty) in &cart.items {
+            if qty > 0 {
+                let mut left = qty as u32;
+                if let Some(car) = self.trade.caravan.as_mut() {
+                    for o in car.offers.iter_mut().filter(|o| o.item == *item && o.left > 0) {
+                        if left == 0 {
+                            break;
+                        }
+                        let total = o.lot.saturating_mul(o.left);
+                        let take = left.min(total);
+                        let rem = total - take;
+                        if rem == 0 {
+                            o.left = 0;
+                        } else if rem % o.lot == 0 {
+                            o.left = rem / o.lot;
+                        } else {
+                            o.lot = 1;
+                            o.left = rem;
+                        }
+                        left -= take;
+                    }
+                }
+                let base = parse_book_move(item).map_or(item.as_str(), |(id, _, _)| id);
+                *self.rt.trade.stock.entry(base.to_owned()).or_default() += qty as u32;
+                self.rt.trade.moves.push((item.clone(), i64::from(qty)));
+            } else if qty < 0 {
+                let n = (-qty) as u32;
+                let have = self.rt.trade.stock.get(item).copied().unwrap_or(0);
+                self.rt.trade.stock.insert(item.clone(), have.saturating_sub(n));
+                self.rt.trade.moves.push((item.clone(), -i64::from(n)));
+            }
+        }
+
+        // Sell prisoners: remove from colony, dismiss entity, apply mood hit.
+        for pid in cart.sell_prisoners {
+            if let Some(pkind) = self.index(pid).and_then(|i| self.colonists[i].prisoner.as_ref().map(|p| p.kind)) {
+                self.remove(pid);
+                self.rt.trade.dismiss_prisoners.push(pid);
+                self.rt.jail.events.push(JailEvent::Sold { kind: pkind });
+                self.thought_all(&PRISONER_SOLD, now);
+            }
+        }
+
+        // Sell tamed animals: remove from herd, despawn entity.
+        for aid in cart.sell_animals {
+            if let Some(pos) = self.herd.iter().position(|a| a.uuid == aid) {
+                self.herd.remove(pos);
+                self.rt.trade.despawn.push(aid);
+            }
+        }
+
+        // Buy slaver captives (remove in descending index order so indices stay valid).
+        let mut cap_indices = cart.buy_captives;
+        cap_indices.sort_unstable();
+        cap_indices.dedup();
+        for idx in cap_indices.into_iter().rev() {
+            if let Some(car) = self.trade.caravan.as_mut() {
+                if idx < car.captives.len() {
+                    let cap = car.captives.remove(idx);
+                    self.rt.trade.captives.push((cap.name, cap.kind, cap.price));
+                }
+            }
+        }
+
+        // Settle silver / emeralds and goodwill (excess beyond trader purse becomes a gift).
+        let emeralds = self.rt.trade.stock.get(EMERALD).copied().unwrap_or(0);
+        if summary.colony_pays > 0 {
+            self.rt.trade.stock.insert(EMERALD.to_owned(), emeralds.saturating_sub(summary.colony_pays));
+            self.rt.trade.moves.push((EMERALD.to_owned(), -i64::from(summary.colony_pays)));
+            if let Some(car) = self.trade.caravan.as_mut() {
+                car.purse = car.purse.saturating_add(summary.colony_pays);
+            }
+        } else if summary.trader_pays > 0 {
+            self.rt.trade.stock.insert(EMERALD.to_owned(), emeralds.saturating_add(summary.trader_pays));
+            self.rt.trade.moves.push((EMERALD.to_owned(), i64::from(summary.trader_pays)));
+            if let Some(car) = self.trade.caravan.as_mut() {
+                car.purse = car.purse.saturating_sub(summary.trader_pays);
+            }
+        }
+        let traded = summary.buy_total.saturating_add(summary.trader_pays);
+        if traded > 0 {
+            self.factions.add_trade(faction, traded, now);
+        }
+        if summary.gift_excess > 0 {
+            self.factions.gift(faction, summary.gift_excess, now);
+        }
+        self.rt.trade.cart.clear();
+        if summary.gift_excess > 0 {
+            Ok(line!("message.foundry_settlements.trade_done_gift", "Trade completed (%s emeralds as gift).", summary.gift_excess))
+        } else {
+            Ok(line!("message.foundry_settlements.trade_done", "Trade completed."))
         }
     }
 }

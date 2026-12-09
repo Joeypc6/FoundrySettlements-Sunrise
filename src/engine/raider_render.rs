@@ -241,6 +241,47 @@ impl EntityRenderLayer for RaiderLayer {
     }
 }
 
+pub(super) fn draw_lying_raider(
+    draw: &mut dyn BlockEntityDrawContext,
+    kind: &str,
+    variant: u8,
+    armour: &[Worn],
+    head_missing: bool,
+    tint: u32,
+) -> Result<(), String> {
+    let Some((key, textures)) = look(kind) else {
+        return Err(format!("no raider look {kind}"));
+    };
+    let Ok(mut guard) = MODELS.lock() else { return Ok(()) };
+    let models = guard.get_or_insert_with(HashMap::new);
+    if !models.contains_key(key) {
+        let Some(model) = bake(key) else {
+            return Err(format!("no raider model {key}"));
+        };
+        models.insert(key, model);
+    }
+    let Some(root) = models.get_mut(key) else { return Ok(()) };
+    let prev_head = root.get_child("head").map(|p| p.visible);
+    let prev_hat = root.get_child("hat").map(|p| p.visible);
+    let dims = crate::core::body_look::dims(&LimbSig::default());
+    citizens::pose_lying_still(root, &dims, head_missing);
+    let sprite = format!("foundry_settlements:entity/raiders/{}", textures[variant as usize % textures.len()]);
+    let drawn = draw.model_part(root, &sprite, tint);
+    let armour: Vec<Worn> = if head_missing {
+        armour.iter().filter(|w| w.slot != 0).cloned().collect()
+    } else {
+        armour.to_vec()
+    };
+    citizens::draw_armour(draw, root, &armour, tint, &LimbSig::default());
+    if let (Some(vis), Some(p)) = (prev_head, root.get_child_mut("head")) {
+        p.visible = vis;
+    }
+    if let (Some(vis), Some(p)) = (prev_hat, root.get_child_mut("hat")) {
+        p.visible = vis;
+    }
+    if drawn { Ok(()) } else { Err(format!("no sprite {sprite}")) }
+}
+
 /// Client: hides the template's body.
 pub fn hide_body(event: &mut RenderLivingPreEvent<'_>) {
     if raids::raider(event.entity.kind).is_none() && event.entity.kind != crate::core::turned::ENTITY {
