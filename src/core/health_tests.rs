@@ -226,15 +226,17 @@ fn raider_scales_follow_their_health_stats() {
 }
 
 #[test]
-fn body_sizes_agree_with_the_animal_data_map() {
+fn animal_data_map_drops_duplicate_body_size_and_every_entry_has_health_data() {
     let data = shipped();
     let map: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(root().join("data_maps/entity_type/animal.json")).expect("animal map")).expect("json");
     let mut checked = 0;
     for (id, value) in map["values"].as_object().expect("values") {
-        let Some(size) = value["body_size"].as_f64().filter(|_| id.starts_with("minecraft:")) else { continue };
-        near(Some(listed(&data, id).body_size(Stage::Adult)), size as f32);
-        checked += 1;
+        assert!(value.get("body_size").is_none(), "{id} should not duplicate body_size in animal.json");
+        if id.starts_with("minecraft:") {
+            assert!(listed(&data, id).body_size(Stage::Adult) > 0.0, "{id}");
+            checked += 1;
+        }
     }
     assert!(checked > 20, "{checked}");
 }
@@ -245,4 +247,105 @@ fn part_groups_fold_sides_and_digits() {
     let groups = listed(&data, "minecraft:cow").part_groups(Stage::Adult);
     assert!(groups.contains(&("leg".to_owned(), 4, 45.0)), "{groups:?}");
     assert!(listed(&data, "minecraft:villager").part_groups(Stage::Adult).contains(&("finger".to_owned(), 10, 8.0)));
+}
+
+#[test]
+fn corpse_hp_derives_from_body_plan_and_health_scale_and_respects_override() {
+    let data = shipped();
+    near(Some(listed(&data, "minecraft:villager").corpse_hp(Stage::Adult)), 100.0);
+    near(Some(listed(&data, "minecraft:cow").corpse_hp(Stage::Adult)), 150.0);
+    near(Some(listed(&data, "minecraft:cow").corpse_hp(Stage::Baby)), 45.0);
+    near(Some(listed(&data, "minecraft:iron_golem").corpse_hp(Stage::Adult)), 45.0 * 2.5 * 4.32);
+
+    let custom = r#"{"entity":"minecraft:cow","body":"foundry_settlements:quadruped","health_scale":1.5,"body_size":2.4,"corpse_hp":90}"#;
+    let (over, problems) = with_pack(&[("pack", "cow", custom)]);
+    assert!(problems.is_empty(), "{problems:?}");
+    near(Some(listed(&over, "minecraft:cow").corpse_hp(Stage::Adult)), 90.0);
+    near(Some(listed(&over, "minecraft:cow").corpse_hp(Stage::Baby)), 27.0);
+}
+
+#[test]
+fn creature_body_scales_parts_and_handles_hits_and_descendants() {
+    let data = shipped();
+    let cow = listed(&data, "minecraft:cow");
+    let mut body = CreatureBody::from_creature(&cow, Stage::Adult);
+    assert!(body.is_unhurt());
+    assert_eq!(body.parts[0].name, "torso");
+    near(Some(body.parts[0].max_hp), 60.0);
+
+    let leg_idx = body.parts.iter().position(|p| p.name == "front_left_leg").expect("leg");
+    let foot_idx = body.parts.iter().position(|p| p.name == "front_left_foot").expect("foot");
+    assert_eq!(body.parts[foot_idx].parent, Some(leg_idx));
+
+    let out = body.hit(5.0, true, 42).expect("hit");
+    assert!(!body.is_unhurt());
+    assert!(body.health_fraction() < 1.0);
+    assert!(out.damage > 0.0);
+    assert!(body.bleed_rate() > 0.0, "quadruped bleeds on sharp hit");
+}
+
+#[test]
+fn creature_body_vital_groups_kill_only_when_group_is_exhausted() {
+    let data = shipped();
+    let cow = listed(&data, "minecraft:cow");
+    let mut body = CreatureBody::from_creature(&cow, Stage::Adult);
+    let left_lung = body.parts.iter().position(|p| p.name == "left_lung").expect("left lung");
+    let right_lung = body.parts.iter().position(|p| p.name == "right_lung").expect("right lung");
+    body.parts[left_lung].missing = true;
+    assert!(!body.is_dead(), "one remaining lung keeps the creature alive");
+    body.parts[right_lung].missing = true;
+    assert!(body.is_dead(), "losing both lungs kills");
+}
+
+#[test]
+fn creature_body_bleeding_downs_and_kills_only_bleeding_plans() {
+    let data = shipped();
+    let mut cow = CreatureBody::from_creature(&listed(&data, "minecraft:cow"), Stage::Adult);
+    cow.parts[0].bleed = 1.0;
+    let (downed, dead) = cow.tick_bleeding(15_000);
+    assert!(downed && !dead, "blood loss >= 0.6 downs");
+    let (_, dead) = cow.tick_bleeding(24_000);
+    assert!(dead, "blood loss >= 1.0 kills");
+
+    let mut golem = CreatureBody::from_creature(&listed(&data, "minecraft:iron_golem"), Stage::Adult);
+    let _ = golem.hit(10.0, true, 7);
+    assert_eq!(golem.bleed_rate(), 0.0, "golems do not bleed");
+    let (_, dead) = golem.tick_bleeding(48_000);
+    assert!(!dead);
+}
+
+#[test]
+fn creature_body_mobility_loss_downs_and_healing_reduces_wounds() {
+    let data = shipped();
+    let mut sheep = CreatureBody::from_creature(&listed(&data, "minecraft:sheep"), Stage::Adult);
+    for p in &mut sheep.parts {
+        if p.name.contains("leg") || p.name.contains("foot") {
+            p.missing = true;
+        }
+    }
+    assert!(sheep.is_downed(), "losing all legs downs the animal");
+    assert!(sheep.missing_fraction() > 0.0);
+
+    let mut wolf = CreatureBody::from_creature(&listed(&data, "minecraft:wolf"), Stage::Adult);
+    wolf.parts[0].damage = 20.0;
+    wolf.parts[0].bleed = 0.5;
+    wolf.blood_loss = 0.2;
+    wolf.heal(5.0);
+    assert!(wolf.parts[0].damage < 20.0);
+    assert!(wolf.blood_loss < 0.2);
+}
+
+#[test]
+fn jade_animal_health_lines_show_injured_and_missing_parts() {
+    let data = shipped();
+    let mut cow = CreatureBody::from_creature(&listed(&data, "minecraft:cow"), Stage::Adult);
+    assert!(super::jade_view::animal_health_lines(&cow).is_empty());
+    cow.parts[0].damage = 15.0;
+    cow.parts[0].bleed = 0.3;
+    let leg = cow.parts.iter().position(|p| p.name == "front_left_leg").expect("leg");
+    cow.parts[leg].missing = true;
+    let lines = super::jade_view::animal_health_lines(&cow);
+    assert_eq!(lines.len(), 2);
+    assert!(lines[0].to_english().contains("bleeding"), "{}", lines[0].to_english());
+    assert!(lines[1].to_english().contains("front left leg (missing)"), "{}", lines[1].to_english());
 }

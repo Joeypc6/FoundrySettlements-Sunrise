@@ -208,6 +208,9 @@ fn with_camp<R>(host: &mut dyn ServerHost, camp_id: &CampKey, screen: Screen, vi
                     *live.stock.entry(k).or_default() += v;
                 }
             }
+            if screen == Screen::Stock {
+                live.stock_entries = crate::core::stock::aggregate(&camp, &w, true);
+            }
         }
         drop(w);
         // The hut window's materials: the styled buildings the adapter knows (Upgrade builds the next level,

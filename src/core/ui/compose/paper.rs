@@ -3,7 +3,7 @@
 //! strip, a scrolling list of rows and the Back/Close buttons. Same contract as the town hall's
 //! compose: draw commands and hit rectangles, no engine types.
 
-use super::{C, Cmd, Env, Frame, ListInfo, Target};
+use super::{C, Cmd, Env, Frame, ListInfo, StockFilter, StockSort, Target};
 use crate::core::ui::ids::Act;
 use crate::core::ui::layout::{BAD, BUTTON_H, GOOD, INK, MUTED, OFF, TITLE, strip_step};
 use crate::core::ui::list::{ListGeom, Rect, ellipsize, inside};
@@ -18,6 +18,8 @@ pub const PX: f32 = 20.0;
 pub const PAGE_W: f32 = 400.0;
 /// The list's rectangle (rows stand 330 wide, the scrollbar column right of it).
 pub const LIST: Rect = [PX + 26.0, 46.0, 330.0, 152.0];
+/// The Stock tab's list sits below its search & sort toolbar.
+pub const STOCK_LIST: Rect = [PX + 26.0, 64.0, 330.0, 134.0];
 const TAB: [f32; 2] = [32.0, 26.0];
 const TAB_Y: f32 = 10.0;
 const TAB_STEP: f32 = 28.0;
@@ -33,6 +35,11 @@ const HINT_W: f32 = 200.0;
 /// The list a paper window scrolls.
 pub fn geom(p: &PaperView) -> ListGeom {
     ListGeom { rect: LIST, row_h: f32::from(p.row_h), rows: p.rows.len() }
+}
+
+/// The list the Stock tab scrolls (below its search & sort toolbar).
+pub fn stock_geom(p: &PaperView) -> ListGeom {
+    ListGeom { rect: STOCK_LIST, row_h: f32::from(p.row_h), rows: p.rows.len() }
 }
 
 fn colour(t: Tone) -> u32 {
@@ -65,6 +72,103 @@ pub fn compose(view: &View, p: &PaperView, scroll: usize, env: &Env) -> Frame {
     for row in geom.window(scroll) {
         if let Some(r) = geom.row_rect(row, scroll) {
             c.paper_row(&p.rows[row], (row_act, row), r, row % 2 == 1);
+        }
+    }
+    c.paper_footer(p.back);
+    let list: Option<ListInfo> = c.scrollbar(geom, scroll);
+    if let Some(tip) = c.hits.iter().rev().find(|h| inside(h.rect, env.pointer)).and_then(|h| h.tip.clone()) {
+        c.cmds.push(Cmd::Tooltip(tip.split('\n').map(str::to_owned).collect()));
+    }
+    Frame { size: SIZE, cmds: c.cmds, hits: c.hits, list, scroll, pan: None }
+}
+
+pub fn compose_stock(view: &View, p: &PaperView, scroll: usize, filter: StockFilter<'_>, env: &Env) -> Frame {
+    let query = filter.query.trim().to_ascii_lowercase();
+    let mut visible: Vec<Row> = Vec::new();
+    let mut section_header: Option<Row> = None;
+    let mut section_goods: Vec<(String, Row)> = Vec::new();
+    let flush = |header: &mut Option<Row>, goods: &mut Vec<(String, Row)>, out: &mut Vec<Row>| {
+        if filter.sort == StockSort::Name {
+            goods.sort_by(|a, b| a.0.cmp(&b.0));
+        }
+        if !goods.is_empty() {
+            if let Some(h) = header.take() {
+                out.push(h);
+            }
+            out.extend(goods.drain(..).map(|(_, r)| r));
+        } else {
+            *header = None;
+        }
+    };
+    for row in &p.rows {
+        match row {
+            Row::Header(_) => {
+                flush(&mut section_header, &mut section_goods, &mut visible);
+                section_header = Some(row.clone());
+            }
+            Row::Goods { icon, title, sub, .. } => {
+                let name = title.render(env.tr);
+                if !query.is_empty() {
+                    let sub_s = sub.render(env.tr);
+                    let matches = name.to_ascii_lowercase().contains(&query)
+                        || icon.to_ascii_lowercase().contains(&query)
+                        || sub_s.to_ascii_lowercase().contains(&query);
+                    if !matches {
+                        continue;
+                    }
+                }
+                section_goods.push((name.to_ascii_lowercase(), row.clone()));
+            }
+            _ => {
+                flush(&mut section_header, &mut section_goods, &mut visible);
+                if query.is_empty() {
+                    visible.push(row.clone());
+                }
+            }
+        }
+    }
+    flush(&mut section_header, &mut section_goods, &mut visible);
+    if visible.is_empty() && !query.is_empty() {
+        visible.push(Row::text(Txt::key("ui.foundry_settlements.stock_no_match"), Tone::Muted));
+    }
+
+    let geom = ListGeom { rect: STOCK_LIST, row_h: f32::from(p.row_h), rows: visible.len() };
+    let scroll = geom.clamp(scroll as i64);
+    let window = view.body.strip();
+    let mut c = C { env, cmds: Vec::new(), hits: Vec::new(), scroll: scroll as u16, bx: PX };
+    c.paper_page(window, view.hidden_tabs, p.tab, Act::SheetTab, &p.title);
+    let sub = c.txt(&p.sub);
+    c.center(&sub, PX + 30.0, 346.0, 32.0, MUTED, false);
+
+    // Paper-style search box and sort toggle above the list.
+    let search_rect: Rect = [PX + 26.0, 44.0, 222.0, 16.0];
+    let border = if filter.focused { 0xFF5A3E1B } else { 0x60000000 };
+    c.fill(search_rect, border);
+    c.fill([search_rect[0] + 1.0, search_rect[1] + 1.0, search_rect[2] - 2.0, search_rect[3] - 2.0], 0xFFF4E8CE);
+    let text_w = if filter.query.is_empty() { search_rect[2] - 8.0 } else { search_rect[2] - 22.0 };
+    if filter.query.is_empty() && !filter.focused {
+        let placeholder = c.key("ui.foundry_settlements.stock_search");
+        c.fit(&placeholder, search_rect[0] + 4.0, search_rect[1] + 4.0, text_w, MUTED);
+    } else {
+        let shown = if filter.focused { format!("{}_", filter.query) } else { filter.query.to_owned() };
+        c.fit(&shown, search_rect[0] + 4.0, search_rect[1] + 4.0, text_w, INK);
+    }
+    c.hit(search_rect, Target::StockSearch, true, None);
+    if !filter.query.is_empty() {
+        let clear_rect: Rect = [search_rect[0] + search_rect[2] - 15.0, search_rect[1] + 1.0, 14.0, 14.0];
+        c.center("x", clear_rect[0], clear_rect[2], clear_rect[1] + 3.0, MUTED, false);
+        c.hit(clear_rect, Target::StockClear, true, None);
+    }
+    let sort_rect: Rect = [PX + 26.0 + 226.0, 44.0, 104.0, 16.0];
+    let sort_label = match filter.sort {
+        StockSort::Count => c.key("ui.foundry_settlements.stock_sort_count"),
+        StockSort::Name => c.key("ui.foundry_settlements.stock_sort_name"),
+    };
+    c.small_button(sort_rect, &sort_label, true, Target::StockSort, None, false);
+
+    for row in geom.window(scroll) {
+        if let Some(r) = geom.row_rect(row, scroll) {
+            c.paper_row(&visible[row], (Act::SheetRow, row), r, row % 2 == 1);
         }
     }
     c.paper_footer(p.back);
@@ -253,7 +357,7 @@ impl C<'_> {
                 self.fill(box_, if *prio == 0 { 0x20000000 } else { 0x40FFD36B });
                 self.center(&label, box_[0], box_[2], ty, if *prio == 0 { OFF } else { INK }, false);
             }
-            Row::Goods { icon, title, sub, value, tone, buttons } => {
+            Row::Goods { icon, title, sub, value, tone, buttons, tip } => {
                 if !icon.is_empty() {
                     self.cmds.push(Cmd::Item { item: icon.clone(), at: [x + 2.0, y + ((h - 16.0) / 2.0).floor()], size: 16.0 });
                 }
@@ -279,16 +383,24 @@ impl C<'_> {
                 let tx = x + 22.0;
                 let max_w = right - 4.0 - tx;
                 let (t, s) = (self.txt(title), self.txt(sub));
+                let cap = capital(&t);
                 let text_area = [x, y, right - x, h];
+                let row_tip = tip.as_ref().map(|t| self.txt(t)).filter(|s| !s.is_empty());
                 if s.is_empty() {
-                    self.whole(&capital(&t), tx, ty, max_w, INK, text_area);
+                    let cut_t = self.fit(&cap, tx, ty, max_w, INK) != cap;
+                    if let Some(rt) = row_tip {
+                        self.info(text_area, format!("{cap}\n{rt}"));
+                    } else if cut_t {
+                        self.info(text_area, cap);
+                    }
                 } else {
                     let top = y + ((h - 18.0) / 2.0).floor();
-                    let cut_t = self.fit(&capital(&t), tx, top, max_w, INK) != capital(&t);
+                    let cut_t = self.fit(&cap, tx, top, max_w, INK) != cap;
                     let cut_s = self.fit(&s, tx, top + 10.0, max_w, colour(*tone)) != s;
-                    // Either line cut: both in full under the pointer.
-                    if cut_t || cut_s {
-                        self.info(text_area, format!("{}\n{s}", capital(&t)));
+                    if let Some(rt) = row_tip {
+                        self.info(text_area, format!("{cap}\n{rt}"));
+                    } else if cut_t || cut_s {
+                        self.info(text_area, format!("{cap}\n{s}"));
                     }
                 }
                 self.fill([x, y + h - 1.0, w, 1.0], 0x20000000);

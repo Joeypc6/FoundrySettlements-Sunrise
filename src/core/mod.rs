@@ -153,6 +153,7 @@ pub mod sculpture;
 pub mod sculpture_materials;
 pub mod site;
 pub mod sites;
+pub mod stock;
 pub mod surgery;
 pub mod tailoring;
 pub mod temperature;
@@ -1114,6 +1115,15 @@ pub trait World {
     fn fish(&mut self, c: ColonistId, water: Pos, luck: f32, tool: &str) -> Result<Vec<(String, u32)>, Reason> {
         let _ = (c, water, luck, tool);
         Err(Reason::Refused("fishing unsupported".into()))
+    }
+    /// Catches an ink sac (or glow ink sac when a glow squid is near) at `water` into cargo.
+    fn fish_ink(&mut self, c: ColonistId, water: Pos) -> Result<Vec<(String, u32)>, Reason> {
+        let _ = (c, water);
+        Err(Reason::Refused("fishing unsupported".into()))
+    }
+    /// Water life counted within 12 blocks of `water` (MOBS P6).
+    fn water_life_near(&self, _water: Pos) -> mobs::water::WaterCounts {
+        mobs::water::WaterCounts::default()
     }
     /// Wears the colonist's `tool` stack by `amount` as the game wears an item (enchantments' durability
     /// effects apply); the damage stays on the stack. Whether it broke: a broken tool is gone from hand

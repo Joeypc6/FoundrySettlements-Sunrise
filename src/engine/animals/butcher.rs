@@ -66,6 +66,16 @@ pub fn slaughter(w: &mut SunriseWorld<'_, '_>, _c: ColonistId, animal: EntityRef
     animal.kill(host).map(|_| ()).map_err(|_| Reason::Refused("couldn't slaughter".into()))
 }
 
+fn stage_size_scale(host: &dyn Host, entity: EntityRef) -> f32 {
+    let Some(kind) = entity.kind(host).and_then(|k| k.id(host)) else { return 1.0 };
+    let stage = if host.living(entity).and_then(|l| l.baby(host)) == Some(true) {
+        crate::core::health::Stage::Baby
+    } else {
+        crate::core::health::Stage::Adult
+    };
+    crate::engine::health::stage_size_factor(host, kind.as_str(), stage)
+}
+
 /// Colonist butchering of `body` at `table` with cook efficiency `factor`: uses `kill()` (no XP / player-only drops) (spec 3.3). A3.
 pub fn butcher(w: &mut SunriseWorld<'_, '_>, _c: ColonistId, body_entity: EntityRef, table: Pos, factor: f32) -> Result<(), Reason> {
     let level = w.level;
@@ -79,7 +89,7 @@ pub fn butcher(w: &mut SunriseWorld<'_, '_>, _c: ColonistId, body_entity: Entity
     }
     let corpse_state = super::read(host, body_entity).and_then(|d| d.corpse);
     let stage = corpse_state.map(|cs| body::stage(&cs)).unwrap_or(Stage::Fresh);
-    let effective = factor.max(0.0) * body::yield_factor(stage);
+    let effective = factor.max(0.0) * body::yield_factor(stage) * stage_size_scale(&*host, body_entity);
     let roll = super::tame::next_roll(now ^ u64::from(body_entity.id()));
     let bones = body::bones_for(stage, roll);
     let burnt = corpse_state.is_some_and(|cs| cs.burnt);
@@ -121,7 +131,7 @@ pub fn interact(host: &mut HostSide<'_>, event: &mut EntityInteractEvent<'_>) ->
     let now = game_time(&*host);
     let corpse_state = super::read(host, entity).and_then(|d| d.corpse);
     let stage = corpse_state.map(|cs| body::stage(&cs)).unwrap_or(Stage::Fresh);
-    let factor = body::yield_factor(stage);
+    let factor = body::yield_factor(stage) * stage_size_scale(&*host, entity);
     let roll = super::tame::next_roll(now ^ u64::from(entity.id()));
     let bones = body::bones_for(stage, roll);
     let burnt = corpse_state.is_some_and(|cs| cs.burnt);

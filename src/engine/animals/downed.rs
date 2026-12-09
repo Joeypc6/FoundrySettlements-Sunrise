@@ -17,6 +17,7 @@ const TAG_RISEN: &str = "foundry.risen";
 const BLUNT_TAG: &str = "foundry:blunt";
 const UNDEAD_TAG: &str = "minecraft:undead";
 const MAP_CAP: usize = 512;
+const BLEED_TICK_STEP: u64 = 100;
 
 static SETTINGS: RwLock<Settings> = RwLock::new(Settings {
     animals: true,
@@ -43,8 +44,10 @@ static SETTINGS: RwLock<Settings> = RwLock::new(Settings {
 static AIR_ITEM: RwLock<Option<ItemKey>> = RwLock::new(None);
 static LAST_BLUNT: Mutex<Option<HashMap<u32, bool>>> = Mutex::new(None);
 static LOW_HEALTH: Mutex<Vec<(u32, bool)>> = Mutex::new(Vec::new());
+static BODY_HITS: Mutex<Vec<(u32, f32, bool)>> = Mutex::new(Vec::new());
 static FORCED: Mutex<Option<HashSet<u32>>> = Mutex::new(None);
 static ON_BED: RwLock<Option<HashSet<u32>>> = RwLock::new(None);
+static BLEEDING: RwLock<Option<HashSet<u32>>> = RwLock::new(None);
 static ROLL_SEQ: AtomicU64 = AtomicU64::new(1);
 
 fn current_settings() -> Settings {
@@ -121,6 +124,31 @@ fn set_on_bed(entity: u32, on: bool) {
 
 fn is_on_bed_cached(entity: u32) -> bool {
     ON_BED.read().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|s| s.contains(&entity))
+}
+
+fn set_bleeding(entity: u32, active: bool) {
+    let mut set = BLEEDING.write().unwrap_or_else(|e| e.into_inner());
+    let set = set.get_or_insert_with(HashSet::new);
+    if active {
+        if set.len() >= MAP_CAP {
+            set.clear();
+        }
+        set.insert(entity);
+    } else {
+        set.remove(&entity);
+    }
+}
+
+fn is_bleeding_cached(entity: u32) -> bool {
+    BLEEDING.read().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|s| s.contains(&entity))
+}
+
+fn is_sharp_damage(damage_type: &str, blunt: bool) -> bool {
+    !blunt
+        && !matches!(
+            crate::core::short(damage_type),
+            "fall" | "in_fire" | "on_fire" | "lava" | "drown" | "starve" | "magic" | "indirect_magic" | "wither" | "freeze" | "cramming"
+        )
 }
 
 fn block_id_at(host: &dyn Host, level: LevelRef, pos: [i32; 3]) -> Option<&str> {
@@ -315,6 +343,14 @@ pub fn damaged(level: &mut dyn HitHost, event: &mut LivingDamagePostEvent<'_>) {
         return;
     }
     let blunt = take_blunt(id);
+    let sharp = is_sharp_damage(event.source.damage_type, blunt);
+    let dmg = event.container.health_damage();
+    {
+        let mut hits = BODY_HITS.lock().unwrap_or_else(|e| e.into_inner());
+        if hits.len() < MAP_CAP {
+            hits.push((id, dmg, sharp));
+        }
+    }
     let Some((health, max)) = level.victim().and_then(|v| Some((v.health()?, v.max_health()?))) else { return };
     if health <= 0.0 || max <= 0.0 || health > max * LOW_HEALTH_SHARE {
         return;
@@ -329,7 +365,37 @@ pub fn damaged(level: &mut dyn HitHost, event: &mut LivingDamagePostEvent<'_>) {
 pub fn ticked(host: &mut HostSide<'_>, event: &mut EntityTickPostEvent<'_>) {
     let HostSide::Server(host) = host else { return };
     let host: &mut dyn ServerHost = *host;
-    if !super::table::get(event.entity).downed {
+    let flags = super::table::get(event.entity);
+    if !flags.corpse && is_bleeding_cached(event.entity) {
+        if let Some(level) = host.level(event.dimension) {
+            let now = level.game_time(&*host).unwrap_or(0).max(0) as u64;
+            if now.wrapping_add(u64::from(event.entity)) % BLEED_TICK_STEP == 0 {
+                if let Some(entity) = host.entity(event.entity) {
+                    if let Some(mut data) = super::read(host, entity) {
+                        if let Some(body) = data.body.as_mut() {
+                            let (downed, dead) = body.tick_bleeding(BLEED_TICK_STEP);
+                            let still = body.bleed_rate() > 0.0 || body.blood_loss > 0.0;
+                            set_bleeding(event.entity, still);
+                            super::write(host, entity, &data);
+                            if dead {
+                                let _ = entity.kill(host);
+                                return;
+                            }
+                            let settings = current_settings();
+                            if downed && !flags.downed && settings.animals && settings.downed && is_downable(&*host, entity, event.kind) {
+                                enter_downed(host, entity, event.kind, now, &settings);
+                            }
+                        } else {
+                            set_bleeding(event.entity, false);
+                        }
+                    } else {
+                        set_bleeding(event.entity, false);
+                    }
+                }
+            }
+        }
+    }
+    if !flags.downed {
         return;
     }
     let Some(level) = host.level(event.dimension) else { return };
@@ -436,6 +502,51 @@ pub fn level_tick(host: &mut dyn ServerHost, _level: LevelRef, state: &mut State
             *AIR_ITEM.write().unwrap_or_else(|e| e.into_inner()) = Some(key);
         }
     }
+    let hits = {
+        let mut queue = BODY_HITS.lock().unwrap_or_else(|e| e.into_inner());
+        std::mem::take(&mut *queue)
+    };
+    for (id, dmg, sharp) in hits {
+        let Some(entity) = host.entity(id) else { continue };
+        let Some(living) = host.living(entity) else { continue };
+        if living.alive(&*host) != Some(true) {
+            continue;
+        }
+        let Some(kind) = entity.kind(&*host).and_then(|k| k.id(&*host)).map(|n| n.as_str().to_owned()) else { continue };
+        if is_hard_excluded_kind(&kind) {
+            continue;
+        }
+        let flags = super::table::get(id);
+        if flags.corpse || has_tag(&*host, entity, TAG_CORPSE) {
+            continue;
+        }
+        let stage = if living.baby(&*host) == Some(true) { crate::core::health::Stage::Baby } else { crate::core::health::Stage::Adult };
+        let mut data = super::read(host, entity).unwrap_or_default();
+        if data.body.is_none() {
+            data.body = crate::engine::health::creature_body(&*host, &kind, stage);
+        }
+        let Some(body) = data.body.as_mut() else { continue };
+        let seed = now ^ (u64::from(id) << 13) ^ ROLL_SEQ.fetch_add(1, Ordering::Relaxed);
+        let Some(outcome) = body.hit(dmg, sharp, seed) else { continue };
+        let bleeding = body.bleed_rate() > 0.0 || body.blood_loss > 0.0;
+        set_bleeding(id, bleeding);
+        super::write(host, entity, &data);
+        if outcome.vital_killed {
+            let _ = entity.kill(host);
+            continue;
+        }
+        if outcome.downed && settings.animals && settings.downed && is_downable(&*host, entity, &kind) && !flags.downed && !has_tag(&*host, entity, TAG_DOWNED) {
+            enter_downed(host, entity, &kind, now, &settings);
+            if let Some(uuid) = entity.uuid(host) {
+                let until = knock::wake_at(now, &settings, false);
+                for camp in &mut state.camps {
+                    if let Some(row) = camp.herd.iter_mut().find(|a| a.uuid == uuid) {
+                        row.data.down_until = until;
+                    }
+                }
+            }
+        }
+    }
     let pending = {
         let mut queue = LOW_HEALTH.lock().unwrap_or_else(|e| e.into_inner());
         std::mem::take(&mut *queue)
@@ -525,6 +636,10 @@ pub fn wake(host: &mut dyn ServerHost, animal: EntityRef) -> bool {
     }
     let mut data = super::read(host, animal).unwrap_or_default();
     data.down_until = 0;
+    if let Some(body) = data.body.as_mut() {
+        body.heal(4.0);
+        set_bleeding(animal.id(), body.bleed_rate() > 0.0 || body.blood_loss > 0.0);
+    }
     super::write(host, animal, &data);
     sync_herd_down_until(host, animal, 0);
     true
@@ -536,8 +651,10 @@ pub fn reset() {
     *AIR_ITEM.write().unwrap_or_else(|e| e.into_inner()) = None;
     *LAST_BLUNT.lock().unwrap_or_else(|e| e.into_inner()) = None;
     LOW_HEALTH.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    BODY_HITS.lock().unwrap_or_else(|e| e.into_inner()).clear();
     *FORCED.lock().unwrap_or_else(|e| e.into_inner()) = None;
     *ON_BED.write().unwrap_or_else(|e| e.into_inner()) = None;
+    *BLEEDING.write().unwrap_or_else(|e| e.into_inner()) = None;
 }
 
 #[cfg(test)]
