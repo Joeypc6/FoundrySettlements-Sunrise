@@ -739,6 +739,7 @@ pub struct Runtime {
     pub fish_rod: bool,
     pub fish_carry: u32,
     pub pond_dist: Option<i32>,
+    pub fish_water: super::mobs::water::WaterCounts,
     /// Builder-made blocks (timber frame, shingles) unfinished orders still need, as of the last plan.
     pub made_need: Counts,
     /// Every item unfinished orders still have to place, as of the last plan (crafters make what's short).

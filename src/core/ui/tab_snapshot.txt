@@ -262,6 +262,7 @@
   Text { text: Key { key: "screen.foundry_settlements.fish_rod_no", args: [] }, tone: Ink } => Nothing
   Text { text: Key { key: "screen.foundry_settlements.fish_no_pond", args: [Lit("50")] }, tone: Muted } => Nothing
   Text { text: Key { key: "screen.foundry_settlements.fish_carrying", args: [Lit("0"), Lit("10")] }, tone: Muted } => Nothing
+  Text { text: Key { key: "screen.foundry_settlements.fish_nearby", args: [Lit("bite x0.8")] }, tone: Muted } => Nothing
 == HutTab(12, 4)
   sprite tab_left_side1 [0.0, 10.0, 32.0, 26.0]
   sprite info [5.0, 13.0, 20.0, 20.0]

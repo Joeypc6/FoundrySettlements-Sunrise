@@ -3,6 +3,7 @@
 //! vanilla fishing table with luck, and he walks home with 10 fish.
 
 use super::camp::Camp;
+use super::mobs::water::{self, WaterCounts};
 use super::{BlockView, Counts, Pos, Reason, ToolKind, Work, World, manhattan};
 
 /// A water block must lie within this many blocks of the stand spot (`MIN_DISTANCE_TO_WATER`).
@@ -55,9 +56,29 @@ pub fn catch_p(skill: u32) -> f32 {
     bite_slots(skill) as f32 / BITE_DIE as f32
 }
 
+/// The chance of a bite per roll with nearby water life applied.
+pub fn catch_p_with(skill: u32, counts: WaterCounts, enabled: bool) -> f32 {
+    (catch_p(skill) * water::bite_multiplier(counts, enabled)).clamp(0.0, 1.0)
+}
+
 /// Whether the roll `r` bites for `skill` (the pure form of the check).
 pub fn bites(skill: u32, r: u64) -> bool {
     r % u64::from(BITE_DIE) < u64::from(bite_slots(skill))
+}
+
+/// Whether the roll `r` bites for `skill` with nearby water life applied.
+pub fn bites_with(skill: u32, counts: WaterCounts, enabled: bool, r: u64) -> bool {
+    if !enabled {
+        return bites(skill, r);
+    }
+    let slots = (catch_p_with(skill, counts, enabled) * 10_000.0).round() as u64;
+    r % 10_000 < slots
+}
+
+/// Whether the roll `r` turns the catch into an ink sac or glow ink sac.
+pub fn is_ink_catch(counts: WaterCounts, enabled: bool, r: u64) -> bool {
+    let p = water::ink_chance(counts, enabled);
+    p > 0.0 && (r % 10_000) < (p * 10_000.0).round() as u64
 }
 
 /// A cheap well-mixed value from a seed (splitmix64).
@@ -73,9 +94,19 @@ pub fn checks_until_bite(skill: u32, seed: u64) -> u32 {
     (1..=MAX_CHECKS).find(|n| bites(skill, mix(seed.wrapping_add(u64::from(*n))))).unwrap_or(MAX_CHECKS)
 }
 
+/// Bite rolls until one hits, with nearby water life applied.
+pub fn checks_until_bite_with(skill: u32, counts: WaterCounts, enabled: bool, seed: u64) -> u32 {
+    (1..=MAX_CHECKS).find(|n| bites_with(skill, counts, enabled, mix(seed.wrapping_add(u64::from(*n))))).unwrap_or(MAX_CHECKS)
+}
+
 /// The cast's dwell: the base cast time, then a roll every 5 ticks until it hits; skill makes it shorter.
 pub fn cast_ticks(base: u32, skill: u32, seed: u64) -> u32 {
     base + FISHING_TIMEOUT * checks_until_bite(skill, seed)
+}
+
+/// The cast's dwell with nearby water life applied.
+pub fn cast_ticks_with(base: u32, skill: u32, counts: WaterCounts, enabled: bool, seed: u64) -> u32 {
+    base + FISHING_TIMEOUT * checks_until_bite_with(skill, counts, enabled, seed)
 }
 
 /// Whether a pond `dist` blocks from the hut is far enough to complain about.
@@ -161,12 +192,19 @@ pub fn find_ponds(w: &dyn World, home: Pos, range: i32, known: &[Pos], want: usi
 }
 
 impl Camp {
-    /// The cast lands: roll the table with luck = the primary skill, wear the rod's stack one.
+    /// The cast lands: roll the table with luck = the primary skill (+1 with a dolphin), or an ink sac with squids, and wear the rod's stack one.
     pub(crate) fn do_fish(&mut self, i: usize, w: &mut dyn World, water: Pos) -> Result<bool, Reason> {
         let id = self.colonists[i].id;
         let rod = self.ready_tool(id, w, ToolKind::Rod)?;
-        let luck = self.colonists[i].skill(Work::Fish) as f32;
-        let _ = w.fish(id, water, luck, &rod)?;
+        let counts = w.water_life_near(water);
+        let enabled = self.rt.rules.fisher_water_life;
+        let ink_roll = mix(w.time() ^ (u64::from(id.0) << 24) ^ ((water[0] as u64) << 40) ^ (water[2] as u64));
+        if is_ink_catch(counts, enabled, ink_roll) {
+            let _ = w.fish_ink(id, water)?;
+        } else {
+            let luck = self.colonists[i].skill(Work::Fish) as f32 + water::luck_bonus(counts, enabled);
+            let _ = w.fish(id, water, luck, &rod)?;
+        }
         // The rod's own stack wears (vanilla durability, saved with it); a broken rod is gone and the
         // next job fetches another from stock.
         if w.wear_tool(id, &rod, super::research_effects::tool_wear(self, 1, w.time())) == Ok(true) {
