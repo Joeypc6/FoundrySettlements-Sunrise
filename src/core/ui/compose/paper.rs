@@ -411,6 +411,58 @@ impl C<'_> {
                 let tip = self.wrap(&self.txt(tip), HINT_W).join("\n");
                 self.info([x, y, self.w(&shown) + 4.0, h], format!("{s}\n{tip}"));
             }
+            Row::Trade { icon, title, colony, trader, price, price_tone, qty, accepted, enabled, tip } => {
+                if !icon.is_empty() {
+                    self.cmds.push(Cmd::Item { item: icon.clone(), at: [x + 2.0, y + ((h - 16.0) / 2.0).floor()], size: 16.0 });
+                }
+                let ink = if *accepted { INK } else { OFF };
+                let name = capital(&self.txt(title));
+                self.fit(&name, x + 21.0, ty, 104.0, ink);
+                let col_s = if *colony > 0 { colony.to_string() } else { "-".to_owned() };
+                self.right(&col_s, x + 154.0, ty, if *accepted && *colony > 0 { INK } else { OFF });
+                let price_s = self.txt(price);
+                let p_col = if *accepted { colour(*price_tone) } else { OFF };
+                self.center(&price_s, x + 156.0, 44.0, ty, p_col, false);
+                let row_tip = tip.as_ref().map(|t| self.txt(t)).filter(|s| !s.is_empty());
+                if let Some(rt) = row_tip {
+                    self.info([x, y, 200.0, h], format!("{name}\n{rt}"));
+                }
+                let by = y + ((h - 14.0) / 2.0).floor();
+                let bh = 14.0;
+                let single = *colony <= 1 && *trader <= 1;
+                let can_sell = *accepted && *enabled && *colony > 0 && *qty > -(*colony as i32);
+                let can_buy = *accepted && *enabled && *trader > 0 && *qty < (*trader as i32);
+                let step_btn = |c: &mut Self, bx: f32, bw: f32, label: &str, op: u16, on: bool| {
+                    let id = c.id(Act::TradeStep, (index.1 as u16) * 8 + op);
+                    let rect = [bx, by, bw, bh];
+                    let bg = if !on { 0x18000000 } else if c.hovered(rect) { 0x48FFD36B } else { 0x28000000 };
+                    c.fill(rect, bg);
+                    c.center(label, bx, bw, by + 3.0, if on { INK } else { OFF }, false);
+                    let btip = if on { None } else if !*accepted { Some(c.key("ui.foundry_settlements.trade_not_accepted")) } else { None };
+                    c.hit(rect, Target::Send(id), on, btip);
+                };
+                let cx = x + 202.0;
+                if single {
+                    step_btn(self, cx + 18.0, 14.0, "-", 2, can_sell);
+                    let qty_s = if *qty > 0 { format!("+{qty}") } else if *qty < 0 { qty.to_string() } else { "0".to_owned() };
+                    let q_col = if *qty > 0 { GOOD } else if *qty < 0 { 0xFF8B4513 } else { MUTED };
+                    self.center(&qty_s, cx + 33.0, 26.0, ty, q_col, false);
+                    step_btn(self, cx + 60.0, 14.0, "+", 3, can_buy);
+                } else {
+                    step_btn(self, cx, 12.0, "<<", 0, can_sell);
+                    step_btn(self, cx + 13.0, 10.0, "<", 1, can_sell);
+                    step_btn(self, cx + 24.0, 10.0, "-", 2, can_sell);
+                    let qty_s = if *qty > 0 { format!("+{qty}") } else if *qty < 0 { qty.to_string() } else { "0".to_owned() };
+                    let q_col = if *qty > 0 { GOOD } else if *qty < 0 { 0xFF8B4513 } else { MUTED };
+                    self.center(&qty_s, cx + 35.0, 24.0, ty, q_col, false);
+                    step_btn(self, cx + 60.0, 10.0, "+", 3, can_buy);
+                    step_btn(self, cx + 71.0, 10.0, ">", 4, can_buy);
+                    step_btn(self, cx + 82.0, 12.0, ">>", 5, can_buy);
+                }
+                let trd_s = if *trader > 0 { trader.to_string() } else { "-".to_owned() };
+                self.right(&trd_s, x + w - 2.0, ty, if *trader > 0 { INK } else { OFF });
+                self.fill([x, y + h - 1.0, w, 1.0], 0x20000000);
+            }
         }
     }
 }

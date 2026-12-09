@@ -199,8 +199,8 @@ fn with_camp<R>(host: &mut dyn ServerHost, camp_id: &CampKey, screen: Screen, vi
         // The overview's food, the stock the stock window lists, and the bills of the body sheet and the operations windows are
         // judged by (the doctor's medicine and parts).
         let bills = matches!(screen, Screen::ColonistTab(_, slot) if slot == ui::registry::slot(&ui::body::OPERATIONS));
-        if bills || matches!(screen, Screen::Camp | Screen::Stock | Screen::Bench | Screen::Golems | Screen::Operations(_) | Screen::OperationPart(..)) {
-            if camp.rt.stockpiles.is_empty() && matches!(screen, Screen::Stock | Screen::Camp | Screen::Bench) {
+        if bills || matches!(screen, Screen::Camp | Screen::Stock | Screen::Trade | Screen::Bench | Screen::Golems | Screen::Operations(_) | Screen::OperationPart(..)) {
+            if camp.rt.stockpiles.is_empty() && matches!(screen, Screen::Stock | Screen::Trade | Screen::Camp | Screen::Bench) {
                 camp.plan(&mut w);
             }
             for &p in &camp.rt.stockpiles {
@@ -210,6 +210,8 @@ fn with_camp<R>(host: &mut dyn ServerHost, camp_id: &CampKey, screen: Screen, vi
             }
             if screen == Screen::Stock {
                 live.stock_entries = crate::core::stock::aggregate(&camp, &w, true);
+            } else if screen == Screen::Trade {
+                live.stock_entries = crate::core::stock::aggregate(&camp, &w, false);
             }
         }
         drop(w);

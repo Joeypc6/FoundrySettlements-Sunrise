@@ -94,10 +94,12 @@ pub enum Act {
     WorkCell = 130,
     /// The Work window's manual priorities switch.
     WorkMode = 131,
+    /// Row = `row * 8 + op` in the Trade window (op: 0=-all, 1=-10, 2=-1, 3=+1, 4=+10, 5=+all).
+    TradeStep = 132,
 }
 
 impl Act {
-    pub const ALL: [Act; 34] = [
+    pub const ALL: [Act; 35] = [
         Act::Tab,
         Act::Close,
         Act::Back,
@@ -134,6 +136,7 @@ impl Act {
         Act::SheetRow,
         Act::WorkCell,
         Act::WorkMode,
+        Act::TradeStep,
     ];
 
     pub fn from_u8(v: u8) -> Option<Act> {

@@ -64,7 +64,7 @@ pub fn view(camp: &Camp, screen: Screen, viewer: u128, live: &Live, scroll: u16)
     let mut sheet = match screen {
         Screen::Stock => super::stock::page(rows, live),
         Screen::Orders => super::zones::page(rows),
-        Screen::Trade => super::trade::page(rows),
+        Screen::Trade => super::trade::page(rows, live),
         Screen::Bench => super::bench::page(rows, live),
         Screen::Activity => super::activity::page(rows, live),
         Screen::Operations(id) => super::operations::page(rows, id, live)?,
@@ -128,6 +128,36 @@ pub fn resolve(t: &Targets, id: Id) -> Option<Click> {
             Page::Rows { .. } => None,
         }),
         Act::SheetRow => t.rows.get(row).filter(|c| **c != Click::Nothing).cloned(),
+        Act::TradeStep => {
+            let r = row / 8;
+            let op = (row % 8) as u8;
+            resolve_trade_step(t.rows.get(r)?, op)
+        }
+        _ => None,
+    }
+}
+
+fn resolve_trade_step(base: &Click, op: u8) -> Option<Click> {
+    use crate::core::traders::Act as Deal;
+    if op > 5 {
+        return None;
+    }
+    match base {
+        Click::Trade(Deal::AdjustItem { item, .. }) => {
+            let delta = match op {
+                0 => -1_000_000,
+                1 => -10,
+                2 => -1,
+                3 => 1,
+                4 => 10,
+                5 => 1_000_000,
+                _ => return None,
+            };
+            Some(Click::Trade(Deal::AdjustItem { item: item.clone(), delta }))
+        }
+        Click::Trade(Deal::TogglePrisoner(id)) => (op <= 2 || op >= 3).then_some(Click::Trade(Deal::TogglePrisoner(*id))),
+        Click::Trade(Deal::ToggleAnimal(u)) => (op <= 2 || op >= 3).then_some(Click::Trade(Deal::ToggleAnimal(*u))),
+        Click::Trade(Deal::ToggleCaptive(i)) => (op <= 2 || op >= 3).then_some(Click::Trade(Deal::ToggleCaptive(*i))),
         _ => None,
     }
 }
