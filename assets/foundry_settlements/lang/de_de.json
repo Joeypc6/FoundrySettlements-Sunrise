@@ -1547,6 +1547,7 @@
   "sculpture.foundry_settlements.description": "Skulptur (%s, %s) %s. Von %s.",
   "sculpture.foundry_settlements.no_subject": "Kein solcher Siedler.",
   "sculpture.foundry_settlements.too_many": "%s Skulpturen warten bereits.",
+  "sculpture.foundry_settlements.unknown_material": "Unbekanntes Skulpturenmaterial.",
   "screen.foundry_settlements.wo_name_level": "#%s %s (Stufe %s)",
   "screen.foundry_settlements.wo_name": "#%s %s",
   "screen.foundry_settlements.wo_stage": "Stufe: %s %s/%s",

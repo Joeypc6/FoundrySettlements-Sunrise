@@ -1,0 +1,22 @@
+[
+  { "id": "stone", "label": "stone", "item": "minecraft:stone", "category": "stone", "volume": 1, "beauty_factor": 1.1, "tint": [255, 255, 255] },
+  { "id": "granite", "label": "granite", "item": "minecraft:granite", "category": "stone", "volume": 1, "beauty_factor": 1.1, "tint": [188, 128, 108] },
+  { "id": "diorite", "label": "diorite", "item": "minecraft:diorite", "category": "stone", "volume": 1, "beauty_factor": 1.1, "tint": [238, 238, 242] },
+  { "id": "andesite", "label": "andesite", "item": "minecraft:andesite", "category": "stone", "volume": 1, "beauty_factor": 1.1, "tint": [168, 172, 174] },
+  { "id": "deepslate", "label": "deepslate", "item": "minecraft:cobbled_deepslate", "category": "stone", "volume": 1, "beauty_factor": 1.1, "tint": [104, 108, 118] },
+  { "id": "sandstone", "label": "sandstone", "item": "minecraft:sandstone", "category": "stone", "volume": 1, "beauty_factor": 1.1, "tint": [232, 214, 158] },
+  { "id": "blackstone", "label": "blackstone", "item": "minecraft:blackstone", "category": "stone", "volume": 1, "beauty_factor": 1.15, "tint": [72, 68, 78] },
+  { "id": "obsidian", "label": "obsidian", "item": "minecraft:obsidian", "category": "stone", "volume": 1, "beauty_factor": 1.3, "tint": [62, 44, 86] },
+  { "id": "oak", "label": "oak", "item": "minecraft:oak_planks", "category": "wood", "volume": 2, "beauty_factor": 1.0, "tint": [196, 154, 98] },
+  { "id": "spruce", "label": "spruce", "item": "minecraft:spruce_planks", "category": "wood", "volume": 2, "beauty_factor": 1.0, "tint": [132, 92, 58] },
+  { "id": "birch", "label": "birch", "item": "minecraft:birch_planks", "category": "wood", "volume": 2, "beauty_factor": 1.0, "tint": [224, 206, 154] },
+  { "id": "jungle", "label": "jungle", "item": "minecraft:jungle_planks", "category": "wood", "volume": 2, "beauty_factor": 1.0, "tint": [186, 130, 96] },
+  { "id": "acacia", "label": "acacia", "item": "minecraft:acacia_planks", "category": "wood", "volume": 2, "beauty_factor": 1.0, "tint": [196, 110, 62] },
+  { "id": "dark_oak", "label": "dark oak", "item": "minecraft:dark_oak_planks", "category": "wood", "volume": 2, "beauty_factor": 1.0, "tint": [94, 64, 40] },
+  { "id": "mangrove", "label": "mangrove", "item": "minecraft:mangrove_planks", "category": "wood", "volume": 2, "beauty_factor": 1.0, "tint": [150, 66, 60] },
+  { "id": "cherry", "label": "cherry", "item": "minecraft:cherry_planks", "category": "wood", "volume": 2, "beauty_factor": 1.05, "tint": [232, 178, 174] },
+  { "id": "bamboo", "label": "bamboo", "item": "minecraft:bamboo_planks", "category": "wood", "volume": 2, "beauty_factor": 1.0, "tint": [210, 192, 102] },
+  { "id": "iron", "label": "iron", "item": "minecraft:iron_ingot", "category": "metal", "volume": 1, "beauty_factor": 1.0, "tint": [214, 218, 224] },
+  { "id": "copper", "label": "copper", "item": "minecraft:copper_ingot", "category": "metal", "volume": 1, "beauty_factor": 1.05, "tint": [214, 126, 86] },
+  { "id": "gold", "label": "gold", "item": "minecraft:gold_ingot", "category": "metal", "volume": 1, "beauty_factor": 1.5, "tint": [248, 214, 72] }
+]

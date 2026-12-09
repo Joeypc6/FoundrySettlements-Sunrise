@@ -83,6 +83,7 @@ fn subject_comes_from_the_colony_history() {
         pos: [0, 0, 0],
         size: Size::Large,
         material: Material::Stone,
+        material_id: None,
         quality: Quality::Good,
         beauty: 220,
         sculptor: "Bram".into(),
@@ -140,6 +141,7 @@ fn waits_without_a_table_or_material_and_forgets_broken_sculptures() {
         pos: [5, 64, 5],
         size: Size::Small,
         material: Material::Wood,
+        material_id: None,
         quality: Quality::Normal,
         beauty: 50,
         sculptor: "X".into(),
@@ -161,4 +163,65 @@ fn the_studio_saves_and_old_saves_load() {
     assert_eq!(back.studio, camp.studio);
     let loaded: Camp = serde_json::from_str(&old).unwrap();
     assert!(loaded.studio.is_empty());
+}
+
+#[test]
+fn sculpture_materials_cover_woods_stones_metals_and_ores_with_tints() {
+    use crate::core::sculpture_materials as sm;
+    let all = sm::all();
+    for key in ["stone", "granite", "deepslate", "oak", "spruce", "birch", "iron", "gold", "copper", "plasteel", "steel", "silver", "jade", "uranium"] {
+        let mat = sm::resolve(key).unwrap_or_else(|| panic!("missing sculpture material {key}"));
+        assert_eq!(sm::tint_for_slot(mat.slot), mat.tint, "slot tint mismatch for {key}");
+        if key == "stone" {
+            assert_eq!(mat.slot, 0);
+            assert_eq!(mat.tint, sm::NO_TINT);
+        } else {
+            assert_ne!(mat.tint, sm::NO_TINT, "{key} should have a non-neutral tint");
+            assert!(mat.slot > 0 && mat.slot < sm::MAX_SLOTS, "{key} slot out of range");
+        }
+    }
+    assert_eq!(sm::resolve("wood").unwrap().id, "oak");
+    assert_eq!(sm::resolve("metal").unwrap().id, "iron");
+    assert!(all.len() <= sm::MAX_SLOTS, "slots fit in blockstate property");
+}
+
+#[test]
+fn sculpture_order_stages_material_blockstate_property() {
+    use crate::core::sculpture_materials as sm;
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    grass(&mut m);
+    m.blocks.insert([2, 64, 2], BlockView::Block { id: TABLE.into(), mature: false });
+    let jade = sm::resolve("jade").unwrap();
+    stock(&mut m, &jade.item, 16);
+    let order = order_sculpture_material(&mut camp, None, Size::Small, "jade").unwrap();
+    let mut stages = Vec::new();
+    let mut reserved = Vec::new();
+    let mut cargo = Counts::new();
+    cargo.insert(jade.item.clone(), 16);
+    camp.stage_sculpt(order, [2, 64, 2], &m, &cargo, &mut stages, &mut reserved).unwrap();
+    let place = stages.last().unwrap();
+    match &place.action {
+        crate::core::jobs::Action::Place { props, .. } => {
+            assert!(props.iter().any(|(k, v)| k == "material" && v == &jade.slot.to_string()), "props={props:?}");
+        }
+        other => panic!("expected Place, got {other:?}"),
+    }
+}
+
+#[test]
+fn sculpture_models_carry_tintindex_and_blocks_define_material_property() {
+    for size in ["small", "large", "grand"] {
+        let model_path = format!("assets/foundry_settlements/models/block/sculpture_{size}.json");
+        let model: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&model_path).unwrap()).unwrap();
+        for elem in model["elements"].as_array().unwrap() {
+            for (fname, face) in elem["faces"].as_object().unwrap() {
+                assert_eq!(face["tintindex"], 0, "{model_path} face {fname} missing tintindex 0");
+            }
+        }
+        let block_path = format!("data/foundry_settlements/sunrise/block/sculpture_{size}.json");
+        let block: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&block_path).unwrap()).unwrap();
+        assert_eq!(block["state_properties"]["material"]["type"], "enum", "{block_path} missing material property");
+        assert_eq!(block["default_state"]["material"], "0", "{block_path} missing default material");
+    }
 }
