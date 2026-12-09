@@ -588,7 +588,8 @@ impl Hooks for Mod {
             return match host {
                 HostSide::Server(host) => engine::prison_camp_world::interact(host, event)
                     .or_else(|| engine::rumour_world::interact(host, event))
-                    .or_else(|| engine::village_convert::interact(host, event)),
+                    .or_else(|| engine::village_convert::interact(host, event))
+                    .or_else(|| engine::screens::colonist_interact(host, event)),
                 HostSide::Client(_) => None,
             };
         }

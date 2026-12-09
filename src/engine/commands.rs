@@ -16,7 +16,7 @@ use crate::core::screens::Screen;
 use crate::core::ui::{body, social};
 use crate::core::sites;
 use crate::core::Face;
-use crate::core::sculpture::{Material, Size, order_sculpture};
+use crate::core::sculpture::Size;
 use crate::core::{ColonistId, Work, short};
 use mod_api::*;
 use std::cell::RefCell;
@@ -2775,14 +2775,14 @@ pub fn all() -> Vec<CommandRegistration> {
             let Some(size) = word(cmd, "size").and_then(Size::parse) else {
                 return fail(tr!("message.foundry_settlements.sculpt_size", "Size: small, large or grand."));
             };
-            let Some(material) = word(cmd, "material").and_then(Material::parse) else {
-                return fail(tr!("message.foundry_settlements.sculpt_material", "Material: wood, stone or metal."));
+            let Some(mat) = word(cmd, "material").and_then(crate::core::sculpture_materials::resolve) else {
+                return fail(tr!("message.foundry_settlements.sculpt_material", "Material: wood, stone, metal, or any wood/stone/ore type."));
             };
             with_camp(host, source, |host, camp| {
                 // `camp` as the name: a sculpture of the colony's best-known deed.
                 let about = if name.eq_ignore_ascii_case("camp") { None } else { Some(colonist(camp, &name)?) };
-                let id = order_sculpture(camp, about, size, material).map_err(|l| Box::new(super::lang::text(&l)))?;
-                say(host, tr!("message.foundry_settlements.sculpt_ordered", "Sculpture #%s ordered: %s %s. A sculptor's table and Art workers will carve it.", id, size.name(), material.name()));
+                let id = crate::core::sculpture::order_sculpture_material(camp, about, size, &mat.id).map_err(|l| Box::new(super::lang::text(&l)))?;
+                say(host, tr!("message.foundry_settlements.sculpt_ordered", "Sculpture #%s ordered: %s %s. A sculptor's table and Art workers will carve it.", id, size.name(), mat.label.as_str()));
                 Ok(1)
             })
         }),
