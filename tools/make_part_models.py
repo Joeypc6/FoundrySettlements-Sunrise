@@ -243,7 +243,58 @@ def build_elements(boxes, tex="#part"):
     ]
 
 
-def write_natural_models():
+def write_ground_pool_texture():
+    tdir = os.path.join(ASSETS, "textures", "item")
+    os.makedirs(tdir, exist_ok=True)
+    grid = [
+        "................",
+        ".....ddd........",
+        "...ddmmmdd......",
+        "..dmmmmmmd..dd..",
+        ".dmmhmmmmmd.dmd.",
+        ".dmhhmmmmmddmd..",
+        ".dmmmmmmmmmmmd..",
+        "..dmmmmmmmmmd...",
+        "..dmmhmmmmmmdd..",
+        "...dmmmmmmmmmd..",
+        "..dmmmmmmmmmd...",
+        "..ddmmmmmmd.....",
+        "....ddmmdd..dd..",
+        "......dd...dmd..",
+        "............d...",
+        "................",
+    ]
+    pal = {"d": (78, 12, 12, 235), "m": (118, 18, 18, 245), "h": (152, 28, 26, 255)}
+    img = Image.new("RGBA", (16, 16), (0, 0, 0, 0))
+    px = img.load()
+    for y, row in enumerate(grid):
+        for x, ch in enumerate(row):
+            if ch in pal:
+                px[x, y] = pal[ch]
+    img.save(os.path.join(tdir, "part_ground_pool.png"))
+
+
+def write_ground_part_textures():
+    tdir = os.path.join(ASSETS, "textures", "item")
+    bdir = os.path.join(ASSETS, "textures", "block")
+    os.makedirs(tdir, exist_ok=True)
+    for kind in NATURAL:
+        src = Image.open(os.path.join(bdir, f"placed_part_{kind}_raw_fresh.png")).convert("RGBA")
+        out = Image.new("RGBA", (16, 16), (0, 0, 0, 255))
+        sp, op = src.load(), out.load()
+        for y in range(16):
+            for x in range(16):
+                r, g, b, a = sp[x, y]
+                # Wet darker blood tint: darken green/blue more than red and add subtle wet sheen
+                wet = (x + y * 3) % 7 == 0
+                nr = max(0, min(255, int(r * (0.92 if wet else 0.78) + (18 if wet else 8))))
+                ng = max(0, min(255, int(g * 0.48)))
+                nb = max(0, min(255, int(b * 0.48)))
+                op[x, y] = (nr, ng, nb, a)
+        out.save(os.path.join(tdir, f"part_{kind}_ground.png"))
+
+
+def write_natural_models(with_ground=False):
     for kind in NATURAL:
         tex = f"{NS}:block/placed_part_{kind}_raw_fresh"
         put_json(f"models/item/part_{kind}_3d.json", {
@@ -256,6 +307,24 @@ def write_natural_models():
             "parent": f"{NS}:block/placed_part_{kind}_fresh",
             "display": DISPLAY_CASE,
         })
+        if with_ground:
+            gtex = f"{NS}:item/part_{kind}_ground"
+            pool_tex = f"{NS}:item/part_ground_pool"
+            pool = {
+                "from": [0.5, 0.05, 0.5],
+                "to": [15.5, 0.15, 15.5],
+                "faces": {
+                    "up": {"texture": "#pool", "uv": [0, 0, 16, 16]},
+                    "down": {"texture": "#pool", "uv": [0, 0, 16, 16]},
+                },
+            }
+            lifted = [((lo[0], round(lo[1] + 0.15, 2), lo[2]), (hi[0], round(hi[1] + 0.15, 2), hi[2]), region, named)
+                      for lo, hi, region, named in SHAPES[kind]]
+            put_json(f"models/item/part_{kind}_ground.json", {
+                "textures": {"part": gtex, "pool": pool_tex, "particle": gtex},
+                "display": DISPLAY_HELD,
+                "elements": [pool] + build_elements(lifted),
+            })
 
 
 def write_prosthetic_models():
@@ -313,7 +382,10 @@ def write_item_definitions(with_ground=False):
 def main():
     with_ground = "--ground" in sys.argv
     write_tier_textures()
-    write_natural_models()
+    if with_ground:
+        write_ground_pool_texture()
+        write_ground_part_textures()
+    write_natural_models(with_ground=with_ground)
     write_prosthetic_models()
     write_item_definitions(with_ground=with_ground)
     print(f"wrote 3D models and item definitions for {len(NATURAL)} natural + {len(PROSTHETICS)} prosthetic parts (ground={with_ground})")
