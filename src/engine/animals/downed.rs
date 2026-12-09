@@ -416,10 +416,9 @@ pub fn size(host: &dyn Host, event: &mut EntitySizeEvent<'_>) {
     }
     let Some(kind) = event.entity.kind(host).and_then(|k| k.id(host)) else { return };
     let kind = kind.as_str();
-    if is_hard_excluded_kind(kind) || matches!(kind, "minecraft:villager" | "minecraft:wandering_trader") {
-        return;
-    }
-    if super::def(host, kind).is_none() {
+    if !crate::core::animals::corpse::is_corpse_eligible_kind(kind)
+        || matches!(kind, "minecraft:villager" | "minecraft:wandering_trader")
+    {
         return;
     }
     let base_width = host.entity_type_dimensions(kind).map(|d| d.width).unwrap_or(event.old_size[0]);

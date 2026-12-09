@@ -1,6 +1,6 @@
 //! The lying pose of downed animals and bodies (client). Filled by A1.
 
-use crate::core::animals::knock::is_hard_excluded_kind;
+use crate::core::animals::corpse::is_corpse_eligible_kind;
 use mod_api::*;
 use std::collections::HashMap;
 use std::f32::consts::FRAC_PI_2;
@@ -52,11 +52,7 @@ fn lying_pose(base: [f32; 9], width: f32, height: f32) -> PartPose {
 /// A1.
 pub fn render(host: &dyn ClientHost, event: &mut RenderLivingPreEvent<'_>) {
     let kind = event.entity.kind;
-    if is_hard_excluded_kind(kind) || matches!(kind, "minecraft:villager" | "minecraft:wandering_trader") {
-        note(event.entity.id, None);
-        return;
-    }
-    if super::def(host, kind).is_none() {
+    if !is_corpse_eligible_kind(kind) {
         note(event.entity.id, None);
         return;
     }
