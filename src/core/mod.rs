@@ -29,6 +29,7 @@ pub mod build_menu;
 pub mod build_supply;
 pub mod build_orders;
 pub mod placement;
+pub mod props;
 pub mod building;
 pub mod burns;
 pub mod camp;

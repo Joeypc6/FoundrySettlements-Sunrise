@@ -245,11 +245,18 @@ impl BuildOrder {
     pub fn bounds(&self) -> (Pos, Pos) {
         let mut min = [i32::MAX; 3];
         let mut max = [i32::MIN; 3];
-        for i in 0..self.blueprint.parts.len() {
+        for (i, part) in self.blueprint.parts.iter().enumerate() {
             let p = self.part_pos(i);
             for k in 0..3 {
                 min[k] = min[k].min(p[k]);
                 max[k] = max[k].max(p[k]);
+            }
+            let turn = part.facing.map(|f| (f + self.rot) % 4);
+            if let Some((other, _, _)) = blueprint::second_half(&part.block, p, turn) {
+                for k in 0..3 {
+                    min[k] = min[k].min(other[k]);
+                    max[k] = max[k].max(other[k]);
+                }
             }
         }
         (min, max)
@@ -1573,10 +1580,16 @@ impl Camp {
             clear_total: 0,
             fill_total: 0,
         };
-        for i in 0..order.blueprint.parts.len() {
+        for (i, part) in order.blueprint.parts.iter().enumerate() {
             let p = order.part_pos(i);
             if self.restricted(p) {
                 return Err(line!("error.foundry_settlements.overlaps_restricted", "the blueprint overlaps a restricted zone at %s", format!("{p:?}")));
+            }
+            let turn = part.facing.map(|f| (f + order.rot) % 4);
+            if let Some((other, _, _)) = blueprint::second_half(&part.block, p, turn) {
+                if self.restricted(other) {
+                    return Err(line!("error.foundry_settlements.overlaps_restricted", "the blueprint overlaps a restricted zone at %s", format!("{other:?}")));
+                }
             }
         }
         let mut plot = order.bounds();
