@@ -5,11 +5,31 @@ use crate::core::animals::corpse::{self as body, CorpseHitKind, Stack, Stage};
 use crate::core::animals::{CorpseState, Note, Settings, TAG_CORPSE};
 use crate::engine::state::{self, Deferred, State};
 use mod_api::*;
-use std::sync::{Mutex, RwLock};
+use std::sync::{Mutex, OnceLock, RwLock};
 
+const NET_ANIMAL_CORPSES: &str = "foundry_settlements:animal_corpses";
 const LIST_CAP: usize = 1024;
 const MARK_CAP: usize = 512;
 const SWEEP_STEP: u64 = 20;
+
+#[derive(Wire, Clone, Debug, PartialEq, Eq, Default)]
+pub struct AnimalCorpseStage {
+    pub id: u32,
+    pub stage: u8,
+}
+
+#[derive(Wire, Clone, Debug, PartialEq, Eq, Default)]
+pub struct AnimalCorpseStages {
+    pub all: Vec<AnimalCorpseStage>,
+}
+
+pub fn stage_byte(stage: Stage) -> u8 {
+    match stage {
+        Stage::Fresh => 0,
+        Stage::Rotting => 1,
+        Stage::Dessicated | Stage::Gone => 2,
+    }
+}
 
 /// A butchering waiting for its blow: scales the drops, moves them, adds bones.
 struct Butchering {
@@ -25,6 +45,7 @@ struct Butchering {
 struct Loaded {
     id: u32,
     died: u64,
+    stage: Stage,
     stink: Option<[i32; 3]>,
 }
 
@@ -36,6 +57,8 @@ static LOADED: Mutex<Vec<Loaded>> = Mutex::new(Vec::new());
 /// Bodies the cap pushed out, destroyed by the next level tick.
 static AWAY: Mutex<Vec<u32>> = Mutex::new(Vec::new());
 static CORPSE_HITS: Mutex<Vec<(u32, f32, String)>> = Mutex::new(Vec::new());
+static STAGE_TOKEN: OnceLock<ToClient<AnimalCorpseStages>> = OnceLock::new();
+static LAST_STAGES: Mutex<Option<(AnimalCorpseStages, u64)>> = Mutex::new(None);
 
 fn current_settings() -> Settings {
     SETTINGS.read().unwrap_or_else(|e| e.into_inner()).unwrap_or_default()
@@ -80,15 +103,43 @@ fn expire(now: u64) {
     BUTCHERING.lock().unwrap_or_else(|e| e.into_inner()).retain(|b| b.until >= now);
 }
 
-fn add_loaded(id: u32, died: u64) {
+fn add_loaded(id: u32, died: u64, stage: Stage) {
     let mut list = LOADED.lock().unwrap_or_else(|e| e.into_inner());
-    if list.iter().any(|l| l.id == id) {
+    if let Some(existing) = list.iter_mut().find(|l| l.id == id) {
+        existing.stage = stage;
         return;
     }
     if list.len() >= LIST_CAP {
         list.remove(0);
     }
-    list.push(Loaded { id, died, stink: None });
+    list.push(Loaded { id, died, stage, stink: None });
+}
+
+fn loaded_stages() -> AnimalCorpseStages {
+    let mut all: Vec<AnimalCorpseStage> = LOADED
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .map(|l| AnimalCorpseStage { id: l.id, stage: stage_byte(l.stage) })
+        .collect();
+    all.sort_by_key(|e| e.id);
+    AnimalCorpseStages { all }
+}
+
+fn sync_stages(host: &mut dyn ServerHost, level: LevelRef, now: u64) {
+    if level != host.level(crate::engine::DIMENSION).unwrap_or(level) || now % 5 != 0 {
+        return;
+    }
+    let Some(token) = STAGE_TOKEN.get() else { return };
+    let current = loaded_stages();
+    let Ok(mut last) = LAST_STAGES.lock() else { return };
+    let changed = last.as_ref().is_none_or(|(prev, at)| *prev != current || now >= at + 100 || now < *at);
+    if changed {
+        if let Err(e) = token.send_to_all(host, &current) {
+            log::warn!("foundry: animal corpse stages not sent: {e:?}");
+        }
+        *last = Some((current, now));
+    }
 }
 
 fn loaded_deaths() -> Vec<u64> {
@@ -217,14 +268,20 @@ fn make_corpse(host: &mut dyn ServerHost, entity: EntityRef, kind: &str, damage_
     let missing = data.body.as_ref().map_or(0.0, |b| b.missing_fraction());
     data.corpse = Some(body::fresh_with(now, burnt, max_hp, mechanical, missing));
     super::write(host, entity, &data);
-    add_loaded(entity.id(), now);
+    add_loaded(entity.id(), now, Stage::Fresh);
     if let Some(uuid) = entity.uuid(host) {
         state::defer(Deferred::Animal(Note::Died { uuid, cause: crate::core::short(damage_type).to_owned() }));
     }
 }
 
 /// A2.
-pub fn register(_r: &mut dyn Registrar) {}
+pub fn register(r: &mut dyn Registrar) {
+    let token = r.payload_handlers().registrar("1").play_to_client_typed::<AnimalCorpseStages>(PayloadId(NET_ANIMAL_CORPSES.into()), |stages, _cx| {
+        super::lying_client::set_stages(&stages.all);
+        Ok(())
+    });
+    let _ = STAGE_TOKEN.set(token);
+}
 
 /// A2.
 pub fn joined(host: &mut dyn ServerHost, entity: EntityRef, kind: &str) {
@@ -243,7 +300,7 @@ pub fn joined(host: &mut dyn ServerHost, entity: EntityRef, kind: &str) {
     let _ = entity.set_silent(host, true);
     clear_death_spin(host, entity);
     apply_lying_pose(host, entity, kind, now);
-    add_loaded(entity.id(), saved.map_or(now, |c| c.died));
+    add_loaded(entity.id(), saved.as_ref().map_or(now, |c| c.died), saved.as_ref().map_or(Stage::Fresh, body::stage));
 }
 
 /// A2.
@@ -394,7 +451,7 @@ fn process_hits(host: &mut dyn ServerHost, now: u64) {
     }
 }
 
-fn rot_pass(host: &mut dyn ServerHost, level: LevelRef, state: &State, now: u64) -> Vec<(u32, Option<[i32; 3]>)> {
+fn rot_pass(host: &mut dyn ServerHost, level: LevelRef, state: &State, now: u64) -> Vec<(u32, Stage, Option<[i32; 3]>)> {
     let due: Vec<u32> = LOADED
         .lock()
         .unwrap_or_else(|e| e.into_inner())
@@ -415,13 +472,14 @@ fn rot_pass(host: &mut dyn ServerHost, level: LevelRef, state: &State, now: u64)
         let sheltered = state.camps.iter().any(|c| c.rt.rooms.room_at(pos).is_some());
         body::advance(&mut corpse, rate, now);
         let decayed = body::deteriorate(&mut corpse, dt, sheltered, temp, now ^ u64::from(id));
-        if body::stage(&corpse) == Stage::Gone || decayed {
+        let st = body::stage(&corpse);
+        if st == Stage::Gone || decayed {
             destroy(host, entity);
             continue;
         }
         data.corpse = Some(corpse);
         super::write(host, entity, &data);
-        stink.push((id, (body::stage(&corpse) == Stage::Rotting && rate > 0.0).then_some(pos)));
+        stink.push((id, st, (st == Stage::Rotting && rate > 0.0).then_some(pos)));
     }
     stink
 }
@@ -439,12 +497,14 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State,
     let stinks = rot_pass(host, level, state, now);
     if !stinks.is_empty() {
         let mut list = LOADED.lock().unwrap_or_else(|e| e.into_inner());
-        for (id, stink) in stinks {
+        for (id, st, stink) in stinks {
             if let Some(l) = list.iter_mut().find(|l| l.id == id) {
+                l.stage = st;
                 l.stink = stink;
             }
         }
     }
+    sync_stages(host, level, now);
     if now % SWEEP_STEP != 0 {
         return;
     }
@@ -478,8 +538,16 @@ pub fn set_rot(host: &mut dyn ServerHost, animal: EntityRef, permille: u32) -> b
     let Some((mut data, mut corpse)) = read_corpse(host, animal) else { return false };
     corpse.rot = body::rot_of_permille(permille);
     corpse.last = game_time(&*host);
+    let st = body::stage(&corpse);
     data.corpse = Some(corpse);
-    super::write(host, animal, &data)
+    if !super::write(host, animal, &data) {
+        return false;
+    }
+    let mut list = LOADED.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(l) = list.iter_mut().find(|l| l.id == animal.id()) {
+        l.stage = st;
+    }
+    true
 }
 
 /// The probe the re-entry table runs: every lock this slice takes, with no state and no host.
@@ -490,8 +558,10 @@ pub(crate) fn probe(id: u32) {
     let _ = butchering_pending(id);
     let _ = take_butchering(id);
     let _ = loaded_deaths();
+    let _ = loaded_stages();
     let _ = current_settings();
     let _ = CORPSE_HITS.lock().unwrap_or_else(|e| e.into_inner()).len();
+    let _ = LAST_STAGES.lock().unwrap_or_else(|e| e.into_inner()).is_some();
 }
 
 /// A2.
@@ -502,6 +572,7 @@ pub fn reset() {
     LOADED.lock().unwrap_or_else(|e| e.into_inner()).clear();
     AWAY.lock().unwrap_or_else(|e| e.into_inner()).clear();
     CORPSE_HITS.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    *LAST_STAGES.lock().unwrap_or_else(|e| e.into_inner()) = None;
 }
 
 #[cfg(test)]
@@ -543,12 +614,18 @@ mod tests {
     fn the_loaded_list_keeps_each_body_once_in_death_order() {
         let _g = GUARD.lock().unwrap_or_else(|e| e.into_inner());
         reset();
-        add_loaded(1, 30);
-        add_loaded(1, 99);
-        add_loaded(2, 10);
+        add_loaded(1, 30, Stage::Fresh);
+        add_loaded(1, 99, Stage::Rotting);
+        add_loaded(2, 10, Stage::Dessicated);
         assert_eq!(loaded_deaths(), vec![30, 10]);
+        assert_eq!(
+            loaded_stages().all,
+            vec![AnimalCorpseStage { id: 1, stage: 1 }, AnimalCorpseStage { id: 2, stage: 2 }]
+        );
+        assert_eq!((stage_byte(Stage::Fresh), stage_byte(Stage::Rotting), stage_byte(Stage::Dessicated)), (0, 1, 2));
         reset();
         assert!(loaded_deaths().is_empty());
+        assert!(loaded_stages().all.is_empty());
     }
 
     #[test]
