@@ -923,7 +923,7 @@ impl World for SunriseWorld<'_, '_> {
         let living = host.living(e).ok_or(Reason::Unloaded)?;
         let ok = match bed {
             // The game refuses an occupied bed even to its own sleeper, which the sleep task is after a carry.
-            Some(b) => living.sleeping_pos(&*host) == Some(b) || living.start_sleeping(host, b),
+            Some(b) => living.sleeping_pos(&*host).is_some_and(|p| p == b || crate::core::manhattan(p, b) <= 1) || living.start_sleeping(host, b),
             None => living.stop_sleeping(host),
         };
         if ok || bed.is_none() { Ok(()) } else { Err(Reason::NoBed) }
