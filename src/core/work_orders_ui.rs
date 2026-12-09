@@ -87,7 +87,7 @@ pub fn click_cancel(camp: &mut Camp, id: u32) -> Cancel {
 
 fn job_order(key: &JobKey) -> Option<u32> {
     match key {
-        JobKey::Place { order, .. } | JobKey::Deliver { order, .. } | JobKey::Clear { order, .. } => Some(*order),
+        JobKey::Place { order, .. } | JobKey::Deliver { order, .. } | JobKey::Clear { order, .. } | JobKey::Fill { order, .. } => Some(*order),
         _ => None,
     }
 }
@@ -151,8 +151,7 @@ pub fn lines(camp: &Camp, live: &Live) -> Vec<Line> {
     }
     list.into_iter()
         .map(|o| {
-            let total = o.blueprint.parts.len() as u32;
-            let placed = live.orders.iter().find(|x| x.0 == o.id).map_or(0, |x| x.1);
+            let (placed, total) = live.orders.iter().find(|x| x.0 == o.id).map_or((0, o.blueprint.parts.len() as u32), |x| (x.1, x.2));
             let who = builder(camp, o).map_or_else(|| line!("screen.foundry_settlements.wo_waiting", "Waiting for a builder"), |(_, n)| line!("screen.foundry_settlements.wo_builder", "Builder: %s", n));
             line!("message.foundry_settlements.wo_row", "#%s %s [%s, %s %s/%s, priority %s] %s", o.id, o.blueprint.name.replace('_', " "), o.kind.title(), o.stage.title(), placed, total, o.priority, who)
         })

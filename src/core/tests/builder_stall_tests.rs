@@ -498,6 +498,9 @@ fn an_upgrade_with_every_block_placed_completes_and_the_hut_is_built() {
         camp.orders[0].clear = true;
         let o = camp.orders[0].clone();
         paste(&mut m, &o);
+        for p in camp.survey(&o, &m).fill {
+            m.blocks.insert(p, BlockView::Block { id: crate::core::site::FILL_BLOCK.into(), mature: false });
+        }
         camp.plan(&m);
         assert!(camp.orders.iter().find(|o| o.id == order).unwrap().done, "{:?}", camp.order_report(order, &m));
         assert!(camp.workplaces.iter().any(|w| w.origin == [0, 100, 30]), "the hut counts as built");

@@ -255,8 +255,7 @@ fn requests(b: &mut Rows, w: &Workplace, live: &Live) {
     let mut any = false;
     for o in open_orders(camp, w) {
         any = true;
-        let total = o.blueprint.parts.len() as u32;
-        let placed = live.orders.iter().find(|x| x.0 == o.id).map_or(0, |x| x.1);
+        let (placed, total) = live.orders.iter().find(|x| x.0 == o.id).map_or((0, o.blueprint.parts.len() as u32), |x| (x.1, x.2));
         let who = match o.claimed_by.and_then(|id| camp.index(id)) {
             Some(i) => Txt::from(line!("screen.foundry_settlements.wo_builder", "Builder: %s", &camp.colonists[i].name)),
             None => Txt::from(line!("screen.foundry_settlements.wo_waiting", "Waiting for a builder")),

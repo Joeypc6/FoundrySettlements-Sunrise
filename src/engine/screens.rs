@@ -192,9 +192,8 @@ fn with_camp<R>(host: &mut dyn ServerHost, camp_id: &CampKey, screen: Screen, vi
         }
         if matches!(screen, Screen::WorkOrders(_) | Screen::Hut(_) | Screen::HutTab(..)) {
             for o in camp.orders.iter().filter(|o| !o.done) {
-                let total = o.blueprint.parts.len();
-                let placed = (0..total).filter(|&k| camp.part_done(&w, o, k)).count();
-                live.orders.push((o.id, placed as u32, total as u32));
+                let (placed, total) = camp.order_progress(o, &w);
+                live.orders.push((o.id, placed, total));
             }
         }
         // The overview's food, the stock the stock window lists, and the bills of the body sheet and the operations windows are

@@ -215,6 +215,10 @@ pub struct BuildOrder {
     // REPAIR-RP3: a repair of recorded ghosts only; the damage record and preview treat the building as having no open order.
     #[serde(default)]
     pub ghosts: bool,
+    #[serde(default)]
+    pub clear_total: u32,
+    #[serde(default)]
+    pub fill_total: u32,
 }
 
 impl BuildOrder {
@@ -254,7 +258,10 @@ impl BuildOrder {
     /// Candidate standing spots for placing part `i`, best first: outward from the building's centre on
     /// the dominant axis, at the origin's level, turned a quarter further on each retry.
     pub fn stand(&self, i: usize, attempt: u32) -> Pos {
-        let p = self.part_pos(i);
+        self.stand_at(self.part_pos(i), attempt)
+    }
+
+    pub fn stand_at(&self, p: Pos, attempt: u32) -> Pos {
         if self.blueprint.style.is_some() && attempt > 0 {
             // An imported building is walled or fenced in: after a failed try, from just outside it,
             // on the nearest side (MineColonies' builders work from around the site the same way).
@@ -1551,6 +1558,8 @@ impl Camp {
             claimed_by: None,
             claimed_hut: None,
             ghosts: false,
+            clear_total: 0,
+            fill_total: 0,
         };
         for i in 0..order.blueprint.parts.len() {
             let p = order.part_pos(i);
@@ -2616,6 +2625,8 @@ impl Camp {
                 self.pause_order(o, blocked, &paused);
                 continue;
             }
+            self.orders[o].clear_total = self.orders[o].clear_total.max(survey.dig.len() as u32);
+            self.orders[o].fill_total = self.orders[o].fill_total.max(survey.fill.len() as u32);
             let order = &self.orders[o];
             let mut pending = Vec::new();
             let mut unloaded = survey.unloaded;
@@ -2636,11 +2647,12 @@ impl Camp {
                 survey.dig.retain(|p| w.block(*p).id() != Some("minecraft:snow"));
             }
             let clearing = self.plan_clearing(order, &survey, w, board);
+            let filling = !clearing && self.plan_fill(order, &survey, board);
             for &i in &turned {
                 let pos = order.part_pos(i);
                 board.push(Job { key: JobKey::Place { order: order.id, part: i as u32 }, at: pos, urgent: order.urgent, detail: Detail::Turn { pos } });
             }
-            if pending.is_empty() && turned.is_empty() && survey.dig.is_empty() && !unloaded {
+            if pending.is_empty() && turned.is_empty() && survey.dig.is_empty() && survey.fill.is_empty() && !unloaded {
                 self.complete(o, now);
                 continue;
             }
@@ -2654,11 +2666,18 @@ impl Camp {
             let manual = self.builder_manual(order);
             let mut visible = construction::visible_parts(order, &pending, manual);
             visible.sort_by_key(|&i| construction::order_key(order, i, manual, held(i)));
-            if let Some(stage) = construction::current_stage(order, &pending) {
+            let stage = if clearing {
+                Some(construction::Stage::Clear)
+            } else if filling {
+                Some(construction::Stage::Fill)
+            } else {
+                construction::current_stage(order, &pending)
+            };
+            if let Some(stage) = stage {
                 stages.push((o, stage));
             }
-            // The blocks wait for the digging.
-            if clearing {
+            // The blocks wait for clearing and filling.
+            if clearing || filling {
                 visible.clear();
             }
             // A part that just failed waits without holding a place in the window, so a few that can't be
@@ -2684,6 +2703,9 @@ impl Camp {
                 });
             }
             // The materials in the order they will be wanted: this stage's, then the rest.
+            if !survey.fill.is_empty() && !soon.iter().any(|s| s == super::site::FILL_BLOCK) {
+                soon.push(super::site::FILL_BLOCK.to_owned());
+            }
             for &i in visible.iter().chain(&pending) {
                 let item = &order.blueprint.parts[i].item;
                 if !soon.contains(item) {
@@ -2691,6 +2713,11 @@ impl Camp {
                 }
             }
             // Blocks the builders make themselves (timber frame, shingles), for `plan_materials`.
+            if !survey.fill.is_empty() {
+                let n = survey.fill.len() as u32;
+                *build.entry(super::site::FILL_BLOCK.to_owned()).or_default() += n;
+                *wanted.entry(super::site::FILL_BLOCK.to_owned()).or_default() += n;
+            }
             for &i in &pending {
                 let item = &order.blueprint.parts[i].item;
                 *build.entry(item.clone()).or_default() += 1;
@@ -2703,6 +2730,9 @@ impl Camp {
             // spot with no container takes none: builders then fetch from stock themselves.
             let Some(staging) = order.staging.filter(|s| w.container(*s).is_some()) else { continue };
             let mut need = Counts::new();
+            if !survey.fill.is_empty() {
+                *need.entry(super::site::FILL_BLOCK.to_owned()).or_default() += survey.fill.len() as u32;
+            }
             for i in construction::stocking_parts(order, &pending, manual) {
                 *need.entry(order.blueprint.parts[i].item.clone()).or_default() += 1;
             }
@@ -2764,7 +2794,7 @@ impl Camp {
     /// building went up would break it.
     pub(super) fn drop_order_work(&mut self, id: u32) -> Vec<usize> {
         let mut stopped = Vec::new();
-        let of = |k: &JobKey| matches!(k, JobKey::Place { order, .. } | JobKey::Clear { order, .. } | JobKey::Deliver { order, .. } if *order == id);
+        let of = |k: &JobKey| matches!(k, JobKey::Place { order, .. } | JobKey::Clear { order, .. } | JobKey::Fill { order, .. } | JobKey::Deliver { order, .. } if *order == id);
         for i in 0..self.colonists.len() {
             if self.colonists[i].task.as_ref().is_some_and(|t| matches!(&t.kind, TaskKind::Job(k) if of(k))) {
                 self.abort(i);
@@ -3177,7 +3207,7 @@ impl Camp {
         // The lowest a builder works from: its order's dug floor. Below that it is in a pit or under
         // the site, and walks (or is moved) out first.
         let floor = match self.colonists[i].task.as_ref().map(|t| &t.kind) {
-            Some(TaskKind::Job(JobKey::Place { order, .. } | JobKey::Clear { order, .. })) => self.orders.iter().find(|o| o.id == *order).map_or(i32::MAX, |o| o.origin[1] - 2),
+            Some(TaskKind::Job(JobKey::Place { order, .. } | JobKey::Clear { order, .. } | JobKey::Fill { order, .. })) => self.orders.iter().find(|o| o.id == *order).map_or(i32::MAX, |o| o.origin[1] - 2),
             _ => i32::MAX,
         };
         let Some(task) = self.colonists[i].task.as_mut() else { return };
@@ -3197,7 +3227,7 @@ impl Camp {
         // Building work is done from where the builder is, when that is near enough.
         let up = block_of(pos)[1] >= floor;
         let (reached, in_way) = match (&task.kind, &stage.action) {
-            (TaskKind::Job(JobKey::Place { .. }), Action::Place { pos: block, .. }) => (up && within_build_range(pos, *block), in_cell(pos, *block)),
+            (TaskKind::Job(JobKey::Place { .. } | JobKey::Fill { .. }), Action::Place { pos: block, .. }) => (up && within_build_range(pos, *block), in_cell(pos, *block)),
             (TaskKind::Job(JobKey::Place { .. }), Action::Turn { pos: block }) => (up && within_build_range(pos, *block), false),
             // Not the floor under its own feet.
             (TaskKind::Job(JobKey::Clear { .. }), Action::Break { pos: block, .. }) => (up && within_build_range(pos, *block) && !stands_on(pos, *block), false),
@@ -3420,7 +3450,7 @@ impl Camp {
                 if self.colonists.iter().any(|c| w.colonist_pos(c.id).is_some_and(|p| in_cell(p, *pos))) {
                     return Err(Reason::Refused("someone stands there".into()));
                 }
-                let building = matches!(self.colonists[i].task.as_ref().map(|t| &t.kind), Some(TaskKind::Job(JobKey::Place { .. })));
+                let building = matches!(self.colonists[i].task.as_ref().map(|t| &t.kind), Some(TaskKind::Job(JobKey::Place { .. } | JobKey::Fill { .. })));
                 let block = if block.is_empty() { item } else { block };
                 super::construction::put_block(w, id, building, &super::construction::Placing { pos: *pos, item, block, yaw: *yaw, props })?;
                 self.sculpture_placed(i, *pos, now);
@@ -3729,10 +3759,10 @@ impl Camp {
             if matches!(key, JobKey::Patrol { .. }) {
                 self.rt.backoff.insert(key.clone(), (now + 600, Reason::Refused("patrolled".into())));
             }
-            if let JobKey::Place { order, .. } | JobKey::Clear { order, .. } = &key {
+            if let JobKey::Place { order, .. } | JobKey::Clear { order, .. } | JobKey::Fill { order, .. } = &key {
                 self.rt.dispatch_now = true;
                 // The last of the planned blocks: plan the next ones now.
-                let more = self.rt.board.iter().any(|j| matches!(&j.key, JobKey::Place { order: o, .. } | JobKey::Clear { order: o, .. } if o == order) && !self.rt.backoff.contains_key(&j.key) && !self.rt.claims.contains_key(&j.key));
+                let more = self.rt.board.iter().any(|j| matches!(&j.key, JobKey::Place { order: o, .. } | JobKey::Clear { order: o, .. } | JobKey::Fill { order: o, .. } if o == order) && !self.rt.backoff.contains_key(&j.key) && !self.rt.claims.contains_key(&j.key));
                 self.rt.replan |= !more;
             }
             self.gain(i, key.work(), 1 + extra.len() as u32, now);
@@ -3746,7 +3776,7 @@ impl Camp {
     /// Counts colonist `i` among the builders of the order it works; whether that order is a repair of ghosts.
     fn note_builder(&mut self, i: usize) -> bool {
         let id = self.colonists[i].id;
-        let Some(TaskKind::Job(JobKey::Place { order, .. })) = self.colonists[i].task.as_ref().map(|t| &t.kind) else { return false };
+        let Some(TaskKind::Job(JobKey::Place { order, .. } | JobKey::Fill { order, .. })) = self.colonists[i].task.as_ref().map(|t| &t.kind) else { return false };
         let order = *order;
         let Some(o) = self.orders.iter_mut().find(|o| o.id == order) else { return false };
         if !o.builders.contains(&id) {
@@ -3786,7 +3816,7 @@ impl Camp {
             self.rt.eat_retry.insert(self.colonists[i].id, now + BACKOFF_TICKS);
         }
         if let Some(TaskKind::Job(key)) = self.colonists[i].task.as_ref().map(|t| t.kind.clone()) {
-            if matches!(key, JobKey::Place { .. } | JobKey::Clear { .. }) {
+            if matches!(key, JobKey::Place { .. } | JobKey::Clear { .. } | JobKey::Fill { .. }) {
                 *self.rt.attempts.entry(key.clone()).or_default() += 1;
             }
             // FIRE-F4: a fire doesn't wait 20 s; only this fighter leaves it a moment.
@@ -4366,7 +4396,7 @@ impl Camp {
             Detail::Place { pos, item, block, yaw, stand, props } => {
                 if !cargo.contains_key(item) {
                     let staging: Vec<Pos> = match job.key {
-                        JobKey::Place { order, .. } => self.orders.iter().filter(|o| o.id == order).filter_map(|o| o.staging).collect(),
+                        JobKey::Place { order, .. } | JobKey::Fill { order, .. } => self.orders.iter().filter(|o| o.id == order).filter_map(|o| o.staging).collect(),
                         _ => vec![],
                     };
                     // In stock but out of this colonist's reach reads as no path, not as missing.
@@ -4879,7 +4909,7 @@ impl Camp {
             who.map_or_else(|| line!("job.foundry_settlements.order_unclaimed", "waiting for a builder"), |n| line!("job.foundry_settlements.order_builder", "builder %s", n))
         ));
         for job in self.rt.board.iter().filter(|j| match &j.key {
-            JobKey::Place { order, .. } | JobKey::Deliver { order, .. } | JobKey::Clear { order, .. } => *order == id,
+            JobKey::Place { order, .. } | JobKey::Deliver { order, .. } | JobKey::Clear { order, .. } | JobKey::Fill { order, .. } => *order == id,
             _ => false,
         }) {
             let who = self.rt.claims.get(&job.key).and_then(|c| self.index(*c)).map(|i| self.colonists[i].name.clone());
@@ -5005,6 +5035,7 @@ pub fn still_open(job: &Job, w: &dyn World) -> bool {
 pub fn describe(job: &Job) -> Line {
     let at = |p: Pos| format!("{} {} {}", p[0], p[1], p[2]);
     match &job.detail {
+        Detail::Place { item, pos, .. } if matches!(job.key, JobKey::Fill { .. }) => line!("job.foundry_settlements.fill", "Fill %s", at(*pos)),
         Detail::Place { item, pos, .. } => line!("job.foundry_settlements.place", "Place %s at %s", short(item), at(*pos)),
         Detail::Clear { .. } => line!("job.foundry_settlements.clear", "Clear %s", at(job.at)),
         Detail::Turn { pos } => line!("job.foundry_settlements.turn", "Turn the block at %s", at(*pos)),
