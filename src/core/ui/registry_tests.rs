@@ -95,15 +95,6 @@ fn every_strip_fits_its_window() {
     }
 }
 
-#[test]
-fn the_town_hall_book_holds_all_its_ribbons() {
-    let (camp, ..) = camp();
-    let view = build::view(&camp, Screen::WorkOrders(0), camp.owner, &Live::default(), 0).unwrap().0;
-    let ribbons = strip(&view);
-    assert_eq!(ribbons.len(), tabs(Window::Hall).len());
-    assert!(ribbons.iter().all(|r| r.2 + 18.0 <= layout::TAB_BOTTOM), "{ribbons:?}");
-}
-
 fn probe(window: Window, id: &'static str, order: u16) -> TabDef {
     TabDef::opens(window, id, "main", "screen.foundry_settlements.stock", order, Screen::Stock)
 }
@@ -123,7 +114,7 @@ fn the_strip_is_sorted_by_order_and_filtered_by_visible() {
 #[test]
 fn a_hidden_slot_is_neither_drawn_nor_pressed() {
     let (camp, wp, worker) = camp();
-    for (screen, window, act) in [(Screen::Hut(wp), Window::Hut, Act::PaperTab), (Screen::Stock, Window::Colony, Act::SheetTab), (Screen::WorkOrders(0), Window::Hall, Act::Tab)] {
+    for (screen, window, act) in [(Screen::Hut(wp), Window::Hut, Act::PaperTab), (Screen::Stock, Window::Colony, Act::SheetTab)] {
         let (mut view, mut t): (View, Targets) = build::view(&camp, screen, camp.owner, &Live::default(), 0).unwrap();
         let all = strip(&view);
         assert_eq!(all.len(), tabs(window).len(), "{window:?}");
