@@ -89,6 +89,16 @@ pub fn death_keeps_body(damage_type: &str) -> bool {
     !is_forced_damage_type(damage_type) && crate::core::short(damage_type) != "lava"
 }
 
+/// Whether this entity kind uses the mob corpse system (players die normally; colonists have their own).
+pub fn is_corpse_eligible_kind(kind: &str) -> bool {
+    !matches!(kind, "minecraft:player" | "foundry_settlements:colonist")
+}
+
+/// Whether incoming damage of this type is allowed to hurt and destroy a corpse.
+pub fn corpse_damage_passes(damage_type: &str) -> bool {
+    matches!(crate::core::short(damage_type), "generic_kill" | "out_of_world" | "lava" | "on_fire" | "in_fire")
+}
+
 /// Which loaded corpse (index into death ticks) goes first when one more body would pass the cap.
 pub fn over_cap(died: &[u64], rules: &Settings) -> Option<usize> {
     let cap = rules.corpse_cap.max(0) as usize;
