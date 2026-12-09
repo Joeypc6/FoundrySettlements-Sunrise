@@ -13,6 +13,7 @@ struct Mock {
     sounds: Vec<Pos>,
     /// Arrows loosed: who, and with what velocity.
     shots: Vec<(ColonistId, Vec3)>,
+    shot_meta: Vec<(String, String)>,
     time: u64,
     day_time: Option<u64>,
     night: bool,
@@ -48,6 +49,7 @@ struct Mock {
     thrown: Vec<String>,
     /// Fish caught.
     caught: Vec<String>,
+    water_life: super::mobs::water::WaterCounts,
     /// F57: the luck of each cast, the loot the mock gives (cycled), tools worn out.
     luck: Vec<f32>,
     loot: Vec<(&'static str, u32)>,
@@ -189,9 +191,10 @@ impl World for Mock {
     fn item_in_tag(&self, item: &str, tag: &str) -> bool {
         tag == crate::core::ranged::WEAPONS && matches!(item, "minecraft:bow" | "minecraft:crossbow")
     }
-    fn shoot(&mut self, c: ColonistId, _from: Vec3, velocity: Vec3, arrow: &str) -> Result<(), Reason> {
+    fn shoot(&mut self, c: ColonistId, _from: Vec3, velocity: Vec3, arrow: &str, weapon: &str) -> Result<(), Reason> {
         self.consume(c, arrow)?;
         self.shots.push((c, velocity));
+        self.shot_meta.push((arrow.to_owned(), weapon.to_owned()));
         Ok(())
     }
     fn raider_spawn(&mut self, raider: &raids::Spawn) -> Vec<u128> {
@@ -880,6 +883,17 @@ impl World for Mock {
         self.luck.push(luck);
         Ok(vec![(item.to_owned(), n)])
     }
+    fn fish_ink(&mut self, c: ColonistId, water: Pos) -> Result<Vec<(String, u32)>, Reason> {
+        if self.block(water).id() != Some("minecraft:water") {
+            return Err(Reason::Refused("no water there".into()));
+        }
+        add(self.cargo.entry(c).or_default(), "minecraft:ink_sac", 1);
+        self.caught.push("minecraft:ink_sac".to_owned());
+        Ok(vec![("minecraft:ink_sac".to_owned(), 1)])
+    }
+    fn water_life_near(&self, _water: Pos) -> super::mobs::water::WaterCounts {
+        self.water_life
+    }
     fn wear_tool(&mut self, c: ColonistId, tool: &str, amount: i32) -> Result<bool, Reason> {
         // The stack's damage, as the real game keeps it on the item: a fishing rod has 64 durability.
         let held = self.equipment.get(&c).and_then(|e| e.get(&Slot::MainHand)).map(String::as_str) == Some(tool);
@@ -889,7 +903,12 @@ impl World for Mock {
         let damage = self.tool_damage.entry((c, tool.to_owned())).or_default();
         *damage += amount;
         self.max_wear = self.max_wear.max(*damage);
-        if *damage < 64 {
+        let max_durability = match tool {
+            "minecraft:bow" => 384,
+            "minecraft:crossbow" => 465,
+            _ => 64,
+        };
+        if *damage < max_durability {
             return Ok(false);
         }
         self.tool_damage.remove(&(c, tool.to_owned()));
@@ -2258,7 +2277,7 @@ fn screens_roster_priorities_stock_research() {
     // Stock: the window lists the real count.
     let (stock, _) = super::ui::build::view(&camp, Screen::Stock, camp.owner, &live, 0).unwrap();
     let super::ui::view::Body::Stock(stock) = stock.body else { panic!("the stock window") };
-    let super::ui::paper::Row::Goods { value, .. } = &stock.rows[0] else { panic!("an item row") };
+    let super::ui::paper::Row::Goods { value, .. } = stock.rows.iter().find(|r| matches!(r, super::ui::paper::Row::Goods { .. })).expect("an item row") else { unreachable!() };
     assert_eq!(super::ui::paper_tests::en(value), "80 in stock");
     // Research: choosing a topic and pressing Start asks for it to start (the camp's tick answers); close returns None.
     let targets = |camp: &Camp| super::ui::build::view(camp, Screen::Research, camp.owner, &live, 0).unwrap().1;

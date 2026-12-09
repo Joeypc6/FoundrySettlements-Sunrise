@@ -15,6 +15,7 @@ use crate::core::permissions::{Action, Rank};
 use crate::core::screens::{Click, Live, Screen};
 
 pub const ROSTER: TabDef = TabDef::opens(Window::Colony, "foundry:colony/roster", "main", "screen.foundry_settlements.roster", 100, Screen::Camp);
+pub const CITIZENS: TabDef = TabDef::opens(Window::Colony, "foundry:colony/citizens", "family", "ui.foundry_settlements.tab_citizens", 150, Screen::Citizens);
 pub const WORK: TabDef = TabDef::opens(Window::Colony, "foundry:colony/work", "settings", "screen.foundry_settlements.work_tab", 800, Screen::Work);
 pub const ORDERS: TabDef = TabDef::opens(Window::Colony, "foundry:colony/orders", "info", "screen.foundry_settlements.orders", 200, Screen::Orders);
 pub const STOCK: TabDef = TabDef::opens(Window::Colony, "foundry:colony/stock", "inventory", "screen.foundry_settlements.stock", 300, Screen::Stock);
@@ -78,7 +79,12 @@ pub fn view(camp: &Camp, screen: Screen, viewer: u128, live: &Live, scroll: u16)
 
 /// A row with an item's icon and no button.
 pub fn goods(icon: &str, title: Txt, sub: Txt, value: Txt) -> Row {
-    Row::Goods { icon: icon.to_owned(), title, sub, value, tone: Tone::Muted, buttons: Vec::new() }
+    Row::Goods { icon: icon.to_owned(), title, sub, value, tone: Tone::Muted, buttons: Vec::new(), tip: None }
+}
+
+/// A row with an item's icon, no button, and a hover tooltip.
+pub fn goods_tip(icon: &str, title: Txt, sub: Txt, value: Txt, tone: Tone, tip: Option<Txt>) -> Row {
+    Row::Goods { icon: icon.to_owned(), title, sub, value, tone, buttons: Vec::new(), tip }
 }
 
 /// How many of the rows fit the wire: the byte budget and the paper window's row limit (one is kept

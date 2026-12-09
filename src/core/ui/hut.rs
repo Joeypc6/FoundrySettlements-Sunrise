@@ -240,6 +240,8 @@ fn settings(b: &mut Rows, w: &Workplace) {
         b.push(Row::text(Txt::from(rod), Tone::Ink));
         b.push(Row::text(Txt::from(pond), Tone::Muted));
         b.push(Row::text(Txt::from(line!("screen.foundry_settlements.fish_carrying", "Carrying: %s/%s", camp.rt.fish_carry, crate::core::fishing::MAX_FISHES_IN_INV)), Tone::Muted));
+        let nearby = crate::core::mobs::water::summary(camp.rt.fish_water, camp.rt.rules.fisher_water_life);
+        b.push(Row::text(Txt::from(line!("screen.foundry_settlements.fish_nearby", "Fish nearby: %s", nearby)), Tone::Muted));
     }
     if b.rows.is_empty() {
         b.push(Row::text(Txt::key("ui.foundry_settlements.hut_no_settings"), Tone::Muted));
@@ -255,8 +257,7 @@ fn requests(b: &mut Rows, w: &Workplace, live: &Live) {
     let mut any = false;
     for o in open_orders(camp, w) {
         any = true;
-        let total = o.blueprint.parts.len() as u32;
-        let placed = live.orders.iter().find(|x| x.0 == o.id).map_or(0, |x| x.1);
+        let (placed, total) = live.orders.iter().find(|x| x.0 == o.id).map_or((0, o.blueprint.parts.len() as u32), |x| (x.1, x.2));
         let who = match o.claimed_by.and_then(|id| camp.index(id)) {
             Some(i) => Txt::from(line!("screen.foundry_settlements.wo_builder", "Builder: %s", &camp.colonists[i].name)),
             None => Txt::from(line!("screen.foundry_settlements.wo_waiting", "Waiting for a builder")),

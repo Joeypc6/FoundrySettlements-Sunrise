@@ -83,6 +83,8 @@ pub enum Click {
     Order { id: ColonistId, order: super::prison::Order },
     /// Give a colonist an outfit policy (anything, worker, soldier).
     Outfit { id: ColonistId, preset: super::garments::Preset },
+    /// Give or take an armour piece or weapon on a colonist's gear slot.
+    GearSlot { id: ColonistId, slot: Slot },
     /// The tailor hut's sewing orders: one more of the garment (left click), one fewer (right click).
     Sew { kind: super::garments::GarmentKind, material: super::garments::Material },
     /// A deal with the trader or a hireling (RC2).
@@ -196,6 +198,8 @@ pub struct Live {
     pub gear: Vec<(ColonistId, Vec<(Slot, String)>)>,
     /// The stockpile's contents.
     pub stock: Counts,
+    /// Detailed colony stock across all storage kinds (for the Stock tab).
+    pub stock_entries: Vec<super::stock::StockEntry>,
     /// Build progress per order: id, blocks in place, blocks in all.
     pub orders: Vec<(u32, u32, u32)>,
     /// The bills the open hut's Upgrade, Repair and Remove would build (the adapter knows the styles).
@@ -433,6 +437,7 @@ fn apply_click(camp: &mut Camp, player: u128, screen: Screen, click: &Click, rig
             camp.set_outfit(*id, super::wardrobe::preset_name(*preset));
             Some(screen)
         }
+        Click::GearSlot { .. } => Some(screen),
         Click::Sew { kind, material } => {
             if right {
                 camp.cancel_garment(*kind, *material, 1);

@@ -647,3 +647,36 @@ fn issues_tab_lists_current_problems_and_clears_when_healthy() {
     assert!(texts.iter().any(|t| t == "Unhappy because"), "{texts:?}");
     assert!(texts.iter().any(|t| t == "Slept outside"), "{texts:?}");
 }
+
+#[test]
+fn gear_tab_shows_five_slots_with_give_and_take_buttons() {
+    use crate::core::Slot;
+    let (camp, _, worker) = camp();
+    let gear = super::body::open(worker, &super::body::GEAR);
+    let live = Live {
+        gear: vec![(worker, vec![(Slot::Head, "minecraft:iron_helmet".into()), (Slot::MainHand, "minecraft:iron_sword".into())])],
+        ..Default::default()
+    };
+    let (p, t) = built(&camp, gear, &live);
+    for slot in [Slot::Head, Slot::Chest, Slot::Legs, Slot::Feet, Slot::MainHand] {
+        let idx = row_of(&t, &Click::GearSlot { id: worker, slot }).expect("gear slot button");
+        let Row::Button { lead, label, enabled, .. } = &p.rows[idx] else { panic!("expected button") };
+        assert!(*enabled);
+        let lead = en(lead.as_ref().unwrap());
+        let label = en(label);
+        match slot {
+            Slot::Head => {
+                assert!(lead.contains("Head") && lead.contains("iron helmet"), "{lead}");
+                assert_eq!(label, "Take");
+            }
+            Slot::MainHand => {
+                assert!(lead.contains("Weapon") && lead.contains("iron sword"), "{lead}");
+                assert_eq!(label, "Take");
+            }
+            _ => {
+                assert!(lead.contains("Empty"), "{lead}");
+                assert_eq!(label, "Give");
+            }
+        }
+    }
+}

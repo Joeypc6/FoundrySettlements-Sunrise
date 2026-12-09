@@ -5,6 +5,7 @@ use super::jobs::{Action, Detail, Job, JobKey, Stage};
 use super::permissions::Rank;
 use super::{ColonistId, Line, Pos, Vec3, World, dist2, ranged};
 use crate::line;
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
 /// A drafted colonist farther than this from where the order points does not take it.
@@ -16,10 +17,10 @@ const LEASH: f64 = 2.0 * DANGER;
 /// Squared distance at which a post counts as reached.
 const ARRIVED: f64 = 2.0;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum DraftOrder {
     Hold(Pos),
-    Attack { uuid: u128, handle: u64 },
+    Attack { uuid: u128, #[serde(default)] handle: u64 },
     Rescue(ColonistId),
 }
 
@@ -100,7 +101,7 @@ impl Camp {
             return;
         }
         self.colonists[i].drafted = false;
-        self.rt.draft_orders.remove(&self.colonists[i].id);
+        self.colonists[i].draft_order = None;
         self.abort(i);
         self.colonists[i].status = super::camp::idle();
     }
@@ -112,6 +113,26 @@ impl Camp {
             && self.colonists.iter().any(|c| c.drafted && locate(c.uuid).is_some_and(|p| ranged::apart(p, at) <= ORDER_REACH))
     }
 
+    /// A click on a creature at `target` may be an order only with a drafted colonist within [`ORDER_REACH`] of the player at `at` and of `target`.
+    pub fn takes_entity_click(
+        &self,
+        player: u128,
+        bypass: bool,
+        at: Vec3,
+        target: Vec3,
+        colonist: Option<u128>,
+        locate: impl Fn(u128) -> Option<Vec3>,
+    ) -> bool {
+        ranged::apart(at, target) <= ORDER_REACH
+            && self.may_draft(player, bypass)
+            && colonist.is_none_or(|u| self.by_uuid(u).is_some_and(|id| self.colonist_downed(id)))
+            && self.colonists.iter().any(|c| {
+                c.drafted
+                    && locate(c.uuid)
+                        .is_some_and(|p| ranged::apart(p, at) <= ORDER_REACH && ranged::apart(p, target) <= ORDER_REACH)
+            })
+    }
+
     /// The drafted colonists who can take an order pointing at `at`.
     fn squad(&self, w: &dyn World, at: Pos) -> Vec<usize> {
         (0..self.colonists.len())
@@ -121,7 +142,7 @@ impl Camp {
 
     fn draft_order(&mut self, i: usize, order: DraftOrder) {
         self.abort(i);
-        self.rt.draft_orders.insert(self.colonists[i].id, order);
+        self.colonists[i].draft_order = Some(order);
     }
 
     pub fn order_move(&mut self, w: &dyn World, player: u128, to: Pos, bypass: bool) -> Result<usize, Refusal> {
@@ -179,10 +200,14 @@ impl Camp {
 
     /// Keeps the creatures ordered to be attacked among the threats, wherever they are.
     pub(crate) fn draft_threats(&mut self, w: &dyn World) {
-        let ordered: Vec<u128> = self.rt.draft_orders.values().filter_map(|o| if let DraftOrder::Attack { uuid, .. } = o { Some(*uuid) } else { None }).collect();
-        for creature in ordered.into_iter().filter_map(|u| w.raider_creature(u)) {
-            if !self.rt.threats.iter().any(|t| t.handle == creature.handle) {
-                self.rt.threats.push(creature);
+        for c in &mut self.colonists {
+            if let Some(DraftOrder::Attack { uuid, handle }) = &mut c.draft_order {
+                if let Some(creature) = w.raider_creature(*uuid) {
+                    *handle = creature.handle;
+                    if !self.rt.threats.iter().any(|t| t.handle == creature.handle) {
+                        self.rt.threats.push(creature);
+                    }
+                }
             }
         }
     }
@@ -194,7 +219,7 @@ impl Camp {
             self.abort(i);
         }
         let here = block_of(pos);
-        let mut order = *self.rt.draft_orders.entry(id).or_insert(DraftOrder::Hold(here));
+        let mut order = *self.colonists[i].draft_order.get_or_insert(DraftOrder::Hold(here));
         let done = match order {
             DraftOrder::Attack { handle, .. } => !self.rt.threats.iter().any(|t| t.handle == handle),
             DraftOrder::Rescue(patient) => {
@@ -206,7 +231,7 @@ impl Camp {
         };
         if done {
             order = DraftOrder::Hold(here);
-            self.rt.draft_orders.insert(id, order);
+            self.colonists[i].draft_order = Some(order);
             self.abort(i);
         }
         match order {
@@ -232,8 +257,9 @@ impl Camp {
 
     /// Walks to the post; there, or when cornered, fights what comes close.
     fn hold(&mut self, i: usize, w: &mut dyn World, pos: Vec3, post: Pos, now: u64) {
-        let archer = ranged::weapon(&*w, self.colonists[i].id).is_some();
-        let reach = if archer { ranged::RANGE } else { DANGER };
+        let reach = ranged::weapon(&*w, self.colonists[i].id)
+            .map(|bow| ranged::ShotSpec::for_weapon(&bow).range)
+            .unwrap_or(DANGER);
         if let Some(target) = self.fighting(i) {
             let near_post = self.rt.threats.iter().any(|t| t.handle == target && dist2(t.pos, post) <= (reach + LEASH).powi(2));
             if near_post {
@@ -274,7 +300,7 @@ impl Camp {
         });
         let task = job.and_then(|job| self.stage_job(i, &job, &*w, now).ok());
         let Some(task) = task else {
-            self.rt.draft_orders.remove(&self.colonists[i].id);
+            self.colonists[i].draft_order = None;
             return;
         };
         self.abort(i);

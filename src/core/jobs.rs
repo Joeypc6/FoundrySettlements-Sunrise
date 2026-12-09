@@ -126,12 +126,14 @@ pub enum JobKey {
     RepairGolem { golem: u64 },
     BuildGolem { order: u32 },
     RepairPower { pos: Pos },
+    /// Fill hollow ground under a blueprint cell before building.
+    Fill { order: u32, pos: Pos },
 }
 
 impl JobKey {
     pub fn work(&self) -> Work {
         match self {
-            JobKey::Place { .. } | JobKey::Clear { .. } | JobKey::Prepare { .. } => Work::Build,
+            JobKey::Place { .. } | JobKey::Clear { .. } | JobKey::Fill { .. } | JobKey::Prepare { .. } => Work::Build,
             JobKey::Deliver { .. } | JobKey::Courier { .. } | JobKey::Collect { .. } => Work::Haul,
             JobKey::Till { .. } | JobKey::Plant { .. } | JobKey::Harvest { .. } => Work::Farm,
             JobKey::CookLoad { .. } | JobKey::CookUnload { .. } => Work::Cook,

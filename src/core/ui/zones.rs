@@ -62,6 +62,7 @@ pub(super) fn page(mut b: Rows) -> Sheet {
             value: Txt::lit(""),
             tone: Tone::Muted,
             buttons: vec![RowButton { label: Txt::key("ui.foundry_settlements.sheet_open"), tip: None, right: false, enabled: true, marked: false }],
+            tip: None,
         };
         b.act(row, Click::Open(Screen::Hut(w.id)));
     }

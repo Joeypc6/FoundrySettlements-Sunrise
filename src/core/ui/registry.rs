@@ -22,6 +22,7 @@ pub static TABS: &[&TabDef] = &[
     &social::TAB,
     &body::CONFIRM,
     &sheet::ROSTER,
+    &sheet::CITIZENS,
     &sheet::WORK,
     &sheet::ORDERS,
     &sheet::STOCK,

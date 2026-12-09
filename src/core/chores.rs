@@ -241,6 +241,7 @@ impl Camp {
         let mut ponds: Vec<Pos> = self.rt.ponds.iter().copied().filter(|p| !self.restricted(*p)).collect();
         ponds.sort_by_key(|p| manhattan(*p, home));
         self.rt.pond_dist = ponds.first().map(|p| manhattan(*p, home) as i32);
+        self.rt.fish_water = ponds.first().map_or_else(Default::default, |p| w.water_life_near(*p));
         let fishers: Vec<usize> = (0..self.colonists.len()).filter(|i| self.colonists[*i].hired == Some(Work::Fish)).collect();
         self.rt.fish_rod = fishers.iter().any(|i| self.has_rod(w, *i));
         self.rt.fish_carry = fishers.iter().map(|i| super::fishing::carried(&w.cargo(self.colonists[*i].id))).max().unwrap_or(0);
@@ -420,7 +421,9 @@ impl Camp {
                 self.fetch_tool(i, w, ToolKind::Rod, cargo, stages, reserved)?;
                 let c = &self.colonists[i];
                 let seed = w.time() ^ (u64::from(c.id.0) << 24) ^ ((pos[0] as u64) << 40) ^ (pos[2] as u64);
-                stages.push(Stage::timed(*stand, Action::Fish { water: *pos }, super::fishing::cast_ticks(FISH_TICKS, c.level(), seed)));
+                let counts = w.water_life_near(*pos);
+                let ticks = super::fishing::cast_ticks_with(FISH_TICKS, c.level(), counts, self.rt.rules.fisher_water_life, seed);
+                stages.push(Stage::timed(*stand, Action::Fish { water: *pos }, ticks));
             }
             (JobKey::Decorate { pos }, Detail::Decorate { recipe }) => {
                 let bench = self.bench(Work::Art).unwrap_or(*pos);

@@ -233,7 +233,7 @@ fn every_enabled_button_resolves_to_a_click_of_the_servers_list() {
 #[test]
 fn the_side_tabs_back_and_close_are_the_chest_pages_bottom_row() {
     let f = fixture();
-    let pages = [Screen::Camp, Screen::Orders, Screen::Stock, Screen::Requests, Screen::Research, Screen::Rooms, Screen::Permissions(Rank::Friend.id() as u8), Screen::Work, Screen::Activity];
+    let pages = [Screen::Camp, Screen::Citizens, Screen::Orders, Screen::Stock, Screen::Requests, Screen::Research, Screen::Rooms, Screen::Permissions(Rank::Friend.id() as u8), Screen::Work, Screen::Activity];
     let arm = part_of(&f.camp, f.worker, Kind::Arm, Side::Left);
     for (screen, back) in [
         (Screen::Stock, Screen::Camp),
@@ -270,13 +270,71 @@ fn the_stock_lists_every_item_most_first_and_changes_nothing() {
     let mut f = fixture();
     let (p, t) = f.sheet(Screen::Stock);
     let items: Vec<&str> = p.rows.iter().filter_map(|r| match r { Row::Goods { icon, .. } => Some(icon.as_str()), _ => None }).collect();
-    assert_eq!(items, ["minecraft:cobblestone", "minecraft:oak_log", "minecraft:bread", "foundry_settlements:wooden_arm"]);
+    assert_eq!(items, ["minecraft:bread", "minecraft:cobblestone", "minecraft:oak_log", "foundry_settlements:wooden_arm"]);
+    let headers: Vec<String> = p.rows.iter().filter_map(|r| match r { Row::Header(h) => Some(en(h)), _ => None }).collect();
+    assert_eq!(headers, ["Food", "Materials", "Body parts"]);
     assert!(texts_and_values(&p).iter().any(|s| s == "512 in stock"));
     assert!(clicks(&t).is_empty());
     assert_eq!(en(&p.sub), "Kinds: 4, items: 616");
     f.live.stock.clear();
     let (p, _) = f.sheet(Screen::Stock);
     assert!(texts(&p).iter().any(|s| s == "Mark a stockpile zone with chests in it"));
+}
+
+#[test]
+fn stock_search_sort_and_hover_locations_work() {
+    use crate::core::stock::{Category, StockEntry, StockLocation, StorageKind};
+    use super::compose::{self, Cmd, Env, StockFilter, StockSort};
+    let mut f = fixture();
+    f.live.stock_entries = vec![
+        StockEntry {
+            item: "minecraft:oak_log".into(),
+            count: 64,
+            category: Category::Materials,
+            locations: vec![
+                StockLocation { kind: StorageKind::Stockpile, count: 50 },
+                StockLocation { kind: StorageKind::Hut("Builder".into()), count: 14 },
+            ],
+            quality: None,
+            rot_pct: None,
+            deterioration_pct: None,
+        },
+        StockEntry {
+            item: "minecraft:cobblestone".into(),
+            count: 120,
+            category: Category::Materials,
+            locations: vec![StockLocation { kind: StorageKind::Stockpile, count: 120 }],
+            quality: None,
+            rot_pct: None,
+            deterioration_pct: None,
+        },
+        StockEntry {
+            item: "minecraft:bread".into(),
+            count: 10,
+            category: Category::Food,
+            locations: vec![StockLocation { kind: StorageKind::IceBox, count: 10 }],
+            quality: Some(4),
+            rot_pct: Some(30),
+            deterioration_pct: None,
+        },
+    ];
+    let (view, _) = f.view(Screen::Stock, f.camp.owner);
+    let tr = super::paper_tests::english();
+    let measure = |s: &str| s.chars().count() as f32 * 6.0;
+    let env = Env { measure: &measure, tr: &tr, pointer: [0.0, 0.0], pressed: None };
+
+    // Search filters to bread only.
+    let filtered = compose::compose_stock(&view, 0, StockFilter { query: "bread", sort: StockSort::Count, focused: true }, &env);
+    let icons: Vec<&str> = filtered.cmds.iter().filter_map(|c| if let Cmd::Item { item, .. } = c { Some(item.as_str()) } else { None }).collect();
+    assert_eq!(icons, ["minecraft:bread"]);
+    let texts_out: Vec<&str> = filtered.cmds.iter().filter_map(|c| if let Cmd::Text { text, .. } = c { Some(text.as_str()) } else { None }).collect();
+    assert!(texts_out.iter().any(|t| t.contains("Excellent") && t.contains("Rot 30%")), "{texts_out:?}");
+    assert!(filtered.hits.iter().any(|h| h.tip.as_deref().is_some_and(|t| t.contains("Ice box: 10"))));
+
+    // Sort by name puts Cobblestone before Oak log, and Sort by count keeps Cobblestone (120) before Oak log (64).
+    let by_name = compose::compose_stock(&view, 0, StockFilter { query: "", sort: StockSort::Name, focused: false }, &env);
+    let name_icons: Vec<&str> = by_name.cmds.iter().filter_map(|c| if let Cmd::Item { item, .. } = c { Some(item.as_str()) } else { None }).collect();
+    assert_eq!(name_icons, ["minecraft:bread", "minecraft:cobblestone", "minecraft:oak_log"]);
 }
 
 /// A stockpile of hundreds of kinds still opens: the list stops at the budget and says how many more.
@@ -473,6 +531,7 @@ fn a_goods_row_survives_the_wire_and_a_third_button_is_refused() {
         value: super::view::Txt::lit("x4"),
         tone: Tone::Good,
         buttons: vec![RowButton { label: super::view::Txt::lit("a"), tip: None, right: true, enabled: true, marked: false }; 2],
+        tip: None,
     };
     let paper = PaperView { tab: 0, title: super::view::Txt::lit("t"), sub: super::view::Txt::lit("s"), row_h: 20, rows: vec![row.clone()], back: true };
     let view = View { title: super::view::Txt::lit("t"), scroll: 0, manage: true, edit_perms: true, hidden_tabs: 0, body: Body::Stock(paper) };

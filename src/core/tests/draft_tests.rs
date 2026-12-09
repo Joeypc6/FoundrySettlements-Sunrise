@@ -202,6 +202,66 @@ fn an_archer_with_no_arrows_takes_them_from_stock_when_the_foe_is_far() {
     assert_eq!(stage_at(&camp, 0), Some(STOCK));
 }
 
+#[test]
+fn bow_wears_durability_and_breaks_after_last_shot() {
+    let (mut camp, mut m) = camp(1);
+    let id = archer(&mut m, &camp, 8);
+    m.tool_damage.insert((id, "minecraft:bow".into()), 382);
+    zombie(&mut m, [10.0, 64.0, 0.5]);
+    camp.rt.threats = m.creatures.clone();
+    camp.engage(0, &creature(9, "minecraft:zombie", [10.0, 64.0, 0.5], true), 0);
+    let at = m.pos[&id];
+    camp.run_stage(0, &mut m, at, 0);
+    assert_eq!(m.shots.len(), 1);
+    assert_eq!(m.tool_damage.get(&(id, "minecraft:bow".into())).copied(), Some(383));
+    assert!(m.equipment[&id].contains_key(&Slot::MainHand));
+    camp.run_stage(0, &mut m, at, crate::core::ranged::SHOT_EVERY);
+    assert_eq!(m.shots.len(), 2);
+    assert_eq!(m.worn_out, vec!["minecraft:bow".to_owned()]);
+    assert!(!m.equipment[&id].contains_key(&Slot::MainHand), "broken bow is removed");
+}
+
+#[test]
+fn crossbow_reloads_slower_reaches_farther_and_wears_durability() {
+    let (mut camp, mut m) = camp(1);
+    let id = camp.colonists[0].id;
+    m.equipment.entry(id).or_default().insert(Slot::MainHand, "minecraft:crossbow".into());
+    m.cargo.entry(id).or_default().insert(ARROW.into(), 8);
+    zombie(&mut m, [17.0, 64.0, 0.5]);
+    camp.rt.threats = m.creatures.clone();
+    camp.engage(0, &creature(9, "minecraft:zombie", [17.0, 64.0, 0.5], true), 0);
+    let at = m.pos[&id];
+    camp.run_stage(0, &mut m, at, 0);
+    assert_eq!(m.shots.len(), 1, "crossbow shoots at 17 blocks");
+    assert_eq!(m.shot_meta[0], (ARROW.into(), "minecraft:crossbow".into()));
+    assert_eq!(m.tool_damage.get(&(id, "minecraft:crossbow".into())).copied(), Some(1));
+    camp.run_stage(0, &mut m, at, crate::core::ranged::SHOT_EVERY);
+    assert_eq!(m.shots.len(), 1, "still reloading at bow cooldown");
+    camp.run_stage(0, &mut m, at, crate::core::ranged::CROSSBOW_EVERY);
+    assert_eq!(m.shots.len(), 2, "fires again at crossbow cooldown");
+}
+
+#[test]
+fn archer_shoots_and_fetches_tipped_arrows() {
+    let (mut camp, mut m) = camp(1);
+    let id = archer(&mut m, &camp, 0);
+    let tipped = "minecraft:tipped_arrow";
+    m.containers.get_mut(&STOCK).unwrap().insert(tipped.into(), 6);
+    camp.rt.stockpiles = vec![STOCK];
+    zombie(&mut m, [12.0, 64.0, 0.5]);
+    camp.rt.threats = m.creatures.clone();
+    camp.engage(0, &creature(9, "minecraft:zombie", [12.0, 64.0, 0.5], true), 0);
+    let at = m.pos[&id];
+    camp.run_stage(0, &mut m, at, 0);
+    assert_eq!(stage_at(&camp, 0), Some(STOCK), "fetches tipped arrows from stock");
+    m.cargo.entry(id).or_default().insert(tipped.into(), 3);
+    camp.engage(0, &creature(9, "minecraft:zombie", [12.0, 64.0, 0.5], true), 1);
+    camp.run_stage(0, &mut m, at, 1);
+    assert_eq!(m.shots.len(), 1);
+    assert_eq!(m.shot_meta[0].0, tipped);
+    assert_eq!(m.cargo[&id].get(tipped).copied(), Some(2));
+}
+
 /// Colonist 0 downed at the origin, colonist 1 ten blocks off, a near bed and a far one.
 fn rescue_scene() -> (Camp, Mock, ColonistId) {
     let (mut camp, mut m) = camp(2);
@@ -262,4 +322,66 @@ fn rescue_downed_off_leaves_them_unless_a_drafted_colonist_is_told() {
     camp.order_rescue(&m, OWNER, patient, false).unwrap();
     step(&mut camp, &mut m, 2);
     assert_eq!(rescuing(&camp, patient), Some(BED));
+}
+
+#[test]
+fn only_a_nearby_drafted_colonist_makes_an_entity_click_an_order() {
+    let (mut camp, mut m) = camp(2);
+    let soldier = camp.colonists[0].id;
+    let patient_uuid = camp.colonists[1].uuid;
+    let near = [2.0, 64.0, 0.0];
+    let target = [6.0, 64.0, 0.0];
+    assert!(!camp.takes_entity_click(OWNER, false, near, target, None, |_| m.colonist_pos(soldier)), "nobody is drafted");
+    draft(&mut camp, 0);
+    assert!(camp.takes_entity_click(OWNER, false, near, target, None, |_| m.colonist_pos(soldier)));
+    assert!(!camp.takes_entity_click(OWNER, false, [200.0, 64.0, 0.0], [202.0, 64.0, 0.0], None, |_| m.colonist_pos(soldier)), "drafted too far");
+    assert!(!camp.takes_entity_click(OWNER, false, near, [100.0, 64.0, 0.0], None, |_| m.colonist_pos(soldier)), "target too far");
+    assert!(!camp.takes_entity_click(OWNER + 1, false, near, target, None, |_| m.colonist_pos(soldier)), "stranger commands nobody");
+    assert!(!camp.takes_entity_click(OWNER, false, near, target, None, |_| None), "unloaded colonist hears nothing");
+    assert!(!camp.takes_entity_click(OWNER, false, near, target, Some(patient_uuid), |_| m.colonist_pos(soldier)), "standing colonist is not rescued");
+    camp.colonists[1].body.blood = 0.15;
+    camp.update_downed(1, &mut m, 0);
+    assert!(camp.takes_entity_click(OWNER, false, near, target, Some(patient_uuid), |_| m.colonist_pos(soldier)), "downed colonist is rescued");
+}
+
+#[test]
+fn attack_order_works_on_non_monster_mobs() {
+    let (mut camp, mut m) = camp(1);
+    draft(&mut camp, 0);
+    let wolf_at = [14.5, 64.0, 0.5];
+    m.creatures.push(creature(12, "minecraft:wolf", wolf_at, false));
+    m.raid.raiders.insert(12, ("minecraft:wolf", wolf_at));
+    assert_eq!(camp.order_attack(&m, OWNER, 12, false), Ok(1));
+    step(&mut camp, &mut m, 2);
+    assert_eq!(kind(&camp, 0), Some(TaskKind::Job(JobKey::Defend { target: 12 })));
+}
+
+#[test]
+fn draft_orders_survive_save_and_reload() {
+    let (mut camp, mut m) = camp(1);
+    draft(&mut camp, 0);
+    assert_eq!(camp.order_move(&m, OWNER, [8, 64, 0], false), Ok(1));
+    let json = serde_json::to_string(&camp).unwrap();
+    let mut reloaded: Camp = serde_json::from_str(&json).unwrap();
+    assert!(reloaded.colonists[0].drafted);
+    assert_eq!(reloaded.colonists[0].draft_order, Some(crate::core::draft::DraftOrder::Hold([8, 64, 0])));
+    step(&mut reloaded, &mut m, 200);
+    assert!(dist2(m.pos[&reloaded.colonists[0].id], [8, 64, 0]) <= 2.0);
+
+    zombie(&mut m, [16.5, 64.0, 0.5]);
+    assert_eq!(reloaded.order_attack(&m, OWNER, 9, false), Ok(1));
+    let json = serde_json::to_string(&reloaded).unwrap();
+    let mut reloaded_attack: Camp = serde_json::from_str(&json).unwrap();
+    step(&mut reloaded_attack, &mut m, 2);
+    assert!(defending(&reloaded_attack, 0), "resumes attack order after reload");
+
+    let (mut rcamp, mut rm, patient) = rescue_scene();
+    draft(&mut rcamp, 1);
+    rcamp.order_rescue(&rm, OWNER, patient, false).unwrap();
+    let json = serde_json::to_string(&rcamp).unwrap();
+    let mut reloaded_rescue: Camp = serde_json::from_str(&json).unwrap();
+    reloaded_rescue.rt.beds = vec![FAR_BED, BED];
+    reloaded_rescue.update_downed(0, &mut rm, 0);
+    step(&mut reloaded_rescue, &mut rm, 2);
+    assert_eq!(rescuing(&reloaded_rescue, patient), Some(BED), "resumes rescue order after reload");
 }

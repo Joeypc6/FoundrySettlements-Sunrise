@@ -17,6 +17,10 @@ use std::sync::OnceLock;
 /// and no blueprint entities (SPAWN), so those two are skipped.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum Stage {
+    /// Clearing and excavating the site before building.
+    Clear,
+    /// Filling solid ground under the building.
+    Fill,
     /// Full solid blocks (weak ones, sand and gravel, last and bottom-up).
     #[default]
     Solid,
@@ -31,6 +35,8 @@ pub enum Stage {
 impl Stage {
     pub fn key(self) -> &'static str {
         match self {
+            Stage::Clear => "clear",
+            Stage::Fill => "fill",
             Stage::Solid => "solid",
             Stage::NonSolid => "non_solid",
             Stage::Decor => "decor",
@@ -40,6 +46,8 @@ impl Stage {
 
     pub fn title(self) -> Line {
         match self {
+            Stage::Clear => line!("order.stage.clear", "Clearing"),
+            Stage::Fill => line!("order.stage.fill", "Filling"),
             Stage::Solid => line!("order.stage.solid", "Solid"),
             Stage::NonSolid => line!("order.stage.non_solid", "Attached blocks"),
             Stage::Decor => line!("order.stage.decor", "Decoration"),
@@ -357,7 +365,7 @@ impl Camp {
     /// The order a building job belongs to.
     fn job_order(&self, key: &JobKey) -> Option<&BuildOrder> {
         match key {
-            JobKey::Place { order, .. } | JobKey::Clear { order, .. } => self.orders.iter().find(|o| o.id == *order),
+            JobKey::Place { order, .. } | JobKey::Clear { order, .. } | JobKey::Fill { order, .. } => self.orders.iter().find(|o| o.id == *order),
             _ => None,
         }
     }
@@ -365,7 +373,7 @@ impl Camp {
     /// The priority a job sorts by: its order's (haul and other jobs 0).
     pub fn job_rank(&self, job: &Job) -> i32 {
         match &job.key {
-            JobKey::Place { order, .. } | JobKey::Clear { order, .. } | JobKey::Deliver { order, .. } => self.orders.iter().find(|o| o.id == *order).map_or(0, BuildOrder::rank),
+            JobKey::Place { order, .. } | JobKey::Clear { order, .. } | JobKey::Fill { order, .. } | JobKey::Deliver { order, .. } => self.orders.iter().find(|o| o.id == *order).map_or(0, BuildOrder::rank),
             _ => 0,
         }
     }
@@ -380,7 +388,7 @@ impl Camp {
     pub fn claim_order(&mut self, i: usize, key: &JobKey) {
         let (id, hut) = (self.colonists[i].id, self.colonists[i].workplace);
         let order = match key {
-            JobKey::Place { order, .. } | JobKey::Clear { order, .. } => *order,
+            JobKey::Place { order, .. } | JobKey::Clear { order, .. } | JobKey::Fill { order, .. } => *order,
             _ => return,
         };
         if let Some(o) = self.orders.iter_mut().find(|o| o.id == order && o.claimed_by.is_none()) {
