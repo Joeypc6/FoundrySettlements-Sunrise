@@ -448,6 +448,7 @@ impl Hooks for Mod {
     /// Colony names from one server are never offered on the next.
     fn client_player_logging_out(&self, _host: &mut dyn ClientHost, _event: &mut ClientPlayerLoggingOutEvent) {
         engine::placement::clear();
+        engine::deconstruct::clear();
         engine::titles::clear();
         engine::corpse_render::clear();
         engine::animals::lying_client::clear();
@@ -457,6 +458,7 @@ impl Hooks for Mod {
     fn render_gui_post(&self, host: &dyn ClientHost, event: &mut RenderGuiPostEvent<'_>) {
         engine::burns::render_hud(host, event.draw);
         engine::placement::render_hud(host, event.draw);
+        engine::deconstruct::render_hud(host, event.draw);
     }
 
     fn mouse_scrolling(&self, host: &mut dyn ClientHost, event: &mut MouseScrollingEvent) -> Flow {
@@ -464,6 +466,9 @@ impl Hooks for Mod {
     }
 
     fn interaction_key_mapping_triggered(&self, host: &mut dyn ClientHost, event: &mut InteractionKeyMappingTriggeredEvent) -> Flow {
+        if engine::deconstruct::interaction_key(host, event) == Flow::Cancel {
+            return Flow::Cancel;
+        }
         if matches!(engine::zone_tool::interaction_key_mapping_triggered(host, event), Flow::Cancel) {
             return Flow::Cancel;
         }
@@ -471,12 +476,13 @@ impl Hooks for Mod {
     }
 
     fn input_key(&self, host: &mut dyn ClientHost, event: &mut InputKeyEvent<'_>) {
+        engine::deconstruct::input_key(host, event);
         engine::zone_tool::input_key(host, event);
         engine::placement::input_key(host, event);
     }
 
     fn screen_opening(&self, _host: &dyn ClientHost, _event: &mut ScreenOpeningEvent<'_>) -> Option<ScreenOpening> {
-        engine::placement::screen_opening()
+        engine::deconstruct::screen_opening().or_else(engine::placement::screen_opening)
     }
 
     /// GORE: the player flipped a setting; drop the cached mode (client).
@@ -778,6 +784,7 @@ impl Hooks for Mod {
 
     fn player_logged_out(&self, _host: &mut dyn ServerHost, event: &mut PlayerLoggedOutEvent<'_>) {
         engine::placement::forget(event.player);
+        engine::deconstruct::forget(event.player);
         engine::map::forget(event.player);
         engine::markers::forget(event.player);
         engine::burns::forget(event.player);

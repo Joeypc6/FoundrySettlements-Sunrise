@@ -19,6 +19,7 @@ pub mod corpse_render;
 pub mod crops;
 // REPAIR-RP2
 pub mod damage;
+pub mod deconstruct;
 // FACTIONS-EVO WS
 pub mod events;
 pub mod evolution;
@@ -191,6 +192,7 @@ pub fn register(r: &mut dyn Registrar, cx: &RegistrationContext) {
     freezer::register(r);
     preview::register(r);
     placement::register(r);
+    deconstruct::register(r);
     zone_tool::register(r);
     stack_quality::register(r);
     battery::register(r);

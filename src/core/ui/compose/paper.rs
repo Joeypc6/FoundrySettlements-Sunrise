@@ -364,7 +364,7 @@ impl C<'_> {
                 if tlines + slines <= 2 { base_h } else { base_h.max((tlines + slines) as f32 * LINE_H + 4.0) }
             }
             Row::Hint { text, .. } => Self::lines_h(self.wrap(&self.txt(text), w - 4.0).len(), base_h),
-            Row::Trade { .. } | Row::Build { .. } => base_h,
+            Row::Trade { .. } | Row::Build { .. } | Row::PlacedOrder { .. } => base_h,
         }
     }
 
@@ -701,6 +701,36 @@ impl C<'_> {
                     self.fit(&t, tx, top, max_w, title_col);
                     self.fit(&c_s, tx, top + 10.0, max_w, MUTED);
                 }
+                self.fill([x, y + h - 1.0, w, 1.0], 0x20000000);
+            }
+            Row::PlacedOrder { title, sub, priority, can_cancel, manage, tip } => {
+                let (t, s) = (self.txt(title), self.txt(sub));
+                let top = y + ((h - 18.0) / 2.0).floor();
+                let text_w = w - 112.0;
+                self.fit(&t, x + 2.0, top, text_w, INK);
+                self.fit(&s, x + 2.0, top + 10.0, text_w, MUTED);
+                if let Some(rt) = tip.as_ref().map(|x| self.txt(x)).filter(|x| !x.is_empty()) {
+                    self.info([x, y, text_w + 4.0, h], format!("{t}\n{rt}"));
+                }
+                let by = y + ((h - 14.0) / 2.0).floor();
+                let bh = 14.0;
+                let mini_btn = |c: &mut Self, bx: f32, bw: f32, label: &str, id: crate::core::ui::ids::Id, on: bool, btip: Option<String>| {
+                    let rect = [bx, by, bw, bh];
+                    let bg = if !on { 0x18000000 } else if c.hovered(rect) { 0x48FFD36B } else { 0x28000000 };
+                    c.fill(rect, bg);
+                    c.center(label, bx, bw, by + 3.0, if on { INK } else { OFF }, false);
+                    c.hit(rect, Target::Send(id), on, btip);
+                };
+                let down_id = self.id(Act::OrderStep, (index.1 as u16) * 2);
+                let up_id = self.id(Act::OrderStep, (index.1 as u16) * 2 + 1);
+                let cancel_id = self.id(Act::OrderCancel, index.1 as u16);
+                let bx = x + w - 106.0;
+                mini_btn(self, bx, 14.0, "-", down_id, *manage && *priority > -9, None);
+                self.center(&priority.to_string(), bx + 14.0, 22.0, by + 3.0, INK, false);
+                mini_btn(self, bx + 36.0, 14.0, "+", up_id, *manage && *priority < 99, None);
+                let cancel_label = self.key("ui.foundry_settlements.build_cancel");
+                let cancel_tip = (!*can_cancel).then(|| self.key("ui.foundry_settlements.build_repair_no_cancel"));
+                mini_btn(self, bx + 54.0, 50.0, &cancel_label, cancel_id, *manage && *can_cancel, cancel_tip);
                 self.fill([x, y + h - 1.0, w, 1.0], 0x20000000);
             }
         }
