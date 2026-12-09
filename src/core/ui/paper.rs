@@ -86,6 +86,14 @@ pub enum Row {
         enabled: bool,
         tip: Option<Txt>,
     },
+    Build {
+        icon: String,
+        title: Txt,
+        cost: Txt,
+        lock: Option<Txt>,
+        tip: Option<Txt>,
+        act: bool,
+    },
 }
 
 /// A button of a [`Row::Goods`].
@@ -115,7 +123,7 @@ impl Row {
     pub fn pressable(&self) -> bool {
         match self {
             Row::Header(_) | Row::Text { .. } | Row::Pair { .. } | Row::Meter { .. } | Row::Hint { .. } => false,
-            Row::Part { act, .. } | Row::Item { act, .. } | Row::Skill { act, .. } => *act,
+            Row::Part { act, .. } | Row::Item { act, .. } | Row::Skill { act, .. } | Row::Build { act, .. } => *act,
             Row::Button { .. } => true,
             Row::Goods { buttons, .. } => buttons.iter().any(|b| b.enabled),
             Row::Trade { accepted, enabled, colony, trader, .. } => *accepted && *enabled && (*colony > 0 || *trader > 0),
@@ -165,6 +173,11 @@ impl Row {
                 title.keys(out);
                 price.keys(out);
                 tip.iter().for_each(|t| t.keys(out));
+            }
+            Row::Build { title, cost, lock, tip, .. } => {
+                title.keys(out);
+                cost.keys(out);
+                lock.iter().chain(tip.iter()).for_each(|t| t.keys(out));
             }
         }
     }
@@ -260,6 +273,15 @@ impl Row {
                 w.bool(*enabled);
                 write_opt(w, tip);
             }
+            Row::Build { icon, title, cost, lock, tip, act } => {
+                w.u8(11);
+                w.str(icon);
+                title.write(w);
+                cost.write(w);
+                write_opt(w, lock);
+                write_opt(w, tip);
+                w.bool(*act);
+            }
         }
     }
 
@@ -308,6 +330,14 @@ impl Row {
                 accepted: r.bool()?,
                 enabled: r.bool()?,
                 tip: read_opt(r)?,
+            },
+            11 => Row::Build {
+                icon: r.str()?,
+                title: Txt::read(r, 0)?,
+                cost: Txt::read(r, 0)?,
+                lock: read_opt(r)?,
+                tip: read_opt(r)?,
+                act: r.bool()?,
             },
             _ => return None,
         })
