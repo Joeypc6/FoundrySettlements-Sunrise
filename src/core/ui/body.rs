@@ -18,7 +18,7 @@ use crate::core::hall::shown_priority;
 use crate::core::operations::{chance_line, op_line, part_line};
 use crate::core::permissions::Action;
 use crate::core::screens::{Click, Live, Screen};
-use crate::core::{ColonistId, Line, Reason, Work, body_sheet, people, short};
+use crate::core::{ColonistId, Line, Reason, Slot, Work, body_sheet, people, short};
 use crate::line;
 
 pub(super) fn member(x: &TabCtx) -> bool {
@@ -421,11 +421,28 @@ fn gear(b: &mut Rows, c: &Colonist, live: &Live) {
     if c.apparel.worn().is_empty() {
         b.push(Row::text(Txt::key("ui.foundry_settlements.body_no_clothes"), Tone::Muted));
     }
-    if let Some((_, gear)) = live.gear.iter().find(|g| g.0 == c.id) {
-        b.push(Row::Header(Txt::key("ui.foundry_settlements.body_gear")));
-        for (slot, item) in gear {
-            b.push(Row::pair(lit(short(item).replace('_', " ")), Txt::from(crate::core::screens::slot_line(*slot))));
-        }
+    b.push(Row::Header(Txt::key("ui.foundry_settlements.body_gear")));
+    let equipped = live.gear.iter().find(|g| g.0 == c.id).map(|g| g.1.as_slice()).unwrap_or(&[]);
+    for slot in [Slot::Head, Slot::Chest, Slot::Legs, Slot::Feet, Slot::MainHand] {
+        let slot_label = if slot == Slot::MainHand {
+            Txt::key("ui.foundry_settlements.gear_weapon")
+        } else {
+            Txt::from(crate::core::screens::slot_line(slot))
+        };
+        let (item_txt, label, tip) = match equipped.iter().find(|(s, _)| *s == slot).map(|(_, id)| id.as_str()) {
+            Some(id) => (
+                lit(short(id).replace('_', " ")),
+                Txt::key("ui.foundry_settlements.gear_take"),
+                Txt::key("ui.foundry_settlements.gear_take_tip"),
+            ),
+            None => (
+                Txt::key("ui.foundry_settlements.gear_empty"),
+                Txt::key("ui.foundry_settlements.gear_give"),
+                Txt::key("ui.foundry_settlements.gear_give_tip"),
+            ),
+        };
+        let lead = Txt::Template { en: "%s: %s".into(), args: vec![slot_label, item_txt] };
+        b.button(Some(lead), label, Some(tip), Click::GearSlot { id: c.id, slot }, true, false);
     }
     b.push(Row::Header(Txt::key("ui.foundry_settlements.body_rooms")));
     let rooms = [
