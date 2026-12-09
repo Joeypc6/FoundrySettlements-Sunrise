@@ -318,18 +318,25 @@ mod tests {
         let mut split = 0;
         for id in ids {
             let def = json(&format!("items/{id}.json"));
-            let model = &def["model"];
+            let root = &def["model"];
+            assert_eq!(root["type"], "minecraft:select", "{id}");
+            assert_eq!(root["property"], "minecraft:display_context", "{id}");
+            let gui = root["cases"]
+                .as_array()
+                .and_then(|c| c.iter().find(|e| e["when"] == "gui"))
+                .map(|e| &e["model"])
+                .unwrap_or_else(|| panic!("{id}: missing gui case"));
             if id == "peg_leg" || id == "wooden_hand" {
-                assert_eq!(model["type"], "minecraft:model", "{id}: the rods stay plain");
-                assert_eq!(model["model"], format!("foundry_settlements:item/{id}"));
+                assert_eq!(gui["type"], "minecraft:model", "{id}: the rods stay plain");
+                assert_eq!(gui["model"], format!("foundry_settlements:item/{id}"));
                 continue;
             }
             split += 1;
-            assert_eq!(model["type"], "minecraft:range_dispatch", "{id}");
-            assert_eq!(model["property"], PROPERTY, "{id}");
-            assert_eq!(model["fallback"]["type"], "minecraft:model", "{id}");
-            assert_eq!(model["fallback"]["model"], format!("foundry_settlements:item/{id}_clean"), "{id}");
-            let entries = model["entries"].as_array().unwrap();
+            assert_eq!(gui["type"], "minecraft:range_dispatch", "{id}");
+            assert_eq!(gui["property"], PROPERTY, "{id}");
+            assert_eq!(gui["fallback"]["type"], "minecraft:model", "{id}");
+            assert_eq!(gui["fallback"]["model"], format!("foundry_settlements:item/{id}_clean"), "{id}");
+            let entries = gui["entries"].as_array().unwrap();
             assert_eq!(entries.len(), 1, "{id}");
             assert_eq!(entries[0]["threshold"], 0.5, "{id}");
             assert_eq!(entries[0]["model"]["type"], "minecraft:model", "{id}");

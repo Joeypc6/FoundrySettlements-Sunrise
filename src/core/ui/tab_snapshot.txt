@@ -1162,8 +1162,6 @@
   page tab 255 row_h 20 back true title Key { key: "screen.foundry_settlements.trade_title", args: [Lit("Test")] } sub Key { key: "screen.foundry_settlements.trade_nobody", args: [] }
   Goods { icon: "minecraft:emerald", title: Key { key: "screen.foundry_settlements.trade_treasury", args: [Lit("0")] }, sub: Key { key: "screen.foundry_settlements.trade_treasury_lore", args: [] }, value: Lit(""), tone: Muted, buttons: [], tip: None } => Nothing
   Text { text: Key { key: "screen.foundry_settlements.trade_nobody_lore", args: [] }, tone: Muted } => Nothing
-  Header(Key { key: "ui.foundry_settlements.trade_sell_header", args: [] }) => Nothing
-  Text { text: Key { key: "ui.foundry_settlements.trade_nothing_to_sell", args: [] }, tone: Muted } => Nothing
 == Bench
   sprite tab_left_side1 [0.0, 10.0, 32.0, 23.0]
   sprite main [6.5, 13.0, 17.0, 17.0]

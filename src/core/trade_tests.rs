@@ -806,15 +806,21 @@ fn the_trade_page_lists_goods_hirelings_and_what_the_colony_can_sell() {
     run(&mut camp, &mut m, 2, |_, _| false);
     let (_, page) = crate::core::ui::build::view(&camp, screens::Screen::Trade, camp.owner, &screens::Live::default(), 0).unwrap();
     let clicks: Vec<_> = page.rows.iter().filter_map(|c| if let screens::Click::Trade(a) = c { Some(a.clone()) } else { None }).collect();
-    assert!(clicks.iter().any(|a| matches!(a, Act::Buy(0))), "the trader's goods");
-    assert!(clicks.iter().any(|a| matches!(a, Act::Captive(0))), "the slaver's captives");
-    assert!(clicks.iter().any(|a| matches!(a, Act::Sell(i) if i == "minecraft:iron_ingot")), "what the colony can sell");
-    assert!(!clicks.iter().any(|a| matches!(a, Act::Sell(i) if i == traders::EMERALD)), "emeralds are the currency, not goods");
-    // A click through the screen's own `apply` trades.
-    let before = camp.trade.caravan.as_ref().unwrap().offers[0].left;
-    let next = screens::apply(&mut camp, screens::Screen::Trade, &screens::Click::Trade(Act::Buy(0)), false);
+    let first_offer = camp.trade.caravan.as_ref().unwrap().offers[0].item.clone();
+    assert!(clicks.iter().any(|a| matches!(a, Act::AdjustItem { item, .. } if *item == first_offer)), "the trader's goods");
+    assert!(clicks.iter().any(|a| matches!(a, Act::ToggleCaptive(0))), "the slaver's captives");
+    assert!(clicks.iter().any(|a| matches!(a, Act::AdjustItem { item, .. } if item == "minecraft:iron_ingot")), "what the colony can sell");
+    assert!(!clicks.iter().any(|a| matches!(a, Act::AdjustItem { item, .. } if item == traders::EMERALD)), "emeralds are the currency, not goods");
+    assert!(clicks.iter().any(|a| matches!(a, Act::Accept)), "accept button");
+    assert!(clicks.iter().any(|a| matches!(a, Act::Reset)), "reset button");
+    // A click through the screen's own `apply` adjusts cart and accepts the trade.
+    let before = camp.trader_item_count(&first_offer);
+    let next = screens::apply(&mut camp, screens::Screen::Trade, &screens::Click::Trade(Act::AdjustItem { item: first_offer.clone(), delta: 1 }), false);
     assert_eq!(next, Some(screens::Screen::Trade));
-    assert_eq!(camp.trade.caravan.as_ref().unwrap().offers[0].left, before - 1);
+    assert_eq!(camp.rt.trade.cart.item_qty(&first_offer), 1);
+    let next = screens::apply(&mut camp, screens::Screen::Trade, &screens::Click::Trade(Act::Accept), false);
+    assert_eq!(next, Some(screens::Screen::Trade));
+    assert_eq!(camp.trader_item_count(&first_offer), before - 1);
 }
 
 #[test]
@@ -1212,4 +1218,197 @@ fn trade_window_shows_settlers_cured_and_pages_hundreds_without_capping() {
     assert!(!camp.trade_act(&Act::GuestPage(last_page), false, 0));
     let (_, t_last) = super::ui::build::view(&camp, screens::Screen::Trade, camp.owner, &live, 0).unwrap();
     assert!(t_last.rows.iter().any(|c| matches!(c, screens::Click::Trade(Act::Hire(u)) if *u == 5249)));
+}
+
+#[test]
+fn trade_price_math_multipliers_and_social_bonus() {
+    // Base 60% sell / 140% buy on a normal item (diamond = 120 units = 12 silver).
+    assert_eq!(traders::sell_price("minecraft:diamond", 1, 1), Some(7));
+    assert_eq!(traders::buy_price("minecraft:diamond", 1, 1), Some(17));
+    // Negotiator social bonus (+3% per level above 1) improves both buy and sell.
+    assert!(traders::sell_price("minecraft:diamond", 10, 10).unwrap() > traders::sell_price("minecraft:diamond", 10, 1).unwrap());
+    assert!(traders::buy_price("minecraft:diamond", 10, 10).unwrap() < traders::buy_price("minecraft:diamond", 10, 1).unwrap());
+    // Sell multipliers: furniture x0.7, sculptures x1.1, weapons x0.2.
+    assert!((traders::sell_kind_mult("foundry_settlements:dining_table") - 0.7).abs() < 1e-9);
+    assert!((traders::sell_kind_mult("foundry_settlements:sculpture_large") - 1.1).abs() < 1e-9);
+    assert!((traders::sell_kind_mult("minecraft:diamond_sword") - 0.2).abs() < 1e-9);
+    // 10 dining tables (val 30 each -> 300 units): 300 * 0.6 * 0.7 / 10 = 12.6 -> 12.
+    assert_eq!(traders::sell_price("foundry_settlements:dining_table", 10, 1), Some(12));
+    // 1 large sculpture (val 240): 240 * 0.6 * 1.1 / 10 = 15.84 -> 15.
+    assert_eq!(traders::sell_price("foundry_settlements:sculpture_large", 1, 1), Some(15));
+    // 1 diamond sword (val 280): 280 * 0.6 * 0.2 / 10 = 3.36 -> 3.
+    assert_eq!(traders::sell_price("minecraft:diamond_sword", 1, 1), Some(3));
+    // Price tones: weapons/furniture sell poor (Bad), sculptures sell good (Good), lv1 buy expensive (Bad), lv10 buy cheap (Good).
+    assert_eq!(super::ui::trade::sell_price_tone("minecraft:diamond_sword", 1), super::ui::paper::Tone::Bad);
+    assert_eq!(super::ui::trade::sell_price_tone("foundry_settlements:dining_table", 1), super::ui::paper::Tone::Bad);
+    assert_eq!(super::ui::trade::sell_price_tone("foundry_settlements:sculpture_large", 1), super::ui::paper::Tone::Good);
+    assert_eq!(super::ui::trade::buy_price_tone(1), super::ui::paper::Tone::Bad);
+    assert_eq!(super::ui::trade::buy_price_tone(10), super::ui::paper::Tone::Good);
+}
+
+#[test]
+fn unaccepted_items_are_refused_and_greyed_out_at_bottom() {
+    let mut m = M::default();
+    let mut camp = camp_with(3, 50, &mut m);
+    add(m.containers.get_mut(&STOCK).unwrap(), "minecraft:diamond_sword", 2);
+    add(m.containers.get_mut(&STOCK).unwrap(), "minecraft:dirt", 10);
+    add(m.containers.get_mut(&STOCK).unwrap(), "minecraft:gold_ingot", 4);
+    add(m.containers.get_mut(&STOCK).unwrap(), "foundry_settlements:sculpture_small", 1);
+    arrived(&mut camp, &mut m, Tr::Bulk);
+    run(&mut camp, &mut m, 2, |_, _| false);
+
+    // Bulk trader refuses weapons and dirt, but accepts gold and sculptures (art).
+    assert!(!Tr::Bulk.accepts_item("minecraft:diamond_sword"));
+    assert!(!Tr::Bulk.accepts_item("minecraft:dirt"));
+    assert!(Tr::Bulk.accepts_item("minecraft:gold_ingot"));
+    assert!(Tr::Bulk.accepts_item("foundry_settlements:sculpture_small"));
+
+    // Clicking sell on an unaccepted item does not enter the cart and is refused on direct sell.
+    assert!(!camp.trade_act(&Act::AdjustItem { item: "minecraft:diamond_sword".into(), delta: -1 }, false, m.time));
+    assert_eq!(camp.rt.trade.cart.item_qty("minecraft:diamond_sword"), 0);
+    assert!(!camp.trade_act(&Act::Sell("minecraft:diamond_sword".into()), false, m.time));
+
+    // In the paper UI, unaccepted items appear after the "Not accepted by trader" header with accepted=false.
+    let (view, _) = super::ui::build::view(&camp, screens::Screen::Trade, camp.owner, &screens::Live::default(), 0).unwrap();
+    let super::ui::view::Body::Trade(p) = view.body else { panic!("trade sheet") };
+    let mut saw_rejected_header = false;
+    let mut saw_sword_greyed = false;
+    for r in &p.rows {
+        if let super::ui::paper::Row::Header(t) = r {
+            if matches!(t, super::ui::view::Txt::Key { key, .. } if key == "ui.foundry_settlements.trade_not_accepted") {
+                saw_rejected_header = true;
+            }
+        }
+        if let super::ui::paper::Row::Trade { icon, accepted, enabled, .. } = r {
+            if icon == "minecraft:diamond_sword" {
+                assert!(saw_rejected_header, "unaccepted item must be at the bottom");
+                assert!(!accepted && !enabled);
+                saw_sword_greyed = true;
+            }
+        }
+    }
+    assert!(saw_sword_greyed, "diamond_sword should appear greyed out at the bottom");
+}
+
+#[test]
+fn trader_silver_cap_turns_excess_into_gift_and_boosts_goodwill() {
+    let mut m = M::default();
+    let mut camp = camp_with(3, 0, &mut m);
+    add(m.containers.get_mut(&STOCK).unwrap(), "minecraft:gold_ingot", 20);
+    arrived(&mut camp, &mut m, Tr::Bulk);
+    run(&mut camp, &mut m, 2, |_, _| false);
+
+    // Cap trader purse to 10 emeralds; selling 20 gold ingots at level 1 is worth 36 emeralds -> 10 paid, 26 gift.
+    let faction = camp.trade.caravan.as_ref().unwrap().faction;
+    camp.trade.caravan.as_mut().unwrap().purse = 10;
+    let gw_before = goodwill(&camp, faction);
+
+    camp.trade_act(&Act::AdjustItem { item: "minecraft:gold_ingot".into(), delta: -20 }, false, m.time);
+    let summary = camp.trade_cart_summary();
+    assert_eq!(summary.sell_total, 36);
+    assert_eq!(summary.trader_pays, 10);
+    assert_eq!(summary.gift_excess, 26);
+
+    assert!(camp.trade_act(&Act::Accept, false, m.time));
+    run(&mut camp, &mut m, 3, |_, _| false);
+    assert_eq!(camp.trade.caravan.as_ref().unwrap().purse, 0);
+    assert_eq!(emeralds(&m), 10);
+    assert_eq!(stock_of(&m, "minecraft:gold_ingot"), 0);
+    assert!(goodwill(&camp, faction) > gw_before, "gift excess must raise faction goodwill");
+}
+
+#[test]
+fn accepting_two_sided_trade_moves_items_both_ways() {
+    let mut m = M::default();
+    let mut camp = camp_with(3, 100, &mut m);
+    add(m.containers.get_mut(&STOCK).unwrap(), "minecraft:iron_ingot", 20);
+    arrived(&mut camp, &mut m, Tr::Bulk);
+    run(&mut camp, &mut m, 2, |_, _| false);
+
+    let buy_item = camp.trade.caravan.as_ref().unwrap().offers[0].item.clone();
+    let trader_before = camp.trader_item_count(&buy_item);
+    let buy_qty = 2u32.min(trader_before);
+    let sell_qty = 10u32;
+
+    camp.trade_act(&Act::AdjustItem { item: buy_item.clone(), delta: buy_qty as i32 }, false, m.time);
+    camp.trade_act(&Act::AdjustItem { item: "minecraft:iron_ingot".into(), delta: -(sell_qty as i32) }, false, m.time);
+    let summary = camp.trade_cart_summary();
+    assert!(camp.trade_act(&Act::Accept, false, m.time));
+    assert!(camp.rt.trade.cart.is_empty());
+
+    run(&mut camp, &mut m, 3, |_, _| false);
+    assert_eq!(stock_of(&m, "minecraft:iron_ingot"), 20 - sell_qty);
+    assert_eq!(stock_of(&m, &buy_item), buy_qty);
+    assert_eq!(camp.trader_item_count(&buy_item), trader_before - buy_qty);
+    let expected_emeralds = (100i64 + i64::from(summary.trader_pays) - i64::from(summary.colony_pays)) as u32;
+    assert_eq!(emeralds(&m), expected_emeralds);
+}
+
+#[test]
+fn selling_prisoner_gives_mood_hit_and_selling_animal_removes_from_herd() {
+    let mut m = M::default();
+    let mut camp = camp_with(2, 0, &mut m);
+    // Add a prisoner and a tamed animal.
+    let pid = camp.add_prisoner(7001, "Bandit", super::prison::Kind::Raider, [2, 64, 2], m.time);
+    arrived(&mut camp, &mut m, Tr::Slaver);
+    run(&mut camp, &mut m, 2, |_, _| false);
+
+    let animal_uuid = 88001u128;
+    camp.herd.push(super::animals::HerdAnimal {
+        uuid: animal_uuid,
+        kind: "minecraft:cow".into(),
+        name: "Bessie".into(),
+        pos: [4, 64, 0],
+        ..Default::default()
+    });
+
+    camp.trade_act(&Act::TogglePrisoner(pid), false, m.time);
+    camp.trade_act(&Act::ToggleAnimal(animal_uuid), false, m.time);
+    assert!(camp.rt.trade.cart.sell_prisoners.contains(&pid));
+    assert!(camp.rt.trade.cart.sell_animals.contains(&animal_uuid));
+    let summary = camp.trade_cart_summary();
+    assert!(summary.sell_total > 0);
+
+    assert!(camp.trade_act(&Act::Accept, false, m.time));
+    assert!(camp.index(pid).is_none(), "prisoner removed from camp");
+    assert!(camp.herd.iter().all(|a| a.uuid != animal_uuid), "animal removed from herd");
+    assert!(camp.colonists[0].thoughts.list.iter().any(|t| t.key == "prisoner_sold"), "mood hit applied");
+
+    run(&mut camp, &mut m, 3, |_, _| false);
+    assert!(emeralds(&m) > 0, "received payment for prisoner and animal");
+    assert!(m.removed.contains(&animal_uuid), "sold animal despawned");
+}
+
+#[test]
+fn trade_step_click_resolution_validates_all_ops_and_rejects_bad_ids() {
+    let mut m = M::default();
+    let mut camp = camp_with(2, 80, &mut m);
+    add(m.containers.get_mut(&STOCK).unwrap(), "minecraft:iron_ingot", 25);
+    arrived(&mut camp, &mut m, Tr::Bulk);
+    run(&mut camp, &mut m, 2, |_, _| false);
+
+    let (_, targets) = super::ui::build::view(&camp, screens::Screen::Trade, camp.owner, &screens::Live::default(), 0).unwrap();
+    let row = targets
+        .rows
+        .iter()
+        .position(|c| matches!(c, screens::Click::Trade(Act::AdjustItem { item, .. }) if item == "minecraft:iron_ingot"))
+        .unwrap() as u16;
+
+    use super::ui::ids::{Act as UiAct, Id};
+    use super::ui::sheet::resolve;
+    // ops 0..=5 map to -all, -10, -1, +1, +10, +all
+    assert_eq!(resolve(&targets, Id::new(UiAct::TradeStep, row * 8 + 0)), Some(screens::Click::Trade(Act::AdjustItem { item: "minecraft:iron_ingot".into(), delta: -1_000_000 })));
+    assert_eq!(resolve(&targets, Id::new(UiAct::TradeStep, row * 8 + 1)), Some(screens::Click::Trade(Act::AdjustItem { item: "minecraft:iron_ingot".into(), delta: -10 })));
+    assert_eq!(resolve(&targets, Id::new(UiAct::TradeStep, row * 8 + 2)), Some(screens::Click::Trade(Act::AdjustItem { item: "minecraft:iron_ingot".into(), delta: -1 })));
+    assert_eq!(resolve(&targets, Id::new(UiAct::TradeStep, row * 8 + 3)), Some(screens::Click::Trade(Act::AdjustItem { item: "minecraft:iron_ingot".into(), delta: 1 })));
+    assert_eq!(resolve(&targets, Id::new(UiAct::TradeStep, row * 8 + 4)), Some(screens::Click::Trade(Act::AdjustItem { item: "minecraft:iron_ingot".into(), delta: 10 })));
+    assert_eq!(resolve(&targets, Id::new(UiAct::TradeStep, row * 8 + 5)), Some(screens::Click::Trade(Act::AdjustItem { item: "minecraft:iron_ingot".into(), delta: 1_000_000 })));
+    // Invalid op (6, 7) or out-of-range row is refused.
+    assert_eq!(resolve(&targets, Id::new(UiAct::TradeStep, row * 8 + 6)), None);
+    assert_eq!(resolve(&targets, Id::new(UiAct::TradeStep, 4000)), None);
+    // Reset clears pending cart.
+    camp.trade_act(&Act::AdjustItem { item: "minecraft:iron_ingot".into(), delta: -10 }, false, m.time);
+    assert_eq!(camp.rt.trade.cart.item_qty("minecraft:iron_ingot"), -10);
+    camp.trade_act(&Act::Reset, false, m.time);
+    assert!(camp.rt.trade.cart.is_empty());
 }

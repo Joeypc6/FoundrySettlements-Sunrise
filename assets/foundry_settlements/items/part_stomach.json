@@ -1,19 +1,45 @@
 {
   "model": {
-    "type": "minecraft:range_dispatch",
-    "property": "foundry_settlements:gore",
-    "fallback": {
-      "type": "minecraft:model",
-      "model": "foundry_settlements:item/part_stomach_clean"
-    },
-    "entries": [
+    "type": "minecraft:select",
+    "property": "minecraft:display_context",
+    "cases": [
       {
-        "threshold": 0.5,
+        "when": "gui",
         "model": {
-          "type": "minecraft:model",
-          "model": "foundry_settlements:item/part_stomach"
+          "type": "minecraft:range_dispatch",
+          "property": "foundry_settlements:gore",
+          "fallback": {
+            "type": "minecraft:model",
+            "model": "foundry_settlements:item/part_stomach_clean"
+          },
+          "entries": [
+            {
+              "threshold": 0.5,
+              "model": {
+                "type": "minecraft:model",
+                "model": "foundry_settlements:item/part_stomach"
+              }
+            }
+          ]
         }
       }
-    ]
+    ],
+    "fallback": {
+      "type": "minecraft:range_dispatch",
+      "property": "foundry_settlements:gore",
+      "fallback": {
+        "type": "minecraft:model",
+        "model": "foundry_settlements:item/part_stomach_3d_clean"
+      },
+      "entries": [
+        {
+          "threshold": 0.5,
+          "model": {
+            "type": "minecraft:model",
+            "model": "foundry_settlements:item/part_stomach_3d"
+          }
+        }
+      ]
+    }
   }
 }

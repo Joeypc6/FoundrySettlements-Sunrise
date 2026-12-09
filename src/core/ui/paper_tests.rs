@@ -52,6 +52,7 @@ pub(crate) fn texts_of(p: &PaperView) -> Vec<String> {
             Row::Skill { name, .. } => out.push(en(name)),
             Row::Hint { text, tip } => out.extend([en(text), en(tip)]),
             Row::Goods { title, sub, buttons, .. } => out.extend([en(title), en(sub)].into_iter().chain(buttons.iter().map(|b| en(&b.label)))),
+            Row::Trade { title, price, .. } => out.extend([en(title), en(price)]),
         }
     }
     out
