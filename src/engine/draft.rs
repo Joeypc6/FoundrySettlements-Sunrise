@@ -112,11 +112,16 @@ pub(crate) fn move_click_core(player: u128, bypass: bool, at: Vec3, block: Pos, 
     try_with_state(|s| s.camps.iter().any(|c| c.takes_move_click(player, bypass, at, block, &locate)))
 }
 
-/// Whether an order on this creature has anyone to hear it; `colonist` is its UUID when it is one. `None` while the state is held.
-pub(crate) fn entity_order_core(player: u128, bypass: bool, colonist: Option<u128>) -> Option<bool> {
-    try_with_state(|s| {
-        s.camps.iter().filter(|c| commands(c, player, bypass)).any(|c| colonist.is_none_or(|u| c.by_uuid(u).is_some_and(|id| c.colonist_downed(id))))
-    })
+/// Whether an order on this creature has anyone within reach to hear it; `colonist` is its UUID when it is one. `None` while the state is held.
+pub(crate) fn entity_order_core(
+    player: u128,
+    bypass: bool,
+    at: Vec3,
+    target: Vec3,
+    colonist: Option<u128>,
+    locate: impl Fn(u128) -> Option<Vec3>,
+) -> Option<bool> {
+    try_with_state(|s| s.camps.iter().any(|c| c.takes_entity_click(player, bypass, at, target, colonist, &locate)))
 }
 
 /// Runs `order` on every camp with drafted colonists that `player` commands, with a world view of it.
@@ -144,7 +149,11 @@ fn orders(host: &dyn ServerHost, player: PlayerRef, hand: Hand, stack: Option<&I
     hand == Hand::Main && stack.is_none_or(|s| s.count() == 0) && player.is_secondary_use_active(host) != Some(true)
 }
 
-/// A monster is attacked and a downed colonist rescued.
+pub(crate) fn attackable_mob(is_colonist: bool, is_mob: bool, alive: bool) -> bool {
+    !is_colonist && is_mob && alive
+}
+
+/// A living mob is attacked and a downed colonist rescued.
 pub fn entity_interact(host: &mut HostSide<'_>, event: &mut EntityInteractEvent<'_>) -> Option<InteractionResult> {
     let HostSide::Server(host) = host else { return None };
     let host: &mut dyn ServerHost = &mut **host;
@@ -155,13 +164,17 @@ pub fn entity_interact(host: &mut HostSide<'_>, event: &mut EntityInteractEvent<
     let (level, now) = here(host, player)?;
     let entity = host.entity(u32::try_from(event.entity).ok()?)?;
     let colonist = event.kind == COLONIST;
-    if !colonist && entity.classification(&*host) != Some(MobCategory::Monster) {
+    let is_mob = host.mob(entity).is_some();
+    let alive = entity.is_alive(&*host) == Some(true);
+    if !colonist && !attackable_mob(colonist, is_mob, alive) {
         return None;
     }
+    let (at, target) = (player.entity().position(&*host)?, entity.position(&*host)?);
     let uuid = entity.uuid(host)?;
     let who = player.uuid();
     let bypass = townhall::op_bypass(host, who);
-    if entity_order_core(who, bypass, colonist.then_some(uuid)) != Some(true) {
+    let near = entity_order_core(who, bypass, at, target, colonist.then_some(uuid), |u| level.entity_by_uuid(&*host, EntityUuid(u))?.position(&*host));
+    if near != Some(true) {
         return None;
     }
     if !pass(who, now) {
@@ -257,5 +270,13 @@ mod tests {
         let mut denied = TriState::False;
         await_block(&mut denied);
         assert_eq!(denied, TriState::False, "another listener's refusal stands");
+    }
+
+    #[test]
+    fn living_non_colonist_mobs_are_attackable() {
+        assert!(attackable_mob(false, true, true));
+        assert!(!attackable_mob(false, true, false));
+        assert!(!attackable_mob(false, false, true));
+        assert!(!attackable_mob(true, true, true));
     }
 }
