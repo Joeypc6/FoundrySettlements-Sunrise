@@ -103,16 +103,25 @@ impl Volume {
         Some(Volume::from_kinds(min, size, kinds))
     }
 
-    /// Every cell wanted as air, as an offset from the origin before rotation.
-    pub fn air(&self) -> impl Iterator<Item = Pos> + '_ {
+    fn cells(&self, kind: u32) -> impl Iterator<Item = Pos> + '_ {
         let [sx, _, sz] = self.size;
         let mut next = 0i32;
         self.runs.iter().flat_map(move |run| {
             let start = next;
             next += (run >> 2) as i32;
-            let end = if run & 3 == 1 { next } else { start };
+            let end = if run & 3 == kind { next } else { start };
             (start..end).map(move |i| [self.min[0] + i % sx, self.min[1] + i / (sx * sz), self.min[2] + i / sx % sz])
         })
+    }
+
+    /// Every cell wanted as air, as an offset from the origin before rotation.
+    pub fn air(&self) -> impl Iterator<Item = Pos> + '_ {
+        self.cells(1)
+    }
+
+    /// Every cell wanted as solid ground, as an offset from the origin before rotation.
+    pub fn ground(&self) -> impl Iterator<Item = Pos> + '_ {
+        self.cells(2)
     }
 }
 

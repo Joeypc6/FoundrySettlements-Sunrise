@@ -118,6 +118,8 @@ fn probe(bp: &Blueprint, origin: Pos, rot: u8) -> BuildOrder {
         claimed_by: None,
         claimed_hut: None,
         ghosts: false,
+        clear_total: 0,
+        fill_total: 0,
     }
 }
 
