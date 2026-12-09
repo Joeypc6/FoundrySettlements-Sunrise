@@ -184,3 +184,81 @@ fn the_rod_stack_keeps_its_wear_between_casts_and_breaks_at_durability() {
     assert!(m.tool_damage.is_empty(), "a broken rod takes its damage with it");
     assert_eq!(rods_in(&m), 0);
 }
+
+#[test]
+fn water_life_multipliers_ink_chance_and_off_switch() {
+    use crate::core::mobs::water::{self, WaterCounts};
+
+    let empty = WaterCounts::default();
+    let two_fish = WaterCounts { school: 2, ink: 0, helper: 0 };
+    let school = WaterCounts { school: 3, ink: 0, helper: 0 };
+    let squid = WaterCounts { school: 0, ink: 2, helper: 0 };
+    let dolphin = WaterCounts { school: 0, ink: 0, helper: 1 };
+    let school_dolphin = WaterCounts { school: 3, ink: 1, helper: 1 };
+
+    // Each row of the water-life table and their product.
+    assert!((water::bite_multiplier(empty, true) - 0.8).abs() < 1e-6);
+    assert!((water::bite_multiplier(two_fish, true) - 1.0).abs() < 1e-6);
+    assert!((water::bite_multiplier(school, true) - 1.25).abs() < 1e-6);
+    assert!((water::bite_multiplier(dolphin, true) - 1.0).abs() < 1e-6);
+    assert!((water::bite_multiplier(school_dolphin, true) - 1.5625).abs() < 1e-6);
+
+    // Ink chance and dolphin luck bonus.
+    assert_eq!(water::ink_chance(empty, true), 0.0);
+    assert!((water::ink_chance(squid, true) - 0.1).abs() < 1e-6);
+    assert_eq!(water::ink_chance(squid, false), 0.0);
+    assert_eq!(water::luck_bonus(school, true), 0.0);
+    assert_eq!(water::luck_bonus(dolphin, true), 1.0);
+    assert_eq!(water::luck_bonus(dolphin, false), 0.0);
+
+    // Off switch equals today's catch_p and bites.
+    for counts in [empty, school, squid, dolphin, school_dolphin] {
+        assert_eq!(water::bite_multiplier(counts, false), 1.0);
+        for skill in [0, 10, 50, 99] {
+            assert_eq!(fishing::catch_p_with(skill, counts, false), fishing::catch_p(skill));
+            assert_eq!(fishing::cast_ticks_with(100, skill, counts, false, 42), fishing::cast_ticks(100, skill, 42));
+        }
+    }
+
+    // catch_p_with scales and clamps properly.
+    assert!((fishing::catch_p_with(0, empty, true) - 0.24).abs() < 1e-6);
+    assert!((fishing::catch_p_with(0, school, true) - 0.375).abs() < 1e-6);
+    assert!((fishing::catch_p_with(0, school_dolphin, true) - 0.46875).abs() < 1e-6);
+    assert_eq!(fishing::catch_p_with(500, school_dolphin, true), 1.0);
+
+    // Debug/UI summary matches spec examples.
+    assert_eq!(water::summary(WaterCounts { school: 0, ink: 3, helper: 0 }, true), "ink, bite x0.8");
+    assert_eq!(water::summary(WaterCounts { school: 3, ink: 3, helper: 0 }, true), "school, ink, bite x1.25");
+    assert_eq!(water::summary(school_dolphin, true), "school, ink, helper, bite x1.56");
+}
+
+#[test]
+fn dolphin_adds_luck_and_squids_yield_ink_sacs() {
+    use crate::core::mobs::water::WaterCounts;
+
+    // Dolphin adds +1 luck on top of Fisher skill.
+    let mut m = Mock::default();
+    m.water_life = WaterCounts { school: 3, ink: 0, helper: 1 };
+    let mut camp = fisher_camp(&mut m);
+    pond(&mut m, 5);
+    stock(&mut m, "minecraft:fishing_rod", 1);
+    camp.colonists[0].xp.0[Work::Fish.index()] = people::xp_for(4);
+    assert!(run(&mut camp, &mut m, 3000, |_, m| !m.luck.is_empty()));
+    assert_eq!(m.luck[0], 5.0);
+
+    // With fisher_water_life off, dolphin adds no luck.
+    let mut m2 = Mock::default();
+    m2.water_life = WaterCounts { school: 3, ink: 0, helper: 1 };
+    let mut camp2 = fisher_camp(&mut m2);
+    camp2.rt.rules.fisher_water_life = false;
+    pond(&mut m2, 5);
+    stock(&mut m2, "minecraft:fishing_rod", 1);
+    camp2.colonists[0].xp.0[Work::Fish.index()] = people::xp_for(4);
+    assert!(run(&mut camp2, &mut m2, 3000, |_, m| !m.luck.is_empty()));
+    assert_eq!(m2.luck[0], 4.0);
+
+    // Ink catch rate is ~10% when squids are near.
+    let ink_counts = WaterCounts { school: 3, ink: 2, helper: 0 };
+    let hits = (0..10_000u64).filter(|r| fishing::is_ink_catch(ink_counts, true, fishing::mix(*r))).count() as f32 / 10_000.0;
+    assert!((hits - 0.1).abs() < 0.015, "ink rate {hits}");
+}

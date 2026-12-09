@@ -240,6 +240,8 @@ fn settings(b: &mut Rows, w: &Workplace) {
         b.push(Row::text(Txt::from(rod), Tone::Ink));
         b.push(Row::text(Txt::from(pond), Tone::Muted));
         b.push(Row::text(Txt::from(line!("screen.foundry_settlements.fish_carrying", "Carrying: %s/%s", camp.rt.fish_carry, crate::core::fishing::MAX_FISHES_IN_INV)), Tone::Muted));
+        let nearby = crate::core::mobs::water::summary(camp.rt.fish_water, camp.rt.rules.fisher_water_life);
+        b.push(Row::text(Txt::from(line!("screen.foundry_settlements.fish_nearby", "Fish nearby: %s", nearby)), Tone::Muted));
     }
     if b.rows.is_empty() {
         b.push(Row::text(Txt::key("ui.foundry_settlements.hut_no_settings"), Tone::Muted));
