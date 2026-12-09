@@ -40,13 +40,16 @@ pub fn dug_with(id: &str) -> Option<ToolKind> {
     rock.then_some(ToolKind::Pickaxe)
 }
 
-/// A block no order digs; an upgrade may take its own building's empty containers.
-fn protected(order: &BuildOrder, w: &dyn World, p: Pos, id: &str) -> bool {
+pub fn is_protected(id: &str, is_container: bool) -> bool {
     id == super::damage::TOWN_HALL
         || id.starts_with("foundry_settlements:hut_")
         || id == super::corpses::NAMED_GRAVE
         || unbreakable(id)
-        || w.container(p).is_some_and(|held| !order.clear || !held.is_empty())
+        || is_container
+}
+
+fn protected(order: &BuildOrder, w: &dyn World, p: Pos, id: &str) -> bool {
+    is_protected(id, w.container(p).is_some_and(|held| !order.clear || !held.is_empty()))
 }
 
 impl Camp {

@@ -376,13 +376,12 @@ pub fn start_placement(host: &mut dyn ServerHost, player: PlayerRef, camp_id: Ca
     }
     super::zone_tool::cancel_for(host, player);
     let sel = crate::core::build_menu::BuildSelection {
-        camp: camp_id,
+        camp: camp_id.clone(),
         entry_id: entry.id.clone(),
         target: entry.target.clone(),
     };
     with_state(|s| s.build_selections.select(player.uuid(), sel));
-    // TODO(B2): hand Block and Hut entries to ghost placement mode.
-    let _ = player.tell(host, tr!("message.foundry_settlements.build_placement_next", "Placement comes next"));
+    super::placement::begin(host, player, &camp_id, entry);
 }
 
 fn handle_zone_remove_mode(host: &mut dyn ServerHost, player: PlayerRef, uuid: u128, camp_id: CampKey, screen: Screen) {
