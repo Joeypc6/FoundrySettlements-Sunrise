@@ -346,7 +346,9 @@ fn banish_asks_before_it_does_it() {
 
 #[test]
 fn banish_is_greyed_without_manage_huts_on_both_steps() {
-    let (camp, _, worker) = camp();
+    let (mut camp, _, worker) = camp();
+    let friend = camp.owner + 1;
+    camp.permissions.set_rank(friend, crate::core::permissions::Rank::Friend);
     let lit = |viewer: u128, screen: Screen, click: Click| {
         let (view, t) = build::view(&camp, screen, viewer, &Live::default(), 0).unwrap();
         let Body::Colonist(p) = view.body else { panic!("not the colonist window") };
@@ -355,9 +357,8 @@ fn banish_is_greyed_without_manage_huts_on_both_steps() {
     let confirm = super::body::open(worker, &super::body::CONFIRM);
     let ask = Click::Open(confirm);
     assert!(lit(camp.owner, Screen::Colonist(worker), ask.clone()) && lit(camp.owner, confirm, Click::Banish { id: worker }));
-    let stranger = camp.owner + 1;
-    assert!(!lit(stranger, Screen::Colonist(worker), ask));
-    assert!(!lit(stranger, confirm, Click::Banish { id: worker }));
+    assert!(!lit(friend, Screen::Colonist(worker), ask));
+    assert!(!lit(friend, confirm, Click::Banish { id: worker }));
 }
 
 #[test]
@@ -563,4 +564,58 @@ fn a_trait_is_a_plain_label_that_explains_itself_only_under_the_pointer() {
     let hit = f.hit_at([x + 3.0, y + h / 2.0]).unwrap();
     assert_eq!(hit.target, Target::Info);
     assert!(!f.cmds.iter().any(|c| matches!(c, Cmd::Sprite { dst, .. } | Cmd::Fill { rect: dst, .. } if dst[0] == x && dst[1] == y && dst[2] < 200.0)));
+}
+
+#[test]
+fn overview_shows_mood_needs_and_traits_with_hover() {
+    let (mut camp, _, worker) = camp();
+    camp.colonists[0].traits = vec![crate::core::people::Trait::Diligent];
+    let (p, _) = built(&camp, Screen::Colonist(worker), &Live::default());
+    let texts = texts_of(&p);
+    assert!(texts.iter().any(|t| t == "Mood"), "{texts:?}");
+    assert!(texts.iter().any(|t| t == "Food"), "{texts:?}");
+    assert!(texts.iter().any(|t| t == "Rest"), "{texts:?}");
+    assert!(p.rows.iter().any(|r| matches!(r, Row::Hint { .. })), "overview should show trait hints");
+}
+
+#[test]
+fn non_member_gets_readonly_card_with_no_tabs_or_actions() {
+    let (camp, _, worker) = camp();
+    let stranger = 0xBEEF;
+    assert!(!camp.admits(stranger));
+    for screen in [Screen::Colonist(worker), Screen::ColonistTab(worker, 2)] {
+        let (view, targets) = build::view(&camp, screen, stranger, &Live::default(), 0).expect("readonly card");
+        let Body::Colonist(p) = &view.body else { panic!("expected paper view") };
+        assert!(!p.back);
+        assert!(registry::shown(Window::Body, view.hidden_tabs).next().is_none());
+        assert!(p.rows.iter().all(|r| !r.pressable()));
+        assert!(targets.rows.iter().all(|c| *c == Click::Nothing));
+        assert_eq!(build::resolve(&targets, Id::new(Act::PaperTab, 0)), None);
+        assert_eq!(build::resolve(&targets, Id::new(Act::Back, 0)), None);
+        assert_eq!(build::resolve(&targets, Id::new(Act::Close, 0)), Some(Click::Close));
+        assert_eq!(View::decode(&view.encode()), Some(view));
+    }
+}
+
+#[test]
+fn health_tab_shows_pain_illnesses_wounds_and_affected_capacities() {
+    let (mut camp, _, worker) = camp();
+    hurt(&mut camp, 0);
+    let leg = camp.colonists[0].body.find(Kind::Leg, Side::Left).unwrap();
+    camp.colonists[0].body.hurt(leg, 6.0, crate::core::body::Damage::Cut);
+    camp.colonists[0].body.parts[leg].injuries[0].infection = Some(crate::core::body::Infection { severity: 0.4, immunity: 0.2, tended_left: 0.0, tended_q: None });
+    camp.colonists[0].poison = Some(crate::core::poison::Poison { start: 0 });
+    camp.rt.last_tick = Some(100);
+    let (p, _) = built(&camp, super::body::open(worker, &super::body::BODY), &Live::default());
+    let texts = texts_of(&p);
+    assert!(texts.iter().any(|t| t == "Pain"), "{texts:?}");
+    assert!(texts.iter().any(|t| t.contains("Consciousness") && t.contains('%')), "{texts:?}");
+    assert!(texts.iter().any(|t| t == "Illnesses and conditions"), "{texts:?}");
+    assert!(texts.iter().any(|t| t.contains("Food poisoning")), "{texts:?}");
+    assert!(texts.iter().any(|t| t.contains("infection: 40%")), "{texts:?}");
+    assert!(texts.iter().any(|t| t == "Bleeding"), "{texts:?}");
+    assert!(texts.iter().any(|t| t == "Affects"), "{texts:?}");
+    assert!(texts.iter().any(|t| t == "Moving"), "{texts:?}");
+    assert!(texts.iter().any(|t| t == "Missing and artificial parts"), "{texts:?}");
+    assert!(texts.iter().any(|t| t.contains("Fitted: wooden arm") && t.contains("Manipulation")), "{texts:?}");
 }
