@@ -315,6 +315,10 @@ pub(crate) fn window_button(host: &mut dyn ServerHost, uuid: u128, raw: i32) {
         return;
     }
     // FACTIONS-EVO U1 (end)
+    if let Click::GearSlot { id: colonist, slot } = click {
+        handle_gear_slot(host, player, uuid, camp_id, screen, colonist, slot, id.scroll);
+        return;
+    }
     // W1-abandoned: Create button on the Reactivate window claims or takes over the colony.
     if let Click::ReactivateCreate { pos } = click {
         handle_reactivate_create(host, player, uuid, pos);
@@ -428,6 +432,113 @@ fn handle_faction_gift(host: &mut dyn ServerHost, player: PlayerRef, uuid: u128,
     go_next(host, player, uuid, camp_id, screen, Some(screen), scroll);
 }
 // FACTIONS-EVO U1 (end)
+
+fn handle_gear_slot(
+    host: &mut dyn ServerHost,
+    player: PlayerRef,
+    uuid: u128,
+    camp_id: CampKey,
+    screen: Screen,
+    colonist: crate::core::ColonistId,
+    slot: crate::core::Slot,
+    scroll: u16,
+) {
+    if is_campless(&camp_id) {
+        return;
+    }
+    let target = with_state(|s| {
+        let camp = s.camps.iter().find(|c| c.owner == camp_id.0 && c.name == camp_id.1)?;
+        if !camp.admits(uuid) || !camp.can(uuid, crate::core::permissions::Action::ManageHuts) {
+            return None;
+        }
+        let c = camp.colonists.iter().find(|c| c.id == colonist)?;
+        Some((c.uuid, c.name.clone()))
+    });
+    let Some((colonist_uuid, colonist_name)) = target else { return };
+    let living = host
+        .level(DIMENSION)
+        .and_then(|level| level.entity_by_uuid(&*host, EntityUuid(colonist_uuid)))
+        .and_then(|e| host.living(e));
+    let Some(living) = living else {
+        let _ = player.tell(host, tr!("message.foundry_settlements.gear_too_far", "%s is too far away.", colonist_name));
+        go_next(host, player, uuid, camp_id, screen, Some(screen), scroll);
+        return;
+    };
+    let eq_slot = world::slot_of(slot);
+    let worn = living.with_equipment(&*host, eq_slot, |v| v.project()).flatten();
+    if let Some(stack) = worn {
+        if matches!(living.set_equipment(host, eq_slot, None), Ok(true)) {
+            if slot == crate::core::Slot::MainHand {
+                with_state(|s| {
+                    if let Some(cargo) = s.cargo.get_mut(&colonist_uuid) {
+                        cargo.hand = None;
+                    }
+                    s.dirty = true;
+                });
+            }
+            if let Ok(Some(rest)) = player.give_stack(host, stack) {
+                let _ = player.drop_stack(host, rest, false);
+            }
+        }
+        go_next(host, player, uuid, camp_id, screen, Some(screen), scroll);
+        return;
+    }
+    let selected = player.selected_slot(&*host).map(|s| s as u32);
+    let h: &dyn Host = &*host;
+    let found = player
+        .with_inventory(h, |inv| {
+            let mut order: Vec<u32> = Vec::with_capacity(38);
+            if let Some(sel) = selected {
+                order.push(sel);
+            }
+            for s in 0..=35 {
+                if Some(s) != selected {
+                    order.push(s);
+                }
+            }
+            order.push(40);
+            order.into_iter().find_map(|inv_slot| {
+                let stack = inv.get(inv_slot)?.project()?;
+                if stack.count() == 0 {
+                    return None;
+                }
+                let id = stack.item().id(h)?;
+                crate::core::camp::gear_matches(slot, id).then_some((inv_slot, stack))
+            })
+        })
+        .flatten();
+    let Some((inv_slot, mut stack)) = found else {
+        let _ = player.tell(host, tr!("message.foundry_settlements.gear_none_in_inv", "No matching gear in your inventory."));
+        go_next(host, player, uuid, camp_id, screen, Some(screen), scroll);
+        return;
+    };
+    let count = stack.count();
+    let mut one = stack.clone();
+    if count > 1 && one.set_count(1).is_err() {
+        return;
+    }
+    let taken = if count <= 1 {
+        player.set_inventory_slot(host, inv_slot, None).is_ok()
+    } else if stack.set_count(count - 1).is_ok() {
+        player.set_inventory_slot(host, inv_slot, Some(stack)).is_ok()
+    } else {
+        false
+    };
+    if !taken {
+        return;
+    }
+    if matches!(living.set_equipment(host, eq_slot, Some(one.clone())), Ok(true)) {
+        if slot == crate::core::Slot::MainHand {
+            with_state(|s| {
+                s.cargo.entry(colonist_uuid).or_default().hand = Some(one);
+                s.dirty = true;
+            });
+        }
+    } else if let Ok(Some(rest)) = player.give_stack(host, one) {
+        let _ = player.drop_stack(host, rest, false);
+    }
+    go_next(host, player, uuid, camp_id, screen, Some(screen), scroll);
+}
 
 /// The click a button id stands for in the window `uuid` has open (`None`: they have none, or the id isn't one of its).
 pub(crate) fn window_click(s: &State, uuid: u128, id: Id) -> Option<(CampKey, Screen, Click)> {
@@ -657,5 +768,26 @@ mod window_tests {
         let c = &s.camps[0].colonists[0];
         assert_eq!(colonist_interact_target(&s, c.uuid), Some((key, c.id)));
         assert_eq!(colonist_interact_target(&s, 0xDEAD_BEEF), None);
+    }
+
+    #[test]
+    fn gear_slot_click_needs_manage_huts_and_matches_armour_and_weapons() {
+        use crate::core::{Slot, camp::{gear_matches, keeps}};
+        assert_eq!(
+            screens::click_needs(&Click::GearSlot { id: crate::core::ColonistId(1), slot: Slot::Head }),
+            Some(crate::core::permissions::Action::ManageHuts),
+        );
+        assert!(gear_matches(Slot::Head, "minecraft:iron_helmet"));
+        assert!(!gear_matches(Slot::Head, "minecraft:iron_chestplate"));
+        assert!(gear_matches(Slot::Chest, "minecraft:diamond_chestplate"));
+        assert!(gear_matches(Slot::Legs, "minecraft:leather_leggings"));
+        assert!(gear_matches(Slot::Feet, "minecraft:netherite_boots"));
+        assert!(gear_matches(Slot::MainHand, "minecraft:iron_sword"));
+        assert!(gear_matches(Slot::MainHand, "minecraft:bow"));
+        assert!(gear_matches(Slot::MainHand, "minecraft:iron_axe"));
+        assert!(!gear_matches(Slot::MainHand, "minecraft:iron_helmet"));
+        assert!(keeps("minecraft:iron_sword", None, false));
+        assert!(keeps("minecraft:bow", None, false));
+        assert!(keeps("minecraft:iron_helmet", None, false));
     }
 }

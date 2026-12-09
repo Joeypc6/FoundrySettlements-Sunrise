@@ -2551,7 +2551,7 @@ fn learn_armour(host: &dyn Host, id: &str, res: &ItemResource) {
     Slot::learn_armour(id, slot);
 }
 
-fn slot_of(slot: Slot) -> EquipmentSlot {
+pub(crate) fn slot_of(slot: Slot) -> EquipmentSlot {
     match slot {
         Slot::Head => EquipmentSlot::Head,
         Slot::Chest => EquipmentSlot::Chest,
