@@ -2994,5 +2994,19 @@
   "message.foundry_settlements.deconstruct_grave": "Graves cannot be deconstructed.",
   "message.foundry_settlements.deconstruct_protected": "That block is protected and cannot be deconstructed.",
   "message.foundry_settlements.deconstruct_already": "That structure already has an open order.",
-  "message.foundry_settlements.deconstruct_invalid": "Only built props and player-built structures can be deconstructed."
+  "message.foundry_settlements.deconstruct_invalid": "Only built props and player-built structures can be deconstructed.",
+  "ui.foundry_settlements.build_zone_remove": "Remove zone",
+  "ui.foundry_settlements.build_zone_remove_hint": "Click outline",
+  "ui.foundry_settlements.zone_remove_confirm_tag": "Remove #%s %s? Click again",
+  "error.foundry_settlements.zone_outside_claim": "zone leaves your colony's claim",
+  "error.foundry_settlements.zone_overlaps": "overlaps %s zone #%s",
+  "message.foundry_settlements.zone_tool_start": "%s zone: click start corner, then end corner (right-click or Esc to cancel).",
+  "message.foundry_settlements.zone_tool_no_zones": "This colony has no zones to remove.",
+  "message.foundry_settlements.zone_tool_remove_start": "Remove zone: click a zone outline to select it, click again to remove (right-click or Esc to cancel).",
+  "message.foundry_settlements.zone_tool_corner_cancelled": "Start corner cancelled.",
+  "message.foundry_settlements.zone_tool_remove_cancelled": "Zone removal cancelled.",
+  "message.foundry_settlements.zone_tool_closed": "Zone tool closed.",
+  "message.foundry_settlements.zone_tool_first_set": "Start corner set at (%s, %s, %s). Click end corner, or right-click / Esc to cancel.",
+  "message.foundry_settlements.zone_tool_aim_zone": "Aim at a zone outline to remove it.",
+  "message.foundry_settlements.zone_tool_remove_confirm": "Click %s zone #%s again to remove it, or right-click / Esc to cancel."
 }

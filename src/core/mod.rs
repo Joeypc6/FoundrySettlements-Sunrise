@@ -118,6 +118,7 @@ pub mod permissions;
 pub mod poison;
 pub mod power;
 pub mod power_machines;
+pub mod zone_tool;
 #[cfg(test)]
 mod power_machines_tests;
 #[cfg(test)]

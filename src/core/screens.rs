@@ -157,6 +157,7 @@ pub enum Click {
     BuildSelect { entry_id: String },
     BuildOrderCancel { id: u32 },
     BuildDeconstruct,
+    ZoneRemoveMode,
     Close,
 }
 
@@ -479,7 +480,7 @@ fn apply_click(camp: &mut Camp, player: u128, screen: Screen, click: &Click, rig
         }
         // KIDNAP K7b (end)
         // W1-abandoned (handled by engine/screens.rs before run_click)
-        Click::ReactivateCreate { .. } | Click::BuildSelect { .. } | Click::BuildDeconstruct => None,
+        Click::ReactivateCreate { .. } | Click::BuildSelect { .. } | Click::BuildDeconstruct | Click::ZoneRemoveMode => None,
     }
 }
 

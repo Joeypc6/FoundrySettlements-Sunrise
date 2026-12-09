@@ -2994,5 +2994,19 @@
   "message.foundry_settlements.deconstruct_grave": "Gräber können nicht abgebaut werden.",
   "message.foundry_settlements.deconstruct_protected": "Dieser Block ist geschützt und kann nicht abgebaut werden.",
   "message.foundry_settlements.deconstruct_already": "Für dieses Bauwerk gibt es bereits einen offenen Auftrag.",
-  "message.foundry_settlements.deconstruct_invalid": "Nur gebaute Einrichtungen und Spielerbauwerke können abgebaut werden."
+  "message.foundry_settlements.deconstruct_invalid": "Nur gebaute Einrichtungen und Spielerbauwerke können abgebaut werden.",
+  "ui.foundry_settlements.build_zone_remove": "Zone entfernen",
+  "ui.foundry_settlements.build_zone_remove_hint": "Umriss klicken",
+  "ui.foundry_settlements.zone_remove_confirm_tag": "#%s %s entfernen? Nochmal klicken",
+  "error.foundry_settlements.zone_outside_claim": "Zone verlässt das Koloniegebiet",
+  "error.foundry_settlements.zone_overlaps": "überschneidet sich mit %s-Zone #%s",
+  "message.foundry_settlements.zone_tool_start": "%s-Zone: Startecke klicken, dann Endecke (Rechtsklick oder Esc zum Abbrechen).",
+  "message.foundry_settlements.zone_tool_no_zones": "Diese Kolonie hat keine Zonen zum Entfernen.",
+  "message.foundry_settlements.zone_tool_remove_start": "Zone entfernen: Zonen-Umriss klicken zum Auswählen, nochmal klicken zum Entfernen (Rechtsklick oder Esc zum Abbrechen).",
+  "message.foundry_settlements.zone_tool_corner_cancelled": "Startecke abgebrochen.",
+  "message.foundry_settlements.zone_tool_remove_cancelled": "Zonenentfernung abgebrochen.",
+  "message.foundry_settlements.zone_tool_closed": "Zonenwerkzeug geschlossen.",
+  "message.foundry_settlements.zone_tool_first_set": "Startecke bei (%s, %s, %s) gesetzt. Endecke klicken oder Rechtsklick / Esc zum Abbrechen.",
+  "message.foundry_settlements.zone_tool_aim_zone": "Auf einen Zonen-Umriss zielen, um ihn zu entfernen.",
+  "message.foundry_settlements.zone_tool_remove_confirm": "%s-Zone #%s erneut klicken zum Entfernen, oder Rechtsklick / Esc zum Abbrechen."
 }

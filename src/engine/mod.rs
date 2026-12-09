@@ -53,6 +53,7 @@ pub mod markers;
 pub mod mobs;
 pub mod carryon;
 pub mod ores;
+pub mod zone_tool;
 // RAIDS: one engine file per slice.
 pub mod kidnap_world;
 pub mod prison_camp_world;
@@ -192,6 +193,7 @@ pub fn register(r: &mut dyn Registrar, cx: &RegistrationContext) {
     preview::register(r);
     placement::register(r);
     deconstruct::register(r);
+    zone_tool::register(r);
     stack_quality::register(r);
     battery::register(r);
     part_item::register(r);
