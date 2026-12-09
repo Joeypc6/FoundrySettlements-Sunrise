@@ -92,3 +92,5 @@ mod registry_tests;
 mod work_tests;
 #[cfg(test)]
 mod activity_tests;
+#[cfg(test)]
+mod no_cut_tests;

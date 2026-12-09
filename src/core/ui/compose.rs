@@ -74,10 +74,19 @@ pub struct Hit {
     pub tip: Option<String>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct ListInfo {
     pub geom: ListGeom,
     pub track: Rect,
+}
+
+/// One ellipsized text draw, recorded so tests can reject unintended cuts and verify table-cell tooltips.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Cut {
+    pub rect: Rect,
+    pub shown: String,
+    pub full: String,
+    pub table_cell: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -90,6 +99,8 @@ pub struct Frame {
     pub scroll: usize,
     /// The sideways columns, for a window that has them.
     pub pan: Option<ColumnScroll>,
+    /// Any text that had to be ellipsized while composing this frame.
+    pub cuts: Vec<Cut>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -131,15 +142,15 @@ pub fn size(_kind: Kind) -> [f32; 2] {
 pub fn list_geom(view: &View) -> Option<ListGeom> {
     match &view.body {
         Body::Overview(_) => None,
-        Body::Citizens(rows) => Some(ListGeom { rect: [paper::PX + 192.0, 40.0, 164.0, 153.0], row_h: 17.0, rows: rows.len() }),
-        Body::Permissions(p) => Some(ListGeom { rect: [paper::PX + 178.0, 38.0, 178.0, 168.0], row_h: 14.0, rows: p.actions.len() }),
-        Body::Prison(rows) => Some(ListGeom { rect: [paper::PX + 26.0, 42.0, 330.0, 140.0], row_h: 46.0, rows: rows.len() }),
-        Body::Arrest(rows) => Some(ListGeom { rect: [paper::PX + 26.0, 42.0, 330.0, 154.0], row_h: 22.0, rows: rows.len() }),
+        Body::Citizens(rows) => Some(ListGeom::fixed([paper::PX + 192.0, 40.0, 164.0, 153.0], 17.0, rows.len())),
+        Body::Permissions(p) => Some(ListGeom::fixed([paper::PX + 178.0, 38.0, 178.0, 168.0], 14.0, p.actions.len())),
+        Body::Prison(rows) => Some(ListGeom::fixed([paper::PX + 26.0, 42.0, 330.0, 140.0], 46.0, rows.len())),
+        Body::Arrest(rows) => Some(ListGeom::fixed([paper::PX + 26.0, 42.0, 330.0, 154.0], 22.0, rows.len())),
         Body::Stock(p) => Some(paper::stock_geom(p)),
         Body::Hut(p) | Body::Colonist(p) | Body::Zones(p) | Body::Trade(p) | Body::Operations(p) | Body::Bench(p) | Body::Letter(p) | Body::Activity(p) => Some(paper::geom(p)),
         Body::Orders(_) | Body::Requests(_) | Body::Rooms(_) | Body::Research(_) => draw_c::geom(view),
         // FACTIONS-EVO U1 (begin)
-        Body::Factions(f) => Some(ListGeom { rect: [paper::PX + 192.0, 116.0, 152.0, 88.0], row_h: 11.0, rows: f.pane_rows() }),
+        Body::Factions(f) => Some(ListGeom::fixed([paper::PX + 192.0, 116.0, 152.0, 88.0], 11.0, f.pane_rows())),
         // FACTIONS-EVO U1 (end)
         Body::Work(w) => Some(work::geom(w)),
     }
@@ -181,8 +192,8 @@ mod draw_c;
 
 fn compose_colony_core(view: &View, scroll: usize, env: &Env) -> Frame {
     let geom = list_geom(view);
-    let scroll = geom.map_or(0, |g| g.clamp(scroll as i64));
-    let mut c = C { env, cmds: Vec::new(), hits: Vec::new(), scroll: scroll as u16 };
+    let scroll = geom.as_ref().map_or(0, |g| g.clamp(scroll as i64));
+    let mut c = C { env, cmds: Vec::new(), hits: Vec::new(), cuts: Vec::new(), scroll: scroll as u16 };
     let list = match &view.body {
         Body::Overview(o) => {
             let tab = super::sheet::tab_of(crate::core::screens::Screen::Camp);
@@ -233,17 +244,18 @@ fn compose_colony_core(view: &View, scroll: usize, env: &Env) -> Frame {
     if let Some(tip) = c.hits.iter().rev().find(|h| inside(h.rect, env.pointer)).and_then(|h| h.tip.clone()) {
         c.cmds.push(Cmd::Tooltip(tip.split('\n').map(str::to_owned).collect()));
     }
-    Frame { size: paper::SIZE, cmds: c.cmds, hits: c.hits, list, scroll, pan: None }
+    Frame { size: paper::SIZE, cmds: c.cmds, hits: c.hits, list, scroll, pan: None, cuts: c.cuts }
 }
 
 fn empty_geom() -> ListGeom {
-    ListGeom { rect: [0.0; 4], row_h: 1.0, rows: 0 }
+    ListGeom::fixed([0.0; 4], 1.0, 0)
 }
 
 struct C<'a> {
     env: &'a Env<'a>,
     cmds: Vec<Cmd>,
     hits: Vec<Hit>,
+    cuts: Vec<Cut>,
     scroll: u16,
 }
 
@@ -278,15 +290,40 @@ impl C<'_> {
         }
     }
 
+    fn record_cut(&mut self, full: &str, shown: &str, rect: Rect, table_cell: bool) {
+        if shown != full {
+            self.cuts.push(Cut { rect, shown: shown.to_owned(), full: full.to_owned(), table_cell });
+        }
+    }
+
     /// Text cut to `max_w`, left aligned.
     fn fit(&mut self, s: &str, x: f32, y: f32, max_w: f32, argb: u32) -> String {
         let cut = ellipsize(s, max_w, self.env.measure);
+        self.record_cut(s, &cut, [x, y, max_w.max(0.0), 8.0], false);
         self.text(&cut, x, y, argb, false);
         cut
     }
 
+    /// Fixed-width table cell text: may cut to `max_w` when covered by a hover tooltip.
+    fn table_cell(&mut self, s: &str, x: f32, y: f32, max_w: f32, argb: u32) -> bool {
+        let cut = ellipsize(s, max_w, self.env.measure);
+        self.record_cut(s, &cut, [x, y, max_w.max(0.0), 8.0], true);
+        self.text(&cut, x, y, argb, false);
+        cut != s
+    }
+
+    /// Right-aligned fixed-width table cell text: may cut to `max_w` when covered by a hover tooltip.
+    fn table_cell_right(&mut self, s: &str, right_x: f32, y: f32, max_w: f32, argb: u32) -> bool {
+        let cut = ellipsize(s, max_w, self.env.measure);
+        let tw = self.w(&cut);
+        self.record_cut(s, &cut, [right_x - tw, y, tw.max(1.0), 8.0], true);
+        self.text(&cut, right_x - tw, y, argb, false);
+        cut != s
+    }
+
     fn center(&mut self, s: &str, x: f32, w: f32, y: f32, argb: u32, shadow: bool) {
         let cut = ellipsize(s, w, self.env.measure);
+        self.record_cut(s, &cut, [x, y, w.max(0.0), 8.0], false);
         let tw = self.w(&cut);
         self.text(&cut, x + (w - tw) / 2.0, y, argb, shadow);
     }
@@ -324,7 +361,19 @@ impl C<'_> {
             self.frame(rect, 0xFFB8860B);
         }
         let colour = if enabled { INK } else { OFF_LABEL };
-        self.center(label, rect[0] + 2.0, rect[2] - 4.0, rect[1] + (rect[3] - 8.0) / 2.0 + if pressed { 0.0 } else { -1.0 }, colour, false);
+        let inner_w = rect[2] - 4.0;
+        let press_dy = if pressed { 0.0 } else { -1.0 };
+        if rect[3] >= 22.0 && self.w(label) > inner_w {
+            let lines = self.wrap(label, inner_w);
+            let step = 9.0;
+            let total_h = (lines.len().saturating_sub(1) as f32) * step + 8.0;
+            let top = rect[1] + ((rect[3] - total_h) / 2.0).floor() + press_dy;
+            for (i, line) in lines.iter().enumerate() {
+                self.center(line, rect[0] + 2.0, inner_w, top + i as f32 * step, colour, false);
+            }
+        } else {
+            self.center(label, rect[0] + 2.0, inner_w, rect[1] + (rect[3] - 8.0) / 2.0 + press_dy, colour, false);
+        }
         let tip = if enabled { tip } else { Some(self.key("ui.foundry_settlements.no_rights")) };
         self.hit(rect, target, enabled, tip);
     }
@@ -455,9 +504,8 @@ impl C<'_> {
             Some((topic, pct)) => {
                 let done = format!(" {pct}%");
                 let dw = self.w(&done);
-                let shown = ellipsize(topic, col_w - cw - dw, self.env.measure);
                 self.right(&done, right, y, INK);
-                self.right(&shown, right - dw, y, INK);
+                self.table_cell_right(topic, right - dw, y, (col_w - cw - dw).max(0.0), INK);
                 self.bar([lx, y + 11.0, col_w, 9.0], f32::from(*pct) / 100.0, 0xFF3A6EA5);
                 let tip = Txt::Key { key: "ui.foundry_settlements.research_tip".into(), args: vec![Txt::lit(topic.clone()), Txt::lit(pct.to_string())] };
                 let tip = self.txt(&tip);
@@ -468,12 +516,16 @@ impl C<'_> {
                 self.right(&s, right, y, OFF);
             }
         }
+        let mut ay = y + 26.0;
         if o.spoiled > 0 {
             let spoiled = Txt::Key { key: "screen.foundry_settlements.spoiled".into(), args: vec![Txt::lit(o.spoiled.to_string())] };
             let s = self.txt(&spoiled);
-            self.fit(&s, lx, y + 26.0, col_w, BAD);
+            for line in self.wrap(&s, col_w) {
+                self.text(&line, lx, ay, BAD, false);
+                ay += 10.0;
+            }
+            ay += 2.0;
         }
-        let mut ay = y + 38.0;
         if o.abandoned > 0 {
             let key = if o.abandoned >= 2 {
                 "ui.foundry_settlements.overview_fully_abandoned"
@@ -481,8 +533,11 @@ impl C<'_> {
                 "ui.foundry_settlements.overview_abandoned"
             };
             let s = self.key(key);
-            self.fit(&s, lx, ay, col_w, BAD);
-            ay += 12.0;
+            for line in self.wrap(&s, col_w) {
+                self.text(&line, lx, ay, BAD, false);
+                ay += 10.0;
+            }
+            ay += 2.0;
         }
         if o.away_hours > 0 {
             let away = Txt::Key {
@@ -490,13 +545,23 @@ impl C<'_> {
                 args: vec![Txt::lit(o.away_hours.to_string())],
             };
             let s = self.txt(&away);
-            self.fit(&s, lx, ay, col_w, MUTED);
+            for line in self.wrap(&s, col_w) {
+                self.text(&line, lx, ay, MUTED, false);
+                ay += 10.0;
+            }
         }
         let dy = 194.0;
-        label(self, "ui.foundry_settlements.overview_defence", dy);
+        let def_lbl = self.key("ui.foundry_settlements.overview_defence");
+        self.text(&def_lbl, lx, dy, MUTED, false);
         let defence = Txt::Key { key: "ui.foundry_settlements.defence_value".into(), args: vec![Txt::lit(o.guards.to_string()), Txt::lit(o.threats.to_string())] };
         let defence = self.txt(&defence);
-        self.right(&ellipsize(&defence, col_w - 50.0, self.env.measure), right, dy, if o.threats > 0 { BAD } else { INK });
+        let def_col = if o.threats > 0 { BAD } else { INK };
+        let avail_def = col_w - self.w(&def_lbl) - 6.0;
+        if self.w(&defence) <= avail_def {
+            self.right(&defence, right, dy, def_col);
+        } else {
+            self.right(&defence, right, dy + 10.0, def_col);
+        }
         self.fill([lx + 186.0, 36.0, 1.0, 170.0], 0x30000000);
         let rx = lx + 194.0;
         let rw = 154.0;
@@ -519,13 +584,20 @@ impl C<'_> {
         self.text(&caption, rx, ey, MUTED, false);
         if o.events.is_empty() {
             let s = self.key("ui.foundry_settlements.events_none");
-            self.fit(&s, rx, ey + 11.0, rw, OFF);
+            for (i, line) in self.wrap(&s, rw).into_iter().enumerate() {
+                self.text(&line, rx, ey + 11.0 + 9.5 * i as f32, OFF, false);
+            }
         }
-        for (i, e) in o.events.iter().take(3).enumerate() {
+        let mut cur_y = ey + 11.0;
+        for e in o.events.iter().take(3) {
             let s = self.txt(e);
-            let at = ey + 11.0 + 10.0 * i as f32;
-            if self.fit(&s, rx, at, rw, INK) != s {
-                self.info([rx, at - 1.0, rw, 10.0], s);
+            let lines = self.wrap(&s, rw);
+            if cur_y + (lines.len().max(1) as f32) * 9.5 > 213.0 {
+                break;
+            }
+            for line in lines {
+                self.text(&line, rx, cur_y, INK, false);
+                cur_y += 9.5;
             }
         }
         let _ = view;
@@ -545,11 +617,11 @@ impl C<'_> {
             let job = self.txt(&c.job);
             let jw = self.w(&job).min(48.0);
             let name_w = r[2] - 18.0 - jw - 6.0;
-            self.fit(&c.name, button[0] + 18.0, button[1] + 5.0, name_w, INK);
-            self.right(&ellipsize(&job, 48.0, self.env.measure), button[0] + r[2] - 4.0, button[1] + 5.0, MUTED);
+            self.table_cell(&c.name, button[0] + 18.0, button[1] + 5.0, name_w, INK);
+            self.table_cell_right(&job, button[0] + r[2] - 4.0, button[1] + 5.0, 48.0, MUTED);
         }
-        let info = self.scrollbar(geom, scroll);
         let hover = geom.row_at(self.env.pointer, scroll).and_then(|i| rows.get(i));
+        let info = self.scrollbar(geom, scroll);
         let mut y = 42.0;
         match hover {
             Some(c) => {
@@ -655,8 +727,8 @@ impl C<'_> {
             let guilt_key = if p.guilty { "screen.foundry_settlements.prisoner_guilty" } else { "screen.foundry_settlements.prisoner_innocent" };
             let guilt = self.key(guilt_key);
             let gw = self.w(&guilt);
-            self.fit(&p.name, x, y + 2.0, 120.0, TITLE);
-            self.fit(&p.faction, x + 126.0, y + 2.0, w - 126.0 - gw - 6.0, MUTED);
+            self.table_cell(&p.name, x, y + 2.0, 120.0, TITLE);
+            self.table_cell(&p.faction, x + 126.0, y + 2.0, w - 126.0 - gw - 6.0, MUTED);
             self.right(&guilt, x + w, y + 2.0, if p.guilty { BAD } else { GOOD });
             // Line 2: resistance bar, mood, food.
             let res = f32::from(p.resistance) / 10.0;
@@ -769,13 +841,14 @@ impl C<'_> {
                 self.fill(rect, 0x30FFFFFF);
             }
             let max_w = if f.has_camp { col_w - 32.0 } else { col_w - 4.0 };
-            let cut = self.fit(&row.name, lx + 2.0, y + 1.0, max_w, if sel { TITLE } else { INK }) != row.name;
+            let cut = self.table_cell(&row.name, lx + 2.0, y + 1.0, max_w, if sel { TITLE } else { INK });
             if f.has_camp {
                 let gw = format!("{:+}", row.goodwill);
                 self.right(&gw, lright - 2.0, y + 1.0, status_colour(row.status));
             }
             let tip = if row.locked {
-                Some(self.key("ui.foundry_settlements.faction_locked_tip"))
+                let locked = self.key("ui.foundry_settlements.faction_locked_tip");
+                Some(if cut { format!("{}\n{locked}", row.name) } else { locked })
             } else {
                 cut.then(|| row.name.clone())
             };
@@ -784,67 +857,104 @@ impl C<'_> {
         let rx = paper::PX + 192.0;
         let r_w = 160.0;
         let rright = rx + r_w;
+        let mut geom = geom;
         if let Some(d) = &f.detail {
             self.cmds.push(Cmd::Item { item: d.banner.clone(), at: [rx, 34.0], size: 16.0 });
-            if self.fit(&d.name, rx + 20.0, 36.0, r_w - 20.0, TITLE) != d.name {
-                self.info([rx + 20.0, 35.0, r_w - 20.0, 10.0], d.name.clone());
+            let mut ry = 36.0;
+            for line in self.wrap(&d.name, r_w - 20.0) {
+                self.text(&line, rx + 20.0, ry, TITLE, false);
+                ry += 9.5;
             }
+            ry = ry.max(53.0);
             let leader = format!("{} {}", self.txt(&d.leader_title), d.leader);
-            if self.fit(&leader, rx, 53.0, r_w, INK) != leader {
-                self.info([rx, 52.0, r_w, 10.0], leader);
+            for line in self.wrap(&leader, r_w) {
+                self.text(&line, rx, ry, INK, false);
+                ry += 9.5;
             }
             let type_tech = self.txt(&Txt::Key {
                 key: "ui.foundry_settlements.faction_type_tech".into(),
                 args: vec![d.faction_type.clone(), d.tech_tier.clone()],
             });
-            if self.fit(&type_tech, rx, 63.0, r_w, MUTED) != type_tech {
-                self.info([rx, 62.0, r_w, 10.0], type_tech);
+            for line in self.wrap(&type_tech, r_w) {
+                self.text(&line, rx, ry, MUTED, false);
+                ry += 9.5;
             }
+            ry += 1.5;
             if f.has_camp {
-                self.bar([rx, 74.0, r_w, 9.0], (f32::from(d.goodwill) + 100.0) / 200.0, status_colour(d.status));
+                self.bar([rx, ry, r_w, 9.0], (f32::from(d.goodwill) + 100.0) / 200.0, status_colour(d.status));
                 for m in [0.125f32, 0.5, 0.875] {
                     let mx = rx + 1.0 + ((r_w - 2.0) * m).round();
-                    self.fill([mx, 75.0, 1.0, 7.0], 0x901B1409);
+                    self.fill([mx, ry + 1.0, 1.0, 7.0], 0x901B1409);
                 }
                 if d.locked {
                     let tip = self.key("ui.foundry_settlements.faction_locked_tip");
-                    self.info([rx, 73.0, r_w, 11.0], tip);
+                    self.info([rx, ry - 1.0, r_w, 11.0], tip);
                 }
+                ry += 11.0;
             } else {
                 let note = self.key("ui.foundry_settlements.factions_no_camp");
-                self.fit(&note, rx, 75.0, r_w, MUTED);
+                for line in self.wrap(&note, r_w) {
+                    self.text(&line, rx, ry + 1.0, MUTED, false);
+                    ry += 9.5;
+                }
             }
             let beliefs = d.beliefs.iter().map(|b| self.txt(b)).collect::<Vec<_>>().join(", ");
             if f.has_camp {
                 let st = format!("{:+} {}", d.goodwill, self.txt(&d.status_name));
-                self.fit(&st, rx, 85.0, 72.0, status_colour(d.status));
-                let sw = self.w(&st).min(72.0) + 4.0;
-                let avail = (r_w - sw).max(0.0);
-                let shown = ellipsize(&beliefs, avail, self.env.measure);
-                self.right(&shown, rright, 85.0, MUTED);
-                if shown != beliefs {
-                    self.info([rx + sw, 84.0, avail, 10.0], beliefs);
+                let sw = self.w(&st);
+                let bw = self.w(&beliefs);
+                if sw + 6.0 + bw <= r_w {
+                    self.text(&st, rx, ry, status_colour(d.status), false);
+                    self.right(&beliefs, rright, ry, MUTED);
+                    ry += 11.0;
+                } else {
+                    self.text(&st, rx, ry, status_colour(d.status), false);
+                    ry += 9.5;
+                    for line in self.wrap(&beliefs, r_w) {
+                        self.text(&line, rx, ry, MUTED, false);
+                        ry += 9.5;
+                    }
+                    ry += 1.5;
                 }
-            } else if self.fit(&beliefs, rx, 85.0, r_w, MUTED) != beliefs {
-                self.info([rx, 84.0, r_w, 10.0], beliefs);
+            } else {
+                for line in self.wrap(&beliefs, r_w) {
+                    self.text(&line, rx, ry, MUTED, false);
+                    ry += 9.5;
+                }
+                ry += 1.5;
             }
-            let panes = [
-                ("ui.foundry_settlements.faction_pane_recent", rx),
-                ("ui.foundry_settlements.faction_pane_relations", rx + 54.0),
-                ("ui.foundry_settlements.faction_pane_colonies", rx + 108.0),
+            let pane_keys = [
+                "ui.foundry_settlements.faction_pane_recent",
+                "ui.foundry_settlements.faction_pane_relations",
+                "ui.foundry_settlements.faction_pane_colonies",
             ];
-            for (i, (k, x)) in panes.into_iter().enumerate() {
-                let lbl = self.key(k);
-                self.button([x, 96.0, 44.0, 16.0], &lbl, true, Target::Send(Id::new(Act::FactionPane, i as u16)), None, usize::from(f.pane) == i);
+            let labels: Vec<String> = pane_keys.iter().map(|k| self.key(k)).collect();
+            let gap = 2.0;
+            let avail = r_w - gap * (labels.len().saturating_sub(1) as f32);
+            let needs: Vec<f32> = labels.iter().map(|l| (self.w(l) + 6.0).ceil()).collect();
+            let sum_need: f32 = needs.iter().sum();
+            let extra = ((avail - sum_need).max(0.0) / labels.len() as f32).floor();
+            let mut px = rx;
+            for (i, (lbl, need)) in labels.iter().zip(needs).enumerate() {
+                let bw = if sum_need <= avail { need + extra } else { (avail * need / sum_need).floor() };
+                self.button([px, ry, bw, 16.0], lbl, true, Target::Send(Id::new(Act::FactionPane, i as u16)), None, usize::from(f.pane) == i);
+                px += bw + gap;
             }
+            let list_y = (ry + 20.0).max(116.0);
+            geom.rect[1] = list_y;
+            geom.rect[3] = (204.0 - list_y).max(22.0);
             match f.pane {
                 0 => {
                     if !f.has_camp {
                         let s = self.key("ui.foundry_settlements.factions_no_camp");
-                        self.fit(&s, rx, 120.0, 152.0, OFF);
+                        for (i, line) in self.wrap(&s, 152.0).into_iter().enumerate() {
+                            self.text(&line, rx, list_y + 4.0 + 9.5 * i as f32, OFF, false);
+                        }
                     } else if d.recent.is_empty() {
                         let s = self.key("ui.foundry_settlements.factions_no_recent");
-                        self.fit(&s, rx, 120.0, 152.0, OFF);
+                        for (i, line) in self.wrap(&s, 152.0).into_iter().enumerate() {
+                            self.text(&line, rx, list_y + 4.0 + 9.5 * i as f32, OFF, false);
+                        }
                     } else {
                         for row in geom.window(scroll) {
                             let Some(r) = geom.row_rect(row, scroll) else { continue };
@@ -854,7 +964,7 @@ impl C<'_> {
                                 args: vec![Txt::lit(item.day.to_string()), Txt::lit(format!("{:+}", item.delta)), item.why.clone()],
                             });
                             let col = if item.delta < 0 { BAD } else if item.delta > 0 { GOOD } else { INK };
-                            if self.fit(&line, r[0], r[1] + 1.0, r[2] - 2.0, col) != line {
+                            if self.table_cell(&line, r[0], r[1] + 1.0, r[2] - 2.0, col) {
                                 self.info(r, line);
                             }
                         }
@@ -867,7 +977,7 @@ impl C<'_> {
                         let st = self.txt(&rel.status_name);
                         let stw = self.w(&st) + 4.0;
                         let nw = (r[2] - stw - 2.0).max(0.0);
-                        let cut = self.fit(&rel.name, r[0], r[1] + 1.0, nw, INK) != rel.name;
+                        let cut = self.table_cell(&rel.name, r[0], r[1] + 1.0, nw, INK);
                         self.right(&st, r[0] + r[2] - 2.0, r[1] + 1.0, status_colour(rel.status));
                         if cut {
                             self.info(r, rel.name.clone());
@@ -877,7 +987,9 @@ impl C<'_> {
                 _ => {
                     if d.colonies.is_empty() {
                         let s = self.key("ui.foundry_settlements.factions_no_colonies");
-                        self.fit(&s, rx, 120.0, 152.0, OFF);
+                        for (i, line) in self.wrap(&s, 152.0).into_iter().enumerate() {
+                            self.text(&line, rx, list_y + 4.0 + 9.5 * i as f32, OFF, false);
+                        }
                     } else {
                         for row in geom.window(scroll) {
                             let Some(r) = geom.row_rect(row, scroll) else { continue };
@@ -885,7 +997,7 @@ impl C<'_> {
                             let dir = self.key(super::factions::dir_key(col.dir));
                             let state = self.txt(&col.state);
                             let line = format!("{}  {} m {}  {}", col.name, col.distance, dir, state);
-                            if self.fit(&line, r[0], r[1] + 1.0, r[2] - 2.0, INK) != line {
+                            if self.table_cell(&line, r[0], r[1] + 1.0, r[2] - 2.0, INK) {
                                 self.info(r, line);
                             }
                         }
@@ -894,8 +1006,9 @@ impl C<'_> {
             }
             let can_gift = view.manage && f.has_camp && !d.locked;
             let gift = self.key("ui.foundry_settlements.faction_gift");
+            let gift_w = (self.w(&gift) + 10.0).ceil().max(86.0).min(100.0);
             let tip = Some(self.key("ui.foundry_settlements.faction_gift_tip"));
-            self.button([rx, 216.0, 86.0, BUTTON_H], &gift, can_gift, Target::Send(self.id(Act::FactionGift, 0)), tip, false);
+            self.button([rx, 216.0, gift_w, BUTTON_H], &gift, can_gift, Target::Send(self.id(Act::FactionGift, 0)), tip, false);
             if !can_gift {
                 let reason = if d.locked {
                     Some(self.key("ui.foundry_settlements.faction_locked_tip"))
