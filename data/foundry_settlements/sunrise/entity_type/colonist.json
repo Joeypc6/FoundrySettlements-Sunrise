@@ -1,1 +1,9 @@
-{ "template": "minecraft:villager", "allowed_in_peaceful": true }
+{
+  "template": "minecraft:villager",
+  "allowed_in_peaceful": true,
+  "sounds": {
+    "ambient": "none",
+    "hurt": "minecraft:entity.player.hurt",
+    "death": "minecraft:entity.player.death"
+  }
+}
