@@ -187,20 +187,51 @@ fn body(b: &mut Rows, c: &Colonist) {
     b.push(Row::Pair { left: Txt::key("ui.foundry_settlements.body_blood_loss"), right: Txt::from(body_sheet::stage_line(stage)), tone });
     let tone = if c.body.bleed_rate() > 0.0 { Tone::Bad } else { Tone::Muted };
     b.push(Row::Pair { left: Txt::key("ui.foundry_settlements.body_bleeding"), right: Txt::from(body_sheet::bleeding_line(&c.body)), tone });
-    let wounds = body_sheet::wounds(&c.body);
+    let tone = if c.body.pain() > 0.0 { Tone::Bad } else { Tone::Muted };
+    b.push(Row::Pair { left: Txt::key("ui.foundry_settlements.body_pain"), right: Txt::from(body_sheet::pain_level_line(&c.body)), tone });
+    let illnesses = body_sheet::illnesses(b.camp, c);
+    if !illnesses.is_empty() {
+        b.push(Row::Header(Txt::key("ui.foundry_settlements.body_illnesses")));
+        for (name, affects) in illnesses {
+            b.push(Row::Pair { left: Txt::from(name), right: Txt::from(affects), tone: Tone::Bad });
+        }
+    }
+    let wounds = body_sheet::wounds_detailed(&c.body);
     if !wounds.is_empty() {
         b.push(Row::Header(Txt::key("ui.foundry_settlements.body_wounds")));
-        for (name, flow, state) in wounds {
+        for (name, flow, state, affects) in wounds {
             let tone = match flow {
                 Flow::Bleeding => Tone::Bad,
                 Flow::Clotting => Tone::Ink,
                 _ => Tone::Muted,
             };
             b.push(Row::Pair { left: Txt::from(name), right: Txt::from(state), tone });
+            if let Some(cap) = affects {
+                b.push(Row::Pair { left: Txt::key("ui.foundry_settlements.body_affects"), right: Txt::from(cap), tone: Tone::Muted });
+            }
+        }
+    }
+    let rows = body_sheet::rows(&c.body);
+    let altered: Vec<_> = rows.iter().filter(|r| r.missing || r.fitted.is_some()).collect();
+    if !altered.is_empty() {
+        b.push(Row::Header(Txt::key("ui.foundry_settlements.body_altered")));
+        for r in altered {
+            let detail = if r.missing {
+                line!("ui.foundry_settlements.body_part_missing", "Missing")
+            } else {
+                let item = short(r.fitted.as_deref().unwrap_or("")).replace('_', " ");
+                line!("ui.foundry_settlements.body_part_fitted", "Fitted: %s", item)
+            };
+            let right = match body_sheet::part_affects(r.part.kind) {
+                Some(cap) => line!("screen.foundry_settlements.flow_affects", "%s (%s)", detail, cap),
+                None => detail,
+            };
+            let tone = if r.missing { Tone::Bad } else { Tone::Ink };
+            b.push(Row::Pair { left: Txt::from(r.label()), right: Txt::from(right), tone });
         }
     }
     b.push(Row::Header(Txt::key("ui.foundry_settlements.body_parts")));
-    for r in body_sheet::rows(&c.body) {
+    for r in rows {
         let state = if r.missing {
             PartState::Missing
         } else if r.fitted.is_some() {

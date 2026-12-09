@@ -596,3 +596,26 @@ fn non_member_gets_readonly_card_with_no_tabs_or_actions() {
         assert_eq!(View::decode(&view.encode()), Some(view));
     }
 }
+
+#[test]
+fn health_tab_shows_pain_illnesses_wounds_and_affected_capacities() {
+    let (mut camp, _, worker) = camp();
+    hurt(&mut camp, 0);
+    let leg = camp.colonists[0].body.find(Kind::Leg, Side::Left).unwrap();
+    camp.colonists[0].body.hurt(leg, 6.0, crate::core::body::Damage::Cut);
+    camp.colonists[0].body.parts[leg].injuries[0].infection = Some(crate::core::body::Infection { severity: 0.4, immunity: 0.2, tended_left: 0.0, tended_q: None });
+    camp.colonists[0].poison = Some(crate::core::poison::Poison { start: 0 });
+    camp.rt.last_tick = Some(100);
+    let (p, _) = built(&camp, super::body::open(worker, &super::body::BODY), &Live::default());
+    let texts = texts_of(&p);
+    assert!(texts.iter().any(|t| t == "Pain"), "{texts:?}");
+    assert!(texts.iter().any(|t| t.contains("Consciousness") && t.contains('%')), "{texts:?}");
+    assert!(texts.iter().any(|t| t == "Illnesses and conditions"), "{texts:?}");
+    assert!(texts.iter().any(|t| t.contains("Food poisoning")), "{texts:?}");
+    assert!(texts.iter().any(|t| t.contains("infection: 40%")), "{texts:?}");
+    assert!(texts.iter().any(|t| t == "Bleeding"), "{texts:?}");
+    assert!(texts.iter().any(|t| t == "Affects"), "{texts:?}");
+    assert!(texts.iter().any(|t| t == "Moving"), "{texts:?}");
+    assert!(texts.iter().any(|t| t == "Missing and artificial parts"), "{texts:?}");
+    assert!(texts.iter().any(|t| t.contains("Fitted: wooden arm") && t.contains("Manipulation")), "{texts:?}");
+}
