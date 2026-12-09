@@ -1,7 +1,7 @@
 //! RAIDS R5: guards and civilians during a raid (threats from the raid roster, guards stay up and
 //! double up, alerts, rally, civilians shelter).
 
-use super::camp::{Camp, DirectOrder, HUNGRY, Task, TaskKind, block_of, idle};
+use super::camp::{Camp, DirectOrder, HUNGRY, STARVING, Task, TaskKind, block_of, idle};
 use super::hostility::Response;
 use super::jobs::{Action as Step, JobKey, Stage};
 use super::permissions::Action;
@@ -150,8 +150,10 @@ pub fn shelter(camp: &mut Camp, i: usize, w: &mut dyn World, now: u64) -> bool {
     if c.guards() || c.sick || committed(camp, i) || matches!(kind(camp, i), Some(TaskKind::Job(JobKey::Defend { .. }))) {
         return false;
     }
-    if camp.colonists[i].hunger < HUNGRY {
+    let need_food = if camp.colonists[i].asleep { STARVING } else { HUNGRY };
+    if camp.colonists[i].hunger < need_food {
         if let Some(task) = camp.plan_eat(i, w, now) {
+            wake(camp, i, w);
             camp.abort(i);
             camp.colonists[i].task = Some(task);
             camp.colonists[i].status = line!("status.foundry_settlements.eating", "Eating");

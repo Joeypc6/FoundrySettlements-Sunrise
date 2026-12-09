@@ -14,6 +14,7 @@ struct Mock {
     /// Arrows loosed: who, and with what velocity.
     shots: Vec<(ColonistId, Vec3)>,
     time: u64,
+    day_time: Option<u64>,
     night: bool,
     blocks: HashMap<Pos, BlockView>,
     containers: HashMap<Pos, Counts>,
@@ -337,6 +338,9 @@ impl World for Mock {
     }
     fn time(&self) -> u64 {
         self.time
+    }
+    fn day_time(&self) -> u64 {
+        self.day_time.unwrap_or(self.time % 24_000)
     }
     fn is_night(&self) -> bool {
         self.night
@@ -1405,6 +1409,84 @@ fn sleeps_at_night_and_wakes_at_day() {
     camp.tick(&mut m);
     assert!(!camp.colonists[0].asleep);
     assert!(m.asleep.is_empty());
+}
+
+#[test]
+fn sleeper_woken_by_game_is_laid_back_down_at_night() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    let bed = [3, 64, 3];
+    m.blocks.insert(bed, BlockView::Block { id: "minecraft:red_bed".into(), mature: false });
+    m.night = true;
+    camp.colonists[0].rest = 30.0;
+    let id = camp.colonists[0].id;
+    assert!(run(&mut camp, &mut m, 400, |c, _| c.colonists[0].asleep));
+    assert_eq!(m.asleep.get(&id), Some(&bed));
+    // Vanilla villager brain wakes the entity while standing beside the bed.
+    m.asleep.remove(&id);
+    camp.tick(&mut m);
+    assert!(camp.colonists[0].asleep);
+    assert_eq!(m.asleep.get(&id), Some(&bed), "woken sleeper by bed must be laid back down");
+    // Pushed off the bed and woken: walked back and laid down again.
+    m.asleep.remove(&id);
+    m.pos.insert(id, [7.5, 64.0, 3.5]);
+    assert!(run(&mut camp, &mut m, 100, |_, w| w.asleep.get(&id) == Some(&bed)));
+}
+
+#[test]
+fn work_longer_uses_day_time_not_drifted_game_time() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    let bed = [3, 64, 3];
+    m.blocks.insert(bed, BlockView::Block { id: "minecraft:red_bed".into(), mature: false });
+    let effect_id = super::research_tree::EFFECT_KEYS.iter().find(|(_, k)| *k == "WORK_LONGER").expect("WORK_LONGER key").0;
+    let node = super::research_tree::tree().nodes.iter().find(|n| n.effects.iter().any(|e| e.id == effect_id)).expect("WORK_LONGER node").id.clone();
+    camp.research.grant(&node);
+    assert!(super::research_effects::work_longer_ticks(&camp) > 0);
+    // Midnight (day_time 18_000), while game_time % 24_000 has drifted to 500.
+    m.time = 24_500;
+    m.day_time = Some(18_000);
+    m.night = true;
+    camp.colonists[0].rest = 30.0;
+    assert!(run(&mut camp, &mut m, 400, |c, _| c.colonists[0].asleep));
+    run(&mut camp, &mut m, 40, |_, _| false);
+    assert!(camp.colonists[0].asleep, "drifted game_time must not wake sleeper at midnight");
+}
+
+#[test]
+fn starving_sleeper_wakes_cleanly_to_eat_then_returns_to_bed() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    let bed = [3, 64, 3];
+    let chest = [4, 64, 3];
+    m.blocks.insert(bed, BlockView::Block { id: "minecraft:red_bed".into(), mature: false });
+    m.containers.insert(chest, Counts::new());
+    add(m.containers.get_mut(&chest).unwrap(), "minecraft:bread", 4);
+    camp.add_zone(ZoneKind::Stockpile, chest, chest).unwrap();
+    m.night = true;
+    camp.colonists[0].rest = 30.0;
+    let id = camp.colonists[0].id;
+    assert!(run(&mut camp, &mut m, 400, |c, _| c.colonists[0].asleep));
+    camp.colonists[0].hunger = STARVING - 1.0;
+    let ate = run(&mut camp, &mut m, 200, |_, w| w.eaten > 0);
+    assert!(ate, "starving sleeper must wake cleanly so Action::Eat is not blocked by asleep");
+    assert!(run(&mut camp, &mut m, 200, |c, w| c.colonists[0].asleep && w.asleep.get(&id) == Some(&bed)));
+}
+
+#[test]
+fn player_order_wakes_sleeper_at_night() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    let bed = [3, 64, 3];
+    let goal = [8, 64, 3];
+    m.blocks.insert(bed, BlockView::Block { id: "minecraft:red_bed".into(), mature: false });
+    m.night = true;
+    camp.colonists[0].rest = 30.0;
+    let id = camp.colonists[0].id;
+    assert!(run(&mut camp, &mut m, 400, |c, _| c.colonists[0].asleep));
+    assert!(camp.command(id, Some(DirectOrder::MoveTo(goal))));
+    let arrived = run(&mut camp, &mut m, 200, |c, w| !c.colonists[0].asleep && w.asleep.is_empty() && block_of(w.pos[&id]) == goal);
+    assert!(arrived, "player MoveTo order must wake sleeper and hold against bedtime");
 }
 
 #[test]
