@@ -15,7 +15,7 @@ import os
 import sys
 
 import numpy as np
-from PIL import Image, ImageEnhance
+from PIL import Image, ImageDraw, ImageEnhance
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from ai_textures import cells  # noqa: E402
@@ -246,6 +246,17 @@ JOBS = {
         ("item/strawberry_seeds", "icon", "four tiny brown strawberry seeds"),
         ("block/shingles", "face", "a full square tile of overlapping red-brown clay roof shingles in staggered rows filling the whole cell edge to edge"),
     ]),
+    "icons-261": (ICON, "colony GUI wax seal, ore ingots and natural resources", 0.4, [
+        ("gui/window/red_wax_work", "icon", "round red wax seal stamp with a small dark grey pickaxe and hammer emblem in the centre"),
+        ("item/guano", "icon", "small lumpy pile of dark brown bat guano droppings"),
+        ("item/hive_jelly", "icon", "glossy golden-amber glob of thick insect hive jelly"),
+        ("item/volatile_oil", "icon", "round glass flask filled with bright orange-amber volatile oil and a dark cork"),
+        ("item/jade", "icon", "cut smooth green jade gemstone chunk"),
+        ("item/plasteel", "icon", "sleek pale silver-blue metallic plasteel ingot bar"),
+        ("item/silver", "icon", "shiny light grey-white silver metal ingot bar"),
+        ("item/steel", "icon", "sturdy medium-dark grey steel metal ingot bar"),
+        ("item/uranium", "icon", "heavy dull olive-green uranium metal ingot bar with a faint pale green edge"),
+    ]),
 }
 
 
@@ -262,7 +273,7 @@ def quant(img, colors):
     return out
 
 
-def keyed(cell, colors=12):
+def keyed(cell, colors=12, size=(16, 16)):
     """The object on its flat grey background, alpha 0 or 255."""
     w, h = cell.size
     m = int(w * 0.03)
@@ -270,10 +281,13 @@ def keyed(cell, colors=12):
     a = np.asarray(cell).astype(float)
     border = np.concatenate([a[:4].reshape(-1, 3), a[-4:].reshape(-1, 3), a[:, :4].reshape(-1, 3), a[:, -4:].reshape(-1, 3)])
     bg = np.median(border, axis=0)
-    fg = (np.abs(a - bg).sum(axis=2) > 45).astype(float)
+    bg_mask = Image.new("L", (a.shape[1] + 2, a.shape[0] + 2), 255)
+    bg_mask.paste(Image.fromarray(((np.abs(a - bg).sum(axis=2) <= 45) * 255).astype("uint8")), (1, 1))
+    ImageDraw.floodfill(bg_mask, (0, 0), 128)
+    fg = (np.asarray(bg_mask)[1:-1, 1:-1] != 128).astype(float)
     big = Image.fromarray((a * fg[..., None]).astype("uint8"))
-    cov = np.asarray(Image.fromarray((fg * 255).astype("uint8")).resize((16, 16), Image.BOX)).astype(float) / 255
-    rgb = np.asarray(big.resize((16, 16), Image.BOX)).astype(float) / np.maximum(cov[..., None], 1e-3)
+    cov = np.asarray(Image.fromarray((fg * 255).astype("uint8")).resize(size, Image.BOX)).astype(float) / 255
+    rgb = np.asarray(big.resize(size, Image.BOX)).astype(float) / np.maximum(cov[..., None], 1e-3)
     out = Image.fromarray(np.clip(rgb, 0, 255).astype("uint8")).convert("RGBA")
     out.putalpha(Image.fromarray(((cov >= 0.45) * 255).astype("uint8")))
     return quant(out, colors)
@@ -308,7 +322,10 @@ KEEP.update(n for job, n in targets() if job in ("lamps", "furniture-2", "decor-
 def snapshot():
     ref = {}
     for _job, name in targets():
-        a = np.asarray(Image.open(os.path.join(TEX, name + ".png")).convert("RGBA")).astype(float)
+        p = os.path.join(TEX, name + ".png")
+        if not os.path.exists(p):
+            continue
+        a = np.asarray(Image.open(p).convert("RGBA")).astype(float)
         op = a[..., 3] > 0
         ref[name] = [round(v, 1) for v in a[op][:, :3].mean(axis=0)]
     with open(REF, "w", newline="\n") as f:
@@ -335,14 +352,15 @@ def cut(job, ref):
             if n in KEEP:
                 continue
             path = os.path.join(TEX, n + ".png")
-            orig = Image.open(path).convert("RGBA")
+            orig = Image.open(path).convert("RGBA") if os.path.exists(path) else None
             if mode == "icon":
-                img = keyed(c[i])
+                img = keyed(c[i], size=orig.size if orig else (16, 16))
             else:
                 img = quant(tile(c[i]).convert("RGBA"), 10)
-                if mode in ("mask", "material"):
+                if mode in ("mask", "material") and orig is not None:
                     img.putalpha(orig.getchannel("A"))
-            img = match(img, ref[n], k)
+            if n in ref:
+                img = match(img, ref[n], k)
             img.save(path)
             done.append(n)
     return done
