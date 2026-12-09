@@ -222,7 +222,10 @@ impl Hooks for Mod {
     }
 
     fn living_death(&self, host: &mut dyn ServerHost, event: &mut LivingDeathEvent<'_>) -> Flow {
-        if event.kind != engine::COLONIST && matches!(engine::animals::living_death(host, event), Flow::Cancel) {
+        if host.entity(event.entity).is_some_and(|e| engine::animals::is_corpse(&*host, e)) {
+            return Flow::Continue;
+        }
+        if event.kind != engine::COLONIST && matches!(engine::animals::living_death_downed(host, event), Flow::Cancel) {
             return Flow::Cancel;
         }
         if event.kind != engine::COLONIST {
@@ -249,6 +252,9 @@ impl Hooks for Mod {
         // VILLAGES-V2: infected zombies and cured guests run before ordinary colonist/guest death.
         if engine::village_infect::living_death(host, event) {
             return Flow::Continue;
+        }
+        if event.kind != engine::COLONIST && matches!(engine::animals::living_death_corpse(host, event), Flow::Cancel) {
+            return Flow::Cancel;
         }
         if event.kind == engine::COLONIST {
             if let Some(entity) = host.entity(event.entity) {

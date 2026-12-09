@@ -2,8 +2,8 @@
 
 use crate::core::thoughts::DAY;
 use crate::core::animals::corpse::{
-    BONES_MAX, BONES_MIN, ROT_STEP, Stack, Stage, advance, bones_for, death_keeps_body, fresh, keeps_corpse, over_cap,
-    rot_of_permille, scale_drops, scaled, stage, yield_factor,
+    BONES_MAX, BONES_MIN, ROT_STEP, Stack, Stage, advance, bones_for, corpse_damage_passes, death_keeps_body, fresh,
+    is_corpse_eligible_kind, keeps_corpse, over_cap, rot_of_permille, scale_drops, scaled, stage, yield_factor,
 };
 use crate::core::animals::{CorpseState, Settings};
 use crate::core::camp::Camp;
@@ -203,4 +203,34 @@ fn the_shared_advance_keeps_the_human_record_the_same() {
     assert!(!record.gone());
     record.advance(1.0, days(DESSICATED_DAYS));
     assert!(record.gone());
+}
+
+#[test]
+fn every_mob_kind_except_player_and_colonist_is_corpse_eligible() {
+    for eligible in [
+        "minecraft:polar_bear",
+        "foundry_settlements:grizzly_bear",
+        "foundry_settlements:barbarian",
+        "minecraft:zombie",
+        "minecraft:skeleton",
+        "minecraft:stray",
+        "minecraft:phantom",
+        "minecraft:villager",
+        "minecraft:warden",
+    ] {
+        assert!(is_corpse_eligible_kind(eligible), "{eligible}");
+    }
+    assert!(!is_corpse_eligible_kind("minecraft:player"));
+    assert!(!is_corpse_eligible_kind("foundry_settlements:colonist"));
+}
+
+#[test]
+fn fire_lava_void_and_kill_damage_pass_through_to_corpses() {
+    let generic_kill = format!("minecraft:{}", "generic_kill");
+    for passes in ["minecraft:on_fire", "minecraft:in_fire", "minecraft:lava", "minecraft:out_of_world", generic_kill.as_str()] {
+        assert!(corpse_damage_passes(passes), "{passes}");
+    }
+    for blocked in ["minecraft:player_attack", "minecraft:mob_attack", "minecraft:arrow", "minecraft:fall"] {
+        assert!(!corpse_damage_passes(blocked), "{blocked}");
+    }
 }
