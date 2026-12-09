@@ -3,9 +3,9 @@
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
-use serde::{Deserialize, Deserializer};
+use serde::{Deserialize, Deserializer, Serialize};
 
-use super::body::{Body, Kind, NS, Side};
+use super::body::{Body, DAMAGE_SCALE, Kind, LOAD_FOR_ZERO, NS, Rng, Side};
 
 pub const FOLDER: &str = "foundry_health";
 pub const HUMANOID: &str = "foundry_settlements:humanoid";
@@ -53,6 +53,13 @@ pub struct Plan {
 impl Plan {
     pub fn part(&self, name: &str) -> Option<&PlanPart> {
         self.parts.iter().find(|p| p.name == name)
+    }
+
+    pub fn root_hp(&self) -> f32 {
+        self.part("torso")
+            .map(|p| p.hp)
+            .or_else(|| self.parts.iter().filter(|p| p.parent.is_none()).map(|p| p.hp).max_by(f32::total_cmp))
+            .unwrap_or(40.0)
     }
 
     fn validate(&self) -> Result<(), String> {
@@ -282,6 +289,23 @@ impl Creature<'_> {
         Some(self.plan.part(part)?.hp * self.health_scale(stage))
     }
 
+    pub fn stage_size_factor(&self, stage: Stage) -> f32 {
+        self.entry.factors(stage).1
+    }
+
+    pub fn corpse_hp(&self, stage: Stage) -> f32 {
+        let factor = self.entry.factors(stage).0;
+        let hp = match self.entry.corpse_hp {
+            Some(explicit) => explicit * factor,
+            None => self.plan.root_hp() * 2.5 * self.health_scale(stage),
+        };
+        hp.max(1.0)
+    }
+
+    pub fn is_mechanical(&self) -> bool {
+        self.entry.body == GOLEM
+    }
+
     /// Per-part hit points with sides and digit numbers folded: `("leg", 4, 45.0)`.
     pub fn part_groups(&self, stage: Stage) -> Vec<(String, usize, f32)> {
         let mut out: Vec<(String, usize, f32)> = Vec::new();
@@ -372,4 +396,302 @@ impl HealthData {
         let plan = self.plans.get(&entry.body)?;
         Some(Creature { entry, plan })
     }
+}
+
+pub const CORPSE_HP_PER_ROOT: f32 = 2.5;
+pub const BLOOD_LOSS_DOWN: f32 = 0.60;
+pub const BLOOD_LOSS_DEAD: f32 = 1.0;
+pub const PAIN_DOWN: f32 = 0.80;
+const DAY_TICKS_F: f32 = 24_000.0;
+const CLOT_PER_DAY: f32 = 0.25;
+const BLOOD_RECOVERY_PER_DAY: f32 = 0.30;
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct BodyPartState {
+    pub name: String,
+    pub max_hp: f32,
+    #[serde(default)]
+    pub damage: f32,
+    #[serde(default)]
+    pub missing: bool,
+    #[serde(default)]
+    pub bleed: f32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<usize>,
+    pub coverage: f32,
+    #[serde(default)]
+    pub inside: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vital: Option<String>,
+}
+
+impl BodyPartState {
+    pub fn hp(&self) -> f32 {
+        if self.missing { 0.0 } else { (self.max_hp - self.damage).max(0.0) }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct HitOutcome {
+    pub part: String,
+    pub damage: f32,
+    pub destroyed: Vec<String>,
+    pub vital_killed: bool,
+    pub downed: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CreatureBody {
+    pub plan_id: String,
+    pub health_scale: f32,
+    pub bleeds: bool,
+    pub parts: Vec<BodyPartState>,
+    #[serde(default)]
+    pub blood_loss: f32,
+}
+
+impl CreatureBody {
+    pub fn from_creature(creature: &Creature<'_>, stage: Stage) -> CreatureBody {
+        Self::from_plan(&creature.entry.body, creature.plan, creature.health_scale(stage))
+    }
+
+    pub fn from_plan(plan_id: &str, plan: &Plan, health_scale: f32) -> CreatureBody {
+        let scale = if positive(health_scale) { health_scale } else { 1.0 };
+        let mut idx = BTreeMap::new();
+        let mut parts = Vec::with_capacity(plan.parts.len());
+        for (i, p) in plan.parts.iter().enumerate() {
+            idx.insert(p.name.as_str(), i);
+            parts.push(BodyPartState {
+                name: p.name.clone(),
+                max_hp: (p.hp * scale).max(1.0),
+                damage: 0.0,
+                missing: false,
+                bleed: 0.0,
+                parent: p.parent.as_deref().and_then(|name| idx.get(name).copied()),
+                coverage: p.coverage,
+                inside: p.inside,
+                vital: p.vital.clone(),
+            });
+        }
+        CreatureBody { plan_id: plan_id.to_owned(), health_scale: scale, bleeds: plan.bleeds, parts, blood_loss: 0.0 }
+    }
+
+    pub fn hit(&mut self, vanilla_damage: f32, sharp: bool, seed: u64) -> Option<HitOutcome> {
+        let damage = vanilla_damage * DAMAGE_SCALE;
+        self.hit_raw(damage, sharp, seed)
+    }
+
+    pub fn hit_raw(&mut self, damage: f32, sharp: bool, seed: u64) -> Option<HitOutcome> {
+        if !(damage > 0.0) || !damage.is_finite() {
+            return None;
+        }
+        let mut rng = Rng::new(seed);
+        let idx = self.pick_part(&mut rng)?;
+        let part_name = self.parts[idx].name.clone();
+        self.parts[idx].damage = (self.parts[idx].damage + damage).min(self.parts[idx].max_hp);
+        let mut destroyed = Vec::new();
+        if self.parts[idx].damage >= self.parts[idx].max_hp - 1e-4 {
+            self.destroy_part(idx, &mut destroyed);
+            if self.bleeds && sharp {
+                if let Some(parent) = self.parts[idx].parent {
+                    if !self.parts[parent].missing {
+                        self.parts[parent].bleed = (self.parts[parent].bleed + 0.35).min(2.0);
+                    }
+                }
+            }
+        } else if self.bleeds && sharp {
+            let rate = (damage / self.parts[idx].max_hp).clamp(0.05, 1.0) * 0.4;
+            self.parts[idx].bleed = (self.parts[idx].bleed + rate).min(2.0);
+        }
+        let vital_killed = self.is_dead();
+        let downed = !vital_killed && self.is_downed();
+        Some(HitOutcome { part: part_name, damage, destroyed, vital_killed, downed })
+    }
+
+    fn pick_part(&self, rng: &mut Rng) -> Option<usize> {
+        let outer: Vec<usize> = self.parts.iter().enumerate().filter(|(_, p)| !p.missing && !p.inside).map(|(i, _)| i).collect();
+        let pool = if outer.is_empty() {
+            self.parts.iter().enumerate().filter(|(_, p)| !p.missing).map(|(i, _)| i).collect::<Vec<_>>()
+        } else {
+            outer
+        };
+        if pool.is_empty() {
+            return None;
+        }
+        let total: f32 = pool.iter().map(|&i| self.parts[i].coverage).sum();
+        let mut roll = rng.f32() * total;
+        let mut chosen = pool[0];
+        for &i in &pool {
+            roll -= self.parts[i].coverage;
+            if roll <= 0.0 {
+                chosen = i;
+                break;
+            }
+        }
+        let inside_children: Vec<usize> = self
+            .parts
+            .iter()
+            .enumerate()
+            .filter(|(_, p)| !p.missing && p.inside && p.parent == Some(chosen))
+            .map(|(i, _)| i)
+            .collect();
+        if !inside_children.is_empty() {
+            let in_total: f32 = inside_children.iter().map(|&i| self.parts[i].coverage).sum();
+            let mut in_roll = rng.f32();
+            if in_roll < in_total.min(0.5) {
+                in_roll *= in_total / in_total.min(0.5);
+                for &i in &inside_children {
+                    in_roll -= self.parts[i].coverage;
+                    if in_roll <= 0.0 {
+                        return Some(i);
+                    }
+                }
+            }
+        }
+        Some(chosen)
+    }
+
+    fn destroy_part(&mut self, root: usize, destroyed: &mut Vec<String>) {
+        if self.parts[root].missing {
+            return;
+        }
+        self.parts[root].missing = true;
+        self.parts[root].damage = self.parts[root].max_hp;
+        self.parts[root].bleed = 0.0;
+        destroyed.push(self.parts[root].name.clone());
+        let children: Vec<usize> = self.parts.iter().enumerate().filter(|(_, p)| p.parent == Some(root) && !p.missing).map(|(i, _)| i).collect();
+        for c in children {
+            self.destroy_part(c, destroyed);
+        }
+    }
+
+    pub fn bleed_rate(&self) -> f32 {
+        if !self.bleeds {
+            return 0.0;
+        }
+        self.parts.iter().filter(|p| !p.missing).map(|p| p.bleed).sum()
+    }
+
+    pub fn tick_bleeding(&mut self, dt_ticks: u64) -> (bool, bool) {
+        if dt_ticks == 0 || !self.bleeds {
+            return (self.is_downed(), self.is_dead());
+        }
+        let days = dt_ticks as f32 / DAY_TICKS_F;
+        let rate = self.bleed_rate();
+        if rate > 0.0 {
+            self.blood_loss = (self.blood_loss + rate * days).min(BLOOD_LOSS_DEAD);
+            for p in &mut self.parts {
+                if p.bleed > 0.0 {
+                    p.bleed = (p.bleed - CLOT_PER_DAY * days).max(0.0);
+                }
+            }
+        } else if self.blood_loss > 0.0 {
+            self.blood_loss = (self.blood_loss - BLOOD_RECOVERY_PER_DAY * days).max(0.0);
+        }
+        let dead = self.is_dead();
+        let downed = !dead && self.is_downed();
+        (downed, dead)
+    }
+
+    pub fn heal(&mut self, vanilla_amount: f32) {
+        if !(vanilla_amount > 0.0) || !vanilla_amount.is_finite() {
+            return;
+        }
+        let mut left = vanilla_amount * DAMAGE_SCALE;
+        for p in &mut self.parts {
+            if left <= 0.0 {
+                break;
+            }
+            if !p.missing && p.damage > 0.0 {
+                let take = p.damage.min(left);
+                p.damage -= take;
+                p.bleed = (p.bleed - take / p.max_hp).max(0.0);
+                left -= take;
+            }
+        }
+        self.blood_loss = (self.blood_loss - vanilla_amount * 0.03).max(0.0);
+    }
+
+    pub fn pain(&self) -> f32 {
+        let total: f32 = self.parts.iter().map(|p| p.damage).sum();
+        let scale = (LOAD_FOR_ZERO * self.health_scale).max(1.0);
+        (total / scale).clamp(0.0, 1.0)
+    }
+
+    pub fn is_dead(&self) -> bool {
+        if self.bleeds && self.blood_loss >= BLOOD_LOSS_DEAD {
+            return true;
+        }
+        let mut groups: BTreeMap<&str, bool> = BTreeMap::new();
+        for p in &self.parts {
+            if let Some(group) = p.vital.as_deref() {
+                let alive = groups.entry(group).or_insert(false);
+                if !p.missing {
+                    *alive = true;
+                }
+            }
+        }
+        groups.values().any(|&alive| !alive)
+    }
+
+    pub fn is_downed(&self) -> bool {
+        if self.bleeds && self.blood_loss >= BLOOD_LOSS_DOWN {
+            return true;
+        }
+        if self.pain() >= PAIN_DOWN {
+            return true;
+        }
+        let mut has_locomotion = false;
+        let mut any_intact = false;
+        for p in &self.parts {
+            if is_locomotion_part(&p.name) {
+                has_locomotion = true;
+                if !p.missing {
+                    any_intact = true;
+                }
+            }
+        }
+        has_locomotion && !any_intact
+    }
+
+    pub fn is_unhurt(&self) -> bool {
+        self.blood_loss <= 1e-4 && self.parts.iter().all(|p| !p.missing && p.damage <= 1e-4)
+    }
+
+    pub fn health_fraction(&self) -> f32 {
+        let max: f32 = self.parts.iter().map(|p| p.max_hp).sum();
+        if !(max > 0.0) {
+            return 0.0;
+        }
+        let cur: f32 = self.parts.iter().map(BodyPartState::hp).sum();
+        (cur / max).clamp(0.0, 1.0)
+    }
+
+    pub fn missing_fraction(&self) -> f32 {
+        let max: f32 = self.parts.iter().map(|p| p.max_hp).sum();
+        if !(max > 0.0) {
+            return 0.0;
+        }
+        let missing: f32 = self.parts.iter().filter(|p| p.missing).map(|p| p.max_hp).sum();
+        (missing / max).clamp(0.0, 1.0)
+    }
+
+    pub fn missing_count(&self) -> usize {
+        self.parts.iter().filter(|p| p.missing).count()
+    }
+
+    pub fn damaged_parts(&self) -> Vec<(&str, f32, f32, bool)> {
+        let mut out: Vec<(&str, f32, f32, bool)> = self
+            .parts
+            .iter()
+            .filter(|p| p.missing || p.damage > 0.01)
+            .map(|p| (p.name.as_str(), p.hp(), p.max_hp, p.missing))
+            .collect();
+        out.sort_by(|a, b| b.3.cmp(&a.3).then_with(|| (a.1 / a.2).total_cmp(&(b.1 / b.2))));
+        out
+    }
+}
+
+fn is_locomotion_part(name: &str) -> bool {
+    name.contains("leg") || name.contains("foot") || name.contains("fin") || name.contains("wing")
 }

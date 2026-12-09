@@ -388,6 +388,8 @@
   "message.foundry_settlements.jade_hut": "%s von %s, Stufe %s",
   "message.foundry_settlements.jade_building": "%s, Stufe %s",
   "message.foundry_settlements.jade_health": "Gesundheit %s%%",
+  "message.foundry_settlements.jade_health_bleeding": "Gesundheit %s%% (blutend)",
+  "message.foundry_settlements.jade_parts_damaged": "Verletzt: %s",
   "config.jade.plugin_foundry_settlements.colonist": "Siedler",
   "config.jade.plugin_foundry_settlements.building": "Gebäude",
   "config.jade.plugin_foundry_settlements.room": "Räume",
