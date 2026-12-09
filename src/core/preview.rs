@@ -73,7 +73,7 @@ fn invisible(block: &str) -> bool {
 }
 
 impl Ghost {
-    fn push(&mut self, at: Pos, block: &str, props: Vec<(String, String)>) -> bool {
+    pub(crate) fn push(&mut self, at: Pos, block: &str, props: Vec<(String, String)>) -> bool {
         if invisible(block) {
             return true;
         }

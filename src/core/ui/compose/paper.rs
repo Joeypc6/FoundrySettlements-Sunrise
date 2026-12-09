@@ -364,7 +364,7 @@ impl C<'_> {
                 if tlines + slines <= 2 { base_h } else { base_h.max((tlines + slines) as f32 * LINE_H + 4.0) }
             }
             Row::Hint { text, .. } => Self::lines_h(self.wrap(&self.txt(text), w - 4.0).len(), base_h),
-            Row::Trade { .. } => base_h,
+            Row::Trade { .. } | Row::Build { .. } => base_h,
         }
     }
 
