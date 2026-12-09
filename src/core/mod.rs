@@ -1714,6 +1714,19 @@ pub trait World {
     fn restrict_animal(&mut self, _handle: u64, _area: Option<(Pos, i32)>) {}
     /// Wild again: tags, data and restrictions go.
     fn release_animal(&mut self, _handle: u64) {}
+    // MOBS P1: pack animals and caravan animals.
+    fn pack_load(&mut self, _handle: u64, _from: Pos, _item: &str, _count: u32) -> Result<u32, Reason> {
+        Err(Reason::Refused("pack load unsupported".into()))
+    }
+    fn pack_unload(&mut self, _handle: u64, _to: Pos) -> Result<u32, Reason> {
+        Err(Reason::Refused("pack unload unsupported".into()))
+    }
+    fn is_desert(&self, _pos: Pos) -> bool {
+        false
+    }
+    fn spawn_caravan_animal(&mut self, _kind: &str, _at: Vec3, _leader: u128) -> Result<u128, ()> {
+        Err(())
+    }
 }
 
 /// Squared distance from an entity position to a block centre.

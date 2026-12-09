@@ -1057,6 +1057,7 @@ mod tests {
             met: true,
             missing: 0,
             faction: FactionKind::CivilSettlement.slot(),
+            pack_animals: Vec::new(),
         });
 
         assert!(cache.discover_for_camps(&[], std::slice::from_mut(&mut camp), 3));

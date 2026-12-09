@@ -132,7 +132,7 @@ fn show(host: &mut dyn ServerHost, player: PlayerRef, camp_id: CampKey, screen: 
             _ => return Err(gone()),
         }
     } else {
-        with_camp(host, &camp_id, screen, viewer_pos, |camp, live| ui::build::view(camp, screen, uuid, live, scroll)).ok_or_else(gone)?
+        with_camp(host, &camp_id, screen, uuid, viewer_pos, |camp, live| ui::build::view(camp, screen, uuid, live, scroll)).ok_or_else(gone)?
     };
     let encoded = (screen == Screen::Activity).then(|| view.encode());
     let menu = window::open(host, player, &view, replace).map_err(failed)?;
@@ -151,7 +151,7 @@ fn show(host: &mut dyn ServerHost, player: PlayerRef, camp_id: CampKey, screen: 
 }
 
 /// Runs `f` on the camp with the live numbers `screen` shows (read through a world view).
-fn with_camp<R>(host: &mut dyn ServerHost, camp_id: &CampKey, screen: Screen, viewer_pos: Option<crate::core::Pos>, f: impl FnOnce(&crate::core::camp::Camp, &Live) -> Option<R>) -> Option<R> {
+fn with_camp<R>(host: &mut dyn ServerHost, camp_id: &CampKey, screen: Screen, viewer: u128, viewer_pos: Option<crate::core::Pos>, f: impl FnOnce(&crate::core::camp::Camp, &Live) -> Option<R>) -> Option<R> {
     let level = host.level(DIMENSION)?;
     with_state(|state| {
         let i = state.camps.iter().position(|c| c.owner == camp_id.0 && c.name == camp_id.1)?;
@@ -233,6 +233,10 @@ fn with_camp<R>(host: &mut dyn ServerHost, camp_id: &CampKey, screen: Screen, vi
         // FACTIONS-EVO U1 (end)
         if screen == Screen::Infestation {
             super::infest::view::populate(&*host, &camp, &mut live);
+        }
+        if let Screen::Animal(animal_uuid) = screen {
+            let player = host.player(viewer);
+            super::mobs::pack::populate_live(host, state, player, animal_uuid, &mut live);
         }
         let out = f(&camp, &live);
         state.camps[i] = camp;
@@ -324,6 +328,26 @@ pub(crate) fn window_button(host: &mut dyn ServerHost, uuid: u128, raw: i32) {
     // W1-abandoned: Create button on the Reactivate window claims or takes over the colony.
     if let Click::ReactivateCreate { pos } = click {
         handle_reactivate_create(host, player, uuid, pos);
+        return;
+    }
+    // MOBS P1: PackLoad / PackUnload move real ItemStacks between player and animal cargo.
+    if let Click::Mob(ref mc @ (crate::core::mobs::MobClick::PackLoad { .. } | crate::core::mobs::MobClick::PackUnload { .. })) = click {
+        let allowed = with_state(|s| {
+            let camp = s.camps.iter().find(|c| c.owner == camp_id.0 && c.name == camp_id.1)?;
+            Some(camp.admits(uuid) && camp.can(uuid, crate::core::permissions::Action::ManageHuts))
+        }) == Some(true);
+        if allowed {
+            match *mc {
+                crate::core::mobs::MobClick::PackLoad { uuid: animal_uuid } => {
+                    let _ = super::mobs::pack::handle_load(host, player, animal_uuid);
+                }
+                crate::core::mobs::MobClick::PackUnload { uuid: animal_uuid, slot } => {
+                    let _ = super::mobs::pack::handle_unload(host, player, animal_uuid, slot);
+                }
+                _ => {}
+            }
+        }
+        go_next(host, player, uuid, camp_id, screen, Some(screen), id.scroll);
         return;
     }
     let lookup = &*host;
@@ -582,7 +606,7 @@ pub fn flush(host: &mut dyn ServerHost, time: u64) {
     for (uuid, camp_id, scroll) in due {
         let Some(player) = host.player(uuid) else { continue };
         let viewer_pos = player.entity().position(&*host).map(crate::core::camp::block_of);
-        let built = with_camp(host, &camp_id, Screen::Activity, viewer_pos, |camp, live| ui::build::view(camp, Screen::Activity, uuid, live, scroll));
+        let built = with_camp(host, &camp_id, Screen::Activity, uuid, viewer_pos, |camp, live| ui::build::view(camp, Screen::Activity, uuid, live, scroll));
         let Some((view, targets)) = built else { continue };
         let bytes = view.encode();
         let changed = activity_cache(|m| match m.get_mut(&uuid) {
