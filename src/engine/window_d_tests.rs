@@ -92,7 +92,7 @@ fn a_friend_may_look_but_a_deal_or_an_order_changes_nothing() {
     }
     // Looking is not gated: a side tab, Back, a part of the body.
     let (mut s, key, _) = state(Screen::Stock);
-    assert_eq!(press(&mut s, &key, FRIEND, Id::new(Act::SheetTab, 1)), Some(Some(Screen::Orders)));
+    assert_eq!(press(&mut s, &key, FRIEND, Id::new(Act::SheetTab, 1)), Some(Some(Screen::Citizens)));
     assert_eq!(press(&mut s, &key, FRIEND, Id::new(Act::Back, 0)), Some(Some(Screen::Camp)));
     assert!(!s.dirty);
 }

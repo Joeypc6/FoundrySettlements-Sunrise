@@ -202,9 +202,9 @@ fn faction(camp: &Camp, pr: &crate::core::prison::Prisoner) -> String {
 /// Whether a window of `screen` takes a button of `act` at all.
 fn takes(screen: Screen, act: Act) -> bool {
     match screen {
-        Screen::Camp => matches!(act, Act::Tab | Act::Close | Act::Link),
-        Screen::Citizens => matches!(act, Act::Tab | Act::Close | Act::Link | Act::OpenCitizen),
-        Screen::Permissions(_) => matches!(act, Act::Tab | Act::Close | Act::Link | Act::PermRank | Act::PermToggle | Act::PermPlayer),
+        Screen::Camp => matches!(act, Act::SheetTab | Act::Close | Act::Link),
+        Screen::Citizens => matches!(act, Act::SheetTab | Act::Back | Act::Close | Act::Link | Act::OpenCitizen),
+        Screen::Permissions(_) => matches!(act, Act::SheetTab | Act::Back | Act::Close | Act::Link | Act::PermRank | Act::PermToggle | Act::PermPlayer),
         Screen::Prison => matches!(act, Act::Back | Act::Close | Act::PrisonerOrder | Act::PrisonerOps | Act::OpenArrest),
         Screen::Arrest => matches!(act, Act::Back | Act::Close | Act::ArrestGuest),
         // FACTIONS-EVO U1 (begin)
@@ -303,6 +303,11 @@ pub fn resolve(t: &Targets, id: Id) -> Option<Click> {
     let row = usize::from(id.row);
     Some(match id.act {
         Act::Tab => super::hall::press(t, id.row)?,
+        Act::SheetTab => super::registry::pressed(super::registry::Window::Colony, id.row, t.ext.hidden_tabs).and_then(|(_, tab)| match tab.page {
+            super::registry::Page::Screen(Screen::Permissions(_)) => Some(Click::Open(Screen::Permissions(t.rank))),
+            super::registry::Page::Screen(s) => Some(Click::Open(s)),
+            _ => None,
+        })?,
         Act::Close => Click::Close,
         Act::Back => Click::Open(if t.screen == Screen::Arrest { Screen::Prison } else { Screen::Camp }),
         Act::OpenCitizen => Click::Open(Screen::Colonist(*t.citizens.get(row)?)),
