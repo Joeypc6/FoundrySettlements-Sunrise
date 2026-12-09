@@ -7,7 +7,6 @@
       "foods": [
         "minecraft:wheat"
       ],
-      "body_size": 2.4,
       "pen": true,
       "herd": "cowboy",
       "grazes": true,
@@ -28,7 +27,6 @@
       "foods": [
         "minecraft:wheat"
       ],
-      "body_size": 2.4,
       "pen": true,
       "herd": "cowboy",
       "grazes": true,
@@ -56,7 +54,6 @@
       "foods": [
         "minecraft:wheat"
       ],
-      "body_size": 0.75,
       "pen": true,
       "herd": "cowboy",
       "grazes": true,
@@ -77,7 +74,6 @@
       "foods": [
         "minecraft:wheat"
       ],
-      "body_size": 1.2,
       "pen": true,
       "herd": "shepherd",
       "grazes": true,
@@ -100,7 +96,6 @@
         "minecraft:potato",
         "minecraft:beetroot"
       ],
-      "body_size": 1.7,
       "pen": true,
       "herd": "swineherder",
       "grazes": true,
@@ -112,7 +107,6 @@
       "foods": [
         "#minecraft:chicken_food"
       ],
-      "body_size": 0.3,
       "pen": true,
       "herd": "chickenherder",
       "grazes": true,
@@ -133,7 +127,6 @@
         "minecraft:carrot",
         "minecraft:dandelion"
       ],
-      "body_size": 0.2,
       "pen": true,
       "herd": "rabbithutch",
       "grazes": true,
@@ -148,7 +141,6 @@
         "minecraft:hay_block",
         "minecraft:golden_carrot"
       ],
-      "body_size": 2.4,
       "pen": true,
       "trainability": "intermediate",
       "herd": "stable",
@@ -165,7 +157,6 @@
         "minecraft:hay_block",
         "minecraft:golden_carrot"
       ],
-      "body_size": 2.4,
       "pen": true,
       "trainability": "intermediate",
       "herd": "stable",
@@ -182,7 +173,6 @@
         "minecraft:hay_block",
         "minecraft:golden_carrot"
       ],
-      "body_size": 2.4,
       "pen": true,
       "trainability": "intermediate",
       "herd": "stable",
@@ -197,7 +187,6 @@
         "minecraft:hay_block",
         "minecraft:wheat"
       ],
-      "body_size": 1.8,
       "pen": true,
       "trainability": "intermediate",
       "herd": "stable",
@@ -212,7 +201,6 @@
         "minecraft:hay_block",
         "minecraft:wheat"
       ],
-      "body_size": 1.8,
       "pen": true,
       "trainability": "intermediate",
       "herd": "stable",
@@ -226,7 +214,6 @@
       "foods": [
         "minecraft:cactus"
       ],
-      "body_size": 2.7,
       "pen": true,
       "trainability": "intermediate",
       "herd": "stable",
@@ -241,7 +228,6 @@
         "minecraft:wheat",
         "minecraft:hay_block"
       ],
-      "body_size": 1.0,
       "pen": true,
       "herd": "cowboy",
       "grazes": true,
@@ -269,7 +255,6 @@
         "minecraft:spider_eye",
         "foundry_settlements:hive_jelly"
       ],
-      "body_size": 0.56,
       "pen": false,
       "trainability": "advanced",
       "hunger": 0.56,
@@ -286,7 +271,6 @@
         "minecraft:spider_eye",
         "foundry_settlements:hive_jelly"
       ],
-      "body_size": 0.4,
       "pen": false,
       "trainability": "advanced",
       "hunger": 0.4,
@@ -302,7 +286,6 @@
         "minecraft:spider_eye",
         "foundry_settlements:hive_jelly"
       ],
-      "body_size": 0.2,
       "pen": false,
       "trainability": "simple",
       "hunger": 0.1,
@@ -317,7 +300,6 @@
       "foods": [
         "minecraft:rotten_flesh"
       ],
-      "body_size": 1.0,
       "pen": false,
       "trainability": "simple",
       "hunger": 0.5,
@@ -332,7 +314,6 @@
       "foods": [
         "minecraft:rotten_flesh"
       ],
-      "body_size": 1.0,
       "pen": false,
       "trainability": "simple",
       "hunger": 0.5,
@@ -448,7 +429,6 @@
       ],
       "trainability": "advanced",
       "hunger": 0.9,
-      "body_size": 2.2,
       "kin_revenge": true,
       "revenge_harm": 0.9,
       "predator": {
@@ -539,7 +519,6 @@
       ],
       "trainability": "advanced",
       "hunger": 1.2,
-      "body_size": 2.5,
       "tame_only_when_downed": true,
       "guards": true
     },
@@ -552,7 +531,6 @@
       "trainability": "intermediate",
       "hunger": 1.6,
       "grazes": true,
-      "body_size": 4.0,
       "revenge_harm": 1.0,
       "revenge_tame": 0.5
     },
@@ -600,7 +578,6 @@
           "minecraft:hay_block"
         ],
         "trainability": "intermediate",
-        "body_size": 4.0,
         "pen": true,
         "herd": "stable",
         "grazes": true,
@@ -624,7 +601,6 @@
           "minecraft:mutton",
           "minecraft:rabbit"
         ],
-        "body_size": 1.2,
         "hunger": 0.45,
         "pack_slots": 4,
         "tameable": false
@@ -648,7 +624,6 @@
           "minecraft:chicken"
         ],
         "trainability": "advanced",
-        "body_size": 1.4,
         "hunger": 0.55,
         "revenge_tame": 0.15,
         "revenge_harm": 0.5,
@@ -678,7 +653,6 @@
           "minecraft:chicken"
         ],
         "trainability": "intermediate",
-        "body_size": 2.2,
         "hunger": 0.8,
         "revenge_tame": 0.5,
         "revenge_harm": 0.8,
@@ -704,7 +678,6 @@
           "minecraft:melon_slice"
         ],
         "trainability": "simple",
-        "body_size": 0.35,
         "hunger": 0.1,
         "nuzzle_hours": 24,
         "tameable": false
@@ -725,7 +698,6 @@
           "minecraft:wheat_seeds"
         ],
         "trainability": "simple",
-        "body_size": 0.2,
         "hunger": 0.06,
         "nuzzle_hours": 24,
         "tameable": false
@@ -746,7 +718,6 @@
           "minecraft:salmon"
         ],
         "trainability": "simple",
-        "body_size": 0.35,
         "hunger": 0.12,
         "thief": "food",
         "tameable": false
@@ -767,7 +738,6 @@
           "minecraft:salmon"
         ],
         "trainability": "simple",
-        "body_size": 0.6,
         "hunger": 0.22,
         "huntable": true,
         "tameable": false
@@ -787,7 +757,6 @@
           "minecraft:spider_eye"
         ],
         "trainability": "none",
-        "body_size": 0.25,
         "hunger": 0.08,
         "tameable": false
       }
@@ -804,7 +773,6 @@
           "minecraft:glow_berries",
           "minecraft:sweet_berries"
         ],
-        "body_size": 0.2,
         "hunger": 0.05,
         "tameable": false,
         "downable": false,
@@ -826,7 +794,6 @@
           "foundry_settlements:hive_jelly"
         ],
         "trainability": "intermediate",
-        "body_size": 0.3,
         "hunger": 0.2,
         "revenge_tame": 0.5,
         "revenge_harm": 0.6,

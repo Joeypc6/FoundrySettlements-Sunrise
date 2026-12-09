@@ -9,7 +9,7 @@ body size       = the entity's body_size x the life stage's size factor
 
 A human is health scale 1 and body size 1.
 
-Part 1 (this data) is not yet used by damage, downing, corpses or butchering. Colonists still run on their own BP1 body.
+Damage, bleeding, downing, death, corpse HP, baby butcher yield, animal hunger/training `body_size` and Jade animal hover tooltips read this data. Colonists still run on their own BP1 body.
 
 ## Entry: `data/<ns>/foundry_health/<name>.json`
 
@@ -108,11 +108,9 @@ The log names each such creature once per data load. A type with no max health i
 
 ## For other mods
 
-`foundry_settlements::api::part_hp(host, entity, part, stage)` and `api::body_size(host, entity, stage)`.
+`foundry_settlements::api::part_hp(host, entity, part, stage)`, `api::body_size(host, entity, stage)` and `api::corpse_hp(host, entity, stage)`.
 
 ## Limits
 
 - The data is per entity type: slime and magma cube sizes share one entry.
 - Skeleton horses, zombie horses and zoglins use the `quadruped` plan, which bleeds.
-- The animal data map (`data_maps/entity_type/animal.json`) still carries its own `body_size`; a test keeps the two
-  equal until the animal rules read this data.
