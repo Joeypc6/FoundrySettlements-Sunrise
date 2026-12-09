@@ -246,6 +246,12 @@ JOBS = {
         ("item/strawberry_seeds", "icon", "four tiny brown strawberry seeds"),
         ("block/shingles", "face", "a full square tile of overlapping red-brown clay roof shingles in staggered rows filling the whole cell edge to edge"),
     ]),
+    "room-stats-269": (ICON, "small 16x16 UI stat icons for a medieval colony room panel, bold readable silhouettes", 0.0, [
+        ("gui/window/room_stat_impressiveness", "icon", "a golden laurel crown emblem with a small ruby gem at the front"),
+        ("gui/window/room_stat_beauty", "icon", "a blooming pink rose blossom with two small green leaves"),
+        ("gui/window/room_stat_space", "icon", "four outward-pointing wooden and brass compass arrows forming an open square"),
+        ("gui/window/room_stat_clean", "icon", "three crisp pale cyan and white four-pointed cleanliness sparkles"),
+    ]),
 }
 
 
@@ -335,14 +341,15 @@ def cut(job, ref):
             if n in KEEP:
                 continue
             path = os.path.join(TEX, n + ".png")
-            orig = Image.open(path).convert("RGBA")
             if mode == "icon":
                 img = keyed(c[i])
             else:
+                orig = Image.open(path).convert("RGBA")
                 img = quant(tile(c[i]).convert("RGBA"), 10)
                 if mode in ("mask", "material"):
                     img.putalpha(orig.getchannel("A"))
-            img = match(img, ref[n], k)
+            if k > 0 and n in ref:
+                img = match(img, ref[n], k)
             img.save(path)
             done.append(n)
     return done

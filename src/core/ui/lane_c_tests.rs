@@ -418,6 +418,12 @@ fn the_rooms_table_lists_every_column_and_selects() {
     for want in ["Imp.", "Beauty", "Clean", "Space", "Value", "Filth", "1240", "-4.0", "-1.40"] {
         assert!(all.iter().any(|t| t == want), "{want} missing in {all:?}");
     }
+    assert!(all.iter().any(|t| t.starts_with("Impressiveness:")), "spelled-out Impressiveness missing in {all:?}");
+    for icon in ["room_stat_impressiveness", "room_stat_beauty", "room_stat_space", "room_stat_clean"] {
+        let count = f.cmds.iter().filter(|c| matches!(c, Cmd::Sprite { tex, .. } if tex == icon)).count();
+        assert_eq!(count, 2, "{icon} should appear in header and detail");
+    }
+    assert!(f.hits.iter().any(|h| h.tip.as_deref() == Some("Impressiveness")), "Imp. header tooltip missing");
     assert!(sends(&f).contains(&(Act::RoomSelect, 6, true)), "seven rows fit");
     assert!(!sends(&f).iter().any(|s| s.0 == Act::RoomSelect && s.1 == 7));
     assert!(sends(&f).contains(&(Act::RoomOwner, 1, true)));

@@ -277,19 +277,31 @@ impl C<'_> {
     fn rooms(&mut self, rooms: &Rooms, geom: ListGeom, scroll: usize) -> Option<ListInfo> {
         let x0 = ROOMS_X;
         // The table: the role, then impressiveness, beauty, cleanliness, space, wealth and the filth count.
-        let cols: [(&str, f32); 6] = [
-            ("ui.foundry_settlements.rooms_col_imp", 136.0),
-            ("ui.foundry_settlements.rooms_col_beauty", 178.0),
-            ("ui.foundry_settlements.rooms_col_clean", 218.0),
-            ("ui.foundry_settlements.rooms_col_space", 256.0),
-            ("ui.foundry_settlements.rooms_col_wealth", 292.0),
-            ("ui.foundry_settlements.rooms_col_filth", 328.0),
+        let cols: [(&str, Option<&str>, Option<&str>, f32); 6] = [
+            ("ui.foundry_settlements.rooms_col_imp", Some("room_stat_impressiveness"), Some("ui.foundry_settlements.rooms_col_imp_tip"), 134.0),
+            ("ui.foundry_settlements.rooms_col_beauty", Some("room_stat_beauty"), None, 177.0),
+            ("ui.foundry_settlements.rooms_col_clean", Some("room_stat_clean"), None, 217.0),
+            ("ui.foundry_settlements.rooms_col_space", Some("room_stat_space"), None, 257.0),
+            ("ui.foundry_settlements.rooms_col_wealth", None, None, 293.0),
+            ("ui.foundry_settlements.rooms_col_filth", None, None, 328.0),
         ];
         let name_col = self.key("ui.foundry_settlements.rooms_col_room");
         self.text(&name_col, x0 + 2.0, 36.0, MUTED, false);
-        for (key, right) in cols {
+        for (key, icon, tip_key, right) in cols {
             let s = self.key(key);
-            self.right(&s, x0 + right, 36.0, MUTED);
+            let tx = x0 + right - (self.env.measure)(&s);
+            self.text(&s, tx, 36.0, MUTED, false);
+            let left = if let Some(tex) = icon {
+                let ix = tx - 9.0;
+                self.sprite(tex, [ix, 36.0, 8.0, 8.0]);
+                ix
+            } else {
+                tx
+            };
+            if let Some(tk) = tip_key {
+                let tip = self.key(tk);
+                self.info([left, 35.0, x0 + right - left, 10.0], tip);
+            }
         }
         self.fill([x0, 46.0, ROOMS_W, 1.0], 0x40000000);
         for row in geom.window(scroll) {
@@ -305,7 +317,7 @@ impl C<'_> {
             let name = self.txt(&room.name);
             let cut = self.fit(&name, x + 2.0, y + 2.0, 108.0, if chosen { TITLE } else { INK }) != name;
             let cells = [room.imp.to_string(), format!("{:.1}", f64::from(room.beauty) / 10.0), format!("{:.2}", f64::from(room.clean) / 100.0), room.space.to_string(), room.wealth.to_string(), room.filth.to_string()];
-            for ((_, right), cell) in cols.iter().zip(cells) {
+            for ((_, _, _, right), cell) in cols.iter().zip(cells) {
                 let colour = if cell.starts_with('-') { BAD } else { INK };
                 self.right(&cell, x + right, y + 2.0, colour);
             }
@@ -343,7 +355,8 @@ impl C<'_> {
         let area = self.fmt("ui.foundry_settlements.room_area", vec![lit(d.area), lit(d.doors)]);
         self.fit_tip(&area, x0, y0 + step, 150.0, MUTED);
         let imp = self.fmt("ui.foundry_settlements.room_imp", vec![d.imp_name.clone(), lit(format!("{:.1}", f64::from(d.imp) / 10.0))]);
-        self.fit_tip(&imp, x0, y0 + 2.0 * step, 150.0, INK);
+        self.sprite("room_stat_impressiveness", [x0, y0 + 2.0 * step, 8.0, 8.0]);
+        self.fit_tip(&imp, x0 + 10.0, y0 + 2.0 * step, 140.0, INK);
         // The mood it gives; who feels it is in the tooltip.
         let mood = self.txt(&d.mood);
         self.fit(&mood, x0, y0 + 3.0 * step, 150.0, INK);
@@ -352,11 +365,14 @@ impl C<'_> {
             self.info([x0, y0 + 3.0 * step - 1.0, 150.0, 10.0], format!("{mood}\n{feels}"));
         }
         let beauty = self.fmt("ui.foundry_settlements.room_beauty", vec![d.beauty_word.clone(), lit(format!("{:.1}", f64::from(row.beauty) / 10.0))]);
-        self.fit_tip(&beauty, x0, y0 + 4.0 * step, 150.0, INK);
+        self.sprite("room_stat_beauty", [x0, y0 + 4.0 * step, 8.0, 8.0]);
+        self.fit_tip(&beauty, x0 + 10.0, y0 + 4.0 * step, 140.0, INK);
         let space = self.fmt("ui.foundry_settlements.room_space", vec![d.space_word.clone(), lit(row.space)]);
-        self.fit_tip(&space, x0, y0 + 5.0 * step, 150.0, INK);
+        self.sprite("room_stat_space", [x0, y0 + 5.0 * step, 8.0, 8.0]);
+        self.fit_tip(&space, x0 + 10.0, y0 + 5.0 * step, 140.0, INK);
         let clean = self.fmt("ui.foundry_settlements.room_clean", vec![d.clean_word.clone(), lit(format!("{:.2}", f64::from(row.clean) / 100.0)), lit(row.filth)]);
-        self.fit_tip(&clean, x0, y0 + 6.0 * step, 150.0, if row.filth > 0 { BAD } else { INK });
+        self.sprite("room_stat_clean", [x0, y0 + 6.0 * step, 8.0, 8.0]);
+        self.fit_tip(&clean, x0 + 10.0, y0 + 6.0 * step, 140.0, if row.filth > 0 { BAD } else { INK });
         // The right column: the temperature, the building, what stands in it and the sleepers.
         let rx = x0 + 162.0;
         let rw = 144.0;
