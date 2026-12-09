@@ -299,15 +299,17 @@ fn every_button_id_maps_to_the_click_it_stands_for() {
     let r = |t: &Targets, act, row| build::resolve(t, Id::new(act, row));
 
     let hall = targets_of(&camp, Screen::Camp);
-    assert_eq!(r(&hall, Act::Tab, 0), Some(Click::Open(Screen::Camp)));
-    assert_eq!(r(&hall, Act::Tab, 1), Some(Click::Open(Screen::Citizens)));
-    assert_eq!(r(&hall, Act::Tab, 2), Some(Click::Open(Screen::Permissions(2))));
-    assert_eq!(r(&hall, Act::Tab, 3), Some(Click::Open(Screen::WorkOrders(0))));
-    assert_eq!(r(&hall, Act::Tab, 4), Some(Click::Open(Screen::Rooms)));
-    assert_eq!(r(&hall, Act::Tab, 5), Some(Click::Open(Screen::Stock)));
-    assert_eq!(r(&hall, Act::Tab, 6), Some(Click::Open(Screen::Work)));
-    assert_eq!(r(&hall, Act::Tab, 7), Some(Click::Open(Screen::Activity)));
-    assert_eq!(r(&hall, Act::Tab, 8), None);
+    assert_eq!(r(&hall, Act::SheetTab, 0), Some(Click::Open(Screen::Camp)));
+    assert_eq!(r(&hall, Act::SheetTab, 1), Some(Click::Open(Screen::Citizens)));
+    assert_eq!(r(&hall, Act::SheetTab, 2), Some(Click::Open(Screen::Orders)));
+    assert_eq!(r(&hall, Act::SheetTab, 3), Some(Click::Open(Screen::Stock)));
+    assert_eq!(r(&hall, Act::SheetTab, 4), Some(Click::Open(Screen::Requests)));
+    assert_eq!(r(&hall, Act::SheetTab, 5), Some(Click::Open(Screen::Research)));
+    assert_eq!(r(&hall, Act::SheetTab, 6), Some(Click::Open(Screen::Rooms)));
+    assert_eq!(r(&hall, Act::SheetTab, 7), Some(Click::Open(Screen::Permissions(2))));
+    assert_eq!(r(&hall, Act::SheetTab, 8), Some(Click::Open(Screen::Work)));
+    assert_eq!(r(&hall, Act::SheetTab, 9), Some(Click::Open(Screen::Activity)));
+    assert_eq!(r(&hall, Act::SheetTab, 10), None);
     assert_eq!(r(&hall, Act::Close, 0), Some(Click::Close));
     for link in Link::ALL {
         assert_eq!(r(&hall, Act::Link, link.row()), Some(Click::Open(link.screen())));
@@ -493,7 +495,7 @@ fn the_citizens_list_shows_only_the_rows_in_the_window() {
     let f = run(&view, 0, [0.0, 0.0]);
     let names = texts(&f).into_iter().filter(|t| ["Alda", "Bran", "Cedr", "Dunm", "Eadw", "Fenw", "Gwyn", "Halv", "Isol", "Joru", "Katl", "Leof"].iter().any(|n| t.starts_with(n))).count();
     let rows = f.list.unwrap().geom.visible();
-    assert_eq!(rows, 8);
+    assert_eq!(rows, 9);
     assert!(names >= rows, "{names}");
     // Scrolled to row 5, row 5 is first: the button on the first line opens citizen 5, carrying the scroll.
     let f = run(&view, 5, [0.0, 0.0]);
@@ -503,7 +505,7 @@ fn the_citizens_list_shows_only_the_rows_in_the_window() {
     assert_eq!(hit.target, Target::Send(Id::new(Act::OpenCitizen, 5).with_scroll(5)));
     assert!(hit.enabled);
     // Scrolling past the end clamps.
-    assert_eq!(run(&view, 999, [0.0, 0.0]).scroll, 12);
+    assert_eq!(run(&view, 999, [0.0, 0.0]).scroll, 11);
     // Nothing is drawn outside the window.
     for c in &f.cmds {
         if let Cmd::Text { at, .. } = c {
@@ -583,20 +585,16 @@ fn the_town_hall_tabs_open_their_pages() {
     let mut tabs = vec![];
     for h in &f.hits {
         if let Target::Send(id) = h.target {
-            if matches!(id.act, Act::Tab) {
+            if matches!(id.act, Act::SheetTab) {
                 tabs.push(id.row);
             }
         }
     }
-    assert_eq!(tabs, [0, 1, 2, 3, 4, 5, 6, 7]);
-    // The current tab shows its label ribbon without the pointer; a hovered one does too.
-    let labels = |f: &compose::Frame| texts(f).into_iter().filter(|t| ["Overview", "Citizens", "Permissions", "Work orders", "Rooms", "Stock", "Work", "Activity"].contains(&t.as_str())).collect::<Vec<_>>();
-    assert_eq!(labels(&f), ["Overview"]);
-    let rooms = f.hits.iter().find(|h| matches!(h.target, Target::Send(i) if i.act == Act::Tab && i.row == 4)).unwrap().rect;
+    assert_eq!(tabs, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    let rooms = f.hits.iter().find(|h| matches!(h.target, Target::Send(i) if i.act == Act::SheetTab && i.row == 6)).unwrap().rect;
     let hovered = run(&sample_overview(), 0, [rooms[0] + 5.0, rooms[1] + 5.0]);
-    assert_eq!(labels(&hovered), ["Overview"], "only the current tab is long");
-    assert!(hovered.cmds.iter().any(|c| matches!(c, Cmd::Tooltip(l) if l[0] == "Rooms")), "a hovered seal names its page");
-    // The prison and arrest windows are the book alone: no tabs.
+    assert!(hovered.cmds.iter().any(|c| matches!(c, Cmd::Tooltip(l) if l[0] == "Rooms")), "a hovered tab names its page");
+    // The prison and arrest windows are still the book alone until moved.
     assert_eq!(run(&sample_prison(true), 0, [0.0, 0.0]).size, layout::BOOK_SIZE);
 }
 
