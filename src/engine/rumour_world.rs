@@ -49,22 +49,20 @@ pub fn spawn_betrayed(
     Some(uuid)
 }
 
-/// Keeps the visible "?" prefix on any active rumour carrier's nameplate (lead trader, traveller,
-/// or messenger), and restores their normal name once the letter has been delivered.
+/// Names rumour carriers (lead trader, traveller, messenger). The floating "?" mark drawn over a
+/// carrier is the only marker; the name text carries no "?" (#305). A messenger carrying a letter
+/// reads "Ada, Messenger" and goes back to the plain name once the letter has been delivered.
 pub fn sync_carrier_marks(host: &mut dyn ServerHost, level: LevelRef, camp: &Camp) {
     if let Some(c) = camp.trade.caravan.as_ref() {
         if let Some(ent) = level.entity_by_uuid(&*host, EntityUuid(c.uuid)) {
-            let marked = rumour::is_carrier(camp, c.uuid);
-            let label = if marked { lit(format!("? {}", c.name)) } else { lit(&c.name) };
+            let label = lit(&c.name);
             let _ = ent.set_custom_name(host, Some(label));
             let _ = ent.set_custom_name_visible(host, true);
         }
     }
     if let Some(v) = camp.visitor.as_ref() {
         if let Some(ent) = level.entity_by_uuid(&*host, EntityUuid(v.uuid)) {
-            let marked = rumour::is_carrier(camp, v.uuid);
-            let base = tr!("message.foundry_settlements.traveller_name", "%s (traveller)", &v.name);
-            let label = if marked { lit("? ").append(base) } else { base };
+            let label = tr!("message.foundry_settlements.traveller_name", "%s (traveller)", &v.name);
             let _ = ent.set_custom_name(host, Some(label));
             let _ = ent.set_custom_name_visible(host, true);
         }
@@ -73,7 +71,7 @@ pub fn sync_carrier_marks(host: &mut dyn ServerHost, level: LevelRef, camp: &Cam
         if matches!(g.role, Role::Messenger) {
             if let Some(ent) = level.entity_by_uuid(&*host, EntityUuid(g.uuid)) {
                 let marked = rumour::is_carrier(camp, g.uuid);
-                let label = if marked { lit(format!("? {}", g.name)) } else { lit(&g.name) };
+                let label = if marked { tr!("message.foundry_settlements.messenger_name", "%s, Messenger", &g.name) } else { lit(&g.name) };
                 let _ = ent.set_custom_name(host, Some(label));
                 let _ = ent.set_custom_name_visible(host, true);
             }

@@ -94,6 +94,7 @@
   "message.foundry_settlements.gift_hold": "Halte, was du geben möchtest.",
   "message.foundry_settlements.gift_taken": "%s nimmt %s %s dankbar entgegen.",
   "message.foundry_settlements.traveller_left": "%s der Reisende hat %s verlassen.",
+  "message.foundry_settlements.messenger_name": "%s, Bote",
   "message.foundry_settlements.traveller_name": "%s (Reisender)",
   "message.foundry_settlements.traveller_came": "%1$s der Reisende, Stufe %2$s %3$s, ist nach %4$s gekommen. Halte %5$s %6$s und nutze /foundry welcome, um ihn zum Bleiben einzuladen.",
   "message.foundry_settlements.screen_gone": "Dieser Bildschirm ist weg.",

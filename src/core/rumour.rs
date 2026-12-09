@@ -426,7 +426,8 @@ fn spawn_messenger(camp: &mut Camp, w: &mut dyn World, now: u64, seed: u64) -> O
         let fallback = camp.hall.unwrap_or(camp.center);
         (w.block(fallback) != BlockView::Unloaded).then_some(fallback)
     })?;
-    let name = "Messenger".to_owned();
+    // #305: the messenger is a person with a name; the role shows on the nameplate ("Ada, Messenger").
+    let name = traders::pick_name(camp, seed ^ now);
     let uuid = w.guest_spawn(&name, traders::centre(spot)).ok()?;
     let target = camp.hall.unwrap_or(camp.center);
     w.guest_walk(uuid, target, 1.0);

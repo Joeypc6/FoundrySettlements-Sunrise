@@ -15,6 +15,7 @@ pub mod children;
 pub mod citizens;
 pub mod climate;
 pub mod commands;
+pub mod corpse_render;
 pub mod crops;
 // REPAIR-RP2
 pub mod damage;
@@ -178,6 +179,7 @@ pub fn register(r: &mut dyn Registrar, cx: &RegistrationContext) {
     gore::register(r);
     screens::register(r);
     citizens::register(r);
+    corpse_render::register(r);
     townhall::register(r);
     keys::register(r);
     draft::register(r);
@@ -604,6 +606,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
     villages::run(host, level, village_writes);
     village_extras::tick(host);
     citizens::sync(host, level, time);
+    corpse_render::sync(host, level, time);
     lights::sync(host, level, time);
     map::sync(host, level, time);
     markers::sync(host, level, time);
