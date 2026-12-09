@@ -109,7 +109,7 @@ fn a_stranger_is_refused_every_button_of_these_windows() {
 #[test]
 fn unknown_rows_and_foreign_ids_do_nothing() {
     for (screen, bad) in [
-        (Screen::WorkOrders(0), vec![(Act::OrderStep, 40), (Act::OrderCancel, 9), (Act::RequestHandIn, 0), (Act::PrisonerOrder, 0), (Act::Back, 0)]),
+        (Screen::WorkOrders(0), vec![(Act::OrderStep, 40), (Act::OrderCancel, 9), (Act::RequestHandIn, 0), (Act::PrisonerOrder, 0), (Act::Tab, 0)]),
         (Screen::Requests, vec![(Act::RequestWithdraw, 9), (Act::OrderStep, 0), (Act::ResearchStart, 0)]),
         (Screen::Rooms, vec![(Act::RoomSelect, 9), (Act::RoomOwner, 0), (Act::OrderCancel, 0)]),
         (Screen::Research, vec![(Act::ResearchStart, 0), (Act::ResearchSelect, 4000), (Act::ResearchTab, 9), (Act::Tab, 1)]),

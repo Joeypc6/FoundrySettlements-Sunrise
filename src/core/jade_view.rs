@@ -6,8 +6,52 @@ use super::hall::{self, HutView, Txt};
 use super::{Line, Pos, blueprint, construction, icebox, room_info};
 
 /// The tooltip lines of one tameable animal. Filled by J1.
-pub fn lines(_flags: Flags, _data: &AnimalData, _owner_name: Option<&str>, _now: u64) -> Vec<Line> {
-    Vec::new()
+pub fn lines(_flags: Flags, data: &AnimalData, _owner_name: Option<&str>, _now: u64) -> Vec<Line> {
+    let mut out = Vec::new();
+    if let Some(cs) = data.corpse {
+        if cs.max_hp > 0.0 {
+            out.push(crate::line!(
+                "message.foundry_settlements.jade_corpse_hp",
+                "Corpse HP %s/%s",
+                format!("{:.0}", cs.hp.max(0.0)),
+                format!("{:.0}", cs.max_hp)
+            ));
+        }
+    }
+    if let Some(body) = data.body.as_ref() {
+        out.extend(animal_health_lines(body));
+    }
+    out
+}
+
+pub fn animal_health_lines(body: &super::health::CreatureBody) -> Vec<Line> {
+    if body.is_unhurt() {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    let pct = format!("{:.0}", body.health_fraction() * 100.0);
+    if body.bleed_rate() > 0.0 {
+        out.push(crate::line!("message.foundry_settlements.jade_health_bleeding", "Health %s%% (bleeding)", pct));
+    } else {
+        out.push(crate::line!("message.foundry_settlements.jade_health", "Health %s%%", pct));
+    }
+    let parts = body.damaged_parts();
+    if !parts.is_empty() {
+        let summary: Vec<String> = parts
+            .into_iter()
+            .take(3)
+            .map(|(name, hp, max_hp, missing)| {
+                let label = name.replace('_', " ");
+                if missing {
+                    format!("{label} (missing)")
+                } else {
+                    format!("{label} {:.0}/{:.0}", hp, max_hp)
+                }
+            })
+            .collect();
+        out.push(crate::line!("message.foundry_settlements.jade_parts_damaged", "Injured: %s", summary.join(", ")));
+    }
+    out
 }
 
 /// Which of the toggleable block lines the asking player wants.

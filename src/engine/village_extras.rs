@@ -332,6 +332,7 @@ mod tests {
             met: true,
             missing: 0,
             faction: 0,
+            pack_animals: Vec::new(),
         });
         camp.trade.guests.push(Guest {
             uuid: 42,

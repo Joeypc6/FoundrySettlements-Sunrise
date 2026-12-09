@@ -385,3 +385,34 @@ fn draft_orders_survive_save_and_reload() {
     step(&mut reloaded_rescue, &mut rm, 2);
     assert_eq!(rescuing(&reloaded_rescue, patient), Some(BED), "resumes rescue order after reload");
 }
+
+#[test]
+fn command_baton_and_empty_hand_are_order_items() {
+    use crate::core::draft::{COMMAND_BATON, is_baton, is_order_item};
+    assert!(is_order_item(None));
+    assert!(is_order_item(Some(COMMAND_BATON)));
+    assert!(!is_order_item(Some("minecraft:iron_sword")));
+    assert!(is_baton(Some(COMMAND_BATON)));
+    assert!(!is_baton(None));
+    assert!(!is_baton(Some("minecraft:stick")));
+}
+
+#[test]
+fn command_baton_data_assets_and_lang_exist() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    for rel in [
+        "data/foundry_settlements/sunrise/item/command_baton.json",
+        "data/foundry_settlements/recipe/command_baton.json",
+        "assets/foundry_settlements/items/command_baton.json",
+        "assets/foundry_settlements/models/item/command_baton.json",
+        "assets/foundry_settlements/textures/item/command_baton.png",
+    ] {
+        assert!(root.join(rel).is_file(), "missing {rel}");
+    }
+    let tab = std::fs::read_to_string(root.join("data/foundry_settlements/sunrise/creative_tab/main.json")).unwrap();
+    assert!(tab.contains("foundry_settlements:command_baton"));
+    for lang in ["assets/foundry_settlements/lang/en_us.json", "assets/foundry_settlements/lang/de_de.json"] {
+        let text = std::fs::read_to_string(root.join(lang)).unwrap();
+        assert!(text.contains("\"item.foundry_settlements.command_baton\""), "missing lang key in {lang}");
+    }
+}

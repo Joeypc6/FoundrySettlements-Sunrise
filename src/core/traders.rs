@@ -338,6 +338,9 @@ pub struct Caravan {
     /// The faction that sent it.
     #[serde(default)]
     pub faction: u8,
+    /// MOBS P1: caravan pack animals leashed to the lead trader.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pack_animals: Vec<u128>,
 }
 
 /// A caravan the player called: which faction's, and when it sets out.
@@ -604,6 +607,9 @@ impl Camp {
     /// The caravan is over: its people are removed.
     fn end_caravan(&mut self, w: &mut dyn World, car: &Caravan, left: bool) {
         w.guest_remove(car.uuid);
+        for &a in &car.pack_animals {
+            w.guest_remove(a);
+        }
         for g in self.trade.guests.iter().filter(|g| g.caravan) {
             w.guest_remove(g.uuid);
         }
@@ -669,9 +675,23 @@ impl Camp {
         let Ok(uuid) = w.guest_spawn(&format!("{name} ({})", kind.title().to_english()), centre(edge)) else { return false };
         let spot = self.meeting_spot();
         let r = roll(seed ^ 0x77);
-        let offers = make_offers(kind, r);
+        let purse = kind.purse(r >> 8);
+        let mut offers = make_offers(kind, r);
+        let mut pack_animals = Vec::new();
+        if self.rt.mob_rules.caravan_animals {
+            let animal_kind = super::mobs::pack::caravan_animal_kind(w.is_desert(edge));
+            if super::mobs::traits::event_spawn_allowed(None, self.rt.rules.mobs.get(animal_kind)) {
+                let want = super::mobs::pack::caravan_animals(purse);
+                for _ in 0..want {
+                    if let Ok(au) = w.spawn_caravan_animal(animal_kind, centre(edge), uuid) {
+                        pack_animals.push(au);
+                    }
+                }
+            }
+        }
+        super::mobs::pack::scale_offers(&mut offers, pack_animals.len() as u8);
         let captives = if kind == Kind::Slaver { make_captives(self, r) } else { Vec::new() };
-        let car = Caravan { kind, name: name.clone(), uuid, arrived: now, leaves: now + STAY, purse: kind.purse(r >> 8), offers, captives, spot, edge, departing: false, met: false, missing: 0, faction };
+        let car = Caravan { kind, name: name.clone(), uuid, arrived: now, leaves: now + STAY, purse, offers, captives, spot, edge, departing: false, met: false, missing: 0, faction, pack_animals };
         w.guest_walk(uuid, spot, 0.9);
         // Two hands to carry the goods, and now and then someone looking for work.
         for k in 0..1 + (r >> 20) % 2 {
@@ -714,7 +734,7 @@ impl Camp {
         let spot = self.meeting_spot();
         let r = roll(seed ^ 0x77);
         let offers = make_offers(kind, r);
-        let car = Caravan { kind, name: name.clone(), uuid, arrived: now, leaves: now + STAY, purse: kind.purse(r >> 8), offers, captives: Vec::new(), spot, edge, departing: false, met: false, missing: 0, faction };
+        let car = Caravan { kind, name: name.clone(), uuid, arrived: now, leaves: now + STAY, purse: kind.purse(r >> 8), offers, captives: Vec::new(), spot, edge, departing: false, met: false, missing: 0, faction, pack_animals: Vec::new() };
         w.guest_walk(uuid, spot, 0.9);
         for k in 0..1 + (r >> 20) % 2 {
             let escort = format!("{} (guard)", pick_name(self, roll(seed ^ 0xE5C0 ^ k)));
@@ -740,6 +760,7 @@ impl Camp {
         match self.trade.caravan.clone() {
             Some(car) if car.uuid == uuid => {
                 self.trade.caravan = None;
+                self.rt.trade.despawn.extend(car.pack_animals.iter().copied());
                 self.rt.trade.despawn.extend(self.trade.guests.iter().filter(|g| g.caravan).map(|g| g.uuid));
                 self.trade.guests.retain(|g| !g.caravan);
                 self.rt.jail.notes.push(line!("message.foundry_settlements.trader_killed", "%s the trader was killed.", car.name));

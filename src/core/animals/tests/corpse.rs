@@ -2,9 +2,12 @@
 
 use crate::core::thoughts::DAY;
 use crate::core::animals::corpse::{
-    BONES_MAX, BONES_MIN, ROT_STEP, Stack, Stage, advance, bones_for, corpse_damage_passes, death_keeps_body, fresh,
-    is_corpse_eligible_kind, keeps_corpse, over_cap, rot_of_permille, scale_drops, scaled, stage, yield_factor,
+    BONES_MAX, BONES_MIN, CorpseHitKind, DAMAGED_YIELD_MULT, ROT_DETERIORATE_PER_DAY, ROT_STEP, Stack, Stage,
+    advance, apply_damage, bones_for, classify_damage, corpse_damage_passes, death_keeps_body, deteriorate, fresh,
+    fresh_with, is_corpse_eligible_kind, keeps_corpse, over_cap, parts_yield_factor, rot_of_permille, scale_drops,
+    scaled, stage, yield_factor,
 };
+use crate::core::health::{CreatureBody, HealthData, QUADRUPED};
 use crate::core::animals::{CorpseState, Settings};
 use crate::core::camp::Camp;
 use crate::core::corpses::{DESSICATED_DAYS, FRESH_DAYS, ROTTING_DAYS};
@@ -89,7 +92,7 @@ fn catching_up_in_one_step_equals_many_small_passes() {
 
 #[test]
 fn a_clock_that_goes_back_never_rots_and_never_rewinds() {
-    let mut c = CorpseState { died: 0, rot: 0.4, last: 5000, burnt: false };
+    let mut c = CorpseState { died: 0, rot: 0.4, last: 5000, burnt: false, ..CorpseState::default() };
     advance(&mut c, 1.0, 100);
     assert_eq!((c.rot, c.last), (0.4, 5000));
 }
@@ -233,4 +236,116 @@ fn fire_lava_void_and_kill_damage_pass_through_to_corpses() {
     for blocked in ["minecraft:player_attack", "minecraft:mob_attack", "minecraft:arrow", "minecraft:fall"] {
         assert!(!corpse_damage_passes(blocked), "{blocked}");
     }
+}
+
+fn cow_body() -> CreatureBody {
+    let text = std::fs::read_to_string(
+        std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("data/foundry_settlements/foundry_health/body/quadruped.json"),
+    )
+    .expect("quadruped");
+    let (data, problems) = HealthData::load([("foundry_settlements", "body/quadruped", text.as_str())]);
+    assert!(problems.is_empty(), "{problems:?}");
+    CreatureBody::from_plan(QUADRUPED, data.plan(QUADRUPED).expect("plan"), 1.5)
+}
+
+#[test]
+fn corpse_damage_is_scaled_capped_at_remaining_hp_and_destroys_at_zero() {
+    let mut c = fresh_with(0, false, 50.0, false, 0.0);
+    c.damage_factor = 0.5;
+    let first = apply_damage(&mut c, None, 40.0, "minecraft:player_attack", 1);
+    assert!((first.applied - 20.0).abs() < 1e-4);
+    assert!((c.hp - 30.0).abs() < 1e-4);
+    assert!(!first.destroyed);
+
+    let kill = apply_damage(&mut c, None, 200.0, "minecraft:arrow", 2);
+    assert!((kill.applied - 30.0).abs() < 1e-4, "capped at remaining HP: {}", kill.applied);
+    assert_eq!(c.hp, 0.0);
+    assert!(kill.destroyed);
+}
+
+#[test]
+fn corpse_hits_remove_body_parts_separately_from_rot() {
+    let mut body = cow_body();
+    let mut c = fresh_with(0, false, 150.0, false, 0.0);
+    c.rot = 0.4;
+    for i in 0..8 {
+        let _ = apply_damage(&mut c, Some(&mut body), 15.0, "minecraft:player_attack", 10 + i);
+    }
+    assert!(c.missing_parts > 0.0, "hits should destroy body parts on the corpse");
+    assert_eq!(c.rot, 0.4, "missing body parts are tracked separately from rot");
+}
+
+#[test]
+fn missing_parts_reduce_butcher_yield_with_damaged_threshold() {
+    assert!((parts_yield_factor(0.0) - 1.0).abs() < 1e-5);
+    assert!((parts_yield_factor(0.10) - 0.90).abs() < 1e-5);
+    assert!((parts_yield_factor(0.19) - 0.81).abs() < 1e-5);
+    assert!((parts_yield_factor(0.20) - 0.80 * DAMAGED_YIELD_MULT).abs() < 1e-5);
+    assert!((parts_yield_factor(0.50) - 0.50 * DAMAGED_YIELD_MULT).abs() < 1e-5);
+    assert_eq!(parts_yield_factor(1.0), 0.0);
+}
+
+#[test]
+fn deterioration_rates_depend_on_stage_shelter_and_temperature() {
+    let mut indoors = fresh_with(0, false, 50.0, false, 0.0);
+    indoors.rot = 1.5;
+    assert!(!deteriorate(&mut indoors, DAY, true, 20.0, 1));
+    assert_eq!(indoors.hp, 50.0, "sheltered corpse does not deteriorate");
+
+    let mut frozen = fresh_with(0, false, 50.0, false, 0.0);
+    frozen.rot = 1.5;
+    assert!(!deteriorate(&mut frozen, DAY, false, -5.0, 1));
+    assert_eq!(frozen.hp, 50.0, "frozen corpse does not deteriorate");
+
+    let mut cold = fresh_with(0, false, 50.0, false, 0.0);
+    cold.rot = 1.5;
+    assert!(!deteriorate(&mut cold, DAY, false, 5.0, 1));
+    assert!((cold.hp - (50.0 - ROT_DETERIORATE_PER_DAY * 0.5)).abs() < 1e-4, "cold slows deterioration");
+
+    let mut outdoors = fresh_with(0, false, 50.0, false, 0.0);
+    outdoors.rot = 1.5;
+    assert!(!deteriorate(&mut outdoors, DAY, false, 20.0, 1));
+    assert!((outdoors.hp - (50.0 - ROT_DETERIORATE_PER_DAY)).abs() < 1e-4, "rotting loses 2 HP/day");
+
+    let mut lost = 0;
+    for seed in 0..1000u64 {
+        let mut skel = fresh_with(0, false, 10.0, false, 0.0);
+        skel.rot = 2.5;
+        let _ = deteriorate(&mut skel, DAY, false, 20.0, seed);
+        if skel.hp < 10.0 {
+            lost += 1;
+        }
+    }
+    assert!((640..=760).contains(&lost), "desiccated ~70% chance/day to lose 1 HP: {lost}/1000");
+}
+
+#[test]
+fn fire_destroys_flammable_corpse_but_not_mechanical_while_explosions_damage_both() {
+    assert_eq!(classify_damage("minecraft:on_fire"), CorpseHitKind::Fire);
+    assert_eq!(classify_damage("minecraft:explosion"), CorpseHitKind::Explosion);
+
+    let mut flesh = fresh_with(0, false, 20.0, false, 0.0);
+    let r1 = apply_damage(&mut flesh, None, 25.0, "minecraft:on_fire", 1);
+    assert!(r1.destroyed && flesh.hp == 0.0);
+
+    let mut golem = fresh_with(0, false, 100.0, true, 0.0);
+    let fire = apply_damage(&mut golem, None, 50.0, "minecraft:in_fire", 2);
+    assert_eq!(fire.applied, 0.0);
+    assert!(!fire.destroyed);
+    assert_eq!(golem.hp, 100.0, "mechanical corpse is immune to fire");
+
+    let blast = apply_damage(&mut golem, None, 60.0, "minecraft:explosion", 3);
+    assert!((blast.applied - 30.0).abs() < 1e-4, "mechanical corpse takes scaled explosion damage");
+    assert!((golem.hp - 70.0).abs() < 1e-4);
+}
+
+#[test]
+fn destroyed_corpse_drops_only_surviving_gear() {
+    let stacks = [
+        Stack { count: 4, equipment: false },
+        Stack { count: 1, equipment: true },
+        Stack { count: 2, equipment: false },
+        Stack { count: 1, equipment: true },
+    ];
+    assert_eq!(scale_drops(&stacks, 0.0, 99), vec![0, 1, 0, 1]);
 }

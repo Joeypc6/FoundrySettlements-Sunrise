@@ -68,6 +68,20 @@ fn colonist_lines(host: &mut dyn ServerHost, _req: &jade::Request, e: EntityRef,
     }
 }
 
+#[cfg(feature = "jade")]
+fn animal_lines(host: &mut dyn ServerHost, _req: &jade::Request, e: EntityRef, lines: &mut Vec<jade::Line>) {
+    let kind = super::kind_of(&*host, e);
+    if kind == super::COLONIST || kind == "minecraft:player" {
+        return;
+    }
+    let Some(data) = super::animals::read(host, e) else { return };
+    for l in jade_view::lines(super::animals::table::get(e.id()), &data, None, 0) {
+        if !l.is_empty() {
+            lines.push(jade::Line::text(marker(&Txt::from(&l))));
+        }
+    }
+}
+
 /// Hut blocks, stations, order sites and rooms: the camp's lines for the block.
 #[cfg(feature = "jade")]
 fn block_lines(host: &mut dyn ServerHost, req: &jade::Request, lines: &mut Vec<jade::Line>) {
@@ -110,6 +124,7 @@ fn hide_profession(host: &dyn ClientHost, target: &jade::Target, lines: &mut Vec
 pub fn register() {
     options();
     jade::register_server_entity_at("foundry_settlements:colonist", jade::position::BODY, colonist_lines);
+    jade::register_server_entity_at("foundry_settlements:animal_health", jade::position::BODY, animal_lines);
     jade::register_server(block_lines);
 }
 

@@ -112,13 +112,19 @@ impl Trainable {
     }
 }
 
-/// A body: when it died, how far it rotted (0..3), the last rot pass, whether it burnt.
+/// A body: when it died, how far it rotted (0..3), the last rot pass, whether it burnt, and its HP/damage state.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct CorpseState {
     pub died: u64,
     pub rot: f32,
     pub last: u64,
     pub burnt: bool,
+    pub hp: f32,
+    pub max_hp: f32,
+    pub damage_factor: f32,
+    pub missing_parts: f32,
+    pub mechanical: bool,
 }
 
 /// What an animal's entity attachment holds (spec 0.2).
@@ -142,6 +148,8 @@ pub struct AnimalData {
     pub next_product: Vec<u64>,
     pub breed: u8,
     pub pack_key: u128,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub body: Option<super::health::CreatureBody>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

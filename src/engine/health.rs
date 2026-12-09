@@ -5,7 +5,7 @@ use std::sync::{Arc, LazyLock, Mutex, RwLock};
 
 use mod_api::*;
 
-use crate::core::health::{Creature, FOLDER, HealthData, Observed, Stage};
+use crate::core::health::{Creature, CreatureBody, FOLDER, HealthData, Observed, Stage};
 use crate::engine::commands::{Answer, word};
 use crate::{tr, trx};
 
@@ -89,6 +89,22 @@ pub fn part_hp(host: &dyn Host, entity: &str, part: &str, stage: Stage) -> Optio
 
 pub fn body_size(host: &dyn Host, entity: &str, stage: Stage) -> Option<f32> {
     Some(resolve(&data(), host, entity)?.body_size(stage))
+}
+
+pub fn corpse_hp(host: &dyn Host, entity: &str, stage: Stage) -> Option<f32> {
+    Some(resolve(&data(), host, entity)?.corpse_hp(stage))
+}
+
+pub fn creature_body(host: &dyn Host, entity: &str, stage: Stage) -> Option<CreatureBody> {
+    Some(CreatureBody::from_creature(&resolve(&data(), host, entity)?, stage))
+}
+
+pub fn stage_size_factor(host: &dyn Host, entity: &str, stage: Stage) -> f32 {
+    resolve(&data(), host, entity).map_or(1.0, |c| c.stage_size_factor(stage))
+}
+
+pub fn is_mechanical(host: &dyn Host, entity: &str) -> bool {
+    resolve(&data(), host, entity).is_some_and(|c| c.is_mechanical())
 }
 
 fn number(v: f32) -> String {
