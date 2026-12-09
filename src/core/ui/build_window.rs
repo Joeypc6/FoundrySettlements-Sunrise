@@ -50,6 +50,23 @@ pub fn view(camp: &Camp, screen: Screen, viewer: u128, scroll: u16) -> Option<(V
             b.push(row);
         }
     }
+    if category == Category::StorageZones && b.rows.len() < MAX_PAPER_ROWS {
+        let click = Click::ZoneRemoveMode;
+        let act = b.allowed(&click);
+        let row = Row::Build {
+            icon: "minecraft:barrier".to_owned(),
+            title: Txt::key("ui.foundry_settlements.build_zone_remove"),
+            cost: Txt::key("ui.foundry_settlements.build_zone_remove_hint"),
+            lock: None,
+            tip: None,
+            act,
+        };
+        if act {
+            b.act(row, click);
+        } else {
+            b.push(row);
+        }
+    }
     if b.rows.is_empty() {
         b.push(Row::text(Txt::key("ui.foundry_settlements.build_empty"), Tone::Muted));
     }
@@ -120,5 +137,15 @@ mod tests {
         let locked_idx = paper.rows.iter().position(|r| matches!(r, Row::Build { lock: Some(_), act: false, .. })).unwrap();
         assert!(matches!(build::resolve(&targets, Id::new(Act::PaperRow, unlocked_idx as u16)), Some(Click::BuildSelect { .. })));
         assert_eq!(build::resolve(&targets, Id::new(Act::PaperRow, locked_idx as u16)), None);
+    }
+
+    #[test]
+    fn storage_tab_exposes_remove_zone_row_for_managers() {
+        let camp = Camp::new(1, "Ashford", [0, 64, 0]);
+        let live = Live::default();
+        let (view, targets) = build::view(&camp, Screen::Build(Category::StorageZones as u8), camp.owner, &live, 0).unwrap();
+        let Body::Build(paper) = view.body else { panic!("expected Body::Build") };
+        let last = (paper.rows.len() - 1) as u16;
+        assert_eq!(build::resolve(&targets, Id::new(Act::PaperRow, last)), Some(Click::ZoneRemoveMode));
     }
 }

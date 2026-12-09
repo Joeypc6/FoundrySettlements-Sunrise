@@ -449,6 +449,7 @@ impl Hooks for Mod {
         engine::titles::clear();
         engine::corpse_render::clear();
         engine::animals::lying_client::clear();
+        engine::zone_tool::clear_client();
     }
 
     fn render_gui_post(&self, host: &dyn ClientHost, event: &mut RenderGuiPostEvent<'_>) {
@@ -463,6 +464,15 @@ impl Hooks for Mod {
     /// Build previews: the held hut block's building and the colony's unfinished orders, see-through.
     fn submit_custom_geometry(&self, host: &dyn ClientHost, event: &mut SubmitCustomGeometryEvent<'_>) {
         engine::preview::draw(host, event.view, event.draw);
+        engine::zone_tool::draw(host, event.draw);
+    }
+
+    fn interaction_key_mapping_triggered(&self, host: &mut dyn ClientHost, event: &mut InteractionKeyMappingTriggeredEvent) -> Flow {
+        engine::zone_tool::interaction_key_mapping_triggered(host, event)
+    }
+
+    fn input_key(&self, host: &mut dyn ClientHost, event: &mut InputKeyEvent<'_>) {
+        engine::zone_tool::input_key(host, event);
     }
 
     /// The wheel scrolls a Foundry window's list or columns.
@@ -720,6 +730,7 @@ impl Hooks for Mod {
         // RAIDS-R4B
         engine::raid_fire::reset();
         engine::preview::reset();
+        engine::zone_tool::reset();
         engine::damage::reset();
         engine::power::reset();
         engine::townhall::refresh(&[]);
@@ -754,6 +765,7 @@ impl Hooks for Mod {
         engine::map::forget(event.player);
         engine::markers::forget(event.player);
         engine::burns::forget(event.player);
+        engine::zone_tool::forget(event.player);
     }
 }
 
