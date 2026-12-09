@@ -4,6 +4,7 @@ use super::knock::is_forced_damage_type;
 use super::{CorpseState, Settings};
 use crate::core::camp::Camp;
 use crate::core::corpses;
+use crate::core::health::CreatureBody;
 
 /// The item a dessicated body still gives (spec 3.2).
 pub const BONES_ITEM: &str = "minecraft:bone";
@@ -18,6 +19,30 @@ pub const ROT_STEP: u64 = 200;
 pub const MARK_TTL: u64 = 1200;
 /// A body's rot is set by `/foundry animal rot <n>` as `n / 1000`.
 pub const ROT_PERMILLE: f32 = 1000.0;
+pub const DEFAULT_CORPSE_HP: f32 = 100.0;
+pub const MECHANICAL_DAMAGE_FACTOR: f32 = 0.5;
+pub const DAMAGED_MISSING_THRESHOLD: f32 = 0.20;
+pub const DAMAGED_YIELD_MULT: f32 = 0.66;
+pub const ROT_DETERIORATE_PER_DAY: f32 = 2.0;
+pub const DESICCATED_DETERIORATE_CHANCE: f32 = 0.70;
+pub const DESICCATED_DETERIORATE_HP: f32 = 1.0;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CorpseHitKind {
+    ForcedKill,
+    Fire,
+    Explosion,
+    Projectile,
+    Melee,
+    Ignored,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CorpseDamageResult {
+    pub applied: f32,
+    pub destroyed: bool,
+    pub destroyed_parts: Vec<String>,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Stage {
@@ -69,7 +94,110 @@ pub fn bones_for(stage: Stage, roll: u32) -> u32 {
 
 /// A new body: died now, not rotted, `burnt` when it was on fire.
 pub fn fresh(now: u64, burnt: bool) -> CorpseState {
-    CorpseState { died: now, rot: 0.0, last: now, burnt }
+    fresh_with(now, burnt, DEFAULT_CORPSE_HP, false, 0.0)
+}
+
+pub fn fresh_with(now: u64, burnt: bool, max_hp: f32, mechanical: bool, missing_parts: f32) -> CorpseState {
+    let max_hp = if max_hp.is_finite() && max_hp > 0.0 { max_hp } else { DEFAULT_CORPSE_HP };
+    let damage_factor = if mechanical { MECHANICAL_DAMAGE_FACTOR } else { 1.0 };
+    CorpseState {
+        died: now,
+        rot: 0.0,
+        last: now,
+        burnt,
+        hp: max_hp,
+        max_hp,
+        damage_factor,
+        missing_parts: missing_parts.clamp(0.0, 1.0),
+        mechanical,
+    }
+}
+
+pub fn classify_damage(damage_type: &str) -> CorpseHitKind {
+    match crate::core::short(damage_type) {
+        "generic_kill" | "out_of_world" | "lava" => CorpseHitKind::ForcedKill,
+        "on_fire" | "in_fire" | "campfire" | "hot_floor" => CorpseHitKind::Fire,
+        "explosion" | "player_explosion" | "bad_respawn_point" | "fireworks" => CorpseHitKind::Explosion,
+        "arrow" | "trident" | "mob_projectile" | "thrown" | "spit" | "wither_skull" | "fireball" | "unattributed_fireball" => CorpseHitKind::Projectile,
+        "drown" | "starve" | "freeze" | "fall" | "fly_into_wall" | "cramming" | "magic" | "indirect_magic" | "wither" | "dry_out" | "in_wall" => CorpseHitKind::Ignored,
+        _ => CorpseHitKind::Melee,
+    }
+}
+
+pub fn apply_damage(corpse: &mut CorpseState, body: Option<&mut CreatureBody>, raw_amount: f32, damage_type: &str, seed: u64) -> CorpseDamageResult {
+    if !(raw_amount > 0.0) || !raw_amount.is_finite() {
+        return CorpseDamageResult::default();
+    }
+    let kind = classify_damage(damage_type);
+    if kind == CorpseHitKind::Ignored || (kind == CorpseHitKind::Fire && corpse.mechanical) {
+        return CorpseDamageResult::default();
+    }
+    if kind == CorpseHitKind::ForcedKill {
+        let applied = corpse.hp.max(0.0);
+        corpse.hp = 0.0;
+        return CorpseDamageResult { applied, destroyed: true, destroyed_parts: Vec::new() };
+    }
+    let factor = if corpse.damage_factor > 0.0 { corpse.damage_factor } else { 1.0 };
+    let applied = (raw_amount * factor).min(corpse.hp.max(0.0));
+    corpse.hp = (corpse.hp - applied).max(0.0);
+    let mut destroyed_parts = Vec::new();
+    if applied > 0.0 {
+        if let Some(b) = body {
+            let sharp = matches!(kind, CorpseHitKind::Melee | CorpseHitKind::Projectile);
+            if let Some(outcome) = b.hit_raw(applied, sharp, seed) {
+                destroyed_parts = outcome.destroyed;
+                corpse.missing_parts = b.missing_fraction();
+            }
+        }
+    }
+    CorpseDamageResult { applied, destroyed: corpse.hp <= 1e-4, destroyed_parts }
+}
+
+pub fn parts_yield_factor(missing_parts: f32) -> f32 {
+    let missing = missing_parts.clamp(0.0, 1.0);
+    let remaining = 1.0 - missing;
+    if missing >= DAMAGED_MISSING_THRESHOLD {
+        remaining * DAMAGED_YIELD_MULT
+    } else {
+        remaining
+    }
+}
+
+pub fn deteriorate(corpse: &mut CorpseState, dt_ticks: u64, sheltered: bool, temp_c: f32, seed: u64) -> bool {
+    if sheltered || temp_c <= 0.0 || dt_ticks == 0 {
+        return false;
+    }
+    let cold_rate = crate::core::perish::rate(temp_c);
+    if !(cold_rate > 0.0) {
+        return false;
+    }
+    let days = (dt_ticks as f32 / crate::core::perish::DAY) * cold_rate;
+    match stage(corpse) {
+        Stage::Fresh => {}
+        Stage::Rotting => {
+            corpse.hp = (corpse.hp - ROT_DETERIORATE_PER_DAY * days).max(0.0);
+        }
+        Stage::Dessicated => {
+            let whole = days.floor() as u64;
+            let frac = days - whole as f32;
+            for i in 0..whole {
+                let roll = f64::from(mix(seed, i) % 1000) / 1000.0;
+                if roll < f64::from(DESICCATED_DETERIORATE_CHANCE) {
+                    corpse.hp = (corpse.hp - DESICCATED_DETERIORATE_HP).max(0.0);
+                }
+            }
+            if frac > 0.0 {
+                let roll = f64::from(mix(seed, whole) % 1000) / 1000.0;
+                if roll < f64::from(DESICCATED_DETERIORATE_CHANCE * frac) {
+                    corpse.hp = (corpse.hp - DESICCATED_DETERIORATE_HP).max(0.0);
+                }
+            }
+        }
+        Stage::Gone => {
+            corpse.hp = 0.0;
+        }
+    }
+    corpse.hp <= 1e-4
 }
 
 /// The rot value `/foundry animal rot <permille>` sets (the number is rot x 1000, up to the whole span).

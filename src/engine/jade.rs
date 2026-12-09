@@ -74,8 +74,8 @@ fn animal_lines(host: &mut dyn ServerHost, _req: &jade::Request, e: EntityRef, l
     if kind == super::COLONIST || kind == "minecraft:player" {
         return;
     }
-    let Some(body) = super::animals::read(host, e).and_then(|d| d.body) else { return };
-    for l in jade_view::animal_health_lines(&body) {
+    let Some(data) = super::animals::read(host, e) else { return };
+    for l in jade_view::lines(super::animals::table::get(e.id()), &data, None, 0) {
         if !l.is_empty() {
             lines.push(jade::Line::text(marker(&Txt::from(&l))));
         }

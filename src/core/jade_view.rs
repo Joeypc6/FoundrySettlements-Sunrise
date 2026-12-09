@@ -7,7 +7,21 @@ use super::{Line, Pos, blueprint, construction, icebox, room_info};
 
 /// The tooltip lines of one tameable animal. Filled by J1.
 pub fn lines(_flags: Flags, data: &AnimalData, _owner_name: Option<&str>, _now: u64) -> Vec<Line> {
-    data.body.as_ref().map_or_else(Vec::new, animal_health_lines)
+    let mut out = Vec::new();
+    if let Some(cs) = data.corpse {
+        if cs.max_hp > 0.0 {
+            out.push(crate::line!(
+                "message.foundry_settlements.jade_corpse_hp",
+                "Corpse HP %s/%s",
+                format!("{:.0}", cs.hp.max(0.0)),
+                format!("{:.0}", cs.max_hp)
+            ));
+        }
+    }
+    if let Some(body) = data.body.as_ref() {
+        out.extend(animal_health_lines(body));
+    }
+    out
 }
 
 pub fn animal_health_lines(body: &super::health::CreatureBody) -> Vec<Line> {
