@@ -323,3 +323,65 @@ fn rescue_downed_off_leaves_them_unless_a_drafted_colonist_is_told() {
     step(&mut camp, &mut m, 2);
     assert_eq!(rescuing(&camp, patient), Some(BED));
 }
+
+#[test]
+fn only_a_nearby_drafted_colonist_makes_an_entity_click_an_order() {
+    let (mut camp, mut m) = camp(2);
+    let soldier = camp.colonists[0].id;
+    let patient_uuid = camp.colonists[1].uuid;
+    let near = [2.0, 64.0, 0.0];
+    let target = [6.0, 64.0, 0.0];
+    assert!(!camp.takes_entity_click(OWNER, false, near, target, None, |_| m.colonist_pos(soldier)), "nobody is drafted");
+    draft(&mut camp, 0);
+    assert!(camp.takes_entity_click(OWNER, false, near, target, None, |_| m.colonist_pos(soldier)));
+    assert!(!camp.takes_entity_click(OWNER, false, [200.0, 64.0, 0.0], [202.0, 64.0, 0.0], None, |_| m.colonist_pos(soldier)), "drafted too far");
+    assert!(!camp.takes_entity_click(OWNER, false, near, [100.0, 64.0, 0.0], None, |_| m.colonist_pos(soldier)), "target too far");
+    assert!(!camp.takes_entity_click(OWNER + 1, false, near, target, None, |_| m.colonist_pos(soldier)), "stranger commands nobody");
+    assert!(!camp.takes_entity_click(OWNER, false, near, target, None, |_| None), "unloaded colonist hears nothing");
+    assert!(!camp.takes_entity_click(OWNER, false, near, target, Some(patient_uuid), |_| m.colonist_pos(soldier)), "standing colonist is not rescued");
+    camp.colonists[1].body.blood = 0.15;
+    camp.update_downed(1, &mut m, 0);
+    assert!(camp.takes_entity_click(OWNER, false, near, target, Some(patient_uuid), |_| m.colonist_pos(soldier)), "downed colonist is rescued");
+}
+
+#[test]
+fn attack_order_works_on_non_monster_mobs() {
+    let (mut camp, mut m) = camp(1);
+    draft(&mut camp, 0);
+    let wolf_at = [14.5, 64.0, 0.5];
+    m.creatures.push(creature(12, "minecraft:wolf", wolf_at, false));
+    m.raid.raiders.insert(12, ("minecraft:wolf", wolf_at));
+    assert_eq!(camp.order_attack(&m, OWNER, 12, false), Ok(1));
+    step(&mut camp, &mut m, 2);
+    assert_eq!(kind(&camp, 0), Some(TaskKind::Job(JobKey::Defend { target: 12 })));
+}
+
+#[test]
+fn draft_orders_survive_save_and_reload() {
+    let (mut camp, mut m) = camp(1);
+    draft(&mut camp, 0);
+    assert_eq!(camp.order_move(&m, OWNER, [8, 64, 0], false), Ok(1));
+    let json = serde_json::to_string(&camp).unwrap();
+    let mut reloaded: Camp = serde_json::from_str(&json).unwrap();
+    assert!(reloaded.colonists[0].drafted);
+    assert_eq!(reloaded.colonists[0].draft_order, Some(crate::core::draft::DraftOrder::Hold([8, 64, 0])));
+    step(&mut reloaded, &mut m, 200);
+    assert!(dist2(m.pos[&reloaded.colonists[0].id], [8, 64, 0]) <= 2.0);
+
+    zombie(&mut m, [16.5, 64.0, 0.5]);
+    assert_eq!(reloaded.order_attack(&m, OWNER, 9, false), Ok(1));
+    let json = serde_json::to_string(&reloaded).unwrap();
+    let mut reloaded_attack: Camp = serde_json::from_str(&json).unwrap();
+    step(&mut reloaded_attack, &mut m, 2);
+    assert!(defending(&reloaded_attack, 0), "resumes attack order after reload");
+
+    let (mut rcamp, mut rm, patient) = rescue_scene();
+    draft(&mut rcamp, 1);
+    rcamp.order_rescue(&rm, OWNER, patient, false).unwrap();
+    let json = serde_json::to_string(&rcamp).unwrap();
+    let mut reloaded_rescue: Camp = serde_json::from_str(&json).unwrap();
+    reloaded_rescue.rt.beds = vec![FAR_BED, BED];
+    reloaded_rescue.update_downed(0, &mut rm, 0);
+    step(&mut reloaded_rescue, &mut rm, 2);
+    assert_eq!(rescuing(&reloaded_rescue, patient), Some(BED), "resumes rescue order after reload");
+}

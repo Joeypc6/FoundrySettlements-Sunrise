@@ -381,7 +381,7 @@ impl Hook {
             }
             Hook::DraftEntityInteract => {
                 let _ = townhall::bypass_core(4, true);
-                assert_eq!(super::draft::entity_order_core(PLAYER, false, Some(8001)).is_none(), held());
+                assert_eq!(super::draft::entity_order_core(PLAYER, false, [10.0, 64.0, 10.0], [12.0, 64.0, 10.0], Some(8001), |_| None).is_none(), held());
             }
             // A town hall or a hut broken by a player.
             Hook::BreakBlock => {
