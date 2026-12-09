@@ -2974,12 +2974,18 @@ impl Camp {
             self.run_stage(i, w, pos, now);
             return;
         }
+        if self.colonists[i].order.is_some() && std::mem::take(&mut self.colonists[i].asleep) {
+            let _ = w.sleep(id, None);
+        }
         let kind = self.colonists[i].task.as_ref().map(|t| t.kind.clone());
         let busy_defending = matches!(kind, Some(TaskKind::Flee) | Some(TaskKind::Job(JobKey::Defend { .. })));
         // Needs preempt work: starving first, then night.
         let hungry = self.colonists[i].hunger < STARVING || (self.colonists[i].hunger < HUNGRY && kind.is_none());
         if hungry && !down && !busy_defending && !matches!(kind, Some(TaskKind::Eat)) {
             if let Some(task) = self.plan_eat(i, w, now) {
+                if std::mem::take(&mut self.colonists[i].asleep) {
+                    let _ = w.sleep(id, None);
+                }
                 self.abort(i);
                 self.colonists[i].task = Some(task);
                 self.colonists[i].status = line!("status.foundry_settlements.eating", "Eating");
@@ -3000,7 +3006,8 @@ impl Camp {
             Some(TaskKind::Job(k)) if super::fire_fighting::is_fire_work(k) => true,
             _ => self.fight_holds(i),
         };
-        if bedtime && !guarding && !busy_defending && !emergency && !matches!(kind, Some(TaskKind::Sleep) | Some(TaskKind::Eat)) {
+        let ordered = matches!(self.colonists[i].order, Some(DirectOrder::MoveTo(_))) || matches!(kind, Some(TaskKind::Order));
+        if bedtime && !guarding && !busy_defending && !emergency && !ordered && !matches!(kind, Some(TaskKind::Sleep) | Some(TaskKind::Eat)) {
             match self.plan_sleep(i, now) {
                 Some(task) => {
                     self.abort(i);
@@ -3011,9 +3018,10 @@ impl Camp {
                 None => {}
             }
         }
-        if !bedtime && self.colonists[i].asleep && !self.colonists[i].sick {
-            let _ = w.sleep(id, None);
-            self.colonists[i].asleep = false;
+        if !bedtime && !self.colonists[i].sick && (self.colonists[i].asleep || matches!(kind, Some(TaskKind::Sleep))) {
+            if std::mem::take(&mut self.colonists[i].asleep) {
+                let _ = w.sleep(id, None);
+            }
             self.abort(i);
             self.colonists[i].status = idle();
         }
@@ -3023,7 +3031,7 @@ impl Camp {
     /// Whether colonist `i` sleeps now. Night owls keep the other hours: asleep by day, at work by night.
     pub(crate) fn bedtime(&self, i: usize, w: &dyn World) -> bool {
         // WORK_LONGER: the first hours after dusk still count as the working day.
-        let dusk = (w.time() % 24_000).saturating_sub(13_000);
+        let dusk = w.day_time().saturating_sub(13_000);
         let night = w.is_night() && dusk >= super::research_effects::work_longer_ticks(self);
         night != traits::night_owl(&self.colonists[i].traits)
     }
@@ -3266,6 +3274,13 @@ impl Camp {
         }
         if asleep {
             w.stop(id);
+            // The villager brain or a nudge can wake a sleeper early: lay it back down in its bed.
+            if let Action::Sleep { bed } = stage.action {
+                if let Err(reason) = w.sleep(id, Some(bed)) {
+                    self.colonists[i].asleep = false;
+                    self.fail(i, reason, now);
+                }
+            }
             return;
         }
         if stage.action.at_bench() && task.bench.is_some() {

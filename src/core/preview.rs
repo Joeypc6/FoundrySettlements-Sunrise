@@ -323,6 +323,11 @@ pub fn colors(ok: bool) -> (u32, u32) {
     if ok { (0x99FF_FFFF, 0xFF40_FF60) } else { (0x99FF_8080, 0xFFFF_4040) }
 }
 
+/// World position of a ghost's floating label: centred just above its origin block.
+pub fn label_pos(origin: Pos) -> [f64; 3] {
+    [origin[0] as f64 + 0.5, origin[1] as f64 + 1.5, origin[2] as f64 + 0.5]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -583,5 +588,10 @@ mod tests {
     fn repairs_are_amber_and_orders_stay_blue() {
         assert_eq!(world_colors(true), (0x90FF_B060, 0xC0FF_A040));
         assert_eq!(world_colors(false), (0x80B0_D0FF, 0xC0FF_FFFF));
+    }
+
+    #[test]
+    fn label_sits_just_above_origin_block() {
+        assert_eq!(label_pos([10, 64, -5]), [10.5, 65.5, -4.5]);
     }
 }
