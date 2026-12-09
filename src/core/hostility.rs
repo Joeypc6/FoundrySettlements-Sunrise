@@ -156,4 +156,44 @@ mod tests {
         assert_eq!(refuge([[8, 64, 0], [-12, 64, 0], [-30, 64, 0]], at, threat), Some([-12, 64, 0]));
         assert_eq!(refuge([[8, 64, 0]], at, threat), None);
     }
+
+    /// One round-by-tick duel: a vanilla zombie (20 hp, 3 damage, a bite a second) against colonists swinging at `pace` ticks for `dmg`.
+    fn zombie_fight(colonists: usize, dmg: f32, pace: u64, armour: Option<&crate::core::body_armour::Armour>) -> (bool, usize) {
+        use crate::core::{Hit, body::{Body, Rng}, body_armour::apply_hit};
+        let mut bodies: Vec<(Body, Rng)> = (0..colonists).map(|n| (Body::new(), Rng::new(7 + n as u64))).collect();
+        let hit = Hit { raw: 3.0, fin: 3.0, source: "minecraft:mob_attack".into(), weapon: None, attacker: Some("minecraft:zombie".into()), part: None };
+        let mut zombie = 20.0_f32;
+        for tick in 1..=1200u64 {
+            if tick % pace == 0 {
+                let up = bodies.iter().filter(|(b, _)| b.death().is_none() && !b.capacities().is_downed()).count();
+                zombie -= dmg * up as f32;
+            }
+            if zombie <= 0.0 {
+                break;
+            }
+            if tick % 20 == 0 {
+                if let Some((b, r)) = bodies.iter_mut().find(|(b, _)| b.death().is_none() && !b.capacities().is_downed()) {
+                    apply_hit(b, r, &hit, armour);
+                }
+            }
+        }
+        (zombie <= 0.0, bodies.iter().filter(|(b, _)| b.death().is_some()).count())
+    }
+
+    #[test]
+    fn three_unarmed_colonists_beat_one_zombie_alive() {
+        assert_eq!(zombie_fight(3, 1.0, crate::core::camp::attack_pace(None), None), (true, 0));
+    }
+
+    #[test]
+    fn one_armed_colonist_beats_one_zombie() {
+        let (won, dead) = zombie_fight(1, 6.0, crate::core::camp::attack_pace(Some("minecraft:iron_sword")), None);
+        assert!(won && dead == 0);
+    }
+
+    #[test]
+    fn a_fist_and_a_sword_swing_at_a_players_pace() {
+        use crate::core::camp::attack_pace;
+        assert_eq!((attack_pace(None), attack_pace(Some("minecraft:iron_sword")), attack_pace(Some("minecraft:iron_axe"))), (5, 13, 20));
+    }
 }

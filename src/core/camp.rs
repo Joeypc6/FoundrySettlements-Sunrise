@@ -88,6 +88,15 @@ pub const DANGER: f64 = 6.0;
 pub const RESCUE_SAFE: f64 = 16.0;
 /// Ticks between melee hits.
 pub const HIT_EVERY: u32 = 20;
+/// A player's pace with this weapon (vanilla attack speed): sword 1.6/s, axe 1/s, other tools 2/s, fist 4/s.
+pub fn attack_pace(weapon: Option<&str>) -> u64 {
+    match weapon {
+        Some(w) if w.ends_with("_sword") => 13,
+        Some(w) if w.ends_with("_axe") => 20,
+        Some(_) => 10,
+        None => 5,
+    }
+}
 /// Most saplings remembered for replanting.
 pub const MAX_STUMPS: usize = 256;
 
@@ -3506,7 +3515,7 @@ impl Camp {
             _ => None,
         };
         let dwell = match stage.action {
-            Action::Attack { .. } => HIT_EVERY,
+            Action::Attack { .. } => attack_pace(w.equipment(id).get(&Slot::MainHand).map(String::as_str)) as u32,
             _ => stage.dwell,
         };
         if dwell > 0 {
