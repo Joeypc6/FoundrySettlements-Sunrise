@@ -155,6 +155,7 @@ pub enum Click {
     // W1-abandoned
     ReactivateCreate { pos: super::Pos },
     BuildSelect { entry_id: String },
+    ZoneRemoveMode,
     Close,
 }
 
@@ -473,7 +474,7 @@ fn apply_click(camp: &mut Camp, player: u128, screen: Screen, click: &Click, rig
         }
         // KIDNAP K7b (end)
         // W1-abandoned (handled by engine/screens.rs before run_click)
-        Click::ReactivateCreate { .. } | Click::BuildSelect { .. } => None,
+        Click::ReactivateCreate { .. } | Click::BuildSelect { .. } | Click::ZoneRemoveMode => None,
     }
 }
 
