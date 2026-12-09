@@ -220,6 +220,8 @@ fn building(camp: &mut Camp, w: &mut Ground, blocks: &[(Pos, &str)]) {
         claimed_by: None,
         claimed_hut: None,
         ghosts: false,
+        clear_total: 0,
+        fill_total: 0,
     });
 }
 

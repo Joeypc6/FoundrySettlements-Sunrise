@@ -355,6 +355,8 @@ fn order(id: u32, origin: Pos, kind: Order, block: &str) -> BuildOrder {
         claimed_by: None,
         claimed_hut: None,
         ghosts: false,
+        clear_total: 0,
+        fill_total: 0,
     }
 }
 

@@ -109,3 +109,67 @@ fn imported_buildings_carry_their_air_cells() {
     assert!(air.contains(&[0, 10, 0]) && !air.is_empty());
     assert!(air.iter().all(|p| p[1] > volume.min[1]), "the bottom layer is ground, never dug for room");
 }
+
+#[test]
+fn a_high_building_fills_hollow_ground_before_placing_parts() {
+    use crate::core::blueprint::{Part, Volume};
+    use crate::core::construction::Stage;
+    let bp = Blueprint {
+        name: "pier".into(),
+        parts: vec![Part { at: [0, 1, 0], block: "minecraft:oak_planks".into(), item: "minecraft:oak_planks".into(), facing: None, props: Vec::new() }],
+        style: None,
+        graves: Vec::new(),
+        // 2x2x1 box at min [0, -1, 0]: y=-1 has 2 solid-ground cells (kind 2), y=0 has 2 solid-ground cells (kind 2).
+        volume: Some(Volume { min: [0, -1, 0], size: [2, 2, 1], runs: vec![(4 << 2) | 2] }),
+    };
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    m.containers.insert(STOCK, Counts::from([("minecraft:oak_planks".into(), 4), (DIRT.into(), 10)]));
+    // Placed at y=66: y=65 and y=66 are air in Mock (dirt is below y=64). Put one existing solid stone at [21, 65, 0].
+    m.blocks.insert([21, 65, 0], block(STONE));
+    let id = camp.add_order(bp, [20, 66, 0], 0, None).unwrap();
+    let order = camp.orders.iter().find(|o| o.id == id).unwrap().clone();
+    let survey = camp.survey(&order, &m);
+    assert_eq!(survey.fill, vec![[20, 65, 0], [20, 66, 0], [21, 66, 0]], "bottom-up, skipping existing stone");
+    camp.tick(&mut m);
+    let o = camp.orders.iter().find(|o| o.id == id).unwrap();
+    assert_eq!(o.stage, Stage::Fill);
+    assert!(camp.rt.board.iter().any(|j| matches!(j.key, JobKey::Fill { order, .. } if order == id)));
+    assert!(!camp.rt.board.iter().any(|j| matches!(j.key, JobKey::Place { order, .. } if order == id)));
+    let part_pos = order.part_pos(0);
+    assert!(run(&mut camp, &mut m, 40_000, |_, m| m.block(part_pos).id() == Some("minecraft:oak_planks")), "part was never placed");
+    for p in &survey.fill {
+        assert_eq!(m.block(*p).id(), Some(DIRT), "fill cell {p:?} should be dirt");
+    }
+    assert_eq!(m.block([21, 65, 0]).id(), Some(STONE), "existing solid ground untouched");
+}
+
+#[test]
+fn clearing_shows_in_work_order_progress_and_activity_tab() {
+    use crate::core::construction::Stage;
+    use crate::core::screens::Live;
+    use crate::core::ui::{activity, lane_c::Ext, orders};
+    let (mut camp, mut m, order) = sunk();
+    let dig_total = camp.survey(&order, &m).dig.len() as u32;
+    let parts_total = order.blueprint.parts.len() as u32;
+    assert!(dig_total > 0);
+    camp.tick(&mut m);
+    let o = camp.orders.iter().find(|o| o.id == order.id).unwrap();
+    assert_eq!(o.stage, Stage::Clear);
+    assert_eq!(camp.order_progress(o, &m), (0, dig_total + parts_total));
+    // Digging one block advances the order's progress while still in Clearing.
+    let first = camp.survey(o, &m).dig[0];
+    m.blocks.insert(first, BlockView::Air);
+    let (done, total) = camp.order_progress(o, &m);
+    assert_eq!((done, total), (1, dig_total + parts_total));
+    let mut live = Live::default();
+    live.orders.push((o.id, done, total));
+    let view = orders::orders(&camp, &live, &mut Ext::default());
+    assert_eq!(view.rows[0].placed, 1);
+    assert_eq!(view.rows[0].total, dig_total + parts_total);
+    assert!(format!("{:?}", view.rows[0].what).contains("order.stage.clear"), "{:?}", view.rows[0].what);
+    // Activity tab shows the builder's clearing step.
+    assert!(run(&mut camp, &mut m, 50, |c, _| matches!(c.colonists[0].task.as_ref().map(|t| &t.kind), Some(TaskKind::Job(JobKey::Clear { .. })))));
+    let phrase = activity::activity_phrase(&camp, &camp.colonists[0]);
+    assert!(matches!(&phrase, crate::core::ui::view::Txt::Key { key, .. } if key == "job.foundry_settlements.clear"), "activity phrase should show clearing: {phrase:?}");
+}

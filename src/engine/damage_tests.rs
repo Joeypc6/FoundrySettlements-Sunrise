@@ -129,6 +129,8 @@ fn camp_of_row(land: &mut Land, block: &str, state: &[(&str, &str)], n: i32) -> 
         claimed_by: None,
         claimed_hut: None,
         ghosts: false,
+        clear_total: 0,
+        fill_total: 0,
     });
     camp
 }
