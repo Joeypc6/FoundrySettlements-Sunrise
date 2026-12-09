@@ -366,12 +366,12 @@ pub(crate) fn window_button(host: &mut dyn ServerHost, uuid: u128, raw: i32) {
 
 pub fn start_placement(host: &mut dyn ServerHost, player: PlayerRef, camp_id: CampKey, entry: &crate::core::build_menu::Entry) {
     let sel = crate::core::build_menu::BuildSelection {
-        camp: camp_id,
+        camp: camp_id.clone(),
         entry_id: entry.id.clone(),
         target: entry.target.clone(),
     };
     with_state(|s| s.build_selections.select(player.uuid(), sel));
-    let _ = player.tell(host, tr!("message.foundry_settlements.build_placement_next", "Placement comes next"));
+    super::placement::begin(host, player, &camp_id, entry);
 }
 
 pub fn selected_build(player: u128) -> Option<crate::core::build_menu::BuildSelection> {

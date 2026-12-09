@@ -206,6 +206,7 @@ struct Drawn {
 static WANT: Mutex<Option<(Ask, u64)>> = Mutex::new(None);
 static TICKS: AtomicU64 = AtomicU64::new(0);
 static HUT: Mutex<Option<Drawn>> = Mutex::new(None);
+static BUILD_GHOST: Mutex<Option<Drawn>> = Mutex::new(None);
 static ORDERS: Mutex<Vec<Drawn>> = Mutex::new(Vec::new());
 /// Block state models by state key; None where a state draws nothing.
 static MODELS: Mutex<Option<HashMap<String, Option<ModelRef>>>> = Mutex::new(None);
@@ -332,10 +333,29 @@ fn held(host: &dyn ClientHost, player: PlayerRef) -> Option<String> {
     (id == super::townhall::TOWN_HALL || preview::hut_of(&id).is_some()).then_some(id)
 }
 
+pub(crate) fn set_build_ghost(host: &dyn ClientHost, ghost: Option<Ghost>) {
+    let drawn = ghost.map(|g| {
+        let (color, line) = preview::colors(g.ok);
+        prepare(host, &g, color, line, WorldDepth::ThroughWalls)
+    });
+    *BUILD_GHOST.lock().unwrap_or_else(|e| e.into_inner()) = drawn;
+}
+
+pub(crate) fn clear_build_ghost() {
+    *BUILD_GHOST.lock().unwrap_or_else(|e| e.into_inner()) = None;
+}
+
 /// Client tick: asks for the preview of the held hut block where it would be placed.
 pub fn client_tick(host: &mut dyn ClientHost) {
     if host.local_player().is_none() {
         clear();
+        return;
+    }
+    if super::placement::is_active() {
+        let mut want = WANT.lock().unwrap_or_else(|e| e.into_inner());
+        if want.take().is_some() {
+            *HUT.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        }
         return;
     }
     let now = TICKS.fetch_add(1, Ordering::Relaxed);
@@ -383,6 +403,7 @@ pub fn forget_models() {
 /// Leaving a world: nothing of it stays drawn.
 pub fn clear() {
     *HUT.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    *BUILD_GHOST.lock().unwrap_or_else(|e| e.into_inner()) = None;
     ORDERS.lock().unwrap_or_else(|e| e.into_inner()).clear();
     *WANT.lock().unwrap_or_else(|e| e.into_inner()) = None;
 }
@@ -422,9 +443,10 @@ fn draw_one(host: &dyn ClientHost, d: &Drawn, draw: &mut dyn WorldDrawContext, m
 
 /// Draws the held hut block's preview and the nearby orders, nearest first, within the budget.
 pub fn draw(host: &dyn ClientHost, view: &WorldRenderView<'_>, draw: &mut dyn WorldDrawContext) {
+    let build = BUILD_GHOST.lock().unwrap_or_else(|e| e.into_inner());
     let hut = HUT.lock().unwrap_or_else(|e| e.into_inner());
     let orders = ORDERS.lock().unwrap_or_else(|e| e.into_inner());
-    if hut.is_none() && orders.is_empty() {
+    if build.is_none() && hut.is_none() && orders.is_empty() {
         return;
     }
     let cam = view.camera_position();
@@ -432,6 +454,9 @@ pub fn draw(host: &dyn ClientHost, view: &WorldRenderView<'_>, draw: &mut dyn Wo
     let models = models.get_or_insert_with(HashMap::new);
     let mut budget = MAX_DRAW;
     let mut resolved = 0;
+    if let Some(d) = build.as_ref() {
+        draw_one(host, d, draw, models, &mut budget, &mut resolved);
+    }
     if let Some(d) = hut.as_ref() {
         draw_one(host, d, draw, models, &mut budget, &mut resolved);
     }

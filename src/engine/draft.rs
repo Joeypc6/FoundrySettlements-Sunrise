@@ -39,6 +39,10 @@ pub fn register(r: &mut dyn Registrar) {
 
 pub fn client_tick(host: &mut dyn ClientHost) {
     let Ok(mapping) = host.mod_key_mapping(MOD_ID, KEY_ID) else { return };
+    if super::placement::is_active() {
+        while mapping.consume_click(host).unwrap_or(false) {}
+        return;
+    }
     let mut pressed = false;
     while mapping.consume_click(host).unwrap_or(false) {
         pressed = true;

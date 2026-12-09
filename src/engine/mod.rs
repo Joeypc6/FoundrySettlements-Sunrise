@@ -69,6 +69,7 @@ pub mod part_block;
 pub mod part_item;
 pub mod part_player;
 pub mod pathing;
+pub mod placement;
 pub mod power;
 pub mod preview;
 pub mod prone;
@@ -188,6 +189,7 @@ pub fn register(r: &mut dyn Registrar, cx: &RegistrationContext) {
     climate::register(r);
     freezer::register(r);
     preview::register(r);
+    placement::register(r);
     stack_quality::register(r);
     battery::register(r);
     part_item::register(r);
