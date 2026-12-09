@@ -155,6 +155,8 @@ pub enum Click {
     // W1-abandoned
     ReactivateCreate { pos: super::Pos },
     BuildSelect { entry_id: String },
+    BuildOrderCancel { id: u32 },
+    BuildDeconstruct,
     Close,
 }
 
@@ -337,6 +339,10 @@ fn apply_click(camp: &mut Camp, player: u128, screen: Screen, click: &Click, rig
             super::work_orders_ui::step_priority(camp, *id, *up);
             Some(screen)
         }
+        Click::BuildOrderCancel { id } => {
+            super::build_orders::cancel_placed_order(camp, *id);
+            Some(screen)
+        }
         Click::HutUpgrade { wp } => {
             if hut_upgrade_gate(camp, *wp).is_ok() {
                 let _ = camp.upgrade(*wp, None, styled);
@@ -473,7 +479,7 @@ fn apply_click(camp: &mut Camp, player: u128, screen: Screen, click: &Click, rig
         }
         // KIDNAP K7b (end)
         // W1-abandoned (handled by engine/screens.rs before run_click)
-        Click::ReactivateCreate { .. } | Click::BuildSelect { .. } => None,
+        Click::ReactivateCreate { .. } | Click::BuildSelect { .. } | Click::BuildDeconstruct => None,
     }
 }
 
