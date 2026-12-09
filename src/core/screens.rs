@@ -208,6 +208,8 @@ pub struct Live {
     pub positions: Vec<(ColonistId, super::Pos)>,
     /// Viewer's block position (for compass direction on the Activity tab).
     pub viewer_pos: Option<super::Pos>,
+    /// Live pack animal state for the Pack page (`core/mobs/ui_pack.rs`).
+    pub pack: Option<super::mobs::ui_pack::PackLive>,
 }
 
 /// The materials of one hut's actions: the next level (Upgrade) and the standing building (Repair, Remove).

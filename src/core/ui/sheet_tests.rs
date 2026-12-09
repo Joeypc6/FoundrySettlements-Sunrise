@@ -81,6 +81,7 @@ pub(crate) fn fixture() -> Fixture {
         met: true,
         missing: 0,
         faction: 0,
+        pack_animals: Vec::new(),
     });
     // BN1: one order the camp can't make yet (no bench) and one locked recipe beside it.
     camp.order_part("peg_leg", 2).unwrap();

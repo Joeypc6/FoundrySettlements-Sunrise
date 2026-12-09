@@ -1252,6 +1252,99 @@ impl World for SunriseWorld<'_, '_> {
         }
     }
 
+    fn pack_load(&mut self, handle: u64, from: Pos, item: &str, count: u32) -> Result<u32, Reason> {
+        let e = self.animal(handle)?;
+        let level = self.level;
+        let host = &mut **self.host.get_mut();
+        let kind = e.kind(&*host).and_then(|k| k.id(&*host)).map(|n| n.as_str().to_owned()).unwrap_or_default();
+        let mut data = super::animals::read(host, e).unwrap_or_default();
+        let slots = super::animals::def(&*host, &kind)
+            .map(|def| crate::core::mobs::pack::effective_pack_slots(&def, data.breed))
+            .unwrap_or(0);
+        if slots == 0 {
+            return Err(Reason::Refused("not a pack animal".into()));
+        }
+        let key = if data.pack_key != 0 {
+            data.pack_key
+        } else {
+            let uuid = e.uuid(host).ok_or_else(|| Reason::Refused("no animal uuid".into()))?;
+            super::mobs::pack::pack_key_of(uuid)
+        };
+        let Some(cap) = level.capability(host, &ITEMS, from, direction(Face::Up)) else {
+            return Err(Reason::Refused("no source container".into()));
+        };
+        let entry = self.cargo.entry(key).or_default();
+        let mut moved = 0u32;
+        for i in 0..cap.size(host) {
+            if moved >= count || entry.stacks.len() >= usize::from(slots) {
+                break;
+            }
+            let Some(res) = cap.resource(host, i) else { continue };
+            if item_id(host, &res).as_deref() != Some(item) {
+                continue;
+            }
+            let want = (count - moved).min(64);
+            let got = host.transaction(|h, tx| cap.extract(h, tx, &res, want).map_err(|_| ())).unwrap_or(0);
+            if got > 0 {
+                if let Some(stack) = res.to_stack(got) {
+                    entry.stacks.push(stack);
+                    moved += got;
+                }
+            }
+        }
+        if moved > 0 && data.pack_key == 0 {
+            data.pack_key = key;
+            let _ = super::animals::write(host, e, &data);
+        }
+        Ok(moved)
+    }
+
+    fn pack_unload(&mut self, handle: u64, to: Pos) -> Result<u32, Reason> {
+        let e = self.animal(handle)?;
+        let level = self.level;
+        let host = &mut **self.host.get_mut();
+        let data = super::animals::read(host, e).unwrap_or_default();
+        if data.pack_key == 0 {
+            return Ok(0);
+        }
+        let Some(cargo) = self.cargo.remove(&data.pack_key) else {
+            return Ok(0);
+        };
+        let Some(cap) = level.capability(host, &ITEMS, to, direction(Face::Up)) else {
+            self.cargo.insert(data.pack_key, cargo);
+            return Err(Reason::Refused("no destination container".into()));
+        };
+        let mut moved = 0u32;
+        let mut leftover = Vec::new();
+        for mut stack in cargo.stacks {
+            let res = ItemResource::of(&stack);
+            let want = stack.count();
+            let put = host.transaction(|h, tx| cap.insert(h, tx, &res, want).map_err(|_| ())).unwrap_or(0);
+            moved += put;
+            if put < want {
+                let _ = stack.set_count(want - put);
+                leftover.push(stack);
+            }
+        }
+        if !leftover.is_empty() {
+            self.cargo.insert(data.pack_key, super::state::Cargo { stacks: leftover, ..Default::default() });
+        }
+        Ok(moved)
+    }
+
+    fn is_desert(&self, pos: Pos) -> bool {
+        let host = self.host.borrow();
+        self.level
+            .biome_at(&**host, pos)
+            .is_some_and(|b| b.contains("desert") || b.contains("badlands"))
+    }
+
+    fn spawn_caravan_animal(&mut self, kind: &str, at: Vec3, leader: u128) -> Result<u128, ()> {
+        let level = self.level;
+        let host = &mut **self.host.get_mut();
+        super::mobs::pack::spawn_caravan_animal(host, level, kind, at, leader)
+    }
+
     fn creatures(&self, around: Pos, radius: i32) -> Vec<Creature> {
         let r = radius as f64;
         let min = [around[0] as f64 - r, around[1] as f64 - 8.0, around[2] as f64 - r];

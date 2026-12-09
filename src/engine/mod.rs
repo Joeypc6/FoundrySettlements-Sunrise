@@ -985,6 +985,7 @@ mod tests {
             departing: false,
             met: true,
             missing: 0,
+            pack_animals: Vec::new(),
         });
         let visitor_uuid = 0xBB02;
         camp.trade.guests.push(Guest {

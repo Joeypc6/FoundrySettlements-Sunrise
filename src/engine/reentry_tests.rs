@@ -536,6 +536,10 @@ impl Hook {
                 let _ = super::animals::table::get(9999);
             }
             Hook::MobLeft => super::mobs::left(9999),
+            Hook::MobDeath => {
+                let _ = super::animals::table::get(9999);
+                super::mobs::pack::probe(9999);
+            }
             Hook::MobJoined
             | Hook::MobFinalize
             | Hook::MobDespawn
@@ -544,7 +548,6 @@ impl Hook {
             | Hook::MobConversion
             | Hook::MobIncoming
             | Hook::MobDamagePost
-            | Hook::MobDeath
             | Hook::MobDrops
             | Hook::MobChangeTarget
             | Hook::MobGriefing
