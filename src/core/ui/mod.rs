@@ -18,7 +18,6 @@ pub mod build;
 pub mod compose;
 pub mod factions;
 pub mod graveyard;
-pub mod hall;
 pub mod hut;
 pub mod ids;
 pub mod lane_c;

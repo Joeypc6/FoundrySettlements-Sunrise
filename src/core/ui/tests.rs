@@ -253,9 +253,9 @@ fn ids_round_trip_and_stay_positive() {
         }
     }
     // Over-range parts are clamped, not wrapped into another action.
-    let id = Id::new(Act::Tab, 9999).with_scroll(9999);
+    let id = Id::new(Act::SheetTab, 9999).with_scroll(9999);
     let back = Id::decode(id.encode()).unwrap();
-    assert_eq!((back.act, back.row, back.scroll), (Act::Tab, MAX_ROW, MAX_SCROLL));
+    assert_eq!((back.act, back.row, back.scroll), (Act::SheetTab, MAX_ROW, MAX_SCROLL));
 }
 
 #[test]
@@ -265,12 +265,12 @@ fn unknown_ids_are_refused() {
     assert_eq!(Id::decode(0), None, "action 0 is none");
     assert_eq!(Id::decode(0xFF << 12), None);
     assert_eq!(Id::decode(31 << 12), None, "reserved for other windows");
-    for raw in [13, 99, 200] {
+    for raw in [1, 13, 99, 200] {
         assert_eq!(Id::decode(raw << 12), None, "action {raw}");
     }
-    // Numbered 1..12 (lane A), then lane C's block from 64: increasing, no duplicates.
+    // Numbered 2..12 (lane A, wire id 1 removed with the book), then lane C's block from 64: increasing, no duplicates.
     assert!(Act::ALL.windows(2).all(|w| (w[0] as u8) < (w[1] as u8)), "actions are numbered in increasing order");
-    assert!(Act::ALL.iter().take(12).enumerate().all(|(i, a)| *a as u8 == i as u8 + 1), "lane A's actions are numbered 1..12 without gaps");
+    assert!(Act::ALL.iter().take(11).enumerate().all(|(i, a)| *a as u8 == i as u8 + 2), "lane A's actions are numbered 2..12 without gaps");
 }
 
 // ---------------------------------------------------------------- the id -> click map
@@ -360,7 +360,7 @@ fn a_window_refuses_the_actions_of_other_windows() {
     assert_eq!(res(&hall, Act::OpenCitizen, 0), None);
     assert_eq!(res(&hall, Act::PrisonerOrder, 0), None);
     assert_eq!(res(&hall, Act::ArrestGuest, 0), None);
-    assert_eq!(res(&prison, Act::Tab, 0), None);
+    assert_eq!(res(&prison, Act::SheetTab, 0), None);
     assert_eq!(res(&prison, Act::PermToggle, 0), None);
     assert_eq!(res(&prison, Act::ArrestGuest, 0), None);
     assert_eq!(res(&arrest, Act::PrisonerOrder, 0), None);
@@ -594,8 +594,8 @@ fn the_town_hall_tabs_open_their_pages() {
     let rooms = f.hits.iter().find(|h| matches!(h.target, Target::Send(i) if i.act == Act::SheetTab && i.row == 6)).unwrap().rect;
     let hovered = run(&sample_overview(), 0, [rooms[0] + 5.0, rooms[1] + 5.0]);
     assert!(hovered.cmds.iter().any(|c| matches!(c, Cmd::Tooltip(l) if l[0] == "Rooms")), "a hovered tab names its page");
-    // The prison and arrest windows are still the book alone until moved.
-    assert_eq!(run(&sample_prison(true), 0, [0.0, 0.0]).size, layout::BOOK_SIZE);
+    // The prison and arrest windows also use the paper window (without side tabs).
+    assert_eq!(run(&sample_prison(true), 0, [0.0, 0.0]).size, compose::size(Kind::Sheet));
 }
 
 #[test]
@@ -734,6 +734,61 @@ fn dump_the_windows_for_the_preview() {
 
 #[test]
 fn a_window_is_sized_by_its_kind() {
-    assert_eq!(compose::size(Kind::TownHall), layout::TOWN_SIZE);
-    assert_eq!(compose::size(Kind::Arrest), layout::BOOK_SIZE);
+    for kind in [Kind::Hut, Kind::Body, Kind::Sheet] {
+        assert_eq!(compose::size(kind), [420.0, 244.0]);
+    }
+}
+
+#[test]
+fn every_former_book_window_opens_as_paper_and_no_book_assets_remain() {
+    let mut c = camp();
+    c.factions.ensure(42, 50);
+    let live = Live { roster: Some(crate::core::diplomacy::Roster::new(42)), ..Default::default() };
+    let screens = [
+        Screen::Camp,
+        Screen::Citizens,
+        Screen::Permissions(0),
+        Screen::WorkOrders(0),
+        Screen::Requests,
+        Screen::Rooms,
+        Screen::Research,
+        Screen::Prison,
+        Screen::Arrest,
+        Screen::Factions { faction: 0, pane: 0 },
+    ];
+    let mut views: Vec<(String, View)> = screens
+        .into_iter()
+        .map(|s| (format!("{s:?}"), build::view(&c, s, c.owner, &live, 0).unwrap().0))
+        .collect();
+    views.push(("Factions(campless)".into(), super::factions::view_campless(&crate::core::diplomacy::Roster::new(42), &live.evolution, 0, 0, 0).0));
+    let paper_size = compose::size(Kind::Sheet);
+    for (name, view) in &views {
+        assert_eq!(view.kind(), Kind::Sheet, "{name}");
+        let f = run(view, 0, [0.0, 0.0]);
+        assert_eq!(f.size, paper_size, "{name}");
+        assert!(f.cmds.iter().any(|cmd| matches!(cmd, Cmd::Sprite { tex, .. } if tex == "builder_paper_wide2")), "{name}: missing paper sprite");
+        for cmd in &f.cmds {
+            if let Cmd::Sprite { tex, .. } = cmd {
+                assert!(
+                    tex != "townhall_book" && !tex.starts_with("bookmark_") && !tex.starts_with("red_wax_"),
+                    "{name}: leftover book sprite {tex}"
+                );
+            }
+        }
+    }
+    for (tex, _) in TEXTURES {
+        assert!(
+            *tex != "townhall_book" && !tex.starts_with("bookmark_") && !tex.starts_with("red_wax_"),
+            "leftover book texture in layout::TEXTURES: {tex}"
+        );
+    }
+    let dir = root().join("assets/foundry_settlements/textures/gui/window");
+    for entry in std::fs::read_dir(&dir).unwrap() {
+        let name = entry.unwrap().file_name().to_string_lossy().into_owned();
+        assert!(
+            name != "townhall_book.png" && !name.starts_with("bookmark_") && !name.starts_with("red_wax_"),
+            "leftover book texture file on disk: {name}"
+        );
+    }
+    assert_eq!(Id::decode(1 << 12), None, "removed Act::Tab wire id must not decode");
 }

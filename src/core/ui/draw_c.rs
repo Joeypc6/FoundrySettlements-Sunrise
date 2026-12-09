@@ -42,7 +42,7 @@ const ROOM_DETAIL_Y: f32 = 136.0;
 pub(super) fn compose(view: &View, scroll: usize, env: &Env) -> Frame {
     let geom = geom(view).unwrap_or_else(empty_geom);
     let scroll = geom.clamp(scroll as i64);
-    let mut c = C { env, cmds: Vec::new(), hits: Vec::new(), scroll: scroll as u16, bx: paper::PX };
+    let mut c = C { env, cmds: Vec::new(), hits: Vec::new(), scroll: scroll as u16 };
     let list = match &view.body {
         Body::Orders(o) => {
             let tab = crate::core::ui::sheet::tab_of(crate::core::screens::Screen::Requests);

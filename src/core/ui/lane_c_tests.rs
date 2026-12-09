@@ -301,7 +301,7 @@ fn every_button_id_maps_to_the_click_it_stands_for() {
     assert_eq!(r(&t, Act::ResearchSelect, t.ext.nodes.len() as u16), None);
     assert_eq!(r(&t, Act::ResearchStart, 0), None, "no topic is selected");
     assert_eq!(r(&t, Act::Back, 0), Some(Click::Open(Screen::Camp)));
-    assert_eq!(r(&t, Act::Tab, 0), None, "the research book has no side tabs");
+    assert_eq!(r(&t, Act::PaperTab, 0), None, "the research sheet refuses hut/body tabs");
     camp.research.view = (0, 1);
     let t = targets(&camp, Screen::Research);
     let first = t.ext.nodes[0];
