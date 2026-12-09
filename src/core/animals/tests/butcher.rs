@@ -139,9 +139,9 @@ fn plan_queues_fresh_and_rotting_corpses_to_nearest_table_and_skips_dessicated()
     ];
 
     let mut w = ButcherWorld::default();
-    w.animal_data.insert(10, AnimalData { corpse: Some(CorpseState { died: 0, rot: 0.2, last: 0, burnt: false }), ..Default::default() });
-    w.animal_data.insert(11, AnimalData { corpse: Some(CorpseState { died: 0, rot: 1.5, last: 0, burnt: false }), ..Default::default() });
-    w.animal_data.insert(12, AnimalData { corpse: Some(CorpseState { died: 0, rot: 2.3, last: 0, burnt: false }), ..Default::default() });
+    w.animal_data.insert(10, AnimalData { corpse: Some(CorpseState { died: 0, rot: 0.2, last: 0, burnt: false, ..CorpseState::default() }), ..Default::default() });
+    w.animal_data.insert(11, AnimalData { corpse: Some(CorpseState { died: 0, rot: 1.5, last: 0, burnt: false, ..CorpseState::default() }), ..Default::default() });
+    w.animal_data.insert(12, AnimalData { corpse: Some(CorpseState { died: 0, rot: 2.3, last: 0, burnt: false, ..CorpseState::default() }), ..Default::default() });
 
     let mut board = Vec::new();
     butcher::plan(&camp, &w, &mut board);
