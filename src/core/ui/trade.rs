@@ -1,14 +1,21 @@
-//! The trade window: the treasury, the caravan and what it sells, its captives, the visitors looking
-//! for work and what the colony can sell. Buy, Hire and Sell are rows of the server's list; "All" (or
-//! a right click on Sell) sells the whole of an item.
+//! The trade window: a two-sided paper trade sheet showing colony stock on the left, trader stock
+//! on the right, negotiator-adjusted prices with category sell multipliers, per-row quantity
+//! controls, silver total with trader purse cap (excess becomes a gift), Accept/Reset, prisoners,
+//! tamed animals, slaver captives, and hirelings.
+
+use std::collections::BTreeMap;
 
 use super::paper::{Row, RowButton, Rows, Tone};
 use super::sheet::{NO_TAB, Sheet, goods};
 use super::view::{Body, Txt};
 use crate::core::events::{self, Role};
 use crate::core::modules::item_name;
-use crate::core::screens::{Click, Screen};
-use crate::core::traders::{Act, BUY_MULT, EMERALD, SELL_MULT, buy_price, parse_book_move, sell_lot, sell_price, social_mult, value};
+use crate::core::screens::{Click, Live, Screen};
+use crate::core::traders::{
+    Act, BUY_MULT, EMERALD, FURNITURE_SELL_MULT, SCULPTURE_SELL_MULT, SELL_MULT, WEAPON_SELL_MULT,
+    animal_sell_price, parse_book_move, prisoner_sell_price, sell_kind_mult, social_mult,
+    unit_buy_value, unit_sell_value, value,
+};
 use crate::line;
 
 /// Visitor rows shown per page so converted trading halls never hit the sheet row cap.
@@ -33,11 +40,76 @@ fn lit(s: impl Into<String>) -> Txt {
     Txt::lit(s)
 }
 
+fn fmt_price(v: f64) -> String {
+    if v >= 10.0 || (v - v.round()).abs() < 0.05 {
+        format!("{}", v.round() as u32)
+    } else {
+        format!("{v:.1}")
+    }
+}
+
+pub fn sell_price_tone(item: &str, level: u32) -> Tone {
+    let km = sell_kind_mult(item);
+    let eff = SELL_MULT * km * social_mult(level);
+    if km < 0.8 {
+        Tone::Bad
+    } else if eff >= SELL_MULT * 1.05 {
+        Tone::Good
+    } else {
+        Tone::Ink
+    }
+}
+
+pub fn buy_price_tone(level: u32) -> Tone {
+    let eff = BUY_MULT / social_mult(level);
+    if eff <= BUY_MULT * 0.92 {
+        Tone::Good
+    } else if eff >= BUY_MULT * 0.99 {
+        Tone::Bad
+    } else {
+        Tone::Ink
+    }
+}
+
+fn item_tip(item: &str, level: u32, talker: &str, accepted: bool, colony: u32, trader: u32) -> Txt {
+    let bonus_pct = ((social_mult(level) - 1.0) * 100.0).round() as u32;
+    let mut lines = Vec::new();
+    if let Some(base) = value(item) {
+        if colony > 0 {
+            if accepted {
+                if let Some(sv) = unit_sell_value(item, level) {
+                    lines.push(format!("Sell: {} silver each", fmt_price(sv)));
+                }
+            } else {
+                lines.push("Trader will not buy this item".to_owned());
+            }
+        }
+        if trader > 0 {
+            if let Some(bv) = unit_buy_value(item, level) {
+                lines.push(format!("Buy: {} silver each", fmt_price(bv)));
+            }
+        }
+        let km = sell_kind_mult(item);
+        if (km - WEAPON_SELL_MULT).abs() < 1e-6 {
+            lines.push("Weapon sell modifier: x0.2".to_owned());
+        } else if (km - FURNITURE_SELL_MULT).abs() < 1e-6 {
+            lines.push("Furniture sell modifier: x0.7".to_owned());
+        } else if (km - SCULPTURE_SELL_MULT).abs() < 1e-6 {
+            lines.push("Sculpture sell modifier: x1.1".to_owned());
+        }
+        lines.push(format!("Base value: {:.1} silver", f64::from(base) / 10.0));
+    } else {
+        lines.push("Trader will not buy this item".to_owned());
+    }
+    let who = if talker.is_empty() { "Negotiator" } else { talker };
+    lines.push(format!("{who} (Lv {level}): +{bonus_pct}% social bonus"));
+    lit(lines.join("\n"))
+}
+
 /// A row that stands for `click`, its buttons disabled when the viewer's rank may not.
 fn offer(b: &mut Rows, icon: &str, title: Txt, sub: Txt, val: Txt, mut buttons: Vec<RowButton>, click: Click) {
     let allowed = click != Click::Nothing && b.allowed(&click);
     for x in &mut buttons {
-        // A rank that may not trade is told so by the window, not what the press would have done.
         if click != Click::Nothing && !allowed {
             x.tip = None;
         }
@@ -46,71 +118,269 @@ fn offer(b: &mut Rows, icon: &str, title: Txt, sub: Txt, val: Txt, mut buttons: 
     b.act(Row::Goods { icon: icon.to_owned(), title, sub, value: val, tone: Tone::Muted, buttons, tip: None }, click);
 }
 
-pub(super) fn page(mut b: Rows) -> Sheet {
+pub(super) fn page<'a>(mut b: Rows<'a>, live: &Live) -> Sheet<'a> {
     let camp = b.camp;
     let level = camp.social_level();
-    let emeralds = camp.rt.trade.stock.get(EMERALD).copied().unwrap_or(0);
+    let talker = camp.talker().map_or(String::new(), |t| t.0.to_owned());
+    let emeralds = camp.rt.trade.stock.get(EMERALD).copied().unwrap_or_else(|| live.stock.get(EMERALD).copied().unwrap_or(0));
     b.push(goods(
         EMERALD,
         Txt::from(line!("screen.foundry_settlements.trade_treasury", "Treasury: %s emeralds", emeralds)),
         Txt::from(line!("screen.foundry_settlements.trade_treasury_lore", "Emeralds in the stockpile pay for trade")),
         lit(""),
     ));
-    // A caravan that is packing up deals no more.
     let trading = camp.trade.caravan.as_ref().is_some_and(|c| !c.departing);
+    let can_trade = trading && b.allowed(&Click::Trade(Act::Accept));
     let gone = || Some(Txt::from(line!("message.foundry_settlements.no_caravan", "No trader is here.")));
     let sub: Txt = match &camp.trade.caravan {
         Some(car) => {
-            // The purse stands on the second line: the value column is too narrow for the sentence.
             let purse = Txt::from(line!("screen.foundry_settlements.trade_purse", "Carries %s emeralds", car.purse));
             let kind = Txt::Template { en: "%s - %s".into(), args: vec![Txt::from(car.kind.title()), purse] };
             b.push(goods("minecraft:villager_spawn_egg", lit(car.name.clone()), kind, lit("")));
-            let talker = camp.talker().map_or(String::new(), |t| t.0.to_owned());
-            b.push(Row::text(Txt::from(line!("ui.foundry_settlements.trade_talks", "%s talks for you (level %s)", talker, level)), Tone::Muted));
-            let sell = format!("{}%", (SELL_MULT * social_mult(level) * 100.0).round() as u32);
-            let buy = format!("{}%", (BUY_MULT / social_mult(level) * 100.0).round() as u32);
-            b.push(Row::text(Txt::from(line!("ui.foundry_settlements.trade_rates", "You sell at %s of the value and buy at %s", sell, buy)), Tone::Muted));
+            b.push(Row::text(Txt::from(line!("ui.foundry_settlements.trade_talks", "%s talks for you (level %s)", talker.clone(), level)), Tone::Muted));
+            let sell_pct = format!("{}%", (SELL_MULT * social_mult(level) * 100.0).round() as u32);
+            let buy_pct = format!("{}%", (BUY_MULT / social_mult(level) * 100.0).round() as u32);
+            b.push(Row::text(Txt::from(line!("ui.foundry_settlements.trade_rates", "You sell at %s of the value and buy at %s", sell_pct, buy_pct)), Tone::Muted));
             if car.departing {
                 b.push(Row::text(Txt::key("ui.foundry_settlements.trade_leaving"), Tone::Bad));
             }
-            b.push(Row::Header(Txt::key("ui.foundry_settlements.trade_for_sale")));
-            for (i, o) in car.offers.iter().enumerate() {
-                let price = buy_price(&o.item, o.lot, level).unwrap_or(0);
-                let tip = if o.left == 0 {
-                    Some(Txt::from(line!("message.foundry_settlements.sold_out", "Sold out.")))
-                } else if !trading {
-                    gone()
+
+            let summary = camp.trade_cart_summary();
+            let empty_cart = camp.rt.trade.cart.is_empty();
+            let (total_txt, total_tone) = if empty_cart {
+                (lit("0"), Tone::Muted)
+            } else if summary.colony_pays > 0 {
+                let tone = if summary.can_afford { Tone::Ink } else { Tone::Bad };
+                (lit(format!("-{}", summary.colony_pays)), tone)
+            } else if summary.gift_excess > 0 {
+                (lit(format!("+{} ({} gift)", summary.trader_pays, summary.gift_excess)), Tone::Good)
+            } else {
+                (lit(format!("+{}", summary.trader_pays)), Tone::Good)
+            };
+            b.push(Row::Pair { left: Txt::key("ui.foundry_settlements.trade_total"), right: total_txt, tone: total_tone });
+
+            let accept_ok = trading && !empty_cart && summary.can_afford && summary.has_cells;
+            let accept_tip = if !trading {
+                gone()
+            } else if empty_cart {
+                Some(Txt::from(line!("message.foundry_settlements.trade_empty", "Nothing selected to trade.")))
+            } else if !summary.can_afford {
+                Some(Txt::from(line!("message.foundry_settlements.cant_afford", "The stockpile does not hold %s emeralds.", summary.colony_pays)))
+            } else if !summary.has_cells {
+                Some(Txt::from(line!("message.foundry_settlements.no_cell", "No free prison cell for a captive.")))
+            } else {
+                None
+            };
+            b.button(None, Txt::key("ui.foundry_settlements.trade_accept"), accept_tip, Click::Trade(Act::Accept), accept_ok, false);
+            b.button(None, Txt::key("ui.foundry_settlements.trade_reset"), None, Click::Trade(Act::Reset), !empty_cart && trading, false);
+
+            // Merge colony stock and caravan offers into one two-sided list.
+            let mut merged: BTreeMap<String, (u32, u32)> = BTreeMap::new();
+            if !camp.rt.trade.stock.is_empty() {
+                for (item, &n) in &camp.rt.trade.stock {
+                    if item != EMERALD && n > 0 {
+                        merged.entry(item.clone()).or_default().0 += n;
+                    }
+                }
+            } else {
+                for e in &live.stock_entries {
+                    if e.item != EMERALD && e.count > 0 {
+                        merged.entry(e.item.clone()).or_default().0 += e.count;
+                    }
+                }
+            }
+            for o in &car.offers {
+                let cnt = o.lot.saturating_mul(o.left);
+                if cnt > 0 {
+                    merged.entry(o.item.clone()).or_default().1 += cnt;
+                }
+            }
+
+            let mut accepted_items: Vec<(String, u32, u32)> = Vec::new();
+            let mut rejected_items: Vec<(String, u32)> = Vec::new();
+            for (item, (col, trd)) in merged {
+                if trd > 0 || car.kind.accepts_item(&item) {
+                    accepted_items.push((item, col, trd));
+                } else if col > 0 {
+                    rejected_items.push((item, col));
+                }
+            }
+
+            b.push(Row::Header(Txt::key("ui.foundry_settlements.trade_columns")));
+            for (item, col, trd) in &accepted_items {
+                let qty = camp.rt.trade.cart.item_qty(item);
+                let (icon, title) = match parse_book_move(item) {
+                    Some((id, ench, lvl)) => (id.to_owned(), lit(format!("{} ({} {})", item_name(id), crate::core::short(ench).replace('_', " "), roman(lvl)))),
+                    None => (item.clone(), lit(item_name(item))),
+                };
+                let (price_str, price_tone) = if qty > 0 || (*col == 0 && *trd > 0) {
+                    (unit_buy_value(item, level).map_or_else(|| "-".to_owned(), fmt_price), buy_price_tone(level))
+                } else if qty < 0 || (*col > 0 && *trd == 0) {
+                    (unit_sell_value(item, level).map_or_else(|| "-".to_owned(), fmt_price), sell_price_tone(item, level))
                 } else {
-                    None
+                    let s = unit_sell_value(item, level).map_or_else(|| "-".to_owned(), fmt_price);
+                    let bv = unit_buy_value(item, level).map_or_else(|| "-".to_owned(), fmt_price);
+                    (format!("{s}/{bv}"), sell_price_tone(item, level))
                 };
-                let (icon, title) = match parse_book_move(&o.item) {
-                    Some((id, ench, lvl)) => (id, lit(format!("{} ({} {})", item_name(id), crate::core::short(ench).replace('_', " "), roman(lvl)))),
-                    None => (o.item.as_str(), lit(item_name(&o.item))),
-                };
-                offer(
-                    &mut b,
-                    icon,
-                    title,
-                    Txt::from(line!("screen.foundry_settlements.trade_buy_lore", "Buy %s for %s emeralds", o.lot, price)),
-                    Txt::from(line!("screen.foundry_settlements.trade_left", "%s lots left", o.left)),
-                    vec![button("ui.foundry_settlements.trade_buy", tip, false, trading && o.left > 0)],
-                    if o.left == 0 { Click::Nothing } else { Click::Trade(Act::Buy(i)) },
+                let tip = Some(item_tip(item, level, &talker, true, *col, *trd));
+                b.act(
+                    Row::Trade {
+                        icon,
+                        title,
+                        colony: *col,
+                        trader: *trd,
+                        price: lit(price_str),
+                        price_tone,
+                        qty,
+                        accepted: true,
+                        enabled: can_trade,
+                        tip,
+                    },
+                    Click::Trade(Act::AdjustItem { item: item.clone(), delta: 0 }),
                 );
             }
+
+            // Slaver captives (buyable on trader side).
             if !car.captives.is_empty() {
                 b.push(Row::Header(Txt::key("ui.foundry_settlements.trade_captives")));
                 for (i, c) in car.captives.iter().enumerate() {
-                    offer(
-                        &mut b,
-                        "minecraft:iron_bars",
-                        lit(c.name.clone()),
-                        Txt::from(line!("screen.foundry_settlements.trade_captive_lore", "A %s captive: %s emeralds, goes to a free cell", c.kind.title(), c.price)),
-                        lit(""),
-                        vec![button("ui.foundry_settlements.trade_buy", if trading { None } else { gone() }, false, trading)],
-                        Click::Trade(Act::Captive(i)),
+                    let qty = if camp.rt.trade.cart.buy_captives.contains(&i) { 1 } else { 0 };
+                    let tip = Some(Txt::from(line!(
+                        "screen.foundry_settlements.trade_captive_lore",
+                        "A %s captive: %s emeralds, goes to a free cell",
+                        c.kind.title(),
+                        c.price
+                    )));
+                    b.act(
+                        Row::Trade {
+                            icon: "minecraft:iron_bars".to_owned(),
+                            title: lit(c.name.clone()),
+                            colony: 0,
+                            trader: 1,
+                            price: lit(c.price.to_string()),
+                            price_tone: Tone::Ink,
+                            qty,
+                            accepted: true,
+                            enabled: can_trade,
+                            tip,
+                        },
+                        Click::Trade(Act::ToggleCaptive(i)),
                     );
                 }
             }
+
+            // Colony prisoners (sellable to slavers, greyed out for others).
+            let prisoners: Vec<_> = camp.colonists.iter().filter_map(|c| c.prisoner.as_ref().map(|p| (c.id, c.name.clone(), p.kind))).collect();
+            let mut rejected_prisoners = Vec::new();
+            if !prisoners.is_empty() {
+                if car.kind.accepts_prisoners() {
+                    b.push(Row::Header(Txt::key("ui.foundry_settlements.trade_prisoners")));
+                    for (pid, name, pkind) in prisoners {
+                        let price = prisoner_sell_price(pkind, level);
+                        let qty = if camp.rt.trade.cart.sell_prisoners.contains(&pid) { -1 } else { 0 };
+                        let tip = Some(lit(format!("Prisoner: sell for {price} emeralds\nSelling a prisoner causes a colony mood penalty")));
+                        b.act(
+                            Row::Trade {
+                                icon: "minecraft:iron_bars".to_owned(),
+                                title: lit(name),
+                                colony: 1,
+                                trader: 0,
+                                price: lit(price.to_string()),
+                                price_tone: Tone::Ink,
+                                qty,
+                                accepted: true,
+                                enabled: can_trade,
+                                tip,
+                            },
+                            Click::Trade(Act::TogglePrisoner(pid)),
+                        );
+                    }
+                } else {
+                    rejected_prisoners = prisoners;
+                }
+            }
+
+            // Colony tamed animals (sellable from anywhere in the colony).
+            let animals: Vec<_> = camp.herd.iter().filter(|a| a.data.corpse.is_none()).collect();
+            let mut rejected_animals = Vec::new();
+            if !animals.is_empty() {
+                if car.kind.accepts_animals() {
+                    b.push(Row::Header(Txt::key("ui.foundry_settlements.trade_animals")));
+                    for a in animals {
+                        let price = animal_sell_price(&a.kind, level);
+                        let qty = if camp.rt.trade.cart.sell_animals.contains(&a.uuid) { -1 } else { 0 };
+                        let label = if a.name.is_empty() { item_name(&a.kind) } else { format!("{} ({})", a.name, item_name(&a.kind)) };
+                        let tip = Some(lit(format!("Tamed animal: sell for {price} emeralds")));
+                        b.act(
+                            Row::Trade {
+                                icon: "minecraft:lead".to_owned(),
+                                title: lit(label),
+                                colony: 1,
+                                trader: 0,
+                                price: lit(price.to_string()),
+                                price_tone: Tone::Ink,
+                                qty,
+                                accepted: true,
+                                enabled: can_trade,
+                                tip,
+                            },
+                            Click::Trade(Act::ToggleAnimal(a.uuid)),
+                        );
+                    }
+                } else {
+                    rejected_animals = animals;
+                }
+            }
+
+            // Unaccepted colony items/prisoners/animals greyed out at the bottom.
+            if !rejected_items.is_empty() || !rejected_prisoners.is_empty() || !rejected_animals.is_empty() {
+                b.push(Row::Header(Txt::key("ui.foundry_settlements.trade_not_accepted")));
+                for (item, col) in rejected_items {
+                    let tip = Some(item_tip(&item, level, &talker, false, col, 0));
+                    b.push(Row::Trade {
+                        icon: item.clone(),
+                        title: lit(item_name(&item)),
+                        colony: col,
+                        trader: 0,
+                        price: lit("-"),
+                        price_tone: Tone::Off,
+                        qty: 0,
+                        accepted: false,
+                        enabled: false,
+                        tip,
+                    });
+                }
+                for (_, name, _) in rejected_prisoners {
+                    b.push(Row::Trade {
+                        icon: "minecraft:iron_bars".to_owned(),
+                        title: lit(name),
+                        colony: 1,
+                        trader: 0,
+                        price: lit("-"),
+                        price_tone: Tone::Off,
+                        qty: 0,
+                        accepted: false,
+                        enabled: false,
+                        tip: Some(Txt::key("ui.foundry_settlements.trade_not_accepted")),
+                    });
+                }
+                for a in rejected_animals {
+                    let label = if a.name.is_empty() { item_name(&a.kind) } else { format!("{} ({})", a.name, item_name(&a.kind)) };
+                    b.push(Row::Trade {
+                        icon: "minecraft:lead".to_owned(),
+                        title: lit(label),
+                        colony: 1,
+                        trader: 0,
+                        price: lit("-"),
+                        price_tone: Tone::Off,
+                        qty: 0,
+                        accepted: false,
+                        enabled: false,
+                        tip: Some(Txt::key("ui.foundry_settlements.trade_not_accepted")),
+                    });
+                }
+            }
+
             Txt::Template { en: "%s - %s".into(), args: vec![lit(car.name.clone()), Txt::from(car.kind.title())] }
         }
         None => {
@@ -118,6 +388,7 @@ pub(super) fn page(mut b: Rows) -> Sheet {
             Txt::from(line!("screen.foundry_settlements.trade_nobody", "No trader is here"))
         }
     };
+
     let hirelings: Vec<_> = camp.trade.guests.iter().filter(|g| g.role.hire_fee().is_some()).collect();
     if !hirelings.is_empty() {
         b.push(Row::Header(Txt::key("ui.foundry_settlements.trade_workers")));
@@ -169,30 +440,7 @@ pub(super) fn page(mut b: Rows) -> Sheet {
             if page + 1 < pages { Click::Trade(Act::GuestPage(next)) } else { Click::Nothing },
         );
     }
-    b.push(Row::Header(Txt::key("ui.foundry_settlements.trade_sell_header")));
-    let mut items: Vec<(&String, u32)> = camp.rt.trade.stock.iter().filter(|(k, n)| k.as_str() != EMERALD && **n > 0 && value(k).is_some()).map(|(k, n)| (k, *n)).collect();
-    items.sort_by_key(|(k, n)| std::cmp::Reverse(u64::from(value(k).unwrap_or(0)) * u64::from(*n)));
-    for (item, have) in &items {
-        let (have, lot) = (*have, (*have).min(sell_lot(item)));
-        let price = sell_price(item, have, level).unwrap_or(0);
-        let all = Txt::from(line!("screen.foundry_settlements.trade_sell_all", "Right-click: sell all %s for %s", have, price));
-        let all_tip = Txt::from(line!("ui.foundry_settlements.trade_sell_all_tip", "Sell all %s for %s emeralds", have, price));
-        offer(
-            &mut b,
-            item,
-            lit(item_name(item)),
-            Txt::from(line!("screen.foundry_settlements.trade_sell_lore", "Sell %s for %s emeralds", lot, sell_price(item, lot, level).unwrap_or(0))),
-            lit(format!("x{have}")),
-            vec![
-                button("ui.foundry_settlements.trade_sell", if trading { Some(all) } else { gone() }, false, trading),
-                button("ui.foundry_settlements.trade_all", if trading { Some(all_tip) } else { gone() }, true, trading),
-            ],
-            Click::Trade(Act::Sell((*item).clone())),
-        );
-    }
-    if items.is_empty() {
-        b.push(Row::text(Txt::key("ui.foundry_settlements.trade_nothing_to_sell"), Tone::Muted));
-    }
+
     Sheet {
         rows: b,
         title: Txt::from(line!("screen.foundry_settlements.trade_title", "%s - trade", camp.name.clone())),

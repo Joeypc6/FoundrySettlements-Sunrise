@@ -1,14 +1,54 @@
-//! The lying pose of downed animals and bodies (client). Filled by A1.
+//! The lying pose and rot visuals of downed animals and bodies (client). Filled by A1.
 
+use super::corpse::AnimalCorpseStage;
 use crate::core::animals::corpse::is_corpse_eligible_kind;
 use mod_api::*;
 use std::collections::HashMap;
 use std::f32::consts::FRAC_PI_2;
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Mutex, OnceLock};
 
 const CAP: usize = 512;
+const SKELETON_CACHE: usize = 32;
+const BONE_SPRITE: &str = "minecraft:block/white_concrete";
+const TINT_BONE: u32 = 0xD8D4C5;
+const TINT_SOCKET: u32 = 0x2A2824;
+const ROT_DUST_RGB: [f32; 3] = [0x8A as f32 / 255.0, 0xA6 as f32 / 255.0, 0x84 as f32 / 255.0];
+const ROT_RANGE: f64 = 32.0;
+const ROT_PARTICLE_CAP: usize = 12;
 
 static DIMS: Mutex<Option<HashMap<u32, (f32, f32)>>> = Mutex::new(None);
+static STAGES: Mutex<Option<HashMap<u32, u8>>> = Mutex::new(None);
+static SKELETONS: Mutex<Option<HashMap<(u16, u16, bool), (ModelPart, ModelPart)>>> = Mutex::new(None);
+static DUST_KEY: OnceLock<ParticleKey> = OnceLock::new();
+static TICK: AtomicU64 = AtomicU64::new(0);
+
+pub fn register(r: &mut dyn Registrar) {
+    let _ = DUST_KEY.set(r.particle_key("minecraft:dust"));
+}
+
+pub fn set_stages(entries: &[AnimalCorpseStage]) {
+    let mut map = HashMap::with_capacity(entries.len());
+    for e in entries {
+        map.insert(e.id, e.stage);
+    }
+    if let Ok(mut g) = STAGES.lock() {
+        *g = Some(map);
+    }
+}
+
+pub fn corpse_stage(id: u32) -> Option<u8> {
+    STAGES.lock().unwrap_or_else(|e| e.into_inner()).as_ref().and_then(|m| m.get(&id).copied())
+}
+
+pub fn clear() {
+    if let Ok(mut g) = STAGES.lock() {
+        *g = None;
+    }
+    if let Ok(mut g) = DIMS.lock() {
+        *g = None;
+    }
+}
 
 fn note(id: u32, dims: Option<(f32, f32)>) {
     let mut map = DIMS.lock().unwrap_or_else(|e| e.into_inner());
@@ -32,6 +72,10 @@ fn noted(id: u32) -> Option<(f32, f32)> {
     DIMS.lock().unwrap_or_else(|e| e.into_inner()).as_ref().and_then(|m| m.get(&id).copied())
 }
 
+pub fn is_biped_animal(kind: &str) -> bool {
+    matches!(kind, "minecraft:chicken" | "minecraft:parrot" | "minecraft:bat")
+}
+
 /// Root pose rotated 90 degrees onto its flank with feet anchored at y = 24 texels.
 fn lying_pose(base: [f32; 9], width: f32, height: f32) -> PartPose {
     let (w, h) = (width * 16.0, height * 16.0);
@@ -49,19 +93,138 @@ fn lying_pose(base: [f32; 9], width: f32, height: f32) -> PartPose {
     pose
 }
 
+pub(crate) fn animal_skeleton_model(width: f32, height: f32, biped: bool) -> (ModelPart, ModelPart) {
+    let w = (width * 16.0).clamp(4.0, 28.0);
+    let h = (height * 16.0).clamp(4.0, 32.0);
+    let leg_h = (h * 0.48).clamp(2.0, 14.0);
+    let body_y = 24.0 - leg_h - (h * 0.36).clamp(2.5, 10.0);
+    let body_h = (h * 0.36).clamp(2.5, 10.0);
+    let body_w = (w * 0.65).clamp(2.5, 14.0);
+    let body_l = (w * 1.15).clamp(4.0, 24.0);
+    let rib_t = (body_h * 0.22).clamp(0.8, 1.8);
+    let leg_t = (w * 0.14).clamp(1.0, 2.5);
+    let head_s = (w * 0.48).clamp(2.5, 8.0);
+    let head_y = (body_y - head_s * 0.25).clamp(2.0, 20.0);
+    let head_z = -(body_l * 0.5 + head_s * 0.45);
+    let box_part = || CubeListBuilder::create().tex_offs(0, 0);
+
+    let mut mesh = MeshDefinition::new();
+    let root = mesh.root();
+    let mut torso = box_part()
+        .add_box([-rib_t * 0.6, body_y, -body_l * 0.5], [rib_t * 1.2, rib_t * 1.2, body_l])
+        .add_box([-body_w * 0.5, body_y + rib_t * 0.4, body_l * 0.32], [body_w, body_h * 0.75, rib_t * 1.4]);
+    for &frac in &[-0.32_f32, -0.08, 0.14] {
+        torso = torso.add_box([-body_w * 0.5, body_y + rib_t * 0.3, body_l * frac], [body_w, body_h, rib_t]);
+    }
+    mesh.add_or_replace_child(root, "body", torso, PartPose::ZERO);
+    mesh.add_or_replace_child(
+        root,
+        "head",
+        box_part().add_box([-head_s * 0.5, head_y, head_z], [head_s, head_s * 0.85, head_s]),
+        PartPose::ZERO,
+    );
+    let leg_x = (body_w * 0.42).max(leg_t * 0.7);
+    let leg_y = 24.0 - leg_h;
+    if biped {
+        mesh.add_or_replace_child(root, "right_leg", box_part().add_box([-leg_t * 0.5, leg_y, -leg_t * 0.5], [leg_t, leg_h, leg_t]), PartPose::offset(-leg_x, 0.0, 0.0));
+        mesh.add_or_replace_child(root, "left_leg", box_part().add_box([-leg_t * 0.5, leg_y, -leg_t * 0.5], [leg_t, leg_h, leg_t]), PartPose::offset(leg_x, 0.0, 0.0));
+    } else {
+        let fz = -body_l * 0.36;
+        let bz = body_l * 0.36;
+        mesh.add_or_replace_child(root, "right_front_leg", box_part().add_box([-leg_t * 0.5, leg_y, fz - leg_t * 0.5], [leg_t, leg_h, leg_t]), PartPose::offset(-leg_x, 0.0, 0.0));
+        mesh.add_or_replace_child(root, "left_front_leg", box_part().add_box([-leg_t * 0.5, leg_y, fz - leg_t * 0.5], [leg_t, leg_h, leg_t]), PartPose::offset(leg_x, 0.0, 0.0));
+        mesh.add_or_replace_child(root, "right_hind_leg", box_part().add_box([-leg_t * 0.5, leg_y, bz - leg_t * 0.5], [leg_t, leg_h, leg_t]), PartPose::offset(-leg_x, 0.0, 0.0));
+        mesh.add_or_replace_child(root, "left_hind_leg", box_part().add_box([-leg_t * 0.5, leg_y, bz - leg_t * 0.5], [leg_t, leg_h, leg_t]), PartPose::offset(leg_x, 0.0, 0.0));
+    }
+    let mut bones = LayerDefinition::create(mesh, 16, 16).bake_root();
+
+    let mut face_mesh = MeshDefinition::new();
+    let froot = face_mesh.root();
+    let eye = (head_s * 0.24).clamp(0.6, 2.0);
+    let face = box_part()
+        .add_box([-head_s * 0.36, head_y + head_s * 0.25, head_z - 0.1], [eye, eye, 0.2])
+        .add_box([head_s * 0.36 - eye, head_y + head_s * 0.25, head_z - 0.1], [eye, eye, 0.2]);
+    face_mesh.add_or_replace_child(froot, "head", face, PartPose::ZERO);
+    let mut sockets = LayerDefinition::create(face_mesh, 16, 16).bake_root();
+
+    let pose = lying_pose([0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0], width, height);
+    bones.load_pose(pose);
+    sockets.load_pose(pose);
+    (bones, sockets)
+}
+
+fn draw_animal_skeleton(draw: &mut dyn BlockEntityDrawContext, width: f32, height: f32, biped: bool) {
+    let key = ((width * 100.0).round() as u16, (height * 100.0).round() as u16, biped);
+    let Ok(mut guard) = SKELETONS.lock() else { return };
+    let cache = guard.get_or_insert_with(HashMap::new);
+    if cache.len() >= SKELETON_CACHE {
+        cache.clear();
+    }
+    let (bones, sockets) = cache.entry(key).or_insert_with(|| animal_skeleton_model(width, height, biped));
+    draw.push();
+    draw.scale([1.0, -1.0, -1.0]);
+    draw.translate([0.0, -1.501, 0.0]);
+    draw.model_part(bones, BONE_SPRITE, TINT_BONE);
+    draw.model_part(sockets, BONE_SPRITE, TINT_SOCKET);
+    draw.pop();
+}
+
+/// Emits green-grey rot dust over nearby rotting animal corpses (vanilla mob models lack a per-entity tint hook).
+pub fn client_tick(host: &mut dyn ClientHost) {
+    let tick = TICK.fetch_add(1, Ordering::Relaxed);
+    if tick % 10 != 0 {
+        return;
+    }
+    let Some(key) = DUST_KEY.get() else { return };
+    let rotting: Vec<u32> = STAGES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .map(|m| m.iter().filter_map(|(&id, &st)| (st == 1).then_some(id)).collect())
+        .unwrap_or_default();
+    if rotting.is_empty() {
+        return;
+    }
+    let Some(player) = host.local_player() else { return };
+    let Some(level) = player.level(&*host) else { return };
+    let Some(here) = player.entity().position(&*host) else { return };
+    let (min, max) = ([here[0] - ROT_RANGE, here[1] - ROT_RANGE, here[2] - ROT_RANGE], [here[0] + ROT_RANGE, here[1] + ROT_RANGE, here[2] + ROT_RANGE]);
+    let mut spots = Vec::new();
+    let _ = level.visit_entities_in(&*host, min, max, &mut |e: EntityRef| {
+        if rotting.contains(&e.id()) {
+            if let Some(p) = e.position(&*host) {
+                spots.push((e.id(), p));
+            }
+        }
+        if spots.len() >= ROT_PARTICLE_CAP { std::ops::ControlFlow::Break(()) } else { std::ops::ControlFlow::Continue(()) }
+    });
+    let options = ParticleOptions::dust(*key, ROT_DUST_RGB, 0.9);
+    for (id, p) in spots {
+        let a = ((tick.wrapping_add(u64::from(id))) as f64) * 2.399_963;
+        let at = [p[0] + a.cos() * 0.35, p[1] + 0.25, p[2] + a.sin() * 0.35];
+        let _ = host.add_particle(&options, at, [0.0, 0.02, 0.0]);
+    }
+}
+
 /// A1.
-pub fn render(host: &dyn ClientHost, event: &mut RenderLivingPreEvent<'_>) {
+pub fn render(host: &dyn ClientHost, event: &mut RenderLivingPreEvent<'_>) -> Flow {
     let kind = event.entity.kind;
     if !is_corpse_eligible_kind(kind) {
         note(event.entity.id, None);
-        return;
+        return Flow::Continue;
     }
     let Some(dims) = host.entity_type_dimensions(kind) else {
         note(event.entity.id, None);
-        return;
+        return Flow::Continue;
     };
     let scale = if event.entity.baby { 0.5 } else { 1.0 };
-    note(event.entity.id, Some((dims.width * scale, dims.height * scale)));
+    let (w, h) = (dims.width * scale, dims.height * scale);
+    note(event.entity.id, Some((w, h)));
+    if corpse_stage(event.entity.id) == Some(2) {
+        draw_animal_skeleton(event.draw, w, h, is_biped_animal(kind));
+        return Flow::Cancel;
+    }
+    Flow::Continue
 }
 
 /// A1.
@@ -96,5 +259,36 @@ mod tests {
         assert!((baby.z - 3.0).abs() < 1e-4);
         assert!((baby.z_rot - (0.3 + FRAC_PI_2)).abs() < 1e-5);
         assert_eq!((baby.x_scale, baby.y_scale, baby.z_scale), (0.5, 0.5, 0.5));
+    }
+
+    #[test]
+    fn animal_skeleton_models_lay_quadrupeds_and_birds_on_their_side() {
+        let (cow, cow_sockets) = animal_skeleton_model(0.9, 1.4, false);
+        assert!((cow.z_rot - FRAC_PI_2).abs() < 1e-5);
+        assert!((cow_sockets.z_rot - FRAC_PI_2).abs() < 1e-5);
+        assert!(cow.get_child("head").is_some());
+        assert!(cow.get_child("body").is_some());
+        assert!(cow.get_child("right_front_leg").is_some());
+        assert!(cow.get_child("left_hind_leg").is_some());
+        assert!(cow.get_child("right_leg").is_none());
+
+        let (chicken, _) = animal_skeleton_model(0.4, 0.7, true);
+        assert!((chicken.z_rot - FRAC_PI_2).abs() < 1e-5);
+        assert!(chicken.get_child("right_leg").is_some());
+        assert!(chicken.get_child("left_leg").is_some());
+        assert!(chicken.get_child("right_front_leg").is_none());
+        assert!(is_biped_animal("minecraft:chicken"));
+        assert!(!is_biped_animal("minecraft:cow"));
+    }
+
+    #[test]
+    fn synced_animal_corpse_stages_round_trip_and_clear() {
+        clear();
+        assert_eq!(corpse_stage(42), None);
+        set_stages(&[AnimalCorpseStage { id: 42, stage: 1 }, AnimalCorpseStage { id: 43, stage: 2 }]);
+        assert_eq!(corpse_stage(42), Some(1));
+        assert_eq!(corpse_stage(43), Some(2));
+        clear();
+        assert_eq!(corpse_stage(42), None);
     }
 }

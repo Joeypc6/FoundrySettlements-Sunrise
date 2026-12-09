@@ -142,6 +142,7 @@ pub fn register(r: &mut dyn Registrar) {
     tame::register(r);
     mobrules::register(r);
     corpse::register(r);
+    lying_client::register(r);
     butcher::register(r);
     hunger::register(r);
     bond::register(r);
@@ -337,8 +338,8 @@ pub fn entity_size(host: &dyn Host, event: &mut EntitySizeEvent<'_>) {
     downed::size(host, event);
 }
 
-pub fn render_living(host: &dyn ClientHost, event: &mut RenderLivingPreEvent<'_>) {
-    lying_client::render(host, event);
+pub fn render_living(host: &dyn ClientHost, event: &mut RenderLivingPreEvent<'_>) -> Flow {
+    lying_client::render(host, event)
 }
 
 pub fn entity_interact(host: &mut HostSide<'_>, event: &mut EntityInteractEvent<'_>) -> Option<InteractionResult> {

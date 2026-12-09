@@ -35,7 +35,7 @@ fn fingerprint(s: &State) -> String {
     let car = c.trade.caravan.as_ref().map(|v| (v.purse, v.offers.iter().map(|o| o.left).collect::<Vec<_>>(), v.captives.len()));
     let mut stock: Vec<_> = c.rt.trade.stock.iter().collect();
     stock.sort();
-    format!("{bills:?} {car:?} {stock:?} {:?} {} {}", c.rt.trade.moves, c.colonists.len(), c.rt.jail.notes.len())
+    format!("{bills:?} {car:?} {stock:?} {:?} {:?} {} {}", c.rt.trade.moves, c.rt.trade.cart, c.colonists.len(), c.rt.jail.notes.len())
 }
 
 fn press(s: &mut State, key: &CampKey, who: u128, id: Id) -> Option<Option<Screen>> {
@@ -47,6 +47,19 @@ fn press(s: &mut State, key: &CampKey, who: u128, id: Id) -> Option<Option<Scree
 /// The button of the open window that stands for `click`.
 fn button(s: &State, who: u128, click: &Click, right: bool) -> Id {
     let Shown::Window(t) = &s.screens[&who].shown;
+    if let Click::Trade(Deal::AdjustItem { item, delta }) = click {
+        let row = t
+            .rows
+            .iter()
+            .position(|c| matches!(c, Click::Trade(Deal::AdjustItem { item: i, .. }) if i == item))
+            .unwrap_or_else(|| panic!("no trade row for {item}"));
+        let op: u16 = if *delta < -10 { 0 } else if *delta < -1 { 1 } else if *delta < 0 { 2 } else if *delta == 1 { 3 } else if *delta <= 10 { 4 } else { 5 };
+        return Id::new(Act::TradeStep, (row as u16) * 8 + op);
+    }
+    if let Click::Trade(Deal::ToggleCaptive(i)) = click {
+        let row = t.rows.iter().position(|c| c == click).unwrap_or_else(|| panic!("no captive row for {i}"));
+        return Id::new(Act::TradeStep, (row as u16) * 8 + 3);
+    }
     let row = t.rows.iter().position(|c| c == click).unwrap_or_else(|| panic!("no row for {click:?}"));
     Id::new(Act::SheetRow, row as u16).with_right(right)
 }
@@ -58,11 +71,11 @@ fn changing() -> Vec<(Screen, Click, bool, Screen)> {
     let arm = part_of(&f.camp, worker, Kind::Arm, Side::Left);
     let trade = |d: Deal, right| (Screen::Trade, Click::Trade(d), right, Screen::Trade);
     vec![
-        trade(Deal::Buy(0), false),
-        trade(Deal::Captive(0), false),
+        trade(Deal::AdjustItem { item: "minecraft:bread".into(), delta: 1 }, false),
+        trade(Deal::ToggleCaptive(0), false),
         trade(Deal::Hire(901), false),
-        trade(Deal::Sell("minecraft:wheat".into()), false),
-        trade(Deal::Sell("minecraft:wheat".into()), true),
+        trade(Deal::AdjustItem { item: "minecraft:wheat".into(), delta: -1 }, false),
+        trade(Deal::AdjustItem { item: "minecraft:wheat".into(), delta: -1000 }, false),
         (Screen::Operations(worker), Click::Op(OpClick::Bill { id: worker, bill }), true, Screen::Operations(worker)),
         (Screen::OperationPart(worker, arm), Click::Op(OpClick::Add { id: worker, part: arm, op: crate::core::surgery::OpKind::Remove, item: None }), false, Screen::Operations(worker)),
     ]

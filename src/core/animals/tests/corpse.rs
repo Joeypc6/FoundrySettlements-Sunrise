@@ -198,7 +198,7 @@ fn a_camp_keeps_a_body_per_the_rules_and_hunting_needs_a_table() {
 #[test]
 fn the_shared_advance_keeps_the_human_record_the_same() {
     use crate::core::corpses::{Corpse, Origin, Stage as RecordStage};
-    let mut record = Corpse { id: 1, name: "x".into(), origin: Origin::Colonist, human: true, faction: None, died: 0, pos: [0, 64, 0], rot: 0.0, placed: true, last: 0, apparel: vec![], gear: vec![], gear_key: 0, risen: false, person: None, held_by: None, snapshot: None };
+    let mut record = Corpse { id: 1, name: "x".into(), origin: Origin::Colonist, human: true, faction: None, died: 0, pos: [0, 64, 0], rot: 0.0, placed: true, last: 0, apparel: vec![], gear: vec![], gear_key: 0, risen: false, person: None, held_by: None, snapshot: None, look: None };
     record.advance(1.0, days(FRESH_DAYS) + 10);
     assert_eq!(record.stage(), RecordStage::Rotting);
     record.advance(1.0, days(ROTTING_DAYS));

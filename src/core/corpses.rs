@@ -111,14 +111,103 @@ pub enum Stage {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Gear {
     pub item: String,
-    /// The colony sim: apparel worn by someone who died is tainted; a held tool or weapon never is.
     pub tainted: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub slot: Option<Slot>,
 }
 
 impl Gear {
-    /// The item that was in `slot` at the death: the armour slots are apparel.
     pub fn from_slot(item: &str, slot: Slot) -> Self {
-        Gear { item: item.to_owned(), tainted: Slot::ARMOUR.contains(&slot) }
+        Gear { item: item.to_owned(), tainted: Slot::ARMOUR.contains(&slot), slot: Some(slot) }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Default, Serialize, Deserialize)]
+pub struct CorpseAppearance {
+    #[serde(default)]
+    pub job: String,
+    #[serde(default)]
+    pub female: bool,
+    #[serde(default)]
+    pub variant: u8,
+    #[serde(default)]
+    pub suffix: u8,
+    #[serde(default)]
+    pub outfit: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub limbs: Vec<u8>,
+    #[serde(default)]
+    pub head_missing: bool,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub raider_kind: String,
+    #[serde(default)]
+    pub raider_variant: u8,
+    #[serde(default)]
+    pub yaw: f32,
+}
+
+pub fn look_traits(name: &str, look_uuid: u128) -> (bool, u8, u8) {
+    let bits = (look_uuid as u64) ^ ((look_uuid >> 64) as u64);
+    (super::people::female(name, look_uuid), (bits % 3) as u8 + 1, ((bits >> 8) % 4) as u8)
+}
+
+pub fn yaw_of(seed: u128) -> f32 {
+    let bits = (seed as u64) ^ ((seed >> 64) as u64);
+    ((bits >> 16) % 360) as f32
+}
+
+pub fn appearance_of_colonist(c: &super::camp::Colonist, job: &str, look_uuid: u128) -> CorpseAppearance {
+    let (female, variant, suffix) = look_traits(&c.name, look_uuid);
+    let outfit = c.apparel.wears(super::apparel::Layer::Middle) && !c.apparel.worn().iter().any(|g| g.layer == super::garments::Layer::Middle);
+    let sig = super::body_look::limb_states(&c.body);
+    let limbs = if sig.is_natural() { Vec::new() } else { super::body_look::encode(&sig) };
+    let head_missing = c
+        .body
+        .find(super::body::Kind::Head, super::body::Side::Center)
+        .is_some_and(|i| matches!(c.body.parts[i].state, super::body::State::Missing));
+    CorpseAppearance {
+        job: job.to_owned(),
+        female,
+        variant,
+        suffix,
+        outfit,
+        limbs,
+        head_missing,
+        raider_kind: String::new(),
+        raider_variant: 0,
+        yaw: yaw_of(look_uuid),
+    }
+}
+
+pub fn appearance_of_guest(name: &str, uuid: u128) -> CorpseAppearance {
+    let (female, variant, suffix) = look_traits(name, uuid);
+    CorpseAppearance {
+        job: "none".to_owned(),
+        female,
+        variant,
+        suffix,
+        outfit: false,
+        limbs: Vec::new(),
+        head_missing: false,
+        raider_kind: String::new(),
+        raider_variant: 0,
+        yaw: yaw_of(uuid),
+    }
+}
+
+pub fn appearance_of_raider(kind: &str, uuid: u128) -> CorpseAppearance {
+    let bits = (uuid as u64) ^ ((uuid >> 64) as u64);
+    CorpseAppearance {
+        job: String::new(),
+        female: false,
+        variant: 1,
+        suffix: 0,
+        outfit: false,
+        limbs: Vec::new(),
+        head_missing: false,
+        raider_kind: kind.to_owned(),
+        raider_variant: (bits & 0xFF) as u8,
+        yaw: yaw_of(uuid),
     }
 }
 
@@ -165,6 +254,8 @@ pub struct Corpse {
     /// Snapshot of the dead colonist for revival serum; stripped once dessicated (`rot >= 2.0`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub snapshot: Option<super::revival::DeadColonist>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub look: Option<CorpseAppearance>,
 }
 
 /// The rot value at which the remains are gone.
@@ -268,7 +359,7 @@ impl Camp {
         let pos = if at == [0, 0, 0] { self.center } else { at };
         self.next_corpse += 1;
         let id = self.next_corpse;
-        self.corpses.push(Corpse { id, name, origin, human, faction, died: now, pos, rot: 0.0, placed: false, last: now, apparel: Vec::new(), gear: Vec::new(), gear_key: 0, risen: false, person: None, held_by: None, snapshot: None });
+        self.corpses.push(Corpse { id, name, origin, human, faction, died: now, pos, rot: 0.0, placed: false, last: now, apparel: Vec::new(), gear: Vec::new(), gear_key: 0, risen: false, person: None, held_by: None, snapshot: None, look: None });
         while self.corpses.len() > MAX_CORPSES {
             // Dessicated remains first, then a stranger's, then the oldest; never one in a player's arms.
             let first = |f: fn(&Corpse) -> bool| self.corpses.iter().position(|c| c.held_by.is_none() && f(c));
@@ -296,6 +387,12 @@ impl Camp {
     pub fn set_corpse_snapshot(&mut self, corpse: u32, snapshot: super::revival::DeadColonist) {
         if let Some(c) = self.corpses.iter_mut().find(|c| c.id == corpse) {
             c.snapshot = Some(snapshot);
+        }
+    }
+
+    pub fn set_corpse_look(&mut self, corpse: u32, look: CorpseAppearance) {
+        if let Some(c) = self.corpses.iter_mut().find(|c| c.id == corpse) {
+            c.look = Some(look);
         }
     }
 

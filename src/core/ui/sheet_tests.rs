@@ -375,34 +375,38 @@ fn orders_and_zones_open_the_work_orders_and_every_hut() {
 fn the_trade_rows_stand_for_the_chest_pages_deals() {
     let mut f = fixture();
     let (p, t) = f.sheet(Screen::Trade);
-    let sell = |item: &str| Click::Trade(Deal::Sell(item.into()));
-    // Buy for what is left (the sold-out arrows stand for nothing), the captive, the hireling, then what
-    // the colony can sell: never the emeralds, and not what no trader takes.
-    assert_eq!(
-        clicks(&t),
-        vec![
-            Click::Trade(Deal::Buy(0)),
-            Click::Trade(Deal::Buy(2)),
-            Click::Trade(Deal::Captive(0)),
-            Click::Trade(Deal::Hire(901)),
-            sell("minecraft:iron_ingot"),
-            sell("minecraft:wheat"),
-        ]
-    );
+    let adj = |item: &str| Click::Trade(Deal::AdjustItem { item: item.into(), delta: 0 });
+    // Two-sided trade window: Accept, Reset, merged accepted items (sorted), captive, then hireling.
+    // Never emeralds; unaccepted items (dirt) are greyed out with Click::Nothing.
+    let c = clicks(&t);
+    assert!(c.contains(&Click::Trade(Deal::Accept)));
+    assert!(c.contains(&Click::Trade(Deal::Reset)));
+    assert!(c.contains(&adj("minecraft:iron_ingot")));
+    assert!(c.contains(&adj("minecraft:wheat")));
+    assert!(c.contains(&Click::Trade(Deal::ToggleCaptive(0))));
+    assert!(c.contains(&Click::Trade(Deal::Hire(901))));
+    assert!(!c.contains(&adj("minecraft:emerald")));
+    assert!(!c.contains(&adj("minecraft:dirt")));
     for want in ["Treasury: 64 emeralds", "Carries 120 emeralds", "Hartley", "Fee: 18 emeralds"] {
         assert!(texts_and_values(&p).iter().any(|s| s.contains(want)), "{want}");
     }
-    // Sell is a left click, All the same row as a right click.
-    let row = t.rows.iter().position(|c| *c == sell("minecraft:wheat")).unwrap() as u16;
+    // Quantity controls send Act::TradeStep with row * 8 + op.
+    let row = t.rows.iter().position(|c| *c == adj("minecraft:wheat")).unwrap() as u16;
     let (view, _) = f.view(Screen::Trade, f.camp.owner);
     let ids = sendable(&view);
-    assert!(ids.contains(&Id::new(Act::SheetRow, row)), "Sell");
-    assert!(ids.contains(&Id::new(Act::SheetRow, row).with_right(true)), "All");
-    // A caravan that is leaving deals no more: every deal button but the hire is dead.
+    assert!(ids.contains(&Id::new(Act::TradeStep, row * 8 + 0)), "Sell all");
+    assert!(ids.contains(&Id::new(Act::TradeStep, row * 8 + 1)), "Sell 10");
+    assert!(ids.contains(&Id::new(Act::TradeStep, row * 8 + 2)), "Sell 1");
+    // A caravan that is leaving deals no more: every deal button/row except the hire is disabled.
     f.camp.trade.caravan.as_mut().unwrap().departing = true;
     let (p, t) = f.sheet(Screen::Trade);
     for (i, b) in buttons(&p) {
         assert_eq!(b.enabled, matches!(t.rows[i], Click::Trade(Deal::Hire(_))), "{i}: {:?}", t.rows[i]);
+    }
+    for r in &p.rows {
+        if let Row::Trade { enabled, .. } = r {
+            assert!(!enabled, "departing caravan disables trade rows");
+        }
     }
     // Nobody here: the hireling can still be hired.
     f.camp.trade.caravan = None;

@@ -73,6 +73,19 @@ pub enum Row {
     Goods { icon: String, title: Txt, sub: Txt, value: Txt, tone: Tone, buttons: Vec<RowButton>, tip: Option<Txt> },
     /// A plain label that explains itself under the pointer (a trait); pressing it does nothing.
     Hint { text: Txt, tip: Txt },
+    /// A two-sided trade row: colony count left, price, buy/sell quantity controls, trader count right.
+    Trade {
+        icon: String,
+        title: Txt,
+        colony: u32,
+        trader: u32,
+        price: Txt,
+        price_tone: Tone,
+        qty: i32,
+        accepted: bool,
+        enabled: bool,
+        tip: Option<Txt>,
+    },
 }
 
 /// A button of a [`Row::Goods`].
@@ -105,6 +118,7 @@ impl Row {
             Row::Part { act, .. } | Row::Item { act, .. } | Row::Skill { act, .. } => *act,
             Row::Button { .. } => true,
             Row::Goods { buttons, .. } => buttons.iter().any(|b| b.enabled),
+            Row::Trade { accepted, enabled, colony, trader, .. } => *accepted && *enabled && (*colony > 0 || *trader > 0),
         }
     }
 
@@ -146,6 +160,11 @@ impl Row {
                     b.label.keys(out);
                     b.tip.iter().for_each(|t| t.keys(out));
                 }
+            }
+            Row::Trade { title, price, tip, .. } => {
+                title.keys(out);
+                price.keys(out);
+                tip.iter().for_each(|t| t.keys(out));
             }
         }
     }
@@ -228,6 +247,19 @@ impl Row {
                 text.write(w);
                 tip.write(w);
             }
+            Row::Trade { icon, title, colony, trader, price, price_tone, qty, accepted, enabled, tip } => {
+                w.u8(10);
+                w.str(icon);
+                title.write(w);
+                w.u32(*colony);
+                w.u32(*trader);
+                price.write(w);
+                w.u8(*price_tone as u8);
+                w.u32(*qty as u32);
+                w.bool(*accepted);
+                w.bool(*enabled);
+                write_opt(w, tip);
+            }
         }
     }
 
@@ -265,6 +297,18 @@ impl Row {
                 Row::Goods { icon, title, sub, value, tone, buttons, tip }
             }
             9 => Row::Hint { text: Txt::read(r, 0)?, tip: Txt::read(r, 0)? },
+            10 => Row::Trade {
+                icon: r.str()?,
+                title: Txt::read(r, 0)?,
+                colony: r.u32()?,
+                trader: r.u32()?,
+                price: Txt::read(r, 0)?,
+                price_tone: tone(r)?,
+                qty: r.u32()? as i32,
+                accepted: r.bool()?,
+                enabled: r.bool()?,
+                tip: read_opt(r)?,
+            },
             _ => return None,
         })
     }
