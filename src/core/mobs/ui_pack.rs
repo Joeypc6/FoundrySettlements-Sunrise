@@ -50,6 +50,7 @@ pub(crate) fn view(camp: &Camp, uuid: u128, player: u128, live: &Live, scroll: u
                 sub: Txt::lit(String::new()),
                 value: Txt::lit(format!("x{count}")),
                 tone: Tone::Ink,
+                tip: None,
                 buttons: vec![btn],
             };
             b.act(row, click);
