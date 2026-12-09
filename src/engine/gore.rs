@@ -4,21 +4,47 @@
 //! Client-side only: the server never reads it and nothing about it is stored in blocks or items or sent on the wire.
 
 use crate::core::gore::{self as core, GoreMode};
+use crate::core::part_models;
 use mod_api::*;
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
 /// The registered setting's handle, kept for reads.
 static KEY: OnceLock<SettingKey> = OnceLock::new();
+static PART_ITEMS: OnceLock<Vec<ItemKey>> = OnceLock::new();
+
+struct PartGroundExtensions;
+
+impl ClientItemExtensions for PartGroundExtensions {
+    fn should_bob_as_entity(&self, _host: &dyn ClientHost, _stack: &ItemStack) -> bool {
+        false
+    }
+
+    fn should_spread_as_entity(&self, _host: &dyn ClientHost, _stack: &ItemStack) -> bool {
+        false
+    }
+}
 
 /// Register the toggle (label and tooltip are lang keys).
 pub fn register(r: &mut dyn Registrar) {
     super::gore_client::register(r);
+    let keys = part_models::all_part_specs().into_iter().map(|spec| r.item_key(&spec.item_id)).collect();
+    let _ = PART_ITEMS.set(keys);
     let spec = SettingSpec::toggle(core::KEY, "setting.foundry_settlements.gore", core::DEFAULT).tooltip("setting.foundry_settlements.gore.tip");
     match r.register_setting(spec) {
         Ok(key) => {
             let _ = KEY.set(key);
         }
         Err(e) => log::error!("Foundry Settlements: the gore setting was refused: {e}"),
+    }
+}
+
+pub fn register_client_item_extensions(extensions: &mut dyn ClientItemExtensionsRegistrar) {
+    let Some(keys) = PART_ITEMS.get() else { return };
+    let provider: Arc<dyn ClientItemExtensions> = Arc::new(PartGroundExtensions);
+    for &item in keys {
+        if let Err(e) = extensions.client_item_extensions(item, Arc::clone(&provider)) {
+            log::error!("Foundry Settlements: part ground item extension refused: {e}");
+        }
     }
 }
 

@@ -121,6 +121,10 @@ impl Hooks for Mod {
         engine::gore::register_property(event);
     }
 
+    fn register_client_item_extensions(&self, _cx: &RegistrationContext, event: &mut RegisterClientItemExtensionsEvent<'_>) {
+        engine::gore::register_client_item_extensions(event.extensions);
+    }
+
     /// The blood decal's and the placed body parts' gore/clean switch: the blockstate `sunrise:select`s read
     /// `foundry_settlements:gore`, each player's own option (client).
     fn register_block_state_models(&self, _cx: &RegistrationContext, event: &mut RegisterBlockStateModelsEvent<'_>) {
