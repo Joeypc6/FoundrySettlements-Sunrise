@@ -80,6 +80,44 @@ fn item_id(host: &dyn Host, res: &ItemResource) -> Option<String> {
     res.item().id(host).map(str::to_owned)
 }
 
+pub(crate) fn cell_state(host: &mut dyn ServerHost, level: LevelRef, pos: Pos) -> crate::core::placement::CellState {
+    use crate::core::placement::CellState;
+    let Some(state) = level.block_state(&*host, pos) else {
+        return CellState::Unloaded;
+    };
+    let Some(id) = state.block().id(&*host).map(str::to_owned) else {
+        return CellState::Unloaded;
+    };
+    if matches!(id.as_str(), "minecraft:water" | "minecraft:lava" | "minecraft:bubble_column" | "minecraft:fire" | "minecraft:soul_fire") {
+        return CellState::Fluid;
+    }
+    let states = host.block_states();
+    if crate::core::reads_as_air(&id, states.is_air(state) == Some(true), states.replaceable(state) == Some(true)) {
+        return CellState::Air;
+    }
+    let container = level.capability(host, &ITEMS, pos, None).is_some();
+    CellState::Solid { id, container }
+}
+
+pub(crate) fn stockpile_counts(host: &mut dyn ServerHost, level: LevelRef, stockpiles: &[Pos]) -> Counts {
+    let mut counts = Counts::new();
+    for &p in stockpiles {
+        let Some(cap) = level.capability(host, &ITEMS, p, None) else { continue };
+        for i in 0..cap.size(host) {
+            let n = cap.amount(host, i);
+            if n == 0 {
+                continue;
+            }
+            if let Some(res) = cap.resource(host, i) {
+                if let Some(id) = item_id(host, &res) {
+                    *counts.entry(id).or_default() += n;
+                }
+            }
+        }
+    }
+    counts
+}
+
 impl<'h, 'c> SunriseWorld<'h, 'c> {
     fn cargo_mut(&mut self, c: ColonistId) -> Option<&mut Cargo> {
         let uuid = *self.uuids.get(&c)?;

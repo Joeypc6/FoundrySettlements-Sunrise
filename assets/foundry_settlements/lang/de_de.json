@@ -2965,5 +2965,13 @@
   "ui.foundry_settlements.build_zone_restricted": "Sperrzone",
   "ui.foundry_settlements.build_zone_forest": "Forstzone",
   "ui.foundry_settlements.build_zone_mine": "Minenzone",
-  "ui.foundry_settlements.build_zone_pasture": "Weidezone"
+  "ui.foundry_settlements.build_zone_pasture": "Weidezone",
+  "key.foundry_settlements.build_rotate": "Bau-Vorschau drehen",
+  "hud.foundry_settlements.build_hint": "R drehen, Klick platzieren, Esc abbrechen",
+  "error.foundry_settlements.placement_blocked": "blockiert durch %s (darf nicht abgebaut werden)",
+  "error.foundry_settlements.placement_no_floor": "benötigt einen festen Boden darunter",
+  "error.foundry_settlements.placement_zone_pending": "Zonen werden mit dem Zonenwerkzeug platziert",
+  "message.foundry_settlements.build_too_far": "Zu weit entfernt zum Platzieren.",
+  "message.foundry_settlements.build_order_placed": "Auftrag #%s platziert: %s.",
+  "message.foundry_settlements.build_place_refused": "Kann hier nicht platziert werden: %s."
 }

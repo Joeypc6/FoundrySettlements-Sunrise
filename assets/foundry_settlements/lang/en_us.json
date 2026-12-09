@@ -2965,5 +2965,13 @@
   "ui.foundry_settlements.build_zone_restricted": "Restricted zone",
   "ui.foundry_settlements.build_zone_forest": "Forest zone",
   "ui.foundry_settlements.build_zone_mine": "Mine zone",
-  "ui.foundry_settlements.build_zone_pasture": "Pasture zone"
+  "ui.foundry_settlements.build_zone_pasture": "Pasture zone",
+  "key.foundry_settlements.build_rotate": "Rotate build ghost",
+  "hud.foundry_settlements.build_hint": "R rotate, click place, Esc cancel",
+  "error.foundry_settlements.placement_blocked": "blocked by %s which may not be cleared",
+  "error.foundry_settlements.placement_no_floor": "needs a solid floor underneath",
+  "error.foundry_settlements.placement_zone_pending": "zone placement uses the zone tool",
+  "message.foundry_settlements.build_too_far": "Too far away to place.",
+  "message.foundry_settlements.build_order_placed": "Order #%s placed: %s.",
+  "message.foundry_settlements.build_place_refused": "Cannot place here: %s."
 }
