@@ -2258,7 +2258,7 @@ fn screens_roster_priorities_stock_research() {
     // Stock: the window lists the real count.
     let (stock, _) = super::ui::build::view(&camp, Screen::Stock, camp.owner, &live, 0).unwrap();
     let super::ui::view::Body::Stock(stock) = stock.body else { panic!("the stock window") };
-    let super::ui::paper::Row::Goods { value, .. } = &stock.rows[0] else { panic!("an item row") };
+    let super::ui::paper::Row::Goods { value, .. } = stock.rows.iter().find(|r| matches!(r, super::ui::paper::Row::Goods { .. })).expect("an item row") else { unreachable!() };
     assert_eq!(super::ui::paper_tests::en(value), "80 in stock");
     // Research: choosing a topic and pressing Start asks for it to start (the camp's tick answers); close returns None.
     let targets = |camp: &Camp| super::ui::build::view(camp, Screen::Research, camp.owner, &live, 0).unwrap().1;

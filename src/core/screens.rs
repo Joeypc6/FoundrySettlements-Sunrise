@@ -196,6 +196,8 @@ pub struct Live {
     pub gear: Vec<(ColonistId, Vec<(Slot, String)>)>,
     /// The stockpile's contents.
     pub stock: Counts,
+    /// Detailed colony stock across all storage kinds (for the Stock tab).
+    pub stock_entries: Vec<super::stock::StockEntry>,
     /// Build progress per order: id, blocks in place, blocks in all.
     pub orders: Vec<(u32, u32, u32)>,
     /// The bills the open hut's Upgrade, Repair and Remove would build (the adapter knows the styles).

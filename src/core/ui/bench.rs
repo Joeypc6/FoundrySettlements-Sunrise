@@ -45,7 +45,7 @@ pub(super) fn page<'a>(mut b: Rows<'a>, live: &Live) -> Sheet<'a> {
             RowButton { label: Txt::lit("+"), tip: None, right: false, enabled: more, marked: false },
             RowButton { label: Txt::lit("-"), tip: None, right: true, enabled: may, marked: false },
         ];
-        let row = Row::Goods { icon: def.id.to_owned(), title: item_txt(def.id), sub, value: Txt::lit(format!("x{}", bill.left)), tone, buttons };
+        let row = Row::Goods { icon: def.id.to_owned(), title: item_txt(def.id), sub, value: Txt::lit(format!("x{}", bill.left)), tone, buttons, tip: None };
         b.act(row, click);
     }
     if camp.fabrication.is_empty() {
@@ -63,7 +63,7 @@ pub(super) fn page<'a>(mut b: Rows<'a>, live: &Live) -> Sheet<'a> {
             None => (Txt::Template { en: "%s | %s".into(), args: vec![materials(def), skill] }, Tone::Muted, Some(Txt::Template { en: "%s. %s".into(), args: vec![materials(def), secs] })),
         };
         let order = RowButton { label: Txt::key("ui.foundry_settlements.bench_order"), tip, right: false, enabled: may && locked.is_none(), marked: camp.fabrication.queued(def.id) > 0 };
-        let row = Row::Goods { icon: def.id.to_owned(), title: item_txt(def.id), sub, value: percent(def), tone, buttons: vec![order] };
+        let row = Row::Goods { icon: def.id.to_owned(), title: item_txt(def.id), sub, value: percent(def), tone, buttons: vec![order], tip: None };
         b.act(row, click);
     }
     Sheet {
