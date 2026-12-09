@@ -503,7 +503,7 @@ impl Camp {
 
     /// One pass of trading: stockpile moves, the caravan, the guests and the random events.
     pub fn trade_tick(&mut self, w: &mut dyn World, now: u64) {
-        if self.colonists.iter().all(|c| c.prisoner.is_some()) {
+        if !self.colonists.is_empty() && self.colonists.iter().all(|c| c.prisoner.is_some()) {
             return;
         }
         if self.rt.trade.last.is_some_and(|t| now >= t && now < t + SCAN) {
