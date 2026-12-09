@@ -1798,6 +1798,34 @@ impl World for SunriseWorld<'_, '_> {
         Ok(caught)
     }
 
+    fn fish_ink(&mut self, c: ColonistId, water: Pos) -> Result<Vec<(String, u32)>, Reason> {
+        if self.block_id(water).as_deref() != Some("minecraft:water") {
+            return Err(Reason::Refused("no water there".into()));
+        }
+        if self.cargo_mut(c).is_none() {
+            return Err(Reason::Unloaded);
+        }
+        let item_id = if super::mobs::water::has_glow_squid_near(&**self.host.borrow(), self.level, water) {
+            "minecraft:glow_ink_sac"
+        } else {
+            "minecraft:ink_sac"
+        };
+        let key = self
+            .host
+            .borrow()
+            .item_key(&Identifier::parse(item_id).map_err(|_| Reason::Refused("bad item".into()))?)
+            .ok_or_else(|| Reason::Refused("unknown ink sac".into()))?;
+        let stack = ItemStack::new(key, 1).ok_or_else(|| Reason::Refused("empty stack".into()))?;
+        self.cargo_mut(c).ok_or(Reason::Unloaded)?.add(stack);
+        let at = [f64::from(water[0]) + 0.5, f64::from(water[1]) + 0.5, f64::from(water[2]) + 0.5];
+        self.gesture(c, at, true);
+        Ok(vec![(item_id.to_owned(), 1)])
+    }
+
+    fn water_life_near(&self, water: Pos) -> crate::core::mobs::water::WaterCounts {
+        super::mobs::water::count_near(&**self.host.borrow(), self.level, water)
+    }
+
     /// The tool's stack wears by `amount` (`ItemStack::hurt_and_break`): the damage stays on the stack,
     /// which goes back where it was; at its most damage the rod breaks away and is not given back.
     fn wear_tool(&mut self, c: ColonistId, tool: &str, amount: i32) -> Result<bool, Reason> {

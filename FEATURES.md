@@ -176,7 +176,7 @@ core unit test for pure logic (`cargo test --lib`). Status: Done / Partial / Tod
 | 152 | Animals | Wild wolves and bears hunt when hungry; foxes steal stockpile food | Todo | MOBS P3 (P0 seam in place) |
 | 153 | Animals | Wild beasts: panda and bear revenge, overworld hoglins, tameable ravager | Todo | MOBS P4 (P0 seam in place) |
 | 154 | Animals | Apiary work for the beekeeper; armadillo brushing; bat guano | Todo | MOBS P5 (P0 seam in place) |
-| 155 | Work | Water life changes the Fisher's catch | Todo | MOBS P6 (P0 seam in place) |
+| 155 | Work | Water life changes the Fisher's catch | Partial | MOBS P6 (`core/mobs/water.rs`, `core/fishing.rs`, `core/chores.rs`, `core/ui/hut.rs`, `engine/mobs/water.rs`, `engine/world.rs`): 12-block `water_life` data-map scan per cast (`school` >=3 x1.25 / 0 x0.8, `helper` dolphin x1.25 + luck +1, `ink` squid/glow squid 10% ink sac or glow ink sac), `fisher_water_life` switch, Fisher hut "Fish nearby: %s" line, and `/foundry debug mobs fish`; unit `core::tests::fishing_tests` (`water_life_multipliers_ink_chance_and_off_switch`, `dolphin_adds_luck_and_squids_yield_ink_sacs`); not on the PC yet (`specs/MOBS.md` 5) |
 | 156 | Death | Unburied human corpses rise at night as zombie, husk or drowned | Todo | MOBS D1 (P0 seam in place) |
 | 157 | Health | Doctor job cures downed zombie villagers (who they become: rows 195, 196) | Todo | MOBS D2 (P0 seam in place) |
 | 158 | Threats | Sleepless colonists draw phantoms | Todo | MOBS D3 (P0 seam in place) |

@@ -48,6 +48,7 @@ struct Mock {
     thrown: Vec<String>,
     /// Fish caught.
     caught: Vec<String>,
+    water_life: super::mobs::water::WaterCounts,
     /// F57: the luck of each cast, the loot the mock gives (cycled), tools worn out.
     luck: Vec<f32>,
     loot: Vec<(&'static str, u32)>,
@@ -879,6 +880,17 @@ impl World for Mock {
         self.caught.push(item.to_owned());
         self.luck.push(luck);
         Ok(vec![(item.to_owned(), n)])
+    }
+    fn fish_ink(&mut self, c: ColonistId, water: Pos) -> Result<Vec<(String, u32)>, Reason> {
+        if self.block(water).id() != Some("minecraft:water") {
+            return Err(Reason::Refused("no water there".into()));
+        }
+        add(self.cargo.entry(c).or_default(), "minecraft:ink_sac", 1);
+        self.caught.push("minecraft:ink_sac".to_owned());
+        Ok(vec![("minecraft:ink_sac".to_owned(), 1)])
+    }
+    fn water_life_near(&self, _water: Pos) -> super::mobs::water::WaterCounts {
+        self.water_life
     }
     fn wear_tool(&mut self, c: ColonistId, tool: &str, amount: i32) -> Result<bool, Reason> {
         // The stack's damage, as the real game keeps it on the item: a fishing rod has 64 durability.
