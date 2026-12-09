@@ -521,7 +521,7 @@ fn draw_garments(draw: &mut dyn BlockEntityDrawContext, citizen: &ModelPart, wor
         let quality = Quality::ALL.get(w.quality as usize).copied().unwrap_or(Quality::Normal);
         let model = &mut models[w.kind as usize];
         copy_pose(citizen, model);
-        draw.model_part(model, garment_sprite(kind), tint(kind, material, quality, w.tainted) & tint_mask(hurt));
+        draw.model_part(model, garment_sprite(kind), mul_tint(tint(kind, material, quality, w.tainted), hurt));
     }
 }
 
@@ -920,7 +920,99 @@ fn draw_mark(draw: &mut dyn BlockEntityDrawContext, age: f32, mark: u8) {
 }
 
 /// Player-sized, as MineColonies draws its citizens.
-const SCALE: f32 = 0.9375;
+pub(super) const SCALE: f32 = 0.9375;
+
+pub(super) fn pose_lying_still(root: &mut ModelPart, dims: &body_look::Dims, head_missing: bool) {
+    for name in ["head", "hat", "body", "right_arm", "left_arm", "right_leg", "left_leg"] {
+        if let Some(p) = root.get_child_mut(name) {
+            (p.x_rot, p.y_rot, p.z_rot) = (0.0, 0.0, 0.0);
+        }
+    }
+    pose_body(root, 3, 0.0);
+    hide_limbs(root, dims);
+    if head_missing {
+        for name in ["head", "hat"] {
+            if let Some(p) = root.get_child_mut(name) {
+                p.visible = false;
+            }
+        }
+    }
+}
+
+pub(super) fn draw_lying_citizen(
+    draw: &mut dyn BlockEntityDrawContext,
+    look: &Look,
+    head: Option<&ItemStack>,
+    head_missing: bool,
+    tint: u32,
+) -> Result<(), String> {
+    let mut look = look.clone();
+    if !look.outfit {
+        look.job = "none".into();
+        look.working = false;
+        look.meta.clear();
+    }
+    let (key, sprite) = names(&look);
+    let sig = body_look::decode(&look.limbs);
+    let dims = body_look::dims(&sig);
+    let Ok(mut guard) = MODELS.lock() else { return Ok(()) };
+    let models = guard.get_or_insert_with(HashMap::new);
+    if models.len() >= 4 * SIG_CACHE {
+        models.clear();
+    }
+    let mkey = format!("{key}#{}", sig.key());
+    if !models.contains_key(&mkey) {
+        let Some(model) = bake_dims(&key, &dims).or_else(|| bake_dims("none_male", &dims)) else {
+            return Err(format!("no citizen model {key}"));
+        };
+        models.insert(mkey.clone(), model);
+    }
+    let Some(root) = models.get_mut(&mkey) else { return Ok(()) };
+    let prev_head = root.get_child("head").map(|p| p.visible);
+    let prev_hat = root.get_child("hat").map(|p| p.visible);
+    apply_rules(&key, root, &look);
+    pose_lying_still(root, &dims, head_missing);
+    let drawn = draw.model_part(root, &sprite, tint);
+    let garments: Vec<WornGarment> = if head_missing {
+        look.garments
+            .iter()
+            .filter(|w| !kind_of(w.kind).is_some_and(|k| k.coverage().overlaps(garments::Coverage::HEAD)))
+            .cloned()
+            .collect()
+    } else {
+        look.garments.clone()
+    };
+    let armour: Vec<Worn> = if head_missing {
+        look.armour.iter().filter(|w| w.slot != 0).cloned().collect()
+    } else {
+        look.armour.clone()
+    };
+    let torso_covered = !body_look::torso_cues_visible(covers(&garments, garments::Coverage::TORSO), armour.iter().any(|w| w.slot == 1));
+    draw_limbs(draw, root, &sig, GoreMode::of(GORE_ON.load(Ordering::Relaxed)), torso_covered, tint);
+    draw_garments(draw, root, &garments, tint, &sig);
+    draw_armour(draw, root, &armour, tint, &sig);
+    if !head_missing {
+        if let (Some(stack), Some(h)) = (head, root.get_child("head")) {
+            draw.push();
+            draw.translate([h.x / 16.0, h.y / 16.0, h.z / 16.0]);
+            draw.rotate_about([0.0, 0.0, 1.0], h.z_rot.to_degrees(), [0.0; 3]);
+            draw.rotate_about([0.0, 1.0, 0.0], h.y_rot.to_degrees(), [0.0; 3]);
+            draw.rotate_about([1.0, 0.0, 0.0], h.x_rot.to_degrees(), [0.0; 3]);
+            draw.translate([0.0, -0.25, 0.0]);
+            draw.rotate_about([0.0, 1.0, 0.0], 180.0, [0.0; 3]);
+            draw.scale([0.625, -0.625, -0.625]);
+            draw.item(stack, ItemDisplayContext::Head, None, 0);
+            draw.pop();
+        }
+    }
+    if let (Some(vis), Some(p)) = (prev_head, root.get_child_mut("head")) {
+        p.visible = vis;
+    }
+    if let (Some(vis), Some(p)) = (prev_hat, root.get_child_mut("hat")) {
+        p.visible = vis;
+    }
+    if drawn { Ok(()) } else { Err(format!("no sprite {sprite}")) }
+}
 
 pub struct CitizenLayer;
 
@@ -1052,7 +1144,7 @@ pub(super) fn draw_armour(draw: &mut dyn BlockEntityDrawContext, citizen: &Model
             } else {
                 0xFFFFFF
             };
-            let color = (color as u32 & 0xFFFFFF) & tint_mask(tint);
+            let color = mul_tint(color as u32, tint);
             draw_sprite(draw, model, &layer.sprite, color);
         }
     }
@@ -1134,13 +1226,17 @@ fn draw_limbs(draw: &mut dyn BlockEntityDrawContext, citizen: &ModelPart, sig: &
         return;
     }
     copy_pose(citizen, &mut cache.model);
+    let head_hidden = citizen.get_child("head").is_some_and(|h| !h.visible);
+    if let Some(h) = cache.model.get_child_mut("head") {
+        h.visible = !head_hidden;
+    }
     for (p, on) in body_look::parts().iter().zip(shown.iter()) {
         let Some(parent) = cache.model.get_child_mut(&p.parent) else { continue };
         if let Some(c) = parent.get_child_mut(&p.id) {
             c.visible = *on;
         }
     }
-    let color = tint_mask(tint) & 0xFFFFFF;
+    let color = mul_tint(0xFFFFFF, tint);
     let lit = if mode == GoreMode::On { LIMBS_GORE_SPRITE } else { LIMBS_SPRITE };
     if !draw.model_part(&cache.model, lit, color) {
         log_once(lit, || format!("foundry: no limb sprite {lit}"));
@@ -1194,9 +1290,14 @@ fn draw_sprite(draw: &mut dyn BlockEntityDrawContext, model: &ModelPart, sprite:
     log_once(sprite, || format!("foundry: no armour sprite {sprite}"));
 }
 
-/// The hurt flash reddens armour too.
-fn tint_mask(tint: u32) -> u32 {
-    if tint == 0xFFFFFF { 0xFFFFFF } else { 0xFF8080 }
+pub(super) fn mul_tint(color: u32, tint: u32) -> u32 {
+    if tint == 0xFFFFFF {
+        return color & 0xFFFFFF;
+    }
+    let r = (((color >> 16) & 0xFF) * ((tint >> 16) & 0xFF)) / 255;
+    let g = (((color >> 8) & 0xFF) * ((tint >> 8) & 0xFF)) / 255;
+    let b = ((color & 0xFF) * (tint & 0xFF)) / 255;
+    (r << 16) | (g << 8) | b
 }
 
 /// Before any look arrived: an unemployed citizen chosen by the entity id.
@@ -1261,8 +1362,7 @@ pub fn register(r: &mut dyn Registrar) {
 }
 
 pub fn look_traits(name: &str, look_uuid: u128) -> (bool, u8, u8) {
-    let bits = (look_uuid as u64) ^ ((look_uuid >> 64) as u64);
-    (crate::core::people::female(name, look_uuid), (bits % 3) as u8 + 1, ((bits >> 8) % 4) as u8)
+    crate::core::corpses::look_traits(name, look_uuid)
 }
 
 /// Server: what each loaded colonist looks like and holds.
@@ -1541,36 +1641,42 @@ fn meta(carried: &crate::core::Counts, hand: &str, job: &str, working: bool) -> 
     out
 }
 
+pub(super) fn worn_from_stack(host: &dyn Host, slot: u8, stack: &ItemStack) -> Option<Worn> {
+    let item = stack.item().id(host).map(str::to_owned)?;
+    let res = ItemResource::of(stack);
+    let component = |id: &str| -> Option<Tag> {
+        let cid = ComponentId::new(id)?;
+        res.component(&cid).or_else(|| host.item_default_component(stack.item(), id))
+    };
+    let text = |t: &Tag| match t {
+        Tag::String(s) => Some(s.to_string_lossy()),
+        _ => None,
+    };
+    let equippable = component("minecraft:equippable");
+    log_once(&item, || format!("foundry: {item} equippable {equippable:?}"));
+    let asset = match equippable {
+        Some(Tag::Compound(c)) => c.get(&JavaString::from("asset_id")).and_then(text).unwrap_or_default(),
+        _ => String::new(),
+    };
+    let color = match component("minecraft:dyed_color") {
+        Some(Tag::Int(c)) => c & 0xFFFFFF,
+        Some(Tag::Compound(c)) => match c.get(&JavaString::from("rgb")) {
+            Some(Tag::Int(c)) => c & 0xFFFFFF,
+            _ => -1,
+        },
+        _ => -1,
+    };
+    Some(Worn { slot, item, asset, color })
+}
+
 /// Server: the armour a colonist wears, with each piece's equipment asset and dye.
 pub(super) fn worn(host: &dyn Host, living: LivingRef) -> Vec<Worn> {
     let mut out = Vec::new();
     for (i, slot) in [EquipmentSlot::Head, EquipmentSlot::Chest, EquipmentSlot::Legs, EquipmentSlot::Feet].into_iter().enumerate() {
         let Some(stack) = living.with_equipment(host, slot, |v| v.project()).flatten() else { continue };
-        let Some(item) = stack.item().id(host).map(str::to_owned) else { continue };
-        let res = ItemResource::of(&stack);
-        let component = |id: &str| -> Option<Tag> {
-            let cid = ComponentId::new(id)?;
-            res.component(&cid).or_else(|| host.item_default_component(stack.item(), id))
-        };
-        let text = |t: &Tag| match t {
-            Tag::String(s) => Some(s.to_string_lossy()),
-            _ => None,
-        };
-        let equippable = component("minecraft:equippable");
-        log_once(&item, || format!("foundry: {item} equippable {equippable:?}"));
-        let asset = match equippable {
-            Some(Tag::Compound(c)) => c.get(&JavaString::from("asset_id")).and_then(text).unwrap_or_default(),
-            _ => String::new(),
-        };
-        let color = match component("minecraft:dyed_color") {
-            Some(Tag::Int(c)) => c & 0xFFFFFF,
-            Some(Tag::Compound(c)) => match c.get(&JavaString::from("rgb")) {
-                Some(Tag::Int(c)) => c & 0xFFFFFF,
-                _ => -1,
-            },
-            _ => -1,
-        };
-        out.push(Worn { slot: i as u8, item, asset, color });
+        if let Some(w) = worn_from_stack(host, i as u8, &stack) {
+            out.push(w);
+        }
     }
     out
 }

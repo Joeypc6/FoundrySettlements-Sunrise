@@ -222,14 +222,21 @@ pub fn died(camp: &mut Camp, uuid: u128, kind: &str, at: Option<Vec3>, now: u64)
         camp.defer_filth(pos, super::filth::Kind::Blood, DEATH_BLOOD);
     }
     if let Some(rec_id) = turned_record {
-        let info = camp.kidnapped.iter().find(|r| r.info.record_id == rec_id).map(|r| (r.info.name.clone(), r.info.faction));
-        if let (Some((name, rf)), Some(at)) = (info, at) {
+        let info = camp.kidnapped.iter().find(|r| r.info.record_id == rec_id).map(|r| {
+            let look = super::corpses::appearance_of_colonist(&r.colonist, "none", r.look);
+            (r.info.name.clone(), r.info.faction, look)
+        });
+        if let (Some((name, rf, look)), Some(at)) = (info, at) {
             camp.raider_died(&name, Some(rf), at, now);
+            let body = camp.next_corpse;
+            camp.set_corpse_look(body, look);
             cap_bodies(camp);
         }
         super::turned::on_killed(camp, rec_id, now);
     } else if let (Some(name), Some(at)) = (body_name(kind), at) {
         camp.raider_died(name, faction, at, now);
+        let body = camp.next_corpse;
+        camp.set_corpse_look(body, super::corpses::appearance_of_raider(kind, uuid));
         cap_bodies(camp);
     }
     true

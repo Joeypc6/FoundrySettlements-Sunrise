@@ -175,7 +175,9 @@ impl Camp {
             self.last_visit = now;
             self.rt.jail.notes.push(line!("message.foundry_settlements.guest_killed", "%s was killed.", &v.name));
             self.on_guest_died(at, now);
-            self.add_corpse(v.name, super::corpses::Origin::Guest, true, None, at.unwrap_or(self.center), now);
+            let look = super::corpses::appearance_of_guest(&v.name, uuid);
+            let body = self.add_corpse(v.name, super::corpses::Origin::Guest, true, None, at.unwrap_or(self.center), now);
+            self.set_corpse_look(body, look);
             return true;
         }
         let guest = self.trade.guests.iter().find(|g| g.uuid == uuid).map(|g| g.name.clone());
@@ -184,7 +186,9 @@ impl Camp {
         }
         if let Some(name) = guest {
             self.on_guest_died(at, now);
-            self.add_corpse(name, super::corpses::Origin::Guest, true, None, at.unwrap_or(self.center), now);
+            let look = super::corpses::appearance_of_guest(&name, uuid);
+            let body = self.add_corpse(name, super::corpses::Origin::Guest, true, None, at.unwrap_or(self.center), now);
+            self.set_corpse_look(body, look);
         }
         true
     }
