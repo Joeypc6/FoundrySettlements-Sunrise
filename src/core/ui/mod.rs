@@ -15,6 +15,7 @@ pub mod activity;
 pub mod bench;
 pub mod body;
 pub mod build;
+pub mod build_window;
 pub mod compose;
 pub mod factions;
 pub mod graveyard;
@@ -44,7 +45,7 @@ use crate::core::screens::{Click, Screen};
 
 /// Whether `screen` is the hut window or the body sheet (both are paper windows).
 pub fn paper_screen(screen: Screen) -> bool {
-    matches!(screen, Screen::Hut(_) | Screen::HutTab(..) | Screen::Colonist(_) | Screen::ColonistTab(..))
+    matches!(screen, Screen::Hut(_) | Screen::HutTab(..) | Screen::Colonist(_) | Screen::ColonistTab(..) | Screen::Build(_))
 }
 
 /// The click a button id stands for in a paper window: a side tab, Back, Close, or a row of the
@@ -57,19 +58,28 @@ pub fn paper_resolve(t: &build::Targets, id: ids::Id) -> Option<Click> {
     let (window, who) = match t.screen {
         Screen::Hut(w) | Screen::HutTab(w, _) => (Window::Hut, w),
         Screen::Colonist(c) | Screen::ColonistTab(c, _) => (Window::Body, c.0),
+        Screen::Build(_) => (Window::Build, 0),
         _ => return None,
     };
     match id.act {
         Act::Close => Some(Click::Close),
         // Back: the hut returns to the workplace list, the body sheet to the town hall's citizens.
         Act::Back => {
+            if window == Window::Build {
+                return None;
+            }
             if window == Window::Body && registry::shown(window, t.ext.hidden_tabs).next().is_none() {
                 return None;
             }
             Some(Click::Open(if window == Window::Hut { Screen::Orders } else { Screen::Citizens }))
         }
         Act::PaperTab => registry::pressed(window, id.row, t.ext.hidden_tabs).map(|(slot, _)| {
-            Click::Open(if window == Window::Hut { Screen::HutTab(who, slot) } else { Screen::ColonistTab(crate::core::ColonistId(who), slot) })
+            Click::Open(match window {
+                Window::Hut => Screen::HutTab(who, slot),
+                Window::Body => Screen::ColonistTab(crate::core::ColonistId(who), slot),
+                Window::Build => Screen::Build(slot),
+                Window::Colony => Screen::Camp,
+            })
         }),
         Act::PaperRow => t.rows.get(row).filter(|c| **c != Click::Nothing).cloned(),
         _ => None,
@@ -92,3 +102,5 @@ mod registry_tests;
 mod work_tests;
 #[cfg(test)]
 mod activity_tests;
+#[cfg(test)]
+mod no_cut_tests;

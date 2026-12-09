@@ -14,14 +14,14 @@ use crate::core::ui::rooms::Rooms;
 /// The lists' rows and rectangles on the shared paper page.
 pub(super) fn geom(view: &View) -> Option<ListGeom> {
     Some(match &view.body {
-        Body::Orders(o) => ListGeom {
-            rect: [CONTENT_X, WORK_LIST_Y, CONTENT_W, 150.0],
-            row_h: 30.0,
-            rows: o.rows.len() + if o.damaged.is_empty() { 0 } else { 1 + o.damaged.len() },
-        },
-        Body::Requests(q) => ListGeom { rect: [CONTENT_X, WORK_LIST_Y, CONTENT_W, 150.0], row_h: 30.0, rows: q.rows.len() },
-        Body::Rooms(r) => ListGeom { rect: [CONTENT_X, ROOMS_LIST_Y, CONTENT_W, 84.0], row_h: 12.0, rows: r.rows.len() },
-        Body::Research(r) => ListGeom { rect: [CONTENT_X, TREE_Y, TREE_W, 144.0], row_h: 16.0, rows: r.nodes.len() },
+        Body::Orders(o) => ListGeom::fixed(
+            [CONTENT_X, WORK_LIST_Y, CONTENT_W, 150.0],
+            30.0,
+            o.rows.len() + if o.damaged.is_empty() { 0 } else { 1 + o.damaged.len() },
+        ),
+        Body::Requests(q) => ListGeom::fixed([CONTENT_X, WORK_LIST_Y, CONTENT_W, 150.0], 30.0, q.rows.len()),
+        Body::Rooms(r) => ListGeom::fixed([CONTENT_X, ROOMS_LIST_Y, CONTENT_W, 84.0], 12.0, r.rows.len()),
+        Body::Research(r) => ListGeom::fixed([CONTENT_X, TREE_Y, TREE_W, 144.0], 16.0, r.nodes.len()),
         _ => return None,
     })
 }
@@ -42,7 +42,7 @@ const ROOM_DETAIL_Y: f32 = 136.0;
 pub(super) fn compose(view: &View, scroll: usize, env: &Env) -> Frame {
     let geom = geom(view).unwrap_or_else(empty_geom);
     let scroll = geom.clamp(scroll as i64);
-    let mut c = C { env, cmds: Vec::new(), hits: Vec::new(), scroll: scroll as u16 };
+    let mut c = C { env, cmds: Vec::new(), hits: Vec::new(), cuts: Vec::new(), scroll: scroll as u16 };
     let list = match &view.body {
         Body::Orders(o) => {
             let tab = crate::core::ui::sheet::tab_of(crate::core::screens::Screen::Requests);
@@ -70,7 +70,7 @@ pub(super) fn compose(view: &View, scroll: usize, env: &Env) -> Frame {
     if let Some(tip) = c.hits.iter().rev().find(|h| inside(h.rect, env.pointer)).and_then(|h| h.tip.clone()) {
         c.cmds.push(Cmd::Tooltip(tip.split('\n').map(str::to_owned).collect()));
     }
-    Frame { size: paper::SIZE, cmds: c.cmds, hits: c.hits, list, scroll, pan: None }
+    Frame { size: paper::SIZE, cmds: c.cmds, hits: c.hits, list, scroll, pan: None, cuts: c.cuts }
 }
 /// A mini button (a priority arrow).
 const MINI: [f32; 2] = [14.0, 15.0];
@@ -110,9 +110,9 @@ impl C<'_> {
         self.center(label, rect[0] + 2.0, rect[2] - 4.0, rect[1] + (rect[3] - 8.0) / 2.0 - 1.0, OFF_LABEL, false);
     }
 
-    /// A fitted line; when it had to be cut, the whole of it is the tooltip.
+    /// A fitted table cell; when it had to be cut, the whole of it is the tooltip.
     fn fit_tip(&mut self, s: &str, x: f32, y: f32, max_w: f32, argb: u32) {
-        if self.fit(s, x, y, max_w, argb) != s {
+        if self.table_cell(s, x, y, max_w, argb) {
             self.info([x, y - 1.0, max_w, 10.0], s.to_owned());
         }
     }
@@ -144,11 +144,13 @@ impl C<'_> {
 
     /// The two tabs of the work orders page: the orders and the requests.
     fn work_tabs(&mut self, current: usize, orders: usize, requests: usize) {
-        let x = CONTENT_X;
+        let mut x = CONTENT_X;
         for (i, (key, n)) in [("ui.foundry_settlements.work_tab_orders", orders), ("ui.foundry_settlements.work_tab_requests", requests)].into_iter().enumerate() {
             let label = self.fmt(key, vec![lit(n)]);
+            let w = (self.w(&label) + 10.0).ceil().max(104.0);
             let target = Target::Send(self.id(Act::WorkTab, i as u16));
-            self.button([x + i as f32 * 108.0, 34.0, 104.0, 15.0], &label, true, target, None, i == current);
+            self.button([x, 34.0, w, 15.0], &label, true, target, None, i == current);
+            x += w + 4.0;
         }
     }
 
@@ -164,11 +166,11 @@ impl C<'_> {
                 let q = &o.rows[row];
                 self.fill([x, y + 29.0, w, 1.0], 0x30000000);
                 let name = self.txt(&q.name);
-                self.fit(&name, x, y + 3.0, 142.0, TITLE);
+                self.table_cell(&name, x, y + 3.0, 142.0, TITLE);
                 let what = self.txt(&q.what);
-                self.fit(&what, x, y + 16.0, 142.0, MUTED);
+                self.table_cell(&what, x, y + 16.0, 142.0, MUTED);
                 let bxr = x + 146.0;
-                let tip = format!("{name}\n{}", self.txt(&q.info));
+                let tip = format!("{name}\n{what}\n{}", self.txt(&q.info));
                 self.info([x, y + 1.0, 224.0, 27.0], tip.clone());
                 match &q.builder {
                     Some(who) => {
@@ -205,14 +207,14 @@ impl C<'_> {
                 let d = &o.damaged[di];
                 self.fill([x, y + 29.0, w, 1.0], 0x30000000);
                 let title = self.fmt("ui.foundry_settlements.damage_row", vec![d.name.clone(), lit(d.blocks)]);
-                self.fit(&title, x, y + 3.0, 260.0, TITLE);
+                self.table_cell(&title, x, y + 3.0, 260.0, TITLE);
                 let needs = self.txt(&d.needs);
                 let (sub, sub_col) = if d.held {
                     (self.key("message.foundry_settlements.repair_held"), BAD)
                 } else {
                     (needs.clone(), MUTED)
                 };
-                self.fit(&sub, x, y + 16.0, 260.0, sub_col);
+                self.table_cell(&sub, x, y + 16.0, 260.0, sub_col);
                 let tip = if d.held { format!("{title}\n{sub}\n{needs}") } else { format!("{title}\n{needs}") };
                 self.info([x, y + 1.0, 260.0, 27.0], tip);
                 let repair_label = self.key("ui.foundry_settlements.damage_repair");
@@ -243,9 +245,9 @@ impl C<'_> {
             let [x, y, w, _] = r;
             self.fill([x, y + 29.0, w, 1.0], 0x30000000);
             let name = self.txt(&item.name);
-            self.fit(&name, x, y + 3.0, 194.0, TITLE);
+            self.table_cell(&name, x, y + 3.0, 194.0, TITLE);
             let who = self.txt(&item.who);
-            self.fit(&who, x, y + 16.0, 194.0, MUTED);
+            self.table_cell(&who, x, y + 16.0, 194.0, MUTED);
             self.info([x, y + 1.0, 194.0, 27.0], format!("{name}\n{who}"));
             let reason = self.txt(&item.reason);
             let (hand_in, tip) = if item.decor {
@@ -312,7 +314,7 @@ impl C<'_> {
                 self.fill([x, y, w, h - 1.0], 0x30FFFFFF);
             }
             let name = self.txt(&room.name);
-            let cut = self.fit(&name, x + 2.0, y + 2.0, 108.0, if chosen { TITLE } else { INK }) != name;
+            let cut = self.table_cell(&name, x + 2.0, y + 2.0, 108.0, if chosen { TITLE } else { INK });
             let cells = [room.imp.to_string(), format!("{:.1}", f64::from(room.beauty) / 10.0), format!("{:.2}", f64::from(room.clean) / 100.0), room.space.to_string(), room.wealth.to_string(), room.filth.to_string()];
             for ((_, _, _, right), cell) in cols.iter().zip(cells) {
                 let colour = if cell.starts_with('-') { BAD } else { INK };
@@ -397,12 +399,18 @@ impl C<'_> {
     fn research(&mut self, view: &View, r: &Research, geom: ListGeom, scroll: usize) -> Option<ListInfo> {
         let x0 = CONTENT_X;
         let manage = view.manage;
-        let n = r.branches.len().max(1) as f32;
-        let w = ((348.0 - 4.0 * (n - 1.0)) / n).floor();
-        for (i, b) in r.branches.iter().enumerate() {
-            let label = format!("{} {}/{}", b.name, b.done, b.total);
+        let labels: Vec<String> = r.branches.iter().map(|b| format!("{} {}/{}", b.name, b.done, b.total)).collect();
+        let gap = 4.0;
+        let avail = 348.0 - gap * (labels.len().saturating_sub(1) as f32);
+        let needs: Vec<f32> = labels.iter().map(|l| (self.w(l) + 8.0).ceil()).collect();
+        let sum_need: f32 = needs.iter().sum::<f32>().max(1.0);
+        let extra = ((avail - sum_need).max(0.0) / labels.len().max(1) as f32).floor();
+        let mut bx = x0;
+        for (i, (label, need)) in labels.iter().zip(needs).enumerate() {
+            let w = if sum_need <= avail { need + extra } else { (avail * need / sum_need).floor() };
             let target = Target::Send(self.id(Act::ResearchTab, i as u16));
-            self.button([x0 + i as f32 * (w + 4.0), 34.0, w, 16.0], &label, true, target, None, usize::from(r.branch) == i);
+            self.button([bx, 34.0, w, 16.0], label, true, target, None, usize::from(r.branch) == i);
+            bx += w + gap;
         }
         for row in geom.window(scroll) {
             let Some(rect) = geom.row_rect(row, scroll) else { continue };
@@ -419,7 +427,7 @@ impl C<'_> {
                 self.fill([nx + 1.0, y + 12.0, ((nw - 2.0) * f32::from(p) / 100.0).round(), 2.0], 0xFF3A6EA5);
             }
             let colour = if node.state == NodeState::Locked { OFF_LABEL } else { INK };
-            self.fit(&node.name, nx + 3.0, y + (15.0 - 8.0) / 2.0 - 1.0, nw - 20.0, colour);
+            let cut = self.table_cell(&node.name, nx + 3.0, y + (15.0 - 8.0) / 2.0 - 1.0, nw - 20.0, colour);
             match node_icon(node.state) {
                 Some(icon) => self.sprite(icon, [x + rw - 14.0, y + 2.0, 11.0, 11.0]),
                 None => self.hourglass(x + rw - 12.0, y + 2.0),
@@ -428,7 +436,7 @@ impl C<'_> {
                 self.frame([nx, y, nw, 15.0], 0xFFB8860B);
             }
             let target = Target::Send(self.id(Act::ResearchSelect, row as u16));
-            self.hit([x, y, rw, 15.0], target, true, None);
+            self.hit([x, y, rw, 15.0], target, true, cut.then(|| node.name.clone()));
         }
         let info = self.scrollbar(geom, scroll);
         match &r.detail {

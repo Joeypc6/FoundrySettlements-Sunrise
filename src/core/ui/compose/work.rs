@@ -33,7 +33,7 @@ const HIGHLIGHT: u32 = 0x38B8860B;
 const GOLD: u32 = 0xFFB8860B;
 
 pub fn geom(w: &WorkView) -> ListGeom {
-    ListGeom { rect: [NAME_X, ROWS_Y, GRID_X + GRID_W - NAME_X, ROWS_H], row_h: ROW_H, rows: w.rows.len() }
+    ListGeom::fixed([NAME_X, ROWS_Y, GRID_X + GRID_W - NAME_X, ROWS_H], ROW_H, w.rows.len())
 }
 
 pub fn compose(view: &View, w: &WorkView, scroll: usize, column: usize, env: &Env) -> Frame {
@@ -41,7 +41,7 @@ pub fn compose(view: &View, w: &WorkView, scroll: usize, column: usize, env: &En
     let scroll = geom.clamp(scroll as i64);
     let max = WORKS - COLUMNS;
     let column = column.min(max);
-    let mut c = C { env, cmds: Vec::new(), hits: Vec::new(), scroll: scroll as u16 };
+    let mut c = C { env, cmds: Vec::new(), hits: Vec::new(), cuts: Vec::new(), scroll: scroll as u16 };
     c.paper_page(Some(Window::Colony), view.hidden_tabs, sheet::tab_of(Screen::Work), Act::SheetTab, &view.title);
     let rows_bottom = ROWS_Y + geom.window(scroll).len() as f32 * ROW_H;
     let over_row = geom.row_at(env.pointer, scroll);
@@ -87,13 +87,14 @@ pub fn compose(view: &View, w: &WorkView, scroll: usize, column: usize, env: &En
     };
     let (label, tip) = (c.key(label), c.key(tip));
     let target = Target::Send(c.id(Act::WorkMode, 0));
-    c.small_button([PX + 120.0, 216.0, 160.0, BUTTON_H],&label, view.manage, target, Some(tip), !w.simple);
+    let bw = (c.w(&label) + 10.0).ceil().max(160.0).min(176.0);
+    c.small_button([PX + (400.0 - bw) / 2.0, 216.0, bw, BUTTON_H], &label, view.manage, target, Some(tip), !w.simple);
     let list = c.scrollbar(geom, scroll);
     let tip = c.hits.iter().rev().find(|h| inside(h.rect, env.pointer)).and_then(|h| h.tip.clone()).or_else(|| over_col.filter(|_| env.pointer[1] < ICON_Y - 1.0).map(|i| c.job_tip(Work::ALL[i])));
     if let Some(tip) = tip {
         c.cmds.push(Cmd::Tooltip(tip.split('\n').map(str::to_owned).collect()));
     }
-    Frame { size: SIZE, cmds: c.cmds, hits: c.hits, list, scroll, pan: Some(ColumnScroll { column, max }) }
+    Frame { size: SIZE, cmds: c.cmds, hits: c.hits, list, scroll, pan: Some(ColumnScroll { column, max }), cuts: c.cuts }
 }
 
 impl C<'_> {
@@ -122,7 +123,7 @@ impl C<'_> {
     }
 
     fn work_row(&mut self, manage: bool, simple: bool, p: &WorkRow, (shown, y): (usize, f32), column: usize) {
-        self.fit(&p.name, NAME_X + 2.0, y + 3.0, NAME_W - 4.0, if p.child { OFF } else { INK });
+        self.table_cell(&p.name, NAME_X + 2.0, y + 3.0, NAME_W - 4.0, if p.child { OFF } else { INK });
         let who = match (p.child, p.hired) {
             (true, _) => format!("{}\n{}", p.name, self.key("ui.foundry_settlements.work_child")),
             (false, Some(w)) => {

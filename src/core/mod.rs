@@ -25,6 +25,7 @@ pub mod body_look;
 pub mod body_sheet;
 pub mod hitboxes;
 pub mod break_visual;
+pub mod build_menu;
 pub mod building;
 pub mod burns;
 pub mod camp;

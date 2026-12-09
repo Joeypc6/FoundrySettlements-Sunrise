@@ -6,7 +6,7 @@
 use super::{C, Cmd, Env, Frame, ListInfo, StockFilter, StockSort, Target};
 use crate::core::ui::ids::Act;
 use crate::core::ui::layout::{BAD, BUTTON_H, GOOD, INK, MUTED, OFF, TITLE, strip_step};
-use crate::core::ui::list::{ListGeom, Rect, ellipsize, inside};
+use crate::core::ui::list::{ListGeom, Rect, inside};
 use crate::core::ui::paper::{PartState, PaperView, Row, Tone};
 use crate::core::ui::registry::{self, Window};
 use crate::core::ui::view::{Txt, View};
@@ -32,14 +32,17 @@ const GOODS_BUTTON: [f32; 2] = [60.0, 40.0];
 /// A hint's explanation wraps at this width.
 const HINT_W: f32 = 200.0;
 
+/// Line step for wrapped row text.
+const LINE_H: f32 = 10.0;
+
 /// The list a paper window scrolls.
 pub fn geom(p: &PaperView) -> ListGeom {
-    ListGeom { rect: LIST, row_h: f32::from(p.row_h), rows: p.rows.len() }
+    ListGeom::fixed(LIST, f32::from(p.row_h), p.rows.len())
 }
 
 /// The list the Stock tab scrolls (below its search & sort toolbar).
 pub fn stock_geom(p: &PaperView) -> ListGeom {
-    ListGeom { rect: STOCK_LIST, row_h: f32::from(p.row_h), rows: p.rows.len() }
+    ListGeom::fixed(STOCK_LIST, f32::from(p.row_h), p.rows.len())
 }
 
 fn colour(t: Tone) -> u32 {
@@ -60,12 +63,15 @@ fn capital(s: &str) -> String {
 }
 
 pub fn compose(view: &View, p: &PaperView, scroll: usize, env: &Env) -> Frame {
-    let geom = geom(p);
-    let scroll = geom.clamp(scroll as i64);
     let window = view.body.strip();
     // The colony sheets have their own action ids, so a press made on one can't land on a hut or a body sheet.
     let (tab_act, row_act) = if window == Some(Window::Colony) { (Act::SheetTab, Act::SheetRow) } else { (Act::PaperTab, Act::PaperRow) };
-    let mut c = C { env, cmds: Vec::new(), hits: Vec::new(), scroll: scroll as u16 };
+    let mut c = C { env, cmds: Vec::new(), hits: Vec::new(), cuts: Vec::new(), scroll: 0 };
+    let base_h = f32::from(p.row_h);
+    let heights: Vec<f32> = p.rows.iter().map(|row| c.paper_row_height(row, LIST[2], base_h)).collect();
+    let geom = ListGeom::variable(LIST, base_h, heights);
+    let scroll = geom.clamp(scroll as i64);
+    c.scroll = scroll as u16;
     c.paper_page(window, view.hidden_tabs, p.tab, tab_act, &p.title);
     let sub = c.txt(&p.sub);
     c.center(&sub, PX + 30.0, 346.0, 32.0, MUTED, false);
@@ -79,7 +85,7 @@ pub fn compose(view: &View, p: &PaperView, scroll: usize, env: &Env) -> Frame {
     if let Some(tip) = c.hits.iter().rev().find(|h| inside(h.rect, env.pointer)).and_then(|h| h.tip.clone()) {
         c.cmds.push(Cmd::Tooltip(tip.split('\n').map(str::to_owned).collect()));
     }
-    Frame { size: SIZE, cmds: c.cmds, hits: c.hits, list, scroll, pan: None }
+    Frame { size: SIZE, cmds: c.cmds, hits: c.hits, list, scroll, pan: None, cuts: c.cuts }
 }
 
 pub fn compose_stock(view: &View, p: &PaperView, scroll: usize, filter: StockFilter<'_>, env: &Env) -> Frame {
@@ -132,16 +138,25 @@ pub fn compose_stock(view: &View, p: &PaperView, scroll: usize, filter: StockFil
         visible.push(Row::text(Txt::key("ui.foundry_settlements.stock_no_match"), Tone::Muted));
     }
 
-    let geom = ListGeom { rect: STOCK_LIST, row_h: f32::from(p.row_h), rows: visible.len() };
-    let scroll = geom.clamp(scroll as i64);
     let window = view.body.strip();
-    let mut c = C { env, cmds: Vec::new(), hits: Vec::new(), scroll: scroll as u16 };
+    let mut c = C { env, cmds: Vec::new(), hits: Vec::new(), cuts: Vec::new(), scroll: 0 };
+    let base_h = f32::from(p.row_h);
+    let heights: Vec<f32> = visible.iter().map(|row| c.paper_row_height(row, STOCK_LIST[2], base_h)).collect();
+    let geom = ListGeom::variable(STOCK_LIST, base_h, heights);
+    let scroll = geom.clamp(scroll as i64);
+    c.scroll = scroll as u16;
     c.paper_page(window, view.hidden_tabs, p.tab, Act::SheetTab, &p.title);
     let sub = c.txt(&p.sub);
     c.center(&sub, PX + 30.0, 346.0, 32.0, MUTED, false);
 
     // Paper-style search box and sort toggle above the list.
-    let search_rect: Rect = [PX + 26.0, 44.0, 222.0, 16.0];
+    let sort_label = match filter.sort {
+        StockSort::Count => c.key("ui.foundry_settlements.stock_sort_count"),
+        StockSort::Name => c.key("ui.foundry_settlements.stock_sort_name"),
+    };
+    let sort_w = (c.w(&sort_label) + 10.0).ceil().max(104.0).min(180.0);
+    let search_w = (STOCK_LIST[2] - sort_w - 4.0).max(80.0);
+    let search_rect: Rect = [PX + 26.0, 44.0, search_w, 16.0];
     let border = if filter.focused { 0xFF5A3E1B } else { 0x60000000 };
     c.fill(search_rect, border);
     c.fill([search_rect[0] + 1.0, search_rect[1] + 1.0, search_rect[2] - 2.0, search_rect[3] - 2.0], 0xFFF4E8CE);
@@ -159,11 +174,7 @@ pub fn compose_stock(view: &View, p: &PaperView, scroll: usize, filter: StockFil
         c.center("x", clear_rect[0], clear_rect[2], clear_rect[1] + 3.0, MUTED, false);
         c.hit(clear_rect, Target::StockClear, true, None);
     }
-    let sort_rect: Rect = [PX + 26.0 + 226.0, 44.0, 104.0, 16.0];
-    let sort_label = match filter.sort {
-        StockSort::Count => c.key("ui.foundry_settlements.stock_sort_count"),
-        StockSort::Name => c.key("ui.foundry_settlements.stock_sort_name"),
-    };
+    let sort_rect: Rect = [PX + 26.0 + search_w + 4.0, 44.0, sort_w, 16.0];
     c.small_button(sort_rect, &sort_label, true, Target::StockSort, None, false);
 
     for row in geom.window(scroll) {
@@ -176,7 +187,7 @@ pub fn compose_stock(view: &View, p: &PaperView, scroll: usize, filter: StockFil
     if let Some(tip) = c.hits.iter().rev().find(|h| inside(h.rect, env.pointer)).and_then(|h| h.tip.clone()) {
         c.cmds.push(Cmd::Tooltip(tip.split('\n').map(str::to_owned).collect()));
     }
-    Frame { size: SIZE, cmds: c.cmds, hits: c.hits, list, scroll, pan: None }
+    Frame { size: SIZE, cmds: c.cmds, hits: c.hits, list, scroll, pan: None, cuts: c.cuts }
 }
 
 impl C<'_> {
@@ -235,10 +246,125 @@ impl C<'_> {
         }
     }
 
-    /// Text cut to `max_w`; when it was cut, the row `r` shows it in full under the pointer.
-    fn whole(&mut self, s: &str, x: f32, y: f32, max_w: f32, argb: u32, r: Rect) {
-        if self.fit(s, x, y, max_w, argb) != s {
-            self.info(r, s.to_owned());
+    fn lines_h(lines: usize, base_h: f32) -> f32 {
+        if lines <= 1 { base_h } else { base_h.max(lines as f32 * LINE_H + 4.0) }
+    }
+
+    fn button_box(&self, label: &str, min_w: f32, max_w: f32) -> (f32, f32) {
+        let needed = (self.w(label) + 10.0).ceil();
+        if needed <= max_w {
+            (needed.max(min_w), BUTTON_H)
+        } else {
+            let lines = self.wrap(label, (max_w - 4.0).max(16.0)).len().max(2);
+            (max_w, (lines as f32 * 9.0 + 7.0).max(BUTTON_H))
+        }
+    }
+
+    fn draw_lines(&mut self, lines: &[String], x: f32, y: f32, h: f32, argb: u32) {
+        if lines.len() <= 1 {
+            if let Some(line) = lines.first() {
+                let ty = y + ((h - 8.0) / 2.0).floor();
+                self.text(line, x, ty, argb, false);
+            }
+        } else {
+            for (i, line) in lines.iter().enumerate() {
+                self.text(line, x, y + 2.0 + i as f32 * LINE_H, argb, false);
+            }
+        }
+    }
+
+    fn paper_row_height(&self, row: &Row, w: f32, base_h: f32) -> f32 {
+        match row {
+            Row::Header(t) => Self::lines_h(self.wrap(&self.txt(t), w).len(), base_h),
+            Row::Text { text, .. } => Self::lines_h(self.wrap(&self.txt(text), w - 4.0).len(), base_h),
+            Row::Pair { left, right, .. } => {
+                let (l, rt) = (capital(&self.txt(left)), self.txt(right));
+                let (lw, rw, avail) = (self.w(&l), self.w(&rt), w - 4.0);
+                if rt.is_empty() || lw + 10.0 + rw <= avail {
+                    base_h
+                } else if lw <= avail * 0.5 {
+                    let rlines = self.wrap(&rt, (avail - lw - 10.0).max(40.0)).len();
+                    Self::lines_h(rlines, base_h)
+                } else {
+                    let total = self.wrap(&l, avail).len().max(1) + self.wrap(&rt, avail).len().max(1);
+                    Self::lines_h(total, base_h)
+                }
+            }
+            Row::Meter { label, value, .. } => {
+                let (s, v) = (self.txt(label), self.txt(value));
+                let (lw, vw) = (self.w(&s), self.w(&v));
+                if (lw <= 100.0 && vw <= w - 232.0) || lw + vw + 72.0 <= w - 4.0 {
+                    base_h
+                } else {
+                    let top_lines = if lw + 10.0 + vw <= w - 4.0 {
+                        1
+                    } else {
+                        self.wrap(&s, w - 4.0).len().max(1) + self.wrap(&v, w - 4.0).len().max(1)
+                    };
+                    base_h.max(top_lines as f32 * LINE_H + 14.0)
+                }
+            }
+            Row::Part { label, depth, state, note, .. } => {
+                let indent = f32::from((*depth).min(4)) * 9.0;
+                let llines = self.wrap(&capital(&self.txt(label)), (120.0 - indent).max(30.0)).len();
+                let nlines = if matches!(state, PartState::Fitted) {
+                    let item = note.as_ref().map(|n| self.txt(n)).unwrap_or_default();
+                    let s = self.txt(&Txt::Key { key: "ui.foundry_settlements.body_part_fitted".into(), args: vec![Txt::lit(item)] });
+                    self.wrap(&s, (w - 212.0).max(30.0)).len()
+                } else {
+                    1
+                };
+                Self::lines_h(llines.max(nlines), base_h)
+            }
+            Row::Item { title, sub, .. } => {
+                let (t, s) = (self.txt(title), self.txt(sub));
+                let tlines = self.wrap(&t, w - 4.0).len().max(1);
+                let slines = if s.is_empty() { 0 } else { self.wrap(&s, w - 4.0).len().max(1) };
+                base_h.max((tlines + slines) as f32 * LINE_H + 5.0)
+            }
+            Row::Button { lead, label, .. } => {
+                let label = self.txt(label);
+                match lead {
+                    None => {
+                        let (_, bh) = self.button_box(&label, WIDE, w);
+                        base_h.max(bh + 2.0)
+                    }
+                    Some(lead) => {
+                        let s = self.txt(lead);
+                        let needed_bw = (self.w(&label) + 10.0).ceil().max(SMALL);
+                        if needed_bw <= w * 0.55 {
+                            let llines = self.wrap(&s, (w - needed_bw - 10.0).max(40.0)).len();
+                            Self::lines_h(llines, base_h).max(BUTTON_H + 2.0)
+                        } else {
+                            let llines = self.wrap(&s, w - 4.0).len().max(1);
+                            let (_, bh) = self.button_box(&label, SMALL, w);
+                            base_h.max(llines as f32 * LINE_H + 4.0 + bh + 2.0)
+                        }
+                    }
+                }
+            }
+            Row::Skill { name, .. } => {
+                let nlines = self.wrap(&self.txt(name), 130.0).len();
+                Self::lines_h(nlines, base_h)
+            }
+            Row::Goods { title, sub, value, buttons, .. } => {
+                let mut right = w;
+                for (i, b) in buttons.iter().enumerate() {
+                    let bw = (self.w(&self.txt(&b.label)) + 10.0).ceil().max(GOODS_BUTTON[i.min(1)]);
+                    right -= bw + 2.0;
+                }
+                let value = self.txt(value);
+                if !value.is_empty() {
+                    right -= self.w(&value) + 8.0;
+                }
+                let max_w = (right - 26.0).max(40.0);
+                let (cap, s) = (capital(&self.txt(title)), self.txt(sub));
+                let tlines = self.wrap(&cap, max_w).len().max(1);
+                let slines = if s.is_empty() { 0 } else { self.wrap(&s, max_w).len().max(1) };
+                if tlines + slines <= 2 { base_h } else { base_h.max((tlines + slines) as f32 * LINE_H + 4.0) }
+            }
+            Row::Hint { text, .. } => Self::lines_h(self.wrap(&self.txt(text), w - 4.0).len(), base_h),
+            Row::Trade { .. } => base_h,
         }
     }
 
@@ -260,35 +386,75 @@ impl C<'_> {
         match row {
             Row::Header(t) => {
                 let s = self.txt(t);
-                self.whole(&s, x, ty, w, TITLE, r);
+                let lines = self.wrap(&s, w);
+                self.draw_lines(&lines, x, y, h, TITLE);
                 self.fill([x, y + h - 2.0, w, 1.0], 0x40000000);
             }
             Row::Text { text, tone } => {
                 let s = self.txt(text);
-                self.whole(&s, x + 2.0, ty, w - 4.0, colour(*tone), r);
+                let lines = self.wrap(&s, w - 4.0);
+                self.draw_lines(&lines, x + 2.0, y, h, colour(*tone));
             }
             Row::Pair { left, right, tone } => {
-                let (l, rt) = (self.txt(left), self.txt(right));
-                let rw = self.w(&rt).min(w * 0.5);
-                self.whole(&capital(&l), x + 2.0, ty, w - rw - 12.0, INK, r);
-                let rt = ellipsize(&rt, rw, self.env.measure);
-                self.right(&rt, x + w - 2.0, ty, colour(*tone));
+                let (l, rt) = (capital(&self.txt(left)), self.txt(right));
+                let (lw, rw, avail) = (self.w(&l), self.w(&rt), w - 4.0);
+                if rt.is_empty() || lw + 10.0 + rw <= avail {
+                    self.text(&l, x + 2.0, ty, INK, false);
+                    self.right(&rt, x + w - 2.0, ty, colour(*tone));
+                } else if lw <= avail * 0.5 {
+                    let rlines = self.wrap(&rt, (avail - lw - 10.0).max(40.0));
+                    self.text(&l, x + 2.0, y + 2.0, INK, false);
+                    for (i, line) in rlines.iter().enumerate() {
+                        self.right(line, x + w - 2.0, y + 2.0 + i as f32 * LINE_H, colour(*tone));
+                    }
+                } else {
+                    let llines = self.wrap(&l, avail);
+                    let rlines = self.wrap(&rt, avail);
+                    for (i, line) in llines.iter().enumerate() {
+                        self.text(line, x + 2.0, y + 2.0 + i as f32 * LINE_H, INK, false);
+                    }
+                    let ry = y + 2.0 + llines.len().max(1) as f32 * LINE_H;
+                    for (i, line) in rlines.iter().enumerate() {
+                        self.right(line, x + w - 2.0, ry + i as f32 * LINE_H, colour(*tone));
+                    }
+                }
             }
             Row::Meter { label, value, pct, tone } => {
-                let s = self.txt(label);
-                self.fit(&s, x + 2.0, ty, 100.0, INK);
+                let (s, v) = (self.txt(label), self.txt(value));
+                let (lw, vw) = (self.w(&s), self.w(&v));
                 let c = match tone {
                     Tone::Bad => BAD,
                     Tone::Good => GOOD,
                     _ => 0xFF3A6EA5,
                 };
-                self.bar([x + 106.0, y + ((h - 9.0) / 2.0).floor(), 120.0, 9.0], f32::from(*pct) / 100.0, c);
-                let v = self.txt(value);
-                let cut = ellipsize(&v, w - 232.0, self.env.measure);
-                if cut != v {
-                    self.info(r, v);
+                if lw <= 100.0 && vw <= w - 232.0 {
+                    self.text(&s, x + 2.0, ty, INK, false);
+                    self.bar([x + 106.0, y + ((h - 9.0) / 2.0).floor(), 120.0, 9.0], f32::from(*pct) / 100.0, c);
+                    self.right(&v, x + w - 2.0, ty, colour(*tone));
+                } else if lw + vw + 72.0 <= w - 4.0 {
+                    self.text(&s, x + 2.0, ty, INK, false);
+                    let bx = x + 2.0 + lw + 6.0;
+                    let bw = (w - 4.0 - lw - vw - 12.0).min(120.0);
+                    self.bar([bx, y + ((h - 9.0) / 2.0).floor(), bw, 9.0], f32::from(*pct) / 100.0, c);
+                    self.right(&v, x + w - 2.0, ty, colour(*tone));
+                } else {
+                    let mut cur_y = y + 2.0;
+                    if lw + 10.0 + vw <= w - 4.0 {
+                        self.text(&s, x + 2.0, cur_y, INK, false);
+                        self.right(&v, x + w - 2.0, cur_y, colour(*tone));
+                        cur_y += LINE_H;
+                    } else {
+                        for line in self.wrap(&s, w - 4.0) {
+                            self.text(&line, x + 2.0, cur_y, INK, false);
+                            cur_y += LINE_H;
+                        }
+                        for line in self.wrap(&v, w - 4.0) {
+                            self.right(&line, x + w - 2.0, cur_y, colour(*tone));
+                            cur_y += LINE_H;
+                        }
+                    }
+                    self.bar([x + 2.0, cur_y + 1.0, (w - 4.0).min(160.0), 9.0], f32::from(*pct) / 100.0, c);
                 }
-                self.right(&cut, x + w - 2.0, ty, colour(*tone));
             }
             Row::Part { label, depth, pct, state, note, act } => {
                 let tip = Some(self.key("ui.foundry_settlements.body_part_tip"));
@@ -296,54 +462,86 @@ impl C<'_> {
                 let indent = f32::from((*depth).min(4)) * 9.0;
                 let s = capital(&self.txt(label));
                 let ink = if matches!(state, PartState::Missing) { OFF } else { INK };
-                self.fit(&s, x + 2.0 + indent, ty, 120.0 - indent, ink);
+                let llines = self.wrap(&s, (120.0 - indent).max(30.0));
+                let first_y = if llines.len() <= 1 && h <= 18.0 { ty } else { y + 2.0 };
+                for (i, line) in llines.iter().enumerate() {
+                    self.text(line, x + 2.0 + indent, first_y + i as f32 * LINE_H, ink, false);
+                }
                 if !matches!(state, PartState::Missing) {
                     let tone = if *pct <= 33 { BAD } else if *pct <= 66 { 0xFFB8860B } else { GOOD };
-                    self.bar([x + 126.0, y + ((h - 7.0) / 2.0).floor(), 50.0, 7.0], f32::from(*pct) / 100.0, tone);
-                    self.text(&format!("{pct}%"), x + 180.0, ty, INK, false);
+                    self.bar([x + 126.0, first_y, 50.0, 7.0], f32::from(*pct) / 100.0, tone);
+                    self.text(&format!("{pct}%"), x + 180.0, first_y, INK, false);
                 }
                 match state {
                     PartState::Missing => {
                         let s = self.key("ui.foundry_settlements.body_part_missing");
-                        self.text(&s, x + 126.0, ty, BAD, false);
+                        self.text(&s, x + 126.0, first_y, BAD, false);
                     }
                     PartState::Fitted => {
                         let item = note.as_ref().map(|n| self.txt(n)).unwrap_or_default();
                         let s = Txt::Key { key: "ui.foundry_settlements.body_part_fitted".into(), args: vec![Txt::lit(item)] };
                         let s = self.txt(&s);
-                        self.fit(&s, x + 210.0, ty, w - 212.0, 0xFF3A6EA5);
+                        for (i, line) in self.wrap(&s, (w - 212.0).max(30.0)).iter().enumerate() {
+                            self.text(line, x + 210.0, first_y + i as f32 * LINE_H, 0xFF3A6EA5, false);
+                        }
                     }
                     PartState::Natural => {}
                 }
             }
             Row::Item { title, sub, tone, act } => {
                 let (t, s) = (self.txt(title), self.txt(sub));
-                // The second line is where the reason is: all of it under the pointer when it is cut.
-                let cut = ellipsize(&s, w - 4.0, self.env.measure) != s;
-                self.row_hover(r, index, *act, cut.then(|| s.clone()));
-                self.fit(&t, x + 2.0, y + 3.0, w - 4.0, INK);
-                self.fit(&s, x + 2.0, y + 13.0, w - 4.0, colour(*tone));
+                self.row_hover(r, index, *act, None);
+                let tlines = self.wrap(&t, w - 4.0);
+                let mut cur_y = y + 3.0;
+                for line in &tlines {
+                    self.text(line, x + 2.0, cur_y, INK, false);
+                    cur_y += LINE_H;
+                }
+                if tlines.is_empty() {
+                    cur_y += LINE_H;
+                }
+                for line in self.wrap(&s, w - 4.0) {
+                    self.text(&line, x + 2.0, cur_y, colour(*tone), false);
+                    cur_y += LINE_H;
+                }
                 self.fill([x, y + h - 1.0, w, 1.0], 0x20000000);
             }
             Row::Button { lead, label, tip, enabled, marked } => {
-                let by = y + ((h - BUTTON_H) / 2.0).floor();
                 let label = self.txt(label);
                 let tip = tip.as_ref().map(|t| self.txt(t));
                 let target = Target::Send(self.id(index.0, index.1 as u16));
                 match lead {
                     Some(lead) => {
                         let s = self.txt(lead);
-                        self.whole(&s, x + 2.0, ty, w - SMALL - 12.0, INK, [x, y, w - SMALL - 4.0, h]);
-                        self.small_button([x + w - SMALL, by, SMALL, BUTTON_H], &label, *enabled, target, tip, *marked);
+                        let needed_bw = (self.w(&label) + 10.0).ceil().max(SMALL);
+                        if needed_bw <= w * 0.55 {
+                            let llines = self.wrap(&s, (w - needed_bw - 10.0).max(40.0));
+                            self.draw_lines(&llines, x + 2.0, y, h, INK);
+                            let by = y + ((h - BUTTON_H) / 2.0).floor();
+                            self.small_button([x + w - needed_bw, by, needed_bw, BUTTON_H], &label, *enabled, target, tip, *marked);
+                        } else {
+                            let llines = self.wrap(&s, w - 4.0);
+                            for (i, line) in llines.iter().enumerate() {
+                                self.text(line, x + 2.0, y + 2.0 + i as f32 * LINE_H, INK, false);
+                            }
+                            let (bw, bh) = self.button_box(&label, SMALL, w);
+                            let by = y + 2.0 + llines.len().max(1) as f32 * LINE_H + 2.0;
+                            self.small_button([x, by, bw, bh], &label, *enabled, target, tip, *marked);
+                        }
                     }
-                    None => self.small_button([x, by, WIDE, BUTTON_H], &label, *enabled, target, tip, *marked),
+                    None => {
+                        let (bw, bh) = self.button_box(&label, WIDE, w);
+                        let by = y + ((h - bh) / 2.0).floor();
+                        self.small_button([x, by, bw, bh], &label, *enabled, target, tip, *marked);
+                    }
                 }
             }
             Row::Skill { name, level, prio, xp, act } => {
                 let tip = Some(self.key("ui.foundry_settlements.body_skill_tip"));
                 self.row_hover(r, index, *act, tip);
                 let s = self.txt(name);
-                self.fit(&s, x + 2.0, ty, 130.0, INK);
+                let nlines = self.wrap(&s, 130.0);
+                self.draw_lines(&nlines, x + 2.0, y, h, INK);
                 let lv = Txt::Key { key: "ui.foundry_settlements.body_skill_level".into(), args: vec![Txt::lit(level.to_string())] };
                 let lv = self.txt(&lv);
                 self.text(&lv, x + 140.0, ty, INK, false);
@@ -353,7 +551,8 @@ impl C<'_> {
                 } else {
                     Txt::Key { key: "ui.foundry_settlements.body_prio".into(), args: vec![Txt::lit(prio.to_string())] }.render(self.env.tr)
                 };
-                let box_ = [x + w - 84.0, y + 1.0, 84.0, h - 2.0];
+                let box_w = (self.w(&label) + 8.0).ceil().max(84.0);
+                let box_ = [x + w - box_w, y + 1.0, box_w, h - 2.0];
                 self.fill(box_, if *prio == 0 { 0x20000000 } else { 0x40FFD36B });
                 self.center(&label, box_[0], box_[2], ty, if *prio == 0 { OFF } else { INK }, false);
             }
@@ -365,51 +564,56 @@ impl C<'_> {
                 let by = y + ((h - BUTTON_H) / 2.0).floor();
                 let mut right = x + w;
                 for (i, b) in buttons.iter().enumerate() {
-                    let bw = GOODS_BUTTON[i.min(1)];
-                    right -= bw;
                     let label = self.txt(&b.label);
+                    let bw = (self.w(&label) + 10.0).ceil().max(GOODS_BUTTON[i.min(1)]);
+                    right -= bw;
                     let tip = b.tip.as_ref().map(|t| self.txt(t));
                     let id = self.id(index.0, index.1 as u16).with_right(b.right);
                     self.small_button([right, by, bw, BUTTON_H], &label, b.enabled, Target::Send(id), tip, b.marked);
                     right -= 2.0;
                 }
                 let value = self.txt(value);
-                let vw = self.w(&value).min(90.0);
                 if !value.is_empty() {
-                    let cut = ellipsize(&value, vw, self.env.measure);
-                    self.right(&cut, right - 4.0, ty, INK);
+                    let vw = self.w(&value);
+                    self.right(&value, right - 4.0, ty, INK);
                     right -= vw + 8.0;
                 }
                 let tx = x + 22.0;
-                let max_w = right - 4.0 - tx;
+                let max_w = (right - 4.0 - tx).max(40.0);
                 let (t, s) = (self.txt(title), self.txt(sub));
                 let cap = capital(&t);
-                let text_area = [x, y, right - x, h];
+                let text_area = [x, y, (right - x).max(0.0), h];
                 let row_tip = tip.as_ref().map(|t| self.txt(t)).filter(|s| !s.is_empty());
-                if s.is_empty() {
-                    let cut_t = self.fit(&cap, tx, ty, max_w, INK) != cap;
-                    if let Some(rt) = row_tip {
-                        self.info(text_area, format!("{cap}\n{rt}"));
-                    } else if cut_t {
-                        self.info(text_area, cap);
-                    }
+                let tlines = self.wrap(&cap, max_w);
+                let slines = if s.is_empty() { Vec::new() } else { self.wrap(&s, max_w) };
+                let total = tlines.len().max(1) + slines.len();
+                let mut cur_y = if total == 1 {
+                    ty
+                } else if total == 2 {
+                    y + ((h - 18.0) / 2.0).floor()
                 } else {
-                    let top = y + ((h - 18.0) / 2.0).floor();
-                    let cut_t = self.fit(&cap, tx, top, max_w, INK) != cap;
-                    let cut_s = self.fit(&s, tx, top + 10.0, max_w, colour(*tone)) != s;
-                    if let Some(rt) = row_tip {
-                        self.info(text_area, format!("{cap}\n{rt}"));
-                    } else if cut_t || cut_s {
-                        self.info(text_area, format!("{cap}\n{s}"));
-                    }
+                    y + 2.0
+                };
+                for line in &tlines {
+                    self.text(line, tx, cur_y, INK, false);
+                    cur_y += LINE_H;
+                }
+                for line in &slines {
+                    self.text(line, tx, cur_y, colour(*tone), false);
+                    cur_y += LINE_H;
+                }
+                if let Some(rt) = row_tip {
+                    self.info(text_area, format!("{cap}\n{rt}"));
                 }
                 self.fill([x, y + h - 1.0, w, 1.0], 0x20000000);
             }
             Row::Hint { text, tip } => {
                 let s = self.txt(text);
-                let shown = self.fit(&s, x + 2.0, ty, w - 4.0, INK);
+                let lines = self.wrap(&s, w - 4.0);
+                self.draw_lines(&lines, x + 2.0, y, h, INK);
+                let max_line_w = lines.iter().map(|l| self.w(l)).fold(0.0f32, f32::max);
                 let tip = self.wrap(&self.txt(tip), HINT_W).join("\n");
-                self.info([x, y, self.w(&shown) + 4.0, h], format!("{s}\n{tip}"));
+                self.info([x, y, max_line_w + 4.0, h], format!("{s}\n{tip}"));
             }
             Row::Trade { icon, title, colony, trader, price, price_tone, qty, accepted, enabled, tip } => {
                 if !icon.is_empty() {
@@ -417,7 +621,7 @@ impl C<'_> {
                 }
                 let ink = if *accepted { INK } else { OFF };
                 let name = capital(&self.txt(title));
-                self.fit(&name, x + 21.0, ty, 104.0, ink);
+                let cut_name = self.table_cell(&name, x + 21.0, ty, 104.0, ink);
                 let col_s = if *colony > 0 { colony.to_string() } else { "-".to_owned() };
                 self.right(&col_s, x + 154.0, ty, if *accepted && *colony > 0 { INK } else { OFF });
                 let price_s = self.txt(price);
@@ -426,6 +630,8 @@ impl C<'_> {
                 let row_tip = tip.as_ref().map(|t| self.txt(t)).filter(|s| !s.is_empty());
                 if let Some(rt) = row_tip {
                     self.info([x, y, 200.0, h], format!("{name}\n{rt}"));
+                } else if cut_name {
+                    self.info([x, y, 200.0, h], name);
                 }
                 let by = y + ((h - 14.0) / 2.0).floor();
                 let bh = 14.0;
@@ -461,6 +667,40 @@ impl C<'_> {
                 }
                 let trd_s = if *trader > 0 { trader.to_string() } else { "-".to_owned() };
                 self.right(&trd_s, x + w - 2.0, ty, if *trader > 0 { INK } else { OFF });
+                self.fill([x, y + h - 1.0, w, 1.0], 0x20000000);
+            }
+            Row::Build { icon, title, cost, lock, tip, act } => {
+                if !icon.is_empty() {
+                    self.cmds.push(Cmd::Item { item: icon.clone(), at: [x + 2.0, y + ((h - 16.0) / 2.0).floor()], size: 16.0 });
+                }
+                let (t, c_s) = (self.txt(title), self.txt(cost));
+                let lock_s = lock.as_ref().map(|l| self.txt(l));
+                let extra_tip = tip.as_ref().map(|l| self.txt(l)).filter(|s| !s.is_empty());
+                let hover_tip = if let Some(ref l) = lock_s {
+                    Some(match extra_tip {
+                        Some(ref e) => format!("{t}\n{e}\n{l}"),
+                        None => format!("{t}\n{l}"),
+                    })
+                } else {
+                    extra_tip.map(|e| format!("{t}\n{e}"))
+                };
+                if lock_s.is_some() {
+                    self.hit(r, Target::Info, false, hover_tip);
+                } else {
+                    self.row_hover(r, index, *act, hover_tip);
+                }
+                let tx = x + 22.0;
+                let max_w = w - 26.0;
+                let title_col = if lock_s.is_some() { OFF } else { INK };
+                if let Some(l) = lock_s {
+                    self.fit(&t, tx, y + 2.0, max_w, title_col);
+                    self.fit(&c_s, tx, y + 11.0, max_w, MUTED);
+                    self.fit(&l, tx, y + 20.0, max_w, BAD);
+                } else {
+                    let top = y + ((h - 18.0) / 2.0).floor();
+                    self.fit(&t, tx, top, max_w, title_col);
+                    self.fit(&c_s, tx, top + 10.0, max_w, MUTED);
+                }
                 self.fill([x, y + h - 1.0, w, 1.0], 0x20000000);
             }
         }

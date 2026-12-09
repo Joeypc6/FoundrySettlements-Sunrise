@@ -98,6 +98,8 @@ pub struct State {
     pub hurts: Vec<ColonistHurt>,
     /// Foundry screens players have open, by player UUID.
     pub screens: HashMap<u128, super::screens::Open>,
+    /// Per-player build menu selection (hook for B2 placement and B5 zone tool).
+    pub build_selections: crate::core::build_menu::SelectionState,
     /// W1-abandoned: pending `/foundry abandon` confirmations (player UUID -> (camp key, tick)).
     pub abandon_confirm: HashMap<u128, (super::screens::CampKey, u64)>,
     /// Screens to (re)draw on the next tick: opening a menu inside a click only stages it.

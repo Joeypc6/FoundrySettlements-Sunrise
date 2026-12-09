@@ -1,0 +1,519 @@
+use super::animals;
+use super::bionics;
+use super::blueprint::{self, MOD_BLOCKS};
+use super::building;
+use super::camp::{Camp, ZoneKind};
+use super::claims;
+use super::decor;
+use super::furniture;
+use super::icebox;
+use super::lights;
+use super::modules::item_name;
+use super::prison;
+use super::research_tree;
+use super::sculpture;
+use super::{Line, Pos, Work};
+use crate::line;
+use std::collections::{BTreeMap, HashMap, HashSet};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[repr(u8)]
+pub enum Category {
+    Structure = 0,
+    Production = 1,
+    Furniture = 2,
+    StorageZones = 3,
+    Defence = 4,
+    Decor = 5,
+    Huts = 6,
+}
+
+impl Category {
+    pub const ALL: [Category; 7] = [
+        Category::Structure,
+        Category::Production,
+        Category::Furniture,
+        Category::StorageZones,
+        Category::Defence,
+        Category::Decor,
+        Category::Huts,
+    ];
+
+    pub fn from_u8(v: u8) -> Option<Category> {
+        Category::ALL.get(usize::from(v)).copied()
+    }
+
+    pub fn title_key(self) -> &'static str {
+        match self {
+            Category::Structure => "ui.foundry_settlements.build_tab_structure",
+            Category::Production => "ui.foundry_settlements.build_tab_production",
+            Category::Furniture => "ui.foundry_settlements.build_tab_furniture",
+            Category::StorageZones => "ui.foundry_settlements.build_tab_storage",
+            Category::Defence => "ui.foundry_settlements.build_tab_defence",
+            Category::Decor => "ui.foundry_settlements.build_tab_decor",
+            Category::Huts => "ui.foundry_settlements.build_tab_huts",
+        }
+    }
+
+    pub fn title_line(self) -> Line {
+        match self {
+            Category::Structure => line!("ui.foundry_settlements.build_tab_structure", "Structure"),
+            Category::Production => line!("ui.foundry_settlements.build_tab_production", "Production"),
+            Category::Furniture => line!("ui.foundry_settlements.build_tab_furniture", "Furniture"),
+            Category::StorageZones => line!("ui.foundry_settlements.build_tab_storage", "Storage & zones"),
+            Category::Defence => line!("ui.foundry_settlements.build_tab_defence", "Defence"),
+            Category::Decor => line!("ui.foundry_settlements.build_tab_decor", "Decor"),
+            Category::Huts => line!("ui.foundry_settlements.build_tab_huts", "Huts"),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum EntryTarget {
+    Block { block: String, item: String },
+    Hut { building_id: String, tier: u8 },
+    Zone(ZoneKind),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum LockReason {
+    Research(String),
+    Tier { tier: u8, work: Option<Work> },
+}
+
+impl LockReason {
+    pub fn line(&self) -> Line {
+        match self {
+            LockReason::Research(name) => line!("ui.foundry_settlements.build_needs", "Needs: %s", name),
+            LockReason::Tier { tier, work: Some(w) } => {
+                line!("ui.foundry_settlements.build_needs_work_tier", "Needs: %s tier %s", w.title_line(), *tier)
+            }
+            LockReason::Tier { tier, work: None } => {
+                line!("ui.foundry_settlements.build_needs_tier", "Needs: Tier %s", *tier)
+            }
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Entry {
+    pub id: String,
+    pub category: Category,
+    pub icon: String,
+    pub name: Line,
+    pub cost: Vec<(String, u32)>,
+    pub locked: Option<LockReason>,
+    pub target: EntryTarget,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BuildSelection {
+    pub camp: (u128, String),
+    pub entry_id: String,
+    pub target: EntryTarget,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SelectionState {
+    by_player: HashMap<u128, BuildSelection>,
+}
+
+impl SelectionState {
+    pub fn select(&mut self, player: u128, selection: BuildSelection) {
+        self.by_player.insert(player, selection);
+    }
+
+    pub fn get(&self, player: u128) -> Option<&BuildSelection> {
+        self.by_player.get(&player)
+    }
+
+    pub fn take(&mut self, player: u128) -> Option<BuildSelection> {
+        self.by_player.remove(&player)
+    }
+
+    pub fn clear(&mut self, player: u128) {
+        self.by_player.remove(&player);
+    }
+}
+
+pub fn colony_at(camps: &[Camp], player: u128, pos: Pos) -> Option<(u128, String)> {
+    claims::own_colony_at(camps, player, pos).map(|i| (camps[i].owner, camps[i].name.clone()))
+}
+
+pub fn catalogue_for(camp: &Camp) -> Vec<Entry> {
+    catalogue(camp, |id| camp.rt.mods.iter().any(|m| m == id))
+}
+
+pub fn by_category(camp: &Camp, category: Category, installed: impl Fn(&str) -> bool) -> Vec<Entry> {
+    catalogue(camp, installed).into_iter().filter(|e| e.category == category).collect()
+}
+
+pub fn find_entry(camp: &Camp, entry_id: &str, installed: impl Fn(&str) -> bool) -> Option<Entry> {
+    catalogue(camp, installed).into_iter().find(|e| e.id == entry_id)
+}
+
+pub fn catalogue(camp: &Camp, installed: impl Fn(&str) -> bool) -> Vec<Entry> {
+    let mut entries = Vec::new();
+    let mut seen: HashSet<String> = HashSet::new();
+    let mut push = |entry: Entry| {
+        if seen.insert(entry.id.clone()) {
+            entries.push(entry);
+        }
+    };
+
+    // Structure: derived from blueprint::MADE and the structural blocks used by blueprint::hut tiers 1..=5.
+    let mut struct_blocks: Vec<String> = blueprint::MADE.iter().map(|(b, _)| (*b).to_owned()).collect();
+    for tier in 1..=blueprint::MAX_TIER {
+        let bp = blueprint::hut(Work::Build, tier);
+        for part in &bp.parts {
+            if is_structure_block(&part.block) && !struct_blocks.contains(&part.block) {
+                struct_blocks.push(part.block.clone());
+            }
+        }
+    }
+    for extra in ["minecraft:oak_slab", "minecraft:oak_stairs"] {
+        if !struct_blocks.iter().any(|b| b == extra) {
+            struct_blocks.push(extra.to_owned());
+        }
+    }
+    for block in struct_blocks {
+        let cost = block_cost(&block);
+        push(block_entry(Category::Structure, &block, cost, None));
+    }
+
+    // Production: workstations from Work::ALL via blueprint::station_block plus Foundry stations and loaded mod stations.
+    let mut prod_blocks: Vec<String> = Vec::new();
+    for work in Work::ALL {
+        let station = blueprint::station_block(work);
+        if matches!(work, Work::Guard | Work::Firefight | Work::Warden | Work::Haul) {
+            continue;
+        }
+        if !prod_blocks.iter().any(|b| b == station) {
+            prod_blocks.push(station.to_owned());
+        }
+    }
+    for station in [bionics::BENCH, sculpture::TABLE] {
+        if !prod_blocks.iter().any(|b| b == station) {
+            prod_blocks.push(station.to_owned());
+        }
+    }
+    for block in prod_blocks {
+        push(block_entry(Category::Production, &block, vec![(block.clone(), 1)], None));
+    }
+    for m in MOD_BLOCKS {
+        if is_storage_vanilla(m.vanilla) || !installed(m.block) {
+            continue;
+        }
+        push(block_entry(Category::Production, m.block, vec![(m.block.to_owned(), 1)], mod_block_lock(camp, m)));
+    }
+
+    // Furniture: dining table, beds (furniture.rs, prison.rs, animals.rs), stairs chair, lights.
+    let furniture_blocks = [
+        furniture::DINING_TABLE,
+        "minecraft:red_bed",
+        prison::PRISONER_COT,
+        animals::ANIMAL_BED,
+        lights::TORCH_ITEM,
+        lights::LANTERN_ITEM,
+        lights::COLORED_LAMP_BLOCK,
+    ];
+    for block in furniture_blocks {
+        push(block_entry(Category::Furniture, block, vec![(block.to_owned(), 1)], None));
+    }
+
+    // Storage & zones: chests, barrels, ice box, loaded mod storage blocks, and every ZoneKind for B5.
+    for block in ["minecraft:chest", blueprint::station_block(Work::Haul), icebox::ICE_BOX] {
+        push(block_entry(Category::StorageZones, block, vec![(block.to_owned(), 1)], None));
+    }
+    for m in MOD_BLOCKS {
+        if !is_storage_vanilla(m.vanilla) || !installed(m.block) {
+            continue;
+        }
+        push(block_entry(Category::StorageZones, m.block, vec![(m.block.to_owned(), 1)], mod_block_lock(camp, m)));
+    }
+    for kind in ZONE_KINDS {
+        push(zone_entry(kind));
+    }
+
+    // Defence: guard/firefight/warden stations, raid alarm, barriers.
+    let defence_blocks = [
+        blueprint::station_block(Work::Guard),
+        blueprint::station_block(Work::Firefight),
+        blueprint::station_block(Work::Warden),
+        lights::RAID_ALARM_BLOCK,
+        "minecraft:iron_bars",
+        "minecraft:iron_door",
+        "minecraft:cobblestone_wall",
+        "minecraft:oak_fence",
+    ];
+    for block in defence_blocks {
+        push(block_entry(Category::Defence, block, vec![(block.to_owned(), 1)], None));
+    }
+
+    // Decor: derived from decor::Kind and sculpture::Size.
+    for kind in decor::Kind::ALL {
+        match kind {
+            decor::Kind::PlantPot => push(block_entry(Category::Decor, "minecraft:flower_pot", vec![("minecraft:flower_pot".into(), 1)], None)),
+            decor::Kind::Carpet => push(block_entry(Category::Decor, "minecraft:white_carpet", vec![("minecraft:white_carpet".into(), 1)], None)),
+            decor::Kind::Sculpture => {
+                for size in sculpture::Size::ALL {
+                    let block = size.block();
+                    push(block_entry(Category::Decor, block, vec![(block.to_owned(), 1)], None));
+                }
+            }
+            decor::Kind::Bed => {}
+        }
+    }
+    push(block_entry(Category::Decor, "minecraft:painting", vec![("minecraft:painting".into(), 1)], None));
+
+    // Huts: every work with a hut, every building::EXTRA and building::OTHER.
+    for work in Work::ALL.into_iter().filter(|w| w.has_hut()) {
+        push(hut_entry(camp, work.name(), Some(work)));
+    }
+    for &(id, work, _) in building::EXTRA {
+        push(hut_entry(camp, id, Some(work)));
+    }
+    for &(id, _) in building::OTHER {
+        push(hut_entry(camp, id, None));
+    }
+
+    entries
+}
+
+const ZONE_KINDS: [ZoneKind; 6] = [
+    ZoneKind::Stockpile,
+    ZoneKind::Farm,
+    ZoneKind::Restricted,
+    ZoneKind::Forest,
+    ZoneKind::Mine,
+    ZoneKind::Pasture,
+];
+
+fn is_storage_vanilla(vanilla: &str) -> bool {
+    matches!(vanilla, "minecraft:chest" | "minecraft:barrel")
+}
+
+fn is_structure_block(block: &str) -> bool {
+    !matches!(block, "minecraft:crafting_table" | "minecraft:chest")
+}
+
+fn block_cost(block: &str) -> Vec<(String, u32)> {
+    if let Some(grid) = blueprint::made(block) {
+        let mut counts: BTreeMap<String, u32> = BTreeMap::new();
+        for item in grid {
+            *counts.entry((*item).to_owned()).or_default() += 1;
+        }
+        return counts.into_iter().collect();
+    }
+    vec![(block.to_owned(), 1)]
+}
+
+fn block_entry(category: Category, block: &str, cost: Vec<(String, u32)>, locked: Option<LockReason>) -> Entry {
+    Entry {
+        id: format!("block:{block}"),
+        category,
+        icon: block.to_owned(),
+        name: Line::lit(capital(&item_name(block))),
+        cost,
+        locked,
+        target: EntryTarget::Block { block: block.to_owned(), item: block.to_owned() },
+    }
+}
+
+fn zone_entry(kind: ZoneKind) -> Entry {
+    let (key, label, slug, icon) = match kind {
+        ZoneKind::Stockpile => ("ui.foundry_settlements.build_zone_stockpile", "Stockpile zone", "stockpile", "minecraft:chest"),
+        ZoneKind::Farm => ("ui.foundry_settlements.build_zone_farm", "Farm zone", "farm", "minecraft:wheat"),
+        ZoneKind::Restricted => ("ui.foundry_settlements.build_zone_restricted", "Restricted zone", "restricted", "minecraft:red_concrete"),
+        ZoneKind::Forest => ("ui.foundry_settlements.build_zone_forest", "Forest zone", "forest", "minecraft:oak_sapling"),
+        ZoneKind::Mine => ("ui.foundry_settlements.build_zone_mine", "Mine zone", "mine", "minecraft:iron_pickaxe"),
+        ZoneKind::Pasture => ("ui.foundry_settlements.build_zone_pasture", "Pasture zone", "pasture", "minecraft:lead"),
+    };
+    Entry {
+        id: format!("zone:{slug}"),
+        category: Category::StorageZones,
+        icon: icon.to_owned(),
+        name: Line::new(key, label),
+        cost: Vec::new(),
+        locked: None,
+        target: EntryTarget::Zone(kind),
+    }
+}
+
+fn hut_entry(camp: &Camp, id: &str, work: Option<Work>) -> Entry {
+    let bp = match work {
+        Some(w) => blueprint::hut(w, 1),
+        None => blueprint::workshop(),
+    };
+    let mut cost: Vec<(String, u32)> = bp.bill().into_iter().collect();
+    cost.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    Entry {
+        id: format!("hut:{id}"),
+        category: Category::Huts,
+        icon: format!("foundry_settlements:hut_{id}"),
+        name: Line::lit(building::title(id)),
+        cost,
+        locked: hut_lock(camp, id),
+        target: EntryTarget::Hut { building_id: id.to_owned(), tier: 1 },
+    }
+}
+
+fn hut_lock(camp: &Camp, building_id: &str) -> Option<LockReason> {
+    let canonical = building::canonical(building_id)?;
+    let nodes = research_tree::tree().unlockers(&canonical);
+    if nodes.is_empty() || nodes.iter().any(|n| camp.research.done.contains(&n.id)) {
+        None
+    } else {
+        Some(LockReason::Research(nodes[0].name.clone()))
+    }
+}
+
+fn mod_block_lock(camp: &Camp, m: &blueprint::ModBlock) -> Option<LockReason> {
+    let max_tier = camp
+        .workplaces
+        .iter()
+        .filter(|w| m.work.is_none_or(|want| w.work == want))
+        .map(|w| w.tier)
+        .max()
+        .unwrap_or(0);
+    (max_tier < m.tier).then_some(LockReason::Tier { tier: m.tier, work: m.work })
+}
+
+pub fn format_cost(cost: &[(String, u32)]) -> Line {
+    if cost.is_empty() {
+        return line!("ui.foundry_settlements.build_cost_free", "No materials");
+    }
+    let shown: Vec<String> = cost.iter().take(2).map(|(item, n)| format!("{n} {}", item_name(item))).collect();
+    if cost.len() > 2 {
+        line!("ui.foundry_settlements.build_cost_more", "%s, +%s more", shown.join(", "), cost.len() - 2)
+    } else {
+        Line::lit(shown.join(", "))
+    }
+}
+
+pub fn format_cost_full(cost: &[(String, u32)]) -> String {
+    cost.iter().map(|(item, n)| format!("{n} {}", item_name(item))).collect::<Vec<_>>().join(", ")
+}
+
+fn capital(s: &str) -> String {
+    let mut chars = s.chars();
+    chars.next().map_or_else(String::new, |first| first.to_uppercase().chain(chars).collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::permissions::Rank;
+
+    fn test_camp() -> Camp {
+        Camp::new(1, "Ashford", [0, 64, 0])
+    }
+
+    #[test]
+    fn every_catalogue_entry_has_cost_icon_category_and_unique_id() {
+        let camp = test_camp();
+        let all = catalogue(&camp, |_| true);
+        assert!(!all.is_empty());
+        let mut ids = HashSet::new();
+        for e in &all {
+            assert!(ids.insert(e.id.clone()), "duplicate entry id {}", e.id);
+            assert!(!e.icon.is_empty(), "{} has no icon", e.id);
+            assert!(Category::ALL.contains(&e.category));
+            let cost_line = format_cost(&e.cost);
+            assert!(!cost_line.en.is_empty(), "{} has empty cost line", e.id);
+            if !matches!(e.target, EntryTarget::Zone(_)) {
+                assert!(!e.cost.is_empty(), "{} has no materials", e.id);
+            }
+        }
+        for cat in Category::ALL {
+            assert!(all.iter().any(|e| e.category == cat), "category {cat:?} is empty");
+        }
+    }
+
+    #[test]
+    fn storage_and_zones_tab_lists_all_zone_kinds() {
+        let camp = test_camp();
+        let entries = by_category(&camp, Category::StorageZones, |_| false);
+        for kind in ZONE_KINDS {
+            assert!(entries.iter().any(|e| e.target == EntryTarget::Zone(kind)), "missing zone {kind:?}");
+        }
+    }
+
+    #[test]
+    fn mod_blocks_show_only_when_mod_is_loaded() {
+        let camp = test_camp();
+        let without = catalogue(&camp, |_| false);
+        for m in MOD_BLOCKS {
+            let id = format!("block:{}", m.block);
+            assert!(!without.iter().any(|e| e.id == id), "unloaded mod block {} appeared", m.block);
+        }
+        let target = MOD_BLOCKS[0].block;
+        let with_one = catalogue(&camp, |id| id == target);
+        assert!(with_one.iter().any(|e| e.id == format!("block:{target}")));
+        assert!(!with_one.iter().any(|e| e.id == format!("block:{}", MOD_BLOCKS[1].block)));
+    }
+
+    #[test]
+    fn locked_entries_say_why_for_research_and_tier() {
+        let mut camp = test_camp();
+        let all = catalogue(&camp, |_| true);
+        let research_locked: Vec<&Entry> = all.iter().filter(|e| matches!(e.locked, Some(LockReason::Research(_)))).collect();
+        assert!(!research_locked.is_empty(), "expected research-gated huts");
+        for e in &research_locked {
+            let reason = e.locked.as_ref().unwrap().line();
+            assert!(!reason.en.is_empty() && !reason.args.is_empty(), "{} lock has no reason", e.id);
+        }
+        let tier_locked: Vec<&Entry> = all.iter().filter(|e| matches!(e.locked, Some(LockReason::Tier { .. }))).collect();
+        assert!(!tier_locked.is_empty(), "expected tier-gated mod blocks");
+        for e in &tier_locked {
+            let reason = e.locked.as_ref().unwrap().line();
+            assert!(!reason.en.is_empty(), "{} tier lock has no reason", e.id);
+        }
+        // Granting research unlocks the hut.
+        let sample_id = match &research_locked[0].target {
+            EntryTarget::Hut { building_id, .. } => building_id.clone(),
+            _ => unreachable!(),
+        };
+        let canonical = building::canonical(&sample_id).unwrap();
+        for node in research_tree::tree().unlockers(&canonical) {
+            camp.research.grant(&node.id);
+        }
+        let unlocked = find_entry(&camp, &research_locked[0].id, |_| true).unwrap();
+        assert!(unlocked.locked.is_none(), "granting research should unlock {}", unlocked.id);
+    }
+
+    #[test]
+    fn build_key_colony_check_admits_member_inside_and_refuses_others() {
+        let mut camp = test_camp();
+        let member = 42u128;
+        let outsider = 99u128;
+        camp.permissions.set_rank(member, Rank::Friend);
+        let camps = vec![camp];
+        assert_eq!(colony_at(&camps, 1, [0, 64, 0]), Some((1, "Ashford".into())));
+        assert_eq!(colony_at(&camps, member, [2, 64, 2]), Some((1, "Ashford".into())));
+        assert_eq!(colony_at(&camps, outsider, [0, 64, 0]), None);
+        assert_eq!(colony_at(&camps, 1, [500, 64, 500]), None);
+    }
+
+    #[test]
+    fn selection_is_stored_per_player() {
+        let mut store = SelectionState::default();
+        let s1 = BuildSelection {
+            camp: (1, "Ashford".into()),
+            entry_id: "block:minecraft:oak_planks".into(),
+            target: EntryTarget::Block { block: "minecraft:oak_planks".into(), item: "minecraft:oak_planks".into() },
+        };
+        let s2 = BuildSelection {
+            camp: (1, "Ashford".into()),
+            entry_id: "zone:stockpile".into(),
+            target: EntryTarget::Zone(ZoneKind::Stockpile),
+        };
+        store.select(10, s1.clone());
+        store.select(20, s2.clone());
+        assert_eq!(store.get(10), Some(&s1));
+        assert_eq!(store.get(20), Some(&s2));
+        assert_eq!(store.take(10), Some(s1));
+        assert_eq!(store.get(10), None);
+        assert_eq!(store.get(20), Some(&s2));
+    }
+}
