@@ -296,7 +296,7 @@ fn prepare(host: &dyn ClientHost, g: &Ghost, color: u32, line: u32, depth: World
     }
     let (a, b) = g.plot;
     let centre = [(a[0] + b[0]) as f64 / 2.0 + 0.5, (a[1] + b[1]) as f64 / 2.0, (a[2] + b[2]) as f64 / 2.0 + 0.5];
-    let label = (!g.label.en.is_empty()).then(|| ([centre[0], b[1] as f64 + 1.5, centre[2]], txt(&g.label)));
+    let label = (!g.label.en.is_empty()).then(|| (preview::label_pos(g.origin), txt(&g.label)));
     Drawn { centre, batches, lines: box_lines(a, b, line, depth), label }
 }
 

@@ -113,16 +113,89 @@ fn flow_line(flow: Flow) -> Line {
 
 /// Every wound: "Left arm: cut", what its blood is doing, and that as a word.
 pub fn wounds(body: &Body) -> Vec<(Line, Flow, Line)> {
+    wounds_detailed(body).into_iter().map(|(n, f, s, _)| (n, f, s)).collect()
+}
+
+pub fn wounds_detailed(body: &Body) -> Vec<(Line, Flow, Line, Option<Line>)> {
     rows(body)
         .iter()
         .filter_map(|r| r.part.resolve(body).map(|i| (r, i)))
         .flat_map(|(r, i)| body.parts[i].injuries.iter().map(move |w| (r, w)))
         .map(|(r, w)| {
-            // A stump is named for what was torn off, not for the flesh that carries it.
             let part = w.stump_of.and_then(|lost| PartRef::of(body, lost)).map_or_else(|| r.label(), |part| SheetRow { part, ..r.clone() }.label());
-            (line!("screen.foundry_settlements.wound_name", "%s: %s", part, wound_kind(w)), w.flow(), flow_line(w.flow()))
+            let kind = w.stump_of.and_then(|lost| body.parts.get(lost).map(|p| p.kind)).unwrap_or(r.part.kind);
+            (line!("screen.foundry_settlements.wound_name", "%s: %s", part, wound_kind(w)), w.flow(), flow_line(w.flow()), part_affects(kind))
         })
         .collect()
+}
+
+pub fn part_affects(kind: Kind) -> Option<Line> {
+    Some(match kind {
+        Kind::Brain => line!("ui.foundry_settlements.cap_consciousness", "Consciousness"),
+        Kind::Heart => line!("ui.foundry_settlements.cap_blood_pumping", "Blood pumping"),
+        Kind::Lung => line!("ui.foundry_settlements.cap_breathing", "Breathing"),
+        Kind::Liver | Kind::Kidney => line!("ui.foundry_settlements.cap_filtration", "Blood filtration"),
+        Kind::Eye => line!("ui.foundry_settlements.cap_sight", "Sight"),
+        Kind::Ear => line!("ui.foundry_settlements.cap_hearing", "Hearing"),
+        Kind::Leg | Kind::Foot | Kind::Toe | Kind::Spine => line!("ui.foundry_settlements.cap_moving", "Moving"),
+        Kind::Arm | Kind::Hand | Kind::Finger => line!("ui.foundry_settlements.cap_manipulation", "Manipulation"),
+        _ => return None,
+    })
+}
+
+pub fn pain_level_line(body: &Body) -> Line {
+    let pain = body.pain();
+    if pain <= 0.0 {
+        return line!("screen.foundry_settlements.pain_none", "None");
+    }
+    line!(
+        "screen.foundry_settlements.pain_affects",
+        "%s%% (%s)",
+        format!("{:.0}", (pain * 100.0).max(1.0)),
+        line!("ui.foundry_settlements.cap_consciousness", "Consciousness")
+    )
+}
+
+pub fn illnesses(camp: &Camp, c: &Colonist) -> Vec<(Line, Line)> {
+    let mut out = Vec::new();
+    let now = camp.rt.last_tick.unwrap_or(0);
+    for l in downed_lines(camp, c) {
+        out.push((l, line!("ui.foundry_settlements.affects_incapacitated", "Incapacitated")));
+    }
+    for r in rows(&c.body) {
+        let Some(i) = r.part.resolve(&c.body) else { continue };
+        for w in &c.body.parts[i].injuries {
+            let Some(f) = w.infection else { continue };
+            let pct = format!("{:.0}", f.severity.clamp(0.0, 1.0) * 100.0);
+            let label = if f.tended_left > 0.0 {
+                line!("screen.foundry_settlements.part_infection_tended", "%s infection: %s%% (tended)", r.label(), pct)
+            } else {
+                line!("screen.foundry_settlements.part_infection", "%s infection: %s%%", r.label(), pct)
+            };
+            out.push((label, line!("ui.foundry_settlements.affects_pain_cons", "Pain, Consciousness")));
+        }
+    }
+    if let Some(stage) = c.poison.as_ref().and_then(|p| super::poison::stage(p, now)) {
+        out.push((
+            line!("screen.foundry_settlements.food_poisoning", "Food poisoning (%s)", stage.line()),
+            line!("ui.foundry_settlements.affects_move_work", "Moving, Manipulation"),
+        ));
+    }
+    for l in super::exposure::lines(c) {
+        if !matches!(l.key, "screen.foundry_settlements.temp_line" | "screen.foundry_settlements.comfort_line") {
+            out.push((l, line!("ui.foundry_settlements.affects_exposure", "Consciousness, Moving, Manipulation")));
+        }
+    }
+    for l in revival_lines(c) {
+        out.push((l, line!("ui.foundry_settlements.affects_exposure", "Consciousness, Moving, Manipulation")));
+    }
+    if c.sick && out.is_empty() {
+        out.push((
+            line!("ui.foundry_settlements.illness_sick", "Sick"),
+            line!("ui.foundry_settlements.affects_move_work", "Moving, Manipulation"),
+        ));
+    }
+    out
 }
 
 /// Pain and consciousness; nothing while the body is unhurt.
