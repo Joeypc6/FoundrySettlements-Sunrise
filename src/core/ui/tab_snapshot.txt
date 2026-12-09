@@ -843,31 +843,6 @@
   tab [73.0, 218.0, 31.0, 18.0] Some("Activity") -> Some(Open(Activity))
 == Research
 == Rooms
-  sprite bookmark_short_ribbon_01 [73.0, 73.0, 31.0, 14.0]
-  sprite red_wax_home [79.0, 71.0, 17.0, 17.0]
-  sprite bookmark_short_ribbon_04 [73.0, 94.0, 31.0, 14.0]
-  sprite red_wax_citizens [79.0, 92.0, 17.0, 17.0]
-  sprite bookmark_short_ribbon_03 [73.0, 115.0, 31.0, 14.0]
-  sprite red_wax_permissions [79.0, 113.0, 17.0, 17.0]
-  sprite bookmark_short_ribbon_02 [73.0, 136.0, 31.0, 14.0]
-  sprite red_wax_work_orders [79.0, 134.0, 17.0, 17.0]
-  sprite bookmark_medium_ribbon_05 [0.0, 157.0, 104.0, 14.0]
-  sprite bookmark_short_ribbon_05 [73.0, 157.0, 31.0, 14.0]
-  sprite red_wax_information [79.0, 155.0, 17.0, 17.0]
-  sprite bookmark_short_ribbon_06 [73.0, 178.0, 31.0, 14.0]
-  sprite red_wax_actions [79.0, 176.0, 17.0, 17.0]
-  sprite bookmark_short_ribbon_01 [73.0, 199.0, 31.0, 14.0]
-  sprite red_wax_work [79.0, 197.0, 17.0, 17.0]
-  sprite bookmark_short_ribbon_04 [73.0, 220.0, 31.0, 14.0]
-  sprite red_wax_information [79.0, 218.0, 17.0, 17.0]
-  tab [73.0, 71.0, 31.0, 18.0] Some("Overview") -> Some(Open(Camp))
-  tab [73.0, 92.0, 31.0, 18.0] Some("Citizens") -> Some(Open(Citizens))
-  tab [73.0, 113.0, 31.0, 18.0] Some("Permissions") -> Some(Open(Permissions(2)))
-  tab [73.0, 134.0, 31.0, 18.0] Some("Work orders") -> Some(Open(WorkOrders(0)))
-  tab [73.0, 155.0, 31.0, 18.0] Some("Rooms") -> Some(Open(Rooms))
-  tab [73.0, 176.0, 31.0, 18.0] Some("Stock") -> Some(Open(Stock))
-  tab [73.0, 197.0, 31.0, 18.0] Some("Work") -> Some(Open(Work))
-  tab [73.0, 218.0, 31.0, 18.0] Some("Activity") -> Some(Open(Activity))
 == Permissions(2)
   sprite bookmark_short_ribbon_01 [73.0, 73.0, 31.0, 14.0]
   sprite red_wax_home [79.0, 71.0, 17.0, 17.0]
