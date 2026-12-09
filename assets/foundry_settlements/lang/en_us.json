@@ -1547,6 +1547,7 @@
   "sculpture.foundry_settlements.description": "A %s %s sculpture %s. By %s.",
   "sculpture.foundry_settlements.no_subject": "No such colonist.",
   "sculpture.foundry_settlements.too_many": "%s sculptures are waiting already.",
+  "sculpture.foundry_settlements.unknown_material": "Unknown sculpture material.",
   "screen.foundry_settlements.wo_name_level": "#%s %s (level %s)",
   "screen.foundry_settlements.wo_name": "#%s %s",
   "screen.foundry_settlements.wo_stage": "Stage: %s %s/%s",

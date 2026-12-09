@@ -150,6 +150,7 @@ pub mod rooms;
 pub mod rules;
 pub mod screens;
 pub mod sculpture;
+pub mod sculpture_materials;
 pub mod site;
 pub mod sites;
 pub mod surgery;
