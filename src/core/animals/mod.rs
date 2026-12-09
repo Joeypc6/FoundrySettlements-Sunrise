@@ -142,6 +142,8 @@ pub struct AnimalData {
     pub next_product: Vec<u64>,
     pub breed: u8,
     pub pack_key: u128,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub body: Option<super::health::CreatureBody>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

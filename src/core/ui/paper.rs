@@ -70,7 +70,7 @@ pub enum Row {
     Skill { name: Txt, level: u8, prio: u8, xp: u32, act: bool },
     /// A line with an item's icon: a name (and an optional second line), a value at the right and up to
     /// two buttons, which stand for the row's one click (the second may press it as a right click).
-    Goods { icon: String, title: Txt, sub: Txt, value: Txt, tone: Tone, buttons: Vec<RowButton> },
+    Goods { icon: String, title: Txt, sub: Txt, value: Txt, tone: Tone, buttons: Vec<RowButton>, tip: Option<Txt> },
     /// A plain label that explains itself under the pointer (a trait); pressing it does nothing.
     Hint { text: Txt, tip: Txt },
 }
@@ -137,10 +137,11 @@ impl Row {
                 text.keys(out);
                 tip.keys(out);
             }
-            Row::Goods { title, sub, value, buttons, .. } => {
+            Row::Goods { title, sub, value, buttons, tip, .. } => {
                 title.keys(out);
                 sub.keys(out);
                 value.keys(out);
+                tip.iter().for_each(|t| t.keys(out));
                 for b in buttons {
                     b.label.keys(out);
                     b.tip.iter().for_each(|t| t.keys(out));
@@ -205,7 +206,7 @@ impl Row {
                 w.u32(*xp);
                 w.bool(*act);
             }
-            Row::Goods { icon, title, sub, value, tone, buttons } => {
+            Row::Goods { icon, title, sub, value, tone, buttons, tip } => {
                 w.u8(8);
                 w.str(icon);
                 title.write(w);
@@ -220,6 +221,7 @@ impl Row {
                     w.bool(b.enabled);
                     w.bool(b.marked);
                 }
+                write_opt(w, tip);
             }
             Row::Hint { text, tip } => {
                 w.u8(9);
@@ -259,7 +261,8 @@ impl Row {
                     return None;
                 }
                 let buttons = (0..n).map(|_| Some(RowButton { label: Txt::read(r, 0)?, tip: read_opt(r)?, right: r.bool()?, enabled: r.bool()?, marked: r.bool()? })).collect::<Option<Vec<_>>>()?;
-                Row::Goods { icon, title, sub, value, tone, buttons }
+                let tip = read_opt(r)?;
+                Row::Goods { icon, title, sub, value, tone, buttons, tip }
             }
             9 => Row::Hint { text: Txt::read(r, 0)?, tip: Txt::read(r, 0)? },
             _ => return None,

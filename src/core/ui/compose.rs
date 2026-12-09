@@ -7,7 +7,6 @@ mod paper;
 pub mod work;
 
 use super::ids::{Act, Id, Link};
-use super::hall;
 use super::layout::*;
 use super::list::{ListGeom, Rect, ellipsize, inside};
 use super::registry::{self, TabDef, Window};
@@ -44,6 +43,26 @@ pub enum Target {
     Pan(i64),
     /// Only a tooltip: a press does nothing.
     Info,
+    /// Focus the Stock tab's search box.
+    StockSearch,
+    /// Clear the Stock tab's search box.
+    StockClear,
+    /// Toggle the Stock tab's sort order (Count / Name).
+    StockSort,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum StockSort {
+    #[default]
+    Count,
+    Name,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct StockFilter<'a> {
+    pub query: &'a str,
+    pub sort: StockSort,
+    pub focused: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -121,9 +140,9 @@ pub fn list_geom(view: &View) -> Option<ListGeom> {
         Body::Permissions(p) => Some(ListGeom { rect: [paper::PX + 178.0, 38.0, 178.0, 168.0], row_h: 14.0, rows: p.actions.len() }),
         Body::Prison(rows) => Some(ListGeom { rect: [book_x + LEFT_PAGE, CONTENT_Y - 4.0, 306.0, 140.0], row_h: 46.0, rows: rows.len() }),
         Body::Arrest(rows) => Some(ListGeom { rect: [book_x + LEFT_PAGE, CONTENT_Y - 4.0, 306.0, 154.0], row_h: 22.0, rows: rows.len() }),
-        Body::Hut(p) | Body::Colonist(p) | Body::Stock(p) | Body::Zones(p) | Body::Trade(p) | Body::Operations(p) | Body::Bench(p) | Body::Letter(p) | Body::Activity(p) => Some(paper::geom(p)),
-        Body::Orders(_) | Body::Requests(_) | Body::Research(_) => draw_c::geom(view, book_x),
-        Body::Rooms(r) => Some(draw_c::rooms_geom(r)),
+        Body::Stock(p) => Some(paper::stock_geom(p)),
+        Body::Hut(p) | Body::Colonist(p) | Body::Zones(p) | Body::Trade(p) | Body::Operations(p) | Body::Bench(p) | Body::Letter(p) | Body::Activity(p) => Some(paper::geom(p)),
+        Body::Orders(_) | Body::Requests(_) | Body::Rooms(_) | Body::Research(_) => draw_c::geom(view),
         // FACTIONS-EVO U1 (begin)
         Body::Factions(f) => Some(ListGeom { rect: [book_x + RIGHT_PAGE, 114.0, 140.0, 90.0], row_h: 11.0, rows: f.pane_rows() }),
         // FACTIONS-EVO U1 (end)
@@ -142,19 +161,30 @@ pub fn compose(view: &View, scroll: usize, env: &Env) -> Frame {
     compose_at(view, scroll, 0, env)
 }
 
+/// [`compose`] with the Stock tab's client-side search and sort filter.
+pub fn compose_stock(view: &View, scroll: usize, filter: StockFilter<'_>, env: &Env) -> Frame {
+    if let Body::Stock(p) = &view.body {
+        return paper::compose_stock(view, p, scroll, filter, env);
+    }
+    compose_at(view, scroll, 0, env)
+}
+
 /// [`compose`] with the first sideways column to show (the Work window).
 pub fn compose_at(view: &View, scroll: usize, column: usize, env: &Env) -> Frame {
     if let Body::Work(w) = &view.body {
         return work::compose(view, w, scroll, column, env);
     }
-    if let Body::Rooms(r) = &view.body {
-        return draw_c::compose_rooms(view, r, scroll, env);
+    if matches!(&view.body, Body::Orders(_) | Body::Requests(_) | Body::Rooms(_) | Body::Research(_)) {
+        return draw_c::compose(view, scroll, env);
+    }
+    if let Body::Stock(p) = &view.body {
+        return paper::compose_stock(view, p, scroll, StockFilter::default(), env);
     }
     if matches!(&view.body, Body::Overview(_) | Body::Citizens(_) | Body::Permissions(_)) {
         return compose_colony_core(view, scroll, env);
     }
     // The hut window, the body sheet and the colony sheets are paper windows (`compose/paper.rs`).
-    if let Body::Hut(p) | Body::Colonist(p) | Body::Stock(p) | Body::Zones(p) | Body::Trade(p) | Body::Operations(p) | Body::Bench(p) | Body::Letter(p) | Body::Activity(p) = &view.body {
+    if let Body::Hut(p) | Body::Colonist(p) | Body::Zones(p) | Body::Trade(p) | Body::Operations(p) | Body::Bench(p) | Body::Letter(p) | Body::Activity(p) = &view.body {
         return paper::compose(view, p, scroll, env);
     }
     let kind = view.kind();
@@ -165,16 +195,7 @@ pub fn compose_at(view: &View, scroll: usize, column: usize, env: &Env) -> Frame
     let list = match &view.body {
         Body::Prison(rows) => c.prison(view, rows, geom.unwrap_or_else(empty_geom), scroll),
         Body::Arrest(rows) => c.arrest(view, rows, geom.unwrap_or_else(empty_geom), scroll),
-        Body::Hut(_) | Body::Colonist(_) | Body::Stock(_) | Body::Zones(_) | Body::Trade(_) | Body::Operations(_) | Body::Bench(_) | Body::Letter(_) | Body::Work(_) | Body::Activity(_) | Body::Rooms(_) | Body::Overview(_) | Body::Citizens(_) | Body::Permissions(_) => None,
-        Body::Orders(o) => {
-            c.tabs(&hall::WORK_ORDERS, view.hidden_tabs);
-            c.orders(view, o, geom.unwrap_or_else(empty_geom), scroll)
-        }
-        Body::Requests(q) => {
-            c.tabs(&hall::WORK_ORDERS, view.hidden_tabs);
-            c.requests(view, q, geom.unwrap_or_else(empty_geom), scroll)
-        }
-        Body::Research(r) => c.research(view, r, geom.unwrap_or_else(empty_geom), scroll),
+        Body::Hut(_) | Body::Colonist(_) | Body::Stock(_) | Body::Zones(_) | Body::Trade(_) | Body::Operations(_) | Body::Bench(_) | Body::Letter(_) | Body::Work(_) | Body::Activity(_) | Body::Rooms(_) | Body::Overview(_) | Body::Citizens(_) | Body::Permissions(_) | Body::Orders(_) | Body::Requests(_) | Body::Research(_) => None,
         // FACTIONS-EVO U1 (begin)
         Body::Factions(f) => c.factions(view, f, geom.unwrap_or_else(empty_geom), scroll),
         // FACTIONS-EVO U1 (end)

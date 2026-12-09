@@ -79,7 +79,12 @@ pub fn view(camp: &Camp, screen: Screen, viewer: u128, live: &Live, scroll: u16)
 
 /// A row with an item's icon and no button.
 pub fn goods(icon: &str, title: Txt, sub: Txt, value: Txt) -> Row {
-    Row::Goods { icon: icon.to_owned(), title, sub, value, tone: Tone::Muted, buttons: Vec::new() }
+    Row::Goods { icon: icon.to_owned(), title, sub, value, tone: Tone::Muted, buttons: Vec::new(), tip: None }
+}
+
+/// A row with an item's icon, no button, and a hover tooltip.
+pub fn goods_tip(icon: &str, title: Txt, sub: Txt, value: Txt, tone: Tone, tip: Option<Txt>) -> Row {
+    Row::Goods { icon: icon.to_owned(), title, sub, value, tone, buttons: Vec::new(), tip }
 }
 
 /// How many of the rows fit the wire: the byte budget and the paper window's row limit (one is kept

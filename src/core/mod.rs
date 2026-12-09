@@ -153,6 +153,7 @@ pub mod sculpture;
 pub mod sculpture_materials;
 pub mod site;
 pub mod sites;
+pub mod stock;
 pub mod surgery;
 pub mod tailoring;
 pub mod temperature;

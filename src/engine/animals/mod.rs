@@ -158,7 +158,11 @@ pub fn def(host: &dyn Host, kind: &str) -> Option<AnimalDef> {
     if crate::core::animals::data::is_refused_kind(kind) {
         return None;
     }
-    map_value(host, "minecraft:entity_type", kind, ANIMAL_MAP)
+    let mut d: AnimalDef = map_value(host, "minecraft:entity_type", kind, ANIMAL_MAP)?;
+    if let Some(size) = crate::engine::health::body_size(host, kind, crate::core::health::Stage::Adult) {
+        d.body_size = Some(size);
+    }
+    Some(d)
 }
 
 /// S0.
