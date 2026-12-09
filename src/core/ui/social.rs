@@ -25,7 +25,8 @@ pub const TAB: TabDef = TabDef::rows(Window::Body, "foundry:body/social", "famil
     if let Some(c) = x.colonist() {
         build(b, c)
     }
-});
+})
+.visible(body::member);
 
 /// The screen of `id`'s Social tab.
 pub fn screen(id: ColonistId) -> Screen {

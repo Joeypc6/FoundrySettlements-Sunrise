@@ -660,7 +660,7 @@ impl Camp {
             if frac >= WELL && !c.body.needs_bed() && !self.has_open_bills(i) && !self.rt.downed.contains(&id) {
                 self.colonists[i].sick = false;
                 self.colonists[i].sickbed = None;
-                if self.colonists[i].asleep && !w.is_night() {
+                if self.colonists[i].asleep && !self.bedtime(i, w) {
                     let _ = w.sleep(id, None);
                     self.colonists[i].asleep = false;
                     self.abort(i);
