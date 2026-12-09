@@ -365,6 +365,8 @@ impl C<'_> {
             }
             Row::Hint { text, .. } => Self::lines_h(self.wrap(&self.txt(text), w - 4.0).len(), base_h),
             Row::Trade { .. } => base_h,
+            // Build rows draw a title + cost, plus a lock line when locked (#288 + #304 merge).
+            Row::Build { lock, .. } => base_h.max(if lock.is_some() { 3.0 * LINE_H + 5.0 } else { 2.0 * LINE_H + 5.0 }),
         }
     }
 
