@@ -129,11 +129,9 @@ impl BreakVisual {
     /// The vanilla sound played when the break starts, with its pitch.
     pub fn start_sound(self) -> Option<(&'static str, f32)> {
         match self {
-            BreakVisual::None | BreakVisual::Catatonic | BreakVisual::Hiding => None,
-            BreakVisual::Sad | BreakVisual::Leaving => Some(("minecraft:entity.villager.no", 0.8)),
-            BreakVisual::Binge | BreakVisual::Insulting => Some(("minecraft:entity.villager.no", 1.0)),
-            BreakVisual::Tantrum => Some(("minecraft:entity.villager.hurt", 0.7)),
-            BreakVisual::Berserk | BreakVisual::Rage => Some(("minecraft:entity.villager.hurt", 0.5)),
+            BreakVisual::None | BreakVisual::Catatonic | BreakVisual::Hiding | BreakVisual::Sad | BreakVisual::Leaving | BreakVisual::Binge | BreakVisual::Insulting => None,
+            BreakVisual::Tantrum => Some(("minecraft:entity.player.hurt", 0.7)),
+            BreakVisual::Berserk | BreakVisual::Rage => Some(("minecraft:entity.player.hurt", 0.5)),
             BreakVisual::FireStarting => Some(("minecraft:item.flintandsteel.use", 1.0)),
         }
     }
@@ -301,6 +299,21 @@ mod tests {
         assert!(BreakVisual::Hiding.crouched() && !BreakVisual::Sad.crouched());
         assert!(BreakVisual::Catatonic.start_sound().is_none());
         assert!(BreakVisual::Tantrum.start_sound().is_some());
+        for b in BreakVisual::ALL {
+            if let Some((id, _)) = b.start_sound() {
+                assert!(!id.contains("villager"), "{b:?} must not play villager sound {id}");
+            }
+        }
+    }
+
+    #[test]
+    fn colonist_entity_type_overrides_villager_sounds() {
+        let raw = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/data/foundry_settlements/sunrise/entity_type/colonist.json"))
+            .expect("colonist.json");
+        let v: serde_json::Value = serde_json::from_str(&raw).expect("valid json");
+        assert_eq!(v["sounds"]["ambient"], "none");
+        assert_eq!(v["sounds"]["hurt"], "minecraft:entity.player.hurt");
+        assert_eq!(v["sounds"]["death"], "minecraft:entity.player.death");
     }
 
     #[test]

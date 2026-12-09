@@ -221,11 +221,11 @@ fn a_room_opened_from_a_colonist_offers_the_way_back() {
     screens::apply(&mut camp, to, &Click::Open(Screen::Camp), false);
     let to = screens::apply(&mut camp, Screen::ColonistTab(id, 5), &Click::Open(Screen::Room(key)), false).unwrap();
     assert_eq!(back(&camp, to), Some(Click::Open(Screen::Colonist(id))));
-    // A room picked in the table has no Back: the town hall's tabs lead away.
+    // A room picked in the table returns to the camp overview on Back.
     screens::apply(&mut camp, to, &Click::Open(Screen::Camp), false);
     let to = screens::apply(&mut camp, Screen::Rooms, &Click::Open(Screen::Room(key)), false).unwrap();
     assert_eq!(window(&camp, to).0.back, None);
-    assert_eq!(back(&camp, to), None);
+    assert_eq!(back(&camp, to), Some(Click::Open(Screen::Camp)));
     // A room that is gone leaves the table with nothing selected.
     camp.rt.rooms.rooms.clear();
     let (view, _) = window(&camp, Screen::Room(key));
