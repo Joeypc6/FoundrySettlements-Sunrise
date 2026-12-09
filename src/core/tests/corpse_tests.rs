@@ -103,7 +103,7 @@ fn a_corpse_rots_fresh_rotting_dessicated_then_is_gone() {
 #[test]
 fn cold_stops_the_rot_and_warmth_runs_it_at_the_ledger_rate() {
     assert_eq!((perish::rate(-5.0), perish::rate(0.0), perish::rate(5.0), perish::rate(20.0)), (0.0, 0.0, 0.5, 1.0));
-    let mut c = Corpse { id: 1, name: "x".into(), origin: Origin::Colonist, human: true, faction: None, died: 0, pos: [0, 64, 0], rot: 0.0, placed: true, last: 0, apparel: vec![], gear: vec![], gear_key: 0, risen: false, person: None, held_by: None, snapshot: None };
+    let mut c = Corpse { id: 1, name: "x".into(), origin: Origin::Colonist, human: true, faction: None, died: 0, pos: [0, 64, 0], rot: 0.0, placed: true, last: 0, apparel: vec![], gear: vec![], gear_key: 0, risen: false, person: None, held_by: None, snapshot: None, look: None };
     c.advance(0.0, 100 * DAY);
     assert_eq!(c.rot, 0.0);
     c.advance(0.5, (corpses::FRESH_DAYS * DAY as f32) as u64);
@@ -525,4 +525,91 @@ fn area_temp_override_stops_corpse_rot() {
     rot_pass(&mut camp, &mut m, 5 * DAY);
     assert_eq!(camp.corpses[0].stage(), Stage::Fresh);
     assert_eq!(camp.corpses[0].rot, 0.0);
+}
+
+#[test]
+fn colonist_missing_leg_leaves_corpse_draw_data_with_no_leg() {
+    use crate::core::body::{Kind, Side, State};
+    use crate::core::body_look::{self, Len};
+    use crate::engine::corpse_render::corpse_looks_for;
+
+    let (mut m, mut camp) = setup(1);
+    let id = camp.colonists[0].id;
+    let leg = camp.colonists[0].body.find(Kind::Leg, Side::Left).unwrap();
+    camp.colonists[0].body.parts[leg].state = State::Missing;
+    camp.colonists[0].apparel.dress(Garment::new(951, GarmentKind::Shirt, Material::Wool, Quality::Normal));
+
+    let cid = camp.died(id, "wolf", [5, 64, 5], m.time).unwrap();
+    camp.corpse_pass(&mut m);
+    let looks = corpse_looks_for(&camp, |_| Vec::new());
+    assert_eq!(looks.len(), 1);
+    let look = &looks[0];
+    assert_eq!(look.pos, [5, 64, 5]);
+    assert_eq!(look.stage, 0);
+    assert_eq!(look.garments.len(), 1);
+
+    let sig = body_look::decode(&look.limbs);
+    let dims = body_look::dims(&sig);
+    assert_eq!(dims.leg[1], Len::Hidden, "missing left leg must be hidden in draw data");
+    assert_eq!(dims.leg[0], Len::Px(body_look::FULL), "intact right leg stays full length");
+
+    assert_eq!(camp.strip_body(cid, &mut m).unwrap(), 1);
+    assert!(corpse_looks_for(&camp, |_| Vec::new())[0].garments.is_empty());
+}
+
+#[test]
+fn corpse_draw_link_spawn_reload_haul_burial_and_rot() {
+    use crate::engine::corpse_render::corpse_looks_for;
+
+    let (mut m, mut camp) = setup(2);
+    let dead = camp.colonists[0].id;
+    let carrier = camp.colonists[1].id;
+
+    // 1. Spawn
+    let cid = camp.died(dead, "fall", [3, 64, 3], m.time).unwrap();
+    camp.corpse_pass(&mut m);
+    assert_eq!(m.block([3, 64, 3]).id(), Some(BLOCK));
+    let before_reload = corpse_looks_for(&camp, |_| Vec::new());
+    assert_eq!(before_reload.len(), 1);
+
+    // 2. Rot stages
+    camp.corpses[0].rot = 1.5;
+    assert_eq!(corpse_looks_for(&camp, |_| Vec::new())[0].stage, 1);
+    camp.corpses[0].rot = 2.5;
+    assert_eq!(corpse_looks_for(&camp, |_| Vec::new())[0].stage, 2);
+    camp.corpses[0].rot = 0.0;
+
+    // 3. Unload/reload
+    let json = serde_json::to_string(&camp).unwrap();
+    let mut camp: Camp = serde_json::from_str(&json).unwrap();
+    m.blocks.remove(&[3, 64, 3]);
+    camp.corpses[0].placed = false;
+    camp.corpse_pass(&mut m);
+    assert_eq!(m.block([3, 64, 3]).id(), Some(BLOCK));
+    assert_eq!(corpse_looks_for(&camp, |_| Vec::new()), before_reload);
+
+    // 4. Haul to dump
+    let t = m.time;
+    let dump = [10, 64, 10];
+    camp.haul_corpse(carrier, &mut m, cid, dump, false, t).unwrap();
+    assert_ne!(m.block([3, 64, 3]).id(), Some(BLOCK));
+    assert!(corpse_looks_for(&camp, |_| Vec::new()).is_empty());
+    camp.haul_corpse(carrier, &mut m, cid, dump, false, t + 20).unwrap();
+    camp.corpse_pass(&mut m);
+    assert_eq!(m.block(dump).id(), Some(BLOCK));
+    let moved = corpse_looks_for(&camp, |_| Vec::new());
+    assert_eq!(moved.len(), 1);
+    assert_eq!(moved[0].pos, dump);
+    assert_eq!(moved[0].female, before_reload[0].female);
+    assert_eq!(moved[0].suffix, before_reload[0].suffix);
+
+    // 5. Burial removes record, block, and draw entry
+    let grave = [6, 64, 6];
+    m.blocks.insert(grave, solid(GRAVE));
+    camp.haul_corpse(carrier, &mut m, cid, grave, true, t + 40).unwrap();
+    camp.haul_corpse(carrier, &mut m, cid, grave, true, t + 60).unwrap();
+    camp.corpse_pass(&mut m);
+    assert!(camp.corpses.is_empty());
+    assert_ne!(m.block(dump).id(), Some(BLOCK));
+    assert!(corpse_looks_for(&camp, |_| Vec::new()).is_empty());
 }

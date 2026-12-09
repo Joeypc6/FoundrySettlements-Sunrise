@@ -1407,14 +1407,19 @@ impl Camp {
         self.raid_lost(id);
         if let Some(p) = self.colonists[i].prisoner.clone() {
             // A prisoner's death leaves no memorial (the prison has already dealt with it), but a corpse.
+            let look = super::corpses::appearance_of_colonist(&self.colonists[i], "none", self.colonists[i].look_id());
             let name = self.colonists[i].name.clone();
             let apparel = self.colonists[i].apparel.strip_corpse();
             self.remove(id);
             let body = self.add_corpse(name, super::corpses::Origin::Prisoner, true, p.faction, at, now);
+            self.set_corpse_look(body, look);
             self.dress_corpse(body, apparel);
             self.defer_filth(at, super::filth::Kind::Blood, 3);
             return Some(body);
         }
+        // Capture look before stripping apparel so job outfit and missing limbs reflect death state.
+        let trade = Self::trade(&self.colonists[i]).map_or("none", |w| w.name());
+        let look = super::corpses::appearance_of_colonist(&self.colonists[i], trade, self.colonists[i].look_id());
         // Death takes what can come off, tainting the garments; the underwear stays on the body.
         let apparel = self.colonists[i].apparel.strip_corpse();
         self.colonists[i].apparel.strip();
@@ -1454,6 +1459,7 @@ impl Camp {
         self.on_colonist_died(id, at, now);
         super::kinship::on_death(self, id);
         let body = self.add_corpse(name.clone(), super::corpses::Origin::Colonist, true, None, at, now);
+        self.set_corpse_look(body, look);
         self.set_corpse_person(body, id.0);
         self.set_corpse_snapshot(body, snapshot);
         self.dress_corpse(body, apparel);
