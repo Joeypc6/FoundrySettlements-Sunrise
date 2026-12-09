@@ -206,15 +206,17 @@ impl C<'_> {
 
     fn paper_tabs(&mut self, window: Window, hidden: u32, current: u8, act: Act) {
         let step = strip_step(registry::tabs(window).len(), TAB_STEP, TAB_Y, TAB[1], SIZE[1]);
+        let h = step.min(TAB[1]);
+        let icon_s = (h - 6.0).min(20.0);
         for (i, (slot, tab)) in registry::shown(window, hidden).enumerate() {
             let y = TAB_Y + step * i as f32;
             // The page's tab sticks out of the page; the open one is drawn pushed in.
             let x = if current == slot { 6.0 } else { 0.0 };
-            self.sprite(SIDE_TEXTURES[i % SIDE_TEXTURES.len()], [x, y, TAB[0], TAB[1]]);
-            self.sprite(tab.icon, [x + 5.0, y + 3.0, 20.0, 20.0]);
-            let rect = [0.0, y, TAB[0] + 6.0, TAB[1]];
+            self.sprite(SIDE_TEXTURES[i % SIDE_TEXTURES.len()], [x, y, TAB[0], h]);
+            self.sprite(tab.icon, [x + 5.0 + (20.0 - icon_s) / 2.0, y + (h - icon_s) / 2.0, icon_s, icon_s]);
+            let rect = [0.0, y, TAB[0] + 6.0, h];
             if current != slot && self.hovered(rect) {
-                self.fill([x, y, TAB[0], TAB[1]], 0x30FFFFFF);
+                self.fill([x, y, TAB[0], h], 0x30FFFFFF);
             }
             let tip = Some(self.key(tab.title));
             let target = Target::Send(self.id(act, u16::from(slot)));

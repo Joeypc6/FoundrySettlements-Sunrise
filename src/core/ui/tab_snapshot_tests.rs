@@ -70,7 +70,7 @@ fn click_of(t: &Targets, target: &Target) -> Option<Click> {
 
 /// The side strip as drawn: its textures, then each tab's place, name and what pressing it opens.
 fn strip(view: &View, f: &Frame, t: &Targets, out: &mut String) {
-    let paper = matches!(view.body, Body::Hut(_) | Body::Colonist(_) | Body::Stock(_) | Body::Zones(_) | Body::Trade(_) | Body::Operations(_) | Body::Bench(_) | Body::Letter(_) | Body::Work(_) | Body::Activity(_));
+    let paper = matches!(view.kind(), super::view::Kind::Hut | super::view::Kind::Body | super::view::Kind::Sheet);
     for c in &f.cmds {
         let Cmd::Sprite { tex, dst } = c else { continue };
         // A paper page starts at x 20; its strip is what sticks out left of it.
