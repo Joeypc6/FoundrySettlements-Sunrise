@@ -458,6 +458,14 @@ impl Hooks for Mod {
         engine::window::wheel(event)
     }
 
+    fn screen_key_pressed_pre(&self, _host: &mut dyn ClientHost, event: &mut ScreenKeyPressedPreEvent<'_>) -> Flow {
+        engine::window::key_pressed(event)
+    }
+
+    fn screen_char_typed_pre(&self, _host: &mut dyn ClientHost, event: &mut ScreenCharTypedPreEvent<'_>) -> Flow {
+        engine::window::char_typed(event)
+    }
+
     fn client_resources_reloaded(&self, _context: &dyn ClientReloadHost, _event: &mut ClientResourcesReloadedEvent) {
         engine::preview::forget_models();
         engine::titles::invalidate();

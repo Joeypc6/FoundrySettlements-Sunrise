@@ -43,7 +43,7 @@ fn offer(b: &mut Rows, icon: &str, title: Txt, sub: Txt, val: Txt, mut buttons: 
         }
         x.enabled &= allowed;
     }
-    b.act(Row::Goods { icon: icon.to_owned(), title, sub, value: val, tone: Tone::Muted, buttons }, click);
+    b.act(Row::Goods { icon: icon.to_owned(), title, sub, value: val, tone: Tone::Muted, buttons, tip: None }, click);
 }
 
 pub(super) fn page(mut b: Rows) -> Sheet {

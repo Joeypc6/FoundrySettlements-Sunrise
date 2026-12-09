@@ -73,6 +73,7 @@ pub(super) fn page<'a>(mut b: Rows<'a>, id: ColonistId, live: &Live) -> Option<S
             value: lit(""),
             tone,
             buttons: vec![cancel],
+            tip: None,
         };
         b.act(row, click);
     }
@@ -142,7 +143,7 @@ fn offer(b: &mut Rows, t: &Table, icon: &str, title: Line, op: OpKind, item: Opt
     // A rank that may not order is told so by the window; anyone else what the order does.
     let tip = (enabled || click == Click::Nothing).then_some(tip);
     let button = RowButton { label: Txt::key("ui.foundry_settlements.ops_order"), tip, right: false, enabled, marked: kills && enabled };
-    b.act(Row::Goods { icon: icon.to_owned(), title: Txt::from(title), sub, value: lit(""), tone, buttons: vec![button] }, click);
+    b.act(Row::Goods { icon: icon.to_owned(), title: Txt::from(title), sub, value: lit(""), tone, buttons: vec![button], tip: None }, click);
 }
 
 /// One part: what can be done to it.

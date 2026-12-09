@@ -8,11 +8,11 @@
 //!   (`wheel`); a redraw after an action reopens the menu in place with the scroll restored.
 
 use super::screens;
-use crate::core::ui::compose::{self, Cmd, Env, Frame, Target};
+use crate::core::ui::compose::{self, Cmd, Env, Frame, StockFilter, StockSort, Target};
 use crate::core::ui::ids::Id;
 use crate::core::ui::layout::{SPRITE_DIR, texture_size};
 use crate::core::ui::list::{inside, wheel_rows};
-use crate::core::ui::view::View;
+use crate::core::ui::view::{Body, View};
 use mod_api::client::hud_layout::PoseOp;
 use mod_api::prelude::*;
 use mod_api::*;
@@ -77,6 +77,9 @@ struct Ui {
     pressed: Option<(i32, u64)>,
     list: Option<compose::ListInfo>,
     pan: Option<compose::ColumnScroll>,
+    stock_query: String,
+    stock_sort: StockSort,
+    search_focused: bool,
 }
 
 /// The window open on this client (the wheel hook has no handle on it).
@@ -88,7 +91,16 @@ static COLUMN: AtomicUsize = AtomicUsize::new(0);
 pub(crate) fn create(_host: &dyn ClientHost, open: MenuScreenOpen<'_>) -> Option<MenuScreen> {
     let view = View::decode(open.extra)?;
     let [width, height] = compose::size(view.kind());
-    let ui = Arc::new(Mutex::new(Ui { scroll: usize::from(view.scroll), view, pressed: None, list: None, pan: None }));
+    let ui = Arc::new(Mutex::new(Ui {
+        scroll: usize::from(view.scroll),
+        view,
+        pressed: None,
+        list: None,
+        pan: None,
+        stock_query: String::new(),
+        stock_sort: StockSort::Count,
+        search_focused: false,
+    }));
     *ACTIVE.lock().unwrap_or_else(|e| e.into_inner()) = Some(ui.clone());
     let layout = MenuScreenLayout {
         width,
@@ -120,7 +132,12 @@ fn frame_of(ui: &mut Ui, host: &dyn ClientHost, measure: &dyn Fn(&str) -> f32, p
     }
     let tr = translator(host);
     let env = Env { measure, tr: &tr, pointer, pressed: ui.pressed.map(|p| p.0) };
-    let frame = compose::compose_at(&ui.view, ui.scroll, COLUMN.load(Ordering::Relaxed), &env);
+    let frame = if matches!(ui.view.body, Body::Stock(_)) {
+        let filter = StockFilter { query: &ui.stock_query, sort: ui.stock_sort, focused: ui.search_focused };
+        compose::compose_stock(&ui.view, ui.scroll, filter, &env)
+    } else {
+        compose::compose_at(&ui.view, ui.scroll, COLUMN.load(Ordering::Relaxed), &env)
+    };
     ui.scroll = frame.scroll;
     ui.list = frame.list;
     ui.pan = frame.pan;
@@ -171,9 +188,16 @@ fn press(ui: &Arc<Mutex<Ui>>, host: &dyn ClientHost, at: [f32; 2], right: bool) 
     let mut ui = ui.lock().ok()?;
     let measure = |s: &str| host.text_width(&Text::literal(s)) as f32;
     let frame = frame_of(&mut ui, host, &measure, at, host.millis());
-    let hit = frame.hit_at(at)?.clone();
-    if !hit.enabled {
+    let Some(hit) = frame.hit_at(at).cloned() else {
+        ui.search_focused = false;
         return None;
+    };
+    if !hit.enabled {
+        ui.search_focused = false;
+        return None;
+    }
+    if hit.target != Target::StockSearch {
+        ui.search_focused = false;
     }
     match hit.target {
         Target::Send(id) => {
@@ -201,6 +225,23 @@ fn press(ui: &Arc<Mutex<Ui>>, host: &dyn ClientHost, at: [f32; 2], right: bool) 
             }
             None
         }
+        Target::StockSearch => {
+            ui.search_focused = true;
+            None
+        }
+        Target::StockClear => {
+            ui.stock_query.clear();
+            ui.scroll = 0;
+            None
+        }
+        Target::StockSort => {
+            ui.stock_sort = match ui.stock_sort {
+                StockSort::Count => StockSort::Name,
+                StockSort::Name => StockSort::Count,
+            };
+            ui.scroll = 0;
+            None
+        }
     }
 }
 
@@ -220,6 +261,61 @@ pub fn wheel(event: &ScreenMouseScrolledPreEvent<'_>) -> Flow {
                 (None, None) => {}
             }
         }
+    }
+    Flow::Cancel
+}
+
+pub fn key_pressed(event: &ScreenKeyPressedPreEvent<'_>) -> Flow {
+    if event.screen.menu != Some(MENU) {
+        return Flow::Continue;
+    }
+    let Some(active) = ACTIVE.lock().unwrap_or_else(|e| e.into_inner()).clone() else {
+        return Flow::Continue;
+    };
+    let Ok(mut ui) = active.lock() else {
+        return Flow::Continue;
+    };
+    if !matches!(ui.view.body, Body::Stock(_)) || !ui.search_focused {
+        return Flow::Continue;
+    }
+    match event.key {
+        "key.keyboard.backspace" => {
+            ui.stock_query.pop();
+            ui.scroll = 0;
+            Flow::Cancel
+        }
+        "key.keyboard.escape" => {
+            if !ui.stock_query.is_empty() {
+                ui.stock_query.clear();
+                ui.scroll = 0;
+            }
+            ui.search_focused = false;
+            Flow::Cancel
+        }
+        "key.keyboard.enter" | "key.keyboard.keypad.enter" => {
+            ui.search_focused = false;
+            Flow::Cancel
+        }
+        _ => Flow::Cancel,
+    }
+}
+
+pub fn char_typed(event: &ScreenCharTypedPreEvent<'_>) -> Flow {
+    if event.screen.menu != Some(MENU) {
+        return Flow::Continue;
+    }
+    let Some(active) = ACTIVE.lock().unwrap_or_else(|e| e.into_inner()).clone() else {
+        return Flow::Continue;
+    };
+    let Ok(mut ui) = active.lock() else {
+        return Flow::Continue;
+    };
+    if !matches!(ui.view.body, Body::Stock(_)) || !ui.search_focused {
+        return Flow::Continue;
+    }
+    if !event.c.is_control() && ui.stock_query.chars().count() < 48 {
+        ui.stock_query.push(event.c);
+        ui.scroll = 0;
     }
     Flow::Cancel
 }
