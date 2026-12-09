@@ -22,6 +22,26 @@
             }
           ]
         }
+      },
+      {
+        "when": "ground",
+        "model": {
+          "type": "minecraft:range_dispatch",
+          "property": "foundry_settlements:gore",
+          "fallback": {
+            "type": "minecraft:model",
+            "model": "foundry_settlements:item/part_finger_3d_clean"
+          },
+          "entries": [
+            {
+              "threshold": 0.5,
+              "model": {
+                "type": "minecraft:model",
+                "model": "foundry_settlements:item/part_finger_ground"
+              }
+            }
+          ]
+        }
       }
     ],
     "fallback": {
