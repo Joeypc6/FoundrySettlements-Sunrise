@@ -322,6 +322,8 @@ pub struct Colonist {
     /// #192: drafted by a player (`draft.rs`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub drafted: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub draft_order: Option<super::draft::DraftOrder>,
     /// The profession it was hired into, and the workplace.
     #[serde(default)]
     pub hired: Option<Work>,
@@ -689,8 +691,7 @@ pub struct Runtime {
     pub crawl: HashMap<ColonistId, super::crawl::Crawl>,
     /// Hungry bedded patients with no food to bring: since when, and whether the camp was told.
     pub unfed: HashMap<ColonistId, (u64, bool)>,
-    /// #192: what each drafted colonist was told, and when each archer last shot.
-    pub draft_orders: HashMap<ColonistId, super::draft::DraftOrder>,
+    /// #192: when each archer last shot.
     pub shots: HashMap<ColonistId, u64>,
     /// C-downed-colonists: `(patient, carrier)` pairs being carried right now.
     pub carrying: Vec<(ColonistId, ColonistId)>,
@@ -1341,6 +1342,7 @@ impl Camp {
             order: None,
             response: None,
             drafted: false,
+            draft_order: None,
             hired: None,
             workplace: None,
             traits: Trait::pick(uuid),
@@ -3810,7 +3812,7 @@ impl Camp {
         self.note_bad_store(i, &reason, now);
         // #192: a post that cannot be reached is given up; it holds where it stands.
         if self.colonists[i].task.as_ref().is_some_and(|t| t.kind == TaskKind::Draft) {
-            self.rt.draft_orders.remove(&self.colonists[i].id);
+            self.colonists[i].draft_order = None;
         }
         if reason == Reason::NoPath && matches!(self.colonists[i].task.as_ref().map(|t| &t.kind), Some(TaskKind::Eat)) {
             self.rt.eat_retry.insert(self.colonists[i].id, now + BACKOFF_TICKS);
