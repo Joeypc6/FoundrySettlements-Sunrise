@@ -36,9 +36,11 @@ pub(crate) fn at(p: Pos) -> String {
     format!("{} {} {}", p[0], p[1], p[2])
 }
 
-/// The first item of the order's bill the camp still lacks, with how many (from the camp's outstanding
-/// build need, which is shared by all orders).
+/// The first item of the order's bill the camp still lacks, with how many.
 pub fn first_missing(camp: &Camp, order: &BuildOrder) -> Option<(String, u32)> {
+    if camp.rt.last_plan.is_some() {
+        return camp.order_missing(order.id).first().cloned();
+    }
     order.blueprint.bill().into_iter().find_map(|(item, n)| {
         let need = camp.rt.build_need.get(&item).copied().unwrap_or(0);
         (need > 0).then(|| (item, n.min(need)))
@@ -100,6 +102,7 @@ impl Camp {
     pub fn cancel_order(&mut self, id: u32) -> bool {
         let Some(at) = self.orders.iter().position(|o| o.id == id && !o.done) else { return false };
         let order = self.orders.remove(at);
+        self.rt.build_supply.release_order(id);
         if let Some(staging) = order.staging {
             self.rt.returns.push(staging);
         }

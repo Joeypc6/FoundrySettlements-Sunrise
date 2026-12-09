@@ -129,6 +129,10 @@ fn probe(bp: &Blueprint, origin: Pos, rot: u8) -> BuildOrder {
 /// The ghost of an order's blocks for which `placed(position, block)` is false: what is still to
 /// be built. Its plot is the order's plot.
 pub fn of_order(order: &BuildOrder, placed: impl Fn(Pos, &str) -> bool) -> Ghost {
+    of_order_with_missing(order, placed, &[])
+}
+
+pub fn of_order_with_missing(order: &BuildOrder, placed: impl Fn(Pos, &str) -> bool, missing: &[(String, u32)]) -> Ghost {
     let mut g = Ghost { order: order.id, origin: order.origin, plot: order.plot(), ok: true, ..Ghost::default() };
     let mut left = 0usize;
     for (i, part) in order.blueprint.parts.iter().enumerate() {
@@ -142,14 +146,26 @@ pub fn of_order(order: &BuildOrder, placed: impl Fn(Pos, &str) -> bool) -> Ghost
         }
     }
     let total = order.blueprint.parts.len();
-    g.label = Txt::from(line!(
-        "preview.foundry_settlements.order",
-        "Order #%s: %s (%s/%s placed)",
-        order.id,
-        order.blueprint.name.replace('_', " "),
-        total.saturating_sub(left),
-        total
-    ));
+    let placed_n = total.saturating_sub(left);
+    g.label = match super::build_supply::needs_line(missing) {
+        Some(needs) => Txt::from(line!(
+            "preview.foundry_settlements.order_needs",
+            "Order #%s: %s (%s/%s) - %s",
+            order.id,
+            order.blueprint.name.replace('_', " "),
+            placed_n,
+            total,
+            needs
+        )),
+        None => Txt::from(line!(
+            "preview.foundry_settlements.order",
+            "Order #%s: %s (%s/%s placed)",
+            order.id,
+            order.blueprint.name.replace('_', " "),
+            placed_n,
+            total
+        )),
+    };
     g
 }
 
@@ -225,7 +241,7 @@ pub fn ghosts_near(camp: &Camp, at: [f64; 3], placed: impl Fn(Pos, &str) -> bool
         if budget == 0 {
             break;
         }
-        let mut g = of_order(o, &placed);
+        let mut g = of_order_with_missing(o, &placed, camp.order_missing(o.id));
         g.parts.truncate(budget);
         budget -= g.parts.len();
         out.push(g);
