@@ -166,7 +166,7 @@ fn body_sheet_room_buttons() {
     let id = camp.recruit(1, "Ada", 0).unwrap();
     camp.colonists[0].bed = Some([1, 64, 1]);
     let key = key_of(&camp.rt.rooms.rooms[0]);
-    let (tab, targets) = built(&camp, Screen::ColonistTab(id, 5), &Live::default());
+    let (tab, targets) = built(&camp, crate::core::ui::body::open(id, &crate::core::ui::body::GEAR), &Live::default());
     assert!(targets.rows.contains(&Click::Open(Screen::Room(key))));
     // No dining or rec room: plain lines that do nothing.
     assert_eq!(targets.rows.iter().filter(|c| matches!(c, Click::Open(Screen::Room(_)))).count(), 1);
@@ -219,7 +219,7 @@ fn a_room_opened_from_a_colonist_offers_the_way_back() {
     assert_eq!(back(&camp, to), Some(Click::Open(Screen::Colonist(id))));
     // So is a room opened from the sheet's gear tab.
     screens::apply(&mut camp, to, &Click::Open(Screen::Camp), false);
-    let to = screens::apply(&mut camp, Screen::ColonistTab(id, 5), &Click::Open(Screen::Room(key)), false).unwrap();
+    let to = screens::apply(&mut camp, crate::core::ui::body::open(id, &crate::core::ui::body::GEAR), &Click::Open(Screen::Room(key)), false).unwrap();
     assert_eq!(back(&camp, to), Some(Click::Open(Screen::Colonist(id))));
     // A room picked in the table returns to the camp overview on Back.
     screens::apply(&mut camp, to, &Click::Open(Screen::Camp), false);
