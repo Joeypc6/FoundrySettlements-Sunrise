@@ -21,36 +21,46 @@ use crate::core::screens::{Click, Live, Screen};
 use crate::core::{ColonistId, Line, Reason, Work, body_sheet, people, short};
 use crate::line;
 
+pub(super) fn member(x: &TabCtx) -> bool {
+    x.camp.admits(x.viewer)
+}
+
 pub const OVERVIEW: TabDef = TabDef::rows(Window::Body, "foundry:body/overview", "main", "ui.foundry_settlements.body_tab_overview", 100, 17, |b, x| {
     if let Some(c) = x.colonist() {
         overview(b, c, x.live)
     }
-});
+})
+.visible(member);
 pub const BODY: TabDef = TabDef::rows(Window::Body, "foundry:body/body", "stats", "ui.foundry_settlements.body_tab_body", 200, 12, |b, x| {
     if let Some(c) = x.colonist() {
         body(b, c)
     }
-});
+})
+.visible(member);
 pub const OPERATIONS: TabDef = TabDef::rows(Window::Body, "foundry:body/operations", "requests", "ui.foundry_settlements.body_tab_operations", 300, 24, |b, x| {
     if let Some(c) = x.colonist() {
         operations(b, c, x.live)
     }
-});
+})
+.visible(member);
 pub const MOOD: TabDef = TabDef::rows(Window::Body, "foundry:body/mood", "happiness", "ui.foundry_settlements.body_tab_mood", 400, 13, |b, x| {
     if let Some(c) = x.colonist() {
         mood(b, c)
     }
-});
+})
+.visible(member);
 pub const SKILLS: TabDef = TabDef::rows(Window::Body, "foundry:body/skills", "workers", "ui.foundry_settlements.body_tab_skills", 500, 13, |b, x| {
     if let Some(c) = x.colonist() {
         skills(b, c)
     }
-});
+})
+.visible(member);
 pub const GEAR: TabDef = TabDef::rows(Window::Body, "foundry:body/gear", "inventory", "ui.foundry_settlements.body_tab_gear", 600, 17, |b, x| {
     if let Some(c) = x.colonist() {
         gear(b, c, x.live)
     }
-});
+})
+.visible(member);
 pub const CONFIRM: TabDef = TabDef::rows(Window::Body, "foundry:body/banish_confirm", "main", "ui.foundry_settlements.body_banish", u16::MAX, 17, |b, x| {
     if let Some(c) = x.colonist() {
         confirm(b, c)
@@ -71,6 +81,9 @@ pub fn view(camp: &Camp, screen: Screen, viewer: u128, live: &Live, scroll: u16)
         _ => return None,
     };
     let c = camp.colonists.iter().find(|c| c.id == id)?;
+    if !camp.admits(viewer) {
+        return Some(readonly_card(camp, c, screen, scroll));
+    }
     let (tab, row_h, mut b) = registry::page(Window::Body, slot, &TabCtx { camp, viewer, live, subject: Subject::Colonist(c) })?;
     let title = Txt::from(line!("screen.foundry_settlements.colonist_title", "%s - level %s", &c.name, c.level()));
     let role: Line = c.hired.map_or_else(|| line!("message.foundry_settlements.colonist_cap", "Colonist"), |w| w.title_line());
@@ -95,6 +108,39 @@ fn meter(key: &str, value: Txt, share: f32) -> Row {
     Row::Meter { label: Txt::key(key), value, pct: p, tone: Tone::of_share(p) }
 }
 
+fn readonly_card(camp: &Camp, c: &Colonist, screen: Screen, scroll: u16) -> (View, Targets) {
+    let role: Line = c.hired.map_or_else(|| line!("message.foundry_settlements.colonist_cap", "Colonist"), |w| w.title_line());
+    let title = lit(&c.name);
+    let sub = Txt::from(line!("screen.foundry_settlements.colonist_card_sub", "%s - %s", &camp.name, role.clone()));
+    let mut b = Rows::new(camp, 0);
+    b.push(Row::pair(Txt::key("ui.foundry_settlements.card_colony"), lit(&camp.name)));
+    b.push(Row::pair(Txt::key("ui.foundry_settlements.card_job"), Txt::from(role)));
+    b.push(Row::pair(Txt::key("ui.foundry_settlements.body_mood"), Txt::from(people::mood_line(c.mood))));
+    b.push(Row::text(Txt::from(crate::core::screens::doing(c)), Tone::Muted));
+    b.push(Row::text(Txt::key("ui.foundry_settlements.card_readonly"), Tone::Muted));
+    let paper = PaperView { tab: super::sheet::NO_TAB, title: title.clone(), sub, row_h: 17, rows: b.rows, back: false };
+    let view = View { title, scroll, manage: false, edit_perms: false, hidden_tabs: 0, body: Body::Colonist(paper) };
+    (view, super::paper::targets(screen, b.clicks))
+}
+
+fn push_mood_meter(b: &mut Rows, c: &Colonist) {
+    let share = (c.mood as f32 + 100.0) / 200.0;
+    let value = Txt::Template { en: "%s (%s)".into(), args: vec![Txt::from(people::mood_line(c.mood)), lit(format!("{:+}", c.mood))] };
+    b.push(meter("ui.foundry_settlements.body_mood", value, share));
+}
+
+fn push_traits(b: &mut Rows, c: &Colonist) {
+    if !c.traits.is_empty() || !c.perks.is_empty() {
+        b.push(Row::Header(Txt::key("ui.foundry_settlements.body_traits")));
+        for t in &c.traits {
+            b.push(Row::Hint { text: Txt::from(t.name_line()), tip: Txt::from(t.desc_line()) });
+        }
+        for k in &c.perks {
+            b.push(Row::text(Txt::from(people::perk_line(k)), Tone::Good));
+        }
+    }
+}
+
 fn overview(b: &mut Rows, c: &Colonist, live: &Live) {
     let camp = b.camp;
     b.push(Row::text(Txt::from(crate::core::screens::doing(c)), Tone::Ink));
@@ -103,6 +149,7 @@ fn overview(b: &mut Rows, c: &Colonist, live: &Live) {
         let share = h / m.max(1.0);
         b.push(meter("ui.foundry_settlements.body_health", lit(format!("{:.0} / {:.0}", h, m)), share));
     }
+    push_mood_meter(b, c);
     b.push(meter("ui.foundry_settlements.body_food", lit(format!("{:.0}%", c.hunger / FULL * 100.0)), c.hunger / FULL));
     b.push(meter("ui.foundry_settlements.body_rest", lit(format!("{:.0}%", c.rest / FULL * 100.0)), c.rest / FULL));
     b.push(Row::text(Txt::from(crate::core::recreation::need_line(c)), Tone::Muted));
@@ -114,6 +161,7 @@ fn overview(b: &mut Rows, c: &Colonist, live: &Live) {
     if let Some(stage) = c.poison.as_ref().and_then(|p| crate::core::poison::stage(p, camp.rt.last_tick.unwrap_or(0))) {
         b.push(Row::text(Txt::from(line!("screen.foundry_settlements.food_poisoning", "Food poisoning (%s)", stage.line())), Tone::Bad));
     }
+    push_traits(b, c);
     b.button(None, Txt::key("screen.foundry_settlements.operations_button"), Some(Txt::from(line!("screen.foundry_settlements.operations_lore", "Order surgery: remove, install or replace parts"))), Click::Open(Screen::Operations(c.id)), true, false);
     b.button(None, Txt::key("ui.foundry_settlements.body_banish"), Some(Txt::key("ui.foundry_settlements.body_banish_tip")), Click::Open(open(c.id, &CONFIRM)), c.prisoner.is_none() && b.allowed(&Click::Banish { id: c.id }), false);
 }
@@ -205,9 +253,7 @@ fn operations(b: &mut Rows, c: &Colonist, live: &Live) {
 
 fn mood(b: &mut Rows, c: &Colonist) {
     let camp = b.camp;
-    let share = (c.mood as f32 + 100.0) / 200.0;
-    let value = Txt::Template { en: "%s (%s)".into(), args: vec![Txt::from(people::mood_line(c.mood)), lit(format!("{:+}", c.mood))] };
-    b.push(meter("ui.foundry_settlements.body_mood", value, share));
+    push_mood_meter(b, c);
     b.push(Row::Header(Txt::key("ui.foundry_settlements.body_thoughts")));
     let thoughts = c.thoughts.lines(camp.rt.last_tick.unwrap_or(0));
     for (what, v) in &thoughts {
@@ -216,15 +262,7 @@ fn mood(b: &mut Rows, c: &Colonist) {
     if thoughts.is_empty() {
         b.push(Row::text(Txt::key("ui.foundry_settlements.body_no_thoughts"), Tone::Muted));
     }
-    if !c.traits.is_empty() || !c.perks.is_empty() {
-        b.push(Row::Header(Txt::key("ui.foundry_settlements.body_traits")));
-        for t in &c.traits {
-            b.push(Row::Hint { text: Txt::from(t.name_line()), tip: Txt::from(t.desc_line()) });
-        }
-        for k in &c.perks {
-            b.push(Row::text(Txt::from(people::perk_line(k)), Tone::Good));
-        }
-    }
+    push_traits(b, c);
     b.push(Row::Header(Txt::key("screen.foundry_settlements.memories")));
     let mem: Vec<Line> = c.memory.recent.iter().rev().take(8).map(|e| e.kind.describe()).collect();
     for l in &mem {

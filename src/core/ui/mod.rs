@@ -63,7 +63,12 @@ pub fn paper_resolve(t: &build::Targets, id: ids::Id) -> Option<Click> {
     match id.act {
         Act::Close => Some(Click::Close),
         // Back: the hut returns to the workplace list, the body sheet to the town hall's citizens.
-        Act::Back => Some(Click::Open(if window == Window::Hut { Screen::Orders } else { Screen::Citizens })),
+        Act::Back => {
+            if window == Window::Body && registry::shown(window, t.ext.hidden_tabs).next().is_none() {
+                return None;
+            }
+            Some(Click::Open(if window == Window::Hut { Screen::Orders } else { Screen::Citizens }))
+        }
         Act::PaperTab => registry::pressed(window, id.row, t.ext.hidden_tabs).map(|(slot, _)| {
             Click::Open(if window == Window::Hut { Screen::HutTab(who, slot) } else { Screen::ColonistTab(crate::core::ColonistId(who), slot) })
         }),

@@ -131,6 +131,11 @@ impl TabDef {
         self.visible = never;
         self
     }
+
+    pub const fn visible(mut self, visible: Visible) -> TabDef {
+        self.visible = visible;
+        self
+    }
 }
 
 /// Rows a feature adds below a tab's own.
