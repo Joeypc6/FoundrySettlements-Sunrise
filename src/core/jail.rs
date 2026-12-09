@@ -65,25 +65,26 @@ impl WorldCell {
     }
 }
 
+fn cot_part_at(w: &dyn World, p: Pos) -> Option<(String, String)> {
+    let (id, props) = w.full_state(p)?;
+    if id != prison::PRISONER_COT {
+        return None;
+    }
+    let get = |key: &str| props.iter().find(|(k, _)| k == key).map(|(_, v)| v.clone());
+    Some((get("part")?, get("facing")?))
+}
+
 /// A saved 1x1 cot loads as a lone foot half, which the next neighbour update would delete: rebuild it as 1x2.
 pub(crate) fn mend_cots(w: &mut dyn World, cells: &[WorldCell]) {
-    let part_at = |w: &dyn World, p: Pos| {
-        let (id, props) = w.full_state(p)?;
-        if id != prison::PRISONER_COT {
-            return None;
-        }
-        let get = |key: &str| props.iter().find(|(k, _)| k == key).map(|(_, v)| v.clone());
-        Some((get("part")?, get("facing")?))
-    };
     for c in cells {
-        let (Some(foot), Some((part, facing))) = (c.foot, part_at(w, c.cot)) else { continue };
+        let (Some(foot), Some((part, facing))) = (c.foot, cot_part_at(w, c.cot)) else { continue };
         let (dx, dz) = match facing.as_str() {
             "north" => (0, -1),
             "south" => (0, 1),
             "west" => (-1, 0),
             _ => (1, 0),
         };
-        if part != "foot" || part_at(w, [c.cot[0] + dx, c.cot[1], c.cot[2] + dz]).is_some_and(|(other, _)| other == "head") {
+        if part != "foot" || cot_part_at(w, [c.cot[0] + dx, c.cot[1], c.cot[2] + dz]).is_some_and(|(other, _)| other == "head") {
             continue;
         }
         let facing = match (c.cot[0] - foot[0], c.cot[2] - foot[2]) {
@@ -97,6 +98,40 @@ pub(crate) fn mend_cots(w: &mut dyn World, cells: &[WorldCell]) {
             w.restore_block(foot, prison::PRISONER_COT, &state("foot"));
         }
         w.restore_block(c.cot, prison::PRISONER_COT, &state("head"));
+    }
+}
+
+/// Converts a lone saved 1x1 cot outside built prisons into 1x2 when its partner cell is free, or drops it.
+pub(crate) fn mend_lone_cots(w: &mut dyn World, positions: &[Pos]) {
+    for &pos in positions {
+        let Some((part, facing)) = cot_part_at(w, pos) else { continue };
+        let turn = match facing.as_str() {
+            "south" => 0,
+            "west" => 1,
+            "north" => 2,
+            _ => 3,
+        };
+        let Some((head_from_foot, _, _)) = super::blueprint::second_half(prison::PRISONER_COT, pos, Some(turn)) else { continue };
+        let (other, missing_part) = match part.as_str() {
+            "foot" => (head_from_foot, "head"),
+            "head" => ([2 * pos[0] - head_from_foot[0], pos[1], 2 * pos[2] - head_from_foot[2]], "foot"),
+            _ => continue,
+        };
+        if cot_part_at(w, other).is_some_and(|(p, _)| p == missing_part) {
+            continue;
+        }
+        match w.block(other) {
+            BlockView::Air => {
+                let state = [("facing".to_owned(), facing), ("part".to_owned(), missing_part.to_owned())];
+                w.restore_block(other, prison::PRISONER_COT, &state);
+            }
+            BlockView::Unloaded => {}
+            BlockView::Block { .. } => {
+                if w.clear_block(pos, prison::PRISONER_COT).is_ok() {
+                    w.drop_item(pos, prison::PRISONER_COT);
+                }
+            }
+        }
     }
 }
 
@@ -417,6 +452,8 @@ impl Camp {
         self.jail_arrests(w, now);
         let cells = self.jail_cells();
         mend_cots(w, &cells);
+        let room_cots: Vec<Pos> = self.rt.rooms.rooms.iter().flat_map(|r| r.cots.iter().copied()).collect();
+        mend_lone_cots(w, &room_cots);
         if cells.is_empty() && self.jail_save.transit.is_empty() && !self.colonists.iter().any(|c| c.prisoner.is_some() || c.duty.is_some()) {
             self.rt.jail.spared.clear();
             return;
