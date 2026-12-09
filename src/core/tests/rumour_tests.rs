@@ -256,6 +256,11 @@ fn messenger_after_wait() {
         .expect("messenger spawned after wait")
         .uuid;
     assert!(rumour::is_carrier(&camp, messenger_uuid), "messenger holds the rumour");
+    // #305: the messenger is a named person; the "?" is only the floating mark, never in the name.
+    let messenger_name = &camp.trade.guests.iter().find(|g| g.uuid == messenger_uuid).unwrap().name;
+    assert!(!messenger_name.contains('?'), "no '?' in the name: {messenger_name}");
+    assert_ne!(messenger_name, "Messenger", "the messenger has a person's name");
+    assert!(!camp.colonists.iter().any(|c| &c.name == messenger_name), "name not taken by a colonist");
 
     // Right-clicking the messenger delivers into K7a's reveal!
     let (delivered_id, _) = rumour::deliver_by_carrier(&mut camp, &mut w, messenger_uuid, OWNER, 73_200).unwrap();

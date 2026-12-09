@@ -142,6 +142,7 @@
   "message.foundry_settlements.gift_hold": "Hold what you want to give.",
   "message.foundry_settlements.gift_taken": "%s gratefully takes %s %s.",
   "message.foundry_settlements.traveller_left": "%s the traveller left %s.",
+  "message.foundry_settlements.messenger_name": "%s, Messenger",
   "message.foundry_settlements.traveller_name": "%s (traveller)",
   "message.foundry_settlements.traveller_came": "%s the traveller, a level %s %s, came to %s. Hold %s %s and use /foundry welcome to ask them to stay.",
   "message.foundry_settlements.screen_gone": "That screen is gone.",
