@@ -50,9 +50,26 @@ impl BlockTintSource for FilthTint {
     }
 }
 
-/// Registers the client block tint source for `foundry_settlements:filth`.
+/// Block tint source for `foundry_settlements:sculpture_{small,large,grand}`: tints by `material` slot.
+struct SculptureTint;
+
+impl BlockTintSource for SculptureTint {
+    fn color(&self, state: &BlockState, metadata: &dyn BlockMetadata) -> u32 {
+        let slot = state
+            .property(metadata, "material")
+            .ok()
+            .flatten()
+            .and_then(|v| v.to_string().parse::<usize>().ok())
+            .unwrap_or(0);
+        crate::core::sculpture_materials::tint_for_slot(slot)
+    }
+}
+
+/// Registers the client block tint sources for filth decals and per-material sculptures.
 pub fn register_tints(event: &mut RegisterBlockTintSourcesEvent<'_>) {
     event.sources.register(vec![TintLayer::Source(Arc::new(FilthTint))], vec![FILTH_BLOCK.to_owned()]);
+    let sculptures = crate::core::sculpture::Size::ALL.into_iter().map(|s| s.block().to_owned()).collect();
+    event.sources.register(vec![TintLayer::Source(Arc::new(SculptureTint))], sculptures);
 }
 
 /// Colonists seen hurt this frame (`MobRender.hurt_time` rose): network ids, drained on the client tick.

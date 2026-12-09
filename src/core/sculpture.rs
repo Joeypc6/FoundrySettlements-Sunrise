@@ -9,6 +9,7 @@
 use super::camp::Camp;
 use super::jobs::{Action, Detail, Job, JobKey, Stage};
 use super::people::EventKind;
+use super::sculpture_materials;
 use super::{BlockView, ColonistId, Counts, Line, Pos, Reason, Recipe, Work, World};
 use crate::line;
 use serde::{Deserialize, Serialize};
@@ -233,6 +234,8 @@ pub struct Order {
     pub about: Option<ColonistId>,
     pub size: Size,
     pub material: Material,
+    #[serde(default)]
+    pub material_id: Option<String>,
     /// Where it should stand (a decor request's spot in a bedroom, RM4); `None`: open ground.
     #[serde(default)]
     pub at: Option<Pos>,
@@ -244,6 +247,8 @@ pub struct Placed {
     pub pos: Pos,
     pub size: Size,
     pub material: Material,
+    #[serde(default)]
+    pub material_id: Option<String>,
     pub quality: Quality,
     pub beauty: i32,
     /// Who carved it.
@@ -262,6 +267,13 @@ impl Placed {
     }
 
     fn material_line(&self) -> Line {
+        if let Some(id) = self.material_id.as_deref() {
+            if let Some(mat) = sculpture_materials::resolve(id) {
+                if mat.id != "stone" && mat.id != "oak" && mat.id != "iron" {
+                    return Line::lit(mat.label);
+                }
+            }
+        }
         match self.material {
             Material::Wood => line!("sculpture.foundry_settlements.wood", "wood"),
             Material::Stone => line!("sculpture.foundry_settlements.stone", "stone"),
@@ -321,7 +333,19 @@ pub fn order_sculpture(camp: &mut Camp, about: Option<ColonistId>, size: Size, m
     }
     let id = camp.studio.next + 1;
     camp.studio.next = id;
-    camp.studio.orders.push(Order { id, about, size, material, at: None });
+    camp.studio.orders.push(Order { id, about, size, material, material_id: None, at: None });
+    Ok(id)
+}
+
+/// Orders a sculpture from any data-driven material key (wood type, stone type, metal, or ore).
+pub fn order_sculpture_material(camp: &mut Camp, about: Option<ColonistId>, size: Size, material_key: &str) -> Result<u32, Line> {
+    let Some(mat) = sculpture_materials::resolve(material_key) else {
+        return Err(line!("sculpture.foundry_settlements.unknown_material", "Unknown sculpture material."));
+    };
+    let id = order_sculpture(camp, about, size, mat.category)?;
+    if let Some(o) = camp.studio.orders.iter_mut().find(|o| o.id == id) {
+        o.material_id = Some(mat.id);
+    }
     Ok(id)
 }
 
@@ -404,11 +428,13 @@ impl Camp {
         // A decor request's spot if it is still free, else open ground.
         let wanted = o.at.filter(|p| w.block(*p) == BlockView::Air);
         let spot = wanted.or_else(|| self.art_spot(w)).ok_or_else(|| Reason::Refused("no room for a sculpture".into()))?;
-        let n = cost(o.size, o.material);
-        self.fetch(w, o.material.item(), n, table, cargo, stages, reserved)?;
-        let recipe = Recipe { inputs: vec![(o.material.item().to_owned(), n)], output: o.size.block().to_owned(), count: 1 };
+        let mat = sculpture_materials::resolve_or_category(o.material_id.as_deref(), o.material);
+        let n = o.size.cost() * mat.volume;
+        self.fetch(w, &mat.item, n, table, cargo, stages, reserved)?;
+        let recipe = Recipe { inputs: vec![(mat.item.clone(), n)], output: o.size.block().to_owned(), count: 1 };
         stages.push(Stage::timed(table, Action::Craft { recipe }, o.size.work_ticks()));
-        stages.push(Stage::timed(spot, Action::Place { pos: spot, item: o.size.block().to_owned(), block: String::new(), yaw: None, props: Vec::new() }, 10));
+        let props = vec![("material".to_owned(), mat.slot.to_string())];
+        stages.push(Stage::timed(spot, Action::Place { pos: spot, item: o.size.block().to_owned(), block: String::new(), yaw: None, props }, 10));
         Ok(())
     }
 
@@ -421,13 +447,16 @@ impl Camp {
         let seed = now ^ (u64::from(order) << 32) ^ u64::from(self.colonists[i].id.0);
         let quality = roll_quality(self.colonists[i].skill(Work::Art), seed);
         let subject = self.sculpture_subject(o.about, seed);
+        let mat = sculpture_materials::resolve_or_category(o.material_id.as_deref(), o.material);
+        let beauty_val = (o.size.base_beauty() * mat.beauty_factor * quality.beauty_factor()).round() as i32;
         self.studio.placed.retain(|p| p.pos != pos);
         self.studio.placed.push(Placed {
             pos,
             size: o.size,
             material: o.material,
+            material_id: Some(mat.id),
             quality,
-            beauty: beauty(o.size, o.material, quality),
+            beauty: beauty_val,
             sculptor: self.colonists[i].name.clone(),
             made: now,
             subject,
