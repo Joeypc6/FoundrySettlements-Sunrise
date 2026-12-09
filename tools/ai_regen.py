@@ -257,6 +257,12 @@ JOBS = {
         ("item/steel", "icon", "sturdy medium-dark grey steel metal ingot bar"),
         ("item/uranium", "icon", "heavy dull olive-green uranium metal ingot bar with a faint pale green edge"),
     ]),
+    "room-stats-269": (ICON, "small 16x16 UI stat icons for a medieval colony room panel, bold readable silhouettes", 0.0, [
+        ("gui/window/room_stat_impressiveness", "icon", "a golden laurel crown emblem with a small ruby gem at the front"),
+        ("gui/window/room_stat_beauty", "icon", "a blooming pink rose blossom with two small green leaves"),
+        ("gui/window/room_stat_space", "icon", "four outward-pointing wooden and brass compass arrows forming an open square"),
+        ("gui/window/room_stat_clean", "icon", "three crisp pale cyan and white four-pointed cleanliness sparkles"),
+    ]),
 }
 
 
@@ -359,7 +365,7 @@ def cut(job, ref):
                 img = quant(tile(c[i]).convert("RGBA"), 10)
                 if mode in ("mask", "material") and orig is not None:
                     img.putalpha(orig.getchannel("A"))
-            if n in ref:
+            if k > 0 and n in ref:
                 img = match(img, ref[n], k)
             img.save(path)
             done.append(n)

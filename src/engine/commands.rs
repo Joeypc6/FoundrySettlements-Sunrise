@@ -2824,9 +2824,8 @@ pub fn all() -> Vec<CommandRegistration> {
             with_view(host, source, |camp, w| {
                 let mut live = crate::core::screens::Live::default();
                 for o in camp.orders.iter().filter(|o| !o.done) {
-                    let total = o.blueprint.parts.len();
-                    let placed = (0..total).filter(|&k| camp.part_done(&*w, o, k)).count();
-                    live.orders.push((o.id, placed as u32, total as u32));
+                    let (placed, total) = camp.order_progress(o, &*w);
+                    live.orders.push((o.id, placed, total));
                 }
                 crate::core::work_orders_ui::lines(camp, &live).iter().map(text).collect()
             })

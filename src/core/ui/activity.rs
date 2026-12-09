@@ -3,7 +3,7 @@ use super::sheet::{Sheet, tab_of};
 use super::view::{Body, Txt};
 use crate::core::building;
 use crate::core::camp::{Camp, Colonist, DirectOrder, TaskKind};
-use crate::core::jobs::Action;
+use crate::core::jobs::{Action, JobKey};
 use crate::core::screens::{Click, Live, Screen};
 use crate::core::Pos;
 use crate::line;
@@ -84,6 +84,8 @@ pub fn activity_phrase(camp: &Camp, c: &Colonist) -> Txt {
             TaskKind::Order | TaskKind::Draft => Txt::key("ui.foundry_settlements.activity_drafted"),
             TaskKind::Post => Txt::key("status.foundry_settlements.holding_post"),
             TaskKind::Recreate { activity, .. } => Txt::from(activity.label(0)),
+            TaskKind::Job(JobKey::Clear { .. }) => Txt::key("order.stage.clear"),
+            TaskKind::Job(JobKey::Fill { .. }) => Txt::key("order.stage.fill"),
             TaskKind::Job(_) => Txt::key("status.foundry_settlements.idle"),
         };
     }

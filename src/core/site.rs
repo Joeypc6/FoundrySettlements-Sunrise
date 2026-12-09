@@ -8,11 +8,16 @@ use super::{BlockView, Pos, Reason, ToolKind, World};
 use crate::line;
 use std::collections::{HashMap, HashSet};
 
+/// Fill material placed into hollow solid-ground cells under a blueprint.
+pub const FILL_BLOCK: &str = "minecraft:dirt";
+
 /// What stands between an order and its blocks.
 #[derive(Debug, Default)]
 pub struct Survey {
     /// Blocks to dig out, top-down.
     pub dig: Vec<Pos>,
+    /// Hollow solid-ground cells to fill, bottom-up.
+    pub fill: Vec<Pos>,
     /// The first block in the way that is never dug, and its id.
     pub blocked: Option<(Pos, String)>,
     pub unloaded: bool,
@@ -72,11 +77,13 @@ impl Camp {
         // A repair puts blocks back and clears nothing else.
         if order.kind != Kind::Repair && !order.ghosts {
             let neighbours: Vec<(Pos, Pos)> = self.orders.iter().filter(|o| !o.ghosts && o.origin != order.origin).map(BuildOrder::plot).collect();
-            let mut air = |p: Pos| {
-                let theirs = wanted.contains(&p)
+            let theirs = |p: Pos| {
+                wanted.contains(&p)
                     || neighbours.iter().any(|b| super::camp::overlaps(*b, (p, p)))
-                    || self.zones.iter().any(|z| z.kind == ZoneKind::Restricted && z.contains(p));
-                if theirs {
+                    || self.zones.iter().any(|z| z.kind == ZoneKind::Restricted && z.contains(p))
+            };
+            let mut air = |p: Pos| {
+                if theirs(p) {
                     return;
                 }
                 match w.block(p) {
@@ -91,7 +98,21 @@ impl Camp {
                 }
             };
             match &order.blueprint.volume {
-                Some(volume) => volume.air().for_each(|at| air(order.at(at))),
+                Some(volume) => {
+                    volume.air().for_each(|at| air(order.at(at)));
+                    for at in volume.ground() {
+                        let p = order.at(at);
+                        if theirs(p) {
+                            continue;
+                        }
+                        match w.block(p) {
+                            BlockView::Unloaded => out.unloaded = true,
+                            BlockView::Air => out.fill.push(p),
+                            BlockView::Block { id, .. } if nothing_to_dig(&id) => out.fill.push(p),
+                            BlockView::Block { .. } => {}
+                        }
+                    }
+                }
                 // An upgrade saved before blueprints had volumes clears its bounds above the floor.
                 None if order.clear => {
                     let (min, max) = order.bounds();
@@ -105,6 +126,7 @@ impl Camp {
                 }
                 None => {}
             }
+            out.fill.sort_by_key(|p| (p[1], p[0], p[2]));
         }
         found.sort_by_key(|(p, _)| (std::cmp::Reverse(p[1]), p[0], p[2]));
         for (p, id) in found {
@@ -135,6 +157,42 @@ impl Camp {
         }
         // What nobody can get at doesn't hold the rest up.
         survey.dig.iter().any(|&p| !matches!(self.blocked(&key(p)), Some(Reason::NoPath)))
+    }
+
+    /// Puts the next hollow ground cells to fill on the board. True while blueprint parts have to wait.
+    pub(super) fn plan_fill(&self, order: &BuildOrder, survey: &Survey, board: &mut Vec<Job>) -> bool {
+        let key = |p: Pos| JobKey::Fill { order: order.id, pos: p };
+        let (late, ready): (Vec<Pos>, Vec<Pos>) = survey.fill.iter().copied().partition(|&p| self.rt.backoff.contains_key(&key(p)));
+        for p in ready.into_iter().take(PLACE_WINDOW).chain(late.into_iter().take(PLACE_WINDOW)) {
+            let k = key(p);
+            let attempt = self.rt.attempts.get(&k).copied().unwrap_or(0);
+            board.push(Job {
+                key: k,
+                at: p,
+                urgent: order.urgent,
+                detail: Detail::Place {
+                    pos: p,
+                    item: FILL_BLOCK.into(),
+                    block: FILL_BLOCK.into(),
+                    yaw: None,
+                    stand: order.stand_at(p, attempt),
+                    props: Vec::new(),
+                },
+            });
+        }
+        survey.fill.iter().any(|&p| !matches!(self.blocked(&key(p)), Some(Reason::NoPath)))
+    }
+
+    /// Done and total steps for an order, counting clearing and filling alongside blueprint parts.
+    pub fn order_progress(&self, order: &BuildOrder, w: &dyn World) -> (u32, u32) {
+        let survey = self.survey(order, w);
+        let clear_total = order.clear_total.max(survey.dig.len() as u32);
+        let clear_done = clear_total.saturating_sub(survey.dig.len() as u32);
+        let fill_total = order.fill_total.max(survey.fill.len() as u32);
+        let fill_done = fill_total.saturating_sub(survey.fill.len() as u32);
+        let parts_total = order.blueprint.parts.len() as u32;
+        let parts_done = (0..order.blueprint.parts.len()).filter(|&k| self.part_done(w, order, k)).count() as u32;
+        (clear_done + fill_done + parts_done, clear_total + fill_total + parts_total)
     }
 
     /// A protected block is in the way: the order's work stops until it is gone, and the colony is told once.

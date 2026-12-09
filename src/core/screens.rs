@@ -83,6 +83,8 @@ pub enum Click {
     Order { id: ColonistId, order: super::prison::Order },
     /// Give a colonist an outfit policy (anything, worker, soldier).
     Outfit { id: ColonistId, preset: super::garments::Preset },
+    /// Give or take an armour piece or weapon on a colonist's gear slot.
+    GearSlot { id: ColonistId, slot: Slot },
     /// The tailor hut's sewing orders: one more of the garment (left click), one fewer (right click).
     Sew { kind: super::garments::GarmentKind, material: super::garments::Material },
     /// A deal with the trader or a hireling (RC2).
@@ -433,6 +435,7 @@ fn apply_click(camp: &mut Camp, player: u128, screen: Screen, click: &Click, rig
             camp.set_outfit(*id, super::wardrobe::preset_name(*preset));
             Some(screen)
         }
+        Click::GearSlot { .. } => Some(screen),
         Click::Sew { kind, material } => {
             if right {
                 camp.cancel_garment(*kind, *material, 1);

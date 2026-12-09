@@ -2247,7 +2247,7 @@ fn screens_roster_priorities_stock_research() {
     use super::ui::paper_tests::{built, en};
     assert!(en(&built(&camp, Screen::Colonist(first), &live).0.title).ends_with(&format!("level {lvl}")));
     // The skills tab: a press on a skill steps its priority, left forward and right back.
-    let (_, targets) = built(&camp, Screen::ColonistTab(first, 4), &live);
+    let (_, targets) = built(&camp, super::ui::body::open(first, &super::ui::body::SKILLS), &live);
     let click = targets.rows.iter().find(|c| **c == Click::Priority { id: first, work: Work::Guard }).cloned().unwrap();
     assert_eq!(camp.colonists[0].priorities.0[Work::Guard.index()], 0);
     assert_eq!(screens::apply(&mut camp, Screen::Colonist(first), &click, false), Some(Screen::Colonist(first)));
@@ -3607,7 +3607,8 @@ mod garment_wiring {
         let mut camp = camp_with(1, &mut m);
         let id = camp.colonists[0].id;
         camp.colonists[0].apparel.dress(Garment::new(950, GarmentKind::Hat, Material::Wool, Quality::Normal));
-        let (tab, targets) = built(&camp, Screen::ColonistTab(id, 5), &Default::default());
+        let gear = super::super::ui::body::open(id, &super::super::ui::body::GEAR);
+        let (tab, targets) = built(&camp, gear, &Default::default());
         let hat = camp.colonists[0].apparel.worn()[0].name();
         assert!(texts_of(&tab).contains(&hat), "{hat}: {:?}", texts_of(&tab));
         // The picker has one button per policy; the chosen one is marked and off.
@@ -3618,7 +3619,7 @@ mod garment_wiring {
         }
         assert_eq!(screens::click_needs(&Click::Outfit { id, preset: garments::Preset::Worker }), Some(Action::ManageHuts));
         for preset in [garments::Preset::Soldier, garments::Preset::Worker, garments::Preset::Anything] {
-            screens::apply(&mut camp, Screen::ColonistTab(id, 5), &Click::Outfit { id, preset }, false);
+            screens::apply(&mut camp, gear, &Click::Outfit { id, preset }, false);
             assert_eq!(camp.colonists[0].outfit.preset, preset);
         }
     }

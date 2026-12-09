@@ -14,6 +14,7 @@ pub static TABS: &[&TabDef] = &[
     &hut::REQUESTS,
     &body::OVERVIEW,
     &body::BODY,
+    &body::ISSUES,
     &body::OPERATIONS,
     &body::MOOD,
     &body::SKILLS,

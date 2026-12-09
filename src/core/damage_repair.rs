@@ -185,6 +185,8 @@ impl Camp {
             claimed_by: None,
             claimed_hut: None,
             ghosts: true,
+            clear_total: 0,
+            fill_total: 0,
         };
         self.orders.push(order);
         true

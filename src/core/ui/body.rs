@@ -12,13 +12,13 @@ use super::paper::{PartState, PaperView, Row, Rows, Tone};
 use super::registry::{self, Subject, TabCtx, TabDef, Window};
 use super::view::{Body, Txt, View};
 use crate::core::body::Flow;
-use crate::core::camp::{Camp, Colonist, FULL};
+use crate::core::camp::{Camp, Colonist, FULL, HUNGRY, STARVING};
 use crate::core::garments::Preset;
 use crate::core::hall::shown_priority;
 use crate::core::operations::{chance_line, op_line, part_line};
 use crate::core::permissions::Action;
 use crate::core::screens::{Click, Live, Screen};
-use crate::core::{ColonistId, Line, Reason, Work, body_sheet, people, short};
+use crate::core::{ColonistId, Line, Reason, Slot, Work, body_sheet, people, short};
 use crate::line;
 
 pub(super) fn member(x: &TabCtx) -> bool {
@@ -34,6 +34,12 @@ pub const OVERVIEW: TabDef = TabDef::rows(Window::Body, "foundry:body/overview",
 pub const BODY: TabDef = TabDef::rows(Window::Body, "foundry:body/body", "stats", "ui.foundry_settlements.body_tab_body", 200, 12, |b, x| {
     if let Some(c) = x.colonist() {
         body(b, c)
+    }
+})
+.visible(member);
+pub const ISSUES: TabDef = TabDef::rows(Window::Body, "foundry:body/issues", "info", "ui.foundry_settlements.body_tab_issues", 250, 13, |b, x| {
+    if let Some(c) = x.colonist() {
+        issues(b, c)
     }
 })
 .visible(member);
@@ -249,6 +255,75 @@ fn body(b: &mut Rows, c: &Colonist) {
     }
 }
 
+fn issues(b: &mut Rows, c: &Colonist) {
+    let camp = b.camp;
+    if c.hunger <= STARVING {
+        b.push(Row::Pair { left: Txt::key("ui.foundry_settlements.issue_starving"), right: lit(format!("{:.0}%", c.hunger / FULL * 100.0)), tone: Tone::Bad });
+    } else if c.hunger <= HUNGRY {
+        b.push(Row::Pair { left: Txt::key("ui.foundry_settlements.issue_hungry"), right: lit(format!("{:.0}%", c.hunger / FULL * 100.0)), tone: Tone::Bad });
+    }
+    if c.rest <= STARVING {
+        b.push(Row::Pair { left: Txt::key("ui.foundry_settlements.issue_exhausted"), right: lit(format!("{:.0}%", c.rest / FULL * 100.0)), tone: Tone::Bad });
+    } else if c.rest <= HUNGRY {
+        b.push(Row::Pair { left: Txt::key("ui.foundry_settlements.issue_tired"), right: lit(format!("{:.0}%", c.rest / FULL * 100.0)), tone: Tone::Bad });
+    }
+    if c.recreation.breakdown.is_some() {
+        b.push(Row::text(Txt::key("ui.foundry_settlements.issue_recreation_breakdown"), Tone::Bad));
+    } else if c.recreation.level < crate::core::recreation::SEEK {
+        b.push(Row::Pair { left: Txt::key("ui.foundry_settlements.issue_low_recreation"), right: lit(format!("{:.0}%", c.recreation.level / FULL * 100.0)), tone: Tone::Ink });
+    }
+    if c.prisoner.is_none() && c.bed.is_none() {
+        b.push(Row::text(Txt::key("ui.foundry_settlements.issue_no_bed"), Tone::Bad));
+    }
+    if c.burning.is_some() {
+        b.push(Row::text(Txt::key("ui.foundry_settlements.issue_on_fire"), Tone::Bad));
+    }
+    if c.body.bleed_rate() > 0.0 {
+        b.push(Row::Pair { left: Txt::key("ui.foundry_settlements.body_bleeding"), right: Txt::from(body_sheet::bleeding_line(&c.body)), tone: Tone::Bad });
+    }
+    if let Some(stage) = c.body.blood_loss() {
+        b.push(Row::Pair { left: Txt::key("ui.foundry_settlements.body_blood_loss"), right: Txt::from(body_sheet::stage_line(Some(stage))), tone: Tone::Bad });
+    }
+    let untended = c.body.needing_tend().len();
+    if untended > 0 {
+        b.push(Row::text(Txt::from(line!("screen.foundry_settlements.untended_line", "Untended wounds: %s", untended.to_string())), Tone::Bad));
+    } else if !c.body.is_unhurt() {
+        b.push(Row::text(Txt::key("ui.foundry_settlements.issue_injured"), Tone::Bad));
+    }
+    if c.body.pain() > 0.0 {
+        b.push(Row::Pair { left: Txt::key("ui.foundry_settlements.body_pain"), right: Txt::from(body_sheet::pain_level_line(&c.body)), tone: Tone::Bad });
+    }
+    for (name, affects) in body_sheet::illnesses(camp, c) {
+        b.push(Row::Pair { left: Txt::from(name), right: Txt::from(affects), tone: Tone::Bad });
+    }
+    let mut break_flagged = false;
+    if let Some(active) = &c.mind.active {
+        break_flagged = true;
+        b.push(Row::Pair { left: Txt::key("ui.foundry_settlements.issue_mental_break"), right: Txt::from(active.kind.line()), tone: Tone::Bad });
+    } else if let Some(tier) = crate::core::mind::tier_for(c.mood, crate::core::mind::thresholds(&c.traits)) {
+        break_flagged = true;
+        let level = match tier {
+            crate::core::mind::Tier::Minor => "ui.foundry_settlements.issue_break_minor",
+            crate::core::mind::Tier::Major => "ui.foundry_settlements.issue_break_major",
+            crate::core::mind::Tier::Extreme => "ui.foundry_settlements.issue_break_extreme",
+        };
+        b.push(Row::Pair { left: Txt::key("ui.foundry_settlements.issue_break_risk"), right: Txt::key(level), tone: Tone::Bad });
+    }
+    let neg: Vec<_> = c.thoughts.lines(camp.rt.last_tick.unwrap_or(0)).into_iter().filter(|(_, v)| *v < 0).collect();
+    if !neg.is_empty() {
+        b.push(Row::Header(Txt::key("ui.foundry_settlements.issues_unhappy_because")));
+        for (what, v) in neg {
+            b.push(Row::Pair { left: Txt::from(what), right: lit(format!("{v:+}")), tone: Tone::Bad });
+        }
+    } else if c.mood < 0 && !break_flagged {
+        let value = Txt::Template { en: "%s (%s)".into(), args: vec![Txt::from(people::mood_line(c.mood)), lit(format!("{:+}", c.mood))] };
+        b.push(Row::Pair { left: Txt::key("ui.foundry_settlements.issue_unhappy"), right: value, tone: Tone::Bad });
+    }
+    if b.rows.is_empty() {
+        b.push(Row::text(Txt::key("ui.foundry_settlements.issues_none"), Tone::Muted));
+    }
+}
+
 fn operations(b: &mut Rows, c: &Colonist, live: &Live) {
     let camp = b.camp;
     b.push(Row::text(Txt::from(line!("operations.foundry_settlements.bills_count", "Operations ordered: %s/%s", c.ops.len().to_string(), crate::core::surgery::MAX_BILLS.to_string())), Tone::Ink));
@@ -346,11 +421,28 @@ fn gear(b: &mut Rows, c: &Colonist, live: &Live) {
     if c.apparel.worn().is_empty() {
         b.push(Row::text(Txt::key("ui.foundry_settlements.body_no_clothes"), Tone::Muted));
     }
-    if let Some((_, gear)) = live.gear.iter().find(|g| g.0 == c.id) {
-        b.push(Row::Header(Txt::key("ui.foundry_settlements.body_gear")));
-        for (slot, item) in gear {
-            b.push(Row::pair(lit(short(item).replace('_', " ")), Txt::from(crate::core::screens::slot_line(*slot))));
-        }
+    b.push(Row::Header(Txt::key("ui.foundry_settlements.body_gear")));
+    let equipped = live.gear.iter().find(|g| g.0 == c.id).map(|g| g.1.as_slice()).unwrap_or(&[]);
+    for slot in [Slot::Head, Slot::Chest, Slot::Legs, Slot::Feet, Slot::MainHand] {
+        let slot_label = if slot == Slot::MainHand {
+            Txt::key("ui.foundry_settlements.gear_weapon")
+        } else {
+            Txt::from(crate::core::screens::slot_line(slot))
+        };
+        let (item_txt, label, tip) = match equipped.iter().find(|(s, _)| *s == slot).map(|(_, id)| id.as_str()) {
+            Some(id) => (
+                lit(short(id).replace('_', " ")),
+                Txt::key("ui.foundry_settlements.gear_take"),
+                Txt::key("ui.foundry_settlements.gear_take_tip"),
+            ),
+            None => (
+                Txt::key("ui.foundry_settlements.gear_empty"),
+                Txt::key("ui.foundry_settlements.gear_give"),
+                Txt::key("ui.foundry_settlements.gear_give_tip"),
+            ),
+        };
+        let lead = Txt::Template { en: "%s: %s".into(), args: vec![slot_label, item_txt] };
+        b.button(Some(lead), label, Some(tip), Click::GearSlot { id: c.id, slot }, true, false);
     }
     b.push(Row::Header(Txt::key("ui.foundry_settlements.body_rooms")));
     let rooms = [

@@ -48,7 +48,7 @@ fn fixture() -> Fixture {
     let mut screens = vec![Screen::Hut(farm), Screen::Colonist(worker)];
     screens.extend((0..5).map(|t| Screen::HutTab(farm, t)));
     screens.extend([Screen::HutTab(builder, 0), Screen::HutTab(builder, 3), Screen::HutTab(fisher, 3), Screen::HutTab(tailor, 4), Screen::HutTab(graveyard, 0), Screen::HutTab(farm, 200)]);
-    screens.extend((0..8).map(|t| Screen::ColonistTab(worker, t)));
+    screens.extend((0..9).map(|t| Screen::ColonistTab(worker, t)));
     screens.push(Screen::ColonistTab(worker, 200));
     screens.extend([Screen::Camp, Screen::Orders, Screen::Stock, Screen::Activity, Screen::Requests, Screen::Research, Screen::Rooms, Screen::Permissions(2), Screen::Citizens, Screen::WorkOrders(0)]);
     screens.extend([Screen::Work, Screen::Trade, Screen::Bench, Screen::Operations(worker), Screen::Prison, Screen::Reactivate { pos: [0, 64, 0] }]);
