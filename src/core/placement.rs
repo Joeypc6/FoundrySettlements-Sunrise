@@ -79,6 +79,7 @@ pub fn has_facing(block: &str) -> bool {
         || short.ends_with("_sign")
         || short.ends_with("_button")
         || short.starts_with("sculpture_")
+        || short.starts_with("hut_")
         || matches!(
             short,
             "chest"
@@ -100,13 +101,19 @@ pub fn has_facing(block: &str) -> bool {
                 | "ladder"
                 | "lever"
                 | "painting"
-                | "warden_desk"
                 | "ice_box"
                 | "dining_table"
+                | "chair"
+                | "butcher_table"
+                | "fireplace"
                 | "fabrication_bench"
                 | "sculptors_table"
                 | "prisoner_cot"
                 | "animal_bed"
+                | "stirling_generator"
+                | "steam_alloy_smelter"
+                | "charging_station"
+                | "oak_full_drawers_4"
         )
 }
 
