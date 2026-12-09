@@ -214,6 +214,9 @@ fn with_camp<R>(host: &mut dyn ServerHost, camp_id: &CampKey, screen: Screen, vi
                 live.stock_entries = crate::core::stock::aggregate(&camp, &w, false);
             }
         }
+        if matches!(screen, Screen::Build(_)) && camp.rt.mods.is_empty() {
+            camp.rt.mods = crate::core::blueprint::MOD_BLOCKS.iter().map(|m| m.block).filter(|b| w.installed(b)).map(str::to_owned).collect();
+        }
         drop(w);
         // The hut window's materials: the styled buildings the adapter knows (Upgrade builds the next level,
         // Repair and Remove the standing one).
@@ -332,6 +335,10 @@ pub(crate) fn window_button(host: &mut dyn ServerHost, uuid: u128, raw: i32) {
         handle_reactivate_create(host, player, uuid, pos);
         return;
     }
+    if let Click::BuildSelect { entry_id } = click {
+        handle_build_select(host, player, uuid, camp_id, screen, &entry_id);
+        return;
+    }
     // MOBS P1: PackLoad / PackUnload move real ItemStacks between player and animal cargo.
     if let Click::Mob(ref mc @ (crate::core::mobs::MobClick::PackLoad { .. } | crate::core::mobs::MobClick::PackUnload { .. })) = click {
         let allowed = with_state(|s| {
@@ -355,6 +362,41 @@ pub(crate) fn window_button(host: &mut dyn ServerHost, uuid: u128, raw: i32) {
     let lookup = &*host;
     let next = with_state(|s| run_click(s, uuid, &camp_id, screen, &click, id.right, &|st, b, l| super::buildings::styled(lookup, st, b, l)));
     go_next(host, player, uuid, camp_id, screen, next, id.scroll);
+}
+
+pub fn start_placement(host: &mut dyn ServerHost, player: PlayerRef, camp_id: CampKey, entry: &crate::core::build_menu::Entry) {
+    let sel = crate::core::build_menu::BuildSelection {
+        camp: camp_id,
+        entry_id: entry.id.clone(),
+        target: entry.target.clone(),
+    };
+    with_state(|s| s.build_selections.select(player.uuid(), sel));
+    let _ = player.tell(host, tr!("message.foundry_settlements.build_placement_next", "Placement comes next"));
+}
+
+pub fn selected_build(player: u128) -> Option<crate::core::build_menu::BuildSelection> {
+    with_state(|s| s.build_selections.get(player).cloned())
+}
+
+pub fn clear_selected_build(player: u128) {
+    with_state(|s| s.build_selections.clear(player));
+}
+
+fn handle_build_select(host: &mut dyn ServerHost, player: PlayerRef, uuid: u128, camp_id: CampKey, screen: Screen, entry_id: &str) {
+    let entry = with_state(|s| {
+        let camp = s.camps.iter().find(|c| c.owner == camp_id.0 && c.name == camp_id.1)?;
+        if !camp.admits(uuid) || !camp.can(uuid, crate::core::permissions::Action::ManageHuts) {
+            return None;
+        }
+        let found = crate::core::build_menu::find_entry(camp, entry_id, |id| camp.rt.mods.iter().any(|m| m == id))?;
+        found.locked.is_none().then_some(found)
+    });
+    let Some(entry) = entry else {
+        go_next(host, player, uuid, camp_id, screen, Some(screen), 0);
+        return;
+    };
+    start_placement(host, player, camp_id.clone(), &entry);
+    go_next(host, player, uuid, camp_id, screen, None, 0);
 }
 
 // FACTIONS-EVO U1 (begin)

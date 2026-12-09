@@ -31,7 +31,7 @@ fn strip(view: &View) -> Vec<(Act, u16, f32)> {
         .collect()
 }
 
-const WINDOWS: [Window; 3] = [Window::Hut, Window::Body, Window::Colony];
+const WINDOWS: [Window; 4] = [Window::Hut, Window::Body, Window::Colony, Window::Build];
 
 #[test]
 fn registered_tabs_have_unique_ids_and_the_page_their_window_needs() {
@@ -80,7 +80,7 @@ fn every_registered_name_is_in_english_and_german_and_every_icon_ships() {
 #[test]
 fn every_strip_fits_its_window() {
     let (camp, wp, worker) = camp();
-    for screen in [Screen::Hut(wp), Screen::Colonist(worker), Screen::Stock, Screen::Work, Screen::Activity, Screen::Camp] {
+    for screen in [Screen::Hut(wp), Screen::Colonist(worker), Screen::Stock, Screen::Work, Screen::Activity, Screen::Camp, Screen::Build(0)] {
         let view = build::view(&camp, screen, camp.owner, &Live::default(), 0).unwrap().0;
         let f = frame(&view);
         let hits: Vec<_> = f.hits.iter().filter(|h| matches!(h.target, Target::Send(id) if matches!(id.act, Act::PaperTab | Act::SheetTab))).map(|h| h.rect).collect();

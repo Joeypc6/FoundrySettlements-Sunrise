@@ -64,6 +64,7 @@ pub enum Screen {
     Work,
     /// Live activity list of all colonists.
     Activity,
+    Build(u8),
 }
 
 /// What a press on a window's button does.
@@ -153,6 +154,7 @@ pub enum Click {
     // KIDNAP K7b (end)
     // W1-abandoned
     ReactivateCreate { pos: super::Pos },
+    BuildSelect { entry_id: String },
     Close,
 }
 
@@ -471,7 +473,7 @@ fn apply_click(camp: &mut Camp, player: u128, screen: Screen, click: &Click, rig
         }
         // KIDNAP K7b (end)
         // W1-abandoned (handled by engine/screens.rs before run_click)
-        Click::ReactivateCreate { .. } => None,
+        Click::ReactivateCreate { .. } | Click::BuildSelect { .. } => None,
     }
 }
 

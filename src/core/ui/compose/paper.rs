@@ -463,6 +463,40 @@ impl C<'_> {
                 self.right(&trd_s, x + w - 2.0, ty, if *trader > 0 { INK } else { OFF });
                 self.fill([x, y + h - 1.0, w, 1.0], 0x20000000);
             }
+            Row::Build { icon, title, cost, lock, tip, act } => {
+                if !icon.is_empty() {
+                    self.cmds.push(Cmd::Item { item: icon.clone(), at: [x + 2.0, y + ((h - 16.0) / 2.0).floor()], size: 16.0 });
+                }
+                let (t, c_s) = (self.txt(title), self.txt(cost));
+                let lock_s = lock.as_ref().map(|l| self.txt(l));
+                let extra_tip = tip.as_ref().map(|l| self.txt(l)).filter(|s| !s.is_empty());
+                let hover_tip = if let Some(ref l) = lock_s {
+                    Some(match extra_tip {
+                        Some(ref e) => format!("{t}\n{e}\n{l}"),
+                        None => format!("{t}\n{l}"),
+                    })
+                } else {
+                    extra_tip.map(|e| format!("{t}\n{e}"))
+                };
+                if lock_s.is_some() {
+                    self.hit(r, Target::Info, false, hover_tip);
+                } else {
+                    self.row_hover(r, index, *act, hover_tip);
+                }
+                let tx = x + 22.0;
+                let max_w = w - 26.0;
+                let title_col = if lock_s.is_some() { OFF } else { INK };
+                if let Some(l) = lock_s {
+                    self.fit(&t, tx, y + 2.0, max_w, title_col);
+                    self.fit(&c_s, tx, y + 11.0, max_w, MUTED);
+                    self.fit(&l, tx, y + 20.0, max_w, BAD);
+                } else {
+                    let top = y + ((h - 18.0) / 2.0).floor();
+                    self.fit(&t, tx, top, max_w, title_col);
+                    self.fit(&c_s, tx, top + 10.0, max_w, MUTED);
+                }
+                self.fill([x, y + h - 1.0, w, 1.0], 0x20000000);
+            }
         }
     }
 }
