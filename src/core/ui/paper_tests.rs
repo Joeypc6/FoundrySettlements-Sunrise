@@ -156,13 +156,13 @@ fn tab_back_close_and_row_ids_map_to_their_clicks() {
     assert_eq!(r(&hut, Act::Back, 0), Some(Click::Open(Screen::Orders)));
     assert_eq!(r(&hut, Act::Close, 0), Some(Click::Close));
     let (_, body) = built(&camp, Screen::Colonist(worker), &Live::default());
-    for tab in 0..7 {
+    for tab in 0..8 {
         assert_eq!(r(&body, Act::PaperTab, u16::from(tab)), Some(Click::Open(Screen::ColonistTab(worker, tab))));
     }
     assert_eq!(r(&body, Act::PaperTab, u16::from(registry::slot(&super::body::CONFIRM))), None, "the confirmation is not a tab");
     assert_eq!(r(&body, Act::Back, 0), Some(Click::Open(Screen::Citizens)));
     // A row id is the server's row; a row that isn't a button, or past the list, is refused.
-    for (screen, camp) in [(Screen::HutTab(wp, 1), &camp), (Screen::HutTab(wp, 2), &camp), (Screen::ColonistTab(worker, 4), &camp)] {
+    for (screen, camp) in [(Screen::HutTab(wp, 1), &camp), (Screen::HutTab(wp, 2), &camp), (super::body::open(worker, &super::body::SKILLS), &camp)] {
         let (p, t) = built(camp, screen, &Live::default());
         for (i, click) in t.rows.iter().enumerate() {
             let want = (*click != Click::Nothing).then(|| click.clone());
@@ -317,15 +317,16 @@ fn bills_show_their_reason_and_a_right_click_cancels() {
     let part = crate::core::surgery::PartRef::of(&camp.colonists[0].body, eye).unwrap();
     let bill = camp.add_bill(worker, part, crate::core::surgery::OpKind::Remove, None).unwrap();
     camp.rt.op_gaps.insert((worker.0, bill), crate::core::Reason::MissingPart("foundry_settlements:wooden_arm".into()));
-    let (p, t) = built(&camp, Screen::ColonistTab(worker, 2), &Live::default());
+    let ops = super::body::open(worker, &super::body::OPERATIONS);
+    let (p, t) = built(&camp, ops, &Live::default());
     let (i, sub) = p.rows.iter().enumerate().find_map(|(i, r)| if let Row::Item { sub, tone: Tone::Bad, .. } = r { Some((i, en(sub))) } else { None }).expect("the bill");
     assert!(sub.contains("Missing part"), "{sub}");
     let click = t.rows[i].clone();
     assert!(matches!(click, Click::Op(_)));
     // A left press only looks; a right press cancels.
-    screens::apply(&mut camp, Screen::ColonistTab(worker, 2), &click, false);
+    screens::apply(&mut camp, ops, &click, false);
     assert_eq!(camp.colonists[0].ops.len(), 1);
-    screens::apply(&mut camp, Screen::ColonistTab(worker, 2), &click, true);
+    screens::apply(&mut camp, ops, &click, true);
     assert!(camp.colonists[0].ops.is_empty());
 }
 
@@ -518,12 +519,13 @@ fn dump_the_paper_windows_for_the_preview() {
         shot("hut_settings", Screen::HutTab(wp, 3), 0, [0.0, 0.0]),
         shot("hut_requests", Screen::HutTab(wp, 4), 0, [0.0, 0.0]),
         // Scrolled to the left hand, so the missing finger and the fitted arm show.
-        shot("body", Screen::ColonistTab(worker, 1), missing.saturating_sub(4), [0.0, 0.0]),
+        shot("body", super::body::open(worker, &super::body::BODY), missing.saturating_sub(4), [0.0, 0.0]),
         shot("body_overview", Screen::Colonist(worker), 0, [0.0, 0.0]),
-        shot("body_operations", Screen::ColonistTab(worker, 2), 0, [0.0, 0.0]),
-        shot("body_mood", Screen::ColonistTab(worker, 3), 0, [0.0, 0.0]),
-        shot("body_skills", Screen::ColonistTab(worker, 4), 0, [0.0, 0.0]),
-        shot("body_gear", Screen::ColonistTab(worker, 5), 0, [0.0, 0.0]),
+        shot("body_issues", super::body::open(worker, &super::body::ISSUES), 0, [0.0, 0.0]),
+        shot("body_operations", super::body::open(worker, &super::body::OPERATIONS), 0, [0.0, 0.0]),
+        shot("body_mood", super::body::open(worker, &super::body::MOOD), 0, [0.0, 0.0]),
+        shot("body_skills", super::body::open(worker, &super::body::SKILLS), 0, [0.0, 0.0]),
+        shot("body_gear", super::body::open(worker, &super::body::GEAR), 0, [0.0, 0.0]),
     ];
     let out = serde_json::to_string_pretty(&serde_json::json!({"windows": windows, "font_px": 6.0})).unwrap();
     if std::env::var_os("FOUNDRY_UI_DUMP").is_some() {
@@ -618,4 +620,63 @@ fn health_tab_shows_pain_illnesses_wounds_and_affected_capacities() {
     assert!(texts.iter().any(|t| t == "Moving"), "{texts:?}");
     assert!(texts.iter().any(|t| t == "Missing and artificial parts"), "{texts:?}");
     assert!(texts.iter().any(|t| t.contains("Fitted: wooden arm") && t.contains("Manipulation")), "{texts:?}");
+}
+
+#[test]
+fn issues_tab_lists_current_problems_and_clears_when_healthy() {
+    let (mut camp, _, worker) = camp();
+    camp.colonists[0].bed = Some([1, 64, 1]);
+    let issues = super::body::open(worker, &super::body::ISSUES);
+    let (p, _) = built(&camp, issues, &Live::default());
+    assert_eq!(texts_of(&p), vec!["No current issues"]);
+
+    camp.colonists[0].bed = None;
+    camp.colonists[0].hunger = 25.0;
+    camp.colonists[0].mood = -60;
+    let leg = camp.colonists[0].body.find(Kind::Leg, Side::Left).unwrap();
+    camp.colonists[0].body.hurt(leg, 5.0, crate::core::body::Damage::Cut);
+    camp.colonists[0].thoughts.add(&crate::core::thoughts::SLEPT_OUTSIDE, 0, &[]);
+    camp.rt.last_tick = Some(100);
+    let (p, _) = built(&camp, issues, &Live::default());
+    let texts = texts_of(&p);
+    assert!(texts.iter().any(|t| t == "Hungry"), "{texts:?}");
+    assert!(texts.iter().any(|t| t == "No bed assigned"), "{texts:?}");
+    assert!(texts.iter().any(|t| t == "Bleeding"), "{texts:?}");
+    assert!(texts.iter().any(|t| t.contains("Untended wounds")), "{texts:?}");
+    assert!(texts.iter().any(|t| t == "Mental break risk"), "{texts:?}");
+    assert!(texts.iter().any(|t| t == "Unhappy because"), "{texts:?}");
+    assert!(texts.iter().any(|t| t == "Slept outside"), "{texts:?}");
+}
+
+#[test]
+fn gear_tab_shows_five_slots_with_give_and_take_buttons() {
+    use crate::core::Slot;
+    let (camp, _, worker) = camp();
+    let gear = super::body::open(worker, &super::body::GEAR);
+    let live = Live {
+        gear: vec![(worker, vec![(Slot::Head, "minecraft:iron_helmet".into()), (Slot::MainHand, "minecraft:iron_sword".into())])],
+        ..Default::default()
+    };
+    let (p, t) = built(&camp, gear, &live);
+    for slot in [Slot::Head, Slot::Chest, Slot::Legs, Slot::Feet, Slot::MainHand] {
+        let idx = row_of(&t, &Click::GearSlot { id: worker, slot }).expect("gear slot button");
+        let Row::Button { lead, label, enabled, .. } = &p.rows[idx] else { panic!("expected button") };
+        assert!(*enabled);
+        let lead = en(lead.as_ref().unwrap());
+        let label = en(label);
+        match slot {
+            Slot::Head => {
+                assert!(lead.contains("Head") && lead.contains("iron helmet"), "{lead}");
+                assert_eq!(label, "Take");
+            }
+            Slot::MainHand => {
+                assert!(lead.contains("Weapon") && lead.contains("iron sword"), "{lead}");
+                assert_eq!(label, "Take");
+            }
+            _ => {
+                assert!(lead.contains("Empty"), "{lead}");
+                assert_eq!(label, "Give");
+            }
+        }
+    }
 }

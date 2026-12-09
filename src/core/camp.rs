@@ -4980,9 +4980,24 @@ pub fn is_weapon(item: &str) -> bool {
     ToolKind::Sword.matches(item) || ToolKind::Axe.matches(item)
 }
 
-/// Whether a colonist keeps `item` when idle: armour, and the tools and weapon its profession uses.
+pub fn is_combat_weapon(item: &str) -> bool {
+    is_weapon(item) || matches!(short(item), "bow" | "crossbow" | "trident" | "mace")
+}
+
+pub fn gear_matches(slot: Slot, item: &str) -> bool {
+    match slot {
+        Slot::Head | Slot::Chest | Slot::Legs | Slot::Feet => Slot::of_armour(item) == Some(slot),
+        Slot::MainHand => is_combat_weapon(item),
+        Slot::OffHand => false,
+    }
+}
+
+/// Whether a colonist keeps `item` when idle: armour, combat weapons, and the tools its profession uses.
 pub fn keeps(item: &str, hired: Option<Work>, guard: bool) -> bool {
     if guard && is_weapon(item) {
+        return true;
+    }
+    if ToolKind::Sword.matches(item) || matches!(short(item), "bow" | "crossbow" | "trident" | "mace") {
         return true;
     }
     let tool = match hired {
