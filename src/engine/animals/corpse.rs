@@ -1,13 +1,12 @@
 //! Animal bodies: death, rot, the cap, the butcher's drops. A2.
 
-use super::downed::{apply_lying_pose, game_time, has_tag, in_fire_or_lava, is_downable};
+use super::downed::{apply_lying_pose, game_time, has_tag};
 use crate::core::animals::corpse::{self as body, Stack, Stage};
 use crate::core::animals::{CorpseState, Note, Settings, TAG_CORPSE};
 use crate::engine::state::{self, Deferred, State};
 use mod_api::*;
 use std::sync::{Mutex, RwLock};
 
-const UNDEAD_TAG: &str = "minecraft:undead";
 const LIST_CAP: usize = 1024;
 const MARK_CAP: usize = 512;
 const SWEEP_STEP: u64 = 20;
@@ -124,7 +123,7 @@ fn read_corpse(host: &mut dyn ServerHost, animal: EntityRef) -> Option<(crate::c
     Some((data, corpse))
 }
 
-fn is_corpse(host: &dyn Host, entity: EntityRef) -> bool {
+pub(crate) fn is_corpse(host: &dyn Host, entity: EntityRef) -> bool {
     super::table::get(entity.id()).corpse || has_tag(host, entity, TAG_CORPSE)
 }
 
@@ -197,12 +196,6 @@ fn make_corpse(host: &mut dyn ServerHost, entity: EntityRef, kind: &str, damage_
     let _ = entity.eject_passengers(host);
     clear_death_spin(host, entity);
     apply_lying_pose(host, entity, kind, now);
-    if host.entity_type_in_tag(kind, UNDEAD_TAG) {
-        let on_flame = host.level(crate::engine::DIMENSION).is_some_and(|l| in_fire_or_lava(&*host, l, entity));
-        if !on_flame {
-            let _ = entity.clear_fire(host);
-        }
-    }
     let mut data = super::read(host, entity).unwrap_or_default();
     data.down_until = 0;
     data.corpse = Some(body::fresh(now, burnt));
@@ -247,7 +240,7 @@ pub fn death(host: &mut dyn ServerHost, event: &mut LivingDeathEvent<'_>) -> Flo
         return Flow::Continue;
     }
     let Some(entity) = host.entity(event.entity) else { return Flow::Continue };
-    if !is_downable(&*host, entity, event.kind) || is_corpse(&*host, entity) {
+    if !body::is_corpse_eligible_kind(event.kind) || host.mob(entity).is_none() || is_corpse(&*host, entity) {
         return Flow::Continue;
     }
     if !mark.unwrap_or_else(|| body::death_keeps_body(event.source.damage_type)) {
@@ -298,29 +291,14 @@ pub fn incoming(_level: &mut dyn HitHost, event: &mut LivingIncomingDamageEvent<
     if !super::table::get(id).corpse || butchering_pending(id) {
         return Flow::Continue;
     }
-    if matches!(crate::core::short(event.source.damage_type), "generic_kill" | "out_of_world" | "lava") {
+    if body::corpse_damage_passes(event.source.damage_type) {
         return Flow::Continue;
     }
     Flow::Cancel
 }
 
 /// A2.
-pub fn ticked(host: &mut HostSide<'_>, event: &mut EntityTickPostEvent<'_>) {
-    let HostSide::Server(host) = host else { return };
-    let host: &mut dyn ServerHost = *host;
-    if !super::table::get(event.entity).corpse {
-        return;
-    }
-    let Some(level) = host.level(event.dimension) else { return };
-    let now = level.game_time(&*host).unwrap_or(0).max(0) as u64;
-    if now.wrapping_add(u64::from(event.entity)) % SWEEP_STEP != 0 || !host.entity_type_in_tag(event.kind, UNDEAD_TAG) {
-        return;
-    }
-    let Some(entity) = host.entity(event.entity) else { return };
-    if !in_fire_or_lava(&*host, level, entity) {
-        let _ = entity.clear_fire(host);
-    }
-}
+pub fn ticked(_host: &mut HostSide<'_>, _event: &mut EntityTickPostEvent<'_>) {}
 
 /// A2.
 pub fn healed(event: &mut LivingHealEvent<'_>) -> Flow {
@@ -411,7 +389,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State,
 /// Marks a camp's kill: no knock-out roll, and the body kept or not whatever the damage type is. A2.
 pub fn mark_kill(host: &mut dyn ServerHost, animal: EntityRef, corpse: bool) {
     let Some(kind) = animal.kind(&*host).and_then(|k| k.id(&*host)).map(|n| n.as_str().to_owned()) else { return };
-    if !is_downable(&*host, animal, &kind) {
+    if !body::is_corpse_eligible_kind(&kind) || host.mob(animal).is_none() {
         return;
     }
     super::downed::mark_forced(animal.id());

@@ -276,10 +276,15 @@ pub fn living_heal(event: &mut LivingHealEvent<'_>) -> Flow {
     downed::healed(event)
 }
 
-pub fn living_death(host: &mut dyn ServerHost, event: &mut LivingDeathEvent<'_>) -> Flow {
-    if matches!(downed::death(host, event), Flow::Cancel) {
-        return Flow::Cancel;
-    }
+pub fn is_corpse(host: &dyn Host, entity: EntityRef) -> bool {
+    corpse::is_corpse(host, entity)
+}
+
+pub fn living_death_downed(host: &mut dyn ServerHost, event: &mut LivingDeathEvent<'_>) -> Flow {
+    downed::death(host, event)
+}
+
+pub fn living_death_corpse(host: &mut dyn ServerHost, event: &mut LivingDeathEvent<'_>) -> Flow {
     let corpse = corpse::death(host, event);
     let creeper = creeper::death(host, event);
     if matches!(corpse, Flow::Cancel) || matches!(creeper, Flow::Cancel) {

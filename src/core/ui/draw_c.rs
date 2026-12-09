@@ -20,19 +20,38 @@ pub(super) fn geom(view: &View, bx: f32) -> Option<ListGeom> {
             rows: o.rows.len() + if o.damaged.is_empty() { 0 } else { 1 + o.damaged.len() },
         },
         Body::Requests(q) => ListGeom { rect: [bx + LEFT_PAGE, WORK_LIST_Y, 306.0, 150.0], row_h: 30.0, rows: q.rows.len() },
-        Body::Rooms(r) => ListGeom { rect: [bx + LEFT_PAGE, ROOMS_LIST_Y, 306.0, 84.0], row_h: 12.0, rows: r.rows.len() },
         Body::Research(r) => ListGeom { rect: [bx + LEFT_PAGE, TREE_Y, 129.0, 128.0], row_h: 16.0, rows: r.nodes.len() },
         _ => return None,
     })
 }
 
 const WORK_LIST_Y: f32 = 66.0;
-const ROOMS_LIST_Y: f32 = 52.0;
+const ROOMS_X: f32 = paper::PX + 26.0;
+const ROOMS_W: f32 = 330.0;
+const ROOMS_LIST_Y: f32 = 48.0;
 const TREE_Y: f32 = 60.0;
 /// Where the research details must end (the buttons start below).
 const DETAIL_BOTTOM: f32 = 198.0;
 /// Where the rooms' detail pane starts.
-const ROOM_DETAIL_Y: f32 = 142.0;
+const ROOM_DETAIL_Y: f32 = 136.0;
+
+pub(super) fn rooms_geom(r: &Rooms) -> ListGeom {
+    ListGeom { rect: [ROOMS_X, ROOMS_LIST_Y, ROOMS_W, 84.0], row_h: 12.0, rows: r.rows.len() }
+}
+
+pub(super) fn compose_rooms(view: &View, rooms: &Rooms, scroll: usize, env: &Env) -> Frame {
+    let geom = rooms_geom(rooms);
+    let scroll = geom.clamp(scroll as i64);
+    let mut c = C { env, cmds: Vec::new(), hits: Vec::new(), scroll: scroll as u16, bx: paper::PX };
+    let tab = crate::core::ui::sheet::tab_of(crate::core::screens::Screen::Rooms);
+    c.paper_page(Some(Window::Colony), view.hidden_tabs, tab, Act::SheetTab, &Txt::key("ui.foundry_settlements.tab_rooms"));
+    let list = c.rooms(rooms, geom, scroll);
+    c.paper_footer(true);
+    if let Some(tip) = c.hits.iter().rev().find(|h| inside(h.rect, env.pointer)).and_then(|h| h.tip.clone()) {
+        c.cmds.push(Cmd::Tooltip(tip.split('\n').map(str::to_owned).collect()));
+    }
+    Frame { size: paper::SIZE, cmds: c.cmds, hits: c.hits, list, scroll, pan: None }
+}
 /// A mini button (a priority arrow).
 const MINI: [f32; 2] = [14.0, 15.0];
 
@@ -255,31 +274,24 @@ impl C<'_> {
 
     // ------------------------------------------------------------------ rooms
 
-    pub(super) fn rooms(&mut self, _view: &View, rooms: &Rooms, geom: ListGeom, scroll: usize) -> Option<ListInfo> {
-        let x0 = self.bx + LEFT_PAGE;
-        let title = self.key("ui.foundry_settlements.tab_rooms");
-        self.book_title(&title);
-        if let Some(who) = &rooms.back {
-            let back = self.key("screen.foundry_settlements.back");
-            let target = Target::Send(self.id(Act::Back, 0));
-            self.button([x0, 22.0, 64.0, 15.0], &back, true, target, Some(who.clone()), false);
-        }
+    fn rooms(&mut self, rooms: &Rooms, geom: ListGeom, scroll: usize) -> Option<ListInfo> {
+        let x0 = ROOMS_X;
         // The table: the role, then impressiveness, beauty, cleanliness, space, wealth and the filth count.
         let cols: [(&str, f32); 6] = [
-            ("ui.foundry_settlements.rooms_col_imp", 118.0),
-            ("ui.foundry_settlements.rooms_col_beauty", 158.0),
-            ("ui.foundry_settlements.rooms_col_clean", 196.0),
-            ("ui.foundry_settlements.rooms_col_space", 232.0),
-            ("ui.foundry_settlements.rooms_col_wealth", 268.0),
-            ("ui.foundry_settlements.rooms_col_filth", 304.0),
+            ("ui.foundry_settlements.rooms_col_imp", 136.0),
+            ("ui.foundry_settlements.rooms_col_beauty", 178.0),
+            ("ui.foundry_settlements.rooms_col_clean", 218.0),
+            ("ui.foundry_settlements.rooms_col_space", 256.0),
+            ("ui.foundry_settlements.rooms_col_wealth", 292.0),
+            ("ui.foundry_settlements.rooms_col_filth", 328.0),
         ];
         let name_col = self.key("ui.foundry_settlements.rooms_col_room");
-        self.text(&name_col, x0 + 2.0, 40.0, MUTED, false);
+        self.text(&name_col, x0 + 2.0, 36.0, MUTED, false);
         for (key, right) in cols {
             let s = self.key(key);
-            self.right(&s, x0 + right, 40.0, MUTED);
+            self.right(&s, x0 + right, 36.0, MUTED);
         }
-        self.fill([x0, 50.0, 306.0, 1.0], 0x40000000);
+        self.fill([x0, 46.0, ROOMS_W, 1.0], 0x40000000);
         for row in geom.window(scroll) {
             let Some(r) = geom.row_rect(row, scroll) else { continue };
             let room = &rooms.rows[row];
@@ -291,7 +303,7 @@ impl C<'_> {
                 self.fill([x, y, w, h - 1.0], 0x30FFFFFF);
             }
             let name = self.txt(&room.name);
-            let cut = self.fit(&name, x + 2.0, y + 2.0, 90.0, if chosen { TITLE } else { INK }) != name;
+            let cut = self.fit(&name, x + 2.0, y + 2.0, 108.0, if chosen { TITLE } else { INK }) != name;
             let cells = [room.imp.to_string(), format!("{:.1}", f64::from(room.beauty) / 10.0), format!("{:.2}", f64::from(room.clean) / 100.0), room.space.to_string(), room.wealth.to_string(), room.filth.to_string()];
             for ((_, right), cell) in cols.iter().zip(cells) {
                 let colour = if cell.starts_with('-') { BAD } else { INK };
@@ -303,19 +315,19 @@ impl C<'_> {
         let info = self.scrollbar(geom, scroll);
         if rooms.rows.is_empty() {
             let s = self.key("room.foundry_settlements.none");
-            self.center(&s, x0, 306.0, 80.0, INK, false);
+            self.center(&s, x0, ROOMS_W, 76.0, INK, false);
             let s = self.key("room.foundry_settlements.none_lore");
-            for (i, line) in self.wrap(&s, 280.0).into_iter().enumerate() {
-                self.center(&line, x0, 306.0, 94.0 + 11.0 * i as f32, MUTED, false);
+            for (i, line) in self.wrap(&s, 300.0).into_iter().enumerate() {
+                self.center(&line, x0, ROOMS_W, 90.0 + 11.0 * i as f32, MUTED, false);
             }
             return info;
         }
-        self.fill([x0, ROOM_DETAIL_Y - 4.0, 306.0, 1.0], 0x40000000);
+        self.fill([x0, ROOM_DETAIL_Y - 4.0, ROOMS_W, 1.0], 0x40000000);
         match (&rooms.detail, rooms.selected.and_then(|s| rooms.rows.get(usize::from(s)))) {
             (Some(d), Some(row)) => self.room_detail(d, row, x0),
             _ => {
                 let s = self.key("ui.foundry_settlements.rooms_hint");
-                for (i, line) in self.wrap(&s, 300.0).into_iter().enumerate() {
+                for (i, line) in self.wrap(&s, 320.0).into_iter().enumerate() {
                     self.text(&line, x0, ROOM_DETAIL_Y + 8.0 + 11.0 * i as f32, MUTED, false);
                 }
             }
@@ -325,7 +337,7 @@ impl C<'_> {
 
     fn room_detail(&mut self, d: &crate::core::ui::rooms::RoomDetail, row: &crate::core::ui::rooms::RoomRow, x0: f32) {
         let y0 = ROOM_DETAIL_Y;
-        let step = 11.0;
+        let step = 10.5;
         let title = self.txt(&d.title);
         self.fit_tip(&title, x0, y0, 150.0, TITLE);
         let area = self.fmt("ui.foundry_settlements.room_area", vec![lit(d.area), lit(d.doors)]);
@@ -363,7 +375,7 @@ impl C<'_> {
         for (i, who) in d.owners.iter().take(3).enumerate() {
             let target = Target::Send(self.id(Act::RoomOwner, i as u16));
             let tip = Some(format!("{who}\n{}", self.key("room.foundry_settlements.owner_lore")));
-            self.button([rx + i as f32 * 49.0, y0 + 59.0, 47.0, 15.0], who, true, target, tip, false);
+            self.button([rx + i as f32 * 49.0, y0 + 57.0, 47.0, 15.0], who, true, target, tip, false);
         }
     }
 
