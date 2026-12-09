@@ -225,9 +225,12 @@ pub fn orders(camp: &Camp, live: &Live, t: &mut Ext) -> Orders {
         let builder = wo::builder(camp, o);
         let builder_id = builder.as_ref().map(|b| b.0);
         let (placed, total) = live.orders.iter().find(|x| x.0 == o.id).map_or((0, o.blueprint.parts.len() as u32), |x| (x.1, x.2));
-        let info = match wo::first_missing(camp, o) {
-            Some((item, n)) => line!("screen.foundry_settlements.wo_needs", "Needs %s %s", n, short(&item)),
-            None => line!("screen.foundry_settlements.wo_kind_at", "%s at %s", o.kind.title(), wo::at(o.origin)),
+        let info = match crate::core::build_supply::needs_line(camp.order_missing(o.id)) {
+            Some(needs) => needs,
+            None => match wo::first_missing(camp, o) {
+                Some((item, n)) => line!("screen.foundry_settlements.wo_needs", "Needs %s %s", n, short(&item)),
+                None => line!("screen.foundry_settlements.wo_kind_at", "%s at %s", o.kind.title(), wo::at(o.origin)),
+            },
         };
         let row = OrderRow {
             name: Txt::from(wo::title(o)),

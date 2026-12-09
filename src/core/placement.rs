@@ -5,6 +5,7 @@ use super::claims::Claim;
 use super::modules::item_name;
 use super::preview::{self, Ghost};
 use super::site;
+use super::work_spot;
 use super::{Counts, Line, Pos};
 use crate::line;
 use std::collections::HashSet;
@@ -30,6 +31,7 @@ pub enum PlacementError {
     RestrictedZone(Pos),
     Blocked { pos: Pos, block: String },
     NoFloor(Pos),
+    WorkSpotBlocked(Pos),
     ZoneNotSupported,
 }
 
@@ -56,6 +58,9 @@ impl PlacementError {
                 item_name(block)
             ),
             PlacementError::NoFloor(_) => line!("error.foundry_settlements.placement_no_floor", "needs a solid floor underneath"),
+            PlacementError::WorkSpotBlocked(_) => {
+                line!("error.foundry_settlements.placement_work_spot", "the work spot in front of the station is blocked")
+            }
             PlacementError::ZoneNotSupported => line!("error.foundry_settlements.placement_zone_pending", "zone placement uses the zone tool"),
         }
     }
@@ -181,6 +186,7 @@ pub fn footprint(bp: &Blueprint, origin: Pos, rot: u8, levels: &[Blueprint]) -> 
 pub fn ghost_of(bp: &Blueprint, origin: Pos, rot: u8, plot: (Pos, Pos)) -> Ghost {
     let rot = rot % 4;
     let mut g = preview::of_blueprint(bp, origin, rot, plot);
+    g.spots = work_spot::spots_of(bp, origin, rot).into_iter().map(|(_, spot)| spot).collect();
     let order = probe(bp, origin, rot);
     let existing: HashSet<Pos> = (0..bp.parts.len()).map(|i| order.part_pos(i)).collect();
     for (i, part) in bp.parts.iter().enumerate() {
@@ -249,6 +255,22 @@ pub fn validate(
                 return Err(PlacementError::Blocked { pos: p, block: id });
             }
             _ => {}
+        }
+    }
+    let spots = work_spot::spots_of(bp, origin, rot);
+    let others: Vec<(Pos, Pos)> = camp.orders.iter().flat_map(|o| work_spot::spots_of(&o.blueprint, o.origin, o.rot)).collect();
+    if let Some(&(_, spot)) = others.iter().find(|(_, spot)| occupied_set.contains(spot)) {
+        return Err(PlacementError::WorkSpotBlocked(spot));
+    }
+    for (i, &(_, spot)) in spots.iter().enumerate() {
+        let taken = occupied_set.contains(&spot)
+            || spots.iter().enumerate().any(|(j, &(s, p))| j != i && (p == spot || s == spot))
+            || others.iter().any(|&(s, p)| p == spot || s == spot);
+        if !claim.holds(spot) {
+            return Err(PlacementError::OutsideLand { colony: claim.name.clone() });
+        }
+        if taken || matches!(cell(spot), CellState::Solid { .. } | CellState::Fluid | CellState::Unloaded) {
+            return Err(PlacementError::WorkSpotBlocked(spot));
         }
     }
     if let Some(volume) = &bp.volume {

@@ -190,7 +190,7 @@ fn with_camp<R>(host: &mut dyn ServerHost, camp_id: &CampKey, screen: Screen, vi
                 live.gear.push((c.id, w.equipment(c.id).into_iter().collect()));
             }
         }
-        if matches!(screen, Screen::WorkOrders(_) | Screen::Hut(_) | Screen::HutTab(..)) {
+        if matches!(screen, Screen::WorkOrders(_) | Screen::Hut(_) | Screen::HutTab(..) | Screen::Build(_)) {
             for o in camp.orders.iter().filter(|o| !o.done) {
                 let (placed, total) = camp.order_progress(o, &w);
                 live.orders.push((o.id, placed, total));
@@ -199,7 +199,7 @@ fn with_camp<R>(host: &mut dyn ServerHost, camp_id: &CampKey, screen: Screen, vi
         // The overview's food, the stock the stock window lists, and the bills of the body sheet and the operations windows are
         // judged by (the doctor's medicine and parts).
         let bills = matches!(screen, Screen::ColonistTab(_, slot) if slot == ui::registry::slot(&ui::body::OPERATIONS));
-        if bills || matches!(screen, Screen::Camp | Screen::Stock | Screen::Trade | Screen::Bench | Screen::Golems | Screen::Operations(_) | Screen::OperationPart(..)) {
+        if bills || matches!(screen, Screen::Camp | Screen::Stock | Screen::Trade | Screen::Bench | Screen::Golems | Screen::Operations(_) | Screen::OperationPart(..) | Screen::Build(_)) {
             if camp.rt.stockpiles.is_empty() && matches!(screen, Screen::Stock | Screen::Trade | Screen::Camp | Screen::Bench) {
                 camp.plan(&mut w);
             }
@@ -339,6 +339,14 @@ pub(crate) fn window_button(host: &mut dyn ServerHost, uuid: u128, raw: i32) {
         handle_build_select(host, player, uuid, camp_id, screen, &entry_id);
         return;
     }
+    if let Click::BuildDeconstruct = click {
+        handle_build_deconstruct(host, player, uuid, camp_id, screen);
+        return;
+    }
+    if matches!(click, Click::ZoneRemoveMode) {
+        handle_zone_remove_mode(host, player, uuid, camp_id, screen);
+        return;
+    }
     // MOBS P1: PackLoad / PackUnload move real ItemStacks between player and animal cargo.
     if let Click::Mob(ref mc @ (crate::core::mobs::MobClick::PackLoad { .. } | crate::core::mobs::MobClick::PackUnload { .. })) = click {
         let allowed = with_state(|s| {
@@ -365,6 +373,13 @@ pub(crate) fn window_button(host: &mut dyn ServerHost, uuid: u128, raw: i32) {
 }
 
 pub fn start_placement(host: &mut dyn ServerHost, player: PlayerRef, camp_id: CampKey, entry: &crate::core::build_menu::Entry) {
+    super::deconstruct::cancel_for_player(host, player);
+    if let crate::core::build_menu::EntryTarget::Zone(kind) = entry.target {
+        with_state(|s| s.build_selections.clear(player.uuid()));
+        super::zone_tool::start_draw(host, player, camp_id, kind);
+        return;
+    }
+    super::zone_tool::cancel_for(host, player);
     let sel = crate::core::build_menu::BuildSelection {
         camp: camp_id.clone(),
         entry_id: entry.id.clone(),
@@ -372,6 +387,21 @@ pub fn start_placement(host: &mut dyn ServerHost, player: PlayerRef, camp_id: Ca
     };
     with_state(|s| s.build_selections.select(player.uuid(), sel));
     super::placement::begin(host, player, &camp_id, entry);
+}
+
+fn handle_zone_remove_mode(host: &mut dyn ServerHost, player: PlayerRef, uuid: u128, camp_id: CampKey, screen: Screen) {
+    let allowed = with_state(|s| {
+        let camp = s.camps.iter().find(|c| c.owner == camp_id.0 && c.name == camp_id.1)?;
+        Some(camp.admits(uuid) && camp.can(uuid, crate::core::permissions::Action::ManageHuts))
+    }) == Some(true);
+    if !allowed {
+        go_next(host, player, uuid, camp_id, screen, Some(screen), 0);
+        return;
+    }
+    with_state(|s| s.build_selections.clear(uuid));
+    super::deconstruct::cancel_for_player(host, player);
+    super::zone_tool::start_remove(host, player, camp_id.clone());
+    go_next(host, player, uuid, camp_id, screen, None, 0);
 }
 
 pub fn selected_build(player: u128) -> Option<crate::core::build_menu::BuildSelection> {
@@ -396,6 +426,20 @@ fn handle_build_select(host: &mut dyn ServerHost, player: PlayerRef, uuid: u128,
         return;
     };
     start_placement(host, player, camp_id.clone(), &entry);
+    go_next(host, player, uuid, camp_id, screen, None, 0);
+}
+
+fn handle_build_deconstruct(host: &mut dyn ServerHost, player: PlayerRef, uuid: u128, camp_id: CampKey, screen: Screen) {
+    let allowed = with_state(|s| {
+        let camp = s.camps.iter().find(|c| c.owner == camp_id.0 && c.name == camp_id.1)?;
+        Some(camp.admits(uuid) && camp.can(uuid, crate::core::permissions::Action::ManageHuts))
+    }) == Some(true);
+    if !allowed {
+        go_next(host, player, uuid, camp_id, screen, Some(screen), 0);
+        return;
+    }
+    super::zone_tool::cancel_for(host, player);
+    super::deconstruct::begin(host, player, &camp_id);
     go_next(host, player, uuid, camp_id, screen, None, 0);
 }
 

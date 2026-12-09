@@ -94,6 +94,14 @@ pub enum Row {
         tip: Option<Txt>,
         act: bool,
     },
+    PlacedOrder {
+        title: Txt,
+        sub: Txt,
+        priority: i32,
+        can_cancel: bool,
+        manage: bool,
+        tip: Option<Txt>,
+    },
 }
 
 /// A button of a [`Row::Goods`].
@@ -127,6 +135,7 @@ impl Row {
             Row::Button { .. } => true,
             Row::Goods { buttons, .. } => buttons.iter().any(|b| b.enabled),
             Row::Trade { accepted, enabled, colony, trader, .. } => *accepted && *enabled && (*colony > 0 || *trader > 0),
+            Row::PlacedOrder { manage, .. } => *manage,
         }
     }
 
@@ -178,6 +187,11 @@ impl Row {
                 title.keys(out);
                 cost.keys(out);
                 lock.iter().chain(tip.iter()).for_each(|t| t.keys(out));
+            }
+            Row::PlacedOrder { title, sub, tip, .. } => {
+                title.keys(out);
+                sub.keys(out);
+                tip.iter().for_each(|t| t.keys(out));
             }
         }
     }
@@ -282,6 +296,15 @@ impl Row {
                 write_opt(w, tip);
                 w.bool(*act);
             }
+            Row::PlacedOrder { title, sub, priority, can_cancel, manage, tip } => {
+                w.u8(12);
+                title.write(w);
+                sub.write(w);
+                w.i32(*priority);
+                w.bool(*can_cancel);
+                w.bool(*manage);
+                write_opt(w, tip);
+            }
         }
     }
 
@@ -338,6 +361,14 @@ impl Row {
                 lock: read_opt(r)?,
                 tip: read_opt(r)?,
                 act: r.bool()?,
+            },
+            12 => Row::PlacedOrder {
+                title: Txt::read(r, 0)?,
+                sub: Txt::read(r, 0)?,
+                priority: r.i32()?,
+                can_cancel: r.bool()?,
+                manage: r.bool()?,
+                tip: read_opt(r)?,
             },
             _ => return None,
         })

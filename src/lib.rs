@@ -448,14 +448,17 @@ impl Hooks for Mod {
     /// Colony names from one server are never offered on the next.
     fn client_player_logging_out(&self, _host: &mut dyn ClientHost, _event: &mut ClientPlayerLoggingOutEvent) {
         engine::placement::clear();
+        engine::deconstruct::clear();
         engine::titles::clear();
         engine::corpse_render::clear();
         engine::animals::lying_client::clear();
+        engine::zone_tool::clear_client();
     }
 
     fn render_gui_post(&self, host: &dyn ClientHost, event: &mut RenderGuiPostEvent<'_>) {
         engine::burns::render_hud(host, event.draw);
         engine::placement::render_hud(host, event.draw);
+        engine::deconstruct::render_hud(host, event.draw);
     }
 
     fn mouse_scrolling(&self, host: &mut dyn ClientHost, event: &mut MouseScrollingEvent) -> Flow {
@@ -463,15 +466,23 @@ impl Hooks for Mod {
     }
 
     fn interaction_key_mapping_triggered(&self, host: &mut dyn ClientHost, event: &mut InteractionKeyMappingTriggeredEvent) -> Flow {
+        if engine::deconstruct::interaction_key(host, event) == Flow::Cancel {
+            return Flow::Cancel;
+        }
+        if matches!(engine::zone_tool::interaction_key_mapping_triggered(host, event), Flow::Cancel) {
+            return Flow::Cancel;
+        }
         engine::placement::interaction_key(host, event)
     }
 
     fn input_key(&self, host: &mut dyn ClientHost, event: &mut InputKeyEvent<'_>) {
+        engine::deconstruct::input_key(host, event);
+        engine::zone_tool::input_key(host, event);
         engine::placement::input_key(host, event);
     }
 
     fn screen_opening(&self, _host: &dyn ClientHost, _event: &mut ScreenOpeningEvent<'_>) -> Option<ScreenOpening> {
-        engine::placement::screen_opening()
+        engine::deconstruct::screen_opening().or_else(engine::placement::screen_opening)
     }
 
     /// GORE: the player flipped a setting; drop the cached mode (client).
@@ -482,6 +493,7 @@ impl Hooks for Mod {
     /// Build previews: the held hut block's building and the colony's unfinished orders, see-through.
     fn submit_custom_geometry(&self, host: &dyn ClientHost, event: &mut SubmitCustomGeometryEvent<'_>) {
         engine::preview::draw(host, event.view, event.draw);
+        engine::zone_tool::draw(host, event.draw);
     }
 
     /// The wheel scrolls a Foundry window's list or columns.
@@ -739,6 +751,7 @@ impl Hooks for Mod {
         // RAIDS-R4B
         engine::raid_fire::reset();
         engine::preview::reset();
+        engine::zone_tool::reset();
         engine::damage::reset();
         engine::power::reset();
         engine::townhall::refresh(&[]);
@@ -771,9 +784,11 @@ impl Hooks for Mod {
 
     fn player_logged_out(&self, _host: &mut dyn ServerHost, event: &mut PlayerLoggedOutEvent<'_>) {
         engine::placement::forget(event.player);
+        engine::deconstruct::forget(event.player);
         engine::map::forget(event.player);
         engine::markers::forget(event.player);
         engine::burns::forget(event.player);
+        engine::zone_tool::forget(event.player);
     }
 }
 
