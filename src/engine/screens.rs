@@ -71,6 +71,27 @@ pub(crate) fn open_in(host: &mut dyn ServerHost, player: PlayerRef, camp_id: Cam
     show(host, player, camp_id, screen, MenuReplace::CloseFirst, 0)
 }
 
+pub(crate) fn colonist_interact_target(s: &State, uuid: u128) -> Option<(CampKey, crate::core::ColonistId)> {
+    s.camps.iter().find_map(|c| c.by_uuid(uuid).map(|id| ((c.owner, c.name.clone()), id)))
+}
+
+pub fn colonist_interact(host: &mut dyn ServerHost, event: &EntityInteractEvent<'_>) -> Option<InteractionResult> {
+    if event.hand != Hand::Main {
+        return None;
+    }
+    let id = u32::try_from(event.entity).ok()?;
+    let entity = host.entity(id)?;
+    let uuid = entity.uuid(host)?;
+    let player = host.players().acting_player()?;
+    let target = match try_with_state(|s| colonist_interact_target(s, uuid)) {
+        None => return Some(InteractionResult::Pass),
+        Some(None) => return None,
+        Some(Some(found)) => found,
+    };
+    let _ = open_in(host, player, target.0, Screen::Colonist(target.1));
+    Some(InteractionResult::Success)
+}
+
 /// W1-abandoned: opens the Reactivate window for an ownerless or fully-abandoned town hall at `pos`.
 pub(crate) fn open_reactivate(host: &mut dyn ServerHost, player: PlayerRef, pos: crate::core::Pos) -> Result<(), Text> {
     show(host, player, no_camp(), Screen::Reactivate { pos }, MenuReplace::CloseFirst, 0)
@@ -629,4 +650,12 @@ mod window_tests {
         assert_eq!(screens::click_needs(&Click::FactionGift { faction: 0 }), Some(crate::core::permissions::Action::ManageHuts));
     }
     // FACTIONS-EVO U1 (end)
+
+    #[test]
+    fn colonist_interact_target_finds_camp_and_id() {
+        let (s, key, _) = state();
+        let c = &s.camps[0].colonists[0];
+        assert_eq!(colonist_interact_target(&s, c.uuid), Some((key, c.id)));
+        assert_eq!(colonist_interact_target(&s, 0xDEAD_BEEF), None);
+    }
 }
