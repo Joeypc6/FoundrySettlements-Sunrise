@@ -12,6 +12,16 @@ use std::collections::HashMap;
 pub const ORDER_REACH: f64 = 64.0;
 /// Ticks between two draft requests of one player.
 pub const ORDER_GAP: u64 = 4;
+/// The item used to draft colonists and issue orders to drafted squads.
+pub const COMMAND_BATON: &str = "foundry_settlements:command_baton";
+
+pub fn is_baton(item: Option<&str>) -> bool {
+    item == Some(COMMAND_BATON)
+}
+
+pub fn is_order_item(item: Option<&str>) -> bool {
+    item.is_none() || is_baton(item)
+}
 /// A melee fighter drops a chase this far from its post.
 const LEASH: f64 = 2.0 * DANGER;
 /// Squared distance at which a post counts as reached.

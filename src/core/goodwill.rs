@@ -35,6 +35,9 @@ pub fn member_killed(camps: &mut [Camp], uuid: u128, killer: Killer, now: u64) -
         if let Some(car) = c.trade.caravan.as_ref().filter(|car| car.uuid == uuid) {
             return Some((car.faction, Why::KillTrader));
         }
+        if let Some(car) = c.trade.caravan.as_ref().filter(|car| car.pack_animals.contains(&uuid)) {
+            return Some((car.faction, Why::KillVisitor));
+        }
         c.trade.guests.iter().find(|g| g.uuid == uuid).and_then(|g| g.faction).map(|f| (f, Why::KillVisitor))
     });
     let Some((faction, why)) = found else { return false };

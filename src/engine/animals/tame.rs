@@ -676,7 +676,12 @@ pub fn release(host: &mut dyn ServerHost, animal: EntityRef) -> bool {
     }
     let old_data = data.clone();
     let old_owner = data.owner;
+    if old_data.pack_key != 0 {
+        let at = animal.position(&*host).unwrap_or_default();
+        crate::engine::mobs::pack::queue_drop(old_data.pack_key, at, animal.level(&*host));
+    }
     core_tame::apply_release(&mut data);
+    data.pack_key = 0;
     let _ = super::write(host, animal, &data);
     let _ = animal.remove_tag(host, TAG_TAMED);
     super::table::set_tamed(host, animal, None);

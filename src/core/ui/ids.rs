@@ -79,7 +79,6 @@ pub enum Act {
     ResearchCancel = 75,
     // REPAIR-RP5: damaged-building rows in the work orders window.
     DamageRepair = 76,
-    DamageClear = 77,
     // FACTIONS-EVO U1 (begin)
     FactionSelect = 78,
     FactionPane = 79,
@@ -98,7 +97,7 @@ pub enum Act {
 }
 
 impl Act {
-    pub const ALL: [Act; 35] = [
+    pub const ALL: [Act; 34] = [
         Act::Tab,
         Act::Close,
         Act::Back,
@@ -126,7 +125,6 @@ impl Act {
         Act::ResearchStart,
         Act::ResearchCancel,
         Act::DamageRepair,
-        Act::DamageClear,
         // FACTIONS-EVO U1 (begin)
         Act::FactionSelect,
         Act::FactionPane,

@@ -284,6 +284,7 @@ fn unread_letter_delivers() {
         met: false,
         missing: 0,
         faction: 0,
+        pack_animals: Vec::new(),
     });
     camp.kidnapped[0].hours = 48;
     rumour::force_rumour(&mut camp, "Ada").unwrap();

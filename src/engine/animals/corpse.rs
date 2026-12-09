@@ -198,6 +198,11 @@ fn make_corpse(host: &mut dyn ServerHost, entity: EntityRef, kind: &str, damage_
     clear_death_spin(host, entity);
     apply_lying_pose(host, entity, kind, now);
     let mut data = super::read(host, entity).unwrap_or_default();
+    if data.pack_key != 0 {
+        let at = entity.position(&*host).unwrap_or_default();
+        crate::engine::mobs::pack::queue_drop(data.pack_key, at, entity.level(&*host));
+        data.pack_key = 0;
+    }
     data.down_until = 0;
     let life_stage = if host.living(entity).and_then(|l| l.baby(&*host)) == Some(true) {
         crate::core::health::Stage::Baby

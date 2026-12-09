@@ -2728,6 +2728,7 @@
   "block.foundry_settlements.colored_lamp": "Farbige Lampe",
   "block.foundry_settlements.raid_alarm_light": "Überfall-Warnleuchte",
   "item.foundry_settlements.lighting_tool": "Beleuchtungswerkzeug",
+  "item.foundry_settlements.command_baton": "Kommandostab",
   "message.foundry_settlements.lamp_color_set": "Lampenfarbe auf %s gesetzt.",
   "message.foundry_settlements.lamp_turned_on": "Farbige Lampe eingeschaltet.",
   "message.foundry_settlements.lamp_turned_off": "Farbige Lampe ausgeschaltet.",

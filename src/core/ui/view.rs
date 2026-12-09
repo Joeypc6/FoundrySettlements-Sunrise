@@ -310,9 +310,8 @@ impl Body {
         match self {
             Body::Hut(_) => Some(Window::Hut),
             Body::Colonist(_) => Some(Window::Body),
-            Body::Stock(_) | Body::Zones(_) | Body::Trade(_) | Body::Operations(_) | Body::Bench(_) | Body::Work(_) | Body::Activity(_) | Body::Rooms(_) | Body::Overview(_) | Body::Citizens(_) | Body::Permissions(_) => Some(Window::Colony),
-            Body::Orders(_) | Body::Requests(_) => Some(Window::Hall),
-            Body::Prison(_) | Body::Arrest(_) | Body::Research(_) | Body::Factions(_) | Body::Letter(_) => None,
+            Body::Stock(_) | Body::Zones(_) | Body::Trade(_) | Body::Operations(_) | Body::Bench(_) | Body::Work(_) | Body::Activity(_) | Body::Rooms(_) | Body::Overview(_) | Body::Citizens(_) | Body::Permissions(_) | Body::Orders(_) | Body::Requests(_) | Body::Research(_) => Some(Window::Colony),
+            Body::Prison(_) | Body::Arrest(_) | Body::Factions(_) | Body::Letter(_) => None,
         }
     }
 }
@@ -320,13 +319,11 @@ impl Body {
 impl View {
     pub fn kind(&self) -> Kind {
         match self.body {
-            Body::Orders(_) | Body::Requests(_) => Kind::TownHall,
             Body::Prison(_) => Kind::Prison,
             Body::Arrest(_) => Kind::Arrest,
             Body::Hut(_) => Kind::Hut,
             Body::Colonist(_) => Kind::Body,
-            Body::Research(_) => Kind::Research,
-            Body::Stock(_) | Body::Zones(_) | Body::Trade(_) | Body::Operations(_) | Body::Bench(_) | Body::Letter(_) | Body::Work(_) | Body::Activity(_) | Body::Rooms(_) | Body::Overview(_) | Body::Citizens(_) | Body::Permissions(_) => Kind::Sheet,
+            Body::Stock(_) | Body::Zones(_) | Body::Trade(_) | Body::Operations(_) | Body::Bench(_) | Body::Letter(_) | Body::Work(_) | Body::Activity(_) | Body::Rooms(_) | Body::Overview(_) | Body::Citizens(_) | Body::Permissions(_) | Body::Orders(_) | Body::Requests(_) | Body::Research(_) => Kind::Sheet,
             // FACTIONS-EVO U1 (begin)
             Body::Factions(_) => Kind::Factions,
             // FACTIONS-EVO U1 (end)
