@@ -424,6 +424,89 @@ fn a_ladder_through_a_floor_is_climbed_down_as_well_as_up() {
     }
 }
 
+/// Reproduces #187: 4-high pillar with ladders on its west face and a closed bottom-half trapdoor above the top ladder.
+#[test]
+fn closed_trapdoor_above_ladder_is_opened_climbed_through_and_closed_behind() {
+    let mut land = Land::default();
+    land.fill([8, 99, 6], [16, 99, 12], &[FULL]);
+    land.fill([13, 100, 8], [13, 103, 8], &[FULL]);
+    land.fill([13, 103, 8], [15, 103, 10], &[FULL]);
+    for y in 100..=103 {
+        land.set([12, y, 8], "minecraft:ladder", false, &[[0.8125, 0.0, 0.0, 1.0, 1.0, 1.0]]);
+    }
+    let hatch = [12, 104, 8];
+    land.set(hatch, "minecraft:oak_trapdoor", false, &[LOW_HATCH]);
+
+    let up = walks(&land, [10, 100, 8], [14, 104, 9]);
+    assert!(up.contains(&hatch), "path must pass through trapdoor {hatch:?}: {up:?}");
+
+    // Simulate climbing with trapdoor collision: shut blocks head above 104.0, open blocks east face at y < 105.0.
+    let mut open = false;
+    let mut walker = Walker::default();
+    let mut at = [10.5, 100.0, 8.5];
+    let mut doors = Vec::new();
+    let mut route: Vec<Pos> = Vec::new();
+    for now in 0..600 {
+        let cur_open = open;
+        let read = |p: Pos| {
+            if p == hatch && cur_open {
+                Cell::of("minecraft:oak_trapdoor", true, &[[0.8125, 0.0, 0.0, 1.0, 1.0, 1.0]])
+            } else {
+                land.0.get(&p).copied().unwrap_or(Cell::AIR)
+            }
+        };
+        let (order, toggles) = walker.drive(&read, at, [14, 104, 9], now);
+        for (p, state) in toggles {
+            if p == hatch {
+                open = state;
+            }
+            doors.push((p, state));
+        }
+        match order {
+            Order::Follow(nodes) => route = nodes,
+            Order::Climb(v) => {
+                route.clear();
+                let mut nx = at[0] + v[0];
+                let mut ny = at[1] + v[1];
+                let nz = at[2] + v[2];
+                // Closed bottom hatch at y=104 stops head (ny + HEIGHT) at 104.0.
+                if !open && at[0].floor() as i32 == 12 && at[2].floor() as i32 == 8 && ny + HEIGHT > 104.0 {
+                    ny = (104.0 - HEIGHT).max(at[1]);
+                }
+                // Open west-facing hatch stands on the east face (x = 12.8125..13.0, y = 104..105).
+                if open && ny < 105.0 - EPS && nx + 0.3 > 12.8125 && at[0] < 12.8125 && at[2].floor() as i32 == 8 {
+                    nx = 12.8125 - 0.3;
+                }
+                at = [nx, ny, nz];
+                continue;
+            }
+            Order::Vanilla => panic!("no path from {at:?}"),
+        }
+        if let Some(&next) = route.first() {
+            let want = mid(next, Grid::new(&read).feet(next).unwrap());
+            let delta = [want[0] - at[0], want[2] - at[2]];
+            let len = delta[0].hypot(delta[1]);
+            if len <= 0.2 {
+                at = want;
+                route.remove(0);
+            } else {
+                at = [at[0] + delta[0] / len * 0.2, want[1], at[2] + delta[1] / len * 0.2];
+            }
+        }
+        if near([at[0].floor() as i32, (at[1] + 0.5).floor() as i32, at[2].floor() as i32], [14, 104, 9]) && route.is_empty() {
+            break;
+        }
+    }
+    assert!((at[1] - 104.0).abs() < 0.3 && (at[0] - 14.5).abs() < 1.5, "stuck at {at:?}, doors={doors:?}");
+    assert!(doors.contains(&(hatch, true)), "trapdoor was never opened: {doors:?}");
+    assert_eq!(doors.last(), Some(&(hatch, false)), "trapdoor was not closed behind: {doors:?}");
+
+    let (bottom, down_doors, climbed) = follow(&land, &mut Walker::default(), at, [10, 100, 8]);
+    assert!(climbed && (bottom[1] - 100.0).abs() < 0.3, "down: {bottom:?}");
+    assert!(down_doors.contains(&(hatch, true)), "down: trapdoor not opened: {down_doors:?}");
+    assert_eq!(down_doors.last(), Some(&(hatch, false)), "down: trapdoor not closed behind: {down_doors:?}");
+}
+
 #[test]
 fn the_path_is_handed_over_every_tick_since_the_game_may_replace_it() {
     let land = Land::flat();

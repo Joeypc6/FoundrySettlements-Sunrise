@@ -1509,6 +1509,52 @@ fn player_order_wakes_sleeper_at_night() {
 }
 
 #[test]
+fn sleeper_already_in_bed_never_wakes_with_no_path() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    let bed = [3, 64, 3];
+    m.blocks.insert(bed, BlockView::Block { id: "minecraft:red_bed".into(), mature: false });
+    m.blocks.insert([4, 64, 3], BlockView::Block { id: "minecraft:red_bed".into(), mature: false });
+    m.night = true;
+    camp.colonists[0].rest = 30.0;
+    let id = camp.colonists[0].id;
+    assert!(run(&mut camp, &mut m, 400, |c, _| c.colonists[0].asleep));
+    assert_eq!(camp.colonists[0].status.to_english(), "Sleeping");
+    // Lying offset on the far half of the bed (d2 > 2.0) and unable to walk while in sleeping pose.
+    let claimed = camp.colonists[0].bed.unwrap();
+    m.pos.insert(id, [claimed[0] as f64 + 2.0, claimed[1] as f64 + 0.6875, claimed[2] as f64 + 0.5]);
+    m.frozen.push(id);
+    for _ in 0..crate::core::camp::STUCK_TICKS + 100 {
+        m.time += 1;
+        camp.tick(&mut m);
+        assert!(camp.colonists[0].asleep, "sleeper woke with status {}", camp.colonists[0].status.to_english());
+        assert_eq!(camp.colonists[0].status.to_english(), "Sleeping");
+    }
+}
+
+#[test]
+fn unreachable_bed_no_path_backs_off_instead_of_looping() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    let bed = [3, 64, 8];
+    m.blocks.insert(bed, BlockView::Block { id: "minecraft:red_bed".into(), mature: false });
+    m.night = true;
+    let id = camp.colonists[0].id;
+    m.frozen.push(id);
+    let failed = run(&mut camp, &mut m, crate::core::camp::STUCK_TICKS + 40, |c, _| c.colonists[0].status.to_english() == "No Path");
+    assert!(failed, "expected No Path, got {}", camp.colonists[0].status.to_english());
+    // Must stay backed off rather than immediately flipping back to Going to bed.
+    for _ in 0..crate::core::camp::BACKOFF_TICKS - 10 {
+        m.time += 1;
+        camp.tick(&mut m);
+        assert_eq!(camp.colonists[0].status.to_english(), "No Path");
+        assert!(camp.colonists[0].task.is_none());
+    }
+    let retried = run(&mut camp, &mut m, 40, |c, _| c.colonists[0].status.to_english() == "Going to bed");
+    assert!(retried, "expected retry after backoff, got {}", camp.colonists[0].status.to_english());
+}
+
+#[test]
 fn stuck_walker_reports_no_path_and_backs_off() {
     let mut m = Mock::default();
     let mut camp = camp_with(1, &mut m);
