@@ -7,7 +7,6 @@ mod paper;
 pub mod work;
 
 use super::ids::{Act, Id, Link};
-use super::hall;
 use super::layout::*;
 use super::list::{ListGeom, Rect, ellipsize, inside};
 use super::registry::{self, TabDef, Window};
@@ -122,8 +121,7 @@ pub fn list_geom(view: &View) -> Option<ListGeom> {
         Body::Prison(rows) => Some(ListGeom { rect: [book_x + LEFT_PAGE, CONTENT_Y - 4.0, 306.0, 140.0], row_h: 46.0, rows: rows.len() }),
         Body::Arrest(rows) => Some(ListGeom { rect: [book_x + LEFT_PAGE, CONTENT_Y - 4.0, 306.0, 154.0], row_h: 22.0, rows: rows.len() }),
         Body::Hut(p) | Body::Colonist(p) | Body::Stock(p) | Body::Zones(p) | Body::Trade(p) | Body::Operations(p) | Body::Bench(p) | Body::Letter(p) | Body::Activity(p) => Some(paper::geom(p)),
-        Body::Orders(_) | Body::Requests(_) | Body::Research(_) => draw_c::geom(view, book_x),
-        Body::Rooms(r) => Some(draw_c::rooms_geom(r)),
+        Body::Orders(_) | Body::Requests(_) | Body::Rooms(_) | Body::Research(_) => draw_c::geom(view),
         // FACTIONS-EVO U1 (begin)
         Body::Factions(f) => Some(ListGeom { rect: [book_x + RIGHT_PAGE, 114.0, 140.0, 90.0], row_h: 11.0, rows: f.pane_rows() }),
         // FACTIONS-EVO U1 (end)
@@ -147,8 +145,8 @@ pub fn compose_at(view: &View, scroll: usize, column: usize, env: &Env) -> Frame
     if let Body::Work(w) = &view.body {
         return work::compose(view, w, scroll, column, env);
     }
-    if let Body::Rooms(r) = &view.body {
-        return draw_c::compose_rooms(view, r, scroll, env);
+    if matches!(&view.body, Body::Orders(_) | Body::Requests(_) | Body::Rooms(_) | Body::Research(_)) {
+        return draw_c::compose(view, scroll, env);
     }
     if matches!(&view.body, Body::Overview(_) | Body::Citizens(_) | Body::Permissions(_)) {
         return compose_colony_core(view, scroll, env);
@@ -165,16 +163,7 @@ pub fn compose_at(view: &View, scroll: usize, column: usize, env: &Env) -> Frame
     let list = match &view.body {
         Body::Prison(rows) => c.prison(view, rows, geom.unwrap_or_else(empty_geom), scroll),
         Body::Arrest(rows) => c.arrest(view, rows, geom.unwrap_or_else(empty_geom), scroll),
-        Body::Hut(_) | Body::Colonist(_) | Body::Stock(_) | Body::Zones(_) | Body::Trade(_) | Body::Operations(_) | Body::Bench(_) | Body::Letter(_) | Body::Work(_) | Body::Activity(_) | Body::Rooms(_) | Body::Overview(_) | Body::Citizens(_) | Body::Permissions(_) => None,
-        Body::Orders(o) => {
-            c.tabs(&hall::WORK_ORDERS, view.hidden_tabs);
-            c.orders(view, o, geom.unwrap_or_else(empty_geom), scroll)
-        }
-        Body::Requests(q) => {
-            c.tabs(&hall::WORK_ORDERS, view.hidden_tabs);
-            c.requests(view, q, geom.unwrap_or_else(empty_geom), scroll)
-        }
-        Body::Research(r) => c.research(view, r, geom.unwrap_or_else(empty_geom), scroll),
+        Body::Hut(_) | Body::Colonist(_) | Body::Stock(_) | Body::Zones(_) | Body::Trade(_) | Body::Operations(_) | Body::Bench(_) | Body::Letter(_) | Body::Work(_) | Body::Activity(_) | Body::Rooms(_) | Body::Overview(_) | Body::Citizens(_) | Body::Permissions(_) | Body::Orders(_) | Body::Requests(_) | Body::Research(_) => None,
         // FACTIONS-EVO U1 (begin)
         Body::Factions(f) => c.factions(view, f, geom.unwrap_or_else(empty_geom), scroll),
         // FACTIONS-EVO U1 (end)

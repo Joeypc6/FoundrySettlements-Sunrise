@@ -4,7 +4,7 @@
 //! is touched.
 
 use super::build::Targets;
-use super::ids::{Act, Id, Link};
+use super::ids::{Act, Id};
 use super::view::{Body, Txt};
 use super::{orders, research, rooms};
 use crate::core::{ColonistId, Pos};
@@ -64,20 +64,16 @@ pub fn resolve(t: &Targets, id: Id) -> Option<Option<Click>> {
     }
     let e = &t.ext;
     let row = usize::from(id.row);
-    let hall = !matches!(t.screen, Screen::Research | Screen::Rooms | Screen::Room(_));
     let rooms = matches!(t.screen, Screen::Rooms | Screen::Room(_));
     Some((|| {
         Some(match id.act {
-            // The town hall's side tabs and links (the research window is a book without them).
-            Act::Tab if hall => super::hall::press(t, id.row)?,
-            Act::Link if hall => Click::Open(Link::from_row(id.row)?.screen()),
-            Act::SheetTab if rooms => super::registry::pressed(super::registry::Window::Colony, id.row, e.hidden_tabs).and_then(|(_, tab)| match tab.page {
+            Act::SheetTab => super::registry::pressed(super::registry::Window::Colony, id.row, e.hidden_tabs).and_then(|(_, tab)| match tab.page {
                 super::registry::Page::Screen(s) => Some(Click::Open(s)),
                 _ => None,
             })?,
             Act::Close => Click::Close,
             Act::Back if rooms => Click::Open(e.back.map_or(Screen::Camp, Screen::Colonist)),
-            Act::Back if !hall => Click::Open(Screen::Camp),
+            Act::Back => Click::Open(Screen::Camp),
             // Work orders and requests.
             Act::WorkTab if matches!(t.screen, Screen::WorkOrders(_) | Screen::Requests) => Click::Open(match id.row {
                 0 => Screen::WorkOrders(0),
@@ -87,9 +83,7 @@ pub fn resolve(t: &Targets, id: Id) -> Option<Option<Click>> {
             Act::OrderStep if matches!(t.screen, Screen::WorkOrders(_)) => Click::OrderStep { id: *e.orders.get(row / 2)?, up: row % 2 == 1 },
             Act::OrderCancel if matches!(t.screen, Screen::WorkOrders(_)) => Click::OrderCancel { id: *e.orders.get(row)? },
             Act::OrderBuilder if matches!(t.screen, Screen::WorkOrders(_)) => Click::Open(Screen::Colonist((*e.builders.get(row)?)?)),
-            // REPAIR-RP5
             Act::DamageRepair if matches!(t.screen, Screen::WorkOrders(_)) => Click::DamageRepair { building: *e.damaged.get(row)? },
-            Act::DamageClear if matches!(t.screen, Screen::WorkOrders(_)) => Click::DamageClear { building: *e.damaged.get(row)? },
             Act::RequestHandIn if t.screen == Screen::Requests => Click::RequestHandIn(*e.requests.get(row)?),
             Act::RequestWithdraw if t.screen == Screen::Requests => Click::RequestWithdraw(*e.requests.get(row)?),
             // Rooms.
