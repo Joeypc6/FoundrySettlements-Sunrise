@@ -2970,6 +2970,8 @@
   "hud.foundry_settlements.build_hint": "R drehen, Klick platzieren, Esc abbrechen",
   "error.foundry_settlements.placement_blocked": "blockiert durch %s (darf nicht abgebaut werden)",
   "error.foundry_settlements.placement_no_floor": "benötigt einen festen Boden darunter",
+  "status.foundry_settlements.work_spot_blocked": "Arbeitsplatz blockiert",
+  "error.foundry_settlements.placement_work_spot": "der Arbeitsplatz vor der Station ist blockiert",
   "error.foundry_settlements.placement_zone_pending": "Zonen werden mit dem Zonenwerkzeug platziert",
   "message.foundry_settlements.build_too_far": "Zu weit entfernt zum Platzieren.",
   "message.foundry_settlements.build_order_placed": "Auftrag #%s platziert: %s.",

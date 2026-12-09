@@ -298,7 +298,11 @@ fn prepare(host: &dyn ClientHost, g: &Ghost, color: u32, line: u32, depth: World
     let (a, b) = g.plot;
     let centre = [(a[0] + b[0]) as f64 / 2.0 + 0.5, (a[1] + b[1]) as f64 / 2.0, (a[2] + b[2]) as f64 / 2.0 + 0.5];
     let label = (!g.label.en.is_empty()).then(|| (preview::label_pos(g.origin), txt(&g.label)));
-    Drawn { centre, batches, lines: box_lines(a, b, line, depth), label }
+    let mut lines = box_lines(a, b, line, depth);
+    for s in &g.spots {
+        lines.extend(box_lines(*s, *s, preview::SPOT_LINE, depth));
+    }
+    Drawn { centre, batches, lines, label }
 }
 
 fn got_hut(host: &mut dyn ClientHost, reply: Reply) {

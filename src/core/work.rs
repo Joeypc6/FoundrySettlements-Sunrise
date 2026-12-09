@@ -66,12 +66,7 @@ pub fn tending_spot(w: &dyn World, lies: Pos, from: Pos) -> Pos {
 /// a carpet or a torch at the feet, air at the head, a floor that does not hurt), on its level, else one
 /// lower or higher; the one nearest `from`. `avoid` skips cells no way led to. `None`: no room.
 pub fn bench_spot(w: &dyn World, bench: Pos, from: Pos, avoid: &dyn Fn(Pos) -> bool) -> Option<Pos> {
-    let feet = |p: Pos| match w.block(p) {
-        BlockView::Air => true,
-        BlockView::Block { id, .. } => id.ends_with("_carpet") || id.ends_with("torch"),
-        BlockView::Unloaded => false,
-    };
-    let standable = |p: Pos| feet(p) && w.block([p[0], p[1] + 1, p[2]]) == BlockView::Air && w.block([p[0], p[1] - 1, p[2]]).id().is_some_and(|id| !super::hazard(id));
+    let standable = |p: Pos| super::work_spot::standable(w, p);
     [0, -1, 1].into_iter().find_map(|dy| {
         [(1, 0), (-1, 0), (0, 1), (0, -1)]
             .into_iter()
@@ -657,12 +652,18 @@ impl Camp {
                 stages.push(Stage::timed(at, Action::Put { to: at, face: Face::Up, item: ore.clone(), count: n }, 10));
             }
             Detail::Craft { recipe } => {
+                if self.work_spot_blocked(w, at) {
+                    return Err(Reason::WorkSpotBlocked);
+                }
                 for (item, n) in &recipe.inputs {
                     self.fetch(w, item, *n, at, cargo, stages, reserved)?;
                 }
                 stages.push(Stage::timed(at, Action::Craft { recipe: recipe.clone() }, 40));
             }
             Detail::Prepare { recipe, times } => {
+                if self.work_spot_blocked(w, at) {
+                    return Err(Reason::WorkSpotBlocked);
+                }
                 // Sewing is done beside the station, not in it; no room: nothing is fetched.
                 let spot = if matches!(job.key, JobKey::Sew { .. } | JobKey::SewOrder { .. }) { self.stand_at_bench(w, i, at)? } else { at };
                 for (item, n) in &recipe.inputs {

@@ -3839,6 +3839,7 @@ mod triage6_tests;
 mod triage7_tests;
 mod part_spoil_camp_tests;
 mod bench_tests;
+mod work_spot_tests;
 mod relic_tests;
 mod bleeding_tests;
 mod raids_tests;
