@@ -65,7 +65,7 @@ pub fn compose(view: &View, p: &PaperView, scroll: usize, env: &Env) -> Frame {
     let window = view.body.strip();
     // The colony sheets have their own action ids, so a press made on one can't land on a hut or a body sheet.
     let (tab_act, row_act) = if window == Some(Window::Colony) { (Act::SheetTab, Act::SheetRow) } else { (Act::PaperTab, Act::PaperRow) };
-    let mut c = C { env, cmds: Vec::new(), hits: Vec::new(), scroll: scroll as u16, bx: PX };
+    let mut c = C { env, cmds: Vec::new(), hits: Vec::new(), scroll: scroll as u16 };
     c.paper_page(window, view.hidden_tabs, p.tab, tab_act, &p.title);
     let sub = c.txt(&p.sub);
     c.center(&sub, PX + 30.0, 346.0, 32.0, MUTED, false);
@@ -135,7 +135,7 @@ pub fn compose_stock(view: &View, p: &PaperView, scroll: usize, filter: StockFil
     let geom = ListGeom { rect: STOCK_LIST, row_h: f32::from(p.row_h), rows: visible.len() };
     let scroll = geom.clamp(scroll as i64);
     let window = view.body.strip();
-    let mut c = C { env, cmds: Vec::new(), hits: Vec::new(), scroll: scroll as u16, bx: PX };
+    let mut c = C { env, cmds: Vec::new(), hits: Vec::new(), scroll: scroll as u16 };
     c.paper_page(window, view.hidden_tabs, p.tab, Act::SheetTab, &p.title);
     let sub = c.txt(&p.sub);
     c.center(&sub, PX + 30.0, 346.0, 32.0, MUTED, false);

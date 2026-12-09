@@ -25,13 +25,13 @@ fn strip(view: &View) -> Vec<(Act, u16, f32)> {
         .hits
         .iter()
         .filter_map(|h| match h.target {
-            Target::Send(id) if matches!(id.act, Act::Tab | Act::PaperTab | Act::SheetTab) => Some((id.act, id.row, h.rect[1])),
+            Target::Send(id) if matches!(id.act, Act::PaperTab | Act::SheetTab) => Some((id.act, id.row, h.rect[1])),
             _ => None,
         })
         .collect()
 }
 
-const WINDOWS: [Window; 4] = [Window::Hut, Window::Body, Window::Colony, Window::Hall];
+const WINDOWS: [Window; 3] = [Window::Hut, Window::Body, Window::Colony];
 
 #[test]
 fn registered_tabs_have_unique_ids_and_the_page_their_window_needs() {
@@ -83,12 +83,12 @@ fn every_strip_fits_its_window() {
     for screen in [Screen::Hut(wp), Screen::Colonist(worker), Screen::Stock, Screen::Work, Screen::Activity, Screen::Camp] {
         let view = build::view(&camp, screen, camp.owner, &Live::default(), 0).unwrap().0;
         let f = frame(&view);
-        let hits: Vec<_> = f.hits.iter().filter(|h| matches!(h.target, Target::Send(id) if matches!(id.act, Act::Tab | Act::PaperTab | Act::SheetTab))).map(|h| h.rect).collect();
+        let hits: Vec<_> = f.hits.iter().filter(|h| matches!(h.target, Target::Send(id) if matches!(id.act, Act::PaperTab | Act::SheetTab))).map(|h| h.rect).collect();
         assert!(hits.windows(2).all(|p| p[0][1] + p[0][3] <= p[1][1]), "{screen:?}: tabs overlap {hits:?}");
         assert!(hits.iter().all(|r| r[1] >= 0.0 && r[1] + r[3] <= f.size[1]), "{screen:?}: {hits:?} outside {:?}", f.size);
         for cmd in &f.cmds {
             let Cmd::Sprite { tex, dst } = cmd else { continue };
-            if ["tab_left_side", "bookmark_", "red_wax_"].iter().any(|p| tex.starts_with(p)) {
+            if tex.starts_with("tab_left_side") {
                 assert!(dst[1] >= 0.0 && dst[1] + dst[3] <= f.size[1], "{screen:?}: {tex} {dst:?} outside {:?}", f.size);
             }
         }
@@ -101,9 +101,9 @@ fn probe(window: Window, id: &'static str, order: u16) -> TabDef {
 
 #[test]
 fn the_strip_is_sorted_by_order_and_filtered_by_visible() {
-    let (c, b, other) = (probe(Window::Hall, "c", 300), probe(Window::Hall, "b", 200).hidden(), probe(Window::Hut, "x", 1));
-    let a = probe(Window::Hall, "a", 100);
-    let sorted = ordered(&[&c, &other, &b, &a], Window::Hall);
+    let (c, b, other) = (probe(Window::Colony, "c", 300), probe(Window::Colony, "b", 200).hidden(), probe(Window::Hut, "x", 1));
+    let a = probe(Window::Colony, "a", 100);
+    let sorted = ordered(&[&c, &other, &b, &a], Window::Colony);
     assert_eq!(sorted.iter().map(|t| t.id).collect::<Vec<_>>(), ["a", "b", "c"]);
     let (camp, ..) = camp();
     let live = Live::default();

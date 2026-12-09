@@ -84,7 +84,7 @@ fn cooldown_rules_and_hostile_downed_gates() {
     assert_eq!(tame::attempt_refusal(&cow, &owned, false, &rules, 100), Some(Refusal::AlreadyTamed));
 
     let mut corpse = AnimalData::default();
-    corpse.corpse = Some(CorpseState { died: 10, rot: 0.0, last: 10, burnt: false });
+    corpse.corpse = Some(CorpseState { died: 10, rot: 0.0, last: 10, burnt: false, ..CorpseState::default() });
     assert_eq!(tame::attempt_refusal(&cow, &corpse, true, &rules, 100), Some(Refusal::Corpse));
 
     let hostile = AnimalDef { wildness: Some(0.85), tame_only_when_downed: Some(true), ..Default::default() };

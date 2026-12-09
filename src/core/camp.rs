@@ -705,6 +705,8 @@ pub struct Runtime {
     pub no_path: HashMap<(ColonistId, Pos), u64>,
     /// Colonists whose walk to food just failed: until when they leave such a container alone.
     pub eat_retry: HashMap<ColonistId, u64>,
+    /// Colonists whose walk to bed just failed with NoPath: until when they wait before retrying.
+    pub sleep_retry: HashMap<ColonistId, u64>,
     /// Containers that took none of an item, until when.
     pub no_room: HashMap<(Pos, String), u64>,
     /// The colonist storage is being chosen for (set while it steps or is dispatched).
@@ -2435,6 +2437,7 @@ impl Camp {
         self.rt.sent.retain(|s| s.3 + 2400 > now);
         self.rt.backoff.retain(|_, (until, _)| *until > now);
         self.rt.no_path.retain(|_, until| *until > now);
+        self.rt.sleep_retry.retain(|_, until| *until > now);
         self.rt.no_room.retain(|_, until| *until > now);
         self.rt.mods = blueprint::MOD_BLOCKS.iter().map(|m| m.block).filter(|b| w.installed(b)).map(str::to_owned).collect();
         self.scan(w);
@@ -3046,7 +3049,8 @@ impl Camp {
             _ => self.fight_holds(i),
         };
         let ordered = matches!(self.colonists[i].order, Some(DirectOrder::MoveTo(_))) || matches!(kind, Some(TaskKind::Order));
-        if bedtime && !guarding && !busy_defending && !emergency && !ordered && !matches!(kind, Some(TaskKind::Sleep) | Some(TaskKind::Eat)) {
+        let sleep_wait = self.rt.sleep_retry.get(&id).is_some_and(|&until| now < until);
+        if bedtime && !self.colonists[i].asleep && !sleep_wait && !guarding && !busy_defending && !emergency && !ordered && !matches!(kind, Some(TaskKind::Sleep) | Some(TaskKind::Eat)) {
             match self.plan_sleep(i, now) {
                 Some(task) => {
                     self.abort(i);
@@ -3056,6 +3060,9 @@ impl Camp {
                 None if kind.is_none() => self.colonists[i].status = Reason::NoBed.line(),
                 None => {}
             }
+        }
+        if !bedtime {
+            self.rt.sleep_retry.remove(&id);
         }
         if !bedtime && !self.colonists[i].sick && (self.colonists[i].asleep || matches!(kind, Some(TaskKind::Sleep))) {
             if std::mem::take(&mut self.colonists[i].asleep) {
@@ -3224,6 +3231,20 @@ impl Camp {
             self.finish(i, now);
             return;
         };
+        // Already in bed: never re-path or fail with NoPath if lying offset on the other half of the bed.
+        if asleep {
+            task.since = now;
+            task.best = f64::INFINITY;
+            task.repathed = false;
+            w.stop(id);
+            if let Action::Sleep { bed } = stage.action {
+                if let Err(reason) = w.sleep(id, Some(bed)) {
+                    self.colonists[i].asleep = false;
+                    self.fail(i, reason, now);
+                }
+            }
+            return;
+        }
         let d2 = dist2(pos, stage.at);
         let close = match stage.action {
             // FIRE-F4: a fighter goes to its spot, not just within reach of it (which may be in the fire).
@@ -3309,17 +3330,6 @@ impl Camp {
         task.repathed = false;
         if matches!(stage.action, Action::Hold | Action::Watch) && matches!(task.kind, TaskKind::Order | TaskKind::Flee | TaskKind::Post | TaskKind::Draft) {
             w.stop(id);
-            return;
-        }
-        if asleep {
-            w.stop(id);
-            // The villager brain or a nudge can wake a sleeper early: lay it back down in its bed.
-            if let Action::Sleep { bed } = stage.action {
-                if let Err(reason) = w.sleep(id, Some(bed)) {
-                    self.colonists[i].asleep = false;
-                    self.fail(i, reason, now);
-                }
-            }
             return;
         }
         if stage.action.at_bench() && task.bench.is_some() {
@@ -3823,6 +3833,9 @@ impl Camp {
         }
         if reason == Reason::NoPath && matches!(self.colonists[i].task.as_ref().map(|t| &t.kind), Some(TaskKind::Eat)) {
             self.rt.eat_retry.insert(self.colonists[i].id, now + BACKOFF_TICKS);
+        }
+        if reason == Reason::NoPath && matches!(self.colonists[i].task.as_ref().map(|t| &t.kind), Some(TaskKind::Sleep)) {
+            self.rt.sleep_retry.insert(self.colonists[i].id, now + BACKOFF_TICKS);
         }
         if let Some(TaskKind::Job(key)) = self.colonists[i].task.as_ref().map(|t| t.kind.clone()) {
             if matches!(key, JobKey::Place { .. } | JobKey::Clear { .. } | JobKey::Fill { .. }) {

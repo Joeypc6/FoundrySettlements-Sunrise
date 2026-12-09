@@ -390,6 +390,7 @@
   "message.foundry_settlements.jade_health": "Gesundheit %s%%",
   "message.foundry_settlements.jade_health_bleeding": "Gesundheit %s%% (blutend)",
   "message.foundry_settlements.jade_parts_damaged": "Verletzt: %s",
+  "message.foundry_settlements.jade_corpse_hp": "Leichen-TP %s/%s",
   "config.jade.plugin_foundry_settlements.colonist": "Siedler",
   "config.jade.plugin_foundry_settlements.building": "Gebäude",
   "config.jade.plugin_foundry_settlements.room": "Räume",

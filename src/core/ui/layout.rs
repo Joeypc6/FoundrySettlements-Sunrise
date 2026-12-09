@@ -1,47 +1,8 @@
-//! The windows' geometry and textures: MineColonies' town hall book (`windowtownhall.xml`,
-//! `layoutcitizens.xml`, `layoutpermissions.xml`) as constants. All rectangles are `[x, y, w, h]` in GUI
-//! pixels from the window's top left. The compose step (`compose.rs`) and the offline preview use
-//! these same numbers.
-//!
-//! MineColonies' window is 524 x 290 with the 374 x 243 book at x 75; its tab ribbons sit left of
-//! the book and their hover labels reach 17 pixels left of the window. Foundry shifts every x by
-//! 17 so nothing is outside the window (468 wide), and keeps y.
-
-use super::list::Rect;
+//! The windows' shared geometry and textures. All rectangles are `[x, y, w, h]` in GUI pixels from
+//! the window's top left. The compose step (`compose.rs`) and the offline preview use these numbers.
 
 /// The sprite namespace/path the textures are registered under (`assets/<ns>/textures/gui/window/`).
 pub const SPRITE_DIR: &str = "foundry_settlements:gui/window/";
-
-/// The town hall window.
-pub const TOWN_SIZE: [f32; 2] = [468.0, 243.0];
-pub const TOWN_BOOK: Rect = [92.0, 0.0, 374.0, 243.0];
-/// The prison and arrest windows: just the book.
-pub const BOOK_SIZE: [f32; 2] = [374.0, 243.0];
-pub const BOOK_ONLY: Rect = [0.0, 0.0, 374.0, 243.0];
-
-/// A page of the book: its content's left edge and width, from the book's left (MineColonies: the left
-/// page's content starts at 25 and the right page's at 201, both 148 wide).
-pub const LEFT_PAGE: f32 = 25.0;
-pub const RIGHT_PAGE: f32 = 201.0;
-pub const PAGE_W: f32 = 148.0;
-/// Where a page's title sits and where its content starts, from the top.
-pub const TITLE_Y: f32 = 26.0;
-pub const CONTENT_Y: f32 = 48.0;
-
-/// The side tabs (MineColonies: ribbons 31 x 14 at x 56 from y 73, every 24 px; wax icons 17 x 17 at x 62;
-/// the hover label 104 x 14 at x -17).
-/// The ribbon textures down the strip, by place.
-pub const TAB_RIBBONS: [u8; 6] = [1, 4, 3, 2, 5, 6];
-pub const TAB_STEP: f32 = 24.0;
-pub const TAB_Y: f32 = 73.0;
-/// The lowest a ribbon's press may reach, above the book cover's edge.
-pub const TAB_BOTTOM: f32 = 238.0;
-pub const TAB_RIBBON: [f32; 2] = [31.0, 14.0];
-pub const TAB_RIBBON_DX: f32 = -19.0;
-pub const TAB_ICON_DX: f32 = -13.0;
-pub const TAB_ICON_DY: f32 = -2.0;
-pub const TAB_EXT: [f32; 2] = [104.0, 14.0];
-pub const TAB_EXT_X: f32 = 0.0;
 
 /// A strip's distance between tabs: `step`, closer when `n` tabs `h` high from `top` would pass `bottom`.
 pub fn strip_step(n: usize, step: f32, top: f32, h: f32, bottom: f32) -> f32 {
@@ -67,26 +28,6 @@ pub const BAD: u32 = 0xFF9B1C1C;
 
 /// A texture file under `textures/gui/window/` and its size in pixels.
 pub const TEXTURES: &[(&str, [f32; 2])] = &[
-    ("townhall_book", [374.0, 243.0]),
-    ("bookmark_short_ribbon_01", [31.0, 14.0]),
-    ("bookmark_short_ribbon_02", [31.0, 14.0]),
-    ("bookmark_short_ribbon_03", [31.0, 15.0]),
-    ("bookmark_short_ribbon_04", [31.0, 14.0]),
-    ("bookmark_short_ribbon_05", [31.0, 14.0]),
-    ("bookmark_short_ribbon_06", [31.0, 14.0]),
-    ("bookmark_medium_ribbon_01", [104.0, 14.0]),
-    ("bookmark_medium_ribbon_02", [104.0, 14.0]),
-    ("bookmark_medium_ribbon_03", [104.0, 14.0]),
-    ("bookmark_medium_ribbon_04", [104.0, 14.0]),
-    ("bookmark_medium_ribbon_05", [104.0, 14.0]),
-    ("bookmark_medium_ribbon_06", [104.0, 14.0]),
-    ("red_wax_home", [17.0, 17.0]),
-    ("red_wax_citizens", [17.0, 17.0]),
-    ("red_wax_permissions", [17.0, 17.0]),
-    ("red_wax_work_orders", [17.0, 17.0]),
-    ("red_wax_information", [17.0, 17.0]),
-    ("red_wax_actions", [17.0, 17.0]),
-    ("red_wax_work", [17.0, 17.0]),
     ("happy_icon", [16.0, 16.0]),
     ("satisfied_icon", [16.0, 16.0]),
     ("unsatisfied_icon", [16.0, 16.0]),
