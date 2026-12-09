@@ -3,9 +3,11 @@ use super::paper::{MAX_PAPER_ROWS, PaperView, Row, Rows, Tone, targets};
 use super::registry::{TabDef, Window};
 use super::view::{Body, Txt, View};
 use crate::core::build_menu::{self, Category};
+use crate::core::build_supply;
 use crate::core::camp::Camp;
 use crate::core::permissions::Action;
 use crate::core::screens::{Click, Screen};
+use crate::core::work_orders_ui as wo;
 use crate::line;
 
 pub const STRUCTURE: TabDef = TabDef::opens(Window::Build, "foundry:build/structure", "main", "ui.foundry_settlements.build_tab_structure", 100, Screen::Build(0));
@@ -22,8 +24,24 @@ pub fn view(camp: &Camp, screen: Screen, viewer: u128, scroll: u16) -> Option<(V
     let tab = category as u8;
     let entries = build_menu::by_category(camp, category, |id| camp.rt.mods.iter().any(|m| m == id));
     let mut b = Rows::new(camp, viewer);
+    let waiting: Vec<_> = wo::sorted(camp)
+        .into_iter()
+        .filter_map(|o| build_supply::needs_line(camp.order_missing(o.id)).map(|needs| (wo::title(o), needs)))
+        .collect();
+    if !waiting.is_empty() {
+        b.push(Row::Header(Txt::key("ui.foundry_settlements.build_waiting_header")));
+        for (order_title, needs) in waiting.into_iter().take(6) {
+            b.push(Row::Item {
+                title: Txt::from(order_title),
+                sub: Txt::from(needs),
+                tone: Tone::Bad,
+                act: false,
+            });
+        }
+    }
     let mut any_locked = false;
-    for entry in entries.into_iter().take(MAX_PAPER_ROWS) {
+    let room = MAX_PAPER_ROWS.saturating_sub(b.rows.len());
+    for entry in entries.into_iter().take(room) {
         let click = Click::BuildSelect { entry_id: entry.id.clone() };
         let locked = entry.locked.as_ref().map(|r| Txt::from(r.line()));
         if locked.is_some() {

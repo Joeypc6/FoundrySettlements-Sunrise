@@ -2973,5 +2973,8 @@
   "error.foundry_settlements.placement_zone_pending": "Zonen werden mit dem Zonenwerkzeug platziert",
   "message.foundry_settlements.build_too_far": "Zu weit entfernt zum Platzieren.",
   "message.foundry_settlements.build_order_placed": "Auftrag #%s platziert: %s.",
-  "message.foundry_settlements.build_place_refused": "Kann hier nicht platziert werden: %s."
+  "message.foundry_settlements.build_place_refused": "Kann hier nicht platziert werden: %s.",
+  "ui.foundry_settlements.build_waiting_header": "Wartet auf Material",
+  "ui.foundry_settlements.order_needs_more": "Benötigt %s %s, +%s weitere",
+  "preview.foundry_settlements.order_needs": "Auftrag #%s: %s (%s/%s) - %s"
 }

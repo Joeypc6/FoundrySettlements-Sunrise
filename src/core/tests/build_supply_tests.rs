@@ -1,0 +1,212 @@
+use super::*;
+use crate::core::blueprint::{Blueprint, Part};
+use crate::core::placement::block_blueprint;
+use crate::core::preview;
+use crate::core::screens::{Live, Screen};
+use crate::core::ui::build;
+use crate::core::ui::compose::{Cmd, Env, compose};
+use crate::core::ui::paper::Row;
+use crate::core::ui::paper_tests::english;
+use crate::core::ui::view::Body;
+
+fn planks_bp(n: usize) -> Blueprint {
+    let parts = (0..n as i32)
+        .map(|x| Part {
+            at: [x, 0, 0],
+            block: "minecraft:oak_planks".into(),
+            item: "minecraft:oak_planks".into(),
+            facing: None,
+            props: Vec::new(),
+        })
+        .collect();
+    Blueprint { name: "plank_wall".into(), parts, style: None, graves: Vec::new(), volume: None }
+}
+
+fn flat_floor(m: &mut Mock, min: Pos, max: Pos) {
+    for x in min[0]..=max[0] {
+        for z in min[2]..=max[2] {
+            m.blocks.insert([x, min[1] - 1, z], BlockView::Block { id: "minecraft:stone".into(), mature: false });
+        }
+    }
+}
+
+fn run_ticks(camp: &mut Camp, m: &mut Mock, ticks: u64) {
+    for _ in 0..ticks {
+        camp.tick(m);
+        m.advance();
+    }
+}
+
+fn render_en(t: &crate::core::ui::view::Txt) -> String {
+    let tr = english();
+    t.render(&tr)
+}
+
+fn render_hall_en(t: &crate::core::hall::Txt) -> String {
+    let tr = english();
+    t.render(&tr)
+}
+
+#[test]
+fn placed_bed_reserves_from_stockpile_and_builder_builds_with_empty_hands() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    camp.colonists[0].traits.clear();
+    camp.colonists[0].priorities.set(Work::Build, 1);
+    flat_floor(&mut m, [0, 64, 0], [20, 64, 20]);
+    add(m.containers.get_mut(&STOCK).unwrap(), "minecraft:red_bed", 1);
+
+    let bp = block_blueprint("minecraft:red_bed", "minecraft:red_bed");
+    let origin = [6, 64, 6];
+    let id = camp.place_order(bp, origin, 0, None, &[], None).unwrap();
+
+    // First tick scans stockpiles and reserves the bed for the order.
+    camp.tick(&mut m);
+    assert!(camp.order_missing(id).is_empty(), "bed is in stock");
+    assert_eq!(camp.order_reserved(id, "minecraft:red_bed"), 1);
+    assert_eq!(camp.stock(&m, "minecraft:red_bed"), 0, "reserved bed is not free stock for other orders");
+    assert!(m.cargo(camp.colonists[0].id).is_empty(), "nobody starts carrying items");
+
+    run_ticks(&mut camp, &mut m, 400);
+    assert!(camp.orders.iter().find(|o| o.id == id).unwrap().done, "builder fetched bed from stockpile and built it");
+    assert_eq!(m.block(origin).id(), Some("minecraft:red_bed"));
+    assert_eq!(camp.order_reserved(id, "minecraft:red_bed"), 0, "completed order releases reservations");
+}
+
+#[test]
+fn waiting_order_reports_missing_in_build_window_work_orders_and_ghost_label_and_resumes_on_stock() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    camp.colonists[0].traits.clear();
+    camp.colonists[0].priorities.set(Work::Build, 1);
+    flat_floor(&mut m, [0, 64, 0], [20, 64, 20]);
+
+    let origin = [4, 64, 4];
+    let id = camp.place_order(planks_bp(6), origin, 0, None, &[], None).unwrap();
+    run_ticks(&mut camp, &mut m, 60);
+
+    assert!(camp.order_waiting(id));
+    assert_eq!(camp.order_missing(id), &[("minecraft:oak_planks".to_owned(), 6)]);
+
+    // 1. Build window shows the waiting order and its shortfall, without truncation.
+    let live = Live::default();
+    let (build_view, _) = build::view(&camp, Screen::Build(0), camp.owner, &live, 0).unwrap();
+    let Body::Build(ref paper) = build_view.body else { panic!("expected Body::Build") };
+    let waiting_row = paper.rows.iter().find_map(|r| match r {
+        Row::Item { sub, .. } => Some(render_en(sub)),
+        _ => None,
+    });
+    assert_eq!(waiting_row.as_deref(), Some("Needs 6 oak planks"));
+    let tr = english();
+    let frame = compose(&build_view, 0, &Env { measure: &|s| s.chars().count() as f32 * 6.0, tr: &tr, pointer: [-1.0, -1.0], pressed: None });
+    for cmd in &frame.cmds {
+        if let Cmd::Text { text, .. } = cmd {
+            assert!(!text.ends_with("...") && !text.ends_with('…'), "truncated: {text}");
+        }
+    }
+
+    // 2. Work orders window shows "Needs 6 oak planks".
+    let (wo_view, _) = build::view(&camp, Screen::WorkOrders(0), camp.owner, &live, 0).unwrap();
+    let Body::Orders(o) = wo_view.body else { panic!("expected Body::Orders") };
+    assert_eq!(render_en(&o.rows[0].info), "Needs 6 oak planks");
+
+    // 3. Ghost label shows "Needs 6 oak planks".
+    let ghosts = preview::ghosts_near(&camp, [4.5, 64.0, 4.5], |_, _| false, preview::MAX_ORDER_PARTS);
+    assert_eq!(ghosts.len(), 1);
+    let label = render_hall_en(&ghosts[0].label);
+    assert!(label.contains("Needs 6 oak planks"), "ghost label was: {label}");
+
+    // Stock arrives: the waiting order reserves it and resumes automatically without waiting out backoff.
+    add(m.containers.get_mut(&STOCK).unwrap(), "minecraft:oak_planks", 6);
+    run_ticks(&mut camp, &mut m, 600);
+    assert!(camp.orders.iter().find(|o| o.id == id).unwrap().done, "order resumed and finished when stock arrived");
+    assert!(!camp.order_waiting(id));
+}
+
+#[test]
+fn multiple_orders_share_stock_by_priority_then_age() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(0, &mut m);
+    flat_floor(&mut m, [0, 64, 0], [30, 64, 30]);
+    add(m.containers.get_mut(&STOCK).unwrap(), "minecraft:oak_planks", 6);
+
+    let older = camp.place_order(planks_bp(6), [2, 64, 2], 0, None, &[], None).unwrap();
+    let newer = camp.place_order(planks_bp(4), [2, 64, 10], 0, None, &[], None).unwrap();
+
+    // Equal priority: older order gets all 6 planks; newer waits for 4.
+    camp.tick(&mut m);
+    assert_eq!(camp.order_reserved(older, "minecraft:oak_planks"), 6);
+    assert!(camp.order_missing(older).is_empty());
+    assert_eq!(camp.order_reserved(newer, "minecraft:oak_planks"), 0);
+    assert_eq!(camp.order_missing(newer), &[("minecraft:oak_planks".to_owned(), 4)]);
+
+    // Raise newer's priority above older: newer now reserves 4, older gets the remaining 2 and waits for 4.
+    camp.set_priority(newer, 5).unwrap();
+    camp.rt.last_plan = None;
+    camp.tick(&mut m);
+    assert_eq!(camp.order_reserved(newer, "minecraft:oak_planks"), 4);
+    assert!(camp.order_missing(newer).is_empty());
+    assert_eq!(camp.order_reserved(older, "minecraft:oak_planks"), 2);
+    assert_eq!(camp.order_missing(older), &[("minecraft:oak_planks".to_owned(), 4)]);
+}
+
+#[test]
+fn b7_release_order_material_frees_reserved_stock_for_other_orders() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(0, &mut m);
+    flat_floor(&mut m, [0, 64, 0], [30, 64, 30]);
+    add(m.containers.get_mut(&STOCK).unwrap(), "minecraft:oak_planks", 4);
+
+    let first = camp.place_order(planks_bp(4), [2, 64, 2], 0, None, &[], None).unwrap();
+    let second = camp.place_order(planks_bp(2), [2, 64, 10], 0, None, &[], None).unwrap();
+    camp.tick(&mut m);
+    assert_eq!(camp.order_reserved(first, "minecraft:oak_planks"), 4);
+    assert_eq!(camp.stock(&m, "minecraft:oak_planks"), 0);
+
+    // Player contributes 2 blocks to `first`: 2 planks are freed back to stock immediately.
+    let freed = camp.release_order_material(first, "minecraft:oak_planks", 2);
+    assert_eq!(freed, 2);
+    assert_eq!(camp.order_reserved(first, "minecraft:oak_planks"), 2);
+    assert_eq!(camp.stock(&m, "minecraft:oak_planks"), 2);
+
+    // Simulate those 2 blocks now standing in the world so replan allocates the freed 2 planks to `second`.
+    let p0 = camp.orders[0].part_pos(0);
+    let p1 = camp.orders[0].part_pos(1);
+    m.blocks.insert(p0, BlockView::Block { id: "minecraft:oak_planks".into(), mature: false });
+    m.blocks.insert(p1, BlockView::Block { id: "minecraft:oak_planks".into(), mature: false });
+    camp.tick(&mut m);
+    assert_eq!(camp.order_reserved(first, "minecraft:oak_planks"), 2);
+    assert_eq!(camp.order_reserved(second, "minecraft:oak_planks"), 2);
+    assert!(camp.order_missing(second).is_empty());
+}
+
+#[test]
+fn warehouse_container_serves_as_colony_stock_without_stockpile_zone() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    camp.zones.clear();
+    camp.rt.stockpiles.clear();
+    let wh_chest = [14, 64, 14];
+    m.blocks.insert(wh_chest, BlockView::Block { id: "minecraft:chest".into(), mature: false });
+    let mut contents = Counts::new();
+    add(&mut contents, "minecraft:red_bed", 1);
+    m.containers.insert(wh_chest, contents);
+    camp.workplaces.push(Workplace {
+        id: 99,
+        work: Work::Haul,
+        tier: 1,
+        origin: wh_chest,
+        rot: 0,
+        station: wh_chest,
+        upgrading: None,
+        style: None,
+        building: "warehouse".into(),
+    });
+    flat_floor(&mut m, [0, 64, 0], [20, 64, 20]);
+
+    let id = camp.place_order(block_blueprint("minecraft:red_bed", "minecraft:red_bed"), [6, 64, 6], 0, None, &[], None).unwrap();
+    camp.tick(&mut m);
+    assert!(camp.rt.stockpiles.contains(&wh_chest), "warehouse container scanned as colony stock");
+    assert_eq!(camp.order_reserved(id, "minecraft:red_bed"), 1);
+    assert!(camp.order_missing(id).is_empty());
+}

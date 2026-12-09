@@ -26,6 +26,7 @@ pub mod body_sheet;
 pub mod hitboxes;
 pub mod break_visual;
 pub mod build_menu;
+pub mod build_supply;
 pub mod placement;
 pub mod building;
 pub mod burns;
