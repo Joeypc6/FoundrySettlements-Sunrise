@@ -6,24 +6,59 @@ use super::{ColonistId, Face, Pos, Slot, Vec3, Work, World};
 
 /// The items a colonist shoots with (data tag, so other mods' bows join).
 pub const WEAPONS: &str = "foundry_settlements:ranged_weapons";
-/// Tipped arrows are left alone: a spawned arrow would lose its potion.
-pub const AMMO: [&str; 2] = ["minecraft:arrow", "minecraft:spectral_arrow"];
-/// An archer shoots from this far.
+pub const AMMO: [&str; 3] = ["minecraft:arrow", "minecraft:spectral_arrow", "minecraft:tipped_arrow"];
+/// An archer shoots from this far with a bow.
 pub const RANGE: f64 = 15.0;
+/// A crossbow reaches farther than a bow.
+pub const CROSSBOW_RANGE: f64 = 18.0;
 /// An archer backs away from anything closer.
 pub const KEEP: f64 = 7.0;
 /// A threat this close counts as cornering.
 pub const CORNERED: f64 = 2.5;
-/// Ticks between two shots.
+/// Ticks between two bow shots.
 pub const SHOT_EVERY: u64 = 30;
+/// Ticks between two crossbow shots (longer reload than a bow).
+pub const CROSSBOW_EVERY: u64 = 45;
 /// Arrows taken from the stockpile at a time.
 const BUNDLE: u32 = 16;
-/// Blocks per tick (vanilla's full bow draw is 3.0, a skeleton's 1.6).
-const SPEED: f64 = 2.5;
+/// Blocks per tick for a bow (vanilla's full bow draw is 3.0, a skeleton's 1.6).
+const BOW_SPEED: f64 = 2.5;
+/// Blocks per tick for a crossbow (matches vanilla crossbow arrow speed).
+const CROSSBOW_SPEED: f64 = 3.15;
 /// A colonist this close to the line of fire is in the way.
 const IN_THE_WAY: f64 = 0.9;
 /// The widest miss in degrees at skill 1.
 const SPREAD: f64 = 9.0;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ShotSpec {
+    pub speed: f64,
+    pub cooldown: u64,
+    pub spread_scale: f64,
+    pub range: f64,
+}
+
+pub fn is_crossbow(item: &str) -> bool {
+    item == "minecraft:crossbow" || item.ends_with("_crossbow")
+}
+
+impl ShotSpec {
+    pub fn for_weapon(item: &str) -> Self {
+        if is_crossbow(item) {
+            Self { speed: CROSSBOW_SPEED, cooldown: CROSSBOW_EVERY, spread_scale: 0.6, range: CROSSBOW_RANGE }
+        } else {
+            Self { speed: BOW_SPEED, cooldown: SHOT_EVERY, spread_scale: 1.0, range: RANGE }
+        }
+    }
+}
+
+pub fn arrow_entity_kind(arrow: &str) -> &'static str {
+    if arrow == "minecraft:spectral_arrow" { "minecraft:spectral_arrow" } else { "minecraft:arrow" }
+}
+
+pub fn shot_sound(weapon: &str) -> &'static str {
+    if is_crossbow(weapon) { "minecraft:item.crossbow.shoot" } else { "minecraft:entity.arrow.shoot" }
+}
 
 pub fn apart(a: Vec3, b: Vec3) -> f64 {
     (0..3).map(|k| (a[k] - b[k]).powi(2)).sum::<f64>().sqrt()
@@ -67,13 +102,17 @@ pub fn clear_line(from: Vec3, to: Vec3, others: impl IntoIterator<Item = Vec3>) 
 
 /// The velocity of a shot at `to`, aimed up for the fall and off by up to `spread` degrees (`seed` rolls it).
 pub fn aim(from: Vec3, to: Vec3, spread: f64, seed: u64) -> Vec3 {
+    aim_at(from, to, BOW_SPEED, spread, seed)
+}
+
+pub fn aim_at(from: Vec3, to: Vec3, speed: f64, spread: f64, seed: u64) -> Vec3 {
     let (dx, dy, dz) = (to[0] - from[0], to[1] - from[1], to[2] - from[2]);
     let flat = dx.hypot(dz);
-    let ticks = flat / SPEED;
+    let ticks = flat / speed;
     let roll = |salt: u64| (seed.wrapping_add(salt).wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 40) as f64 / f64::from(1u32 << 24) * 2.0 - 1.0;
     let yaw = dz.atan2(dx) + (roll(1) * spread).to_radians();
     let pitch = (dy + 0.025 * ticks * ticks).atan2(flat) + (roll(2) * spread).to_radians();
-    [SPEED * pitch.cos() * yaw.cos(), SPEED * pitch.sin(), SPEED * pitch.cos() * yaw.sin()]
+    [speed * pitch.cos() * yaw.cos(), speed * pitch.sin(), speed * pitch.cos() * yaw.sin()]
 }
 
 /// A spot `reach` blocks from `pos`, straight away from `threat` turned by `degrees`.
@@ -96,24 +135,27 @@ impl Camp {
         if w.equipment(id).get(&Slot::MainHand) != Some(&bow) && w.equip(id, Slot::MainHand, Some(&bow)).is_err() {
             return false;
         }
+        let spec = ShotSpec::for_weapon(&bow);
         let eye = [pos[0], pos[1] + 1.5, pos[2]];
         let chest = [foe[0], foe[1] + 1.0, foe[2]];
         let others = self.colonists.iter().filter(|c| c.id != id).filter_map(|c| w.colonist_pos(c.id));
         let clear = clear_line(eye, chest, others);
         let sees = w.sees(id, target);
-        if clear && sees && distance <= RANGE && self.rt.shots.get(&id).is_none_or(|&at| now >= at + SHOT_EVERY || now < at) {
+        if clear && sees && distance <= spec.range && self.rt.shots.get(&id).is_none_or(|&at| now >= at + spec.cooldown || now < at) {
             let c = &self.colonists[i];
             let skill = c.skill(Work::Guard).max(c.skill(Work::Hunt));
-            let velocity = aim(eye, chest, spread_degrees(skill), now ^ u64::from(id.0) << 32);
+            let velocity = aim_at(eye, chest, spec.speed, spread_degrees(skill) * spec.spread_scale, now ^ u64::from(id.0) << 32);
             let hunt = matches!(c.task.as_ref().map(|t| &t.kind), Some(super::camp::TaskKind::Job(JobKey::Hunt { .. })));
             w.mark_kill(target, super::animals::corpse::keeps_corpse(self, hunt));
-            if w.shoot(id, eye, velocity, arrow).is_ok() {
+            if w.shoot(id, eye, velocity, arrow, &bow).is_ok() {
                 self.rt.shots.insert(id, now);
+                let wear = super::research_effects::tool_wear(self, 1, now);
+                let _ = w.wear_tool(id, &bow, wear);
             }
         }
         if distance < KEEP {
             w.walk_to(id, away(pos, foe, 0.0, 4.0), RUN);
-        } else if !sees || distance > RANGE {
+        } else if !sees || distance > spec.range {
             w.walk_to(id, block_of(foe), RUN);
         } else if !clear {
             w.walk_to(id, away(pos, foe, 90.0, 2.0), RUN);
@@ -204,5 +246,29 @@ mod tests {
         assert!(spread_degrees(1) > spread_degrees(5) && spread_degrees(5) > spread_degrees(10));
         let v = aim([0.0, 65.0, 0.0], [10.0, 65.0, 0.0], 0.0, 7);
         assert!(v[0] > 2.4 && v[1] > 0.0 && v[2].abs() < 1e-9, "{v:?}");
+    }
+
+    #[test]
+    fn crossbow_shoots_faster_flatter_and_slower_to_reload_than_bow() {
+        let bow = ShotSpec::for_weapon("minecraft:bow");
+        let xbow = ShotSpec::for_weapon("minecraft:crossbow");
+        assert!(xbow.speed > bow.speed);
+        assert!(xbow.cooldown > bow.cooldown);
+        assert!(xbow.spread_scale < bow.spread_scale);
+        assert!(xbow.range > bow.range);
+        let v_bow = aim_at([0.0, 65.0, 0.0], [12.0, 65.0, 0.0], bow.speed, 0.0, 1);
+        let v_xbow = aim_at([0.0, 65.0, 0.0], [12.0, 65.0, 0.0], xbow.speed, 0.0, 1);
+        assert!(v_xbow[0] > v_bow[0], "crossbow flies faster: {v_xbow:?} vs {v_bow:?}");
+        assert!(v_xbow[1] / v_xbow[0] < v_bow[1] / v_bow[0], "crossbow has a flatter arc");
+        assert_eq!(shot_sound("minecraft:bow"), "minecraft:entity.arrow.shoot");
+        assert_eq!(shot_sound("minecraft:crossbow"), "minecraft:item.crossbow.shoot");
+    }
+
+    #[test]
+    fn tipped_arrows_are_ammo_and_summon_as_arrow_entities() {
+        assert!(is_ammo("minecraft:tipped_arrow"));
+        assert_eq!(arrow_entity_kind("minecraft:tipped_arrow"), "minecraft:arrow");
+        assert_eq!(arrow_entity_kind("minecraft:arrow"), "minecraft:arrow");
+        assert_eq!(arrow_entity_kind("minecraft:spectral_arrow"), "minecraft:spectral_arrow");
     }
 }

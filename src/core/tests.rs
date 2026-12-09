@@ -13,6 +13,7 @@ struct Mock {
     sounds: Vec<Pos>,
     /// Arrows loosed: who, and with what velocity.
     shots: Vec<(ColonistId, Vec3)>,
+    shot_meta: Vec<(String, String)>,
     time: u64,
     day_time: Option<u64>,
     night: bool,
@@ -190,9 +191,10 @@ impl World for Mock {
     fn item_in_tag(&self, item: &str, tag: &str) -> bool {
         tag == crate::core::ranged::WEAPONS && matches!(item, "minecraft:bow" | "minecraft:crossbow")
     }
-    fn shoot(&mut self, c: ColonistId, _from: Vec3, velocity: Vec3, arrow: &str) -> Result<(), Reason> {
+    fn shoot(&mut self, c: ColonistId, _from: Vec3, velocity: Vec3, arrow: &str, weapon: &str) -> Result<(), Reason> {
         self.consume(c, arrow)?;
         self.shots.push((c, velocity));
+        self.shot_meta.push((arrow.to_owned(), weapon.to_owned()));
         Ok(())
     }
     fn raider_spawn(&mut self, raider: &raids::Spawn) -> Vec<u128> {
@@ -901,7 +903,12 @@ impl World for Mock {
         let damage = self.tool_damage.entry((c, tool.to_owned())).or_default();
         *damage += amount;
         self.max_wear = self.max_wear.max(*damage);
-        if *damage < 64 {
+        let max_durability = match tool {
+            "minecraft:bow" => 384,
+            "minecraft:crossbow" => 465,
+            _ => 64,
+        };
+        if *damage < max_durability {
             return Ok(false);
         }
         self.tool_damage.remove(&(c, tool.to_owned()));
