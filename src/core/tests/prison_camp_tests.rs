@@ -36,6 +36,7 @@ struct OutpostWorld {
     removed_raiders: Vec<u128>,
     removed_guests: Vec<u128>,
     cleared_tags: Vec<u128>,
+    dropped: Vec<(Pos, String)>,
 }
 
 impl Default for OutpostWorld {
@@ -57,6 +58,7 @@ impl Default for OutpostWorld {
             removed_raiders: Vec::new(),
             removed_guests: Vec::new(),
             cleared_tags: Vec::new(),
+            dropped: Vec::new(),
         }
     }
 }
@@ -115,6 +117,17 @@ impl World for OutpostWorld {
             return false;
         }
         self.blocks.insert(pos, (block.to_owned(), props.to_vec()));
+        true
+    }
+    fn clear_block(&mut self, pos: Pos, id: &str) -> Result<(), Reason> {
+        if self.block(pos).id() != Some(id) {
+            return Err(Reason::Refused("not there".into()));
+        }
+        self.blocks.insert(pos, ("minecraft:air".to_owned(), Vec::new()));
+        Ok(())
+    }
+    fn drop_item(&mut self, p: Pos, item: &str) -> bool {
+        self.dropped.push((p, item.to_owned()));
         true
     }
     fn container(&self, _: Pos) -> Option<Counts> {
@@ -542,4 +555,45 @@ fn saved_single_cot_is_rebuilt_as_two_halves() {
     crate::core::jail::mend_cots(&mut w, &cells);
     assert_eq!(w.full_state(head), Some((cot.to_owned(), state("north", "head"))));
     assert_eq!(w.full_state(foot), Some((cot.to_owned(), state("north", "foot"))));
+}
+
+#[test]
+fn lone_cot_with_free_cell_is_converted_to_two_halves() {
+    let (_, mut w) = setup_camp();
+    let (foot, head) = ([2, 64, 2], [2, 64, 1]);
+    let cot = crate::core::prison::PRISONER_COT;
+    let state = |facing: &str, part: &str| vec![("facing".to_owned(), facing.to_owned()), ("part".to_owned(), part.to_owned())];
+    assert!(w.restore_block(foot, cot, &state("north", "foot")));
+    crate::core::jail::mend_lone_cots(&mut w, &[foot]);
+    assert_eq!(w.full_state(foot), Some((cot.to_owned(), state("north", "foot"))));
+    assert_eq!(w.full_state(head), Some((cot.to_owned(), state("north", "head"))));
+    assert!(w.dropped.is_empty());
+}
+
+#[test]
+fn lone_cot_with_blocked_cell_is_removed_and_dropped() {
+    let (_, mut w) = setup_camp();
+    let (foot, head) = ([2, 64, 2], [2, 64, 1]);
+    let cot = crate::core::prison::PRISONER_COT;
+    let state = |facing: &str, part: &str| vec![("facing".to_owned(), facing.to_owned()), ("part".to_owned(), part.to_owned())];
+    assert!(w.restore_block(foot, cot, &state("north", "foot")));
+    assert!(w.restore_block(head, "minecraft:stone", &[]));
+    crate::core::jail::mend_lone_cots(&mut w, &[foot]);
+    assert_eq!(w.block(foot), BlockView::Air);
+    assert_eq!(w.block(head), BlockView::Block { id: "minecraft:stone".to_owned(), mature: false });
+    assert_eq!(w.dropped, vec![(foot, cot.to_owned())]);
+}
+
+#[test]
+fn intact_two_part_cot_is_untouched() {
+    let (_, mut w) = setup_camp();
+    let (foot, head) = ([2, 64, 2], [2, 64, 1]);
+    let cot = crate::core::prison::PRISONER_COT;
+    let state = |facing: &str, part: &str| vec![("facing".to_owned(), facing.to_owned()), ("part".to_owned(), part.to_owned())];
+    assert!(w.restore_block(foot, cot, &state("north", "foot")));
+    assert!(w.restore_block(head, cot, &state("north", "head")));
+    crate::core::jail::mend_lone_cots(&mut w, &[foot, head]);
+    assert_eq!(w.full_state(foot), Some((cot.to_owned(), state("north", "foot"))));
+    assert_eq!(w.full_state(head), Some((cot.to_owned(), state("north", "head"))));
+    assert!(w.dropped.is_empty());
 }

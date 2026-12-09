@@ -121,6 +121,10 @@ impl Hooks for Mod {
         engine::gore::register_property(event);
     }
 
+    fn register_client_item_extensions(&self, _cx: &RegistrationContext, event: &mut RegisterClientItemExtensionsEvent<'_>) {
+        engine::gore::register_client_item_extensions(event.extensions);
+    }
+
     /// The blood decal's and the placed body parts' gore/clean switch: the blockstate `sunrise:select`s read
     /// `foundry_settlements:gore`, each player's own option (client).
     fn register_block_state_models(&self, _cx: &RegistrationContext, event: &mut RegisterBlockStateModelsEvent<'_>) {
@@ -420,7 +424,9 @@ impl Hooks for Mod {
 
     /// The colonists are drawn as MineColonies' citizens: the villager body under them is hidden.
     fn render_living_pre(&self, host: &dyn ClientHost, event: &mut RenderLivingPreEvent<'_>) -> Flow {
-        engine::animals::render_living(host, event);
+        if matches!(engine::animals::render_living(host, event), Flow::Cancel) {
+            return Flow::Cancel;
+        }
         engine::gore_client::note_render(event.entity);
         engine::citizens::hide_body(event);
         engine::raider_render::hide_body(event);
@@ -430,6 +436,7 @@ impl Hooks for Mod {
     fn client_tick_post(&self, host: &mut dyn ClientHost, _event: &mut ClientTickPostEvent) {
         engine::preview::client_tick(host);
         engine::gore_client::client_tick(host);
+        engine::animals::lying_client::client_tick(host);
         engine::burns::client_tick(host);
         engine::jade::client_tick(host);
         engine::titles::client_tick(host);
@@ -441,6 +448,7 @@ impl Hooks for Mod {
     fn client_player_logging_out(&self, _host: &mut dyn ClientHost, _event: &mut ClientPlayerLoggingOutEvent) {
         engine::titles::clear();
         engine::corpse_render::clear();
+        engine::animals::lying_client::clear();
     }
 
     fn render_gui_post(&self, host: &dyn ClientHost, event: &mut RenderGuiPostEvent<'_>) {
