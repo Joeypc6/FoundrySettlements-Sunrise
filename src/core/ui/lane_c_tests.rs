@@ -270,9 +270,9 @@ fn every_button_id_maps_to_the_click_it_stands_for() {
     assert_eq!(r(&t, Act::WorkTab, 1), Some(Click::Open(Screen::Requests)));
     assert_eq!(r(&t, Act::WorkTab, 0), Some(Click::Open(Screen::WorkOrders(0))));
     assert_eq!(r(&t, Act::WorkTab, 2), None);
-    assert_eq!(r(&t, Act::Tab, 0), Some(Click::Open(Screen::Camp)), "the town hall's side tabs work here");
-    assert_eq!(r(&t, Act::Tab, 2), Some(Click::Open(Screen::Permissions(2))));
-    assert_eq!(r(&t, Act::Link, super::ids::Link::Rooms.row()), Some(Click::Open(Screen::Rooms)));
+    assert_eq!(r(&t, Act::SheetTab, 0), Some(Click::Open(Screen::Camp)), "the colony side tabs work here");
+    assert_eq!(r(&t, Act::SheetTab, 7), Some(Click::Open(Screen::Permissions(2))));
+    assert_eq!(r(&t, Act::Back, 0), Some(Click::Open(Screen::Camp)));
     assert_eq!(r(&t, Act::Close, 0), Some(Click::Close));
     assert_eq!(r(&t, Act::OrderStep, 3), Some(Click::OrderStep { id: ids[1], up: true }));
     assert_eq!(r(&t, Act::OrderStep, 2), Some(Click::OrderStep { id: ids[1], up: false }));
@@ -549,7 +549,7 @@ fn right_page(f: &compose::Frame) -> Vec<String> {
     f.cmds
         .iter()
         .filter_map(|c| match c {
-            Cmd::Text { text, at, .. } if at[0] == layout::RIGHT_PAGE => Some(text.clone()),
+            Cmd::Text { text, at, .. } if at[0] == 216.0 => Some(text.clone()),
             _ => None,
         })
         .collect()
@@ -626,12 +626,15 @@ fn the_stockpile_note_is_only_for_a_topic_that_has_not_started() {
 
 #[test]
 fn a_cost_wraps_between_its_entries_and_the_effect_has_its_tooltip() {
-    let v = sample_research(true, Some(1), NodeState::Running(45));
+    let mut v = sample_research(true, Some(1), NodeState::Running(45));
+    if let Body::Research(r) = &mut v.body {
+        r.detail.as_mut().unwrap().cost = "8 iron ingot, 4 coal, 12 cobblestone".into();
+    }
     let f = run(&v, 0, [0.0, 0.0]);
     let lines = right_page(&f);
-    assert!(lines.iter().any(|l| l == "4 coal"), "{lines:?}");
+    assert!(lines.iter().any(|l| l == "12 cobblestone"), "{lines:?}");
     let at = f.cmds.iter().find_map(|c| match c {
-        Cmd::Text { text, at, .. } if text.starts_with("Fortune") => Some(*at),
+        Cmd::Text { text, at, .. } if text.starts_with("Fortune ore") => Some(*at),
         _ => None,
     });
     let [x, y] = at.expect("the second effect");
@@ -719,10 +722,11 @@ fn rp5_work_orders_damaged_section_rows_counts_and_actions() {
     assert!(t.iter().any(|s| s.contains("residence 1") && s.contains("2")), "{t:?}");
     assert!(t.iter().any(|s| s.contains("Waiting for the fire")), "{t:?}");
     let hits = sends(&f);
-    // Hall repair is disabled (fire), residence repair is enabled.
+    // Hall repair is disabled (fire), residence repair is enabled; Damaged rows have no Clear button.
     assert!(hits.contains(&(Act::DamageRepair, 0, false)), "{hits:?}");
     assert!(hits.contains(&(Act::DamageRepair, 1, true)), "{hits:?}");
-    assert!(hits.contains(&(Act::DamageClear, 1, true)), "{hits:?}");
+    assert!(!t.iter().any(|s| s == "Clear"), "Damaged rows must not offer Clear: {t:?}");
+    assert!(Id::decode((77 << 16) | 1).is_none(), "removed DamageClear wire id must not decode");
 
     // Clicking Repair on the residence lifts pause and orders repair even with repair_auto false.
     let repair_click = build::resolve(&targets, Id::new(Act::DamageRepair, 1)).unwrap();
@@ -730,16 +734,7 @@ fn rp5_work_orders_damaged_section_rows_counts_and_actions() {
     crate::core::screens::apply(&mut camp, Screen::WorkOrders(0), &repair_click, false);
     assert!(!camp.damage.paused.contains(&res_origin));
     assert!(camp.ghost_order(res_origin).is_some());
-
-    // Clicking Clear twice on the residence removes its ghosts and its repair order.
-    let clear_click = build::resolve(&targets, Id::new(Act::DamageClear, 1)).unwrap();
-    assert_eq!(clear_click, Click::DamageClear { building: res_origin });
-    crate::core::screens::apply(&mut camp, Screen::WorkOrders(0), &clear_click, false);
-    assert!(camp.clear_armed(res_origin));
     assert_eq!(camp.damage.ghosts().iter().filter(|g| g.building == res_origin).count(), 2);
-    crate::core::screens::apply(&mut camp, Screen::WorkOrders(0), &clear_click, false);
-    assert_eq!(camp.damage.ghosts().iter().filter(|g| g.building == res_origin).count(), 0);
-    assert!(camp.ghost_order(res_origin).is_none());
 }
 
 #[test]

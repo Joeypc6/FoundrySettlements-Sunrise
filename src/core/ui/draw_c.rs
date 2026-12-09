@@ -11,41 +11,61 @@ use crate::core::ui::orders::{Orders, Requests};
 use crate::core::ui::research::{NodeState, Research};
 use crate::core::ui::rooms::Rooms;
 
-/// The lists' rows and rectangles. `bx` is the book's left edge.
-pub(super) fn geom(view: &View, bx: f32) -> Option<ListGeom> {
+/// The lists' rows and rectangles on the shared paper page.
+pub(super) fn geom(view: &View) -> Option<ListGeom> {
     Some(match &view.body {
         Body::Orders(o) => ListGeom {
-            rect: [bx + LEFT_PAGE, WORK_LIST_Y, 306.0, 150.0],
+            rect: [CONTENT_X, WORK_LIST_Y, CONTENT_W, 150.0],
             row_h: 30.0,
             rows: o.rows.len() + if o.damaged.is_empty() { 0 } else { 1 + o.damaged.len() },
         },
-        Body::Requests(q) => ListGeom { rect: [bx + LEFT_PAGE, WORK_LIST_Y, 306.0, 150.0], row_h: 30.0, rows: q.rows.len() },
-        Body::Research(r) => ListGeom { rect: [bx + LEFT_PAGE, TREE_Y, 129.0, 128.0], row_h: 16.0, rows: r.nodes.len() },
+        Body::Requests(q) => ListGeom { rect: [CONTENT_X, WORK_LIST_Y, CONTENT_W, 150.0], row_h: 30.0, rows: q.rows.len() },
+        Body::Rooms(r) => ListGeom { rect: [CONTENT_X, ROOMS_LIST_Y, CONTENT_W, 84.0], row_h: 12.0, rows: r.rows.len() },
+        Body::Research(r) => ListGeom { rect: [CONTENT_X, TREE_Y, TREE_W, 144.0], row_h: 16.0, rows: r.nodes.len() },
         _ => return None,
     })
 }
 
-const WORK_LIST_Y: f32 = 66.0;
-const ROOMS_X: f32 = paper::PX + 26.0;
-const ROOMS_W: f32 = 330.0;
+const CONTENT_X: f32 = paper::PX + 26.0;
+const CONTENT_W: f32 = 330.0;
+const WORK_LIST_Y: f32 = 54.0;
+const ROOMS_X: f32 = CONTENT_X;
+const ROOMS_W: f32 = CONTENT_W;
 const ROOMS_LIST_Y: f32 = 48.0;
-const TREE_Y: f32 = 60.0;
-/// Where the research details must end (the buttons start below).
-const DETAIL_BOTTOM: f32 = 198.0;
-/// Where the rooms' detail pane starts.
+const TREE_Y: f32 = 56.0;
+const TREE_W: f32 = 144.0;
+const DETAIL_X: f32 = CONTENT_X + 170.0;
+const DETAIL_W: f32 = 178.0;
+const DETAIL_BOTTOM: f32 = 190.0;
 const ROOM_DETAIL_Y: f32 = 136.0;
 
-pub(super) fn rooms_geom(r: &Rooms) -> ListGeom {
-    ListGeom { rect: [ROOMS_X, ROOMS_LIST_Y, ROOMS_W, 84.0], row_h: 12.0, rows: r.rows.len() }
-}
-
-pub(super) fn compose_rooms(view: &View, rooms: &Rooms, scroll: usize, env: &Env) -> Frame {
-    let geom = rooms_geom(rooms);
+pub(super) fn compose(view: &View, scroll: usize, env: &Env) -> Frame {
+    let geom = geom(view).unwrap_or_else(empty_geom);
     let scroll = geom.clamp(scroll as i64);
     let mut c = C { env, cmds: Vec::new(), hits: Vec::new(), scroll: scroll as u16, bx: paper::PX };
-    let tab = crate::core::ui::sheet::tab_of(crate::core::screens::Screen::Rooms);
-    c.paper_page(Some(Window::Colony), view.hidden_tabs, tab, Act::SheetTab, &Txt::key("ui.foundry_settlements.tab_rooms"));
-    let list = c.rooms(rooms, geom, scroll);
+    let list = match &view.body {
+        Body::Orders(o) => {
+            let tab = crate::core::ui::sheet::tab_of(crate::core::screens::Screen::Requests);
+            c.paper_page(Some(Window::Colony), view.hidden_tabs, tab, Act::SheetTab, &Txt::key("ui.foundry_settlements.tab_work_orders"));
+            c.orders(view, o, geom, scroll)
+        }
+        Body::Requests(q) => {
+            let tab = crate::core::ui::sheet::tab_of(crate::core::screens::Screen::Requests);
+            c.paper_page(Some(Window::Colony), view.hidden_tabs, tab, Act::SheetTab, &Txt::key("ui.foundry_settlements.tab_requests"));
+            c.requests(view, q, geom, scroll)
+        }
+        Body::Rooms(r) => {
+            let tab = crate::core::ui::sheet::tab_of(crate::core::screens::Screen::Rooms);
+            c.paper_page(Some(Window::Colony), view.hidden_tabs, tab, Act::SheetTab, &Txt::key("ui.foundry_settlements.tab_rooms"));
+            c.rooms(r, geom, scroll)
+        }
+        Body::Research(r) => {
+            let tab = crate::core::ui::sheet::tab_of(crate::core::screens::Screen::Research);
+            c.paper_page(Some(Window::Colony), view.hidden_tabs, tab, Act::SheetTab, &view.title);
+            c.research(view, r, geom, scroll)
+        }
+        _ => None,
+    };
     c.paper_footer(true);
     if let Some(tip) = c.hits.iter().rev().find(|h| inside(h.rect, env.pointer)).and_then(|h| h.tip.clone()) {
         c.cmds.push(Cmd::Tooltip(tip.split('\n').map(str::to_owned).collect()));
@@ -81,11 +101,6 @@ fn lit(v: impl ToString) -> Txt {
 impl C<'_> {
     fn fmt(&self, key: &str, args: Vec<Txt>) -> String {
         self.txt(&Txt::Key { key: key.to_owned(), args })
-    }
-
-    /// A page title across the whole book (the pages that use both).
-    fn book_title(&mut self, s: &str) {
-        self.center(s, self.bx, BOOK_SIZE[0], TITLE_Y - 2.0, TITLE, false);
     }
 
     /// A button that can't be pressed and isn't a question of rank: its look and label, no hit.
@@ -129,19 +144,17 @@ impl C<'_> {
 
     /// The two tabs of the work orders page: the orders and the requests.
     fn work_tabs(&mut self, current: usize, orders: usize, requests: usize) {
-        let x = self.bx + LEFT_PAGE;
+        let x = CONTENT_X;
         for (i, (key, n)) in [("ui.foundry_settlements.work_tab_orders", orders), ("ui.foundry_settlements.work_tab_requests", requests)].into_iter().enumerate() {
             let label = self.fmt(key, vec![lit(n)]);
             let target = Target::Send(self.id(Act::WorkTab, i as u16));
-            self.button([x + i as f32 * 104.0, 44.0, 100.0, 15.0], &label, true, target, None, i == current);
+            self.button([x + i as f32 * 108.0, 34.0, 104.0, 15.0], &label, true, target, None, i == current);
         }
     }
 
     // ------------------------------------------------------------------ work orders
 
-    pub(super) fn orders(&mut self, view: &View, o: &Orders, geom: ListGeom, scroll: usize) -> Option<ListInfo> {
-        let title = self.key("ui.foundry_settlements.tab_work_orders");
-        self.book_title(&title);
+    fn orders(&mut self, view: &View, o: &Orders, geom: ListGeom, scroll: usize) -> Option<ListInfo> {
         self.work_tabs(0, usize::from(o.total), usize::from(o.requests));
         let manage = view.manage;
         for row in geom.window(scroll) {
@@ -150,15 +163,13 @@ impl C<'_> {
             if row < o.rows.len() {
                 let q = &o.rows[row];
                 self.fill([x, y + 29.0, w, 1.0], 0x30000000);
-                // The name and what it is.
                 let name = self.txt(&q.name);
-                self.fit(&name, x, y + 3.0, 126.0, TITLE);
+                self.fit(&name, x, y + 3.0, 142.0, TITLE);
                 let what = self.txt(&q.what);
-                self.fit(&what, x, y + 16.0, 126.0, MUTED);
-                // The builder (opens their body sheet) and the progress.
-                let bxr = x + 130.0;
+                self.fit(&what, x, y + 16.0, 142.0, MUTED);
+                let bxr = x + 146.0;
                 let tip = format!("{name}\n{}", self.txt(&q.info));
-                self.info([x, y + 1.0, 208.0, 27.0], tip.clone());
+                self.info([x, y + 1.0, 224.0, 27.0], tip.clone());
                 match &q.builder {
                     Some(who) => {
                         let target = Target::Send(self.id(Act::OrderBuilder, row as u16));
@@ -171,14 +182,12 @@ impl C<'_> {
                 }
                 self.bar([bxr, y + 19.0, 52.0, 7.0], f32::from(q.percent()) / 100.0, 0xFF3A6EA5);
                 self.text(&format!("{}%", q.percent()), bxr + 56.0, y + 19.0, INK, false);
-                // The priority: down, the number, up.
                 let (down_tip, up_tip) = (Some(self.key("ui.foundry_settlements.wo_prio_down")), Some(self.key("ui.foundry_settlements.wo_prio_up")));
                 let target = Target::Send(self.id(Act::OrderStep, (row * 2) as u16));
-                self.button([x + 212.0, y + 7.0, MINI[0], MINI[1]], "-", manage, target, down_tip, false);
-                self.center(&q.priority.to_string(), x + 226.0, 26.0, y + 11.0, INK, false);
+                self.button([x + 230.0, y + 7.0, MINI[0], MINI[1]], "-", manage, target, down_tip, false);
+                self.center(&q.priority.to_string(), x + 244.0, 26.0, y + 11.0, INK, false);
                 let target = Target::Send(self.id(Act::OrderStep, (row * 2 + 1) as u16));
-                self.button([x + 252.0, y + 7.0, MINI[0], MINI[1]], "+", manage, target, up_tip, false);
-                // Cancel: the first press asks again.
+                self.button([x + 270.0, y + 7.0, MINI[0], MINI[1]], "+", manage, target, up_tip, false);
                 let (label, tip) = if q.armed {
                     ("ui.foundry_settlements.wo_sure", "screen.foundry_settlements.wo_cancel_again")
                 } else {
@@ -186,28 +195,26 @@ impl C<'_> {
                 };
                 let (label, tip) = (self.key(label), Some(self.key(tip)));
                 let target = Target::Send(self.id(Act::OrderCancel, row as u16));
-                self.button([x + 270.0, y + 7.0, 36.0, 16.0], &label, manage, target, tip, q.armed);
+                self.button([x + 288.0, y + 7.0, 42.0, 16.0], &label, manage, target, tip, q.armed);
             } else if row == o.rows.len() {
-                // REPAIR-RP5: Damaged section header.
                 let heading = self.key("ui.foundry_settlements.damage_section");
                 self.text(&heading, x, y + 12.0, TITLE, false);
                 self.fill([x, y + 24.0, w, 1.0], 0x50000000);
             } else {
-                // REPAIR-RP5: One damaged building row with Repair and Clear.
                 let di = row - o.rows.len() - 1;
                 let d = &o.damaged[di];
                 self.fill([x, y + 29.0, w, 1.0], 0x30000000);
                 let title = self.fmt("ui.foundry_settlements.damage_row", vec![d.name.clone(), lit(d.blocks)]);
-                self.fit(&title, x, y + 3.0, 174.0, TITLE);
+                self.fit(&title, x, y + 3.0, 260.0, TITLE);
                 let needs = self.txt(&d.needs);
                 let (sub, sub_col) = if d.held {
                     (self.key("message.foundry_settlements.repair_held"), BAD)
                 } else {
                     (needs.clone(), MUTED)
                 };
-                self.fit(&sub, x, y + 16.0, 174.0, sub_col);
+                self.fit(&sub, x, y + 16.0, 260.0, sub_col);
                 let tip = if d.held { format!("{title}\n{sub}\n{needs}") } else { format!("{title}\n{needs}") };
-                self.info([x, y + 1.0, 174.0, 27.0], tip);
+                self.info([x, y + 1.0, 260.0, 27.0], tip);
                 let repair_label = self.key("ui.foundry_settlements.damage_repair");
                 let repair_tip = self.key(if d.held {
                     "message.foundry_settlements.repair_held"
@@ -217,27 +224,17 @@ impl C<'_> {
                     "ui.foundry_settlements.damage_repair_tip"
                 });
                 let target = Target::Send(self.id(Act::DamageRepair, di as u16));
-                self.button([x + 178.0, y + 7.0, 62.0, 16.0], &repair_label, manage && !d.held && !d.ordered, target, Some(repair_tip), false);
-                let (clear_label, clear_tip) = if d.armed {
-                    ("ui.foundry_settlements.wo_sure", "ui.foundry_settlements.damage_clear_again")
-                } else {
-                    ("ui.foundry_settlements.damage_clear_short", "ui.foundry_settlements.damage_clear_tip")
-                };
-                let (clear_label, clear_tip) = (self.key(clear_label), Some(self.key(clear_tip)));
-                let target = Target::Send(self.id(Act::DamageClear, di as u16));
-                self.button([x + 244.0, y + 7.0, 62.0, 16.0], &clear_label, manage, target, clear_tip, d.armed);
+                self.button([x + 266.0, y + 7.0, 64.0, 16.0], &repair_label, manage && !d.held && !d.ordered, target, Some(repair_tip), false);
             }
         }
         if o.rows.is_empty() && o.damaged.is_empty() {
             let s = self.key("message.foundry_settlements.wo_none");
-            self.center(&s, self.bx + LEFT_PAGE, 306.0, 110.0, INK, false);
+            self.center(&s, CONTENT_X, CONTENT_W, 110.0, INK, false);
         }
         self.scrollbar(geom, scroll)
     }
 
-    pub(super) fn requests(&mut self, view: &View, q: &Requests, geom: ListGeom, scroll: usize) -> Option<ListInfo> {
-        let title = self.key("ui.foundry_settlements.tab_requests");
-        self.book_title(&title);
+    fn requests(&mut self, view: &View, q: &Requests, geom: ListGeom, scroll: usize) -> Option<ListInfo> {
         self.work_tabs(1, usize::from(q.orders), usize::from(q.total));
         let manage = view.manage;
         for row in geom.window(scroll) {
@@ -246,10 +243,10 @@ impl C<'_> {
             let [x, y, w, _] = r;
             self.fill([x, y + 29.0, w, 1.0], 0x30000000);
             let name = self.txt(&item.name);
-            self.fit(&name, x, y + 3.0, 170.0, TITLE);
+            self.fit(&name, x, y + 3.0, 194.0, TITLE);
             let who = self.txt(&item.who);
-            self.fit(&who, x, y + 16.0, 170.0, MUTED);
-            self.info([x, y + 1.0, 170.0, 27.0], format!("{name}\n{who}"));
+            self.fit(&who, x, y + 16.0, 194.0, MUTED);
+            self.info([x, y + 1.0, 194.0, 27.0], format!("{name}\n{who}"));
             let reason = self.txt(&item.reason);
             let (hand_in, tip) = if item.decor {
                 (self.key("ui.foundry_settlements.req_order_it"), format!("{}\n{reason}", self.key("ui.foundry_settlements.req_order_it_tip")))
@@ -257,17 +254,17 @@ impl C<'_> {
                 (self.key("ui.foundry_settlements.req_hand_in"), reason)
             };
             let target = Target::Send(self.id(Act::RequestHandIn, row as u16));
-            self.button([x + 174.0, y + 7.0, 64.0, 16.0], &hand_in, manage, target, Some(tip), false);
+            self.button([x + 198.0, y + 7.0, 64.0, 16.0], &hand_in, manage, target, Some(tip), false);
             let withdraw = self.key("ui.foundry_settlements.req_withdraw");
             let tip = self.key("ui.foundry_settlements.req_withdraw_tip");
             let target = Target::Send(self.id(Act::RequestWithdraw, row as u16));
-            self.button([x + 242.0, y + 7.0, 64.0, 16.0], &withdraw, manage, target, Some(tip), false);
+            self.button([x + 266.0, y + 7.0, 64.0, 16.0], &withdraw, manage, target, Some(tip), false);
         }
         if q.rows.is_empty() {
             let s = self.key("screen.foundry_settlements.no_requests");
-            self.center(&s, self.bx + LEFT_PAGE, 306.0, 104.0, INK, false);
+            self.center(&s, CONTENT_X, CONTENT_W, 104.0, INK, false);
             let s = self.key("screen.foundry_settlements.no_requests_lore");
-            self.center(&s, self.bx + LEFT_PAGE, 306.0, 118.0, MUTED, false);
+            self.center(&s, CONTENT_X, CONTENT_W, 118.0, MUTED, false);
         }
         self.scrollbar(geom, scroll)
     }
@@ -397,20 +394,16 @@ impl C<'_> {
 
     // ------------------------------------------------------------------ research
 
-    pub(super) fn research(&mut self, view: &View, r: &Research, geom: ListGeom, scroll: usize) -> Option<ListInfo> {
-        let x0 = self.bx + LEFT_PAGE;
+    fn research(&mut self, view: &View, r: &Research, geom: ListGeom, scroll: usize) -> Option<ListInfo> {
+        let x0 = CONTENT_X;
         let manage = view.manage;
-        let title = self.txt(&view.title);
-        self.book_title(&title);
-        // The branches: the tabs.
         let n = r.branches.len().max(1) as f32;
-        let w = ((306.0 - 4.0 * (n - 1.0)) / n).floor();
+        let w = ((348.0 - 4.0 * (n - 1.0)) / n).floor();
         for (i, b) in r.branches.iter().enumerate() {
             let label = format!("{} {}/{}", b.name, b.done, b.total);
             let target = Target::Send(self.id(Act::ResearchTab, i as u16));
-            self.button([x0 + i as f32 * (w + 4.0), 38.0, w, 16.0], &label, true, target, None, usize::from(r.branch) == i);
+            self.button([x0 + i as f32 * (w + 4.0), 34.0, w, 16.0], &label, true, target, None, usize::from(r.branch) == i);
         }
-        // The tree: one row per topic, indented by its tier.
         for row in geom.window(scroll) {
             let Some(rect) = geom.row_rect(row, scroll) else { continue };
             let node = &r.nodes[row];
@@ -426,7 +419,6 @@ impl C<'_> {
                 self.fill([nx + 1.0, y + 12.0, ((nw - 2.0) * f32::from(p) / 100.0).round(), 2.0], 0xFF3A6EA5);
             }
             let colour = if node.state == NodeState::Locked { OFF_LABEL } else { INK };
-            // Centred in the bar as a button's label is.
             self.fit(&node.name, nx + 3.0, y + (15.0 - 8.0) / 2.0 - 1.0, nw - 20.0, colour);
             match node_icon(node.state) {
                 Some(icon) => self.sprite(icon, [x + rw - 14.0, y + 2.0, 11.0, 11.0]),
@@ -439,81 +431,71 @@ impl C<'_> {
             self.hit([x, y, rw, 15.0], target, true, None);
         }
         let info = self.scrollbar(geom, scroll);
-        // The details of the chosen topic.
-        let rx = self.bx + RIGHT_PAGE;
         match &r.detail {
-            Some(d) => self.research_detail(d, r.note.as_ref(), rx, manage),
+            Some(d) => self.research_detail(d, r.note.as_ref(), DETAIL_X, manage),
             None => {
                 let s = self.key("ui.foundry_settlements.research_hint");
-                for (i, line) in self.wrap(&s, PAGE_W).into_iter().enumerate() {
-                    self.text(&line, rx, TREE_Y + 4.0 + 11.0 * i as f32, MUTED, false);
+                for (i, line) in self.wrap(&s, DETAIL_W).into_iter().enumerate() {
+                    self.text(&line, DETAIL_X, TREE_Y + 4.0 + 11.0 * i as f32, MUTED, false);
                 }
             }
         }
-        let back = self.key("screen.foundry_settlements.back");
-        let target = Target::Send(self.id(Act::Back, 0));
-        self.button([x0, 200.0, 86.0, BUTTON_H], &back, true, target, None, false);
         info
     }
 
     fn research_detail(&mut self, d: &crate::core::ui::research::NodeDetail, note: Option<&Txt>, rx: f32, manage: bool) {
-        // The page from top to bottom: every text wrapped whole, `None` for the progress bar.
         let mut rows: Vec<Option<(String, u32)>> = Vec::new();
         let add = |rows: &mut Vec<Option<(String, u32)>>, lines: Vec<String>, argb: u32| rows.extend(lines.into_iter().map(|l| Some((l, argb))));
-        add(&mut rows, self.wrap(&d.name, PAGE_W), TITLE);
-        add(&mut rows, self.wrap(&d.subtitle, PAGE_W), MUTED);
+        add(&mut rows, self.wrap(&d.name, DETAIL_W), TITLE);
+        add(&mut rows, self.wrap(&d.subtitle, DETAIL_W), MUTED);
         let colour = match d.state {
             NodeState::Done => GOOD,
             NodeState::Locked => BAD,
             _ => INK,
         };
-        add(&mut rows, self.wrap(&self.txt(&d.status), PAGE_W), colour);
+        add(&mut rows, self.wrap(&self.txt(&d.status), DETAIL_W), colour);
         if matches!(d.state, NodeState::Running(_)) {
             rows.push(None);
         }
-        // Why the last start failed: only for a topic that can be started and hasn't (a locked one's status
-        // already says why).
         if let Some(note) = note.filter(|_| d.state == NodeState::Available) {
-            add(&mut rows, self.wrap(&self.txt(note), PAGE_W), BAD);
+            add(&mut rows, self.wrap(&self.txt(note), DETAIL_W), BAD);
         }
         if !d.cost.is_empty() {
             let s = self.fmt("screen.foundry_settlements.research_cost_line", vec![lit(&d.cost)]);
-            add(&mut rows, self.wrap_list(&s, PAGE_W), INK);
+            add(&mut rows, self.wrap_list(&s, DETAIL_W), INK);
         }
         let mut tips: Vec<(std::ops::Range<usize>, String)> = Vec::new();
         if !d.hours.is_empty() {
             let from = rows.len();
-            add(&mut rows, self.wrap(&self.fmt("ui.foundry_settlements.research_hours", vec![lit(&d.hours)]), PAGE_W), INK);
+            add(&mut rows, self.wrap(&self.fmt("ui.foundry_settlements.research_hours", vec![lit(&d.hours)]), DETAIL_W), INK);
             tips.push((from..rows.len(), self.fmt("screen.foundry_settlements.research_time", vec![lit(&d.hours)])));
         }
         for (name, works) in &d.effects {
             let s = if *works { name.clone() } else { self.fmt("ui.foundry_settlements.research_effect_pending", vec![lit(name)]) };
             let from = rows.len();
-            add(&mut rows, self.wrap(&s, PAGE_W), if *works { INK } else { MUTED });
+            add(&mut rows, self.wrap(&s, DETAIL_W), if *works { INK } else { MUTED });
             tips.push((from..rows.len(), s));
         }
         let whole = rows.iter().flatten().map(|r| r.0.as_str()).collect::<Vec<_>>().join("\n");
         let mut y = TREE_Y;
         for (i, row) in rows.iter().enumerate() {
-            // Every topic of the tree fits; should a translation not, the page's tooltip has it all.
             if y + 8.0 > DETAIL_BOTTOM {
-                self.info([rx, TREE_Y, PAGE_W, DETAIL_BOTTOM - TREE_Y], whole);
+                self.info([rx, TREE_Y, DETAIL_W, DETAIL_BOTTOM - TREE_Y], whole);
                 break;
             }
             match row {
                 Some((line, argb)) => self.text(line, rx, y, *argb, false),
                 None => {
                     let NodeState::Running(p) = d.state else { continue };
-                    self.bar([rx, y, PAGE_W, 7.0], f32::from(p) / 100.0, 0xFF3A6EA5);
+                    self.bar([rx, y, DETAIL_W, 7.0], f32::from(p) / 100.0, 0xFF3A6EA5);
                 }
             }
             if let Some((_, tip)) = tips.iter().find(|t| t.0.contains(&i)) {
-                self.info([rx, y - 0.5, PAGE_W, 9.0], tip.clone());
+                self.info([rx, y - 0.5, DETAIL_W, 9.0], tip.clone());
             }
             y += 9.0;
         }
-        // Start or cancel (only the rank that manages huts may; a finished or locked topic offers neither).
-        let rect = [rx + 4.0, 200.0, PAGE_W - 8.0, BUTTON_H];
+        let rect = [rx, 192.0, DETAIL_W, BUTTON_H];
         match d.state {
             NodeState::Available => {
                 let label = self.key("ui.foundry_settlements.research_start_button");
