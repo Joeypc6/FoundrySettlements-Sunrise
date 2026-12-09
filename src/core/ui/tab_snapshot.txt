@@ -26,25 +26,28 @@
 == Colonist(ColonistId(1))
   sprite tab_left_side1 [6.0, 10.0, 32.0, 26.0]
   sprite main [11.0, 13.0, 20.0, 20.0]
-  sprite tab_left_side2 [0.0, 38.0, 32.0, 26.0]
-  sprite stats [5.0, 41.0, 20.0, 20.0]
-  sprite tab_left_side3 [0.0, 66.0, 32.0, 26.0]
-  sprite requests [5.0, 69.0, 20.0, 20.0]
-  sprite tab_left_side4 [0.0, 94.0, 32.0, 26.0]
-  sprite happiness [5.0, 97.0, 20.0, 20.0]
-  sprite tab_left_side1 [0.0, 122.0, 32.0, 26.0]
-  sprite workers [5.0, 125.0, 20.0, 20.0]
-  sprite tab_left_side2 [0.0, 150.0, 32.0, 26.0]
-  sprite inventory [5.0, 153.0, 20.0, 20.0]
-  sprite tab_left_side1 [0.0, 178.0, 32.0, 26.0]
-  sprite family [5.0, 181.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 36.0, 32.0, 26.0]
+  sprite stats [5.0, 39.0, 20.0, 20.0]
+  sprite tab_left_side3 [0.0, 62.0, 32.0, 26.0]
+  sprite info [5.0, 65.0, 20.0, 20.0]
+  sprite tab_left_side4 [0.0, 88.0, 32.0, 26.0]
+  sprite requests [5.0, 91.0, 20.0, 20.0]
+  sprite tab_left_side1 [0.0, 114.0, 32.0, 26.0]
+  sprite happiness [5.0, 117.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 140.0, 32.0, 26.0]
+  sprite workers [5.0, 143.0, 20.0, 20.0]
+  sprite tab_left_side1 [0.0, 166.0, 32.0, 26.0]
+  sprite inventory [5.0, 169.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 192.0, 32.0, 26.0]
+  sprite family [5.0, 195.0, 20.0, 20.0]
   tab [0.0, 10.0, 38.0, 26.0] Some("Overview") -> Some(Open(ColonistTab(ColonistId(1), 0)))
-  tab [0.0, 38.0, 38.0, 26.0] Some("Health") -> Some(Open(ColonistTab(ColonistId(1), 1)))
-  tab [0.0, 66.0, 38.0, 26.0] Some("Operations") -> Some(Open(ColonistTab(ColonistId(1), 2)))
-  tab [0.0, 94.0, 38.0, 26.0] Some("Mood") -> Some(Open(ColonistTab(ColonistId(1), 3)))
-  tab [0.0, 122.0, 38.0, 26.0] Some("Skills") -> Some(Open(ColonistTab(ColonistId(1), 4)))
-  tab [0.0, 150.0, 38.0, 26.0] Some("Gear and rooms") -> Some(Open(ColonistTab(ColonistId(1), 5)))
-  tab [0.0, 178.0, 38.0, 26.0] Some("Social") -> Some(Open(ColonistTab(ColonistId(1), 6)))
+  tab [0.0, 36.0, 38.0, 26.0] Some("Health") -> Some(Open(ColonistTab(ColonistId(1), 1)))
+  tab [0.0, 62.0, 38.0, 26.0] Some("Issues") -> Some(Open(ColonistTab(ColonistId(1), 2)))
+  tab [0.0, 88.0, 38.0, 26.0] Some("Operations") -> Some(Open(ColonistTab(ColonistId(1), 3)))
+  tab [0.0, 114.0, 38.0, 26.0] Some("Mood") -> Some(Open(ColonistTab(ColonistId(1), 4)))
+  tab [0.0, 140.0, 38.0, 26.0] Some("Skills") -> Some(Open(ColonistTab(ColonistId(1), 5)))
+  tab [0.0, 166.0, 38.0, 26.0] Some("Gear and rooms") -> Some(Open(ColonistTab(ColonistId(1), 6)))
+  tab [0.0, 192.0, 38.0, 26.0] Some("Social") -> Some(Open(ColonistTab(ColonistId(1), 7)))
   page tab 0 row_h 17 back true title Key { key: "screen.foundry_settlements.colonist_title", args: [Lit("C0"), Lit("1")] } sub Key { key: "screen.foundry_settlements.sheet_role_mood", args: [Key { key: "work.foundry_settlements.farm", args: [] }, Key { key: "mood.foundry_settlements.content", args: [] }] }
   Text { text: Key { key: "screen.foundry_settlements.doing", args: [Key { key: "status.foundry_settlements.idle", args: [] }] }, tone: Ink } => Nothing
   Meter { label: Key { key: "ui.foundry_settlements.body_health", args: [] }, value: Lit("14 / 20"), pct: 70, tone: Good } => Nothing
@@ -58,7 +61,7 @@
   Hint { text: Key { key: "trait.foundry_settlements.pessimist", args: [] }, tip: Key { key: "trait_desc.foundry_settlements.pessimist", args: [] } } => Nothing
   Hint { text: Key { key: "trait.foundry_settlements.too_smart", args: [] }, tip: Key { key: "trait_desc.foundry_settlements.too_smart", args: [] } } => Nothing
   Button { lead: None, label: Key { key: "screen.foundry_settlements.operations_button", args: [] }, tip: Some(Key { key: "screen.foundry_settlements.operations_lore", args: [] }), enabled: true, marked: false } => Open(Operations(ColonistId(1)))
-  Button { lead: None, label: Key { key: "ui.foundry_settlements.body_banish", args: [] }, tip: Some(Key { key: "ui.foundry_settlements.body_banish_tip", args: [] }), enabled: true, marked: false } => Open(ColonistTab(ColonistId(1), 7))
+  Button { lead: None, label: Key { key: "ui.foundry_settlements.body_banish", args: [] }, tip: Some(Key { key: "ui.foundry_settlements.body_banish_tip", args: [] }), enabled: true, marked: false } => Open(ColonistTab(ColonistId(1), 8))
   Header(Key { key: "ui.foundry_settlements.response_header", args: [] }) => Nothing
   Button { lead: Some(Key { key: "ui.foundry_settlements.draft_state", args: [] }), label: Key { key: "ui.foundry_settlements.draft", args: [] }, tip: Some(Key { key: "ui.foundry_settlements.draft_tip", args: [] }), enabled: true, marked: false } => Draft { id: ColonistId(1), on: true }
   Button { lead: Some(Key { key: "ui.foundry_settlements.response_default", args: [Key { key: "ui.foundry_settlements.response_attack", args: [] }] }), label: Key { key: "ui.foundry_settlements.outfit_chosen", args: [] }, tip: None, enabled: false, marked: true } => Response { id: ColonistId(1), response: None }
@@ -356,25 +359,28 @@
 == ColonistTab(ColonistId(1), 0)
   sprite tab_left_side1 [6.0, 10.0, 32.0, 26.0]
   sprite main [11.0, 13.0, 20.0, 20.0]
-  sprite tab_left_side2 [0.0, 38.0, 32.0, 26.0]
-  sprite stats [5.0, 41.0, 20.0, 20.0]
-  sprite tab_left_side3 [0.0, 66.0, 32.0, 26.0]
-  sprite requests [5.0, 69.0, 20.0, 20.0]
-  sprite tab_left_side4 [0.0, 94.0, 32.0, 26.0]
-  sprite happiness [5.0, 97.0, 20.0, 20.0]
-  sprite tab_left_side1 [0.0, 122.0, 32.0, 26.0]
-  sprite workers [5.0, 125.0, 20.0, 20.0]
-  sprite tab_left_side2 [0.0, 150.0, 32.0, 26.0]
-  sprite inventory [5.0, 153.0, 20.0, 20.0]
-  sprite tab_left_side1 [0.0, 178.0, 32.0, 26.0]
-  sprite family [5.0, 181.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 36.0, 32.0, 26.0]
+  sprite stats [5.0, 39.0, 20.0, 20.0]
+  sprite tab_left_side3 [0.0, 62.0, 32.0, 26.0]
+  sprite info [5.0, 65.0, 20.0, 20.0]
+  sprite tab_left_side4 [0.0, 88.0, 32.0, 26.0]
+  sprite requests [5.0, 91.0, 20.0, 20.0]
+  sprite tab_left_side1 [0.0, 114.0, 32.0, 26.0]
+  sprite happiness [5.0, 117.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 140.0, 32.0, 26.0]
+  sprite workers [5.0, 143.0, 20.0, 20.0]
+  sprite tab_left_side1 [0.0, 166.0, 32.0, 26.0]
+  sprite inventory [5.0, 169.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 192.0, 32.0, 26.0]
+  sprite family [5.0, 195.0, 20.0, 20.0]
   tab [0.0, 10.0, 38.0, 26.0] Some("Overview") -> Some(Open(ColonistTab(ColonistId(1), 0)))
-  tab [0.0, 38.0, 38.0, 26.0] Some("Health") -> Some(Open(ColonistTab(ColonistId(1), 1)))
-  tab [0.0, 66.0, 38.0, 26.0] Some("Operations") -> Some(Open(ColonistTab(ColonistId(1), 2)))
-  tab [0.0, 94.0, 38.0, 26.0] Some("Mood") -> Some(Open(ColonistTab(ColonistId(1), 3)))
-  tab [0.0, 122.0, 38.0, 26.0] Some("Skills") -> Some(Open(ColonistTab(ColonistId(1), 4)))
-  tab [0.0, 150.0, 38.0, 26.0] Some("Gear and rooms") -> Some(Open(ColonistTab(ColonistId(1), 5)))
-  tab [0.0, 178.0, 38.0, 26.0] Some("Social") -> Some(Open(ColonistTab(ColonistId(1), 6)))
+  tab [0.0, 36.0, 38.0, 26.0] Some("Health") -> Some(Open(ColonistTab(ColonistId(1), 1)))
+  tab [0.0, 62.0, 38.0, 26.0] Some("Issues") -> Some(Open(ColonistTab(ColonistId(1), 2)))
+  tab [0.0, 88.0, 38.0, 26.0] Some("Operations") -> Some(Open(ColonistTab(ColonistId(1), 3)))
+  tab [0.0, 114.0, 38.0, 26.0] Some("Mood") -> Some(Open(ColonistTab(ColonistId(1), 4)))
+  tab [0.0, 140.0, 38.0, 26.0] Some("Skills") -> Some(Open(ColonistTab(ColonistId(1), 5)))
+  tab [0.0, 166.0, 38.0, 26.0] Some("Gear and rooms") -> Some(Open(ColonistTab(ColonistId(1), 6)))
+  tab [0.0, 192.0, 38.0, 26.0] Some("Social") -> Some(Open(ColonistTab(ColonistId(1), 7)))
   page tab 0 row_h 17 back true title Key { key: "screen.foundry_settlements.colonist_title", args: [Lit("C0"), Lit("1")] } sub Key { key: "screen.foundry_settlements.sheet_role_mood", args: [Key { key: "work.foundry_settlements.farm", args: [] }, Key { key: "mood.foundry_settlements.content", args: [] }] }
   Text { text: Key { key: "screen.foundry_settlements.doing", args: [Key { key: "status.foundry_settlements.idle", args: [] }] }, tone: Ink } => Nothing
   Meter { label: Key { key: "ui.foundry_settlements.body_health", args: [] }, value: Lit("14 / 20"), pct: 70, tone: Good } => Nothing
@@ -388,7 +394,7 @@
   Hint { text: Key { key: "trait.foundry_settlements.pessimist", args: [] }, tip: Key { key: "trait_desc.foundry_settlements.pessimist", args: [] } } => Nothing
   Hint { text: Key { key: "trait.foundry_settlements.too_smart", args: [] }, tip: Key { key: "trait_desc.foundry_settlements.too_smart", args: [] } } => Nothing
   Button { lead: None, label: Key { key: "screen.foundry_settlements.operations_button", args: [] }, tip: Some(Key { key: "screen.foundry_settlements.operations_lore", args: [] }), enabled: true, marked: false } => Open(Operations(ColonistId(1)))
-  Button { lead: None, label: Key { key: "ui.foundry_settlements.body_banish", args: [] }, tip: Some(Key { key: "ui.foundry_settlements.body_banish_tip", args: [] }), enabled: true, marked: false } => Open(ColonistTab(ColonistId(1), 7))
+  Button { lead: None, label: Key { key: "ui.foundry_settlements.body_banish", args: [] }, tip: Some(Key { key: "ui.foundry_settlements.body_banish_tip", args: [] }), enabled: true, marked: false } => Open(ColonistTab(ColonistId(1), 8))
   Header(Key { key: "ui.foundry_settlements.response_header", args: [] }) => Nothing
   Button { lead: Some(Key { key: "ui.foundry_settlements.draft_state", args: [] }), label: Key { key: "ui.foundry_settlements.draft", args: [] }, tip: Some(Key { key: "ui.foundry_settlements.draft_tip", args: [] }), enabled: true, marked: false } => Draft { id: ColonistId(1), on: true }
   Button { lead: Some(Key { key: "ui.foundry_settlements.response_default", args: [Key { key: "ui.foundry_settlements.response_attack", args: [] }] }), label: Key { key: "ui.foundry_settlements.outfit_chosen", args: [] }, tip: None, enabled: false, marked: true } => Response { id: ColonistId(1), response: None }
@@ -399,25 +405,28 @@
 == ColonistTab(ColonistId(1), 1)
   sprite tab_left_side1 [0.0, 10.0, 32.0, 26.0]
   sprite main [5.0, 13.0, 20.0, 20.0]
-  sprite tab_left_side2 [6.0, 38.0, 32.0, 26.0]
-  sprite stats [11.0, 41.0, 20.0, 20.0]
-  sprite tab_left_side3 [0.0, 66.0, 32.0, 26.0]
-  sprite requests [5.0, 69.0, 20.0, 20.0]
-  sprite tab_left_side4 [0.0, 94.0, 32.0, 26.0]
-  sprite happiness [5.0, 97.0, 20.0, 20.0]
-  sprite tab_left_side1 [0.0, 122.0, 32.0, 26.0]
-  sprite workers [5.0, 125.0, 20.0, 20.0]
-  sprite tab_left_side2 [0.0, 150.0, 32.0, 26.0]
-  sprite inventory [5.0, 153.0, 20.0, 20.0]
-  sprite tab_left_side1 [0.0, 178.0, 32.0, 26.0]
-  sprite family [5.0, 181.0, 20.0, 20.0]
+  sprite tab_left_side2 [6.0, 36.0, 32.0, 26.0]
+  sprite stats [11.0, 39.0, 20.0, 20.0]
+  sprite tab_left_side3 [0.0, 62.0, 32.0, 26.0]
+  sprite info [5.0, 65.0, 20.0, 20.0]
+  sprite tab_left_side4 [0.0, 88.0, 32.0, 26.0]
+  sprite requests [5.0, 91.0, 20.0, 20.0]
+  sprite tab_left_side1 [0.0, 114.0, 32.0, 26.0]
+  sprite happiness [5.0, 117.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 140.0, 32.0, 26.0]
+  sprite workers [5.0, 143.0, 20.0, 20.0]
+  sprite tab_left_side1 [0.0, 166.0, 32.0, 26.0]
+  sprite inventory [5.0, 169.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 192.0, 32.0, 26.0]
+  sprite family [5.0, 195.0, 20.0, 20.0]
   tab [0.0, 10.0, 38.0, 26.0] Some("Overview") -> Some(Open(ColonistTab(ColonistId(1), 0)))
-  tab [0.0, 38.0, 38.0, 26.0] Some("Health") -> Some(Open(ColonistTab(ColonistId(1), 1)))
-  tab [0.0, 66.0, 38.0, 26.0] Some("Operations") -> Some(Open(ColonistTab(ColonistId(1), 2)))
-  tab [0.0, 94.0, 38.0, 26.0] Some("Mood") -> Some(Open(ColonistTab(ColonistId(1), 3)))
-  tab [0.0, 122.0, 38.0, 26.0] Some("Skills") -> Some(Open(ColonistTab(ColonistId(1), 4)))
-  tab [0.0, 150.0, 38.0, 26.0] Some("Gear and rooms") -> Some(Open(ColonistTab(ColonistId(1), 5)))
-  tab [0.0, 178.0, 38.0, 26.0] Some("Social") -> Some(Open(ColonistTab(ColonistId(1), 6)))
+  tab [0.0, 36.0, 38.0, 26.0] Some("Health") -> Some(Open(ColonistTab(ColonistId(1), 1)))
+  tab [0.0, 62.0, 38.0, 26.0] Some("Issues") -> Some(Open(ColonistTab(ColonistId(1), 2)))
+  tab [0.0, 88.0, 38.0, 26.0] Some("Operations") -> Some(Open(ColonistTab(ColonistId(1), 3)))
+  tab [0.0, 114.0, 38.0, 26.0] Some("Mood") -> Some(Open(ColonistTab(ColonistId(1), 4)))
+  tab [0.0, 140.0, 38.0, 26.0] Some("Skills") -> Some(Open(ColonistTab(ColonistId(1), 5)))
+  tab [0.0, 166.0, 38.0, 26.0] Some("Gear and rooms") -> Some(Open(ColonistTab(ColonistId(1), 6)))
+  tab [0.0, 192.0, 38.0, 26.0] Some("Social") -> Some(Open(ColonistTab(ColonistId(1), 7)))
   page tab 1 row_h 12 back true title Key { key: "screen.foundry_settlements.colonist_title", args: [Lit("C0"), Lit("1")] } sub Key { key: "screen.foundry_settlements.sheet_role_mood", args: [Key { key: "work.foundry_settlements.farm", args: [] }, Key { key: "mood.foundry_settlements.content", args: [] }] }
   Header(Key { key: "ui.foundry_settlements.body_capacities", args: [] }) => Nothing
   Meter { label: Key { key: "ui.foundry_settlements.cap_consciousness", args: [] }, value: Lit("100%"), pct: 100, tone: Good } => Nothing
@@ -483,53 +492,87 @@
 == ColonistTab(ColonistId(1), 2)
   sprite tab_left_side1 [0.0, 10.0, 32.0, 26.0]
   sprite main [5.0, 13.0, 20.0, 20.0]
-  sprite tab_left_side2 [0.0, 38.0, 32.0, 26.0]
-  sprite stats [5.0, 41.0, 20.0, 20.0]
-  sprite tab_left_side3 [6.0, 66.0, 32.0, 26.0]
-  sprite requests [11.0, 69.0, 20.0, 20.0]
-  sprite tab_left_side4 [0.0, 94.0, 32.0, 26.0]
-  sprite happiness [5.0, 97.0, 20.0, 20.0]
-  sprite tab_left_side1 [0.0, 122.0, 32.0, 26.0]
-  sprite workers [5.0, 125.0, 20.0, 20.0]
-  sprite tab_left_side2 [0.0, 150.0, 32.0, 26.0]
-  sprite inventory [5.0, 153.0, 20.0, 20.0]
-  sprite tab_left_side1 [0.0, 178.0, 32.0, 26.0]
-  sprite family [5.0, 181.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 36.0, 32.0, 26.0]
+  sprite stats [5.0, 39.0, 20.0, 20.0]
+  sprite tab_left_side3 [6.0, 62.0, 32.0, 26.0]
+  sprite info [11.0, 65.0, 20.0, 20.0]
+  sprite tab_left_side4 [0.0, 88.0, 32.0, 26.0]
+  sprite requests [5.0, 91.0, 20.0, 20.0]
+  sprite tab_left_side1 [0.0, 114.0, 32.0, 26.0]
+  sprite happiness [5.0, 117.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 140.0, 32.0, 26.0]
+  sprite workers [5.0, 143.0, 20.0, 20.0]
+  sprite tab_left_side1 [0.0, 166.0, 32.0, 26.0]
+  sprite inventory [5.0, 169.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 192.0, 32.0, 26.0]
+  sprite family [5.0, 195.0, 20.0, 20.0]
   tab [0.0, 10.0, 38.0, 26.0] Some("Overview") -> Some(Open(ColonistTab(ColonistId(1), 0)))
-  tab [0.0, 38.0, 38.0, 26.0] Some("Health") -> Some(Open(ColonistTab(ColonistId(1), 1)))
-  tab [0.0, 66.0, 38.0, 26.0] Some("Operations") -> Some(Open(ColonistTab(ColonistId(1), 2)))
-  tab [0.0, 94.0, 38.0, 26.0] Some("Mood") -> Some(Open(ColonistTab(ColonistId(1), 3)))
-  tab [0.0, 122.0, 38.0, 26.0] Some("Skills") -> Some(Open(ColonistTab(ColonistId(1), 4)))
-  tab [0.0, 150.0, 38.0, 26.0] Some("Gear and rooms") -> Some(Open(ColonistTab(ColonistId(1), 5)))
-  tab [0.0, 178.0, 38.0, 26.0] Some("Social") -> Some(Open(ColonistTab(ColonistId(1), 6)))
-  page tab 2 row_h 24 back true title Key { key: "screen.foundry_settlements.colonist_title", args: [Lit("C0"), Lit("1")] } sub Key { key: "screen.foundry_settlements.sheet_role_mood", args: [Key { key: "work.foundry_settlements.farm", args: [] }, Key { key: "mood.foundry_settlements.content", args: [] }] }
+  tab [0.0, 36.0, 38.0, 26.0] Some("Health") -> Some(Open(ColonistTab(ColonistId(1), 1)))
+  tab [0.0, 62.0, 38.0, 26.0] Some("Issues") -> Some(Open(ColonistTab(ColonistId(1), 2)))
+  tab [0.0, 88.0, 38.0, 26.0] Some("Operations") -> Some(Open(ColonistTab(ColonistId(1), 3)))
+  tab [0.0, 114.0, 38.0, 26.0] Some("Mood") -> Some(Open(ColonistTab(ColonistId(1), 4)))
+  tab [0.0, 140.0, 38.0, 26.0] Some("Skills") -> Some(Open(ColonistTab(ColonistId(1), 5)))
+  tab [0.0, 166.0, 38.0, 26.0] Some("Gear and rooms") -> Some(Open(ColonistTab(ColonistId(1), 6)))
+  tab [0.0, 192.0, 38.0, 26.0] Some("Social") -> Some(Open(ColonistTab(ColonistId(1), 7)))
+  page tab 2 row_h 13 back true title Key { key: "screen.foundry_settlements.colonist_title", args: [Lit("C0"), Lit("1")] } sub Key { key: "screen.foundry_settlements.sheet_role_mood", args: [Key { key: "work.foundry_settlements.farm", args: [] }, Key { key: "mood.foundry_settlements.content", args: [] }] }
+  Text { text: Key { key: "ui.foundry_settlements.issue_no_bed", args: [] }, tone: Bad } => Nothing
+  Text { text: Key { key: "ui.foundry_settlements.issue_injured", args: [] }, tone: Bad } => Nothing
+== ColonistTab(ColonistId(1), 3)
+  sprite tab_left_side1 [0.0, 10.0, 32.0, 26.0]
+  sprite main [5.0, 13.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 36.0, 32.0, 26.0]
+  sprite stats [5.0, 39.0, 20.0, 20.0]
+  sprite tab_left_side3 [0.0, 62.0, 32.0, 26.0]
+  sprite info [5.0, 65.0, 20.0, 20.0]
+  sprite tab_left_side4 [6.0, 88.0, 32.0, 26.0]
+  sprite requests [11.0, 91.0, 20.0, 20.0]
+  sprite tab_left_side1 [0.0, 114.0, 32.0, 26.0]
+  sprite happiness [5.0, 117.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 140.0, 32.0, 26.0]
+  sprite workers [5.0, 143.0, 20.0, 20.0]
+  sprite tab_left_side1 [0.0, 166.0, 32.0, 26.0]
+  sprite inventory [5.0, 169.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 192.0, 32.0, 26.0]
+  sprite family [5.0, 195.0, 20.0, 20.0]
+  tab [0.0, 10.0, 38.0, 26.0] Some("Overview") -> Some(Open(ColonistTab(ColonistId(1), 0)))
+  tab [0.0, 36.0, 38.0, 26.0] Some("Health") -> Some(Open(ColonistTab(ColonistId(1), 1)))
+  tab [0.0, 62.0, 38.0, 26.0] Some("Issues") -> Some(Open(ColonistTab(ColonistId(1), 2)))
+  tab [0.0, 88.0, 38.0, 26.0] Some("Operations") -> Some(Open(ColonistTab(ColonistId(1), 3)))
+  tab [0.0, 114.0, 38.0, 26.0] Some("Mood") -> Some(Open(ColonistTab(ColonistId(1), 4)))
+  tab [0.0, 140.0, 38.0, 26.0] Some("Skills") -> Some(Open(ColonistTab(ColonistId(1), 5)))
+  tab [0.0, 166.0, 38.0, 26.0] Some("Gear and rooms") -> Some(Open(ColonistTab(ColonistId(1), 6)))
+  tab [0.0, 192.0, 38.0, 26.0] Some("Social") -> Some(Open(ColonistTab(ColonistId(1), 7)))
+  page tab 3 row_h 24 back true title Key { key: "screen.foundry_settlements.colonist_title", args: [Lit("C0"), Lit("1")] } sub Key { key: "screen.foundry_settlements.sheet_role_mood", args: [Key { key: "work.foundry_settlements.farm", args: [] }, Key { key: "mood.foundry_settlements.content", args: [] }] }
   Text { text: Key { key: "operations.foundry_settlements.bills_count", args: [Lit("1"), Lit("5")] }, tone: Ink } => Nothing
   Text { text: Key { key: "ui.foundry_settlements.body_bill_hint", args: [] }, tone: Muted } => Nothing
   Item { title: Key { key: "operations.foundry_settlements.bill", args: [Key { key: "operations.foundry_settlements.remove", args: [] }, Key { key: "body.foundry_settlements.left_of", args: [Key { key: "body.foundry_settlements.eye", args: [] }] }] }, sub: Template { en: "%s", args: [Key { key: "operations.foundry_settlements.chance", args: [Lit("7")] }] }, tone: Muted, act: true } => Op(Bill { id: ColonistId(1), bill: 1 })
   Button { lead: None, label: Key { key: "screen.foundry_settlements.operations_button", args: [] }, tip: Some(Key { key: "screen.foundry_settlements.operations_lore", args: [] }), enabled: true, marked: false } => Open(Operations(ColonistId(1)))
-== ColonistTab(ColonistId(1), 3)
+== ColonistTab(ColonistId(1), 4)
   sprite tab_left_side1 [0.0, 10.0, 32.0, 26.0]
   sprite main [5.0, 13.0, 20.0, 20.0]
-  sprite tab_left_side2 [0.0, 38.0, 32.0, 26.0]
-  sprite stats [5.0, 41.0, 20.0, 20.0]
-  sprite tab_left_side3 [0.0, 66.0, 32.0, 26.0]
-  sprite requests [5.0, 69.0, 20.0, 20.0]
-  sprite tab_left_side4 [6.0, 94.0, 32.0, 26.0]
-  sprite happiness [11.0, 97.0, 20.0, 20.0]
-  sprite tab_left_side1 [0.0, 122.0, 32.0, 26.0]
-  sprite workers [5.0, 125.0, 20.0, 20.0]
-  sprite tab_left_side2 [0.0, 150.0, 32.0, 26.0]
-  sprite inventory [5.0, 153.0, 20.0, 20.0]
-  sprite tab_left_side1 [0.0, 178.0, 32.0, 26.0]
-  sprite family [5.0, 181.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 36.0, 32.0, 26.0]
+  sprite stats [5.0, 39.0, 20.0, 20.0]
+  sprite tab_left_side3 [0.0, 62.0, 32.0, 26.0]
+  sprite info [5.0, 65.0, 20.0, 20.0]
+  sprite tab_left_side4 [0.0, 88.0, 32.0, 26.0]
+  sprite requests [5.0, 91.0, 20.0, 20.0]
+  sprite tab_left_side1 [6.0, 114.0, 32.0, 26.0]
+  sprite happiness [11.0, 117.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 140.0, 32.0, 26.0]
+  sprite workers [5.0, 143.0, 20.0, 20.0]
+  sprite tab_left_side1 [0.0, 166.0, 32.0, 26.0]
+  sprite inventory [5.0, 169.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 192.0, 32.0, 26.0]
+  sprite family [5.0, 195.0, 20.0, 20.0]
   tab [0.0, 10.0, 38.0, 26.0] Some("Overview") -> Some(Open(ColonistTab(ColonistId(1), 0)))
-  tab [0.0, 38.0, 38.0, 26.0] Some("Health") -> Some(Open(ColonistTab(ColonistId(1), 1)))
-  tab [0.0, 66.0, 38.0, 26.0] Some("Operations") -> Some(Open(ColonistTab(ColonistId(1), 2)))
-  tab [0.0, 94.0, 38.0, 26.0] Some("Mood") -> Some(Open(ColonistTab(ColonistId(1), 3)))
-  tab [0.0, 122.0, 38.0, 26.0] Some("Skills") -> Some(Open(ColonistTab(ColonistId(1), 4)))
-  tab [0.0, 150.0, 38.0, 26.0] Some("Gear and rooms") -> Some(Open(ColonistTab(ColonistId(1), 5)))
-  tab [0.0, 178.0, 38.0, 26.0] Some("Social") -> Some(Open(ColonistTab(ColonistId(1), 6)))
-  page tab 3 row_h 13 back true title Key { key: "screen.foundry_settlements.colonist_title", args: [Lit("C0"), Lit("1")] } sub Key { key: "screen.foundry_settlements.sheet_role_mood", args: [Key { key: "work.foundry_settlements.farm", args: [] }, Key { key: "mood.foundry_settlements.content", args: [] }] }
+  tab [0.0, 36.0, 38.0, 26.0] Some("Health") -> Some(Open(ColonistTab(ColonistId(1), 1)))
+  tab [0.0, 62.0, 38.0, 26.0] Some("Issues") -> Some(Open(ColonistTab(ColonistId(1), 2)))
+  tab [0.0, 88.0, 38.0, 26.0] Some("Operations") -> Some(Open(ColonistTab(ColonistId(1), 3)))
+  tab [0.0, 114.0, 38.0, 26.0] Some("Mood") -> Some(Open(ColonistTab(ColonistId(1), 4)))
+  tab [0.0, 140.0, 38.0, 26.0] Some("Skills") -> Some(Open(ColonistTab(ColonistId(1), 5)))
+  tab [0.0, 166.0, 38.0, 26.0] Some("Gear and rooms") -> Some(Open(ColonistTab(ColonistId(1), 6)))
+  tab [0.0, 192.0, 38.0, 26.0] Some("Social") -> Some(Open(ColonistTab(ColonistId(1), 7)))
+  page tab 4 row_h 13 back true title Key { key: "screen.foundry_settlements.colonist_title", args: [Lit("C0"), Lit("1")] } sub Key { key: "screen.foundry_settlements.sheet_role_mood", args: [Key { key: "work.foundry_settlements.farm", args: [] }, Key { key: "mood.foundry_settlements.content", args: [] }] }
   Meter { label: Key { key: "ui.foundry_settlements.body_mood", args: [] }, value: Template { en: "%s (%s)", args: [Key { key: "mood.foundry_settlements.content", args: [] }, Lit("+0")] }, pct: 50, tone: Ink } => Nothing
   Header(Key { key: "ui.foundry_settlements.body_thoughts", args: [] }) => Nothing
   Text { text: Key { key: "ui.foundry_settlements.body_no_thoughts", args: [] }, tone: Muted } => Nothing
@@ -538,29 +581,32 @@
   Hint { text: Key { key: "trait.foundry_settlements.too_smart", args: [] }, tip: Key { key: "trait_desc.foundry_settlements.too_smart", args: [] } } => Nothing
   Header(Key { key: "screen.foundry_settlements.memories", args: [] }) => Nothing
   Text { text: Key { key: "event.foundry_settlements.joined", args: [] }, tone: Ink } => Nothing
-== ColonistTab(ColonistId(1), 4)
+== ColonistTab(ColonistId(1), 5)
   sprite tab_left_side1 [0.0, 10.0, 32.0, 26.0]
   sprite main [5.0, 13.0, 20.0, 20.0]
-  sprite tab_left_side2 [0.0, 38.0, 32.0, 26.0]
-  sprite stats [5.0, 41.0, 20.0, 20.0]
-  sprite tab_left_side3 [0.0, 66.0, 32.0, 26.0]
-  sprite requests [5.0, 69.0, 20.0, 20.0]
-  sprite tab_left_side4 [0.0, 94.0, 32.0, 26.0]
-  sprite happiness [5.0, 97.0, 20.0, 20.0]
-  sprite tab_left_side1 [6.0, 122.0, 32.0, 26.0]
-  sprite workers [11.0, 125.0, 20.0, 20.0]
-  sprite tab_left_side2 [0.0, 150.0, 32.0, 26.0]
-  sprite inventory [5.0, 153.0, 20.0, 20.0]
-  sprite tab_left_side1 [0.0, 178.0, 32.0, 26.0]
-  sprite family [5.0, 181.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 36.0, 32.0, 26.0]
+  sprite stats [5.0, 39.0, 20.0, 20.0]
+  sprite tab_left_side3 [0.0, 62.0, 32.0, 26.0]
+  sprite info [5.0, 65.0, 20.0, 20.0]
+  sprite tab_left_side4 [0.0, 88.0, 32.0, 26.0]
+  sprite requests [5.0, 91.0, 20.0, 20.0]
+  sprite tab_left_side1 [0.0, 114.0, 32.0, 26.0]
+  sprite happiness [5.0, 117.0, 20.0, 20.0]
+  sprite tab_left_side2 [6.0, 140.0, 32.0, 26.0]
+  sprite workers [11.0, 143.0, 20.0, 20.0]
+  sprite tab_left_side1 [0.0, 166.0, 32.0, 26.0]
+  sprite inventory [5.0, 169.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 192.0, 32.0, 26.0]
+  sprite family [5.0, 195.0, 20.0, 20.0]
   tab [0.0, 10.0, 38.0, 26.0] Some("Overview") -> Some(Open(ColonistTab(ColonistId(1), 0)))
-  tab [0.0, 38.0, 38.0, 26.0] Some("Health") -> Some(Open(ColonistTab(ColonistId(1), 1)))
-  tab [0.0, 66.0, 38.0, 26.0] Some("Operations") -> Some(Open(ColonistTab(ColonistId(1), 2)))
-  tab [0.0, 94.0, 38.0, 26.0] Some("Mood") -> Some(Open(ColonistTab(ColonistId(1), 3)))
-  tab [0.0, 122.0, 38.0, 26.0] Some("Skills") -> Some(Open(ColonistTab(ColonistId(1), 4)))
-  tab [0.0, 150.0, 38.0, 26.0] Some("Gear and rooms") -> Some(Open(ColonistTab(ColonistId(1), 5)))
-  tab [0.0, 178.0, 38.0, 26.0] Some("Social") -> Some(Open(ColonistTab(ColonistId(1), 6)))
-  page tab 4 row_h 13 back true title Key { key: "screen.foundry_settlements.colonist_title", args: [Lit("C0"), Lit("1")] } sub Key { key: "screen.foundry_settlements.sheet_role_mood", args: [Key { key: "work.foundry_settlements.farm", args: [] }, Key { key: "mood.foundry_settlements.content", args: [] }] }
+  tab [0.0, 36.0, 38.0, 26.0] Some("Health") -> Some(Open(ColonistTab(ColonistId(1), 1)))
+  tab [0.0, 62.0, 38.0, 26.0] Some("Issues") -> Some(Open(ColonistTab(ColonistId(1), 2)))
+  tab [0.0, 88.0, 38.0, 26.0] Some("Operations") -> Some(Open(ColonistTab(ColonistId(1), 3)))
+  tab [0.0, 114.0, 38.0, 26.0] Some("Mood") -> Some(Open(ColonistTab(ColonistId(1), 4)))
+  tab [0.0, 140.0, 38.0, 26.0] Some("Skills") -> Some(Open(ColonistTab(ColonistId(1), 5)))
+  tab [0.0, 166.0, 38.0, 26.0] Some("Gear and rooms") -> Some(Open(ColonistTab(ColonistId(1), 6)))
+  tab [0.0, 192.0, 38.0, 26.0] Some("Social") -> Some(Open(ColonistTab(ColonistId(1), 7)))
+  page tab 5 row_h 13 back true title Key { key: "screen.foundry_settlements.colonist_title", args: [Lit("C0"), Lit("1")] } sub Key { key: "screen.foundry_settlements.sheet_role_mood", args: [Key { key: "work.foundry_settlements.farm", args: [] }, Key { key: "mood.foundry_settlements.content", args: [] }] }
   Text { text: Key { key: "ui.foundry_settlements.body_skills_hint", args: [] }, tone: Muted } => Nothing
   Text { text: Key { key: "ui.foundry_settlements.work_hired_as", args: [Key { key: "work.foundry_settlements.farm", args: [] }] }, tone: Muted } => Nothing
   Skill { name: Key { key: "work.foundry_settlements.build", args: [] }, level: 1, prio: 3, xp: 0, act: true } => Priority { id: ColonistId(1), work: Build }
@@ -584,29 +630,32 @@
   Skill { name: Key { key: "work.foundry_settlements.warden", args: [] }, level: 1, prio: 0, xp: 0, act: true } => Priority { id: ColonistId(1), work: Warden }
   Skill { name: Key { key: "work.foundry_settlements.fish", args: [] }, level: 1, prio: 3, xp: 0, act: true } => Priority { id: ColonistId(1), work: Fish }
   Skill { name: Key { key: "work.foundry_settlements.electrician", args: [] }, level: 1, prio: 3, xp: 0, act: true } => Priority { id: ColonistId(1), work: Electrician }
-== ColonistTab(ColonistId(1), 5)
+== ColonistTab(ColonistId(1), 6)
   sprite tab_left_side1 [0.0, 10.0, 32.0, 26.0]
   sprite main [5.0, 13.0, 20.0, 20.0]
-  sprite tab_left_side2 [0.0, 38.0, 32.0, 26.0]
-  sprite stats [5.0, 41.0, 20.0, 20.0]
-  sprite tab_left_side3 [0.0, 66.0, 32.0, 26.0]
-  sprite requests [5.0, 69.0, 20.0, 20.0]
-  sprite tab_left_side4 [0.0, 94.0, 32.0, 26.0]
-  sprite happiness [5.0, 97.0, 20.0, 20.0]
-  sprite tab_left_side1 [0.0, 122.0, 32.0, 26.0]
-  sprite workers [5.0, 125.0, 20.0, 20.0]
-  sprite tab_left_side2 [6.0, 150.0, 32.0, 26.0]
-  sprite inventory [11.0, 153.0, 20.0, 20.0]
-  sprite tab_left_side1 [0.0, 178.0, 32.0, 26.0]
-  sprite family [5.0, 181.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 36.0, 32.0, 26.0]
+  sprite stats [5.0, 39.0, 20.0, 20.0]
+  sprite tab_left_side3 [0.0, 62.0, 32.0, 26.0]
+  sprite info [5.0, 65.0, 20.0, 20.0]
+  sprite tab_left_side4 [0.0, 88.0, 32.0, 26.0]
+  sprite requests [5.0, 91.0, 20.0, 20.0]
+  sprite tab_left_side1 [0.0, 114.0, 32.0, 26.0]
+  sprite happiness [5.0, 117.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 140.0, 32.0, 26.0]
+  sprite workers [5.0, 143.0, 20.0, 20.0]
+  sprite tab_left_side1 [6.0, 166.0, 32.0, 26.0]
+  sprite inventory [11.0, 169.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 192.0, 32.0, 26.0]
+  sprite family [5.0, 195.0, 20.0, 20.0]
   tab [0.0, 10.0, 38.0, 26.0] Some("Overview") -> Some(Open(ColonistTab(ColonistId(1), 0)))
-  tab [0.0, 38.0, 38.0, 26.0] Some("Health") -> Some(Open(ColonistTab(ColonistId(1), 1)))
-  tab [0.0, 66.0, 38.0, 26.0] Some("Operations") -> Some(Open(ColonistTab(ColonistId(1), 2)))
-  tab [0.0, 94.0, 38.0, 26.0] Some("Mood") -> Some(Open(ColonistTab(ColonistId(1), 3)))
-  tab [0.0, 122.0, 38.0, 26.0] Some("Skills") -> Some(Open(ColonistTab(ColonistId(1), 4)))
-  tab [0.0, 150.0, 38.0, 26.0] Some("Gear and rooms") -> Some(Open(ColonistTab(ColonistId(1), 5)))
-  tab [0.0, 178.0, 38.0, 26.0] Some("Social") -> Some(Open(ColonistTab(ColonistId(1), 6)))
-  page tab 5 row_h 17 back true title Key { key: "screen.foundry_settlements.colonist_title", args: [Lit("C0"), Lit("1")] } sub Key { key: "screen.foundry_settlements.sheet_role_mood", args: [Key { key: "work.foundry_settlements.farm", args: [] }, Key { key: "mood.foundry_settlements.content", args: [] }] }
+  tab [0.0, 36.0, 38.0, 26.0] Some("Health") -> Some(Open(ColonistTab(ColonistId(1), 1)))
+  tab [0.0, 62.0, 38.0, 26.0] Some("Issues") -> Some(Open(ColonistTab(ColonistId(1), 2)))
+  tab [0.0, 88.0, 38.0, 26.0] Some("Operations") -> Some(Open(ColonistTab(ColonistId(1), 3)))
+  tab [0.0, 114.0, 38.0, 26.0] Some("Mood") -> Some(Open(ColonistTab(ColonistId(1), 4)))
+  tab [0.0, 140.0, 38.0, 26.0] Some("Skills") -> Some(Open(ColonistTab(ColonistId(1), 5)))
+  tab [0.0, 166.0, 38.0, 26.0] Some("Gear and rooms") -> Some(Open(ColonistTab(ColonistId(1), 6)))
+  tab [0.0, 192.0, 38.0, 26.0] Some("Social") -> Some(Open(ColonistTab(ColonistId(1), 7)))
+  page tab 6 row_h 17 back true title Key { key: "screen.foundry_settlements.colonist_title", args: [Lit("C0"), Lit("1")] } sub Key { key: "screen.foundry_settlements.sheet_role_mood", args: [Key { key: "work.foundry_settlements.farm", args: [] }, Key { key: "mood.foundry_settlements.content", args: [] }] }
   Header(Key { key: "ui.foundry_settlements.body_outfit", args: [] }) => Nothing
   Button { lead: Some(Key { key: "ui.foundry_settlements.outfit_anything", args: [] }), label: Key { key: "ui.foundry_settlements.outfit_chosen", args: [] }, tip: Some(Key { key: "ui.foundry_settlements.outfit_anything_tip", args: [] }), enabled: false, marked: true } => Outfit { id: ColonistId(1), preset: Anything }
   Button { lead: Some(Key { key: "ui.foundry_settlements.outfit_worker", args: [] }), label: Key { key: "ui.foundry_settlements.outfit_choose", args: [] }, tip: Some(Key { key: "ui.foundry_settlements.outfit_worker_tip", args: [] }), enabled: true, marked: false } => Outfit { id: ColonistId(1), preset: Worker }
@@ -617,57 +666,63 @@
   Text { text: Key { key: "room.foundry_settlements.no_bedroom", args: [] }, tone: Muted } => Nothing
   Text { text: Key { key: "room.foundry_settlements.no_dining", args: [] }, tone: Muted } => Nothing
   Text { text: Key { key: "room.foundry_settlements.no_rec", args: [] }, tone: Muted } => Nothing
-== ColonistTab(ColonistId(1), 6)
-  sprite tab_left_side1 [0.0, 10.0, 32.0, 26.0]
-  sprite main [5.0, 13.0, 20.0, 20.0]
-  sprite tab_left_side2 [0.0, 38.0, 32.0, 26.0]
-  sprite stats [5.0, 41.0, 20.0, 20.0]
-  sprite tab_left_side3 [0.0, 66.0, 32.0, 26.0]
-  sprite requests [5.0, 69.0, 20.0, 20.0]
-  sprite tab_left_side4 [0.0, 94.0, 32.0, 26.0]
-  sprite happiness [5.0, 97.0, 20.0, 20.0]
-  sprite tab_left_side1 [0.0, 122.0, 32.0, 26.0]
-  sprite workers [5.0, 125.0, 20.0, 20.0]
-  sprite tab_left_side2 [0.0, 150.0, 32.0, 26.0]
-  sprite inventory [5.0, 153.0, 20.0, 20.0]
-  sprite tab_left_side1 [6.0, 178.0, 32.0, 26.0]
-  sprite family [11.0, 181.0, 20.0, 20.0]
-  tab [0.0, 10.0, 38.0, 26.0] Some("Overview") -> Some(Open(ColonistTab(ColonistId(1), 0)))
-  tab [0.0, 38.0, 38.0, 26.0] Some("Health") -> Some(Open(ColonistTab(ColonistId(1), 1)))
-  tab [0.0, 66.0, 38.0, 26.0] Some("Operations") -> Some(Open(ColonistTab(ColonistId(1), 2)))
-  tab [0.0, 94.0, 38.0, 26.0] Some("Mood") -> Some(Open(ColonistTab(ColonistId(1), 3)))
-  tab [0.0, 122.0, 38.0, 26.0] Some("Skills") -> Some(Open(ColonistTab(ColonistId(1), 4)))
-  tab [0.0, 150.0, 38.0, 26.0] Some("Gear and rooms") -> Some(Open(ColonistTab(ColonistId(1), 5)))
-  tab [0.0, 178.0, 38.0, 26.0] Some("Social") -> Some(Open(ColonistTab(ColonistId(1), 6)))
-  page tab 6 row_h 24 back true title Key { key: "screen.foundry_settlements.colonist_title", args: [Lit("C0"), Lit("1")] } sub Key { key: "screen.foundry_settlements.sheet_role_mood", args: [Key { key: "work.foundry_settlements.farm", args: [] }, Key { key: "mood.foundry_settlements.content", args: [] }] }
-  Header(Key { key: "ui.foundry_settlements.social_family", args: [] }) => Nothing
-  Item { title: Lit("C1  +55"), sub: Template { en: "%s - %s", args: [Key { key: "ui.foundry_settlements.social_tie_lover", args: [] }, Key { key: "ui.foundry_settlements.social_at_home", args: [] }] }, tone: Good, act: true } => Open(ColonistTab(ColonistId(2), 6))
-  Header(Key { key: "ui.foundry_settlements.social_others", args: [] }) => Nothing
-  Item { title: Lit("C2  0"), sub: Template { en: "%s - %s", args: [Key { key: "mood.foundry_settlements.standing_neutral", args: [] }, Key { key: "ui.foundry_settlements.social_at_home", args: [] }] }, tone: Muted, act: true } => Open(ColonistTab(ColonistId(3), 6))
-  Item { title: Lit("C3  0"), sub: Template { en: "%s - %s", args: [Key { key: "mood.foundry_settlements.standing_neutral", args: [] }, Key { key: "ui.foundry_settlements.social_at_home", args: [] }] }, tone: Muted, act: true } => Open(ColonistTab(ColonistId(4), 6))
 == ColonistTab(ColonistId(1), 7)
   sprite tab_left_side1 [0.0, 10.0, 32.0, 26.0]
   sprite main [5.0, 13.0, 20.0, 20.0]
-  sprite tab_left_side2 [0.0, 38.0, 32.0, 26.0]
-  sprite stats [5.0, 41.0, 20.0, 20.0]
-  sprite tab_left_side3 [0.0, 66.0, 32.0, 26.0]
-  sprite requests [5.0, 69.0, 20.0, 20.0]
-  sprite tab_left_side4 [0.0, 94.0, 32.0, 26.0]
-  sprite happiness [5.0, 97.0, 20.0, 20.0]
-  sprite tab_left_side1 [0.0, 122.0, 32.0, 26.0]
-  sprite workers [5.0, 125.0, 20.0, 20.0]
-  sprite tab_left_side2 [0.0, 150.0, 32.0, 26.0]
-  sprite inventory [5.0, 153.0, 20.0, 20.0]
-  sprite tab_left_side1 [0.0, 178.0, 32.0, 26.0]
-  sprite family [5.0, 181.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 36.0, 32.0, 26.0]
+  sprite stats [5.0, 39.0, 20.0, 20.0]
+  sprite tab_left_side3 [0.0, 62.0, 32.0, 26.0]
+  sprite info [5.0, 65.0, 20.0, 20.0]
+  sprite tab_left_side4 [0.0, 88.0, 32.0, 26.0]
+  sprite requests [5.0, 91.0, 20.0, 20.0]
+  sprite tab_left_side1 [0.0, 114.0, 32.0, 26.0]
+  sprite happiness [5.0, 117.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 140.0, 32.0, 26.0]
+  sprite workers [5.0, 143.0, 20.0, 20.0]
+  sprite tab_left_side1 [0.0, 166.0, 32.0, 26.0]
+  sprite inventory [5.0, 169.0, 20.0, 20.0]
+  sprite tab_left_side2 [6.0, 192.0, 32.0, 26.0]
+  sprite family [11.0, 195.0, 20.0, 20.0]
   tab [0.0, 10.0, 38.0, 26.0] Some("Overview") -> Some(Open(ColonistTab(ColonistId(1), 0)))
-  tab [0.0, 38.0, 38.0, 26.0] Some("Health") -> Some(Open(ColonistTab(ColonistId(1), 1)))
-  tab [0.0, 66.0, 38.0, 26.0] Some("Operations") -> Some(Open(ColonistTab(ColonistId(1), 2)))
-  tab [0.0, 94.0, 38.0, 26.0] Some("Mood") -> Some(Open(ColonistTab(ColonistId(1), 3)))
-  tab [0.0, 122.0, 38.0, 26.0] Some("Skills") -> Some(Open(ColonistTab(ColonistId(1), 4)))
-  tab [0.0, 150.0, 38.0, 26.0] Some("Gear and rooms") -> Some(Open(ColonistTab(ColonistId(1), 5)))
-  tab [0.0, 178.0, 38.0, 26.0] Some("Social") -> Some(Open(ColonistTab(ColonistId(1), 6)))
-  page tab 7 row_h 17 back true title Key { key: "screen.foundry_settlements.colonist_title", args: [Lit("C0"), Lit("1")] } sub Key { key: "screen.foundry_settlements.sheet_role_mood", args: [Key { key: "work.foundry_settlements.farm", args: [] }, Key { key: "mood.foundry_settlements.content", args: [] }] }
+  tab [0.0, 36.0, 38.0, 26.0] Some("Health") -> Some(Open(ColonistTab(ColonistId(1), 1)))
+  tab [0.0, 62.0, 38.0, 26.0] Some("Issues") -> Some(Open(ColonistTab(ColonistId(1), 2)))
+  tab [0.0, 88.0, 38.0, 26.0] Some("Operations") -> Some(Open(ColonistTab(ColonistId(1), 3)))
+  tab [0.0, 114.0, 38.0, 26.0] Some("Mood") -> Some(Open(ColonistTab(ColonistId(1), 4)))
+  tab [0.0, 140.0, 38.0, 26.0] Some("Skills") -> Some(Open(ColonistTab(ColonistId(1), 5)))
+  tab [0.0, 166.0, 38.0, 26.0] Some("Gear and rooms") -> Some(Open(ColonistTab(ColonistId(1), 6)))
+  tab [0.0, 192.0, 38.0, 26.0] Some("Social") -> Some(Open(ColonistTab(ColonistId(1), 7)))
+  page tab 7 row_h 24 back true title Key { key: "screen.foundry_settlements.colonist_title", args: [Lit("C0"), Lit("1")] } sub Key { key: "screen.foundry_settlements.sheet_role_mood", args: [Key { key: "work.foundry_settlements.farm", args: [] }, Key { key: "mood.foundry_settlements.content", args: [] }] }
+  Header(Key { key: "ui.foundry_settlements.social_family", args: [] }) => Nothing
+  Item { title: Lit("C1  +55"), sub: Template { en: "%s - %s", args: [Key { key: "ui.foundry_settlements.social_tie_lover", args: [] }, Key { key: "ui.foundry_settlements.social_at_home", args: [] }] }, tone: Good, act: true } => Open(ColonistTab(ColonistId(2), 7))
+  Header(Key { key: "ui.foundry_settlements.social_others", args: [] }) => Nothing
+  Item { title: Lit("C2  0"), sub: Template { en: "%s - %s", args: [Key { key: "mood.foundry_settlements.standing_neutral", args: [] }, Key { key: "ui.foundry_settlements.social_at_home", args: [] }] }, tone: Muted, act: true } => Open(ColonistTab(ColonistId(3), 7))
+  Item { title: Lit("C3  0"), sub: Template { en: "%s - %s", args: [Key { key: "mood.foundry_settlements.standing_neutral", args: [] }, Key { key: "ui.foundry_settlements.social_at_home", args: [] }] }, tone: Muted, act: true } => Open(ColonistTab(ColonistId(4), 7))
+== ColonistTab(ColonistId(1), 8)
+  sprite tab_left_side1 [0.0, 10.0, 32.0, 26.0]
+  sprite main [5.0, 13.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 36.0, 32.0, 26.0]
+  sprite stats [5.0, 39.0, 20.0, 20.0]
+  sprite tab_left_side3 [0.0, 62.0, 32.0, 26.0]
+  sprite info [5.0, 65.0, 20.0, 20.0]
+  sprite tab_left_side4 [0.0, 88.0, 32.0, 26.0]
+  sprite requests [5.0, 91.0, 20.0, 20.0]
+  sprite tab_left_side1 [0.0, 114.0, 32.0, 26.0]
+  sprite happiness [5.0, 117.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 140.0, 32.0, 26.0]
+  sprite workers [5.0, 143.0, 20.0, 20.0]
+  sprite tab_left_side1 [0.0, 166.0, 32.0, 26.0]
+  sprite inventory [5.0, 169.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 192.0, 32.0, 26.0]
+  sprite family [5.0, 195.0, 20.0, 20.0]
+  tab [0.0, 10.0, 38.0, 26.0] Some("Overview") -> Some(Open(ColonistTab(ColonistId(1), 0)))
+  tab [0.0, 36.0, 38.0, 26.0] Some("Health") -> Some(Open(ColonistTab(ColonistId(1), 1)))
+  tab [0.0, 62.0, 38.0, 26.0] Some("Issues") -> Some(Open(ColonistTab(ColonistId(1), 2)))
+  tab [0.0, 88.0, 38.0, 26.0] Some("Operations") -> Some(Open(ColonistTab(ColonistId(1), 3)))
+  tab [0.0, 114.0, 38.0, 26.0] Some("Mood") -> Some(Open(ColonistTab(ColonistId(1), 4)))
+  tab [0.0, 140.0, 38.0, 26.0] Some("Skills") -> Some(Open(ColonistTab(ColonistId(1), 5)))
+  tab [0.0, 166.0, 38.0, 26.0] Some("Gear and rooms") -> Some(Open(ColonistTab(ColonistId(1), 6)))
+  tab [0.0, 192.0, 38.0, 26.0] Some("Social") -> Some(Open(ColonistTab(ColonistId(1), 7)))
+  page tab 8 row_h 17 back true title Key { key: "screen.foundry_settlements.colonist_title", args: [Lit("C0"), Lit("1")] } sub Key { key: "screen.foundry_settlements.sheet_role_mood", args: [Key { key: "work.foundry_settlements.farm", args: [] }, Key { key: "mood.foundry_settlements.content", args: [] }] }
   Text { text: Key { key: "ui.foundry_settlements.body_banish_ask", args: [Lit("C0")] }, tone: Bad } => Nothing
   Text { text: Key { key: "ui.foundry_settlements.body_banish_lore", args: [] }, tone: Muted } => Nothing
   Button { lead: None, label: Key { key: "ui.foundry_settlements.body_banish", args: [] }, tip: None, enabled: true, marked: false } => Banish { id: ColonistId(1) }
@@ -675,26 +730,29 @@
 == ColonistTab(ColonistId(1), 200)
   sprite tab_left_side1 [0.0, 10.0, 32.0, 26.0]
   sprite main [5.0, 13.0, 20.0, 20.0]
-  sprite tab_left_side2 [0.0, 38.0, 32.0, 26.0]
-  sprite stats [5.0, 41.0, 20.0, 20.0]
-  sprite tab_left_side3 [0.0, 66.0, 32.0, 26.0]
-  sprite requests [5.0, 69.0, 20.0, 20.0]
-  sprite tab_left_side4 [0.0, 94.0, 32.0, 26.0]
-  sprite happiness [5.0, 97.0, 20.0, 20.0]
-  sprite tab_left_side1 [0.0, 122.0, 32.0, 26.0]
-  sprite workers [5.0, 125.0, 20.0, 20.0]
-  sprite tab_left_side2 [0.0, 150.0, 32.0, 26.0]
-  sprite inventory [5.0, 153.0, 20.0, 20.0]
-  sprite tab_left_side1 [0.0, 178.0, 32.0, 26.0]
-  sprite family [5.0, 181.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 36.0, 32.0, 26.0]
+  sprite stats [5.0, 39.0, 20.0, 20.0]
+  sprite tab_left_side3 [0.0, 62.0, 32.0, 26.0]
+  sprite info [5.0, 65.0, 20.0, 20.0]
+  sprite tab_left_side4 [0.0, 88.0, 32.0, 26.0]
+  sprite requests [5.0, 91.0, 20.0, 20.0]
+  sprite tab_left_side1 [0.0, 114.0, 32.0, 26.0]
+  sprite happiness [5.0, 117.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 140.0, 32.0, 26.0]
+  sprite workers [5.0, 143.0, 20.0, 20.0]
+  sprite tab_left_side1 [0.0, 166.0, 32.0, 26.0]
+  sprite inventory [5.0, 169.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 192.0, 32.0, 26.0]
+  sprite family [5.0, 195.0, 20.0, 20.0]
   tab [0.0, 10.0, 38.0, 26.0] Some("Overview") -> Some(Open(ColonistTab(ColonistId(1), 0)))
-  tab [0.0, 38.0, 38.0, 26.0] Some("Health") -> Some(Open(ColonistTab(ColonistId(1), 1)))
-  tab [0.0, 66.0, 38.0, 26.0] Some("Operations") -> Some(Open(ColonistTab(ColonistId(1), 2)))
-  tab [0.0, 94.0, 38.0, 26.0] Some("Mood") -> Some(Open(ColonistTab(ColonistId(1), 3)))
-  tab [0.0, 122.0, 38.0, 26.0] Some("Skills") -> Some(Open(ColonistTab(ColonistId(1), 4)))
-  tab [0.0, 150.0, 38.0, 26.0] Some("Gear and rooms") -> Some(Open(ColonistTab(ColonistId(1), 5)))
-  tab [0.0, 178.0, 38.0, 26.0] Some("Social") -> Some(Open(ColonistTab(ColonistId(1), 6)))
-  page tab 7 row_h 17 back true title Key { key: "screen.foundry_settlements.colonist_title", args: [Lit("C0"), Lit("1")] } sub Key { key: "screen.foundry_settlements.sheet_role_mood", args: [Key { key: "work.foundry_settlements.farm", args: [] }, Key { key: "mood.foundry_settlements.content", args: [] }] }
+  tab [0.0, 36.0, 38.0, 26.0] Some("Health") -> Some(Open(ColonistTab(ColonistId(1), 1)))
+  tab [0.0, 62.0, 38.0, 26.0] Some("Issues") -> Some(Open(ColonistTab(ColonistId(1), 2)))
+  tab [0.0, 88.0, 38.0, 26.0] Some("Operations") -> Some(Open(ColonistTab(ColonistId(1), 3)))
+  tab [0.0, 114.0, 38.0, 26.0] Some("Mood") -> Some(Open(ColonistTab(ColonistId(1), 4)))
+  tab [0.0, 140.0, 38.0, 26.0] Some("Skills") -> Some(Open(ColonistTab(ColonistId(1), 5)))
+  tab [0.0, 166.0, 38.0, 26.0] Some("Gear and rooms") -> Some(Open(ColonistTab(ColonistId(1), 6)))
+  tab [0.0, 192.0, 38.0, 26.0] Some("Social") -> Some(Open(ColonistTab(ColonistId(1), 7)))
+  page tab 8 row_h 17 back true title Key { key: "screen.foundry_settlements.colonist_title", args: [Lit("C0"), Lit("1")] } sub Key { key: "screen.foundry_settlements.sheet_role_mood", args: [Key { key: "work.foundry_settlements.farm", args: [] }, Key { key: "mood.foundry_settlements.content", args: [] }] }
   Text { text: Key { key: "ui.foundry_settlements.body_banish_ask", args: [Lit("C0")] }, tone: Bad } => Nothing
   Text { text: Key { key: "ui.foundry_settlements.body_banish_lore", args: [] }, tone: Muted } => Nothing
   Button { lead: None, label: Key { key: "ui.foundry_settlements.body_banish", args: [] }, tip: None, enabled: true, marked: false } => Banish { id: ColonistId(1) }
