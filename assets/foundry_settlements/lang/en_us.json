@@ -2970,6 +2970,8 @@
   "hud.foundry_settlements.build_hint": "R rotate, click place, Esc cancel",
   "error.foundry_settlements.placement_blocked": "blocked by %s which may not be cleared",
   "error.foundry_settlements.placement_no_floor": "needs a solid floor underneath",
+  "status.foundry_settlements.work_spot_blocked": "Work spot blocked",
+  "error.foundry_settlements.placement_work_spot": "the work spot in front of the station is blocked",
   "error.foundry_settlements.placement_zone_pending": "zone placement uses the zone tool",
   "message.foundry_settlements.build_too_far": "Too far away to place.",
   "message.foundry_settlements.build_order_placed": "Order #%s placed: %s.",

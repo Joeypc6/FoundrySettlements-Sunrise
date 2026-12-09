@@ -60,6 +60,9 @@ pub struct Ghost {
     pub plot: (Pos, Pos),
     /// Whether it may be placed there (always true for an order).
     pub ok: bool,
+    /// The work spots of the stations in it, outlined apart from the plot.
+    #[serde(default)]
+    pub spots: Vec<Pos>,
     /// A label over the plot (building, progress, or why it can't be placed).
     pub label: Txt,
     // REPAIR-RP3
@@ -318,6 +321,9 @@ pub fn facing_from_yaw(yaw: f32) -> u8 {
 pub fn placement_cell(pos: Pos, face: [i32; 3], replaceable: bool) -> Pos {
     if replaceable { pos } else { [pos[0] + face[0], pos[1] + face[1], pos[2] + face[2]] }
 }
+
+/// The outline of a station's work spot (ARGB, amber).
+pub const SPOT_LINE: u32 = 0xFFFF_C040;
 
 /// How a ghost is tinted and its plot outlined: `(model tint, line colour)` as ARGB, green where it
 /// may be placed and red where it may not.

@@ -117,6 +117,7 @@ pub mod permissions;
 pub mod poison;
 pub mod power;
 pub mod power_machines;
+pub mod work_spot;
 pub mod zone_tool;
 #[cfg(test)]
 mod power_machines_tests;
@@ -741,6 +742,8 @@ pub enum Reason {
     NoStation,
     /// No side of the bench is free and reachable.
     NoBenchRoom,
+    /// The cell in front of the station, where a colonist works it, is blocked.
+    WorkSpotBlocked,
     NoBed,
     NoFood,
     Refused(String),
@@ -766,6 +769,7 @@ impl Reason {
             Reason::Unloaded => Line::new("status.foundry_settlements.site_unloaded", "Site Unloaded"),
             Reason::NoStation => Line::new("status.foundry_settlements.no_station", "No Station"),
             Reason::NoBenchRoom => Line::new("status.foundry_settlements.no_bench_room", "No room to work at the bench"),
+            Reason::WorkSpotBlocked => Line::new("status.foundry_settlements.work_spot_blocked", "Work spot blocked"),
             Reason::NoBed => Line::new("status.foundry_settlements.no_bed", "No Bed"),
             Reason::NoFood => Line::new("status.foundry_settlements.no_food", "No Food"),
             Reason::MissingPart(i) => Line::new("status.foundry_settlements.missing_part", "Missing part: %s").with(short(i)),
