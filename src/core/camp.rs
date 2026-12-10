@@ -2029,6 +2029,9 @@ impl Camp {
         self.step_parts(w, now);
         self.corpse_pass(w);
         self.body_pass(w, now, dt);
+        for colonist in &self.colonists {
+            w.set_traversal(colonist.id, colonist.body.traversal());
+        }
         // FIRE-F4
         self.fight_tick(w, now);
         for i in 0..self.colonists.len() {

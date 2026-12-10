@@ -68,6 +68,37 @@ fn mid(p: Pos, y: f64) -> Vec3 {
     [f64::from(p[0]) + 0.5, y, f64::from(p[2]) + 0.5]
 }
 
+#[test]
+fn restricted_swimmer_takes_dry_alternative_and_replans_when_injured() {
+    let mut land = Land::flat();
+    land.air([1, 0, 0]);
+    land.set([1, 1, 0], "minecraft:water", false, &[]);
+    let read = land.read();
+    let at = mid([0, 1, 0], 1.0);
+    let goal = [3, 1, 0];
+    let mut walker = Walker::default();
+    walker.drive_with_traversal(&read, at, goal, 0, Traversal::default());
+    let restricted = Traversal { swim: false, climb: true };
+    walker.drive_with_traversal(&read, at, goal, 1, restricted);
+    assert_eq!(walker.planned, Some(1));
+    assert!(!walker.nodes.contains(&[1, 1, 0]));
+    assert_eq!(walker.nodes.last(), Some(&goal));
+}
+
+#[test]
+fn restricted_swimmer_is_blocked_by_water_without_a_dry_route() {
+    let read = |p: Pos| match p {
+        [0 | 2, 0, 0] => Cell::of("minecraft:stone", false, &[FULL]),
+        [1, 0 | 1, 0] => Cell::of("minecraft:water", false, &[]),
+        [_, 1 | 2, 0] => Cell::AIR,
+        _ => Cell::UNKNOWN,
+    };
+    assert!(find(&read, mid([0, 1, 0], 1.0), [2, 1, 0]).is_some());
+    let mut walker = Walker::default();
+    let (order, _) = walker.drive_with_traversal(&read, mid([0, 1, 0], 1.0), [2, 1, 0], 0, Traversal { swim: false, climb: true });
+    assert_eq!(order, Order::Blocked);
+}
+
 fn walks(land: &Land, a: Pos, b: Pos) -> Vec<Pos> {
     let path = land.path(a, b).unwrap_or_else(|| panic!("no path {a:?} -> {b:?}"));
     assert_eq!(path.last(), Some(&b), "{path:?}");
@@ -153,6 +184,15 @@ fn ladder_tower() -> Land {
         land.set([1, y, 0], "minecraft:ladder", false, &[[0.8125, 0.0, 0.0, 1.0, 1.0, 1.0]]);
     }
     land
+}
+
+#[test]
+fn restricted_climber_cannot_choose_a_ladder_route() {
+    let land = ladder_tower();
+    let at = mid([-2, 1, 0], 1.0);
+    let goal = [3, 6, 0];
+    assert!(find(&land.read(), at, goal).is_some());
+    assert!(find_with_traversal(&land.read(), at, goal, Traversal { swim: true, climb: false }).is_none());
 }
 
 fn vine_tower() -> Land {
@@ -320,7 +360,7 @@ fn follow(land: &Land, walker: &mut Walker, mut at: Vec3, goal: Pos) -> (Vec3, V
                 at = [at[0] + v[0], at[1] + v[1], at[2] + v[2]];
                 continue;
             }
-            Order::Vanilla => panic!("no path from {at:?}"),
+            Order::Vanilla | Order::Blocked => panic!("no path from {at:?}"),
         }
         if let Some(&next) = route.first() {
             let want = mid(next, Grid::new(&read).feet(next).unwrap());
@@ -510,7 +550,7 @@ fn closed_trapdoor_above_ladder_is_opened_climbed_through_and_closed_behind() {
                 at = [nx, ny, nz];
                 continue;
             }
-            Order::Vanilla => panic!("no path from {at:?}"),
+            Order::Vanilla | Order::Blocked => panic!("no path from {at:?}"),
         }
         if let Some(&next) = route.first() {
             let want = mid(next, Grid::new(&read).feet(next).unwrap());

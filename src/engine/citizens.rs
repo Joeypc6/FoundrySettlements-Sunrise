@@ -1079,7 +1079,7 @@ impl EntityRenderLayer for CitizenLayer {
         let body_pose = forced_pose(brk).unwrap_or(look.pose);
         pose(root, body_pose, act, entity.age);
         if matches!(body_pose, 0 | 8) && look.brk == 0 {
-            if let Some(action) = ActionPose::from_code(look.action) {
+            if let Some(action) = ActionPose::from_code(look.action).filter(|a| *a != ActionPose::DrawBow || cue_at.elapsed().as_secs_f32() < 0.5) {
                 let elapsed = f32::from(look.action_ticks) / 100.0 + if action == ActionPose::DrawBow { 0.0 } else { cue_at.elapsed().as_secs_f32() * 20.0 };
                 let (pitch, yaw) = root.get_child("head").map_or((0.0, 0.0), |h| (h.x_rot, h.y_rot));
                 if let Some(rot) = action.rotations(elapsed, pitch, yaw) {
@@ -1104,9 +1104,9 @@ impl EntityRenderLayer for CitizenLayer {
             }
             crouch(root, 1.0);
         }
-        let (limp_side, limp_severity) = decode_limp(look.limp);
+        let (limp_side, limp_severity, hop) = decode_limp(look.limp);
         let limp_dip = if limp_walking(body_pose, bent, living.pose, living.walk_animation_speed) {
-            super::limp::apply(root, limp_side, limp_severity, living.walk_animation_pos, living.walk_animation_speed)
+            super::limp::apply(root, limp_side, limp_severity, hop, living.walk_animation_pos, living.walk_animation_speed)
         } else { 0.0 };
         let tint = if living.has_red_overlay { 0xFF8080 } else { 0xFFFFFF };
         draw.push();
@@ -1352,17 +1352,22 @@ pub(super) fn mul_tint(color: u32, tint: u32) -> u32 {
 }
 
 pub(super) fn encode_limp(body: &crate::core::body::Body) -> u8 {
-    use crate::core::body::Side;
+    use crate::core::body::{Kind, Side, State};
+    for (side, other) in [(Side::Left, Side::Right), (Side::Right, Side::Left)] {
+        if body.find(Kind::Leg, side).is_some_and(|i| matches!(body.parts[i].state, State::Missing)) && body.leg_efficiency(other) > 0.0 {
+            return 127 | if side == Side::Right { 128 } else { 0 };
+        }
+    }
     let Some((side, severity)) = body.limp() else { return 0 };
     if !severity.is_finite() || severity <= 0.0 { return 0; }
-    let amount = (severity.clamp(0.0, 1.0) * 127.0).round().max(1.0) as u8;
+    let amount = (severity.clamp(0.0, 1.0) * 126.0).round().max(1.0) as u8;
     amount | match side { Side::Left => 0, Side::Right => 128, Side::Center => return 0 }
 }
 
-fn decode_limp(encoded: u8) -> (u8, f32) {
+fn decode_limp(encoded: u8) -> (u8, f32, bool) {
     let amount = encoded & 127;
-    if amount == 0 { return (0, 0.0); }
-    (if encoded & 128 == 0 { 1 } else { 2 }, f32::from(amount) / 127.0)
+    if amount == 0 { return (0, 0.0, false); }
+    (if encoded & 128 == 0 { 1 } else { 2 }, f32::from(amount.min(126)) / 126.0, amount == 127)
 }
 
 fn limp_walking(body_pose: u8, bent: bool, entity_pose: mod_api::Pose, speed: f32) -> bool {
@@ -1469,6 +1474,12 @@ fn event_cue(uuid: u128, time: u64) -> Option<(u8, u16)> {
     (elapsed < action.duration() as u64).then_some((action.code(), (elapsed * 100) as u16))
 }
 
+fn live_draw_cue(body: &crate::core::body::Body, pose: u8, hand: &str, draw: Option<crate::core::bow_draw::DrawCue>, time: u64) -> Option<(u8, u16)> {
+    use crate::core::hand_use::{working_hands, Requirement, MIN_HAND_EFFICIENCY};
+    if !matches!(pose, 0 | 8) || hand.is_empty() || crate::core::ranged::is_crossbow(hand) || !working_hands(body, MIN_HAND_EFFICIENCY).supports(Requirement::TwoHanded) { return None; }
+    super::action_poses::bow_draw_cue(draw.map(|cue| (cue.started_at, cue.duration_ticks)), time)
+}
+
 fn movement_pose(pose: u8, engine_pose: Option<&str>, crouching: bool, swimming: bool) -> u8 {
     if matches!(pose, 3 | 7) || engine_pose == Some("sleeping") {
         return if pose == 0 { Pose::Lie as u8 } else { pose };
@@ -1551,7 +1562,7 @@ fn looks(host: &dyn ServerHost, level: LevelRef, time: u64) -> Looks {
                 let (main_stack, off_stack) = project_hands(&c.body, main_stack, off_stack, crate::core::hand_use::threshold(&s.rules));
                 let (hand, _) = project_hands(&c.body, Some(hand), None, crate::core::hand_use::threshold(&s.rules));
                 let hand = hand.unwrap_or_default();
-                let (action, action_ticks) = event_cue(c.uuid, time).or_else(|| {
+                let (action, action_ticks) = event_cue(c.uuid, time).or_else(|| live_draw_cue(&c.body, pose, &hand, camp.bow_draw_cue(c.id, time), time)).or_else(|| {
                     let task = c.task.as_ref()?;
                     let stage = task.stages.front()?;
                     if task.worked == 0 { return None; }
@@ -1893,6 +1904,22 @@ mod tests {
     use super::*;
 
     #[test]
+    fn live_draw_tracks_progress_and_clears_when_interrupted_or_hands_fail() {
+        use crate::core::body::{Body, Kind, Side, State};
+        let mut body = Body::new();
+        let cue = crate::core::bow_draw::DrawCue { started_at: 10, duration_ticks: 20, aim: [1.0, 2.0, 3.0] };
+        assert_eq!(live_draw_cue(&body, 0, "minecraft:bow", Some(cue), 10), Some((ActionPose::DrawBow.code(), 0)));
+        assert_eq!(live_draw_cue(&body, 8, "minecraft:bow", Some(cue), 20), Some((ActionPose::DrawBow.code(), 50)));
+        assert_eq!(live_draw_cue(&body, 0, "minecraft:bow", None, 20), None);
+        assert_eq!(live_draw_cue(&body, 3, "minecraft:bow", Some(cue), 20), None);
+        assert_eq!(live_draw_cue(&body, 0, "minecraft:crossbow", Some(cue), 20), None);
+        assert_eq!(live_draw_cue(&body, 0, "", Some(cue), 20), None);
+        let hand = body.find(Kind::Hand, Side::Left).unwrap();
+        body.force_state(hand, State::Missing);
+        assert_eq!(live_draw_cue(&body, 0, "minecraft:bow", Some(cue), 20), None);
+    }
+
+    #[test]
     fn movement_pose_matches_hitboxes_and_survives_viewport_wire() {
         use crate::core::hitboxes::Pose as HitPose;
         for (cautious, swimming, model, hitbox) in [
@@ -1928,9 +1955,10 @@ mod tests {
         let mut look = default_look(42);
         look.limp = encode_limp(&body);
         look.wounds = vec![0x3527, 0x0121];
-        let (side, severity) = decode_limp(look.limp);
+        let (side, severity, hop) = decode_limp(look.limp);
+        assert!(!hop);
         assert_eq!(side, 2);
-        assert!((severity - body.limp().unwrap().1).abs() <= 1.0 / 127.0);
+        assert!((severity - body.limp().unwrap().1).abs() <= 1.0 / 126.0);
         let mut writer = mod_api::wire::Writer::new();
         writer.put(&look);
         let decoded: Look = mod_api::wire::Reader::new(&writer.into_bytes()).take().unwrap();
@@ -1938,10 +1966,16 @@ mod tests {
         assert_eq!(decoded.wounds, look.wounds);
         body.force_state(right, State::Natural);
         assert_eq!(encode_limp(&body), 0);
-        assert_eq!(decode_limp(128), (0, 0.0));
+        assert_eq!(decode_limp(128), (0, 0.0, false));
         let left = body.parts.iter().position(|p| p.kind == Kind::Leg && p.side == Side::Left).unwrap();
         body.force_state(left, State::Missing);
-        assert_eq!(decode_limp(encode_limp(&body)), (1, 1.0));
+        assert_eq!(decode_limp(encode_limp(&body)), (1, 1.0, true));
+        body.force_state(right, State::Missing);
+        assert!(!decode_limp(encode_limp(&body)).2);
+        body.force_state(left, State::Fitted { item: "bionic".into(), efficiency: 1.25 });
+        assert_eq!(decode_limp(encode_limp(&body)), (2, 1.0, true));
+        body.force_state(right, State::Fitted { item: "bionic".into(), efficiency: 1.25 });
+        assert_eq!(decode_limp(encode_limp(&body)), (0, 0.0, false));
     }
 
     #[test]
