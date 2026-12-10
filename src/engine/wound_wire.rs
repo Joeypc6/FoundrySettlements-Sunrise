@@ -76,18 +76,15 @@ pub fn encode_body(body: &Body) -> Vec<u16> {
                 }
             }
         }
-        for injury in &part.injuries {
+        let visual_seeds = part.visual_seeds();
+        for (injury_index, injury) in part.injuries.iter().enumerate() {
             if !injury.hp.is_finite() || injury.hp <= 0.0 || !injury.original.is_finite() || injury.original <= 0.0 || !injury.rate.is_finite() || injury.rate < 0.0 { continue; }
             let kind = if injury.cold_visual { WireKind::Frostbite } else if injury.age.is_finite() && injury.bleeding() > 0.0 { WireKind::Bleeding } else { match injury.kind {
                 Damage::Burn => WireKind::Burn,
                 Damage::Cut | Damage::Stab | Damage::Bullet | Damage::Bite => WireKind::Cut,
                 Damage::Blunt => continue,
             }};
-            let mut hash = 2166136261u32;
-            for value in [visible as u32, part.index as u32, injury.kind as u32, injury.original.to_bits(), injury.rate.to_bits()] {
-                hash = (hash ^ value).wrapping_mul(16777619);
-            }
-            let wire = WoundWire { part: visible, kind, severe: injury.hp >= 5.0, tended: injury.tended.is_some(), seed: (hash & 15) as u8 };
+            let wire = WoundWire { part: visible, kind, severe: injury.hp >= 5.0, tended: injury.tended.is_some(), seed: visual_seeds[injury_index] };
             let halo = injury.infection.filter(|infection| infection.severity.is_finite()).map(|infection| WoundWire {
                 kind: WireKind::Infection, severe: infection.severity >= 0.5, ..wire
             }.encode());

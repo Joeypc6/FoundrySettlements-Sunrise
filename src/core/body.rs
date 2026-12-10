@@ -261,6 +261,9 @@ pub struct Injury {
     /// BP1-infection: base chance this wound gets infected (0 for blunt, stumps, prosthetics).
     #[serde(default)]
     pub infect_p: f32,
+    /// Stable slot for this wound's visual variation; values 0..15 fit the wound wire seed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub visual_seed: Option<u8>,
     /// Hours until the infection roll (None: rolled or never).
     #[serde(default)]
     pub infect_in: Option<f32>,
@@ -309,7 +312,7 @@ pub struct Infection {
 impl Injury {
     /// A wound with no infection chance.
     pub fn new(kind: Damage, hp: f32, rate: f32) -> Injury {
-        Injury { kind, cold_visual: false, hp, original: hp, rate, tended: None, tend_room: None, infect_p: 0.0, infect_in: None, infection: None, age: 0.0, stump_of: None }
+        Injury { kind, cold_visual: false, hp, original: hp, rate, tended: None, tend_room: None, infect_p: 0.0, visual_seed: None, infect_in: None, infection: None, age: 0.0, stump_of: None }
     }
 
     /// The clotting time constant in hours; `None` for a stump, which never clots.
@@ -418,6 +421,35 @@ pub struct Part {
 }
 
 impl Part {
+    /// First 16 injuries per part get unique slots; later injuries can share a visual slot.
+    pub(crate) fn visual_seeds(&self) -> Vec<u8> {
+        let mut seeds = vec![None; self.injuries.len()];
+        let mut used = [false; 16];
+        for (index, injury) in self.injuries.iter().enumerate() {
+            if let Some(seed) = injury.visual_seed {
+                let slot = seed & 15;
+                if !used[usize::from(slot)] {
+                    seeds[index] = Some(slot);
+                    used[usize::from(slot)] = true;
+                }
+            }
+        }
+        for (index, seed) in seeds.iter_mut().enumerate() {
+            if seed.is_some() { continue; }
+            let slot = used.iter().position(|occupied| !occupied).map(|slot| slot as u8).unwrap_or((index & 15) as u8);
+            *seed = Some(slot);
+            used[usize::from(slot)] = true;
+        }
+        seeds.into_iter().map(Option::unwrap).collect()
+    }
+
+    pub(crate) fn normalize_visual_seeds(&mut self) {
+        let seeds = self.visual_seeds();
+        for (injury, seed) in self.injuries.iter_mut().zip(seeds) {
+            injury.visual_seed = Some(seed);
+        }
+    }
+
     pub fn hp(&self) -> f32 {
         (self.max_hp - self.injuries.iter().map(|i| i.hp).sum::<f32>()).max(0.0)
     }
@@ -950,6 +982,7 @@ impl Body {
             }
             inj.tend_room = ctx.room_counted.then_some(1.0);
             self.parts[idx].injuries.push(inj);
+            self.parts[idx].normalize_visual_seeds();
         }
         if self.parts[idx].hp() <= 0.0 && !matches!(self.parts[idx].kind, Kind::Head | Kind::Brain | Kind::Torso) {
             destroyed = self.destroy(idx, true);
@@ -985,6 +1018,7 @@ impl Body {
                 let mut wound = Injury::new(Damage::Cut, stump, rate);
                 wound.stump_of = torn.then_some(idx);
                 self.parts[p].injuries.push(wound);
+                self.parts[p].normalize_visual_seeds();
             }
         }
         gone
@@ -993,6 +1027,7 @@ impl Body {
     /// Drops the stump left where part `idx` was torn off (it is back, or replaced).
     pub(crate) fn close_stump(&mut self, idx: usize) {
         for p in self.parts.iter_mut() {
+            p.normalize_visual_seeds();
             p.injuries.retain(|i| i.stump_of != Some(idx));
         }
     }
@@ -1265,6 +1300,7 @@ impl Body {
             if matches!(p.state, State::Missing) {
                 continue;
             }
+            p.normalize_visual_seeds();
             let natural = matches!(p.state, State::Natural);
             let brain = p.kind == Kind::Brain;
             // BN1-relic: a fitted relic part also repairs itself.

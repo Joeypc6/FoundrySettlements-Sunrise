@@ -388,6 +388,57 @@ fn old_part_saves_keep_scalar_scars_without_inventing_visual_marks() {
 }
 
 #[test]
+fn equal_wounds_get_distinct_legacy_fallbacks_and_keep_them_after_selective_healing() {
+    let mut b = Body::new();
+    let torso = b.find(Kind::Torso, Side::Center).unwrap();
+    b.parts[torso].injuries.push(body::Injury::new(Damage::Cut, 4.0, 0.0));
+    b.parts[torso].injuries.push(body::Injury::new(Damage::Cut, 4.0, 0.0));
+    let before = crate::engine::wound_wire::encode_body(&b);
+    let seeds: Vec<_> = before.iter().map(|raw| crate::engine::wound_wire::WoundWire::decode(*raw).unwrap().seed).collect();
+    assert_eq!(seeds, [0, 1]);
+    let mut normalized = b.clone();
+    normalized.parts[torso].normalize_visual_seeds();
+    let loaded: Body = serde_json::from_value(serde_json::to_value(&normalized).unwrap()).unwrap();
+    assert_eq!(loaded.parts[torso].injuries.iter().map(|injury| injury.visual_seed.unwrap()).collect::<Vec<_>>(), seeds);
+    assert_eq!(crate::engine::wound_wire::encode_body(&loaded), before);
+
+    b.parts[torso].injuries[0].hp = 0.0;
+    b.tick(&mut Rng::new(2), 0.0, Rest::Active);
+    assert_eq!(b.parts[torso].injuries.len(), 1);
+    assert_eq!(b.parts[torso].injuries[0].visual_seed, Some(seeds[1]));
+    assert_eq!(crate::engine::wound_wire::WoundWire::decode(crate::engine::wound_wire::encode_body(&b)[0]).unwrap().seed, seeds[1]);
+}
+
+#[test]
+fn new_equal_wounds_keep_unique_seed_values_through_save_load() {
+    let mut b = Body::new();
+    let torso = b.find(Kind::Torso, Side::Center).unwrap();
+    for _ in 0..crate::core::gore::MAX_WOUNDS {
+        b.hurt(torso, 1.0, Damage::Cut);
+    }
+    let seeds: Vec<_> = b.parts[torso].injuries.iter().map(|injury| injury.visual_seed.unwrap()).collect();
+    assert_eq!(seeds, (0..crate::core::gore::MAX_WOUNDS as u8).collect::<Vec<_>>());
+    let visible: Vec<_> = crate::engine::wound_wire::encode_body(&b).iter().map(|raw| crate::engine::wound_wire::WoundWire::decode(*raw).unwrap().seed).collect();
+    assert_eq!(visible, seeds);
+    let loaded: Body = serde_json::from_value(serde_json::to_value(&b).unwrap()).unwrap();
+    assert_eq!(loaded.parts[torso].injuries.iter().map(|injury| injury.visual_seed.unwrap()).collect::<Vec<_>>(), seeds);
+}
+
+#[test]
+fn stump_removal_preserves_surviving_injury_seed() {
+    let mut b = Body::new();
+    let torso = b.find(Kind::Torso, Side::Center).unwrap();
+    let mut stump = body::Injury::new(Damage::Cut, 2.0, 0.0);
+    stump.stump_of = Some(123);
+    b.parts[torso].injuries.push(stump);
+    b.parts[torso].injuries.push(body::Injury::new(Damage::Cut, 2.0, 0.0));
+    let before = b.parts[torso].visual_seeds();
+    b.close_stump(123);
+    assert_eq!(b.parts[torso].injuries.len(), 1);
+    assert_eq!(b.parts[torso].injuries[0].visual_seed, Some(before[1]));
+}
+
+#[test]
 fn liver_hp_is_20() {
     assert!(near(Kind::Liver.base_hp(), 20.0));
     assert!(near(Kind::Stomach.base_hp(), 20.0));
