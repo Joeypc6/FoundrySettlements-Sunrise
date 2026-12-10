@@ -148,6 +148,7 @@ pub(crate) fn sample_research(manage: bool, selected: Option<u16>, state: NodeSt
             NodeState::Locked => "Needs the Masonry research first",
         }),
         cost: "8 iron ingot, 4 coal".into(),
+        materials: vec![BuildMaterial { item: "minecraft:iron_ingot".into(), name: Txt::lit("iron ingot"), have: 3, need: 8 }],
         hours: "0.6".into(),
         effects: vec![("Smith hut (1)".into(), true), ("Fortune ore bonus (10)".into(), false)],
     });
@@ -359,8 +360,49 @@ fn every_changing_click_needs_manage_huts_and_looking_needs_nothing() {
 // ---------------------------------------------------------------- what is drawn
 
 #[test]
+fn research_layout_uses_available_screen_and_keeps_note_on_map() {
+    for size in [[427.0, 240.0], [640.0, 360.0], [854.0, 480.0]] {
+        let map = compose::research_map_bounds(size);
+        assert!(map[2] > size[0] * 0.75 && map[3] > size[1] * 0.55);
+        assert!(map[0] >= 0.0 && map[1] >= 0.0 && map[0] + map[2] <= size[0] && map[1] + map[3] <= size[1]);
+        let env = Env { measure: &measure, tr: &|_| None, pointer: [0.0, 0.0], pressed: None };
+        let frame = compose::compose_research_sized(&sample_research(true, Some(1), NodeState::Running(45)), 0, compose::research_map::Viewport { pan: [map[0] + 4.0, map[1] + 14.0], zoom: 1.0 }, size, &env);
+        let note = compose::research_note_bounds(size);
+        assert!(frame.hits.iter().any(|h| matches!(h.target, Target::Send(id) if id.act == Act::ResearchCancel) && h.rect[0] >= map[0] && h.rect[0] + h.rect[2] <= map[0] + map[2]));
+        assert!(frame.hits.iter().filter(|h| matches!(h.target, Target::Send(id) if id.act == Act::ResearchSelect)).all(|h| h.rect[0] + h.rect[2] <= note[0]));
+    }
+}
+
+#[test]
+fn research_client_controls_follow_branch_and_note_visibility() {
+    let mut view = sample_research(false, Some(1), NodeState::Running(45));
+    let env = Env { measure: &measure, tr: &|_| None, pointer: [0.0, 0.0], pressed: None };
+    let bounds = compose::research_map_bounds([427.0, 240.0]);
+    let mut viewport = compose::research_map::Viewport::default();
+    let Body::Research(r) = &view.body else { panic!("research") };
+    assert!(viewport.center_running(r, bounds));
+    let frame = compose::compose_research(&view, 0, viewport, &env);
+    assert!(frame.hits.iter().any(|h| h.target == Target::ResearchJumpRunning && h.enabled));
+    assert!(frame.hits.iter().any(|h| h.target == Target::ResearchCloseNote && h.enabled));
+    let Body::Research(r) = &mut view.body else { panic!("research") };
+    r.detail = None;
+    r.selected = None;
+    let frame = compose::compose_research(&view, 0, viewport, &env);
+    assert!(!frame.hits.iter().any(|h| h.target == Target::ResearchCloseNote));
+    assert!(frame.hits.iter().any(|h| matches!(h.target, Target::Send(id) if id.act == Act::ResearchSelect)));
+    let Body::Research(r) = &mut view.body else { panic!("research") };
+    r.branch = 1;
+    let before = viewport;
+    assert!(!viewport.center_running(r, bounds));
+    assert_eq!(viewport, before);
+    let frame = compose::compose_research(&view, 0, viewport, &env);
+    assert!(frame.hits.iter().any(|h| h.target == Target::ResearchJumpRunning && !h.enabled));
+}
+
+#[test]
 fn research_rows_draw_their_state() {
     let f = run(&sample_research(true, Some(1), NodeState::Running(45)), 0, [0.0, 0.0]);
+    assert!(f.cmds.iter().any(|c| matches!(c, Cmd::Item { item, .. } if item == "minecraft:iron_ingot")), "research cost shows its item icon");
     assert!(f.list.is_none());
     assert_eq!(f.hit_at([51.0, 71.0]).map(|h| h.target), Some(Target::Send(crate::core::ui::ids::Id::new(Act::ResearchSelect, 0))));
     assert!(f.cmds.iter().any(|c| matches!(c, Cmd::Sprite { tex, .. } if tex == "icon_check")));
@@ -371,9 +413,26 @@ fn research_rows_draw_their_state() {
     assert!(f.cmds.iter().any(|c| matches!(c, Cmd::Fill { rect, argb: 0xFF86512B } if (rect[2] - 108.0 * 0.45).abs() < 0.01)));
     let all = texts(&f);
     assert!(all.iter().any(|t| t.starts_with("Researching: 44 of 80")), "{all:?}");
-    assert!(all.iter().any(|t| t.starts_with("Cost: 8 iron")), "{all:?}");
+    assert!(all.iter().any(|t| t == "3/8"), "{all:?}");
     assert!(all.iter().any(|t| t == "Time: 0.6 h"), "{all:?}");
     assert!(all.iter().any(|t| t.starts_with("Fortune ore bonus")), "the effects fit under the cost and time: {all:?}");
+}
+
+#[test]
+fn research_cost_icons_stay_in_note_and_fallback_is_readable() {
+    let mut v = sample_research(true, Some(1), NodeState::Available);
+    let Body::Research(r) = &mut v.body else { panic!("research") };
+    r.detail.as_mut().unwrap().materials.push(BuildMaterial { item: String::new(), name: Txt::lit("planks"), have: 2, need: 4 });
+    let f = run(&v, 0, [0.0, 0.0]);
+    let note = compose::research_note_bounds(f.size);
+    assert!(f.cmds.iter().any(|command| match command {
+        Cmd::Item { item, at, size } if item == "minecraft:iron_ingot" => {
+            at[0] >= note[0] && at[1] >= note[1]
+                && at[0] + size <= note[0] + note[2] && at[1] + size <= note[1] + note[3]
+        }
+        _ => false,
+    }));
+    assert!(texts(&f).iter().any(|text| text == "planks 2/4"));
 }
 
 #[test]
@@ -552,10 +611,11 @@ fn dump_the_lane_c_windows_for_the_preview() {
 
 /// The texts of the research window's right page.
 fn right_page(f: &compose::Frame) -> Vec<String> {
+    let note = compose::research_note_bounds(f.size);
     f.cmds
         .iter()
         .filter_map(|c| match c {
-            Cmd::Text { text, at, .. } if at[0] == 216.0 => Some(text.clone()),
+            Cmd::Text { text, at, .. } if super::list::inside(note, *at) => Some(text.clone()),
             _ => None,
         })
         .collect()
@@ -635,6 +695,7 @@ fn a_cost_wraps_between_its_entries_and_the_effect_has_its_tooltip() {
     let mut v = sample_research(true, Some(1), NodeState::Running(45));
     if let Body::Research(r) = &mut v.body {
         r.detail.as_mut().unwrap().cost = "8 iron ingot, 4 coal, 12 cobblestone".into();
+        r.detail.as_mut().unwrap().materials.clear();
     }
     let f = run(&v, 0, [0.0, 0.0]);
     let lines = right_page(&f);

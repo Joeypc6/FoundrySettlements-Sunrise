@@ -1259,6 +1259,23 @@ fn camp_with(n: usize, m: &mut Mock) -> Camp {
     camp
 }
 
+#[test]
+fn research_note_stock_matches_unreserved_research_cost() {
+    let mut world = Mock::default();
+    let mut camp = camp_with(0, &mut world);
+    camp.rt.stockpiles = vec![STOCK];
+    let branches = research_tree::visible_branches(&camp);
+    let (tab, index, node) = branches.iter().enumerate().flat_map(|(tab, branch)| research_tree::tree().in_branch(&branch.id).enumerate().map(move |(index, node)| (tab, index, node)))
+        .find(|(_, index, node)| *index < 200 && node.costs.first().is_some_and(|c| c.item.is_some())).unwrap();
+    let item = node.costs[0].item.as_ref().unwrap().clone();
+    camp.research.view = (tab as u8, index as u8 + 1);
+    world.containers.get_mut(&STOCK).unwrap().insert(item.clone(), 10);
+    camp.rt.reserved.insert((STOCK, item), 4);
+    let counts = ui::research::selected_stock(&camp, &world);
+    assert_eq!(counts[0], 6);
+    assert_eq!(counts[0], research_tree::have(&camp, &world, &node.costs[0]));
+}
+
 fn run(camp: &mut Camp, m: &mut Mock, ticks: u64, until: impl Fn(&Camp, &Mock) -> bool) -> bool {
     for _ in 0..ticks {
         camp.tick(m);
