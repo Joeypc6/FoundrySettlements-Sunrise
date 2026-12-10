@@ -151,7 +151,15 @@ pub(crate) fn sample_research(manage: bool, selected: Option<u16>, state: NodeSt
         hours: "0.6".into(),
         effects: vec![("Smith hut (1)".into(), true), ("Fortune ore bonus (10)".into(), false)],
     });
-    view(manage, Body::Research(Research { graph: Default::default(), branches, branch: 0, nodes, selected, detail, note: Some(Txt::lit("Needs 8 iron ingot in the stockpile")) }))
+    let graph = crate::core::ui::research_layout::Graph {
+        branches: vec!["Civilian".into()],
+        nodes: tree.iter().enumerate().map(|(i, (name, _, state))| crate::core::ui::research_layout::GraphNode {
+            card: crate::core::ui::research_layout::Card { branch: 0, column: 0, row: i as u16, icon: "minecraft:stone".into(), unlocks: vec![] },
+            name: (*name).into(), state: *state,
+        }).collect(),
+        links: vec![],
+    };
+    view(manage, Body::Research(Research { graph, branches, branch: 0, nodes, selected, detail, note: Some(Txt::lit("Needs 8 iron ingot in the stockpile")) }))
 }
 
 fn all_samples() -> Vec<(&'static str, View)> {
@@ -353,16 +361,14 @@ fn every_changing_click_needs_manage_huts_and_looking_needs_nothing() {
 #[test]
 fn research_rows_draw_their_state() {
     let f = run(&sample_research(true, Some(1), NodeState::Running(45)), 0, [0.0, 0.0]);
-    let sprites: Vec<&str> = f.cmds.iter().filter_map(|c| if let Cmd::Sprite { tex, .. } = c { Some(tex.as_str()) } else { None }).collect();
-    for tex in ["research_button_medium_blue", "research_button_medium_light_gray", "research_button_medium_light_green", "icon_check", "icon_start", "locked_icon_light_gray"] {
-        assert!(sprites.contains(&tex), "{tex} not drawn");
-    }
-    // The running row (Metallurgy, 45%) carries a progress strip of 45% of its width, indented one tier.
-    let geom = f.list.as_ref().map(|l| l.geom.clone());
-    let geom = geom.unwrap_or_else(|| compose::list_geom(&sample_research(true, Some(1), NodeState::Running(45))).unwrap());
-    let row = geom.row_rect(1, 0).unwrap();
-    let want = ((row[2] - 6.0 - 2.0) * 0.45).round();
-    assert!(f.cmds.iter().any(|c| matches!(c, Cmd::Fill { rect, .. } if rect[3] == 2.0 && rect[2] == want && rect[0] == row[0] + 7.0)), "no 45% strip");
+    assert!(f.list.is_none());
+    assert_eq!(f.hit_at([51.0, 71.0]).map(|h| h.target), Some(Target::Send(crate::core::ui::ids::Id::new(Act::ResearchSelect, 0))));
+    assert!(f.cmds.iter().any(|c| matches!(c, Cmd::Sprite { tex, .. } if tex == "icon_check")));
+    let env = Env { measure: &measure, tr: &|_| None, pointer: [0.0, 0.0], pressed: None };
+    let moved = compose::compose_research(&sample_research(true, Some(1), NodeState::Running(45)), 0, compose::research_map::Viewport { pan: [50.0, 56.0], zoom: 1.0 }, &env);
+    assert!(moved.cmds.iter().any(|c| matches!(c, Cmd::Sprite { tex, .. } if tex == "locked_icon_light_gray")));
+    assert_eq!(moved.hit_at([51.0, 153.0]).map(|h| h.target), Some(Target::Send(crate::core::ui::ids::Id::new(Act::ResearchSelect, 2))));
+    assert!(f.cmds.iter().any(|c| matches!(c, Cmd::Fill { rect, argb: 0xFF86512B } if (rect[2] - 108.0 * 0.45).abs() < 0.01)));
     let all = texts(&f);
     assert!(all.iter().any(|t| t.starts_with("Researching: 44 of 80")), "{all:?}");
     assert!(all.iter().any(|t| t.starts_with("Cost: 8 iron")), "{all:?}");
