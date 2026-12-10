@@ -77,7 +77,7 @@ pub fn rot_days(item: &str) -> Option<f32> {
 
 /// Whether the item is food (it vanishes when it rots); a body part stays, rotten.
 pub fn is_food(item: &str) -> bool {
-    rot_days(item).is_some() && !needs_freezer(item)
+    (rot_days(item).is_some() || super::infest::jelly::is_jelly(item)) && !needs_freezer(item)
 }
 
 /// Items only a freezer keeps: natural body parts and corpses.

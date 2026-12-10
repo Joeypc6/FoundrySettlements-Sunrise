@@ -15,6 +15,7 @@ pub enum Screen {
     Citizens,
     Colonist(ColonistId),
     Stock,
+    StockStorage(u16),
     Research,
     /// Build orders, zones and workplaces.
     Orders,
@@ -40,6 +41,8 @@ pub enum Screen {
     OperationPart(ColonistId, super::surgery::PartRef),
     /// BN1: the fabrication bench's orders.
     Bench,
+    /// The butcher table's bills.
+    Butcher(super::Pos),
     // M1-work-orders: the work-order list, at a page.
     WorkOrders(u8),
     /// The hut window at one of its side tabs (`ui::hut`); `Hut(wp)` is its first tab.
@@ -65,12 +68,15 @@ pub enum Screen {
     /// Live activity list of all colonists.
     Activity,
     Build(u8),
+    /// A read-only card for a recorded guest or prisoner entity.
+    Person(u128),
 }
 
 /// What a press on a window's button does.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Click {
     Nothing,
+    ToggleStorage { pos: super::Pos },
     Open(Screen),
     /// Left or right click on a priority: the next or previous number, or on/off with simple priorities.
     Priority { id: ColonistId, work: Work },
@@ -106,6 +112,9 @@ pub enum Click {
     Op(super::operations::OpClick),
     /// BN1: order one more of a prosthetic (left click) or take one off (right click); `def` indexes `bionics::DEFS`.
     Fabricate { def: u8 },
+    /// The butcher table: `limit` false toggles the bills on or off, true steps the meat limit (right click: down).
+    ButcherBill { limit: bool },
+    ButcherStockBill { bones: bool, limit: bool },
     // M1-work-orders: cancel an order (a second click confirms).
     OrderCancel { id: u32 },
     /// The work-order window's priority buttons: one step up or down, whatever mouse button pressed it.
@@ -205,6 +214,7 @@ pub struct Live {
     pub stock: Counts,
     /// Detailed colony stock across all storage kinds (for the Stock tab).
     pub stock_entries: Vec<super::stock::StockEntry>,
+    pub storage_access: Vec<(super::Pos, bool)>,
     /// Build progress per order: id, blocks in place, blocks in all.
     pub orders: Vec<(u32, u32, u32)>,
     /// The bills the open hut's Upgrade, Repair and Remove would build (the adapter knows the styles).
@@ -264,6 +274,7 @@ pub fn apply_by(camp: &mut Camp, player: u128, screen: Screen, click: &Click, ri
 
 fn apply_click(camp: &mut Camp, player: u128, screen: Screen, click: &Click, right: bool, styled: Styled) -> Option<Screen> {
     match click {
+        Click::ToggleStorage { .. } => Some(screen),
         Click::Nothing => Some(screen),
         Click::Open(s) => Some(*s),
         Click::Close => None,
@@ -381,6 +392,24 @@ fn apply_click(camp: &mut Camp, player: u128, screen: Screen, click: &Click, rig
         Click::Arrest { name } => {
             camp.request_arrest(name);
             Some(Screen::Prison)
+        }
+        Click::ButcherStockBill { bones, limit } => {
+            let bills = &mut camp.butcher_bills;
+            let (on, target) = if *bones { (&mut bills.bones_on, &mut bills.bones_limit) } else { (&mut bills.hides_on, &mut bills.hides_limit) };
+            if *limit {
+                *target = if right { target.saturating_sub(super::animals::butcher::MEAT_STEP) } else { target.saturating_add(super::animals::butcher::MEAT_STEP).min(super::animals::butcher::MAX_MEAT_LIMIT) };
+            } else {
+                *on = !*on;
+            }
+            Some(screen)
+        }
+        Click::ButcherBill { limit } => {
+            if *limit {
+                camp.butcher_bills.step_limit(!right);
+            } else {
+                camp.butcher_bills.on = !camp.butcher_bills.on;
+            }
+            Some(screen)
         }
         Click::Fabricate { def } => {
             if let Some(d) = super::bionics::DEFS.get(usize::from(*def)) {

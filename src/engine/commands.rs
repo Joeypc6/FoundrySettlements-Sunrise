@@ -954,7 +954,12 @@ pub fn all() -> Vec<CommandRegistration> {
             let key = word(cmd, "key").unwrap_or_default().to_owned();
             let answer = with_state(|state| match word(cmd, "value") {
                 None => state.rules.describe(&key),
-                Some(v) => state.rules.set(&key, v).inspect(|_| state.dirty = true),
+                Some(v) => state.rules.set(&key, v).inspect(|_| {
+                    state.dirty = true;
+                    if key == "old_dangers" {
+                        for camp in &mut state.camps { camp.rt.rules.old_dangers = state.rules.old_dangers; }
+                    }
+                }),
             });
             match answer {
                 Ok(l) => {

@@ -74,7 +74,13 @@ Each entry in `effects` is tagged by `"type"`:
   - `at` (`"edge" | "point"`, default `"edge"`).
 - **`guest`**: runs one of the built-in guest arrival flows (`"wanderer"`, `"refugee"`, `"crash"`, `"visitor"`).
 
-Additional effect steps (`weather`, `health`, `structure`, `run_function`) are planned for follow-up PRs.
+Weather and health steps:
+
+- `{"type":"weather","kind":"clear","duration_ticks":12000}` sets the event level's weather. Kinds are `clear`, `rain`, and `thunder`; duration is a fixed integer or inclusive `[min,max]` tick range from 1 to 2147483647. The step fails if the level rejects the change.
+- `{"type":"health","kind":"food_poisoning","targets":{"random":1}}` applies the existing food poisoning condition. `targets` is `"all"` (default) or `{"random":N}` with N at least 1. Prisoners, departing colonists and dead colonists are excluded. Already poisoned colonists are not reinfected.
+- `{"type":"health","kind":"cut","amount":4,"targets":"all"}` applies body injury. Injury kinds are `cut`, `stab`, `bullet`, `blunt`, `burn`, and `bite`; amount must be finite and greater than zero, at most 100. A health step fails if no eligible colonist is affected.
+
+Additional effect steps (`structure`, `run_function`) are planned for follow-up PRs.
 
 ## Pacing and rules
 

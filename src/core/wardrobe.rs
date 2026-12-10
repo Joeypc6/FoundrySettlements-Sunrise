@@ -14,7 +14,7 @@ use super::camp::{Camp, Task, TaskKind, block_of};
 use super::garments::{self, Coverage, Garment, GarmentKind, Material, Policy, Quality, Swap};
 use super::jobs::{Action, Detail, Job, JobKey, Stage};
 use super::quality_stack;
-use super::{ColonistId, Counts, Face, Pos, Reason, Work, World};
+use super::{ColonistId, Counts, Pos, Reason, Work, World};
 use std::collections::{BTreeMap, HashSet};
 
 /// Garments awaiting their item's return to the stockpile (dropped by the dead) kept at most.
@@ -166,7 +166,7 @@ impl Camp {
                     let Some((src, _)) = self.source(w, &name, here, &[]) else { continue };
                     self.reserve(src, &name, 1);
                     reserved.push((src, name.clone(), 1));
-                    stages.push(Stage::new(src, Action::Take { from: src, face: Face::Up, item: name, count: 1 }));
+                    stages.push(self.supply_take_stage(w, src, name, 1));
                     stages.push(Stage::new(src, Action::Dress { garment: item }));
                     equips += 1;
                 }
