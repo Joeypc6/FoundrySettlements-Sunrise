@@ -41,3 +41,23 @@ fn old_save_retains_existing_vanilla_claim_but_not_a_missing_bed() {
     assert!(loaded.plan_sleep(0, 0).is_none());
     assert_eq!(loaded.colonists[0].bed, None);
 }
+
+#[test]
+fn bedroll_claims_both_parts_and_has_intermediate_rest_and_comfort() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    let foot = [2, 64, 2];
+    let head = place_bed(&mut m, foot, "foundry_settlements:bedroll");
+    assert_eq!(super::super::beds::claim_pos(&m, foot), Some(head));
+    assert_eq!(super::super::beds::claim_pos(&m, head), Some(head));
+    camp.scan(&m);
+    assert!(camp.rt.home_beds.contains(&head));
+    assert!(camp.plan_sleep(0, 0).is_some());
+    let roll = super::super::beds::definition("foundry_settlements:bedroll").unwrap();
+    let spot = super::super::beds::definition("foundry_settlements:sleeping_spot").unwrap();
+    let bed = super::super::beds::definition("foundry_settlements:single_bed").unwrap();
+    assert!(spot.comfort < roll.comfort && roll.comfort < bed.comfort);
+    assert!(spot.rest_speed < roll.rest_speed && roll.rest_speed < bed.rest_speed);
+    m.blocks.remove(&foot);
+    assert_eq!(super::super::beds::claim_pos(&m, head), None);
+}
