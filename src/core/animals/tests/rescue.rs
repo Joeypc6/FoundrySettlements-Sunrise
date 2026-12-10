@@ -252,7 +252,7 @@ fn act_with_missing_bed_sets_animal_down_and_returns_no_bed() {
 #[test]
 fn animal_bed_assets_and_recipe_match_spec() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    for tex in ["animal_bed_side.png", "animal_bed_cushion.png", "animal_bed_bottom.png"] {
+    for tex in ["prison_wood.png", "prison_iron.png", "prisoner_mattress.png", "prisoner_blanket.png", "prisoner_pillow.png"] {
         let p = root.join("assets/foundry_settlements/textures/block").join(tex);
         let bytes = std::fs::read(&p).unwrap_or_else(|e| panic!("missing {tex}: {e}"));
         assert!(bytes.starts_with(&[137, 80, 78, 71, 13, 10, 26, 10]), "{tex} must be a valid PNG");
@@ -261,8 +261,12 @@ fn animal_bed_assets_and_recipe_match_spec() {
         assert_eq!((w, h), (16, 16), "{tex} must be 16x16");
     }
     let model = std::fs::read_to_string(root.join("assets/foundry_settlements/models/block/animal_bed.json")).unwrap();
-    assert!(model.contains("foundry_settlements:block/animal_bed_side"));
-    assert!(model.contains("foundry_settlements:block/animal_bed_cushion"));
+    assert!(model.contains("foundry_settlements:block/prison_wood"));
+    assert!(model.contains("foundry_settlements:block/prison_iron"));
+    assert!(model.contains("foundry_settlements:block/prisoner_mattress"));
+    assert!(model.contains("foundry_settlements:block/prisoner_blanket"));
+    assert!(model.contains("foundry_settlements:block/prisoner_pillow"));
+    assert!(model.matches("\"from\"").count() >= 16, "animal bed must use a multipart model");
     assert!(!model.contains("hay_block"), "placeholder hay_block texture must be gone");
 
     let recipe = std::fs::read_to_string(root.join("data/foundry_settlements/recipe/animal_bed.json")).unwrap();

@@ -1,147 +1,62 @@
-"""ANIMALS H4: hand-shaded 16x16 textures and block model for animal_bed.
-
-Usage: python tools/make_animal_bed.py
-"""
+"""ANIMALS H4: multipart animal bed using the prisoner's cot material set."""
 import json
 import os
-from PIL import Image
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-TEX_DIR = os.path.join(ROOT, "assets", "foundry_settlements", "textures", "block")
-MODEL_DIR = os.path.join(ROOT, "assets", "foundry_settlements", "models", "block")
-
-PALETTE = {
-    # Warm oak wood frame (highlight, light, base, shade, dark, outline)
-    "H": (184, 142, 90),
-    "L": (160, 120, 72),
-    "W": (136, 98, 56),
-    "S": (108, 76, 42),
-    "D": (80, 54, 30),
-    "O": (52, 34, 18),
-    # Soft cream/ivory woven wool cushion (bright, light, base, warm shade, crease, deep edge)
-    "C": (246, 240, 224),
-    "F": (232, 222, 200),
-    "M": (214, 200, 174),
-    "T": (190, 174, 146),
-    "K": (160, 144, 118),
-    "E": (128, 112, 88),
-}
-
-TEXTURES = {
-    # Low wooden bed frame side: top-lit oak rim with corner joints and plank seam.
-    "animal_bed_side": """
-        OHHHHHHHHHHHHHHO
-        OHLLLLLLLLLLLLHO
-        OLWWWWLLWWWWWWLO
-        OLWWSSWWLLWWWWLO
-        OSSSSSSSSSSSSSSO
-        ODDDDDDDDDDDDDDO
-        OHLLLLLLLLLLLLLO
-        OLWWLLWWWWLLWWLO
-        OLWWWWWWSSWWWWLO
-        OSSSSSSSSSSSSSSO
-        ODDDDDDDDDDDDDDO
-        OLLLLLLLLLLLLLLO
-        OLWWWWLLWWWWWWLO
-        OSSSSSSSSSSSSSSO
-        ODDDDDDDDDDDDDDO
-        OOOOOOOOOOOOOOOO
-    """,
-    # Quilted cream wool bedding: plush pillowed centre, stitched dimples and shaded rim.
-    "animal_bed_cushion": """
-        EEEEEEEEEEEEEEEE
-        EKKTTTTTTTTTTKKE
-        EKTFMMMMMMFFTTKE
-        ETFMCCFFCCMMFTTE
-        ETFMFCFFFCFMFTTE
-        ETMMFFTKFFMMFTTE
-        ETMFFMKKMFFMFTTE
-        ETMFFCFFCFMMFTTE
-        ETMFFMKKMFFMFTTE
-        ETMMFFTKFFMMFTTE
-        ETFMFCFFFCFMFTTE
-        ETFMCCFFCCMMFTTE
-        EKTFMMMMMMFFTTKE
-        EKTTMMMMMMMMTTKE
-        EKKTTTTTTTTTTKKE
-        EEEEEEEEEEEEEEEE
-    """,
-    # Plank underside of the animal bed.
-    "animal_bed_bottom": """
-        OOOOOOOOOOOOOOOO
-        ODDDDDDDDDDDDDDO
-        ODSSWWWWWWSSSDDO
-        ODSSSSSSSSSSSDDO
-        ODDDDDDDDDDDDDDO
-        ODSSWWSSSSWWSDDO
-        ODSSSSSSSSSSSDDO
-        ODDDDDDDDDDDDDDO
-        ODSSWWWWSSSSDDDO
-        ODSSSSSSSSSSSDDO
-        ODDDDDDDDDDDDDDO
-        ODSSWWSSSSWWSDDO
-        ODSSSSSSSSSSSDDO
-        ODDDDDDDDDDDDDDO
-        ODDDDDDDDDDDDDDO
-        OOOOOOOOOOOOOOOO
-    """,
+NS = "foundry_settlements"
+MATERIALS = {
+    "wood": f"{NS}:block/prison_wood",
+    "iron": f"{NS}:block/prison_iron",
+    "mattress": f"{NS}:block/prisoner_mattress",
+    "blanket": f"{NS}:block/prisoner_blanket",
+    "pillow": f"{NS}:block/prisoner_pillow",
+    "particle": f"{NS}:block/prisoner_blanket",
 }
 
 
-def write_png(name: str, grid: str) -> None:
-    rows = [line.strip() for line in grid.strip().splitlines() if line.strip()]
-    assert len(rows) == 16, f"{name}: expected 16 rows, got {len(rows)}"
-    img = Image.new("RGBA", (16, 16))
-    px = img.load()
-    for y, row in enumerate(rows):
-        assert len(row) == 16, f"{name} row {y}: expected 16 cols, got {len(row)}"
-        for x, ch in enumerate(row):
-            r, g, b = PALETTE[ch]
-            px[x, y] = (r, g, b, 255)
-    os.makedirs(TEX_DIR, exist_ok=True)
-    img.save(os.path.join(TEX_DIR, f"{name}.png"))
+def box(lo, hi, material, face_materials=None):
+    faces = {}
+    for side in ("north", "south", "east", "west", "up", "down"):
+        key = (face_materials or {}).get(side, material)
+        faces[side] = {"texture": f"#{key}"}
+    return {"from": list(lo), "to": list(hi), "faces": faces}
 
 
-def box(f, t, tex, faces=None):
-    all_faces = ("down", "up", "north", "south", "west", "east")
-    face_map = {}
-    for face in all_faces:
-        face_map[face] = {"texture": faces[face] if faces and face in faces else tex}
-    return {"from": f, "to": t, "faces": face_map}
+def elements():
+    parts = []
+    for x in (1, 13):
+        for z in (1, 13):
+            parts.append(box((x, 0, z), (x + 2, 7, z + 2), "wood"))
+            parts.append(box((x - 0.2, 3.4, z - 0.2), (x + 2.2, 5.2, z + 2.2), "iron"))
+    parts.extend([
+        box((1, 3.5, 2.5), (3, 5.5, 13.5), "wood"),
+        box((13, 3.5, 2.5), (15, 5.5, 13.5), "wood"),
+        box((3, 3.5, 1), (13, 5.5, 3), "wood"),
+        box((3, 3.5, 13), (13, 5.5, 15), "wood"),
+        box((3, 5.5, 3), (13, 6.5, 13), "wood"),
+        box((3, 4.8, 4), (13, 5.5, 4.8), "wood"),
+        box((3, 4.8, 6.2), (13, 5.5, 7), "wood"),
+        box((3, 4.8, 9), (13, 5.5, 9.8), "wood"),
+        box((3, 4.8, 11.2), (13, 5.5, 12), "wood"),
+        box((2.5, 6.5, 2.5), (13.5, 8, 13.5), "mattress"),
+        box((3, 7.8, 3), (13, 8.5, 12), "blanket"),
+        box((4, 8, 11), (12, 9, 13), "pillow"),
+    ])
+    return parts
 
 
-def write_model() -> None:
+def main():
     model = {
         "parent": "minecraft:block/block",
-        "textures": {
-            "particle": "foundry_settlements:block/animal_bed_cushion",
-            "side": "foundry_settlements:block/animal_bed_side",
-            "cushion": "foundry_settlements:block/animal_bed_cushion",
-            "bottom": "foundry_settlements:block/animal_bed_bottom",
-        },
-        "elements": [
-            # Solid wooden base board
-            box([0, 0, 0], [16, 1.5, 16], "#side", {"down": "#bottom", "up": "#bottom"}),
-            # Raised wooden side rails (leaving front/south edge slightly lower for stepping in)
-            box([0, 1.5, 0], [16, 5, 2], "#side"),
-            box([0, 1.5, 14], [16, 3.5, 16], "#side"),
-            box([0, 1.5, 2], [2, 5, 14], "#side"),
-            box([14, 1.5, 2], [16, 5, 14], "#side"),
-            # Plush wool cushion nestled inside the wooden frame
-            box([2, 1.5, 2], [14, 4.5, 14], "#cushion", {"down": "#bottom"}),
-        ],
+        "textures": MATERIALS,
+        "elements": elements(),
     }
-    os.makedirs(MODEL_DIR, exist_ok=True)
-    with open(os.path.join(MODEL_DIR, "animal_bed.json"), "w", encoding="utf-8", newline="\r\n") as fh:
+    path = os.path.join(ROOT, "assets", NS, "models", "block", "animal_bed.json")
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8", newline="\r\n") as fh:
         json.dump(model, fh, indent=2)
         fh.write("\n")
-
-
-def main() -> None:
-    for name, grid in TEXTURES.items():
-        write_png(name, grid)
-    write_model()
-    print("Wrote animal_bed textures and model.")
+    print(f"Wrote multipart animal bed model ({len(model['elements'])} parts), reusing cot materials.")
 
 
 if __name__ == "__main__":
