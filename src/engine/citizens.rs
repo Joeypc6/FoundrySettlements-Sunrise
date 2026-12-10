@@ -41,7 +41,7 @@ pub struct Look {
     /// Texture variant (1-based) and skin suffix index.
     pub variant: u8,
     pub suffix: u8,
-    /// The main-hand item id, empty for an empty hand.
+    /// The right-hand item id, empty for an empty hand.
     pub hand: String,
     pub main_stack: Option<ItemStack>,
     pub off_stack: Option<ItemStack>,
@@ -1023,12 +1023,12 @@ pub(super) fn draw_lying_citizen(
     if drawn { Ok(()) } else { Err(format!("no sprite {sprite}")) }
 }
 
-fn holds_off_hand(sig: &LimbSig) -> bool {
-    use crate::core::body::{Kind, Side};
+fn holds_on_side(sig: &LimbSig, side: crate::core::body::Side) -> bool {
+    use crate::core::body::Kind;
     use body_look::{LimbState, LIMB_SLOTS};
-    [Kind::Arm, Kind::Hand].into_iter().all(|kind| {
-        LIMB_SLOTS.iter().position(|slot| *slot == (kind, Side::Left)).is_some_and(|i| sig.0[i] != LimbState::Missing)
-    })
+    let slot = |kind| LIMB_SLOTS.iter().position(|s| *s == (kind, side)).map_or(LimbState::Natural, |i| sig.0[i]);
+    let arm = slot(Kind::Arm);
+    arm != LimbState::Missing && (arm != LimbState::Natural || slot(Kind::Hand) != LimbState::Missing)
 }
 
 pub struct CitizenLayer;
@@ -1051,10 +1051,10 @@ impl EntityRenderLayer for CitizenLayer {
         // BN2: the body's missing and fitted parts: limb lengths bake into the model, hidden limbs switch off below.
         let sig = body_look::decode(&look.limbs);
         let dims = body_look::dims(&sig);
-        if !body_look::holds_item(&sig) {
+        if !holds_on_side(&sig, crate::core::body::Side::Right) {
             hand = None;
         }
-        if !holds_off_hand(&sig) {
+        if !holds_on_side(&sig, crate::core::body::Side::Left) {
             off = None;
         }
         let Ok(mut guard) = MODELS.lock() else { return Ok(()) };
@@ -1402,6 +1402,16 @@ pub fn look_traits(name: &str, look_uuid: u128) -> (bool, u8, u8) {
     crate::core::corpses::look_traits(name, look_uuid)
 }
 
+fn project_hands<T>(body: &crate::core::body::Body, main: Option<T>, off: Option<T>) -> (Option<T>, Option<T>) {
+    use crate::core::body::Side;
+    let hands = crate::core::hand_use::working_hands(body, crate::core::hand_use::MIN_HAND_EFFICIENCY);
+    match (hands.main_hand(), hands.off_hand()) {
+        (Some(Side::Right), Some(Side::Left)) => (main, off),
+        (Some(Side::Right), _) => (main, None),
+        (Some(Side::Left), _) => (None, main),
+        _ => (None, None),
+    }
+}
 
 fn cue_received_at(old: Option<&Seen>, look: &Look, now: Instant) -> Instant {
     old.filter(|old| old.look.action == look.action && old.look.action_ticks == look.action_ticks)
@@ -1485,6 +1495,9 @@ fn looks(host: &dyn ServerHost, level: LevelRef, time: u64) -> Looks {
                     main_stack
                 };
                 let hand = prop.map_or(hand, str::to_owned);
+                let (main_stack, off_stack) = project_hands(&c.body, main_stack, off_stack);
+                let (hand, _) = project_hands(&c.body, Some(hand), None);
+                let hand = hand.unwrap_or_default();
                 let (action, action_ticks) = event_cue(c.uuid, time).or_else(|| {
                     let task = c.task.as_ref()?;
                     let stage = task.stages.front()?;
@@ -1840,6 +1853,35 @@ mod tests {
     }
 
     #[test]
+    fn hand_projection_follows_live_body_and_survives_wire() {
+        use crate::core::body::{Body, Kind, Side, State};
+        use mod_api::prelude::ItemsHost;
+        let mut host = mod_api::testing::FakeHost::new();
+        let ids: Vec<_> = ["minecraft:diamond_sword", "minecraft:shield"].iter().map(|id| Identifier::parse(id).unwrap()).collect();
+        host.registries.resolve_items(ids.clone()).unwrap();
+        let mut main = ItemStack::of(host.item_key(&ids[0]).unwrap());
+        main.set_damage(12);
+        let off = ItemStack::of(host.item_key(&ids[1]).unwrap());
+        let mut body = Body::new();
+        for expected in [(Some(main.clone()), Some(off.clone())), (None, Some(main.clone())), (None, None)] {
+            let (right, left) = project_hands(&body, Some(main.clone()), Some(off.clone()));
+            assert_eq!((right.clone(), left.clone()), expected);
+            let mut look = default_look(42);
+            look.main_stack = right;
+            look.off_stack = left;
+            let mut writer = mod_api::wire::Writer::new();
+            writer.put(&look);
+            let decoded: Look = mod_api::wire::Reader::new(&writer.into_bytes()).take().unwrap();
+            assert_eq!(decoded, look);
+            if body.find(Kind::Hand, Side::Right).is_some_and(|i| !body.is_missing(i)) {
+                body.force_state(body.find(Kind::Hand, Side::Right).unwrap(), State::Missing);
+            } else {
+                body.force_state(body.find(Kind::Hand, Side::Left).unwrap(), State::Missing);
+            }
+        }
+    }
+
+    #[test]
     fn unchanged_packets_do_not_restart_a_cue() {
         let mut look = default_look(1);
         look.action = ActionPose::Swing.code();
@@ -1862,14 +1904,14 @@ mod tests {
     }
 
     #[test]
-    fn off_hand_requires_its_own_arm_and_hand() {
+    fn hands_require_their_own_arm_and_hand() {
         use crate::core::body::{Kind, Side};
         use body_look::LimbState;
         let natural = LimbSig::default();
-        assert!(holds_off_hand(&natural));
-        assert!(!holds_off_hand(&natural.with(Kind::Arm, Side::Left, LimbState::Missing)));
-        assert!(!holds_off_hand(&natural.with(Kind::Hand, Side::Left, LimbState::Missing)));
-        assert!(holds_off_hand(&natural.with(Kind::Hand, Side::Right, LimbState::Missing)));
+        assert!(holds_on_side(&natural, Side::Left));
+        assert!(!holds_on_side(&natural.with(Kind::Arm, Side::Left, LimbState::Missing), Side::Left));
+        assert!(!holds_on_side(&natural.with(Kind::Hand, Side::Left, LimbState::Missing), Side::Left));
+        assert!(holds_on_side(&natural.with(Kind::Hand, Side::Right, LimbState::Missing), Side::Left));
     }
 
     fn look(job: &str, female: bool, slots: &[u8]) -> Look {
