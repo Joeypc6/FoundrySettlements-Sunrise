@@ -183,6 +183,7 @@ pub struct State {
     /// Cargo by colonist entity UUID.
     pub cargo: HashMap<u128, Cargo>,
     pub contribution_refunds: Compound,
+    pub contribution_refunds_held: Compound,
     pub contribution_refunds_in_flight: HashMap<u128, Tag>,
     pub contribution_refunds_warned: std::collections::HashSet<u128>,
     pending_cargo: HashMap<u128, PendingCargo>,

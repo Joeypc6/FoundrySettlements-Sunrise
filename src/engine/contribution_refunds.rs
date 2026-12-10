@@ -3,28 +3,36 @@ use mod_api::*;
 
 fn key(uuid: u128) -> JavaString { JavaString::from(format!("{uuid:032x}").as_str()) }
 fn field() -> JavaString { JavaString::from("contribution_refunds") }
+fn held_field() -> JavaString { JavaString::from("contribution_refunds_held") }
 
 pub(super) fn load(data: &Compound, state: &mut State) {
     if let Some(Tag::Compound(raw)) = data.get(&field()) {
         state.contribution_refunds = raw.clone();
     }
+    if let Some(Tag::Compound(raw)) = data.get(&held_field()) {
+        state.contribution_refunds_held = raw.clone();
+        if !raw.is_empty() {
+            log::error!("Foundry Settlements: interrupted contribution refunds require manual investigation; their delivery outcome is unknown");
+        }
+    }
 }
 
 pub(super) fn save(data: &mut Compound, state: &State) {
-    let mut raw = state.contribution_refunds.clone();
+    let mut held = state.contribution_refunds_held.clone();
     for (uuid, entry) in &state.contribution_refunds_in_flight {
-        raw.insert(key(*uuid), entry.clone());
+        held.insert(key(*uuid), entry.clone());
     }
-    data.insert(field(), Tag::Compound(raw));
+    data.insert(field(), Tag::Compound(state.contribution_refunds.clone()));
+    data.insert(held_field(), Tag::Compound(held));
 }
 
 pub(crate) fn pending(uuid: u128) -> bool {
-    with_state(|state| state.contribution_refunds.get(&key(uuid)).is_some() || state.contribution_refunds_in_flight.contains_key(&uuid))
+    with_state(|state| state.contribution_refunds.get(&key(uuid)).is_some() || state.contribution_refunds_held.get(&key(uuid)).is_some() || state.contribution_refunds_in_flight.contains_key(&uuid))
 }
 
 #[cfg(test)]
 fn queue_in(state: &mut State, uuid: u128, raw: Compound) -> Result<(), Compound> {
-    if !state.loaded || state.contribution_refunds.get(&key(uuid)).is_some() || state.contribution_refunds_in_flight.contains_key(&uuid) {
+    if !state.loaded || state.contribution_refunds.get(&key(uuid)).is_some() || state.contribution_refunds_held.get(&key(uuid)).is_some() || state.contribution_refunds_in_flight.contains_key(&uuid) {
         return Err(raw);
     }
     state.contribution_refunds.insert(key(uuid), Tag::Compound(raw));
@@ -33,7 +41,7 @@ fn queue_in(state: &mut State, uuid: u128, raw: Compound) -> Result<(), Compound
 }
 
 fn reserve_in(state: &mut State, uuid: u128, raw: Compound) -> bool {
-    if !state.loaded || state.contribution_refunds.get(&key(uuid)).is_some() || state.contribution_refunds_in_flight.contains_key(&uuid) {
+    if !state.loaded || state.contribution_refunds.get(&key(uuid)).is_some() || state.contribution_refunds_held.get(&key(uuid)).is_some() || state.contribution_refunds_in_flight.contains_key(&uuid) {
         return false;
     }
     state.contribution_refunds_in_flight.insert(uuid, Tag::Compound(raw));
@@ -135,7 +143,18 @@ mod tests {
         save(&mut snapshot, &state);
         let mut reloaded = State::default();
         load(&snapshot, &mut reloaded);
-        assert_eq!(take(&mut reloaded, 42), Some(Tag::Compound(raw.clone())));
+        assert!(take(&mut reloaded, 42).is_none());
+        assert_eq!(reloaded.contribution_refunds_held.get(&key(42)), Some(&Tag::Compound(raw.clone())));
+        reloaded.loaded = true;
+        assert!(!reserve_in(&mut reloaded, 42, raw.clone()));
+        assert!(reserve_in(&mut reloaded, 44, raw.clone()));
+        finish(&mut reloaded, 44, true, false);
+        let mut again = Compound::new();
+        save(&mut again, &reloaded);
+        let mut twice_loaded = State::default();
+        load(&again, &mut twice_loaded);
+        assert!(take(&mut twice_loaded, 42).is_none());
+        assert_eq!(twice_loaded.contribution_refunds_held.get(&key(42)), Some(&Tag::Compound(raw.clone())));
         finish(&mut state, 42, false, false);
         assert_eq!(take(&mut state, 42), Some(Tag::Compound(raw)));
         finish(&mut state, 42, true, false);
@@ -206,13 +225,23 @@ mod tests {
         finish(&mut state, 0x294201, false, false);
         let mut saved = Compound::new();
         save(&mut saved, &state);
-        for snapshot in [in_flight, saved] {
-            let mut loaded = State::default();
-            load(&snapshot, &mut loaded);
-            assert_eq!(take(&mut loaded, 0x294201), Some(Tag::Compound(original.clone())));
-            finish(&mut loaded, 0x294201, true, false);
-            assert!(take(&mut loaded, 0x294201).is_none());
-        }
+        let mut held = State::default();
+        load(&in_flight, &mut held);
+        assert!(take(&mut held, 0x294201).is_none());
+        assert_eq!(held.contribution_refunds_held.get(&key(0x294201)), Some(&Tag::Compound(original.clone())));
+        let mut loaded = State::default();
+        load(&saved, &mut loaded);
+        let payable = take(&mut loaded, 0x294201).unwrap();
+        let mut deliveries = 0;
+        let delivered = deliver(payable, |stack, drop| {
+            assert!(!drop);
+            assert_eq!(stack, Tag::Compound(original.clone()));
+            deliveries += 1;
+            Ok(None)
+        });
+        assert_eq!(deliveries, 1);
+        finish(&mut loaded, 0x294201, delivered, false);
+        assert!(take(&mut loaded, 0x294201).is_none());
     }
 
     #[test]
@@ -237,6 +266,10 @@ mod tests {
         save(&mut data, &state);
         let mut reloaded = State::default();
         load(&data, &mut reloaded);
+        assert!(take(&mut reloaded, 8).is_none());
+        assert_eq!(reloaded.contribution_refunds_held.get(&key(8)), Some(&Tag::Int(9)));
+        reloaded.contribution_refunds_held.remove(&key(8));
+        reloaded.contribution_refunds.insert(key(8), Tag::Int(9));
         assert_eq!(take(&mut reloaded, 8), Some(Tag::Int(9)));
         finish(&mut reloaded, 8, false, true);
         assert_eq!(take(&mut reloaded, 8), Some(Tag::Int(9)));
