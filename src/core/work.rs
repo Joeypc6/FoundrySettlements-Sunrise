@@ -6,7 +6,7 @@ use super::body::{ADVANCED_MEDICINE, Body, HERBAL_MEDICINE, INDUSTRIAL_MEDICINE,
 use super::camp::{Camp, TaskKind, ZoneKind, block_of};
 use super::jobs::{Action, Detail, Job, JobKey, Stage, dig_ticks, dig_tool};
 use super::medical_policy::MedicinePolicy;
-use super::{BlockView, COOKABLE, Counts, FUELS, Face, Pos, Reason, Slot, ToolKind, World, manhattan, short};
+use super::{BlockView, COOKABLE, Counts, FUELS, Face, Pos, Reason, Slot, ToolKind, Work, World, manhattan, short};
 
 /// Most open jobs of one kind per zone or station each planning pass (keeps the board small).
 pub const PER_ZONE: usize = 8;
