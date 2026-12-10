@@ -8,6 +8,8 @@ use std::collections::{BTreeMap, BTreeSet};
 struct StorageWorld {
     chunks: BTreeMap<[i32; 2], Vec<Pos>>,
     foreign: BTreeSet<Pos>,
+    counts: BTreeMap<Pos, Counts>,
+    pairs: BTreeMap<Pos, Vec<Pos>>,
 }
 
 impl World for StorageWorld {
@@ -17,8 +19,10 @@ impl World for StorageWorld {
     fn walk_to(&mut self, _: ColonistId, _: Pos, _: f64) {}
     fn stop(&mut self, _: ColonistId) {}
     fn block(&self, _: Pos) -> BlockView { BlockView::Air }
-    fn container(&self, _: Pos) -> Option<Counts> { None }
+    fn container(&self, pos: Pos) -> Option<Counts> { self.counts.get(&pos).cloned() }
     fn storage_in_chunk(&self, chunk: [i32; 2]) -> Option<Vec<Pos>> { self.chunks.get(&chunk).cloned() }
+    fn is_colony_storage(&self, pos: Pos) -> bool { self.counts.contains_key(&pos) }
+    fn storage_members(&self, pos: Pos) -> Vec<Pos> { self.pairs.get(&pos).cloned().unwrap_or_else(|| vec![pos]) }
     fn foreign_claim(&self, pos: Pos, _: Pos) -> bool { self.foreign.contains(&pos) }
     fn cargo(&self, _: ColonistId) -> Counts { Counts::new() }
     fn take(&mut self, _: ColonistId, _: Pos, _: Face, _: &str, _: u32) -> Result<u32, Reason> { Ok(0) }
@@ -28,6 +32,34 @@ impl World for StorageWorld {
     fn use_on(&mut self, _: ColonistId, _: Pos, _: &str) -> Result<(), Reason> { Ok(()) }
     fn eat(&mut self, _: ColonistId, _: &str) -> Result<u32, Reason> { Ok(0) }
     fn sleep(&mut self, _: ColonistId, _: Option<Pos>) -> Result<(), Reason> { Ok(()) }
+}
+
+#[test]
+fn stock_counts_a_plain_chest_once_and_obeys_both_halves() {
+    let mut camp = Camp::new(1, "Test", [0, 64, 0]);
+    camp.claim_radius = 0;
+    let p = [14, 64, 0];
+    let half = [15, 64, 0];
+    let mut world = StorageWorld::default();
+    let counts = [("minecraft:oak_planks".to_owned(), 5)].into_iter().collect();
+    world.counts.insert(p, counts);
+    world.counts.insert(half, [("minecraft:oak_planks".to_owned(), 5)].into_iter().collect());
+    world.pairs.insert(p, vec![p, half]);
+    world.pairs.insert(half, vec![p, half]);
+    camp.colony_chests.known.insert(p);
+    camp.rt.stockpiles.push(half);
+    assert_eq!(camp.stock(&world, "minecraft:oak_planks"), 5);
+    camp.colony_chests.toggle_keep_out(half);
+    assert_eq!(camp.stock(&world, "minecraft:oak_planks"), 0);
+    camp.colony_chests.toggle_keep_out(half);
+    world.foreign.insert(half);
+    assert_eq!(camp.stock(&world, "minecraft:oak_planks"), 0);
+    world.foreign.clear();
+    let outside = [16, 64, 0];
+    world.counts.insert(outside, Counts::new());
+    world.pairs.insert(p, vec![p, outside]);
+    world.pairs.insert(half, vec![p, outside]);
+    assert_eq!(camp.stock(&world, "minecraft:oak_planks"), 0);
 }
 
 #[test]

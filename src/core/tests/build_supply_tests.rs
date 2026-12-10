@@ -48,6 +48,49 @@ fn render_hall_en(t: &crate::core::hall::Txt) -> String {
 }
 
 #[test]
+fn builder_fetches_planks_from_a_plain_colony_chest() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    camp.colonists[0].priorities.set(Work::Build, 1);
+    flat_floor(&mut m, [0, 64, 0], [20, 64, 20]);
+    let chest = [5, 64, 5];
+    m.blocks.insert(chest, BlockView::Block { id: "minecraft:chest".into(), mature: false });
+    m.containers.insert(chest, [("minecraft:oak_planks".to_owned(), 1)].into_iter().collect());
+    let claim = crate::core::claims::Claim::of(&camp);
+    camp.rt.colony_chest_scan.refresh(&mut camp.colony_chests, &claim, &m, 0);
+    camp.colony_chests.known.insert(chest);
+    let id = camp.place_order(planks_bp(1), [8, 64, 8], 0, None, &[], None).unwrap();
+    run_ticks(&mut camp, &mut m, 500);
+    assert!(camp.orders.iter().find(|o| o.id == id).unwrap().done);
+    assert_eq!(m.block([8, 64, 8]).id(), Some("minecraft:oak_planks"));
+}
+
+#[test]
+fn marked_chest_take_rechecks_access_and_releases_its_reservation() {
+    for replace in [false, true] {
+        let mut m = Mock::default();
+        let mut camp = camp_with(1, &mut m);
+        let chest = [2, 64, 2];
+        let item = "minecraft:oak_planks";
+        m.blocks.insert(chest, BlockView::Block { id: "minecraft:chest".into(), mature: false });
+        m.containers.insert(chest, [(item.to_owned(), 1)].into_iter().collect());
+        camp.colony_chests.known.insert(chest);
+        let mut stage = jobs::Stage::new(chest, jobs::Action::Take { from: chest, face: Face::Up, item: item.into(), count: 1 });
+        stage.colony_chest = true;
+        camp.reserve(chest, item, 1);
+        camp.colonists[0].task = Some(Task::new(TaskKind::Eat, vec![stage], vec![(chest, item.into(), 1)], 0));
+        if replace {
+            m.blocks.insert(chest, BlockView::Block { id: "minecraft:furnace".into(), mature: false });
+        } else {
+            camp.colony_chests.toggle_keep_out(chest);
+        }
+        camp.run_stage(0, &mut m, [2.5, 64.0, 2.5], 1);
+        assert_eq!(m.containers[&chest][item], 1);
+        assert!(!camp.rt.reserved.contains_key(&(chest, item.to_owned())));
+    }
+}
+
+#[test]
 fn placed_bed_reserves_from_stockpile_and_builder_builds_with_empty_hands() {
     let mut m = Mock::default();
     let mut camp = camp_with(1, &mut m);

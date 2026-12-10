@@ -437,6 +437,9 @@ impl World for Mock {
         self.blocks.insert(pos, BlockView::Air);
         Ok(())
     }
+    fn is_colony_storage(&self, p: Pos) -> bool {
+        self.block(p).id() == Some("minecraft:chest")
+    }
     fn container(&self, p: Pos) -> Option<Counts> {
         self.containers.get(&p).cloned()
     }
