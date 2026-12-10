@@ -11,6 +11,7 @@ use std::sync::{Mutex, OnceLock};
 #[derive(Default)]
 pub struct Cargo {
     pub stacks: Vec<ItemStack>,
+    pub stowed_ranged: Option<ItemResource>,
     /// What we last put in the colonist's main hand (not saved: relearnt from the entity). The
     /// villager brain the colonist is built on empties the main hand when its trade display stops;
     /// this copy puts the tool back.
@@ -597,6 +598,16 @@ pub fn load(host: &mut dyn ServerHost, state: &mut State) {
             state.cargo.insert(uuid, c);
         }
     }
+    if let Some(Tag::Compound(stowed)) = data.get(&key("stowed_ranged")) {
+        for (k, v) in stowed.iter() {
+            let Ok(name) = k.to_string() else { continue };
+            let Ok(uuid) = u128::from_str_radix(&name, 16) else { continue };
+            let Tag::Compound(nbt) = v else { continue };
+            if let Some(stack) = ItemStack::from_nbt(host, nbt) {
+                state.cargo.entry(uuid).or_default().stowed_ranged = Some(ItemResource::of(&stack));
+            }
+        }
+    }
 }
 
 fn decode_camps(text: &str) -> Result<Vec<Camp>, String> {
@@ -617,6 +628,13 @@ pub fn save(host: &mut dyn ServerHost, state: &mut State) {
         }
     }
     data.insert(key("cargo"), Tag::Compound(cargo));
+    let mut stowed = Compound::new();
+    for (uuid, c) in &state.cargo {
+        if let Some(nbt) = c.stowed_ranged.as_ref().and_then(|resource| resource.to_stack(1)).and_then(|stack| stack.to_nbt(host)) {
+            stowed.insert(key(&format!("{uuid:032x}")), Tag::Compound(nbt));
+        }
+    }
+    data.insert(key("stowed_ranged"), Tag::Compound(stowed));
     let mut pending = Compound::new();
     for (uuid, record) in &state.pending_cargo {
         if let Some(nbt) = record.stack.to_nbt(host) {

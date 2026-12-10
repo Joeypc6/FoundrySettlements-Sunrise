@@ -974,6 +974,11 @@ mod window_tests {
         let vanilla = "block:minecraft:oak_planks";
         assert!(crate::core::build_menu::find_entry(&c, vanilla, |_| true).is_some());
         assert!(selectable_entry(&c, c.owner, vanilla).is_none());
+        for block in [crate::core::blueprint::TIMBER_FRAME, crate::core::blueprint::SHINGLES] {
+            let id = format!("block:{block}");
+            assert!(crate::core::build_menu::find_entry(&c, &id, |_| true).is_some());
+            assert!(selectable_entry(&c, c.owner, &id).is_none());
+        }
         let zone = crate::core::build_menu::catalogue_for(&c).into_iter().find(|e| matches!(e.target, crate::core::build_menu::EntryTarget::Zone(_)) && e.locked.is_none()).unwrap();
         assert!(selectable_entry(&c, c.owner, &zone.id).is_some());
         assert!(selectable_entry(&c, STRANGER, &zone.id).is_none());
