@@ -2034,6 +2034,12 @@ impl World for SunriseWorld<'_, '_> {
         plan.item_id(host).map(str::to_owned)
     }
 
+    fn ranged_profile(&self, item: &str) -> Option<crate::core::weapon_profiles::Profile> {
+        if matches!(item, "foundry_settlements:short_bow" | "foundry_settlements:recurve_bow" | "foundry_settlements:greatbow") {
+            super::weapon_profiles::resolved_equipment_stats(item).map(|(profile, _)| profile)
+        } else { None }
+    }
+
     fn shoot(&mut self, c: ColonistId, from: Vec3, velocity: Vec3, arrow: &str, weapon: &str, wear: i32) -> Result<(), Reason> {
         if !self.host.borrow().transaction_matches(None) {
             return Err(Reason::Refused("projectile spawn is deferred".into()));
@@ -2044,7 +2050,7 @@ impl World for SunriseWorld<'_, '_> {
             let host = self.host.borrow();
             let host: &dyn Host = &**host;
             let held = living.with_equipment(host, EquipmentSlot::MainHand, |v| v.project()).flatten().ok_or_else(|| Reason::NoTool(weapon.to_owned()))?;
-            if held.count() != 1 || held.item().id(host) != Some(weapon) { return Err(Reason::NoTool(weapon.to_owned())); }
+            if held.count() != 1 || super::state::logical_item_id(host, &ItemResource::of(&held)).as_deref() != Some(weapon) { return Err(Reason::NoTool(weapon.to_owned())); }
             let offhand = living.with_equipment(host, EquipmentSlot::OffHand, |v| v.project()).ok_or_else(|| Reason::Refused("offhand unavailable".into()))?;
             let empty = Cargo::default();
             let plan = super::bow_ammo::AmmoPlan::new(host, self.cargo.get(&uuid).unwrap_or(&empty), offhand.as_ref(), &held)
