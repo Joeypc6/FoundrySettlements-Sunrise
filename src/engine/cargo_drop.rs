@@ -76,6 +76,7 @@ pub(super) fn handle(host: &mut dyn ServerHost, player: PlayerRef, camp_id: &Cam
 mod tests {
     use super::{finish, matches_snapshot, snapshot, stage};
     use crate::engine::state::{Cargo, State};
+    use mod_api::prelude::ItemsHost;
     use mod_api::testing::FakeHost;
     use mod_api::*;
 
