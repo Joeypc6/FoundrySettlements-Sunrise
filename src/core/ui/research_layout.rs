@@ -1,8 +1,117 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::core::{building, research_tree as rt};
+use crate::core::camp::Camp;
+use super::research::{state_of, NodeState};
+use super::wire::{Reader, Writer, MAX_STR};
 
 pub const MAX_UNLOCK_ICONS: usize = 5;
+pub const MAX_GRAPH_NODES: usize = 1024;
+pub const MAX_GRAPH_LINKS: usize = 4096;
+pub const MAX_GRAPH_BRANCHES: usize = 32;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GraphNode {
+    pub card: Card,
+    pub name: String,
+    pub state: NodeState,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Graph {
+    pub branches: Vec<String>,
+    pub nodes: Vec<GraphNode>,
+    pub links: Vec<Link>,
+}
+
+impl Graph {
+    pub fn from_tree(tree: &rt::Tree, camp: &Camp) -> Self {
+        let layout = layout(tree);
+        Graph {
+            branches: tree.branches.iter().map(|b| b.name.clone()).collect(),
+            nodes: layout.cards.into_iter().zip(&tree.nodes).map(|(card, node)| GraphNode {
+                card, name: node.name.clone(), state: state_of(camp, node),
+            }).collect(),
+            links: layout.links,
+        }
+    }
+
+    fn valid(&self) -> bool {
+        self.branches.len() <= MAX_GRAPH_BRANCHES && self.nodes.len() <= MAX_GRAPH_NODES
+            && self.links.len() <= MAX_GRAPH_LINKS
+            && self.branches.iter().all(|s| s.len() <= MAX_STR)
+            && self.nodes.iter().all(|n| {
+                usize::from(n.card.branch) < self.branches.len() && n.name.len() <= MAX_STR
+                    && n.card.icon.len() <= MAX_STR && n.card.unlocks.len() <= MAX_UNLOCK_ICONS
+                    && n.card.unlocks.iter().all(|s| s.len() <= MAX_STR)
+                    && !matches!(n.state, NodeState::Running(p) if p > 100)
+            })
+            && self.links.iter().all(|l| {
+                match (self.nodes.get(usize::from(l.from)), self.nodes.get(usize::from(l.to))) {
+                    (Some(from), Some(to)) => from.card.column < to.card.column,
+                    _ => false,
+                }
+            })
+    }
+
+    pub fn write(&self, w: &mut Writer) -> Option<()> {
+        if !self.valid() { return None; }
+        w.u8(self.branches.len() as u8);
+        for branch in &self.branches { w.str(branch); }
+        w.u16(self.nodes.len() as u16);
+        for node in &self.nodes {
+            w.u8(node.card.branch);
+            w.u16(node.card.column);
+            w.u16(node.card.row);
+            w.str(&node.name);
+            w.str(&node.card.icon);
+            w.u8(node.card.unlocks.len() as u8);
+            for icon in &node.card.unlocks { w.str(icon); }
+            match node.state {
+                NodeState::Done => w.u8(0),
+                NodeState::Running(p) => { w.u8(1); w.u8(p); }
+                NodeState::Available => w.u8(2),
+                NodeState::Locked => w.u8(3),
+            }
+        }
+        w.u16(self.links.len() as u16);
+        for link in &self.links { w.u16(link.from); w.u16(link.to); }
+        Some(())
+    }
+
+    pub fn read(r: &mut Reader) -> Option<Self> {
+        let count = usize::from(r.u8()?);
+        if count > MAX_GRAPH_BRANCHES { return None; }
+        let mut branches = Vec::with_capacity(count);
+        for _ in 0..count { branches.push(r.str()?); }
+        let count = r.count(11)?;
+        if count > MAX_GRAPH_NODES { return None; }
+        let mut nodes = Vec::with_capacity(count);
+        for _ in 0..count {
+            let (branch, column, row) = (r.u8()?, r.u16()?, r.u16()?);
+            if usize::from(branch) >= branches.len() { return None; }
+            let (name, icon) = (r.str()?, r.str()?);
+            let count = usize::from(r.u8()?);
+            if count > MAX_UNLOCK_ICONS { return None; }
+            let mut unlocks = Vec::with_capacity(count);
+            for _ in 0..count { unlocks.push(r.str()?); }
+            let state = match r.u8()? {
+                0 => NodeState::Done,
+                1 => { let p = r.u8()?; if p > 100 { return None; } NodeState::Running(p) }
+                2 => NodeState::Available,
+                3 => NodeState::Locked,
+                _ => return None,
+            };
+            nodes.push(GraphNode { card: Card { branch, column, row, icon, unlocks }, name, state });
+        }
+        let count = r.count(4)?;
+        if count > MAX_GRAPH_LINKS { return None; }
+        let mut links = Vec::with_capacity(count);
+        for _ in 0..count { links.push(Link { from: r.u16()?, to: r.u16()? }); }
+        let graph = Graph { branches, nodes, links };
+        graph.valid().then_some(graph)
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Card {
@@ -76,6 +185,61 @@ pub fn layout(tree: &rt::Tree) -> Layout {
 mod tests {
     use super::*;
     use std::collections::HashSet;
+
+    #[test]
+    fn whole_tree_graph_round_trips() {
+        let (camp, _) = crate::core::ui::lane_c_tests::camp();
+        let graph = Graph::from_tree(rt::tree(), &camp);
+        let mut writer = Writer::default();
+        assert_eq!(graph.write(&mut writer), Some(()));
+        let mut reader = Reader::new(&writer.buf);
+        assert_eq!(Graph::read(&mut reader), Some(graph));
+        assert!(reader.done());
+    }
+
+    #[test]
+    fn graph_rejects_invalid_data() {
+        let node = |column| GraphNode { card: Card { branch: 0, column, row: 0, icon: String::new(), unlocks: vec![] }, name: String::new(), state: NodeState::Available };
+        let graph = Graph { branches: vec!["branch".into()], nodes: vec![node(0), node(1)], links: vec![Link { from: 0, to: 1 }] };
+        let mut writer = Writer::default();
+        graph.write(&mut writer).unwrap();
+        for end in 0..writer.buf.len() { assert!(Graph::read(&mut Reader::new(&writer.buf[..end])).is_none()); }
+        let mut invalid = graph.clone();
+        invalid.links[0].to = 2;
+        assert!(invalid.write(&mut Writer::default()).is_none());
+        invalid.links[0] = Link { from: 1, to: 0 };
+        assert!(invalid.write(&mut Writer::default()).is_none());
+        invalid = graph.clone();
+        invalid.nodes[0].card.branch = 1;
+        assert!(invalid.write(&mut Writer::default()).is_none());
+        invalid = graph.clone();
+        invalid.nodes[0].state = NodeState::Running(101);
+        assert!(invalid.write(&mut Writer::default()).is_none());
+        invalid = graph.clone();
+        invalid.nodes[0].name = "x".repeat(MAX_STR + 1);
+        assert!(invalid.write(&mut Writer::default()).is_none());
+        let mut bad = Writer::default();
+        bad.u8((MAX_GRAPH_BRANCHES + 1) as u8);
+        assert!(Graph::read(&mut Reader::new(&bad.buf)).is_none());
+        let mut bad = writer.buf.clone();
+        let link_offset = bad.len() - 4;
+        bad[link_offset] = 1;
+        bad[link_offset + 2] = 0;
+        assert!(Graph::read(&mut Reader::new(&bad)).is_none());
+        let mut bad = writer.buf.clone();
+        bad[11] = 1;
+        assert!(Graph::read(&mut Reader::new(&bad)).is_none());
+        let mut bad = writer.buf.clone();
+        bad[21] = 9;
+        assert!(Graph::read(&mut Reader::new(&bad)).is_none());
+        let mut bad = Writer::default();
+        bad.u8(1); bad.u16((MAX_STR + 1) as u16);
+        assert!(Graph::read(&mut Reader::new(&bad.buf)).is_none());
+        let mut bad = Writer::default();
+        bad.u8(0); bad.u16((MAX_GRAPH_NODES + 1) as u16);
+        bad.buf.resize(3 + (MAX_GRAPH_NODES + 1) * 11, 0);
+        assert!(Graph::read(&mut Reader::new(&bad.buf)).is_none());
+    }
 
     #[test]
     fn whole_tree_positions_and_links_are_deterministic_and_reachable() {

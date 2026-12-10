@@ -177,7 +177,7 @@ impl Research {
     }
 }
 
-fn state_of(camp: &Camp, n: &rt::TreeNode) -> NodeState {
+pub(crate) fn state_of(camp: &Camp, n: &rt::TreeNode) -> NodeState {
     if camp.research.done.contains(&n.id) {
         NodeState::Done
     } else if let Some(a) = camp.research.active.iter().find(|a| a.id == n.id) {
