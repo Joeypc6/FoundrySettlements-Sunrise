@@ -76,6 +76,19 @@ fn a_move_order_walks_them_there_and_a_far_one_is_not_taken() {
 }
 
 #[test]
+fn a_drafted_move_sprints_and_stops_on_arrival() {
+    let (mut camp, mut m) = camp(1);
+    let id = camp.colonists[0].id;
+    draft(&mut camp, 0);
+    step(&mut camp, &mut m, 2);
+    assert_eq!(camp.order_move(&m, OWNER, [8, 64, 0], false), Ok(1));
+    camp.tick(&mut m);
+    assert_eq!(m.sprinting.get(&id), Some(&true));
+    step(&mut camp, &mut m, 200);
+    assert_eq!(m.sprinting.get(&id), Some(&false));
+}
+
+#[test]
 fn only_a_nearby_drafted_colonist_makes_a_click_a_move_order() {
     let (mut camp, m) = camp(1);
     let id = camp.colonists[0].id;

@@ -3496,7 +3496,11 @@ impl Camp {
             let urgent = fleeing || task.kind == TaskKind::Draft || matches!(stage.action, Action::Attack { .. }) || matches!(&task.kind, TaskKind::Job(k) if super::fire_fighting::is_fire_work(k));
             let pace = traits::move_mult(&self.colonists[i].traits) * f64::from(super::research_effects::walk_mult(self));
             let load = if self.rt.carrying.iter().any(|(_, c)| *c == id) || self.rt.carried_animal.values().any(|&c| c == id) { 0.8 } else { 1.0 };
-            w.walk_to(id, stage.at, if urgent { RUN } else { SPEED } * pace * load);
+            if urgent {
+                w.sprint_to(id, stage.at, RUN * pace * load);
+            } else {
+                w.walk_to(id, stage.at, SPEED * pace * load);
+            }
             return;
         }
         // Being there is progress: one pushed or woken off its spot later is walked back, not failed.
