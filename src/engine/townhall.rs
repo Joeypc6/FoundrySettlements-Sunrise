@@ -21,6 +21,7 @@ use crate::core::claims::{self, Claim, Founding};
 use crate::core::permissions::Action;
 use crate::{tr, trx};
 use mod_api::*;
+use std::cell::RefCell;
 use std::sync::{Mutex, OnceLock};
 
 pub const TOWN_HALL: &str = "foundry_settlements:town_hall";
@@ -29,6 +30,84 @@ const FIRST_COLONISTS: usize = 4;
 
 static KEY: OnceLock<BlockKey> = OnceLock::new();
 static CLAIMS: Mutex<Vec<Claim>> = Mutex::new(Vec::new());
+
+#[cfg(test)]
+mod crew_claim_tests {
+    use super::*;
+
+    #[test]
+    fn crew_edits_require_a_live_colony_and_target_permission() {
+        let own = Camp::new(1, "Own", [0, 64, 0]);
+        let foreign = Camp::new(2, "Foreign", [400, 64, 0]);
+        let claims = vec![Claim::of(&own), Claim::of(&foreign)];
+        let crew = Some((own.owner, own.name.clone()));
+        for action in [Action::PlaceBlocks, Action::BreakBlocks] {
+            assert!(crew_may_edit_in(&claims, crew.as_ref(), own.center, action));
+            assert!(crew_may_edit_in(&claims, crew.as_ref(), [800, 64, 0], action));
+            assert!(!crew_may_edit_in(&claims, crew.as_ref(), foreign.center, action));
+            assert!(!crew_may_edit_in(&claims, None, own.center, action));
+            assert!(!crew_may_edit_in(&[], crew.as_ref(), [800, 64, 0], action));
+        }
+    }
+
+    #[test]
+    fn fake_player_scope_restores_after_nesting_and_unwind() {
+        let pos = [0, 64, 0];
+        assert!(may_with(FAKE_UUID, pos, Action::BreakBlocks, || false));
+        let result = std::panic::catch_unwind(|| with_crew_edit(|| {
+            assert!(!may_with(FAKE_UUID, pos, Action::BreakBlocks, || false));
+            with_crew_edit(|| assert!(!may_with(FAKE_UUID, pos, Action::PlaceBlocks, || false)));
+            panic!("exercise unwind restoration");
+        }));
+        assert!(result.is_err());
+        assert!(may_with(FAKE_UUID, pos, Action::BreakBlocks, || false));
+    }
+}
+
+thread_local! {
+    static CREW_CAMP: RefCell<Option<(u128, String)>> = const { RefCell::new(None) };
+    static CREW_EDIT: RefCell<bool> = const { RefCell::new(false) };
+}
+
+struct Restore<T: 'static> {
+    slot: &'static std::thread::LocalKey<RefCell<T>>,
+    previous: Option<T>,
+}
+
+impl<T> Drop for Restore<T> {
+    fn drop(&mut self) {
+        self.slot.with(|slot| *slot.borrow_mut() = self.previous.take().unwrap());
+    }
+}
+
+fn scoped<T, R>(slot: &'static std::thread::LocalKey<RefCell<T>>, value: T, f: impl FnOnce() -> R) -> R {
+    let previous = slot.with(|slot| slot.replace(value));
+    let _restore = Restore { slot, previous: Some(previous) };
+    f()
+}
+
+pub(super) fn with_crew_camp<R>(owner: u128, name: String, f: impl FnOnce() -> R) -> R {
+    scoped(&CREW_CAMP, Some((owner, name)), f)
+}
+
+pub(super) fn with_crew_edit<R>(f: impl FnOnce() -> R) -> R {
+    scoped(&CREW_EDIT, true, f)
+}
+
+fn crew_may_edit_in(claims: &[Claim], crew: Option<&(u128, String)>, pos: Pos, action: Action) -> bool {
+    let Some((owner, name)) = crew else { return false };
+    if !claims.iter().any(|claim| claim.owner == *owner && claim.name == *name) {
+        return false;
+    }
+    claims::claimed_by(claims, pos).is_none_or(|i| claims[i].can(*owner, action))
+}
+
+pub(super) fn crew_may_edit(pos: Pos, action: Action) -> bool {
+    CREW_CAMP.with(|crew| {
+        let claims = CLAIMS.lock().unwrap_or_else(|e| e.into_inner());
+        crew_may_edit_in(&claims, crew.borrow().as_ref(), pos, action)
+    })
+}
 
 pub fn register(r: &mut dyn Registrar) {
     let key = r.block_key(TOWN_HALL);
@@ -124,8 +203,8 @@ fn may(host: &dyn ServerHost, player: u128, pos: Pos, action: Action) -> bool {
 }
 
 /// Whether the camp's crew may put a block at `pos`: the claims' own answer for its fake player.
-pub(super) fn crew_may_place(host: &dyn ServerHost, pos: Pos) -> bool {
-    may(host, super::FAKE_UUID, pos, Action::PlaceBlocks)
+pub(super) fn crew_may_place(_host: &dyn ServerHost, pos: Pos) -> bool {
+    crew_may_edit(pos, Action::PlaceBlocks)
 }
 
 /// [`may`] with the operator bypass supplied. The decision never waits for the camps' state, so it holds inside
@@ -133,7 +212,7 @@ pub(super) fn crew_may_place(host: &dyn ServerHost, pos: Pos) -> bool {
 /// held, so a blocking lock can't hang), and a held state only withholds the bypass (fail closed).
 pub(crate) fn may_with(player: u128, pos: Pos, action: Action, bypass: impl FnOnce() -> bool) -> bool {
     if player == FAKE_UUID {
-        return true;
+        return if CREW_EDIT.with(|edit| *edit.borrow()) { crew_may_edit(pos, action) } else { true };
     }
     let c = CLAIMS.lock().unwrap_or_else(|e| e.into_inner());
     let Some(i) = claims::claimed_by(&c, pos) else { return true };
@@ -287,8 +366,7 @@ pub fn break_block(host: &mut dyn ServerHost, event: &mut BreakBlockEvent<'_>) -
     let Some(player) = host.players().acting_player() else { return Flow::Continue };
     let uuid = player.uuid();
     if uuid == FAKE_UUID {
-        // The crew (inside the camps' tick: they are borrowed).
-        return Flow::Continue;
+        return if may(host, uuid, event.pos, Action::BreakBlocks) { Flow::Continue } else { Flow::Cancel };
     }
     if !may(host, uuid, event.pos, Action::BreakBlocks) {
         refuse(host, uuid, tr!("message.foundry_settlements.claimed_break", "This land belongs to %s.", owner_name(event.pos)));
