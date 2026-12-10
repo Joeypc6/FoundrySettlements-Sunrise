@@ -891,6 +891,10 @@ pub trait World {
     fn walk_progress(&self, _c: ColonistId) -> Option<u64> {
         None
     }
+    /// Consume a request to try the ordinary stuck-colonist recovery.
+    fn take_stuck_recovery_request(&mut self, _c: ColonistId) -> bool {
+        false
+    }
     /// Searches the colonist's path again.
     fn repath(&mut self, _c: ColonistId) {}
     /// The last cell of the colonist's own path, when that path reaches its goal.
