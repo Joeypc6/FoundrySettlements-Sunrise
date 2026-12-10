@@ -2534,25 +2534,28 @@ pub fn all() -> Vec<CommandRegistration> {
             let resource = ItemResource::of(&held);
             let now = level.game_time(&*host).unwrap_or(0).max(0) as u64;
             let accepted = with_state(|state| {
+                let Some(i) = camp_of(state, player.uuid(), Some(me)) else { return None };
                 let cargo = state.cargo.entry(uuid).or_default();
                 if cargo.inv_free(&*host, &resource) < count {
-                    return false;
+                    return Some(false);
                 }
-                let added = cargo.inv_add(&*host, &held);
-                if added != count {
-                    cargo.inv_take(&resource, added);
-                    return false;
+                let mut staged = super::state::Cargo { stacks: cargo.stacks.clone(), ..Default::default() };
+                if staged.inv_add(&*host, &held) != count {
+                    return Some(false);
                 }
-                if let Some(i) = camp_of(state, player.uuid(), Some(me)) {
-                    state.camps[i].gifted(id, player.uuid(), &item, now);
+                if !matches!(living.set_hand_item(host, Hand::Main, None), Ok(true)) {
+                    return None;
                 }
+                cargo.stacks = staged.stacks;
+                state.camps[i].gifted(id, player.uuid(), &item, now);
                 state.dirty = true;
-                true
+                Some(true)
             });
-            if !accepted {
-                return fail(tr!("error.foundry_settlements.inventory_full", "No free inventory slot for the compass."));
+            match accepted {
+                Some(true) => {}
+                Some(false) => return fail(tr!("status.foundry_settlements.no_storage_space", "No storage space.")),
+                None => return fail(tr!("message.foundry_settlements.cant_give", "You can't give anything.")),
             }
-            let _ = living.set_hand_item(host, Hand::Main, None);
             say(host, tr!("message.foundry_settlements.gift_taken", "%s gratefully takes %s %s.", name, count, short(&item)));
             Ok(1)
         }),
