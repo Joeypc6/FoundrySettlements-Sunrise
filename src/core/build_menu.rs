@@ -256,6 +256,8 @@ pub fn catalogue(camp: &Camp, installed: impl Fn(&str) -> bool) -> Vec<Entry> {
         recreation::CHAIR,
         "minecraft:red_bed",
         prison::PRISONER_COT,
+        "foundry_settlements:single_bed",
+        "foundry_settlements:sleeping_spot",
         animals::ANIMAL_BED,
         animals::FEED_TROUGH,
         animals::FEEDING_SPOT,
@@ -487,6 +489,8 @@ mod tests {
             ("foundry_settlements:battery_buffer_lv_1", Category::Production, include_str!("../../data/foundry_settlements/sunrise/block/battery_buffer_lv_1.json"), include_str!("../../data/foundry_settlements/recipe/battery_buffer_lv_1.json")),
             ("foundry_settlements:battery_buffer_mv_1", Category::Production, include_str!("../../data/foundry_settlements/sunrise/block/battery_buffer_mv_1.json"), include_str!("../../data/foundry_settlements/recipe/battery_buffer_mv_1.json")),
             ("foundry_settlements:battery_buffer_hv_1", Category::Production, include_str!("../../data/foundry_settlements/sunrise/block/battery_buffer_hv_1.json"), include_str!("../../data/foundry_settlements/recipe/battery_buffer_hv_1.json")),
+            ("foundry_settlements:single_bed", Category::Furniture, include_str!("../../data/foundry_settlements/sunrise/block/single_bed.json"), include_str!("../../data/foundry_settlements/recipe/single_bed.json")),
+            ("foundry_settlements:sleeping_spot", Category::Furniture, include_str!("../../data/foundry_settlements/sunrise/block/sleeping_spot.json"), include_str!("../../data/foundry_settlements/recipe/sleeping_spot.json")),
             (animals::FEED_TROUGH, Category::Furniture, include_str!("../../data/foundry_settlements/sunrise/block/feed_trough.json"), include_str!("../../data/foundry_settlements/recipe/feed_trough.json")),
             (animals::FEEDING_SPOT, Category::Furniture, include_str!("../../data/foundry_settlements/sunrise/block/feeding_spot.json"), include_str!("../../data/foundry_settlements/recipe/feeding_spot.json")),
             (power_machines::STEAM_TURBINE_LV, Category::Production, include_str!("../../data/foundry_settlements/sunrise/block/steam_turbine_lv.json"), include_str!("../../data/foundry_settlements/recipe/steam_turbine_lv.json")),
@@ -523,6 +527,7 @@ mod tests {
             assert_eq!(actual, expected.into_iter().map(|(item, n)| (item, n.div_ceil(count))).collect());
             assert_eq!(entry.locked, None);
             assert!(entry.palette_pickable());
+            assert_eq!(find_entry(&test_camp(), &entry.id, |_| false).as_ref(), Some(entry));
         }
     }
 

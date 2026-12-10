@@ -236,7 +236,7 @@ pub fn same_block(placed: &str, want: &str) -> bool {
 
 /// Two-part beds (vanilla beds and the 1x2 prisoner's cot, excluding the 1x1 animal bed).
 pub fn is_two_part_bed(block: &str) -> bool {
-    (block.ends_with("_bed") && block != super::animals::ANIMAL_BED) || block == super::prison::PRISONER_COT
+    (block.ends_with("_bed") && block != super::animals::ANIMAL_BED) || block == super::prison::PRISONER_COT || block == "foundry_settlements:sleeping_spot"
 }
 
 /// Blocks of two halves (doors, beds, tall plants): placed by one item facing the builder's way,
