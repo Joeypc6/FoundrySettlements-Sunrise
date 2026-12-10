@@ -3044,6 +3044,7 @@
   "message.foundry_settlements.deconstruct_invalid": "Nur gebaute Einrichtungen und Spielerbauwerke können abgebaut werden.",
   "ui.foundry_settlements.build_zone_remove": "Zone entfernen",
   "ui.foundry_settlements.build_zone_remove_hint": "Umriss klicken",
+  "ui.foundry_settlements.zone_rename_title": "Zone umbenennen",
   "ui.foundry_settlements.zone_rename_hint": "Zonenname - Eingabe dr\u00fccken",
   "message.foundry_settlements.zone_renamed": "Zone umbenannt.",
   "message.foundry_settlements.zone_rename_refused": "Zone konnte nicht umbenannt werden. Name mit 1 bis 48 Zeichen eingeben.",

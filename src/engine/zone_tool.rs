@@ -14,7 +14,7 @@ use crate::tr;
 use mod_api::*;
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 const NET_ACTION: &str = "foundry_settlements:zone_tool_action";
 const NET_SYNC: &str = "foundry_settlements:zone_tool_sync";
@@ -37,6 +37,7 @@ struct ServerSession {
 }
 
 static NEXT_SESSION: AtomicU64 = AtomicU64::new(1);
+static RENAME_SCREEN: AtomicBool = AtomicBool::new(false);
 static SESSIONS: Mutex<Option<HashMap<u128, ServerSession>>> = Mutex::new(None);
 static CLIENT: Mutex<Option<SyncPacket>> = Mutex::new(None);
 static OVERLAY: Mutex<Option<(OverlayPacket, u32)>> = Mutex::new(None);
@@ -167,6 +168,7 @@ pub fn reset() {
 }
 
 pub fn clear_client() {
+    RENAME_SCREEN.store(false, Ordering::Relaxed);
     *CLIENT_LEVEL.lock().unwrap_or_else(|e| e.into_inner()) = None;
     *OVERLAY.lock().unwrap_or_else(|e| e.into_inner()) = None;
     *CLIENT.lock().unwrap_or_else(|e| e.into_inner()) = None;
@@ -538,7 +540,10 @@ pub fn interaction_key_mapping_triggered(host: &mut dyn ClientHost, event: &mut 
 pub fn input_key(host: &mut dyn ClientHost, event: &mut InputKeyEvent<'_>) {
     if event.action == KeyAction::Press && event.key == "key.keyboard.r" {
         let selected = CLIENT.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|state| matches!(state.active, Some(ZoneToolMode::Remove { pending: Some(_) })));
-        if selected && host.mod_screen() != Some(MOD_ID) { host.mod_screen_open(MOD_ID); }
+        if selected && host.mod_screen().is_none() {
+            RENAME_SCREEN.store(true, Ordering::Relaxed);
+            if !host.mod_screen_open(MOD_ID) { RENAME_SCREEN.store(false, Ordering::Relaxed); }
+        }
         return;
     }
     if event.action != KeyAction::Press || event.key != "key.keyboard.escape" {
@@ -550,21 +555,50 @@ pub fn input_key(host: &mut dyn ClientHost, event: &mut InputKeyEvent<'_>) {
     }
 }
 
+fn is_rename_screen(screen: &ScreenView<'_>) -> bool {
+    RENAME_SCREEN.load(Ordering::Relaxed) && screen.id == "mod" && screen.mod_screen == Some(MOD_ID)
+}
+
+fn paper_origin(rect: [f32; 4]) -> [f32; 2] {
+    [rect[0] + (rect[2] - 400.0) / 2.0, rect[1] + (rect[3] - 244.0) / 2.0]
+}
+
 pub fn screen_init(event: &mut ScreenInitPostEvent<'_>) {
-    if event.screen.mod_screen != Some(MOD_ID) { return; }
+    if !is_rename_screen(event.screen) { return; }
     let selected = CLIENT.lock().unwrap_or_else(|e| e.into_inner()).as_ref().and_then(|state| {
         let Some(ZoneToolMode::Remove { pending: Some(id) }) = state.active else { return None };
         state.zones.iter().find(|zone| zone.id == id).and_then(|_| state.camp.clone().map(|camp| (id, camp, state.session)))
     });
     let Some((id, camp, session)) = selected else { return };
-    let [x, y, w, h] = event.screen.rect;
-    let field = TextField::new([x + (w - 220.0) / 2.0, y + (h - 20.0) / 2.0, 220.0, 20.0], 48)
+    let [x, y] = paper_origin(event.screen.rect);
+    let field = TextField::new([x + 90.0, y + 104.0, 220.0, 20.0], 48)
         .hint(tr!("ui.foundry_settlements.zone_rename_hint", "Zone name - press Enter"))
         .on_submit(move |name, host| {
             send_action(host, &ClientAction::Rename { session, camp: camp.clone(), zone_id: id, name: name.to_owned() });
             host.mod_screen_close(MOD_ID);
         });
     event.widgets.add_text_field(field);
+}
+
+pub fn screen_background(host: &dyn ClientHost, event: &mut ScreenRenderBackgroundEvent<'_>) {
+    if !is_rename_screen(event.screen) { return; }
+    let [x, y] = paper_origin(event.screen.rect);
+    let dir = crate::core::ui::layout::SPRITE_DIR;
+    let draw = &mut *event.draw;
+    draw.sprite(&format!("{dir}builder_paper_wide2"), [0.0, 0.0, 400.0, 244.0], [x, y, 400.0, 244.0], None);
+    draw.sprite(&format!("{dir}builder_sketch_left"), [0.0, 0.0, 6.0, 15.0], [x + 24.0, y + 12.0, 6.0, 15.0], None);
+    draw.sprite(&format!("{dir}builder_sketch_center"), [0.0, 0.0, 154.0, 15.0], [x + 30.0, y + 12.0, 346.0, 15.0], None);
+    draw.sprite(&format!("{dir}builder_sketch_right"), [0.0, 0.0, 6.0, 15.0], [x + 376.0, y + 12.0, 6.0, 15.0], None);
+    let title = host.translate("ui.foundry_settlements.zone_rename_title").unwrap_or_else(|| "Rename zone".to_owned());
+    let hint = host.translate("ui.foundry_settlements.zone_rename_hint").unwrap_or_else(|| "Zone name - press Enter".to_owned());
+    let title_x = x + (400.0 - draw.text_width(&title)) / 2.0;
+    let hint_x = x + (400.0 - draw.text_width(&hint)) / 2.0;
+    draw.text(&title, [title_x, y + 16.0], crate::core::ui::layout::TITLE, false);
+    draw.text(&hint, [hint_x, y + 80.0], crate::core::ui::layout::INK, false);
+}
+
+pub fn screen_closing(event: &ScreenClosingEvent<'_>) {
+    if is_rename_screen(event.screen) { RENAME_SCREEN.store(false, Ordering::Relaxed); }
 }
 
 fn box_lines(a: Pos, b: Pos, color: u32, width: f32, depth: WorldDepth) -> Vec<WorldLine> {
@@ -666,7 +700,12 @@ pub fn draw(host: &dyn ClientHost, draw: &mut dyn WorldDrawContext) {
 
 #[cfg(test)]
 mod overlay_tests {
-    use super::{same_session, visible};
+    use super::{paper_origin, same_session, visible};
+
+    #[test]
+    fn rename_paper_is_centered_in_the_screen() {
+        assert_eq!(paper_origin([0.0, 0.0, 800.0, 600.0]), [200.0, 178.0]);
+    }
 
     #[test]
     fn stale_rename_session_is_refused() {

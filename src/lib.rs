@@ -476,6 +476,14 @@ impl Hooks for Mod {
         engine::placement::interaction_key(host, event)
     }
 
+    fn screen_render_background(&self, host: &dyn ClientHost, event: &mut ScreenRenderBackgroundEvent<'_>) {
+        engine::zone_tool::screen_background(host, event);
+    }
+
+    fn screen_closing(&self, _host: &dyn ClientHost, event: &mut ScreenClosingEvent<'_>) {
+        engine::zone_tool::screen_closing(event);
+    }
+
     fn screen_init_post(&self, _host: &dyn ClientHost, event: &mut ScreenInitPostEvent<'_>) {
         engine::zone_tool::screen_init(event);
     }
