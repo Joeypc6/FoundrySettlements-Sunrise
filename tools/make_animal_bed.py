@@ -108,7 +108,7 @@ def render_preview(path):
     sheet.convert("RGB").save(path)
 
 
-def fleece_texture(base):
+def fleece_texture(base, pinch_spacing=None):
     """Draw an original 16x16 fleece weave with irregular small wool clumps."""
     image = Image.new("RGBA", (16, 16), (*base, 255))
     draw = ImageDraw.Draw(image)
@@ -121,25 +121,61 @@ def fleece_texture(base):
     ]
     for x0, y0, x1, y1, shade in clumps:
         draw.rectangle((x0, y0, x1, y1), fill=(*shades[shade], 255))
+    if pinch_spacing:
+        interval = max(2, round(6 / (0.8 * pinch_spacing)))
+        for cy in (1, 7, 13):
+            for cx in range(interval // 2, 16, interval):
+                draw.rectangle((cx - 1, cy - 1, cx + 1, cy + 1), fill=(*shades[1], 255))
+                draw.point((cx, cy), fill=(*shades[0], 255))
     return image
 
 
 def cushion_elements(n, rim_key, cloth_key):
-    """Build a thick stuffed roll from continuous stepped layers and a lying cloth."""
-    scale = n
-    inset = lambda amount: amount * scale
-    full = 16 * scale
+    """Build an open raised fleece rim around a level inset cloth center."""
+    width = n + 2
+    bottom_width, middle_width, top_width = width - 1, width, width - 1
+    assert (bottom_width, middle_width, top_width) == (n + 1, n + 2, n + 1)
+    outer_min, outer_max = 1, 16 * n - 1
+    inner_min, inner_max = outer_min + middle_width, outer_max - middle_width
     elements = []
 
-    def stepped_layer(x0, z0, x1, z1, y0, y1, material):
-        # Solid layers keep every corner joined while the profile steps inward.
-        elements.append(box((x0, y0, z0), (x1, y1, z1), material))
+    def ring_layer(y0, y1, ring_width, outer_inset, top=False):
+        layer_min, layer_max = outer_min + outer_inset, outer_max - outer_inset
 
-    stepped_layer(inset(2), inset(2), full - inset(2), full - inset(2), 1.5, 3.0, rim_key)
-    stepped_layer(inset(1), inset(1), full - inset(1), full - inset(1), 3.0, 5.2, rim_key)
-    stepped_layer(inset(2), inset(2), full - inset(2), full - inset(2), 5.2, 6.5, rim_key)
-    # Lying cloth occupies one uninterrupted inset on every size.
-    stepped_layer(inset(4), inset(4), full - inset(4), full - inset(4), 6.5, 6.65, cloth_key)
+        def add_piece(x0, z0, x1, z1):
+            if x1 <= x0 or z1 <= z0:
+                return
+            part = box((x0, y0, z0), (x1, y1, z1), rim_key)
+            if top:
+                part["faces"]["up"]["texture"] = "#rim_top"
+                part["faces"]["up"]["uv"] = [0, 0, min(16, x1 - x0), min(16, z1 - z0)]
+            elements.append(part)
+
+        add_piece(layer_min + ring_width, layer_min, layer_max - ring_width, layer_min + ring_width)
+        add_piece(layer_min + ring_width, layer_max - ring_width, layer_max - ring_width, layer_max)
+        add_piece(layer_min, layer_min + ring_width, layer_min + ring_width, layer_max - ring_width)
+        add_piece(layer_max - ring_width, layer_min + ring_width, layer_max, layer_max - ring_width)
+        for depth in range(min(2, ring_width)):
+            cut = 2 - depth
+            add_piece(layer_min + cut, layer_min + depth, layer_min + ring_width, layer_min + depth + 1)
+            add_piece(layer_max - ring_width, layer_min + depth, layer_max - cut, layer_min + depth + 1)
+            add_piece(layer_min + cut, layer_max - depth - 1, layer_min + ring_width, layer_max - depth)
+            add_piece(layer_max - ring_width, layer_max - depth - 1, layer_max - cut, layer_max - depth)
+        if ring_width > 2:
+            add_piece(layer_min, layer_min + 2, layer_min + ring_width, layer_min + ring_width)
+            add_piece(layer_max - ring_width, layer_min + 2, layer_max, layer_min + ring_width)
+            add_piece(layer_min, layer_max - ring_width, layer_min + ring_width, layer_max - 2)
+            add_piece(layer_max - ring_width, layer_max - ring_width, layer_max, layer_max - 2)
+
+    ring_layer(3.5, 4.5, bottom_width, 1)
+    ring_layer(4.5, 6.2, middle_width, 0)
+    ring_layer(6.2, 7.0, top_width, 1, top=True)
+    center = box((inner_min, 1.5, inner_min), (inner_max, 3.5, inner_max), cloth_key)
+    center["faces"]["up"]["uv"] = [0, 0, min(16, inner_max - inner_min), min(16, inner_max - inner_min)]
+    elements.append(center)
+    center_top = center["to"][1]
+    rim_top = max(el["to"][1] for el in elements if el["faces"]["up"]["texture"] in {f"#{rim_key}", "#rim_top"})
+    assert center_top == 3.5 and rim_top > center_top, "cushion center must stay at y=3.5 below the raised rim"
     return elements
 
 
@@ -162,38 +198,39 @@ def render_cushion_options(path):
     iron = Image.open(os.path.join(ROOT, "assets", NS, "textures", "block", "prison_iron.png")).convert("RGBA")
     iron_block = [box((0, 0, 0), (16, 16, 16), "iron")]
     gray = (139, 139, 139, 255)
-    sheet = Image.new("RGBA", (2040, 1520), gray)
+    sheet = Image.new("RGBA", (2020, 790), gray)
     draw = ImageDraw.Draw(sheet)
-    draw.text((28, 18), "Animal cushion fleece options · original wool texture / stepped stuffed roll", fill=(24, 24, 24, 255))
-    draw.text((28, 42), "Both rows compare two 1x1 angles, 2x2, 3x3, existing trough, and Foundry iron block", fill=(24, 24, 24, 255))
+    draw.text((20, 10), "Animal cushion fleece options | 16x16 original wool | raised open rim / sunken center", fill=(24, 24, 24, 255))
+    draw.text((20, 25), "Two palette alternatives; gray background RGB 139", fill=(24, 24, 24, 255))
 
     for row, (label, (rim_rgb, cloth_rgb)) in enumerate(palettes.items()):
-        y0 = 78 + row * 710
-        draw.text((28, y0), label, fill=(24, 24, 24, 255))
-        texmap = {"rim": fleece_texture(rim_rgb), "cloth": fleece_texture(cloth_rgb),
+        y0 = 42 + row * 370
+        draw.text((20, y0), label, fill=(24, 24, 24, 255))
+        texmap = {"rim": fleece_texture(rim_rgb), "rim_top": fleece_texture(rim_rgb, pinch_spacing=1),
+                  "cloth": fleece_texture(cloth_rgb),
                   "wood": Image.new("RGBA", (16, 16), (106, 78, 52, 255)),
                   "iron": iron}
-        columns = [("1x1 · angle 1", 1, 225), ("1x1 · angle 2", 1, 45),
-                   ("2x2", 2, 225), ("3x3", 3, 225), ("Existing trough", 0, 225),
-                   ("Foundry iron", -1, 225)]
-        x_positions = [24, 354, 684, 1014, 1344, 1674]
+        columns = [("1x1 angle A", 1, 225), ("1x1 angle B", 1, 45),
+                   ("2x2", 2, 225), ("3x3", 3, 225), ("Trough ref", 0, 225),
+                   ("Iron ref", -1, 225)]
+        x_positions = [18, 350, 682, 1014, 1346, 1678]
         for (title, n, yaw), x in zip(columns, x_positions):
-            draw.text((x + 8, y0 + 28), title, fill=(24, 24, 24, 255))
+            draw.text((x + 4, y0 + 18), title, fill=(24, 24, 24, 255))
             if n > 0:
                 elements = cushion_elements(n, "rim", "cloth")
-                size = 300
-                scale = 10.0 if n == 1 else 4.2 if n == 2 else 3.0
-                center = (8 * n, 4.2, 8 * n)
-                tex = texmap
+                size = 320
+                scale = 10.0 if n == 1 else 3.0 if n == 2 else 1.8
+                center = (8 * n, 5.0, 8 * n)
+                tex = dict(texmap, rim_top=fleece_texture(rim_rgb, pinch_spacing=n))
             elif n == 0:
                 elements = trough_model["elements"]
-                size, scale, center, tex = 300, 9.5, (8, 5, 8), trough_tex
+                size, scale, center, tex = 320, 9.5, (8, 5, 8), trough_tex
             else:
                 elements = iron_block
-                size, scale, center, tex = 300, 10.0, (8, 8, 8), {"iron": iron}
+                size, scale, center, tex = 320, 10.0, (8, 8, 8), {"iron": iron}
             image = cot.render_iso(elements, tex, size=size, yaw_deg=yaw, pitch_deg=30,
                                    scale=scale, center=center)
-            sheet.alpha_composite(image, (x, y0 + 56))
+            sheet.alpha_composite(image, (x, y0 + 28))
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     sheet.convert("RGB").save(path)
 
