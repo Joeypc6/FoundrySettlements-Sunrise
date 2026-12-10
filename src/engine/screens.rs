@@ -204,6 +204,7 @@ fn with_camp<R>(host: &mut dyn ServerHost, camp_id: &CampKey, screen: Screen, vi
             hands: None,
             time,
             night: false,
+            power: None,
         };
         let mut live = Live { viewer_pos, ..Default::default() };
         for c in &camp.colonists {
@@ -433,7 +434,7 @@ fn toggle_storage(host: &mut dyn ServerHost, uuid: u128, camp_id: &CampKey, pos:
         let Some(i) = state.camps.iter().position(|c| c.owner == camp_id.0 && c.name == camp_id.1) else { return };
         let mut camp = std::mem::replace(&mut state.camps[i], crate::core::camp::Camp::new(0, "", [0, 0, 0]));
         let time = level.game_time(&*host).unwrap_or(0).max(0) as u64;
-        let w = world::SunriseWorld { host: RefCell::new(&mut *host), level, entities: HashMap::new(), cargo: &mut state.cargo, known: RefCell::new(&mut state.creatures), uuids: HashMap::new(), hands: None, time, night: false };
+        let w = world::SunriseWorld { host: RefCell::new(&mut *host), level, entities: HashMap::new(), cargo: &mut state.cargo, known: RefCell::new(&mut state.creatures), uuids: HashMap::new(), hands: None, time, night: false, power: None };
         if camp.toggle_storage_access(&w, uuid, pos) { state.dirty = true; }
         state.camps[i] = camp;
     });

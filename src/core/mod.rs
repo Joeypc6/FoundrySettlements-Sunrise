@@ -846,6 +846,8 @@ pub fn short(id: &str) -> &str {
 pub trait World {
     /// Game time in ticks.
     fn time(&self) -> u64;
+    /// Loaded generator positions in the claim around `heart`.
+    fn raid_generators(&self, _heart: Pos, _radius: i32) -> Vec<Pos> { Vec::new() }
     /// Whether colonists should be asleep.
     fn is_night(&self) -> bool;
     /// The climate at `p` (biome temperature, rain, time of day...), None where unknown.

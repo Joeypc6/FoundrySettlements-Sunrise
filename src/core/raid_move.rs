@@ -319,9 +319,22 @@ fn stroll(rt: &mut MoveRt, mover: &mut Mover, w: &mut dyn World, point: &Point, 
 }
 
 /// The next building to go for: drawn afresh once `share` raiders have the current one.
-fn draw_goal(rt: &mut MoveRt, buildings: &[Pos], share: u32, rng: &mut Rng) -> Option<Pos> {
+pub fn ranked_targets(buildings: &[Pos], generators: &[Pos], hall: Option<Pos>) -> Vec<(u8, Pos)> {
+    let mut targets = Vec::with_capacity(buildings.len() + generators.len() + usize::from(hall.is_some()));
+    if let Some(hall) = hall { targets.push((0u8, hall)); }
+    targets.extend(generators.iter().copied().map(|p| (1, p)));
+    targets.extend(buildings.iter().copied().filter(|p| Some(*p) != hall).map(|p| (2, p)));
+    targets.sort_unstable_by_key(|&(priority, pos)| (priority, pos));
+    targets.dedup_by_key(|target| target.1);
+    targets
+}
+
+fn draw_goal(rt: &mut MoveRt, buildings: &[Pos], generators: &[Pos], hall: Option<Pos>, share: u32, rng: &mut Rng) -> Option<Pos> {
     if rt.shared.is_none_or(|(_, users)| users >= share) {
-        rt.shared = Some((*buildings.get(pick(rng, buildings.len() as u64) as usize)?, 0));
+        let targets = ranked_targets(buildings, generators, hall);
+        let priority = targets.first()?.0;
+        let eligible: Vec<Pos> = targets.into_iter().filter(|target| target.0 == priority).map(|target| target.1).collect();
+        rt.shared = Some((*eligible.get(pick(rng, eligible.len() as u64) as usize)?, 0));
     }
     let (at, users) = rt.shared.as_mut()?;
     *users += 1;
@@ -494,7 +507,9 @@ fn think(camp: &mut Camp, rt: &mut MoveRt, w: &mut dyn World, raid: &mut Active,
         if mover.goal.is_none() || now >= mover.goal_until {
             let share = (raid.amount / 3).max(6);
             let before = rt.shared.map(|s| s.0);
-            mover.goal = draw_goal(rt, buildings, share, &mut rng);
+            let heart = camp.hall.unwrap_or(camp.center);
+            let generators = w.raid_generators(heart, camp.claim_radius);
+            mover.goal = draw_goal(rt, buildings, &generators, camp.hall, share, &mut rng);
             if let Some((old, new)) = before.zip(mover.goal).filter(|(old, new)| old != new) {
                 defence::alert(camp, w, old, new, defence::TARGET_REACH);
             }
@@ -593,6 +608,34 @@ pub fn tick(camp: &mut Camp, w: &mut dyn World) {
     break_doors(camp, &mut rt, w, &raid);
     camp.rt.raid_move = rt;
     camp.raids.active = Some(raid);
+}
+
+#[cfg(test)]
+mod target_tests {
+    use super::ranked_targets;
+
+    #[test]
+    fn generator_targets_rank_above_generic_buildings_and_sort_by_position() {
+        let buildings = [[30, 64, 0], [5, 64, 0]];
+        let generators = [[20, 64, 0], [10, 64, 0]];
+        assert_eq!(ranked_targets(&buildings, &generators, None), vec![
+            (1, [10, 64, 0]), (1, [20, 64, 0]), (2, [5, 64, 0]), (2, [30, 64, 0]),
+        ]);
+    }
+
+    #[test]
+    fn town_hall_remains_a_higher_priority_than_generators() {
+        assert_eq!(ranked_targets(&[[8, 64, 0]], &[[2, 64, 0]], Some([4, 64, 0])), vec![
+            (0, [4, 64, 0]), (1, [2, 64, 0]), (2, [8, 64, 0]),
+        ]);
+    }
+
+    #[test]
+    fn duplicate_generator_and_building_positions_are_ranked_once() {
+        assert_eq!(ranked_targets(&[[2, 64, 0], [3, 64, 0]], &[[3, 64, 0]], None), vec![
+            (1, [3, 64, 0]), (2, [2, 64, 0]),
+        ]);
+    }
 }
 
 #[cfg(test)]

@@ -428,6 +428,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
                 hands,
                 time,
                 night,
+                power: None,
             };
             if crate::core::strays::adopt(&mut state.strays, &mut camps, &mut w, time) > 0 {
                 state.dirty = true;
@@ -506,6 +507,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
                 hands,
                 time,
                 night,
+                power: Some(&state.power),
             };
             w.keep_hands();
             camp.rt.research_speed = state.rules.research_speed;

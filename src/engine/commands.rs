@@ -135,6 +135,7 @@ pub(super) fn with_view(host: &mut dyn ServerHost, source: &CommandSource, f: im
                 hands: None,
                 time,
                 night: false,
+                power: None,
             };
             f(camp, &mut w)
         });
@@ -302,6 +303,7 @@ fn with_raid_view(host: &mut dyn ServerHost, source: &CommandSource, dirty: bool
             hands: None,
             time,
             night: false,
+            power: None,
         };
         let lines = f(&mut camp, &mut w);
         state.camps[i] = camp;
