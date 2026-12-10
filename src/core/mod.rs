@@ -119,6 +119,7 @@ pub mod perish;
 pub mod permissions;
 pub mod poison;
 pub mod power;
+pub mod pvp;
 pub mod power_machines;
 pub mod work_spot;
 pub mod zone_tool;

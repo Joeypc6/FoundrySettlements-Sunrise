@@ -3053,5 +3053,16 @@
   "message.foundry_settlements.zone_tool_closed": "Zonenwerkzeug geschlossen.",
   "message.foundry_settlements.zone_tool_first_set": "Startecke bei (%s, %s, %s) gesetzt. Endecke klicken oder Rechtsklick / Esc zum Abbrechen.",
   "message.foundry_settlements.zone_tool_aim_zone": "Auf einen Zonen-Umriss zielen, um ihn zu entfernen.",
-  "message.foundry_settlements.zone_tool_remove_confirm": "%s-Zone #%s erneut klicken zum Entfernen, oder Rechtsklick / Esc zum Abbrechen."
+  "message.foundry_settlements.zone_tool_remove_confirm": "%s-Zone #%s erneut klicken zum Entfernen, oder Rechtsklick / Esc zum Abbrechen.",
+  "message.foundry_settlements.pvp_server_disabled": "PvP-Raubzüge zwischen Kolonien sind serverseitig deaktiviert.",
+  "message.foundry_settlements.pvp_attacker_opted_out": "Deine Kolonie hat PvP-Raubzüge nicht aktiviert.",
+  "message.foundry_settlements.pvp_defender_opted_out": "Diese Kolonie hat PvP-Raubzüge nicht aktiviert.",
+  "message.foundry_settlements.pvp_same_owner": "Du kannst keine Kolonie desselben Besitzers überfallen.",
+  "message.foundry_settlements.pvp_allied": "Du kannst keine verbündete Kolonie überfallen.",
+  "message.foundry_settlements.pvp_defender_offline": "Diese Kolonie ist geschützt, solange Besitzer und Offiziere offline sind.",
+  "message.foundry_settlements.pvp_attacker_cooldown": "Deine Kolonie hat noch eine Abklingzeit für ausgehende Raubzüge.",
+  "message.foundry_settlements.pvp_defender_cooldown": "Diese Kolonie ist noch durch ihre Abklingzeit nach einem Raubzug geschützt.",
+  "message.foundry_settlements.pvp_defender_already_raided": "Diese Kolonie wird bereits in einem PvP-Raubzug angegriffen.",
+  "message.foundry_settlements.pvp_opt_in_locked": "Die PvP-Einstellung kann während eines laufenden oder bevorstehenden Raubzugs nicht geändert werden.",
+  "message.foundry_settlements.pvp_opt_in_grace": "PvP kann während der Schutzfrist nach der Aktivierung nicht deaktiviert werden."
 }
