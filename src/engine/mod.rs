@@ -10,7 +10,7 @@ pub mod animals;
 pub mod battery;
 pub mod bench;
 pub mod butcher_table;
-mod build_contribution;
+pub mod build_contribution;
 mod contribution_refunds;
 pub mod buildings;
 pub mod burns;
@@ -205,6 +205,7 @@ pub fn register(r: &mut dyn Registrar, cx: &RegistrationContext) {
     climate::register(r);
     freezer::register(r);
     preview::register(r);
+    build_contribution::register(r);
     placement::register(r);
     deconstruct::register(r);
     zone_tool::register(r);
@@ -629,6 +630,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
             state::save(host, state);
         }
     });
+    build_contribution::publish(host, time);
     mobs::cure::drain(host, level, time);
     // VILLAGES-V1 / V2
     villages::run(host, level, village_writes);

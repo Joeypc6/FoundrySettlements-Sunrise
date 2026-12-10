@@ -8,6 +8,73 @@ use mod_api::*;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::sync::{Mutex, OnceLock};
+use std::sync::atomic::{AtomicBool, Ordering};
+
+static CLIENT_ENABLED: AtomicBool = AtomicBool::new(false);
+static SERVER_PUBLISHED: AtomicBool = AtomicBool::new(false);
+static TO_SERVER: OnceLock<ToServer<String>> = OnceLock::new();
+static TO_CLIENT: OnceLock<ToClient<bool>> = OnceLock::new();
+
+fn enabled() -> bool {
+    with_state(|state| state.loaded && state.rules.ghost_contribute)
+}
+
+fn when_enabled<T>(enabled: bool, f: impl FnOnce() -> T) -> Option<T> {
+    enabled.then(f)
+}
+
+pub fn register(r: &mut dyn Registrar) {
+    let mut payloads = r.payload_handlers();
+    let mut reg = payloads.registrar("1");
+    let request = reg.play_to_server_typed::<String>(PayloadId("foundry_settlements:ghost_contribute".into()), |json, cx| {
+        if when_enabled(enabled(), || ()).is_none() { return Ok(()); }
+        let ask: ContributionRequest = ::serde_json::from_str(&json).map_err(|e| e.to_string())?;
+        let player = cx.player().map_err(|e| format!("{e:?}"))?;
+        let host = cx.server_host().map_err(|e| format!("{e:?}"))?;
+        let result = contribute(host, player, ask);
+        if result.undelivered.is_some() {
+            log::error!("Foundry Settlements: could not queue contribution refund for {:032x}", player.uuid());
+        }
+        if let Validation::Needed(item) = result.validation {
+            let _ = player.action_bar(host, Validation::needed_message(&item));
+        }
+        Ok(())
+    });
+    let sync = reg.play_to_client_typed::<bool>(PayloadId("foundry_settlements:ghost_contribute_cfg".into()), |value, _cx| {
+        CLIENT_ENABLED.store(value, Ordering::Release);
+        Ok(())
+    });
+    let _ = TO_SERVER.set(request);
+    let _ = TO_CLIENT.set(sync);
+}
+
+pub fn publish(host: &mut dyn ServerHost, time: u64) {
+    let value = enabled();
+    if SERVER_PUBLISHED.swap(value, Ordering::AcqRel) != value || time % 40 == 0 {
+        if let Some(token) = TO_CLIENT.get() { let _ = token.send_to_all(host, &value); }
+    }
+    super::contribution_refunds::retry_all(host);
+}
+
+pub fn sync_player(host: &mut dyn ServerHost, uuid: u128) {
+    let value = enabled();
+    if let (Some(token), Some(player)) = (TO_CLIENT.get(), host.player(uuid)) {
+        let _ = token.send(host, player, &value);
+    }
+}
+
+pub fn clear_client() { CLIENT_ENABLED.store(false, Ordering::Release); }
+pub fn reset() { SERVER_PUBLISHED.store(false, Ordering::Release); }
+
+pub fn interaction_key(host: &mut dyn ClientHost, event: &mut InteractionKeyMappingTriggeredEvent) -> Flow {
+    if !CLIENT_ENABLED.load(Ordering::Acquire) || !host.playing() || event.key != InteractionKey::Use
+        || event.hand != Hand::Main || event.attempt != InteractionAttempt::Press { return Flow::Continue; }
+    let Some(target) = super::preview::aimed_order_ghost(&*host) else { return Flow::Continue };
+    let (Some(token), Ok(json)) = (TO_SERVER.get(), ::serde_json::to_string(&ContributionRequest::from(target))) else { return Flow::Continue };
+    if token.send(host, &json).is_err() { return Flow::Continue; }
+    event.swing_hand = false;
+    Flow::Cancel
+}
 
 #[derive(Default)]
 struct ActiveContributions {
@@ -298,6 +365,7 @@ pub(crate) fn contribute(host: &mut dyn ServerHost, player: PlayerRef, ask: Cont
     let Some(mut guard) = ContributionGuard::acquire(player.uuid(), ask.pos) else {
         return ContributionResult { validation: Validation::Refused, undelivered: None };
     };
+    if !enabled() { return ContributionResult { validation: Validation::Refused, undelivered: None }; }
     if super::contribution_refunds::pending(player.uuid()) || !with_state(|s| s.loaded) {
         return ContributionResult { validation: Validation::Refused, undelivered: None };
     }
@@ -394,6 +462,14 @@ fn contribute_inner(host: &mut dyn ServerHost, player: PlayerRef, ask: Contribut
 mod tests {
     use super::*;
     use crate::core::blueprint::{Blueprint, Part};
+
+    #[test]
+    fn disabled_handler_never_runs_dispatch() {
+        let mut called = false;
+        assert_eq!(when_enabled(false, || { called = true; }), None);
+        assert!(!called);
+        assert_eq!(when_enabled(true, || 7), Some(7));
+    }
 
     fn setup() -> (Camp, ContributionRequest) {
         let mut camp = Camp::new(1, "Test", [0, 64, 0]);
