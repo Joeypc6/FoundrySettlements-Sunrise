@@ -102,7 +102,7 @@ pub fn view(camp: &Camp, screen: Screen, viewer: u128, live: &Live, scroll: u16)
     let sub = Txt::from(line!("screen.foundry_settlements.sheet_role_mood", "%s - %s", role, people::mood_line(c.mood)));
     let rows = std::mem::take(&mut b.rows);
     let clicks = std::mem::take(&mut b.clicks);
-    let paper = PaperView { tab, title: title.clone(), sub, row_h, rows, back: true };
+    let paper = PaperView { offer_base: 0, tab, title: title.clone(), sub, row_h, rows, back: true };
     let view = View { title, scroll, manage: camp.can(viewer, Action::ManageHuts), edit_perms: camp.can(viewer, Action::EditPermissions), hidden_tabs: 0, body: Body::Colonist(paper) };
     Some((view, super::paper::targets(screen, clicks)))
 }
@@ -192,6 +192,14 @@ mod inventory_tests {
         let (paper, targets) = built(&camp, screen, &live);
         assert!(matches!(&paper.rows[7], Row::Goods { buttons, .. } if buttons[0].enabled));
         assert_eq!(targets.rows[7], Click::CargoDrop { id, slot: 0, snapshot: vec![1, 2, 3] });
+        let (mut sent, _) = view(&camp, screen, camp.owner, &live, 0).unwrap();
+        let Body::Colonist(ref mut page) = sent.body else { panic!("colonist page") };
+        page.offer_base = 5000;
+        let received = super::super::view::View::decode(&sent.encode()).unwrap();
+        let env = super::super::compose::Env { measure: &|s| s.len() as f32 * 6.0, tr: &|_| None, pointer: [0.0, 0.0], pressed: None };
+        let frame = super::super::compose::compose_at(&received, 7, 0, &env);
+        assert!(frame.hits.iter().any(|hit| matches!(hit.target, super::super::compose::Target::Send(button) if button.act == super::super::ids::Act::CargoOffer && ((u32::from(button.scroll) << 12) | u32::from(button.row)) == 5007)));
+
         let (outside, targets) = view(&camp, screen, 999, &live, 0).unwrap();
         assert!(targets.rows.iter().all(|click| *click == Click::Nothing));
         assert!(matches!(outside.body, Body::Colonist(_)));
@@ -243,7 +251,7 @@ fn readonly_card(camp: &Camp, c: &Colonist, screen: Screen, scroll: u16) -> (Vie
     b.push(Row::pair(Txt::key("ui.foundry_settlements.body_mood"), Txt::from(people::mood_line(c.mood))));
     b.push(Row::text(Txt::from(crate::core::screens::doing(c)), Tone::Muted));
     b.push(Row::text(Txt::key("ui.foundry_settlements.card_readonly"), Tone::Muted));
-    let paper = PaperView { tab: super::sheet::NO_TAB, title: title.clone(), sub, row_h: 17, rows: b.rows, back: false };
+    let paper = PaperView { offer_base: 0, tab: super::sheet::NO_TAB, title: title.clone(), sub, row_h: 17, rows: b.rows, back: false };
     let view = View { title, scroll, manage: false, edit_perms: false, hidden_tabs: 0, body: Body::Colonist(paper) };
     (view, super::paper::targets(screen, b.clicks))
 }

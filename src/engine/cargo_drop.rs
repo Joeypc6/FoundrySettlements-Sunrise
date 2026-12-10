@@ -2,6 +2,16 @@ use super::{CampKey, DIMENSION, Screen, with_state};
 use crate::core::{ColonistId, permissions::Action};
 use mod_api::*;
 
+static NEXT_OFFER: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1);
+
+pub(super) fn allocate_offers(rows: usize) -> Option<u32> {
+    let count = u32::try_from(rows).ok()?;
+    if count == 0 { return None; }
+    NEXT_OFFER.fetch_update(std::sync::atomic::Ordering::Relaxed, std::sync::atomic::Ordering::Relaxed, |base| {
+        base.checked_add(count).filter(|end| *end <= 1 << 22)
+    }).ok()
+}
+
 pub(super) fn snapshot(host: &dyn Host, stack: &ItemStack) -> Option<Vec<u8>> {
     stack.to_nbt(host).and_then(|nbt| Vec::<u8>::try_from(&Tag::Compound(nbt)).ok())
 }

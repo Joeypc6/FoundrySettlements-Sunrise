@@ -152,7 +152,7 @@ fn placed_view(camp: &Camp, viewer: u128, live: &Live, scroll: u16) -> (View, Ta
         line!("ui.foundry_settlements.build_tab_placed", "Placed")
     ));
     let sub = Txt::from(line!("ui.foundry_settlements.build_placed_sub", "%s (%s orders)", &camp.name, open_count));
-    let paper = PaperView {
+    let paper = PaperView { offer_base: 0,
         tab: PLACED_SLOT,
         title: title.clone(),
         sub,
