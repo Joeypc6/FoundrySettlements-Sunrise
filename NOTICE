@@ -96,3 +96,14 @@ converted by `tools/import_worldgen.py`: ids moved into the `foundry_settlements
 colony structure type expressed as vanilla's jigsaw structure, Forge biome tags as vanilla biomes, and every
 template block made one that exists here (Domum Ornamentum and MineColonies blocks as vanilla blocks, hut
 blocks as Foundry's, Structurize placeholders baked or left out, camp raiders as vanilla mobs).
+
+Tinkers' Construct 1.20.1-3.12.1.231
+Copyright (c) 2022 SlimeKnights
+https://github.com/SlimeKnights/TinkersConstruct
+MIT license: LICENSE-TinkersConstruct.txt
+
+The 50 material melee textures and 12 bow frames under assets/foundry_settlements/textures/item/
+are composed and recoloured from Tinkers' Construct tool textures by tools/import_tinkers_weapons.py.
+The melee files are {steel,plasteel,uranium,jade,gold}_{knife,gladius,longsword,ikwa,spear,axe,
+breach_axe,mace,warhammer,club}.png; the bow files are {short_bow,recurve_bow,greatbow}.png
+and their _pulling_{0,1,2}.png frames.
