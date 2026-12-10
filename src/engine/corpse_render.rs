@@ -195,6 +195,7 @@ fn to_citizen_look(c: &CorpseLook) -> Look {
         garments: c.garments.clone(),
         limbs: c.limbs.clone(),
         limp: 0,
+        wounds: Vec::new(),
         mark: 0,
     }
 }
