@@ -1,8 +1,8 @@
 {
   "damage": 12,
   "damage_type": "foundry_settlements:cut",
-  "penetration": 0.18,
-  "cooldown_ticks": 30,
+  "penetration": 0.17,
+  "cooldown_ticks": 33,
   "range": 2.0,
   "accuracy": [],
   "recipe_pattern": [
