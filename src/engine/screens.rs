@@ -789,7 +789,7 @@ fn handle_gear_slot(
                     return None;
                 }
                 let id = stack.item().id(h)?;
-                crate::core::camp::gear_matches(slot, id).then_some((inv_slot, stack))
+                (crate::core::camp::gear_matches(slot, id) || (slot == crate::core::Slot::MainHand && super::weapon_stats::registered_melee_rank(h, &stack).is_some())).then_some((inv_slot, stack))
             })
         })
         .flatten();

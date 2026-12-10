@@ -2127,6 +2127,46 @@ impl World for SunriseWorld<'_, '_> {
         Some(Recipe { inputs: counts.into_iter().collect(), output, count: found.output.count() })
     }
 
+    fn melee_recipes(&self) -> Vec<Recipe> {
+        let host = self.host.borrow();
+        let ty = Identifier::parse("minecraft:crafting").expect("valid recipe type");
+        host.recipes_of_type("minecraft:crafting").iter().filter_map(|recipe| {
+            if recipe.json.get("type")?.as_str()? != "minecraft:crafting_shaped" || recipe.results.len() != 1 {
+                return None;
+            }
+            let result = &recipe.results[0];
+            let output = result.item().id(&**host)?.to_owned();
+            super::weapon_stats::registered_melee_rank(&**host, result)?;
+            if result.to_nbt(&**host)? != self.stack_of(&output, result.count())?.to_nbt(&**host)? { return None; }
+            let rows = recipe.json.get("pattern")?.as_array()?;
+            let width = rows.first()?.as_str()?.chars().count();
+            if width == 0 || width > 3 || rows.len() > 3 { return None; }
+            let mut ingredients = recipe.ingredients.iter();
+            let mut grid = Vec::new();
+            for row in rows {
+                let row = row.as_str()?;
+                if row.chars().count() != width { return None; }
+                for cell in row.chars() {
+                    if cell == ' ' {
+                        grid.push(String::new());
+                    } else {
+                        let ingredient = ingredients.next()?;
+                        if ingredient.custom.is_some() || ingredient.children.is_some() || ingredient.rule.is_some() || ingredient.items.len() != 1 { return None; }
+                        grid.push(ingredient.items.iter().next()?.clone());
+                    }
+                }
+            }
+            if ingredients.next().is_some() { return None; }
+            let cells: Vec<&str> = grid.iter().map(String::as_str).collect();
+            let input = self.recipe_input("crafting", &cells, width as u32)?;
+            let found = self.level.recipe_for(&**host, &ty, &input).ok()??;
+            if found.recipe != Identifier::parse(&recipe.id).ok()? || found.output.to_nbt(&**host)? != result.to_nbt(&**host)? || found.remainders.iter().any(Option::is_some) { return None; }
+            let mut counts = BTreeMap::new();
+            for item in grid.into_iter().filter(|item| !item.is_empty()) { *counts.entry(item).or_default() += 1; }
+            Some(Recipe { inputs: counts.into_iter().collect(), output, count: result.count() })
+        }).collect()
+    }
+
     fn replace_cargo_item(&mut self, c: ColonistId, input: &str, output: &str) -> Result<(), Reason> {
         let host = self.host.borrow();
         let host: &dyn Host = &**host;
@@ -2499,6 +2539,11 @@ impl World for SunriseWorld<'_, '_> {
         let burned = host.transaction(|h, tx| cap.extract_at(h, tx, slot, &res, n).map_err(|_| ())).unwrap_or(0);
         if oil && burned > 0 { crate::engine::animals::volatile_oil::burned_stack(host, level, p, burned); }
         burned
+    }
+
+    fn registered_melee_rank(&self, item: &str) -> Option<u32> {
+        let stack = self.stack_of(item, 1)?;
+        super::weapon_stats::registered_melee_rank(&**self.host.borrow(), &stack)
     }
 
     fn item_in_tag(&self, item: &str, tag: &str) -> bool {

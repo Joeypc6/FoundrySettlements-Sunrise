@@ -1172,6 +1172,9 @@ pub trait World {
         let _ = (kind, inputs, width);
         None
     }
+    fn melee_recipes(&self) -> Vec<Recipe> {
+        Vec::new()
+    }
     /// Atomically replaces one input with one output; on failure cargo is unchanged.
     fn replace_cargo_item(&mut self, _c: ColonistId, _input: &str, _output: &str) -> Result<(), Reason> {
         Err(Reason::Refused("cargo replacement unsupported".into()))
@@ -1701,6 +1704,10 @@ pub trait World {
         0
     }
     /// Whether the item is in the item tag `tag`.
+    fn registered_melee_rank(&self, _item: &str) -> Option<u32> {
+        None
+    }
+
     fn item_in_tag(&self, item: &str, tag: &str) -> bool {
         let _ = (item, tag);
         false
