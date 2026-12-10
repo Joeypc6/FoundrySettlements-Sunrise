@@ -17,6 +17,7 @@ pub mod burns;
 pub mod children;
 mod action_poses;
 mod bow_ammo;
+pub mod bow_identity;
 mod limp;
 pub mod citizens;
 pub mod wound_wire;
@@ -222,6 +223,7 @@ pub fn register(r: &mut dyn Registrar, cx: &RegistrationContext) {
     battery::register(r);
     part_item::register(r);
     part_block::register(r);
+    bow_identity::register(r);
     part_player::register(r);
     raiders::register(r);
     raider_goals::register(r);

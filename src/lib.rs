@@ -18,6 +18,14 @@ struct Mod;
 
 #[mod_api::sunrise_mod]
 impl Hooks for Mod {
+    fn anvil_update(&self, host: HostSide<'_>, event: &mut AnvilUpdateEvent<'_>) -> Flow {
+        engine::bow_identity::anvil(host, event)
+    }
+
+    fn grindstone_place(&self, host: &mut dyn ServerHost, event: &mut GrindstonePlaceEvent<'_>) -> Flow {
+        engine::bow_identity::grindstone(host, event)
+    }
+
     fn container_loot_filled(&self, level: &dyn LevelHost, event: &mut ContainerLootFilledEvent<'_, '_>) {
         engine::revival::container_loot_filled(level, event);
     }
@@ -331,6 +339,7 @@ impl Hooks for Mod {
         if engine::villages::siege_blocked() { Flow::Cancel } else { Flow::Continue }
     }
     fn living_incoming_damage(&self, level: &mut dyn HitHost, event: &mut LivingIncomingDamageEvent<'_>) -> Flow {
+        engine::bow_identity::incoming(&*level, event);
         if u32::try_from(event.entity).is_ok_and(|id| engine::animals::table::get(id).corpse) {
             return engine::animals::corpse::incoming(level, event);
         }
