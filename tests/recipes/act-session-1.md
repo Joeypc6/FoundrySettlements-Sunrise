@@ -16,6 +16,7 @@ Use a new flat world with cheats. Record the Foundry build commit and GUI scale.
 
 ## Run when the required changes land
 
+- **Healing herb (#414, PR #562).** Run `/give @s foundry_settlements:healing_herb_seeds 8`. Plant on hydrated farmland in a warm, well-lit plot and check that the stages are distinct and readable. Harvest at age 7 in Survival and confirm herbal medicine and seeds drop. Check a freezing plot remains unchanged while the warm control advances.
 - **Sneaking and swimming (#519, PR pending).** Send A along a one-block ledge with a drop on one side. Check for slower crouched movement and no sideways drift off the ledge. Then send A through a pool with one blocked shore and one reachable bank. Check the swim pose, surfacing, and exit on the reachable bank.
 - **Horse trip (#532, PR pending).** On the build with the default-off riding rule, enable it using the rule name documented in its PR. Provide a saddled, free colony-owned horse and an eligible colonist with at least one working leg or two working hands. Send the colonist more than 32 blocks and check approach, mount, travel, and dismount. Repeat with cancellation, danger, and a blocked route. A later rider must be able to reserve the horse.
 
