@@ -24,6 +24,7 @@ mod tests {
 }
 use serde::Deserialize;
 pub mod geometry;
+pub mod preflight;
 use std::sync::OnceLock;
 use super::{Pos, World};
 
