@@ -817,7 +817,7 @@ fn lower(draw: &mut dyn BlockEntityDrawContext, pose: u8) {
             draw.rotate_about([1.0, 0.0, 0.0], -90.0, [0.0; 3]);
         }
         // Face down, head first, the body centred over where the entity stands.
-        7 => {
+        7 | 9 => {
             draw.translate([0.0, 0.2, -0.85]);
             draw.rotate_about([1.0, 0.0, 0.0], 90.0, [0.0; 3]);
         }
@@ -1077,7 +1077,7 @@ impl EntityRenderLayer for CitizenLayer {
         let brk = BreakVisual::from_u8(look.brk);
         let body_pose = forced_pose(brk).unwrap_or(look.pose);
         pose(root, body_pose, act, entity.age);
-        if body_pose == 0 && look.brk == 0 {
+        if matches!(body_pose, 0 | 8) && look.brk == 0 {
             if let Some(action) = ActionPose::from_code(look.action) {
                 let elapsed = f32::from(look.action_ticks) / 100.0 + if action == ActionPose::DrawBow { 0.0 } else { cue_at.elapsed().as_secs_f32() * 20.0 };
                 let (pitch, yaw) = root.get_child("head").map_or((0.0, 0.0), |h| (h.x_rot, h.y_rot));
@@ -1092,12 +1092,15 @@ impl EntityRenderLayer for CitizenLayer {
             }
         }
         apply_break(root, brk, entity.age);
-        if body_pose == Pose::Crawl as u8 {
+        if body_pose == Pose::Crawl as u8 || body_pose == 9 {
             crawl_limbs(root, living.walk_animation_pos);
         }
         hide_limbs(root, &dims);
-        let bent = body_pose == Pose::Cue as u8 || brk.crouched();
+        let bent = body_pose == Pose::Cue as u8 || body_pose == 8 || (body_pose != 9 && brk.crouched());
         if bent {
+            if body_pose == 8 {
+                if let Some(body) = root.get_child_mut("body") { body.x_rot = 0.5; }
+            }
             crouch(root, 1.0);
         }
         let (limp_side, limp_severity) = decode_limp(look.limp);
@@ -1108,7 +1111,7 @@ impl EntityRenderLayer for CitizenLayer {
         draw.push();
         lower(draw, body_pose);
         // Both legs gone: the torso rests on the ground (render only; hitbox and eye height stay). Seated, lying and crawling poses place the body themselves.
-        if !matches!(body_pose, 1 | 2 | 3 | 5 | 7) {
+        if !matches!(body_pose, 1 | 2 | 3 | 5 | 7 | 9) {
             draw.translate([0.0, -body_look::model_drop_sig(&sig) / 16.0 * SCALE, 0.0]);
         }
         draw.translate([0.0, -limp_dip, 0.0]);
@@ -1460,6 +1463,23 @@ fn event_cue(uuid: u128, time: u64) -> Option<(u8, u16)> {
     (elapsed < action.duration() as u64).then_some((action.code(), (elapsed * 100) as u16))
 }
 
+fn movement_pose(pose: u8, engine_pose: Option<&str>, crouching: bool, swimming: bool) -> u8 {
+    if matches!(pose, 3 | 7) || engine_pose == Some("sleeping") {
+        return if pose == 0 { Pose::Lie as u8 } else { pose };
+    }
+    if swimming || engine_pose == Some("swimming") {
+        return 9;
+    }
+    if pose != 0 {
+        return pose;
+    }
+    match crate::core::hitboxes::Pose::from_name(engine_pose, crouching, swimming) {
+        crate::core::hitboxes::Pose::Standing => 0,
+        crate::core::hitboxes::Pose::Crouching => 8,
+        crate::core::hitboxes::Pose::Prone => 9,
+    }
+}
+
 /// Server: what each loaded colonist looks like and holds.
 fn looks(host: &dyn ServerHost, level: LevelRef, time: u64) -> Looks {
     with_state(|s| {
@@ -1512,6 +1532,8 @@ fn looks(host: &dyn ServerHost, level: LevelRef, time: u64) -> Looks {
                 } else {
                     pose
                 };
+                let (cautious, swimming) = super::pathing::motion_mode(e);
+                let pose = movement_pose(pose, e.pose(host), cautious || e.is_crouching(host).unwrap_or(false), swimming || e.is_swimming(host).unwrap_or(false));
                 // What it plays with, in its hand (a book, cards, a cue...), over what it carries.
                 let prop = Activity::ALL.get((act as usize).wrapping_sub(1)).and_then(|a| a.prop());
                 let main_stack = if let Some(prop) = prop {
@@ -1858,6 +1880,32 @@ pub fn sync(host: &mut dyn ServerHost, level: LevelRef, time: u64) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn movement_pose_matches_hitboxes_and_survives_viewport_wire() {
+        use crate::core::hitboxes::Pose as HitPose;
+        for (cautious, swimming, model, hitbox) in [
+            (false, false, 0, HitPose::Standing),
+            (true, false, 8, HitPose::Crouching),
+            (false, true, 9, HitPose::Prone),
+            (true, true, 9, HitPose::Prone),
+        ] {
+            let mut look = default_look(42);
+            look.pose = movement_pose(0, Some("standing"), cautious, swimming);
+            assert_eq!(look.pose, model);
+            assert_eq!(HitPose::from_name(Some("standing"), cautious, swimming), hitbox);
+            let packet = Looks { all: vec![look] };
+            let mut writer = mod_api::wire::Writer::new();
+            writer.put(&packet);
+            let received: Looks = mod_api::wire::Reader::new(&writer.into_bytes()).take().unwrap();
+            assert_eq!(received, packet);
+        }
+        assert_eq!(movement_pose(3, Some("swimming"), true, true), 3);
+        assert_eq!(movement_pose(7, Some("swimming"), true, true), 7);
+        assert_eq!(movement_pose(0, Some("sleeping"), true, true), 3);
+        assert_eq!(movement_pose(1, Some("standing"), true, true), 9);
+        assert_eq!(movement_pose(0, Some("standing"), false, false), 0);
+    }
 
     #[test]
     fn limp_packet_tracks_live_body_and_round_trips() {
