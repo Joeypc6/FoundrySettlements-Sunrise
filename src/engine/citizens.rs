@@ -71,6 +71,8 @@ pub struct Look {
     pub limbs: Vec<u8>,
     /// Overhead mark: `0` none, `1` the rumour carrier's `"?"` (KIDNAP K7b), `2` the sword of the drafted (#192).
     pub mark: u8,
+    /// Impaired side and severity packed into one byte.
+    pub limp: u8,
 }
 
 /// One worn garment, as the server sends it (indexes into `GarmentKind::ALL`, `Material::ALL` and
@@ -815,7 +817,7 @@ fn lower(draw: &mut dyn BlockEntityDrawContext, pose: u8) {
             draw.rotate_about([1.0, 0.0, 0.0], -90.0, [0.0; 3]);
         }
         // Face down, head first, the body centred over where the entity stands.
-        7 => {
+        7 | 9 => {
             draw.translate([0.0, 0.2, -0.85]);
             draw.rotate_about([1.0, 0.0, 0.0], 90.0, [0.0; 3]);
         }
@@ -1075,9 +1077,9 @@ impl EntityRenderLayer for CitizenLayer {
         let brk = BreakVisual::from_u8(look.brk);
         let body_pose = forced_pose(brk).unwrap_or(look.pose);
         pose(root, body_pose, act, entity.age);
-        if body_pose == 0 && look.brk == 0 {
+        if matches!(body_pose, 0 | 8) && look.brk == 0 {
             if let Some(action) = ActionPose::from_code(look.action) {
-                let elapsed = f32::from(look.action_ticks) / 100.0 + cue_at.elapsed().as_secs_f32() * 20.0;
+                let elapsed = f32::from(look.action_ticks) / 100.0 + if action == ActionPose::DrawBow { 0.0 } else { cue_at.elapsed().as_secs_f32() * 20.0 };
                 let (pitch, yaw) = root.get_child("head").map_or((0.0, 0.0), |h| (h.x_rot, h.y_rot));
                 if let Some(rot) = action.rotations(elapsed, pitch, yaw) {
                     if let Some(arm) = root.get_child_mut("right_arm") {
@@ -1090,21 +1092,29 @@ impl EntityRenderLayer for CitizenLayer {
             }
         }
         apply_break(root, brk, entity.age);
-        if body_pose == Pose::Crawl as u8 {
+        if body_pose == Pose::Crawl as u8 || body_pose == 9 {
             crawl_limbs(root, living.walk_animation_pos);
         }
         hide_limbs(root, &dims);
-        let bent = body_pose == Pose::Cue as u8 || brk.crouched();
+        let bent = body_pose == Pose::Cue as u8 || body_pose == 8 || (body_pose != 9 && brk.crouched());
         if bent {
+            if body_pose == 8 {
+                if let Some(body) = root.get_child_mut("body") { body.x_rot = 0.5; }
+            }
             crouch(root, 1.0);
         }
+        let (limp_side, limp_severity) = decode_limp(look.limp);
+        let limp_dip = if limp_walking(body_pose, bent, living.pose, living.walk_animation_speed) {
+            super::limp::apply(root, limp_side, limp_severity, living.walk_animation_pos, living.walk_animation_speed)
+        } else { 0.0 };
         let tint = if living.has_red_overlay { 0xFF8080 } else { 0xFFFFFF };
         draw.push();
         lower(draw, body_pose);
         // Both legs gone: the torso rests on the ground (render only; hitbox and eye height stay). Seated, lying and crawling poses place the body themselves.
-        if !matches!(body_pose, 1 | 2 | 3 | 5 | 7) {
+        if !matches!(body_pose, 1 | 2 | 3 | 5 | 7 | 9) {
             draw.translate([0.0, -body_look::model_drop_sig(&sig) / 16.0 * SCALE, 0.0]);
         }
+        draw.translate([0.0, -limp_dip, 0.0]);
         draw.scale([SCALE, SCALE, SCALE]);
         draw.scale([1.0, -1.0, -1.0]);
         draw.translate([0.0, -1.501, 0.0]);
@@ -1335,9 +1345,27 @@ pub(super) fn mul_tint(color: u32, tint: u32) -> u32 {
     (r << 16) | (g << 8) | b
 }
 
+pub(super) fn encode_limp(body: &crate::core::body::Body) -> u8 {
+    use crate::core::body::Side;
+    let Some((side, severity)) = body.limp() else { return 0 };
+    if !severity.is_finite() || severity <= 0.0 { return 0; }
+    let amount = (severity.clamp(0.0, 1.0) * 127.0).round().max(1.0) as u8;
+    amount | match side { Side::Left => 0, Side::Right => 128, Side::Center => return 0 }
+}
+
+fn decode_limp(encoded: u8) -> (u8, f32) {
+    let amount = encoded & 127;
+    if amount == 0 { return (0, 0.0); }
+    (if encoded & 128 == 0 { 1 } else { 2 }, f32::from(amount) / 127.0)
+}
+
+fn limp_walking(body_pose: u8, bent: bool, entity_pose: mod_api::Pose, speed: f32) -> bool {
+    body_pose == 0 && !bent && entity_pose == mod_api::Pose::Standing && speed.is_finite() && speed > 0.0
+}
+
 /// Before any look arrived: an unemployed citizen chosen by the entity id.
 fn default_look(id: u32) -> Look {
-    Look { id, job: "none".into(), female: id % 2 == 0, variant: (id % 3) as u8 + 1, suffix: (id / 3 % 4) as u8, hand: String::new(), main_stack: None, off_stack: None, head_stack: None, armour: Vec::new(), working: false, meta: Vec::new(), pose: 0, act: 0, action: 0, action_ticks: 0, outfit: false, brk: 0, garments: Vec::new(), limbs: Vec::new(), mark: 0 }
+    Look { id, job: "none".into(), female: id % 2 == 0, variant: (id % 3) as u8 + 1, suffix: (id / 3 % 4) as u8, hand: String::new(), main_stack: None, off_stack: None, head_stack: None, armour: Vec::new(), working: false, meta: Vec::new(), pose: 0, act: 0, action: 0, action_ticks: 0, outfit: false, brk: 0, garments: Vec::new(), limbs: Vec::new(), mark: 0, limp: 0 }
 }
 
 /// Client: hides the villager body (and the layers drawn on it) of every colonist.
@@ -1435,6 +1463,23 @@ fn event_cue(uuid: u128, time: u64) -> Option<(u8, u16)> {
     (elapsed < action.duration() as u64).then_some((action.code(), (elapsed * 100) as u16))
 }
 
+fn movement_pose(pose: u8, engine_pose: Option<&str>, crouching: bool, swimming: bool) -> u8 {
+    if matches!(pose, 3 | 7) || engine_pose == Some("sleeping") {
+        return if pose == 0 { Pose::Lie as u8 } else { pose };
+    }
+    if swimming || engine_pose == Some("swimming") {
+        return 9;
+    }
+    if pose != 0 {
+        return pose;
+    }
+    match crate::core::hitboxes::Pose::from_name(engine_pose, crouching, swimming) {
+        crate::core::hitboxes::Pose::Standing => 0,
+        crate::core::hitboxes::Pose::Crouching => 8,
+        crate::core::hitboxes::Pose::Prone => 9,
+    }
+}
+
 /// Server: what each loaded colonist looks like and holds.
 fn looks(host: &dyn ServerHost, level: LevelRef, time: u64) -> Looks {
     with_state(|s| {
@@ -1487,6 +1532,8 @@ fn looks(host: &dyn ServerHost, level: LevelRef, time: u64) -> Looks {
                 } else {
                     pose
                 };
+                let (cautious, swimming) = super::pathing::motion_mode(e);
+                let pose = movement_pose(pose, e.pose(host), cautious || e.is_crouching(host).unwrap_or(false), swimming || e.is_swimming(host).unwrap_or(false));
                 // What it plays with, in its hand (a book, cards, a cue...), over what it carries.
                 let prop = Activity::ALL.get((act as usize).wrapping_sub(1)).and_then(|a| a.prop());
                 let main_stack = if let Some(prop) = prop {
@@ -1533,6 +1580,7 @@ fn looks(host: &dyn ServerHost, level: LevelRef, time: u64) -> Looks {
                     brk: visual_of(c).as_u8(),
                     garments: worn_garments(c.apparel.worn()),
                     limbs: limbs_of(&c.body),
+                    limp: encode_limp(&c.body),
                     mark: if c.drafted { DRAFTED_MARK } else { 0 },
                 });
             }
@@ -1564,6 +1612,7 @@ fn looks(host: &dyn ServerHost, level: LevelRef, time: u64) -> Looks {
                     brk: 0,
                     garments: worn_garments(rec.colonist.apparel.worn()),
                     limbs: limbs_of(&rec.colonist.body),
+                    limp: encode_limp(&rec.colonist.body),
                     mark: 0,
                 });
             }
@@ -1592,6 +1641,7 @@ fn looks(host: &dyn ServerHost, level: LevelRef, time: u64) -> Looks {
                         brk: 0,
                         garments: Vec::new(),
                         limbs: Vec::new(),
+                        limp: 0,
                         mark: u8::from(crate::core::rumour::is_carrier(camp, c.uuid)),
                     });
                 }
@@ -1620,6 +1670,7 @@ fn looks(host: &dyn ServerHost, level: LevelRef, time: u64) -> Looks {
                         brk: 0,
                         garments: Vec::new(),
                         limbs: Vec::new(),
+                        limp: 0,
                         mark: u8::from(crate::core::rumour::is_carrier(camp, v.uuid)),
                     });
                 }
@@ -1651,6 +1702,7 @@ fn looks(host: &dyn ServerHost, level: LevelRef, time: u64) -> Looks {
                     brk: 0,
                     garments: Vec::new(),
                     limbs: Vec::new(),
+                    limp: 0,
                     mark: u8::from(crate::core::rumour::is_carrier(camp, g.uuid)),
                 });
             }
@@ -1830,6 +1882,67 @@ mod tests {
     use super::*;
 
     #[test]
+    fn movement_pose_matches_hitboxes_and_survives_viewport_wire() {
+        use crate::core::hitboxes::Pose as HitPose;
+        for (cautious, swimming, model, hitbox) in [
+            (false, false, 0, HitPose::Standing),
+            (true, false, 8, HitPose::Crouching),
+            (false, true, 9, HitPose::Prone),
+            (true, true, 9, HitPose::Prone),
+        ] {
+            let mut look = default_look(42);
+            look.pose = movement_pose(0, Some("standing"), cautious, swimming);
+            assert_eq!(look.pose, model);
+            assert_eq!(HitPose::from_name(Some("standing"), cautious, swimming), hitbox);
+            let packet = Looks { all: vec![look] };
+            let mut writer = mod_api::wire::Writer::new();
+            writer.put(&packet);
+            let received: Looks = mod_api::wire::Reader::new(&writer.into_bytes()).take().unwrap();
+            assert_eq!(received, packet);
+        }
+        assert_eq!(movement_pose(3, Some("swimming"), true, true), 3);
+        assert_eq!(movement_pose(7, Some("swimming"), true, true), 7);
+        assert_eq!(movement_pose(0, Some("sleeping"), true, true), 3);
+        assert_eq!(movement_pose(1, Some("standing"), true, true), 9);
+        assert_eq!(movement_pose(0, Some("standing"), false, false), 0);
+    }
+
+    #[test]
+    fn limp_packet_tracks_live_body_and_round_trips() {
+        use crate::core::body::{Body, Kind, Side, State};
+        let mut body = Body::new();
+        assert_eq!(encode_limp(&body), 0);
+        let right = body.parts.iter().position(|p| p.kind == Kind::Leg && p.side == Side::Right).unwrap();
+        body.force_state(right, State::Fitted { item: "peg".into(), efficiency: 0.6 });
+        let mut look = default_look(42);
+        look.limp = encode_limp(&body);
+        let (side, severity) = decode_limp(look.limp);
+        assert_eq!(side, 2);
+        assert!((severity - body.limp().unwrap().1).abs() <= 1.0 / 127.0);
+        let mut writer = mod_api::wire::Writer::new();
+        writer.put(&look);
+        let decoded: Look = mod_api::wire::Reader::new(&writer.into_bytes()).take().unwrap();
+        assert_eq!(decoded.limp, look.limp);
+        body.force_state(right, State::Natural);
+        assert_eq!(encode_limp(&body), 0);
+        assert_eq!(decode_limp(128), (0, 0.0));
+        let left = body.parts.iter().position(|p| p.kind == Kind::Leg && p.side == Side::Left).unwrap();
+        body.force_state(left, State::Missing);
+        assert_eq!(decode_limp(encode_limp(&body)), (1, 1.0));
+    }
+
+    #[test]
+    fn limp_only_applies_to_upright_walking() {
+        assert!(limp_walking(0, false, mod_api::Pose::Standing, 0.5));
+        assert!(!limp_walking(0, false, mod_api::Pose::Standing, 0.0));
+        assert!(!limp_walking(0, false, mod_api::Pose::Standing, f32::NAN));
+        assert!(!limp_walking(1, false, mod_api::Pose::Standing, 0.5));
+        assert!(!limp_walking(0, true, mod_api::Pose::Standing, 0.5));
+        assert!(!limp_walking(0, false, mod_api::Pose::Swimming, 0.5));
+        assert!(!limp_walking(0, false, mod_api::Pose::Crouching, 0.5));
+    }
+
+    #[test]
     fn equipment_look_preserves_stack_snapshots_on_wire() {
         let mut look = default_look(42);
         use mod_api::prelude::ItemsHost;
@@ -1891,6 +2004,9 @@ mod tests {
         let later = start + std::time::Duration::from_millis(250);
         assert_eq!(cue_received_at(Some(&seen), &look, later), start);
         look.action_ticks = 200;
+        assert_eq!(cue_received_at(Some(&seen), &look, later), later);
+        look.action = 0;
+        look.action_ticks = 0;
         assert_eq!(cue_received_at(Some(&seen), &look, later), later);
     }
 
