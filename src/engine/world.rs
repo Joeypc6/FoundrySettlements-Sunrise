@@ -22,6 +22,14 @@ fn retain_stack(host: &dyn Host, cargo: &mut Cargo, stack: ItemStack, drop: impl
     }
 }
 
+fn transfer_overflow(cargo: &mut Cargo, insert: impl FnOnce(&ItemResource, u32) -> u32) -> u32 {
+    let Some(stack) = cargo.stacks.get_mut(Cargo::SLOTS) else { return 0 };
+    let moved = insert(&ItemResource::of(stack), stack.count()).min(stack.count());
+    if moved == stack.count() { cargo.stacks.remove(Cargo::SLOTS); }
+    else if moved > 0 { stack.set_count(stack.count() - moved).expect("nonempty stack"); }
+    moved
+}
+
 fn replace_cargo_stack(host: &dyn Host, cargo: &mut Cargo, input: &str, output: &str) -> Result<(), Reason> {
     let mut staged = Cargo { stacks: cargo.stacks.clone(), ..Default::default() };
     staged.take_one(host, input).ok_or_else(|| Reason::WaitingFor(input.to_owned()))?;
@@ -60,6 +68,26 @@ mod replacement_tests {
         assert_eq!(cargo.inv_overflow()[0].count(), 3);
         assert!(resource.matches(&cargo.inv_overflow()[0]));
         assert!(cargo.stacks.iter().take(Cargo::SLOTS).all(|s| s.count() <= 64));
+    }
+
+    #[test]
+    fn overflow_transfer_preserves_components_and_remainders() {
+        let mut host = FakeHost::new();
+        let id = Identifier::parse("minecraft:stone").unwrap();
+        host.registries.resolve_items(vec![id.clone()]).unwrap();
+        let plain = ItemResource::of(&ItemStack::of(host.item_key(&id).unwrap()));
+        let named = plain.with_component(&host, &ComponentId::new("minecraft:custom_name").unwrap(), Tag::String("keepsake".into())).unwrap();
+        let mut cargo = Cargo::default();
+        assert_eq!(cargo.inv_add(&host, &plain.to_stack(960).unwrap()), 960);
+        cargo.stacks.push(named.to_stack(3).unwrap());
+        assert_eq!(transfer_overflow(&mut cargo, |resource, count| { assert!(named.matches(&resource.to_stack(count).unwrap())); 0 }), 0);
+        assert_eq!(cargo.inv_overflow()[0].count(), 3);
+        assert_eq!(transfer_overflow(&mut cargo, |resource, _| { assert!(named.matches(&resource.to_stack(1).unwrap())); 2 }), 2);
+        assert_eq!(cargo.inv_overflow()[0].count(), 1);
+        assert_eq!(cargo.inv_count(&plain), 960);
+        assert_eq!(transfer_overflow(&mut cargo, |_, count| count), 1);
+        assert!(cargo.inv_overflow().is_empty());
+        assert_eq!(cargo.inv_count(&plain), 960);
     }
 
     #[test]
@@ -840,6 +868,27 @@ impl World for SunriseWorld<'_, '_> {
         let Some(uuid) = self.uuids.get(&c) else { return Counts::new() };
         let host = self.host.borrow();
         self.cargo.get(uuid).map(|cargo| cargo.counts(&**host)).unwrap_or_default()
+    }
+
+    fn cargo_overflow(&self, c: ColonistId) -> Option<String> {
+        let uuid = self.uuids.get(&c)?;
+        let host = self.host.borrow();
+        self.cargo.get(uuid)?.inv_overflow().first()?.item().id(&**host).map(str::to_owned)
+    }
+
+    fn put_overflow(&mut self, c: ColonistId, to: Pos) -> Result<u32, Reason> {
+        let uuid = *self.uuids.get(&c).ok_or(Reason::Unloaded)?;
+        let host = &mut **self.host.get_mut();
+        let cargo = self.cargo.entry(uuid).or_default();
+        let Some(stack) = cargo.stacks.get_mut(Cargo::SLOTS) else { return Ok(0) };
+        let item = stack.item().id(host).ok_or(Reason::Unloaded)?;
+        if crate::core::part_spoil::is_loose_part(item) {
+            return Err(Reason::Refused("no container takes a body part".into()));
+        }
+        let cap = self.level.capability(host, &ITEMS, to, direction(Face::Up)).ok_or(Reason::NoStation)?;
+        Ok(transfer_overflow(cargo, |res, count| {
+            host.transaction(|h, tx| cap.insert(h, tx, res, count).map_err(|_| ())).unwrap_or(0)
+        }))
     }
 
     fn take(&mut self, c: ColonistId, from: Pos, face: Face, item: &str, n: u32) -> Result<u32, Reason> {
