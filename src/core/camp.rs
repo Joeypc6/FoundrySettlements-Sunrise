@@ -1859,7 +1859,7 @@ impl Camp {
         for &p in self.rt.stockpiles.iter().chain(self.colony_chests.known.iter()) {
             let is_storage = w.is_colony_storage(p);
             if is_storage && !self.may_use_colony_chest(w, p) { continue; }
-            if !self.rt.stockpiles.contains(&p) && (self.orders.iter().any(|o| o.staging == Some(p)) || self.machines.iter().any(|m| m.at == p) || self.rt.stations.contains(&p) || self.rt.smelters.contains(&p) || self.workplaces.iter().any(|wp| wp.station == p)) { continue; }
+            if !self.rt.stockpiles.contains(&p) && (self.is_open_staging(p) || self.machines.iter().any(|m| m.at == p) || self.rt.stations.contains(&p) || self.rt.smelters.contains(&p) || self.workplaces.iter().any(|wp| wp.station == p)) { continue; }
             if !is_storage && !self.rt.stockpiles.contains(&p) { continue; }
             let members = if is_storage { w.storage_members(p) } else { vec![p] };
             if members.iter().any(|part| used.contains(part)) { continue; }
@@ -1869,14 +1869,27 @@ impl Camp {
         result
     }
 
+    /// Whether an unfinished order still collects its materials in the container at `p`.
+    pub(crate) fn is_open_staging(&self, p: Pos) -> bool {
+        self.orders.iter().any(|o| !o.done && o.staging == Some(p))
+    }
+
+    /// What colonists may eat from: the stock, and open staging chests inside a stockpile zone.
     pub(crate) fn food_supply_containers(&self, w: &dyn World) -> Vec<Pos> {
-        self.supply_containers(w).into_iter().filter(|p| {
+        let mut all = self.supply_containers(w);
+        for p in self.orders.iter().filter(|o| !o.done).filter_map(|o| o.staging) {
+            let zoned = self.zones.iter().any(|z| z.kind == ZoneKind::Stockpile && z.contains(p));
+            if zoned && !all.contains(&p) && w.container(p).is_some() && (!w.is_colony_storage(p) || self.may_use_colony_chest(w, p)) {
+                all.push(p);
+            }
+        }
+        all.into_iter().filter(|p| {
             !self.machines.iter().any(|m| m.at == *p) && !self.rt.stations.contains(p) && !self.rt.smelters.contains(p)
         }).collect()
     }
     pub(crate) fn supply_take_stage(&self, w: &dyn World, from: Pos, item: String, count: u32) -> Stage {
         let mut stage = Stage::new(from, Action::Take { from, face: Face::Up, item, count });
-        stage.colony_chest = w.is_colony_storage(from) && (self.rt.stockpiles.contains(&from) || (!self.orders.iter().any(|o| o.staging == Some(from)) && !self.machines.iter().any(|m| m.at == from) && !self.rt.stations.contains(&from) && !self.rt.smelters.contains(&from) && !self.workplaces.iter().any(|wp| wp.station == from)));
+        stage.colony_chest = w.is_colony_storage(from) && (self.rt.stockpiles.contains(&from) || (!self.is_open_staging(from) && !self.machines.iter().any(|m| m.at == from) && !self.rt.stations.contains(&from) && !self.rt.smelters.contains(&from) && !self.workplaces.iter().any(|wp| wp.station == from)));
         stage
     }
     /// Unreserved count of `item` in the container at `pos`.
@@ -2646,7 +2659,7 @@ impl Camp {
             }
         }
         // Staging containers and machines are not stock for others to draw on.
-        stockpiles.retain(|p| !self.orders.iter().any(|o| o.staging == Some(*p)) && !self.machines.iter().any(|m| m.at == *p));
+        stockpiles.retain(|p| !self.is_open_staging(*p) && !self.machines.iter().any(|m| m.at == *p));
         self.rt.stockpiles = stockpiles;
         let (c, r) = (self.center, self.radius.min(16));
         let (mut beds, mut stations, mut smelters, mut tables, mut desks) = (vec![], vec![], vec![], vec![], vec![]);
@@ -2771,6 +2784,12 @@ impl Camp {
             w.block(*p).id().is_some_and(|id| id.starts_with("minecraft:") && id.ends_with("_bed"))
                 && beds.iter().any(|b| manhattan(*b, *p) <= 1)
         }).collect();
+        // Mod beds come first; the buildings' vanilla beds are homes too.
+        for &b in &beds {
+            if !home_beds.contains(&b) && w.block(b).id().is_some_and(|id| { let id = super::blueprint::acts_as(id); id.starts_with("minecraft:") && id.ends_with("_bed") }) {
+                home_beds.push(b);
+            }
+        }
         self.rt.home_beds = home_beds;
         // Blast furnaces first: smiths prefer them.
         smelters.sort_by_key(|p| w.block(*p).id() != Some("minecraft:blast_furnace"));
@@ -2796,7 +2815,7 @@ impl Camp {
         self.sync_iceboxes(&iceboxes, w);
         self.rt.electric_freezers = electric_freezers.clone();
         for p in iceboxes.into_iter().chain(electric_freezers) {
-            if !self.rt.stockpiles.contains(&p) && w.container(p).is_some() && !self.orders.iter().any(|o| o.staging == Some(p)) {
+            if !self.rt.stockpiles.contains(&p) && w.container(p).is_some() && !self.is_open_staging(p) {
                 self.rt.stockpiles.push(p);
             }
         }
@@ -5215,7 +5234,10 @@ impl Camp {
                 // Hospital beds are not anyone's own.
                 let mut taken: Vec<Pos> = self.colonists.iter().filter_map(|c| c.bed).collect();
                 taken.extend(self.hospital_beds());
-                let free = self.rt.home_beds.iter().copied().find(|b| self.rt.beds.contains(b) && !taken.contains(b))?;
+                let free = self.rt.home_beds.iter().copied().find(|b| {
+                    // An old claim may name the other half of a listed bed.
+                    self.rt.beds.contains(b) && !taken.iter().any(|t| t == b || !self.rt.home_beds.contains(t) && manhattan(*t, *b) <= 1)
+                })?;
                 self.colonists[i].bed = Some(free);
                 free
             }
@@ -5424,7 +5446,7 @@ pub fn overlaps(a: (Pos, Pos), b: (Pos, Pos)) -> bool {
 }
 
 /// Whether a builder at `pos` places or breaks `block` from there.
-fn within_build_range(pos: Vec3, block: Pos) -> bool {
+pub(crate) fn within_build_range(pos: Vec3, block: Pos) -> bool {
     let (dx, dz) = (pos[0] - (block[0] as f64 + 0.5), pos[2] - (block[2] as f64 + 0.5));
     let dy = block[1] as f64 - pos[1];
     dx * dx + dz * dz <= BUILD_RANGE * BUILD_RANGE && (-BUILD_DOWN..=BUILD_UP).contains(&dy)

@@ -175,7 +175,7 @@ fn pickup(_: &crate::Mod, host: &mut dyn ServerHost, event: &mut carryon::api::E
         let tamed = !corpse && (flags.tamed || crate::api::is_tamed(&*host, event.entity));
         let a = carried::Animal { downed, corpse, tamed };
         let category = event.entity.kind(&*host).and_then(|k| k.category(&*host));
-        let animal = super::animals::def(&*host, event.kind).is_some() || matches!(category, Some(MobCategory::Creature | MobCategory::Ambient | MobCategory::Axolotls | MobCategory::UndergroundWaterCreature | MobCategory::WaterCreature | MobCategory::WaterAmbient));
+        let animal = super::animals::def(&*host, &event.kind).is_some() || matches!(category, Some(MobCategory::Creature | MobCategory::Ambient | MobCategory::Axolotls | MobCategory::UndergroundWaterCreature | MobCategory::WaterCreature | MobCategory::WaterAmbient));
         let owner = flags.owner.or_else(|| host.living(event.entity).and_then(|l| l.owner(&*host)).map(crate::core::animals::Owner::Player));
         let bypass = super::townhall::op_bypass(&*host, event.player);
         let answer = super::state::try_with_state(|s| {
