@@ -67,6 +67,7 @@ pub mod raid_world;
 pub mod raider_goals;
 pub mod raider_render;
 pub mod raiders;
+pub mod revival;
 pub mod perish;
 pub mod lang;
 pub mod part_block;
@@ -183,6 +184,7 @@ pub fn register(r: &mut dyn Registrar, cx: &RegistrationContext) {
     state::register(r);
     gore::register(r);
     screens::register(r);
+    revival::register(r);
     citizens::register(r);
     corpse_render::register(r);
     townhall::register(r);

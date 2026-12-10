@@ -1419,6 +1419,8 @@
   "message.foundry_settlements.corpse_taken_away": "%s's body was taken away and is gone.",
   "message.foundry_settlements.graveyard_full": "The graveyard has no free grave for %s.",
   "message.foundry_settlements.config_carry_raiders": "%s = %s. No effect yet: raiders are not carried until raids run.",
+  "message.foundry_settlements.config_revival_serum_loot": "%s = %s. Rare Revival Serum loot may appear in deep structure chests.",
+  "message.foundry_settlements.config_revival_serum_loot_off": "%s = %s. Deep structure chests will not contain Revival Serum.",
   "message.foundry_settlements.config_carry_kidnapped": "%s = %s. No effect yet: kidnapping is not in the game.",
   "message.foundry_settlements.config_carry_animals_downed": "%s = %s. No effect yet: animals are not knocked out.",
   "message.foundry_settlements.config_carry_animal_corpses": "%s = %s. No effect yet: there are no animal corpses.",

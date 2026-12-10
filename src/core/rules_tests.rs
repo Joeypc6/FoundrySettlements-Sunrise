@@ -10,8 +10,9 @@ fn defaults_match_the_table() {
         (8, 4, 20, 3, 0)
     );
     assert_eq!((r.abandon_clear_officers, r.research_speed, r.debug_away_speed, r.op_bypass_level, r.creative_research_completion), (false, 100, 1, 2, false));
-    assert_eq!(r.list().len(), 209);
+    assert_eq!(r.list().len(), 210);
     assert!(!r.revival_serum_craftable);
+    assert!(r.revival_serum_loot);
     assert!(r.revival_side_effects);
     assert!(!r.raid_doctors_shelter);
     // VILLAGES-V1
@@ -56,6 +57,15 @@ fn defaults_match_the_table() {
     // TS4: held spoilage is on by default, the cap of placed parts is 256.
     assert_eq!((r.held_spoilage, r.max_placed_parts), (true, 256));
     assert!(r.list().iter().all(|(_, v, d)| v == d));
+}
+
+#[test]
+fn revival_serum_loot_rule_defaults_on_and_loads_old_saves() {
+    let mut rules = Rules::default();
+    assert!(rules.revival_serum_loot);
+    rules.set("revival_serum_loot", "false").unwrap();
+    assert!(!rules.revival_serum_loot);
+    assert!(Rules::decode(r#"{"revival_serum_craftable":false}"#).revival_serum_loot);
 }
 
 #[test]

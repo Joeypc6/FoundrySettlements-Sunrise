@@ -1419,6 +1419,8 @@
   "message.foundry_settlements.corpse_taken_away": "Die Leiche von %s wurde fortgeschafft und ist verschwunden.",
   "message.foundry_settlements.graveyard_full": "Der Friedhof hat kein freies Grab für %s.",
   "message.foundry_settlements.config_carry_raiders": "%s = %s. Noch ohne Wirkung: Plünderer werden erst getragen, wenn Überfälle laufen.",
+  "message.foundry_settlements.config_revival_serum_loot": "%s = %s. Seltenes Wiederbelebungsserum kann in Truhen tiefer Bauwerke erscheinen.",
+  "message.foundry_settlements.config_revival_serum_loot_off": "%s = %s. Truhen tiefer Bauwerke enthalten kein Wiederbelebungsserum.",
   "message.foundry_settlements.config_carry_kidnapped": "%s = %s. Noch ohne Wirkung: Entführungen gibt es noch nicht.",
   "message.foundry_settlements.config_carry_animals_downed": "%s = %s. Noch ohne Wirkung: Tiere werden nicht bewusstlos.",
   "message.foundry_settlements.config_carry_animal_corpses": "%s = %s. Noch ohne Wirkung: Es gibt keine Tierkadaver.",

@@ -248,6 +248,8 @@ pub struct Rules {
     pub carry: CarryRules,
     /// Revival serum: allow late-tech synthesis after `foundry/revival_serum` research (default false).
     pub revival_serum_craftable: bool,
+    /// Revival serum: allow rare deep-structure chest loot (default true).
+    pub revival_serum_loot: bool,
     /// Revival serum: roll decay-scaled side effects on revival (default true).
     pub revival_side_effects: bool,
     // FOOD1 / FOOD2
@@ -327,6 +329,8 @@ impl Default for CarryRules {
 /// The line for an option worth explaining when set.
 fn note(key: &str, value: &str) -> Option<Line> {
     Some(match key {
+        "revival_serum_loot" if value == "true" => line!("message.foundry_settlements.config_revival_serum_loot", "%s = %s. Rare Revival Serum loot may appear in deep structure chests.", key, value),
+        "revival_serum_loot" => line!("message.foundry_settlements.config_revival_serum_loot_off", "%s = %s. Deep structure chests will not contain Revival Serum.", key, value),
         "carry.raiders" => line!("message.foundry_settlements.config_carry_raiders", "%s = %s. No effect yet: raiders are not carried until raids run.", key, value),
         "carry.kidnapped" => line!("message.foundry_settlements.config_carry_kidnapped", "%s = %s. No effect yet: kidnapping is not in the game.", key, value),
         "carry.animals_downed" => line!("message.foundry_settlements.config_carry_animals_downed", "%s = %s. No effect yet: animals are not knocked out.", key, value),
@@ -531,6 +535,7 @@ impl Default for Rules {
             boss_remains: true,
             carry: CarryRules::default(),
             revival_serum_craftable: false,
+            revival_serum_loot: true,
             revival_side_effects: true,
             // FOOD1 / FOOD2
             food_rebalance: true,
@@ -572,7 +577,7 @@ enum Kind {
     Choice(&'static [&'static str]),
 }
 
-const KEYS: [(&str, Kind); 209] = [
+const KEYS: [(&str, Kind); 210] = [
     ("min_colony_distance", Kind::Int(1, 200)),
     ("initial_colony_size", Kind::Int(1, 15)),
     ("max_colony_size", Kind::Int(1, 250)),
@@ -774,6 +779,7 @@ const KEYS: [(&str, Kind); 209] = [
     ("carry.any_mob", Kind::Bool),
     // REVIVAL
     ("revival_serum_craftable", Kind::Bool),
+    ("revival_serum_loot", Kind::Bool),
     ("revival_side_effects", Kind::Bool),
     // FOOD1 / FOOD2
     ("food_rebalance", Kind::Bool),
@@ -1022,6 +1028,7 @@ impl Rules {
             "carry.animals_tamed" => &mut self.carry.animals_tamed,
             "carry.any_mob" => &mut self.carry.any_mob,
             "revival_serum_craftable" => &mut self.revival_serum_craftable,
+            "revival_serum_loot" => &mut self.revival_serum_loot,
             "revival_side_effects" => &mut self.revival_side_effects,
             // FOOD1 / FOOD2
             "food_rebalance" => &mut self.food_rebalance,
