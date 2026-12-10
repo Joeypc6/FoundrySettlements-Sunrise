@@ -13,6 +13,7 @@ pub mod butcher_table;
 pub mod buildings;
 pub mod burns;
 pub mod children;
+mod action_poses;
 pub mod citizens;
 pub mod climate;
 pub mod commands;
