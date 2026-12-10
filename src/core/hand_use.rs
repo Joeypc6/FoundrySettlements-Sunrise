@@ -1,0 +1,106 @@
+use super::body::{Body, Kind, Side, State};
+
+pub const MIN_HAND_EFFICIENCY: f32 = 0.25;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Requirement {
+    Single,
+    TwoHanded,
+    WeaponAndShield,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WorkingHands {
+    pub left: bool,
+    pub right: bool,
+}
+
+impl WorkingHands {
+    pub fn main_hand(self) -> Option<Side> {
+        if self.right { Some(Side::Right) } else if self.left { Some(Side::Left) } else { None }
+    }
+
+    pub fn off_hand(self) -> Option<Side> {
+        if self.left && self.right { Some(Side::Left) } else { None }
+    }
+
+    pub fn supports(self, requirement: Requirement) -> bool {
+        match requirement {
+            Requirement::Single => self.left || self.right,
+            Requirement::TwoHanded | Requirement::WeaponAndShield => self.left && self.right,
+        }
+    }
+}
+
+pub fn working_hands(body: &Body, min_efficiency: f32) -> WorkingHands {
+    fn works(body: &Body, side: Side, min_efficiency: f32) -> bool {
+        let Some(arm) = body.find(Kind::Arm, side) else { return false };
+        match body.parts[arm].state {
+            State::Missing => false,
+            State::Fitted { .. } => body.eff(arm) > 0.0 && body.eff(arm) >= min_efficiency,
+            State::Natural => {
+                let Some(hand) = body.children(arm).into_iter().find(|&i| body.parts[i].kind == Kind::Hand && body.parts[i].side == side) else { return false };
+                !body.is_missing(hand) && body.chain(arm) > 0.0 && body.chain(arm) >= min_efficiency
+            }
+        }
+    }
+    WorkingHands { left: works(body, Side::Left, min_efficiency), right: works(body, Side::Right, min_efficiency) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn hands(body: &Body) -> WorkingHands { working_hands(body, MIN_HAND_EFFICIENCY) }
+
+    #[test]
+    fn healthy_and_missing_hands_select_the_usable_side() {
+        let mut body = Body::new();
+        assert_eq!(hands(&body).main_hand(), Some(Side::Right));
+        assert_eq!(hands(&body).off_hand(), Some(Side::Left));
+        body.force_state(body.find(Kind::Hand, Side::Right).unwrap(), State::Missing);
+        assert_eq!(hands(&body).main_hand(), Some(Side::Left));
+        assert_eq!(hands(&body).off_hand(), None);
+        assert!(hands(&body).supports(Requirement::Single));
+        assert!(!hands(&body).supports(Requirement::TwoHanded));
+        assert!(!hands(&body).supports(Requirement::WeaponAndShield));
+        body.force_state(body.find(Kind::Arm, Side::Left).unwrap(), State::Missing);
+        assert_eq!(hands(&body).main_hand(), None);
+        assert!(!hands(&body).supports(Requirement::Single));
+    }
+
+    #[test]
+    fn injuries_and_threshold_control_whole_arm_efficiency() {
+        let mut body = Body::new();
+        let arm = body.find(Kind::Arm, Side::Right).unwrap();
+        let hand = body.find(Kind::Hand, Side::Right).unwrap();
+        body.parts[arm].scar = 0.5;
+        body.parts[hand].scar = 0.5;
+        assert!(hands(&body).right);
+        body.parts[hand].scar = 0.51;
+        assert!(!hands(&body).right);
+        assert!(working_hands(&body, 0.20).right);
+    }
+
+    #[test]
+    fn fitted_arm_and_hand_restore_function_at_their_efficiency() {
+        let mut body = Body::new();
+        let arm = body.find(Kind::Arm, Side::Right).unwrap();
+        let hand = body.find(Kind::Hand, Side::Left).unwrap();
+        body.force_state(arm, State::Fitted { item: "bionic_arm".into(), efficiency: 0.25 });
+        body.force_state(hand, State::Fitted { item: "prosthetic_hand".into(), efficiency: 0.24 });
+        assert!(hands(&body).right);
+        assert!(!hands(&body).left);
+        body.force_state(hand, State::Fitted { item: "bionic_hand".into(), efficiency: 1.25 });
+        assert!(hands(&body).supports(Requirement::TwoHanded));
+        assert!(hands(&body).supports(Requirement::WeaponAndShield));
+    }
+
+    #[test]
+    fn absent_hand_part_does_not_count_as_working() {
+        let mut body = Body::new();
+        let hand = body.find(Kind::Hand, Side::Right).unwrap();
+        body.parts[hand].kind = Kind::Foot;
+        assert!(!hands(&body).right);
+    }
+}
