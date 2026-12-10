@@ -183,6 +183,7 @@ const TOOL_MATERIALS: [&str; 3] = ["minecraft:iron_ingot", "minecraft:cobbleston
 impl Camp {
     /// Lumber, mining, smithing, guarding, doctoring, research, ranching and machine jobs.
     pub(crate) fn plan_professions(&mut self, w: &dyn World, board: &mut Vec<Job>) {
+        self.plan_colonist_trade(w, board);
         self.plan_forests(w, board);
         self.plan_wild_trees(w, board);
         self.plan_mines(w, board);
@@ -671,6 +672,9 @@ impl Camp {
         }
         let at = job.at;
         match &job.detail {
+            Detail::Trade { trader, item, count, buy } => {
+                stages.push(Stage::timed(at, Action::Trade { trader: *trader, item: item.clone(), count: *count, buy: *buy }, 20));
+            }
             Detail::Chop { .. } => {
                 self.fetch_tool(i, w, ToolKind::Axe, cargo, stages, reserved)?;
                 let stand = self.stand_spot(w, at, [at[0] + 2, at[1], at[2]], i);

@@ -3424,7 +3424,7 @@ impl Camp {
         let close = match stage.action {
             // FIRE-F4: a fighter goes to its spot, not just within reach of it (which may be in the fire).
             Action::Hold | Action::Sleep { .. } | Action::Watch | Action::Recreate { .. } | Action::Beat { .. } | Action::Splash { .. } => 2.0,
-            Action::Attack { .. } | Action::Interact { .. } | Action::BeatOut { .. } => MELEE2,
+            Action::Attack { .. } | Action::Interact { .. } | Action::BeatOut { .. } | Action::Trade { .. } => MELEE2,
             _ if super::animals::action_target(&stage.action).is_some() || super::mobs::action_target(&stage.action).is_some() => MELEE2,
             _ => REACH2,
         };
@@ -3610,6 +3610,13 @@ impl Camp {
     fn act(&mut self, i: usize, w: &mut dyn World, action: &Action, now: u64) -> Result<bool, Reason> {
         let id = self.colonists[i].id;
         match action {
+            Action::Trade { trader, item, count, buy } => {
+                let mut jobs = Vec::new();
+                self.plan_colonist_trade(w, &mut jobs);
+                let valid = jobs.iter().any(|j| matches!(&j.detail, Detail::Trade { trader: t, item: x, count: n, buy: b } if t == trader && x == item && n == count && b == buy));
+                let close = w.colonist_pos(id).zip(w.guest_pos(*trader)).is_some_and(|(a, b)| (0..3).map(|k| (a[k] - b[k]).powi(2)).sum::<f64>() <= 9.0);
+                if valid && close && self.colonist_exchange(w, *trader, item, *count, *buy, now) { Ok(true) } else { Err(Reason::NoStation) }
+            }
             Action::Take { from, face, item, count } => {
                 let got = w.take(id, *from, *face, item, *count)?;
                 self.settle(i, *from, item, *count);

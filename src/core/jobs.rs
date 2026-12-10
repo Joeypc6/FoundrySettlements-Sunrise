@@ -126,6 +126,7 @@ pub enum JobKey {
     RepairGolem { golem: u64 },
     BuildGolem { order: u32 },
     RepairPower { pos: Pos },
+    Trade { trader: u128 },
     /// Fill hollow ground under a blueprint cell before building.
     Fill { order: u32, pos: Pos },
 }
@@ -166,6 +167,7 @@ impl JobKey {
             JobKey::RepairGolem { .. } => Work::Smith,
             JobKey::BuildGolem { .. } => Work::Build,
             JobKey::RepairPower { .. } => Work::Electrician,
+            JobKey::Trade { .. } => Work::Haul,
         }
     }
 }
@@ -185,6 +187,7 @@ pub struct Job {
 /// What a job needs, beyond its key.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Detail {
+    Trade { trader: u128, item: String, count: u32, buy: bool },
     /// `props`: the block-state properties the builder sets after placing (rotated already).
     Place { pos: Pos, item: String, block: String, yaw: Option<f32>, stand: Pos, props: Vec<(String, String)> },
     /// Dig the block out; `tool`: what it needs to drop itself.
@@ -269,6 +272,7 @@ pub enum Detail {
 /// One thing a colonist does where it stands.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Action {
+    Trade { trader: u128, item: String, count: u32, buy: bool },
     Take { from: Pos, face: Face, item: String, count: u32 },
     Put { to: Pos, face: Face, item: String, count: u32 },
     Place {

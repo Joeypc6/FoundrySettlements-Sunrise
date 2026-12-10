@@ -1,4 +1,7 @@
 {
+  "ui.foundry_settlements.trade_limit_tip": "Left click raises the limit; right click lowers or disables it. Buying above the sell limit pauses automatic trade.",
+  "ui.foundry_settlements.trade_buy_limit": "Buy %s up to %s",
+  "ui.foundry_settlements.trade_sell_limit": "Sell %s above %s",
   "entity.foundry_settlements.colonist": "Colonist",
   "guide.foundry_settlements.title": "Foundry Settlements guide",
   "guide.foundry_settlements.next": "Next: %s",

@@ -1,4 +1,7 @@
 {
+  "ui.foundry_settlements.trade_limit_tip": "Linksklick erhöht das Limit; Rechtsklick senkt oder deaktiviert es. Ein Kauflimit über dem Verkaufslimit pausiert den automatischen Handel.",
+  "ui.foundry_settlements.trade_buy_limit": "%s kaufen bis %s",
+  "ui.foundry_settlements.trade_sell_limit": "%s verkaufen über %s",
   "message.foundry_settlements.only_player": "Das kann nur ein Spieler ausführen.",
   "message.foundry_settlements.no_camp_found": "Du hast kein Lager. Gründe eines mit /foundry found <name>.",
   "message.foundry_settlements.no_overworld": "Die Oberwelt ist nicht geladen.",
