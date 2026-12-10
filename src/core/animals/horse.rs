@@ -7,6 +7,17 @@ pub fn rider_eligible(working_legs: u8, working_hands: u8) -> bool {
     working_legs >= 1 || working_hands >= 2
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MountState { Unknown, Off, AssignedHorse, OtherVehicle }
+
+pub fn release_reservation(state: MountState) -> bool {
+    matches!(state, MountState::Off | MountState::OtherVehicle)
+}
+
+pub fn is_saddle(item_id: Option<&str>) -> bool {
+    item_id == Some("minecraft:saddle")
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct Horse {
     pub entity: u32,
@@ -144,5 +155,21 @@ mod tests {
         assert!(!rider_eligible(0, 1));
         assert!(rider_eligible(0, 2));
         assert!(rider_eligible(1, 0));
+    }
+
+    #[test]
+    fn reservation_survives_unknown_and_assigned_mount() {
+        assert!(!release_reservation(MountState::Unknown));
+        assert!(!release_reservation(MountState::AssignedHorse));
+        assert!(release_reservation(MountState::Off));
+        assert!(release_reservation(MountState::OtherVehicle));
+    }
+
+    #[test]
+    fn saddle_must_be_the_exact_item() {
+        assert!(is_saddle(Some("minecraft:saddle")));
+        assert!(!is_saddle(None));
+        assert!(!is_saddle(Some("minecraft:horse_armor")));
+        assert!(!is_saddle(Some("other:saddle")));
     }
 }
