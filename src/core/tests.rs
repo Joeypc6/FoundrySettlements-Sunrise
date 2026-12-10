@@ -1418,6 +1418,7 @@ fn grower_plants_and_harvests() {
     }
     let harvested = run(&mut camp, &mut m, 3000, |_, m| m.containers[&STOCK].get("minecraft:wheat").copied() == Some(6));
     assert!(harvested, "the harvest was stored: {:?}", m.containers[&STOCK]);
+    assert_eq!(camp.colonists[0].title_progress.counters.get("crops_harvested"), Some(&3));
     // Let the replanting finish: one seed per planting, no double plants.
     run(&mut camp, &mut m, 600, |_, _| false);
     assert_eq!(m.containers[&STOCK].get("minecraft:wheat_seeds"), Some(&2));
@@ -2055,6 +2056,7 @@ fn doctor_treats_an_injured_colonist() {
     stock(&mut m, "minecraft:golden_apple", 1);
     let healed = run(&mut camp, &mut m, 2000, |c, _| c.colonists[1].body.needing_tend().is_empty());
     assert!(healed, "{}", camp.colonists[0].status);
+    assert_eq!(camp.colonists[0].title_progress.counters.get("patients_treated"), Some(&1));
     let p = &camp.colonists[1];
     assert!(remembers(p, |e| matches!(e, EventKind::Treated { .. })));
     assert!(p.bonds.colonist(doc.0) > 0, "the patient likes the doctor");
@@ -4060,4 +4062,17 @@ fn by_name_matches_underscore_for_spaced_captive_name() {
     assert_eq!(camp.by_name("Pillager 6"), Some(id));
     assert_eq!(camp.by_name("Pillager_6"), Some(id));
     assert_eq!(camp.by_name("pillager_6"), Some(id));
+}
+
+#[test]
+fn title_progress_survives_colonist_save_and_defaults_for_old_saves() {
+    let mut world = Mock::default();
+    let mut camp = camp_with(1, &mut world);
+    camp.colonists[0].title_progress.record("blocks_built", 7, 4);
+    let mut saved = serde_json::to_value(&camp.colonists[0]).unwrap();
+    let loaded: camp::Colonist = serde_json::from_value(saved.clone()).unwrap();
+    assert_eq!(loaded.title_progress, camp.colonists[0].title_progress);
+    saved.as_object_mut().unwrap().remove("title_progress");
+    let old: camp::Colonist = serde_json::from_value(saved).unwrap();
+    assert_eq!(old.title_progress, titles::TitleProgress::default());
 }
