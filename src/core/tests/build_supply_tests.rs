@@ -275,7 +275,7 @@ fn unmarked_machine_take_ignores_chest_keep_out() {
     camp.colony_chests.toggle_keep_out(machine);
     let stage = jobs::Stage::new(machine, jobs::Action::Take { from: machine, face: Face::Down, item: item.into(), count: 1 });
     assert!(!stage.colony_chest);
-    camp.colonists[0].task = Some(Task::new(TaskKind::Eat, vec![stage], vec![], 0));
+    camp.colonists[0].task = Some(Task::new(TaskKind::Job(jobs::JobKey::MachineUnload { machine: 1 }), vec![stage], vec![], 0));
     camp.run_stage(0, &mut m, [2.5, 64.0, 2.5], 1);
     assert_eq!(m.cargo(camp.colonists[0].id).get(item), Some(&1));
 }
