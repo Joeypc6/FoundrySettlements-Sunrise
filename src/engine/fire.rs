@@ -583,7 +583,7 @@ fn with_world<R>(host: &mut dyn ServerHost, level: LevelRef, state: &mut State, 
     camp.rt.blaze.others = others;
     camp.rt.blaze.spare = Some(fire::WRITES_PER_TICK);
     let time = level.game_time(&*host).unwrap_or(0).max(0) as u64;
-    let mut w = world::SunriseWorld {
+    let mut w = world::SunriseWorld { traversal: Default::default(),
         host: RefCell::new(host),
         level,
         entities: HashMap::new(),
