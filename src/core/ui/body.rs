@@ -8,7 +8,7 @@
 //! social (`social.rs`). Banish asks to be confirmed on a page the strip doesn't show.
 
 use super::build::Targets;
-use super::paper::{PartState, PaperView, Row, Rows, Tone};
+use super::paper::{PartState, PaperView, Row, RowButton, Rows, Tone};
 use super::registry::{self, Subject, TabCtx, TabDef, Window};
 use super::view::{Body, Txt, View};
 use crate::core::body::Flow;
@@ -125,7 +125,12 @@ fn inventory(b: &mut Rows, c: &Colonist, live: &Live) {
     let stacks = live.inventory.iter().find(|(id, _)| *id == c.id).map(|(_, stacks)| stacks.as_slice()).unwrap_or_default();
     for slot in 0..15 {
         if let Some((item, count)) = stacks.get(slot) {
-            b.push(Row::Goods { icon: item.clone(), title: lit(item), sub: lit(""), value: lit(format!("{}: x{}", slot + 1, count)), tone: Tone::Ink, buttons: vec![], tip: None });
+            let buttons = if b.camp.can(b.viewer, Action::ManageHuts) {
+                vec![RowButton { label: Txt::key("perm.action.toss_item"), tip: Some(Txt::key("screen.foundry_settlements.herd_unavailable")), right: false, enabled: false, marked: false }]
+            } else {
+                vec![]
+            };
+            b.push(Row::Goods { icon: item.clone(), title: lit(item), sub: lit(""), value: lit(format!("{}: x{}", slot + 1, count)), tone: Tone::Ink, buttons, tip: None });
         } else {
             b.push(Row::Pair { left: lit(format!("{}", slot + 1)), right: Txt::key("ui.foundry_settlements.inventory_empty"), tone: Tone::Muted });
         }
@@ -162,8 +167,9 @@ mod inventory_tests {
         let live = Live { inventory: vec![(id, stacks)], ..Default::default() };
         let (paper, targets) = built(&camp, screen, &live);
         assert!(matches!(&paper.rows[8], Row::Goods { icon, value, .. } if icon == "example:widget" && en(value) == "2: x7"));
+        assert!(matches!(&paper.rows[8], Row::Goods { buttons, .. } if buttons.len() == 1 && !buttons[0].enabled));
         assert!(matches!(&paper.rows[22], Row::Header(text) if en(text) == "Retained legacy overflow"));
-        assert!(matches!(&paper.rows[23], Row::Goods { icon, value, .. } if icon == "minecraft:diamond" && en(value) == "x3"));
+        assert!(matches!(&paper.rows[23], Row::Goods { icon, value, buttons, .. } if icon == "minecraft:diamond" && en(value) == "x3" && buttons.is_empty()));
         assert!(targets.rows.iter().all(|click| *click == Click::Nothing));
         let (outside, _) = view(&camp, screen, 999, &live, 0).unwrap();
         assert!(matches!(outside.body, Body::Colonist(ref page) if page.tab == super::super::sheet::NO_TAB));
