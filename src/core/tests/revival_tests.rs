@@ -345,6 +345,30 @@ fn doctor_revival_stages_reserved_serum_and_timed_action() {
 }
 
 #[test]
+fn revival_record_clears_active_doctor_task_and_prevents_duplicate() {
+    use crate::core::jobs::{Detail, Job};
+    let mut world = Mock::default();
+    let mut camp = camp_with(2, &mut world);
+    camp.colonists[0].priorities.set(Work::Doctor, 1);
+    let corpse = camp.died(camp.colonists[1].id, "fall", [3, 64, 3], 100).unwrap();
+    let pos = camp.corpses[0].pos;
+    camp.corpses[0].placed = true;
+    world.blocks.insert(pos, BlockView::Block { id: corpses::BLOCK.into(), mature: false });
+    camp.research.done.insert(revival::RESEARCH.to_owned());
+    assert!(camp.mark_for_revival(corpse, &world));
+    let stock = [0, 64, 0];
+    camp.rt.stockpiles.push(stock);
+    world.containers.insert(stock, [(SERUM_ITEM.to_owned(), 1)].into_iter().collect());
+    let job = Job { key: JobKey::Revive { corpse }, at: pos, urgent: false, detail: Detail::Revive };
+    camp.colonists[0].task = Some(camp.stage_job(0, &job, &world, 100).unwrap());
+    assert!(camp.revive_corpse_record(corpse, 0xFACE, 200).is_ok());
+    assert!(camp.colonists[0].task.is_none());
+    assert!(camp.revival_marks.is_empty());
+    assert!(camp.revive_corpse_record(corpse, 0xFADE, 201).is_err());
+    assert_eq!(camp.colonists.len(), 2);
+}
+
+#[test]
 fn unsupported_doctor_backend_preserves_corpse_mark_and_serum() {
     let mut world = Mock::default();
     let mut camp = camp_with(2, &mut world);

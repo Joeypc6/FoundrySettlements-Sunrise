@@ -1675,6 +1675,58 @@ impl World for SunriseWorld<'_, '_> {
         self.cargo.get_mut(&uuid).and_then(|cargo| cargo.take_one(host, item)).map(|_| ()).ok_or_else(|| Reason::WaitingFor(item.to_owned()))
     }
 
+    fn revive_doctor(&mut self, camp: &mut crate::core::camp::Camp, doctor: ColonistId, corpse: u32, pos: Pos, now: u64) -> Result<(), Reason> {
+        let unavailable = || Reason::Refused("revival unavailable".into());
+        if camp.revival_job(corpse, camp.revival_marks.contains(&corpse), 1, self).is_none()
+            || !camp.corpses.iter().any(|body| body.id == corpse && body.pos == pos)
+        {
+            return Err(unavailable());
+        }
+        let doctor_uuid = *self.uuids.get(&doctor).ok_or(Reason::Unloaded)?;
+        let mut staged = Cargo::default();
+        staged.stacks = self.cargo.get(&doctor_uuid).ok_or_else(|| Reason::WaitingFor(crate::core::revival::SERUM_ITEM.into()))?.stacks.clone();
+        {
+            let host = self.host.borrow();
+            staged.take_one(&**host, crate::core::revival::SERUM_ITEM).ok_or_else(|| Reason::WaitingFor(crate::core::revival::SERUM_ITEM.into()))?;
+        }
+        let at = [pos[0] as f64 + 0.5, pos[1] as f64, pos[2] as f64 + 0.5];
+        let entity = {
+            let host = &mut **self.host.get_mut();
+            self.level.spawn_mob(host, super::COLONIST, at, SpawnReason::Command).ok_or_else(unavailable)?
+        };
+        let uuid = {
+            let host = &mut **self.host.get_mut();
+            entity.uuid(host)
+        };
+        let Some(uuid) = uuid else {
+            let _ = entity.discard(&mut **self.host.get_mut());
+            return Err(unavailable());
+        };
+        if camp.revival_job(corpse, camp.revival_marks.contains(&corpse), 1, self).is_none()
+            || !camp.corpses.iter().any(|body| body.id == corpse && body.pos == pos)
+        {
+            let _ = entity.discard(&mut **self.host.get_mut());
+            return Err(unavailable());
+        }
+        let (outcome, placed) = match camp.revive_corpse_record(corpse, uuid, now) {
+            Ok(result) => result,
+            Err(_) => {
+                let _ = entity.discard(&mut **self.host.get_mut());
+                return Err(unavailable());
+            }
+        };
+        self.cargo.get_mut(&doctor_uuid).expect("doctor cargo staged above").stacks = staged.stacks;
+        {
+            let host = &mut **self.host.get_mut();
+            super::colonist_joined(host, entity);
+            let _ = entity.set_custom_name(host, Some(Text::literal(outcome.name)));
+        }
+        if placed && self.clear_block(pos, crate::core::corpses::BLOCK).is_err() {
+            log::warn!("Foundry Settlements: revived corpse marker at {pos:?} could not be removed");
+        }
+        Ok(())
+    }
+
     fn cure_target_uuid(&self, handle: u64) -> Option<u128> {
         let uuid = self.known.borrow().get(&handle).copied()?;
         let host = self.host.borrow();
