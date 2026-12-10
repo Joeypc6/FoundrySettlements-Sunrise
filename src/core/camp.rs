@@ -1010,6 +1010,9 @@ pub struct Camp {
     /// RAIDS: the schedule, difficulty, history and the raid under way.
     #[serde(default)]
     pub raids: super::raids::RaidState,
+    /// PVP1: colony opt-in and server-observed activity timestamps.
+    #[serde(default)]
+    pub pvp: super::pvp::ColonyPvpState,
     /// RAIDS R4: the raiding groups' morale (B-downed).
     #[serde(default)]
     pub raid_ai: super::raid_ai::RaidAi,
@@ -1204,6 +1207,7 @@ impl Camp {
             mind_rules: Default::default(),
             modules: Default::default(),
             raids: Default::default(),
+            pvp: Default::default(),
             raid_ai: Default::default(),
             kidnapped: Vec::new(),
             // KIDNAP (begin)

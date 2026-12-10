@@ -3072,5 +3072,16 @@
   "message.foundry_settlements.zone_tool_closed": "Zone tool closed.",
   "message.foundry_settlements.zone_tool_first_set": "Start corner set at (%s, %s, %s). Click end corner, or right-click / Esc to cancel.",
   "message.foundry_settlements.zone_tool_aim_zone": "Aim at a zone outline to remove it.",
-  "message.foundry_settlements.zone_tool_remove_confirm": "Click %s zone #%s again to remove it, or right-click / Esc to cancel."
+  "message.foundry_settlements.zone_tool_remove_confirm": "Click %s zone #%s again to remove it, or right-click / Esc to cancel.",
+  "message.foundry_settlements.pvp_server_disabled": "Colony PvP raids are disabled by the server.",
+  "message.foundry_settlements.pvp_attacker_opted_out": "Your colony has not opted in to PvP raids.",
+  "message.foundry_settlements.pvp_defender_opted_out": "That colony has not opted in to PvP raids.",
+  "message.foundry_settlements.pvp_same_owner": "You cannot raid a colony owned by the same player.",
+  "message.foundry_settlements.pvp_allied": "You cannot raid an allied colony.",
+  "message.foundry_settlements.pvp_defender_offline": "That colony is protected while its owner and officers are offline.",
+  "message.foundry_settlements.pvp_attacker_cooldown": "Your colony is still on its outgoing raid cooldown.",
+  "message.foundry_settlements.pvp_defender_cooldown": "That colony is still protected by its recent raid cooldown.",
+  "message.foundry_settlements.pvp_defender_already_raided": "That colony already has an active PvP raid.",
+  "message.foundry_settlements.pvp_opt_in_locked": "PvP opt-in cannot be changed during an active or incoming raid.",
+  "message.foundry_settlements.pvp_opt_in_grace": "PvP opt-in cannot be disabled during its protection grace period."
 }
