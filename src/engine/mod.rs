@@ -42,6 +42,7 @@ pub mod gore_client;
 pub mod graves;
 pub mod guide_pages;
 pub mod wood_ask;
+pub mod mine_ask;
 pub mod health;
 pub mod hitscan;
 pub mod huts;
@@ -573,6 +574,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
                 tell(host, &camp, || lang::text(&note));
             }
             wood_ask::drain(host, &mut camp);
+            mine_ask::drain(host, &mut camp);
             visitors(host, level, &mut camp, time);
             rumour_world::sync_carrier_marks(host, level, &camp);
             out.push(camp);

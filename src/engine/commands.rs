@@ -465,6 +465,16 @@ fn wood_cmd(host: &mut dyn ServerHost, source: &CommandSource, scope: Option<&st
     })
 }
 
+/// `foundry mine [ask|later|never]` (#511): the colony's answer to starting a mine.
+fn mine_cmd(host: &mut dyn ServerHost, source: &CommandSource, answer: Option<&str>) -> Answer {
+    let player = player_of(source)?;
+    let now = player.entity().level(&*host).and_then(|l| l.game_time(&*host)).unwrap_or(0).max(0) as u64;
+    with_camp(host, source, |host, camp| match super::mine_ask::run(host, camp, answer, now) {
+        Ok(()) => Ok(1),
+        Err(t) => fail(t),
+    })
+}
+
 /// `foundry debug raid tonight` (test aid): a raid waits for the next nightfall.
 fn raid_tonight(host: &mut dyn ServerHost, source: &CommandSource) -> Answer {
     with_view(host, source, |camp, w| {
@@ -2426,6 +2436,8 @@ pub fn all() -> Vec<CommandRegistration> {
         // R6 / K6: player command, checks ManageHuts and queues payment.
         Command::new("foundry wood").executes(|host, source, _| wood_cmd(host, source, None, None)),
         Command::new("foundry wood <scope:word> <answer:word>").executes(|host, source, cmd| wood_cmd(host, source, word(cmd, "scope"), word(cmd, "answer"))),
+        Command::new("foundry mine").executes(|host, source, _| mine_cmd(host, source, None)),
+        Command::new("foundry mine <answer:word>").executes(|host, source, cmd| mine_cmd(host, source, word(cmd, "answer"))),
         Command::new("foundry ransom pay <name:word>").executes(|host, source, cmd| ransom_pay(host, source, word(cmd, "name"))),
         Command::op("foundry debug raid tonight", 2).executes(|host, source, _| raid_tonight(host, source)),
         Command::op("foundry debug raid now <amount:integer(1,80)>", 2).executes(|host, source, cmd| raid_now(host, source, int(cmd, "amount"))),
