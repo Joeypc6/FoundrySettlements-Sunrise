@@ -893,6 +893,8 @@ pub struct Camp {
     pub radius: i32,
     pub colonists: Vec<Colonist>,
     pub zones: Vec<Zone>,
+    #[serde(default)]
+    pub colony_chests: super::colony_chests::ColonyChests,
     pub orders: Vec<BuildOrder>,
     /// Cooked meals the cooks keep in the stockpile.
     pub meal_target: u32,
@@ -1151,6 +1153,7 @@ impl Camp {
             radius: 24,
             colonists: Vec::new(),
             zones: Vec::new(),
+            colony_chests: Default::default(),
             orders: Vec::new(),
             meal_target: 8,
             simple_work: false,
