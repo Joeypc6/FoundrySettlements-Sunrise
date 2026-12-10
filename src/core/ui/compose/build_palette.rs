@@ -1,7 +1,7 @@
 use super::{C, Cmd, Env, Frame, ListInfo, Target};
 use crate::core::ui::ids::Act;
 use crate::core::ui::layout::{BAD, GOOD, INK, OFF};
-use crate::core::ui::list::{ListGeom, Rect, ellipsize, inside};
+use crate::core::ui::list::{ListGeom, Rect, inside};
 use crate::core::ui::registry::{self, Window};
 use crate::core::ui::view::{BuildPalette, BuildTile, BuildTileKind, Txt};
 
@@ -97,21 +97,27 @@ fn lines(text: &str, width: f32, measure: &dyn Fn(&str) -> f32) -> Vec<String> {
     result
 }
 
-fn tile_lines(text: &str, width: f32, measure: &dyn Fn(&str) -> f32) -> Vec<String> {
+fn tile_lines(text: &str, width: f32, measure: &dyn Fn(&str) -> f32) -> (f32, Vec<String>) {
+    let widest = text.split_whitespace().map(measure).fold(0.0_f32, f32::max);
+    let scale = if widest > 0.0 { (width / widest).clamp(0.7, 1.0) } else { 1.0 };
     let mut result = Vec::new();
     let mut line = String::new();
-    for word in text.split_whitespace() {
-        let word = ellipsize(word, width, measure);
+    for original in text.split_whitespace() {
+        let mut word = original.to_owned();
+        if measure(&word) * scale > width {
+            while !word.is_empty() && measure(&format!("{}\u{2026}", word)) * scale > width { word.pop(); }
+            word.push('\u{2026}');
+        }
         let candidate = if line.is_empty() { word.clone() } else { format!("{line} {word}") };
-        if measure(&candidate) <= width {
+        if line.is_empty() || measure(&candidate) <= width {
             line = candidate;
         } else {
-            if !line.is_empty() { result.push(std::mem::take(&mut line)); }
+            result.push(std::mem::take(&mut line));
             line = word;
         }
     }
     if !line.is_empty() { result.push(line); }
-    result
+    (scale, result)
 }
 
 struct Layout {
@@ -133,7 +139,7 @@ fn layout(palette: &BuildPalette, viewport: [f32; 2], env: &Env) -> Layout {
     let mut tile = 66.0_f32.min(tile_max);
     while tile < tile_max && palette.tiles.iter().any(|entry| {
         let name = entry.title.render(env.tr);
-        tile_lines(&name, tile - 6.0, env.measure).len() as f32 * 9.0 + 25.0 > tile
+        tile_lines(&name, tile - 6.0, env.measure).1.len() as f32 * 9.0 + 25.0 > tile
     }) {
         tile = (tile + 2.0).min(tile_max);
     }
@@ -196,15 +202,17 @@ pub fn compose_with_hover(palette: &BuildPalette, hidden_tabs: u32, scroll: usiz
         c.fill(rect, 0xFF6E4A2D);
         c.sprite("builder_paper_wide2", [rect[0] + 1.0, rect[1] + 1.0, rect[2] - 2.0, rect[3] - 2.0]);
         let name = c.txt(&tile.title);
-        let wrapped = tile_lines(&name, l.tile - 6.0, env.measure);
-        let text_top = rect[1] + l.tile - 3.0 - wrapped.len() as f32 * 9.0;
+        let (scale, wrapped) = tile_lines(&name, l.tile - 6.0, env.measure);
+        let line_height = 9.0 * scale;
+        let text_top = rect[1] + l.tile - 3.0 - wrapped.len() as f32 * line_height;
         let icon_size = (text_top - rect[1] - 5.0).clamp(1.0, 28.0);
         if !tile.icon.is_empty() {
             c.cmds.push(Cmd::Item { item: tile.icon.clone(), at: [rect[0] + (l.tile - icon_size) / 2.0, rect[1] + 3.0], size: icon_size });
         }
         if tile.lock.is_some() { c.fill([rect[0] + 1.0, rect[1] + 1.0, rect[2] - 2.0, rect[3] - 2.0], 0x70B5A88C); }
         for (line, text) in wrapped.iter().enumerate() {
-            c.center(text, rect[0] + 3.0, l.tile - 6.0, text_top + line as f32 * 9.0, if tile.lock.is_some() { OFF } else { INK }, false);
+            let x = rect[0] + 3.0 + (l.tile - 6.0 - (env.measure)(text) * scale) / 2.0;
+            c.cmds.push(Cmd::Text { text: text.clone(), at: [x, text_top + line as f32 * line_height], argb: if tile.lock.is_some() { OFF } else { INK }, shadow: false, scale });
         }
         if tile.lock.is_some() {
             c.sprite("locked_icon_light_gray", [rect[0] + 3.0, rect[1] + 3.0, 10.0, 10.0]);
@@ -321,13 +329,34 @@ mod tests {
     fn tile_words_are_ellipsized_without_splitting() {
         let measure = |s: &str| s.chars().count() as f32 * 6.0;
         for title in ["Deconstruct", "Cobblestone", "Cartography table", "Researcher hut", "Lumberjack hut", "Verteidigung", "Zone entfernen", "ÜbermäßiglangesEinzelwort"] {
-            let wrapped = tile_lines(title, 48.0, &measure);
-            assert!(wrapped.iter().all(|line| measure(line) <= 48.0));
+            let (scale, wrapped) = tile_lines(title, 48.0, &measure);
+            assert!(wrapped.iter().all(|line| measure(line) * scale <= 48.0));
             let original: Vec<_> = title.split_whitespace().collect();
             let shown: Vec<_> = wrapped.iter().flat_map(|line| line.split_whitespace()).collect();
             assert_eq!(original.len(), shown.len());
             for (word, part) in original.iter().zip(shown) {
-                assert!(word.starts_with(part.strip_suffix("...").unwrap_or(part)));
+                assert!(word.starts_with(part.strip_suffix('\u{2026}').unwrap_or(part)));
+            }
+        }
+    }
+
+    #[test]
+    fn common_names_remain_whole_at_pc_gui_scales() {
+        let measure = |s: &str| s.chars().count() as f32 * 6.0;
+        let tr = |_: &str| Some("Category".into());
+        for viewport in [[1120.0, 630.0], [746.0, 420.0], [560.0, 315.0]] {
+            let mut p = palette();
+            p.tiles.truncate(3);
+            for (tile, name) in p.tiles.iter_mut().zip(["Deconstruct", "Cobblestone", "Cartography table"]) { tile.title = Txt::lit(name); }
+            let env = Env { measure: &measure, tr: &tr, pointer: [-1.0, -1.0], pressed: None };
+            let frame = compose(&p, 0, 0, viewport, &env);
+            for (index, name) in ["Deconstruct", "Cobblestone", "Cartography table"].iter().enumerate() {
+                let hit = frame.hits.iter().find(|hit| matches!(hit.target, Target::Send(id) if id.act == Act::PaperRow && id.row == index as u16)).unwrap();
+                let words: Vec<_> = frame.cmds.iter().filter_map(|cmd| match cmd {
+                    Cmd::Text { text, at, scale, .. } if at[0] >= hit.rect[0] && at[0] + measure(text) * scale <= hit.rect[0] + hit.rect[2] && at[1] >= hit.rect[1] && at[1] < hit.rect[1] + hit.rect[3] => Some(text.as_str()),
+                    _ => None,
+                }).collect();
+                assert_eq!(words.join(" "), *name, "viewport {viewport:?}");
             }
         }
     }
@@ -340,8 +369,8 @@ mod tests {
         labels.sort_by_key(|label| std::cmp::Reverse(label.chars().count()));
         let measure = |s: &str| s.chars().count() as f32 * 6.0;
         for label in labels.into_iter().take(3) {
-            let wrapped = tile_lines(label, 48.0, &measure);
-            assert!(wrapped.iter().all(|line| measure(line) <= 48.0));
+            let (scale, wrapped) = tile_lines(label, 48.0, &measure);
+            assert!(wrapped.iter().all(|line| measure(line) * scale <= 48.0));
             assert_eq!(wrapped.iter().flat_map(|line| line.split_whitespace()).count(), label.split_whitespace().count());
         }
     }
