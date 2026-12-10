@@ -3166,5 +3166,18 @@
   "item.foundry_settlements.jade_longsword": "Jadelangschwert",
   "item.foundry_settlements.gold_knife": "Goldmesser",
   "item.foundry_settlements.gold_gladius": "Goldgladius",
-  "item.foundry_settlements.gold_longsword": "Goldlangschwert"
+  "item.foundry_settlements.gold_longsword": "Goldlangschwert",
+  "item.foundry_settlements.short_bow": "Kurzbogen",
+  "item.foundry_settlements.recurve_bow": "Reflexbogen",
+  "item.foundry_settlements.greatbow": "Großbogen",
+  "item.foundry_settlements.steel_ikwa": "StahlIkwa",
+  "item.foundry_settlements.steel_spear": "Stahlspeer",
+  "item.foundry_settlements.plasteel_ikwa": "PlaststahlIkwa",
+  "item.foundry_settlements.plasteel_spear": "Plaststahlspeer",
+  "item.foundry_settlements.uranium_ikwa": "UranIkwa",
+  "item.foundry_settlements.uranium_spear": "Uranspeer",
+  "item.foundry_settlements.jade_ikwa": "JadeIkwa",
+  "item.foundry_settlements.jade_spear": "Jadespeer",
+  "item.foundry_settlements.gold_ikwa": "GoldIkwa",
+  "item.foundry_settlements.gold_spear": "Goldspeer"
 }

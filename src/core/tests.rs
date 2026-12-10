@@ -9,6 +9,11 @@ use std::collections::HashMap;
 
 #[derive(Default)]
 struct Mock {
+    sculpture_crafted: Vec<String>,
+    sculpture_placed_materials: Vec<String>,
+    sculpture_place_attempts: Vec<String>,
+    sculpture_cargo: HashMap<(ColonistId, String, String), u32>,
+    refuse_sculpture_place: bool,
     melee_recipes: Vec<Recipe>,
     /// Cells whose place sound the builder played.
     sounds: Vec<Pos>,
@@ -17,6 +22,7 @@ struct Mock {
     shot_meta: Vec<(String, String)>,
     missing_ranged_identity: bool,
     ranged_identity_offset: u128,
+    ranged_profiles: HashMap<String, weapon_profiles::Profile>,
     stowed_ranged: HashMap<ColonistId, String>,
     refuse_ranged_switch: bool,
     time: u64,
@@ -203,6 +209,9 @@ impl World for Mock {
     }
     fn item_in_tag(&self, item: &str, tag: &str) -> bool {
         tag == crate::core::ranged::WEAPONS && matches!(item, "minecraft:bow" | "minecraft:crossbow")
+    }
+    fn ranged_profile(&self, item: &str) -> Option<weapon_profiles::Profile> {
+        self.ranged_profiles.get(item).cloned()
     }
     fn shoot(&mut self, c: ColonistId, _from: Vec3, velocity: Vec3, arrow: &str, weapon: &str, wear: i32) -> Result<(), Reason> {
         self.consume(c, arrow)?;
@@ -474,6 +483,9 @@ impl World for Mock {
     fn cargo(&self, c: ColonistId) -> Counts {
         self.cargo.get(&c).cloned().unwrap_or_default()
     }
+    fn has_material_sculpture(&self, c: ColonistId, item: &str, material_id: &str) -> bool {
+        self.sculpture_cargo.get(&(c, item.to_owned(), material_id.to_owned())).copied().unwrap_or(0) > 0
+    }
     fn take(&mut self, c: ColonistId, from: Pos, _f: Face, item: &str, n: u32) -> Result<u32, Reason> {
         let stock = self.containers.get_mut(&from).ok_or(Reason::NoStation)?;
         let tainted = self.tainted_stored.entry((from, item.to_owned())).or_default();
@@ -496,6 +508,17 @@ impl World for Mock {
         let got = sub(self.cargo.entry(c).or_default(), item, n);
         add(cont, item, got);
         Ok(got)
+    }
+    fn place_material_sculpture(&mut self, c: ColonistId, pos: Pos, item: &str, material_id: &str, yaw: Option<f32>, props: &[(String, String)]) -> Result<(), Reason> {
+        self.sculpture_place_attempts.push(material_id.to_owned());
+        let key = (c, item.to_owned(), material_id.to_owned());
+        if self.refuse_sculpture_place || self.sculpture_cargo.get(&key).copied().unwrap_or(0) == 0 {
+            return Err(Reason::Refused("exact sculpture unavailable".into()));
+        }
+        self.place(c, pos, item, yaw, props)?;
+        *self.sculpture_cargo.get_mut(&key).unwrap() -= 1;
+        self.sculpture_placed_materials.push(material_id.to_owned());
+        Ok(())
     }
     fn place(&mut self, c: ColonistId, pos: Pos, item: &str, _yaw: Option<f32>, _props: &[(String, String)]) -> Result<(), Reason> {
         if self.protected.contains(&pos) {
@@ -927,6 +950,12 @@ impl World for Mock {
         if sub(self.cargo.entry(c).or_default(), item, 1) == 0 {
             return Err(Reason::WaitingFor(item.into()));
         }
+        Ok(())
+    }
+    fn craft_material_sculpture(&mut self, c: ColonistId, recipe: &Recipe, material_id: &str) -> Result<(), Reason> {
+        self.craft(c, recipe)?;
+        *self.sculpture_cargo.entry((c, recipe.output.clone(), material_id.to_owned())).or_default() += recipe.count;
+        self.sculpture_crafted.push(material_id.to_owned());
         Ok(())
     }
     fn craft(&mut self, c: ColonistId, recipe: &Recipe) -> Result<(), Reason> {
