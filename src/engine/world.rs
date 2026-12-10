@@ -11,6 +11,50 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Mutex;
 
+fn replace_cargo_stack(host: &dyn Host, cargo: &mut Cargo, input: &str, output: &str) -> Result<(), Reason> {
+    let mut staged = Cargo { stacks: cargo.stacks.clone(), ..Default::default() };
+    staged.take_one(host, input).ok_or_else(|| Reason::WaitingFor(input.to_owned()))?;
+    let key = Identifier::parse(output).ok().and_then(|id| host.item_key(&id)).ok_or_else(|| Reason::Refused("unknown output".into()))?;
+    let stack = ItemStack::new(key, 1).ok_or_else(|| Reason::Refused("unknown output".into()))?;
+    if staged.inv_add(host, &stack) != 1 {
+        return Err(Reason::NoStorageSpace);
+    }
+    cargo.stacks = staged.stacks;
+    Ok(())
+}
+
+#[cfg(test)]
+mod replacement_tests {
+    use super::*;
+    use mod_api::testing::FakeHost;
+
+    #[test]
+    fn replacement_respects_capacity_and_reuses_a_freed_slot() {
+        let mut host = FakeHost::new();
+        let stone_id = Identifier::parse("minecraft:stone").unwrap();
+        let sword_id = Identifier::parse("minecraft:diamond_sword").unwrap();
+        host.registries.resolve_items(vec![stone_id.clone(), sword_id.clone()]).unwrap();
+        host.registries.item_component("minecraft:diamond_sword", "minecraft:max_stack_size", Tag::Int(1));
+        let stone = ItemResource::of(&ItemStack::of(host.item_key(&stone_id).unwrap()));
+        let sword = ItemResource::of(&ItemStack::of(host.item_key(&sword_id).unwrap()));
+        let mut cargo = Cargo { hand: Some(sword.to_stack(1).unwrap()), last_swing: 42, ..Default::default() };
+        assert_eq!(cargo.inv_add(&host, &stone.to_stack(960).unwrap()), 960);
+        assert!(matches!(replace_cargo_stack(&host, &mut cargo, "minecraft:stone", "minecraft:diamond_sword"), Err(Reason::NoStorageSpace)));
+        assert_eq!(cargo.inv_count(&stone), 960);
+        assert_eq!(cargo.inv_count(&sword), 0);
+        assert_eq!(cargo.inv_take(&stone, 63), 63);
+        assert!(replace_cargo_stack(&host, &mut cargo, "minecraft:stone", "minecraft:diamond_sword").is_ok());
+        assert_eq!(cargo.inv_count(&stone), 896);
+        assert_eq!(cargo.inv_count(&sword), 1);
+        assert_eq!(cargo.stacks.len(), Cargo::SLOTS);
+        assert!(sword.matches(cargo.hand.as_ref().unwrap()));
+        assert_eq!(cargo.last_swing, 42);
+        assert!(matches!(replace_cargo_stack(&host, &mut cargo, "minecraft:missing", "minecraft:stone"), Err(Reason::WaitingFor(_))));
+        assert_eq!(cargo.inv_count(&stone), 896);
+        assert_eq!(cargo.inv_count(&sword), 1);
+    }
+}
+
 /// One camp's view of its level for one tick.
 pub struct SunriseWorld<'h, 'c> {
     pub host: RefCell<&'h mut dyn ServerHost>,
@@ -1685,6 +1729,14 @@ impl World for SunriseWorld<'_, '_> {
             *counts.entry((*i).to_owned()).or_default() += 1;
         }
         Some(Recipe { inputs: counts.into_iter().collect(), output, count: found.output.count() })
+    }
+
+    fn replace_cargo_item(&mut self, c: ColonistId, input: &str, output: &str) -> Result<(), Reason> {
+        let host = self.host.borrow();
+        let host: &dyn Host = &**host;
+        let uuid = *self.uuids.get(&c).ok_or(Reason::Unloaded)?;
+        let cargo = self.cargo.get_mut(&uuid).ok_or_else(|| Reason::WaitingFor(input.to_owned()))?;
+        replace_cargo_stack(host, cargo, input, output)
     }
 
     fn consume(&mut self, c: ColonistId, item: &str) -> Result<(), Reason> {
