@@ -1,0 +1,80 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {
+    "wood": "foundry_settlements:block/bed_wood",
+    "iron": "foundry_settlements:block/bed_iron",
+    "hemp": "foundry_settlements:block/bed_hemp",
+    "linen": "foundry_settlements:block/bed_linen",
+    "green": "foundry_settlements:block/bed_green",
+    "blue": "foundry_settlements:block/bed_blue",
+    "worn": "foundry_settlements:block/bed_worn",
+    "straw": "foundry_settlements:block/bed_straw",
+    "particle": "foundry_settlements:block/bed_hemp"
+  },
+  "elements": [
+    {
+      "from": [
+        1,
+        0,
+        0
+      ],
+      "to": [
+        15,
+        0.75,
+        15
+      ],
+      "faces": {
+        "down": {
+          "texture": "#worn"
+        },
+        "up": {
+          "texture": "#worn"
+        },
+        "north": {
+          "texture": "#worn"
+        },
+        "south": {
+          "texture": "#worn"
+        },
+        "west": {
+          "texture": "#worn"
+        },
+        "east": {
+          "texture": "#worn"
+        }
+      }
+    },
+    {
+      "from": [
+        2,
+        0.75,
+        0
+      ],
+      "to": [
+        14,
+        1,
+        14
+      ],
+      "faces": {
+        "down": {
+          "texture": "#straw"
+        },
+        "up": {
+          "texture": "#straw"
+        },
+        "north": {
+          "texture": "#straw"
+        },
+        "south": {
+          "texture": "#straw"
+        },
+        "west": {
+          "texture": "#straw"
+        },
+        "east": {
+          "texture": "#straw"
+        }
+      }
+    }
+  ]
+}
