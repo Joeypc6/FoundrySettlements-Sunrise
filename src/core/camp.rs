@@ -993,6 +993,9 @@ pub struct Camp {
     /// BN1: the prosthetics and bionics on order at the fabrication benches.
     #[serde(default, skip_serializing_if = "super::fabrication::Orders::is_empty")]
     pub fabrication: super::fabrication::Orders,
+    /// The butcher table's bills (on or off, meat limit).
+    #[serde(default, skip_serializing_if = "super::animals::butcher::Bills::is_default")]
+    pub butcher_bills: super::animals::butcher::Bills,
     /// MB1: the camp's mental-break rules (the leader-rage threshold).
     #[serde(default)]
     pub mind_rules: super::mind::MindRules,
@@ -1192,6 +1195,7 @@ impl Camp {
             studio: Default::default(),
             sewing: Default::default(),
             fabrication: Default::default(),
+            butcher_bills: Default::default(),
             mind_rules: Default::default(),
             modules: Default::default(),
             raids: Default::default(),
