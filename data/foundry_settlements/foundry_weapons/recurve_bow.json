@@ -1,0 +1,25 @@
+{
+  "damage": 14,
+  "damage_type": "foundry_settlements:bullet",
+  "penetration": 0.21,
+  "cooldown_ticks": 99,
+  "range": 25.9,
+  "accuracy": [
+    {
+      "distance": 3,
+      "chance": 0.7
+    },
+    {
+      "distance": 12,
+      "chance": 0.78
+    },
+    {
+      "distance": 25,
+      "chance": 0.65
+    },
+    {
+      "distance": 40,
+      "chance": 0.35
+    }
+  ]
+}

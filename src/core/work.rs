@@ -464,6 +464,35 @@ impl Camp {
                 board.push(Job { key: JobKey::Craft { item: recipe.output.clone() }, at: table, urgent: false, detail: Detail::Craft { recipe } });
             }
         }
+        let unarmed = self.colonists.iter().filter(|c| {
+            c.guards() && c.prisoner.is_none()
+                && super::hand_use::check_equip(&c.body, Slot::MainHand, Some("weapon"), super::hand_use::threshold(&self.rt.rules)).is_ok()
+                && !w.equipment(c.id).get(&Slot::MainHand).is_some_and(|item| super::camp::melee_rank(w, item).is_some())
+                && !w.cargo(c.id).keys().any(|item| super::camp::melee_rank(w, item).is_some())
+        }).count() as u32;
+        if unarmed == 0 { return; }
+        let stored: u32 = self.rt.stockpiles.iter().copied()
+            .filter(|p| self.reachable(*p) && (!w.is_colony_storage(*p) || self.may_use_colony_chest(w, *p)))
+            .flat_map(|p| w.container(p).unwrap_or_default().into_keys().map(move |item| (p, item)))
+            .filter(|(_, item)| super::camp::melee_rank(w, item).is_some())
+            .map(|(p, item)| self.available(w, p, &item)).sum();
+        let carried: u32 = self.colonists.iter().filter(|c| !c.guards()).flat_map(|c| w.cargo(c.id))
+            .filter(|(item, _)| super::camp::melee_rank(w, item).is_some()).map(|(_, n)| n).sum();
+        let making = self.rt.claims.keys().filter(|key| matches!(key, JobKey::Craft { item } if w.registered_melee_rank(item).is_some())).count() as u32;
+        if unarmed <= stored.saturating_add(carried).saturating_add(making) { return; }
+        let recipe = w.melee_recipes().into_iter().filter(|recipe| recipe.count > 0 && !recipe.inputs.is_empty())
+            .filter(|recipe| recipe.inputs.iter().all(|(item, n)| {
+                self.rt.stockpiles.iter().copied().filter(|p| self.reachable(*p) && (!w.is_colony_storage(*p) || self.may_use_colony_chest(w, *p)))
+                    .map(|p| self.available(w, p, item)).sum::<u32>() >= *n
+            }))
+            .filter_map(|recipe| w.registered_melee_rank(&recipe.output).map(|rank| (rank, recipe)))
+            .max_by_key(|(rank, _)| *rank).map(|(_, recipe)| recipe);
+        if let Some(recipe) = recipe {
+            let key = JobKey::Craft { item: recipe.output.clone() };
+            if !board.iter().any(|job| job.key == key) {
+                board.push(Job { key, at: table, urgent: false, detail: Detail::Craft { recipe } });
+            }
+        }
     }
 
     /// The best tool of `kind` the camp's stock can make, confirmed by the game's own recipes.

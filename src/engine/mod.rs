@@ -53,6 +53,7 @@ pub mod wood_ask;
 pub mod mine_ask;
 pub mod health;
 pub mod damage_types;
+pub mod weapon_profiles;
 pub mod horse_nav;
 pub mod hitscan;
 pub mod huts;
