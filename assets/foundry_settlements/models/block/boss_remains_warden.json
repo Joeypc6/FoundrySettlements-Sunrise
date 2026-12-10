@@ -1,6 +1,267 @@
 {
-  "parent": "minecraft:block/cube_all",
+  "parent": "minecraft:block/block",
   "textures": {
-    "all": "minecraft:block/sculk"
-  }
+    "bone": "foundry_settlements:block/boss_bone",
+    "sculk": "foundry_settlements:block/boss_sculk",
+    "shadow": "foundry_settlements:block/prison_iron",
+    "particle": "foundry_settlements:block/boss_bone"
+  },
+  "elements": [
+    {
+      "from": [
+        2,
+        0,
+        3
+      ],
+      "to": [
+        14,
+        4,
+        13
+      ],
+      "faces": {
+        "north": {
+          "texture": "#sculk"
+        },
+        "south": {
+          "texture": "#sculk"
+        },
+        "east": {
+          "texture": "#sculk"
+        },
+        "west": {
+          "texture": "#sculk"
+        },
+        "up": {
+          "texture": "#sculk"
+        },
+        "down": {
+          "texture": "#sculk"
+        }
+      }
+    },
+    {
+      "from": [
+        4,
+        3,
+        4
+      ],
+      "to": [
+        12,
+        8,
+        12
+      ],
+      "faces": {
+        "north": {
+          "texture": "#sculk"
+        },
+        "south": {
+          "texture": "#sculk"
+        },
+        "east": {
+          "texture": "#sculk"
+        },
+        "west": {
+          "texture": "#sculk"
+        },
+        "up": {
+          "texture": "#sculk"
+        },
+        "down": {
+          "texture": "#sculk"
+        }
+      }
+    },
+    {
+      "from": [
+        6,
+        7,
+        5
+      ],
+      "to": [
+        10,
+        11,
+        11
+      ],
+      "faces": {
+        "north": {
+          "texture": "#sculk"
+        },
+        "south": {
+          "texture": "#sculk"
+        },
+        "east": {
+          "texture": "#sculk"
+        },
+        "west": {
+          "texture": "#sculk"
+        },
+        "up": {
+          "texture": "#sculk"
+        },
+        "down": {
+          "texture": "#sculk"
+        }
+      }
+    },
+    {
+      "from": [
+        3,
+        4,
+        5
+      ],
+      "to": [
+        5,
+        10,
+        7
+      ],
+      "faces": {
+        "north": {
+          "texture": "#sculk"
+        },
+        "south": {
+          "texture": "#sculk"
+        },
+        "east": {
+          "texture": "#sculk"
+        },
+        "west": {
+          "texture": "#sculk"
+        },
+        "up": {
+          "texture": "#sculk"
+        },
+        "down": {
+          "texture": "#sculk"
+        }
+      }
+    },
+    {
+      "from": [
+        11,
+        4,
+        9
+      ],
+      "to": [
+        13,
+        10,
+        11
+      ],
+      "faces": {
+        "north": {
+          "texture": "#sculk"
+        },
+        "south": {
+          "texture": "#sculk"
+        },
+        "east": {
+          "texture": "#sculk"
+        },
+        "west": {
+          "texture": "#sculk"
+        },
+        "up": {
+          "texture": "#sculk"
+        },
+        "down": {
+          "texture": "#sculk"
+        }
+      }
+    },
+    {
+      "from": [
+        7,
+        10,
+        4
+      ],
+      "to": [
+        9,
+        13,
+        7
+      ],
+      "faces": {
+        "north": {
+          "texture": "#sculk"
+        },
+        "south": {
+          "texture": "#sculk"
+        },
+        "east": {
+          "texture": "#sculk"
+        },
+        "west": {
+          "texture": "#sculk"
+        },
+        "up": {
+          "texture": "#sculk"
+        },
+        "down": {
+          "texture": "#sculk"
+        }
+      }
+    },
+    {
+      "from": [
+        6,
+        3,
+        3
+      ],
+      "to": [
+        10,
+        6,
+        4
+      ],
+      "faces": {
+        "north": {
+          "texture": "#shadow"
+        },
+        "south": {
+          "texture": "#shadow"
+        },
+        "east": {
+          "texture": "#shadow"
+        },
+        "west": {
+          "texture": "#shadow"
+        },
+        "up": {
+          "texture": "#shadow"
+        },
+        "down": {
+          "texture": "#shadow"
+        }
+      }
+    },
+    {
+      "from": [
+        5,
+        8,
+        11
+      ],
+      "to": [
+        11,
+        10,
+        12
+      ],
+      "faces": {
+        "north": {
+          "texture": "#shadow"
+        },
+        "south": {
+          "texture": "#shadow"
+        },
+        "east": {
+          "texture": "#shadow"
+        },
+        "west": {
+          "texture": "#shadow"
+        },
+        "up": {
+          "texture": "#shadow"
+        },
+        "down": {
+          "texture": "#shadow"
+        }
+      }
+    }
+  ]
 }
