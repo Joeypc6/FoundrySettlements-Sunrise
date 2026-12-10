@@ -46,7 +46,7 @@ fn fixture() -> (Camp, Live) {
     set(&mut camp, cora).status = line!("job.foundry_settlements.dig", "Dig %s", "10 64 -40");
     set(&mut camp, cora).task = Some(Task::new(
         TaskKind::Job(JobKey::Dig { pos: [10, 64, -40] }),
-        vec![Stage { at: [10, 64, -40], action: Action::Break { pos: [10, 64, -40], tool: None }, dwell: 0 }],
+        vec![Stage { at: [10, 64, -40], action: Action::Break { pos: [10, 64, -40], tool: None }, dwell: 0, colony_chest: false }],
         Vec::new(),
         760,
     ));

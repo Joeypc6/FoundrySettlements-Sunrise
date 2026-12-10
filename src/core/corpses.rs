@@ -124,6 +124,8 @@ impl Gear {
 
 #[derive(Clone, Debug, PartialEq, Default, Serialize, Deserialize)]
 pub struct CorpseAppearance {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub legacy_body: Option<super::part_items::BodyData>,
     #[serde(default)]
     pub job: String,
     #[serde(default)]
@@ -166,6 +168,7 @@ pub fn appearance_of_colonist(c: &super::camp::Colonist, job: &str, look_uuid: u
         .find(super::body::Kind::Head, super::body::Side::Center)
         .is_some_and(|i| matches!(c.body.parts[i].state, super::body::State::Missing));
     CorpseAppearance {
+        legacy_body: None,
         job: job.to_owned(),
         female,
         variant,
@@ -182,6 +185,7 @@ pub fn appearance_of_colonist(c: &super::camp::Colonist, job: &str, look_uuid: u
 pub fn appearance_of_guest(name: &str, uuid: u128) -> CorpseAppearance {
     let (female, variant, suffix) = look_traits(name, uuid);
     CorpseAppearance {
+        legacy_body: None,
         job: "none".to_owned(),
         female,
         variant,
@@ -198,6 +202,7 @@ pub fn appearance_of_guest(name: &str, uuid: u128) -> CorpseAppearance {
 pub fn appearance_of_raider(kind: &str, uuid: u128) -> CorpseAppearance {
     let bits = (uuid as u64) ^ ((uuid >> 64) as u64);
     CorpseAppearance {
+        legacy_body: None,
         job: String::new(),
         female: false,
         variant: 1,

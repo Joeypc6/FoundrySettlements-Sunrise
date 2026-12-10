@@ -14,6 +14,7 @@ struct Follow {
     walker: Walker,
     /// The navigation holds the mod's path (or the mod climbs), so the brain must not walk elsewhere.
     own: bool,
+    sprint_managed: bool,
 }
 
 static FOLLOWS: Mutex<Option<HashMap<EntityRef, Follow>>> = Mutex::new(None);
@@ -48,17 +49,24 @@ pub fn repath(entity: EntityRef) {
 }
 
 /// One tick of walking `entity` toward `goal`.
-pub fn walk(host: &mut dyn ServerHost, level: LevelRef, entity: EntityRef, goal: Pos, speed: f64, now: u64) {
+pub fn walk(host: &mut dyn ServerHost, level: LevelRef, entity: EntityRef, goal: Pos, speed: f64, now: u64, sprint: Option<bool>) {
     steer(entity, Some((goal, speed)));
     let Some(at) = entity.position(&*host) else { return };
     let Some(mob) = host.mob(entity) else { return };
     // A body lying down neither jumps nor climbs: the brain's walking crawls it.
     if entity.pose(&*host) != Some("standing") {
+        if sprint.is_some() {
+            let _ = entity.set_sprinting(host, false);
+        }
         stop(host, level, entity);
         steer(entity, Some((goal, speed)));
         return;
     }
+    if let Some(sprint) = sprint {
+        let _ = entity.set_sprinting(host, sprint);
+    }
     let mut follow = follows(|m| m.remove(&entity)).unwrap_or_default();
+    follow.sprint_managed |= sprint.is_some();
     let (order, doors) = follow.walker.drive(&|p| cell(&*host, level, p), at, goal, now);
     follow.own = order != Order::Vanilla;
     follows(|m| m.insert(entity, follow));
@@ -84,6 +92,9 @@ pub fn walk(host: &mut dyn ServerHost, level: LevelRef, entity: EntityRef, goal:
 pub fn stop(host: &mut dyn ServerHost, level: LevelRef, entity: EntityRef) {
     steer(entity, None);
     let Some(mut follow) = follows(|m| m.remove(&entity)) else { return };
+    if follow.sprint_managed {
+        let _ = entity.set_sprinting(host, false);
+    }
     if follow.own {
         if let Some(mob) = host.mob(entity) {
             mob.stop(host);
