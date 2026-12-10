@@ -1,5 +1,36 @@
-use crate::core::animals::horse::{self, MountState};
+use crate::core::animals::horse;
+use crate::core::Pos;
 use mod_api::*;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ExitOutcome { Retry, MoveToward(Pos), CheckNextTick, Rescue, Finished }
+
+fn safe_cell(host: &dyn Host, level: LevelRef, rider: EntityRef, cell: Pos) -> bool {
+    safe_position(host, level, rider, [f64::from(cell[0]) + 0.5, f64::from(cell[1]), f64::from(cell[2]) + 0.5])
+}
+
+fn safe_position(host: &dyn Host, level: LevelRef, rider: EntityRef, target: [f64; 3]) -> bool {
+    let Some(position) = rider.position(host) else { return false };
+    let Some([min, max]) = rider.bounding_box(host) else { return false };
+    let cell = target.map(|v| v.floor() as i32);
+    let bounds = [min[0] - position[0] + target[0], min[1] - position[1] + target[1], min[2] - position[2] + target[2],
+        max[0] - position[0] + target[0], max[1] - position[1] + target[1], max[2] - position[2] + target[2]];
+    if bounds.iter().any(|v| !v.is_finite()) { return false; }
+    for x in (bounds[0].floor() as i32)..=(bounds[3].floor() as i32) {
+        for z in (bounds[2].floor() as i32)..=(bounds[5].floor() as i32) {
+            for y in (bounds[1].floor() as i32 - 1)..=(bounds[4].floor() as i32) {
+                let p = [x, y, z];
+                if !level.is_loaded(host, p) { return false; }
+                let Some(state) = level.block_state(host, p) else { return false };
+                if !level.fluid_state(host, p).is_some_and(|fluid| fluid.is_empty()) { return false; }
+                let Some(id) = state.block().id(host) else { return false };
+                if matches!(id, "minecraft:lava" | "minecraft:fire" | "minecraft:soul_fire" | "minecraft:water" | "minecraft:bubble_column" | "minecraft:campfire" | "minecraft:soul_campfire") { return false; }
+                if y == cell[1] - 1 && host.block_states().collision_is_full_block(state) != Some(true) { return false; }
+            }
+        }
+    }
+    level.has_collisions(host, bounds) == Some(false)
+}
 
 pub fn eligible_horse(host: &mut dyn ServerHost, horse: EntityRef, colony: u32, busy: bool) -> bool {
     let Some(data) = super::read(host, horse) else { return false };
@@ -30,6 +61,8 @@ struct Reservation {
     level: LevelRef,
     rider_uuid: u128,
     horse_uuid: u128,
+    retry_since: Option<u64>,
+    verify: bool,
 }
 
 #[derive(Default)]
@@ -47,39 +80,76 @@ impl HorseTrips {
             || self.reservations.iter().any(|r| r.level == level && (r.rider_uuid == rider_uuid || r.horse_uuid == horse_uuid)) {
             return false;
         }
-        self.reservations.push(Reservation { level, rider_uuid, horse_uuid });
+        self.reservations.push(Reservation { level, rider_uuid, horse_uuid, retry_since: None, verify: false });
         true
     }
 
-    pub fn cancel(&mut self, host: &mut dyn ServerHost, level: LevelRef, rider_uuid: u128) -> bool {
-        let Some(index) = self.reservations.iter().position(|r| r.level == level && r.rider_uuid == rider_uuid) else { return true };
-        let reservation = &self.reservations[index];
-        let rider = level.entity_by_uuid(&*host, EntityUuid(reservation.rider_uuid));
-        let horse = level.entity_by_uuid(&*host, EntityUuid(reservation.horse_uuid));
-        let state = match rider {
-            None => MountState::Unknown,
-            Some(rider) => match rider.is_passenger(&*host) {
-                Some(false) => MountState::Off,
-                Some(true) => match (rider.vehicle(&*host), horse) {
-                    (Some(vehicle), Some(horse)) if vehicle == horse => MountState::AssignedHorse,
-                    (Some(vehicle), Some(horse)) if vehicle != horse => MountState::OtherVehicle,
-                    _ => MountState::Unknown,
-                },
-                None => MountState::Unknown,
-            },
+    pub fn safe_exit(&mut self, host: &mut dyn ServerHost, level: LevelRef, rider_uuid: u128, last_good: Pos, now: u64) -> ExitOutcome {
+        if !self.reservations.iter().any(|r| r.level == level && r.rider_uuid == rider_uuid) {
+            let Some(rider) = level.entity_by_uuid(&*host, EntityUuid(rider_uuid)) else { return ExitOutcome::Retry };
+            match rider.is_passenger(&*host) {
+                Some(true) => {
+                    let Some(vehicle) = rider.vehicle(&*host) else { return ExitOutcome::Retry };
+                    if crate::engine::kind_of(&*host, vehicle) != "minecraft:horse" || !self.track_mounted(host, level, rider, vehicle) { return ExitOutcome::Retry; }
+                }
+                Some(false) => {
+                    let Some(position) = rider.position(&*host) else { return ExitOutcome::Rescue };
+                    return if safe_position(&*host, level, rider, position) { ExitOutcome::Finished } else { ExitOutcome::Rescue };
+                }
+                None => return ExitOutcome::Retry,
+            }
+        }
+        let Some(index) = self.reservations.iter().position(|r| r.level == level && r.rider_uuid == rider_uuid) else { return ExitOutcome::Retry };
+        let Some(rider) = level.entity_by_uuid(&*host, EntityUuid(rider_uuid)) else { return ExitOutcome::Retry };
+        let horse = level.entity_by_uuid(&*host, EntityUuid(self.reservations[index].horse_uuid));
+        match rider.is_passenger(&*host) {
+            None => return ExitOutcome::Retry,
+            Some(false) if self.reservations[index].verify => {
+                let Some(pos) = rider.position(&*host) else { return ExitOutcome::Rescue };
+                self.reservations.remove(index);
+                return if safe_position(&*host, level, rider, pos) { ExitOutcome::Finished } else { ExitOutcome::Rescue };
+            }
+            Some(false) => {
+                let Some(pos) = rider.position(&*host) else { return ExitOutcome::Rescue };
+                if safe_position(&*host, level, rider, pos) { self.reservations[index].verify = true; return ExitOutcome::CheckNextTick; }
+                if safe_cell(&*host, level, rider, last_good) {
+                    let _ = rider.teleport_to(host, [f64::from(last_good[0]) + 0.5, f64::from(last_good[1]), f64::from(last_good[2]) + 0.5], None);
+                    self.reservations[index].verify = true;
+                    return ExitOutcome::CheckNextTick;
+                }
+                self.reservations.remove(index);
+                return ExitOutcome::Rescue;
+            }
+            Some(true) => {}
+        }
+        let Some(horse) = horse else { return ExitOutcome::Retry };
+        if rider.vehicle(&*host) != Some(horse) { return ExitOutcome::Retry; }
+        let Some(position) = horse.position(&*host) else { return ExitOutcome::Retry };
+        let at = position.map(|v| v.floor() as i32);
+        let Some(exit) = horse::find_exit(at, |cell| safe_cell(&*host, level, rider, cell)) else {
+            let since = *self.reservations[index].retry_since.get_or_insert(now);
+            return if now.saturating_sub(since) >= 100 { ExitOutcome::MoveToward(last_good) } else { ExitOutcome::Retry };
         };
-        if horse::release_reservation(state) {
-            self.reservations.remove(index);
-            return true;
+        let _ = rider.stop_riding(host);
+        let mounted = rider.is_passenger(&*host);
+        let actual = rider.position(&*host);
+        let safe = actual.is_some_and(|pos| safe_position(&*host, level, rider, pos));
+        let near = actual.is_some_and(|pos| (pos[0] - (f64::from(exit[0]) + 0.5)).abs() <= 1.5 && (pos[2] - (f64::from(exit[2]) + 0.5)).abs() <= 1.5 && (pos[1] - f64::from(exit[1])).abs() <= 1.0);
+        match horse::after_exit(mounted, safe, near) {
+            horse::AfterExit::Retain => ExitOutcome::Retry,
+            horse::AfterExit::Verify => { self.reservations[index].verify = true; ExitOutcome::CheckNextTick }
+            horse::AfterExit::Repair => {
+                let destination = horse::repair_destination(exit, last_good, |p| safe_cell(&*host, level, rider, p));
+                if let Some(p) = destination {
+                    let _ = rider.teleport_to(host, [f64::from(p[0]) + 0.5, f64::from(p[1]), f64::from(p[2]) + 0.5], None);
+                    self.reservations[index].verify = true;
+                    ExitOutcome::CheckNextTick
+                } else {
+                    self.reservations.remove(index);
+                    ExitOutcome::Rescue
+                }
+            }
         }
-        if state == MountState::AssignedHorse {
-            if let Some(mob) = horse.and_then(|horse| host.mob(horse)) { mob.stop(host); }
-        }
-        false
     }
 
-    pub fn tick(&mut self, host: &mut dyn ServerHost) {
-        let reservations: Vec<_> = self.reservations.iter().map(|r| (r.level, r.rider_uuid)).collect();
-        for (level, rider) in reservations { self.cancel(host, level, rider); }
-    }
 }

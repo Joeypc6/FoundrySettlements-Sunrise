@@ -18,6 +18,36 @@ pub fn is_saddle(item_id: Option<&str>) -> bool {
     item_id == Some("minecraft:saddle")
 }
 
+pub fn exit_candidates(at: Pos) -> [Pos; 4] {
+    [[at[0] + 1, at[1], at[2]], [at[0] - 1, at[1], at[2]],
+     [at[0], at[1], at[2] + 1], [at[0], at[1], at[2] - 1]]
+}
+
+pub fn find_exit(at: Pos, mut safe: impl FnMut(Pos) -> bool) -> Option<Pos> {
+    for side in exit_candidates(at) {
+        for drop in 0..=3 {
+            let cell = [side[0], side[1] - drop, side[2]];
+            if safe(cell) { return Some(cell); }
+        }
+    }
+    None
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AfterExit { Retain, Verify, Repair }
+
+pub fn after_exit(mounted: Option<bool>, safe: bool, near: bool) -> AfterExit {
+    match mounted {
+        Some(false) if safe && near => AfterExit::Verify,
+        Some(false) => AfterExit::Repair,
+        _ => AfterExit::Retain,
+    }
+}
+
+pub fn repair_destination(exit: Pos, last_good: Pos, mut safe: impl FnMut(Pos) -> bool) -> Option<Pos> {
+    [exit, last_good].into_iter().find(|p| safe(*p))
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct Horse {
     pub entity: u32,
@@ -171,5 +201,39 @@ mod tests {
         assert!(!is_saddle(None));
         assert!(!is_saddle(Some("minecraft:horse_armor")));
         assert!(!is_saddle(Some("other:saddle")));
+    }
+
+    #[test]
+    fn exit_search_finds_remaining_side_or_refuses() {
+        let sides = exit_candidates([0, 4, 0]);
+        for blocked in 1..=4 {
+            let chosen = find_exit([0, 4, 0], |p| sides[blocked..].contains(&p));
+            assert_eq!(chosen, sides.get(blocked).copied());
+        }
+    }
+
+    #[test]
+    fn hook_refusal_and_consumed_exit_need_distinct_recovery() {
+        assert_eq!(after_exit(Some(true), true, true), AfterExit::Retain);
+        assert_eq!(after_exit(None, false, false), AfterExit::Retain);
+        assert_eq!(after_exit(Some(false), false, true), AfterExit::Repair);
+        assert_eq!(after_exit(Some(false), true, false), AfterExit::Repair);
+        assert_eq!(after_exit(Some(false), true, true), AfterExit::Verify);
+    }
+
+    #[test]
+    fn repair_rechecks_planned_exit_before_last_good() {
+        let exit = [1, 0, 0];
+        let last_good = [0, 0, 0];
+        assert_eq!(repair_destination(exit, last_good, |_| true), Some(exit));
+        assert_eq!(repair_destination(exit, last_good, |p| p == last_good), Some(last_good));
+        assert_eq!(repair_destination(exit, last_good, |_| false), None);
+    }
+
+    #[test]
+    fn unknown_after_unload_retains_and_off_after_death_recovers() {
+        assert_eq!(after_exit(None, false, false), AfterExit::Retain);
+        assert_eq!(after_exit(Some(false), false, false), AfterExit::Repair);
+        assert_eq!(after_exit(Some(false), true, true), AfterExit::Verify);
     }
 }
