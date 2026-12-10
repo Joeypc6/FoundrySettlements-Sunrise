@@ -440,7 +440,7 @@ impl Hooks for Mod {
     fn client_tick_post(&self, host: &mut dyn ClientHost, _event: &mut ClientTickPostEvent) {
         engine::placement::client_tick(host);
         engine::preview::client_tick(host);
-        engine::zone_tool::client_tick(&*host);
+        engine::zone_tool::client_tick(host);
         engine::hitscan::debug::client_tick(&*host);
         engine::gore_client::client_tick(host);
         engine::animals::lying_client::client_tick(host);
