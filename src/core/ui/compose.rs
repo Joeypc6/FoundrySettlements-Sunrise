@@ -5,6 +5,7 @@
 
 mod paper;
 pub mod build_palette;
+pub mod research_map;
 pub mod work;
 
 use super::ids::{Act, Id, Link};
