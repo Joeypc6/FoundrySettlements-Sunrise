@@ -8,9 +8,9 @@
           "type": "minecraft:item",
           "name": "foundry_settlements:sleeping_spot",
           "condition": {
-            "type": "minecraft:block_state_property",
-            "block": "foundry_settlements:sleeping_spot",
-            "properties": {
+            "type": "minecraft:match_block",
+            "blocks": "foundry_settlements:sleeping_spot",
+            "state": {
               "part": "head"
             }
           }
