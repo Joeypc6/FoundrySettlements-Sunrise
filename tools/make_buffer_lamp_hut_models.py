@@ -148,15 +148,15 @@ def lamps():
     def lantern_elements():
         parts = [box([1, 0, 1], [15, 1, 15], **steel),
                  box([3, 1, 3], [13, 2, 13], **steel),
-                 box([3, 2, 3], [13, 13, 13], **glass_faces),
+                 box([3.05, 2.05, 3.05], [12.95, 12.95, 12.95], **glass_faces),
                  box([1, 13, 1], [15, 14, 15], **steel),
                  box([3, 14, 3], [13, 15, 13], **steel),
                  box([7, 15, 7], [9, 16, 9], **steel)]
         for x in (2, 12):
             for z in (2, 12):
-                parts.append(box([x, 2, z], [x + 2, 13, z + 2], **steel))
+                parts.append(box([x, 2, z], [x + 1, 13, z + 1], **steel))
         for x, z in ((2, 2), (12, 2), (2, 12), (12, 12)):
-            parts.append(box([x, 1, z], [x + 2, 2, z + 2], **{"north": "brass", "east": "brass", "south": "brass", "west": "brass", "up": "brass", "down": "brass"}))
+            parts.append(box([x, 1.05, z], [x + 2, 1.95, z + 2], **{"north": "brass", "east": "brass", "south": "brass", "west": "brass", "up": "brass", "down": "brass"}))
         return parts
     def alarm_elements():
         parts = [box([3, 0, 3], [13, 1, 13], **steel),
