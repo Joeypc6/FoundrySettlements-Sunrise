@@ -101,7 +101,7 @@ pub fn merge_fires(fires: &[Pos], radius: i32) -> Vec<Pos> {
             let dz = i128::from(p[2]) - i128::from(centroid[2]);
             (dx * dx + dy * dy + dz * dz, *p)
         };
-        out.push(*component.iter().min_by_key(nearest).expect("fire cluster has a member"));
+        out.push(component.into_iter().min_by_key(nearest).expect("fire cluster has a member"));
     }
     out
 }
