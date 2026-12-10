@@ -67,6 +67,12 @@ pub const GEAR: TabDef = TabDef::rows(Window::Body, "foundry:body/gear", "invent
     }
 })
 .visible(member);
+pub const INVENTORY: TabDef = TabDef::rows(Window::Body, "foundry:body/inventory", "inventory", "ui.foundry_settlements.body_tab_inventory", 650, 20, |b, x| {
+    if let Some(c) = x.colonist() {
+        inventory(b, c, x.live)
+    }
+})
+.visible(member);
 pub const CONFIRM: TabDef = TabDef::rows(Window::Body, "foundry:body/banish_confirm", "main", "ui.foundry_settlements.body_banish", u16::MAX, 17, |b, x| {
     if let Some(c) = x.colonist() {
         confirm(b, c)
@@ -103,6 +109,51 @@ pub fn view(camp: &Camp, screen: Screen, viewer: u128, live: &Live, scroll: u16)
 
 fn lit(s: impl Into<String>) -> Txt {
     Txt::lit(s)
+}
+
+fn inventory(b: &mut Rows, c: &Colonist, live: &Live) {
+    let stacks = live.inventory.iter().find(|(id, _)| *id == c.id).map(|(_, stacks)| stacks.as_slice()).unwrap_or_default();
+    for slot in 0..15 {
+        if let Some((item, count)) = stacks.get(slot) {
+            b.push(Row::Goods { icon: item.clone(), title: lit(item), sub: lit(""), value: lit(format!("{}: x{}", slot + 1, count)), tone: Tone::Ink, buttons: vec![], tip: None });
+        } else {
+            b.push(Row::Pair { left: lit(format!("{}", slot + 1)), right: Txt::key("ui.foundry_settlements.inventory_empty"), tone: Tone::Muted });
+        }
+    }
+    if stacks.len() > 15 {
+        b.push(Row::Header(Txt::key("ui.foundry_settlements.inventory_overflow")));
+        for (item, count) in &stacks[15..] {
+            b.push(Row::Goods { icon: item.clone(), title: lit(item), sub: lit(""), value: lit(format!("x{count}")), tone: Tone::Ink, buttons: vec![], tip: None });
+        }
+    }
+}
+
+#[cfg(test)]
+mod inventory_tests {
+    use super::*;
+    use crate::core::ui::paper_tests::{built, camp, en};
+
+    #[test]
+    fn inventory_is_ordered_read_only_and_separates_overflow() {
+        let (camp, _, id) = camp();
+        let screen = open(id, &INVENTORY);
+        let (empty, targets) = built(&camp, screen, &Live::default());
+        assert_eq!(empty.rows.len(), 15);
+        assert!(empty.rows.iter().all(|row| matches!(row, Row::Pair { .. })));
+        assert!(targets.rows.iter().all(|click| *click == Click::Nothing));
+
+        let mut stacks = vec![("minecraft:stone".to_owned(), 64); 15];
+        stacks[1] = ("example:widget".to_owned(), 7);
+        stacks.push(("minecraft:diamond".to_owned(), 3));
+        let live = Live { inventory: vec![(id, stacks)], ..Default::default() };
+        let (paper, targets) = built(&camp, screen, &live);
+        assert!(matches!(&paper.rows[1], Row::Goods { icon, value, .. } if icon == "example:widget" && en(value) == "2: x7"));
+        assert!(matches!(&paper.rows[15], Row::Header(text) if en(text) == "Retained legacy overflow"));
+        assert!(matches!(&paper.rows[16], Row::Goods { icon, value, .. } if icon == "minecraft:diamond" && en(value) == "x3"));
+        assert!(targets.rows.iter().all(|click| *click == Click::Nothing));
+        let (outside, _) = view(&camp, screen, 999, &live, 0).unwrap();
+        assert!(matches!(outside.body, Body::Colonist(ref page) if page.tab == super::super::sheet::NO_TAB));
+    }
 }
 
 fn pct(v: f32) -> u8 {

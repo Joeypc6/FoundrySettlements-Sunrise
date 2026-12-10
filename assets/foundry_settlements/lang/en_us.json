@@ -8,6 +8,13 @@
   "screen.foundry_settlements.herd_previous": "Previous animals",
   "screen.foundry_settlements.herd_next": "More animals",
   "screen.foundry_settlements.herd_bonded_confirm": "Click twice to mark a bonded animal for slaughter",
+  "ui.foundry_settlements.body_tab_inventory": "Inventory",
+  "ui.foundry_settlements.inventory_empty": "Empty",
+  "ui.foundry_settlements.inventory_overflow": "Retained legacy overflow",
+  "job.foundry_settlements.trade": "Trade %s",
+  "ui.foundry_settlements.trade_limit_tip": "Left click raises the limit; right click lowers or disables it. Buying above the sell limit pauses automatic trade.",
+  "ui.foundry_settlements.trade_buy_limit": "Buy %s up to %s",
+  "ui.foundry_settlements.trade_sell_limit": "Sell %s above %s",
   "ui.foundry_settlements.storage_access": "Storage access",
   "ui.foundry_settlements.storage_allow": "Allow colonists",
   "ui.foundry_settlements.storage_keep_out": "Keep colonists out",
@@ -3098,5 +3105,7 @@
   "message.foundry_settlements.pvp_defender_cooldown": "That colony is still protected by its recent raid cooldown.",
   "message.foundry_settlements.pvp_defender_already_raided": "That colony already has an active PvP raid.",
   "message.foundry_settlements.pvp_opt_in_locked": "PvP opt-in cannot be changed during an active or incoming raid.",
-  "message.foundry_settlements.pvp_opt_in_grace": "PvP opt-in cannot be disabled during its protection grace period."
+  "message.foundry_settlements.pvp_opt_in_grace": "PvP opt-in cannot be disabled during its protection grace period.",
+  "message.foundry_settlements.config_revival_serum_loot": "%s = %s. Rare Revival Serum loot may appear in deep structure chests.",
+  "message.foundry_settlements.config_revival_serum_loot_off": "%s = %s. Deep structure chests will not contain Revival Serum."
 }
