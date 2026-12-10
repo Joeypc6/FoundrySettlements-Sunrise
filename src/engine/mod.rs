@@ -9,6 +9,7 @@
 pub mod animals;
 pub mod battery;
 pub mod bench;
+pub mod butcher_table;
 pub mod buildings;
 pub mod burns;
 pub mod children;
@@ -188,6 +189,7 @@ pub fn register(r: &mut dyn Registrar, cx: &RegistrationContext) {
     draft::register(r);
     huts::register(r);
     bench::register(r);
+    butcher_table::register(r);
     climate::register(r);
     freezer::register(r);
     preview::register(r);

@@ -146,6 +146,7 @@ pub fn block_card(camp: &Camp, pos: Pos, show: BlockShow) -> Vec<Txt> {
     let mut rest: Vec<Line> = camp.burial_at(pos).into_iter().flat_map(|b| b.epitaph()).collect();
     rest.extend(icebox::jade_lines(camp, pos));
     rest.extend(camp.bench_jade(pos));
+    rest.extend(butcher_jade(camp, pos));
     rest.extend(camp.rot_lines(pos));
     if show.room {
         rest.extend(room_info::room_lines(camp, pos));
@@ -163,3 +164,19 @@ pub fn health_line(camp: &Camp, c: &Colonist) -> Option<Line> {
 #[cfg(test)]
 #[path = "tests/jade_view_tests.rs"]
 mod tests;
+
+/// Jade over a butcher table: the corpses waiting and whether the bills let them be butchered.
+fn butcher_jade(camp: &Camp, pos: Pos) -> Vec<Line> {
+    if !camp.rt.butcher_tables.contains(&pos) {
+        return Vec::new();
+    }
+    let waiting = camp.rt.dead_animals.iter().filter(|d| d.corpse).count();
+    let mut lines = vec![line!("butcher.foundry_settlements.waiting", "Corpses waiting: %s", waiting)];
+    if !camp.butcher_bills.on && !camp.butcher_bills.hides_on && !camp.butcher_bills.bones_on {
+        lines.push(line!("butcher.foundry_settlements.bills_off", "Butchering is switched off"));
+    } else if camp.butcher_bills.meat_limit > 0 {
+        lines.push(line!("butcher.foundry_settlements.until_meat", "Butchering until %s meat", camp.butcher_bills.meat_limit));
+    }
+    lines
+}
+
