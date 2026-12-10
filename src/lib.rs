@@ -18,6 +18,14 @@ struct Mod;
 
 #[mod_api::sunrise_mod]
 impl Hooks for Mod {
+    fn anvil_update(&self, host: HostSide<'_>, event: &mut AnvilUpdateEvent<'_>) -> Flow {
+        engine::bow_identity::anvil(host, event)
+    }
+
+    fn grindstone_place(&self, host: &mut dyn ServerHost, event: &mut GrindstonePlaceEvent<'_>) -> Flow {
+        engine::bow_identity::grindstone(host, event)
+    }
+
     fn container_loot_filled(&self, level: &dyn LevelHost, event: &mut ContainerLootFilledEvent<'_, '_>) {
         engine::revival::container_loot_filled(level, event);
     }
