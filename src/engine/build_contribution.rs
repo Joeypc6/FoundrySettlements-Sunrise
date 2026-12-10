@@ -6,6 +6,45 @@ use crate::core::placement::CellState;
 use crate::core::Pos;
 use mod_api::*;
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
+use std::sync::{Mutex, OnceLock};
+
+#[derive(Default)]
+struct ActiveContributions {
+    players: HashSet<u128>,
+    positions: HashSet<Pos>,
+}
+
+static ACTIVE: OnceLock<Mutex<ActiveContributions>> = OnceLock::new();
+
+struct ContributionGuard { player: u128, pos: Pos, companion: Option<Pos> }
+
+impl ContributionGuard {
+    fn acquire(player: u128, pos: Pos) -> Option<Self> {
+        let mut active = ACTIVE.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner());
+        if active.players.contains(&player) || active.positions.contains(&pos) { return None; }
+        active.players.insert(player);
+        active.positions.insert(pos);
+        Some(Self { player, pos, companion: None })
+    }
+
+    fn reserve_companion(&mut self, pos: Option<Pos>) -> bool {
+        let Some(pos) = pos.filter(|pos| *pos != self.pos) else { return true };
+        let mut active = ACTIVE.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner());
+        if !active.positions.insert(pos) { return false; }
+        self.companion = Some(pos);
+        true
+    }
+}
+
+impl Drop for ContributionGuard {
+    fn drop(&mut self) {
+        let mut active = ACTIVE.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner());
+        active.players.remove(&self.player);
+        active.positions.remove(&self.pos);
+        if let Some(pos) = self.companion { active.positions.remove(&pos); }
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -119,6 +158,9 @@ pub(crate) fn validate(
     player: PlayerRef,
     ask: ContributionRequest,
 ) -> Validation {
+    if player.is_fake(&*host) != Some(false) || player.entity().is_alive(&*host) != Some(true) {
+        return Validation::Refused;
+    }
     let Some(level) = player
         .level(&*host)
         .filter(|&level| host.level(DIMENSION) == Some(level))
@@ -253,12 +295,21 @@ pub(crate) struct ContributionResult {
 }
 
 pub(crate) fn contribute(host: &mut dyn ServerHost, player: PlayerRef, ask: ContributionRequest) -> ContributionResult {
+    let Some(mut guard) = ContributionGuard::acquire(player.uuid(), ask.pos) else {
+        return ContributionResult { validation: Validation::Refused, undelivered: None };
+    };
+    if super::contribution_refunds::pending(player.uuid()) || !with_state(|s| s.loaded) {
+        return ContributionResult { validation: Validation::Refused, undelivered: None };
+    }
     let mut undelivered = None;
-    let validation = contribute_inner(host, player, ask, &mut undelivered);
+    let validation = contribute_inner(host, player, ask, &mut undelivered, &mut guard);
+    if let Some(raw) = undelivered.take() {
+        undelivered = super::contribution_refunds::queue(player.uuid(), raw).err();
+    }
     ContributionResult { validation, undelivered }
 }
 
-fn contribute_inner(host: &mut dyn ServerHost, player: PlayerRef, ask: ContributionRequest, undelivered: &mut Option<Compound>) -> Validation {
+fn contribute_inner(host: &mut dyn ServerHost, player: PlayerRef, ask: ContributionRequest, undelivered: &mut Option<Compound>, guard: &mut ContributionGuard) -> Validation {
     let (camp, target) = match validate(host, player, ask) {
         Validation::Ready { camp, target } => (camp, target),
         other => return other,
@@ -276,6 +327,7 @@ fn contribute_inner(host: &mut dyn ServerHost, player: PlayerRef, ask: Contribut
     }
     let companion = crate::core::blueprint::second_half(&target.block, ask.pos, facing);
     let second = companion.map(|v| v.0);
+    if !guard.reserve_companion(second) { return Validation::Refused; }
     let permitted = with_state(|s| s.camps.iter().find(|c| (c.owner, &c.name) == (camp.0, &camp.1)).is_some_and(|c| {
         live_target(c, player.uuid(), ask, &target) && second.is_none_or(|p| crate::core::claims::Claim::of(c).holds(p))
     }));
@@ -490,6 +542,19 @@ mod tests {
         assert!(live_target(&camp, 1, ask, &target));
         camp.orders.clear();
         assert!(!live_target(&camp, 1, ask, &target));
+    }
+
+    #[test]
+    fn guard_rejects_reentrant_player_and_position_then_releases() {
+        let pos = [1937, 64, 2119];
+        let mut guard = ContributionGuard::acquire(0x294001, pos).unwrap();
+        let companion = [1937, 65, 2119];
+        assert!(guard.reserve_companion(Some(companion)));
+        assert!(ContributionGuard::acquire(0x294001, [1938, 64, 2119]).is_none());
+        assert!(ContributionGuard::acquire(0x294002, pos).is_none());
+        assert!(ContributionGuard::acquire(0x294002, companion).is_none());
+        drop(guard);
+        assert!(ContributionGuard::acquire(0x294002, pos).is_some());
     }
 
     #[test]
