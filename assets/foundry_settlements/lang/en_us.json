@@ -3109,6 +3109,7 @@
   "message.foundry_settlements.deconstruct_already": "That structure already has an open order.",
   "message.foundry_settlements.deconstruct_invalid": "Only built props and player-built structures can be deconstructed.",
   "ui.foundry_settlements.build_zone_remove": "Remove zone",
+  "ui.foundry_settlements.build_warden_hut": "Warden hut",
   "ui.foundry_settlements.build_zone_remove_hint": "Click outline",
   "ui.foundry_settlements.zone_rename_title": "Rename zone",
   "ui.foundry_settlements.zone_rename_hint": "Zone name - press Enter",

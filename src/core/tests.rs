@@ -16,6 +16,8 @@ struct Mock {
     shot_meta: Vec<(String, String)>,
     missing_ranged_identity: bool,
     ranged_identity_offset: u128,
+    stowed_ranged: HashMap<ColonistId, String>,
+    refuse_ranged_switch: bool,
     time: u64,
     day_time: Option<u64>,
     night: bool,
@@ -668,6 +670,23 @@ impl World for Mock {
         }
         Ok(())
     }
+    fn stow_ranged_for_melee(&mut self, c: ColonistId, melee: &str) -> Result<(), Reason> {
+        if self.refuse_ranged_switch { return Err(Reason::Refused("switch refused".into())); }
+        let bow = self.equipment(c).get(&Slot::MainHand).cloned().ok_or(Reason::NoStorageSpace)?;
+        self.equip(c, Slot::MainHand, Some(melee))?;
+        sub(self.cargo.entry(c).or_default(), &bow, 1);
+        self.stowed_ranged.insert(c, bow);
+        Ok(())
+    }
+    fn restore_stowed_ranged(&mut self, c: ColonistId) -> Result<(), Reason> {
+        if self.refuse_ranged_switch { return Err(Reason::Refused("switch refused".into())); }
+        let bow = self.stowed_ranged.get(&c).cloned().ok_or(Reason::NoStorageSpace)?;
+        add(self.cargo.entry(c).or_default(), &bow, 1);
+        self.equip(c, Slot::MainHand, Some(&bow))?;
+        self.stowed_ranged.remove(&c);
+        Ok(())
+    }
+    fn stowed_ranged(&self, c: ColonistId) -> Option<String> { self.stowed_ranged.get(&c).cloned() }
     fn health(&self, c: ColonistId) -> Option<(f32, f32)> {
         self.health.get(&c).copied()
     }
