@@ -120,8 +120,9 @@ fn animal_jade_lines_show_owner_orders_training_downing_and_keep_damage() {
     let output = animal_lines(Flags { downed: true, ..Flags::default() }, &data, Some(&def), Some("Dawn"), Some("Ada"), true, true, 100);
     let text: Vec<_> = output.iter().map(crate::core::line::Line::to_english).collect();
     assert_eq!(text[0], "Downed, wakes in 2 s");
-    assert_eq!(text[1], "Order: Follow");
-    assert_eq!(text[2], "Trained: Obedience 1/3");
+    assert!(text.iter().any(|line| line == "Tamed: Dawn"));
+    assert!(text.iter().any(|line| line == "Order: Follow"));
+    assert!(text.iter().any(|line| line == "Trained: Obedience 1/3"));
     assert!(text.iter().any(|line| line.starts_with("Health ")));
     assert!(text.iter().any(|line| line == "Bonded to Ada"));
     assert!(text.iter().any(|line| line == "Fed"));
@@ -137,13 +138,11 @@ fn animal_jade_hides_colony_details_without_visibility() {
 }
 
 fn test_animal_body() -> crate::core::health::CreatureBody {
-    use crate::core::body::{Damage, Kind, Side};
     use crate::core::health::{CreatureBody, HealthData, QUADRUPED};
     let source = std::fs::read_to_string(std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("data/foundry_settlements/foundry_health/body/quadruped.json")).unwrap();
     let (data, problems) = HealthData::load([("foundry_settlements", "body/quadruped", source.as_str())]);
     assert!(problems.is_empty());
     let mut body = CreatureBody::from_plan(QUADRUPED, data.plan(QUADRUPED).unwrap(), 1.5);
-    let torso = body.find(Kind::Torso, Side::Center).unwrap();
-    body.hurt(torso, 12.0, Damage::Blunt);
+    body.hit_raw(12.0, false, 7).unwrap();
     body
 }
