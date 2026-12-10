@@ -44,6 +44,7 @@ struct Trip {
     last_good: Pos,
     rescue: bool,
     exit_requested: bool,
+    persisted: bool,
 }
 
 #[derive(Default)]
@@ -71,7 +72,7 @@ pub fn track_mounted(host: &mut dyn ServerHost, level: LevelRef, rider: EntityRe
         nav.horses = horses;
         nav.dispatching = false;
         if tracked {
-            nav.trips.push(Trip { level, rider: rider_uuid, horse: horse_uuid, last_good, rescue: false, exit_requested: false });
+            nav.trips.push(Trip { level, rider: rider_uuid, horse: horse_uuid, last_good, rescue: false, exit_requested: false, persisted: false });
         }
     });
     tracked
@@ -83,9 +84,21 @@ pub fn restore_expected(level: LevelRef, rider: u128, horse: u128, last_good: Po
         if nav.dispatching || nav.trips.iter().any(|t| t.level == level && (t.rider == rider || t.horse == horse)) || !nav.horses.restore_expected(level, rider, horse) {
             return false;
         }
-        nav.trips.push(Trip { level, rider, horse, last_good, rescue: false, exit_requested: true });
+        nav.trips.push(Trip { level, rider, horse, last_good, rescue: false, exit_requested: true, persisted: true });
         true
     })
+}
+
+pub fn load_recovery(host: &mut dyn ServerHost, level: LevelRef) {
+    let Some(records) = super::animals::horse_recovery::read(host, level) else { return };
+    for record in records {
+        let _ = restore_expected(level, record.rider_uuid, record.horse_uuid, record.last_good);
+    }
+}
+
+fn finish_exit(outcome: ExitOutcome, off: bool, persisted: bool, finish: impl FnOnce() -> bool) -> ExitOutcome {
+    if outcome != ExitOutcome::Finished { return outcome; }
+    if !off || (persisted && !finish()) { ExitOutcome::Retry } else { ExitOutcome::Finished }
 }
 
 fn blocks_walk(tracked: bool, passenger: Option<bool>) -> bool {
@@ -119,7 +132,7 @@ pub fn take_recovery(host: &dyn ServerHost, level: LevelRef, rider: EntityRef) -
 
 pub fn tick(host: &mut dyn ServerHost, level: LevelRef, now: u64) {
     dispatch(level, |horses, trip| {
-        let outcome = horses.safe_exit(host, level, trip.rider, trip.last_good, now);
+        let mut outcome = horses.safe_exit(host, level, trip.rider, trip.last_good, now);
         if let ExitOutcome::MoveToward(target) = outcome {
             let rider = level.entity_by_uuid(&*host, EntityUuid(trip.rider));
             let horse = level.entity_by_uuid(&*host, EntityUuid(trip.horse));
@@ -131,7 +144,8 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, now: u64) {
                 }
             }
         }
-        let off = outcome == ExitOutcome::Rescue && level.entity_by_uuid(&*host, EntityUuid(trip.rider)).is_some_and(|r| r.is_passenger(&*host) == Some(false));
+        let off = level.entity_by_uuid(&*host, EntityUuid(trip.rider)).is_some_and(|r| r.is_passenger(&*host) == Some(false));
+        outcome = finish_exit(outcome, off, trip.persisted, || super::animals::horse_recovery::finish(host, level, trip.rider, trip.horse));
         (outcome, off)
     });
 }
@@ -219,6 +233,17 @@ mod tests {
         assert_eq!(progress.observe(state([1.0, 0.0, 0.0]), 100), ProgressStatus::Moving);
         assert_eq!(progress.observe(state([1.0, 0.0, 1.0]), 250), ProgressStatus::Waiting);
         assert_eq!(progress.observe(Steering { accepted: false, position: [1.0, 0.0, 1.0], on_ground: true }, 251), ProgressStatus::Stuck);
+    }
+
+    #[test]
+    fn persisted_record_is_removed_only_after_verified_off_and_acknowledged() {
+        let mut calls = 0;
+        assert_eq!(finish_exit(ExitOutcome::CheckNextTick, true, true, || { calls += 1; true }), ExitOutcome::CheckNextTick);
+        assert_eq!(finish_exit(ExitOutcome::Finished, false, true, || { calls += 1; true }), ExitOutcome::Retry);
+        assert_eq!(calls, 0);
+        assert_eq!(finish_exit(ExitOutcome::Finished, true, true, || { calls += 1; false }), ExitOutcome::Retry);
+        assert_eq!(finish_exit(ExitOutcome::Finished, true, true, || { calls += 1; true }), ExitOutcome::Finished);
+        assert_eq!(calls, 2);
     }
 
     #[test]

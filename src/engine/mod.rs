@@ -312,6 +312,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
         return;
     }
     let time = level.game_time(&*host).unwrap_or(0).max(0) as u64;
+    horse_nav::load_recovery(host, level);
     // REPAIR-RP2
     damage::set_now(time);
     run_deferred(host);
