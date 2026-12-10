@@ -199,10 +199,10 @@ def huts():
     for kind in ("barracks", "smith"):
         elements = [
             box([1, 0, 1], [15, 2, 15], up="wood", north="wood", east="wood", west="wood", south="wood", down="wood"),
-            box([1, 1, 1], [3, 12, 3], north="wood", east="wood", west="wood", south="wood", up="wood", down="wood"),
-            box([13, 1, 1], [15, 12, 3], north="wood", east="wood", west="wood", south="wood", up="wood", down="wood"),
-            box([1, 1, 13], [3, 12, 15], north="wood", east="wood", west="wood", south="wood", up="wood", down="wood"),
-            box([13, 1, 13], [15, 12, 15], north="wood", east="wood", west="wood", south="wood", up="wood", down="wood"),
+            box([1, 2, 1], [3, 12, 3], north="wood", east="wood", west="wood", south="wood", down="wood"),
+            box([13, 2, 1], [15, 12, 3], north="wood", east="wood", west="wood", south="wood", down="wood"),
+            box([1, 2, 13], [3, 12, 15], north="wood", east="wood", west="wood", south="wood", down="wood"),
+            box([13, 2, 13], [15, 12, 15], north="wood", east="wood", west="wood", south="wood", down="wood"),
             box([2, 10, 2], [14, 12, 14], north="wood", east="wood", west="wood", south="wood", up="wood", down="wood"),
             box([3, 2, 13], [13, 10, 14], north="plaster", east="plaster", west="plaster", south="plaster", up="plaster", down="plaster"),
             box([2, 2, 3], [3, 10, 13], east="plaster", west="plaster", north="plaster", south="plaster", up="plaster"),
@@ -218,7 +218,7 @@ def huts():
                 box([5, 2, 1], [11, 9, 2], north="wood", east="wood", west="wood", up="wood", down="wood"),
                 box([5, 2, 0.5], [11, 8, 1], north="iron", east="iron", west="iron", up="iron", down="iron"),
                 box([4, 9, 0], [12, 10, 2], north="iron", east="iron", west="iron", up="iron", down="iron"),
-                box([10, 4, 0], [11, 5, 0.75], north="brass", east="brass", west="brass", up="brass"),
+                box([10, 4, 0], [11, 5, 0.5], north="brass", west="brass", up="brass"),
             ])
         else:
             elements.extend([
@@ -228,7 +228,7 @@ def huts():
                 box([4, 2, 1], [12, 4, 9], north="wood", east="wood", west="wood", south="wood", up="wood", down="wood"),
                 box([5, 4, 2], [11, 5, 8], north="iron", east="iron", west="iron", south="iron", up="iron", down="iron"),
                 box([7, 5, 3], [9, 8, 6], north="iron", east="iron", west="iron", south="iron", up="iron", down="iron"),
-                box([11, 13, 10], [14, 19, 13], north="iron", east="iron", west="iron", south="iron", up="iron", down="iron"),
+                box([10.5, 13, 10], [13.5, 18, 13], north="iron", east="iron", west="iron", south="iron", up="iron"),
                 box([10, 18, 9], [15, 20, 14], north="brass", east="brass", west="brass", south="brass", up="brass", down="brass"),
             ])
         write(f"hut_{kind}", tex, elements)
