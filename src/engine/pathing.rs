@@ -1,12 +1,12 @@
 //! Colonists follow the mod's own paths (`core::pathing`); the brain's walking is the fallback.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Mutex;
 
 use mod_api::*;
 
 use super::state::steer;
-use crate::core::pathing::{Cell, Order, Walker};
+use crate::core::pathing::{Cell, Kind, Order, Walker};
 use crate::core::{Pos, Vec3};
 
 #[derive(Default)]
@@ -15,6 +15,7 @@ struct Follow {
     /// The navigation holds the mod's path (or the mod climbs), so the brain must not walk elsewhere.
     own: bool,
     sprint_managed: bool,
+    swimming: bool,
 }
 
 static FOLLOWS: Mutex<Option<HashMap<EntityRef, Follow>>> = Mutex::new(None);
@@ -67,6 +68,25 @@ pub fn walk(host: &mut dyn ServerHost, level: LevelRef, entity: EntityRef, goal:
     }
     let mut follow = follows(|m| m.remove(&entity)).unwrap_or_default();
     follow.sprint_managed |= sprint.is_some();
+    if entity.is_in_water(&*host) == Some(true) {
+        let water = |p| super::fire::is_water(&*host, level, p);
+        let feet = at.map(|n| n.floor() as i32);
+        let head = [feet[0], (at[1] + 1.6).floor() as i32, feet[2]];
+        if water(head) {
+            if let Some(next) = surface_step(feet, &water, &|p| cell(&*host, level, p)) {
+                let velocity = swim_velocity(at, next);
+                mob.stop(host);
+                follow.own = true;
+                follow.swimming = true;
+                follows(|m| m.insert(entity, follow));
+                if let Err(e) = entity.set_delta_movement(host, velocity) {
+                    log::debug!("foundry: swimming velocity refused: {e:?}");
+                }
+                return;
+            }
+        }
+    }
+    follow.swimming = false;
     let (order, doors) = follow.walker.drive(&|p| cell(&*host, level, p), at, goal, now);
     follow.own = order != Order::Vanilla;
     follows(|m| m.insert(entity, follow));
@@ -75,6 +95,8 @@ pub fn walk(host: &mut dyn ServerHost, level: LevelRef, entity: EntityRef, goal:
     }
     match order {
         Order::Follow(nodes) => {
+            let cautious = nodes.first().is_some_and(|p| ledge(&|p| cell(&*host, level, p), at, *p));
+            let speed = if cautious { speed * 0.3 } else { speed };
             let nodes = nodes.iter().map(|p| PathNode::new([f64::from(p[0]), f64::from(p[1]), f64::from(p[2])])).collect();
             if let Err(e) = mob.move_to_path(host, nodes, speed) {
                 log::debug!("foundry: the navigation refused a path: {e:?}");
@@ -82,7 +104,9 @@ pub fn walk(host: &mut dyn ServerHost, level: LevelRef, entity: EntityRef, goal:
         }
         Order::Climb(velocity) => {
             mob.stop(host);
-            let _ = entity.set_delta_movement(host, velocity);
+            if let Err(e) = entity.set_delta_movement(host, velocity) {
+                log::debug!("foundry: climbing velocity refused: {e:?}");
+            }
         }
         Order::Vanilla => {}
     }
@@ -95,6 +119,11 @@ pub fn stop(host: &mut dyn ServerHost, level: LevelRef, entity: EntityRef) {
     if follow.sprint_managed {
         let _ = entity.set_sprinting(host, false);
     }
+    if follow.swimming {
+        if let Err(e) = entity.set_delta_movement(host, [0.0; 3]) {
+            log::debug!("foundry: swimming stop refused: {e:?}");
+        }
+    }
     if follow.own {
         if let Some(mob) = host.mob(entity) {
             mob.stop(host);
@@ -104,6 +133,76 @@ pub fn stop(host: &mut dyn ServerHost, level: LevelRef, entity: EntityRef) {
         for p in follow.walker.release(at) {
             set_open(host, level, p, false);
         }
+    }
+}
+
+fn ledge(read: &dyn Fn(Pos) -> Cell, at: Vec3, next: Pos) -> bool {
+    let x = at[0].floor() as i32;
+    let z = at[2].floor() as i32;
+    let y = (at[1] - 0.05).floor() as i32;
+    let dx = (next[0] - x).signum();
+    let dz = (next[2] - z).signum();
+    if dx == 0 && dz == 0 || read([x, y, z]).solid.is_none() {
+        return false;
+    }
+    let side = if dx != 0 { [0, 1] } else { [1, 0] };
+    [-1, 1].into_iter().any(|s| {
+        let p = [next[0] + side[0] * s, y, next[2] + side[1] * s];
+        let c = read(p);
+        c.kind != Kind::Water && c.solid.is_none()
+    })
+}
+
+fn surface_step(start: Pos, water: &dyn Fn(Pos) -> bool, read: &dyn Fn(Pos) -> Cell) -> Option<Pos> {
+    let mut queue = VecDeque::from([(start, start)]);
+    let mut seen = HashSet::from([start]);
+    while let Some((p, first)) = queue.pop_front() {
+        let head = [p[0], p[1] + 2, p[2]];
+        let head_cell = read(head);
+        if p != start && !water(head) && head_cell.kind != Kind::Danger && head_cell.solid.is_none() {
+            return Some(first);
+        }
+        if seen.len() >= 512 { break; }
+        for d in [[0, 1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1], [0, -1, 0]] {
+            let n = [p[0] + d[0], p[1] + d[1], p[2] + d[2]];
+            if (0..3).any(|i| (n[i] - start[i]).abs() > 8) || seen.contains(&n) || !water(n) { continue; }
+            let c = read(n);
+            let above = read([n[0], n[1] + 1, n[2]]);
+            if c.kind == Kind::Danger || c.solid.is_some() || above.kind == Kind::Danger || above.solid.is_some() { continue; }
+            seen.insert(n);
+            queue.push_back((n, if p == start { n } else { first }));
+        }
+    }
+    None
+}
+
+fn swim_velocity(at: Vec3, next: Pos) -> Vec3 {
+    let toward = |want: f64, have: f64| (want - have).clamp(-0.12, 0.12);
+    [toward(f64::from(next[0]) + 0.5, at[0]), toward(f64::from(next[1]) + 0.5, at[1]), toward(f64::from(next[2]) + 0.5, at[2])]
+}
+
+#[cfg(test)]
+mod movement_tests {
+    use super::*;
+
+    const FLOOR: Cell = Cell { kind: Kind::Plain, solid: Some((0.0, 1.0)), shut: false };
+    const WATER: Cell = Cell { kind: Kind::Water, solid: None, shut: false };
+
+    #[test]
+    fn submerged_path_finds_open_surface_around_a_ceiling() {
+        let water = |p: Pos| p[1] <= 2 && p[0].abs() <= 2 && p[2].abs() <= 2;
+        let read = |p: Pos| if p == [0, 3, 0] { FLOOR } else if water(p) { WATER } else { Cell::AIR };
+        let step = surface_step([0, 0, 0], &water, &read).unwrap();
+        assert_ne!(step, [0, -1, 0]);
+        assert_eq!(surface_step([0, 0, 0], &|_| true, &|_| WATER), None);
+    }
+
+    #[test]
+    fn edge_caution_requires_live_support_and_a_drop_to_the_side() {
+        let read = |p: Pos| if p[1] == -1 && p[2] == 0 { FLOOR } else { Cell::AIR };
+        assert!(ledge(&read, [0.5, 0.0, 0.5], [1, 0, 0]));
+        assert!(!ledge(&|_| Cell::AIR, [0.5, 0.0, 0.5], [1, 0, 0]));
+        assert!(!ledge(&|_| FLOOR, [0.5, 0.0, 0.5], [1, 0, 0]));
     }
 }
 
