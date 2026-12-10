@@ -11,7 +11,7 @@
     "L": "minecraft:lapis_lazuli",
     "R": "minecraft:redstone",
     "I": "minecraft:iron_ingot",
-    "W": "foundry_settlements:tin_cable_1x"
+    "W": "foundry_settlements:copper_cable_1x"
   },
   "result": {
     "id": "foundry_settlements:solar_panel_ulv",

@@ -10,7 +10,7 @@
     "I": "minecraft:iron_nugget",
     "G": "minecraft:glass",
     "R": "minecraft:glowstone_dust",
-    "W": "foundry_settlements:tin_cable_1x"
+    "W": "foundry_settlements:copper_cable_1x"
   },
   "result": {
     "id": "foundry_settlements:electric_light",
