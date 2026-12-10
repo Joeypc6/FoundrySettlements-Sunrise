@@ -45,9 +45,8 @@ pub(super) fn page<'a>(mut b: Rows<'a>, live: &Live) -> Sheet<'a> {
     b.push(Row::Header(Txt::key("ui.foundry_settlements.butcher_state")));
     b.push(Row::pair(Txt::key("ui.foundry_settlements.butcher_waiting"), Txt::lit(waiting.to_string())));
     b.push(Row::pair(Txt::key("ui.foundry_settlements.butcher_meat"), Txt::lit(meat.to_string())));
-    match worker(camp) {
-        Some((name, skill)) => b.push(Row::pair(Txt::key("ui.foundry_settlements.butcher_cook"), Txt::Template { en: "%s (%s)".into(), args: vec![Txt::lit(name), Txt::lit(skill.to_string())] })),
-        None => b.push(Row::text(Txt::key("ui.foundry_settlements.butcher_hint_worker"), Tone::Bad)),
+    if let Some((name, skill)) = worker(camp) {
+        b.push(Row::pair(Txt::key("ui.foundry_settlements.butcher_cook"), Txt::Template { en: "%s (%s)".into(), args: vec![Txt::lit(name), Txt::lit(skill.to_string())] }));
     }
     for hint in hints(camp) {
         b.push(Row::text(hint, Tone::Bad));

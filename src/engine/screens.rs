@@ -324,7 +324,7 @@ pub(crate) fn window_button(host: &mut dyn ServerHost, uuid: u128, raw: i32) {
             let d = [at[0] - f64::from(pos[0]) - 0.5, at[1] - f64::from(pos[1]) - 0.5, at[2] - f64::from(pos[2]) - 0.5];
             d.iter().map(|v| v * v).sum::<f64>() <= 64.0
         });
-        let present = host.level(DIMENSION).and_then(|l| l.block_state(&*host, pos)).and_then(|s| s.block().id(&*host)).is_some_and(|id| id == crate::core::animals::BUTCHER_TABLE);
+        let present = player.entity().level(&*host).filter(|level| level.dimension().id(&*host) == Some(DIMENSION)).and_then(|l| l.block_state(&*host, pos)).and_then(|s| s.block().id(&*host)).is_some_and(|id| id == crate::core::animals::BUTCHER_TABLE);
         if !near || !present { return }
     }
     // REPAIR-RP2 / REPAIR-RP5
