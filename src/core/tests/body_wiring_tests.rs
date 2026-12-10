@@ -10,6 +10,71 @@ fn near(a: f32, b: f32) -> bool {
 }
 
 #[test]
+fn profile_spread_splits_fractional_damage_and_respects_parent_capacity() {
+    let profiles = crate::core::damage_types::Registry::shipped();
+    let sources = crate::core::damage_types::SourceRegistry::shipped();
+    let kind = sources.classify("minecraft:fall", None, None, &profiles);
+    let mut body = Body::new();
+    let foot = body.find(Kind::Foot, Side::Left).unwrap();
+    let parent = body.parts[foot].parent.unwrap();
+    let mut hit = blow("minecraft:fall", None, 6.5);
+    hit.part = Some((Kind::Foot, Side::Left));
+    let result = body_armour::apply_hit_kind(&mut body, &mut Rng::new(7), &hit, None, 1.0, kind);
+    assert_eq!(result.blows.len(), 2);
+    assert!(near(result.dealt, 6.5));
+    assert!(near(result.blows[1].damage / body::DAMAGE_SCALE, 1.3));
+    assert_eq!(result.blows[1].part, parent);
+    assert_eq!(body.parts[parent].injuries.last().unwrap().kind, Damage::Blunt);
+    assert_eq!(body.parts[parent].injuries.last().unwrap().rate, 0.0);
+
+    let mut limited = Body::new();
+    let prior = limited.parts[parent].max_hp - 3.6;
+    limited.parts[parent].injuries.push(body::Injury::new(Damage::Blunt, prior, 0.0));
+    let result = body_armour::apply_hit_kind(&mut limited, &mut Rng::new(7), &hit, None, 1.0, kind);
+    assert!(near(result.dealt, 6.5));
+    assert!(near(result.blows[1].damage, 3.6));
+
+    let mut limited = Body::new();
+    let prior = limited.parts[parent].max_hp - 2.9;
+    limited.parts[parent].injuries.push(body::Injury::new(Damage::Blunt, prior, 0.0));
+    let result = body_armour::apply_hit_kind(&mut limited, &mut Rng::new(7), &hit, None, 1.0, kind);
+    assert_eq!(result.blows.len(), 1);
+    assert!(near(result.dealt, 6.5));
+}
+
+#[test]
+fn profile_spread_requires_parent_and_one_post_armour_hp() {
+    let profiles = crate::core::damage_types::Registry::shipped();
+    let sources = crate::core::damage_types::SourceRegistry::shipped();
+    let kind = sources.classify("minecraft:fall", None, None, &profiles);
+    for (part, amount, missing, count) in [(Kind::Foot, 4.99, false, 1), (Kind::Foot, 5.0, false, 2), (Kind::Torso, 5.0, false, 1), (Kind::Foot, 5.0, true, 1)] {
+        let mut body = Body::new();
+        let side = if part == Kind::Torso { Side::Center } else { Side::Left };
+        let idx = body.find(part, side).unwrap();
+        if missing { let parent = body.parts[idx].parent.unwrap(); body.parts[parent].state = body::State::Missing; }
+        let mut hit = blow("minecraft:fall", None, amount);
+        hit.part = Some((part, side));
+        let result = body_armour::apply_hit_kind(&mut body, &mut Rng::new(7), &hit, None, 1.0, kind);
+        assert_eq!(result.blows.len(), count);
+    }
+}
+
+#[test]
+fn profile_spread_override_is_applied_without_changing_omitted_default() {
+    let mut profiles = crate::core::damage_types::Registry::shipped();
+    profiles.insert_json("other:cut", r#"{"armour":"sharp","injury":"cut","spread":0.5}"#).unwrap();
+    let mut sources = crate::core::damage_types::SourceRegistry::shipped();
+    sources.insert_json("other:hit", r#"{"profile":"other:cut"}"#, &profiles).unwrap();
+    let mut body = Body::new();
+    let mut hit = blow("other:hit", None, 3.0);
+    hit.part = Some((Kind::Hand, Side::Left));
+    let kind = sources.classify(&hit.source, None, None, &profiles);
+    let result = body_armour::apply_hit_kind(&mut body, &mut Rng::new(7), &hit, None, 1.0, kind);
+    assert!(near(result.blows[1].damage / body::DAMAGE_SCALE, 1.5));
+    assert_eq!(profiles.get("foundry_settlements:cut").unwrap().spread, 0.0);
+}
+
+#[test]
 fn damage_profile_modifiers_reach_wound_and_survive_save() {
     let mut profiles = crate::core::damage_types::Registry::shipped();
     profiles.insert_json("other:cut", r#"{"armour":"sharp","injury":"cut","bleed":2.0,"pain":0.5,"organ_reach":false}"#).unwrap();
