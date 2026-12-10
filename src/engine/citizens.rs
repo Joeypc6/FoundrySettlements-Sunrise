@@ -14,6 +14,8 @@
 //! item (`sync`, a few times a second when something changed).
 
 use super::state::with_state;
+use super::action_poses::ActionPose;
+use std::time::Instant;
 use super::{lang, COLONIST, DIMENSION};
 use crate::core::apparel::Apparel;
 use crate::core::body_look::{self, Len, LimbSig};
@@ -39,8 +41,11 @@ pub struct Look {
     /// Texture variant (1-based) and skin suffix index.
     pub variant: u8,
     pub suffix: u8,
-    /// The main-hand item id, empty for an empty hand.
+    /// The right-hand item id, empty for an empty hand.
     pub hand: String,
+    pub main_stack: Option<ItemStack>,
+    pub off_stack: Option<ItemStack>,
+    pub head_stack: Option<ItemStack>,
     /// Worn armour, head to feet.
     pub armour: Vec<Worn>,
     /// At a job now (MineColonies' `RENDER_META_WORKING`): work gear shows.
@@ -52,6 +57,8 @@ pub struct Look {
     pub pose: u8,
     /// The activity it plays at its spot (`Activity::ALL` index + 1, 0 for none): its gestures.
     pub act: u8,
+    pub action: u8,
+    pub action_ticks: u16,
     /// AP0: the citizen model's own clothes (the job outfit) are worn over the underwear. False for
     /// a new colonist: the underwear-only body is drawn. The underwear itself is always drawn.
     pub outfit: bool,
@@ -122,7 +129,9 @@ static TOKEN: OnceLock<ToClient<Looks>> = OnceLock::new();
 struct Seen {
     look: Look,
     hand: Option<ItemStack>,
+    off: Option<ItemStack>,
     head: Option<ItemStack>,
+    cue_at: Instant,
 }
 
 /// Client: the looks last received, by entity id.
@@ -1014,16 +1023,24 @@ pub(super) fn draw_lying_citizen(
     if drawn { Ok(()) } else { Err(format!("no sprite {sprite}")) }
 }
 
+fn holds_on_side(sig: &LimbSig, side: crate::core::body::Side) -> bool {
+    use crate::core::body::Kind;
+    use body_look::{LimbState, LIMB_SLOTS};
+    let slot = |kind| LIMB_SLOTS.iter().position(|s| *s == (kind, side)).map_or(LimbState::Natural, |i| sig.0[i]);
+    let arm = slot(Kind::Arm);
+    arm != LimbState::Missing && (arm != LimbState::Natural || slot(Kind::Hand) != LimbState::Missing)
+}
+
 pub struct CitizenLayer;
 
 impl EntityRenderLayer for CitizenLayer {
     fn submit(&self, entity: &EntityRenderState, _model: Option<&dyn FrameModel>, draw: &mut dyn BlockEntityDrawContext, _stock: &mut dyn StockLayerDraw) -> Result<(), String> {
         let Some(living) = entity.living.as_ref() else { return Ok(()) };
-        let Seen { mut look, mut hand, head } = SEEN
+        let Seen { mut look, mut hand, mut off, head, cue_at } = SEEN
             .lock()
             .ok()
             .and_then(|g| g.as_ref().and_then(|m| m.get(&entity.id).cloned()))
-            .unwrap_or_else(|| Seen { look: default_look(entity.id), hand: None, head: None });
+            .unwrap_or_else(|| Seen { look: default_look(entity.id), hand: None, off: None, head: None, cue_at: Instant::now() });
         if !look.outfit {
             // The underwear-only body shows no job gear.
             look.job = "none".into();
@@ -1034,8 +1051,11 @@ impl EntityRenderLayer for CitizenLayer {
         // BN2: the body's missing and fitted parts: limb lengths bake into the model, hidden limbs switch off below.
         let sig = body_look::decode(&look.limbs);
         let dims = body_look::dims(&sig);
-        if !body_look::holds_item(&sig) {
+        if !holds_on_side(&sig, crate::core::body::Side::Right) {
             hand = None;
+        }
+        if !holds_on_side(&sig, crate::core::body::Side::Left) {
+            off = None;
         }
         let Ok(mut guard) = MODELS.lock() else { return Ok(()) };
         let models = guard.get_or_insert_with(HashMap::new);
@@ -1055,6 +1075,20 @@ impl EntityRenderLayer for CitizenLayer {
         let brk = BreakVisual::from_u8(look.brk);
         let body_pose = forced_pose(brk).unwrap_or(look.pose);
         pose(root, body_pose, act, entity.age);
+        if body_pose == 0 && look.brk == 0 {
+            if let Some(action) = ActionPose::from_code(look.action) {
+                let elapsed = f32::from(look.action_ticks) / 100.0 + cue_at.elapsed().as_secs_f32() * 20.0;
+                let (pitch, yaw) = root.get_child("head").map_or((0.0, 0.0), |h| (h.x_rot, h.y_rot));
+                if let Some(rot) = action.rotations(elapsed, pitch, yaw) {
+                    if let Some(arm) = root.get_child_mut("right_arm") {
+                        [arm.x_rot, arm.y_rot, arm.z_rot] = rot.right;
+                    }
+                    if let (Some(arm), Some(left)) = (root.get_child_mut("left_arm"), rot.left) {
+                        [arm.x_rot, arm.y_rot, arm.z_rot] = left;
+                    }
+                }
+            }
+        }
         apply_break(root, brk, entity.age);
         if body_pose == Pose::Crawl as u8 {
             crawl_limbs(root, living.walk_animation_pos);
@@ -1081,7 +1115,7 @@ impl EntityRenderLayer for CitizenLayer {
         draw_armour(draw, root, &look.armour, tint, &sig);
         draw_red_eyes(draw, root, brk);
         draw_mark(draw, entity.age, look.mark);
-        if let (Some(stack), Some(h)) = (head.as_ref(), root.get_child("head")) {
+        if let (Some(stack), Some(h)) = (head.as_ref(), root.get_child("head").filter(|h| h.visible)) {
             // CustomHeadLayer: on the head along its pose.
             draw.push();
             draw.translate([h.x / 16.0, h.y / 16.0, h.z / 16.0]);
@@ -1094,8 +1128,8 @@ impl EntityRenderLayer for CitizenLayer {
             draw.item(stack, ItemDisplayContext::Head, None, entity.id as i32);
             draw.pop();
         }
-        if let (Some(stack), Some(arm)) = (hand.as_ref(), root.get_child("right_arm")) {
-            // ItemInHandLayer: to the hand along the arm's pose, then the held-item turn.
+        for (stack, part, left) in [(hand.as_ref(), "right_arm", false), (off.as_ref(), "left_arm", true)] {
+            let (Some(stack), Some(arm)) = (stack, root.get_child(part).filter(|arm| arm.visible)) else { continue };
             draw.push();
             draw.translate([arm.x / 16.0, arm.y / 16.0, arm.z / 16.0]);
             draw.rotate_about([0.0, 0.0, 1.0], arm.z_rot.to_degrees(), [0.0; 3]);
@@ -1103,8 +1137,9 @@ impl EntityRenderLayer for CitizenLayer {
             draw.rotate_about([1.0, 0.0, 0.0], arm.x_rot.to_degrees(), [0.0; 3]);
             draw.rotate_about([1.0, 0.0, 0.0], -90.0, [0.0; 3]);
             draw.rotate_about([0.0, 1.0, 0.0], 180.0, [0.0; 3]);
-            draw.translate([1.0 / 16.0, 0.125, -0.625]);
-            draw.item(stack, ItemDisplayContext::ThirdPersonRightHand, None, entity.id as i32);
+            draw.translate([if left { -1.0 / 16.0 } else { 1.0 / 16.0 }, 0.125, -0.625]);
+            let context = if left { ItemDisplayContext::ThirdPersonLeftHand } else { ItemDisplayContext::ThirdPersonRightHand };
+            draw.item(stack, context, None, entity.id as i32);
             draw.pop();
         }
         draw.pop();
@@ -1302,7 +1337,7 @@ pub(super) fn mul_tint(color: u32, tint: u32) -> u32 {
 
 /// Before any look arrived: an unemployed citizen chosen by the entity id.
 fn default_look(id: u32) -> Look {
-    Look { id, job: "none".into(), female: id % 2 == 0, variant: (id % 3) as u8 + 1, suffix: (id / 3 % 4) as u8, hand: String::new(), armour: Vec::new(), working: false, meta: Vec::new(), pose: 0, act: 0, outfit: false, brk: 0, garments: Vec::new(), limbs: Vec::new(), mark: 0 }
+    Look { id, job: "none".into(), female: id % 2 == 0, variant: (id % 3) as u8 + 1, suffix: (id / 3 % 4) as u8, hand: String::new(), main_stack: None, off_stack: None, head_stack: None, armour: Vec::new(), working: false, meta: Vec::new(), pose: 0, act: 0, action: 0, action_ticks: 0, outfit: false, brk: 0, garments: Vec::new(), limbs: Vec::new(), mark: 0 }
 }
 
 /// Client: hides the villager body (and the layers drawn on it) of every colonist.
@@ -1344,9 +1379,11 @@ pub fn register(r: &mut dyn Registrar) {
         let mut seen = SEEN.lock().ok().and_then(|g| g.clone()).filter(|m| m.len() <= 1024).unwrap_or_default();
         load_assets(host, looks.all.iter().flat_map(|l| &l.armour));
         for look in looks.all {
-            let hand = stack_of(&look.hand);
-            let head = look.armour.iter().find(|w| w.slot == 0 && w.asset.is_empty()).and_then(|w| stack_of(&w.item));
-            seen.insert(look.id, Seen { look, hand, head });
+            let hand = look.main_stack.clone().or_else(|| stack_of(&look.hand));
+            let off = look.off_stack.clone();
+            let head = look.armour.iter().find(|w| w.slot == 0 && w.asset.is_empty()).and_then(|w| look.head_stack.clone().or_else(|| stack_of(&w.item)));
+            let cue_at = cue_received_at(seen.get(&look.id), &look, Instant::now());
+            seen.insert(look.id, Seen { look, hand, off, head, cue_at });
         }
         if let Ok(mut g) = SEEN.lock() {
             *g = Some(seen);
@@ -1365,20 +1402,57 @@ pub fn look_traits(name: &str, look_uuid: u128) -> (bool, u8, u8) {
     crate::core::corpses::look_traits(name, look_uuid)
 }
 
+fn project_hands<T>(body: &crate::core::body::Body, main: Option<T>, off: Option<T>) -> (Option<T>, Option<T>) {
+    use crate::core::body::Side;
+    let hands = crate::core::hand_use::working_hands(body, crate::core::hand_use::MIN_HAND_EFFICIENCY);
+    match (hands.main_hand(), hands.off_hand()) {
+        (Some(Side::Right), Some(Side::Left)) => (main, off),
+        (Some(Side::Right), _) => (main, None),
+        (Some(Side::Left), _) => (None, main),
+        _ => (None, None),
+    }
+}
+
+fn cue_received_at(old: Option<&Seen>, look: &Look, now: Instant) -> Instant {
+    old.filter(|old| old.look.action == look.action && old.look.action_ticks == look.action_ticks)
+        .map_or(now, |old| old.cue_at)
+}
+
+static ACTION_EVENTS: Mutex<Option<HashMap<u128, (ActionPose, u64)>>> = Mutex::new(None);
+
+pub(super) fn emit_action_cue(uuid: u128, action: ActionPose, time: u64) {
+    if let Ok(mut events) = ACTION_EVENTS.lock() {
+        let events = events.get_or_insert_with(HashMap::new);
+        events.retain(|_, (kind, at)| time >= *at && time - *at < kind.duration() as u64);
+        events.insert(uuid, (action, time));
+    }
+}
+
+fn event_cue(uuid: u128, time: u64) -> Option<(u8, u16)> {
+    let events = ACTION_EVENTS.lock().ok()?;
+    let (action, at) = *events.as_ref()?.get(&uuid)?;
+    let elapsed = time.checked_sub(at)?;
+    (elapsed < action.duration() as u64).then_some((action.code(), (elapsed * 100) as u16))
+}
+
 /// Server: what each loaded colonist looks like and holds.
-fn looks(host: &dyn ServerHost, level: LevelRef) -> Looks {
+fn looks(host: &dyn ServerHost, level: LevelRef, time: u64) -> Looks {
     with_state(|s| {
         let mut all = Vec::new();
         for camp in &s.camps {
             for c in &camp.colonists {
                 let Some(e) = level.entity_by_uuid(host, EntityUuid(c.uuid)) else { continue };
                 let host: &dyn Host = host;
-                let hand = s.cargo.get(&c.uuid).and_then(|cargo| cargo.hand.as_ref()).and_then(|st| st.item().id(host).map(str::to_owned)).unwrap_or_default();
+                let living = host.living(e);
+                let equipment = |slot| living.and_then(|l| l.with_equipment(host, slot, |v| v.project()).flatten());
+                let main_stack = equipment(EquipmentSlot::MainHand).or_else(|| s.cargo.get(&c.uuid).and_then(|cargo| cargo.hand.clone()));
+                let off_stack = equipment(EquipmentSlot::OffHand);
+                let head_stack = equipment(EquipmentSlot::Head);
+                let hand = main_stack.as_ref().and_then(|st| st.item().id(host).map(str::to_owned)).unwrap_or_default();
                 let hand_id = hand.clone();
                 let carried = s.cargo.get(&c.uuid).map(|cargo| cargo.counts(host)).unwrap_or_default();
                 let working = camp.rt.claims.values().any(|id| *id == c.id);
                 let trade = crate::core::camp::Camp::trade(c);
-                let living = host.living(e);
                 let armour = living.map(|living| worn(host, living)).unwrap_or_default();
                 log_once(&format!("look {} {}", c.name, armour.len()), || format!("foundry: look {} living {} worn {:?}", c.name, living.is_some(), armour.iter().map(|w| (&w.item, &w.asset)).collect::<Vec<_>>()));
                 let (female, variant, suffix) = look_traits(&c.name, c.look_id());
@@ -1415,7 +1489,29 @@ fn looks(host: &dyn ServerHost, level: LevelRef) -> Looks {
                 };
                 // What it plays with, in its hand (a book, cards, a cue...), over what it carries.
                 let prop = Activity::ALL.get((act as usize).wrapping_sub(1)).and_then(|a| a.prop());
+                let main_stack = if let Some(prop) = prop {
+                    Identifier::parse(prop).ok().and_then(|id| host.item_key(&id)).and_then(|key| ItemStack::new(key, 1))
+                } else {
+                    main_stack
+                };
                 let hand = prop.map_or(hand, str::to_owned);
+                let (main_stack, off_stack) = project_hands(&c.body, main_stack, off_stack);
+                let (hand, _) = project_hands(&c.body, Some(hand), None);
+                let hand = hand.unwrap_or_default();
+                let (action, action_ticks) = event_cue(c.uuid, time).or_else(|| {
+                    let task = c.task.as_ref()?;
+                    let stage = task.stages.front()?;
+                    if task.worked == 0 { return None; }
+                    let pos = e.position(host)?;
+                    let d2: f64 = (0..3).map(|i| (pos[i] - (stage.at[i] as f64 + if i == 1 { 0.0 } else { 0.5 })).powi(2)).sum();
+                    let reach = if matches!(stage.action, crate::core::jobs::Action::Attack { .. }) { crate::core::jobs::MELEE2 } else { crate::core::jobs::REACH2 };
+                    if d2 > reach { return None; }
+                    match stage.action {
+                        crate::core::jobs::Action::Break { .. } | crate::core::jobs::Action::Attack { .. } =>
+                            Some((ActionPose::Swing.code(), (task.worked % 600) as u16)),
+                        _ => None,
+                    }
+                }).unwrap_or((0, 0));
                 all.push(Look {
                     id: e.id(),
                     job: trade.map_or("none", |w| w.name()).to_owned(),
@@ -1423,11 +1519,16 @@ fn looks(host: &dyn ServerHost, level: LevelRef) -> Looks {
                     variant,
                     suffix,
                     hand,
+                    main_stack,
+                    off_stack,
+                    head_stack,
                     armour,
                     working,
                     meta: meta(&carried, &hand_id, trade.map_or("none", |w| w.name()), working),
                     pose,
                     act,
+                    action,
+                    action_ticks,
                     outfit: job_outfit(&c.apparel),
                     brk: visual_of(c).as_u8(),
                     garments: worn_garments(c.apparel.worn()),
@@ -1449,11 +1550,16 @@ fn looks(host: &dyn ServerHost, level: LevelRef) -> Looks {
                     variant,
                     suffix,
                     hand: String::new(),
+                    main_stack: None,
+                    off_stack: None,
+                    head_stack: None,
                     armour: Vec::new(),
                     working: false,
                     meta: Vec::new(),
                     pose,
                     act: 0,
+                    action: 0,
+                    action_ticks: 0,
                     outfit: job_outfit(&rec.colonist.apparel),
                     brk: 0,
                     garments: worn_garments(rec.colonist.apparel.worn()),
@@ -1472,11 +1578,16 @@ fn looks(host: &dyn ServerHost, level: LevelRef) -> Looks {
                         variant,
                         suffix,
                         hand: String::new(),
+                        main_stack: None,
+                        off_stack: None,
+                        head_stack: None,
                         armour: Vec::new(),
                         working: false,
                         meta: Vec::new(),
                         pose: 0,
                         act: 0,
+                        action: 0,
+                        action_ticks: 0,
                         outfit: false,
                         brk: 0,
                         garments: Vec::new(),
@@ -1495,11 +1606,16 @@ fn looks(host: &dyn ServerHost, level: LevelRef) -> Looks {
                         variant,
                         suffix,
                         hand: String::new(),
+                        main_stack: None,
+                        off_stack: None,
+                        head_stack: None,
                         armour: Vec::new(),
                         working: false,
                         meta: Vec::new(),
                         pose: 0,
                         act: 0,
+                        action: 0,
+                        action_ticks: 0,
                         outfit: false,
                         brk: 0,
                         garments: Vec::new(),
@@ -1521,11 +1637,16 @@ fn looks(host: &dyn ServerHost, level: LevelRef) -> Looks {
                     variant,
                     suffix,
                     hand: String::new(),
+                    main_stack: None,
+                    off_stack: None,
+                    head_stack: None,
                     armour: Vec::new(),
                     working: false,
                     meta: Vec::new(),
                     pose: 0,
                     act: 0,
+                    action: 0,
+                    action_ticks: 0,
                     outfit: false,
                     brk: 0,
                     garments: Vec::new(),
@@ -1693,7 +1814,7 @@ pub fn sync(host: &mut dyn ServerHost, level: LevelRef, time: u64) {
         return;
     }
     let Some(token) = TOKEN.get() else { return };
-    let now = looks(&*host, level);
+    let now = looks(&*host, level, time);
     let Ok(mut last) = LAST.lock() else { return };
     let changed = last.as_ref().is_none_or(|(l, at)| *l != now || time >= at + 100 || time < *at);
     if changed {
@@ -1707,6 +1828,91 @@ pub fn sync(host: &mut dyn ServerHost, level: LevelRef, time: u64) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn equipment_look_preserves_stack_snapshots_on_wire() {
+        let mut look = default_look(42);
+        use mod_api::prelude::ItemsHost;
+        let mut host = mod_api::testing::FakeHost::new();
+        let ids: Vec<_> = ["minecraft:diamond_sword", "minecraft:shield", "minecraft:carved_pumpkin"]
+            .iter().map(|id| Identifier::parse(id).unwrap()).collect();
+        host.registries.resolve_items(ids.clone()).unwrap();
+        let mut main = ItemStack::of(host.item_key(&ids[0]).unwrap());
+        main.set_damage(12);
+        look.main_stack = Some(main);
+        look.off_stack = Some(ItemStack::of(host.item_key(&ids[1]).unwrap()));
+        look.head_stack = Some(ItemStack::of(host.item_key(&ids[2]).unwrap()));
+        look.action = ActionPose::DrawBow.code();
+        look.action_ticks = 1275;
+        look.armour = (0..4).map(|slot| Worn { slot, item: format!("test:armour_{slot}"), asset: "test:asset".into(), color: slot as i32 }).collect();
+        let mut writer = mod_api::wire::Writer::new();
+        writer.put(&look);
+        let bytes = writer.into_bytes();
+        let decoded: Look = mod_api::wire::Reader::new(&bytes).take().unwrap();
+        assert_eq!(decoded, look);
+    }
+
+    #[test]
+    fn hand_projection_follows_live_body_and_survives_wire() {
+        use crate::core::body::{Body, Kind, Side, State};
+        use mod_api::prelude::ItemsHost;
+        let mut host = mod_api::testing::FakeHost::new();
+        let ids: Vec<_> = ["minecraft:diamond_sword", "minecraft:shield"].iter().map(|id| Identifier::parse(id).unwrap()).collect();
+        host.registries.resolve_items(ids.clone()).unwrap();
+        let mut main = ItemStack::of(host.item_key(&ids[0]).unwrap());
+        main.set_damage(12);
+        let off = ItemStack::of(host.item_key(&ids[1]).unwrap());
+        let mut body = Body::new();
+        for expected in [(Some(main.clone()), Some(off.clone())), (None, Some(main.clone())), (None, None)] {
+            let (right, left) = project_hands(&body, Some(main.clone()), Some(off.clone()));
+            assert_eq!((right.clone(), left.clone()), expected);
+            let mut look = default_look(42);
+            look.main_stack = right;
+            look.off_stack = left;
+            let mut writer = mod_api::wire::Writer::new();
+            writer.put(&look);
+            let decoded: Look = mod_api::wire::Reader::new(&writer.into_bytes()).take().unwrap();
+            assert_eq!(decoded, look);
+            if body.find(Kind::Hand, Side::Right).is_some_and(|i| !body.is_missing(i)) {
+                body.force_state(body.find(Kind::Hand, Side::Right).unwrap(), State::Missing);
+            } else {
+                body.force_state(body.find(Kind::Hand, Side::Left).unwrap(), State::Missing);
+            }
+        }
+    }
+
+    #[test]
+    fn unchanged_packets_do_not_restart_a_cue() {
+        let mut look = default_look(1);
+        look.action = ActionPose::Swing.code();
+        look.action_ticks = 100;
+        let start = Instant::now();
+        let seen = Seen { look: look.clone(), hand: None, off: None, head: None, cue_at: start };
+        let later = start + std::time::Duration::from_millis(250);
+        assert_eq!(cue_received_at(Some(&seen), &look, later), start);
+        look.action_ticks = 200;
+        assert_eq!(cue_received_at(Some(&seen), &look, later), later);
+    }
+
+    #[test]
+    fn event_cues_expire_and_do_not_wrap_when_time_rewinds() {
+        emit_action_cue(987654321, ActionPose::Eat, 100);
+        assert_eq!(event_cue(987654321, 100), Some((ActionPose::Eat.code(), 0)));
+        assert_eq!(event_cue(987654321, 115), Some((ActionPose::Eat.code(), 1500)));
+        assert_eq!(event_cue(987654321, 132), None);
+        assert_eq!(event_cue(987654321, 99), None);
+    }
+
+    #[test]
+    fn hands_require_their_own_arm_and_hand() {
+        use crate::core::body::{Kind, Side};
+        use body_look::LimbState;
+        let natural = LimbSig::default();
+        assert!(holds_on_side(&natural, Side::Left));
+        assert!(!holds_on_side(&natural.with(Kind::Arm, Side::Left, LimbState::Missing), Side::Left));
+        assert!(!holds_on_side(&natural.with(Kind::Hand, Side::Left, LimbState::Missing), Side::Left));
+        assert!(holds_on_side(&natural.with(Kind::Hand, Side::Right, LimbState::Missing), Side::Left));
+    }
 
     fn look(job: &str, female: bool, slots: &[u8]) -> Look {
         let mut l = default_look(0);

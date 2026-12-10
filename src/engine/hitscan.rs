@@ -9,6 +9,9 @@ use mod_api::*;
 use std::collections::HashMap;
 use std::sync::Mutex;
 
+#[path = "hitbox_debug.rs"]
+pub mod debug;
+
 const PENDING_CAP: usize = 64;
 
 static PENDING_PARTS: Mutex<Option<HashMap<u32, HitPart>>> = Mutex::new(None);
@@ -46,6 +49,7 @@ pub fn take_part(entity_id: u32) -> Option<HitPart> {
 
 /// Clears staged hit-scan parts (server stop / tests).
 pub fn reset() {
+    debug::reset();
     if let Ok(mut guard) = PENDING_PARTS.lock() {
         guard.take();
     }
@@ -69,6 +73,7 @@ pub fn attack_entity(host: &mut dyn ServerHost, event: &AttackEntityEvent<'_>) {
     };
     let dir = hitboxes::look_dir(yaw, pitch);
     let part = hitboxes::resolve_ray(eye, dir, MELEE_MAX_REACH, target);
+    debug::record(player.level(&*host), target, part);
     record_part(target_id, part);
 }
 
@@ -92,5 +97,6 @@ pub fn projectile_impact(host: &mut dyn ServerHost, event: &ProjectileImpactEven
         Some(prev) => hitboxes::resolve_segment(prev, event.at, target),
         None => hitboxes::resolve_point(event.at, target),
     };
+    debug::record(target_entity.level(&*host), target, part);
     record_part(target_id, part);
 }

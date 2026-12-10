@@ -204,7 +204,7 @@ impl Camp {
     }
 
     fn plan_hunting(&self, w: &dyn World, board: &mut Vec<Job>) {
-        let food: u32 = self.stock_all(w).iter().filter(|(k, _)| nutrition(k).is_some()).map(|(_, n)| n).sum();
+        let food: u32 = self.food_supply_containers(w).into_iter().flat_map(|p| w.container(p).unwrap_or_default()).filter(|(k, _)| nutrition(k).is_some()).map(|(_, n)| n).sum();
         if food >= HUNT_BELOW {
             return;
         }

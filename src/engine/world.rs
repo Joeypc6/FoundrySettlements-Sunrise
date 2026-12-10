@@ -11,6 +11,30 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Mutex;
 
+fn retain_stack(host: &dyn Host, cargo: &mut Cargo, stack: ItemStack, drop: impl FnOnce(&ItemStack) -> bool) {
+    let accepted = cargo.inv_add(host, &stack);
+    if accepted < stack.count() {
+        let mut rest = stack;
+        rest.set_count(rest.count() - accepted).expect("nonempty stack");
+        if !drop(&rest) {
+            cargo.stacks.push(rest);
+        }
+    }
+}
+
+fn overflow_identity(host: &dyn Host, stack: &ItemStack) -> Option<Vec<u8>> {
+    stack.to_nbt(host).and_then(|nbt| Vec::<u8>::try_from(&Tag::Compound(nbt)).ok())
+}
+
+fn transfer_overflow(cargo: &mut Cargo, index: usize, insert: impl FnOnce(&ItemResource, u32) -> u32) -> u32 {
+    let Some(slot) = Cargo::SLOTS.checked_add(index) else { return 0 };
+    let Some(stack) = cargo.stacks.get_mut(slot) else { return 0 };
+    let moved = insert(&ItemResource::of(stack), stack.count()).min(stack.count());
+    if moved == stack.count() { cargo.stacks.remove(slot); }
+    else if moved > 0 { stack.set_count(stack.count() - moved).expect("nonempty stack"); }
+    moved
+}
+
 fn replace_cargo_stack(host: &dyn Host, cargo: &mut Cargo, input: &str, output: &str) -> Result<(), Reason> {
     let mut staged = Cargo { stacks: cargo.stacks.clone(), ..Default::default() };
     staged.take_one(host, input).ok_or_else(|| Reason::WaitingFor(input.to_owned()))?;
@@ -23,11 +47,138 @@ fn replace_cargo_stack(host: &dyn Host, cargo: &mut Cargo, input: &str, output: 
     Ok(())
 }
 
+fn replace_cargo_garment_quality(host: &dyn Host, cargo: &mut Cargo, item: &str, quality: Quality) -> Result<(), Reason> {
+    let name = ComponentId::new("minecraft:custom_name").expect("valid component id");
+    let quality_id = ComponentId::new(crate::core::quality_stack::COMPONENT).expect("valid component id");
+    let mut staged = Cargo { stacks: cargo.stacks.clone(), ..Default::default() };
+    let index = staged.stacks.iter().take(Cargo::SLOTS).position(|stack| {
+        let resource = ItemResource::of(stack);
+        stack.item().id(host) == Some(item) && resource.component(&name).is_none() && resource.component(&quality_id).is_none()
+    }).ok_or_else(|| Reason::WaitingFor(item.to_owned()))?;
+    let resource = ItemResource::of(&staged.stacks[index]);
+    let original = resource.to_stack(1).ok_or_else(|| Reason::Refused("invalid garment".into()))?;
+    let replacement = stack_quality::with_quality(host, original, quality);
+    if stack_quality::resource_quality(&ItemResource::of(&replacement)) != quality {
+        return Err(Reason::Refused("cannot set garment quality".into()));
+    }
+    let remaining = staged.stacks[index].count() - 1;
+    if remaining == 0 { staged.stacks.remove(index); }
+    else { staged.stacks[index].set_count(remaining).expect("nonempty stack"); }
+    if staged.inv_add(host, &replacement) != 1 { return Err(Reason::NoStorageSpace); }
+    cargo.stacks = staged.stacks;
+    Ok(())
+}
+
 #[cfg(test)]
 mod replacement_tests {
     use super::*;
     use mod_api::prelude::ItemsHost;
     use mod_api::testing::FakeHost;
+
+    #[test]
+    fn produced_remainder_drops_or_survives_refusal_with_components() {
+        let mut host = FakeHost::new();
+        let id = Identifier::parse("minecraft:stone").unwrap();
+        host.registries.resolve_items(vec![id.clone()]).unwrap();
+        let plain = ItemResource::of(&ItemStack::of(host.item_key(&id).unwrap()));
+        let resource = plain.with_component(&host, &ComponentId::new("minecraft:custom_name").unwrap(), Tag::String("keepsake".into())).unwrap();
+        let stack = resource.to_stack(3).unwrap();
+        let mut cargo = Cargo::default();
+        assert_eq!(cargo.inv_add(&host, &resource.to_stack(959).unwrap()), 959);
+        let mut dropped = None;
+        retain_stack(&host, &mut cargo, stack.clone(), |rest| { dropped = Some(rest.clone()); true });
+        assert_eq!(cargo.inv_count(&resource), 960);
+        assert_eq!(dropped.as_ref().unwrap().count(), 2);
+        assert!(resource.matches(dropped.as_ref().unwrap()));
+        retain_stack(&host, &mut cargo, stack, |_| false);
+        assert_eq!(cargo.inv_overflow().len(), 1);
+        assert_eq!(cargo.inv_overflow()[0].count(), 3);
+        assert!(resource.matches(&cargo.inv_overflow()[0]));
+        assert!(cargo.stacks.iter().take(Cargo::SLOTS).all(|s| s.count() <= 64));
+    }
+
+    #[test]
+    fn overflow_transfer_preserves_components_and_remainders() {
+        let mut host = FakeHost::new();
+        let id = Identifier::parse("minecraft:stone").unwrap();
+        host.registries.resolve_items(vec![id.clone()]).unwrap();
+        let plain = ItemResource::of(&ItemStack::of(host.item_key(&id).unwrap()));
+        let named = plain.with_component(&host, &ComponentId::new("minecraft:custom_name").unwrap(), Tag::String("keepsake".into())).unwrap();
+        let mut cargo = Cargo::default();
+        assert_eq!(cargo.inv_add(&host, &plain.to_stack(960).unwrap()), 960);
+        cargo.stacks.push(named.to_stack(3).unwrap());
+        assert_eq!(transfer_overflow(&mut cargo, 0, |resource, count| { assert!(named.matches(&resource.to_stack(count).unwrap())); 0 }), 0);
+        assert_eq!(cargo.inv_overflow()[0].count(), 3);
+        assert_eq!(transfer_overflow(&mut cargo, 0, |resource, _| { assert!(named.matches(&resource.to_stack(1).unwrap())); 2 }), 2);
+        assert_eq!(cargo.inv_overflow()[0].count(), 1);
+        assert_eq!(cargo.inv_count(&plain), 960);
+        assert_eq!(transfer_overflow(&mut cargo, 0, |_, count| count), 1);
+        assert!(cargo.inv_overflow().is_empty());
+        assert_eq!(cargo.inv_count(&plain), 960);
+    }
+
+    #[test]
+    fn stale_selection_does_not_match_a_shifted_stack_with_other_components() {
+        let mut host = FakeHost::new();
+        let id = Identifier::parse("minecraft:stone").unwrap();
+        host.registries.resolve_items(vec![id.clone()]).unwrap();
+        let plain = ItemResource::of(&ItemStack::of(host.item_key(&id).unwrap()));
+        let named = plain.with_component(&host, &ComponentId::new("minecraft:custom_name").unwrap(), Tag::String("keepsake".into())).unwrap();
+        let mut cargo = Cargo::default();
+        assert_eq!(cargo.inv_add(&host, &plain.to_stack(960).unwrap()), 960);
+        cargo.stacks.push(plain.to_stack(3).unwrap());
+        cargo.stacks.push(named.to_stack(3).unwrap());
+        assert_eq!(transfer_overflow(&mut cargo, 1, |resource, _| { assert!(named.matches(&resource.to_stack(1).unwrap())); 1 }), 1);
+        assert_eq!(cargo.inv_overflow()[0].count(), 3);
+        assert_eq!(cargo.inv_overflow()[1].count(), 2);
+        let selected = overflow_identity(&host, &cargo.inv_overflow()[0]).unwrap();
+        cargo.stacks.remove(Cargo::SLOTS);
+        cargo.stacks[Cargo::SLOTS].set_count(3).unwrap();
+        assert_ne!(overflow_identity(&host, &cargo.inv_overflow()[0]).as_deref(), Some(selected.as_slice()));
+        assert!(named.matches(&cargo.inv_overflow()[0]));
+    }
+
+    #[test]
+    fn garment_quality_replaces_one_plain_stack_and_preserves_components() {
+        let mut host = FakeHost::new();
+        let id = Identifier::parse("minecraft:stone").unwrap();
+        host.registries.resolve_items(vec![id.clone()]).unwrap();
+        let plain = ItemResource::of(&ItemStack::of(host.item_key(&id).unwrap()));
+        let extra_id = ComponentId::new("minecraft:custom_data").unwrap();
+        let extra = plain.with_component(&host, &extra_id, Tag::Int(7)).unwrap();
+        let named = plain.with_component(&host, &ComponentId::new("minecraft:custom_name").unwrap(), Tag::String("keepsake".into())).unwrap();
+        let marked = ItemResource::of(&stack_quality::with_quality(&host, plain.to_stack(1).unwrap(), Quality::Poor));
+        let mut cargo = Cargo { stacks: vec![named.to_stack(2).unwrap(), marked.to_stack(2).unwrap(), extra.to_stack(2).unwrap()], hand: Some(named.to_stack(1).unwrap()), last_swing: 42 };
+        assert!(replace_cargo_garment_quality(&host, &mut cargo, "minecraft:stone", Quality::Good).is_ok());
+        let upgraded = ItemResource::of(&stack_quality::with_quality(&host, extra.to_stack(1).unwrap(), Quality::Good));
+        assert_eq!(cargo.inv_count(&named), 2);
+        assert_eq!(cargo.inv_count(&marked), 2);
+        assert_eq!(cargo.inv_count(&extra), 1);
+        assert_eq!(cargo.inv_count(&upgraded), 1);
+        assert!(named.matches(cargo.hand.as_ref().unwrap()));
+        assert_eq!(cargo.last_swing, 42);
+    }
+
+    #[test]
+    fn garment_quality_refusal_preserves_full_cargo_and_overflow() {
+        let mut host = FakeHost::new();
+        let id = Identifier::parse("minecraft:stone").unwrap();
+        host.registries.resolve_items(vec![id.clone()]).unwrap();
+        let plain = ItemResource::of(&ItemStack::of(host.item_key(&id).unwrap()));
+        let named = plain.with_component(&host, &ComponentId::new("minecraft:custom_name").unwrap(), Tag::String("keepsake".into())).unwrap();
+        let mut cargo = Cargo { hand: Some(named.to_stack(1).unwrap()), last_swing: 17, ..Default::default() };
+        assert_eq!(cargo.inv_add(&host, &plain.to_stack(960).unwrap()), 960);
+        cargo.stacks.push(named.to_stack(3).unwrap());
+        assert!(matches!(replace_cargo_garment_quality(&host, &mut cargo, "minecraft:stone", Quality::Good), Err(Reason::NoStorageSpace)));
+        assert_eq!(cargo.inv_count(&plain), 960);
+        assert_eq!(cargo.inv_overflow().len(), 1);
+        assert_eq!(cargo.inv_count(&named), 3);
+        assert!(named.matches(cargo.hand.as_ref().unwrap()));
+        assert_eq!(cargo.last_swing, 17);
+        cargo.stacks = vec![named.to_stack(3).unwrap()];
+        assert!(matches!(replace_cargo_garment_quality(&host, &mut cargo, "minecraft:stone", Quality::Good), Err(Reason::WaitingFor(_))));
+        assert_eq!(cargo.inv_count(&named), 3);
+    }
 
     #[test]
     fn replacement_respects_capacity_and_reuses_a_freed_slot() {
@@ -70,6 +221,7 @@ pub struct SunriseWorld<'h, 'c> {
     pub hands: Option<PlayerRef>,
     pub time: u64,
     pub night: bool,
+    pub power: Option<&'c crate::core::power::PowerGrid>,
 }
 
 /// BP1 fallback for the missing hurt hook: each colonist entity's health at the last poll (tick, health).
@@ -164,6 +316,48 @@ pub(crate) fn stockpile_counts(host: &mut dyn ServerHost, level: LevelRef, stock
 }
 
 impl<'h, 'c> SunriseWorld<'h, 'c> {
+    fn attack_equipped(&mut self, c: ColonistId, target: u64, body: Option<&crate::core::body::Body>) -> Result<bool, Reason> {
+        let e = self.creature(target).ok_or(Reason::Refused("gone".into()))?;
+        let living = self.living(c).ok_or(Reason::Unloaded)?;
+        let (point, stack) = {
+            let host = self.host.borrow();
+            let host: &dyn Host = &**host;
+            let p = e.position(host).ok_or(Reason::Refused("gone".into()))?;
+            let stack = match body {
+                Some(body) => super::weapon_stats::equipped_melee_stack(host, living, body)
+                    .map_err(|_| Reason::Refused("no working hand or equipment unavailable".into()))?,
+                None => living.with_equipment(host, EquipmentSlot::MainHand, |v| v.project())
+                    .ok_or_else(|| Reason::Refused("equipment unavailable".into()))?,
+            };
+            ([p[0], p[1] + 0.8, p[2]], stack)
+        };
+        let pace = self.melee_attack_pace(c);
+        let now = self.time;
+        if !self.cargo_mut(c).is_some_and(|k| now >= k.last_swing + pace || now < k.last_swing) {
+            return Ok(false);
+        }
+        if stack.is_some() && !self.set_hand(c, living, None) {
+            return Err(Reason::Refused("can't remove equipped weapon".into()));
+        }
+        if let Some(k) = self.cargo_mut(c) {
+            k.last_swing = now;
+        }
+        let result = self.act(c, PlayerAction::Attack { target: e }, stack.clone(), point, false);
+        let returned = super::weapon_stats::returned_melee_stack(stack, result.as_ref().map(|r| r.held.clone()).map_err(|_| ()));
+        if let Some(returned) = returned {
+            let empty = {
+                let host = self.host.borrow();
+                matches!(living.with_equipment(&**host, EquipmentSlot::MainHand, |v| v.project()), Some(None))
+            };
+            if !empty || !self.set_hand(c, living, Some(returned.clone())) {
+                if let Some(cargo) = self.cargo_mut(c) {
+                    cargo.add(returned);
+                }
+            }
+        }
+        result.map(|r| r.outcome == ActionOutcome::Consumed)
+    }
+
     fn cargo_mut(&mut self, c: ColonistId) -> Option<&mut Cargo> {
         let uuid = *self.uuids.get(&c)?;
         Some(self.cargo.entry(uuid).or_default())
@@ -354,6 +548,23 @@ impl<'h, 'c> SunriseWorld<'h, 'c> {
         carried.or_else(|| living?.with_equipment(host, EquipmentSlot::MainHand, |v| v.project()).flatten().filter(|s| is(s)))
     }
 
+    fn retain_output(&mut self, c: ColonistId, stack: ItemStack, drop_at_colonist: bool) -> Result<(), Reason> {
+        let uuid = *self.uuids.get(&c).ok_or(Reason::Unloaded)?;
+        let pos = drop_at_colonist.then(|| self.colonist_pos(c)).flatten();
+        let level = self.level;
+        let host = &mut **self.host.get_mut();
+        let cargo = self.cargo.entry(uuid).or_default();
+        let mut remainder = None;
+        retain_stack(&*host, cargo, stack, |rest| { remainder = Some(rest.clone()); true });
+        if let Some(rest) = remainder {
+            let dropped = pos.is_some_and(|p| matches!(level.spawn_item(host, p[0], p[1], p[2], rest.clone(), 10), Ok(Some(_))));
+            if !dropped {
+                cargo.stacks.push(rest);
+            }
+        }
+        Ok(())
+    }
+
     /// Puts a used tool back where it came from (a broken one is gone).
     fn return_tool(&mut self, c: ColonistId, tool: Option<ItemStack>, to_hand: bool) {
         let id = tool.as_ref().and_then(|t| t.item().id(&**self.host.borrow()).map(str::to_owned));
@@ -366,9 +577,7 @@ impl<'h, 'c> SunriseWorld<'h, 'c> {
                 }
             }
         }
-        if let Some(cargo) = self.cargo_mut(c) {
-            cargo.add(tool);
-        }
+        let _ = self.retain_output(c, tool, true);
     }
 
     fn stack_of(&self, id: &str, n: u32) -> Option<ItemStack> {
@@ -421,10 +630,8 @@ impl<'h, 'c> SunriseWorld<'h, 'c> {
     /// Puts what an action handed back into the colonist's cargo.
     fn keep(&mut self, c: ColonistId, result: &ScopedActionResult) {
         let returned: Vec<ItemStack> = result.held.iter().chain(result.other.iter()).cloned().collect();
-        if let Some(cargo) = self.cargo_mut(c) {
-            for s in returned {
-                cargo.add(s);
-            }
+        for s in returned {
+            let _ = self.retain_output(c, s, true);
         }
     }
 
@@ -459,6 +666,15 @@ impl<'h, 'c> SunriseWorld<'h, 'c> {
 }
 
 impl World for SunriseWorld<'_, '_> {
+    fn raid_generators(&self, heart: Pos, radius: i32) -> Vec<Pos> {
+        let Some(power) = self.power else { return Vec::new() };
+        let home = crate::core::claims::chunk(heart);
+        power.loaded_generators().into_iter().map(|(pos, _, _)| pos).filter(|&pos| {
+            let at = crate::core::claims::chunk(pos);
+            (at[0] - home[0]).abs() <= radius && (at[1] - home[1]).abs() <= radius
+        }).collect()
+    }
+
     fn event_set_weather(&mut self, clear_ticks: i32, weather_ticks: i32, raining: bool, thundering: bool) -> bool {
         self.level.set_weather(&mut **self.host.borrow_mut(), clear_ticks, weather_ticks, raining, thundering)
     }
@@ -796,6 +1012,33 @@ impl World for SunriseWorld<'_, '_> {
         self.cargo.get(uuid).map(|cargo| cargo.counts(&**host)).unwrap_or_default()
     }
 
+    fn cargo_overflow(&self, c: ColonistId) -> Vec<(String, Option<Vec<u8>>)> {
+        let Some(cargo) = self.uuids.get(&c).and_then(|uuid| self.cargo.get(uuid)) else { return Vec::new() };
+        let host = self.host.borrow();
+        cargo.inv_overflow().iter().map(|stack| {
+            let item = stack.item().id(&**host).unwrap_or_default().to_owned();
+            let identity = overflow_identity(&**host, stack);
+            (item, identity)
+        }).collect()
+    }
+
+    fn put_overflow(&mut self, c: ColonistId, to: Pos, index: usize, identity: &[u8]) -> Result<u32, Reason> {
+        let uuid = *self.uuids.get(&c).ok_or(Reason::Unloaded)?;
+        let host = &mut **self.host.get_mut();
+        let cargo = self.cargo.entry(uuid).or_default();
+        let Some(stack) = cargo.inv_overflow().get(index) else { return Ok(0) };
+        let current = overflow_identity(host, stack);
+        if current.as_deref() != Some(identity) { return Ok(0); }
+        let item = stack.item().id(host).ok_or(Reason::Unloaded)?;
+        if crate::core::part_spoil::is_loose_part(item) {
+            return Err(Reason::Refused("no container takes a body part".into()));
+        }
+        let cap = self.level.capability(host, &ITEMS, to, direction(Face::Up)).ok_or(Reason::NoStation)?;
+        Ok(transfer_overflow(cargo, index, |res, count| {
+            host.transaction(|h, tx| cap.insert(h, tx, res, count).map_err(|_| ())).unwrap_or(0)
+        }))
+    }
+
     fn take(&mut self, c: ColonistId, from: Pos, face: Face, item: &str, n: u32) -> Result<u32, Reason> {
         let level = self.level;
         let uuid = *self.uuids.get(&c).ok_or(Reason::Unloaded)?;
@@ -929,9 +1172,7 @@ impl World for SunriseWorld<'_, '_> {
                 }
             }
             Err(reason) => {
-                if let Some(cargo) = self.cargo_mut(c) {
-                    cargo.add(stack);
-                }
+                let _ = self.retain_output(c, stack, false);
                 Err(reason)
             }
         }
@@ -999,9 +1240,7 @@ impl World for SunriseWorld<'_, '_> {
                 Ok(())
             }
             Err(refusal) => {
-                if let Some(cargo) = self.cargo_mut(c) {
-                    cargo.add(stack);
-                }
+                let _ = self.retain_output(c, stack, false);
                 match refusal {
                     PlayerWorldRefusal::Unchanged => Ok(()),
                     PlayerWorldRefusal::Canceled => Err(Reason::Protected),
@@ -1038,10 +1277,8 @@ impl World for SunriseWorld<'_, '_> {
             Ok(r) => {
                 self.return_tool(c, r.held.clone(), to_hand);
                 let returned: Vec<ItemStack> = r.other.iter().cloned().collect();
-                if let Some(cargo) = self.cargo_mut(c) {
-                    for s in returned {
-                        cargo.add(s);
-                    }
+                for s in returned {
+                    let _ = self.retain_output(c, s, true);
                 }
                 if r.outcome == ActionOutcome::Consumed { Ok(()) } else { Err(Reason::Refused(format!("{:?}", r.outcome))) }
             }
@@ -1097,10 +1334,8 @@ impl World for SunriseWorld<'_, '_> {
         };
         self.return_tool(c, r.held.clone(), to_hand);
         let returned: Vec<ItemStack> = r.other.iter().cloned().collect();
-        if let Some(cargo) = self.cargo_mut(c) {
-            for s in returned {
-                cargo.add(s);
-            }
+        for s in returned {
+            let _ = self.retain_output(c, s, true);
         }
         if r.outcome != ActionOutcome::Consumed {
             return Err(Reason::Refused(format!("{:?}", r.outcome)));
@@ -1127,6 +1362,18 @@ impl World for SunriseWorld<'_, '_> {
             }
         }
         out
+    }
+
+    fn melee_attack_pace(&self, c: ColonistId) -> u64 {
+        let Some(living) = self.living(c) else { return crate::core::camp::attack_pace(None) };
+        let host = self.host.borrow();
+        let host: &dyn Host = &**host;
+        let Some(stack) = living.with_equipment(host, EquipmentSlot::MainHand, |v| v.project()) else {
+            return crate::core::camp::attack_pace(None);
+        };
+        super::weapon_stats::melee_pace(host, living, stack.as_ref()).unwrap_or_else(|_| {
+            crate::core::camp::attack_pace(stack.as_ref().and_then(|s| s.item().id(host)))
+        })
     }
 
     fn tainted_worn(&self, c: ColonistId) -> BTreeSet<Slot> {
@@ -1607,6 +1854,25 @@ impl World for SunriseWorld<'_, '_> {
         Ok(n)
     }
 
+    fn route_pick_up(&mut self, c: ColonistId, handle: u64, own: Pos) -> bool {
+        let Some(uuid) = self.uuids.get(&c).copied() else { return false };
+        let Some(e) = self.creature(handle) else { return false };
+        let Some(me) = self.colonist_pos(c) else { return false };
+        let host = &mut **self.host.get_mut();
+        if host.current_transaction(|_, _| ()).is_some() { return false; }
+        let Some(item) = host.item_entity(e) else { return false };
+        let Some(at) = e.position(&*host) else { return false };
+        if !at.iter().all(|v| v.is_finite()) { return false; }
+        let foreign = super::townhall::foreign_claim(crate::core::camp::block_of(at), own);
+        if !crate::core::loose_items::eligible_metadata(item.age(&*host), item.pickup_delay(&*host), item.target(&*host), item.owner(&*host).is_some()) { return false; }
+        let Some(stack) = item.with_stack(&*host, |v| v.project()).flatten() else { return false };
+        let cargo = self.cargo.entry(uuid).or_default();
+        let free = cargo.inv_free(&*host, &ItemResource::of(&stack));
+        if !crate::core::loose_items::may_pick_up(me, at, crate::core::loose_items::Origin::Other, foreign, stack.count(), free) { return false; }
+        if !e.discard(host) { return false; }
+        cargo.inv_add(&*host, &stack) == stack.count()
+    }
+
     fn sees(&self, c: ColonistId, target: u64) -> bool {
         let (Some(living), Some(e)) = (self.living(c), self.creature(target)) else { return false };
         living.has_line_of_sight(&**self.host.borrow(), e) == Some(true)
@@ -1654,9 +1920,7 @@ impl World for SunriseWorld<'_, '_> {
         let level = self.level;
         let host = &mut **self.host.get_mut();
         if !matches!(level.summon(host, entity_kind, from, nbt), Ok(Some(_))) {
-            if let Some(cargo) = self.cargo_mut(c) {
-                cargo.add(taken);
-            }
+            let _ = self.retain_output(c, taken, false);
             return Err(Reason::Refused("no arrow".into()));
         }
         level.play_sound(&mut **self.host.get_mut(), sound, from, SoundSource::Neutral, 1.0, 1.0, None);
@@ -1664,37 +1928,12 @@ impl World for SunriseWorld<'_, '_> {
     }
 
     fn attack(&mut self, c: ColonistId, target: u64) -> Result<bool, Reason> {
-        let e = self.creature(target).ok_or(Reason::Refused("gone".into()))?;
-        let point = {
-            let host = self.host.borrow();
-            let p = e.position(&**host).ok_or(Reason::Refused("gone".into()))?;
-            [p[0], p[1] + 0.8, p[2]]
-        };
-        let weapon = self.equipment(c).get(&Slot::MainHand).cloned();
-        let pace = crate::core::camp::attack_pace(weapon.as_deref());
-        let now = self.time;
-        let ready = self.cargo_mut(c).is_some_and(|k| now >= k.last_swing + pace || now < k.last_swing);
-        if !ready {
-            return Ok(false);
-        }
-        if let Some(k) = self.cargo_mut(c) {
-            k.last_swing = now;
-        }
-        let (stack, to_hand) = match weapon.as_deref().and_then(|w| self.take_tool(c, w)) {
-            Some((s, h)) => (Some(s), h),
-            None => (None, false),
-        };
-        let r = self.act(c, PlayerAction::Attack { target: e }, stack.clone(), point, false);
-        match r {
-            Ok(r) => {
-                self.return_tool(c, r.held.clone(), to_hand);
-                Ok(r.outcome == ActionOutcome::Consumed)
-            }
-            Err(err) => {
-                self.return_tool(c, stack, to_hand);
-                Err(err)
-            }
-        }
+        self.attack_equipped(c, target, None)
+    }
+
+    fn attack_with_body(&mut self, c: ColonistId, target: u64, body: &crate::core::body::Body) -> Result<bool, Reason> {
+        self.attack_equipped(c, target, Some(body))
+
     }
 
     fn interact(&mut self, c: ColonistId, target: u64, item: &str) -> Result<(), Reason> {
@@ -1710,10 +1949,8 @@ impl World for SunriseWorld<'_, '_> {
             Ok(r) => {
                 self.return_tool(c, r.held.clone(), to_hand);
                 let other: Vec<ItemStack> = r.other.iter().cloned().collect();
-                if let Some(cargo) = self.cargo_mut(c) {
-                    for s in other {
-                        cargo.add(s);
-                    }
+                for s in other {
+                    let _ = self.retain_output(c, s, true);
                 }
                 let at = [point[0].floor() as i32, point[1].floor() as i32, point[2].floor() as i32];
                 // Wool and other drops land beside the animal.
@@ -1751,6 +1988,13 @@ impl World for SunriseWorld<'_, '_> {
         let uuid = *self.uuids.get(&c).ok_or(Reason::Unloaded)?;
         let cargo = self.cargo.get_mut(&uuid).ok_or_else(|| Reason::WaitingFor(input.to_owned()))?;
         replace_cargo_stack(host, cargo, input, output)
+    }
+
+    fn replace_garment_quality(&mut self, c: ColonistId, item: &str, quality: Quality) -> Result<(), Reason> {
+        let host = self.host.borrow();
+        let uuid = *self.uuids.get(&c).ok_or(Reason::Unloaded)?;
+        let cargo = self.cargo.get_mut(&uuid).ok_or_else(|| Reason::WaitingFor(item.to_owned()))?;
+        replace_cargo_garment_quality(&**host, cargo, item, quality)
     }
 
     fn consume(&mut self, c: ColonistId, item: &str) -> Result<(), Reason> {
@@ -1827,8 +2071,7 @@ impl World for SunriseWorld<'_, '_> {
             let host = self.host.borrow();
             let _ = stack.set_custom_name(&**host, Some(&Text::literal(label.to_owned())));
         }
-        self.cargo_mut(c).ok_or(Reason::Unloaded)?.add(stack);
-        Ok(())
+        self.retain_output(c, stack, true)
     }
     fn stack_components(&self, pos: Pos) -> Vec<crate::core::part_items::StackPart> {
         let mut host = self.host.borrow_mut();
@@ -1900,8 +2143,7 @@ impl World for SunriseWorld<'_, '_> {
             let host = self.host.borrow();
             stack = super::part_item::part_stack(&**host, stack, data);
         }
-        self.cargo_mut(c).ok_or(Reason::Unloaded)?.add(stack);
-        Ok(())
+        self.retain_output(c, stack, true)
     }
     fn spawn_body_item(&mut self, at: Vec3, item: &str, data: &crate::core::part_items::BodyData) -> Result<(), Reason> {
         let level = self.level;
@@ -1925,8 +2167,7 @@ impl World for SunriseWorld<'_, '_> {
             }
             stack = stack_quality::with_quality(&**host, stack, quality);
         }
-        self.cargo_mut(c).ok_or(Reason::Unloaded)?.add(stack);
-        Ok(())
+        self.retain_output(c, stack, true)
     }
     fn garment_stock(&self, stockpiles: &[Pos], colonists: &[ColonistId]) -> Vec<(String, Quality, u32)> {
         let mut tally: BTreeMap<(String, Quality), u32> = BTreeMap::new();
@@ -2362,9 +2603,7 @@ impl World for SunriseWorld<'_, '_> {
         match level.spawn_item_with_motion(host, from[0], from[1], from[2], stack.clone(), motion, 40) {
             Ok(Some(_)) => Ok(()),
             _ => {
-                if let Some(cargo) = self.cargo_mut(c) {
-                    cargo.add(stack);
-                }
+                let _ = self.retain_output(c, stack, false);
                 Err(Reason::Refused("nothing placed".into()))
             }
         }
