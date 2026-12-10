@@ -1,1 +1,0 @@
-//! `animals_tests::carried`.

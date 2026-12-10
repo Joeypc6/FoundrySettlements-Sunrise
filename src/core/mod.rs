@@ -850,6 +850,7 @@ pub fn short(id: &str) -> &str {
 /// The game, as the camp sees it. Reads are cheap; actions run the game's own rules and say what
 /// actually happened. Implemented by `crate::engine` and by the tests' mock.
 pub trait World {
+    fn set_traversal(&mut self, _c: ColonistId, _traversal: pathing::Traversal) {}
     /// Atomically consume the doctor's serum and restore the corpse using the player revival policy; failure must change nothing.
     fn revive_doctor(&mut self, _camp: &mut camp::Camp, _doctor: ColonistId, _corpse: u32, _pos: Pos, _now: u64) -> Result<(), Reason> {
         Err(Reason::Refused("revival backend unavailable".into()))
@@ -1018,6 +1019,13 @@ pub trait World {
         let _ = (c, slot, item);
         Err(Reason::Refused("equipment unsupported".into()))
     }
+    fn stow_ranged_for_melee(&mut self, _c: ColonistId, _melee: &str) -> Result<(), Reason> {
+        Err(Reason::Refused("ranged stowing unsupported".into()))
+    }
+    fn restore_stowed_ranged(&mut self, _c: ColonistId) -> Result<(), Reason> {
+        Err(Reason::Refused("ranged restoration unsupported".into()))
+    }
+    fn stowed_ranged(&self, _c: ColonistId) -> Option<String> { None }
 
     // ---- health and fighting
     /// Current and maximum health.

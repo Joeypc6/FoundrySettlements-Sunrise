@@ -238,6 +238,12 @@ fn finish_recorded(state: &mut State, colony_id: u32, zombie: u128, started: u64
     }
 }
 
+fn spawn_before_commit<C: ?Sized, T>(context: &mut C, spawn: impl FnOnce(&mut C) -> Option<T>, commit: impl FnOnce(&mut C, T)) {
+    if let Some(spawned) = spawn(context) {
+        commit(context, spawned);
+    }
+}
+
 pub fn drain(host: &mut dyn ServerHost, level: LevelRef, now: u64) {
     let requests = std::mem::take(&mut *QUEUE.lock().unwrap_or_else(|e| e.into_inner()));
     for (colony_id, zombie, started) in requests {
@@ -267,53 +273,50 @@ pub fn drain(host: &mut dyn ServerHost, level: LevelRef, now: u64) {
                 });
             }
             DoctorCure::Wild => {
-                let Some(guest) =
-                    level.spawn_mob(host, crate::engine::COLONIST, pos, SpawnReason::Event)
-                else {
-                    continue;
-                };
-                let Some(guest_uuid) = guest.uuid(host) else {
-                    guest.discard(host);
-                    continue;
-                };
-                let added = state::try_with_state(|s| {
-                    let still_wild = !s
-                        .camps
-                        .iter()
-                        .any(|c| c.infected.iter().any(|r| r.stage == Stage::Zombie(zombie)));
-                    if !still_wild
-                        || current(s, colony_id, zombie, started).as_ref() != Some(&treatment)
-                    {
-                        return false;
-                    }
-                    let Some(camp) = s.camps.iter_mut().find(|c| c.colony_id == colony_id) else {
-                        return false;
+                spawn_before_commit(host, |host| level.spawn_mob(host, crate::engine::COLONIST, pos, SpawnReason::Event), |host, guest| {
+                    let Some(guest_uuid) = guest.uuid(host) else {
+                        guest.discard(host);
+                        return;
                     };
-                    camp.trade.guests.push(Guest {
-                        uuid: guest_uuid,
-                        name: "Wanderer".into(),
-                        role: Role::Wanderer {
-                            skill: Work::Farm,
-                            level: 0,
-                        },
-                        arrived: now,
-                        leaves: now.saturating_add(STAY_MAX),
-                        edge: camp.center,
-                        ..Guest::default()
-                    });
-                    camp.cures
-                        .retain(|t| !(t.zombie == zombie && t.started == started));
-                    s.dirty = true;
-                    true
-                })
-                .unwrap_or(false);
-                if added {
-                    crate::engine::colonist_joined(host, guest);
-                    let _ = guest.set_custom_name(host, Some(Text::literal("Wanderer")));
-                    entity.discard(host);
-                } else {
-                    guest.discard(host);
-                }
+                    let added = state::try_with_state(|s| {
+                        let still_wild = !s
+                            .camps
+                            .iter()
+                            .any(|c| c.infected.iter().any(|r| r.stage == Stage::Zombie(zombie)));
+                        if !still_wild
+                            || current(s, colony_id, zombie, started).as_ref() != Some(&treatment)
+                        {
+                            return false;
+                        }
+                        let Some(camp) = s.camps.iter_mut().find(|c| c.colony_id == colony_id) else {
+                            return false;
+                        };
+                        camp.trade.guests.push(Guest {
+                            uuid: guest_uuid,
+                            name: "Wanderer".into(),
+                            role: Role::Wanderer {
+                                skill: Work::Farm,
+                                level: 0,
+                            },
+                            arrived: now,
+                            leaves: now.saturating_add(STAY_MAX),
+                            edge: camp.center,
+                            ..Guest::default()
+                        });
+                        camp.cures
+                            .retain(|t| !(t.zombie == zombie && t.started == started));
+                        s.dirty = true;
+                        true
+                    })
+                    .unwrap_or(false);
+                    if added {
+                        crate::engine::colonist_joined(host, guest);
+                        let _ = guest.set_custom_name(host, Some(Text::literal("Wanderer")));
+                        entity.discard(host);
+                    } else {
+                        guest.discard(host);
+                    }
+                });
             }
         }
     }
@@ -328,6 +331,28 @@ pub fn reset() {
 mod tests {
     use super::*;
     use crate::core::camp::Camp;
+
+    #[test]
+    fn refused_wild_cure_spawn_preserves_patient_and_treatment() {
+        let bed = [1, 64, 0];
+        let mut camp = Camp::new(1, "Test", [0, 64, 0]);
+        camp.colony_id = 1;
+        camp.rt.beds.push(bed);
+        camp.rt.doctor_beds.push(bed);
+        camp.cures.push(Treatment { zombie: 42, bed, started: 10, progress: CURE_TICKS });
+        let mut state = State::default();
+        state.camps.push(camp);
+        let mut patient_alive = true;
+        let mut context = (&mut state, &mut patient_alive);
+        spawn_before_commit(&mut context, |_| None::<u128>, |(state, alive), _| {
+            finish_recorded(state, 1, 42, 10);
+            **alive = false;
+        });
+        assert!(patient_alive);
+        assert!(current(&state, 1, 42, 10).is_some());
+        assert!(state.camps[0].trade.guests.is_empty());
+        assert!(!state.dirty);
+    }
 
     #[test]
     fn claim_chunks_follow_hall_radius_and_negative_coordinates() {

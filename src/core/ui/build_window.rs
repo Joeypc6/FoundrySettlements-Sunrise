@@ -269,7 +269,7 @@ mod tests {
     fn modded_tiles_keep_vanilla_materials_and_zones_keep_vanilla_icons() {
         let camp = Camp::new(1, "Ashford", [0, 64, 0]);
         let live = Live::default();
-        let entry = build_menu::catalogue_for(&camp).into_iter().find(|e| matches!(&e.target, build_menu::EntryTarget::Block { block, .. } if !block.starts_with("minecraft:")) && e.cost.iter().any(|(item, _)| item.starts_with("minecraft:"))).expect("modded block using vanilla materials");
+        let entry = build_menu::catalogue_for(&camp).into_iter().find(|e| e.palette_pickable() && matches!(&e.target, build_menu::EntryTarget::Block { .. }) && e.cost.iter().any(|(item, _)| item.starts_with("minecraft:"))).expect("modded block using vanilla materials");
         let (palette, _) = test_palette(&camp, entry.category, camp.owner, &live);
         let tile = palette.tiles.iter().find(|tile| tile.icon == entry.icon).unwrap();
         assert!(tile.materials.iter().any(|material| material.item.starts_with("minecraft:")));
