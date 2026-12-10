@@ -77,3 +77,40 @@ fn bolt_recipe_present() {
     assert_eq!(r["key"]["S"], "minecraft:string");
     assert_eq!(r["result"]["id"], "foundry_settlements:cloth_bolt");
 }
+
+#[test]
+fn power_wires_and_cables_use_expected_materials() {
+    for metal in ["copper", "gold"] {
+        for gauge in ["1x", "2x", "4x"] {
+            let wire = format!("{metal}_wire_{gauge}");
+            let r = load(&wire);
+            let (input, amount, output) = match (metal, gauge) {
+                ("gold", "1x") => ("minecraft:gold_ingot".to_string(), 2, 2),
+                (_, "1x") => (format!("minecraft:{metal}_ingot"), 1, 1),
+                (_, "2x") => (format!("foundry_settlements:{metal}_wire_1x"), 2, 1),
+                (_, "4x") => (format!("foundry_settlements:{metal}_wire_2x"), 2, 1),
+                _ => unreachable!(),
+            };
+            assert_eq!(r["type"], "minecraft:crafting_shaped");
+            assert_eq!(r["key"]["W"], input);
+            assert_eq!(count_of(&r, 'W'), amount);
+            assert_eq!(r["result"]["id"], format!("foundry_settlements:{wire}"));
+            assert_eq!(r["result"]["count"], output);
+            assert!(pattern(&r).len() <= 3 && pattern(&r).iter().all(|row| row.len() <= 3));
+            if metal == "gold" && gauge == "1x" {
+                assert_eq!(pattern(&r), vec!["W", "W"]);
+            }
+
+            let cable = format!("{metal}_cable_{gauge}");
+            let r = load(&cable);
+            assert_eq!(r["type"], "minecraft:crafting_shaped");
+            assert_eq!(r["key"]["W"], format!("foundry_settlements:{wire}"));
+            assert_eq!(r["key"]["L"], "minecraft:leather");
+            assert_eq!(count_of(&r, 'W'), 1);
+            assert_eq!(count_of(&r, 'L'), 1);
+            assert_eq!(r["result"]["id"], format!("foundry_settlements:{cable}"));
+            assert_eq!(r["result"]["count"], 1);
+            assert!(pattern(&r).len() <= 3 && pattern(&r).iter().all(|row| row.len() <= 3));
+        }
+    }
+}

@@ -1,0 +1,15 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "redstone",
+  "pattern": [
+    "WL"
+  ],
+  "key": {
+    "W": "foundry_settlements:gold_wire_2x",
+    "L": "minecraft:leather"
+  },
+  "result": {
+    "id": "foundry_settlements:gold_cable_2x",
+    "count": 1
+  }
+}
