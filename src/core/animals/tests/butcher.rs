@@ -273,3 +273,80 @@ fn stage_refuses_missing_table_or_body_carried_by_another() {
         Err(Reason::Refused(_))
     ));
 }
+
+#[test]
+fn bills_allow_by_switch_and_meat_limit() {
+    let mut bills = butcher::Bills::default();
+    assert!(bills.allows(10_000), "no limit butchers everything");
+    bills.meat_limit = 64;
+    assert!(bills.allows(63));
+    assert!(!bills.allows(64), "at the limit corpses wait");
+    bills.on = false;
+    assert!(!bills.allows(0), "a switched-off bill butchers nothing");
+}
+
+#[test]
+fn the_limit_steps_clamp_and_zero_means_no_limit() {
+    let mut bills = butcher::Bills::default();
+    bills.step_limit(false);
+    assert_eq!(bills.meat_limit, 0);
+    bills.step_limit(true);
+    assert_eq!(bills.meat_limit, butcher::MEAT_STEP);
+    for _ in 0..100 {
+        bills.step_limit(true);
+    }
+    assert_eq!(bills.meat_limit, butcher::MAX_MEAT_LIMIT);
+    for _ in 0..100 {
+        bills.step_limit(false);
+    }
+    assert_eq!(bills.meat_limit, 0);
+}
+
+#[test]
+fn plan_queues_nothing_while_the_bill_is_off() {
+    let (mut camp, _) = camp_with_cook(5);
+    camp.rt.butcher_tables = vec![[2, 64, 0]];
+    camp.rt.dead_animals = vec![dead_creature(10, "minecraft:pig", [1.0, 64.0, 0.0])];
+    let w = ButcherWorld::default();
+    let mut board = Vec::new();
+    butcher::plan(&camp, &w, &mut board);
+    assert_eq!(board.len(), 1);
+    camp.butcher_bills.on = false;
+    board.clear();
+    butcher::plan(&camp, &w, &mut board);
+    assert!(board.is_empty());
+}
+
+#[test]
+fn the_window_clicks_toggle_and_step_the_bills_and_the_bills_save() {
+    use crate::core::screens::{self, Click, Live, Screen};
+    use crate::core::ui::{build, view::Body};
+    let (mut camp, _) = camp_with_cook(5);
+    let owner = camp.owner;
+    let (view, targets) = build::view(&camp, Screen::Butcher([2, 64, 0]), owner, &Live::default(), 0).unwrap();
+    assert!(matches!(view.body, Body::Bench(_)));
+    assert!(targets.rows.contains(&Click::ButcherBill { limit: false }));
+    assert!(targets.rows.contains(&Click::ButcherBill { limit: true }));
+    assert_eq!(screens::apply(&mut camp, Screen::Butcher([2, 64, 0]), &Click::ButcherBill { limit: false }, false), Some(Screen::Butcher([2, 64, 0])));
+    assert!(!camp.butcher_bills.on);
+    screens::apply(&mut camp, Screen::Butcher([2, 64, 0]), &Click::ButcherBill { limit: true }, false);
+    assert_eq!(camp.butcher_bills.meat_limit, butcher::MEAT_STEP);
+    screens::apply(&mut camp, Screen::Butcher([2, 64, 0]), &Click::ButcherBill { limit: true }, true);
+    assert_eq!(camp.butcher_bills.meat_limit, 0);
+    camp.butcher_bills.meat_limit = 96;
+    let back: Camp = serde_json::from_str(&serde_json::to_string(&camp).unwrap()).unwrap();
+    assert_eq!(back.butcher_bills, camp.butcher_bills);
+}
+
+
+#[test]
+fn stock_bills_work_independently_and_old_saves_load() {
+    let mut bills: butcher::Bills = serde_json::from_str(r#"{"on":false,"meat_limit":0}"#).unwrap();
+    assert!(!bills.needs(0, 0, 0));
+    bills.hides_on = true;
+    assert!(bills.needs(0, 31, 32));
+    assert!(!bills.needs(0, 32, 32));
+    bills.bones_on = true;
+    assert!(bills.needs(0, 32, 31));
+    assert!(!bills.needs(0, 32, 32));
+}

@@ -155,9 +155,30 @@ fn ladder_tower() -> Land {
     land
 }
 
+fn vine_tower() -> Land {
+    let mut land = Land::flat();
+    land.fill([2, 1, -1], [4, 5, 1], &[FULL]);
+    for y in 1..=5 {
+        land.set([1, y, 0], "minecraft:vine", false, &[]);
+    }
+    land
+}
+
 #[test]
 fn ladders_are_climbed_both_ways() {
     let land = ladder_tower();
+    let up = walks(&land, [-2, 1, 0], [3, 6, 0]);
+    let down = walks(&land, [3, 6, 0], [-2, 1, 0]);
+    for y in 2..=5 {
+        assert!(up.contains(&[1, y, 0]), "{up:?}");
+        assert!(down.contains(&[1, y, 0]), "{down:?}");
+    }
+}
+
+#[test]
+fn vines_are_climbed_both_ways() {
+    assert_eq!(Cell::of("minecraft:vine", false, &[]).kind, Kind::Climb);
+    let land = vine_tower();
     let up = walks(&land, [-2, 1, 0], [3, 6, 0]);
     let down = walks(&land, [3, 6, 0], [-2, 1, 0]);
     for y in 2..=5 {
@@ -324,6 +345,15 @@ fn the_walker_climbs_a_ladder_up_and_down() {
     let land = ladder_tower();
     let mut walker = Walker::default();
     let (top, _, climbed) = follow(&land, &mut walker, [-1.5, 1.0, 0.5], [3, 6, 0]);
+    assert!(climbed && (top[1] - 6.0).abs() < 0.3, "{top:?}");
+    let (bottom, _, climbed) = follow(&land, &mut Walker::default(), top, [-2, 1, 0]);
+    assert!(climbed && (bottom[1] - 1.0).abs() < 0.3, "{bottom:?}");
+}
+
+#[test]
+fn the_walker_climbs_a_vine_up_and_down() {
+    let land = vine_tower();
+    let (top, _, climbed) = follow(&land, &mut Walker::default(), [-1.5, 1.0, 0.5], [3, 6, 0]);
     assert!(climbed && (top[1] - 6.0).abs() < 0.3, "{top:?}");
     let (bottom, _, climbed) = follow(&land, &mut Walker::default(), top, [-2, 1, 0]);
     assert!(climbed && (bottom[1] - 1.0).abs() < 0.3, "{bottom:?}");

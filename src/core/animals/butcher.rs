@@ -6,6 +6,7 @@ use crate::core::camp::{Camp, TaskKind, block_of};
 use crate::core::filth::Kind as FilthKind;
 use crate::core::jobs::{Action, Detail, Job, JobKey, Stage};
 use crate::core::{Counts, Pos, Reason, Work, World, manhattan};
+use serde::{Deserialize, Serialize};
 
 /// Base ticks spent butchering at a butcher table before work-speed scaling (spec 3.3).
 pub const BUTCHER_TICKS: u32 = 180;
@@ -15,6 +16,61 @@ pub const CARRY_LIFT_TICKS: u32 = 20;
 pub const CARRY_Y_OFFSET: f64 = 1.2;
 /// Cook XP awarded for finishing a butcher job.
 pub const BUTCHER_XP: u32 = 4;
+
+/// Raw meats the "butcher until X meat" bill counts in the stockpile.
+pub const MEATS: [&str; 5] = ["minecraft:beef", "minecraft:porkchop", "minecraft:mutton", "minecraft:chicken", "minecraft:rabbit"];
+/// Largest meat limit a bill can be set to.
+pub const MAX_MEAT_LIMIT: u32 = 640;
+/// Meat a left or right click moves the limit by.
+pub const MEAT_STEP: u32 = 32;
+
+/// The camp's butcher-table bills: butcher everything, or only until the stockpile holds `meat_limit` raw meat.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Bills {
+    pub on: bool,
+    /// 0 butchers every corpse; otherwise corpses wait while the stockpile holds this much meat.
+    pub meat_limit: u32,
+    pub hides_on: bool,
+    pub hides_limit: u32,
+    pub bones_on: bool,
+    pub bones_limit: u32,
+}
+
+impl Default for Bills {
+    fn default() -> Self {
+        Bills { on: true, meat_limit: 0, hides_on: false, hides_limit: 32, bones_on: false, bones_limit: 32 }
+    }
+}
+
+impl Bills {
+    pub fn is_default(&self) -> bool {
+        *self == Bills::default()
+    }
+
+    /// Whether a corpse may be butchered with `meat` raw meat in stock.
+    pub fn allows(&self, meat: u32) -> bool {
+        self.on && (self.meat_limit == 0 || meat < self.meat_limit)
+    }
+
+    pub fn needs(&self, meat: u32, hides: u32, bones: u32) -> bool {
+        self.allows(meat) || (self.hides_on && hides < self.hides_limit) || (self.bones_on && bones < self.bones_limit)
+    }
+
+    /// Moves the limit one step (`up` or down), clamped; 0 means no limit.
+    pub fn step_limit(&mut self, up: bool) {
+        self.meat_limit = if up { self.meat_limit.saturating_add(MEAT_STEP).min(MAX_MEAT_LIMIT) } else { self.meat_limit.saturating_sub(MEAT_STEP) };
+    }
+}
+
+/// Raw meat in the camp's stockpile.
+pub fn meat_stock(camp: &Camp, w: &dyn World) -> u32 {
+    MEATS.iter().map(|m| camp.stock(w, m)).sum()
+}
+
+pub fn needed(camp: &Camp, w: &dyn World) -> bool {
+    camp.butcher_bills.needs(meat_stock(camp, w), camp.stock(w, "minecraft:leather"), camp.stock(w, "minecraft:bone"))
+}
 
 /// Whether an item id looks like an axe (fallback when item tags are unavailable).
 pub fn is_axe_id(item_id: &str) -> bool {
@@ -51,6 +107,9 @@ fn is_butcherable(w: &dyn World, handle: u64) -> bool {
 /// Plans `JobKey::Butcher` for each non-dessicated animal corpse in the camp when a butcher table exists (spec 3.3, 5.3).
 pub(crate) fn plan(camp: &Camp, w: &dyn World, board: &mut Vec<Job>) {
     if !camp.rt.animal_rules.animals || !camp.rt.animal_rules.corpses || camp.rt.butcher_tables.is_empty() {
+        return;
+    }
+    if !needed(camp, w) {
         return;
     }
     for body in &camp.rt.dead_animals {
@@ -117,6 +176,9 @@ pub(crate) fn act(camp: &mut Camp, i: usize, w: &mut dyn World, action: &Action,
             }
         },
         Action::ButcherAnimal { target, table } => {
+            if !camp.rt.animal_rules.animals || !camp.rt.animal_rules.corpses || !needed(camp, w) {
+                return Err(Reason::Refused("butchering bill no longer needs work".into()));
+            }
             if !has_table(camp, w, *table) {
                 return Err(Reason::NoStation);
             }
@@ -148,7 +210,7 @@ pub(crate) fn carry_follow(camp: &mut Camp, w: &mut dyn World) {
                 camp.colonists[ci].task.as_ref().is_some_and(|t| {
                     matches!(
                         &t.kind,
-                        TaskKind::Job(JobKey::Butcher { target, .. } | JobKey::RescueAnimal { target, .. }) if *target == handle
+                        TaskKind::Job(JobKey::Butcher { target, .. } | JobKey::RescueAnimal { target, .. } | JobKey::Cure { target }) if *target == handle
                     ) && t.stages.iter().any(|s| {
                         matches!(s.action, Action::CarryAnimal { target, .. } | Action::LayAnimal { target, .. } if target == handle)
                     })

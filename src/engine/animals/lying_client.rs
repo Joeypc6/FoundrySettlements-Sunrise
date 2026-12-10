@@ -10,7 +10,7 @@ use std::sync::{Mutex, OnceLock};
 
 const CAP: usize = 512;
 const SKELETON_CACHE: usize = 32;
-const BONE_SPRITE: &str = "minecraft:block/white_concrete";
+const BONE_SPRITE: &str = "block/white_concrete";
 const TINT_BONE: u32 = 0xD8D4C5;
 const TINT_SOCKET: u32 = 0x2A2824;
 const ROT_DUST_RGB: [f32; 3] = [0x8A as f32 / 255.0, 0xA6 as f32 / 255.0, 0x84 as f32 / 255.0];
