@@ -470,7 +470,7 @@ set down restores gravity. Runtime only (`rt.carried_animal`, like `rt.carried_c
 ### 5.5 Animal bed
 
 Block `foundry_settlements:animal_bed` (1x1; 3 wool + 3 planks **[F]**), found in the camp radius like graves
-(`rt.graves` pattern), one animal each. A downed animal on it heals 2x and wakes in half the time; it stays Free after.
+(`rt.graves` pattern), one animal each. The cushion and collision shape have a 3/16-block center and a 5/16-block rim. A downed animal on it heals 2x and wakes in half the time; it stays Free after.
 
 ### 5.6 Pens and areas **[CS]**
 
