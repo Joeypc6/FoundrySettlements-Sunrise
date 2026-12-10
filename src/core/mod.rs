@@ -1099,6 +1099,9 @@ pub trait World {
         let _ = (c, target);
         Err(Reason::Refused("attacks unsupported".into()))
     }
+    fn attack_with_body(&mut self, c: ColonistId, target: u64, _body: &crate::core::body::Body) -> Result<bool, Reason> {
+        self.attack(c, target)
+    }
     /// Uses one `item` from cargo (or the held tool, e.g. shears) on a creature: feeding to breed,
     /// shearing. Products go into cargo.
     fn interact(&mut self, c: ColonistId, target: u64, item: &str) -> Result<(), Reason> {

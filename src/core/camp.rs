@@ -3873,7 +3873,7 @@ impl Camp {
                 // A hunter's or guard's kill: no knock-out roll.
                 let hunt = matches!(self.colonists[i].task.as_ref().map(|t| &t.kind), Some(TaskKind::Job(JobKey::Hunt { .. })));
                 w.mark_kill(*target, super::animals::corpse::keeps_corpse(self, hunt));
-                w.attack(id, *target)?;
+                w.attack_with_body(id, *target, &self.colonists[i].body)?;
                 Ok(false)
             }
             Action::Interact { target, item } => {
