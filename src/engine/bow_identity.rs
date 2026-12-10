@@ -18,7 +18,7 @@ fn profile_from_tag(tag: &Tag) -> Option<String> {
     Some(profile)
 }
 
-fn profile(stack: &ItemStackView<'_>) -> Option<String> {
+pub(crate) fn profile(stack: &ItemStackView<'_>) -> Option<String> {
     profile_from_tag(&stack.get(&CustomData)?)
 }
 

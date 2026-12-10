@@ -144,6 +144,38 @@ mod replacement_tests {
     }
 
     #[test]
+    fn profiled_bows_keep_logical_and_exact_identity_in_cargo_and_equipment() {
+        let mut host = FakeHost::new();
+        let id = Identifier::parse("minecraft:bow").unwrap();
+        host.registries.resolve_items(vec![id.clone()]).unwrap();
+        let plain = ItemResource::of(&ItemStack::of(host.item_key(&id).unwrap()));
+        let variant = |profile: &str| {
+            let data = Tag::Compound(Compound::from([
+                (JavaString::from("foundry_settlements"), Tag::Compound(Compound::from([
+                    (JavaString::from("weapon_profile"), Tag::String(profile.into())),
+                    (JavaString::from("other"), Tag::Int(17)),
+                ]))),
+            ]));
+            plain.with_component(&host, &ComponentId::new("minecraft:custom_data").unwrap(), data).unwrap()
+        };
+        let short = variant("foundry_settlements:short_bow");
+        let long = variant("foundry_settlements:long_bow");
+        let mut cargo = Cargo { stacks: vec![short.to_stack(1).unwrap(), plain.to_stack(1).unwrap(), long.to_stack(1).unwrap()], ..Default::default() };
+        let counts = cargo.counts(&host);
+        assert_eq!(counts.get("minecraft:bow"), Some(&1));
+        assert_eq!(counts.get("foundry_settlements:short_bow"), Some(&1));
+        assert_eq!(counts.get("foundry_settlements:long_bow"), Some(&1));
+        let (chosen, _) = stage_equipment(&host, &mut cargo, Some(EquipmentChoice::Item("minecraft:bow")), None).unwrap();
+        assert!(plain.matches(chosen.as_ref().unwrap()));
+        assert!(cargo.take_one(&host, "minecraft:bow").is_none());
+        let (chosen, _) = stage_equipment(&host, &mut cargo, Some(EquipmentChoice::Item("foundry_settlements:long_bow")), None).unwrap();
+        assert!(long.matches(chosen.as_ref().unwrap()));
+        let (chosen, _) = stage_equipment(&host, &mut cargo, Some(EquipmentChoice::Exact(&short, "foundry_settlements:short_bow")), None).unwrap();
+        assert!(short.matches(chosen.as_ref().unwrap()));
+        assert!(cargo.stacks.is_empty());
+    }
+
+    #[test]
     fn exact_equipment_selection_keeps_other_components_and_refuses_without_space() {
         let mut host = FakeHost::new();
         let id = Identifier::parse("minecraft:bow").unwrap();
@@ -397,7 +429,7 @@ pub(crate) fn stockpile_counts(host: &mut dyn ServerHost, level: LevelRef, stock
                 continue;
             }
             if let Some(res) = cap.resource(host, i) {
-                if let Some(id) = item_id(host, &res) {
+                if let Some(id) = super::state::logical_item_id(host, &res) {
                     *counts.entry(id).or_default() += n;
                 }
             }
@@ -1114,7 +1146,7 @@ impl World for SunriseWorld<'_, '_> {
                 continue;
             }
             if let Some(res) = cap.resource(host, i) {
-                if let Some(id) = item_id(host, &res) {
+                if let Some(id) = super::state::logical_item_id(host, &res) {
                     learn_armour(host, &id, &res);
                     *counts.entry(id).or_default() += n;
                 }
@@ -1133,7 +1165,7 @@ impl World for SunriseWorld<'_, '_> {
         let Some(cargo) = self.uuids.get(&c).and_then(|uuid| self.cargo.get(uuid)) else { return Vec::new() };
         let host = self.host.borrow();
         cargo.inv_overflow().iter().map(|stack| {
-            let item = stack.item().id(&**host).unwrap_or_default().to_owned();
+            let item = super::state::logical_item_id(&**host, &ItemResource::of(stack)).unwrap_or_default();
             let identity = overflow_identity(&**host, stack);
             (item, identity)
         }).collect()
@@ -1175,7 +1207,7 @@ impl World for SunriseWorld<'_, '_> {
                     break;
                 }
                 let Some(res) = cap.resource(host, i) else { continue };
-                if item_id(host, &res).as_deref() != Some(item) || stack_quality::resource_tainted(&res) != tainted {
+                if super::state::logical_item_id(host, &res).as_deref() != Some(item) || stack_quality::resource_tainted(&res) != tainted {
                     continue;
                 }
                 let want = left.min(cargo.inv_free(&*host, &res));
@@ -1211,7 +1243,7 @@ impl World for SunriseWorld<'_, '_> {
             if moved >= n {
                 break;
             }
-            if stack.item().id(host) != Some(item) {
+            if super::state::logical_item_id(host, &ItemResource::of(stack)).as_deref() != Some(item) {
                 continue;
             }
             let res = ItemResource::of(stack);
@@ -1430,8 +1462,8 @@ impl World for SunriseWorld<'_, '_> {
         let host: &dyn Host = &**host;
         for slot in [Slot::Head, Slot::Chest, Slot::Legs, Slot::Feet, Slot::MainHand, Slot::OffHand] {
             if let Some(Some(stack)) = living.with_equipment(host, slot_of(slot), |v| v.project()) {
-                if let Some(id) = stack.item().id(host) {
-                    out.insert(slot, id.to_owned());
+                if let Some(id) = super::state::logical_item_id(host, &ItemResource::of(&stack)) {
+                    out.insert(slot, id);
                 }
             }
         }
@@ -1505,7 +1537,7 @@ impl World for SunriseWorld<'_, '_> {
         let uuid = *self.uuids.get(&c).ok_or(Reason::Unloaded)?;
         let resource = self.cargo.get(&uuid).and_then(|cargo| cargo.stowed_ranged.clone())
             .ok_or_else(|| Reason::Refused("no ranged weapon stowed".into()))?;
-        let id = item_id(&**self.host.borrow(), &resource).ok_or_else(|| Reason::Refused("unknown ranged weapon".into()))?;
+        let id = super::state::logical_item_id(&**self.host.borrow(), &resource).ok_or_else(|| Reason::Refused("unknown ranged weapon".into()))?;
         self.equip_choice(c, Slot::MainHand, Some(EquipmentChoice::Exact(&resource, &id)))?;
         self.cargo.entry(uuid).or_default().stowed_ranged = None;
         Ok(())
@@ -1514,7 +1546,7 @@ impl World for SunriseWorld<'_, '_> {
     fn stowed_ranged(&self, c: ColonistId) -> Option<String> {
         let uuid = self.uuids.get(&c)?;
         let resource = self.cargo.get(uuid)?.stowed_ranged.as_ref()?;
-        item_id(&**self.host.borrow(), resource)
+        super::state::logical_item_id(&**self.host.borrow(), resource)
     }
 
     fn health(&self, c: ColonistId) -> Option<(f32, f32)> {
@@ -3261,7 +3293,7 @@ impl World for SunriseWorld<'_, '_> {
                 break;
             }
             let Some(res) = cap.resource(host, i) else { continue };
-            if item_id(host, &res).as_deref() != Some(item) {
+            if super::state::logical_item_id(host, &res).as_deref() != Some(item) {
                 continue;
             }
             let want = left;

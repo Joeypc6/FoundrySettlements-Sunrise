@@ -7,6 +7,16 @@ use mod_api::*;
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
 
+pub(crate) fn logical_item_id(host: &dyn Host, resource: &ItemResource) -> Option<String> {
+    let native = resource.item().id(host)?;
+    if native == "minecraft:bow" {
+        let stack = resource.to_stack(1)?;
+        if let Some(profile) = super::bow_identity::profile(&ItemStackView::from_stack(&stack)) {
+            return Some(profile);
+        }
+    }
+    Some(native.to_owned())
+}
 /// What a colonist carries: real stacks, components and all.
 #[derive(Default)]
 pub struct Cargo {
@@ -129,7 +139,7 @@ impl Cargo {
     pub fn take_one(&mut self, host: &dyn Host, item: &str) -> Option<ItemStack> {
         // A plain stack first (a garment of Normal quality, not a named or quality one), a tainted one last.
         let i = (self.stacks.iter().enumerate())
-            .filter(|(_, s)| s.item().id(host) == Some(item))
+            .filter(|(_, s)| logical_item_id(host, &ItemResource::of(s)).as_deref() == Some(item))
             .min_by_key(|(_, s)| (super::stack_quality::resource_tainted(&ItemResource::of(s)), s.components().is_some()))?
             .0;
         let one = ItemResource::of(&self.stacks[i]).to_stack(1)?;
@@ -145,8 +155,8 @@ impl Cargo {
     pub fn counts(&self, host: &dyn Host) -> crate::core::Counts {
         let mut counts = crate::core::Counts::new();
         for s in &self.stacks {
-            if let Some(id) = s.item().id(host) {
-                *counts.entry(id.to_owned()).or_default() += s.count();
+            if let Some(id) = logical_item_id(host, &ItemResource::of(s)) {
+                *counts.entry(id).or_default() += s.count();
             }
         }
         counts
