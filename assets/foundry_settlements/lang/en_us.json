@@ -3073,6 +3073,8 @@
   "message.foundry_settlements.wood_usage": "Use /foundry wood <inside|outside> <allow|later|never|ask>.",
   "message.foundry_settlements.wood_state": "Wild trees %s: %s",
   "message.foundry_settlements.mine_ask": "%s: We are out of %s. Shall we start a mine?",
+  "message.foundry_settlements.mine_spot": "[Pick a spot]",
+  "message.foundry_settlements.mine_spot_denied": "You cannot manage zones in this colony.",
   "message.foundry_settlements.mine_later": "[Not now]",
   "message.foundry_settlements.mine_never": "[Never]",
   "message.foundry_settlements.mine_usage": "Use /foundry mine <ask|later|never>.",

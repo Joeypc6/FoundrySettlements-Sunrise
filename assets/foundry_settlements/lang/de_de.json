@@ -3073,6 +3073,8 @@
   "message.foundry_settlements.wood_usage": "Benutze /foundry wood <inside|outside> <allow|later|never|ask>.",
   "message.foundry_settlements.wood_state": "Wilde Bäume %s: %s",
   "message.foundry_settlements.mine_ask": "%s: Unser %s ist aufgebraucht. Sollen wir ein Bergwerk beginnen?",
+  "message.foundry_settlements.mine_spot": "[Ort auswählen]",
+  "message.foundry_settlements.mine_spot_denied": "Du darfst in dieser Kolonie keine Zonen verwalten.",
   "message.foundry_settlements.mine_later": "[Jetzt nicht]",
   "message.foundry_settlements.mine_never": "[Nie]",
   "message.foundry_settlements.mine_usage": "Benutze /foundry mine <ask|later|never>.",
