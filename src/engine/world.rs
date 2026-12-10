@@ -1723,6 +1723,10 @@ impl World for SunriseWorld<'_, '_> {
         Some(crate::core::body_armour::armour_from_equipment(&self.equipment(c)))
     }
 
+    fn hit_kind(&self, hit: &Hit) -> crate::core::body::HitKind {
+        super::damage_types::classify(hit)
+    }
+
     /// The body lives (`on`): the entity's lethal hits are clamped to 1 health left (`living_damage_pre`)
     /// and its death is cancelled and healed (`living_death`). Off before the body's own kill.
     fn protect_from_death(&mut self, c: ColonistId, on: bool) -> bool {

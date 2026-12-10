@@ -3169,5 +3169,15 @@
   "item.foundry_settlements.gold_longsword": "Gold Longsword",
   "item.foundry_settlements.short_bow": "Short Bow",
   "item.foundry_settlements.recurve_bow": "Recurve Bow",
-  "item.foundry_settlements.greatbow": "Greatbow"
+  "item.foundry_settlements.greatbow": "Greatbow",
+  "item.foundry_settlements.steel_ikwa": "Steel Ikwa",
+  "item.foundry_settlements.steel_spear": "Steel Spear",
+  "item.foundry_settlements.plasteel_ikwa": "Plasteel Ikwa",
+  "item.foundry_settlements.plasteel_spear": "Plasteel Spear",
+  "item.foundry_settlements.uranium_ikwa": "Uranium Ikwa",
+  "item.foundry_settlements.uranium_spear": "Uranium Spear",
+  "item.foundry_settlements.jade_ikwa": "Jade Ikwa",
+  "item.foundry_settlements.jade_spear": "Jade Spear",
+  "item.foundry_settlements.gold_ikwa": "Gold Ikwa",
+  "item.foundry_settlements.gold_spear": "Gold Spear"
 }
