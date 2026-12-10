@@ -429,6 +429,7 @@
   "message.foundry_settlements.jade_animal_corpse_bones": "Leiche (Knochen)",
   "message.foundry_settlements.jade_animal_corpse_gone": "Leiche (verschwunden)",
   "message.foundry_settlements.jade_animal_owner": "Gezähmt: %s",
+  "message.foundry_settlements.jade_animal_wildness": "Wildheit %s%%, Tierpflege %s",
   "message.foundry_settlements.jade_animal_order_free": "Befehl: Frei",
   "message.foundry_settlements.jade_animal_order_follow": "Befehl: Folgen",
   "message.foundry_settlements.jade_animal_order_stay": "Befehl: Bleiben",
