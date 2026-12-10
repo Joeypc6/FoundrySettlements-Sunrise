@@ -13,7 +13,7 @@ use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
 
 const NET_CORPSES: &str = "foundry_settlements:corpses";
-const BONE_SPRITE: &str = "minecraft:block/white_concrete";
+const BONE_SPRITE: &str = "block/white_concrete";
 const TINT_FRESH: u32 = 0xFFFFFF;
 const TINT_ROTTING: u32 = 0x8AA684;
 const TINT_BONE: u32 = 0xD8D4C5;
