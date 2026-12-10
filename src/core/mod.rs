@@ -47,6 +47,9 @@ pub mod turned;
 // KIDNAP (end)
 pub mod carried;
 pub mod claims;
+pub mod colony_chests;
+#[cfg(test)]
+mod colony_chests_tests;
 pub mod map;
 pub mod colony_build;
 pub mod colony_distance;
@@ -111,6 +114,7 @@ pub mod mind;
 pub mod modules;
 pub mod operations;
 pub mod part_items;
+pub mod legacy_bodies;
 pub mod part_models;
 pub mod part_spoil;
 pub mod pathing;
@@ -860,6 +864,10 @@ pub trait World {
     fn colonist_pos(&self, c: ColonistId) -> Option<Vec3>;
     /// Steer the colonist's own navigation toward `target` (it opens doors itself).
     fn walk_to(&mut self, c: ColonistId, target: Pos, speed: f64);
+    /// Walk urgently, using the entity's sprint state where available.
+    fn sprint_to(&mut self, c: ColonistId, target: Pos, speed: f64) {
+        self.walk_to(c, target, speed);
+    }
     /// Release the colonist's steering.
     fn stop(&mut self, c: ColonistId);
     /// When the colonist last gained new ground along its own path; `None` while it has none.
@@ -919,6 +927,9 @@ pub trait World {
         Vec::new()
     }
     /// The counts in a container, `None` when there's no container there.
+    fn storage_in_chunk(&self, _chunk: [i32; 2]) -> Option<Vec<Pos>> { None }
+    fn is_colony_storage(&self, _pos: Pos) -> bool { false }
+    fn storage_members(&self, pos: Pos) -> Vec<Pos> { vec![pos] }
     fn container(&self, p: Pos) -> Option<Counts>;
     /// The stacks in the container at `p` that carry a quality other than Normal, as
     /// `(item, Quality::index, count)` (the ledger's `Lot::q`); empty where the world has none.
@@ -1169,6 +1180,9 @@ pub trait World {
     fn property(&self, p: Pos, key: &str) -> Option<String> {
         let _ = (p, key);
         None
+    }
+    fn event_set_weather(&mut self, _clear_ticks: i32, _weather_ticks: i32, _raining: bool, _thundering: bool) -> bool {
+        false
     }
     /// The weather where `p` is.
     fn weather(&self, p: Pos) -> recreation::Weather {

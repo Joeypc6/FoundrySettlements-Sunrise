@@ -75,6 +75,7 @@ pub fn corpse_look_of(corpse: &Corpse, armour: Vec<Worn>) -> CorpseLook {
         let seed = u128::from(corpse.id);
         let (female, variant, suffix) = corpses::look_traits(&corpse.name, seed);
         corpses::CorpseAppearance {
+            legacy_body: None,
             job: "none".to_owned(),
             female,
             variant,
