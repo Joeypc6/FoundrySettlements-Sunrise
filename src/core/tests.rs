@@ -9,6 +9,12 @@ use std::collections::HashMap;
 
 #[derive(Default)]
 struct Mock {
+    sculpture_crafted: Vec<String>,
+    sculpture_placed_materials: Vec<String>,
+    sculpture_place_attempts: Vec<String>,
+    sculpture_cargo: HashMap<(ColonistId, String, String), u32>,
+    refuse_sculpture_place: bool,
+    melee_recipes: Vec<Recipe>,
     /// Cells whose place sound the builder played.
     sounds: Vec<Pos>,
     /// Arrows loosed: who, and with what velocity.
@@ -477,6 +483,9 @@ impl World for Mock {
     fn cargo(&self, c: ColonistId) -> Counts {
         self.cargo.get(&c).cloned().unwrap_or_default()
     }
+    fn has_material_sculpture(&self, c: ColonistId, item: &str, material_id: &str) -> bool {
+        self.sculpture_cargo.get(&(c, item.to_owned(), material_id.to_owned())).copied().unwrap_or(0) > 0
+    }
     fn take(&mut self, c: ColonistId, from: Pos, _f: Face, item: &str, n: u32) -> Result<u32, Reason> {
         let stock = self.containers.get_mut(&from).ok_or(Reason::NoStation)?;
         let tainted = self.tainted_stored.entry((from, item.to_owned())).or_default();
@@ -499,6 +508,17 @@ impl World for Mock {
         let got = sub(self.cargo.entry(c).or_default(), item, n);
         add(cont, item, got);
         Ok(got)
+    }
+    fn place_material_sculpture(&mut self, c: ColonistId, pos: Pos, item: &str, material_id: &str, yaw: Option<f32>, props: &[(String, String)]) -> Result<(), Reason> {
+        self.sculpture_place_attempts.push(material_id.to_owned());
+        let key = (c, item.to_owned(), material_id.to_owned());
+        if self.refuse_sculpture_place || self.sculpture_cargo.get(&key).copied().unwrap_or(0) == 0 {
+            return Err(Reason::Refused("exact sculpture unavailable".into()));
+        }
+        self.place(c, pos, item, yaw, props)?;
+        *self.sculpture_cargo.get_mut(&key).unwrap() -= 1;
+        self.sculpture_placed_materials.push(material_id.to_owned());
+        Ok(())
     }
     fn place(&mut self, c: ColonistId, pos: Pos, item: &str, _yaw: Option<f32>, _props: &[(String, String)]) -> Result<(), Reason> {
         if self.protected.contains(&pos) {
@@ -785,6 +805,12 @@ impl World for Mock {
     fn installed(&self, item: &str) -> bool {
         self.installed.iter().any(|i| i == item)
     }
+    fn melee_recipes(&self) -> Vec<Recipe> {
+        self.melee_recipes.clone()
+    }
+    fn registered_melee_rank(&self, item: &str) -> Option<u32> {
+        (item == "test:bronze_blade").then_some(10)
+    }
     fn recipe(&self, kind: &str, inputs: &[&str], _width: u32) -> Option<Recipe> {
         if kind != "crafting" {
             return None;
@@ -924,6 +950,12 @@ impl World for Mock {
         if sub(self.cargo.entry(c).or_default(), item, 1) == 0 {
             return Err(Reason::WaitingFor(item.into()));
         }
+        Ok(())
+    }
+    fn craft_material_sculpture(&mut self, c: ColonistId, recipe: &Recipe, material_id: &str) -> Result<(), Reason> {
+        self.craft(c, recipe)?;
+        *self.sculpture_cargo.entry((c, recipe.output.clone(), material_id.to_owned())).or_default() += recipe.count;
+        self.sculpture_crafted.push(material_id.to_owned());
         Ok(())
     }
     fn craft(&mut self, c: ColonistId, recipe: &Recipe) -> Result<(), Reason> {
@@ -1831,6 +1863,39 @@ use super::people::{self, EventKind, Trait};
 
 fn stock(m: &mut Mock, item: &str, n: u32) {
     add(m.containers.get_mut(&STOCK).unwrap(), item, n);
+}
+
+#[test]
+fn smithing_registered_weapon_requires_demand_and_available_inputs() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    camp.colonists[0].hired = Some(Work::Guard);
+    camp.rt.tables.push([0, 64, 1]);
+    camp.rt.stockpiles = vec![STOCK];
+    m.melee_recipes.push(Recipe { inputs: vec![("test:bronze".into(), 2)], output: "test:bronze_blade".into(), count: 1 });
+    let plan = |camp: &mut Camp, m: &Mock| {
+        let mut board = Vec::new();
+        camp.plan_professions(m, &mut board);
+        board.iter().any(|job| matches!(&job.key, JobKey::Craft { item } if item == "test:bronze_blade"))
+    };
+    assert!(!plan(&mut camp, &m));
+    stock(&mut m, "test:bronze", 2);
+    assert!(plan(&mut camp, &m));
+    stock(&mut m, "test:bronze_blade", 1);
+    assert!(!plan(&mut camp, &m));
+    m.containers.get_mut(&STOCK).unwrap().remove("test:bronze_blade");
+    m.equipment.entry(camp.colonists[0].id).or_default().insert(Slot::MainHand, "test:bronze_blade".into());
+    assert!(!plan(&mut camp, &m));
+}
+
+#[test]
+fn guard_equips_registered_weapon_from_stock() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    let guard = camp.colonists[0].id;
+    camp.colonists[0].hired = Some(Work::Guard);
+    stock(&mut m, "test:bronze_blade", 1);
+    assert!(run(&mut camp, &mut m, 2000, |_, m| m.equipment(guard).get(&Slot::MainHand).is_some_and(|item| item == "test:bronze_blade")));
 }
 
 fn in_stock(m: &Mock, item: &str) -> u32 {

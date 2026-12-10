@@ -1,0 +1,16 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "pattern": [
+    "M ",
+    "MS"
+  ],
+  "key": {
+    "M": "foundry_settlements:plasteel",
+    "S": "minecraft:stick"
+  },
+  "result": {
+    "id": "foundry_settlements:plasteel_gladius",
+    "count": 1
+  }
+}

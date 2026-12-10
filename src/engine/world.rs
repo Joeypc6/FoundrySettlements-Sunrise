@@ -62,6 +62,22 @@ fn block_work_preflight(eye: Option<Vec3>, point: Vec3, permitted: bool) -> Resu
     Ok(eye)
 }
 
+fn find_material_sculpture(host: &dyn Host, cargo: &Cargo, item: &str, material_id: &str) -> Option<ItemResource> {
+    if crate::core::sculpture_materials::resolve(material_id)?.id != material_id { return None; }
+    cargo.stacks.iter().find_map(|stack| {
+        let resource = ItemResource::of(stack);
+        (stack.item().id(host) == Some(item)
+            && super::sculpture_stack::resource_material(host, &resource).ok().flatten().as_deref() == Some(material_id))
+            .then_some(resource)
+    })
+}
+
+fn take_material_sculpture(host: &dyn Host, cargo: &mut Cargo, item: &str, material_id: &str) -> Option<ItemStack> {
+    let resource = find_material_sculpture(host, cargo, item, material_id)?;
+    let stack = resource.to_stack(1)?;
+    (cargo.inv_take(&resource, 1) == 1).then_some(stack)
+}
+
 enum EquipmentChoice<'a> {
     Item(&'a str),
     Exact(&'a ItemResource, &'a str),
@@ -143,6 +159,27 @@ mod replacement_tests {
         projectile_damage(&mut nbt, None, [2.5, 0.0, 0.0]).unwrap();
         assert!(nbt.get(&JavaString::from("damage")).is_none());
         assert!(projectile_damage(&mut nbt, profiles.get("foundry_settlements:short_bow"), [0.0; 3]).is_err());
+    }
+
+    #[test]
+    fn material_sculpture_selection_preserves_exact_components() {
+        let mut host = FakeHost::new();
+        let id = Identifier::parse("foundry_settlements:sculpture_small").unwrap();
+        host.registries.resolve_items(vec![id.clone()]).unwrap();
+        let plain = ItemResource::of(&ItemStack::of(host.item_key(&id).unwrap()));
+        let granite = super::super::sculpture_stack::with_material(&host, &plain, "granite").unwrap();
+        let diorite = super::super::sculpture_stack::with_material(&host, &plain, "diorite").unwrap();
+        let named = granite.with_component(&host, &ComponentId::new("minecraft:custom_name").unwrap(), Tag::String("keepsake".into())).unwrap();
+        let mut cargo = Cargo { stacks: vec![plain.to_stack(1).unwrap(), diorite.to_stack(1).unwrap(), named.to_stack(2).unwrap()], ..Default::default() };
+        assert!(take_material_sculpture(&host, &mut cargo, id.as_str(), "stone").is_none());
+        assert!(take_material_sculpture(&host, &mut cargo, id.as_str(), "wood").is_none());
+        let stack = take_material_sculpture(&host, &mut cargo, id.as_str(), "granite").unwrap();
+        assert!(named.matches(&stack));
+        assert_eq!(cargo.inv_count(&named), 1);
+        assert_eq!(cargo.inv_count(&plain), 1);
+        assert_eq!(cargo.inv_count(&diorite), 1);
+        retain_stack(&host, &mut cargo, stack, |_| false);
+        assert_eq!(cargo.inv_count(&named), 2);
     }
 
     #[test]
@@ -748,6 +785,25 @@ impl<'h, 'c> SunriseWorld<'h, 'c> {
         ItemStack::new(key, n)
     }
 
+    fn craft_with_output(&mut self, c: ColonistId, recipe: &Recipe, output: ItemStack) -> Result<(), Reason> {
+        let host = self.host.borrow();
+        let host: &dyn Host = &**host;
+        let uuid = *self.uuids.get(&c).ok_or(Reason::Unloaded)?;
+        let cargo = self.cargo.get_mut(&uuid).ok_or(Reason::Unloaded)?;
+        let mut staged = Cargo { stacks: cargo.stacks.clone(), ..Default::default() };
+        for (item, n) in &recipe.inputs {
+            for _ in 0..*n {
+                staged.take_one(host, item).ok_or_else(|| Reason::WaitingFor(item.clone()))?;
+            }
+        }
+        if staged.inv_free(host, &ItemResource::of(&output)) < output.count() {
+            return Err(Reason::NoStorageSpace);
+        }
+        staged.inv_add(host, &output);
+        cargo.stacks = staged.stacks;
+        Ok(())
+    }
+
     /// Gathers item entities around `pos` into the colonist's cargo.
     fn gather(&mut self, c: ColonistId, pos: Pos) {
         let level = self.level;
@@ -1194,6 +1250,12 @@ impl World for SunriseWorld<'_, '_> {
         self.cargo.get(uuid).map(|cargo| cargo.counts(&**host)).unwrap_or_default()
     }
 
+    fn has_material_sculpture(&self, c: ColonistId, item: &str, material_id: &str) -> bool {
+        let Some(cargo) = self.uuids.get(&c).and_then(|uuid| self.cargo.get(uuid)) else { return false };
+        let host = self.host.borrow();
+        find_material_sculpture(&**host, cargo, item, material_id).is_some()
+    }
+
     fn cargo_overflow(&self, c: ColonistId) -> Vec<(String, Option<Vec<u8>>)> {
         let Some(cargo) = self.uuids.get(&c).and_then(|uuid| self.cargo.get(uuid)) else { return Vec::new() };
         let host = self.host.borrow();
@@ -1390,6 +1452,39 @@ impl World for SunriseWorld<'_, '_> {
                         log::warn!("foundry: setting {block} at {pos:?} refused: {other:?}");
                         Err(Reason::Refused(format!("{other:?}")))
                     }
+                }
+            }
+        }
+    }
+
+    fn place_material_sculpture(&mut self, c: ColonistId, pos: Pos, item: &str, material_id: &str, yaw: Option<f32>, props: &[(String, String)]) -> Result<(), Reason> {
+        let point = [pos[0] as f64 + 0.5, pos[1] as f64 + 0.5, pos[2] as f64 + 0.5];
+        block_work_preflight(self.eye(c), point, super::townhall::crew_may_edit(pos, PermissionAction::PlaceBlocks))?;
+        match self.block(pos) {
+            BlockView::Unloaded => return Err(Reason::Unloaded),
+            BlockView::Air => {},
+            BlockView::Block { .. } => return Err(Reason::Refused("something is in the way".into())),
+        }
+        let hands = self.hands.ok_or_else(|| Reason::Refused("no crew hands".into()))?;
+        let level = self.level;
+        exact_probe_with_hands(&mut **self.host.get_mut(), hands, pos)?;
+        let state = exact_build_state(&mut **self.host.get_mut(), level, pos, item, yaw, props)
+            .ok_or_else(|| Reason::Refused("unknown block".into()))?;
+        let stack = {
+            let host = self.host.borrow();
+            let uuid = *self.uuids.get(&c).ok_or(Reason::Unloaded)?;
+            self.cargo.get_mut(&uuid).and_then(|cargo| take_material_sculpture(&**host, cargo, item, material_id))
+        }.ok_or_else(|| Reason::WaitingFor(item.to_owned()))?;
+        let host = &mut **self.host.get_mut();
+        intend_state(&*host, pos, state);
+        match super::townhall::with_crew_edit(|| hands.place_block(host, level, pos, state, BlockFace::Up, true)) {
+            Ok(()) => { super::rooms::changed(pos); Ok(()) }
+            Err(refusal) => {
+                let _ = self.retain_output(c, stack, false);
+                match refusal {
+                    PlayerWorldRefusal::Unchanged => Ok(()),
+                    PlayerWorldRefusal::Canceled => Err(Reason::Protected),
+                    other => Err(Reason::Refused(format!("{other:?}"))),
                 }
             }
         }
@@ -2203,6 +2298,46 @@ impl World for SunriseWorld<'_, '_> {
         Some(Recipe { inputs: counts.into_iter().collect(), output, count: found.output.count() })
     }
 
+    fn melee_recipes(&self) -> Vec<Recipe> {
+        let host = self.host.borrow();
+        let ty = Identifier::parse("minecraft:crafting").expect("valid recipe type");
+        host.recipes_of_type("minecraft:crafting").iter().filter_map(|recipe| {
+            if recipe.json.get("type")?.as_str()? != "minecraft:crafting_shaped" || recipe.results.len() != 1 {
+                return None;
+            }
+            let result = &recipe.results[0];
+            let output = result.item().id(&**host)?.to_owned();
+            super::weapon_stats::registered_melee_rank(&**host, result)?;
+            if result.to_nbt(&**host)? != self.stack_of(&output, result.count())?.to_nbt(&**host)? { return None; }
+            let rows = recipe.json.get("pattern")?.as_array()?;
+            let width = rows.first()?.as_str()?.chars().count();
+            if width == 0 || width > 3 || rows.len() > 3 { return None; }
+            let mut ingredients = recipe.ingredients.iter();
+            let mut grid = Vec::new();
+            for row in rows {
+                let row = row.as_str()?;
+                if row.chars().count() != width { return None; }
+                for cell in row.chars() {
+                    if cell == ' ' {
+                        grid.push(String::new());
+                    } else {
+                        let ingredient = ingredients.next()?;
+                        if ingredient.custom.is_some() || ingredient.children.is_some() || ingredient.rule.is_some() || ingredient.items.len() != 1 { return None; }
+                        grid.push(ingredient.items.iter().next()?.clone());
+                    }
+                }
+            }
+            if ingredients.next().is_some() { return None; }
+            let cells: Vec<&str> = grid.iter().map(String::as_str).collect();
+            let input = self.recipe_input("crafting", &cells, width as u32)?;
+            let found = self.level.recipe_for(&**host, &ty, &input).ok()??;
+            if found.recipe != Identifier::parse(&recipe.id).ok()? || found.output.to_nbt(&**host)? != result.to_nbt(&**host)? || found.remainders.iter().any(Option::is_some) { return None; }
+            let mut counts = BTreeMap::new();
+            for item in grid.into_iter().filter(|item| !item.is_empty()) { *counts.entry(item).or_default() += 1; }
+            Some(Recipe { inputs: counts.into_iter().collect(), output, count: result.count() })
+        }).collect()
+    }
+
     fn replace_cargo_item(&mut self, c: ColonistId, input: &str, output: &str) -> Result<(), Reason> {
         let host = self.host.borrow();
         let host: &dyn Host = &**host;
@@ -2321,22 +2456,16 @@ impl World for SunriseWorld<'_, '_> {
 
     fn craft(&mut self, c: ColonistId, recipe: &Recipe) -> Result<(), Reason> {
         let output = self.stack_of(&recipe.output, recipe.count).ok_or_else(|| Reason::Refused("unknown output".into()))?;
-        let host = self.host.borrow();
-        let host: &dyn Host = &**host;
-        let uuid = *self.uuids.get(&c).ok_or(Reason::Unloaded)?;
-        let cargo = self.cargo.get_mut(&uuid).ok_or(Reason::Unloaded)?;
-        let mut staged = Cargo { stacks: cargo.stacks.clone(), ..Default::default() };
-        for (item, n) in &recipe.inputs {
-            for _ in 0..*n {
-                staged.take_one(host, item).ok_or_else(|| Reason::WaitingFor(item.clone()))?;
-            }
-        }
-        if staged.inv_free(host, &ItemResource::of(&output)) < output.count() {
-            return Err(Reason::NoStorageSpace);
-        }
-        staged.inv_add(host, &output);
-        cargo.stacks = staged.stacks;
-        Ok(())
+        self.craft_with_output(c, recipe, output)
+    }
+    fn craft_material_sculpture(&mut self, c: ColonistId, recipe: &Recipe, material_id: &str) -> Result<(), Reason> {
+        let output = self.stack_of(&recipe.output, recipe.count).ok_or_else(|| Reason::Refused("unknown output".into()))?;
+        let output = {
+            let host = self.host.borrow();
+            crate::engine::sculpture_stack::material_stack(&**host, &output, material_id)
+                .ok_or_else(|| Reason::Refused("invalid sculpture material".into()))?
+        };
+        self.craft_with_output(c, recipe, output)
     }
     fn give(&mut self, c: ColonistId, item: &str, label: Option<&str>) -> Result<(), Reason> {
         let mut stack = self.stack_of(item, 1).ok_or_else(|| Reason::Refused("unknown item".into()))?;
@@ -2575,6 +2704,11 @@ impl World for SunriseWorld<'_, '_> {
         let burned = host.transaction(|h, tx| cap.extract_at(h, tx, slot, &res, n).map_err(|_| ())).unwrap_or(0);
         if oil && burned > 0 { crate::engine::animals::volatile_oil::burned_stack(host, level, p, burned); }
         burned
+    }
+
+    fn registered_melee_rank(&self, item: &str) -> Option<u32> {
+        let stack = self.stack_of(item, 1)?;
+        super::weapon_stats::registered_melee_rank(&**self.host.borrow(), &stack)
     }
 
     fn item_in_tag(&self, item: &str, tag: &str) -> bool {

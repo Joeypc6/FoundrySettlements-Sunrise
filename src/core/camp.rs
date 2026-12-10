@@ -3805,10 +3805,16 @@ impl Camp {
                 if self.colonists.iter().any(|c| w.colonist_pos(c.id).is_some_and(|p| in_cell(p, *pos))) {
                     return Err(Reason::Refused("someone stands there".into()));
                 }
+                if let Some(TaskKind::Job(JobKey::Sculpt { order })) = self.colonists[i].task.as_ref().map(|t| &t.kind) {
+                    let o = self.studio.orders.iter().find(|o| o.id == *order).ok_or_else(|| Reason::Refused("order withdrawn".into()))?;
+                    let mat = super::sculpture_materials::resolve_or_category(o.material_id.as_deref(), o.material);
+                    w.place_material_sculpture(id, *pos, item, &mat.id, *yaw, props)?;
+                    self.sculpture_placed(i, *pos, now, w);
+                    return Ok(true);
+                }
                 let building = matches!(self.colonists[i].task.as_ref().map(|t| &t.kind), Some(TaskKind::Job(JobKey::Place { .. } | JobKey::Fill { .. })));
                 let block = if block.is_empty() { item } else { block };
                 super::construction::put_block(w, id, building, &super::construction::Placing { pos: *pos, item, block, yaw: *yaw, props })?;
-                self.sculpture_placed(i, *pos, now, w);
                 // REPAIR-RP4: the repaired cell stands as recorded at once.
                 if self.note_builder(i) {
                     self.refill(w, *pos, true);
@@ -3929,9 +3935,9 @@ impl Camp {
             Action::Attack { target } => {
                 super::hand_use::check_equip(&self.colonists[i].body, Slot::MainHand, Some("weapon"), super::hand_use::threshold(&self.rt.rules))?;
                 // Guards hold their best weapon.
-                if let Some(weapon) = w.cargo(id).keys().filter(|k| is_weapon(k)).max_by_key(|k| gear_rank(k)).cloned() {
+                if let Some(weapon) = w.cargo(id).keys().filter_map(|k| melee_rank(w, k).map(|rank| (rank, k))).max_by_key(|(rank, _)| *rank).map(|(_, k)| k.clone()) {
                     let held = w.equipment(id).get(&Slot::MainHand).cloned();
-                    if held.as_deref().is_none_or(|h| !is_weapon(h) || gear_rank(h) < gear_rank(&weapon)) {
+                    if held.as_deref().and_then(|h| melee_rank(w, h)) < melee_rank(w, &weapon) {
                         let _ = super::hand_use::equip(&self.colonists[i].body, w, id, Slot::MainHand, Some(&weapon), super::hand_use::threshold(&self.rt.rules));
                     }
                 }
@@ -3995,6 +4001,12 @@ impl Camp {
                     if w.cargo(id).get(item).copied().unwrap_or(0) < *n {
                         return Err(Reason::WaitingFor(item.clone()));
                     }
+                }
+                if let Some(TaskKind::Job(JobKey::Sculpt { order })) = self.colonists[i].task.as_ref().map(|t| &t.kind) {
+                    let o = self.studio.orders.iter().find(|o| o.id == *order).ok_or_else(|| Reason::Refused("order withdrawn".into()))?;
+                    let mat = super::sculpture_materials::resolve_or_category(o.material_id.as_deref(), o.material);
+                    w.craft_material_sculpture(id, recipe, &mat.id)?;
+                    return Ok(true);
                 }
                 w.craft(id, recipe)?;
                 self.garment_crafted(i, w, &recipe.output, now);
@@ -4533,11 +4545,12 @@ impl Camp {
                 let hired = self.colonists[i].hired;
                 let guard = self.colonists[i].guards();
                 let mut cargo = keepable(&w.cargo(id), hired, guard);
-                cargo.retain(|k, _| !self.keeps_ranged(i, w, k));
+                cargo.retain(|k, _| !self.keeps_ranged(i, w, k) && !keeps_profiled_melee(w, k, hired, guard));
+                self.keep_ordered_sculptures(w, id, &mut cargo);
                 if self.orders.iter().any(|o| !o.done && o.claimed_by == Some(id)) {
                     cargo = self.surplus(cargo);
                 }
-                let hand = w.equipment(id).get(&Slot::MainHand).cloned().filter(|h| !keeps(h, hired, guard) && !self.keeps_ranged(i, w, h));
+                let hand = w.equipment(id).get(&Slot::MainHand).cloned().filter(|h| !keeps(h, hired, guard) && !keeps_profiled_melee(w, h, hired, guard) && !self.keeps_ranged(i, w, h));
                 if let Some(h) = &hand {
                     *cargo.entry(h.clone()).or_default() += 1;
                 }
@@ -4568,7 +4581,8 @@ impl Camp {
             // Carrying things the next job doesn't use: put them away first. Materials the open orders
             // still need stay with a builder.
             let mut cargo = keepable(&w.cargo(self.colonists[i].id), self.colonists[i].hired, self.colonists[i].guards());
-            cargo.retain(|k, _| !self.keeps_ranged(i, w, k));
+            cargo.retain(|k, _| !self.keeps_ranged(i, w, k) && !keeps_profiled_melee(w, k, self.colonists[i].hired, self.colonists[i].guards()));
+            self.keep_ordered_sculptures(w, self.colonists[i].id, &mut cargo);
             let held = cargo.clone();
             if matches!(job.detail, Detail::Clear { .. } | Detail::Place { .. } | Detail::Turn { .. }) {
                 cargo = self.surplus(cargo);
@@ -5195,6 +5209,16 @@ impl Camp {
         Some(Task::new(TaskKind::Sleep, vec![Stage::new(bed, Action::Sleep { bed })], vec![], now))
     }
 
+    fn keep_ordered_sculptures(&self, w: &dyn World, id: ColonistId, cargo: &mut Counts) {
+        for order in &self.studio.orders {
+            let item = order.size.block();
+            let material = super::sculpture_materials::resolve_or_category(order.material_id.as_deref(), order.material);
+            if cargo.contains_key(item) && w.has_material_sculpture(id, item, &material.id) {
+                cargo.remove(item);
+            }
+        }
+    }
+
     /// `cargo` less what the open orders still need of it.
     fn surplus(&self, cargo: Counts) -> Counts {
         cargo.into_iter().filter_map(|(item, n)| {
@@ -5273,10 +5297,16 @@ impl Camp {
             reserved.push((src, item, 1));
         }
         if self.colonists[i].guards() && super::hand_use::check_equip(&self.colonists[i].body, Slot::MainHand, Some("weapon"), super::hand_use::threshold(&self.rt.rules)).is_ok() {
-            let held = worn.get(&Slot::MainHand).filter(|h| is_weapon(h)).map_or(0, |h| gear_rank(h));
-            let carried = cargo.keys().filter(|k| is_weapon(k)).map(|k| gear_rank(k)).max().unwrap_or(0);
-            if let Some((src, item)) = self.source_where(w, here, is_weapon) {
-                if gear_rank(&item) > held.max(carried) {
+            let held = worn.get(&Slot::MainHand).and_then(|h| melee_rank(w, h));
+            let carried = cargo.keys().filter_map(|k| melee_rank(w, k).map(|rank| (rank, k))).max_by_key(|(rank, _)| *rank);
+            let stored = self.source_ranked(w, here, |_, k| melee_rank(w, k));
+            if let Some((score, item)) = carried {
+                if !is_weapon(item) && Some(score) > held && stored.as_ref().is_none_or(|s| s.2 <= score) {
+                    stages.push(Stage::new(here, Action::Equip { slot: Slot::MainHand, item: item.clone() }));
+                }
+            }
+            if let Some((src, item, score)) = stored {
+                if Some(score) > held.max(carried.map(|(rank, _)| rank)) {
                     stages.push(self.supply_take_stage(w, src, item.clone(), 1));
                     stages.push(Stage::new(src, Action::Equip { slot: Slot::MainHand, item: item.clone() }));
                     reserved.push((src, item, 1));
@@ -5408,6 +5438,14 @@ pub(crate) fn standable(w: &dyn World, p: Pos) -> bool {
 
 pub fn is_weapon(item: &str) -> bool {
     ToolKind::Sword.matches(item) || ToolKind::Axe.matches(item)
+}
+
+pub(crate) fn melee_rank(w: &dyn World, item: &str) -> Option<u32> {
+    if is_weapon(item) && item.starts_with("minecraft:") { Some(gear_rank(item)) } else { w.registered_melee_rank(item).or_else(|| is_weapon(item).then(|| gear_rank(item))) }
+}
+
+pub(crate) fn keeps_profiled_melee(w: &dyn World, item: &str, hired: Option<Work>, guard: bool) -> bool {
+    (guard || hired == Some(Work::Hunt)) && w.registered_melee_rank(item).is_some()
 }
 
 pub fn is_combat_weapon(item: &str) -> bool {

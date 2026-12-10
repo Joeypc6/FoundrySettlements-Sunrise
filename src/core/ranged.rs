@@ -75,7 +75,7 @@ pub fn weapon(w: &dyn World, c: ColonistId) -> Option<String> {
     let held = w.equipment(c).get(&Slot::MainHand).cloned();
     match held {
         Some(h) if is_ranged(w, &h) => Some(h),
-        Some(h) if super::camp::is_weapon(&h) => None,
+        Some(h) if super::camp::melee_rank(w, &h).is_some() => None,
         _ => w.cargo(c).keys().find(|k| is_ranged(w, k)).cloned(),
     }
 }
@@ -159,7 +159,7 @@ impl Camp {
             }
         } else if distance <= CORNERED || !two_hands {
             let held = w.equipment(id).get(&Slot::MainHand).cloned();
-            let melee = w.cargo(id).into_iter().filter(|(item, count)| *count > 0 && super::camp::is_weapon(item)).map(|(item, _)| item).max_by_key(|item| super::gear_rank(item));
+            let melee = w.cargo(id).into_iter().filter(|(item, count)| *count > 0 && super::camp::melee_rank(w, item).is_some()).map(|(item, _)| item).max_by_key(|item| super::camp::melee_rank(w, item));
             if held.as_ref().is_some_and(|item| is_ranged(w, item))
                 && super::hand_use::check_equip(&self.colonists[i].body, Slot::MainHand, Some("weapon"), super::hand_use::threshold(&self.rt.rules)).is_ok()
             {
@@ -276,8 +276,8 @@ impl Camp {
         let worn = w.equipment(id);
         let cargo = w.cargo(id);
         let here = w.colonist_pos(id).map(block_of).unwrap_or(self.center);
-        let armed = worn.get(&Slot::MainHand).is_some_and(|h| super::camp::is_weapon(h)) || cargo.keys().any(|k| super::camp::is_weapon(k));
-        if !hunter && (armed || self.source_where(w, here, super::camp::is_weapon).is_some()) {
+        let armed = worn.get(&Slot::MainHand).is_some_and(|h| super::camp::melee_rank(w, h).is_some()) || cargo.keys().any(|k| super::camp::melee_rank(w, k).is_some());
+        if !hunter && (armed || self.source_where(w, here, |k| super::camp::melee_rank(w, k).is_some()).is_some()) {
             return None;
         }
         let arrows = AMMO.into_iter().find_map(|a| self.source(w, a, here, &[]).map(|(from, n)| (from, a, n)));
