@@ -3,7 +3,38 @@ use std::cell::RefCell;
 use mod_api::*;
 
 use crate::core::Pos;
-use super::animals::horse::{ExitOutcome, HorseTrips};
+use super::animals::horse::{ExitOutcome, HorseTrips, Progress, ProgressStatus, Steering};
+
+struct GoalProgress {
+    motion: Progress,
+    best_distance: f64,
+    advanced_at: u64,
+    goal: Pos,
+}
+
+impl GoalProgress {
+    fn new(position: [f64; 3], goal: Pos, now: u64) -> Self {
+        Self { motion: Progress::new(position, now), best_distance: goal_distance(position, goal), advanced_at: now, goal }
+    }
+
+    fn observe(&mut self, steering: Steering, now: u64) -> ProgressStatus {
+        if !steering.accepted { return ProgressStatus::Stuck; }
+        let movement = self.motion.observe(steering, now);
+        if matches!(movement, ProgressStatus::Airborne | ProgressStatus::Stuck) { return movement; }
+        let distance = goal_distance(steering.position, self.goal);
+        if !distance.is_finite() { return ProgressStatus::Stuck; }
+        if distance + 0.5 <= self.best_distance {
+            self.best_distance = distance;
+            self.advanced_at = now;
+            return ProgressStatus::Moving;
+        }
+        if now.saturating_sub(self.advanced_at) >= 200 { ProgressStatus::Stuck } else { ProgressStatus::Waiting }
+    }
+}
+
+fn goal_distance(position: [f64; 3], goal: Pos) -> f64 {
+    position.into_iter().zip(goal).map(|(a, b)| (a - f64::from(b)).powi(2)).sum::<f64>().sqrt()
+}
 
 #[derive(Clone, Copy)]
 struct Trip {
@@ -176,6 +207,18 @@ mod tests {
         assert!(blocks_walk(false, Some(true)));
         assert!(blocks_walk(false, None));
         assert!(!blocks_walk(false, Some(false)));
+    }
+
+    #[test]
+    fn sideways_motion_does_not_reset_progress_toward_the_goal() {
+        let mut progress = GoalProgress::new([0.0, 0.0, 0.0], [100, 0, 0], 0);
+        let state = |position| Steering { accepted: true, position, on_ground: true };
+        assert_eq!(progress.observe(state([0.0, 0.0, 1.0]), 100), ProgressStatus::Waiting);
+        assert_eq!(progress.observe(state([0.0, 0.0, 2.0]), 200), ProgressStatus::Stuck);
+        let mut progress = GoalProgress::new([0.0, 0.0, 0.0], [100, 0, 0], 0);
+        assert_eq!(progress.observe(state([1.0, 0.0, 0.0]), 100), ProgressStatus::Moving);
+        assert_eq!(progress.observe(state([1.0, 0.0, 1.0]), 250), ProgressStatus::Waiting);
+        assert_eq!(progress.observe(Steering { accepted: false, position: [1.0, 0.0, 1.0], on_ground: true }, 251), ProgressStatus::Stuck);
     }
 
     #[test]
