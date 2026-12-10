@@ -8,6 +8,15 @@ Sources: [weapon formulas](https://rimworldwiki.com/wiki/Weapon), [knife](https:
 
 Native behavior today: `camp::is_weapon` recognizes swords and axes; `gear_matches` also accepts bow, crossbow, trident and mace. `ranged::ShotSpec` uses bow 15 blocks/30 ticks and crossbow 18 blocks/45 ticks, with skill-based angular spread. `engine::weapon_stats::melee_pace` reads actual equipped stack attack-speed modifiers and falls back through its caller; it does not use these profiles. `raid_fate::damage_of` currently classifies names separately. Future integration must reconcile damage scaling, equipment components, hands, projectile handling, and these separate call sites; do not overwrite native behavior until it does.
 
+Native attack research is pinned to Sunrise revision `846e8b1944d5bfce2578a65685952165eb133aee`. The approved calibration in #491 converts comparable native damage to the reference scale by multiplying by 23/6. This is a conversion, not a claim that native attacks have the reference weapon family's other properties. The native engine reads entity attack damage from its entity attribute catalog (`crates/sunrise-sim/src/mobs/type_attributes.rs`); its API test establishes a zombie default of 3 native damage (`crates/sunrise-client/src/cut_layout/game/modding/entity_sections/tests.rs`). That default converts to 11.5 reference damage before runtime attribute changes. It does not establish penetration, a fixed reach, or a complete natural-attack profile. The engine's generic melee goal defaults to a 20-tick interval, but permits overrides and must not be attributed to every mob without verifying its actual goal and attack path (`crates/sunrise-sim/src/mobs/goals/melee.rs`).
+
+| Generic native attack | Verified evidence | Still needed before an exact binding |
+| --- | --- | --- |
+| Zombie unarmed melee | Default attack attribute 3 native, or 11.5 after calibration | Applicable attack path, damage category, penetration, reach and cooldown for that path |
+| Diamond sword | Equipment test identifies base attack damage modifier 6; player base is 1 | Context-specific effective damage and speed, reference category and penetration, reach, and exact handling of stack modifiers |
+
+No new native bindings are shipped from these observations. The profile schema currently requires positive damage, cooldown and range and a penetration value; it cannot represent an unknown value. Item bindings also opt an item into equipment ranking, while the binding format has no entity-attack key. A future change needs a representation that distinguishes unknown fields and exact attack applicability, or complete verified rows, before enabling those bindings. In particular, missing accuracy is not evidence of perfect ranged accuracy. Missing profiles continue to use existing native behavior.
+
 | Item ID | Family ID |
 | --- | --- |
 | `foundry_settlements:steel_knife` | `foundry_settlements:knife` |
