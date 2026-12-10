@@ -918,6 +918,8 @@ pub struct Camp {
     /// B-corpses: the bodies lying about, rotting until buried, and the graves already taken.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub corpses: Vec<super::corpses::Corpse>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub migrated_bodies: Vec<super::legacy_bodies::Migration>,
     #[serde(default)]
     pub next_corpse: u32,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -1169,6 +1171,7 @@ impl Camp {
             machines: Vec::new(),
             memorials: Vec::new(),
             corpses: Vec::new(),
+            migrated_bodies: Vec::new(),
             next_corpse: 0,
             grave_spots: Default::default(),
             burials: Vec::new(),
