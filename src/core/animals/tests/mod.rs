@@ -4,7 +4,6 @@ mod allegiance;
 mod bond;
 mod butcher;
 mod camp;
-mod carried;
 mod corpse;
 mod creeper;
 mod data;
