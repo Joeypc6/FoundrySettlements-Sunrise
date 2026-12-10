@@ -925,6 +925,8 @@ pub struct Camp {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub corpses: Vec<super::corpses::Corpse>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub revival_marks: Vec<u32>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub migrated_bodies: Vec<super::legacy_bodies::Migration>,
     #[serde(default)]
     pub next_corpse: u32,
@@ -1185,6 +1187,7 @@ impl Camp {
             machines: Vec::new(),
             memorials: Vec::new(),
             corpses: Vec::new(),
+            revival_marks: Vec::new(),
             migrated_bodies: Vec::new(),
             next_corpse: 0,
             grave_spots: Default::default(),
@@ -2603,6 +2606,7 @@ impl Camp {
         self.plan_professions(w, &mut board);
         super::mine_ask::plan(self);
         self.plan_electrician(w, &mut board);
+        self.plan_revivals(w, &mut board);
         self.rt.board = board;
     }
 
@@ -3645,7 +3649,7 @@ impl Camp {
         }
         match self.act(i, w, &stage.action, now) {
             Ok(true) => {
-                let task = self.colonists[i].task.as_mut().expect("task checked above");
+                let Some(task) = self.colonists[i].task.as_mut() else { return };
                 if matches!(stage.action, Action::Sleep { .. }) {
                     self.colonists[i].asleep = true;
                     self.colonists[i].status = line!("status.foundry_settlements.sleeping", "Sleeping");
@@ -3928,6 +3932,20 @@ impl Camp {
                     self.colonists[p].memory.record(now, EventKind::Treated { by: healer });
                     self.bond(id, patient, 5, now);
                 }
+                Ok(true)
+            }
+            Action::Revive { corpse, pos } => {
+                if self.colonists[i].priorities.get(Work::Doctor).is_none()
+                    || !matches!(self.colonists[i].task.as_ref().map(|t| &t.kind), Some(TaskKind::Job(JobKey::Revive { corpse: target })) if target == corpse)
+                    || self.revival_job(*corpse, self.revival_marks.contains(corpse), 1, w).is_none()
+                    || !self.corpses.iter().any(|c| c.id == *corpse && c.pos == *pos)
+                {
+                    return Err(Reason::Refused("revival unavailable".into()));
+                }
+                if w.cargo(id).get(super::revival::SERUM_ITEM).copied().unwrap_or(0) == 0 {
+                    return Err(Reason::WaitingFor(super::revival::SERUM_ITEM.into()));
+                }
+                w.revive_doctor(self, id, *corpse, *pos, now)?;
                 Ok(true)
             }
             Action::Operate { patient, bill } => self.do_operate(i, w, *patient, *bill, now),
@@ -5413,6 +5431,7 @@ pub fn still_open(job: &Job, w: &dyn World) -> bool {
         Detail::Clear { .. } | Detail::Chop { .. } | Detail::Dig { .. } => matches!(w.block(job.at), BlockView::Block { .. }),
         Detail::Till => matches!(w.block(job.at).id(), Some("minecraft:dirt" | "minecraft:grass_block")),
         Detail::Tidy { block, .. } => w.block(job.at).id() == Some(block.as_str()),
+        Detail::Revive => w.block(job.at).id() == Some(super::corpses::BLOCK),
         Detail::Decorate { .. } | Detail::Furnish { .. } => w.block(job.at) == BlockView::Air,
         Detail::Fish { .. } => w.block_id(job.at).as_deref() == Some("minecraft:water"),
         Detail::RepairPower { block, .. } => w.block(job.at).id() != Some(block.as_str()),
@@ -5443,6 +5462,7 @@ pub fn describe(job: &Job) -> Line {
         Detail::Craft { recipe } | Detail::Prepare { recipe, .. } => line!("job.foundry_settlements.craft", "Craft %s", short(&recipe.output)),
         Detail::Defend { kind, .. } => line!("job.foundry_settlements.fight", "Fight a %s", short(kind)),
         Detail::Patrol => line!("job.foundry_settlements.patrol", "Patrol"),
+        Detail::Revive => line!("job.foundry_settlements.treat", "Treat a patient"),
         Detail::Treat { .. } => line!("job.foundry_settlements.treat", "Treat a patient"),
         Detail::Operate { .. } => line!("job.foundry_settlements.operate", "Operate on a patient"),
         Detail::Rescue { .. } => line!("job.foundry_settlements.rescue", "Carry a downed colonist to a bed"),
