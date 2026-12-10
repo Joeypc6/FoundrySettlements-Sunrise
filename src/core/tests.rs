@@ -3162,8 +3162,7 @@ fn visitors_sit_facing_the_patient_or_stand_beside_the_bed() {
     // In the camp: a sick colonist in bed gets visited, and enjoys it at the usual rate.
     let mut m = Mock::default();
     let mut camp = camp_with(2, &mut m);
-    block(&mut m, [3, 64, 3], "minecraft:red_bed");
-    block(&mut m, [3, 64, 4], "minecraft:red_bed");
+    ordinary_bed(&mut m, [3, 64, 3]);
     replan(&mut camp, &m);
     m.health.insert(camp.colonists[1].id, (4.0, 20.0));
     m.night = false;
