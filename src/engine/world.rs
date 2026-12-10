@@ -2078,7 +2078,8 @@ impl World for SunriseWorld<'_, '_> {
             return Err(Reason::Refused("projectile spawn is deferred".into()));
         }
         let mut damage_nbt = Compound::new();
-        projectile_damage(&mut damage_nbt, self.ranged_profile(weapon).as_ref(), velocity)?;
+        let profile = self.ranged_profile(weapon);
+        projectile_damage(&mut damage_nbt, profile.as_ref(), velocity)?;
         let uuid = *self.uuids.get(&c).ok_or(Reason::Unloaded)?;
         let living = self.living(c).ok_or(Reason::Unloaded)?;
         let (held, original_offhand, plan) = {
@@ -2116,6 +2117,8 @@ impl World for SunriseWorld<'_, '_> {
         nbt.insert(JavaString::from("item"), Tag::Compound(item_nbt));
         if crate::core::ranged::is_crossbow(weapon) {
             nbt.insert(JavaString::from("crit"), Tag::Byte(1));
+        }
+        if profile.is_some() || crate::core::ranged::is_crossbow(weapon) {
             nbt.insert(JavaString::from("weapon"), Tag::Compound(weapon_nbt));
         }
         let entity_kind = crate::core::ranged::arrow_entity_kind(arrow);
