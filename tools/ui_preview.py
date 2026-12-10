@@ -70,7 +70,7 @@ def draw_window(win, font_px):
 
     def paste(tex, dst):
         x, y, tw, th = dst
-        path = os.path.join(TEX, tex + ".png")
+        path = os.path.join(MOD, "assets/foundry_settlements/textures/gui", tex + ".png") if tex == "build_deconstruct" else os.path.join(TEX, tex + ".png")
         sprite = Image.open(path).convert("RGBA")
         sprite = sprite.resize((max(1, round(tw * SCALE)), max(1, round(th * SCALE))), Image.NEAREST)
         img.alpha_composite(sprite, (round(ox + x * SCALE), round(oy + y * SCALE)))

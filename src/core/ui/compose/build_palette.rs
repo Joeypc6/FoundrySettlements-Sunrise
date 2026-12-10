@@ -178,7 +178,8 @@ pub fn compose_with_hover(palette: &BuildPalette, hidden_tabs: u32, scroll: usiz
     let category_x = 2.0;
     let grid_x = 2.0 * (l.category_width + GAP) + 4.0;
     let bottom = viewport[1] - 3.0;
-    let panel: Rect = [0.0, l.dock_top, grid_x - 2.0, viewport[1] - l.dock_top];
+    let panel_height = 4.0 * (l.category_height + GAP) + 6.0;
+    let panel: Rect = [0.0, (viewport[1] - panel_height).max(0.0), grid_x - 2.0, panel_height.min(viewport[1])];
     c.fill(panel, 0xFF6E4A2D);
     c.sprite("builder_paper_wide2", [panel[0] + 2.0, panel[1] + 2.0, panel[2] - 4.0, panel[3] - 4.0]);
     for (slot, tab) in registry::shown(Window::Build, hidden_tabs) {
@@ -206,7 +207,9 @@ pub fn compose_with_hover(palette: &BuildPalette, hidden_tabs: u32, scroll: usiz
         let line_height = 9.0 * scale;
         let text_top = rect[1] + l.tile - 3.0 - wrapped.len() as f32 * line_height;
         let icon_size = (text_top - rect[1] - 5.0).clamp(1.0, 28.0);
-        if tile.kind == BuildTileKind::RemoveZone {
+        if tile.kind == BuildTileKind::Deconstruct {
+            c.sprite("build_deconstruct", [rect[0] + (l.tile - icon_size) / 2.0, rect[1] + 3.0, icon_size, icon_size]);
+        } else if tile.kind == BuildTileKind::RemoveZone {
             let x = rect[0] + (l.tile - icon_size) / 2.0;
             let y = rect[1] + 3.0;
             let unit = icon_size / 14.0;
@@ -278,11 +281,56 @@ mod tests {
     }
 
     #[test]
+    fn category_panel_stays_bottom_docked_for_one_and_five_grid_rows() {
+        let env = Env { measure: &|s| s.chars().count() as f32 * 6.0, tr: &|_| Some("Category".into()), pointer: [-1.0, -1.0], pressed: None };
+        for scale in [2.0, 3.0, 4.0] {
+            let viewport = [3840.0 / scale, 2160.0 / scale];
+            let mut p = palette();
+            let columns = layout(&p, viewport, &env).columns;
+            let mut panels = Vec::new();
+            for rows in [1, 5] {
+                p.tiles = vec![p.tiles[0].clone(); columns * rows];
+                let frame = compose(&p, 0, 0, viewport, &env);
+                let Cmd::Fill { rect, .. } = frame.cmds[0] else { panic!("expected panel") };
+                assert_eq!(rect[1] + rect[3], viewport[1]);
+                panels.push(rect);
+            }
+            assert_eq!(panels[0], panels[1], "scale {scale}");
+        }
+    }
+
+    #[test]
+    fn export_build_palette_dock_snapshots() {
+        if std::env::var_os("FOUNDRY_UI_DUMP").is_none() { return; }
+        let env = Env { measure: &|s| s.chars().count() as f32 * 6.0, tr: &|key| Some(key.rsplit('_').next().unwrap_or(key).to_owned()), pointer: [-1.0, -1.0], pressed: None };
+        let mut windows = Vec::new();
+        for scale in [2, 3, 4] {
+            let viewport = [3840.0 / scale as f32, 2160.0 / scale as f32];
+            let mut p = palette();
+            let columns = layout(&p, viewport, &env).columns;
+            let entry = p.tiles[0].clone();
+            for rows in [1, 5] {
+                p.tiles = vec![entry.clone(); columns * rows];
+                p.tiles[0].kind = BuildTileKind::Cancel;
+                p.tiles[0].title = Txt::lit("Cancel");
+                p.tiles[1].kind = BuildTileKind::Deconstruct;
+                p.tiles[1].title = Txt::lit("Deconstruct");
+                let frame = compose(&p, 0, 0, viewport, &env);
+                windows.push(serde_json::json!({"name": format!("build_dock_scale_{scale}_rows_{rows}"), "size": viewport, "cmds": frame.cmds.iter().map(crate::core::ui::paper_tests::cmd_json).collect::<Vec<_>>() }));
+            }
+        }
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tools/ui_preview_cmds_build_dock.json");
+        std::fs::write(path, serde_json::to_vec_pretty(&serde_json::json!({"windows": windows})).unwrap()).unwrap();
+    }
+
+    #[test]
     fn remove_zone_draws_its_own_glyph_and_keeps_the_tile_target() {
         let mut p = palette();
         p.tiles.truncate(3);
         p.tiles[0].kind = BuildTileKind::Cancel;
         p.tiles[0].icon = "minecraft:barrier".into();
+        p.tiles[1].kind = BuildTileKind::Deconstruct;
+        p.tiles[1].icon.clear();
         p.tiles[2].kind = BuildTileKind::RemoveZone;
         p.tiles[2].icon.clear();
         let env = Env { measure: &|s| s.chars().count() as f32 * 6.0, tr: &|_| Some("Category".into()), pointer: [-1.0, -1.0], pressed: None };
@@ -290,6 +338,7 @@ mod tests {
         let hit = frame.hits.iter().find(|h| matches!(h.target, Target::Send(id) if id.act == Act::PaperRow && id.row == 2)).unwrap();
         assert!(hit.enabled);
         assert!(frame.cmds.iter().any(|cmd| matches!(cmd, Cmd::Item { item, .. } if item == "minecraft:barrier")));
+        assert!(frame.cmds.iter().any(|cmd| matches!(cmd, Cmd::Sprite { tex, .. } if tex == "build_deconstruct")));
         assert!(frame.cmds.iter().any(|cmd| matches!(cmd, Cmd::Fill { rect, argb } if *argb == BAD && inside(hit.rect, [rect[0], rect[1]]))));
         assert!(!frame.cmds.iter().any(|cmd| matches!(cmd, Cmd::Item { at, .. } if inside(hit.rect, *at))));
     }
