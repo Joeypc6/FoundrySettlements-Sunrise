@@ -7,6 +7,7 @@ core unit test for pure logic (`cargo test --lib`). Status: Done / Partial / Tod
 | # | Area | Feature | Status | Evidence |
 |---|------|---------|--------|----------|
 | **M1 Camp** |||||
+| 133 | Items | Volatile Oil furnace and fireplace fuel, delayed fire and blast ignition | Partial | unit `animals_tests::volatile_oil`, `fire_materials_tests`, `heating_tests`; burning fuel puddles and PC verification remain |
 | 1 | Camp | Found a camp, recruit colonists (cap 8 in M1), roster | Done | PC camp-10 |
 | 2 | Camp | Priority grid (1-4/off per work column) drives dispatch | Done | unit `priority_*`; PC camp-10 |
 | 3 | Camp | Zones: stockpile, farm, restricted | Done | unit (farm, restricted, mine, forest, pasture); PC prof-14 stockpile/forest/mine/pasture |
@@ -42,7 +43,7 @@ core unit test for pure logic (`cargo test --lib`). Status: Done / Partial / Tod
 | 29 | Level | Perks every few levels | Done | unit `levels_perks_and_speed` |
 | 30 | Level | Building tiers 1-5 via next-tier blueprints (more workers/storage) | Done | unit `hiring_needs_a_hut_and_huts_upgrade` |
 | 31 | Level | Levels shown on colonist + building screens | Done | unit `screens_roster_priorities_stock_research` (roster count + "Level N" lore, colonist title) and `orders_screen_lists_orders_zones_and_workplaces` (workplace tier); PC prof-18 menu opened; PC morning-1608 screenshots (31ced09f): hut window "Builder hut - level 1", body sheet "Ada - level 1" |
-| 32 | Jade | Jade tooltip for colonists and buildings (optional integration) | Done | PC mods-3 (Jade 26.3.17 @814d486): looking at Ada shows "Level 1 colonist of Ashford", status, food/rest, mood (screenshot mods-3.jade.png); compiles out without Jade (camp/prof runs). Jade's own villager line still adds "Nitwit". Buildings: hut stations and order sites, unit-tested in `orders_screen_lists_orders_zones_and_workplaces` (`jade_view::block_card`) through the same server-provider path; later additions are row 115 |
+| 32 | Jade | Jade tooltip for colonists, buildings and animals (optional integration) | Done | PC mods-3 (Jade 26.3.17 @814d486): looking at Ada shows "Level 1 colonist of Ashford", status, food/rest, mood (screenshot mods-3.jade.png); compiles out without Jade (camp/prof runs). Animal provider shows tame owner, order, hunger, training, bonded master, downed/corpse state and existing damage lines; colony details and training visibility use AccessHuts, and personal animal details are visible to their owner. Mutations remain limited by ManageHuts. Unit coverage in `animal_jade_lines_show_owner_orders_training_downing_and_keep_damage` and `animal_jade_hides_colony_details_without_visibility`; buildings remain covered by row 115 |
 | **M5 Mod buildings** |||||
 | 33 | Mods | Optional modules load only when the mod is installed; vanilla fallback building | Done | unit `mod_buildings_load_only_with_their_mod`; PC camp-21 built the vanilla workshop with no mods installed |
 | 34 | Mods | Iron Furnaces smelter / Iron Chests + Storage Drawers warehouse | Done | PC mods-2 (profile with Iron Furnaces + Iron Chests): smith_hut_3 bill takes iron_furnace + iron_chest, haul_hut_4 a gold_chest, haul_hut_1 stays vanilla; the smith loaded an `ironfurnaces:iron_furnace` and it smelted raw iron to ingots. Storage Drawers swap: unit `mod_buildings_load_only_with_their_mod` |
@@ -165,7 +166,7 @@ core unit test for pure logic (`cargo test --lib`). Status: Done / Partial / Tod
 | 141 | Threats | Hives: insects, spreading, dormancy in cold, flammable | Todo | INFESTATION I2 |
 | 142 | Threats | Hive insects (spider, cave spider, silverfish): stats, defence, tame after the hives fall | Todo | INFESTATION I3 |
 | 143 | Threats | Deep mining can wake insects | Todo | INFESTATION I2 |
-| 144 | World | Insect spawners and infested stone are tracked as hive sites; miners avoid nests | Todo | INFESTATION I4 |
+| 144 | World | Insect spawners and infested stone are tracked as hive sites; miners avoid nests | Partial | I4 site discovery and miner avoidance; infestation list and Jade await I2 and I7 |
 | 145 | Work | Guards clear hive sites; civilians keep away; reward thought | Todo | INFESTATION I5 |
 | 146 | Food | Hive jelly: eaten and traded; hive production and meat substitution pending | Partial | INFESTATION I6 |
 | 147 | UI | Infestation page, Jade lines, map marker | Todo | INFESTATION I7 |

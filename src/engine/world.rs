@@ -1966,7 +1966,10 @@ impl World for SunriseWorld<'_, '_> {
         let host = &mut **self.host.get_mut();
         let Some(cap) = level.capability(host, &ITEMS, p, None) else { return 0 };
         let Some(res) = cap.resource(host, slot) else { return 0 };
-        host.transaction(|h, tx| cap.extract_at(h, tx, slot, &res, n).map_err(|_| ())).unwrap_or(0)
+        let oil = item_id(&*host, &res).as_deref() == Some(crate::core::animals::volatile_oil::VOLATILE_OIL);
+        let burned = host.transaction(|h, tx| cap.extract_at(h, tx, slot, &res, n).map_err(|_| ())).unwrap_or(0);
+        if oil && burned > 0 { crate::engine::animals::volatile_oil::burned_stack(host, level, p, burned); }
+        burned
     }
 
     fn item_in_tag(&self, item: &str, tag: &str) -> bool {
