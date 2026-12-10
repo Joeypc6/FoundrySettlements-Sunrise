@@ -52,6 +52,7 @@ pub mod guide_pages;
 pub mod wood_ask;
 pub mod mine_ask;
 pub mod health;
+pub mod damage_types;
 pub mod hitscan;
 pub mod huts;
 pub mod infest;
