@@ -396,7 +396,42 @@ fn research_client_controls_follow_branch_and_note_visibility() {
     assert!(!viewport.center_running(r, bounds));
     assert_eq!(viewport, before);
     let frame = compose::compose_research(&view, 0, viewport, &env);
-    assert!(frame.hits.iter().any(|h| h.target == Target::ResearchJumpRunning && !h.enabled));
+    assert!(frame.hits.iter().any(|h| h.target == Target::ResearchJumpRunning && h.enabled));
+}
+
+#[test]
+fn running_node_centers_after_switching_its_branch() {
+    let mut view = sample_research(true, None, NodeState::Available);
+    let Body::Research(r) = &mut view.body else { panic!("research") };
+    r.graph.nodes[1].card.branch = 1;
+    r.graph.nodes[1].card.column = 2;
+    r.graph.nodes[1].card.row = 3;
+    let bounds = compose::research_map_bounds([640.0, 360.0]);
+    let mut viewport = compose::research_map::Viewport { pan: [25.0, 30.0], zoom: 1.25 };
+    assert!(!viewport.center_running(r, bounds));
+    r.branch = 1;
+    assert!(viewport.center_running(r, bounds));
+    assert_eq!(viewport.pan, [bounds[0] + bounds[2] / 2.0 - (2.0 * 145.0 + 56.0) * 1.25, bounds[1] + bounds[3] / 2.0 - (3.0 * 48.0 + 18.0) * 1.25]);
+}
+
+#[test]
+fn running_branch_matches_authoritative_tab_routing() {
+    let (mut camp, _) = camp();
+    let tabs = crate::core::research_tree::visible_branches(&camp);
+    let node = crate::core::research_tree::tree().in_branch(&tabs[1].id).next().unwrap();
+    camp.research.active.push(crate::core::research_tree::Active { id: node.id.clone(), units_left: node.units, ..Default::default() });
+    camp.research.view = (0, 0);
+    let branch = super::research::running_branch(&camp).unwrap();
+    assert_eq!(branch, 1);
+    let t = targets(&camp, Screen::Research);
+    let click = build::resolve(&t, Id::new(Act::ResearchTab, u16::from(branch))).unwrap();
+    assert_eq!(click, Click::ResearchView { tab: branch, page: 0 });
+    crate::core::screens::apply(&mut camp, Screen::Research, &click, false);
+    let t = targets(&camp, Screen::Research);
+    assert_eq!(t.ext.branch, branch);
+    assert!(t.ext.nodes.iter().any(|id| *id == node.id));
+    camp.research.active.clear();
+    assert_eq!(super::research::running_branch(&camp), None);
 }
 
 #[test]

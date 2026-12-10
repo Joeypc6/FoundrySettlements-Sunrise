@@ -4097,3 +4097,41 @@ fn title_progress_survives_colonist_save_and_defaults_for_old_saves() {
     let old: camp::Colonist = serde_json::from_value(saved).unwrap();
     assert_eq!(old.title_progress, titles::TitleProgress::default());
 }
+
+#[test]
+fn survivor_counts_only_observed_living_ticks_and_keeps_partial_days() {
+    let mut world = Mock::default();
+    let mut camp = camp_with(1, &mut world);
+    let id = camp.colonists[0].id;
+    camp.colonists[0].title_progress.survival_ticks = 23_998;
+    camp.tick(&mut world);
+    assert_eq!(camp.colonists[0].title_progress.survival_ticks, 23_998);
+    world.advance();
+    camp.tick(&mut world);
+    assert_eq!(camp.colonists[0].title_progress.survival_ticks, 23_999);
+    camp.tick(&mut world);
+    assert_eq!(camp.colonists[0].title_progress.survival_ticks, 23_999);
+    let saved = serde_json::to_string(&camp.colonists[0]).unwrap();
+    let restored: camp::Colonist = serde_json::from_str(&saved).unwrap();
+    assert_eq!(restored.title_progress.survival_ticks, 23_999);
+    world.advance();
+    camp.tick(&mut world);
+    assert_eq!(camp.colonists[0].title_progress.counters.get("days_survived"), Some(&1));
+    assert_eq!(camp.colonists[0].title_progress.survival_ticks, 0);
+    world.pos.remove(&id);
+    world.advance();
+    camp.tick(&mut world);
+    assert_eq!(camp.colonists[0].title_progress.survival_ticks, 0);
+    world.pos.insert(id, [1000.0, 64.0, 0.0]);
+    world.advance();
+    camp.tick(&mut world);
+    assert_eq!(camp.colonists[0].title_progress.survival_ticks, 0);
+    world.pos.insert(id, [0.0, 64.0, 0.0]);
+    world.time += 200;
+    camp.tick(&mut world);
+    assert_eq!(camp.colonists[0].title_progress.survival_ticks, 0);
+    camp.rt.body_dead.push(id);
+    world.advance();
+    camp.tick(&mut world);
+    assert_eq!(camp.colonists[0].title_progress.survival_ticks, 0);
+}

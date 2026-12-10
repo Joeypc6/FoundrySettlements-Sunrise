@@ -1,5 +1,5 @@
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum WoundKind { Frostbite, Cut, Burn, Infection, Bleeding }
+pub enum WoundKind { Frostbite, Cut, Burn, Infection, Bleeding, Scar }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Surface { Skin, Clothing, Both }
@@ -37,6 +37,7 @@ pub fn layers(wound: WoundVisual, gore: bool) -> Vec<Layer> {
     }
     match wound.kind {
         Frostbite => add(Skin, if wound.severe { "frost_severe" } else { "frost_mild" }),
+        Scar => add(Skin, "faint_mark"),
         Infection => add(Skin, if wound.severe { "infection_severe" } else { "infection_mild" }),
         Cut => {
             add(Skin, if gore { ["cut_skin_0", "cut_skin_1", "cut_skin_2"][n] } else { "faint_mark" });
@@ -98,6 +99,12 @@ mod tests {
         assert_eq!(layers(w(WoundKind::Cut), false)[0].sprite, "faint_mark");
     }
     #[test]
+    fn healed_scar_is_skin_only_in_both_gore_modes() {
+        for gore in [false, true] {
+            assert_eq!(layers(w(WoundKind::Scar), gore), [Layer { surface: Surface::Skin, sprite: "faint_mark" }]);
+        }
+    }
+    #[test]
     fn bandages_wrap_all_faces() {
         for area in [BodyArea::Limb, BodyArea::HeadOrTorso] {
             for gore in [false, true] {
@@ -109,7 +116,7 @@ mod tests {
     }
     #[test]
     fn every_selected_sprite_exists() {
-        for kind in [WoundKind::Frostbite, WoundKind::Cut, WoundKind::Burn, WoundKind::Infection, WoundKind::Bleeding] {
+        for kind in [WoundKind::Frostbite, WoundKind::Cut, WoundKind::Burn, WoundKind::Infection, WoundKind::Bleeding, WoundKind::Scar] {
             for severe in [false, true] { for tended in [false, true] { for gore in [false, true] {
                 for area in [BodyArea::Limb, BodyArea::HeadOrTorso] { for seed in 0..3 {
                     let visual = WoundVisual { kind, severe, tended, seed, area };
