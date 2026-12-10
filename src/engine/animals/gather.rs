@@ -43,6 +43,7 @@ fn stage_products(host: &dyn Host, cargo: Option<&Cargo>, tool: &str, products: 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use mod_api::prelude::ItemsHost;
     use mod_api::testing::FakeHost;
 
     #[test]

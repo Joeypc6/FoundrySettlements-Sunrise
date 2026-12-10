@@ -1,4 +1,5 @@
 use super::Cargo;
+use mod_api::prelude::ItemsHost;
 use mod_api::testing::FakeHost;
 use mod_api::*;
 

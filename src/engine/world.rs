@@ -26,6 +26,7 @@ fn replace_cargo_stack(host: &dyn Host, cargo: &mut Cargo, input: &str, output: 
 #[cfg(test)]
 mod replacement_tests {
     use super::*;
+    use mod_api::prelude::ItemsHost;
     use mod_api::testing::FakeHost;
 
     #[test]
