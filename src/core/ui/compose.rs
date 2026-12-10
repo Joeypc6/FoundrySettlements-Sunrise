@@ -23,7 +23,7 @@ pub enum Cmd {
     Sprite { tex: String, dst: Rect },
     Fill { rect: Rect, argb: u32 },
     /// Text whose top left is `at`.
-    Text { text: String, at: [f32; 2], argb: u32, shadow: bool },
+    Text { text: String, at: [f32; 2], argb: u32, shadow: bool, scale: f32 },
     /// Item `item`'s icon, `size` square with its top left at `at`.
     Item { item: String, at: [f32; 2], size: f32 },
     /// A tooltip at the pointer.
@@ -306,7 +306,7 @@ impl C<'_> {
 
     fn text(&mut self, s: &str, x: f32, y: f32, argb: u32, shadow: bool) {
         if !s.is_empty() {
-            self.cmds.push(Cmd::Text { text: s.to_owned(), at: [x, y], argb, shadow });
+            self.cmds.push(Cmd::Text { text: s.to_owned(), at: [x, y], argb, shadow, scale: 1.0 });
         }
     }
 

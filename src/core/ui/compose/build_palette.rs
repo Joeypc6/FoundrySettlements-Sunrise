@@ -27,11 +27,11 @@ impl HoverScroll {
     }
 }
 
-fn hover_card(c: &mut C<'_>, tile: &BuildTile, viewport: [f32; 2], state: &mut HoverScroll) {
+fn hover_card(c: &mut C<'_>, tile: &BuildTile, viewport: [f32; 2], state: &mut HoverScroll, grid_top: f32) {
     let width = 200.0_f32.min(viewport[0]);
     let mut rows: Vec<(Option<String>, String, u32)> = Vec::new();
     let mut add = |icon: Option<String>, text: String, color: u32| {
-        let available = width - if icon.is_some() { 28.0 } else { 12.0 };
+        let available = width - if icon.is_some() { 26.0 } else { 12.0 };
         for (i, line) in lines(&text, available, c.env.measure).into_iter().enumerate() {
             rows.push((if i == 0 { icon.clone() } else { None }, line, color));
         }
@@ -52,25 +52,26 @@ fn hover_card(c: &mut C<'_>, tile: &BuildTile, viewport: [f32; 2], state: &mut H
             add(Some(material.item.clone()), format!("{} {}/{}", c.txt(&material.name), material.have, material.need), if material.have >= material.need { GOOD } else { BAD });
         }
     }
-    let capacity = ((viewport[1] - 20.0) / 12.0).floor().max(1.0) as usize;
+    let headroom = grid_top.clamp(0.0, viewport[1]);
+    let capacity = ((headroom - 22.0) / 10.0).floor().max(1.0) as usize;
     let overflow = rows.len() > capacity;
     let visible = if overflow { capacity } else { rows.len() };
     state.max = rows.len().saturating_sub(visible);
     state.offset = state.offset.min(state.max);
-    let height = (visible as f32 * 12.0 + if overflow { 20.0 } else { 8.0 }).min(viewport[1]);
+    let height = (visible as f32 * 10.0 + 12.0 + if overflow { 10.0 } else { 0.0 }).min(headroom);
     let anchor = state.tile_rect;
-    let x = if anchor[0] + anchor[2] + width <= viewport[0] { anchor[0] + anchor[2] } else { anchor[0] - width }.clamp(0.0, (viewport[0] - width).max(0.0));
-    let y = anchor[1].min(viewport[1] - height).max(0.0);
+    let x = (anchor[0] + anchor[2] - width).clamp(0.0, (viewport[0] - width).max(0.0));
+    let y = headroom - height;
     state.card_rect = [x, y, width, height];
     c.fill(state.card_rect, 0xFF6E4A2D);
     c.sprite("builder_paper_wide2", [x + 2.0, y + 2.0, (width - 4.0).max(0.0), (height - 4.0).max(0.0)]);
     for (i, (icon, text, color)) in rows.iter().skip(state.offset).take(visible).enumerate() {
-        let top = y + 4.0 + i as f32 * 12.0;
-        if let Some(item) = icon { c.cmds.push(Cmd::Item { item: item.clone(), at: [x + 5.0, top], size: 10.0 }); }
-        c.text(text, x + if icon.is_some() { 19.0 } else { 5.0 }, top, *color, false);
+        let top = y + 6.0 + i as f32 * 10.0;
+        if let Some(item) = icon { c.cmds.push(Cmd::Item { item: item.clone(), at: [x + 6.0, top], size: 10.0 }); }
+        c.text(text, x + if icon.is_some() { 20.0 } else { 6.0 }, top, *color, false);
     }
     if overflow {
-        c.text(&format!("Scroll {}/{}", state.offset + 1, state.max + 1), x + 5.0, y + height - 12.0, INK, false);
+        c.text(&format!("Scroll {}/{}", state.offset + 1, state.max + 1), x + 6.0, y + height - 15.0, INK, false);
     }
 }
 
@@ -96,6 +97,29 @@ fn lines(text: &str, width: f32, measure: &dyn Fn(&str) -> f32) -> Vec<String> {
     result
 }
 
+fn tile_lines(text: &str, width: f32, measure: &dyn Fn(&str) -> f32) -> (f32, Vec<String>) {
+    let widest = text.split_whitespace().map(measure).fold(0.0_f32, f32::max);
+    let scale = if widest > 0.0 { (width / widest).clamp(0.7, 1.0) } else { 1.0 };
+    let mut result = Vec::new();
+    let mut line = String::new();
+    for original in text.split_whitespace() {
+        let mut word = original.to_owned();
+        if measure(&word) * scale > width {
+            while !word.is_empty() && measure(&format!("{}\u{2026}", word)) * scale > width { word.pop(); }
+            word.push('\u{2026}');
+        }
+        let candidate = if line.is_empty() { word.clone() } else { format!("{line} {word}") };
+        if line.is_empty() || measure(&candidate) <= width {
+            line = candidate;
+        } else {
+            result.push(std::mem::take(&mut line));
+            line = word;
+        }
+    }
+    if !line.is_empty() { result.push(line); }
+    (scale, result)
+}
+
 struct Layout {
     category_width: f32,
     category_height: f32,
@@ -115,7 +139,7 @@ fn layout(palette: &BuildPalette, viewport: [f32; 2], env: &Env) -> Layout {
     let mut tile = 66.0_f32.min(tile_max);
     while tile < tile_max && palette.tiles.iter().any(|entry| {
         let name = entry.title.render(env.tr);
-        lines(&name, tile - 6.0, env.measure).len() as f32 * 9.0 + 25.0 > tile
+        tile_lines(&name, tile - 6.0, env.measure).1.len() as f32 * 9.0 + 25.0 > tile
     }) {
         tile = (tile + 2.0).min(tile_max);
     }
@@ -167,24 +191,28 @@ pub fn compose_with_hover(palette: &BuildPalette, hidden_tabs: u32, scroll: usiz
     }
     let slots = l.columns * l.rows;
     let mut hovered = None;
+    let mut grid_top = viewport[1];
     for slot in 0..slots {
         let index = if slot < 2 { slot } else { slot + scroll * l.columns };
         let Some(tile) = palette.tiles.get(index) else { continue };
         let col = slot % l.columns;
         let row = slot / l.columns;
         let rect = [grid_x + col as f32 * (l.tile + GAP), bottom - (row + 1) as f32 * (l.tile + GAP), l.tile, l.tile];
+        grid_top = grid_top.min(rect[1]);
         c.fill(rect, 0xFF6E4A2D);
         c.sprite("builder_paper_wide2", [rect[0] + 1.0, rect[1] + 1.0, rect[2] - 2.0, rect[3] - 2.0]);
         let name = c.txt(&tile.title);
-        let wrapped = lines(&name, l.tile - 6.0, env.measure);
-        let text_top = rect[1] + l.tile - 3.0 - wrapped.len() as f32 * 9.0;
+        let (scale, wrapped) = tile_lines(&name, l.tile - 6.0, env.measure);
+        let line_height = 9.0 * scale;
+        let text_top = rect[1] + l.tile - 3.0 - wrapped.len() as f32 * line_height;
         let icon_size = (text_top - rect[1] - 5.0).clamp(1.0, 28.0);
         if !tile.icon.is_empty() {
             c.cmds.push(Cmd::Item { item: tile.icon.clone(), at: [rect[0] + (l.tile - icon_size) / 2.0, rect[1] + 3.0], size: icon_size });
         }
         if tile.lock.is_some() { c.fill([rect[0] + 1.0, rect[1] + 1.0, rect[2] - 2.0, rect[3] - 2.0], 0x70B5A88C); }
         for (line, text) in wrapped.iter().enumerate() {
-            c.center(text, rect[0] + 3.0, l.tile - 6.0, text_top + line as f32 * 9.0, if tile.lock.is_some() { OFF } else { INK }, false);
+            let x = rect[0] + 3.0 + (l.tile - 6.0 - (env.measure)(text) * scale) / 2.0;
+            c.cmds.push(Cmd::Text { text: text.clone(), at: [x, text_top + line as f32 * line_height], argb: if tile.lock.is_some() { OFF } else { INK }, shadow: false, scale });
         }
         if tile.lock.is_some() {
             c.sprite("locked_icon_light_gray", [rect[0] + 3.0, rect[1] + 3.0, 10.0, 10.0]);
@@ -200,7 +228,8 @@ pub fn compose_with_hover(palette: &BuildPalette, hidden_tabs: u32, scroll: usiz
         c.hit(rect, Target::Send(id), tile.enabled && tile.lock.is_none(), Some(tip.join("\n")));
         if inside(rect, env.pointer) { hovered = Some((index, tile, rect)); }
     }
-    if hover.tile.is_some() && hover.max > 0 && inside(hover.card_rect, env.pointer) {
+    let bridge = [hover.tile_rect[0], hover.card_rect[1] + hover.card_rect[3], hover.tile_rect[2], (hover.tile_rect[1] - hover.card_rect[1] - hover.card_rect[3]).max(0.0)];
+    if hovered.is_none() && hover.tile.is_some() && hover.max > 0 && (inside(hover.card_rect, env.pointer) || inside(bridge, env.pointer)) {
         if let Some(index) = hover.tile {
             hovered = palette.tiles.get(index).map(|tile| (index, tile, hover.tile_rect));
         }
@@ -210,7 +239,7 @@ pub fn compose_with_hover(palette: &BuildPalette, hidden_tabs: u32, scroll: usiz
             if hover.tile != Some(index) { hover.offset = 0; }
             hover.tile = Some(index);
             hover.tile_rect = rect;
-            hover_card(&mut c, tile, viewport, hover);
+            hover_card(&mut c, tile, viewport, hover, grid_top);
         } else {
             *hover = HoverScroll::default();
             if let Some(tip) = c.hits.iter().rev().find(|h| inside(h.rect, env.pointer)).and_then(|h| h.tip.clone()) {
@@ -279,7 +308,7 @@ mod tests {
         let mut seen = std::collections::HashSet::new();
         loop {
             let mut c = C { env: &env, cmds: Vec::new(), hits: Vec::new(), cuts: Vec::new(), scroll: 0 };
-            hover_card(&mut c, &tile, DEFAULT_VIEWPORT, &mut state);
+            hover_card(&mut c, &tile, DEFAULT_VIEWPORT, &mut state, 90.0);
             for cmd in &c.cmds {
                 match cmd {
                     Cmd::Fill { rect, .. } | Cmd::Sprite { dst: rect, .. } => assert!(rect[0] >= 0.0 && rect[1] >= 0.0 && rect[0] + rect[2] <= 427.0 && rect[1] + rect[3] <= 240.0),
@@ -297,8 +326,113 @@ mod tests {
     }
 
     #[test]
+    fn tile_words_are_ellipsized_without_splitting() {
+        let measure = |s: &str| s.chars().count() as f32 * 6.0;
+        for title in ["Deconstruct", "Cobblestone", "Cartography table", "Researcher hut", "Lumberjack hut", "Verteidigung", "Zone entfernen", "ÜbermäßiglangesEinzelwort"] {
+            let (scale, wrapped) = tile_lines(title, 48.0, &measure);
+            assert!(wrapped.iter().all(|line| measure(line) * scale <= 48.0));
+            let original: Vec<_> = title.split_whitespace().collect();
+            let shown: Vec<_> = wrapped.iter().flat_map(|line| line.split_whitespace()).collect();
+            assert_eq!(original.len(), shown.len());
+            for (word, part) in original.iter().zip(shown) {
+                assert!(word.starts_with(part.strip_suffix('\u{2026}').unwrap_or(part)));
+            }
+        }
+    }
+
+    #[test]
+    fn common_names_remain_whole_at_pc_gui_scales() {
+        let measure = |s: &str| s.chars().count() as f32 * 6.0;
+        let tr = |_: &str| Some("Category".into());
+        for viewport in [[1120.0, 630.0], [746.0, 420.0], [560.0, 315.0]] {
+            let mut p = palette();
+            p.tiles.truncate(3);
+            for (tile, name) in p.tiles.iter_mut().zip(["Deconstruct", "Cobblestone", "Cartography table"]) { tile.title = Txt::lit(name); }
+            let env = Env { measure: &measure, tr: &tr, pointer: [-1.0, -1.0], pressed: None };
+            let frame = compose(&p, 0, 0, viewport, &env);
+            for (index, name) in ["Deconstruct", "Cobblestone", "Cartography table"].iter().enumerate() {
+                let hit = frame.hits.iter().find(|hit| matches!(hit.target, Target::Send(id) if id.act == Act::PaperRow && id.row == index as u16)).unwrap();
+                let words: Vec<_> = frame.cmds.iter().filter_map(|cmd| match cmd {
+                    Cmd::Text { text, at, scale, .. } if at[0] >= hit.rect[0] && at[0] + measure(text) * scale <= hit.rect[0] + hit.rect[2] && at[1] >= hit.rect[1] && at[1] < hit.rect[1] + hit.rect[3] => Some(text.as_str()),
+                    _ => None,
+                }).collect();
+                assert_eq!(words.join(" "), *name, "viewport {viewport:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn longest_shipped_german_build_labels_fit() {
+        let lang: serde_json::Value = serde_json::from_str(include_str!("../../../../assets/foundry_settlements/lang/de_de.json")).unwrap();
+        let keys = ["build_deconstruct_btn", "build_zone_remove", "build_zone_stockpile", "build_zone_farm", "build_zone_restricted", "build_zone_forest", "build_zone_mine", "build_zone_pasture"];
+        let mut labels: Vec<&str> = keys.iter().map(|key| lang[format!("ui.foundry_settlements.{key}")].as_str().unwrap()).collect();
+        labels.sort_by_key(|label| std::cmp::Reverse(label.chars().count()));
+        let measure = |s: &str| s.chars().count() as f32 * 6.0;
+        for label in labels.into_iter().take(3) {
+            let (scale, wrapped) = tile_lines(label, 48.0, &measure);
+            assert!(wrapped.iter().all(|line| measure(line) * scale <= 48.0));
+            assert_eq!(wrapped.iter().flat_map(|line| line.split_whitespace()).count(), label.split_whitespace().count());
+        }
+    }
+
+    #[test]
+    fn card_stays_above_scrolled_grid_and_within_padded_edges() {
+        let mut p = palette();
+        p.tiles.iter_mut().for_each(|tile| tile.materials = (0..30).map(|i| BuildMaterial { item: format!("test:{i}"), name: Txt::lit(format!("Material{i}")), have: 2, need: 3 }).collect());
+        let measure = |s: &str| s.chars().count() as f32 * 6.0;
+        let tr = |_: &str| Some("Category".into());
+        let env = Env { measure: &measure, tr: &tr, pointer: [-1.0, -1.0], pressed: None };
+        for scroll in [0, 2] {
+            let base = compose(&p, 0, scroll, DEFAULT_VIEWPORT, &env);
+            let tiles: Vec<_> = base.hits.iter().filter(|h| matches!(h.target, Target::Send(id) if id.act == Act::PaperRow)).collect();
+            let top = tiles.iter().map(|h| h.rect[1]).fold(f32::INFINITY, f32::min);
+            for hit in [tiles.first().unwrap(), tiles.last().unwrap()] {
+                let pointer = [hit.rect[0] + 1.0, hit.rect[1] + 1.0];
+                let mut state = HoverScroll::default();
+                let frame = compose_with_hover(&p, 0, scroll, DEFAULT_VIEWPORT, &Env { pointer, ..env }, &mut state);
+                let card = state.card_rect;
+                assert_eq!(frame.hits, base.hits);
+                assert!(card[0] >= 0.0 && card[0] + card[2] <= 427.0 && card[1] >= 0.0 && card[1] + card[3] <= top);
+                assert!(state.max > 0);
+                if hit.rect[0] > 200.0 { assert!(card[0] + card[2] <= hit.rect[0] + hit.rect[2]); }
+                assert!(state.contains([card[0] + 1.0, card[1] + 1.0]));
+                let start = frame.cmds.iter().rposition(|cmd| matches!(cmd, Cmd::Fill { rect, .. } if *rect == card)).unwrap();
+                for cmd in &frame.cmds[start + 1..] {
+                    match cmd {
+                        Cmd::Text { text, at, .. } => assert!(at[0] >= card[0] + 6.0 && at[0] + measure(text) <= card[0] + card[2] - 6.0 && at[1] >= card[1] + 6.0 && at[1] + 9.0 <= card[1] + card[3] - 6.0),
+                        Cmd::Item { at, size, .. } => assert!(at[0] >= card[0] + 6.0 && at[0] + size <= card[0] + card[2] - 6.0 && at[1] >= card[1] + 6.0 && at[1] + size <= card[1] + card[3] - 6.0),
+                        _ => {}
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn tile_above_takes_hover_from_overflow_bridge() {
+        let mut p = palette();
+        p.tiles.iter_mut().for_each(|tile| tile.materials = (0..30).map(|i| BuildMaterial { item: format!("test:{i}"), name: Txt::lit(format!("Material{i}")), have: 2, need: 3 }).collect());
+        let measure = |s: &str| s.chars().count() as f32 * 6.0;
+        let tr = |_: &str| Some("Category".into());
+        let env = Env { measure: &measure, tr: &tr, pointer: [-1.0, -1.0], pressed: None };
+        let base = compose(&p, 0, 0, DEFAULT_VIEWPORT, &env);
+        let tiles: Vec<_> = base.hits.iter().filter(|h| matches!(h.target, Target::Send(id) if id.act == Act::PaperRow)).collect();
+        let lower = tiles[0];
+        let upper = tiles.iter().find(|h| h.rect[0] == lower.rect[0] && h.rect[1] < lower.rect[1]).unwrap();
+        let mut hover = HoverScroll::default();
+        let lower_at = [lower.rect[0] + 1.0, lower.rect[1] + 1.0];
+        compose_with_hover(&p, 0, 0, DEFAULT_VIEWPORT, &Env { pointer: lower_at, ..env }, &mut hover);
+        assert!(hover.max > 0);
+        let upper_at = [upper.rect[0] + 1.0, upper.rect[1] + 1.0];
+        let frame = compose_with_hover(&p, 0, 0, DEFAULT_VIEWPORT, &Env { pointer: upper_at, ..env }, &mut hover);
+        assert_eq!(hover.tile_rect, upper.rect);
+        assert_eq!(frame.hit_at(upper_at).unwrap().target, upper.target);
+    }
+
+    #[test]
     fn hover_card_uses_tile_hit_without_changing_clicks() {
         let mut p = palette();
+        p.tiles.truncate(3);
         p.tiles[2].lock = Some(Txt::lit("Needs research"));
         p.tiles[2].tip = Some(Txt::lit("Needs tier"));
         p.tiles[2].purpose = Some(Txt::lit("Builder"));

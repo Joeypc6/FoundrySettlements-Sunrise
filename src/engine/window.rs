@@ -204,7 +204,7 @@ fn draw(ui: &Arc<Mutex<Ui>>, host: &dyn ClientHost, origin: [f32; 2], at: [f32; 
                 ctx.sprite(&format!("{SPRITE_DIR}{tex}"), [0.0, 0.0, w, h], [dst[0] + ox, dst[1] + oy, dst[2], dst[3]], None);
             }
             Cmd::Fill { rect, argb } => ctx.fill([rect[0] + ox, rect[1] + oy, rect[2], rect[3]], *argb),
-            Cmd::Text { text, at, argb, shadow } => ctx.text(text, [at[0] + ox, at[1] + oy], *argb, *shadow),
+            Cmd::Text { text, at, argb, shadow, scale } => ctx.text_scaled(text, [at[0] + ox, at[1] + oy], *scale, *argb, *shadow),
             Cmd::Item { item, at, size } => {
                 // An item the client doesn't know leaves its place empty.
                 if let Some(key) = Identifier::parse(item).ok().and_then(|id| host.item_key(&id)) {

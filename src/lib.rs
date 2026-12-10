@@ -497,11 +497,10 @@ impl Hooks for Mod {
     fn input_key(&self, host: &mut dyn ClientHost, event: &mut InputKeyEvent<'_>) {
         engine::deconstruct::input_key(host, event);
         engine::zone_tool::input_key(host, event);
-        engine::placement::input_key(host, event);
     }
 
     fn screen_opening(&self, _host: &dyn ClientHost, _event: &mut ScreenOpeningEvent<'_>) -> Option<ScreenOpening> {
-        engine::deconstruct::screen_opening().or_else(engine::placement::screen_opening)
+        engine::deconstruct::screen_opening()
     }
 
     /// GORE: the player flipped a setting; drop the cached mode (client).

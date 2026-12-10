@@ -19,7 +19,7 @@ pub fn view(camp: &Camp, uuid: u128, viewer: u128, scroll: u16) -> Option<(View,
     let mut rows = Rows::new(camp, viewer);
     rows.push(Row::text(Txt::key(role), Tone::Muted));
     let title = Txt::lit(name);
-    let paper = PaperView { tab: NO_TAB, title: title.clone(), sub: Txt::key("ui.foundry_settlements.person_subtitle"), row_h: 16, rows: rows.rows, back: false };
+    let paper = PaperView { offer_base: 0, tab: NO_TAB, title: title.clone(), sub: Txt::key("ui.foundry_settlements.person_subtitle"), row_h: 16, rows: rows.rows, back: false };
     let view = View { title, scroll, manage: camp.can(viewer, crate::core::permissions::Action::ManageHuts), edit_perms: camp.can(viewer, crate::core::permissions::Action::EditPermissions), hidden_tabs: 0, body: Body::Person(paper) };
     Some((view, targets(Screen::Person(uuid), rows.clicks)))
 }
