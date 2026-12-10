@@ -108,6 +108,96 @@ def render_preview(path):
     sheet.convert("RGB").save(path)
 
 
+def fleece_texture(base):
+    """Draw an original 16x16 fleece weave with irregular small wool clumps."""
+    image = Image.new("RGBA", (16, 16), (*base, 255))
+    draw = ImageDraw.Draw(image)
+    shades = [tuple(max(0, min(255, c + delta)) for c in base) for delta in (-8, -3, 3, 7)]
+    clumps = [
+        (0, 0, 2, 2, 2), (4, 0, 6, 1, 1), (9, 0, 11, 2, 3), (13, 0, 15, 2, 0),
+        (1, 4, 3, 6, 1), (5, 3, 7, 5, 3), (9, 4, 11, 6, 0), (13, 4, 15, 5, 2),
+        (0, 8, 2, 10, 3), (4, 8, 6, 10, 0), (8, 8, 10, 10, 2), (12, 8, 15, 9, 1),
+        (1, 12, 3, 15, 2), (5, 12, 7, 14, 1), (9, 12, 11, 15, 3), (13, 12, 15, 14, 0),
+    ]
+    for x0, y0, x1, y1, shade in clumps:
+        draw.rectangle((x0, y0, x1, y1), fill=(*shades[shade], 255))
+    return image
+
+
+def cushion_elements(n, rim_key, cloth_key):
+    """Build a thick stuffed roll from continuous stepped layers and a lying cloth."""
+    scale = n
+    inset = lambda amount: amount * scale
+    full = 16 * scale
+    elements = []
+
+    def stepped_layer(x0, z0, x1, z1, y0, y1, material):
+        # Solid layers keep every corner joined while the profile steps inward.
+        elements.append(box((x0, y0, z0), (x1, y1, z1), material))
+
+    stepped_layer(inset(2), inset(2), full - inset(2), full - inset(2), 1.5, 3.0, rim_key)
+    stepped_layer(inset(1), inset(1), full - inset(1), full - inset(1), 3.0, 5.2, rim_key)
+    stepped_layer(inset(2), inset(2), full - inset(2), full - inset(2), 5.2, 6.5, rim_key)
+    # Lying cloth occupies one uninterrupted inset on every size.
+    stepped_layer(inset(4), inset(4), full - inset(4), full - inset(4), 6.5, 6.65, cloth_key)
+    return elements
+
+
+def render_cushion_options(path):
+    import importlib.util
+    cot_path = os.path.join(ROOT, "tools", "make_prisoner_cot.py")
+    spec = importlib.util.spec_from_file_location("cot_preview", cot_path)
+    cot = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(cot)
+
+    palettes = {
+        "A · cream fleece rim / warm brown cloth": ((222, 210, 186), (150, 112, 82)),
+        "B · rust wool rim / cream lying fleece": ((156, 92, 66), (222, 210, 186)),
+    }
+    trough_model = json.load(open(os.path.join(ROOT, "assets", NS, "models", "block", "feed_trough.json"), encoding="utf-8"))
+    trough_tex = {}
+    for key, value in trough_model["textures"].items():
+        name = value.rsplit("/", 1)[-1]
+        trough_tex[key] = Image.open(os.path.join(ROOT, "assets", NS, "textures", "block", f"{name}.png")).convert("RGBA")
+    iron = Image.open(os.path.join(ROOT, "assets", NS, "textures", "block", "prison_iron.png")).convert("RGBA")
+    iron_block = [box((0, 0, 0), (16, 16, 16), "iron")]
+    gray = (139, 139, 139, 255)
+    sheet = Image.new("RGBA", (2040, 1520), gray)
+    draw = ImageDraw.Draw(sheet)
+    draw.text((28, 18), "Animal cushion fleece options · original wool texture / stepped stuffed roll", fill=(24, 24, 24, 255))
+    draw.text((28, 42), "Both rows compare two 1x1 angles, 2x2, 3x3, existing trough, and Foundry iron block", fill=(24, 24, 24, 255))
+
+    for row, (label, (rim_rgb, cloth_rgb)) in enumerate(palettes.items()):
+        y0 = 78 + row * 710
+        draw.text((28, y0), label, fill=(24, 24, 24, 255))
+        texmap = {"rim": fleece_texture(rim_rgb), "cloth": fleece_texture(cloth_rgb),
+                  "wood": Image.new("RGBA", (16, 16), (106, 78, 52, 255)),
+                  "iron": iron}
+        columns = [("1x1 · angle 1", 1, 225), ("1x1 · angle 2", 1, 45),
+                   ("2x2", 2, 225), ("3x3", 3, 225), ("Existing trough", 0, 225),
+                   ("Foundry iron", -1, 225)]
+        x_positions = [24, 354, 684, 1014, 1344, 1674]
+        for (title, n, yaw), x in zip(columns, x_positions):
+            draw.text((x + 8, y0 + 28), title, fill=(24, 24, 24, 255))
+            if n > 0:
+                elements = cushion_elements(n, "rim", "cloth")
+                size = 300
+                scale = 10.0 if n == 1 else 4.2 if n == 2 else 3.0
+                center = (8 * n, 4.2, 8 * n)
+                tex = texmap
+            elif n == 0:
+                elements = trough_model["elements"]
+                size, scale, center, tex = 300, 9.5, (8, 5, 8), trough_tex
+            else:
+                elements = iron_block
+                size, scale, center, tex = 300, 10.0, (8, 8, 8), {"iron": iron}
+            image = cot.render_iso(elements, tex, size=size, yaw_deg=yaw, pitch_deg=30,
+                                   scale=scale, center=center)
+            sheet.alpha_composite(image, (x, y0 + 56))
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    sheet.convert("RGB").save(path)
+
+
 def main():
     model = {"parent": "minecraft:block/block", "textures": MATERIALS, "elements": elements()}
     path = os.path.join(ROOT, "assets", NS, "models", "block", "animal_bed.json")
@@ -131,6 +221,9 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    if len(sys.argv) > 2 and sys.argv[1] == "--options-preview":
+        render_cushion_options(sys.argv[2])
+    else:
+        main()
     if len(sys.argv) > 2 and sys.argv[1] == "--preview":
         render_preview(sys.argv[2])
