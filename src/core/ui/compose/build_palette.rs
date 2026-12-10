@@ -3,10 +3,48 @@ use crate::core::ui::ids::Act;
 use crate::core::ui::layout::{BAD, GOOD, INK, OFF};
 use crate::core::ui::list::{ListGeom, Rect, inside};
 use crate::core::ui::registry::{self, Window};
-use crate::core::ui::view::{BuildPalette, Txt};
+use crate::core::ui::view::{BuildPalette, BuildTile, BuildTileKind, Txt};
 
 const GAP: f32 = 2.0;
 const DEFAULT_VIEWPORT: [f32; 2] = [427.0, 240.0];
+
+fn hover_card(c: &mut C<'_>, tile: &BuildTile, viewport: [f32; 2]) {
+    let width = 200.0_f32.min(viewport[0]);
+    let mut rows: Vec<(Option<String>, String, u32)> = Vec::new();
+    let mut add = |icon: Option<String>, text: String, color: u32| {
+        let available = width - if icon.is_some() { 28.0 } else { 12.0 };
+        for (i, line) in lines(&text, available, c.env.measure).into_iter().enumerate() {
+            rows.push((if i == 0 { icon.clone() } else { None }, line, color));
+        }
+    };
+    add((!tile.icon.is_empty()).then(|| tile.icon.clone()), c.txt(&tile.title), INK);
+    if let Some(lock) = &tile.lock { add(None, c.txt(lock), BAD); }
+    if let Some(purpose) = &tile.purpose { add(None, c.txt(purpose), INK); }
+    if let Some([x, y, z]) = tile.size { add(None, format!("Size: {x} × {y} × {z}"), INK); }
+    if tile.work_spot { add(None, "Work spot".to_owned(), INK); }
+    if tile.materials.is_empty() {
+        let cost = c.txt(&tile.cost);
+        if !cost.is_empty() { add(None, cost, INK); }
+    } else {
+        for material in &tile.materials {
+            add(Some(material.item.clone()), format!("{} {}/{}", c.txt(&material.name), material.have, material.need), if material.have >= material.need { GOOD } else { BAD });
+        }
+    }
+    let per_column = ((viewport[1] - 8.0) / 12.0).floor().max(1.0) as usize;
+    let columns = ((rows.len() + per_column - 1) / per_column).max(1);
+    let card_width = width * columns as f32;
+    let height = (rows.len().min(per_column) as f32 * 12.0 + 8.0).min(viewport[1]);
+    let x = if c.env.pointer[0] + 12.0 + card_width <= viewport[0] { c.env.pointer[0] + 12.0 } else { c.env.pointer[0] - card_width - 4.0 }.clamp(0.0, (viewport[0] - card_width).max(0.0));
+    let y = (c.env.pointer[1] + 12.0).min(viewport[1] - height).max(0.0);
+    c.fill([x, y, card_width, height], 0xFF6E4A2D);
+    c.sprite("builder_paper_wide2", [x + 2.0, y + 2.0, (card_width - 4.0).max(0.0), (height - 4.0).max(0.0)]);
+    for (i, (icon, text, color)) in rows.iter().enumerate() {
+        let left = x + (i / per_column) as f32 * width;
+        let top = y + 4.0 + (i % per_column) as f32 * 12.0;
+        if let Some(item) = icon { c.cmds.push(Cmd::Item { item: item.clone(), at: [left + 5.0, top], size: 10.0 }); }
+        c.text(text, left + if icon.is_some() { 19.0 } else { 5.0 }, top, *color, false);
+    }
+}
 
 fn lines(text: &str, width: f32, measure: &dyn Fn(&str) -> f32) -> Vec<String> {
     let mut result = Vec::new();
@@ -96,6 +134,7 @@ pub fn compose(palette: &BuildPalette, hidden_tabs: u32, scroll: usize, viewport
         c.button(rect, &label, true, Target::Send(id), None, slot == palette.category);
     }
     let slots = l.columns * l.rows;
+    let mut hovered = None;
     for slot in 0..slots {
         let index = if slot < 2 { slot } else { slot + scroll * l.columns };
         let Some(tile) = palette.tiles.get(index) else { continue };
@@ -127,8 +166,15 @@ pub fn compose(palette: &BuildPalette, hidden_tabs: u32, scroll: usize, viewport
         }
         let id = c.id(Act::PaperRow, index as u16);
         c.hit(rect, Target::Send(id), tile.enabled && tile.lock.is_none(), Some(tip.join("\n")));
+        if inside(rect, env.pointer) { hovered = Some(tile); }
     }
-    if let Some(tip) = c.hits.iter().rev().find(|h| inside(h.rect, env.pointer)).and_then(|h| h.tip.clone()) {
+    if let Some(tile) = hovered {
+        if tile.kind == BuildTileKind::Entry {
+            hover_card(&mut c, tile, viewport);
+        } else if let Some(tip) = c.hits.iter().rev().find(|h| inside(h.rect, env.pointer)).and_then(|h| h.tip.clone()) {
+            c.cmds.push(Cmd::Tooltip(tip.split('\n').map(str::to_owned).collect()));
+        }
+    } else if let Some(tip) = c.hits.iter().rev().find(|h| inside(h.rect, env.pointer)).and_then(|h| h.tip.clone()) {
         c.cmds.push(Cmd::Tooltip(tip.split('\n').map(str::to_owned).collect()));
     }
     let list = (geom.max_scroll() > 0).then(|| ListInfo { track: geom.rect, geom });
@@ -173,5 +219,30 @@ mod tests {
         assert!(frame.cmds.iter().any(|cmd| matches!(cmd, Cmd::Fill { argb, .. } if *argb == BAD)));
         assert!(frame.cmds.iter().any(|cmd| matches!(cmd, Cmd::Fill { argb, .. } if *argb == GOOD)));
         assert!(frame.cuts.is_empty());
+    }
+
+    #[test]
+    fn hover_card_uses_tile_hit_without_changing_clicks() {
+        let mut p = palette();
+        p.tiles[2].lock = Some(Txt::lit("Needs research"));
+        p.tiles[2].purpose = Some(Txt::lit("Builder"));
+        p.tiles[2].work_spot = true;
+        p.tiles[2].materials.push(BuildMaterial { item: "minecraft:oak_planks".into(), name: Txt::lit("Oak planks"), have: 1, need: 4 });
+        let measure = |s: &str| s.chars().count() as f32 * 6.0;
+        let tr = |_: &str| Some("Category".into());
+        let env = Env { measure: &measure, tr: &tr, pointer: [-1.0, -1.0], pressed: None };
+        let base = compose(&p, 0, 0, DEFAULT_VIEWPORT, &env);
+        let hit = base.hits.iter().find(|h| matches!(h.target, Target::Send(id) if id.act == Act::PaperRow && id.row == 2)).unwrap();
+        let pointer = [hit.rect[0] + 1.0, hit.rect[1] + 1.0];
+        let hover = compose(&p, 0, 0, DEFAULT_VIEWPORT, &Env { pointer, ..env });
+        assert_eq!(hover.hits, base.hits);
+        assert!(matches!(hover.hit_at(pointer).unwrap().target, Target::Send(id) if id.row == 2));
+        for expected in ["Needs research", "Builder", "Size: 1 × 1 × 1", "Work spot", "Stone 3/2", "Oak planks 1/4"] {
+            assert!(hover.cmds.iter().any(|cmd| matches!(cmd, Cmd::Text { text, .. } if text == expected)), "missing {expected}");
+        }
+        assert!(hover.cmds.iter().any(|cmd| matches!(cmd, Cmd::Item { item, size, .. } if item == "minecraft:oak_planks" && *size == 10.0)));
+        assert!(!hover.cmds.iter().any(|cmd| matches!(cmd, Cmd::Tooltip(_))));
+        let card = hover.cmds.iter().rev().find_map(|cmd| if let Cmd::Fill { rect, .. } = cmd { Some(*rect) } else { None }).unwrap();
+        assert!(card[0] >= 0.0 && card[1] >= 0.0 && card[0] + card[2] <= 427.0 && card[1] + card[3] <= 240.0);
     }
 }
