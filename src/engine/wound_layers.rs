@@ -2,59 +2,109 @@
 pub enum WoundKind { Frostbite, Cut, Burn, Infection, Bleeding }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Surface { Skin, Clothing, Both }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BodyArea { Limb, HeadOrTorso }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct WoundVisual {
     pub kind: WoundKind,
     pub severe: bool,
     pub tended: bool,
+    pub seed: u8,
+    pub area: BodyArea,
 }
 
-pub fn sprite(wound: WoundVisual, gore: bool) -> Option<&'static str> {
-    let name = match (wound.kind, wound.severe, wound.tended, gore) {
-        (WoundKind::Bleeding, _, true, _) | (WoundKind::Bleeding, _, _, false) => "bandage",
-        (WoundKind::Bleeding, _, false, true) => "bleeding",
-        (WoundKind::Cut, _, _, false) => return None,
-        (WoundKind::Cut, _, _, true) => "cut",
-        (WoundKind::Frostbite, false, _, _) => "frost_mild",
-        (WoundKind::Frostbite, true, _, _) => "frost_severe",
-        (WoundKind::Burn, false, _, _) => "burn_mild",
-        (WoundKind::Burn, true, _, _) => "burn_severe",
-        (WoundKind::Infection, false, _, _) => "infection_mild",
-        (WoundKind::Infection, true, _, _) => "infection_severe",
-    };
-    Some(match name {
-        "bandage" => "foundry_settlements:entity/citizen/wounds/bandage",
-        "bleeding" => "foundry_settlements:entity/citizen/wounds/bleeding",
-        "cut" => "foundry_settlements:entity/citizen/wounds/cut",
-        "frost_mild" => "foundry_settlements:entity/citizen/wounds/frost_mild",
-        "frost_severe" => "foundry_settlements:entity/citizen/wounds/frost_severe",
-        "burn_mild" => "foundry_settlements:entity/citizen/wounds/burn_mild",
-        "burn_severe" => "foundry_settlements:entity/citizen/wounds/burn_severe",
-        "infection_mild" => "foundry_settlements:entity/citizen/wounds/infection_mild",
-        "infection_severe" => "foundry_settlements:entity/citizen/wounds/infection_severe",
-        _ => unreachable!(),
-    })
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Layer { pub surface: Surface, pub sprite: &'static str }
+
+pub fn layers(wound: WoundVisual, gore: bool) -> Vec<Layer> {
+    use Surface::*;
+    use WoundKind::*;
+    let mut result = Vec::new();
+    let n = usize::from(wound.seed % 3);
+    let mut add = |surface, sprite| result.push(Layer { surface, sprite });
+    if (wound.tended && matches!(wound.kind, Cut | Burn | Bleeding)) || (wound.kind == Bleeding && !gore) {
+        let wrap = match (wound.area, gore && wound.kind == Bleeding) {
+            (BodyArea::Limb, false) => "bandage_limb",
+            (BodyArea::Limb, true) => "bandage_limb_blood",
+            (BodyArea::HeadOrTorso, false) => "bandage_diagonal",
+            (BodyArea::HeadOrTorso, true) => "bandage_diagonal_blood",
+        };
+        add(Both, wrap);
+        return result;
+    }
+    match wound.kind {
+        Frostbite => add(Skin, if wound.severe { "frost_severe" } else { "frost_mild" }),
+        Infection => add(Skin, if wound.severe { "infection_severe" } else { "infection_mild" }),
+        Cut => {
+            add(Skin, if gore { ["cut_skin_0", "cut_skin_1", "cut_skin_2"][n] } else { "faint_mark" });
+            add(Clothing, ["cut_cloth_0", "cut_cloth_1", "cut_cloth_2"][n]);
+        }
+        Burn => {
+            let skin = if wound.severe { ["burn_severe_0", "burn_severe_1", "burn_severe_2"] } else { ["burn_mild_0", "burn_mild_1", "burn_mild_2"] };
+            add(Skin, skin[n]);
+            add(Clothing, ["burn_cloth_0", "burn_cloth_1", "burn_cloth_2"][n]);
+        }
+        Bleeding => {
+            add(Skin, ["bleed_skin_0", "bleed_skin_1", "bleed_skin_2"][n]);
+            add(Clothing, ["bleed_cloth_0", "bleed_cloth_1", "bleed_cloth_2"][n]);
+        }
+    }
+    result
 }
+
+pub fn texture_id(layer: Layer) -> String { format!("foundry_settlements:entity/citizen/wounds/{}", layer.sprite) }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
+    fn w(kind: WoundKind) -> WoundVisual { WoundVisual { kind, severe: false, tended: false, seed: 0, area: BodyArea::Limb } }
     #[test]
-    fn gore_and_tending_control_blood() {
-        let mut w = WoundVisual { kind: WoundKind::Bleeding, severe: false, tended: false };
-        assert!(sprite(w, true).unwrap().ends_with("bleeding"));
-        assert!(sprite(w, false).unwrap().ends_with("bandage"));
-        w.tended = true;
-        assert!(sprite(w, false).unwrap().ends_with("bandage"));
+    fn frost_and_infection_are_skin_only() {
+        for kind in [WoundKind::Frostbite, WoundKind::Infection] {
+            for severe in [false, true] {
+                let mut visual = w(kind); visual.severe = severe;
+                assert!(layers(visual, true).iter().all(|l| l.surface == Surface::Skin));
+            }
+        }
     }
-
     #[test]
-    fn severity_changes_frost_burn_and_infection() {
-        for kind in [WoundKind::Frostbite, WoundKind::Burn, WoundKind::Infection] {
-            let mut w = WoundVisual { kind, severe: false, tended: false };
-            let mild = sprite(w, false);
-            w.severe = true;
-            assert_ne!(mild, sprite(w, false));
+    fn variants_are_stable_and_distinct_on_both_surfaces() {
+        for kind in [WoundKind::Cut, WoundKind::Burn, WoundKind::Bleeding] {
+            let mut visual = w(kind);
+            let a = layers(visual, true);
+            assert_eq!(a, layers(visual, true));
+            visual.seed = 1; let b = layers(visual, true);
+            visual.seed = 2; let c = layers(visual, true);
+            assert_eq!((a[0].surface, a[1].surface), (Surface::Skin, Surface::Clothing));
+            assert_ne!(a, b); assert_ne!(b, c); assert_ne!(a, c);
+            visual.seed = 3; assert_eq!(a, layers(visual, true));
+        }
+    }
+    #[test]
+    fn no_gore_hides_blood_and_wraps_can_cover_clothes() {
+        let mut visual = w(WoundKind::Bleeding);
+        assert_eq!(layers(visual, false), [Layer { surface: Surface::Both, sprite: "bandage_limb" }]);
+        visual.area = BodyArea::HeadOrTorso;
+        assert_eq!(layers(visual, false)[0].sprite, "bandage_diagonal");
+        visual.tended = true;
+        assert_eq!(layers(visual, true)[0].sprite, "bandage_diagonal_blood");
+        assert_eq!(layers(w(WoundKind::Cut), false)[0].sprite, "faint_mark");
+    }
+    #[test]
+    fn every_selected_sprite_exists() {
+        for kind in [WoundKind::Frostbite, WoundKind::Cut, WoundKind::Burn, WoundKind::Infection, WoundKind::Bleeding] {
+            for severe in [false, true] { for tended in [false, true] { for gore in [false, true] {
+                for area in [BodyArea::Limb, BodyArea::HeadOrTorso] { for seed in 0..3 {
+                    let visual = WoundVisual { kind, severe, tended, seed, area };
+                    for layer in layers(visual, gore) {
+                        let path = format!("assets/foundry_settlements/textures/entity/citizen/wounds/{}.png", layer.sprite);
+                        assert!(std::path::Path::new(&path).is_file(), "{}", path);
+                    }
+                } }
+            } } }
         }
     }
 }
