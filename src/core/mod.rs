@@ -102,6 +102,7 @@ pub mod hearth;
 pub mod heating;
 pub mod hostility;
 pub mod draft;
+pub mod bow_draw;
 pub mod ranged;
 pub mod icebox;
 pub mod infection;
@@ -1086,6 +1087,7 @@ pub trait World {
     fn cure_patients_in_claim(&self, _claim: &claims::Claim) -> Vec<Creature> {
         Vec::new()
     }
+    fn ranged_target_uuid(&self, _handle: u64) -> Option<u128> { None }
     /// Whether nothing solid is between the colonist's eyes and the creature.
     fn sees(&self, c: ColonistId, target: u64) -> bool {
         let _ = (c, target);

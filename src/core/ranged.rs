@@ -122,17 +122,35 @@ fn away(pos: Vec3, threat: Vec3, degrees: f64, reach: f64) -> Pos {
 }
 
 impl Camp {
+    pub fn bow_draw_cue(&self, id: ColonistId, now: u64) -> Option<super::bow_draw::DrawCue> {
+        let i = self.index(id)?;
+        let cue = self.rt.bow_draws.get(self.colonists[i].uuid)?;
+        (now >= cue.started_at).then_some(cue)
+    }
+
     /// Runs an attack stage as an archer; false when colonist `i` has to fight hand to hand.
     pub(crate) fn shoot_stage(&mut self, i: usize, w: &mut dyn World, pos: Vec3, target: u64, now: u64) -> bool {
         let id = self.colonists[i].id;
-        let Some(bow) = weapon(&*w, id) else { return false };
-        let Some(foe) = self.rt.threats.iter().chain(self.rt.wild.iter()).find(|c| c.handle == target).map(|c| c.pos) else { return false };
+        let uuid = self.colonists[i].uuid;
+        if !super::hand_use::working_hands(&self.colonists[i].body, super::hand_use::MIN_HAND_EFFICIENCY)
+            .supports(super::hand_use::Requirement::TwoHanded) {
+            self.rt.bow_draws.cancel(uuid);
+            return false;
+        }
+        let Some(bow) = weapon(&*w, id) else { self.rt.bow_draws.cancel(uuid); return false };
+        let Some(foe) = self.rt.threats.iter().chain(self.rt.wild.iter()).find(|c| c.handle == target).map(|c| c.pos) else { self.rt.bow_draws.cancel(uuid); return false };
+        if self.rt.bow_draws.get(uuid).is_some() && w.equipment(id).get(&Slot::MainHand) != Some(&bow) {
+            self.rt.bow_draws.cancel(uuid);
+            return true;
+        }
         let distance = apart(pos, foe);
         let cargo = w.cargo(id);
         let Some(arrow) = AMMO.into_iter().find(|a| cargo.get(*a).is_some_and(|n| *n > 0)) else {
+            self.rt.bow_draws.cancel(uuid);
             return distance > KEEP && self.fetch_arrows(i, w, pos);
         };
         if w.equipment(id).get(&Slot::MainHand) != Some(&bow) && w.equip(id, Slot::MainHand, Some(&bow)).is_err() {
+            self.rt.bow_draws.cancel(uuid);
             return false;
         }
         let spec = ShotSpec::for_weapon(&bow);
@@ -141,16 +159,30 @@ impl Camp {
         let others = self.colonists.iter().filter(|c| c.id != id).filter_map(|c| w.colonist_pos(c.id));
         let clear = clear_line(eye, chest, others);
         let sees = w.sees(id, target);
-        if clear && sees && distance <= spec.range && self.rt.shots.get(&id).is_none_or(|&at| now >= at + spec.cooldown || now < at) {
-            let c = &self.colonists[i];
-            let skill = c.skill(Work::Guard).max(c.skill(Work::Hunt));
-            let velocity = aim_at(eye, chest, spec.speed, spread_degrees(skill) * spec.spread_scale, now ^ u64::from(id.0) << 32);
-            let hunt = matches!(c.task.as_ref().map(|t| &t.kind), Some(super::camp::TaskKind::Job(JobKey::Hunt { .. })));
-            w.mark_kill(target, super::animals::corpse::keeps_corpse(self, hunt));
-            if w.shoot(id, eye, velocity, arrow, &bow).is_ok() {
-                self.rt.shots.insert(id, now);
-                let wear = super::research_effects::tool_wear(self, 1, now);
-                let _ = w.wear_tool(id, &bow, wear);
+        let target_uuid = w.ranged_target_uuid(target);
+        let ready = clear && sees && eye.iter().chain(chest.iter()).all(|v| v.is_finite())
+            && distance <= spec.range && target_uuid.is_some()
+            && self.rt.shots.get(&id).is_none_or(|&at| now >= at.saturating_add(spec.cooldown) || now < at);
+        if !ready {
+            self.rt.bow_draws.cancel(uuid);
+        } else {
+            let target_uuid = target_uuid.unwrap();
+            if !self.rt.bow_draws.matches(uuid, &bow, target_uuid) {
+                self.rt.bow_draws.cancel(uuid);
+                self.rt.bow_draws.start(uuid, now, 20, &bow, target_uuid, chest);
+            }
+            self.rt.bow_draws.aim(uuid, chest);
+            if self.rt.bow_draws.finish(uuid, now).is_some() {
+                let c = &self.colonists[i];
+                let skill = c.skill(Work::Guard).max(c.skill(Work::Hunt));
+                let velocity = aim_at(eye, chest, spec.speed, spread_degrees(skill) * spec.spread_scale, now ^ u64::from(id.0) << 32);
+                let hunt = matches!(c.task.as_ref().map(|t| &t.kind), Some(super::camp::TaskKind::Job(JobKey::Hunt { .. })));
+                w.mark_kill(target, super::animals::corpse::keeps_corpse(self, hunt));
+                if w.shoot(id, eye, velocity, arrow, &bow).is_ok() {
+                    self.rt.shots.insert(id, now);
+                    let wear = super::research_effects::tool_wear(self, 1, now);
+                    let _ = w.wear_tool(id, &bow, wear);
+                }
             }
         }
         let target = if distance < KEEP {
