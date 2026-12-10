@@ -29,6 +29,81 @@ def part(lo, hi, material, face_overrides=None):
     return {"from": lo, "to": hi, "faces": result}
 
 
+# Texture coordinates for north/east/down have the opposite orientation
+# along one axis from their south/west/up counterparts.
+FACE_AXES = {
+    "north": (2, 0, 0, -1, 1, -1),
+    "south": (2, 1, 0, 1, 1, -1),
+    "west": (0, 0, 2, 1, 1, -1),
+    "east": (0, 1, 2, -1, 1, -1),
+    "down": (1, 0, 0, 1, 2, -1),
+    "up": (1, 1, 0, 1, 2, 1),
+}
+
+
+def subtract_box(box, cutter):
+    """Return disjoint pieces of box outside cutter, in axis order."""
+    lo, hi = box
+    cut_lo = [max(a, b) for a, b in zip(lo, cutter[0])]
+    cut_hi = [min(a, b) for a, b in zip(hi, cutter[1])]
+    if any(a >= b for a, b in zip(cut_lo, cut_hi)):
+        return [box]
+
+    pieces = []
+    lo, hi = list(lo), list(hi)
+    for axis in range(3):
+        if lo[axis] < cut_lo[axis]:
+            end = hi.copy()
+            end[axis] = cut_lo[axis]
+            pieces.append((lo.copy(), end))
+            lo[axis] = cut_lo[axis]
+        if cut_hi[axis] < hi[axis]:
+            start = lo.copy()
+            start[axis] = cut_hi[axis]
+            pieces.append((start, hi.copy()))
+            hi[axis] = cut_hi[axis]
+    return pieces
+
+
+def clipped_uv(bounds, original, axis, direction, start, end):
+    length = original[1][axis] - original[0][axis]
+    if direction > 0:
+        offsets = [bound[axis] - original[0][axis] for bound in bounds]
+    else:
+        offsets = [original[1][axis] - bound[axis] for bound in reversed(bounds)]
+    return [round(start + (end - start) * offset / length, 6) for offset in offsets]
+
+
+def clip_faces(element, bounds):
+    """Keep only original surfaces and preserve their texture positions."""
+    original = (element["from"], element["to"])
+    faces = {}
+    for side, face in element["faces"].items():
+        normal, plane, u_axis, u_dir, v_axis, v_dir = FACE_AXES[side]
+        if bounds[plane][normal] != original[plane][normal]:
+            continue
+        u0, v0, u1, v1 = face["uv"]
+        u = clipped_uv(bounds, original, u_axis, u_dir, u0, u1)
+        v = clipped_uv(bounds, original, v_axis, v_dir, v0, v1)
+        faces[side] = {**face, "uv": [u[0], v[0], u[1], v[1]]}
+    return faces
+
+
+def disjoint_cuboids(elements):
+    """Split early structural parts around later details without changing their union."""
+    cutters = []
+    output = []
+    for element in reversed(elements):
+        box = (element["from"], element["to"])
+        pieces = [box]
+        for cutter in cutters:
+            pieces = [piece for bounds in pieces for piece in subtract_box(bounds, cutter)]
+        cutters.append(box)
+        output.extend({"from": lo, "to": hi, "faces": clip_faces(element, (lo, hi))}
+                      for lo, hi in pieces)
+    return output
+
+
 def fabrication_textures():
     names = ("steel", "iron", "drawers", "board", "top", "lamp", "light", "copper", "ceramic", "brass", "transformer_frame", "transformer_copper", "heat_glow")
     return {name: f"{NS}:block/power_machine_{name}" for name in names} | {
@@ -79,11 +154,11 @@ def write_materials():
 def transformer_parts(tier):
     count = {"transformer_ulv_lv": 1, "transformer_lv_mv": 2, "transformer_mv_hv": 3}[tier]
     elements = [
-        part([1, 0, 2], [5, 1.5, 5], "transformer_frame"), part([11, 0, 2], [15, 1.5, 5], "transformer_frame"),
-        part([1, 0, 11], [5, 1.5, 14], "transformer_frame"), part([11, 0, 11], [15, 1.5, 14], "transformer_frame"),
+        part([1, 0, 2], [5, 1, 5], "transformer_frame"), part([11, 0, 2], [15, 1, 5], "transformer_frame"),
+        part([1, 0, 11], [5, 1, 14], "transformer_frame"), part([11, 0, 11], [15, 1, 14], "transformer_frame"),
         part([2, 1, 2], [14, 2.5, 14], "transformer_frame"),
-        part([3.5, 2.5, 6.8], [5, 14, 9.2], "transformer_frame"),
-        part([11, 2.5, 6.8], [12.5, 14, 9.2], "transformer_frame"),
+        part([4.8, 2.5, 6.8], [6.3, 12.5, 9.2], "transformer_frame"),
+        part([9.7, 2.5, 6.8], [11.2, 12.5, 9.2], "transformer_frame"),
         part([3.5, 12.5, 4], [12.5, 14, 12], "transformer_frame"),
     ]
     coil_levels = (4.0, 7.0, 10.0)
@@ -115,7 +190,7 @@ def transformer_parts(tier):
 
 def transformer_shapes(tier):
     return [[coordinate / 16 for coordinate in (*element["from"], *element["to"])]
-            for element in transformer_parts(tier)]
+            for element in disjoint_cuboids(transformer_parts(tier))]
 
 
 def transformer_sheet(path):
@@ -309,20 +384,19 @@ def machine_parts(name, shape):
                 part([3, 4, 0], [4, 13, 1], "steel"), part([12, 4, 0], [13, 13, 1], "steel"),
                 part([5, 15, 4], [11, 16, 12], "steel")]
     if name == "electric_freezer":
+        elements[2] = part([1, 14, 1], [15, 15.5, 15], "iron")
         # Replace the generic face with a closed vertical door and offset handle.
-        del elements[3:7]
+        del elements[3:]
         elements.extend([part([3, 3, 0.8], [13, 14, 2], "iron"),
                          part([3.5, 3.5, 0.6], [12.5, 13.5, 0.8], "freezer_enamel"),
                          part([3.6, 4.1, 0.4], [4.6, 5.3, 0.9], "brass"),
                          part([3.6, 11.3, 0.4], [4.6, 12.5, 0.9], "brass"),
                          part([10.7, 7.2, 0.3], [11.5, 9.6, 0.7], "drawers"),
                          part([10.8, 7.5, 0], [11.4, 9.3, 0.4], "steel"),
-                         part([4, 13, 2], [12, 14, 12], "steel"),
-                         part([4, 14, 2], [12, 15, 12], "iron"),
-                         part([5, 15, 3], [11, 16, 11], "drawers"),
-                         part([4.5, 15, 2.5], [5.5, 16, 11.5], "brass"),
-                         part([10.5, 15, 2.5], [11.5, 16, 11.5], "brass"),
-                         part([2, 2, 2], [3, 4, 14], "iron"), part([13, 2, 2], [14, 4, 14], "iron")])
+                         part([4.5, 15.5, 3], [5.25, 16, 11], "brass"),
+                         part([10.75, 15.5, 3], [11.5, 16, 11], "brass"),
+                         *[part([5.25, 15.5, z], [10.75, 16, z + 0.75], "drawers")
+                           for z in (3, 4.8, 6.6, 8.4, 10.2)]])
     elif name == "electric_furnace":
         elements.extend([part([1, 0, 1], [15, 2, 15], "iron"),
                          part([2, 2, 2], [14, 14, 14], "steel"),
@@ -452,12 +526,14 @@ def model(name, front, side, top, shape):
     if name == "electric_freezer":
         textures["freezer_enamel"] = f"{NS}:block/power_machine_freezer_enamel"
     return {"parent": "minecraft:block/block", "textures": textures,
-            "elements": machine_parts(name, shape)}
+            "elements": [element for element in disjoint_cuboids(machine_parts(name, shape))
+                         if element["faces"]]}
 
 
 def machine_shapes(name):
     if name == "electric_freezer":
-        return [element["from"] + element["to"] for element in machine_parts(name, "cube")]
+        return [element["from"] + element["to"]
+                for element in disjoint_cuboids(machine_parts(name, "cube"))]
     if name == "electric_furnace":
         return [[1, 0, 1, 15, 3, 15], [2, 2, 2, 14, 14, 14], [3, 12, 13, 13, 16, 16]]
     if name == "electric_workshop":
