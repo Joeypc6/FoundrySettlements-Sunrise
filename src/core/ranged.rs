@@ -1,7 +1,7 @@
 //! #192: ranged fighting. An archer keeps its distance, spends arrows and holds fire when a colonist is in the way.
 
 use super::camp::{Camp, RUN, SPEED, Task, block_of};
-use super::hand_use::{working_hands, Requirement, MIN_HAND_EFFICIENCY};
+use super::hand_use::{working_hands, Requirement};
 use super::jobs::{Action, JobKey, Stage};
 use super::{ColonistId, Pos, Slot, Vec3, Work, World};
 
@@ -75,8 +75,8 @@ pub fn weapon(w: &dyn World, c: ColonistId) -> Option<String> {
     }
 }
 
-pub fn weapon_for(w: &dyn World, c: ColonistId, body: &super::body::Body) -> Option<String> {
-    if !working_hands(body, MIN_HAND_EFFICIENCY).supports(Requirement::TwoHanded) {
+pub fn weapon_for(w: &dyn World, c: ColonistId, body: &super::body::Body, min_efficiency: f32) -> Option<String> {
+    if !working_hands(body, min_efficiency).supports(Requirement::TwoHanded) {
         return None;
     }
     weapon(w, c)
@@ -142,7 +142,7 @@ impl Camp {
         let uuid = self.colonists[i].uuid;
         let Some(foe) = self.rt.threats.iter().chain(self.rt.wild.iter()).find(|c| c.handle == target).map(|c| c.pos) else { self.rt.bow_draws.cancel(uuid); return false };
         let distance = apart(pos, foe);
-        let two_hands = working_hands(&self.colonists[i].body, MIN_HAND_EFFICIENCY).supports(Requirement::TwoHanded);
+        let two_hands = working_hands(&self.colonists[i].body, super::hand_use::threshold(&self.rt.rules)).supports(Requirement::TwoHanded);
         if w.stowed_ranged(id).is_some() {
             self.rt.bow_draws.cancel(uuid);
             if distance < KEEP || !two_hands || w.restore_stowed_ranged(id).is_err() {
@@ -152,7 +152,7 @@ impl Camp {
             let held = w.equipment(id).get(&Slot::MainHand).cloned();
             let melee = w.cargo(id).into_iter().filter(|(item, count)| *count > 0 && super::camp::is_weapon(item)).map(|(item, _)| item).max_by_key(|item| super::gear_rank(item));
             if held.as_ref().is_some_and(|item| w.item_in_tag(item, WEAPONS))
-                && super::hand_use::check_equip(&self.colonists[i].body, Slot::MainHand, Some("weapon")).is_ok()
+                && super::hand_use::check_equip(&self.colonists[i].body, Slot::MainHand, Some("weapon"), super::hand_use::threshold(&self.rt.rules)).is_ok()
             {
                 if let Some(melee) = melee {
                     self.rt.bow_draws.cancel(uuid);
@@ -162,7 +162,7 @@ impl Camp {
                 }
             }
         }
-        let Some(bow) = weapon_for(&*w, id, &self.colonists[i].body) else { self.rt.bow_draws.cancel(uuid); return false };
+        let Some(bow) = weapon_for(&*w, id, &self.colonists[i].body, super::hand_use::threshold(&self.rt.rules)) else { self.rt.bow_draws.cancel(uuid); return false };
         if self.rt.bow_draws.get(uuid).is_some() && w.equipment(id).get(&Slot::MainHand) != Some(&bow) {
             self.rt.bow_draws.cancel(uuid);
             return true;
@@ -252,7 +252,7 @@ impl Camp {
     /// The stockpile trip that arms a hunter, or a guard with no melee weapon to be had, with a bow and arrows.
     pub(crate) fn plan_bow(&mut self, i: usize, w: &dyn World, now: u64) -> Option<Task> {
         let c = &self.colonists[i];
-        if !working_hands(&c.body, MIN_HAND_EFFICIENCY).supports(Requirement::TwoHanded) {
+        if !working_hands(&c.body, super::hand_use::threshold(&self.rt.rules)).supports(Requirement::TwoHanded) {
             return None;
         }
         let (id, hunter) = (c.id, c.hired == Some(Work::Hunt));
@@ -270,7 +270,7 @@ impl Camp {
         let carries = AMMO.into_iter().any(|a| cargo.contains_key(a));
         let mut stages = Vec::new();
         let mut reserved = Vec::new();
-        if weapon_for(w, id, &c.body).is_none() {
+        if weapon_for(w, id, &c.body, super::hand_use::threshold(&self.rt.rules)).is_none() {
             if !carries && arrows.is_none() {
                 return None;
             }
