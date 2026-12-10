@@ -1436,9 +1436,9 @@ pub fn look_traits(name: &str, look_uuid: u128) -> (bool, u8, u8) {
     crate::core::corpses::look_traits(name, look_uuid)
 }
 
-fn project_hands<T>(body: &crate::core::body::Body, main: Option<T>, off: Option<T>) -> (Option<T>, Option<T>) {
+fn project_hands<T>(body: &crate::core::body::Body, main: Option<T>, off: Option<T>, min_efficiency: f32) -> (Option<T>, Option<T>) {
     use crate::core::body::Side;
-    let hands = crate::core::hand_use::working_hands(body, crate::core::hand_use::MIN_HAND_EFFICIENCY);
+    let hands = crate::core::hand_use::working_hands(body, min_efficiency);
     match (hands.main_hand(), hands.off_hand()) {
         (Some(Side::Right), Some(Side::Left)) => (main, off),
         (Some(Side::Right), _) => (main, None),
@@ -1548,8 +1548,8 @@ fn looks(host: &dyn ServerHost, level: LevelRef, time: u64) -> Looks {
                     main_stack
                 };
                 let hand = prop.map_or(hand, str::to_owned);
-                let (main_stack, off_stack) = project_hands(&c.body, main_stack, off_stack);
-                let (hand, _) = project_hands(&c.body, Some(hand), None);
+                let (main_stack, off_stack) = project_hands(&c.body, main_stack, off_stack, crate::core::hand_use::threshold(&s.rules));
+                let (hand, _) = project_hands(&c.body, Some(hand), None, crate::core::hand_use::threshold(&s.rules));
                 let hand = hand.unwrap_or_default();
                 let (action, action_ticks) = event_cue(c.uuid, time).or_else(|| {
                     let task = c.task.as_ref()?;
@@ -1990,7 +1990,7 @@ mod tests {
         let off = ItemStack::of(host.item_key(&ids[1]).unwrap());
         let mut body = Body::new();
         for expected in [(Some(main.clone()), Some(off.clone())), (None, Some(main.clone())), (None, None)] {
-            let (right, left) = project_hands(&body, Some(main.clone()), Some(off.clone()));
+            let (right, left) = project_hands(&body, Some(main.clone()), Some(off.clone()), 0.25);
             assert_eq!((right.clone(), left.clone()), expected);
             let mut look = default_look(42);
             look.main_stack = right;
@@ -2005,6 +2005,16 @@ mod tests {
                 body.force_state(body.find(Kind::Hand, Side::Left).unwrap(), State::Missing);
             }
         }
+    }
+
+    #[test]
+    fn hand_projection_uses_configured_threshold() {
+        use crate::core::body::{Body, Kind, Side, State};
+        let mut body = Body::new();
+        let hand = body.find(Kind::Hand, Side::Right).unwrap();
+        body.force_state(hand, State::Fitted { item: "test:hand".into(), efficiency: 0.4 });
+        assert_eq!(project_hands(&body, Some(1), Some(2), 0.4), (Some(1), Some(2)));
+        assert_eq!(project_hands(&body, Some(1), Some(2), 0.5), (None, Some(1)));
     }
 
     #[test]
