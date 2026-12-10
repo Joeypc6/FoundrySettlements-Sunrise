@@ -4,6 +4,7 @@
 use super::state::Cargo;
 use super::stack_quality;
 use crate::core::garments::Quality;
+use crate::core::permissions::Action as PermissionAction;
 use crate::core::recreation::Weather;
 use crate::core::{BlockView, ColonistId, Counts, Creature, Face, Hit, Line, Loose, Pos, Reason, Recipe, Slot, Vec3, World, nutrition};
 use mod_api::*;
@@ -40,6 +41,14 @@ fn take_block_tool(host: &dyn Host, cargo: &mut Cargo, item: &str, held: Option<
         return withdraw().then(|| (stack.clone(), true));
     }
     cargo.take_one(host, item).map(|stack| (stack, false))
+}
+
+fn block_work_preflight(eye: Option<Vec3>, point: Vec3, permitted: bool) -> Result<Vec3, Reason> {
+    if !permitted { return Err(Reason::Protected); }
+    let eye = eye.ok_or(Reason::Unloaded)?;
+    if !(0..3).all(|k| eye[k].is_finite() && point[k].is_finite()) { return Err(Reason::NoPath); }
+    if (0..3).map(|k| (point[k] - eye[k]).powi(2)).sum::<f64>() > 4.5 * 4.5 { return Err(Reason::NoPath); }
+    Ok(eye)
 }
 
 enum EquipmentChoice<'a> {
@@ -103,6 +112,16 @@ mod replacement_tests {
     use super::*;
     use mod_api::prelude::ItemsHost;
     use mod_api::testing::FakeHost;
+
+    #[test]
+    fn block_work_preflight_rejects_denied_missing_and_distant_eyes() {
+        let point = [0.0, 0.0, 0.0];
+        assert!(matches!(block_work_preflight(Some(point), point, false), Err(Reason::Protected)));
+        assert!(matches!(block_work_preflight(None, point, true), Err(Reason::Unloaded)));
+        assert!(matches!(block_work_preflight(Some([4.51, 0.0, 0.0]), point, true), Err(Reason::NoPath)));
+        assert!(matches!(block_work_preflight(Some([f64::NAN, 0.0, 0.0]), point, true), Err(Reason::NoPath)));
+        assert!(block_work_preflight(Some([4.5, 0.0, 0.0]), point, true).is_ok());
+    }
 
     #[test]
     fn block_tool_prefers_the_exact_held_stack_and_refuses_failed_withdrawal() {
@@ -1195,21 +1214,18 @@ impl World for SunriseWorld<'_, '_> {
     }
 
     fn place(&mut self, c: ColonistId, pos: Pos, item: &str, yaw: Option<f32>, props: &[(String, String)]) -> Result<(), Reason> {
+        if !super::townhall::crew_may_edit(pos, PermissionAction::PlaceBlocks) { return Err(Reason::Protected); }
         // Already there (a second try after the first went in): clicking again would merge a slab
         // into a double one or waste the item.
         if self.block(pos).id() == Some(item) {
             return Ok(());
         }
-        // Nothing beside it to click (a ridge, an overhang), or past a player's reach: no click is made
-        // and the builder sets the block instead (`set_exact`). A crew player moved up to a far face
-        // stands in the cell being filled, and the game refuses the placement (PC next112).
+        // A click needs a supporting face within the colonist's reach.
         let Some((support, hit)) = self.support(pos, item.ends_with("_slab")) else {
             return Err(Reason::Refused("nothing to build against".into()));
         };
         let point = hit.point;
-        if self.eye(c).is_some_and(|e| (0..3).map(|k| (point[k] - e[k]).powi(2)).sum::<f64>() > 4.5 * 4.5) {
-            return Err(Reason::NoPath);
-        }
+        block_work_preflight(self.eye(c), point, super::townhall::crew_may_edit(support, PermissionAction::PlaceBlocks))?;
         let stack = {
             let host = self.host.borrow();
             let host: &dyn Host = &**host;
@@ -1217,7 +1233,7 @@ impl World for SunriseWorld<'_, '_> {
             self.cargo.get_mut(&uuid).and_then(|cargo| cargo.take_one(host, item))
         }
         .ok_or_else(|| Reason::WaitingFor(item.to_owned()))?;
-        let result = self.act_facing(c, PlayerAction::UseOn { hand: Hand::Main, pos: support, hit }, Some(stack.clone()), point, true, yaw);
+        let result = super::townhall::with_crew_edit(|| self.act_facing(c, PlayerAction::UseOn { hand: Hand::Main, pos: support, hit }, Some(stack.clone()), point, true, yaw));
         match result {
             Ok(r) => {
                 self.keep(c, &r);
@@ -1257,6 +1273,7 @@ impl World for SunriseWorld<'_, '_> {
     }
 
     fn set_exact(&mut self, c: ColonistId, pos: Pos, item: &str, block: &str, yaw: Option<f32>, props: &[(String, String)]) -> Result<(), Reason> {
+        if !super::townhall::crew_may_edit(pos, PermissionAction::PlaceBlocks) { return Err(Reason::Protected); }
         let hands = self.hands.ok_or_else(|| Reason::Refused("no crew hands".into()))?;
         let level = self.level;
         // The click's checks that a direct write skips. Spawn protection and the world border: an empty
@@ -1312,7 +1329,7 @@ impl World for SunriseWorld<'_, '_> {
         };
         // `setPlacedBy` puts up a door's upper half, a bed's head and a tall plant's top.
         intend_state(&*host, pos, state);
-        match hands.place_block(host, level, pos, state, BlockFace::Up, true) {
+        match super::townhall::with_crew_edit(|| hands.place_block(host, level, pos, state, BlockFace::Up, true)) {
             Ok(()) => {
                 super::rooms::changed(pos);
                 Ok(())
@@ -1391,6 +1408,7 @@ impl World for SunriseWorld<'_, '_> {
 
     fn break_with(&mut self, c: ColonistId, pos: Pos, tool: Option<&str>) -> Result<(), Reason> {
         let point = [pos[0] as f64 + 0.5, pos[1] as f64 + 0.5, pos[2] as f64 + 0.5];
+        let eye = block_work_preflight(self.eye(c), point, super::townhall::crew_may_edit(pos, PermissionAction::BreakBlocks))?;
         let (stack, to_hand) = match tool {
             Some(t) => {
                 let (s, h) = self.take_block_action_tool(c, t).ok_or_else(|| Reason::NoTool(t.to_owned()))?;
@@ -1398,12 +1416,7 @@ impl World for SunriseWorld<'_, '_> {
             }
             None => (None, false),
         };
-        // A builder reaches its whole building: past a player's reach the block is broken from just above it.
-        let eye = self.eye(c).map(|e| {
-            let far = (0..3).map(|k| (point[k] - e[k]).powi(2)).sum::<f64>() > 4.5 * 4.5;
-            if far { [point[0], point[1] + 1.5, point[2]] } else { e }
-        });
-        let broke = eye.ok_or(Reason::Unloaded).and_then(|eye| self.act_from(eye, PlayerAction::BreakBlock { pos }, stack.clone(), point, false, None));
+        let broke = super::townhall::with_crew_edit(|| self.act_from(eye, PlayerAction::BreakBlock { pos }, stack.clone(), point, false, None));
         let r = match broke {
             Ok(r) => r,
             Err(e) => {
