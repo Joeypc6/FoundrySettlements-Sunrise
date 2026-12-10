@@ -254,6 +254,7 @@ pub fn apply(host: &mut dyn ServerHost, note: &Note) {
 // ---- hooks (`lib.rs`). None locks the state here.
 
 pub fn joined(host: &mut dyn ServerHost, entity: EntityRef, kind: &str) {
+    volatile_oil::joined(entity, kind);
     table::join(host, entity, kind);
     mobrules::joined(host, entity, kind);
     downed::joined(host, entity, kind);
@@ -264,6 +265,7 @@ pub fn joined(host: &mut dyn ServerHost, entity: EntityRef, kind: &str) {
 }
 
 pub fn left(entity: u32) {
+    volatile_oil::left(entity);
     table::leave(entity);
     trained::left(entity);
 }

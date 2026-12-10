@@ -90,6 +90,7 @@ impl ColonistHurt {
 pub struct State {
     pub loaded: bool,
     pub camps: Vec<Camp>,
+    pub committed_body_tokens: std::collections::HashSet<String>,
     /// Cargo by colonist entity UUID.
     pub cargo: HashMap<u128, Cargo>,
     /// Creature handles the camps hold (targets for fights, feeding, shearing) to entity UUIDs.
@@ -411,6 +412,7 @@ pub fn load(host: &mut dyn ServerHost, state: &mut State) {
             Ok(camps) => {
                 log::info!("Foundry Settlements: loaded {} camp(s)", camps.len());
                 state.camps = camps;
+                state.committed_body_tokens = state.camps.iter().flat_map(|c| c.migrated_bodies.iter().map(|m| m.token.clone())).collect();
             }
             Err(e) => log::error!("Foundry Settlements: the saved camps can't be read ({e}); they are kept unchanged on disk until the next save"),
         }

@@ -15,6 +15,7 @@ pub enum Screen {
     Citizens,
     Colonist(ColonistId),
     Stock,
+    StockStorage(u16),
     Research,
     /// Build orders, zones and workplaces.
     Orders,
@@ -67,12 +68,15 @@ pub enum Screen {
     /// Live activity list of all colonists.
     Activity,
     Build(u8),
+    /// A read-only card for a recorded guest or prisoner entity.
+    Person(u128),
 }
 
 /// What a press on a window's button does.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Click {
     Nothing,
+    ToggleStorage { pos: super::Pos },
     Open(Screen),
     /// Left or right click on a priority: the next or previous number, or on/off with simple priorities.
     Priority { id: ColonistId, work: Work },
@@ -210,6 +214,7 @@ pub struct Live {
     pub stock: Counts,
     /// Detailed colony stock across all storage kinds (for the Stock tab).
     pub stock_entries: Vec<super::stock::StockEntry>,
+    pub storage_access: Vec<(super::Pos, bool)>,
     /// Build progress per order: id, blocks in place, blocks in all.
     pub orders: Vec<(u32, u32, u32)>,
     /// The bills the open hut's Upgrade, Repair and Remove would build (the adapter knows the styles).
@@ -270,6 +275,7 @@ pub fn apply_by(camp: &mut Camp, player: u128, screen: Screen, click: &Click, ri
 
 fn apply_click(camp: &mut Camp, player: u128, screen: Screen, click: &Click, right: bool, styled: Styled) -> Option<Screen> {
     match click {
+        Click::ToggleStorage { .. } => Some(screen),
         Click::Nothing => Some(screen),
         Click::Open(s) => Some(*s),
         Click::Close => None,

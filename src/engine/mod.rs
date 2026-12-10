@@ -71,6 +71,7 @@ pub mod perish;
 pub mod lang;
 pub mod part_block;
 pub mod part_item;
+pub mod legacy_bodies;
 pub mod part_player;
 pub mod pathing;
 pub mod placement;
@@ -612,6 +613,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
             state::save(host, state);
         }
     });
+    mobs::cure::drain(host, level, time);
     // VILLAGES-V1 / V2
     villages::run(host, level, village_writes);
     village_extras::tick(host);
@@ -628,6 +630,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
     faction_npcs::tick(host, level, time);
     raider_render::sync(host, level, time);
     preview::sync(host, level, time);
+    zone_tool::sync_overlays(host, level, time);
     // FILTH-FL3
     filth::slow_pass(host, level, time);
     // BURN2

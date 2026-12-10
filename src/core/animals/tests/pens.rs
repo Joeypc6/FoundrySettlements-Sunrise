@@ -86,7 +86,7 @@ impl World for TestWorld {
 }
 
 fn pasture(id: u32, min: Pos, max: Pos) -> Zone {
-    Zone { id, kind: ZoneKind::Pasture, min, max }
+    Zone { name: None, id, kind: ZoneKind::Pasture, min, max }
 }
 
 fn cow_def() -> AnimalDef {
