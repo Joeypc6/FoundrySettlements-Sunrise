@@ -1,4 +1,6 @@
 {
+  "ui.foundry_settlements.build_size": "Größe",
+  "ui.foundry_settlements.build_work_spot": "Arbeitsplatz",
   "message.foundry_settlements.hitboxes_on": "Hitbox-Debugging aktiviert.",
   "message.foundry_settlements.hitboxes_off": "Hitbox-Debugging deaktiviert.",
   "message.foundry_settlements.hitboxes_denied": "Nur Operatoren können Hitbox-Debugging verwenden.",
