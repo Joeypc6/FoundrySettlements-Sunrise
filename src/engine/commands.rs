@@ -2534,6 +2534,9 @@ pub fn all() -> Vec<CommandRegistration> {
             for l in lines {
                 say(host, l);
             }
+            if let Ok(player) = player_of(source) {
+                super::screens::open(host, player, Screen::Memorials).map_err(Box::new)?;
+            }
             Ok(1)
         }),
         Command::new("foundry gift <colonist:word>").executes(|host, source, cmd| {

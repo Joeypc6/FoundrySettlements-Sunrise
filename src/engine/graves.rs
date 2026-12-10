@@ -102,6 +102,22 @@ pub fn read_epitaph(host: &mut dyn ServerHost, player: u128, pos: Pos) {
     }
 }
 
+pub fn open_corpse(host: &mut dyn ServerHost, event: &RightClickBlockEvent<'_>) -> Flow {
+    if event.click.hand != Hand::Main || event.click.stack.is_some_and(|stack| stack.count() > 0) { return Flow::Continue; }
+    let Some(player) = host.player(event.click.player) else { return Flow::Continue };
+    if player.entity().is_crouching(&*host).unwrap_or(false) || player.entity().is_shift_key_down(&*host).unwrap_or(false) { return Flow::Continue; }
+    let Some(level) = player.level(&*host) else { return Flow::Continue };
+    let pos = event.click.pos;
+    if !level.block_state(&*host, pos).is_some_and(|s| s.block().id(&*host) == Some(corpses::BLOCK)) { return Flow::Continue; }
+    let target = state::try_with_state(|state| state.camps.iter().find_map(|camp| {
+        let corpse = camp.corpse_at(pos)?;
+        camp.admits(player.uuid()).then(|| ((camp.owner, camp.name.clone()), corpse.id))
+    })).flatten();
+    let Some((camp, corpse)) = target else { return Flow::Continue };
+    let _ = super::screens::open_in(host, player, camp, crate::core::screens::Screen::Corpse(corpse));
+    Flow::Cancel
+}
+
 /// Pure state half of checking whether `player` may use revival serum on a corpse at `pos`.
 /// Uses `try_with_state` and fails closed (`None`) when `STATE` is held (re-entrancy safe).
 pub(crate) fn try_plan_revive(player: u128, pos: Pos) -> Option<Result<(usize, u32, String), crate::core::Line>> {
