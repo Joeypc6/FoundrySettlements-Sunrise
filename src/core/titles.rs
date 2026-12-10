@@ -121,6 +121,15 @@ mod tests {
     }
 
     #[test]
+    fn built_in_title_keys_exist_in_both_languages() {
+        let en: serde_json::Value = serde_json::from_str(include_str!("../../assets/foundry_settlements/lang/en_us.json")).unwrap();
+        let de: serde_json::Value = serde_json::from_str(include_str!("../../assets/foundry_settlements/lang/de_de.json")).unwrap();
+        for title in built_in_titles() {
+            assert!(en.get(&title.lang_key).and_then(|v| v.as_str()).is_some());
+            assert!(de.get(&title.lang_key).and_then(|v| v.as_str()).is_some());
+        }
+    }
+    #[test]
     fn rejects_invalid_or_duplicate_definitions() {
         let entry = r#"{"id":"a","lang_key":"key","priority":1,"condition":{"counter":"x","at_least":1}}"#;
         assert!(parse_titles(&format!("[{entry},{entry}]")).is_err());

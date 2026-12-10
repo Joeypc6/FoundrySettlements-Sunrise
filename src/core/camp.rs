@@ -3762,7 +3762,10 @@ impl Camp {
                 self.plan_colonist_trade(w, &mut jobs);
                 let valid = jobs.iter().any(|j| matches!(&j.detail, Detail::Trade { trader: t, item: x, count: n, buy: b } if t == trader && x == item && n == count && b == buy));
                 let close = w.colonist_pos(id).zip(w.guest_pos(*trader)).is_some_and(|(a, b)| (0..3).map(|k| (a[k] - b[k]).powi(2)).sum::<f64>() <= 9.0);
-                if valid && close && self.colonist_exchange(w, *trader, item, *count, *buy, now) { Ok(true) } else { Err(Reason::NoStation) }
+                if valid && close && self.colonist_exchange(w, *trader, item, *count, *buy, now) {
+                    self.colonists[i].title_progress.record("trades_made", 1, now / 24_000);
+                    Ok(true)
+                } else { Err(Reason::NoStation) }
             }
             Action::Take { from, face, item, count } => {
                 let got = w.take(id, *from, *face, item, *count)?;
