@@ -163,6 +163,7 @@ fn show(host: &mut dyn ServerHost, player: PlayerRef, camp_id: CampKey, screen: 
     } else {
         with_camp(host, &camp_id, screen, uuid, viewer_pos, |camp, live| ui::build::view(camp, screen, uuid, live, scroll)).ok_or_else(gone)?
     };
+    let screen = if matches!(screen, Screen::Build(_)) { targets.screen } else { screen };
     let encoded = (screen == Screen::Activity).then(|| view.encode());
     let menu = window::open(host, player, &view, replace).map_err(failed)?;
     // A veto by another mod leaves the old window as it was.
@@ -511,6 +512,7 @@ fn set_revival_mark(host: &mut dyn ServerHost, uuid: u128, camp_id: &CampKey, co
 }
 
 pub fn start_placement(host: &mut dyn ServerHost, player: PlayerRef, camp_id: CampKey, entry: &crate::core::build_menu::Entry) {
+    if !entry.palette_pickable() { return; }
     super::deconstruct::cancel_for_player(host, player);
     if let crate::core::build_menu::EntryTarget::Zone(kind) = entry.target {
         with_state(|s| s.build_selections.clear(player.uuid()));
@@ -553,11 +555,7 @@ pub fn clear_selected_build(player: u128) {
 fn handle_build_select(host: &mut dyn ServerHost, player: PlayerRef, uuid: u128, camp_id: CampKey, screen: Screen, entry_id: &str) {
     let entry = with_state(|s| {
         let camp = s.camps.iter().find(|c| c.owner == camp_id.0 && c.name == camp_id.1)?;
-        if !camp.admits(uuid) || !camp.can(uuid, crate::core::permissions::Action::ManageHuts) {
-            return None;
-        }
-        let found = crate::core::build_menu::find_entry(camp, entry_id, |id| camp.rt.mods.iter().any(|m| m == id))?;
-        found.locked.is_none().then_some(found)
+        selectable_entry(camp, uuid, entry_id)
     });
     let Some(entry) = entry else {
         go_next(host, player, uuid, camp_id, screen, Some(screen), 0);
@@ -565,6 +563,14 @@ fn handle_build_select(host: &mut dyn ServerHost, player: PlayerRef, uuid: u128,
     };
     start_placement(host, player, camp_id.clone(), &entry);
     go_next(host, player, uuid, camp_id, screen, None, 0);
+}
+
+pub(super) fn selectable_entry(camp: &crate::core::camp::Camp, uuid: u128, entry_id: &str) -> Option<crate::core::build_menu::Entry> {
+    if !camp.admits(uuid) || !camp.can(uuid, crate::core::permissions::Action::ManageHuts) {
+        return None;
+    }
+    let found = crate::core::build_menu::find_entry(camp, entry_id, |id| camp.rt.mods.iter().any(|m| m == id))?;
+    (found.locked.is_none() && found.palette_pickable()).then_some(found)
 }
 
 fn handle_build_deconstruct(host: &mut dyn ServerHost, player: PlayerRef, uuid: u128, camp_id: CampKey, screen: Screen) {
@@ -902,6 +908,17 @@ mod window_tests {
     const FRIEND: u128 = 0xF41E7D;
     const STRANGER: u128 = 0x5712A;
     const NO_STYLE: &dyn Fn(&str, &str, u8) -> Option<crate::core::blueprint::Blueprint> = &|_, _, _| None;
+
+    #[test]
+    fn forged_vanilla_build_selection_is_rejected_without_weakening_permissions() {
+        let c = camp();
+        let vanilla = "block:minecraft:oak_planks";
+        assert!(crate::core::build_menu::find_entry(&c, vanilla, |_| true).is_some());
+        assert!(selectable_entry(&c, c.owner, vanilla).is_none());
+        let zone = crate::core::build_menu::catalogue_for(&c).into_iter().find(|e| matches!(e.target, crate::core::build_menu::EntryTarget::Zone(_)) && e.locked.is_none()).unwrap();
+        assert!(selectable_entry(&c, c.owner, &zone.id).is_some());
+        assert!(selectable_entry(&c, STRANGER, &zone.id).is_none());
+    }
 
     /// A state with the test camp and a prison window open for the owner, a Friend and a stranger.
     fn state() -> (State, CampKey, u128) {
