@@ -34,6 +34,7 @@ pub mod building;
 pub mod burns;
 pub mod camp;
 pub mod attack_speed;
+pub mod loose_items;
 // KIDNAP (begin)
 pub mod births;
 pub mod captive_quests;
@@ -52,6 +53,7 @@ pub mod colony_chests;
 #[cfg(test)]
 mod colony_chests_tests;
 pub mod map;
+pub mod mine_ask;
 pub mod colony_build;
 pub mod colony_distance;
 pub mod chores;
@@ -848,6 +850,8 @@ pub fn short(id: &str) -> &str {
 pub trait World {
     /// Game time in ticks.
     fn time(&self) -> u64;
+    /// Loaded generator positions in the claim around `heart`.
+    fn raid_generators(&self, _heart: Pos, _radius: i32) -> Vec<Pos> { Vec::new() }
     /// Whether colonists should be asleep.
     fn is_night(&self) -> bool;
     /// The climate at `p` (biome temperature, rain, time of day...), None where unknown.
@@ -941,6 +945,8 @@ pub trait World {
     }
     /// What the colonist carries.
     fn cargo(&self, c: ColonistId) -> Counts;
+    fn cargo_overflow(&self, _c: ColonistId) -> Vec<(String, Option<Vec<u8>>)> { Vec::new() }
+    fn put_overflow(&mut self, _c: ColonistId, _to: Pos, _index: usize, _identity: &[u8]) -> Result<u32, Reason> { Err(Reason::NoStorageSpace) }
     /// Moves up to `n` of `item` from the container into the colonist's cargo; the count moved.
     fn take(&mut self, c: ColonistId, from: Pos, face: Face, item: &str, n: u32) -> Result<u32, Reason>;
     /// Moves up to `n` of `item` from the colonist's cargo into the container; the count moved.
@@ -1118,6 +1124,9 @@ pub trait World {
         Err(Reason::Refused("pickup unsupported".into()))
     }
 
+    /// Collect one unreserved nearby stack during an existing route.
+    fn route_pick_up(&mut self, _c: ColonistId, _handle: u64, _own: Pos) -> bool { false }
+
     /// Whether an item exists in this game (another mod installed it): optional mod buildings use it.
     fn installed(&self, item: &str) -> bool {
         let _ = item;
@@ -1269,6 +1278,10 @@ pub trait World {
     fn give_quality(&mut self, c: ColonistId, item: &str, quality: garments::Quality, label: Option<&str>) -> Result<(), Reason> {
         let _ = quality;
         self.give(c, item, label)
+    }
+    /// Replaces one plain cargo garment with the same garment carrying `quality`.
+    fn replace_garment_quality(&mut self, _c: ColonistId, _item: &str, _quality: garments::Quality) -> Result<(), Reason> {
+        Err(Reason::Refused("cannot replace garment quality".into()))
     }
     /// The garment items in the stockpile containers and the colonists' cargo as `(item, quality,
     /// count)`; items without the component are Normal. Other items may be listed too.

@@ -1,6 +1,6 @@
 //! #192: ranged fighting. An archer keeps its distance, spends arrows and holds fire when a colonist is in the way.
 
-use super::camp::{Camp, RUN, Task, block_of};
+use super::camp::{Camp, RUN, SPEED, Task, block_of};
 use super::jobs::{Action, JobKey, Stage};
 use super::{ColonistId, Pos, Slot, Vec3, Work, World};
 
@@ -153,12 +153,21 @@ impl Camp {
                 let _ = w.wear_tool(id, &bow, wear);
             }
         }
-        if distance < KEEP {
-            w.sprint_to(id, away(pos, foe, 0.0, 4.0), RUN);
+        let target = if distance < KEEP {
+            Some(away(pos, foe, 0.0, 4.0))
         } else if !sees || distance > spec.range {
-            w.sprint_to(id, block_of(foe), RUN);
+            Some(block_of(foe))
         } else if !clear {
-            w.sprint_to(id, away(pos, foe, 90.0, 2.0), RUN);
+            Some(away(pos, foe, 90.0, 2.0))
+        } else {
+            None
+        };
+        if let Some(target) = target {
+            if self.colonists[i].body.can_sprint() {
+                w.sprint_to(id, target, RUN);
+            } else {
+                w.walk_to(id, target, SPEED);
+            }
         } else {
             w.stop(id);
         }

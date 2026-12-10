@@ -863,6 +863,13 @@ impl World for Mock {
         self.given_quality.push((c, item.to_owned(), quality));
         self.give(c, item, label)
     }
+    fn replace_garment_quality(&mut self, c: ColonistId, item: &str, quality: garments::Quality) -> Result<(), Reason> {
+        if self.cargo(c).get(item).copied().unwrap_or(0) == 0 {
+            return Err(Reason::WaitingFor(item.to_owned()));
+        }
+        self.given_quality.push((c, item.to_owned(), quality));
+        Ok(())
+    }
     fn garment_stock(&self, stockpiles: &[Pos], colonists: &[ColonistId]) -> Vec<(String, garments::Quality, u32)> {
         match &self.stock_quality {
             Some(v) => v.clone(),

@@ -737,6 +737,46 @@ impl Body {
         }
     }
 
+    /// Walking usefulness of one leg, including its foot and fitted replacements.
+    pub fn leg_efficiency(&self, side: Side) -> f32 {
+        self.find(Kind::Leg, side).map_or(0.0, |leg| self.chain(leg))
+    }
+
+    /// Whether at least one leg and its foot can contribute to walking.
+    pub fn has_working_leg(&self) -> bool {
+        [Side::Left, Side::Right].into_iter().any(|side| self.leg_efficiency(side) > 0.0)
+    }
+
+    /// Sprinting needs two legs and feet with at least half health and no subnormal prosthesis.
+    pub fn can_sprint(&self) -> bool {
+        [Side::Left, Side::Right].into_iter().all(|side| {
+            let Some(leg) = self.find(Kind::Leg, side) else { return false };
+            let usable = |idx: usize| {
+                let p = &self.parts[idx];
+                p.hp_frac() >= 0.5 && match &p.state {
+                    State::Missing => false,
+                    State::Natural => true,
+                    State::Fitted { efficiency, .. } => *efficiency >= 1.0,
+                }
+            };
+            if !usable(leg) {
+                return false;
+            }
+            if matches!(self.parts[leg].state, State::Fitted { .. }) {
+                return true;
+            }
+            self.children(leg).into_iter().find(|&i| self.parts[i].kind == Kind::Foot).is_some_and(usable)
+        })
+    }
+
+    /// The worse side and its visual impairment (0 to 1), with ties going to the left.
+    pub fn limp(&self) -> Option<(Side, f32)> {
+        let left = (1.0 - self.leg_efficiency(Side::Left)).clamp(0.0, 1.0);
+        let right = (1.0 - self.leg_efficiency(Side::Right)).clamp(0.0, 1.0);
+        let (side, severity) = if left >= right { (Side::Left, left) } else { (Side::Right, right) };
+        (severity > 0.0).then_some((side, severity))
+    }
+
     fn sum_eff(&self, kind: Kind) -> f32 {
         self.all(kind).into_iter().map(|i| self.eff(i)).sum()
     }
