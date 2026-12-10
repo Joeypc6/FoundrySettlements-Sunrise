@@ -1,4 +1,7 @@
 {
+  "message.foundry_settlements.hitboxes_on": "Hitbox debug enabled.",
+  "message.foundry_settlements.hitboxes_off": "Hitbox debug disabled.",
+  "message.foundry_settlements.hitboxes_denied": "Only operators can use hitbox debug.",
   "ui.foundry_settlements.storage_access": "Storage access",
   "ui.foundry_settlements.storage_allow": "Allow colonists",
   "ui.foundry_settlements.storage_keep_out": "Keep colonists out",

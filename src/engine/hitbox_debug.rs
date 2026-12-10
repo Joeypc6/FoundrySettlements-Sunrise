@@ -58,6 +58,12 @@ pub fn toggle(host: &dyn ServerHost, player: PlayerRef) -> Option<bool> {
     if enabled.remove(&player.uuid()) { Some(false) } else { enabled.insert(player.uuid()); Some(true) }
 }
 
+pub fn forget(player: u128) {
+    if let Some(enabled) = ENABLED.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+        enabled.remove(&player);
+    }
+}
+
 pub fn sync(host: &mut dyn ServerHost, level: LevelRef, time: u64) {
     if time % 10 != 0 { return; }
     let Some(token) = TO_CLIENT.get() else { return };

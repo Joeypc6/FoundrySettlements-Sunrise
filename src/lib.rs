@@ -437,6 +437,7 @@ impl Hooks for Mod {
         engine::placement::client_tick(host);
         engine::preview::client_tick(host);
         engine::zone_tool::client_tick(&*host);
+        engine::hitscan::debug::client_tick(&*host);
         engine::gore_client::client_tick(host);
         engine::animals::lying_client::client_tick(host);
         engine::burns::client_tick(host);
@@ -454,6 +455,7 @@ impl Hooks for Mod {
         engine::corpse_render::clear();
         engine::animals::lying_client::clear();
         engine::zone_tool::clear_client();
+        engine::hitscan::debug::clear_client();
     }
 
     fn render_gui_post(&self, host: &dyn ClientHost, event: &mut RenderGuiPostEvent<'_>) {
@@ -507,6 +509,7 @@ impl Hooks for Mod {
     fn submit_custom_geometry(&self, host: &dyn ClientHost, event: &mut SubmitCustomGeometryEvent<'_>) {
         engine::preview::draw(host, event.view, event.draw);
         engine::zone_tool::draw(host, event.draw);
+        engine::hitscan::debug::draw(event.draw);
     }
 
     /// The wheel scrolls a Foundry window's list or columns.
@@ -805,6 +808,7 @@ impl Hooks for Mod {
         engine::markers::forget(event.player);
         engine::burns::forget(event.player);
         engine::zone_tool::forget(event.player);
+        engine::hitscan::debug::forget(event.player);
     }
 }
 

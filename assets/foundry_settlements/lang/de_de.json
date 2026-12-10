@@ -1,4 +1,7 @@
 {
+  "message.foundry_settlements.hitboxes_on": "Hitbox-Debugging aktiviert.",
+  "message.foundry_settlements.hitboxes_off": "Hitbox-Debugging deaktiviert.",
+  "message.foundry_settlements.hitboxes_denied": "Nur Operatoren können Hitbox-Debugging verwenden.",
   "ui.foundry_settlements.storage_access": "Lagerzugriff",
   "ui.foundry_settlements.storage_allow": "Siedler zulassen",
   "ui.foundry_settlements.storage_keep_out": "Siedler fernhalten",
