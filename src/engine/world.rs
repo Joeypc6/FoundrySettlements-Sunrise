@@ -51,7 +51,7 @@ fn replace_cargo_garment_quality(host: &dyn Host, cargo: &mut Cargo, item: &str,
     let name = ComponentId::new("minecraft:custom_name").expect("valid component id");
     let quality_id = ComponentId::new(crate::core::quality_stack::COMPONENT).expect("valid component id");
     let mut staged = Cargo { stacks: cargo.stacks.clone(), ..Default::default() };
-    let index = staged.stacks.iter().position(|stack| {
+    let index = staged.stacks.iter().take(Cargo::SLOTS).position(|stack| {
         let resource = ItemResource::of(stack);
         stack.item().id(host) == Some(item) && resource.component(&name).is_none() && resource.component(&quality_id).is_none()
     }).ok_or_else(|| Reason::WaitingFor(item.to_owned()))?;
