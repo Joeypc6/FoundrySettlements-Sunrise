@@ -2531,15 +2531,28 @@ pub fn all() -> Vec<CommandRegistration> {
             let held = living.with_hand_item(&*host, Hand::Main, |v| v.project()).flatten().ok_or_else(|| Box::new(tr!("message.foundry_settlements.gift_hold", "Hold what you want to give.")))?;
             let item = held.item().id(&*host).unwrap_or_default().to_owned();
             let count = held.count();
-            let _ = living.set_hand_item(host, Hand::Main, None);
+            let resource = ItemResource::of(&held);
             let now = level.game_time(&*host).unwrap_or(0).max(0) as u64;
-            with_state(|state| {
-                state.cargo.entry(uuid).or_default().add(held);
+            let accepted = with_state(|state| {
+                let cargo = state.cargo.entry(uuid).or_default();
+                if cargo.inv_free(&*host, &resource) < count {
+                    return false;
+                }
+                let added = cargo.inv_add(&*host, &held);
+                if added != count {
+                    cargo.inv_take(&resource, added);
+                    return false;
+                }
                 if let Some(i) = camp_of(state, player.uuid(), Some(me)) {
                     state.camps[i].gifted(id, player.uuid(), &item, now);
                 }
                 state.dirty = true;
+                true
             });
+            if !accepted {
+                return fail(tr!("error.foundry_settlements.inventory_full", "No free inventory slot for the compass."));
+            }
+            let _ = living.set_hand_item(host, Hand::Main, None);
             say(host, tr!("message.foundry_settlements.gift_taken", "%s gratefully takes %s %s.", name, count, short(&item)));
             Ok(1)
         }),
