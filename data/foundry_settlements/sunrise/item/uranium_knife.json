@@ -13,7 +13,7 @@
       {
         "type": "minecraft:attack_speed",
         "id": "minecraft:base_attack_speed",
-        "amount": -1.478788,
+        "amount": -1.84022,
         "operation": "add_value",
         "slot": "mainhand"
       }

@@ -6,6 +6,7 @@ core unit test for pure logic (`cargo test --lib`). Status: Done / Partial / Tod
 
 | # | Area | Feature | Status | Evidence |
 |---|------|---------|--------|----------|
+| 492 | Combat | Material ikwas and spears | Partial | Generated items and recipes for five materials; PC verification remains |
 | 491 | Combat | Material knives, gladii and longswords | Partial | English and German names for steel, plasteel, uranium, jade and gold; gameplay integration and PC verification remain |
 | **M1 Camp** |||||
 | 133 | Items | Volatile Oil furnace and fireplace fuel, delayed fire and blast ignition | Partial | unit `animals_tests::volatile_oil`, `fire_materials_tests`, `heating_tests`; burning fuel puddles and PC verification remain |
