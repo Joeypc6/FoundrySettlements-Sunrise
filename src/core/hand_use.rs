@@ -3,6 +3,10 @@ use super::{ColonistId, Reason, Slot, World};
 
 pub const MIN_HAND_EFFICIENCY: f32 = 0.25;
 
+pub fn threshold(rules: &super::rules::Rules) -> f32 {
+    rules.hand_min_efficiency_percent.clamp(0, 100) as f32 / 100.0
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Requirement {
     Single,
@@ -68,6 +72,20 @@ mod tests {
     use super::*;
 
     fn hands(body: &Body) -> WorkingHands { working_hands(body, MIN_HAND_EFFICIENCY) }
+
+    #[test]
+    fn configured_threshold_changes_working_hands() {
+        let mut body = Body::new();
+        let arm = body.find(Kind::Arm, Side::Right).unwrap();
+        body.parts[arm].scar = 0.7;
+        let mut rules = super::super::rules::Rules::default();
+        assert!(working_hands(&body, threshold(&rules)).right);
+        rules.set("hand_min_efficiency_percent", "40").unwrap();
+        assert!(!working_hands(&body, threshold(&rules)).right);
+        rules.set("hand_min_efficiency_percent", "0").unwrap();
+        body.force_state(arm, State::Missing);
+        assert!(!working_hands(&body, threshold(&rules)).right);
+    }
 
     #[test]
     fn healthy_and_missing_hands_select_the_usable_side() {
