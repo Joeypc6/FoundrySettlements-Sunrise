@@ -1,12 +1,13 @@
 //! Volatile oil: the item and its blast. Filled by F1.
 
-use crate::core::animals::{Settings, volatile_oil::{self, Fuses, VOLATILE_OIL}};
+use crate::core::animals::{Settings, volatile_oil::{Fuses, OilItems, VOLATILE_OIL}};
 use crate::engine::state::State;
 use mod_api::*;
 use std::collections::HashSet;
 use std::sync::{Mutex, atomic::{AtomicBool, AtomicU64, Ordering}};
 
-static TRACKED: Mutex<Vec<u32>> = Mutex::new(Vec::new());
+const CLASSIFY_PER_TICK: usize = 64;
+static ITEMS: Mutex<Option<OilItems>> = Mutex::new(None);
 static EXPOSURE: Mutex<Vec<u32>> = Mutex::new(Vec::new());
 static FUSES: Mutex<Option<Fuses>> = Mutex::new(None);
 static ENABLED: AtomicBool = AtomicBool::new(false);
@@ -24,13 +25,12 @@ pub fn burned_stack(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3], c
 
 pub fn joined(entity: EntityRef, kind: &str) {
     if kind == "minecraft:item" {
-        let mut tracked = TRACKED.lock().unwrap_or_else(|e| e.into_inner());
-        if !tracked.contains(&entity.id()) { tracked.push(entity.id()); }
+        ITEMS.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(OilItems::default).joined(entity.id());
     }
 }
 
 pub fn left(id: u32) {
-    TRACKED.lock().unwrap_or_else(|e| e.into_inner()).retain(|&n| n != id);
+    ITEMS.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(OilItems::default).left(id);
 }
 
 fn count(host: &dyn Host, entity: EntityRef) -> Option<u32> {
@@ -68,20 +68,30 @@ pub fn default_components(event: &mut ModifyDefaultComponentsEvent<'_>) {
 pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State, now: u64) {
     let rules = Settings::of(&state.rules);
     ENABLED.store(rules.volatile_oil_explodes, Ordering::Relaxed);
+    let candidates = ITEMS.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(OilItems::default).classify_batch(CLASSIFY_PER_TICK);
+    for id in candidates {
+        let oil = host.entity(id).filter(|entity| entity.level(&*host) == Some(level))
+            .and_then(|entity| count(&*host, entity)).is_some_and(|n| (1..=64).contains(&n));
+        ITEMS.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(OilItems::default).classified(id, oil);
+    }
     let exposed: HashSet<_> = std::mem::take(&mut *EXPOSURE.lock().unwrap_or_else(|e| e.into_inner())).into_iter().collect();
-    let tracked = TRACKED.lock().unwrap_or_else(|e| e.into_inner()).clone();
-    for id in tracked.into_iter().chain(exposed.iter().copied()) {
+    let tracked = ITEMS.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(OilItems::default).tracked();
+    let candidates: HashSet<_> = tracked.into_iter().chain(exposed.iter().copied()).collect();
+    for id in candidates {
         if !rules.volatile_oil_explodes { break; }
         let Some(entity) = host.entity(id) else { left(id); continue };
-        if entity.level(&*host) != Some(level) { continue; }
+        if entity.level(&*host) != Some(level) { left(id); continue; }
+        let Some(n) = count(&*host, entity).filter(|n| (1..=64).contains(n)) else { left(id); continue };
         let Some(at) = entity.position(&*host) else { continue };
         let pos = [at[0].floor() as i32, at[1].floor() as i32, at[2].floor() as i32];
         let block = level.block_state(&*host, pos).and_then(|s| s.block().id(&*host));
         let burning = entity.is_on_fire(&*host) == Some(true) || matches!(block, Some("minecraft:fire" | "minecraft:soul_fire" | "minecraft:lava"));
         if !burning && !exposed.contains(&id) { continue; }
-        let Some(n) = count(&*host, entity).filter(|n| (1..=64).contains(n)) else { continue };
+        let reserved = FUSES.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(Fuses::default).reserve(u64::from(id), n, &rules);
+        if !reserved { continue; }
+        let removed = entity.discard(host);
         let ignited = FUSES.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(Fuses::default)
-            .consume_and_ignite(u64::from(id), at, n, now, &rules, || entity.discard(host));
+            .finish(u64::from(id), at, n, now, &rules, removed);
         if ignited {
             left(id);
             level.play_sound(host, "minecraft:entity.tnt.primed", at, SoundSource::Blocks, 1.0, 1.0, None);
@@ -95,7 +105,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State,
 
 /// F1.
 pub fn reset() {
-    TRACKED.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    *ITEMS.lock().unwrap_or_else(|e| e.into_inner()) = None;
     EXPOSURE.lock().unwrap_or_else(|e| e.into_inner()).clear();
     *FUSES.lock().unwrap_or_else(|e| e.into_inner()) = None;
     ENABLED.store(false, Ordering::Relaxed);
