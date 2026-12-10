@@ -137,6 +137,16 @@ fn animal_jade_hides_colony_details_without_visibility() {
     assert!(!text.iter().any(|line| line.starts_with("Tamed:")));
 }
 
+#[test]
+fn animal_jade_shows_wildness_only_for_wild_animals_with_a_definition() {
+    let def = crate::core::animals::data::AnimalDef { wildness: Some(0.35), min_handling: Some(6), ..Default::default() };
+    let text = |data: &AnimalData, definition| animal_lines(Flags::default(), data, definition, None, None, false, false, 0).iter().map(crate::core::line::Line::to_english).collect::<Vec<_>>();
+    assert_eq!(text(&AnimalData::default(), Some(&def)), ["Wildness 35%%, handling 6"]);
+    assert!(text(&AnimalData::default(), None).is_empty());
+    let owned = AnimalData { owner: Some(Owner::Colony(7)), ..Default::default() };
+    assert!(text(&owned, Some(&def)).is_empty());
+}
+
 fn test_animal_body() -> crate::core::health::CreatureBody {
     use crate::core::health::{CreatureBody, HealthData, QUADRUPED};
     let source = std::fs::read_to_string(std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("data/foundry_settlements/foundry_health/body/quadruped.json")).unwrap();

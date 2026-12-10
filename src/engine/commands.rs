@@ -662,6 +662,13 @@ fn sheet(camp: &Camp, w: &world::SunriseWorld<'_, '_>, id: ColonistId) -> Vec<Te
         let worn: Vec<String> = gear.iter().map(|(s, item)| format!("{s:?} {}", short(item))).collect();
         lines.push(tr!("message.foundry_settlements.sheet_gear", "Gear: %s", worn.join(", ")));
     }
+    if c.drafted && crate::core::ranged::weapon(w, id).is_some() {
+        let draw = camp.bow_draw_cue(id, w.time());
+        let target = camp.bow_draw_target(id).map_or_else(|| "none".to_owned(), |u| format!("{u:032x}"));
+        let ticks = draw.map_or_else(|| "inactive".to_owned(), |d| format!("{}/{}", w.time().saturating_sub(d.started_at), d.duration_ticks));
+        let ammo = w.ranged_ammo(id).unwrap_or_else(|| "none".to_owned());
+        lines.push(tr!("message.foundry_settlements.sheet_archer", "Archer: draw target %s, ticks %s, live ammo %s", target, ticks, ammo));
+    }
     let mut bonds: Vec<Line> = c
         .bonds
         .colonists
@@ -2440,6 +2447,13 @@ pub fn all() -> Vec<CommandRegistration> {
         Command::new("foundry wood <scope:word> <answer:word>").executes(|host, source, cmd| wood_cmd(host, source, word(cmd, "scope"), word(cmd, "answer"))),
         Command::new("foundry mine").executes(|host, source, _| mine_cmd(host, source, None)),
         Command::new("foundry mine <answer:word>").executes(|host, source, cmd| mine_cmd(host, source, word(cmd, "answer"))),
+        Command::new("foundry mine spot <camp:word>").executes(|host, source, cmd| {
+            let player = player_of(source)?;
+            match super::mine_ask::pick_spot(host, player, word(cmd, "camp").unwrap_or_default()) {
+                Ok(()) => Ok(1),
+                Err(message) => fail(message),
+            }
+        }),
         Command::new("foundry ransom pay <name:word>").executes(|host, source, cmd| ransom_pay(host, source, word(cmd, "name"))),
         Command::op("foundry debug hitboxes", 2).executes(|host, source, _| {
             let player = player_of(source)?;
@@ -2533,6 +2547,9 @@ pub fn all() -> Vec<CommandRegistration> {
             })?;
             for l in lines {
                 say(host, l);
+            }
+            if let Ok(player) = player_of(source) {
+                super::screens::open(host, player, Screen::Memorials).map_err(Box::new)?;
             }
             Ok(1)
         }),

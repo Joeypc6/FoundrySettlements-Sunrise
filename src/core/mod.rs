@@ -1019,6 +1019,13 @@ pub trait World {
         let _ = (c, slot, item);
         Err(Reason::Refused("equipment unsupported".into()))
     }
+    fn stow_ranged_for_melee(&mut self, _c: ColonistId, _melee: &str) -> Result<(), Reason> {
+        Err(Reason::Refused("ranged stowing unsupported".into()))
+    }
+    fn restore_stowed_ranged(&mut self, _c: ColonistId) -> Result<(), Reason> {
+        Err(Reason::Refused("ranged restoration unsupported".into()))
+    }
+    fn stowed_ranged(&self, _c: ColonistId) -> Option<String> { None }
 
     // ---- health and fighting
     /// Current and maximum health.

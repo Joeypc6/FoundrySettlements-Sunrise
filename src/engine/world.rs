@@ -35,6 +35,28 @@ fn transfer_overflow(cargo: &mut Cargo, index: usize, insert: impl FnOnce(&ItemR
     moved
 }
 
+enum EquipmentChoice<'a> {
+    Item(&'a str),
+    Exact(&'a ItemResource, &'a str),
+}
+
+fn stage_equipment(host: &dyn Host, cargo: &mut Cargo, choice: Option<EquipmentChoice<'_>>, old: Option<&ItemStack>) -> Result<(Option<ItemStack>, Vec<ItemStack>), Reason> {
+    let previous = cargo.stacks.clone();
+    let new = match choice {
+        Some(EquipmentChoice::Item(item)) => Some(cargo.take_one(host, item).ok_or_else(|| Reason::WaitingFor(item.to_owned()))?),
+        Some(EquipmentChoice::Exact(resource, item)) => {
+            if cargo.inv_take(resource, 1) != 1 { return Err(Reason::WaitingFor(item.to_owned())); }
+            Some(resource.to_stack(1).expect("nonempty stack"))
+        }
+        None => None,
+    };
+    if old.is_some_and(|stack| cargo.inv_free(host, &ItemResource::of(stack)) < stack.count()) {
+        cargo.stacks = previous;
+        return Err(Reason::Refused("inventory full".into()));
+    }
+    Ok((new, previous))
+}
+
 fn replace_cargo_stack(host: &dyn Host, cargo: &mut Cargo, input: &str, output: &str) -> Result<(), Reason> {
     let mut staged = Cargo { stacks: cargo.stacks.clone(), ..Default::default() };
     staged.take_one(host, input).ok_or_else(|| Reason::WaitingFor(input.to_owned()))?;
@@ -74,6 +96,28 @@ mod replacement_tests {
     use super::*;
     use mod_api::prelude::ItemsHost;
     use mod_api::testing::FakeHost;
+
+    #[test]
+    fn exact_equipment_selection_keeps_other_components_and_refuses_without_space() {
+        let mut host = FakeHost::new();
+        let id = Identifier::parse("minecraft:bow").unwrap();
+        let filler_id = Identifier::parse("minecraft:stone").unwrap();
+        host.registries.resolve_items(vec![id.clone(), filler_id.clone()]).unwrap();
+        let bow = ItemResource::of(&ItemStack::of(host.item_key(&id).unwrap()));
+        let named = bow.with_component(&host, &ComponentId::new("minecraft:custom_name").unwrap(), Tag::String("keepsake".into())).unwrap();
+        let filler = ItemResource::of(&ItemStack::of(host.item_key(&filler_id).unwrap()));
+        let mut cargo = Cargo { stacks: vec![bow.to_stack(1).unwrap(), named.to_stack(2).unwrap()], ..Default::default() };
+        let (chosen, _) = stage_equipment(&host, &mut cargo, Some(EquipmentChoice::Exact(&named, "minecraft:bow")), None).unwrap();
+        assert!(named.matches(chosen.as_ref().unwrap()));
+        assert_eq!(cargo.inv_count(&bow), 1);
+        assert_eq!(cargo.inv_count(&named), 1);
+        cargo.stacks = vec![named.to_stack(2).unwrap()];
+        assert_eq!(cargo.inv_add(&host, &filler.to_stack(896).unwrap()), 896);
+        assert!(matches!(stage_equipment(&host, &mut cargo, Some(EquipmentChoice::Exact(&named, "minecraft:bow")), Some(&bow.to_stack(1).unwrap())), Err(Reason::Refused(_))));
+        assert_eq!(cargo.inv_count(&named), 2);
+        assert_eq!(cargo.inv_count(&filler), 896);
+        assert!(matches!(stage_equipment(&host, &mut cargo, Some(EquipmentChoice::Exact(&bow, "minecraft:bow")), None), Err(Reason::WaitingFor(_))));
+    }
 
     #[test]
     fn produced_remainder_drops_or_survives_refusal_with_components() {
@@ -148,7 +192,7 @@ mod replacement_tests {
         let extra = plain.with_component(&host, &extra_id, Tag::Int(7)).unwrap();
         let named = plain.with_component(&host, &ComponentId::new("minecraft:custom_name").unwrap(), Tag::String("keepsake".into())).unwrap();
         let marked = ItemResource::of(&stack_quality::with_quality(&host, plain.to_stack(1).unwrap(), Quality::Poor));
-        let mut cargo = Cargo { stacks: vec![named.to_stack(2).unwrap(), marked.to_stack(2).unwrap(), extra.to_stack(2).unwrap()], hand: Some(named.to_stack(1).unwrap()), last_swing: 42 };
+        let mut cargo = Cargo { stacks: vec![named.to_stack(2).unwrap(), marked.to_stack(2).unwrap(), extra.to_stack(2).unwrap()], hand: Some(named.to_stack(1).unwrap()), last_swing: 42, ..Default::default() };
         assert!(replace_cargo_garment_quality(&host, &mut cargo, "minecraft:stone", Quality::Good).is_ok());
         let upgraded = ItemResource::of(&stack_quality::with_quality(&host, extra.to_stack(1).unwrap(), Quality::Good));
         assert_eq!(cargo.inv_count(&named), 2);
@@ -327,8 +371,8 @@ impl<'h, 'c> SunriseWorld<'h, 'c> {
             let stack = match body {
                 Some(body) => super::weapon_stats::equipped_melee_stack(host, living, body)
                     .map_err(|_| Reason::Refused("no working hand or equipment unavailable".into()))?,
-                None => living.with_equipment(host, EquipmentSlot::MainHand, |v| v.project())
-                    .ok_or_else(|| Reason::Refused("equipment unavailable".into()))?,
+                None => super::weapon_stats::read_main_hand(host, living)
+                    .map_err(|_| Reason::Refused("equipment unavailable".into()))?,
             };
             ([p[0], p[1] + 0.8, p[2]], stack)
         };
@@ -348,7 +392,7 @@ impl<'h, 'c> SunriseWorld<'h, 'c> {
         if let Some(returned) = returned {
             let empty = {
                 let host = self.host.borrow();
-                matches!(living.with_equipment(&**host, EquipmentSlot::MainHand, |v| v.project()), Some(None))
+                matches!(super::weapon_stats::read_main_hand(&**host, living), Ok(None))
             };
             if !empty || !self.set_hand(c, living, Some(returned.clone())) {
                 if let Some(cargo) = self.cargo_mut(c) {
@@ -469,6 +513,10 @@ impl<'h, 'c> SunriseWorld<'h, 'c> {
 
     /// A tool out of cargo, or out of the main hand (`true`: put what's left back in the hand).
     fn equip_inner(&mut self, c: ColonistId, slot: Slot, item: Option<&str>) -> Result<(), Reason> {
+        self.equip_choice(c, slot, item.map(EquipmentChoice::Item))
+    }
+
+    fn equip_choice(&mut self, c: ColonistId, slot: Slot, choice: Option<EquipmentChoice<'_>>) -> Result<(), Reason> {
         let living = self.living(c).ok_or(Reason::Unloaded)?;
         let uuid = *self.uuids.get(&c).ok_or(Reason::Unloaded)?;
         let old = {
@@ -478,18 +526,7 @@ impl<'h, 'c> SunriseWorld<'h, 'c> {
         let (new, previous) = {
             let host = self.host.borrow();
             let cargo = self.cargo.entry(uuid).or_default();
-            let previous = cargo.stacks.clone();
-            let new = match item {
-                Some(i) => Some(cargo.take_one(&**host, i).ok_or_else(|| Reason::WaitingFor(i.to_owned()))?),
-                None => None,
-            };
-            if let Some(ref old) = old {
-                if cargo.inv_free(&**host, &ItemResource::of(old)) < old.count() {
-                    cargo.stacks = previous;
-                    return Err(Reason::Refused("inventory full".into()));
-                }
-            }
-            (new, previous)
+            stage_equipment(&**host, cargo, choice, old.as_ref())?
         };
         let host = &mut **self.host.get_mut();
         if !matches!(living.set_equipment(host, slot_of(slot), new.clone()), Ok(true)) {
@@ -1418,6 +1455,36 @@ impl World for SunriseWorld<'_, '_> {
         let r = self.equip_inner(c, slot, item);
         super::state::trace(format!("t={} c{} equip {slot:?} {item:?} -> {r:?}", self.time, c.0));
         r
+    }
+
+    fn stow_ranged_for_melee(&mut self, c: ColonistId, melee: &str) -> Result<(), Reason> {
+        let uuid = *self.uuids.get(&c).ok_or(Reason::Unloaded)?;
+        if self.cargo.get(&uuid).is_some_and(|cargo| cargo.stowed_ranged.is_some()) {
+            return Err(Reason::Refused("ranged weapon already stowed".into()));
+        }
+        let living = self.living(c).ok_or(Reason::Unloaded)?;
+        let held = living.with_equipment(&**self.host.borrow(), EquipmentSlot::MainHand, |v| v.project())
+            .flatten().ok_or_else(|| Reason::Refused("no ranged weapon equipped".into()))?;
+        let resource = ItemResource::of(&held);
+        self.equip_inner(c, Slot::MainHand, Some(melee))?;
+        self.cargo.entry(uuid).or_default().stowed_ranged = Some(resource);
+        Ok(())
+    }
+
+    fn restore_stowed_ranged(&mut self, c: ColonistId) -> Result<(), Reason> {
+        let uuid = *self.uuids.get(&c).ok_or(Reason::Unloaded)?;
+        let resource = self.cargo.get(&uuid).and_then(|cargo| cargo.stowed_ranged.clone())
+            .ok_or_else(|| Reason::Refused("no ranged weapon stowed".into()))?;
+        let id = item_id(&**self.host.borrow(), &resource).ok_or_else(|| Reason::Refused("unknown ranged weapon".into()))?;
+        self.equip_choice(c, Slot::MainHand, Some(EquipmentChoice::Exact(&resource, &id)))?;
+        self.cargo.entry(uuid).or_default().stowed_ranged = None;
+        Ok(())
+    }
+
+    fn stowed_ranged(&self, c: ColonistId) -> Option<String> {
+        let uuid = self.uuids.get(&c)?;
+        let resource = self.cargo.get(uuid)?.stowed_ranged.as_ref()?;
+        item_id(&**self.host.borrow(), resource)
     }
 
     fn health(&self, c: ColonistId) -> Option<(f32, f32)> {

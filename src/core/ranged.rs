@@ -130,6 +130,10 @@ fn away(pos: Vec3, threat: Vec3, degrees: f64, reach: f64) -> Pos {
 }
 
 impl Camp {
+    pub fn bow_draw_target(&self, id: ColonistId) -> Option<u128> {
+        self.rt.bow_draws.target(self.colonists[self.index(id)?].uuid)
+    }
+
     pub fn bow_draw_cue(&self, id: ColonistId, now: u64) -> Option<super::bow_draw::DrawCue> {
         let i = self.index(id)?;
         let cue = self.rt.bow_draws.get(self.colonists[i].uuid)?;
@@ -140,13 +144,33 @@ impl Camp {
     pub(crate) fn shoot_stage(&mut self, i: usize, w: &mut dyn World, pos: Vec3, target: u64, now: u64) -> bool {
         let id = self.colonists[i].id;
         let uuid = self.colonists[i].uuid;
-        let Some(bow) = weapon_for(&*w, id, &self.colonists[i].body) else { self.rt.bow_draws.cancel(uuid); return false };
         let Some(foe) = self.rt.threats.iter().chain(self.rt.wild.iter()).find(|c| c.handle == target).map(|c| c.pos) else { self.rt.bow_draws.cancel(uuid); return false };
+        let distance = apart(pos, foe);
+        let two_hands = working_hands(&self.colonists[i].body, MIN_HAND_EFFICIENCY).supports(Requirement::TwoHanded);
+        if w.stowed_ranged(id).is_some() {
+            self.rt.bow_draws.cancel(uuid);
+            if distance < KEEP || !two_hands || w.restore_stowed_ranged(id).is_err() {
+                return false;
+            }
+        } else if distance <= CORNERED || !two_hands {
+            let held = w.equipment(id).get(&Slot::MainHand).cloned();
+            let melee = w.cargo(id).into_iter().filter(|(item, count)| *count > 0 && super::camp::is_weapon(item)).map(|(item, _)| item).max_by_key(|item| super::gear_rank(item));
+            if held.as_ref().is_some_and(|item| w.item_in_tag(item, WEAPONS))
+                && super::hand_use::check_equip(&self.colonists[i].body, Slot::MainHand, Some("weapon")).is_ok()
+            {
+                if let Some(melee) = melee {
+                    self.rt.bow_draws.cancel(uuid);
+                    if w.stow_ranged_for_melee(id, &melee).is_ok() {
+                        return false;
+                    }
+                }
+            }
+        }
+        let Some(bow) = weapon_for(&*w, id, &self.colonists[i].body) else { self.rt.bow_draws.cancel(uuid); return false };
         if self.rt.bow_draws.get(uuid).is_some() && w.equipment(id).get(&Slot::MainHand) != Some(&bow) {
             self.rt.bow_draws.cancel(uuid);
             return true;
         }
-        let distance = apart(pos, foe);
         if w.equipment(id).get(&Slot::MainHand) != Some(&bow) && w.equip(id, Slot::MainHand, Some(&bow)).is_err() {
             self.rt.bow_draws.cancel(uuid);
             return false;
