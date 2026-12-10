@@ -156,6 +156,16 @@ impl SourceRegistry {
             }),
         }
     }
+
+    pub fn classify(&self, id: &str, weapon: Option<&str>, attacker: Option<&str>, profiles: &Registry) -> HitKind {
+        let dependent = matches!(id.rsplit(':').next(), Some("mob_attack" | "player_attack" | "mob_attack_no_aggro"));
+        if !dependent {
+            if let Some(kind) = self.resolve(id, profiles) {
+                return kind;
+            }
+        }
+        super::body::damage_kind(id, weapon, attacker)
+    }
 }
 
 fn valid_id(id: &str) -> bool {

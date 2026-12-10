@@ -20,7 +20,11 @@ fn freeze_marks_only_new_wounds_without_changing_diffuse_mechanics() {
         let mut control = cold.clone();
         let mut cold_rng = Rng::new(seed);
         let mut control_rng = cold_rng.clone();
-        let actual = apply_hit(&mut cold, &mut cold_rng, &blow("minecraft:freeze", None, 1.0), None);
+        let hit = blow("minecraft:freeze", None, 1.0);
+        let sources = crate::core::damage_types::SourceRegistry::shipped();
+        let profiles = crate::core::damage_types::Registry::shipped();
+        let kind = sources.classify(&hit.source, None, None, &profiles);
+        let actual = body_armour::apply_hit_kind(&mut cold, &mut cold_rng, &hit, None, 1.0, kind);
         let expected = apply_hit(&mut control, &mut control_rng, &blow("minecraft:drown", None, 1.0), None);
         assert_eq!(actual, expected);
         assert_eq!(cold_rng, control_rng);
@@ -68,6 +72,23 @@ fn hit_maps_damage_type() {
     assert_eq!(k("minecraft:starve", None, None), HitKind::Diffuse);
     assert_eq!(k("minecraft:out_of_world", None, None), HitKind::Instant);
     assert_eq!(k("minecraft:generic", None, None), HitKind::Wound(Damage::Blunt));
+}
+
+#[test]
+fn mapped_hit_keeps_the_precise_part_and_final_damage() {
+    let profiles = crate::core::damage_types::Registry::shipped();
+    let mut sources = crate::core::damage_types::SourceRegistry::shipped();
+    sources.insert_json("other:hit", r#"{"profile":"foundry_settlements:cut"}"#, &profiles).unwrap();
+    let mut body = Body::new();
+    let torso = body.find(Kind::Torso, Side::Center).unwrap();
+    let mut hit = blow("other:hit", None, 6.0);
+    hit.fin = 2.0;
+    hit.part = Some((Kind::Torso, Side::Center));
+    let kind = sources.classify(&hit.source, None, None, &profiles);
+    let landed = body_armour::apply_hit_kind(&mut body, &mut Rng::new(1), &hit, None, 1.0, kind);
+    assert!(near(landed.dealt, 2.0));
+    assert!(body.parts[torso].injuries.iter().any(|injury| injury.kind == Damage::Cut));
+    assert!(body.parts.iter().enumerate().all(|(i, part)| i == torso || part.injuries.is_empty()));
 }
 
 #[test]

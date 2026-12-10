@@ -28,6 +28,20 @@ fn source_rules_validate_before_replacing_and_resolve_profiles() {
 }
 
 #[test]
+fn classification_prefers_exact_rules_and_preserves_dependent_fallbacks() {
+    let profiles = Registry::shipped();
+    let mut sources = SourceRegistry::shipped();
+    sources.insert_json("other:hit", r#"{"profile":"foundry_settlements:cut"}"#, &profiles).unwrap();
+    sources.insert_json("minecraft:mob_attack", r#"{"special":"instant"}"#, &profiles).unwrap();
+    assert_eq!(sources.classify("other:hit", None, None, &profiles), HitKind::Wound(Damage::Cut));
+    assert_eq!(sources.classify("other:fall", None, None, &profiles), HitKind::Wound(Damage::Blunt));
+    assert_eq!(sources.classify("minecraft:mob_attack", Some("minecraft:iron_sword"), None, &profiles), HitKind::Wound(Damage::Cut));
+    assert_eq!(sources.classify("minecraft:mob_attack", None, Some("minecraft:wolf"), &profiles), HitKind::Wound(Damage::Bite));
+    assert_eq!(sources.classify("minecraft:freeze", None, None, &profiles), HitKind::Diffuse);
+    assert_eq!(sources.classify("minecraft:out_of_world", None, None, &profiles), HitKind::Instant);
+}
+
+#[test]
 fn shipped_equipment_profiles_use_existing_wounds() {
     let profiles = Registry::shipped();
     for (id, armour, injury) in [
