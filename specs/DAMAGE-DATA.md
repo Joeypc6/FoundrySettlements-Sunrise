@@ -1,12 +1,11 @@
 # Damage profile data
 
-The initial equipment profiles are in `data/foundry_settlements/foundry_damage_types/profiles.json`. Each key is a full namespaced profile ID. Each value has two required fields:
+Damage profiles are loaded from JSON objects under `data/<namespace>/foundry_damage_types/`. Keys are full namespaced profile IDs. Source rules in `foundry_damage_sources` map full source IDs to a profile or a special diffuse or instant result. Reloaded rows are validated before replacing shipped entries; invalid IDs and rows are rejected.
 
-- `armour`: `sharp`, `blunt`, or `heat`. This is metadata for a future category-based armour calculation; current armour still uses vanilla points and toughness.
-- `injury`: `cut`, `stab`, `bullet`, `blunt`, `burn`, or `bite`. These select the existing body `Damage` variants, including their existing bleeding, clotting, pain and other wound behavior. They are injury representations, not profile IDs; several IDs may share one injury.
+Each profile requires `armour` (`sharp`, `blunt`, or `heat`) and `injury` (`cut`, `stab`, `bullet`, `blunt`, `burn`, or `bite`). Armour category is metadata for later category-based armour; the current armour formula remains in use.
 
-Equipment can reference `foundry_settlements:cut`, `:stab`, `:bullet`, `:blunt`, `:burn`, and `:bite` (with the full namespace in each reference). Other namespaces can add an ID by loading its JSON value through `Registry::insert_json`; `Registry::get` looks up the complete ID without registering it in Rust. Invalid IDs or rows return an error and do not replace an existing profile. This slice does not wire a datapack loader.
+Optional `bleed` and `pain` are finite, nonnegative multipliers of the existing injury-specific bleeding and pain contributions, respectively. Omission preserves the existing formula. Pain is stored with each wound so it survives saving and datapack changes; older wounds use their original pain calculation. Bleeding is stored in the existing wound rate. Optional `organ_reach: false` prevents random selection of internal parts; `true` or omission uses the injury's existing internal-target chance. An explicitly targeted part remains explicit.
 
-For integration, expose `core::damage_types` and have the equipment path resolve an explicit profile ID using `Registry::get`. When the ID is absent, invalid, or unknown, retain the existing `body::damage_kind(source, weapon, attacker)` path and its vanilla behavior. On a resolved profile, use its `injury` where a wound kind is required; do not infer a type by matching the profile ID. The current hit path is unchanged by this slice.
+Source rules resolve the complete namespaced ID. Sources without a rule, and weapon-dependent melee sources, retain the existing classification fallback. Existing shipped profiles omit the optional fields, preserving their behavior and random sequence. Fire-specific colonist burns retain their separate burn path.
 
-Vanilla source mapping, independent bleeding or pain values, spread, organ reach, armour rolls and live data reload are not implemented here. Existing saves and their injury representations are unchanged.
+Parent-part spread is not implemented: the damage model request specifies that blunt damage spreads but gives no amount or formula. A spread formula and whether it conserves damage are needed before exposing a working setting. Category-based armour rolls remain future work.

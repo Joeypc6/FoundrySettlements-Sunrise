@@ -9,6 +9,40 @@ fn near(a: f32, b: f32) -> bool {
     (a - b).abs() < 1e-3
 }
 
+#[test]
+fn damage_profile_modifiers_reach_wound_and_survive_save() {
+    let mut profiles = crate::core::damage_types::Registry::shipped();
+    profiles.insert_json("other:cut", r#"{"armour":"sharp","injury":"cut","bleed":2.0,"pain":0.5,"organ_reach":false}"#).unwrap();
+    let mut sources = crate::core::damage_types::SourceRegistry::shipped();
+    sources.insert_json("other:hit", r#"{"profile":"other:cut"}"#, &profiles).unwrap();
+    let mut body = Body::new();
+    let mut hit = blow("other:hit", None, 1.0);
+    hit.part = Some((Kind::Torso, Side::Center));
+    let kind = sources.classify(&hit.source, None, None, &profiles);
+    body_armour::apply_hit_kind(&mut body, &mut Rng::new(1), &hit, None, 1.0, kind);
+    let mut control = Body::new();
+    body_armour::apply_hit_kind(&mut control, &mut Rng::new(1), &hit, None, 1.0, HitKind::Wound(Damage::Cut));
+    assert!(near(body.bleed_rate(), control.bleed_rate() * 2.0));
+    assert!(near(body.pain(), control.pain() * 0.5));
+    let saved = serde_json::to_string(&body).unwrap();
+    assert!(near(serde_json::from_str::<Body>(&saved).unwrap().pain(), body.pain()));
+}
+
+#[test]
+fn organ_reach_false_prevents_random_internal_targeting() {
+    let body = Body::new();
+    let mut saw_organ = false;
+    for seed in 0..1000 {
+        let mut normal = Rng::new(seed);
+        let mut blocked = Rng::new(seed);
+        let normal_part = body.pick(&mut normal, Damage::Stab);
+        let blocked_part = body.pick_with_organ_reach(&mut blocked, Damage::Stab, Some(false));
+        saw_organ |= body.parts[normal_part].inside;
+        assert!(!body.parts[blocked_part].inside);
+    }
+    assert!(saw_organ);
+}
+
 fn blow(source: &str, weapon: Option<&str>, raw: f32) -> Hit {
     Hit { raw, fin: raw, source: source.into(), weapon: weapon.map(str::to_owned), attacker: None, part: None }
 }

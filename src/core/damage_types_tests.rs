@@ -54,7 +54,7 @@ fn shipped_equipment_profiles_use_existing_wounds() {
     ] {
         assert_eq!(
             profiles.get(&format!("foundry_settlements:{id}")),
-            Some(&Profile { armour, injury })
+            Some(&Profile { armour, injury, bleed: None, pain: None, organ_reach: None })
         );
     }
 }
@@ -69,11 +69,24 @@ fn new_namespaced_type_needs_no_rust_id_registration() {
         profiles.get("other:claw"),
         Some(&Profile {
             armour: ArmourCategory::Sharp,
-            injury: Damage::Bite
+            injury: Damage::Bite,
+            bleed: None,
+            pain: None,
+            organ_reach: None,
         })
     );
     assert_eq!(profiles.get("claw"), None);
     assert_eq!(profiles.get("foundry_settlements:claw"), None);
+}
+
+#[test]
+fn profile_multipliers_are_validated_before_replacement() {
+    let mut profiles = Registry::shipped();
+    let before = *profiles.get("foundry_settlements:cut").unwrap();
+    for row in [r#"{"armour":"sharp","injury":"cut","bleed":-1}"#, r#"{"armour":"sharp","injury":"cut","pain":-1}"#, r#"{"armour":"sharp","injury":"cut","organ_reach":1}"#] {
+        assert!(profiles.insert_json("foundry_settlements:cut", row).is_err());
+    }
+    assert_eq!(profiles.get("foundry_settlements:cut"), Some(&before));
 }
 
 #[test]

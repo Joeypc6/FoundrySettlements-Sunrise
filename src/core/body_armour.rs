@@ -93,8 +93,13 @@ pub fn apply_hit_kind(body: &mut Body, rng: &mut Rng, hit: &Hit, armour: Option<
     match kind {
         HitKind::Instant => body.slay(),
         HitKind::Diffuse => blows = body.damage_diffuse_cold(rng, hit.fin * DAMAGE_SCALE, hit.source.rsplit(':').next() == Some("freeze")),
-        HitKind::Wound(kind) => {
-            let picked = hit.part.and_then(|(k, s)| body.find(k, s)).unwrap_or_else(|| body.pick(rng, kind));
+        HitKind::Wound(_) | HitKind::Profiled(_) => {
+            let (kind, bleed, pain, organ_reach) = match kind {
+                HitKind::Wound(kind) => (kind, None, None, None),
+                HitKind::Profiled(profile) => (profile.injury, profile.bleed, profile.pain, profile.organ_reach),
+                _ => unreachable!(),
+            };
+            let picked = hit.part.and_then(|(k, s)| body.find(k, s)).unwrap_or_else(|| body.pick_with_organ_reach(rng, kind, organ_reach));
             let idx = body.landing(picked);
             let amount = match armour {
                 Some(a) => match slot_for(body.parts[idx].kind, &body.parts[idx].state).and_then(|s| Slot::ARMOUR.iter().position(|x| *x == s)) {
@@ -104,7 +109,7 @@ pub fn apply_hit_kind(body: &mut Body, rng: &mut Rng, hit: &Hit, armour: Option<
                 None => hit.fin,
             };
             let ctx = super::body::HurtCtx::roll(rng, cleanliness_factor);
-            blows.push(body.hurt_ctx(idx, amount * DAMAGE_SCALE, kind, ctx));
+            blows.push(body.hurt_ctx_profile(idx, amount * DAMAGE_SCALE, kind, ctx, bleed, pain));
         }
     }
     Landed { dealt: blows.iter().map(|b| b.damage).sum::<f32>() / DAMAGE_SCALE, death: body.death(), blows }
