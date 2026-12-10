@@ -146,6 +146,39 @@ fn a_sculptor_carves_and_places_a_sculpture() {
 }
 
 #[test]
+fn exact_material_survives_craft_and_placement() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    grass(&mut m);
+    m.blocks.insert([2, 64, 2], BlockView::Block { id: TABLE.into(), mature: false });
+    stock(&mut m, "minecraft:granite", 20);
+    order_sculpture_material(&mut camp, None, Size::Small, "granite").unwrap();
+    assert!(run(&mut camp, &mut m, 4000, |c, _| !c.studio.placed.is_empty()));
+    assert_eq!(m.sculpture_crafted, ["granite"]);
+    assert_eq!(m.sculpture_placed_materials, ["granite"]);
+    assert_eq!(camp.studio.placed[0].material_id.as_deref(), Some("granite"));
+}
+
+#[test]
+fn refused_exact_placement_keeps_the_order_unrecorded() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    grass(&mut m);
+    m.blocks.insert([2, 64, 2], BlockView::Block { id: TABLE.into(), mature: false });
+    stock(&mut m, "minecraft:granite", 20);
+    m.refuse_sculpture_place = true;
+    order_sculpture_material(&mut camp, None, Size::Small, "granite").unwrap();
+    run(&mut camp, &mut m, 4000, |_, m| !m.sculpture_crafted.is_empty());
+    run(&mut camp, &mut m, 1000, |_, _| false);
+    assert!(!m.sculpture_crafted.is_empty());
+    assert!(!m.sculpture_place_attempts.is_empty());
+    assert!(m.sculpture_place_attempts.iter().all(|id| id == "granite"));
+    assert!(camp.studio.placed.is_empty());
+    assert_eq!(camp.studio.orders.len(), 1);
+    assert!(m.sculpture_placed_materials.is_empty());
+}
+
+#[test]
 fn waits_without_a_table_or_material_and_forgets_broken_sculptures() {
     let mut m = Mock::default();
     let mut camp = camp_with(1, &mut m);

@@ -9,6 +9,11 @@ use std::collections::HashMap;
 
 #[derive(Default)]
 struct Mock {
+    sculpture_crafted: Vec<String>,
+    sculpture_placed_materials: Vec<String>,
+    sculpture_place_attempts: Vec<String>,
+    sculpture_cargo: HashMap<(ColonistId, String, String), u32>,
+    refuse_sculpture_place: bool,
     /// Cells whose place sound the builder played.
     sounds: Vec<Pos>,
     /// Arrows loosed: who, and with what velocity.
@@ -496,6 +501,17 @@ impl World for Mock {
         add(cont, item, got);
         Ok(got)
     }
+    fn place_material_sculpture(&mut self, c: ColonistId, pos: Pos, item: &str, material_id: &str, yaw: Option<f32>, props: &[(String, String)]) -> Result<(), Reason> {
+        self.sculpture_place_attempts.push(material_id.to_owned());
+        let key = (c, item.to_owned(), material_id.to_owned());
+        if self.refuse_sculpture_place || self.sculpture_cargo.get(&key).copied().unwrap_or(0) == 0 {
+            return Err(Reason::Refused("exact sculpture unavailable".into()));
+        }
+        self.place(c, pos, item, yaw, props)?;
+        *self.sculpture_cargo.get_mut(&key).unwrap() -= 1;
+        self.sculpture_placed_materials.push(material_id.to_owned());
+        Ok(())
+    }
     fn place(&mut self, c: ColonistId, pos: Pos, item: &str, _yaw: Option<f32>, _props: &[(String, String)]) -> Result<(), Reason> {
         if self.protected.contains(&pos) {
             return Err(Reason::Protected);
@@ -920,6 +936,12 @@ impl World for Mock {
         if sub(self.cargo.entry(c).or_default(), item, 1) == 0 {
             return Err(Reason::WaitingFor(item.into()));
         }
+        Ok(())
+    }
+    fn craft_material_sculpture(&mut self, c: ColonistId, recipe: &Recipe, material_id: &str) -> Result<(), Reason> {
+        self.craft(c, recipe)?;
+        *self.sculpture_cargo.entry((c, recipe.output.clone(), material_id.to_owned())).or_default() += recipe.count;
+        self.sculpture_crafted.push(material_id.to_owned());
         Ok(())
     }
     fn craft(&mut self, c: ColonistId, recipe: &Recipe) -> Result<(), Reason> {

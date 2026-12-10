@@ -3783,10 +3783,16 @@ impl Camp {
                 if self.colonists.iter().any(|c| w.colonist_pos(c.id).is_some_and(|p| in_cell(p, *pos))) {
                     return Err(Reason::Refused("someone stands there".into()));
                 }
+                if let Some(TaskKind::Job(JobKey::Sculpt { order })) = self.colonists[i].task.as_ref().map(|t| &t.kind) {
+                    let o = self.studio.orders.iter().find(|o| o.id == *order).ok_or_else(|| Reason::Refused("order withdrawn".into()))?;
+                    let mat = super::sculpture_materials::resolve_or_category(o.material_id.as_deref(), o.material);
+                    w.place_material_sculpture(id, *pos, item, &mat.id, *yaw, props)?;
+                    self.sculpture_placed(i, *pos, now, w);
+                    return Ok(true);
+                }
                 let building = matches!(self.colonists[i].task.as_ref().map(|t| &t.kind), Some(TaskKind::Job(JobKey::Place { .. } | JobKey::Fill { .. })));
                 let block = if block.is_empty() { item } else { block };
                 super::construction::put_block(w, id, building, &super::construction::Placing { pos: *pos, item, block, yaw: *yaw, props })?;
-                self.sculpture_placed(i, *pos, now, w);
                 // REPAIR-RP4: the repaired cell stands as recorded at once.
                 if self.note_builder(i) {
                     self.refill(w, *pos, true);
@@ -3973,6 +3979,12 @@ impl Camp {
                     if w.cargo(id).get(item).copied().unwrap_or(0) < *n {
                         return Err(Reason::WaitingFor(item.clone()));
                     }
+                }
+                if let Some(TaskKind::Job(JobKey::Sculpt { order })) = self.colonists[i].task.as_ref().map(|t| &t.kind) {
+                    let o = self.studio.orders.iter().find(|o| o.id == *order).ok_or_else(|| Reason::Refused("order withdrawn".into()))?;
+                    let mat = super::sculpture_materials::resolve_or_category(o.material_id.as_deref(), o.material);
+                    w.craft_material_sculpture(id, recipe, &mat.id)?;
+                    return Ok(true);
                 }
                 w.craft(id, recipe)?;
                 self.garment_crafted(i, w, &recipe.output, now);
