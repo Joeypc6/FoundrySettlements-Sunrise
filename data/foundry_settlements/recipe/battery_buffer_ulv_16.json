@@ -1,0 +1,18 @@
+{
+    "type":  "minecraft:crafting_shaped",
+    "category":  "redstone",
+    "pattern":  [
+                    "WWW",
+                    "WBW",
+                    "WWI"
+                ],
+    "key":  {
+                "I":  "minecraft:iron_ingot",
+                "W":  "foundry_settlements:copper_wire_1x",
+                "B":  "foundry_settlements:battery_buffer_ulv_9"
+            },
+    "result":  {
+                   "id":  "foundry_settlements:battery_buffer_ulv_16",
+                   "count":  1
+               }
+}

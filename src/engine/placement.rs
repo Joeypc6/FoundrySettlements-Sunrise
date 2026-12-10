@@ -206,7 +206,7 @@ fn in_reach(host: &dyn ServerHost, player: PlayerRef, at: Pos) -> Option<LevelRe
 fn stock_sources(host: &mut dyn ServerHost, level: LevelRef, camp_id: &CampKey) -> Vec<Pos> {
     let mut cargo = HashMap::new();
     let mut known = HashMap::new();
-    let world = world::SunriseWorld {
+    let world = world::SunriseWorld { traversal: Default::default(),
         host: std::cell::RefCell::new(host), level, entities: HashMap::new(), cargo: &mut cargo,
         known: std::cell::RefCell::new(&mut known), uuids: HashMap::new(), hands: None, time: 0, night: false, power: None,
     };

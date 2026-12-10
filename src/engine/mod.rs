@@ -10,6 +10,8 @@ pub mod animals;
 pub mod battery;
 pub mod bench;
 pub mod butcher_table;
+pub mod build_contribution;
+mod contribution_refunds;
 pub mod buildings;
 pub mod burns;
 pub mod children;
@@ -207,6 +209,7 @@ pub fn register(r: &mut dyn Registrar, cx: &RegistrationContext) {
     climate::register(r);
     freezer::register(r);
     preview::register(r);
+    build_contribution::register(r);
     placement::register(r);
     deconstruct::register(r);
     zone_tool::register(r);
@@ -434,7 +437,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
         let mut camps = std::mem::take(&mut state.camps);
         // VILLAGES-V2: adopt loaded overworld strays every SCAN ticks, outside Camp::trade_tick.
         if time % crate::core::traders::SCAN == 0 && !state.strays.is_empty() {
-            let mut w = world::SunriseWorld {
+            let mut w = world::SunriseWorld { traversal: Default::default(),
                 host: RefCell::new(&mut *host),
                 level,
                 entities: HashMap::new(),
@@ -513,7 +516,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
                 }
             }
             let event_registry = events::get(&*host);
-            let mut w = world::SunriseWorld {
+            let mut w = world::SunriseWorld { traversal: camp.colonists.iter().map(|c| (c.id, c.body.traversal())).collect(),
                 host: RefCell::new(&mut *host),
                 level,
                 entities,
@@ -635,6 +638,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
         }
     });
     horse_nav::tick(host, level, time);
+    build_contribution::publish(host, time);
     mobs::cure::drain(host, level, time);
     // VILLAGES-V1 / V2
     villages::run(host, level, village_writes);

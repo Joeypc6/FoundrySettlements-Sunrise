@@ -146,6 +146,7 @@ pub mod quality_stack;
 pub mod research_effects;
 pub mod research_tree;
 pub mod preview;
+pub mod build_contribution;
 pub mod raid_ai;
 pub mod raid_camp;
 // RAIDS: R0 owns `raids`; the others are the later slices' (stubs until then).
@@ -850,6 +851,7 @@ pub fn short(id: &str) -> &str {
 /// The game, as the camp sees it. Reads are cheap; actions run the game's own rules and say what
 /// actually happened. Implemented by `crate::engine` and by the tests' mock.
 pub trait World {
+    fn set_traversal(&mut self, _c: ColonistId, _traversal: pathing::Traversal) {}
     /// Atomically consume the doctor's serum and restore the corpse using the player revival policy; failure must change nothing.
     fn revive_doctor(&mut self, _camp: &mut camp::Camp, _doctor: ColonistId, _corpse: u32, _pos: Pos, _now: u64) -> Result<(), Reason> {
         Err(Reason::Refused("revival backend unavailable".into()))
@@ -1128,7 +1130,7 @@ pub trait World {
         let _ = (c, target);
         Err(Reason::Refused("attacks unsupported".into()))
     }
-    fn attack_with_body(&mut self, c: ColonistId, target: u64, _body: &crate::core::body::Body) -> Result<bool, Reason> {
+    fn attack_with_body(&mut self, c: ColonistId, target: u64, _body: &crate::core::body::Body, _min_efficiency: f32) -> Result<bool, Reason> {
         self.attack(c, target)
     }
     /// Uses one `item` from cargo (or the held tool, e.g. shears) on a creature: feeding to breed,

@@ -111,7 +111,7 @@ pub struct Entry {
 
 impl Entry {
     pub fn palette_pickable(&self) -> bool {
-        !matches!(&self.target, EntryTarget::Block { block, .. } if block.starts_with("minecraft:"))
+        !matches!(&self.target, EntryTarget::Block { block, .. } if block.starts_with("minecraft:") || block == blueprint::TIMBER_FRAME || block == blueprint::SHINGLES)
     }
 
     pub fn hover_details(&self) -> (Option<Line>, Option<[u16; 3]>, bool) {
@@ -236,6 +236,9 @@ pub fn catalogue(camp: &Camp, installed: impl Fn(&str) -> bool) -> Vec<Entry> {
         power_machines::ELECTRIC_FURNACE,
         power_machines::ELECTRIC_WORKSHOP,
     ]).map(str::to_owned));
+    prod_blocks.extend(super::power::ALL_TRANSFORMER_IDS.into_iter().chain(
+        super::battery::ALL_BUFFER_IDS.into_iter().filter(|id| id.ends_with("_1")),
+    ).map(str::to_owned));
     for block in prod_blocks {
         let lock = station_lock(camp, &block);
         push(block_entry(Category::Production, &block, props::prop_cost(&block), lock));
@@ -477,6 +480,13 @@ mod tests {
     fn owned_blocks_match_registered_recipes_and_are_available_without_research() {
         let entries = catalogue(&test_camp(), |_| false);
         let cases = [
+            ("foundry_settlements:transformer_ulv_lv", Category::Production, include_str!("../../data/foundry_settlements/sunrise/block/transformer_ulv_lv.json"), include_str!("../../data/foundry_settlements/recipe/transformer_ulv_lv.json")),
+            ("foundry_settlements:transformer_lv_mv", Category::Production, include_str!("../../data/foundry_settlements/sunrise/block/transformer_lv_mv.json"), include_str!("../../data/foundry_settlements/recipe/transformer_lv_mv.json")),
+            ("foundry_settlements:transformer_mv_hv", Category::Production, include_str!("../../data/foundry_settlements/sunrise/block/transformer_mv_hv.json"), include_str!("../../data/foundry_settlements/recipe/transformer_mv_hv.json")),
+            ("foundry_settlements:battery_buffer_ulv_1", Category::Production, include_str!("../../data/foundry_settlements/sunrise/block/battery_buffer_ulv_1.json"), include_str!("../../data/foundry_settlements/recipe/battery_buffer_ulv_1.json")),
+            ("foundry_settlements:battery_buffer_lv_1", Category::Production, include_str!("../../data/foundry_settlements/sunrise/block/battery_buffer_lv_1.json"), include_str!("../../data/foundry_settlements/recipe/battery_buffer_lv_1.json")),
+            ("foundry_settlements:battery_buffer_mv_1", Category::Production, include_str!("../../data/foundry_settlements/sunrise/block/battery_buffer_mv_1.json"), include_str!("../../data/foundry_settlements/recipe/battery_buffer_mv_1.json")),
+            ("foundry_settlements:battery_buffer_hv_1", Category::Production, include_str!("../../data/foundry_settlements/sunrise/block/battery_buffer_hv_1.json"), include_str!("../../data/foundry_settlements/recipe/battery_buffer_hv_1.json")),
             (animals::FEED_TROUGH, Category::Furniture, include_str!("../../data/foundry_settlements/sunrise/block/feed_trough.json"), include_str!("../../data/foundry_settlements/recipe/feed_trough.json")),
             (animals::FEEDING_SPOT, Category::Furniture, include_str!("../../data/foundry_settlements/sunrise/block/feeding_spot.json"), include_str!("../../data/foundry_settlements/recipe/feeding_spot.json")),
             (power_machines::STEAM_TURBINE_LV, Category::Production, include_str!("../../data/foundry_settlements/sunrise/block/steam_turbine_lv.json"), include_str!("../../data/foundry_settlements/recipe/steam_turbine_lv.json")),
@@ -517,6 +527,16 @@ mod tests {
     }
 
     #[test]
+    fn larger_battery_buffers_are_not_build_palette_entries() {
+        let entries = catalogue(&test_camp(), |_| false);
+        for block in super::super::battery::ALL_BUFFER_IDS {
+            if !block.ends_with("_1") {
+                assert!(!entries.iter().any(|entry| entry.id == format!("block:{block}")), "unexpected {block}");
+            }
+        }
+    }
+
+    #[test]
     fn palette_pickability_uses_block_id_and_keeps_other_targets() {
         let camp = test_camp();
         let entries = catalogue(&camp, |_| true);
@@ -525,8 +545,18 @@ mod tests {
         assert!(entries.iter().any(|e| matches!(e.target, EntryTarget::Hut { .. })));
         assert!(entries.iter().any(|e| matches!(e.target, EntryTarget::Zone(_))));
         for entry in entries {
-            assert_eq!(entry.palette_pickable(), !matches!(&entry.target, EntryTarget::Block { block, .. } if block.starts_with("minecraft:")));
+            assert_eq!(entry.palette_pickable(), !matches!(&entry.target, EntryTarget::Block { block, .. } if block.starts_with("minecraft:") || block == blueprint::TIMBER_FRAME || block == blueprint::SHINGLES));
         }
+    }
+
+    #[test]
+    fn plain_structural_materials_are_not_new_selections() {
+        let entries = catalogue(&test_camp(), |_| true);
+        for block in [blueprint::TIMBER_FRAME, blueprint::SHINGLES] {
+            let entry = entries.iter().find(|entry| entry.id == format!("block:{block}")).unwrap();
+            assert!(!entry.palette_pickable());
+        }
+        assert!(!entries.iter().any(|entry| entry.category == Category::Structure && entry.palette_pickable()));
     }
 
     #[test]

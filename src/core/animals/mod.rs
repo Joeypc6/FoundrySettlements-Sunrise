@@ -3,7 +3,6 @@
 pub mod allegiance;
 pub mod bond;
 pub mod butcher;
-pub mod carried;
 pub mod corpse;
 pub mod creeper;
 pub mod data;

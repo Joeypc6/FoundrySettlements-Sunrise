@@ -2029,6 +2029,9 @@ impl Camp {
         self.step_parts(w, now);
         self.corpse_pass(w);
         self.body_pass(w, now, dt);
+        for colonist in &self.colonists {
+            w.set_traversal(colonist.id, colonist.body.traversal());
+        }
         // FIRE-F4
         self.fight_tick(w, now);
         for i in 0..self.colonists.len() {
@@ -3353,7 +3356,7 @@ impl Camp {
         let react = threat.as_ref().map_or(React::CarryOn, |t| {
             let cornered = dist2(pos, block_of(t.pos)) < 2.5 * 2.5;
             let react = hostility::react(self.response_of(c), cornered, c.is_child(now), self.rt.downed.contains(&c.id));
-            if react == React::Fight && super::hand_use::check_equip(&c.body, Slot::MainHand, Some("weapon")).is_err() { React::Flee } else { react }
+            if react == React::Fight && super::hand_use::check_equip(&c.body, Slot::MainHand, Some("weapon"), super::hand_use::threshold(&self.rt.rules)).is_err() { React::Flee } else { react }
         });
         match threat {
             Some(threat) if react == React::Fight => self.engage(i, &threat, now),
@@ -3375,7 +3378,7 @@ impl Camp {
 
     /// Sends colonist `i` at `threat`, ready to strike on arrival; a held claim stays with its holder.
     pub(crate) fn engage(&mut self, i: usize, threat: &Creature, now: u64) {
-        if super::hand_use::check_equip(&self.colonists[i].body, Slot::MainHand, Some("weapon")).is_err() {
+        if super::hand_use::check_equip(&self.colonists[i].body, Slot::MainHand, Some("weapon"), super::hand_use::threshold(&self.rt.rules)).is_err() {
             return;
         }
         let key = JobKey::Defend { target: threat.handle };
@@ -3889,7 +3892,7 @@ impl Camp {
                 if w.cargo(id).get(item).copied().unwrap_or(0) == 0 {
                     return Err(Reason::WaitingFor(item.clone()));
                 }
-                super::hand_use::equip(&self.colonists[i].body, w, id, *slot, Some(item)).map(|_| true)
+                super::hand_use::equip(&self.colonists[i].body, w, id, *slot, Some(item), super::hand_use::threshold(&self.rt.rules)).map(|_| true)
             }
             Action::Unequip { slot } => {
                 if w.equipment(id).contains_key(slot) {
@@ -3902,18 +3905,18 @@ impl Camp {
                 Ok(true)
             }
             Action::Attack { target } => {
-                super::hand_use::check_equip(&self.colonists[i].body, Slot::MainHand, Some("weapon"))?;
+                super::hand_use::check_equip(&self.colonists[i].body, Slot::MainHand, Some("weapon"), super::hand_use::threshold(&self.rt.rules))?;
                 // Guards hold their best weapon.
                 if let Some(weapon) = w.cargo(id).keys().filter(|k| is_weapon(k)).max_by_key(|k| gear_rank(k)).cloned() {
                     let held = w.equipment(id).get(&Slot::MainHand).cloned();
                     if held.as_deref().is_none_or(|h| !is_weapon(h) || gear_rank(h) < gear_rank(&weapon)) {
-                        let _ = super::hand_use::equip(&self.colonists[i].body, w, id, Slot::MainHand, Some(&weapon));
+                        let _ = super::hand_use::equip(&self.colonists[i].body, w, id, Slot::MainHand, Some(&weapon), super::hand_use::threshold(&self.rt.rules));
                     }
                 }
                 // A hunter's or guard's kill: no knock-out roll.
                 let hunt = matches!(self.colonists[i].task.as_ref().map(|t| &t.kind), Some(TaskKind::Job(JobKey::Hunt { .. })));
                 w.mark_kill(*target, super::animals::corpse::keeps_corpse(self, hunt));
-                w.attack_with_body(id, *target, &self.colonists[i].body)?;
+                w.attack_with_body(id, *target, &self.colonists[i].body, super::hand_use::threshold(&self.rt.rules))?;
                 Ok(false)
             }
             Action::Interact { target, item } => {
@@ -4034,7 +4037,7 @@ impl Camp {
     /// The colonist's tool of `kind` meeting `min_tier`: in hand already, or the best qualifying one from cargo.
     pub(crate) fn ready_tool_tier(&mut self, id: ColonistId, w: &mut dyn World, kind: ToolKind, min_tier: super::ores::ToolTier) -> Result<String, Reason> {
         let i = self.index(id).ok_or_else(|| Reason::Refused("no crew hands".into()))?;
-        super::hand_use::check_equip(&self.colonists[i].body, Slot::MainHand, Some("tool"))?;
+        super::hand_use::check_equip(&self.colonists[i].body, Slot::MainHand, Some("tool"), super::hand_use::threshold(&self.rt.rules))?;
         let qualifies = |item: &str| kind.matches(item) && super::ores::pickaxe_tier(item).is_some_and(|t| t >= min_tier);
         let held = w.equipment(id).get(&Slot::MainHand).cloned();
         if let Some(h) = held.filter(|h| qualifies(h)) {
@@ -4043,7 +4046,7 @@ impl Camp {
         let best = w.cargo(id).keys().filter(|k| qualifies(k)).max_by_key(|k| gear_rank(k)).cloned();
         match best {
             Some(tool) => {
-                let _ = super::hand_use::equip(&self.colonists[i].body, w, id, Slot::MainHand, Some(&tool));
+                let _ = super::hand_use::equip(&self.colonists[i].body, w, id, Slot::MainHand, Some(&tool), super::hand_use::threshold(&self.rt.rules));
                 Ok(tool)
             }
             None => {
@@ -4056,7 +4059,7 @@ impl Camp {
     /// The colonist's tool of `kind`: in hand already, or the best one it carries put in its hand.
     pub(crate) fn ready_tool(&mut self, id: ColonistId, w: &mut dyn World, kind: ToolKind) -> Result<String, Reason> {
         let i = self.index(id).ok_or_else(|| Reason::Refused("no crew hands".into()))?;
-        super::hand_use::check_equip(&self.colonists[i].body, Slot::MainHand, Some("tool"))?;
+        super::hand_use::check_equip(&self.colonists[i].body, Slot::MainHand, Some("tool"), super::hand_use::threshold(&self.rt.rules))?;
         let held = w.equipment(id).get(&Slot::MainHand).cloned();
         if let Some(h) = held.filter(|h| kind.matches(h)) {
             return Ok(h);
@@ -4065,7 +4068,7 @@ impl Camp {
         match best {
             Some(tool) => {
                 // Shown in hand where the world supports it; carried otherwise.
-                let _ = super::hand_use::equip(&self.colonists[i].body, w, id, Slot::MainHand, Some(&tool));
+                let _ = super::hand_use::equip(&self.colonists[i].body, w, id, Slot::MainHand, Some(&tool), super::hand_use::threshold(&self.rt.rules));
                 Ok(tool)
             }
             None => {
@@ -4692,7 +4695,7 @@ impl Camp {
         let here = w.colonist_pos(c.id).map(block_of).unwrap_or(self.center);
         let overflow = !w.cargo_overflow(c.id).is_empty();
         let open = |j: &&Job| !self.rt.claims.contains_key(&j.key) && !self.rt.backoff.contains_key(&j.key)
-            && (!needs_working_hand(&j.detail) || super::hand_use::check_equip(&c.body, Slot::MainHand, Some("tool")).is_ok())
+            && (!needs_working_hand(&j.detail) || super::hand_use::check_equip(&c.body, Slot::MainHand, Some("tool"), super::hand_use::threshold(&self.rt.rules)).is_ok())
             && (!overflow || matches!(j.key, JobKey::Rescue { .. } | JobKey::FeedPatient { .. } | JobKey::Treat { .. } | JobKey::Operate { .. }));
         if let Some(DirectOrder::Prioritize(key)) = &c.order {
             if let Some(job) = self.rt.board.iter().filter(open).find(|j| j.key == *key && (!matches!(&j.detail, Detail::Plant { seed } if seed == "foundry_settlements:healing_herb_seeds") || self.permitted(c, j))) {
@@ -4776,7 +4779,7 @@ impl Camp {
     /// Turns a job into stages, reserving the stock it will take.
     pub(crate) fn stage_job(&mut self, i: usize, job: &Job, w: &dyn World, now: u64) -> Result<Task, Reason> {
         if needs_working_hand(&job.detail) {
-            super::hand_use::check_equip(&self.colonists[i].body, Slot::MainHand, Some("tool"))?;
+            super::hand_use::check_equip(&self.colonists[i].body, Slot::MainHand, Some("tool"), super::hand_use::threshold(&self.rt.rules))?;
         }
         let id = self.colonists[i].id;
         let cargo = w.cargo(id);
@@ -4939,7 +4942,7 @@ impl Camp {
         stages: &mut Vec<Stage>,
         reserved: &mut Vec<(Pos, String, u32)>,
     ) -> Result<(), Reason> {
-        super::hand_use::check_equip(&self.colonists[i].body, Slot::MainHand, Some("tool"))?;
+        super::hand_use::check_equip(&self.colonists[i].body, Slot::MainHand, Some("tool"), super::hand_use::threshold(&self.rt.rules))?;
         let qualifies = |item: &str| kind.matches(item) && super::ores::pickaxe_tier(item).is_some_and(|t| t >= min_tier);
         let id = self.colonists[i].id;
         let held = w.equipment(id).get(&Slot::MainHand).is_some_and(|h| qualifies(h));
@@ -4966,7 +4969,7 @@ impl Camp {
         stages: &mut Vec<Stage>,
         reserved: &mut Vec<(Pos, String, u32)>,
     ) -> Result<(), Reason> {
-        super::hand_use::check_equip(&self.colonists[i].body, Slot::MainHand, Some("tool"))?;
+        super::hand_use::check_equip(&self.colonists[i].body, Slot::MainHand, Some("tool"), super::hand_use::threshold(&self.rt.rules))?;
         let id = self.colonists[i].id;
         let held = w.equipment(id).get(&Slot::MainHand).is_some_and(|h| kind.matches(h));
         if held || cargo.keys().any(|k| kind.matches(k)) {
@@ -5246,7 +5249,7 @@ impl Camp {
             stages.push(Stage::new(src, Action::Equip { slot, item: item.clone() }));
             reserved.push((src, item, 1));
         }
-        if self.colonists[i].guards() && super::hand_use::check_equip(&self.colonists[i].body, Slot::MainHand, Some("weapon")).is_ok() {
+        if self.colonists[i].guards() && super::hand_use::check_equip(&self.colonists[i].body, Slot::MainHand, Some("weapon"), super::hand_use::threshold(&self.rt.rules)).is_ok() {
             let held = worn.get(&Slot::MainHand).filter(|h| is_weapon(h)).map_or(0, |h| gear_rank(h));
             let carried = cargo.keys().filter(|k| is_weapon(k)).map(|k| gear_rank(k)).max().unwrap_or(0);
             if let Some((src, item)) = self.source_where(w, here, is_weapon) {

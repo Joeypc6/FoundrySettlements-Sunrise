@@ -77,7 +77,7 @@ pub fn cmd_here(host: &mut dyn ServerHost, player: PlayerRef) -> Answer {
         let i = crate::engine::camp_of(state, player.uuid(), Some(at))?;
         let camp = &state.camps[i];
         let time = level.game_time(&*host).unwrap_or(0).max(0) as u64;
-        let w = SunriseWorld { host: RefCell::new(&mut *host), level, entities: HashMap::new(), cargo: &mut state.cargo, known: RefCell::new(&mut state.creatures), uuids: HashMap::new(), hands: None, time, night: false, power: None };
+        let w = SunriseWorld { traversal: Default::default(), host: RefCell::new(&mut *host), level, entities: HashMap::new(), cargo: &mut state.cargo, known: RefCell::new(&mut state.creatures), uuids: HashMap::new(), hands: None, time, night: false, power: None };
         probe(camp, &w, p).map(|p| spot::check(&p, &Settings::of(&state.rules)).line())
     }).ok_or_else(|| Box::new(tr!("message.foundry_settlements.infest_probe_unavailable", "Spot data unavailable.")))?;
     let _ = host.commands().feedback(trx!("message.foundry_settlements.infest_here", "Spot: %s", lang::text(&verdict)), false);

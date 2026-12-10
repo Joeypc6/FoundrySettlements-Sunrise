@@ -1,4 +1,5 @@
 {
+  "screen.foundry_settlements.memorials": "Gedenkst?tten",
   "ui.foundry_settlements.build_size": "Größe",
   "ui.foundry_settlements.build_work_spot": "Arbeitsplatz",
   "message.foundry_settlements.hitboxes_on": "Hitbox-Debugging aktiviert.",
@@ -41,6 +42,7 @@
   "message.foundry_settlements.sheet_perks": "Vorteile: %s",
   "message.foundry_settlements.sheet_vitals": "Gesundheit %s, Essen %s, Ruhe %s",
   "message.foundry_settlements.sheet_gear": "Ausrüstung: %s",
+  "message.foundry_settlements.sheet_archer": "Bogenschütze: Ziel beim Spannen %s, Ticks %s, verfügbare Munition %s",
   "message.foundry_settlements.sheet_bonds": "Beziehungen: %s",
   "message.foundry_settlements.sheet_memory": "  - %s",
   "message.foundry_settlements.found_overworld_only": "Lager können vorerst nur in der Oberwelt gegründet werden.",
@@ -428,6 +430,7 @@
   "message.foundry_settlements.jade_animal_corpse_bones": "Leiche (Knochen)",
   "message.foundry_settlements.jade_animal_corpse_gone": "Leiche (verschwunden)",
   "message.foundry_settlements.jade_animal_owner": "Gezähmt: %s",
+  "message.foundry_settlements.jade_animal_wildness": "Wildheit %s%%, Tierpflege %s",
   "message.foundry_settlements.jade_animal_order_free": "Befehl: Frei",
   "message.foundry_settlements.jade_animal_order_follow": "Befehl: Folgen",
   "message.foundry_settlements.jade_animal_order_stay": "Befehl: Bleiben",
@@ -3072,6 +3075,8 @@
   "message.foundry_settlements.wood_usage": "Benutze /foundry wood <inside|outside> <allow|later|never|ask>.",
   "message.foundry_settlements.wood_state": "Wilde Bäume %s: %s",
   "message.foundry_settlements.mine_ask": "%s: Unser %s ist aufgebraucht. Sollen wir ein Bergwerk beginnen?",
+  "message.foundry_settlements.mine_spot": "[Ort auswählen]",
+  "message.foundry_settlements.mine_spot_denied": "Du darfst in dieser Kolonie keine Zonen verwalten.",
   "message.foundry_settlements.mine_later": "[Jetzt nicht]",
   "message.foundry_settlements.mine_never": "[Nie]",
   "message.foundry_settlements.mine_usage": "Benutze /foundry mine <ask|later|never>.",
@@ -3112,6 +3117,10 @@
   "ui.foundry_settlements.build_warden_hut": "Wärterhütte",
   "ui.foundry_settlements.build_zone_remove_hint": "Umriss klicken",
   "ui.foundry_settlements.zone_rename_title": "Zone umbenennen",
+  "ui.foundry_settlements.build_stockpile_rename": "Vorratslager umbenennen",
+  "ui.foundry_settlements.build_stockpile_rename_hint": "Vorratslager zum Umbenennen auswählen",
+  "message.foundry_settlements.stockpile_rename_empty": "Diese Kolonie hat keine Vorratslager zum Umbenennen.",
+  "message.foundry_settlements.stockpile_rename_start": "Vorratslager umbenennen: Umriss eines Vorratslagers anklicken (Rechtsklick oder Esc zum Abbrechen).",
   "ui.foundry_settlements.zone_rename_hint": "Zonenname - Eingabe drücken",
   "message.foundry_settlements.zone_renamed": "Zone umbenannt.",
   "message.foundry_settlements.zone_rename_refused": "Zone konnte nicht umbenannt werden. Name mit 1 bis 48 Zeichen eingeben.",
@@ -3139,5 +3148,6 @@
   "message.foundry_settlements.pvp_opt_in_locked": "Die PvP-Einstellung kann während eines laufenden oder bevorstehenden Raubzugs nicht geändert werden.",
   "message.foundry_settlements.pvp_opt_in_grace": "PvP kann während der Schutzfrist nach der Aktivierung nicht deaktiviert werden.",
   "message.foundry_settlements.config_revival_serum_loot": "%s = %s. Seltenes Wiederbelebungsserum kann in Truhen tiefer Bauwerke erscheinen.",
-  "message.foundry_settlements.config_revival_serum_loot_off": "%s = %s. Truhen tiefer Bauwerke enthalten kein Wiederbelebungsserum."
+  "message.foundry_settlements.config_revival_serum_loot_off": "%s = %s. Truhen tiefer Bauwerke enthalten kein Wiederbelebungsserum.",
+  "config.foundry_settlements.ghost_contribute": "Blöcke zu Bauprojektionen beitragen"
 }

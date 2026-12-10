@@ -1,0 +1,15 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "redstone",
+  "pattern": [
+    "WL"
+  ],
+  "key": {
+    "W": "foundry_settlements:copper_wire_1x",
+    "L": "#minecraft:wool"
+  },
+  "result": {
+    "id": "foundry_settlements:copper_cable_1x",
+    "count": 1
+  }
+}
