@@ -13,6 +13,9 @@ pub mod butcher_table;
 pub mod buildings;
 pub mod burns;
 pub mod children;
+mod action_poses;
+mod bow_ammo;
+mod limp;
 pub mod citizens;
 pub mod climate;
 pub mod commands;
@@ -42,6 +45,7 @@ pub mod gore_client;
 pub mod graves;
 pub mod guide_pages;
 pub mod wood_ask;
+pub mod mine_ask;
 pub mod health;
 pub mod hitscan;
 pub mod huts;
@@ -67,10 +71,12 @@ pub mod raid_world;
 pub mod raider_goals;
 pub mod raider_render;
 pub mod raiders;
+pub mod revival;
 pub mod perish;
 pub mod lang;
 pub mod part_block;
 pub mod part_item;
+pub mod legacy_bodies;
 pub mod part_player;
 pub mod pathing;
 pub mod placement;
@@ -92,6 +98,7 @@ pub mod village_infect;
 pub mod villages;
 pub mod window;
 pub mod world;
+mod weapon_stats;
 #[cfg(test)]
 mod reentry_tests;
 #[cfg(test)]
@@ -181,8 +188,10 @@ pub(crate) fn declare_colonist_attributes(r: &mut dyn EntityAttributesRegistrar)
 
 pub fn register(r: &mut dyn Registrar, cx: &RegistrationContext) {
     state::register(r);
+    hitscan::debug::register(r);
     gore::register(r);
     screens::register(r);
+    revival::register(r);
     citizens::register(r);
     corpse_render::register(r);
     townhall::register(r);
@@ -292,6 +301,9 @@ pub fn colonist_death_vetoed(host: &mut dyn ServerHost, entity: EntityRef) -> bo
 /// The overworld's tick: load once, run every camp, save now and then.
 pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
     // VILLAGES-V2 (R3): infection/cure tick runs before villages::drain on every level.
+    if let Some(time) = level.game_time(&*host) {
+        hitscan::debug::sync(host, level, time.max(0) as u64);
+    }
     village_infect::tick(host, level);
     // VILLAGES-V1: every level's joins, before the overworld-only return
     villages::drain(host, level);
@@ -427,6 +439,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
                 hands,
                 time,
                 night,
+                power: None,
             };
             if crate::core::strays::adopt(&mut state.strays, &mut camps, &mut w, time) > 0 {
                 state.dirty = true;
@@ -505,6 +518,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
                 hands,
                 time,
                 night,
+                power: Some(&state.power),
             };
             w.keep_hands();
             camp.rt.research_speed = state.rules.research_speed;
@@ -570,6 +584,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
                 tell(host, &camp, || lang::text(&note));
             }
             wood_ask::drain(host, &mut camp);
+            mine_ask::drain(host, &mut camp);
             visitors(host, level, &mut camp, time);
             rumour_world::sync_carrier_marks(host, level, &camp);
             out.push(camp);
@@ -612,6 +627,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
             state::save(host, state);
         }
     });
+    mobs::cure::drain(host, level, time);
     // VILLAGES-V1 / V2
     villages::run(host, level, village_writes);
     village_extras::tick(host);
@@ -628,6 +644,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
     faction_npcs::tick(host, level, time);
     raider_render::sync(host, level, time);
     preview::sync(host, level, time);
+    zone_tool::sync_overlays(host, level, time);
     // FILTH-FL3
     filth::slow_pass(host, level, time);
     // BURN2

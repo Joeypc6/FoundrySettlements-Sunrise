@@ -542,7 +542,7 @@ impl Camp {
         if !cold_boxes.is_empty() && meals < MAX_FOOD_CHILL {
             let mut food: Vec<(u8, Pos, String, u32)> = Vec::new();
             for &p in &self.rt.stockpiles {
-                if self.is_freezer(p) {
+                if self.is_freezer(p) || (w.is_colony_storage(p) && !self.may_use_colony_chest(w, p)) {
                     continue;
                 }
                 for (item, n) in w.container(p).unwrap_or_default() {
@@ -618,7 +618,7 @@ impl Camp {
         if w.container(to).is_none() {
             return Err(Reason::NoStation);
         }
-        stages.push(Stage::new(from, Act::Take { from, face: Face::Up, item: item.to_owned(), count: n }));
+        stages.push(self.supply_take_stage(w, from, item.to_owned(), n));
         reserved.push((from, item.to_owned(), n));
         stages.push(Stage::new(to, Act::Put { to, face: Face::Up, item: item.to_owned(), count: n }));
         Ok(())

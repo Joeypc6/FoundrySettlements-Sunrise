@@ -45,6 +45,7 @@ pub enum JobKey {
     Patrol { post: u8 },
     /// Treat injured colonist `patient`.
     Treat { patient: u32 },
+    Revive { corpse: u32 },
     /// Study at the research desk at `desk`.
     Study { desk: Pos },
     /// Feed two animals of `kind` in pasture zone `zone` so they breed.
@@ -126,6 +127,7 @@ pub enum JobKey {
     RepairGolem { golem: u64 },
     BuildGolem { order: u32 },
     RepairPower { pos: Pos },
+    Trade { trader: u128 },
     /// Fill hollow ground under a blueprint cell before building.
     Fill { order: u32, pos: Pos },
 }
@@ -141,7 +143,7 @@ impl JobKey {
             JobKey::Dig { .. } => Work::Mine,
             JobKey::SmeltLoad { .. } | JobKey::SmeltUnload { .. } | JobKey::Craft { .. } | JobKey::Fabricate { .. } => Work::Smith,
             JobKey::Defend { .. } | JobKey::Patrol { .. } | JobKey::ClearSite { .. } => Work::Guard,
-            JobKey::Treat { .. } => Work::Doctor,
+            JobKey::Treat { .. } | JobKey::Revive { .. } => Work::Doctor,
             JobKey::Study { .. } => Work::Research,
             JobKey::Breed { .. } | JobKey::Shear { .. } => Work::Ranch,
             JobKey::MachineLoad { .. } | JobKey::MachineUnload { .. } => Work::Operate,
@@ -166,6 +168,7 @@ impl JobKey {
             JobKey::RepairGolem { .. } => Work::Smith,
             JobKey::BuildGolem { .. } => Work::Build,
             JobKey::RepairPower { .. } => Work::Electrician,
+            JobKey::Trade { .. } => Work::Haul,
         }
     }
 }
@@ -185,6 +188,7 @@ pub struct Job {
 /// What a job needs, beyond its key.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Detail {
+    Trade { trader: u128, item: String, count: u32, buy: bool },
     /// `props`: the block-state properties the builder sets after placing (rotated already).
     Place { pos: Pos, item: String, block: String, yaw: Option<f32>, stand: Pos, props: Vec<(String, String)> },
     /// Dig the block out; `tool`: what it needs to drop itself.
@@ -210,6 +214,7 @@ pub enum Detail {
     Patrol,
     /// Tend a patient's wounds; `medicine` is the stock item used ("" for none).
     Treat { medicine: String },
+    Revive,
     Study,
     Breed { food: String, pair: [u64; 2] },
     Shear,
@@ -269,8 +274,10 @@ pub enum Detail {
 /// One thing a colonist does where it stands.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Action {
+    Trade { trader: u128, item: String, count: u32, buy: bool },
     Take { from: Pos, face: Face, item: String, count: u32 },
     Put { to: Pos, face: Face, item: String, count: u32 },
+    PutOverflow { to: Pos, item: String, #[serde(default)] index: usize, #[serde(default)] identity: Vec<u8> },
     Place {
         pos: Pos,
         item: String,
@@ -306,6 +313,7 @@ pub enum Action {
     /// Tend the patient's worst wound (RC4): stage `step` of `of`; the first one uses up the carried
     /// medicine `item` ("" for none), the rest of the visit reuses it.
     Treat { patient: u32, item: String, step: u8, of: u8 },
+    Revive { corpse: u32, pos: Pos },
     /// Craft a recipe from cargo.
     Craft { recipe: Recipe },
     /// BN1: craft one piece of fabrication order `bill` from cargo.
@@ -380,6 +388,8 @@ pub struct Stage {
     pub action: Action,
     #[serde(default)]
     pub dwell: u32,
+    #[serde(default)]
+    pub colony_chest: bool,
 }
 
 impl Action {
@@ -391,11 +401,11 @@ impl Action {
 
 impl Stage {
     pub fn new(at: Pos, action: Action) -> Stage {
-        Stage { at, action, dwell: 0 }
+        Stage { at, action, dwell: 0, colony_chest: false }
     }
 
     pub fn timed(at: Pos, action: Action, dwell: u32) -> Stage {
-        Stage { at, action, dwell }
+        Stage { at, action, dwell, colony_chest: false }
     }
 }
 

@@ -253,6 +253,7 @@ pub fn value(item: &str) -> Option<u32> {
         | "minecraft:carrot"
         | "minecraft:potato"
         | "minecraft:bone"
+        | "foundry_settlements:hive_jelly"
         | "foundry_settlements:rice"
         | "foundry_settlements:corn"
         | "foundry_settlements:soybean"
@@ -514,11 +515,19 @@ pub struct TradeState {
     pub guests: Vec<Guest>,
     #[serde(default)]
     pub events: EventState,
+    #[serde(default)]
+    pub limits: BTreeMap<String, TradeLimit>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct TradeLimit {
+    pub buy_to: Option<u32>,
+    pub sell_to: Option<u32>,
 }
 
 impl Default for TradeState {
     fn default() -> TradeState {
-        TradeState { legacy_goodwill: legacy_goodwill(), called: None, start: None, next: 0, caravan: None, guests: Vec::new(), events: EventState::default() }
+        TradeState { legacy_goodwill: legacy_goodwill(), called: None, start: None, next: 0, caravan: None, guests: Vec::new(), events: EventState::default(), limits: BTreeMap::new() }
     }
 }
 
@@ -537,6 +546,7 @@ pub enum Act {
     GuestPage(usize),
     /// Adjust pending trade quantity for an item (+ buys, - sells).
     AdjustItem { item: String, delta: i32 },
+    AdjustLimit { item: String, buy: bool },
     /// Toggle selling a colony prisoner in the pending trade cart.
     TogglePrisoner(ColonistId),
     /// Toggle selling a tamed colony animal in the pending trade cart.
@@ -650,6 +660,80 @@ pub fn centre(p: Pos) -> Vec3 {
 }
 
 impl Camp {
+    pub(crate) fn plan_colonist_trade(&self, w: &dyn World, board: &mut Vec<super::jobs::Job>) {
+        use super::jobs::{Detail, Job, JobKey};
+        let Some(car) = self.trade.caravan.as_ref().filter(|c| c.met && !c.departing) else { return };
+        let Some(pos) = w.guest_pos(car.uuid) else { return };
+        if !self.rt.trade.moves.is_empty() { return; }
+        let containers = self.colonist_trade_containers(w);
+        let stock = |item: &str| containers.iter().map(|p| self.available(w, *p, item)).fold(0u32, u32::saturating_add);
+        for (item, limit) in &self.trade.limits {
+            if item == EMERALD || parse_book_move(item).is_some() { continue; }
+            if limit.buy_to.zip(limit.sell_to).is_some_and(|(buy, sell)| buy > sell) { continue; }
+            let have = stock(item);
+            let buy_count = limit.buy_to.unwrap_or(0).saturating_sub(have).min(self.trader_item_count(item)).min(16);
+            let buy_count = (1..=buy_count).rev().find(|&n| buy_price(item, n, self.social_level()).is_some_and(|p| p <= stock(EMERALD))).unwrap_or(0);
+            let sell_count = limit.sell_to.map_or(0, |n| have.saturating_sub(n)).min(16);
+            let sell_count = (1..=sell_count).rev().find(|&n| car.kind.accepts_item(item) && sell_price(item, n, self.social_level()).is_some_and(|p| p > 0 && p <= car.purse)).unwrap_or(0);
+            let (count, buy) = if buy_count > 0 { (buy_count, true) } else { (sell_count, false) };
+            if count > 0 {
+                board.push(Job { key: JobKey::Trade { trader: car.uuid }, at: super::camp::block_of(pos), urgent: false, detail: Detail::Trade { trader: car.uuid, item: item.clone(), count, buy } });
+                break;
+            }
+        }
+    }
+    pub(crate) fn colonist_exchange(&mut self, w: &mut dyn World, trader: u128, item: &str, count: u32, buy: bool, now: u64) -> bool {
+        if count == 0 || !self.rt.trade.moves.is_empty() || w.guest_pos(trader).is_none() {
+            return false;
+        }
+        let Some(car) = self.trade.caravan.as_ref().filter(|c| c.uuid == trader && c.met && !c.departing) else { return false };
+        let Some(limit) = self.trade.limits.get(item) else { return false };
+        if limit.buy_to.zip(limit.sell_to).is_some_and(|(buy, sell)| buy > sell) { return false; }
+        let containers = self.colonist_trade_containers(w);
+        let have = containers.iter().map(|&pos| self.available(w, pos, item)).fold(0u32, u32::saturating_add);
+        let allowed = if buy {
+            limit.buy_to.is_some_and(|target| count <= target.saturating_sub(have))
+        } else {
+            limit.sell_to.is_some_and(|target| count <= have.saturating_sub(target))
+        };
+        if !allowed { return false; }
+        let level = self.social_level();
+        let price = if buy { buy_price(item, count, level) } else { sell_price(item, count, level) };
+        let Some(price) = price.filter(|&p| p > 0) else { return false };
+        if buy && (self.trader_item_count(item) < count || car.purse.checked_add(price).is_none()) || !buy && (!car.kind.accepts_item(item) || car.purse < price) {
+            return false;
+        }
+        let (input, input_count, output, output_count) = if buy { (EMERALD, price, item, count) } else { (item, count, EMERALD, price) };
+        let mut remaining = input_count;
+        let mut take = Vec::new();
+        for &pos in &containers {
+            let n = self.available(w, pos, input).min(remaining);
+            if n > 0 { take.push((pos, input.to_owned(), n)); remaining -= n; }
+            if remaining == 0 { break; }
+        }
+        if remaining != 0 || !containers.iter().any(|&dest| w.stock_exchange(&take, &[(dest, output.to_owned(), output_count)])) {
+            return false;
+        }
+        let car = self.trade.caravan.as_mut().expect("caravan checked before exchange");
+        if buy {
+            let mut left = count;
+            for offer in car.offers.iter_mut().filter(|o| o.item == item && o.left > 0) {
+                let total = offer.lot.saturating_mul(offer.left);
+                let used = left.min(total);
+                let remain = total - used;
+                if remain == 0 { offer.left = 0; } else if remain % offer.lot == 0 { offer.left = remain / offer.lot; } else { offer.lot = 1; offer.left = remain; }
+                left -= used;
+                if left == 0 { break; }
+            }
+            car.purse = car.purse.saturating_add(price);
+        } else {
+            car.purse -= price;
+        }
+        let faction = car.faction;
+        self.factions.add_trade(faction, price, now);
+        self.trade_stock(w);
+        true
+    }
     /// The camp's seed: its leader and its place.
     pub fn seed(&self) -> u64 {
         roll((self.owner as u64) ^ ((self.owner >> 64) as u64) ^ (self.center[0] as u64).wrapping_mul(31) ^ (self.center[2] as u64).wrapping_mul(131))
@@ -716,6 +800,31 @@ impl Camp {
         self.guests_step(w, now);
         self.captives_step(w, now);
         self.events_step(w, now);
+    }
+
+    fn colonist_trade_containers(&self, w: &dyn World) -> Vec<Pos> {
+        let claim = super::claims::Claim::of(self);
+        let excluded = |part| self.orders.iter().any(|o| o.staging == Some(part)) || self.machines.iter().any(|m| m.at == part);
+        let mut used = HashSet::new();
+        self.rt.stockpiles.iter().copied().filter(|&p| {
+            if w.container(p).is_none() || !claim.holds(p) || w.foreign_claim(p, claim.heart())
+                || excluded(p) { return false; }
+            let in_zone = self.zones.iter().any(|z| z.kind == ZoneKind::Stockpile && z.contains(p));
+            let warehouse = self.workplaces.iter().any(|wp| wp.building_id() == "warehouse" && wp.station == p)
+                || self.orders.iter().filter(|o| o.done && o.blueprint.building_id().as_deref() == Some("warehouse"))
+                    .any(|o| (0..o.blueprint.parts.len()).any(|k| o.part_pos(k) == p));
+            let r = self.radius.min(16);
+            let dedicated = (p[0] - self.center[0]).abs() <= r && (p[1] - self.center[1]).abs() <= 4
+                && (p[2] - self.center[2]).abs() <= r && matches!(w.block(p), BlockView::Block { id, .. }
+                    if matches!(super::blueprint::acts_as(&id), super::icebox::ICE_BOX | super::power_machines::ELECTRIC_FREEZER));
+            if !in_zone && !warehouse && !dedicated { return false; }
+            let storage = w.is_colony_storage(p);
+            if storage && !self.may_use_colony_chest(w, p) { return false; }
+            let members = if storage { w.storage_members(p) } else { vec![p] };
+            if members.iter().any(|part| used.contains(part) || excluded(*part)) { return false; }
+            used.extend(members);
+            true
+        }).collect()
     }
 
     /// Collects all colony storage containers (stockpiles, ice boxes, freezers, huts) within the colony or near the trade spot.
@@ -1125,6 +1234,12 @@ impl Camp {
                 }
                 return false;
             }
+            Act::AdjustLimit { item, buy } => {
+                let limit = self.trade.limits.entry(item.clone()).or_default();
+                let target = if *buy { &mut limit.buy_to } else { &mut limit.sell_to };
+                *target = if all { target.and_then(|n| n.checked_sub(1)) } else { Some(target.map_or(0, |n| n.saturating_add(1))) };
+                return false;
+            }
             Act::TogglePrisoner(id) => {
                 if let Err(line) = self.cart_toggle_prisoner(*id) {
                     self.rt.jail.notes.push(line);
@@ -1313,6 +1428,7 @@ impl Camp {
             Act::Accept => self.accept_cart(now),
             Act::GuestPage(_)
             | Act::AdjustItem { .. }
+            | Act::AdjustLimit { .. }
             | Act::TogglePrisoner(_)
             | Act::ToggleAnimal(_)
             | Act::ToggleCaptive(_)

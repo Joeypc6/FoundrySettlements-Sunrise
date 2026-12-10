@@ -185,6 +185,18 @@ fn with_camp<R>(host: &mut dyn ServerHost, camp_id: &CampKey, screen: Screen, vi
     with_state(|state| {
         let i = state.camps.iter().position(|c| c.owner == camp_id.0 && c.name == camp_id.1)?;
         let mut camp = std::mem::replace(&mut state.camps[i], crate::core::camp::Camp::new(0, "", [0, 0, 0]));
+        let mut herd_live = Vec::new();
+        if matches!(screen, Screen::Animals(_)) {
+            for row in &camp.herd {
+                let Some(entity) = level.entity_by_uuid(&*host, EntityUuid(row.uuid)) else { continue };
+                if entity.is_alive(&*host) != Some(true) { continue; }
+                let Some(data) = super::animals::read(host, entity) else { continue };
+                let living = host.living(entity);
+                let baby = living.and_then(|l| l.baby(&*host));
+                let health = living.and_then(|l| Some((l.health(&*host)?, l.max_health(&*host)?)));
+                herd_live.push(crate::core::animals::ui_tab::HerdLive { uuid: row.uuid, baby, health, data });
+            }
+        }
         let mut uuids = HashMap::new();
         let mut entities = HashMap::new();
         for c in &camp.colonists {
@@ -204,8 +216,9 @@ fn with_camp<R>(host: &mut dyn ServerHost, camp_id: &CampKey, screen: Screen, vi
             hands: None,
             time,
             night: false,
+            power: None,
         };
-        let mut live = Live { viewer_pos, ..Default::default() };
+        let mut live = Live { viewer_pos, herd: herd_live, ..Default::default() };
         for c in &camp.colonists {
             if let Some((h, m)) = w.health(c.id) {
                 live.health.push((c.id, h, m));
@@ -217,6 +230,9 @@ fn with_camp<R>(host: &mut dyn ServerHost, camp_id: &CampKey, screen: Screen, vi
             }
             if matches!(screen, Screen::Colonist(id) | Screen::ColonistTab(id, _) if id == c.id) {
                 live.gear.push((c.id, w.equipment(c.id).into_iter().collect()));
+                if let Some(cargo) = w.cargo.get(&c.uuid) {
+                    live.inventory.push((c.id, cargo.stacks.iter().map(|stack| (stack.item().id(&**w.host.borrow()).unwrap_or_default().to_owned(), stack.count())).collect()));
+                }
             }
         }
         if matches!(screen, Screen::WorkOrders(_) | Screen::Hut(_) | Screen::HutTab(..) | Screen::Build(_)) {
@@ -241,6 +257,16 @@ fn with_camp<R>(host: &mut dyn ServerHost, camp_id: &CampKey, screen: Screen, vi
                 live.stock_entries = crate::core::stock::aggregate(&camp, &w, true);
             } else if screen == Screen::Trade {
                 live.stock_entries = crate::core::stock::aggregate(&camp, &w, false);
+            }
+        }
+        if matches!(screen, Screen::StockStorage(_)) {
+            let mut seen = std::collections::BTreeSet::new();
+            for &pos in camp.colony_chests.known.iter().chain(camp.rt.stockpiles.iter()) {
+                let Some(members) = camp.storage_access_members(&w, pos) else { continue };
+                if members.iter().any(|p| seen.contains(p)) { continue; }
+                let kept_out = members.iter().any(|p| camp.colony_chests.kept_out.contains(p));
+                seen.extend(members);
+                live.storage_access.push((pos, kept_out));
             }
         }
         if matches!(screen, Screen::Build(_)) && camp.rt.mods.is_empty() {
@@ -348,6 +374,10 @@ pub(crate) fn window_button(host: &mut dyn ServerHost, uuid: u128, raw: i32) {
     let Some(id) = Id::decode(raw) else { return };
     let Some((camp_id, screen, click)) = with_state(|s| window_click(s, uuid, id)) else { return };
     let Some(player) = host.player(uuid) else { return };
+    if matches!(screen, Screen::Animals(_)) && let Click::Animal(ref animal_click @ (crate::core::animals::AnimalClick::SetOrder { .. } | crate::core::animals::AnimalClick::Slaughter { .. })) = click {
+        handle_herd_click(host, player, uuid, &camp_id, screen, animal_click, id.scroll);
+        return;
+    }
     if let Screen::Butcher(pos) = screen {
         let near = player.entity().position(&*host).is_some_and(|at| {
             let d = [at[0] - f64::from(pos[0]) - 0.5, at[1] - f64::from(pos[1]) - 0.5, at[2] - f64::from(pos[2]) - 0.5];
@@ -387,6 +417,16 @@ pub(crate) fn window_button(host: &mut dyn ServerHost, uuid: u128, raw: i32) {
         handle_zone_remove_mode(host, player, uuid, camp_id, screen);
         return;
     }
+    if let Click::ToggleStorage { pos } = click {
+        toggle_storage(host, uuid, &camp_id, pos);
+        go_next(host, player, uuid, camp_id, screen, Some(screen), id.scroll);
+        return;
+    }
+    if let Click::RevivalMark { corpse, pos, mark } = click {
+        set_revival_mark(host, uuid, &camp_id, corpse, pos, mark);
+        go_next(host, player, uuid, camp_id, screen, Some(screen), id.scroll);
+        return;
+    }
     // MOBS P1: PackLoad / PackUnload move real ItemStacks between player and animal cargo.
     if let Click::Mob(ref mc @ (crate::core::mobs::MobClick::PackLoad { .. } | crate::core::mobs::MobClick::PackUnload { .. })) = click {
         let allowed = with_state(|s| {
@@ -410,6 +450,64 @@ pub(crate) fn window_button(host: &mut dyn ServerHost, uuid: u128, raw: i32) {
     let lookup = &*host;
     let next = with_state(|s| run_click(s, uuid, &camp_id, screen, &click, id.right, &|st, b, l| super::buildings::styled(lookup, st, b, l)));
     go_next(host, player, uuid, camp_id, screen, next, id.scroll);
+}
+
+fn handle_herd_click(host: &mut dyn ServerHost, player: PlayerRef, viewer: u128, camp_id: &CampKey, screen: Screen, click: &crate::core::animals::AnimalClick, scroll: u16) {
+    use crate::core::animals::AnimalClick;
+    let animal_uuid = match click { AnimalClick::SetOrder { uuid, .. } | AnimalClick::Slaughter { uuid } => *uuid, _ => return };
+    let entity = host.level(DIMENSION).and_then(|l| l.entity_by_uuid(&*host, EntityUuid(animal_uuid)));
+    if matches!(screen, Screen::Animals(_)) {
+        if let Some(entity) = entity.filter(|e| e.is_alive(&*host) == Some(true)) {
+            if let Some(mut data) = super::animals::read(host, entity) {
+                with_state(|s| {
+                    let Some(camp) = s.camps.iter_mut().find(|c| c.owner == camp_id.0 && c.name == camp_id.1) else { return };
+                    if !crate::core::animals::ui_tab::eligible(camp, viewer, animal_uuid, &data) { return; }
+                    let Some(row) = camp.herd.iter_mut().find(|a| a.uuid == animal_uuid) else { return };
+                    match click {
+                        AnimalClick::SetOrder { order, .. } => {
+                            let expected = match data.order { crate::core::animals::Order::Free => crate::core::animals::Order::Follow, crate::core::animals::Order::Follow => crate::core::animals::Order::Stay, crate::core::animals::Order::Stay => crate::core::animals::Order::Free };
+                            if *order != expected { return; }
+                            data.order = *order;
+                            if super::animals::write(host, entity, &data) { row.data = data; s.dirty = true; }
+                        }
+                        AnimalClick::Slaughter { .. } => {
+                            if !row.marks.slaughter && data.bonded.is_some() && !super::state::confirm_herd_slaughter(&mut s.herd_slaughter_confirm, camp_id, viewer, animal_uuid, std::time::Instant::now()) { return; }
+                            s.herd_slaughter_confirm.remove(&(camp_id.clone(), viewer, animal_uuid));
+                            row.data = data;
+                            row.marks.slaughter = !row.marks.slaughter;
+                            s.dirty = true;
+                        }
+                        _ => {}
+                    }
+                });
+            }
+        }
+    }
+    go_next(host, player, viewer, camp_id.clone(), screen, Some(screen), scroll);
+}
+
+fn toggle_storage(host: &mut dyn ServerHost, uuid: u128, camp_id: &CampKey, pos: crate::core::Pos) {
+    let Some(level) = host.level(DIMENSION) else { return };
+    with_state(|state| {
+        let Some(i) = state.camps.iter().position(|c| c.owner == camp_id.0 && c.name == camp_id.1) else { return };
+        let mut camp = std::mem::replace(&mut state.camps[i], crate::core::camp::Camp::new(0, "", [0, 0, 0]));
+        let time = level.game_time(&*host).unwrap_or(0).max(0) as u64;
+        let w = world::SunriseWorld { host: RefCell::new(&mut *host), level, entities: HashMap::new(), cargo: &mut state.cargo, known: RefCell::new(&mut state.creatures), uuids: HashMap::new(), hands: None, time, night: false, power: None };
+        if camp.toggle_storage_access(&w, uuid, pos) { state.dirty = true; }
+        state.camps[i] = camp;
+    });
+}
+
+fn set_revival_mark(host: &mut dyn ServerHost, uuid: u128, camp_id: &CampKey, corpse: u32, pos: crate::core::Pos, mark: bool) {
+    let Some(level) = host.level(DIMENSION) else { return };
+    with_state(|state| {
+        let Some(i) = state.camps.iter().position(|c| c.owner == camp_id.0 && c.name == camp_id.1) else { return };
+        let mut camp = std::mem::replace(&mut state.camps[i], crate::core::camp::Camp::new(0, "", [0, 0, 0]));
+        let time = level.game_time(&*host).unwrap_or(0).max(0) as u64;
+        let w = world::SunriseWorld { host: RefCell::new(&mut *host), level, entities: HashMap::new(), cargo: &mut state.cargo, known: RefCell::new(&mut state.creatures), uuids: HashMap::new(), hands: None, time, night: false, power: None };
+        if screens::set_revival_mark(&mut camp, uuid, corpse, pos, mark, &w) { state.dirty = true; }
+        state.camps[i] = camp;
+    });
 }
 
 pub fn start_placement(host: &mut dyn ServerHost, player: PlayerRef, camp_id: CampKey, entry: &crate::core::build_menu::Entry) {

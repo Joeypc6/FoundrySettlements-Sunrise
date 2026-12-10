@@ -593,6 +593,7 @@ fn with_world<R>(host: &mut dyn ServerHost, level: LevelRef, state: &mut State, 
         hands: None,
         time,
         night: false,
+        power: None,
     };
     let out = f(&mut camp, &mut w);
     state.camps[i] = camp;

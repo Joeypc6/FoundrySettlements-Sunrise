@@ -135,6 +135,7 @@ pub(super) fn with_view(host: &mut dyn ServerHost, source: &CommandSource, f: im
                 hands: None,
                 time,
                 night: false,
+                power: None,
             };
             f(camp, &mut w)
         });
@@ -302,6 +303,7 @@ fn with_raid_view(host: &mut dyn ServerHost, source: &CommandSource, dirty: bool
             hands: None,
             time,
             night: false,
+            power: None,
         };
         let lines = f(&mut camp, &mut w);
         state.camps[i] = camp;
@@ -460,6 +462,16 @@ fn wood_cmd(host: &mut dyn ServerHost, source: &CommandSource, scope: Option<&st
     let player = player_of(source)?;
     let now = player.entity().level(&*host).and_then(|l| l.game_time(&*host)).unwrap_or(0).max(0) as u64;
     with_camp(host, source, |host, camp| match super::wood_ask::run(host, camp, scope, answer, now) {
+        Ok(()) => Ok(1),
+        Err(t) => fail(t),
+    })
+}
+
+/// `foundry mine [ask|later|never]` (#511): the colony's answer to starting a mine.
+fn mine_cmd(host: &mut dyn ServerHost, source: &CommandSource, answer: Option<&str>) -> Answer {
+    let player = player_of(source)?;
+    let now = player.entity().level(&*host).and_then(|l| l.game_time(&*host)).unwrap_or(0).max(0) as u64;
+    with_camp(host, source, |host, camp| match super::mine_ask::run(host, camp, answer, now) {
         Ok(()) => Ok(1),
         Err(t) => fail(t),
     })
@@ -954,7 +966,12 @@ pub fn all() -> Vec<CommandRegistration> {
             let key = word(cmd, "key").unwrap_or_default().to_owned();
             let answer = with_state(|state| match word(cmd, "value") {
                 None => state.rules.describe(&key),
-                Some(v) => state.rules.set(&key, v).inspect(|_| state.dirty = true),
+                Some(v) => state.rules.set(&key, v).inspect(|_| {
+                    state.dirty = true;
+                    if key == "old_dangers" {
+                        for camp in &mut state.camps { camp.rt.rules.old_dangers = state.rules.old_dangers; }
+                    }
+                }),
             });
             match answer {
                 Ok(l) => {
@@ -2421,7 +2438,20 @@ pub fn all() -> Vec<CommandRegistration> {
         // R6 / K6: player command, checks ManageHuts and queues payment.
         Command::new("foundry wood").executes(|host, source, _| wood_cmd(host, source, None, None)),
         Command::new("foundry wood <scope:word> <answer:word>").executes(|host, source, cmd| wood_cmd(host, source, word(cmd, "scope"), word(cmd, "answer"))),
+        Command::new("foundry mine").executes(|host, source, _| mine_cmd(host, source, None)),
+        Command::new("foundry mine <answer:word>").executes(|host, source, cmd| mine_cmd(host, source, word(cmd, "answer"))),
         Command::new("foundry ransom pay <name:word>").executes(|host, source, cmd| ransom_pay(host, source, word(cmd, "name"))),
+        Command::op("foundry debug hitboxes", 2).executes(|host, source, _| {
+            let player = player_of(source)?;
+            let enabled = super::hitscan::debug::toggle(&*host, player)
+                .ok_or_else(|| Box::new(tr!("message.foundry_settlements.hitboxes_denied", "Only operators can use hitbox debug.")))?;
+            say(host, if enabled {
+                tr!("message.foundry_settlements.hitboxes_on", "Hitbox debug enabled.")
+            } else {
+                tr!("message.foundry_settlements.hitboxes_off", "Hitbox debug disabled.")
+            });
+            Ok(1)
+        }),
         Command::op("foundry debug raid tonight", 2).executes(|host, source, _| raid_tonight(host, source)),
         Command::op("foundry debug raid now <amount:integer(1,80)>", 2).executes(|host, source, cmd| raid_now(host, source, int(cmd, "amount"))),
         Command::op("foundry debug raid state", 2).executes(|host, source, _| raid_state(host, source)),
@@ -2526,15 +2556,31 @@ pub fn all() -> Vec<CommandRegistration> {
             let held = living.with_hand_item(&*host, Hand::Main, |v| v.project()).flatten().ok_or_else(|| Box::new(tr!("message.foundry_settlements.gift_hold", "Hold what you want to give.")))?;
             let item = held.item().id(&*host).unwrap_or_default().to_owned();
             let count = held.count();
-            let _ = living.set_hand_item(host, Hand::Main, None);
+            let resource = ItemResource::of(&held);
             let now = level.game_time(&*host).unwrap_or(0).max(0) as u64;
-            with_state(|state| {
-                state.cargo.entry(uuid).or_default().add(held);
-                if let Some(i) = camp_of(state, player.uuid(), Some(me)) {
-                    state.camps[i].gifted(id, player.uuid(), &item, now);
+            let accepted = with_state(|state| {
+                let Some(i) = camp_of(state, player.uuid(), Some(me)) else { return None };
+                let cargo = state.cargo.entry(uuid).or_default();
+                if cargo.inv_free(&*host, &resource) < count {
+                    return Some(false);
                 }
+                let mut staged = super::state::Cargo { stacks: cargo.stacks.clone(), ..Default::default() };
+                if staged.inv_add(&*host, &held) != count {
+                    return Some(false);
+                }
+                if !matches!(living.set_hand_item(host, Hand::Main, None), Ok(true)) {
+                    return None;
+                }
+                cargo.stacks = staged.stacks;
+                state.camps[i].gifted(id, player.uuid(), &item, now);
                 state.dirty = true;
+                Some(true)
             });
+            match accepted {
+                Some(true) => {}
+                Some(false) => return fail(tr!("status.foundry_settlements.no_storage_space", "No storage space.")),
+                None => return fail(tr!("message.foundry_settlements.cant_give", "You can't give anything.")),
+            }
             say(host, tr!("message.foundry_settlements.gift_taken", "%s gratefully takes %s %s.", name, count, short(&item)));
             Ok(1)
         }),

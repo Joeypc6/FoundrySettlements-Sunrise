@@ -23,6 +23,7 @@ pub(crate) mod body_armour;
 pub mod body_debug;
 pub mod body_look;
 pub mod body_sheet;
+pub mod hand_use;
 pub mod hitboxes;
 pub mod break_visual;
 pub mod build_menu;
@@ -33,6 +34,8 @@ pub mod props;
 pub mod building;
 pub mod burns;
 pub mod camp;
+pub mod attack_speed;
+pub mod loose_items;
 // KIDNAP (begin)
 pub mod births;
 pub mod captive_quests;
@@ -47,7 +50,11 @@ pub mod turned;
 // KIDNAP (end)
 pub mod carried;
 pub mod claims;
+pub mod colony_chests;
+#[cfg(test)]
+mod colony_chests_tests;
 pub mod map;
+pub mod mine_ask;
 pub mod colony_build;
 pub mod colony_distance;
 pub mod chores;
@@ -97,6 +104,7 @@ pub mod hearth;
 pub mod heating;
 pub mod hostility;
 pub mod draft;
+pub mod bow_draw;
 pub mod ranged;
 pub mod icebox;
 pub mod infection;
@@ -111,6 +119,7 @@ pub mod mind;
 pub mod modules;
 pub mod operations;
 pub mod part_items;
+pub mod legacy_bodies;
 pub mod part_models;
 pub mod part_spoil;
 pub mod pathing;
@@ -119,6 +128,7 @@ pub mod perish;
 pub mod permissions;
 pub mod poison;
 pub mod power;
+pub mod pvp;
 pub mod power_machines;
 pub mod work_spot;
 pub mod zone_tool;
@@ -782,7 +792,8 @@ impl Reason {
             Reason::GuardsNoWeapons => Line::new("status.foundry_settlements.guards_no_weapons", "Guards have no weapons"),
             Reason::NoPathToHive => Line::new("status.foundry_settlements.no_path_to_hive", "No path to the hive"),
             Reason::InsectsInRock => Line::new("status.foundry_settlements.insects_in_rock", "Insects in the rock"),
-            Reason::Refused(why) => Line::new("status.foundry_settlements.refused", "Refused: %s").with(refusal(why)),
+            Reason::Refused(why) => mobs::cure::refusal_line(why)
+                .unwrap_or_else(|| Line::new("status.foundry_settlements.refused", "Refused: %s").with(refusal(why))),
         }
     }
 }
@@ -839,8 +850,14 @@ pub fn short(id: &str) -> &str {
 /// The game, as the camp sees it. Reads are cheap; actions run the game's own rules and say what
 /// actually happened. Implemented by `crate::engine` and by the tests' mock.
 pub trait World {
+    /// Atomically consume the doctor's serum and restore the corpse using the player revival policy; failure must change nothing.
+    fn revive_doctor(&mut self, _camp: &mut camp::Camp, _doctor: ColonistId, _corpse: u32, _pos: Pos, _now: u64) -> Result<(), Reason> {
+        Err(Reason::Refused("revival backend unavailable".into()))
+    }
     /// Game time in ticks.
     fn time(&self) -> u64;
+    /// Loaded generator positions in the claim around `heart`.
+    fn raid_generators(&self, _heart: Pos, _radius: i32) -> Vec<Pos> { Vec::new() }
     /// Whether colonists should be asleep.
     fn is_night(&self) -> bool;
     /// The climate at `p` (biome temperature, rain, time of day...), None where unknown.
@@ -923,6 +940,9 @@ pub trait World {
         Vec::new()
     }
     /// The counts in a container, `None` when there's no container there.
+    fn storage_in_chunk(&self, _chunk: [i32; 2]) -> Option<Vec<Pos>> { None }
+    fn is_colony_storage(&self, _pos: Pos) -> bool { false }
+    fn storage_members(&self, pos: Pos) -> Vec<Pos> { vec![pos] }
     fn container(&self, p: Pos) -> Option<Counts>;
     /// The stacks in the container at `p` that carry a quality other than Normal, as
     /// `(item, Quality::index, count)` (the ledger's `Lot::q`); empty where the world has none.
@@ -931,6 +951,8 @@ pub trait World {
     }
     /// What the colonist carries.
     fn cargo(&self, c: ColonistId) -> Counts;
+    fn cargo_overflow(&self, _c: ColonistId) -> Vec<(String, Option<Vec<u8>>)> { Vec::new() }
+    fn put_overflow(&mut self, _c: ColonistId, _to: Pos, _index: usize, _identity: &[u8]) -> Result<u32, Reason> { Err(Reason::NoStorageSpace) }
     /// Moves up to `n` of `item` from the container into the colonist's cargo; the count moved.
     fn take(&mut self, c: ColonistId, from: Pos, face: Face, item: &str, n: u32) -> Result<u32, Reason>;
     /// Moves up to `n` of `item` from the colonist's cargo into the container; the count moved.
@@ -966,6 +988,10 @@ pub trait World {
     }
     /// Sets the active colonist's Mining skill while breaking an ore block so `block_drops` can scale yield.
     fn set_active_mining_skill(&mut self, _skill: Option<u32>) {}
+    /// Ticks between melee attacks, using an estimate when item attributes are unavailable.
+    fn melee_attack_pace(&self, c: ColonistId) -> u64 {
+        camp::attack_pace(self.equipment(c).get(&Slot::MainHand).map(String::as_str))
+    }
     /// What the colonist wears and holds, by slot.
     fn equipment(&self, c: ColonistId) -> std::collections::BTreeMap<Slot, String> {
         let _ = c;
@@ -1068,20 +1094,31 @@ pub trait World {
         let _ = (around, radius);
         Vec::new()
     }
+    fn cure_patients_in_claim(&self, _claim: &claims::Claim) -> Vec<Creature> {
+        Vec::new()
+    }
+    fn ranged_target_uuid(&self, _handle: u64) -> Option<u128> { None }
+    fn ranged_ammo(&self, c: ColonistId) -> Option<String> {
+        let cargo = self.cargo(c);
+        ranged::AMMO.into_iter().find(|id| cargo.get(*id).is_some_and(|n| *n > 0)).map(str::to_owned)
+    }
     /// Whether nothing solid is between the colonist's eyes and the creature.
     fn sees(&self, c: ColonistId, target: u64) -> bool {
         let _ = (c, target);
         true
     }
     /// Looses one `arrow` from the colonist's cargo at `from` with `velocity` (blocks per tick).
-    fn shoot(&mut self, c: ColonistId, from: Vec3, velocity: Vec3, arrow: &str, weapon: &str) -> Result<(), Reason> {
-        let _ = (c, from, velocity, arrow, weapon);
+    fn shoot(&mut self, c: ColonistId, from: Vec3, velocity: Vec3, arrow: &str, weapon: &str, wear: i32) -> Result<(), Reason> {
+        let _ = (c, from, velocity, arrow, weapon, wear);
         Err(Reason::Refused("shooting unsupported".into()))
     }
     /// The colonist hits the creature with what it holds; whether the hit landed.
     fn attack(&mut self, c: ColonistId, target: u64) -> Result<bool, Reason> {
         let _ = (c, target);
         Err(Reason::Refused("attacks unsupported".into()))
+    }
+    fn attack_with_body(&mut self, c: ColonistId, target: u64, _body: &crate::core::body::Body) -> Result<bool, Reason> {
+        self.attack(c, target)
     }
     /// Uses one `item` from cargo (or the held tool, e.g. shears) on a creature: feeding to breed,
     /// shearing. Products go into cargo.
@@ -1101,6 +1138,9 @@ pub trait World {
         Err(Reason::Refused("pickup unsupported".into()))
     }
 
+    /// Collect one unreserved nearby stack during an existing route.
+    fn route_pick_up(&mut self, _c: ColonistId, _handle: u64, _own: Pos) -> bool { false }
+
     /// Whether an item exists in this game (another mod installed it): optional mod buildings use it.
     fn installed(&self, item: &str) -> bool {
         let _ = item;
@@ -1114,10 +1154,26 @@ pub trait World {
         let _ = (kind, inputs, width);
         None
     }
+    /// Atomically replaces one input with one output; on failure cargo is unchanged.
+    fn replace_cargo_item(&mut self, _c: ColonistId, _input: &str, _output: &str) -> Result<(), Reason> {
+        Err(Reason::Refused("cargo replacement unsupported".into()))
+    }
     /// Uses up one `item` from the colonist's cargo (paper for study).
     fn consume(&mut self, c: ColonistId, item: &str) -> Result<(), Reason> {
         let _ = (c, item);
         Err(Reason::Refused("consuming unsupported".into()))
+    }
+    fn cure_patient_in_claim(&self, _handle: u64, _claim: &claims::Claim) -> bool {
+        true
+    }
+    fn cure_target_uuid(&self, _handle: u64) -> Option<u128> {
+        None
+    }
+    fn cure_patient_at_bed(&self, _handle: u64, _bed: Pos) -> bool {
+        false
+    }
+    fn consume_cure_items(&mut self, _c: ColonistId, _medicine: &str) -> Result<(), Reason> {
+        Err(Reason::Refused("cure supplies unsupported".into()))
     }
     /// Crafts `recipe` once from the colonist's cargo (inputs out, output in), by the game's recipe.
     fn craft(&mut self, c: ColonistId, recipe: &Recipe) -> Result<(), Reason> {
@@ -1236,6 +1292,10 @@ pub trait World {
     fn give_quality(&mut self, c: ColonistId, item: &str, quality: garments::Quality, label: Option<&str>) -> Result<(), Reason> {
         let _ = quality;
         self.give(c, item, label)
+    }
+    /// Replaces one plain cargo garment with the same garment carrying `quality`.
+    fn replace_garment_quality(&mut self, _c: ColonistId, _item: &str, _quality: garments::Quality) -> Result<(), Reason> {
+        Err(Reason::Refused("cannot replace garment quality".into()))
     }
     /// The garment items in the stockpile containers and the colonists' cargo as `(item, quality,
     /// count)`; items without the component are Normal. Other items may be listed too.
@@ -1375,6 +1435,9 @@ pub trait World {
     fn stock_give(&mut self, at: Pos, item: &str, n: u32) -> u32 {
         let _ = (at, item, n);
         0
+    }
+    fn stock_exchange(&mut self, _take: &[(Pos, String, u32)], _give: &[(Pos, String, u32)]) -> bool {
+        false
     }
     /// Drops what no stockpile container had room for at `at` (nothing traded for is lost).
     fn stock_spill(&mut self, at: Pos, item: &str, n: u32) {
@@ -1781,7 +1844,7 @@ pub const COOKABLE: [(&str, &str); 10] = [
 ];
 
 /// Furnace fuels a cook uses, in the order it prefers them.
-pub const FUELS: [&str; 4] = ["minecraft:coal", "minecraft:charcoal", "minecraft:oak_log", "minecraft:oak_planks"];
+pub const FUELS: [&str; 5] = ["minecraft:coal", "minecraft:charcoal", "minecraft:oak_log", "minecraft:oak_planks", animals::volatile_oil::VOLATILE_OIL];
 
 /// Crops a grower plants: seed item, crop block.
 pub const CROPS: [(&str, &str); 9] = [

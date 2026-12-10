@@ -75,6 +75,7 @@ pub fn corpse_look_of(corpse: &Corpse, armour: Vec<Worn>) -> CorpseLook {
         let seed = u128::from(corpse.id);
         let (female, variant, suffix) = corpses::look_traits(&corpse.name, seed);
         corpses::CorpseAppearance {
+            legacy_body: None,
             job: "none".to_owned(),
             female,
             variant,
@@ -179,15 +180,21 @@ fn to_citizen_look(c: &CorpseLook) -> Look {
         variant: c.variant.max(1),
         suffix: c.suffix,
         hand: String::new(),
+        main_stack: None,
+        off_stack: None,
+        head_stack: None,
         armour: c.armour.clone(),
         working: false,
         meta: Vec::new(),
         pose: 3,
         act: 0,
+        action: 0,
+        action_ticks: 0,
         outfit: c.outfit,
         brk: 0,
         garments: c.garments.clone(),
         limbs: c.limbs.clone(),
+        limp: 0,
         mark: 0,
     }
 }

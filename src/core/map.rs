@@ -51,6 +51,15 @@ pub fn is_unwanted_fire(fire: &super::fire::Fire) -> bool {
         && !super::fire_materials::is_intentional_fire_base(&fire.block)
 }
 
+/// Positions of unwanted fire records whose visual is confirmed to still be fire in the world.
+pub fn live_fire_positions(fires: &[super::fire::Fire], is_fire: impl Fn(Pos) -> bool) -> Vec<Pos> {
+    fires
+        .iter()
+        .filter(|fire| is_unwanted_fire(fire))
+        .filter_map(|fire| fire.visual.filter(|&pos| is_fire(pos)))
+        .collect()
+}
+
 /// Merges nearby fire positions (connected components within `radius` Chebyshev) into one centroid per blaze.
 pub fn merge_fires(fires: &[Pos], radius: i32) -> Vec<Pos> {
     let mut unique = fires.to_vec();
@@ -66,8 +75,10 @@ pub fn merge_fires(fires: &[Pos], radius: i32) -> Vec<Pos> {
         visited[start] = true;
         stack.push(start);
         let (mut sx, mut sy, mut sz, mut count) = (0i64, 0i64, 0i64, 0i64);
+        let mut component = Vec::new();
         while let Some(i) = stack.pop() {
             let p = unique[i];
+            component.push(p);
             sx += i64::from(p[0]);
             sy += i64::from(p[1]);
             sz += i64::from(p[2]);
@@ -83,7 +94,14 @@ pub fn merge_fires(fires: &[Pos], radius: i32) -> Vec<Pos> {
                 }
             }
         }
-        out.push([(sx / count) as i32, (sy / count) as i32, (sz / count) as i32]);
+        let centroid = [(sx / count) as i32, (sy / count) as i32, (sz / count) as i32];
+        let nearest = |p: &Pos| {
+            let dx = i128::from(p[0]) - i128::from(centroid[0]);
+            let dy = i128::from(p[1]) - i128::from(centroid[1]);
+            let dz = i128::from(p[2]) - i128::from(centroid[2]);
+            (dx * dx + dy * dy + dz * dz, *p)
+        };
+        out.push(component.into_iter().min_by_key(nearest).expect("fire cluster has a member"));
     }
     out
 }
@@ -97,15 +115,21 @@ pub struct Colony {
     pub raid: Option<Pos>,
     /// Revealed captive outposts and quest spots (`core/markers.rs`, KIDNAP K8).
     pub captives: Vec<super::markers::MapMarker>,
+    pub dangers: Vec<super::mobs::Danger>,
 }
 
 impl Colony {
     pub fn of(camp: &Camp) -> Colony {
+        Self::with_old_dangers(camp, camp.rt.rules.old_dangers)
+    }
+
+    pub fn with_old_dangers(camp: &Camp, enabled: bool) -> Colony {
         Colony {
             claim: Claim::of(camp),
             fires: camp.fires.fires.iter().filter(|f| is_unwanted_fire(f)).map(|f| f.at).collect(),
             raid: camp.raids.active.as_ref().and_then(|a| a.points.first()).map(|p| p.spawn),
             captives: super::markers::markers(camp),
+            dangers: camp.dangers.iter().filter(|d| enabled && !d.cleared).cloned().collect(),
         }
     }
 }
@@ -358,10 +382,14 @@ pub fn view_with_discovered(
     let raids = raids.into_iter().map(|r| Mark { id: format!("raid-{}-{}", r[0], r[2]), letter: RAID_LETTER, color: RAID_COLOR, pos: r });
     let captives = captives.into_iter().map(|m| Mark { id: m.id, letter: CAPTIVE_LETTER, color: m.colour, pos: m.pos });
     let fires = fires.into_iter().map(|f| Mark { id: format!("fire-{}-{}-{}", f[0], f[1], f[2]), letter: FIRE_LETTER, color: FIRE_COLOR, pos: f });
+    let mut dangers: Vec<Mark> = colonies.iter().filter(|c| c.claim.admits(player)).flat_map(|c| c.dangers.iter().map(|d| Mark {
+        id: format!("danger-{}-{}-{}-{}", c.claim.center[0], c.claim.center[2], d.id, d.pos[0]), letter: 'D', color: RAID_COLOR, pos: d.pos,
+    })).collect();
+    dangers.sort_by_key(|m| (from_near(&m.pos), m.id.clone()));
 
     let mut out = View::default();
     let mut room = MAX_BYTES - json_len(&out);
-    for mark in raids.chain(captives).chain(fires) {
+    for mark in raids.chain(captives).chain(fires).chain(dangers) {
         if out.marks.len() < MAX_MARKERS && take(&mut room, &mark) {
             out.marks.push(mark);
         }

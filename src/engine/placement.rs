@@ -205,6 +205,15 @@ fn in_reach(host: &dyn ServerHost, player: PlayerRef, at: Pos) -> Option<LevelRe
     (d[0] * d[0] + d[1] * d[1] + d[2] * d[2] <= ASK_REACH * ASK_REACH).then_some(level)
 }
 
+fn stock_sources(host: &mut dyn ServerHost, level: LevelRef, camp_id: &CampKey) -> Vec<Pos> {
+    let mut cargo = HashMap::new();
+    let mut known = HashMap::new();
+    let world = world::SunriseWorld {
+        host: std::cell::RefCell::new(host), level, entities: HashMap::new(), cargo: &mut cargo,
+        known: std::cell::RefCell::new(&mut known), uuids: HashMap::new(), hands: None, time: 0, night: false, power: None,
+    };
+    with_state(|s| camp_by_key(s, camp_id).map(|camp| camp.supply_containers(&world)).unwrap_or_default())
+}
 pub fn begin(host: &mut dyn ServerHost, player: PlayerRef, camp_id: &CampKey, entry: &Entry) {
     if matches!(entry.target, EntryTarget::Zone(_)) {
         with_state(|s| s.build_selections.clear(player.uuid()));
@@ -212,11 +221,12 @@ pub fn begin(host: &mut dyn ServerHost, player: PlayerRef, camp_id: &CampKey, en
         let _ = player.tell(host, lang::text(&PlacementError::ZoneNotSupported.line()));
         return;
     }
-    let stockpiles = with_state(|s| camp_by_key(s, camp_id).map(|c| c.rt.stockpiles.clone()).unwrap_or_default());
-    let stock = host
-        .level(DIMENSION)
-        .map(|level| world::stockpile_counts(host, level, &stockpiles))
-        .unwrap_or_else(Counts::new);
+    let stock = if let Some(level) = host.level(DIMENSION) {
+        let stockpiles = stock_sources(host, level, camp_id);
+        world::stockpile_counts(host, level, &stockpiles)
+    } else {
+        Counts::new()
+    };
     let missing = placement::missing_materials(&entry.cost, &stock);
     let entry_name = entry.name.to_english();
     send_mode(
@@ -242,7 +252,6 @@ struct PreparedPlacement {
     bp: Blueprint,
     levels: Vec<Blueprint>,
     plot: (Pos, Pos),
-    stockpiles: Vec<Pos>,
     positions: Vec<Pos>,
 }
 
@@ -270,7 +279,6 @@ fn prepare_for_player(host: &dyn ServerHost, uuid: u128, entry_id: &str, at: Pos
             bp,
             levels,
             plot,
-            stockpiles: camp.rt.stockpiles.clone(),
             positions,
         })
     })
@@ -290,7 +298,8 @@ fn handle_ask(host: &mut dyn ServerHost, player: PlayerRef, ask: PlaceAsk) {
         return;
     };
     let cells = sample_cells(host, level, &prep.positions);
-    let stock = world::stockpile_counts(host, level, &prep.stockpiles);
+    let stockpiles = stock_sources(host, level, &prep.camp_id);
+    let stock = world::stockpile_counts(host, level, &stockpiles);
     let missing = placement::missing_materials(&prep.entry.cost, &stock);
     let verdict = with_state(|s| {
         let Some(camp) = camp_by_key(s, &prep.camp_id) else {
@@ -363,7 +372,8 @@ fn handle_action(host: &mut dyn ServerHost, player: PlayerRef, action: PlaceActi
                     if !keep {
                         send_mode(host, player, &ModeSync::default());
                     } else {
-                        let stock = world::stockpile_counts(host, level, &prep.stockpiles);
+                        let stockpiles = stock_sources(host, level, &prep.camp_id);
+                        let stock = world::stockpile_counts(host, level, &stockpiles);
                         let missing = placement::missing_materials(&prep.entry.cost, &stock);
                         send_mode(
                             host,

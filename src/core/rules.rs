@@ -80,6 +80,15 @@ pub struct Rules {
     pub draft_permission_rank: String,
     /// #192: colonists carry the downed to a bed on their own.
     pub rescue_downed: bool,
+    /// Server-level opt-in for colony-versus-colony raids.
+    pub pvp_raids_enabled: bool,
+    pub pvp_offline_protection: bool,
+    pub pvp_offline_grace_minutes: i32,
+    pub pvp_target_cooldown_hours: i32,
+    pub pvp_attacker_cooldown_hours: i32,
+    pub pvp_max_party_size: i32,
+    pub pvp_allow_arson: bool,
+    pub pvp_allow_kidnap: bool,
     // ---- end RAIDS
     // FIRE-F1
     /// Off: no sparks and no spread into colonies; lit blocks still burn out and can be fought.
@@ -248,6 +257,8 @@ pub struct Rules {
     pub carry: CarryRules,
     /// Revival serum: allow late-tech synthesis after `foundry/revival_serum` research (default false).
     pub revival_serum_craftable: bool,
+    /// Revival serum: allow rare deep-structure chest loot (default true).
+    pub revival_serum_loot: bool,
     /// Revival serum: roll decay-scaled side effects on revival (default true).
     pub revival_side_effects: bool,
     // FOOD1 / FOOD2
@@ -292,6 +303,11 @@ pub struct Rules {
     pub events_enabled: bool,
     pub events_difficulty: String,
     pub events_min_gap_days: i32,
+    pub events_threat_big: bool,
+    pub events_threat_small: bool,
+    pub events_good: bool,
+    pub events_neutral: bool,
+    pub events_weather: bool,
     // ORES (#232)
     pub ore_worldgen: bool,
 }
@@ -327,11 +343,18 @@ impl Default for CarryRules {
 /// The line for an option worth explaining when set.
 fn note(key: &str, value: &str) -> Option<Line> {
     Some(match key {
+        "revival_serum_loot" if value == "true" => line!("message.foundry_settlements.config_revival_serum_loot", "%s = %s. Rare Revival Serum loot may appear in deep structure chests.", key, value),
+        "revival_serum_loot" => line!("message.foundry_settlements.config_revival_serum_loot_off", "%s = %s. Deep structure chests will not contain Revival Serum.", key, value),
         "carry.raiders" => line!("message.foundry_settlements.config_carry_raiders", "%s = %s. No effect yet: raiders are not carried until raids run.", key, value),
         "carry.kidnapped" => line!("message.foundry_settlements.config_carry_kidnapped", "%s = %s. No effect yet: kidnapping is not in the game.", key, value),
         "carry.animals_downed" => line!("message.foundry_settlements.config_carry_animals_downed", "%s = %s. No effect yet: animals are not knocked out.", key, value),
         "carry.animal_corpses" => line!("message.foundry_settlements.config_carry_animal_corpses", "%s = %s. No effect yet: there are no animal corpses.", key, value),
         "carry.animals_tamed" => line!("message.foundry_settlements.config_carry_animals_tamed", "%s = %s. No effect yet: taming is not in the game.", key, value),
+        "events_threat_big" => line!("message.foundry_settlements.config_events_threat_big", "%s = %s. Controls scheduled big threat events.", key, value),
+        "events_threat_small" => line!("message.foundry_settlements.config_events_threat_small", "%s = %s. Controls scheduled small threat events.", key, value),
+        "events_good" => line!("message.foundry_settlements.config_events_good", "%s = %s. Controls scheduled good events.", key, value),
+        "events_neutral" => line!("message.foundry_settlements.config_events_neutral", "%s = %s. Controls scheduled neutral events.", key, value),
+        "events_weather" => line!("message.foundry_settlements.config_events_weather", "%s = %s. Controls scheduled weather events.", key, value),
         "carry.any_mob" if value == "true" => line!("message.foundry_settlements.config_carry_any_mob", "%s = %s. Any mob may be carried, as Carry On does.", key, value),
         "carry.any_mob" => line!("message.foundry_settlements.config_carry_any_mob_off", "%s = %s. Only downed creatures, corpses and tamed animals can be carried.", key, value),
         _ => return None,
@@ -383,6 +406,14 @@ impl Default for Rules {
             raid_doctors_shelter: false,
             draft_permission_rank: "officer".into(),
             rescue_downed: true,
+            pvp_raids_enabled: false,
+            pvp_offline_protection: true,
+            pvp_offline_grace_minutes: 15,
+            pvp_target_cooldown_hours: 24,
+            pvp_attacker_cooldown_hours: 6,
+            pvp_max_party_size: 8,
+            pvp_allow_arson: false,
+            pvp_allow_kidnap: true,
             // ---- end RAIDS
             // FIRE-F1
             fire_spread: true,
@@ -531,6 +562,7 @@ impl Default for Rules {
             boss_remains: true,
             carry: CarryRules::default(),
             revival_serum_craftable: false,
+            revival_serum_loot: true,
             revival_side_effects: true,
             // FOOD1 / FOOD2
             food_rebalance: true,
@@ -559,6 +591,11 @@ impl Default for Rules {
             events_enabled: true,
             events_difficulty: "normal".to_owned(),
             events_min_gap_days: 2,
+            events_threat_big: true,
+            events_threat_small: true,
+            events_good: true,
+            events_neutral: true,
+            events_weather: true,
             // ORES (#232)
             ore_worldgen: true,
         }
@@ -572,7 +609,7 @@ enum Kind {
     Choice(&'static [&'static str]),
 }
 
-const KEYS: [(&str, Kind); 209] = [
+const KEYS: [(&str, Kind); 223] = [
     ("min_colony_distance", Kind::Int(1, 200)),
     ("initial_colony_size", Kind::Int(1, 15)),
     ("max_colony_size", Kind::Int(1, 250)),
@@ -615,6 +652,14 @@ const KEYS: [(&str, Kind); 209] = [
     ("raid_doctors_shelter", Kind::Bool),
     ("draft_permission_rank", Kind::Choice(&["owner", "officer", "friend"])),
     ("rescue_downed", Kind::Bool),
+    ("pvp_raids_enabled", Kind::Bool),
+    ("pvp_offline_protection", Kind::Bool),
+    ("pvp_offline_grace_minutes", Kind::Int(0, 1440)),
+    ("pvp_target_cooldown_hours", Kind::Int(0, 87600)),
+    ("pvp_attacker_cooldown_hours", Kind::Int(0, 87600)),
+    ("pvp_max_party_size", Kind::Int(1, 64)),
+    ("pvp_allow_arson", Kind::Bool),
+    ("pvp_allow_kidnap", Kind::Bool),
     // ---- end RAIDS
     // FIRE-F1
     ("fire_spread", Kind::Bool),
@@ -774,6 +819,7 @@ const KEYS: [(&str, Kind); 209] = [
     ("carry.any_mob", Kind::Bool),
     // REVIVAL
     ("revival_serum_craftable", Kind::Bool),
+    ("revival_serum_loot", Kind::Bool),
     ("revival_side_effects", Kind::Bool),
     // FOOD1 / FOOD2
     ("food_rebalance", Kind::Bool),
@@ -802,6 +848,11 @@ const KEYS: [(&str, Kind); 209] = [
     ("events_enabled", Kind::Bool),
     ("events_difficulty", Kind::Choice(&["easy", "normal", "hard"])),
     ("events_min_gap_days", Kind::Int(0, 30)),
+    ("events_threat_big", Kind::Bool),
+    ("events_threat_small", Kind::Bool),
+    ("events_good", Kind::Bool),
+    ("events_neutral", Kind::Bool),
+    ("events_weather", Kind::Bool),
     // ORES (#232)
     ("ore_worldgen", Kind::Bool),
 ];
@@ -836,6 +887,10 @@ impl Rules {
             "raid_max_raiders" => &mut self.raid_max_raiders,
             "raid_min_nights" => &mut self.raid_min_nights,
             "raid_average_nights" => &mut self.raid_average_nights,
+            "pvp_offline_grace_minutes" => &mut self.pvp_offline_grace_minutes,
+            "pvp_target_cooldown_hours" => &mut self.pvp_target_cooldown_hours,
+            "pvp_attacker_cooldown_hours" => &mut self.pvp_attacker_cooldown_hours,
+            "pvp_max_party_size" => &mut self.pvp_max_party_size,
             "fire_spread_percent" => &mut self.fire_spread_percent,
             "burn_severity_percent" => &mut self.burn_severity_percent,
             "filth_tracking_percent" => &mut self.filth_tracking_percent,
@@ -952,6 +1007,10 @@ impl Rules {
             "raid_break_doors" => &mut self.raid_break_doors,
             "raid_doctors_shelter" => &mut self.raid_doctors_shelter,
             "rescue_downed" => &mut self.rescue_downed,
+            "pvp_raids_enabled" => &mut self.pvp_raids_enabled,
+            "pvp_offline_protection" => &mut self.pvp_offline_protection,
+            "pvp_allow_arson" => &mut self.pvp_allow_arson,
+            "pvp_allow_kidnap" => &mut self.pvp_allow_kidnap,
             "fire_spread" => &mut self.fire_spread,
             "arson" => &mut self.arson,
             "fire_burns" => &mut self.fire_burns,
@@ -1022,6 +1081,7 @@ impl Rules {
             "carry.animals_tamed" => &mut self.carry.animals_tamed,
             "carry.any_mob" => &mut self.carry.any_mob,
             "revival_serum_craftable" => &mut self.revival_serum_craftable,
+            "revival_serum_loot" => &mut self.revival_serum_loot,
             "revival_side_effects" => &mut self.revival_side_effects,
             // FOOD1 / FOOD2
             "food_rebalance" => &mut self.food_rebalance,
@@ -1044,6 +1104,11 @@ impl Rules {
             "lights_flicker" => &mut self.lights_flicker,
             // EVENTS (#172)
             "events_enabled" => &mut self.events_enabled,
+            "events_threat_big" => &mut self.events_threat_big,
+            "events_threat_small" => &mut self.events_threat_small,
+            "events_good" => &mut self.events_good,
+            "events_neutral" => &mut self.events_neutral,
+            "events_weather" => &mut self.events_weather,
             // ORES (#232)
             "ore_worldgen" => &mut self.ore_worldgen,
             _ => return None,

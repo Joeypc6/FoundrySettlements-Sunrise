@@ -235,7 +235,7 @@ fn every_enabled_button_resolves_to_a_click_of_the_servers_list() {
 #[test]
 fn the_side_tabs_back_and_close_are_the_chest_pages_bottom_row() {
     let f = fixture();
-    let pages = [Screen::Camp, Screen::Citizens, Screen::Orders, Screen::Stock, Screen::Requests, Screen::Research, Screen::Rooms, Screen::Permissions(Rank::Friend.id() as u8), Screen::Work, Screen::Activity];
+    let pages = [Screen::Camp, Screen::Citizens, Screen::Orders, Screen::Stock, Screen::Requests, Screen::Research, Screen::Rooms, Screen::Permissions(Rank::Friend.id() as u8), Screen::Work, Screen::Activity, Screen::Animals(0)];
     let arm = part_of(&f.camp, f.worker, Kind::Arm, Side::Left);
     for (screen, back) in [
         (Screen::Stock, Screen::Camp),
@@ -268,7 +268,7 @@ fn the_side_tabs_back_and_close_are_the_chest_pages_bottom_row() {
 }
 
 #[test]
-fn the_stock_lists_every_item_most_first_and_changes_nothing() {
+fn the_stock_lists_every_item_and_opens_storage_access() {
     let mut f = fixture();
     let (p, t) = f.sheet(Screen::Stock);
     let items: Vec<&str> = p.rows.iter().filter_map(|r| match r { Row::Goods { icon, .. } => Some(icon.as_str()), _ => None }).collect();
@@ -276,7 +276,7 @@ fn the_stock_lists_every_item_most_first_and_changes_nothing() {
     let headers: Vec<String> = p.rows.iter().filter_map(|r| match r { Row::Header(h) => Some(en(h)), _ => None }).collect();
     assert_eq!(headers, ["Food", "Materials", "Body parts"]);
     assert!(texts_and_values(&p).iter().any(|s| s == "512 in stock"));
-    assert!(clicks(&t).is_empty());
+    assert_eq!(clicks(&t), vec![Click::Open(Screen::StockStorage(0))]);
     assert_eq!(en(&p.sub), "Kinds: 4, items: 616");
     f.live.stock.clear();
     let (p, _) = f.sheet(Screen::Stock);
@@ -582,4 +582,20 @@ fn dump_the_sheets_for_the_preview() {
     if std::env::var_os("FOUNDRY_UI_DUMP").is_some() {
         std::fs::write(root().join("tools/ui_preview_cmds_d.json"), out).unwrap();
     }
+}
+
+#[test]
+fn storage_access_page_lists_excluded_chests_and_paginates() {
+    let mut f = fixture();
+    f.live.storage_access = (0..101).map(|x| ([x, 64, 0], x == 0)).collect();
+    let (view, targets) = f.view(Screen::StockStorage(0), f.camp.owner);
+    let Body::Zones(paper) = view.body else { panic!("expected storage sheet") };
+    assert!(matches!(&paper.rows[0], Row::Button { enabled: true, marked: true, .. }));
+    assert_eq!(targets.rows[0], Click::ToggleStorage { pos: [0, 64, 0] });
+    assert!(targets.rows.contains(&Click::Open(Screen::StockStorage(1))));
+    let (friend, _) = f.view(Screen::StockStorage(0), FRIEND);
+    let Body::Zones(paper) = friend.body else { panic!("expected storage sheet") };
+    assert!(matches!(&paper.rows[0], Row::Button { enabled: false, .. }));
+    let (_, next) = f.view(Screen::StockStorage(1), f.camp.owner);
+    assert!(next.rows.contains(&Click::ToggleStorage { pos: [100, 64, 0] }));
 }

@@ -116,6 +116,7 @@ fn override_tags_beat_the_table_and_unknown_blocks_go_by_vanillas_odds() {
 #[test]
 fn stored_items_burn_by_what_they_are() {
     let f = |id: &str| item_flam(id, &|_| false);
+    assert_eq!(f("foundry_settlements:volatile_oil"), 2.0);
     for (flam, ids) in [
         (1.5, vec!["minecraft:wheat", "minecraft:wheat_seeds", "minecraft:hay_block", "minecraft:dried_kelp"]),
         (1.2, vec!["minecraft:white_wool", "minecraft:red_carpet", "minecraft:blue_banner", "foundry_settlements:cloth_parka"]),

@@ -10,8 +10,137 @@ use super::registry::Window;
 use super::wire::{Reader, Writer};
 use crate::core::{Arg, Line};
 
+pub const MAX_BUILD_PALETTE_TILES: usize = 300;
+pub const MAX_BUILD_PALETTE_BYTES: usize = 24_000;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BuildTileKind {
+    Cancel,
+    Deconstruct,
+    Entry,
+    RemoveZone,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct BuildTile {
+    pub kind: BuildTileKind,
+    pub icon: String,
+    pub title: Txt,
+    pub cost: Txt,
+    pub lock: Option<Txt>,
+    pub tip: Option<Txt>,
+    pub purpose: Option<Txt>,
+    pub materials: Vec<BuildMaterial>,
+    pub size: Option<[u16; 3]>,
+    pub work_spot: bool,
+    pub has_materials: bool,
+    pub enabled: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct BuildMaterial {
+    pub item: String,
+    pub name: Txt,
+    pub have: u32,
+    pub need: u32,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct BuildPalette {
+    pub category: u8,
+    pub tiles: Vec<BuildTile>,
+}
+
+impl BuildTile {
+    fn write(&self, w: &mut Writer, materials: &[(String, Txt)]) {
+        w.u8(match self.kind { BuildTileKind::Cancel => 0, BuildTileKind::Deconstruct => 1, BuildTileKind::Entry => 2, BuildTileKind::RemoveZone => 3 });
+        w.str(&self.icon);
+        self.title.write(w);
+        self.cost.write(w);
+        w.bool(self.lock.is_some());
+        if let Some(lock) = &self.lock { lock.write(w); }
+        w.bool(self.tip.is_some());
+        if let Some(tip) = &self.tip { tip.write(w); }
+        w.bool(self.purpose.is_some());
+        if let Some(purpose) = &self.purpose { purpose.write(w); }
+        assert!(self.materials.len() <= u8::MAX as usize);
+        w.u8(self.materials.len() as u8);
+        for material in &self.materials {
+            let index = materials.iter().position(|(item, name)| item == &material.item && name == &material.name).expect("material in palette dictionary");
+            w.u16(index as u16);
+            w.u32(material.have);
+            w.u32(material.need);
+        }
+        w.bool(self.size.is_some());
+        if let Some(size) = self.size { for dimension in size { w.u16(dimension); } }
+        w.bool(self.work_spot);
+        w.bool(self.has_materials);
+        w.bool(self.enabled);
+    }
+
+    fn read(r: &mut Reader, materials: &[(String, Txt)]) -> Option<Self> {
+        let kind = match r.u8()? { 0 => BuildTileKind::Cancel, 1 => BuildTileKind::Deconstruct, 2 => BuildTileKind::Entry, 3 => BuildTileKind::RemoveZone, _ => return None };
+        Some(Self {
+            kind,
+            icon: r.str()?,
+            title: Txt::read(r, 0)?,
+            cost: Txt::read(r, 0)?,
+            lock: if r.bool()? { Some(Txt::read(r, 0)?) } else { None },
+            tip: if r.bool()? { Some(Txt::read(r, 0)?) } else { None },
+            purpose: if r.bool()? { Some(Txt::read(r, 0)?) } else { None },
+            materials: {
+                let count = usize::from(r.u8()?);
+                (0..count).map(|_| {
+                    let (item, name) = materials.get(usize::from(r.u16()?))?;
+                    Some(BuildMaterial { item: item.clone(), name: name.clone(), have: r.u32()?, need: r.u32()? })
+                }).collect::<Option<Vec<_>>>()?
+            },
+            size: if r.bool()? { Some([r.u16()?, r.u16()?, r.u16()?]) } else { None },
+            work_spot: r.bool()?,
+            has_materials: r.bool()?,
+            enabled: r.bool()?,
+        })
+    }
+}
+
+impl BuildPalette {
+    pub(super) fn write(&self, w: &mut Writer) {
+        assert!(self.tiles.len() <= MAX_BUILD_PALETTE_TILES);
+        let start = w.buf.len();
+        w.u8(self.category);
+        w.u16(self.tiles.len() as u16);
+        let mut materials: Vec<(String, Txt)> = Vec::new();
+        for material in self.tiles.iter().flat_map(|tile| &tile.materials) {
+            if !materials.iter().any(|(item, name)| item == &material.item && name == &material.name) {
+                materials.push((material.item.clone(), material.name.clone()));
+            }
+        }
+        assert!(materials.len() <= u16::MAX as usize);
+        w.u16(materials.len() as u16);
+        for (item, name) in &materials { w.str(item); name.write(w); }
+        for tile in &self.tiles { tile.write(w, &materials); }
+        assert!(w.buf.len() - start <= MAX_BUILD_PALETTE_BYTES);
+    }
+
+    pub(super) fn read(r: &mut Reader) -> Option<Self> {
+        let start = r.position();
+        let category = r.u8()?;
+        crate::core::build_menu::Category::from_u8(category)?;
+        let count = r.count(1)?;
+        if count > MAX_BUILD_PALETTE_TILES { return None; }
+        let material_count = r.count(5)?;
+        let materials = (0..material_count).map(|_| Some((r.str()?, Txt::read(r, 0)?))).collect::<Option<Vec<_>>>()?;
+        let mut tiles = Vec::with_capacity(count);
+        for _ in 0..count {
+            tiles.push(BuildTile::read(r, &materials)?);
+            if r.position() - start > MAX_BUILD_PALETTE_BYTES { return None; }
+        }
+        Some(Self { category, tiles })
+    }
+}
+
 /// The format's version: a client that gets another one draws nothing and closes.
-pub const VERSION: u8 = 4;
+pub const VERSION: u8 = 6;
 /// The most the client will take (the SDK's budget is 32 KiB; stay under).
 pub const MAX_BYTES: usize = 30_000;
 const MAX_DEPTH: usize = 6;
@@ -271,6 +400,7 @@ pub enum Body {
     Work(super::work::WorkView),
     Activity(PaperView),
     Build(PaperView),
+    BuildPalette(BuildPalette),
     Person(PaperView),
 }
 
@@ -304,7 +434,7 @@ impl Body {
         match self {
             Body::Hut(_) => Some(Window::Hut),
             Body::Colonist(_) => Some(Window::Body),
-            Body::Build(_) => Some(Window::Build),
+            Body::Build(_) | Body::BuildPalette(_) => Some(Window::Build),
             Body::Stock(_) | Body::Zones(_) | Body::Trade(_) | Body::Operations(_) | Body::Bench(_) | Body::Work(_) | Body::Activity(_) | Body::Rooms(_) | Body::Overview(_) | Body::Citizens(_) | Body::Permissions(_) | Body::Orders(_) | Body::Requests(_) | Body::Research(_) => Some(Window::Colony),
             Body::Prison(_) | Body::Arrest(_) | Body::Factions(_) | Body::Letter(_) | Body::Person(_) => None,
         }
@@ -347,6 +477,7 @@ impl View {
             Body::Factions(f) => f.pane_rows(),
             // FACTIONS-EVO U1 (end)
             Body::Work(w) => w.rows.len(),
+            Body::BuildPalette(p) => p.tiles.len(),
         }
     }
 
@@ -516,6 +647,7 @@ impl View {
                 p.write(&mut w);
             }
             Body::Person(p) => { w.u8(21); p.write(&mut w); }
+            Body::BuildPalette(p) => { w.u8(22); p.write(&mut w); }
         }
         w.buf
     }
@@ -632,6 +764,7 @@ impl View {
             19 => Body::Work(super::work::WorkView::read(&mut r)?),
             20 => Body::Build(PaperView::read(&mut r)?),
             21 => Body::Person(PaperView::read(&mut r)?),
+            22 => Body::BuildPalette(BuildPalette::read(&mut r)?),
             _ => return None,
         };
         r.done().then_some(View { title, scroll, manage, edit_perms, hidden_tabs, body })
