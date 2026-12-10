@@ -9,8 +9,8 @@ use crate::line;
 pub fn view(camp: &Camp, uuid: u128, viewer: u128, scroll: u16) -> Option<(View, Targets)> {
     let (name, role) = if let Some(guest) = camp.trade.guests.iter().find(|guest| guest.uuid == uuid) {
         (guest.name.clone(), if guest.caravan { "Caravan visitor" } else { "Colony visitor" })
-    } else if let Some(colonist) = camp.colonists.iter().find(|colonist| colonist.uuid == uuid && colonist.prisoner.is_some()) {
-        (colonist.name.clone(), "Prisoner")
+    } else if let Some(colonist) = camp.colonists.iter().find(|colonist| colonist.uuid == uuid) {
+        (colonist.name.clone(), if colonist.prisoner.is_some() { "Prisoner" } else { "Colonist" })
     } else if let Some(caravan) = camp.trade.caravan.as_ref().filter(|caravan| caravan.uuid == uuid) {
         (caravan.name.clone(), if caravan.departing { "Departing trader" } else { "Caravan trader" })
     } else {

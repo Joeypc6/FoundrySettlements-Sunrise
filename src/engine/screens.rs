@@ -82,14 +82,14 @@ enum PersonRoute {
     Card,
 }
 
-fn person_interact_target(s: &State, uuid: u128) -> Option<(CampKey, PersonRoute)> {
+fn person_interact_target(s: &State, uuid: u128, viewer: u128) -> Option<(CampKey, PersonRoute)> {
     s.camps.iter().find_map(|camp| {
         let key = (camp.owner, camp.name.clone());
         if let Some(caravan) = camp.trade.caravan.as_ref().filter(|caravan| caravan.uuid == uuid) {
             return Some((key, if caravan.departing { PersonRoute::Card } else { PersonRoute::Trade }));
         }
         if let Some(id) = camp.by_uuid(uuid) {
-            return Some((key, if camp.colonists[camp.index(id)?].prisoner.is_some() { PersonRoute::Card } else { PersonRoute::Colonist(id) }));
+            return Some((key, if !camp.admits(viewer) || camp.colonists[camp.index(id)?].prisoner.is_some() { PersonRoute::Card } else { PersonRoute::Colonist(id) }));
         }
         if camp.trade.guests.iter().any(|guest| guest.uuid == uuid) {
             return Some((key, PersonRoute::Card));
@@ -104,9 +104,10 @@ pub fn colonist_interact(host: &mut dyn ServerHost, event: &EntityInteractEvent<
     }
     let id = u32::try_from(event.entity).ok();
     let uuid = id.and_then(|id| host.entity(id)).and_then(|entity| entity.uuid(host));
-    let target = uuid.and_then(|uuid| try_with_state(|s| person_interact_target(s, uuid)).flatten());
     if event.hand == Hand::Main {
-        if let (Some((camp_id, route)), Some(player)) = (target, host.players().acting_player()) {
+        if let Some(player) = host.players().acting_player() {
+            let target = uuid.and_then(|uuid| try_with_state(|s| person_interact_target(s, uuid, player.uuid())).flatten());
+            let Some((camp_id, route)) = target else { return Some(InteractionResult::Success) };
             let screen = match route {
                 PersonRoute::Trade => Some(Screen::Trade),
                 PersonRoute::Colonist(id) => Some(Screen::Colonist(id)),
@@ -923,14 +924,15 @@ mod window_tests {
         let second_key = (second.owner, second.name.clone());
         let mut s = State::default();
         s.camps.extend([first, second]);
-        assert_eq!(person_interact_target(&s, 0xA001), Some((first_key.clone(), PersonRoute::Trade)));
-        assert_eq!(person_interact_target(&s, 0xB001), Some((second_key, PersonRoute::Trade)));
-        assert_eq!(person_interact_target(&s, 7_000), Some((first_key.clone(), PersonRoute::Card)));
-        assert_eq!(person_interact_target(&s, 600), Some((first_key.clone(), PersonRoute::Card)));
-        assert_eq!(person_interact_target(&s, 100).map(|(_, route)| route), Some(PersonRoute::Colonist(s.camps[0].colonists[0].id)));
+        assert_eq!(person_interact_target(&s, 0xA001, s.camps[0].owner), Some((first_key.clone(), PersonRoute::Trade)));
+        assert_eq!(person_interact_target(&s, 0xB001, s.camps[0].owner), Some((second_key, PersonRoute::Trade)));
+        assert_eq!(person_interact_target(&s, 7_000, s.camps[0].owner), Some((first_key.clone(), PersonRoute::Card)));
+        assert_eq!(person_interact_target(&s, 600, s.camps[0].owner), Some((first_key.clone(), PersonRoute::Card)));
+        assert_eq!(person_interact_target(&s, 100, s.camps[0].owner).map(|(_, route)| route), Some(PersonRoute::Colonist(s.camps[0].colonists[0].id)));
+        assert_eq!(person_interact_target(&s, 100, 0xDEAD), Some((first_key.clone(), PersonRoute::Card)));
         s.camps[0].trade.caravan.as_mut().unwrap().departing = true;
-        assert_eq!(person_interact_target(&s, 0xA001), Some((first_key, PersonRoute::Card)));
-        assert_eq!(person_interact_target(&s, 0xDEAD), None);
+        assert_eq!(person_interact_target(&s, 0xA001, s.camps[0].owner), Some((first_key, PersonRoute::Card)));
+        assert_eq!(person_interact_target(&s, 0xDEAD, s.camps[0].owner), None);
     }
 
     #[test]
