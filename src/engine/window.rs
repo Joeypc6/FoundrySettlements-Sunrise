@@ -82,6 +82,8 @@ struct Ui {
     stock_sort: StockSort,
     search_focused: bool,
     viewport: [f32; 2],
+    research_viewport: compose::research_map::Viewport,
+    research_redraw_pending: bool,
 }
 
 /// The window open on this client (the wheel hook has no handle on it).
@@ -102,6 +104,7 @@ pub fn is_build() -> bool {
 }
 
 pub fn render_pre(event: &ScreenRenderPreEvent<'_>) {
+    if event.screen.menu != Some(MENU) { *ACTIVE.lock().unwrap_or_else(|e| e.into_inner()) = None; }
     let palette = event.screen.menu == Some(MENU) && ACTIVE.lock().ok().and_then(|active| active.clone()).and_then(|ui| ui.lock().ok().map(|ui| matches!(ui.view.body, Body::BuildPalette(_)))).unwrap_or(false);
     PALETTE_BACKGROUND.store(palette, Ordering::Relaxed);
 }
@@ -116,6 +119,12 @@ pub(crate) fn create(_host: &dyn ClientHost, open: MenuScreenOpen<'_>) -> Option
     if let Body::BuildPalette(palette) = &view.body {
         if crate::core::build_menu::Category::from_u8(palette.category).is_some() { LAST_CATEGORY.store(usize::from(palette.category), Ordering::Relaxed); }
     }
+    let mut research_viewport = compose::research_map::Viewport { pan: [compose::RESEARCH_MAP_BOUNDS[0] + 4.0, compose::RESEARCH_MAP_BOUNDS[1] + 14.0], zoom: 1.0 };
+    if let Body::Research(research) = &view.body {
+        let previous = ACTIVE.lock().ok().and_then(|active| active.clone()).and_then(|ui| ui.lock().ok().and_then(|ui| (ui.research_redraw_pending && matches!(ui.view.body, Body::Research(_))).then_some(ui.research_viewport)));
+        if let Some(previous) = previous { research_viewport = previous; }
+        else { research_viewport.center_running(research, compose::RESEARCH_MAP_BOUNDS); }
+    }
     let [width, height] = compose::size(view.kind());
     let ui = Arc::new(Mutex::new(Ui {
         scroll: usize::from(view.scroll),
@@ -128,6 +137,8 @@ pub(crate) fn create(_host: &dyn ClientHost, open: MenuScreenOpen<'_>) -> Option
         stock_sort: StockSort::Count,
         search_focused: false,
         viewport: [427.0, 240.0],
+        research_viewport,
+        research_redraw_pending: false,
     }));
     *ACTIVE.lock().unwrap_or_else(|e| e.into_inner()) = Some(ui.clone());
     let layout = MenuScreenLayout {
@@ -162,6 +173,8 @@ fn frame_of(ui: &mut Ui, host: &dyn ClientHost, measure: &dyn Fn(&str) -> f32, p
     let env = Env { measure, tr: &tr, pointer, pressed: ui.pressed.map(|p| p.0) };
     let frame = if let Body::BuildPalette(palette) = &ui.view.body {
         compose::build_palette::compose_with_hover(palette, ui.view.hidden_tabs, ui.scroll, ui.viewport, &env, &mut ui.hover)
+    } else if matches!(ui.view.body, Body::Research(_)) {
+        compose::compose_research(&ui.view, ui.scroll, ui.research_viewport, &env)
     } else if matches!(ui.view.body, Body::Stock(_)) {
         let filter = StockFilter { query: &ui.stock_query, sort: ui.stock_sort, focused: ui.search_focused };
         compose::compose_stock(&ui.view, ui.scroll, filter, &env)
@@ -237,6 +250,7 @@ fn press(ui: &Arc<Mutex<Ui>>, host: &dyn ClientHost, origin: [f32; 2], at: [f32;
     match hit.target {
         Target::Send(id) => {
             ui.pressed = Some((id.encode(), host.millis()));
+            ui.research_redraw_pending = matches!(ui.view.body, Body::Research(_));
             // A button that stands for a right click (sell all, cancel) keeps its bit on a left press.
             Some(id.with_right(right || id.right).encode())
         }
@@ -291,6 +305,10 @@ pub fn wheel(event: &ScreenMouseScrolledPreEvent<'_>) -> Flow {
             let at = if matches!(ui.view.body, Body::BuildPalette(_)) { event.screen.mouse } else { [event.screen.mouse[0] - event.screen.rect[0], event.screen.mouse[1] - event.screen.rect[1]] };
             let [across, down] = [event.scroll[0], event.scroll[1]];
             let palette = matches!(ui.view.body, Body::BuildPalette(_));
+            if matches!(ui.view.body, Body::Research(_)) && inside(compose::RESEARCH_MAP_BOUNDS, at) && down != 0.0 {
+                ui.research_viewport.zoom_at(at, 1.1_f32.powf(down as f32));
+                return Flow::Cancel;
+            }
             if palette && across == 0.0 && ui.hover.contains(at) {
                 ui.hover.scroll(wheel_rows(down));
                 return Flow::Cancel;
@@ -306,6 +324,22 @@ pub fn wheel(event: &ScreenMouseScrolledPreEvent<'_>) -> Flow {
         }
     }
     Flow::Cancel
+}
+
+pub fn drag(event: &ScreenMouseDraggedPreEvent<'_>) -> Flow {
+    if event.screen.menu != Some(MENU) || event.button != 0 { return Flow::Continue; }
+    let Some(active) = ACTIVE.lock().ok().and_then(|active| active.clone()) else { return Flow::Continue };
+    let Ok(mut ui) = active.lock() else { return Flow::Continue };
+    let at = [event.screen.mouse[0] - event.screen.rect[0], event.screen.mouse[1] - event.screen.rect[1]];
+    if !matches!(ui.view.body, Body::Research(_)) { return Flow::Continue; }
+    if research_drag(&mut ui.research_viewport, at, event.delta) { Flow::Cancel } else { Flow::Continue }
+}
+
+fn research_drag(viewport: &mut compose::research_map::Viewport, at: [f32; 2], delta: [f32; 2]) -> bool {
+    let previous = [at[0] - delta[0], at[1] - delta[1]];
+    if !inside(compose::RESEARCH_MAP_BOUNDS, at) || !inside(compose::RESEARCH_MAP_BOUNDS, previous) { return false; }
+    viewport.drag(delta);
+    true
 }
 
 pub fn key_pressed(event: &ScreenKeyPressedPreEvent<'_>) -> Flow {
@@ -377,4 +411,14 @@ mod tests {
         assert_eq!(pointer_at(true, [80.0, 40.0], [12.5, 30.0]), [92.5, 70.0]);
         assert_eq!(pointer_at(false, [80.0, 40.0], [12.5, 30.0]), [12.5, 30.0]);
     }
+    #[test]
+    fn research_drag_stays_inside_map() {
+        let mut viewport = compose::research_map::Viewport::default();
+        assert!(research_drag(&mut viewport, [70.0, 80.0], [5.0, 4.0]));
+        assert_eq!(viewport.pan, [5.0, 4.0]);
+        assert!(!research_drag(&mut viewport, [47.0, 80.0], [5.0, 0.0]));
+        assert!(!research_drag(&mut viewport, [210.0, 80.0], [5.0, 0.0]));
+        assert_eq!(viewport.pan, [5.0, 4.0]);
+    }
+
 }
