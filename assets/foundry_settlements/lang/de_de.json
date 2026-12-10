@@ -3116,6 +3116,10 @@
   "ui.foundry_settlements.build_warden_hut": "Wärterhütte",
   "ui.foundry_settlements.build_zone_remove_hint": "Umriss klicken",
   "ui.foundry_settlements.zone_rename_title": "Zone umbenennen",
+  "ui.foundry_settlements.build_stockpile_rename": "Vorratslager umbenennen",
+  "ui.foundry_settlements.build_stockpile_rename_hint": "Vorratslager zum Umbenennen auswählen",
+  "message.foundry_settlements.stockpile_rename_empty": "Diese Kolonie hat keine Vorratslager zum Umbenennen.",
+  "message.foundry_settlements.stockpile_rename_start": "Vorratslager umbenennen: Umriss eines Vorratslagers anklicken (Rechtsklick oder Esc zum Abbrechen).",
   "ui.foundry_settlements.zone_rename_hint": "Zonenname - Eingabe drücken",
   "message.foundry_settlements.zone_renamed": "Zone umbenannt.",
   "message.foundry_settlements.zone_rename_refused": "Zone konnte nicht umbenannt werden. Name mit 1 bis 48 Zeichen eingeben.",
@@ -3143,5 +3147,6 @@
   "message.foundry_settlements.pvp_opt_in_locked": "Die PvP-Einstellung kann während eines laufenden oder bevorstehenden Raubzugs nicht geändert werden.",
   "message.foundry_settlements.pvp_opt_in_grace": "PvP kann während der Schutzfrist nach der Aktivierung nicht deaktiviert werden.",
   "message.foundry_settlements.config_revival_serum_loot": "%s = %s. Seltenes Wiederbelebungsserum kann in Truhen tiefer Bauwerke erscheinen.",
-  "message.foundry_settlements.config_revival_serum_loot_off": "%s = %s. Truhen tiefer Bauwerke enthalten kein Wiederbelebungsserum."
+  "message.foundry_settlements.config_revival_serum_loot_off": "%s = %s. Truhen tiefer Bauwerke enthalten kein Wiederbelebungsserum.",
+  "config.foundry_settlements.ghost_contribute": "Blöcke zu Bauprojektionen beitragen"
 }

@@ -268,7 +268,7 @@ impl Camp {
     /// Walks to the post; there, or when cornered, fights what comes close.
     fn hold(&mut self, i: usize, w: &mut dyn World, pos: Vec3, post: Pos, now: u64) {
         let colonist = &self.colonists[i];
-        let reach = ranged::weapon_for(&*w, colonist.id, &colonist.body)
+        let reach = ranged::weapon_for(&*w, colonist.id, &colonist.body, super::hand_use::threshold(&self.rt.rules))
             .map(|bow| ranged::ShotSpec::for_weapon(&bow).range)
             .unwrap_or(DANGER);
         if let Some(target) = self.fighting(i) {

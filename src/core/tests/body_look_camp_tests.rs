@@ -11,6 +11,29 @@ fn lose(camp: &mut Camp, i: usize, kind: Kind, side: Side) {
 }
 
 #[test]
+fn configured_hand_threshold_changes_tool_and_combat_jobs_immediately() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    camp.rt.stockpiles.push(STOCK);
+    for side in [Side::Left, Side::Right] {
+        let arm = camp.colonists[0].body.find(Kind::Arm, side).unwrap();
+        camp.colonists[0].body.parts[arm].scar = 0.7;
+    }
+    stock(&mut m, "minecraft:iron_pickaxe", 4);
+    stock(&mut m, "minecraft:iron_sword", 4);
+    let dig = Job { key: JobKey::Hunt { target: 1 }, at: [0, 64, 0], urgent: false, detail: Detail::Dig { tool: ToolKind::Pickaxe, ticks: 10 } };
+    let hunt = Job { key: JobKey::Hunt { target: 1 }, at: [0, 64, 0], urgent: false, detail: Detail::Hunt { kind: "cow".into() } };
+    assert!(camp.stage_job(0, &dig, &m, 0).is_ok());
+    assert!(camp.stage_job(0, &hunt, &m, 0).is_ok());
+    camp.rt.rules.set("hand_min_efficiency_percent", "40").unwrap();
+    assert!(camp.stage_job(0, &dig, &m, 0).is_err());
+    assert!(camp.stage_job(0, &hunt, &m, 0).is_err());
+    camp.rt.rules.set("hand_min_efficiency_percent", "20").unwrap();
+    assert!(camp.stage_job(0, &dig, &m, 0).is_ok());
+    assert!(camp.stage_job(0, &hunt, &m, 0).is_ok());
+}
+
+#[test]
 fn handless_workers_reject_tool_and_melee_jobs_before_reserving() {
     let mut m = Mock::default();
     let mut camp = camp_with(1, &mut m);

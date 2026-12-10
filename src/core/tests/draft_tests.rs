@@ -250,6 +250,28 @@ fn an_archer_shoots_from_range_without_closing_and_holds_fire_behind_a_colonist(
 }
 
 #[test]
+fn ranged_planning_and_attack_follow_live_threshold_changes() {
+    use crate::core::body::{Kind, Side};
+    let (mut camp, mut m) = camp(1);
+    let id = archer(&mut m, &camp, 16);
+    camp.colonists[0].hired = Some(Work::Hunt);
+    let arm = camp.colonists[0].body.find(Kind::Arm, Side::Left).unwrap();
+    camp.colonists[0].body.parts[arm].scar = 0.7;
+    zombie(&mut m, [10.0, 64.0, 0.5]);
+    camp.rt.threats = m.creatures.clone();
+    let at = m.pos[&id];
+    assert!(camp.shoot_stage(0, &mut m, at, 9, 0));
+    assert!(camp.bow_draw_cue(id, 0).is_some());
+    camp.rt.rules.set("hand_min_efficiency_percent", "40").unwrap();
+    assert!(camp.plan_bow(0, &m, 0).is_none());
+    assert!(!camp.shoot_stage(0, &mut m, at, 9, 1));
+    assert!(camp.bow_draw_cue(id, 1).is_none());
+    camp.rt.rules.set("hand_min_efficiency_percent", "20").unwrap();
+    assert!(camp.shoot_stage(0, &mut m, at, 9, 2));
+    assert!(camp.bow_draw_cue(id, 2).is_some());
+}
+
+#[test]
 fn ranged_action_and_planning_follow_current_working_hands() {
     use crate::core::body::{Kind, Side, State};
 
@@ -264,9 +286,9 @@ fn ranged_action_and_planning_follow_current_working_hands() {
     let at = m.pos[&id];
     let left = camp.colonists[0].body.find(Kind::Hand, Side::Left).unwrap();
     let right = camp.colonists[0].body.find(Kind::Hand, Side::Right).unwrap();
-    assert!(crate::core::ranged::weapon_for(&m, id, &camp.colonists[0].body).is_some());
+    assert!(crate::core::ranged::weapon_for(&m, id, &camp.colonists[0].body, crate::core::hand_use::MIN_HAND_EFFICIENCY).is_some());
     camp.colonists[0].body.force_state(left, State::Missing);
-    assert!(crate::core::ranged::weapon_for(&m, id, &camp.colonists[0].body).is_none());
+    assert!(crate::core::ranged::weapon_for(&m, id, &camp.colonists[0].body, crate::core::hand_use::MIN_HAND_EFFICIENCY).is_none());
     assert!(camp.plan_bow(0, &m, 0).is_none());
     assert!(!camp.shoot_stage(0, &mut m, at, 9, 0));
     camp.colonists[0].body.force_state(right, State::Missing);
@@ -275,7 +297,7 @@ fn ranged_action_and_planning_follow_current_working_hands() {
     camp.colonists[0].body.force_state(left, State::Fitted { item: "prosthetic_hand".into(), efficiency: 1.0 });
     assert!(!camp.shoot_stage(0, &mut m, at, 9, 0));
     camp.colonists[0].body.force_state(right, State::Fitted { item: "prosthetic_hand".into(), efficiency: 1.0 });
-    assert!(crate::core::ranged::weapon_for(&m, id, &camp.colonists[0].body).is_some());
+    assert!(crate::core::ranged::weapon_for(&m, id, &camp.colonists[0].body, crate::core::hand_use::MIN_HAND_EFFICIENCY).is_some());
     assert!(camp.plan_bow(0, &m, 0).is_some());
     m.cargo.get_mut(&id).unwrap().insert(ARROW.into(), 16);
     assert!(camp.shoot_stage(0, &mut m, at, 9, 0));
