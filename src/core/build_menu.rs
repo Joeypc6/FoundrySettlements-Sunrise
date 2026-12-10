@@ -519,6 +519,7 @@ mod tests {
                 let ingredient = recipe["key"][ch.to_string()].as_str().expect("ingredient");
                 let item = match ingredient {
                     "#minecraft:planks" => "minecraft:oak_planks",
+                    "#minecraft:wool" => "minecraft:white_wool",
                     "#minecraft:wooden_slabs" => "minecraft:oak_slab",
                     other => other,
                 };
