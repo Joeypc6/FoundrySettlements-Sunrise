@@ -1,4 +1,13 @@
 {
+  "screen.foundry_settlements.herd_unavailable": "Nicht verfügbar",
+  "screen.foundry_settlements.herd_young": "Jung",
+  "screen.foundry_settlements.herd_adult": "Erwachsen",
+  "screen.foundry_settlements.herd_food": "Futter",
+  "screen.foundry_settlements.herd_training": "Training (Gehorsam / Freilassen / Retten / Transport)",
+  "screen.foundry_settlements.herd_change_order": "Befehl ändern",
+  "screen.foundry_settlements.herd_previous": "Vorherige Tiere",
+  "screen.foundry_settlements.herd_next": "Weitere Tiere",
+  "screen.foundry_settlements.herd_bonded_confirm": "Zweimal klicken, um ein verbundenes Tier zum Schlachten zu markieren",
   "ui.foundry_settlements.body_tab_inventory": "Inventar",
   "ui.foundry_settlements.inventory_empty": "Leer",
   "ui.foundry_settlements.inventory_overflow": "Behaltene alte Überschüsse",

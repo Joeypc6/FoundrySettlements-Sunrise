@@ -1,4 +1,13 @@
 {
+  "screen.foundry_settlements.herd_unavailable": "Unavailable",
+  "screen.foundry_settlements.herd_young": "Young",
+  "screen.foundry_settlements.herd_adult": "Adult",
+  "screen.foundry_settlements.herd_food": "Food",
+  "screen.foundry_settlements.herd_training": "Training (obedience / release / rescue / haul)",
+  "screen.foundry_settlements.herd_change_order": "Change order",
+  "screen.foundry_settlements.herd_previous": "Previous animals",
+  "screen.foundry_settlements.herd_next": "More animals",
+  "screen.foundry_settlements.herd_bonded_confirm": "Click twice to mark a bonded animal for slaughter",
   "ui.foundry_settlements.body_tab_inventory": "Inventory",
   "ui.foundry_settlements.inventory_empty": "Empty",
   "ui.foundry_settlements.inventory_overflow": "Retained legacy overflow",

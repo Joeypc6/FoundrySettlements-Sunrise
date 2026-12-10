@@ -230,6 +230,7 @@ pub struct Live {
     pub viewer_pos: Option<super::Pos>,
     /// Live pack animal state for the Pack page (`core/mobs/ui_pack.rs`).
     pub pack: Option<super::mobs::ui_pack::PackLive>,
+    pub herd: Vec<super::animals::ui_tab::HerdLive>,
 }
 
 /// The materials of one hut's actions: the next level (Upgrade) and the standing building (Repair, Remove).

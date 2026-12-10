@@ -192,6 +192,7 @@ pub struct State {
     pub build_selections: crate::core::build_menu::SelectionState,
     /// W1-abandoned: pending `/foundry abandon` confirmations (player UUID -> (camp key, tick)).
     pub abandon_confirm: HashMap<u128, (super::screens::CampKey, u64)>,
+    pub herd_slaughter_confirm: HashMap<(super::screens::CampKey, u128, u128), std::time::Instant>,
     /// Screens to (re)draw on the next tick: opening a menu inside a click only stages it.
     pub redraw: Vec<(u128, super::screens::CampKey, crate::core::screens::Screen, u16)>,
     /// CFG-rules: the world's rules, saved with the camps.
@@ -226,6 +227,34 @@ pub struct State {
     pub lights: crate::core::lights::LightStore,
     pub dirty: bool,
     pub last_save: u64,
+}
+
+pub(crate) fn confirm_herd_slaughter(pending: &mut HashMap<(super::screens::CampKey, u128, u128), std::time::Instant>, camp: &super::screens::CampKey, viewer: u128, animal: u128, now: std::time::Instant) -> bool {
+    pending.retain(|_, at| now.checked_duration_since(*at).is_some_and(|age| age < std::time::Duration::from_secs(5)));
+    let key = (camp.clone(), viewer, animal);
+    if pending.remove(&key).is_some() { true } else { pending.insert(key, now); false }
+}
+
+#[cfg(test)]
+mod herd_confirmation_tests {
+    use super::{State, confirm_herd_slaughter};
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn confirmations_are_scoped_to_world_camp_viewer_animal_and_expire() {
+        let mut world = State::default();
+        let mut other_world = State::default();
+        let camp = (1, "one".to_owned());
+        let other_camp = (1, "two".to_owned());
+        let now = Instant::now();
+        assert!(!confirm_herd_slaughter(&mut world.herd_slaughter_confirm, &camp, 10, 20, now));
+        assert!(!confirm_herd_slaughter(&mut other_world.herd_slaughter_confirm, &camp, 10, 20, now));
+        assert!(!confirm_herd_slaughter(&mut world.herd_slaughter_confirm, &other_camp, 10, 20, now));
+        assert!(!confirm_herd_slaughter(&mut world.herd_slaughter_confirm, &camp, 11, 20, now));
+        assert!(!confirm_herd_slaughter(&mut world.herd_slaughter_confirm, &camp, 10, 21, now));
+        assert!(confirm_herd_slaughter(&mut world.herd_slaughter_confirm, &camp, 10, 20, now + Duration::from_secs(4)));
+        assert!(!confirm_herd_slaughter(&mut world.herd_slaughter_confirm, &camp, 10, 21, now + Duration::from_secs(5)));
+    }
 }
 
 static STATE: Mutex<Option<State>> = Mutex::new(None);
