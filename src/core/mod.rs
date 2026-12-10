@@ -98,6 +98,7 @@ pub mod gore;
 pub mod garments;
 pub mod hall;
 pub mod health;
+pub mod damage_types;
 #[cfg(test)]
 mod health_tests;
 pub mod hearth;
