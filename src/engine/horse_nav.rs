@@ -63,6 +63,10 @@ fn blocks_walk(tracked: bool, passenger: Option<bool>) -> bool {
 
 pub fn block_walk(host: &dyn ServerHost, level: LevelRef, rider: EntityRef) -> bool {
     let Some(uuid) = rider.uuid(host) else { return true };
+    request_walk(level, uuid, rider.is_passenger(host))
+}
+
+fn request_walk(level: LevelRef, uuid: u128, passenger: Option<bool>) -> bool {
     let tracked = NAV.with(|nav| {
         let mut nav = nav.borrow_mut();
         if let Some(trip) = nav.trips.iter_mut().find(|t| t.level == level && t.rider == uuid) {
@@ -70,7 +74,7 @@ pub fn block_walk(host: &dyn ServerHost, level: LevelRef, rider: EntityRef) -> b
             true
         } else { false }
     });
-    blocks_walk(tracked, rider.is_passenger(host))
+    blocks_walk(tracked, passenger)
 }
 
 pub fn take_recovery(host: &dyn ServerHost, level: LevelRef, rider: EntityRef) -> bool {
@@ -83,6 +87,25 @@ pub fn take_recovery(host: &dyn ServerHost, level: LevelRef, rider: EntityRef) -
 }
 
 pub fn tick(host: &mut dyn ServerHost, level: LevelRef, now: u64) {
+    dispatch(level, |horses, trip| {
+        let outcome = horses.safe_exit(host, level, trip.rider, trip.last_good, now);
+        if let ExitOutcome::MoveToward(target) = outcome {
+            let rider = level.entity_by_uuid(&*host, EntityUuid(trip.rider));
+            let horse = level.entity_by_uuid(&*host, EntityUuid(trip.horse));
+            if let (Some(rider), Some(horse)) = (rider, horse) {
+                if rider.is_passenger(&*host) == Some(true) && rider.vehicle(&*host) == Some(horse) && horses.tracked_horse(level, trip.rider) == Some(trip.horse) {
+                    if let Some(mob) = host.mob(horse) {
+                        let _ = mob.move_to(host, [f64::from(target[0]) + 0.5, f64::from(target[1]), f64::from(target[2]) + 0.5], 1.0);
+                    }
+                }
+            }
+        }
+        let off = outcome == ExitOutcome::Rescue && level.entity_by_uuid(&*host, EntityUuid(trip.rider)).is_some_and(|r| r.is_passenger(&*host) == Some(false));
+        (outcome, off)
+    });
+}
+
+fn dispatch(level: LevelRef, mut run: impl FnMut(&mut HorseTrips, Trip) -> (ExitOutcome, bool)) {
     let Some((mut horses, trips)) = NAV.with(|nav| {
         let mut nav = nav.borrow_mut();
         if nav.dispatching { return None; }
@@ -91,25 +114,13 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, now: u64) {
     }) else { return };
     for trip in trips {
         if horses.tracked_horse(level, trip.rider).is_none() && !horses.restore_expected(level, trip.rider, trip.horse) { continue; }
-        let outcome = horses.safe_exit(host, level, trip.rider, trip.last_good, now);
+        let (outcome, off) = run(&mut horses, trip);
         match outcome {
-            ExitOutcome::MoveToward(target) => {
-                let rider = level.entity_by_uuid(&*host, EntityUuid(trip.rider));
-                let horse = level.entity_by_uuid(&*host, EntityUuid(trip.horse));
-                if let (Some(rider), Some(horse)) = (rider, horse) {
-                    if rider.is_passenger(&*host) == Some(true) && rider.vehicle(&*host) == Some(horse) && horses.tracked_horse(level, trip.rider) == Some(trip.horse) {
-                        if let Some(mob) = host.mob(horse) {
-                            let _ = mob.move_to(host, [f64::from(target[0]) + 0.5, f64::from(target[1]), f64::from(target[2]) + 0.5], 1.0);
-                        }
-                    }
-                }
-            }
             ExitOutcome::Rescue => {
-                let off = level.entity_by_uuid(&*host, EntityUuid(trip.rider)).is_some_and(|r| r.is_passenger(&*host) == Some(false));
                 if off { NAV.with(|nav| { if let Some(t) = nav.borrow_mut().trips.iter_mut().find(|t| t.level == level && t.rider == trip.rider) { t.rescue = true; } }); }
             }
             ExitOutcome::Finished => NAV.with(|nav| nav.borrow_mut().trips.retain(|t| t.level != level || t.rider != trip.rider)),
-            ExitOutcome::Retry | ExitOutcome::CheckNextTick => {}
+            ExitOutcome::Retry | ExitOutcome::CheckNextTick | ExitOutcome::MoveToward(_) => {}
         }
     }
     NAV.with(|nav| {
@@ -121,7 +132,41 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, now: u64) {
 
 #[cfg(test)]
 mod tests {
-    use super::blocks_walk;
+    use super::*;
+    use crate::engine::state;
+
+    fn level() -> LevelRef {
+        LevelRef::new(WorldEpoch::new(1), DimensionKey::OVERWORLD)
+    }
+
+    fn reset() {
+        NAV.with(|nav| *nav.borrow_mut() = Navigation::default());
+    }
+
+    struct ScriptedRide {
+        rider: u128,
+        vehicle: Option<u128>,
+        refuse: bool,
+        verify: bool,
+        calls: usize,
+    }
+
+    impl ScriptedRide {
+        fn exit(&mut self, horses: &mut HorseTrips, trip: Trip) -> (ExitOutcome, bool) {
+            self.calls += 1;
+            assert!(state::try_with_state(|_| ()).is_some(), "ride callback must be outside the State lock");
+            assert!(!restore_expected(trip.level, 999, 998, [0, 0, 0]), "reentrant registration must not replace in-flight reservations");
+            assert_eq!(trip.rider, self.rider);
+            assert_eq!(horses.tracked_horse(trip.level, trip.rider), Some(trip.horse));
+            if let Some(vehicle) = self.vehicle {
+                if vehicle != trip.horse || self.refuse { return (ExitOutcome::Retry, false); }
+                self.vehicle = None;
+                self.verify = true;
+                return (ExitOutcome::CheckNextTick, false);
+            }
+            if self.verify { (ExitOutcome::Finished, true) } else { (ExitOutcome::Retry, true) }
+        }
+    }
 
     #[test]
     fn walking_waits_for_verified_exit_and_blocks_unknown_passengers() {
@@ -131,5 +176,44 @@ mod tests {
         assert!(blocks_walk(false, Some(true)));
         assert!(blocks_walk(false, None));
         assert!(!blocks_walk(false, Some(false)));
+    }
+
+    #[test]
+    fn refusal_preserves_the_edge_until_a_later_verified_exit() {
+        reset();
+        let level = level();
+        assert!(restore_expected(level, 1, 10, [2, 3, 4]));
+        let mut host = ScriptedRide { rider: 1, vehicle: Some(10), refuse: true, verify: false, calls: 0 };
+        state::with_state(|_| assert!(request_walk(level, 1, Some(true))));
+        dispatch(level, |horses, trip| host.exit(horses, trip));
+        assert_eq!(host.vehicle, Some(10));
+        assert!(request_walk(level, 1, Some(true)));
+        host.refuse = false;
+        dispatch(level, |horses, trip| host.exit(horses, trip));
+        assert_eq!(host.vehicle, None);
+        assert!(request_walk(level, 1, Some(false)));
+        assert_eq!(host.calls, 2);
+        dispatch(level, |horses, trip| host.exit(horses, trip));
+        assert_eq!(host.calls, 3);
+        assert!(!request_walk(level, 1, Some(false)));
+        reset();
+    }
+
+    #[test]
+    fn restored_identity_does_not_take_over_a_different_vehicle() {
+        reset();
+        let level = level();
+        assert!(restore_expected(level, 31, 41, [7, 8, 9]));
+        assert!(!restore_expected(level, 31, 42, [7, 8, 9]));
+        assert!(!restore_expected(level, 32, 41, [7, 8, 9]));
+        let mut host = ScriptedRide { rider: 31, vehicle: Some(42), refuse: false, verify: false, calls: 0 };
+        dispatch(level, |horses, trip| {
+            assert_eq!(trip.last_good, [7, 8, 9]);
+            host.exit(horses, trip)
+        });
+        assert_eq!(host.vehicle, Some(42));
+        assert!(request_walk(level, 31, Some(true)));
+        assert!(!HorseTrips::default().can_start());
+        reset();
     }
 }
