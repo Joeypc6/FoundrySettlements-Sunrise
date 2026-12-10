@@ -43,6 +43,7 @@ Audited against repository `HEAD` `4854cfea` (the `origin/main` base merged into
 | Switch to melee when a ranged target is close | Missing | `Camp::shoot_stage` continues handling the ranged task and retreats when the target is closer than `KEEP`; it does not switch the held ranged weapon to melee based on proximity. A melee weapon already held falls through to the melee attack path, but that is not a close-range switch. |
 | Ride boats | Missing | No boat-riding action is defined in `core/jobs.rs::Action` or planned in `core/work.rs::stage_profession`. |
 | Ride minecarts | Missing | No minecart-riding action is defined in `core/jobs.rs::Action` or planned in `core/work.rs::stage_profession`. |
+| Mount and ride horses | Missing | No horse mount, riding, or dismount action is defined in `core/jobs.rs::Action` or planned in `core/work.rs::stage_profession`. |
 | Trade with villagers | Missing | `core/traders.rs::trade_tick`/`trade_act` manage colony-side trading; no colonist task targets a villager in `core/work.rs`. |
 | Trade with wandering traders | Missing | Colony trade actions exist in `core/traders.rs`, but no colonist task targets a wandering trader in `core/work.rs`. |
 | Throw potions | Missing | No potion-throw task/action is present in `core/jobs.rs::Action` or colonist planner `core/work.rs`. |
