@@ -424,9 +424,14 @@ fn research_cost_icons_stay_in_note_and_fallback_is_readable() {
     let Body::Research(r) = &mut v.body else { panic!("research") };
     r.detail.as_mut().unwrap().materials.push(BuildMaterial { item: String::new(), name: Txt::lit("planks"), have: 2, need: 4 });
     let f = run(&v, 0, [0.0, 0.0]);
-    let note = compose::research_note_bounds([427.0, 240.0]);
-    let (at, size) = f.cmds.iter().find_map(|c| match c { Cmd::Item { item, at, size } if item == "minecraft:iron_ingot" => Some((at, size)), _ => None }).unwrap();
-    assert!(at[0] >= note[0] && at[1] >= note[1] && at[0] + size <= note[0] + note[2] && at[1] + size <= note[1] + note[3]);
+    let note = compose::research_note_bounds(f.size);
+    assert!(f.cmds.iter().any(|command| match command {
+        Cmd::Item { item, at, size } if item == "minecraft:iron_ingot" => {
+            at[0] >= note[0] && at[1] >= note[1]
+                && at[0] + size <= note[0] + note[2] && at[1] + size <= note[1] + note[3]
+        }
+        _ => false,
+    }));
     assert!(texts(&f).iter().any(|text| text == "planks 2/4"));
 }
 
@@ -606,10 +611,11 @@ fn dump_the_lane_c_windows_for_the_preview() {
 
 /// The texts of the research window's right page.
 fn right_page(f: &compose::Frame) -> Vec<String> {
+    let note = compose::research_note_bounds(f.size);
     f.cmds
         .iter()
         .filter_map(|c| match c {
-            Cmd::Text { text, at, .. } if at[0] == 216.0 => Some(text.clone()),
+            Cmd::Text { text, at, .. } if compose::inside(note, *at) => Some(text.clone()),
             _ => None,
         })
         .collect()
