@@ -1079,7 +1079,7 @@ impl EntityRenderLayer for CitizenLayer {
         let body_pose = forced_pose(brk).unwrap_or(look.pose);
         pose(root, body_pose, act, entity.age);
         if matches!(body_pose, 0 | 8) && look.brk == 0 {
-            if let Some(action) = ActionPose::from_code(look.action) {
+            if let Some(action) = ActionPose::from_code(look.action).filter(|a| *a != ActionPose::DrawBow || cue_at.elapsed().as_secs_f32() < 0.5) {
                 let elapsed = f32::from(look.action_ticks) / 100.0 + if action == ActionPose::DrawBow { 0.0 } else { cue_at.elapsed().as_secs_f32() * 20.0 };
                 let (pitch, yaw) = root.get_child("head").map_or((0.0, 0.0), |h| (h.x_rot, h.y_rot));
                 if let Some(rot) = action.rotations(elapsed, pitch, yaw) {
@@ -1474,6 +1474,12 @@ fn event_cue(uuid: u128, time: u64) -> Option<(u8, u16)> {
     (elapsed < action.duration() as u64).then_some((action.code(), (elapsed * 100) as u16))
 }
 
+fn live_draw_cue(body: &crate::core::body::Body, pose: u8, hand: &str, draw: Option<crate::core::bow_draw::DrawCue>, time: u64) -> Option<(u8, u16)> {
+    use crate::core::hand_use::{working_hands, Requirement, MIN_HAND_EFFICIENCY};
+    if !matches!(pose, 0 | 8) || hand.is_empty() || crate::core::ranged::is_crossbow(hand) || !working_hands(body, MIN_HAND_EFFICIENCY).supports(Requirement::TwoHanded) { return None; }
+    super::action_poses::bow_draw_cue(draw.map(|cue| (cue.started_at, cue.duration_ticks)), time)
+}
+
 fn movement_pose(pose: u8, engine_pose: Option<&str>, crouching: bool, swimming: bool) -> u8 {
     if matches!(pose, 3 | 7) || engine_pose == Some("sleeping") {
         return if pose == 0 { Pose::Lie as u8 } else { pose };
@@ -1556,7 +1562,7 @@ fn looks(host: &dyn ServerHost, level: LevelRef, time: u64) -> Looks {
                 let (main_stack, off_stack) = project_hands(&c.body, main_stack, off_stack);
                 let (hand, _) = project_hands(&c.body, Some(hand), None);
                 let hand = hand.unwrap_or_default();
-                let (action, action_ticks) = event_cue(c.uuid, time).or_else(|| {
+                let (action, action_ticks) = event_cue(c.uuid, time).or_else(|| live_draw_cue(&c.body, pose, &hand, camp.bow_draw_cue(c.id, time), time)).or_else(|| {
                     let task = c.task.as_ref()?;
                     let stage = task.stages.front()?;
                     if task.worked == 0 { return None; }
@@ -1896,6 +1902,22 @@ pub fn sync(host: &mut dyn ServerHost, level: LevelRef, time: u64) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn live_draw_tracks_progress_and_clears_when_interrupted_or_hands_fail() {
+        use crate::core::body::{Body, Kind, Side, State};
+        let mut body = Body::new();
+        let cue = crate::core::bow_draw::DrawCue { started_at: 10, duration_ticks: 20, aim: [1.0, 2.0, 3.0] };
+        assert_eq!(live_draw_cue(&body, 0, "minecraft:bow", Some(cue), 10), Some((ActionPose::DrawBow.code(), 0)));
+        assert_eq!(live_draw_cue(&body, 8, "minecraft:bow", Some(cue), 20), Some((ActionPose::DrawBow.code(), 50)));
+        assert_eq!(live_draw_cue(&body, 0, "minecraft:bow", None, 20), None);
+        assert_eq!(live_draw_cue(&body, 3, "minecraft:bow", Some(cue), 20), None);
+        assert_eq!(live_draw_cue(&body, 0, "minecraft:crossbow", Some(cue), 20), None);
+        assert_eq!(live_draw_cue(&body, 0, "", Some(cue), 20), None);
+        let hand = body.find(Kind::Hand, Side::Left).unwrap();
+        body.force_state(hand, State::Missing);
+        assert_eq!(live_draw_cue(&body, 0, "minecraft:bow", Some(cue), 20), None);
+    }
 
     #[test]
     fn movement_pose_matches_hitboxes_and_survives_viewport_wire() {
