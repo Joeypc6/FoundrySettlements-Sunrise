@@ -221,6 +221,7 @@ pub struct SunriseWorld<'h, 'c> {
     pub hands: Option<PlayerRef>,
     pub time: u64,
     pub night: bool,
+    pub power: Option<&'c crate::core::power::PowerGrid>,
 }
 
 /// BP1 fallback for the missing hurt hook: each colonist entity's health at the last poll (tick, health).
@@ -623,6 +624,15 @@ impl<'h, 'c> SunriseWorld<'h, 'c> {
 }
 
 impl World for SunriseWorld<'_, '_> {
+    fn raid_generators(&self, heart: Pos, radius: i32) -> Vec<Pos> {
+        let Some(power) = self.power else { return Vec::new() };
+        let home = crate::core::claims::chunk(heart);
+        power.loaded_generators().into_iter().map(|(pos, _, _)| pos).filter(|&pos| {
+            let at = crate::core::claims::chunk(pos);
+            (at[0] - home[0]).abs() <= radius && (at[1] - home[1]).abs() <= radius
+        }).collect()
+    }
+
     fn event_set_weather(&mut self, clear_ticks: i32, weather_ticks: i32, raining: bool, thundering: bool) -> bool {
         self.level.set_weather(&mut **self.host.borrow_mut(), clear_ticks, weather_ticks, raining, thundering)
     }
@@ -1788,6 +1798,25 @@ impl World for SunriseWorld<'_, '_> {
         let n = stack.count();
         cargo.inv_add(&*host, &stack);
         Ok(n)
+    }
+
+    fn route_pick_up(&mut self, c: ColonistId, handle: u64, own: Pos) -> bool {
+        let Some(uuid) = self.uuids.get(&c).copied() else { return false };
+        let Some(e) = self.creature(handle) else { return false };
+        let Some(me) = self.colonist_pos(c) else { return false };
+        let host = &mut **self.host.get_mut();
+        if host.current_transaction(|_, _| ()).is_some() { return false; }
+        let Some(item) = host.item_entity(e) else { return false };
+        let Some(at) = e.position(&*host) else { return false };
+        if !at.iter().all(|v| v.is_finite()) { return false; }
+        let foreign = super::townhall::foreign_claim(crate::core::camp::block_of(at), own);
+        if !crate::core::loose_items::eligible_metadata(item.age(&*host), item.pickup_delay(&*host), item.target(&*host), item.owner(&*host).is_some()) { return false; }
+        let Some(stack) = item.with_stack(&*host, |v| v.project()).flatten() else { return false };
+        let cargo = self.cargo.entry(uuid).or_default();
+        let free = cargo.inv_free(&*host, &ItemResource::of(&stack));
+        if !crate::core::loose_items::may_pick_up(me, at, crate::core::loose_items::Origin::Other, foreign, stack.count(), free) { return false; }
+        if !e.discard(host) { return false; }
+        cargo.inv_add(&*host, &stack) == stack.count()
     }
 
     fn sees(&self, c: ColonistId, target: u64) -> bool {

@@ -27,6 +27,18 @@ pub(crate) enum PowerNote {
     ChunkLoad([i32; 2]),
     ChunkUnload([i32; 2]),
     BlockSet { pos: Pos, node: Option<PowerNode> },
+    RaiderRepair(power::PowerRepairRecord),
+}
+
+pub(crate) fn raid_generator_repair(pos: Pos, block_id: &str, props: Vec<(String, String)>, claimed: bool, destroyed: bool) -> Option<power::PowerRepairRecord> {
+    if !claimed || !destroyed || !matches!(PowerNode::from_block(block_id, None), Some(PowerNode::Generator(_))) {
+        return None;
+    }
+    Some(power::PowerRepairRecord { pos, block_id: block_id.to_owned(), props, kind: power::PowerRepairKind::ExplodedMachine })
+}
+
+pub(crate) fn record_raider_repair(record: power::PowerRepairRecord) {
+    QUEUE.lock().unwrap_or_else(|e| e.into_inner()).push(PowerNote::RaiderRepair(record));
 }
 
 static QUEUE: Mutex<Vec<PowerNote>> = Mutex::new(Vec::new());
@@ -357,6 +369,10 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State,
             match note {
                 PowerNote::ChunkLoad(chunk) => state.power.on_chunk_load(chunk),
                 PowerNote::ChunkUnload(chunk) => state.power.on_chunk_unload(chunk),
+                PowerNote::RaiderRepair(record) => {
+                    state.power.record_repair(record);
+                    state.dirty = true;
+                }
                 PowerNote::BlockSet { pos, node } => {
                     state.power.on_chunk_load(power::chunk_of(pos));
                     match node {
@@ -683,5 +699,30 @@ fn apply_shocks(host: &mut dyn ServerHost, live_wires: &[(Pos, u32)]) {
                 let _ = p.entity().hurt(host, "minecraft:lightning_bolt", dmg, None, None);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod raid_repair_tests {
+    use super::*;
+
+    #[test]
+    fn only_destroyed_claimed_generators_get_one_repair_with_original_state() {
+        let pos = [17, 64, -4];
+        let id = power_machines::COMBUSTION_GEN_MV;
+        let props = vec![("facing".to_owned(), "west".to_owned())];
+        assert!(raid_generator_repair(pos, id, props.clone(), false, true).is_none());
+        assert!(raid_generator_repair(pos, id, props.clone(), true, false).is_none());
+        assert!(raid_generator_repair(pos, "minecraft:stone", props.clone(), true, true).is_none());
+        let record = raid_generator_repair(pos, id, props.clone(), true, true).unwrap();
+        let mut grid = power::PowerGrid::default();
+        grid.record_repair(record.clone());
+        grid.record_repair(record);
+        assert_eq!(grid.repairs().len(), 1);
+        assert_eq!(grid.repairs()[0].pos, pos);
+        assert_eq!(grid.repairs()[0].block_id, id);
+        assert_eq!(grid.repairs()[0].props, props);
+        let restored: power::PowerGrid = serde_json::from_str(&serde_json::to_string(&grid).unwrap()).unwrap();
+        assert_eq!(restored.repairs(), grid.repairs());
     }
 }

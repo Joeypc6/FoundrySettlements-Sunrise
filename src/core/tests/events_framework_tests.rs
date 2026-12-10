@@ -387,8 +387,65 @@ fn event_rules_validate_choices_and_bounds() {
     assert!(!decoded.events_enabled);
     assert_eq!(decoded.events_difficulty, "normal");
     assert_eq!(decoded.events_min_gap_days, 2);
+    for (key, category) in [
+        ("events_threat_big", "big threat"),
+        ("events_threat_small", "small threat"),
+        ("events_good", "good"),
+        ("events_neutral", "neutral"),
+        ("events_weather", "weather"),
+    ] {
+        assert_eq!(
+            r.set(key, "false").unwrap().to_english(),
+            format!("{key} = false. Controls scheduled {category} events.")
+        );
+        assert_eq!(r.get(key).as_deref(), Some("false"));
+        assert!(r.set(key, "maybe").is_err());
+    }
+    let decoded = Rules::decode(r#"{"events_enabled":false}"#);
+    assert!(decoded.events_threat_big && decoded.events_threat_small && decoded.events_good && decoded.events_neutral && decoded.events_weather);
     assert_eq!(EventSettings::of(&r).difficulty, EventDifficulty::Hard);
     assert_eq!(EventCategory::ThreatBig.key(), "threat_big");
+}
+
+#[test]
+fn disabled_event_category_is_removed_before_scheduled_selection() {
+    let categories = [
+        (EventCategory::ThreatBig, "events_threat_big"),
+        (EventCategory::ThreatSmall, "events_threat_small"),
+        (EventCategory::Good, "events_good"),
+        (EventCategory::Neutral, "events_neutral"),
+        (EventCategory::Weather, "events_weather"),
+    ];
+    for (category, key) in categories {
+        let mut reg = EventRegistry::empty();
+        reg.load_json(
+            "test:event",
+            &format!(r#"{{"category":"{}","effects":[{{"type":"mood","thought":"test"}}]}}"#, category.key()),
+        )
+        .unwrap();
+        let mut camp = test_camp(3);
+        camp.rt.trade.event_registry = Some(Arc::new(reg));
+        camp.rt.rules.set(key, "false").unwrap();
+        let def = camp.event_registry().get("test:event").unwrap().clone();
+        assert!(!camp.event_def_ok(&def, 10 * DAY), "{key}");
+        let mut w = EventMockWorld { time: 10 * DAY, ..Default::default() };
+        let now = w.time;
+        camp.trade.events.next_at = now;
+        camp.events_step(&mut w, now);
+        assert_eq!(camp.trade.events.count, 0, "disabled {key} must not be selected");
+        assert!(camp.trade.events.planned.is_none(), "disabled {key} must not be planned");
+    }
+}
+
+#[test]
+fn event_category_switches_default_on_preserve_existing_selection() {
+    let mut reg = EventRegistry::empty();
+    reg.load_json("test:event", r#"{"category":"neutral","effects":[{"type":"mood","thought":"test"}]}"#)
+        .unwrap();
+    let mut camp = test_camp(3);
+    camp.rt.trade.event_registry = Some(Arc::new(reg));
+    let def = camp.event_registry().get("test:event").unwrap().clone();
+    assert!(camp.event_def_ok(&def, 10 * DAY));
 }
 
 #[test]
