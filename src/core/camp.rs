@@ -621,6 +621,9 @@ pub use super::research_tree::Research;
 /// The camp's runtime state: rebuilt after load.
 #[derive(Clone, Debug, Default)]
 pub struct Runtime {
+    pub cure_no_doctor_notified: bool,
+    pub cure_candidates: Vec<(u64, u128)>,
+    pub cure_held: std::collections::BTreeSet<u128>,
     pub colony_chest_scan: super::colony_chests::Scan,
     /// #333: wild trees found so far, the scan row, and asks waiting to be shown (scope, colonist name).
     pub wood_found: Vec<Pos>,
@@ -3480,7 +3483,7 @@ impl Camp {
         let close = match stage.action {
             // FIRE-F4: a fighter goes to its spot, not just within reach of it (which may be in the fire).
             Action::Hold | Action::Sleep { .. } | Action::Watch | Action::Recreate { .. } | Action::Beat { .. } | Action::Splash { .. } => 2.0,
-            Action::Attack { .. } | Action::Interact { .. } | Action::BeatOut { .. } => MELEE2,
+            Action::Attack { .. } | Action::Interact { .. } | Action::BeatOut { .. } | Action::Trade { .. } => MELEE2,
             _ if super::animals::action_target(&stage.action).is_some() || super::mobs::action_target(&stage.action).is_some() => MELEE2,
             _ => REACH2,
         };
@@ -3691,6 +3694,13 @@ impl Camp {
     fn act(&mut self, i: usize, w: &mut dyn World, action: &Action, now: u64) -> Result<bool, Reason> {
         let id = self.colonists[i].id;
         match action {
+            Action::Trade { trader, item, count, buy } => {
+                let mut jobs = Vec::new();
+                self.plan_colonist_trade(w, &mut jobs);
+                let valid = jobs.iter().any(|j| matches!(&j.detail, Detail::Trade { trader: t, item: x, count: n, buy: b } if t == trader && x == item && n == count && b == buy));
+                let close = w.colonist_pos(id).zip(w.guest_pos(*trader)).is_some_and(|(a, b)| (0..3).map(|k| (a[k] - b[k]).powi(2)).sum::<f64>() <= 9.0);
+                if valid && close && self.colonist_exchange(w, *trader, item, *count, *buy, now) { Ok(true) } else { Err(Reason::NoStation) }
+            }
             Action::Take { from, face, item, count } => {
                 let got = w.take(id, *from, *face, item, *count)?;
                 self.settle(i, *from, item, *count);
@@ -5338,6 +5348,7 @@ pub fn still_open(job: &Job, w: &dyn World) -> bool {
 pub fn describe(job: &Job) -> Line {
     let at = |p: Pos| format!("{} {} {}", p[0], p[1], p[2]);
     match &job.detail {
+        Detail::Trade { item, .. } => line!("job.foundry_settlements.trade", "Trade %s", short(item)),
         Detail::Place { item, pos, .. } if matches!(job.key, JobKey::Fill { .. }) => line!("job.foundry_settlements.fill", "Fill %s", at(*pos)),
         Detail::Place { item, pos, .. } => line!("job.foundry_settlements.place", "Place %s at %s", short(item), at(*pos)),
         Detail::Clear { .. } => line!("job.foundry_settlements.clear", "Clear %s", at(job.at)),
