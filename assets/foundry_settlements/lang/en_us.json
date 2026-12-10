@@ -2976,6 +2976,7 @@
   "ui.foundry_settlements.activity_drafted": "Drafted",
   "ui.foundry_settlements.activity_fleeing": "Fleeing",
   "config.foundry_settlements.zombie_infection": "Colonist zombie infection",
+  "config.foundry_settlements.horse_riding": "Colonist horse riding",
   "block.foundry_settlements.compacted_plasteel": "Compacted Plasteel",
   "block.foundry_settlements.deepslate_compacted_plasteel": "Deepslate Compacted Plasteel",
   "block.foundry_settlements.silver_ore": "Silver Ore",

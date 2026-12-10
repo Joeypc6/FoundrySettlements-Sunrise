@@ -432,7 +432,7 @@ impl Camp {
         let n = o.size.cost() * mat.volume;
         self.fetch(w, &mat.item, n, table, cargo, stages, reserved)?;
         let recipe = Recipe { inputs: vec![(mat.item.clone(), n)], output: o.size.block().to_owned(), count: 1 };
-        stages.push(Stage::timed(table, Action::Craft { recipe }, o.size.work_ticks()));
+        stages.push(Stage::timed(table, Action::Craft { recipe }, mat.work_ticks(o.size, &w.material_data())));
         let props = vec![("material".to_owned(), mat.slot.to_string())];
         stages.push(Stage::timed(spot, Action::Place { pos: spot, item: o.size.block().to_owned(), block: String::new(), yaw: None, props }, 10));
         Ok(())
@@ -440,7 +440,7 @@ impl Camp {
 
     /// A sculptor set a sculpture down: roll its quality, give it its subject, record it, and close the
     /// order. Called by the Place action of a `Sculpt` job.
-    pub(crate) fn sculpture_placed(&mut self, i: usize, pos: Pos, now: u64) {
+    pub(crate) fn sculpture_placed(&mut self, i: usize, pos: Pos, now: u64, w: &dyn World) {
         let Some(super::camp::TaskKind::Job(JobKey::Sculpt { order })) = self.colonists[i].task.as_ref().map(|t| t.kind.clone()) else { return };
         let Some(k) = self.studio.orders.iter().position(|o| o.id == order) else { return };
         let o = self.studio.orders.remove(k);
@@ -448,7 +448,7 @@ impl Camp {
         let quality = roll_quality(self.colonists[i].skill(Work::Art), seed);
         let subject = self.sculpture_subject(o.about, seed);
         let mat = sculpture_materials::resolve_or_category(o.material_id.as_deref(), o.material);
-        let beauty_val = (o.size.base_beauty() * mat.beauty_factor * quality.beauty_factor()).round() as i32;
+        let beauty_val = mat.beauty(o.size, quality, &w.material_data());
         self.studio.placed.retain(|p| p.pos != pos);
         self.studio.placed.push(Placed {
             pos,

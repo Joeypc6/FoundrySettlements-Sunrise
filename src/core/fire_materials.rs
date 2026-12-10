@@ -102,6 +102,14 @@ pub fn sculpture(material: super::sculpture::Material) -> Option<Material> {
     }
 }
 
+pub fn sculpture_with_data(material: &super::sculpture_materials::SculptureMaterial, data: &super::materials::MaterialData) -> Option<Material> {
+    match material.properties(data) {
+        Some(row) if row.flammability > 0.0 => m(row.flammability, 60.0 * row.max_hp_factor),
+        Some(_) => None,
+        None => sculpture(material.category),
+    }
+}
+
 /// Vanilla's odds as a class (`(ignite, burn)`), for blocks the table doesn't know.
 pub fn by_odds(odds: Option<(i32, i32)>) -> Option<Material> {
     match odds {
@@ -227,6 +235,9 @@ pub fn at(w: &dyn World, p: Pos, special: &dyn Fn(Pos, &str) -> Option<Option<Ma
         _ => w.block_id(p)?,
     };
     if is_fire(&id) || wet_through(w, p) {
+        return None;
+    }
+    if w.block_in_tag(p, "foundry_settlements:fireproof") {
         return None;
     }
     if let Some(class) = special(p, &id) {

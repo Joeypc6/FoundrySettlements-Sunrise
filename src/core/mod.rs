@@ -55,6 +55,7 @@ pub mod colony_chests;
 #[cfg(test)]
 mod colony_chests_tests;
 pub mod map;
+pub mod materials;
 pub mod mine_ask;
 pub mod colony_build;
 pub mod colony_distance;
@@ -99,6 +100,7 @@ pub mod gore;
 pub mod garments;
 pub mod hall;
 pub mod health;
+pub mod damage_types;
 #[cfg(test)]
 mod health_tests;
 pub mod hearth;
@@ -852,6 +854,7 @@ pub fn short(id: &str) -> &str {
 /// The game, as the camp sees it. Reads are cheap; actions run the game's own rules and say what
 /// actually happened. Implemented by `crate::engine` and by the tests' mock.
 pub trait World {
+    fn material_data(&self) -> std::sync::Arc<materials::MaterialData> { std::sync::Arc::new(materials::MaterialData::default()) }
     fn set_traversal(&mut self, _c: ColonistId, _traversal: pathing::Traversal) {}
     /// Atomically consume the doctor's serum and restore the corpse using the player revival policy; failure must change nothing.
     fn revive_doctor(&mut self, _camp: &mut camp::Camp, _doctor: ColonistId, _corpse: u32, _pos: Pos, _now: u64) -> Result<(), Reason> {
@@ -889,6 +892,10 @@ pub trait World {
     /// When the colonist last gained new ground along its own path; `None` while it has none.
     fn walk_progress(&self, _c: ColonistId) -> Option<u64> {
         None
+    }
+    /// Consume a request to try the ordinary stuck-colonist recovery.
+    fn take_stuck_recovery_request(&mut self, _c: ColonistId) -> bool {
+        false
     }
     /// Searches the colonist's path again.
     fn repath(&mut self, _c: ColonistId) {}

@@ -764,6 +764,7 @@ impl<'h, 'c> SunriseWorld<'h, 'c> {
 }
 
 impl World for SunriseWorld<'_, '_> {
+    fn material_data(&self) -> std::sync::Arc<crate::core::materials::MaterialData> { super::materials::data() }
     fn set_traversal(&mut self, c: ColonistId, traversal: crate::core::pathing::Traversal) {
         self.traversal.insert(c, traversal);
     }
@@ -814,6 +815,11 @@ impl World for SunriseWorld<'_, '_> {
 
     fn walk_to(&mut self, c: ColonistId, target: Pos, speed: f64) {
         if let Some(&e) = self.entities.get(&c) {
+            if let Some(&uuid) = self.uuids.get(&c) { super::horse_nav::request_route(uuid, target); }
+            if super::horse_nav::block_walk(&mut **self.host.get_mut(), self.level, e) {
+                super::pathing::stop(&mut **self.host.get_mut(), self.level, e);
+                return;
+            }
             let traversal = self.traversal.get(&c).copied().unwrap_or(crate::core::pathing::Traversal { swim: false, climb: false });
             super::pathing::walk_with_traversal(&mut **self.host.get_mut(), self.level, e, target, speed, self.time, Some(false), traversal);
         }
@@ -821,9 +827,18 @@ impl World for SunriseWorld<'_, '_> {
 
     fn sprint_to(&mut self, c: ColonistId, target: Pos, speed: f64) {
         if let Some(&e) = self.entities.get(&c) {
+            if let Some(&uuid) = self.uuids.get(&c) { super::horse_nav::request_route(uuid, target); }
+            if super::horse_nav::block_walk(&mut **self.host.get_mut(), self.level, e) {
+                super::pathing::stop(&mut **self.host.get_mut(), self.level, e);
+                return;
+            }
             let traversal = self.traversal.get(&c).copied().unwrap_or(crate::core::pathing::Traversal { swim: false, climb: false });
             super::pathing::walk_with_traversal(&mut **self.host.get_mut(), self.level, e, target, speed, self.time, Some(true), traversal);
         }
+    }
+
+    fn take_stuck_recovery_request(&mut self, c: ColonistId) -> bool {
+        self.entities.get(&c).is_some_and(|&e| super::horse_nav::take_recovery(&mut **self.host.get_mut(), self.level, e))
     }
 
     fn stop(&mut self, c: ColonistId) {

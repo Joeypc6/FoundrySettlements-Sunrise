@@ -107,3 +107,144 @@ fn every_part_item_has_its_placed_block_in_every_stage() {
         assert!(en.get(&key).is_some() && de.get(&key).is_some(), "{key}");
     }
 }
+
+/// Sunrise refuses to start when a shape names a state the block's template doesn't have.
+#[test]
+fn block_shapes_name_exactly_the_facings_of_their_template() {
+    let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("data/foundry_settlements/sunrise/block");
+    let mut checked = 0;
+    for entry in std::fs::read_dir(&dir).expect("block dir") {
+        let path = entry.expect("entry").path();
+        let json: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).expect("read")).expect("json");
+        let facings: &[&str] = match json["template"].as_str() {
+            Some("minecraft:white_glazed_terracotta") => &["east", "north", "south", "west"],
+            Some("minecraft:barrel") => &["down", "east", "north", "south", "up", "west"],
+            _ => continue,
+        };
+        for key in ["shapes", "collision_shapes"] {
+            let shape = &json[key];
+            if shape["properties"] != serde_json::json!(["facing"]) {
+                continue;
+            }
+            let mut named: Vec<&str> = shape["values"].as_object().expect("values").keys().map(String::as_str).collect();
+            named.sort_unstable();
+            assert_eq!(named, facings, "{}: {key}", path.display());
+            checked += 1;
+        }
+    }
+    assert!(checked > 0);
+}
+
+/// `engine/freezer.rs` gives these blocks the barrel's block entity, so they keep the barrel's states too.
+#[test]
+fn storage_machines_keep_the_barrel_template() {
+    for name in ["ice_box", "electric_freezer", "electric_furnace"] {
+        let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!("data/foundry_settlements/sunrise/block/{name}.json"));
+        let json: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(path).expect("read")).expect("json");
+        assert_eq!(json["template"], "minecraft:barrel", "{name}");
+    }
+}
+
+fn model_has_open_corner(model: &serde_json::Value) -> Option<bool> {
+    let elements = model.get("elements")?.as_array()?;
+    if elements.is_empty() {
+        return None;
+    }
+    let mut boxes = Vec::new();
+    for element in elements {
+        if element.get("rotation").is_some() {
+            return None;
+        }
+        let from = element.get("from")?.as_array()?;
+        let to = element.get("to")?.as_array()?;
+        if from.len() != 3 || to.len() != 3 {
+            return None;
+        }
+        let mut bounds = [[0.0; 3]; 2];
+        for axis in 0..3 {
+            bounds[0][axis] = from[axis].as_f64()?;
+            bounds[1][axis] = to[axis].as_f64()?;
+            if bounds[0][axis] > bounds[1][axis] {
+                return None;
+            }
+        }
+        boxes.push(bounds);
+    }
+    for x in [0.001, 15.999] {
+        for y in [0.001, 15.999] {
+            for z in [0.001, 15.999] {
+                let point = [x, y, z];
+                if !boxes.iter().any(|bounds| (0..3).all(|i| bounds[0][i] <= point[i] && point[i] <= bounds[1][i])) {
+                    return Some(true);
+                }
+            }
+        }
+    }
+    Some(false)
+}
+
+fn referenced_models<'a>(value: &'a serde_json::Value, models: &mut Vec<&'a str>) {
+    match value {
+        serde_json::Value::Object(fields) => {
+            for (key, value) in fields {
+                if key == "model" {
+                    if let Some(model) = value.as_str() {
+                        models.push(model);
+                    }
+                } else {
+                    referenced_models(value, models);
+                }
+            }
+        }
+        serde_json::Value::Array(values) => {
+            for value in values {
+                referenced_models(value, models);
+            }
+        }
+        _ => {}
+    }
+}
+
+#[test]
+fn open_corner_classification_is_conservative() {
+    use serde_json::json;
+    assert_eq!(model_has_open_corner(&json!({"elements": [{"from": [0, 0, 0], "to": [16, 16, 16]}]})), Some(false));
+    assert_eq!(model_has_open_corner(&json!({"elements": [{"from": [0, 0, 0], "to": [8, 16, 16]}, {"from": [8, 0, 0], "to": [16, 16, 16]}]})), Some(false));
+    assert_eq!(model_has_open_corner(&json!({"elements": [{"from": [1, 0, 0], "to": [15, 16, 16]}]})), Some(true));
+    assert_eq!(model_has_open_corner(&json!({"elements": [{"from": [1, 0, 0], "to": [15, 16, 16], "rotation": {}}]})), None);
+    assert_eq!(model_has_open_corner(&json!({"parent": "minecraft:block/cube_all"})), None);
+}
+
+#[test]
+fn registered_models_with_open_corners_do_not_occlude() {
+    let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let blocks = root.join("data/foundry_settlements/sunrise/block");
+    let mut partial = std::collections::BTreeSet::new();
+    let mut failures = Vec::new();
+    for entry in std::fs::read_dir(blocks).expect("block registrations") {
+        let path = entry.expect("block entry").path();
+        if path.extension().is_none_or(|ext| ext != "json") { continue; }
+        let name = path.file_stem().unwrap().to_str().unwrap();
+        let registration: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        let state_path = root.join(format!("assets/foundry_settlements/blockstates/{name}.json"));
+        if !state_path.is_file() { continue; }
+        let state: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&state_path).unwrap()).unwrap();
+        let mut models = Vec::new();
+        referenced_models(&state, &mut models);
+        for model in models {
+            let Some(local) = model.strip_prefix("foundry_settlements:") else { continue };
+            let model_path = root.join(format!("assets/foundry_settlements/models/{local}.json"));
+            let model_json: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&model_path).unwrap_or_else(|e| panic!("{}: {e}", model_path.display()))).unwrap();
+            if model_has_open_corner(&model_json) == Some(true) {
+                partial.insert(name.to_owned());
+                if registration.pointer("/properties/occludes") != Some(&serde_json::Value::Bool(false)) {
+                    failures.push(format!("{name}: {model}"));
+                }
+            }
+        }
+    }
+    for name in ["hive", "electric_workshop", "combustion_generator_lv", "combustion_generator_mv", "solar_panel_ulv", "steam_turbine_lv", "transformer_ulv_lv", "transformer_lv_mv", "transformer_mv_hv", "battery_buffer_lv_1", "animal_bed", "prisoner_cot"] {
+        assert!(partial.contains(name), "{name}: expected an applicable model with an open corner");
+    }
+    assert!(failures.is_empty(), "open-corner models require properties.occludes=false: {}", failures.join(", "));
+}

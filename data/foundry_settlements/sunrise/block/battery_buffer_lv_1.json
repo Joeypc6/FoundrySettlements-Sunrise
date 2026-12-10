@@ -3,6 +3,7 @@
   "properties": {
     "hardness": 3.0,
     "explosion_resistance": 6.0,
-    "sounds": "minecraft:iron_block"
+    "sounds": "minecraft:iron_block",
+    "occludes": false
   }
 }

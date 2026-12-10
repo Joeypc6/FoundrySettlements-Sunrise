@@ -1,0 +1,8 @@
+{
+  "foundry_settlements:cut": { "armour": "sharp", "injury": "cut" },
+  "foundry_settlements:stab": { "armour": "sharp", "injury": "stab" },
+  "foundry_settlements:bullet": { "armour": "sharp", "injury": "bullet" },
+  "foundry_settlements:blunt": { "armour": "blunt", "injury": "blunt" },
+  "foundry_settlements:burn": { "armour": "heat", "injury": "burn" },
+  "foundry_settlements:bite": { "armour": "sharp", "injury": "bite" }
+}
