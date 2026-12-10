@@ -168,6 +168,7 @@ fn every_screen(f: &Fixture) -> Vec<Screen> {
         Citizens,
         Colonist(f.worker),
         Stock,
+        StockStorage(0),
         Research,
         Orders,
         Prison,
@@ -184,15 +185,17 @@ fn every_screen(f: &Fixture) -> Vec<Screen> {
         HutTab(f.wp, 1),
         ColonistTab(f.worker, 2),
         Bench,
+        Butcher([0, 64, 0]),
         Activity,
         Factions { faction: 0, pane: 0 },
         Reactivate { pos: [0, 64, 0] },
         Work,
         Build(0),
+        Person(901),
     ];
     for s in all {
         match s {
-            Work | Camp | Citizens | Colonist(_) | Stock | Research | Orders | Prison | Arrest | Trade | Requests | Hut(_) | Rooms | Room(_) | Permissions(_) | Operations(_) | OperationPart(..) | WorkOrders(_) | HutTab(..) | ColonistTab(..) | Bench | Activity | Factions { .. } | Reactivate { .. } | Build(_) => {}
+            Work | Camp | Citizens | Colonist(_) | Stock | StockStorage(_) | Research | Orders | Prison | Arrest | Trade | Requests | Hut(_) | Rooms | Room(_) | Permissions(_) | Operations(_) | OperationPart(..) | WorkOrders(_) | HutTab(..) | ColonistTab(..) | Bench | Butcher(_) | Activity | Factions { .. } | Reactivate { .. } | Build(_) | Person(_) => {}
             // ANIMALS/MOBS/INFESTATION: nothing opens these until U1, U2, G1 and I7 draw them; they then join `all`.
             Animals(_) | Animal(_) | HutAnimals(_) | Golems | Infestation | Letter(_) => {}
         }

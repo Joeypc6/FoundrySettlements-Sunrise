@@ -75,20 +75,49 @@ pub(crate) fn colonist_interact_target(s: &State, uuid: u128) -> Option<(CampKey
     s.camps.iter().find_map(|c| c.by_uuid(uuid).map(|id| ((c.owner, c.name.clone()), id)))
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PersonRoute {
+    Trade,
+    Colonist(crate::core::ColonistId),
+    Card,
+}
+
+fn person_interact_target(s: &State, uuid: u128, viewer: u128) -> Option<(CampKey, PersonRoute)> {
+    s.camps.iter().find_map(|camp| {
+        let key = (camp.owner, camp.name.clone());
+        if let Some(caravan) = camp.trade.caravan.as_ref().filter(|caravan| caravan.uuid == uuid) {
+            return Some((key, if caravan.departing { PersonRoute::Card } else { PersonRoute::Trade }));
+        }
+        if let Some(id) = camp.by_uuid(uuid) {
+            return Some((key, if !camp.admits(viewer) || camp.colonists[camp.index(id)?].prisoner.is_some() { PersonRoute::Card } else { PersonRoute::Colonist(id) }));
+        }
+        if camp.trade.guests.iter().any(|guest| guest.uuid == uuid) {
+            return Some((key, PersonRoute::Card));
+        }
+        None
+    })
+}
+
 pub fn colonist_interact(host: &mut dyn ServerHost, event: &EntityInteractEvent<'_>) -> Option<InteractionResult> {
-    if event.hand != Hand::Main {
+    if event.kind != super::COLONIST {
         return None;
     }
-    let id = u32::try_from(event.entity).ok()?;
-    let entity = host.entity(id)?;
-    let uuid = entity.uuid(host)?;
-    let player = host.players().acting_player()?;
-    let target = match try_with_state(|s| colonist_interact_target(s, uuid)) {
-        None => return Some(InteractionResult::Pass),
-        Some(None) => return None,
-        Some(Some(found)) => found,
-    };
-    let _ = open_in(host, player, target.0, Screen::Colonist(target.1));
+    let id = u32::try_from(event.entity).ok();
+    let uuid = id.and_then(|id| host.entity(id)).and_then(|entity| entity.uuid(host));
+    if event.hand == Hand::Main {
+        if let Some(player) = host.players().acting_player() {
+            let target = uuid.and_then(|uuid| try_with_state(|s| person_interact_target(s, uuid, player.uuid())).flatten());
+            let Some((camp_id, route)) = target else { return Some(InteractionResult::Success) };
+            let screen = match route {
+                PersonRoute::Trade => Some(Screen::Trade),
+                PersonRoute::Colonist(id) => Some(Screen::Colonist(id)),
+                PersonRoute::Card => uuid.map(Screen::Person),
+            };
+            if let Some(screen) = screen {
+                let _ = open_in(host, player, camp_id, screen);
+            }
+        }
+    }
     Some(InteractionResult::Success)
 }
 
@@ -199,8 +228,8 @@ fn with_camp<R>(host: &mut dyn ServerHost, camp_id: &CampKey, screen: Screen, vi
         // The overview's food, the stock the stock window lists, and the bills of the body sheet and the operations windows are
         // judged by (the doctor's medicine and parts).
         let bills = matches!(screen, Screen::ColonistTab(_, slot) if slot == ui::registry::slot(&ui::body::OPERATIONS));
-        if bills || matches!(screen, Screen::Camp | Screen::Stock | Screen::Trade | Screen::Bench | Screen::Golems | Screen::Operations(_) | Screen::OperationPart(..) | Screen::Build(_)) {
-            if camp.rt.stockpiles.is_empty() && matches!(screen, Screen::Stock | Screen::Trade | Screen::Camp | Screen::Bench) {
+        if bills || matches!(screen, Screen::Camp | Screen::Stock | Screen::Trade | Screen::Bench | Screen::Butcher(_) | Screen::Golems | Screen::Operations(_) | Screen::OperationPart(..) | Screen::Build(_)) {
+            if camp.rt.stockpiles.is_empty() && matches!(screen, Screen::Stock | Screen::Trade | Screen::Camp | Screen::Bench | Screen::Butcher(_)) {
                 camp.plan(&mut w);
             }
             for &p in &camp.rt.stockpiles {
@@ -212,6 +241,16 @@ fn with_camp<R>(host: &mut dyn ServerHost, camp_id: &CampKey, screen: Screen, vi
                 live.stock_entries = crate::core::stock::aggregate(&camp, &w, true);
             } else if screen == Screen::Trade {
                 live.stock_entries = crate::core::stock::aggregate(&camp, &w, false);
+            }
+        }
+        if matches!(screen, Screen::StockStorage(_)) {
+            let mut seen = std::collections::BTreeSet::new();
+            for &pos in camp.colony_chests.known.iter().chain(camp.rt.stockpiles.iter()) {
+                let Some(members) = camp.storage_access_members(&w, pos) else { continue };
+                if members.iter().any(|p| seen.contains(p)) { continue; }
+                let kept_out = members.iter().any(|p| camp.colony_chests.kept_out.contains(p));
+                seen.extend(members);
+                live.storage_access.push((pos, kept_out));
             }
         }
         if matches!(screen, Screen::Build(_)) && camp.rt.mods.is_empty() {
@@ -267,6 +306,9 @@ pub(crate) fn run_click(s: &mut State, uuid: u128, camp_id: &CampKey, screen: Sc
     if !camp.admits(uuid) {
         return None;
     }
+    if let Screen::Butcher(pos) = screen {
+        if !crate::core::claims::Claim::of(camp).holds(pos) { return None }
+    }
     if screens::click_needs(click).is_some_and(|need| !camp.can(uuid, need)) {
         return Some(screen);
     }
@@ -316,6 +358,14 @@ pub(crate) fn window_button(host: &mut dyn ServerHost, uuid: u128, raw: i32) {
     let Some(id) = Id::decode(raw) else { return };
     let Some((camp_id, screen, click)) = with_state(|s| window_click(s, uuid, id)) else { return };
     let Some(player) = host.player(uuid) else { return };
+    if let Screen::Butcher(pos) = screen {
+        let near = player.entity().position(&*host).is_some_and(|at| {
+            let d = [at[0] - f64::from(pos[0]) - 0.5, at[1] - f64::from(pos[1]) - 0.5, at[2] - f64::from(pos[2]) - 0.5];
+            d.iter().map(|v| v * v).sum::<f64>() <= 64.0
+        });
+        let present = player.entity().level(&*host).filter(|level| level.dimension().id(&*host) == Some(DIMENSION)).and_then(|l| l.block_state(&*host, pos)).and_then(|s| s.block().id(&*host)).is_some_and(|id| id == crate::core::animals::BUTCHER_TABLE);
+        if !near || !present { return }
+    }
     // REPAIR-RP2 / REPAIR-RP5
     if matches!(click, Click::DamageClear { .. } | Click::DamageRepair { .. }) {
         super::damage::drain_now(host);
@@ -347,6 +397,11 @@ pub(crate) fn window_button(host: &mut dyn ServerHost, uuid: u128, raw: i32) {
         handle_zone_remove_mode(host, player, uuid, camp_id, screen);
         return;
     }
+    if let Click::ToggleStorage { pos } = click {
+        toggle_storage(host, uuid, &camp_id, pos);
+        go_next(host, player, uuid, camp_id, screen, Some(screen), id.scroll);
+        return;
+    }
     // MOBS P1: PackLoad / PackUnload move real ItemStacks between player and animal cargo.
     if let Click::Mob(ref mc @ (crate::core::mobs::MobClick::PackLoad { .. } | crate::core::mobs::MobClick::PackUnload { .. })) = click {
         let allowed = with_state(|s| {
@@ -370,6 +425,18 @@ pub(crate) fn window_button(host: &mut dyn ServerHost, uuid: u128, raw: i32) {
     let lookup = &*host;
     let next = with_state(|s| run_click(s, uuid, &camp_id, screen, &click, id.right, &|st, b, l| super::buildings::styled(lookup, st, b, l)));
     go_next(host, player, uuid, camp_id, screen, next, id.scroll);
+}
+
+fn toggle_storage(host: &mut dyn ServerHost, uuid: u128, camp_id: &CampKey, pos: crate::core::Pos) {
+    let Some(level) = host.level(DIMENSION) else { return };
+    with_state(|state| {
+        let Some(i) = state.camps.iter().position(|c| c.owner == camp_id.0 && c.name == camp_id.1) else { return };
+        let mut camp = std::mem::replace(&mut state.camps[i], crate::core::camp::Camp::new(0, "", [0, 0, 0]));
+        let time = level.game_time(&*host).unwrap_or(0).max(0) as u64;
+        let w = world::SunriseWorld { host: RefCell::new(&mut *host), level, entities: HashMap::new(), cargo: &mut state.cargo, known: RefCell::new(&mut state.creatures), uuids: HashMap::new(), hands: None, time, night: false };
+        if camp.toggle_storage_access(&w, uuid, pos) { state.dirty = true; }
+        state.camps[i] = camp;
+    });
 }
 
 pub fn start_placement(host: &mut dyn ServerHost, player: PlayerRef, camp_id: CampKey, entry: &crate::core::build_menu::Entry) {
@@ -882,6 +949,28 @@ mod window_tests {
         let c = &s.camps[0].colonists[0];
         assert_eq!(colonist_interact_target(&s, c.uuid), Some((key, c.id)));
         assert_eq!(colonist_interact_target(&s, 0xDEAD_BEEF), None);
+    }
+
+    #[test]
+    fn person_routing_uses_authoritative_identity_and_trader_camp() {
+        use crate::core::traders::{Caravan, Kind};
+        let mut first = camp();
+        let mut second = crate::core::camp::Camp::new(8, "Second", [900, 64, 0]);
+        first.trade.caravan = Some(Caravan { uuid: 0xA001, kind: Kind::Bulk, name: "First trader".into(), faction: 0, arrived: 0, leaves: 100, purse: 0, offers: Vec::new(), captives: Vec::new(), spot: [0, 64, 0], edge: [0, 64, 0], departing: false, met: true, missing: 0, pack_animals: Vec::new() });
+        second.trade.caravan = Some(Caravan { uuid: 0xB001, kind: Kind::Bulk, name: "Second trader".into(), faction: 0, arrived: 0, leaves: 100, purse: 0, offers: Vec::new(), captives: Vec::new(), spot: [900, 64, 0], edge: [900, 64, 0], departing: false, met: true, missing: 0, pack_animals: Vec::new() });
+        let first_key = (first.owner, first.name.clone());
+        let second_key = (second.owner, second.name.clone());
+        let mut s = State::default();
+        s.camps.extend([first, second]);
+        assert_eq!(person_interact_target(&s, 0xA001, s.camps[0].owner), Some((first_key.clone(), PersonRoute::Trade)));
+        assert_eq!(person_interact_target(&s, 0xB001, s.camps[0].owner), Some((second_key, PersonRoute::Trade)));
+        assert_eq!(person_interact_target(&s, 7_000, s.camps[0].owner), Some((first_key.clone(), PersonRoute::Card)));
+        assert_eq!(person_interact_target(&s, 600, s.camps[0].owner), Some((first_key.clone(), PersonRoute::Card)));
+        assert_eq!(person_interact_target(&s, 100, s.camps[0].owner).map(|(_, route)| route), Some(PersonRoute::Colonist(s.camps[0].colonists[0].id)));
+        assert_eq!(person_interact_target(&s, 100, 0xDEAD), Some((first_key.clone(), PersonRoute::Card)));
+        s.camps[0].trade.caravan.as_mut().unwrap().departing = true;
+        assert_eq!(person_interact_target(&s, 0xA001, s.camps[0].owner), Some((first_key, PersonRoute::Card)));
+        assert_eq!(person_interact_target(&s, 0xDEAD, s.camps[0].owner), None);
     }
 
     #[test]
