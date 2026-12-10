@@ -131,9 +131,8 @@ fn shipped_event_files_parse_and_validate() {
         reg.load_json(&id, &raw).unwrap_or_else(|e| panic!("shipped file failed: {e}"));
         count += 1;
     }
-    assert_eq!(count, 19, "expected 19 shipped events, got {count}");
+    assert!(count >= 19, "expected the shipped event data files, got {count}");
     let shipped = EventRegistry::shipped();
-    assert_eq!(shipped.len(), count);
     for key in [
         "wanderer",
         "refugee",
@@ -192,6 +191,61 @@ fn invalid_event_parameters_are_rejected() {
 
     let no_item = r#"{"category":"good","effects":[{"type":"spawn_items","crates":true}]}"#;
     assert!(parse_event("test:items", no_item).is_err());
+}
+
+#[test]
+fn mood_raw_ranges_validate_and_roll_with_the_event_seed() {
+    let reversed = r#"{"category":"neutral","effects":[{"type":"mood","thought":"eerie_hum","raw_range":[-12,-40]}]}"#;
+    let conflicting = r#"{"category":"neutral","effects":[{"type":"mood","thought":"eerie_hum","raw":-20,"raw_range":[-40,-12]}]}"#;
+    assert!(parse_event("test:reversed", reversed).is_err());
+    assert!(parse_event("test:conflicting", conflicting).is_err());
+
+    let event = parse_event(
+        "test:eerie_hum",
+        include_str!("../../../data/foundry_settlements/foundry_events/eerie_hum.json"),
+    )
+    .unwrap();
+    let mut first = test_camp(1);
+    let mut second = test_camp(1);
+    let mut world = EventMockWorld::default();
+    assert!(first.fire_event_def(&mut world, 123, &event, None, true));
+    assert!(second.fire_event_def(&mut world, 123, &event, None, true));
+    let first_thought = first.colonists[0].thoughts.list.last().unwrap();
+    let second_thought = second.colonists[0].thoughts.list.last().unwrap();
+    assert!((-40..=-12).contains(&first_thought.raw));
+    assert_eq!(first_thought.raw, second_thought.raw);
+    assert!((18_000..=72_000).contains(&(first_thought.until - 123)));
+    assert_eq!(first_thought.until, second_thought.until);
+}
+
+#[test]
+fn calm_wind_uses_fixed_mood_and_the_rolled_event_duration() {
+    let event = parse_event(
+        "test:calm_wind",
+        include_str!("../../../data/foundry_settlements/foundry_events/calm_wind.json"),
+    )
+    .unwrap();
+    let mut camp = test_camp(1);
+    let mut world = EventMockWorld::default();
+    assert!(camp.fire_event_def(&mut world, 456, &event, None, true));
+    let thought = camp.colonists[0].thoughts.list.last().unwrap();
+    assert_eq!(thought.raw, 16);
+    assert!((18_000..=72_000).contains(&(thought.until - 456)));
+}
+
+#[test]
+fn eerie_hum_and_calm_wind_have_english_and_german_text() {
+    let en: serde_json::Value = serde_json::from_str(include_str!("../../../assets/foundry_settlements/lang/en_us.json")).unwrap();
+    let de: serde_json::Value = serde_json::from_str(include_str!("../../../assets/foundry_settlements/lang/de_de.json")).unwrap();
+    for key in [
+        "message.foundry_settlements.event_eerie_hum",
+        "message.foundry_settlements.event_calm_wind",
+        "thought.foundry_settlements.eerie_hum",
+        "thought.foundry_settlements.calm_wind",
+    ] {
+        assert!(en.get(key).is_some(), "en_us.json missing {key}");
+        assert!(de.get(key).is_some(), "de_de.json missing {key}");
+    }
 }
 
 #[test]

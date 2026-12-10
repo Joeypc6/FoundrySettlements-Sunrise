@@ -316,6 +316,8 @@ pub enum EffectStep {
         #[serde(default)]
         raw: Option<i32>,
         #[serde(default)]
+        raw_range: Option<[i32; 2]>,
+        #[serde(default)]
         duration_days: Option<u32>,
         #[serde(default)]
         targets: MoodTargets,
@@ -410,9 +412,15 @@ impl EffectStep {
                     _ => Err("injury amount must be in (0, 100]".into()),
                 }
             }
-            EffectStep::Mood { thought, targets, .. } => {
+            EffectStep::Mood { thought, raw, raw_range, targets, .. } => {
                 if thought.trim().is_empty() {
                     return Err("mood effect requires a non-empty thought id".into());
+                }
+                if raw.is_some() && raw_range.is_some() {
+                    return Err("mood effect cannot set both raw and raw_range".into());
+                }
+                if raw_range.is_some_and(|[lo, hi]| lo > hi) {
+                    return Err("mood effect raw_range must be ordered".into());
                 }
                 if let MoodTargets::Random(0) = targets {
                     return Err("mood effect random target count must be at least 1".into());

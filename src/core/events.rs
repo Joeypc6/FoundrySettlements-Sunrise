@@ -665,7 +665,7 @@ impl Camp {
                 changed
             }
             EffectStep::Guest { kind } => self.begin_guest_event(w, now, kind.to_kind()),
-            EffectStep::Mood { thought, raw, duration_days, targets, area } => {
+            EffectStep::Mood { thought, raw, raw_range, duration_days, targets, area } => {
                 let origin = at.unwrap_or_else(|| self.hall.unwrap_or(self.center));
                 let mut indices: Vec<usize> = (0..self.colonists.len())
                     .filter(|&i| self.colonists[i].prisoner.is_none())
@@ -691,12 +691,17 @@ impl Camp {
                     .or(rolled_duration)
                     .or_else(|| known.map(|d| d.span))
                     .unwrap_or(DAY);
+                let mood_raw = raw_range.map(|[lo, hi]| {
+                    let low = i64::from(lo);
+                    let width = (i64::from(hi) - low + 1) as u64;
+                    (low + (roll(seed) % width) as i64) as i32
+                });
                 for i in indices {
                     let c = &mut self.colonists[i];
-                    if let (Some(kdef), None, None) = (known, raw, duration_days) {
+                    if let (Some(kdef), None, None, None) = (known, raw, raw_range, duration_days) {
                         c.thoughts.add(kdef, now, &c.traits);
                     } else {
-                        let pts = raw.or_else(|| known.map(|d| d.raw)).unwrap_or(0);
+                        let pts = raw.or(mood_raw).or_else(|| known.map(|d| d.raw)).unwrap_or(0);
                         c.thoughts.add_raw(thought, pts, span, 1, DEFAULT_MULT, now, None);
                     }
                 }
