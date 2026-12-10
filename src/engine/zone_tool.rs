@@ -585,7 +585,8 @@ pub fn interaction_key_mapping_triggered(host: &mut dyn ClientHost, event: &mut 
                     }
                     ZoneToolMode::RenameStockpile { pending: None } => {
                         let zones: Vec<_> = state.zones.iter().filter(|z| z.kind == ZoneKind::Stockpile).cloned().collect();
-                        send_action(host, &ClientAction::SelectStockpile { session: state.session, zone_id: aimed_zone(&*host, &zones) });
+                        let zone_id = aimed_zone(&*host, &zones);
+                        send_action(host, &ClientAction::SelectStockpile { session: state.session, zone_id });
                     }
                     ZoneToolMode::RenameStockpile { pending: Some(_) } => {}
                 }
