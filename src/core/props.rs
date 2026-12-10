@@ -72,6 +72,10 @@ fn resolve_tag(spec: &str) -> String {
 
 const FOUNDRY_RECIPE_JSONS: &[&str] = &[
     include_str!("../../data/foundry_settlements/recipe/animal_bed.json"),
+    include_str!("../../data/foundry_settlements/recipe/battery_buffer_ulv_1.json"),
+    include_str!("../../data/foundry_settlements/recipe/battery_buffer_lv_1.json"),
+    include_str!("../../data/foundry_settlements/recipe/battery_buffer_mv_1.json"),
+    include_str!("../../data/foundry_settlements/recipe/battery_buffer_hv_1.json"),
     include_str!("../../data/foundry_settlements/recipe/bell.json"),
     include_str!("../../data/foundry_settlements/recipe/butcher_table.json"),
     include_str!("../../data/foundry_settlements/recipe/billiards_table.json"),
@@ -103,6 +107,9 @@ const FOUNDRY_RECIPE_JSONS: &[&str] = &[
     include_str!("../../data/foundry_settlements/recipe/solar_panel_ulv.json"),
     include_str!("../../data/foundry_settlements/recipe/steam_turbine_lv.json"),
     include_str!("../../data/foundry_settlements/recipe/timber_frame.json"),
+    include_str!("../../data/foundry_settlements/recipe/transformer_ulv_lv.json"),
+    include_str!("../../data/foundry_settlements/recipe/transformer_lv_mv.json"),
+    include_str!("../../data/foundry_settlements/recipe/transformer_mv_hv.json"),
 ];
 
 const VANILLA_RECIPES: &[(&str, u32, &[(&str, u32)])] = &[
