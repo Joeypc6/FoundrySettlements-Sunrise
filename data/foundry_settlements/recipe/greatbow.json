@@ -1,0 +1,27 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "pattern": [
+    "M",
+    "B"
+  ],
+  "key": {
+    "M": "minecraft:iron_block",
+    "B": "minecraft:bow"
+  },
+  "result": {
+    "id": "minecraft:bow",
+    "count": 1,
+    "components": {
+      "minecraft:item_model": "foundry_settlements:greatbow",
+      "minecraft:item_name": {
+        "translate": "item.foundry_settlements.greatbow"
+      },
+      "minecraft:custom_data": {
+        "foundry_settlements": {
+          "weapon_profile": "foundry_settlements:greatbow"
+        }
+      }
+    }
+  }
+}

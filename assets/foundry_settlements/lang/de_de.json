@@ -3149,5 +3149,8 @@
   "message.foundry_settlements.pvp_opt_in_grace": "PvP kann während der Schutzfrist nach der Aktivierung nicht deaktiviert werden.",
   "message.foundry_settlements.config_revival_serum_loot": "%s = %s. Seltenes Wiederbelebungsserum kann in Truhen tiefer Bauwerke erscheinen.",
   "message.foundry_settlements.config_revival_serum_loot_off": "%s = %s. Truhen tiefer Bauwerke enthalten kein Wiederbelebungsserum.",
-  "config.foundry_settlements.ghost_contribute": "Blöcke zu Bauprojektionen beitragen"
+  "config.foundry_settlements.ghost_contribute": "Blöcke zu Bauprojektionen beitragen",
+  "item.foundry_settlements.short_bow": "Kurzbogen",
+  "item.foundry_settlements.recurve_bow": "Reflexbogen",
+  "item.foundry_settlements.greatbow": "Großbogen"
 }
