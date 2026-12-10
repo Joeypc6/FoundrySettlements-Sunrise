@@ -1,6 +1,55 @@
 use super::camp::Camp;
 use super::claims::Claim;
 use super::colony_chests::ColonyChests;
+use super::{BlockView, ColonistId, Counts, Face, Pos, Reason, Vec3, World};
+use std::collections::{BTreeMap, BTreeSet};
+
+#[derive(Default)]
+struct StorageWorld {
+    chunks: BTreeMap<[i32; 2], Vec<Pos>>,
+    foreign: BTreeSet<Pos>,
+}
+
+impl World for StorageWorld {
+    fn time(&self) -> u64 { 0 }
+    fn is_night(&self) -> bool { false }
+    fn colonist_pos(&self, _: ColonistId) -> Option<Vec3> { None }
+    fn walk_to(&mut self, _: ColonistId, _: Pos, _: f64) {}
+    fn stop(&mut self, _: ColonistId) {}
+    fn block(&self, _: Pos) -> BlockView { BlockView::Air }
+    fn container(&self, _: Pos) -> Option<Counts> { None }
+    fn storage_in_chunk(&self, chunk: [i32; 2]) -> Option<Vec<Pos>> { self.chunks.get(&chunk).cloned() }
+    fn foreign_claim(&self, pos: Pos, _: Pos) -> bool { self.foreign.contains(&pos) }
+    fn cargo(&self, _: ColonistId) -> Counts { Counts::new() }
+    fn take(&mut self, _: ColonistId, _: Pos, _: Face, _: &str, _: u32) -> Result<u32, Reason> { Ok(0) }
+    fn put(&mut self, _: ColonistId, _: Pos, _: Face, _: &str, _: u32) -> Result<u32, Reason> { Ok(0) }
+    fn place(&mut self, _: ColonistId, _: Pos, _: &str, _: Option<f32>, _: &[(String, String)]) -> Result<(), Reason> { Ok(()) }
+    fn harvest(&mut self, _: ColonistId, _: Pos) -> Result<(), Reason> { Ok(()) }
+    fn use_on(&mut self, _: ColonistId, _: Pos, _: &str) -> Result<(), Reason> { Ok(()) }
+    fn eat(&mut self, _: ColonistId, _: &str) -> Result<u32, Reason> { Ok(0) }
+    fn sleep(&mut self, _: ColonistId, _: Option<Pos>) -> Result<(), Reason> { Ok(()) }
+}
+
+#[test]
+fn scans_loaded_claim_chunks_and_keeps_cache_for_unloaded_chunks() {
+    let mut camp = Camp::new(1, "Test", [0, 64, 0]);
+    camp.claim_radius = 0;
+    let own = Claim::of(&camp);
+    let p = [1, 64, 1];
+    let foreign = [2, 64, 1];
+    let mut world = StorageWorld::default();
+    world.chunks.insert([0, 0], vec![p, foreign]);
+    world.foreign.insert(foreign);
+    camp.rt.colony_chest_scan.refresh(&mut camp.colony_chests, &own, &world, 0);
+    assert_eq!(camp.colony_chests.known.iter().copied().collect::<Vec<_>>(), vec![p]);
+    world.chunks.clear();
+    camp.rt.colony_chest_scan.refresh(&mut camp.colony_chests, &own, &world, 20);
+    assert!(camp.colony_chests.known.contains(&p));
+    camp.hall = Some([16, 64, 0]);
+    let moved = Claim::of(&camp);
+    camp.rt.colony_chest_scan.refresh(&mut camp.colony_chests, &moved, &world, 21);
+    assert!(camp.colony_chests.known.is_empty());
+}
 
 #[test]
 fn use_requires_storage_own_land_and_no_foreign_claim_or_keep_out() {

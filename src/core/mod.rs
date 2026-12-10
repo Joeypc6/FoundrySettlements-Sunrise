@@ -922,6 +922,9 @@ pub trait World {
         Vec::new()
     }
     /// The counts in a container, `None` when there's no container there.
+    fn storage_in_chunk(&self, _chunk: [i32; 2]) -> Option<Vec<Pos>> { None }
+    fn is_colony_storage(&self, _pos: Pos) -> bool { false }
+    fn storage_members(&self, pos: Pos) -> Vec<Pos> { vec![pos] }
     fn container(&self, p: Pos) -> Option<Counts>;
     /// The stacks in the container at `p` that carry a quality other than Normal, as
     /// `(item, Quality::index, count)` (the ledger's `Lot::q`); empty where the world has none.
