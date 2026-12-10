@@ -6,6 +6,8 @@ fn fuel_values() {
     assert_eq!(fuel_ticks("minecraft:charcoal"), Some(12_000));
     assert_eq!(fuel_ticks("minecraft:oak_log"), Some(6_000));
     assert_eq!(fuel_ticks("minecraft:birch_planks"), Some(6_000));
+    assert_eq!(fuel_ticks("foundry_settlements:volatile_oil"), Some(24_000));
+    assert_eq!(fuel_ticks("other:volatile_oil"), None);
     assert_eq!(fuel_ticks("minecraft:stone"), None);
 }
 

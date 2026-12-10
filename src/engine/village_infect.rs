@@ -382,12 +382,25 @@ fn cure_one(host: &mut dyn ServerHost, level: LevelRef, zombie: u128, villager: 
     true
 }
 
-/// MOBS 6.2's doctor cure: true when a recorded colonist was cured (a wild zombie villager is left to MOBS).
-pub fn cured(host: &mut dyn ServerHost, level: LevelRef, zombie_uuid: u128) -> bool {
-    let Some(dimension) = dimension_of(&*host, level) else { return false };
-    let Some(at) = state::try_with_state(|s| find_record(s, |r| r.stage == Stage::Zombie(zombie_uuid) && r.dimension == dimension).map(|(c, r)| s.camps[c].infected[r].pos)).flatten() else { return false };
-    let pos = level.entity_by_uuid(&*host, EntityUuid(zombie_uuid)).and_then(|e| e.position(&*host)).unwrap_or(at);
-    cure_one(host, level, zombie_uuid, None, pos)
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DoctorCure {
+    Cured,
+    Wild,
+    Retry,
+}
+
+fn doctor_cure_result(recorded: bool, restore: impl FnOnce() -> bool) -> DoctorCure {
+    if !recorded { DoctorCure::Wild } else if restore() { DoctorCure::Cured } else { DoctorCure::Retry }
+}
+
+pub fn cured(host: &mut dyn ServerHost, level: LevelRef, zombie_uuid: u128) -> DoctorCure {
+    let Some(dimension) = dimension_of(&*host, level) else { return DoctorCure::Retry };
+    let Some(record) = state::try_with_state(|s| find_record(s, |r| r.stage == Stage::Zombie(zombie_uuid) && r.dimension == dimension).map(|(c, r)| s.camps[c].infected[r].pos)) else { return DoctorCure::Retry };
+    doctor_cure_result(record.is_some(), || {
+        let Some(at) = record else { return false };
+        let pos = level.entity_by_uuid(&*host, EntityUuid(zombie_uuid)).and_then(|e| e.position(&*host)).unwrap_or(at);
+        cure_one(host, level, zombie_uuid, None, pos)
+    })
 }
 
 #[cfg(test)]
@@ -403,6 +416,18 @@ mod tests {
         let colonist = camp.colonists.pop().unwrap();
         camp.infected.push(Infected { colonist, stage: Stage::Zombie(zombie), dimension: dimension.into(), pos: at, gear_key: None });
         camp
+    }
+
+    #[test]
+    fn recorded_failed_spawn_is_retried_and_never_treated_as_wild() {
+        let mut camp = camp_with_zombie(7, [0.0; 3], OVERWORLD);
+        let id = camp.infected[0].colonist.id;
+        let failed_spawn: Option<u128> = None;
+        assert_eq!(doctor_cure_result(true, || failed_spawn.is_some_and(|guest| infected::cured(&mut camp, 7, guest, 1))), DoctorCure::Retry);
+        assert_eq!(camp.infected[0].stage, Stage::Zombie(7));
+        assert_eq!(camp.infected[0].colonist.id, id);
+        assert!(camp.trade.guests.is_empty());
+        assert_eq!(doctor_cure_result(false, || panic!("wild cure must not restore a recorded colonist")), DoctorCure::Wild);
     }
 
     #[test]

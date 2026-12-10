@@ -210,7 +210,7 @@ pub(crate) fn carry_follow(camp: &mut Camp, w: &mut dyn World) {
                 camp.colonists[ci].task.as_ref().is_some_and(|t| {
                     matches!(
                         &t.kind,
-                        TaskKind::Job(JobKey::Butcher { target, .. } | JobKey::RescueAnimal { target, .. }) if *target == handle
+                        TaskKind::Job(JobKey::Butcher { target, .. } | JobKey::RescueAnimal { target, .. } | JobKey::Cure { target }) if *target == handle
                     ) && t.stages.iter().any(|s| {
                         matches!(s.action, Action::CarryAnimal { target, .. } | Action::LayAnimal { target, .. } if target == handle)
                     })
