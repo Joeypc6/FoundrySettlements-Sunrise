@@ -211,6 +211,7 @@ pub enum Detail {
     Patrol,
     /// Tend a patient's wounds; `medicine` is the stock item used ("" for none).
     Treat { medicine: String },
+    Revive,
     Study,
     Breed { food: String, pair: [u64; 2] },
     Shear,

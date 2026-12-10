@@ -921,6 +921,8 @@ pub struct Camp {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub corpses: Vec<super::corpses::Corpse>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub revival_marks: Vec<u32>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub migrated_bodies: Vec<super::legacy_bodies::Migration>,
     #[serde(default)]
     pub next_corpse: u32,
@@ -1178,6 +1180,7 @@ impl Camp {
             machines: Vec::new(),
             memorials: Vec::new(),
             corpses: Vec::new(),
+            revival_marks: Vec::new(),
             migrated_bodies: Vec::new(),
             next_corpse: 0,
             grave_spots: Default::default(),
@@ -2594,6 +2597,7 @@ impl Camp {
         self.refresh_animal_min_handling(w);
         self.plan_professions(w, &mut board);
         self.plan_electrician(w, &mut board);
+        self.plan_revivals(w, &mut board);
         self.rt.board = board;
     }
 
@@ -5324,6 +5328,7 @@ pub fn still_open(job: &Job, w: &dyn World) -> bool {
         Detail::Clear { .. } | Detail::Chop { .. } | Detail::Dig { .. } => matches!(w.block(job.at), BlockView::Block { .. }),
         Detail::Till => matches!(w.block(job.at).id(), Some("minecraft:dirt" | "minecraft:grass_block")),
         Detail::Tidy { block, .. } => w.block(job.at).id() == Some(block.as_str()),
+        Detail::Revive => w.block(job.at).id() == Some(super::corpses::BLOCK),
         Detail::Decorate { .. } | Detail::Furnish { .. } => w.block(job.at) == BlockView::Air,
         Detail::Fish { .. } => w.block_id(job.at).as_deref() == Some("minecraft:water"),
         Detail::RepairPower { block, .. } => w.block(job.at).id() != Some(block.as_str()),
@@ -5353,6 +5358,7 @@ pub fn describe(job: &Job) -> Line {
         Detail::Craft { recipe } | Detail::Prepare { recipe, .. } => line!("job.foundry_settlements.craft", "Craft %s", short(&recipe.output)),
         Detail::Defend { kind, .. } => line!("job.foundry_settlements.fight", "Fight a %s", short(kind)),
         Detail::Patrol => line!("job.foundry_settlements.patrol", "Patrol"),
+        Detail::Revive => line!("job.foundry_settlements.treat", "Treat a patient"),
         Detail::Treat { .. } => line!("job.foundry_settlements.treat", "Treat a patient"),
         Detail::Operate { .. } => line!("job.foundry_settlements.operate", "Operate on a patient"),
         Detail::Rescue { .. } => line!("job.foundry_settlements.rescue", "Carry a downed colonist to a bed"),

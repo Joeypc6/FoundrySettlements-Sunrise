@@ -283,3 +283,56 @@ fn doctor_revival_contract_rejects_missing_or_carried_marker() {
     camp.corpses[0].held_by = Some(5);
     assert!(camp.revival_job(id, true, 1, &world).is_none());
 }
+
+#[test]
+fn revival_marks_survive_saves_and_plan_from_current_stock() {
+    let mut world = Mock::default();
+    let mut camp = camp_with(1, &mut world);
+    let id = camp.died(camp.colonists[0].id, "fall", [3, 64, 3], 100).unwrap();
+    camp.corpses[0].placed = true;
+    let pos = camp.corpses[0].pos;
+    world.blocks.insert(pos, BlockView::Block { id: corpses::BLOCK.into(), mature: false });
+    assert!(!camp.mark_for_revival(id + 1, &world));
+    assert!(camp.mark_for_revival(id, &world));
+    assert!(camp.mark_for_revival(id, &world));
+    let mut camp = decode(&encode(&camp)).unwrap();
+    assert_eq!(camp.revival_marks, vec![id]);
+    camp.research.done.insert(revival::RESEARCH.to_owned());
+    let stock = [0, 64, 0];
+    camp.rt.stockpiles.push(stock);
+    world.containers.insert(stock, [(SERUM_ITEM.to_owned(), 1)].into_iter().collect());
+    let mut board = Vec::new();
+    camp.plan_revivals(&world, &mut board);
+    camp.plan_revivals(&world, &mut board);
+    assert_eq!(board.len(), 1);
+    assert_eq!(board[0].at, pos);
+    assert_eq!(board[0].key, JobKey::Revive { corpse: id });
+    camp.reserve(stock, SERUM_ITEM, 1);
+    board.clear();
+    camp.plan_revivals(&world, &mut board);
+    assert!(board.is_empty());
+    assert_eq!(camp.corpses.len(), 1);
+    camp.corpses[0].rot = 2.0;
+    camp.plan_revivals(&world, &mut board);
+    assert!(camp.revival_marks.is_empty());
+    assert_eq!(camp.corpses.len(), 1);
+}
+
+#[test]
+fn revival_mark_keeps_body_when_marker_is_temporarily_unavailable() {
+    let mut world = Mock::default();
+    let mut camp = camp_with(1, &mut world);
+    let id = camp.died(camp.colonists[0].id, "fall", [3, 64, 3], 100).unwrap();
+    camp.corpses[0].placed = true;
+    let pos = camp.corpses[0].pos;
+    world.blocks.insert(pos, BlockView::Block { id: corpses::BLOCK.into(), mature: false });
+    assert!(camp.mark_for_revival(id, &world));
+    world.blocks.remove(&pos);
+    let mut board = Vec::new();
+    camp.plan_revivals(&world, &mut board);
+    assert!(board.is_empty());
+    assert_eq!(camp.revival_marks, vec![id]);
+    assert_eq!(camp.corpses.len(), 1);
+    camp.unmark_revival(id);
+    assert!(camp.revival_marks.is_empty());
+}
