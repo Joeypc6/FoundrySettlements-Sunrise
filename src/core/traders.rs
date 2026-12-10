@@ -802,10 +802,11 @@ impl Camp {
 
     fn colonist_trade_containers(&self, w: &dyn World) -> Vec<Pos> {
         let claim = super::claims::Claim::of(self);
+        let excluded = |part| self.orders.iter().any(|o| o.staging == Some(part)) || self.machines.iter().any(|m| m.at == part);
         let mut used = HashSet::new();
         self.rt.stockpiles.iter().copied().filter(|&p| {
             if w.container(p).is_none() || !claim.holds(p) || w.foreign_claim(p, claim.heart())
-                || self.orders.iter().any(|o| o.staging == Some(p)) || self.machines.iter().any(|m| m.at == p) { return false; }
+                || excluded(p) { return false; }
             let in_zone = self.zones.iter().any(|z| z.kind == ZoneKind::Stockpile && z.contains(p));
             let warehouse = self.workplaces.iter().any(|wp| wp.building_id() == "warehouse" && wp.station == p)
                 || self.orders.iter().filter(|o| o.done && o.blueprint.building_id().as_deref() == Some("warehouse"))
@@ -818,7 +819,7 @@ impl Camp {
             let storage = w.is_colony_storage(p);
             if storage && !self.may_use_colony_chest(w, p) { return false; }
             let members = if storage { w.storage_members(p) } else { vec![p] };
-            if members.iter().any(|part| used.contains(part)) { return false; }
+            if members.iter().any(|part| used.contains(part) || excluded(*part)) { return false; }
             used.extend(members);
             true
         }).collect()
