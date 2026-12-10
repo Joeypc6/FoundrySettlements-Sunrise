@@ -11,6 +11,7 @@ pub mod battery;
 pub mod bench;
 pub mod butcher_table;
 mod build_contribution;
+mod contribution_refunds;
 pub mod buildings;
 pub mod burns;
 pub mod children;

@@ -1,0 +1,174 @@
+use super::state::{with_state, State};
+use mod_api::*;
+
+fn key(uuid: u128) -> JavaString { JavaString::from(format!("{uuid:032x}").as_str()) }
+fn field() -> JavaString { JavaString::from("contribution_refunds") }
+
+pub(super) fn load(data: &Compound, state: &mut State) {
+    if let Some(Tag::Compound(raw)) = data.get(&field()) {
+        state.contribution_refunds = raw.clone();
+    }
+}
+
+pub(super) fn save(data: &mut Compound, state: &State) {
+    let mut raw = state.contribution_refunds.clone();
+    for (uuid, entry) in &state.contribution_refunds_in_flight {
+        raw.insert(key(*uuid), entry.clone());
+    }
+    data.insert(field(), Tag::Compound(raw));
+}
+
+pub(crate) fn pending(uuid: u128) -> bool {
+    with_state(|state| state.contribution_refunds.get(&key(uuid)).is_some() || state.contribution_refunds_in_flight.contains_key(&uuid))
+}
+
+fn queue_in(state: &mut State, uuid: u128, raw: Compound) -> Result<(), Compound> {
+    if !state.loaded || state.contribution_refunds.get(&key(uuid)).is_some() || state.contribution_refunds_in_flight.contains_key(&uuid) {
+        return Err(raw);
+    }
+    state.contribution_refunds.insert(key(uuid), Tag::Compound(raw));
+    state.dirty = true;
+    Ok(())
+}
+
+pub(crate) fn queue(uuid: u128, raw: Compound) -> Result<(), Compound> {
+    with_state(|state| queue_in(state, uuid, raw))
+}
+
+fn take(state: &mut State, uuid: u128) -> Option<Tag> {
+    if state.contribution_refunds_in_flight.contains_key(&uuid) { return None; }
+    let raw = state.contribution_refunds.remove(&key(uuid))?;
+    state.contribution_refunds_in_flight.insert(uuid, raw.clone());
+    Some(raw)
+}
+
+fn finish(state: &mut State, uuid: u128, delivered: bool, undecodable: bool) {
+    let Some(raw) = state.contribution_refunds_in_flight.remove(&uuid) else { return };
+    if delivered {
+        state.contribution_refunds_warned.remove(&uuid);
+        state.dirty = true;
+    } else {
+        state.contribution_refunds.insert(key(uuid), raw);
+        if undecodable && state.contribution_refunds_warned.insert(uuid) {
+            log::error!("Foundry Settlements: contribution refund for {uuid:032x} cannot be decoded; keeping it unchanged");
+        }
+    }
+}
+
+fn deliver<T: Clone>(stack: T, mut send: impl FnMut(T, bool) -> Result<Option<T>, ()>) -> bool {
+    let rest = match send(stack.clone(), false) {
+        Ok(None) => return true,
+        Ok(Some(rest)) => rest,
+        Err(()) => stack,
+    };
+    matches!(send(rest, true), Ok(None))
+}
+
+pub(crate) fn retry_player(host: &mut dyn ServerHost, uuid: u128) {
+    if !pending(uuid) { return; }
+    let Some(player) = host.player(uuid) else { return };
+    let entity = player.entity();
+    let Some(level) = player.level(&*host) else { return };
+    if entity.is_alive(&*host) != Some(true) || entity.level(&*host) != Some(level) || entity.position(&*host).is_none() { return; }
+    let Some(raw) = with_state(|state| take(state, uuid)) else { return };
+    let stack = match &raw {
+        Tag::Compound(data) => ItemStack::from_nbt(&*host, data).filter(|stack| stack.count() == 1),
+        _ => None,
+    };
+    let Some(stack) = stack else {
+        with_state(|state| finish(state, uuid, false, true));
+        return;
+    };
+    let delivered = deliver(stack, |stack, drop| {
+        if drop { player.drop_stack(host, stack, false).map_err(|_| ()) }
+        else { player.give_stack(host, stack).map_err(|_| ()) }
+    });
+    with_state(|state| finish(state, uuid, delivered, false));
+}
+
+pub(crate) fn retry_all(host: &mut dyn ServerHost) {
+    let uuids = with_state(|state| {
+        if state.contribution_refunds.is_empty() { return Vec::new(); }
+        state.contribution_refunds.iter().filter_map(|(name, _)| {
+            name.to_string().ok().and_then(|name| u128::from_str_radix(&name, 16).ok())
+        }).collect::<Vec<_>>()
+    });
+    for uuid in uuids { retry_player(host, uuid); }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn entry() -> Compound {
+        let mut components = Compound::new();
+        components.insert(JavaString::from("custom"), Tag::String(JavaString::from("exact")));
+        let mut stack = Compound::new();
+        stack.insert(JavaString::from("components"), Tag::Compound(components));
+        stack.insert(JavaString::from("count"), Tag::Int(1));
+        stack
+    }
+
+    #[test]
+    fn refused_retry_relogin_and_delivery_once_preserve_exact_raw() {
+        let mut state = State::default();
+        let original = Tag::Compound(entry());
+        state.contribution_refunds.insert(key(7), original.clone());
+        assert_eq!(take(&mut state, 7), Some(original.clone()));
+        assert!(take(&mut state, 7).is_none());
+        finish(&mut state, 7, false, false);
+        let mut data = Compound::new();
+        save(&mut data, &state);
+        let mut reloaded = State::default();
+        load(&data, &mut reloaded);
+        assert_eq!(take(&mut reloaded, 7), Some(original));
+        finish(&mut reloaded, 7, true, false);
+        assert!(take(&mut reloaded, 7).is_none());
+    }
+
+    #[test]
+    fn all_refuse_then_one_retry_succeeds_without_an_extra_send() {
+        let original = entry();
+        let mut calls = Vec::new();
+        assert!(!deliver(original.clone(), |stack, drop| {
+            calls.push((stack, drop));
+            Err(())
+        }));
+        assert_eq!(calls, vec![(original.clone(), false), (original.clone(), true)]);
+        calls.clear();
+        assert!(deliver(original.clone(), |stack, drop| {
+            calls.push((stack, drop));
+            Ok(None)
+        }));
+        assert_eq!(calls, vec![(original, false)]);
+    }
+
+    #[test]
+    fn only_one_record_per_player_including_while_delivering() {
+        let mut state = State::default();
+        assert!(queue_in(&mut state, 1, entry()).is_err());
+        state.loaded = true;
+        assert!(queue_in(&mut state, 1, entry()).is_ok());
+        assert!(queue_in(&mut state, 1, entry()).is_err());
+        assert!(take(&mut state, 1).is_some());
+        assert!(queue_in(&mut state, 1, entry()).is_err());
+        finish(&mut state, 1, true, false);
+        assert!(queue_in(&mut state, 1, entry()).is_ok());
+    }
+
+    #[test]
+    fn in_flight_is_saved_and_undecodable_stays_raw() {
+        let mut state = State::default();
+        state.contribution_refunds.insert(key(8), Tag::Int(9));
+        assert_eq!(take(&mut state, 8), Some(Tag::Int(9)));
+        let mut data = Compound::new();
+        save(&mut data, &state);
+        let mut reloaded = State::default();
+        load(&data, &mut reloaded);
+        assert_eq!(take(&mut reloaded, 8), Some(Tag::Int(9)));
+        finish(&mut reloaded, 8, false, true);
+        assert_eq!(take(&mut reloaded, 8), Some(Tag::Int(9)));
+        finish(&mut reloaded, 8, false, true);
+        assert_eq!(reloaded.contribution_refunds_warned.len(), 1);
+    }
+}

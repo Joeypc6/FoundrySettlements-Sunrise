@@ -93,6 +93,9 @@ pub struct State {
     pub committed_body_tokens: std::collections::HashSet<String>,
     /// Cargo by colonist entity UUID.
     pub cargo: HashMap<u128, Cargo>,
+    pub contribution_refunds: Compound,
+    pub contribution_refunds_in_flight: HashMap<u128, Tag>,
+    pub contribution_refunds_warned: std::collections::HashSet<u128>,
     /// Creature handles the camps hold (targets for fights, feeding, shearing) to entity UUIDs.
     pub creatures: HashMap<u64, u128>,
     /// Hits on colonists since the last tick. Hit hooks can't read entities, so the tick resolves them.
@@ -426,6 +429,7 @@ pub fn load(host: &mut dyn ServerHost, state: &mut State) {
     }
     // VILLAGES-V2: older saves have none
     load_strays(&data, state);
+    super::contribution_refunds::load(&data, state);
     if let Some(Tag::Compound(cargo)) = data.get(&key("cargo")) {
         for (k, v) in cargo.iter() {
             let Ok(name) = k.to_string() else { continue };
@@ -480,6 +484,7 @@ pub fn save(host: &mut dyn ServerHost, state: &mut State) {
     data.insert(key("villages"), Tag::ByteArray(state.villages.encode().into_bytes()));
     // VILLAGES-V2
     save_strays(&mut data, state);
+    super::contribution_refunds::save(&mut data, state);
     if let Err(e) = save.set(host, Holder::Level, data) {
         log::warn!("Foundry Settlements: saving the camps failed: {e:?}");
     }
