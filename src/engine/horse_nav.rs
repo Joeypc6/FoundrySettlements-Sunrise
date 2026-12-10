@@ -4,6 +4,7 @@ use mod_api::*;
 
 use crate::core::Pos;
 use super::animals::horse::{ExitOutcome, HorseTrips, Progress, ProgressStatus, Steering};
+use super::animals::horse_recovery::{self, Observation, RecoveryRecord};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct RouteRequest {
@@ -146,9 +147,37 @@ pub fn restore_expected(level: LevelRef, rider: u128, horse: u128, last_good: Po
 }
 
 pub fn load_recovery(host: &mut dyn ServerHost, level: LevelRef) {
-    let Some(records) = super::animals::horse_recovery::read(host, level) else { return };
-    for record in records {
+    let Some(records) = horse_recovery::read_for_arbitration(host, level) else { return };
+    let observations: Vec<_> = records.iter().map(|record| {
+        let Some(rider) = level.entity_by_uuid(&*host, EntityUuid(record.rider_uuid)) else { return Observation::Unknown };
+        if rider.is_alive(&*host) != Some(true) { return Observation::Unknown; }
+        let passenger = rider.is_passenger(&*host);
+        let vehicle = if passenger == Some(true) {
+            rider.vehicle(&*host).and_then(|vehicle| {
+                if vehicle.is_alive(&*host) == Some(true) { vehicle.uuid(&mut *host) } else { None }
+            })
+        } else { None };
+        recovery_observation(passenger, vehicle, record.horse_uuid)
+    }).collect();
+    let repaired = horse_recovery::reconcile(host, level, &records, &observations);
+    replay_recovery(&records, &observations, repaired, |record| {
         let _ = restore_expected(level, record.rider_uuid, record.horse_uuid, record.last_good);
+    });
+}
+
+fn recovery_observation(passenger: Option<bool>, vehicle: Option<u128>, horse: u128) -> Observation {
+    match (passenger, vehicle) {
+        (Some(false), _) => Observation::Stale,
+        (Some(true), Some(actual)) if actual == horse => Observation::Mounted,
+        (Some(true), Some(_)) => Observation::Stale,
+        _ => Observation::Unknown,
+    }
+}
+
+fn replay_recovery(records: &[RecoveryRecord], observations: &[Observation], repaired: bool, mut replay: impl FnMut(&RecoveryRecord)) {
+    if !repaired { return; }
+    if let Some(retained) = horse_recovery::arbitrate(records, observations) {
+        for record in &retained { replay(record); }
     }
 }
 
@@ -264,6 +293,27 @@ fn dispatch(level: LevelRef, mut run: impl FnMut(&mut HorseTrips, Trip) -> (Exit
 mod tests {
     use super::*;
     use crate::engine::state;
+
+    #[test]
+    fn recovery_observation_requires_positive_live_identity() {
+        use super::super::animals::horse_recovery::Observation;
+        assert_eq!(recovery_observation(Some(false), None, 10), Observation::Stale);
+        assert_eq!(recovery_observation(Some(true), Some(10), 10), Observation::Mounted);
+        assert_eq!(recovery_observation(Some(true), Some(11), 10), Observation::Stale);
+        assert_eq!(recovery_observation(Some(true), None, 10), Observation::Unknown);
+        assert_eq!(recovery_observation(None, Some(10), 10), Observation::Unknown);
+    }
+
+    #[test]
+    fn rejected_repair_does_not_replay_any_record() {
+        use super::super::animals::horse_recovery::{Observation, RecoveryRecord};
+        let records = vec![RecoveryRecord { rider_uuid: 1, horse_uuid: 10, last_good: [1, 2, 3] }];
+        let mut replayed = Vec::new();
+        replay_recovery(&records, &[Observation::Mounted], false, |record| replayed.push(record.clone()));
+        assert!(replayed.is_empty());
+        replay_recovery(&records, &[Observation::Mounted], true, |record| replayed.push(record.clone()));
+        assert_eq!(replayed, records);
+    }
 
     fn level() -> LevelRef {
         LevelRef::new(WorldEpoch::new(1), DimensionKey::OVERWORLD)
