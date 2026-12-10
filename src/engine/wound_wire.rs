@@ -70,7 +70,7 @@ pub fn encode_body(body: &Body) -> Vec<u16> {
         if !valid || ancestor.is_some() { continue; }
         for injury in &part.injuries {
             if !injury.hp.is_finite() || injury.hp <= 0.0 || !injury.original.is_finite() || injury.original <= 0.0 || !injury.rate.is_finite() || injury.rate < 0.0 { continue; }
-            let kind = if injury.infection.is_some() { WireKind::Infection } else { match injury.kind {
+            let kind = if injury.infection.is_some() { WireKind::Infection } else if injury.age.is_finite() && injury.bleeding() > 0.0 { WireKind::Bleeding } else { match injury.kind {
                 Damage::Burn => WireKind::Burn,
                 Damage::Cut | Damage::Stab | Damage::Bullet | Damage::Bite => WireKind::Cut,
                 Damage::Blunt => continue,
@@ -113,6 +113,17 @@ mod tests {
         assert_eq!(encode_body(&body).len(), MAX_WOUNDS);
         body.parts[i].state = State::Missing;
         assert!(encode_body(&body).is_empty());
+    }
+    #[test]
+    fn bleeding_tracks_live_flow() {
+        let mut body = Body::new();
+        let i = body.parts.iter().position(|p| p.kind == Kind::Arm && p.side == Side::Left).unwrap();
+        body.parts[i].injuries.push(Injury::new(Damage::Cut, 3.0, 0.002));
+        assert_eq!(WoundWire::decode(encode_body(&body)[0]).unwrap().kind, WireKind::Bleeding);
+        body.parts[i].injuries[0].tended = Some(1.0);
+        let wound = WoundWire::decode(encode_body(&body)[0]).unwrap();
+        assert_eq!(wound.kind, WireKind::Cut);
+        assert!(wound.tended);
     }
     #[test]
     fn invalid_injuries_and_replaced_ancestors_are_ignored() {
