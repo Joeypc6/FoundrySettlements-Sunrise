@@ -110,13 +110,81 @@ fn dying_entities_are_refused_for_carryon_pickup() {
     assert!(!is_dying_state(None, None, 0));
 }
 
+fn off(key: &str) -> CarryRules {
+    let mut r = CarryRules::default();
+    match key {
+        "carry.animals_downed" => r.animals_downed = false,
+        "carry.animal_corpses" => r.animal_corpses = false,
+        "carry.animals_tamed" => r.animals_tamed = false,
+        _ => panic!("unknown animal switch {key}"),
+    }
+    r
+}
+
 #[test]
-fn animal_corpse_pickup_follows_carry_rule() {
-    use crate::engine::state::with_state;
-    let corpse = carried::Animal { downed: false, corpse: true, tamed: false };
-    with_state(|s| s.rules.set("carry.animal_corpses", "on").map(|_| ())).unwrap();
-    assert!(allows_animal_flags(corpse));
-    with_state(|s| s.rules.set("carry.animal_corpses", "off").map(|_| ())).unwrap();
-    assert!(!allows_animal_flags(corpse));
-    with_state(|s| s.rules.set("carry.animal_corpses", "on").map(|_| ())).unwrap();
+fn mob_pickup_allows_only_a_downed_corpse_or_tamed_animal() {
+    use crate::core::carried::Animal;
+    let on = CarryRules::default();
+    for a in [
+        Animal { downed: true, ..Animal::default() },
+        Animal { corpse: true, ..Animal::default() },
+        Animal { tamed: true, ..Animal::default() },
+    ] {
+        assert!(matches!(mob_pickup(false, &on, a), Pickup::Allow));
+    }
+    match mob_pickup(false, &on, Animal::default()) {
+        Pickup::Refuse(Some(line)) => assert_eq!(line.key, "message.foundry_settlements.carry_not_downed_mob"),
+        _ => panic!("a healthy animal is refused"),
+    }
+}
+
+#[test]
+fn each_animal_switch_refuses_its_own_state() {
+    use crate::core::carried::Animal;
+    let cases = [
+        (Animal { downed: true, ..Animal::default() }, "carry.animals_downed"),
+        (Animal { corpse: true, ..Animal::default() }, "carry.animal_corpses"),
+        (Animal { tamed: true, ..Animal::default() }, "carry.animals_tamed"),
+    ];
+    for (a, key) in cases {
+        let Pickup::Refuse(Some(line)) = mob_pickup(false, &off(key), a) else { panic!("{key} off refuses") };
+        assert_eq!(line.key, "message.foundry_settlements.carry_off", "{key}");
+    }
+}
+
+#[test]
+fn any_mob_switch_lets_carry_on_own_every_mob() {
+    use crate::core::carried::Animal;
+    let mut rules = CarryRules::default();
+    rules.any_mob = true;
+    assert!(matches!(mob_pickup(true, &rules, Animal::default()), Pickup::CarryOn));
+    assert!(matches!(mob_pickup(true, &rules, Animal { downed: true, ..Animal::default() }), Pickup::Allow));
+    assert!(matches!(mob_pickup(false, &CarryRules::default(), Animal::default()), Pickup::Refuse(Some(_))));
+}
+
+#[test]
+fn animal_pickup_respects_ownership_and_animal_switch() {
+    use crate::core::carried::Animal;
+    let rules = CarryRules::default();
+    let tamed = Animal { tamed: true, downed: true, ..Animal::default() };
+    assert!(matches!(animal_pickup(false, &rules, tamed, false, false), Pickup::CarryOn));
+    let Pickup::Refuse(Some(line)) = animal_pickup(true, &rules, tamed, false, false) else { panic!("another owner's animal is refused") };
+    assert_eq!(line.key, "message.foundry_settlements.animal_not_yours");
+    assert!(matches!(animal_pickup(true, &rules, tamed, true, false), Pickup::Allow));
+    assert!(matches!(animal_pickup(true, &rules, tamed, false, true), Pickup::Allow));
+    let Pickup::Refuse(Some(line)) = animal_pickup(true, &rules, Animal::default(), false, false) else { panic!("wild animal is refused") };
+    assert_eq!(line.key, "message.foundry_settlements.animal_no_carry");
+    assert!(matches!(animal_pickup(true, &rules, Animal { downed: true, ..Animal::default() }, false, false), Pickup::Allow));
+}
+
+#[test]
+fn animal_ownership_uses_colony_permissions_and_player_identity() {
+    use crate::core::animals::Owner;
+    let mut camp = Camp::new(7, "Owners", [0, 64, 0]);
+    camp.colony_id = 42;
+    assert!(may_manage_animal(&[camp], Some(Owner::Colony(42)), 7, false));
+    assert!(!may_manage_animal(&[], Some(Owner::Colony(42)), 7, false));
+    assert!(may_manage_animal(&[], Some(Owner::Player(7)), 7, false));
+    assert!(!may_manage_animal(&[], Some(Owner::Player(8)), 7, false));
+    assert!(may_manage_animal(&[], None, 7, true));
 }
