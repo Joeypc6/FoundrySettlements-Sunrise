@@ -960,6 +960,7 @@ pub trait World {
     }
     /// What the colonist carries.
     fn cargo(&self, c: ColonistId) -> Counts;
+    fn has_material_sculpture(&self, _c: ColonistId, _item: &str, _material_id: &str) -> bool { false }
     fn cargo_overflow(&self, _c: ColonistId) -> Vec<(String, Option<Vec<u8>>)> { Vec::new() }
     fn put_overflow(&mut self, _c: ColonistId, _to: Pos, _index: usize, _identity: &[u8]) -> Result<u32, Reason> { Err(Reason::NoStorageSpace) }
     /// Moves up to `n` of `item` from the container into the colonist's cargo; the count moved.

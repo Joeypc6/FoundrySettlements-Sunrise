@@ -478,6 +478,9 @@ impl World for Mock {
     fn cargo(&self, c: ColonistId) -> Counts {
         self.cargo.get(&c).cloned().unwrap_or_default()
     }
+    fn has_material_sculpture(&self, c: ColonistId, item: &str, material_id: &str) -> bool {
+        self.sculpture_cargo.get(&(c, item.to_owned(), material_id.to_owned())).copied().unwrap_or(0) > 0
+    }
     fn take(&mut self, c: ColonistId, from: Pos, _f: Face, item: &str, n: u32) -> Result<u32, Reason> {
         let stock = self.containers.get_mut(&from).ok_or(Reason::NoStation)?;
         let tainted = self.tainted_stored.entry((from, item.to_owned())).or_default();

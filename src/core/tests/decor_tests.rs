@@ -364,7 +364,7 @@ fn a_sculpture_is_ordered_from_the_sculptors_into_the_rooms_spot() {
     stock(&mut m, "minecraft:oak_planks", 20);
     camp.rt.stockpiles = vec![STOCK];
     let (mut stages, mut reserved) = (Vec::new(), Vec::new());
-    camp.stage_sculpt(o.id, [2, 64, 2], &m, &Counts::new(), &mut stages, &mut reserved).unwrap();
+    camp.stage_sculpt(0, o.id, [2, 64, 2], &m, &Counts::new(), &mut stages, &mut reserved).unwrap();
     let placed = stages.iter().find_map(|s| match &s.action {
         jobs::Action::Place { pos, item, .. } => Some((*pos, item.clone())),
         _ => None,
@@ -373,7 +373,7 @@ fn a_sculpture_is_ordered_from_the_sculptors_into_the_rooms_spot() {
     // A spot that has been filled meanwhile falls back to open ground.
     block(&mut m, target, "minecraft:stone");
     let (mut stages, mut reserved) = (Vec::new(), Vec::new());
-    camp.stage_sculpt(camp.studio.orders[0].id, [2, 64, 2], &m, &Counts::new(), &mut stages, &mut reserved).unwrap();
+    camp.stage_sculpt(0, camp.studio.orders[0].id, [2, 64, 2], &m, &Counts::new(), &mut stages, &mut reserved).unwrap();
     let again = stages.iter().find_map(|s| match &s.action {
         jobs::Action::Place { pos, .. } => Some(*pos),
         _ => None,

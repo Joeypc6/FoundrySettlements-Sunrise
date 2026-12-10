@@ -51,14 +51,18 @@ fn block_work_preflight(eye: Option<Vec3>, point: Vec3, permitted: bool) -> Resu
     Ok(eye)
 }
 
-fn take_material_sculpture(host: &dyn Host, cargo: &mut Cargo, item: &str, material_id: &str) -> Option<ItemStack> {
+fn find_material_sculpture(host: &dyn Host, cargo: &Cargo, item: &str, material_id: &str) -> Option<ItemResource> {
     if crate::core::sculpture_materials::resolve(material_id)?.id != material_id { return None; }
-    let resource = cargo.stacks.iter().find_map(|stack| {
+    cargo.stacks.iter().find_map(|stack| {
         let resource = ItemResource::of(stack);
         (stack.item().id(host) == Some(item)
             && super::sculpture_stack::resource_material(host, &resource).ok().flatten().as_deref() == Some(material_id))
             .then_some(resource)
-    })?;
+    })
+}
+
+fn take_material_sculpture(host: &dyn Host, cargo: &mut Cargo, item: &str, material_id: &str) -> Option<ItemStack> {
+    let resource = find_material_sculpture(host, cargo, item, material_id)?;
     let stack = resource.to_stack(1)?;
     (cargo.inv_take(&resource, 1) == 1).then_some(stack)
 }
@@ -1180,6 +1184,12 @@ impl World for SunriseWorld<'_, '_> {
         let Some(uuid) = self.uuids.get(&c) else { return Counts::new() };
         let host = self.host.borrow();
         self.cargo.get(uuid).map(|cargo| cargo.counts(&**host)).unwrap_or_default()
+    }
+
+    fn has_material_sculpture(&self, c: ColonistId, item: &str, material_id: &str) -> bool {
+        let Some(cargo) = self.uuids.get(&c).and_then(|uuid| self.cargo.get(uuid)) else { return false };
+        let host = self.host.borrow();
+        find_material_sculpture(&**host, cargo, item, material_id).is_some()
     }
 
     fn cargo_overflow(&self, c: ColonistId) -> Vec<(String, Option<Vec<u8>>)> {
