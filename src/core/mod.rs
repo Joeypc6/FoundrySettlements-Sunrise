@@ -863,6 +863,10 @@ pub trait World {
     fn colonist_pos(&self, c: ColonistId) -> Option<Vec3>;
     /// Steer the colonist's own navigation toward `target` (it opens doors itself).
     fn walk_to(&mut self, c: ColonistId, target: Pos, speed: f64);
+    /// Walk urgently, using the entity's sprint state where available.
+    fn sprint_to(&mut self, c: ColonistId, target: Pos, speed: f64) {
+        self.walk_to(c, target, speed);
+    }
     /// Release the colonist's steering.
     fn stop(&mut self, c: ColonistId);
     /// When the colonist last gained new ground along its own path; `None` while it has none.

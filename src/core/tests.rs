@@ -104,6 +104,7 @@ struct Mock {
     repaths: Vec<(ColonistId, u64)>,
     /// Crawling: the last walk order's speed, and each colonist's (prone, crawling) body.
     walk_speeds: HashMap<ColonistId, f64>,
+    sprinting: HashMap<ColonistId, bool>,
     bodies_down: HashMap<ColonistId, (bool, bool)>,
     /// KIDNAP K4: last child scale flag written per colonist.
     child_scales: HashMap<ColonistId, bool>,
@@ -357,12 +358,18 @@ impl World for Mock {
         self.pos.get(&c).copied()
     }
     fn walk_to(&mut self, c: ColonistId, target: Pos, speed: f64) {
+        self.sprinting.insert(c, false);
         self.walk_speeds.insert(c, speed);
         if self.target.insert(c, target) != Some(target) {
             self.since.insert(c, self.time);
         }
     }
+    fn sprint_to(&mut self, c: ColonistId, target: Pos, speed: f64) {
+        self.walk_to(c, target, speed);
+        self.sprinting.insert(c, true);
+    }
     fn stop(&mut self, c: ColonistId) {
+        self.sprinting.insert(c, false);
         self.target.remove(&c);
     }
     fn walk_progress(&self, c: ColonistId) -> Option<u64> {
