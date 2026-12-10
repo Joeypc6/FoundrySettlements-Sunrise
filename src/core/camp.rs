@@ -3566,6 +3566,11 @@ impl Camp {
             } else {
                 w.walk_to(id, stage.at, SPEED * pace * load);
             }
+            if !urgent {
+                let reserved: std::collections::HashSet<u64> = self.rt.claims.keys().filter_map(|key| match key { JobKey::Collect { handle } => Some(*handle), _ => None })
+                    .chain(self.colonists.iter().filter_map(|colonist| colonist.task.as_ref()).flat_map(|task| task.stages.iter()).filter_map(|stage| match &stage.action { Action::PickUp { handle } => Some(*handle), _ => None })).collect();
+                super::loose_items::collect_on_route(w, id, pos, self.center, &reserved);
+            }
             return;
         }
         // Being there is progress: one pushed or woken off its spot later is walked back, not failed.

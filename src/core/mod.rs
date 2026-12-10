@@ -33,6 +33,7 @@ pub mod props;
 pub mod building;
 pub mod burns;
 pub mod camp;
+pub mod loose_items;
 // KIDNAP (begin)
 pub mod births;
 pub mod captive_quests;
@@ -1115,6 +1116,9 @@ pub trait World {
         let _ = (c, handle);
         Err(Reason::Refused("pickup unsupported".into()))
     }
+
+    /// Collect one unreserved nearby stack during an existing route.
+    fn route_pick_up(&mut self, _c: ColonistId, _handle: u64, _own: Pos) -> bool { false }
 
     /// Whether an item exists in this game (another mod installed it): optional mod buildings use it.
     fn installed(&self, item: &str) -> bool {
