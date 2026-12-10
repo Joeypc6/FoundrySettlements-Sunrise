@@ -263,6 +263,9 @@ pub struct Injury {
     /// BP1-infection: base chance this wound gets infected (0 for blunt, stumps, prosthetics).
     #[serde(default)]
     pub infect_p: f32,
+    /// Stable slot for this wound's visual variation; values 0..15 fit the wound wire seed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub visual_seed: Option<u8>,
     /// Hours until the infection roll (None: rolled or never).
     #[serde(default)]
     pub infect_in: Option<f32>,
@@ -311,7 +314,7 @@ pub struct Infection {
 impl Injury {
     /// A wound with no infection chance.
     pub fn new(kind: Damage, hp: f32, rate: f32) -> Injury {
-        Injury { kind, cold_visual: false, hp, original: hp, rate, pain_mult: None, tended: None, tend_room: None, infect_p: 0.0, infect_in: None, infection: None, age: 0.0, stump_of: None }
+        Injury { kind, cold_visual: false, hp, original: hp, rate, pain_mult: None, tended: None, tend_room: None, infect_p: 0.0, visual_seed: None, infect_in: None, infection: None, age: 0.0, stump_of: None }
     }
 
     /// The clotting time constant in hours; `None` for a stump, which never clots.
@@ -414,9 +417,41 @@ pub struct Part {
     pub injuries: Vec<Injury>,
     /// Permanent loss of efficiency (0 to 0.5) from scars.
     pub scar: f32,
+    /// Healed cut and burn marks shown on the skin, independent of scar efficiency.
+    #[serde(default)]
+    pub scar_marks: u8,
 }
 
 impl Part {
+    /// First 16 injuries per part get unique slots; later injuries can share a visual slot.
+    pub(crate) fn visual_seeds(&self) -> Vec<u8> {
+        let mut seeds = vec![None; self.injuries.len()];
+        let mut used = [false; 16];
+        for (index, injury) in self.injuries.iter().enumerate() {
+            if let Some(seed) = injury.visual_seed {
+                let slot = seed & 15;
+                if !used[usize::from(slot)] {
+                    seeds[index] = Some(slot);
+                    used[usize::from(slot)] = true;
+                }
+            }
+        }
+        for (index, seed) in seeds.iter_mut().enumerate() {
+            if seed.is_some() { continue; }
+            let slot = used.iter().position(|occupied| !occupied).map(|slot| slot as u8).unwrap_or((index & 15) as u8);
+            *seed = Some(slot);
+            used[usize::from(slot)] = true;
+        }
+        seeds.into_iter().map(Option::unwrap).collect()
+    }
+
+    pub(crate) fn normalize_visual_seeds(&mut self) {
+        let seeds = self.visual_seeds();
+        for (injury, seed) in self.injuries.iter_mut().zip(seeds) {
+            injury.visual_seed = Some(seed);
+        }
+    }
+
     pub fn hp(&self) -> f32 {
         (self.max_hp - self.injuries.iter().map(|i| i.hp).sum::<f32>()).max(0.0)
     }
@@ -622,7 +657,7 @@ impl Body {
     pub fn new() -> Body {
         let mut parts: Vec<Part> = Vec::new();
         let mut add = |kind: Kind, side: Side, index: u8, parent: Option<usize>, coverage: f32, inside: bool| -> usize {
-            parts.push(Part { kind, side, index, parent, max_hp: kind.base_hp(), coverage, inside, state: State::Natural, injuries: Vec::new(), scar: 0.0 });
+            parts.push(Part { kind, side, index, parent, max_hp: kind.base_hp(), coverage, inside, state: State::Natural, injuries: Vec::new(), scar: 0.0, scar_marks: 0 });
             parts.len() - 1
         };
         let head = add(Kind::Head, Side::Center, 0, None, 0.08, false);
@@ -958,6 +993,7 @@ impl Body {
             }
             inj.tend_room = ctx.room_counted.then_some(1.0);
             self.parts[idx].injuries.push(inj);
+            self.parts[idx].normalize_visual_seeds();
         }
         if self.parts[idx].hp() <= 0.0 && !matches!(self.parts[idx].kind, Kind::Head | Kind::Brain | Kind::Torso) {
             destroyed = self.destroy(idx, true);
@@ -976,6 +1012,7 @@ impl Body {
             self.parts[g].state = State::Missing;
             self.parts[g].injuries.clear();
             self.parts[g].scar = 0.0;
+            self.parts[g].scar_marks = 0;
         }
         let torn = torn && flesh;
         // What bleeds: limbs and digits, and torn-off eyes, ears, nose or jaw. Organs leave none.
@@ -992,6 +1029,7 @@ impl Body {
                 let mut wound = Injury::new(Damage::Cut, stump, rate);
                 wound.stump_of = torn.then_some(idx);
                 self.parts[p].injuries.push(wound);
+                self.parts[p].normalize_visual_seeds();
             }
         }
         gone
@@ -1000,6 +1038,7 @@ impl Body {
     /// Drops the stump left where part `idx` was torn off (it is back, or replaced).
     pub(crate) fn close_stump(&mut self, idx: usize) {
         for p in self.parts.iter_mut() {
+            p.normalize_visual_seeds();
             p.injuries.retain(|i| i.stump_of != Some(idx));
         }
     }
@@ -1026,6 +1065,7 @@ impl Body {
                         self.parts[i].state = State::Natural;
                         self.parts[i].injuries.clear();
                         self.parts[i].scar = 0.0;
+                        self.parts[i].scar_marks = 0;
                     }
                     cur = self.parts[i].parent;
                 }
@@ -1033,6 +1073,7 @@ impl Body {
                     self.parts[g].state = State::Natural;
                     self.parts[g].injuries.clear();
                     self.parts[g].scar = 0.0;
+                    self.parts[g].scar_marks = 0;
                 }
             }
             fitted => {
@@ -1051,6 +1092,7 @@ impl Body {
                 self.parts[idx].state = fitted;
                 self.parts[idx].injuries.clear();
                 self.parts[idx].scar = 0.0;
+                self.parts[idx].scar_marks = 0;
             }
         }
     }
@@ -1269,6 +1311,7 @@ impl Body {
             if matches!(p.state, State::Missing) {
                 continue;
             }
+            p.normalize_visual_seeds();
             let natural = matches!(p.state, State::Natural);
             let brain = p.kind == Kind::Brain;
             // BN1-relic: a fitted relic part also repairs itself.
@@ -1286,6 +1329,11 @@ impl Body {
                 let scar_p = if i.kind == Damage::Burn { super::burns::burn_scar_chance(i.original, i.tended) } else { scar_chance(i.original) };
                 if was_open && i.hp <= 0.0 && natural && (brain || rng.chance(scar_p)) {
                     scar += 0.05;
+                    match i.kind {
+                        Damage::Cut => p.scar_marks |= 1,
+                        Damage::Burn => p.scar_marks |= 2,
+                        _ => {}
+                    }
                 }
             }
             p.injuries.retain(|i| i.hp > 0.0 || i.infection.is_some());
