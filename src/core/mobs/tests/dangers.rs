@@ -25,3 +25,17 @@ fn extreme_coordinates_do_not_overflow() {
     dangers::record_danger(&mut camp, DangerKind::TrialChambers, [i32::MIN, 0, i32::MIN]);
     assert!(!dangers::in_danger(&camp, [i32::MAX, 0, i32::MAX]));
 }
+
+#[test]
+fn rule_toggles_existing_restrictions_without_removing_sites() {
+    let mut camp = Camp::new(1, "Test", [0, 64, 0]);
+    let site = [100, 40, 100];
+    dangers::record_danger(&mut camp, DangerKind::Monument, site);
+    assert!(camp.restricted(site));
+    camp.rt.rules.old_dangers = false;
+    assert!(!camp.restricted(site));
+    assert_eq!(camp.dangers.len(), 1);
+    camp.rt.rules.old_dangers = true;
+    assert!(camp.restricted(site));
+    assert_eq!(camp.dangers.len(), 1);
+}

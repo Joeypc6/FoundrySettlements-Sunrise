@@ -21,8 +21,7 @@ fn scan(host: &mut dyn ServerHost, level: LevelRef, state: &mut State) -> i32 {
             let Some(site) = level.find_nearest_structure(&*host, structure, StructureSearch::new(origin, 2)) else { continue };
             if !crate::core::map::near_claim_border(&claim, site.position, 256) || !dangers::record_danger(camp, kind, site.position) { continue; }
             let direction = crate::core::raid_run::direction(origin, site.position);
-            let line = crate::trx!("message.foundry_settlements.mobs_old_danger", "Something old and dangerous lies %s. Leave it sealed until you are ready.", crate::engine::lang::text(&direction));
-            let _ = host.messages().broadcast(line);
+            crate::engine::tell(host, camp, || crate::trx!("message.foundry_settlements.mobs_old_danger", "Something old and dangerous lies %s. Leave it sealed until you are ready.", crate::engine::lang::text(&direction)));
             camp.dangers.last_mut().unwrap().warned = true;
             state.dirty = true;
             found += 1;

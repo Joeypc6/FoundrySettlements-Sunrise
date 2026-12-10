@@ -102,12 +102,16 @@ pub struct Colony {
 
 impl Colony {
     pub fn of(camp: &Camp) -> Colony {
+        Self::with_old_dangers(camp, camp.rt.rules.old_dangers)
+    }
+
+    pub fn with_old_dangers(camp: &Camp, enabled: bool) -> Colony {
         Colony {
             claim: Claim::of(camp),
             fires: camp.fires.fires.iter().filter(|f| is_unwanted_fire(f)).map(|f| f.at).collect(),
             raid: camp.raids.active.as_ref().and_then(|a| a.points.first()).map(|p| p.spawn),
             captives: super::markers::markers(camp),
-            dangers: camp.dangers.iter().filter(|d| !d.cleared).cloned().collect(),
+            dangers: camp.dangers.iter().filter(|d| enabled && !d.cleared).cloned().collect(),
         }
     }
 }

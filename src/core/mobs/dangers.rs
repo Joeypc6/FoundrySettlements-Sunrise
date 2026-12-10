@@ -5,6 +5,7 @@ use crate::core::{Pos, World};
 pub(crate) fn tick(_camp: &mut Camp, _w: &mut dyn World, _now: u64) {}
 
 pub fn in_danger(camp: &Camp, p: Pos) -> bool {
+    if !camp.rt.rules.old_dangers { return false; }
     camp.dangers.iter().any(|d| {
         if d.cleared {
             return false;

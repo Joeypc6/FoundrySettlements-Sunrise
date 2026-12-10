@@ -31,6 +31,9 @@ fn old_danger_markers_are_private_and_disappear_after_clearing() {
     let colonies = [Colony::of(&camp)];
     assert_eq!(view_of(&colonies, OWNER).marks.iter().filter(|m| m.letter == 'D').count(), 1);
     assert!(!view_of(&colonies, STRANGER).marks.iter().any(|m| m.letter == 'D'));
+    assert!(!view_of(&[Colony::with_old_dangers(&camp, false)], OWNER).marks.iter().any(|m| m.letter == 'D'));
+    assert_eq!(camp.dangers.len(), 1);
+    assert!(view_of(&[Colony::with_old_dangers(&camp, true)], OWNER).marks.iter().any(|m| m.letter == 'D'));
     let id = camp.dangers[0].id;
     assert!(super::mobs::dangers::clear_danger(&mut camp, id, 10));
     assert!(!view_of(&[Colony::of(&camp)], OWNER).marks.iter().any(|m| m.letter == 'D'));

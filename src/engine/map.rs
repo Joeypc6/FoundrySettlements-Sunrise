@@ -61,7 +61,7 @@ pub fn sync(host: &mut dyn ServerHost, level: LevelRef, time: u64) {
     }
     let Some(token) = TO_CLIENT.get() else { return };
     let (colonies, roster, factions, inhabited, discovery_radius): (Vec<Colony>, _, _, _, _) =
-        with_state(|s| (s.camps.iter().map(Colony::of).collect(), s.roster.clone().unwrap_or_default(), s.rules.factions_enabled, s.rules.faction_inhabited_percent, s.rules.map_discovery_radius));
+        with_state(|s| (s.camps.iter().map(|camp| Colony::with_old_dangers(camp, s.rules.old_dangers)).collect(), s.roster.clone().unwrap_or_default(), s.rules.factions_enabled, s.rules.faction_inhabited_percent, s.rules.map_discovery_radius));
     let players = host.players().server_players();
     let seed = level.seed(&*host);
     let nobody = Visited::new();
