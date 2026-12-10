@@ -9,6 +9,8 @@ use crate::core::jade_view::{BlockShow, block_card, health_line, hut_card};
 use crate::core::room_info::tests::camp_with_rooms;
 use crate::core::rooms::{Hint, scan};
 use crate::core::Work;
+use crate::core::animals::{AnimalData, Flags, MasterRef, Order, Owner};
+use crate::core::jade_view::lines as animal_lines;
 
 const HUT: Pos = [20, 64, 20];
 
@@ -108,4 +110,40 @@ fn health_line_only_for_a_wounded_colonist_on_its_feet() {
     assert_eq!(health_line(&camp, &camp.colonists[0]).unwrap().to_english(), want);
     camp.rt.downed.push(id);
     assert!(health_line(&camp, &camp.colonists[0]).is_none());
+}
+
+#[test]
+fn animal_jade_lines_show_owner_orders_training_downing_and_keep_damage() {
+    let mut data = AnimalData { owner: Some(Owner::Colony(7)), order: Order::Follow, training: [1, 0, 0, 0], bonded: Some(MasterRef::Colonist(2)), food: 0.5, down_until: 140, ..Default::default() };
+    data.body = Some(test_animal_body());
+    let def = crate::core::animals::data::AnimalDef { body_size: Some(1.0), hunger: Some(0.5), ..Default::default() };
+    let output = animal_lines(Flags { downed: true, ..Flags::default() }, &data, Some(&def), Some("Dawn"), Some("Ada"), true, true, 100);
+    let text: Vec<_> = output.iter().map(crate::core::line::Line::to_english).collect();
+    assert_eq!(text[0], "Downed, wakes in 2 s");
+    assert_eq!(text[1], "Order: Follow");
+    assert_eq!(text[2], "Trained: Obedience 1/3");
+    assert!(text.iter().any(|line| line.starts_with("Health ")));
+    assert!(text.iter().any(|line| line == "Bonded to Ada"));
+    assert!(text.iter().any(|line| line == "Fed"));
+}
+
+#[test]
+fn animal_jade_hides_colony_details_without_visibility() {
+    let data = AnimalData { owner: Some(Owner::Colony(7)), training: [2, 0, 0, 0], ..Default::default() };
+    let text: Vec<_> = animal_lines(Flags::default(), &data, None, None, None, false, false, 0).iter().map(crate::core::line::Line::to_english).collect();
+    assert!(!text.iter().any(|line| line.starts_with("Trained:")));
+    assert!(!text.iter().any(|line| line.starts_with("Order:")));
+    assert!(!text.iter().any(|line| line.starts_with("Tamed:")));
+}
+
+fn test_animal_body() -> crate::core::health::CreatureBody {
+    use crate::core::body::{Damage, Kind, Side};
+    use crate::core::health::{CreatureBody, HealthData, QUADRUPED};
+    let source = std::fs::read_to_string(std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("data/foundry_settlements/foundry_health/body/quadruped.json")).unwrap();
+    let (data, problems) = HealthData::load([("foundry_settlements", "body/quadruped", source.as_str())]);
+    assert!(problems.is_empty());
+    let mut body = CreatureBody::from_plan(QUADRUPED, data.plan(QUADRUPED).unwrap(), 1.5);
+    let torso = body.find(Kind::Torso, Side::Center).unwrap();
+    body.hurt(torso, 12.0, Damage::Blunt);
+    body
 }
