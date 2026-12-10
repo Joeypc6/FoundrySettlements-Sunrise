@@ -202,11 +202,6 @@ fn may(host: &dyn ServerHost, player: u128, pos: Pos, action: Action) -> bool {
     may_with(player, pos, action, || op_bypass(host, player))
 }
 
-/// Whether the camp's crew may put a block at `pos`: the claims' own answer for its fake player.
-pub(super) fn crew_may_place(_host: &dyn ServerHost, pos: Pos) -> bool {
-    crew_may_edit(pos, Action::PlaceBlocks)
-}
-
 /// [`may`] with the operator bypass supplied. The decision never waits for the camps' state, so it holds inside
 /// host calls made under its lock too: the claims copy is a lock of its own (nothing calls the host while it is
 /// held, so a blocking lock can't hang), and a held state only withholds the bypass (fail closed).
