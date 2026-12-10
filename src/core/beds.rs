@@ -23,6 +23,7 @@ mod tests {
     }
 }
 use serde::Deserialize;
+pub mod geometry;
 use std::sync::OnceLock;
 use super::{Pos, World};
 
