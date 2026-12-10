@@ -3,6 +3,61 @@ use super::*;
 const ROW: &str = r#"{"damage":12,"damage_type":"foundry_settlements:cut","penetration":0.2,"cooldown_ticks":24,"range":2,"accuracy":[]}"#;
 
 #[test]
+fn native_fields_are_metadata_and_never_numeric_profiles() {
+    let mut registry = Registry::default();
+    for field in ["damage", "penetration", "cooldown_ticks", "range", "accuracy"] {
+        let mut row: serde_json::Value = serde_json::from_str(ROW).unwrap();
+        row[field] = serde_json::json!("native");
+        registry.insert_json("other:family", &row.to_string(), |_| true).unwrap();
+        registry.bind("other:item", "other:family").unwrap();
+        let raw = registry.raw_profile("other:family").unwrap();
+        assert_eq!(registry.raw_profile_for_item("other:item"), Some(raw));
+        assert!(registry.get("other:family").is_none(), "{field}");
+        assert!(registry.for_item("other:item").is_none(), "{field}");
+    }
+    registry.insert_json("other:family", ROW, |_| true).unwrap();
+    assert_eq!(registry.get("other:family").unwrap().damage, 12.0);
+    assert_eq!(registry.for_item("other:item").unwrap().damage, 12.0);
+    assert_eq!(registry.raw_profile("other:family").unwrap().damage, NativeOrFixed::Fixed(12.0));
+    let all_native = r#"{"damage":"native","damage_type":"foundry_settlements:cut","penetration":"native","cooldown_ticks":"native","range":"native","accuracy":"native"}"#;
+    registry.insert_json("other:family", all_native, |_| true).unwrap();
+    let raw = registry.raw_profile("other:family").unwrap();
+    assert_eq!(raw.damage, NativeOrFixed::Native);
+    assert_eq!(raw.penetration, NativeOrFixed::Native);
+    assert_eq!(raw.cooldown_ticks, NativeOrFixed::Native);
+    assert_eq!(raw.range, NativeOrFixed::Native);
+    assert_eq!(raw.accuracy, NativeOrFixed::Native);
+    assert!(registry.get("other:family").is_none());
+    registry.insert_bindings_json(r#"[{"item":"other:second","profile":"other:family"}]"#).unwrap();
+    assert_eq!(registry.raw_profile_for_item("other:second"), registry.raw_profile("other:family"));
+    assert!(registry.for_item("other:second").is_none());
+}
+
+#[test]
+fn required_fields_accept_only_fixed_values_or_exact_native() {
+    let mut registry = Registry::default();
+    registry.insert_json("other:family", ROW, |_| true).unwrap();
+    for field in ["damage", "penetration", "cooldown_ticks", "range", "accuracy"] {
+        let original: serde_json::Value = serde_json::from_str(ROW).unwrap();
+        for invalid in [serde_json::json!("Native"), serde_json::json!("other"), serde_json::Value::Null] {
+            let mut row = original.clone();
+            row[field] = invalid;
+            assert!(registry.insert_json("other:family", &row.to_string(), |_| true).is_err(), "{field}");
+        }
+        let mut row = original;
+        row.as_object_mut().unwrap().remove(field);
+        assert!(registry.insert_json("other:family", &row.to_string(), |_| true).is_err(), "{field}");
+    }
+    assert_eq!(registry.get("other:family").unwrap().damage, 12.0);
+    let native = ROW.replace("\"damage\":12", "\"damage\":\"native\"");
+    assert!(registry.insert_json("other:family", &native, |_| false).is_err());
+    assert_eq!(registry.get("other:family").unwrap().damage, 12.0);
+    let invalid_mixed = ROW.replace("\"damage\":12", "\"damage\":\"native\"").replace("\"penetration\":0.2", "\"penetration\":1.1");
+    assert!(registry.insert_json("other:family", &invalid_mixed, |_| true).is_err());
+    assert_eq!(registry.get("other:family").unwrap().damage, 12.0);
+}
+
+#[test]
 fn warmup_is_optional_and_shipped_bows_have_distinct_draw_times() {
     let mut registry = Registry::default();
     registry.insert_json("other:old", ROW, |_| true).unwrap();
