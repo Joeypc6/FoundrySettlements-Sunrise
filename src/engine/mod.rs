@@ -95,6 +95,7 @@ pub mod prone;
 pub mod resync;
 pub mod rooms;
 pub mod screens;
+pub mod sculpture_stack;
 pub mod stack_quality;
 pub mod state;
 pub mod titles;
