@@ -109,6 +109,35 @@ pub struct Entry {
     pub target: EntryTarget,
 }
 
+impl Entry {
+    pub fn hover_details(&self) -> (Option<Line>, Option<[u16; 3]>, bool) {
+        let (blueprint, purpose, work_spot) = match &self.target {
+            EntryTarget::Block { block, item } => {
+                let works = props::station_works(block);
+                (Some(props::prop_blueprint(block, item)), works.first().copied(), crate::core::work_spot::is_station(block))
+            }
+            EntryTarget::Hut { building_id, .. } => {
+                let work = building::work_of(building_id);
+                (Some(work.map_or_else(blueprint::workshop, |w| blueprint::hut(w, 1))), work, false)
+            }
+            EntryTarget::Zone(_) => (None, None, false),
+        };
+        let size = blueprint.map(|bp| {
+            let mut min = [i32::MAX; 3];
+            let mut max = [i32::MIN; 3];
+            for part in &bp.parts {
+                for axis in 0..3 {
+                    min[axis] = min[axis].min(part.at[axis]);
+                    max[axis] = max[axis].max(part.at[axis]);
+                }
+            }
+            if bp.parts.is_empty() { return [0, 0, 0]; }
+            std::array::from_fn(|axis| (max[axis] - min[axis] + 1).min(u16::MAX as i32) as u16)
+        });
+        (purpose.map(Work::title_line), size, work_spot)
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BuildSelection {
     pub camp: (u128, String),
@@ -386,6 +415,10 @@ fn mod_block_lock(camp: &Camp, m: &blueprint::ModBlock) -> Option<LockReason> {
             return Some(reason);
         }
     }
+    mod_block_tier_lock(camp, m)
+}
+
+pub fn mod_block_tier_lock(camp: &Camp, m: &blueprint::ModBlock) -> Option<LockReason> {
     let max_tier = camp
         .workplaces
         .iter()
@@ -468,6 +501,14 @@ mod tests {
         let with_one = catalogue(&camp, |id| id == target);
         assert!(with_one.iter().any(|e| e.id == format!("block:{target}")));
         assert!(!with_one.iter().any(|e| e.id == format!("block:{}", MOD_BLOCKS[1].block)));
+    }
+
+    #[test]
+    fn mod_block_research_and_tier_gates_are_independent() {
+        let camp = Camp::new(1, "Ashford", [0, 64, 0]);
+        let block = MOD_BLOCKS.iter().find(|m| m.work.is_some_and(|w| hut_lock(&camp, w.name()).is_some())).expect("research-gated mod block");
+        assert!(matches!(mod_block_lock(&camp, block), Some(LockReason::Research(_))));
+        assert_eq!(mod_block_tier_lock(&camp, block), Some(LockReason::Tier { tier: block.tier, work: block.work }));
     }
 
     #[test]

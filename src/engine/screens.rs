@@ -422,6 +422,11 @@ pub(crate) fn window_button(host: &mut dyn ServerHost, uuid: u128, raw: i32) {
         go_next(host, player, uuid, camp_id, screen, Some(screen), id.scroll);
         return;
     }
+    if let Click::RevivalMark { corpse, pos, mark } = click {
+        set_revival_mark(host, uuid, &camp_id, corpse, pos, mark);
+        go_next(host, player, uuid, camp_id, screen, Some(screen), id.scroll);
+        return;
+    }
     // MOBS P1: PackLoad / PackUnload move real ItemStacks between player and animal cargo.
     if let Click::Mob(ref mc @ (crate::core::mobs::MobClick::PackLoad { .. } | crate::core::mobs::MobClick::PackUnload { .. })) = click {
         let allowed = with_state(|s| {
@@ -489,6 +494,18 @@ fn toggle_storage(host: &mut dyn ServerHost, uuid: u128, camp_id: &CampKey, pos:
         let time = level.game_time(&*host).unwrap_or(0).max(0) as u64;
         let w = world::SunriseWorld { host: RefCell::new(&mut *host), level, entities: HashMap::new(), cargo: &mut state.cargo, known: RefCell::new(&mut state.creatures), uuids: HashMap::new(), hands: None, time, night: false, power: None };
         if camp.toggle_storage_access(&w, uuid, pos) { state.dirty = true; }
+        state.camps[i] = camp;
+    });
+}
+
+fn set_revival_mark(host: &mut dyn ServerHost, uuid: u128, camp_id: &CampKey, corpse: u32, pos: crate::core::Pos, mark: bool) {
+    let Some(level) = host.level(DIMENSION) else { return };
+    with_state(|state| {
+        let Some(i) = state.camps.iter().position(|c| c.owner == camp_id.0 && c.name == camp_id.1) else { return };
+        let mut camp = std::mem::replace(&mut state.camps[i], crate::core::camp::Camp::new(0, "", [0, 0, 0]));
+        let time = level.game_time(&*host).unwrap_or(0).max(0) as u64;
+        let w = world::SunriseWorld { host: RefCell::new(&mut *host), level, entities: HashMap::new(), cargo: &mut state.cargo, known: RefCell::new(&mut state.creatures), uuids: HashMap::new(), hands: None, time, night: false, power: None };
+        if screens::set_revival_mark(&mut camp, uuid, corpse, pos, mark, &w) { state.dirty = true; }
         state.camps[i] = camp;
     });
 }

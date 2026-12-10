@@ -1,6 +1,7 @@
 //! #192: ranged fighting. An archer keeps its distance, spends arrows and holds fire when a colonist is in the way.
 
 use super::camp::{Camp, RUN, SPEED, Task, block_of};
+use super::hand_use::{working_hands, Requirement, MIN_HAND_EFFICIENCY};
 use super::jobs::{Action, JobKey, Stage};
 use super::{ColonistId, Pos, Slot, Vec3, Work, World};
 
@@ -74,6 +75,13 @@ pub fn weapon(w: &dyn World, c: ColonistId) -> Option<String> {
     }
 }
 
+pub fn weapon_for(w: &dyn World, c: ColonistId, body: &super::body::Body) -> Option<String> {
+    if !working_hands(body, MIN_HAND_EFFICIENCY).supports(Requirement::TwoHanded) {
+        return None;
+    }
+    weapon(w, c)
+}
+
 pub fn is_ammo(item: &str) -> bool {
     AMMO.contains(&item)
 }
@@ -122,35 +130,60 @@ fn away(pos: Vec3, threat: Vec3, degrees: f64, reach: f64) -> Pos {
 }
 
 impl Camp {
+    pub fn bow_draw_cue(&self, id: ColonistId, now: u64) -> Option<super::bow_draw::DrawCue> {
+        let i = self.index(id)?;
+        let cue = self.rt.bow_draws.get(self.colonists[i].uuid)?;
+        (now >= cue.started_at).then_some(cue)
+    }
+
     /// Runs an attack stage as an archer; false when colonist `i` has to fight hand to hand.
     pub(crate) fn shoot_stage(&mut self, i: usize, w: &mut dyn World, pos: Vec3, target: u64, now: u64) -> bool {
         let id = self.colonists[i].id;
-        let Some(bow) = weapon(&*w, id) else { return false };
-        let Some(foe) = self.rt.threats.iter().chain(self.rt.wild.iter()).find(|c| c.handle == target).map(|c| c.pos) else { return false };
+        let uuid = self.colonists[i].uuid;
+        let Some(bow) = weapon_for(&*w, id, &self.colonists[i].body) else { self.rt.bow_draws.cancel(uuid); return false };
+        let Some(foe) = self.rt.threats.iter().chain(self.rt.wild.iter()).find(|c| c.handle == target).map(|c| c.pos) else { self.rt.bow_draws.cancel(uuid); return false };
+        if self.rt.bow_draws.get(uuid).is_some() && w.equipment(id).get(&Slot::MainHand) != Some(&bow) {
+            self.rt.bow_draws.cancel(uuid);
+            return true;
+        }
         let distance = apart(pos, foe);
-        let cargo = w.cargo(id);
-        let Some(arrow) = AMMO.into_iter().find(|a| cargo.get(*a).is_some_and(|n| *n > 0)) else {
-            return distance > KEEP && self.fetch_arrows(i, w, pos);
-        };
         if w.equipment(id).get(&Slot::MainHand) != Some(&bow) && w.equip(id, Slot::MainHand, Some(&bow)).is_err() {
+            self.rt.bow_draws.cancel(uuid);
             return false;
         }
+        let Some(arrow) = w.ranged_ammo(id) else {
+            self.rt.bow_draws.cancel(uuid);
+            return distance > KEEP && self.fetch_arrows(i, w, pos);
+        };
         let spec = ShotSpec::for_weapon(&bow);
         let eye = [pos[0], pos[1] + 1.5, pos[2]];
         let chest = [foe[0], foe[1] + 1.0, foe[2]];
         let others = self.colonists.iter().filter(|c| c.id != id).filter_map(|c| w.colonist_pos(c.id));
         let clear = clear_line(eye, chest, others);
         let sees = w.sees(id, target);
-        if clear && sees && distance <= spec.range && self.rt.shots.get(&id).is_none_or(|&at| now >= at + spec.cooldown || now < at) {
-            let c = &self.colonists[i];
-            let skill = c.skill(Work::Guard).max(c.skill(Work::Hunt));
-            let velocity = aim_at(eye, chest, spec.speed, spread_degrees(skill) * spec.spread_scale, now ^ u64::from(id.0) << 32);
-            let hunt = matches!(c.task.as_ref().map(|t| &t.kind), Some(super::camp::TaskKind::Job(JobKey::Hunt { .. })));
-            w.mark_kill(target, super::animals::corpse::keeps_corpse(self, hunt));
-            if w.shoot(id, eye, velocity, arrow, &bow).is_ok() {
-                self.rt.shots.insert(id, now);
+        let target_uuid = w.ranged_target_uuid(target);
+        let ready = clear && sees && eye.iter().chain(chest.iter()).all(|v| v.is_finite())
+            && distance <= spec.range && target_uuid.is_some()
+            && self.rt.shots.get(&id).is_none_or(|&at| now >= at.saturating_add(spec.cooldown) || now < at);
+        if !ready {
+            self.rt.bow_draws.cancel(uuid);
+        } else {
+            let target_uuid = target_uuid.unwrap();
+            if !self.rt.bow_draws.matches(uuid, &bow, target_uuid) {
+                self.rt.bow_draws.cancel(uuid);
+                self.rt.bow_draws.start(uuid, now, 20, &bow, target_uuid, chest);
+            }
+            self.rt.bow_draws.aim(uuid, chest);
+            if self.rt.bow_draws.finish(uuid, now).is_some() {
+                let c = &self.colonists[i];
+                let skill = c.skill(Work::Guard).max(c.skill(Work::Hunt));
+                let velocity = aim_at(eye, chest, spec.speed, spread_degrees(skill) * spec.spread_scale, now ^ u64::from(id.0) << 32);
+                let hunt = matches!(c.task.as_ref().map(|t| &t.kind), Some(super::camp::TaskKind::Job(JobKey::Hunt { .. })));
+                w.mark_kill(target, super::animals::corpse::keeps_corpse(self, hunt));
                 let wear = super::research_effects::tool_wear(self, 1, now);
-                let _ = w.wear_tool(id, &bow, wear);
+                if w.shoot(id, eye, velocity, &arrow, &bow, wear).is_ok() {
+                    self.rt.shots.insert(id, now);
+                }
             }
         }
         let target = if distance < KEEP {
@@ -199,6 +232,9 @@ impl Camp {
     /// The stockpile trip that arms a hunter, or a guard with no melee weapon to be had, with a bow and arrows.
     pub(crate) fn plan_bow(&mut self, i: usize, w: &dyn World, now: u64) -> Option<Task> {
         let c = &self.colonists[i];
+        if !working_hands(&c.body, MIN_HAND_EFFICIENCY).supports(Requirement::TwoHanded) {
+            return None;
+        }
         let (id, hunter) = (c.id, c.hired == Some(Work::Hunt));
         if !hunter && !c.guards() {
             return None;
@@ -214,7 +250,7 @@ impl Camp {
         let carries = AMMO.into_iter().any(|a| cargo.contains_key(a));
         let mut stages = Vec::new();
         let mut reserved = Vec::new();
-        if weapon(w, id).is_none() {
+        if weapon_for(w, id, &c.body).is_none() {
             if !carries && arrows.is_none() {
                 return None;
             }
