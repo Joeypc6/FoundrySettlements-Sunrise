@@ -28,6 +28,31 @@ fn beauty_is_size_times_material_times_quality() {
 }
 
 #[test]
+fn namespaced_material_properties_apply_before_quality_and_scale_work() {
+    use crate::core::{materials::MaterialData, sculpture_materials as sm};
+    let row = include_str!("../../data/foundry_settlements/foundry_materials/jade.json");
+    let (data, problems) = MaterialData::load([
+        ("foundry_settlements", "jade", row),
+        ("foundry_settlements", "gold", row),
+        ("test_pack", "mythril", row),
+    ]);
+    assert!(problems.is_empty(), "{problems:?}");
+    let jade = sm::resolve("jade").unwrap();
+    assert_eq!(jade.beauty(Size::Small, Quality::Normal, &data), 135);
+    assert_eq!(jade.beauty(Size::Small, Quality::Good, &data), 270);
+    assert_eq!(jade.work_ticks(Size::Small, &data), 280);
+    let gold = sm::resolve("gold").unwrap();
+    assert_eq!(gold.beauty(Size::Small, Quality::Normal, &data), 135);
+    let mut custom = jade.clone();
+    custom.item = "test_pack:mythril".into();
+    custom.material_key = Some(custom.item.clone());
+    assert_eq!(custom.beauty(Size::Small, Quality::Normal, &data), 135);
+    custom.material_key = Some("other_pack:mythril".into());
+    assert_eq!(custom.beauty(Size::Small, Quality::Normal, &data), (50.0 * custom.beauty_factor).round() as i32);
+    assert_eq!(custom.work_ticks(Size::Small, &data), Size::Small.work_ticks());
+}
+
+#[test]
 fn quality_follows_the_art_skill() {
     let mean = |skill| (0..2000u64).map(|s| roll_quality(skill, s * 7919) as usize as f32).sum::<f32>() / 2000.0;
     let (novice, mid, master) = (mean(1), mean(5), mean(10));
@@ -121,6 +146,47 @@ fn a_sculptor_carves_and_places_a_sculpture() {
 }
 
 #[test]
+fn exact_material_survives_craft_and_placement() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    grass(&mut m);
+    m.blocks.insert([2, 64, 2], BlockView::Block { id: TABLE.into(), mature: false });
+    stock(&mut m, "minecraft:granite", 20);
+    order_sculpture_material(&mut camp, None, Size::Small, "granite").unwrap();
+    assert!(run(&mut camp, &mut m, 4000, |c, _| !c.studio.placed.is_empty()));
+    assert_eq!(m.sculpture_crafted, ["granite"]);
+    assert_eq!(m.sculpture_placed_materials, ["granite"]);
+    assert_eq!(camp.studio.placed[0].material_id.as_deref(), Some("granite"));
+}
+
+#[test]
+fn refused_exact_placement_keeps_the_order_unrecorded() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    grass(&mut m);
+    m.blocks.insert([2, 64, 2], BlockView::Block { id: TABLE.into(), mature: false });
+    stock(&mut m, "minecraft:granite", 20);
+    m.refuse_sculpture_place = true;
+    order_sculpture_material(&mut camp, None, Size::Small, "granite").unwrap();
+    run(&mut camp, &mut m, 4000, |_, m| !m.sculpture_crafted.is_empty());
+    run(&mut camp, &mut m, 1000, |_, _| false);
+    assert_eq!(m.sculpture_crafted, ["granite"]);
+    assert!(!m.sculpture_place_attempts.is_empty());
+    assert!(m.sculpture_place_attempts.iter().all(|id| id == "granite"));
+    assert!(camp.studio.placed.is_empty());
+    assert_eq!(camp.studio.orders.len(), 1);
+    assert!(m.sculpture_placed_materials.is_empty());
+    let worker = camp.colonists[0].id;
+    assert_eq!(m.sculpture_cargo.get(&(worker, Size::Small.block().into(), "granite".into())), Some(&1));
+    assert_eq!(m.cargo(worker).get(Size::Small.block()), Some(&1));
+    m.refuse_sculpture_place = false;
+    assert!(run(&mut camp, &mut m, 4000, |c, _| !c.studio.placed.is_empty()));
+    assert_eq!(m.sculpture_crafted, ["granite"]);
+    assert_eq!(m.sculpture_placed_materials, ["granite"]);
+    assert_eq!(in_stock(&m, "minecraft:granite"), 16);
+}
+
+#[test]
 fn waits_without_a_table_or_material_and_forgets_broken_sculptures() {
     let mut m = Mock::default();
     let mut camp = camp_with(1, &mut m);
@@ -199,7 +265,7 @@ fn sculpture_order_stages_material_blockstate_property() {
     let mut reserved = Vec::new();
     let mut cargo = Counts::new();
     cargo.insert(jade.item.clone(), 16);
-    camp.stage_sculpt(order, [2, 64, 2], &m, &cargo, &mut stages, &mut reserved).unwrap();
+    camp.stage_sculpt(0, order, [2, 64, 2], &m, &cargo, &mut stages, &mut reserved).unwrap();
     let place = stages.last().unwrap();
     match &place.action {
         crate::core::jobs::Action::Place { props, .. } => {

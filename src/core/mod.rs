@@ -55,6 +55,7 @@ pub mod colony_chests;
 #[cfg(test)]
 mod colony_chests_tests;
 pub mod map;
+pub mod materials;
 pub mod mine_ask;
 pub mod colony_build;
 pub mod colony_distance;
@@ -99,6 +100,8 @@ pub mod gore;
 pub mod garments;
 pub mod hall;
 pub mod health;
+pub mod damage_types;
+pub mod weapon_profiles;
 #[cfg(test)]
 mod health_tests;
 pub mod hearth;
@@ -852,6 +855,7 @@ pub fn short(id: &str) -> &str {
 /// The game, as the camp sees it. Reads are cheap; actions run the game's own rules and say what
 /// actually happened. Implemented by `crate::engine` and by the tests' mock.
 pub trait World {
+    fn material_data(&self) -> std::sync::Arc<materials::MaterialData> { std::sync::Arc::new(materials::MaterialData::default()) }
     fn set_traversal(&mut self, _c: ColonistId, _traversal: pathing::Traversal) {}
     /// Atomically consume the doctor's serum and restore the corpse using the player revival policy; failure must change nothing.
     fn revive_doctor(&mut self, _camp: &mut camp::Camp, _doctor: ColonistId, _corpse: u32, _pos: Pos, _now: u64) -> Result<(), Reason> {
@@ -889,6 +893,10 @@ pub trait World {
     /// When the colonist last gained new ground along its own path; `None` while it has none.
     fn walk_progress(&self, _c: ColonistId) -> Option<u64> {
         None
+    }
+    /// Consume a request to try the ordinary stuck-colonist recovery.
+    fn take_stuck_recovery_request(&mut self, _c: ColonistId) -> bool {
+        false
     }
     /// Searches the colonist's path again.
     fn repath(&mut self, _c: ColonistId) {}
@@ -954,6 +962,7 @@ pub trait World {
     }
     /// What the colonist carries.
     fn cargo(&self, c: ColonistId) -> Counts;
+    fn has_material_sculpture(&self, _c: ColonistId, _item: &str, _material_id: &str) -> bool { false }
     fn cargo_overflow(&self, _c: ColonistId) -> Vec<(String, Option<Vec<u8>>)> { Vec::new() }
     fn put_overflow(&mut self, _c: ColonistId, _to: Pos, _index: usize, _identity: &[u8]) -> Result<u32, Reason> { Err(Reason::NoStorageSpace) }
     /// Moves up to `n` of `item` from the container into the colonist's cargo; the count moved.
@@ -970,6 +979,9 @@ pub trait World {
     fn set_exact(&mut self, c: ColonistId, pos: Pos, item: &str, block: &str, yaw: Option<f32>, props: &[(String, String)]) -> Result<(), Reason> {
         let _ = block;
         self.place(c, pos, item, yaw, props)
+    }
+    fn place_material_sculpture(&mut self, _c: ColonistId, _pos: Pos, _item: &str, _material_id: &str, _yaw: Option<f32>, _props: &[(String, String)]) -> Result<(), Reason> {
+        Err(Reason::Refused("material sculpture placement unsupported".into()))
     }
     /// Plays the place sound of the block now at `pos`, as vanilla's `BlockItem` placement does.
     fn place_sound(&mut self, _pos: Pos) {}
@@ -1040,6 +1052,9 @@ pub trait World {
     fn drain_hits(&mut self, c: ColonistId) -> Vec<Hit> {
         let _ = c;
         Vec::new()
+    }
+    fn hit_kind(&self, hit: &Hit) -> body::HitKind {
+        body::damage_kind(&hit.source, hit.weapon.as_deref(), hit.attacker.as_deref())
     }
     /// Armour points and toughness worn per slot, in `Slot::ARMOUR` order; `None` where unknown (a hit
     /// then lands with the vanilla result).
@@ -1164,6 +1179,9 @@ pub trait World {
         let _ = (kind, inputs, width);
         None
     }
+    fn melee_recipes(&self) -> Vec<Recipe> {
+        Vec::new()
+    }
     /// Atomically replaces one input with one output; on failure cargo is unchanged.
     fn replace_cargo_item(&mut self, _c: ColonistId, _input: &str, _output: &str) -> Result<(), Reason> {
         Err(Reason::Refused("cargo replacement unsupported".into()))
@@ -1189,6 +1207,11 @@ pub trait World {
     fn craft(&mut self, c: ColonistId, recipe: &Recipe) -> Result<(), Reason> {
         let _ = (c, recipe);
         Err(Reason::Refused("crafting unsupported".into()))
+    }
+    /// Crafts a sculpture carrying the canonical material identity.
+    fn craft_material_sculpture(&mut self, c: ColonistId, recipe: &Recipe, material_id: &str) -> Result<(), Reason> {
+        let _ = (c, recipe, material_id);
+        Err(Reason::Refused("material sculpture crafting unsupported".into()))
     }
 
     // ---- fishing (H1)
@@ -1693,6 +1716,10 @@ pub trait World {
         0
     }
     /// Whether the item is in the item tag `tag`.
+    fn registered_melee_rank(&self, _item: &str) -> Option<u32> {
+        None
+    }
+
     fn item_in_tag(&self, item: &str, tag: &str) -> bool {
         let _ = (item, tag);
         false

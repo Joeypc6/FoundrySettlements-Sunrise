@@ -244,6 +244,8 @@ impl Damage {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Injury {
     pub kind: Damage,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub cold_visual: bool,
     /// Health still lost to it.
     pub hp: f32,
     /// What it was at first (a big one leaves a scar).
@@ -307,7 +309,7 @@ pub struct Infection {
 impl Injury {
     /// A wound with no infection chance.
     pub fn new(kind: Damage, hp: f32, rate: f32) -> Injury {
-        Injury { kind, hp, original: hp, rate, tended: None, tend_room: None, infect_p: 0.0, infect_in: None, infection: None, age: 0.0, stump_of: None }
+        Injury { kind, cold_visual: false, hp, original: hp, rate, tended: None, tend_room: None, infect_p: 0.0, infect_in: None, infection: None, age: 0.0, stump_of: None }
     }
 
     /// The clotting time constant in hours; `None` for a stump, which never clots.
@@ -849,10 +851,20 @@ impl Body {
 
     /// A blow spread over three picked parts, no bleeding (drowning, cold, magic).
     pub fn damage_diffuse(&mut self, rng: &mut Rng, amount: f32) -> Vec<Blow> {
+        self.damage_diffuse_cold(rng, amount, false)
+    }
+
+    pub(crate) fn damage_diffuse_cold(&mut self, rng: &mut Rng, amount: f32, cold: bool) -> Vec<Blow> {
         (0..3)
             .map(|_| {
                 let idx = self.pick(rng, Damage::Blunt);
-                self.hurt(idx, amount / 3.0, Damage::Blunt)
+                let before = self.parts[idx].injuries.len();
+                let blow = self.hurt(idx, amount / 3.0, Damage::Blunt);
+                let part = &mut self.parts[blow.part];
+                if cold && matches!(part.state, State::Natural) && part.injuries.len() == before + 1 {
+                    part.injuries.last_mut().unwrap().cold_visual = true;
+                }
+                blow
             })
             .collect()
     }

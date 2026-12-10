@@ -84,10 +84,15 @@ pub fn apply_hit(body: &mut Body, rng: &mut Rng, hit: &Hit, armour: Option<&Armo
 
 /// [`apply_hit`] with the room's infection factor (`infection::cleanliness_factor`; 1.0 outdoors or unknown).
 pub fn apply_hit_in(body: &mut Body, rng: &mut Rng, hit: &Hit, armour: Option<&Armour>, cleanliness_factor: f32) -> Landed {
+    let kind = damage_kind(&hit.source, hit.weapon.as_deref(), hit.attacker.as_deref());
+    apply_hit_kind(body, rng, hit, armour, cleanliness_factor, kind)
+}
+
+pub fn apply_hit_kind(body: &mut Body, rng: &mut Rng, hit: &Hit, armour: Option<&Armour>, cleanliness_factor: f32, kind: HitKind) -> Landed {
     let mut blows = Vec::new();
-    match damage_kind(&hit.source, hit.weapon.as_deref(), hit.attacker.as_deref()) {
+    match kind {
         HitKind::Instant => body.slay(),
-        HitKind::Diffuse => blows = body.damage_diffuse(rng, hit.fin * DAMAGE_SCALE),
+        HitKind::Diffuse => blows = body.damage_diffuse_cold(rng, hit.fin * DAMAGE_SCALE, hit.source.rsplit(':').next() == Some("freeze")),
         HitKind::Wound(kind) => {
             let picked = hit.part.and_then(|(k, s)| body.find(k, s)).unwrap_or_else(|| body.pick(rng, kind));
             let idx = body.landing(picked);

@@ -14,6 +14,45 @@ fn blow(source: &str, weapon: Option<&str>, raw: f32) -> Hit {
 }
 
 #[test]
+fn freeze_marks_only_new_wounds_without_changing_diffuse_mechanics() {
+    for seed in 0..100 {
+        let mut cold = Body::new();
+        let mut control = cold.clone();
+        let mut cold_rng = Rng::new(seed);
+        let mut control_rng = cold_rng.clone();
+        let hit = blow("minecraft:freeze", None, 1.0);
+        let sources = crate::core::damage_types::SourceRegistry::shipped();
+        let profiles = crate::core::damage_types::Registry::shipped();
+        let kind = sources.classify(&hit.source, None, None, &profiles);
+        let actual = body_armour::apply_hit_kind(&mut cold, &mut cold_rng, &hit, None, 1.0, kind);
+        let expected = apply_hit(&mut control, &mut control_rng, &blow("minecraft:drown", None, 1.0), None);
+        assert_eq!(actual, expected);
+        assert_eq!(cold_rng, control_rng);
+        let mut marked = 0;
+        for part in &mut cold.parts {
+            for injury in &mut part.injuries {
+                assert_eq!(injury.cold_visual, injury.stump_of.is_none());
+                injury.cold_visual = false;
+                marked += 1;
+            }
+        }
+        assert!(marked > 0);
+        assert_eq!(cold, control);
+    }
+}
+
+#[test]
+fn cold_visual_survives_save_and_old_injuries_default_to_unmarked() {
+    let mut injury = body::Injury::new(Damage::Blunt, 1.0, 0.0);
+    let old = serde_json::to_string(&injury).unwrap();
+    assert!(!old.contains("cold_visual"));
+    assert!(!serde_json::from_str::<body::Injury>(&old).unwrap().cold_visual);
+    injury.cold_visual = true;
+    let saved = serde_json::to_string(&injury).unwrap();
+    assert_eq!(serde_json::from_str::<body::Injury>(&saved).unwrap(), injury);
+}
+
+#[test]
 fn hit_maps_damage_type() {
     let k = |s: &str, w: Option<&str>, a: Option<&str>| damage_kind(s, w, a);
     assert_eq!(k("minecraft:mob_attack", Some("minecraft:iron_sword"), None), HitKind::Wound(Damage::Cut));
@@ -33,6 +72,23 @@ fn hit_maps_damage_type() {
     assert_eq!(k("minecraft:starve", None, None), HitKind::Diffuse);
     assert_eq!(k("minecraft:out_of_world", None, None), HitKind::Instant);
     assert_eq!(k("minecraft:generic", None, None), HitKind::Wound(Damage::Blunt));
+}
+
+#[test]
+fn mapped_hit_keeps_the_precise_part_and_final_damage() {
+    let profiles = crate::core::damage_types::Registry::shipped();
+    let mut sources = crate::core::damage_types::SourceRegistry::shipped();
+    sources.insert_json("other:hit", r#"{"profile":"foundry_settlements:cut"}"#, &profiles).unwrap();
+    let mut body = Body::new();
+    let torso = body.find(Kind::Torso, Side::Center).unwrap();
+    let mut hit = blow("other:hit", None, 6.0);
+    hit.fin = 2.0;
+    hit.part = Some((Kind::Torso, Side::Center));
+    let kind = sources.classify(&hit.source, None, None, &profiles);
+    let landed = body_armour::apply_hit_kind(&mut body, &mut Rng::new(1), &hit, None, 1.0, kind);
+    assert!(near(landed.dealt, 2.0));
+    assert!(body.parts[torso].injuries.iter().any(|injury| injury.kind == Damage::Cut));
+    assert!(body.parts.iter().enumerate().all(|(i, part)| i == torso || part.injuries.is_empty()));
 }
 
 #[test]

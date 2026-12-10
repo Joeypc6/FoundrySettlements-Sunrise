@@ -22,6 +22,8 @@ pub struct MaterialRow {
     #[serde(default)]
     pub label: String,
     pub item: String,
+    #[serde(default)]
+    pub material_key: Option<String>,
     pub category: String,
     #[serde(default = "default_volume")]
     pub volume: u32,
@@ -43,6 +45,7 @@ pub struct SculptureMaterial {
     pub id: String,
     pub label: String,
     pub item: String,
+    pub material_key: Option<String>,
     pub category: Material,
     pub volume: u32,
     pub beauty_factor: f32,
@@ -98,15 +101,19 @@ pub fn set_custom_rows(rows: Option<Vec<MaterialRow>>) {
     }
 }
 
-/// Returns all active sculpture materials: base rows plus every ore currently in `core::ores`.
+/// Returns active materials; existing slots depend on the order and contents of the source rows.
 pub fn all() -> Vec<SculptureMaterial> {
-    let mut out: Vec<SculptureMaterial> = Vec::new();
-    let mut seen = BTreeMap::<String, usize>::new();
     let rows: Vec<MaterialRow> = custom_store()
         .read()
         .ok()
         .and_then(|g| g.as_ref().map(|a| (**a).clone()))
         .unwrap_or_else(|| base_rows().clone());
+    build_materials(rows, ores::registry().rows())
+}
+
+fn build_materials<'a>(rows: Vec<MaterialRow>, ores: impl Iterator<Item = &'a ores::OreRow>) -> Vec<SculptureMaterial> {
+    let mut out: Vec<SculptureMaterial> = Vec::new();
+    let mut seen = BTreeMap::<String, usize>::new();
 
     for row in rows {
         let key = row.id.to_ascii_lowercase();
@@ -116,6 +123,7 @@ pub fn all() -> Vec<SculptureMaterial> {
             id: key.clone(),
             label,
             item: row.item,
+            material_key: row.material_key,
             category: parse_category(&row.category),
             volume: row.volume.max(1),
             beauty_factor: row.beauty_factor,
@@ -131,28 +139,43 @@ pub fn all() -> Vec<SculptureMaterial> {
         }
     }
 
-    for ore in ores::registry().rows() {
+    let mut extra = Vec::new();
+    let mut ore_items = BTreeMap::new();
+    for ore in ores {
         let key = short(&ore.drop_item).to_ascii_lowercase();
-        if seen.contains_key(&key) {
+        let canonical = ore.drop_item.to_ascii_lowercase();
+        if ore_items.insert(canonical.clone(), ()).is_some() {
             continue;
         }
-        let slot = out.len().min(MAX_SLOTS - 1);
         let beauty_factor = match ore.trade_value {
             Some(v) if v >= 20 => 1.4,
             Some(v) if v >= 10 => 1.25,
             _ => 1.15,
         };
-        seen.insert(key.clone(), out.len());
-        out.push(SculptureMaterial {
-            id: key.clone(),
+        let entry = SculptureMaterial {
+            id: canonical.clone(),
             label: key.replace('_', " "),
             item: ore.drop_item.clone(),
+            material_key: Some(ore.drop_item.clone()),
             category: Material::Metal,
             volume: 1,
             beauty_factor,
-            tint: ore_tint(&ore),
-            slot,
-        });
+            tint: ore_tint(ore),
+            slot: 0,
+        };
+        if seen.contains_key(&key) {
+            if !out.iter().any(|m| m.item.eq_ignore_ascii_case(&canonical)) {
+                extra.push(entry);
+            }
+            continue;
+        }
+        let slot = out.len().min(MAX_SLOTS - 1);
+        seen.insert(key.clone(), out.len());
+        out.push(SculptureMaterial { slot, ..entry });
+    }
+    for mut entry in extra {
+        entry.slot = out.len().min(MAX_SLOTS - 1);
+        out.push(entry);
     }
 
     out
@@ -166,8 +189,13 @@ pub fn resolve(name: &str) -> Option<SculptureMaterial> {
         other => other.to_owned(),
     };
     let list = all();
+    resolve_in(&list, &key, name)
+}
+
+fn resolve_in(list: &[SculptureMaterial], key: &str, name: &str) -> Option<SculptureMaterial> {
     list.iter()
         .find(|m| m.id == key || m.item.eq_ignore_ascii_case(name))
+        .or_else(|| list.iter().find(|m| m.id.contains(':') && short(&m.id) == key))
         .cloned()
 }
 
@@ -182,12 +210,29 @@ pub fn for_category(material: Material) -> SculptureMaterial {
         id: material.name().to_owned(),
         label: material.name().to_owned(),
         item: material.item().to_owned(),
+        material_key: None,
         category: material,
         volume: material.volume(),
         beauty_factor: material.beauty_factor(),
         tint: NO_TINT,
         slot: 0,
     })
+}
+
+impl SculptureMaterial {
+    pub fn properties<'a>(&self, data: &'a super::materials::MaterialData) -> Option<&'a super::materials::Material> {
+        data.get(self.material_key.as_deref().unwrap_or(&self.item))
+    }
+
+    pub fn beauty(&self, size: super::sculpture::Size, quality: super::sculpture::Quality, data: &super::materials::MaterialData) -> i32 {
+        let (factor, offset) = self.properties(data).map(|p| (p.beauty_factor, p.beauty_offset)).unwrap_or((self.beauty_factor, 0.0));
+        ((size.base_beauty() * factor + offset) * quality.beauty_factor()).round() as i32
+    }
+
+    pub fn work_ticks(&self, size: super::sculpture::Size, data: &super::materials::MaterialData) -> u32 {
+        let factor = self.properties(data).map_or(1.0, |p| p.work_to_make_factor);
+        (size.work_ticks() as f32 * factor).round().max(1.0) as u32
+    }
 }
 
 /// Resolves an optional `material_id` with fallback to the legacy `Material` category.
@@ -198,4 +243,56 @@ pub fn resolve_or_category(material_id: Option<&str>, fallback: Material) -> Scu
 /// RGB tint color (`0xRRGGBB`) for a blockstate `material` slot.
 pub fn tint_for_slot(slot: usize) -> u32 {
     all().into_iter().find(|m| m.slot == slot).map(|m| m.tint).unwrap_or(NO_TINT)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ore(item: &str, tint: [u8; 3]) -> ores::OreRow {
+        ores::OreRow {
+            id: format!("{item}_ore"), deepslate_id: None, drop_item: item.into(), hit_points: 1, base_yield: 1,
+            min_tool_tier: ores::ToolTier::Stone, explosion_resistance: 1.0, trade_value: None, trader_pool: None,
+            worldgen: None, texture: Some(ores::TextureSpec { pattern: String::new(), item_shape: String::new(), palette: vec![tint] }),
+        }
+    }
+
+    #[test]
+    fn collisions_keep_legacy_slots_and_namespaced_choices() {
+        let rows = vec![ore("a:crystal", [1, 2, 3]), ore("b:crystal", [4, 5, 6]), ore("b:crystal", [7, 8, 9]), ore("c:other", [10, 11, 12])];
+        let original = build_materials(base_rows().clone(), [ &rows[0], &rows[3] ].into_iter());
+        let list = build_materials(base_rows().clone(), rows.iter());
+        let get = |key| resolve_in(&list, key, key).unwrap();
+        assert_eq!(get("crystal").id, "a:crystal");
+        assert_eq!(get("a:crystal").tint, 0x010203);
+        assert_eq!(get("b:crystal").tint, 0x040506);
+        assert_eq!(list.iter().filter(|m| m.id == "b:crystal").count(), 1);
+        for old in original {
+            let current = list.iter().find(|m| m.id == old.id).unwrap();
+            assert_eq!((current.slot, current.tint), (old.slot, old.tint));
+        }
+        let saved = serde_json::to_string(&Some("crystal")).unwrap();
+        let loaded: Option<String> = serde_json::from_str(&saved).unwrap();
+        assert_eq!(get(loaded.as_deref().unwrap()).id, "a:crystal");
+    }
+
+    #[test]
+    fn overflow_uses_existing_last_slot_tint() {
+        let rows: Vec<_> = (0..40).map(|i| ore(&format!("pack:item_{i}"), [i, 0, 0])).collect();
+        let list = build_materials(Vec::new(), rows.iter());
+        assert_eq!(list[39].slot, MAX_SLOTS - 1);
+        assert_eq!(list.iter().find(|m| m.slot == list[39].slot).unwrap().tint, list[MAX_SLOTS - 1].tint);
+        assert_ne!(list[39].tint, list[MAX_SLOTS - 1].tint);
+    }
+
+    #[test]
+    fn explicit_ids_and_item_aliases_keep_priority_over_colliding_ores() {
+        let explicit = MaterialRow { id: "crystal".into(), label: String::new(), item: "base:gem".into(), material_key: None,
+            category: "stone".into(), volume: 1, beauty_factor: 1.0, tint: [1, 2, 3] };
+        let rows = [ore("other:crystal", [4, 5, 6])];
+        let list = build_materials(vec![explicit], rows.iter());
+        assert_eq!(resolve_in(&list, "crystal", "crystal").unwrap().item, "base:gem");
+        assert_eq!(resolve_in(&list, "base:gem", "base:gem").unwrap().id, "crystal");
+        assert_eq!(resolve_in(&list, "other:crystal", "other:crystal").unwrap().item, "other:crystal");
+    }
 }

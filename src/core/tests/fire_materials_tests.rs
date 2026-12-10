@@ -2,6 +2,25 @@
 
 use super::*;
 
+#[test]
+fn sculpture_material_rows_control_fuel_and_missing_rows_keep_legacy() {
+    let jade = include_str!("../../../data/foundry_settlements/foundry_materials/jade.json");
+    let burning = jade.replace("\"flammability\":  0", "\"flammability\":  1.5");
+    let (data, problems) = super::super::materials::MaterialData::load([
+        ("foundry_settlements", "gold", jade),
+        ("test", "fuel", burning.as_str()),
+    ]);
+    assert!(problems.is_empty());
+    let mut mat = super::super::sculpture_materials::resolve("gold").unwrap();
+    assert_eq!(sculpture_with_data(&mat, &data), None);
+    mat.material_key = Some("test:fuel".into());
+    assert_eq!(sculpture_with_data(&mat, &data), Some(Material { flam: 1.5, hp: 30.0 }));
+    mat.material_key = Some("test:missing".into());
+    assert_eq!(sculpture_with_data(&mat, &data), sculpture(mat.category));
+    mat.category = super::super::sculpture::Material::Wood;
+    assert_eq!(sculpture_with_data(&mat, &data), FURNITURE);
+}
+
 /// The vanilla block tags the cases need.
 fn tags_of(path: &str) -> &'static [&'static str] {
     match path {

@@ -1,9 +1,10 @@
 {
-  "template": "minecraft:white_glazed_terracotta",
+  "template": "minecraft:barrel",
   "properties": {
     "hardness": 3.5,
     "explosion_resistance": 6.0,
-    "sounds": "minecraft:iron_block"
+    "sounds": "minecraft:iron_block",
+    "occludes": false
   },
   "shapes": {
     "properties": [

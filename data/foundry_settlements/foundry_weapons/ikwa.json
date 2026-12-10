@@ -1,0 +1,12 @@
+{
+  "damage": 15,
+  "damage_type": "foundry_settlements:stab",
+  "penetration": 0.196,
+  "cooldown_ticks": 40,
+  "range": 2.0,
+  "accuracy": [],
+  "recipe_pattern": [
+    "MM",
+    " S"
+  ]
+}
