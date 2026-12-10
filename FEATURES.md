@@ -7,6 +7,7 @@ core unit test for pure logic (`cargo test --lib`). Status: Done / Partial / Tod
 | # | Area | Feature | Status | Evidence |
 |---|------|---------|--------|----------|
 | **M1 Camp** |||||
+| 133 | Items | Volatile Oil furnace and fireplace fuel, delayed fire and blast ignition | Partial | unit `animals_tests::volatile_oil`, `fire_materials_tests`, `heating_tests`; burning fuel puddles and PC verification remain |
 | 1 | Camp | Found a camp, recruit colonists (cap 8 in M1), roster | Done | PC camp-10 |
 | 2 | Camp | Priority grid (1-4/off per work column) drives dispatch | Done | unit `priority_*`; PC camp-10 |
 | 3 | Camp | Zones: stockpile, farm, restricted | Done | unit (farm, restricted, mine, forest, pasture); PC prof-14 stockpile/forest/mine/pasture |
