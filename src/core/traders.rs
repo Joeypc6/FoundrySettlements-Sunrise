@@ -804,7 +804,7 @@ impl Camp {
 
     fn colonist_trade_containers(&self, w: &dyn World) -> Vec<Pos> {
         let claim = super::claims::Claim::of(self);
-        let excluded = |part| self.orders.iter().any(|o| o.staging == Some(part)) || self.machines.iter().any(|m| m.at == part);
+        let excluded = |part| self.is_open_staging(part) || self.machines.iter().any(|m| m.at == part);
         let mut used = HashSet::new();
         self.rt.stockpiles.iter().copied().filter(|&p| {
             if w.container(p).is_none() || !claim.holds(p) || w.foreign_claim(p, claim.heart())
