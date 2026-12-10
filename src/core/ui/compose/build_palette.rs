@@ -18,10 +18,13 @@ fn hover_card(c: &mut C<'_>, tile: &BuildTile, viewport: [f32; 2]) {
         }
     };
     add((!tile.icon.is_empty()).then(|| tile.icon.clone()), c.txt(&tile.title), INK);
-    if let Some(lock) = &tile.lock { add(None, c.txt(lock), BAD); }
+    if let Some(lock) = &tile.lock {
+        add(None, c.txt(lock), BAD);
+        if let Some(tip) = &tile.tip { add(None, c.txt(tip), BAD); }
+    }
     if let Some(purpose) = &tile.purpose { add(None, c.txt(purpose), INK); }
-    if let Some([x, y, z]) = tile.size { add(None, format!("Size: {x} × {y} × {z}"), INK); }
-    if tile.work_spot { add(None, "Work spot".to_owned(), INK); }
+    if let Some([x, y, z]) = tile.size { add(None, format!("{}: {x} × {y} × {z}", c.key("ui.foundry_settlements.build_size")), INK); }
+    if tile.work_spot { add(None, c.key("ui.foundry_settlements.build_work_spot"), INK); }
     if tile.materials.is_empty() {
         let cost = c.txt(&tile.cost);
         if !cost.is_empty() { add(None, cost, INK); }
@@ -225,11 +228,12 @@ mod tests {
     fn hover_card_uses_tile_hit_without_changing_clicks() {
         let mut p = palette();
         p.tiles[2].lock = Some(Txt::lit("Needs research"));
+        p.tiles[2].tip = Some(Txt::lit("Needs tier"));
         p.tiles[2].purpose = Some(Txt::lit("Builder"));
         p.tiles[2].work_spot = true;
         p.tiles[2].materials.push(BuildMaterial { item: "minecraft:oak_planks".into(), name: Txt::lit("Oak planks"), have: 1, need: 4 });
         let measure = |s: &str| s.chars().count() as f32 * 6.0;
-        let tr = |_: &str| Some("Category".into());
+        let tr = |key: &str| Some(match key { "ui.foundry_settlements.build_size" => "Size", "ui.foundry_settlements.build_work_spot" => "Work spot", _ => "Category" }.into());
         let env = Env { measure: &measure, tr: &tr, pointer: [-1.0, -1.0], pressed: None };
         let base = compose(&p, 0, 0, DEFAULT_VIEWPORT, &env);
         let hit = base.hits.iter().find(|h| matches!(h.target, Target::Send(id) if id.act == Act::PaperRow && id.row == 2)).unwrap();
@@ -237,7 +241,7 @@ mod tests {
         let hover = compose(&p, 0, 0, DEFAULT_VIEWPORT, &Env { pointer, ..env });
         assert_eq!(hover.hits, base.hits);
         assert!(matches!(hover.hit_at(pointer).unwrap().target, Target::Send(id) if id.row == 2));
-        for expected in ["Needs research", "Builder", "Size: 1 × 1 × 1", "Work spot", "Stone 3/2", "Oak planks 1/4"] {
+        for expected in ["Needs research", "Needs tier", "Builder", "Size: 1 × 1 × 1", "Work spot", "Stone 3/2", "Oak planks 1/4"] {
             assert!(hover.cmds.iter().any(|cmd| matches!(cmd, Cmd::Text { text, .. } if text == expected)), "missing {expected}");
         }
         assert!(hover.cmds.iter().any(|cmd| matches!(cmd, Cmd::Item { item, size, .. } if item == "minecraft:oak_planks" && *size == 10.0)));

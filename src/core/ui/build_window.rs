@@ -72,13 +72,19 @@ pub fn palette(camp: &Camp, category: Category, viewer: u128, live: &Live) -> (B
             BuildMaterial { item: item.clone(), name: Txt::lit(crate::core::modules::item_name(item)), have, need: *need }
         }).collect();
         let has_materials = materials.iter().all(|material| material.have >= material.need);
+        let secondary_lock = match (&entry.target, &entry.locked) {
+            (build_menu::EntryTarget::Block { block, .. }, Some(build_menu::LockReason::Research(_))) => {
+                crate::core::blueprint::MOD_BLOCKS.iter().find(|m| m.block == block).and_then(|m| build_menu::mod_block_tier_lock(camp, m))
+            }
+            _ => None,
+        };
         let tile = BuildTile {
             kind: BuildTileKind::Entry,
             icon: entry.icon,
             title: Txt::from(entry.name),
             cost: Txt::from(build_menu::format_cost(&entry.cost)),
             lock: entry.locked.as_ref().map(|reason| Txt::from(reason.line())),
-            tip: (entry.cost.len() > 2).then(|| Txt::lit(build_menu::format_cost_full(&entry.cost))),
+            tip: secondary_lock.map(|reason| Txt::from(reason.line())).or_else(|| (entry.locked.is_none() && entry.cost.len() > 2).then(|| Txt::lit(build_menu::format_cost_full(&entry.cost)))),
             purpose: purpose.map(Txt::from), materials,
             size, work_spot,
             has_materials,

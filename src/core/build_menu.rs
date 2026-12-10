@@ -415,6 +415,10 @@ fn mod_block_lock(camp: &Camp, m: &blueprint::ModBlock) -> Option<LockReason> {
             return Some(reason);
         }
     }
+    mod_block_tier_lock(camp, m)
+}
+
+pub fn mod_block_tier_lock(camp: &Camp, m: &blueprint::ModBlock) -> Option<LockReason> {
     let max_tier = camp
         .workplaces
         .iter()
@@ -497,6 +501,14 @@ mod tests {
         let with_one = catalogue(&camp, |id| id == target);
         assert!(with_one.iter().any(|e| e.id == format!("block:{target}")));
         assert!(!with_one.iter().any(|e| e.id == format!("block:{}", MOD_BLOCKS[1].block)));
+    }
+
+    #[test]
+    fn mod_block_research_and_tier_gates_are_independent() {
+        let camp = Camp::new(1, "Ashford", [0, 64, 0]);
+        let block = MOD_BLOCKS.iter().find(|m| m.work.is_some_and(|w| hut_lock(&camp, w.name()).is_some())).expect("research-gated mod block");
+        assert!(matches!(mod_block_lock(&camp, block), Some(LockReason::Research(_))));
+        assert_eq!(mod_block_tier_lock(&camp, block), Some(LockReason::Tier { tier: block.tier, work: block.work }));
     }
 
     #[test]

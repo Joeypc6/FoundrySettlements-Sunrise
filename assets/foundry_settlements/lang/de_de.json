@@ -1,4 +1,6 @@
 {
+  "ui.foundry_settlements.build_size": "Größe",
+  "ui.foundry_settlements.build_work_spot": "Arbeitsplatz",
   "screen.foundry_settlements.herd_unavailable": "Nicht verfügbar",
   "screen.foundry_settlements.herd_young": "Jung",
   "screen.foundry_settlements.herd_adult": "Erwachsen",
