@@ -279,6 +279,18 @@ fn ranged_action_and_planning_follow_current_working_hands() {
     assert!(camp.plan_bow(0, &m, 0).is_some());
     m.cargo.get_mut(&id).unwrap().insert(ARROW.into(), 16);
     assert!(camp.shoot_stage(0, &mut m, at, 9, 0));
+    assert!(camp.bow_draw_cue(id, 0).is_some());
+    assert!(m.shots.is_empty());
+
+    camp.colonists[0].body.force_state(left, State::Missing);
+    assert!(!camp.shoot_stage(0, &mut m, at, 9, 20));
+    assert!(camp.bow_draw_cue(id, 20).is_none());
+    assert!(m.shots.is_empty());
+
+    camp.colonists[0].body.force_state(left, State::Fitted { item: "prosthetic_hand".into(), efficiency: 1.0 });
+    assert!(camp.shoot_stage(0, &mut m, at, 9, 21));
+    assert!(m.shots.is_empty());
+    assert!(camp.shoot_stage(0, &mut m, at, 9, 41));
     assert_eq!(m.shots.len(), 1);
 }
 
