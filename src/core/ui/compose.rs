@@ -151,7 +151,8 @@ pub fn list_geom(view: &View) -> Option<ListGeom> {
         Body::Stock(p) => Some(paper::stock_geom(p)),
         Body::BuildPalette(p) => Some(build_palette::geom_default(p)),
         Body::Hut(p) | Body::Colonist(p) | Body::Zones(p) | Body::Trade(p) | Body::Operations(p) | Body::Bench(p) | Body::Letter(p) | Body::Activity(p) | Body::Build(p) | Body::Person(p) => Some(paper::geom(p)),
-        Body::Orders(_) | Body::Requests(_) | Body::Rooms(_) | Body::Research(_) => draw_c::geom(view),
+        Body::Orders(_) | Body::Requests(_) | Body::Rooms(_) => draw_c::geom(view),
+        Body::Research(_) => None,
         // FACTIONS-EVO U1 (begin)
         Body::Factions(f) => Some(ListGeom::fixed([paper::PX + 192.0, 116.0, 152.0, 88.0], 11.0, f.pane_rows())),
         // FACTIONS-EVO U1 (end)
@@ -171,6 +172,15 @@ pub fn compose_stock(view: &View, scroll: usize, filter: StockFilter<'_>, env: &
     compose_at(view, scroll, 0, env)
 }
 
+/// The research graph bounds in window-local coordinates.
+pub const RESEARCH_MAP_BOUNDS: Rect = draw_c::RESEARCH_MAP_BOUNDS;
+
+/// Compose with the client-owned research graph viewport.
+pub fn compose_research(view: &View, scroll: usize, viewport: research_map::Viewport, env: &Env) -> Frame {
+    if matches!(&view.body, Body::Research(_)) { return draw_c::compose_research(view, scroll, viewport, env); }
+    compose_at(view, scroll, 0, env)
+}
+
 /// [`compose`] with the first sideways column to show (the Work window).
 pub fn compose_at(view: &View, scroll: usize, column: usize, env: &Env) -> Frame {
     if let Body::BuildPalette(p) = &view.body {
@@ -179,7 +189,11 @@ pub fn compose_at(view: &View, scroll: usize, column: usize, env: &Env) -> Frame
     if let Body::Work(w) = &view.body {
         return work::compose(view, w, scroll, column, env);
     }
-    if matches!(&view.body, Body::Orders(_) | Body::Requests(_) | Body::Rooms(_) | Body::Research(_)) {
+    if matches!(&view.body, Body::Research(_)) {
+        let viewport = research_map::Viewport { pan: [RESEARCH_MAP_BOUNDS[0] + 4.0, RESEARCH_MAP_BOUNDS[1] + 14.0], zoom: 1.0 };
+        return draw_c::compose_research(view, scroll, viewport, env);
+    }
+    if matches!(&view.body, Body::Orders(_) | Body::Requests(_) | Body::Rooms(_)) {
         return draw_c::compose(view, scroll, env);
     }
     if let Body::Stock(p) = &view.body {

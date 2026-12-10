@@ -21,7 +21,6 @@ pub(super) fn geom(view: &View) -> Option<ListGeom> {
         ),
         Body::Requests(q) => ListGeom::fixed([CONTENT_X, WORK_LIST_Y, CONTENT_W, 150.0], 30.0, q.rows.len()),
         Body::Rooms(r) => ListGeom::fixed([CONTENT_X, ROOMS_LIST_Y, CONTENT_W, 84.0], 12.0, r.rows.len()),
-        Body::Research(r) => ListGeom::fixed([CONTENT_X, TREE_Y, TREE_W, 144.0], 16.0, r.nodes.len()),
         _ => return None,
     })
 }
@@ -33,13 +32,21 @@ const ROOMS_X: f32 = CONTENT_X;
 const ROOMS_W: f32 = CONTENT_W;
 const ROOMS_LIST_Y: f32 = 48.0;
 const TREE_Y: f32 = 56.0;
-const TREE_W: f32 = 144.0;
+pub(super) const RESEARCH_MAP_BOUNDS: Rect = [CONTENT_X, TREE_Y, 160.0, 144.0];
 const DETAIL_X: f32 = CONTENT_X + 170.0;
 const DETAIL_W: f32 = 178.0;
 const DETAIL_BOTTOM: f32 = 190.0;
 const ROOM_DETAIL_Y: f32 = 136.0;
 
 pub(super) fn compose(view: &View, scroll: usize, env: &Env) -> Frame {
+    compose_with_viewport(view, scroll, None, env)
+}
+
+pub(super) fn compose_research(view: &View, scroll: usize, viewport: research_map::Viewport, env: &Env) -> Frame {
+    compose_with_viewport(view, scroll, Some(viewport), env)
+}
+
+fn compose_with_viewport(view: &View, scroll: usize, viewport: Option<research_map::Viewport>, env: &Env) -> Frame {
     let geom = geom(view).unwrap_or_else(empty_geom);
     let scroll = geom.clamp(scroll as i64);
     let mut c = C { env, cmds: Vec::new(), hits: Vec::new(), cuts: Vec::new(), scroll: scroll as u16 };
@@ -62,7 +69,7 @@ pub(super) fn compose(view: &View, scroll: usize, env: &Env) -> Frame {
         Body::Research(r) => {
             let tab = crate::core::ui::sheet::tab_of(crate::core::screens::Screen::Research);
             c.paper_page(Some(Window::Colony), view.hidden_tabs, tab, Act::SheetTab, &view.title);
-            c.research(view, r, geom, scroll)
+            c.research(view, r, viewport.expect("research viewport"))
         }
         _ => None,
     };
@@ -74,25 +81,6 @@ pub(super) fn compose(view: &View, scroll: usize, env: &Env) -> Frame {
 }
 /// A mini button (a priority arrow).
 const MINI: [f32; 2] = [14.0, 15.0];
-
-/// The research row texture for a state (MineColonies: blue available, green running or done, grey locked).
-fn node_texture(state: NodeState) -> &'static str {
-    match state {
-        NodeState::Available => "research_button_medium_blue",
-        NodeState::Running(_) | NodeState::Done => "research_button_medium_light_green",
-        NodeState::Locked => "research_button_medium_light_gray",
-    }
-}
-
-/// The small icon a row shows at its right edge; a running topic has the drawn hourglass instead.
-fn node_icon(state: NodeState) -> Option<&'static str> {
-    match state {
-        NodeState::Done => Some("icon_check"),
-        NodeState::Running(_) => None,
-        NodeState::Available => Some("icon_start"),
-        NodeState::Locked => Some("locked_icon_light_gray"),
-    }
-}
 
 fn lit(v: impl ToString) -> Txt {
     Txt::lit(v.to_string())
@@ -396,7 +384,7 @@ impl C<'_> {
 
     // ------------------------------------------------------------------ research
 
-    fn research(&mut self, view: &View, r: &Research, geom: ListGeom, scroll: usize) -> Option<ListInfo> {
+    fn research(&mut self, view: &View, r: &Research, viewport: research_map::Viewport) -> Option<ListInfo> {
         let x0 = CONTENT_X;
         let manage = view.manage;
         let labels: Vec<String> = r.branches.iter().map(|b| format!("{} {}/{}", b.name, b.done, b.total)).collect();
@@ -412,33 +400,7 @@ impl C<'_> {
             self.button([bx, 34.0, w, 16.0], label, true, target, None, usize::from(r.branch) == i);
             bx += w + gap;
         }
-        for row in geom.window(scroll) {
-            let Some(rect) = geom.row_rect(row, scroll) else { continue };
-            let node = &r.nodes[row];
-            let indent = f32::from(node.depth) * 6.0;
-            let [x, y, rw, _] = rect;
-            let (nx, nw) = (x + indent, rw - indent);
-            self.sprite(node_texture(node.state), [nx, y, nw, 15.0]);
-            let chosen = r.selected.is_some_and(|s| usize::from(s) == row);
-            if self.hovered([x, y, rw, 15.0]) && !chosen {
-                self.fill([nx, y, nw, 15.0], 0x30FFFFFF);
-            }
-            if let NodeState::Running(p) = node.state {
-                self.fill([nx + 1.0, y + 12.0, ((nw - 2.0) * f32::from(p) / 100.0).round(), 2.0], 0xFF3A6EA5);
-            }
-            let colour = if node.state == NodeState::Locked { OFF_LABEL } else { INK };
-            let cut = self.table_cell(&node.name, nx + 3.0, y + (15.0 - 8.0) / 2.0 - 1.0, nw - 20.0, colour);
-            match node_icon(node.state) {
-                Some(icon) => self.sprite(icon, [x + rw - 14.0, y + 2.0, 11.0, 11.0]),
-                None => self.hourglass(x + rw - 12.0, y + 2.0),
-            }
-            if chosen {
-                self.frame([nx, y, nw, 15.0], 0xFFB8860B);
-            }
-            let target = Target::Send(self.id(Act::ResearchSelect, row as u16));
-            self.hit([x, y, rw, 15.0], target, true, cut.then(|| node.name.clone()));
-        }
-        let info = self.scrollbar(geom, scroll);
+        research_map::draw(r, RESEARCH_MAP_BOUNDS, viewport, self.env, self.scroll, &mut self.cmds, &mut self.hits);
         match &r.detail {
             Some(d) => self.research_detail(d, r.note.as_ref(), DETAIL_X, manage),
             None => {
@@ -448,7 +410,7 @@ impl C<'_> {
                 }
             }
         }
-        info
+        None
     }
 
     fn research_detail(&mut self, d: &crate::core::ui::research::NodeDetail, note: Option<&Txt>, rx: f32, manage: bool) {
