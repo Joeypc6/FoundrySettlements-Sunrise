@@ -1474,6 +1474,7 @@ impl Camp {
             self.remove(id);
             let body = self.add_corpse(name, super::corpses::Origin::Prisoner, true, p.faction, at, now);
             self.set_corpse_look(body, look);
+            self.set_corpse_person(body, id.0);
             self.dress_corpse(body, apparel);
             self.defer_filth(at, super::filth::Kind::Blood, 3);
             return Some(body);
