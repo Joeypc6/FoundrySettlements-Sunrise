@@ -6,6 +6,7 @@ use crate::core::{BlockView, ColonistId, Counts, Face, Pos, Reason, Vec3, Work, 
 #[derive(Default)]
 struct TestWorld {
     consumed: usize,
+    missing_apple: bool,
 }
 
 impl World for TestWorld {
@@ -27,12 +28,11 @@ impl World for TestWorld {
         None
     }
     fn cargo(&self, _: ColonistId) -> Counts {
-        [
-            ("minecraft:golden_apple".into(), 1),
-            ("minecraft:honey_bottle".into(), 1),
-        ]
-        .into_iter()
-        .collect()
+        let mut cargo = [("minecraft:honey_bottle".into(), 1)].into_iter().collect::<Counts>();
+        if !self.missing_apple {
+            cargo.insert("minecraft:golden_apple".into(), 1);
+        }
+        cargo
     }
     fn take(&mut self, _: ColonistId, _: Pos, _: Face, _: &str, _: u32) -> Result<u32, Reason> {
         Ok(0)
@@ -175,7 +175,7 @@ fn job_requires_a_hospital_bed_and_carries_a_downed_target() {
             &mut Vec::new(),
             &mut Vec::new()
         ),
-        Err(Reason::NoBed)
+        Err(Reason::Refused("cure:no_bed".into()))
     ));
     camp.rt.beds.push(bed);
     camp.rt.doctor_beds.push(bed);
@@ -190,5 +190,51 @@ fn job_requires_a_hospital_bed_and_carries_a_downed_target() {
         stages
             .iter()
             .any(|s| matches!(s.action, Action::CureMob { target: 42, .. }))
+    );
+}
+
+#[test]
+fn cure_refusals_have_dedicated_lines_and_other_refusals_stay_generic() {
+    let no_bed = Reason::Refused("cure:no_bed".into()).line();
+    assert_eq!(no_bed.key, "message.foundry_settlements.mobs_cure_no_bed");
+    assert_eq!(no_bed.to_english(), "No free hospital bed");
+    let no_apple = Reason::Refused("cure:no_apple".into()).line();
+    assert_eq!(no_apple.key, "message.foundry_settlements.mobs_cure_no_apple");
+    assert_eq!(no_apple.to_english(), "Waiting for a golden apple");
+    assert_eq!(
+        Reason::Refused("patient is not in bed".into()).line().to_english(),
+        "Refused: patient is not in bed"
+    );
+}
+
+#[test]
+fn missing_golden_apple_uses_the_dedicated_cure_refusal() {
+    let mut camp = Camp::new(1, "Test", [0, 64, 0]);
+    camp.enlist(1, "Ada", 0);
+    let bed = [1, 64, 0];
+    camp.rt.beds.push(bed);
+    camp.rt.doctor_beds.push(bed);
+    let job = Job {
+        key: JobKey::Cure { target: 42 },
+        at: [0, 64, 0],
+        urgent: true,
+        detail: Detail::Cure {
+            kind: "minecraft:zombie_villager".into(),
+            bed,
+        },
+    };
+    let w = TestWorld { missing_apple: true, ..Default::default() };
+    let cargo = w.cargo(camp.colonists[0].id);
+    assert_eq!(
+        cure::stage(
+            &mut camp,
+            0,
+            &job,
+            &w,
+            &cargo,
+            &mut Vec::new(),
+            &mut Vec::new()
+        ),
+        Err(Reason::Refused("cure:no_apple".into()))
     );
 }
