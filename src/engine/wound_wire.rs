@@ -70,7 +70,7 @@ pub fn encode_body(body: &Body) -> Vec<u16> {
         if !valid || ancestor.is_some() { continue; }
         for injury in &part.injuries {
             if !injury.hp.is_finite() || injury.hp <= 0.0 || !injury.original.is_finite() || injury.original <= 0.0 || !injury.rate.is_finite() || injury.rate < 0.0 { continue; }
-            let kind = if injury.infection.is_some() { WireKind::Infection } else if injury.cold_visual { WireKind::Frostbite } else if injury.age.is_finite() && injury.bleeding() > 0.0 { WireKind::Bleeding } else { match injury.kind {
+            let kind = if injury.cold_visual { WireKind::Frostbite } else if injury.age.is_finite() && injury.bleeding() > 0.0 { WireKind::Bleeding } else { match injury.kind {
                 Damage::Burn => WireKind::Burn,
                 Damage::Cut | Damage::Stab | Damage::Bullet | Damage::Bite => WireKind::Cut,
                 Damage::Blunt => continue,
@@ -79,18 +79,28 @@ pub fn encode_body(body: &Body) -> Vec<u16> {
             for value in [visible as u32, part.index as u32, injury.kind as u32, injury.original.to_bits(), injury.rate.to_bits()] {
                 hash = (hash ^ value).wrapping_mul(16777619);
             }
-            let wire = WoundWire { part: visible, kind, severe: injury.hp >= 5.0, tended: injury.tended.is_some(), seed: (hash & 15) as u8 }.encode();
-            wounds.push((injury.hp, wire));
+            let wire = WoundWire { part: visible, kind, severe: injury.hp >= 5.0, tended: injury.tended.is_some(), seed: (hash & 15) as u8 };
+            let halo = injury.infection.filter(|infection| infection.severity.is_finite()).map(|infection| WoundWire {
+                kind: WireKind::Infection, severe: infection.severity >= 0.5, ..wire
+            }.encode());
+            wounds.push((injury.hp, wire.encode(), halo));
         }
     }
     wounds.sort_by(|a, b| b.0.total_cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
-    wounds.into_iter().take(MAX_WOUNDS).map(|(_, wire)| wire).collect()
+    let mut result = Vec::new();
+    let mut halos = Vec::new();
+    for (_, wire, halo) in wounds.into_iter().take(MAX_WOUNDS) {
+        result.push(wire);
+        if let Some(halo) = halo { halos.push(halo); }
+    }
+    result.extend(halos.into_iter().take(MAX_WOUNDS - result.len()));
+    result
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::core::body::Injury;
+    use crate::core::body::{Infection, Injury};
     #[test]
     fn layout_and_invalid_codes() {
         let w = WoundWire { part: VisiblePart::RightLeg, kind: WireKind::Burn, severe: true, tended: true, seed: 13 };
@@ -149,6 +159,50 @@ mod tests {
         let wound = WoundWire::decode(encode_body(&body)[0]).unwrap();
         assert_eq!(wound.kind, WireKind::Cut);
         assert!(wound.tended);
+    }
+    #[test]
+    fn infection_halo_tracks_severity_and_cure_preserves_source() {
+        for (damage, rate, kind) in [(Damage::Cut, 0.0, WireKind::Cut), (Damage::Burn, 0.0, WireKind::Burn), (Damage::Cut, 0.002, WireKind::Bleeding)] {
+            let mut body = Body::new();
+            let i = body.parts.iter().position(|p| p.kind == Kind::Arm && p.side == Side::Left).unwrap();
+            let mut injury = Injury::new(damage, 6.0, rate);
+            injury.infection = Some(Infection { severity: 0.1, immunity: 0.0, tended_q: None, tended_left: 0.0 });
+            body.parts[i].injuries.push(injury);
+            let low = encode_body(&body);
+            assert_eq!(low.len(), 2);
+            let source = WoundWire::decode(low[0]).unwrap();
+            let halo = WoundWire::decode(low[1]).unwrap();
+            assert_eq!(source.kind, kind);
+            assert!(source.severe);
+            assert_eq!((halo.kind, halo.severe, halo.part, halo.seed), (WireKind::Infection, false, source.part, source.seed));
+            body.parts[i].injuries[0].hp = 2.0;
+            body.parts[i].injuries[0].infection.as_mut().unwrap().severity = 0.8;
+            let high = encode_body(&body);
+            let healed_source = WoundWire::decode(high[0]).unwrap();
+            let high_halo = WoundWire::decode(high[1]).unwrap();
+            assert_eq!((healed_source.kind, healed_source.severe, healed_source.seed), (kind, false, source.seed));
+            assert_eq!((high_halo.kind, high_halo.severe, high_halo.seed), (WireKind::Infection, true, source.seed));
+            body.parts[i].injuries[0].infection = None;
+            assert_eq!(encode_body(&body), [high[0]]);
+        }
+    }
+    #[test]
+    fn infection_halos_use_only_spare_slots() {
+        let mut body = Body::new();
+        let i = body.parts.iter().position(|p| p.kind == Kind::Arm && p.side == Side::Left).unwrap();
+        for hp in 1..=5 {
+            let mut injury = Injury::new(Damage::Cut, hp as f32, 0.0);
+            injury.infection = Some(Infection { severity: 0.8, immunity: 0.0, tended_q: None, tended_left: 0.0 });
+            body.parts[i].injuries.push(injury);
+        }
+        let encoded = encode_body(&body);
+        assert_eq!(encoded.len(), MAX_WOUNDS);
+        assert_eq!(encoded.iter().filter(|wire| WoundWire::decode(**wire).unwrap().kind == WireKind::Cut).count(), 5);
+        let halo = WoundWire::decode(encoded[5]).unwrap();
+        let source = WoundWire::decode(encoded[0]).unwrap();
+        assert_eq!((halo.kind, halo.part, halo.seed), (WireKind::Infection, source.part, source.seed));
+        body.parts[i].injuries.push(Injury::new(Damage::Burn, 10.0, 0.0));
+        assert!(encode_body(&body).iter().all(|wire| WoundWire::decode(*wire).unwrap().kind != WireKind::Infection));
     }
     #[test]
     fn invalid_injuries_and_replaced_ancestors_are_ignored() {

@@ -97,6 +97,7 @@ const FOUNDRY_RECIPE_JSONS: &[&str] = &[
     include_str!("../../data/foundry_settlements/recipe/hut_warden.json"),
     include_str!("../../data/foundry_settlements/recipe/ice_box.json"),
     include_str!("../../data/foundry_settlements/recipe/prisoner_cot.json"),
+    include_str!("../../data/foundry_settlements/recipe/bedroll.json"),
     include_str!("../../data/foundry_settlements/recipe/single_bed.json"),
     include_str!("../../data/foundry_settlements/recipe/sleeping_spot.json"),
     include_str!("../../data/foundry_settlements/recipe/poker_table.json"),
@@ -424,6 +425,7 @@ mod tests {
             "minecraft:oak_door",
             "minecraft:iron_door",
             "foundry_settlements:single_bed",
+            "foundry_settlements:bedroll",
             "foundry_settlements:sleeping_spot",
             "minecraft:chest",
             "minecraft:barrel",
@@ -636,7 +638,7 @@ mod tests {
 
     #[test]
     fn two_part_bed_order_blocks_overlap_on_head_cell() {
-        for block in ["minecraft:red_bed", "foundry_settlements:single_bed", "foundry_settlements:sleeping_spot"] {
+        for block in ["minecraft:red_bed", "foundry_settlements:single_bed", "foundry_settlements:sleeping_spot", "foundry_settlements:bedroll"] {
             for rot in 0..4 {
                 let mut camp = test_camp();
                 let bed = prop_blueprint(block, block);

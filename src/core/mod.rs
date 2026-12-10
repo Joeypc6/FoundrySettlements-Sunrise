@@ -1133,6 +1133,8 @@ pub trait World {
         true
     }
     /// Looses one `arrow` from the colonist's cargo at `from` with `velocity` (blocks per tick).
+    fn ranged_profile(&self, _item: &str) -> Option<weapon_profiles::Profile> { None }
+
     fn shoot(&mut self, c: ColonistId, from: Vec3, velocity: Vec3, arrow: &str, weapon: &str, wear: i32) -> Result<(), Reason> {
         let _ = (c, from, velocity, arrow, weapon, wear);
         Err(Reason::Refused("shooting unsupported".into()))
@@ -1899,6 +1901,7 @@ pub const CROPS: [(&str, &str); 9] = [
 // RC2 traders and RC3 events.
 pub mod events;
 pub mod traders;
+pub mod titles;
 
 #[cfg(test)]
 mod trade_tests;

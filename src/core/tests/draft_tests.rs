@@ -425,6 +425,31 @@ fn bow_wears_durability_and_breaks_after_last_shot() {
 }
 
 #[test]
+fn logical_bow_uses_loaded_range_warmup_and_cooldown() {
+    let (mut camp, mut m) = camp(1);
+    let id = archer(&mut m, &camp, 8);
+    let bow = "foundry_settlements:short_bow";
+    m.equipment.entry(id).or_default().insert(Slot::MainHand, bow.into());
+    let mut profiles = crate::core::weapon_profiles::Registry::default();
+    profiles.insert_json(bow, include_str!("../../../data/foundry_settlements/foundry_weapons/short_bow.json"), |_| true).unwrap();
+    m.ranged_profiles.insert(bow.into(), profiles.get(bow).unwrap().clone());
+    zombie(&mut m, [20.0, 64.0, 0.5]);
+    camp.rt.threats = m.creatures.clone();
+    camp.engage(0, &creature(9, "minecraft:zombie", [20.0, 64.0, 0.5], true), 0);
+    let at = m.pos[&id];
+    camp.run_stage(0, &mut m, at, 0);
+    camp.run_stage(0, &mut m, at, 80);
+    assert!(m.shots.is_empty());
+    camp.run_stage(0, &mut m, at, 81);
+    assert_eq!(m.shot_meta[0], (ARROW.into(), bow.into()));
+    camp.run_stage(0, &mut m, at, 179);
+    assert_eq!(m.shots.len(), 1);
+    camp.run_stage(0, &mut m, at, 180);
+    camp.run_stage(0, &mut m, at, 261);
+    assert_eq!(m.shots.len(), 2);
+}
+
+#[test]
 fn crossbow_reloads_slower_reaches_farther_and_wears_durability() {
     let (mut camp, mut m) = camp(1);
     let id = camp.colonists[0].id;

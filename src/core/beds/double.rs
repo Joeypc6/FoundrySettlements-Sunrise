@@ -1,0 +1,97 @@
+use super::geometry::{self, Cell, Facing};
+use crate::core::{ColonistId, Pos, World, kinship::{self, Relation, Tie}};
+
+pub fn footprint(world: &dyn World, pos: Pos) -> Option<[Pos; 2]> {
+    resolve(pos, |p| Some((world.block(p).id()?.to_owned(), world.property(p, "part")?, world.property(p, "facing")?)))
+}
+
+fn resolve(pos: Pos, mut read: impl FnMut(Pos) -> Option<(String, String, String)>) -> Option<[Pos; 2]> {
+    let (block, part, direction) = read(pos)?;
+    let facing = match direction.as_str() { "north" => Facing::North, "east" => Facing::East, "south" => Facing::South, "west" => Facing::West, _ => return None };
+    let cell = match (block.as_str(), part.as_str()) {
+        ("foundry_settlements:double_bed_left", "foot") => Cell::LeftFoot,
+        ("foundry_settlements:double_bed_right", "foot") => Cell::RightFoot,
+        ("foundry_settlements:double_bed_left", "head") => Cell::LeftHead,
+        ("foundry_settlements:double_bed_right", "head") => Cell::RightHead,
+        _ => return None,
+    };
+    if pos[0] <= i32::MIN + 1 || pos[0] >= i32::MAX - 1 || pos[2] <= i32::MIN + 1 || pos[2] >= i32::MAX - 1 { return None; }
+    let anchor = geometry::anchor_pos(pos, facing, cell);
+    for cell in Cell::ALL {
+        let (block, part, actual_direction) = read(geometry::cell_pos(anchor, facing, cell))?;
+        let expected_block = if matches!(cell, Cell::LeftFoot | Cell::LeftHead) { "foundry_settlements:double_bed_left" } else { "foundry_settlements:double_bed_right" };
+        let expected_part = if matches!(cell, Cell::LeftHead | Cell::RightHead) { "head" } else { "foot" };
+        if block != expected_block || part != expected_part || actual_direction != direction { return None; }
+    }
+    Some([geometry::cell_pos(anchor, facing, Cell::LeftHead), geometry::cell_pos(anchor, facing, Cell::RightHead)])
+}
+
+pub fn select_slot(claimants: [Option<ColonistId>; 2], requester: ColonistId, ties: &[Tie]) -> Option<usize> {
+    if let Some(existing) = claimants.iter().position(|claimant| *claimant == Some(requester)) { return Some(existing); }
+    if claimants.iter().flatten().any(|&claimant| kinship::relation(ties, claimant, requester) != Some(Relation::Lover)) { return None; }
+    claimants.iter().position(Option::is_none)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::kinship::{Tie, TieKind};
+    use std::collections::HashMap;
+
+    #[test]
+    fn intact_footprint_resolves_from_every_piece_and_facing() {
+        for facing in [Facing::North, Facing::East, Facing::South, Facing::West] {
+            let anchor = [10, 64, -5];
+            let cells = make_cells(anchor, facing);
+            let expected = [geometry::cell_pos(anchor, facing, Cell::LeftHead), geometry::cell_pos(anchor, facing, Cell::RightHead)];
+            for pos in cells.keys() {
+                assert_eq!(resolve(*pos, |p| cells.get(&p).cloned()), Some(expected));
+            }
+        }
+    }
+
+    #[test]
+    fn damaged_mixed_and_unloaded_pieces_are_rejected() {
+        let anchor = [2, 64, 3];
+        for facing in [Facing::North, Facing::East, Facing::South, Facing::West] {
+            let intact = make_cells(anchor, facing);
+            for cell in Cell::ALL {
+                let pos = geometry::cell_pos(anchor, facing, cell);
+                let mut cells = intact.clone();
+                cells.remove(&pos);
+                for start in intact.keys() { assert_eq!(resolve(*start, |p| cells.get(&p).cloned()), None); }
+                for replacement in [("minecraft:stone", "foot", "north"), ("foundry_settlements:double_bed_left", "wrong", "north"), ("foundry_settlements:double_bed_left", "foot", "invalid")] {
+                    let mut cells = intact.clone();
+                    cells.insert(pos, (replacement.0.into(), replacement.1.into(), replacement.2.into()));
+                    assert_eq!(resolve(anchor, |p| cells.get(&p).cloned()), None);
+                }
+                let mut cells = intact.clone();
+                let entry = cells.get_mut(&pos).unwrap();
+                entry.0 = if entry.0.ends_with("_left") { "foundry_settlements:double_bed_right" } else { "foundry_settlements:double_bed_left" }.into();
+                assert_eq!(resolve(anchor, |p| cells.get(&p).cloned()), None);
+                let mut cells = intact.clone();
+                cells.get_mut(&pos).unwrap().2 = if facing == Facing::North { "east" } else { "north" }.into();
+                assert_eq!(resolve(anchor, |p| cells.get(&p).cloned()), None);
+            }
+        }
+    }
+
+    #[test]
+    fn partners_keep_distinct_slots_and_third_requester_is_refused() {
+        let a = ColonistId(1); let b = ColonistId(2); let c = ColonistId(3);
+        let ties = [Tie { a, b, kind: TieKind::Lover }];
+        assert_eq!(select_slot([None, None], a, &ties), Some(0));
+        assert_eq!(select_slot([Some(a), None], a, &[]), Some(0));
+        assert_eq!(select_slot([Some(a), None], b, &ties), Some(1));
+        assert_eq!(select_slot([Some(a), None], c, &ties), None);
+        assert_eq!(select_slot([Some(a), None], b, &[Tie { a, b, kind: TieKind::Sibling }]), None);
+        assert_eq!(select_slot([Some(a), Some(b)], c, &ties), None);
+        assert_eq!(select_slot([Some(a), Some(b)], b, &[]), Some(1));
+        assert_eq!(select_slot([None, Some(a)], b, &ties), Some(0));
+    }
+
+    fn make_cells(anchor: Pos, facing: Facing) -> HashMap<Pos, (String, String, String)> {
+        let direction = match facing { Facing::North => "north", Facing::East => "east", Facing::South => "south", Facing::West => "west" };
+        Cell::ALL.into_iter().map(|cell| (geometry::cell_pos(anchor, facing, cell), ((if matches!(cell, Cell::LeftFoot | Cell::LeftHead) { "foundry_settlements:double_bed_left" } else { "foundry_settlements:double_bed_right" }).into(), (if matches!(cell, Cell::LeftHead | Cell::RightHead) { "head" } else { "foot" }).into(), direction.into()))).collect()
+    }
+}
