@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fmt;
 
-pub const SHIPPED_EVENTS: [(&str, &str); 19] = [
+pub const SHIPPED_EVENTS: [(&str, &str); 21] = [
     ("foundry_settlements:wanderer", include_str!("../../data/foundry_settlements/foundry_events/wanderer.json")),
     ("foundry_settlements:refugee", include_str!("../../data/foundry_settlements/foundry_events/refugee.json")),
     ("foundry_settlements:crash", include_str!("../../data/foundry_settlements/foundry_events/crash.json")),
@@ -26,6 +26,8 @@ pub const SHIPPED_EVENTS: [(&str, &str); 19] = [
     ("foundry_settlements:mad_animal", include_str!("../../data/foundry_settlements/foundry_events/mad_animal.json")),
     ("foundry_settlements:crop_blight", include_str!("../../data/foundry_settlements/foundry_events/crop_blight.json")),
     ("foundry_settlements:social_letter", include_str!("../../data/foundry_settlements/foundry_events/social_letter.json")),
+    ("foundry_settlements:eerie_hum", include_str!("../../data/foundry_settlements/foundry_events/eerie_hum.json")),
+    ("foundry_settlements:calm_wind", include_str!("../../data/foundry_settlements/foundry_events/calm_wind.json")),
 ];
 
 pub const KNOWN_EFFECT_TYPES: [&str; 12] = [
@@ -316,6 +318,8 @@ pub enum EffectStep {
         #[serde(default)]
         raw: Option<i32>,
         #[serde(default)]
+        raw_range: Option<[i32; 2]>,
+        #[serde(default)]
         duration_days: Option<u32>,
         #[serde(default)]
         targets: MoodTargets,
@@ -410,9 +414,15 @@ impl EffectStep {
                     _ => Err("injury amount must be in (0, 100]".into()),
                 }
             }
-            EffectStep::Mood { thought, targets, .. } => {
+            EffectStep::Mood { thought, raw, raw_range, targets, .. } => {
                 if thought.trim().is_empty() {
                     return Err("mood effect requires a non-empty thought id".into());
+                }
+                if raw.is_some() && raw_range.is_some() {
+                    return Err("mood effect cannot set both raw and raw_range".into());
+                }
+                if raw_range.is_some_and(|[lo, hi]| lo > hi) {
+                    return Err("mood effect raw_range must be ordered".into());
                 }
                 if let MoodTargets::Random(0) = targets {
                     return Err("mood effect random target count must be at least 1".into());
