@@ -19,6 +19,16 @@ impl HarvestMode {
             _ => HarvestMode::Both,
         }
     }
+
+    pub fn tool(self, has_shears: bool, has_bottle: bool) -> Option<&'static str> {
+        match self {
+            HarvestMode::Comb if has_shears => Some("minecraft:shears"),
+            HarvestMode::Honey if has_bottle => Some("minecraft:glass_bottle"),
+            HarvestMode::Both if has_shears => Some("minecraft:shears"),
+            HarvestMode::Both if has_bottle => Some("minecraft:glass_bottle"),
+            _ => None,
+        }
+    }
 }
 
 pub(crate) fn plan(_camp: &Camp, _w: &dyn World, _board: &mut Vec<Job>) {}

@@ -57,6 +57,7 @@ fn entry_tip(e: &StockEntry, meta: &str) -> Option<Txt> {
 }
 
 pub(super) fn page<'a>(mut b: Rows<'a>, live: &Live) -> Sheet<'a> {
+    b.button(None, Txt::from(line!("ui.foundry_settlements.storage_access", "Storage access")), None, crate::core::screens::Click::Open(Screen::StockStorage(0)), true, false);
     let camp = b.camp;
     let synthesized;
     let entries: &[StockEntry] = if !live.stock_entries.is_empty() {
@@ -102,4 +103,16 @@ pub(super) fn page<'a>(mut b: Rows<'a>, live: &Live) -> Sheet<'a> {
         back: Screen::Camp,
         body: Body::Stock,
     }
+}
+
+pub(super) fn storage_page<'a>(mut b: Rows<'a>, live: &Live, page: u16) -> Sheet<'a> {
+    const PAGE: usize = 100;
+    let start = usize::from(page) * PAGE;
+    for &(pos, kept_out) in live.storage_access.iter().skip(start).take(PAGE) {
+        let label = if kept_out { line!("ui.foundry_settlements.storage_allow", "Allow colonists") } else { line!("ui.foundry_settlements.storage_keep_out", "Keep colonists out") };
+        b.button(Some(Txt::lit(format!("{}, {}, {}", pos[0], pos[1], pos[2]))), Txt::from(label), None, crate::core::screens::Click::ToggleStorage { pos }, true, kept_out);
+    }
+    if page > 0 { b.button(None, Txt::from(line!("ui.foundry_settlements.storage_previous", "Previous")), None, crate::core::screens::Click::Open(Screen::StockStorage(page - 1)), true, false); }
+    if start + PAGE < live.storage_access.len() && page < u16::MAX { b.button(None, Txt::from(line!("ui.foundry_settlements.storage_next", "Next")), None, crate::core::screens::Click::Open(Screen::StockStorage(page + 1)), true, false); }
+    Sheet { rows: b, title: Txt::from(line!("ui.foundry_settlements.storage_access", "Storage access")), sub: Txt::lit(format!("{}", u32::from(page) + 1)), tab: tab_of(Screen::Stock), row_h: 18, back: Screen::Stock, body: Body::Zones }
 }
