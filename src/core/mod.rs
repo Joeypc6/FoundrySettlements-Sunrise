@@ -1121,6 +1121,10 @@ pub trait World {
         let _ = (kind, inputs, width);
         None
     }
+    /// Atomically replaces one input with one output; on failure cargo is unchanged.
+    fn replace_cargo_item(&mut self, _c: ColonistId, _input: &str, _output: &str) -> Result<(), Reason> {
+        Err(Reason::Refused("cargo replacement unsupported".into()))
+    }
     /// Uses up one `item` from the colonist's cargo (paper for study).
     fn consume(&mut self, c: ColonistId, item: &str) -> Result<(), Reason> {
         let _ = (c, item);
