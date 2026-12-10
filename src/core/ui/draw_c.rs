@@ -423,6 +423,8 @@ impl C<'_> {
 
     fn research_detail(&mut self, d: &crate::core::ui::research::NodeDetail, note: Option<&Txt>, rx: f32, manage: bool, bottom: f32) {
         let mut rows: Vec<Option<(String, u32)>> = Vec::new();
+        let mut icons: Vec<(usize, String)> = Vec::new();
+        let mut cost_tips: Vec<(std::ops::Range<usize>, String)> = Vec::new();
         let add = |rows: &mut Vec<Option<(String, u32)>>, lines: Vec<String>, argb: u32| rows.extend(lines.into_iter().map(|l| Some((l, argb))));
         add(&mut rows, self.wrap(&d.name, DETAIL_W), TITLE);
         add(&mut rows, self.wrap(&d.subtitle, DETAIL_W), MUTED);
@@ -438,11 +440,20 @@ impl C<'_> {
         if let Some(note) = note.filter(|_| d.state == NodeState::Available) {
             add(&mut rows, self.wrap(&self.txt(note), DETAIL_W), BAD);
         }
-        if !d.cost.is_empty() {
+        if !d.materials.is_empty() {
+            for material in &d.materials {
+                let name = self.txt(&material.name);
+                let label = if material.item.is_empty() { format!("{name} {}/{}", material.have, material.need) } else { format!("{}/{}", material.have, material.need) };
+                let start = rows.len();
+                add(&mut rows, self.wrap(&label, if material.item.is_empty() { DETAIL_W } else { DETAIL_W - 12.0 }), if material.have >= material.need { GOOD } else { BAD });
+                if !material.item.is_empty() { icons.push((start, material.item.clone())); }
+                cost_tips.push((start..rows.len(), format!("{name} {}/{}", material.have, material.need)));
+            }
+        } else if !d.cost.is_empty() {
             let s = self.fmt("screen.foundry_settlements.research_cost_line", vec![lit(&d.cost)]);
             add(&mut rows, self.wrap_list(&s, DETAIL_W), INK);
         }
-        let mut tips: Vec<(std::ops::Range<usize>, String)> = Vec::new();
+        let mut tips = cost_tips;
         if !d.hours.is_empty() {
             let from = rows.len();
             add(&mut rows, self.wrap(&self.fmt("ui.foundry_settlements.research_hours", vec![lit(&d.hours)]), DETAIL_W), INK);
@@ -454,7 +465,7 @@ impl C<'_> {
             add(&mut rows, self.wrap(&s, DETAIL_W), if *works { INK } else { MUTED });
             tips.push((from..rows.len(), s));
         }
-        let whole = rows.iter().flatten().map(|r| r.0.as_str()).collect::<Vec<_>>().join("\n");
+        let whole = rows.iter().enumerate().filter_map(|(i, r)| r.as_ref().map(|r| tips.iter().find(|t| t.0.start == i && icons.iter().any(|icon| icon.0 == i)).map_or(r.0.as_str(), |t| t.1.as_str()))).collect::<Vec<_>>().join("\n");
         let mut y = TREE_Y;
         for (i, row) in rows.iter().enumerate() {
             if y + 8.0 > bottom - 18.0 {
@@ -462,7 +473,12 @@ impl C<'_> {
                 break;
             }
             match row {
-                Some((line, argb)) => self.text(line, rx, y, *argb, false),
+                Some((line, argb)) => {
+                    if let Some((_, item)) = icons.iter().find(|icon| icon.0 == i) {
+                        self.cmds.push(Cmd::Item { item: item.clone(), at: [rx, y], size: 9.0 });
+                        self.text(line, rx + 12.0, y, *argb, false);
+                    } else { self.text(line, rx, y, *argb, false); }
+                },
                 None => {
                     let NodeState::Running(p) = d.state else { continue };
                     self.bar([rx, y, DETAIL_W, 7.0], f32::from(p) / 100.0, 0xFF3A6EA5);

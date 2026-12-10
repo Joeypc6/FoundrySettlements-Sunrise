@@ -219,6 +219,7 @@ pub struct Live {
     pub inventory: Vec<(ColonistId, Vec<(String, u32)>)>,
     /// The stockpile's contents.
     pub stock: Counts,
+    pub research_stock: Vec<u32>,
     /// Detailed colony stock across all storage kinds (for the Stock tab).
     pub stock_entries: Vec<super::stock::StockEntry>,
     pub storage_access: Vec<(super::Pos, bool)>,
