@@ -70,6 +70,7 @@ pub struct SunriseWorld<'h, 'c> {
     pub hands: Option<PlayerRef>,
     pub time: u64,
     pub night: bool,
+    pub power: Option<&'c crate::core::power::PowerGrid>,
 }
 
 /// BP1 fallback for the missing hurt hook: each colonist entity's health at the last poll (tick, health).
@@ -459,6 +460,15 @@ impl<'h, 'c> SunriseWorld<'h, 'c> {
 }
 
 impl World for SunriseWorld<'_, '_> {
+    fn raid_generators(&self, heart: Pos, radius: i32) -> Vec<Pos> {
+        let Some(power) = self.power else { return Vec::new() };
+        let home = crate::core::claims::chunk(heart);
+        power.loaded_generators().into_iter().map(|(pos, _, _)| pos).filter(|&pos| {
+            let at = crate::core::claims::chunk(pos);
+            (at[0] - home[0]).abs() <= radius && (at[1] - home[1]).abs() <= radius
+        }).collect()
+    }
+
     fn event_set_weather(&mut self, clear_ticks: i32, weather_ticks: i32, raining: bool, thundering: bool) -> bool {
         self.level.set_weather(&mut **self.host.borrow_mut(), clear_ticks, weather_ticks, raining, thundering)
     }

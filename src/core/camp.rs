@@ -629,6 +629,7 @@ pub struct Runtime {
     pub wood_found: Vec<Pos>,
     pub wood_row: i32,
     pub wood_asks: Vec<(super::wood_permission::Scope, String)>,
+    pub mine_asks: Vec<(String, String)>,
     /// B-corpses: graves in the camp's radius, the colonist carrying each lifted corpse, who saw which
     /// corpse when, records whose blocks are still to be taken away, the world-check cursor.
     pub graves: Vec<Pos>,
@@ -949,6 +950,9 @@ pub struct Camp {
     /// #333: the player's answers about cutting wild trees.
     #[serde(default)]
     pub wood: super::wood_permission::WoodRules,
+    /// #511: the player's answer to starting a mine for a missing build material.
+    #[serde(default)]
+    pub mining: super::mine_ask::Rules,
     /// Legacy invited players: migrated to Officers in `permissions` on load, then empty (H2).
     #[serde(default)]
     pub members: Vec<u128>,
@@ -1194,6 +1198,7 @@ impl Camp {
             ledger: Default::default(),
             stumps: Vec::new(),
             wood: Default::default(),
+            mining: Default::default(),
             members: Vec::new(),
             claim_radius: super::claims::CLAIM_RADIUS,
             permissions: super::permissions::Permissions::defaults(),
@@ -1854,7 +1859,7 @@ impl Camp {
         result
     }
 
-    fn food_supply_containers(&self, w: &dyn World) -> Vec<Pos> {
+    pub(crate) fn food_supply_containers(&self, w: &dyn World) -> Vec<Pos> {
         self.supply_containers(w).into_iter().filter(|p| {
             !self.machines.iter().any(|m| m.at == *p) && !self.rt.stations.contains(p) && !self.rt.smelters.contains(p)
         }).collect()
@@ -2596,6 +2601,7 @@ impl Camp {
         self.plan_cooking(w, &mut board);
         self.refresh_animal_min_handling(w);
         self.plan_professions(w, &mut board);
+        super::mine_ask::plan(self);
         self.plan_electrician(w, &mut board);
         self.rt.board = board;
     }
@@ -3612,13 +3618,16 @@ impl Camp {
                 return;
             }
         }
-        if matches!(self.colonists[i].task.as_ref().map(|t| &t.kind), Some(TaskKind::Eat)) {
-            if let Action::Take { from, .. } = &stage.action {
-                if !self.food_supply_containers(w).contains(from) {
-                    self.rt.replan = true;
-                    self.fail(i, Reason::Refused(String::from("storage unavailable")), now);
-                    return;
-                }
+        if let Action::Take { from, face, .. } = &stage.action {
+            let food_take = match self.colonists[i].task.as_ref().map(|t| &t.kind) {
+                Some(TaskKind::Eat) => true,
+                Some(TaskKind::Job(JobKey::FeedPatient { .. })) => *face == Face::Up,
+                _ => false,
+            };
+            if food_take && !self.food_supply_containers(w).contains(from) {
+                self.rt.replan = true;
+                self.fail(i, Reason::Refused(String::from("storage unavailable")), now);
+                return;
             }
         }
         if stage.colony_chest {

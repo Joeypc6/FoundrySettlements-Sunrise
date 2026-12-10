@@ -20,6 +20,7 @@ struct Ground {
     difficulty: u8,
     blocks: HashMap<Pos, (String, Vec<(String, String)>)>,
     containers: HashSet<Pos>,
+    generators: HashSet<Pos>,
     colonists: HashMap<ColonistId, Vec3>,
     raiders: HashMap<u128, Vec3>,
     foe: HashMap<u128, Vec3>,
@@ -63,6 +64,13 @@ impl Ground {
 impl World for Ground {
     fn time(&self) -> u64 {
         self.time
+    }
+    fn raid_generators(&self, heart: Pos, radius: i32) -> Vec<Pos> {
+        let home = crate::core::claims::chunk(heart);
+        self.generators.iter().copied().filter(|&p| {
+            let at = crate::core::claims::chunk(p);
+            (at[0] - home[0]).abs() <= radius && (at[1] - home[1]).abs() <= radius && self.id(p) == "foundry_settlements:steam_turbine_lv"
+        }).collect()
     }
     fn is_night(&self) -> bool {
         true
@@ -544,4 +552,42 @@ fn rp6_hut_blocks_and_beds_are_never_broken_or_ghosted_by_raiders() {
     run(&mut camp, &mut w, 6000);
     assert!(w.broken.is_empty(), "raiders never break hut blocks, beds or bedrock");
     assert!(camp.damage.ghosts().is_empty(), "no ghosts from unbroken hut blocks or beds");
+}
+
+#[test]
+fn generator_groups_are_selected_with_a_hall_and_attack_their_goal() {
+    let (mut camp, mut w) = raid(12, [3.5, 64.0, 2.5]);
+    camp.hall = Some(HOME);
+    let generator = [2, 64, 2];
+    w.set_block(generator, "foundry_settlements:steam_turbine_lv", &[]);
+    w.generators.insert(generator);
+    run(&mut camp, &mut w, 1);
+    assert!(w.broken.iter().any(|broken| broken.1 == generator));
+    assert!(camp.rt.raid_move.movers.values().any(|m| m.goal == Some(HOME)));
+    run(&mut camp, &mut w, THINK);
+    assert!(camp.rt.raid_move.movers.values().all(|m| m.goal != Some(generator)));
+}
+
+#[test]
+fn only_live_claimed_generators_bypass_mod_block_protection() {
+    let (camp, mut w) = raid(1, [40.5, 64.0, 0.5]);
+    let generator = [2, 64, 0];
+    let other = [3, 64, 0];
+    let outside = [10000, 64, 0];
+    w.set_block(generator, "foundry_settlements:steam_turbine_lv", &[]);
+    w.set_block(other, "foundry_settlements:hut_miner", &[]);
+    w.set_block(outside, "foundry_settlements:steam_turbine_lv", &[]);
+    w.generators.extend([generator, outside]);
+    let mut active = camp.raids.active.clone().unwrap();
+    assert!(breakable(&camp, &w, &active, generator));
+    assert!(!breakable(&camp, &w, &active, other));
+    assert!(!breakable(&camp, &w, &active, outside));
+    w.containers.insert(generator);
+    assert!(!breakable(&camp, &w, &active, generator));
+    w.containers.clear();
+    active.points[0].restore.push(Replaced { pos: generator, block: "minecraft:air".into(), props: Vec::new(), placed: "foundry_settlements:steam_turbine_lv".into() });
+    assert!(!breakable(&camp, &w, &active, generator));
+    active.points[0].restore.clear();
+    w.set_block(generator, "foundry_settlements:hut_miner", &[]);
+    assert!(!breakable(&camp, &w, &active, generator));
 }
