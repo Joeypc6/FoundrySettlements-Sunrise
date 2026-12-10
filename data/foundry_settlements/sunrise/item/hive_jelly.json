@@ -1,3 +1,9 @@
 {
-  "template": "minecraft:dried_kelp"
+  "template": "minecraft:dried_kelp",
+  "components": {
+    "minecraft:food": {
+      "nutrition": 1,
+      "saturation": 0.6
+    }
+  }
 }

@@ -166,7 +166,7 @@ core unit test for pure logic (`cargo test --lib`). Status: Done / Partial / Tod
 | 143 | Threats | Deep mining can wake insects | Todo | INFESTATION I2 |
 | 144 | World | Insect spawners and infested stone are tracked as hive sites; miners avoid nests | Todo | INFESTATION I4 |
 | 145 | Work | Guards clear hive sites; civilians keep away; reward thought | Todo | INFESTATION I5 |
-| 146 | Food | Hive jelly: from hives, eaten and cooked | Todo | INFESTATION I6 |
+| 146 | Food | Hive jelly: eaten and traded; hive production and meat substitution pending | Partial | INFESTATION I6 |
 | 147 | UI | Infestation page, Jade lines, map marker | Todo | INFESTATION I7 |
 | 148 | Config | `infestation*` rules and `/foundry infest` | Partial | I0 shared seam (`core/infest/*`, `engine/infest/*`, `specs/INFESTATION-INTERFACES.md`, `foundry_settlements:hive` block+BE, `foundry_settlements:hive_jelly` item, 11 `infestation*` rules, `/foundry infest` + `/foundry event infestation`, en/de lang, hook stubs); unit `core::infest::tests::save` (`round_trip_camp_and_hive_types`, `old_save_without_infestation_fields_loads_empty`, `removed_block_drops_its_site`), `core::rules_tests::infestation_keys_have_the_spec_defaults_and_ranges`, `core::lang_tests`, `engine::reentry_tests` (8 new hooks + 2 ops); not on the PC yet (`recipes/infest-i0.md`) |
 | 149 | UI | `/foundry guide` pages for infestations, en and de | Todo | INFESTATION IG1 |

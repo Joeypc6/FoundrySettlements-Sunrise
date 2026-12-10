@@ -1,4 +1,5 @@
 {
+  "item.foundry_settlements.hive_jelly": "Stockgelee",
   "message.foundry_settlements.only_player": "Das kann nur ein Spieler ausführen.",
   "message.foundry_settlements.no_camp_found": "Du hast kein Lager. Gründe eines mit /foundry found <name>.",
   "message.foundry_settlements.no_overworld": "Die Oberwelt ist nicht geladen.",
