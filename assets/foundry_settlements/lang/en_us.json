@@ -2381,6 +2381,7 @@
   "message.foundry_settlements.infest_none": "No hive sites.",
   "message.foundry_settlements.infest_site_row": "#%s %s at %s %s %s",
   "message.foundry_settlements.infest_here": "Spot: %s",
+  "message.foundry_settlements.infest_probe_unavailable": "Spot data unavailable.",
   "message.foundry_settlements.infest_aged": "Aged hives by %s ticks.",
   "message.foundry_settlements.infest_cleared_cmd": "Removed %s hive(s) and %s insect(s).",
   "message.foundry_settlements.infest_no_spot": "No eligible cell for an infestation.",
