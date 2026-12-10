@@ -111,7 +111,7 @@ fn visible_wounds<'a>(wounds: &'a [u16], sig: &'a LimbSig) -> impl Iterator<Item
 fn model() -> ModelPart {
     let mut mesh = MeshDefinition::new();
     let root = mesh.root();
-    mesh.add_or_replace_child(root, "mark", CubeListBuilder::create().tex_offs(0, 0).add_box([-4.0, -4.0, 0.0], [8.0, 8.0, 0.0]), PartPose::ZERO);
+    mesh.add_or_replace_child(root, "mark", CubeListBuilder::create().tex_offs(0, 0).add_box_faces([-4.0, -4.0, 0.0], [8.0, 8.0, 0.0], &[Direction::North]), PartPose::ZERO);
     LayerDefinition::create(mesh, 8, 8).bake_root()
 }
 
@@ -266,6 +266,26 @@ mod tests {
                 let visual = WoundVisual { kind: visual_kind(WireKind::Frostbite), severe, tended: false, seed: 3, area: BodyArea::Limb };
                 assert_eq!(wound_layers::layers(visual, gore), [wound_layers::Layer { surface: Surface::Skin, sprite }]);
             }
+        }
+    }
+    #[test]
+    fn mark_has_one_outward_face_with_uvs_inside_the_sprite() {
+        let model = model();
+        let mark = model.get_child("mark").unwrap();
+        assert_eq!(mark.polygons.len(), 1);
+        let polygon = &mark.polygons[0];
+        assert_eq!(polygon.normal, [0.0, 0.0, -1.0]);
+        for vertex in polygon.vertices {
+            assert!((0.0..=1.0).contains(&vertex.u));
+            assert!((0.0..=1.0).contains(&vertex.v));
+            assert_eq!(vertex.pos[2], 0.0);
+        }
+        let wrap = wound_layers::Layer { surface: Surface::Both, sprite: "bandage_limb" };
+        for (face, expected) in faces(wrap, target(VisiblePart::LeftArm), 0.0, 0.75, None).iter().zip([[0.0, -1.0], [0.0, 1.0], [-1.0, 0.0], [1.0, 0.0]]) {
+            let radians = face.yaw.to_radians();
+            let actual = [-radians.sin(), -radians.cos()];
+            assert!((actual[0] - expected[0]).abs() < 1e-6);
+            assert!((actual[1] - expected[1]).abs() < 1e-6);
         }
     }
     #[test]
