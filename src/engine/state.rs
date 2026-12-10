@@ -25,7 +25,7 @@ impl Cargo {
     fn stack_limit(host: &dyn Host, resource: &ItemResource) -> u32 {
         let id = ComponentId::new("minecraft:max_stack_size").expect("valid component id");
         match resource.value(host, &id) {
-            Some(Tag::Int(n)) if (1..=99).contains(&n) => n as u32,
+            Some(Tag::Int(n)) => u32::try_from(n).unwrap_or(0),
             _ => 0,
         }
     }
@@ -35,7 +35,7 @@ impl Cargo {
         let limit = Self::stack_limit(host, resource);
         let merges: u32 = self.stacks.iter().take(Self::SLOTS)
             .filter(|stack| resource.matches(stack))
-            .map(|stack| limit.saturating_sub(stack.count())).sum();
+            .fold(0u32, |sum, stack| sum.saturating_add(limit.saturating_sub(stack.count())));
         merges.saturating_add((Self::SLOTS.saturating_sub(self.stacks.len()) as u32).saturating_mul(limit))
     }
 
@@ -662,4 +662,9 @@ mod reentrancy_tests {
         assert_eq!(reloaded.strays.len(), 1);
         assert_eq!(reloaded.strays[0].name, "Bob");
     }
+}
+
+#[cfg(test)]
+mod cargo_tests {
+    include!("cargo_tests.rs");
 }
