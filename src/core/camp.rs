@@ -663,6 +663,8 @@ pub struct Runtime {
     pub op_gaps: HashMap<(u32, u32), Reason>,
     pub stockpiles: Vec<Pos>,
     pub beds: Vec<Pos>,
+    pub home_beds: Vec<Pos>,
+    pub legacy_bed_claims: Vec<Pos>,
     /// Those of `beds` that stand in a doctor's hut.
     pub doctor_beds: Vec<Pos>,
     /// Rooms found in the camp's buildings (RM1), kept up to date lazily.
@@ -2642,6 +2644,7 @@ impl Camp {
         self.rt.stockpiles = stockpiles;
         let (c, r) = (self.center, self.radius.min(16));
         let (mut beds, mut stations, mut smelters, mut tables, mut desks) = (vec![], vec![], vec![], vec![], vec![]);
+        let mut home_beds = Vec::new();
         let (mut fires, mut litter, mut art) = (vec![], vec![], vec![]);
         let mut iceboxes: Vec<Pos> = vec![];
         let mut electric_freezers: Vec<Pos> = vec![];
@@ -2660,7 +2663,12 @@ impl Camp {
                     }
                     if let BlockView::Block { id, .. } = w.block(p) {
                         let id = super::blueprint::acts_as(&id).to_owned();
-                        if id == super::animals::ANIMAL_BED {
+                        if super::beds::definition(&id).is_some() {
+                            if let Some(head) = super::beds::claim_pos(w, p) {
+                                if !home_beds.contains(&head) { home_beds.push(head); }
+                                if !beds.contains(&head) { beds.push(head); }
+                            }
+                        } else if id == super::animals::ANIMAL_BED {
                             animal_beds.push(p);
                         } else if id.ends_with("_bed") {
                             // One claimable position per bed: skip the second half.
@@ -2727,10 +2735,18 @@ impl Camp {
                 continue;
             }
             for (k, part) in o.blueprint.parts.iter().enumerate() {
+                let p = o.part_pos(k);
+                if super::beds::definition(super::blueprint::acts_as(&part.block)).is_some() {
+                    if let Some(bed) = super::beds::claim_pos(w, p) {
+                        if !home_beds.contains(&bed) { home_beds.push(bed); }
+                        if !beds.contains(&bed) { beds.push(bed); }
+                        if work == Some(Work::Doctor) && !doctor_beds.contains(&bed) { doctor_beds.push(bed); }
+                    }
+                    continue;
+                }
                 if !super::blueprint::acts_as(&part.block).ends_with("_bed") {
                     continue;
                 }
-                let p = o.part_pos(k);
                 if !w.block(p).id().is_some_and(|id| super::blueprint::acts_as(id).ends_with("_bed")) {
                     continue;
                 }
@@ -2745,6 +2761,11 @@ impl Camp {
             }
         }
         self.rt.doctor_beds = doctor_beds;
+        self.rt.legacy_bed_claims = self.colonists.iter().filter_map(|c| c.bed).filter(|p| {
+            w.block(*p).id().is_some_and(|id| id.starts_with("minecraft:") && id.ends_with("_bed"))
+                && beds.iter().any(|b| manhattan(*b, *p) <= 1)
+        }).collect();
+        self.rt.home_beds = home_beds;
         // Blast furnaces first: smiths prefer them.
         smelters.sort_by_key(|p| w.block(*p).id() != Some("minecraft:blast_furnace"));
         self.rt.beds = beds;
@@ -3236,7 +3257,8 @@ impl Camp {
             let c = &mut self.colonists[i];
             let hunger = base_hunger * traits::hunger_mult(&c.traits);
             c.hunger = (c.hunger - hunger * dt).max(0.0);
-            let rest = REST_PER_TICK * traits::rest_mult(&c.traits);
+            let bed_rate = c.sickbed.or(c.bed).and_then(|p| w.block(p).id().and_then(super::beds::definition).map(|b| b.rest_speed)).unwrap_or(1.0);
+            let rest = REST_PER_TICK * traits::rest_mult(&c.traits) * bed_rate;
             c.rest = if c.asleep { (c.rest + rest * dt).min(FULL) } else { (c.rest - TIRE_PER_TICK * dt).max(0.0) };
         }
         // RC1: prisoners, wardens on a round and carriers are driven by the prison (`jail_tick`).
@@ -3786,7 +3808,7 @@ impl Camp {
                 let building = matches!(self.colonists[i].task.as_ref().map(|t| &t.kind), Some(TaskKind::Job(JobKey::Place { .. } | JobKey::Fill { .. })));
                 let block = if block.is_empty() { item } else { block };
                 super::construction::put_block(w, id, building, &super::construction::Placing { pos: *pos, item, block, yaw: *yaw, props })?;
-                self.sculpture_placed(i, *pos, now);
+                self.sculpture_placed(i, *pos, now, w);
                 // REPAIR-RP4: the repaired cell stands as recorded at once.
                 if self.note_builder(i) {
                     self.refill(w, *pos, true);
@@ -5155,12 +5177,13 @@ impl Camp {
 
     pub(crate) fn plan_sleep(&mut self, i: usize, now: u64) -> Option<Task> {
         let bed = match self.colonists[i].bed {
-            Some(b) if self.rt.beds.contains(&b) => b,
+            Some(b) if self.rt.home_beds.contains(&b) && self.rt.beds.contains(&b) || self.rt.legacy_bed_claims.contains(&b) && self.rt.beds.iter().any(|p| manhattan(*p, b) <= 1) => b,
             _ => {
+                self.colonists[i].bed = None;
                 // Hospital beds are not anyone's own.
                 let mut taken: Vec<Pos> = self.colonists.iter().filter_map(|c| c.bed).collect();
                 taken.extend(self.hospital_beds());
-                let free = self.rt.beds.iter().copied().find(|b| !taken.contains(b))?;
+                let free = self.rt.home_beds.iter().copied().find(|b| self.rt.beds.contains(b) && !taken.contains(b))?;
                 self.colonists[i].bed = Some(free);
                 free
             }

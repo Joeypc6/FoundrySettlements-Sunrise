@@ -21,6 +21,7 @@ fn setup_camp_with_couple() -> (Camp, Mock, ColonistId, ColonistId) {
     camp.colonists[0].bed = Some([2, 64, 0]);
     camp.colonists[1].bed = Some([4, 64, 0]);
     camp.rt.beds = vec![[2, 64, 0], [4, 64, 0], [6, 64, 0]];
+    camp.rt.home_beds = camp.rt.beds.clone();
     camp.kin.push(Tie { a: ada, b: bram, kind: TieKind::Lover });
 
     let mut mock = Mock::default();
@@ -54,6 +55,7 @@ fn birth_needs_couple_bed_cap() {
     // 3. Free bed must be within 50 blocks of their home (not hospital, not >50 blocks away).
     let (mut camp, mut mock, _, _) = setup_camp_with_couple();
     camp.rt.beds = vec![[2, 64, 0], [4, 64, 0], [80, 64, 0]]; // >50 blocks away
+    camp.rt.home_beds = camp.rt.beds.clone();
     mock.blocks.insert([80, 64, 0], BlockView::Air);
     births::pass(&mut camp, &mut mock, 3 * DAY);
     assert_eq!(camp.colonists.len(), 2, "free bed beyond 50 blocks must not qualify");
@@ -104,6 +106,7 @@ fn siblings_and_parents_recorded() {
     }
     // Two free home beds for two children.
     camp.rt.beds.push([8, 64, 0]);
+    camp.rt.home_beds.push([8, 64, 0]);
     mock.blocks.insert([8, 64, 0], BlockView::Air);
 
     assert!(births::force_birth(&mut camp, &mut mock, 1000).is_ok());

@@ -577,7 +577,7 @@ def main():
             shape = transformer_shapes(name)
             put(f"data/{NS}/sunrise/block/{name}.json", {
                 "template": "minecraft:white_glazed_terracotta",
-                "properties": {"hardness": 3.0, "explosion_resistance": 6.0, "sounds": "minecraft:iron_block"},
+                "properties": {"hardness": 3.0, "explosion_resistance": 6.0, "sounds": "minecraft:iron_block", "occludes": False},
                 "shapes": {"default": shape}, "collision_shapes": {"default": shape},
             })
         if name in ("steam_turbine_lv", "combustion_generator_lv", "combustion_generator_mv", "solar_panel_ulv"):
@@ -585,7 +585,7 @@ def main():
             put(f"data/{NS}/sunrise/block/{name}.json", {
                 "template": "minecraft:white_glazed_terracotta",
                 "properties": {"hardness": 3.5 if name == "steam_turbine_lv" else 3.0,
-                               "explosion_resistance": 6.0, "sounds": "minecraft:iron_block"},
+                               "explosion_resistance": 6.0, "sounds": "minecraft:iron_block", "occludes": False},
                 "shapes": shape, "collision_shapes": shape,
             })
         if name in ("electric_freezer", "electric_furnace", "electric_workshop", "rf_converter"):
@@ -596,7 +596,7 @@ def main():
                 # The freezer and furnace store items in the barrel's block entity and face six ways, as a barrel does.
                 "template": "minecraft:barrel" if name in ("electric_freezer", "electric_furnace")
                 else "minecraft:white_glazed_terracotta",
-                "properties": {"hardness": 3.5, "explosion_resistance": 6.0, "sounds": "minecraft:iron_block"},
+                "properties": {"hardness": 3.5, "explosion_resistance": 6.0, "sounds": "minecraft:iron_block", "occludes": False},
                 "shapes": shape, "collision_shapes": shape,
             })
     if sheet_path:

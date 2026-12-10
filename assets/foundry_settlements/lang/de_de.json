@@ -724,6 +724,8 @@
   "message.foundry_settlements.hut_no_blueprint": "Kein Gebäude %s im Stil %s.",
   "message.foundry_settlements.hut_ordered": "Auftrag #%s: %s, Stufe 1 (Stil %s). Material: %s",
   "message.foundry_settlements.hut_refused": "Die Hütte kann hier nicht gebaut werden: %s.",
+  "block.foundry_settlements.sleeping_spot": "Schlafplatz",
+  "block.foundry_settlements.single_bed": "Einzelbett",
   "block.foundry_settlements.prisoner_cot": "Häftlingspritsche",
   "block.foundry_settlements.food_trough": "Futtertrog",
   "block.foundry_settlements.hut_warden": "Gefängnis (Wärterpult)",

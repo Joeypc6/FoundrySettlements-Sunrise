@@ -796,6 +796,7 @@ impl<'h, 'c> SunriseWorld<'h, 'c> {
 }
 
 impl World for SunriseWorld<'_, '_> {
+    fn material_data(&self) -> std::sync::Arc<crate::core::materials::MaterialData> { super::materials::data() }
     fn set_traversal(&mut self, c: ColonistId, traversal: crate::core::pathing::Traversal) {
         self.traversal.insert(c, traversal);
     }

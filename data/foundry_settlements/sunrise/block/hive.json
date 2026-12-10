@@ -5,6 +5,7 @@
     "explosion_resistance": 3.0,
     "sounds": "minecraft:honey_block",
     "ignited_by_lava": true,
-    "light": 4
+    "light": 4,
+    "occludes": false
   }
 }
