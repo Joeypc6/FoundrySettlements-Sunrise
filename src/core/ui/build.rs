@@ -45,7 +45,7 @@ pub fn view(camp: &Camp, screen: Screen, viewer: u128, live: &Live, scroll: u16)
     let (mut view, mut t) = window(camp, screen, viewer, live, scroll)?;
     if let Some(strip) = view.body.strip() {
         let ctx = TabCtx { camp, viewer, live, subject: Subject::of(camp, screen)? };
-        view.hidden_tabs = registry::hidden(strip, &ctx);
+        view.hidden_tabs |= registry::hidden(strip, &ctx);
         t.ext.hidden_tabs = view.hidden_tabs;
     }
     Some((view, t))
