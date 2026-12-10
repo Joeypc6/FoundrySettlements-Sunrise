@@ -10,6 +10,7 @@ pub mod animals;
 pub mod battery;
 pub mod bench;
 pub mod butcher_table;
+mod build_contribution;
 pub mod buildings;
 pub mod burns;
 pub mod children;
