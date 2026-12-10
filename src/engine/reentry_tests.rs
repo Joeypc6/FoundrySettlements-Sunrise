@@ -240,7 +240,7 @@ enum Hook {
     DraftEntityInteract,
 }
 
-const ALL_HOOKS: [Hook; 99] = [
+const ALL_HOOKS: [Hook; 100] = [
     Hook::DraftRightClick,
     Hook::DraftUseItemOn,
     Hook::DraftEntityInteract,
