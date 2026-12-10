@@ -724,6 +724,8 @@
   "message.foundry_settlements.hut_no_blueprint": "No %s building in the %s style.",
   "message.foundry_settlements.hut_ordered": "Order #%s: %s, level 1 (%s style). Bill: %s",
   "message.foundry_settlements.hut_refused": "The hut can't be built here: %s.",
+  "block.foundry_settlements.sleeping_spot": "Sleeping Spot",
+  "block.foundry_settlements.single_bed": "Single Bed",
   "block.foundry_settlements.prisoner_cot": "Prisoner's Cot",
   "block.foundry_settlements.food_trough": "Food Trough",
   "block.foundry_settlements.hut_warden": "Prison (Warden's Desk)",

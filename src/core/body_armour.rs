@@ -87,7 +87,7 @@ pub fn apply_hit_in(body: &mut Body, rng: &mut Rng, hit: &Hit, armour: Option<&A
     let mut blows = Vec::new();
     match damage_kind(&hit.source, hit.weapon.as_deref(), hit.attacker.as_deref()) {
         HitKind::Instant => body.slay(),
-        HitKind::Diffuse => blows = body.damage_diffuse(rng, hit.fin * DAMAGE_SCALE),
+        HitKind::Diffuse => blows = body.damage_diffuse_cold(rng, hit.fin * DAMAGE_SCALE, hit.source.rsplit(':').next() == Some("freeze")),
         HitKind::Wound(kind) => {
             let picked = hit.part.and_then(|(k, s)| body.find(k, s)).unwrap_or_else(|| body.pick(rng, kind));
             let idx = body.landing(picked);
