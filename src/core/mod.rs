@@ -1400,6 +1400,9 @@ pub trait World {
         let _ = (at, item, n);
         0
     }
+    fn stock_exchange(&mut self, _take: &[(Pos, String, u32)], _give: &[(Pos, String, u32)]) -> bool {
+        false
+    }
     /// Drops what no stockpile container had room for at `at` (nothing traded for is lost).
     fn stock_spill(&mut self, at: Pos, item: &str, n: u32) {
         let _ = (at, item, n);

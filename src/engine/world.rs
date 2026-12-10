@@ -2764,6 +2764,31 @@ impl World for SunriseWorld<'_, '_> {
         host.transaction(|h, tx| cap.insert(h, tx, &res, n).map_err(|_| ())).unwrap_or(0)
     }
 
+    fn stock_exchange(&mut self, take: &[(Pos, String, u32)], give: &[(Pos, String, u32)]) -> bool {
+        let Some(outputs) = give.iter().map(|(p, item, n)| self.trade_stack(item, 1).map(|s| (*p, ItemResource::of(&s), *n))).collect::<Option<Vec<_>>>() else { return false };
+        let level = self.level;
+        let host = &mut **self.host.get_mut();
+        host.transaction(|h, tx| {
+            for (pos, item, count) in take {
+                let cap = level.capability(h, &ITEMS, *pos, direction(Face::Up)).ok_or(())?;
+                let mut left = *count;
+                for slot in 0..cap.size(h) {
+                    if left == 0 { break; }
+                    let Some(resource) = cap.resource(h, slot) else { continue };
+                    if item_id(h, &resource).as_deref() != Some(item.as_str()) { continue; }
+                    let got = cap.extract(h, tx, &resource, left).map_err(|_| ())?;
+                    left = left.saturating_sub(got);
+                }
+                if left != 0 { return Err(()); }
+            }
+            for (pos, resource, count) in &outputs {
+                let cap = level.capability(h, &ITEMS, *pos, direction(Face::Up)).ok_or(())?;
+                if cap.insert(h, tx, resource, *count).map_err(|_| ())? != *count { return Err(()); }
+            }
+            Ok(())
+        }).is_ok()
+    }
+
     fn stock_spill(&mut self, at: Pos, item: &str, n: u32) {
         let mut left = n;
         while left > 0 {
