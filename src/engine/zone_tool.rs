@@ -471,7 +471,14 @@ pub fn draw(host: &dyn ClientHost, draw: &mut dyn WorldDrawContext) {
             ZoneToolMode::Draw { .. } => ((zone_color(z.kind) & 0x00FF_FFFF) | 0x9000_0000, 1.5, WorldDepth::Tested),
         };
         let _ = draw.lines(&box_lines(z.min, z.max, color, width, depth));
-        if matches!(mode, ZoneToolMode::Remove { .. }) {
+        let x0 = f64::from(z.min[0]);
+        let x1 = f64::from(z.max[0]) + 1.0;
+        let y = f64::from(z.min[1]) + 0.02;
+        let z0 = f64::from(z.min[2]);
+        let z1 = f64::from(z.max[2]) + 1.0;
+        let quad = WorldQuad::new([[x0, y, z0], [x0, y, z1], [x1, y, z1], [x1, y, z0]], (zone_color(z.kind) & 0x00FF_FFFF) | 0x6000_0000, WorldDepth::Tested);
+        let _ = draw.quads(&[quad]);
+        {
             let label = if matches!(mode, ZoneToolMode::Remove { pending } if pending == Some(z.id)) {
                 tr!("ui.foundry_settlements.zone_remove_confirm_tag", "Remove #%s %s? Click again", z.id, z.kind.name())
             } else {
