@@ -28,6 +28,31 @@ struct Binding {
 }
 
 #[derive(Default)]
+pub struct Bindings {
+    items: BTreeMap<String, String>,
+}
+
+impl Bindings {
+    pub fn profile_for_item(&self, item: &str) -> Option<&str> {
+        self.items.get(item).map(String::as_str)
+    }
+
+    pub fn insert_json(&mut self, json: &str) -> Result<(), String> {
+        let rows: Vec<Binding> = serde_json::from_str(json).map_err(|e| e.to_string())?;
+        let mut seen = BTreeSet::new();
+        for row in &rows {
+            if !valid_id(&row.item) || !valid_id(&row.profile) || !seen.insert(&row.item) {
+                return Err(format!("invalid weapon binding: {} -> {}", row.item, row.profile));
+            }
+        }
+        for row in rows {
+            self.items.insert(row.item, row.profile);
+        }
+        Ok(())
+    }
+}
+
+#[derive(Default)]
 pub struct Registry {
     profiles: BTreeMap<String, Profile>,
     bindings: BTreeMap<String, String>,
