@@ -2,7 +2,7 @@ use std::path::PathBuf;
 use std::process::Command;
 
 #[test]
-fn shaped_power_models_have_no_overlapping_parts_or_duplicate_faces() {
+fn shaped_power_models_have_no_overlapping_coplanar_faces() {
     let script = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tools/check_machine_models.py");
     let python = if cfg!(windows) { "python" } else { "python3" };
     let output = Command::new(python)

@@ -29,79 +29,29 @@ def part(lo, hi, material, face_overrides=None):
     return {"from": lo, "to": hi, "faces": result}
 
 
-# Texture coordinates for north/east/down have the opposite orientation
-# along one axis from their south/west/up counterparts.
-FACE_AXES = {
-    "north": (2, 0, 0, -1, 1, -1),
-    "south": (2, 1, 0, 1, 1, -1),
-    "west": (0, 0, 2, 1, 1, -1),
-    "east": (0, 1, 2, -1, 1, -1),
-    "down": (1, 0, 0, 1, 2, -1),
-    "up": (1, 1, 0, 1, 2, 1),
-}
+AXIS_FACES = (("west", "east"), ("down", "up"), ("north", "south"))
 
 
-def subtract_box(box, cutter):
-    """Return disjoint pieces of box outside cutter, in axis order."""
-    lo, hi = box
-    cut_lo = [max(a, b) for a, b in zip(lo, cutter[0])]
-    cut_hi = [min(a, b) for a, b in zip(hi, cutter[1])]
-    if any(a >= b for a, b in zip(cut_lo, cut_hi)):
-        return [box]
-
-    pieces = []
-    lo, hi = list(lo), list(hi)
-    for axis in range(3):
-        if lo[axis] < cut_lo[axis]:
-            end = hi.copy()
-            end[axis] = cut_lo[axis]
-            pieces.append((lo.copy(), end))
-            lo[axis] = cut_lo[axis]
-        if cut_hi[axis] < hi[axis]:
-            start = lo.copy()
-            start[axis] = cut_hi[axis]
-            pieces.append((start, hi.copy()))
-            hi[axis] = cut_hi[axis]
-    return pieces
-
-
-def clipped_uv(bounds, original, axis, direction, start, end):
-    length = original[1][axis] - original[0][axis]
-    if direction > 0:
-        offsets = [bound[axis] - original[0][axis] for bound in bounds]
-    else:
-        offsets = [original[1][axis] - bound[axis] for bound in reversed(bounds)]
-    return [round(start + (end - start) * offset / length, 6) for offset in offsets]
-
-
-def clip_faces(element, bounds):
-    """Keep only original surfaces and preserve their texture positions."""
-    original = (element["from"], element["to"])
-    faces = {}
-    for side, face in element["faces"].items():
-        normal, plane, u_axis, u_dir, v_axis, v_dir = FACE_AXES[side]
-        if bounds[plane][normal] != original[plane][normal]:
-            continue
-        u0, v0, u1, v1 = face["uv"]
-        u = clipped_uv(bounds, original, u_axis, u_dir, u0, u1)
-        v = clipped_uv(bounds, original, v_axis, v_dir, v0, v1)
-        faces[side] = {**face, "uv": [u[0], v[0], u[1], v[1]]}
-    return faces
-
-
-def disjoint_cuboids(elements):
-    """Split early structural parts around later details without changing their union."""
-    cutters = []
+def clear_duplicate_faces(elements):
+    """Inset an earlier face slightly where a later detail shares its plane."""
     output = []
-    for element in reversed(elements):
-        box = (element["from"], element["to"])
-        pieces = [box]
-        for cutter in cutters:
-            pieces = [piece for bounds in pieces for piece in subtract_box(bounds, cutter)]
-        cutters.append(box)
-        output.extend({"from": lo, "to": hi, "faces": clip_faces(element, (lo, hi))}
-                      for lo, hi in pieces)
-    return output
+    for source in reversed(elements):
+        element = {**source, "from": source["from"].copy(), "to": source["to"].copy()}
+        for axis, sides in enumerate(AXIS_FACES):
+            tangents = [index for index in range(3) if index != axis]
+            for side, edge, direction in zip(sides, ("from", "to"), (1, -1)):
+                if side not in element["faces"]:
+                    continue
+                covered_planes = {
+                    other[edge][axis] for other in output if side in other["faces"]
+                    and all(min(element["to"][d], other["to"][d]) >
+                            max(element["from"][d], other["from"][d]) for d in tangents)
+                }
+                while element[edge][axis] in covered_planes:
+                    width = element["to"][axis] - element["from"][axis]
+                    element[edge][axis] += direction * min(1 / 64, width / 4)
+        output.append(element)
+    return list(reversed(output))
 
 
 def fabrication_textures():
@@ -190,7 +140,7 @@ def transformer_parts(tier):
 
 def transformer_shapes(tier):
     return [[coordinate / 16 for coordinate in (*element["from"], *element["to"])]
-            for element in disjoint_cuboids(transformer_parts(tier))]
+            for element in clear_duplicate_faces(transformer_parts(tier))]
 
 
 def transformer_sheet(path):
@@ -526,14 +476,13 @@ def model(name, front, side, top, shape):
     if name == "electric_freezer":
         textures["freezer_enamel"] = f"{NS}:block/power_machine_freezer_enamel"
     return {"parent": "minecraft:block/block", "textures": textures,
-            "elements": [element for element in disjoint_cuboids(machine_parts(name, shape))
-                         if element["faces"]]}
+            "elements": clear_duplicate_faces(machine_parts(name, shape))}
 
 
 def machine_shapes(name):
     if name == "electric_freezer":
         return [element["from"] + element["to"]
-                for element in disjoint_cuboids(machine_parts(name, "cube"))]
+                for element in clear_duplicate_faces(machine_parts(name, "cube"))]
     if name == "electric_furnace":
         return [[1, 0, 1, 15, 3, 15], [2, 2, 2, 14, 14, 14], [3, 12, 13, 13, 16, 16]]
     if name == "electric_workshop":

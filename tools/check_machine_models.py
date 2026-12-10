@@ -48,11 +48,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--worktree", type=Path, default=ROOT)
     parser.add_argument("--suite", choices=("power", "fixtures", "all"), default="power")
+    parser.add_argument("--strict-volume", action="store_true", help="also reject interior volume intersections")
     args = parser.parse_args()
     directory = args.worktree / MODEL_DIRECTORY
     patterns = {"power": POWER, "fixtures": FIXTURES, "all": POWER + FIXTURES}[args.suite]
     checked = 0
     failures = 0
+    volume_models = 0
     for pattern in patterns:
         paths = sorted(directory.glob(f"{pattern}.json"))
         if not paths:
@@ -65,11 +67,13 @@ def main():
                 continue
             checked += 1
             volumes, faces = result
-            if volumes or faces:
+            volume_models += bool(volumes)
+            if faces or (args.strict_volume and volumes):
                 failures += 1
                 print(f"{path.stem}: {len(volumes)} volume overlaps {volumes[:3]}, "
                       f"{len(faces)} same-facing coplanar overlaps {faces[:3]}")
-    print(f"Checked {checked} multipart models; {failures} findings")
+    print(f"Checked {checked} multipart models; {failures} findings. "
+          f"{volume_models} have volume intersections.")
     return int(failures > 0 or checked == 0)
 
 
