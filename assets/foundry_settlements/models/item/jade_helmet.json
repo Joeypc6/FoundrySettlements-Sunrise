@@ -1,0 +1,7 @@
+{
+  "parent": "minecraft:item/generated",
+  "textures": {
+    "layer0": "minecraft:item/iron_helmet",
+    "layer1": "foundry_settlements:item/jade_helmet_accent"
+  }
+}
