@@ -726,6 +726,13 @@
   tab [0.0, 171.0, 38.0, 23.0] Some("Inventory") -> Some(Open(ColonistTab(ColonistId(1), 7)))
   tab [0.0, 194.0, 38.0, 23.0] Some("Social") -> Some(Open(ColonistTab(ColonistId(1), 8)))
   page tab 7 row_h 20 back true title Key { key: "screen.foundry_settlements.colonist_title", args: [Lit("C0"), Lit("1")] } sub Key { key: "screen.foundry_settlements.sheet_role_mood", args: [Key { key: "work.foundry_settlements.farm", args: [] }, Key { key: "mood.foundry_settlements.content", args: [] }] }
+  Header(Key { key: "ui.foundry_settlements.body_gear", args: [] }) => Nothing
+  Pair { left: Key { key: "screen.foundry_settlements.slot_main_hand", args: [] }, right: Key { key: "ui.foundry_settlements.inventory_empty", args: [] }, tone: Muted } => Nothing
+  Pair { left: Key { key: "screen.foundry_settlements.slot_off_hand", args: [] }, right: Key { key: "ui.foundry_settlements.inventory_empty", args: [] }, tone: Muted } => Nothing
+  Pair { left: Key { key: "screen.foundry_settlements.slot_head", args: [] }, right: Key { key: "ui.foundry_settlements.inventory_empty", args: [] }, tone: Muted } => Nothing
+  Pair { left: Key { key: "screen.foundry_settlements.slot_chest", args: [] }, right: Key { key: "ui.foundry_settlements.inventory_empty", args: [] }, tone: Muted } => Nothing
+  Pair { left: Key { key: "screen.foundry_settlements.slot_legs", args: [] }, right: Key { key: "ui.foundry_settlements.inventory_empty", args: [] }, tone: Muted } => Nothing
+  Pair { left: Key { key: "screen.foundry_settlements.slot_feet", args: [] }, right: Key { key: "ui.foundry_settlements.inventory_empty", args: [] }, tone: Muted } => Nothing
   Pair { left: Lit("1"), right: Key { key: "ui.foundry_settlements.inventory_empty", args: [] }, tone: Muted } => Nothing
   Pair { left: Lit("2"), right: Key { key: "ui.foundry_settlements.inventory_empty", args: [] }, tone: Muted } => Nothing
   Pair { left: Lit("3"), right: Key { key: "ui.foundry_settlements.inventory_empty", args: [] }, tone: Muted } => Nothing
