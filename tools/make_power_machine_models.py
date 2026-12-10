@@ -1,5 +1,6 @@
 """Generate shaped power-machine models with deterministic 16x16 fabrication-grey materials; no ImageGen prompts or credits are used."""
 import json
+import math
 import os
 import sys
 from PIL import Image
@@ -16,21 +17,6 @@ def put(relative, value):
         stream.write("\n")
 
 
-def cube(lo, hi, front, side, top):
-    return {
-        "from": lo,
-        "to": hi,
-        "faces": {
-            "north": {"texture": f"#{front}"},
-            "south": {"texture": f"#{side}"},
-            "east": {"texture": f"#{side}"},
-            "west": {"texture": f"#{side}"},
-            "up": {"texture": f"#{top}"},
-            "down": {"texture": f"#{top}"},
-        },
-    }
-
-
 def part(lo, hi, material, face_overrides=None):
     w, h, d = hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]
     sizes = {"north": (w, h), "south": (w, h), "east": (d, h), "west": (d, h), "up": (w, d), "down": (w, d)}
@@ -44,36 +30,32 @@ def part(lo, hi, material, face_overrides=None):
 
 
 def fabrication_textures():
-    names = ("steel", "iron", "drawers", "board", "top", "lamp", "light")
+    names = ("steel", "iron", "drawers", "board", "top", "lamp", "light", "copper")
     return {name: f"{NS}:block/power_machine_{name}" for name in names} | {
         "particle": f"{NS}:block/power_machine_steel"}
 
 
-def make_metal(base, seed, rivets=False):
+def make_metal(base, seed):
     image = Image.new("RGB", (16, 16))
     pixels = image.load()
     for y in range(16):
         for x in range(16):
-            variation = 0.96 + ((x * 7 + y * 11 + seed * 3) % 9) * 0.01
-            if x == 0 or y == 0:
-                variation *= 1.04
+            variation = 1 + 0.025 * math.sin((y + seed) * 0.42) + 0.008 * math.cos((x + seed) * 0.55)
             if x in (0, 15) or y in (0, 15):
-                variation *= 0.78
-            if rivets and x in (3, 12) and y in (3, 12):
-                variation *= 1.14
+                variation *= 0.84
             pixels[x, y] = tuple(max(0, min(255, round(channel * variation))) for channel in base)
     return image
 
 
 def write_materials():
-    materials = {"steel": ((138, 145, 155), 13, True), "iron": ((100, 108, 120), 17, True),
-                 "drawers": ((65, 69, 76), 19, False), "board": ((105, 112, 121), 23, False),
-                 "top": ((121, 127, 134), 29, True), "lamp": ((58, 62, 69), 31, False),
-                 "light": ((112, 118, 126), 37, False)}
-    for name, (base, seed, rivets) in materials.items():
+    materials = {"steel": ((92, 98, 106), 13), "iron": ((68, 72, 78), 17),
+                 "drawers": ((48, 52, 58), 19), "board": ((82, 87, 94), 23),
+                 "top": ((99, 105, 112), 29), "lamp": ((48, 52, 58), 31),
+                 "light": ((92, 98, 106), 37), "copper": ((143, 93, 58), 41)}
+    for name, (base, seed) in materials.items():
         path = os.path.join(ROOT, "assets", NS, "textures", "block", f"power_machine_{name}.png")
         os.makedirs(os.path.dirname(path), exist_ok=True)
-        make_metal(base, seed, rivets).save(path)
+        make_metal(base, seed).save(path)
 
 
 def transformer_parts(tier):
@@ -87,8 +69,8 @@ def transformer_parts(tier):
         part([0, 5, 4], [2, 12, 12], "iron"), part([14, 5, 4], [16, 12, 12], "iron"),
         part([3, 4, 0.5], [13, 13, 2], "iron"),
         part([4, 5, 0], [12, 12, 0.5], "drawers"),
-        part([5, 6, -0.1], [11, 11, 0], tone),
-        part([2, 5, -0.2], [3, 13, 0.8], "iron"), part([13, 5, -0.2], [14, 13, 0.8], "iron"),
+        part([5, 6, 0], [11, 11, 0.3], tone),
+        part([2, 5, 0], [3, 13, 0.8], "iron"), part([13, 5, 0], [14, 13, 0.8], "iron"),
         part([4, 14, 3], [12, 16, 13], "steel"),
         part([5, 14, 4], [7, 16, 12], "steel"), part([9, 14, 4], [11, 16, 12], "steel"),
         part([6, 15, 5], [10, 16, 11], "drawers"),
@@ -96,13 +78,15 @@ def transformer_parts(tier):
     ]
     for i in range(count):
         offset = 4 + i * (7 / count)
-        elements.append(part([0, 6, offset], [2, 11, offset + 0.7], tone))
+        elements.append(part([0, 6, offset], [2, 11, offset + 0.7], "copper"))
     for offset in (5, 10):
-        elements.append(part([14, 6, offset], [16, 12, offset + 1.5], "drawers"))
-    for offset in (4.5, 7.5, 10.5):
-        elements.append(part([offset, 15, 5], [offset + 1.5, 16, 6.5], "iron"))
+        elements.extend((part([14, 6, offset], [16, 12, offset + 1.5], "drawers"),
+                         part([15.3, 8, offset + 0.3], [16, 11, offset + 1.2], "copper")))
+    for i in range(count):
+        offset = 4 + i * (7 / count)
+        elements.append(part([offset, 15, 5], [offset + 1.5, 16, 6.5], "copper"))
     for offset in (6, 10):
-        elements.append(part([offset, 14, 11], [offset + 1.5, 16, 12.5], "steel"))
+        elements.append(part([offset, 14, 11], [offset + 1.5, 16, 12.5], "copper"))
     return elements
 
 
@@ -120,46 +104,46 @@ def machine_parts(name, shape):
         elements = [part([1, 0, 1], [15, 2, 15], "iron"), part([2, 2, 2], [14, 14, 14], "steel"),
                     part([1, 14, 1], [15, 16, 15], "iron"),
                     part([2, 4, 0], [14, 12, 1], "iron"),
-                    part([3, 5, -0.1], [13, 11, 0], "drawers"),
+                    part([3, 5, 0], [13, 11, 0.2], "drawers"),
                     part([3, 4, 0], [4, 12, 1], "iron"), part([12, 4, 0], [13, 12, 1], "iron"),
                     part([0, 4, 3], [1, 13, 13], "iron"), part([15, 4, 3], [16, 13, 13], "iron"),
                     part([4, 13, 3], [12, 16, 13], "steel"),
                     part([5, 15, 4], [11, 16, 12], "drawers")]
         if name == "steam_turbine_lv":
-            elements.extend([part([5, 6.5, -0.2], [11, 9.5, 0], "board"),
-                             part([7, 5, -0.4], [9, 11, -0.1], "iron"),
-                             part([5.5, 7.5, -0.5], [10.5, 8.5, 0], "steel")])
+            elements.extend([part([5, 6.5, 0], [11, 9.5, 0.2], "board"),
+                             part([7, 5, 0], [9, 11, 0.15], "iron"),
+                             part([5.5, 7.5, 0], [10.5, 8.5, 0.1], "steel")])
         else:
-            elements.extend([part([4, 6, -0.2], [12, 7, 0], "iron"),
-                             part([4, 8, -0.2], [12, 9, 0], "steel"),
-                             part([4, 10, -0.2], [12, 11, 0], "iron")])
+            elements.extend([part([4, 6, 0], [12, 7, 0.2], "iron"),
+                             part([4, 8, 0], [12, 9, 0.2], "steel"),
+                             part([4, 10, 0], [12, 11, 0.2], "iron")])
         return elements
     if name == "electric_workshop":
         return [part([1, 0, 1], [3, 10, 15], "iron"), part([13, 0, 1], [15, 10, 15], "iron"),
                 part([3, 3, 2], [13, 10, 14], "steel"), part([0, 10, 1], [16, 13, 15], "iron"),
                 part([1, 13, 2], [15, 14, 14], "board"), part([3, 5, 0], [13, 9, 1], "drawers"),
-                part([4, 6, -0.2], [12, 7, 0], "iron"), part([5, 14, 4], [11, 16, 6], "iron"),
+                part([4, 6, 0], [12, 7, 0.2], "iron"), part([5, 14, 4], [11, 16, 6], "iron"),
                 part([6, 14, 5], [7, 16, 7], "steel"), part([9, 14, 5], [10, 16, 7], "steel"),
                 part([4, 14, 8], [12, 16, 10], "drawers")]
     elements = [part([1, 0, 1], [15, 3, 15], "iron"), part([2, 2, 2], [14, 14, 14], "steel"),
                 part([1, 14, 1], [15, 16, 15], "iron"),
-                part([2, 4, 0], [14, 13, 1], "iron"), part([3, 5, -0.1], [13, 12, 0], "drawers"),
+                part([2, 4, 0], [14, 13, 1], "iron"), part([3, 5, 0], [13, 12, 0.2], "drawers"),
                 part([3, 4, 0], [4, 13, 1], "steel"), part([12, 4, 0], [13, 13, 1], "steel"),
                 part([5, 15, 4], [11, 16, 12], "steel")]
     if name == "electric_freezer":
-        elements.extend([part([4, 4, -0.2], [12, 12, 0], "iron"), part([5, 5, -0.4], [11, 11, -0.1], "steel"),
-                         part([12, 6, -0.5], [13, 10, 0], "iron"),
+        elements.extend([part([4, 4, 0], [12, 12, 0.2], "iron"), part([5, 5, 0], [11, 11, 0.15], "steel"),
+                         part([12, 6, 0], [13, 10, 0.3], "iron"),
                          part([4, 14, 3], [12, 16, 13], "iron"), part([5, 15, 4], [11, 16, 12], "drawers")])
     elif name == "electric_furnace":
-        elements.extend([part([4, 4, -0.2], [12, 12, 0], "iron"), part([5, 5, -0.4], [11, 11, -0.1], "drawers"),
-                         *[part([6, y, -0.5], [10, y + 1, 0], "steel") for y in (6, 8, 10)]])
+        elements.extend([part([4, 4, 0], [12, 12, 0.2], "iron"), part([5, 5, 0], [11, 11, 0.15], "drawers"),
+                         *[part([6, y, 0], [10, y + 1, 0.2], "steel") for y in (6, 8, 10)]])
     elif name == "rf_converter":
-        elements.extend([part([4, 5, -0.3], [12, 11, 0], "drawers"), part([6, 7, -0.5], [10, 9, -0.2], "board"),
+        elements.extend([part([4, 5, 0], [12, 11, 0.2], "drawers"), part([6, 7, 0], [10, 9, 0.15], "board"),
                          part([1, 14, 2], [5, 16, 6], "iron"), part([11, 14, 10], [15, 16, 14], "iron"),
                          part([4, 14, 5], [12, 16, 11], "steel")])
     else:
-        elements.extend([part([4, 4, -0.2], [12, 12, 0], "iron"), part([5, 5, -0.4], [11, 11, -0.1], "board"),
-                         part([6, 6, -0.6], [10, 10, -0.2], "steel")])
+        elements.extend([part([4, 4, 0], [12, 12, 0.2], "iron"), part([5, 5, 0], [11, 11, 0.15], "board"),
+                         part([6, 6, 0], [10, 10, 0.1], "steel")])
     return elements
 
 
@@ -196,13 +180,17 @@ def contact_sheet(path):
         return cot.render_iso(elements, images, size=180, yaw_deg=yaw, pitch_deg=28, scale=scale, center=center)
 
     names = list(MACHINES)
-    row_h, width = 210, 960
+    row_h, width = 210, 1150
     sheet = Image.new("RGBA", (width, 390 + row_h * len(names)), (34, 36, 42, 255))
     draw = ImageDraw.Draw(sheet)
     draw.text((14, 10), "Power machines: 3D sample beside cot and existing fabrication furniture", fill=(240, 240, 235))
     sample, sample_tex = transformer_parts("transformer_ulv_lv"), {
         key: Image.open(os.path.join(ROOT, "assets", NS, "textures", ref.removeprefix(f"{NS}:") + ".png")).convert("RGBA")
         for key, ref in fabrication_textures().items()}
+    generator_config = MACHINES["steam_turbine_lv"]
+    generator_model = model("steam_turbine_lv", *generator_config)
+    generator_tex = {key: Image.open(os.path.join(ROOT, "assets", NS, "textures", ref.removeprefix(f"{NS}:") + ".png")).convert("RGBA")
+                     for key, ref in generator_model["textures"].items()}
     cot_elements = cot.head_elements(z_off=-8.0, allow_cull=False) + cot.foot_elements(z_off=8.0, allow_cull=False)
     cot_textures = {key: Image.open(os.path.join(ROOT, "assets", NS, "textures", ref.removeprefix(f"{NS}:") + ".png")).convert("RGBA")
                     for key, ref in cot.TEXTURES.items()}
@@ -211,9 +199,10 @@ def contact_sheet(path):
     for x, label, elements, textures, scale, center, yaw in (
             (8, "Transformer front/low", sample, sample_tex, 5.0, (8, 8, 8), 225),
             (196, "Transformer high side", sample, sample_tex, 5.0, (8, 8, 8), 45),
-            (384, "Prisoner cot", cot_elements, cot_textures, 3.0, (8, 5.5, 8), 225),
-            (572, "Fabrication bench", bench_e, bench_t, 5.0, (8, 8, 8), 225),
-            (760, "Butcher table", butcher_e, butcher_t, 5.0, (8, 8, 8), 225)):
+            (384, "Steam turbine generator", generator_model["elements"], generator_tex, 5.0, (8, 8, 8), 225),
+            (572, "Prisoner cot", cot_elements, cot_textures, 3.0, (8, 5.5, 8), 225),
+            (760, "Fabrication bench", bench_e, bench_t, 5.0, (8, 8, 8), 225),
+            (948, "Butcher table", butcher_e, butcher_t, 5.0, (8, 8, 8), 225)):
         draw.text((x, 34), label, fill=(215, 220, 225))
         sheet.alpha_composite(render(elements, textures, scale, center, yaw), (x, 56))
     draw.text((14, 250), "Each machine at native view scale, enlarged view, and the fabrication bench for style comparison", fill=(240, 240, 235))
