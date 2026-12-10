@@ -1122,7 +1122,9 @@ impl EntityRenderLayer for CitizenLayer {
         let drawn = draw.model_part(root, &sprite, tint);
         let torso_covered = !body_look::torso_cues_visible(covers(&look.garments, garments::Coverage::TORSO), look.armour.iter().any(|w| w.slot == 1));
         draw_limbs(draw, root, &sig, GoreMode::of(GORE_ON.load(Ordering::Relaxed)), torso_covered, tint);
+        super::wound_render::skin(draw, root, &look, &sig, GORE_ON.load(Ordering::Relaxed), tint);
         draw_garments(draw, root, &look.garments, tint, &sig);
+        super::wound_render::clothing(draw, root, &look, &sig, GORE_ON.load(Ordering::Relaxed), tint);
         draw_armour(draw, root, &look.armour, tint, &sig);
         draw_red_eyes(draw, root, brk);
         draw_mark(draw, entity.age, look.mark);

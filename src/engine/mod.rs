@@ -18,6 +18,8 @@ mod bow_ammo;
 mod limp;
 pub mod citizens;
 pub mod wound_wire;
+mod wound_layers;
+mod wound_render;
 pub mod climate;
 pub mod commands;
 pub mod corpse_render;
