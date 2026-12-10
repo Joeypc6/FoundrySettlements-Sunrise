@@ -14,6 +14,8 @@
 //! item (`sync`, a few times a second when something changed).
 
 use super::state::with_state;
+use super::action_poses::ActionPose;
+use std::time::Instant;
 use super::{lang, COLONIST, DIMENSION};
 use crate::core::apparel::Apparel;
 use crate::core::body_look::{self, Len, LimbSig};
@@ -55,6 +57,8 @@ pub struct Look {
     pub pose: u8,
     /// The activity it plays at its spot (`Activity::ALL` index + 1, 0 for none): its gestures.
     pub act: u8,
+    pub action: u8,
+    pub action_ticks: u16,
     /// AP0: the citizen model's own clothes (the job outfit) are worn over the underwear. False for
     /// a new colonist: the underwear-only body is drawn. The underwear itself is always drawn.
     pub outfit: bool,
@@ -127,6 +131,7 @@ struct Seen {
     hand: Option<ItemStack>,
     off: Option<ItemStack>,
     head: Option<ItemStack>,
+    cue_at: Instant,
 }
 
 /// Client: the looks last received, by entity id.
@@ -1031,11 +1036,11 @@ pub struct CitizenLayer;
 impl EntityRenderLayer for CitizenLayer {
     fn submit(&self, entity: &EntityRenderState, _model: Option<&dyn FrameModel>, draw: &mut dyn BlockEntityDrawContext, _stock: &mut dyn StockLayerDraw) -> Result<(), String> {
         let Some(living) = entity.living.as_ref() else { return Ok(()) };
-        let Seen { mut look, mut hand, mut off, head } = SEEN
+        let Seen { mut look, mut hand, mut off, head, cue_at } = SEEN
             .lock()
             .ok()
             .and_then(|g| g.as_ref().and_then(|m| m.get(&entity.id).cloned()))
-            .unwrap_or_else(|| Seen { look: default_look(entity.id), hand: None, off: None, head: None });
+            .unwrap_or_else(|| Seen { look: default_look(entity.id), hand: None, off: None, head: None, cue_at: Instant::now() });
         if !look.outfit {
             // The underwear-only body shows no job gear.
             look.job = "none".into();
@@ -1070,6 +1075,20 @@ impl EntityRenderLayer for CitizenLayer {
         let brk = BreakVisual::from_u8(look.brk);
         let body_pose = forced_pose(brk).unwrap_or(look.pose);
         pose(root, body_pose, act, entity.age);
+        if body_pose == 0 && look.brk == 0 {
+            if let Some(action) = ActionPose::from_code(look.action) {
+                let elapsed = f32::from(look.action_ticks) / 100.0 + cue_at.elapsed().as_secs_f32() * 20.0;
+                let (pitch, yaw) = root.get_child("head").map_or((0.0, 0.0), |h| (h.x_rot, h.y_rot));
+                if let Some(rot) = action.rotations(elapsed, pitch, yaw) {
+                    if let Some(arm) = root.get_child_mut("right_arm") {
+                        [arm.x_rot, arm.y_rot, arm.z_rot] = rot.right;
+                    }
+                    if let (Some(arm), Some(left)) = (root.get_child_mut("left_arm"), rot.left) {
+                        [arm.x_rot, arm.y_rot, arm.z_rot] = left;
+                    }
+                }
+            }
+        }
         apply_break(root, brk, entity.age);
         if body_pose == Pose::Crawl as u8 {
             crawl_limbs(root, living.walk_animation_pos);
@@ -1318,7 +1337,7 @@ pub(super) fn mul_tint(color: u32, tint: u32) -> u32 {
 
 /// Before any look arrived: an unemployed citizen chosen by the entity id.
 fn default_look(id: u32) -> Look {
-    Look { id, job: "none".into(), female: id % 2 == 0, variant: (id % 3) as u8 + 1, suffix: (id / 3 % 4) as u8, hand: String::new(), main_stack: None, off_stack: None, head_stack: None, armour: Vec::new(), working: false, meta: Vec::new(), pose: 0, act: 0, outfit: false, brk: 0, garments: Vec::new(), limbs: Vec::new(), mark: 0 }
+    Look { id, job: "none".into(), female: id % 2 == 0, variant: (id % 3) as u8 + 1, suffix: (id / 3 % 4) as u8, hand: String::new(), main_stack: None, off_stack: None, head_stack: None, armour: Vec::new(), working: false, meta: Vec::new(), pose: 0, act: 0, action: 0, action_ticks: 0, outfit: false, brk: 0, garments: Vec::new(), limbs: Vec::new(), mark: 0 }
 }
 
 /// Client: hides the villager body (and the layers drawn on it) of every colonist.
@@ -1363,7 +1382,8 @@ pub fn register(r: &mut dyn Registrar) {
             let hand = look.main_stack.clone().or_else(|| stack_of(&look.hand));
             let off = look.off_stack.clone();
             let head = look.armour.iter().find(|w| w.slot == 0 && w.asset.is_empty()).and_then(|w| look.head_stack.clone().or_else(|| stack_of(&w.item)));
-            seen.insert(look.id, Seen { look, hand, off, head });
+            let cue_at = cue_received_at(seen.get(&look.id), &look, Instant::now());
+            seen.insert(look.id, Seen { look, hand, off, head, cue_at });
         }
         if let Ok(mut g) = SEEN.lock() {
             *g = Some(seen);
@@ -1382,8 +1402,31 @@ pub fn look_traits(name: &str, look_uuid: u128) -> (bool, u8, u8) {
     crate::core::corpses::look_traits(name, look_uuid)
 }
 
+
+fn cue_received_at(old: Option<&Seen>, look: &Look, now: Instant) -> Instant {
+    old.filter(|old| old.look.action == look.action && old.look.action_ticks == look.action_ticks)
+        .map_or(now, |old| old.cue_at)
+}
+
+static ACTION_EVENTS: Mutex<Option<HashMap<u128, (ActionPose, u64)>>> = Mutex::new(None);
+
+pub(super) fn emit_action_cue(uuid: u128, action: ActionPose, time: u64) {
+    if let Ok(mut events) = ACTION_EVENTS.lock() {
+        let events = events.get_or_insert_with(HashMap::new);
+        events.retain(|_, (kind, at)| time >= *at && time - *at < kind.duration() as u64);
+        events.insert(uuid, (action, time));
+    }
+}
+
+fn event_cue(uuid: u128, time: u64) -> Option<(u8, u16)> {
+    let events = ACTION_EVENTS.lock().ok()?;
+    let (action, at) = *events.as_ref()?.get(&uuid)?;
+    let elapsed = time.checked_sub(at)?;
+    (elapsed < action.duration() as u64).then_some((action.code(), (elapsed * 100) as u16))
+}
+
 /// Server: what each loaded colonist looks like and holds.
-fn looks(host: &dyn ServerHost, level: LevelRef) -> Looks {
+fn looks(host: &dyn ServerHost, level: LevelRef, time: u64) -> Looks {
     with_state(|s| {
         let mut all = Vec::new();
         for camp in &s.camps {
@@ -1442,6 +1485,20 @@ fn looks(host: &dyn ServerHost, level: LevelRef) -> Looks {
                     main_stack
                 };
                 let hand = prop.map_or(hand, str::to_owned);
+                let (action, action_ticks) = event_cue(c.uuid, time).or_else(|| {
+                    let task = c.task.as_ref()?;
+                    let stage = task.stages.front()?;
+                    if task.worked == 0 { return None; }
+                    let pos = e.position(host)?;
+                    let d2: f64 = (0..3).map(|i| (pos[i] - (stage.at[i] as f64 + if i == 1 { 0.0 } else { 0.5 })).powi(2)).sum();
+                    let reach = if matches!(stage.action, crate::core::jobs::Action::Attack { .. }) { crate::core::jobs::MELEE2 } else { crate::core::jobs::REACH2 };
+                    if d2 > reach { return None; }
+                    match stage.action {
+                        crate::core::jobs::Action::Break { .. } | crate::core::jobs::Action::Attack { .. } =>
+                            Some((ActionPose::Swing.code(), (task.worked % 600) as u16)),
+                        _ => None,
+                    }
+                }).unwrap_or((0, 0));
                 all.push(Look {
                     id: e.id(),
                     job: trade.map_or("none", |w| w.name()).to_owned(),
@@ -1457,6 +1514,8 @@ fn looks(host: &dyn ServerHost, level: LevelRef) -> Looks {
                     meta: meta(&carried, &hand_id, trade.map_or("none", |w| w.name()), working),
                     pose,
                     act,
+                    action,
+                    action_ticks,
                     outfit: job_outfit(&c.apparel),
                     brk: visual_of(c).as_u8(),
                     garments: worn_garments(c.apparel.worn()),
@@ -1486,6 +1545,8 @@ fn looks(host: &dyn ServerHost, level: LevelRef) -> Looks {
                     meta: Vec::new(),
                     pose,
                     act: 0,
+                    action: 0,
+                    action_ticks: 0,
                     outfit: job_outfit(&rec.colonist.apparel),
                     brk: 0,
                     garments: worn_garments(rec.colonist.apparel.worn()),
@@ -1512,6 +1573,8 @@ fn looks(host: &dyn ServerHost, level: LevelRef) -> Looks {
                         meta: Vec::new(),
                         pose: 0,
                         act: 0,
+                        action: 0,
+                        action_ticks: 0,
                         outfit: false,
                         brk: 0,
                         garments: Vec::new(),
@@ -1538,6 +1601,8 @@ fn looks(host: &dyn ServerHost, level: LevelRef) -> Looks {
                         meta: Vec::new(),
                         pose: 0,
                         act: 0,
+                        action: 0,
+                        action_ticks: 0,
                         outfit: false,
                         brk: 0,
                         garments: Vec::new(),
@@ -1567,6 +1632,8 @@ fn looks(host: &dyn ServerHost, level: LevelRef) -> Looks {
                     meta: Vec::new(),
                     pose: 0,
                     act: 0,
+                    action: 0,
+                    action_ticks: 0,
                     outfit: false,
                     brk: 0,
                     garments: Vec::new(),
@@ -1734,7 +1801,7 @@ pub fn sync(host: &mut dyn ServerHost, level: LevelRef, time: u64) {
         return;
     }
     let Some(token) = TOKEN.get() else { return };
-    let now = looks(&*host, level);
+    let now = looks(&*host, level, time);
     let Ok(mut last) = LAST.lock() else { return };
     let changed = last.as_ref().is_none_or(|(l, at)| *l != now || time >= at + 100 || time < *at);
     if changed {
@@ -1762,12 +1829,36 @@ mod tests {
         look.main_stack = Some(main);
         look.off_stack = Some(ItemStack::of(host.item_key(&ids[1]).unwrap()));
         look.head_stack = Some(ItemStack::of(host.item_key(&ids[2]).unwrap()));
+        look.action = ActionPose::DrawBow.code();
+        look.action_ticks = 1275;
         look.armour = (0..4).map(|slot| Worn { slot, item: format!("test:armour_{slot}"), asset: "test:asset".into(), color: slot as i32 }).collect();
         let mut writer = mod_api::wire::Writer::new();
         writer.put(&look);
         let bytes = writer.into_bytes();
         let decoded: Look = mod_api::wire::Reader::new(&bytes).take().unwrap();
         assert_eq!(decoded, look);
+    }
+
+    #[test]
+    fn unchanged_packets_do_not_restart_a_cue() {
+        let mut look = default_look(1);
+        look.action = ActionPose::Swing.code();
+        look.action_ticks = 100;
+        let start = Instant::now();
+        let seen = Seen { look: look.clone(), hand: None, off: None, head: None, cue_at: start };
+        let later = start + std::time::Duration::from_millis(250);
+        assert_eq!(cue_received_at(Some(&seen), &look, later), start);
+        look.action_ticks = 200;
+        assert_eq!(cue_received_at(Some(&seen), &look, later), later);
+    }
+
+    #[test]
+    fn event_cues_expire_and_do_not_wrap_when_time_rewinds() {
+        emit_action_cue(987654321, ActionPose::Eat, 100);
+        assert_eq!(event_cue(987654321, 100), Some((ActionPose::Eat.code(), 0)));
+        assert_eq!(event_cue(987654321, 115), Some((ActionPose::Eat.code(), 1500)));
+        assert_eq!(event_cue(987654321, 132), None);
+        assert_eq!(event_cue(987654321, 99), None);
     }
 
     #[test]

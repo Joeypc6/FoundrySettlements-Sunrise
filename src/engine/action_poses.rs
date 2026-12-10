@@ -14,6 +14,14 @@ pub(super) struct ArmRotations {
 }
 
 impl ActionPose {
+    pub(super) fn code(self) -> u8 {
+        match self { Self::Swing => 1, Self::Eat => 2, Self::DrawBow => 3 }
+    }
+
+    pub(super) fn from_code(code: u8) -> Option<Self> {
+        match code { 1 => Some(Self::Swing), 2 => Some(Self::Eat), 3 => Some(Self::DrawBow), _ => None }
+    }
+
     pub(super) fn duration(self) -> f32 {
         match self {
             Self::Swing => 6.0,
@@ -88,5 +96,19 @@ mod tests {
                 assert_eq!(action.rotations(time, 0.0, 0.0), None);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod cue_tests {
+    use super::*;
+
+    #[test]
+    fn codes_round_trip_and_unknown_codes_are_inert() {
+        for pose in [ActionPose::Swing, ActionPose::Eat, ActionPose::DrawBow] {
+            assert_eq!(ActionPose::from_code(pose.code()), Some(pose));
+        }
+        assert_eq!(ActionPose::from_code(0), None);
+        assert_eq!(ActionPose::from_code(255), None);
     }
 }
