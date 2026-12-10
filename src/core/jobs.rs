@@ -45,6 +45,7 @@ pub enum JobKey {
     Patrol { post: u8 },
     /// Treat injured colonist `patient`.
     Treat { patient: u32 },
+    Revive { corpse: u32 },
     /// Study at the research desk at `desk`.
     Study { desk: Pos },
     /// Feed two animals of `kind` in pasture zone `zone` so they breed.
@@ -142,7 +143,7 @@ impl JobKey {
             JobKey::Dig { .. } => Work::Mine,
             JobKey::SmeltLoad { .. } | JobKey::SmeltUnload { .. } | JobKey::Craft { .. } | JobKey::Fabricate { .. } => Work::Smith,
             JobKey::Defend { .. } | JobKey::Patrol { .. } | JobKey::ClearSite { .. } => Work::Guard,
-            JobKey::Treat { .. } => Work::Doctor,
+            JobKey::Treat { .. } | JobKey::Revive { .. } => Work::Doctor,
             JobKey::Study { .. } => Work::Research,
             JobKey::Breed { .. } | JobKey::Shear { .. } => Work::Ranch,
             JobKey::MachineLoad { .. } | JobKey::MachineUnload { .. } => Work::Operate,
@@ -213,6 +214,7 @@ pub enum Detail {
     Patrol,
     /// Tend a patient's wounds; `medicine` is the stock item used ("" for none).
     Treat { medicine: String },
+    Revive,
     Study,
     Breed { food: String, pair: [u64; 2] },
     Shear,
@@ -275,6 +277,7 @@ pub enum Action {
     Trade { trader: u128, item: String, count: u32, buy: bool },
     Take { from: Pos, face: Face, item: String, count: u32 },
     Put { to: Pos, face: Face, item: String, count: u32 },
+    PutOverflow { to: Pos, item: String, #[serde(default)] index: usize, #[serde(default)] identity: Vec<u8> },
     Place {
         pos: Pos,
         item: String,
@@ -310,6 +313,7 @@ pub enum Action {
     /// Tend the patient's worst wound (RC4): stage `step` of `of`; the first one uses up the carried
     /// medicine `item` ("" for none), the rest of the visit reuses it.
     Treat { patient: u32, item: String, step: u8, of: u8 },
+    Revive { corpse: u32, pos: Pos },
     /// Craft a recipe from cargo.
     Craft { recipe: Recipe },
     /// BN1: craft one piece of fabrication order `bill` from cargo.

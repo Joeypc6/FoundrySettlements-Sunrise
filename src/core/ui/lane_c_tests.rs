@@ -151,7 +151,7 @@ pub(crate) fn sample_research(manage: bool, selected: Option<u16>, state: NodeSt
         hours: "0.6".into(),
         effects: vec![("Smith hut (1)".into(), true), ("Fortune ore bonus (10)".into(), false)],
     });
-    view(manage, Body::Research(Research { branches, branch: 0, nodes, selected, detail, note: Some(Txt::lit("Needs 8 iron ingot in the stockpile")) }))
+    view(manage, Body::Research(Research { graph: Default::default(), branches, branch: 0, nodes, selected, detail, note: Some(Txt::lit("Needs 8 iron ingot in the stockpile")) }))
 }
 
 fn all_samples() -> Vec<(&'static str, View)> {
@@ -579,7 +579,7 @@ fn every_topic_of_the_tree_is_shown_whole() {
                 };
                 let d = NodeDetail { state, status, ..real.clone() };
                 let rows = vec![NodeRow { name: d.name.clone(), depth: 0, state }];
-                let body = Research { branches: vec![], branch: 0, nodes: rows, selected: Some(0), detail: Some(d.clone()), note: Some(needs_note()) };
+                let body = Research { graph: Default::default(), branches: vec![], branch: 0, nodes: rows, selected: Some(0), detail: Some(d.clone()), note: Some(needs_note()) };
                 let f = compose(&view(true, Body::Research(body)), 0, &Env { measure: &measure, tr: &tr, pointer: [0.0, 0.0], pressed: None });
                 let shown = right_page(&f).join(" ");
                 for word in d.name.split_whitespace().chain(d.subtitle.split_whitespace()).chain(d.effects.iter().flat_map(|e| e.0.split_whitespace())) {
