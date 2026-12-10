@@ -107,3 +107,40 @@ fn every_part_item_has_its_placed_block_in_every_stage() {
         assert!(en.get(&key).is_some() && de.get(&key).is_some(), "{key}");
     }
 }
+
+/// Sunrise refuses to start when a shape names a state the block's template doesn't have.
+#[test]
+fn block_shapes_name_exactly_the_facings_of_their_template() {
+    let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("data/foundry_settlements/sunrise/block");
+    let mut checked = 0;
+    for entry in std::fs::read_dir(&dir).expect("block dir") {
+        let path = entry.expect("entry").path();
+        let json: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).expect("read")).expect("json");
+        let facings: &[&str] = match json["template"].as_str() {
+            Some("minecraft:white_glazed_terracotta") => &["east", "north", "south", "west"],
+            Some("minecraft:barrel") => &["down", "east", "north", "south", "up", "west"],
+            _ => continue,
+        };
+        for key in ["shapes", "collision_shapes"] {
+            let shape = &json[key];
+            if shape["properties"] != serde_json::json!(["facing"]) {
+                continue;
+            }
+            let mut named: Vec<&str> = shape["values"].as_object().expect("values").keys().map(String::as_str).collect();
+            named.sort_unstable();
+            assert_eq!(named, facings, "{}: {key}", path.display());
+            checked += 1;
+        }
+    }
+    assert!(checked > 0);
+}
+
+/// `engine/freezer.rs` gives these blocks the barrel's block entity, so they keep the barrel's states too.
+#[test]
+fn storage_machines_keep_the_barrel_template() {
+    for name in ["ice_box", "electric_freezer", "electric_furnace"] {
+        let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!("data/foundry_settlements/sunrise/block/{name}.json"));
+        let json: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(path).expect("read")).expect("json");
+        assert_eq!(json["template"], "minecraft:barrel", "{name}");
+    }
+}
