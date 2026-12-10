@@ -28,7 +28,9 @@ pub const SHIPPED_EVENTS: [(&str, &str); 19] = [
     ("foundry_settlements:social_letter", include_str!("../../data/foundry_settlements/foundry_events/social_letter.json")),
 ];
 
-pub const KNOWN_EFFECT_TYPES: [&str; 10] = [
+pub const KNOWN_EFFECT_TYPES: [&str; 12] = [
+    "weather",
+    "health",
     "mood",
     "spawn_mobs",
     "spawn_items",
@@ -296,9 +298,19 @@ pub enum CropAction {
     Blight,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WeatherKind { Clear, Rain, Thunder }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HealthKind { FoodPoisoning, Cut, Stab, Bullet, Blunt, Burn, Bite }
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum EffectStep {
+    Weather { kind: WeatherKind, duration_ticks: IntRange },
+    Health { kind: HealthKind, #[serde(default)] amount: Option<f32>, #[serde(default)] targets: MoodTargets },
     Mood {
         thought: String,
         #[serde(default)]
@@ -380,6 +392,24 @@ fn default_crop_radius() -> u32 {
 impl EffectStep {
     pub fn validate(&self) -> Result<(), String> {
         match self {
+            EffectStep::Weather { duration_ticks, .. } => {
+                let (lo, hi) = duration_ticks.bounds();
+                if lo == 0 || lo > hi || hi > i32::MAX as u32 {
+                    return Err("weather duration_ticks must be ordered and within 1..=2147483647".into());
+                }
+                Ok(())
+            }
+            EffectStep::Health { kind, amount, targets } => {
+                if matches!(targets, MoodTargets::Random(0)) {
+                    return Err("health random target count must be at least 1".into());
+                }
+                match (kind, amount) {
+                    (HealthKind::FoodPoisoning, None) => Ok(()),
+                    (HealthKind::FoodPoisoning, Some(_)) => Err("food_poisoning does not accept amount".into()),
+                    (_, Some(n)) if n.is_finite() && *n > 0.0 && *n <= 100.0 => Ok(()),
+                    _ => Err("injury amount must be in (0, 100]".into()),
+                }
+            }
             EffectStep::Mood { thought, targets, .. } => {
                 if thought.trim().is_empty() {
                     return Err("mood effect requires a non-empty thought id".into());

@@ -23,9 +23,15 @@ struct EventMockWorld {
     spawned_raiders: u32,
     short_circuits: Vec<(Pos, u32)>,
     crop_blights: Vec<(Pos, u32, u64)>,
+    weather_accept: bool,
+    weather_calls: Vec<(i32, i32, bool, bool)>,
 }
 
 impl World for EventMockWorld {
+    fn event_set_weather(&mut self, clear: i32, duration: i32, rain: bool, thunder: bool) -> bool {
+        self.weather_calls.push((clear, duration, rain, thunder));
+        self.weather_accept
+    }
     fn time(&self) -> u64 {
         self.time
     }
@@ -533,5 +539,46 @@ fn shipped_events_have_en_and_de_lang_keys() {
                 _ => {}
             }
         }
+    }
+}
+
+#[test]
+fn weather_and_health_definitions_validate() {
+    for effect in [r#"{"type":"weather","kind":"rain","duration_ticks":[1,200]}"#, r#"{"type":"health","kind":"food_poisoning","targets":"all"}"#, r#"{"type":"health","kind":"cut","amount":2.0,"targets":{"random":1}}"#] {
+        assert!(parse_event("test:effect", &format!(r#"{{"category":"neutral","effects":[{effect}]}}"#)).is_ok(), "{effect}");
+    }
+    for effect in [r#"{"type":"weather","kind":"snow","duration_ticks":1}"#, r#"{"type":"weather","kind":"rain","duration_ticks":0}"#, r#"{"type":"weather","kind":"clear","duration_ticks":[5,1]}"#, r#"{"type":"health","kind":"unknown","targets":"all"}"#, r#"{"type":"health","kind":"cut","amount":0}"#, r#"{"type":"health","kind":"cut","amount":2,"targets":{"random":0}}"#] {
+        assert!(parse_event("test:effect", &format!(r#"{{"category":"neutral","effects":[{effect}]}}"#)).is_err(), "{effect}");
+    }
+}
+
+#[test]
+fn health_effects_target_colonists_and_change_conditions() {
+    let mut camp = test_camp(3);
+    let mut world = EventMockWorld::default();
+    let poison = parse_event("test:poison", r#"{"category":"neutral","effects":[{"type":"health","kind":"food_poisoning","targets":{"random":1}}]}"#).unwrap();
+    assert!(camp.fire_event_def(&mut world, 42, &poison, None, true));
+    assert_eq!(camp.colonists.iter().filter(|c| c.poison.is_some()).count(), 1);
+    let injury = parse_event("test:injury", r#"{"category":"neutral","effects":[{"type":"health","kind":"cut","amount":2,"targets":"all"}]}"#).unwrap();
+    assert!(camp.fire_event_def(&mut world, 42, &injury, None, true));
+    assert!(camp.colonists.iter().all(|c| !c.body.is_unhurt()));
+    camp.colonists.clear();
+    assert!(!camp.fire_event_def(&mut world, 42, &injury, None, true));
+    let mut dead = test_camp(1);
+    dead.colonists[0].body.slay();
+    assert!(!dead.fire_event_def(&mut world, 42, &poison, None, true));
+    assert!(dead.colonists[0].poison.is_none());
+}
+
+#[test]
+fn weather_effect_routes_flags_and_rejection() {
+    for (kind, expected) in [("clear", (20, 0, false, false)), ("rain", (0, 20, true, false)), ("thunder", (0, 20, true, true))] {
+        let def = parse_event("test:weather", &format!(r#"{{"category":"weather","effects":[{{"type":"weather","kind":"{kind}","duration_ticks":20}}]}}"#)).unwrap();
+        let mut camp = test_camp(1);
+        let mut world = EventMockWorld { weather_accept: true, ..Default::default() };
+        assert!(camp.fire_event_def(&mut world, 42, &def, None, true));
+        assert_eq!(world.weather_calls, vec![expected]);
+        world.weather_accept = false;
+        assert!(!camp.fire_event_def(&mut world, 43, &def, None, true));
     }
 }
