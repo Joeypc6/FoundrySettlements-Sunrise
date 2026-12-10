@@ -161,6 +161,7 @@ impl Hooks for Mod {
 
     /// Prosthetics, bionics and relic parts say what they do (client, touches no state).
     fn item_tooltip(&self, host: &dyn ClientHost, event: &mut ItemTooltipEvent<'_>) {
+        engine::sculpture_stack::tooltip(host, event);
         engine::part_item::bionic_tooltip(host, event);
         engine::food::tooltip(host, event);
     }
