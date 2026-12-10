@@ -438,7 +438,11 @@ pub(crate) fn window_button(host: &mut dyn ServerHost, uuid: u128, raw: i32) {
         return;
     }
     if matches!(click, Click::ZoneRemoveMode) {
-        handle_zone_remove_mode(host, player, uuid, camp_id, screen);
+        handle_zone_mode(host, player, uuid, camp_id, screen, false);
+        return;
+    }
+    if matches!(click, Click::ZoneRenameStockpile) {
+        handle_zone_mode(host, player, uuid, camp_id, screen, true);
         return;
     }
     if let Click::ToggleStorage { pos } = click {
@@ -552,7 +556,7 @@ pub fn start_placement(host: &mut dyn ServerHost, player: PlayerRef, camp_id: Ca
     super::placement::begin(host, player, &camp_id, entry);
 }
 
-fn handle_zone_remove_mode(host: &mut dyn ServerHost, player: PlayerRef, uuid: u128, camp_id: CampKey, screen: Screen) {
+fn handle_zone_mode(host: &mut dyn ServerHost, player: PlayerRef, uuid: u128, camp_id: CampKey, screen: Screen, rename: bool) {
     let allowed = with_state(|s| {
         let camp = s.camps.iter().find(|c| c.owner == camp_id.0 && c.name == camp_id.1)?;
         Some(camp.admits(uuid) && camp.can(uuid, crate::core::permissions::Action::ManageHuts))
@@ -563,7 +567,8 @@ fn handle_zone_remove_mode(host: &mut dyn ServerHost, player: PlayerRef, uuid: u
     }
     with_state(|s| s.build_selections.clear(uuid));
     super::deconstruct::cancel_for_player(host, player);
-    super::zone_tool::start_remove(host, player, camp_id.clone());
+    if rename { super::zone_tool::start_rename_stockpile(host, player, camp_id.clone()); }
+    else { super::zone_tool::start_remove(host, player, camp_id.clone()); }
     go_next(host, player, uuid, camp_id, screen, None, 0);
 }
 
