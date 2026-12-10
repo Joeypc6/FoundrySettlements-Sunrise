@@ -1160,12 +1160,12 @@ impl Camp {
                     let near = dist2(pos, s) < 20.0 * 20.0;
                     near.then(|| w.container(s).and_then(|c| c.keys().find(|k| is_weapon(k)).cloned()).map(|k| (s, k))).flatten()
                 });
-                if let Some((store, weapon)) = held.filter(|_| super::hand_use::check_equip(&self.colonists[i].body, Slot::MainHand, Some("weapon")).is_ok()) {
+                if let Some((store, weapon)) = held.filter(|_| super::hand_use::check_equip(&self.colonists[i].body, Slot::MainHand, Some("weapon"), super::hand_use::threshold(&self.rt.rules)).is_ok()) {
                     if dist2(pos, store) > super::jobs::REACH2 && now <= leave.since + 600 {
                         leave.armed = false;
                         w.walk_to(id, store, 1.2);
                     } else if w.take(id, store, Face::Up, &weapon, 1).is_ok() {
-                        let _ = super::hand_use::equip(&self.colonists[i].body, w, id, Slot::MainHand, Some(&weapon));
+                        let _ = super::hand_use::equip(&self.colonists[i].body, w, id, Slot::MainHand, Some(&weapon), super::hand_use::threshold(&self.rt.rules));
                     }
                 }
                 self.colonists[i].leaving = Some(leave);

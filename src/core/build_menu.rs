@@ -111,7 +111,7 @@ pub struct Entry {
 
 impl Entry {
     pub fn palette_pickable(&self) -> bool {
-        !matches!(&self.target, EntryTarget::Block { block, .. } if block.starts_with("minecraft:"))
+        !matches!(&self.target, EntryTarget::Block { block, .. } if block.starts_with("minecraft:") || block == blueprint::TIMBER_FRAME || block == blueprint::SHINGLES)
     }
 
     pub fn hover_details(&self) -> (Option<Line>, Option<[u16; 3]>, bool) {
@@ -545,8 +545,18 @@ mod tests {
         assert!(entries.iter().any(|e| matches!(e.target, EntryTarget::Hut { .. })));
         assert!(entries.iter().any(|e| matches!(e.target, EntryTarget::Zone(_))));
         for entry in entries {
-            assert_eq!(entry.palette_pickable(), !matches!(&entry.target, EntryTarget::Block { block, .. } if block.starts_with("minecraft:")));
+            assert_eq!(entry.palette_pickable(), !matches!(&entry.target, EntryTarget::Block { block, .. } if block.starts_with("minecraft:") || block == blueprint::TIMBER_FRAME || block == blueprint::SHINGLES));
         }
+    }
+
+    #[test]
+    fn plain_structural_materials_are_not_new_selections() {
+        let entries = catalogue(&test_camp(), |_| true);
+        for block in [blueprint::TIMBER_FRAME, blueprint::SHINGLES] {
+            let entry = entries.iter().find(|entry| entry.id == format!("block:{block}")).unwrap();
+            assert!(!entry.palette_pickable());
+        }
+        assert!(!entries.iter().any(|entry| entry.category == Category::Structure && entry.palette_pickable()));
     }
 
     #[test]

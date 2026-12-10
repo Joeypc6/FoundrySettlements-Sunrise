@@ -30,6 +30,10 @@ impl Draws {
         self.active.get(&uuid).map(|draw| draw.cue)
     }
 
+    pub fn target(&self, uuid: u128) -> Option<u128> {
+        self.active.get(&uuid).map(|draw| draw.target)
+    }
+
     pub fn matches(&self, uuid: u128, weapon: &str, target: u128) -> bool {
         self.active.get(&uuid).is_some_and(|draw| draw.weapon == weapon && draw.target == target)
     }

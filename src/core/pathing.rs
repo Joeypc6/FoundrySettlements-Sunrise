@@ -75,6 +75,19 @@ pub struct Path {
     pub complete: bool,
 }
 
+/// Abilities used when choosing a new route; emergency water recovery is separate.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Traversal {
+    pub swim: bool,
+    pub climb: bool,
+}
+
+impl Default for Traversal {
+    fn default() -> Self {
+        Self { swim: true, climb: true }
+    }
+}
+
 struct Grid<'a> {
     read: &'a dyn Fn(Pos) -> Cell,
     cells: HashMap<Pos, Cell>,
@@ -171,7 +184,7 @@ impl<'a> Grid<'a> {
         None
     }
 
-    fn neighbours(&mut self, a: Pos, out: &mut Vec<(Pos, f32)>) {
+    fn neighbours(&mut self, a: Pos, out: &mut Vec<(Pos, f32)>, traversal: Traversal) {
         out.clear();
         let Some(from) = self.feet(a) else { return };
         let mut flat = [false; 4];
@@ -180,6 +193,9 @@ impl<'a> Grid<'a> {
         for (i, d) in DIRS.iter().enumerate() {
             let Some((p, to)) = self.step(a, from, a[0] + d[0], a[2] + d[1]) else { continue };
             let cell = self.cell(p);
+            if self.floor(p).is_none() && ((cell.kind == Kind::Water && !traversal.swim) || (cell.kind != Kind::Water && !traversal.climb)) {
+                continue;
+            }
             flat[i] = (to - from).abs() < EPS && cell.kind == Kind::Plain;
             let rise = (to - from) as f32;
             let mut cost = 1.0 + 0.5 * rise.abs();
@@ -207,13 +223,13 @@ impl<'a> Grid<'a> {
                 }
             }
         }
-        if self.climbable(a) {
+        if traversal.climb && self.climbable(a) {
             let p = up(a, 1);
             if self.feet(p).is_some() && self.clear(a[0], a[2], from, from + 1.0 + HEIGHT) {
                 out.push((p, 1.2));
             }
         }
-        if self.climbable(up(a, -1)) && self.feet(up(a, -1)).is_some() {
+        if traversal.climb && self.climbable(up(a, -1)) && self.feet(up(a, -1)).is_some() {
             out.push((up(a, -1), 1.2));
         }
     }
@@ -241,6 +257,10 @@ fn near(p: Pos, goal: Pos) -> bool {
 
 /// A* from the colonist at `at` to `goal`; `None` when no way leads there.
 pub fn find(read: &dyn Fn(Pos) -> Cell, at: Vec3, goal: Pos) -> Option<Path> {
+    find_with_traversal(read, at, goal, Traversal::default())
+}
+
+pub fn find_with_traversal(read: &dyn Fn(Pos) -> Cell, at: Vec3, goal: Pos, traversal: Traversal) -> Option<Path> {
     let mut grid = Grid::new(read);
     let start = grid.start(at)?;
     let exact = grid.feet(goal).is_some();
@@ -270,7 +290,7 @@ pub fn find(read: &dyn Fn(Pos) -> Cell, at: Vec3, goal: Pos) -> Option<Path> {
         if visited >= MAX_VISITED {
             break;
         }
-        grid.neighbours(p, &mut next);
+        grid.neighbours(p, &mut next, traversal);
         for &(q, c) in &next {
             let g = g + c;
             if best.get(&q).is_none_or(|(old, _)| g < *old) {
@@ -310,7 +330,7 @@ pub fn bank(read: &dyn Fn(Pos) -> Cell, at: Vec3) -> Option<Pos> {
         }
         visited += 1;
         if visited >= MAX_VISITED { break; }
-        grid.neighbours(p, &mut next);
+        grid.neighbours(p, &mut next, Traversal::default());
         for &(q, step) in &next {
             if (0..3).any(|i| (q[i] - start[i]).abs() > 16) { continue; }
             let new_cost = cost + (step * 1000.0) as i64;
@@ -332,11 +352,14 @@ pub enum Order {
     Climb(Vec3),
     /// No path of its own: leave it to the game's walking.
     Vanilla,
+    /// No permitted route exists; prevent unrestricted navigation from taking over.
+    Blocked,
 }
 
 /// One colonist's walk toward one goal.
 #[derive(Clone, Debug, Default)]
 pub struct Walker {
+    traversal: Traversal,
     goal: Option<Pos>,
     nodes: Vec<Pos>,
     /// Feet height at each node.
@@ -379,7 +402,7 @@ impl Walker {
         self.nodes.clear();
         self.feet.clear();
         self.hung.clear();
-        let Some(path) = self.goal.and_then(|goal| find(read, at, goal)) else { return };
+        let Some(path) = self.goal.and_then(|goal| find_with_traversal(read, at, goal, self.traversal)) else { return };
         let mut grid = Grid::new(read);
         for &p in &path.nodes {
             let floor = grid.floor(p);
@@ -401,6 +424,14 @@ impl Walker {
 
     /// One tick toward `goal`.
     pub fn drive(&mut self, read: &dyn Fn(Pos) -> Cell, at: Vec3, goal: Pos, now: u64) -> (Order, Vec<(Pos, bool)>) {
+        self.drive_with_traversal(read, at, goal, now, Traversal::default())
+    }
+
+    pub fn drive_with_traversal(&mut self, read: &dyn Fn(Pos) -> Cell, at: Vec3, goal: Pos, now: u64, traversal: Traversal) -> (Order, Vec<(Pos, bool)>) {
+        if self.traversal != traversal {
+            self.traversal = traversal;
+            self.repath();
+        }
         let moved = self.goal.map(|old| (0..3).map(|i| (goal[i] - old[i]).abs()).sum::<i32>());
         let since = self.planned.map(|t| now.saturating_sub(t));
         if moved.is_none_or(|m| m > 2) {
@@ -428,7 +459,7 @@ impl Walker {
             }
         }
         if self.nodes.is_empty() {
-            return (Order::Vanilla, Vec::new());
+            return (if traversal == Traversal::default() { Order::Vanilla } else { Order::Blocked }, Vec::new());
         }
         // The furthest of the next few nodes it stands on is behind it.
         let last = self.nodes.len() - 1;

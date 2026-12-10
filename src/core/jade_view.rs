@@ -30,6 +30,11 @@ pub fn lines(flags: Flags, data: &AnimalData, def: Option<&super::animals::data:
     if let Some(owner) = owner_name {
         out.push(crate::line!("message.foundry_settlements.jade_animal_owner", "Tamed: %s", owner));
     }
+    if data.owner.is_none() {
+        if let Some(def) = def {
+            out.push(crate::line!("message.foundry_settlements.jade_animal_wildness", "Wildness %s%%, handling %s", format!("{:.0}", def.wildness() * 100.0), def.min_handling()));
+        }
+    }
     if show_details && data.owner.is_some() {
         out.push(match data.order {
             Order::Free => crate::line!("message.foundry_settlements.jade_animal_order_free", "Order: Free"),

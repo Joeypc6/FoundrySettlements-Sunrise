@@ -37,6 +37,10 @@ fn loaded_level(levels: &dyn Levels, wanted: LevelRef) -> Option<LevelRef> {
     if result.is_ok() { found } else { None }
 }
 
+fn should_place_remains(enabled: bool, already_placed: bool, kind: BossKind, killer_camp: bool, has_hall: bool) -> bool {
+    enabled && !already_placed && (kind != BossKind::Dragon || (killer_camp && has_hall))
+}
+
 pub fn register(_r: &mut dyn Registrar) {}
 
 pub fn living_death(host: &mut dyn ServerHost, event: &mut LivingDeathEvent<'_>) {
@@ -79,21 +83,21 @@ fn place(host: &mut dyn ServerHost, level: LevelRef, center: [i32; 3], kind: Bos
 pub fn level_tick(host: &mut dyn ServerHost, _level: LevelRef, state: &mut State, now: u64) {
     let deaths = std::mem::take(&mut DEATHS.lock().unwrap_or_else(|e| e.into_inner()).pending);
     for death in deaths {
+        let mut remains_placed = false;
         let killer_camp = death.killer.and_then(|id| state.camps.iter().position(|c| id == c.owner || c.members.contains(&id) || c.colonists.iter().any(|p| p.uuid == id)));
         for (i, camp) in state.camps.iter_mut().enumerate() {
             if host.level(crate::engine::DIMENSION) != Some(death.level) && killer_camp != Some(i) { continue; }
             if !boss::counts_for_camp(camp, death.kind, death.pos, death.killer) { continue; }
             camp.chronicle_add(What::Boss, death.boss_name.clone(), now);
-            if killer_camp.is_some() {
-                for colonist in &mut camp.colonists {
-                    colonist.thoughts.add(&mobs::GREAT_BEAST_SLAIN, now, &colonist.traits);
-                }
+            for colonist in &mut camp.colonists {
+                colonist.thoughts.add(&mobs::GREAT_BEAST_SLAIN, now, &colonist.traits);
             }
             crate::engine::tell(host, camp, || tr!("message.foundry_settlements.mobs_boss_slain", "%s slew the %s.", &death.killer_name, &death.boss_name));
-            if state.rules.boss_remains && killer_camp == Some(i) && (death.kind != BossKind::Dragon || camp.hall.is_some()) {
+            if should_place_remains(state.rules.boss_remains, remains_placed, death.kind, killer_camp == Some(i), camp.hall.is_some()) {
                 let level = if death.kind == BossKind::Dragon { host.level(crate::engine::DIMENSION) } else { Some(death.level) };
                 if let Some(level) = level.and_then(|level| loaded_level(host.levels(), level)) {
                     place(host, level, boss::remains_pos(camp, death.kind, death.pos), death.kind);
+                    remains_placed = true;
                 }
             }
             state.dirty = true;
@@ -144,5 +148,17 @@ mod tests {
         queue.pending.clear();
         queue.push(7, death());
         assert!(queue.pending.is_empty());
+    }
+
+    #[test]
+    fn nearby_non_dragon_remains_do_not_require_a_colony_killer() {
+        for kind in [BossKind::Wither, BossKind::Warden] {
+            assert!(should_place_remains(true, false, kind, false, false));
+            assert!(!should_place_remains(true, true, kind, false, false));
+            assert!(!should_place_remains(false, false, kind, false, false));
+        }
+        assert!(!should_place_remains(true, false, BossKind::Dragon, false, true));
+        assert!(!should_place_remains(true, false, BossKind::Dragon, true, false));
+        assert!(should_place_remains(true, false, BossKind::Dragon, true, true));
     }
 }

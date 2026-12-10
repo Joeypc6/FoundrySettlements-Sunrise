@@ -222,7 +222,7 @@ fn with_camp<R>(host: &mut dyn ServerHost, camp_id: &CampKey, screen: Screen, vi
             }
         }
         let time = level.game_time(&*host).unwrap_or(0).max(0) as u64;
-        let mut w = world::SunriseWorld {
+        let mut w = world::SunriseWorld { traversal: camp.colonists.iter().map(|c| (c.id, c.body.traversal())).collect(),
             host: RefCell::new(&mut *host),
             level,
             entities,
@@ -438,7 +438,11 @@ pub(crate) fn window_button(host: &mut dyn ServerHost, uuid: u128, raw: i32) {
         return;
     }
     if matches!(click, Click::ZoneRemoveMode) {
-        handle_zone_remove_mode(host, player, uuid, camp_id, screen);
+        handle_zone_mode(host, player, uuid, camp_id, screen, false);
+        return;
+    }
+    if matches!(click, Click::ZoneRenameStockpile) {
+        handle_zone_mode(host, player, uuid, camp_id, screen, true);
         return;
     }
     if let Click::ToggleStorage { pos } = click {
@@ -516,7 +520,7 @@ fn toggle_storage(host: &mut dyn ServerHost, uuid: u128, camp_id: &CampKey, pos:
         let Some(i) = state.camps.iter().position(|c| c.owner == camp_id.0 && c.name == camp_id.1) else { return };
         let mut camp = std::mem::replace(&mut state.camps[i], crate::core::camp::Camp::new(0, "", [0, 0, 0]));
         let time = level.game_time(&*host).unwrap_or(0).max(0) as u64;
-        let w = world::SunriseWorld { host: RefCell::new(&mut *host), level, entities: HashMap::new(), cargo: &mut state.cargo, known: RefCell::new(&mut state.creatures), uuids: HashMap::new(), hands: None, time, night: false, power: None };
+        let w = world::SunriseWorld { traversal: Default::default(), host: RefCell::new(&mut *host), level, entities: HashMap::new(), cargo: &mut state.cargo, known: RefCell::new(&mut state.creatures), uuids: HashMap::new(), hands: None, time, night: false, power: None };
         if camp.toggle_storage_access(&w, uuid, pos) { state.dirty = true; }
         state.camps[i] = camp;
     });
@@ -528,7 +532,7 @@ fn set_revival_mark(host: &mut dyn ServerHost, uuid: u128, camp_id: &CampKey, co
         let Some(i) = state.camps.iter().position(|c| c.owner == camp_id.0 && c.name == camp_id.1) else { return };
         let mut camp = std::mem::replace(&mut state.camps[i], crate::core::camp::Camp::new(0, "", [0, 0, 0]));
         let time = level.game_time(&*host).unwrap_or(0).max(0) as u64;
-        let w = world::SunriseWorld { host: RefCell::new(&mut *host), level, entities: HashMap::new(), cargo: &mut state.cargo, known: RefCell::new(&mut state.creatures), uuids: HashMap::new(), hands: None, time, night: false, power: None };
+        let w = world::SunriseWorld { traversal: Default::default(), host: RefCell::new(&mut *host), level, entities: HashMap::new(), cargo: &mut state.cargo, known: RefCell::new(&mut state.creatures), uuids: HashMap::new(), hands: None, time, night: false, power: None };
         if screens::set_revival_mark(&mut camp, uuid, corpse, pos, mark, &w) { state.dirty = true; }
         state.camps[i] = camp;
     });
@@ -552,7 +556,7 @@ pub fn start_placement(host: &mut dyn ServerHost, player: PlayerRef, camp_id: Ca
     super::placement::begin(host, player, &camp_id, entry);
 }
 
-fn handle_zone_remove_mode(host: &mut dyn ServerHost, player: PlayerRef, uuid: u128, camp_id: CampKey, screen: Screen) {
+fn handle_zone_mode(host: &mut dyn ServerHost, player: PlayerRef, uuid: u128, camp_id: CampKey, screen: Screen, rename: bool) {
     let allowed = with_state(|s| {
         let camp = s.camps.iter().find(|c| c.owner == camp_id.0 && c.name == camp_id.1)?;
         Some(camp.admits(uuid) && camp.can(uuid, crate::core::permissions::Action::ManageHuts))
@@ -563,7 +567,8 @@ fn handle_zone_remove_mode(host: &mut dyn ServerHost, player: PlayerRef, uuid: u
     }
     with_state(|s| s.build_selections.clear(uuid));
     super::deconstruct::cancel_for_player(host, player);
-    super::zone_tool::start_remove(host, player, camp_id.clone());
+    if rename { super::zone_tool::start_rename_stockpile(host, player, camp_id.clone()); }
+    else { super::zone_tool::start_remove(host, player, camp_id.clone()); }
     go_next(host, player, uuid, camp_id, screen, None, 0);
 }
 
@@ -974,6 +979,11 @@ mod window_tests {
         let vanilla = "block:minecraft:oak_planks";
         assert!(crate::core::build_menu::find_entry(&c, vanilla, |_| true).is_some());
         assert!(selectable_entry(&c, c.owner, vanilla).is_none());
+        for block in [crate::core::blueprint::TIMBER_FRAME, crate::core::blueprint::SHINGLES] {
+            let id = format!("block:{block}");
+            assert!(crate::core::build_menu::find_entry(&c, &id, |_| true).is_some());
+            assert!(selectable_entry(&c, c.owner, &id).is_none());
+        }
         let zone = crate::core::build_menu::catalogue_for(&c).into_iter().find(|e| matches!(e.target, crate::core::build_menu::EntryTarget::Zone(_)) && e.locked.is_none()).unwrap();
         assert!(selectable_entry(&c, c.owner, &zone.id).is_some());
         assert!(selectable_entry(&c, STRANGER, &zone.id).is_none());
