@@ -316,6 +316,48 @@ pub(crate) fn stockpile_counts(host: &mut dyn ServerHost, level: LevelRef, stock
 }
 
 impl<'h, 'c> SunriseWorld<'h, 'c> {
+    fn attack_equipped(&mut self, c: ColonistId, target: u64, body: Option<&crate::core::body::Body>) -> Result<bool, Reason> {
+        let e = self.creature(target).ok_or(Reason::Refused("gone".into()))?;
+        let living = self.living(c).ok_or(Reason::Unloaded)?;
+        let (point, stack) = {
+            let host = self.host.borrow();
+            let host: &dyn Host = &**host;
+            let p = e.position(host).ok_or(Reason::Refused("gone".into()))?;
+            let stack = match body {
+                Some(body) => super::weapon_stats::equipped_melee_stack(host, living, body)
+                    .map_err(|_| Reason::Refused("no working hand or equipment unavailable".into()))?,
+                None => living.with_equipment(host, EquipmentSlot::MainHand, |v| v.project())
+                    .ok_or_else(|| Reason::Refused("equipment unavailable".into()))?,
+            };
+            ([p[0], p[1] + 0.8, p[2]], stack)
+        };
+        let pace = self.melee_attack_pace(c);
+        let now = self.time;
+        if !self.cargo_mut(c).is_some_and(|k| now >= k.last_swing + pace || now < k.last_swing) {
+            return Ok(false);
+        }
+        if stack.is_some() && !self.set_hand(c, living, None) {
+            return Err(Reason::Refused("can't remove equipped weapon".into()));
+        }
+        if let Some(k) = self.cargo_mut(c) {
+            k.last_swing = now;
+        }
+        let result = self.act(c, PlayerAction::Attack { target: e }, stack.clone(), point, false);
+        let returned = super::weapon_stats::returned_melee_stack(stack, result.as_ref().map(|r| r.held.clone()).map_err(|_| ()));
+        if let Some(returned) = returned {
+            let empty = {
+                let host = self.host.borrow();
+                matches!(living.with_equipment(&**host, EquipmentSlot::MainHand, |v| v.project()), Some(None))
+            };
+            if !empty || !self.set_hand(c, living, Some(returned.clone())) {
+                if let Some(cargo) = self.cargo_mut(c) {
+                    cargo.add(returned);
+                }
+            }
+        }
+        result.map(|r| r.outcome == ActionOutcome::Consumed)
+    }
+
     fn cargo_mut(&mut self, c: ColonistId) -> Option<&mut Cargo> {
         let uuid = *self.uuids.get(&c)?;
         Some(self.cargo.entry(uuid).or_default())
@@ -1322,6 +1364,18 @@ impl World for SunriseWorld<'_, '_> {
         out
     }
 
+    fn melee_attack_pace(&self, c: ColonistId) -> u64 {
+        let Some(living) = self.living(c) else { return crate::core::camp::attack_pace(None) };
+        let host = self.host.borrow();
+        let host: &dyn Host = &**host;
+        let Some(stack) = living.with_equipment(host, EquipmentSlot::MainHand, |v| v.project()) else {
+            return crate::core::camp::attack_pace(None);
+        };
+        super::weapon_stats::melee_pace(host, living, stack.as_ref()).unwrap_or_else(|_| {
+            crate::core::camp::attack_pace(stack.as_ref().and_then(|s| s.item().id(host)))
+        })
+    }
+
     fn tainted_worn(&self, c: ColonistId) -> BTreeSet<Slot> {
         let Some(living) = self.living(c) else { return Default::default() };
         let host = self.host.borrow();
@@ -1874,40 +1928,12 @@ impl World for SunriseWorld<'_, '_> {
     }
 
     fn attack(&mut self, c: ColonistId, target: u64) -> Result<bool, Reason> {
-        let e = self.creature(target).ok_or(Reason::Refused("gone".into()))?;
-        let point = {
-            let host = self.host.borrow();
-            let p = e.position(&**host).ok_or(Reason::Refused("gone".into()))?;
-            [p[0], p[1] + 0.8, p[2]]
-        };
-        let weapon = self.equipment(c).get(&Slot::MainHand).cloned();
-        let pace = crate::core::camp::attack_pace(weapon.as_deref());
-        let now = self.time;
-        let ready = self.cargo_mut(c).is_some_and(|k| now >= k.last_swing + pace || now < k.last_swing);
-        if !ready {
-            return Ok(false);
-        }
-        if let Some(k) = self.cargo_mut(c) {
-            k.last_swing = now;
-        }
-        let (stack, to_hand) = match weapon.as_deref().and_then(|w| self.take_tool(c, w)) {
-            Some((s, h)) => (Some(s), h),
-            None => (None, false),
-        };
-        let r = self.act(c, PlayerAction::Attack { target: e }, stack.clone(), point, false);
-        match r {
-            Ok(r) => {
-                self.return_tool(c, r.held.clone(), to_hand);
-                for stack in &r.other {
-                    let _ = self.retain_output(c, stack.clone(), true);
-                }
-                Ok(r.outcome == ActionOutcome::Consumed)
-            }
-            Err(err) => {
-                self.return_tool(c, stack, to_hand);
-                Err(err)
-            }
-        }
+        self.attack_equipped(c, target, None)
+    }
+
+    fn attack_with_body(&mut self, c: ColonistId, target: u64, body: &crate::core::body::Body) -> Result<bool, Reason> {
+        self.attack_equipped(c, target, Some(body))
+
     }
 
     fn interact(&mut self, c: ColonistId, target: u64, item: &str) -> Result<(), Reason> {
@@ -1976,6 +2002,58 @@ impl World for SunriseWorld<'_, '_> {
         let host: &dyn Host = &**host;
         let uuid = *self.uuids.get(&c).ok_or(Reason::Unloaded)?;
         self.cargo.get_mut(&uuid).and_then(|cargo| cargo.take_one(host, item)).map(|_| ()).ok_or_else(|| Reason::WaitingFor(item.to_owned()))
+    }
+
+    fn revive_doctor(&mut self, camp: &mut crate::core::camp::Camp, doctor: ColonistId, corpse: u32, pos: Pos, now: u64) -> Result<(), Reason> {
+        let unavailable = || Reason::Refused("revival unavailable".into());
+        if camp.revival_job(corpse, camp.revival_marks.contains(&corpse), 1, self).is_none()
+            || !camp.corpses.iter().any(|body| body.id == corpse && body.pos == pos)
+        {
+            return Err(unavailable());
+        }
+        let doctor_uuid = *self.uuids.get(&doctor).ok_or(Reason::Unloaded)?;
+        let mut staged = Cargo::default();
+        staged.stacks = self.cargo.get(&doctor_uuid).ok_or_else(|| Reason::WaitingFor(crate::core::revival::SERUM_ITEM.into()))?.stacks.clone();
+        {
+            let host = self.host.borrow();
+            staged.take_one(&**host, crate::core::revival::SERUM_ITEM).ok_or_else(|| Reason::WaitingFor(crate::core::revival::SERUM_ITEM.into()))?;
+        }
+        let at = [pos[0] as f64 + 0.5, pos[1] as f64, pos[2] as f64 + 0.5];
+        let entity = {
+            let host = &mut **self.host.get_mut();
+            self.level.spawn_mob(host, super::COLONIST, at, SpawnReason::Command).ok_or_else(unavailable)?
+        };
+        let uuid = {
+            let host = &mut **self.host.get_mut();
+            entity.uuid(host)
+        };
+        let Some(uuid) = uuid else {
+            let _ = entity.discard(&mut **self.host.get_mut());
+            return Err(unavailable());
+        };
+        if camp.revival_job(corpse, camp.revival_marks.contains(&corpse), 1, self).is_none()
+            || !camp.corpses.iter().any(|body| body.id == corpse && body.pos == pos)
+        {
+            let _ = entity.discard(&mut **self.host.get_mut());
+            return Err(unavailable());
+        }
+        let (outcome, placed) = match camp.revive_corpse_record(corpse, uuid, now) {
+            Ok(result) => result,
+            Err(_) => {
+                let _ = entity.discard(&mut **self.host.get_mut());
+                return Err(unavailable());
+            }
+        };
+        self.cargo.get_mut(&doctor_uuid).expect("doctor cargo staged above").stacks = staged.stacks;
+        {
+            let host = &mut **self.host.get_mut();
+            super::colonist_joined(host, entity);
+            let _ = entity.set_custom_name(host, Some(Text::literal(outcome.name)));
+        }
+        if placed && self.clear_block(pos, crate::core::corpses::BLOCK).is_err() {
+            log::warn!("Foundry Settlements: revived corpse marker at {pos:?} could not be removed");
+        }
+        Ok(())
     }
 
     fn cure_patient_in_claim(&self, handle: u64, claim: &crate::core::claims::Claim) -> bool {
