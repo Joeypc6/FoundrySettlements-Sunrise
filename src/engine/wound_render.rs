@@ -5,7 +5,9 @@ use crate::core::body_look::{LimbSig, LimbState};
 use crate::core::garments::Coverage;
 use crate::core::gore::MAX_WOUNDS;
 use mod_api::*;
+use std::collections::HashMap;
 use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Pass { Skin, Clothing }
@@ -106,9 +108,143 @@ pub(super) fn clothing(draw: &mut dyn BlockEntityDrawContext, root: &ModelPart, 
     draw_pass(draw, root, look, sig, gore, tint, Pass::Clothing);
 }
 
+const DRIP_INTERVAL: Duration = Duration::from_secs(1);
+const SAMPLE_LIFETIME: Duration = Duration::from_millis(250);
+const CACHE_LIFETIME: Duration = Duration::from_secs(30);
+const DRIP_CAP: usize = 256;
+
+struct Sample { at: [f64; 3], seen: Instant }
+
+#[derive(Default)]
+struct Drips { pending: HashMap<u32, Sample>, last: HashMap<u32, Instant> }
+
+impl Drips {
+    fn note(&mut self, id: u32, at: [f64; 3], now: Instant) {
+        self.pending.retain(|_, sample| now.saturating_duration_since(sample.seen) <= SAMPLE_LIFETIME);
+        if at.iter().any(|v| !v.is_finite()) || (self.pending.len() >= DRIP_CAP && !self.pending.contains_key(&id)) { return; }
+        self.pending.insert(id, Sample { at, seen: now });
+    }
+    fn drain(&mut self, now: Instant) -> Vec<[f64; 3]> {
+        self.last.retain(|_, last| now.saturating_duration_since(*last) <= CACHE_LIFETIME);
+        let pending = std::mem::take(&mut self.pending);
+        let mut result = Vec::new();
+        for (id, sample) in pending {
+            if now.saturating_duration_since(sample.seen) > SAMPLE_LIFETIME { continue; }
+            if self.last.get(&id).is_some_and(|last| now.saturating_duration_since(*last) < DRIP_INTERVAL) { continue; }
+            if self.last.len() >= DRIP_CAP && !self.last.contains_key(&id) { continue; }
+            self.last.insert(id, now);
+            result.push(sample.at);
+        }
+        result
+    }
+}
+
+static DRIPS: Mutex<Option<Drips>> = Mutex::new(None);
+
+fn rotate_x(p: [f64; 3], angle: f64) -> [f64; 3] {
+    let (s, c) = angle.sin_cos();
+    [p[0], p[1] * c - p[2] * s, p[1] * s + p[2] * c]
+}
+fn rotate_y(p: [f64; 3], angle: f64) -> [f64; 3] {
+    let (s, c) = angle.sin_cos();
+    [p[0] * c + p[2] * s, p[1], -p[0] * s + p[2] * c]
+}
+fn rotate_z(p: [f64; 3], angle: f64) -> [f64; 3] {
+    let (s, c) = angle.sin_cos();
+    [p[0] * c - p[1] * s, p[0] * s + p[1] * c, p[2]]
+}
+
+fn world_point(entity: [f64; 3], yaw: f32, part: &ModelPart, local: [f32; 3], drop: f32, limp: f32) -> [f64; 3] {
+    let mut p = local.map(|v| f64::from(v) / 16.0);
+    p = rotate_x(p, f64::from(part.x_rot));
+    p = rotate_y(p, f64::from(part.y_rot));
+    p = rotate_z(p, f64::from(part.z_rot));
+    p[0] += f64::from(part.x) / 16.0;
+    p[1] += f64::from(part.y) / 16.0 - 1.501;
+    p[2] += f64::from(part.z) / 16.0;
+    let scale = f64::from(super::citizens::SCALE);
+    p = [p[0] * scale, -p[1] * scale - f64::from(drop + limp), -p[2] * scale];
+    p = rotate_y(p, -f64::from(yaw).to_radians());
+    [entity[0] + p[0], entity[1] + p[1], entity[2] + p[2]]
+}
+
+fn drip_eligible(wire: WoundWire, gore: bool, pose: u8, visible: bool, armour: bool) -> bool {
+    gore && pose == 0 && visible && !armour && wire.kind == WireKind::Bleeding && !wire.tended
+}
+
+pub(super) fn note_drip(entity: &EntityRenderState, root: &ModelPart, look: &Look, sig: &LimbSig, gore: bool, pose: u8, drop: f32, limp: f32) {
+    if let Ok(mut guard) = DRIPS.lock() { if let Some(drips) = guard.as_mut() { drips.pending.remove(&entity.id); } }
+    if !gore || pose != 0 || !entity.yaw.is_finite() { return; }
+    for wire in visible_wounds(&look.wounds, sig) {
+        let target = target(wire.part);
+        let Some(part) = root.get_child(target.model).filter(|p| p.visible) else { continue };
+        let clothes = covers(&look.garments, target.coverage) || (look.outfit && target.model != "head");
+        let armour = look.armour.iter().any(|w| target.armour.contains(&w.slot));
+        if !drip_eligible(wire, gore, pose, part.visible, armour) { continue; }
+        let dx = (f32::from(wire.seed & 3) - 1.5) * 0.12;
+        let dy = (f32::from((wire.seed >> 2) & 3) - 1.5) * 0.12;
+        let depth = if clothes { 0.75 } else { 0.03 };
+        let at = world_point(entity.position, entity.yaw, part, [target.x + dx, target.y + dy, target.z - depth], drop, limp);
+        if let Ok(mut guard) = DRIPS.lock() { guard.get_or_insert_with(Drips::default).note(entity.id, at, Instant::now()); }
+        break;
+    }
+}
+
+pub(super) fn take_drips(gore: bool) -> Vec<[f64; 3]> {
+    let Ok(mut guard) = DRIPS.lock() else { return Vec::new() };
+    let drips = guard.get_or_insert_with(Drips::default);
+    if !gore { drips.pending.clear(); return Vec::new(); }
+    drips.drain(Instant::now())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn drips_require_a_visible_untended_bleeding_wound() {
+        let mut wound = WoundWire { part: VisiblePart::LeftArm, kind: WireKind::Bleeding, severe: false, tended: false, seed: 0 };
+        assert!(drip_eligible(wound, true, 0, true, false));
+        assert!(!drip_eligible(wound, false, 0, true, false));
+        assert!(!drip_eligible(wound, true, 3, true, false));
+        assert!(!drip_eligible(wound, true, 0, false, false));
+        assert!(!drip_eligible(wound, true, 0, true, true));
+        wound.tended = true;
+        assert!(!drip_eligible(wound, true, 0, true, false));
+        wound.tended = false;
+        wound.kind = WireKind::Cut;
+        assert!(!drip_eligible(wound, true, 0, true, false));
+    }
+    #[test]
+    fn drip_throttle_is_per_colonist_and_prunes_stale_entries() {
+        let mut drips = Drips::default();
+        let now = Instant::now();
+        drips.note(1, [1.0, 2.0, 3.0], now);
+        drips.note(1, [4.0, 5.0, 6.0], now);
+        drips.note(2, [7.0, 8.0, 9.0], now);
+        assert_eq!(drips.drain(now).len(), 2);
+        drips.note(1, [0.0; 3], now);
+        assert!(drips.drain(now).is_empty());
+        let later = now + DRIP_INTERVAL;
+        drips.note(1, [0.0; 3], later);
+        assert_eq!(drips.drain(later).len(), 1);
+        drips.note(3, [0.0; 3], later);
+        assert!(drips.drain(later + CACHE_LIFETIME + DRIP_INTERVAL).is_empty());
+        assert!(drips.last.is_empty());
+    }
+    #[test]
+    fn world_point_tracks_part_rotation_and_body_yaw() {
+        let mut mesh = MeshDefinition::new();
+        let root = mesh.root();
+        mesh.add_or_replace_child(root, "part", CubeListBuilder::create(), PartPose::ZERO);
+        let mut model = LayerDefinition::create(mesh, 8, 8).bake_root();
+        let part = model.get_child_mut("part").unwrap();
+        part.x_rot = std::f32::consts::FRAC_PI_2;
+        let a = world_point([10.0, 20.0, 30.0], 0.0, part, [0.0, 16.0, 0.0], 0.0, 0.0);
+        let b = world_point([10.0, 20.0, 30.0], 90.0, part, [0.0, 16.0, 0.0], 0.0, 0.0);
+        assert!((a[2] - (30.0 - f64::from(super::super::citizens::SCALE))).abs() < 1e-5);
+        assert!((b[0] - (10.0 + f64::from(super::super::citizens::SCALE))).abs() < 1e-5);
+        assert!((b[2] - 30.0).abs() < 1e-5);
+    }
     #[test]
     fn surfaces_respect_coverage_and_draw_order() {
         assert!(allowed(Surface::Skin, Pass::Skin, false, false));

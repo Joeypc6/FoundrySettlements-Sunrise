@@ -1125,6 +1125,9 @@ impl EntityRenderLayer for CitizenLayer {
         super::wound_render::skin(draw, root, &look, &sig, GORE_ON.load(Ordering::Relaxed), tint);
         draw_garments(draw, root, &look.garments, tint, &sig);
         super::wound_render::clothing(draw, root, &look, &sig, GORE_ON.load(Ordering::Relaxed), tint);
+        if drawn {
+            super::wound_render::note_drip(entity, root, &look, &sig, GORE_ON.load(Ordering::Relaxed), body_pose, body_look::model_drop_sig(&sig) / 16.0 * SCALE, limp_dip);
+        }
         draw_armour(draw, root, &look.armour, tint, &sig);
         draw_red_eyes(draw, root, brk);
         draw_mark(draw, entity.age, look.mark);
