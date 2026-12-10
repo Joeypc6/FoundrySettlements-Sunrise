@@ -13,6 +13,14 @@ pub(super) struct ArmRotations {
     pub left: Option<[f32; 3]>,
 }
 
+pub(super) fn bow_draw_cue(draw: Option<(u64, u16)>, now: u64) -> Option<(u8, u16)> {
+    let (started_at, duration_ticks) = draw?;
+    let elapsed = now.checked_sub(started_at)?;
+    if duration_ticks == 0 { return None; }
+    let progress = elapsed.min(u64::from(duration_ticks)) * 100 / u64::from(duration_ticks);
+    Some((ActionPose::DrawBow.code(), progress as u16))
+}
+
 impl ActionPose {
     pub(super) fn code(self) -> u8 {
         match self { Self::Swing => 1, Self::Eat => 2, Self::DrawBow => 3 }
@@ -31,7 +39,7 @@ impl ActionPose {
     }
 
     pub(super) fn rotations(self, elapsed: f32, head_pitch: f32, head_yaw: f32) -> Option<ArmRotations> {
-        if !elapsed.is_finite() || elapsed < 0.0 || elapsed >= self.duration() {
+        if !elapsed.is_finite() || elapsed < 0.0 || (self != Self::DrawBow && elapsed >= self.duration()) {
             return None;
         }
         let progress = elapsed / self.duration();
@@ -45,7 +53,7 @@ impl ActionPose {
                 Some(ArmRotations { right: [-1.25 + head_pitch - 0.15 * bite, head_yaw - 0.2, 0.1], left: None })
             }
             Self::DrawBow => {
-                let draw = progress.min(1.0);
+                let draw = elapsed.min(1.0);
                 Some(ArmRotations {
                     right: [-PI / 2.0 + head_pitch, head_yaw - 0.1, 0.0],
                     left: Some([-PI / 2.0 + head_pitch, head_yaw + 0.1 + 0.4 * draw, 0.0]),
@@ -83,19 +91,20 @@ mod tests {
     #[test]
     fn bow_raises_both_arms_and_draws_toward_aim() {
         let start = ActionPose::DrawBow.rotations(0.0, 0.2, 0.3).unwrap();
-        let late = ActionPose::DrawBow.rotations(19.0, 0.2, 0.3).unwrap();
+        let late = ActionPose::DrawBow.rotations(1.0, 0.2, 0.3).unwrap();
         assert!((start.right[0] - (-PI / 2.0 + 0.2)).abs() < 0.001);
         assert!(late.left.unwrap()[1] > start.left.unwrap()[1]);
-        assert_eq!(ActionPose::DrawBow.rotations(20.0, 0.2, 0.3), None);
+        assert_eq!(ActionPose::DrawBow.rotations(20.0, 0.2, 0.3), Some(late));
     }
 
     #[test]
     fn invalid_or_expired_times_have_no_pose() {
         for action in [ActionPose::Swing, ActionPose::Eat, ActionPose::DrawBow] {
-            for time in [-1.0, f32::NAN, f32::INFINITY, action.duration()] {
+            for time in [-1.0, f32::NAN, f32::INFINITY] {
                 assert_eq!(action.rotations(time, 0.0, 0.0), None);
             }
         }
+        assert_eq!(ActionPose::Eat.rotations(ActionPose::Eat.duration(), 0.0, 0.0), None);
     }
 }
 
@@ -110,5 +119,15 @@ mod cue_tests {
         }
         assert_eq!(ActionPose::from_code(0), None);
         assert_eq!(ActionPose::from_code(255), None);
+    }
+
+    #[test]
+    fn bow_cue_tracks_authoritative_draw_and_cancellation() {
+        assert_eq!(bow_draw_cue(Some((100, 20)), 99), None);
+        assert_eq!(bow_draw_cue(Some((100, 0)), 100), None);
+        assert_eq!(bow_draw_cue(Some((100, 20)), 100), Some((ActionPose::DrawBow.code(), 0)));
+        assert_eq!(bow_draw_cue(Some((100, 20)), 110), Some((ActionPose::DrawBow.code(), 50)));
+        assert_eq!(bow_draw_cue(Some((100, 20)), 140), Some((ActionPose::DrawBow.code(), 100)));
+        assert_eq!(bow_draw_cue(None, 140), None);
     }
 }

@@ -3,11 +3,10 @@ use super::screens::CampKey;
 use super::state::{with_state, State};
 use super::{buildings, huts, lang, world, DIMENSION};
 use crate::core::blueprint::{self, Blueprint};
-use crate::core::build_menu::{self, Entry, EntryTarget};
+use crate::core::build_menu::{Entry, EntryTarget};
 use crate::core::camp::Camp;
 use crate::core::claims::Claim;
 use crate::core::hall::Txt;
-use crate::core::permissions::Action;
 use crate::core::placement::{self, CellState, PlacementError};
 use crate::core::preview::Ghost;
 use crate::core::{Counts, Pos};
@@ -15,7 +14,7 @@ use crate::{tr, trx};
 use mod_api::*;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 const MOD_ID: &str = "foundry_settlements";
@@ -77,7 +76,6 @@ struct ClientMode {
 
 static CLIENT_MODE: Mutex<Option<ClientMode>> = Mutex::new(None);
 static CLIENT_TICKS: AtomicU64 = AtomicU64::new(0);
-static SUPPRESS_PAUSE: AtomicBool = AtomicBool::new(false);
 
 pub fn register(r: &mut dyn Registrar) {
     r.register_key_mapping(
@@ -263,13 +261,7 @@ fn prepare_for_player(host: &dyn ServerHost, uuid: u128, entry_id: &str, at: Pos
             return None;
         }
         let camp = camp_by_key(s, &sel.camp)?;
-        if !camp.admits(uuid) || !camp.can(uuid, Action::ManageHuts) {
-            return None;
-        }
-        let entry = build_menu::find_entry(camp, entry_id, |id| camp.rt.mods.iter().any(|m| m == id))?;
-        if entry.locked.is_some() {
-            return None;
-        }
+        let entry = super::screens::selectable_entry(camp, uuid, entry_id)?;
         let (bp, levels) = resolve_blueprint(h, camp, &entry.target)?;
         let plot = placement::footprint(&bp, at, rot, &levels);
         let positions = needed_cells(&bp, at, rot);
@@ -282,6 +274,40 @@ fn prepare_for_player(host: &dyn ServerHost, uuid: u128, entry_id: &str, at: Pos
             positions,
         })
     })
+}
+
+#[cfg(test)]
+mod selection_tests {
+    use super::*;
+
+    struct TestHost;
+    impl Host for TestHost {}
+    mod_api::impl_host_areas!(TestHost, except(items));
+    impl mod_api::prelude::ItemsHost for TestHost {
+        fn item_key(&self, _: &Identifier) -> Option<ItemKey> { None }
+    }
+    impl ServerHost for TestHost {}
+    mod_api::impl_server_host_areas!(TestHost);
+
+    #[test]
+    fn stale_vanilla_selection_cannot_prepare_a_new_order() {
+        let uuid = 0x563_1210;
+        let camp = Camp::new(uuid, "stale-vanilla-selection", [0, 64, 0]);
+        let key = (uuid, camp.name.clone());
+        let id = "block:minecraft:oak_planks";
+        with_state(|s| {
+            s.camps.push(camp);
+            s.build_selections.select(uuid, crate::core::build_menu::BuildSelection {
+                camp: key.clone(), entry_id: id.into(),
+                target: EntryTarget::Block { block: "minecraft:oak_planks".into(), item: "minecraft:oak_planks".into() },
+            });
+        });
+        assert!(prepare_for_player(&TestHost, uuid, id, [1, 64, 1], 0).is_none());
+        with_state(|s| {
+            s.build_selections.clear(uuid);
+            s.camps.retain(|camp| (camp.owner, &camp.name) != (key.0, &key.1));
+        });
+    }
 }
 
 fn handle_ask(host: &mut dyn ServerHost, player: PlayerRef, ask: PlaceAsk) {
@@ -571,17 +597,6 @@ pub fn interaction_key(host: &mut dyn ClientHost, event: &mut InteractionKeyMapp
     }
 }
 
-pub fn input_key(host: &mut dyn ClientHost, event: &mut InputKeyEvent<'_>) {
-    if is_active() && host.playing() && event.action == KeyAction::Press && event.key == "key.keyboard.escape" {
-        SUPPRESS_PAUSE.store(true, Ordering::SeqCst);
-        cancel_local(host);
-    }
-}
-
-pub fn screen_opening() -> Option<ScreenOpening> {
-    SUPPRESS_PAUSE.swap(false, Ordering::SeqCst).then_some(ScreenOpening::Cancel)
-}
-
 pub fn render_hud(host: &dyn ClientHost, draw: &mut dyn DrawContext) {
     if !host.playing() {
         return;
@@ -593,7 +608,7 @@ pub fn render_hud(host: &dyn ClientHost, draw: &mut dyn DrawContext) {
     };
     let controls = host
         .translate("hud.foundry_settlements.build_hint")
-        .unwrap_or_else(|| "R rotate, click place, Esc cancel".to_owned());
+        .unwrap_or_else(|| "R rotate, left-click place, right-click cancel".to_owned());
     let text = placement::hint_line(&controls, &entry_name, &cost, &missing, refusal.as_deref());
     let [w, h] = draw.size();
     let tw = draw.text_width(&text);
@@ -616,6 +631,5 @@ pub fn render_hud(host: &dyn ClientHost, draw: &mut dyn DrawContext) {
 
 pub fn clear() {
     *CLIENT_MODE.lock().unwrap_or_else(|e| e.into_inner()) = None;
-    SUPPRESS_PAUSE.store(false, Ordering::SeqCst);
     preview::clear_build_ghost();
 }

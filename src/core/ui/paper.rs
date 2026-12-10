@@ -392,6 +392,7 @@ fn read_opt(r: &mut Reader) -> Option<Option<Txt>> {
 /// One tab of a paper window.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PaperView {
+    pub offer_base: u32,
     /// The slot of the tab shown (`registry::tabs`).
     pub tab: u8,
     /// The header strip's text.
@@ -407,6 +408,7 @@ pub struct PaperView {
 
 impl PaperView {
     pub(super) fn write(&self, w: &mut Writer) {
+        w.u32(self.offer_base);
         w.u8(self.tab);
         self.title.write(w);
         self.sub.write(w);
@@ -419,6 +421,7 @@ impl PaperView {
     }
 
     pub(super) fn read(r: &mut Reader) -> Option<PaperView> {
+        let offer_base = r.u32()?;
         let tab = r.u8()?;
         let title = Txt::read(r, 0)?;
         let sub = Txt::read(r, 0)?;
@@ -429,7 +432,7 @@ impl PaperView {
         for _ in 0..n {
             rows.push(Row::read(r)?);
         }
-        (row_h >= 8).then_some(PaperView { tab, title, sub, row_h, rows, back })
+        (row_h >= 8).then_some(PaperView { offer_base, tab, title, sub, row_h, rows, back })
     }
 }
 

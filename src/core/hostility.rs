@@ -193,7 +193,8 @@ mod tests {
 
     #[test]
     fn a_fist_and_a_sword_swing_at_a_players_pace() {
-        use crate::core::camp::attack_pace;
-        assert_eq!((attack_pace(None), attack_pace(Some("minecraft:iron_sword")), attack_pace(Some("minecraft:iron_axe"))), (5, 13, 20));
+        use crate::core::attack_speed::{Modifier, Operation, pace};
+        let from_speed_delta = |amount| pace(&[Modifier { operation: Operation::AddValue, amount }]);
+        assert_eq!((pace(&[]), from_speed_delta(-2.4), from_speed_delta(-3.1)), (5, 13, 23));
     }
 }

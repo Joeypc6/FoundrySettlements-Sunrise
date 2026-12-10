@@ -24,10 +24,11 @@ fn is_arrow(kind: &str) -> bool {
 pub fn target_transform(host: &dyn ServerHost, entity: EntityRef, fallback_pos: [f64; 3]) -> TargetTransform {
     let pos = entity.position(host).unwrap_or(fallback_pos);
     let yaw_deg = entity.body_yaw(host).or_else(|| entity.rotation(host).map(|r| r[0])).unwrap_or(0.0);
+    let (cautious, swimming) = super::pathing::motion_mode(entity);
     let pose = Pose::from_name(
         entity.pose(host),
-        entity.is_crouching(host).unwrap_or(false),
-        entity.is_swimming(host).unwrap_or(false),
+        cautious || entity.is_crouching(host).unwrap_or(false),
+        swimming || entity.is_swimming(host).unwrap_or(false),
     );
     TargetTransform { pos, yaw_deg, pose }
 }
