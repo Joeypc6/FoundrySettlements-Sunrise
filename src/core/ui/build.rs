@@ -276,7 +276,9 @@ pub fn resolve(t: &Targets, id: Id) -> Option<Click> {
         return match id.act {
             Act::Close => Some(Click::Close),
             Act::Back => Some(Click::Open(Screen::Camp)),
-            _ => t.rows.get(usize::from(id.row)).cloned().filter(|c| *c != Click::Nothing),
+            Act::PaperRow => t.rows.get(usize::from(id.row)).cloned().filter(|c| *c != Click::Nothing),
+            _ if !matches!(t.screen, Screen::Animals(_)) => t.rows.get(usize::from(id.row)).cloned().filter(|c| *c != Click::Nothing),
+            _ => None,
         };
     }
     if matches!(t.screen, Screen::Letter(_)) {
