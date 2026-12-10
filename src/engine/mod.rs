@@ -184,6 +184,7 @@ pub(crate) fn declare_colonist_attributes(r: &mut dyn EntityAttributesRegistrar)
 
 pub fn register(r: &mut dyn Registrar, cx: &RegistrationContext) {
     state::register(r);
+    hitscan::debug::register(r);
     gore::register(r);
     screens::register(r);
     revival::register(r);
@@ -296,6 +297,9 @@ pub fn colonist_death_vetoed(host: &mut dyn ServerHost, entity: EntityRef) -> bo
 /// The overworld's tick: load once, run every camp, save now and then.
 pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
     // VILLAGES-V2 (R3): infection/cure tick runs before villages::drain on every level.
+    if let Some(time) = level.game_time(&*host) {
+        hitscan::debug::sync(host, level, time.max(0) as u64);
+    }
     village_infect::tick(host, level);
     // VILLAGES-V1: every level's joins, before the overworld-only return
     villages::drain(host, level);

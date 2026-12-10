@@ -2441,6 +2441,17 @@ pub fn all() -> Vec<CommandRegistration> {
         Command::new("foundry mine").executes(|host, source, _| mine_cmd(host, source, None)),
         Command::new("foundry mine <answer:word>").executes(|host, source, cmd| mine_cmd(host, source, word(cmd, "answer"))),
         Command::new("foundry ransom pay <name:word>").executes(|host, source, cmd| ransom_pay(host, source, word(cmd, "name"))),
+        Command::op("foundry debug hitboxes", 2).executes(|host, source, _| {
+            let player = player_of(source)?;
+            let enabled = super::hitscan::debug::toggle(&*host, player)
+                .ok_or_else(|| Box::new(tr!("message.foundry_settlements.hitboxes_denied", "Only operators can use hitbox debug.")))?;
+            say(host, if enabled {
+                tr!("message.foundry_settlements.hitboxes_on", "Hitbox debug enabled.")
+            } else {
+                tr!("message.foundry_settlements.hitboxes_off", "Hitbox debug disabled.")
+            });
+            Ok(1)
+        }),
         Command::op("foundry debug raid tonight", 2).executes(|host, source, _| raid_tonight(host, source)),
         Command::op("foundry debug raid now <amount:integer(1,80)>", 2).executes(|host, source, cmd| raid_now(host, source, int(cmd, "amount"))),
         Command::op("foundry debug raid state", 2).executes(|host, source, _| raid_state(host, source)),

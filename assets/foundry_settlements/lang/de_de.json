@@ -1,4 +1,7 @@
 {
+  "message.foundry_settlements.hitboxes_on": "Hitbox-Debugging aktiviert.",
+  "message.foundry_settlements.hitboxes_off": "Hitbox-Debugging deaktiviert.",
+  "message.foundry_settlements.hitboxes_denied": "Nur Operatoren können Hitbox-Debugging verwenden.",
   "ui.foundry_settlements.research_era_settlement": "Siedlung",
   "ui.foundry_settlements.research_era_village": "Dorf",
   "ui.foundry_settlements.research_era_town": "Stadt",
