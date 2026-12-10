@@ -3413,6 +3413,7 @@ impl Camp {
     /// Walks toward the current stage or works it.
     pub(crate) fn run_stage(&mut self, i: usize, w: &mut dyn World, pos: Vec3, now: u64) {
         let id = self.colonists[i].id;
+        let recovery_requested = w.take_stuck_recovery_request(id);
         // A downed raider the prison wants alive is no longer hit (RC1).
         let spare = match self.colonists[i].task.as_ref().and_then(|t| t.stages.front()).map(|st| &st.action) {
             Some(Action::Attack { target }) => self.rt.threats.iter().find(|c| c.handle == *target).is_some_and(|c| self.sparing(&*w, c)),
@@ -3529,10 +3530,12 @@ impl Camp {
             if let Some(at) = gained {
                 task.since = at;
                 task.repathed = false;
-            } else if now > task.since + STUCK_TICKS && !matches!(stage.action, Action::Attack { .. }) {
+            }
+            let timed_out = gained.is_none() && now > task.since + STUCK_TICKS;
+            if (timed_out || recovery_requested) && !matches!(stage.action, Action::Attack { .. }) {
                 // MineColonies' stuck handler: a citizen that cannot walk out is moved to its work.
                 let kind = task.kind.clone();
-                let tried = std::mem::replace(&mut task.rescued, true);
+                let tried = task.rescued;
                 if !tried && !matches!(kind, TaskKind::Flee | TaskKind::Order | TaskKind::Draft) {
                     // The end of its own path first (the last place known walkable), else a free spot by the work.
                     let end = w.path_end(id).filter(|end| !in_way && block_of(*end) != block_of(pos) && dist2(*end, stage.at) <= close);
@@ -3542,6 +3545,7 @@ impl Camp {
                             log::warn!("foundry: {}: colonist c{} stuck at {:?} on the way to {:?}, moved to {:?}", self.name, id.0, block_of(pos), stage.at, block_of(spot));
                         }
                         let task = self.colonists[i].task.as_mut().expect("task checked above");
+                        task.rescued = true;
                         task.best = f64::INFINITY;
                         task.since = now;
                         w.stop(id);
@@ -3549,28 +3553,34 @@ impl Camp {
                         return;
                     }
                 }
-                let mut reason = Reason::NoPath;
-                if stage.action.at_bench() && self.colonists[i].task.as_ref().is_some_and(|t| t.bench.is_some()) {
-                    if self.try_other_side(i, &*w, stage.at, now) {
-                        return;
+                if timed_out {
+                    self.colonists[i].task.as_mut().expect("task checked above").rescued = true;
+                    let mut reason = Reason::NoPath;
+                    if stage.action.at_bench() && self.colonists[i].task.as_ref().is_some_and(|t| t.bench.is_some()) {
+                        if self.try_other_side(i, &*w, stage.at, now) {
+                            return;
+                        }
+                        reason = Reason::NoBenchRoom;
                     }
-                    reason = Reason::NoBenchRoom;
+                    let note = format!("t={now} c{} no path to {:?} for {kind:?} from {:?}", id.0, stage.at, block_of(pos));
+                    if self.rt.fails.len() >= 12 {
+                        self.rt.fails.remove(0);
+                    }
+                    self.rt.fails.push(note);
+                    if self.rt.stuck_logged.insert((id, stage.at)) {
+                        log::warn!("foundry: {}: colonist c{} found no way to {:?} from {:?}", self.name, id.0, stage.at, block_of(pos));
+                    }
+                    self.fail(i, reason, now);
+                    w.stop(id);
+                    return;
                 }
-                let note = format!("t={now} c{} no path to {:?} for {kind:?} from {:?}", id.0, stage.at, block_of(pos));
-                if self.rt.fails.len() >= 12 {
-                    self.rt.fails.remove(0);
-                }
-                self.rt.fails.push(note);
-                if self.rt.stuck_logged.insert((id, stage.at)) {
-                    log::warn!("foundry: {}: colonist c{} found no way to {:?} from {:?}", self.name, id.0, stage.at, block_of(pos));
-                }
-                self.fail(i, reason, now);
-                w.stop(id);
-                return;
-            } else if now > task.since + STUCK_TICKS / 2 && !task.repathed {
+            }
+            let task = self.colonists[i].task.as_mut().expect("task checked above");
+            if gained.is_none() && now > task.since + STUCK_TICKS / 2 && !task.repathed {
                 task.repathed = true;
                 w.repath(id);
             }
+            let task = self.colonists[i].task.as_ref().expect("task checked above");
             let urgent = fleeing || task.kind == TaskKind::Draft || matches!(stage.action, Action::Attack { .. }) || matches!(&task.kind, TaskKind::Job(k) if super::fire_fighting::is_fire_work(k));
             let pace = traits::move_mult(&self.colonists[i].traits) * f64::from(super::research_effects::walk_mult(self));
             let load = if self.rt.carrying.iter().any(|(_, c)| *c == id) || self.rt.carried_animal.values().any(|&c| c == id) { 0.8 } else { 1.0 };
