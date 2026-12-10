@@ -397,6 +397,16 @@ impl Camp {
 
     /// Whether a registered event may fire now under cooldowns and requirements.
     pub fn event_def_ok(&self, def: &EventDef, now: u64) -> bool {
+        let category_enabled = match def.category {
+            EventCategory::ThreatBig => self.rt.rules.events_threat_big,
+            EventCategory::ThreatSmall => self.rt.rules.events_threat_small,
+            EventCategory::Good => self.rt.rules.events_good,
+            EventCategory::Neutral => self.rt.rules.events_neutral,
+            EventCategory::Weather => self.rt.rules.events_weather,
+        };
+        if !category_enabled {
+            return false;
+        }
         if self.event_cooldown_left(def, now) > 0 {
             return false;
         }
