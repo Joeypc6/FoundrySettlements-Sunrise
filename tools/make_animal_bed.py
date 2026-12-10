@@ -132,6 +132,51 @@ def fleece_texture(base, pinch_spacing=None):
 
 def cushion_elements(n, rim_key, cloth_key):
     """Build an open raised fleece rim around a level inset cloth center."""
+    if n == 1:
+        outer_min, outer_max = 1, 15
+        inner_min, inner_max = 3, 13
+        elements = []
+
+        def add_ring(y0, y1, ring_min, ring_max, width, top=False):
+            def add_piece(x0, z0, x1, z1):
+                part = box((x0, y0, z0), (x1, y1, z1), rim_key)
+                if top:
+                    part["faces"]["up"]["texture"] = "#rim_top"
+                    part["faces"]["up"]["uv"] = [0, 0, min(16, x1 - x0), min(16, z1 - z0)]
+                elements.append(part)
+
+            add_piece(ring_min + width, ring_min, ring_max - width, ring_min + width)
+            add_piece(ring_min + width, ring_max - width, ring_max - width, ring_max)
+            add_piece(ring_min, ring_min + width, ring_min + width, ring_max - width)
+            add_piece(ring_max - width, ring_min + width, ring_max, ring_max - width)
+            if width == 2:
+                for x_side, z_side in ((0, 0), (0, 1), (1, 0), (1, 1)):
+                    x_cells = range(ring_min, ring_min + 2) if x_side == 0 else range(ring_max - 2, ring_max)
+                    z_cells = range(ring_min, ring_min + 2) if z_side == 0 else range(ring_max - 2, ring_max)
+                    outside_x = ring_min if x_side == 0 else ring_max - 1
+                    outside_z = ring_min if z_side == 0 else ring_max - 1
+                    for x0 in x_cells:
+                        for z0 in z_cells:
+                            if (x0, z0) != (outside_x, outside_z):
+                                add_piece(x0, z0, x0 + 1, z0 + 1)
+
+        add_ring(0, 3, outer_min, outer_max, 2)
+        add_ring(3, 5, outer_min + 1, outer_max - 1, 1, top=True)
+        center = box((inner_min, 0, inner_min), (inner_max, 3, inner_max), cloth_key)
+        center["faces"]["up"]["uv"] = [0, 0, inner_max - inner_min, inner_max - inner_min]
+        elements.append(center)
+        assert min(part["from"][1] for part in elements) == 0
+        assert max(part["to"][1] for part in elements) == 5
+        assert (inner_max - inner_min, inner_max - inner_min) == (10, 10)
+        assert min(part["from"][1] for part in elements if part["faces"]["up"]["texture"] == f"#{cloth_key}") == 0
+        assert max(part["to"][1] for part in elements if part["faces"]["up"]["texture"] == f"#{cloth_key}") == 3
+        assert max(part["to"][1] for part in elements if part["faces"]["up"]["texture"] in {f"#{rim_key}", "#rim_top"}) - 3 == 2
+        for index, first in enumerate(elements):
+            for second in elements[index + 1:]:
+                assert any(first["to"][axis] <= second["from"][axis] or second["to"][axis] <= first["from"][axis]
+                           for axis in range(3)), "1x1 model parts must not overlap"
+        return elements
+
     width = n + 2
     bottom_width, middle_width, top_width = width - 1, width, width - 1
     assert (bottom_width, middle_width, top_width) == (n + 1, n + 2, n + 1)
@@ -186,10 +231,7 @@ def render_cushion_options(path):
     cot = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(cot)
 
-    palettes = {
-        "A · cream fleece rim / warm brown cloth": ((222, 210, 186), (150, 112, 82)),
-        "B · rust wool rim / cream lying fleece": ((156, 92, 66), (222, 210, 186)),
-    }
+    palette = ("Selected palette A · cream fleece rim / warm brown center", ((222, 210, 186), (150, 112, 82)))
     trough_model = json.load(open(os.path.join(ROOT, "assets", NS, "models", "block", "feed_trough.json"), encoding="utf-8"))
     trough_tex = {}
     for key, value in trough_model["textures"].items():
@@ -198,12 +240,12 @@ def render_cushion_options(path):
     iron = Image.open(os.path.join(ROOT, "assets", NS, "textures", "block", "prison_iron.png")).convert("RGBA")
     iron_block = [box((0, 0, 0), (16, 16, 16), "iron")]
     gray = (139, 139, 139, 255)
-    sheet = Image.new("RGBA", (2020, 790), gray)
+    sheet = Image.new("RGBA", (2020, 420), gray)
     draw = ImageDraw.Draw(sheet)
-    draw.text((20, 10), "Animal cushion fleece options | 16x16 original wool | raised open rim / sunken center", fill=(24, 24, 24, 255))
-    draw.text((20, 25), "Two palette alternatives; gray background RGB 139", fill=(24, 24, 24, 255))
+    draw.text((20, 10), "Animal cushion | selected palette A | cream fleece rim / warm brown center", fill=(24, 24, 24, 255))
+    draw.text((20, 25), "1x1, 2x2 and 3x3 at the same block scale | gray background RGB 139", fill=(24, 24, 24, 255))
 
-    for row, (label, (rim_rgb, cloth_rgb)) in enumerate(palettes.items()):
+    for row, (label, (rim_rgb, cloth_rgb)) in enumerate((palette,)):
         y0 = 42 + row * 370
         draw.text((20, y0), label, fill=(24, 24, 24, 255))
         texmap = {"rim": fleece_texture(rim_rgb), "rim_top": fleece_texture(rim_rgb, pinch_spacing=1),
@@ -219,7 +261,7 @@ def render_cushion_options(path):
             if n > 0:
                 elements = cushion_elements(n, "rim", "cloth")
                 size = 320
-                scale = 10.0 if n == 1 else 3.0 if n == 2 else 1.8
+                scale = 2.0
                 center = (8 * n, 5.0, 8 * n)
                 tex = dict(texmap, rim_top=fleece_texture(rim_rgb, pinch_spacing=n))
             elif n == 0:
@@ -236,11 +278,24 @@ def render_cushion_options(path):
 
 
 def main():
-    model = {"parent": "minecraft:block/block", "textures": MATERIALS, "elements": elements()}
+    palette_a = {"rim": "animal_bed_rim", "rim_top": "animal_bed_rim_top", "cloth": "animal_bed_center"}
+    model = {
+        "parent": "minecraft:block/block",
+        "textures": {
+            "rim": f"{NS}:block/{palette_a['rim']}",
+            "rim_top": f"{NS}:block/{palette_a['rim_top']}",
+            "cloth": f"{NS}:block/{palette_a['cloth']}",
+            "particle": f"{NS}:block/{palette_a['rim']}",
+        },
+        "elements": cushion_elements(1, "rim", "cloth"),
+    }
     path = os.path.join(ROOT, "assets", NS, "models", "block", "animal_bed.json")
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    texture = os.path.join(ROOT, "assets", NS, "textures", "block", "animal_bed_stitch.png")
-    Image.new("RGBA", (16, 16), (66, 70, 75, 255)).save(texture)
+    texture_dir = os.path.join(ROOT, "assets", NS, "textures", "block")
+    os.makedirs(texture_dir, exist_ok=True)
+    fleece_texture((222, 210, 186)).save(os.path.join(texture_dir, f"{palette_a['rim']}.png"))
+    fleece_texture((222, 210, 186), pinch_spacing=1).save(os.path.join(texture_dir, f"{palette_a['rim_top']}.png"))
+    fleece_texture((150, 112, 82)).save(os.path.join(texture_dir, f"{palette_a['cloth']}.png"))
     with open(path, "w", encoding="utf-8", newline="\r\n") as fh:
         json.dump(model, fh, indent=2)
         fh.write("\n")
@@ -249,8 +304,7 @@ def main():
     with open(block_path, encoding="utf-8") as fh:
         block = json.load(fh)
     block["shapes"]["default"] = [
-        [value / 16 for value in (*part["from"], *part["to"])]
-        for part in model["elements"] if part["faces"]["up"]["texture"] in {"#wood", "#wool", "#hemp"}
+        [value / 16 for value in (*part["from"], *part["to"])] for part in model["elements"]
     ]
     with open(block_path, "w", encoding="utf-8", newline="\r\n") as fh:
         json.dump(block, fh, indent=2)
