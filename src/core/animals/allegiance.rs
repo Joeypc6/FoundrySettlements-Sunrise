@@ -39,14 +39,49 @@ pub struct Relations {
 
 impl Relations {
     /// Rebuilt on the level tick. Filled by R1.
-    pub fn build(_camps: &[Camp]) -> Relations {
-        Relations::default()
+    pub fn build(camps: &[Camp]) -> Relations {
+        use crate::core::factions::Status;
+        use crate::core::permissions::Rank;
+        let mut table = Relations::default();
+        for camp in camps {
+            let colony = Side::Colony(camp.colony_id);
+            let player = Side::Player(camp.owner);
+            table.entries.insert((colony, player), Stance::Ally);
+            for &(uuid, rank) in &camp.permissions.players {
+                let stance = match rank {
+                    Rank::Owner | Rank::Officer | Rank::Friend => Stance::Ally,
+                    Rank::Hostile => Stance::Hostile,
+                    Rank::Neutral => Stance::Neutral,
+                };
+                table.entries.insert((colony, Side::Player(uuid)), stance);
+            }
+            for faction in &camp.factions.list {
+                let stance = match faction.status {
+                    Status::Ally => Stance::Ally,
+                    Status::Neutral => Stance::Neutral,
+                    Status::Hostile => Stance::Hostile,
+                };
+                table.entries.insert((colony, Side::Faction(faction.id)), stance);
+            }
+            for other in camps {
+                if camp.colony_id != other.colony_id && camp.permissions.rank_of(other.owner, camp.owner) == Rank::Hostile {
+                    table.entries.insert((colony, Side::Colony(other.colony_id)), Stance::Hostile);
+                }
+            }
+        }
+        table
     }
 }
 
 /// How `owner` (a colony or player side) stands to `other`. Filled by R1.
-pub fn relation(_table: &Relations, _owner: Side, _other: Side) -> Stance {
-    Stance::Neutral
+pub fn relation(table: &Relations, owner: Side, other: Side) -> Stance {
+    if owner == other && matches!(owner, Side::Colony(_) | Side::Player(_)) {
+        Stance::Ally
+    } else if other == Side::Monster {
+        Stance::Hostile
+    } else {
+        table.entries.get(&(owner, other)).copied().unwrap_or(Stance::Neutral)
+    }
 }
 
 /// A tamed mob whose owner is hostile to the camp counts as a threat again (spec 0.3). Filled by R1.

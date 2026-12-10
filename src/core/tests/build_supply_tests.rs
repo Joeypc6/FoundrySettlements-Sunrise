@@ -9,6 +9,64 @@ use crate::core::ui::paper::Row;
 use crate::core::ui::paper_tests::english;
 use crate::core::ui::view::Body;
 
+#[test]
+fn eating_uses_authorized_colony_storage_and_prefers_stockpiles() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    let chest = [2, 64, 2];
+    m.blocks.insert(chest, BlockView::Block { id: "minecraft:chest".into(), mature: false });
+    m.containers.insert(chest, [("minecraft:bread".to_owned(), 2)].into_iter().collect());
+    camp.colony_chests.known.insert(chest);
+    camp.rt.stockpiles = vec![STOCK];
+    assert_eq!(camp.plan_eat(0, &m, 0).unwrap().stages.front().unwrap().at, chest);
+    camp.unreserve(chest, "minecraft:bread", 1);
+    add(m.containers.get_mut(&STOCK).unwrap(), "minecraft:bread", 1);
+    assert_eq!(camp.plan_eat(0, &m, 0).unwrap().stages.front().unwrap().at, STOCK);
+}
+
+#[test]
+fn eating_rejects_private_foreign_and_station_storage() {
+    for excluded in 0..4 {
+        let mut m = Mock::default();
+        let mut camp = camp_with(1, &mut m);
+        let chest = [2, 64, 2];
+        m.blocks.insert(chest, BlockView::Block { id: "minecraft:chest".into(), mature: false });
+        m.containers.insert(chest, [("minecraft:bread".to_owned(), 1)].into_iter().collect());
+        camp.colony_chests.known.insert(chest);
+        match excluded {
+            0 => { camp.colony_chests.kept_out.insert(chest); }
+            1 => m.foreign_storage.push(chest),
+            _ => {
+                camp.rt.stations.push(chest);
+                if excluded == 3 { camp.rt.stockpiles.push(chest); }
+            }
+        }
+        assert!(camp.plan_eat(0, &m, 0).is_none());
+    }
+}
+
+#[test]
+fn queued_food_take_rechecks_station_and_access() {
+    for excluded in 0..3 {
+        let mut m = Mock::default();
+        let mut camp = camp_with(1, &mut m);
+        let chest = [2, 64, 2];
+        let item = "minecraft:bread";
+        m.blocks.insert(chest, BlockView::Block { id: "minecraft:chest".into(), mature: false });
+        m.containers.insert(chest, [(item.to_owned(), 1)].into_iter().collect());
+        camp.colony_chests.known.insert(chest);
+        camp.colonists[0].task = Some(camp.plan_eat(0, &m, 0).unwrap());
+        match excluded {
+            0 => { camp.colony_chests.kept_out.insert(chest); }
+            1 => m.foreign_storage.push(chest),
+            _ => camp.rt.stations.push(chest),
+        }
+        camp.run_stage(0, &mut m, [2.5, 64.0, 2.5], 1);
+        assert_eq!(m.containers[&chest][item], 1);
+        assert!(!camp.rt.reserved.contains_key(&(chest, item.to_owned())));
+    }
+}
+
 fn planks_bp(n: usize) -> Blueprint {
     let parts = (0..n as i32)
         .map(|x| Part {
@@ -45,6 +103,181 @@ fn render_en(t: &crate::core::ui::view::Txt) -> String {
 fn render_hall_en(t: &crate::core::hall::Txt) -> String {
     let tr = english();
     t.render(&tr)
+}
+
+#[test]
+fn builder_fetches_planks_from_a_plain_colony_chest() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    camp.colonists[0].priorities.set(Work::Build, 1);
+    flat_floor(&mut m, [0, 64, 0], [20, 64, 20]);
+    let chest = [5, 64, 5];
+    m.blocks.insert(chest, BlockView::Block { id: "minecraft:chest".into(), mature: false });
+    m.containers.insert(chest, [("minecraft:oak_planks".to_owned(), 1)].into_iter().collect());
+    let claim = crate::core::claims::Claim::of(&camp);
+    camp.rt.colony_chest_scan.refresh(&mut camp.colony_chests, &claim, &m, 0);
+    camp.colony_chests.known.insert(chest);
+    let id = camp.place_order(planks_bp(1), [8, 64, 8], 0, None, &[], None).unwrap();
+    run_ticks(&mut camp, &mut m, 500);
+    assert!(camp.orders.iter().find(|o| o.id == id).unwrap().done);
+    assert_eq!(m.block([8, 64, 8]).id(), Some("minecraft:oak_planks"));
+}
+
+#[test]
+fn ordinary_chest_meals_do_not_satisfy_stockpile_cooking_target() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(0, &mut m);
+    let chest = [2, 64, 2];
+    let smoker = [3, 64, 3];
+    m.blocks.insert(chest, BlockView::Block { id: "minecraft:chest".into(), mature: false });
+    m.containers.insert(chest, [("minecraft:bread".to_owned(), camp.meal_target)].into_iter().collect());
+    camp.colony_chests.known.insert(chest);
+    m.blocks.insert(smoker, BlockView::Block { id: "minecraft:smoker".into(), mature: false });
+    m.containers.insert(smoker, Counts::new());
+    add(m.containers.get_mut(&STOCK).unwrap(), "minecraft:beef", 2);
+    add(m.containers.get_mut(&STOCK).unwrap(), "minecraft:coal", 2);
+    camp.plan(&m);
+    assert_eq!(camp.stock(&m, "minecraft:bread"), 0);
+    assert_eq!(camp.stock_for_order(&m, "minecraft:bread", None), camp.meal_target);
+    assert!(camp.rt.board.iter().any(|job| matches!(job.key, JobKey::CookLoad { station } if station == smoker)));
+    add(m.containers.get_mut(&STOCK).unwrap(), "minecraft:bread", camp.meal_target);
+    camp.plan(&m);
+    assert!(!camp.rt.board.iter().any(|job| matches!(job.key, JobKey::CookLoad { station } if station == smoker)));
+}
+
+#[test]
+fn stock_count_excludes_kept_out_stockpile_storage() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(0, &mut m);
+    m.blocks.insert(STOCK, BlockView::Block { id: "minecraft:chest".into(), mature: false });
+    add(m.containers.get_mut(&STOCK).unwrap(), "minecraft:bread", 3);
+    camp.plan(&m);
+    assert_eq!(camp.stock(&m, "minecraft:bread"), 3);
+    camp.colony_chests.toggle_keep_out(STOCK);
+    assert_eq!(camp.stock(&m, "minecraft:bread"), 0);
+    assert_eq!(camp.stock_for_order(&m, "minecraft:bread", None), 0);
+}
+
+#[test]
+fn ordinary_colony_chest_is_not_a_stockpile_destination() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    let chest = [2, 64, 2];
+    camp.zones.retain(|z| z.kind != ZoneKind::Stockpile);
+    m.blocks.insert(chest, BlockView::Block { id: "minecraft:chest".into(), mature: false });
+    m.containers.insert(chest, [("minecraft:oak_planks".to_owned(), 1)].into_iter().collect());
+    camp.colony_chests.known.insert(chest);
+    m.loose.push(Loose { handle: 201, item: "minecraft:oak_log".into(), count: 1, pos: [2.5, 64.0, 2.5] });
+    camp.plan(&m);
+    assert!(camp.supply_containers(&m).contains(&chest));
+    assert!(!camp.rt.stockpiles.contains(&chest));
+    assert_eq!(camp.deposit_dest("minecraft:oak_log", chest, &[]), None);
+    assert!(!camp.rt.board.iter().any(|job| matches!(job.key, JobKey::Collect { handle: 201 })));
+}
+
+#[test]
+fn marked_chest_take_rechecks_access_and_releases_its_reservation() {
+    for replace in [false, true] {
+        let mut m = Mock::default();
+        let mut camp = camp_with(1, &mut m);
+        let chest = [2, 64, 2];
+        let item = "minecraft:oak_planks";
+        m.blocks.insert(chest, BlockView::Block { id: "minecraft:chest".into(), mature: false });
+        m.containers.insert(chest, [(item.to_owned(), 1)].into_iter().collect());
+        camp.colony_chests.known.insert(chest);
+        let mut stage = jobs::Stage::new(chest, jobs::Action::Take { from: chest, face: Face::Up, item: item.into(), count: 1 });
+        stage.colony_chest = true;
+        camp.reserve(chest, item, 1);
+        camp.colonists[0].task = Some(Task::new(TaskKind::Eat, vec![stage], vec![(chest, item.into(), 1)], 0));
+        if replace {
+            m.blocks.insert(chest, BlockView::Block { id: "minecraft:furnace".into(), mature: false });
+        } else {
+            camp.colony_chests.toggle_keep_out(chest);
+        }
+        camp.run_stage(0, &mut m, [2.5, 64.0, 2.5], 1);
+        assert_eq!(m.containers[&chest][item], 1);
+        assert!(!camp.rt.reserved.contains_key(&(chest, item.to_owned())));
+    }
+}
+
+#[test]
+fn planned_stockpile_take_rechecks_claim_and_keep_out() {
+    for change_claim in [false, true] {
+        let mut m = Mock::default();
+        let mut camp = camp_with(1, &mut m);
+        let chest = [2, 64, 2];
+        let item = "minecraft:bread";
+        m.blocks.insert(chest, BlockView::Block { id: "minecraft:chest".into(), mature: false });
+        m.containers.insert(chest, [(item.to_owned(), 1)].into_iter().collect());
+        camp.rt.stockpiles = vec![chest];
+        let task = camp.plan_eat(0, &m, 0).expect("food is accessible at planning");
+        assert!(task.stages.front().unwrap().colony_chest);
+        camp.colonists[0].task = Some(task);
+        if change_claim { camp.center = [1000, 64, 1000]; } else { camp.colony_chests.toggle_keep_out(chest); }
+        camp.run_stage(0, &mut m, [2.5, 64.0, 2.5], 1);
+        assert_eq!(m.containers[&chest][item], 1);
+        assert!(!camp.rt.reserved.contains_key(&(chest, item.to_owned())));
+    }
+}
+
+#[test]
+fn storage_access_updates_both_halves_and_rejects_stale_or_unauthorized_clicks() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    let a = [2, 64, 2];
+    let b = [3, 64, 2];
+    for p in [a, b] { m.blocks.insert(p, BlockView::Block { id: "minecraft:chest".into(), mature: false }); }
+    m.storage_pairs.insert(a, vec![a, b]);
+    camp.permissions.set_rank(999, crate::core::permissions::Rank::Friend);
+    assert!(!camp.toggle_storage_access(&m, 999, a));
+    assert!(camp.colony_chests.kept_out.is_empty());
+    let owner = camp.owner;
+    assert!(camp.toggle_storage_access(&m, owner, a));
+    assert!(camp.colony_chests.kept_out.contains(&a) && camp.colony_chests.kept_out.contains(&b));
+    m.foreign_storage.push(b);
+    assert!(!camp.toggle_storage_access(&m, owner, a));
+    assert!(camp.colony_chests.kept_out.contains(&a) && camp.colony_chests.kept_out.contains(&b));
+    m.foreign_storage.clear();
+    m.blocks.insert(b, BlockView::Air);
+    assert!(!camp.toggle_storage_access(&m, owner, a));
+    assert!(camp.colony_chests.kept_out.contains(&a) && camp.colony_chests.kept_out.contains(&b));
+    m.blocks.insert(b, BlockView::Block { id: "minecraft:chest".into(), mature: false });
+    assert!(camp.toggle_storage_access(&m, owner, a));
+    assert!(camp.colony_chests.kept_out.is_empty());
+}
+
+#[test]
+fn warehouse_stockpile_take_is_marked_for_access_recheck() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    let chest = [2, 64, 2];
+    let item = "minecraft:bread";
+    m.blocks.insert(chest, BlockView::Block { id: "minecraft:chest".into(), mature: false });
+    m.containers.insert(chest, [(item.to_owned(), 1)].into_iter().collect());
+    camp.workplaces.push(Workplace { id: 1, work: Work::Haul, tier: 1, origin: chest, rot: 0, station: chest, upgrading: None, style: None, building: "warehouse".into() });
+    camp.rt.stockpiles = vec![chest];
+    let task = camp.plan_eat(0, &m, 0).expect("warehouse food is accessible");
+    assert!(task.stages.front().unwrap().colony_chest);
+    camp.colonists[0].task = Some(task);
+    camp.colony_chests.toggle_keep_out(chest);
+    camp.run_stage(0, &mut m, [2.5, 64.0, 2.5], 1);
+    assert_eq!(m.containers[&chest][item], 1);
+}
+
+#[test]
+fn unmarked_machine_take_ignores_chest_keep_out() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    let machine = [2, 64, 2];
+    let item = "minecraft:iron_ingot";
+    m.blocks.insert(machine, BlockView::Block { id: "minecraft:furnace".into(), mature: false });
+    m.containers.insert(machine, [(item.to_owned(), 1)].into_iter().collect());
+    camp.colony_chests.toggle_keep_out(machine);
+    let stage = jobs::Stage::new(machine, jobs::Action::Take { from: machine, face: Face::Down, item: item.into(), count: 1 });
+    assert!(!stage.colony_chest);
+    camp.colonists[0].task = Some(Task::new(TaskKind::Job(jobs::JobKey::MachineUnload { machine: 1 }), vec![stage], vec![], 0));
+    camp.run_stage(0, &mut m, [2.5, 64.0, 2.5], 1);
+    assert_eq!(m.cargo(camp.colonists[0].id).get(item), Some(&1));
 }
 
 #[test]

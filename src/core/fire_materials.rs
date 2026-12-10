@@ -249,6 +249,7 @@ const FOODS: [&str; 24] = [
 
 /// The colony sim's flammability of a stored item (FIRE.md section 2.1); 0 survives a fire. Unknown items are 0.
 pub fn item_flam(id: &str, tag: &dyn Fn(&str) -> bool) -> f32 {
+    if id == super::animals::volatile_oil::VOLATILE_OIL { return 2.0; }
     if let Some((_, f)) = ITEM_TAGS.iter().find(|(name, _)| tag(&format!("foundry_settlements:fire/{name}"))) {
         return *f;
     }
