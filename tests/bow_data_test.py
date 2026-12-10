@@ -27,6 +27,7 @@ class BowDataTests(unittest.TestCase):
                 self.assertEqual(model['model']['on_false']['model'], f'foundry_settlements:item/{name}')
                 for lang in ('en_us', 'de_de'):
                     self.assertTrue(read(f'assets/foundry_settlements/lang/{lang}.json')[f'item.foundry_settlements.{name}'])
+                self.assertNotIn('minecraft:bow', recipe['key'].values())
                 signature = json.dumps([recipe['pattern'], recipe['key']], sort_keys=True)
                 self.assertNotIn(signature, signatures)
                 signatures.add(signature)
