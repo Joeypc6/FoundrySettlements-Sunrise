@@ -175,6 +175,7 @@ pub mod village_convert;
 pub mod village_rules;
 pub mod wardrobe;
 pub mod wealth;
+pub mod wood_permission;
 pub mod work;
 pub mod work_orders_ui;
 
