@@ -160,8 +160,10 @@ impl<'h, 'c> SunriseWorld<'h, 'c> {
                         if !matches!(living.set_equipment(host, EquipmentSlot::MainHand, Some(lost.clone())), Ok(true)) {
                             // Can't hold it: carry it instead, never lose it.
                             let cargo = self.cargo.entry(uuid).or_default();
-                            cargo.hand = None;
-                            cargo.add(lost);
+                            if cargo.inv_free(host, &ItemResource::of(&lost)) >= lost.count() {
+                                cargo.inv_add(host, &lost);
+                                cargo.hand = None;
+                            }
                         }
                     }
                 }
@@ -228,40 +230,41 @@ impl<'h, 'c> SunriseWorld<'h, 'c> {
     /// A tool out of cargo, or out of the main hand (`true`: put what's left back in the hand).
     fn equip_inner(&mut self, c: ColonistId, slot: Slot, item: Option<&str>) -> Result<(), Reason> {
         let living = self.living(c).ok_or(Reason::Unloaded)?;
-        let new = match item {
-            Some(i) => {
-                let host = self.host.borrow();
-                let host: &dyn Host = &**host;
-                let uuid = *self.uuids.get(&c).ok_or(Reason::Unloaded)?;
-                Some(self.cargo.get_mut(&uuid).and_then(|cargo| cargo.take_one(host, i)).ok_or_else(|| Reason::WaitingFor(i.to_owned()))?)
+        let uuid = *self.uuids.get(&c).ok_or(Reason::Unloaded)?;
+        let old = {
+            let host = self.host.borrow();
+            living.with_equipment(&**host, slot_of(slot), |v| v.project()).flatten()
+        };
+        let (new, previous) = {
+            let host = self.host.borrow();
+            let cargo = self.cargo.entry(uuid).or_default();
+            let previous = cargo.stacks.clone();
+            let new = match item {
+                Some(i) => Some(cargo.take_one(&**host, i).ok_or_else(|| Reason::WaitingFor(i.to_owned()))?),
+                None => None,
+            };
+            if let Some(ref old) = old {
+                if cargo.inv_free(&**host, &ItemResource::of(old)) < old.count() {
+                    cargo.stacks = previous;
+                    return Err(Reason::Refused("inventory full".into()));
+                }
             }
-            None => None,
+            (new, previous)
         };
         let host = &mut **self.host.get_mut();
-        let old = living.with_equipment(&*host, slot_of(slot), |v| v.project()).flatten();
-        match living.set_equipment(host, slot_of(slot), new.clone()) {
-            Ok(true) => {
-                if slot == Slot::MainHand {
-                    if let Some(cargo) = self.cargo_mut(c) {
-                        cargo.hand = new.clone();
-                    }
-                }
-                if let Some(old) = old {
-                    if let Some(cargo) = self.cargo_mut(c) {
-                        cargo.add(old);
-                    }
-                }
-                Ok(())
-            }
-            _ => {
-                if let Some(new) = new {
-                    if let Some(cargo) = self.cargo_mut(c) {
-                        cargo.add(new);
-                    }
-                }
-                Err(Reason::Refused("can't wear that".into()))
-            }
+        if !matches!(living.set_equipment(host, slot_of(slot), new.clone()), Ok(true)) {
+            self.cargo.entry(uuid).or_default().stacks = previous;
+            return Err(Reason::Refused("can't wear that".into()));
         }
+        let host = &**self.host.borrow();
+        let cargo = self.cargo.entry(uuid).or_default();
+        if slot == Slot::MainHand {
+            cargo.hand = new;
+        }
+        if let Some(old) = old {
+            cargo.inv_add(host, &old);
+        }
+        Ok(())
     }
 
 
