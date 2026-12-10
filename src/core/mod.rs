@@ -23,6 +23,7 @@ pub(crate) mod body_armour;
 pub mod body_debug;
 pub mod body_look;
 pub mod body_sheet;
+pub mod hand_use;
 pub mod hitboxes;
 pub mod break_visual;
 pub mod build_menu;
@@ -1100,6 +1101,9 @@ pub trait World {
     fn attack(&mut self, c: ColonistId, target: u64) -> Result<bool, Reason> {
         let _ = (c, target);
         Err(Reason::Refused("attacks unsupported".into()))
+    }
+    fn attack_with_body(&mut self, c: ColonistId, target: u64, _body: &crate::core::body::Body) -> Result<bool, Reason> {
+        self.attack(c, target)
     }
     /// Uses one `item` from cargo (or the held tool, e.g. shears) on a creature: feeding to breed,
     /// shearing. Products go into cargo.
