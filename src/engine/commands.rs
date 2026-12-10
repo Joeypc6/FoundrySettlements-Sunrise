@@ -2440,6 +2440,13 @@ pub fn all() -> Vec<CommandRegistration> {
         Command::new("foundry wood <scope:word> <answer:word>").executes(|host, source, cmd| wood_cmd(host, source, word(cmd, "scope"), word(cmd, "answer"))),
         Command::new("foundry mine").executes(|host, source, _| mine_cmd(host, source, None)),
         Command::new("foundry mine <answer:word>").executes(|host, source, cmd| mine_cmd(host, source, word(cmd, "answer"))),
+        Command::new("foundry mine spot <camp:word>").executes(|host, source, cmd| {
+            let player = player_of(source)?;
+            match super::mine_ask::pick_spot(host, player, word(cmd, "camp").unwrap_or_default()) {
+                Ok(()) => Ok(1),
+                Err(message) => fail(message),
+            }
+        }),
         Command::new("foundry ransom pay <name:word>").executes(|host, source, cmd| ransom_pay(host, source, word(cmd, "name"))),
         Command::op("foundry debug hitboxes", 2).executes(|host, source, _| {
             let player = player_of(source)?;
