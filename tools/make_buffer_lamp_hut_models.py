@@ -107,11 +107,11 @@ def buffers():
             accent = f"{NS}:block/battery_buffer_{tier}_charge"
             textures = {"particle": steel, "steel": steel, "dark": dark, "accent": accent, "brass": brass}
             elements = [
-                box([1, 1, 3], [15, 14, 15], east="steel", west="steel", south="steel", up="steel", down="steel"),
-                box([1, 0, 2], [15, 2, 15], north="steel", east="steel", west="steel", south="steel", up="steel", down="steel"),
-                box([1, 14, 2], [15, 16, 15], north="steel", east="steel", west="steel", south="steel", up="steel", down="steel"),
-                box([0, 2, 2], [2, 14, 15], north="steel", east="steel", west="steel", south="steel", up="steel", down="steel"),
-                box([14, 2, 2], [16, 14, 15], north="steel", east="steel", west="steel", south="steel", up="steel", down="steel"),
+                box([3, 2, 4], [13, 14, 15], east="steel", west="steel", south="steel", up="steel", down="steel"),
+                box([2, 0, 2], [14, 2, 12], north="steel", east="steel", west="steel", south="steel", up="steel", down="steel"),
+                box([2, 14, 2], [14, 15, 15], north="steel", east="steel", west="steel", south="steel", up="steel", down="steel"),
+                box([0, 2, 4], [2, 14, 15], north="steel", east="steel", west="steel", south="steel", up="steel", down="steel"),
+                box([14, 2, 4], [16, 14, 15], north="steel", east="steel", west="steel", south="steel", up="steel", down="steel"),
                 box([0, 0, 1], [2, 16, 4], north="steel", east="steel", west="steel", south="steel", up="steel", down="steel"),
                 box([14, 0, 1], [16, 16, 4], north="steel", east="steel", west="steel", south="steel", up="steel", down="steel"),
                 box([3, 3, 2], [13, 13, 3], north="dark", east="dark", west="dark", south="dark", up="dark", down="dark"),
@@ -121,7 +121,7 @@ def buffers():
                 box([13, 3, 1], [14, 13, 2], north="brass", east="brass", west="brass", up="steel", down="steel"),
                 box([2, 0, 12], [5, 2, 16], north="steel", east="steel", west="steel", south="steel", up="steel", down="steel"),
                 box([11, 0, 12], [14, 2, 16], north="steel", east="steel", west="steel", south="steel", up="steel", down="steel"),
-                box([6, 14, 11], [10, 16, 15], north="brass", east="brass", west="brass", south="brass", up="brass", down="brass"),
+                box([6, 15, 11], [10, 16, 15], north="brass", east="brass", west="brass", south="brass", up="brass", down="brass"),
                 box([6, 16, 11], [10, 17, 14], north="brass", east="brass", west="brass", south="brass", up="brass", down="brass"),
             ]
             grid = {1: 1, 4: 2, 9: 3, 16: 4}[slots]
@@ -148,15 +148,15 @@ def lamps():
     def lantern_elements():
         parts = [box([1, 0, 1], [15, 1, 15], **steel),
                  box([3, 1, 3], [13, 2, 13], **steel),
-                 box([3, 2, 3], [13, 13, 13], **glass_faces),
+                 box([3.05, 2.05, 3.05], [12.95, 12.95, 12.95], **glass_faces),
                  box([1, 13, 1], [15, 14, 15], **steel),
                  box([3, 14, 3], [13, 15, 13], **steel),
                  box([7, 15, 7], [9, 16, 9], **steel)]
         for x in (2, 12):
             for z in (2, 12):
-                parts.append(box([x, 2, z], [x + 2, 13, z + 2], **steel))
+                parts.append(box([x, 2, z], [x + 1, 13, z + 1], **steel))
         for x, z in ((2, 2), (12, 2), (2, 12), (12, 12)):
-            parts.append(box([x, 1, z], [x + 2, 2, z + 2], **{"north": "brass", "east": "brass", "south": "brass", "west": "brass", "up": "brass", "down": "brass"}))
+            parts.append(box([x, 1.05, z], [x + 2, 1.95, z + 2], **{"north": "brass", "east": "brass", "south": "brass", "west": "brass", "up": "brass", "down": "brass"}))
         return parts
     def alarm_elements():
         parts = [box([3, 0, 3], [13, 1, 13], **steel),
@@ -199,10 +199,10 @@ def huts():
     for kind in ("barracks", "smith"):
         elements = [
             box([1, 0, 1], [15, 2, 15], up="wood", north="wood", east="wood", west="wood", south="wood", down="wood"),
-            box([1, 1, 1], [3, 12, 3], north="wood", east="wood", west="wood", south="wood", up="wood", down="wood"),
-            box([13, 1, 1], [15, 12, 3], north="wood", east="wood", west="wood", south="wood", up="wood", down="wood"),
-            box([1, 1, 13], [3, 12, 15], north="wood", east="wood", west="wood", south="wood", up="wood", down="wood"),
-            box([13, 1, 13], [15, 12, 15], north="wood", east="wood", west="wood", south="wood", up="wood", down="wood"),
+            box([1, 2, 1], [3, 12, 3], north="wood", east="wood", west="wood", south="wood", down="wood"),
+            box([13, 2, 1], [15, 12, 3], north="wood", east="wood", west="wood", south="wood", down="wood"),
+            box([1, 2, 13], [3, 12, 15], north="wood", east="wood", west="wood", south="wood", down="wood"),
+            box([13, 2, 13], [15, 12, 15], north="wood", east="wood", west="wood", south="wood", down="wood"),
             box([2, 10, 2], [14, 12, 14], north="wood", east="wood", west="wood", south="wood", up="wood", down="wood"),
             box([3, 2, 13], [13, 10, 14], north="plaster", east="plaster", west="plaster", south="plaster", up="plaster", down="plaster"),
             box([2, 2, 3], [3, 10, 13], east="plaster", west="plaster", north="plaster", south="plaster", up="plaster"),
@@ -218,7 +218,7 @@ def huts():
                 box([5, 2, 1], [11, 9, 2], north="wood", east="wood", west="wood", up="wood", down="wood"),
                 box([5, 2, 0.5], [11, 8, 1], north="iron", east="iron", west="iron", up="iron", down="iron"),
                 box([4, 9, 0], [12, 10, 2], north="iron", east="iron", west="iron", up="iron", down="iron"),
-                box([10, 4, 0], [11, 5, 0.75], north="brass", east="brass", west="brass", up="brass"),
+                box([10, 4, 0], [11, 5, 0.5], north="brass", west="brass", up="brass"),
             ])
         else:
             elements.extend([
@@ -228,7 +228,7 @@ def huts():
                 box([4, 2, 1], [12, 4, 9], north="wood", east="wood", west="wood", south="wood", up="wood", down="wood"),
                 box([5, 4, 2], [11, 5, 8], north="iron", east="iron", west="iron", south="iron", up="iron", down="iron"),
                 box([7, 5, 3], [9, 8, 6], north="iron", east="iron", west="iron", south="iron", up="iron", down="iron"),
-                box([11, 13, 10], [14, 19, 13], north="iron", east="iron", west="iron", south="iron", up="iron", down="iron"),
+                box([10.5, 13, 10], [13.5, 18, 13], north="iron", east="iron", west="iron", south="iron", up="iron"),
                 box([10, 18, 9], [15, 20, 14], north="brass", east="brass", west="brass", south="brass", up="brass", down="brass"),
             ])
         write(f"hut_{kind}", tex, elements)

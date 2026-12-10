@@ -200,6 +200,12 @@ pub fn note_render(entity: &MobRender<'_>) {
 /// hurt since the last tick.
 pub fn client_tick(host: &mut dyn ClientHost) {
     sync_blocks(host);
+    let gore = mode(&*host).is_on();
+    let drips = super::wound_render::take_drips(gore);
+    if let Some(key) = KEYS.get().and_then(|keys| keys.get("minecraft:dust")) {
+        let particle = ParticleOptions::dust(*key, [0.55, 0.02, 0.02], 0.8);
+        for at in drips { let _ = host.add_particle(&particle, at, [0.0, -0.03, 0.0]); }
+    }
     let ids: Vec<u32> = match HURT.lock() {
         Ok(mut hurt) => std::mem::take(&mut *hurt),
         Err(_) => return,
