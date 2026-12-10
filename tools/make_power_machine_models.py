@@ -30,7 +30,7 @@ def part(lo, hi, material, face_overrides=None):
 
 
 def fabrication_textures():
-    names = ("steel", "iron", "drawers", "board", "top", "lamp", "light", "copper")
+    names = ("steel", "iron", "drawers", "board", "top", "lamp", "light", "copper", "ceramic", "brass", "transformer_frame", "transformer_copper")
     return {name: f"{NS}:block/power_machine_{name}" for name in names} | {
         "particle": f"{NS}:block/power_machine_steel"}
 
@@ -51,7 +51,9 @@ def write_materials():
     materials = {"steel": ((92, 98, 106), 13), "iron": ((68, 72, 78), 17),
                  "drawers": ((48, 52, 58), 19), "board": ((82, 87, 94), 23),
                  "top": ((99, 105, 112), 29), "lamp": ((48, 52, 58), 31),
-                 "light": ((92, 98, 106), 37), "copper": ((143, 93, 58), 41)}
+                 "light": ((92, 98, 106), 37), "copper": ((143, 93, 58), 41),
+                 "ceramic": ((194, 181, 151), 43), "brass": ((154, 119, 57), 47),
+                 "transformer_frame": ((104, 110, 118), 53), "transformer_copper": ((181, 111, 62), 59)}
     for name, (base, seed) in materials.items():
         path = os.path.join(ROOT, "assets", NS, "textures", "block", f"power_machine_{name}.png")
         os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -59,35 +61,77 @@ def write_materials():
 
 
 def transformer_parts(tier):
-    tone = {"transformer_ulv_lv": "iron", "transformer_lv_mv": "steel", "transformer_mv_hv": "drawers"}[tier]
-    count = {"transformer_ulv_lv": 2, "transformer_lv_mv": 3, "transformer_mv_hv": 4}[tier]
+    count = {"transformer_ulv_lv": 1, "transformer_lv_mv": 2, "transformer_mv_hv": 3}[tier]
     elements = [
-        part([1, 0, 1], [4, 3, 4], "iron"), part([12, 0, 1], [15, 3, 4], "iron"),
-        part([1, 0, 12], [4, 3, 15], "iron"), part([12, 0, 12], [15, 3, 15], "iron"),
-        part([1, 2, 1], [15, 4, 15], "steel"),
-        part([2, 4, 2], [14, 14, 14], "steel"),
-        part([0, 5, 4], [2, 12, 12], "iron"), part([14, 5, 4], [16, 12, 12], "iron"),
-        part([3, 4, 0.5], [13, 13, 2], "iron"),
-        part([4, 5, 0], [12, 12, 0.5], "drawers"),
-        part([5, 6, 0], [11, 11, 0.3], tone),
-        part([2, 5, 0], [3, 13, 0.8], "iron"), part([13, 5, 0], [14, 13, 0.8], "iron"),
-        part([4, 14, 3], [12, 16, 13], "steel"),
-        part([5, 14, 4], [7, 16, 12], "steel"), part([9, 14, 4], [11, 16, 12], "steel"),
-        part([6, 15, 5], [10, 16, 11], "drawers"),
-        part([6, 3, 14], [10, 6, 15.5], "iron"),
+        part([1, 0, 2], [5, 1.5, 5], "transformer_frame"), part([11, 0, 2], [15, 1.5, 5], "transformer_frame"),
+        part([1, 0, 11], [5, 1.5, 14], "transformer_frame"), part([11, 0, 11], [15, 1.5, 14], "transformer_frame"),
+        part([2, 1, 2], [14, 2.5, 14], "transformer_frame"),
+        part([3.5, 2.5, 4], [5, 14, 12], "transformer_frame"), part([11, 2.5, 4], [12.5, 14, 12], "transformer_frame"),
+        part([3.5, 12.5, 4], [12.5, 14, 12], "transformer_frame"),
     ]
-    for i in range(count):
-        offset = 4 + i * (7 / count)
-        elements.append(part([0, 6, offset], [2, 11, offset + 0.7], "copper"))
-    for offset in (5, 10):
-        elements.extend((part([14, 6, offset], [16, 12, offset + 1.5], "drawers"),
-                         part([15.3, 8, offset + 0.3], [16, 11, offset + 1.2], "copper")))
-    for i in range(count):
-        offset = 4 + i * (7 / count)
-        elements.append(part([offset, 15, 5], [offset + 1.5, 16, 6.5], "copper"))
-    for offset in (6, 10):
-        elements.append(part([offset, 14, 11], [offset + 1.5, 16, 12.5], "copper"))
+    coil_levels = (4.0, 7.0, 10.0)
+    for y in coil_levels:
+        elements.extend((part([5, y, 4.5], [11, y + 1.8, 5.8], "transformer_copper"),
+                         part([5, y, 10.2], [11, y + 1.8, 11.5], "transformer_copper"),
+                         part([5, y, 5.8], [6.3, y + 1.8, 10.2], "transformer_copper"),
+                         part([9.7, y, 5.8], [11, y + 1.8, 10.2], "transformer_copper")))
+    # Opposed north/south cable ports use a brass rim with a visibly smaller high-side opening.
+    elements.extend((part([5.2, 4.6, 2.8], [10.8, 5.3, 3.5], "brass"),
+                     part([5.2, 8.7, 2.8], [10.8, 9.4, 3.5], "brass"),
+                     part([5.2, 5.3, 2.8], [5.9, 8.7, 3.5], "brass"),
+                     part([10.1, 5.3, 2.8], [10.8, 8.7, 3.5], "brass"),
+                     part([5.9, 5.3, 3.55], [10.1, 8.7, 3.8], "drawers"),
+                     part([6.2, 5.6, 12.5], [9.8, 6.1, 13.2], "brass"),
+                     part([6.2, 7.9, 12.5], [9.8, 8.4, 13.2], "brass"),
+                     part([6.2, 6.1, 12.5], [6.7, 7.9, 13.2], "brass"),
+                     part([9.3, 6.1, 12.5], [9.8, 7.9, 13.2], "brass"),
+                     part([6.7, 6.1, 13.25], [9.3, 7.9, 13.5], "drawers")))
+    for x in (5.1, 7.55, 10.0)[:count]:
+        elements.extend((part([x, 14, 6], [x + 1.6, 14.65, 10], "ceramic"),
+                         part([x + 0.15, 14.65, 6.3], [x + 1.45, 15.3, 9.7], "ceramic"),
+                         part([x + 0.3, 15.3, 6.6], [x + 1.3, 15.8, 9.4], "ceramic"),
+                         part([x + 0.35, 15.8, 7.25], [x + 1.25, 16, 8.75], "brass")))
     return elements
+
+
+def transformer_shapes(tier):
+    return [[coordinate / 16 for coordinate in (*element["from"], *element["to"])]
+            for element in transformer_parts(tier)]
+
+
+def transformer_sheet(path):
+    from PIL import Image, ImageDraw
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import make_prisoner_cot as cot
+
+    names = ("transformer_ulv_lv", "transformer_lv_mv", "transformer_mv_hv")
+    gray = (139, 139, 139, 255)
+    sheet = Image.new("RGBA", (790, 660), gray)
+    draw = ImageDraw.Draw(sheet)
+    draw.text((18, 12), "Transformer frames · front / back · fabrication furniture scale", fill=(35, 35, 35))
+    cot_elements = cot.head_elements(z_off=-8.0, allow_cull=False) + cot.foot_elements(z_off=8.0, allow_cull=False)
+    cot_textures = {key: Image.open(os.path.join(ROOT, "assets", NS, "textures", ref.removeprefix(f"{NS}:") + ".png")).convert("RGBA")
+                    for key, ref in cot.TEXTURES.items()}
+    for row, name in enumerate(names):
+        config = MACHINES[name]
+        machine = model(name, *config)
+        textures = {key: Image.open(os.path.join(ROOT, "assets", NS, "textures", ref.removeprefix(f"{NS}:") + ".png")).convert("RGBA")
+                    for key, ref in machine["textures"].items()}
+        y = 42 + row * 202
+        draw.text((18, y), name.replace("transformer_", "").upper(), fill=(35, 35, 35))
+        for x, label, yaw in ((18, "Front / low side", 180), (210, "Back / high side", 0)):
+            draw.text((x, y + 17), label, fill=(45, 45, 45))
+            rendered = cot.render_iso(machine["elements"], textures, size=180, yaw_deg=yaw, pitch_deg=14,
+                                      scale=5.0, center=(8, 8, 8))
+            sheet.alpha_composite(rendered, (x, y + 35))
+        draw.text((405, y + 17), "Beside cot", fill=(45, 45, 45))
+        rendered_cot = cot.render_iso(cot_elements, cot_textures, size=180, yaw_deg=225, pitch_deg=28,
+                                      scale=3.0, center=(8, 5.5, 8))
+        sheet.alpha_composite(rendered_cot, (405, y + 35))
+        sheet.alpha_composite(cot.render_iso(machine["elements"], textures, size=180, yaw_deg=225, pitch_deg=28,
+                                             scale=3.0, center=(8, 8, 8)), (590, y + 35))
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    sheet.convert("RGB").save(path)
 
 
 def machine_parts(name, shape):
@@ -236,12 +280,18 @@ def model(name, front, side, top, shape):
 def main():
     args = sys.argv[1:]
     only = None
+    sheet_path = None
+    transformer_sheet_path = None
     if len(args) == 2 and args[0] == "--sheet":
         only = None
+        sheet_path = args[1]
+    elif len(args) == 2 and args[0] == "--transformer-sheet":
+        only = "transformer_ulv_lv"
+        transformer_sheet_path = args[1]
     elif len(args) == 2 and args[0] == "--only" and args[1] in MACHINES:
         only = args[1]
     elif args:
-        raise SystemExit("usage: python -I tools/make_power_machine_models.py [--only NAME | --sheet PATH]")
+        raise SystemExit("usage: python -I tools/make_power_machine_models.py [--only NAME | --sheet PATH | --transformer-sheet PATH]")
     write_materials()
     for name, config in MACHINES.items():
         if only and only != name:
@@ -249,6 +299,13 @@ def main():
         block_model = model(name, *config)
         put(f"assets/{NS}/models/block/{name}.json", block_model)
         put(f"assets/{NS}/items/{name}.json", {"model": {"type": "minecraft:model", "model": f"{NS}:block/{name}"}})
+        if name.startswith("transformer_"):
+            shape = transformer_shapes(name)
+            put(f"data/{NS}/sunrise/block/{name}.json", {
+                "template": "minecraft:white_glazed_terracotta",
+                "properties": {"hardness": 3.0, "explosion_resistance": 6.0, "sounds": "minecraft:iron_block"},
+                "shapes": {"default": shape}, "collision_shapes": {"default": shape},
+            })
     if not only:
         solar_shape = [[1 / 16, 0, 1 / 16, 3 / 16, 8 / 16, 3 / 16],
                        [13 / 16, 0, 1 / 16, 15 / 16, 8 / 16, 3 / 16],
@@ -260,8 +317,10 @@ def main():
             "properties": {"hardness": 3.0, "explosion_resistance": 6.0, "sounds": "minecraft:iron_block"},
             "shapes": {"default": solar_shape}, "collision_shapes": {"default": solar_shape},
         })
-    if len(args) == 2 and args[0] == "--sheet":
-        contact_sheet(args[1])
+    if sheet_path:
+        contact_sheet(sheet_path)
+    if transformer_sheet_path:
+        transformer_sheet(transformer_sheet_path)
 
 
 if __name__ == "__main__":
