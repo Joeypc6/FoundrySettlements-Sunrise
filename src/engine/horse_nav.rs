@@ -109,6 +109,32 @@ struct Navigation {
     trips: Vec<Trip>,
     horses: HorseTrips,
     dispatching: bool,
+    raw_missing: RawMissing,
+}
+
+#[derive(Default)]
+struct RawMissing(Vec<(LevelRef, u128, u128, u64, u64)>);
+
+impl RawMissing {
+    fn observe(&mut self, level: LevelRef, pairs: &[(u128, u128, bool)], now: u64) -> Vec<(u128, u128)> {
+        self.0.retain(|(entry_level, rider, horse, _, _)| {
+            *entry_level != level || pairs.iter().any(|(r, h, missing)| r == rider && h == horse && *missing)
+        });
+        let mut expired = Vec::new();
+        for &(rider, horse, missing) in pairs {
+            if !missing { continue; }
+            let entry = if let Some(index) = self.0.iter().position(|(l, r, h, _, _)| *l == level && *r == rider && *h == horse) {
+                &mut self.0[index]
+            } else {
+                self.0.push((level, rider, horse, now, now));
+                self.0.last_mut().unwrap()
+            };
+            if now < entry.4 { entry.3 = now; }
+            entry.4 = now;
+            if now - entry.3 >= 200 && !expired.contains(&(rider, horse)) { expired.push((rider, horse)); }
+        }
+        expired
+    }
 }
 
 thread_local! {
@@ -217,6 +243,7 @@ pub fn take_recovery(host: &mut dyn ServerHost, level: LevelRef, rider: EntityRe
 
 pub fn tick(host: &mut dyn ServerHost, level: LevelRef, now: u64) {
     let _requests = drain_routes();
+    abandon_raw_missing(host, level, now);
     abandon_missing(host, level, now);
     dispatch(level, |horses, trip| {
         let mut outcome = horses.safe_exit(host, level, trip.rider, trip.last_good, now);
@@ -235,6 +262,27 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, now: u64) {
         outcome = finish_exit(outcome, off, trip.persisted, || super::animals::horse_recovery::finish(host, level, trip.rider, trip.horse));
         (outcome, off)
     });
+}
+
+fn abandon_raw_missing(host: &mut dyn ServerHost, level: LevelRef, now: u64) {
+    let Some(records) = horse_recovery::read_for_arbitration(host, level) else {
+        NAV.with(|nav| nav.borrow_mut().raw_missing.0.retain(|(l, _, _, _, _)| *l != level));
+        return;
+    };
+    let pairs: Vec<_> = records.iter().filter_map(|record| {
+        let tracked = NAV.with(|nav| nav.borrow().trips.iter().any(|trip| trip.level == level && trip.rider == record.rider_uuid && trip.horse == record.horse_uuid));
+        if tracked { return None; }
+        let horse = level.entity_by_uuid(&*host, EntityUuid(record.horse_uuid));
+        let missing = horse.is_none_or(|horse| horse.is_alive(&*host) == Some(false));
+        Some((record.rider_uuid, record.horse_uuid, missing))
+    }).collect();
+    let expired = NAV.with(|nav| nav.borrow_mut().raw_missing.observe(level, &pairs, now));
+    for (rider, horse) in expired {
+        if horse_recovery::abandon_from_snapshot(host, level, &records, rider, horse) {
+            NAV.with(|nav| nav.borrow_mut().raw_missing.0.retain(|(l, r, h, _, _)| *l != level || *r != rider || *h != horse));
+            break;
+        }
+    }
 }
 
 fn missing_too_long(since: &mut Option<u64>, missing: bool, now: u64) -> bool {
@@ -407,6 +455,20 @@ mod tests {
         assert!(!missing_too_long(&mut since, true, 5));
         assert!(!missing_too_long(&mut since, true, 204));
         assert!(missing_too_long(&mut since, true, 205));
+    }
+
+    #[test]
+    fn raw_missing_timers_are_scoped_and_pruned() {
+        let a = level();
+        let b = LevelRef::new(WorldEpoch::new(2), DimensionKey::OVERWORLD);
+        let mut timers = RawMissing::default();
+        assert!(timers.observe(a, &[(1, 10, true), (2, 20, true)], 10).is_empty());
+        assert!(timers.observe(b, &[(1, 10, true)], 100).is_empty());
+        assert_eq!(timers.observe(a, &[(1, 10, true), (2, 20, false)], 210), vec![(1, 10)]);
+        assert!(timers.observe(a, &[(2, 20, true)], 211).is_empty());
+        assert!(timers.observe(a, &[(1, 10, true), (2, 20, true)], 212).is_empty());
+        assert!(timers.observe(b, &[(1, 10, true)], 5).is_empty());
+        assert_eq!(timers.observe(b, &[(1, 10, true)], 205), vec![(1, 10)]);
     }
 
     #[test]
