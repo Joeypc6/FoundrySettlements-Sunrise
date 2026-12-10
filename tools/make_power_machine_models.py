@@ -47,6 +47,18 @@ def make_metal(base, seed):
     return image
 
 
+def make_solar_cells():
+    image = Image.new("RGB", (16, 16), (53, 65, 71))
+    pixels = image.load()
+    for row in range(3):
+        for column in range(3):
+            for y in range(1 + row * 5, 5 + row * 5):
+                for x in range(1 + column * 5, 5 + column * 5):
+                    tone = 1.0 + 0.035 * math.sin((x + row * 3) * 0.8 + (y + column) * 0.35)
+                    pixels[x, y] = tuple(round(channel * tone) for channel in (79, 96, 103))
+    return image
+
+
 def write_materials():
     materials = {"steel": ((92, 98, 106), 13), "iron": ((68, 72, 78), 17),
                  "drawers": ((48, 52, 58), 19), "board": ((82, 87, 94), 23),
@@ -58,6 +70,7 @@ def write_materials():
         path = os.path.join(ROOT, "assets", NS, "textures", "block", f"power_machine_{name}.png")
         os.makedirs(os.path.dirname(path), exist_ok=True)
         make_metal(base, seed).save(path)
+    make_solar_cells().save(os.path.join(ROOT, "assets", NS, "textures", "block", "solar_panel_ulv_top.png"))
 
 
 def transformer_parts(tier):
@@ -134,17 +147,88 @@ def transformer_sheet(path):
     sheet.convert("RGB").save(path)
 
 
+def generator_sheet(path):
+    from PIL import Image, ImageDraw
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import make_prisoner_cot as cot
+
+    names = ("steam_turbine_lv", "combustion_generator_lv", "combustion_generator_mv", "solar_panel_ulv")
+    sheet = Image.new("RGBA", (600, 920), (139, 139, 139, 255))
+    draw = ImageDraw.Draw(sheet)
+    draw.text((14, 12), "Generator models · front, back and cot scale reference", fill=(30, 30, 30))
+    cot_elements = cot.head_elements(z_off=-8.0, allow_cull=False) + cot.foot_elements(z_off=8.0, allow_cull=False)
+    cot_textures = {key: Image.open(os.path.join(ROOT, "assets", NS, "textures", ref.removeprefix(f"{NS}:") + ".png")).convert("RGBA")
+                    for key, ref in cot.TEXTURES.items()}
+    for row, name in enumerate(names):
+        y = 42 + row * 220
+        draw.text((14, y), name.replace("_", " ").upper(), fill=(30, 30, 30))
+        block = model(name, *MACHINES[name])
+        textures = {key: Image.open(os.path.join(ROOT, "assets", NS, "textures", ref.removeprefix(f"{NS}:") + ".png")).convert("RGBA")
+                    for key, ref in block["textures"].items()}
+        for x, label, yaw in ((12, "Front", 225), (205, "Back", 45)):
+            draw.text((x, y + 18), label, fill=(40, 40, 40))
+            rendered = cot.render_iso(block["elements"], textures, size=180, yaw_deg=yaw, pitch_deg=18,
+                                      scale=8.0, center=(8, 7.5, 8))
+            sheet.alpha_composite(rendered, (x, y + 35))
+        draw.text((400, y + 18), "Beside cot", fill=(40, 40, 40))
+        sheet.alpha_composite(cot.render_iso(cot_elements, cot_textures, size=180, yaw_deg=225,
+                                             pitch_deg=28, scale=3.2, center=(8, 5.5, 8)), (400, y + 35))
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    sheet.convert("RGB").save(path)
+
+
 def machine_parts(name, shape):
     if shape == "transformer":
         return transformer_parts(name)
     if shape == "panel":
-        return [part([1, 0, 1], [3, 8, 3], "iron"), part([13, 0, 1], [15, 8, 3], "iron"),
-                part([1, 0, 13], [3, 8, 15], "iron"), part([13, 0, 13], [15, 8, 15], "iron"),
-                part([1, 8, 1], [15, 10, 15], "steel"),
-                part([2, 10, 2], [14, 11, 14], "board", {"up": ("panel", (0, 0, 16, 16))}),
-                *[part([x, 10, 2], [x + 1, 11, 14], "iron") for x in (2, 6, 10, 14)],
-                *[part([2, 10, z], [14, 11, z + 1], "iron") for z in (2, 6, 10, 14)]]
+        panel = [part([2, y, z], [14, y + 1, z + 3], "board", {"up": ("panel", (0, 0, 16, 16))})
+                 for y, z in ((5, 2), (6, 5), (7, 8), (8, 11))]
+        rim = [part([2, y, z], [3, y + 1, z + 3], "iron") for y, z in ((5, 2), (6, 5), (7, 8), (8, 11))]
+        rim.extend(part([13, y, z], [14, y + 1, z + 3], "iron")
+                   for y, z in ((5, 2), (6, 5), (7, 8), (8, 11)))
+        return [part([3, 0, 3], [5, 1.5, 5], "iron"), part([11, 0, 3], [13, 1.5, 5], "iron"),
+                part([4, 0, 11], [6, 1.5, 13], "iron"), part([10, 0, 11], [12, 1.5, 13], "iron"),
+                part([4, 1, 4], [5, 6, 5], "iron"), part([11, 1, 4], [12, 6, 5], "iron"),
+                part([5, 1, 10], [6, 9, 11], "iron"), part([10, 1, 10], [11, 9, 11], "iron"),
+                part([2, 5, 2], [14, 6, 14], "steel"), *panel, *rim]
     if shape == "tall":
+        if name == "steam_turbine_lv":
+            elements = [part([1, 0, 3], [3, 2, 13], "iron"), part([13, 0, 3], [15, 2, 13], "iron"),
+                        part([2, 1, 5], [14, 3, 12], "iron"), part([3, 2, 6], [13, 4, 11], "steel"),
+                        part([3, 12, 5], [13, 14, 12], "iron"), part([5, 4, 4], [11, 5.5, 12], "steel"),
+                        part([3, 5.5, 4], [13, 6.5, 12], "steel"), part([2, 6.5, 4], [14, 10.5, 12], "steel"),
+                        part([3, 10.5, 4], [13, 11.5, 12], "steel"), part([5, 11.5, 4], [11, 13, 12], "steel"),
+                        part([5, 7, 12], [11, 10, 15], "iron"), part([6, 8, 11.2], [10, 9, 12.5], "copper"),
+                        part([7, 12, 5], [9, 14, 7], "iron"), part([7, 13, 6], [9, 15, 11], "iron"),
+                        part([6, 14, 10], [10, 15, 12], "brass"),
+                        part([5.2, 6, 3.7], [10.8, 6.8, 4.2], "brass"),
+                        part([4.2, 7, 3.7], [5.1, 9, 4.2], "brass"),
+                        part([10.9, 7, 3.7], [11.8, 9, 4.2], "brass"),
+                        part([5.2, 9.2, 3.7], [10.8, 10, 4.2], "brass"),
+                        part([6, 7.1, 3.5], [10, 8.9, 3.9], "iron"),
+                        part([7, 6.2, 3.3], [9, 9.8, 3.7], "brass"),
+                        part([5.1, 7.7, 3.2], [10.9, 8.3, 3.6], "steel"),
+                        part([7.6, 7.5, 3.0], [8.4, 8.5, 3.8], "brass")]
+            return elements
+        if name.startswith("combustion_generator_"):
+            mv = name.endswith("_mv")
+            top = 13 if mv else 12
+            elements = [part([1, 0, 2], [3, 2, 14], "iron"), part([13, 0, 2], [15, 2, 14], "iron"),
+                        part([2, 1, 4], [14, 3, 12], "iron"), part([3, 3, 4], [13, 10 if mv else 9, 12], "steel"),
+                        part([4, 10 if mv else 9, 5], [12, 12 if mv else 11, 11], "iron"),
+                        part([5, 12 if mv else 11, 6], [11, top, 10], "brass"),
+                        part([4, 4, 3.5], [12, 8, 4.0], "drawers"), part([5, 5, 3.2], [11, 7, 3.7], "copper"),
+                        part([3, 3, 12], [13, 4, 14], "iron"),
+                        part([6, 11, 8], [10, 14, 10], "iron"), part([7, 13, 8], [9, 15, 10], "iron"),
+                        part([6, 12, 10], [10, 14, 12], "brass"), part([4, 11, 4], [12, 13, 6], "iron")]
+            for x in ((4, 7, 10) if mv else (5, 9)):
+                elements.extend((part([x, top, 5], [x + 2, top + 1, 7], "steel"),
+                                 part([x + .5, top + 1, 5.5], [x + 1.5, top + 1.8, 6.5], "brass")))
+            if mv:
+                elements.extend((part([4, 9, 3.1], [5, 12, 3.7], "iron"),
+                                 part([11, 9, 3.1], [12, 12, 3.7], "iron"),
+                                 part([4, 11, 3.1], [12, 12, 3.7], "brass")))
+            return elements
         elements = [part([1, 0, 1], [15, 2, 15], "iron"), part([2, 2, 2], [14, 14, 14], "steel"),
                     part([1, 14, 1], [15, 16, 15], "iron"),
                     part([2, 4, 0], [14, 12, 1], "iron"),
@@ -277,17 +361,51 @@ def model(name, front, side, top, shape):
             "elements": machine_parts(name, shape)}
 
 
+def machine_shapes(name):
+    if name == "steam_turbine_lv":
+        return [[1, 0, 3, 3, 2, 13], [13, 0, 3, 15, 2, 13], [2, 1, 5, 14, 3, 12],
+                [2, 4, 4, 14, 13, 12], [5, 7, 12, 11, 10, 15], [7, 12, 5, 9, 15, 11]]
+    if name.startswith("combustion_generator_"):
+        mv = name.endswith("_mv")
+        return [[1, 0, 2, 3, 2, 14], [13, 0, 2, 15, 2, 14], [2, 1, 4, 14, 3, 12],
+                [3, 3, 4, 13, 10 if mv else 9, 12], [4, 9 if mv else 8, 5, 12, 14, 11],
+                [4, 11, 4, 12, 13, 6]]
+    if name == "solar_panel_ulv":
+        return [[3, 0, 3, 5, 1.5, 5], [11, 0, 3, 13, 1.5, 5], [4, 1, 4, 5, 6, 5],
+                [11, 1, 4, 12, 6, 5], [5, 1, 10, 6, 9, 11], [10, 1, 10, 11, 9, 11],
+                [2, 5, 2, 14, 6, 14], [2, 6, 5, 14, 7, 8], [2, 7, 8, 14, 8, 11],
+                [2, 8, 11, 14, 9, 14]]
+    return []
+
+
+def facing_shapes(name):
+    result = {}
+    for facing, turns in (("north", 0), ("east", 1), ("south", 2), ("west", 3)):
+        boxes = []
+        for box in machine_shapes(name):
+            x1, y1, z1, x2, y2, z2 = box
+            for _ in range(turns):
+                x1, z1, x2, z2 = 16 - z2, x1, 16 - z1, x2
+            boxes.append([round(value / 16, 5) for value in (x1, y1, z1, x2, y2, z2)])
+        result[facing] = boxes
+    return {"properties": ["facing"], "values": result}
+
+
 def main():
     args = sys.argv[1:]
     only = None
     sheet_path = None
     transformer_sheet_path = None
+    generator_sheet_path = None
     if len(args) == 2 and args[0] == "--sheet":
         only = None
         sheet_path = args[1]
     elif len(args) == 2 and args[0] == "--transformer-sheet":
         only = "transformer_ulv_lv"
         transformer_sheet_path = args[1]
+    elif len(args) == 2 and args[0] == "--generator-sheet":
+        only = "steam_turbine_lv"
+        generator_sheet_path = args[1]
     elif len(args) == 2 and args[0] == "--only" and args[1] in MACHINES:
         only = args[1]
     elif args:
@@ -306,21 +424,20 @@ def main():
                 "properties": {"hardness": 3.0, "explosion_resistance": 6.0, "sounds": "minecraft:iron_block"},
                 "shapes": {"default": shape}, "collision_shapes": {"default": shape},
             })
-    if not only:
-        solar_shape = [[1 / 16, 0, 1 / 16, 3 / 16, 8 / 16, 3 / 16],
-                       [13 / 16, 0, 1 / 16, 15 / 16, 8 / 16, 3 / 16],
-                       [1 / 16, 0, 13 / 16, 3 / 16, 8 / 16, 15 / 16],
-                       [13 / 16, 0, 13 / 16, 15 / 16, 8 / 16, 15 / 16],
-                       [1 / 16, 8 / 16, 1 / 16, 15 / 16, 11 / 16, 15 / 16]]
-        put(f"data/{NS}/sunrise/block/solar_panel_ulv.json", {
-            "template": "minecraft:white_glazed_terracotta",
-            "properties": {"hardness": 3.0, "explosion_resistance": 6.0, "sounds": "minecraft:iron_block"},
-            "shapes": {"default": solar_shape}, "collision_shapes": {"default": solar_shape},
-        })
+        if name in ("steam_turbine_lv", "combustion_generator_lv", "combustion_generator_mv", "solar_panel_ulv"):
+            shape = facing_shapes(name)
+            put(f"data/{NS}/sunrise/block/{name}.json", {
+                "template": "minecraft:white_glazed_terracotta",
+                "properties": {"hardness": 3.5 if name == "steam_turbine_lv" else 3.0,
+                               "explosion_resistance": 6.0, "sounds": "minecraft:iron_block"},
+                "shapes": shape, "collision_shapes": shape,
+            })
     if sheet_path:
         contact_sheet(sheet_path)
     if transformer_sheet_path:
         transformer_sheet(transformer_sheet_path)
+    if generator_sheet_path:
+        generator_sheet(generator_sheet_path)
 
 
 if __name__ == "__main__":
