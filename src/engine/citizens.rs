@@ -74,6 +74,14 @@ pub struct Look {
     /// Impaired side and severity packed into one byte.
     pub limp: u8,
     pub wounds: Vec<u16>,
+    /// Current bleeding scaled from 0 (none) to 255 (fastest drip cadence).
+    pub bleed: u8,
+}
+
+fn encode_bleed(body: &crate::core::body::Body) -> u8 {
+    let percent = body.bleed_rate() * 2400.0;
+    if !percent.is_finite() || percent <= 0.0 { return 0; }
+    ((percent / 50.0).clamp(0.1, 1.0) * 255.0).round() as u8
 }
 
 /// One worn garment, as the server sends it (indexes into `GarmentKind::ALL`, `Material::ALL` and
@@ -1376,7 +1384,7 @@ fn limp_walking(body_pose: u8, bent: bool, entity_pose: mod_api::Pose, speed: f3
 
 /// Before any look arrived: an unemployed citizen chosen by the entity id.
 fn default_look(id: u32) -> Look {
-    Look { id, job: "none".into(), female: id % 2 == 0, variant: (id % 3) as u8 + 1, suffix: (id / 3 % 4) as u8, hand: String::new(), main_stack: None, off_stack: None, head_stack: None, armour: Vec::new(), working: false, meta: Vec::new(), pose: 0, act: 0, action: 0, action_ticks: 0, outfit: false, brk: 0, garments: Vec::new(), limbs: Vec::new(), mark: 0, limp: 0, wounds: Vec::new() }
+    Look { id, job: "none".into(), female: id % 2 == 0, variant: (id % 3) as u8 + 1, suffix: (id / 3 % 4) as u8, hand: String::new(), main_stack: None, off_stack: None, head_stack: None, armour: Vec::new(), working: false, meta: Vec::new(), pose: 0, act: 0, action: 0, action_ticks: 0, outfit: false, brk: 0, garments: Vec::new(), limbs: Vec::new(), mark: 0, limp: 0, wounds: Vec::new(), bleed: 0 }
 }
 
 /// Client: hides the villager body (and the layers drawn on it) of every colonist.
@@ -1600,6 +1608,7 @@ fn looks(host: &dyn ServerHost, level: LevelRef, time: u64) -> Looks {
                     limbs: limbs_of(&c.body),
                     limp: encode_limp(&c.body),
                     wounds: super::wound_wire::encode_body(&c.body),
+                    bleed: encode_bleed(&c.body),
                     mark: if c.drafted { DRAFTED_MARK } else { 0 },
                 });
             }
@@ -1633,6 +1642,7 @@ fn looks(host: &dyn ServerHost, level: LevelRef, time: u64) -> Looks {
                     limbs: limbs_of(&rec.colonist.body),
                     limp: encode_limp(&rec.colonist.body),
                     wounds: super::wound_wire::encode_body(&rec.colonist.body),
+                    bleed: encode_bleed(&rec.colonist.body),
                     mark: 0,
                 });
             }
@@ -1663,6 +1673,7 @@ fn looks(host: &dyn ServerHost, level: LevelRef, time: u64) -> Looks {
                         limbs: Vec::new(),
                         limp: 0,
                         wounds: Vec::new(),
+                        bleed: 0,
                         mark: u8::from(crate::core::rumour::is_carrier(camp, c.uuid)),
                     });
                 }
@@ -1693,6 +1704,7 @@ fn looks(host: &dyn ServerHost, level: LevelRef, time: u64) -> Looks {
                         limbs: Vec::new(),
                         limp: 0,
                         wounds: Vec::new(),
+                        bleed: 0,
                         mark: u8::from(crate::core::rumour::is_carrier(camp, v.uuid)),
                     });
                 }
@@ -1726,6 +1738,7 @@ fn looks(host: &dyn ServerHost, level: LevelRef, time: u64) -> Looks {
                     limbs: Vec::new(),
                     limp: 0,
                     wounds: Vec::new(),
+                    bleed: 0,
                     mark: u8::from(crate::core::rumour::is_carrier(camp, g.uuid)),
                 });
             }
@@ -1952,6 +1965,18 @@ mod tests {
     }
 
     #[test]
+    fn bleed_packet_tracks_body_and_tending() {
+        use crate::core::body::{Body, Damage, Kind, Medicine, Rng, Side, TendCtx};
+        let mut body = Body::new();
+        assert_eq!(encode_bleed(&body), 0);
+        let arm = body.find(Kind::Arm, Side::Left).unwrap();
+        body.hurt(arm, 5.0, Damage::Cut);
+        assert!(encode_bleed(&body) > 0);
+        body.tend_all(&mut Rng::new(1), 5, Medicine::Medicine, TendCtx::default()).unwrap();
+        assert_eq!(encode_bleed(&body), 0);
+    }
+
+    #[test]
     fn limp_packet_tracks_live_body_and_round_trips() {
         use crate::core::body::{Body, Kind, Side, State};
         let mut body = Body::new();
@@ -1961,6 +1986,7 @@ mod tests {
         let mut look = default_look(42);
         look.limp = encode_limp(&body);
         look.wounds = vec![0x3527, 0x0121];
+        look.bleed = 127;
         let (side, severity, hop) = decode_limp(look.limp);
         assert!(!hop);
         assert_eq!(side, 2);
@@ -1970,6 +1996,7 @@ mod tests {
         let decoded: Look = mod_api::wire::Reader::new(&writer.into_bytes()).take().unwrap();
         assert_eq!(decoded.limp, look.limp);
         assert_eq!(decoded.wounds, look.wounds);
+        assert_eq!(decoded.bleed, look.bleed);
         body.force_state(right, State::Natural);
         assert_eq!(encode_limp(&body), 0);
         assert_eq!(decode_limp(128), (0, 0.0, false));

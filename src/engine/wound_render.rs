@@ -167,16 +167,20 @@ const SAMPLE_LIFETIME: Duration = Duration::from_millis(250);
 const CACHE_LIFETIME: Duration = Duration::from_secs(30);
 const DRIP_CAP: usize = 256;
 
-struct Sample { at: [f64; 3], seen: Instant }
+struct Sample { at: [f64; 3], seen: Instant, bleed: u8 }
+
+fn drip_interval(bleed: u8) -> Duration {
+    DRIP_INTERVAL.div_f32((f32::from(bleed) / 255.0).clamp(0.1, 1.0))
+}
 
 #[derive(Default)]
 struct Drips { pending: HashMap<u32, Sample>, last: HashMap<u32, Instant> }
 
 impl Drips {
-    fn note(&mut self, id: u32, at: [f64; 3], now: Instant) {
+    fn note(&mut self, id: u32, at: [f64; 3], bleed: u8, now: Instant) {
         self.pending.retain(|_, sample| now.saturating_duration_since(sample.seen) <= SAMPLE_LIFETIME);
-        if at.iter().any(|v| !v.is_finite()) || (self.pending.len() >= DRIP_CAP && !self.pending.contains_key(&id)) { return; }
-        self.pending.insert(id, Sample { at, seen: now });
+        if bleed == 0 || at.iter().any(|v| !v.is_finite()) || (self.pending.len() >= DRIP_CAP && !self.pending.contains_key(&id)) { return; }
+        self.pending.insert(id, Sample { at, seen: now, bleed });
     }
     fn drain(&mut self, now: Instant) -> Vec<[f64; 3]> {
         self.last.retain(|_, last| now.saturating_duration_since(*last) <= CACHE_LIFETIME);
@@ -184,7 +188,7 @@ impl Drips {
         let mut result = Vec::new();
         for (id, sample) in pending {
             if now.saturating_duration_since(sample.seen) > SAMPLE_LIFETIME { continue; }
-            if self.last.get(&id).is_some_and(|last| now.saturating_duration_since(*last) < DRIP_INTERVAL) { continue; }
+            if self.last.get(&id).is_some_and(|last| now.saturating_duration_since(*last) < drip_interval(sample.bleed)) { continue; }
             if self.last.len() >= DRIP_CAP && !self.last.contains_key(&id) { continue; }
             self.last.insert(id, now);
             result.push(sample.at);
@@ -239,7 +243,7 @@ pub(super) fn note_drip(entity: &EntityRenderState, root: &ModelPart, look: &Loo
         let dy = (f32::from((wire.seed >> 2) & 3) - 1.5) * 0.12;
         let depth = if clothes { 0.75 } else { 0.03 };
         let at = world_point(entity.position, entity.yaw, part, [target.x + dx, target.y + dy, target.z - depth], drop, limp);
-        if let Ok(mut guard) = DRIPS.lock() { guard.get_or_insert_with(Drips::default).note(entity.id, at, Instant::now()); }
+        if let Ok(mut guard) = DRIPS.lock() { guard.get_or_insert_with(Drips::default).note(entity.id, at, look.bleed, Instant::now()); }
         break;
     }
 }
@@ -339,18 +343,34 @@ mod tests {
     fn drip_throttle_is_per_colonist_and_prunes_stale_entries() {
         let mut drips = Drips::default();
         let now = Instant::now();
-        drips.note(1, [1.0, 2.0, 3.0], now);
-        drips.note(1, [4.0, 5.0, 6.0], now);
-        drips.note(2, [7.0, 8.0, 9.0], now);
+        drips.note(1, [1.0, 2.0, 3.0], 255, now);
+        drips.note(1, [4.0, 5.0, 6.0], 255, now);
+        drips.note(2, [7.0, 8.0, 9.0], 255, now);
         assert_eq!(drips.drain(now).len(), 2);
-        drips.note(1, [0.0; 3], now);
+        drips.note(1, [0.0; 3], 255, now);
         assert!(drips.drain(now).is_empty());
         let later = now + DRIP_INTERVAL;
-        drips.note(1, [0.0; 3], later);
+        drips.note(1, [0.0; 3], 255, later);
         assert_eq!(drips.drain(later).len(), 1);
-        drips.note(3, [0.0; 3], later);
+        drips.note(3, [0.0; 3], 255, later);
         assert!(drips.drain(later + CACHE_LIFETIME + DRIP_INTERVAL).is_empty());
         assert!(drips.last.is_empty());
+    }
+    #[test]
+    fn drip_cadence_tracks_current_bleed_and_stops_at_zero() {
+        let mut drips = Drips::default();
+        let now = Instant::now();
+        drips.note(1, [0.0; 3], 26, now);
+        assert_eq!(drips.drain(now).len(), 1);
+        let later = now + Duration::from_secs(1);
+        drips.note(1, [0.0; 3], 26, later);
+        assert!(drips.drain(later).is_empty());
+        drips.note(1, [0.0; 3], 255, later);
+        assert_eq!(drips.drain(later).len(), 1);
+        drips.note(1, [0.0; 3], 0, later + Duration::from_secs(10));
+        assert!(drips.drain(later + Duration::from_secs(10)).is_empty());
+        assert_eq!(drip_interval(1), Duration::from_secs(10));
+        assert_eq!(drip_interval(255), Duration::from_secs(1));
     }
     #[test]
     fn world_point_tracks_part_rotation_and_body_yaw() {
