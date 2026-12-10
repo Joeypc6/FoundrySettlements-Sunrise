@@ -402,6 +402,10 @@ impl<'h, 'c> SunriseWorld<'h, 'c> {
 }
 
 impl World for SunriseWorld<'_, '_> {
+    fn event_set_weather(&mut self, clear_ticks: i32, weather_ticks: i32, raining: bool, thundering: bool) -> bool {
+        self.level.set_weather(&mut **self.host.borrow_mut(), clear_ticks, weather_ticks, raining, thundering)
+    }
+
     fn time(&self) -> u64 {
         self.time
     }
@@ -436,12 +440,19 @@ impl World for SunriseWorld<'_, '_> {
 
     fn walk_to(&mut self, c: ColonistId, target: Pos, speed: f64) {
         if let Some(&e) = self.entities.get(&c) {
-            super::pathing::walk(&mut **self.host.get_mut(), self.level, e, target, speed, self.time);
+            super::pathing::walk(&mut **self.host.get_mut(), self.level, e, target, speed, self.time, Some(false));
+        }
+    }
+
+    fn sprint_to(&mut self, c: ColonistId, target: Pos, speed: f64) {
+        if let Some(&e) = self.entities.get(&c) {
+            super::pathing::walk(&mut **self.host.get_mut(), self.level, e, target, speed, self.time, Some(true));
         }
     }
 
     fn stop(&mut self, c: ColonistId) {
         if let Some(&e) = self.entities.get(&c) {
+            let _ = e.set_sprinting(&mut **self.host.get_mut(), false);
             super::pathing::stop(&mut **self.host.get_mut(), self.level, e);
         }
     }
@@ -2203,7 +2214,7 @@ impl World for SunriseWorld<'_, '_> {
         let (level, now) = (self.level, self.time);
         let host = &mut **self.host.get_mut();
         if let Some(e) = level.entity_by_uuid(&*host, EntityUuid(uuid)) {
-            super::pathing::walk(host, level, e, target, speed, now);
+            super::pathing::walk(host, level, e, target, speed, now, None);
         }
     }
 

@@ -860,6 +860,10 @@ pub trait World {
     fn colonist_pos(&self, c: ColonistId) -> Option<Vec3>;
     /// Steer the colonist's own navigation toward `target` (it opens doors itself).
     fn walk_to(&mut self, c: ColonistId, target: Pos, speed: f64);
+    /// Walk urgently, using the entity's sprint state where available.
+    fn sprint_to(&mut self, c: ColonistId, target: Pos, speed: f64) {
+        self.walk_to(c, target, speed);
+    }
     /// Release the colonist's steering.
     fn stop(&mut self, c: ColonistId);
     /// When the colonist last gained new ground along its own path; `None` while it has none.
@@ -1169,6 +1173,9 @@ pub trait World {
     fn property(&self, p: Pos, key: &str) -> Option<String> {
         let _ = (p, key);
         None
+    }
+    fn event_set_weather(&mut self, _clear_ticks: i32, _weather_ticks: i32, _raining: bool, _thundering: bool) -> bool {
+        false
     }
     /// The weather where `p` is.
     fn weather(&self, p: Pos) -> recreation::Weather {
