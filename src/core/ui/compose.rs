@@ -147,7 +147,7 @@ pub fn list_geom(view: &View) -> Option<ListGeom> {
         Body::Prison(rows) => Some(ListGeom::fixed([paper::PX + 26.0, 42.0, 330.0, 140.0], 46.0, rows.len())),
         Body::Arrest(rows) => Some(ListGeom::fixed([paper::PX + 26.0, 42.0, 330.0, 154.0], 22.0, rows.len())),
         Body::Stock(p) => Some(paper::stock_geom(p)),
-        Body::Hut(p) | Body::Colonist(p) | Body::Zones(p) | Body::Trade(p) | Body::Operations(p) | Body::Bench(p) | Body::Letter(p) | Body::Activity(p) | Body::Build(p) => Some(paper::geom(p)),
+        Body::Hut(p) | Body::Colonist(p) | Body::Zones(p) | Body::Trade(p) | Body::Operations(p) | Body::Bench(p) | Body::Letter(p) | Body::Activity(p) | Body::Build(p) | Body::Person(p) => Some(paper::geom(p)),
         Body::Orders(_) | Body::Requests(_) | Body::Rooms(_) | Body::Research(_) => draw_c::geom(view),
         // FACTIONS-EVO U1 (begin)
         Body::Factions(f) => Some(ListGeom::fixed([paper::PX + 192.0, 116.0, 152.0, 88.0], 11.0, f.pane_rows())),
@@ -180,7 +180,7 @@ pub fn compose_at(view: &View, scroll: usize, column: usize, env: &Env) -> Frame
         return paper::compose_stock(view, p, scroll, StockFilter::default(), env);
     }
     // The hut window, the body sheet and the colony sheets are paper windows (`compose/paper.rs`).
-    if let Body::Hut(p) | Body::Colonist(p) | Body::Zones(p) | Body::Trade(p) | Body::Operations(p) | Body::Bench(p) | Body::Letter(p) | Body::Activity(p) | Body::Build(p) = &view.body {
+    if let Body::Hut(p) | Body::Colonist(p) | Body::Zones(p) | Body::Trade(p) | Body::Operations(p) | Body::Bench(p) | Body::Letter(p) | Body::Activity(p) | Body::Build(p) | Body::Person(p) = &view.body {
         return paper::compose(view, p, scroll, env);
     }
     compose_colony_core(view, scroll, env)
