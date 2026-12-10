@@ -619,6 +619,10 @@ pub use super::research_tree::Research;
 /// The camp's runtime state: rebuilt after load.
 #[derive(Clone, Debug, Default)]
 pub struct Runtime {
+    /// #333: wild trees found so far, the scan row, and asks waiting to be shown (scope, colonist name).
+    pub wood_found: Vec<Pos>,
+    pub wood_row: i32,
+    pub wood_asks: Vec<(super::wood_permission::Scope, String)>,
     /// B-corpses: graves in the camp's radius, the colonist carrying each lifted corpse, who saw which
     /// corpse when, records whose blocks are still to be taken away, the world-check cursor.
     pub graves: Vec<Pos>,
@@ -932,6 +936,9 @@ pub struct Camp {
     /// Where trees were felled, and the sapling each takes.
     #[serde(default)]
     pub stumps: Vec<(Pos, String)>,
+    /// #333: the player's answers about cutting wild trees.
+    #[serde(default)]
+    pub wood: super::wood_permission::WoodRules,
     /// Legacy invited players: migrated to Officers in `permissions` on load, then empty (H2).
     #[serde(default)]
     pub members: Vec<u128>,
@@ -1166,6 +1173,7 @@ impl Camp {
             freezer: Default::default(),
             ledger: Default::default(),
             stumps: Vec::new(),
+            wood: Default::default(),
             members: Vec::new(),
             claim_radius: super::claims::CLAIM_RADIUS,
             permissions: super::permissions::Permissions::defaults(),
