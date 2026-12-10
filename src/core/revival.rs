@@ -18,6 +18,7 @@ use serde::{Deserialize, Serialize};
 
 /// The revival serum item id (max stack 1, one-use).
 pub const SERUM_ITEM: &str = "foundry_settlements:revival_serum";
+pub const ADMINISTER_TICKS: u32 = 100;
 /// Deep structure chest tables eligible for the rare serum drop.
 pub const DEEP_CHEST_LOOT_TABLES: &[&str] = &[
     "minecraft:chests/ancient_city",
@@ -381,6 +382,60 @@ pub fn tooltip_lines(item: &str) -> Vec<Line> {
 }
 
 impl Camp {
+    pub fn revival_job(&self, corpse_id: u32, marked: bool, available_serum: u32, w: &dyn World) -> Option<super::jobs::JobKey> {
+        if !marked || available_serum == 0 || !self.research.done.contains(RESEARCH) {
+            return None;
+        }
+        let (corpse, _) = self.can_revive_corpse(corpse_id).ok()?;
+        if !corpse.placed || w.block(corpse.pos).id() != Some(BLOCK) {
+            return None;
+        }
+        Some(super::jobs::JobKey::Revive { corpse: corpse_id })
+    }
+
+    pub fn mark_for_revival(&mut self, corpse_id: u32, w: &dyn World) -> bool {
+        if self.can_revive_corpse(corpse_id).is_err() || !self.corpses.iter().any(|c| c.id == corpse_id && c.placed && w.block(c.pos).id() == Some(BLOCK)) {
+            return false;
+        }
+        for i in 0..self.colonists.len() {
+            if self.colonists[i].task.as_ref().is_some_and(|t| matches!(&t.kind, super::camp::TaskKind::Job(super::jobs::JobKey::Bury { corpse, .. } | super::jobs::JobKey::Undertake { corpse, .. }) if *corpse == corpse_id)) {
+                self.abort(i);
+            }
+        }
+        if !self.revival_marks.contains(&corpse_id) {
+            self.revival_marks.push(corpse_id);
+        }
+        self.rt.last_plan = None;
+        true
+    }
+
+    pub fn unmark_revival(&mut self, corpse_id: u32) {
+        self.revival_marks.retain(|id| *id != corpse_id);
+        for i in 0..self.colonists.len() {
+            if self.colonists[i].task.as_ref().is_some_and(|t| matches!(&t.kind, super::camp::TaskKind::Job(super::jobs::JobKey::Revive { corpse }) if *corpse == corpse_id)) {
+                self.abort(i);
+            }
+        }
+        self.rt.board.retain(|j| j.key != super::jobs::JobKey::Revive { corpse: corpse_id });
+        self.rt.last_plan = None;
+    }
+
+    pub(crate) fn plan_revivals(&mut self, w: &dyn World, board: &mut Vec<super::jobs::Job>) {
+        let stale: Vec<u32> = self.revival_marks.iter().copied().filter(|id| !self.corpses.iter().any(|c| c.id == *id && c.human && c.snapshot.is_some() && c.rot < 2.0)).collect();
+        for id in stale { self.unmark_revival(id); }
+        self.revival_marks.sort_unstable();
+        self.revival_marks.dedup();
+        board.retain(|j| !matches!(&j.key, super::jobs::JobKey::Bury { corpse, .. } | super::jobs::JobKey::Undertake { corpse, .. } if self.revival_marks.contains(corpse)));
+        let stock = self.stock(w, SERUM_ITEM);
+        for &id in &self.revival_marks {
+            if self.rt.claims.keys().any(|k| matches!(k, super::jobs::JobKey::Bury { corpse, .. } | super::jobs::JobKey::Undertake { corpse, .. } if *corpse == id)) { continue; }
+            let Some(key) = self.revival_job(id, true, stock, w) else { continue };
+            if board.iter().any(|j| j.key == key) { continue; }
+            let pos = self.corpses.iter().find(|c| c.id == id).unwrap().pos;
+            board.push(super::jobs::Job { key, at: pos, urgent: false, detail: super::jobs::Detail::Revive });
+        }
+    }
+
     /// Checks whether `corpse_id` can be revived right now (without mutating state).
     pub fn can_revive_corpse(&self, corpse_id: u32) -> Result<(&Corpse, &str), ReviveError> {
         let corpse = self.corpses.iter().find(|c| c.id == corpse_id).ok_or(ReviveError::NoCorpse)?;
@@ -434,6 +489,7 @@ impl Camp {
     ) -> Result<(ReviveOutcome, bool), ReviveError> {
         self.can_revive_corpse(corpse_id)?;
         let idx = self.corpses.iter().position(|c| c.id == corpse_id).ok_or(ReviveError::NoCorpse)?;
+        self.unmark_revival(corpse_id);
         let corpse = self.corpses.remove(idx);
         let pos = corpse.pos;
         let placed = corpse.placed;

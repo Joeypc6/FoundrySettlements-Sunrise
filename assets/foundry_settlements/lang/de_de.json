@@ -1,4 +1,6 @@
 {
+  "ui.foundry_settlements.build_size": "Größe",
+  "ui.foundry_settlements.build_work_spot": "Arbeitsplatz",
   "message.foundry_settlements.hitboxes_on": "Hitbox-Debugging aktiviert.",
   "message.foundry_settlements.hitboxes_off": "Hitbox-Debugging deaktiviert.",
   "message.foundry_settlements.hitboxes_denied": "Nur Operatoren können Hitbox-Debugging verwenden.",
@@ -1818,6 +1820,8 @@
   "ui.foundry_settlements.grave_day": "Tag %s",
   "ui.foundry_settlements.hut_resting": "Hier ruhen",
   "ui.foundry_settlements.hut_resting_none": "Noch ruht hier niemand",
+  "ui.foundry_settlements.revival_mark": "Wiederbelebung anordnen",
+  "ui.foundry_settlements.revival_unmark": "Wiederbelebung abbrechen",
   "ui.foundry_settlements.hut_nobody": "Hier arbeitet niemand",
   "ui.foundry_settlements.hut_no_workers": "Dieses Gebäude hat keine Arbeiter",
   "ui.foundry_settlements.hut_open_orders": "Offene Bauaufträge",
