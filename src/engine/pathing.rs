@@ -286,6 +286,15 @@ mod movement_tests {
     }
 
     #[test]
+    fn approach_path_rejects_an_enclosed_target() {
+        let read = |p: Pos| {
+            if p[1] == -1 || (p[0] == 2 && p[1] >= 0) { FLOOR } else { Cell::AIR }
+        };
+        assert!(reachable_with(&read, [0.5, 0.0, 0.5], [1, 0, 0], Traversal::default()));
+        assert!(!reachable_with(&read, [0.5, 0.0, 0.5], [3, 0, 0], Traversal::default()));
+    }
+
+    #[test]
     fn bank_is_found_independently_of_the_original_goal() {
         let read = |p: Pos| {
             if p[1] == -1 && p[0].abs() <= 4 && p[2].abs() <= 4 { FLOOR }
@@ -315,6 +324,15 @@ fn cell(host: &dyn Host, level: LevelRef, p: Pos) -> Cell {
         _ => vec![[0.0, 0.0, 0.0, 1.0, 1.0, 1.0]],
     };
     Cell::of(id, open, &boxes)
+}
+
+pub(super) fn reachable(host: &dyn Host, level: LevelRef, at: Vec3, goal: Pos, traversal: Traversal) -> bool {
+    reachable_with(&|p| cell(host, level, p), at, goal, traversal)
+}
+
+fn reachable_with(read: &dyn Fn(Pos) -> Cell, at: Vec3, goal: Pos, traversal: Traversal) -> bool {
+    crate::core::pathing::find_with_traversal(read, at, goal, traversal)
+        .is_some_and(|path| path.complete && path.nodes.last() == Some(&goal))
 }
 
 /// Opens or shuts the door, gate or trapdoor at `p`, both halves of a door.

@@ -820,6 +820,7 @@ impl World for SunriseWorld<'_, '_> {
                 return;
             }
             let traversal = self.traversal.get(&c).copied().unwrap_or(crate::core::pathing::Traversal { swim: false, climb: false });
+            let target = self.uuids.get(&c).and_then(|&uuid| super::horse_nav::approach_target(self.level, uuid, target, self.time)).unwrap_or(target);
             super::pathing::walk_with_traversal(&mut **self.host.get_mut(), self.level, e, target, speed, self.time, Some(false), traversal);
         }
     }
@@ -832,6 +833,7 @@ impl World for SunriseWorld<'_, '_> {
                 return;
             }
             let traversal = self.traversal.get(&c).copied().unwrap_or(crate::core::pathing::Traversal { swim: false, climb: false });
+            let target = self.uuids.get(&c).and_then(|&uuid| super::horse_nav::approach_target(self.level, uuid, target, self.time)).unwrap_or(target);
             super::pathing::walk_with_traversal(&mut **self.host.get_mut(), self.level, e, target, speed, self.time, Some(true), traversal);
         }
     }
