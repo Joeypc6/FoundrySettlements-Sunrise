@@ -120,6 +120,17 @@ pub fn resource_body(res: &ItemResource) -> Option<BodyData> {
     }
 }
 
+pub fn migration_token(res: &ItemResource) -> Option<String> {
+    let tag = body_component_id().and_then(|id| res.component(&id))?;
+    match tag.get("migration") { Some(Tag::String(s)) => Some(s.to_string_lossy()), _ => None }
+}
+
+pub fn mark_body(host: &dyn Host, stack: &ItemStack, data: &BodyData, token: &str) -> Option<ItemStack> {
+    let json = ::serde_json::to_string(data).ok()?;
+    let tag = Tag::compound([("data", Tag::String(json.as_str().into())), ("migration", Tag::String(token.into()))]);
+    ItemResource::of(stack).with_component(host, &body_component_id()?, tag).ok()?.to_stack(stack.count())
+}
+
 /// The lines under a part's name: condition, health and age.
 struct PartTooltip;
 

@@ -652,7 +652,7 @@ impl Camp {
         if avail.saturating_sub(already) < need {
             return Err(Reason::WaitingFor(item.to_owned()));
         }
-        stages.push(Stage::new(src, Action::Take { from: src, face: Face::Up, item: item.to_owned(), count: need }));
+        stages.push(self.supply_take_stage(w, src, item.to_owned(), need));
         reserved.push((src, item.to_owned(), need));
         Ok(())
     }
@@ -696,7 +696,7 @@ impl Camp {
             Detail::SmeltLoad { ore, fuel, .. } => {
                 let (src, n) = self.source(w, ore, at, &[]).ok_or_else(|| Reason::WaitingFor(ore.clone()))?;
                 let n = n.min(16);
-                stages.push(Stage::new(src, Action::Take { from: src, face: Face::Up, item: ore.clone(), count: n }));
+                stages.push(self.supply_take_stage(w, src, ore.clone(), n));
                 reserved.push((src, ore.clone(), n));
                 if !fuel.is_empty() && !w.container(at).is_some_and(|c| c.contains_key(fuel)) {
                     self.fetch(w, fuel, 2, at, cargo, stages, reserved)?;
@@ -803,7 +803,7 @@ impl Camp {
                 if let Some(tool) = &m.tool {
                     if !cargo.contains_key(tool) && w.equipment(self.colonists[i].id).get(&Slot::MainHand) != Some(tool) {
                         let (src, _) = self.source(w, tool, at, &[]).ok_or_else(|| Reason::NoTool(tool.clone()))?;
-                        stages.push(Stage::new(src, Action::Take { from: src, face: Face::Up, item: tool.clone(), count: 1 }));
+                        stages.push(self.supply_take_stage(w, src, tool.clone(), 1));
                         reserved.push((src, tool.clone(), 1));
                     }
                     stages.push(Stage::new(at, Action::Equip { slot: Slot::MainHand, item: tool.clone() }));
@@ -811,7 +811,7 @@ impl Camp {
                 if matches!(job.detail, Detail::MachineLoad { .. }) {
                     let (src, n) = self.source(w, item, at, &[]).ok_or_else(|| Reason::WaitingFor(item.clone()))?;
                     let n = n.min(*count);
-                    stages.insert(0, Stage::new(src, Action::Take { from: src, face: Face::Up, item: item.clone(), count: n }));
+                    stages.insert(0, self.supply_take_stage(w, src, item.clone(), n));
                     reserved.push((src, item.clone(), n));
                     stages.push(Stage::timed(at, Action::Put { to: at, face: *face, item: item.clone(), count: n }, 10));
                 } else {

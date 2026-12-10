@@ -252,6 +252,7 @@ pub fn value(item: &str) -> Option<u32> {
         | "minecraft:carrot"
         | "minecraft:potato"
         | "minecraft:bone"
+        | "foundry_settlements:hive_jelly"
         | "foundry_settlements:rice"
         | "foundry_settlements:corn"
         | "foundry_settlements:soybean"
