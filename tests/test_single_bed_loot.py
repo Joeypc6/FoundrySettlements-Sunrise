@@ -7,7 +7,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 class BedLootTests(unittest.TestCase):
     def test_bed_tables_filter_head_and_preserve_explosion_condition(self):
-        for name in ('sleeping_spot', 'single_bed'):
+        for name in ('sleeping_spot', 'single_bed', 'bedroll'):
             with self.subTest(bed=name):
                 block = f'foundry_settlements:{name}'
                 table = json.loads((ROOT / f'data/foundry_settlements/loot_table/blocks/{name}.json').read_text(encoding='utf-8'))

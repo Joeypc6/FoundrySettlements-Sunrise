@@ -30,7 +30,7 @@ class BedrollDataTests(unittest.TestCase):
                 self.assertEqual(block['shapes']['values'][f'{facing},{part}'], boxes)
         loot = read(f'data/{NS}/loot_table/blocks/bedroll.json')['pools'][0]['entries'][0]
         self.assertEqual(loot['name'], f'{NS}:bedroll')
-        self.assertEqual(loot['conditions'][0]['properties'], {'part': 'head'})
+        self.assertEqual(loot['condition']['properties'], {'part': 'head'})
         self.assertEqual(read(f'data/{NS}/recipe/bedroll.json')['result']['id'], f'{NS}:bedroll')
 
 

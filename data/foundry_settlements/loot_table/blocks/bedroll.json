@@ -7,22 +7,18 @@
         {
           "type": "minecraft:item",
           "name": "foundry_settlements:bedroll",
-          "conditions": [
-            {
-              "condition": "minecraft:block_state_property",
-              "block": "foundry_settlements:bedroll",
-              "properties": {
-                "part": "head"
-              }
+          "condition": {
+            "type": "minecraft:block_state_property",
+            "block": "foundry_settlements:bedroll",
+            "properties": {
+              "part": "head"
             }
-          ]
+          }
         }
       ],
-      "conditions": [
-        {
-          "condition": "minecraft:survives_explosion"
-        }
-      ]
+      "condition": {
+        "type": "minecraft:survives_explosion"
+      }
     }
   ],
   "random_sequence": "foundry_settlements:blocks/bedroll"
