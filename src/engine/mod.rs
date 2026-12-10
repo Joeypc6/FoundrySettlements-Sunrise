@@ -613,6 +613,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
             state::save(host, state);
         }
     });
+    mobs::cure::drain(host, level, time);
     // VILLAGES-V1 / V2
     villages::run(host, level, village_writes);
     village_extras::tick(host);

@@ -1063,6 +1063,8 @@ pub struct Camp {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub infected: Vec<super::infected::Infected>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cures: Vec<super::mobs::cure::Treatment>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub golem_orders: Vec<super::mobs::GolemOrder>,
     #[serde(default, skip_serializing_if = "super::mobs::MobEventClock::is_empty")]
     pub mob_events: super::mobs::MobEventClock,
@@ -1224,6 +1226,7 @@ impl Camp {
             pens: BTreeMap::new(),
             troughs: Default::default(),
             infected: Vec::new(),
+            cures: Vec::new(),
             golem_orders: Vec::new(),
             mob_events: Default::default(),
             dangers: Vec::new(),

@@ -1675,6 +1675,35 @@ impl World for SunriseWorld<'_, '_> {
         self.cargo.get_mut(&uuid).and_then(|cargo| cargo.take_one(host, item)).map(|_| ()).ok_or_else(|| Reason::WaitingFor(item.to_owned()))
     }
 
+    fn cure_target_uuid(&self, handle: u64) -> Option<u128> {
+        let uuid = self.known.borrow().get(&handle).copied()?;
+        let host = self.host.borrow();
+        self.level.entity_by_uuid(&**host, EntityUuid(uuid)).map(|_| uuid)
+    }
+
+    fn cure_patient_at_bed(&self, handle: u64, bed: Pos) -> bool {
+        let Some(uuid) = self.cure_target_uuid(handle) else { return false };
+        let host = self.host.borrow();
+        let host: &dyn ServerHost = &**host;
+        self.level.entity_by_uuid(host, EntityUuid(uuid)).is_some_and(|entity| {
+            entity.tags(host).is_some_and(|tags| tags.contains(crate::core::animals::TAG_DOWNED))
+                && entity.position(host).is_some_and(|pos| crate::core::animals::rescue::is_on_bed(pos, bed))
+        })
+    }
+
+    fn consume_cure_items(&mut self, c: ColonistId, medicine: &str) -> Result<(), Reason> {
+        let host = self.host.borrow();
+        let host: &dyn Host = &**host;
+        let uuid = *self.uuids.get(&c).ok_or(Reason::Unloaded)?;
+        let cargo = self.cargo.get_mut(&uuid).ok_or(Reason::Unloaded)?;
+        let apple = cargo.take_one(host, "minecraft:golden_apple").ok_or_else(|| Reason::WaitingFor("minecraft:golden_apple".into()))?;
+        if cargo.take_one(host, medicine).is_none() {
+            cargo.add(apple);
+            return Err(Reason::WaitingFor(medicine.into()));
+        }
+        Ok(())
+    }
+
     fn craft(&mut self, c: ColonistId, recipe: &Recipe) -> Result<(), Reason> {
         // The game's recipe makes the output (components and all); the inputs come out of cargo.
         let output = self.stack_of(&recipe.output, recipe.count).ok_or_else(|| Reason::Refused("unknown output".into()))?;
