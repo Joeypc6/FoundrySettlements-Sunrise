@@ -954,7 +954,12 @@ pub fn all() -> Vec<CommandRegistration> {
             let key = word(cmd, "key").unwrap_or_default().to_owned();
             let answer = with_state(|state| match word(cmd, "value") {
                 None => state.rules.describe(&key),
-                Some(v) => state.rules.set(&key, v).inspect(|_| state.dirty = true),
+                Some(v) => state.rules.set(&key, v).inspect(|_| {
+                    state.dirty = true;
+                    if key == "old_dangers" {
+                        for camp in &mut state.camps { camp.rt.rules.old_dangers = state.rules.old_dangers; }
+                    }
+                }),
             });
             match answer {
                 Ok(l) => {
@@ -2526,15 +2531,31 @@ pub fn all() -> Vec<CommandRegistration> {
             let held = living.with_hand_item(&*host, Hand::Main, |v| v.project()).flatten().ok_or_else(|| Box::new(tr!("message.foundry_settlements.gift_hold", "Hold what you want to give.")))?;
             let item = held.item().id(&*host).unwrap_or_default().to_owned();
             let count = held.count();
-            let _ = living.set_hand_item(host, Hand::Main, None);
+            let resource = ItemResource::of(&held);
             let now = level.game_time(&*host).unwrap_or(0).max(0) as u64;
-            with_state(|state| {
-                state.cargo.entry(uuid).or_default().add(held);
-                if let Some(i) = camp_of(state, player.uuid(), Some(me)) {
-                    state.camps[i].gifted(id, player.uuid(), &item, now);
+            let accepted = with_state(|state| {
+                let Some(i) = camp_of(state, player.uuid(), Some(me)) else { return None };
+                let cargo = state.cargo.entry(uuid).or_default();
+                if cargo.inv_free(&*host, &resource) < count {
+                    return Some(false);
                 }
+                let mut staged = super::state::Cargo { stacks: cargo.stacks.clone(), ..Default::default() };
+                if staged.inv_add(&*host, &held) != count {
+                    return Some(false);
+                }
+                if !matches!(living.set_hand_item(host, Hand::Main, None), Ok(true)) {
+                    return None;
+                }
+                cargo.stacks = staged.stacks;
+                state.camps[i].gifted(id, player.uuid(), &item, now);
                 state.dirty = true;
+                Some(true)
             });
+            match accepted {
+                Some(true) => {}
+                Some(false) => return fail(tr!("status.foundry_settlements.no_storage_space", "No storage space.")),
+                None => return fail(tr!("message.foundry_settlements.cant_give", "You can't give anything.")),
+            }
             say(host, tr!("message.foundry_settlements.gift_taken", "%s gratefully takes %s %s.", name, count, short(&item)));
             Ok(1)
         }),

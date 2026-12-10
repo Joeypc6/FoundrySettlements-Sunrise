@@ -585,7 +585,7 @@ mod tests {
 
         // Stockpile chest inside a stockpile zone AND in rt.stockpiles.
         let sp = [2, 64, 0];
-        camp.zones.push(Zone { id: 1, kind: ZoneKind::Stockpile, min: [2, 64, 0], max: [4, 64, 0] });
+        camp.zones.push(Zone { name: None, id: 1, kind: ZoneKind::Stockpile, min: [2, 64, 0], max: [4, 64, 0] });
         camp.rt.stockpiles.push(sp);
         w.containers.insert(sp, [("minecraft:bread".into(), 10), ("minecraft:iron_sword".into(), 1)].into());
         w.qualities.insert(sp, vec![("minecraft:iron_sword".into(), 4, 1)]);

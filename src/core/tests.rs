@@ -19,9 +19,12 @@ struct Mock {
     night: bool,
     blocks: HashMap<Pos, BlockView>,
     containers: HashMap<Pos, Counts>,
+    storage_pairs: HashMap<Pos, Vec<Pos>>,
+    foreign_storage: Vec<Pos>,
     pos: HashMap<ColonistId, Vec3>,
     target: HashMap<ColonistId, Pos>,
     cargo: HashMap<ColonistId, Counts>,
+    refuse_cargo_replacement: bool,
     /// Colonists that can't move (no path).
     frozen: Vec<ColonistId>,
     asleep: HashMap<ColonistId, Pos>,
@@ -102,6 +105,7 @@ struct Mock {
     repaths: Vec<(ColonistId, u64)>,
     /// Crawling: the last walk order's speed, and each colonist's (prone, crawling) body.
     walk_speeds: HashMap<ColonistId, f64>,
+    sprinting: HashMap<ColonistId, bool>,
     bodies_down: HashMap<ColonistId, (bool, bool)>,
     /// KIDNAP K4: last child scale flag written per colonist.
     child_scales: HashMap<ColonistId, bool>,
@@ -355,12 +359,18 @@ impl World for Mock {
         self.pos.get(&c).copied()
     }
     fn walk_to(&mut self, c: ColonistId, target: Pos, speed: f64) {
+        self.sprinting.insert(c, false);
         self.walk_speeds.insert(c, speed);
         if self.target.insert(c, target) != Some(target) {
             self.since.insert(c, self.time);
         }
     }
+    fn sprint_to(&mut self, c: ColonistId, target: Pos, speed: f64) {
+        self.walk_to(c, target, speed);
+        self.sprinting.insert(c, true);
+    }
     fn stop(&mut self, c: ColonistId) {
+        self.sprinting.insert(c, false);
         self.target.remove(&c);
     }
     fn walk_progress(&self, c: ColonistId) -> Option<u64> {
@@ -436,6 +446,11 @@ impl World for Mock {
         }
         self.blocks.insert(pos, BlockView::Air);
         Ok(())
+    }
+    fn storage_members(&self, p: Pos) -> Vec<Pos> { self.storage_pairs.get(&p).cloned().unwrap_or_else(|| vec![p]) }
+    fn foreign_claim(&self, p: Pos, _own: Pos) -> bool { self.foreign_storage.contains(&p) }
+    fn is_colony_storage(&self, p: Pos) -> bool {
+        self.block(p).id() == Some("minecraft:chest")
     }
     fn container(&self, p: Pos) -> Option<Counts> {
         self.containers.get(&p).cloned()
@@ -853,6 +868,17 @@ impl World for Mock {
             Some(v) => v.clone(),
             None => quality_stack::stock_from_counts(self, stockpiles, colonists),
         }
+    }
+    fn replace_cargo_item(&mut self, c: ColonistId, input: &str, output: &str) -> Result<(), Reason> {
+        if self.refuse_cargo_replacement {
+            return Err(Reason::NoStorageSpace);
+        }
+        if self.cargo(c).get(input).copied().unwrap_or(0) == 0 {
+            return Err(Reason::WaitingFor(input.into()));
+        }
+        self.consume(c, input)?;
+        add(self.cargo.entry(c).or_default(), output, 1);
+        Ok(())
     }
     fn consume(&mut self, c: ColonistId, item: &str) -> Result<(), Reason> {
         if sub(self.cargo.entry(c).or_default(), item, 1) == 0 {

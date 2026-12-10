@@ -67,10 +67,12 @@ pub mod raid_world;
 pub mod raider_goals;
 pub mod raider_render;
 pub mod raiders;
+pub mod revival;
 pub mod perish;
 pub mod lang;
 pub mod part_block;
 pub mod part_item;
+pub mod legacy_bodies;
 pub mod part_player;
 pub mod pathing;
 pub mod placement;
@@ -183,6 +185,7 @@ pub fn register(r: &mut dyn Registrar, cx: &RegistrationContext) {
     state::register(r);
     gore::register(r);
     screens::register(r);
+    revival::register(r);
     citizens::register(r);
     corpse_render::register(r);
     townhall::register(r);
@@ -612,6 +615,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
             state::save(host, state);
         }
     });
+    mobs::cure::drain(host, level, time);
     // VILLAGES-V1 / V2
     villages::run(host, level, village_writes);
     village_extras::tick(host);
@@ -628,6 +632,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
     faction_npcs::tick(host, level, time);
     raider_render::sync(host, level, time);
     preview::sync(host, level, time);
+    zone_tool::sync_overlays(host, level, time);
     // FILTH-FL3
     filth::slow_pass(host, level, time);
     // BURN2

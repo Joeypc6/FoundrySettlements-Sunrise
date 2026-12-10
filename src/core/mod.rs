@@ -47,6 +47,9 @@ pub mod turned;
 // KIDNAP (end)
 pub mod carried;
 pub mod claims;
+pub mod colony_chests;
+#[cfg(test)]
+mod colony_chests_tests;
 pub mod map;
 pub mod colony_build;
 pub mod colony_distance;
@@ -111,6 +114,7 @@ pub mod mind;
 pub mod modules;
 pub mod operations;
 pub mod part_items;
+pub mod legacy_bodies;
 pub mod part_models;
 pub mod part_spoil;
 pub mod pathing;
@@ -119,6 +123,7 @@ pub mod perish;
 pub mod permissions;
 pub mod poison;
 pub mod power;
+pub mod pvp;
 pub mod power_machines;
 pub mod work_spot;
 pub mod zone_tool;
@@ -782,7 +787,8 @@ impl Reason {
             Reason::GuardsNoWeapons => Line::new("status.foundry_settlements.guards_no_weapons", "Guards have no weapons"),
             Reason::NoPathToHive => Line::new("status.foundry_settlements.no_path_to_hive", "No path to the hive"),
             Reason::InsectsInRock => Line::new("status.foundry_settlements.insects_in_rock", "Insects in the rock"),
-            Reason::Refused(why) => Line::new("status.foundry_settlements.refused", "Refused: %s").with(refusal(why)),
+            Reason::Refused(why) => mobs::cure::refusal_line(why)
+                .unwrap_or_else(|| Line::new("status.foundry_settlements.refused", "Refused: %s").with(refusal(why))),
         }
     }
 }
@@ -860,6 +866,10 @@ pub trait World {
     fn colonist_pos(&self, c: ColonistId) -> Option<Vec3>;
     /// Steer the colonist's own navigation toward `target` (it opens doors itself).
     fn walk_to(&mut self, c: ColonistId, target: Pos, speed: f64);
+    /// Walk urgently, using the entity's sprint state where available.
+    fn sprint_to(&mut self, c: ColonistId, target: Pos, speed: f64) {
+        self.walk_to(c, target, speed);
+    }
     /// Release the colonist's steering.
     fn stop(&mut self, c: ColonistId);
     /// When the colonist last gained new ground along its own path; `None` while it has none.
@@ -919,6 +929,9 @@ pub trait World {
         Vec::new()
     }
     /// The counts in a container, `None` when there's no container there.
+    fn storage_in_chunk(&self, _chunk: [i32; 2]) -> Option<Vec<Pos>> { None }
+    fn is_colony_storage(&self, _pos: Pos) -> bool { false }
+    fn storage_members(&self, pos: Pos) -> Vec<Pos> { vec![pos] }
     fn container(&self, p: Pos) -> Option<Counts>;
     /// The stacks in the container at `p` that carry a quality other than Normal, as
     /// `(item, Quality::index, count)` (the ledger's `Lot::q`); empty where the world has none.
@@ -1064,6 +1077,9 @@ pub trait World {
         let _ = (around, radius);
         Vec::new()
     }
+    fn cure_patients_in_claim(&self, _claim: &claims::Claim) -> Vec<Creature> {
+        Vec::new()
+    }
     /// Whether nothing solid is between the colonist's eyes and the creature.
     fn sees(&self, c: ColonistId, target: u64) -> bool {
         let _ = (c, target);
@@ -1110,10 +1126,26 @@ pub trait World {
         let _ = (kind, inputs, width);
         None
     }
+    /// Atomically replaces one input with one output; on failure cargo is unchanged.
+    fn replace_cargo_item(&mut self, _c: ColonistId, _input: &str, _output: &str) -> Result<(), Reason> {
+        Err(Reason::Refused("cargo replacement unsupported".into()))
+    }
     /// Uses up one `item` from the colonist's cargo (paper for study).
     fn consume(&mut self, c: ColonistId, item: &str) -> Result<(), Reason> {
         let _ = (c, item);
         Err(Reason::Refused("consuming unsupported".into()))
+    }
+    fn cure_patient_in_claim(&self, _handle: u64, _claim: &claims::Claim) -> bool {
+        true
+    }
+    fn cure_target_uuid(&self, _handle: u64) -> Option<u128> {
+        None
+    }
+    fn cure_patient_at_bed(&self, _handle: u64, _bed: Pos) -> bool {
+        false
+    }
+    fn consume_cure_items(&mut self, _c: ColonistId, _medicine: &str) -> Result<(), Reason> {
+        Err(Reason::Refused("cure supplies unsupported".into()))
     }
     /// Crafts `recipe` once from the colonist's cargo (inputs out, output in), by the game's recipe.
     fn craft(&mut self, c: ColonistId, recipe: &Recipe) -> Result<(), Reason> {
@@ -1371,6 +1403,9 @@ pub trait World {
     fn stock_give(&mut self, at: Pos, item: &str, n: u32) -> u32 {
         let _ = (at, item, n);
         0
+    }
+    fn stock_exchange(&mut self, _take: &[(Pos, String, u32)], _give: &[(Pos, String, u32)]) -> bool {
+        false
     }
     /// Drops what no stockpile container had room for at `at` (nothing traded for is lost).
     fn stock_spill(&mut self, at: Pos, item: &str, n: u32) {
@@ -1777,7 +1812,7 @@ pub const COOKABLE: [(&str, &str); 10] = [
 ];
 
 /// Furnace fuels a cook uses, in the order it prefers them.
-pub const FUELS: [&str; 4] = ["minecraft:coal", "minecraft:charcoal", "minecraft:oak_log", "minecraft:oak_planks"];
+pub const FUELS: [&str; 5] = ["minecraft:coal", "minecraft:charcoal", "minecraft:oak_log", "minecraft:oak_planks", animals::volatile_oil::VOLATILE_OIL];
 
 /// Crops a grower plants: seed item, crop block.
 pub const CROPS: [(&str, &str); 8] = [

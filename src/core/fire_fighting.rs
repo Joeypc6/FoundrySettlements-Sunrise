@@ -601,7 +601,7 @@ impl Camp {
         let mut stages = Vec::new();
         let mut reserved = Vec::new();
         let take = |from: Pos, item: &str, stages: &mut Vec<Stage>, reserved: &mut Vec<(Pos, String, u32)>| {
-            stages.push(Stage::new(from, Action::Take { from, face: super::Face::Up, item: item.to_owned(), count: 1 }));
+            stages.push(self.supply_take_stage(w, from, item.to_owned(), 1));
             reserved.push((from, item.to_owned(), 1));
         };
         if !cargo.contains_key(WATER_BUCKET) {
@@ -704,8 +704,7 @@ impl Camp {
             return Ok(true);
         }
         let id = self.colonists[i].id;
-        w.consume(id, WATER_BUCKET)?;
-        w.give(id, BUCKET, None)?;
+        w.replace_cargo_item(id, WATER_BUCKET, BUCKET)?;
         w.gesture(id, [f64::from(pos[0]) + 0.5, f64::from(pos[1]) + 0.5, f64::from(pos[2]) + 0.5], true);
         self.rt.fight.splashes.push(pos);
         let beside: Vec<Pos> = self.fires.fires.iter().map(|f| f.at).filter(|&p| p != pos && chebyshev(p, pos) <= 1).collect();
@@ -724,8 +723,7 @@ impl Camp {
         if !w.is_water(water) {
             return Err(Reason::Refused("no water there".into()));
         }
-        w.consume(id, BUCKET)?;
-        w.give(id, WATER_BUCKET, None)?;
+        w.replace_cargo_item(id, BUCKET, WATER_BUCKET)?;
         Ok(true)
     }
 
@@ -739,7 +737,7 @@ impl Camp {
         let here = w.colonist_pos(c.id).map(block_of).unwrap_or(self.center);
         let (from, item) = [WATER_BUCKET, BUCKET].into_iter().find_map(|item| self.source(w, item, here, &[]).map(|(p, _)| (p, item)))?;
         self.reserve(from, item, 1);
-        let stage = Stage::new(from, Action::Take { from, face: super::Face::Up, item: item.to_owned(), count: 1 });
+        let stage = self.supply_take_stage(w, from, item.to_owned(), 1);
         Some(Task::new(TaskKind::Gear, vec![stage], vec![(from, item.to_owned(), 1)], now))
     }
 

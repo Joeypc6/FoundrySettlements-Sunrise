@@ -11,6 +11,51 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Mutex;
 
+fn replace_cargo_stack(host: &dyn Host, cargo: &mut Cargo, input: &str, output: &str) -> Result<(), Reason> {
+    let mut staged = Cargo { stacks: cargo.stacks.clone(), ..Default::default() };
+    staged.take_one(host, input).ok_or_else(|| Reason::WaitingFor(input.to_owned()))?;
+    let key = Identifier::parse(output).ok().and_then(|id| host.item_key(&id)).ok_or_else(|| Reason::Refused("unknown output".into()))?;
+    let stack = ItemStack::new(key, 1).ok_or_else(|| Reason::Refused("unknown output".into()))?;
+    if staged.inv_add(host, &stack) != 1 {
+        return Err(Reason::NoStorageSpace);
+    }
+    cargo.stacks = staged.stacks;
+    Ok(())
+}
+
+#[cfg(test)]
+mod replacement_tests {
+    use super::*;
+    use mod_api::prelude::ItemsHost;
+    use mod_api::testing::FakeHost;
+
+    #[test]
+    fn replacement_respects_capacity_and_reuses_a_freed_slot() {
+        let mut host = FakeHost::new();
+        let stone_id = Identifier::parse("minecraft:stone").unwrap();
+        let sword_id = Identifier::parse("minecraft:diamond_sword").unwrap();
+        host.registries.resolve_items(vec![stone_id.clone(), sword_id.clone()]).unwrap();
+        host.registries.item_component("minecraft:diamond_sword", "minecraft:max_stack_size", Tag::Int(1));
+        let stone = ItemResource::of(&ItemStack::of(host.item_key(&stone_id).unwrap()));
+        let sword = ItemResource::of(&ItemStack::of(host.item_key(&sword_id).unwrap()));
+        let mut cargo = Cargo { hand: Some(sword.to_stack(1).unwrap()), last_swing: 42, ..Default::default() };
+        assert_eq!(cargo.inv_add(&host, &stone.to_stack(960).unwrap()), 960);
+        assert!(matches!(replace_cargo_stack(&host, &mut cargo, "minecraft:stone", "minecraft:diamond_sword"), Err(Reason::NoStorageSpace)));
+        assert_eq!(cargo.inv_count(&stone), 960);
+        assert_eq!(cargo.inv_count(&sword), 0);
+        assert_eq!(cargo.inv_take(&stone, 63), 63);
+        assert!(replace_cargo_stack(&host, &mut cargo, "minecraft:stone", "minecraft:diamond_sword").is_ok());
+        assert_eq!(cargo.inv_count(&stone), 896);
+        assert_eq!(cargo.inv_count(&sword), 1);
+        assert_eq!(cargo.stacks.len(), Cargo::SLOTS);
+        assert!(sword.matches(cargo.hand.as_ref().unwrap()));
+        assert_eq!(cargo.last_swing, 42);
+        assert!(matches!(replace_cargo_stack(&host, &mut cargo, "minecraft:missing", "minecraft:stone"), Err(Reason::WaitingFor(_))));
+        assert_eq!(cargo.inv_count(&stone), 896);
+        assert_eq!(cargo.inv_count(&sword), 1);
+    }
+}
+
 /// One camp's view of its level for one tick.
 pub struct SunriseWorld<'h, 'c> {
     pub host: RefCell<&'h mut dyn ServerHost>,
@@ -160,8 +205,10 @@ impl<'h, 'c> SunriseWorld<'h, 'c> {
                         if !matches!(living.set_equipment(host, EquipmentSlot::MainHand, Some(lost.clone())), Ok(true)) {
                             // Can't hold it: carry it instead, never lose it.
                             let cargo = self.cargo.entry(uuid).or_default();
-                            cargo.hand = None;
-                            cargo.add(lost);
+                            if cargo.inv_free(host, &ItemResource::of(&lost)) >= lost.count() {
+                                cargo.inv_add(host, &lost);
+                                cargo.hand = None;
+                            }
                         }
                     }
                 }
@@ -228,40 +275,41 @@ impl<'h, 'c> SunriseWorld<'h, 'c> {
     /// A tool out of cargo, or out of the main hand (`true`: put what's left back in the hand).
     fn equip_inner(&mut self, c: ColonistId, slot: Slot, item: Option<&str>) -> Result<(), Reason> {
         let living = self.living(c).ok_or(Reason::Unloaded)?;
-        let new = match item {
-            Some(i) => {
-                let host = self.host.borrow();
-                let host: &dyn Host = &**host;
-                let uuid = *self.uuids.get(&c).ok_or(Reason::Unloaded)?;
-                Some(self.cargo.get_mut(&uuid).and_then(|cargo| cargo.take_one(host, i)).ok_or_else(|| Reason::WaitingFor(i.to_owned()))?)
+        let uuid = *self.uuids.get(&c).ok_or(Reason::Unloaded)?;
+        let old = {
+            let host = self.host.borrow();
+            living.with_equipment(&**host, slot_of(slot), |v| v.project()).flatten()
+        };
+        let (new, previous) = {
+            let host = self.host.borrow();
+            let cargo = self.cargo.entry(uuid).or_default();
+            let previous = cargo.stacks.clone();
+            let new = match item {
+                Some(i) => Some(cargo.take_one(&**host, i).ok_or_else(|| Reason::WaitingFor(i.to_owned()))?),
+                None => None,
+            };
+            if let Some(ref old) = old {
+                if cargo.inv_free(&**host, &ItemResource::of(old)) < old.count() {
+                    cargo.stacks = previous;
+                    return Err(Reason::Refused("inventory full".into()));
+                }
             }
-            None => None,
+            (new, previous)
         };
         let host = &mut **self.host.get_mut();
-        let old = living.with_equipment(&*host, slot_of(slot), |v| v.project()).flatten();
-        match living.set_equipment(host, slot_of(slot), new.clone()) {
-            Ok(true) => {
-                if slot == Slot::MainHand {
-                    if let Some(cargo) = self.cargo_mut(c) {
-                        cargo.hand = new.clone();
-                    }
-                }
-                if let Some(old) = old {
-                    if let Some(cargo) = self.cargo_mut(c) {
-                        cargo.add(old);
-                    }
-                }
-                Ok(())
-            }
-            _ => {
-                if let Some(new) = new {
-                    if let Some(cargo) = self.cargo_mut(c) {
-                        cargo.add(new);
-                    }
-                }
-                Err(Reason::Refused("can't wear that".into()))
-            }
+        if !matches!(living.set_equipment(host, slot_of(slot), new.clone()), Ok(true)) {
+            self.cargo.entry(uuid).or_default().stacks = previous;
+            return Err(Reason::Refused("can't wear that".into()));
         }
+        let host = &**self.host.borrow();
+        let cargo = self.cargo.entry(uuid).or_default();
+        if slot == Slot::MainHand {
+            cargo.hand = new;
+        }
+        if let Some(old) = old {
+            cargo.inv_add(host, &old);
+        }
+        Ok(())
     }
 
 
@@ -347,16 +395,25 @@ impl<'h, 'c> SunriseWorld<'h, 'c> {
                 std::ops::ControlFlow::Continue(())
             });
         }
+        let Some(uuid) = self.uuids.get(&c).copied() else { return };
         let host = &mut **self.host.get_mut();
-        let mut gathered = Vec::new();
-        for (e, stack) in found {
-            if e.discard(host) {
-                gathered.push(stack);
-            }
-        }
-        if let Some(cargo) = self.cargo_mut(c) {
-            for s in gathered {
-                cargo.add(s);
+        if host.current_transaction(|_, _| ()).is_some() { return; }
+        let cargo = self.cargo.entry(uuid).or_default();
+        for (e, mut stack) in found {
+            let accepted = stack.count().min(cargo.inv_free(&*host, &ItemResource::of(&stack)));
+            if accepted == 0 { continue; }
+            let remaining = stack.count() - accepted;
+            let removed = if remaining == 0 {
+                e.discard(host)
+            } else if let Some(item) = host.item_entity(e) {
+                let mut rest = stack.clone();
+                rest.set_count(remaining).is_ok() && matches!(item.set_stack(host, Some(rest)), Ok(true))
+            } else {
+                false
+            };
+            if removed {
+                stack.set_count(accepted).expect("nonempty stack");
+                cargo.inv_add(&*host, &stack);
             }
         }
     }
@@ -440,12 +497,19 @@ impl World for SunriseWorld<'_, '_> {
 
     fn walk_to(&mut self, c: ColonistId, target: Pos, speed: f64) {
         if let Some(&e) = self.entities.get(&c) {
-            super::pathing::walk(&mut **self.host.get_mut(), self.level, e, target, speed, self.time);
+            super::pathing::walk(&mut **self.host.get_mut(), self.level, e, target, speed, self.time, Some(false));
+        }
+    }
+
+    fn sprint_to(&mut self, c: ColonistId, target: Pos, speed: f64) {
+        if let Some(&e) = self.entities.get(&c) {
+            super::pathing::walk(&mut **self.host.get_mut(), self.level, e, target, speed, self.time, Some(true));
         }
     }
 
     fn stop(&mut self, c: ColonistId) {
         if let Some(&e) = self.entities.get(&c) {
+            let _ = e.set_sprinting(&mut **self.host.get_mut(), false);
             super::pathing::stop(&mut **self.host.get_mut(), self.level, e);
         }
     }
@@ -669,6 +733,43 @@ impl World for SunriseWorld<'_, '_> {
         tally.into_iter().map(|((i, q), n)| (i, q, n)).collect()
     }
 
+    fn storage_in_chunk(&self, chunk: [i32; 2]) -> Option<Vec<Pos>> {
+        let x = chunk[0].checked_mul(16)?;
+        let z = chunk[1].checked_mul(16)?;
+        let positions = {
+            let host = self.host.borrow();
+            let host: &dyn Host = &**host;
+            if !self.level.is_loaded(host, [x, 0, z]) {
+                return None;
+            }
+            self.level.block_entities(host, [x, i32::MIN, z], [x.checked_add(16)?, i32::MAX, z.checked_add(16)?])?
+                .into_iter().map(|e| e.pos).collect::<Vec<_>>()
+        };
+        Some(positions.into_iter().filter(|&p| self.is_colony_storage(p) && self.storage_members(p).into_iter().min() == Some(p)).collect())
+    }
+
+    fn is_colony_storage(&self, p: Pos) -> bool {
+        let host = self.host.borrow();
+        let host: &dyn Host = &**host;
+        let Some(state) = self.level.block_state(host, p) else { return false };
+        let Some(id) = state.block().id(host) else { return false };
+        matches!(id, "minecraft:chest" | "minecraft:trapped_chest" | "minecraft:barrel" | "minecraft:shulker_box")
+            || (id.starts_with("minecraft:") && id.ends_with("_shulker_box"))
+            || super::fire::block_in_tag(host, self.level, p, "foundry_settlements:colony_storage")
+    }
+
+    fn storage_members(&self, p: Pos) -> Vec<Pos> {
+        let mut host = self.host.borrow_mut();
+        let host: &mut dyn ServerHost = &mut **host;
+        let Some(cap) = self.level.capability(host, &ITEMS, p, None) else { return Vec::new() };
+        let mut members = vec![p];
+        for slot in 0..cap.size(host) {
+            if let Some(backing) = cap.backing(host, slot) {
+                if !members.contains(&backing.pos) { members.push(backing.pos); }
+            }
+        }
+        members
+    }
     fn container(&self, p: Pos) -> Option<Counts> {
         let mut host = self.host.borrow_mut();
         let host: &mut dyn ServerHost = &mut **host;
@@ -697,9 +798,14 @@ impl World for SunriseWorld<'_, '_> {
 
     fn take(&mut self, c: ColonistId, from: Pos, face: Face, item: &str, n: u32) -> Result<u32, Reason> {
         let level = self.level;
-        let mut taken: Vec<ItemStack> = Vec::new();
+        let uuid = *self.uuids.get(&c).ok_or(Reason::Unloaded)?;
+        let cargo = self.cargo.entry(uuid).or_default();
+        let mut moved = 0;
         {
             let host = &mut **self.host.get_mut();
+            if host.current_transaction(|_, _| ()).is_some() {
+                return Err(Reason::Refused("transaction already open".into()));
+            }
             let cap = level.capability(host, &ITEMS, from, direction(face)).ok_or(Reason::NoStation)?;
             let mut left = n;
             // Clean pieces first, tainted armour only when no other is left.
@@ -712,22 +818,18 @@ impl World for SunriseWorld<'_, '_> {
                 if item_id(host, &res).as_deref() != Some(item) || stack_quality::resource_tainted(&res) != tainted {
                     continue;
                 }
-                let want = left;
-                let got = host
-                    .transaction(|h, tx| cap.extract(h, tx, &res, want).map_err(|_| ()))
-                    .unwrap_or(0);
-                if got > 0 {
-                    if let Some(stack) = res.to_stack(got) {
-                        taken.push(stack);
-                    }
+                let want = left.min(cargo.inv_free(&*host, &res));
+                if want == 0 { continue; }
+                let taken = host.transaction(|h, tx| {
+                    let got = cap.extract_at(h, tx, i, &res, want).map_err(|_| ())?;
+                    if got == 0 { return Ok(None); }
+                    res.to_stack(got).map(Some).ok_or(())
+                });
+                if let Ok(Some(stack)) = taken {
+                    let got = cargo.inv_add(&*host, &stack);
+                    moved += got;
                     left -= got;
                 }
-            }
-        }
-        let moved: u32 = taken.iter().map(ItemStack::count).sum();
-        if let Some(cargo) = self.cargo_mut(c) {
-            for s in taken {
-                cargo.add(s);
             }
         }
         Ok(moved)
@@ -1433,6 +1535,19 @@ impl World for SunriseWorld<'_, '_> {
         out
     }
 
+    fn cure_patients_in_claim(&self, claim: &crate::core::claims::Claim) -> Vec<Creature> {
+        let mut host = self.host.borrow_mut();
+        let Ok(patients) = super::mobs::cure::downed_in_claim(&mut **host, self.level, claim) else {
+            return Vec::new();
+        };
+        let mut known = self.known.borrow_mut();
+        patients.into_iter().map(|patient| {
+            let handle = creature_handle(patient.uuid);
+            known.insert(handle, patient.uuid);
+            Creature { handle, kind: "minecraft:zombie_villager".into(), pos: patient.pos, downed: true, ..Default::default() }
+        }).collect()
+    }
+
     fn items(&self, around: Pos, radius: i32) -> Vec<Loose> {
         let r = radius as f64;
         let min = [around[0] as f64 - r, around[1] as f64 - 6.0, around[2] as f64 - r];
@@ -1464,6 +1579,7 @@ impl World for SunriseWorld<'_, '_> {
     }
 
     fn pick_up(&mut self, c: ColonistId, handle: u64) -> Result<u32, Reason> {
+        let uuid = *self.uuids.get(&c).ok_or(Reason::Unloaded)?;
         let e = self.creature(handle).ok_or(Reason::Refused("gone".into()))?;
         let me = self.colonist_pos(c).ok_or(Reason::Unloaded)?;
         let stack = {
@@ -1476,13 +1592,18 @@ impl World for SunriseWorld<'_, '_> {
             host.item_entity(e).and_then(|i| i.with_stack(host, |v| v.project())).flatten().ok_or(Reason::Refused("gone".into()))?
         };
         let host = &mut **self.host.get_mut();
+        if host.current_transaction(|_, _| ()).is_some() {
+            return Err(Reason::Refused("transaction already open".into()));
+        }
+        let cargo = self.cargo.entry(uuid).or_default();
+        if cargo.inv_free(&*host, &ItemResource::of(&stack)) < stack.count() {
+            return Ok(0);
+        }
         if !e.discard(host) {
             return Err(Reason::Refused("gone".into()));
         }
         let n = stack.count();
-        if let Some(cargo) = self.cargo_mut(c) {
-            cargo.add(stack);
-        }
+        cargo.inv_add(&*host, &stack);
         Ok(n)
     }
 
@@ -1624,6 +1745,14 @@ impl World for SunriseWorld<'_, '_> {
         Some(Recipe { inputs: counts.into_iter().collect(), output, count: found.output.count() })
     }
 
+    fn replace_cargo_item(&mut self, c: ColonistId, input: &str, output: &str) -> Result<(), Reason> {
+        let host = self.host.borrow();
+        let host: &dyn Host = &**host;
+        let uuid = *self.uuids.get(&c).ok_or(Reason::Unloaded)?;
+        let cargo = self.cargo.get_mut(&uuid).ok_or_else(|| Reason::WaitingFor(input.to_owned()))?;
+        replace_cargo_stack(host, cargo, input, output)
+    }
+
     fn consume(&mut self, c: ColonistId, item: &str) -> Result<(), Reason> {
         let host = self.host.borrow();
         let host: &dyn Host = &**host;
@@ -1631,30 +1760,65 @@ impl World for SunriseWorld<'_, '_> {
         self.cargo.get_mut(&uuid).and_then(|cargo| cargo.take_one(host, item)).map(|_| ()).ok_or_else(|| Reason::WaitingFor(item.to_owned()))
     }
 
+    fn cure_patient_in_claim(&self, handle: u64, claim: &crate::core::claims::Claim) -> bool {
+        let Some(uuid) = self.known.borrow().get(&handle).copied() else { return false };
+        let host = self.host.borrow();
+        let host: &dyn ServerHost = &**host;
+        self.level.entity_by_uuid(host, EntityUuid(uuid)).is_some_and(|entity| {
+            entity.is_alive(host) == Some(true)
+                && host.living(entity).is_some()
+                && entity.kind(host).and_then(|kind| kind.id(host)).is_some_and(|kind| kind.as_str() == "minecraft:zombie_villager")
+                && entity.tags(host).is_some_and(|tags| tags.contains(crate::core::animals::TAG_DOWNED))
+                && !super::animals::is_corpse(host, entity)
+                && entity.position(host).is_some_and(|pos| pos.iter().all(|v| v.is_finite()) && claim.holds(pos.map(|v| v.floor() as i32)))
+        })
+    }
+
+    fn cure_target_uuid(&self, handle: u64) -> Option<u128> {
+        let uuid = self.known.borrow().get(&handle).copied()?;
+        let host = self.host.borrow();
+        self.level.entity_by_uuid(&**host, EntityUuid(uuid)).map(|_| uuid)
+    }
+
+    fn cure_patient_at_bed(&self, handle: u64, bed: Pos) -> bool {
+        let Some(uuid) = self.cure_target_uuid(handle) else { return false };
+        let host = self.host.borrow();
+        let host: &dyn ServerHost = &**host;
+        self.level.entity_by_uuid(host, EntityUuid(uuid)).is_some_and(|entity| {
+            entity.tags(host).is_some_and(|tags| tags.contains(crate::core::animals::TAG_DOWNED))
+                && entity.position(host).is_some_and(|pos| crate::core::animals::rescue::is_on_bed(pos, bed))
+        })
+    }
+
+    fn consume_cure_items(&mut self, c: ColonistId, medicine: &str) -> Result<(), Reason> {
+        let host = self.host.borrow();
+        let host: &dyn Host = &**host;
+        let uuid = *self.uuids.get(&c).ok_or(Reason::Unloaded)?;
+        let cargo = self.cargo.get_mut(&uuid).ok_or(Reason::Unloaded)?;
+        let mut staged = Cargo { stacks: cargo.stacks.clone(), ..Default::default() };
+        staged.take_one(host, "minecraft:golden_apple").ok_or_else(|| Reason::WaitingFor("minecraft:golden_apple".into()))?;
+        staged.take_one(host, medicine).ok_or_else(|| Reason::WaitingFor(medicine.into()))?;
+        cargo.stacks = staged.stacks;
+        Ok(())
+    }
+
     fn craft(&mut self, c: ColonistId, recipe: &Recipe) -> Result<(), Reason> {
-        // The game's recipe makes the output (components and all); the inputs come out of cargo.
         let output = self.stack_of(&recipe.output, recipe.count).ok_or_else(|| Reason::Refused("unknown output".into()))?;
-        let mut taken = Vec::new();
+        let host = self.host.borrow();
+        let host: &dyn Host = &**host;
+        let uuid = *self.uuids.get(&c).ok_or(Reason::Unloaded)?;
+        let cargo = self.cargo.get_mut(&uuid).ok_or(Reason::Unloaded)?;
+        let mut staged = Cargo { stacks: cargo.stacks.clone(), ..Default::default() };
         for (item, n) in &recipe.inputs {
             for _ in 0..*n {
-                match self.consume(c, item) {
-                    Ok(()) => taken.push(item.clone()),
-                    Err(e) => {
-                        for t in taken {
-                            if let Some(s) = self.stack_of(&t, 1) {
-                                if let Some(cargo) = self.cargo_mut(c) {
-                                    cargo.add(s);
-                                }
-                            }
-                        }
-                        return Err(e);
-                    }
-                }
+                staged.take_one(host, item).ok_or_else(|| Reason::WaitingFor(item.clone()))?;
             }
         }
-        if let Some(cargo) = self.cargo_mut(c) {
-            cargo.add(output);
+        if staged.inv_free(host, &ItemResource::of(&output)) < output.count() {
+            return Err(Reason::NoStorageSpace);
         }
+        staged.inv_add(host, &output);
+        cargo.stacks = staged.stacks;
         Ok(())
     }
     fn give(&mut self, c: ColonistId, item: &str, label: Option<&str>) -> Result<(), Reason> {
@@ -1893,7 +2057,10 @@ impl World for SunriseWorld<'_, '_> {
         let host = &mut **self.host.get_mut();
         let Some(cap) = level.capability(host, &ITEMS, p, None) else { return 0 };
         let Some(res) = cap.resource(host, slot) else { return 0 };
-        host.transaction(|h, tx| cap.extract_at(h, tx, slot, &res, n).map_err(|_| ())).unwrap_or(0)
+        let oil = item_id(&*host, &res).as_deref() == Some(crate::core::animals::volatile_oil::VOLATILE_OIL);
+        let burned = host.transaction(|h, tx| cap.extract_at(h, tx, slot, &res, n).map_err(|_| ())).unwrap_or(0);
+        if oil && burned > 0 { crate::engine::animals::volatile_oil::burned_stack(host, level, p, burned); }
+        burned
     }
 
     fn item_in_tag(&self, item: &str, tag: &str) -> bool {
@@ -1946,12 +2113,21 @@ impl World for SunriseWorld<'_, '_> {
             Ok(None) => return Err(Reason::Refused("no fishing table".into())),
             Err(e) => return Err(Reason::Refused(format!("{e:?}"))),
         };
+        let host = self.host.borrow();
+        let uuid = *self.uuids.get(&c).ok_or(Reason::Unloaded)?;
+        let cargo = self.cargo.get_mut(&uuid).ok_or(Reason::Unloaded)?;
+        let mut staged = Cargo { stacks: cargo.stacks.clone(), ..Default::default() };
         let mut caught = Vec::new();
         for stack in stacks {
-            let Some(item) = stack.item().id(&**self.host.borrow()).map(str::to_owned) else { continue };
+            let item = stack.item().id(&**host).ok_or_else(|| Reason::Refused("unknown loot".into()))?.to_owned();
+            if staged.inv_free(&**host, &ItemResource::of(&stack)) < stack.count() {
+                return Err(Reason::NoStorageSpace);
+            }
+            staged.inv_add(&**host, &stack);
             caught.push((item, stack.count()));
-            self.cargo_mut(c).ok_or(Reason::Unloaded)?.add(stack);
         }
+        cargo.stacks = staged.stacks;
+        drop(host);
         self.gesture(c, at, true);
         Ok(caught)
     }
@@ -1974,7 +2150,15 @@ impl World for SunriseWorld<'_, '_> {
             .item_key(&Identifier::parse(item_id).map_err(|_| Reason::Refused("bad item".into()))?)
             .ok_or_else(|| Reason::Refused("unknown ink sac".into()))?;
         let stack = ItemStack::new(key, 1).ok_or_else(|| Reason::Refused("empty stack".into()))?;
-        self.cargo_mut(c).ok_or(Reason::Unloaded)?.add(stack);
+        {
+            let host = self.host.borrow();
+            let uuid = *self.uuids.get(&c).ok_or(Reason::Unloaded)?;
+            let cargo = self.cargo.get_mut(&uuid).ok_or(Reason::Unloaded)?;
+            if cargo.inv_free(&**host, &ItemResource::of(&stack)) < stack.count() {
+                return Err(Reason::NoStorageSpace);
+            }
+            cargo.inv_add(&**host, &stack);
+        }
         let at = [f64::from(water[0]) + 0.5, f64::from(water[1]) + 0.5, f64::from(water[2]) + 0.5];
         self.gesture(c, at, true);
         Ok(vec![(item_id.to_owned(), 1)])
@@ -2207,7 +2391,7 @@ impl World for SunriseWorld<'_, '_> {
         let (level, now) = (self.level, self.time);
         let host = &mut **self.host.get_mut();
         if let Some(e) = level.entity_by_uuid(&*host, EntityUuid(uuid)) {
-            super::pathing::walk(host, level, e, target, speed, now);
+            super::pathing::walk(host, level, e, target, speed, now, None);
         }
     }
 
@@ -2659,6 +2843,31 @@ impl World for SunriseWorld<'_, '_> {
         let host = &mut **self.host.get_mut();
         let Some(cap) = level.capability(host, &ITEMS, at, direction(Face::Up)) else { return 0 };
         host.transaction(|h, tx| cap.insert(h, tx, &res, n).map_err(|_| ())).unwrap_or(0)
+    }
+
+    fn stock_exchange(&mut self, take: &[(Pos, String, u32)], give: &[(Pos, String, u32)]) -> bool {
+        let Some(outputs) = give.iter().map(|(p, item, n)| self.trade_stack(item, 1).map(|s| (*p, ItemResource::of(&s), *n))).collect::<Option<Vec<_>>>() else { return false };
+        let level = self.level;
+        let host = &mut **self.host.get_mut();
+        host.transaction(|h, tx| {
+            for (pos, item, count) in take {
+                let cap = level.capability(h, &ITEMS, *pos, direction(Face::Up)).ok_or(())?;
+                let mut left = *count;
+                for slot in 0..cap.size(h) {
+                    if left == 0 { break; }
+                    let Some(resource) = cap.resource(h, slot) else { continue };
+                    if item_id(h, &resource).as_deref() != Some(item.as_str()) { continue; }
+                    let got = cap.extract(h, tx, &resource, left).map_err(|_| ())?;
+                    left = left.saturating_sub(got);
+                }
+                if left != 0 { return Err(()); }
+            }
+            for (pos, resource, count) in &outputs {
+                let cap = level.capability(h, &ITEMS, *pos, direction(Face::Up)).ok_or(())?;
+                if cap.insert(h, tx, resource, *count).map_err(|_| ())? != *count { return Err(()); }
+            }
+            Ok(())
+        }).is_ok()
     }
 
     fn stock_spill(&mut self, at: Pos, item: &str, n: u32) {

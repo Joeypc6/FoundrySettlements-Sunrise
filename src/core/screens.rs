@@ -15,6 +15,7 @@ pub enum Screen {
     Citizens,
     Colonist(ColonistId),
     Stock,
+    StockStorage(u16),
     Research,
     /// Build orders, zones and workplaces.
     Orders,
@@ -75,6 +76,7 @@ pub enum Screen {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Click {
     Nothing,
+    ToggleStorage { pos: super::Pos },
     Open(Screen),
     /// Left or right click on a priority: the next or previous number, or on/off with simple priorities.
     Priority { id: ColonistId, work: Work },
@@ -208,10 +210,12 @@ pub struct Live {
     pub health: Vec<(ColonistId, f32, f32)>,
     /// Worn and held gear per colonist.
     pub gear: Vec<(ColonistId, Vec<(Slot, String)>)>,
+    pub inventory: Vec<(ColonistId, Vec<(String, u32)>)>,
     /// The stockpile's contents.
     pub stock: Counts,
     /// Detailed colony stock across all storage kinds (for the Stock tab).
     pub stock_entries: Vec<super::stock::StockEntry>,
+    pub storage_access: Vec<(super::Pos, bool)>,
     /// Build progress per order: id, blocks in place, blocks in all.
     pub orders: Vec<(u32, u32, u32)>,
     /// The bills the open hut's Upgrade, Repair and Remove would build (the adapter knows the styles).
@@ -226,6 +230,7 @@ pub struct Live {
     pub viewer_pos: Option<super::Pos>,
     /// Live pack animal state for the Pack page (`core/mobs/ui_pack.rs`).
     pub pack: Option<super::mobs::ui_pack::PackLive>,
+    pub herd: Vec<super::animals::ui_tab::HerdLive>,
 }
 
 /// The materials of one hut's actions: the next level (Upgrade) and the standing building (Repair, Remove).
@@ -271,6 +276,7 @@ pub fn apply_by(camp: &mut Camp, player: u128, screen: Screen, click: &Click, ri
 
 fn apply_click(camp: &mut Camp, player: u128, screen: Screen, click: &Click, right: bool, styled: Styled) -> Option<Screen> {
     match click {
+        Click::ToggleStorage { .. } => Some(screen),
         Click::Nothing => Some(screen),
         Click::Open(s) => Some(*s),
         Click::Close => None,

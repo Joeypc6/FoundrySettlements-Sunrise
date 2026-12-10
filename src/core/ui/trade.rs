@@ -238,6 +238,12 @@ pub(super) fn page<'a>(mut b: Rows<'a>, live: &Live) -> Sheet<'a> {
                     },
                     Click::Trade(Act::AdjustItem { item: item.clone(), delta: 0 }),
                 );
+                let limit = camp.trade.limits.get(item);
+                let buy = limit.and_then(|l| l.buy_to).map_or_else(|| "-".to_owned(), |n| n.to_string());
+                let sell = limit.and_then(|l| l.sell_to).map_or_else(|| "-".to_owned(), |n| n.to_string());
+                let tip = Some(Txt::from(line!("ui.foundry_settlements.trade_limit_tip", "Left click raises the limit; right click lowers or disables it. Buying above the sell limit pauses automatic trade.")));
+                b.button(None, Txt::from(line!("ui.foundry_settlements.trade_buy_limit", "Buy %s up to %s", item_name(item), buy)), tip.clone(), Click::Trade(Act::AdjustLimit { item: item.clone(), buy: true }), can_trade, false);
+                b.button(None, Txt::from(line!("ui.foundry_settlements.trade_sell_limit", "Sell %s above %s", item_name(item), sell)), tip, Click::Trade(Act::AdjustLimit { item: item.clone(), buy: false }), can_trade, false);
             }
 
             // Slaver captives (buyable on trader side).
