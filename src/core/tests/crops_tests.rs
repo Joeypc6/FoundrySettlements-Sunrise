@@ -67,7 +67,7 @@ fn crop_growth_stops_below_min_temp_and_scales_with_fertility_and_light() {
 
 #[test]
 fn retuned_vanilla_crop_yields_respect_bounds_and_config_percent() {
-    assert_eq!(CROP_DEFS.len(), 8);
+    assert_eq!(CROP_DEFS.len(), 9);
     let potato = crops::def("minecraft:potatoes").unwrap();
     let wheat = crops::def("minecraft:wheat").unwrap();
 
@@ -203,8 +203,8 @@ fn wild_grass_drops_survival_seeds_and_jade_reports_crop_status() {
     assert!(grass_seed_drop("minecraft:stone", 0.0, 0.0).is_none());
     assert!(grass_seed_drop("minecraft:short_grass", 0.5, 0.0).is_none());
     let mut seen = std::collections::HashSet::new();
-    for i in 0..4 {
-        let s = grass_seed_drop("minecraft:short_grass", 0.01, (i as f32 + 0.1) / 4.0).expect("seed");
+    for i in 0..SURVIVAL_SEEDS.len() {
+        let s = grass_seed_drop("minecraft:short_grass", 0.01, (i as f32 + 0.1) / SURVIVAL_SEEDS.len() as f32).expect("seed");
         seen.insert(s);
     }
     assert_eq!(seen.len(), SURVIVAL_SEEDS.len());
@@ -246,4 +246,23 @@ fn bulk_traders_offer_and_price_new_crops_and_research_applies() {
     ] {
         assert_eq!(research_effects::drop_kind(block), Some(DropKind::Crop));
     }
+}
+
+#[test]
+fn healing_herb_requires_skill_and_harvests_medicine() {
+    let herb = crops::def("foundry_settlements:healing_herb").unwrap();
+    assert_eq!(herb.produce, "foundry_settlements:herbal_medicine");
+    assert_eq!(growth_rate(herb, 0.0, 15, FERTILITY_HYDRATED, 100), 0.0);
+    assert!(growth_rate(herb, 20.0, 15, FERTILITY_HYDRATED, 100) > 0.0);
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    camp.colonists[0].set_skill(Work::Farm, 3);
+    camp.add_zone(ZoneKind::Farm, [2, 63, 2], [2, 64, 2]);
+    m.blocks.insert([2, 63, 2], BlockView::Block { id: "minecraft:farmland".into(), mature: false });
+    stock(&mut m, herb.seed, 4);
+    assert!(!run(&mut camp, &mut m, 600, |_, m| matches!(m.blocks.get(&[2, 64, 2]), Some(BlockView::Block { id, .. }) if id == herb.id)));
+    camp.colonists[0].set_skill(Work::Farm, 4);
+    assert!(run(&mut camp, &mut m, 600, |_, m| matches!(m.blocks.get(&[2, 64, 2]), Some(BlockView::Block { id, .. }) if id == herb.id)));
+    m.blocks.insert([2, 64, 2], BlockView::Block { id: herb.id.into(), mature: true });
+    assert!(run(&mut camp, &mut m, 600, |camp, m| m.containers[&STOCK].get(herb.produce).copied().unwrap_or(0) > 0 || camp.colonists.iter().any(|c| m.cargo(c.id).get(herb.produce).copied().unwrap_or(0) > 0)));
 }

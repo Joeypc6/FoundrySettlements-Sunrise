@@ -114,6 +114,7 @@ impl Kind {
                 ("foundry_settlements:corn_seeds", 8),
                 ("foundry_settlements:strawberry_seeds", 8),
                 ("foundry_settlements:soybean_seeds", 8),
+                ("foundry_settlements:healing_herb_seeds", 8),
             ],
             Kind::Combat => &[
                 ("minecraft:iron_sword", 1),
@@ -259,7 +260,8 @@ pub fn value(item: &str) -> Option<u32> {
         | "foundry_settlements:rice_seeds"
         | "foundry_settlements:corn_seeds"
         | "foundry_settlements:strawberry_seeds"
-        | "foundry_settlements:soybean_seeds" => 2,
+        | "foundry_settlements:soybean_seeds"
+        | "foundry_settlements:healing_herb_seeds" => 2,
         "minecraft:apple" | "minecraft:oak_log" | "foundry_settlements:strawberry" => 3,
         "minecraft:string" | "minecraft:white_wool" | "minecraft:bread" | "foundry_settlements:rice_bowl" => 5,
         "minecraft:coal" | "minecraft:redstone" | "minecraft:gunpowder" | "minecraft:glowstone_dust" | "minecraft:lapis_lazuli" | "foundry_settlements:roasted_corn" => 6,

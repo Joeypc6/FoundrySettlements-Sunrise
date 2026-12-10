@@ -295,6 +295,34 @@ pub fn find(read: &dyn Fn(Pos) -> Cell, at: Vec3, goal: Pos) -> Option<Path> {
     Some(Path { nodes, complete })
 }
 
+/// Find the nearest reachable dry, supported cell using the walking grid.
+pub fn bank(read: &dyn Fn(Pos) -> Cell, at: Vec3) -> Option<Pos> {
+    let mut grid = Grid::new(read);
+    let start = grid.start(at)?;
+    let mut open = BinaryHeap::from([Reverse((0i64, start))]);
+    let mut best = HashMap::from([(start, 0i64)]);
+    let mut next = Vec::new();
+    let mut visited = 0;
+    while let Some(Reverse((cost, p))) = open.pop() {
+        if best[&p] != cost { continue; }
+        if p != start && grid.cell(p).kind != Kind::Water && grid.floor(p).is_some() {
+            return Some(p);
+        }
+        visited += 1;
+        if visited >= MAX_VISITED { break; }
+        grid.neighbours(p, &mut next);
+        for &(q, step) in &next {
+            if (0..3).any(|i| (q[i] - start[i]).abs() > 16) { continue; }
+            let new_cost = cost + (step * 1000.0) as i64;
+            if best.get(&q).is_none_or(|old| new_cost < *old) {
+                best.insert(q, new_cost);
+                open.push(Reverse((new_cost, q)));
+            }
+        }
+    }
+    None
+}
+
 /// What the game should do with the colonist this tick.
 #[derive(Clone, PartialEq, Debug)]
 pub enum Order {
