@@ -34,6 +34,7 @@ pub mod props;
 pub mod building;
 pub mod burns;
 pub mod camp;
+pub mod attack_speed;
 pub mod loose_items;
 // KIDNAP (begin)
 pub mod births;
@@ -103,6 +104,7 @@ pub mod hearth;
 pub mod heating;
 pub mod hostility;
 pub mod draft;
+pub mod bow_draw;
 pub mod ranged;
 pub mod icebox;
 pub mod infection;
@@ -848,6 +850,10 @@ pub fn short(id: &str) -> &str {
 /// The game, as the camp sees it. Reads are cheap; actions run the game's own rules and say what
 /// actually happened. Implemented by `crate::engine` and by the tests' mock.
 pub trait World {
+    /// Atomically consume the doctor's serum and restore the corpse using the player revival policy; failure must change nothing.
+    fn revive_doctor(&mut self, _camp: &mut camp::Camp, _doctor: ColonistId, _corpse: u32, _pos: Pos, _now: u64) -> Result<(), Reason> {
+        Err(Reason::Refused("revival backend unavailable".into()))
+    }
     /// Game time in ticks.
     fn time(&self) -> u64;
     /// Loaded generator positions in the claim around `heart`.
@@ -982,6 +988,10 @@ pub trait World {
     }
     /// Sets the active colonist's Mining skill while breaking an ore block so `block_drops` can scale yield.
     fn set_active_mining_skill(&mut self, _skill: Option<u32>) {}
+    /// Ticks between melee attacks, using an estimate when item attributes are unavailable.
+    fn melee_attack_pace(&self, c: ColonistId) -> u64 {
+        camp::attack_pace(self.equipment(c).get(&Slot::MainHand).map(String::as_str))
+    }
     /// What the colonist wears and holds, by slot.
     fn equipment(&self, c: ColonistId) -> std::collections::BTreeMap<Slot, String> {
         let _ = c;
@@ -1087,14 +1097,19 @@ pub trait World {
     fn cure_patients_in_claim(&self, _claim: &claims::Claim) -> Vec<Creature> {
         Vec::new()
     }
+    fn ranged_target_uuid(&self, _handle: u64) -> Option<u128> { None }
+    fn ranged_ammo(&self, c: ColonistId) -> Option<String> {
+        let cargo = self.cargo(c);
+        ranged::AMMO.into_iter().find(|id| cargo.get(*id).is_some_and(|n| *n > 0)).map(str::to_owned)
+    }
     /// Whether nothing solid is between the colonist's eyes and the creature.
     fn sees(&self, c: ColonistId, target: u64) -> bool {
         let _ = (c, target);
         true
     }
     /// Looses one `arrow` from the colonist's cargo at `from` with `velocity` (blocks per tick).
-    fn shoot(&mut self, c: ColonistId, from: Vec3, velocity: Vec3, arrow: &str, weapon: &str) -> Result<(), Reason> {
-        let _ = (c, from, velocity, arrow, weapon);
+    fn shoot(&mut self, c: ColonistId, from: Vec3, velocity: Vec3, arrow: &str, weapon: &str, wear: i32) -> Result<(), Reason> {
+        let _ = (c, from, velocity, arrow, weapon, wear);
         Err(Reason::Refused("shooting unsupported".into()))
     }
     /// The colonist hits the creature with what it holds; whether the hit landed.
@@ -1832,7 +1847,7 @@ pub const COOKABLE: [(&str, &str); 10] = [
 pub const FUELS: [&str; 5] = ["minecraft:coal", "minecraft:charcoal", "minecraft:oak_log", "minecraft:oak_planks", animals::volatile_oil::VOLATILE_OIL];
 
 /// Crops a grower plants: seed item, crop block.
-pub const CROPS: [(&str, &str); 8] = [
+pub const CROPS: [(&str, &str); 9] = [
     ("minecraft:wheat_seeds", "minecraft:wheat"),
     ("minecraft:potato", "minecraft:potatoes"),
     ("minecraft:carrot", "minecraft:carrots"),
@@ -1841,6 +1856,7 @@ pub const CROPS: [(&str, &str); 8] = [
     ("foundry_settlements:corn_seeds", "foundry_settlements:corn"),
     ("foundry_settlements:strawberry_seeds", "foundry_settlements:strawberry"),
     ("foundry_settlements:soybean_seeds", "foundry_settlements:soybean"),
+    ("foundry_settlements:healing_herb_seeds", "foundry_settlements:healing_herb"),
 ];
 
 // RC2 traders and RC3 events.

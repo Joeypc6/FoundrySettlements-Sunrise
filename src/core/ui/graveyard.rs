@@ -5,6 +5,7 @@ use super::paper::{Row, Rows, Tone};
 use super::registry::SectionDef;
 use super::view::Txt;
 use crate::core::camp::Workplace;
+use crate::core::screens::Click;
 
 pub const RESTING: SectionDef = SectionDef {
     tab: hut::HOME.id,
@@ -20,6 +21,11 @@ pub const RESTING: SectionDef = SectionDef {
 
 fn resting(b: &mut Rows, w: &Workplace) {
     let camp = b.camp;
+    for corpse in camp.corpses.iter().filter(|c| c.placed && camp.can_revive_corpse(c.id).is_ok()) {
+        let marked = camp.revival_marks.contains(&corpse.id);
+        let click = Click::RevivalMark { corpse: corpse.id, pos: corpse.pos, mark: !marked };
+        b.button(Some(Txt::lit(corpse.name.clone())), Txt::key(if marked { "ui.foundry_settlements.revival_unmark" } else { "ui.foundry_settlements.revival_mark" }), None, click, true, marked);
+    }
     let mut any = false;
     for r in camp.burials.iter().rev().filter(|r| r.hut == Some(w.id)).take(60) {
         any = true;

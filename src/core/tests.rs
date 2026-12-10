@@ -14,6 +14,8 @@ struct Mock {
     /// Arrows loosed: who, and with what velocity.
     shots: Vec<(ColonistId, Vec3)>,
     shot_meta: Vec<(String, String)>,
+    missing_ranged_identity: bool,
+    ranged_identity_offset: u128,
     time: u64,
     day_time: Option<u64>,
     night: bool,
@@ -192,13 +194,17 @@ struct RaidMock {
 }
 
 impl World for Mock {
+    fn ranged_target_uuid(&self, handle: u64) -> Option<u128> {
+        (!self.missing_ranged_identity && self.creatures.iter().any(|c| c.handle == handle)).then_some(u128::from(handle) + self.ranged_identity_offset)
+    }
     fn item_in_tag(&self, item: &str, tag: &str) -> bool {
         tag == crate::core::ranged::WEAPONS && matches!(item, "minecraft:bow" | "minecraft:crossbow")
     }
-    fn shoot(&mut self, c: ColonistId, _from: Vec3, velocity: Vec3, arrow: &str, weapon: &str) -> Result<(), Reason> {
+    fn shoot(&mut self, c: ColonistId, _from: Vec3, velocity: Vec3, arrow: &str, weapon: &str, wear: i32) -> Result<(), Reason> {
         self.consume(c, arrow)?;
         self.shots.push((c, velocity));
         self.shot_meta.push((arrow.to_owned(), weapon.to_owned()));
+        let _ = self.wear_tool(c, weapon, wear);
         Ok(())
     }
     fn raider_spawn(&mut self, raider: &raids::Spawn) -> Vec<u128> {
