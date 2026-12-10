@@ -43,7 +43,7 @@ pub(super) fn drain(host: &mut dyn ServerHost, camp: &mut Camp) {
             Text::literal(who),
             material
         );
-        super::tell(host, camp, || question.append(Text::literal(" ")).append(buttons()));
+        super::tell(host, camp, || question.clone().append(Text::literal(" ")).append(buttons()));
     }
 }
 
