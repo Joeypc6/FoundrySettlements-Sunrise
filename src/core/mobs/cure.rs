@@ -27,12 +27,20 @@ pub(crate) fn refusal_line(why: &str) -> Option<Line> {
 }
 
 pub(crate) fn plan(camp: &mut Camp, w: &dyn World, board: &mut Vec<Job>) {
+    let claim = crate::core::claims::Claim::of(camp);
+    let mut patients = w.cure_patients_in_claim(&claim);
+    for animal in &camp.rt.downed_animals {
+        if !patients.iter().any(|p| p.handle == animal.handle) {
+            patients.push(animal.clone());
+        }
+    }
     let has_doctor = camp.colonists.iter().any(|c| c.skill(Work::Doctor) >= 3);
-    let has_patient = camp.rt.downed_animals.iter().any(|a| {
+    let has_patient = patients.iter().any(|a| {
         a.kind == "minecraft:zombie_villager"
             && a.downed
             && !a.corpse
-            && crate::core::claims::Claim::of(camp).holds(block_of(a.pos))
+            && claim.holds(block_of(a.pos))
+            && w.cure_patient_in_claim(a.handle, &claim)
             && w.cure_target_uuid(a.handle).is_some()
     });
     let no_doctor = has_patient && !has_doctor;
@@ -44,11 +52,12 @@ pub(crate) fn plan(camp: &mut Camp, w: &dyn World, board: &mut Vec<Job>) {
         return;
     }
     let mut chosen = Vec::new();
-    for a in &camp.rt.downed_animals {
+    for a in &patients {
         if a.kind != "minecraft:zombie_villager"
             || !a.downed
             || a.corpse
-            || !crate::core::claims::Claim::of(camp).holds(block_of(a.pos))
+            || !claim.holds(block_of(a.pos))
+            || !w.cure_patient_in_claim(a.handle, &claim)
         {
             continue;
         }

@@ -1076,6 +1076,9 @@ pub trait World {
         let _ = (around, radius);
         Vec::new()
     }
+    fn cure_patients_in_claim(&self, _claim: &claims::Claim) -> Vec<Creature> {
+        Vec::new()
+    }
     /// Whether nothing solid is between the colonist's eyes and the creature.
     fn sees(&self, c: ColonistId, target: u64) -> bool {
         let _ = (c, target);
@@ -1126,6 +1129,9 @@ pub trait World {
     fn consume(&mut self, c: ColonistId, item: &str) -> Result<(), Reason> {
         let _ = (c, item);
         Err(Reason::Refused("consuming unsupported".into()))
+    }
+    fn cure_patient_in_claim(&self, _handle: u64, _claim: &claims::Claim) -> bool {
+        true
     }
     fn cure_target_uuid(&self, _handle: u64) -> Option<u128> {
         None

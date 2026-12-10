@@ -7,6 +7,7 @@ use crate::core::{BlockView, ColonistId, Counts, Face, Pos, Reason, Vec3, Work, 
 struct TestWorld {
     consumed: usize,
     missing_apple: bool,
+    patients: Vec<crate::core::Creature>,
 }
 
 impl World for TestWorld {
@@ -61,6 +62,9 @@ impl World for TestWorld {
     }
     fn sleep(&mut self, _: ColonistId, _: Option<Pos>) -> Result<(), Reason> {
         Ok(())
+    }
+    fn cure_patients_in_claim(&self, _: &crate::core::claims::Claim) -> Vec<crate::core::Creature> {
+        self.patients.clone()
     }
     fn cure_target_uuid(&self, handle: u64) -> Option<u128> {
         Some(handle as u128)
@@ -276,4 +280,60 @@ fn missing_golden_apple_uses_the_dedicated_cure_refusal() {
         ),
         Err(Reason::Refused("cure:no_apple".into()))
     );
+}
+
+#[test]
+fn claim_discovery_plans_distant_patients_and_deduplicates_nearby() {
+    for pos in [[60.5, 64.0, 0.5], [0.5, 120.0, 0.5]] {
+        let mut camp = Camp::new(1, "Test", [0, 64, 0]);
+        camp.enlist(1, "Ada", 0);
+        camp.colonists[0].set_skill(Work::Doctor, 3);
+        let bed = [1, 64, 0];
+        camp.rt.beds.push(bed);
+        camp.rt.doctor_beds.push(bed);
+        let patient = crate::core::Creature { handle: 42, kind: "minecraft:zombie_villager".into(), pos, downed: true, ..Default::default() };
+        let w = TestWorld { patients: vec![patient.clone()], ..Default::default() };
+        let mut board = Vec::new();
+        cure::plan(&mut camp, &w, &mut board);
+        assert_eq!(board.len(), 1);
+        assert_eq!(board[0].at, crate::core::camp::block_of(pos));
+        assert!(matches!(board[0].key, JobKey::Cure { target: 42 }));
+        camp.rt.downed_animals.push(patient);
+        board.clear();
+        cure::plan(&mut camp, &w, &mut board);
+        assert_eq!(board.len(), 1);
+    }
+}
+
+#[test]
+fn out_of_claim_or_invalid_patients_cannot_trigger_notice() {
+    let mut camp = Camp::new(1, "Test", [0, 64, 0]);
+    let w = TestWorld { patients: vec![
+        crate::core::Creature { handle: 42, kind: "minecraft:zombie_villager".into(), pos: [1000.0, 64.0, 0.0], downed: true, ..Default::default() },
+        crate::core::Creature { handle: 43, kind: "minecraft:zombie_villager".into(), pos: [0.0, 64.0, 0.0], downed: false, ..Default::default() },
+    ], ..Default::default() };
+    let mut board = Vec::new();
+    cure::plan(&mut camp, &w, &mut board);
+    assert!(board.is_empty());
+    assert!(camp.rt.notices.is_empty());
+}
+
+#[test]
+fn discovered_patient_resumes_saved_treatment_without_more_supplies() {
+    let mut camp = Camp::new(1, "Test", [0, 64, 0]);
+    camp.enlist(1, "Ada", 0);
+    camp.colonists[0].set_skill(Work::Doctor, 3);
+    let bed = [1, 64, 0];
+    camp.cures.push(Treatment { zombie: 42, bed, started: 10, progress: 5 });
+    let mut loaded: Camp = serde_json::from_value(serde_json::to_value(&camp).unwrap()).unwrap();
+    loaded.rt.beds.push(bed);
+    loaded.rt.doctor_beds.push(bed);
+    let w = TestWorld { patients: vec![crate::core::Creature { handle: 42, kind: "minecraft:zombie_villager".into(), pos: [60.0, 120.0, 0.0], downed: true, ..Default::default() }], ..Default::default() };
+    let mut board = Vec::new();
+    cure::plan(&mut loaded, &w, &mut board);
+    assert_eq!(board.len(), 1);
+    let mut stages = Vec::new();
+    cure::stage(&mut loaded, 0, &board[0], &w, &Counts::new(), &mut stages, &mut Vec::new()).unwrap();
+    assert_eq!(stages.len(), 1);
+    assert!(matches!(stages[0].action, Action::CureMob { target: 42, .. }));
 }
