@@ -2208,6 +2208,7 @@ impl Camp {
             if was_down && !finished && c.body.death().is_none() {
                 let kind = match hit_kind {
                     super::body::HitKind::Wound(d) => d,
+                    super::body::HitKind::Profiled(profile) => profile.injury,
                     _ => super::body::Damage::Blunt,
                 };
                 let frac = c.body.health_fraction();

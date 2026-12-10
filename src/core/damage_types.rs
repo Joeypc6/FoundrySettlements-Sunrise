@@ -12,10 +12,14 @@ pub enum ArmourCategory {
     Heat,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Profile {
     pub armour: ArmourCategory,
     pub injury: Damage,
+    pub bleed: Option<f32>,
+    pub pain: Option<f32>,
+    pub organ_reach: Option<bool>,
+    pub spread: f32,
 }
 
 #[derive(Deserialize)]
@@ -23,6 +27,14 @@ pub struct Profile {
 struct Row {
     armour: ArmourCategory,
     injury: Injury,
+    #[serde(default)]
+    bleed: Option<f32>,
+    #[serde(default)]
+    pain: Option<f32>,
+    #[serde(default)]
+    organ_reach: Option<bool>,
+    #[serde(default)]
+    spread: f32,
 }
 
 #[derive(Deserialize)]
@@ -49,6 +61,10 @@ impl From<Row> for Profile {
         Self {
             armour: row.armour,
             injury,
+            bleed: row.bleed,
+            pain: row.pain,
+            organ_reach: row.organ_reach,
+            spread: row.spread,
         }
     }
 }
@@ -82,6 +98,12 @@ impl Registry {
             return Err(format!("invalid namespaced damage profile id: {id}"));
         }
         let row: Row = serde_json::from_str(json).map_err(|error| error.to_string())?;
+        if [row.bleed, row.pain].into_iter().flatten().any(|v| !v.is_finite() || v < 0.0) {
+            return Err("damage multipliers must be finite and nonnegative".into());
+        }
+        if !row.spread.is_finite() || !(0.0..=0.5).contains(&row.spread) {
+            return Err("spread must be finite and between 0 and 0.5".into());
+        }
         self.profiles.insert(id.to_owned(), row.into());
         Ok(())
     }
@@ -149,7 +171,13 @@ impl SourceRegistry {
     /// Resolve after explicit equipment profiles; on None use damage_kind with the original source, weapon and attacker.
     pub fn resolve(&self, id: &str, profiles: &Registry) -> Option<HitKind> {
         match self.rules.get(id)? {
-            SourceRule::Profile(row) => profiles.get(&row.profile).map(|profile| HitKind::Wound(profile.injury)),
+            SourceRule::Profile(row) => profiles.get(&row.profile).map(|profile| {
+                if profile.bleed.is_none() && profile.pain.is_none() && profile.organ_reach.is_none() && profile.spread == 0.0 {
+                    HitKind::Wound(profile.injury)
+                } else {
+                    HitKind::Profiled(*profile)
+                }
+            }),
             SourceRule::Special(row) => Some(match row.special {
                 Special::Diffuse => HitKind::Diffuse,
                 Special::Instant => HitKind::Instant,

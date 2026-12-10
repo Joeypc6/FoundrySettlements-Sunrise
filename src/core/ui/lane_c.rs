@@ -49,7 +49,7 @@ pub fn view(camp: &Camp, screen: Screen, live: &Live, t: &mut Targets, camp_titl
         Screen::Requests => (camp_title, Body::Requests(orders::requests(camp, &mut t.ext))),
         Screen::Rooms | Screen::Room(_) => (camp_title, Body::Rooms(rooms::rooms(camp, screen, &mut t.ext))),
         Screen::Research => {
-            let (title, body) = research::research(camp, &mut t.ext);
+            let (title, body) = research::research(camp, live, &mut t.ext);
             (title, Body::Research(body))
         }
         _ => return None,

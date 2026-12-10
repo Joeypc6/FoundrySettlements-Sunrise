@@ -6,6 +6,7 @@ core unit test for pure logic (`cargo test --lib`). Status: Done / Partial / Tod
 
 | # | Area | Feature | Status | Evidence |
 |---|------|---------|--------|----------|
+| 422 | Combat | Data-driven damage types | Partial | Namespaced profiles and source rules, wound bleeding and pain modifiers, organ eligibility, and post-armour parent spread; focused tests pending |
 | 492 | Combat | Material ikwas and spears | Partial | Generated items and recipes for five materials; PC verification remains |
 | 491 | Combat | Material knives, gladii and longswords | Partial | English and German names for steel, plasteel, uranium, jade and gold; gameplay integration and PC verification remain |
 | **M1 Camp** |||||
