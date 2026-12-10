@@ -350,16 +350,25 @@ impl<'h, 'c> SunriseWorld<'h, 'c> {
                 std::ops::ControlFlow::Continue(())
             });
         }
+        let Some(uuid) = self.uuids.get(&c).copied() else { return };
         let host = &mut **self.host.get_mut();
-        let mut gathered = Vec::new();
-        for (e, stack) in found {
-            if e.discard(host) {
-                gathered.push(stack);
-            }
-        }
-        if let Some(cargo) = self.cargo_mut(c) {
-            for s in gathered {
-                cargo.add(s);
+        if host.current_transaction(|_, _| ()).is_some() { return; }
+        let cargo = self.cargo.entry(uuid).or_default();
+        for (e, mut stack) in found {
+            let accepted = stack.count().min(cargo.inv_free(&*host, &ItemResource::of(&stack)));
+            if accepted == 0 { continue; }
+            let remaining = stack.count() - accepted;
+            let removed = if remaining == 0 {
+                e.discard(host)
+            } else if let Some(item) = host.item_entity(e) {
+                let mut rest = stack.clone();
+                rest.set_count(remaining).is_ok() && matches!(item.set_stack(host, Some(rest)), Ok(true))
+            } else {
+                false
+            };
+            if removed {
+                stack.set_count(accepted).expect("nonempty stack");
+                cargo.inv_add(&*host, &stack);
             }
         }
     }
