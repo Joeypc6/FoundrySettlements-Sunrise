@@ -7,6 +7,7 @@
 //! what the server sent; the topic ids stay in `Ext::nodes`.
 
 use super::lane_c::Ext;
+use super::research_layout::Graph;
 use super::view::Txt;
 use super::wire::{Reader, Writer};
 use crate::core::camp::Camp;
@@ -87,6 +88,7 @@ pub struct NodeDetail {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Research {
+    pub graph: Graph,
     pub branches: Vec<BranchTab>,
     pub branch: u8,
     pub nodes: Vec<NodeRow>,
@@ -98,6 +100,16 @@ pub struct Research {
 
 impl Research {
     pub fn write(&self, w: &mut Writer) {
+        let mut body = Writer::default();
+        self.write_body(&mut body);
+        if self.graph.write(&mut body).is_none() || w.buf.len().saturating_add(body.buf.len()) > super::view::MAX_BYTES {
+            w.buf.clear();
+            return;
+        }
+        w.buf.extend_from_slice(&body.buf);
+    }
+
+    fn write_body(&self, w: &mut Writer) {
         w.u8(self.branches.len().min(MAX_BRANCHES) as u8);
         for b in self.branches.iter().take(MAX_BRANCHES) {
             w.str(&b.name);
@@ -173,7 +185,8 @@ impl Research {
         if selected.is_some_and(|s| usize::from(s) >= nodes.len()) || (!branches.is_empty() && usize::from(branch) >= branches.len()) {
             return None;
         }
-        Some(Research { branches, branch, nodes, selected, detail, note })
+        let graph = Graph::read(r)?;
+        Some(Research { graph, branches, branch, nodes, selected, detail, note })
     }
 }
 
@@ -253,6 +266,6 @@ pub fn research(camp: &Camp, t: &mut Ext) -> (Txt, Research) {
     let selected = usize::from(sel).checked_sub(1).filter(|i| *i < list.len());
     t.selected = selected;
     let title = Txt::from(line!("ui.foundry_settlements.research_window_title", "%s - research (%s running, %s researchers)", &camp.name, camp.research.active.len(), rt::researchers(camp)));
-    let r = Research { branches, branch: tab as u8, nodes, selected: selected.map(|i| i as u16), detail: selected.map(|i| detail(camp, list[i])), note: camp.research.note.clone().map(Txt::from) };
+    let r = Research { graph: Graph::from_tree(rt::tree(), camp), branches, branch: tab as u8, nodes, selected: selected.map(|i| i as u16), detail: selected.map(|i| detail(camp, list[i])), note: camp.research.note.clone().map(Txt::from) };
     (title, r)
 }

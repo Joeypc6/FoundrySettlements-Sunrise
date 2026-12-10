@@ -17,7 +17,7 @@ pub struct GraphNode {
     pub state: NodeState,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Graph {
     pub branches: Vec<String>,
     pub nodes: Vec<GraphNode>,
@@ -27,13 +27,21 @@ pub struct Graph {
 impl Graph {
     pub fn from_tree(tree: &rt::Tree, camp: &Camp) -> Self {
         let layout = layout(tree);
-        Graph {
-            branches: tree.branches.iter().map(|b| b.name.clone()).collect(),
-            nodes: layout.cards.into_iter().zip(&tree.nodes).map(|(card, node)| GraphNode {
-                card, name: node.name.clone(), state: state_of(camp, node),
-            }).collect(),
-            links: layout.links,
+        let visible = rt::visible_branches(camp);
+        let branches = visible.iter().map(|b| b.name.clone()).collect();
+        let mut indices = vec![None; tree.nodes.len()];
+        let mut nodes = Vec::new();
+        for (i, (mut card, node)) in layout.cards.into_iter().zip(&tree.nodes).enumerate() {
+            if let Some(branch) = visible.iter().position(|b| b.id == node.branch) {
+                card.branch = branch as u8;
+                indices[i] = Some(nodes.len() as u16);
+                nodes.push(GraphNode { card, name: node.name.clone(), state: state_of(camp, node) });
+            }
         }
+        let links = layout.links.into_iter().filter_map(|link| Some(Link {
+            from: indices[usize::from(link.from)]?, to: indices[usize::from(link.to)]?,
+        })).collect();
+        Graph { branches, nodes, links }
     }
 
     fn valid(&self) -> bool {
@@ -195,6 +203,46 @@ mod tests {
         let mut reader = Reader::new(&writer.buf);
         assert_eq!(Graph::read(&mut reader), Some(graph));
         assert!(reader.done());
+    }
+
+    #[test]
+    fn research_body_round_trip_preserves_visibility_and_selection() {
+        let (mut camp, _) = crate::core::ui::lane_c_tests::camp();
+        camp.research.view = (0, 1);
+        let tree = rt::tree();
+        let hidden = tree.branches.iter().find(|b| b.hidden).expect("hidden branch exists");
+        assert!(!rt::visible_branches(&camp).iter().any(|b| b.id == hidden.id));
+        let mut ext = crate::core::ui::lane_c::Ext::default();
+        let (_, body) = super::super::research::research(&camp, &mut ext);
+        assert_eq!(ext.selected, Some(0));
+        assert_eq!(ext.nodes[0], tree.in_branch(&rt::visible_branches(&camp)[0].id).next().unwrap().id);
+        let visible = rt::visible_branches(&camp);
+        let included: Vec<_> = tree.nodes.iter().enumerate().filter(|(_, n)| visible.iter().any(|b| b.id == n.branch)).collect();
+        assert_eq!(body.graph.nodes.len(), included.len());
+        assert!(!body.graph.branches.contains(&hidden.name));
+        let layout = layout(tree);
+        let expected: Vec<_> = layout.links.iter().filter_map(|l| Some(Link {
+            from: included.iter().position(|(i, _)| *i == usize::from(l.from))? as u16,
+            to: included.iter().position(|(i, _)| *i == usize::from(l.to))? as u16,
+        })).collect();
+        assert_eq!(body.graph.links, expected);
+        let mut writer = Writer::default();
+        body.write(&mut writer);
+        assert!(!writer.buf.is_empty());
+        let mut reader = Reader::new(&writer.buf);
+        assert_eq!(super::super::research::Research::read(&mut reader), Some(body.clone()));
+        assert!(reader.done());
+        let mut invalid = body;
+        invalid.graph.nodes[0].card.branch = u8::MAX;
+        let mut writer = Writer::default();
+        writer.u8(42);
+        invalid.write(&mut writer);
+        assert!(writer.buf.is_empty());
+        let mut writer = Writer::default();
+        writer.buf.resize(super::super::view::MAX_BYTES, 0);
+        invalid.graph = Graph::default();
+        invalid.write(&mut writer);
+        assert!(writer.buf.is_empty());
     }
 
     #[test]
