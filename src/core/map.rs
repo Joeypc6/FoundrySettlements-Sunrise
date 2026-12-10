@@ -51,6 +51,15 @@ pub fn is_unwanted_fire(fire: &super::fire::Fire) -> bool {
         && !super::fire_materials::is_intentional_fire_base(&fire.block)
 }
 
+/// Positions of unwanted fire records whose visual is confirmed to still be fire in the world.
+pub fn live_fire_positions(fires: &[super::fire::Fire], is_fire: impl Fn(Pos) -> bool) -> Vec<Pos> {
+    fires
+        .iter()
+        .filter(|fire| is_unwanted_fire(fire))
+        .filter_map(|fire| fire.visual.filter(|&pos| is_fire(pos)))
+        .collect()
+}
+
 /// Merges nearby fire positions (connected components within `radius` Chebyshev) into one centroid per blaze.
 pub fn merge_fires(fires: &[Pos], radius: i32) -> Vec<Pos> {
     let mut unique = fires.to_vec();

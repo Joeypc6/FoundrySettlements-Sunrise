@@ -60,8 +60,16 @@ pub fn sync(host: &mut dyn ServerHost, level: LevelRef, time: u64) {
         return;
     }
     let Some(token) = TO_CLIENT.get() else { return };
-    let (colonies, roster, factions, inhabited, discovery_radius): (Vec<Colony>, _, _, _, _) =
-        with_state(|s| (s.camps.iter().map(Colony::of).collect(), s.roster.clone().unwrap_or_default(), s.rules.factions_enabled, s.rules.faction_inhabited_percent, s.rules.map_discovery_radius));
+    let (mut colonies, fires, roster, factions, inhabited, discovery_radius): (Vec<Colony>, Vec<Vec<crate::core::fire::Fire>>, _, _, _, _) =
+        with_state(|s| (s.camps.iter().map(Colony::of).collect(), s.camps.iter().map(|camp| camp.fires.fires.clone()).collect(), s.roster.clone().unwrap_or_default(), s.rules.factions_enabled, s.rules.faction_inhabited_percent, s.rules.map_discovery_radius));
+    for (colony, fires) in colonies.iter_mut().zip(fires) {
+        colony.fires = map::live_fire_positions(&fires, |pos| {
+            level
+                .block_state(&*host, pos)
+                .and_then(|state| state.block().id(&*host))
+                .is_some_and(crate::core::fire_materials::is_fire)
+        });
+    }
     let players = host.players().server_players();
     let seed = level.seed(&*host);
     let nobody = Visited::new();

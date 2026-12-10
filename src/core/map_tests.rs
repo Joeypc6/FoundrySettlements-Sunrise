@@ -480,6 +480,29 @@ fn colony_of_excludes_safe_heat_blocks_and_extinguished_fires() {
 }
 
 #[test]
+fn fire_markers_require_a_live_fire_at_the_visual_position() {
+    use super::fire::{Cause, Fire};
+    let fire = |at, visual| Fire {
+        at,
+        block: "minecraft:oak_planks".into(),
+        size: 0.6,
+        hp: 90.0,
+        flam: 1.0,
+        cause: Cause::Spark,
+        next: 0,
+        visual,
+        incident: 1,
+    };
+    let records = [
+        fire([4, 64, 4], Some([4, 65, 4])),
+        fire([8, 64, 4], Some([8, 65, 4])),
+        fire([12, 64, 4], None),
+    ];
+    let positions = map::live_fire_positions(&records, |pos| pos == [4, 65, 4]);
+    assert_eq!(positions, [[4, 65, 4]], "stale and missing visuals are omitted");
+}
+
+#[test]
 fn fires_outside_colony_claim_produce_no_marker() {
     let mut c = colony(claim(OWNER, [0, 64, 0], 4));
     // Claim radius 4 around chunk (0,0) ends at x = 4*16 + 15 = 79; x = 80 is in the rim outside the claim.
