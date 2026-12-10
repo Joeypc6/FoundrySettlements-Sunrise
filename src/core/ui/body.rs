@@ -67,6 +67,12 @@ pub const GEAR: TabDef = TabDef::rows(Window::Body, "foundry:body/gear", "invent
     }
 })
 .visible(member);
+pub const INVENTORY: TabDef = TabDef::rows(Window::Body, "foundry:body/inventory", "inventory", "ui.foundry_settlements.body_tab_inventory", 650, 20, |b, x| {
+    if let Some(c) = x.colonist() {
+        inventory(b, c, x.live)
+    }
+})
+.visible(member);
 pub const CONFIRM: TabDef = TabDef::rows(Window::Body, "foundry:body/banish_confirm", "main", "ui.foundry_settlements.body_banish", u16::MAX, 17, |b, x| {
     if let Some(c) = x.colonist() {
         confirm(b, c)
@@ -103,6 +109,91 @@ pub fn view(camp: &Camp, screen: Screen, viewer: u128, live: &Live, scroll: u16)
 
 fn lit(s: impl Into<String>) -> Txt {
     Txt::lit(s)
+}
+
+fn inventory(b: &mut Rows, c: &Colonist, live: &Live) {
+    b.push(Row::Header(Txt::key("ui.foundry_settlements.body_gear")));
+    let equipped = live.gear.iter().find(|(id, _)| *id == c.id).map(|(_, gear)| gear.as_slice()).unwrap_or_default();
+    for slot in [Slot::MainHand, Slot::OffHand, Slot::Head, Slot::Chest, Slot::Legs, Slot::Feet] {
+        let label = Txt::from(crate::core::screens::slot_line(slot));
+        if let Some((_, item)) = equipped.iter().find(|(s, _)| *s == slot) {
+            b.push(Row::Goods { icon: item.clone(), title: lit(item), sub: lit(""), value: label, tone: Tone::Ink, buttons: vec![], tip: None });
+        } else {
+            b.push(Row::Pair { left: label, right: Txt::key("ui.foundry_settlements.inventory_empty"), tone: Tone::Muted });
+        }
+    }
+    let stacks = live.inventory.iter().find(|(id, _)| *id == c.id).map(|(_, stacks)| stacks.as_slice()).unwrap_or_default();
+    for slot in 0..15 {
+        if let Some((item, count)) = stacks.get(slot) {
+            b.push(Row::Goods { icon: item.clone(), title: lit(item), sub: lit(""), value: lit(format!("{}: x{}", slot + 1, count)), tone: Tone::Ink, buttons: vec![], tip: None });
+        } else {
+            b.push(Row::Pair { left: lit(format!("{}", slot + 1)), right: Txt::key("ui.foundry_settlements.inventory_empty"), tone: Tone::Muted });
+        }
+    }
+    if stacks.len() > 15 {
+        b.push(Row::Header(Txt::key("ui.foundry_settlements.inventory_overflow")));
+        for (item, count) in &stacks[15..] {
+            b.push(Row::Goods { icon: item.clone(), title: lit(item), sub: lit(""), value: lit(format!("x{count}")), tone: Tone::Ink, buttons: vec![], tip: None });
+        }
+    }
+}
+
+#[cfg(test)]
+mod inventory_tests {
+    use super::*;
+    use crate::core::ui::paper_tests::{built, camp, en};
+
+    #[test]
+    fn inventory_is_ordered_read_only_and_separates_overflow() {
+        let (camp, _, id) = camp();
+        let screen = open(id, &INVENTORY);
+        let (empty, targets) = built(&camp, screen, &Live::default());
+        assert_eq!(empty.rows.len(), 22);
+        assert!(matches!(empty.rows[0], Row::Header(_)));
+        assert!(empty.rows[1..].iter().all(|row| matches!(row, Row::Pair { .. })));
+        for (row, slot) in empty.rows[1..7].iter().zip([Slot::MainHand, Slot::OffHand, Slot::Head, Slot::Chest, Slot::Legs, Slot::Feet]) {
+            assert!(matches!(row, Row::Pair { left, right, .. } if *left == Txt::from(crate::core::screens::slot_line(slot)) && *right == Txt::key("ui.foundry_settlements.inventory_empty")));
+        }
+        assert!(targets.rows.iter().all(|click| *click == Click::Nothing));
+
+        let mut stacks = vec![("minecraft:stone".to_owned(), 64); 15];
+        stacks[1] = ("example:widget".to_owned(), 7);
+        stacks.push(("minecraft:diamond".to_owned(), 3));
+        let live = Live { inventory: vec![(id, stacks)], ..Default::default() };
+        let (paper, targets) = built(&camp, screen, &live);
+        assert!(matches!(&paper.rows[8], Row::Goods { icon, value, .. } if icon == "example:widget" && en(value) == "2: x7"));
+        assert!(matches!(&paper.rows[22], Row::Header(text) if en(text) == "Retained legacy overflow"));
+        assert!(matches!(&paper.rows[23], Row::Goods { icon, value, .. } if icon == "minecraft:diamond" && en(value) == "x3"));
+        assert!(targets.rows.iter().all(|click| *click == Click::Nothing));
+        let (outside, _) = view(&camp, screen, 999, &live, 0).unwrap();
+        assert!(matches!(outside.body, Body::Colonist(ref page) if page.tab == super::super::sheet::NO_TAB));
+    }
+
+    #[test]
+    fn equipment_slots_are_ordered_and_separate_from_cargo() {
+        let (camp, _, id) = camp();
+        let gear = [
+            (Slot::Feet, "minecraft:iron_boots"),
+            (Slot::OffHand, "minecraft:shield"),
+            (Slot::Chest, "minecraft:iron_chestplate"),
+            (Slot::MainHand, "minecraft:iron_sword"),
+            (Slot::Legs, "minecraft:iron_leggings"),
+            (Slot::Head, "minecraft:iron_helmet"),
+        ];
+        let live = Live {
+            gear: vec![(id, gear.into_iter().map(|(slot, item)| (slot, item.to_owned())).collect())],
+            inventory: vec![(id, vec![("minecraft:stone".into(), 64); 15])],
+            ..Default::default()
+        };
+        let (paper, targets) = built(&camp, open(id, &INVENTORY), &live);
+        let expected = ["minecraft:iron_sword", "minecraft:shield", "minecraft:iron_helmet", "minecraft:iron_chestplate", "minecraft:iron_leggings", "minecraft:iron_boots"];
+        for (row, item) in paper.rows[1..7].iter().zip(expected) {
+            assert!(matches!(row, Row::Goods { icon, .. } if icon == item));
+        }
+        assert_eq!(paper.rows.len(), 22);
+        assert!(paper.rows[7..].iter().all(|row| matches!(row, Row::Goods { icon, .. } if icon == "minecraft:stone")));
+        assert!(targets.rows.iter().all(|click| *click == Click::Nothing));
+    }
 }
 
 fn pct(v: f32) -> u8 {
