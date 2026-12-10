@@ -846,9 +846,7 @@ pub(crate) fn apply_death(host: &mut dyn ServerHost, state: &mut state::State, d
             gear.extend(state.cargo.get(&uuid).and_then(|c| c.hand.clone()).map(|s| (crate::core::Slot::MainHand, s)));
         }
         let mut on_corpse = None;
-        let mut bodies = Vec::new();
         let mut held = Vec::new();
-        let day = now as f32 / 24_000.0;
         // FACTIONS-EVO F2: before the camps forget a guest or trader.
         if let Some(killer) = death.killer {
             if crate::core::goodwill::member_killed(&mut state.camps, uuid, killer, now) {
@@ -875,7 +873,6 @@ pub(crate) fn apply_death(host: &mut dyn ServerHost, state: &mut state::State, d
                 if let Some(h) = camp.colonists.iter_mut().find(|c| c.id == id).and_then(|c| c.hand.take()) {
                     held.push(h);
                 }
-                bodies.extend(camp.body_item_data(id, day));
                 if let Some(body) = camp.died(id, cause, at, now) {
                     on_corpse = Some(graves::lay_out(host, camp, body, uuid, std::mem::take(&mut gear)));
                 }
@@ -920,13 +917,6 @@ pub(crate) fn apply_death(host: &mut dyn ServerHost, state: &mut state::State, d
         if let (Some(p), Some(level)) = (pos, level) {
             for h in &held {
                 let Some(stack) = part_block::part_stack(&*host, &h.item, h.hp, h.rot, now, None) else { continue };
-                let _ = level.spawn_item(host, p[0], p[1] + 0.5, p[2], stack, 10);
-            }
-        }
-        // BP2: the body stays as an item (operations on it work as on a corpse); the haulers carry it in.
-        if let (Some(p), Some(level)) = (pos, level) {
-            for data in &bodies {
-                let Some(stack) = part_item::body_stack(&*host, crate::core::part_items::COLONIST_BODY, data) else { continue };
                 let _ = level.spawn_item(host, p[0], p[1] + 0.5, p[2], stack, 10);
             }
         }
