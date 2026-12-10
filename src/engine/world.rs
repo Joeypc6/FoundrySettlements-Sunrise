@@ -27,6 +27,17 @@ fn overflow_identity(host: &dyn Host, stack: &ItemStack) -> Option<Vec<u8>> {
     stack.to_nbt(host).and_then(|nbt| Vec::<u8>::try_from(&Tag::Compound(nbt)).ok())
 }
 
+fn projectile_damage(nbt: &mut Compound, profile: Option<&crate::core::weapon_profiles::Profile>, velocity: Vec3) -> Result<(), Reason> {
+    let Some(profile) = profile else { return Ok(()) };
+    let speed = velocity.into_iter().map(|v| v * v).sum::<f64>().sqrt();
+    if !speed.is_finite() || speed <= 0.0 { return Err(Reason::Refused("invalid projectile velocity".into())); }
+    // Match the steel longsword's 23 reference damage to the iron sword's 6 HP.
+    let damage = profile.damage * (6.0 / 23.0) / speed;
+    if !damage.is_finite() { return Err(Reason::Refused("invalid projectile damage".into())); }
+    nbt.insert(JavaString::from("damage"), Tag::Double(damage.to_bits()));
+    Ok(())
+}
+
 fn transfer_overflow(cargo: &mut Cargo, index: usize, insert: impl FnOnce(&ItemResource, u32) -> u32) -> u32 {
     let Some(slot) = Cargo::SLOTS.checked_add(index) else { return 0 };
     let Some(stack) = cargo.stacks.get_mut(slot) else { return 0 };
@@ -112,6 +123,27 @@ mod replacement_tests {
     use super::*;
     use mod_api::prelude::ItemsHost;
     use mod_api::testing::FakeHost;
+
+    #[test]
+    fn profiled_bow_projectile_damage_uses_reference_calibration() {
+        let mut profiles = crate::core::weapon_profiles::Registry::default();
+        for (name, row, damage) in [
+            ("short_bow", include_str!("../../data/foundry_settlements/foundry_weapons/short_bow.json"), 11.0),
+            ("recurve_bow", include_str!("../../data/foundry_settlements/foundry_weapons/recurve_bow.json"), 14.0),
+            ("greatbow", include_str!("../../data/foundry_settlements/foundry_weapons/greatbow.json"), 17.0),
+        ] {
+            let id = format!("foundry_settlements:{name}");
+            profiles.insert_json(&id, row, |_| true).unwrap();
+            let mut nbt = Compound::new();
+            projectile_damage(&mut nbt, profiles.get(&id), [2.5, 0.0, 0.0]).unwrap();
+            let Some(Tag::Double(bits)) = nbt.get(&JavaString::from("damage")) else { panic!("missing double damage") };
+            assert!((f64::from_bits(*bits) * 2.5 - damage * 6.0 / 23.0).abs() < 1e-12);
+        }
+        let mut nbt = Compound::new();
+        projectile_damage(&mut nbt, None, [2.5, 0.0, 0.0]).unwrap();
+        assert!(nbt.get(&JavaString::from("damage")).is_none());
+        assert!(projectile_damage(&mut nbt, profiles.get("foundry_settlements:short_bow"), [0.0; 3]).is_err());
+    }
 
     #[test]
     fn block_work_preflight_rejects_denied_missing_and_distant_eyes() {
@@ -2045,6 +2077,8 @@ impl World for SunriseWorld<'_, '_> {
         if !self.host.borrow().transaction_matches(None) {
             return Err(Reason::Refused("projectile spawn is deferred".into()));
         }
+        let mut damage_nbt = Compound::new();
+        projectile_damage(&mut damage_nbt, self.ranged_profile(weapon).as_ref(), velocity)?;
         let uuid = *self.uuids.get(&c).ok_or(Reason::Unloaded)?;
         let living = self.living(c).ok_or(Reason::Unloaded)?;
         let (held, original_offhand, plan) = {
@@ -2078,6 +2112,7 @@ impl World for SunriseWorld<'_, '_> {
             (JavaString::from("Owner"), Tag::IntArray(owner.to_vec())),
             (JavaString::from("pickup"), Tag::Byte(1)),
         ]);
+        if let Some(damage) = damage_nbt.remove(&JavaString::from("damage")) { nbt.insert(JavaString::from("damage"), damage); }
         nbt.insert(JavaString::from("item"), Tag::Compound(item_nbt));
         if crate::core::ranged::is_crossbow(weapon) {
             nbt.insert(JavaString::from("crit"), Tag::Byte(1));
