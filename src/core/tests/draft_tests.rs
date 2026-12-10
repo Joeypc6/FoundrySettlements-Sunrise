@@ -89,6 +89,52 @@ fn a_drafted_move_sprints_and_stops_on_arrival() {
 }
 
 #[test]
+fn leg_injury_interrupts_a_drafted_sprint_until_healed() {
+    use crate::core::body::{Damage, Kind};
+    let (mut camp, mut m) = camp(1);
+    let id = camp.colonists[0].id;
+    draft(&mut camp, 0);
+    step(&mut camp, &mut m, 2);
+    camp.order_move(&m, OWNER, [20, 64, 0], false).unwrap();
+    camp.tick(&mut m);
+    let pos = m.pos[&id];
+    camp.run_stage(0, &mut m, pos, 2);
+    assert_eq!(m.sprinting.get(&id), Some(&true));
+    let leg = camp.colonists[0].body.all(Kind::Leg)[0];
+    camp.colonists[0].body.hurt(leg, 18.0, Damage::Stab);
+    camp.run_stage(0, &mut m, pos, 3);
+    assert_eq!(m.sprinting.get(&id), Some(&false));
+    assert_eq!(m.walk_speeds[&id], crate::core::camp::SPEED * crate::core::traits::move_mult(&camp.colonists[0].traits) * f64::from(crate::core::research_effects::walk_mult(&camp)));
+    camp.colonists[0].body.parts[leg].injuries.clear();
+    camp.run_stage(0, &mut m, pos, 4);
+    assert_eq!(m.sprinting.get(&id), Some(&true));
+}
+
+#[test]
+fn injured_archer_walks_to_the_same_tactical_target_and_sprints_after_healing() {
+    use crate::core::body::{Damage, Kind};
+    let (mut camp, mut m) = camp(1);
+    let id = archer(&mut m, &camp, 8);
+    let foe = [4.5, 64.0, 0.5];
+    zombie(&mut m, foe);
+    camp.rt.threats = m.creatures.clone();
+    camp.engage(0, &creature(9, "minecraft:zombie", foe, true), 0);
+    let pos = m.pos[&id];
+    camp.run_stage(0, &mut m, pos, 0);
+    assert_eq!(m.sprinting.get(&id), Some(&true));
+    let target = m.target[&id];
+    let leg = camp.colonists[0].body.all(Kind::Leg)[0];
+    camp.colonists[0].body.hurt(leg, 18.0, Damage::Stab);
+    camp.run_stage(0, &mut m, pos, 1);
+    assert_eq!(m.sprinting.get(&id), Some(&false));
+    assert_eq!(m.target[&id], target);
+    assert_eq!(m.walk_speeds[&id], crate::core::camp::SPEED);
+    camp.colonists[0].body.parts[leg].injuries.clear();
+    camp.run_stage(0, &mut m, pos, 2);
+    assert_eq!(m.sprinting.get(&id), Some(&true));
+}
+
+#[test]
 fn only_a_nearby_drafted_colonist_makes_a_click_a_move_order() {
     let (mut camp, m) = camp(1);
     let id = camp.colonists[0].id;

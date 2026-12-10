@@ -157,6 +157,8 @@ pub fn looks(host: &dyn ServerHost, level: LevelRef, camp: &Camp, out: &mut Vec<
             meta: Vec::new(),
             pose,
             act: 0,
+            action: 0,
+            action_ticks: 0,
             outfit: citizens::job_outfit(&rec.colonist.apparel),
             brk: 0,
             garments: citizens::worn_garments(rec.colonist.apparel.worn()),

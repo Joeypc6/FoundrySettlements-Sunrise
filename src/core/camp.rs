@@ -3561,10 +3561,15 @@ impl Camp {
             let urgent = fleeing || task.kind == TaskKind::Draft || matches!(stage.action, Action::Attack { .. }) || matches!(&task.kind, TaskKind::Job(k) if super::fire_fighting::is_fire_work(k));
             let pace = traits::move_mult(&self.colonists[i].traits) * f64::from(super::research_effects::walk_mult(self));
             let load = if self.rt.carrying.iter().any(|(_, c)| *c == id) || self.rt.carried_animal.values().any(|&c| c == id) { 0.8 } else { 1.0 };
-            if urgent {
+            if urgent && self.colonists[i].body.can_sprint() {
                 w.sprint_to(id, stage.at, RUN * pace * load);
             } else {
                 w.walk_to(id, stage.at, SPEED * pace * load);
+            }
+            if !urgent {
+                let reserved: std::collections::HashSet<u64> = self.rt.claims.keys().filter_map(|key| match key { JobKey::Collect { handle } => Some(*handle), _ => None })
+                    .chain(self.colonists.iter().filter_map(|colonist| colonist.task.as_ref()).flat_map(|task| task.stages.iter()).filter_map(|stage| match &stage.action { Action::PickUp { handle } => Some(*handle), _ => None })).collect();
+                super::loose_items::collect_on_route(w, id, pos, self.center, &reserved);
             }
             return;
         }
@@ -3717,6 +3722,17 @@ impl Camp {
                 let held = w.cargo(id).get(item).copied().unwrap_or(0);
                 self.ledger_took(id, *from, item, got, now, held, bad);
                 Ok(true)
+            }
+            Action::PutOverflow { to, item, index, identity } => {
+                if !self.rt.stockpiles.contains(to) || !self.accepts(*to, item) || (w.is_colony_storage(*to) && !self.may_use_colony_chest(w, *to)) {
+                    return Err(Reason::Refused("storage unavailable".into()));
+                }
+                if w.cargo_overflow(id).get(*index).is_none_or(|(current, fingerprint)| current != item || fingerprint.as_deref() != Some(identity.as_slice())) { return Ok(true); }
+                let moved = w.put_overflow(id, *to, *index, identity)?;
+                if moved == 0 { Err(Reason::NoStorageSpace) } else {
+                    self.ledger_put(id, *to, item, moved, now);
+                    Ok(true)
+                }
             }
             Action::Put { to, face, item, count } => {
                 let have = w.cargo(id).get(item).copied().unwrap_or(0);
@@ -4082,7 +4098,7 @@ impl Camp {
         let id = self.colonists[i].id;
         let Some(stage) = self.colonists[i].task.as_ref().and_then(|t| t.stages.front()) else { return };
         let (store, put) = match &stage.action {
-            Action::Put { to, item, .. } => (*to, Some(item.clone())),
+            Action::Put { to, item, .. } | Action::PutOverflow { to, item, .. } => (*to, Some(item.clone())),
             Action::Take { from, .. } => (*from, None),
             _ => return,
         };
@@ -4379,6 +4395,39 @@ impl Camp {
                 assigned += 1;
                 continue;
             }
+            let overflow = w.cargo_overflow(self.colonists[i].id);
+            if !overflow.is_empty() {
+                if let Some(job) = self.choose(i, w).filter(|j| matches!(j.key, JobKey::Rescue { .. } | JobKey::FeedPatient { .. } | JobKey::Treat { .. } | JobKey::Operate { .. })) {
+                    if still_open(&job, w) {
+                        match self.stage_job(i, &job, w, now) {
+                            Ok(task) => {
+                                self.rt.claims.insert(job.key.clone(), self.colonists[i].id);
+                                self.colonists[i].status = describe(&job);
+                                self.colonists[i].task = Some(task);
+                                assigned += 1;
+                                continue;
+                            }
+                            Err(reason) => { self.rt.backoff.insert(job.key, (now + BACKOFF_TICKS, reason)); }
+                        }
+                    }
+                }
+                let near = w.colonist_pos(self.colonists[i].id).map(block_of).unwrap_or(self.center);
+                let selection = select_overflow(overflow, |item| {
+                    let to = self.rt.stockpiles.iter().copied()
+                        .filter(|p| self.accepts(*p, item) && self.reachable(*p) && !self.rt.no_room.contains_key(&(*p, item.to_owned())))
+                        .filter(|p| !w.is_colony_storage(*p) || self.may_use_colony_chest(w, *p))
+                        .min_by_key(|p| manhattan(*p, near))?;
+                    Some(to)
+                });
+                if let Some((to, item, index, identity)) = selection {
+                    self.colonists[i].task = Some(Task::new(TaskKind::Deposit, vec![Stage::new(to, Action::PutOverflow { to, item, index, identity })], vec![], now));
+                    self.colonists[i].status = line!("status.foundry_settlements.storing_cargo", "Storing cargo");
+                    assigned += 1;
+                } else {
+                    self.colonists[i].status = Reason::NoStorageSpace.line();
+                }
+                continue;
+            }
             // Better armour or a weapon in stock: put it on first.
             if let Some(task) = self.plan_gear(i, w, now).or_else(|| self.plan_bow(i, w, now)) {
                 self.colonists[i].task = Some(task);
@@ -4599,7 +4648,9 @@ impl Camp {
     pub fn choose(&self, i: usize, w: &dyn World) -> Option<Job> {
         let c = &self.colonists[i];
         let here = w.colonist_pos(c.id).map(block_of).unwrap_or(self.center);
-        let open = |j: &&Job| !self.rt.claims.contains_key(&j.key) && !self.rt.backoff.contains_key(&j.key);
+        let overflow = !w.cargo_overflow(c.id).is_empty();
+        let open = |j: &&Job| !self.rt.claims.contains_key(&j.key) && !self.rt.backoff.contains_key(&j.key)
+            && (!overflow || matches!(j.key, JobKey::Rescue { .. } | JobKey::FeedPatient { .. } | JobKey::Treat { .. } | JobKey::Operate { .. }));
         if let Some(DirectOrder::Prioritize(key)) = &c.order {
             if let Some(job) = self.rt.board.iter().filter(open).find(|j| j.key == *key) {
                 return Some(job.clone());
@@ -5452,4 +5503,33 @@ pub fn decode(text: &str) -> Result<Camp, String> {
     camp.migrate_permissions();
     camp.research.migrate();
     Ok(camp)
+}
+
+fn select_overflow(overflow: Vec<(String, Option<Vec<u8>>)>, mut destination: impl FnMut(&str) -> Option<Pos>) -> Option<(Pos, String, usize, Vec<u8>)> {
+    overflow.into_iter().enumerate().find_map(|(index, (item, identity))| {
+        let identity = identity?;
+        if super::part_spoil::is_loose_part(&item) { return None; }
+        let to = destination(&item)?;
+        Some((to, item, index, identity))
+    })
+}
+
+#[cfg(test)]
+mod overflow_selection_tests {
+    use super::*;
+
+    #[test]
+    fn loose_part_does_not_hide_a_depositable_stack() {
+        let part = super::super::body::natural_part_items()[0];
+        let stacks = vec![(part.into(), Some(vec![1])), ("minecraft:dirt".into(), Some(vec![2]))];
+        let selection = select_overflow(stacks, |_| Some([1, 2, 3]));
+        assert_eq!(selection, Some(([1, 2, 3], "minecraft:dirt".into(), 1, vec![2])));
+    }
+
+    #[test]
+    fn blocked_first_stack_does_not_hide_a_depositable_stack() {
+        let stacks = vec![("minecraft:stone".into(), Some(vec![1])), ("minecraft:dirt".into(), Some(vec![2]))];
+        let selection = select_overflow(stacks, |item| (item == "minecraft:dirt").then_some([1, 2, 3]));
+        assert_eq!(selection, Some(([1, 2, 3], "minecraft:dirt".into(), 1, vec![2])));
+    }
 }
