@@ -2464,11 +2464,16 @@ impl World for SunriseWorld<'_, '_> {
     }
     fn craft_material_sculpture(&mut self, c: ColonistId, recipe: &Recipe, material_id: &str) -> Result<(), Reason> {
         let output = self.stack_of(&recipe.output, recipe.count).ok_or_else(|| Reason::Refused("unknown output".into()))?;
-        let output = {
+        let mut output = {
             let host = self.host.borrow();
             crate::engine::sculpture_stack::material_stack(&**host, &output, material_id)
                 .ok_or_else(|| Reason::Refused("invalid sculpture material".into()))?
         };
+        {
+            let host = self.host.borrow();
+            crate::engine::sculpture_stack::name_material_stack(&**host, &mut output, material_id)
+                .ok_or_else(|| Reason::Refused("cannot name sculpture material".into()))?;
+        }
         self.craft_with_output(c, recipe, output)
     }
     fn give(&mut self, c: ColonistId, item: &str, label: Option<&str>) -> Result<(), Reason> {

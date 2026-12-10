@@ -10,6 +10,13 @@ DATA = ROOT / 'data/foundry_settlements'
 
 
 class MaterialWeaponRecipes(unittest.TestCase):
+    def test_jade_weapon_hit_points_follow_material_factor(self):
+        material = json.loads((DATA / 'foundry_materials/jade.json').read_text())
+        weapon = json.loads((DATA / 'sunrise/item/jade_longsword.json').read_text())
+        self.assertEqual(material['max_hp_factor'], 0.5)
+        self.assertEqual(weapon['components']['minecraft:max_damage'], 125)
+        self.assertEqual(weapon['components']['minecraft:max_damage'], round(250 * material['max_hp_factor']))
+
     def test_generated_recipes_are_unique_and_match_profiles(self):
         seen = {}
         for material in ('steel', 'plasteel', 'uranium', 'jade', 'gold'):

@@ -396,6 +396,7 @@ fn tame_job_act_awards_handling_xp_and_updates_herd() {
     let done = jobs::act(&mut camp, 0, &mut w, &Action::TameAnimal { target: h, item: "minecraft:wheat".into() }, 200).unwrap();
     assert!(done);
     assert_eq!(camp.colonists[0].xp.0[Work::Ranch.index()], xp_before + jobs::XP_TAME);
+    assert!(!camp.colonists[0].title_progress.counters.contains_key("animals_tamed"));
     let row = herd::row(&camp, u).unwrap();
     assert!(row.marks.tame, "failed tame keeps tame mark for retry after cooldown");
     assert_eq!(row.data.next_tame, 200 + tame::TAME_COOLDOWN);
@@ -405,6 +406,7 @@ fn tame_job_act_awards_handling_xp_and_updates_herd() {
     let done = jobs::act(&mut camp, 0, &mut w, &Action::TameAnimal { target: h, item: "minecraft:wheat".into() }, 15_000).unwrap();
     assert!(done);
     assert_eq!(camp.colonists[0].xp.0[Work::Ranch.index()], xp_before + 2 * jobs::XP_TAME);
+    assert_eq!(camp.colonists[0].title_progress.counters.get("animals_tamed"), Some(&1));
     let row = herd::row(&camp, u).unwrap();
     assert!(!row.marks.tame);
     assert_eq!(row.data.owner, Some(Owner::Colony(3)));

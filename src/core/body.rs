@@ -252,6 +252,8 @@ pub struct Injury {
     pub original: f32,
     /// Blood loss per hour per point while untended.
     pub rate: f32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pain_mult: Option<f32>,
     /// Quality of the treatment (None: untended).
     pub tended: Option<f32>,
     /// FILTH-FL3: the infection factor of the room it was first tended in (None: never tended since; a
@@ -312,7 +314,7 @@ pub struct Infection {
 impl Injury {
     /// A wound with no infection chance.
     pub fn new(kind: Damage, hp: f32, rate: f32) -> Injury {
-        Injury { kind, cold_visual: false, hp, original: hp, rate, tended: None, tend_room: None, infect_p: 0.0, visual_seed: None, infect_in: None, infection: None, age: 0.0, stump_of: None }
+        Injury { kind, cold_visual: false, hp, original: hp, rate, pain_mult: None, tended: None, tend_room: None, infect_p: 0.0, visual_seed: None, infect_in: None, infection: None, age: 0.0, stump_of: None }
     }
 
     /// The clotting time constant in hours; `None` for a stump, which never clots.
@@ -839,6 +841,10 @@ impl Body {
     /// The part a hit lands on: by coverage from the outside in; torso and head sometimes let it
     /// through to an organ.
     pub fn pick(&self, rng: &mut Rng, kind: Damage) -> usize {
+        self.pick_with_organ_reach(rng, kind, None)
+    }
+
+    pub fn pick_with_organ_reach(&self, rng: &mut Rng, kind: Damage, organ_reach: Option<bool>) -> usize {
         let roots: Vec<usize> = (0..self.parts.len()).filter(|&i| self.parts[i].parent.is_none() && !self.is_missing(i)).collect();
         if roots.is_empty() {
             return 0;
@@ -858,7 +864,7 @@ impl Body {
             cur = kids[pick - 1];
         }
         let inner = self.present_children(cur, true);
-        if !inner.is_empty() && rng.chance(kind.inside_chance()) {
+        if !inner.is_empty() && rng.chance(if organ_reach == Some(false) { 0.0 } else { kind.inside_chance() }) {
             let w: Vec<f32> = inner.iter().map(|&c| self.parts[c].coverage).collect();
             return inner[weighted(rng, &w)];
         }
@@ -968,14 +974,19 @@ impl Body {
 
     /// A hit on a given part, with what the surroundings add (BP1-infection: room cleanliness, timer).
     pub fn hurt_ctx(&mut self, idx: usize, amount: f32, kind: Damage, ctx: HurtCtx) -> Blow {
+        self.hurt_ctx_profile(idx, amount, kind, ctx, None, None)
+    }
+
+    pub fn hurt_ctx_profile(&mut self, idx: usize, amount: f32, kind: Damage, ctx: HurtCtx, bleed: Option<f32>, pain: Option<f32>) -> Blow {
         let idx = self.landing(idx);
         let fitted = matches!(self.parts[idx].state, State::Fitted { .. });
         let left = self.parts[idx].hp();
         let dealt = amount.max(0.0).min(left);
         let mut destroyed = Vec::new();
         if dealt > 0.0 {
-            let rate = if fitted { 0.0 } else { kind.bleed_rate() * self.parts[idx].kind.bleed_mult() };
+            let rate = if fitted { 0.0 } else { kind.bleed_rate() * self.parts[idx].kind.bleed_mult() * bleed.unwrap_or(1.0) };
             let mut inj = Injury::new(kind, dealt, rate);
+            inj.pain_mult = pain;
             inj.infect_p = super::infection::roll_chance(kind, fitted, false, ctx.cleanliness_factor);
             if inj.infect_p > 0.0 {
                 inj.infect_in = Some(ctx.timer_hours);
@@ -1119,7 +1130,7 @@ impl Body {
             }
             for i in &part.injuries {
                 let kind_mult = if i.kind == Damage::Burn { super::burns::BURN_PAIN_MULT } else { 1.0 };
-                p += i.hp * 0.01 * kind_mult * if i.tended.is_some() { 0.5 } else { 1.0 };
+                p += i.hp * 0.01 * kind_mult * i.pain_mult.unwrap_or(1.0) * if i.tended.is_some() { 0.5 } else { 1.0 };
                 p += super::infection::PAIN * i.infection.map_or(0.0, |f| f.severity);
             }
         }
@@ -1426,10 +1437,11 @@ pub fn work_class(work: super::Work) -> WorkClass {
 // ------------------------------------------------------------------------------------------- hits
 
 /// What a vanilla hit does to a body.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum HitKind {
     /// One wound of this kind on a picked part.
     Wound(Damage),
+    Profiled(super::damage_types::Profile),
     /// Spread over three parts without bleeding.
     Diffuse,
     /// Not a wound: death.

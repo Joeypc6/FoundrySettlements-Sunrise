@@ -11,6 +11,8 @@ pub mod battery;
 pub mod bench;
 pub mod butcher_table;
 pub mod build_contribution;
+mod bed_preflight;
+mod double_bed;
 mod contribution_refunds;
 pub mod buildings;
 pub mod burns;
@@ -100,6 +102,7 @@ pub mod sculpture_stack;
 pub mod stack_quality;
 pub mod state;
 pub mod titles;
+pub mod colonist_titles;
 pub mod townhall;
 pub mod turned;
 // VILLAGES-V1 / V2

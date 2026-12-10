@@ -332,6 +332,8 @@ pub struct Colonist {
     pub rest: f32,
     /// XP per work type, earned on confirmed jobs.
     pub xp: Xp,
+    #[serde(default)]
+    pub title_progress: super::titles::TitleProgress,
     pub bed: Option<Pos>,
     pub order: Option<DirectOrder>,
     /// #192: its own hostility response; `None` follows the colony's default.
@@ -1400,6 +1402,7 @@ impl Camp {
             hunger: FULL,
             rest: FULL,
             xp: Xp::default(),
+            title_progress: Default::default(),
             bed: None,
             order: None,
             response: None,
@@ -2205,6 +2208,7 @@ impl Camp {
             if was_down && !finished && c.body.death().is_none() {
                 let kind = match hit_kind {
                     super::body::HitKind::Wound(d) => d,
+                    super::body::HitKind::Profiled(profile) => profile.injury,
                     _ => super::body::Damage::Blunt,
                 };
                 let frac = c.body.health_fraction();
@@ -3759,7 +3763,10 @@ impl Camp {
                 self.plan_colonist_trade(w, &mut jobs);
                 let valid = jobs.iter().any(|j| matches!(&j.detail, Detail::Trade { trader: t, item: x, count: n, buy: b } if t == trader && x == item && n == count && b == buy));
                 let close = w.colonist_pos(id).zip(w.guest_pos(*trader)).is_some_and(|(a, b)| (0..3).map(|k| (a[k] - b[k]).powi(2)).sum::<f64>() <= 9.0);
-                if valid && close && self.colonist_exchange(w, *trader, item, *count, *buy, now) { Ok(true) } else { Err(Reason::NoStation) }
+                if valid && close && self.colonist_exchange(w, *trader, item, *count, *buy, now) {
+                    self.colonists[i].title_progress.record("trades_made", 1, now / 24_000);
+                    Ok(true)
+                } else { Err(Reason::NoStation) }
             }
             Action::Take { from, face, item, count } => {
                 let got = w.take(id, *from, *face, item, *count)?;
@@ -3816,6 +3823,7 @@ impl Camp {
                 let building = matches!(self.colonists[i].task.as_ref().map(|t| &t.kind), Some(TaskKind::Job(JobKey::Place { .. } | JobKey::Fill { .. })));
                 let block = if block.is_empty() { item } else { block };
                 super::construction::put_block(w, id, building, &super::construction::Placing { pos: *pos, item, block, yaw: *yaw, props })?;
+                if building { self.colonists[i].title_progress.record("blocks_built", 1, now / 24_000); }
                 // REPAIR-RP4: the repaired cell stands as recorded at once.
                 if self.note_builder(i) {
                     self.refill(w, *pos, true);
@@ -3827,7 +3835,11 @@ impl Camp {
                 self.refill(w, *pos, true);
                 Ok(true)
             }
-            Action::Harvest { pos } => w.harvest(id, *pos).map(|_| true),
+            Action::Harvest { pos } => {
+                w.harvest(id, *pos)?;
+                self.colonists[i].title_progress.record("crops_harvested", 1, now / 24_000);
+                Ok(true)
+            },
             Action::Fish { water } => self.do_fish(i, w, *water),
             // FILTH-FL4
             Action::Clean { pos } => self.scrub(i, w, *pos, now),
@@ -3976,6 +3988,7 @@ impl Camp {
                 let name = self.colonists[p].name.clone();
                 self.colonists[i].status = line!("status.foundry_settlements.tending", "Tending %s (%s/%s)", name, *step as u32 + 1, *of as u32);
                 if *step + 1 >= *of {
+                    self.colonists[i].title_progress.record("patients_treated", 1, now / 24_000);
                     self.colonists[p].memory.record(now, EventKind::Treated { by: healer });
                     self.bond(id, patient, 5, now);
                 }
