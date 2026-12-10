@@ -9,6 +9,7 @@ use std::collections::HashMap;
 
 #[derive(Default)]
 struct Mock {
+    melee_recipes: Vec<Recipe>,
     /// Cells whose place sound the builder played.
     sounds: Vec<Pos>,
     /// Arrows loosed: who, and with what velocity.
@@ -780,6 +781,12 @@ impl World for Mock {
     }
     fn installed(&self, item: &str) -> bool {
         self.installed.iter().any(|i| i == item)
+    }
+    fn melee_recipes(&self) -> Vec<Recipe> {
+        self.melee_recipes.clone()
+    }
+    fn registered_melee_rank(&self, item: &str) -> Option<u32> {
+        (item == "test:bronze_blade").then_some(10)
     }
     fn recipe(&self, kind: &str, inputs: &[&str], _width: u32) -> Option<Recipe> {
         if kind != "crafting" {
@@ -1820,6 +1827,39 @@ use super::people::{self, EventKind, Trait};
 
 fn stock(m: &mut Mock, item: &str, n: u32) {
     add(m.containers.get_mut(&STOCK).unwrap(), item, n);
+}
+
+#[test]
+fn smithing_registered_weapon_requires_demand_and_available_inputs() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    camp.colonists[0].hired = Some(Work::Guard);
+    camp.rt.tables.push([0, 64, 1]);
+    camp.rt.stockpiles = vec![STOCK];
+    m.melee_recipes.push(Recipe { inputs: vec![("test:bronze".into(), 2)], output: "test:bronze_blade".into(), count: 1 });
+    let plan = |camp: &mut Camp, m: &Mock| {
+        let mut board = Vec::new();
+        camp.plan_professions(m, &mut board);
+        board.iter().any(|job| matches!(&job.key, JobKey::Craft { item } if item == "test:bronze_blade"))
+    };
+    assert!(!plan(&mut camp, &m));
+    stock(&mut m, "test:bronze", 2);
+    assert!(plan(&mut camp, &m));
+    stock(&mut m, "test:bronze_blade", 1);
+    assert!(!plan(&mut camp, &m));
+    m.containers.get_mut(&STOCK).unwrap().remove("test:bronze_blade");
+    m.equipment.entry(camp.colonists[0].id).or_default().insert(Slot::MainHand, "test:bronze_blade".into());
+    assert!(!plan(&mut camp, &m));
+}
+
+#[test]
+fn guard_equips_registered_weapon_from_stock() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    let guard = camp.colonists[0].id;
+    camp.colonists[0].hired = Some(Work::Guard);
+    stock(&mut m, "test:bronze_blade", 1);
+    assert!(run(&mut camp, &mut m, 2000, |_, m| m.equipment(guard).get(&Slot::MainHand).is_some_and(|item| item == "test:bronze_blade")));
 }
 
 fn in_stock(m: &Mock, item: &str) -> u32 {

@@ -1171,6 +1171,9 @@ pub trait World {
         let _ = (kind, inputs, width);
         None
     }
+    fn melee_recipes(&self) -> Vec<Recipe> {
+        Vec::new()
+    }
     /// Atomically replaces one input with one output; on failure cargo is unchanged.
     fn replace_cargo_item(&mut self, _c: ColonistId, _input: &str, _output: &str) -> Result<(), Reason> {
         Err(Reason::Refused("cargo replacement unsupported".into()))
