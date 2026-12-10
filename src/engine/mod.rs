@@ -630,6 +630,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
     faction_npcs::tick(host, level, time);
     raider_render::sync(host, level, time);
     preview::sync(host, level, time);
+    zone_tool::sync_overlays(host, level, time);
     // FILTH-FL3
     filth::slow_pass(host, level, time);
     // BURN2

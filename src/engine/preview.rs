@@ -207,7 +207,11 @@ static WANT: Mutex<Option<(Ask, u64)>> = Mutex::new(None);
 static TICKS: AtomicU64 = AtomicU64::new(0);
 static HUT: Mutex<Option<Drawn>> = Mutex::new(None);
 static BUILD_GHOST: Mutex<Option<Drawn>> = Mutex::new(None);
-static ORDERS: Mutex<Vec<Drawn>> = Mutex::new(Vec::new());
+static ORDERS: Mutex<(Vec<Drawn>, Vec<Ghost>)> = Mutex::new((Vec::new(), Vec::new()));
+
+pub(crate) fn order_ghosts() -> Vec<Ghost> {
+    ORDERS.lock().unwrap_or_else(|e| e.into_inner()).1.clone()
+}
 /// Block state models by state key; None where a state draws nothing.
 static MODELS: Mutex<Option<HashMap<String, Option<ModelRef>>>> = Mutex::new(None);
 
@@ -325,7 +329,7 @@ fn got_orders(host: &mut dyn ClientHost, ghosts: Vec<Ghost>) {
             prepare(&*host, g, color, line, WorldDepth::Tested)
         })
         .collect();
-    *ORDERS.lock().unwrap_or_else(|e| e.into_inner()) = drawn;
+    *ORDERS.lock().unwrap_or_else(|e| e.into_inner()) = (drawn, ghosts);
 }
 
 /// The hut block or town hall the local player holds, if any.
@@ -408,7 +412,7 @@ pub fn forget_models() {
 pub fn clear() {
     *HUT.lock().unwrap_or_else(|e| e.into_inner()) = None;
     *BUILD_GHOST.lock().unwrap_or_else(|e| e.into_inner()) = None;
-    ORDERS.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    *ORDERS.lock().unwrap_or_else(|e| e.into_inner()) = (Vec::new(), Vec::new());
     *WANT.lock().unwrap_or_else(|e| e.into_inner()) = None;
 }
 
@@ -450,7 +454,7 @@ pub fn draw(host: &dyn ClientHost, view: &WorldRenderView<'_>, draw: &mut dyn Wo
     let build = BUILD_GHOST.lock().unwrap_or_else(|e| e.into_inner());
     let hut = HUT.lock().unwrap_or_else(|e| e.into_inner());
     let orders = ORDERS.lock().unwrap_or_else(|e| e.into_inner());
-    if build.is_none() && hut.is_none() && orders.is_empty() {
+    if build.is_none() && hut.is_none() && orders.0.is_empty() {
         return;
     }
     let cam = view.camera_position();
@@ -465,7 +469,7 @@ pub fn draw(host: &dyn ClientHost, view: &WorldRenderView<'_>, draw: &mut dyn Wo
         draw_one(host, d, draw, models, &mut budget, &mut resolved);
     }
     let range = (preview::RANGE + 32) as f64;
-    let mut near: Vec<(f64, &Drawn)> = orders
+    let mut near: Vec<(f64, &Drawn)> = orders.0
         .iter()
         .map(|d| ((d.centre[0] - cam[0]).powi(2) + (d.centre[2] - cam[2]).powi(2), d))
         .filter(|(d2, _)| *d2 <= range * range)

@@ -281,7 +281,7 @@ fn trough_ledger_fill_eat_and_break() {
 fn feed_job_planning_staging_and_acting() {
     let mut camp = Camp::new(1, "TestCamp", [0, 64, 0]);
     camp.enlist(0xAA, "Hannah", 0);
-    camp.zones.push(Zone { id: 1, kind: ZoneKind::Pasture, min: [-5, 63, -5], max: [5, 68, 5] });
+    camp.zones.push(Zone { name: None, id: 1, kind: ZoneKind::Pasture, min: [-5, 63, -5], max: [5, 68, 5] });
     let trough_pos = [2, 64, 2];
     let spot_pos = [-2, 64, -2];
     camp.rt.feed_troughs.push(trough_pos);
@@ -365,7 +365,7 @@ fn feed_job_planning_staging_and_acting() {
 #[test]
 fn chicken_tag_food_resolves_to_seeds_not_wheat() {
     let mut camp = Camp::new(1, "Coop", [0, 64, 0]);
-    camp.zones.push(Zone { id: 1, kind: ZoneKind::Pasture, min: [-4, 63, -4], max: [4, 68, 4] });
+    camp.zones.push(Zone { name: None, id: 1, kind: ZoneKind::Pasture, min: [-4, 63, -4], max: [4, 68, 4] });
     let trough_pos = [1, 64, 1];
     camp.rt.feed_troughs.push(trough_pos);
     camp.rt.tamed_animals.push(Creature {
@@ -401,7 +401,7 @@ fn chicken_tag_food_resolves_to_seeds_not_wheat() {
 #[test]
 fn explicit_pen_assignment_and_zero_hunger_animals() {
     let mut camp = Camp::new(1, "Pens", [0, 64, 0]);
-    camp.zones.push(Zone { id: 1, kind: ZoneKind::Pasture, min: [-4, 63, -4], max: [4, 68, 4] });
+    camp.zones.push(Zone { name: None, id: 1, kind: ZoneKind::Pasture, min: [-4, 63, -4], max: [4, 68, 4] });
     let trough_pos = [0, 64, 0];
     camp.rt.feed_troughs.push(trough_pos);
 
@@ -457,7 +457,7 @@ fn explicit_pen_assignment_and_zero_hunger_animals() {
 #[test]
 fn standing_starving_animal_plans_feed_only_when_no_food_reachable() {
     let mut camp = Camp::new(1, "Barn", [0, 64, 0]);
-    camp.zones.push(Zone { id: 1, kind: ZoneKind::Pasture, min: [-4, 63, -4], max: [4, 68, 4] });
+    camp.zones.push(Zone { name: None, id: 1, kind: ZoneKind::Pasture, min: [-4, 63, -4], max: [4, 68, 4] });
     let trough_pos = [2, 64, 2];
     camp.rt.tamed_animals.push(Creature {
         handle: 55,
