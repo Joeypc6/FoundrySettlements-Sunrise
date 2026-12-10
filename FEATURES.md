@@ -164,7 +164,7 @@ core unit test for pure logic (`cargo test --lib`). Status: Done / Partial / Tod
 | 141 | Threats | Hives: insects, spreading, dormancy in cold, flammable | Todo | INFESTATION I2 |
 | 142 | Threats | Hive insects (spider, cave spider, silverfish): stats, defence, tame after the hives fall | Todo | INFESTATION I3 |
 | 143 | Threats | Deep mining can wake insects | Todo | INFESTATION I2 |
-| 144 | World | Insect spawners and infested stone are tracked as hive sites; miners avoid nests | Todo | INFESTATION I4 |
+| 144 | World | Insect spawners and infested stone are tracked as hive sites; miners avoid nests | Partial | I4 site discovery and miner avoidance; infestation list and Jade await I2 and I7 |
 | 145 | Work | Guards clear hive sites; civilians keep away; reward thought | Todo | INFESTATION I5 |
 | 146 | Food | Hive jelly: from hives, eaten and cooked | Todo | INFESTATION I6 |
 | 147 | UI | Infestation page, Jade lines, map marker | Todo | INFESTATION I7 |
