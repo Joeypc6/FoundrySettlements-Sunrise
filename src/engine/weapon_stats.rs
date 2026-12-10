@@ -59,7 +59,7 @@ pub(super) fn registered_melee_rank(host: &dyn Host, stack: &ItemStack) -> Optio
 
 fn rank_profiled_stack(host: &dyn Host, stack: &ItemStack, profile: &crate::core::weapon_profiles::Profile) -> Option<u32> {
     if !profile.accuracy.is_empty() { return None; }
-    let component = ItemResource::of(stack).value(host, &ComponentId::new("minecraft:attribute_modifiers").ok()?);
+    let component = ItemResource::of(stack).value(host, &ComponentId::new("minecraft:attribute_modifiers")?);
     let (damage, _) = modifiers_for(component.clone(), "attack_damage").ok()?;
     let (speed, _) = modifiers_for(component, "attack_speed").ok()?;
     if damage.is_empty() || speed.is_empty() { return None; }

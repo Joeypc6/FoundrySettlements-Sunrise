@@ -57,6 +57,10 @@ fn allowed(surface: Surface, pass: Pass, clothes: bool, armour: bool) -> bool {
     }
 }
 
+fn visual_kind(kind: WireKind) -> WoundKind {
+    match kind { WireKind::Cut => WoundKind::Cut, WireKind::Burn => WoundKind::Burn, WireKind::Infection => WoundKind::Infection, WireKind::Bleeding => WoundKind::Bleeding, WireKind::Frostbite => WoundKind::Frostbite }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Face { x: f32, z: f32, yaw: f32, width: f32 }
 
@@ -104,7 +108,7 @@ fn draw_pass(draw: &mut dyn BlockEntityDrawContext, root: &ModelPart, look: &Loo
         let Some(part) = root.get_child(target.model).filter(|part| part.visible) else { continue };
         let clothes = covers(&look.garments, target.coverage) || (look.outfit && target.model != "head");
         let armour = look.armour.iter().any(|w| target.armour.contains(&w.slot));
-        let kind = match wire.kind { WireKind::Cut => WoundKind::Cut, WireKind::Burn => WoundKind::Burn, WireKind::Infection => WoundKind::Infection, WireKind::Bleeding => WoundKind::Bleeding };
+        let kind = visual_kind(wire.kind);
         let visual = WoundVisual { kind, severe: wire.severe, tended: wire.tended, seed: wire.seed, area: target.area };
         for layer in wound_layers::layers(visual, gore) {
             if !allowed(layer.surface, pass, clothes, armour) { continue; }
@@ -229,6 +233,15 @@ pub(super) fn take_drips(gore: bool) -> Vec<[f64; 3]> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn frostbite_uses_skin_overlays_with_or_without_gore() {
+        for (severe, sprite) in [(false, "frost_mild"), (true, "frost_severe")] {
+            for gore in [false, true] {
+                let visual = WoundVisual { kind: visual_kind(WireKind::Frostbite), severe, tended: false, seed: 3, area: BodyArea::Limb };
+                assert_eq!(wound_layers::layers(visual, gore), [wound_layers::Layer { surface: Surface::Skin, sprite }]);
+            }
+        }
+    }
     #[test]
     fn wraps_cover_four_sides_at_actual_part_bounds() {
         let wrap = wound_layers::Layer { surface: Surface::Both, sprite: "bandage_limb" };
