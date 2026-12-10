@@ -955,6 +955,52 @@ mod tests {
     use crate::core::traders::{Caravan, Kind as TraderKind};
 
     #[test]
+    fn colonist_and_guest_deaths_leave_one_corpse_without_a_body_item() {
+        // With empty hands and cargo, requesting an item key here is an unexpected
+        // host call. The old body-item drop tries to resolve its item key.
+        struct NoItemDrops;
+        impl Host for NoItemDrops {}
+        mod_api::impl_host_areas!(NoItemDrops, except(items));
+        impl mod_api::prelude::ItemsHost for NoItemDrops {
+            fn item_key(&self, id: &Identifier) -> Option<ItemKey> {
+                panic!("death unexpectedly requested an item stack for {id}");
+            }
+        }
+        impl ServerHost for NoItemDrops {}
+        mod_api::impl_server_host_areas!(NoItemDrops);
+
+        let mut host = NoItemDrops;
+        let level = LevelRef::new(WorldEpoch::new(1), DimensionKey::OVERWORLD);
+
+        for is_guest in [false, true] {
+            let mut camp = Camp::new(7, "Home", [0, 64, 0]);
+            let uuid = 0xAA01;
+            if is_guest {
+                camp.trade.guests.push(Guest { uuid, name: "Ada".into(), role: Role::Escort, ..Guest::default() });
+            } else {
+                camp.enlist(uuid, "Ada", 0);
+            }
+            let mut state = state::State::default();
+            state.camps.push(camp);
+            let death = state::PendingDeath {
+                uuid,
+                pos: Some([2.5, 64.0, 3.5]),
+                cause: "test".into(),
+                gear: Vec::new(),
+                killer: None,
+            };
+
+            apply_death(&mut host, &mut state, &death, Some(level), 100);
+            apply_death(&mut host, &mut state, &death, Some(level), 100);
+
+            let camp = &state.camps[0];
+            assert_eq!(camp.corpses.len(), 1);
+            assert_eq!(camp.corpses[0].name, "Ada");
+            assert_eq!(camp.corpses[0].pos, [2, 64, 3]);
+        }
+    }
+
+    #[test]
     fn fake_player_kills_resolve_to_acting_colonist_and_lower_goodwill() {
         assert_eq!(killer_of_parts("minecraft:player", Some(FAKE_UUID)), None);
         assert_eq!(killer_of_parts("minecraft:player", Some(7)), Some(Killer::Player(7)));
