@@ -25,6 +25,18 @@ def generate(root, weapons, materials):
     data = root / "data" / NS
     bindings = read(data / "foundry_weapon_bindings/art.json")
     profiles = {name: read(data / "foundry_weapons" / f"{name}.json") for name in weapons}
+    for name, profile in profiles.items():
+        pattern = profile.get("recipe_pattern")
+        if (not isinstance(pattern, list) or not 1 <= len(pattern) <= 3
+                or not all(isinstance(row, str) and len(row) == len(pattern[0]) and 1 <= len(row) <= 3 for row in pattern)
+                or set(''.join(pattern)) - {'M', 'S', ' '}
+                or not {'M', 'S'} <= set(''.join(pattern))
+                or any(not row.strip() for row in pattern)
+                or any(all(row[column] == ' ' for row in pattern) for column in range(len(pattern[0])))):
+            raise SystemExit(f"Invalid recipe pattern for {name}")
+    shapes = [tuple(profile['recipe_pattern']) for profile in profiles.values()]
+    if len(shapes) != len(set(shapes)):
+        raise SystemExit("Weapon recipe patterns must be distinct")
     factors = {name: read(data / "foundry_materials" / f"{name}.json") for name in materials}
     reference = read(data / "foundry_weapons/longsword.json")
     for material in sorted(materials):
@@ -51,7 +63,7 @@ def generate(root, weapons, materials):
             for attribute, amount in (("attack_damage", damage - 1), ("attack_speed", speed - 4)):
                 modifiers.append({"type": f"minecraft:{attribute}", "id": f"minecraft:base_{attribute}", "amount": round(amount, 6), "operation": "add_value", "slot": "mainhand"})
             item = {"template": "minecraft:iron_sword", "components": {"minecraft:max_damage": durability, "minecraft:attribute_modifiers": modifiers, "!minecraft:repairable": {}}}
-            recipe = {"type": "minecraft:crafting_shaped", "category": "equipment", "pattern": ["M", "M", "S"], "key": {"M": ingredient, "S": "minecraft:stick"}, "result": {"id": item_id, "count": 1}}
+            recipe = {"type": "minecraft:crafting_shaped", "category": "equipment", "pattern": profile["recipe_pattern"], "key": {"M": ingredient, "S": "minecraft:stick"}, "result": {"id": item_id, "count": 1}}
             for path, value in ((data / "sunrise/item" / f"{name}.json", item), (data / "recipe" / f"{name}.json", recipe)):
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text(json.dumps(value, indent=2) + "\n", encoding="utf-8", newline="\n")

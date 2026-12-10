@@ -18,6 +18,8 @@ pub struct Profile {
     pub cooldown_ticks: u64,
     pub range: f64,
     pub accuracy: Vec<AccuracyPoint>,
+    #[serde(default)]
+    pub recipe_pattern: Option<Vec<String>>,
 }
 
 #[derive(Deserialize)]
