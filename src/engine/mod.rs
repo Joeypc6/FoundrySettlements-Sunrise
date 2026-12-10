@@ -47,6 +47,7 @@ pub mod guide_pages;
 pub mod wood_ask;
 pub mod mine_ask;
 pub mod health;
+pub mod horse_nav;
 pub mod hitscan;
 pub mod huts;
 pub mod infest;
@@ -627,6 +628,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
             state::save(host, state);
         }
     });
+    horse_nav::tick(host, level, time);
     mobs::cure::drain(host, level, time);
     // VILLAGES-V1 / V2
     villages::run(host, level, village_writes);

@@ -713,14 +713,26 @@ impl World for SunriseWorld<'_, '_> {
 
     fn walk_to(&mut self, c: ColonistId, target: Pos, speed: f64) {
         if let Some(&e) = self.entities.get(&c) {
+            if super::horse_nav::block_walk(&**self.host.borrow(), self.level, e) {
+                super::pathing::stop(&mut **self.host.get_mut(), self.level, e);
+                return;
+            }
             super::pathing::walk(&mut **self.host.get_mut(), self.level, e, target, speed, self.time, Some(false));
         }
     }
 
     fn sprint_to(&mut self, c: ColonistId, target: Pos, speed: f64) {
         if let Some(&e) = self.entities.get(&c) {
+            if super::horse_nav::block_walk(&**self.host.borrow(), self.level, e) {
+                super::pathing::stop(&mut **self.host.get_mut(), self.level, e);
+                return;
+            }
             super::pathing::walk(&mut **self.host.get_mut(), self.level, e, target, speed, self.time, Some(true));
         }
+    }
+
+    fn take_stuck_recovery_request(&mut self, c: ColonistId) -> bool {
+        self.entities.get(&c).is_some_and(|&e| super::horse_nav::take_recovery(&**self.host.borrow(), self.level, e))
     }
 
     fn stop(&mut self, c: ColonistId) {
