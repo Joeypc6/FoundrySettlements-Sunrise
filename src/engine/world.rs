@@ -62,6 +62,14 @@ fn block_work_preflight(eye: Option<Vec3>, point: Vec3, permitted: bool) -> Resu
     Ok(eye)
 }
 
+/// Where a block is broken from. Builders work their site from up to `BUILD_RANGE` away: past a player's
+/// reach, but within that range, the block is broken from just above it.
+fn break_eye(eye: Vec3, pos: Pos) -> Vec3 {
+    let point = [pos[0] as f64 + 0.5, pos[1] as f64 + 0.5, pos[2] as f64 + 0.5];
+    let far = (0..3).map(|k| (point[k] - eye[k]).powi(2)).sum::<f64>() > 4.5 * 4.5;
+    if far && crate::core::camp::within_build_range([eye[0], eye[1] - 1.62, eye[2]], pos) { [point[0], point[1] + 1.5, point[2]] } else { eye }
+}
+
 fn find_material_sculpture(host: &dyn Host, cargo: &Cargo, item: &str, material_id: &str) -> Option<ItemResource> {
     if crate::core::sculpture_materials::resolve(material_id)?.id != material_id { return None; }
     cargo.stacks.iter().find_map(|stack| {
@@ -190,6 +198,20 @@ mod replacement_tests {
         assert!(matches!(block_work_preflight(Some([4.51, 0.0, 0.0]), point, true), Err(Reason::NoPath)));
         assert!(matches!(block_work_preflight(Some([f64::NAN, 0.0, 0.0]), point, true), Err(Reason::NoPath)));
         assert!(block_work_preflight(Some([4.5, 0.0, 0.0]), point, true).is_ok());
+    }
+
+    #[test]
+    fn blocks_the_planner_calls_in_range_can_be_broken() {
+        let feet = [0.5, 64.0, 0.5];
+        let eye = [0.5, 65.62, 0.5];
+        for pos in [[7, 66, 0], [0, 72, 3], [5, 60, 5]] {
+            assert!(crate::core::camp::within_build_range(feet, pos));
+            let point = [pos[0] as f64 + 0.5, pos[1] as f64 + 0.5, pos[2] as f64 + 0.5];
+            assert!(block_work_preflight(Some(break_eye(eye, pos)), point, true).is_ok(), "{pos:?}");
+            assert!(matches!(block_work_preflight(Some(break_eye(eye, pos)), point, false), Err(Reason::Protected)));
+        }
+        assert_eq!(break_eye(eye, [2, 65, 0]), eye, "near blocks are broken from the eyes");
+        assert_eq!(break_eye(eye, [9, 65, 0]), eye, "out of range stays out of reach");
     }
 
     #[test]
@@ -1547,7 +1569,8 @@ impl World for SunriseWorld<'_, '_> {
 
     fn break_with(&mut self, c: ColonistId, pos: Pos, tool: Option<&str>) -> Result<(), Reason> {
         let point = [pos[0] as f64 + 0.5, pos[1] as f64 + 0.5, pos[2] as f64 + 0.5];
-        let eye = block_work_preflight(self.eye(c), point, super::townhall::crew_may_edit(pos, PermissionAction::BreakBlocks))?;
+        let eye = self.eye(c).map(|eye| break_eye(eye, pos));
+        let eye = block_work_preflight(eye, point, super::townhall::crew_may_edit(pos, PermissionAction::BreakBlocks))?;
         let (stack, to_hand) = match tool {
             Some(t) => {
                 let (s, h) = self.take_block_action_tool(c, t).ok_or_else(|| Reason::NoTool(t.to_owned()))?;

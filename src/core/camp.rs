@@ -5446,7 +5446,7 @@ pub fn overlaps(a: (Pos, Pos), b: (Pos, Pos)) -> bool {
 }
 
 /// Whether a builder at `pos` places or breaks `block` from there.
-fn within_build_range(pos: Vec3, block: Pos) -> bool {
+pub(crate) fn within_build_range(pos: Vec3, block: Pos) -> bool {
     let (dx, dz) = (pos[0] - (block[0] as f64 + 0.5), pos[2] - (block[2] as f64 + 0.5));
     let dy = block[1] as f64 - pos[1];
     dx * dx + dz * dz <= BUILD_RANGE * BUILD_RANGE && (-BUILD_DOWN..=BUILD_UP).contains(&dy)
