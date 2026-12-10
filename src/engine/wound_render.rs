@@ -57,6 +57,30 @@ fn allowed(surface: Surface, pass: Pass, clothes: bool, armour: bool) -> bool {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Face { x: f32, z: f32, yaw: f32, width: f32 }
+
+fn faces(layer: wound_layers::Layer, target: Target, dx: f32, depth: f32) -> Vec<Face> {
+    if !layer.wraps_all_faces() {
+        return vec![Face { x: target.x + dx, z: target.z - depth, yaw: 0.0, width: target.size }];
+    }
+    let (center, width, length) = match target.model {
+        "head" => (0.0, 8.0, 8.0),
+        "body" => (0.0, 8.0, 4.0),
+        "left_arm" => (1.0, 4.0, 4.0),
+        "right_arm" => (-1.0, 4.0, 4.0),
+        _ => (0.0, 4.0, 4.0),
+    };
+    let half_width = width / 2.0 + depth;
+    let half_length = length / 2.0 + depth;
+    vec![
+        Face { x: center, z: -half_length, yaw: 0.0, width: half_width / 4.0 },
+        Face { x: center, z: half_length, yaw: 180.0, width: half_width / 4.0 },
+        Face { x: center - half_width, z: 0.0, yaw: 90.0, width: half_length / 4.0 },
+        Face { x: center + half_width, z: 0.0, yaw: -90.0, width: half_length / 4.0 },
+    ]
+}
+
 fn visible_wounds<'a>(wounds: &'a [u16], sig: &'a LimbSig) -> impl Iterator<Item = WoundWire> + 'a {
     wounds.iter().take(MAX_WOUNDS).filter_map(|raw| WoundWire::decode(*raw)).filter(|wire| {
         target(wire.part).slots.iter().all(|&slot| sig.0[slot] == LimbState::Natural)
@@ -92,9 +116,14 @@ fn draw_pass(draw: &mut dyn BlockEntityDrawContext, root: &ModelPart, look: &Loo
             draw.rotate_about([0.0, 0.0, 1.0], part.z_rot.to_degrees(), [0.0; 3]);
             draw.rotate_about([0.0, 1.0, 0.0], part.y_rot.to_degrees(), [0.0; 3]);
             draw.rotate_about([1.0, 0.0, 0.0], part.x_rot.to_degrees(), [0.0; 3]);
-            draw.translate([(target.x + dx) / 16.0, (target.y + dy) / 16.0, (target.z - depth) / 16.0]);
-            draw.scale([target.size, target.size, 1.0]);
-            draw.model_part(mark, &wound_layers::texture_id(layer), tint);
+            for face in faces(layer, target, dx, depth) {
+                draw.push();
+                draw.translate([face.x / 16.0, (target.y + dy) / 16.0, face.z / 16.0]);
+                draw.rotate_about([0.0, 1.0, 0.0], face.yaw, [0.0; 3]);
+                draw.scale([face.width, target.size, 1.0]);
+                draw.model_part(mark, &wound_layers::texture_id(layer), tint);
+                draw.pop();
+            }
             draw.pop();
         }
     }
@@ -200,6 +229,25 @@ pub(super) fn take_drips(gore: bool) -> Vec<[f64; 3]> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn wraps_cover_four_sides_at_actual_part_bounds() {
+        let wrap = wound_layers::Layer { surface: Surface::Both, sprite: "bandage_limb" };
+        let arm = faces(wrap, target(VisiblePart::LeftArm), 0.4, 0.75);
+        assert_eq!(arm.len(), 4);
+        assert_eq!(arm.iter().map(|f| f.yaw).collect::<Vec<_>>(), [0.0, 180.0, 90.0, -90.0]);
+        assert_eq!((arm[0].x, arm[0].z), (1.0, -2.75));
+        assert_eq!((arm[1].x, arm[1].z), (1.0, 2.75));
+        assert_eq!((arm[2].x, arm[3].x), (-1.75, 3.75));
+        let torso = faces(wrap, target(VisiblePart::Torso), 0.0, 0.75);
+        assert_eq!((torso[2].x, torso[3].x), (-4.75, 4.75));
+        assert_eq!(torso[0].width, 4.75 / 4.0);
+        assert_eq!(torso[2].width, 2.75 / 4.0);
+        let mark = wound_layers::Layer { surface: Surface::Skin, sprite: "cut_skin_0" };
+        let face = faces(mark, target(VisiblePart::LeftArm), 0.4, 0.03);
+        assert_eq!(face.len(), 1);
+        assert_eq!(face[0].x, 1.4);
+        assert_eq!(face[0].yaw, 0.0);
+    }
     #[test]
     fn drips_require_a_visible_untended_bleeding_wound() {
         let mut wound = WoundWire { part: VisiblePart::LeftArm, kind: WireKind::Bleeding, severe: false, tended: false, seed: 0 };
