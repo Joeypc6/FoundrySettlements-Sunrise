@@ -1170,6 +1170,9 @@ pub trait World {
         let _ = (p, key);
         None
     }
+    fn event_set_weather(&mut self, _clear_ticks: i32, _weather_ticks: i32, _raining: bool, _thundering: bool) -> bool {
+        false
+    }
     /// The weather where `p` is.
     fn weather(&self, p: Pos) -> recreation::Weather {
         let _ = p;

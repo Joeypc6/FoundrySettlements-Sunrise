@@ -15,6 +15,7 @@ pub mod activity;
 pub mod bench;
 pub mod body;
 pub mod build;
+pub mod butcher;
 pub mod build_window;
 pub mod compose;
 pub mod factions;
