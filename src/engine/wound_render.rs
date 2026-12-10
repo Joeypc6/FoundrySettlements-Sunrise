@@ -170,7 +170,8 @@ const DRIP_CAP: usize = 256;
 struct Sample { at: [f64; 3], seen: Instant, bleed: u8 }
 
 fn drip_interval(bleed: u8) -> Duration {
-    DRIP_INTERVAL.div_f32((f32::from(bleed) / 255.0).clamp(0.1, 1.0))
+    let interval_ms = 255_000 / u64::from(bleed.max(1));
+    Duration::from_millis(interval_ms.min(10_000))
 }
 
 #[derive(Default)]
