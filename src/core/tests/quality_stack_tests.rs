@@ -181,3 +181,46 @@ fn taking_off_keeps_the_garments_quality() {
     assert_eq!(m.given_quality, vec![(who, "foundry_settlements:wool_parka".to_owned(), Quality::Legendary)]);
     assert_eq!(camp.wardrobe.len(), 1);
 }
+
+struct RefusingWorld;
+
+impl World for RefusingWorld {
+    fn time(&self) -> u64 { 0 }
+    fn is_night(&self) -> bool { false }
+    fn colonist_pos(&self, _: ColonistId) -> Option<Vec3> { None }
+    fn walk_to(&mut self, _: ColonistId, _: Pos, _: f64) {}
+    fn stop(&mut self, _: ColonistId) {}
+    fn block(&self, _: Pos) -> BlockView { BlockView::Air }
+    fn container(&self, _: Pos) -> Option<Counts> { None }
+    fn cargo(&self, _: ColonistId) -> Counts { Counts::new() }
+    fn take(&mut self, _: ColonistId, _: Pos, _: Face, _: &str, _: u32) -> Result<u32, Reason> { unreachable!() }
+    fn put(&mut self, _: ColonistId, _: Pos, _: Face, _: &str, _: u32) -> Result<u32, Reason> { unreachable!() }
+    fn place(&mut self, _: ColonistId, _: Pos, _: &str, _: Option<f32>, _: &[(String, String)]) -> Result<(), Reason> { unreachable!() }
+    fn harvest(&mut self, _: ColonistId, _: Pos) -> Result<(), Reason> { unreachable!() }
+    fn use_on(&mut self, _: ColonistId, _: Pos, _: &str) -> Result<(), Reason> { unreachable!() }
+    fn eat(&mut self, _: ColonistId, _: &str) -> Result<u32, Reason> { unreachable!() }
+    fn sleep(&mut self, _: ColonistId, _: Option<Pos>) -> Result<(), Reason> { unreachable!() }
+}
+
+#[test]
+fn refused_undress_keeps_the_original_garment_worn() {
+    let mut camp = camp_with(1, &mut Mock::default());
+    let g = Garment::new(500, GarmentKind::Parka, Material::Wool, Quality::Legendary);
+    camp.colonists[0].apparel.dress(g.clone());
+    assert!(camp.do_undress(0, &mut RefusingWorld, g.id).is_err());
+    assert_eq!(camp.colonists[0].apparel.worn(), &[g]);
+    assert!(camp.wardrobe.is_empty());
+}
+
+#[test]
+fn refused_quality_replacement_records_the_plain_quality() {
+    let mut camp = camp_with(1, &mut Mock::default());
+    let id = camp.next_garment + 1;
+    let skill = camp.colonists[0].skill(Work::Tailor).saturating_sub(1) * 2;
+    let now = (0..400u64).find(|now| {
+        let roll = (now ^ u64::from(id).wrapping_mul(0x9E37_79B9_7F4A_7C15)).wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 33;
+        garments::craft_quality(skill, roll) != Quality::Normal
+    }).unwrap();
+    camp.garment_crafted(0, &mut RefusingWorld, SHIRT, now);
+    assert_eq!(camp.wardrobe.last().unwrap().quality, Quality::Normal);
+}
