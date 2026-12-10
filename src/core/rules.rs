@@ -314,22 +314,25 @@ pub struct CarryRules {
     pub animals_downed: bool,
     pub animal_corpses: bool,
     pub animals_tamed: bool,
+    /// Carry any mob, as Carry On does by default (off: only downed, corpse or tamed animals).
+    pub any_mob: bool,
 }
 
 impl Default for CarryRules {
     fn default() -> CarryRules {
-        CarryRules { downed: true, disabled: true, prisoners: true, visitors: true, corpses: true, raiders: true, kidnapped: true, animals_downed: true, animal_corpses: true, animals_tamed: true }
+        CarryRules { downed: true, disabled: true, prisoners: true, visitors: true, corpses: true, raiders: true, kidnapped: true, animals_downed: true, animal_corpses: true, animals_tamed: true, any_mob: false }
     }
 }
 
-/// The line for a switch whose system is not there yet.
-fn inert(key: &str, value: &str) -> Option<Line> {
+/// The line for an option worth explaining when set.
+fn note(key: &str, value: &str) -> Option<Line> {
     Some(match key {
         "carry.raiders" => line!("message.foundry_settlements.config_carry_raiders", "%s = %s. No effect yet: raiders are not carried until raids run.", key, value),
         "carry.kidnapped" => line!("message.foundry_settlements.config_carry_kidnapped", "%s = %s. No effect yet: kidnapping is not in the game.", key, value),
         "carry.animals_downed" => line!("message.foundry_settlements.config_carry_animals_downed", "%s = %s. No effect yet: animals are not knocked out.", key, value),
         "carry.animal_corpses" => line!("message.foundry_settlements.config_carry_animal_corpses", "%s = %s. No effect yet: there are no animal corpses.", key, value),
         "carry.animals_tamed" => line!("message.foundry_settlements.config_carry_animals_tamed", "%s = %s. No effect yet: taming is not in the game.", key, value),
+        "carry.any_mob" => line!("message.foundry_settlements.config_carry_any_mob", "%s = %s. Any mob may be carried, as Carry On does.", key, value),
         _ => return None,
     })
 }
@@ -767,6 +770,7 @@ const KEYS: [(&str, Kind); 208] = [
     ("carry.animals_downed", Kind::Bool),
     ("carry.animal_corpses", Kind::Bool),
     ("carry.animals_tamed", Kind::Bool),
+    ("carry.any_mob", Kind::Bool),
     // REVIVAL
     ("revival_serum_craftable", Kind::Bool),
     ("revival_side_effects", Kind::Bool),
@@ -1015,6 +1019,7 @@ impl Rules {
             "carry.animals_downed" => &mut self.carry.animals_downed,
             "carry.animal_corpses" => &mut self.carry.animal_corpses,
             "carry.animals_tamed" => &mut self.carry.animals_tamed,
+            "carry.any_mob" => &mut self.carry.any_mob,
             "revival_serum_craftable" => &mut self.revival_serum_craftable,
             "revival_side_effects" => &mut self.revival_side_effects,
             // FOOD1 / FOOD2
@@ -1112,7 +1117,7 @@ impl Rules {
         let Some(now) = self.get(key) else {
             return Err(line!("message.foundry_settlements.config_unknown", "No rule named %s. /foundry config lists them.", key));
         };
-        Ok(inert(key, &now).unwrap_or_else(|| line!("message.foundry_settlements.config_set", "%s = %s", key, now)))
+        Ok(note(key, &now).unwrap_or_else(|| line!("message.foundry_settlements.config_set", "%s = %s", key, now)))
     }
 
     /// Every rule: key, value and default.
