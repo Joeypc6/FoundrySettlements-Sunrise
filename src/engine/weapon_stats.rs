@@ -1,0 +1,188 @@
+use crate::core::body::Body;
+use crate::core::hand_use::{working_hands, Requirement, MIN_HAND_EFFICIENCY};
+use mod_api::{AttributeOperation, ComponentId, EquipmentSlot, Host, ItemResource, ItemStack, JavaString, LivingRef, Tag};
+use crate::core::attack_speed::{self, Modifier, Operation};
+use std::ops::ControlFlow;
+
+const BURN_ATTACK: &str = "foundry_settlements:burn_attack";
+
+fn modifiers(component: Option<Tag>) -> Result<(Vec<Modifier>, bool), ()> {
+    let Some(component) = component else { return Ok((Vec::new(), false)) };
+    let Tag::List(rows) = component else { return Err(()) };
+    let mut result = Vec::new();
+    let mut has_burn = false;
+    for row in rows {
+        let Tag::Compound(row) = row else { return Err(()) };
+        let get = |key: &str| row.get(&JavaString::from(key));
+        let text = |key: &str| match get(key) { Some(Tag::String(s)) => Some(s.to_string_lossy()), _ => None };
+        let attribute = text("type").ok_or(())?;
+        if attribute != "minecraft:attack_speed" && attribute != "attack_speed" { continue; }
+        let slot = text("slot").unwrap_or_else(|| "any".into());
+        if !matches!(slot.as_str(), "mainhand" | "hand" | "any") { continue; }
+        let id = text("id").ok_or(())?;
+        let operation = match text("operation").as_deref() {
+            Some("add_value") => Operation::AddValue,
+            Some("add_multiplied_base") => Operation::AddMultipliedBase,
+            Some("add_multiplied_total") => Operation::AddMultipliedTotal,
+            _ => return Err(()),
+        };
+        let amount = match get("amount") {
+            Some(Tag::Double(v)) => f64::from_bits(*v),
+            Some(Tag::Float(v)) => f32::from_bits(*v) as f64,
+            Some(Tag::Int(v)) => *v as f64,
+            Some(Tag::Long(v)) => *v as f64,
+            _ => return Err(()),
+        };
+        if !amount.is_finite() { return Err(()); }
+        has_burn |= id == BURN_ATTACK;
+        result.push(Modifier { operation, amount });
+    }
+    Ok((result, has_burn))
+}
+
+pub(super) fn melee_pace(host: &dyn Host, living: LivingRef, stack: Option<&ItemStack>) -> Result<u64, ()> {
+    let component = stack.and_then(|stack| ItemResource::of(stack).value(host, &ComponentId::new("minecraft:attribute_modifiers").unwrap()));
+    let (mut modifiers, has_burn) = modifiers(component)?;
+    if !has_burn {
+        let mut burn = None;
+        living.visit_attribute_modifiers(host, "minecraft:attack_speed", &mut |m| {
+            if m.id == BURN_ATTACK {
+                burn = Some((m.amount, m.operation));
+                ControlFlow::Break(())
+            } else {
+                ControlFlow::Continue(())
+            }
+        }).map_err(|_| ())?;
+        if let Some((amount, operation)) = burn {
+            let operation = match operation {
+                AttributeOperation::AddValue => Operation::AddValue,
+                AttributeOperation::AddMultipliedBase => Operation::AddMultipliedBase,
+                AttributeOperation::AddMultipliedTotal => Operation::AddMultipliedTotal,
+                _ => return Err(()),
+            };
+            if !amount.is_finite() { return Err(()); }
+            modifiers.push(Modifier { operation, amount });
+        }
+    }
+    Ok(attack_speed::pace(&modifiers))
+}
+
+pub(super) fn equipped_melee_stack(host: &dyn Host, living: LivingRef, body: &Body) -> Result<Option<ItemStack>, ()> {
+    let equipped = living.with_equipment(host, EquipmentSlot::MainHand, |view| view.project()).ok_or(())?;
+    melee_stack(body, equipped)
+}
+
+pub(super) fn melee_stack(body: &Body, equipped: Option<ItemStack>) -> Result<Option<ItemStack>, ()> {
+    if working_hands(body, MIN_HAND_EFFICIENCY).supports(Requirement::Single) {
+        Ok(equipped)
+    } else {
+        Err(())
+    }
+}
+
+pub(super) fn shield_hand_available(body: &Body) -> bool {
+    working_hands(body, MIN_HAND_EFFICIENCY).supports(Requirement::WeaponAndShield)
+}
+
+pub(super) fn returned_melee_stack(original: Option<ItemStack>, result: Result<Option<ItemStack>, ()>) -> Option<ItemStack> {
+    result.unwrap_or(original).filter(|stack| stack.count() > 0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::body::{Kind, Side, State};
+    use mod_api::prelude::ItemsHost;
+    use mod_api::testing::FakeHost;
+    use mod_api::{ComponentId, Compound, Identifier, ItemResource, JavaString, Tag};
+
+    fn speed_row(id: &str, amount: f64, slot: &str) -> Tag {
+        Tag::Compound(Compound::from([
+            (JavaString::from("type"), Tag::String(JavaString::from("minecraft:attack_speed"))),
+            (JavaString::from("id"), Tag::String(JavaString::from(id))),
+            (JavaString::from("amount"), Tag::Double(amount.to_bits())),
+            (JavaString::from("operation"), Tag::String(JavaString::from("add_value"))),
+            (JavaString::from("slot"), Tag::String(JavaString::from(slot))),
+        ]))
+    }
+
+    #[test]
+    fn pinned_weapon_speeds_and_slot_groups() {
+        for (amount, expected) in [(-2.4, 13), (-3.0, 20)] {
+            let (rows, _) = modifiers(Some(Tag::List(vec![speed_row("minecraft:base_attack_speed", amount, "mainhand")]))).unwrap();
+            assert_eq!(attack_speed::pace(&rows), expected);
+        }
+        let (rows, _) = modifiers(Some(Tag::List(vec![speed_row("a:a", -1.0, "offhand"), speed_row("a:b", -1.0, "hand"), speed_row("a:c", -1.0, "any")]))).unwrap();
+        assert_eq!(attack_speed::pace(&rows), 10);
+        assert!(modifiers(Some(Tag::Int(1))).is_err());
+    }
+
+    #[test]
+    fn effective_component_respects_override_and_removal() {
+        let mut host = FakeHost::new();
+        let item = Identifier::parse("minecraft:iron_sword").unwrap();
+        host.registries.resolve_items(vec![item.clone()]).unwrap();
+        let default = Tag::List(vec![speed_row("minecraft:base_attack_speed", -2.4, "mainhand")]);
+        host.registries.item_component("minecraft:iron_sword", "minecraft:attribute_modifiers", default.clone());
+        let id = ComponentId::new("minecraft:attribute_modifiers").unwrap();
+        let resource = ItemResource::of(&ItemStack::of(host.item_key(&item).unwrap()));
+        assert_eq!(resource.value(&host, &id), Some(default));
+        let override_value = Tag::List(vec![speed_row(BURN_ATTACK, -1.0, "hand")]);
+        let overridden = resource.with_component(&host, &id, override_value.clone()).unwrap();
+        assert_eq!(overridden.value(&host, &id), Some(override_value.clone()));
+        assert!(modifiers(Some(override_value)).unwrap().1);
+        assert_eq!(resource.without_component(&host, &id).value(&host, &id), None);
+    }
+
+    #[test]
+    fn melee_uses_equipped_stack_with_its_components() {
+        let mut host = FakeHost::new();
+        let item = Identifier::parse("example:modded_sword").unwrap();
+        host.registries.resolve_items(vec![item.clone()]).unwrap();
+        let stack = ItemStack::of(host.item_key(&item).unwrap());
+        let component = ComponentId::new("minecraft:damage").unwrap();
+        let resource = ItemResource::of(&stack).with_component(&host, &component, Tag::Int(7)).unwrap();
+        let stack = resource.to_stack(1).unwrap();
+        let selected = melee_stack(&Body::new(), Some(stack)).unwrap().unwrap();
+        assert!(resource.matches(&selected));
+        assert_eq!(ItemResource::of(&selected).component(&component), Some(Tag::Int(7)));
+    }
+
+    #[test]
+    fn melee_requires_one_working_hand_and_allows_unarmed() {
+        let mut body = Body::new();
+        assert!(matches!(melee_stack(&body, None), Ok(None)));
+        for side in [Side::Left, Side::Right] {
+            let hand = body.find(Kind::Hand, side).unwrap();
+            body.force_state(hand, State::Missing);
+        }
+        assert!(melee_stack(&body, None).is_err());
+    }
+
+    #[test]
+    fn melee_return_keeps_action_damage_and_restores_original_on_refusal() {
+        let mut host = FakeHost::new();
+        let item = Identifier::parse("example:modded_sword").unwrap();
+        host.registries.resolve_items(vec![item.clone()]).unwrap();
+        let base = ItemStack::of(host.item_key(&item).unwrap());
+        let component = ComponentId::new("minecraft:damage").unwrap();
+        let original = ItemResource::of(&base).with_component(&host, &component, Tag::Int(7)).unwrap();
+        let damaged = original.with_component(&host, &component, Tag::Int(8)).unwrap();
+        let selected = original.to_stack(1).unwrap();
+        let returned = returned_melee_stack(Some(selected.clone()), Ok(damaged.to_stack(1))).unwrap();
+        assert!(damaged.matches(&returned));
+        let refused = returned_melee_stack(Some(selected.clone()), Err(())).unwrap();
+        assert!(original.matches(&refused));
+        assert!(returned_melee_stack(Some(selected), Ok(None)).is_none());
+    }
+
+    #[test]
+    fn shield_requires_both_hands() {
+        let mut body = Body::new();
+        assert!(shield_hand_available(&body));
+        let hand = body.find(Kind::Hand, Side::Left).unwrap();
+        body.force_state(hand, State::Missing);
+        assert!(!shield_hand_available(&body));
+        assert!(melee_stack(&body, None).is_ok());
+    }
+}
