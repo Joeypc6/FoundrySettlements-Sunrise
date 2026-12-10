@@ -148,6 +148,10 @@ impl HorseTrips {
         self.reservations.iter().find(|r| r.level == level && r.rider_uuid == rider_uuid).map(|r| r.horse_uuid)
     }
 
+    pub fn abandon_expected(&mut self, level: LevelRef, rider_uuid: u128, horse_uuid: u128) {
+        self.reservations.retain(|r| r.level != level || r.rider_uuid != rider_uuid || r.horse_uuid != horse_uuid);
+    }
+
     pub fn reserve_approach(&mut self, level: LevelRef, rider_uuid: u128, horse_uuid: u128) -> bool {
         if self.reservations.iter().any(|r| r.level == level && (r.rider_uuid == rider_uuid || r.horse_uuid == horse_uuid)) {
             return false;

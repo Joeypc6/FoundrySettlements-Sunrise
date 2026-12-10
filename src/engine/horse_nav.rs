@@ -100,6 +100,7 @@ struct Trip {
     rescue: bool,
     exit_requested: bool,
     persisted: bool,
+    missing_since: Option<u64>,
 }
 
 #[derive(Default)]
@@ -127,7 +128,7 @@ pub fn track_mounted(host: &mut dyn ServerHost, level: LevelRef, rider: EntityRe
         nav.horses = horses;
         nav.dispatching = false;
         if tracked {
-            nav.trips.push(Trip { level, rider: rider_uuid, horse: horse_uuid, last_good, rescue: false, exit_requested: false, persisted: false });
+            nav.trips.push(Trip { level, rider: rider_uuid, horse: horse_uuid, last_good, rescue: false, exit_requested: false, persisted: false, missing_since: None });
         }
     });
     tracked
@@ -139,7 +140,7 @@ pub fn restore_expected(level: LevelRef, rider: u128, horse: u128, last_good: Po
         if nav.dispatching || nav.trips.iter().any(|t| t.level == level && (t.rider == rider || t.horse == horse)) || !nav.horses.restore_expected(level, rider, horse) {
             return false;
         }
-        nav.trips.push(Trip { level, rider, horse, last_good, rescue: false, exit_requested: true, persisted: true });
+        nav.trips.push(Trip { level, rider, horse, last_good, rescue: false, exit_requested: true, persisted: true, missing_since: None });
         true
     })
 }
@@ -187,6 +188,7 @@ pub fn take_recovery(host: &dyn ServerHost, level: LevelRef, rider: EntityRef) -
 
 pub fn tick(host: &mut dyn ServerHost, level: LevelRef, now: u64) {
     let _requests = drain_routes();
+    abandon_missing(host, level, now);
     dispatch(level, |horses, trip| {
         let mut outcome = horses.safe_exit(host, level, trip.rider, trip.last_good, now);
         if let ExitOutcome::MoveToward(target) = outcome {
@@ -204,6 +206,33 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, now: u64) {
         outcome = finish_exit(outcome, off, trip.persisted, || super::animals::horse_recovery::finish(host, level, trip.rider, trip.horse));
         (outcome, off)
     });
+}
+
+fn missing_too_long(since: &mut Option<u64>, missing: bool, now: u64) -> bool {
+    if !missing { *since = None; return false; }
+    let start = *since.get_or_insert(now);
+    if now < start { *since = Some(now); return false; }
+    now - start >= 200
+}
+
+fn abandon_missing(host: &mut dyn ServerHost, level: LevelRef, now: u64) {
+    let trips = NAV.with(|nav| nav.borrow().trips.iter().copied().filter(|t| t.level == level && t.persisted).collect::<Vec<_>>());
+    for trip in trips {
+        let horse = level.entity_by_uuid(&*host, EntityUuid(trip.horse));
+        let missing = horse.is_none_or(|horse| horse.is_alive(&*host) == Some(false));
+        let expired = NAV.with(|nav| {
+            let mut nav = nav.borrow_mut();
+            nav.trips.iter_mut().find(|t| t.level == level && t.rider == trip.rider && t.horse == trip.horse)
+                .is_some_and(|t| missing_too_long(&mut t.missing_since, missing, now))
+        });
+        if expired && super::animals::horse_recovery::abandon(host, level, trip.rider, trip.horse) {
+            NAV.with(|nav| {
+                let mut nav = nav.borrow_mut();
+                nav.horses.abandon_expected(level, trip.rider, trip.horse);
+                nav.trips.retain(|t| t.level != level || t.rider != trip.rider || t.horse != trip.horse);
+            });
+        }
+    }
 }
 
 fn dispatch(level: LevelRef, mut run: impl FnMut(&mut HorseTrips, Trip) -> (ExitOutcome, bool)) {
@@ -315,6 +344,32 @@ mod tests {
         begin_camp(false);
         assert!(REQUESTS.with(|requests| requests.borrow().goals.is_empty()));
         assert!(drain_routes().is_empty());
+    }
+
+    #[test]
+    fn missing_horse_wait_is_bounded_and_resets_on_reappearance_or_clock_reset() {
+        let mut since = None;
+        assert!(!missing_too_long(&mut since, true, 10));
+        assert!(!missing_too_long(&mut since, true, 209));
+        assert!(missing_too_long(&mut since, true, 210));
+        assert!(!missing_too_long(&mut since, false, 211));
+        assert!(!missing_too_long(&mut since, true, 300));
+        assert!(!missing_too_long(&mut since, true, 5));
+        assert!(!missing_too_long(&mut since, true, 204));
+        assert!(missing_too_long(&mut since, true, 205));
+    }
+
+    #[test]
+    fn abandonment_removes_only_the_exact_reservation() {
+        let level = level();
+        let mut horses = HorseTrips::default();
+        assert!(horses.restore_expected(level, 1, 10));
+        assert!(horses.restore_expected(level, 2, 20));
+        horses.abandon_expected(level, 1, 20);
+        assert_eq!(horses.tracked_horse(level, 1), Some(10));
+        horses.abandon_expected(level, 1, 10);
+        assert_eq!(horses.tracked_horse(level, 1), None);
+        assert_eq!(horses.tracked_horse(level, 2), Some(20));
     }
 
     #[test]

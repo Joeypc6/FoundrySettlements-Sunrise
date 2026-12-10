@@ -85,6 +85,14 @@ pub fn write(host: &mut dyn ServerHost, level: LevelRef, rider_uuid: u128, horse
 }
 
 pub fn finish(host: &mut dyn ServerHost, level: LevelRef, rider_uuid: u128, horse_uuid: u128) -> bool {
+    remove_pair(host, level, rider_uuid, horse_uuid)
+}
+
+pub fn abandon(host: &mut dyn ServerHost, level: LevelRef, rider_uuid: u128, horse_uuid: u128) -> bool {
+    remove_pair(host, level, rider_uuid, horse_uuid)
+}
+
+fn remove_pair(host: &mut dyn ServerHost, level: LevelRef, rider_uuid: u128, horse_uuid: u128) -> bool {
     let Some(dimension) = level.dimension().id(&*host).map(str::to_owned) else { return false };
     let Some(mut records) = load(host) else { return false };
     if !remove(&mut records, &dimension, rider_uuid, horse_uuid) { return false; }
