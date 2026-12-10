@@ -12,6 +12,7 @@ pub mod bench;
 pub mod butcher_table;
 pub mod build_contribution;
 mod bed_preflight;
+mod double_bed;
 mod contribution_refunds;
 pub mod buildings;
 pub mod burns;
