@@ -5,11 +5,10 @@ use crate::core::Work;
 use crate::engine::state::{self, State};
 use crate::engine::village_infect::{self, DoctorCure};
 use mod_api::*;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Mutex;
 
 static QUEUE: Mutex<BTreeSet<(u32, u128, u64)>> = Mutex::new(BTreeSet::new());
-const HELD: &str = "foundry.held";
 
 pub(crate) struct DownedZombie {
     pub entity: EntityRef,
@@ -89,6 +88,12 @@ pub(crate) fn downed_in_claim(
 pub fn register(_r: &mut dyn Registrar) {}
 
 pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State, _now: u64) {
+    let mut decisions = BTreeMap::<u128, bool>::new();
+    for camp in &state.camps {
+        for &uuid in &camp.rt.cure_held {
+            decisions.entry(uuid).or_insert(false);
+        }
+    }
     for camp in &mut state.camps {
         let before = camp.cures.len();
         camp.cures.retain(|t| {
@@ -104,30 +109,21 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State,
         if before != camp.cures.len() {
             state.dirty = true;
         }
-        for a in &camp.rt.downed_animals {
-            if a.kind != "minecraft:zombie_villager" {
-                continue;
-            }
-            let Some(uuid) = state.creatures.get(&a.handle).copied() else {
-                continue;
-            };
-            let Some(entity) = level.entity_by_uuid(&*host, EntityUuid(uuid)) else {
-                continue;
-            };
-            let available = camp
-                .hospital_beds()
-                .into_iter()
-                .any(|bed| crate::core::mobs::cure::free_bed_for(camp, bed, Some(a.handle)));
-            let held = a.downed
-                && (available
-                    || camp
-                        .cures
-                        .iter()
-                        .any(|t| t.zombie == uuid && camp.hospital_beds().contains(&t.bed)));
+        let claim = crate::core::claims::Claim::of(camp);
+        for &(handle, uuid) in &camp.rt.cure_candidates {
+            let Some(entity) = level.entity_by_uuid(&*host, EntityUuid(uuid)) else { continue };
+            let eligible = entity.uuid(&*host) == Some(uuid)
+                && entity.is_alive(&*host) == Some(true)
+                && host.living(entity).is_some()
+                && entity.kind(&*host).and_then(|kind| kind.id(&*host))
+                    .is_some_and(|kind| kind.as_str() == "minecraft:zombie_villager")
+                && entity.tags(&*host).is_some_and(|tags| tags.contains(crate::core::animals::TAG_DOWNED))
+                && !crate::engine::animals::is_corpse(&*host, entity)
+                && entity.position(&*host).is_some_and(|pos| pos.iter().all(|v| v.is_finite()) && claim.holds(pos.map(|v| v.floor() as i32)));
+            let held = eligible && patient_has_bed(camp, handle, uuid);
+            decisions.entry(uuid).and_modify(|value| *value |= held).or_insert(held);
             if held {
-                let _ = entity.add_tag(host, HELD);
-            } else {
-                let _ = entity.remove_tag(host, HELD);
+                camp.rt.cure_held.insert(uuid);
             }
         }
         let mut queue = QUEUE.lock().unwrap_or_else(|e| e.into_inner());
@@ -137,6 +133,21 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State,
             }
         }
     }
+    for (uuid, held) in decisions {
+        let Some(entity) = level.entity_by_uuid(&*host, EntityUuid(uuid)) else { continue };
+        crate::engine::animals::table::set_mob_tag(host, entity, crate::core::mobs::traits::MobTag::Held, held);
+        if !held {
+            for camp in &mut state.camps {
+                camp.rt.cure_held.remove(&uuid);
+            }
+        }
+    }
+}
+
+fn patient_has_bed(camp: &crate::core::camp::Camp, handle: u64, uuid: u128) -> bool {
+    let beds = camp.hospital_beds();
+    beds.iter().any(|&bed| crate::core::mobs::cure::free_bed_for(camp, bed, Some(handle)))
+        || camp.cures.iter().any(|t| t.zombie == uuid && beds.contains(&t.bed))
 }
 
 fn current(state: &State, colony_id: u32, zombie: u128, started: u64) -> Option<Treatment> {
@@ -270,6 +281,22 @@ mod tests {
         let mut empty = claim;
         empty.radius = -1;
         assert!(!claimed_chunk(&empty, [-1, -2]));
+    }
+
+    #[test]
+    fn held_bed_eligibility_tracks_occupancy_and_saved_treatment() {
+        let mut camp = Camp::new(1, "Test", [0, 64, 0]);
+        let bed = [1, 64, 0];
+        camp.rt.beds.push(bed);
+        camp.rt.doctor_beds.push(bed);
+        assert!(patient_has_bed(&camp, 42, 42));
+        camp.rt.downed_animals.push(crate::core::Creature { handle: 7, downed: true, pos: [1.5, 64.0, 0.5], ..Default::default() });
+        assert!(!patient_has_bed(&camp, 42, 42));
+        assert!(patient_has_bed(&camp, 7, 7));
+        camp.cures.push(Treatment { zombie: 42, bed, started: 0, progress: 10 });
+        assert!(patient_has_bed(&camp, 42, 42));
+        camp.rt.doctor_beds.clear();
+        assert!(!patient_has_bed(&camp, 42, 42));
     }
 
     #[test]

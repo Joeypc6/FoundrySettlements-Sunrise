@@ -620,6 +620,8 @@ pub use super::research_tree::Research;
 #[derive(Clone, Debug, Default)]
 pub struct Runtime {
     pub cure_no_doctor_notified: bool,
+    pub cure_candidates: Vec<(u64, u128)>,
+    pub cure_held: std::collections::BTreeSet<u128>,
     pub colony_chest_scan: super::colony_chests::Scan,
     /// #333: wild trees found so far, the scan row, and asks waiting to be shown (scope, colonist name).
     pub wood_found: Vec<Pos>,

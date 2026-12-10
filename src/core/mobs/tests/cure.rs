@@ -337,3 +337,16 @@ fn discovered_patient_resumes_saved_treatment_without_more_supplies() {
     assert_eq!(stages.len(), 1);
     assert!(matches!(stages[0].action, Action::CureMob { target: 42, .. }));
 }
+
+#[test]
+fn planner_caches_only_valid_patients_even_without_a_doctor() {
+    let mut camp = Camp::new(1, "Test", [0, 64, 0]);
+    let w = TestWorld { patients: vec![
+        crate::core::Creature { handle: 42, kind: "minecraft:zombie_villager".into(), pos: [60.0, 64.0, 0.0], downed: true, ..Default::default() },
+        crate::core::Creature { handle: 43, kind: "minecraft:zombie_villager".into(), pos: [1000.0, 64.0, 0.0], downed: true, ..Default::default() },
+    ], ..Default::default() };
+    cure::plan(&mut camp, &w, &mut Vec::new());
+    assert_eq!(camp.rt.cure_candidates, vec![(42, 42)]);
+    cure::plan(&mut camp, &TestWorld::default(), &mut Vec::new());
+    assert!(camp.rt.cure_candidates.is_empty());
+}

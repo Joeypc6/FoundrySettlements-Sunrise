@@ -34,15 +34,16 @@ pub(crate) fn plan(camp: &mut Camp, w: &dyn World, board: &mut Vec<Job>) {
             patients.push(animal.clone());
         }
     }
+    camp.rt.cure_candidates = patients.iter().filter_map(|a| {
+        if a.kind != "minecraft:zombie_villager" || !a.downed || a.corpse
+            || !a.pos.iter().all(|v| v.is_finite()) || !claim.holds(block_of(a.pos))
+            || !w.cure_patient_in_claim(a.handle, &claim) {
+            return None;
+        }
+        w.cure_target_uuid(a.handle).map(|uuid| (a.handle, uuid))
+    }).collect();
     let has_doctor = camp.colonists.iter().any(|c| c.skill(Work::Doctor) >= 3);
-    let has_patient = patients.iter().any(|a| {
-        a.kind == "minecraft:zombie_villager"
-            && a.downed
-            && !a.corpse
-            && claim.holds(block_of(a.pos))
-            && w.cure_patient_in_claim(a.handle, &claim)
-            && w.cure_target_uuid(a.handle).is_some()
-    });
+    let has_patient = !camp.rt.cure_candidates.is_empty();
     let no_doctor = has_patient && !has_doctor;
     if no_doctor && !camp.rt.cure_no_doctor_notified {
         camp.rt.notices.push(line!("message.foundry_settlements.mobs_cure_no_doctor", "No doctor able to cure"));
