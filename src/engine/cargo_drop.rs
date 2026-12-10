@@ -10,16 +10,16 @@ fn matches_snapshot(expected: &[u8], actual: Option<Vec<u8>>) -> bool {
     actual.as_deref() == Some(expected)
 }
 
-fn stage(state: &mut super::super::state::State, host: &dyn Host, uuid: u128, slot: usize, expected: &[u8]) -> Option<ItemStack> {
+fn stage(state: &mut super::super::state::State, host: &dyn Host, uuid: u128, slot: usize, expected: &[u8]) -> Option<(super::super::state::CargoTicket, ItemStack)> {
     let cargo = state.cargo.get_mut(&uuid)?;
     let stack = cargo.stacks.get(slot)?;
     if !matches_snapshot(expected, snapshot(host, stack)) { return None; }
     let stack = cargo.stacks.remove(slot);
     let offered = stack.clone();
     match state.stage_pending_cargo(uuid, stack) {
-        Ok(()) => {
+        Ok(ticket) => {
             state.dirty = true;
-            Some(offered)
+            Some((ticket, offered))
         }
         Err(stack) => {
             state.cargo.get_mut(&uuid).expect("cargo exists").stacks.insert(slot, stack);
@@ -28,9 +28,10 @@ fn stage(state: &mut super::super::state::State, host: &dyn Host, uuid: u128, sl
     }
 }
 
-fn finish(state: &mut super::super::state::State, uuid: u128, accepted: bool) {
-    if let Some(stack) = state.take_pending_cargo(uuid) {
-        if !accepted { state.cargo.entry(uuid).or_default().stacks.push(stack); }
+fn finish(state: &mut super::super::state::State, uuid: u128, ticket: super::super::state::CargoTicket, accepted: bool) {
+    if !accepted && !state.cargo.contains_key(&uuid) { return; }
+    if let Some(stack) = state.take_pending_cargo(uuid, ticket) {
+        if !accepted { state.cargo.get_mut(&uuid).expect("cargo exists").stacks.push(stack); }
         state.dirty = true;
     }
 }
@@ -49,15 +50,15 @@ pub(super) fn handle(host: &mut dyn ServerHost, player: PlayerRef, camp_id: &Cam
         if entity.is_alive(&*host) != Some(true) { return None; }
         let pos = entity.position(&*host)?;
         if !pos.iter().chain(player_pos.iter()).all(|v| v.is_finite()) || (0..3).map(|i| (pos[i] - player_pos[i]).powi(2)).sum::<f64>() > 36.0 { return None; }
-        stage(state, &*host, uuid, slot, expected).map(|stack| (uuid, pos, stack))
+        stage(state, &*host, uuid, slot, expected).map(|(ticket, stack)| (uuid, pos, ticket, stack))
     });
-    let Some((uuid, pos, stack)) = staged else { return };
+    let Some((uuid, pos, ticket, stack)) = staged else { return };
     let result = level.spawn_item(host, pos[0], pos[1] + 0.5, pos[2], stack, 10);
     if let Ok(Some(dropped)) = result {
         if let Some(item) = host.item_entity(dropped) { let _ = item.set_target(host, Some(player.uuid())); }
-        with_state(|state| finish(state, uuid, true));
+        with_state(|state| finish(state, uuid, ticket, true));
     } else {
-        with_state(|state| finish(state, uuid, false));
+        with_state(|state| finish(state, uuid, ticket, false));
     }
 }
 
@@ -87,15 +88,24 @@ mod tests {
         let offered = snapshot(&host, &state.cargo[&1].stacks[0]).unwrap();
         assert!(!matches_snapshot(&offered, None));
         assert!(stage(&mut state, &host, 1, 0, &[0]).is_none());
-        assert!(stage(&mut state, &host, 1, 0, &offered).is_some());
+        let (first, _) = stage(&mut state, &host, 1, 0, &offered).unwrap();
         assert!(stage(&mut state, &host, 1, 0, &offered).is_none());
-        finish(&mut state, 1, false);
+        finish(&mut state, 1, first, false);
         assert_eq!(state.cargo[&1].stacks.len(), 2);
         assert!(named.matches(&state.cargo[&1].stacks[1]));
         assert_eq!(state.cargo[&1].stacks[1].count(), 4);
-        assert!(stage(&mut state, &host, 1, 0, &offered).is_some());
-        finish(&mut state, 1, true);
-        assert_eq!(state.cargo[&1].stacks.len(), 1);
-        assert!(state.take_pending_cargo(1).is_none());
+        let (second, _) = stage(&mut state, &host, 1, 0, &offered).unwrap();
+        finish(&mut state, 1, first, true);
+        assert!(stage(&mut state, &host, 1, 0, &offered).is_none());
+        state.cargo.remove(&1);
+        finish(&mut state, 1, second, false);
+        let retained = state.take_pending_cargo(1, second).unwrap();
+        assert!(named.matches(&retained));
+        assert_eq!(retained.count(), 4);
+        state.cargo.insert(1, Cargo { stacks: vec![retained], ..Default::default() });
+        let (third, _) = stage(&mut state, &host, 1, 0, &offered).unwrap();
+        finish(&mut state, 1, third, true);
+        assert!(state.cargo[&1].stacks.is_empty());
+        assert!(state.take_pending_cargo(1, third).is_none());
     }
 }
