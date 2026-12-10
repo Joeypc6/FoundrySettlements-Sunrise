@@ -1,0 +1,525 @@
+use std::cell::RefCell;
+
+use mod_api::*;
+
+use crate::core::Pos;
+use super::animals::horse::{ExitOutcome, HorseTrips, Progress, ProgressStatus, Steering};
+use super::animals::horse_recovery::{self, Observation, RecoveryRecord};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct RouteRequest {
+    rider: u128,
+    colony: u32,
+    goal: Pos,
+    legs: u8,
+    hands: u8,
+}
+
+#[derive(Default)]
+struct CampRequests {
+    enabled: bool,
+    goals: Vec<(u128, Pos)>,
+    ready: Vec<RouteRequest>,
+}
+
+thread_local! {
+    static REQUESTS: RefCell<CampRequests> = RefCell::new(CampRequests::default());
+}
+
+pub fn begin_camp(enabled: bool) {
+    REQUESTS.with(|requests| {
+        let mut requests = requests.borrow_mut();
+        requests.enabled = enabled;
+        requests.goals.clear();
+    });
+}
+
+pub fn request_route(rider: u128, goal: Pos) {
+    REQUESTS.with(|requests| {
+        let mut requests = requests.borrow_mut();
+        if !requests.enabled { return; }
+        if let Some((_, existing)) = requests.goals.iter_mut().find(|(id, _)| *id == rider) { *existing = goal; }
+        else { requests.goals.push((rider, goal)); }
+    });
+}
+
+pub fn finish_camp(camp: &crate::core::camp::Camp) {
+    REQUESTS.with(|requests| {
+        let mut requests = requests.borrow_mut();
+        let goals = std::mem::take(&mut requests.goals);
+        requests.enabled = false;
+        for (rider, goal) in goals {
+            let Some(c) = camp.colonists.iter().find(|c| c.uuid == rider) else { continue };
+            let legs = u8::from(c.body.has_working_leg());
+            let hands = crate::core::hand_use::working_hands(&c.body, crate::core::hand_use::MIN_HAND_EFFICIENCY);
+            requests.ready.push(RouteRequest { rider, colony: camp.colony_id, goal, legs, hands: u8::from(hands.left) + u8::from(hands.right) });
+        }
+    });
+}
+
+fn drain_routes() -> Vec<RouteRequest> {
+    REQUESTS.with(|requests| std::mem::take(&mut requests.borrow_mut().ready))
+}
+
+struct GoalProgress {
+    motion: Progress,
+    best_distance: f64,
+    advanced_at: u64,
+    goal: Pos,
+}
+
+impl GoalProgress {
+    fn new(position: [f64; 3], goal: Pos, now: u64) -> Self {
+        Self { motion: Progress::new(position, now), best_distance: goal_distance(position, goal), advanced_at: now, goal }
+    }
+
+    fn observe(&mut self, steering: Steering, now: u64) -> ProgressStatus {
+        if !steering.accepted { return ProgressStatus::Stuck; }
+        let movement = self.motion.observe(steering, now);
+        if matches!(movement, ProgressStatus::Airborne | ProgressStatus::Stuck) { return movement; }
+        let distance = goal_distance(steering.position, self.goal);
+        if !distance.is_finite() { return ProgressStatus::Stuck; }
+        if distance + 0.5 <= self.best_distance {
+            self.best_distance = distance;
+            self.advanced_at = now;
+            return ProgressStatus::Moving;
+        }
+        if now.saturating_sub(self.advanced_at) >= 200 { ProgressStatus::Stuck } else { ProgressStatus::Waiting }
+    }
+}
+
+fn goal_distance(position: [f64; 3], goal: Pos) -> f64 {
+    position.into_iter().zip(goal).map(|(a, b)| (a - f64::from(b)).powi(2)).sum::<f64>().sqrt()
+}
+
+#[derive(Clone, Copy)]
+struct Trip {
+    level: LevelRef,
+    rider: u128,
+    horse: u128,
+    last_good: Pos,
+    rescue: bool,
+    exit_requested: bool,
+    persisted: bool,
+    missing_since: Option<u64>,
+}
+
+#[derive(Default)]
+struct Navigation {
+    trips: Vec<Trip>,
+    horses: HorseTrips,
+    dispatching: bool,
+    raw_missing: RawMissing,
+}
+
+#[derive(Default)]
+struct RawMissing(Vec<(LevelRef, u128, u128, u64, u64)>);
+
+impl RawMissing {
+    fn observe(&mut self, level: LevelRef, pairs: &[(u128, u128, bool)], now: u64) -> Vec<(u128, u128)> {
+        self.0.retain(|(entry_level, rider, horse, _, _)| {
+            *entry_level != level || pairs.iter().any(|(r, h, missing)| r == rider && h == horse && *missing)
+        });
+        let mut expired = Vec::new();
+        for &(rider, horse, missing) in pairs {
+            if !missing { continue; }
+            let entry = if let Some(index) = self.0.iter().position(|(l, r, h, _, _)| *l == level && *r == rider && *h == horse) {
+                &mut self.0[index]
+            } else {
+                self.0.push((level, rider, horse, now, now));
+                self.0.last_mut().unwrap()
+            };
+            if now < entry.4 { entry.3 = now; }
+            entry.4 = now;
+            if now - entry.3 >= 200 && !expired.contains(&(rider, horse)) { expired.push((rider, horse)); }
+        }
+        expired
+    }
+}
+
+thread_local! {
+    static NAV: RefCell<Navigation> = RefCell::new(Navigation::default());
+}
+
+pub fn track_mounted(host: &mut dyn ServerHost, level: LevelRef, rider: EntityRef, horse: EntityRef, last_good: Pos) -> bool {
+    let (Some(rider_uuid), Some(horse_uuid)) = (rider.uuid(&mut *host), horse.uuid(&mut *host)) else { return false };
+    let Some(mut horses) = NAV.with(|nav| {
+        let mut nav = nav.borrow_mut();
+        if nav.dispatching || nav.trips.iter().any(|t| t.level == level && (t.rider == rider_uuid || t.horse == horse_uuid)) { return None; }
+        nav.dispatching = true;
+        Some(std::mem::take(&mut nav.horses))
+    }) else { return false };
+    let tracked = horses.track_mounted(host, level, rider, horse);
+    NAV.with(|nav| {
+        let mut nav = nav.borrow_mut();
+        nav.horses = horses;
+        nav.dispatching = false;
+        if tracked {
+            nav.trips.push(Trip { level, rider: rider_uuid, horse: horse_uuid, last_good, rescue: false, exit_requested: false, persisted: false, missing_since: None });
+        }
+    });
+    tracked
+}
+
+pub fn restore_expected(level: LevelRef, rider: u128, horse: u128, last_good: Pos) -> bool {
+    NAV.with(|nav| {
+        let mut nav = nav.borrow_mut();
+        if nav.dispatching || nav.trips.iter().any(|t| t.level == level && (t.rider == rider || t.horse == horse)) || !nav.horses.restore_expected(level, rider, horse) {
+            return false;
+        }
+        nav.trips.push(Trip { level, rider, horse, last_good, rescue: false, exit_requested: true, persisted: true, missing_since: None });
+        true
+    })
+}
+
+pub fn load_recovery(host: &mut dyn ServerHost, level: LevelRef) {
+    let Some(records) = horse_recovery::read_for_arbitration(host, level) else { return };
+    let observations: Vec<_> = records.iter().map(|record| {
+        let Some(rider) = level.entity_by_uuid(&*host, EntityUuid(record.rider_uuid)) else { return Observation::Unknown };
+        if rider.is_alive(&*host) != Some(true) { return Observation::Unknown; }
+        let passenger = rider.is_passenger(&*host);
+        let vehicle = if passenger == Some(true) {
+            rider.vehicle(&*host).and_then(|vehicle| {
+                if vehicle.is_alive(&*host) == Some(true) { vehicle.uuid(&mut *host) } else { None }
+            })
+        } else { None };
+        recovery_observation(passenger, vehicle, record.horse_uuid)
+    }).collect();
+    let repaired = horse_recovery::reconcile(host, level, &records, &observations);
+    replay_recovery(&records, &observations, repaired, |record| {
+        let _ = restore_expected(level, record.rider_uuid, record.horse_uuid, record.last_good);
+    });
+}
+
+fn recovery_observation(passenger: Option<bool>, vehicle: Option<u128>, horse: u128) -> Observation {
+    match (passenger, vehicle) {
+        (Some(false), _) => Observation::Stale,
+        (Some(true), Some(actual)) if actual == horse => Observation::Mounted,
+        (Some(true), Some(_)) => Observation::Stale,
+        _ => Observation::Unknown,
+    }
+}
+
+fn replay_recovery(records: &[RecoveryRecord], observations: &[Observation], repaired: bool, mut replay: impl FnMut(&RecoveryRecord)) {
+    if !repaired { return; }
+    if let Some(retained) = horse_recovery::arbitrate(records, observations) {
+        for record in &retained { replay(record); }
+    }
+}
+
+fn finish_exit(outcome: ExitOutcome, off: bool, persisted: bool, finish: impl FnOnce() -> bool) -> ExitOutcome {
+    if outcome != ExitOutcome::Finished { return outcome; }
+    if !off || (persisted && !finish()) { ExitOutcome::Retry } else { ExitOutcome::Finished }
+}
+
+fn blocks_walk(tracked: bool, passenger: Option<bool>) -> bool {
+    tracked || passenger != Some(false)
+}
+
+pub fn block_walk(host: &mut dyn ServerHost, level: LevelRef, rider: EntityRef) -> bool {
+    let Some(uuid) = rider.uuid(host) else { return true };
+    request_walk(level, uuid, rider.is_passenger(host))
+}
+
+fn request_walk(level: LevelRef, uuid: u128, passenger: Option<bool>) -> bool {
+    let tracked = NAV.with(|nav| {
+        let mut nav = nav.borrow_mut();
+        if let Some(trip) = nav.trips.iter_mut().find(|t| t.level == level && t.rider == uuid) {
+            trip.exit_requested = true;
+            true
+        } else { false }
+    });
+    blocks_walk(tracked, passenger)
+}
+
+pub fn take_recovery(host: &mut dyn ServerHost, level: LevelRef, rider: EntityRef) -> bool {
+    let Some(uuid) = rider.uuid(host) else { return false };
+    if rider.is_passenger(host) != Some(false) { return false; }
+    NAV.with(|nav| {
+        let mut nav = nav.borrow_mut();
+        nav.trips.iter_mut().find(|t| t.level == level && t.rider == uuid).is_some_and(|t| std::mem::take(&mut t.rescue))
+    })
+}
+
+pub fn tick(host: &mut dyn ServerHost, level: LevelRef, now: u64) {
+    let _requests = drain_routes();
+    abandon_raw_missing(host, level, now);
+    abandon_missing(host, level, now);
+    dispatch(level, |horses, trip| {
+        let mut outcome = horses.safe_exit(host, level, trip.rider, trip.last_good, now);
+        if let ExitOutcome::MoveToward(target) = outcome {
+            let rider = level.entity_by_uuid(&*host, EntityUuid(trip.rider));
+            let horse = level.entity_by_uuid(&*host, EntityUuid(trip.horse));
+            if let (Some(rider), Some(horse)) = (rider, horse) {
+                if rider.is_passenger(&*host) == Some(true) && rider.vehicle(&*host) == Some(horse) && horses.tracked_horse(level, trip.rider) == Some(trip.horse) {
+                    if let Some(mob) = host.mob(horse) {
+                        let _ = mob.move_to(host, [f64::from(target[0]) + 0.5, f64::from(target[1]), f64::from(target[2]) + 0.5], 1.0);
+                    }
+                }
+            }
+        }
+        let off = level.entity_by_uuid(&*host, EntityUuid(trip.rider)).is_some_and(|r| r.is_passenger(&*host) == Some(false));
+        outcome = finish_exit(outcome, off, trip.persisted, || super::animals::horse_recovery::finish(host, level, trip.rider, trip.horse));
+        (outcome, off)
+    });
+}
+
+fn abandon_raw_missing(host: &mut dyn ServerHost, level: LevelRef, now: u64) {
+    let Some(records) = horse_recovery::read_for_arbitration(host, level) else {
+        NAV.with(|nav| nav.borrow_mut().raw_missing.0.retain(|(l, _, _, _, _)| *l != level));
+        return;
+    };
+    let pairs: Vec<_> = records.iter().filter_map(|record| {
+        let tracked = NAV.with(|nav| nav.borrow().trips.iter().any(|trip| trip.level == level && trip.rider == record.rider_uuid && trip.horse == record.horse_uuid));
+        if tracked { return None; }
+        let horse = level.entity_by_uuid(&*host, EntityUuid(record.horse_uuid));
+        let missing = horse.is_none_or(|horse| horse.is_alive(&*host) == Some(false));
+        Some((record.rider_uuid, record.horse_uuid, missing))
+    }).collect();
+    let expired = NAV.with(|nav| nav.borrow_mut().raw_missing.observe(level, &pairs, now));
+    for (rider, horse) in expired {
+        if horse_recovery::abandon_from_snapshot(host, level, &records, rider, horse) {
+            NAV.with(|nav| nav.borrow_mut().raw_missing.0.retain(|(l, r, h, _, _)| *l != level || *r != rider || *h != horse));
+            break;
+        }
+    }
+}
+
+fn missing_too_long(since: &mut Option<u64>, missing: bool, now: u64) -> bool {
+    if !missing { *since = None; return false; }
+    let start = *since.get_or_insert(now);
+    if now < start { *since = Some(now); return false; }
+    now - start >= 200
+}
+
+fn abandon_missing(host: &mut dyn ServerHost, level: LevelRef, now: u64) {
+    let trips = NAV.with(|nav| nav.borrow().trips.iter().copied().filter(|t| t.level == level && t.persisted).collect::<Vec<_>>());
+    for trip in trips {
+        let horse = level.entity_by_uuid(&*host, EntityUuid(trip.horse));
+        let missing = horse.is_none_or(|horse| horse.is_alive(&*host) == Some(false));
+        let expired = NAV.with(|nav| {
+            let mut nav = nav.borrow_mut();
+            nav.trips.iter_mut().find(|t| t.level == level && t.rider == trip.rider && t.horse == trip.horse)
+                .is_some_and(|t| missing_too_long(&mut t.missing_since, missing, now))
+        });
+        if expired && super::animals::horse_recovery::abandon(host, level, trip.rider, trip.horse) {
+            NAV.with(|nav| {
+                let mut nav = nav.borrow_mut();
+                nav.horses.abandon_expected(level, trip.rider, trip.horse);
+                nav.trips.retain(|t| t.level != level || t.rider != trip.rider || t.horse != trip.horse);
+            });
+        }
+    }
+}
+
+fn dispatch(level: LevelRef, mut run: impl FnMut(&mut HorseTrips, Trip) -> (ExitOutcome, bool)) {
+    let Some((mut horses, trips)) = NAV.with(|nav| {
+        let mut nav = nav.borrow_mut();
+        if nav.dispatching { return None; }
+        nav.dispatching = true;
+        Some((std::mem::take(&mut nav.horses), nav.trips.iter().copied().filter(|t| t.level == level && t.exit_requested).collect::<Vec<_>>()))
+    }) else { return };
+    for trip in trips {
+        if horses.tracked_horse(level, trip.rider).is_none() && !horses.restore_expected(level, trip.rider, trip.horse) { continue; }
+        let (outcome, off) = run(&mut horses, trip);
+        match outcome {
+            ExitOutcome::Rescue => {
+                if off { NAV.with(|nav| { if let Some(t) = nav.borrow_mut().trips.iter_mut().find(|t| t.level == level && t.rider == trip.rider) { t.rescue = true; } }); }
+            }
+            ExitOutcome::Finished => NAV.with(|nav| nav.borrow_mut().trips.retain(|t| t.level != level || t.rider != trip.rider)),
+            ExitOutcome::Retry | ExitOutcome::CheckNextTick | ExitOutcome::MoveToward(_) => {}
+        }
+    }
+    NAV.with(|nav| {
+        let mut nav = nav.borrow_mut();
+        nav.horses = horses;
+        nav.dispatching = false;
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::engine::state;
+
+    #[test]
+    fn recovery_observation_requires_positive_live_identity() {
+        use super::super::animals::horse_recovery::Observation;
+        assert_eq!(recovery_observation(Some(false), None, 10), Observation::Stale);
+        assert_eq!(recovery_observation(Some(true), Some(10), 10), Observation::Mounted);
+        assert_eq!(recovery_observation(Some(true), Some(11), 10), Observation::Stale);
+        assert_eq!(recovery_observation(Some(true), None, 10), Observation::Unknown);
+        assert_eq!(recovery_observation(None, Some(10), 10), Observation::Unknown);
+    }
+
+    #[test]
+    fn rejected_repair_does_not_replay_any_record() {
+        use super::super::animals::horse_recovery::{Observation, RecoveryRecord};
+        let records = vec![RecoveryRecord { rider_uuid: 1, horse_uuid: 10, last_good: [1, 2, 3] }];
+        let mut replayed = Vec::new();
+        replay_recovery(&records, &[Observation::Mounted], false, |record| replayed.push(record.clone()));
+        assert!(replayed.is_empty());
+        replay_recovery(&records, &[Observation::Mounted], true, |record| replayed.push(record.clone()));
+        assert_eq!(replayed, records);
+    }
+
+    fn level() -> LevelRef {
+        LevelRef::new(WorldEpoch::new(1), DimensionKey::OVERWORLD)
+    }
+
+    fn reset() {
+        NAV.with(|nav| *nav.borrow_mut() = Navigation::default());
+    }
+
+    struct ScriptedRide {
+        rider: u128,
+        vehicle: Option<u128>,
+        refuse: bool,
+        verify: bool,
+        calls: usize,
+    }
+
+    impl ScriptedRide {
+        fn exit(&mut self, horses: &mut HorseTrips, trip: Trip) -> (ExitOutcome, bool) {
+            self.calls += 1;
+            assert!(state::try_with_state(|_| ()).is_some(), "ride callback must be outside the State lock");
+            assert!(!restore_expected(trip.level, 999, 998, [0, 0, 0]), "reentrant registration must not replace in-flight reservations");
+            assert_eq!(trip.rider, self.rider);
+            assert_eq!(horses.tracked_horse(trip.level, trip.rider), Some(trip.horse));
+            if let Some(vehicle) = self.vehicle {
+                if vehicle != trip.horse || self.refuse { return (ExitOutcome::Retry, false); }
+                self.vehicle = None;
+                self.verify = true;
+                return (ExitOutcome::CheckNextTick, false);
+            }
+            if self.verify { (ExitOutcome::Finished, true) } else { (ExitOutcome::Retry, true) }
+        }
+    }
+
+    #[test]
+    fn walking_waits_for_verified_exit_and_blocks_unknown_passengers() {
+        assert!(blocks_walk(true, Some(true)));
+        assert!(blocks_walk(true, Some(false)));
+        assert!(blocks_walk(true, None));
+        assert!(blocks_walk(false, Some(true)));
+        assert!(blocks_walk(false, None));
+        assert!(!blocks_walk(false, Some(false)));
+    }
+
+    #[test]
+    fn sideways_motion_does_not_reset_progress_toward_the_goal() {
+        let mut progress = GoalProgress::new([0.0, 0.0, 0.0], [100, 0, 0], 0);
+        let state = |position| Steering { accepted: true, position, on_ground: true };
+        assert_eq!(progress.observe(state([0.0, 0.0, 1.0]), 100), ProgressStatus::Waiting);
+        assert_eq!(progress.observe(state([0.0, 0.0, 2.0]), 200), ProgressStatus::Stuck);
+        let mut progress = GoalProgress::new([0.0, 0.0, 0.0], [100, 0, 0], 0);
+        assert_eq!(progress.observe(state([1.0, 0.0, 0.0]), 100), ProgressStatus::Moving);
+        assert_eq!(progress.observe(state([1.0, 0.0, 1.0]), 250), ProgressStatus::Waiting);
+        assert_eq!(progress.observe(Steering { accepted: false, position: [1.0, 0.0, 1.0], on_ground: true }, 251), ProgressStatus::Stuck);
+    }
+
+    #[test]
+    fn persisted_record_is_removed_only_after_verified_off_and_acknowledged() {
+        let mut calls = 0;
+        assert_eq!(finish_exit(ExitOutcome::CheckNextTick, true, true, || { calls += 1; true }), ExitOutcome::CheckNextTick);
+        assert_eq!(finish_exit(ExitOutcome::Finished, false, true, || { calls += 1; true }), ExitOutcome::Retry);
+        assert_eq!(calls, 0);
+        assert_eq!(finish_exit(ExitOutcome::Finished, true, true, || { calls += 1; false }), ExitOutcome::Retry);
+        assert_eq!(finish_exit(ExitOutcome::Finished, true, true, || { calls += 1; true }), ExitOutcome::Finished);
+        assert_eq!(calls, 2);
+    }
+
+    #[test]
+    fn route_requests_are_rule_gated_and_never_reused_after_drain() {
+        REQUESTS.with(|requests| *requests.borrow_mut() = CampRequests::default());
+        begin_camp(false);
+        request_route(1, [1, 2, 3]);
+        assert!(REQUESTS.with(|requests| requests.borrow().goals.is_empty()));
+        begin_camp(true);
+        request_route(1, [1, 2, 3]);
+        request_route(1, [4, 5, 6]);
+        assert_eq!(REQUESTS.with(|requests| requests.borrow().goals.clone()), vec![(1, [4, 5, 6])]);
+        begin_camp(false);
+        assert!(REQUESTS.with(|requests| requests.borrow().goals.is_empty()));
+        assert!(drain_routes().is_empty());
+    }
+
+    #[test]
+    fn missing_horse_wait_is_bounded_and_resets_on_reappearance_or_clock_reset() {
+        let mut since = None;
+        assert!(!missing_too_long(&mut since, true, 10));
+        assert!(!missing_too_long(&mut since, true, 209));
+        assert!(missing_too_long(&mut since, true, 210));
+        assert!(!missing_too_long(&mut since, false, 211));
+        assert!(!missing_too_long(&mut since, true, 300));
+        assert!(!missing_too_long(&mut since, true, 5));
+        assert!(!missing_too_long(&mut since, true, 204));
+        assert!(missing_too_long(&mut since, true, 205));
+    }
+
+    #[test]
+    fn raw_missing_timers_are_scoped_and_pruned() {
+        let a = level();
+        let b = LevelRef::new(WorldEpoch::new(2), DimensionKey::OVERWORLD);
+        let mut timers = RawMissing::default();
+        assert!(timers.observe(a, &[(1, 10, true), (2, 20, true)], 10).is_empty());
+        assert!(timers.observe(b, &[(1, 10, true)], 100).is_empty());
+        assert_eq!(timers.observe(a, &[(1, 10, true), (2, 20, false)], 210), vec![(1, 10)]);
+        assert!(timers.observe(a, &[(2, 20, true)], 211).is_empty());
+        assert!(timers.observe(a, &[(1, 10, true), (2, 20, true)], 212).is_empty());
+        assert!(timers.observe(b, &[(1, 10, true)], 5).is_empty());
+        assert_eq!(timers.observe(b, &[(1, 10, true)], 205), vec![(1, 10)]);
+    }
+
+    #[test]
+    fn abandonment_removes_only_the_exact_reservation() {
+        let level = level();
+        let mut horses = HorseTrips::default();
+        assert!(horses.restore_expected(level, 1, 10));
+        assert!(horses.restore_expected(level, 2, 20));
+        horses.abandon_expected(level, 1, 20);
+        assert_eq!(horses.tracked_horse(level, 1), Some(10));
+        horses.abandon_expected(level, 1, 10);
+        assert_eq!(horses.tracked_horse(level, 1), None);
+        assert_eq!(horses.tracked_horse(level, 2), Some(20));
+    }
+
+    #[test]
+    fn refusal_preserves_the_edge_until_a_later_verified_exit() {
+        reset();
+        let level = level();
+        assert!(restore_expected(level, 1, 10, [2, 3, 4]));
+        let mut host = ScriptedRide { rider: 1, vehicle: Some(10), refuse: true, verify: false, calls: 0 };
+        state::with_state(|_| assert!(request_walk(level, 1, Some(true))));
+        dispatch(level, |horses, trip| host.exit(horses, trip));
+        assert_eq!(host.vehicle, Some(10));
+        assert!(request_walk(level, 1, Some(true)));
+        host.refuse = false;
+        dispatch(level, |horses, trip| host.exit(horses, trip));
+        assert_eq!(host.vehicle, None);
+        assert!(request_walk(level, 1, Some(false)));
+        assert_eq!(host.calls, 2);
+        dispatch(level, |horses, trip| host.exit(horses, trip));
+        assert_eq!(host.calls, 3);
+        assert!(!request_walk(level, 1, Some(false)));
+        reset();
+    }
+
+    #[test]
+    fn restored_identity_does_not_take_over_a_different_vehicle() {
+        reset();
+        let level = level();
+        assert!(restore_expected(level, 31, 41, [7, 8, 9]));
+        assert!(!restore_expected(level, 31, 42, [7, 8, 9]));
+        assert!(!restore_expected(level, 32, 41, [7, 8, 9]));
+        let mut host = ScriptedRide { rider: 31, vehicle: Some(42), refuse: false, verify: false, calls: 0 };
+        dispatch(level, |horses, trip| {
+            assert_eq!(trip.last_good, [7, 8, 9]);
+            host.exit(horses, trip)
+        });
+        assert_eq!(host.vehicle, Some(42));
+        assert!(request_walk(level, 31, Some(true)));
+        assert!(!HorseTrips::default().can_start());
+        reset();
+    }
+}

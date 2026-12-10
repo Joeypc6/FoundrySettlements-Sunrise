@@ -1,0 +1,147 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {
+    "canvas": "foundry_settlements:block/bedroll_canvas",
+    "leather": "foundry_settlements:block/bedroll_leather",
+    "seam": "foundry_settlements:block/bedroll_seam",
+    "wool": "foundry_settlements:block/bedroll_wool",
+    "linen": "foundry_settlements:block/bed_linen",
+    "particle": "foundry_settlements:block/bedroll_canvas"
+  },
+  "elements": [
+    {
+      "from": [
+        2,
+        0,
+        0
+      ],
+      "to": [
+        14,
+        1.5,
+        16
+      ],
+      "faces": {
+        "down": {
+          "texture": "#canvas"
+        },
+        "up": {
+          "texture": "#wool",
+          "uv": [
+            0.0,
+            0.0,
+            6.0,
+            8.0
+          ]
+        },
+        "north": {
+          "texture": "#canvas"
+        },
+        "south": {
+          "texture": "#canvas"
+        },
+        "west": {
+          "texture": "#canvas"
+        },
+        "east": {
+          "texture": "#canvas"
+        }
+      }
+    },
+    {
+      "from": [
+        1,
+        0.25,
+        1
+      ],
+      "to": [
+        15,
+        1.25,
+        16
+      ],
+      "faces": {
+        "down": {
+          "texture": "#canvas"
+        },
+        "up": {
+          "texture": "#canvas"
+        },
+        "north": {
+          "texture": "#canvas"
+        },
+        "south": {
+          "texture": "#canvas"
+        },
+        "west": {
+          "texture": "#canvas"
+        },
+        "east": {
+          "texture": "#canvas"
+        }
+      }
+    },
+    {
+      "from": [
+        2,
+        1.5,
+        7
+      ],
+      "to": [
+        14,
+        1.6,
+        9
+      ],
+      "faces": {
+        "down": {
+          "texture": "#linen"
+        },
+        "up": {
+          "texture": "#linen"
+        },
+        "north": {
+          "texture": "#linen"
+        },
+        "south": {
+          "texture": "#linen"
+        },
+        "west": {
+          "texture": "#linen"
+        },
+        "east": {
+          "texture": "#linen"
+        }
+      }
+    },
+    {
+      "from": [
+        2,
+        1.5,
+        2
+      ],
+      "to": [
+        13,
+        3.5,
+        7
+      ],
+      "faces": {
+        "down": {
+          "texture": "#linen"
+        },
+        "up": {
+          "texture": "#linen"
+        },
+        "north": {
+          "texture": "#linen"
+        },
+        "south": {
+          "texture": "#linen"
+        },
+        "west": {
+          "texture": "#linen"
+        },
+        "east": {
+          "texture": "#linen"
+        }
+      }
+    }
+  ]
+}
