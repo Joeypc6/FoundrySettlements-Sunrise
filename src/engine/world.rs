@@ -1290,9 +1290,6 @@ impl World for SunriseWorld<'_, '_> {
         let mut moved = 0;
         {
             let host = &mut **self.host.get_mut();
-            if host.current_transaction(|_, _| ()).is_some() {
-                return Err(Reason::Refused("transaction already open".into()));
-            }
             let cap = level.capability(host, &ITEMS, from, direction(face)).ok_or(Reason::NoStation)?;
             let mut left = n;
             // Clean pieces first, tainted armour only when no other is left.
@@ -2107,9 +2104,6 @@ impl World for SunriseWorld<'_, '_> {
             host.item_entity(e).and_then(|i| i.with_stack(host, |v| v.project())).flatten().ok_or(Reason::Refused("gone".into()))?
         };
         let host = &mut **self.host.get_mut();
-        if host.current_transaction(|_, _| ()).is_some() {
-            return Err(Reason::Refused("transaction already open".into()));
-        }
         let cargo = self.cargo.entry(uuid).or_default();
         if cargo.inv_free(&*host, &ItemResource::of(&stack)) < stack.count() {
             return Ok(0);
@@ -2127,7 +2121,6 @@ impl World for SunriseWorld<'_, '_> {
         let Some(e) = self.creature(handle) else { return false };
         let Some(me) = self.colonist_pos(c) else { return false };
         let host = &mut **self.host.get_mut();
-        if host.current_transaction(|_, _| ()).is_some() { return false; }
         let Some(item) = host.item_entity(e) else { return false };
         let Some(at) = e.position(&*host) else { return false };
         if !at.iter().all(|v| v.is_finite()) { return false; }
