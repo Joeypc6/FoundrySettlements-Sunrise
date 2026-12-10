@@ -741,9 +741,14 @@ impl World for SunriseWorld<'_, '_> {
 
     fn take(&mut self, c: ColonistId, from: Pos, face: Face, item: &str, n: u32) -> Result<u32, Reason> {
         let level = self.level;
-        let mut taken: Vec<ItemStack> = Vec::new();
+        let uuid = *self.uuids.get(&c).ok_or(Reason::Unloaded)?;
+        let cargo = self.cargo.entry(uuid).or_default();
+        let mut moved = 0;
         {
             let host = &mut **self.host.get_mut();
+            if host.current_transaction(|_, _| ()).is_some() {
+                return Err(Reason::Refused("transaction already open".into()));
+            }
             let cap = level.capability(host, &ITEMS, from, direction(face)).ok_or(Reason::NoStation)?;
             let mut left = n;
             // Clean pieces first, tainted armour only when no other is left.
@@ -756,22 +761,18 @@ impl World for SunriseWorld<'_, '_> {
                 if item_id(host, &res).as_deref() != Some(item) || stack_quality::resource_tainted(&res) != tainted {
                     continue;
                 }
-                let want = left;
-                let got = host
-                    .transaction(|h, tx| cap.extract(h, tx, &res, want).map_err(|_| ()))
-                    .unwrap_or(0);
-                if got > 0 {
-                    if let Some(stack) = res.to_stack(got) {
-                        taken.push(stack);
-                    }
+                let want = left.min(cargo.inv_free(&*host, &res));
+                if want == 0 { continue; }
+                let taken = host.transaction(|h, tx| {
+                    let got = cap.extract_at(h, tx, i, &res, want).map_err(|_| ())?;
+                    if got == 0 { return Ok(None); }
+                    res.to_stack(got).map(Some).ok_or(())
+                });
+                if let Ok(Some(stack)) = taken {
+                    let got = cargo.inv_add(&*host, &stack);
+                    moved += got;
                     left -= got;
                 }
-            }
-        }
-        let moved: u32 = taken.iter().map(ItemStack::count).sum();
-        if let Some(cargo) = self.cargo_mut(c) {
-            for s in taken {
-                cargo.add(s);
             }
         }
         Ok(moved)
@@ -1508,6 +1509,7 @@ impl World for SunriseWorld<'_, '_> {
     }
 
     fn pick_up(&mut self, c: ColonistId, handle: u64) -> Result<u32, Reason> {
+        let uuid = *self.uuids.get(&c).ok_or(Reason::Unloaded)?;
         let e = self.creature(handle).ok_or(Reason::Refused("gone".into()))?;
         let me = self.colonist_pos(c).ok_or(Reason::Unloaded)?;
         let stack = {
@@ -1520,13 +1522,18 @@ impl World for SunriseWorld<'_, '_> {
             host.item_entity(e).and_then(|i| i.with_stack(host, |v| v.project())).flatten().ok_or(Reason::Refused("gone".into()))?
         };
         let host = &mut **self.host.get_mut();
+        if host.current_transaction(|_, _| ()).is_some() {
+            return Err(Reason::Refused("transaction already open".into()));
+        }
+        let cargo = self.cargo.entry(uuid).or_default();
+        if cargo.inv_free(&*host, &ItemResource::of(&stack)) < stack.count() {
+            return Ok(0);
+        }
         if !e.discard(host) {
             return Err(Reason::Refused("gone".into()));
         }
         let n = stack.count();
-        if let Some(cargo) = self.cargo_mut(c) {
-            cargo.add(stack);
-        }
+        cargo.inv_add(&*host, &stack);
         Ok(n)
     }
 
