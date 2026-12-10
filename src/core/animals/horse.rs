@@ -3,6 +3,10 @@ use crate::core::Pos;
 
 pub const MIN_TRIP_BLOCKS: i128 = 32;
 
+pub fn rider_eligible(working_legs: u8, working_hands: u8) -> bool {
+    working_legs >= 1 || working_hands >= 2
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct Horse {
     pub entity: u32,
@@ -132,5 +136,13 @@ mod tests {
         assert_eq!(ride.step(true, true, false, false, false), Step::Done);
         let mut ride = Ride::new(7);
         assert_eq!(ride.step(false, false, false, false, false), Step::Done);
+    }
+
+    #[test]
+    fn riding_requires_a_leg_or_both_hands() {
+        assert!(!rider_eligible(0, 0));
+        assert!(!rider_eligible(0, 1));
+        assert!(rider_eligible(0, 2));
+        assert!(rider_eligible(1, 0));
     }
 }
