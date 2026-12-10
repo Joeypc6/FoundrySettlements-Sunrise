@@ -412,6 +412,9 @@ pub struct Part {
     pub injuries: Vec<Injury>,
     /// Permanent loss of efficiency (0 to 0.5) from scars.
     pub scar: f32,
+    /// Healed cut and burn marks shown on the skin, independent of scar efficiency.
+    #[serde(default)]
+    pub scar_marks: u8,
 }
 
 impl Part {
@@ -620,7 +623,7 @@ impl Body {
     pub fn new() -> Body {
         let mut parts: Vec<Part> = Vec::new();
         let mut add = |kind: Kind, side: Side, index: u8, parent: Option<usize>, coverage: f32, inside: bool| -> usize {
-            parts.push(Part { kind, side, index, parent, max_hp: kind.base_hp(), coverage, inside, state: State::Natural, injuries: Vec::new(), scar: 0.0 });
+            parts.push(Part { kind, side, index, parent, max_hp: kind.base_hp(), coverage, inside, state: State::Natural, injuries: Vec::new(), scar: 0.0, scar_marks: 0 });
             parts.len() - 1
         };
         let head = add(Kind::Head, Side::Center, 0, None, 0.08, false);
@@ -965,6 +968,7 @@ impl Body {
             self.parts[g].state = State::Missing;
             self.parts[g].injuries.clear();
             self.parts[g].scar = 0.0;
+            self.parts[g].scar_marks = 0;
         }
         let torn = torn && flesh;
         // What bleeds: limbs and digits, and torn-off eyes, ears, nose or jaw. Organs leave none.
@@ -1015,6 +1019,7 @@ impl Body {
                         self.parts[i].state = State::Natural;
                         self.parts[i].injuries.clear();
                         self.parts[i].scar = 0.0;
+                        self.parts[i].scar_marks = 0;
                     }
                     cur = self.parts[i].parent;
                 }
@@ -1022,6 +1027,7 @@ impl Body {
                     self.parts[g].state = State::Natural;
                     self.parts[g].injuries.clear();
                     self.parts[g].scar = 0.0;
+                    self.parts[g].scar_marks = 0;
                 }
             }
             fitted => {
@@ -1040,6 +1046,7 @@ impl Body {
                 self.parts[idx].state = fitted;
                 self.parts[idx].injuries.clear();
                 self.parts[idx].scar = 0.0;
+                self.parts[idx].scar_marks = 0;
             }
         }
     }
@@ -1275,6 +1282,11 @@ impl Body {
                 let scar_p = if i.kind == Damage::Burn { super::burns::burn_scar_chance(i.original, i.tended) } else { scar_chance(i.original) };
                 if was_open && i.hp <= 0.0 && natural && (brain || rng.chance(scar_p)) {
                     scar += 0.05;
+                    match i.kind {
+                        Damage::Cut => p.scar_marks |= 1,
+                        Damage::Burn => p.scar_marks |= 2,
+                        _ => {}
+                    }
                 }
             }
             p.injuries.retain(|i| i.hp > 0.0 || i.infection.is_some());

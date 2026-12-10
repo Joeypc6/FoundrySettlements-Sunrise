@@ -339,6 +339,55 @@ fn brain_wounds_always_scar() {
 }
 
 #[test]
+fn only_successful_healed_cut_scar_rolls_leave_a_visual_mark() {
+    let mut scarred = None;
+    for seed in 0..10_000 {
+        let mut b = Body::new();
+        let part = b.find(Kind::Torso, Side::Center).unwrap();
+        b.hurt(part, 40.0, Damage::Cut);
+        b.tick(&mut Rng::new(seed), 48.0, Rest::Hospital);
+        if b.parts[part].scar > 0.0 {
+            scarred = Some(b);
+            break;
+        }
+    }
+    let scarred = scarred.expect("a successful scar roll among deterministic seeds");
+    let torso = scarred.find(Kind::Torso, Side::Center).unwrap();
+    assert_eq!(scarred.parts[torso].scar_marks & 1, 1);
+
+    let mut healed = Body::new();
+    let torso = healed.find(Kind::Torso, Side::Center).unwrap();
+    healed.hurt(torso, 4.0, Damage::Cut);
+    healed.tick(&mut Rng::new(1), 48.0, Rest::Hospital);
+    assert_eq!(healed.parts[torso].injuries.len(), 0);
+    assert_eq!(healed.parts[torso].scar, 0.0);
+    assert_eq!(healed.parts[torso].scar_marks, 0);
+}
+
+#[test]
+fn removed_part_clears_its_scar_visual_mark() {
+    let mut b = Body::new();
+    let arm = b.find(Kind::Arm, Side::Left).unwrap();
+    b.parts[arm].scar_marks = 3;
+    b.force_state(arm, body::State::Missing);
+    assert_eq!(b.parts[arm].scar_marks, 0);
+}
+
+#[test]
+fn old_part_saves_keep_scalar_scars_without_inventing_visual_marks() {
+    let mut b = Body::new();
+    let torso = b.find(Kind::Torso, Side::Center).unwrap();
+    b.parts[torso].scar = 0.2;
+    let mut value = serde_json::to_value(&b).unwrap();
+    for part in value["parts"].as_array_mut().unwrap() {
+        part.as_object_mut().unwrap().remove("scar_marks");
+    }
+    let old: Body = serde_json::from_value(value).unwrap();
+    assert_eq!(old.parts[torso].scar, 0.2);
+    assert_eq!(old.parts[torso].scar_marks, 0);
+}
+
+#[test]
 fn liver_hp_is_20() {
     assert!(near(Kind::Liver.base_hp(), 20.0));
     assert!(near(Kind::Stomach.base_hp(), 20.0));

@@ -58,7 +58,7 @@ fn allowed(surface: Surface, pass: Pass, clothes: bool, armour: bool) -> bool {
 }
 
 fn visual_kind(kind: WireKind) -> WoundKind {
-    match kind { WireKind::Cut => WoundKind::Cut, WireKind::Burn => WoundKind::Burn, WireKind::Infection => WoundKind::Infection, WireKind::Bleeding => WoundKind::Bleeding, WireKind::Frostbite => WoundKind::Frostbite }
+    match kind { WireKind::Cut => WoundKind::Cut, WireKind::Burn => WoundKind::Burn, WireKind::Infection => WoundKind::Infection, WireKind::Bleeding => WoundKind::Bleeding, WireKind::Frostbite => WoundKind::Frostbite, WireKind::Scar => WoundKind::Scar }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
