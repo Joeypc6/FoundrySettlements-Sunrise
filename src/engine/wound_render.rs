@@ -97,14 +97,8 @@ fn wrap_depth(garments: &[super::citizens::WornGarment], outfit: bool, target: T
     let outfit = if outfit && target.model != "head" { 0.25_f32 } else { 0.0 };
     let garment = garments.iter().filter_map(|w| GarmentKind::ALL.get(w.kind as usize))
         .filter(|kind| kind.coverage().overlaps(target.coverage))
-        .map(|kind| match kind {
-            GarmentKind::Thermals => 0.3_f32,
-            GarmentKind::Shirt | GarmentKind::Trousers => 0.4,
-            GarmentKind::Jacket => 0.52,
-            GarmentKind::Duster => 0.57,
-            GarmentKind::Parka => 0.65,
-            GarmentKind::Hat | GarmentKind::Cap => 0.6,
-        }).fold(outfit, f32::max);
+        .copied()
+        .map(super::citizens::garment_grow).fold(outfit, f32::max);
     garment + 0.03
 }
 

@@ -372,7 +372,7 @@ fn garment_sprite(kind: GarmentKind) -> &'static str {
 
 /// How far a garment stands out from the body: outside the citizen's own second skin (0.25) and
 /// the underwear, under armour. Outer layers and long coats are thicker.
-fn garment_grow(kind: GarmentKind) -> f32 {
+pub(super) fn garment_grow(kind: GarmentKind) -> f32 {
     match kind {
         GarmentKind::Thermals => 0.3,
         GarmentKind::Shirt | GarmentKind::Trousers => 0.4,
