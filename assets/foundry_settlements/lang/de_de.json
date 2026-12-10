@@ -1,4 +1,8 @@
 {
+  "ui.foundry_settlements.research_era_settlement": "Siedlung",
+  "ui.foundry_settlements.research_era_village": "Dorf",
+  "ui.foundry_settlements.research_era_town": "Stadt",
+  "ui.foundry_settlements.research_era_guilds": "Zünfte",
   "ui.foundry_settlements.storage_access": "Lagerzugriff",
   "ui.foundry_settlements.storage_allow": "Siedler zulassen",
   "ui.foundry_settlements.storage_keep_out": "Siedler fernhalten",

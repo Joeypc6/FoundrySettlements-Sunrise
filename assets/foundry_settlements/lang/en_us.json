@@ -1,4 +1,8 @@
 {
+  "ui.foundry_settlements.research_era_settlement": "Settlement",
+  "ui.foundry_settlements.research_era_village": "Village",
+  "ui.foundry_settlements.research_era_town": "Town",
+  "ui.foundry_settlements.research_era_guilds": "Guilds",
   "ui.foundry_settlements.storage_access": "Storage access",
   "ui.foundry_settlements.storage_allow": "Allow colonists",
   "ui.foundry_settlements.storage_keep_out": "Keep colonists out",
