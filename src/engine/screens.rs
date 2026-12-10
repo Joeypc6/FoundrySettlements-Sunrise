@@ -199,8 +199,8 @@ fn with_camp<R>(host: &mut dyn ServerHost, camp_id: &CampKey, screen: Screen, vi
         // The overview's food, the stock the stock window lists, and the bills of the body sheet and the operations windows are
         // judged by (the doctor's medicine and parts).
         let bills = matches!(screen, Screen::ColonistTab(_, slot) if slot == ui::registry::slot(&ui::body::OPERATIONS));
-        if bills || matches!(screen, Screen::Camp | Screen::Stock | Screen::Trade | Screen::Bench | Screen::Golems | Screen::Operations(_) | Screen::OperationPart(..) | Screen::Build(_)) {
-            if camp.rt.stockpiles.is_empty() && matches!(screen, Screen::Stock | Screen::Trade | Screen::Camp | Screen::Bench) {
+        if bills || matches!(screen, Screen::Camp | Screen::Stock | Screen::Trade | Screen::Bench | Screen::Butcher(_) | Screen::Golems | Screen::Operations(_) | Screen::OperationPart(..) | Screen::Build(_)) {
+            if camp.rt.stockpiles.is_empty() && matches!(screen, Screen::Stock | Screen::Trade | Screen::Camp | Screen::Bench | Screen::Butcher(_)) {
                 camp.plan(&mut w);
             }
             for &p in &camp.rt.stockpiles {
@@ -267,6 +267,9 @@ pub(crate) fn run_click(s: &mut State, uuid: u128, camp_id: &CampKey, screen: Sc
     if !camp.admits(uuid) {
         return None;
     }
+    if let Screen::Butcher(pos) = screen {
+        if !crate::core::claims::Claim::of(camp).holds(pos) { return None }
+    }
     if screens::click_needs(click).is_some_and(|need| !camp.can(uuid, need)) {
         return Some(screen);
     }
@@ -316,6 +319,14 @@ pub(crate) fn window_button(host: &mut dyn ServerHost, uuid: u128, raw: i32) {
     let Some(id) = Id::decode(raw) else { return };
     let Some((camp_id, screen, click)) = with_state(|s| window_click(s, uuid, id)) else { return };
     let Some(player) = host.player(uuid) else { return };
+    if let Screen::Butcher(pos) = screen {
+        let near = player.entity().position(&*host).is_some_and(|at| {
+            let d = [at[0] - f64::from(pos[0]) - 0.5, at[1] - f64::from(pos[1]) - 0.5, at[2] - f64::from(pos[2]) - 0.5];
+            d.iter().map(|v| v * v).sum::<f64>() <= 64.0
+        });
+        let present = player.entity().level(&*host).filter(|level| level.dimension().id(&*host) == Some(DIMENSION)).and_then(|l| l.block_state(&*host, pos)).and_then(|s| s.block().id(&*host)).is_some_and(|id| id == crate::core::animals::BUTCHER_TABLE);
+        if !near || !present { return }
+    }
     // REPAIR-RP2 / REPAIR-RP5
     if matches!(click, Click::DamageClear { .. } | Click::DamageRepair { .. }) {
         super::damage::drain_now(host);
