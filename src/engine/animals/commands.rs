@@ -30,7 +30,9 @@ fn on_nearest(host: &mut dyn ServerHost, source: &CommandSource, act: impl FnOnc
 fn info(host: &mut dyn ServerHost, animal: EntityRef) -> bool {
     let data: AnimalData = super::read(host, animal).unwrap_or_default();
     let now = host.level(crate::engine::DIMENSION).and_then(|l| l.game_time(&*host)).unwrap_or(0).max(0) as u64;
-    for line in crate::core::jade_view::lines(super::table::get(animal.id()), &data, None, now) {
+    let kind = crate::engine::kind_of(&*host, animal);
+    let def = super::def(&*host, &kind);
+    for line in crate::core::jade_view::lines(super::table::get(animal.id()), &data, def.as_ref(), None, None, false, false, now) {
         say(host, crate::engine::lang::text(&line));
     }
     let kind = crate::engine::kind_of(&*host, animal);

@@ -10,7 +10,10 @@ fn defaults_match_the_table() {
         (8, 4, 20, 3, 0)
     );
     assert_eq!((r.abandon_clear_officers, r.research_speed, r.debug_away_speed, r.op_bypass_level, r.creative_research_completion), (false, 100, 1, 2, false));
-    assert_eq!(r.list().len(), 209);
+    assert_eq!(r.list().len(), 217);
+    assert_eq!((r.pvp_raids_enabled, r.pvp_offline_protection, r.pvp_offline_grace_minutes), (false, true, 15));
+    assert_eq!((r.pvp_target_cooldown_hours, r.pvp_attacker_cooldown_hours, r.pvp_max_party_size), (24, 6, 8));
+    assert_eq!((r.pvp_allow_arson, r.pvp_allow_kidnap), (false, true));
     assert!(!r.revival_serum_craftable);
     assert!(r.revival_side_effects);
     assert!(!r.raid_doctors_shelter);
@@ -112,6 +115,36 @@ fn unknown_key_is_refused() {
     let mut r = Rules::default();
     assert!(r.set("nonsense", "1").unwrap_err().to_english().contains("nonsense"));
     assert_eq!(r, Rules::default());
+}
+
+#[test]
+fn pvp_keys_have_defaults_ranges_and_old_save_compatibility() {
+    let mut r = Rules::default();
+    for (key, default, low, high) in [
+        ("pvp_offline_grace_minutes", 15, 0, 1440),
+        ("pvp_target_cooldown_hours", 24, 0, 87600),
+        ("pvp_attacker_cooldown_hours", 6, 0, 87600),
+        ("pvp_max_party_size", 8, 1, 64),
+    ] {
+        assert_eq!(r.get(key), Some(default.to_string()), "{key}");
+        r.set(key, &low.to_string()).unwrap();
+        r.set(key, &high.to_string()).unwrap();
+        assert!(r.set(key, &(low - 1).to_string()).is_err(), "{key}");
+        assert!(r.set(key, &(high + 1).to_string()).is_err(), "{key}");
+    }
+    for (key, default) in [
+        ("pvp_raids_enabled", false),
+        ("pvp_offline_protection", true),
+        ("pvp_allow_arson", false),
+        ("pvp_allow_kidnap", true),
+    ] {
+        assert_eq!(r.get(key), Some(default.to_string()), "{key}");
+        r.set(key, &(!default).to_string()).unwrap();
+        assert_eq!(r.get(key), Some((!default).to_string()), "{key}");
+    }
+    let old = Rules::decode(r#"{"research_speed": 250}"#);
+    assert!(!old.pvp_raids_enabled && old.pvp_offline_protection && !old.pvp_allow_arson && old.pvp_allow_kidnap);
+    assert_eq!((old.pvp_offline_grace_minutes, old.pvp_target_cooldown_hours, old.pvp_attacker_cooldown_hours, old.pvp_max_party_size), (15, 24, 6, 8));
 }
 
 #[test]

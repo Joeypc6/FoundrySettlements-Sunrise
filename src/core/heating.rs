@@ -14,6 +14,7 @@ pub const ACTIVE_TICKS: u64 = 200;
 
 /// Burn ticks one fuel item gives, if it is a fireplace fuel.
 pub fn fuel_ticks(item: &str) -> Option<u64> {
+    if item == super::animals::volatile_oil::VOLATILE_OIL { return Some(24_000); }
     let s = item.rsplit(':').next().unwrap_or(item);
     match s {
         "coal" | "charcoal" => Some(COAL_TICKS),
@@ -156,7 +157,7 @@ impl Heating {
 }
 
 /// Fuel the camp feeds a fireplace, best first.
-pub const REFILL_FUELS: [&str; 4] = ["minecraft:coal", "minecraft:charcoal", "minecraft:oak_log", "minecraft:oak_planks"];
+pub const REFILL_FUELS: [&str; 5] = ["minecraft:coal", "minecraft:charcoal", "minecraft:oak_log", "minecraft:oak_planks", super::animals::volatile_oil::VOLATILE_OIL];
 /// A fireplace with less than this left (ticks) is topped up.
 pub const REFILL_BELOW: u64 = 6_000;
 /// Refuel jobs on the board at once.

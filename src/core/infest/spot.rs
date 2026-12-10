@@ -47,18 +47,29 @@ pub struct CellProbe {
     pub near_hall: bool,
 }
 
-pub fn temp_weight(_temp_c: f32) -> f32 {
-    0.0
+pub fn temp_weight(temp_c: f32) -> f32 {
+    ((temp_c + 17.0) / 9.0).clamp(0.0, 1.0)
 }
 
-pub fn check(_probe: &CellProbe, _rules: &Settings) -> Verdict {
-    Verdict::NoBuildingNear
+pub fn check(probe: &CellProbe, rules: &Settings) -> Verdict {
+    if probe.sky { Verdict::HasSky }
+    else if probe.roof_depth < rules.roof_depth.max(0) as u32 { Verdict::RoofTooThin }
+    else if i32::from(probe.block_light) > rules.max_light { Verdict::TooBright }
+    else if !probe.temp_c.is_finite() || probe.temp_c <= -17.0 { Verdict::TooCold }
+    else if !probe.near_structure { Verdict::NoBuildingNear }
+    else if !probe.air_2 || !probe.sturdy_floor { Verdict::NoFloor }
+    else if probe.sealed_1x1x2 { Verdict::Sealed }
+    else if probe.near_hall { Verdict::NearHall }
+    else { Verdict::Eligible }
 }
 
-pub fn weight(_probe: &CellProbe, _rules: &Settings) -> f32 {
-    0.0
+pub fn weight(probe: &CellProbe, rules: &Settings) -> f32 {
+    if check(probe, rules) != Verdict::Eligible { return 0.0; }
+    (8.0 - f32::from(probe.block_light)).max(0.0) / 8.0 * temp_weight(probe.temp_c)
 }
 
-pub fn is_roof_block(_id: &str) -> bool {
-    false
+pub fn is_roof_block(id: &str) -> bool {
+    let Some(id) = id.strip_prefix("minecraft:") else { return false };
+    matches!(id, "stone" | "granite" | "diorite" | "andesite" | "tuff" | "deepslate" | "dirt" | "coarse_dirt" | "rooted_dirt" | "gravel")
+        || id.ends_with("_ore")
 }

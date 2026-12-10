@@ -17,6 +17,8 @@ pub enum ZoneToolMode {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ZoneOutline {
     pub id: u32,
+    #[serde(default)]
+    pub name: Option<String>,
     pub kind: ZoneKind,
     pub min: Pos,
     pub max: Pos,
@@ -24,7 +26,11 @@ pub struct ZoneOutline {
 
 impl ZoneOutline {
     pub fn of(z: &Zone) -> Self {
-        Self { id: z.id, kind: z.kind, min: z.min, max: z.max }
+        Self { id: z.id, name: z.name.clone(), kind: z.kind, min: z.min, max: z.max }
+    }
+
+    pub fn label(&self) -> String {
+        self.name.clone().unwrap_or_else(|| format!("{} {}", self.kind.name(), self.id))
     }
 
     pub fn contains(&self, p: Pos) -> bool {
@@ -34,6 +40,8 @@ impl ZoneOutline {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SyncPacket {
+    pub session: u64,
+    pub camp: Option<(String, String)>,
     pub active: Option<ZoneToolMode>,
     pub claim_heart: Pos,
     pub claim_radius: i32,
@@ -44,6 +52,7 @@ pub struct SyncPacket {
 pub enum ClientAction {
     ClickCorner { pos: Pos },
     ClickRemove { zone_id: Option<u32> },
+    Rename { session: u64, camp: (String, String), zone_id: u32, name: String },
     Cancel,
 }
 
@@ -66,6 +75,22 @@ impl ZoneError {
             }
         }
     }
+}
+
+pub fn clean_zone_name(input: &str) -> Option<String> {
+    let value = input.trim();
+    if value.is_empty() || value.encode_utf16().count() > 48 || value.chars().any(|c| c.is_control() || c == '\u{a7}' || matches!(c, '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')) {
+        return None;
+    }
+    Some(value.to_owned())
+}
+
+pub fn rename_selected_zone(camp: &mut Camp, viewer: u128, expected: &(String, String), selected: Option<u32>, id: u32, name: &str) -> bool {
+    if format!("{:032x}", camp.owner) != expected.0 || camp.name != expected.1 || selected != Some(id) || !camp.admits(viewer) || !camp.can(viewer, super::permissions::Action::ManageHuts) { return false; }
+    let Some(name) = clean_zone_name(name) else { return false };
+    let Some(zone) = camp.zones.iter_mut().find(|zone| zone.id == id) else { return false };
+    zone.name = Some(name);
+    true
 }
 
 pub fn snap_end(kind: ZoneKind, start: Pos, end: Pos) -> Pos {
@@ -297,6 +322,37 @@ mod tests {
     }
 
     #[test]
+    fn zone_names_are_saved_and_old_saves_get_default_labels() {
+        let legacy = r#"{"id":7,"kind":"Stockpile","min":[0,64,0],"max":[1,64,1]}"#;
+        let zone: Zone = serde_json::from_str(legacy).unwrap();
+        assert_eq!(ZoneOutline::of(&zone).label(), "Stockpile 7");
+        let mut camp = Camp::new(1, "home", [0, 64, 0]);
+        camp.zones.push(zone);
+        assert!(rename_selected_zone(&mut camp, 1, &(format!("{:032x}", 1u128), "home".to_owned()), Some(7), 7, "  Food storage  "));
+        let serialized = serde_json::to_string(&camp.zones[0]).unwrap();
+        let saved: Zone = serde_json::from_str(&serialized).unwrap();
+        assert_eq!(ZoneOutline::of(&saved).label(), "Food storage");
+    }
+
+    #[test]
+    fn rename_requires_permission_selection_and_existing_zone() {
+        let mut camp = Camp::new(1, "home", [0, 64, 0]);
+        let id = camp.add_zone(ZoneKind::Stockpile, [0, 64, 0], [1, 64, 1]).unwrap();
+        assert!(!rename_selected_zone(&mut camp, 2, &(format!("{:032x}", 1u128), "home".to_owned()), Some(id), id, "No access"));
+        assert!(!rename_selected_zone(&mut camp, 1, &(format!("{:032x}", 1u128), "home".to_owned()), None, id, "Stale"));
+        assert!(!rename_selected_zone(&mut camp, 1, &(format!("{:032x}", 1u128), "home".to_owned()), Some(id + 1), id, "Wrong selection"));
+        let mut other = Camp::new(1, "other", [200, 64, 0]);
+        other.zones.push(Zone::new(id, ZoneKind::Stockpile, [200, 64, 0], [201, 64, 1]));
+        assert!(!rename_selected_zone(&mut other, 1, &(format!("{:032x}", 1u128), "home".to_owned()), Some(id), id, "Wrong colony"));
+        assert!(!rename_selected_zone(&mut camp, 1, &(format!("{:032x}", 1u128), "home".to_owned()), Some(id), id, "Bad\nname"));
+        assert!(!rename_selected_zone(&mut camp, 1, &(format!("{:032x}", 1u128), "home".to_owned()), Some(id), id, &"x".repeat(49)));
+        assert!(!rename_selected_zone(&mut camp, 1, &(format!("{:032x}", 1u128), "home".to_owned()), Some(id), id, "\u{202e}name"));
+        assert!(camp.zones[0].name.is_none());
+        camp.remove_zone(id);
+        assert!(!rename_selected_zone(&mut camp, 1, &(format!("{:032x}", 1u128), "home".to_owned()), Some(id), id, "Deleted"));
+    }
+
+    #[test]
     fn colors_are_distinct_per_kind_and_red_when_invalid() {
         let kinds = [ZoneKind::Stockpile, ZoneKind::Farm, ZoneKind::Restricted, ZoneKind::Forest, ZoneKind::Mine, ZoneKind::Pasture];
         let mut seen = std::collections::HashSet::new();
@@ -320,8 +376,8 @@ mod tests {
         assert_eq!(cancel_mode(ZoneToolMode::Remove { pending: None }), None);
 
         let zones = vec![
-            ZoneOutline { id: 1, kind: ZoneKind::Stockpile, min: [10, 64, 0], max: [12, 64, 2] },
-            ZoneOutline { id: 2, kind: ZoneKind::Farm, min: [4, 64, 0], max: [6, 64, 2] },
+            ZoneOutline { id: 1, name: None, kind: ZoneKind::Stockpile, min: [10, 64, 0], max: [12, 64, 2] },
+            ZoneOutline { id: 2, name: None, kind: ZoneKind::Farm, min: [4, 64, 0], max: [6, 64, 2] },
         ];
         assert_eq!(pick_zone(&zones, [0.0, 64.5, 1.5], [1.0, 0.0, 0.0], 32.0, None), Some(2));
         assert_eq!(pick_zone(&zones, [0.0, 64.5, 1.5], [-1.0, 0.0, 0.0], 32.0, None), None);
