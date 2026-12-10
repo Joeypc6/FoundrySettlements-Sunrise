@@ -108,6 +108,18 @@ fn fresh_corpse_revives_with_skills_traits_and_bonds_intact() {
 }
 
 #[test]
+fn deep_chest_serum_loot_is_rare_table_specific_and_switchable() {
+    let enabled = Rules::default().revival_serum_loot;
+    for table in revival::DEEP_CHEST_LOOT_TABLES {
+        let mut rng = Rng::new(0);
+        assert!((0..10_000).any(|_| revival::roll_deep_chest_serum(table, enabled, &mut rng)), "{table}");
+    }
+    let mut rng = Rng::new(0);
+    assert!(!revival::roll_deep_chest_serum("minecraft:chests/simple_dungeon", enabled, &mut rng));
+    assert!(!revival::roll_deep_chest_serum("minecraft:chests/ancient_city", false, &mut rng));
+}
+
+#[test]
 fn dessicated_corpse_refuses_serum_and_consumes_nothing() {
     let mut m = Mock::default();
     let mut camp = camp_with(1, &mut m);

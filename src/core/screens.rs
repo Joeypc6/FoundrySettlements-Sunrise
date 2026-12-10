@@ -211,6 +211,7 @@ pub struct Live {
     pub health: Vec<(ColonistId, f32, f32)>,
     /// Worn and held gear per colonist.
     pub gear: Vec<(ColonistId, Vec<(Slot, String)>)>,
+    pub inventory: Vec<(ColonistId, Vec<(String, u32)>)>,
     /// The stockpile's contents.
     pub stock: Counts,
     /// Detailed colony stock across all storage kinds (for the Stock tab).
@@ -230,6 +231,7 @@ pub struct Live {
     pub viewer_pos: Option<super::Pos>,
     /// Live pack animal state for the Pack page (`core/mobs/ui_pack.rs`).
     pub pack: Option<super::mobs::ui_pack::PackLive>,
+    pub herd: Vec<super::animals::ui_tab::HerdLive>,
 }
 
 /// The materials of one hut's actions: the next level (Upgrade) and the standing building (Repair, Remove).

@@ -37,10 +37,11 @@ pub fn register(r: &mut dyn Registrar) {
         Ok(())
     });
     let _ = TO_SERVER.set(token);
-    let build_token = r.payload_handlers().registrar("1").play_to_server_typed::<u8>(PayloadId(NET_BUILD_OPEN.into()), |_, cx| {
+    let build_token = r.payload_handlers().registrar("1").play_to_server_typed::<u8>(PayloadId(NET_BUILD_OPEN.into()), |category, cx| {
+        if crate::core::build_menu::Category::from_u8(category).is_none() { return Ok(()); }
         let player = cx.player().map_err(|e| format!("{e:?}"))?;
         let host = cx.server_host().map_err(|e| format!("{e:?}"))?;
-        open_here(host, player, Screen::Build(0));
+        open_here(host, player, Screen::Build(category));
         Ok(())
     });
     let _ = TO_SERVER_BUILD.set(build_token);
@@ -62,19 +63,29 @@ fn open_here(host: &mut dyn ServerHost, player: PlayerRef, screen: Screen) {
     }
 }
 
-fn poll_key(host: &mut dyn ClientHost, key_id: &str, channel: &OnceLock<ToServer<u8>>) {
+fn poll_key(host: &mut dyn ClientHost, key_id: &str, channel: &OnceLock<ToServer<u8>>, value: u8) {
     let Ok(mapping) = host.mod_key_mapping(MOD_ID, key_id) else { return };
     let mut pressed = false;
     while mapping.consume_click(host).unwrap_or(false) {
         pressed = true;
     }
-    let Some(token) = channel.get().filter(|_| pressed) else { return };
-    if let Err(e) = token.send(host, &0) {
+    let Some(token) = channel.get().filter(|_| pressed && host.observed_screen_id().is_none()) else { return };
+    if let Err(e) = token.send(host, &value) {
         log::warn!("foundry: key '{key_id}' request wasn't sent: {e:?}");
     }
 }
 
 pub fn client_tick(host: &mut dyn ClientHost) {
-    poll_key(host, KEY_ID, &TO_SERVER);
-    poll_key(host, BUILD_KEY_ID, &TO_SERVER_BUILD);
+    poll_key(host, KEY_ID, &TO_SERVER, 0);
+    poll_key(host, BUILD_KEY_ID, &TO_SERVER_BUILD, super::window::last_category());
+}
+
+pub fn screen_key(host: &mut dyn ClientHost, event: &ScreenKeyPressedPreEvent<'_>) -> Flow {
+    if event.repeat || event.screen.menu != Some(super::window::MENU) || !super::window::is_build() { return Flow::Continue; }
+    let Ok(mapping) = host.mod_key_mapping(MOD_ID, BUILD_KEY_ID) else { return Flow::Continue };
+    let Ok((key, modifiers)) = mapping.binding(host) else { return Flow::Continue };
+    if key == event.key && modifiers.bits == event.modifiers {
+        host.close_screen();
+        Flow::Cancel
+    } else { Flow::Continue }
 }
