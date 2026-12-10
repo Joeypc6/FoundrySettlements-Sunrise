@@ -3786,7 +3786,7 @@ impl Camp {
                 let building = matches!(self.colonists[i].task.as_ref().map(|t| &t.kind), Some(TaskKind::Job(JobKey::Place { .. } | JobKey::Fill { .. })));
                 let block = if block.is_empty() { item } else { block };
                 super::construction::put_block(w, id, building, &super::construction::Placing { pos: *pos, item, block, yaw: *yaw, props })?;
-                self.sculpture_placed(i, *pos, now);
+                self.sculpture_placed(i, *pos, now, w);
                 // REPAIR-RP4: the repaired cell stands as recorded at once.
                 if self.note_builder(i) {
                     self.refill(w, *pos, true);

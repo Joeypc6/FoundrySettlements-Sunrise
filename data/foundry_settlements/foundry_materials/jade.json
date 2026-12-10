@@ -1,0 +1,15 @@
+{
+    "beauty_factor":  2.5,
+    "beauty_offset":  10,
+    "max_hp_factor":  0.5,
+    "flammability":  0,
+    "work_to_make_factor":  1.4,
+    "market_value":  5,
+    "mass":  0.5,
+    "armor_sharp":  0.9,
+    "armor_blunt":  0.45,
+    "armor_heat":  0.54,
+    "melee_sharp_damage":  1,
+    "melee_blunt_damage":  1.5,
+    "melee_cooldown":  1.3
+}
