@@ -2373,6 +2373,7 @@
   "message.foundry_settlements.infest_none": "Keine Insektenstätten.",
   "message.foundry_settlements.infest_site_row": "#%s %s bei %s %s %s",
   "message.foundry_settlements.infest_here": "Stelle: %s",
+  "message.foundry_settlements.infest_probe_unavailable": "Daten für diese Stelle nicht verfügbar.",
   "message.foundry_settlements.infest_aged": "Stöcke um %s Ticks gealtert.",
   "message.foundry_settlements.infest_cleared_cmd": "%s Stock/Stöcke und %s Insekt(en) entfernt.",
   "message.foundry_settlements.infest_no_spot": "Keine geeignete Stelle für einen Befall.",
