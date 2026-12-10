@@ -159,7 +159,7 @@ fn a_hut_block_finds_its_workplace_only_for_a_player_the_colony_admits() {
 // ---------------------------------------------------------------------------- no chest menus
 
 /// Every kind of screen. The match fails to compile when a variant is added without being listed here.
-fn every_screen(f: &Fixture) -> Vec<Screen> {
+fn every_screen(f: &Fixture, corpse: u32) -> Vec<Screen> {
     use Screen::*;
     let eye = left_eye(&f.camp, f.worker);
     let room = crate::core::room_info::RoomKey { building: 0, min: [0, 64, 0] };
@@ -187,6 +187,8 @@ fn every_screen(f: &Fixture) -> Vec<Screen> {
         Bench,
         Butcher([0, 64, 0]),
         Activity,
+        Corpse(corpse),
+        Memorials,
         Factions { faction: 0, pane: 0 },
         Reactivate { pos: [0, 64, 0] },
         Work,
@@ -195,7 +197,7 @@ fn every_screen(f: &Fixture) -> Vec<Screen> {
     ];
     for s in all {
         match s {
-            Work | Camp | Citizens | Colonist(_) | Stock | StockStorage(_) | Research | Orders | Prison | Arrest | Trade | Requests | Hut(_) | Rooms | Room(_) | Permissions(_) | Operations(_) | OperationPart(..) | WorkOrders(_) | HutTab(..) | ColonistTab(..) | Bench | Butcher(_) | Activity | Factions { .. } | Reactivate { .. } | Build(_) | Person(_) => {}
+            Work | Camp | Citizens | Colonist(_) | Stock | StockStorage(_) | Research | Orders | Prison | Arrest | Trade | Requests | Hut(_) | Rooms | Room(_) | Permissions(_) | Operations(_) | OperationPart(..) | WorkOrders(_) | HutTab(..) | ColonistTab(..) | Bench | Butcher(_) | Activity | Corpse(_) | Memorials | Factions { .. } | Reactivate { .. } | Build(_) | Person(_) => {}
             // ANIMALS/MOBS/INFESTATION: nothing opens these until U1, U2, G1 and I7 draw them; they then join `all`.
             Animals(_) | Animal(_) | HutAnimals(_) | Golems | Infestation | Letter(_) => {}
         }
@@ -205,10 +207,17 @@ fn every_screen(f: &Fixture) -> Vec<Screen> {
 
 #[test]
 fn every_screen_is_a_drawn_window() {
-    let f = fixture();
-    for screen in every_screen(&f) {
+    let mut f = fixture();
+    let deceased = f.camp.colonists.iter().find(|c| c.id != f.worker).unwrap().id;
+    let pos = [3, 64, 3];
+    let corpse = f.camp.died(deceased, "fall", pos, 100).unwrap();
+    f.camp.corpses.iter_mut().find(|record| record.id == corpse).unwrap().placed = true;
+    for screen in every_screen(&f, corpse) {
         assert!(build::is_window(screen), "{screen:?} is not a window");
         let (v, t) = view(&f.camp, screen, f.camp.owner, &f.live, 0).unwrap_or_else(|| panic!("{screen:?} has no window"));
+        if matches!(screen, Screen::Corpse(_) | Screen::Memorials) {
+            assert!(t.rows.contains(&Click::RevivalMark { corpse, pos, mark: true }), "{screen:?} lacks a revival control");
+        }
         assert_eq!(crate::core::ui::view::View::decode(&v.encode()), Some(v), "{screen:?}");
         assert!(build::resolve(&t, Id::new(Act::Close, 0)).is_some(), "{screen:?} can't be closed");
     }
