@@ -387,14 +387,17 @@ fn event_rules_validate_choices_and_bounds() {
     assert!(!decoded.events_enabled);
     assert_eq!(decoded.events_difficulty, "normal");
     assert_eq!(decoded.events_min_gap_days, 2);
-    for key in [
-        "events_threat_big",
-        "events_threat_small",
-        "events_good",
-        "events_neutral",
-        "events_weather",
+    for (key, category) in [
+        ("events_threat_big", "big threat"),
+        ("events_threat_small", "small threat"),
+        ("events_good", "good"),
+        ("events_neutral", "neutral"),
+        ("events_weather", "weather"),
     ] {
-        assert_eq!(r.set(key, "false").unwrap().to_english(), format!("{key} = false"));
+        assert_eq!(
+            r.set(key, "false").unwrap().to_english(),
+            format!("{key} = false. Controls scheduled {category} events.")
+        );
         assert_eq!(r.get(key).as_deref(), Some("false"));
         assert!(r.set(key, "maybe").is_err());
     }
