@@ -252,7 +252,7 @@ fn act_with_missing_bed_sets_animal_down_and_returns_no_bed() {
 #[test]
 fn animal_bed_assets_and_recipe_match_spec() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    for tex in ["prison_wood.png", "prison_iron.png", "prisoner_mattress.png", "prisoner_blanket.png", "prisoner_pillow.png"] {
+    for tex in ["animal_bed_rim.png", "animal_bed_rim_top.png", "animal_bed_center.png"] {
         let p = root.join("assets/foundry_settlements/textures/block").join(tex);
         let bytes = std::fs::read(&p).unwrap_or_else(|e| panic!("missing {tex}: {e}"));
         assert!(bytes.starts_with(&[137, 80, 78, 71, 13, 10, 26, 10]), "{tex} must be a valid PNG");
@@ -260,21 +260,34 @@ fn animal_bed_assets_and_recipe_match_spec() {
         let h = u32::from_be_bytes(bytes[20..24].try_into().unwrap());
         assert_eq!((w, h), (16, 16), "{tex} must be 16x16");
     }
-    let model = std::fs::read_to_string(root.join("assets/foundry_settlements/models/block/animal_bed.json")).unwrap();
-    assert!(model.contains("foundry_settlements:block/prison_wood"));
-    assert!(!model.contains("prison_iron"), "animal beds must have no iron hardware");
-    assert!(model.contains("foundry_settlements:block/prisoner_mattress"));
-    assert!(model.contains("foundry_settlements:block/prisoner_blanket"));
-    assert!(model.contains("foundry_settlements:block/prisoner_pillow"));
-    assert!(model.matches("\"from\"").count() >= 16, "animal bed must use a multipart model");
-    assert!(!model.contains("hay_block"), "placeholder hay_block texture must be gone");
+    let model_source = std::fs::read_to_string(root.join("assets/foundry_settlements/models/block/animal_bed.json")).unwrap();
+    let model: serde_json::Value = serde_json::from_str(&model_source).unwrap();
+    let textures = model["textures"].as_object().unwrap();
+    for name in ["animal_bed_rim", "animal_bed_rim_top", "animal_bed_center"] {
+        let expected = format!("foundry_settlements:block/{name}");
+        assert!(textures.values().any(|texture| texture.as_str() == Some(expected.as_str())), "missing texture {name}");
+    }
+    assert!(!model_source.contains("prison_iron"), "animal beds must have no iron hardware");
+    assert!(!model_source.contains("prison"), "animal beds must use their own textures");
+    assert!(!model_source.contains("hay_block"), "placeholder hay_block texture must be gone");
+    let model_boxes: Vec<[f64; 6]> = model["elements"].as_array().unwrap().iter().map(|part| {
+        std::array::from_fn(|i| part[if i < 3 { "from" } else { "to" }][i % 3].as_f64().unwrap() / 16.0)
+    }).collect();
 
     let support: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(
         root.join("data/foundry_settlements/sunrise/block/animal_bed.json"),
     ).unwrap()).unwrap();
-    let shapes = support["shapes"]["default"].as_array().unwrap();
-    assert!(shapes.iter().any(|shape| shape[4] == 3.5 / 16.0), "center support must stop at y=3.5");
-    assert!(shapes.iter().any(|shape| shape[4] == 6.0 / 16.0), "padded rim support must reach y=6");
+    let shapes: Vec<[f64; 6]> = serde_json::from_value(support["shapes"]["default"].clone()).unwrap();
+    assert_eq!(model_boxes.len(), shapes.len());
+    assert!(model_boxes.iter().all(|part| shapes.contains(part)), "collision boxes must follow the cushion model");
+    let top = |x: f64, z: f64| {
+        shapes.iter().filter(|b| b[0] <= x && x <= b[3] && b[2] <= z && z <= b[5])
+            .map(|b| b[4]).fold(0.0_f64, f64::max)
+    };
+    assert_eq!(top(0.5, 0.5), 3.0 / 16.0, "the middle must sit below the rim");
+    for (x, z) in [(8.0, 2.5), (8.0, 13.5), (2.5, 8.0), (13.5, 8.0)] {
+        assert_eq!(top(x / 16.0, z / 16.0), 5.0 / 16.0, "raised rim at ({x}, {z})");
+    }
 
     let recipe = std::fs::read_to_string(root.join("data/foundry_settlements/recipe/animal_bed.json")).unwrap();
     assert!(recipe.contains("#minecraft:wool"));
