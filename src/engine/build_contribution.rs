@@ -461,6 +461,7 @@ fn contribute_inner(host: &mut dyn ServerHost, player: PlayerRef, ask: Contribut
 mod tests {
     use super::*;
     use crate::core::blueprint::{Blueprint, Part};
+    use mod_api::prelude::PlayersHost;
 
     #[test]
     fn disabled_handler_never_runs_dispatch() {
