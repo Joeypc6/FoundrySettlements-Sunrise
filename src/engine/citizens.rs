@@ -74,10 +74,11 @@ pub struct Look {
     /// Impaired side and severity packed into one byte.
     pub limp: u8,
     pub wounds: Vec<u16>,
+    /// Current bleeding scaled from 0 (none) to 255 (fastest drip cadence).
     pub bleed: u8,
 }
 
-pub(super) fn encode_bleed(body: &crate::core::body::Body) -> u8 {
+fn encode_bleed(body: &crate::core::body::Body) -> u8 {
     let percent = body.bleed_rate() * 2400.0;
     if !percent.is_finite() || percent <= 0.0 { return 0; }
     ((percent / 50.0).clamp(0.1, 1.0) * 255.0).round() as u8
@@ -1969,7 +1970,7 @@ mod tests {
         let mut body = Body::new();
         assert_eq!(encode_bleed(&body), 0);
         let arm = body.find(Kind::Arm, Side::Left).unwrap();
-        body.hurt(arm, 100.0, Damage::Cut);
+        body.hurt(arm, 5.0, Damage::Cut);
         assert!(encode_bleed(&body) > 0);
         body.tend_all(&mut Rng::new(1), 5, Medicine::Medicine, TendCtx::default()).unwrap();
         assert_eq!(encode_bleed(&body), 0);
