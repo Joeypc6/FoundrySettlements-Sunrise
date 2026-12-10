@@ -1284,9 +1284,6 @@ impl World for SunriseWorld<'_, '_> {
         if matches!(self.act_from([top[0], top[1] + 1.0, top[2]], probe, None, top, false, None), Err(Reason::Protected)) {
             return Err(Reason::Protected);
         }
-        if !super::townhall::crew_may_place(&**self.host.borrow(), pos) {
-            return Err(Reason::Protected);
-        }
         let unknown = || Reason::Refused("unknown block".into());
         let state = {
             let host = self.host.borrow();
