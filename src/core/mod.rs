@@ -33,6 +33,7 @@ pub mod props;
 pub mod building;
 pub mod burns;
 pub mod camp;
+pub mod loose_items;
 // KIDNAP (begin)
 pub mod births;
 pub mod captive_quests;
@@ -51,6 +52,7 @@ pub mod colony_chests;
 #[cfg(test)]
 mod colony_chests_tests;
 pub mod map;
+pub mod mine_ask;
 pub mod colony_build;
 pub mod colony_distance;
 pub mod chores;
@@ -847,6 +849,8 @@ pub fn short(id: &str) -> &str {
 pub trait World {
     /// Game time in ticks.
     fn time(&self) -> u64;
+    /// Loaded generator positions in the claim around `heart`.
+    fn raid_generators(&self, _heart: Pos, _radius: i32) -> Vec<Pos> { Vec::new() }
     /// Whether colonists should be asleep.
     fn is_night(&self) -> bool;
     /// The climate at `p` (biome temperature, rain, time of day...), None where unknown.
@@ -1112,6 +1116,9 @@ pub trait World {
         let _ = (c, handle);
         Err(Reason::Refused("pickup unsupported".into()))
     }
+
+    /// Collect one unreserved nearby stack during an existing route.
+    fn route_pick_up(&mut self, _c: ColonistId, _handle: u64, _own: Pos) -> bool { false }
 
     /// Whether an item exists in this game (another mod installed it): optional mod buildings use it.
     fn installed(&self, item: &str) -> bool {

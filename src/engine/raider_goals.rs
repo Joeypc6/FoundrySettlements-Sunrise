@@ -335,8 +335,23 @@ pub fn hardness(host: &dyn Host, level: LevelRef, pos: Pos) -> Option<f32> {
 }
 
 pub fn break_block(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, drop: bool) -> bool {
+    let original = level.block_state(&*host, pos).and_then(|state| {
+        let states = host.block_states();
+        let meta = states.metadata()?;
+        let id = meta.name(state.block()).ok()?.to_owned();
+        let mut props = Vec::new();
+        let _ = state.visit_properties(&*meta, &mut |k, v| props.push((k.to_owned(), v.to_owned())));
+        Some((id, props))
+    });
     super::rooms::changed(pos);
-    matches!(level.destroy_block(host, pos, drop, None, None, false), Ok(Some(_)))
+    let broken = matches!(level.destroy_block(host, pos, drop, None, None, false), Ok(Some(_)));
+    let destroyed = broken && level.block_state(&*host, pos).is_some_and(|state| host.block_states().is_air(state) == Some(true));
+    if let Some((id, props)) = original {
+        if let Some(record) = super::power::raid_generator_repair(pos, &id, props, super::townhall::on_claim(pos), destroyed) {
+            super::power::record_raider_repair(record);
+        }
+    }
+    broken
 }
 
 #[cfg(test)]
