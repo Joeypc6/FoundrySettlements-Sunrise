@@ -146,6 +146,7 @@ pub mod quality_stack;
 pub mod research_effects;
 pub mod research_tree;
 pub mod preview;
+pub mod build_contribution;
 pub mod raid_ai;
 pub mod raid_camp;
 // RAIDS: R0 owns `raids`; the others are the later slices' (stubs until then).
@@ -1125,7 +1126,7 @@ pub trait World {
         let _ = (c, target);
         Err(Reason::Refused("attacks unsupported".into()))
     }
-    fn attack_with_body(&mut self, c: ColonistId, target: u64, _body: &crate::core::body::Body) -> Result<bool, Reason> {
+    fn attack_with_body(&mut self, c: ColonistId, target: u64, _body: &crate::core::body::Body, _min_efficiency: f32) -> Result<bool, Reason> {
         self.attack(c, target)
     }
     /// Uses one `item` from cargo (or the held tool, e.g. shears) on a creature: feeding to breed,
