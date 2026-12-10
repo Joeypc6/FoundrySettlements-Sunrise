@@ -4,5 +4,9 @@
   "penetration": 0.18,
   "cooldown_ticks": 30,
   "range": 2.0,
-  "accuracy": []
+  "accuracy": [],
+  "recipe_pattern": [
+    "M ",
+    " S"
+  ]
 }

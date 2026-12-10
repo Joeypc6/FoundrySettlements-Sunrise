@@ -2,9 +2,9 @@
   "type": "minecraft:crafting_shaped",
   "category": "equipment",
   "pattern": [
-    "M",
-    "M",
-    "S"
+    "M ",
+    "M ",
+    " S"
   ],
   "key": {
     "M": "foundry_settlements:jade",
