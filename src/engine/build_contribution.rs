@@ -227,6 +227,11 @@ impl RefundTransport<ItemStack> for PlayerRefund<'_> {
 }
 
 fn refund(host: &mut dyn ServerHost, player: PlayerRef, slot: u32, stack: ItemStack) -> Option<ItemStack> {
+    let entity = player.entity();
+    let Some(level) = player.level(&*host) else { return Some(stack) };
+    if entity.is_alive(&*host) != Some(true) || entity.level(&*host) != Some(level) || entity.position(&*host).is_none() {
+        return Some(stack);
+    }
     let current = player.with_inventory(&*host, |inv| inv.get(slot).and_then(|v| v.project())).flatten();
     let restored = match current {
         None => Some(stack.clone()),
@@ -244,7 +249,7 @@ fn refund(host: &mut dyn ServerHost, player: PlayerRef, slot: u32, stack: ItemSt
 #[must_use]
 pub(crate) struct ContributionResult {
     pub validation: Validation,
-    pub undelivered: Option<ItemStack>,
+    pub undelivered: Option<Compound>,
 }
 
 pub(crate) fn contribute(host: &mut dyn ServerHost, player: PlayerRef, ask: ContributionRequest) -> ContributionResult {
@@ -253,7 +258,7 @@ pub(crate) fn contribute(host: &mut dyn ServerHost, player: PlayerRef, ask: Cont
     ContributionResult { validation, undelivered }
 }
 
-fn contribute_inner(host: &mut dyn ServerHost, player: PlayerRef, ask: ContributionRequest, undelivered: &mut Option<ItemStack>) -> Validation {
+fn contribute_inner(host: &mut dyn ServerHost, player: PlayerRef, ask: ContributionRequest, undelivered: &mut Option<Compound>) -> Validation {
     let (camp, target) = match validate(host, player, ask) {
         Validation::Ready { camp, target } => (camp, target),
         other => return other,
@@ -294,7 +299,7 @@ fn contribute_inner(host: &mut dyn ServerHost, player: PlayerRef, ask: Contribut
     let creative = player.is_creative(&*host) == Some(true);
     let mut one = stack.clone();
     if one.set_count(1).is_err() { return Validation::Refused; }
-    if one.to_nbt(&*host).is_none() { return Validation::Refused; }
+    let Some(raw) = one.to_nbt(&*host) else { return Validation::Refused };
     if !creative {
         let left = stack.count() - 1;
         let remaining = if left == 0 { None } else if stack.set_count(left).is_ok() { Some(stack) } else { return Validation::Refused };
@@ -305,14 +310,14 @@ fn contribute_inner(host: &mut dyn ServerHost, player: PlayerRef, ask: Contribut
     let placed = match &outcome {
         Ok(()) => true,
         Err(PlayerWorldRefusal::Unchanged) => {
-            if !creative { *undelivered = refund(host, player, slot, one.clone()); }
+            if !creative && refund(host, player, slot, one.clone()).is_some() { *undelivered = Some(raw.clone()); }
             level.block_state(&*host, ask.pos) == Some(state) && companion.is_none_or(|(pos, key, value)| {
                 host.block_states().metadata().and_then(|meta| meta.with(state, key, value).ok())
                     .is_some_and(|expected| level.block_state(&*host, pos) == Some(expected))
             })
         }
         Err(_) => {
-            if !creative { *undelivered = refund(host, player, slot, one); }
+            if !creative && refund(host, player, slot, one).is_some() { *undelivered = Some(raw); }
             false
         }
     };
