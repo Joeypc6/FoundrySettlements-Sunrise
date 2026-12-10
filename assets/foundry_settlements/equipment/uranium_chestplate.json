@@ -1,0 +1,26 @@
+{
+  "layers": {
+    "humanoid": [
+      {
+        "texture": "minecraft:iron",
+        "dyeable": {
+          "color_when_undyed": 8362610
+        }
+      },
+      {
+        "texture": "foundry_settlements:uranium_accent"
+      }
+    ],
+    "humanoid_leggings": [
+      {
+        "texture": "minecraft:iron",
+        "dyeable": {
+          "color_when_undyed": 8362610
+        }
+      },
+      {
+        "texture": "foundry_settlements:uranium_accent"
+      }
+    ]
+  }
+}

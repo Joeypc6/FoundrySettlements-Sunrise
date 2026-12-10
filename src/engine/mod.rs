@@ -52,6 +52,7 @@ pub mod guide_pages;
 pub mod wood_ask;
 pub mod mine_ask;
 pub mod health;
+pub mod damage_types;
 pub mod hitscan;
 pub mod huts;
 pub mod infest;
@@ -568,7 +569,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
             camp.rt.blaze.allowance = camp.rt.blaze.spare;
             // W1-abandoned
             camp.rt.managers_in_range = Some(crate::core::abandon::manager_in_range(&camp, &online_managers));
-            camp.tick(&mut w);
+            townhall::with_crew_camp(camp.owner, camp.name.clone(), || camp.tick(&mut w));
             for note in std::mem::take(&mut camp.rt.notices) {
                 camp_notices.extend(online_managers.iter().filter(|(player, _)| camp.is_manager(*player)).map(|(player, _)| (*player, note.clone())));
             }

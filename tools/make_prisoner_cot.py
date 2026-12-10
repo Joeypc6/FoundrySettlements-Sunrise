@@ -283,7 +283,9 @@ TEXTURES = {
 
 def render_iso(elements, tex_map, size=240, yaw_deg=225, pitch_deg=30, scale=5.0, center=(8.0, 5.5, 8.0)):
     img = Image.new("RGBA", (size, size), (0, 0, 0, 0))
-    draw = ImageDraw.Draw(img)
+    canvas = img.load()
+    depth_buffer = [-math.inf] * (size * size)
+    textures = {key: image.convert('RGBA').load() for key, image in tex_map.items()}
     yaw = math.radians(yaw_deg)
     pitch = math.radians(pitch_deg)
     cy, sy = math.cos(yaw), math.sin(yaw)
@@ -308,7 +310,6 @@ def render_iso(elements, tex_map, size=240, yaw_deg=225, pitch_deg=30, scale=5.0
         "east":  lambda a, b: ([(b[0], b[1], b[2]), (b[0], b[1], a[2]), (b[0], a[1], a[2]), (b[0], a[1], b[2])], (1, 0, 0), 0.92),
     }
 
-    quads = []
     for el in elements:
         a, b = el["from"], el["to"]
         for side, spec in el["faces"].items():
@@ -320,32 +321,45 @@ def render_iso(elements, tex_map, size=240, yaw_deg=225, pitch_deg=30, scale=5.0
             ndepth = ny * sp + rnz * cp
             if ndepth <= -0.001:
                 continue
-            pts = [proj(*v) for v in verts]
-            avg_d = sum(p[2] for p in pts) / 4.0
-            tex = tex_map[spec["texture"].lstrip("#")]
+            points = [proj(*v) for v in verts]
+            x0, y0, d0 = points[0]
+            ex, ey, ed = (points[1][axis] - points[0][axis] for axis in range(3))
+            fx, fy, fd = (points[3][axis] - points[0][axis] for axis in range(3))
+            det = ex * fy - ey * fx
+            if abs(det) < 1e-8:
+                continue
+            x_start = max(0, math.floor(min(p[0] for p in points)))
+            x_end = min(size, math.ceil(max(p[0] for p in points)))
+            y_start = max(0, math.floor(min(p[1] for p in points)))
+            y_end = min(size, math.ceil(max(p[1] for p in points)))
+            tex = textures[spec["texture"].lstrip("#")]
             u0, v0, u1, v1 = spec.get("uv", [0, 0, 16, 16])
             uvs = [(u0, v0), (u1, v0), (u1, v1), (u0, v1)]
             turn = spec.get("rotation", 0) // 90
             uvs = [uvs[(i - turn) % 4] for i in range(4)]
-            cols = max(1, round(max(abs(u1 - u0), abs(v1 - v0))))
+            (u, v), (ue, ve), _, (uf, vf) = uvs
 
-            def lerp(c, s, t):
-                top = [c[0][k] + (c[1][k] - c[0][k]) * s for k in range(len(c[0]))]
-                bot = [c[3][k] + (c[2][k] - c[3][k]) * s for k in range(len(c[0]))]
-                return [top[k] + (bot[k] - top[k]) * t for k in range(len(top))]
-
-            for i in range(cols):
-                for j in range(cols):
-                    u, v = lerp(uvs, (i + 0.5) / cols, (j + 0.5) / cols)
-                    px = tex.convert("RGBA").getpixel((min(15, max(0, int(u))), min(15, max(0, int(v)))))
-                    if px[3] == 0:
+            # Per-pixel depth keeps nearby layers and narrow straps from
+            # swapping order when their face centres differ in depth.
+            for y in range(y_start, y_end):
+                dy = y + 0.5 - y0
+                for x in range(x_start, x_end):
+                    dx = x + 0.5 - x0
+                    s = (dx * fy - dy * fx) / det
+                    t = (ex * dy - ey * dx) / det
+                    if not (0 <= s <= 1 and 0 <= t <= 1):
                         continue
-                    cell = [proj(*lerp(verts, (i + di) / cols, (j + dj) / cols)) for di, dj in ((0, 0), (1, 0), (1, 1), (0, 1))]
-                    quads.append((sum(c[2] for c in cell) / 4.0, [(c[0], c[1]) for c in cell], shade(px[:3], light) + (255,)))
-
-    quads.sort(key=lambda q: q[0])
-    for _, poly, col in quads:
-        draw.polygon(poly, fill=col)
+                    depth = d0 + ed * s + fd * t
+                    idx = y * size + x
+                    if depth <= depth_buffer[idx]:
+                        continue
+                    tx = min(15, max(0, int(u + (ue - u) * s + (uf - u) * t)))
+                    ty = min(15, max(0, int(v + (ve - v) * s + (vf - v) * t)))
+                    pixel = tex[tx, ty]
+                    if pixel[3] == 0:
+                        continue
+                    depth_buffer[idx] = depth
+                    canvas[x, y] = shade(pixel[:3], light) + (pixel[3],)
     return img
 
 
