@@ -5,6 +5,61 @@ use mod_api::*;
 use crate::core::Pos;
 use super::animals::horse::{ExitOutcome, HorseTrips, Progress, ProgressStatus, Steering};
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct RouteRequest {
+    rider: u128,
+    colony: u32,
+    goal: Pos,
+    legs: u8,
+    hands: u8,
+}
+
+#[derive(Default)]
+struct CampRequests {
+    enabled: bool,
+    goals: Vec<(u128, Pos)>,
+    ready: Vec<RouteRequest>,
+}
+
+thread_local! {
+    static REQUESTS: RefCell<CampRequests> = RefCell::new(CampRequests::default());
+}
+
+pub fn begin_camp(enabled: bool) {
+    REQUESTS.with(|requests| {
+        let mut requests = requests.borrow_mut();
+        requests.enabled = enabled;
+        requests.goals.clear();
+    });
+}
+
+pub fn request_route(rider: u128, goal: Pos) {
+    REQUESTS.with(|requests| {
+        let mut requests = requests.borrow_mut();
+        if !requests.enabled { return; }
+        if let Some((_, existing)) = requests.goals.iter_mut().find(|(id, _)| *id == rider) { *existing = goal; }
+        else { requests.goals.push((rider, goal)); }
+    });
+}
+
+pub fn finish_camp(camp: &crate::core::camp::Camp) {
+    REQUESTS.with(|requests| {
+        let mut requests = requests.borrow_mut();
+        let goals = std::mem::take(&mut requests.goals);
+        requests.enabled = false;
+        for (rider, goal) in goals {
+            let Some(c) = camp.colonists.iter().find(|c| c.uuid == rider) else { continue };
+            let legs = u8::from(c.body.has_working_leg());
+            let hands = crate::core::hand_use::working_hands(&c.body, crate::core::hand_use::MIN_HAND_EFFICIENCY);
+            requests.ready.push(RouteRequest { rider, colony: camp.colony_id, goal, legs, hands: u8::from(hands.left) + u8::from(hands.right) });
+        }
+    });
+}
+
+fn drain_routes() -> Vec<RouteRequest> {
+    REQUESTS.with(|requests| std::mem::take(&mut requests.borrow_mut().ready))
+}
+
 struct GoalProgress {
     motion: Progress,
     best_distance: f64,
@@ -131,6 +186,7 @@ pub fn take_recovery(host: &dyn ServerHost, level: LevelRef, rider: EntityRef) -
 }
 
 pub fn tick(host: &mut dyn ServerHost, level: LevelRef, now: u64) {
+    let _requests = drain_routes();
     dispatch(level, |horses, trip| {
         let mut outcome = horses.safe_exit(host, level, trip.rider, trip.last_good, now);
         if let ExitOutcome::MoveToward(target) = outcome {
@@ -244,6 +300,21 @@ mod tests {
         assert_eq!(finish_exit(ExitOutcome::Finished, true, true, || { calls += 1; false }), ExitOutcome::Retry);
         assert_eq!(finish_exit(ExitOutcome::Finished, true, true, || { calls += 1; true }), ExitOutcome::Finished);
         assert_eq!(calls, 2);
+    }
+
+    #[test]
+    fn route_requests_are_rule_gated_and_never_reused_after_drain() {
+        REQUESTS.with(|requests| *requests.borrow_mut() = CampRequests::default());
+        begin_camp(false);
+        request_route(1, [1, 2, 3]);
+        assert!(REQUESTS.with(|requests| requests.borrow().goals.is_empty()));
+        begin_camp(true);
+        request_route(1, [1, 2, 3]);
+        request_route(1, [4, 5, 6]);
+        assert_eq!(REQUESTS.with(|requests| requests.borrow().goals.clone()), vec![(1, [4, 5, 6])]);
+        begin_camp(false);
+        assert!(REQUESTS.with(|requests| requests.borrow().goals.is_empty()));
+        assert!(drain_routes().is_empty());
     }
 
     #[test]

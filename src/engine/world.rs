@@ -713,6 +713,7 @@ impl World for SunriseWorld<'_, '_> {
 
     fn walk_to(&mut self, c: ColonistId, target: Pos, speed: f64) {
         if let Some(&e) = self.entities.get(&c) {
+            if let Some(&uuid) = self.uuids.get(&c) { super::horse_nav::request_route(uuid, target); }
             if super::horse_nav::block_walk(&**self.host.borrow(), self.level, e) {
                 super::pathing::stop(&mut **self.host.get_mut(), self.level, e);
                 return;
@@ -723,6 +724,7 @@ impl World for SunriseWorld<'_, '_> {
 
     fn sprint_to(&mut self, c: ColonistId, target: Pos, speed: f64) {
         if let Some(&e) = self.entities.get(&c) {
+            if let Some(&uuid) = self.uuids.get(&c) { super::horse_nav::request_route(uuid, target); }
             if super::horse_nav::block_walk(&**self.host.borrow(), self.level, e) {
                 super::pathing::stop(&mut **self.host.get_mut(), self.level, e);
                 return;
