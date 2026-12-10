@@ -2224,7 +2224,8 @@ impl World for SunriseWorld<'_, '_> {
         let sound = crate::core::ranged::shot_sound(weapon);
         let level = self.level;
         let host = &mut **self.host.get_mut();
-        if !matches!(level.summon(host, entity_kind, from, nbt), Ok(Some(_))) {
+        let spawned = level.summon(host, entity_kind, from, nbt);
+        if !matches!(spawned, Ok(Some(_))) {
             if from_offhand {
                 let offhand_after_spawn = living.with_equipment(&**self.host.borrow(), EquipmentSlot::OffHand, |v| v.project());
                 if !matches!(offhand_after_spawn, Some(current) if current == offhand)
@@ -2235,7 +2236,8 @@ impl World for SunriseWorld<'_, '_> {
             } else if let Some(cargo) = self.cargo.get_mut(&uuid) {
                 cargo.stacks = saved_stacks;
             }
-            return Err(Reason::Refused("no arrow".into()));
+            let why = if profile.is_some() { match spawned { Ok(None) => "projectile summon returned no entity".to_owned(), Err(error) => format!("projectile summon failed: {error:?}"), Ok(Some(_)) => unreachable!() } } else { "no arrow".to_owned() };
+            return Err(Reason::Refused(why));
         }
         let still_held = living.with_equipment(&**self.host.borrow(), EquipmentSlot::MainHand, |v| v.project()).flatten();
         if still_held.as_ref().is_some_and(|stack| stack.count() == held.count() && ItemResource::of(&held).matches(stack)) {

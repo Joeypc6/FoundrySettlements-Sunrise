@@ -17,9 +17,18 @@ struct Draw {
 #[derive(Clone, Debug, Default)]
 pub struct Draws {
     active: HashMap<u128, Draw>,
+    releases: HashMap<u128, String>,
 }
 
 impl Draws {
+    pub fn record_release(&mut self, uuid: u128, outcome: String) {
+        if !self.releases.contains_key(&uuid) && self.releases.len() >= 256 { self.releases.clear(); }
+        self.releases.insert(uuid, outcome);
+    }
+
+    pub fn last_release(&self, uuid: u128) -> Option<&str> {
+        self.releases.get(&uuid).map(String::as_str)
+    }
     pub fn start(&mut self, uuid: u128, now: u64, duration_ticks: u16, weapon: &str, target: u128, aim: [f64; 3]) -> bool {
         if duration_ticks == 0 || self.active.contains_key(&uuid) { return false; }
         self.active.insert(uuid, Draw { cue: DrawCue { started_at: now, duration_ticks, aim }, weapon: weapon.to_owned(), target });
@@ -83,5 +92,17 @@ mod tests {
         assert!(draws.cancel(1).is_some());
         assert_eq!(draws.finish(1, 30), None);
         assert_eq!(draws.get(1), None);
+    }
+
+    #[test]
+    fn last_release_is_replaced_and_bounded() {
+        let mut draws = Draws::default();
+        draws.record_release(1, "refused: no arrow".into());
+        assert_eq!(draws.last_release(1), Some("refused: no arrow"));
+        draws.record_release(1, "fired".into());
+        assert_eq!(draws.last_release(1), Some("fired"));
+        for id in 2..=257 { draws.record_release(id, "fired".into()); }
+        assert!(draws.releases.len() <= 256);
+        assert_eq!(draws.last_release(257), Some("fired"));
     }
 }

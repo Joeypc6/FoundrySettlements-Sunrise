@@ -55,6 +55,7 @@
   "message.foundry_settlements.sheet_vitals": "Gesundheit %s, Essen %s, Ruhe %s",
   "message.foundry_settlements.sheet_gear": "Ausrüstung: %s",
   "message.foundry_settlements.sheet_archer": "Bogenschütze: Ziel beim Spannen %s, Ticks %s, verfügbare Munition %s",
+  "message.foundry_settlements.sheet_archer_release": "Letzter Schussversuch: %s",
   "message.foundry_settlements.sheet_bonds": "Beziehungen: %s",
   "message.foundry_settlements.sheet_memory": "  - %s",
   "message.foundry_settlements.found_overworld_only": "Lager können vorerst nur in der Oberwelt gegründet werden.",

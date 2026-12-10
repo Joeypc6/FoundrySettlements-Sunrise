@@ -139,6 +139,10 @@ impl Camp {
         self.rt.bow_draws.target(self.colonists[self.index(id)?].uuid)
     }
 
+    pub fn bow_last_release(&self, id: ColonistId) -> Option<&str> {
+        self.rt.bow_draws.last_release(self.colonists[self.index(id)?].uuid)
+    }
+
     pub fn bow_draw_cue(&self, id: ColonistId, now: u64) -> Option<super::bow_draw::DrawCue> {
         let i = self.index(id)?;
         let cue = self.rt.bow_draws.get(self.colonists[i].uuid)?;
@@ -215,7 +219,12 @@ impl Camp {
                 let hunt = matches!(c.task.as_ref().map(|t| &t.kind), Some(super::camp::TaskKind::Job(JobKey::Hunt { .. })));
                 w.mark_kill(target, super::animals::corpse::keeps_corpse(self, hunt));
                 let wear = super::research_effects::tool_wear(self, 1, now);
-                if w.shoot(id, eye, velocity, &arrow, &bow, wear).is_ok() {
+                let result = w.shoot(id, eye, velocity, &arrow, &bow, wear);
+                if profile.is_some() {
+                    let outcome = match &result { Ok(()) => "fired".to_owned(), Err(reason) => format!("refused: {reason:?}") };
+                    self.rt.bow_draws.record_release(uuid, outcome);
+                }
+                if result.is_ok() {
                     self.rt.shots.insert(id, now);
                 }
             }
