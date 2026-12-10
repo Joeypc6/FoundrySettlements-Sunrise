@@ -702,7 +702,10 @@ impl Hooks for Mod {
     /// BURN2: self-tend player burns by right-clicking with a medicine item.
     fn right_click_item(&self, host: HostSide<'_>, event: &mut RightClickItemEvent<'_>) -> Flow {
         match host {
-            HostSide::Server(host) => engine::burns::right_click_item(host, event),
+            HostSide::Server(host) => {
+                let result = engine::legacy_bodies::right_click(host, event);
+                if matches!(result, Flow::Cancel) { result } else { engine::burns::right_click_item(host, event) }
+            },
             HostSide::Client(_) => Flow::Continue,
         }
     }

@@ -380,6 +380,8 @@ pub struct Stage {
     pub action: Action,
     #[serde(default)]
     pub dwell: u32,
+    #[serde(default)]
+    pub colony_chest: bool,
 }
 
 impl Action {
@@ -391,11 +393,11 @@ impl Action {
 
 impl Stage {
     pub fn new(at: Pos, action: Action) -> Stage {
-        Stage { at, action, dwell: 0 }
+        Stage { at, action, dwell: 0, colony_chest: false }
     }
 
     pub fn timed(at: Pos, action: Action, dwell: u32) -> Stage {
-        Stage { at, action, dwell }
+        Stage { at, action, dwell, colony_chest: false }
     }
 }
 

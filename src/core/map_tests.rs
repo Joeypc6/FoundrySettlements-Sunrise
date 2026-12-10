@@ -17,11 +17,26 @@ fn claim(owner: u128, center: [i32; 3], radius: i32) -> Claim {
 }
 
 fn colony(claim: Claim) -> Colony {
-    Colony { claim, fires: Vec::new(), raid: None, captives: Vec::new() }
+    Colony { claim, fires: Vec::new(), raid: None, captives: Vec::new(), dangers: Vec::new() }
 }
 
 fn view_of(colonies: &[Colony], player: u128) -> map::View {
     view_knowing(colonies, &Visited::new(), player)
+}
+
+#[test]
+fn old_danger_markers_are_private_and_disappear_after_clearing() {
+    let mut camp = Camp::new(OWNER, "Test", [0, 64, 0]);
+    assert!(super::mobs::dangers::record_danger(&mut camp, super::mobs::DangerKind::AncientCity, [100, 0, 0]));
+    let colonies = [Colony::of(&camp)];
+    assert_eq!(view_of(&colonies, OWNER).marks.iter().filter(|m| m.letter == 'D').count(), 1);
+    assert!(!view_of(&colonies, STRANGER).marks.iter().any(|m| m.letter == 'D'));
+    assert!(!view_of(&[Colony::with_old_dangers(&camp, false)], OWNER).marks.iter().any(|m| m.letter == 'D'));
+    assert_eq!(camp.dangers.len(), 1);
+    assert!(view_of(&[Colony::with_old_dangers(&camp, true)], OWNER).marks.iter().any(|m| m.letter == 'D'));
+    let id = camp.dangers[0].id;
+    assert!(super::mobs::dangers::clear_danger(&mut camp, id, 10));
+    assert!(!view_of(&[Colony::of(&camp)], OWNER).marks.iter().any(|m| m.letter == 'D'));
 }
 
 fn view_knowing(colonies: &[Colony], visited: &Visited, player: u128) -> map::View {
@@ -480,6 +495,29 @@ fn colony_of_excludes_safe_heat_blocks_and_extinguished_fires() {
 }
 
 #[test]
+fn fire_markers_require_a_live_fire_at_the_visual_position() {
+    use super::fire::{Cause, Fire};
+    let fire = |at, visual| Fire {
+        at,
+        block: "minecraft:oak_planks".into(),
+        size: 0.6,
+        hp: 90.0,
+        flam: 1.0,
+        cause: Cause::Spark,
+        next: 0,
+        visual,
+        incident: 1,
+    };
+    let records = [
+        fire([4, 64, 4], Some([4, 65, 4])),
+        fire([8, 64, 4], Some([8, 65, 4])),
+        fire([12, 64, 4], None),
+    ];
+    let positions = map::live_fire_positions(&records, |pos| pos == [4, 65, 4]);
+    assert_eq!(positions, [[4, 65, 4]], "stale and missing visuals are omitted");
+}
+
+#[test]
 fn fires_outside_colony_claim_produce_no_marker() {
     let mut c = colony(claim(OWNER, [0, 64, 0], 4));
     // Claim radius 4 around chunk (0,0) ends at x = 4*16 + 15 = 79; x = 80 is in the rim outside the claim.
@@ -503,10 +541,12 @@ fn nearby_fires_merge_into_one_marker_while_distant_fires_stay_separate() {
     // Cluster 1: connected chain within FIRE_MERGE_RADIUS around (4, 64, 0).
     // Cluster 2: separate blaze far away at (40, 64, 40).
     c.fires = vec![[0, 64, 0], [4, 64, 0], [8, 64, 0], [40, 64, 40], [42, 65, 42]];
+    let live_fires = c.fires.clone();
     let v = view_of(&[c], OWNER);
     let mut positions: Vec<[i32; 3]> = v.marks.iter().filter(|m| m.letter == map::FIRE_LETTER).map(|m| m.pos).collect();
     positions.sort();
-    assert_eq!(positions, vec![[4, 64, 0], [41, 64, 41]]);
+    assert_eq!(positions, vec![[4, 64, 0], [40, 64, 40]]);
+    assert!(positions.iter().all(|pos| live_fires.contains(pos)), "every grouped marker remains on a live fire");
 }
 
 #[test]
