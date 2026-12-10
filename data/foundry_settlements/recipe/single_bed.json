@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "decorations",
+  "pattern": [
+    "WG",
+    "PP"
+  ],
+  "key": {
+    "W": "minecraft:white_wool",
+    "G": "minecraft:green_wool",
+    "P": "#minecraft:planks"
+  },
+  "result": {
+    "id": "foundry_settlements:single_bed",
+    "count": 1
+  }
+}
