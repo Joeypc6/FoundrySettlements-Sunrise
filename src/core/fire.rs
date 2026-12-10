@@ -685,6 +685,16 @@ pub struct FireRt {
     pub litter: Vec<(Pos, super::filth::Kind)>,
 }
 
+fn sculpture_fuel(camp: &Camp, p: Pos, id: &str, data: &super::materials::MaterialData) -> Option<Option<Material>> {
+    if !matches!(id, "foundry_settlements:sculpture_small" | "foundry_settlements:sculpture_large" | "foundry_settlements:sculpture_grand") {
+        return None;
+    }
+    camp.studio.at(p).map(|s| {
+        let material = super::sculpture_materials::resolve_or_category(s.material_id.as_deref(), s.material);
+        materials::sculpture_with_data(&material, data)
+    })
+}
+
 impl Camp {
     /// The ground whose fires this camp runs.
     pub fn fire_footprint(&self) -> Footprint {
@@ -704,6 +714,7 @@ impl Camp {
         };
         let footprint = self.fire_footprint();
         let claim = Claim::of(self);
+        let material_data = w.material_data();
         let out = {
             let camp = &*self;
             let area = Area {
@@ -711,7 +722,7 @@ impl Camp {
                 claimed: &|p| claim.holds(p),
                 near_home: &|p| camp.near_home(p),
                 temp: &|w, p| camp.temp_at(w, p),
-                special: &|p, _| camp.studio.at(p).map(|s| materials::sculpture(s.material)),
+                special: &|p, id| sculpture_fuel(camp, p, id, &material_data),
                 scale: &|p| safety_factor(camp, Safety::Flammability(p)),
             };
             f(&mut book, w, &area, &mut ctx, &mut events)
@@ -746,7 +757,8 @@ impl Camp {
 
     /// The flammability of the block at `pos` here; 0 when it can't catch.
     pub fn flam_at(&self, w: &dyn World, pos: Pos) -> f32 {
-        let special = |p: Pos, _: &str| self.studio.at(p).map(|s| materials::sculpture(s.material));
+        let data = w.material_data();
+        let special = |p: Pos, id: &str| sculpture_fuel(self, p, id, &data);
         materials::at(w, pos, &special).map_or(0.0, |m| m.flam * safety_factor(self, Safety::Flammability(pos)))
     }
 
