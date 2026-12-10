@@ -503,7 +503,7 @@ pub(crate) fn refills(camps: &[Camp], pos: Pos, block: &str) -> bool {
 
 fn view<'h, 'c>(host: &'h mut dyn ServerHost, level: LevelRef, cargo: &'c mut HashMap<u128, state::Cargo>, creatures: &'c mut HashMap<u64, u128>) -> world::SunriseWorld<'h, 'c> {
     let time = level.game_time(&*host).unwrap_or(0).max(0) as u64;
-    world::SunriseWorld { host: RefCell::new(host), level, entities: HashMap::new(), cargo, known: RefCell::new(creatures), uuids: HashMap::new(), hands: None, time, night: false }
+    world::SunriseWorld { host: RefCell::new(host), level, entities: HashMap::new(), cargo, known: RefCell::new(creatures), uuids: HashMap::new(), hands: None, time, night: false, power: None }
 }
 
 /// Writes what the hooks queued into the books. The tick does it before the camps run, so their filled pass
