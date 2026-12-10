@@ -309,7 +309,8 @@ fn every_button_id_maps_to_the_click_it_stands_for() {
     assert_eq!(r(&hall, Act::SheetTab, 7), Some(Click::Open(Screen::Permissions(2))));
     assert_eq!(r(&hall, Act::SheetTab, 8), Some(Click::Open(Screen::Work)));
     assert_eq!(r(&hall, Act::SheetTab, 9), Some(Click::Open(Screen::Activity)));
-    assert_eq!(r(&hall, Act::SheetTab, 10), None);
+    assert_eq!(r(&hall, Act::SheetTab, 10), Some(Click::Open(Screen::Animals(0))));
+    assert_eq!(r(&hall, Act::SheetTab, 11), None);
     assert_eq!(r(&hall, Act::Close, 0), Some(Click::Close));
     for link in Link::ALL {
         assert_eq!(r(&hall, Act::Link, link.row()), Some(Click::Open(link.screen())));
@@ -590,7 +591,7 @@ fn the_town_hall_tabs_open_their_pages() {
             }
         }
     }
-    assert_eq!(tabs, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    assert_eq!(tabs, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
     let rooms = f.hits.iter().find(|h| matches!(h.target, Target::Send(i) if i.act == Act::SheetTab && i.row == 6)).unwrap().rect;
     let hovered = run(&sample_overview(), 0, [rooms[0] + 5.0, rooms[1] + 5.0]);
     assert!(hovered.cmds.iter().any(|c| matches!(c, Cmd::Tooltip(l) if l[0] == "Rooms")), "a hovered tab names its page");

@@ -704,8 +704,7 @@ impl Camp {
             return Ok(true);
         }
         let id = self.colonists[i].id;
-        w.consume(id, WATER_BUCKET)?;
-        w.give(id, BUCKET, None)?;
+        w.replace_cargo_item(id, WATER_BUCKET, BUCKET)?;
         w.gesture(id, [f64::from(pos[0]) + 0.5, f64::from(pos[1]) + 0.5, f64::from(pos[2]) + 0.5], true);
         self.rt.fight.splashes.push(pos);
         let beside: Vec<Pos> = self.fires.fires.iter().map(|f| f.at).filter(|&p| p != pos && chebyshev(p, pos) <= 1).collect();
@@ -724,8 +723,7 @@ impl Camp {
         if !w.is_water(water) {
             return Err(Reason::Refused("no water there".into()));
         }
-        w.consume(id, BUCKET)?;
-        w.give(id, WATER_BUCKET, None)?;
+        w.replace_cargo_item(id, BUCKET, WATER_BUCKET)?;
         Ok(true)
     }
 
