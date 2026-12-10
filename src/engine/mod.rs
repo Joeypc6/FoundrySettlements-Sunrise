@@ -17,6 +17,7 @@ mod action_poses;
 mod bow_ammo;
 mod limp;
 pub mod citizens;
+pub mod wound_wire;
 pub mod climate;
 pub mod commands;
 pub mod corpse_render;

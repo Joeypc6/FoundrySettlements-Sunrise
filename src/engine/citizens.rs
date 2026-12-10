@@ -73,6 +73,7 @@ pub struct Look {
     pub mark: u8,
     /// Impaired side and severity packed into one byte.
     pub limp: u8,
+    pub wounds: Vec<u16>,
 }
 
 /// One worn garment, as the server sends it (indexes into `GarmentKind::ALL`, `Material::ALL` and
@@ -1365,7 +1366,7 @@ fn limp_walking(body_pose: u8, bent: bool, entity_pose: mod_api::Pose, speed: f3
 
 /// Before any look arrived: an unemployed citizen chosen by the entity id.
 fn default_look(id: u32) -> Look {
-    Look { id, job: "none".into(), female: id % 2 == 0, variant: (id % 3) as u8 + 1, suffix: (id / 3 % 4) as u8, hand: String::new(), main_stack: None, off_stack: None, head_stack: None, armour: Vec::new(), working: false, meta: Vec::new(), pose: 0, act: 0, action: 0, action_ticks: 0, outfit: false, brk: 0, garments: Vec::new(), limbs: Vec::new(), mark: 0, limp: 0 }
+    Look { id, job: "none".into(), female: id % 2 == 0, variant: (id % 3) as u8 + 1, suffix: (id / 3 % 4) as u8, hand: String::new(), main_stack: None, off_stack: None, head_stack: None, armour: Vec::new(), working: false, meta: Vec::new(), pose: 0, act: 0, action: 0, action_ticks: 0, outfit: false, brk: 0, garments: Vec::new(), limbs: Vec::new(), mark: 0, limp: 0, wounds: Vec::new() }
 }
 
 /// Client: hides the villager body (and the layers drawn on it) of every colonist.
@@ -1581,6 +1582,7 @@ fn looks(host: &dyn ServerHost, level: LevelRef, time: u64) -> Looks {
                     garments: worn_garments(c.apparel.worn()),
                     limbs: limbs_of(&c.body),
                     limp: encode_limp(&c.body),
+                    wounds: super::wound_wire::encode_body(&c.body),
                     mark: if c.drafted { DRAFTED_MARK } else { 0 },
                 });
             }
@@ -1613,6 +1615,7 @@ fn looks(host: &dyn ServerHost, level: LevelRef, time: u64) -> Looks {
                     garments: worn_garments(rec.colonist.apparel.worn()),
                     limbs: limbs_of(&rec.colonist.body),
                     limp: encode_limp(&rec.colonist.body),
+                    wounds: super::wound_wire::encode_body(&rec.colonist.body),
                     mark: 0,
                 });
             }
@@ -1642,6 +1645,7 @@ fn looks(host: &dyn ServerHost, level: LevelRef, time: u64) -> Looks {
                         garments: Vec::new(),
                         limbs: Vec::new(),
                         limp: 0,
+                        wounds: Vec::new(),
                         mark: u8::from(crate::core::rumour::is_carrier(camp, c.uuid)),
                     });
                 }
@@ -1671,6 +1675,7 @@ fn looks(host: &dyn ServerHost, level: LevelRef, time: u64) -> Looks {
                         garments: Vec::new(),
                         limbs: Vec::new(),
                         limp: 0,
+                        wounds: Vec::new(),
                         mark: u8::from(crate::core::rumour::is_carrier(camp, v.uuid)),
                     });
                 }
@@ -1703,6 +1708,7 @@ fn looks(host: &dyn ServerHost, level: LevelRef, time: u64) -> Looks {
                     garments: Vec::new(),
                     limbs: Vec::new(),
                     limp: 0,
+                    wounds: Vec::new(),
                     mark: u8::from(crate::core::rumour::is_carrier(camp, g.uuid)),
                 });
             }
@@ -1916,6 +1922,7 @@ mod tests {
         body.force_state(right, State::Fitted { item: "peg".into(), efficiency: 0.6 });
         let mut look = default_look(42);
         look.limp = encode_limp(&body);
+        look.wounds = vec![0x3527, 0x0121];
         let (side, severity) = decode_limp(look.limp);
         assert_eq!(side, 2);
         assert!((severity - body.limp().unwrap().1).abs() <= 1.0 / 127.0);
@@ -1923,6 +1930,7 @@ mod tests {
         writer.put(&look);
         let decoded: Look = mod_api::wire::Reader::new(&writer.into_bytes()).take().unwrap();
         assert_eq!(decoded.limp, look.limp);
+        assert_eq!(decoded.wounds, look.wounds);
         body.force_state(right, State::Natural);
         assert_eq!(encode_limp(&body), 0);
         assert_eq!(decode_limp(128), (0, 0.0));
