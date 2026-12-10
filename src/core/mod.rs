@@ -1115,6 +1115,15 @@ pub trait World {
         let _ = (c, item);
         Err(Reason::Refused("consuming unsupported".into()))
     }
+    fn cure_target_uuid(&self, _handle: u64) -> Option<u128> {
+        None
+    }
+    fn cure_patient_at_bed(&self, _handle: u64, _bed: Pos) -> bool {
+        false
+    }
+    fn consume_cure_items(&mut self, _c: ColonistId, _medicine: &str) -> Result<(), Reason> {
+        Err(Reason::Refused("cure supplies unsupported".into()))
+    }
     /// Crafts `recipe` once from the colonist's cargo (inputs out, output in), by the game's recipe.
     fn craft(&mut self, c: ColonistId, recipe: &Recipe) -> Result<(), Reason> {
         let _ = (c, recipe);
