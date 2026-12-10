@@ -2,7 +2,7 @@ use super::citizens::{covers, Look};
 use super::wound_layers::{self, BodyArea, Surface, WoundKind, WoundVisual};
 use super::wound_wire::{VisiblePart, WireKind, WoundWire};
 use crate::core::body_look::{LimbSig, LimbState};
-use crate::core::garments::Coverage;
+use crate::core::garments::{Coverage, GarmentKind};
 use crate::core::gore::MAX_WOUNDS;
 use mod_api::*;
 use std::collections::HashMap;
@@ -64,7 +64,7 @@ fn visual_kind(kind: WireKind) -> WoundKind {
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Face { x: f32, z: f32, yaw: f32, width: f32 }
 
-fn faces(layer: wound_layers::Layer, target: Target, dx: f32, depth: f32) -> Vec<Face> {
+fn faces(layer: wound_layers::Layer, target: Target, dx: f32, depth: f32, arm_bounds: Option<(f32, f32)>) -> Vec<Face> {
     if !layer.wraps_all_faces() {
         return vec![Face { x: target.x + dx, z: target.z - depth, yaw: 0.0, width: target.size }];
     }
@@ -75,6 +75,7 @@ fn faces(layer: wound_layers::Layer, target: Target, dx: f32, depth: f32) -> Vec
         "right_arm" => (-1.0, 4.0, 4.0),
         _ => (0.0, 4.0, 4.0),
     };
+    let (center, width) = arm_bounds.unwrap_or((center, width));
     let half_width = width / 2.0 + depth;
     let half_length = length / 2.0 + depth;
     vec![
@@ -83,6 +84,22 @@ fn faces(layer: wound_layers::Layer, target: Target, dx: f32, depth: f32) -> Vec
         Face { x: center - half_width, z: 0.0, yaw: 90.0, width: half_length / 4.0 },
         Face { x: center + half_width, z: 0.0, yaw: -90.0, width: half_length / 4.0 },
     ]
+}
+
+fn skin_arm_bounds(part: &ModelPart) -> Option<(f32, f32)> {
+    let mut vertices = part.polygons.iter().take(6).flat_map(|face| face.vertices.iter());
+    let first = vertices.next()?.pos[0];
+    let (min, max) = vertices.fold((first, first), |(min, max), vertex| (min.min(vertex.pos[0]), max.max(vertex.pos[0])));
+    Some(((min + max) / 2.0, max - min))
+}
+
+fn wrap_depth(garments: &[super::citizens::WornGarment], outfit: bool, target: Target) -> f32 {
+    let outfit = if outfit && target.model != "head" { 0.25_f32 } else { 0.0 };
+    let garment = garments.iter().filter_map(|w| GarmentKind::ALL.get(w.kind as usize))
+        .filter(|kind| kind.coverage().overlaps(target.coverage))
+        .copied()
+        .map(super::citizens::garment_grow).fold(outfit, f32::max);
+    garment + 0.03
 }
 
 fn visible_wounds<'a>(wounds: &'a [u16], sig: &'a LimbSig) -> impl Iterator<Item = WoundWire> + 'a {
@@ -112,7 +129,7 @@ fn draw_pass(draw: &mut dyn BlockEntityDrawContext, root: &ModelPart, look: &Loo
         let visual = WoundVisual { kind, severe: wire.severe, tended: wire.tended, seed: wire.seed, area: target.area };
         for layer in wound_layers::layers(visual, gore) {
             if !allowed(layer.surface, pass, clothes, armour) { continue; }
-            let depth = if pass == Pass::Skin { 0.03 } else { 0.75 };
+            let depth = if pass == Pass::Skin { if wire.kind == WireKind::Infection { 0.029 } else { 0.03 } } else { 0.75 };
             let dx = (f32::from(wire.seed & 3) - 1.5) * 0.12;
             let dy = (f32::from((wire.seed >> 2) & 3) - 1.5) * 0.12;
             draw.push();
@@ -120,7 +137,11 @@ fn draw_pass(draw: &mut dyn BlockEntityDrawContext, root: &ModelPart, look: &Loo
             draw.rotate_about([0.0, 0.0, 1.0], part.z_rot.to_degrees(), [0.0; 3]);
             draw.rotate_about([0.0, 1.0, 0.0], part.y_rot.to_degrees(), [0.0; 3]);
             draw.rotate_about([1.0, 0.0, 0.0], part.x_rot.to_degrees(), [0.0; 3]);
-            for face in faces(layer, target, dx, depth) {
+            let arm_bounds = if layer.wraps_all_faces() && matches!(target.model, "left_arm" | "right_arm") && !covers(&look.garments, target.coverage) {
+                let Some(bounds) = skin_arm_bounds(part) else { draw.pop(); continue };
+                Some(bounds)
+            } else { None };
+            for face in faces(layer, target, dx, if layer.wraps_all_faces() { wrap_depth(&look.garments, look.outfit, target) } else { depth }, arm_bounds) {
                 draw.push();
                 draw.translate([face.x / 16.0, (target.y + dy) / 16.0, face.z / 16.0]);
                 draw.rotate_about([0.0, 1.0, 0.0], face.yaw, [0.0; 3]);
@@ -146,16 +167,21 @@ const SAMPLE_LIFETIME: Duration = Duration::from_millis(250);
 const CACHE_LIFETIME: Duration = Duration::from_secs(30);
 const DRIP_CAP: usize = 256;
 
-struct Sample { at: [f64; 3], seen: Instant }
+struct Sample { at: [f64; 3], seen: Instant, bleed: u8 }
+
+fn drip_interval(bleed: u8) -> Duration {
+    let interval_ms = 255_000 / u64::from(bleed.max(1));
+    Duration::from_millis(interval_ms.min(10_000))
+}
 
 #[derive(Default)]
 struct Drips { pending: HashMap<u32, Sample>, last: HashMap<u32, Instant> }
 
 impl Drips {
-    fn note(&mut self, id: u32, at: [f64; 3], now: Instant) {
+    fn note(&mut self, id: u32, at: [f64; 3], bleed: u8, now: Instant) {
         self.pending.retain(|_, sample| now.saturating_duration_since(sample.seen) <= SAMPLE_LIFETIME);
-        if at.iter().any(|v| !v.is_finite()) || (self.pending.len() >= DRIP_CAP && !self.pending.contains_key(&id)) { return; }
-        self.pending.insert(id, Sample { at, seen: now });
+        if bleed == 0 || at.iter().any(|v| !v.is_finite()) || (self.pending.len() >= DRIP_CAP && !self.pending.contains_key(&id)) { return; }
+        self.pending.insert(id, Sample { at, seen: now, bleed });
     }
     fn drain(&mut self, now: Instant) -> Vec<[f64; 3]> {
         self.last.retain(|_, last| now.saturating_duration_since(*last) <= CACHE_LIFETIME);
@@ -163,7 +189,7 @@ impl Drips {
         let mut result = Vec::new();
         for (id, sample) in pending {
             if now.saturating_duration_since(sample.seen) > SAMPLE_LIFETIME { continue; }
-            if self.last.get(&id).is_some_and(|last| now.saturating_duration_since(*last) < DRIP_INTERVAL) { continue; }
+            if self.last.get(&id).is_some_and(|last| now.saturating_duration_since(*last) < drip_interval(sample.bleed)) { continue; }
             if self.last.len() >= DRIP_CAP && !self.last.contains_key(&id) { continue; }
             self.last.insert(id, now);
             result.push(sample.at);
@@ -218,7 +244,7 @@ pub(super) fn note_drip(entity: &EntityRenderState, root: &ModelPart, look: &Loo
         let dy = (f32::from((wire.seed >> 2) & 3) - 1.5) * 0.12;
         let depth = if clothes { 0.75 } else { 0.03 };
         let at = world_point(entity.position, entity.yaw, part, [target.x + dx, target.y + dy, target.z - depth], drop, limp);
-        if let Ok(mut guard) = DRIPS.lock() { guard.get_or_insert_with(Drips::default).note(entity.id, at, Instant::now()); }
+        if let Ok(mut guard) = DRIPS.lock() { guard.get_or_insert_with(Drips::default).note(entity.id, at, look.bleed, Instant::now()); }
         break;
     }
 }
@@ -245,21 +271,60 @@ mod tests {
     #[test]
     fn wraps_cover_four_sides_at_actual_part_bounds() {
         let wrap = wound_layers::Layer { surface: Surface::Both, sprite: "bandage_limb" };
-        let arm = faces(wrap, target(VisiblePart::LeftArm), 0.4, 0.75);
+        let arm = faces(wrap, target(VisiblePart::LeftArm), 0.4, 0.75, None);
         assert_eq!(arm.len(), 4);
         assert_eq!(arm.iter().map(|f| f.yaw).collect::<Vec<_>>(), [0.0, 180.0, 90.0, -90.0]);
         assert_eq!((arm[0].x, arm[0].z), (1.0, -2.75));
         assert_eq!((arm[1].x, arm[1].z), (1.0, 2.75));
         assert_eq!((arm[2].x, arm[3].x), (-1.75, 3.75));
-        let torso = faces(wrap, target(VisiblePart::Torso), 0.0, 0.75);
+        let torso = faces(wrap, target(VisiblePart::Torso), 0.0, 0.75, None);
         assert_eq!((torso[2].x, torso[3].x), (-4.75, 4.75));
         assert_eq!(torso[0].width, 4.75 / 4.0);
         assert_eq!(torso[2].width, 2.75 / 4.0);
         let mark = wound_layers::Layer { surface: Surface::Skin, sprite: "cut_skin_0" };
-        let face = faces(mark, target(VisiblePart::LeftArm), 0.4, 0.03);
+        let face = faces(mark, target(VisiblePart::LeftArm), 0.4, 0.03, None);
         assert_eq!(face.len(), 1);
         assert_eq!(face[0].x, 1.4);
         assert_eq!(face[0].yaw, 0.0);
+    }
+    #[test]
+    fn wraps_fit_bare_and_clothed_posed_arms() {
+        let wrap = wound_layers::Layer { surface: Surface::Both, sprite: "bandage_limb" };
+        let mut garments = Vec::new();
+        let mut mesh = MeshDefinition::new();
+        let root = mesh.root();
+        mesh.add_or_replace_child(root, "arm", CubeListBuilder::create().add_box([-1.0, -2.0, -2.0], [3.0, 12.0, 4.0]), PartPose::offset(5.0, 2.0, 0.0));
+        let mut model = LayerDefinition::create(mesh, 8, 8).bake_root();
+        let part = model.get_child_mut("arm").unwrap();
+        part.x_rot = 0.7;
+        part.y_rot = -0.3;
+        part.z_rot = 0.4;
+        for (kind, grow) in [(None, 0.0), (Some(GarmentKind::Shirt), 0.4), (Some(GarmentKind::Parka), 0.65)] {
+            garments.clear();
+            if let Some(kind) = kind {
+                garments.push(super::super::citizens::WornGarment { kind: GarmentKind::ALL.iter().position(|k| *k == kind).unwrap() as u8, ..Default::default() });
+            }
+            for (visible, center) in [(VisiblePart::LeftArm, 1.0), (VisiblePart::RightArm, -1.0)] {
+                let target = target(visible);
+                let depth = wrap_depth(&garments, false, target);
+                assert!((depth - grow - 0.03).abs() < 1e-6);
+                let bounds = if kind.is_none() { Some((if center > 0.0 { 0.5 } else { -0.5 }, 3.0)) } else { None };
+                if kind.is_none() && center > 0.0 { assert_eq!(skin_arm_bounds(part), bounds); }
+                let faces = faces(wrap, target, 0.4, depth, bounds);
+                assert_eq!(faces.len(), 4);
+                assert_eq!(faces.iter().map(|f| f.yaw).collect::<Vec<_>>(), [0.0, 180.0, 90.0, -90.0]);
+                let x_extent = if kind.is_none() { 1.5 + 0.03 } else { 2.0 + grow + 0.03 };
+                let center = bounds.map_or(center, |b| b.0);
+                let z_extent = 2.0 + grow + 0.03;
+                for (index, (face, expected)) in faces.iter().zip([[center, -z_extent], [center, z_extent], [center - x_extent, 0.0], [center + x_extent, 0.0]]).enumerate() {
+                    assert!((face.x - expected[0]).abs() < 1e-6 && (face.z - expected[1]).abs() < 1e-6);
+                    assert!((face.width * 4.0 - if index < 2 { x_extent } else { z_extent }).abs() < 1e-6);
+                    let actual = world_point([0.0; 3], 0.0, part, [face.x, target.y, face.z], 0.0, 0.0);
+                    let surface = world_point([0.0; 3], 0.0, part, [expected[0], target.y, expected[1]], 0.0, 0.0);
+                    assert!(actual.iter().zip(surface).all(|(a, b)| (a - b).abs() < 1e-6));
+                }
+            }
+        }
     }
     #[test]
     fn drips_require_a_visible_untended_bleeding_wound() {
@@ -279,18 +344,34 @@ mod tests {
     fn drip_throttle_is_per_colonist_and_prunes_stale_entries() {
         let mut drips = Drips::default();
         let now = Instant::now();
-        drips.note(1, [1.0, 2.0, 3.0], now);
-        drips.note(1, [4.0, 5.0, 6.0], now);
-        drips.note(2, [7.0, 8.0, 9.0], now);
+        drips.note(1, [1.0, 2.0, 3.0], 255, now);
+        drips.note(1, [4.0, 5.0, 6.0], 255, now);
+        drips.note(2, [7.0, 8.0, 9.0], 255, now);
         assert_eq!(drips.drain(now).len(), 2);
-        drips.note(1, [0.0; 3], now);
+        drips.note(1, [0.0; 3], 255, now);
         assert!(drips.drain(now).is_empty());
         let later = now + DRIP_INTERVAL;
-        drips.note(1, [0.0; 3], later);
+        drips.note(1, [0.0; 3], 255, later);
         assert_eq!(drips.drain(later).len(), 1);
-        drips.note(3, [0.0; 3], later);
+        drips.note(3, [0.0; 3], 255, later);
         assert!(drips.drain(later + CACHE_LIFETIME + DRIP_INTERVAL).is_empty());
         assert!(drips.last.is_empty());
+    }
+    #[test]
+    fn drip_cadence_tracks_current_bleed_and_stops_at_zero() {
+        let mut drips = Drips::default();
+        let now = Instant::now();
+        drips.note(1, [0.0; 3], 26, now);
+        assert_eq!(drips.drain(now).len(), 1);
+        let later = now + Duration::from_secs(1);
+        drips.note(1, [0.0; 3], 26, later);
+        assert!(drips.drain(later).is_empty());
+        drips.note(1, [0.0; 3], 255, later);
+        assert_eq!(drips.drain(later).len(), 1);
+        drips.note(1, [0.0; 3], 0, later + Duration::from_secs(10));
+        assert!(drips.drain(later + Duration::from_secs(10)).is_empty());
+        assert_eq!(drip_interval(1), Duration::from_secs(10));
+        assert_eq!(drip_interval(255), Duration::from_secs(1));
     }
     #[test]
     fn world_point_tracks_part_rotation_and_body_yaw() {

@@ -407,6 +407,11 @@ impl Camp {
         if !category_enabled {
             return false;
         }
+        if def.effects.iter().any(|step| matches!(step, EffectStep::RansomOffer {}))
+            && !self.kidnapped.iter().any(|rec| super::ransom::event_offer_eligible(self, rec))
+        {
+            return false;
+        }
         if self.event_cooldown_left(def, now) > 0 {
             return false;
         }
@@ -628,6 +633,11 @@ impl Camp {
         seed: u64,
     ) -> bool {
         match step {
+            EffectStep::RansomOffer {} => {
+                let Some(note) = super::ransom::event_offer(self, seed) else { return false };
+                self.rt.jail.notes.push(note);
+                true
+            }
             EffectStep::Weather { kind, duration_ticks } => {
                 use event_registry::WeatherKind;
                 let duration = duration_ticks.roll(seed) as i32;

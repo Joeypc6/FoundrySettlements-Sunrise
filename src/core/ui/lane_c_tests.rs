@@ -409,7 +409,8 @@ fn running_node_centers_after_switching_its_branch() {
     let bounds = compose::research_map_bounds([640.0, 360.0]);
     let mut viewport = compose::research_map::Viewport { pan: [25.0, 30.0], zoom: 1.25 };
     assert!(!viewport.center_running(r, bounds));
-    r.branch = 1;    assert!(viewport.center_running(r, bounds));
+    r.branch = 1;
+    assert!(viewport.center_running(r, bounds));
     assert_eq!(viewport.pan, [bounds[0] + bounds[2] / 2.0 - (2.0 * 145.0 + 56.0) * 1.25, bounds[1] + bounds[3] / 2.0 - (3.0 * 48.0 + 18.0) * 1.25]);
 }
 

@@ -9,6 +9,11 @@ use std::collections::HashMap;
 
 #[derive(Default)]
 struct Mock {
+    sculpture_crafted: Vec<String>,
+    sculpture_placed_materials: Vec<String>,
+    sculpture_place_attempts: Vec<String>,
+    sculpture_cargo: HashMap<(ColonistId, String, String), u32>,
+    refuse_sculpture_place: bool,
     melee_recipes: Vec<Recipe>,
     /// Cells whose place sound the builder played.
     sounds: Vec<Pos>,
@@ -17,6 +22,7 @@ struct Mock {
     shot_meta: Vec<(String, String)>,
     missing_ranged_identity: bool,
     ranged_identity_offset: u128,
+    ranged_profiles: HashMap<String, weapon_profiles::Profile>,
     stowed_ranged: HashMap<ColonistId, String>,
     refuse_ranged_switch: bool,
     time: u64,
@@ -203,6 +209,9 @@ impl World for Mock {
     }
     fn item_in_tag(&self, item: &str, tag: &str) -> bool {
         tag == crate::core::ranged::WEAPONS && matches!(item, "minecraft:bow" | "minecraft:crossbow")
+    }
+    fn ranged_profile(&self, item: &str) -> Option<weapon_profiles::Profile> {
+        self.ranged_profiles.get(item).cloned()
     }
     fn shoot(&mut self, c: ColonistId, _from: Vec3, velocity: Vec3, arrow: &str, weapon: &str, wear: i32) -> Result<(), Reason> {
         self.consume(c, arrow)?;
@@ -474,6 +483,9 @@ impl World for Mock {
     fn cargo(&self, c: ColonistId) -> Counts {
         self.cargo.get(&c).cloned().unwrap_or_default()
     }
+    fn has_material_sculpture(&self, c: ColonistId, item: &str, material_id: &str) -> bool {
+        self.sculpture_cargo.get(&(c, item.to_owned(), material_id.to_owned())).copied().unwrap_or(0) > 0
+    }
     fn take(&mut self, c: ColonistId, from: Pos, _f: Face, item: &str, n: u32) -> Result<u32, Reason> {
         let stock = self.containers.get_mut(&from).ok_or(Reason::NoStation)?;
         let tainted = self.tainted_stored.entry((from, item.to_owned())).or_default();
@@ -496,6 +508,17 @@ impl World for Mock {
         let got = sub(self.cargo.entry(c).or_default(), item, n);
         add(cont, item, got);
         Ok(got)
+    }
+    fn place_material_sculpture(&mut self, c: ColonistId, pos: Pos, item: &str, material_id: &str, yaw: Option<f32>, props: &[(String, String)]) -> Result<(), Reason> {
+        self.sculpture_place_attempts.push(material_id.to_owned());
+        let key = (c, item.to_owned(), material_id.to_owned());
+        if self.refuse_sculpture_place || self.sculpture_cargo.get(&key).copied().unwrap_or(0) == 0 {
+            return Err(Reason::Refused("exact sculpture unavailable".into()));
+        }
+        self.place(c, pos, item, yaw, props)?;
+        *self.sculpture_cargo.get_mut(&key).unwrap() -= 1;
+        self.sculpture_placed_materials.push(material_id.to_owned());
+        Ok(())
     }
     fn place(&mut self, c: ColonistId, pos: Pos, item: &str, _yaw: Option<f32>, _props: &[(String, String)]) -> Result<(), Reason> {
         if self.protected.contains(&pos) {
@@ -927,6 +950,12 @@ impl World for Mock {
         if sub(self.cargo.entry(c).or_default(), item, 1) == 0 {
             return Err(Reason::WaitingFor(item.into()));
         }
+        Ok(())
+    }
+    fn craft_material_sculpture(&mut self, c: ColonistId, recipe: &Recipe, material_id: &str) -> Result<(), Reason> {
+        self.craft(c, recipe)?;
+        *self.sculpture_cargo.entry((c, recipe.output.clone(), material_id.to_owned())).or_default() += recipe.count;
+        self.sculpture_crafted.push(material_id.to_owned());
         Ok(())
     }
     fn craft(&mut self, c: ColonistId, recipe: &Recipe) -> Result<(), Reason> {
@@ -1410,6 +1439,7 @@ fn grower_plants_and_harvests() {
     }
     let harvested = run(&mut camp, &mut m, 3000, |_, m| m.containers[&STOCK].get("minecraft:wheat").copied() == Some(6));
     assert!(harvested, "the harvest was stored: {:?}", m.containers[&STOCK]);
+    assert_eq!(camp.colonists[0].title_progress.counters.get("crops_harvested"), Some(&3));
     // Let the replanting finish: one seed per planting, no double plants.
     run(&mut camp, &mut m, 600, |_, _| false);
     assert_eq!(m.containers[&STOCK].get("minecraft:wheat_seeds"), Some(&2));
@@ -2047,6 +2077,7 @@ fn doctor_treats_an_injured_colonist() {
     stock(&mut m, "minecraft:golden_apple", 1);
     let healed = run(&mut camp, &mut m, 2000, |c, _| c.colonists[1].body.needing_tend().is_empty());
     assert!(healed, "{}", camp.colonists[0].status);
+    assert_eq!(camp.colonists[0].title_progress.counters.get("patients_treated"), Some(&1));
     let p = &camp.colonists[1];
     assert!(remembers(p, |e| matches!(e, EventKind::Treated { .. })));
     assert!(p.bonds.colonist(doc.0) > 0, "the patient likes the doctor");
@@ -4052,4 +4083,17 @@ fn by_name_matches_underscore_for_spaced_captive_name() {
     assert_eq!(camp.by_name("Pillager 6"), Some(id));
     assert_eq!(camp.by_name("Pillager_6"), Some(id));
     assert_eq!(camp.by_name("pillager_6"), Some(id));
+}
+
+#[test]
+fn title_progress_survives_colonist_save_and_defaults_for_old_saves() {
+    let mut world = Mock::default();
+    let mut camp = camp_with(1, &mut world);
+    camp.colonists[0].title_progress.record("blocks_built", 7, 4);
+    let mut saved = serde_json::to_value(&camp.colonists[0]).unwrap();
+    let loaded: camp::Colonist = serde_json::from_value(saved.clone()).unwrap();
+    assert_eq!(loaded.title_progress, camp.colonists[0].title_progress);
+    saved.as_object_mut().unwrap().remove("title_progress");
+    let old: camp::Colonist = serde_json::from_value(saved).unwrap();
+    assert_eq!(old.title_progress, titles::TitleProgress::default());
 }

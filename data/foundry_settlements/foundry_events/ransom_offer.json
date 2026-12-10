@@ -1,0 +1,8 @@
+{
+  "category": "good",
+  "weight": 1.0,
+  "cooldown_days": 1,
+  "effects": [
+    { "type": "ransom_offer" }
+  ]
+}

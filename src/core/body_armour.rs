@@ -84,12 +84,22 @@ pub fn apply_hit(body: &mut Body, rng: &mut Rng, hit: &Hit, armour: Option<&Armo
 
 /// [`apply_hit`] with the room's infection factor (`infection::cleanliness_factor`; 1.0 outdoors or unknown).
 pub fn apply_hit_in(body: &mut Body, rng: &mut Rng, hit: &Hit, armour: Option<&Armour>, cleanliness_factor: f32) -> Landed {
+    let kind = damage_kind(&hit.source, hit.weapon.as_deref(), hit.attacker.as_deref());
+    apply_hit_kind(body, rng, hit, armour, cleanliness_factor, kind)
+}
+
+pub fn apply_hit_kind(body: &mut Body, rng: &mut Rng, hit: &Hit, armour: Option<&Armour>, cleanliness_factor: f32, kind: HitKind) -> Landed {
     let mut blows = Vec::new();
-    match damage_kind(&hit.source, hit.weapon.as_deref(), hit.attacker.as_deref()) {
+    match kind {
         HitKind::Instant => body.slay(),
         HitKind::Diffuse => blows = body.damage_diffuse_cold(rng, hit.fin * DAMAGE_SCALE, hit.source.rsplit(':').next() == Some("freeze")),
-        HitKind::Wound(kind) => {
-            let picked = hit.part.and_then(|(k, s)| body.find(k, s)).unwrap_or_else(|| body.pick(rng, kind));
+        HitKind::Wound(_) | HitKind::Profiled(_) => {
+            let (kind, bleed, pain, organ_reach, spread) = match kind {
+                HitKind::Wound(kind) => (kind, None, None, None, 0.0),
+                HitKind::Profiled(profile) => (profile.injury, profile.bleed, profile.pain, profile.organ_reach, profile.spread),
+                _ => unreachable!(),
+            };
+            let picked = hit.part.and_then(|(k, s)| body.find(k, s)).unwrap_or_else(|| body.pick_with_organ_reach(rng, kind, organ_reach));
             let idx = body.landing(picked);
             let amount = match armour {
                 Some(a) => match slot_for(body.parts[idx].kind, &body.parts[idx].state).and_then(|s| Slot::ARMOUR.iter().position(|x| *x == s)) {
@@ -99,7 +109,21 @@ pub fn apply_hit_in(body: &mut Body, rng: &mut Rng, hit: &Hit, armour: Option<&A
                 None => hit.fin,
             };
             let ctx = super::body::HurtCtx::roll(rng, cleanliness_factor);
-            blows.push(body.hurt_ctx(idx, amount * DAMAGE_SCALE, kind, ctx));
+            let parent = body.parts[idx].parent.filter(|&p| !body.is_missing(p));
+            let mut parent_amount = parent.map_or(0.0, |p| (amount * spread).min(body.parts[p].hp() / DAMAGE_SCALE));
+            if parent_amount < 1.0 { parent_amount = 0.0; }
+            if let Some(p) = parent.filter(|_| parent_amount > 0.0) {
+                for _ in 0..2 {
+                    let mut trial = body.clone();
+                    trial.hurt_ctx_profile(idx, (amount - parent_amount) * DAMAGE_SCALE, kind, ctx, bleed, pain);
+                    parent_amount = parent_amount.min(trial.parts[p].hp() / DAMAGE_SCALE);
+                    if parent_amount < 1.0 { parent_amount = 0.0; break; }
+                }
+            }
+            blows.push(body.hurt_ctx_profile(idx, (amount - parent_amount) * DAMAGE_SCALE, kind, ctx, bleed, pain));
+            if let Some(p) = parent.filter(|_| parent_amount > 0.0) {
+                blows.push(body.hurt_ctx(p, parent_amount * DAMAGE_SCALE, super::body::Damage::Blunt, ctx));
+            }
         }
     }
     Landed { dealt: blows.iter().map(|b| b.damage).sum::<f32>() / DAMAGE_SCALE, death: body.death(), blows }

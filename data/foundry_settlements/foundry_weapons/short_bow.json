@@ -3,6 +3,7 @@
   "damage_type": "foundry_settlements:bullet",
   "penetration": 0.16,
   "cooldown_ticks": 99,
+  "warmup_ticks": 81,
   "range": 22.9,
   "accuracy": [
     {

@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use serde::Deserialize;
 
-use super::body::Damage;
+use super::body::{Damage, HitKind};
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -12,10 +12,14 @@ pub enum ArmourCategory {
     Heat,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Profile {
     pub armour: ArmourCategory,
     pub injury: Damage,
+    pub bleed: Option<f32>,
+    pub pain: Option<f32>,
+    pub organ_reach: Option<bool>,
+    pub spread: f32,
 }
 
 #[derive(Deserialize)]
@@ -23,6 +27,14 @@ pub struct Profile {
 struct Row {
     armour: ArmourCategory,
     injury: Injury,
+    #[serde(default)]
+    bleed: Option<f32>,
+    #[serde(default)]
+    pain: Option<f32>,
+    #[serde(default)]
+    organ_reach: Option<bool>,
+    #[serde(default)]
+    spread: f32,
 }
 
 #[derive(Deserialize)]
@@ -49,6 +61,10 @@ impl From<Row> for Profile {
         Self {
             armour: row.armour,
             injury,
+            bleed: row.bleed,
+            pain: row.pain,
+            organ_reach: row.organ_reach,
+            spread: row.spread,
         }
     }
 }
@@ -82,8 +98,101 @@ impl Registry {
             return Err(format!("invalid namespaced damage profile id: {id}"));
         }
         let row: Row = serde_json::from_str(json).map_err(|error| error.to_string())?;
+        if [row.bleed, row.pain].into_iter().flatten().any(|v| !v.is_finite() || v < 0.0) {
+            return Err("damage multipliers must be finite and nonnegative".into());
+        }
+        if !row.spread.is_finite() || !(0.0..=0.5).contains(&row.spread) {
+            return Err("spread must be finite and between 0 and 0.5".into());
+        }
         self.profiles.insert(id.to_owned(), row.into());
         Ok(())
+    }
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(untagged)]
+enum SourceRule {
+    Profile(SourceProfile),
+    Special(SourceSpecial),
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SourceProfile {
+    profile: String,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SourceSpecial {
+    special: Special,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Special {
+    Diffuse,
+    Instant,
+}
+
+#[derive(Default)]
+pub struct SourceRegistry {
+    rules: BTreeMap<String, SourceRule>,
+}
+
+impl SourceRegistry {
+    pub fn shipped() -> Self {
+        let rows: BTreeMap<String, serde_json::Value> = serde_json::from_str(include_str!(
+            "../../data/foundry_settlements/foundry_damage_sources/sources.json"
+        )).expect("shipped damage sources must be valid JSON");
+        let profiles = Registry::shipped();
+        let mut registry = Self::default();
+        for (id, row) in rows {
+            registry.insert_json(&id, &row.to_string(), &profiles)
+                .expect("shipped damage source must be valid");
+        }
+        registry
+    }
+
+    pub fn insert_json(&mut self, id: &str, json: &str, profiles: &Registry) -> Result<(), String> {
+        if !valid_id(id) {
+            return Err(format!("invalid namespaced damage source id: {id}"));
+        }
+        let rule: SourceRule = serde_json::from_str(json).map_err(|error| error.to_string())?;
+        if let SourceRule::Profile(row) = &rule {
+            if !valid_id(&row.profile) || profiles.get(&row.profile).is_none() {
+                return Err(format!("unknown damage profile: {}", row.profile));
+            }
+        }
+        self.rules.insert(id.to_owned(), rule);
+        Ok(())
+    }
+
+    /// Resolve after explicit equipment profiles; on None use damage_kind with the original source, weapon and attacker.
+    pub fn resolve(&self, id: &str, profiles: &Registry) -> Option<HitKind> {
+        match self.rules.get(id)? {
+            SourceRule::Profile(row) => profiles.get(&row.profile).map(|profile| {
+                if profile.bleed.is_none() && profile.pain.is_none() && profile.organ_reach.is_none() && profile.spread == 0.0 {
+                    HitKind::Wound(profile.injury)
+                } else {
+                    HitKind::Profiled(*profile)
+                }
+            }),
+            SourceRule::Special(row) => Some(match row.special {
+                Special::Diffuse => HitKind::Diffuse,
+                Special::Instant => HitKind::Instant,
+            }),
+        }
+    }
+
+    pub fn classify(&self, id: &str, weapon: Option<&str>, attacker: Option<&str>, profiles: &Registry) -> HitKind {
+        let dependent = matches!(id.rsplit(':').next(), Some("mob_attack" | "player_attack" | "mob_attack_no_aggro"));
+        if !dependent {
+            if let Some(kind) = self.resolve(id, profiles) {
+                return kind;
+            }
+        }
+        super::body::damage_kind(id, weapon, attacker)
     }
 }
 
