@@ -1,4 +1,8 @@
 {
+  "ui.foundry_settlements.research_era_settlement": "Settlement",
+  "ui.foundry_settlements.research_era_village": "Village",
+  "ui.foundry_settlements.research_era_town": "Town",
+  "ui.foundry_settlements.research_era_guilds": "Guilds",
   "screen.foundry_settlements.herd_unavailable": "Unavailable",
   "screen.foundry_settlements.herd_young": "Young",
   "screen.foundry_settlements.herd_adult": "Adult",
