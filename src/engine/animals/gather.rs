@@ -183,7 +183,9 @@ pub fn interact(host: &mut HostSide<'_>, event: &mut EntityInteractEvent<'_>) ->
             if product.tool.as_deref().is_some_and(reusable_tool) {
                 let level = host.level(crate::engine::DIMENSION)?;
                 let worn = stack.hurt_and_break(host, level, 1, Some(player)).ok()?;
-                let _ = living.set_hand_item(host, event.hand, worn.unwrap_or_else(|| stack.clone().shrink(1)));
+                if living.set_hand_item(host, event.hand, worn) != Ok(true) {
+                    return None;
+                }
             } else {
                 let _ = living.set_hand_item(host, event.hand, stack.clone().shrink(1));
             }
