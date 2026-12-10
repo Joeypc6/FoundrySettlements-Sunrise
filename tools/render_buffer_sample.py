@@ -31,14 +31,14 @@ def main():
     cot_tex = {"wood": wood, "iron": iron, "mattress": cot.draw_mattress(), "blanket": cot.draw_blanket(), "pillow": cot.draw_pillow()}
     cot_els = cot.head_elements(z_off=-8.0, allow_cull=False) + cot.foot_elements(z_off=8.0, allow_cull=False)
     panels = [
-        ("Battery Buffer LV · 4 slots", *load_model("battery_buffer_lv_4"), 10.0),
+        ("Battery Buffer LV · 4 slots", *load_model("battery_buffer_lv_4"), 9.0),
+        ("Green Lamp", *load_model("colored_lamp_green"), 9.0),
         ("Prisoner's Cot", cot_els, cot_tex, 4.2),
         ("Fabrication Bench", *load_model("fabrication_bench"), 7.0),
-        ("Butcher Table", *load_model("butcher_table"), 7.0),
     ]
     sheet = Image.new("RGBA", (920, 620), (38, 40, 44, 255))
     draw = ImageDraw.Draw(sheet)
-    draw.text((24, 14), "Shaped machine sample · cot style materials and multipart geometry", fill=(238, 236, 228, 255))
+    draw.text((24, 14), "Buffer + lamp sample · multipart models beside the cot and fabrication bench", fill=(238, 236, 228, 255))
     for i, (label, elements, tex_map, scale) in enumerate(panels):
         x = 20 + (i % 2) * 450
         y = 48 + (i // 2) * 280
