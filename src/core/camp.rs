@@ -1982,6 +1982,7 @@ impl Camp {
 
     pub fn tick(&mut self, w: &mut dyn World) {
         let now = w.time();
+        let observed_tick = self.rt.last_tick.is_some_and(|t| t.checked_add(1) == Some(now));
         let dt = self.rt.last_tick.map_or(1, |t| now.saturating_sub(t).clamp(0, 200)) as f32;
         self.rt.last_tick = Some(now);
         // W1-abandoned
@@ -2041,7 +2042,7 @@ impl Camp {
         self.fight_tick(w, now);
         for i in 0..self.colonists.len() {
             self.rt.acting = Some(self.colonists[i].id);
-            self.step(i, w, now, dt);
+            self.step(i, w, now, dt, observed_tick, &claim);
         }
         self.rt.acting = None;
         // A builder done with a block takes the next at once (after the plan, if that must run first).
@@ -3232,7 +3233,7 @@ impl Camp {
 
     // ---------------------------------------------------------------- colonists
 
-    fn step(&mut self, i: usize, w: &mut dyn World, now: u64, dt: f32) {
+    fn step(&mut self, i: usize, w: &mut dyn World, now: u64, dt: f32, observed_tick: bool, claim: &super::claims::Claim) {
         let id = self.colonists[i].id;
         let Some(pos) = w.colonist_pos(id) else {
             self.rt.bow_draws.cancel(self.colonists[i].uuid);
@@ -3248,6 +3249,9 @@ impl Camp {
             }
             return;
         };
+        if observed_tick && claim.holds(block_of(pos)) && !self.rt.body_dead.contains(&id) && self.colonists[i].prisoner.is_none() {
+            self.colonists[i].title_progress.survive_tick(now / 24_000);
+        }
         if let Some(key) = self.colonists[i].intent.take() {
             if !matches!(self.colonists[i].order, Some(DirectOrder::MoveTo(_))) {
                 self.colonists[i].order = Some(DirectOrder::Prioritize(key));

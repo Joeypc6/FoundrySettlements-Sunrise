@@ -6,9 +6,18 @@ use std::collections::{BTreeMap, BTreeSet};
 pub struct TitleProgress {
     pub counters: BTreeMap<String, u64>,
     pub last_action_day: BTreeMap<String, u64>,
+    pub survival_ticks: u32,
 }
 
 impl TitleProgress {
+    pub fn survive_tick(&mut self, day: u64) {
+        self.survival_ticks = self.survival_ticks.saturating_add(1);
+        if self.survival_ticks >= 24_000 {
+            self.survival_ticks = 0;
+            self.record("days_survived", 1, day);
+        }
+    }
+
     pub fn record(&mut self, counter: &str, amount: u64, day: u64) {
         let value = self.counters.entry(counter.to_owned()).or_default();
         *value = value.saturating_add(amount);
@@ -128,6 +137,16 @@ mod tests {
             assert!(en.get(&title.lang_key).and_then(|v| v.as_str()).is_some());
             assert!(de.get(&title.lang_key).and_then(|v| v.as_str()).is_some());
         }
+    }
+    #[test]
+    fn survivor_title_requires_thirty_completed_days() {
+        let titles = built_in_titles();
+        let mut progress = TitleProgress::default();
+        progress.record("days_survived", 29, 29);
+        progress.survival_ticks = 23_999;
+        assert!(!earned_titles(&titles, &progress, 29).iter().any(|t| t.id == "survivor"));
+        progress.survive_tick(30);
+        assert!(earned_titles(&titles, &progress, 30).iter().any(|t| t.id == "survivor"));
     }
     #[test]
     fn rejects_invalid_or_duplicate_definitions() {
