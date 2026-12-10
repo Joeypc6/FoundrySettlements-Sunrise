@@ -232,6 +232,10 @@ pub fn catalogue(camp: &Camp, installed: impl Fn(&str) -> bool) -> Vec<Entry> {
             prod_blocks.push(station.to_owned());
         }
     }
+    prod_blocks.extend(power_machines::ALL_GENERATOR_IDS.into_iter().chain([
+        power_machines::ELECTRIC_FURNACE,
+        power_machines::ELECTRIC_WORKSHOP,
+    ]).map(str::to_owned));
     for block in prod_blocks {
         let lock = station_lock(camp, &block);
         push(block_entry(Category::Production, &block, props::prop_cost(&block), lock));
@@ -250,6 +254,12 @@ pub fn catalogue(camp: &Camp, installed: impl Fn(&str) -> bool) -> Vec<Entry> {
         "minecraft:red_bed",
         prison::PRISONER_COT,
         animals::ANIMAL_BED,
+        animals::FEED_TROUGH,
+        animals::FEEDING_SPOT,
+        recreation::Venue::Billiards.block(),
+        recreation::Venue::Chess.block(),
+        recreation::Venue::Poker.block(),
+        recreation::Venue::Ur.block(),
         lights::TORCH_ITEM,
         lights::LANTERN_ITEM,
         lights::COLORED_LAMP_BLOCK,
@@ -260,7 +270,7 @@ pub fn catalogue(camp: &Camp, installed: impl Fn(&str) -> bool) -> Vec<Entry> {
     }
 
     // Storage & zones: chests, barrels, ice box, loaded mod storage blocks, and every ZoneKind for B5.
-    for block in ["minecraft:chest", blueprint::station_block(Work::Haul), icebox::ICE_BOX] {
+    for block in ["minecraft:chest", blueprint::station_block(Work::Haul), icebox::ICE_BOX, power_machines::ELECTRIC_FREEZER] {
         push(block_entry(Category::StorageZones, block, props::prop_cost(block), None));
     }
     for m in MOD_BLOCKS {
@@ -461,6 +471,49 @@ mod tests {
 
     fn test_camp() -> Camp {
         Camp::new(1, "Ashford", [0, 64, 0])
+    }
+
+    #[test]
+    fn owned_blocks_match_registered_recipes_and_are_available_without_research() {
+        let entries = catalogue(&test_camp(), |_| false);
+        let cases = [
+            (animals::FEED_TROUGH, Category::Furniture, include_str!("../../data/foundry_settlements/sunrise/block/feed_trough.json"), include_str!("../../data/foundry_settlements/recipe/feed_trough.json")),
+            (animals::FEEDING_SPOT, Category::Furniture, include_str!("../../data/foundry_settlements/sunrise/block/feeding_spot.json"), include_str!("../../data/foundry_settlements/recipe/feeding_spot.json")),
+            (power_machines::STEAM_TURBINE_LV, Category::Production, include_str!("../../data/foundry_settlements/sunrise/block/steam_turbine_lv.json"), include_str!("../../data/foundry_settlements/recipe/steam_turbine_lv.json")),
+            (power_machines::COMBUSTION_GEN_LV, Category::Production, include_str!("../../data/foundry_settlements/sunrise/block/combustion_generator_lv.json"), include_str!("../../data/foundry_settlements/recipe/combustion_generator_lv.json")),
+            (power_machines::COMBUSTION_GEN_MV, Category::Production, include_str!("../../data/foundry_settlements/sunrise/block/combustion_generator_mv.json"), include_str!("../../data/foundry_settlements/recipe/combustion_generator_mv.json")),
+            (power_machines::SOLAR_PANEL_ULV, Category::Production, include_str!("../../data/foundry_settlements/sunrise/block/solar_panel_ulv.json"), include_str!("../../data/foundry_settlements/recipe/solar_panel_ulv.json")),
+            (power_machines::ELECTRIC_FREEZER, Category::StorageZones, include_str!("../../data/foundry_settlements/sunrise/block/electric_freezer.json"), include_str!("../../data/foundry_settlements/recipe/electric_freezer.json")),
+            (power_machines::ELECTRIC_FURNACE, Category::Production, include_str!("../../data/foundry_settlements/sunrise/block/electric_furnace.json"), include_str!("../../data/foundry_settlements/recipe/electric_furnace.json")),
+            (power_machines::ELECTRIC_WORKSHOP, Category::Production, include_str!("../../data/foundry_settlements/sunrise/block/electric_workshop.json"), include_str!("../../data/foundry_settlements/recipe/electric_workshop.json")),
+            (recreation::Venue::Billiards.block(), Category::Furniture, include_str!("../../data/foundry_settlements/sunrise/block/billiards_table.json"), include_str!("../../data/foundry_settlements/recipe/billiards_table.json")),
+            (recreation::Venue::Chess.block(), Category::Furniture, include_str!("../../data/foundry_settlements/sunrise/block/chess_table.json"), include_str!("../../data/foundry_settlements/recipe/chess_table.json")),
+            (recreation::Venue::Poker.block(), Category::Furniture, include_str!("../../data/foundry_settlements/sunrise/block/poker_table.json"), include_str!("../../data/foundry_settlements/recipe/poker_table.json")),
+            (recreation::Venue::Ur.block(), Category::Furniture, include_str!("../../data/foundry_settlements/sunrise/block/game_of_ur_board.json"), include_str!("../../data/foundry_settlements/recipe/game_of_ur_board.json")),
+        ];
+        for (block, category, registration, recipe) in cases {
+            let _: serde_json::Value = serde_json::from_str(registration).expect("valid block registration");
+            let entry = entries.iter().find(|entry| entry.id == format!("block:{block}")).expect(block);
+            assert_eq!(entry.target, EntryTarget::Block { block: block.into(), item: block.into() });
+            assert_eq!(entry.category, category);
+            let recipe: serde_json::Value = serde_json::from_str(recipe).expect("valid recipe");
+            assert_eq!(recipe["result"]["id"].as_str(), Some(block));
+            let mut expected = HashMap::<String, u32>::new();
+            for ch in recipe["pattern"].as_array().expect("shaped recipe").iter().flat_map(|row| row.as_str().expect("pattern row").chars()).filter(|ch| *ch != ' ') {
+                let ingredient = recipe["key"][ch.to_string()].as_str().expect("ingredient");
+                let item = match ingredient {
+                    "#minecraft:planks" => "minecraft:oak_planks",
+                    "#minecraft:wooden_slabs" => "minecraft:oak_slab",
+                    other => other,
+                };
+                *expected.entry(item.to_owned()).or_default() += 1;
+            }
+            let count = recipe["result"]["count"].as_u64().unwrap_or(1) as u32;
+            let actual: HashMap<_, _> = entry.cost.iter().cloned().collect();
+            assert_eq!(actual, expected.into_iter().map(|(item, n)| (item, n.div_ceil(count))).collect());
+            assert_eq!(entry.locked, None);
+            assert!(entry.palette_pickable());
+        }
     }
 
     #[test]

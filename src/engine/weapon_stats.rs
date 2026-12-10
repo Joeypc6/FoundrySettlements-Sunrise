@@ -68,8 +68,16 @@ pub(super) fn melee_pace(host: &dyn Host, living: LivingRef, stack: Option<&Item
 }
 
 pub(super) fn equipped_melee_stack(host: &dyn Host, living: LivingRef, body: &Body) -> Result<Option<ItemStack>, ()> {
-    let equipped = living.with_equipment(host, EquipmentSlot::MainHand, |view| view.project()).ok_or(())?;
-    melee_stack(body, equipped)
+    melee_stack(body, read_main_hand(host, living)?)
+}
+
+pub(super) fn read_main_hand(host: &dyn Host, living: LivingRef) -> Result<Option<ItemStack>, ()> {
+    main_hand_read(host.living(living.entity()).is_some(), living.with_equipment(host, EquipmentSlot::MainHand, |view| view.project()))
+}
+
+fn main_hand_read(valid: bool, equipped: Option<Option<ItemStack>>) -> Result<Option<ItemStack>, ()> {
+    if !valid { return Err(()); }
+    match equipped { None => Ok(None), Some(stack) => stack.map(Some).ok_or(()) }
 }
 
 pub(super) fn melee_stack(body: &Body, equipped: Option<ItemStack>) -> Result<Option<ItemStack>, ()> {
@@ -146,6 +154,20 @@ mod tests {
         let selected = melee_stack(&Body::new(), Some(stack)).unwrap().unwrap();
         assert!(resource.matches(&selected));
         assert_eq!(ItemResource::of(&selected).component(&component), Some(Tag::Int(7)));
+    }
+
+    #[test]
+    fn equipment_read_distinguishes_empty_stale_and_failed_projection() {
+        let body = Body::new();
+        assert!(matches!(melee_stack(&body, main_hand_read(true, None).unwrap()), Ok(None)));
+        assert!(main_hand_read(false, None).is_err());
+        assert!(main_hand_read(true, Some(None)).is_err());
+        let mut handless = Body::new();
+        for side in [Side::Left, Side::Right] {
+            let hand = handless.find(Kind::Hand, side).unwrap();
+            handless.force_state(hand, State::Missing);
+        }
+        assert!(melee_stack(&handless, main_hand_read(true, None).unwrap()).is_err());
     }
 
     #[test]

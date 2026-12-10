@@ -370,8 +370,8 @@ impl<'h, 'c> SunriseWorld<'h, 'c> {
             let stack = match body {
                 Some(body) => super::weapon_stats::equipped_melee_stack(host, living, body)
                     .map_err(|_| Reason::Refused("no working hand or equipment unavailable".into()))?,
-                None => living.with_equipment(host, EquipmentSlot::MainHand, |v| v.project())
-                    .ok_or_else(|| Reason::Refused("equipment unavailable".into()))?,
+                None => super::weapon_stats::read_main_hand(host, living)
+                    .map_err(|_| Reason::Refused("equipment unavailable".into()))?,
             };
             ([p[0], p[1] + 0.8, p[2]], stack)
         };
@@ -391,7 +391,7 @@ impl<'h, 'c> SunriseWorld<'h, 'c> {
         if let Some(returned) = returned {
             let empty = {
                 let host = self.host.borrow();
-                matches!(living.with_equipment(&**host, EquipmentSlot::MainHand, |v| v.project()), Some(None))
+                matches!(super::weapon_stats::read_main_hand(&**host, living), Ok(None))
             };
             if !empty || !self.set_hand(c, living, Some(returned.clone())) {
                 if let Some(cargo) = self.cargo_mut(c) {

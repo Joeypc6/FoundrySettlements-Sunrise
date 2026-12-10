@@ -206,7 +206,18 @@ pub fn compose_with_hover(palette: &BuildPalette, hidden_tabs: u32, scroll: usiz
         let line_height = 9.0 * scale;
         let text_top = rect[1] + l.tile - 3.0 - wrapped.len() as f32 * line_height;
         let icon_size = (text_top - rect[1] - 5.0).clamp(1.0, 28.0);
-        if !tile.icon.is_empty() {
+        if tile.kind == BuildTileKind::RemoveZone {
+            let x = rect[0] + (l.tile - icon_size) / 2.0;
+            let y = rect[1] + 3.0;
+            let unit = icon_size / 14.0;
+            for outline in [[1.0, 1.0, 10.0, 1.0], [1.0, 10.0, 10.0, 1.0], [1.0, 2.0, 1.0, 8.0], [10.0, 2.0, 1.0, 8.0]] {
+                c.fill([x + outline[0] * unit, y + outline[1] * unit, outline[2] * unit, outline[3] * unit], INK);
+            }
+            for i in 0..5 {
+                c.fill([x + (8 + i) as f32 * unit, y + (8 + i) as f32 * unit, unit, unit], BAD);
+                c.fill([x + (12 - i) as f32 * unit, y + (8 + i) as f32 * unit, unit, unit], BAD);
+            }
+        } else if !tile.icon.is_empty() {
             c.cmds.push(Cmd::Item { item: tile.icon.clone(), at: [rect[0] + (l.tile - icon_size) / 2.0, rect[1] + 3.0], size: icon_size });
         }
         if tile.lock.is_some() { c.fill([rect[0] + 1.0, rect[1] + 1.0, rect[2] - 2.0, rect[3] - 2.0], 0x70B5A88C); }
@@ -264,6 +275,23 @@ mod tests {
     fn palette() -> BuildPalette {
         let tile = BuildTile { kind: BuildTileKind::Entry, icon: "minecraft:stone".into(), title: Txt::lit("Stone wall"), cost: Txt::lit("Stone"), lock: None, tip: None, purpose: None, materials: vec![BuildMaterial { item: "minecraft:stone".into(), name: Txt::lit("Stone"), have: 3, need: 2 }], size: Some([1, 1, 1]), work_spot: false, has_materials: true, enabled: true };
         BuildPalette { category: 0, tiles: vec![tile; 60] }
+    }
+
+    #[test]
+    fn remove_zone_draws_its_own_glyph_and_keeps_the_tile_target() {
+        let mut p = palette();
+        p.tiles.truncate(3);
+        p.tiles[0].kind = BuildTileKind::Cancel;
+        p.tiles[0].icon = "minecraft:barrier".into();
+        p.tiles[2].kind = BuildTileKind::RemoveZone;
+        p.tiles[2].icon.clear();
+        let env = Env { measure: &|s| s.chars().count() as f32 * 6.0, tr: &|_| Some("Category".into()), pointer: [-1.0, -1.0], pressed: None };
+        let frame = compose(&p, 0, 0, [427.0, 240.0], &env);
+        let hit = frame.hits.iter().find(|h| matches!(h.target, Target::Send(id) if id.act == Act::PaperRow && id.row == 2)).unwrap();
+        assert!(hit.enabled);
+        assert!(frame.cmds.iter().any(|cmd| matches!(cmd, Cmd::Item { item, .. } if item == "minecraft:barrier")));
+        assert!(frame.cmds.iter().any(|cmd| matches!(cmd, Cmd::Fill { rect, argb } if *argb == BAD && inside(hit.rect, [rect[0], rect[1]]))));
+        assert!(!frame.cmds.iter().any(|cmd| matches!(cmd, Cmd::Item { at, .. } if inside(hit.rect, *at))));
     }
 
     #[test]
