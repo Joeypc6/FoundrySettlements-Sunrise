@@ -663,7 +663,7 @@ impl Camp {
         let Some(car) = self.trade.caravan.as_ref().filter(|c| c.met && !c.departing) else { return };
         let Some(pos) = w.guest_pos(car.uuid) else { return };
         if !self.rt.trade.moves.is_empty() { return; }
-        let containers = self.trade_containers();
+        let containers = self.colonist_trade_containers(w);
         let stock = |item: &str| containers.iter().map(|p| self.available(w, *p, item)).fold(0u32, u32::saturating_add);
         for (item, limit) in &self.trade.limits {
             if item == EMERALD || parse_book_move(item).is_some() { continue; }
@@ -687,7 +687,7 @@ impl Camp {
         let Some(car) = self.trade.caravan.as_ref().filter(|c| c.uuid == trader && c.met && !c.departing) else { return false };
         let Some(limit) = self.trade.limits.get(item) else { return false };
         if limit.buy_to.zip(limit.sell_to).is_some_and(|(buy, sell)| buy > sell) { return false; }
-        let containers = self.trade_containers();
+        let containers = self.colonist_trade_containers(w);
         let have = containers.iter().map(|&pos| self.available(w, pos, item)).fold(0u32, u32::saturating_add);
         let allowed = if buy {
             limit.buy_to.is_some_and(|target| count <= target.saturating_sub(have))
@@ -704,12 +704,12 @@ impl Camp {
         let (input, input_count, output, output_count) = if buy { (EMERALD, price, item, count) } else { (item, count, EMERALD, price) };
         let mut remaining = input_count;
         let mut take = Vec::new();
-        for pos in containers {
+        for &pos in &containers {
             let n = self.available(w, pos, input).min(remaining);
             if n > 0 { take.push((pos, input.to_owned(), n)); remaining -= n; }
             if remaining == 0 { break; }
         }
-        if remaining != 0 || !self.rt.stockpiles.iter().any(|&dest| w.stock_exchange(&take, &[(dest, output.to_owned(), output_count)])) {
+        if remaining != 0 || !containers.iter().any(|&dest| w.stock_exchange(&take, &[(dest, output.to_owned(), output_count)])) {
             return false;
         }
         let car = self.trade.caravan.as_mut().expect("caravan checked before exchange");
@@ -798,6 +798,30 @@ impl Camp {
         self.guests_step(w, now);
         self.captives_step(w, now);
         self.events_step(w, now);
+    }
+
+    fn colonist_trade_containers(&self, w: &dyn World) -> Vec<Pos> {
+        let claim = super::claims::Claim::of(self);
+        let mut used = HashSet::new();
+        self.rt.stockpiles.iter().copied().filter(|&p| {
+            if w.container(p).is_none() || !claim.holds(p) || w.foreign_claim(p, claim.heart())
+                || self.orders.iter().any(|o| o.staging == Some(p)) || self.machines.iter().any(|m| m.at == p) { return false; }
+            let in_zone = self.zones.iter().any(|z| z.kind == ZoneKind::Stockpile && z.contains(p));
+            let warehouse = self.workplaces.iter().any(|wp| wp.building_id() == "warehouse" && wp.station == p)
+                || self.orders.iter().filter(|o| o.done && o.blueprint.building_id().as_deref() == Some("warehouse"))
+                    .any(|o| (0..o.blueprint.parts.len()).any(|k| o.part_pos(k) == p));
+            let r = self.radius.min(16);
+            let dedicated = (p[0] - self.center[0]).abs() <= r && (p[1] - self.center[1]).abs() <= 4
+                && (p[2] - self.center[2]).abs() <= r && matches!(w.block(p), BlockView::Block { id, .. }
+                    if matches!(super::blueprint::acts_as(&id), super::icebox::ICE_BOX | super::power_machines::ELECTRIC_FREEZER));
+            if !in_zone && !warehouse && !dedicated { return false; }
+            let storage = w.is_colony_storage(p);
+            if storage && !self.may_use_colony_chest(w, p) { return false; }
+            let members = if storage { w.storage_members(p) } else { vec![p] };
+            if members.iter().any(|part| used.contains(part)) { return false; }
+            used.extend(members);
+            true
+        }).collect()
     }
 
     /// Collects all colony storage containers (stockpiles, ice boxes, freezers, huts) within the colony or near the trade spot.
