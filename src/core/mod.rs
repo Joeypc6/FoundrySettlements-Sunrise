@@ -104,6 +104,7 @@ pub mod hearth;
 pub mod heating;
 pub mod hostility;
 pub mod draft;
+pub mod bow_draw;
 pub mod ranged;
 pub mod icebox;
 pub mod infection;
@@ -1096,14 +1097,19 @@ pub trait World {
     fn cure_patients_in_claim(&self, _claim: &claims::Claim) -> Vec<Creature> {
         Vec::new()
     }
+    fn ranged_target_uuid(&self, _handle: u64) -> Option<u128> { None }
+    fn ranged_ammo(&self, c: ColonistId) -> Option<String> {
+        let cargo = self.cargo(c);
+        ranged::AMMO.into_iter().find(|id| cargo.get(*id).is_some_and(|n| *n > 0)).map(str::to_owned)
+    }
     /// Whether nothing solid is between the colonist's eyes and the creature.
     fn sees(&self, c: ColonistId, target: u64) -> bool {
         let _ = (c, target);
         true
     }
     /// Looses one `arrow` from the colonist's cargo at `from` with `velocity` (blocks per tick).
-    fn shoot(&mut self, c: ColonistId, from: Vec3, velocity: Vec3, arrow: &str, weapon: &str) -> Result<(), Reason> {
-        let _ = (c, from, velocity, arrow, weapon);
+    fn shoot(&mut self, c: ColonistId, from: Vec3, velocity: Vec3, arrow: &str, weapon: &str, wear: i32) -> Result<(), Reason> {
+        let _ = (c, from, velocity, arrow, weapon, wear);
         Err(Reason::Refused("shooting unsupported".into()))
     }
     /// The colonist hits the creature with what it holds; whether the hit landed.
@@ -1841,7 +1847,7 @@ pub const COOKABLE: [(&str, &str); 10] = [
 pub const FUELS: [&str; 5] = ["minecraft:coal", "minecraft:charcoal", "minecraft:oak_log", "minecraft:oak_planks", animals::volatile_oil::VOLATILE_OIL];
 
 /// Crops a grower plants: seed item, crop block.
-pub const CROPS: [(&str, &str); 8] = [
+pub const CROPS: [(&str, &str); 9] = [
     ("minecraft:wheat_seeds", "minecraft:wheat"),
     ("minecraft:potato", "minecraft:potatoes"),
     ("minecraft:carrot", "minecraft:carrots"),
@@ -1850,6 +1856,7 @@ pub const CROPS: [(&str, &str); 8] = [
     ("foundry_settlements:corn_seeds", "foundry_settlements:corn"),
     ("foundry_settlements:strawberry_seeds", "foundry_settlements:strawberry"),
     ("foundry_settlements:soybean_seeds", "foundry_settlements:soybean"),
+    ("foundry_settlements:healing_herb_seeds", "foundry_settlements:healing_herb"),
 ];
 
 // RC2 traders and RC3 events.

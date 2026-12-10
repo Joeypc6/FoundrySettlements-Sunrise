@@ -88,11 +88,11 @@ fn climate_near(pos: Pos) -> (f32, i32) {
 /// farmland moisture/fertility, and `crop_growth_percent`.
 pub fn crop_grow_pre(level: &mut dyn LevelRandomHost, event: &mut CropGrowPreEvent<'_>) {
     let cfg = *CROP_CFG.lock().unwrap_or_else(|e| e.into_inner());
-    if !cfg.rebalance {
-        return;
-    }
     let Some(block_id) = level.state_block(event.state) else { return };
     let Some(def) = core::def(block_id) else { return };
+    if !cfg.rebalance && def.id != "foundry_settlements:healing_herb" {
+        return;
+    }
     let pos = [event.pos.x, event.pos.y, event.pos.z];
 
     let (temp_c, light_offset) = climate_near(pos);

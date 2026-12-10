@@ -1874,56 +1874,96 @@ impl World for SunriseWorld<'_, '_> {
         cargo.inv_add(&*host, &stack) == stack.count()
     }
 
+    fn ranged_target_uuid(&self, handle: u64) -> Option<u128> {
+        let uuid = *self.known.borrow().get(&handle)?;
+        let host = self.host.borrow();
+        let host: &dyn ServerHost = &**host;
+        let entity = self.level.entity_by_uuid(host, EntityUuid(uuid))?;
+        (entity.is_alive(host) == Some(true) && host.living(entity).is_some()).then_some(uuid)
+    }
+
     fn sees(&self, c: ColonistId, target: u64) -> bool {
         let (Some(living), Some(e)) = (self.living(c), self.creature(target)) else { return false };
         living.has_line_of_sight(&**self.host.borrow(), e) == Some(true)
     }
 
-    fn shoot(&mut self, c: ColonistId, from: Vec3, velocity: Vec3, arrow: &str, weapon: &str) -> Result<(), Reason> {
+    fn ranged_ammo(&self, c: ColonistId) -> Option<String> {
+        let uuid = *self.uuids.get(&c)?;
+        let living = self.living(c)?;
+        let host = self.host.borrow();
+        let host: &dyn Host = &**host;
+        let weapon = living.with_equipment(host, EquipmentSlot::MainHand, |v| v.project()).flatten()?;
+        let offhand = living.with_equipment(host, EquipmentSlot::OffHand, |v| v.project())?;
+        let empty = Cargo::default();
+        let plan = super::bow_ammo::AmmoPlan::new(host, self.cargo.get(&uuid).unwrap_or(&empty), offhand.as_ref(), &weapon)?;
+        plan.item_id(host).map(str::to_owned)
+    }
+
+    fn shoot(&mut self, c: ColonistId, from: Vec3, velocity: Vec3, arrow: &str, weapon: &str, wear: i32) -> Result<(), Reason> {
+        if !self.host.borrow().transaction_matches(None) {
+            return Err(Reason::Refused("projectile spawn is deferred".into()));
+        }
         let uuid = *self.uuids.get(&c).ok_or(Reason::Unloaded)?;
-        let taken = {
+        let living = self.living(c).ok_or(Reason::Unloaded)?;
+        let (held, original_offhand, plan) = {
             let host = self.host.borrow();
             let host: &dyn Host = &**host;
-            self.cargo.get_mut(&uuid).and_then(|cargo| cargo.take_one(host, arrow))
+            let held = living.with_equipment(host, EquipmentSlot::MainHand, |v| v.project()).flatten().ok_or_else(|| Reason::NoTool(weapon.to_owned()))?;
+            if held.count() != 1 || held.item().id(host) != Some(weapon) { return Err(Reason::NoTool(weapon.to_owned())); }
+            let offhand = living.with_equipment(host, EquipmentSlot::OffHand, |v| v.project()).ok_or_else(|| Reason::Refused("offhand unavailable".into()))?;
+            let empty = Cargo::default();
+            let plan = super::bow_ammo::AmmoPlan::new(host, self.cargo.get(&uuid).unwrap_or(&empty), offhand.as_ref(), &held)
+                .ok_or_else(|| Reason::WaitingFor(arrow.to_owned()))?;
+            if plan.item_id(host) != Some(arrow) { return Err(Reason::WaitingFor(arrow.to_owned())); }
+            (held, offhand, plan)
+        };
+        let from_offhand = plan.is_offhand();
+        let (item_nbt, weapon_nbt) = {
+            let host = self.host.borrow();
+            (plan.stack().to_nbt(&**host).ok_or_else(|| Reason::Refused("cannot encode arrow".into()))?,
+             held.to_nbt(&**host).ok_or_else(|| Reason::Refused("cannot encode weapon".into()))?)
+        };
+        let mut offhand = original_offhand.clone();
+        let cargo = self.cargo.entry(uuid).or_default();
+        let saved_stacks = cargo.stacks.clone();
+        let taken = plan.take(cargo, &mut offhand, &held).ok_or_else(|| Reason::WaitingFor(arrow.to_owned()))?;
+        if from_offhand && !matches!(living.set_equipment(&mut **self.host.get_mut(), EquipmentSlot::OffHand, offhand.clone()), Ok(true)) {
+            return Err(Reason::Refused("cannot update offhand".into()));
         }
-        .ok_or_else(|| Reason::WaitingFor(arrow.to_owned()))?;
         let owner = [96, 64, 32, 0].map(|shift| (uuid >> shift) as u32 as i32);
         let mut nbt = Compound::from([
             (JavaString::from("Motion"), Tag::List(velocity.map(|v| Tag::Double(v.to_bits())).to_vec())),
             (JavaString::from("Owner"), Tag::IntArray(owner.to_vec())),
             (JavaString::from("pickup"), Tag::Byte(1)),
         ]);
-        if arrow == "minecraft:tipped_arrow" {
-            let mut item = Compound::from([
-                (JavaString::from("id"), Tag::String(JavaString::from(arrow))),
-                (JavaString::from("count"), Tag::Int(1)),
-            ]);
-            if let Some(potion) = ComponentId::new("minecraft:potion_contents").and_then(|cid| ItemResource::of(&taken).component(&cid)) {
-                item.insert(
-                    JavaString::from("components"),
-                    Tag::Compound(Compound::from([(JavaString::from("minecraft:potion_contents"), potion)])),
-                );
-            }
-            nbt.insert(JavaString::from("item"), Tag::Compound(item));
-        }
+        nbt.insert(JavaString::from("item"), Tag::Compound(item_nbt));
         if crate::core::ranged::is_crossbow(weapon) {
             nbt.insert(JavaString::from("crit"), Tag::Byte(1));
-            nbt.insert(
-                JavaString::from("weapon"),
-                Tag::Compound(Compound::from([
-                    (JavaString::from("id"), Tag::String(JavaString::from(weapon))),
-                    (JavaString::from("count"), Tag::Int(1)),
-                ])),
-            );
+            nbt.insert(JavaString::from("weapon"), Tag::Compound(weapon_nbt));
         }
         let entity_kind = crate::core::ranged::arrow_entity_kind(arrow);
         let sound = crate::core::ranged::shot_sound(weapon);
         let level = self.level;
         let host = &mut **self.host.get_mut();
         if !matches!(level.summon(host, entity_kind, from, nbt), Ok(Some(_))) {
-            let _ = self.retain_output(c, taken, false);
+            if from_offhand {
+                let offhand_after_spawn = living.with_equipment(&**self.host.borrow(), EquipmentSlot::OffHand, |v| v.project());
+                if !matches!(offhand_after_spawn, Some(current) if current == offhand)
+                    || !matches!(living.set_equipment(&mut **self.host.get_mut(), EquipmentSlot::OffHand, original_offhand), Ok(true))
+                {
+                    let _ = self.retain_output(c, taken, false);
+                }
+            } else if let Some(cargo) = self.cargo.get_mut(&uuid) {
+                cargo.stacks = saved_stacks;
+            }
             return Err(Reason::Refused("no arrow".into()));
         }
+        let still_held = living.with_equipment(&**self.host.borrow(), EquipmentSlot::MainHand, |v| v.project()).flatten();
+        if still_held.as_ref().is_some_and(|stack| stack.count() == held.count() && ItemResource::of(&held).matches(stack)) {
+            living.hurt_and_break(&mut **self.host.get_mut(), EquipmentSlot::MainHand, wear);
+        }
+        let current = living.with_equipment(&**self.host.borrow(), EquipmentSlot::MainHand, |v| v.project()).flatten();
+        if let Some(cargo) = self.cargo.get_mut(&uuid) { cargo.hand = current; }
         level.play_sound(&mut **self.host.get_mut(), sound, from, SoundSource::Neutral, 1.0, 1.0, None);
         Ok(())
     }

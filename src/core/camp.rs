@@ -721,6 +721,7 @@ pub struct Runtime {
     pub unfed: HashMap<ColonistId, (u64, bool)>,
     /// #192: when each archer last shot.
     pub shots: HashMap<ColonistId, u64>,
+    pub bow_draws: super::bow_draw::Draws,
     /// C-downed-colonists: `(patient, carrier)` pairs being carried right now.
     pub carrying: Vec<(ColonistId, ColonistId)>,
     /// Colonists a player set down, waiting for their entity (`carried.rs`).
@@ -1805,6 +1806,7 @@ impl Camp {
 
     /// Releases everything colonist `i` holds and drops its task.
     pub(crate) fn abort(&mut self, i: usize) {
+        self.rt.bow_draws.cancel(self.colonists[i].uuid);
         if let Some(task) = self.colonists[i].task.take() {
             if let TaskKind::Job(key) = &task.kind {
                 // RAIDS R5: a guard doubling up on a fight leaves the claim with its holder.
@@ -2253,6 +2255,7 @@ impl Camp {
 
     /// Ends the colonist's entity with `cause`, once.
     pub(crate) fn kill_with(&mut self, id: ColonistId, cause: Line, w: &mut dyn World) {
+        if let Some(i) = self.index(id) { self.rt.bow_draws.cancel(self.colonists[i].uuid); }
         self.rt.downed.retain(|d| *d != id);
         self.rt.carrying.retain(|(p, c)| *p != id && *c != id);
         self.rt.crawl.remove(&id);
@@ -3203,6 +3206,7 @@ impl Camp {
     fn step(&mut self, i: usize, w: &mut dyn World, now: u64, dt: f32) {
         let id = self.colonists[i].id;
         let Some(pos) = w.colonist_pos(id) else {
+            self.rt.bow_draws.cancel(self.colonists[i].uuid);
             // Not loaded: keep what it meant to do, release its claims so others can work; its cargo
             // stays with its entity.
             if let Some(task) = &self.colonists[i].task {
@@ -3467,6 +3471,7 @@ impl Camp {
                 return;
             }
         }
+        self.rt.bow_draws.cancel(self.colonists[i].uuid);
         let asleep = self.colonists[i].asleep;
         // The lowest a builder works from: its order's dug floor. Below that it is in a pit or under
         // the site, and walks (or is moved) out first.
@@ -4680,7 +4685,7 @@ impl Camp {
             && (!needs_working_hand(&j.detail) || super::hand_use::check_equip(&c.body, Slot::MainHand, Some("tool")).is_ok())
             && (!overflow || matches!(j.key, JobKey::Rescue { .. } | JobKey::FeedPatient { .. } | JobKey::Treat { .. } | JobKey::Operate { .. }));
         if let Some(DirectOrder::Prioritize(key)) = &c.order {
-            if let Some(job) = self.rt.board.iter().filter(open).find(|j| j.key == *key) {
+            if let Some(job) = self.rt.board.iter().filter(open).find(|j| j.key == *key && (!matches!(&j.detail, Detail::Plant { seed } if seed == "foundry_settlements:healing_herb_seeds") || self.permitted(c, j))) {
                 return Some(job.clone());
             }
         }
@@ -4719,6 +4724,7 @@ impl Camp {
     fn permitted(&self, c: &Colonist, j: &Job) -> bool {
         match &j.key {
             // Fighting is for guards or the willing (priority set); patrols only for hired guards.
+            JobKey::Plant { .. } => !matches!(&j.detail, Detail::Plant { seed } if seed == "foundry_settlements:healing_herb_seeds" && c.skill(Work::Farm) < 4),
             JobKey::Patrol { .. } => c.hired == Some(Work::Guard),
             JobKey::Defend { .. } => self.response_of(c) == Response::Attack,
             JobKey::Breed { .. } => self.research.has("Husbandry"),

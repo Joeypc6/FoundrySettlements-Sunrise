@@ -14,6 +14,7 @@ pub mod buildings;
 pub mod burns;
 pub mod children;
 mod action_poses;
+mod bow_ammo;
 mod limp;
 pub mod citizens;
 pub mod climate;
