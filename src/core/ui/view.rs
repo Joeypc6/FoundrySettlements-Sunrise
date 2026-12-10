@@ -354,6 +354,7 @@ pub enum Body {
     Work(super::work::WorkView),
     Activity(PaperView),
     Build(PaperView),
+    BuildPalette(BuildPalette),
     Person(PaperView),
 }
 
@@ -387,7 +388,7 @@ impl Body {
         match self {
             Body::Hut(_) => Some(Window::Hut),
             Body::Colonist(_) => Some(Window::Body),
-            Body::Build(_) => Some(Window::Build),
+            Body::Build(_) | Body::BuildPalette(_) => Some(Window::Build),
             Body::Stock(_) | Body::Zones(_) | Body::Trade(_) | Body::Operations(_) | Body::Bench(_) | Body::Work(_) | Body::Activity(_) | Body::Rooms(_) | Body::Overview(_) | Body::Citizens(_) | Body::Permissions(_) | Body::Orders(_) | Body::Requests(_) | Body::Research(_) => Some(Window::Colony),
             Body::Prison(_) | Body::Arrest(_) | Body::Factions(_) | Body::Letter(_) | Body::Person(_) => None,
         }
@@ -430,6 +431,7 @@ impl View {
             Body::Factions(f) => f.pane_rows(),
             // FACTIONS-EVO U1 (end)
             Body::Work(w) => w.rows.len(),
+            Body::BuildPalette(p) => p.tiles.len(),
         }
     }
 
@@ -599,6 +601,7 @@ impl View {
                 p.write(&mut w);
             }
             Body::Person(p) => { w.u8(21); p.write(&mut w); }
+            Body::BuildPalette(p) => { w.u8(22); p.write(&mut w); }
         }
         w.buf
     }
@@ -715,6 +718,7 @@ impl View {
             19 => Body::Work(super::work::WorkView::read(&mut r)?),
             20 => Body::Build(PaperView::read(&mut r)?),
             21 => Body::Person(PaperView::read(&mut r)?),
+            22 => Body::BuildPalette(BuildPalette::read(&mut r)?),
             _ => return None,
         };
         r.done().then_some(View { title, scroll, manage, edit_perms, hidden_tabs, body })

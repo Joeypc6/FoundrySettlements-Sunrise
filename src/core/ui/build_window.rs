@@ -5,7 +5,6 @@ use super::view::{Body, BuildPalette, BuildTile, BuildTileKind, Txt, View, MAX_B
 use super::wire::Writer;
 use crate::core::build_menu::{self, Category};
 use crate::core::build_orders;
-use crate::core::build_supply;
 use crate::core::camp::Camp;
 use crate::core::permissions::Action;
 use crate::core::screens::{Click, Live, Screen};
@@ -86,92 +85,17 @@ pub fn view(camp: &Camp, screen: Screen, viewer: u128, live: &Live, scroll: u16)
         return Some(placed_view(camp, viewer, live, scroll));
     }
     let category = Category::from_u8(slot).unwrap_or(Category::Structure);
-    let tab = category as u8;
-    let entries = build_menu::by_category(camp, category, |id| camp.rt.mods.iter().any(|m| m == id));
-    let mut b = Rows::new(camp, viewer);
-    let waiting: Vec<_> = wo::sorted(camp)
-        .into_iter()
-        .filter_map(|o| build_supply::needs_line(camp.order_missing(o.id)).map(|needs| (wo::title(o), needs)))
-        .collect();
-    if !waiting.is_empty() {
-        b.push(Row::Header(Txt::key("ui.foundry_settlements.build_waiting_header")));
-        for (order_title, needs) in waiting.into_iter().take(6) {
-            b.push(Row::Item {
-                title: Txt::from(order_title),
-                sub: Txt::from(needs),
-                tone: Tone::Bad,
-                act: false,
-            });
-        }
-    }
-    let mut any_locked = false;
-    let room = MAX_PAPER_ROWS.saturating_sub(b.rows.len());
-    for entry in entries.into_iter().take(room) {
-        let click = Click::BuildSelect { entry_id: entry.id.clone() };
-        let locked = entry.locked.as_ref().map(|r| Txt::from(r.line()));
-        if locked.is_some() {
-            any_locked = true;
-        }
-        let cost = Txt::from(build_menu::format_cost(&entry.cost));
-        let tip = if entry.cost.len() > 2 {
-            Some(Txt::lit(build_menu::format_cost_full(&entry.cost)))
-        } else {
-            None
-        };
-        let act = locked.is_none() && b.allowed(&click);
-        let row = Row::Build {
-            icon: entry.icon,
-            title: Txt::from(entry.name),
-            cost,
-            lock: locked,
-            tip,
-            act,
-        };
-        if act {
-            b.act(row, click);
-        } else {
-            b.push(row);
-        }
-    }
-    if category == Category::StorageZones && b.rows.len() < MAX_PAPER_ROWS {
-        let click = Click::ZoneRemoveMode;
-        let act = b.allowed(&click);
-        let row = Row::Build {
-            icon: "minecraft:barrier".to_owned(),
-            title: Txt::key("ui.foundry_settlements.build_zone_remove"),
-            cost: Txt::key("ui.foundry_settlements.build_zone_remove_hint"),
-            lock: None,
-            tip: None,
-            act,
-        };
-        if act {
-            b.act(row, click);
-        } else {
-            b.push(row);
-        }
-    }
-    if b.rows.is_empty() {
-        b.push(Row::text(Txt::key("ui.foundry_settlements.build_empty"), Tone::Muted));
-    }
+    let (palette, targets) = palette(camp, category, viewer, live);
     let title = Txt::from(line!("ui.foundry_settlements.build_title", "Build - %s", category.title_line()));
-    let sub = Txt::from(line!("ui.foundry_settlements.build_sub", "%s (%s entries)", &camp.name, b.rows.len()));
-    let paper = PaperView {
-        tab,
-        title: title.clone(),
-        sub,
-        row_h: if any_locked { 30 } else { 24 },
-        rows: std::mem::take(&mut b.rows),
-        back: false,
-    };
     let view = View {
         title,
         scroll,
         manage: camp.can(viewer, Action::ManageHuts),
         edit_perms: camp.can(viewer, Action::EditPermissions),
         hidden_tabs: 0,
-        body: Body::Build(paper),
+        body: Body::BuildPalette(palette),
     };
-    Some((view, targets(Screen::Build(tab), std::mem::take(&mut b.clicks))))
+    Some((view, targets))
 }
 
 fn placed_view(camp: &Camp, viewer: u128, live: &Live, scroll: u16) -> (View, Targets) {
@@ -191,7 +115,8 @@ fn placed_view(camp: &Camp, viewer: u128, live: &Live, scroll: u16) -> (View, Ta
     let open_count = open.len();
     for o in open.into_iter().take(MAX_PAPER_ROWS.saturating_sub(1)) {
         let (placed, total) = live.orders.iter().find(|x| x.0 == o.id).map_or((0, o.blueprint.parts.len() as u32), |x| (x.1, x.2));
-        let missing = build_orders::missing_materials(camp, o, &live.stock);
+        let calculated = build_orders::missing_materials(camp, o, &live.stock);
+        let missing = if camp.order_missing(o.id).is_empty() { calculated.as_slice() } else { camp.order_missing(o.id) };
         let sub = if let Some((item, n)) = missing.first() {
             let short = crate::core::modules::item_name(item);
             if missing.len() > 1 {
@@ -203,7 +128,7 @@ fn placed_view(camp: &Camp, viewer: u128, live: &Live, scroll: u16) -> (View, Ta
             Txt::from(line!("ui.foundry_settlements.build_placed_progress", "%s/%s · %s", placed, total, o.stage.title()))
         };
         let tip = if !missing.is_empty() {
-            Some(Txt::lit(format!("Needs: {}", build_menu::format_cost_full(&missing))))
+            Some(Txt::lit(format!("Needs: {}", build_menu::format_cost_full(missing))))
         } else {
             None
         };
@@ -324,7 +249,7 @@ mod tests {
     }
 
     #[test]
-    fn build_window_renders_every_tab_without_truncation_and_survives_wire() {
+    fn build_window_sends_every_palette_and_survives_wire() {
         let camp = Camp::new(1, "Ashford", [0, 64, 0]);
         let live = Live::default();
         let tr = english();
@@ -332,6 +257,9 @@ mod tests {
             let screen = Screen::Build(cat as u8);
             let (view, targets) = build::view(&camp, screen, camp.owner, &live, 0).unwrap();
             assert_eq!(View::decode(&view.encode()), Some(view.clone()), "{cat:?} wire round trip");
+            let Body::BuildPalette(palette) = &view.body else { panic!("expected palette") };
+            assert_eq!(palette.category, cat as u8);
+            assert_eq!(view.body.strip(), Some(Window::Build));
             let max_scroll = compose::list_geom(&view).unwrap().max_scroll();
             for scroll in 0..=max_scroll {
                 let frame = compose(&view, scroll, &Env { measure: &measure, tr: &tr, pointer: [-1.0, -1.0], pressed: None });
@@ -351,11 +279,16 @@ mod tests {
         let camp = Camp::new(1, "Ashford", [0, 64, 0]);
         let live = Live::default();
         let (view, targets) = build::view(&camp, Screen::Build(Category::Huts as u8), camp.owner, &live, 0).unwrap();
-        let Body::Build(paper) = view.body else { panic!("expected Body::Build") };
-        let unlocked_idx = paper.rows.iter().position(|r| matches!(r, Row::Build { lock: None, act: true, .. })).unwrap();
-        let locked_idx = paper.rows.iter().position(|r| matches!(r, Row::Build { lock: Some(_), act: false, .. })).unwrap();
+        let Body::BuildPalette(palette) = view.body else { panic!("expected palette") };
+        let unlocked_idx = palette.tiles.iter().position(|t| t.kind == BuildTileKind::Entry && t.lock.is_none() && t.enabled).unwrap();
+        let locked_idx = palette.tiles.iter().position(|t| t.lock.is_some() && !t.enabled).unwrap();
         assert!(matches!(build::resolve(&targets, Id::new(Act::PaperRow, unlocked_idx as u16)), Some(Click::BuildSelect { .. })));
         assert_eq!(build::resolve(&targets, Id::new(Act::PaperRow, locked_idx as u16)), None);
+        assert_eq!(build::resolve(&targets, Id::new(Act::PaperRow, palette.tiles.len() as u16)), None);
+        let (view, targets) = build::view(&camp, Screen::Build(Category::Huts as u8), camp.owner + 1, &live, 0).unwrap();
+        let Body::BuildPalette(palette) = view.body else { panic!("expected palette") };
+        assert!(palette.tiles.iter().filter(|t| t.kind == BuildTileKind::Entry).all(|t| !t.enabled));
+        assert_eq!(build::resolve(&targets, Id::new(Act::PaperRow, unlocked_idx as u16)), None);
     }
 
     #[test]
@@ -364,6 +297,7 @@ mod tests {
         let bp = crate::core::placement::block_blueprint("minecraft:oak_planks", "minecraft:oak_planks");
         let o1 = camp.place_order(bp.clone(), [4, 64, 0], 0, None, &[], None).unwrap();
         let o2 = camp.place_order(bp, [8, 64, 0], 0, None, &[], None).unwrap();
+        camp.rt.build_supply.set_order(o1, vec![], vec![("minecraft:oak_planks".into(), 42)]);
         camp.orders.iter_mut().find(|o| o.id == o2).unwrap().kind = crate::core::construction::Kind::Repair;
         let live = Live { orders: vec![(o1, 0, 1), (o2, 0, 1)], ..Default::default() };
         let (view, targets) = build::view(&camp, Screen::Build(PLACED_SLOT), camp.owner, &live, 0).unwrap();
@@ -381,6 +315,8 @@ mod tests {
         assert_eq!(build::resolve(&targets, Id::new(Act::OrderCancel, 1)), Some(Click::BuildOrderCancel { id: o1 }));
         let Body::Build(paper) = view.body else { panic!("expected Body::Build") };
         assert!(matches!(paper.rows[1], Row::PlacedOrder { can_cancel: true, .. }));
+        let Row::PlacedOrder { sub, .. } = &paper.rows[1] else { panic!("expected order") };
+        assert!(sub.render(&tr).contains("42"));
         assert!(matches!(paper.rows[2], Row::PlacedOrder { can_cancel: false, .. }));
     }
 
@@ -389,8 +325,8 @@ mod tests {
         let camp = Camp::new(1, "Ashford", [0, 64, 0]);
         let live = Live::default();
         let (view, targets) = build::view(&camp, Screen::Build(Category::StorageZones as u8), camp.owner, &live, 0).unwrap();
-        let Body::Build(paper) = view.body else { panic!("expected Body::Build") };
-        let last = (paper.rows.len() - 1) as u16;
-        assert_eq!(build::resolve(&targets, Id::new(Act::PaperRow, last)), Some(Click::ZoneRemoveMode));
+        let Body::BuildPalette(palette) = view.body else { panic!("expected palette") };
+        let index = palette.tiles.iter().position(|t| t.kind == BuildTileKind::RemoveZone).unwrap() as u16;
+        assert_eq!(build::resolve(&targets, Id::new(Act::PaperRow, index)), Some(Click::ZoneRemoveMode));
     }
 }

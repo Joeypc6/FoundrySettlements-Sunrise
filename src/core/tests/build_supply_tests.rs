@@ -265,13 +265,15 @@ fn waiting_order_reports_missing_in_build_window_work_orders_and_ghost_label_and
 
     // 1. Build window shows the waiting order and its shortfall, without truncation.
     let live = Live::default();
-    let (build_view, _) = build::view(&camp, Screen::Build(0), camp.owner, &live, 0).unwrap();
+    let (category_view, _) = build::view(&camp, Screen::Build(0), camp.owner, &live, 0).unwrap();
+    assert!(matches!(category_view.body, Body::BuildPalette(_)));
+    let (build_view, _) = build::view(&camp, Screen::Build(crate::core::ui::build_window::PLACED_SLOT), camp.owner, &live, 0).unwrap();
     let Body::Build(ref paper) = build_view.body else { panic!("expected Body::Build") };
     let waiting_row = paper.rows.iter().find_map(|r| match r {
-        Row::Item { sub, .. } => Some(render_en(sub)),
+        Row::PlacedOrder { sub, .. } => Some(render_en(sub)),
         _ => None,
     });
-    assert_eq!(waiting_row.as_deref(), Some("Needs 6 oak planks"));
+    assert!(waiting_row.unwrap().contains("Needs 6 oak planks"));
     let tr = english();
     let frame = compose(&build_view, 0, &Env { measure: &|s| s.chars().count() as f32 * 6.0, tr: &tr, pointer: [-1.0, -1.0], pressed: None });
     for cmd in &frame.cmds {
