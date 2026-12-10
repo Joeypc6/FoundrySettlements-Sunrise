@@ -2,11 +2,50 @@
 
 use super::*;
 use crate::core::body::{Kind, Side, State};
+use crate::core::jobs::{Action, Detail, Job};
 
 fn lose(camp: &mut Camp, i: usize, kind: Kind, side: Side) {
     let c = &mut camp.colonists[i];
     let at = c.body.find(kind, side).unwrap();
     c.body.parts[at].state = State::Missing;
+}
+
+#[test]
+fn handless_workers_reject_tool_and_melee_jobs_before_reserving() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    for side in [Side::Left, Side::Right] {
+        lose(&mut camp, 0, Kind::Hand, side);
+    }
+    stock(&mut m, "minecraft:iron_pickaxe", 1);
+    stock(&mut m, "minecraft:iron_sword", 1);
+    let dig = Job { key: JobKey::Hunt { target: 1 }, at: [0, 64, 0], urgent: false, detail: Detail::Dig { tool: ToolKind::Pickaxe, ticks: 10 } };
+    let hunt = Job { key: JobKey::Hunt { target: 1 }, at: [0, 64, 0], urgent: false, detail: Detail::Hunt { kind: "cow".into() } };
+    assert!(camp.stage_job(0, &dig, &m, 0).is_err());
+    assert!(camp.stage_job(0, &hunt, &m, 0).is_err());
+    assert_eq!(camp.stock(&m, "minecraft:iron_pickaxe"), 1);
+    assert_eq!(camp.stock(&m, "minecraft:iron_sword"), 1);
+    lose(&mut camp, 0, Kind::Arm, Side::Right);
+    let left = camp.colonists[0].body.find(Kind::Hand, Side::Left).unwrap();
+    camp.colonists[0].body.parts[left].state = State::Natural;
+    let task = camp.stage_job(0, &hunt, &m, 0).unwrap();
+    assert!(task.stages.iter().any(|s| matches!(&s.action, Action::Attack { .. })));
+}
+
+#[test]
+fn handless_guard_still_equips_armour_without_fetching_weapon() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    let id = camp.colonists[0].id;
+    camp.colonists[0].hired = Some(Work::Guard);
+    for side in [Side::Left, Side::Right] {
+        lose(&mut camp, 0, Kind::Hand, side);
+    }
+    stock(&mut m, "minecraft:iron_helmet", 1);
+    stock(&mut m, "minecraft:iron_sword", 1);
+    assert!(run(&mut camp, &mut m, 2000, |_, m| m.equipment(id).contains_key(&Slot::Head)));
+    assert!(!m.equipment(id).contains_key(&Slot::MainHand));
+    assert_eq!(camp.stock(&m, "minecraft:iron_sword"), 1);
 }
 
 #[test]
