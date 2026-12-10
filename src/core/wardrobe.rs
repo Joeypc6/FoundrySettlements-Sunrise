@@ -184,12 +184,12 @@ impl Camp {
         let id = self.colonists[i].id;
         let Some(at) = self.wardrobe.iter().position(|g| g.id == garment) else { return Ok(true) };
         let item = item_of(&self.wardrobe[at]);
+        let clash: Vec<u32> = self.colonists[i].apparel.worn().iter().filter(|x| x.clashes(&self.wardrobe[at])).map(|x| x.id).collect();
+        for old in clash {
+            self.take_off(i, w, old)?;
+        }
         w.consume(id, &item)?;
         let g = self.wardrobe.remove(at);
-        let clash: Vec<u32> = self.colonists[i].apparel.worn().iter().filter(|x| x.clashes(&g)).map(|x| x.id).collect();
-        for old in clash {
-            self.take_off(i, w, old);
-        }
         self.colonists[i].apparel.dress(g);
         Ok(true)
     }
@@ -197,18 +197,18 @@ impl Camp {
     /// The colonist takes the worn garment `garment` off into its cargo (the stockpile gets it when it
     /// next has nothing to do).
     pub(crate) fn do_undress(&mut self, i: usize, w: &mut dyn World, garment: u32) -> Result<bool, Reason> {
-        self.take_off(i, w, garment);
+        self.take_off(i, w, garment)?;
         Ok(true)
     }
 
-    fn take_off(&mut self, i: usize, w: &mut dyn World, garment: u32) {
+    fn take_off(&mut self, i: usize, w: &mut dyn World, garment: u32) -> Result<(), Reason> {
         let id = self.colonists[i].id;
-        let Some(g) = self.colonists[i].apparel.undress(garment) else { return };
+        let Some(g) = self.colonists[i].apparel.worn().iter().find(|g| g.id == garment) else { return Ok(()) };
         let label = g.tainted.then(|| g.name());
-        // Without somewhere to put it the piece is gone (a world that cannot hold items).
-        if w.give_quality(id, &item_of(&g), g.quality, label.as_deref()).is_ok() {
-            self.wardrobe.push(g);
-        }
+        w.give_quality(id, &item_of(g), g.quality, label.as_deref())?;
+        let g = self.colonists[i].apparel.undress(garment).expect("garment remained worn");
+        self.wardrobe.push(g);
+        Ok(())
     }
 
     /// The Tailor finished crafting `output` at colonist `i`: a garment gets the quality its skill rolls,
