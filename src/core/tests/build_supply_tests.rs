@@ -9,6 +9,64 @@ use crate::core::ui::paper::Row;
 use crate::core::ui::paper_tests::english;
 use crate::core::ui::view::Body;
 
+#[test]
+fn eating_uses_authorized_colony_storage_and_prefers_stockpiles() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    let chest = [2, 64, 2];
+    m.blocks.insert(chest, BlockView::Block { id: "minecraft:chest".into(), mature: false });
+    m.containers.insert(chest, [("minecraft:bread".to_owned(), 2)].into_iter().collect());
+    camp.colony_chests.known.insert(chest);
+    camp.rt.stockpiles = vec![STOCK];
+    assert_eq!(camp.plan_eat(0, &m, 0).unwrap().stages.front().unwrap().at, chest);
+    camp.unreserve(chest, "minecraft:bread", 1);
+    add(m.containers.get_mut(&STOCK).unwrap(), "minecraft:bread", 1);
+    assert_eq!(camp.plan_eat(0, &m, 0).unwrap().stages.front().unwrap().at, STOCK);
+}
+
+#[test]
+fn eating_rejects_private_foreign_and_station_storage() {
+    for excluded in 0..4 {
+        let mut m = Mock::default();
+        let mut camp = camp_with(1, &mut m);
+        let chest = [2, 64, 2];
+        m.blocks.insert(chest, BlockView::Block { id: "minecraft:chest".into(), mature: false });
+        m.containers.insert(chest, [("minecraft:bread".to_owned(), 1)].into_iter().collect());
+        camp.colony_chests.known.insert(chest);
+        match excluded {
+            0 => { camp.colony_chests.kept_out.insert(chest); }
+            1 => m.foreign_storage.push(chest),
+            _ => {
+                camp.rt.stations.push(chest);
+                if excluded == 3 { camp.rt.stockpiles.push(chest); }
+            }
+        }
+        assert!(camp.plan_eat(0, &m, 0).is_none());
+    }
+}
+
+#[test]
+fn queued_food_take_rechecks_station_and_access() {
+    for excluded in 0..3 {
+        let mut m = Mock::default();
+        let mut camp = camp_with(1, &mut m);
+        let chest = [2, 64, 2];
+        let item = "minecraft:bread";
+        m.blocks.insert(chest, BlockView::Block { id: "minecraft:chest".into(), mature: false });
+        m.containers.insert(chest, [(item.to_owned(), 1)].into_iter().collect());
+        camp.colony_chests.known.insert(chest);
+        camp.colonists[0].task = Some(camp.plan_eat(0, &m, 0).unwrap());
+        match excluded {
+            0 => { camp.colony_chests.kept_out.insert(chest); }
+            1 => m.foreign_storage.push(chest),
+            _ => camp.rt.stations.push(chest),
+        }
+        camp.run_stage(0, &mut m, [2.5, 64.0, 2.5], 1);
+        assert_eq!(m.containers[&chest][item], 1);
+        assert!(!camp.rt.reserved.contains_key(&(chest, item.to_owned())));
+    }
+}
+
 fn planks_bp(n: usize) -> Blueprint {
     let parts = (0..n as i32)
         .map(|x| Part {
