@@ -295,6 +295,79 @@ fn ranged_action_and_planning_follow_current_working_hands() {
 }
 
 #[test]
+fn archer_switches_at_close_range_and_draws_afresh_after_retreat() {
+    let (mut camp, mut m) = camp(1);
+    let id = archer(&mut m, &camp, 8);
+    m.cargo.entry(id).or_default().insert("minecraft:iron_sword".into(), 1);
+    zombie(&mut m, [10.0, 64.0, 0.5]);
+    camp.rt.threats = m.creatures.clone();
+    let threat = camp.rt.threats[0].clone();
+    camp.engage(0, &threat, 0);
+    let at = m.pos[&id];
+    camp.run_stage(0, &mut m, at, 0);
+    assert!(camp.bow_draw_cue(id, 0).is_some());
+    camp.rt.threats[0].pos = [2.0, 64.0, 0.5];
+    camp.run_stage(0, &mut m, at, 1);
+    assert_eq!(m.equipment[&id][&Slot::MainHand], "minecraft:iron_sword");
+    assert!(camp.bow_draw_cue(id, 1).is_none());
+    camp.rt.threats[0].pos = [4.0, 64.0, 0.5];
+    camp.run_stage(0, &mut m, at, 2);
+    assert_eq!(m.equipment[&id][&Slot::MainHand], "minecraft:iron_sword");
+    camp.rt.threats[0].pos = [10.0, 64.0, 0.5];
+    camp.run_stage(0, &mut m, at, 3);
+    assert_eq!(m.equipment[&id][&Slot::MainHand], "minecraft:bow");
+    assert!(camp.bow_draw_cue(id, 3).is_some());
+    camp.run_stage(0, &mut m, at, 20);
+    assert!(m.shots.is_empty());
+    camp.run_stage(0, &mut m, at, 23);
+    assert_eq!(m.shots.len(), 1);
+}
+
+#[test]
+fn archer_failed_switch_keeps_the_ranged_policy() {
+    let (mut camp, mut m) = camp(1);
+    let id = archer(&mut m, &camp, 8);
+    m.cargo.entry(id).or_default().insert("minecraft:iron_sword".into(), 1);
+    m.refuse_ranged_switch = true;
+    zombie(&mut m, [2.0, 64.0, 0.5]);
+    camp.rt.threats = m.creatures.clone();
+    let threat = camp.rt.threats[0].clone();
+    camp.engage(0, &threat, 0);
+    let at = m.pos[&id];
+    camp.run_stage(0, &mut m, at, 0);
+    assert_eq!(m.equipment[&id][&Slot::MainHand], "minecraft:bow");
+    assert!(m.target.contains_key(&id));
+}
+
+#[test]
+fn archer_waits_for_two_hands_and_a_successful_restore() {
+    use crate::core::body::{Kind, Side, State};
+    let (mut camp, mut m) = camp(1);
+    let id = archer(&mut m, &camp, 8);
+    m.cargo.entry(id).or_default().insert("minecraft:iron_sword".into(), 1);
+    zombie(&mut m, [2.0, 64.0, 0.5]);
+    camp.rt.threats = m.creatures.clone();
+    let threat = camp.rt.threats[0].clone();
+    camp.engage(0, &threat, 0);
+    let at = m.pos[&id];
+    camp.run_stage(0, &mut m, at, 0);
+    let left = camp.colonists[0].body.find(Kind::Arm, Side::Left).unwrap();
+    camp.colonists[0].body.force_state(left, State::Missing);
+    camp.rt.threats[0].pos = [10.0, 64.0, 0.5];
+    camp.run_stage(0, &mut m, at, 1);
+    assert_eq!(m.equipment[&id][&Slot::MainHand], "minecraft:iron_sword");
+    camp.colonists[0].body.force_state(left, State::Fitted { item: "prosthetic_hand".into(), efficiency: 1.0 });
+    m.refuse_ranged_switch = true;
+    camp.run_stage(0, &mut m, at, 2);
+    assert_eq!(m.equipment[&id][&Slot::MainHand], "minecraft:iron_sword");
+    assert!(camp.bow_draw_cue(id, 2).is_none());
+    m.refuse_ranged_switch = false;
+    camp.run_stage(0, &mut m, at, 3);
+    assert_eq!(m.equipment[&id][&Slot::MainHand], "minecraft:bow");
+    assert!(camp.bow_draw_cue(id, 3).is_some());
+}
+
+#[test]
 fn an_archer_with_no_arrows_takes_them_from_stock_when_the_foe_is_far() {
     let (mut camp, mut m) = camp(1);
     let id = archer(&mut m, &camp, 0);
