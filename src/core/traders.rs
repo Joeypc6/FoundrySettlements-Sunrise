@@ -684,6 +684,16 @@ impl Camp {
             return false;
         }
         let Some(car) = self.trade.caravan.as_ref().filter(|c| c.uuid == trader && c.met && !c.departing) else { return false };
+        let Some(limit) = self.trade.limits.get(item) else { return false };
+        if limit.buy_to.zip(limit.sell_to).is_some_and(|(buy, sell)| buy > sell) { return false; }
+        let containers = self.trade_containers();
+        let have = containers.iter().map(|&pos| self.available(w, pos, item)).fold(0u32, u32::saturating_add);
+        let allowed = if buy {
+            limit.buy_to.is_some_and(|target| count <= target.saturating_sub(have))
+        } else {
+            limit.sell_to.is_some_and(|target| count <= have.saturating_sub(target))
+        };
+        if !allowed { return false; }
         let level = self.social_level();
         let price = if buy { buy_price(item, count, level) } else { sell_price(item, count, level) };
         let Some(price) = price.filter(|&p| p > 0) else { return false };
@@ -693,7 +703,7 @@ impl Camp {
         let (input, input_count, output, output_count) = if buy { (EMERALD, price, item, count) } else { (item, count, EMERALD, price) };
         let mut remaining = input_count;
         let mut take = Vec::new();
-        for pos in self.trade_containers() {
+        for pos in containers {
             let n = self.available(w, pos, input).min(remaining);
             if n > 0 { take.push((pos, input.to_owned(), n)); remaining -= n; }
             if remaining == 0 { break; }

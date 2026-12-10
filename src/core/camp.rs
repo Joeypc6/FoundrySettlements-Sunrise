@@ -5265,6 +5265,7 @@ pub fn still_open(job: &Job, w: &dyn World) -> bool {
 pub fn describe(job: &Job) -> Line {
     let at = |p: Pos| format!("{} {} {}", p[0], p[1], p[2]);
     match &job.detail {
+        Detail::Trade { item, .. } => line!("job.foundry_settlements.trade", "Trade %s", short(item)),
         Detail::Place { item, pos, .. } if matches!(job.key, JobKey::Fill { .. }) => line!("job.foundry_settlements.fill", "Fill %s", at(*pos)),
         Detail::Place { item, pos, .. } => line!("job.foundry_settlements.place", "Place %s at %s", short(item), at(*pos)),
         Detail::Clear { .. } => line!("job.foundry_settlements.clear", "Clear %s", at(job.at)),
