@@ -68,6 +68,8 @@ pub enum Screen {
     /// Live activity list of all colonists.
     Activity,
     Build(u8),
+    /// A read-only card for a recorded guest or prisoner entity.
+    Person(u128),
 }
 
 /// What a press on a window's button does.
