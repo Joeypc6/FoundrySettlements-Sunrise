@@ -30,7 +30,7 @@ def part(lo, hi, material, face_overrides=None):
 
 
 def fabrication_textures():
-    names = ("steel", "iron", "drawers", "board", "top", "lamp", "light", "copper", "ceramic", "brass", "transformer_frame", "transformer_copper")
+    names = ("steel", "iron", "drawers", "board", "top", "lamp", "light", "copper", "ceramic", "brass", "transformer_frame", "transformer_copper", "heat_glow")
     return {name: f"{NS}:block/power_machine_{name}" for name in names} | {
         "particle": f"{NS}:block/power_machine_steel"}
 
@@ -65,7 +65,8 @@ def write_materials():
                  "top": ((99, 105, 112), 29), "lamp": ((48, 52, 58), 31),
                  "light": ((92, 98, 106), 37), "copper": ((143, 93, 58), 41),
                  "ceramic": ((194, 181, 151), 43), "brass": ((154, 119, 57), 47),
-                 "transformer_frame": ((104, 110, 118), 53), "transformer_copper": ((181, 111, 62), 59)}
+                 "transformer_frame": ((104, 110, 118), 53), "transformer_copper": ((181, 111, 62), 59),
+                 "heat_glow": ((190, 113, 55), 61)}
     for name, (base, seed) in materials.items():
         path = os.path.join(ROOT, "assets", NS, "textures", "block", f"power_machine_{name}.png")
         os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -143,6 +144,41 @@ def transformer_sheet(path):
         sheet.alpha_composite(rendered_cot, (405, y + 35))
         sheet.alpha_composite(cot.render_iso(machine["elements"], textures, size=180, yaw_deg=225, pitch_deg=28,
                                              scale=3.0, center=(8, 8, 8)), (590, y + 35))
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    sheet.convert("RGB").save(path)
+
+
+def electric_machine_sheet(path):
+    from PIL import Image, ImageDraw
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import make_prisoner_cot as cot
+
+    names = ("electric_freezer", "electric_furnace", "electric_workshop", "rf_converter")
+    gray = (139, 139, 139, 255)
+    sheet = Image.new("RGBA", (790, 850), gray)
+    draw = ImageDraw.Draw(sheet)
+    draw.text((16, 12), "Electric machines · front / back · beside cot", fill=(35, 35, 35))
+    cot_elements = cot.head_elements(z_off=-8.0, allow_cull=False) + cot.foot_elements(z_off=8.0, allow_cull=False)
+    cot_textures = {key: Image.open(os.path.join(ROOT, "assets", NS, "textures", ref.removeprefix(f"{NS}:") + ".png")).convert("RGBA")
+                    for key, ref in cot.TEXTURES.items()}
+    for row, name in enumerate(names):
+        config = MACHINES[name]
+        machine = model(name, *config)
+        textures = {key: Image.open(os.path.join(ROOT, "assets", NS, "textures", ref.removeprefix(f"{NS}:") + ".png")).convert("RGBA")
+                    for key, ref in machine["textures"].items()}
+        y = 42 + row * 200
+        draw.text((16, y), name.replace("_", " ").upper(), fill=(35, 35, 35))
+        for x, label, yaw in ((14, "Front", 180), (208, "Back", 0)):
+            draw.text((x, y + 18), label, fill=(45, 45, 45))
+            rendered = cot.render_iso(machine["elements"], textures, size=180, yaw_deg=yaw, pitch_deg=14,
+                                      scale=4.8, center=(8, 8, 8))
+            sheet.alpha_composite(rendered, (x, y + 32))
+        draw.text((406, y + 18), "Beside cot", fill=(45, 45, 45))
+        rendered_cot = cot.render_iso(cot_elements, cot_textures, size=180, yaw_deg=225, pitch_deg=28,
+                                      scale=3.0, center=(8, 5.5, 8))
+        sheet.alpha_composite(rendered_cot, (406, y + 32))
+        sheet.alpha_composite(cot.render_iso(machine["elements"], textures, size=180, yaw_deg=225, pitch_deg=28,
+                                             scale=3.0, center=(8, 8, 8)), (590, y + 32))
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     sheet.convert("RGB").save(path)
 
@@ -248,27 +284,79 @@ def machine_parts(name, shape):
         return elements
     if name == "electric_workshop":
         return [part([1, 0, 1], [3, 10, 15], "iron"), part([13, 0, 1], [15, 10, 15], "iron"),
-                part([3, 3, 2], [13, 10, 14], "steel"), part([0, 10, 1], [16, 13, 15], "iron"),
-                part([1, 13, 2], [15, 14, 14], "board"), part([3, 5, 0], [13, 9, 1], "drawers"),
-                part([4, 6, 0], [12, 7, 0.2], "iron"), part([5, 14, 4], [11, 16, 6], "iron"),
-                part([6, 14, 5], [7, 16, 7], "steel"), part([9, 14, 5], [10, 16, 7], "steel"),
-                part([4, 14, 8], [12, 16, 10], "drawers")]
+                part([1, 1, 2], [4, 2, 14], "steel"), part([12, 1, 2], [15, 2, 14], "steel"),
+                part([3, 3, 2], [13, 10, 14], "steel"), part([0, 10, 1], [16, 12, 15], "iron"),
+                part([1, 12, 2], [15, 13, 14], "board"), part([2, 13, 2], [14, 14, 14], "top"),
+                part([3, 5, 0], [13, 9, 1], "drawers"),
+                part([4, 6, 0], [12, 7, 0.2], "iron"),
+                part([4, 13, 5], [12, 13.7, 8], "iron"),
+                part([7, 13.7, 5.6], [8, 15.2, 7.4], "steel"),
+                part([6, 15, 5.8], [9, 16, 7.2], "steel"),
+                part([5, 13.7, 8], [6, 15.4, 11], "iron"),
+                part([4, 15.2, 8.3], [7, 16, 9.1], "steel"),
+                part([9, 13.7, 8], [10, 15.4, 11], "iron"),
+                part([8, 15.2, 8.3], [11, 16, 9.1], "steel"),
+                part([4, 13.7, 11], [12, 14.4, 12], "drawers"),
+                part([5, 14.4, 11.2], [11, 15, 11.8], "brass")]
     elements = [part([1, 0, 1], [15, 3, 15], "iron"), part([2, 2, 2], [14, 14, 14], "steel"),
                 part([1, 14, 1], [15, 16, 15], "iron"),
                 part([2, 4, 0], [14, 13, 1], "iron"), part([3, 5, 0], [13, 12, 0.2], "drawers"),
                 part([3, 4, 0], [4, 13, 1], "steel"), part([12, 4, 0], [13, 13, 1], "steel"),
                 part([5, 15, 4], [11, 16, 12], "steel")]
     if name == "electric_freezer":
-        elements.extend([part([4, 4, 0], [12, 12, 0.2], "iron"), part([5, 5, 0], [11, 11, 0.15], "steel"),
-                         part([12, 6, 0], [13, 10, 0.3], "iron"),
-                         part([4, 14, 3], [12, 16, 13], "iron"), part([5, 15, 4], [11, 16, 12], "drawers")])
+        elements.extend([part([3, 3, 0], [13, 13, 0.4], "iron"),
+                         *[part([4, y, z], [12, y + 2, z + 1.6], "ceramic")
+                           for y, z in ((4, -6), (6, -5), (8, -4), (10, -3), (12, -2))],
+                         part([5, 5, -6.1], [11, 6, -4.8], "drawers"),
+                         part([5, 12, -2.1], [11, 13, -0.4], "drawers"),
+                         part([4, 12, -2.2], [6, 13, -0.4], "brass"),
+                         part([10, 12, -2.2], [12, 13, -0.4], "brass"),
+                         part([7, 7, -4.2], [9, 8.6, -3.5], "brass"),
+                         part([7.4, 7.3, -4.6], [8.6, 8.2, -4.0], "steel"),
+                         part([4, 13, 2], [12, 14, 12], "steel"),
+                         part([4, 14, 2], [12, 15, 12], "iron"),
+                         part([5, 15, 3], [11, 16, 11], "drawers"),
+                         part([4.5, 15, 2.5], [5.5, 16, 11.5], "brass"),
+                         part([10.5, 15, 2.5], [11.5, 16, 11.5], "brass"),
+                         part([2, 2, 2], [3, 4, 14], "iron"), part([13, 2, 2], [14, 4, 14], "iron")])
     elif name == "electric_furnace":
-        elements.extend([part([4, 4, 0], [12, 12, 0.2], "iron"), part([5, 5, 0], [11, 11, 0.15], "drawers"),
-                         *[part([6, y, 0], [10, y + 1, 0.2], "steel") for y in (6, 8, 10)]])
+        elements.extend([part([1, 0, 1], [15, 2, 15], "iron"),
+                         part([2, 2, 2], [14, 14, 14], "steel"),
+                         part([3, 3, 0], [13, 13, 1], "iron"),
+                         part([4, 4, -0.2], [12, 12, 0], "drawers"),
+                         part([5, 5, -0.35], [11, 11, -0.2], "heat_glow"),
+                         part([4, 4, -0.5], [5, 12, -0.2], "brass"),
+                         part([11, 4, -0.5], [12, 12, -0.2], "brass"),
+                         part([5, 3.5, -0.55], [11, 4.2, -0.2], "iron"),
+                         part([5, 11.8, -0.55], [11, 12.5, -0.2], "iron"),
+                         part([6, 5.5, -0.45], [10, 6.1, -0.2], "steel"),
+                         part([6, 10.9, -0.45], [10, 11.5, -0.2], "steel"),
+                         part([7, 7.1, -0.5], [9, 8.9, -0.15], "brass"),
+                         part([3, 2, 14], [13, 4, 15], "iron"),
+                         *[part([3, y, 14.2], [13, y + 0.7, 15.5], "steel") for y in (4, 6, 8, 10, 12)],
+                         part([3, 12.5, 13], [13, 15, 15], "iron"),
+                         part([5, 14.8, 13], [11, 16, 15], "steel"),
+                         part([2, 2, 2], [3, 4, 14], "iron"), part([13, 2, 2], [14, 4, 14], "iron")])
     elif name == "rf_converter":
-        elements.extend([part([4, 5, 0], [12, 11, 0.2], "drawers"), part([6, 7, 0], [10, 9, 0.15], "board"),
-                         part([1, 14, 2], [5, 16, 6], "iron"), part([11, 14, 10], [15, 16, 14], "iron"),
-                         part([4, 14, 5], [12, 16, 11], "steel")])
+        elements.extend([part([1, 0, 1], [15, 2, 15], "iron"),
+                         part([2, 2, 2], [14, 13, 14], "steel"),
+                         part([3, 3, 0], [13, 12, 1], "iron"),
+                         part([4, 4, -0.2], [12, 11, 0], "drawers"),
+                         part([5, 5, -0.4], [11, 10, -0.2], "board"),
+                         part([6, 6, -0.55], [10, 9, -0.4], "copper"),
+                         part([7, 7, -0.75], [9, 8, -0.55], "brass"),
+                         part([4, 4.5, -0.6], [5, 10.5, -0.1], "brass"),
+                         part([11, 4.5, -0.6], [12, 10.5, -0.1], "brass"),
+                         part([5, 3.5, -0.6], [11, 4.2, -0.1], "steel"),
+                         part([5, 10.8, -0.6], [11, 11.5, -0.1], "steel"),
+                         part([2, 13, 2], [14, 14, 14], "iron"),
+                         *[part([x, 13.5, 4], [x + 0.8, 16, 12], "steel") for x in (3, 5, 7, 9, 11, 13)],
+                         part([3, 14.5, 3], [5, 16, 5], "ceramic"),
+                         part([11, 14.5, 11], [13, 16, 13], "ceramic"),
+                         part([4, 14.5, 0], [8, 15.5, 1], "copper"),
+                         part([8, 14.5, 0], [12, 15.5, 1], "brass"),
+                         part([5, 14.8, -0.4], [7, 15.2, -0.1], "ceramic"),
+                         part([9, 14.8, -0.4], [11, 15.2, -0.1], "ceramic")])
     else:
         elements.extend([part([4, 4, 0], [12, 12, 0.2], "iron"), part([5, 5, 0], [11, 11, 0.15], "board"),
                          part([6, 6, 0], [10, 10, 0.1], "steel")])
@@ -362,6 +450,14 @@ def model(name, front, side, top, shape):
 
 
 def machine_shapes(name):
+    if name == "electric_freezer":
+        return [[1, 0, 1, 15, 16, 15], [3, 7, -7, 13, 14, 2]]
+    if name == "electric_furnace":
+        return [[1, 0, 1, 15, 3, 15], [2, 2, 2, 14, 14, 14], [3, 12, 13, 13, 16, 16]]
+    if name == "electric_workshop":
+        return [[1, 0, 1, 4, 10, 15], [12, 0, 1, 15, 10, 15], [0, 10, 1, 16, 14, 15], [4, 13, 5, 12, 16, 12]]
+    if name == "rf_converter":
+        return [[1, 0, 1, 15, 14, 15], [2, 13, 3, 14, 16, 13], [3, 14, 0, 13, 16, 1]]
     if name == "steam_turbine_lv":
         return [[1, 0, 3, 3, 2, 13], [13, 0, 3, 15, 2, 13], [2, 1, 5, 14, 3, 12],
                 [2, 4, 4, 14, 13, 12], [5, 7, 12, 11, 10, 15], [7, 12, 5, 9, 15, 11]]
@@ -391,12 +487,38 @@ def facing_shapes(name):
     return {"properties": ["facing"], "values": result}
 
 
+def electric_machine_shapes(name):
+    result = {}
+    directions = ("north", "east", "south", "west")
+    for facing, turns in zip(directions, range(4)):
+        boxes = []
+        for box in machine_shapes(name):
+            x1, y1, z1, x2, y2, z2 = box
+            for _ in range(turns):
+                x1, z1, x2, z2 = 16 - z2, x1, 16 - z1, x2
+            boxes.append([round(value / 16, 5) for value in (x1, y1, z1, x2, y2, z2)])
+        result[facing] = boxes
+    if name in ("electric_freezer", "electric_furnace"):
+        for facing, turn in (("up", 1), ("down", -1)):
+            boxes = []
+            for box in machine_shapes(name):
+                x1, y1, z1, x2, y2, z2 = box
+                if turn == 1:
+                    y1, z1, y2, z2 = 16 - z2, y1, 16 - z1, y2
+                else:
+                    y1, z1, y2, z2 = z1, 16 - y2, z2, 16 - y1
+                boxes.append([round(value / 16, 5) for value in (x1, y1, z1, x2, y2, z2)])
+            result[facing] = boxes
+    return {"properties": ["facing"], "values": result}
+
+
 def main():
     args = sys.argv[1:]
     only = None
     sheet_path = None
     transformer_sheet_path = None
     generator_sheet_path = None
+    electric_machine_sheet_path = None
     if len(args) == 2 and args[0] == "--sheet":
         only = None
         sheet_path = args[1]
@@ -406,6 +528,9 @@ def main():
     elif len(args) == 2 and args[0] == "--generator-sheet":
         only = "steam_turbine_lv"
         generator_sheet_path = args[1]
+    elif len(args) == 2 and args[0] == "--472-sheet":
+        only = "electric_freezer"
+        electric_machine_sheet_path = args[1]
     elif len(args) == 2 and args[0] == "--only" and args[1] in MACHINES:
         only = args[1]
     elif args:
@@ -432,12 +557,23 @@ def main():
                                "explosion_resistance": 6.0, "sounds": "minecraft:iron_block"},
                 "shapes": shape, "collision_shapes": shape,
             })
+        if name in ("electric_freezer", "electric_furnace", "electric_workshop", "rf_converter"):
+            shape = electric_machine_shapes(name) if name != "electric_workshop" else {"default": machine_shapes(name)}
+            if name == "electric_workshop":
+                shape = {"default": [[round(value / 16, 5) for value in box] for box in shape["default"]]}
+            put(f"data/{NS}/sunrise/block/{name}.json", {
+                "template": "minecraft:white_glazed_terracotta",
+                "properties": {"hardness": 3.5, "explosion_resistance": 6.0, "sounds": "minecraft:iron_block"},
+                "shapes": shape, "collision_shapes": shape,
+            })
     if sheet_path:
         contact_sheet(sheet_path)
     if transformer_sheet_path:
         transformer_sheet(transformer_sheet_path)
     if generator_sheet_path:
         generator_sheet(generator_sheet_path)
+    if electric_machine_sheet_path:
+        electric_machine_sheet(electric_machine_sheet_path)
 
 
 if __name__ == "__main__":
