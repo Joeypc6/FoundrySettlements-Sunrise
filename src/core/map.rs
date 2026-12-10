@@ -51,6 +51,15 @@ pub fn is_unwanted_fire(fire: &super::fire::Fire) -> bool {
         && !super::fire_materials::is_intentional_fire_base(&fire.block)
 }
 
+/// Positions of unwanted fire records whose visual is confirmed to still be fire in the world.
+pub fn live_fire_positions(fires: &[super::fire::Fire], is_fire: impl Fn(Pos) -> bool) -> Vec<Pos> {
+    fires
+        .iter()
+        .filter(|fire| is_unwanted_fire(fire))
+        .filter_map(|fire| fire.visual.filter(|&pos| is_fire(pos)))
+        .collect()
+}
+
 /// Merges nearby fire positions (connected components within `radius` Chebyshev) into one centroid per blaze.
 pub fn merge_fires(fires: &[Pos], radius: i32) -> Vec<Pos> {
     let mut unique = fires.to_vec();
@@ -66,8 +75,10 @@ pub fn merge_fires(fires: &[Pos], radius: i32) -> Vec<Pos> {
         visited[start] = true;
         stack.push(start);
         let (mut sx, mut sy, mut sz, mut count) = (0i64, 0i64, 0i64, 0i64);
+        let mut component = Vec::new();
         while let Some(i) = stack.pop() {
             let p = unique[i];
+            component.push(p);
             sx += i64::from(p[0]);
             sy += i64::from(p[1]);
             sz += i64::from(p[2]);
@@ -83,7 +94,14 @@ pub fn merge_fires(fires: &[Pos], radius: i32) -> Vec<Pos> {
                 }
             }
         }
-        out.push([(sx / count) as i32, (sy / count) as i32, (sz / count) as i32]);
+        let centroid = [(sx / count) as i32, (sy / count) as i32, (sz / count) as i32];
+        let nearest = |p: &Pos| {
+            let dx = i128::from(p[0]) - i128::from(centroid[0]);
+            let dy = i128::from(p[1]) - i128::from(centroid[1]);
+            let dz = i128::from(p[2]) - i128::from(centroid[2]);
+            (dx * dx + dy * dy + dz * dz, *p)
+        };
+        out.push(component.into_iter().min_by_key(nearest).expect("fire cluster has a member"));
     }
     out
 }
