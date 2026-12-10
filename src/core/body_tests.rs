@@ -12,6 +12,42 @@ fn at(b: &Body, k: Kind, s: Side) -> usize {
     b.find(k, s).unwrap()
 }
 
+#[test]
+fn traversal_uses_working_limb_chains_and_prosthetic_efficiency() {
+    let mut body = Body::new();
+    let left_arm = at(&body, Kind::Arm, Side::Left);
+    let right_arm = at(&body, Kind::Arm, Side::Right);
+    let left_leg = at(&body, Kind::Leg, Side::Left);
+    let right_leg = at(&body, Kind::Leg, Side::Right);
+    assert_eq!(body.traversal(), crate::core::pathing::Traversal { swim: true, climb: true });
+    body.force_state(left_arm, State::Missing);
+    body.force_state(left_leg, State::Missing);
+    body.force_state(right_leg, State::Missing);
+    assert!(!body.traversal().swim);
+    assert!(!body.traversal().climb);
+    body.force_state(left_leg, State::Fitted { item: "peg".into(), efficiency: 0.5 });
+    assert!(body.traversal().swim);
+    assert!(!body.traversal().climb);
+    body.force_state(left_arm, State::Fitted { item: "bionic".into(), efficiency: 1.25 });
+    assert!(body.traversal().climb);
+    body.force_state(right_arm, State::Fitted { item: "damaged".into(), efficiency: 0.49 });
+    assert!(!body.traversal().climb);
+}
+
+#[test]
+fn injured_leg_below_half_no_longer_counts_for_swimming() {
+    let mut body = Body::new();
+    for side in [Side::Left, Side::Right] {
+        let arm = at(&body, Kind::Arm, side);
+        body.force_state(arm, State::Missing);
+    }
+    let leg = at(&body, Kind::Leg, Side::Left);
+    assert!(body.traversal().swim);
+    body.hurt(leg, 18.0, Damage::Stab);
+    assert!(body.leg_efficiency(Side::Left) < 0.5);
+    assert!(!body.traversal().swim);
+}
+
 /// Drops fresh stumps, so a test of what a lost part costs is not also counting their pain.
 fn closed(b: &mut Body) -> &mut Body {
     for p in b.parts.iter_mut() {
