@@ -1747,7 +1747,7 @@
   "ui.foundry_settlements.event_researched": "%s researched",
   "ui.foundry_settlements.event_raid": "%s raiders came",
   "ui.foundry_settlements.event_fire": "A fire burnt %s blocks",
-  "ui.foundry_settlements.event_boss": "%s",
+  "ui.foundry_settlements.event_boss": "Boss slain: %s",
   "ui.foundry_settlements.room_imp": "Impressiveness: %s (%s)",
   "ui.foundry_settlements.research_hours": "Time: %s h",
   "block.foundry_settlements.named_grave": "Named Grave",
