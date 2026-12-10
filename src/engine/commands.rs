@@ -668,7 +668,7 @@ fn sheet(camp: &Camp, w: &world::SunriseWorld<'_, '_>, id: ColonistId) -> Vec<Te
         let ticks = draw.map_or_else(|| "inactive".to_owned(), |d| format!("{}/{}", w.time().saturating_sub(d.started_at), d.duration_ticks));
         let ammo = w.ranged_ammo(id).unwrap_or_else(|| "none".to_owned());
         lines.push(tr!("message.foundry_settlements.sheet_archer", "Archer: draw target %s, ticks %s, live ammo %s", target, ticks, ammo));
-        if let Some(outcome) = camp.bow_last_release(id) { lines.push(text(&format!("Archer last release: {outcome}"))); }
+        if let Some(outcome) = camp.bow_last_release(id) { lines.push(tr!("message.foundry_settlements.sheet_archer_release", "Archer last release: %s", outcome)); }
     }
     let mut bonds: Vec<Line> = c
         .bonds

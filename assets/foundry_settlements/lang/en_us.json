@@ -103,6 +103,7 @@
   "message.foundry_settlements.sheet_vitals": "Health %s, food %s, rest %s",
   "message.foundry_settlements.sheet_gear": "Gear: %s",
   "message.foundry_settlements.sheet_archer": "Archer: draw target %s, ticks %s, live ammo %s",
+  "message.foundry_settlements.sheet_archer_release": "Archer last release: %s",
   "message.foundry_settlements.sheet_bonds": "Bonds: %s",
   "message.foundry_settlements.sheet_memory": "  - %s",
   "message.foundry_settlements.found_overworld_only": "Camps can only be founded in the overworld for now.",
