@@ -144,6 +144,23 @@ pub fn abandon(host: &mut dyn ServerHost, level: LevelRef, rider_uuid: u128, hor
     remove_pair(host, level, rider_uuid, horse_uuid)
 }
 
+fn remove_from_snapshot(records: &mut Vec<StoredRecord>, dimension: &str, snapshot: &[RecoveryRecord], rider_uuid: u128, horse_uuid: u128) -> bool {
+    if records_in_dimension(records, dimension).as_deref() != Some(snapshot) { return false; }
+    let rider_uuid = rider_uuid.to_string();
+    let horse_uuid = horse_uuid.to_string();
+    let before = records.len();
+    records.retain(|r| r.dimension != dimension || r.rider_uuid != rider_uuid || r.horse_uuid != horse_uuid);
+    records.len() != before
+}
+
+pub fn abandon_from_snapshot(host: &mut dyn ServerHost, level: LevelRef, snapshot: &[RecoveryRecord], rider_uuid: u128, horse_uuid: u128) -> bool {
+    let Some(dimension) = level.dimension().id(&*host).map(str::to_owned) else { return false };
+    let Some(mut records) = load_valid(host) else { return false };
+    if !remove_from_snapshot(&mut records, &dimension, snapshot, rider_uuid, horse_uuid) { return false; }
+    let Some(data) = encode(&records) else { return false };
+    SAVED.get().is_some_and(|key| key.set(host, Holder::Level, data).is_ok())
+}
+
 fn remove_pair(host: &mut dyn ServerHost, level: LevelRef, rider_uuid: u128, horse_uuid: u128) -> bool {
     let Some(dimension) = level.dimension().id(&*host).map(str::to_owned) else { return false };
     let Some(mut records) = load(host) else { return false };
@@ -155,6 +172,29 @@ fn remove_pair(host: &mut dyn ServerHost, level: LevelRef, rider_uuid: u128, hor
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn snapshot_abandon_rejects_wrong_pair_and_stale_snapshot() {
+        let mut records = vec![StoredRecord { dimension: "a".into(), rider_uuid: "1".into(), horse_uuid: "2".into(), last_good: [0; 3] }];
+        let snapshot = records_in_dimension(&records, "a").unwrap();
+        assert!(!remove_from_snapshot(&mut records, "a", &snapshot, 1, 3));
+        assert!(!remove_from_snapshot(&mut records, "a", &[], 1, 2));
+        assert_eq!(records_in_dimension(&records, "a"), Some(snapshot));
+    }
+
+    #[test]
+    fn snapshot_abandon_removes_duplicates_and_preserves_conflicts() {
+        let mut records = vec![
+            StoredRecord { dimension: "a".into(), rider_uuid: "1".into(), horse_uuid: "2".into(), last_good: [0; 3] },
+            StoredRecord { dimension: "a".into(), rider_uuid: "1".into(), horse_uuid: "3".into(), last_good: [1; 3] },
+            StoredRecord { dimension: "a".into(), rider_uuid: "1".into(), horse_uuid: "2".into(), last_good: [2; 3] },
+            StoredRecord { dimension: "b".into(), rider_uuid: "1".into(), horse_uuid: "2".into(), last_good: [3; 3] },
+        ];
+        let snapshot = records_in_dimension(&records, "a").unwrap();
+        assert!(remove_from_snapshot(&mut records, "a", &snapshot, 1, 2));
+        assert_eq!(records_in_dimension(&records, "a"), Some(vec![snapshot[1].clone()]));
+        assert_eq!(records_in_dimension(&records, "b").unwrap().len(), 1);
+    }
 
     #[test]
     fn old_save_and_round_trip() {
