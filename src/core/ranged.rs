@@ -130,6 +130,10 @@ fn away(pos: Vec3, threat: Vec3, degrees: f64, reach: f64) -> Pos {
 }
 
 impl Camp {
+    pub fn bow_draw_target(&self, id: ColonistId) -> Option<u128> {
+        self.rt.bow_draws.target(self.colonists[self.index(id)?].uuid)
+    }
+
     pub fn bow_draw_cue(&self, id: ColonistId, now: u64) -> Option<super::bow_draw::DrawCue> {
         let i = self.index(id)?;
         let cue = self.rt.bow_draws.get(self.colonists[i].uuid)?;
