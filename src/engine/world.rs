@@ -1715,38 +1715,30 @@ impl World for SunriseWorld<'_, '_> {
         let host: &dyn Host = &**host;
         let uuid = *self.uuids.get(&c).ok_or(Reason::Unloaded)?;
         let cargo = self.cargo.get_mut(&uuid).ok_or(Reason::Unloaded)?;
-        let apple = cargo.take_one(host, "minecraft:golden_apple").ok_or_else(|| Reason::WaitingFor("minecraft:golden_apple".into()))?;
-        if cargo.take_one(host, medicine).is_none() {
-            cargo.add(apple);
-            return Err(Reason::WaitingFor(medicine.into()));
-        }
+        let mut staged = Cargo { stacks: cargo.stacks.clone(), ..Default::default() };
+        staged.take_one(host, "minecraft:golden_apple").ok_or_else(|| Reason::WaitingFor("minecraft:golden_apple".into()))?;
+        staged.take_one(host, medicine).ok_or_else(|| Reason::WaitingFor(medicine.into()))?;
+        cargo.stacks = staged.stacks;
         Ok(())
     }
 
     fn craft(&mut self, c: ColonistId, recipe: &Recipe) -> Result<(), Reason> {
-        // The game's recipe makes the output (components and all); the inputs come out of cargo.
         let output = self.stack_of(&recipe.output, recipe.count).ok_or_else(|| Reason::Refused("unknown output".into()))?;
-        let mut taken = Vec::new();
+        let host = self.host.borrow();
+        let host: &dyn Host = &**host;
+        let uuid = *self.uuids.get(&c).ok_or(Reason::Unloaded)?;
+        let cargo = self.cargo.get_mut(&uuid).ok_or(Reason::Unloaded)?;
+        let mut staged = Cargo { stacks: cargo.stacks.clone(), ..Default::default() };
         for (item, n) in &recipe.inputs {
             for _ in 0..*n {
-                match self.consume(c, item) {
-                    Ok(()) => taken.push(item.clone()),
-                    Err(e) => {
-                        for t in taken {
-                            if let Some(s) = self.stack_of(&t, 1) {
-                                if let Some(cargo) = self.cargo_mut(c) {
-                                    cargo.add(s);
-                                }
-                            }
-                        }
-                        return Err(e);
-                    }
-                }
+                staged.take_one(host, item).ok_or_else(|| Reason::WaitingFor(item.clone()))?;
             }
         }
-        if let Some(cargo) = self.cargo_mut(c) {
-            cargo.add(output);
+        if staged.inv_free(host, &ItemResource::of(&output)) < output.count() {
+            return Err(Reason::NoStorageSpace);
         }
+        staged.inv_add(host, &output);
+        cargo.stacks = staged.stacks;
         Ok(())
     }
     fn give(&mut self, c: ColonistId, item: &str, label: Option<&str>) -> Result<(), Reason> {
@@ -2038,12 +2030,21 @@ impl World for SunriseWorld<'_, '_> {
             Ok(None) => return Err(Reason::Refused("no fishing table".into())),
             Err(e) => return Err(Reason::Refused(format!("{e:?}"))),
         };
+        let host = self.host.borrow();
+        let uuid = *self.uuids.get(&c).ok_or(Reason::Unloaded)?;
+        let cargo = self.cargo.get_mut(&uuid).ok_or(Reason::Unloaded)?;
+        let mut staged = Cargo { stacks: cargo.stacks.clone(), ..Default::default() };
         let mut caught = Vec::new();
         for stack in stacks {
-            let Some(item) = stack.item().id(&**self.host.borrow()).map(str::to_owned) else { continue };
+            let item = stack.item().id(&**host).ok_or_else(|| Reason::Refused("unknown loot".into()))?.to_owned();
+            if staged.inv_free(&**host, &ItemResource::of(&stack)) < stack.count() {
+                return Err(Reason::NoStorageSpace);
+            }
+            staged.inv_add(&**host, &stack);
             caught.push((item, stack.count()));
-            self.cargo_mut(c).ok_or(Reason::Unloaded)?.add(stack);
         }
+        cargo.stacks = staged.stacks;
+        drop(host);
         self.gesture(c, at, true);
         Ok(caught)
     }
@@ -2066,7 +2067,15 @@ impl World for SunriseWorld<'_, '_> {
             .item_key(&Identifier::parse(item_id).map_err(|_| Reason::Refused("bad item".into()))?)
             .ok_or_else(|| Reason::Refused("unknown ink sac".into()))?;
         let stack = ItemStack::new(key, 1).ok_or_else(|| Reason::Refused("empty stack".into()))?;
-        self.cargo_mut(c).ok_or(Reason::Unloaded)?.add(stack);
+        {
+            let host = self.host.borrow();
+            let uuid = *self.uuids.get(&c).ok_or(Reason::Unloaded)?;
+            let cargo = self.cargo.get_mut(&uuid).ok_or(Reason::Unloaded)?;
+            if cargo.inv_free(&**host, &ItemResource::of(&stack)) < stack.count() {
+                return Err(Reason::NoStorageSpace);
+            }
+            cargo.inv_add(&**host, &stack);
+        }
         let at = [f64::from(water[0]) + 0.5, f64::from(water[1]) + 0.5, f64::from(water[2]) + 0.5];
         self.gesture(c, at, true);
         Ok(vec![(item_id.to_owned(), 1)])
