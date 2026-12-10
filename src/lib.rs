@@ -18,6 +18,10 @@ struct Mod;
 
 #[mod_api::sunrise_mod]
 impl Hooks for Mod {
+    fn container_loot_filled(&self, level: &dyn LevelHost, event: &mut ContainerLootFilledEvent<'_, '_>) {
+        engine::revival::container_loot_filled(level, event);
+    }
+
     fn register(&self, r: &mut dyn Registrar, cx: &RegistrationContext) {
         engine::register(r, cx);
     }
@@ -437,6 +441,7 @@ impl Hooks for Mod {
         engine::placement::client_tick(host);
         engine::preview::client_tick(host);
         engine::zone_tool::client_tick(&*host);
+        engine::hitscan::debug::client_tick(&*host);
         engine::gore_client::client_tick(host);
         engine::animals::lying_client::client_tick(host);
         engine::burns::client_tick(host);
@@ -454,6 +459,7 @@ impl Hooks for Mod {
         engine::corpse_render::clear();
         engine::animals::lying_client::clear();
         engine::zone_tool::clear_client();
+        engine::hitscan::debug::clear_client();
     }
 
     fn render_gui_post(&self, host: &dyn ClientHost, event: &mut RenderGuiPostEvent<'_>) {
@@ -491,11 +497,10 @@ impl Hooks for Mod {
     fn input_key(&self, host: &mut dyn ClientHost, event: &mut InputKeyEvent<'_>) {
         engine::deconstruct::input_key(host, event);
         engine::zone_tool::input_key(host, event);
-        engine::placement::input_key(host, event);
     }
 
     fn screen_opening(&self, _host: &dyn ClientHost, _event: &mut ScreenOpeningEvent<'_>) -> Option<ScreenOpening> {
-        engine::deconstruct::screen_opening().or_else(engine::placement::screen_opening)
+        engine::deconstruct::screen_opening()
     }
 
     /// GORE: the player flipped a setting; drop the cached mode (client).
@@ -507,6 +512,7 @@ impl Hooks for Mod {
     fn submit_custom_geometry(&self, host: &dyn ClientHost, event: &mut SubmitCustomGeometryEvent<'_>) {
         engine::preview::draw(host, event.view, event.draw);
         engine::zone_tool::draw(host, event.draw);
+        engine::hitscan::debug::draw(event.draw);
     }
 
     /// The wheel scrolls a Foundry window's list or columns.
@@ -514,8 +520,18 @@ impl Hooks for Mod {
         engine::window::wheel(event)
     }
 
-    fn screen_key_pressed_pre(&self, _host: &mut dyn ClientHost, event: &mut ScreenKeyPressedPreEvent<'_>) -> Flow {
+    fn screen_key_pressed_pre(&self, host: &mut dyn ClientHost, event: &mut ScreenKeyPressedPreEvent<'_>) -> Flow {
+        if engine::keys::screen_key(host, event) == Flow::Cancel { return Flow::Cancel; }
         engine::window::key_pressed(event)
+    }
+
+    fn screen_render_pre(&self, _host: &dyn ClientHost, event: &mut ScreenRenderPreEvent<'_>) -> Flow {
+        engine::window::render_pre(event);
+        Flow::Continue
+    }
+
+    fn screen_transparent_background(&self, _host: &dyn ClientHost, event: &mut ScreenTransparentBackgroundEvent<'_>) -> Flow {
+        engine::window::transparent_background(event)
     }
 
     fn screen_char_typed_pre(&self, _host: &mut dyn ClientHost, event: &mut ScreenCharTypedPreEvent<'_>) -> Flow {
@@ -805,6 +821,7 @@ impl Hooks for Mod {
         engine::markers::forget(event.player);
         engine::burns::forget(event.player);
         engine::zone_tool::forget(event.player);
+        engine::hitscan::debug::forget(event.player);
     }
 }
 

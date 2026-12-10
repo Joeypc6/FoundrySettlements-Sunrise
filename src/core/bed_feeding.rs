@@ -63,15 +63,14 @@ impl Camp {
     pub(crate) fn patient_meal(&self, w: &dyn World, carrier: Option<ColonistId>, near: Pos, now: u64) -> Option<MealAt> {
         let mut found: Vec<((bool, bool, u8, u32, u32), MealAt)> = Vec::new();
         let rank = |blocked: bool, item: &str, place: u8, d: u32| (blocked, !is_prepared(item), place, d, u32::MAX - nutrition(item).unwrap_or(0));
-        let boxes = self.rt.stations.iter().map(|&p| (p, true)).chain(self.ledger_containers().into_iter().map(|p| (p, false)));
+        let boxes = self.rt.stations.iter().map(|&p| (p, true)).chain(self.food_supply_containers(w).into_iter().map(|p| (p, false)));
         for (pos, station) in boxes {
-            if !station && w.is_colony_storage(pos) && !self.may_use_colony_chest(w, pos) { continue; }
             let blocked = carrier.is_some_and(|c| self.rt.no_path.contains_key(&(c, pos)));
             for item in w.container(pos).unwrap_or_default().into_keys() {
                 // A station's raw items are its input.
                 let edible = nutrition(&item).is_some() && (!station || is_prepared(&item));
                 if edible && self.available(w, pos, &item) > 0 && !self.rotten_in(pos, &item, now) {
-                    found.push((rank(blocked, &item, if station { 0 } else { 2 }, manhattan(pos, near)), (Some(pos), item)));
+                    found.push((rank(blocked, &item, if station { 0 } else if self.rt.stockpiles.contains(&pos) { 2 } else { 3 }, manhattan(pos, near)), (Some(pos), item)));
                 }
             }
         }

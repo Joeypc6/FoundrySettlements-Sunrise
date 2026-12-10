@@ -14,6 +14,8 @@ struct Mock {
     /// Arrows loosed: who, and with what velocity.
     shots: Vec<(ColonistId, Vec3)>,
     shot_meta: Vec<(String, String)>,
+    missing_ranged_identity: bool,
+    ranged_identity_offset: u128,
     time: u64,
     day_time: Option<u64>,
     night: bool,
@@ -24,6 +26,7 @@ struct Mock {
     pos: HashMap<ColonistId, Vec3>,
     target: HashMap<ColonistId, Pos>,
     cargo: HashMap<ColonistId, Counts>,
+    refuse_cargo_replacement: bool,
     /// Colonists that can't move (no path).
     frozen: Vec<ColonistId>,
     asleep: HashMap<ColonistId, Pos>,
@@ -191,13 +194,17 @@ struct RaidMock {
 }
 
 impl World for Mock {
+    fn ranged_target_uuid(&self, handle: u64) -> Option<u128> {
+        (!self.missing_ranged_identity && self.creatures.iter().any(|c| c.handle == handle)).then_some(u128::from(handle) + self.ranged_identity_offset)
+    }
     fn item_in_tag(&self, item: &str, tag: &str) -> bool {
         tag == crate::core::ranged::WEAPONS && matches!(item, "minecraft:bow" | "minecraft:crossbow")
     }
-    fn shoot(&mut self, c: ColonistId, _from: Vec3, velocity: Vec3, arrow: &str, weapon: &str) -> Result<(), Reason> {
+    fn shoot(&mut self, c: ColonistId, _from: Vec3, velocity: Vec3, arrow: &str, weapon: &str, wear: i32) -> Result<(), Reason> {
         self.consume(c, arrow)?;
         self.shots.push((c, velocity));
         self.shot_meta.push((arrow.to_owned(), weapon.to_owned()));
+        let _ = self.wear_tool(c, weapon, wear);
         Ok(())
     }
     fn raider_spawn(&mut self, raider: &raids::Spawn) -> Vec<u128> {
@@ -862,11 +869,29 @@ impl World for Mock {
         self.given_quality.push((c, item.to_owned(), quality));
         self.give(c, item, label)
     }
+    fn replace_garment_quality(&mut self, c: ColonistId, item: &str, quality: garments::Quality) -> Result<(), Reason> {
+        if self.cargo(c).get(item).copied().unwrap_or(0) == 0 {
+            return Err(Reason::WaitingFor(item.to_owned()));
+        }
+        self.given_quality.push((c, item.to_owned(), quality));
+        Ok(())
+    }
     fn garment_stock(&self, stockpiles: &[Pos], colonists: &[ColonistId]) -> Vec<(String, garments::Quality, u32)> {
         match &self.stock_quality {
             Some(v) => v.clone(),
             None => quality_stack::stock_from_counts(self, stockpiles, colonists),
         }
+    }
+    fn replace_cargo_item(&mut self, c: ColonistId, input: &str, output: &str) -> Result<(), Reason> {
+        if self.refuse_cargo_replacement {
+            return Err(Reason::NoStorageSpace);
+        }
+        if self.cargo(c).get(input).copied().unwrap_or(0) == 0 {
+            return Err(Reason::WaitingFor(input.into()));
+        }
+        self.consume(c, input)?;
+        add(self.cargo.entry(c).or_default(), output, 1);
+        Ok(())
     }
     fn consume(&mut self, c: ColonistId, item: &str) -> Result<(), Reason> {
         if sub(self.cargo.entry(c).or_default(), item, 1) == 0 {

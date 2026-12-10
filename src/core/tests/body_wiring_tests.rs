@@ -57,6 +57,28 @@ fn hit_lowers_health_fraction_and_entity() {
 }
 
 #[test]
+fn camp_uses_native_resolved_damage_for_targeted_wounds() {
+    for (armour, fin) in [
+        (Some([(0.0, 0.0), (20.0, 0.0), (0.0, 0.0), (0.0, 0.0)]), 2.0),
+        (None, 6.0),
+        (Some([(0.0, 0.0), (20.0, 0.0), (0.0, 0.0), (0.0, 0.0)]), 0.0),
+    ] {
+        let mut m = Mock::default();
+        let mut camp = camp_with(1, &mut m);
+        m.armour = armour;
+        let torso = camp.colonists[0].body.find(Kind::Torso, Side::Center).unwrap();
+        let mut hit = blow("minecraft:mob_attack", Some("minecraft:iron_sword"), 6.0);
+        hit.fin = fin;
+        hit.part = Some((Kind::Torso, Side::Center));
+        camp.apply_hits(0, &mut m, vec![hit], 100);
+        let body = &camp.colonists[0].body;
+        let damage: f32 = body.parts[torso].injuries.iter().map(|injury| injury.hp).sum();
+        assert!(near(damage, fin * body::DAMAGE_SCALE), "{damage} vs {fin}");
+        assert!(body.parts.iter().enumerate().all(|(i, part)| i == torso || part.injuries.is_empty()));
+    }
+}
+
+#[test]
 fn hits_scale_vanilla_damage_to_body_points() {
     let mut b = Body::new();
     let torso = b.find(Kind::Torso, Side::Center).unwrap();

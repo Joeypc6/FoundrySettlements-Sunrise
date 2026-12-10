@@ -8,7 +8,7 @@
 //! social (`social.rs`). Banish asks to be confirmed on a page the strip doesn't show.
 
 use super::build::Targets;
-use super::paper::{PartState, PaperView, Row, Rows, Tone};
+use super::paper::{PartState, PaperView, Row, RowButton, Rows, Tone};
 use super::registry::{self, Subject, TabCtx, TabDef, Window};
 use super::view::{Body, Txt, View};
 use crate::core::body::Flow;
@@ -67,6 +67,12 @@ pub const GEAR: TabDef = TabDef::rows(Window::Body, "foundry:body/gear", "invent
     }
 })
 .visible(member);
+pub const INVENTORY: TabDef = TabDef::rows(Window::Body, "foundry:body/inventory", "inventory", "ui.foundry_settlements.body_tab_inventory", 650, 20, |b, x| {
+    if let Some(c) = x.colonist() {
+        inventory(b, c, x.live)
+    }
+})
+.visible(member);
 pub const CONFIRM: TabDef = TabDef::rows(Window::Body, "foundry:body/banish_confirm", "main", "ui.foundry_settlements.body_banish", u16::MAX, 17, |b, x| {
     if let Some(c) = x.colonist() {
         confirm(b, c)
@@ -96,13 +102,134 @@ pub fn view(camp: &Camp, screen: Screen, viewer: u128, live: &Live, scroll: u16)
     let sub = Txt::from(line!("screen.foundry_settlements.sheet_role_mood", "%s - %s", role, people::mood_line(c.mood)));
     let rows = std::mem::take(&mut b.rows);
     let clicks = std::mem::take(&mut b.clicks);
-    let paper = PaperView { tab, title: title.clone(), sub, row_h, rows, back: true };
+    let paper = PaperView { offer_base: 0, tab, title: title.clone(), sub, row_h, rows, back: true };
     let view = View { title, scroll, manage: camp.can(viewer, Action::ManageHuts), edit_perms: camp.can(viewer, Action::EditPermissions), hidden_tabs: 0, body: Body::Colonist(paper) };
     Some((view, super::paper::targets(screen, clicks)))
 }
 
 fn lit(s: impl Into<String>) -> Txt {
     Txt::lit(s)
+}
+
+fn inventory(b: &mut Rows, c: &Colonist, live: &Live) {
+    b.push(Row::Header(Txt::key("ui.foundry_settlements.body_gear")));
+    let equipped = live.gear.iter().find(|(id, _)| *id == c.id).map(|(_, gear)| gear.as_slice()).unwrap_or_default();
+    for slot in [Slot::MainHand, Slot::OffHand, Slot::Head, Slot::Chest, Slot::Legs, Slot::Feet] {
+        let label = Txt::from(crate::core::screens::slot_line(slot));
+        if let Some((_, item)) = equipped.iter().find(|(s, _)| *s == slot) {
+            b.push(Row::Goods { icon: item.clone(), title: lit(item), sub: lit(""), value: label, tone: Tone::Ink, buttons: vec![], tip: None });
+        } else {
+            b.push(Row::Pair { left: label, right: Txt::key("ui.foundry_settlements.inventory_empty"), tone: Tone::Muted });
+        }
+    }
+    let stacks = live.inventory.iter().find(|(id, _)| *id == c.id).map(|(_, stacks)| stacks.as_slice()).unwrap_or_default();
+    let snapshots = live.cargo_snapshots.iter().find(|(id, _)| *id == c.id).map(|(_, snapshots)| snapshots.as_slice()).unwrap_or_default();
+    for slot in 0..15 {
+        if let Some((item, count)) = stacks.get(slot) {
+            let snapshot = snapshots.get(slot).and_then(|s| s.clone());
+            let buttons = if b.camp.can(b.viewer, Action::ManageHuts) {
+                vec![RowButton { label: Txt::key("perm.action.toss_item"), tip: None, right: false, enabled: snapshot.is_some(), marked: false }]
+            } else {
+                vec![]
+            };
+            let row = Row::Goods { icon: item.clone(), title: lit(item), sub: lit(""), value: lit(format!("{}: x{}", slot + 1, count)), tone: Tone::Ink, buttons, tip: None };
+            if let Some(snapshot) = snapshot.filter(|_| b.camp.can(b.viewer, Action::ManageHuts)) {
+                b.act(row, Click::CargoDrop { id: c.id, slot, snapshot });
+            } else { b.push(row); }
+        } else {
+            b.push(Row::Pair { left: lit(format!("{}", slot + 1)), right: Txt::key("ui.foundry_settlements.inventory_empty"), tone: Tone::Muted });
+        }
+    }
+    if stacks.len() > 15 {
+        b.push(Row::Header(Txt::key("ui.foundry_settlements.inventory_overflow")));
+        for (item, count) in &stacks[15..] {
+            b.push(Row::Goods { icon: item.clone(), title: lit(item), sub: lit(""), value: lit(format!("x{count}")), tone: Tone::Ink, buttons: vec![], tip: None });
+        }
+    }
+}
+
+#[cfg(test)]
+mod inventory_tests {
+    use super::*;
+    use crate::core::ui::paper_tests::{built, camp, en};
+
+    #[test]
+    fn inventory_is_ordered_read_only_and_separates_overflow() {
+        let (camp, _, id) = camp();
+        let screen = open(id, &INVENTORY);
+        let (empty, targets) = built(&camp, screen, &Live::default());
+        assert_eq!(empty.rows.len(), 22);
+        assert!(matches!(empty.rows[0], Row::Header(_)));
+        assert!(empty.rows[1..].iter().all(|row| matches!(row, Row::Pair { .. })));
+        for (row, slot) in empty.rows[1..7].iter().zip([Slot::MainHand, Slot::OffHand, Slot::Head, Slot::Chest, Slot::Legs, Slot::Feet]) {
+            assert!(matches!(row, Row::Pair { left, right, .. } if *left == Txt::from(crate::core::screens::slot_line(slot)) && *right == Txt::key("ui.foundry_settlements.inventory_empty")));
+        }
+        assert!(targets.rows.iter().all(|click| *click == Click::Nothing));
+
+        let mut stacks = vec![("minecraft:stone".to_owned(), 64); 15];
+        stacks[1] = ("example:widget".to_owned(), 7);
+        stacks.push(("minecraft:diamond".to_owned(), 3));
+        let live = Live { inventory: vec![(id, stacks)], ..Default::default() };
+        let (paper, targets) = built(&camp, screen, &live);
+        assert!(matches!(&paper.rows[8], Row::Goods { icon, value, .. } if icon == "example:widget" && en(value) == "2: x7"));
+        assert!(matches!(&paper.rows[8], Row::Goods { buttons, .. } if buttons.len() == 1 && !buttons[0].enabled));
+        assert!(matches!(&paper.rows[22], Row::Header(text) if en(text) == "Retained legacy overflow"));
+        assert!(matches!(&paper.rows[23], Row::Goods { icon, value, buttons, .. } if icon == "minecraft:diamond" && en(value) == "x3" && buttons.is_empty()));
+        assert!(targets.rows.iter().all(|click| *click == Click::Nothing));
+        let (outside, _) = view(&camp, screen, 999, &live, 0).unwrap();
+        assert!(matches!(outside.body, Body::Colonist(ref page) if page.tab == super::super::sheet::NO_TAB));
+    }
+
+    #[test]
+    fn inventory_drop_targets_the_exact_offered_stack() {
+        let (camp, _, id) = camp();
+        let screen = open(id, &INVENTORY);
+        let live = Live {
+            inventory: vec![(id, vec![("minecraft:stone".into(), 4)])],
+            cargo_snapshots: vec![(id, vec![Some(vec![1, 2, 3])])],
+            ..Default::default()
+        };
+        let (paper, targets) = built(&camp, screen, &live);
+        assert!(matches!(&paper.rows[7], Row::Goods { buttons, .. } if buttons[0].enabled));
+        assert_eq!(targets.rows[7], Click::CargoDrop { id, slot: 0, snapshot: vec![1, 2, 3] });
+        let (mut sent, _) = view(&camp, screen, camp.owner, &live, 0).unwrap();
+        let Body::Colonist(ref mut page) = sent.body else { panic!("colonist page") };
+        page.offer_base = 5000;
+        let received = super::super::view::View::decode(&sent.encode()).unwrap();
+        let env = super::super::compose::Env { measure: &|s| s.len() as f32 * 6.0, tr: &|_| None, pointer: [0.0, 0.0], pressed: None };
+        let frame = super::super::compose::compose_at(&received, 7, 0, &env);
+        assert!(frame.hits.iter().any(|hit| matches!(hit.target, super::super::compose::Target::Send(button) if button.act == super::super::ids::Act::CargoOffer && ((u32::from(button.scroll) << 12) | u32::from(button.row)) == 5007)));
+
+        let (outside, targets) = view(&camp, screen, 999, &live, 0).unwrap();
+        assert!(targets.rows.iter().all(|click| *click == Click::Nothing));
+        assert!(matches!(outside.body, Body::Colonist(_)));
+    }
+
+    #[test]
+    fn equipment_slots_are_ordered_and_separate_from_cargo() {
+        let (camp, _, id) = camp();
+        let gear = [
+            (Slot::Feet, "minecraft:iron_boots"),
+            (Slot::OffHand, "minecraft:shield"),
+            (Slot::Chest, "minecraft:iron_chestplate"),
+            (Slot::MainHand, "minecraft:iron_sword"),
+            (Slot::Legs, "minecraft:iron_leggings"),
+            (Slot::Head, "minecraft:iron_helmet"),
+        ];
+        let live = Live {
+            gear: vec![(id, gear.into_iter().map(|(slot, item)| (slot, item.to_owned())).collect())],
+            inventory: vec![(id, vec![("minecraft:stone".into(), 64); 15])],
+            ..Default::default()
+        };
+        let (paper, targets) = built(&camp, open(id, &INVENTORY), &live);
+        let expected = ["minecraft:iron_sword", "minecraft:shield", "minecraft:iron_helmet", "minecraft:iron_chestplate", "minecraft:iron_leggings", "minecraft:iron_boots"];
+        for (row, item) in paper.rows[1..7].iter().zip(expected) {
+            assert!(matches!(row, Row::Goods { icon, .. } if icon == item));
+        }
+        assert_eq!(paper.rows.len(), 22);
+        assert!(paper.rows[7..].iter().all(|row| matches!(row, Row::Goods { icon, .. } if icon == "minecraft:stone")));
+        assert!(targets.rows.iter().all(|click| *click == Click::Nothing));
+    }
 }
 
 fn pct(v: f32) -> u8 {
@@ -124,7 +251,7 @@ fn readonly_card(camp: &Camp, c: &Colonist, screen: Screen, scroll: u16) -> (Vie
     b.push(Row::pair(Txt::key("ui.foundry_settlements.body_mood"), Txt::from(people::mood_line(c.mood))));
     b.push(Row::text(Txt::from(crate::core::screens::doing(c)), Tone::Muted));
     b.push(Row::text(Txt::key("ui.foundry_settlements.card_readonly"), Tone::Muted));
-    let paper = PaperView { tab: super::sheet::NO_TAB, title: title.clone(), sub, row_h: 17, rows: b.rows, back: false };
+    let paper = PaperView { offer_base: 0, tab: super::sheet::NO_TAB, title: title.clone(), sub, row_h: 17, rows: b.rows, back: false };
     let view = View { title, scroll, manage: false, edit_perms: false, hidden_tabs: 0, body: Body::Colonist(paper) };
     (view, super::paper::targets(screen, b.clicks))
 }

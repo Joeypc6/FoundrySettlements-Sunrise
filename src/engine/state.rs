@@ -20,6 +20,95 @@ pub struct Cargo {
 }
 
 impl Cargo {
+    pub const SLOTS: usize = 15;
+
+    fn stack_limit(host: &dyn Host, resource: &ItemResource) -> u32 {
+        let id = ComponentId::new("minecraft:max_stack_size").expect("valid component id");
+        match resource.value(host, &id) {
+            Some(Tag::Int(n)) => u32::try_from(n).unwrap_or(0),
+            _ => 0,
+        }
+    }
+
+    /// Free units for this exact resource; calculate before removing anything from a source.
+    pub fn inv_free(&self, host: &dyn Host, resource: &ItemResource) -> u32 {
+        let limit = Self::stack_limit(host, resource);
+        let merges: u32 = self.stacks.iter().take(Self::SLOTS)
+            .filter(|stack| resource.matches(stack))
+            .fold(0u32, |sum, stack| sum.saturating_add(limit.saturating_sub(stack.count())));
+        merges.saturating_add((Self::SLOTS.saturating_sub(self.stacks.len()) as u32).saturating_mul(limit))
+    }
+
+    /// Adds as many units as fit and returns the accepted count; leave the remainder at its source.
+    pub fn inv_add(&mut self, host: &dyn Host, stack: &ItemStack) -> u32 {
+        let resource = ItemResource::of(stack);
+        let limit = Self::stack_limit(host, &resource);
+        let mut left = stack.count().min(self.inv_free(host, &resource));
+        let accepted = left;
+        for slot in self.stacks.iter_mut().take(Self::SLOTS).filter(|s| resource.matches(s)) {
+            let amount = left.min(limit.saturating_sub(slot.count()));
+            if amount > 0 {
+                slot.set_count(slot.count() + amount).expect("nonempty stack");
+                left -= amount;
+            }
+        }
+        while left > 0 {
+            let amount = left.min(limit);
+            self.stacks.push(resource.to_stack(amount).expect("nonempty stack"));
+            left -= amount;
+        }
+        accepted
+    }
+
+    /// Counts exact matches, including any saved legacy overflow.
+    pub fn inv_count(&self, resource: &ItemResource) -> u32 {
+        self.stacks.iter().filter(|s| resource.matches(s)).fold(0u32, |n, s| n.saturating_add(s.count()))
+    }
+
+    /// Takes one exact resource in slot order, including legacy overflow.
+    pub fn inv_take(&mut self, resource: &ItemResource, amount: u32) -> u32 {
+        let mut left = amount;
+        let mut i = 0;
+        while i < self.stacks.len() && left > 0 {
+            if !resource.matches(&self.stacks[i]) { i += 1; continue; }
+            let taken = left.min(self.stacks[i].count());
+            left -= taken;
+            let remaining = self.stacks[i].count() - taken;
+            if remaining == 0 { self.stacks.remove(i); } else {
+                self.stacks[i].set_count(remaining).expect("nonempty stack");
+                i += 1;
+            }
+        }
+        amount - left
+    }
+
+    /// The retained legacy stacks beyond the normal inventory slots.
+    pub fn inv_overflow(&self) -> &[ItemStack] {
+        &self.stacks[self.stacks.len().min(Self::SLOTS)..]
+    }
+
+    fn migrate_stack(&mut self, host: &dyn Host, stack: ItemStack) {
+        let accepted = self.inv_add(host, &stack);
+        if accepted < stack.count() {
+            let resource = ItemResource::of(&stack);
+            let limit = Self::stack_limit(host, &resource);
+            let mut left = stack.count() - accepted;
+            if limit == 0 { self.stacks.push(resource.to_stack(left).expect("nonempty stack")); return; }
+            for slot in self.stacks.iter_mut().skip(Self::SLOTS).filter(|s| resource.matches(s)) {
+                let amount = left.min(limit.saturating_sub(slot.count()));
+                if amount > 0 {
+                    slot.set_count(slot.count() + amount).expect("nonempty stack");
+                    left -= amount;
+                }
+            }
+            while left > 0 {
+                let amount = left.min(limit);
+                self.stacks.push(resource.to_stack(amount).expect("nonempty stack"));
+                left -= amount;
+            }
+        }
+    }
+
     pub fn add(&mut self, stack: ItemStack) {
         if stack.count() == 0 {
             return;
@@ -96,6 +185,7 @@ pub struct State {
     pub contribution_refunds: Compound,
     pub contribution_refunds_in_flight: HashMap<u128, Tag>,
     pub contribution_refunds_warned: std::collections::HashSet<u128>,
+    pending_cargo: HashMap<u128, PendingCargo>,
     /// Creature handles the camps hold (targets for fights, feeding, shearing) to entity UUIDs.
     pub creatures: HashMap<u64, u128>,
     /// Hits on colonists since the last tick. Hit hooks can't read entities, so the tick resolves them.
@@ -106,6 +196,7 @@ pub struct State {
     pub build_selections: crate::core::build_menu::SelectionState,
     /// W1-abandoned: pending `/foundry abandon` confirmations (player UUID -> (camp key, tick)).
     pub abandon_confirm: HashMap<u128, (super::screens::CampKey, u64)>,
+    pub herd_slaughter_confirm: HashMap<(super::screens::CampKey, u128, u128), std::time::Instant>,
     /// Screens to (re)draw on the next tick: opening a menu inside a click only stages it.
     pub redraw: Vec<(u128, super::screens::CampKey, crate::core::screens::Screen, u16)>,
     /// CFG-rules: the world's rules, saved with the camps.
@@ -140,6 +231,59 @@ pub struct State {
     pub lights: crate::core::lights::LightStore,
     pub dirty: bool,
     pub last_save: u64,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) struct CargoTicket(u64);
+
+struct PendingCargo {
+    stack: ItemStack,
+    ticket: Option<CargoTicket>,
+}
+
+static NEXT_CARGO_TICKET: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
+impl State {
+    pub(crate) fn stage_pending_cargo(&mut self, uuid: u128, stack: ItemStack) -> Result<CargoTicket, ItemStack> {
+        if self.pending_cargo.contains_key(&uuid) { return Err(stack); }
+        let Ok(id) = NEXT_CARGO_TICKET.fetch_update(std::sync::atomic::Ordering::Relaxed, std::sync::atomic::Ordering::Relaxed, |id| id.checked_add(1)) else { return Err(stack) };
+        let ticket = CargoTicket(id);
+        self.pending_cargo.insert(uuid, PendingCargo { stack, ticket: Some(ticket) });
+        Ok(ticket)
+    }
+
+    pub(crate) fn take_pending_cargo(&mut self, uuid: u128, ticket: CargoTicket) -> Option<ItemStack> {
+        if self.pending_cargo.get(&uuid)?.ticket != Some(ticket) { return None; }
+        self.pending_cargo.remove(&uuid).map(|pending| pending.stack)
+    }
+}
+
+pub(crate) fn confirm_herd_slaughter(pending: &mut HashMap<(super::screens::CampKey, u128, u128), std::time::Instant>, camp: &super::screens::CampKey, viewer: u128, animal: u128, now: std::time::Instant) -> bool {
+    pending.retain(|_, at| now.checked_duration_since(*at).is_some_and(|age| age < std::time::Duration::from_secs(5)));
+    let key = (camp.clone(), viewer, animal);
+    if pending.remove(&key).is_some() { true } else { pending.insert(key, now); false }
+}
+
+#[cfg(test)]
+mod herd_confirmation_tests {
+    use super::{State, confirm_herd_slaughter};
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn confirmations_are_scoped_to_world_camp_viewer_animal_and_expire() {
+        let mut world = State::default();
+        let mut other_world = State::default();
+        let camp = (1, "one".to_owned());
+        let other_camp = (1, "two".to_owned());
+        let now = Instant::now();
+        assert!(!confirm_herd_slaughter(&mut world.herd_slaughter_confirm, &camp, 10, 20, now));
+        assert!(!confirm_herd_slaughter(&mut other_world.herd_slaughter_confirm, &camp, 10, 20, now));
+        assert!(!confirm_herd_slaughter(&mut world.herd_slaughter_confirm, &other_camp, 10, 20, now));
+        assert!(!confirm_herd_slaughter(&mut world.herd_slaughter_confirm, &camp, 11, 20, now));
+        assert!(!confirm_herd_slaughter(&mut world.herd_slaughter_confirm, &camp, 10, 21, now));
+        assert!(confirm_herd_slaughter(&mut world.herd_slaughter_confirm, &camp, 10, 20, now + Duration::from_secs(4)));
+        assert!(!confirm_herd_slaughter(&mut world.herd_slaughter_confirm, &camp, 10, 21, now + Duration::from_secs(5)));
+    }
 }
 
 static STATE: Mutex<Option<State>> = Mutex::new(None);
@@ -430,6 +574,17 @@ pub fn load(host: &mut dyn ServerHost, state: &mut State) {
     // VILLAGES-V2: older saves have none
     load_strays(&data, state);
     super::contribution_refunds::load(&data, state);
+    if let Some(Tag::Compound(pending)) = data.get(&key("pending_cargo")) {
+        for (k, v) in pending.iter() {
+            let Ok(name) = k.to_string() else { continue };
+            let Ok(uuid) = u128::from_str_radix(&name, 16) else { continue };
+            let Tag::Compound(nbt) = v else { continue };
+            if let Some(stack) = ItemStack::from_nbt(host, nbt) {
+                state.pending_cargo.insert(uuid, PendingCargo { stack, ticket: None });
+                log::warn!("Foundry Settlements: cargo transfer for {uuid:032x} is unresolved after restart; it will not be replayed");
+            }
+        }
+    }
     if let Some(Tag::Compound(cargo)) = data.get(&key("cargo")) {
         for (k, v) in cargo.iter() {
             let Ok(name) = k.to_string() else { continue };
@@ -439,7 +594,7 @@ pub fn load(host: &mut dyn ServerHost, state: &mut State) {
             for t in list {
                 if let Tag::Compound(s) = t {
                     if let Some(stack) = ItemStack::from_nbt(host, s) {
-                        c.add(stack);
+                        c.migrate_stack(host, stack);
                     }
                 }
             }
@@ -466,6 +621,13 @@ pub fn save(host: &mut dyn ServerHost, state: &mut State) {
         }
     }
     data.insert(key("cargo"), Tag::Compound(cargo));
+    let mut pending = Compound::new();
+    for (uuid, record) in &state.pending_cargo {
+        if let Some(nbt) = record.stack.to_nbt(host) {
+            pending.insert(key(&format!("{uuid:032x}")), Tag::Compound(nbt));
+        }
+    }
+    data.insert(key("pending_cargo"), Tag::Compound(pending));
     // TS4: the placed-part ledger
     data.insert(key("parts"), Tag::ByteArray(super::part_block::encode().into_bytes()));
     // CFG-rules
@@ -511,6 +673,15 @@ fn save_strays(data: &mut Compound, state: &State) {
 #[cfg(test)]
 mod reentrancy_tests {
     use super::*;
+
+    #[test]
+    fn old_save_without_cargo_starts_empty() {
+        let state = State::default();
+        assert!(state.cargo.is_empty());
+        let cargo = Cargo::default();
+        assert!(cargo.stacks.is_empty());
+        assert!(cargo.inv_overflow().is_empty());
+    }
 
     /// A kill fired from inside a command or the tick re-enters the hooks on the thread that holds the state:
     /// `try_with_state` must answer `None` there, not block (the round-106 `/foundry body hit` hang).
@@ -569,4 +740,9 @@ mod reentrancy_tests {
         assert_eq!(reloaded.strays.len(), 1);
         assert_eq!(reloaded.strays[0].name, "Bob");
     }
+}
+
+#[cfg(test)]
+mod cargo_tests {
+    include!("cargo_tests.rs");
 }

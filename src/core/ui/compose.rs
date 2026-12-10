@@ -4,6 +4,7 @@
 //! client runs; the engine only executes the commands on the game's `DrawContext`.
 
 mod paper;
+pub mod build_palette;
 pub mod work;
 
 use super::ids::{Act, Id, Link};
@@ -21,7 +22,7 @@ pub enum Cmd {
     Sprite { tex: String, dst: Rect },
     Fill { rect: Rect, argb: u32 },
     /// Text whose top left is `at`.
-    Text { text: String, at: [f32; 2], argb: u32, shadow: bool },
+    Text { text: String, at: [f32; 2], argb: u32, shadow: bool, scale: f32 },
     /// Item `item`'s icon, `size` square with its top left at `at`.
     Item { item: String, at: [f32; 2], size: f32 },
     /// A tooltip at the pointer.
@@ -147,6 +148,7 @@ pub fn list_geom(view: &View) -> Option<ListGeom> {
         Body::Prison(rows) => Some(ListGeom::fixed([paper::PX + 26.0, 42.0, 330.0, 140.0], 46.0, rows.len())),
         Body::Arrest(rows) => Some(ListGeom::fixed([paper::PX + 26.0, 42.0, 330.0, 154.0], 22.0, rows.len())),
         Body::Stock(p) => Some(paper::stock_geom(p)),
+        Body::BuildPalette(p) => Some(build_palette::geom_default(p)),
         Body::Hut(p) | Body::Colonist(p) | Body::Zones(p) | Body::Trade(p) | Body::Operations(p) | Body::Bench(p) | Body::Letter(p) | Body::Activity(p) | Body::Build(p) | Body::Person(p) => Some(paper::geom(p)),
         Body::Orders(_) | Body::Requests(_) | Body::Rooms(_) | Body::Research(_) => draw_c::geom(view),
         // FACTIONS-EVO U1 (begin)
@@ -170,6 +172,9 @@ pub fn compose_stock(view: &View, scroll: usize, filter: StockFilter<'_>, env: &
 
 /// [`compose`] with the first sideways column to show (the Work window).
 pub fn compose_at(view: &View, scroll: usize, column: usize, env: &Env) -> Frame {
+    if let Body::BuildPalette(p) = &view.body {
+        return build_palette::compose_default(p, view.hidden_tabs, scroll, env);
+    }
     if let Body::Work(w) = &view.body {
         return work::compose(view, w, scroll, column, env);
     }
@@ -286,7 +291,7 @@ impl C<'_> {
 
     fn text(&mut self, s: &str, x: f32, y: f32, argb: u32, shadow: bool) {
         if !s.is_empty() {
-            self.cmds.push(Cmd::Text { text: s.to_owned(), at: [x, y], argb, shadow });
+            self.cmds.push(Cmd::Text { text: s.to_owned(), at: [x, y], argb, shadow, scale: 1.0 });
         }
     }
 

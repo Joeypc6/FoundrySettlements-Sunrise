@@ -9,6 +9,9 @@ use mod_api::*;
 use std::collections::HashMap;
 use std::sync::Mutex;
 
+#[path = "hitbox_debug.rs"]
+pub mod debug;
+
 const PENDING_CAP: usize = 64;
 
 static PENDING_PARTS: Mutex<Option<HashMap<u32, HitPart>>> = Mutex::new(None);
@@ -21,10 +24,11 @@ fn is_arrow(kind: &str) -> bool {
 pub fn target_transform(host: &dyn ServerHost, entity: EntityRef, fallback_pos: [f64; 3]) -> TargetTransform {
     let pos = entity.position(host).unwrap_or(fallback_pos);
     let yaw_deg = entity.body_yaw(host).or_else(|| entity.rotation(host).map(|r| r[0])).unwrap_or(0.0);
+    let (cautious, swimming) = super::pathing::motion_mode(entity);
     let pose = Pose::from_name(
         entity.pose(host),
-        entity.is_crouching(host).unwrap_or(false),
-        entity.is_swimming(host).unwrap_or(false),
+        cautious || entity.is_crouching(host).unwrap_or(false),
+        swimming || entity.is_swimming(host).unwrap_or(false),
     );
     TargetTransform { pos, yaw_deg, pose }
 }
@@ -46,6 +50,7 @@ pub fn take_part(entity_id: u32) -> Option<HitPart> {
 
 /// Clears staged hit-scan parts (server stop / tests).
 pub fn reset() {
+    debug::reset();
     if let Ok(mut guard) = PENDING_PARTS.lock() {
         guard.take();
     }
@@ -69,6 +74,7 @@ pub fn attack_entity(host: &mut dyn ServerHost, event: &AttackEntityEvent<'_>) {
     };
     let dir = hitboxes::look_dir(yaw, pitch);
     let part = hitboxes::resolve_ray(eye, dir, MELEE_MAX_REACH, target);
+    debug::record(player.level(&*host), target, part);
     record_part(target_id, part);
 }
 
@@ -92,5 +98,6 @@ pub fn projectile_impact(host: &mut dyn ServerHost, event: &ProjectileImpactEven
         Some(prev) => hitboxes::resolve_segment(prev, event.at, target),
         None => hitboxes::resolve_point(event.at, target),
     };
+    debug::record(target_entity.level(&*host), target, part);
     record_part(target_id, part);
 }

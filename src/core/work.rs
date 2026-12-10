@@ -6,7 +6,7 @@ use super::body::{ADVANCED_MEDICINE, Body, HERBAL_MEDICINE, INDUSTRIAL_MEDICINE,
 use super::camp::{Camp, TaskKind, ZoneKind, block_of};
 use super::jobs::{Action, Detail, Job, JobKey, Stage, dig_ticks, dig_tool};
 use super::medical_policy::MedicinePolicy;
-use super::{BlockView, COOKABLE, Counts, FUELS, Face, Pos, Reason, Slot, ToolKind, World, manhattan, short};
+use super::{BlockView, COOKABLE, Counts, FUELS, Face, Pos, Reason, Slot, ToolKind, Work, World, manhattan, short};
 
 /// Most open jobs of one kind per zone or station each planning pass (keeps the board small).
 pub const PER_ZONE: usize = 8;
@@ -183,6 +183,7 @@ const TOOL_MATERIALS: [&str; 3] = ["minecraft:iron_ingot", "minecraft:cobbleston
 impl Camp {
     /// Lumber, mining, smithing, guarding, doctoring, research, ranching and machine jobs.
     pub(crate) fn plan_professions(&mut self, w: &dyn World, board: &mut Vec<Job>) {
+        self.plan_colonist_trade(w, board);
         self.plan_forests(w, board);
         self.plan_wild_trees(w, board);
         self.plan_mines(w, board);
@@ -671,6 +672,9 @@ impl Camp {
         }
         let at = job.at;
         match &job.detail {
+            Detail::Trade { trader, item, count, buy } => {
+                stages.push(Stage::timed(at, Action::Trade { trader: *trader, item: item.clone(), count: *count, buy: *buy }, 20));
+            }
             Detail::Chop { .. } => {
                 self.fetch_tool(i, w, ToolKind::Axe, cargo, stages, reserved)?;
                 let stand = self.stand_spot(w, at, [at[0] + 2, at[1], at[2]], i);
@@ -745,6 +749,17 @@ impl Camp {
                 for step in 0..wounds {
                     stages.push(Stage::timed(at, Action::Treat { patient, item: medicine.clone(), step, of: wounds }, 30));
                 }
+            }
+            Detail::Revive => {
+                let JobKey::Revive { corpse } = job.key else { return Err(Reason::Refused("no corpse".into())) };
+                if self.revival_job(corpse, self.revival_marks.contains(&corpse), 1, w).is_none()
+                    || !self.corpses.iter().any(|c| c.id == corpse && c.pos == at)
+                    || self.colonists[i].priorities.get(Work::Doctor).is_none() {
+                    return Err(Reason::Refused("revival unavailable".into()));
+                }
+                self.fetch(w, super::revival::SERUM_ITEM, 1, at, cargo, stages, reserved)?;
+                let from = w.colonist_pos(self.colonists[i].id).map_or(at, block_of);
+                stages.push(Stage::timed(tending_spot(w, at, from), Action::Revive { corpse, pos: at }, 100));
             }
             Detail::Operate { bill, item, medicine } => {
                 let JobKey::Operate { patient, .. } = job.key else { return Err(Reason::Refused("no patient".into())) };

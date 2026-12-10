@@ -77,7 +77,16 @@ pub fn compose(view: &View, p: &PaperView, scroll: usize, env: &Env) -> Frame {
     c.center(&sub, PX + 30.0, 346.0, 32.0, MUTED, false);
     for row in geom.window(scroll) {
         if let Some(r) = geom.row_rect(row, scroll) {
+            let first_hit = c.hits.len();
             c.paper_row(&p.rows[row], (row_act, row), r, row % 2 == 1);
+            if p.offer_base != 0 {
+                let offer = p.offer_base + row as u32;
+                for hit in &mut c.hits[first_hit..] {
+                    if matches!(hit.target, Target::Send(id) if id.act == Act::PaperRow) {
+                        hit.target = Target::Send(crate::core::ui::ids::Id::new(Act::CargoOffer, (offer & 0xfff) as u16).with_scroll((offer >> 12) as u16));
+                    }
+                }
+            }
         }
     }
     c.paper_footer(p.back);

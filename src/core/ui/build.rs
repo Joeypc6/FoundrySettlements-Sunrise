@@ -45,7 +45,7 @@ pub fn view(camp: &Camp, screen: Screen, viewer: u128, live: &Live, scroll: u16)
     let (mut view, mut t) = window(camp, screen, viewer, live, scroll)?;
     if let Some(strip) = view.body.strip() {
         let ctx = TabCtx { camp, viewer, live, subject: Subject::of(camp, screen)? };
-        view.hidden_tabs = registry::hidden(strip, &ctx);
+        view.hidden_tabs |= registry::hidden(strip, &ctx);
         t.ext.hidden_tabs = view.hidden_tabs;
     }
     Some((view, t))
@@ -250,7 +250,7 @@ pub fn reactivate_view(pos: crate::core::Pos, name: &str, story_key: &str, takeo
         marked: false,
     });
     clicks.push(Click::Close);
-    let paper = PaperView {
+    let paper = PaperView { offer_base: 0,
         tab: super::sheet::NO_TAB,
         title: title.clone(),
         sub,
@@ -277,7 +277,9 @@ pub fn resolve(t: &Targets, id: Id) -> Option<Click> {
         return match id.act {
             Act::Close => Some(Click::Close),
             Act::Back => Some(Click::Open(Screen::Camp)),
-            _ => t.rows.get(usize::from(id.row)).cloned().filter(|c| *c != Click::Nothing),
+            Act::PaperRow => t.rows.get(usize::from(id.row)).cloned().filter(|c| *c != Click::Nothing),
+            _ if !matches!(t.screen, Screen::Animals(_)) => t.rows.get(usize::from(id.row)).cloned().filter(|c| *c != Click::Nothing),
+            _ => None,
         };
     }
     if matches!(t.screen, Screen::Letter(_)) {

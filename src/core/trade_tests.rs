@@ -37,6 +37,10 @@ struct M {
     next: u128,
     /// Ticks per step (20 unless a test spans days).
     stride: u64,
+    reject_exchange: bool,
+    storage: std::collections::HashSet<Pos>,
+    foreign: std::collections::HashSet<Pos>,
+    reject_destination: Option<Pos>,
 }
 
 fn add(c: &mut Counts, item: &str, n: u32) {
@@ -68,6 +72,8 @@ impl World for M {
     fn container(&self, p: Pos) -> Option<Counts> {
         self.containers.get(&p).cloned()
     }
+    fn is_colony_storage(&self, p: Pos) -> bool { self.storage.contains(&p) }
+    fn foreign_claim(&self, p: Pos, _own: Pos) -> bool { self.foreign.contains(&p) }
     fn cargo(&self, c: ColonistId) -> Counts {
         self.cargo.get(&c).cloned().unwrap_or_default()
     }
@@ -157,6 +163,104 @@ impl World for M {
         add(c, item, n);
         n
     }
+    fn stock_exchange(&mut self, take: &[(Pos, String, u32)], give: &[(Pos, String, u32)]) -> bool {
+        if give.iter().any(|(pos, _, _)| self.reject_destination == Some(*pos)) { return false; }
+        let mut next = self.containers.clone();
+        for (pos, item, n) in take {
+            let Some(stock) = next.get_mut(pos) else { return false };
+            let have = stock.get(item).copied().unwrap_or(0);
+            if have < *n { return false; }
+            stock.insert(item.clone(), have - n);
+        }
+        for (pos, item, n) in give {
+            let Some(stock) = next.get_mut(pos) else { return false };
+            add(stock, item, *n);
+        }
+        if self.reject_exchange { return false; }
+        self.containers = next;
+        true
+    }
+}
+
+#[test]
+fn colonist_exchange_rechecks_storage_access_before_settlement() {
+    for foreign in [false, true] {
+        let mut m = M::default();
+        let mut camp = camp_with(1, 200, &mut m);
+        m.storage.insert(STOCK);
+        arrived(&mut camp, &mut m, Tr::Bulk);
+        let car = camp.trade.caravan.clone().unwrap();
+        let offer = car.offers[0].clone();
+        camp.trade.limits.insert(offer.item.clone(), traders::TradeLimit { buy_to: Some(offer.lot), sell_to: None });
+        let mut board = Vec::new();
+        camp.plan_colonist_trade(&m, &mut board);
+        assert!(!board.is_empty());
+        if foreign { m.foreign.insert(STOCK); } else { camp.colony_chests.toggle_keep_out(STOCK); }
+        let stock = m.containers.clone();
+        assert!(!camp.colonist_exchange(&mut m, car.uuid, &offer.item, offer.lot, true, 0));
+        assert_eq!(m.containers, stock);
+        assert_eq!(camp.trade.caravan.as_ref(), Some(&car));
+    }
+}
+
+#[test]
+fn colonist_exchange_does_not_deposit_into_excluded_storage() {
+    let mut m = M::default();
+    let mut camp = camp_with(1, 200, &mut m);
+    let excluded = [11, 64, 10];
+    m.containers.insert(excluded, Counts::new());
+    m.storage.insert(excluded);
+    arrived(&mut camp, &mut m, Tr::Bulk);
+    let car = camp.trade.caravan.clone().unwrap();
+    let offer = car.offers[0].clone();
+    camp.trade.limits.insert(offer.item.clone(), traders::TradeLimit { buy_to: Some(offer.lot), sell_to: None });
+    camp.colony_chests.toggle_keep_out(excluded);
+    m.reject_destination = Some(STOCK);
+    let stock = m.containers.clone();
+    assert!(!camp.colonist_exchange(&mut m, car.uuid, &offer.item, offer.lot, true, 0));
+    assert_eq!(m.containers, stock);
+    assert_eq!(camp.trade.caravan.as_ref(), Some(&car));
+}
+
+#[test]
+fn colonist_sale_rechecks_storage_access_before_settlement() {
+    let mut m = M::default();
+    let mut camp = camp_with(1, 200, &mut m);
+    m.storage.insert(STOCK);
+    add(m.containers.get_mut(&STOCK).unwrap(), "minecraft:iron_ingot", 20);
+    arrived(&mut camp, &mut m, Tr::Bulk);
+    let car = camp.trade.caravan.clone().unwrap();
+    camp.trade.limits.insert("minecraft:iron_ingot".into(), traders::TradeLimit { buy_to: None, sell_to: Some(0) });
+    let mut board = Vec::new();
+    camp.plan_colonist_trade(&m, &mut board);
+    let count = match &board[0].detail {
+        super::jobs::Detail::Trade { count, buy: false, .. } => *count,
+        _ => panic!("expected sell job"),
+    };
+    camp.colony_chests.toggle_keep_out(STOCK);
+    let stock = m.containers.clone();
+    assert!(!camp.colonist_exchange(&mut m, car.uuid, "minecraft:iron_ingot", count, false, 0));
+    assert_eq!(m.containers, stock);
+    assert_eq!(camp.trade.caravan.as_ref(), Some(&car));
+}
+
+#[test]
+fn colonist_exchange_rejects_removed_stockpile_zone() {
+    let mut m = M::default();
+    let mut camp = camp_with(1, 200, &mut m);
+    arrived(&mut camp, &mut m, Tr::Bulk);
+    let car = camp.trade.caravan.clone().unwrap();
+    let offer = car.offers[0].clone();
+    camp.trade.limits.insert(offer.item.clone(), traders::TradeLimit { buy_to: Some(offer.lot), sell_to: None });
+    let mut board = Vec::new();
+    camp.plan_colonist_trade(&m, &mut board);
+    assert!(!board.is_empty());
+    camp.zones.retain(|z| z.kind != ZoneKind::Stockpile);
+    assert!(camp.rt.stockpiles.contains(&STOCK));
+    let stock = m.containers.clone();
+    assert!(!camp.colonist_exchange(&mut m, car.uuid, &offer.item, offer.lot, true, 0));
+    assert_eq!(m.containers, stock);
+    assert_eq!(camp.trade.caravan.as_ref(), Some(&car));
 }
 
 impl M {
@@ -331,6 +435,169 @@ fn a_caravan_walks_in_from_the_edge_to_the_meeting_spot() {
     assert!(run(&mut camp, &mut m, 200, |c, _| c.trade.caravan.as_ref().is_some_and(|k| k.met)), "reaches the spot");
     let notes: Vec<String> = camp.rt.jail.notes.iter().map(|l| l.to_english()).collect();
     assert!(notes.iter().any(|n| n.contains("A caravan of")) && notes.iter().any(|n| n.contains("ready to trade")), "{notes:?}");
+}
+
+#[test]
+fn colonist_exchange_rejects_changed_or_removed_limit_after_planning() {
+    let mut m = M::default();
+    let mut camp = camp_with(1, 200, &mut m);
+    arrived(&mut camp, &mut m, Tr::Bulk);
+    let car = camp.trade.caravan.clone().unwrap();
+    let item = car.offers[0].item.clone();
+    camp.trade.limits.insert(item.clone(), traders::TradeLimit { buy_to: Some(4), sell_to: None });
+    let mut board = Vec::new();
+    camp.plan_colonist_trade(&m, &mut board);
+    let (trader, item, count, buy) = match &board[0].detail {
+        super::jobs::Detail::Trade { trader, item, count, buy } => (*trader, item.clone(), *count, *buy),
+        _ => panic!("expected trade job"),
+    };
+    let stock = m.containers.clone();
+    camp.trade.limits.get_mut(&item).unwrap().buy_to = Some(count - 1);
+    assert!(!camp.colonist_exchange(&mut m, trader, &item, count, buy, 0));
+    camp.trade.limits.remove(&item);
+    assert!(!camp.colonist_exchange(&mut m, trader, &item, count, buy, 0));
+    assert_eq!(camp.trade.caravan.as_ref(), Some(&car));
+    assert_eq!(m.containers, stock);
+    assert!(camp.rt.trade.moves.is_empty());
+}
+
+#[test]
+fn colonist_exchange_rejects_stock_changes_after_planning() {
+    let mut m = M::default();
+    let mut camp = camp_with(1, 200, &mut m);
+    arrived(&mut camp, &mut m, Tr::Bulk);
+    let car = camp.trade.caravan.clone().unwrap();
+    let item = car.offers[0].item.clone();
+    camp.trade.limits.insert(item.clone(), traders::TradeLimit { buy_to: Some(4), sell_to: None });
+    let mut board = Vec::new();
+    camp.plan_colonist_trade(&m, &mut board);
+    let (trader, count) = match &board[0].detail {
+        super::jobs::Detail::Trade { trader, count, .. } => (*trader, *count),
+        _ => panic!("expected trade job"),
+    };
+    add(m.containers.get_mut(&STOCK).unwrap(), &item, 1);
+    let stock = m.containers.clone();
+    assert!(!camp.colonist_exchange(&mut m, trader, &item, count, true, 0));
+    assert_eq!(camp.trade.caravan.as_ref(), Some(&car));
+    assert_eq!(m.containers, stock);
+
+    let sell_item = "minecraft:iron_ingot";
+    add(m.containers.get_mut(&STOCK).unwrap(), sell_item, 10);
+    camp.trade.limits.clear();
+    camp.trade.limits.insert(sell_item.into(), traders::TradeLimit { buy_to: None, sell_to: Some(6) });
+    board.clear();
+    camp.plan_colonist_trade(&m, &mut board);
+    let (trader, count) = match &board[0].detail {
+        super::jobs::Detail::Trade { trader, count, buy: false, .. } => (*trader, *count),
+        _ => panic!("expected sell job"),
+    };
+    m.containers.get_mut(&STOCK).unwrap().insert(sell_item.into(), 9);
+    let stock = m.containers.clone();
+    assert!(!camp.colonist_exchange(&mut m, trader, sell_item, count, false, 0));
+    assert_eq!(camp.trade.caravan.as_ref(), Some(&car));
+    assert_eq!(m.containers, stock);
+}
+
+#[test]
+fn colonist_exchange_rejects_failed_transfer_without_settlement() {
+    let mut m = M::default();
+    let mut camp = camp_with(3, 200, &mut m);
+    arrived(&mut camp, &mut m, Tr::Bulk);
+    let car = camp.trade.caravan.clone().unwrap();
+    let offer = car.offers[0].clone();
+    camp.trade.limits.insert(offer.item.clone(), traders::TradeLimit { buy_to: Some(offer.lot), sell_to: None });
+    let stock = m.containers.clone();
+    m.reject_exchange = true;
+    assert!(!camp.colonist_exchange(&mut m, car.uuid, &offer.item, offer.lot, true, 0));
+    assert_eq!(camp.trade.caravan.as_ref(), Some(&car));
+    assert_eq!(m.containers, stock);
+    assert!(camp.rt.trade.moves.is_empty());
+}
+
+#[test]
+fn colonist_exchange_rejects_short_stock_and_departed_trader() {
+    let mut m = M::default();
+    let mut camp = camp_with(3, 200, &mut m);
+    arrived(&mut camp, &mut m, Tr::Bulk);
+    let car = camp.trade.caravan.clone().unwrap();
+    let offer = car.offers[0].clone();
+    camp.trade.limits.insert(offer.item.clone(), traders::TradeLimit { buy_to: Some(offer.lot), sell_to: None });
+    m.containers.get_mut(&STOCK).unwrap().remove(traders::EMERALD);
+    let stock = m.containers.clone();
+    assert!(!camp.colonist_exchange(&mut m, car.uuid, &offer.item, offer.lot, true, 0));
+    assert_eq!(camp.trade.caravan.as_ref(), Some(&car));
+    assert_eq!(m.containers, stock);
+    m.guests.remove(&car.uuid);
+    assert!(!camp.colonist_exchange(&mut m, car.uuid, &offer.item, offer.lot, true, 0));
+    assert_eq!(camp.trade.caravan.as_ref(), Some(&car));
+}
+
+#[test]
+fn colonist_exchange_commits_payment_and_goods_together() {
+    let mut m = M::default();
+    let mut camp = camp_with(3, 200, &mut m);
+    arrived(&mut camp, &mut m, Tr::Bulk);
+    let car = camp.trade.caravan.clone().unwrap();
+    let offer = car.offers[0].clone();
+    camp.trade.limits.insert(offer.item.clone(), traders::TradeLimit { buy_to: Some(offer.lot), sell_to: None });
+    let price = traders::buy_price(&offer.item, offer.lot, camp.social_level()).unwrap();
+    assert!(camp.colonist_exchange(&mut m, car.uuid, &offer.item, offer.lot, true, 0));
+    assert_eq!(emeralds(&m), 200 - price);
+    assert_eq!(stock_of(&m, &offer.item), offer.lot);
+    assert_eq!(camp.trade.caravan.as_ref().unwrap().purse, car.purse + price);
+    assert_eq!(camp.trade.caravan.as_ref().unwrap().offers[0].left, offer.left - 1);
+    assert!(camp.rt.trade.moves.is_empty());
+}
+
+#[test]
+fn colonist_walks_to_caravan_and_buys_up_to_limit() {
+    let mut m = M::default();
+    let mut camp = camp_with(1, 200, &mut m);
+    arrived(&mut camp, &mut m, Tr::Bulk);
+    camp.colonists[0].priorities.set(Work::Haul, 1);
+    let offer = camp.trade.caravan.as_ref().unwrap().offers[0].clone();
+    let limit = offer.lot.min(4);
+    camp.trade.limits.insert(offer.item.clone(), traders::TradeLimit { buy_to: Some(limit), sell_to: None });
+    assert!(run(&mut camp, &mut m, 500, |_, w| stock_of(w, &offer.item) == limit));
+}
+
+#[test]
+fn colonist_sells_only_stock_above_limit() {
+    let mut m = M::default();
+    let mut camp = camp_with(1, 0, &mut m);
+    add(m.containers.get_mut(&STOCK).unwrap(), "minecraft:iron_ingot", 10);
+    arrived(&mut camp, &mut m, Tr::Bulk);
+    camp.colonists[0].priorities.set(Work::Haul, 1);
+    camp.trade.limits.insert("minecraft:iron_ingot".into(), traders::TradeLimit { buy_to: None, sell_to: Some(6) });
+    assert!(run(&mut camp, &mut m, 500, |_, w| stock_of(w, "minecraft:iron_ingot") == 6));
+    assert!(emeralds(&m) > 0);
+}
+
+#[test]
+fn trade_limits_round_trip_and_legacy_state_loads() {
+    let mut state = traders::TradeState::default();
+    state.limits.insert("minecraft:wheat".into(), traders::TradeLimit { buy_to: Some(8), sell_to: Some(20) });
+    let mut data = serde_json::to_value(&state).unwrap();
+    let restored: traders::TradeState = serde_json::from_value(data.clone()).unwrap();
+    assert_eq!(restored.limits["minecraft:wheat"].buy_to, Some(8));
+    data.as_object_mut().unwrap().remove("limits");
+    let old: traders::TradeState = serde_json::from_value(data).unwrap();
+    assert!(old.limits.is_empty());
+}
+
+#[test]
+fn colonist_exchange_respects_reserved_stock() {
+    let mut m = M::default();
+    let mut camp = camp_with(3, 200, &mut m);
+    arrived(&mut camp, &mut m, Tr::Bulk);
+    let car = camp.trade.caravan.clone().unwrap();
+    let offer = car.offers[0].clone();
+    camp.trade.limits.insert(offer.item.clone(), traders::TradeLimit { buy_to: Some(offer.lot), sell_to: None });
+    camp.reserve(STOCK, traders::EMERALD, 200);
+    let stock = m.containers.clone();
+    assert!(!camp.colonist_exchange(&mut m, car.uuid, &offer.item, offer.lot, true, 0));
+    assert_eq!(camp.trade.caravan.as_ref(), Some(&car));
+    assert_eq!(m.containers, stock);
 }
 
 #[test]

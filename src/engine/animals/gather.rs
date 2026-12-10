@@ -4,6 +4,7 @@ use crate::core::animals::data::ProductType;
 use crate::core::animals::gather as core_gather;
 use crate::core::{ColonistId, Reason};
 use crate::engine::world::SunriseWorld;
+use crate::engine::state::Cargo;
 use mod_api::*;
 
 fn reusable_tool(item: &str) -> bool {
@@ -24,6 +25,52 @@ fn make_stack(host: &dyn Host, item_id: &str, count: u32) -> Option<ItemStack> {
     let id = Identifier::parse(item_id).ok()?;
     let key = host.item_key(&id)?;
     ItemStack::new(key, count)
+}
+
+fn stage_products(host: &dyn Host, cargo: Option<&Cargo>, tool: &str, products: &[ItemStack]) -> Result<Cargo, Reason> {
+    let mut staged = Cargo { stacks: cargo.map(|c| c.stacks.clone()).unwrap_or_default(), ..Default::default() };
+    if !tool.is_empty() {
+        staged.take_one(host, tool).ok_or_else(|| Reason::WaitingFor(tool.to_owned()))?;
+    }
+    for stack in products {
+        if staged.inv_add(host, stack) != stack.count() {
+            return Err(Reason::NoStorageSpace);
+        }
+    }
+    Ok(staged)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use mod_api::prelude::ItemsHost;
+    use mod_api::testing::FakeHost;
+
+    #[test]
+    fn products_are_staged_together_and_reuse_the_tool_slot() {
+        let mut host = FakeHost::new();
+        let stone_id = Identifier::parse("minecraft:stone").unwrap();
+        let bucket_id = Identifier::parse("minecraft:bucket").unwrap();
+        let milk_id = Identifier::parse("minecraft:milk_bucket").unwrap();
+        host.registries.resolve_items(vec![stone_id.clone(), bucket_id.clone(), milk_id.clone()]).unwrap();
+        host.registries.item_component("minecraft:bucket", "minecraft:max_stack_size", Tag::Int(1));
+        host.registries.item_component("minecraft:milk_bucket", "minecraft:max_stack_size", Tag::Int(1));
+        let stone = ItemResource::of(&ItemStack::of(host.item_key(&stone_id).unwrap()));
+        let bucket = ItemResource::of(&ItemStack::of(host.item_key(&bucket_id).unwrap()));
+        let milk = ItemResource::of(&ItemStack::of(host.item_key(&milk_id).unwrap()));
+        let mut cargo = Cargo::default();
+        assert_eq!(cargo.inv_add(&host, &stone.to_stack(896).unwrap()), 896);
+        assert_eq!(cargo.inv_add(&host, &bucket.to_stack(1).unwrap()), 1);
+        let products = [milk.to_stack(1).unwrap(), stone.to_stack(1).unwrap()];
+        assert!(matches!(stage_products(&host, Some(&cargo), "minecraft:bucket", &products), Err(Reason::NoStorageSpace)));
+        assert_eq!(cargo.inv_count(&bucket), 1);
+        assert_eq!(cargo.inv_count(&milk), 0);
+        assert_eq!(cargo.inv_count(&stone), 896);
+        let staged = stage_products(&host, Some(&cargo), "minecraft:bucket", &products[..1]).unwrap();
+        assert_eq!(staged.inv_count(&bucket), 0);
+        assert_eq!(staged.inv_count(&milk), 1);
+        assert_eq!(cargo.inv_count(&bucket), 1);
+    }
 }
 
 fn give_or_drop(host: &mut dyn ServerHost, level: LevelRef, player: PlayerRef, at: [f64; 3], item_id: &str, count: u32) {
@@ -91,47 +138,41 @@ pub fn gather(w: &mut SunriseWorld<'_, '_>, c: ColonistId, animal: EntityRef, pr
     let roll = super::tame::next_roll(now ^ u64::from(animal.id()) ^ (u64::from(product_idx) << 32));
     let wasted = core_gather::is_wasted(skill, roll);
 
-    if !wasted {
-        if !need_tool.is_empty() {
-            let taken = w
-                .cargo
-                .get_mut(&colonist_uuid)
-                .and_then(|cargo| cargo.take_one(&*host, need_tool));
-            let Some(stack) = taken else {
-                return Err(Reason::WaitingFor(need_tool.to_owned()));
-            };
-            if reusable_tool(need_tool) {
-                match stack.hurt_and_break(host, w.level, 1, None) {
-                    Ok(Some(worn)) => w.cargo.entry(colonist_uuid).or_default().add(worn),
-                    Ok(None) => {}
-                    Err(_) => {
-                        w.cargo.entry(colonist_uuid).or_default().add(stack);
-                        return Err(Reason::Refused("brush wear failed".into()));
-                    }
+    let staged = if wasted {
+        None
+    } else {
+        let mut products = Vec::new();
+        products.push(make_stack(&*host, &product.result, product.count)
+            .ok_or_else(|| Reason::Refused("invalid animal product".into()))?);
+        for extra in &product.extra {
+            products.push(make_stack(&*host, &extra.item, extra.count)
+                .ok_or_else(|| Reason::Refused("invalid animal product".into()))?);
+        }
+        let mut staged = Cargo { stacks: w.cargo.get(&colonist_uuid).map(|c| c.stacks.clone()).unwrap_or_default(), ..Default::default() };
+        if reusable_tool(need_tool) {
+            let brush = staged.take_one(&*host, need_tool).ok_or_else(|| Reason::WaitingFor(need_tool.to_owned()))?;
+            let worn = brush.hurt_and_break(host, w.level, 1, None)
+                .map_err(|_| Reason::Refused("brush wear failed".into()))?;
+            if let Some(worn) = worn {
+                if staged.inv_add(&*host, &worn) != worn.count() {
+                    return Err(Reason::NoStorageSpace);
                 }
             }
         }
-        let main_stack = make_stack(&*host, &product.result, product.count);
-        let extras: Vec<ItemStack> = product
-            .extra
-            .iter()
-            .filter_map(|e| make_stack(&*host, &e.item, e.count))
-            .collect();
-        let cargo = w.cargo.entry(colonist_uuid).or_default();
-        if let Some(s) = main_stack {
-            cargo.add(s);
-        }
-        for s in extras {
-            cargo.add(s);
-        }
-    }
+        Some(stage_products(&*host, Some(&staged), if reusable_tool(need_tool) { "" } else { need_tool }, &products)?)
+    };
 
     let next_due = core_gather::next_due_at(now, &product, &data, &def, flags.baby, settings.hunger);
     if data.next_product.len() <= idx {
         data.next_product.resize(idx + 1, 0);
     }
     data.next_product[idx] = next_due;
-    let _ = super::write(host, animal, &data);
+    if !super::write(host, animal, &data) {
+        return Err(Reason::Refused("could not save animal product cooldown".into()));
+    }
+    if let Some(staged) = staged {
+        w.cargo.entry(colonist_uuid).or_default().stacks = staged.stacks;
+    }
     Ok(())
 }
 
@@ -235,7 +276,7 @@ pub(crate) fn probe(id: u32) {
 }
 
 #[cfg(test)]
-mod tests {
+mod brush_tests {
     #[test]
     fn brushing_preserves_the_tool_but_other_inputs_are_consumed() {
         assert!(super::reusable_tool("minecraft:brush"));

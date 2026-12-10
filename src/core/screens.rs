@@ -77,6 +77,7 @@ pub enum Screen {
 pub enum Click {
     Nothing,
     ToggleStorage { pos: super::Pos },
+    RevivalMark { corpse: u32, pos: super::Pos, mark: bool },
     Open(Screen),
     /// Left or right click on a priority: the next or previous number, or on/off with simple priorities.
     Priority { id: ColonistId, work: Work },
@@ -92,6 +93,7 @@ pub enum Click {
     Outfit { id: ColonistId, preset: super::garments::Preset },
     /// Give or take an armour piece or weapon on a colonist's gear slot.
     GearSlot { id: ColonistId, slot: Slot },
+    CargoDrop { id: ColonistId, slot: usize, snapshot: Vec<u8> },
     /// The tailor hut's sewing orders: one more of the garment (left click), one fewer (right click).
     Sew { kind: super::garments::GarmentKind, material: super::garments::Material },
     /// A deal with the trader or a hireling (RC2).
@@ -206,10 +208,12 @@ pub fn step(level: u8, back: bool) -> u8 {
 /// Live numbers a screen shows that the camp itself doesn't keep.
 #[derive(Default)]
 pub struct Live {
+    pub cargo_snapshots: Vec<(ColonistId, Vec<Option<Vec<u8>>>)>,
     /// Health and max health per colonist.
     pub health: Vec<(ColonistId, f32, f32)>,
     /// Worn and held gear per colonist.
     pub gear: Vec<(ColonistId, Vec<(Slot, String)>)>,
+    pub inventory: Vec<(ColonistId, Vec<(String, u32)>)>,
     /// The stockpile's contents.
     pub stock: Counts,
     /// Detailed colony stock across all storage kinds (for the Stock tab).
@@ -229,6 +233,7 @@ pub struct Live {
     pub viewer_pos: Option<super::Pos>,
     /// Live pack animal state for the Pack page (`core/mobs/ui_pack.rs`).
     pub pack: Option<super::mobs::ui_pack::PackLive>,
+    pub herd: Vec<super::animals::ui_tab::HerdLive>,
 }
 
 /// The materials of one hut's actions: the next level (Upgrade) and the standing building (Repair, Remove).
@@ -274,6 +279,7 @@ pub fn apply_by(camp: &mut Camp, player: u128, screen: Screen, click: &Click, ri
 
 fn apply_click(camp: &mut Camp, player: u128, screen: Screen, click: &Click, right: bool, styled: Styled) -> Option<Screen> {
     match click {
+        Click::RevivalMark { .. } => Some(screen),
         Click::ToggleStorage { .. } => Some(screen),
         Click::Nothing => Some(screen),
         Click::Open(s) => Some(*s),
@@ -476,6 +482,7 @@ fn apply_click(camp: &mut Camp, player: u128, screen: Screen, click: &Click, rig
             Some(screen)
         }
         Click::GearSlot { .. } => Some(screen),
+        Click::CargoDrop { .. } => Some(screen),
         Click::Sew { kind, material } => {
             if right {
                 camp.cancel_garment(*kind, *material, 1);
@@ -613,5 +620,22 @@ pub fn click_needs(click: &Click) -> Option<Action> {
         Click::Nothing | Click::Open(_) | Click::Close | Click::ResearchView { .. } | Click::ReadLetter { .. } | Click::ReactivateCreate { .. } | Click::Draft { .. } => None,
         Click::PermToggle { .. } | Click::PermPlayer { .. } => Some(Action::EditPermissions),
         _ => Some(Action::ManageHuts),
+    }
+}
+
+pub fn set_revival_mark(camp: &mut Camp, player: u128, corpse: u32, pos: super::Pos, mark: bool, world: &dyn super::World) -> bool {
+    if !camp.admits(player) || !camp.can(player, Action::ManageHuts) {
+        return false;
+    }
+    if !camp.can_revive_corpse(corpse).is_ok_and(|(body, _)| body.placed && body.pos == pos)
+        || world.block(pos).id() != Some(super::corpses::BLOCK)
+    {
+        return false;
+    }
+    if mark {
+        camp.mark_for_revival(corpse, world)
+    } else {
+        camp.unmark_revival(corpse);
+        true
     }
 }

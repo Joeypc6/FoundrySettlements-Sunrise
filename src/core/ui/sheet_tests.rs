@@ -235,7 +235,7 @@ fn every_enabled_button_resolves_to_a_click_of_the_servers_list() {
 #[test]
 fn the_side_tabs_back_and_close_are_the_chest_pages_bottom_row() {
     let f = fixture();
-    let pages = [Screen::Camp, Screen::Citizens, Screen::Orders, Screen::Stock, Screen::Requests, Screen::Research, Screen::Rooms, Screen::Permissions(Rank::Friend.id() as u8), Screen::Work, Screen::Activity];
+    let pages = [Screen::Camp, Screen::Citizens, Screen::Orders, Screen::Stock, Screen::Requests, Screen::Research, Screen::Rooms, Screen::Permissions(Rank::Friend.id() as u8), Screen::Work, Screen::Activity, Screen::Animals(0)];
     let arm = part_of(&f.camp, f.worker, Kind::Arm, Side::Left);
     for (screen, back) in [
         (Screen::Stock, Screen::Camp),
@@ -539,7 +539,7 @@ fn a_goods_row_survives_the_wire_and_a_third_button_is_refused() {
         buttons: vec![RowButton { label: super::view::Txt::lit("a"), tip: None, right: true, enabled: true, marked: false }; 2],
         tip: None,
     };
-    let paper = PaperView { tab: 0, title: super::view::Txt::lit("t"), sub: super::view::Txt::lit("s"), row_h: 20, rows: vec![row.clone()], back: true };
+    let paper = PaperView { offer_base: 0, tab: 0, title: super::view::Txt::lit("t"), sub: super::view::Txt::lit("s"), row_h: 20, rows: vec![row.clone()], back: true };
     let view = View { title: super::view::Txt::lit("t"), scroll: 0, manage: true, edit_perms: true, hidden_tabs: 0, body: Body::Stock(paper) };
     assert_eq!(View::decode(&view.encode()), Some(view.clone()));
     for cut in 0..view.encode().len() {

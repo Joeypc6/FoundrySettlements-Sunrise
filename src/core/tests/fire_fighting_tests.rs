@@ -144,6 +144,27 @@ fn a_bucket_takes_one_off_its_fire_and_half_off_those_next_to_it() {
 }
 
 #[test]
+fn rejected_bucket_replacement_preserves_cargo_and_fire() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    let id = camp.colonists[0].id;
+    let water = [-6, 64, -6];
+    put(&mut m, water, "minecraft:water");
+    light(&mut camp, &mut m, FIRE_AT, 1.0);
+    m.refuse_cargo_replacement = true;
+    add(m.cargo.entry(id).or_default(), BUCKET, 1);
+    let before = m.cargo(id);
+    assert!(camp.do_fill(0, &mut m, water).is_err());
+    assert_eq!(m.cargo(id), before);
+    m.cargo.insert(id, Counts::from([(WATER_BUCKET.into(), 1)]));
+    let before = m.cargo(id);
+    assert!(camp.do_splash(0, &mut m, FIRE_AT).is_err());
+    assert_eq!(m.cargo(id), before);
+    assert_eq!(size(&camp, FIRE_AT), Some(1.0));
+    assert!(camp.rt.fight.splashes.is_empty());
+}
+
+#[test]
 fn a_big_fire_gets_a_bucket_from_stock_or_filled_at_water_and_filled_again() {
     // A full one in stock.
     let mut m = Mock::default();
