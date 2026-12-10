@@ -24,12 +24,37 @@ pub fn may_pick_up(position: [f64; 3], item_position: [f64; 3], origin: Origin, 
         }
 }
 
+// Deliberate drops must use the persistent never-pickup delay until an explicit collection policy clears it.
+pub fn eligible_metadata(age: Option<i32>, delay: Option<i32>, target: Option<u128>, owner_present: bool) -> bool {
+    age.is_some_and(|age| age >= PLAYER_DROP_GRACE_TICKS as i32) && delay.is_some_and(|delay| delay <= 0) && target.is_none() && !owner_present
+}
+
+pub fn collect_on_route(w: &mut dyn super::World, colonist: super::ColonistId, pos: super::Vec3, own: super::Pos, reserved: &std::collections::HashSet<u64>) {
+    if !pos.iter().all(|v| v.is_finite()) { return; }
+    for item in w.items(super::camp::block_of(pos), PICKUP_REACH as i32) {
+        if reserved.contains(&item.handle) || !item.pos.iter().all(|v| v.is_finite()) || super::part_spoil::is_loose_part(&item.item) { continue; }
+        if may_pick_up(pos, item.pos, Origin::Other, w.foreign_claim(super::camp::block_of(item.pos), own), item.count, item.count)
+            && w.route_pick_up(colonist, item.handle, own) { break; }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn allowed(origin: Origin, foreign: bool, count: u32, free: u32) -> bool {
         may_pick_up([0.0; 3], [3.0, 0.0, 0.0], origin, foreign, count, free)
+    }
+
+    #[test]
+    fn metadata_requires_mature_unrestricted_items() {
+        assert!(eligible_metadata(Some(200), Some(0), None, false));
+        assert!(!eligible_metadata(Some(199), Some(0), None, false));
+        assert!(!eligible_metadata(None, Some(0), None, false));
+        assert!(!eligible_metadata(Some(200), None, None, false));
+        assert!(!eligible_metadata(Some(200), Some(1), None, false));
+        assert!(!eligible_metadata(Some(200), Some(0), Some(1), false));
+        assert!(!eligible_metadata(Some(200), Some(0), None, true));
     }
 
     #[test]

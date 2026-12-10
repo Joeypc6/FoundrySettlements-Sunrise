@@ -1607,6 +1607,25 @@ impl World for SunriseWorld<'_, '_> {
         Ok(n)
     }
 
+    fn route_pick_up(&mut self, c: ColonistId, handle: u64, own: Pos) -> bool {
+        let Some(uuid) = self.uuids.get(&c).copied() else { return false };
+        let Some(e) = self.creature(handle) else { return false };
+        let Some(me) = self.colonist_pos(c) else { return false };
+        let host = &mut **self.host.get_mut();
+        if host.current_transaction(|_, _| ()).is_some() { return false; }
+        let Some(item) = host.item_entity(e) else { return false };
+        let Some(at) = e.position(&*host) else { return false };
+        if !at.iter().all(|v| v.is_finite()) { return false; }
+        let foreign = super::townhall::foreign_claim(crate::core::camp::block_of(at), own);
+        if !crate::core::loose_items::eligible_metadata(item.age(&*host), item.pickup_delay(&*host), item.target(&*host), item.owner(&*host).is_some()) { return false; }
+        let Some(stack) = item.with_stack(&*host, |v| v.project()).flatten() else { return false };
+        let cargo = self.cargo.entry(uuid).or_default();
+        let free = cargo.inv_free(&*host, &ItemResource::of(&stack));
+        if !crate::core::loose_items::may_pick_up(me, at, crate::core::loose_items::Origin::Other, foreign, stack.count(), free) { return false; }
+        if !e.discard(host) { return false; }
+        cargo.inv_add(&*host, &stack) == stack.count()
+    }
+
     fn sees(&self, c: ColonistId, target: u64) -> bool {
         let (Some(living), Some(e)) = (self.living(c), self.creature(target)) else { return false };
         living.has_line_of_sight(&**self.host.borrow(), e) == Some(true)
