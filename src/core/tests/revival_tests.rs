@@ -44,6 +44,31 @@ fn revival_mark_click_checks_permission_identity_and_live_marker() {
 }
 
 #[test]
+fn corpse_and_memorial_pages_target_the_matching_remains() {
+    use crate::core::screens::{Click, Live, Screen};
+    use crate::core::ui;
+    let mut world = Mock::default();
+    let mut camp = camp_with(2, &mut world);
+    let first = camp.died(camp.colonists[0].id, "fall", [3, 64, 3], 100).unwrap();
+    let second = camp.died(camp.colonists[0].id, "fall", [4, 64, 3], 101).unwrap();
+    for corpse in &mut camp.corpses { corpse.placed = true; }
+    let target = Click::RevivalMark { corpse: first, pos: [3, 64, 3], mark: true };
+    let other = Click::RevivalMark { corpse: second, pos: [4, 64, 3], mark: true };
+    let corpse = ui::build::view(&camp, Screen::Corpse(first), camp.owner, &Live::default(), 0).unwrap().1;
+    assert!(corpse.rows.contains(&target));
+    assert!(!corpse.rows.contains(&other));
+    let memorials = ui::build::view(&camp, Screen::Memorials, camp.owner, &Live::default(), 0).unwrap().1;
+    assert!(memorials.rows.contains(&target));
+    assert!(memorials.rows.contains(&other));
+    camp.revival_marks.push(first);
+    let corpse = ui::build::view(&camp, Screen::Corpse(first), camp.owner, &Live::default(), 0).unwrap().1;
+    assert!(corpse.rows.contains(&Click::RevivalMark { corpse: first, pos: [3, 64, 3], mark: false }));
+    camp.corpses[0].rot = 2.0;
+    let memorials = ui::build::view(&camp, Screen::Memorials, camp.owner, &Live::default(), 0).unwrap().1;
+    assert!(!memorials.rows.iter().any(|row| matches!(row, Click::RevivalMark { corpse, .. } if *corpse == first)));
+}
+
+#[test]
 fn graveyard_page_targets_the_exact_corpse_and_updates_its_action() {
     use crate::core::camp::Workplace;
     use crate::core::screens::{Click, Live, Screen};

@@ -206,9 +206,17 @@ fn draw(ui: &Arc<Mutex<Ui>>, host: &dyn ClientHost, origin: [f32; 2], at: [f32; 
             Cmd::Fill { rect, argb } => ctx.fill([rect[0] + ox, rect[1] + oy, rect[2], rect[3]], *argb),
             Cmd::Text { text, at, argb, shadow, scale } => ctx.text_scaled(text, [at[0] + ox, at[1] + oy], *scale, *argb, *shadow),
             Cmd::Item { item, at, size } => {
+                let pos = [at[0] + ox, at[1] + oy];
+                if item == "foundry_settlements:build_deconstruct" {
+                    if let Some(key) = Identifier::parse("minecraft:iron_pickaxe").ok().and_then(|id| host.item_key(&id)) {
+                        if ctx.item_model(key, item, pos, *size) { continue; }
+                        ctx.item(key, pos, *size);
+                        continue;
+                    }
+                }
                 // An item the client doesn't know leaves its place empty.
                 if let Some(key) = Identifier::parse(item).ok().and_then(|id| host.item_key(&id)) {
-                    ctx.item(key, [at[0] + ox, at[1] + oy], *size);
+                    ctx.item(key, pos, *size);
                 }
             }
             Cmd::Tooltip(lines) => {
