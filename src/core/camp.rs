@@ -3850,7 +3850,7 @@ impl Camp {
                 if w.cargo(id).get(item).copied().unwrap_or(0) == 0 {
                     return Err(Reason::WaitingFor(item.clone()));
                 }
-                w.equip(id, *slot, Some(item)).map(|_| true)
+                super::hand_use::equip(&self.colonists[i].body, w, id, *slot, Some(item)).map(|_| true)
             }
             Action::Unequip { slot } => {
                 if w.equipment(id).contains_key(slot) {
@@ -3867,7 +3867,7 @@ impl Camp {
                 if let Some(weapon) = w.cargo(id).keys().filter(|k| is_weapon(k)).max_by_key(|k| gear_rank(k)).cloned() {
                     let held = w.equipment(id).get(&Slot::MainHand).cloned();
                     if held.as_deref().is_none_or(|h| !is_weapon(h) || gear_rank(h) < gear_rank(&weapon)) {
-                        let _ = w.equip(id, Slot::MainHand, Some(&weapon));
+                        let _ = super::hand_use::equip(&self.colonists[i].body, w, id, Slot::MainHand, Some(&weapon));
                     }
                 }
                 // A hunter's or guard's kill: no knock-out roll.
@@ -3979,6 +3979,8 @@ impl Camp {
 
     /// The colonist's tool of `kind` meeting `min_tier`: in hand already, or the best qualifying one from cargo.
     pub(crate) fn ready_tool_tier(&mut self, id: ColonistId, w: &mut dyn World, kind: ToolKind, min_tier: super::ores::ToolTier) -> Result<String, Reason> {
+        let i = self.index(id).ok_or_else(|| Reason::Refused("no crew hands".into()))?;
+        super::hand_use::check_equip(&self.colonists[i].body, Slot::MainHand, Some("tool"))?;
         let qualifies = |item: &str| kind.matches(item) && super::ores::pickaxe_tier(item).is_some_and(|t| t >= min_tier);
         let held = w.equipment(id).get(&Slot::MainHand).cloned();
         if let Some(h) = held.filter(|h| qualifies(h)) {
@@ -3987,7 +3989,7 @@ impl Camp {
         let best = w.cargo(id).keys().filter(|k| qualifies(k)).max_by_key(|k| gear_rank(k)).cloned();
         match best {
             Some(tool) => {
-                let _ = w.equip(id, Slot::MainHand, Some(&tool));
+                let _ = super::hand_use::equip(&self.colonists[i].body, w, id, Slot::MainHand, Some(&tool));
                 Ok(tool)
             }
             None => {
@@ -3999,6 +4001,8 @@ impl Camp {
 
     /// The colonist's tool of `kind`: in hand already, or the best one it carries put in its hand.
     pub(crate) fn ready_tool(&mut self, id: ColonistId, w: &mut dyn World, kind: ToolKind) -> Result<String, Reason> {
+        let i = self.index(id).ok_or_else(|| Reason::Refused("no crew hands".into()))?;
+        super::hand_use::check_equip(&self.colonists[i].body, Slot::MainHand, Some("tool"))?;
         let held = w.equipment(id).get(&Slot::MainHand).cloned();
         if let Some(h) = held.filter(|h| kind.matches(h)) {
             return Ok(h);
@@ -4007,7 +4011,7 @@ impl Camp {
         match best {
             Some(tool) => {
                 // Shown in hand where the world supports it; carried otherwise.
-                let _ = w.equip(id, Slot::MainHand, Some(&tool));
+                let _ = super::hand_use::equip(&self.colonists[i].body, w, id, Slot::MainHand, Some(&tool));
                 Ok(tool)
             }
             None => {

@@ -1,4 +1,5 @@
 use super::body::{Body, Kind, Side, State};
+use super::{ColonistId, Reason, Slot, World};
 
 pub const MIN_HAND_EFFICIENCY: f32 = 0.25;
 
@@ -45,6 +46,21 @@ pub fn working_hands(body: &Body, min_efficiency: f32) -> WorkingHands {
         }
     }
     WorkingHands { left: works(body, Side::Left, min_efficiency), right: works(body, Side::Right, min_efficiency) }
+}
+
+pub fn check_equip(body: &Body, slot: Slot, item: Option<&str>) -> Result<(), Reason> {
+    let hands = working_hands(body, MIN_HAND_EFFICIENCY);
+    let allowed = item.is_none() || match slot {
+        Slot::MainHand => hands.main_hand().is_some(),
+        Slot::OffHand => hands.off_hand().is_some(),
+        _ => true,
+    };
+    if allowed { Ok(()) } else { Err(Reason::Refused("no crew hands".into())) }
+}
+
+pub fn equip(body: &Body, world: &mut dyn World, id: ColonistId, slot: Slot, item: Option<&str>) -> Result<(), Reason> {
+    check_equip(body, slot, item)?;
+    world.equip(id, slot, item)
 }
 
 #[cfg(test)]
@@ -102,5 +118,18 @@ mod tests {
         let hand = body.find(Kind::Hand, Side::Right).unwrap();
         body.parts[hand].kind = Kind::Foot;
         assert!(!hands(&body).right);
+    }
+
+    #[test]
+    fn equip_slots_follow_working_hands_and_allow_clearing() {
+        let mut body = Body::new();
+        body.force_state(body.find(Kind::Arm, Side::Right).unwrap(), State::Missing);
+        assert!(check_equip(&body, Slot::MainHand, Some("sword")).is_ok());
+        assert!(check_equip(&body, Slot::OffHand, Some("shield")).is_err());
+        assert!(check_equip(&body, Slot::OffHand, None).is_ok());
+        body.force_state(body.find(Kind::Arm, Side::Left).unwrap(), State::Missing);
+        assert!(check_equip(&body, Slot::MainHand, Some("sword")).is_err());
+        assert!(check_equip(&body, Slot::MainHand, None).is_ok());
+        assert!(check_equip(&body, Slot::Head, Some("helmet")).is_ok());
     }
 }
