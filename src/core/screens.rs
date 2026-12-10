@@ -92,6 +92,7 @@ pub enum Click {
     Outfit { id: ColonistId, preset: super::garments::Preset },
     /// Give or take an armour piece or weapon on a colonist's gear slot.
     GearSlot { id: ColonistId, slot: Slot },
+    CargoDrop { id: ColonistId, slot: usize, snapshot: Vec<u8> },
     /// The tailor hut's sewing orders: one more of the garment (left click), one fewer (right click).
     Sew { kind: super::garments::GarmentKind, material: super::garments::Material },
     /// A deal with the trader or a hireling (RC2).
@@ -206,6 +207,7 @@ pub fn step(level: u8, back: bool) -> u8 {
 /// Live numbers a screen shows that the camp itself doesn't keep.
 #[derive(Default)]
 pub struct Live {
+    pub cargo_snapshots: Vec<(ColonistId, Vec<Option<Vec<u8>>>)>,
     /// Health and max health per colonist.
     pub health: Vec<(ColonistId, f32, f32)>,
     /// Worn and held gear per colonist.
@@ -478,6 +480,7 @@ fn apply_click(camp: &mut Camp, player: u128, screen: Screen, click: &Click, rig
             Some(screen)
         }
         Click::GearSlot { .. } => Some(screen),
+        Click::CargoDrop { .. } => Some(screen),
         Click::Sew { kind, material } => {
             if right {
                 camp.cancel_garment(*kind, *material, 1);

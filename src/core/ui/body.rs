@@ -123,14 +123,19 @@ fn inventory(b: &mut Rows, c: &Colonist, live: &Live) {
         }
     }
     let stacks = live.inventory.iter().find(|(id, _)| *id == c.id).map(|(_, stacks)| stacks.as_slice()).unwrap_or_default();
+    let snapshots = live.cargo_snapshots.iter().find(|(id, _)| *id == c.id).map(|(_, snapshots)| snapshots.as_slice()).unwrap_or_default();
     for slot in 0..15 {
         if let Some((item, count)) = stacks.get(slot) {
+            let snapshot = snapshots.get(slot).and_then(|s| s.clone());
             let buttons = if b.camp.can(b.viewer, Action::ManageHuts) {
-                vec![RowButton { label: Txt::key("perm.action.toss_item"), tip: Some(Txt::key("screen.foundry_settlements.herd_unavailable")), right: false, enabled: false, marked: false }]
+                vec![RowButton { label: Txt::key("perm.action.toss_item"), tip: None, right: false, enabled: snapshot.is_some(), marked: false }]
             } else {
                 vec![]
             };
-            b.push(Row::Goods { icon: item.clone(), title: lit(item), sub: lit(""), value: lit(format!("{}: x{}", slot + 1, count)), tone: Tone::Ink, buttons, tip: None });
+            let row = Row::Goods { icon: item.clone(), title: lit(item), sub: lit(""), value: lit(format!("{}: x{}", slot + 1, count)), tone: Tone::Ink, buttons, tip: None };
+            if let Some(snapshot) = snapshot.filter(|_| b.camp.can(b.viewer, Action::ManageHuts)) {
+                b.act(row, Click::CargoDrop { id: c.id, slot, snapshot });
+            } else { b.push(row); }
         } else {
             b.push(Row::Pair { left: lit(format!("{}", slot + 1)), right: Txt::key("ui.foundry_settlements.inventory_empty"), tone: Tone::Muted });
         }
@@ -173,6 +178,23 @@ mod inventory_tests {
         assert!(targets.rows.iter().all(|click| *click == Click::Nothing));
         let (outside, _) = view(&camp, screen, 999, &live, 0).unwrap();
         assert!(matches!(outside.body, Body::Colonist(ref page) if page.tab == super::super::sheet::NO_TAB));
+    }
+
+    #[test]
+    fn inventory_drop_targets_the_exact_offered_stack() {
+        let (camp, _, id) = camp();
+        let screen = open(id, &INVENTORY);
+        let live = Live {
+            inventory: vec![(id, vec![("minecraft:stone".into(), 4)])],
+            cargo_snapshots: vec![(id, vec![Some(vec![1, 2, 3])])],
+            ..Default::default()
+        };
+        let (paper, targets) = built(&camp, screen, &live);
+        assert!(matches!(&paper.rows[7], Row::Goods { buttons, .. } if buttons[0].enabled));
+        assert_eq!(targets.rows[7], Click::CargoDrop { id, slot: 0, snapshot: vec![1, 2, 3] });
+        let (outside, targets) = view(&camp, screen, 999, &live, 0).unwrap();
+        assert!(targets.rows.iter().all(|click| *click == Click::Nothing));
+        assert!(matches!(outside.body, Body::Colonist(_)));
     }
 
     #[test]

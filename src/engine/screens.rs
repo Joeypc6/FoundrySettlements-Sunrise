@@ -13,6 +13,9 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::Mutex;
 
+#[path = "cargo_drop.rs"]
+mod cargo_drop;
+
 const ACTIVITY_REFRESH_TICKS: u64 = 40;
 
 static ACTIVITY_CACHE: Mutex<Option<HashMap<u128, (u64, u16, Vec<u8>)>>> = Mutex::new(None);
@@ -232,6 +235,7 @@ fn with_camp<R>(host: &mut dyn ServerHost, camp_id: &CampKey, screen: Screen, vi
                 live.gear.push((c.id, w.equipment(c.id).into_iter().collect()));
                 if let Some(cargo) = w.cargo.get(&c.uuid) {
                     live.inventory.push((c.id, cargo.stacks.iter().map(|stack| (stack.item().id(&**w.host.borrow()).unwrap_or_default().to_owned(), stack.count())).collect()));
+                    live.cargo_snapshots.push((c.id, cargo.stacks.iter().map(|stack| cargo_drop::snapshot(&**w.host.borrow(), stack)).collect()));
                 }
             }
         }
@@ -398,6 +402,11 @@ pub(crate) fn window_button(host: &mut dyn ServerHost, uuid: u128, raw: i32) {
     // FACTIONS-EVO U1 (end)
     if let Click::GearSlot { id: colonist, slot } = click {
         handle_gear_slot(host, player, uuid, camp_id, screen, colonist, slot, id.scroll);
+        return;
+    }
+    if let Click::CargoDrop { id: colonist, slot, ref snapshot } = click {
+        cargo_drop::handle(host, player, &camp_id, screen, colonist, slot, snapshot);
+        go_next(host, player, uuid, camp_id, screen, Some(screen), id.scroll);
         return;
     }
     // W1-abandoned: Create button on the Reactivate window claims or takes over the colony.
