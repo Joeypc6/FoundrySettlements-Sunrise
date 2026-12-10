@@ -14,6 +14,7 @@ fn lose(camp: &mut Camp, i: usize, kind: Kind, side: Side) {
 fn handless_workers_reject_tool_and_melee_jobs_before_reserving() {
     let mut m = Mock::default();
     let mut camp = camp_with(1, &mut m);
+    camp.rt.stockpiles.push(STOCK);
     for side in [Side::Left, Side::Right] {
         lose(&mut camp, 0, Kind::Hand, side);
     }
