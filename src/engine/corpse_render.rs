@@ -194,6 +194,7 @@ fn to_citizen_look(c: &CorpseLook) -> Look {
         brk: 0,
         garments: c.garments.clone(),
         limbs: c.limbs.clone(),
+        limp: 0,
         mark: 0,
     }
 }

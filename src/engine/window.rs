@@ -77,6 +77,7 @@ struct Ui {
     pressed: Option<(i32, u64)>,
     list: Option<compose::ListInfo>,
     pan: Option<compose::ColumnScroll>,
+    hover: compose::build_palette::HoverScroll,
     stock_query: String,
     stock_sort: StockSort,
     search_focused: bool,
@@ -122,6 +123,7 @@ pub(crate) fn create(_host: &dyn ClientHost, open: MenuScreenOpen<'_>) -> Option
         pressed: None,
         list: None,
         pan: None,
+        hover: compose::build_palette::HoverScroll::default(),
         stock_query: String::new(),
         stock_sort: StockSort::Count,
         search_focused: false,
@@ -159,7 +161,7 @@ fn frame_of(ui: &mut Ui, host: &dyn ClientHost, measure: &dyn Fn(&str) -> f32, p
     let tr = translator(host);
     let env = Env { measure, tr: &tr, pointer, pressed: ui.pressed.map(|p| p.0) };
     let frame = if let Body::BuildPalette(palette) = &ui.view.body {
-        compose::build_palette::compose(palette, ui.view.hidden_tabs, ui.scroll, ui.viewport, &env)
+        compose::build_palette::compose_with_hover(palette, ui.view.hidden_tabs, ui.scroll, ui.viewport, &env, &mut ui.hover)
     } else if matches!(ui.view.body, Body::Stock(_)) {
         let filter = StockFilter { query: &ui.stock_query, sort: ui.stock_sort, focused: ui.search_focused };
         compose::compose_stock(&ui.view, ui.scroll, filter, &env)
@@ -189,7 +191,7 @@ fn draw(ui: &Arc<Mutex<Ui>>, host: &dyn ClientHost, origin: [f32; 2], at: [f32; 
                 ctx.sprite(&format!("{SPRITE_DIR}{tex}"), [0.0, 0.0, w, h], [dst[0] + ox, dst[1] + oy, dst[2], dst[3]], None);
             }
             Cmd::Fill { rect, argb } => ctx.fill([rect[0] + ox, rect[1] + oy, rect[2], rect[3]], *argb),
-            Cmd::Text { text, at, argb, shadow } => ctx.text(text, [at[0] + ox, at[1] + oy], *argb, *shadow),
+            Cmd::Text { text, at, argb, shadow, scale } => ctx.text_scaled(text, [at[0] + ox, at[1] + oy], *scale, *argb, *shadow),
             Cmd::Item { item, at, size } => {
                 // An item the client doesn't know leaves its place empty.
                 if let Some(key) = Identifier::parse(item).ok().and_then(|id| host.item_key(&id)) {
@@ -289,6 +291,10 @@ pub fn wheel(event: &ScreenMouseScrolledPreEvent<'_>) -> Flow {
             let at = if matches!(ui.view.body, Body::BuildPalette(_)) { event.screen.mouse } else { [event.screen.mouse[0] - event.screen.rect[0], event.screen.mouse[1] - event.screen.rect[1]] };
             let [across, down] = [event.scroll[0], event.scroll[1]];
             let palette = matches!(ui.view.body, Body::BuildPalette(_));
+            if palette && across == 0.0 && ui.hover.contains(at) {
+                ui.hover.scroll(wheel_rows(down));
+                return Flow::Cancel;
+            }
             match (ui.list.as_ref().filter(|l| across == 0.0 && ((!palette && ui.pan.is_none()) || inside(l.geom.rect, at))), ui.pan) {
                 (Some(list), _) => {
                     let next = list.geom.scrolled(ui.scroll, wheel_rows(down));

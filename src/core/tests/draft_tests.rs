@@ -244,6 +244,8 @@ fn an_archer_shoots_from_range_without_closing_and_holds_fire_behind_a_colonist(
     assert!(m.shots.is_empty(), "a colonist is in the line");
     m.pos.insert(friend, [5.0, 64.0, 8.0]);
     camp.run_stage(0, &mut m, [0.0, 64.0, 0.5], 1);
+    assert!(m.shots.is_empty());
+    camp.run_stage(0, &mut m, [0.0, 64.0, 0.5], 21);
     assert_eq!(m.shots.len(), 1);
 }
 
@@ -277,6 +279,18 @@ fn ranged_action_and_planning_follow_current_working_hands() {
     assert!(camp.plan_bow(0, &m, 0).is_some());
     m.cargo.get_mut(&id).unwrap().insert(ARROW.into(), 16);
     assert!(camp.shoot_stage(0, &mut m, at, 9, 0));
+    assert!(camp.bow_draw_cue(id, 0).is_some());
+    assert!(m.shots.is_empty());
+
+    camp.colonists[0].body.force_state(left, State::Missing);
+    assert!(!camp.shoot_stage(0, &mut m, at, 9, 20));
+    assert!(camp.bow_draw_cue(id, 20).is_none());
+    assert!(m.shots.is_empty());
+
+    camp.colonists[0].body.force_state(left, State::Fitted { item: "prosthetic_hand".into(), efficiency: 1.0 });
+    assert!(camp.shoot_stage(0, &mut m, at, 9, 21));
+    assert!(m.shots.is_empty());
+    assert!(camp.shoot_stage(0, &mut m, at, 9, 41));
     assert_eq!(m.shots.len(), 1);
 }
 
@@ -304,10 +318,12 @@ fn bow_wears_durability_and_breaks_after_last_shot() {
     camp.engage(0, &creature(9, "minecraft:zombie", [10.0, 64.0, 0.5], true), 0);
     let at = m.pos[&id];
     camp.run_stage(0, &mut m, at, 0);
+    camp.run_stage(0, &mut m, at, 20);
     assert_eq!(m.shots.len(), 1);
     assert_eq!(m.tool_damage.get(&(id, "minecraft:bow".into())).copied(), Some(383));
     assert!(m.equipment[&id].contains_key(&Slot::MainHand));
-    camp.run_stage(0, &mut m, at, crate::core::ranged::SHOT_EVERY);
+    camp.run_stage(0, &mut m, at, 20 + crate::core::ranged::SHOT_EVERY);
+    camp.run_stage(0, &mut m, at, 40 + crate::core::ranged::SHOT_EVERY);
     assert_eq!(m.shots.len(), 2);
     assert_eq!(m.worn_out, vec!["minecraft:bow".to_owned()]);
     assert!(!m.equipment[&id].contains_key(&Slot::MainHand), "broken bow is removed");
@@ -324,13 +340,15 @@ fn crossbow_reloads_slower_reaches_farther_and_wears_durability() {
     camp.engage(0, &creature(9, "minecraft:zombie", [17.0, 64.0, 0.5], true), 0);
     let at = m.pos[&id];
     camp.run_stage(0, &mut m, at, 0);
+    camp.run_stage(0, &mut m, at, 20);
     assert_eq!(m.shots.len(), 1, "crossbow shoots at 17 blocks");
     assert_eq!(m.shot_meta[0], (ARROW.into(), "minecraft:crossbow".into()));
     assert_eq!(m.tool_damage.get(&(id, "minecraft:crossbow".into())).copied(), Some(1));
     camp.run_stage(0, &mut m, at, crate::core::ranged::SHOT_EVERY);
     assert_eq!(m.shots.len(), 1, "still reloading at bow cooldown");
-    camp.run_stage(0, &mut m, at, crate::core::ranged::CROSSBOW_EVERY);
-    assert_eq!(m.shots.len(), 2, "fires again at crossbow cooldown");
+    camp.run_stage(0, &mut m, at, 20 + crate::core::ranged::CROSSBOW_EVERY);
+    camp.run_stage(0, &mut m, at, 40 + crate::core::ranged::CROSSBOW_EVERY);
+    assert_eq!(m.shots.len(), 2, "fires again after drawing at crossbow cooldown");
 }
 
 #[test]
@@ -349,6 +367,7 @@ fn archer_shoots_and_fetches_tipped_arrows() {
     m.cargo.entry(id).or_default().insert(tipped.into(), 3);
     camp.engage(0, &creature(9, "minecraft:zombie", [12.0, 64.0, 0.5], true), 1);
     camp.run_stage(0, &mut m, at, 1);
+    camp.run_stage(0, &mut m, at, 21);
     assert_eq!(m.shots.len(), 1);
     assert_eq!(m.shot_meta[0].0, tipped);
     assert_eq!(m.cargo[&id].get(tipped).copied(), Some(2));
@@ -507,4 +526,55 @@ fn command_baton_data_assets_and_lang_exist() {
         let text = std::fs::read_to_string(root.join(lang)).unwrap();
         assert!(text.contains("\"item.foundry_settlements.command_baton\""), "missing lang key in {lang}");
     }
+}
+
+#[test]
+fn draw_requires_identity_and_cancels_on_abort_and_ammo_loss() {
+    let (mut camp, mut m) = camp(2);
+    let id = archer(&mut m, &camp, 3);
+    let other = camp.colonists[1].id;
+    m.pos.insert(other, [0.0, 64.0, 8.0]);
+    zombie(&mut m, [10.0, 64.0, 0.5]);
+    camp.rt.threats = m.creatures.clone();
+    camp.engage(0, &creature(9, "minecraft:zombie", [10.0, 64.0, 0.5], true), 0);
+    let at = m.pos[&id];
+    m.missing_ranged_identity = true;
+    camp.run_stage(0, &mut m, at, 0);
+    assert!(camp.bow_draw_cue(id, 0).is_none());
+    camp.run_stage(0, &mut m, at, 30);
+    assert!(m.shots.is_empty());
+    m.missing_ranged_identity = false;
+    camp.run_stage(0, &mut m, at, 31);
+    assert_eq!(camp.bow_draw_cue(id, 31).unwrap().started_at, 31);
+    camp.rt.bow_draws.start(camp.colonists[1].uuid, 31, 20, "minecraft:bow", 9, [0.0; 3]);
+    camp.abort(0);
+    assert!(camp.bow_draw_cue(id, 31).is_none());
+    assert!(camp.bow_draw_cue(other, 31).is_some());
+    camp.engage(0, &creature(9, "minecraft:zombie", [10.0, 64.0, 0.5], true), 32);
+    camp.run_stage(0, &mut m, at, 32);
+    m.cargo.get_mut(&id).unwrap().remove(ARROW);
+    camp.run_stage(0, &mut m, at, 52);
+    assert!(camp.bow_draw_cue(id, 52).is_none());
+    assert!(m.shots.is_empty());
+}
+
+#[test]
+fn draw_restarts_for_changed_identity_and_cancels_on_hand_loss() {
+    let (mut camp, mut m) = camp(1);
+    let id = archer(&mut m, &camp, 3);
+    zombie(&mut m, [10.0, 64.0, 0.5]);
+    camp.rt.threats = m.creatures.clone();
+    camp.engage(0, &creature(9, "minecraft:zombie", [10.0, 64.0, 0.5], true), 0);
+    let at = m.pos[&id];
+    camp.run_stage(0, &mut m, at, 0);
+    m.ranged_identity_offset = 1;
+    camp.run_stage(0, &mut m, at, 20);
+    assert!(m.shots.is_empty());
+    assert_eq!(camp.bow_draw_cue(id, 20).unwrap().started_at, 20);
+    let body = &mut camp.colonists[0].body;
+    let hand = body.find(crate::core::body::Kind::Hand, crate::core::body::Side::Left).unwrap();
+    body.force_state(hand, crate::core::body::State::Missing);
+    camp.run_stage(0, &mut m, at, 40);
+    assert!(camp.bow_draw_cue(id, 40).is_none());
+    assert!(m.shots.is_empty());
 }

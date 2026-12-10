@@ -163,6 +163,7 @@ pub fn looks(host: &dyn ServerHost, level: LevelRef, camp: &Camp, out: &mut Vec<
             brk: 0,
             garments: citizens::worn_garments(rec.colonist.apparel.worn()),
             limbs: citizens::limbs_of(&rec.colonist.body),
+            limp: citizens::encode_limp(&rec.colonist.body),
             mark: 0,
         });
     }

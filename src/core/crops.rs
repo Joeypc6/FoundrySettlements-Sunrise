@@ -129,6 +129,24 @@ pub const CROP_DEFS: &[CropDef] = &[
         max_temp_c: 34.0,
         raw_safe: false,
     },
+    CropDef {
+        id: "foundry_settlements:healing_herb",
+        seed: "foundry_settlements:healing_herb_seeds",
+        produce: "foundry_settlements:herbal_medicine",
+        growth_days: 5.0,
+        max_age: 7,
+        yield_min: 1,
+        yield_max: 2,
+        seed_min: 1,
+        seed_max: 2,
+        fertility_sensitivity: 0.5,
+        min_light: 9,
+        min_temp_c: 0.0,
+        optimal_min_c: 12.0,
+        optimal_max_c: 26.0,
+        max_temp_c: 38.0,
+        raw_safe: false,
+    },
     // FOOD3: New survival crops.
     // Rice: fast ~3-day growth, high fertility sensitivity, low per-harvest yield (early survival).
     CropDef {
@@ -214,6 +232,7 @@ pub const SURVIVAL_SEEDS: &[&str] = &[
     "foundry_settlements:corn_seeds",
     "foundry_settlements:strawberry_seeds",
     "foundry_settlements:soybean_seeds",
+    "foundry_settlements:healing_herb_seeds",
 ];
 
 /// Wild grass chance (8%) to drop one of the survival crop seeds when broken.
