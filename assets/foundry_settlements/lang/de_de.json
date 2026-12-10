@@ -2,7 +2,7 @@
   "ui.foundry_settlements.storage_access": "Lagerzugriff",
   "ui.foundry_settlements.storage_allow": "Siedler zulassen",
   "ui.foundry_settlements.storage_keep_out": "Siedler fernhalten",
-  "ui.foundry_settlements.storage_previous": "Zur?ck",
+  "ui.foundry_settlements.storage_previous": "Zurück",
   "ui.foundry_settlements.storage_next": "Weiter",
   "message.foundry_settlements.only_player": "Das kann nur ein Spieler ausführen.",
   "message.foundry_settlements.no_camp_found": "Du hast kein Lager. Gründe eines mit /foundry found <name>.",
