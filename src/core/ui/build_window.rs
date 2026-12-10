@@ -219,7 +219,7 @@ mod tests {
         s.chars().count() as f32 * 6.0
     }
 
-    fn palette(camp: &Camp, category: Category, viewer: u128, live: &Live) -> (BuildPalette, Targets) {
+    fn test_palette(camp: &Camp, category: Category, viewer: u128, live: &Live) -> (BuildPalette, Targets) {
         let entries = palette_entries(camp);
         let hidden = hidden_categories(&entries);
         palette_from_entries(camp, category, viewer, live, entries, hidden)
@@ -266,10 +266,10 @@ mod tests {
         let camp = Camp::new(1, "Ashford", [0, 64, 0]);
         let live = Live::default();
         let entry = build_menu::catalogue_for(&camp).into_iter().find(|e| matches!(&e.target, build_menu::EntryTarget::Block { block, .. } if !block.starts_with("minecraft:")) && e.cost.iter().any(|(item, _)| item.starts_with("minecraft:"))).expect("modded block using vanilla materials");
-        let (palette, _) = palette(&camp, entry.category, camp.owner, &live);
+        let (palette, _) = test_palette(&camp, entry.category, camp.owner, &live);
         let tile = palette.tiles.iter().find(|tile| tile.icon == entry.icon).unwrap();
         assert!(tile.materials.iter().any(|material| material.item.starts_with("minecraft:")));
-        let (zones, _) = palette(&camp, Category::StorageZones, camp.owner, &live);
+        let (zones, _) = test_palette(&camp, Category::StorageZones, camp.owner, &live);
         assert!(zones.tiles.iter().any(|tile| tile.kind == BuildTileKind::Entry && tile.icon == "minecraft:wheat"));
     }
 
@@ -278,7 +278,7 @@ mod tests {
         use crate::core::ui::wire::Reader;
         let camp = Camp::new(1, "Ashford", [0, 64, 0]);
         for category in Category::ALL {
-            let (palette, _) = palette(&camp, category, camp.owner, &Live::default());
+            let (palette, _) = test_palette(&camp, category, camp.owner, &Live::default());
             let mut writer = Writer::default();
             palette.write(&mut writer);
             assert!(writer.buf.len() <= MAX_BUILD_PALETTE_BYTES);
@@ -310,7 +310,7 @@ mod tests {
         }
         for category in Category::ALL {
             let entries: Vec<_> = build_menu::by_category(&camp, category, |id| camp.rt.mods.iter().any(|m| m == id)).into_iter().filter(|e| e.palette_pickable()).collect();
-            let (palette, targets) = palette(&camp, category, camp.owner, &live);
+            let (palette, targets) = test_palette(&camp, category, camp.owner, &live);
             let offset = if category == Category::StorageZones { 3 } else { 2 };
             assert_eq!(palette.tiles.len(), entries.len() + offset, "{category:?} lost entries");
             assert!(palette.tiles.len() <= MAX_BUILD_PALETTE_TILES);
@@ -333,7 +333,7 @@ mod tests {
         let live = Live::default();
         for category in Category::ALL {
             let entries: Vec<_> = build_menu::by_category(&camp, category, |id| camp.rt.mods.iter().any(|m| m == id)).into_iter().filter(|e| e.palette_pickable()).collect();
-            let (palette, targets) = palette(&camp, category, camp.owner, &live);
+            let (palette, targets) = test_palette(&camp, category, camp.owner, &live);
             assert_eq!(palette.category, category as u8);
             let offset = if category == Category::StorageZones { 3 } else { 2 };
             assert_eq!(palette.tiles.len(), entries.len() + offset, "{category:?} lost entries");
@@ -364,7 +364,7 @@ mod tests {
         let entry = entries.iter().find(|e| !e.cost.is_empty()).unwrap();
         let mut stocked = Live::default();
         for (item, count) in &entry.cost { stocked.stock.insert(item.clone(), *count); }
-        let (palette, _) = palette(&camp, Category::Furniture, camp.owner, &stocked);
+        let (palette, _) = test_palette(&camp, Category::Furniture, camp.owner, &stocked);
         let i = entries.iter().position(|e| e.id == entry.id).unwrap();
         assert!(palette.tiles[i + 2].has_materials);
         assert!(palette.tiles[i + 2].materials.iter().all(|m| m.have == m.need));
@@ -382,7 +382,7 @@ mod tests {
         let mut camp = camp;
         camp.rt.build_supply.set_order(1, vec![(pos, item.clone(), 2)], vec![]);
         camp.rt.reserved.insert((pos, item.clone()), 1);
-        let (palette, targets) = palette(&camp, Category::Furniture, camp.owner, &live);
+        let (palette, targets) = test_palette(&camp, Category::Furniture, camp.owner, &live);
         let index = (0..palette.tiles.len()).find(|&i| build::resolve(&targets, Id::new(Act::PaperRow, i as u16)) == Some(Click::BuildSelect { entry_id: entry.id.clone() })).unwrap();
         let tile = &palette.tiles[index];
         assert_eq!(tile.materials[0].have, need + 2);
