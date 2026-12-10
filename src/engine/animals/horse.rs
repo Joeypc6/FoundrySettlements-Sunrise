@@ -1,9 +1,46 @@
 use crate::core::animals::horse;
 use crate::core::Pos;
 use mod_api::*;
+use std::ops::ControlFlow;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ExitOutcome { Retry, MoveToward(Pos), CheckNextTick, Rescue, Finished }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MountOutcome { Mounted, Refused, Recovery }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HorseCandidate { pub horse_uuid: u128, pub approach: Pos }
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Steering { pub accepted: bool, pub position: [f64; 3], pub on_ground: bool }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ProgressStatus { Moving, Waiting, Stuck, Airborne }
+
+pub struct Progress { position: [f64; 3], advanced_at: u64, airborne_since: Option<u64> }
+
+fn distance_sq(a: [f64; 3], b: [f64; 3]) -> f64 {
+    a.into_iter().zip(b).map(|(x, y)| (x - y).powi(2)).sum()
+}
+
+impl Progress {
+    pub fn new(position: [f64; 3], now: u64) -> Self { Self { position, advanced_at: now, airborne_since: None } }
+
+    pub fn observe(&mut self, state: Steering, now: u64) -> ProgressStatus {
+        if !state.position.iter().all(|v| v.is_finite()) { return ProgressStatus::Stuck; }
+        if state.on_ground { self.airborne_since = None; } else {
+            let since = *self.airborne_since.get_or_insert(now);
+            if now.saturating_sub(since) >= 40 { return ProgressStatus::Airborne; }
+        }
+        if distance_sq(self.position, state.position) >= 0.25 {
+            self.position = state.position;
+            self.advanced_at = now;
+            return ProgressStatus::Moving;
+        }
+        if now.saturating_sub(self.advanced_at) >= 200 { ProgressStatus::Stuck } else { ProgressStatus::Waiting }
+    }
+}
 
 fn assigned_vehicle<T: PartialEq>(expected: Option<T>, actual: Option<T>) -> bool {
     matches!((expected, actual), (Some(expected), Some(actual)) if expected == actual)
@@ -37,6 +74,10 @@ fn safe_position(host: &dyn Host, level: LevelRef, rider: EntityRef, target: [f6
 }
 
 pub fn eligible_horse(host: &mut dyn ServerHost, horse: EntityRef, colony: u32, busy: bool) -> bool {
+    eligible_for(host, horse, None, colony, busy)
+}
+
+fn eligible_for(host: &mut dyn ServerHost, horse: EntityRef, rider: Option<EntityRef>, colony: u32, busy: bool) -> bool {
     let Some(data) = super::read(host, horse) else { return false };
     let Some(position) = horse.position(&*host) else { return false };
     let Some(living) = host.living(horse) else { return false };
@@ -48,6 +89,15 @@ pub fn eligible_horse(host: &mut dyn ServerHost, horse: EntityRef, colony: u32, 
     flags.downed = tags.contains(crate::core::animals::TAG_DOWNED);
     flags.corpse = tags.contains(crate::core::animals::TAG_CORPSE);
     flags.baby = living.baby(&*host) != Some(false);
+    let occupied = if let Some(rider) = rider {
+        let mut seen_rider = false;
+        let mut other = false;
+        if horse.visit_passengers(&*host, &mut |passenger| {
+            if passenger == rider { seen_rider = true; } else { other = true; }
+            ControlFlow::Continue(())
+        }).is_err() { return false; }
+        horse.is_vehicle(&*host) != Some(true) || !seen_rider || other
+    } else { horse.is_vehicle(&*host) != Some(false) };
     horse::eligible(&horse::Horse {
         entity: horse.id(),
         is_horse: crate::engine::kind_of(&*host, horse) == "minecraft:horse",
@@ -55,7 +105,7 @@ pub fn eligible_horse(host: &mut dyn ServerHost, horse: EntityRef, colony: u32, 
         flags,
         order: data.order,
         saddled: horse::is_saddle(saddle.as_ref().and_then(|s| s.item().id(&*host))),
-        occupied: horse.is_vehicle(&*host) != Some(false),
+        occupied,
         busy,
         alive: horse.is_alive(&*host) == Some(true),
     }, colony)
@@ -79,6 +129,103 @@ impl HorseTrips {
 
     pub fn tracked_horse(&self, level: LevelRef, rider_uuid: u128) -> Option<u128> {
         self.reservations.iter().find(|r| r.level == level && r.rider_uuid == rider_uuid).map(|r| r.horse_uuid)
+    }
+
+    pub fn select(&self, host: &mut dyn ServerHost, level: LevelRef, rider: EntityRef, colony: u32,
+        destination: Pos, busy: impl Fn(EntityRef) -> bool) -> Option<HorseCandidate> {
+        let rider_uuid = rider.uuid(host)?;
+        if self.tracked_horse(level, rider_uuid).is_some() || rider.level(&*host) != Some(level)
+            || rider.is_alive(&*host) != Some(true) || rider.is_passenger(&*host) != Some(false) { return None; }
+        let start = rider.position(&*host)?;
+        let goal = destination.map(f64::from);
+        if distance_sq(start, goal) < (horse::MIN_TRIP_BLOCKS * horse::MIN_TRIP_BLOCKS) as f64 { return None; }
+        let min = [start[0] - 16.0, start[1] - 8.0, start[2] - 16.0];
+        let max = [start[0] + 16.0, start[1] + 8.0, start[2] + 16.0];
+        let mut candidates = Vec::new();
+        level.visit_entities_in(&*host, min, max, &mut |entity| {
+            candidates.push(entity);
+            if candidates.len() >= 128 { ControlFlow::Break(()) } else { ControlFlow::Continue(()) }
+        }).ok()?;
+        let mut best: Option<(f64, u128, Pos)> = None;
+        for entity in candidates {
+            if entity.level(&*host) != Some(level) || !eligible_horse(host, entity, colony, busy(entity))
+                || host.mob(entity).and_then(|mob| mob.is_done(&*host)) != Some(true) { continue; }
+            let Some(uuid) = entity.uuid(host) else { continue };
+            if self.reservations.iter().any(|r| r.level == level && r.horse_uuid == uuid) { continue; }
+            let Some(at) = entity.position(&*host) else { continue };
+            let distance = distance_sq(start, at);
+            if distance >= distance_sq(start, goal) { continue; }
+            let Some(approach) = horse::find_exit(at.map(|v| v.floor() as i32), |p| safe_cell(&*host, level, rider, p)) else { continue };
+            if best.is_none_or(|(d, id, _)| distance < d || (distance == d && uuid < id)) { best = Some((distance, uuid, approach)); }
+        }
+        best.map(|(_, horse_uuid, approach)| HorseCandidate { horse_uuid, approach })
+    }
+
+    pub fn mount(&mut self, host: &mut dyn ServerHost, level: LevelRef, rider_uuid: u128, horse_uuid: u128,
+        colony: u32, limbs: impl Fn(EntityRef) -> (u8, u8), busy: impl Fn(EntityRef) -> bool) -> MountOutcome {
+        if self.tracked_horse(level, rider_uuid).is_some() || self.reservations.iter().any(|r| r.level == level && r.horse_uuid == horse_uuid)
+            { return MountOutcome::Refused; }
+        let (Some(rider), Some(mount)) = (level.entity_by_uuid(&*host, EntityUuid(rider_uuid)), level.entity_by_uuid(&*host, EntityUuid(horse_uuid))) else { return MountOutcome::Refused };
+        let (legs, hands) = limbs(rider);
+        if rider.level(&*host) != Some(level) || mount.level(&*host) != Some(level) || rider.is_alive(&*host) != Some(true)
+            || !horse::rider_eligible(legs, hands)
+            || rider.is_passenger(&*host) != Some(false) || !eligible_horse(host, mount, colony, busy(mount))
+            || host.mob(mount).and_then(|mob| mob.is_done(&*host)) != Some(true) { return MountOutcome::Refused; }
+        let (Some(a), Some(b)) = (rider.position(&*host), mount.position(&*host)) else { return MountOutcome::Refused };
+        if distance_sq(a, b) > 4.0 || !safe_position(&*host, level, rider, a) { return MountOutcome::Refused; }
+        if !self.restore_expected(level, rider_uuid, horse_uuid) { return MountOutcome::Refused; }
+        let _ = rider.start_riding(host, mount, false);
+        let current_rider = level.entity_by_uuid(&*host, EntityUuid(rider_uuid));
+        let current_horse = level.entity_by_uuid(&*host, EntityUuid(horse_uuid));
+        if current_rider != Some(rider) || current_horse != Some(mount) { return MountOutcome::Recovery; }
+        match rider.is_passenger(&*host) {
+            Some(false) => {
+                self.reservations.retain(|r| !(r.level == level && r.rider_uuid == rider_uuid && r.horse_uuid == horse_uuid));
+                MountOutcome::Refused
+            }
+            Some(true) if rider.vehicle(&*host) == Some(mount) && self.tracked_horse(level, rider_uuid) == Some(horse_uuid)
+                && rider.is_alive(&*host) == Some(true) && { let (legs, hands) = limbs(rider); horse::rider_eligible(legs, hands) }
+                && eligible_for(host, mount, Some(rider), colony, busy(mount)) => MountOutcome::Mounted,
+            _ => MountOutcome::Recovery,
+        }
+    }
+
+    pub fn steer(&self, host: &mut dyn ServerHost, level: LevelRef, rider_uuid: u128, horse_uuid: u128,
+        colony: u32, goal: Pos, limbs: impl Fn(EntityRef) -> (u8, u8), busy: impl Fn(EntityRef) -> bool) -> Option<Steering> {
+        if self.tracked_horse(level, rider_uuid) != Some(horse_uuid) { return None; }
+        let rider = level.entity_by_uuid(&*host, EntityUuid(rider_uuid))?;
+        let mount = level.entity_by_uuid(&*host, EntityUuid(horse_uuid))?;
+        let rider_ok = || { let (legs, hands) = limbs(rider); horse::rider_eligible(legs, hands) };
+        if rider.vehicle(&*host) != Some(mount) || rider.is_alive(&*host) != Some(true)
+            || !rider_ok() || !eligible_for(host, mount, Some(rider), colony, busy(mount)) { return None; }
+        let rider_mob = host.mob(rider)?;
+        rider_mob.stop(host);
+        let _ = rider_mob.set_target(host, None);
+        let _ = rider_mob.set_brain_target(host, None);
+        if level.entity_by_uuid(&*host, EntityUuid(rider_uuid)) != Some(rider)
+            || level.entity_by_uuid(&*host, EntityUuid(horse_uuid)) != Some(mount)
+            || rider.vehicle(&*host) != Some(mount) || self.tracked_horse(level, rider_uuid) != Some(horse_uuid)
+            || rider.is_alive(&*host) != Some(true) || !rider_ok() || !eligible_for(host, mount, Some(rider), colony, busy(mount)) { return None; }
+        let accepted = host.mob(mount)?.move_to(host, [f64::from(goal[0]) + 0.5, f64::from(goal[1]), f64::from(goal[2]) + 0.5], 1.2);
+        if level.entity_by_uuid(&*host, EntityUuid(rider_uuid)) != Some(rider)
+            || level.entity_by_uuid(&*host, EntityUuid(horse_uuid)) != Some(mount)
+            || rider.vehicle(&*host) != Some(mount) || self.tracked_horse(level, rider_uuid) != Some(horse_uuid)
+            || rider.is_alive(&*host) != Some(true) || !rider_ok() || !eligible_for(host, mount, Some(rider), colony, busy(mount)) {
+            if level.entity_by_uuid(&*host, EntityUuid(horse_uuid)) == Some(mount) {
+                if let Some(mob) = host.mob(mount) { mob.stop(host); }
+            }
+            return None;
+        }
+        Some(Steering { accepted, position: mount.position(&*host)?, on_ground: mount.on_ground(&*host) == Some(true) })
+    }
+
+    pub fn safe_last_good(&self, host: &dyn ServerHost, level: LevelRef, rider_uuid: u128, horse_uuid: u128) -> Option<Pos> {
+        if self.tracked_horse(level, rider_uuid) != Some(horse_uuid) { return None; }
+        let rider = level.entity_by_uuid(host, EntityUuid(rider_uuid))?;
+        let mount = level.entity_by_uuid(host, EntityUuid(horse_uuid))?;
+        if rider.vehicle(host) != Some(mount) || mount.on_ground(host) != Some(true) { return None; }
+        let cell = mount.position(host)?.map(|v| v.floor() as i32);
+        safe_cell(host, level, rider, cell).then_some(cell)
     }
 
     pub fn restore_expected(&mut self, level: LevelRef, rider_uuid: u128, horse_uuid: u128) -> bool {
@@ -181,5 +328,18 @@ mod tests {
         assert!(!assigned_vehicle(Some(10), None));
         assert!(!assigned_vehicle(None, Some(10)));
         assert!(!assigned_vehicle::<u32>(None, None));
+    }
+
+    #[test]
+    fn accepted_navigation_does_not_count_as_motion() {
+        let mut progress = Progress::new([0.0, 0.0, 0.0], 0);
+        let mut state = Steering { accepted: true, position: [0.0, 0.0, 0.0], on_ground: true };
+        assert_eq!(progress.observe(state, 199), ProgressStatus::Waiting);
+        assert_eq!(progress.observe(state, 200), ProgressStatus::Stuck);
+        state.position[0] = 0.5;
+        assert_eq!(progress.observe(state, 201), ProgressStatus::Moving);
+        state.on_ground = false;
+        assert_eq!(progress.observe(state, 202), ProgressStatus::Waiting);
+        assert_eq!(progress.observe(state, 242), ProgressStatus::Airborne);
     }
 }
