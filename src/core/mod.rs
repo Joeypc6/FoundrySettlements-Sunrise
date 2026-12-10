@@ -944,6 +944,8 @@ pub trait World {
     }
     /// What the colonist carries.
     fn cargo(&self, c: ColonistId) -> Counts;
+    fn cargo_overflow(&self, _c: ColonistId) -> Vec<(String, Option<Vec<u8>>)> { Vec::new() }
+    fn put_overflow(&mut self, _c: ColonistId, _to: Pos, _index: usize, _identity: &[u8]) -> Result<u32, Reason> { Err(Reason::NoStorageSpace) }
     /// Moves up to `n` of `item` from the container into the colonist's cargo; the count moved.
     fn take(&mut self, c: ColonistId, from: Pos, face: Face, item: &str, n: u32) -> Result<u32, Reason>;
     /// Moves up to `n` of `item` from the colonist's cargo into the container; the count moved.
@@ -1271,6 +1273,10 @@ pub trait World {
     fn give_quality(&mut self, c: ColonistId, item: &str, quality: garments::Quality, label: Option<&str>) -> Result<(), Reason> {
         let _ = quality;
         self.give(c, item, label)
+    }
+    /// Replaces one plain cargo garment with the same garment carrying `quality`.
+    fn replace_garment_quality(&mut self, _c: ColonistId, _item: &str, _quality: garments::Quality) -> Result<(), Reason> {
+        Err(Reason::Refused("cannot replace garment quality".into()))
     }
     /// The garment items in the stockpile containers and the colonists' cargo as `(item, quality,
     /// count)`; items without the component are Normal. Other items may be listed too.
