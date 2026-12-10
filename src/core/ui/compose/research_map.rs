@@ -96,7 +96,7 @@ pub fn draw(research: &Research, bounds: Rect, view: Viewport, env: &Env, scroll
         fill(cmds, band, if col % 2 == 0 { 0x182F1A08 } else { 0x10FFFFFF }, bounds);
         let title = (env.tr)(era_key(col)).unwrap_or_else(|| era_key(col).to_owned());
         let label = [x, bounds[1] + 2.0, COLUMN * view.zoom - 8.0, 9.0];
-        if contained(label, bounds) { cmds.push(Cmd::Text { text: ellipsize(&title, label[2], env.measure), at: [label[0], label[1]], argb: 0xFF60452A, shadow: false }); }
+        if contained(label, bounds) { cmds.push(Cmd::Text { text: ellipsize(&title, label[2], env.measure), at: [label[0], label[1]], argb: 0xFF60452A, shadow: false, scale: 1.0 }); }
     }
     for link in &research.graph.links {
         let (from, to) = (usize::from(link.from), usize::from(link.to));
@@ -129,7 +129,7 @@ pub fn draw(research: &Research, bounds: Rect, view: Viewport, env: &Env, scroll
         let name_x = rect[0] + icon + 4.0;
         let name_width = (rect[2] - icon - 16.0).max(0.0);
         let shown = ellipsize(&node.name, name_width, env.measure);
-        cmds.push(Cmd::Text { text: shown, at: [name_x, rect[1] + 3.0], argb: ink, shadow: false });
+        cmds.push(Cmd::Text { text: shown, at: [name_x, rect[1] + 3.0], argb: ink, shadow: false, scale: 1.0 });
         let mx = rect[0] + rect[2] - 10.0;
         let my = rect[1] + 2.0;
         match node.state {

@@ -306,7 +306,7 @@ pub fn wheel(event: &ScreenMouseScrolledPreEvent<'_>) -> Flow {
             let [across, down] = [event.scroll[0], event.scroll[1]];
             let palette = matches!(ui.view.body, Body::BuildPalette(_));
             if matches!(ui.view.body, Body::Research(_)) && inside(compose::RESEARCH_MAP_BOUNDS, at) && down != 0.0 {
-                ui.research_viewport.zoom_at(at, 1.1_f32.powf(down));
+                ui.research_viewport.zoom_at(at, 1.1_f32.powf(down as f32));
                 return Flow::Cancel;
             }
             if palette && across == 0.0 && ui.hover.contains(at) {
