@@ -115,7 +115,7 @@ thread_local! {
 }
 
 pub fn track_mounted(host: &mut dyn ServerHost, level: LevelRef, rider: EntityRef, horse: EntityRef, last_good: Pos) -> bool {
-    let (Some(rider_uuid), Some(horse_uuid)) = (rider.uuid(&*host), horse.uuid(&*host)) else { return false };
+    let (Some(rider_uuid), Some(horse_uuid)) = (rider.uuid(&mut *host), horse.uuid(&mut *host)) else { return false };
     let Some(mut horses) = NAV.with(|nav| {
         let mut nav = nav.borrow_mut();
         if nav.dispatching || nav.trips.iter().any(|t| t.level == level && (t.rider == rider_uuid || t.horse == horse_uuid)) { return None; }
@@ -161,7 +161,7 @@ fn blocks_walk(tracked: bool, passenger: Option<bool>) -> bool {
     tracked || passenger != Some(false)
 }
 
-pub fn block_walk(host: &dyn ServerHost, level: LevelRef, rider: EntityRef) -> bool {
+pub fn block_walk(host: &mut dyn ServerHost, level: LevelRef, rider: EntityRef) -> bool {
     let Some(uuid) = rider.uuid(host) else { return true };
     request_walk(level, uuid, rider.is_passenger(host))
 }
@@ -177,7 +177,7 @@ fn request_walk(level: LevelRef, uuid: u128, passenger: Option<bool>) -> bool {
     blocks_walk(tracked, passenger)
 }
 
-pub fn take_recovery(host: &dyn ServerHost, level: LevelRef, rider: EntityRef) -> bool {
+pub fn take_recovery(host: &mut dyn ServerHost, level: LevelRef, rider: EntityRef) -> bool {
     let Some(uuid) = rider.uuid(host) else { return false };
     if rider.is_passenger(host) != Some(false) { return false; }
     NAV.with(|nav| {

@@ -30,7 +30,7 @@ pub(super) fn register(r: &mut dyn Registrar) {
 fn decode_valid(data: Option<&Compound>) -> Option<Vec<StoredRecord>> {
     let Some(data) = data else { return Some(Vec::new()) };
     let Tag::ByteArray(bytes) = data.get(&JavaString::from("records"))? else { return None };
-    let records: Vec<StoredRecord> = serde_json::from_slice(bytes).ok()?;
+    let records: Vec<StoredRecord> = ::serde_json::from_slice(bytes).ok()?;
     for record in &records {
         if record.rider_uuid.parse::<u128>().ok()?.to_string() != record.rider_uuid || record.horse_uuid.parse::<u128>().ok()?.to_string() != record.horse_uuid { return None; }
         if record.dimension.is_empty() { return None; }
@@ -48,7 +48,7 @@ fn decode(data: Option<&Compound>) -> Option<Vec<StoredRecord>> {
 
 fn encode(records: &[StoredRecord]) -> Option<Compound> {
     let mut data = Compound::new();
-    data.insert(JavaString::from("records"), Tag::ByteArray(serde_json::to_vec(records).ok()?));
+    data.insert(JavaString::from("records"), Tag::ByteArray(::serde_json::to_vec(records).ok()?));
     Some(data)
 }
 

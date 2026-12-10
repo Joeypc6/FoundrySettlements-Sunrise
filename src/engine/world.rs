@@ -751,7 +751,7 @@ impl World for SunriseWorld<'_, '_> {
     fn walk_to(&mut self, c: ColonistId, target: Pos, speed: f64) {
         if let Some(&e) = self.entities.get(&c) {
             if let Some(&uuid) = self.uuids.get(&c) { super::horse_nav::request_route(uuid, target); }
-            if super::horse_nav::block_walk(&**self.host.borrow(), self.level, e) {
+            if super::horse_nav::block_walk(&mut **self.host.get_mut(), self.level, e) {
                 super::pathing::stop(&mut **self.host.get_mut(), self.level, e);
                 return;
             }
@@ -762,7 +762,7 @@ impl World for SunriseWorld<'_, '_> {
     fn sprint_to(&mut self, c: ColonistId, target: Pos, speed: f64) {
         if let Some(&e) = self.entities.get(&c) {
             if let Some(&uuid) = self.uuids.get(&c) { super::horse_nav::request_route(uuid, target); }
-            if super::horse_nav::block_walk(&**self.host.borrow(), self.level, e) {
+            if super::horse_nav::block_walk(&mut **self.host.get_mut(), self.level, e) {
                 super::pathing::stop(&mut **self.host.get_mut(), self.level, e);
                 return;
             }
@@ -771,7 +771,7 @@ impl World for SunriseWorld<'_, '_> {
     }
 
     fn take_stuck_recovery_request(&mut self, c: ColonistId) -> bool {
-        self.entities.get(&c).is_some_and(|&e| super::horse_nav::take_recovery(&**self.host.borrow(), self.level, e))
+        self.entities.get(&c).is_some_and(|&e| super::horse_nav::take_recovery(&mut **self.host.get_mut(), self.level, e))
     }
 
     fn stop(&mut self, c: ColonistId) {
