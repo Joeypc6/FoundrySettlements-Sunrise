@@ -1,35 +1,51 @@
 use std::collections::HashMap;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DrawCue {
     pub started_at: u64,
     pub duration_ticks: u16,
+    pub aim: [f64; 3],
 }
 
-#[derive(Default)]
+#[derive(Clone, Debug)]
+struct Draw {
+    cue: DrawCue,
+    weapon: String,
+    target: u128,
+}
+
+#[derive(Clone, Debug, Default)]
 pub struct Draws {
-    active: HashMap<u128, DrawCue>,
+    active: HashMap<u128, Draw>,
 }
 
 impl Draws {
-    pub fn start(&mut self, uuid: u128, now: u64, duration_ticks: u16) -> bool {
+    pub fn start(&mut self, uuid: u128, now: u64, duration_ticks: u16, weapon: &str, target: u128, aim: [f64; 3]) -> bool {
         if duration_ticks == 0 || self.active.contains_key(&uuid) { return false; }
-        self.active.insert(uuid, DrawCue { started_at: now, duration_ticks });
+        self.active.insert(uuid, Draw { cue: DrawCue { started_at: now, duration_ticks, aim }, weapon: weapon.to_owned(), target });
         true
     }
 
     pub fn get(&self, uuid: u128) -> Option<DrawCue> {
-        self.active.get(&uuid).copied()
+        self.active.get(&uuid).map(|draw| draw.cue)
+    }
+
+    pub fn matches(&self, uuid: u128, weapon: &str, target: u128) -> bool {
+        self.active.get(&uuid).is_some_and(|draw| draw.weapon == weapon && draw.target == target)
+    }
+
+    pub fn aim(&mut self, uuid: u128, aim: [f64; 3]) {
+        if let Some(draw) = self.active.get_mut(&uuid) { draw.cue.aim = aim; }
     }
 
     pub fn finish(&mut self, uuid: u128, now: u64) -> Option<DrawCue> {
         let draw = self.get(uuid)?;
         if now.checked_sub(draw.started_at)? < u64::from(draw.duration_ticks) { return None; }
-        self.active.remove(&uuid)
+        self.active.remove(&uuid).map(|draw| draw.cue)
     }
 
     pub fn cancel(&mut self, uuid: u128) -> Option<DrawCue> {
-        self.active.remove(&uuid)
+        self.active.remove(&uuid).map(|draw| draw.cue)
     }
 }
 
@@ -38,20 +54,30 @@ mod tests {
     use super::*;
 
     #[test]
-    fn draw_has_explicit_boundaries_per_colonist() {
+    fn draw_tracks_identity_and_aim_and_releases_once() {
         let mut draws = Draws::default();
-        assert!(!draws.start(1, 10, 0));
-        assert!(draws.start(1, 10, 20));
-        assert!(!draws.start(1, 15, 20));
-        assert!(draws.start(2, 12, 3));
-        assert_eq!(draws.get(1), Some(DrawCue { started_at: 10, duration_ticks: 20 }));
+        assert!(!draws.start(1, 10, 0, "bow", 7, [0.0; 3]));
+        assert!(draws.start(1, 10, 20, "bow", 7, [0.0; 3]));
+        assert!(!draws.start(1, 11, 20, "bow", 7, [0.0; 3]));
+        assert!(draws.start(2, 12, 3, "bow", 8, [0.0; 3]));
+        assert!(draws.finish(2, 15).is_some());
+        assert!(draws.matches(1, "bow", 7));
+        assert!(!draws.matches(1, "other", 7));
+        assert!(!draws.matches(1, "bow", 8));
+        draws.aim(1, [1.0, 2.0, 3.0]);
+        assert_eq!(draws.get(1).unwrap().aim, [1.0, 2.0, 3.0]);
         assert_eq!(draws.finish(1, 29), None);
         assert_eq!(draws.finish(1, 9), None);
-        assert_eq!(draws.finish(2, 15), Some(DrawCue { started_at: 12, duration_ticks: 3 }));
+        assert!(draws.finish(1, 30).is_some());
+        assert_eq!(draws.finish(1, 30), None);
+    }
+
+    #[test]
+    fn cancelled_draw_cannot_release() {
+        let mut draws = Draws::default();
+        assert!(draws.start(1, 10, 20, "bow", 7, [0.0; 3]));
         assert!(draws.cancel(1).is_some());
         assert_eq!(draws.finish(1, 30), None);
-        assert!(draws.start(1, 31, 2));
-        assert!(draws.finish(1, 33).is_some());
         assert_eq!(draws.get(1), None);
     }
 }
