@@ -1,4 +1,8 @@
 {
+  "job.foundry_settlements.trade": "%s handeln",
+  "ui.foundry_settlements.trade_limit_tip": "Linksklick erhöht das Limit; Rechtsklick senkt oder deaktiviert es. Ein Kauflimit über dem Verkaufslimit pausiert den automatischen Handel.",
+  "ui.foundry_settlements.trade_buy_limit": "%s kaufen bis %s",
+  "ui.foundry_settlements.trade_sell_limit": "%s verkaufen über %s",
   "ui.foundry_settlements.storage_access": "Lagerzugriff",
   "ui.foundry_settlements.storage_allow": "Siedler zulassen",
   "ui.foundry_settlements.storage_keep_out": "Siedler fernhalten",

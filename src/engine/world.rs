@@ -1477,6 +1477,19 @@ impl World for SunriseWorld<'_, '_> {
         out
     }
 
+    fn cure_patients_in_claim(&self, claim: &crate::core::claims::Claim) -> Vec<Creature> {
+        let mut host = self.host.borrow_mut();
+        let Ok(patients) = super::mobs::cure::downed_in_claim(&mut **host, self.level, claim) else {
+            return Vec::new();
+        };
+        let mut known = self.known.borrow_mut();
+        patients.into_iter().map(|patient| {
+            let handle = creature_handle(patient.uuid);
+            known.insert(handle, patient.uuid);
+            Creature { handle, kind: "minecraft:zombie_villager".into(), pos: patient.pos, downed: true, ..Default::default() }
+        }).collect()
+    }
+
     fn items(&self, around: Pos, radius: i32) -> Vec<Loose> {
         let r = radius as f64;
         let min = [around[0] as f64 - r, around[1] as f64 - 6.0, around[2] as f64 - r];
@@ -1673,6 +1686,20 @@ impl World for SunriseWorld<'_, '_> {
         let host: &dyn Host = &**host;
         let uuid = *self.uuids.get(&c).ok_or(Reason::Unloaded)?;
         self.cargo.get_mut(&uuid).and_then(|cargo| cargo.take_one(host, item)).map(|_| ()).ok_or_else(|| Reason::WaitingFor(item.to_owned()))
+    }
+
+    fn cure_patient_in_claim(&self, handle: u64, claim: &crate::core::claims::Claim) -> bool {
+        let Some(uuid) = self.known.borrow().get(&handle).copied() else { return false };
+        let host = self.host.borrow();
+        let host: &dyn ServerHost = &**host;
+        self.level.entity_by_uuid(host, EntityUuid(uuid)).is_some_and(|entity| {
+            entity.is_alive(host) == Some(true)
+                && host.living(entity).is_some()
+                && entity.kind(host).and_then(|kind| kind.id(host)).is_some_and(|kind| kind.as_str() == "minecraft:zombie_villager")
+                && entity.tags(host).is_some_and(|tags| tags.contains(crate::core::animals::TAG_DOWNED))
+                && !super::animals::is_corpse(host, entity)
+                && entity.position(host).is_some_and(|pos| pos.iter().all(|v| v.is_finite()) && claim.holds(pos.map(|v| v.floor() as i32)))
+        })
     }
 
     fn cure_target_uuid(&self, handle: u64) -> Option<u128> {
@@ -2735,6 +2762,31 @@ impl World for SunriseWorld<'_, '_> {
         let host = &mut **self.host.get_mut();
         let Some(cap) = level.capability(host, &ITEMS, at, direction(Face::Up)) else { return 0 };
         host.transaction(|h, tx| cap.insert(h, tx, &res, n).map_err(|_| ())).unwrap_or(0)
+    }
+
+    fn stock_exchange(&mut self, take: &[(Pos, String, u32)], give: &[(Pos, String, u32)]) -> bool {
+        let Some(outputs) = give.iter().map(|(p, item, n)| self.trade_stack(item, 1).map(|s| (*p, ItemResource::of(&s), *n))).collect::<Option<Vec<_>>>() else { return false };
+        let level = self.level;
+        let host = &mut **self.host.get_mut();
+        host.transaction(|h, tx| {
+            for (pos, item, count) in take {
+                let cap = level.capability(h, &ITEMS, *pos, direction(Face::Up)).ok_or(())?;
+                let mut left = *count;
+                for slot in 0..cap.size(h) {
+                    if left == 0 { break; }
+                    let Some(resource) = cap.resource(h, slot) else { continue };
+                    if item_id(h, &resource).as_deref() != Some(item.as_str()) { continue; }
+                    let got = cap.extract(h, tx, &resource, left).map_err(|_| ())?;
+                    left = left.saturating_sub(got);
+                }
+                if left != 0 { return Err(()); }
+            }
+            for (pos, resource, count) in &outputs {
+                let cap = level.capability(h, &ITEMS, *pos, direction(Face::Up)).ok_or(())?;
+                if cap.insert(h, tx, resource, *count).map_err(|_| ())? != *count { return Err(()); }
+            }
+            Ok(())
+        }).is_ok()
     }
 
     fn stock_spill(&mut self, at: Pos, item: &str, n: u32) {

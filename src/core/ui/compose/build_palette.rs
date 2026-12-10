@@ -1,0 +1,177 @@
+use super::{C, Cmd, Env, Frame, ListInfo, Target};
+use crate::core::ui::ids::Act;
+use crate::core::ui::layout::{BAD, GOOD, INK, OFF};
+use crate::core::ui::list::{ListGeom, Rect, inside};
+use crate::core::ui::registry::{self, Window};
+use crate::core::ui::view::{BuildPalette, Txt};
+
+const GAP: f32 = 2.0;
+const DEFAULT_VIEWPORT: [f32; 2] = [427.0, 240.0];
+
+fn lines(text: &str, width: f32, measure: &dyn Fn(&str) -> f32) -> Vec<String> {
+    let mut result = Vec::new();
+    let mut line = String::new();
+    for word in text.split_whitespace() {
+        let candidate = if line.is_empty() { word.to_owned() } else { format!("{line} {word}") };
+        if measure(&candidate) <= width {
+            line = candidate;
+            continue;
+        }
+        if !line.is_empty() { result.push(std::mem::take(&mut line)); }
+        for ch in word.chars() {
+            let candidate = format!("{line}{ch}");
+            if !line.is_empty() && measure(&candidate) > width {
+                result.push(std::mem::take(&mut line));
+            }
+            line.push(ch);
+        }
+    }
+    if !line.is_empty() { result.push(line); }
+    result
+}
+
+struct Layout {
+    category_width: f32,
+    category_height: f32,
+    tile: f32,
+    columns: usize,
+    rows: usize,
+    dock_top: f32,
+}
+
+fn layout(palette: &BuildPalette, viewport: [f32; 2], env: &Env) -> Layout {
+    let labels: Vec<_> = registry::tabs(Window::Build).iter().map(|tab| Txt::key(tab.title).render(env.tr)).collect();
+    let longest = labels.iter().flat_map(|s| s.split_whitespace()).map(|w| (env.measure)(w)).fold(0.0_f32, f32::max);
+    let category_width = (longest + 10.0).max(64.0).min((viewport[0] * 0.24).max(1.0));
+    let category_lines = labels.iter().map(|s| lines(s, category_width - 6.0, env.measure).len()).max().unwrap_or(1);
+    let category_height = (category_lines as f32 * 9.0 + 6.0).max(18.0);
+    let tile_max = 96.0_f32.min(((viewport[0] - category_width * 2.0 - 12.0) / 2.0).max(1.0));
+    let mut tile = 66.0_f32.min(tile_max);
+    while tile < tile_max && palette.tiles.iter().any(|entry| {
+        let name = entry.title.render(env.tr);
+        lines(&name, tile - 6.0, env.measure).len() as f32 * 9.0 + 25.0 > tile
+    }) {
+        tile = (tile + 2.0).min(tile_max);
+    }
+    let columns = (((viewport[0] - category_width * 2.0 - 10.0) / (tile + GAP)).floor() as usize).max(1);
+    let rows = (((viewport[1] - 36.0).max(tile) / (tile + GAP)).floor() as usize).max(1);
+    let visible_rows = ((palette.tiles.len() + columns - 1) / columns).max(1).min(rows);
+    let height = (visible_rows as f32 * (tile + GAP)).max(4.0 * (category_height + GAP)) + 6.0;
+    Layout { category_width, category_height, tile, columns, rows, dock_top: (viewport[1] - height).max(0.0) }
+}
+
+pub fn geom(palette: &BuildPalette, viewport: [f32; 2], env: &Env) -> ListGeom {
+    let l = layout(palette, viewport, env);
+    let rows = (palette.tiles.len() + l.columns - 1) / l.columns;
+    ListGeom::fixed([2.0 * (l.category_width + GAP) + 4.0, l.dock_top, (l.columns as f32) * (l.tile + GAP), l.rows as f32 * (l.tile + GAP)], l.tile + GAP, rows)
+}
+
+pub fn geom_default(palette: &BuildPalette) -> ListGeom {
+    let measure = |s: &str| s.chars().count() as f32 * 6.0;
+    let tr = |key: &str| Some(key.rsplit('_').next().unwrap_or(key).to_owned());
+    geom(palette, DEFAULT_VIEWPORT, &Env { measure: &measure, tr: &tr, pointer: [-1.0, -1.0], pressed: None })
+}
+
+pub fn compose_default(palette: &BuildPalette, hidden_tabs: u32, scroll: usize, env: &Env) -> Frame {
+    compose(palette, hidden_tabs, scroll, DEFAULT_VIEWPORT, env)
+}
+
+pub fn compose(palette: &BuildPalette, hidden_tabs: u32, scroll: usize, viewport: [f32; 2], env: &Env) -> Frame {
+    let l = layout(palette, viewport, env);
+    let geom = geom(palette, viewport, env);
+    let scroll = scroll.min(geom.max_scroll());
+    let mut c = C { env, cmds: Vec::new(), hits: Vec::new(), cuts: Vec::new(), scroll: scroll as u16 };
+    let category_x = 2.0;
+    let grid_x = 2.0 * (l.category_width + GAP) + 4.0;
+    let bottom = viewport[1] - 3.0;
+    let panel: Rect = [0.0, l.dock_top, grid_x - 2.0, viewport[1] - l.dock_top];
+    c.fill(panel, 0xFF6E4A2D);
+    c.sprite("builder_paper_wide2", [panel[0] + 2.0, panel[1] + 2.0, panel[2] - 4.0, panel[3] - 4.0]);
+    for (slot, tab) in registry::shown(Window::Build, hidden_tabs) {
+        let col = usize::from(slot) % 2;
+        let row = usize::from(slot) / 2;
+        let rect = [category_x + col as f32 * (l.category_width + GAP), bottom - (4 - row) as f32 * (l.category_height + GAP), l.category_width, l.category_height];
+        let label = c.key(tab.title);
+        let id = c.id(Act::PaperTab, u16::from(slot));
+        c.button(rect, &label, true, Target::Send(id), None, slot == palette.category);
+    }
+    let slots = l.columns * l.rows;
+    for slot in 0..slots {
+        let index = if slot < 2 { slot } else { slot + scroll * l.columns };
+        let Some(tile) = palette.tiles.get(index) else { continue };
+        let col = slot % l.columns;
+        let row = slot / l.columns;
+        let rect = [grid_x + col as f32 * (l.tile + GAP), bottom - (row + 1) as f32 * (l.tile + GAP), l.tile, l.tile];
+        c.fill(rect, 0xFF6E4A2D);
+        c.sprite("builder_paper_wide2", [rect[0] + 1.0, rect[1] + 1.0, rect[2] - 2.0, rect[3] - 2.0]);
+        let name = c.txt(&tile.title);
+        let wrapped = lines(&name, l.tile - 6.0, env.measure);
+        let text_top = rect[1] + l.tile - 3.0 - wrapped.len() as f32 * 9.0;
+        let icon_size = (text_top - rect[1] - 5.0).clamp(1.0, 28.0);
+        if !tile.icon.is_empty() {
+            c.cmds.push(Cmd::Item { item: tile.icon.clone(), at: [rect[0] + (l.tile - icon_size) / 2.0, rect[1] + 3.0], size: icon_size });
+        }
+        if tile.lock.is_some() { c.fill([rect[0] + 1.0, rect[1] + 1.0, rect[2] - 2.0, rect[3] - 2.0], 0x70B5A88C); }
+        for (line, text) in wrapped.iter().enumerate() {
+            c.center(text, rect[0] + 3.0, l.tile - 6.0, text_top + line as f32 * 9.0, if tile.lock.is_some() { OFF } else { INK }, false);
+        }
+        if tile.lock.is_some() {
+            c.sprite("locked_icon_light_gray", [rect[0] + 3.0, rect[1] + 3.0, 10.0, 10.0]);
+        } else if index >= 2 {
+            c.fill([rect[0] + 2.0, rect[1] + 2.0, 4.0, 4.0], if tile.has_materials { GOOD } else { BAD });
+        }
+        let mut tip = vec![name];
+        for detail in std::iter::once(&tile.cost).chain(tile.tip.iter()).chain(tile.lock.iter()) {
+            let detail = c.txt(detail);
+            if !detail.is_empty() { tip.push(detail); }
+        }
+        let id = c.id(Act::PaperRow, index as u16);
+        c.hit(rect, Target::Send(id), tile.enabled && tile.lock.is_none(), Some(tip.join("\n")));
+    }
+    if let Some(tip) = c.hits.iter().rev().find(|h| inside(h.rect, env.pointer)).and_then(|h| h.tip.clone()) {
+        c.cmds.push(Cmd::Tooltip(tip.split('\n').map(str::to_owned).collect()));
+    }
+    let list = (geom.max_scroll() > 0).then(|| ListInfo { track: geom.rect, geom });
+    Frame { size: viewport, cmds: c.cmds, hits: c.hits, list, scroll, pan: None, cuts: c.cuts }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::ui::view::{BuildTile, BuildTileKind};
+
+    fn palette() -> BuildPalette {
+        let tile = BuildTile { kind: BuildTileKind::Entry, icon: "minecraft:stone".into(), title: Txt::lit("Stone wall"), cost: Txt::lit("Stone"), lock: None, tip: None, has_materials: true, enabled: true };
+        BuildPalette { category: 0, tiles: vec![tile; 60] }
+    }
+
+    #[test]
+    fn viewport_dock_preserves_world_and_pins_targets_when_scrolled() {
+        let p = palette();
+        let env = Env { measure: &|s| s.chars().count() as f32 * 6.0, tr: &|_| Some("Category".into()), pointer: [-1.0, -1.0], pressed: None };
+        let frame = compose(&p, 0, usize::MAX, [427.0, 240.0], &env);
+        assert!(frame.scroll > 0);
+        assert!(frame.hits.iter().any(|h| matches!(h.target, Target::Send(id) if id.act == Act::PaperRow && id.row == 0)));
+        assert!(frame.hits.iter().any(|h| matches!(h.target, Target::Send(id) if id.act == Act::PaperRow && id.row == 1)));
+        assert!(frame.hits.iter().all(|h| h.rect[1] >= 30.0));
+        assert!(frame.cmds.iter().all(|cmd| !matches!(cmd, Cmd::Fill { rect, .. } if rect[1] < 30.0)));
+        assert!(frame.hits.iter().all(|h| h.rect[0] >= 0.0 && h.rect[0] + h.rect[2] <= 427.0 && h.rect[1] + h.rect[3] <= 240.0));
+    }
+
+    #[test]
+    fn locked_and_missing_material_tiles_keep_their_server_indices() {
+        let mut p = palette();
+        p.tiles[2].lock = Some(Txt::lit("Research required"));
+        p.tiles[2].enabled = false;
+        p.tiles[3].has_materials = false;
+        let env = Env { measure: &|s| s.chars().count() as f32 * 6.0, tr: &|_| Some("Category".into()), pointer: [-1.0, -1.0], pressed: None };
+        let frame = compose(&p, 0, 0, [427.0, 240.0], &env);
+        let tile = |row| frame.hits.iter().find(|h| matches!(h.target, Target::Send(id) if id.act == Act::PaperRow && id.row == row)).unwrap();
+        assert!(!tile(2).enabled);
+        assert!(tile(3).enabled);
+        assert!(frame.cmds.iter().any(|cmd| matches!(cmd, Cmd::Sprite { tex, .. } if tex == "locked_icon_light_gray")));
+        assert!(frame.cmds.iter().any(|cmd| matches!(cmd, Cmd::Fill { argb, .. } if *argb == BAD)));
+        assert!(frame.cmds.iter().any(|cmd| matches!(cmd, Cmd::Fill { argb, .. } if *argb == GOOD)));
+        assert!(frame.cuts.is_empty());
+    }
+}
