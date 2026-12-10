@@ -593,7 +593,9 @@ def main():
             if name == "electric_workshop":
                 shape = {"default": [[round(value / 16, 5) for value in box] for box in shape["default"]]}
             put(f"data/{NS}/sunrise/block/{name}.json", {
-                "template": "minecraft:white_glazed_terracotta",
+                # The freezer and furnace store items in the barrel's block entity and face six ways, as a barrel does.
+                "template": "minecraft:barrel" if name in ("electric_freezer", "electric_furnace")
+                else "minecraft:white_glazed_terracotta",
                 "properties": {"hardness": 3.5, "explosion_resistance": 6.0, "sounds": "minecraft:iron_block"},
                 "shapes": shape, "collision_shapes": shape,
             })

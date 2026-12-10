@@ -1,0 +1,16 @@
+{
+  "model": {
+    "type": "minecraft:model",
+    "model": "foundry_settlements:item/jade_boots",
+    "tints": [
+      {
+        "type": "minecraft:constant",
+        "value": 6274950
+      },
+      {
+        "type": "minecraft:constant",
+        "value": 16777215
+      }
+    ]
+  }
+}
