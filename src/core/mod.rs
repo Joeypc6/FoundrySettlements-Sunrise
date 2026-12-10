@@ -1196,6 +1196,11 @@ pub trait World {
         let _ = (c, recipe);
         Err(Reason::Refused("crafting unsupported".into()))
     }
+    /// Crafts a sculpture carrying the canonical material identity.
+    fn craft_material_sculpture(&mut self, c: ColonistId, recipe: &Recipe, material_id: &str) -> Result<(), Reason> {
+        let _ = (c, recipe, material_id);
+        Err(Reason::Refused("material sculpture crafting unsupported".into()))
+    }
 
     // ---- fishing (H1)
     /// Casts a line into the water at `water` (the colonist stands beside it, `tool` is his rod): rolls the

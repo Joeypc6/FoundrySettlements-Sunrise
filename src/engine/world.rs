@@ -684,6 +684,25 @@ impl<'h, 'c> SunriseWorld<'h, 'c> {
         ItemStack::new(key, n)
     }
 
+    fn craft_with_output(&mut self, c: ColonistId, recipe: &Recipe, output: ItemStack) -> Result<(), Reason> {
+        let host = self.host.borrow();
+        let host: &dyn Host = &**host;
+        let uuid = *self.uuids.get(&c).ok_or(Reason::Unloaded)?;
+        let cargo = self.cargo.get_mut(&uuid).ok_or(Reason::Unloaded)?;
+        let mut staged = Cargo { stacks: cargo.stacks.clone(), ..Default::default() };
+        for (item, n) in &recipe.inputs {
+            for _ in 0..*n {
+                staged.take_one(host, item).ok_or_else(|| Reason::WaitingFor(item.clone()))?;
+            }
+        }
+        if staged.inv_free(host, &ItemResource::of(&output)) < output.count() {
+            return Err(Reason::NoStorageSpace);
+        }
+        staged.inv_add(host, &output);
+        cargo.stacks = staged.stacks;
+        Ok(())
+    }
+
     /// Gathers item entities around `pos` into the colonist's cargo.
     fn gather(&mut self, c: ColonistId, pos: Pos) {
         let level = self.level;
@@ -2245,22 +2264,16 @@ impl World for SunriseWorld<'_, '_> {
 
     fn craft(&mut self, c: ColonistId, recipe: &Recipe) -> Result<(), Reason> {
         let output = self.stack_of(&recipe.output, recipe.count).ok_or_else(|| Reason::Refused("unknown output".into()))?;
-        let host = self.host.borrow();
-        let host: &dyn Host = &**host;
-        let uuid = *self.uuids.get(&c).ok_or(Reason::Unloaded)?;
-        let cargo = self.cargo.get_mut(&uuid).ok_or(Reason::Unloaded)?;
-        let mut staged = Cargo { stacks: cargo.stacks.clone(), ..Default::default() };
-        for (item, n) in &recipe.inputs {
-            for _ in 0..*n {
-                staged.take_one(host, item).ok_or_else(|| Reason::WaitingFor(item.clone()))?;
-            }
-        }
-        if staged.inv_free(host, &ItemResource::of(&output)) < output.count() {
-            return Err(Reason::NoStorageSpace);
-        }
-        staged.inv_add(host, &output);
-        cargo.stacks = staged.stacks;
-        Ok(())
+        self.craft_with_output(c, recipe, output)
+    }
+    fn craft_material_sculpture(&mut self, c: ColonistId, recipe: &Recipe, material_id: &str) -> Result<(), Reason> {
+        let output = self.stack_of(&recipe.output, recipe.count).ok_or_else(|| Reason::Refused("unknown output".into()))?;
+        let output = {
+            let host = self.host.borrow();
+            crate::engine::sculpture_stack::material_stack(&**host, &output, material_id)
+                .ok_or_else(|| Reason::Refused("invalid sculpture material".into()))?
+        };
+        self.craft_with_output(c, recipe, output)
     }
     fn give(&mut self, c: ColonistId, item: &str, label: Option<&str>) -> Result<(), Reason> {
         let mut stack = self.stack_of(item, 1).ok_or_else(|| Reason::Refused("unknown item".into()))?;
