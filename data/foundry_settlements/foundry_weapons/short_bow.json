@@ -2,7 +2,7 @@
   "damage": 11,
   "damage_type": "foundry_settlements:bullet",
   "penetration": 0.16,
-  "cooldown_ticks": 60,
+  "cooldown_ticks": 99,
   "range": 22.9,
   "accuracy": [
     {
