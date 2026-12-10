@@ -57,6 +57,11 @@ impl BuildSupply {
         self.by_order.get(&order_id).map_or(&[], |s| s.missing.as_slice())
     }
 
+    /// Whether any order lacks logs or planks.
+    pub fn missing_wood(&self) -> bool {
+        self.by_order.values().any(|o| o.missing.iter().any(|(i, n)| *n > 0 && super::wood_permission::is_wood_item(i)))
+    }
+
     pub fn is_waiting(&self, order_id: u32) -> bool {
         !self.order_missing(order_id).is_empty()
     }

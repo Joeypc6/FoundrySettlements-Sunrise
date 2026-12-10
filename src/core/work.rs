@@ -184,6 +184,7 @@ impl Camp {
     /// Lumber, mining, smithing, guarding, doctoring, research, ranching and machine jobs.
     pub(crate) fn plan_professions(&mut self, w: &dyn World, board: &mut Vec<Job>) {
         self.plan_forests(w, board);
+        self.plan_wild_trees(w, board);
         self.plan_mines(w, board);
         self.plan_smithing(w, board);
         self.plan_guarding(board);
@@ -303,6 +304,54 @@ impl Camp {
             let below = [p[0], p[1] - 1, p[2]];
             if w.block(*p) == BlockView::Air && soil(w.block(below).id()) {
                 board.push(Job { key: JobKey::Replant { pos: below }, at: below, urgent: false, detail: Detail::Replant { sapling: sapling.clone() } });
+            }
+        }
+    }
+
+    /// #333: wild trees are cut only where the player allowed it; otherwise the colony asks first.
+    fn plan_wild_trees(&mut self, w: &dyn World, board: &mut Vec<Job>) {
+        use super::wood_permission::{is_wild_tree, Decision, Scope};
+        const R: i32 = 48;
+        let c = self.center;
+        let claim = super::claims::Claim::of(self);
+        for _ in 0..2 {
+            self.rt.wood_row = (self.rt.wood_row + 1) % (2 * R + 1);
+            let z = c[2] - R + self.rt.wood_row;
+            for x in c[0] - R..=c[0] + R {
+                for y in c[1] - 6..=c[1] + 24 {
+                    let p = [x, y, z];
+                    let blk = w.block(p);
+                    let Some(id) = blk.id() else { continue };
+                    if is_log(id) && !w.block([x, y - 1, z]).id().is_some_and(is_log) && !self.rt.wood_found.contains(&p) && self.rt.wood_found.len() < 48 && is_wild_tree(w, p) {
+                        self.rt.wood_found.push(p);
+                    }
+                }
+            }
+        }
+        self.rt.wood_found.retain(|p| w.block(*p).id().is_some_and(is_log));
+        let now = w.time();
+        let needed = self.rt.build_supply.missing_wood();
+        let stock: u32 = ["oak", "spruce", "birch", "jungle", "acacia", "dark_oak", "mangrove", "cherry"].iter().map(|t| self.stock(w, &format!("minecraft:{t}_log"))).sum();
+        let mut found = self.rt.wood_found.clone();
+        found.sort_by_key(|p| (p[0] - c[0]).abs() + (p[2] - c[2]).abs());
+        for scope in [Scope::Inside, Scope::Outside] {
+            let mine: Vec<Pos> = found.iter().copied().filter(|p| claim.holds(*p) == (scope == Scope::Inside)).collect();
+            if mine.is_empty() {
+                continue;
+            }
+            match self.wood.decide(scope, needed, stock, now) {
+                Decision::Cut => {
+                    for p in mine.into_iter().take(4) {
+                        let Some(id) = w.block(p).id().map(str::to_owned) else { continue };
+                        board.push(Job { key: JobKey::Chop { pos: p }, at: p, urgent: false, detail: Detail::Chop { sapling: Some(sapling_for(&id)) } });
+                    }
+                }
+                Decision::Ask => {
+                    self.wood.mark_asked(scope, now);
+                    let who = self.colonists.first().map(|c| c.name.clone()).unwrap_or_default();
+                    self.rt.wood_asks.push((scope, who));
+                }
+                Decision::Wait => {}
             }
         }
     }
