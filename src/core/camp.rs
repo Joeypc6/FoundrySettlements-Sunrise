@@ -141,6 +141,8 @@ impl ZoneKind {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Zone {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
     pub id: u32,
     pub kind: ZoneKind,
     pub min: Pos,
@@ -151,7 +153,7 @@ impl Zone {
     pub fn new(id: u32, kind: ZoneKind, a: Pos, b: Pos) -> Zone {
         let min = [a[0].min(b[0]), a[1].min(b[1]), a[2].min(b[2])];
         let max = [a[0].max(b[0]), a[1].max(b[1]), a[2].max(b[2])];
-        Zone { id, kind, min, max }
+        Zone { name: None, id, kind, min, max }
     }
 
     pub fn contains(&self, p: Pos) -> bool {

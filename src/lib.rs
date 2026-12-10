@@ -476,6 +476,10 @@ impl Hooks for Mod {
         engine::placement::interaction_key(host, event)
     }
 
+    fn screen_init_post(&self, _host: &dyn ClientHost, event: &mut ScreenInitPostEvent<'_>) {
+        engine::zone_tool::screen_init(event);
+    }
+
     fn input_key(&self, host: &mut dyn ClientHost, event: &mut InputKeyEvent<'_>) {
         engine::deconstruct::input_key(host, event);
         engine::zone_tool::input_key(host, event);

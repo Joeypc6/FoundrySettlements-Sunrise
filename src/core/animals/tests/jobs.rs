@@ -458,7 +458,7 @@ fn herder_hut_level_raises_pasture_herd_cap_and_skips_hungry_tamed_breeders() {
     let def = cow_def();
     w.defs.insert("minecraft:cow".into(), def.clone());
 
-    let zone = Zone { id: 1, kind: ZoneKind::Pasture, min: [-10, 60, -10], max: [10, 70, 10] };
+    let zone = Zone { name: None, id: 1, kind: ZoneKind::Pasture, min: [-10, 60, -10], max: [10, 70, 10] };
     camp.zones.push(zone);
     let chest = [0, 64, 0];
     camp.rt.stockpiles.push(chest);
