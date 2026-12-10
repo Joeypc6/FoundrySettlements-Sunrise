@@ -615,7 +615,7 @@ fn right_page(f: &compose::Frame) -> Vec<String> {
     f.cmds
         .iter()
         .filter_map(|c| match c {
-            Cmd::Text { text, at, .. } if compose::inside(note, *at) => Some(text.clone()),
+            Cmd::Text { text, at, .. } if super::list::inside(note, *at) => Some(text.clone()),
             _ => None,
         })
         .collect()
