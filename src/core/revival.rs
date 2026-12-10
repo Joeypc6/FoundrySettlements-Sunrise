@@ -18,6 +18,18 @@ use serde::{Deserialize, Serialize};
 
 /// The revival serum item id (max stack 1, one-use).
 pub const SERUM_ITEM: &str = "foundry_settlements:revival_serum";
+/// Deep structure chest tables eligible for the rare serum drop.
+pub const DEEP_CHEST_LOOT_TABLES: &[&str] = &[
+    "minecraft:chests/ancient_city",
+    "minecraft:chests/stronghold_corridor",
+    "minecraft:chests/stronghold_crossing",
+    "minecraft:chests/stronghold_library",
+    "minecraft:chests/bastion_treasure",
+];
+/// Independent rare-drop roll for an eligible deep chest, gated by the serum loot rule.
+pub fn roll_deep_chest_serum(table: &str, enabled: bool, rng: &mut Rng) -> bool {
+    enabled && DEEP_CHEST_LOOT_TABLES.contains(&table) && rng.chance(1.0 / 512.0)
+}
 /// End-of-tree research node (child of `foundry/relic`, University level 5).
 pub const RESEARCH: &str = "foundry/revival_serum";
 /// Duration of revival sickness in game hours (~2.5 game days).

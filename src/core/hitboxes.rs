@@ -142,6 +142,14 @@ pub fn world_to_local(point: [f64; 3], target: TargetTransform) -> [f32; 3] {
     world_dir_to_local([dx, dy, dz], target.yaw_deg)
 }
 
+/// Transforms a local hitbox point into world coordinates.
+pub fn local_to_world(point: [f32; 3], target: TargetTransform) -> [f64; 3] {
+    let yaw = f64::from(target.yaw_deg).to_radians();
+    let (s, c) = yaw.sin_cos();
+    let [x, y, z] = point.map(f64::from);
+    [target.pos[0] + x * c - z * s, target.pos[1] + y, target.pos[2] + x * s + z * c]
+}
+
 /// Rotates a world-space vector into the target's local frame (by `-yaw_deg` around `+Y`).
 ///
 /// With yaw `0` facing `+Z`, forward is `(-sin(y), 0, cos(y))` and left (`+X`) is `(cos(y), 0, sin(y))`.

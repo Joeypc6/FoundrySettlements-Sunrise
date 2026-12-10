@@ -10,6 +10,69 @@ use crate::core::ui::paper_tests::english;
 use crate::core::ui::view::Body;
 
 #[test]
+fn patient_meals_use_authorized_storage_and_prefer_stockpiles() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    let chest = [2, 64, 2];
+    m.blocks.insert(chest, BlockView::Block { id: "minecraft:chest".into(), mature: false });
+    m.containers.insert(chest, [("minecraft:bread".to_owned(), 1)].into_iter().collect());
+    camp.colony_chests.known.insert(chest);
+    camp.rt.stockpiles = vec![STOCK];
+    assert_eq!(camp.patient_meal(&m, None, chest, 0).unwrap().0, Some(chest));
+    add(m.containers.get_mut(&STOCK).unwrap(), "minecraft:bread", 1);
+    assert_eq!(camp.patient_meal(&m, None, chest, 0).unwrap().0, Some(STOCK));
+    camp.colony_chests.toggle_keep_out(chest);
+    m.containers.get_mut(&STOCK).unwrap().clear();
+    assert!(camp.patient_meal(&m, None, chest, 0).is_none());
+}
+
+#[test]
+fn queued_patient_meal_rechecks_storage_access() {
+    for change in 0..4 {
+        let mut m = Mock::default();
+        let mut camp = camp_with(2, &mut m);
+        let chest = [2, 64, 2];
+        let item = "minecraft:bread";
+        m.blocks.insert(chest, BlockView::Block { id: "minecraft:chest".into(), mature: false });
+        m.containers.insert(chest, [(item.to_owned(), 1)].into_iter().collect());
+        camp.colony_chests.known.insert(chest);
+        let mut stages = Vec::new();
+        let mut reserved = Vec::new();
+        let patient = camp.colonists[1].id.0;
+        camp.stage_feeding(&m, 0, patient, &mut stages, &mut reserved).unwrap();
+        camp.reserve(chest, item, 1);
+        camp.colonists[0].task = Some(Task::new(TaskKind::Job(JobKey::FeedPatient { patient }), stages, reserved, 0));
+        match change {
+            0 => { camp.colony_chests.kept_out.insert(chest); }
+            1 => m.foreign_storage.push(chest),
+            2 => camp.rt.stations.push(chest),
+            _ => { m.blocks.insert(chest, BlockView::Block { id: "minecraft:furnace".into(), mature: false }); }
+        }
+        camp.run_stage(0, &mut m, [2.5, 64.0, 2.5], 1);
+        assert_eq!(m.containers[&chest][item], 1);
+        assert!(!camp.rt.reserved.contains_key(&(chest, item.to_owned())));
+    }
+}
+
+#[test]
+fn hunting_counts_food_in_permitted_colony_storage() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    let chest = [2, 64, 2];
+    m.blocks.insert(chest, BlockView::Block { id: "minecraft:chest".into(), mature: false });
+    m.containers.insert(chest, [("minecraft:bread".to_owned(), 32)].into_iter().collect());
+    camp.colony_chests.known.insert(chest);
+    camp.rt.wild.push(creature(1, "minecraft:pig", [4.5, 64.0, 4.5], false));
+    let mut board = Vec::new();
+    camp.plan_chores(&m, &mut board);
+    assert!(!board.iter().any(|j| matches!(j.key, JobKey::Hunt { .. })));
+    camp.colony_chests.toggle_keep_out(chest);
+    board.clear();
+    camp.plan_chores(&m, &mut board);
+    assert!(board.iter().any(|j| matches!(j.key, JobKey::Hunt { .. })));
+}
+
+#[test]
 fn eating_uses_authorized_colony_storage_and_prefers_stockpiles() {
     let mut m = Mock::default();
     let mut camp = camp_with(1, &mut m);
@@ -323,13 +386,15 @@ fn waiting_order_reports_missing_in_build_window_work_orders_and_ghost_label_and
 
     // 1. Build window shows the waiting order and its shortfall, without truncation.
     let live = Live::default();
-    let (build_view, _) = build::view(&camp, Screen::Build(0), camp.owner, &live, 0).unwrap();
+    let (category_view, _) = build::view(&camp, Screen::Build(0), camp.owner, &live, 0).unwrap();
+    assert!(matches!(category_view.body, Body::BuildPalette(_)));
+    let (build_view, _) = build::view(&camp, Screen::Build(crate::core::ui::build_window::PLACED_SLOT), camp.owner, &live, 0).unwrap();
     let Body::Build(ref paper) = build_view.body else { panic!("expected Body::Build") };
     let waiting_row = paper.rows.iter().find_map(|r| match r {
-        Row::Item { sub, .. } => Some(render_en(sub)),
+        Row::PlacedOrder { sub, .. } => Some(render_en(sub)),
         _ => None,
     });
-    assert_eq!(waiting_row.as_deref(), Some("Needs 6 oak planks"));
+    assert!(waiting_row.unwrap().contains("Needs 6 oak planks"));
     let tr = english();
     let frame = compose(&build_view, 0, &Env { measure: &|s| s.chars().count() as f32 * 6.0, tr: &tr, pointer: [-1.0, -1.0], pressed: None });
     for cmd in &frame.cmds {
