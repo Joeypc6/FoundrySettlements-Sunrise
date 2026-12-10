@@ -454,6 +454,7 @@ impl Hooks for Mod {
     /// Colony names from one server are never offered on the next.
     fn client_player_logging_out(&self, _host: &mut dyn ClientHost, _event: &mut ClientPlayerLoggingOutEvent) {
         engine::placement::clear();
+        engine::build_contribution::clear_client();
         engine::deconstruct::clear();
         engine::titles::clear();
         engine::corpse_render::clear();
@@ -479,7 +480,8 @@ impl Hooks for Mod {
         if matches!(engine::zone_tool::interaction_key_mapping_triggered(host, event), Flow::Cancel) {
             return Flow::Cancel;
         }
-        engine::placement::interaction_key(host, event)
+        if engine::placement::interaction_key(host, event) == Flow::Cancel { return Flow::Cancel; }
+        engine::build_contribution::interaction_key(host, event)
     }
 
     fn screen_render_background(&self, host: &dyn ClientHost, event: &mut ScreenRenderBackgroundEvent<'_>) {
@@ -810,6 +812,7 @@ impl Hooks for Mod {
         engine::village_infect::reset();
         engine::village_extras::reset();
         engine::food::reset();
+        engine::build_contribution::reset();
         engine::crops::reset();
     }
 
@@ -817,6 +820,7 @@ impl Hooks for Mod {
         engine::map::forget(event.player);
         engine::markers::forget(event.player);
         engine::food::sync_player(host, event.player);
+        engine::build_contribution::sync_player(host, event.player);
         engine::burns::sync_player(host, event.player);
     }
 

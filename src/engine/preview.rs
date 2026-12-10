@@ -197,9 +197,10 @@ pub fn reset() {
 struct Drawn {
     centre: [f64; 3],
     /// Per palette entry: its state's key (for the model cache), the state, and the copies.
-    batches: Vec<(String, Option<BlockState>, Vec<ModelInstance>)>,
+    batches: Vec<(String, Option<BlockState>, Vec<ModelInstance>, Vec<[i32; 3]>)>,
     lines: Vec<WorldLine>,
     label: Option<([f64; 3], Text)>,
+    target: Option<(u32, [i32; 3], bool)>,
 }
 
 /// The ask in force (None: no hut block held), when it was last sent, and the tick count.
@@ -208,6 +209,57 @@ static TICKS: AtomicU64 = AtomicU64::new(0);
 static HUT: Mutex<Option<Drawn>> = Mutex::new(None);
 static BUILD_GHOST: Mutex<Option<Drawn>> = Mutex::new(None);
 static ORDERS: Mutex<(Vec<Drawn>, Vec<Ghost>)> = Mutex::new((Vec::new(), Vec::new()));
+static VISIBLE_BLOCKS: Mutex<Vec<GhostTarget>> = Mutex::new(Vec::new());
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct GhostTarget {
+    pub order: u32,
+    pub origin: [i32; 3],
+    pub repair: bool,
+    pub pos: [i32; 3],
+}
+
+fn pick_ghost(blocks: &[GhostTarget], eye: [f64; 3], dir: [f64; 3], limit: f64) -> Option<GhostTarget> {
+    if !limit.is_finite() || limit <= 0.0 || eye.iter().chain(dir.iter()).any(|v| !v.is_finite()) {
+        return None;
+    }
+    let direction = [dir[0] as f32, dir[1] as f32, dir[2] as f32];
+    let mut best = None;
+    let mut distance = limit as f32;
+    for target in blocks {
+        let min = std::array::from_fn(|i| (target.pos[i] as f64 - eye[i]) as f32);
+        let max = std::array::from_fn(|i| min[i] + 1.0);
+        if let Some(t) = crate::core::hitboxes::ray_aabb([0.0; 3], direction, min, max, distance) {
+            if t < distance {
+                distance = t;
+                best = Some(*target);
+            }
+        }
+    }
+    best
+}
+
+/// The nearest order or repair block submitted by the latest frame along the interaction ray.
+pub(crate) fn aimed_order_ghost(host: &dyn ClientHost) -> Option<GhostTarget> {
+    let player = host.local_player()?;
+    let entity = player.entity();
+    let eye = entity.eye_position(host)?;
+    let [yaw, pitch] = entity.rotation(host)?;
+    let (yaw, pitch) = ((yaw as f64).to_radians(), (pitch as f64).to_radians());
+    let dir = [-yaw.sin() * pitch.cos(), -pitch.sin(), yaw.cos() * pitch.cos()];
+    let mut limit = host.living(entity)?.attribute_value(host, "minecraft:block_interaction_range")?;
+    if !limit.is_finite() || limit <= 0.0 { return None; }
+    let end = std::array::from_fn(|i| eye[i] + dir[i] * limit);
+    match player.level(host)?.clip(host, eye, end, ClipBlock::Outline, ClipFluid::None, CollisionContext::Entity(entity)).ok()? {
+        ClipOutcome::Hit(hit) => {
+            let point = hit.location;
+            limit = limit.min(((point[0] - eye[0]).powi(2) + (point[1] - eye[1]).powi(2) + (point[2] - eye[2]).powi(2)).sqrt());
+        }
+        ClipOutcome::Miss => {}
+        _ => return None,
+    }
+    pick_ghost(&VISIBLE_BLOCKS.lock().unwrap_or_else(|e| e.into_inner()), eye, dir, limit)
+}
 
 pub(crate) fn order_ghosts() -> Vec<Ghost> {
     ORDERS.lock().unwrap_or_else(|e| e.into_inner()).1.clone()
@@ -285,7 +337,7 @@ fn prepare(host: &dyn ClientHost, g: &Ghost, color: u32, line: u32, depth: World
         })
         .collect();
     let full: HashSet<[i32; 3]> = g.blocks().filter(|(_, i)| g.palette.get(*i).is_some_and(|(b, _)| solid(b))).map(|(p, _)| p).collect();
-    let mut batches: Vec<(String, Option<BlockState>, Vec<ModelInstance>)> = states.into_iter().map(|(k, s)| (k, s, Vec::new())).collect();
+    let mut batches: Vec<(String, Option<BlockState>, Vec<ModelInstance>, Vec<[i32; 3]>)> = states.into_iter().map(|(k, s)| (k, s, Vec::new(), Vec::new())).collect();
     // down, up, north, south, west, east
     const SIDES: [[i32; 3]; 6] = [[0, -1, 0], [0, 1, 0], [0, 0, -1], [0, 0, 1], [-1, 0, 0], [1, 0, 0]];
     for (p, i) in g.blocks() {
@@ -298,6 +350,7 @@ fn prepare(host: &dyn ClientHost, g: &Ghost, color: u32, line: u32, depth: World
         }
         let copy = ModelInstance::at([p[0] as f64, p[1] as f64, p[2] as f64], u32::MAX).with_color(color).with_hidden_faces(hidden);
         batch.2.push(copy);
+        batch.3.push(p);
     }
     let (a, b) = g.plot;
     let centre = [(a[0] + b[0]) as f64 / 2.0 + 0.5, (a[1] + b[1]) as f64 / 2.0, (a[2] + b[2]) as f64 / 2.0 + 0.5];
@@ -306,7 +359,7 @@ fn prepare(host: &dyn ClientHost, g: &Ghost, color: u32, line: u32, depth: World
     for s in &g.spots {
         lines.extend(box_lines(*s, *s, preview::SPOT_LINE, depth));
     }
-    Drawn { centre, batches, lines, label }
+    Drawn { centre, batches, lines, label, target: None }
 }
 
 fn got_hut(host: &mut dyn ClientHost, reply: Reply) {
@@ -326,10 +379,13 @@ fn got_orders(host: &mut dyn ClientHost, ghosts: Vec<Ghost>) {
         .iter()
         .map(|g| {
             let (color, line) = preview::world_colors(g.repair);
-            prepare(&*host, g, color, line, WorldDepth::Tested)
+            let mut drawn = prepare(&*host, g, color, line, WorldDepth::Tested);
+            drawn.target = Some((g.order, g.origin, g.repair));
+            drawn
         })
         .collect();
     *ORDERS.lock().unwrap_or_else(|e| e.into_inner()) = (drawn, ghosts);
+    VISIBLE_BLOCKS.lock().unwrap_or_else(|e| e.into_inner()).clear();
 }
 
 /// The hut block or town hall the local player holds, if any.
@@ -413,15 +469,16 @@ pub fn clear() {
     *HUT.lock().unwrap_or_else(|e| e.into_inner()) = None;
     *BUILD_GHOST.lock().unwrap_or_else(|e| e.into_inner()) = None;
     *ORDERS.lock().unwrap_or_else(|e| e.into_inner()) = (Vec::new(), Vec::new());
+    VISIBLE_BLOCKS.lock().unwrap_or_else(|e| e.into_inner()).clear();
     *WANT.lock().unwrap_or_else(|e| e.into_inner()) = None;
 }
 
-fn draw_one(host: &dyn ClientHost, d: &Drawn, draw: &mut dyn WorldDrawContext, models: &mut HashMap<String, Option<ModelRef>>, budget: &mut usize, resolved: &mut usize) {
+fn draw_one(host: &dyn ClientHost, d: &Drawn, draw: &mut dyn WorldDrawContext, models: &mut HashMap<String, Option<ModelRef>>, budget: &mut usize, resolved: &mut usize, visible: &mut Vec<GhostTarget>) {
     let _ = draw.lines(&d.lines);
     if let Some((at, text)) = &d.label {
         let _ = draw.name_tag(*at, text, NameTagOptions::new(true, true, 0xF0));
     }
-    for (key, state, copies) in &d.batches {
+    for (key, state, copies, positions) in &d.batches {
         if *budget == 0 {
             return;
         }
@@ -446,15 +503,20 @@ fn draw_one(host: &dyn ClientHost, d: &Drawn, draw: &mut dyn WorldDrawContext, m
             continue;
         }
         *budget -= n;
+        if let Some((order, origin, repair)) = d.target {
+            visible.extend(positions[..n].iter().map(|&pos| GhostTarget { order, origin, repair, pos }));
+        }
     }
 }
 
 /// Draws the held hut block's preview and the nearby orders, nearest first, within the budget.
 pub fn draw(host: &dyn ClientHost, view: &WorldRenderView<'_>, draw: &mut dyn WorldDrawContext) {
+    let mut visible = Vec::new();
     let build = BUILD_GHOST.lock().unwrap_or_else(|e| e.into_inner());
     let hut = HUT.lock().unwrap_or_else(|e| e.into_inner());
     let orders = ORDERS.lock().unwrap_or_else(|e| e.into_inner());
     if build.is_none() && hut.is_none() && orders.0.is_empty() {
+        VISIBLE_BLOCKS.lock().unwrap_or_else(|e| e.into_inner()).clear();
         return;
     }
     let cam = view.camera_position();
@@ -463,10 +525,10 @@ pub fn draw(host: &dyn ClientHost, view: &WorldRenderView<'_>, draw: &mut dyn Wo
     let mut budget = MAX_DRAW;
     let mut resolved = 0;
     if let Some(d) = build.as_ref() {
-        draw_one(host, d, draw, models, &mut budget, &mut resolved);
+        draw_one(host, d, draw, models, &mut budget, &mut resolved, &mut visible);
     }
     if let Some(d) = hut.as_ref() {
-        draw_one(host, d, draw, models, &mut budget, &mut resolved);
+        draw_one(host, d, draw, models, &mut budget, &mut resolved, &mut visible);
     }
     let range = (preview::RANGE + 32) as f64;
     let mut near: Vec<(f64, &Drawn)> = orders.0
@@ -476,6 +538,32 @@ pub fn draw(host: &dyn ClientHost, view: &WorldRenderView<'_>, draw: &mut dyn Wo
         .collect();
     near.sort_by(|a, b| a.0.total_cmp(&b.0));
     for (_, d) in near {
-        draw_one(host, d, draw, models, &mut budget, &mut resolved);
+        draw_one(host, d, draw, models, &mut budget, &mut resolved, &mut visible);
+    }
+    *VISIBLE_BLOCKS.lock().unwrap_or_else(|e| e.into_inner()) = visible;
+}
+
+#[cfg(test)]
+mod targeting_tests {
+    use super::{pick_ghost, GhostTarget};
+
+    fn target(pos: [i32; 3], repair: bool) -> GhostTarget {
+        GhostTarget { order: if repair { 0 } else { 7 }, origin: [12, 4, 8], repair, pos }
+    }
+
+    #[test]
+    fn closest_visible_ghost_keeps_its_order_or_repair_identity() {
+        let repair = target([2, 0, 0], true);
+        let order = target([3, 0, 0], false);
+        assert_eq!(pick_ghost(&[order, repair], [0.5, 0.5, 0.5], [1.0, 0.0, 0.0], 5.0), Some(repair));
+        assert_eq!(pick_ghost(&[order], [0.5, 0.5, 0.5], [1.0, 0.0, 0.0], 5.0), Some(order));
+    }
+
+    #[test]
+    fn ray_miss_and_reach_or_obstruction_limit_exclude_ghosts() {
+        let order = target([3, 0, 0], false);
+        assert_eq!(pick_ghost(&[order], [0.5, 0.5, 0.5], [0.0, 0.0, 1.0], 5.0), None);
+        assert_eq!(pick_ghost(&[order], [0.5, 0.5, 0.5], [1.0, 0.0, 0.0], 2.5), None);
+        assert_eq!(pick_ghost(&[order], [0.5, 0.5, 0.5], [1.0, 0.0, 0.0], 2.0), None);
     }
 }
