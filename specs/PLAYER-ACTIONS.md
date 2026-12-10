@@ -1,6 +1,6 @@
 # Player actions: colonist audit
 
-Audited against repository `HEAD` `afb58748` (the `origin/main` base merged into this worktree). “Done” means an active colonist task covers the listed behavior; an engine API or data model alone is called out as partial.
+Audited against repository `HEAD` `4854cfea` (the `origin/main` base merged into this worktree). The intervening commits changed butcher billing and corpse handling, not any action listed below. “Done” means an active colonist task covers the listed behavior; an engine API or data model alone is called out as partial.
 
 | Player action | Status | Evidence in current code |
 | --- | --- | --- |
