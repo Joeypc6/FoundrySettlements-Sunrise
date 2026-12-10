@@ -2379,6 +2379,7 @@
   "message.foundry_settlements.captive_freed": "%s was freed.",
   "message.foundry_settlements.colonist_kidnapped": "%s was carried off by raiders!",
   "message.foundry_settlements.ransom_demand": "%s demand %s emeralds for %s (%s h left; /foundry ransom pay %s).",
+  "message.foundry_settlements.ransom_offer": "%s offers %s back for %s emeralds (%s h left; /foundry ransom pay %s).",
   "message.foundry_settlements.ransom_expired": "%s's captors stopped waiting.",
   "message.foundry_settlements.ransom_paid": "%s was ransomed for %s emeralds and is on the way home.",
   "message.foundry_settlements.ransom_queued": "Ransom payment for %s queued.",
