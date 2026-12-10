@@ -1424,6 +1424,7 @@
   "message.foundry_settlements.config_carry_animal_corpses": "%s = %s. Noch ohne Wirkung: Es gibt keine Tierkadaver.",
   "message.foundry_settlements.config_carry_animals_tamed": "%s = %s. Noch ohne Wirkung: Zähmen gibt es noch nicht.",
   "message.foundry_settlements.config_carry_any_mob": "%s = %s. Jede Kreatur kann getragen werden, wie bei Carry On.",
+  "message.foundry_settlements.config_carry_any_mob_off": "%s = %s. Nur bewusstlose Kreaturen, Leichen und gezähmte Tiere können getragen werden.",
   "message.foundry_settlements.carry_not_carryable": "Reisende und Händler lassen sich nicht tragen.",
   "message.foundry_settlements.colonist_crawled": "%s ist in ein Bett gekrochen.",
   "message.foundry_settlements.patient_no_food": "%s liegt hungrig im Bett, und das Lager hat kein Essen zu bringen.",

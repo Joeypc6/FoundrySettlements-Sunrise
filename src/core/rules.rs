@@ -332,7 +332,8 @@ fn note(key: &str, value: &str) -> Option<Line> {
         "carry.animals_downed" => line!("message.foundry_settlements.config_carry_animals_downed", "%s = %s. No effect yet: animals are not knocked out.", key, value),
         "carry.animal_corpses" => line!("message.foundry_settlements.config_carry_animal_corpses", "%s = %s. No effect yet: there are no animal corpses.", key, value),
         "carry.animals_tamed" => line!("message.foundry_settlements.config_carry_animals_tamed", "%s = %s. No effect yet: taming is not in the game.", key, value),
-        "carry.any_mob" => line!("message.foundry_settlements.config_carry_any_mob", "%s = %s. Any mob may be carried, as Carry On does.", key, value),
+        "carry.any_mob" if value == "true" => line!("message.foundry_settlements.config_carry_any_mob", "%s = %s. Any mob may be carried, as Carry On does.", key, value),
+        "carry.any_mob" => line!("message.foundry_settlements.config_carry_any_mob_off", "%s = %s. Only downed creatures, corpses and tamed animals can be carried.", key, value),
         _ => return None,
     })
 }

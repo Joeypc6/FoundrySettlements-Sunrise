@@ -284,7 +284,7 @@ fn a_switch_whose_system_is_missing_says_so_and_still_saves() {
     assert!(r.carry.any_mob);
     assert_eq!(Rules::decode(&r.encode()).carry, r.carry);
     let said = r.set("carry.any_mob", "off").unwrap().to_english();
-    assert!(said.starts_with("carry.any_mob = false") && said.contains("Any mob may be carried"), "{said}");
+    assert!(said.starts_with("carry.any_mob = false") && said.contains("Only downed creatures, corpses and tamed animals can be carried"), "{said}");
     assert!(!r.carry.any_mob);
     for key in ["carry.raiders", "carry.kidnapped", "carry.animals_downed", "carry.animal_corpses", "carry.animals_tamed"] {
         let said = r.set(key, "off").unwrap().to_english();

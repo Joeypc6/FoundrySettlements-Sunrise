@@ -1424,6 +1424,7 @@
   "message.foundry_settlements.config_carry_animal_corpses": "%s = %s. No effect yet: there are no animal corpses.",
   "message.foundry_settlements.config_carry_animals_tamed": "%s = %s. No effect yet: taming is not in the game.",
   "message.foundry_settlements.config_carry_any_mob": "%s = %s. Any mob may be carried, as Carry On does.",
+  "message.foundry_settlements.config_carry_any_mob_off": "%s = %s. Only downed creatures, corpses and tamed animals can be carried.",
   "message.foundry_settlements.carry_not_carryable": "Travellers and traders will not be carried.",
   "message.foundry_settlements.colonist_crawled": "%s crawled to a bed.",
   "message.foundry_settlements.patient_no_food": "%s lies hungry in bed and the camp has no food to bring.",
