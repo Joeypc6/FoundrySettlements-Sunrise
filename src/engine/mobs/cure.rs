@@ -1,7 +1,7 @@
-use crate::core::Work;
 use crate::core::events::{Guest, Role, STAY_MAX};
 use crate::core::infected::Stage;
-use crate::core::mobs::cure::{CURE_TICKS, Treatment};
+use crate::core::mobs::cure::{Treatment, CURE_TICKS};
+use crate::core::Work;
 use crate::engine::state::{self, State};
 use crate::engine::village_infect::{self, DoctorCure};
 use mod_api::*;
@@ -10,6 +10,81 @@ use std::sync::Mutex;
 
 static QUEUE: Mutex<BTreeSet<(u32, u128, u64)>> = Mutex::new(BTreeSet::new());
 const HELD: &str = "foundry.held";
+
+pub(crate) struct DownedZombie {
+    pub entity: EntityRef,
+    pub uuid: u128,
+    pub pos: [f64; 3],
+}
+
+fn claimed_chunk(claim: &crate::core::claims::Claim, chunk: [i32; 2]) -> bool {
+    let heart = crate::core::claims::chunk(claim.heart());
+    let radius = i64::from(claim.radius);
+    (i64::from(chunk[0]) - i64::from(heart[0])).abs() <= radius
+        && (i64::from(chunk[1]) - i64::from(heart[1])).abs() <= radius
+}
+
+pub(crate) fn downed_in_claim(
+    host: &mut dyn ServerHost,
+    level: LevelRef,
+    claim: &crate::core::claims::Claim,
+) -> Result<Vec<DownedZombie>, LevelReadError> {
+    let (min_y, height) = level.height(host).ok_or(LevelReadError::Unavailable)?;
+    let mut chunks = Vec::new();
+    level.visit_loaded_chunks(&*host, &mut |chunk| {
+        if claimed_chunk(claim, chunk.pos())
+            && chunk.loaded(&*host)
+            && chunk.status(&*host) == Some(ChunkStatus::Full)
+        {
+            chunks.push(chunk.pos());
+        }
+        std::ops::ControlFlow::Continue(())
+    })?;
+    let mut found = Vec::new();
+    for chunk in chunks {
+        let x = f64::from(chunk[0]) * 16.0;
+        let z = f64::from(chunk[1]) * 16.0;
+        level.visit_entities_in(
+            &*host,
+            [x, f64::from(min_y), z],
+            [x + 16.0, f64::from(min_y) + f64::from(height), z + 16.0],
+            &mut |entity| {
+                let Some(pos) = entity.position(&*host) else {
+                    return std::ops::ControlFlow::Continue(());
+                };
+                if !pos.iter().all(|v| v.is_finite()) {
+                    return std::ops::ControlFlow::Continue(());
+                }
+                let block = pos.map(|v| v.floor() as i32);
+                if crate::core::claims::chunk(block) != chunk
+                    || !claim.holds(block)
+                    || host.living(entity).is_none()
+                    || entity.is_alive(&*host) != Some(true)
+                    || entity
+                        .kind(&*host)
+                        .and_then(|kind| kind.id(&*host))
+                        .is_none_or(|kind| kind.as_str() != "minecraft:zombie_villager")
+                    || !entity
+                        .tags(&*host)
+                        .is_some_and(|tags| tags.contains(crate::core::animals::TAG_DOWNED))
+                    || crate::engine::animals::is_corpse(&*host, entity)
+                {
+                    return std::ops::ControlFlow::Continue(());
+                }
+                found.push((entity, pos));
+                std::ops::ControlFlow::Continue(())
+            },
+        )?;
+    }
+    Ok(found
+        .into_iter()
+        .filter_map(|(entity, pos)| {
+            entity
+                .uuid(host)
+                .map(|uuid| DownedZombie { entity, uuid, pos })
+        })
+        .collect())
+}
 
 pub fn register(_r: &mut dyn Registrar) {}
 
@@ -181,6 +256,21 @@ pub fn reset() {
 mod tests {
     use super::*;
     use crate::core::camp::Camp;
+
+    #[test]
+    fn claim_chunks_follow_hall_radius_and_negative_coordinates() {
+        let mut camp = Camp::new(1, "Test", [1000, 64, 1000]);
+        camp.hall = Some([-1, 64, -17]);
+        camp.claim_radius = 2;
+        let claim = crate::core::claims::Claim::of(&camp);
+        assert!(claimed_chunk(&claim, [-3, -4]));
+        assert!(claimed_chunk(&claim, [1, 0]));
+        assert!(!claimed_chunk(&claim, [-4, -4]));
+        assert!(!claimed_chunk(&claim, [1, 1]));
+        let mut empty = claim;
+        empty.radius = -1;
+        assert!(!claimed_chunk(&empty, [-1, -2]));
+    }
 
     #[test]
     fn queued_treatment_must_still_match_colony_target_start_and_bed() {
