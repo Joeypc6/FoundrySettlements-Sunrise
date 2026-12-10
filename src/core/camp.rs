@@ -629,6 +629,7 @@ pub struct Runtime {
     pub wood_found: Vec<Pos>,
     pub wood_row: i32,
     pub wood_asks: Vec<(super::wood_permission::Scope, String)>,
+    pub mine_asks: Vec<(String, String)>,
     /// B-corpses: graves in the camp's radius, the colonist carrying each lifted corpse, who saw which
     /// corpse when, records whose blocks are still to be taken away, the world-check cursor.
     pub graves: Vec<Pos>,
@@ -949,6 +950,9 @@ pub struct Camp {
     /// #333: the player's answers about cutting wild trees.
     #[serde(default)]
     pub wood: super::wood_permission::WoodRules,
+    /// #511: the player's answer to starting a mine for a missing build material.
+    #[serde(default)]
+    pub mining: super::mine_ask::Rules,
     /// Legacy invited players: migrated to Officers in `permissions` on load, then empty (H2).
     #[serde(default)]
     pub members: Vec<u128>,
@@ -1194,6 +1198,7 @@ impl Camp {
             ledger: Default::default(),
             stumps: Vec::new(),
             wood: Default::default(),
+            mining: Default::default(),
             members: Vec::new(),
             claim_radius: super::claims::CLAIM_RADIUS,
             permissions: super::permissions::Permissions::defaults(),
@@ -2596,6 +2601,7 @@ impl Camp {
         self.plan_cooking(w, &mut board);
         self.refresh_animal_min_handling(w);
         self.plan_professions(w, &mut board);
+        super::mine_ask::plan(self);
         self.plan_electrician(w, &mut board);
         self.rt.board = board;
     }
@@ -3559,6 +3565,11 @@ impl Camp {
                 w.sprint_to(id, stage.at, RUN * pace * load);
             } else {
                 w.walk_to(id, stage.at, SPEED * pace * load);
+            }
+            if !urgent {
+                let reserved: std::collections::HashSet<u64> = self.rt.claims.keys().filter_map(|key| match key { JobKey::Collect { handle } => Some(*handle), _ => None })
+                    .chain(self.colonists.iter().filter_map(|colonist| colonist.task.as_ref()).flat_map(|task| task.stages.iter()).filter_map(|stage| match &stage.action { Action::PickUp { handle } => Some(*handle), _ => None })).collect();
+                super::loose_items::collect_on_route(w, id, pos, self.center, &reserved);
             }
             return;
         }

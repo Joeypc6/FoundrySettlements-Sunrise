@@ -210,7 +210,7 @@ fn stock_sources(host: &mut dyn ServerHost, level: LevelRef, camp_id: &CampKey) 
     let mut known = HashMap::new();
     let world = world::SunriseWorld {
         host: std::cell::RefCell::new(host), level, entities: HashMap::new(), cargo: &mut cargo,
-        known: std::cell::RefCell::new(&mut known), uuids: HashMap::new(), hands: None, time: 0, night: false,
+        known: std::cell::RefCell::new(&mut known), uuids: HashMap::new(), hands: None, time: 0, night: false, power: None,
     };
     with_state(|s| camp_by_key(s, camp_id).map(|camp| camp.supply_containers(&world)).unwrap_or_default())
 }
