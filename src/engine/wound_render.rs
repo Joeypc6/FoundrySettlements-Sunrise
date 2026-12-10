@@ -281,7 +281,7 @@ mod tests {
             assert_eq!(vertex.pos[2], 0.0);
         }
         let wrap = wound_layers::Layer { surface: Surface::Both, sprite: "bandage_limb" };
-        for (face, expected) in faces(wrap, target(VisiblePart::LeftArm), 0.0, 0.75).iter().zip([[0.0, -1.0], [0.0, 1.0], [-1.0, 0.0], [1.0, 0.0]]) {
+        for (face, expected) in faces(wrap, target(VisiblePart::LeftArm), 0.0, 0.75, None).iter().zip([[0.0, -1.0], [0.0, 1.0], [-1.0, 0.0], [1.0, 0.0]]) {
             let radians = face.yaw.to_radians();
             let actual = [-radians.sin(), -radians.cos()];
             assert!((actual[0] - expected[0]).abs() < 1e-6);
