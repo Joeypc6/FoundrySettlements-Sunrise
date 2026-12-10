@@ -21,14 +21,14 @@ pub const HOME_BED_RANGE: i32 = 50;
 const PURPOSE_BIRTH: u64 = 13;
 const PURPOSE_BIRTH_SKILLS: u64 = 14;
 
-/// Home beds in `camp.rt.beds` that are neither hospital beds nor claimed by any colonist.
+/// Home beds that are neither hospital beds nor claimed by any colonist.
 pub fn free_home_beds(camp: &Camp) -> Vec<Pos> {
     let hospital = camp.hospital_beds();
     camp.rt
-        .beds
+        .home_beds
         .iter()
         .copied()
-        .filter(|b| !hospital.contains(b) && !camp.colonists.iter().any(|c| c.bed == Some(*b)))
+        .filter(|b| camp.rt.beds.contains(b) && !hospital.contains(b) && !camp.colonists.iter().any(|c| c.bed == Some(*b)))
         .collect()
 }
 

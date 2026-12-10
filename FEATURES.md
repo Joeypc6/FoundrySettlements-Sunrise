@@ -12,7 +12,7 @@ core unit test for pure logic (`cargo test --lib`). Status: Done / Partial / Tod
 | 2 | Camp | Priority grid (1-4/off per work column) drives dispatch | Done | unit `priority_*`; PC camp-10 |
 | 3 | Camp | Zones: stockpile, farm, restricted | Done | unit (farm, restricted, mine, forest, pasture); PC prof-14 stockpile/forest/mine/pasture |
 | 4 | Camp | Direct orders: move/hold, release | Done | PC camp-10 door walk-in, reload-11 release |
-| 5 | Camp | Hunger + eating from stock, rest + sleeping in beds | Done | unit eat/sleep; PC life-19 (hungry colonist eats from stock, sleeps in a bed at night, wakes at day) |
+| 5 | Camp | Hunger + eating from stock, rest + sleeping in beds | Done | unit eat/sleep; PC life-19 (hungry colonist eats from stock, sleeps in a bed at night, wakes at day). #498 first slice: registered sleeping spot and single bed provide rest speed and comfort; comfort adjusts the existing sleep thought, with a standard bed neutral and sleeping spot -3 raw. Ordinary new claims use registered beds; existing vanilla claims remain valid. Unit `bed_definition_tests`, `room_mood_tests::bed_comfort_changes_sleep_mood_without_repeating_room_bonus`; PC checks pending (`tests/recipes/beds-498.md`). Double beds and partner sharing remain open. |
 | 6 | Camp | Clear reasons shown (No Path, Waiting for X, No Bed...) + backoff | Done | unit `stuck_*`; PC camp-3..10 |
 | 7 | Build | Blueprint orders: haul to staging, place with reservations, workshop end to end | Done | PC camp-10 (83/83, 162 s); PC build-residence-1591/1592 (31ced09f): residence 508/508 "(done)" |
 | 8 | Build | Doors/blocks placed facing the blueprint | Done | PC camp-21 door facing=south as the blueprint says (workshop built in 202 s) |

@@ -97,6 +97,8 @@ const FOUNDRY_RECIPE_JSONS: &[&str] = &[
     include_str!("../../data/foundry_settlements/recipe/hut_warden.json"),
     include_str!("../../data/foundry_settlements/recipe/ice_box.json"),
     include_str!("../../data/foundry_settlements/recipe/prisoner_cot.json"),
+    include_str!("../../data/foundry_settlements/recipe/single_bed.json"),
+    include_str!("../../data/foundry_settlements/recipe/sleeping_spot.json"),
     include_str!("../../data/foundry_settlements/recipe/poker_table.json"),
     include_str!("../../data/foundry_settlements/recipe/raid_alarm_light.json"),
     include_str!("../../data/foundry_settlements/recipe/sculptors_table.json"),
@@ -421,6 +423,8 @@ mod tests {
             power_machines::ELECTRIC_LIGHT,
             "minecraft:oak_door",
             "minecraft:iron_door",
+            "foundry_settlements:single_bed",
+            "foundry_settlements:sleeping_spot",
             "minecraft:chest",
             "minecraft:barrel",
             icebox::ICE_BOX,
@@ -494,6 +498,8 @@ mod tests {
         let props = [
             "minecraft:red_bed",
             prison::PRISONER_COT,
+            "foundry_settlements:single_bed",
+            "foundry_settlements:sleeping_spot",
             animals::ANIMAL_BED,
             furniture::DINING_TABLE,
             recreation::CHAIR,
@@ -630,11 +636,16 @@ mod tests {
 
     #[test]
     fn two_part_bed_order_blocks_overlap_on_head_cell() {
-        let mut camp = test_camp();
-        let bed = prop_blueprint("minecraft:red_bed", "minecraft:red_bed");
-        // rot 0 = north, so foot at [10, 64, 10] and head at [10, 64, 9].
-        camp.place_order(bed, [10, 64, 10], 0, None, &[], None).unwrap();
-        let chair = prop_blueprint(recreation::CHAIR, recreation::CHAIR);
-        assert!(camp.place_order(chair, [10, 64, 9], 0, None, &[], None).is_err());
+        for block in ["minecraft:red_bed", "foundry_settlements:single_bed", "foundry_settlements:sleeping_spot"] {
+            for rot in 0..4 {
+                let mut camp = test_camp();
+                let bed = prop_blueprint(block, block);
+                let origin = [10, 64, 10];
+                let head = blueprint::second_half(block, origin, Some((2 + rot) % 4)).unwrap().0;
+                camp.place_order(bed, origin, rot, None, &[], None).unwrap();
+                let chair = prop_blueprint(recreation::CHAIR, recreation::CHAIR);
+                assert!(camp.place_order(chair, head, 0, None, &[], None).is_err(), "{block} rot {rot}");
+            }
+        }
     }
 }
