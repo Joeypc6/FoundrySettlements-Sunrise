@@ -13,6 +13,7 @@ pub struct Target {
     pub block: String,
     pub item: String,
     pub props: Vec<(String, String)>,
+    pub turn: Option<u8>,
     pub order: Option<u32>,
     pub repair: bool,
 }
@@ -41,6 +42,7 @@ pub fn decide(camp: &Camp, player: u128, pos: Pos, cell: &CellState, held: Optio
             block: g.block.clone(),
             item: item.clone(),
             props: damage::restorable(&g.props),
+            turn: None,
             order: camp.orders.iter().find(|o| !o.done && o.ghosts && (0..o.blueprint.parts.len()).any(|i| o.part_pos(i) == pos)).map(|o| o.id),
             repair: true,
         })
@@ -51,6 +53,7 @@ pub fn decide(camp: &Camp, player: u128, pos: Pos, cell: &CellState, held: Optio
             block: p.block.clone(),
             item: p.item.clone(),
             props: blueprint::rotate_props(&p.props, o.rot),
+            turn: p.facing.map(|f| (f + o.rot) % 4),
             order: Some(o.id),
             repair: false,
         })
@@ -130,5 +133,14 @@ mod tests {
         assert_eq!(target.props, vec![("axis".into(), "x".into())]);
         placed(&mut camp, &target);
         assert!(camp.damage.get(POS).is_none());
+    }
+
+    #[test]
+    fn rotated_order_preserves_builder_facing() {
+        let (mut camp, _) = setup();
+        camp.orders[0].blueprint.parts[0].facing = Some(3);
+        camp.orders[0].rot = 2;
+        let Decision::Place(target) = decide(&camp, 1, POS, &CellState::Air, Some(ITEM)) else { panic!("expected contribution") };
+        assert_eq!(target.turn, Some(1));
     }
 }

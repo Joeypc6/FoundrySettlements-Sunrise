@@ -191,6 +191,147 @@ pub(crate) fn validate(
     })
 }
 
+fn live_target(camp: &Camp, player: u128, ask: ContributionRequest, target: &Target) -> bool {
+    matches!(decide(camp, player, ask, &CellState::Air, Some(&target.item)), Validation::Ready { target: current, .. } if current == *target)
+}
+
+trait RefundTransport<T> {
+    fn give(&mut self, stack: T) -> Result<Option<T>, ()>;
+    fn drop(&mut self, stack: T) -> Result<Option<T>, ()>;
+}
+
+fn refund_fallback<T: Clone>(transport: &mut impl RefundTransport<T>, stack: T) -> Option<T> {
+    let rest = match transport.give(stack.clone()) {
+        Ok(None) => return None,
+        Ok(Some(rest)) => rest,
+        Err(()) => stack,
+    };
+    match transport.drop(rest.clone()) {
+        Ok(remainder) => remainder,
+        Err(()) => Some(rest),
+    }
+}
+
+struct PlayerRefund<'a> {
+    host: &'a mut dyn ServerHost,
+    player: PlayerRef,
+}
+
+impl RefundTransport<ItemStack> for PlayerRefund<'_> {
+    fn give(&mut self, stack: ItemStack) -> Result<Option<ItemStack>, ()> {
+        self.player.give_stack(self.host, stack).map_err(|_| ())
+    }
+    fn drop(&mut self, stack: ItemStack) -> Result<Option<ItemStack>, ()> {
+        self.player.drop_stack(self.host, stack, false).map_err(|_| ())
+    }
+}
+
+fn refund(host: &mut dyn ServerHost, player: PlayerRef, slot: u32, stack: ItemStack) -> Option<ItemStack> {
+    let current = player.with_inventory(&*host, |inv| inv.get(slot).and_then(|v| v.project())).flatten();
+    let restored = match current {
+        None => Some(stack.clone()),
+        Some(mut held) if ItemResource::of(&held) == ItemResource::of(&stack) => {
+            if held.set_count(held.count() + 1).is_ok() { Some(held) } else { None }
+        }
+        _ => None,
+    };
+    if restored.is_some_and(|s| player.set_inventory_slot(host, slot, Some(s)).is_ok()) {
+        return None;
+    }
+    refund_fallback(&mut PlayerRefund { host, player }, stack)
+}
+
+#[must_use]
+pub(crate) struct ContributionResult {
+    pub validation: Validation,
+    pub undelivered: Option<ItemStack>,
+}
+
+pub(crate) fn contribute(host: &mut dyn ServerHost, player: PlayerRef, ask: ContributionRequest) -> ContributionResult {
+    let mut undelivered = None;
+    let validation = contribute_inner(host, player, ask, &mut undelivered);
+    ContributionResult { validation, undelivered }
+}
+
+fn contribute_inner(host: &mut dyn ServerHost, player: PlayerRef, ask: ContributionRequest, undelivered: &mut Option<ItemStack>) -> Validation {
+    let (camp, target) = match validate(host, player, ask) {
+        Validation::Ready { camp, target } => (camp, target),
+        other => return other,
+    };
+    let Some(level) = player.level(&*host) else { return Validation::Refused };
+    if player.may_build(&*host) != Some(true) { return Validation::Refused; }
+    let Some(state) = world::exact_build_state(host, level, ask.pos, &target.block, target.turn.map(|t| f32::from(t) * 90.0), &target.props) else { return Validation::Refused };
+    let mut facing = None;
+    if let Some(meta) = host.block_states().metadata() {
+        let _ = state.visit_properties(&*meta, &mut |key, value| {
+            if key == "facing" {
+                facing = match value { "south" => Some(0), "west" => Some(1), "north" => Some(2), "east" => Some(3), _ => None };
+            }
+        });
+    }
+    let companion = crate::core::blueprint::second_half(&target.block, ask.pos, facing);
+    let second = companion.map(|v| v.0);
+    let permitted = with_state(|s| s.camps.iter().find(|c| (c.owner, &c.name) == (camp.0, &camp.1)).is_some_and(|c| {
+        live_target(c, player.uuid(), ask, &target) && second.is_none_or(|p| crate::core::claims::Claim::of(c).holds(p))
+    }));
+    if !permitted { return Validation::Refused; }
+    for pos in std::iter::once(ask.pos).chain(second) {
+        if !matches!(world::cell_state(host, level, pos), CellState::Air | CellState::Fluid)
+            || world::exact_placement_probe(host, level, pos).is_err() { return Validation::Refused; }
+        let min = pos.map(f64::from);
+        let max = min.map(|v| v + 1.0);
+        let mut occupied = false;
+        if level.visit_entities_in(&*host, min, max, &mut |e| {
+            if e.is_alive(&*host) == Some(true) && host.living(e).is_some() { occupied = true; }
+            std::ops::ControlFlow::Continue(())
+        }).is_err() || occupied { return Validation::Refused; }
+    }
+    if level.can_survive(&*host, ask.pos, state) != Ok(true) { return Validation::Refused; }
+    if !with_state(|s| s.camps.iter().find(|c| (c.owner, &c.name) == (camp.0, &camp.1)).is_some_and(|c| live_target(c, player.uuid(), ask, &target))) { return Validation::Refused; }
+    let Some(slot) = player.selected_slot(&*host).map(|slot| slot as u32) else { return Validation::Refused };
+    let Some(mut stack) = player.with_inventory(&*host, |inv| inv.get(slot).and_then(|v| v.project())).flatten() else { return Validation::Refused };
+    if stack.count() == 0 || stack.item().id(&*host) != Some(target.item.as_str()) { return Validation::Refused; }
+    let creative = player.is_creative(&*host) == Some(true);
+    let mut one = stack.clone();
+    if one.set_count(1).is_err() { return Validation::Refused; }
+    if !creative {
+        let left = stack.count() - 1;
+        let remaining = if left == 0 { None } else if stack.set_count(left).is_ok() { Some(stack) } else { return Validation::Refused };
+        if player.set_inventory_slot(host, slot, remaining).is_err() { return Validation::Refused; }
+    }
+    world::intend_state(&*host, ask.pos, state);
+    let outcome = player.place_block(host, level, ask.pos, state, BlockFace::Up, true);
+    let placed = match &outcome {
+        Ok(()) => true,
+        Err(PlayerWorldRefusal::Unchanged) => {
+            if !creative { *undelivered = refund(host, player, slot, one.clone()); }
+            level.block_state(&*host, ask.pos) == Some(state) && companion.is_none_or(|(pos, key, value)| {
+                host.block_states().metadata().and_then(|meta| meta.with(state, key, value).ok())
+                    .is_some_and(|expected| level.block_state(&*host, pos) == Some(expected))
+            })
+        }
+        Err(_) => {
+            if !creative { *undelivered = refund(host, player, slot, one); }
+            false
+        }
+    };
+    if !placed { return Validation::Refused; }
+    with_state(|s| {
+        if let Some(c) = s.camps.iter_mut().find(|c| (c.owner, &c.name) == (camp.0, &camp.1) && live_target(c, player.uuid(), ask, &target)) {
+            build_contribution::placed(c, &target);
+            s.dirty = true;
+        }
+    });
+    if outcome.is_ok() {
+        if let Some(sound) = host.block_states().sound(state) {
+            let (volume, pitch) = crate::core::construction::place_sound_levels(sound.volume, sound.pitch);
+            let at = ask.pos.map(|v| f64::from(v) + 0.5);
+            level.play_sound(host, sound.place.as_str(), at, SoundSource::Blocks, volume, pitch, None);
+        }
+    }
+    Validation::Ready { camp, target }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -334,5 +475,37 @@ mod tests {
             decide(&camp, 1, ask, &CellState::Air, None),
             Validation::Refused
         ));
+    }
+
+    #[test]
+    fn canceled_order_is_no_longer_the_live_target() {
+        let (mut camp, ask) = setup();
+        let Validation::Ready { target, .. } = decide(&camp, 1, ask, &CellState::Air, Some("minecraft:stone")) else { panic!("expected target") };
+        assert!(live_target(&camp, 1, ask, &target));
+        camp.orders.clear();
+        assert!(!live_target(&camp, 1, ask, &target));
+    }
+
+    #[test]
+    fn door_companion_is_the_upper_cell() {
+        assert_eq!(crate::core::blueprint::second_half("minecraft:oak_door", [2, 64, 0], Some(3)).map(|v| v.0), Some([2, 65, 0]));
+    }
+
+    #[test]
+    fn rejected_refund_retains_exact_payload_and_partial_remainder() {
+        #[derive(Clone, Debug, PartialEq, Eq)]
+        struct Stack { count: u32, component: &'static str }
+        struct Refuse { partial: bool }
+        impl RefundTransport<Stack> for Refuse {
+            fn give(&mut self, mut stack: Stack) -> Result<Option<Stack>, ()> {
+                if !self.partial { return Err(()); }
+                stack.count -= 1;
+                Ok(Some(stack))
+            }
+            fn drop(&mut self, _stack: Stack) -> Result<Option<Stack>, ()> { Err(()) }
+        }
+        let stack = Stack { count: 2, component: "custom component" };
+        assert_eq!(refund_fallback(&mut Refuse { partial: false }, stack.clone()), Some(stack.clone()));
+        assert_eq!(refund_fallback(&mut Refuse { partial: true }, stack), Some(Stack { count: 1, component: "custom component" }));
     }
 }
