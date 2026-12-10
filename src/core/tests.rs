@@ -3926,6 +3926,7 @@ mod turned_tests;
 // KIDNAP (end)
 mod revival_tests;
 mod food_rebalance_tests;
+mod bed_definition_tests;
 mod crops_tests;
 
 #[test]

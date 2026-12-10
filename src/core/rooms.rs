@@ -136,7 +136,7 @@ pub(super) fn classify(id: &str) -> Cls {
     if s.ends_with("_door") || s.ends_with("_fence_gate") {
         return Cls::Door;
     }
-    if s.ends_with("_bed") {
+    if s.ends_with("_bed") || super::beds::definition(id).is_some() {
         return Cls::Furn(Item::Bed);
     }
     if id == super::furniture::DINING_TABLE {
