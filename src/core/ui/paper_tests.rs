@@ -124,7 +124,7 @@ pub(crate) fn cmd_json(c: &Cmd) -> serde_json::Value {
     match c {
         Cmd::Sprite { tex, dst } => serde_json::json!({"op": "sprite", "tex": tex, "dst": dst}),
         Cmd::Fill { rect, argb } => serde_json::json!({"op": "fill", "rect": rect, "argb": argb}),
-        Cmd::Text { text, at, argb, shadow } => serde_json::json!({"op": "text", "text": text, "at": at, "argb": argb, "shadow": shadow}),
+        Cmd::Text { text, at, argb, shadow, scale } => serde_json::json!({"op": "text", "text": text, "at": at, "argb": argb, "shadow": shadow, "scale": scale}),
         Cmd::Item { item, at, size } => serde_json::json!({"op": "item", "item": item, "at": at, "size": size}),
         Cmd::Tooltip(lines) => serde_json::json!({"op": "tooltip", "lines": lines}),
         Cmd::Slanted { text, end, argb } => serde_json::json!({"op": "slanted", "text": text, "end": end, "argb": argb}),
