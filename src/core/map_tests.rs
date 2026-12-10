@@ -526,10 +526,12 @@ fn nearby_fires_merge_into_one_marker_while_distant_fires_stay_separate() {
     // Cluster 1: connected chain within FIRE_MERGE_RADIUS around (4, 64, 0).
     // Cluster 2: separate blaze far away at (40, 64, 40).
     c.fires = vec![[0, 64, 0], [4, 64, 0], [8, 64, 0], [40, 64, 40], [42, 65, 42]];
+    let live_fires = c.fires.clone();
     let v = view_of(&[c], OWNER);
     let mut positions: Vec<[i32; 3]> = v.marks.iter().filter(|m| m.letter == map::FIRE_LETTER).map(|m| m.pos).collect();
     positions.sort();
-    assert_eq!(positions, vec![[4, 64, 0], [41, 64, 41]]);
+    assert_eq!(positions, vec![[4, 64, 0], [40, 64, 40]]);
+    assert!(positions.iter().all(|pos| live_fires.contains(pos)), "every grouped marker remains on a live fire");
 }
 
 #[test]
