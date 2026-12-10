@@ -117,6 +117,9 @@ fn spawner_id(data: &Compound) -> Option<String> {
 
 pub fn break_block(host: &mut dyn ServerHost, event: &mut BreakBlockEvent<'_>) {
     if event.cancelled { return; }
+    let Some(level) = host.level(super::super::DIMENSION) else { return };
+    let Some(player) = host.players().acting_player() else { return };
+    if player.entity().level(&*host) != Some(level) { return; }
     let Some(block) = event.state.block().id(&*host) else { return };
     if infest::is_infested_block(block) || matches!(block, "minecraft:spawner" | "minecraft:trial_spawner") {
         state::defer(Deferred::Infest(Note::BlockMined { pos: event.pos, block: block.to_owned(), by_colonist: false }));
