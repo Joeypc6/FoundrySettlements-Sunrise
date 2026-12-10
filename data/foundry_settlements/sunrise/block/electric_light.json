@@ -3,7 +3,8 @@
   "properties": {
     "hardness": 1.5,
     "explosion_resistance": 4.0,
-    "sounds": "minecraft:glass"
+    "sounds": "minecraft:glass",
+    "occludes": false
   },
   "state_properties": {
     "lit": {

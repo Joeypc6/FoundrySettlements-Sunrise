@@ -59,7 +59,7 @@ pub fn foundry(path: &str) -> Option<Option<Material>> {
         "shingles" => m(1.0, 60.0),
         "timber_frame" => m(0.8, 120.0),
         "chair" | "dining_table" | "chess_table" | "billiards_table" | "poker_table" | "game_of_ur_board" | "horseshoe_pin" | "sculptors_table" | "food_trough" | "prisoner_cot" | "butcher_table" | "feed_trough" => FURNITURE,
-        "animal_bed" => BED,
+        "animal_bed" | "sleeping_spot" | "single_bed" => BED,
         "feeding_spot" => HAY,
         "rice" | "corn" | "strawberry" | "soybean" | "healing_herb" => PLANT,
         "hive" => m(1.0, 90.0),
@@ -99,6 +99,14 @@ pub fn sculpture(material: super::sculpture::Material) -> Option<Material> {
     match material {
         super::sculpture::Material::Wood => FURNITURE,
         super::sculpture::Material::Stone | super::sculpture::Material::Metal => NEVER,
+    }
+}
+
+pub fn sculpture_with_data(material: &super::sculpture_materials::SculptureMaterial, data: &super::materials::MaterialData) -> Option<Material> {
+    match material.properties(data) {
+        Some(row) if row.flammability > 0.0 => m(row.flammability, 60.0 * row.max_hp_factor),
+        Some(_) => None,
+        None => sculpture(material.category),
     }
 }
 
@@ -227,6 +235,9 @@ pub fn at(w: &dyn World, p: Pos, special: &dyn Fn(Pos, &str) -> Option<Option<Ma
         _ => w.block_id(p)?,
     };
     if is_fire(&id) || wet_through(w, p) {
+        return None;
+    }
+    if w.block_in_tag(p, "foundry_settlements:fireproof") {
         return None;
     }
     if let Some(class) = special(p, &id) {

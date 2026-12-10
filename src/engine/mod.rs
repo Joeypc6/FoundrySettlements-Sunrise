@@ -63,6 +63,7 @@ pub mod keys;
 pub mod frontier;
 pub mod lights;
 pub mod map;
+pub mod materials;
 pub mod markers;
 pub mod mobs;
 pub mod carryon;

@@ -18,5 +18,5 @@
   { "id": "bamboo", "label": "bamboo", "item": "minecraft:bamboo_planks", "category": "wood", "volume": 2, "beauty_factor": 1.0, "tint": [210, 192, 102] },
   { "id": "iron", "label": "iron", "item": "minecraft:iron_ingot", "category": "metal", "volume": 1, "beauty_factor": 1.0, "tint": [214, 218, 224] },
   { "id": "copper", "label": "copper", "item": "minecraft:copper_ingot", "category": "metal", "volume": 1, "beauty_factor": 1.05, "tint": [214, 126, 86] },
-  { "id": "gold", "label": "gold", "item": "minecraft:gold_ingot", "category": "metal", "volume": 1, "beauty_factor": 1.5, "tint": [248, 214, 72] }
+  { "id": "gold", "label": "gold", "item": "minecraft:gold_ingot", "material_key": "foundry_settlements:gold", "category": "metal", "volume": 1, "beauty_factor": 1.5, "tint": [248, 214, 72] }
 ]

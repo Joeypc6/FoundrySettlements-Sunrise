@@ -1,0 +1,65 @@
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn definitions_distinguish_spot_and_bed() {
+        let spot = definition("foundry_settlements:sleeping_spot").unwrap();
+        let bed = definition("foundry_settlements:single_bed").unwrap();
+        assert!(spot.comfort < bed.comfort && spot.rest_speed < bed.rest_speed);
+        assert_eq!(spot.size, 1);
+        assert_eq!(bed.size, 1);
+        assert_eq!((bed.claim_part.as_str(), bed.pose_part.as_str()), ("head", "head"));
+        assert!(definition("minecraft:red_bed").is_none());
+    }
+
+    #[test]
+    fn both_parts_have_one_claim_and_pose() {
+        for (facing, foot, head) in [("north", [4, 3, 5], [4, 3, 4]), ("south", [4, 3, 5], [4, 3, 6]), ("east", [4, 3, 5], [5, 3, 5]), ("west", [4, 3, 5], [3, 3, 5])] {
+            assert_eq!(head_pos(foot, "foot", facing), Some(head));
+            assert_eq!(head_pos(head, "head", facing), Some(head));
+        }
+        assert_eq!(head_pos([0, 0, 0], "foot", "unknown"), None);
+    }
+}
+use serde::Deserialize;
+use std::sync::OnceLock;
+use super::{Pos, World};
+
+#[derive(Debug, Deserialize)]
+pub struct Definition {
+    pub block: String,
+    pub comfort: f32,
+    pub rest_speed: f32,
+    pub size: u8,
+    pub claim_part: String,
+    pub pose_part: String,
+}
+
+pub fn definition(block: &str) -> Option<&'static Definition> {
+    static BEDS: OnceLock<Vec<Definition>> = OnceLock::new();
+    BEDS.get_or_init(|| serde_json::from_str(include_str!("../../data/foundry_settlements/beds.json")).expect("valid bed definitions"))
+        .iter().find(|bed| bed.block == block)
+}
+
+pub fn head_pos(pos: Pos, part: &str, facing: &str) -> Option<Pos> {
+    if part == "head" { return Some(pos); }
+    if part != "foot" { return None; }
+    let (dx, dz) = match facing { "north" => (0, -1), "south" => (0, 1), "east" => (1, 0), "west" => (-1, 0), _ => return None };
+    Some([pos[0] + dx, pos[1], pos[2] + dz])
+}
+
+pub fn claim_pos(w: &dyn World, pos: Pos) -> Option<Pos> {
+    let block = w.block(pos);
+    let id = block.id()?;
+    let bed = definition(id)?;
+    if bed.claim_part != "head" || bed.pose_part != "head" { return None; }
+    let part = w.property(pos, "part")?;
+    let facing = w.property(pos, "facing")?;
+    let head = head_pos(pos, &part, &facing)?;
+    if w.block(head).id() != Some(id) || w.property(head, "part").as_deref() != Some("head") || w.property(head, "facing").as_deref() != Some(facing.as_str()) { return None; }
+    let direction = head_pos([0, 0, 0], "foot", &facing)?;
+    let foot = [head[0] - direction[0], head[1], head[2] - direction[2]];
+    if w.block(foot).id() != Some(id) || w.property(foot, "part").as_deref() != Some("foot") || w.property(foot, "facing").as_deref() != Some(facing.as_str()) { return None; }
+    Some(head)
+}
