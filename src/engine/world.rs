@@ -440,12 +440,19 @@ impl World for SunriseWorld<'_, '_> {
 
     fn walk_to(&mut self, c: ColonistId, target: Pos, speed: f64) {
         if let Some(&e) = self.entities.get(&c) {
-            super::pathing::walk(&mut **self.host.get_mut(), self.level, e, target, speed, self.time);
+            super::pathing::walk(&mut **self.host.get_mut(), self.level, e, target, speed, self.time, Some(false));
+        }
+    }
+
+    fn sprint_to(&mut self, c: ColonistId, target: Pos, speed: f64) {
+        if let Some(&e) = self.entities.get(&c) {
+            super::pathing::walk(&mut **self.host.get_mut(), self.level, e, target, speed, self.time, Some(true));
         }
     }
 
     fn stop(&mut self, c: ColonistId) {
         if let Some(&e) = self.entities.get(&c) {
+            let _ = e.set_sprinting(&mut **self.host.get_mut(), false);
             super::pathing::stop(&mut **self.host.get_mut(), self.level, e);
         }
     }
@@ -2207,7 +2214,7 @@ impl World for SunriseWorld<'_, '_> {
         let (level, now) = (self.level, self.time);
         let host = &mut **self.host.get_mut();
         if let Some(e) = level.entity_by_uuid(&*host, EntityUuid(uuid)) {
-            super::pathing::walk(host, level, e, target, speed, now);
+            super::pathing::walk(host, level, e, target, speed, now, None);
         }
     }
 
