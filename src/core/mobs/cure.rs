@@ -14,14 +14,51 @@ pub struct Treatment {
 
 const APPLE: &str = "minecraft:golden_apple";
 pub const CURE_TICKS: u64 = 6000;
+const REFUSAL_NO_BED: &str = "cure:no_bed";
+const REFUSAL_NO_APPLE: &str = "cure:no_apple";
 
-pub(crate) fn plan(camp: &Camp, w: &dyn World, board: &mut Vec<Job>) {
+pub(crate) fn refusal_line(why: &str) -> Option<Line> {
+    match why {
+        REFUSAL_NO_BED => Some(line!("message.foundry_settlements.mobs_cure_no_bed", "No free hospital bed")),
+        REFUSAL_NO_APPLE => Some(line!("message.foundry_settlements.mobs_cure_no_apple", "Waiting for a golden apple")),
+        "cure:no_doctor" => Some(line!("message.foundry_settlements.mobs_cure_no_doctor", "No doctor able to cure")),
+        _ => None,
+    }
+}
+
+pub(crate) fn plan(camp: &mut Camp, w: &dyn World, board: &mut Vec<Job>) {
+    let claim = crate::core::claims::Claim::of(camp);
+    let mut patients = w.cure_patients_in_claim(&claim);
+    for animal in &camp.rt.downed_animals {
+        if !patients.iter().any(|p| p.handle == animal.handle) {
+            patients.push(animal.clone());
+        }
+    }
+    camp.rt.cure_candidates = patients.iter().filter_map(|a| {
+        if a.kind != "minecraft:zombie_villager" || !a.downed || a.corpse
+            || !a.pos.iter().all(|v| v.is_finite()) || !claim.holds(block_of(a.pos))
+            || !w.cure_patient_in_claim(a.handle, &claim) {
+            return None;
+        }
+        w.cure_target_uuid(a.handle).map(|uuid| (a.handle, uuid))
+    }).collect();
+    let has_doctor = camp.colonists.iter().any(|c| c.skill(Work::Doctor) >= 3);
+    let has_patient = !camp.rt.cure_candidates.is_empty();
+    let no_doctor = has_patient && !has_doctor;
+    if no_doctor && !camp.rt.cure_no_doctor_notified {
+        camp.rt.notices.push(line!("message.foundry_settlements.mobs_cure_no_doctor", "No doctor able to cure"));
+    }
+    camp.rt.cure_no_doctor_notified = no_doctor;
+    if !has_doctor {
+        return;
+    }
     let mut chosen = Vec::new();
-    for a in &camp.rt.downed_animals {
+    for a in &patients {
         if a.kind != "minecraft:zombie_villager"
             || !a.downed
             || a.corpse
-            || !crate::core::claims::Claim::of(camp).holds(block_of(a.pos))
+            || !claim.holds(block_of(a.pos))
+            || !w.cure_patient_in_claim(a.handle, &claim)
         {
             continue;
         }
@@ -82,10 +119,14 @@ pub(crate) fn stage(
     let uuid = w.cure_target_uuid(*target).ok_or(Reason::Unloaded)?;
     let ongoing = camp.cures.iter().any(|t| t.zombie == uuid && t.bed == *bed);
     if !ongoing && !free_bed_for(camp, *bed, Some(*target)) {
-        return Err(Reason::NoBed);
+        return Err(Reason::Refused(REFUSAL_NO_BED.into()));
     }
     if !ongoing {
-        camp.fetch(w, APPLE, 1, job.at, cargo, stages, reserved)?;
+        camp.fetch(w, APPLE, 1, job.at, cargo, stages, reserved)
+            .map_err(|reason| match reason {
+                Reason::WaitingFor(item) if item == APPLE => Reason::Refused(REFUSAL_NO_APPLE.into()),
+                other => other,
+            })?;
         let medicine = crate::core::work::MEDICINES
             .iter()
             .map(|(id, _)| *id)
@@ -138,7 +179,7 @@ pub(crate) fn act(
         return Ok(true);
     };
     if !camp.hospital_beds().contains(bed) {
-        return Err(Reason::NoBed);
+        return Err(Reason::Refused(REFUSAL_NO_BED.into()));
     }
     if !w.cure_patient_at_bed(*target, *bed) {
         return Err(Reason::Refused("patient is not in bed".into()));
@@ -148,7 +189,7 @@ pub(crate) fn act(
         return Ok(false);
     }
     if !free_bed_for(camp, *bed, Some(*target)) {
-        return Err(Reason::NoBed);
+        return Err(Reason::Refused(REFUSAL_NO_BED.into()));
     }
     let id = camp.colonists[i].id;
     let cargo = w.cargo(id);
@@ -157,7 +198,10 @@ pub(crate) fn act(
         .map(|(id, _)| *id)
         .find(|item| *item != APPLE && cargo.get(*item).copied().unwrap_or(0) > 0)
         .ok_or_else(|| Reason::WaitingFor("medicine".into()))?;
-    w.consume_cure_items(id, medicine)?;
+    w.consume_cure_items(id, medicine).map_err(|reason| match reason {
+        Reason::WaitingFor(item) if item == APPLE => Reason::Refused(REFUSAL_NO_APPLE.into()),
+        other => other,
+    })?;
     camp.cures.push(Treatment {
         zombie: uuid,
         bed: *bed,

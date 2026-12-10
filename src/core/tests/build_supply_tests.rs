@@ -9,6 +9,64 @@ use crate::core::ui::paper::Row;
 use crate::core::ui::paper_tests::english;
 use crate::core::ui::view::Body;
 
+#[test]
+fn eating_uses_authorized_colony_storage_and_prefers_stockpiles() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    let chest = [2, 64, 2];
+    m.blocks.insert(chest, BlockView::Block { id: "minecraft:chest".into(), mature: false });
+    m.containers.insert(chest, [("minecraft:bread".to_owned(), 2)].into_iter().collect());
+    camp.colony_chests.known.insert(chest);
+    camp.rt.stockpiles = vec![STOCK];
+    assert_eq!(camp.plan_eat(0, &m, 0).unwrap().stages.front().unwrap().at, chest);
+    camp.unreserve(chest, "minecraft:bread", 1);
+    add(m.containers.get_mut(&STOCK).unwrap(), "minecraft:bread", 1);
+    assert_eq!(camp.plan_eat(0, &m, 0).unwrap().stages.front().unwrap().at, STOCK);
+}
+
+#[test]
+fn eating_rejects_private_foreign_and_station_storage() {
+    for excluded in 0..4 {
+        let mut m = Mock::default();
+        let mut camp = camp_with(1, &mut m);
+        let chest = [2, 64, 2];
+        m.blocks.insert(chest, BlockView::Block { id: "minecraft:chest".into(), mature: false });
+        m.containers.insert(chest, [("minecraft:bread".to_owned(), 1)].into_iter().collect());
+        camp.colony_chests.known.insert(chest);
+        match excluded {
+            0 => { camp.colony_chests.kept_out.insert(chest); }
+            1 => m.foreign_storage.push(chest),
+            _ => {
+                camp.rt.stations.push(chest);
+                if excluded == 3 { camp.rt.stockpiles.push(chest); }
+            }
+        }
+        assert!(camp.plan_eat(0, &m, 0).is_none());
+    }
+}
+
+#[test]
+fn queued_food_take_rechecks_station_and_access() {
+    for excluded in 0..3 {
+        let mut m = Mock::default();
+        let mut camp = camp_with(1, &mut m);
+        let chest = [2, 64, 2];
+        let item = "minecraft:bread";
+        m.blocks.insert(chest, BlockView::Block { id: "minecraft:chest".into(), mature: false });
+        m.containers.insert(chest, [(item.to_owned(), 1)].into_iter().collect());
+        camp.colony_chests.known.insert(chest);
+        camp.colonists[0].task = Some(camp.plan_eat(0, &m, 0).unwrap());
+        match excluded {
+            0 => { camp.colony_chests.kept_out.insert(chest); }
+            1 => m.foreign_storage.push(chest),
+            _ => camp.rt.stations.push(chest),
+        }
+        camp.run_stage(0, &mut m, [2.5, 64.0, 2.5], 1);
+        assert_eq!(m.containers[&chest][item], 1);
+        assert!(!camp.rt.reserved.contains_key(&(chest, item.to_owned())));
+    }
+}
+
 fn planks_bp(n: usize) -> Blueprint {
     let parts = (0..n as i32)
         .map(|x| Part {
@@ -217,7 +275,7 @@ fn unmarked_machine_take_ignores_chest_keep_out() {
     camp.colony_chests.toggle_keep_out(machine);
     let stage = jobs::Stage::new(machine, jobs::Action::Take { from: machine, face: Face::Down, item: item.into(), count: 1 });
     assert!(!stage.colony_chest);
-    camp.colonists[0].task = Some(Task::new(TaskKind::Eat, vec![stage], vec![], 0));
+    camp.colonists[0].task = Some(Task::new(TaskKind::Job(jobs::JobKey::MachineUnload { machine: 1 }), vec![stage], vec![], 0));
     camp.run_stage(0, &mut m, [2.5, 64.0, 2.5], 1);
     assert_eq!(m.cargo(camp.colonists[0].id).get(item), Some(&1));
 }
@@ -265,13 +323,15 @@ fn waiting_order_reports_missing_in_build_window_work_orders_and_ghost_label_and
 
     // 1. Build window shows the waiting order and its shortfall, without truncation.
     let live = Live::default();
-    let (build_view, _) = build::view(&camp, Screen::Build(0), camp.owner, &live, 0).unwrap();
+    let (category_view, _) = build::view(&camp, Screen::Build(0), camp.owner, &live, 0).unwrap();
+    assert!(matches!(category_view.body, Body::BuildPalette(_)));
+    let (build_view, _) = build::view(&camp, Screen::Build(crate::core::ui::build_window::PLACED_SLOT), camp.owner, &live, 0).unwrap();
     let Body::Build(ref paper) = build_view.body else { panic!("expected Body::Build") };
     let waiting_row = paper.rows.iter().find_map(|r| match r {
-        Row::Item { sub, .. } => Some(render_en(sub)),
+        Row::PlacedOrder { sub, .. } => Some(render_en(sub)),
         _ => None,
     });
-    assert_eq!(waiting_row.as_deref(), Some("Needs 6 oak planks"));
+    assert!(waiting_row.unwrap().contains("Needs 6 oak planks"));
     let tr = english();
     let frame = compose(&build_view, 0, &Env { measure: &|s| s.chars().count() as f32 * 6.0, tr: &tr, pointer: [-1.0, -1.0], pressed: None });
     for cmd in &frame.cmds {

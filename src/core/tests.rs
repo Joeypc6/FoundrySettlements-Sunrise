@@ -24,6 +24,7 @@ struct Mock {
     pos: HashMap<ColonistId, Vec3>,
     target: HashMap<ColonistId, Pos>,
     cargo: HashMap<ColonistId, Counts>,
+    refuse_cargo_replacement: bool,
     /// Colonists that can't move (no path).
     frozen: Vec<ColonistId>,
     asleep: HashMap<ColonistId, Pos>,
@@ -867,6 +868,17 @@ impl World for Mock {
             Some(v) => v.clone(),
             None => quality_stack::stock_from_counts(self, stockpiles, colonists),
         }
+    }
+    fn replace_cargo_item(&mut self, c: ColonistId, input: &str, output: &str) -> Result<(), Reason> {
+        if self.refuse_cargo_replacement {
+            return Err(Reason::NoStorageSpace);
+        }
+        if self.cargo(c).get(input).copied().unwrap_or(0) == 0 {
+            return Err(Reason::WaitingFor(input.into()));
+        }
+        self.consume(c, input)?;
+        add(self.cargo.entry(c).or_default(), output, 1);
+        Ok(())
     }
     fn consume(&mut self, c: ColonistId, item: &str) -> Result<(), Reason> {
         if sub(self.cargo.entry(c).or_default(), item, 1) == 0 {
