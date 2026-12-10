@@ -2501,6 +2501,11 @@ impl World for SunriseWorld<'_, '_> {
         burned
     }
 
+    fn registered_melee_rank(&self, item: &str) -> Option<u32> {
+        let stack = self.stack_of(item, 1)?;
+        super::weapon_stats::registered_melee_rank(&**self.host.borrow(), &stack)
+    }
+
     fn item_in_tag(&self, item: &str, tag: &str) -> bool {
         let Some(stack) = self.stack_of(item, 1) else { return false };
         let host = self.host.borrow();

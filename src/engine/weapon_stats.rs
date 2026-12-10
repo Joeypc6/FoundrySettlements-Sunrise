@@ -6,7 +6,7 @@ use std::ops::ControlFlow;
 
 const BURN_ATTACK: &str = "foundry_settlements:burn_attack";
 
-fn modifiers(component: Option<Tag>) -> Result<(Vec<Modifier>, bool), ()> {
+fn modifiers_for(component: Option<Tag>, wanted: &str) -> Result<(Vec<Modifier>, bool), ()> {
     let Some(component) = component else { return Ok((Vec::new(), false)) };
     let Tag::List(rows) = component else { return Err(()) };
     let mut result = Vec::new();
@@ -16,7 +16,7 @@ fn modifiers(component: Option<Tag>) -> Result<(Vec<Modifier>, bool), ()> {
         let get = |key: &str| row.get(&JavaString::from(key));
         let text = |key: &str| match get(key) { Some(Tag::String(s)) => Some(s.to_string_lossy()), _ => None };
         let attribute = text("type").ok_or(())?;
-        if attribute != "minecraft:attack_speed" && attribute != "attack_speed" { continue; }
+        if attribute != wanted && attribute.strip_prefix("minecraft:") != Some(wanted) { continue; }
         let slot = text("slot").unwrap_or_else(|| "any".into());
         if !matches!(slot.as_str(), "mainhand" | "hand" | "any") { continue; }
         let id = text("id").ok_or(())?;
@@ -38,6 +38,33 @@ fn modifiers(component: Option<Tag>) -> Result<(Vec<Modifier>, bool), ()> {
         result.push(Modifier { operation, amount });
     }
     Ok((result, has_burn))
+}
+
+fn modifiers(component: Option<Tag>) -> Result<(Vec<Modifier>, bool), ()> {
+    modifiers_for(component, "attack_speed")
+}
+
+fn effective(base: f64, modifiers: &[Modifier]) -> Option<f64> {
+    let base = base + modifiers.iter().filter(|m| m.operation == Operation::AddValue).map(|m| m.amount).sum::<f64>();
+    let mut result = base + modifiers.iter().filter(|m| m.operation == Operation::AddMultipliedBase).map(|m| base * m.amount).sum::<f64>();
+    for modifier in modifiers.iter().filter(|m| m.operation == Operation::AddMultipliedTotal) { result *= 1.0 + modifier.amount; }
+    (result.is_finite() && result > 0.0).then_some(result)
+}
+
+pub(super) fn registered_melee_rank(host: &dyn Host, stack: &ItemStack) -> Option<u32> {
+    let item = stack.item().id(host)?;
+    let (profile, _) = super::weapon_profiles::resolved_equipment_stats(item)?;
+    rank_profiled_stack(host, stack, &profile)
+}
+
+fn rank_profiled_stack(host: &dyn Host, stack: &ItemStack, profile: &crate::core::weapon_profiles::Profile) -> Option<u32> {
+    if !profile.accuracy.is_empty() { return None; }
+    let component = ItemResource::of(stack).value(host, &ComponentId::new("minecraft:attribute_modifiers").ok()?);
+    let (damage, _) = modifiers_for(component.clone(), "attack_damage").ok()?;
+    let (speed, _) = modifiers_for(component, "attack_speed").ok()?;
+    if damage.is_empty() || speed.is_empty() { return None; }
+    let score = effective(1.0, &damage)? * effective(4.0, &speed)?;
+    Some((score * 4.0 / 9.6).round().clamp(1.0, u32::MAX as f64) as u32)
 }
 
 pub(super) fn melee_pace(host: &dyn Host, living: LivingRef, stack: Option<&ItemStack>) -> Result<u64, ()> {
@@ -112,6 +139,30 @@ mod tests {
             (JavaString::from("operation"), Tag::String(JavaString::from("add_value"))),
             (JavaString::from("slot"), Tag::String(JavaString::from(slot))),
         ]))
+    }
+
+    #[test]
+    fn arbitrary_profile_uses_registered_item_attributes() {
+        let mut host = FakeHost::new();
+        let id = Identifier::parse("example:halberd").unwrap();
+        assert!(host.item_key(&id).is_none());
+        host.registries.resolve_items(vec![id.clone()]).unwrap();
+        let damage = Tag::Compound(Compound::from([
+            (JavaString::from("type"), Tag::String(JavaString::from("minecraft:attack_damage"))),
+            (JavaString::from("id"), Tag::String(JavaString::from("example:damage"))),
+            (JavaString::from("amount"), Tag::Double(7.0_f64.to_bits())),
+            (JavaString::from("operation"), Tag::String(JavaString::from("add_value"))),
+            (JavaString::from("slot"), Tag::String(JavaString::from("mainhand"))),
+        ]));
+        host.registries.item_component("example:halberd", "minecraft:attribute_modifiers", Tag::List(vec![damage, speed_row("example:speed", -2.0, "mainhand")]));
+        let stack = ItemStack::of(host.item_key(&id).unwrap());
+        let mut profiles = crate::core::weapon_profiles::Registry::default();
+        profiles.insert_json("example:halberd", r#"{"damage":8,"damage_type":"example:cut","penetration":0,"cooldown_ticks":10,"range":2,"accuracy":[]}"#, |_| true).unwrap();
+        let profile = profiles.get("example:halberd").unwrap();
+        assert_eq!(rank_profiled_stack(&host, &stack, profile), Some(7));
+        let mut ranged = profile.clone();
+        ranged.accuracy.push(crate::core::weapon_profiles::AccuracyPoint { distance: 1.0, chance: 1.0 });
+        assert_eq!(rank_profiled_stack(&host, &stack, &ranged), None);
     }
 
     #[test]

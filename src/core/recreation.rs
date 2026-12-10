@@ -708,7 +708,7 @@ impl Camp {
         let here = block_of(pos);
         let pick = roll(now ^ ((id.0 as u64) << 32));
         let cargo = w.cargo(id);
-        let throwable: Vec<&String> = cargo.keys().filter(|k| !super::camp::keeps(k, self.colonists[i].hired, self.colonists[i].guards())).collect();
+        let throwable: Vec<&String> = cargo.keys().filter(|k| !super::camp::keeps(k, self.colonists[i].hired, self.colonists[i].guards()) && !super::camp::keeps_profiled_melee(w, k, self.colonists[i].hired, self.colonists[i].guards())).collect();
         if !throwable.is_empty() && pick % 2 == 0 {
             let item = throwable[(pick / 2) as usize % throwable.len()].clone();
             let yaw = (pick % 360) as f64 * std::f64::consts::PI / 180.0;
