@@ -2188,7 +2188,7 @@ impl Camp {
                     *self.fires.burns.entry(id.0).or_default() += outcome.burn_points;
                 }
             } else {
-                super::body_armour::apply_hit(&mut c.body, &mut c.body_rng, hit, armour.as_ref());
+                super::body_armour::apply_hit(&mut c.body, &mut c.body_rng, hit, None);
             }
             // C: a hit on a colonist who was already down may finish them (theme B's roll).
             if was_down && !finished && c.body.death().is_none() {
