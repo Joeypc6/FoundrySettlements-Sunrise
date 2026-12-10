@@ -101,6 +101,7 @@ pub mod garments;
 pub mod hall;
 pub mod health;
 pub mod damage_types;
+pub mod weapon_profiles;
 #[cfg(test)]
 mod health_tests;
 pub mod hearth;
@@ -961,6 +962,7 @@ pub trait World {
     }
     /// What the colonist carries.
     fn cargo(&self, c: ColonistId) -> Counts;
+    fn has_material_sculpture(&self, _c: ColonistId, _item: &str, _material_id: &str) -> bool { false }
     fn cargo_overflow(&self, _c: ColonistId) -> Vec<(String, Option<Vec<u8>>)> { Vec::new() }
     fn put_overflow(&mut self, _c: ColonistId, _to: Pos, _index: usize, _identity: &[u8]) -> Result<u32, Reason> { Err(Reason::NoStorageSpace) }
     /// Moves up to `n` of `item` from the container into the colonist's cargo; the count moved.
@@ -977,6 +979,9 @@ pub trait World {
     fn set_exact(&mut self, c: ColonistId, pos: Pos, item: &str, block: &str, yaw: Option<f32>, props: &[(String, String)]) -> Result<(), Reason> {
         let _ = block;
         self.place(c, pos, item, yaw, props)
+    }
+    fn place_material_sculpture(&mut self, _c: ColonistId, _pos: Pos, _item: &str, _material_id: &str, _yaw: Option<f32>, _props: &[(String, String)]) -> Result<(), Reason> {
+        Err(Reason::Refused("material sculpture placement unsupported".into()))
     }
     /// Plays the place sound of the block now at `pos`, as vanilla's `BlockItem` placement does.
     fn place_sound(&mut self, _pos: Pos) {}
@@ -1174,6 +1179,9 @@ pub trait World {
         let _ = (kind, inputs, width);
         None
     }
+    fn melee_recipes(&self) -> Vec<Recipe> {
+        Vec::new()
+    }
     /// Atomically replaces one input with one output; on failure cargo is unchanged.
     fn replace_cargo_item(&mut self, _c: ColonistId, _input: &str, _output: &str) -> Result<(), Reason> {
         Err(Reason::Refused("cargo replacement unsupported".into()))
@@ -1199,6 +1207,11 @@ pub trait World {
     fn craft(&mut self, c: ColonistId, recipe: &Recipe) -> Result<(), Reason> {
         let _ = (c, recipe);
         Err(Reason::Refused("crafting unsupported".into()))
+    }
+    /// Crafts a sculpture carrying the canonical material identity.
+    fn craft_material_sculpture(&mut self, c: ColonistId, recipe: &Recipe, material_id: &str) -> Result<(), Reason> {
+        let _ = (c, recipe, material_id);
+        Err(Reason::Refused("material sculpture crafting unsupported".into()))
     }
 
     // ---- fishing (H1)
@@ -1703,6 +1716,10 @@ pub trait World {
         0
     }
     /// Whether the item is in the item tag `tag`.
+    fn registered_melee_rank(&self, _item: &str) -> Option<u32> {
+        None
+    }
+
     fn item_in_tag(&self, item: &str, tag: &str) -> bool {
         let _ = (item, tag);
         false

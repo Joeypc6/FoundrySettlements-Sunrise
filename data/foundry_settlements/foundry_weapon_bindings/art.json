@@ -1,0 +1,214 @@
+[
+    {
+        "item":  "foundry_settlements:steel_knife",
+        "profile":  "foundry_settlements:knife"
+    },
+    {
+        "item":  "foundry_settlements:steel_gladius",
+        "profile":  "foundry_settlements:gladius"
+    },
+    {
+        "item":  "foundry_settlements:steel_longsword",
+        "profile":  "foundry_settlements:longsword"
+    },
+    {
+        "item":  "foundry_settlements:steel_ikwa",
+        "profile":  "foundry_settlements:ikwa"
+    },
+    {
+        "item":  "foundry_settlements:steel_spear",
+        "profile":  "foundry_settlements:spear"
+    },
+    {
+        "item":  "foundry_settlements:steel_axe",
+        "profile":  "foundry_settlements:axe"
+    },
+    {
+        "item":  "foundry_settlements:steel_breach_axe",
+        "profile":  "foundry_settlements:breach_axe"
+    },
+    {
+        "item":  "foundry_settlements:steel_club",
+        "profile":  "foundry_settlements:club"
+    },
+    {
+        "item":  "foundry_settlements:steel_mace",
+        "profile":  "foundry_settlements:mace"
+    },
+    {
+        "item":  "foundry_settlements:steel_warhammer",
+        "profile":  "foundry_settlements:warhammer"
+    },
+    {
+        "item":  "foundry_settlements:plasteel_knife",
+        "profile":  "foundry_settlements:knife"
+    },
+    {
+        "item":  "foundry_settlements:plasteel_gladius",
+        "profile":  "foundry_settlements:gladius"
+    },
+    {
+        "item":  "foundry_settlements:plasteel_longsword",
+        "profile":  "foundry_settlements:longsword"
+    },
+    {
+        "item":  "foundry_settlements:plasteel_ikwa",
+        "profile":  "foundry_settlements:ikwa"
+    },
+    {
+        "item":  "foundry_settlements:plasteel_spear",
+        "profile":  "foundry_settlements:spear"
+    },
+    {
+        "item":  "foundry_settlements:plasteel_axe",
+        "profile":  "foundry_settlements:axe"
+    },
+    {
+        "item":  "foundry_settlements:plasteel_breach_axe",
+        "profile":  "foundry_settlements:breach_axe"
+    },
+    {
+        "item":  "foundry_settlements:plasteel_club",
+        "profile":  "foundry_settlements:club"
+    },
+    {
+        "item":  "foundry_settlements:plasteel_mace",
+        "profile":  "foundry_settlements:mace"
+    },
+    {
+        "item":  "foundry_settlements:plasteel_warhammer",
+        "profile":  "foundry_settlements:warhammer"
+    },
+    {
+        "item":  "foundry_settlements:uranium_knife",
+        "profile":  "foundry_settlements:knife"
+    },
+    {
+        "item":  "foundry_settlements:uranium_gladius",
+        "profile":  "foundry_settlements:gladius"
+    },
+    {
+        "item":  "foundry_settlements:uranium_longsword",
+        "profile":  "foundry_settlements:longsword"
+    },
+    {
+        "item":  "foundry_settlements:uranium_ikwa",
+        "profile":  "foundry_settlements:ikwa"
+    },
+    {
+        "item":  "foundry_settlements:uranium_spear",
+        "profile":  "foundry_settlements:spear"
+    },
+    {
+        "item":  "foundry_settlements:uranium_axe",
+        "profile":  "foundry_settlements:axe"
+    },
+    {
+        "item":  "foundry_settlements:uranium_breach_axe",
+        "profile":  "foundry_settlements:breach_axe"
+    },
+    {
+        "item":  "foundry_settlements:uranium_club",
+        "profile":  "foundry_settlements:club"
+    },
+    {
+        "item":  "foundry_settlements:uranium_mace",
+        "profile":  "foundry_settlements:mace"
+    },
+    {
+        "item":  "foundry_settlements:uranium_warhammer",
+        "profile":  "foundry_settlements:warhammer"
+    },
+    {
+        "item":  "foundry_settlements:jade_knife",
+        "profile":  "foundry_settlements:knife"
+    },
+    {
+        "item":  "foundry_settlements:jade_gladius",
+        "profile":  "foundry_settlements:gladius"
+    },
+    {
+        "item":  "foundry_settlements:jade_longsword",
+        "profile":  "foundry_settlements:longsword"
+    },
+    {
+        "item":  "foundry_settlements:jade_ikwa",
+        "profile":  "foundry_settlements:ikwa"
+    },
+    {
+        "item":  "foundry_settlements:jade_spear",
+        "profile":  "foundry_settlements:spear"
+    },
+    {
+        "item":  "foundry_settlements:jade_axe",
+        "profile":  "foundry_settlements:axe"
+    },
+    {
+        "item":  "foundry_settlements:jade_breach_axe",
+        "profile":  "foundry_settlements:breach_axe"
+    },
+    {
+        "item":  "foundry_settlements:jade_club",
+        "profile":  "foundry_settlements:club"
+    },
+    {
+        "item":  "foundry_settlements:jade_mace",
+        "profile":  "foundry_settlements:mace"
+    },
+    {
+        "item":  "foundry_settlements:jade_warhammer",
+        "profile":  "foundry_settlements:warhammer"
+    },
+    {
+        "item":  "foundry_settlements:gold_knife",
+        "profile":  "foundry_settlements:knife"
+    },
+    {
+        "item":  "foundry_settlements:gold_gladius",
+        "profile":  "foundry_settlements:gladius"
+    },
+    {
+        "item":  "foundry_settlements:gold_longsword",
+        "profile":  "foundry_settlements:longsword"
+    },
+    {
+        "item":  "foundry_settlements:gold_ikwa",
+        "profile":  "foundry_settlements:ikwa"
+    },
+    {
+        "item":  "foundry_settlements:gold_spear",
+        "profile":  "foundry_settlements:spear"
+    },
+    {
+        "item":  "foundry_settlements:gold_axe",
+        "profile":  "foundry_settlements:axe"
+    },
+    {
+        "item":  "foundry_settlements:gold_breach_axe",
+        "profile":  "foundry_settlements:breach_axe"
+    },
+    {
+        "item":  "foundry_settlements:gold_club",
+        "profile":  "foundry_settlements:club"
+    },
+    {
+        "item":  "foundry_settlements:gold_mace",
+        "profile":  "foundry_settlements:mace"
+    },
+    {
+        "item":  "foundry_settlements:gold_warhammer",
+        "profile":  "foundry_settlements:warhammer"
+    },
+    {
+        "item":  "foundry_settlements:short_bow",
+        "profile":  "foundry_settlements:short_bow"
+    },
+    {
+        "item":  "foundry_settlements:recurve_bow",
+        "profile":  "foundry_settlements:recurve_bow"
+    },
+    {
+        "item":  "foundry_settlements:greatbow",
+        "profile":  "foundry_settlements:greatbow"
+    }
+]

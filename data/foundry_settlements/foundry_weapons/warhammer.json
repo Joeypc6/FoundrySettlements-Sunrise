@@ -1,0 +1,8 @@
+{
+  "damage": 20,
+  "damage_type": "foundry_settlements:blunt",
+  "penetration": 0.258,
+  "cooldown_ticks": 52,
+  "range": 2.0,
+  "accuracy": []
+}
