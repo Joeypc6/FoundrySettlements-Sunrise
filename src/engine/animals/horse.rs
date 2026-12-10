@@ -5,6 +5,10 @@ use mod_api::*;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ExitOutcome { Retry, MoveToward(Pos), CheckNextTick, Rescue, Finished }
 
+fn assigned_vehicle<T: PartialEq>(expected: Option<T>, actual: Option<T>) -> bool {
+    matches!((expected, actual), (Some(expected), Some(actual)) if expected == actual)
+}
+
 fn safe_cell(host: &dyn Host, level: LevelRef, rider: EntityRef, cell: Pos) -> bool {
     safe_position(host, level, rider, [f64::from(cell[0]) + 0.5, f64::from(cell[1]), f64::from(cell[2]) + 0.5])
 }
@@ -73,32 +77,27 @@ pub struct HorseTrips {
 impl HorseTrips {
     pub fn can_start(&self) -> bool { false }
 
-    pub fn track_mounted(&mut self, host: &mut dyn ServerHost, level: LevelRef, rider: EntityRef, horse: EntityRef) -> bool {
-        let (Some(rider_uuid), Some(horse_uuid)) = (rider.uuid(host), horse.uuid(host)) else { return false };
-        if rider.level(&*host) != Some(level) || horse.level(&*host) != Some(level)
-            || rider.vehicle(&*host) != Some(horse)
-            || self.reservations.iter().any(|r| r.level == level && (r.rider_uuid == rider_uuid || r.horse_uuid == horse_uuid)) {
-            return false;
-        }
+    pub fn tracked_horse(&self, level: LevelRef, rider_uuid: u128) -> Option<u128> {
+        self.reservations.iter().find(|r| r.level == level && r.rider_uuid == rider_uuid).map(|r| r.horse_uuid)
+    }
+
+    pub fn restore_expected(&mut self, level: LevelRef, rider_uuid: u128, horse_uuid: u128) -> bool {
+        if let Some(existing) = self.tracked_horse(level, rider_uuid) { return existing == horse_uuid; }
+        if self.reservations.iter().any(|r| r.level == level && r.horse_uuid == horse_uuid) { return false; }
         self.reservations.push(Reservation { level, rider_uuid, horse_uuid, retry_since: None, verify: false });
         true
     }
 
-    pub fn safe_exit(&mut self, host: &mut dyn ServerHost, level: LevelRef, rider_uuid: u128, last_good: Pos, now: u64) -> ExitOutcome {
-        if !self.reservations.iter().any(|r| r.level == level && r.rider_uuid == rider_uuid) {
-            let Some(rider) = level.entity_by_uuid(&*host, EntityUuid(rider_uuid)) else { return ExitOutcome::Retry };
-            match rider.is_passenger(&*host) {
-                Some(true) => {
-                    let Some(vehicle) = rider.vehicle(&*host) else { return ExitOutcome::Retry };
-                    if crate::engine::kind_of(&*host, vehicle) != "minecraft:horse" || !self.track_mounted(host, level, rider, vehicle) { return ExitOutcome::Retry; }
-                }
-                Some(false) => {
-                    let Some(position) = rider.position(&*host) else { return ExitOutcome::Rescue };
-                    return if safe_position(&*host, level, rider, position) { ExitOutcome::Finished } else { ExitOutcome::Rescue };
-                }
-                None => return ExitOutcome::Retry,
-            }
+    pub fn track_mounted(&mut self, host: &mut dyn ServerHost, level: LevelRef, rider: EntityRef, horse: EntityRef) -> bool {
+        let (Some(rider_uuid), Some(horse_uuid)) = (rider.uuid(host), horse.uuid(host)) else { return false };
+        if rider.level(&*host) != Some(level) || horse.level(&*host) != Some(level)
+            || rider.vehicle(&*host) != Some(horse) {
+            return false;
         }
+        self.restore_expected(level, rider_uuid, horse_uuid)
+    }
+
+    pub fn safe_exit(&mut self, host: &mut dyn ServerHost, level: LevelRef, rider_uuid: u128, last_good: Pos, now: u64) -> ExitOutcome {
         let Some(index) = self.reservations.iter().position(|r| r.level == level && r.rider_uuid == rider_uuid) else { return ExitOutcome::Retry };
         let Some(rider) = level.entity_by_uuid(&*host, EntityUuid(rider_uuid)) else { return ExitOutcome::Retry };
         let horse = level.entity_by_uuid(&*host, EntityUuid(self.reservations[index].horse_uuid));
@@ -122,8 +121,9 @@ impl HorseTrips {
             }
             Some(true) => {}
         }
+        let actual = rider.vehicle(&*host);
+        if !assigned_vehicle(horse, actual) { return ExitOutcome::Retry; }
         let Some(horse) = horse else { return ExitOutcome::Retry };
-        if rider.vehicle(&*host) != Some(horse) { return ExitOutcome::Retry; }
         let Some(position) = horse.position(&*host) else { return ExitOutcome::Retry };
         let at = position.map(|v| v.floor() as i32);
         let Some(exit) = horse::find_exit(at, |cell| safe_cell(&*host, level, rider, cell)) else {
@@ -152,4 +152,34 @@ impl HorseTrips {
         }
     }
 
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn restores_only_the_expected_assignment_without_conflicts() {
+        let level = LevelRef::new(WorldEpoch::new(1), DimensionKey::OVERWORLD);
+        let other = LevelRef::new(WorldEpoch::new(1), DimensionKey::NETHER);
+        let mut trips = HorseTrips::default();
+        assert_eq!(trips.tracked_horse(level, 1), None);
+        assert!(trips.restore_expected(level, 1, 10));
+        assert!(trips.restore_expected(level, 1, 10));
+        assert!(!trips.restore_expected(level, 1, 11));
+        assert!(!trips.restore_expected(level, 2, 10));
+        assert!(trips.restore_expected(other, 2, 10));
+        assert_eq!(trips.tracked_horse(level, 1), Some(10));
+        assert_eq!(trips.tracked_horse(level, 2), None);
+        assert!(!trips.can_start());
+    }
+
+    #[test]
+    fn unknown_or_wrong_vehicle_never_authorizes_dismount() {
+        assert!(assigned_vehicle(Some(10), Some(10)));
+        assert!(!assigned_vehicle(Some(10), Some(11)));
+        assert!(!assigned_vehicle(Some(10), None));
+        assert!(!assigned_vehicle(None, Some(10)));
+        assert!(!assigned_vehicle::<u32>(None, None));
+    }
 }
