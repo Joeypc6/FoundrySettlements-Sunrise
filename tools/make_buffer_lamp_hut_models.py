@@ -107,11 +107,11 @@ def buffers():
             accent = f"{NS}:block/battery_buffer_{tier}_charge"
             textures = {"particle": steel, "steel": steel, "dark": dark, "accent": accent, "brass": brass}
             elements = [
-                box([1, 1, 3], [15, 14, 15], east="steel", west="steel", south="steel", up="steel", down="steel"),
-                box([1, 0, 2], [15, 2, 15], north="steel", east="steel", west="steel", south="steel", up="steel", down="steel"),
-                box([1, 14, 2], [15, 16, 15], north="steel", east="steel", west="steel", south="steel", up="steel", down="steel"),
-                box([0, 2, 2], [2, 14, 15], north="steel", east="steel", west="steel", south="steel", up="steel", down="steel"),
-                box([14, 2, 2], [16, 14, 15], north="steel", east="steel", west="steel", south="steel", up="steel", down="steel"),
+                box([3, 2, 4], [13, 14, 15], east="steel", west="steel", south="steel", up="steel", down="steel"),
+                box([2, 0, 2], [14, 2, 12], north="steel", east="steel", west="steel", south="steel", up="steel", down="steel"),
+                box([2, 14, 2], [14, 15, 15], north="steel", east="steel", west="steel", south="steel", up="steel", down="steel"),
+                box([0, 2, 4], [2, 14, 15], north="steel", east="steel", west="steel", south="steel", up="steel", down="steel"),
+                box([14, 2, 4], [16, 14, 15], north="steel", east="steel", west="steel", south="steel", up="steel", down="steel"),
                 box([0, 0, 1], [2, 16, 4], north="steel", east="steel", west="steel", south="steel", up="steel", down="steel"),
                 box([14, 0, 1], [16, 16, 4], north="steel", east="steel", west="steel", south="steel", up="steel", down="steel"),
                 box([3, 3, 2], [13, 13, 3], north="dark", east="dark", west="dark", south="dark", up="dark", down="dark"),
@@ -121,7 +121,7 @@ def buffers():
                 box([13, 3, 1], [14, 13, 2], north="brass", east="brass", west="brass", up="steel", down="steel"),
                 box([2, 0, 12], [5, 2, 16], north="steel", east="steel", west="steel", south="steel", up="steel", down="steel"),
                 box([11, 0, 12], [14, 2, 16], north="steel", east="steel", west="steel", south="steel", up="steel", down="steel"),
-                box([6, 14, 11], [10, 16, 15], north="brass", east="brass", west="brass", south="brass", up="brass", down="brass"),
+                box([6, 15, 11], [10, 16, 15], north="brass", east="brass", west="brass", south="brass", up="brass", down="brass"),
                 box([6, 16, 11], [10, 17, 14], north="brass", east="brass", west="brass", south="brass", up="brass", down="brass"),
             ]
             grid = {1: 1, 4: 2, 9: 3, 16: 4}[slots]
