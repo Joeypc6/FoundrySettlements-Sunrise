@@ -1441,9 +1441,9 @@ pub fn look_traits(name: &str, look_uuid: u128) -> (bool, u8, u8) {
     crate::core::corpses::look_traits(name, look_uuid)
 }
 
-fn project_hands<T>(body: &crate::core::body::Body, main: Option<T>, off: Option<T>) -> (Option<T>, Option<T>) {
+fn project_hands<T>(body: &crate::core::body::Body, main: Option<T>, off: Option<T>, min_efficiency: f32) -> (Option<T>, Option<T>) {
     use crate::core::body::Side;
-    let hands = crate::core::hand_use::working_hands(body, crate::core::hand_use::MIN_HAND_EFFICIENCY);
+    let hands = crate::core::hand_use::working_hands(body, min_efficiency);
     match (hands.main_hand(), hands.off_hand()) {
         (Some(Side::Right), Some(Side::Left)) => (main, off),
         (Some(Side::Right), _) => (main, None),
@@ -1474,9 +1474,9 @@ fn event_cue(uuid: u128, time: u64) -> Option<(u8, u16)> {
     (elapsed < action.duration() as u64).then_some((action.code(), (elapsed * 100) as u16))
 }
 
-fn live_draw_cue(body: &crate::core::body::Body, pose: u8, hand: &str, draw: Option<crate::core::bow_draw::DrawCue>, time: u64) -> Option<(u8, u16)> {
-    use crate::core::hand_use::{working_hands, Requirement, MIN_HAND_EFFICIENCY};
-    if !matches!(pose, 0 | 8) || hand.is_empty() || crate::core::ranged::is_crossbow(hand) || !working_hands(body, MIN_HAND_EFFICIENCY).supports(Requirement::TwoHanded) { return None; }
+fn live_draw_cue(body: &crate::core::body::Body, pose: u8, hand: &str, draw: Option<crate::core::bow_draw::DrawCue>, time: u64, min_efficiency: f32) -> Option<(u8, u16)> {
+    use crate::core::hand_use::{working_hands, Requirement};
+    if !matches!(pose, 0 | 8) || hand.is_empty() || crate::core::ranged::is_crossbow(hand) || !working_hands(body, min_efficiency).supports(Requirement::TwoHanded) { return None; }
     super::action_poses::bow_draw_cue(draw.map(|cue| (cue.started_at, cue.duration_ticks)), time)
 }
 
@@ -1500,6 +1500,7 @@ fn movement_pose(pose: u8, engine_pose: Option<&str>, crouching: bool, swimming:
 /// Server: what each loaded colonist looks like and holds.
 fn looks(host: &dyn ServerHost, level: LevelRef, time: u64) -> Looks {
     with_state(|s| {
+        let min_hand_efficiency = crate::core::hand_use::threshold(&s.rules);
         let mut all = Vec::new();
         for camp in &s.camps {
             for c in &camp.colonists {
@@ -1559,10 +1560,10 @@ fn looks(host: &dyn ServerHost, level: LevelRef, time: u64) -> Looks {
                     main_stack
                 };
                 let hand = prop.map_or(hand, str::to_owned);
-                let (main_stack, off_stack) = project_hands(&c.body, main_stack, off_stack);
-                let (hand, _) = project_hands(&c.body, Some(hand), None);
+                let (main_stack, off_stack) = project_hands(&c.body, main_stack, off_stack, min_hand_efficiency);
+                let (hand, _) = project_hands(&c.body, Some(hand), None, min_hand_efficiency);
                 let hand = hand.unwrap_or_default();
-                let (action, action_ticks) = event_cue(c.uuid, time).or_else(|| live_draw_cue(&c.body, pose, &hand, camp.bow_draw_cue(c.id, time), time)).or_else(|| {
+                let (action, action_ticks) = event_cue(c.uuid, time).or_else(|| live_draw_cue(&c.body, pose, &hand, camp.bow_draw_cue(c.id, time), time, min_hand_efficiency)).or_else(|| {
                     let task = c.task.as_ref()?;
                     let stage = task.stages.front()?;
                     if task.worked == 0 { return None; }
@@ -1908,15 +1909,20 @@ mod tests {
         use crate::core::body::{Body, Kind, Side, State};
         let mut body = Body::new();
         let cue = crate::core::bow_draw::DrawCue { started_at: 10, duration_ticks: 20, aim: [1.0, 2.0, 3.0] };
-        assert_eq!(live_draw_cue(&body, 0, "minecraft:bow", Some(cue), 10), Some((ActionPose::DrawBow.code(), 0)));
-        assert_eq!(live_draw_cue(&body, 8, "minecraft:bow", Some(cue), 20), Some((ActionPose::DrawBow.code(), 50)));
-        assert_eq!(live_draw_cue(&body, 0, "minecraft:bow", None, 20), None);
-        assert_eq!(live_draw_cue(&body, 3, "minecraft:bow", Some(cue), 20), None);
-        assert_eq!(live_draw_cue(&body, 0, "minecraft:crossbow", Some(cue), 20), None);
-        assert_eq!(live_draw_cue(&body, 0, "", Some(cue), 20), None);
+        assert_eq!(live_draw_cue(&body, 0, "minecraft:bow", Some(cue), 10, 0.25), Some((ActionPose::DrawBow.code(), 0)));
+        assert_eq!(live_draw_cue(&body, 8, "minecraft:bow", Some(cue), 20, 0.25), Some((ActionPose::DrawBow.code(), 50)));
+        assert_eq!(live_draw_cue(&body, 0, "minecraft:bow", None, 20, 0.25), None);
+        assert_eq!(live_draw_cue(&body, 3, "minecraft:bow", Some(cue), 20, 0.25), None);
+        assert_eq!(live_draw_cue(&body, 0, "minecraft:crossbow", Some(cue), 20, 0.25), None);
+        assert_eq!(live_draw_cue(&body, 0, "", Some(cue), 20, 0.25), None);
+        let arm = body.find(Kind::Arm, Side::Right).unwrap();
+        body.parts[arm].scar = 0.7;
+        assert!(live_draw_cue(&body, 0, "minecraft:bow", Some(cue), 20, 0.25).is_some());
+        assert!(live_draw_cue(&body, 0, "minecraft:bow", Some(cue), 20, 0.4).is_none());
+
         let hand = body.find(Kind::Hand, Side::Left).unwrap();
         body.force_state(hand, State::Missing);
-        assert_eq!(live_draw_cue(&body, 0, "minecraft:bow", Some(cue), 20), None);
+        assert_eq!(live_draw_cue(&body, 0, "minecraft:bow", Some(cue), 20, 0.25), None);
     }
 
     #[test]
@@ -2024,7 +2030,7 @@ mod tests {
         let off = ItemStack::of(host.item_key(&ids[1]).unwrap());
         let mut body = Body::new();
         for expected in [(Some(main.clone()), Some(off.clone())), (None, Some(main.clone())), (None, None)] {
-            let (right, left) = project_hands(&body, Some(main.clone()), Some(off.clone()));
+            let (right, left) = project_hands(&body, Some(main.clone()), Some(off.clone()), 0.25);
             assert_eq!((right.clone(), left.clone()), expected);
             let mut look = default_look(42);
             look.main_stack = right;
@@ -2039,6 +2045,16 @@ mod tests {
                 body.force_state(body.find(Kind::Hand, Side::Left).unwrap(), State::Missing);
             }
         }
+    }
+
+    #[test]
+    fn hand_projection_uses_configured_threshold() {
+        use crate::core::body::{Body, Kind, Side, State};
+        let mut body = Body::new();
+        let hand = body.find(Kind::Hand, Side::Right).unwrap();
+        body.force_state(hand, State::Fitted { item: "test:hand".into(), efficiency: 0.4 });
+        assert_eq!(project_hands(&body, Some(1), Some(2), 0.4), (Some(1), Some(2)));
+        assert_eq!(project_hands(&body, Some(1), Some(2), 0.5), (None, Some(1)));
     }
 
     #[test]

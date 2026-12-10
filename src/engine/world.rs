@@ -361,7 +361,7 @@ pub(crate) fn stockpile_counts(host: &mut dyn ServerHost, level: LevelRef, stock
 }
 
 impl<'h, 'c> SunriseWorld<'h, 'c> {
-    fn attack_equipped(&mut self, c: ColonistId, target: u64, body: Option<&crate::core::body::Body>) -> Result<bool, Reason> {
+    fn attack_equipped(&mut self, c: ColonistId, target: u64, body: Option<(&crate::core::body::Body, f32)>) -> Result<bool, Reason> {
         let e = self.creature(target).ok_or(Reason::Refused("gone".into()))?;
         let living = self.living(c).ok_or(Reason::Unloaded)?;
         let (point, stack) = {
@@ -369,7 +369,7 @@ impl<'h, 'c> SunriseWorld<'h, 'c> {
             let host: &dyn Host = &**host;
             let p = e.position(host).ok_or(Reason::Refused("gone".into()))?;
             let stack = match body {
-                Some(body) => super::weapon_stats::equipped_melee_stack(host, living, body)
+                Some((body, min_efficiency)) => super::weapon_stats::equipped_melee_stack(host, living, body, min_efficiency)
                     .map_err(|_| Reason::Refused("no working hand or equipment unavailable".into()))?,
                 None => super::weapon_stats::read_main_hand(host, living)
                     .map_err(|_| Reason::Refused("equipment unavailable".into()))?,
@@ -2045,8 +2045,8 @@ impl World for SunriseWorld<'_, '_> {
         self.attack_equipped(c, target, None)
     }
 
-    fn attack_with_body(&mut self, c: ColonistId, target: u64, body: &crate::core::body::Body) -> Result<bool, Reason> {
-        self.attack_equipped(c, target, Some(body))
+    fn attack_with_body(&mut self, c: ColonistId, target: u64, body: &crate::core::body::Body, min_efficiency: f32) -> Result<bool, Reason> {
+        self.attack_equipped(c, target, Some((body, min_efficiency)))
 
     }
 
