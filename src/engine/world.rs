@@ -164,6 +164,49 @@ pub(crate) fn stockpile_counts(host: &mut dyn ServerHost, level: LevelRef, stock
 }
 
 impl<'h, 'c> SunriseWorld<'h, 'c> {
+    fn attack_equipped(&mut self, c: ColonistId, target: u64, body: Option<&crate::core::body::Body>) -> Result<bool, Reason> {
+        let e = self.creature(target).ok_or(Reason::Refused("gone".into()))?;
+        let living = self.living(c).ok_or(Reason::Unloaded)?;
+        let (point, stack, weapon) = {
+            let host = self.host.borrow();
+            let host: &dyn Host = &**host;
+            let p = e.position(host).ok_or(Reason::Refused("gone".into()))?;
+            let stack = match body {
+                Some(body) => super::weapon_stats::equipped_melee_stack(host, living, body)
+                    .map_err(|_| Reason::Refused("no working hand or equipment unavailable".into()))?,
+                None => living.with_equipment(host, EquipmentSlot::MainHand, |v| v.project())
+                    .ok_or_else(|| Reason::Refused("equipment unavailable".into()))?,
+            };
+            let weapon = stack.as_ref().and_then(|s| s.item().id(host).map(str::to_owned));
+            ([p[0], p[1] + 0.8, p[2]], stack, weapon)
+        };
+        let pace = crate::core::camp::attack_pace(weapon.as_deref());
+        let now = self.time;
+        if !self.cargo_mut(c).is_some_and(|k| now >= k.last_swing + pace || now < k.last_swing) {
+            return Ok(false);
+        }
+        if stack.is_some() && !self.set_hand(c, living, None) {
+            return Err(Reason::Refused("can't remove equipped weapon".into()));
+        }
+        if let Some(k) = self.cargo_mut(c) {
+            k.last_swing = now;
+        }
+        let result = self.act(c, PlayerAction::Attack { target: e }, stack.clone(), point, false);
+        let returned = super::weapon_stats::returned_melee_stack(stack, result.as_ref().map(|r| r.held.clone()).map_err(|_| ()));
+        if let Some(returned) = returned {
+            let empty = {
+                let host = self.host.borrow();
+                matches!(living.with_equipment(&**host, EquipmentSlot::MainHand, |v| v.project()), Some(None))
+            };
+            if !empty || !self.set_hand(c, living, Some(returned.clone())) {
+                if let Some(cargo) = self.cargo_mut(c) {
+                    cargo.add(returned);
+                }
+            }
+        }
+        result.map(|r| r.outcome == ActionOutcome::Consumed)
+    }
+
     fn cargo_mut(&mut self, c: ColonistId) -> Option<&mut Cargo> {
         let uuid = *self.uuids.get(&c)?;
         Some(self.cargo.entry(uuid).or_default())
@@ -1664,37 +1707,11 @@ impl World for SunriseWorld<'_, '_> {
     }
 
     fn attack(&mut self, c: ColonistId, target: u64) -> Result<bool, Reason> {
-        let e = self.creature(target).ok_or(Reason::Refused("gone".into()))?;
-        let point = {
-            let host = self.host.borrow();
-            let p = e.position(&**host).ok_or(Reason::Refused("gone".into()))?;
-            [p[0], p[1] + 0.8, p[2]]
-        };
-        let weapon = self.equipment(c).get(&Slot::MainHand).cloned();
-        let pace = crate::core::camp::attack_pace(weapon.as_deref());
-        let now = self.time;
-        let ready = self.cargo_mut(c).is_some_and(|k| now >= k.last_swing + pace || now < k.last_swing);
-        if !ready {
-            return Ok(false);
-        }
-        if let Some(k) = self.cargo_mut(c) {
-            k.last_swing = now;
-        }
-        let (stack, to_hand) = match weapon.as_deref().and_then(|w| self.take_tool(c, w)) {
-            Some((s, h)) => (Some(s), h),
-            None => (None, false),
-        };
-        let r = self.act(c, PlayerAction::Attack { target: e }, stack.clone(), point, false);
-        match r {
-            Ok(r) => {
-                self.return_tool(c, r.held.clone(), to_hand);
-                Ok(r.outcome == ActionOutcome::Consumed)
-            }
-            Err(err) => {
-                self.return_tool(c, stack, to_hand);
-                Err(err)
-            }
-        }
+        self.attack_equipped(c, target, None)
+    }
+
+    fn attack_with_body(&mut self, c: ColonistId, target: u64, body: &crate::core::body::Body) -> Result<bool, Reason> {
+        self.attack_equipped(c, target, Some(body))
     }
 
     fn interact(&mut self, c: ColonistId, target: u64, item: &str) -> Result<(), Reason> {

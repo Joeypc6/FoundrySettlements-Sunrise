@@ -19,6 +19,10 @@ pub(super) fn shield_hand_available(body: &Body) -> bool {
     working_hands(body, MIN_HAND_EFFICIENCY).supports(Requirement::WeaponAndShield)
 }
 
+pub(super) fn returned_melee_stack(original: Option<ItemStack>, result: Result<Option<ItemStack>, ()>) -> Option<ItemStack> {
+    result.unwrap_or(original).filter(|stack| stack.count() > 0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -50,6 +54,23 @@ mod tests {
             body.force_state(hand, State::Missing);
         }
         assert!(melee_stack(&body, None).is_err());
+    }
+
+    #[test]
+    fn melee_return_keeps_action_damage_and_restores_original_on_refusal() {
+        let mut host = FakeHost::new();
+        let item = Identifier::parse("example:modded_sword").unwrap();
+        host.registries.resolve_items(vec![item.clone()]).unwrap();
+        let base = ItemStack::of(host.item_key(&item).unwrap());
+        let component = ComponentId::new("minecraft:damage").unwrap();
+        let original = ItemResource::of(&base).with_component(&host, &component, Tag::Int(7)).unwrap();
+        let damaged = original.with_component(&host, &component, Tag::Int(8)).unwrap();
+        let selected = original.to_stack(1).unwrap();
+        let returned = returned_melee_stack(Some(selected.clone()), Ok(damaged.to_stack(1))).unwrap();
+        assert!(damaged.matches(&returned));
+        let refused = returned_melee_stack(Some(selected.clone()), Err(())).unwrap();
+        assert!(original.matches(&refused));
+        assert!(returned_melee_stack(Some(selected), Ok(None)).is_none());
     }
 
     #[test]
