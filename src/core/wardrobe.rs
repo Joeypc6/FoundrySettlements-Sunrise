@@ -220,14 +220,11 @@ impl Camp {
         // Skill levels run 1-10; the quality scale takes points 0-20.
         let skill = self.colonists[i].skill(Work::Tailor).saturating_sub(1) * 2;
         let roll = (now ^ u64::from(id).wrapping_mul(0x9E37_79B9_7F4A_7C15)).wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 33;
-        let quality = garments::craft_quality(skill, roll);
+        let mut quality = garments::craft_quality(skill, roll);
         if quality_stack::quality_component(quality).is_some() {
             let who = self.colonists[i].id;
-            if w.consume(who, output).is_ok() {
-                // Without a way to hold the item the plain one is lost with it: put it back.
-                if w.give_quality(who, output, quality, None).is_err() {
-                    let _ = w.give(who, output, None);
-                }
+            if w.replace_garment_quality(who, output, quality).is_err() {
+                quality = Quality::Normal;
             }
         }
         self.wardrobe.push(Garment::new(id, kind, material, quality));
