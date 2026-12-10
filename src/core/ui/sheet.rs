@@ -32,7 +32,7 @@ pub const ROW_BUDGET: usize = 26_000;
 
 /// Whether `screen` is a colony sheet.
 pub fn is_sheet(screen: Screen) -> bool {
-    matches!(screen, Screen::Stock | Screen::Orders | Screen::Trade | Screen::Operations(_) | Screen::OperationPart(..) | Screen::Bench | Screen::Activity)
+    matches!(screen, Screen::Stock | Screen::StockStorage(_) | Screen::Orders | Screen::Trade | Screen::Operations(_) | Screen::OperationPart(..) | Screen::Bench | Screen::Activity)
 }
 
 fn tab_opening(screen: Screen) -> Option<&'static TabDef> {
@@ -63,6 +63,7 @@ pub fn view(camp: &Camp, screen: Screen, viewer: u128, live: &Live, scroll: u16)
     let rows = Rows::new(camp, viewer);
     let mut sheet = match screen {
         Screen::Stock => super::stock::page(rows, live),
+        Screen::StockStorage(page) => super::stock::storage_page(rows, live, page),
         Screen::Orders => super::zones::page(rows),
         Screen::Trade => super::trade::page(rows, live),
         Screen::Bench => super::bench::page(rows, live),

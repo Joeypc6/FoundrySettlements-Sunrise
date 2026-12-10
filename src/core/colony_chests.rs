@@ -67,3 +67,25 @@ impl ColonyChests {
         }
     }
 }
+
+impl super::camp::Camp {
+    pub fn storage_access_members(&self, w: &dyn super::World, pos: Pos) -> Option<Vec<Pos>> {
+        let claim = Claim::of(self);
+        let members = w.storage_members(pos);
+        if members.is_empty() || !members.contains(&pos) || members.iter().any(|&p| !w.is_colony_storage(p) || !claim.holds(p) || w.foreign_claim(p, claim.heart())) {
+            return None;
+        }
+        Some(members)
+    }
+
+    pub fn toggle_storage_access(&mut self, w: &dyn super::World, player: u128, pos: Pos) -> bool {
+        if !self.admits(player) || !self.can(player, super::permissions::Action::ManageHuts) { return false; }
+        let Some(members) = self.storage_access_members(w, pos) else { return false };
+        let keep_out = !members.iter().any(|p| self.colony_chests.kept_out.contains(p));
+        for p in members {
+            if keep_out { self.colony_chests.kept_out.insert(p); } else { self.colony_chests.kept_out.remove(&p); }
+        }
+        self.rt.replan = true;
+        true
+    }
+}

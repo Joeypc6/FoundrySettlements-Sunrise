@@ -1834,9 +1834,9 @@ impl Camp {
         }
         result
     }
-    fn supply_take_stage(&self, w: &dyn World, from: Pos, item: String, count: u32) -> Stage {
+    pub(crate) fn supply_take_stage(&self, w: &dyn World, from: Pos, item: String, count: u32) -> Stage {
         let mut stage = Stage::new(from, Action::Take { from, face: Face::Up, item, count });
-        stage.colony_chest = w.is_colony_storage(from) && !self.orders.iter().any(|o| o.staging == Some(from)) && !self.rt.stations.contains(&from);
+        stage.colony_chest = w.is_colony_storage(from) && (self.rt.stockpiles.contains(&from) || (!self.orders.iter().any(|o| o.staging == Some(from)) && !self.machines.iter().any(|m| m.at == from) && !self.rt.stations.contains(&from) && !self.rt.smelters.contains(&from) && !self.workplaces.iter().any(|wp| wp.station == from)));
         stage
     }
     /// Unreserved count of `item` in the container at `pos`.
@@ -1861,6 +1861,7 @@ impl Camp {
     /// The nearest stockpile container (to `near`) with unreserved `item`, and how many.
     pub(crate) fn source(&self, w: &dyn World, item: &str, near: Pos, extra: &[Pos]) -> Option<(Pos, u32)> {
         extra.iter().chain(self.rt.stockpiles.iter())
+            .filter(|&&p| !self.rt.stockpiles.contains(&p) || !w.is_colony_storage(p) || self.may_use_colony_chest(w, p))
             .filter(|&&p| self.reachable(p))
             .filter_map(|&p| { let n = self.available(w, p, item); (n > 0).then_some((p, n)) })
             .min_by_key(|(p, _)| manhattan(*p, near))
@@ -1887,6 +1888,7 @@ impl Camp {
     /// The unreserved stockpile item `rank` puts highest (the nearest of equals), with its rank; `None` skips it.
     fn source_ranked<R: Ord>(&self, w: &dyn World, near: Pos, rank: impl Fn(Pos, &str) -> Option<R>) -> Option<(Pos, String, R)> {
         self.rt.stockpiles.iter()
+            .filter(|&&p| !w.is_colony_storage(p) || self.may_use_colony_chest(w, p))
             .flat_map(|&p| w.container(p).unwrap_or_default().into_keys().map(move |k| (p, k)))
             .filter(|(p, k)| self.reachable(*p) && self.available(w, *p, k) > 0)
             .filter_map(|(p, k)| rank(p, &k).map(|r| (p, k, r)))
@@ -4730,7 +4732,7 @@ impl Camp {
                     let (src, n) = self.source(w, seed, job.at, &[]).ok_or_else(|| Reason::WaitingFor(seed.clone()))?;
                     // Enough for a few plantings, leaving some for the other farmers.
                     let n = n.min(8);
-                    stages.push(Stage::new(src, Action::Take { from: src, face: Face::Up, item: seed.clone(), count: n }));
+                    stages.push(self.supply_take_stage(w, src, seed.clone(), n));
                     reserved.push((src, seed.clone(), n));
                 }
                 stages.push(Stage::timed(job.at, Action::UseOn { pos: job.at, item: seed.clone() }, 4));
@@ -4742,13 +4744,13 @@ impl Camp {
                 let station = job.at;
                 let (rsrc, rn) = self.source(w, raw, station, &[]).ok_or_else(|| Reason::WaitingFor(raw.clone()))?;
                 let rn = rn.min(8);
-                stages.push(Stage::new(rsrc, Action::Take { from: rsrc, face: Face::Up, item: raw.clone(), count: rn }));
+                stages.push(self.supply_take_stage(w, rsrc, raw.clone(), rn));
                 reserved.push((rsrc, raw.clone(), rn));
                 let fuel_inside = w.container(station).is_some_and(|c| c.contains_key(fuel));
                 if !fuel_inside {
                     let (fsrc, fnum) = self.source(w, fuel, station, &[]).ok_or_else(|| Reason::WaitingFor(fuel.clone()))?;
                     let fnum = fnum.min(2);
-                    stages.push(Stage::new(fsrc, Action::Take { from: fsrc, face: Face::Up, item: fuel.clone(), count: fnum }));
+                    stages.push(self.supply_take_stage(w, fsrc, fuel.clone(), fnum));
                     reserved.push((fsrc, fuel.clone(), fnum));
                     stages.push(Stage::new(station, Action::Put { to: station, face: Face::Side, item: fuel.clone(), count: fnum }));
                 }
@@ -4796,7 +4798,7 @@ impl Camp {
             *self.rt.tool_demand.entry(kind).or_default() += 1;
             return Err(Reason::NoTool(min_tier.label().into()));
         };
-        stages.push(Stage::new(src, Action::Take { from: src, face: Face::Up, item: tool.clone(), count: 1 }));
+        stages.push(self.supply_take_stage(w, src, tool.clone(), 1));
         reserved.push((src, tool, 1));
         Ok(())
     }
@@ -4821,7 +4823,7 @@ impl Camp {
             *self.rt.tool_demand.entry(kind).or_default() += 1;
             return Err(Reason::NoTool(kind.name().into()));
         };
-        stages.push(Stage::new(src, Action::Take { from: src, face: Face::Up, item: tool.clone(), count: 1 }));
+        stages.push(self.supply_take_stage(w, src, tool.clone(), 1));
         reserved.push((src, tool, 1));
         Ok(())
     }
@@ -4877,6 +4879,7 @@ impl Camp {
             .rt
             .stockpiles
             .iter()
+            .filter(|&&p| !w.is_colony_storage(p) || self.may_use_colony_chest(w, p))
             .flat_map(|&p| w.container(p).unwrap_or_default().into_keys().map(move |k| (p, k)))
             .filter(|(p, k)| nutrition(k).is_some() && self.available(w, *p, k) > 0)
             .min_by_key(|(p, k)| (blocked(*p), manhattan(*p, near), u32::MAX - nutrition(k).unwrap_or(0)))?;
@@ -4887,7 +4890,7 @@ impl Camp {
         Some(Task::new(
             TaskKind::Eat,
             vec![
-                Stage::new(src, Action::Take { from: src, face: Face::Up, item: item.clone(), count: 1 }),
+                self.supply_take_stage(w, src, item.clone(), 1),
                 Stage::new(src, Action::Eat { item: item.clone() }),
             ],
             vec![(src, item, 1)],
@@ -5087,7 +5090,7 @@ impl Camp {
             if Some(score) <= have {
                 continue;
             }
-            stages.push(Stage::new(src, Action::Take { from: src, face: Face::Up, item: item.clone(), count: 1 }));
+            stages.push(self.supply_take_stage(w, src, item.clone(), 1));
             stages.push(Stage::new(src, Action::Equip { slot, item: item.clone() }));
             reserved.push((src, item, 1));
         }
@@ -5096,7 +5099,7 @@ impl Camp {
             let carried = cargo.keys().filter(|k| is_weapon(k)).map(|k| gear_rank(k)).max().unwrap_or(0);
             if let Some((src, item)) = self.source_where(w, here, is_weapon) {
                 if gear_rank(&item) > held.max(carried) {
-                    stages.push(Stage::new(src, Action::Take { from: src, face: Face::Up, item: item.clone(), count: 1 }));
+                    stages.push(self.supply_take_stage(w, src, item.clone(), 1));
                     stages.push(Stage::new(src, Action::Equip { slot: Slot::MainHand, item: item.clone() }));
                     reserved.push((src, item, 1));
                 }

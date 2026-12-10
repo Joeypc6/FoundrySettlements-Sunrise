@@ -2,7 +2,7 @@
 
 use super::camp::{Camp, RUN, Task, block_of};
 use super::jobs::{Action, JobKey, Stage};
-use super::{ColonistId, Face, Pos, Slot, Vec3, Work, World};
+use super::{ColonistId, Pos, Slot, Vec3, Work, World};
 
 /// The items a colonist shoots with (data tag, so other mods' bows join).
 pub const WEAPONS: &str = "foundry_settlements:ranged_weapons";
@@ -174,9 +174,10 @@ impl Camp {
         let Some((from, item, n)) = AMMO.into_iter().find_map(|a| self.source(w, a, near, &[]).map(|(from, n)| (from, a, n))) else { return false };
         let count = n.min(BUNDLE);
         self.reserve(from, item, count);
+        let stage = self.supply_take_stage(w, from, item.to_owned(), count);
         let Some(task) = self.colonists[i].task.as_mut() else { return false };
         task.reserved.push((from, item.to_owned(), count));
-        task.stages.push_front(Stage::new(from, Action::Take { from, face: Face::Up, item: item.to_owned(), count }));
+        task.stages.push_front(stage);
         true
     }
 
@@ -209,14 +210,14 @@ impl Camp {
                 return None;
             }
             let (from, bow) = self.source_where(w, here, |k| w.item_in_tag(k, WEAPONS))?;
-            stages.push(Stage::new(from, Action::Take { from, face: Face::Up, item: bow.clone(), count: 1 }));
+            stages.push(self.supply_take_stage(w, from, bow.clone(), 1));
             stages.push(Stage::new(from, Action::Equip { slot: Slot::MainHand, item: bow.clone() }));
             reserved.push((from, bow, 1));
         }
         if !carries {
             if let Some((from, item, n)) = arrows {
                 let count = n.min(BUNDLE);
-                stages.push(Stage::new(from, Action::Take { from, face: Face::Up, item: item.to_owned(), count }));
+                stages.push(self.supply_take_stage(w, from, item.to_owned(), count));
                 reserved.push((from, item.to_owned(), count));
             }
         }

@@ -214,6 +214,16 @@ fn with_camp<R>(host: &mut dyn ServerHost, camp_id: &CampKey, screen: Screen, vi
                 live.stock_entries = crate::core::stock::aggregate(&camp, &w, false);
             }
         }
+        if matches!(screen, Screen::StockStorage(_)) {
+            let mut seen = std::collections::BTreeSet::new();
+            for &pos in camp.colony_chests.known.iter().chain(camp.rt.stockpiles.iter()) {
+                let Some(members) = camp.storage_access_members(&w, pos) else { continue };
+                if members.iter().any(|p| seen.contains(p)) { continue; }
+                let kept_out = members.iter().any(|p| camp.colony_chests.kept_out.contains(p));
+                seen.extend(members);
+                live.storage_access.push((pos, kept_out));
+            }
+        }
         if matches!(screen, Screen::Build(_)) && camp.rt.mods.is_empty() {
             camp.rt.mods = crate::core::blueprint::MOD_BLOCKS.iter().map(|m| m.block).filter(|b| w.installed(b)).map(str::to_owned).collect();
         }
@@ -347,6 +357,11 @@ pub(crate) fn window_button(host: &mut dyn ServerHost, uuid: u128, raw: i32) {
         handle_zone_remove_mode(host, player, uuid, camp_id, screen);
         return;
     }
+    if let Click::ToggleStorage { pos } = click {
+        toggle_storage(host, uuid, &camp_id, pos);
+        go_next(host, player, uuid, camp_id, screen, Some(screen), id.scroll);
+        return;
+    }
     // MOBS P1: PackLoad / PackUnload move real ItemStacks between player and animal cargo.
     if let Click::Mob(ref mc @ (crate::core::mobs::MobClick::PackLoad { .. } | crate::core::mobs::MobClick::PackUnload { .. })) = click {
         let allowed = with_state(|s| {
@@ -370,6 +385,18 @@ pub(crate) fn window_button(host: &mut dyn ServerHost, uuid: u128, raw: i32) {
     let lookup = &*host;
     let next = with_state(|s| run_click(s, uuid, &camp_id, screen, &click, id.right, &|st, b, l| super::buildings::styled(lookup, st, b, l)));
     go_next(host, player, uuid, camp_id, screen, next, id.scroll);
+}
+
+fn toggle_storage(host: &mut dyn ServerHost, uuid: u128, camp_id: &CampKey, pos: crate::core::Pos) {
+    let Some(level) = host.level(DIMENSION) else { return };
+    with_state(|state| {
+        let Some(i) = state.camps.iter().position(|c| c.owner == camp_id.0 && c.name == camp_id.1) else { return };
+        let mut camp = std::mem::replace(&mut state.camps[i], crate::core::camp::Camp::new(0, "", [0, 0, 0]));
+        let time = level.game_time(&*host).unwrap_or(0).max(0) as u64;
+        let w = world::SunriseWorld { host: RefCell::new(&mut *host), level, entities: HashMap::new(), cargo: &mut state.cargo, known: RefCell::new(&mut state.creatures), uuids: HashMap::new(), hands: None, time, night: false };
+        if camp.toggle_storage_access(&w, uuid, pos) { state.dirty = true; }
+        state.camps[i] = camp;
+    });
 }
 
 pub fn start_placement(host: &mut dyn ServerHost, player: PlayerRef, camp_id: CampKey, entry: &crate::core::build_menu::Entry) {

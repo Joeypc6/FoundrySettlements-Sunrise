@@ -1,4 +1,9 @@
 {
+  "ui.foundry_settlements.storage_access": "Storage access",
+  "ui.foundry_settlements.storage_allow": "Allow colonists",
+  "ui.foundry_settlements.storage_keep_out": "Keep colonists out",
+  "ui.foundry_settlements.storage_previous": "Previous",
+  "ui.foundry_settlements.storage_next": "Next",
   "entity.foundry_settlements.colonist": "Colonist",
   "guide.foundry_settlements.title": "Foundry Settlements guide",
   "guide.foundry_settlements.next": "Next: %s",

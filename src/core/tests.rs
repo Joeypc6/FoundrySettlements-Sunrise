@@ -19,6 +19,8 @@ struct Mock {
     night: bool,
     blocks: HashMap<Pos, BlockView>,
     containers: HashMap<Pos, Counts>,
+    storage_pairs: HashMap<Pos, Vec<Pos>>,
+    foreign_storage: Vec<Pos>,
     pos: HashMap<ColonistId, Vec3>,
     target: HashMap<ColonistId, Pos>,
     cargo: HashMap<ColonistId, Counts>,
@@ -437,6 +439,8 @@ impl World for Mock {
         self.blocks.insert(pos, BlockView::Air);
         Ok(())
     }
+    fn storage_members(&self, p: Pos) -> Vec<Pos> { self.storage_pairs.get(&p).cloned().unwrap_or_else(|| vec![p]) }
+    fn foreign_claim(&self, p: Pos, _own: Pos) -> bool { self.foreign_storage.contains(&p) }
     fn is_colony_storage(&self, p: Pos) -> bool {
         self.block(p).id() == Some("minecraft:chest")
     }
