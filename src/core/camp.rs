@@ -4508,7 +4508,7 @@ impl Camp {
         let here = w.colonist_pos(c.id).map(block_of).unwrap_or(self.center);
         let open = |j: &&Job| !self.rt.claims.contains_key(&j.key) && !self.rt.backoff.contains_key(&j.key);
         if let Some(DirectOrder::Prioritize(key)) = &c.order {
-            if let Some(job) = self.rt.board.iter().filter(open).find(|j| j.key == *key) {
+            if let Some(job) = self.rt.board.iter().filter(open).find(|j| j.key == *key && (!matches!(&j.detail, Detail::Plant { seed } if seed == "foundry_settlements:healing_herb_seeds") || self.permitted(c, j))) {
                 return Some(job.clone());
             }
         }
@@ -4547,6 +4547,7 @@ impl Camp {
     fn permitted(&self, c: &Colonist, j: &Job) -> bool {
         match &j.key {
             // Fighting is for guards or the willing (priority set); patrols only for hired guards.
+            JobKey::Plant { .. } => !matches!(&j.detail, Detail::Plant { seed } if seed == "foundry_settlements:healing_herb_seeds" && c.skill(Work::Farm) < 4),
             JobKey::Patrol { .. } => c.hired == Some(Work::Guard),
             JobKey::Defend { .. } => self.response_of(c) == Response::Attack,
             JobKey::Breed { .. } => self.research.has("Husbandry"),

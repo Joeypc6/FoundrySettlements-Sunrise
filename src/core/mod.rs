@@ -1784,7 +1784,7 @@ pub const COOKABLE: [(&str, &str); 10] = [
 pub const FUELS: [&str; 4] = ["minecraft:coal", "minecraft:charcoal", "minecraft:oak_log", "minecraft:oak_planks"];
 
 /// Crops a grower plants: seed item, crop block.
-pub const CROPS: [(&str, &str); 8] = [
+pub const CROPS: [(&str, &str); 9] = [
     ("minecraft:wheat_seeds", "minecraft:wheat"),
     ("minecraft:potato", "minecraft:potatoes"),
     ("minecraft:carrot", "minecraft:carrots"),
@@ -1793,6 +1793,7 @@ pub const CROPS: [(&str, &str); 8] = [
     ("foundry_settlements:corn_seeds", "foundry_settlements:corn"),
     ("foundry_settlements:strawberry_seeds", "foundry_settlements:strawberry"),
     ("foundry_settlements:soybean_seeds", "foundry_settlements:soybean"),
+    ("foundry_settlements:healing_herb_seeds", "foundry_settlements:healing_herb"),
 ];
 
 // RC2 traders and RC3 events.
