@@ -3149,5 +3149,20 @@
   "message.foundry_settlements.pvp_opt_in_grace": "PvP kann während der Schutzfrist nach der Aktivierung nicht deaktiviert werden.",
   "message.foundry_settlements.config_revival_serum_loot": "%s = %s. Seltenes Wiederbelebungsserum kann in Truhen tiefer Bauwerke erscheinen.",
   "message.foundry_settlements.config_revival_serum_loot_off": "%s = %s. Truhen tiefer Bauwerke enthalten kein Wiederbelebungsserum.",
-  "config.foundry_settlements.ghost_contribute": "Blöcke zu Bauprojektionen beitragen"
+  "config.foundry_settlements.ghost_contribute": "Blöcke zu Bauprojektionen beitragen",
+  "item.foundry_settlements.steel_knife": "Stahlmesser",
+  "item.foundry_settlements.steel_gladius": "Stahlgladius",
+  "item.foundry_settlements.steel_longsword": "Stahllangschwert",
+  "item.foundry_settlements.plasteel_knife": "Plaststahlmesser",
+  "item.foundry_settlements.plasteel_gladius": "Plaststahlgladius",
+  "item.foundry_settlements.plasteel_longsword": "Plaststahllangschwert",
+  "item.foundry_settlements.uranium_knife": "Uranmesser",
+  "item.foundry_settlements.uranium_gladius": "Urangladius",
+  "item.foundry_settlements.uranium_longsword": "Uranlangschwert",
+  "item.foundry_settlements.jade_knife": "Jademesser",
+  "item.foundry_settlements.jade_gladius": "Jadegladius",
+  "item.foundry_settlements.jade_longsword": "Jadelangschwert",
+  "item.foundry_settlements.gold_knife": "Goldmesser",
+  "item.foundry_settlements.gold_gladius": "Goldgladius",
+  "item.foundry_settlements.gold_longsword": "Goldlangschwert"
 }
