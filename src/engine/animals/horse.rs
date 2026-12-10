@@ -77,6 +77,22 @@ pub fn eligible_horse(host: &mut dyn ServerHost, horse: EntityRef, colony: u32, 
     eligible_for(host, horse, None, colony, busy)
 }
 
+pub fn is_busy(horse: EntityRef) -> bool { super::trained::is_busy(horse.id()) }
+
+fn safe_pre_mount_cell(position: [f64; 3], mut safe: impl FnMut([f64; 3], Pos) -> bool) -> Option<Pos> {
+    if !position.iter().all(|v| v.is_finite()) { return None; }
+    let cell = position.map(|v| v.floor() as i32);
+    safe(position, cell).then_some(cell)
+}
+
+pub fn safe_pre_mount(host: &dyn ServerHost, level: LevelRef, rider_uuid: u128) -> Option<Pos> {
+    let rider = level.entity_by_uuid(host, EntityUuid(rider_uuid))?;
+    if rider.level(host) != Some(level) || rider.is_passenger(host) != Some(false) { return None; }
+    safe_pre_mount_cell(rider.position(host)?, |position, cell| {
+        safe_position(host, level, rider, position) && safe_cell(host, level, rider, cell)
+    })
+}
+
 fn eligible_for(host: &mut dyn ServerHost, horse: EntityRef, rider: Option<EntityRef>, colony: u32, busy: bool) -> bool {
     let Some(data) = super::read(host, horse) else { return false };
     let Some(position) = horse.position(&*host) else { return false };
@@ -117,6 +133,7 @@ struct Reservation {
     horse_uuid: u128,
     retry_since: Option<u64>,
     verify: bool,
+    approaching: bool,
 }
 
 #[derive(Default)]
@@ -129,6 +146,26 @@ impl HorseTrips {
 
     pub fn tracked_horse(&self, level: LevelRef, rider_uuid: u128) -> Option<u128> {
         self.reservations.iter().find(|r| r.level == level && r.rider_uuid == rider_uuid).map(|r| r.horse_uuid)
+    }
+
+    pub fn reserve_approach(&mut self, level: LevelRef, rider_uuid: u128, horse_uuid: u128) -> bool {
+        if self.reservations.iter().any(|r| r.level == level && (r.rider_uuid == rider_uuid || r.horse_uuid == horse_uuid)) {
+            return false;
+        }
+        self.reservations.push(Reservation { level, rider_uuid, horse_uuid, retry_since: None, verify: false, approaching: true });
+        true
+    }
+
+    fn approach_index(&self, level: LevelRef, rider_uuid: u128, horse_uuid: u128) -> Option<usize> {
+        self.reservations.iter().position(|r| r.level == level && r.rider_uuid == rider_uuid && r.horse_uuid == horse_uuid && r.approaching)
+    }
+
+    pub fn release_approach(&mut self, host: &dyn ServerHost, level: LevelRef, rider_uuid: u128, horse_uuid: u128) -> bool {
+        let Some(index) = self.approach_index(level, rider_uuid, horse_uuid) else { return false };
+        let Some(rider) = level.entity_by_uuid(host, EntityUuid(rider_uuid)) else { return false };
+        if rider.level(host) != Some(level) || rider.is_passenger(host) != Some(false) { return false; }
+        self.reservations.remove(index);
+        true
     }
 
     pub fn select(&self, host: &mut dyn ServerHost, level: LevelRef, rider: EntityRef, colony: u32,
@@ -163,8 +200,7 @@ impl HorseTrips {
 
     pub fn mount(&mut self, host: &mut dyn ServerHost, level: LevelRef, rider_uuid: u128, horse_uuid: u128,
         colony: u32, limbs: impl Fn(EntityRef) -> (u8, u8), busy: impl Fn(EntityRef) -> bool) -> MountOutcome {
-        if self.tracked_horse(level, rider_uuid).is_some() || self.reservations.iter().any(|r| r.level == level && r.horse_uuid == horse_uuid)
-            { return MountOutcome::Refused; }
+        let Some(index) = self.approach_index(level, rider_uuid, horse_uuid) else { return MountOutcome::Refused };
         let (Some(rider), Some(mount)) = (level.entity_by_uuid(&*host, EntityUuid(rider_uuid)), level.entity_by_uuid(&*host, EntityUuid(horse_uuid))) else { return MountOutcome::Refused };
         let (legs, hands) = limbs(rider);
         if rider.level(&*host) != Some(level) || mount.level(&*host) != Some(level) || rider.is_alive(&*host) != Some(true)
@@ -173,7 +209,7 @@ impl HorseTrips {
             || host.mob(mount).and_then(|mob| mob.is_done(&*host)) != Some(true) { return MountOutcome::Refused; }
         let (Some(a), Some(b)) = (rider.position(&*host), mount.position(&*host)) else { return MountOutcome::Refused };
         if distance_sq(a, b) > 4.0 || !safe_position(&*host, level, rider, a) { return MountOutcome::Refused; }
-        if !self.restore_expected(level, rider_uuid, horse_uuid) { return MountOutcome::Refused; }
+        self.reservations[index].approaching = false;
         let _ = rider.start_riding(host, mount, false);
         let current_rider = level.entity_by_uuid(&*host, EntityUuid(rider_uuid));
         let current_horse = level.entity_by_uuid(&*host, EntityUuid(horse_uuid));
@@ -229,9 +265,11 @@ impl HorseTrips {
     }
 
     pub fn restore_expected(&mut self, level: LevelRef, rider_uuid: u128, horse_uuid: u128) -> bool {
-        if let Some(existing) = self.tracked_horse(level, rider_uuid) { return existing == horse_uuid; }
+        if let Some(existing) = self.reservations.iter().find(|r| r.level == level && r.rider_uuid == rider_uuid) {
+            return existing.horse_uuid == horse_uuid && !existing.approaching;
+        }
         if self.reservations.iter().any(|r| r.level == level && r.horse_uuid == horse_uuid) { return false; }
-        self.reservations.push(Reservation { level, rider_uuid, horse_uuid, retry_since: None, verify: false });
+        self.reservations.push(Reservation { level, rider_uuid, horse_uuid, retry_since: None, verify: false, approaching: false });
         true
     }
 
@@ -319,6 +357,32 @@ mod tests {
         assert_eq!(trips.tracked_horse(level, 1), Some(10));
         assert_eq!(trips.tracked_horse(level, 2), None);
         assert!(!trips.can_start());
+    }
+
+    #[test]
+    fn approach_reservations_are_exclusive_and_identity_bound() {
+        let level = LevelRef::new(WorldEpoch::new(1), DimensionKey::OVERWORLD);
+        let other = LevelRef::new(WorldEpoch::new(1), DimensionKey::NETHER);
+        let mut trips = HorseTrips::default();
+        assert!(trips.reserve_approach(level, 1, 10));
+        assert!(!trips.reserve_approach(level, 1, 10));
+        assert!(!trips.reserve_approach(level, 1, 11));
+        assert!(!trips.reserve_approach(level, 2, 10));
+        assert!(trips.reserve_approach(other, 1, 10));
+        assert!(trips.approach_index(level, 1, 10).is_some());
+        assert!(trips.approach_index(level, 1, 11).is_none());
+        assert!(trips.approach_index(level, 2, 10).is_none());
+        assert!(!trips.restore_expected(level, 1, 10));
+        trips.reservations[0].approaching = false;
+        assert!(trips.approach_index(level, 1, 10).is_none());
+        assert!(trips.restore_expected(level, 1, 10));
+    }
+
+    #[test]
+    fn pre_mount_position_requires_safe_actual_and_recovery_cell() {
+        assert_eq!(safe_pre_mount_cell([1.2, 4.0, -0.2], |_, _| true), Some([1, 4, -1]));
+        assert_eq!(safe_pre_mount_cell([1.2, 4.0, -0.2], |_, _| false), None);
+        assert_eq!(safe_pre_mount_cell([f64::NAN, 4.0, 0.0], |_, _| true), None);
     }
 
     #[test]
