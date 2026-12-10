@@ -179,7 +179,7 @@ fn job_requires_a_hospital_bed_and_carries_a_downed_target() {
             &mut Vec::new(),
             &mut Vec::new()
         ),
-        Err(Reason::Refused("cure:no_bed".into()))
+        Err(Reason::Refused(ref why)) if why == "cure:no_bed"
     ));
     camp.rt.beds.push(bed);
     camp.rt.doctor_beds.push(bed);
