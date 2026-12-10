@@ -12,6 +12,7 @@ pub const ZONE_REACH: f64 = 64.0;
 pub enum ZoneToolMode {
     Draw { kind: ZoneKind, first: Option<Pos> },
     Remove { pending: Option<u32> },
+    RenameStockpile { pending: Option<u32> },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -52,6 +53,7 @@ pub struct SyncPacket {
 pub enum ClientAction {
     ClickCorner { pos: Pos },
     ClickRemove { zone_id: Option<u32> },
+    SelectStockpile { session: u64, zone_id: Option<u32> },
     Rename { session: u64, camp: (String, String), zone_id: u32, name: String },
     Cancel,
 }
@@ -91,6 +93,10 @@ pub fn rename_selected_zone(camp: &mut Camp, viewer: u128, expected: &(String, S
     let Some(zone) = camp.zones.iter_mut().find(|zone| zone.id == id) else { return false };
     zone.name = Some(name);
     true
+}
+
+pub fn can_select_stockpile(camp: &Camp, viewer: u128, id: u32) -> bool {
+    camp.admits(viewer) && camp.can(viewer, super::permissions::Action::ManageHuts) && camp.zones.iter().any(|zone| zone.id == id && zone.kind == ZoneKind::Stockpile)
 }
 
 pub fn snap_end(kind: ZoneKind, start: Pos, end: Pos) -> Pos {
@@ -183,6 +189,7 @@ pub fn cancel_mode(mode: ZoneToolMode) -> Option<ZoneToolMode> {
         ZoneToolMode::Draw { first: None, .. } => None,
         ZoneToolMode::Remove { pending: Some(_) } => Some(ZoneToolMode::Remove { pending: None }),
         ZoneToolMode::Remove { pending: None } => None,
+        ZoneToolMode::RenameStockpile { .. } => None,
     }
 }
 
@@ -350,6 +357,20 @@ mod tests {
         assert!(camp.zones[0].name.is_none());
         camp.remove_zone(id);
         assert!(!rename_selected_zone(&mut camp, 1, &(format!("{:032x}", 1u128), "home".to_owned()), Some(id), id, "Deleted"));
+    }
+
+    #[test]
+    fn rename_selection_accepts_only_existing_stockpiles_for_managers() {
+        let mut camp = Camp::new(1, "home", [0, 64, 0]);
+        let stockpile = camp.add_zone(ZoneKind::Stockpile, [0, 64, 0], [1, 64, 1]).unwrap();
+        let farm = camp.add_zone(ZoneKind::Farm, [4, 64, 4], [5, 64, 5]).unwrap();
+        assert!(can_select_stockpile(&camp, 1, stockpile));
+        assert!(!can_select_stockpile(&camp, 2, stockpile));
+        assert!(!can_select_stockpile(&camp, 1, farm));
+        assert!(!can_select_stockpile(&camp, 1, u32::MAX));
+        camp.remove_zone(stockpile);
+        assert!(!can_select_stockpile(&camp, 1, stockpile));
+        assert_eq!(cancel_mode(ZoneToolMode::RenameStockpile { pending: Some(stockpile) }), None);
     }
 
     #[test]

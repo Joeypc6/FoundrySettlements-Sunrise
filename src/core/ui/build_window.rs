@@ -68,6 +68,11 @@ fn palette_from_entries(camp: &Camp, category: Category, viewer: u128, live: &Li
             cost: Txt::key("ui.foundry_settlements.build_zone_remove_hint"),
             lock: None, tip: None, purpose: None, materials: Vec::new(), size: None, work_spot: false, has_materials: true, enabled: rows_allowed(camp, viewer, &Click::ZoneRemoveMode),
         }, if rows_allowed(camp, viewer, &Click::ZoneRemoveMode) { Click::ZoneRemoveMode } else { Click::Nothing });
+        push(BuildTile {
+            kind: BuildTileKind::Entry, icon: "minecraft:name_tag".into(),
+            title: Txt::from(line!("ui.foundry_settlements.build_stockpile_rename", "Rename stockpile")), cost: Txt::from(line!("ui.foundry_settlements.build_stockpile_rename_hint", "Select a stockpile to rename")),
+            lock: None, tip: None, purpose: None, materials: Vec::new(), size: None, work_spot: false, has_materials: true, enabled: manage,
+        }, if manage { Click::ZoneRenameStockpile } else { Click::Nothing });
     }
     for entry in entries.into_iter().filter(|entry| entry.category == category) {
         let click = Click::BuildSelect { entry_id: entry.id.clone() };
@@ -315,7 +320,7 @@ mod tests {
         for category in Category::ALL {
             let entries: Vec<_> = build_menu::by_category(&camp, category, |id| camp.rt.mods.iter().any(|m| m == id)).into_iter().filter(|e| e.palette_pickable()).collect();
             let (palette, targets) = test_palette(&camp, category, camp.owner, &live);
-            let offset = if category == Category::StorageZones { 3 } else { 2 };
+            let offset = if category == Category::StorageZones { 4 } else { 2 };
             assert_eq!(palette.tiles.len(), entries.len() + offset, "{category:?} lost entries");
             assert!(palette.tiles.len() <= MAX_BUILD_PALETTE_TILES);
             for (i, entry) in entries.iter().enumerate() {
@@ -339,7 +344,7 @@ mod tests {
             let entries: Vec<_> = build_menu::by_category(&camp, category, |id| camp.rt.mods.iter().any(|m| m == id)).into_iter().filter(|e| e.palette_pickable()).collect();
             let (palette, targets) = test_palette(&camp, category, camp.owner, &live);
             assert_eq!(palette.category, category as u8);
-            let offset = if category == Category::StorageZones { 3 } else { 2 };
+            let offset = if category == Category::StorageZones { 4 } else { 2 };
             assert_eq!(palette.tiles.len(), entries.len() + offset, "{category:?} lost entries");
             assert_eq!(palette.tiles[0].kind, BuildTileKind::Cancel);
             assert_eq!(palette.tiles[1].kind, BuildTileKind::Deconstruct);
@@ -362,6 +367,7 @@ mod tests {
                 let i = 2;
                 assert_eq!(palette.tiles[i].kind, BuildTileKind::RemoveZone);
                 assert_eq!(build::resolve(&targets, Id::new(Act::PaperRow, i as u16)), Some(Click::ZoneRemoveMode));
+                assert_eq!(build::resolve(&targets, Id::new(Act::PaperRow, 3)), Some(Click::ZoneRenameStockpile));
             }
         }
         let entries: Vec<_> = build_menu::by_category(&camp, Category::Furniture, |_| false).into_iter().filter(|e| e.palette_pickable()).collect();
@@ -479,6 +485,10 @@ mod tests {
         let Body::BuildPalette(palette) = view.body else { panic!("expected palette") };
         let index = palette.tiles.iter().position(|t| t.kind == BuildTileKind::RemoveZone).unwrap() as u16;
         assert_eq!(build::resolve(&targets, Id::new(Act::PaperRow, index)), Some(Click::ZoneRemoveMode));
+        assert_eq!(build::resolve(&targets, Id::new(Act::PaperRow, 3)), Some(Click::ZoneRenameStockpile));
+        let (palette, targets) = test_palette(&camp, Category::StorageZones, 2, &live);
+        assert!(!palette.tiles[3].enabled);
+        assert_eq!(build::resolve(&targets, Id::new(Act::PaperRow, 3)), None);
     }
 
     #[test]
