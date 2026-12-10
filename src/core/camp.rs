@@ -1854,7 +1854,7 @@ impl Camp {
         result
     }
 
-    fn food_supply_containers(&self, w: &dyn World) -> Vec<Pos> {
+    pub(crate) fn food_supply_containers(&self, w: &dyn World) -> Vec<Pos> {
         self.supply_containers(w).into_iter().filter(|p| {
             !self.machines.iter().any(|m| m.at == *p) && !self.rt.stations.contains(p) && !self.rt.smelters.contains(p)
         }).collect()
@@ -3607,13 +3607,16 @@ impl Camp {
                 return;
             }
         }
-        if matches!(self.colonists[i].task.as_ref().map(|t| &t.kind), Some(TaskKind::Eat)) {
-            if let Action::Take { from, .. } = &stage.action {
-                if !self.food_supply_containers(w).contains(from) {
-                    self.rt.replan = true;
-                    self.fail(i, Reason::Refused(String::from("storage unavailable")), now);
-                    return;
-                }
+        if let Action::Take { from, face, .. } = &stage.action {
+            let food_take = match self.colonists[i].task.as_ref().map(|t| &t.kind) {
+                Some(TaskKind::Eat) => true,
+                Some(TaskKind::Job(JobKey::FeedPatient { .. })) => *face == Face::Up,
+                _ => false,
+            };
+            if food_take && !self.food_supply_containers(w).contains(from) {
+                self.rt.replan = true;
+                self.fail(i, Reason::Refused(String::from("storage unavailable")), now);
+                return;
             }
         }
         if stage.colony_chest {

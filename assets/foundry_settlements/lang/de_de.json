@@ -1,4 +1,8 @@
 {
+  "ui.foundry_settlements.research_era_settlement": "Siedlung",
+  "ui.foundry_settlements.research_era_village": "Dorf",
+  "ui.foundry_settlements.research_era_town": "Stadt",
+  "ui.foundry_settlements.research_era_guilds": "Zünfte",
   "screen.foundry_settlements.herd_unavailable": "Nicht verfügbar",
   "screen.foundry_settlements.herd_young": "Jung",
   "screen.foundry_settlements.herd_adult": "Erwachsen",
