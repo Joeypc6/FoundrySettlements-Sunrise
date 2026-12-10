@@ -12,6 +12,8 @@ const COLONIST_OPTION: &str = "plugin_foundry_settlements.colonist";
 const BUILDING_OPTION: &str = "plugin_foundry_settlements.building";
 #[cfg(feature = "jade")]
 const ROOM_OPTION: &str = "plugin_foundry_settlements.room";
+#[cfg(feature = "jade")]
+const ANIMAL_OPTION: &str = "plugin_foundry_settlements.animal";
 
 /// A core text as Jade's translation marker (nested texts nest).
 #[cfg(feature = "jade")]
@@ -69,13 +71,37 @@ fn colonist_lines(host: &mut dyn ServerHost, _req: &jade::Request, e: EntityRef,
 }
 
 #[cfg(feature = "jade")]
-fn animal_lines(host: &mut dyn ServerHost, _req: &jade::Request, e: EntityRef, lines: &mut Vec<jade::Line>) {
+fn animal_lines(host: &mut dyn ServerHost, req: &jade::Request, e: EntityRef, lines: &mut Vec<jade::Line>) {
+    if !jade::plugin_on(&*host, ANIMAL_OPTION) {
+        return;
+    }
     let kind = super::kind_of(&*host, e);
     if kind == super::COLONIST || kind == "minecraft:player" {
         return;
     }
     let Some(data) = super::animals::read(host, e) else { return };
-    for l in jade_view::lines(super::animals::table::get(e.id()), &data, None, 0) {
+    let now = e.level(&*host).and_then(|l| l.game_time(&*host)).unwrap_or(0).max(0) as u64;
+    let def = super::animals::def(&*host, &kind);
+    let (owner_name, master_name, show_details, show_training) = match data.owner {
+        Some(crate::core::animals::Owner::Player(uuid)) => {
+            let visible = req.player == uuid || super::townhall::op_bypass(&*host, req.player);
+            (visible.then(|| host.players().profile_by_uuid(uuid).map(|p| p.name.to_owned())).flatten(), visible.then(|| data.master).flatten().and_then(|m| match m {
+            crate::core::animals::MasterRef::Player(id) => host.players().profile_by_uuid(id).map(|p| p.name.to_owned()),
+            crate::core::animals::MasterRef::Colonist(_) => None,
+            }), visible, false)
+        },
+        Some(crate::core::animals::Owner::Colony(cid)) => crate::engine::state::with_state(|s| {
+            let Some(camp) = s.camps.iter().find(|c| c.colony_id == cid) else { return (None, None, false, false) };
+            let authorized = camp.admits(req.player);
+            let master_name = if authorized { data.master.and_then(|m| match m {
+                crate::core::animals::MasterRef::Player(id) => host.players().profile_by_uuid(id).map(|p| p.name.to_owned()),
+                crate::core::animals::MasterRef::Colonist(id) => camp.colonists.iter().find(|c| c.id == id).map(|c| c.name.clone()),
+            }) } else { None };
+            (authorized.then(|| camp.name.clone()), master_name, authorized, authorized)
+        }),
+        None => (None, None, false, false),
+    };
+    for l in jade_view::lines(super::animals::table::get(e.id()), &data, def.as_ref(), owner_name.as_deref(), master_name.as_deref(), show_details, show_training, now) {
         if !l.is_empty() {
             lines.push(jade::Line::text(marker(&Txt::from(&l))));
         }
@@ -106,6 +132,7 @@ fn options() {
     jade::register_option(COLONIST_OPTION, "config.jade.plugin_foundry_settlements.colonist", true);
     jade::register_option(BUILDING_OPTION, "config.jade.plugin_foundry_settlements.building", true);
     jade::register_option(ROOM_OPTION, "config.jade.plugin_foundry_settlements.room", true);
+    jade::register_option(ANIMAL_OPTION, "config.jade.plugin_foundry_settlements.animal", true);
 }
 
 /// Colonists are nitwits only to keep vanilla's villager brain idle: Jade's profession line says nothing.

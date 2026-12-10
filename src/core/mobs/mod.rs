@@ -317,7 +317,7 @@ pub enum Note {
     PiglinKilled { killer: u128, brute: bool },
 }
 
-pub(crate) fn plan(camp: &Camp, w: &dyn World, board: &mut Vec<Job>) {
+pub(crate) fn plan(camp: &mut Camp, w: &dyn World, board: &mut Vec<Job>) {
     pack::plan(camp, w, board);
     apiary::plan(camp, w, board);
     cure::plan(camp, w, board);
