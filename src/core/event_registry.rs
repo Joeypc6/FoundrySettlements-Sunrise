@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fmt;
 
-pub const SHIPPED_EVENTS: [(&str, &str); 19] = [
+pub const SHIPPED_EVENTS: [(&str, &str); 21] = [
     ("foundry_settlements:wanderer", include_str!("../../data/foundry_settlements/foundry_events/wanderer.json")),
     ("foundry_settlements:refugee", include_str!("../../data/foundry_settlements/foundry_events/refugee.json")),
     ("foundry_settlements:crash", include_str!("../../data/foundry_settlements/foundry_events/crash.json")),
@@ -26,6 +26,8 @@ pub const SHIPPED_EVENTS: [(&str, &str); 19] = [
     ("foundry_settlements:mad_animal", include_str!("../../data/foundry_settlements/foundry_events/mad_animal.json")),
     ("foundry_settlements:crop_blight", include_str!("../../data/foundry_settlements/foundry_events/crop_blight.json")),
     ("foundry_settlements:social_letter", include_str!("../../data/foundry_settlements/foundry_events/social_letter.json")),
+    ("foundry_settlements:eerie_hum", include_str!("../../data/foundry_settlements/foundry_events/eerie_hum.json")),
+    ("foundry_settlements:calm_wind", include_str!("../../data/foundry_settlements/foundry_events/calm_wind.json")),
 ];
 
 pub const KNOWN_EFFECT_TYPES: [&str; 12] = [
