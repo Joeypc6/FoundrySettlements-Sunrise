@@ -52,6 +52,7 @@ pub mod guide_pages;
 pub mod wood_ask;
 pub mod mine_ask;
 pub mod health;
+pub mod horse_nav;
 pub mod hitscan;
 pub mod huts;
 pub mod infest;
@@ -317,6 +318,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
         return;
     }
     let time = level.game_time(&*host).unwrap_or(0).max(0) as u64;
+    horse_nav::load_recovery(host, level);
     // REPAIR-RP2
     damage::set_now(time);
     run_deferred(host);
@@ -568,7 +570,9 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
             camp.rt.blaze.allowance = camp.rt.blaze.spare;
             // W1-abandoned
             camp.rt.managers_in_range = Some(crate::core::abandon::manager_in_range(&camp, &online_managers));
+            horse_nav::begin_camp(state.rules.horse_riding);
             townhall::with_crew_camp(camp.owner, camp.name.clone(), || camp.tick(&mut w));
+            horse_nav::finish_camp(&camp);
             for note in std::mem::take(&mut camp.rt.notices) {
                 camp_notices.extend(online_managers.iter().filter(|(player, _)| camp.is_manager(*player)).map(|(player, _)| (*player, note.clone())));
             }
@@ -633,6 +637,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
             state::save(host, state);
         }
     });
+    horse_nav::tick(host, level, time);
     build_contribution::publish(host, time);
     mobs::cure::drain(host, level, time);
     // VILLAGES-V1 / V2

@@ -106,6 +106,7 @@ struct Mock {
     /// Colonists gaining ground along a path of their own, and where each one's path ends.
     along: Vec<ColonistId>,
     path_ends: HashMap<ColonistId, Vec3>,
+    recovery_requests: std::collections::HashSet<ColonistId>,
     repaths: Vec<(ColonistId, u64)>,
     /// Crawling: the last walk order's speed, and each colonist's (prone, crawling) body.
     walk_speeds: HashMap<ColonistId, f64>,
@@ -383,6 +384,9 @@ impl World for Mock {
     }
     fn walk_progress(&self, c: ColonistId) -> Option<u64> {
         self.along.contains(&c).then_some(self.time)
+    }
+    fn take_stuck_recovery_request(&mut self, c: ColonistId) -> bool {
+        self.recovery_requests.remove(&c)
     }
     fn repath(&mut self, c: ColonistId) {
         self.repaths.push((c, self.time));
@@ -1657,6 +1661,53 @@ fn a_stuck_walker_searches_again_then_moves_to_the_end_of_its_path() {
     assert_eq!(m.placed, [(id, end)]);
     assert!(m.repaths.first().is_some_and(|&(c, at)| c == id && at > start && at < m.time), "{:?}", m.repaths);
     assert_eq!(camp.rt.stuck_logged.len(), 1);
+}
+
+#[test]
+fn requested_stuck_recovery_uses_existing_guards() {
+    let (mut camp, mut m, id) = frozen_builder();
+    assert!(run(&mut camp, &mut m, 40, |c, _| c.colonists[0].task.is_some()));
+    let pos = m.pos[&id];
+    let at = camp.colonists[0].task.as_ref().unwrap().stages.front().unwrap().at;
+    let end = [at[0] as f64 + 0.5, at[1] as f64, at[2] as f64 + 0.5];
+    m.path_ends.insert(id, end);
+    m.recovery_requests.insert(id);
+    camp.run_stage(0, &mut m, pos, 1);
+    assert_eq!(m.placed, [(id, end)]);
+    m.recovery_requests.insert(id);
+    camp.run_stage(0, &mut m, pos, 2);
+    assert_eq!(m.placed.len(), 1);
+    assert!(camp.colonists[0].task.is_some());
+
+    let (mut camp, mut m, id) = frozen_builder();
+    assert!(run(&mut camp, &mut m, 40, |c, _| c.colonists[0].task.is_some()));
+    let pos = m.pos[&id];
+    m.recovery_requests.insert(id);
+    camp.run_stage(0, &mut m, pos, 1);
+    assert!(m.placed.is_empty());
+    assert!(camp.colonists[0].task.as_ref().is_some_and(|task| !task.rescued));
+
+    let (mut camp, mut m, id) = frozen_builder();
+    assert!(run(&mut camp, &mut m, 40, |c, _| c.colonists[0].task.is_some()));
+    let pos = m.pos[&id];
+    let task = camp.colonists[0].task.as_mut().unwrap();
+    let at = task.stages.front().unwrap().at;
+    let work_kind = task.kind.clone();
+    task.kind = TaskKind::Order;
+    m.path_ends.insert(id, [at[0] as f64 + 0.5, at[1] as f64, at[2] as f64 + 0.5]);
+    m.recovery_requests.insert(id);
+    camp.run_stage(0, &mut m, pos, 1);
+    assert!(m.placed.is_empty());
+    assert!(camp.colonists[0].task.is_some());
+
+    let task = camp.colonists[0].task.as_mut().unwrap();
+    task.kind = work_kind;
+    task.stages.front_mut().unwrap().action = jobs::Action::Attack { target: 77 };
+    camp.rt.threats.push(Creature { handle: 77, pos: [at[0] as f64 + 0.5, at[1] as f64, at[2] as f64 + 0.5], hostile: true, ..Default::default() });
+    m.recovery_requests.insert(id);
+    camp.run_stage(0, &mut m, pos, 2);
+    assert!(m.placed.is_empty());
+    assert!(camp.colonists[0].task.is_some());
 }
 
 #[test]

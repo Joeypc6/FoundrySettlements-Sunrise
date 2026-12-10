@@ -12,6 +12,8 @@ pub mod downed;
 pub mod gather;
 pub mod goals;
 pub mod herd;
+pub mod horse;
+pub mod horse_recovery;
 pub mod hunger;
 pub mod lying_client;
 pub mod mobrules;
@@ -132,6 +134,7 @@ impl DataMap for FoodMap {
 
 /// S0.
 pub fn register(r: &mut dyn Registrar) {
+    horse_recovery::register(r);
     if let Ok(key) = r.register_attachment_type(AttachmentDescriptor::new(animals::ATTACHMENT, Compound::new).serialize(CODEC)) {
         let _ = SAVED.set(key);
     }
