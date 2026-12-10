@@ -2366,6 +2366,7 @@
   "message.foundry_settlements.captive_freed": "%s wurde befreit.",
   "message.foundry_settlements.colonist_kidnapped": "%s wurde von Plünderern verschleppt!",
   "message.foundry_settlements.ransom_demand": "%s fordern %s Smaragde für %s (noch %s Std.; /foundry ransom pay %s).",
+  "message.foundry_settlements.ransom_offer": "%s bietet an, %s gegen %s Smaragde freizulassen (noch %s Std.; /foundry ransom pay %s).",
   "message.foundry_settlements.ransom_expired": "Die Entführer von %s warten nicht länger.",
   "message.foundry_settlements.ransom_paid": "%s wurde für %s Smaragde freigekauft und ist auf dem Heimweg.",
   "message.foundry_settlements.ransom_queued": "Lösegeldzahlung für %s vorgemerkt.",

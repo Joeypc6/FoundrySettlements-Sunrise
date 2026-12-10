@@ -52,8 +52,7 @@ fn take_emeralds(camp: &Camp, w: &mut dyn World, cost: u32) {
     }
 }
 
-fn open_demand(camp: &mut Camp, idx: usize) -> Line {
-    let open_hours = camp.rt.rules.captive_ransom_hours.max(1) as u32;
+fn set_demand(camp: &mut Camp, idx: usize, open_hours: u32) -> (u32, String, u8) {
     let rec = &mut camp.kidnapped[idx];
     let amount = if rec.info.ransom > 0 {
         rec.info.ransom
@@ -69,6 +68,12 @@ fn open_demand(camp: &mut Camp, idx: usize) -> Line {
     rec.news = News { what: NewsKind::Alive, hour: rec.hours };
     let name = rec.info.name.clone();
     let faction = rec.info.faction;
+    (amount, name, faction)
+}
+
+fn open_demand(camp: &mut Camp, idx: usize) -> Line {
+    let open_hours = camp.rt.rules.captive_ransom_hours.max(1) as u32;
+    let (amount, name, faction) = set_demand(camp, idx, open_hours);
     let who = kidnap::faction_title(camp, faction);
     let cmd_name = name.replace(' ', "_");
     line!(
@@ -80,6 +85,39 @@ fn open_demand(camp: &mut Camp, idx: usize) -> Line {
         open_hours,
         cmd_name
     )
+}
+
+/// Opens the one-time event ransom for a deterministically selected held captive.
+pub(crate) fn event_offer(camp: &mut Camp, selection: u64) -> Option<Line> {
+    let eligible: Vec<usize> = camp
+        .kidnapped
+        .iter()
+        .enumerate()
+        .filter(|(_, rec)| {
+            rec.state == CaptiveState::Held
+                && rec.demand.is_none()
+                && (rec.flags & FLAG_DEMAND_MADE) == 0
+                && rec.rumour.is_none()
+                && rec.reveal.is_none()
+        })
+        .map(|(idx, _)| idx)
+        .collect();
+    if eligible.is_empty() {
+        return None;
+    }
+    let idx = eligible[(selection % eligible.len() as u64) as usize];
+    let (amount, name, faction) = set_demand(camp, idx, 24);
+    let who = kidnap::faction_title(camp, faction);
+    let cmd_name = name.replace(' ', "_");
+    Some(line!(
+        "message.foundry_settlements.ransom_offer",
+        "%s offers %s back for %s emeralds (%s h left; /foundry ransom pay %s).",
+        who,
+        name,
+        amount,
+        24,
+        cmd_name
+    ))
 }
 
 /// Debug helper (`foundry captive demand <name>`): opens a demand immediately for a held captive.
