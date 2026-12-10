@@ -200,9 +200,8 @@ fn draw(ui: &Arc<Mutex<Ui>>, host: &dyn ClientHost, origin: [f32; 2], at: [f32; 
     for cmd in &frame.cmds {
         match cmd {
             Cmd::Sprite { tex, dst } => {
-                let [w, h] = if tex == "build_deconstruct" { [16.0, 16.0] } else { texture_size(tex).unwrap_or([dst[2], dst[3]]) };
-                let path = if tex == "build_deconstruct" { "foundry_settlements:gui/build_deconstruct".to_owned() } else { format!("{SPRITE_DIR}{tex}") };
-                ctx.sprite(&path, [0.0, 0.0, w, h], [dst[0] + ox, dst[1] + oy, dst[2], dst[3]], None);
+                let [w, h] = texture_size(tex).unwrap_or([dst[2], dst[3]]);
+                ctx.sprite(&format!("{SPRITE_DIR}{tex}"), [0.0, 0.0, w, h], [dst[0] + ox, dst[1] + oy, dst[2], dst[3]], None);
             }
             Cmd::Fill { rect, argb } => ctx.fill([rect[0] + ox, rect[1] + oy, rect[2], rect[3]], *argb),
             Cmd::Text { text, at, argb, shadow, scale } => ctx.text_scaled(text, [at[0] + ox, at[1] + oy], *scale, *argb, *shadow),

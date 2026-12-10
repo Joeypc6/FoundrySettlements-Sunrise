@@ -207,9 +207,7 @@ pub fn compose_with_hover(palette: &BuildPalette, hidden_tabs: u32, scroll: usiz
         let line_height = 9.0 * scale;
         let text_top = rect[1] + l.tile - 3.0 - wrapped.len() as f32 * line_height;
         let icon_size = (text_top - rect[1] - 5.0).clamp(1.0, 28.0);
-        if tile.kind == BuildTileKind::Deconstruct {
-            c.sprite("build_deconstruct", [rect[0] + (l.tile - icon_size) / 2.0, rect[1] + 3.0, icon_size, icon_size]);
-        } else if tile.kind == BuildTileKind::RemoveZone {
+        if tile.kind == BuildTileKind::RemoveZone {
             let x = rect[0] + (l.tile - icon_size) / 2.0;
             let y = rect[1] + 3.0;
             let unit = icon_size / 14.0;
@@ -315,6 +313,7 @@ mod tests {
                 p.tiles[0].title = Txt::lit("Cancel");
                 p.tiles[1].kind = BuildTileKind::Deconstruct;
                 p.tiles[1].title = Txt::lit("Deconstruct");
+                p.tiles[1].icon = "minecraft:iron_pickaxe".into();
                 let frame = compose(&p, 0, 0, viewport, &env);
                 windows.push(serde_json::json!({"name": format!("build_dock_scale_{scale}_rows_{rows}"), "size": viewport, "cmds": frame.cmds.iter().map(crate::core::ui::paper_tests::cmd_json).collect::<Vec<_>>() }));
             }
@@ -329,8 +328,6 @@ mod tests {
         p.tiles.truncate(3);
         p.tiles[0].kind = BuildTileKind::Cancel;
         p.tiles[0].icon = "minecraft:barrier".into();
-        p.tiles[1].kind = BuildTileKind::Deconstruct;
-        p.tiles[1].icon.clear();
         p.tiles[2].kind = BuildTileKind::RemoveZone;
         p.tiles[2].icon.clear();
         let env = Env { measure: &|s| s.chars().count() as f32 * 6.0, tr: &|_| Some("Category".into()), pointer: [-1.0, -1.0], pressed: None };
@@ -338,7 +335,6 @@ mod tests {
         let hit = frame.hits.iter().find(|h| matches!(h.target, Target::Send(id) if id.act == Act::PaperRow && id.row == 2)).unwrap();
         assert!(hit.enabled);
         assert!(frame.cmds.iter().any(|cmd| matches!(cmd, Cmd::Item { item, .. } if item == "minecraft:barrier")));
-        assert!(frame.cmds.iter().any(|cmd| matches!(cmd, Cmd::Sprite { tex, .. } if tex == "build_deconstruct")));
         assert!(frame.cmds.iter().any(|cmd| matches!(cmd, Cmd::Fill { rect, argb } if *argb == BAD && inside(hit.rect, [rect[0], rect[1]]))));
         assert!(!frame.cmds.iter().any(|cmd| matches!(cmd, Cmd::Item { at, .. } if inside(hit.rect, *at))));
     }

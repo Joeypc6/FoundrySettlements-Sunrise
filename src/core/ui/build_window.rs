@@ -56,7 +56,7 @@ fn palette_from_entries(camp: &Camp, category: Category, viewer: u128, live: &Li
         lock: None, tip: None, purpose: None, materials: Vec::new(), size: None, work_spot: false, has_materials: true, enabled: true,
     }, Click::Close);
     push(BuildTile {
-        kind: BuildTileKind::Deconstruct, icon: String::new(),
+        kind: BuildTileKind::Deconstruct, icon: "minecraft:iron_pickaxe".into(),
         title: Txt::key("ui.foundry_settlements.build_deconstruct_btn"), cost: Txt::lit(""),
         lock: None, tip: Some(Txt::key("ui.foundry_settlements.build_deconstruct_tip")),
         purpose: None, materials: Vec::new(), size: None, work_spot: false, has_materials: true, enabled: manage,
