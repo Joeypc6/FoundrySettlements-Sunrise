@@ -112,7 +112,7 @@ mod tests {
         let w = WoundWire { part: VisiblePart::RightLeg, kind: WireKind::Burn, severe: true, tended: true, seed: 13 };
         assert_eq!(w.encode(), 7 | (1 << 5) | (1 << 8) | (1 << 9) | (13 << 10));
         assert_eq!(WoundWire::decode(w.encode()), Some(w));
-        for value in [31, 20, 5 << 5, 0x4000, 0x8000] { assert_eq!(WoundWire::decode(value), None); }
+        for value in [31, 20, 6 << 5, 7 << 5, 0x4000, 0x8000] { assert_eq!(WoundWire::decode(value), None); }
     }
     #[test]
     fn kinds_keep_their_codes_and_roundtrip() {
