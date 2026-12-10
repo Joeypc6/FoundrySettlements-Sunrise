@@ -125,7 +125,7 @@ pub(super) fn with_view(host: &mut dyn ServerHost, source: &CommandSource, f: im
                 }
             }
             camp.rt.rules = state.rules.clone();
-            let mut w = world::SunriseWorld {
+            let mut w = world::SunriseWorld { traversal: camp.colonists.iter().map(|c| (c.id, c.body.traversal())).collect(),
                 host: RefCell::new(&mut *host),
                 level,
                 entities,
@@ -293,7 +293,7 @@ fn with_raid_view(host: &mut dyn ServerHost, source: &CommandSource, dirty: bool
             }
         }
         let time = level.game_time(&*host).unwrap_or(0).max(0) as u64;
-        let mut w = world::SunriseWorld {
+        let mut w = world::SunriseWorld { traversal: camp.colonists.iter().map(|c| (c.id, c.body.traversal())).collect(),
             host: RefCell::new(&mut *host),
             level,
             entities,
