@@ -7,22 +7,18 @@
         {
           "type": "minecraft:item",
           "name": "foundry_settlements:sleeping_spot",
-          "conditions": [
-            {
-              "condition": "minecraft:block_state_property",
-              "block": "foundry_settlements:sleeping_spot",
-              "properties": {
-                "part": "head"
-              }
+          "condition": {
+            "type": "minecraft:block_state_property",
+            "block": "foundry_settlements:sleeping_spot",
+            "properties": {
+              "part": "head"
             }
-          ]
+          }
         }
       ],
-      "conditions": [
-        {
-          "condition": "minecraft:survives_explosion"
-        }
-      ]
+      "condition": {
+        "type": "minecraft:survives_explosion"
+      }
     }
   ],
   "random_sequence": "foundry_settlements:blocks/sleeping_spot"
