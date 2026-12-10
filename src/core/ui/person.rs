@@ -4,23 +4,21 @@ use super::sheet::NO_TAB;
 use super::view::{Body, Txt, View};
 use crate::core::camp::Camp;
 use crate::core::screens::Screen;
-use crate::line;
 
 pub fn view(camp: &Camp, uuid: u128, viewer: u128, scroll: u16) -> Option<(View, Targets)> {
     let (name, role) = if let Some(guest) = camp.trade.guests.iter().find(|guest| guest.uuid == uuid) {
-        (guest.name.clone(), if guest.caravan { "Caravan visitor" } else { "Colony visitor" })
+        (guest.name.clone(), if guest.caravan { "ui.foundry_settlements.person_caravan_visitor" } else { "ui.foundry_settlements.person_colony_visitor" })
     } else if let Some(colonist) = camp.colonists.iter().find(|colonist| colonist.uuid == uuid) {
-        (colonist.name.clone(), if colonist.prisoner.is_some() { "Prisoner" } else { "Colonist" })
+        (colonist.name.clone(), if colonist.prisoner.is_some() { "ui.foundry_settlements.person_prisoner" } else { "ui.foundry_settlements.person_colonist" })
     } else if let Some(caravan) = camp.trade.caravan.as_ref().filter(|caravan| caravan.uuid == uuid) {
-        (caravan.name.clone(), if caravan.departing { "Departing trader" } else { "Caravan trader" })
+        (caravan.name.clone(), if caravan.departing { "ui.foundry_settlements.person_departing_trader" } else { "ui.foundry_settlements.person_caravan_trader" })
     } else {
         return None;
     };
 
     let mut rows = Rows::new(camp, viewer);
-    rows.push(Row::text(Txt::from(line!("ui.foundry_settlements.person_name", "Name: %s", name.clone())), Tone::Ink));
-    rows.push(Row::text(Txt::from(line!("ui.foundry_settlements.person_role", "Role: %s", role)), Tone::Muted));
-    let title = Txt::from(line!("screen.foundry_settlements.person_title", "%s", name));
+    rows.push(Row::text(Txt::key(role), Tone::Muted));
+    let title = Txt::lit(name);
     let paper = PaperView { tab: NO_TAB, title: title.clone(), sub: Txt::key("ui.foundry_settlements.person_subtitle"), row_h: 16, rows: rows.rows, back: false };
     let view = View { title, scroll, manage: camp.can(viewer, crate::core::permissions::Action::ManageHuts), edit_perms: camp.can(viewer, crate::core::permissions::Action::EditPermissions), hidden_tabs: 0, body: Body::Person(paper) };
     Some((view, targets(Screen::Person(uuid), rows.clicks)))
@@ -38,7 +36,7 @@ mod tests {
         let (view, targets) = view(&camp, 0xBEEF, camp.owner, 0).unwrap();
         assert!(matches!(view.body, Body::Person(_)));
         assert_eq!(View::decode(&view.encode()), Some(view));
-        assert_eq!(targets.rows, vec![crate::core::screens::Click::Nothing; 2]);
+        assert_eq!(targets.rows, vec![crate::core::screens::Click::Nothing; 1]);
     }
 
     #[test]
