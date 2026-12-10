@@ -171,11 +171,11 @@ fn butcher_jade(camp: &Camp, pos: Pos) -> Vec<Line> {
         return Vec::new();
     }
     let waiting = camp.rt.dead_animals.iter().filter(|d| d.corpse).count();
-    let mut lines = vec![line!("butcher.foundry_settlements.waiting", "Corpses waiting: %s", waiting)];
+    let mut lines = vec![crate::line!("butcher.foundry_settlements.waiting", "Corpses waiting: %s", waiting)];
     if !camp.butcher_bills.on && !camp.butcher_bills.hides_on && !camp.butcher_bills.bones_on {
-        lines.push(line!("butcher.foundry_settlements.bills_off", "Butchering is switched off"));
+        lines.push(crate::line!("butcher.foundry_settlements.bills_off", "Butchering is switched off"));
     } else if camp.butcher_bills.meat_limit > 0 {
-        lines.push(line!("butcher.foundry_settlements.until_meat", "Butchering until %s meat", camp.butcher_bills.meat_limit));
+        lines.push(crate::line!("butcher.foundry_settlements.until_meat", "Butchering until %s meat", camp.butcher_bills.meat_limit));
     }
     lines
 }
