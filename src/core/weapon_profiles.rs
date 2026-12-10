@@ -1,0 +1,101 @@
+use std::collections::BTreeMap;
+
+use serde::Deserialize;
+
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct AccuracyPoint {
+    pub distance: f64,
+    pub chance: f64,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Profile {
+    pub damage: f64,
+    pub damage_type: String,
+    pub penetration: f64,
+    pub cooldown_ticks: u64,
+    pub range: f64,
+    pub accuracy: Vec<AccuracyPoint>,
+}
+
+#[derive(Default)]
+pub struct Registry {
+    profiles: BTreeMap<String, Profile>,
+    bindings: BTreeMap<String, String>,
+}
+
+impl Registry {
+    pub fn get(&self, id: &str) -> Option<&Profile> {
+        self.profiles.get(id)
+    }
+
+    pub fn for_item(&self, item: &str) -> Option<&Profile> {
+        self.bindings.get(item).and_then(|id| self.get(id))
+    }
+
+    pub fn bind(&mut self, item: &str, profile: &str) -> Result<(), String> {
+        if !valid_id(item) || !valid_id(profile) || !self.profiles.contains_key(profile) {
+            return Err(format!("invalid weapon binding: {item} -> {profile}"));
+        }
+        self.bindings.insert(item.to_owned(), profile.to_owned());
+        Ok(())
+    }
+
+    pub fn insert_json(
+        &mut self,
+        id: &str,
+        json: &str,
+        damage_exists: impl Fn(&str) -> bool,
+    ) -> Result<(), String> {
+        if !valid_id(id) {
+            return Err(format!("invalid weapon profile id: {id}"));
+        }
+        let profile: Profile = serde_json::from_str(json).map_err(|e| e.to_string())?;
+        if !valid_id(&profile.damage_type)
+            || !damage_exists(&profile.damage_type)
+            || !profile.damage.is_finite()
+            || profile.damage <= 0.0
+            || !profile.penetration.is_finite()
+            || !(0.0..=1.0).contains(&profile.penetration)
+            || profile.cooldown_ticks == 0
+            || !profile.range.is_finite()
+            || profile.range <= 0.0
+        {
+            return Err(format!("invalid weapon profile: {id}"));
+        }
+        let mut previous = None;
+        for point in &profile.accuracy {
+            if !point.distance.is_finite()
+                || point.distance < 0.0
+                || previous.is_some_and(|distance| point.distance <= distance)
+                || !point.chance.is_finite()
+                || !(0.0..=1.0).contains(&point.chance)
+            {
+                return Err(format!("invalid accuracy curve: {id}"));
+            }
+            previous = Some(point.distance);
+        }
+        self.profiles.insert(id.to_owned(), profile);
+        Ok(())
+    }
+}
+
+fn valid_id(id: &str) -> bool {
+    let Some((namespace, path)) = id.split_once(':') else {
+        return false;
+    };
+    !namespace.is_empty()
+        && !path.is_empty()
+        && namespace
+            .bytes()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || b"_.-".contains(&c))
+        && path
+            .bytes()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || b"_./-".contains(&c))
+}
+
+#[cfg(test)]
+#[path = "weapon_profiles_tests.rs"]
+mod tests;
