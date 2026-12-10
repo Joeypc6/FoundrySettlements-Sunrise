@@ -47,6 +47,28 @@ fn replace_cargo_stack(host: &dyn Host, cargo: &mut Cargo, input: &str, output: 
     Ok(())
 }
 
+fn replace_cargo_garment_quality(host: &dyn Host, cargo: &mut Cargo, item: &str, quality: Quality) -> Result<(), Reason> {
+    let name = ComponentId::new("minecraft:custom_name").expect("valid component id");
+    let quality_id = ComponentId::new(crate::core::quality_stack::COMPONENT).expect("valid component id");
+    let mut staged = Cargo { stacks: cargo.stacks.clone(), ..Default::default() };
+    let index = staged.stacks.iter().position(|stack| {
+        let resource = ItemResource::of(stack);
+        stack.item().id(host) == Some(item) && resource.component(&name).is_none() && resource.component(&quality_id).is_none()
+    }).ok_or_else(|| Reason::WaitingFor(item.to_owned()))?;
+    let resource = ItemResource::of(&staged.stacks[index]);
+    let original = resource.to_stack(1).ok_or_else(|| Reason::Refused("invalid garment".into()))?;
+    let replacement = stack_quality::with_quality(host, original, quality);
+    if stack_quality::resource_quality(&ItemResource::of(&replacement)) != quality {
+        return Err(Reason::Refused("cannot set garment quality".into()));
+    }
+    let remaining = staged.stacks[index].count() - 1;
+    if remaining == 0 { staged.stacks.remove(index); }
+    else { staged.stacks[index].set_count(remaining).expect("nonempty stack"); }
+    if staged.inv_add(host, &replacement) != 1 { return Err(Reason::NoStorageSpace); }
+    cargo.stacks = staged.stacks;
+    Ok(())
+}
+
 #[cfg(test)]
 mod replacement_tests {
     use super::*;
@@ -114,6 +136,48 @@ mod replacement_tests {
         cargo.stacks[Cargo::SLOTS].set_count(3).unwrap();
         assert_ne!(overflow_identity(&host, &cargo.inv_overflow()[0]).as_deref(), Some(selected.as_slice()));
         assert!(named.matches(&cargo.inv_overflow()[0]));
+    }
+
+    #[test]
+    fn garment_quality_replaces_one_plain_stack_and_preserves_components() {
+        let mut host = FakeHost::new();
+        let id = Identifier::parse("minecraft:stone").unwrap();
+        host.registries.resolve_items(vec![id.clone()]).unwrap();
+        let plain = ItemResource::of(&ItemStack::of(host.item_key(&id).unwrap()));
+        let extra_id = ComponentId::new("minecraft:custom_data").unwrap();
+        let extra = plain.with_component(&host, &extra_id, Tag::Int(7)).unwrap();
+        let named = plain.with_component(&host, &ComponentId::new("minecraft:custom_name").unwrap(), Tag::String("keepsake".into())).unwrap();
+        let marked = ItemResource::of(&stack_quality::with_quality(&host, plain.to_stack(1).unwrap(), Quality::Poor));
+        let mut cargo = Cargo { stacks: vec![named.to_stack(2).unwrap(), marked.to_stack(2).unwrap(), extra.to_stack(2).unwrap()], hand: Some(named.to_stack(1).unwrap()), last_swing: 42 };
+        assert!(replace_cargo_garment_quality(&host, &mut cargo, "minecraft:stone", Quality::Good).is_ok());
+        let upgraded = ItemResource::of(&stack_quality::with_quality(&host, extra.to_stack(1).unwrap(), Quality::Good));
+        assert_eq!(cargo.inv_count(&named), 2);
+        assert_eq!(cargo.inv_count(&marked), 2);
+        assert_eq!(cargo.inv_count(&extra), 1);
+        assert_eq!(cargo.inv_count(&upgraded), 1);
+        assert!(named.matches(cargo.hand.as_ref().unwrap()));
+        assert_eq!(cargo.last_swing, 42);
+    }
+
+    #[test]
+    fn garment_quality_refusal_preserves_full_cargo_and_overflow() {
+        let mut host = FakeHost::new();
+        let id = Identifier::parse("minecraft:stone").unwrap();
+        host.registries.resolve_items(vec![id.clone()]).unwrap();
+        let plain = ItemResource::of(&ItemStack::of(host.item_key(&id).unwrap()));
+        let named = plain.with_component(&host, &ComponentId::new("minecraft:custom_name").unwrap(), Tag::String("keepsake".into())).unwrap();
+        let mut cargo = Cargo { hand: Some(named.to_stack(1).unwrap()), last_swing: 17, ..Default::default() };
+        assert_eq!(cargo.inv_add(&host, &plain.to_stack(960).unwrap()), 960);
+        cargo.stacks.push(named.to_stack(3).unwrap());
+        assert!(matches!(replace_cargo_garment_quality(&host, &mut cargo, "minecraft:stone", Quality::Good), Err(Reason::NoStorageSpace)));
+        assert_eq!(cargo.inv_count(&plain), 960);
+        assert_eq!(cargo.inv_overflow().len(), 1);
+        assert_eq!(cargo.inv_count(&named), 3);
+        assert!(named.matches(cargo.hand.as_ref().unwrap()));
+        assert_eq!(cargo.last_swing, 17);
+        cargo.stacks = vec![named.to_stack(3).unwrap()];
+        assert!(matches!(replace_cargo_garment_quality(&host, &mut cargo, "minecraft:stone", Quality::Good), Err(Reason::WaitingFor(_))));
+        assert_eq!(cargo.inv_count(&named), 3);
     }
 
     #[test]
@@ -1869,6 +1933,13 @@ impl World for SunriseWorld<'_, '_> {
         let uuid = *self.uuids.get(&c).ok_or(Reason::Unloaded)?;
         let cargo = self.cargo.get_mut(&uuid).ok_or_else(|| Reason::WaitingFor(input.to_owned()))?;
         replace_cargo_stack(host, cargo, input, output)
+    }
+
+    fn replace_garment_quality(&mut self, c: ColonistId, item: &str, quality: Quality) -> Result<(), Reason> {
+        let host = self.host.borrow();
+        let uuid = *self.uuids.get(&c).ok_or(Reason::Unloaded)?;
+        let cargo = self.cargo.get_mut(&uuid).ok_or_else(|| Reason::WaitingFor(item.to_owned()))?;
+        replace_cargo_garment_quality(&**host, cargo, item, quality)
     }
 
     fn consume(&mut self, c: ColonistId, item: &str) -> Result<(), Reason> {

@@ -1267,6 +1267,10 @@ pub trait World {
         let _ = quality;
         self.give(c, item, label)
     }
+    /// Replaces one plain cargo garment with the same garment carrying `quality`.
+    fn replace_garment_quality(&mut self, _c: ColonistId, _item: &str, _quality: garments::Quality) -> Result<(), Reason> {
+        Err(Reason::Refused("cannot replace garment quality".into()))
+    }
     /// The garment items in the stockpile containers and the colonists' cargo as `(item, quality,
     /// count)`; items without the component are Normal. Other items may be listed too.
     fn garment_stock(&self, stockpiles: &[Pos], colonists: &[ColonistId]) -> Vec<(String, garments::Quality, u32)> {
