@@ -248,6 +248,39 @@ fn an_archer_shoots_from_range_without_closing_and_holds_fire_behind_a_colonist(
 }
 
 #[test]
+fn ranged_action_and_planning_follow_current_working_hands() {
+    use crate::core::body::{Kind, Side, State};
+
+    let (mut camp, mut m) = camp(1);
+    let id = archer(&mut m, &camp, 16);
+    camp.colonists[0].hired = Some(Work::Hunt);
+    m.cargo.get_mut(&id).unwrap().remove(ARROW);
+    m.containers.get_mut(&STOCK).unwrap().insert(ARROW.into(), 16);
+    camp.rt.stockpiles = vec![STOCK];
+    zombie(&mut m, [10.0, 64.0, 0.5]);
+    camp.rt.threats = m.creatures.clone();
+    let at = m.pos[&id];
+    let left = camp.colonists[0].body.find(Kind::Hand, Side::Left).unwrap();
+    let right = camp.colonists[0].body.find(Kind::Hand, Side::Right).unwrap();
+    assert!(crate::core::ranged::weapon_for(&m, id, &camp.colonists[0].body).is_some());
+    camp.colonists[0].body.force_state(left, State::Missing);
+    assert!(crate::core::ranged::weapon_for(&m, id, &camp.colonists[0].body).is_none());
+    assert!(camp.plan_bow(0, &m, 0).is_none());
+    assert!(!camp.shoot_stage(0, &mut m, at, 9, 0));
+    camp.colonists[0].body.force_state(right, State::Missing);
+    assert!(!camp.shoot_stage(0, &mut m, at, 9, 0));
+    assert!(m.shots.is_empty());
+    camp.colonists[0].body.force_state(left, State::Fitted { item: "prosthetic_hand".into(), efficiency: 1.0 });
+    assert!(!camp.shoot_stage(0, &mut m, at, 9, 0));
+    camp.colonists[0].body.force_state(right, State::Fitted { item: "prosthetic_hand".into(), efficiency: 1.0 });
+    assert!(crate::core::ranged::weapon_for(&m, id, &camp.colonists[0].body).is_some());
+    assert!(camp.plan_bow(0, &m, 0).is_some());
+    m.cargo.get_mut(&id).unwrap().insert(ARROW.into(), 16);
+    assert!(camp.shoot_stage(0, &mut m, at, 9, 0));
+    assert_eq!(m.shots.len(), 1);
+}
+
+#[test]
 fn an_archer_with_no_arrows_takes_them_from_stock_when_the_foe_is_far() {
     let (mut camp, mut m) = camp(1);
     let id = archer(&mut m, &camp, 0);
