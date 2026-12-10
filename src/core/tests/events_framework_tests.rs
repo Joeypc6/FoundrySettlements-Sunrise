@@ -116,6 +116,86 @@ fn test_camp(colonists: usize) -> Camp {
 }
 
 #[test]
+fn ransom_offer_event_requires_an_eligible_captive_and_records_only_success() {
+    use crate::core::downed_fate::Kidnapped;
+    use crate::core::factions::FactionKind;
+    use crate::core::kidnap::{CaptiveState, KidnappedRecord};
+
+    let mut camp = test_camp(1);
+    let mut world = EventMockWorld::default();
+    let registry = camp.event_registry();
+    let def = registry.get("ransom_offer").unwrap();
+    assert!(!camp.event_def_ok(def, 100));
+    assert!(camp.fire_event_by_id(&mut world, 100, "ransom_offer", None).is_err());
+    assert!(camp.trade.events.last.is_empty());
+
+    let colonist = camp.colonists[0].clone();
+    let info = Kidnapped {
+        record_id: colonist.id.0,
+        name: colonist.name.clone(),
+        faction: FactionKind::Barbarians.slot(),
+        by_kind: "barbarian".into(),
+        since: 0,
+        ransom: 70,
+        demanded: false,
+    };
+    let look = colonist.look_id();
+    camp.kidnapped.push(KidnappedRecord::new(info, colonist, look, 0));
+    camp.kidnapped[0].info.faction = u8::MAX;
+    assert!(!camp.event_def_ok(def, 100));
+    assert!(camp.fire_event_by_id(&mut world, 100, "ransom_offer", None).is_err());
+    camp.kidnapped[0].info.faction = FactionKind::Barbarians.slot();
+    camp.kidnapped[0].hours = u32::MAX;
+    assert!(!camp.event_def_ok(def, 100));
+    assert!(camp.fire_event_by_id(&mut world, 100, "ransom_offer", None).is_err());
+    camp.kidnapped[0].hours = 0;
+    assert!(camp.event_def_ok(def, 100));
+    assert!(camp.fire_event_by_id(&mut world, 100, "ransom_offer", None).is_ok());
+    let record = &camp.kidnapped[0];
+    assert_eq!(record.demand.unwrap().until, record.hours + 24);
+    assert!(record.info.demanded);
+    assert_eq!(camp.rt.jail.notes.last().unwrap().key, "message.foundry_settlements.ransom_offer");
+    assert_eq!(camp.trade.events.last.get("ransom_offer"), Some(&100));
+    assert!(camp.fire_event_by_id(&mut world, 101, "ransom_offer", None).is_err());
+    assert_eq!(camp.trade.events.last.get("ransom_offer"), Some(&100));
+
+    let saved = serde_json::to_string(&camp.kidnapped).unwrap();
+    camp.kidnapped = serde_json::from_str(&saved).unwrap();
+    let until = camp.kidnapped[0].demand.unwrap().until;
+    camp.kidnapped[0].hours = until;
+    assert!(!camp.event_def_ok(def, 100 + 2 * DAY));
+    assert!(camp.fire_event_by_id(&mut world, 100 + 2 * DAY, "ransom_offer", None).is_err());
+    camp.kidnapped[0].state = CaptiveState::Escaping { arrives: until + 1, safe: true };
+    assert!(camp.fire_event_by_id(&mut world, 100 + 2 * DAY, "ransom_offer", None).is_err());
+}
+
+#[test]
+fn ransom_offer_event_reports_saturated_deadline() {
+    use crate::core::downed_fate::Kidnapped;
+    use crate::core::factions::FactionKind;
+    use crate::core::kidnap::KidnappedRecord;
+
+    let mut camp = test_camp(1);
+    let colonist = camp.colonists[0].clone();
+    let info = Kidnapped {
+        record_id: colonist.id.0,
+        name: colonist.name.clone(),
+        faction: FactionKind::Barbarians.slot(),
+        by_kind: "barbarian".into(),
+        since: 0,
+        ransom: 70,
+        demanded: false,
+    };
+    let look = colonist.look_id();
+    camp.kidnapped.push(KidnappedRecord::new(info, colonist, look, 0));
+    camp.kidnapped[0].hours = u32::MAX - 3;
+    let mut world = EventMockWorld::default();
+    assert!(camp.fire_event_by_id(&mut world, 100, "ransom_offer", None).is_ok());
+    assert_eq!(camp.kidnapped[0].demand.unwrap().until, u32::MAX);
+    assert!(camp.rt.jail.notes.last().unwrap().to_english().contains("3 h left"));
+}
+
+#[test]
 fn shipped_event_files_parse_and_validate() {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("data/foundry_settlements/foundry_events");
     let mut count = 0;
@@ -131,13 +211,14 @@ fn shipped_event_files_parse_and_validate() {
         reg.load_json(&id, &raw).unwrap_or_else(|e| panic!("shipped file failed: {e}"));
         count += 1;
     }
-    assert_eq!(count, 21, "expected 21 shipped events, got {count}");
+    assert_eq!(count, 22, "expected 22 shipped events, got {count}");
     let shipped = EventRegistry::shipped();
     assert_eq!(shipped.len(), count);
     for key in [
         "wanderer",
         "eerie_hum",
         "calm_wind",
+        "ransom_offer",
         "refugee",
         "crash",
         "visitor",

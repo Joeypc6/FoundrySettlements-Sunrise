@@ -87,19 +87,23 @@ fn open_demand(camp: &mut Camp, idx: usize) -> Line {
     )
 }
 
+pub(crate) fn event_offer_eligible(camp: &Camp, rec: &KidnappedRecord) -> bool {
+    rec.state == CaptiveState::Held
+        && rec.hours < u32::MAX
+        && rec.demand.is_none()
+        && (rec.flags & FLAG_DEMAND_MADE) == 0
+        && rec.rumour.is_none()
+        && rec.reveal.is_none()
+        && (camp.factions.get(rec.info.faction).is_some() || super::factions::FactionKind::from_id(rec.info.faction).is_some())
+}
+
 /// Opens the one-time event ransom for a deterministically selected held captive.
 pub(crate) fn event_offer(camp: &mut Camp, selection: u64) -> Option<Line> {
     let eligible: Vec<usize> = camp
         .kidnapped
         .iter()
         .enumerate()
-        .filter(|(_, rec)| {
-            rec.state == CaptiveState::Held
-                && rec.demand.is_none()
-                && (rec.flags & FLAG_DEMAND_MADE) == 0
-                && rec.rumour.is_none()
-                && rec.reveal.is_none()
-        })
+        .filter(|(_, rec)| event_offer_eligible(camp, rec))
         .map(|(idx, _)| idx)
         .collect();
     if eligible.is_empty() {
@@ -107,6 +111,7 @@ pub(crate) fn event_offer(camp: &mut Camp, selection: u64) -> Option<Line> {
     }
     let idx = eligible[(selection % eligible.len() as u64) as usize];
     let (amount, name, faction) = set_demand(camp, idx, 24);
+    let open_hours = camp.kidnapped[idx].demand.unwrap().until - camp.kidnapped[idx].hours;
     let who = kidnap::faction_title(camp, faction);
     let cmd_name = name.replace(' ', "_");
     Some(line!(
@@ -115,7 +120,7 @@ pub(crate) fn event_offer(camp: &mut Camp, selection: u64) -> Option<Line> {
         who,
         name,
         amount,
-        24,
+        open_hours,
         cmd_name
     ))
 }
