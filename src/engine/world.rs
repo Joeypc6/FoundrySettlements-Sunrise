@@ -1899,6 +1899,9 @@ impl World for SunriseWorld<'_, '_> {
     }
 
     fn shoot(&mut self, c: ColonistId, from: Vec3, velocity: Vec3, arrow: &str, weapon: &str, wear: i32) -> Result<(), Reason> {
+        if !self.host.borrow().transaction_matches(None) {
+            return Err(Reason::Refused("projectile spawn is deferred".into()));
+        }
         let uuid = *self.uuids.get(&c).ok_or(Reason::Unloaded)?;
         let living = self.living(c).ok_or(Reason::Unloaded)?;
         let (held, original_offhand, plan) = {
@@ -1923,7 +1926,7 @@ impl World for SunriseWorld<'_, '_> {
         let cargo = self.cargo.entry(uuid).or_default();
         let saved_stacks = cargo.stacks.clone();
         let taken = plan.take(cargo, &mut offhand, &held).ok_or_else(|| Reason::WaitingFor(arrow.to_owned()))?;
-        if from_offhand && !matches!(living.set_equipment(&mut **self.host.get_mut(), EquipmentSlot::OffHand, offhand), Ok(true)) {
+        if from_offhand && !matches!(living.set_equipment(&mut **self.host.get_mut(), EquipmentSlot::OffHand, offhand.clone()), Ok(true)) {
             return Err(Reason::Refused("cannot update offhand".into()));
         }
         let owner = [96, 64, 32, 0].map(|shift| (uuid >> shift) as u32 as i32);
@@ -1943,7 +1946,10 @@ impl World for SunriseWorld<'_, '_> {
         let host = &mut **self.host.get_mut();
         if !matches!(level.summon(host, entity_kind, from, nbt), Ok(Some(_))) {
             if from_offhand {
-                if !matches!(living.set_equipment(&mut **self.host.get_mut(), EquipmentSlot::OffHand, original_offhand), Ok(true)) {
+                let offhand_after_spawn = living.with_equipment(&**self.host.borrow(), EquipmentSlot::OffHand, |v| v.project());
+                if !matches!(offhand_after_spawn, Some(current) if current == offhand)
+                    || !matches!(living.set_equipment(&mut **self.host.get_mut(), EquipmentSlot::OffHand, original_offhand), Ok(true))
+                {
                     let _ = self.retain_output(c, taken, false);
                 }
             } else if let Some(cargo) = self.cargo.get_mut(&uuid) {
