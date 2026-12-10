@@ -271,6 +271,7 @@ pub enum Body {
     Work(super::work::WorkView),
     Activity(PaperView),
     Build(PaperView),
+    Person(PaperView),
 }
 
 /// Which window a view is.
@@ -305,7 +306,7 @@ impl Body {
             Body::Colonist(_) => Some(Window::Body),
             Body::Build(_) => Some(Window::Build),
             Body::Stock(_) | Body::Zones(_) | Body::Trade(_) | Body::Operations(_) | Body::Bench(_) | Body::Work(_) | Body::Activity(_) | Body::Rooms(_) | Body::Overview(_) | Body::Citizens(_) | Body::Permissions(_) | Body::Orders(_) | Body::Requests(_) | Body::Research(_) => Some(Window::Colony),
-            Body::Prison(_) | Body::Arrest(_) | Body::Factions(_) | Body::Letter(_) => None,
+            Body::Prison(_) | Body::Arrest(_) | Body::Factions(_) | Body::Letter(_) | Body::Person(_) => None,
         }
     }
 }
@@ -337,7 +338,7 @@ impl View {
             Body::Permissions(p) => p.actions.len(),
             Body::Prison(r) => r.len(),
             Body::Arrest(r) => r.len(),
-            Body::Hut(p) | Body::Colonist(p) | Body::Stock(p) | Body::Zones(p) | Body::Trade(p) | Body::Operations(p) | Body::Bench(p) | Body::Letter(p) | Body::Activity(p) | Body::Build(p) => p.rows.len(),
+            Body::Hut(p) | Body::Colonist(p) | Body::Stock(p) | Body::Zones(p) | Body::Trade(p) | Body::Operations(p) | Body::Bench(p) | Body::Letter(p) | Body::Activity(p) | Body::Build(p) | Body::Person(p) => p.rows.len(),
             Body::Orders(o) => o.rows.len(),
             Body::Requests(q) => q.rows.len(),
             Body::Rooms(r) => r.rows.len(),
@@ -514,6 +515,7 @@ impl View {
                 w.u8(20);
                 p.write(&mut w);
             }
+            Body::Person(p) => { w.u8(21); p.write(&mut w); }
         }
         w.buf
     }
@@ -629,6 +631,7 @@ impl View {
             18 => Body::Activity(PaperView::read(&mut r)?),
             19 => Body::Work(super::work::WorkView::read(&mut r)?),
             20 => Body::Build(PaperView::read(&mut r)?),
+            21 => Body::Person(PaperView::read(&mut r)?),
             _ => return None,
         };
         r.done().then_some(View { title, scroll, manage, edit_perms, hidden_tabs, body })
