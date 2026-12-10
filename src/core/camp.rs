@@ -2181,6 +2181,7 @@ impl Camp {
         );
         let mut finished = false;
         for hit in &hits {
+            let hit_kind = w.hit_kind(hit);
             let was_down = self.rt.downed.contains(&id);
             let c = &mut self.colonists[i];
             if let Some(burn_src) = super::burns::BurnSource::from_damage_type(&hit.source).filter(|_| burn_settings.fire_burns) {
@@ -2198,11 +2199,11 @@ impl Camp {
                     *self.fires.burns.entry(id.0).or_default() += outcome.burn_points;
                 }
             } else {
-                super::body_armour::apply_hit(&mut c.body, &mut c.body_rng, hit, None);
+                super::body_armour::apply_hit_kind(&mut c.body, &mut c.body_rng, hit, None, 1.0, hit_kind);
             }
             // C: a hit on a colonist who was already down may finish them (theme B's roll).
             if was_down && !finished && c.body.death().is_none() {
-                let kind = match super::body::damage_kind(&hit.source, hit.weapon.as_deref(), hit.attacker.as_deref()) {
+                let kind = match hit_kind {
                     super::body::HitKind::Wound(d) => d,
                     _ => super::body::Damage::Blunt,
                 };

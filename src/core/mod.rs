@@ -1053,6 +1053,9 @@ pub trait World {
         let _ = c;
         Vec::new()
     }
+    fn hit_kind(&self, hit: &Hit) -> body::HitKind {
+        body::damage_kind(&hit.source, hit.weapon.as_deref(), hit.attacker.as_deref())
+    }
     /// Armour points and toughness worn per slot, in `Slot::ARMOUR` order; `None` where unknown (a hit
     /// then lands with the vanilla result).
     fn armour(&self, c: ColonistId) -> Option<[(f32, f32); 4]> {
