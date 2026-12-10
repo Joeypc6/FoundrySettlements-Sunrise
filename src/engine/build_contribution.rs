@@ -32,9 +32,6 @@ pub fn register(r: &mut dyn Registrar) {
         let player = cx.player().map_err(|e| format!("{e:?}"))?;
         let host = cx.server_host().map_err(|e| format!("{e:?}"))?;
         let result = contribute(host, player, ask);
-        if result.undelivered.is_some() {
-            log::error!("Foundry Settlements: could not queue contribution refund for {:032x}", player.uuid());
-        }
         if let Validation::Needed(item) = result.validation {
             let _ = player.action_bar(host, Validation::needed_message(&item));
         }
@@ -358,26 +355,21 @@ fn refund(host: &mut dyn ServerHost, player: PlayerRef, slot: u32, stack: ItemSt
 #[must_use]
 pub(crate) struct ContributionResult {
     pub validation: Validation,
-    pub undelivered: Option<Compound>,
 }
 
 pub(crate) fn contribute(host: &mut dyn ServerHost, player: PlayerRef, ask: ContributionRequest) -> ContributionResult {
     let Some(mut guard) = ContributionGuard::acquire(player.uuid(), ask.pos) else {
-        return ContributionResult { validation: Validation::Refused, undelivered: None };
+        return ContributionResult { validation: Validation::Refused };
     };
-    if !enabled() { return ContributionResult { validation: Validation::Refused, undelivered: None }; }
+    if !enabled() { return ContributionResult { validation: Validation::Refused }; }
     if super::contribution_refunds::pending(player.uuid()) || !with_state(|s| s.loaded) {
-        return ContributionResult { validation: Validation::Refused, undelivered: None };
+        return ContributionResult { validation: Validation::Refused };
     }
-    let mut undelivered = None;
-    let validation = contribute_inner(host, player, ask, &mut undelivered, &mut guard);
-    if let Some(raw) = undelivered.take() {
-        undelivered = super::contribution_refunds::queue(player.uuid(), raw).err();
-    }
-    ContributionResult { validation, undelivered }
+    let validation = contribute_inner(host, player, ask, &mut guard);
+    ContributionResult { validation }
 }
 
-fn contribute_inner(host: &mut dyn ServerHost, player: PlayerRef, ask: ContributionRequest, undelivered: &mut Option<Compound>, guard: &mut ContributionGuard) -> Validation {
+fn contribute_inner(host: &mut dyn ServerHost, player: PlayerRef, ask: ContributionRequest, guard: &mut ContributionGuard) -> Validation {
     let (camp, target) = match validate(host, player, ask) {
         Validation::Ready { camp, target } => (camp, target),
         other => return other,
@@ -423,21 +415,28 @@ fn contribute_inner(host: &mut dyn ServerHost, player: PlayerRef, ask: Contribut
     if !creative {
         let left = stack.count() - 1;
         let remaining = if left == 0 { None } else if stack.set_count(left).is_ok() { Some(stack) } else { return Validation::Refused };
-        if player.set_inventory_slot(host, slot, remaining).is_err() { return Validation::Refused; }
+        if !super::contribution_refunds::reserve(player.uuid(), raw) { return Validation::Refused; }
+        if player.set_inventory_slot(host, slot, remaining).is_err() {
+            super::contribution_refunds::finish_reservation(player.uuid(), true);
+            return Validation::Refused;
+        }
     }
     world::intend_state(&*host, ask.pos, state);
     let outcome = player.place_block(host, level, ask.pos, state, BlockFace::Up, true);
     let placed = match &outcome {
-        Ok(()) => true,
+        Ok(()) => {
+            if !creative { super::contribution_refunds::finish_reservation(player.uuid(), true); }
+            true
+        },
         Err(PlayerWorldRefusal::Unchanged) => {
-            if !creative && refund(host, player, slot, one.clone()).is_some() { *undelivered = Some(raw.clone()); }
+            if !creative { super::contribution_refunds::finish_reservation(player.uuid(), refund(host, player, slot, one.clone()).is_none()); }
             level.block_state(&*host, ask.pos) == Some(state) && companion.is_none_or(|(pos, key, value)| {
                 host.block_states().metadata().and_then(|meta| meta.with(state, key, value).ok())
                     .is_some_and(|expected| level.block_state(&*host, pos) == Some(expected))
             })
         }
         Err(_) => {
-            if !creative && refund(host, player, slot, one).is_some() { *undelivered = Some(raw); }
+            if !creative { super::contribution_refunds::finish_reservation(player.uuid(), refund(host, player, slot, one).is_none()); }
             false
         }
     };
@@ -647,10 +646,8 @@ mod tests {
         assert!(active.reserve_companion(Some(companion)));
         let nested = contribute(&mut host, first, ask);
         assert!(matches!(nested.validation, Validation::Refused));
-        assert!(nested.undelivered.is_none());
         let collision = contribute(&mut host, second, ContributionRequest { pos: companion, ..ask });
         assert!(matches!(collision.validation, Validation::Refused));
-        assert!(collision.undelivered.is_none());
     }
 
     #[test]

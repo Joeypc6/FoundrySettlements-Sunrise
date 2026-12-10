@@ -22,6 +22,7 @@ pub(crate) fn pending(uuid: u128) -> bool {
     with_state(|state| state.contribution_refunds.get(&key(uuid)).is_some() || state.contribution_refunds_in_flight.contains_key(&uuid))
 }
 
+#[cfg(test)]
 fn queue_in(state: &mut State, uuid: u128, raw: Compound) -> Result<(), Compound> {
     if !state.loaded || state.contribution_refunds.get(&key(uuid)).is_some() || state.contribution_refunds_in_flight.contains_key(&uuid) {
         return Err(raw);
@@ -31,8 +32,21 @@ fn queue_in(state: &mut State, uuid: u128, raw: Compound) -> Result<(), Compound
     Ok(())
 }
 
-pub(crate) fn queue(uuid: u128, raw: Compound) -> Result<(), Compound> {
-    with_state(|state| queue_in(state, uuid, raw))
+fn reserve_in(state: &mut State, uuid: u128, raw: Compound) -> bool {
+    if !state.loaded || state.contribution_refunds.get(&key(uuid)).is_some() || state.contribution_refunds_in_flight.contains_key(&uuid) {
+        return false;
+    }
+    state.contribution_refunds_in_flight.insert(uuid, Tag::Compound(raw));
+    state.dirty = true;
+    true
+}
+
+pub(crate) fn reserve(uuid: u128, raw: Compound) -> bool {
+    with_state(|state| reserve_in(state, uuid, raw))
+}
+
+pub(crate) fn finish_reservation(uuid: u128, delivered: bool) {
+    with_state(|state| finish(state, uuid, delivered, false));
 }
 
 fn take(state: &mut State, uuid: u128) -> Option<Tag> {
@@ -107,6 +121,35 @@ mod tests {
         stack.insert(JavaString::from("components"), Tag::Compound(components));
         stack.insert(JavaString::from("count"), Tag::Int(1));
         stack
+    }
+
+    #[test]
+    fn reserved_item_is_saved_but_not_retried_until_finalized() {
+        let mut state = State::default();
+        state.loaded = true;
+        let raw = entry();
+        assert!(reserve_in(&mut state, 42, raw.clone()));
+        assert!(!reserve_in(&mut state, 42, raw.clone()));
+        assert!(take(&mut state, 42).is_none());
+        let mut snapshot = Compound::new();
+        save(&mut snapshot, &state);
+        let mut reloaded = State::default();
+        load(&snapshot, &mut reloaded);
+        assert_eq!(take(&mut reloaded, 42), Some(Tag::Compound(raw.clone())));
+        finish(&mut state, 42, false, false);
+        assert_eq!(take(&mut state, 42), Some(Tag::Compound(raw)));
+        finish(&mut state, 42, true, false);
+        assert!(take(&mut state, 42).is_none());
+    }
+
+    #[test]
+    fn refused_withdrawal_releases_reservation_without_refund() {
+        let mut state = State::default();
+        state.loaded = true;
+        assert!(reserve_in(&mut state, 43, entry()));
+        finish(&mut state, 43, true, false);
+        assert!(take(&mut state, 43).is_none());
+        assert!(reserve_in(&mut state, 43, entry()));
     }
 
     #[test]
