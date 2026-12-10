@@ -55,6 +55,10 @@ pub fn layers(wound: WoundVisual, gore: bool) -> Vec<Layer> {
     result
 }
 
+impl Layer {
+    pub fn wraps_all_faces(self) -> bool { matches!(self.sprite, "bandage_limb" | "bandage_limb_blood" | "bandage_diagonal" | "bandage_diagonal_blood") }
+}
+
 pub fn texture_id(layer: Layer) -> String { format!("foundry_settlements:entity/citizen/wounds/{}", layer.sprite) }
 
 #[cfg(test)]
@@ -92,6 +96,16 @@ mod tests {
         visual.tended = true;
         assert_eq!(layers(visual, true)[0].sprite, "bandage_diagonal_blood");
         assert_eq!(layers(w(WoundKind::Cut), false)[0].sprite, "faint_mark");
+    }
+    #[test]
+    fn bandages_wrap_all_faces() {
+        for area in [BodyArea::Limb, BodyArea::HeadOrTorso] {
+            for gore in [false, true] {
+                let mut visual = w(WoundKind::Bleeding); visual.area = area; visual.tended = true;
+                assert!(layers(visual, gore)[0].wraps_all_faces());
+            }
+        }
+        assert!(!layers(w(WoundKind::Cut), true)[0].wraps_all_faces());
     }
     #[test]
     fn every_selected_sprite_exists() {
