@@ -3,6 +3,10 @@ use super::{ColonistId, Reason, Slot, World};
 
 pub const MIN_HAND_EFFICIENCY: f32 = 0.25;
 
+pub fn threshold(rules: &super::rules::Rules) -> f32 {
+    rules.hand_min_efficiency_percent.clamp(0, 100) as f32 / 100.0
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Requirement {
     Single,
@@ -48,8 +52,8 @@ pub fn working_hands(body: &Body, min_efficiency: f32) -> WorkingHands {
     WorkingHands { left: works(body, Side::Left, min_efficiency), right: works(body, Side::Right, min_efficiency) }
 }
 
-pub fn check_equip(body: &Body, slot: Slot, item: Option<&str>) -> Result<(), Reason> {
-    let hands = working_hands(body, MIN_HAND_EFFICIENCY);
+pub fn check_equip(body: &Body, slot: Slot, item: Option<&str>, min_efficiency: f32) -> Result<(), Reason> {
+    let hands = working_hands(body, min_efficiency);
     let allowed = item.is_none() || match slot {
         Slot::MainHand => hands.main_hand().is_some(),
         Slot::OffHand => hands.off_hand().is_some(),
@@ -58,8 +62,8 @@ pub fn check_equip(body: &Body, slot: Slot, item: Option<&str>) -> Result<(), Re
     if allowed { Ok(()) } else { Err(Reason::Refused("no crew hands".into())) }
 }
 
-pub fn equip(body: &Body, world: &mut dyn World, id: ColonistId, slot: Slot, item: Option<&str>) -> Result<(), Reason> {
-    check_equip(body, slot, item)?;
+pub fn equip(body: &Body, world: &mut dyn World, id: ColonistId, slot: Slot, item: Option<&str>, min_efficiency: f32) -> Result<(), Reason> {
+    check_equip(body, slot, item, min_efficiency)?;
     world.equip(id, slot, item)
 }
 
@@ -68,6 +72,20 @@ mod tests {
     use super::*;
 
     fn hands(body: &Body) -> WorkingHands { working_hands(body, MIN_HAND_EFFICIENCY) }
+
+    #[test]
+    fn configured_threshold_changes_working_hands() {
+        let mut body = Body::new();
+        let arm = body.find(Kind::Arm, Side::Right).unwrap();
+        body.parts[arm].scar = 0.7;
+        let mut rules = super::super::rules::Rules::default();
+        assert!(working_hands(&body, threshold(&rules)).right);
+        rules.set("hand_min_efficiency_percent", "40").unwrap();
+        assert!(!working_hands(&body, threshold(&rules)).right);
+        rules.set("hand_min_efficiency_percent", "0").unwrap();
+        body.force_state(arm, State::Missing);
+        assert!(!working_hands(&body, threshold(&rules)).right);
+    }
 
     #[test]
     fn healthy_and_missing_hands_select_the_usable_side() {
@@ -124,12 +142,12 @@ mod tests {
     fn equip_slots_follow_working_hands_and_allow_clearing() {
         let mut body = Body::new();
         body.force_state(body.find(Kind::Arm, Side::Right).unwrap(), State::Missing);
-        assert!(check_equip(&body, Slot::MainHand, Some("sword")).is_ok());
-        assert!(check_equip(&body, Slot::OffHand, Some("shield")).is_err());
-        assert!(check_equip(&body, Slot::OffHand, None).is_ok());
+        assert!(check_equip(&body, Slot::MainHand, Some("sword"), MIN_HAND_EFFICIENCY).is_ok());
+        assert!(check_equip(&body, Slot::OffHand, Some("shield"), MIN_HAND_EFFICIENCY).is_err());
+        assert!(check_equip(&body, Slot::OffHand, None, MIN_HAND_EFFICIENCY).is_ok());
         body.force_state(body.find(Kind::Arm, Side::Left).unwrap(), State::Missing);
-        assert!(check_equip(&body, Slot::MainHand, Some("sword")).is_err());
-        assert!(check_equip(&body, Slot::MainHand, None).is_ok());
-        assert!(check_equip(&body, Slot::Head, Some("helmet")).is_ok());
+        assert!(check_equip(&body, Slot::MainHand, Some("sword"), MIN_HAND_EFFICIENCY).is_err());
+        assert!(check_equip(&body, Slot::MainHand, None, MIN_HAND_EFFICIENCY).is_ok());
+        assert!(check_equip(&body, Slot::Head, Some("helmet"), MIN_HAND_EFFICIENCY).is_ok());
     }
 }

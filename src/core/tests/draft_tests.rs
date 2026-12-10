@@ -250,6 +250,28 @@ fn an_archer_shoots_from_range_without_closing_and_holds_fire_behind_a_colonist(
 }
 
 #[test]
+fn ranged_planning_and_attack_follow_live_threshold_changes() {
+    use crate::core::body::{Kind, Side};
+    let (mut camp, mut m) = camp(1);
+    let id = archer(&mut m, &camp, 16);
+    camp.colonists[0].hired = Some(Work::Hunt);
+    let arm = camp.colonists[0].body.find(Kind::Arm, Side::Left).unwrap();
+    camp.colonists[0].body.parts[arm].scar = 0.7;
+    zombie(&mut m, [10.0, 64.0, 0.5]);
+    camp.rt.threats = m.creatures.clone();
+    let at = m.pos[&id];
+    assert!(camp.shoot_stage(0, &mut m, at, 9, 0));
+    assert!(camp.bow_draw_cue(id, 0).is_some());
+    camp.rt.rules.set("hand_min_efficiency_percent", "40").unwrap();
+    assert!(camp.plan_bow(0, &m, 0).is_none());
+    assert!(!camp.shoot_stage(0, &mut m, at, 9, 1));
+    assert!(camp.bow_draw_cue(id, 1).is_none());
+    camp.rt.rules.set("hand_min_efficiency_percent", "20").unwrap();
+    assert!(camp.shoot_stage(0, &mut m, at, 9, 2));
+    assert!(camp.bow_draw_cue(id, 2).is_some());
+}
+
+#[test]
 fn ranged_action_and_planning_follow_current_working_hands() {
     use crate::core::body::{Kind, Side, State};
 
@@ -264,9 +286,9 @@ fn ranged_action_and_planning_follow_current_working_hands() {
     let at = m.pos[&id];
     let left = camp.colonists[0].body.find(Kind::Hand, Side::Left).unwrap();
     let right = camp.colonists[0].body.find(Kind::Hand, Side::Right).unwrap();
-    assert!(crate::core::ranged::weapon_for(&m, id, &camp.colonists[0].body).is_some());
+    assert!(crate::core::ranged::weapon_for(&m, id, &camp.colonists[0].body, crate::core::hand_use::MIN_HAND_EFFICIENCY).is_some());
     camp.colonists[0].body.force_state(left, State::Missing);
-    assert!(crate::core::ranged::weapon_for(&m, id, &camp.colonists[0].body).is_none());
+    assert!(crate::core::ranged::weapon_for(&m, id, &camp.colonists[0].body, crate::core::hand_use::MIN_HAND_EFFICIENCY).is_none());
     assert!(camp.plan_bow(0, &m, 0).is_none());
     assert!(!camp.shoot_stage(0, &mut m, at, 9, 0));
     camp.colonists[0].body.force_state(right, State::Missing);
@@ -275,7 +297,7 @@ fn ranged_action_and_planning_follow_current_working_hands() {
     camp.colonists[0].body.force_state(left, State::Fitted { item: "prosthetic_hand".into(), efficiency: 1.0 });
     assert!(!camp.shoot_stage(0, &mut m, at, 9, 0));
     camp.colonists[0].body.force_state(right, State::Fitted { item: "prosthetic_hand".into(), efficiency: 1.0 });
-    assert!(crate::core::ranged::weapon_for(&m, id, &camp.colonists[0].body).is_some());
+    assert!(crate::core::ranged::weapon_for(&m, id, &camp.colonists[0].body, crate::core::hand_use::MIN_HAND_EFFICIENCY).is_some());
     assert!(camp.plan_bow(0, &m, 0).is_some());
     m.cargo.get_mut(&id).unwrap().insert(ARROW.into(), 16);
     assert!(camp.shoot_stage(0, &mut m, at, 9, 0));
@@ -292,6 +314,79 @@ fn ranged_action_and_planning_follow_current_working_hands() {
     assert!(m.shots.is_empty());
     assert!(camp.shoot_stage(0, &mut m, at, 9, 41));
     assert_eq!(m.shots.len(), 1);
+}
+
+#[test]
+fn archer_switches_at_close_range_and_draws_afresh_after_retreat() {
+    let (mut camp, mut m) = camp(1);
+    let id = archer(&mut m, &camp, 8);
+    m.cargo.entry(id).or_default().insert("minecraft:iron_sword".into(), 1);
+    zombie(&mut m, [10.0, 64.0, 0.5]);
+    camp.rt.threats = m.creatures.clone();
+    let threat = camp.rt.threats[0].clone();
+    camp.engage(0, &threat, 0);
+    let at = m.pos[&id];
+    camp.run_stage(0, &mut m, at, 0);
+    assert!(camp.bow_draw_cue(id, 0).is_some());
+    camp.rt.threats[0].pos = [2.0, 64.0, 0.5];
+    camp.run_stage(0, &mut m, at, 1);
+    assert_eq!(m.equipment[&id][&Slot::MainHand], "minecraft:iron_sword");
+    assert!(camp.bow_draw_cue(id, 1).is_none());
+    camp.rt.threats[0].pos = [4.0, 64.0, 0.5];
+    camp.run_stage(0, &mut m, at, 2);
+    assert_eq!(m.equipment[&id][&Slot::MainHand], "minecraft:iron_sword");
+    camp.rt.threats[0].pos = [10.0, 64.0, 0.5];
+    camp.run_stage(0, &mut m, at, 3);
+    assert_eq!(m.equipment[&id][&Slot::MainHand], "minecraft:bow");
+    assert!(camp.bow_draw_cue(id, 3).is_some());
+    camp.run_stage(0, &mut m, at, 20);
+    assert!(m.shots.is_empty());
+    camp.run_stage(0, &mut m, at, 23);
+    assert_eq!(m.shots.len(), 1);
+}
+
+#[test]
+fn archer_failed_switch_keeps_the_ranged_policy() {
+    let (mut camp, mut m) = camp(1);
+    let id = archer(&mut m, &camp, 8);
+    m.cargo.entry(id).or_default().insert("minecraft:iron_sword".into(), 1);
+    m.refuse_ranged_switch = true;
+    zombie(&mut m, [2.0, 64.0, 0.5]);
+    camp.rt.threats = m.creatures.clone();
+    let threat = camp.rt.threats[0].clone();
+    camp.engage(0, &threat, 0);
+    let at = m.pos[&id];
+    camp.run_stage(0, &mut m, at, 0);
+    assert_eq!(m.equipment[&id][&Slot::MainHand], "minecraft:bow");
+    assert!(m.target.contains_key(&id));
+}
+
+#[test]
+fn archer_waits_for_two_hands_and_a_successful_restore() {
+    use crate::core::body::{Kind, Side, State};
+    let (mut camp, mut m) = camp(1);
+    let id = archer(&mut m, &camp, 8);
+    m.cargo.entry(id).or_default().insert("minecraft:iron_sword".into(), 1);
+    zombie(&mut m, [2.0, 64.0, 0.5]);
+    camp.rt.threats = m.creatures.clone();
+    let threat = camp.rt.threats[0].clone();
+    camp.engage(0, &threat, 0);
+    let at = m.pos[&id];
+    camp.run_stage(0, &mut m, at, 0);
+    let left = camp.colonists[0].body.find(Kind::Arm, Side::Left).unwrap();
+    camp.colonists[0].body.force_state(left, State::Missing);
+    camp.rt.threats[0].pos = [10.0, 64.0, 0.5];
+    camp.run_stage(0, &mut m, at, 1);
+    assert_eq!(m.equipment[&id][&Slot::MainHand], "minecraft:iron_sword");
+    camp.colonists[0].body.force_state(left, State::Fitted { item: "prosthetic_hand".into(), efficiency: 1.0 });
+    m.refuse_ranged_switch = true;
+    camp.run_stage(0, &mut m, at, 2);
+    assert_eq!(m.equipment[&id][&Slot::MainHand], "minecraft:iron_sword");
+    assert!(camp.bow_draw_cue(id, 2).is_none());
+    m.refuse_ranged_switch = false;
+    camp.run_stage(0, &mut m, at, 3);
+    assert_eq!(m.equipment[&id][&Slot::MainHand], "minecraft:bow");
+    assert!(camp.bow_draw_cue(id, 3).is_some());
 }
 
 #[test]

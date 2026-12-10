@@ -140,7 +140,7 @@ fn each_squad(host: &mut dyn ServerHost, level: LevelRef, now: u64, player: u128
         for camp in camps.iter_mut().filter(|c| commands(c, player, bypass)) {
             let uuids: HashMap<_, _> = camp.colonists.iter().map(|c| (c.id, c.uuid)).collect();
             let entities = uuids.iter().filter_map(|(id, u)| Some((*id, level.entity_by_uuid(&*host, EntityUuid(*u))?))).collect();
-            let w = world::SunriseWorld { host: RefCell::new(&mut *host), level, entities, cargo: &mut *cargo, known: RefCell::new(&mut *creatures), uuids, hands: None, time: now, night: false, power: None };
+            let w = world::SunriseWorld { traversal: camp.colonists.iter().map(|c| (c.id, c.body.traversal())).collect(), host: RefCell::new(&mut *host), level, entities, cargo: &mut *cargo, known: RefCell::new(&mut *creatures), uuids, hands: None, time: now, night: false, power: None };
             let Some(result) = order(camp, &w) else { continue };
             *dirty = true;
             if answer != Some(Ok(())) {

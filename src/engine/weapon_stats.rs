@@ -1,5 +1,5 @@
 use crate::core::body::Body;
-use crate::core::hand_use::{working_hands, Requirement, MIN_HAND_EFFICIENCY};
+use crate::core::hand_use::{working_hands, Requirement};
 use mod_api::{AttributeOperation, ComponentId, EquipmentSlot, Host, ItemResource, ItemStack, JavaString, LivingRef, Tag};
 use crate::core::attack_speed::{self, Modifier, Operation};
 use std::ops::ControlFlow;
@@ -67,21 +67,29 @@ pub(super) fn melee_pace(host: &dyn Host, living: LivingRef, stack: Option<&Item
     Ok(attack_speed::pace(&modifiers))
 }
 
-pub(super) fn equipped_melee_stack(host: &dyn Host, living: LivingRef, body: &Body) -> Result<Option<ItemStack>, ()> {
-    let equipped = living.with_equipment(host, EquipmentSlot::MainHand, |view| view.project()).ok_or(())?;
-    melee_stack(body, equipped)
+pub(super) fn equipped_melee_stack(host: &dyn Host, living: LivingRef, body: &Body, min_efficiency: f32) -> Result<Option<ItemStack>, ()> {
+    melee_stack(body, read_main_hand(host, living)?, min_efficiency)
 }
 
-pub(super) fn melee_stack(body: &Body, equipped: Option<ItemStack>) -> Result<Option<ItemStack>, ()> {
-    if working_hands(body, MIN_HAND_EFFICIENCY).supports(Requirement::Single) {
+pub(super) fn read_main_hand(host: &dyn Host, living: LivingRef) -> Result<Option<ItemStack>, ()> {
+    main_hand_read(host.living(living.entity()).is_some(), living.with_equipment(host, EquipmentSlot::MainHand, |view| view.project()))
+}
+
+fn main_hand_read(valid: bool, equipped: Option<Option<ItemStack>>) -> Result<Option<ItemStack>, ()> {
+    if !valid { return Err(()); }
+    match equipped { None => Ok(None), Some(stack) => stack.map(Some).ok_or(()) }
+}
+
+pub(super) fn melee_stack(body: &Body, equipped: Option<ItemStack>, min_efficiency: f32) -> Result<Option<ItemStack>, ()> {
+    if working_hands(body, min_efficiency).supports(Requirement::Single) {
         Ok(equipped)
     } else {
         Err(())
     }
 }
 
-pub(super) fn shield_hand_available(body: &Body) -> bool {
-    working_hands(body, MIN_HAND_EFFICIENCY).supports(Requirement::WeaponAndShield)
+pub(super) fn shield_hand_available(body: &Body, min_efficiency: f32) -> bool {
+    working_hands(body, min_efficiency).supports(Requirement::WeaponAndShield)
 }
 
 pub(super) fn returned_melee_stack(original: Option<ItemStack>, result: Result<Option<ItemStack>, ()>) -> Option<ItemStack> {
@@ -143,20 +151,34 @@ mod tests {
         let component = ComponentId::new("minecraft:damage").unwrap();
         let resource = ItemResource::of(&stack).with_component(&host, &component, Tag::Int(7)).unwrap();
         let stack = resource.to_stack(1).unwrap();
-        let selected = melee_stack(&Body::new(), Some(stack)).unwrap().unwrap();
+        let selected = melee_stack(&Body::new(), Some(stack), 0.25).unwrap().unwrap();
         assert!(resource.matches(&selected));
         assert_eq!(ItemResource::of(&selected).component(&component), Some(Tag::Int(7)));
     }
 
     #[test]
+    fn equipment_read_distinguishes_empty_stale_and_failed_projection() {
+        let body = Body::new();
+        assert!(matches!(melee_stack(&body, main_hand_read(true, None).unwrap(), 0.25), Ok(None)));
+        assert!(main_hand_read(false, None).is_err());
+        assert!(main_hand_read(true, Some(None)).is_err());
+        let mut handless = Body::new();
+        for side in [Side::Left, Side::Right] {
+            let hand = handless.find(Kind::Hand, side).unwrap();
+            handless.force_state(hand, State::Missing);
+        }
+        assert!(melee_stack(&handless, main_hand_read(true, None).unwrap(), 0.25).is_err());
+    }
+
+    #[test]
     fn melee_requires_one_working_hand_and_allows_unarmed() {
         let mut body = Body::new();
-        assert!(matches!(melee_stack(&body, None), Ok(None)));
+        assert!(matches!(melee_stack(&body, None, 0.25), Ok(None)));
         for side in [Side::Left, Side::Right] {
             let hand = body.find(Kind::Hand, side).unwrap();
             body.force_state(hand, State::Missing);
         }
-        assert!(melee_stack(&body, None).is_err());
+        assert!(melee_stack(&body, None, 0.25).is_err());
     }
 
     #[test]
@@ -179,10 +201,23 @@ mod tests {
     #[test]
     fn shield_requires_both_hands() {
         let mut body = Body::new();
-        assert!(shield_hand_available(&body));
+        assert!(shield_hand_available(&body, 0.25));
         let hand = body.find(Kind::Hand, Side::Left).unwrap();
         body.force_state(hand, State::Missing);
-        assert!(!shield_hand_available(&body));
-        assert!(melee_stack(&body, None).is_ok());
+        assert!(!shield_hand_available(&body, 0.25));
+        assert!(melee_stack(&body, None, 0.25).is_ok());
+    }
+
+    #[test]
+    fn melee_and_shield_follow_configured_threshold() {
+        let mut body = Body::new();
+        for side in [Side::Left, Side::Right] {
+            let hand = body.find(Kind::Hand, side).unwrap();
+            body.force_state(hand, State::Fitted { item: "test:hand".into(), efficiency: 0.4 });
+        }
+        assert!(melee_stack(&body, None, 0.4).is_ok());
+        assert!(shield_hand_available(&body, 0.4));
+        assert!(melee_stack(&body, None, 0.5).is_err());
+        assert!(!shield_hand_available(&body, 0.5));
     }
 }

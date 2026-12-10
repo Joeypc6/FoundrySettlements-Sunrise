@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 #[serde(default)]
 pub struct Rules {
     pub ghost_contribute: bool,
+    pub hand_min_efficiency_percent: i32,
     /// Chunks between colonies (MineColonies `minColonyDistance`).
     pub min_colony_distance: i32,
     /// Chunks claimed around the hall of a new colony (`initialColonySize`).
@@ -366,6 +367,7 @@ impl Default for Rules {
     fn default() -> Rules {
         Rules {
             ghost_contribute: false,
+            hand_min_efficiency_percent: 25,
             min_colony_distance: 8,
             initial_colony_size: super::claims::CLAIM_RADIUS,
             max_colony_size: 20,
@@ -611,8 +613,9 @@ enum Kind {
     Choice(&'static [&'static str]),
 }
 
-const KEYS: [(&str, Kind); 224] = [
+const KEYS: [(&str, Kind); 225] = [
     ("ghost_contribute", Kind::Bool),
+    ("hand_min_efficiency_percent", Kind::Int(0, 100)),
     ("min_colony_distance", Kind::Int(1, 200)),
     ("initial_colony_size", Kind::Int(1, 15)),
     ("max_colony_size", Kind::Int(1, 250)),
@@ -863,6 +866,7 @@ const KEYS: [(&str, Kind); 224] = [
 impl Rules {
     fn int_mut(&mut self, key: &str) -> Option<&mut i32> {
         Some(match key {
+            "hand_min_efficiency_percent" => &mut self.hand_min_efficiency_percent,
             "min_colony_distance" => &mut self.min_colony_distance,
             "initial_colony_size" => &mut self.initial_colony_size,
             "max_colony_size" => &mut self.max_colony_size,
@@ -1208,6 +1212,8 @@ impl Rules {
 
     /// Decodes saved rules; unreadable text gives the defaults.
     pub fn decode(text: &str) -> Rules {
-        serde_json::from_str(text).unwrap_or_default()
+        let mut rules: Rules = serde_json::from_str(text).unwrap_or_default();
+        rules.hand_min_efficiency_percent = rules.hand_min_efficiency_percent.clamp(0, 100);
+        rules
     }
 }
