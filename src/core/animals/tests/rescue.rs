@@ -262,12 +262,19 @@ fn animal_bed_assets_and_recipe_match_spec() {
     }
     let model = std::fs::read_to_string(root.join("assets/foundry_settlements/models/block/animal_bed.json")).unwrap();
     assert!(model.contains("foundry_settlements:block/prison_wood"));
-    assert!(model.contains("foundry_settlements:block/prison_iron"));
+    assert!(!model.contains("prison_iron"), "animal beds must have no iron hardware");
     assert!(model.contains("foundry_settlements:block/prisoner_mattress"));
     assert!(model.contains("foundry_settlements:block/prisoner_blanket"));
     assert!(model.contains("foundry_settlements:block/prisoner_pillow"));
     assert!(model.matches("\"from\"").count() >= 16, "animal bed must use a multipart model");
     assert!(!model.contains("hay_block"), "placeholder hay_block texture must be gone");
+
+    let support: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(
+        root.join("data/foundry_settlements/sunrise/block/animal_bed.json"),
+    ).unwrap()).unwrap();
+    let shapes = support["shapes"]["default"].as_array().unwrap();
+    assert!(shapes.iter().any(|shape| shape[4] == 3.5 / 16.0), "center support must stop at y=3.5");
+    assert!(shapes.iter().any(|shape| shape[4] == 6.0 / 16.0), "padded rim support must reach y=6");
 
     let recipe = std::fs::read_to_string(root.join("data/foundry_settlements/recipe/animal_bed.json")).unwrap();
     assert!(recipe.contains("#minecraft:wool"));
