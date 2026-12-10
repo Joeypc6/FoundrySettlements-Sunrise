@@ -55,6 +55,7 @@ pub enum ClientAction {
     ClickRemove { zone_id: Option<u32> },
     SelectStockpile { session: u64, zone_id: Option<u32> },
     Rename { session: u64, camp: (String, String), zone_id: u32, name: String },
+    CancelRename { session: u64 },
     Cancel,
 }
 

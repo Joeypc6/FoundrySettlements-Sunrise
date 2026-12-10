@@ -38,8 +38,9 @@ struct ServerSession {
 
 static NEXT_SESSION: AtomicU64 = AtomicU64::new(1);
 static RENAME_SCREEN: AtomicBool = AtomicBool::new(false);
-static OPEN_RENAME: AtomicBool = AtomicBool::new(false);
-static CLOSE_RENAME: AtomicBool = AtomicBool::new(false);
+static OPEN_RENAME: AtomicU64 = AtomicU64::new(0);
+static EDITOR_RENAME: AtomicU64 = AtomicU64::new(0);
+static CLOSE_RENAME: AtomicU64 = AtomicU64::new(0);
 static SESSIONS: Mutex<Option<HashMap<u128, ServerSession>>> = Mutex::new(None);
 static CLIENT: Mutex<Option<SyncPacket>> = Mutex::new(None);
 static OVERLAY: Mutex<Option<(OverlayPacket, u32)>> = Mutex::new(None);
@@ -54,6 +55,14 @@ struct OverlayPacket {
 
 fn same_session(request: u64, current: u64) -> bool {
     request != 0 && request == current
+}
+
+fn rename_session_matches(request: u64, current: u64, mode: ZoneToolMode) -> bool {
+    same_session(request, current) && matches!(mode, ZoneToolMode::RenameStockpile { pending: Some(_) })
+}
+
+fn opens_rename(previous: Option<&SyncPacket>, packet: &SyncPacket) -> bool {
+    matches!(packet.active, Some(ZoneToolMode::RenameStockpile { pending: Some(_) })) && previous.is_some_and(|old| old.session != 0 && old.session == packet.session && matches!(old.active, Some(ZoneToolMode::RenameStockpile { pending: None })))
 }
 
 fn visible(always: bool, build_open: bool, key_down: bool, tool_active: bool) -> bool {
@@ -184,8 +193,9 @@ pub fn reset() {
 
 pub fn clear_client() {
     RENAME_SCREEN.store(false, Ordering::Relaxed);
-    OPEN_RENAME.store(false, Ordering::Relaxed);
-    CLOSE_RENAME.store(false, Ordering::Relaxed);
+    OPEN_RENAME.store(0, Ordering::Relaxed);
+    EDITOR_RENAME.store(0, Ordering::Relaxed);
+    CLOSE_RENAME.store(0, Ordering::Relaxed);
     *CLIENT_LEVEL.lock().unwrap_or_else(|e| e.into_inner()) = None;
     *OVERLAY.lock().unwrap_or_else(|e| e.into_inner()) = None;
     *CLIENT.lock().unwrap_or_else(|e| e.into_inner()) = None;
@@ -235,16 +245,23 @@ pub fn client_tick(host: &mut dyn ClientHost) {
         changed
     };
     if changed || level.is_none() {
-        OPEN_RENAME.store(false, Ordering::Relaxed);
+        OPEN_RENAME.store(0, Ordering::Relaxed);
+        EDITOR_RENAME.store(0, Ordering::Relaxed);
+        CLOSE_RENAME.store(0, Ordering::Relaxed);
         *OVERLAY.lock().unwrap_or_else(|e| e.into_inner()) = None;
         *CLIENT.lock().unwrap_or_else(|e| e.into_inner()) = None;
         return;
     }
-    if host.mod_screen().is_none() && OPEN_RENAME.swap(false, Ordering::Relaxed) {
-        RENAME_SCREEN.store(true, Ordering::Relaxed);
-        if !host.mod_screen_open(MOD_ID) { RENAME_SCREEN.store(false, Ordering::Relaxed); }
+    if host.mod_screen().is_none() {
+        let nonce = OPEN_RENAME.swap(0, Ordering::Relaxed);
+        let current = CLIENT.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|state| state.active.is_some_and(|mode| rename_session_matches(nonce, state.session, mode)));
+        if current {
+            RENAME_SCREEN.store(true, Ordering::Relaxed);
+            if !host.mod_screen_open(MOD_ID) { RENAME_SCREEN.store(false, Ordering::Relaxed); }
+        }
     }
-    if CLOSE_RENAME.swap(false, Ordering::Relaxed) { send_action(host, &ClientAction::Cancel); }
+    let nonce = CLOSE_RENAME.swap(0, Ordering::Relaxed);
+    if nonce != 0 { send_action(host, &ClientAction::CancelRename { session: nonce }); }
     let mut overlay = OVERLAY.lock().unwrap_or_else(|e| e.into_inner());
     if let Some((_, ttl)) = overlay.as_mut() {
         *ttl = ttl.saturating_sub(1);
@@ -269,6 +286,14 @@ fn handle_action(host: &mut dyn ServerHost, player: PlayerRef, action: ClientAct
         send_inactive(host, player);
         return;
     };
+
+    if let ClientAction::CancelRename { session: nonce } = action {
+        if rename_session_matches(nonce, session.nonce, session.mode) {
+            forget(uuid);
+            send_inactive(host, player);
+        }
+        return;
+    }
 
     if matches!(action, ClientAction::Cancel) {
         let next = cancel_mode(session.mode);
@@ -500,9 +525,10 @@ fn handle_action(host: &mut dyn ServerHost, player: PlayerRef, action: ClientAct
 
 fn apply_sync(packet: SyncPacket) {
     let mut guard = CLIENT.lock().unwrap_or_else(|e| e.into_inner());
-    if matches!(packet.active, Some(ZoneToolMode::RenameStockpile { pending: Some(_) })) && guard.as_ref().is_some_and(|old| old.session != 0 && old.session == packet.session && matches!(old.active, Some(ZoneToolMode::RenameStockpile { pending: None }))) { OPEN_RENAME.store(true, Ordering::Relaxed); }
+    if opens_rename(guard.as_ref(), &packet) { OPEN_RENAME.store(packet.session, Ordering::Relaxed); }
+    else if guard.as_ref().is_some_and(|old| old.session != packet.session || old.active != packet.active) { OPEN_RENAME.store(0, Ordering::Relaxed); }
     if packet.active.is_none() {
-        OPEN_RENAME.store(false, Ordering::Relaxed);
+        OPEN_RENAME.store(0, Ordering::Relaxed);
         *guard = None;
     } else {
         *guard = Some(packet);
@@ -607,9 +633,10 @@ pub fn screen_init(event: &mut ScreenInitPostEvent<'_>) {
     if !is_rename_screen(event.screen) { return; }
     let selected = CLIENT.lock().unwrap_or_else(|e| e.into_inner()).as_ref().and_then(|state| {
         let Some(ZoneToolMode::Remove { pending: Some(id) } | ZoneToolMode::RenameStockpile { pending: Some(id) }) = state.active else { return None };
-        state.zones.iter().find(|zone| zone.id == id).and_then(|_| state.camp.clone().map(|camp| (id, camp, state.session)))
+        state.zones.iter().find(|zone| zone.id == id).and_then(|_| state.camp.clone().map(|camp| (id, camp, state.session, matches!(state.active, Some(ZoneToolMode::RenameStockpile { .. })))))
     });
-    let Some((id, camp, session)) = selected else { return };
+    let Some((id, camp, session, rename_stockpile)) = selected else { return };
+    EDITOR_RENAME.store(if rename_stockpile { session } else { 0 }, Ordering::Relaxed);
     let [x, y] = paper_origin(event.screen.rect);
     let field = TextField::new([x + 90.0, y + 104.0, 220.0, 20.0], 48)
         .hint(tr!("ui.foundry_settlements.zone_rename_hint", "Zone name - press Enter"))
@@ -640,7 +667,8 @@ pub fn screen_background(host: &dyn ClientHost, event: &mut ScreenRenderBackgrou
 pub fn screen_closing(event: &ScreenClosingEvent<'_>) {
     if is_rename_screen(event.screen) {
         RENAME_SCREEN.store(false, Ordering::Relaxed);
-        if matches!(CLIENT.lock().unwrap_or_else(|e| e.into_inner()).as_ref().and_then(|s| s.active), Some(ZoneToolMode::RenameStockpile { .. })) { CLOSE_RENAME.store(true, Ordering::Relaxed); }
+        let nonce = EDITOR_RENAME.swap(0, Ordering::Relaxed);
+        if nonce != 0 { CLOSE_RENAME.store(nonce, Ordering::Relaxed); }
     }
 }
 
@@ -746,7 +774,31 @@ pub fn draw(host: &dyn ClientHost, draw: &mut dyn WorldDrawContext) {
 
 #[cfg(test)]
 mod overlay_tests {
-    use super::{paper_origin, same_session, visible};
+    use super::{opens_rename, paper_origin, rename_session_matches, same_session, visible};
+    use crate::core::zone_tool::{SyncPacket, ZoneToolMode};
+
+    #[test]
+    fn closing_editor_cannot_cancel_a_replacement_session_or_other_mode() {
+        let rename = ZoneToolMode::RenameStockpile { pending: Some(7) };
+        assert!(rename_session_matches(42, 42, rename));
+        assert!(!rename_session_matches(42, 43, rename));
+        assert!(!rename_session_matches(0, 0, rename));
+        assert!(!rename_session_matches(42, 42, ZoneToolMode::RenameStockpile { pending: None }));
+        assert!(!rename_session_matches(42, 42, ZoneToolMode::Remove { pending: Some(7) }));
+    }
+
+    #[test]
+    fn rename_editor_opens_only_for_selection_in_current_session() {
+        let mut previous = SyncPacket { session: 42, camp: None, active: Some(ZoneToolMode::RenameStockpile { pending: None }), claim_heart: [0; 3], claim_radius: 0, zones: Vec::new() };
+        let mut selected = previous.clone();
+        selected.active = Some(ZoneToolMode::RenameStockpile { pending: Some(7) });
+        assert!(opens_rename(Some(&previous), &selected));
+        previous.session = 43;
+        assert!(!opens_rename(Some(&previous), &selected));
+        assert!(!opens_rename(None, &selected));
+        assert!(!opens_rename(Some(&selected), &selected));
+        assert!(!rename_session_matches(42, 43, selected.active.unwrap()));
+    }
 
     #[test]
     fn rename_paper_is_centered_in_the_screen() {
