@@ -1,0 +1,17 @@
+{
+    "type":  "minecraft:crafting_shaped",
+    "category":  "redstone",
+    "pattern":  [
+                    "WWW",
+                    "IB "
+                ],
+    "key":  {
+                "I":  "foundry_settlements:plasteel",
+                "W":  "foundry_settlements:gold_wire_4x",
+                "B":  "foundry_settlements:battery_buffer_hv_1"
+            },
+    "result":  {
+                   "id":  "foundry_settlements:battery_buffer_hv_4",
+                   "count":  1
+               }
+}
