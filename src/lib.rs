@@ -521,6 +521,10 @@ impl Hooks for Mod {
         engine::window::wheel(event)
     }
 
+    fn screen_mouse_dragged_pre(&self, _host: &dyn ClientHost, event: &mut ScreenMouseDraggedPreEvent<'_>) -> Flow {
+        engine::window::drag(event)
+    }
+
     fn screen_key_pressed_pre(&self, host: &mut dyn ClientHost, event: &mut ScreenKeyPressedPreEvent<'_>) -> Flow {
         if engine::keys::screen_key(host, event) == Flow::Cancel { return Flow::Cancel; }
         engine::window::key_pressed(event)
