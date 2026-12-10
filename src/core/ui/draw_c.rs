@@ -78,7 +78,7 @@ fn compose_with_viewport(view: &View, scroll: usize, viewport: Option<research_m
         let back_target = Target::Send(c.id(Act::Back, 0));
         let close_target = Target::Send(c.id(Act::Close, 0));
         let jump = c.key("ui.foundry_settlements.research_jump_running");
-        let running = matches!(&view.body, Body::Research(r) if r.graph.nodes.iter().any(|n| n.card.branch == r.branch && matches!(n.state, NodeState::Running(_))));
+        let running = matches!(&view.body, Body::Research(r) if r.graph.nodes.iter().any(|n| matches!(n.state, NodeState::Running(_))));
         c.small_button([(size[0] - 140.0) / 2.0, y, 140.0, BUTTON_H], &jump, running, Target::ResearchJumpRunning, None, false);
         c.small_button([44.0, y, 86.0, BUTTON_H], &back, true, back_target, None, false);
         c.small_button([size[0] - 110.0, y, 86.0, BUTTON_H], &close, true, close_target, None, false);

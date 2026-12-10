@@ -86,6 +86,7 @@ struct Ui {
     research_redraw_pending: bool,
     research_initialized: bool,
     research_drag_allowed: bool,
+    research_jump_branch: Option<u8>,
 }
 
 /// The window open on this client (the wheel hook has no handle on it).
@@ -122,9 +123,10 @@ pub(crate) fn create(_host: &dyn ClientHost, open: MenuScreenOpen<'_>) -> Option
         if crate::core::build_menu::Category::from_u8(palette.category).is_some() { LAST_CATEGORY.store(usize::from(palette.category), Ordering::Relaxed); }
     }
     let previous = if matches!(view.body, Body::Research(_)) {
-        ACTIVE.lock().ok().and_then(|active| active.clone()).and_then(|ui| ui.lock().ok().and_then(|ui| (ui.research_redraw_pending && matches!(ui.view.body, Body::Research(_))).then_some((ui.research_viewport, ui.viewport, ui.research_initialized))))
+        ACTIVE.lock().ok().and_then(|active| active.clone()).and_then(|ui| ui.lock().ok().and_then(|ui| (ui.research_redraw_pending && matches!(ui.view.body, Body::Research(_))).then_some((ui.research_viewport, ui.viewport, ui.research_initialized, ui.research_jump_branch))))
     } else { None };
-    let (research_viewport, previous_size, research_initialized) = previous.unwrap_or((compose::research_map::Viewport::default(), [427.0, 240.0], false));
+    let (research_viewport, previous_size, mut research_initialized, jump_branch) = previous.unwrap_or((compose::research_map::Viewport::default(), [427.0, 240.0], false, None));
+    if matches!(&view.body, Body::Research(r) if Some(r.branch) == jump_branch && jump_branch.is_some()) { research_initialized = false; }
     let [width, height] = compose::size(view.kind());
     let ui = Arc::new(Mutex::new(Ui {
         scroll: usize::from(view.scroll),
@@ -141,6 +143,7 @@ pub(crate) fn create(_host: &dyn ClientHost, open: MenuScreenOpen<'_>) -> Option
         research_initialized,
         research_redraw_pending: false,
         research_drag_allowed: false,
+        research_jump_branch: None,
     }));
     *ACTIVE.lock().unwrap_or_else(|e| e.into_inner()) = Some(ui.clone());
     let layout = MenuScreenLayout {
@@ -295,6 +298,16 @@ fn press(ui: &Arc<Mutex<Ui>>, host: &dyn ClientHost, origin: [f32; 2], at: [f32;
             None
         }
         Target::ResearchJumpRunning => {
+            let branch = match &ui.view.body {
+                Body::Research(r) => r.graph.nodes.iter().find(|n| matches!(n.state, crate::core::ui::research::NodeState::Running(_))).map(|n| n.card.branch),
+                _ => None,
+            };
+            let Some(branch) = branch else { return None };
+            if matches!(&ui.view.body, Body::Research(r) if r.branch != branch) {
+                ui.research_redraw_pending = true;
+                ui.research_jump_branch = Some(branch);
+                return Some(Id::new(crate::core::ui::ids::Act::ResearchTab, u16::from(branch)).with_scroll(ui.scroll as u16).encode());
+            }
             let bounds = compose::research_map_bounds(ui.viewport);
             let Ui { view, research_viewport, .. } = &mut *ui;
             if let Body::Research(r) = &mut view.body {
