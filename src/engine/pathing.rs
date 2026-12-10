@@ -17,6 +17,7 @@ struct Follow {
     sprint_managed: bool,
     swimming: bool,
     cautious: bool,
+    recovery: Option<Pos>,
 }
 
 static FOLLOWS: Mutex<Option<HashMap<EntityRef, Follow>>> = Mutex::new(None);
@@ -82,6 +83,7 @@ pub fn walk_with_caution(host: &mut dyn ServerHost, level: LevelRef, entity: Ent
         let water = |p| super::fire::is_water(&*host, level, p);
         let feet = at.map(|n| n.floor() as i32);
         let head = [feet[0], (at[1] + 1.6).floor() as i32, feet[2]];
+        let low_air = needs_air(entity.air_supply(&*host));
         if water(head) {
             if let Some(next) = surface_step(feet, &water, &|p| cell(&*host, level, p)) {
                 let velocity = swim_velocity(at, next);
@@ -101,7 +103,7 @@ pub fn walk_with_caution(host: &mut dyn ServerHost, level: LevelRef, entity: Ent
             let _ = entity.set_delta_movement(host, [0.0; 3]);
             return;
         }
-        if !reachable_bank(&|p| cell(&*host, level, p), at, goal) {
+        if low_air {
             mob.stop(host);
             follow.own = true;
             follow.swimming = true;
@@ -109,10 +111,27 @@ pub fn walk_with_caution(host: &mut dyn ServerHost, level: LevelRef, entity: Ent
             let _ = entity.set_delta_movement(host, [0.0; 3]);
             return;
         }
+        let bank = follow.recovery.or_else(|| crate::core::pathing::bank(&|p| cell(&*host, level, p), at));
+        if bank != follow.recovery {
+            follow.walker.repath();
+            follow.recovery = bank;
+        }
+        if bank.is_none() {
+            mob.stop(host);
+            follow.own = true;
+            follow.swimming = true;
+            follows(|m| m.insert(entity, follow));
+            let _ = entity.set_delta_movement(host, [0.0; 3]);
+            return;
+        }
+    } else if follow.recovery.take().is_some() {
+        follow.walker.repath();
     }
-    follow.swimming = false;
-    let (order, doors) = follow.walker.drive(&|p| cell(&*host, level, p), at, goal, now);
-    follow.own = cautious || order != Order::Vanilla;
+    follow.swimming = follow.recovery.is_some();
+    let recovering = follow.swimming;
+    let target = follow.recovery.unwrap_or(goal);
+    let (order, doors) = follow.walker.drive(&|p| cell(&*host, level, p), at, target, now);
+    follow.own = follow.swimming || cautious || order != Order::Vanilla;
     follows(|m| m.insert(entity, follow));
     for (p, open) in doors {
         set_open(host, level, p, open);
@@ -138,7 +157,7 @@ pub fn walk_with_caution(host: &mut dyn ServerHost, level: LevelRef, entity: Ent
                 log::debug!("foundry: climbing velocity refused: {e:?}");
             }
         }
-        Order::Vanilla if cautious => {
+        Order::Vanilla if cautious || recovering => {
             mob.stop(host);
             let velocity = entity.delta_movement(&*host).unwrap_or([0.0; 3]);
             let _ = entity.set_delta_movement(host, [0.0, velocity[1], 0.0]);
@@ -172,13 +191,6 @@ pub fn stop(host: &mut dyn ServerHost, level: LevelRef, entity: EntityRef) {
     }
 }
 
-fn reachable_bank(read: &dyn Fn(Pos) -> Cell, at: Vec3, goal: Pos) -> bool {
-    crate::core::pathing::find(read, at, goal).is_some_and(|path| path.nodes.iter().skip(1).any(|p| {
-        let below = read([p[0], p[1] - 1, p[2]]);
-        read(*p).kind != Kind::Water && below.kind != Kind::Danger && below.solid.is_some()
-    }))
-}
-
 fn safe_motion(read: &dyn Fn(Pos) -> Cell, at: Vec3, velocity: Vec3, next: Pos) -> Vec3 {
     let y = (at[1] - 0.05).floor() as i32;
     let supported = |x: f64, z: f64| {
@@ -190,6 +202,10 @@ fn safe_motion(read: &dyn Fn(Pos) -> Cell, at: Vec3, velocity: Vec3, next: Pos) 
     let dx = if safe(wanted[0], 0.0) { wanted[0] } else { 0.0 };
     let dz = if safe(dx, wanted[1]) { wanted[1] } else { 0.0 };
     [dx, velocity[1], dz]
+}
+
+fn needs_air(air: Option<i32>) -> bool {
+    air.is_some_and(|air| air < 60)
 }
 
 fn surface_step(start: Pos, water: &dyn Fn(Pos) -> bool, read: &dyn Fn(Pos) -> Cell) -> Option<Pos> {
@@ -233,6 +249,9 @@ mod movement_tests {
         let read = |p: Pos| if p == [0, 3, 0] { FLOOR } else if water(p) { WATER } else { Cell::AIR };
         let step = surface_step([0, 0, 0], &water, &read).unwrap();
         assert_ne!(step, [0, -1, 0]);
+        assert!(needs_air(Some(20)));
+        assert!(!needs_air(Some(300)));
+        assert!(!needs_air(None));
         assert_eq!(surface_step([0, 0, 0], &|_| true, &|_| WATER), None);
     }
 
@@ -247,7 +266,21 @@ mod movement_tests {
     #[test]
     fn blocked_bank_is_not_reachable() {
         let read = |p: Pos| if p[1] == 0 && p[0] == 0 && p[2] == 0 { WATER } else { FLOOR };
-        assert!(!reachable_bank(&read, [0.5, 0.0, 0.5], [2, 0, 0]));
+        assert_eq!(crate::core::pathing::bank(&read, [0.5, 0.0, 0.5]), None);
+    }
+
+    #[test]
+    fn bank_is_found_independently_of_the_original_goal() {
+        let read = |p: Pos| {
+            if p[1] == -1 && p[0].abs() <= 4 && p[2].abs() <= 4 { FLOOR }
+            else if p[1] == 0 && p[0] == 0 && p[2] == 0 { WATER }
+            else { Cell::AIR }
+        };
+        let at = [0.5, 0.0, 0.5];
+        let bank = crate::core::pathing::bank(&read, at).unwrap();
+        assert_ne!(bank, [0, 0, 0]);
+        assert!(crate::core::pathing::find(&read, at, bank).is_some());
+        assert_eq!(bank, crate::core::pathing::bank(&read, at).unwrap());
     }
 }
 
