@@ -12,6 +12,15 @@ pub mod core;
 mod engine;
 
 use mod_api::*;
+use std::sync::atomic::{AtomicU8, Ordering};
+
+fn probe_shot_hook(bit: u8, hook: &str, host: &dyn ServerHost, detail: impl FnOnce() -> String) {
+    static SEEN: AtomicU8 = AtomicU8::new(0);
+    if SEEN.fetch_or(bit, Ordering::Relaxed) & bit == 0 {
+        let detail = detail();
+        log::warn!("foundry shot-hook probe: hook={hook} dimension={} {detail} no_transaction={} lifecycle={:?}", host.dimension(), host.transaction_matches(None), host.transaction_lifecycle());
+    }
+}
 
 #[derive(Default)]
 struct Mod;
@@ -37,6 +46,9 @@ impl Hooks for Mod {
     // ---- ANIMALS: each only fans out into `engine::animals`.
 
     fn entity_tick_post(&self, mut host: HostSide<'_>, event: &mut EntityTickPostEvent<'_>) {
+        if let HostSide::Server(server) = host.reborrow() {
+            probe_shot_hook(4, "entity_tick_post", server, || format!("event_dimension={} level_available={} entity={} kind={}", event.dimension, server.level(event.dimension).is_some(), event.entity, event.kind));
+        }
         engine::animals::entity_tick(&mut host, event);
     }
 
@@ -201,8 +213,24 @@ impl Hooks for Mod {
     /// player and its actions belong to the level in place).
     fn level_tick_pre(&self, host: HostSide<'_>, event: &mut LevelTickPreEvent) {
         if let HostSide::Server(host) = host {
+            probe_shot_hook(1, "level_tick_pre", host, || format!("event_matches_dimension_level={}", host.level(host.dimension()) == Some(event.level)));
             engine::level_tick(host, event.level);
         }
+    }
+
+    fn level_tick_post(&self, host: HostSide<'_>, event: &mut LevelTickPostEvent) {
+        if let HostSide::Server(host) = host {
+            probe_shot_hook(2, "level_tick_post", host, || format!("event_matches_dimension_level={}", host.level(host.dimension()) == Some(event.level)));
+        }
+    }
+
+    fn server_tick(&self, host: &mut dyn ServerHost, event: &mut ServerTickEvent<'_>) {
+        let (bit, phase) = match event.phase {
+            ServerTickPhase::ServerTickStart { .. } => (8, "start"),
+            ServerTickPhase::ServerTickEnd { .. } => (16, "end"),
+            _ => (32, "other"),
+        };
+        probe_shot_hook(bit, "server_tick", host, || format!("phase={phase} context={:?} phase_detail={:?} level_available={}", event.context, event.phase, host.level(host.dimension()).is_some()));
     }
 
     fn entity_join_level(&self, host: &mut dyn ServerHost, event: &mut EntityJoinLevelEvent<'_>) -> Flow {
