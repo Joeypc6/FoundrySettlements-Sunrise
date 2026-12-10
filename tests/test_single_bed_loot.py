@@ -23,7 +23,7 @@ class BedLootTests(unittest.TestCase):
                 self.assertNotIn('conditions', entry)
                 self.assertEqual(entry['type'], 'minecraft:item')
                 self.assertEqual(entry['name'], block)
-                self.assertEqual(entry['condition'], {'type': 'minecraft:block_state_property', 'block': block, 'properties': {'part': 'head'}})
+                self.assertEqual(entry['condition'], {'type': 'minecraft:match_block', 'blocks': block, 'state': {'part': 'head'}})
 
 
 if __name__ == '__main__':
