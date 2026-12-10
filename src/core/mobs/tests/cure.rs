@@ -201,10 +201,49 @@ fn cure_refusals_have_dedicated_lines_and_other_refusals_stay_generic() {
     let no_apple = Reason::Refused("cure:no_apple".into()).line();
     assert_eq!(no_apple.key, "message.foundry_settlements.mobs_cure_no_apple");
     assert_eq!(no_apple.to_english(), "Waiting for a golden apple");
+    let no_doctor = Reason::Refused("cure:no_doctor".into()).line();
+    assert_eq!(no_doctor.key, "message.foundry_settlements.mobs_cure_no_doctor");
+    assert_eq!(no_doctor.to_english(), "No doctor able to cure");
     assert_eq!(
         Reason::Refused("patient is not in bed".into()).line().to_english(),
         "Refused: patient is not in bed"
     );
+}
+
+#[test]
+fn no_eligible_doctor_notifies_once_without_a_job_and_rearms_after_clear() {
+    let mut camp = Camp::new(1, "Test", [0, 64, 0]);
+    camp.enlist(1, "Ada", 0);
+    camp.colonists[0].set_skill(Work::Doctor, 2);
+    camp.rt.downed_animals.push(crate::core::Creature {
+        handle: 42,
+        kind: "minecraft:zombie_villager".into(),
+        pos: [0.5, 64.0, 0.5],
+        downed: true,
+        ..Default::default()
+    });
+    let w = TestWorld::default();
+    let mut board = Vec::new();
+    cure::plan(&mut camp, &w, &mut board);
+    assert!(board.is_empty(), "an ineligible doctor must not leave a cure job");
+    assert_eq!(camp.rt.notices.len(), 1);
+    assert_eq!(camp.rt.notices[0].to_english(), "No doctor able to cure");
+
+    cure::plan(&mut camp, &w, &mut board);
+    assert_eq!(camp.rt.notices.len(), 1, "replanning must not repeat the notice");
+
+    camp.rt.downed_animals.clear();
+    cure::plan(&mut camp, &w, &mut board);
+    camp.rt.downed_animals.push(crate::core::Creature {
+        handle: 43,
+        kind: "minecraft:zombie_villager".into(),
+        pos: [0.5, 64.0, 0.5],
+        downed: true,
+        ..Default::default()
+    });
+    cure::plan(&mut camp, &w, &mut board);
+    assert_eq!(camp.rt.notices.len(), 2, "a new no-doctor transition must notify again");
+    assert!(board.is_empty());
 }
 
 #[test]

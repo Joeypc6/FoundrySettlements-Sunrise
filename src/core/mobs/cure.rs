@@ -21,11 +21,28 @@ pub(crate) fn refusal_line(why: &str) -> Option<Line> {
     match why {
         REFUSAL_NO_BED => Some(line!("message.foundry_settlements.mobs_cure_no_bed", "No free hospital bed")),
         REFUSAL_NO_APPLE => Some(line!("message.foundry_settlements.mobs_cure_no_apple", "Waiting for a golden apple")),
+        "cure:no_doctor" => Some(line!("message.foundry_settlements.mobs_cure_no_doctor", "No doctor able to cure")),
         _ => None,
     }
 }
 
-pub(crate) fn plan(camp: &Camp, w: &dyn World, board: &mut Vec<Job>) {
+pub(crate) fn plan(camp: &mut Camp, w: &dyn World, board: &mut Vec<Job>) {
+    let has_doctor = camp.colonists.iter().any(|c| c.skill(Work::Doctor) >= 3);
+    let has_patient = camp.rt.downed_animals.iter().any(|a| {
+        a.kind == "minecraft:zombie_villager"
+            && a.downed
+            && !a.corpse
+            && crate::core::claims::Claim::of(camp).holds(block_of(a.pos))
+            && w.cure_target_uuid(a.handle).is_some()
+    });
+    let no_doctor = has_patient && !has_doctor;
+    if no_doctor && !camp.rt.cure_no_doctor_notified {
+        camp.rt.notices.push(line!("message.foundry_settlements.mobs_cure_no_doctor", "No doctor able to cure"));
+    }
+    camp.rt.cure_no_doctor_notified = no_doctor;
+    if !has_doctor {
+        return;
+    }
     let mut chosen = Vec::new();
     for a in &camp.rt.downed_animals {
         if a.kind != "minecraft:zombie_villager"
