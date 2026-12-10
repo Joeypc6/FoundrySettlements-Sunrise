@@ -80,7 +80,7 @@ fn camp_at(center: Pos) -> Camp {
 }
 
 fn pasture(id: u32, min: Pos, max: Pos) -> Zone {
-    Zone { id, kind: ZoneKind::Pasture, min, max }
+    Zone { name: None, id, kind: ZoneKind::Pasture, min, max }
 }
 
 fn mob(handle: u64, kind: &str, pos: Vec3, hostile: bool) -> Creature {

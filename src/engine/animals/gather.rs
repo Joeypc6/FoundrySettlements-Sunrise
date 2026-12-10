@@ -6,6 +6,10 @@ use crate::core::{ColonistId, Reason};
 use crate::engine::world::SunriseWorld;
 use mod_api::*;
 
+fn reusable_tool(item: &str) -> bool {
+    item == "minecraft:brush"
+}
+
 fn game_time(host: &dyn Host) -> u64 {
     host.level(crate::engine::DIMENSION)
         .and_then(|l| l.game_time(host))
@@ -92,10 +96,19 @@ pub fn gather(w: &mut SunriseWorld<'_, '_>, c: ColonistId, animal: EntityRef, pr
             let taken = w
                 .cargo
                 .get_mut(&colonist_uuid)
-                .and_then(|cargo| cargo.take_one(&*host, need_tool))
-                .is_some();
-            if !taken {
+                .and_then(|cargo| cargo.take_one(&*host, need_tool));
+            let Some(stack) = taken else {
                 return Err(Reason::WaitingFor(need_tool.to_owned()));
+            };
+            if reusable_tool(need_tool) {
+                match stack.hurt_and_break(host, w.level, 1, None) {
+                    Ok(Some(worn)) => w.cargo.entry(colonist_uuid).or_default().add(worn),
+                    Ok(None) => {}
+                    Err(_) => {
+                        w.cargo.entry(colonist_uuid).or_default().add(stack);
+                        return Err(Reason::Refused("brush wear failed".into()));
+                    }
+                }
             }
         }
         let main_stack = make_stack(&*host, &product.result, product.count);
@@ -167,7 +180,15 @@ pub fn interact(host: &mut HostSide<'_>, event: &mut EntityInteractEvent<'_>) ->
 
     if product.tool.as_deref().is_some_and(|t| !t.is_empty()) && player.game_mode(&*host) != Some(GameMode::Creative) {
         if let (Some(living), Some(stack)) = (host.living(player.entity()), event.stack) {
-            let _ = living.set_hand_item(host, event.hand, stack.clone().shrink(1));
+            if product.tool.as_deref().is_some_and(reusable_tool) {
+                let level = host.level(crate::engine::DIMENSION)?;
+                let worn = stack.hurt_and_break(host, level, 1, Some(player)).ok()?;
+                if living.set_hand_item(host, event.hand, worn) != Ok(true) {
+                    return None;
+                }
+            } else {
+                let _ = living.set_hand_item(host, event.hand, stack.clone().shrink(1));
+            }
         }
     }
 
@@ -211,4 +232,14 @@ pub(crate) fn probe(id: u32) {
     let _ = super::table::get(id);
     let _ = super::tame::snapshot_settings();
     let _ = super::tame::colonist_skill(u128::from(id));
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn brushing_preserves_the_tool_but_other_inputs_are_consumed() {
+        assert!(super::reusable_tool("minecraft:brush"));
+        assert!(!super::reusable_tool("minecraft:bucket"));
+        assert!(!super::reusable_tool("minecraft:bowl"));
+    }
 }
