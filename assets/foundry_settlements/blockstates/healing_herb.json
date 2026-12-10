@@ -1,0 +1,28 @@
+{
+  "variants": {
+    "age=0": {
+      "model": "foundry_settlements:block/healing_herb_stage0"
+    },
+    "age=1": {
+      "model": "foundry_settlements:block/healing_herb_stage0"
+    },
+    "age=2": {
+      "model": "foundry_settlements:block/healing_herb_stage1"
+    },
+    "age=3": {
+      "model": "foundry_settlements:block/healing_herb_stage1"
+    },
+    "age=4": {
+      "model": "foundry_settlements:block/healing_herb_stage2"
+    },
+    "age=5": {
+      "model": "foundry_settlements:block/healing_herb_stage2"
+    },
+    "age=6": {
+      "model": "foundry_settlements:block/healing_herb_stage2"
+    },
+    "age=7": {
+      "model": "foundry_settlements:block/healing_herb_stage3"
+    }
+  }
+}

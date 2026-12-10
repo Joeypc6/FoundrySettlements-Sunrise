@@ -3,10 +3,76 @@ use crate::core::ui::ids::Act;
 use crate::core::ui::layout::{BAD, GOOD, INK, OFF};
 use crate::core::ui::list::{ListGeom, Rect, inside};
 use crate::core::ui::registry::{self, Window};
-use crate::core::ui::view::{BuildPalette, Txt};
+use crate::core::ui::view::{BuildPalette, BuildTile, BuildTileKind, Txt};
 
 const GAP: f32 = 2.0;
 const DEFAULT_VIEWPORT: [f32; 2] = [427.0, 240.0];
+
+#[derive(Clone, Debug, Default)]
+pub struct HoverScroll {
+    pub tile: Option<usize>,
+    pub tile_rect: Rect,
+    pub card_rect: Rect,
+    pub offset: usize,
+    pub max: usize,
+}
+
+impl HoverScroll {
+    pub fn contains(&self, at: [f32; 2]) -> bool {
+        self.tile.is_some() && self.max > 0 && (inside(self.tile_rect, at) || inside(self.card_rect, at))
+    }
+
+    pub fn scroll(&mut self, rows: i64) {
+        self.offset = (self.offset as i64 + rows).clamp(0, self.max as i64) as usize;
+    }
+}
+
+fn hover_card(c: &mut C<'_>, tile: &BuildTile, viewport: [f32; 2], state: &mut HoverScroll) {
+    let width = 200.0_f32.min(viewport[0]);
+    let mut rows: Vec<(Option<String>, String, u32)> = Vec::new();
+    let mut add = |icon: Option<String>, text: String, color: u32| {
+        let available = width - if icon.is_some() { 28.0 } else { 12.0 };
+        for (i, line) in lines(&text, available, c.env.measure).into_iter().enumerate() {
+            rows.push((if i == 0 { icon.clone() } else { None }, line, color));
+        }
+    };
+    add((!tile.icon.is_empty()).then(|| tile.icon.clone()), c.txt(&tile.title), INK);
+    if let Some(lock) = &tile.lock {
+        add(None, c.txt(lock), BAD);
+        if let Some(tip) = &tile.tip { add(None, c.txt(tip), BAD); }
+    }
+    if let Some(purpose) = &tile.purpose { add(None, c.txt(purpose), INK); }
+    if let Some([x, y, z]) = tile.size { add(None, format!("{}: {x} × {y} × {z}", c.key("ui.foundry_settlements.build_size")), INK); }
+    if tile.work_spot { add(None, c.key("ui.foundry_settlements.build_work_spot"), INK); }
+    if tile.materials.is_empty() {
+        let cost = c.txt(&tile.cost);
+        if !cost.is_empty() { add(None, cost, INK); }
+    } else {
+        for material in &tile.materials {
+            add(Some(material.item.clone()), format!("{} {}/{}", c.txt(&material.name), material.have, material.need), if material.have >= material.need { GOOD } else { BAD });
+        }
+    }
+    let capacity = ((viewport[1] - 20.0) / 12.0).floor().max(1.0) as usize;
+    let overflow = rows.len() > capacity;
+    let visible = if overflow { capacity } else { rows.len() };
+    state.max = rows.len().saturating_sub(visible);
+    state.offset = state.offset.min(state.max);
+    let height = (visible as f32 * 12.0 + if overflow { 20.0 } else { 8.0 }).min(viewport[1]);
+    let anchor = state.tile_rect;
+    let x = if anchor[0] + anchor[2] + width <= viewport[0] { anchor[0] + anchor[2] } else { anchor[0] - width }.clamp(0.0, (viewport[0] - width).max(0.0));
+    let y = anchor[1].min(viewport[1] - height).max(0.0);
+    state.card_rect = [x, y, width, height];
+    c.fill(state.card_rect, 0xFF6E4A2D);
+    c.sprite("builder_paper_wide2", [x + 2.0, y + 2.0, (width - 4.0).max(0.0), (height - 4.0).max(0.0)]);
+    for (i, (icon, text, color)) in rows.iter().skip(state.offset).take(visible).enumerate() {
+        let top = y + 4.0 + i as f32 * 12.0;
+        if let Some(item) = icon { c.cmds.push(Cmd::Item { item: item.clone(), at: [x + 5.0, top], size: 10.0 }); }
+        c.text(text, x + if icon.is_some() { 19.0 } else { 5.0 }, top, *color, false);
+    }
+    if overflow {
+        c.text(&format!("Scroll {}/{}", state.offset + 1, state.max + 1), x + 5.0, y + height - 12.0, INK, false);
+    }
+}
 
 fn lines(text: &str, width: f32, measure: &dyn Fn(&str) -> f32) -> Vec<String> {
     let mut result = Vec::new();
@@ -77,6 +143,10 @@ pub fn compose_default(palette: &BuildPalette, hidden_tabs: u32, scroll: usize, 
 }
 
 pub fn compose(palette: &BuildPalette, hidden_tabs: u32, scroll: usize, viewport: [f32; 2], env: &Env) -> Frame {
+    compose_with_hover(palette, hidden_tabs, scroll, viewport, env, &mut HoverScroll::default())
+}
+
+pub fn compose_with_hover(palette: &BuildPalette, hidden_tabs: u32, scroll: usize, viewport: [f32; 2], env: &Env, hover: &mut HoverScroll) -> Frame {
     let l = layout(palette, viewport, env);
     let geom = geom(palette, viewport, env);
     let scroll = scroll.min(geom.max_scroll());
@@ -96,6 +166,7 @@ pub fn compose(palette: &BuildPalette, hidden_tabs: u32, scroll: usize, viewport
         c.button(rect, &label, true, Target::Send(id), None, slot == palette.category);
     }
     let slots = l.columns * l.rows;
+    let mut hovered = None;
     for slot in 0..slots {
         let index = if slot < 2 { slot } else { slot + scroll * l.columns };
         let Some(tile) = palette.tiles.get(index) else { continue };
@@ -127,9 +198,30 @@ pub fn compose(palette: &BuildPalette, hidden_tabs: u32, scroll: usize, viewport
         }
         let id = c.id(Act::PaperRow, index as u16);
         c.hit(rect, Target::Send(id), tile.enabled && tile.lock.is_none(), Some(tip.join("\n")));
+        if inside(rect, env.pointer) { hovered = Some((index, tile, rect)); }
     }
-    if let Some(tip) = c.hits.iter().rev().find(|h| inside(h.rect, env.pointer)).and_then(|h| h.tip.clone()) {
-        c.cmds.push(Cmd::Tooltip(tip.split('\n').map(str::to_owned).collect()));
+    if hover.tile.is_some() && hover.max > 0 && inside(hover.card_rect, env.pointer) {
+        if let Some(index) = hover.tile {
+            hovered = palette.tiles.get(index).map(|tile| (index, tile, hover.tile_rect));
+        }
+    }
+    if let Some((index, tile, rect)) = hovered {
+        if tile.kind == BuildTileKind::Entry {
+            if hover.tile != Some(index) { hover.offset = 0; }
+            hover.tile = Some(index);
+            hover.tile_rect = rect;
+            hover_card(&mut c, tile, viewport, hover);
+        } else {
+            *hover = HoverScroll::default();
+            if let Some(tip) = c.hits.iter().rev().find(|h| inside(h.rect, env.pointer)).and_then(|h| h.tip.clone()) {
+                c.cmds.push(Cmd::Tooltip(tip.split('\n').map(str::to_owned).collect()));
+            }
+        }
+    } else {
+        *hover = HoverScroll::default();
+        if let Some(tip) = c.hits.iter().rev().find(|h| inside(h.rect, env.pointer)).and_then(|h| h.tip.clone()) {
+            c.cmds.push(Cmd::Tooltip(tip.split('\n').map(str::to_owned).collect()));
+        }
     }
     let list = (geom.max_scroll() > 0).then(|| ListInfo { track: geom.rect, geom });
     Frame { size: viewport, cmds: c.cmds, hits: c.hits, list, scroll, pan: None, cuts: c.cuts }
@@ -138,10 +230,10 @@ pub fn compose(palette: &BuildPalette, hidden_tabs: u32, scroll: usize, viewport
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::core::ui::view::{BuildTile, BuildTileKind};
+    use crate::core::ui::view::{BuildMaterial, BuildTile, BuildTileKind};
 
     fn palette() -> BuildPalette {
-        let tile = BuildTile { kind: BuildTileKind::Entry, icon: "minecraft:stone".into(), title: Txt::lit("Stone wall"), cost: Txt::lit("Stone"), lock: None, tip: None, has_materials: true, enabled: true };
+        let tile = BuildTile { kind: BuildTileKind::Entry, icon: "minecraft:stone".into(), title: Txt::lit("Stone wall"), cost: Txt::lit("Stone"), lock: None, tip: None, purpose: None, materials: vec![BuildMaterial { item: "minecraft:stone".into(), name: Txt::lit("Stone"), have: 3, need: 2 }], size: Some([1, 1, 1]), work_spot: false, has_materials: true, enabled: true };
         BuildPalette { category: 0, tiles: vec![tile; 60] }
     }
 
@@ -173,5 +265,60 @@ mod tests {
         assert!(frame.cmds.iter().any(|cmd| matches!(cmd, Cmd::Fill { argb, .. } if *argb == BAD)));
         assert!(frame.cmds.iter().any(|cmd| matches!(cmd, Cmd::Fill { argb, .. } if *argb == GOOD)));
         assert!(frame.cuts.is_empty());
+    }
+
+    #[test]
+    fn overflowing_card_scrolls_all_materials_within_viewport() {
+        let mut tile = palette().tiles.remove(0);
+        tile.title = Txt::lit("A very long localized heading ".repeat(20));
+        tile.materials = (0..45).map(|i| BuildMaterial { item: format!("test:item_{i}"), name: Txt::lit(format!("Material{i}")), have: 0, need: 1 }).collect();
+        let measure = |s: &str| s.chars().count() as f32 * 6.0;
+        let tr = |key: &str| Some(key.to_owned());
+        let env = Env { measure: &measure, tr: &tr, pointer: [220.0, 100.0], pressed: None };
+        let mut state = HoverScroll { tile: Some(2), tile_rect: [210.0, 90.0, 60.0, 60.0], ..HoverScroll::default() };
+        let mut seen = std::collections::HashSet::new();
+        loop {
+            let mut c = C { env: &env, cmds: Vec::new(), hits: Vec::new(), cuts: Vec::new(), scroll: 0 };
+            hover_card(&mut c, &tile, DEFAULT_VIEWPORT, &mut state);
+            for cmd in &c.cmds {
+                match cmd {
+                    Cmd::Fill { rect, .. } | Cmd::Sprite { dst: rect, .. } => assert!(rect[0] >= 0.0 && rect[1] >= 0.0 && rect[0] + rect[2] <= 427.0 && rect[1] + rect[3] <= 240.0),
+                    Cmd::Text { text, at, .. } => assert!(at[0] >= 0.0 && at[1] >= 0.0 && at[0] + measure(text) <= 427.0 && at[1] + 9.0 <= 240.0),
+                    Cmd::Item { item, at, size } => { assert!(at[0] >= 0.0 && at[1] >= 0.0 && at[0] + size <= 427.0 && at[1] + size <= 240.0); seen.insert(item.clone()); },
+                    _ => {}
+                }
+            }
+            assert!(state.contains([state.card_rect[0] + 1.0, state.card_rect[1] + 1.0]));
+            if state.offset == state.max { break; }
+            state.scroll(1);
+        }
+        for i in 0..45 { assert!(seen.contains(&format!("test:item_{i}"))); }
+        assert!(!state.contains([426.0, 0.0]));
+    }
+
+    #[test]
+    fn hover_card_uses_tile_hit_without_changing_clicks() {
+        let mut p = palette();
+        p.tiles[2].lock = Some(Txt::lit("Needs research"));
+        p.tiles[2].tip = Some(Txt::lit("Needs tier"));
+        p.tiles[2].purpose = Some(Txt::lit("Builder"));
+        p.tiles[2].work_spot = true;
+        p.tiles[2].materials.push(BuildMaterial { item: "minecraft:oak_planks".into(), name: Txt::lit("Oak planks"), have: 1, need: 4 });
+        let measure = |s: &str| s.chars().count() as f32 * 6.0;
+        let tr = |key: &str| Some(match key { "ui.foundry_settlements.build_size" => "Size", "ui.foundry_settlements.build_work_spot" => "Work spot", _ => "Category" }.into());
+        let env = Env { measure: &measure, tr: &tr, pointer: [-1.0, -1.0], pressed: None };
+        let base = compose(&p, 0, 0, DEFAULT_VIEWPORT, &env);
+        let hit = base.hits.iter().find(|h| matches!(h.target, Target::Send(id) if id.act == Act::PaperRow && id.row == 2)).unwrap();
+        let pointer = [hit.rect[0] + 1.0, hit.rect[1] + 1.0];
+        let hover = compose(&p, 0, 0, DEFAULT_VIEWPORT, &Env { pointer, ..env });
+        assert_eq!(hover.hits, base.hits);
+        assert!(matches!(hover.hit_at(pointer).unwrap().target, Target::Send(id) if id.row == 2));
+        for expected in ["Needs research", "Needs tier", "Builder", "Size: 1 × 1 × 1", "Work spot", "Stone 3/2", "Oak planks 1/4"] {
+            assert!(hover.cmds.iter().any(|cmd| matches!(cmd, Cmd::Text { text, .. } if text == expected)), "missing {expected}");
+        }
+        assert!(hover.cmds.iter().any(|cmd| matches!(cmd, Cmd::Item { item, size, .. } if item == "minecraft:oak_planks" && *size == 10.0)));
+        assert!(!hover.cmds.iter().any(|cmd| matches!(cmd, Cmd::Tooltip(_))));
+        let card = hover.cmds.iter().rev().find_map(|cmd| if let Cmd::Fill { rect, .. } = cmd { Some(*rect) } else { None }).unwrap();
+        assert!(card[0] >= 0.0 && card[1] >= 0.0 && card[0] + card[2] <= 427.0 && card[1] + card[3] <= 240.0);
     }
 }

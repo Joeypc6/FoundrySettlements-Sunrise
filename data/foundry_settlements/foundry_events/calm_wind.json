@@ -1,0 +1,19 @@
+{
+  "category": "good",
+  "weight": 1.0,
+  "cooldown_days": 15,
+  "duration": { "ticks": [18000, 72000] },
+  "letter": {
+    "key": "message.foundry_settlements.event_calm_wind",
+    "fallback": "A calm wind drifts through the region.",
+    "kind": "good"
+  },
+  "effects": [
+    {
+      "type": "mood",
+      "thought": "calm_wind",
+      "raw": 16,
+      "targets": "all"
+    }
+  ]
+}
