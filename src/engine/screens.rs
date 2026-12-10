@@ -401,8 +401,6 @@ pub(crate) fn window_button(host: &mut dyn ServerHost, uuid: u128, raw: i32) {
 
 fn handle_herd_click(host: &mut dyn ServerHost, player: PlayerRef, viewer: u128, camp_id: &CampKey, screen: Screen, click: &crate::core::animals::AnimalClick, scroll: u16) {
     use crate::core::animals::AnimalClick;
-    use std::sync::{Mutex, OnceLock};
-    static ARMED: OnceLock<Mutex<std::collections::HashMap<u128, (u128, std::time::Instant)>>> = OnceLock::new();
     let animal_uuid = match click { AnimalClick::SetOrder { uuid, .. } | AnimalClick::Slaughter { uuid } => *uuid, _ => return };
     let entity = host.level(DIMENSION).and_then(|l| l.entity_by_uuid(&*host, EntityUuid(animal_uuid)));
     if matches!(screen, Screen::Animals(_)) {
@@ -420,12 +418,8 @@ fn handle_herd_click(host: &mut dyn ServerHost, player: PlayerRef, viewer: u128,
                             if super::animals::write(host, entity, &data) { row.data = data; s.dirty = true; }
                         }
                         AnimalClick::Slaughter { .. } => {
-                            let mut armed = ARMED.get_or_init(|| Mutex::new(std::collections::HashMap::new())).lock().unwrap();
-                            let confirmed = armed.remove(&viewer).is_some_and(|(id, at)| id == animal_uuid && at.elapsed().as_secs() < 5);
-                            if !row.marks.slaughter && data.bonded.is_some() && !confirmed {
-                                armed.insert(viewer, (animal_uuid, std::time::Instant::now()));
-                                return;
-                            }
+                            if !row.marks.slaughter && data.bonded.is_some() && !super::state::confirm_herd_slaughter(&mut s.herd_slaughter_confirm, camp_id, viewer, animal_uuid, std::time::Instant::now()) { return; }
+                            s.herd_slaughter_confirm.remove(&(camp_id.clone(), viewer, animal_uuid));
                             row.data = data;
                             row.marks.slaughter = !row.marks.slaughter;
                             s.dirty = true;

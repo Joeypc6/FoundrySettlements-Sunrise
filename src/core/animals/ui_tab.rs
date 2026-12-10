@@ -35,7 +35,7 @@ fn order_key(order: Order) -> &'static str {
 }
 
 pub(crate) fn view(camp: &Camp, page: u8, player: u128, live: &Live, scroll: u16) -> Option<(View, Targets)> {
-    if page == 1 || page == 2 { return None; }
+    if !camp.admits(player) || page == 1 || page == 2 { return None; }
     let mut b = Rows::new(camp, player);
     let herd: Vec<_> = camp.herd.iter().filter(|a| a.data.owner == Some(Owner::Colony(camp.colony_id))).collect();
     let start = if page == 0 { 0 } else { usize::from(page - 2) * 30 };

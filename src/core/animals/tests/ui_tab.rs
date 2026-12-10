@@ -59,7 +59,28 @@ fn action_requires_live_colony_ownership_membership_and_permission() {
     assert!(!super::super::ui_tab::eligible(&camp, 7, 43, &data));
     data.owner = Some(Owner::Colony(2));
     assert!(!super::super::ui_tab::eligible(&camp, 7, 42, &data));
+    data.owner = Some(Owner::Player(8));
+    assert!(!super::super::ui_tab::eligible(&camp, 7, 42, &data));
     data.owner = Some(Owner::Colony(1));
     data.corpse = Some(Default::default());
     assert!(!super::super::ui_tab::eligible(&camp, 7, 42, &data));
+    data.corpse = None;
+    camp.herd[0].data.owner = Some(Owner::Colony(2));
+    assert!(!super::super::ui_tab::eligible(&camp, 7, 42, &data));
+}
+
+#[test]
+fn herd_page_requires_access_huts_but_allows_read_only_friend() {
+    use crate::core::permissions::{Action, Rank};
+    let mut camp = Camp::new(7, "Test", [0, 64, 0]);
+    camp.colony_id = 1;
+    camp.herd.push(HerdAnimal { uuid: 42, data: AnimalData { owner: Some(Owner::Colony(1)), ..Default::default() }, ..Default::default() });
+    let live = Live::default();
+    assert!(build::view(&camp, Screen::Animals(0), 8, &live, 0).is_none());
+    camp.permissions.set_rank(8, Rank::Friend);
+    assert!(camp.admits(8));
+    assert!(!camp.can(8, Action::ManageHuts));
+    assert!(build::view(&camp, Screen::Animals(0), 8, &live, 0).is_some());
+    camp.permissions.set(Rank::Friend, Action::AccessHuts, false).unwrap();
+    assert!(build::view(&camp, Screen::Animals(0), 8, &live, 0).is_none());
 }
