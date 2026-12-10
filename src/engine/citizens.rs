@@ -78,7 +78,7 @@ pub struct Look {
     pub bleed: u8,
 }
 
-fn encode_bleed(body: &crate::core::body::Body) -> u8 {
+pub(super) fn encode_bleed(body: &crate::core::body::Body) -> u8 {
     let percent = body.bleed_rate() * 2400.0;
     if !percent.is_finite() || percent <= 0.0 { return 0; }
     ((percent / 50.0).clamp(0.1, 1.0) * 255.0).round() as u8
