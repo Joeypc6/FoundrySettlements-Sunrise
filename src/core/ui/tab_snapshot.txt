@@ -868,6 +868,7 @@
   tab [0.0, 194.0, 38.0, 23.0] Some("Work") -> Some(Open(Work))
   tab [0.0, 217.0, 38.0, 23.0] Some("Activity") -> Some(Open(Activity))
   page tab 3 row_h 18 back true title Key { key: "screen.foundry_settlements.stock_title", args: [Lit("Test")] } sub Key { key: "ui.foundry_settlements.stock_sum", args: [Lit("1"), Lit("12")] }
+  Button { lead: None, label: Key { key: "ui.foundry_settlements.storage_access", args: [] }, tip: None, enabled: true, marked: false } => Open(StockStorage(0))
   Header(Key { key: "ui.foundry_settlements.stock_cat_food", args: [] }) => Nothing
   Goods { icon: "minecraft:bread", title: Lit("bread"), sub: Lit(""), value: Key { key: "screen.foundry_settlements.in_stock", args: [Lit("12")] }, tone: Muted, buttons: [], tip: Some(Lit("Stockpile: 12")) } => Nothing
 == Activity

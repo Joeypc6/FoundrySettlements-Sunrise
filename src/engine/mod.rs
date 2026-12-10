@@ -71,6 +71,7 @@ pub mod perish;
 pub mod lang;
 pub mod part_block;
 pub mod part_item;
+pub mod legacy_bodies;
 pub mod part_player;
 pub mod pathing;
 pub mod placement;
@@ -612,6 +613,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
             state::save(host, state);
         }
     });
+    mobs::cure::drain(host, level, time);
     // VILLAGES-V1 / V2
     villages::run(host, level, village_writes);
     village_extras::tick(host);
@@ -848,9 +850,7 @@ pub(crate) fn apply_death(host: &mut dyn ServerHost, state: &mut state::State, d
             gear.extend(state.cargo.get(&uuid).and_then(|c| c.hand.clone()).map(|s| (crate::core::Slot::MainHand, s)));
         }
         let mut on_corpse = None;
-        let mut bodies = Vec::new();
         let mut held = Vec::new();
-        let day = now as f32 / 24_000.0;
         // FACTIONS-EVO F2: before the camps forget a guest or trader.
         if let Some(killer) = death.killer {
             if crate::core::goodwill::member_killed(&mut state.camps, uuid, killer, now) {
@@ -877,7 +877,6 @@ pub(crate) fn apply_death(host: &mut dyn ServerHost, state: &mut state::State, d
                 if let Some(h) = camp.colonists.iter_mut().find(|c| c.id == id).and_then(|c| c.hand.take()) {
                     held.push(h);
                 }
-                bodies.extend(camp.body_item_data(id, day));
                 if let Some(body) = camp.died(id, cause, at, now) {
                     on_corpse = Some(graves::lay_out(host, camp, body, uuid, std::mem::take(&mut gear)));
                 }
@@ -925,13 +924,6 @@ pub(crate) fn apply_death(host: &mut dyn ServerHost, state: &mut state::State, d
                 let _ = level.spawn_item(host, p[0], p[1] + 0.5, p[2], stack, 10);
             }
         }
-        // BP2: the body stays as an item (operations on it work as on a corpse); the haulers carry it in.
-        if let (Some(p), Some(level)) = (pos, level) {
-            for data in &bodies {
-                let Some(stack) = part_item::body_stack(&*host, crate::core::part_items::COLONIST_BODY, data) else { continue };
-                let _ = level.spawn_item(host, p[0], p[1] + 0.5, p[2], stack, 10);
-            }
-        }
     }
 }
 
@@ -965,6 +957,52 @@ mod tests {
     use crate::core::factions::FactionKind;
     use crate::core::goodwill::{self, Killer};
     use crate::core::traders::{Caravan, Kind as TraderKind};
+
+    #[test]
+    fn colonist_and_guest_deaths_leave_one_corpse_without_a_body_item() {
+        // With empty hands and cargo, requesting an item key here is an unexpected
+        // host call. The old body-item drop tries to resolve its item key.
+        struct NoItemDrops;
+        impl Host for NoItemDrops {}
+        mod_api::impl_host_areas!(NoItemDrops, except(items));
+        impl mod_api::prelude::ItemsHost for NoItemDrops {
+            fn item_key(&self, id: &Identifier) -> Option<ItemKey> {
+                panic!("death unexpectedly requested an item stack for {id}");
+            }
+        }
+        impl ServerHost for NoItemDrops {}
+        mod_api::impl_server_host_areas!(NoItemDrops);
+
+        let mut host = NoItemDrops;
+        let level = LevelRef::new(WorldEpoch::new(1), DimensionKey::OVERWORLD);
+
+        for is_guest in [false, true] {
+            let mut camp = Camp::new(7, "Home", [0, 64, 0]);
+            let uuid = 0xAA01;
+            if is_guest {
+                camp.trade.guests.push(Guest { uuid, name: "Ada".into(), role: Role::Escort, ..Guest::default() });
+            } else {
+                camp.enlist(uuid, "Ada", 0);
+            }
+            let mut state = state::State::default();
+            state.camps.push(camp);
+            let death = state::PendingDeath {
+                uuid,
+                pos: Some([2.5, 64.0, 3.5]),
+                cause: "test".into(),
+                gear: Vec::new(),
+                killer: None,
+            };
+
+            apply_death(&mut host, &mut state, &death, Some(level), 100);
+            apply_death(&mut host, &mut state, &death, Some(level), 100);
+
+            let camp = &state.camps[0];
+            assert_eq!(camp.corpses.len(), 1);
+            assert_eq!(camp.corpses[0].name, "Ada");
+            assert_eq!(camp.corpses[0].pos, [2, 64, 3]);
+        }
+    }
 
     #[test]
     fn fake_player_kills_resolve_to_acting_colonist_and_lower_goodwill() {
