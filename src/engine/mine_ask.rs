@@ -37,10 +37,10 @@ pub(super) fn drain(host: &mut dyn ServerHost, camp: &mut Camp) {
             "stone" => tr!("message.foundry_settlements.mine_stone", "stone"),
             _ => tr!("message.foundry_settlements.mine_ore", "ore"),
         };
-        let question = tr!(
+        let question = crate::trx!(
             "message.foundry_settlements.mine_ask",
             "%s: We are out of %s. Shall we start a mine?",
-            who,
+            Text::literal(who),
             material
         );
         super::tell(host, camp, || question.append(Text::literal(" ")).append(buttons()));
