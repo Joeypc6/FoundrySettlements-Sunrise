@@ -10,7 +10,7 @@ fn defaults_match_the_table() {
         (8, 4, 20, 3, 0)
     );
     assert_eq!((r.abandon_clear_officers, r.research_speed, r.debug_away_speed, r.op_bypass_level, r.creative_research_completion), (false, 100, 1, 2, false));
-    assert_eq!(r.list().len(), 217);
+    assert_eq!(r.list().len(), 222);
     assert_eq!((r.pvp_raids_enabled, r.pvp_offline_protection, r.pvp_offline_grace_minutes), (false, true, 15));
     assert_eq!((r.pvp_target_cooldown_hours, r.pvp_attacker_cooldown_hours, r.pvp_max_party_size), (24, 6, 8));
     assert_eq!((r.pvp_allow_arson, r.pvp_allow_kidnap), (false, true));
@@ -54,6 +54,7 @@ fn defaults_match_the_table() {
     assert_eq!((r.lights_dynamic, r.lights_colored, r.lights_alarm, r.lights_flicker), (true, true, true, true));
     // EVENTS (#172)
     assert_eq!((r.events_enabled, r.events_difficulty.as_str(), r.events_min_gap_days), (true, "normal", 2));
+    assert!(r.events_threat_big && r.events_threat_small && r.events_good && r.events_neutral && r.events_weather);
     // ORES (#232)
     assert!(r.ore_worldgen);
     // TS4: held spoilage is on by default, the cap of placed parts is 256.
