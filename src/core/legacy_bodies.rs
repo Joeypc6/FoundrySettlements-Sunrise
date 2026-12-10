@@ -11,8 +11,26 @@ pub struct Migration {
 #[derive(Debug, PartialEq, Eq)]
 pub enum Decision { Ready, Ambiguous, Full, Invalid }
 
+pub fn placement_allowed(feet_clear: Option<bool>, head_clear: Option<bool>, floor_safe: Option<bool>, floor_sturdy: Option<bool>) -> bool {
+    [feet_clear, head_clear, floor_safe, floor_sturdy].into_iter().all(|value| value == Some(true))
+}
+
+pub fn managed_claim(camps: &[Camp], player: u128, at: Pos) -> Option<usize> {
+    let claims: Vec<_> = camps.iter().enumerate().filter(|(_, c)| super::claims::Claim::of(c).holds(at)).collect();
+    if claims.len() != 1 || claims[0].1.fully_abandoned || !claims[0].1.is_manager(player) { return None; }
+    Some(claims[0].0)
+}
+
+pub fn valid_body(body: &BodyData) -> bool {
+    let template = super::body::Body::new();
+    body.parts.len() == template.parts.len() && template.parts.iter().all(|part| {
+        let mut matches = body.parts.iter().filter(|(kind, side, index, _)| *kind == part.kind && *side == part.side && *index == part.index);
+        matches.next().is_some_and(|(_, _, _, hp)| hp.is_finite() && (0.0..=1.0).contains(hp)) && matches.next().is_none()
+    })
+}
+
 pub fn can_create(camps: &[Camp], target: usize, body: &BodyData) -> Decision {
-    if body.name.is_empty() || !body.died_day.is_finite() || body.died_day < 0.0 { return Decision::Invalid; }
+    if body.name.is_empty() || !body.died_day.is_finite() || body.died_day < 0.0 || !valid_body(body) { return Decision::Invalid; }
     if camps.iter().any(|c| c.corpses.iter().any(|b| b.name == body.name) || c.burials.iter().any(|b| b.name == body.name)) { return Decision::Ambiguous; }
     if camps.get(target).is_none_or(|c| c.corpses.len() >= corpses::MAX_CORPSES || c.next_corpse == u32::MAX) { return Decision::Full; }
     Decision::Ready
@@ -21,12 +39,19 @@ pub fn can_create(camps: &[Camp], target: usize, body: &BodyData) -> Decision {
 pub fn create(camp: &mut Camp, token: String, body: BodyData, at: Pos, now: u64, colonist: bool) {
     let died = (body.died_day as f64 * super::thoughts::DAY as f64).min(u64::MAX as f64) as u64;
     let id = camp.add_corpse(body.name.clone(), if colonist { Origin::Colonist } else { Origin::Guest }, true, None, at, died.min(now));
+    let reconstructed = super::part_items::body_from_data(&body);
+    let sig = super::body_look::limb_states(&reconstructed);
+    let mut look = corpses::appearance_of_guest(&body.name, u128::from(id));
+    look.limbs = if sig.is_natural() { Vec::new() } else { super::body_look::encode(&sig) };
+    look.head_missing = reconstructed.find(super::body::Kind::Head, super::body::Side::Center).is_some_and(|i| matches!(reconstructed.parts[i].state, super::body::State::Missing));
+    look.legacy_body = Some(body.clone());
+    camp.set_corpse_look(id, look);
     camp.migrated_bodies.push(Migration { token, corpse: id, body });
 }
 
 pub fn confirmed(camps: &[Camp], token: &str, body: &BodyData) -> bool {
     let matches: Vec<_> = camps.iter().flat_map(|c| c.migrated_bodies.iter().filter(move |m| m.token == token).map(move |m| (c, m))).collect();
-    matches.len() == 1 && matches[0].1.body == *body && matches[0].0.corpses.iter().any(|c| c.id == matches[0].1.corpse && c.name == body.name)
+    matches.len() == 1 && matches[0].1.body == *body && matches[0].0.corpses.iter().any(|c| c.id == matches[0].1.corpse && c.name == body.name && c.placed && c.look.as_ref().is_some_and(|look| look.legacy_body.as_ref() == Some(body)))
 }
 
 pub fn can_remove(camps: &[Camp], committed: &std::collections::HashSet<String>, token: &str, body: &BodyData) -> bool {
@@ -36,7 +61,7 @@ pub fn can_remove(camps: &[Camp], committed: &std::collections::HashSet<String>,
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn body(name: &str) -> BodyData { BodyData { name: name.into(), parts: vec![], died_day: 1.0 } }
+    fn body(name: &str) -> BodyData { super::super::part_items::body_data(&super::super::body::Body::new(), name, 1.0) }
     fn camp() -> Camp { Camp::new(1, "test", [1, 64, 1]) }
     #[test]
     fn migration_survives_restart_and_rejects_ambiguous_copies() {
@@ -47,16 +72,47 @@ mod tests {
         let before_restart = std::collections::HashSet::new();
         assert!(!can_remove(&camps, &before_restart, "token", &b));
         assert!(!can_remove(&[camp()], &before_restart, "token", &b));
+        camps[0].corpses[0].placed = true;
         assert_eq!(can_create(&camps, 0, &b), Decision::Ambiguous);
         let saved = super::super::camp::encode_all(&camps);
         let mut loaded = super::super::camp::decode_all(&saved).unwrap();
         let committed = ["token".to_owned()].into_iter().collect();
         assert!(can_remove(&loaded, &committed, "token", &b));
         assert!(confirmed(&loaded, "token", &b));
+        assert_eq!(loaded[0].corpses[0].look.as_ref().unwrap().legacy_body.as_ref(), Some(&b));
         assert!(!confirmed(&loaded, "other", &b));
         let duplicate = loaded[0].migrated_bodies[0].clone();
         loaded[0].migrated_bodies.push(duplicate);
         assert!(!confirmed(&loaded, "token", &b));
+    }
+    #[test]
+    fn requires_a_managed_claim_and_complete_body() {
+        let camps = vec![camp()];
+        assert_eq!(managed_claim(&camps, 1, [50, 64, 1]), Some(0));
+        assert_eq!(managed_claim(&camps, 2, [1, 64, 1]), None);
+        assert_eq!(managed_claim(&camps, 1, [200, 64, 1]), None);
+        let mut incomplete = body("Ada");
+        incomplete.parts.pop();
+        assert_eq!(can_create(&camps, 0, &incomplete), Decision::Invalid);
+    }
+    #[test]
+    fn missing_parts_are_saved_and_rendered() {
+        let mut c = camp();
+        let mut b = body("Ada");
+        let part = b.parts.iter_mut().find(|(kind, side, _, _)| *kind == super::super::body::Kind::Arm && *side == super::super::body::Side::Right).unwrap();
+        part.3 = 0.0;
+        create(&mut c, "token".into(), b.clone(), [2,64,2], 50000, true);
+        let look = c.corpses[0].look.as_ref().unwrap();
+        assert_eq!(look.legacy_body.as_ref(), Some(&b));
+        assert_eq!(look.limbs[0], 1);
+    }
+    #[test]
+    fn placement_refuses_unloaded_blocked_and_unsafe_floor() {
+        assert!(placement_allowed(Some(true), Some(true), Some(true), Some(true)));
+        assert!(!placement_allowed(None, Some(true), Some(true), Some(true)));
+        assert!(!placement_allowed(Some(true), Some(false), Some(true), Some(true)));
+        assert!(!placement_allowed(Some(true), Some(true), Some(false), Some(true)));
+        assert!(!placement_allowed(Some(true), Some(true), Some(true), None));
     }
     #[test]
     fn full_list_is_never_evicted_and_similar_bodies_are_retained() {
