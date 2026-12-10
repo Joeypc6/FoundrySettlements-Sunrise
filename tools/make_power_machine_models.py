@@ -1,4 +1,4 @@
-"""Generate shaped block and item models for power machines in issues #471-#473."""
+"""Generate shaped power-machine models with deterministic 16x16 fabrication-grey materials; no ImageGen prompts or credits are used."""
 import json
 import os
 import sys
@@ -45,8 +45,35 @@ def part(lo, hi, material, face_overrides=None):
 
 def fabrication_textures():
     names = ("steel", "iron", "drawers", "board", "top", "lamp", "light")
-    return {name: f"{NS}:block/fabrication_bench_{name}" for name in names} | {
-        "particle": f"{NS}:block/fabrication_bench_steel"}
+    return {name: f"{NS}:block/power_machine_{name}" for name in names} | {
+        "particle": f"{NS}:block/power_machine_steel"}
+
+
+def make_metal(base, seed, rivets=False):
+    image = Image.new("RGB", (16, 16))
+    pixels = image.load()
+    for y in range(16):
+        for x in range(16):
+            variation = 0.96 + ((x * 7 + y * 11 + seed * 3) % 9) * 0.01
+            if x == 0 or y == 0:
+                variation *= 1.04
+            if x in (0, 15) or y in (0, 15):
+                variation *= 0.78
+            if rivets and x in (3, 12) and y in (3, 12):
+                variation *= 1.14
+            pixels[x, y] = tuple(max(0, min(255, round(channel * variation))) for channel in base)
+    return image
+
+
+def write_materials():
+    materials = {"steel": ((138, 145, 155), 13, True), "iron": ((100, 108, 120), 17, True),
+                 "drawers": ((65, 69, 76), 19, False), "board": ((105, 112, 121), 23, False),
+                 "top": ((121, 127, 134), 29, True), "lamp": ((58, 62, 69), 31, False),
+                 "light": ((112, 118, 126), 37, False)}
+    for name, (base, seed, rivets) in materials.items():
+        path = os.path.join(ROOT, "assets", NS, "textures", "block", f"power_machine_{name}.png")
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        make_metal(base, seed, rivets).save(path)
 
 
 def transformer_parts(tier):
@@ -62,15 +89,20 @@ def transformer_parts(tier):
         part([4, 5, 0], [12, 12, 0.5], "drawers"),
         part([5, 6, -0.1], [11, 11, 0], tone),
         part([2, 5, -0.2], [3, 13, 0.8], "iron"), part([13, 5, -0.2], [14, 13, 0.8], "iron"),
-        part([4, 14, 3], [12, 16, 13], "iron"),
+        part([4, 14, 3], [12, 16, 13], "steel"),
         part([5, 14, 4], [7, 16, 12], "steel"), part([9, 14, 4], [11, 16, 12], "steel"),
         part([6, 15, 5], [10, 16, 11], "drawers"),
         part([6, 3, 14], [10, 6, 15.5], "iron"),
     ]
     for i in range(count):
         offset = 4 + i * (7 / count)
-        elements.extend((part([0, 6, offset], [2, 11, offset + 0.7], tone),
-                         part([14, 6, offset], [16, 11, offset + 0.7], tone)))
+        elements.append(part([0, 6, offset], [2, 11, offset + 0.7], tone))
+    for offset in (5, 10):
+        elements.append(part([14, 6, offset], [16, 12, offset + 1.5], "drawers"))
+    for offset in (4.5, 7.5, 10.5):
+        elements.append(part([offset, 15, 5], [offset + 1.5, 16, 6.5], "iron"))
+    for offset in (6, 10):
+        elements.append(part([offset, 14, 11], [offset + 1.5, 16, 12.5], "steel"))
     return elements
 
 
@@ -160,11 +192,11 @@ def contact_sheet(path):
             images[key] = Image.open(os.path.join(ROOT, "assets", NS, "textures", ref + ".png")).convert("RGBA")
         return data["elements"], images
 
-    def render(elements, images, scale=4.3, center=(8, 8, 8)):
-        return cot.render_iso(elements, images, size=180, yaw_deg=225, pitch_deg=28, scale=scale, center=center)
+    def render(elements, images, scale=4.3, center=(8, 8, 8), yaw=225):
+        return cot.render_iso(elements, images, size=180, yaw_deg=yaw, pitch_deg=28, scale=scale, center=center)
 
     names = list(MACHINES)
-    row_h, width = 210, 760
+    row_h, width = 210, 960
     sheet = Image.new("RGBA", (width, 390 + row_h * len(names)), (34, 36, 42, 255))
     draw = ImageDraw.Draw(sheet)
     draw.text((14, 10), "Power machines: 3D sample beside cot and existing fabrication furniture", fill=(240, 240, 235))
@@ -176,13 +208,14 @@ def contact_sheet(path):
                     for key, ref in cot.TEXTURES.items()}
     bench_e, bench_t = local_model("assets/foundry_settlements/models/block/fabrication_bench.json")
     butcher_e, butcher_t = local_model("assets/foundry_settlements/models/block/butcher_table.json")
-    for x, label, elements, textures, scale, center in (
-            (8, "Transformer sample", sample, sample_tex, 5.0, (8, 8, 8)),
-            (196, "Prisoner cot", cot_elements, cot_textures, 3.0, (8, 5.5, 8)),
-            (384, "Fabrication bench", bench_e, bench_t, 5.0, (8, 8, 8)),
-            (572, "Butcher table", butcher_e, butcher_t, 5.0, (8, 8, 8))):
+    for x, label, elements, textures, scale, center, yaw in (
+            (8, "Transformer front/low", sample, sample_tex, 5.0, (8, 8, 8), 225),
+            (196, "Transformer high side", sample, sample_tex, 5.0, (8, 8, 8), 45),
+            (384, "Prisoner cot", cot_elements, cot_textures, 3.0, (8, 5.5, 8), 225),
+            (572, "Fabrication bench", bench_e, bench_t, 5.0, (8, 8, 8), 225),
+            (760, "Butcher table", butcher_e, butcher_t, 5.0, (8, 8, 8), 225)):
         draw.text((x, 34), label, fill=(215, 220, 225))
-        sheet.alpha_composite(render(elements, textures, scale, center), (x, 56))
+        sheet.alpha_composite(render(elements, textures, scale, center, yaw), (x, 56))
     draw.text((14, 250), "Each machine at native view scale, enlarged view, and the fabrication bench for style comparison", fill=(240, 240, 235))
     for index, name in enumerate(names):
         front, side, top, shape = MACHINES[name]
@@ -195,9 +228,11 @@ def contact_sheet(path):
         sheet.alpha_composite(render(elements, images, 3.4), (8, y + 20))
         sheet.alpha_composite(render(elements, images, 5.3), (196, y + 20))
         sheet.alpha_composite(render(bench_e, bench_t, 3.4), (384, y + 20))
+        sheet.alpha_composite(render(elements, images, 3.4, yaw=45), (572, y + 20))
         draw.text((14, y + 195), "1x", fill=(180, 185, 190))
         draw.text((196, y + 195), "2x", fill=(180, 185, 190))
         draw.text((384, y + 195), "style peer", fill=(180, 185, 190))
+        draw.text((572, y + 195), "opposite side", fill=(180, 185, 190))
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     sheet.save(path)
 
@@ -218,6 +253,7 @@ def main():
         only = args[1]
     elif args:
         raise SystemExit("usage: python -I tools/make_power_machine_models.py [--only NAME | --sheet PATH]")
+    write_materials()
     for name, config in MACHINES.items():
         if only and only != name:
             continue
