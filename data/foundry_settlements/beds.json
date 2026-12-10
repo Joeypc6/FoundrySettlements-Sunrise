@@ -1,4 +1,5 @@
 [
   { "block": "foundry_settlements:sleeping_spot", "comfort": 0.25, "rest_speed": 0.75, "size": 1, "claim_part": "head", "pose_part": "head" },
-  { "block": "foundry_settlements:single_bed", "comfort": 1.0, "rest_speed": 1.0, "size": 1, "claim_part": "head", "pose_part": "head" }
+  { "block": "foundry_settlements:single_bed", "comfort": 1.0, "rest_speed": 1.0, "size": 1, "claim_part": "head", "pose_part": "head" },
+  { "block": "foundry_settlements:bedroll", "comfort": 0.6, "rest_speed": 0.85, "size": 1, "claim_part": "head", "pose_part": "head" }
 ]
