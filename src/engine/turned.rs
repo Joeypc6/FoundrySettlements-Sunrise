@@ -165,6 +165,7 @@ pub fn looks(host: &dyn ServerHost, level: LevelRef, camp: &Camp, out: &mut Vec<
             limbs: citizens::limbs_of(&rec.colonist.body),
             limp: citizens::encode_limp(&rec.colonist.body),
             wounds: super::wound_wire::encode_body(&rec.colonist.body),
+            bleed: super::citizens::encode_bleed(&rec.colonist.body),
             mark: 0,
         });
     }

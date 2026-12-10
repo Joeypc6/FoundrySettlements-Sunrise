@@ -213,7 +213,7 @@ mod tests {
         let hidden = tree.branches.iter().find(|b| b.hidden).expect("hidden branch exists");
         assert!(!rt::visible_branches(&camp).iter().any(|b| b.id == hidden.id));
         let mut ext = crate::core::ui::lane_c::Ext::default();
-        let (_, body) = super::super::research::research(&camp, &mut ext);
+        let (_, body) = super::super::research::research(&camp, &Default::default(), &mut ext);
         assert_eq!(ext.selected, Some(0));
         assert_eq!(ext.nodes[0], tree.in_branch(&rt::visible_branches(&camp)[0].id).next().unwrap().id);
         let visible = rt::visible_branches(&camp);

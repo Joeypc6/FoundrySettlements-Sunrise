@@ -1632,6 +1632,24 @@ pub fn all() -> Vec<CommandRegistration> {
                 vec![lit(format!("{name}: {} skill is now {now}.", work.name()))]
             })
         }),
+        Command::op("foundry titles <colonist:word>", 2).executes(|host, source, cmd| {
+            let name = word(cmd, "colonist").unwrap_or_default().to_owned();
+            with_view(host, source, move |camp, w| {
+                let Some(i) = camp.by_name(&name).and_then(|id| camp.index(id)) else {
+                    return vec![tr!("message.foundry_settlements.no_colonist_in", "No colonist named %s in %s.", name, camp.name)];
+                };
+                let c = &camp.colonists[i];
+                let titles = super::colonist_titles::data();
+                let earned = crate::core::titles::earned_titles(&titles, &c.title_progress, crate::core::World::time(w) / 24_000);
+                let mut lines = vec![tr!("message.foundry_settlements.titles_header", "Titles for %s:", c.name)];
+                for title in earned {
+                    lines.push(Text::translate_with_fallback(&title.lang_key, title.id.clone(), vec![]));
+                }
+                lines.push(tr!("message.foundry_settlements.title_counters", "Action counters:"));
+                lines.extend(c.title_progress.counters.iter().map(|(counter, value)| lit(format!("{counter}: {value}"))));
+                lines
+            })
+        }),
         // Op: banishes a colonist from the camp (B-4: the others get "Colonist banished").
         Command::op("foundry banish <colonist:word>", 2).executes(|host, source, cmd| {
             let name = word(cmd, "colonist").unwrap_or_default().to_owned();
