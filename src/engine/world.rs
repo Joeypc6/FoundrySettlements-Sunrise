@@ -1636,7 +1636,7 @@ impl World for SunriseWorld<'_, '_> {
     fn cure_patient_at_bed(&self, handle: u64, bed: Pos) -> bool {
         let Some(uuid) = self.cure_target_uuid(handle) else { return false };
         let host = self.host.borrow();
-        let host: &dyn Host = &**host;
+        let host: &dyn ServerHost = &**host;
         self.level.entity_by_uuid(host, EntityUuid(uuid)).is_some_and(|entity| {
             entity.tags(host).is_some_and(|tags| tags.contains(crate::core::animals::TAG_DOWNED))
                 && entity.position(host).is_some_and(|pos| crate::core::animals::rescue::is_on_bed(pos, bed))
