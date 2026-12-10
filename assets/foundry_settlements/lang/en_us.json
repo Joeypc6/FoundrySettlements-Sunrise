@@ -428,6 +428,7 @@
   "message.foundry_settlements.jade_animal_corpse_bones": "Corpse (bones)",
   "message.foundry_settlements.jade_animal_corpse_gone": "Corpse (gone)",
   "message.foundry_settlements.jade_animal_owner": "Tamed: %s",
+  "message.foundry_settlements.jade_animal_wildness": "Wildness %s%%, handling %s",
   "message.foundry_settlements.jade_animal_order_free": "Order: Free",
   "message.foundry_settlements.jade_animal_order_follow": "Order: Follow",
   "message.foundry_settlements.jade_animal_order_stay": "Order: Stay",
