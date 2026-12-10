@@ -60,7 +60,7 @@ fn hover_card(c: &mut C<'_>, tile: &BuildTile, viewport: [f32; 2], state: &mut H
     state.offset = state.offset.min(state.max);
     let height = (visible as f32 * 10.0 + 12.0 + if overflow { 10.0 } else { 0.0 }).min(headroom);
     let anchor = state.tile_rect;
-    let x = (anchor[0] + (anchor[2] - width) / 2.0).clamp(0.0, (viewport[0] - width).max(0.0));
+    let x = (anchor[0] + anchor[2] - width).clamp(0.0, (viewport[0] - width).max(0.0));
     let y = headroom - height;
     state.card_rect = [x, y, width, height];
     c.fill(state.card_rect, 0xFF6E4A2D);
@@ -221,7 +221,7 @@ pub fn compose_with_hover(palette: &BuildPalette, hidden_tabs: u32, scroll: usiz
         if inside(rect, env.pointer) { hovered = Some((index, tile, rect)); }
     }
     let bridge = [hover.tile_rect[0], hover.card_rect[1] + hover.card_rect[3], hover.tile_rect[2], (hover.tile_rect[1] - hover.card_rect[1] - hover.card_rect[3]).max(0.0)];
-    if hover.tile.is_some() && hover.max > 0 && (inside(hover.card_rect, env.pointer) || inside(bridge, env.pointer)) {
+    if hovered.is_none() && hover.tile.is_some() && hover.max > 0 && (inside(hover.card_rect, env.pointer) || inside(bridge, env.pointer)) {
         if let Some(index) = hover.tile {
             hovered = palette.tiles.get(index).map(|tile| (index, tile, hover.tile_rect));
         }
@@ -320,7 +320,7 @@ mod tests {
     #[test]
     fn tile_words_are_ellipsized_without_splitting() {
         let measure = |s: &str| s.chars().count() as f32 * 6.0;
-        for title in ["Deconstruct", "Cobblestone", "Verteidigung", "Zone entfernen", "ÜbermäßiglangesEinzelwort"] {
+        for title in ["Deconstruct", "Cobblestone", "Cartography table", "Researcher hut", "Lumberjack hut", "Verteidigung", "Zone entfernen", "ÜbermäßiglangesEinzelwort"] {
             let wrapped = tile_lines(title, 48.0, &measure);
             assert!(wrapped.iter().all(|line| measure(line) <= 48.0));
             let original: Vec<_> = title.split_whitespace().collect();
@@ -329,6 +329,20 @@ mod tests {
             for (word, part) in original.iter().zip(shown) {
                 assert!(word.starts_with(part.strip_suffix("...").unwrap_or(part)));
             }
+        }
+    }
+
+    #[test]
+    fn longest_shipped_german_build_labels_fit() {
+        let lang: serde_json::Value = serde_json::from_str(include_str!("../../../../assets/foundry_settlements/lang/de_de.json")).unwrap();
+        let keys = ["build_deconstruct_btn", "build_zone_remove", "build_zone_stockpile", "build_zone_farm", "build_zone_restricted", "build_zone_forest", "build_zone_mine", "build_zone_pasture"];
+        let mut labels: Vec<&str> = keys.iter().map(|key| lang[format!("ui.foundry_settlements.{key}")].as_str().unwrap()).collect();
+        labels.sort_by_key(|label| std::cmp::Reverse(label.chars().count()));
+        let measure = |s: &str| s.chars().count() as f32 * 6.0;
+        for label in labels.into_iter().take(3) {
+            let wrapped = tile_lines(label, 48.0, &measure);
+            assert!(wrapped.iter().all(|line| measure(line) <= 48.0));
+            assert_eq!(wrapped.iter().flat_map(|line| line.split_whitespace()).count(), label.split_whitespace().count());
         }
     }
 
@@ -351,6 +365,7 @@ mod tests {
                 assert_eq!(frame.hits, base.hits);
                 assert!(card[0] >= 0.0 && card[0] + card[2] <= 427.0 && card[1] >= 0.0 && card[1] + card[3] <= top);
                 assert!(state.max > 0);
+                if hit.rect[0] > 200.0 { assert!(card[0] + card[2] <= hit.rect[0] + hit.rect[2]); }
                 assert!(state.contains([card[0] + 1.0, card[1] + 1.0]));
                 let start = frame.cmds.iter().rposition(|cmd| matches!(cmd, Cmd::Fill { rect, .. } if *rect == card)).unwrap();
                 for cmd in &frame.cmds[start + 1..] {
@@ -362,6 +377,27 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn tile_above_takes_hover_from_overflow_bridge() {
+        let mut p = palette();
+        p.tiles.iter_mut().for_each(|tile| tile.materials = (0..30).map(|i| BuildMaterial { item: format!("test:{i}"), name: Txt::lit(format!("Material{i}")), have: 2, need: 3 }).collect());
+        let measure = |s: &str| s.chars().count() as f32 * 6.0;
+        let tr = |_: &str| Some("Category".into());
+        let env = Env { measure: &measure, tr: &tr, pointer: [-1.0, -1.0], pressed: None };
+        let base = compose(&p, 0, 0, DEFAULT_VIEWPORT, &env);
+        let tiles: Vec<_> = base.hits.iter().filter(|h| matches!(h.target, Target::Send(id) if id.act == Act::PaperRow)).collect();
+        let lower = tiles[0];
+        let upper = tiles.iter().find(|h| h.rect[0] == lower.rect[0] && h.rect[1] < lower.rect[1]).unwrap();
+        let mut hover = HoverScroll::default();
+        let lower_at = [lower.rect[0] + 1.0, lower.rect[1] + 1.0];
+        compose_with_hover(&p, 0, 0, DEFAULT_VIEWPORT, &Env { pointer: lower_at, ..env }, &mut hover);
+        assert!(hover.max > 0);
+        let upper_at = [upper.rect[0] + 1.0, upper.rect[1] + 1.0];
+        let frame = compose_with_hover(&p, 0, 0, DEFAULT_VIEWPORT, &Env { pointer: upper_at, ..env }, &mut hover);
+        assert_eq!(hover.tile_rect, upper.rect);
+        assert_eq!(frame.hit_at(upper_at).unwrap().target, upper.target);
     }
 
     #[test]
