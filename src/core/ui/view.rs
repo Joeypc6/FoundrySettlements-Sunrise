@@ -29,8 +29,20 @@ pub struct BuildTile {
     pub cost: Txt,
     pub lock: Option<Txt>,
     pub tip: Option<Txt>,
+    pub purpose: Option<Txt>,
+    pub materials: Vec<BuildMaterial>,
+    pub size: Option<[u16; 3]>,
+    pub work_spot: bool,
     pub has_materials: bool,
     pub enabled: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct BuildMaterial {
+    pub item: String,
+    pub name: Txt,
+    pub have: u32,
+    pub need: u32,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -49,6 +61,19 @@ impl BuildTile {
         if let Some(lock) = &self.lock { lock.write(w); }
         w.bool(self.tip.is_some());
         if let Some(tip) = &self.tip { tip.write(w); }
+        w.bool(self.purpose.is_some());
+        if let Some(purpose) = &self.purpose { purpose.write(w); }
+        assert!(self.materials.len() <= u8::MAX as usize);
+        w.u8(self.materials.len() as u8);
+        for material in &self.materials {
+            w.str(&material.item);
+            material.name.write(w);
+            w.u32(material.have);
+            w.u32(material.need);
+        }
+        w.bool(self.size.is_some());
+        if let Some(size) = self.size { for dimension in size { w.u16(dimension); } }
+        w.bool(self.work_spot);
         w.bool(self.has_materials);
         w.bool(self.enabled);
     }
@@ -62,6 +87,13 @@ impl BuildTile {
             cost: Txt::read(r, 0)?,
             lock: if r.bool()? { Some(Txt::read(r, 0)?) } else { None },
             tip: if r.bool()? { Some(Txt::read(r, 0)?) } else { None },
+            purpose: if r.bool()? { Some(Txt::read(r, 0)?) } else { None },
+            materials: {
+                let count = usize::from(r.u8()?);
+                (0..count).map(|_| Some(BuildMaterial { item: r.str()?, name: Txt::read(r, 0)?, have: r.u32()?, need: r.u32()? })).collect::<Option<Vec<_>>>()?
+            },
+            size: if r.bool()? { Some([r.u16()?, r.u16()?, r.u16()?]) } else { None },
+            work_spot: r.bool()?,
             has_materials: r.bool()?,
             enabled: r.bool()?,
         })
@@ -94,7 +126,7 @@ impl BuildPalette {
 }
 
 /// The format's version: a client that gets another one draws nothing and closes.
-pub const VERSION: u8 = 4;
+pub const VERSION: u8 = 5;
 /// The most the client will take (the SDK's budget is 32 KiB; stay under).
 pub const MAX_BYTES: usize = 30_000;
 const MAX_DEPTH: usize = 6;

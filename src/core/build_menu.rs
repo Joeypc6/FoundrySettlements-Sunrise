@@ -109,6 +109,35 @@ pub struct Entry {
     pub target: EntryTarget,
 }
 
+impl Entry {
+    pub fn hover_details(&self) -> (Option<Line>, Option<[u16; 3]>, bool) {
+        let (blueprint, purpose, work_spot) = match &self.target {
+            EntryTarget::Block { block, item } => {
+                let works = props::station_works(block);
+                (Some(props::prop_blueprint(block, item)), works.first().copied(), crate::core::work_spot::is_station(block))
+            }
+            EntryTarget::Hut { building_id, .. } => {
+                let work = building::work_of(building_id);
+                (Some(work.map_or_else(blueprint::workshop, |w| blueprint::hut(w, 1))), work, false)
+            }
+            EntryTarget::Zone(_) => (None, None, false),
+        };
+        let size = blueprint.map(|bp| {
+            let mut min = [i32::MAX; 3];
+            let mut max = [i32::MIN; 3];
+            for part in &bp.parts {
+                for axis in 0..3 {
+                    min[axis] = min[axis].min(part.at[axis]);
+                    max[axis] = max[axis].max(part.at[axis]);
+                }
+            }
+            if bp.parts.is_empty() { return [0, 0, 0]; }
+            std::array::from_fn(|axis| (max[axis] - min[axis] + 1).min(u16::MAX as i32) as u16)
+        });
+        (purpose.map(Work::title_line), size, work_spot)
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BuildSelection {
     pub camp: (u128, String),

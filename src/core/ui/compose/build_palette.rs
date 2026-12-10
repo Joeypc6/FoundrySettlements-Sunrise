@@ -138,10 +138,10 @@ pub fn compose(palette: &BuildPalette, hidden_tabs: u32, scroll: usize, viewport
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::core::ui::view::{BuildTile, BuildTileKind};
+    use crate::core::ui::view::{BuildMaterial, BuildTile, BuildTileKind};
 
     fn palette() -> BuildPalette {
-        let tile = BuildTile { kind: BuildTileKind::Entry, icon: "minecraft:stone".into(), title: Txt::lit("Stone wall"), cost: Txt::lit("Stone"), lock: None, tip: None, has_materials: true, enabled: true };
+        let tile = BuildTile { kind: BuildTileKind::Entry, icon: "minecraft:stone".into(), title: Txt::lit("Stone wall"), cost: Txt::lit("Stone"), lock: None, tip: None, purpose: None, materials: vec![BuildMaterial { item: "minecraft:stone".into(), name: Txt::lit("Stone"), have: 3, need: 2 }], size: Some([1, 1, 1]), work_spot: false, has_materials: true, enabled: true };
         BuildPalette { category: 0, tiles: vec![tile; 60] }
     }
 
