@@ -294,6 +294,7 @@ fn contribute_inner(host: &mut dyn ServerHost, player: PlayerRef, ask: Contribut
     let creative = player.is_creative(&*host) == Some(true);
     let mut one = stack.clone();
     if one.set_count(1).is_err() { return Validation::Refused; }
+    if one.to_nbt(&*host).is_none() { return Validation::Refused; }
     if !creative {
         let left = stack.count() - 1;
         let remaining = if left == 0 { None } else if stack.set_count(left).is_ok() { Some(stack) } else { return Validation::Refused };
