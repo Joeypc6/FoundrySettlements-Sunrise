@@ -88,6 +88,15 @@ pub const DANGER: f64 = 6.0;
 pub const RESCUE_SAFE: f64 = 16.0;
 /// Ticks between melee hits.
 pub const HIT_EVERY: u32 = 20;
+/// A player's pace with this weapon (vanilla attack speed): sword 1.6/s, axe 1/s, other tools 2/s, fist 4/s.
+pub fn attack_pace(weapon: Option<&str>) -> u64 {
+    match weapon {
+        Some(w) if w.ends_with("_sword") => 13,
+        Some(w) if w.ends_with("_axe") => 20,
+        Some(_) => 10,
+        None => 5,
+    }
+}
 /// Most saplings remembered for replanting.
 pub const MAX_STUMPS: usize = 256;
 
@@ -245,11 +254,18 @@ impl BuildOrder {
     pub fn bounds(&self) -> (Pos, Pos) {
         let mut min = [i32::MAX; 3];
         let mut max = [i32::MIN; 3];
-        for i in 0..self.blueprint.parts.len() {
+        for (i, part) in self.blueprint.parts.iter().enumerate() {
             let p = self.part_pos(i);
             for k in 0..3 {
                 min[k] = min[k].min(p[k]);
                 max[k] = max[k].max(p[k]);
+            }
+            let turn = part.facing.map(|f| (f + self.rot) % 4);
+            if let Some((other, _, _)) = blueprint::second_half(&part.block, p, turn) {
+                for k in 0..3 {
+                    min[k] = min[k].min(other[k]);
+                    max[k] = max[k].max(other[k]);
+                }
             }
         }
         (min, max)
@@ -603,6 +619,10 @@ pub use super::research_tree::Research;
 /// The camp's runtime state: rebuilt after load.
 #[derive(Clone, Debug, Default)]
 pub struct Runtime {
+    /// #333: wild trees found so far, the scan row, and asks waiting to be shown (scope, colonist name).
+    pub wood_found: Vec<Pos>,
+    pub wood_row: i32,
+    pub wood_asks: Vec<(super::wood_permission::Scope, String)>,
     /// B-corpses: graves in the camp's radius, the colonist carrying each lifted corpse, who saw which
     /// corpse when, records whose blocks are still to be taken away, the world-check cursor.
     pub graves: Vec<Pos>,
@@ -630,6 +650,7 @@ pub struct Runtime {
     /// H2-research-tree: the debug progress multiplier in percent (the `research_speed` rule; 0 = 100).
     pub research_speed: i32,
     pub reserved: HashMap<(Pos, String), u32>,
+    pub build_supply: super::build_supply::BuildSupply,
     pub backoff: HashMap<JobKey, (u64, Reason)>,
     /// Why an open Install bill (patient, bill) has no job: its part is missing or rotten.
     pub op_gaps: HashMap<(u32, u32), Reason>,
@@ -915,6 +936,9 @@ pub struct Camp {
     /// Where trees were felled, and the sapling each takes.
     #[serde(default)]
     pub stumps: Vec<(Pos, String)>,
+    /// #333: the player's answers about cutting wild trees.
+    #[serde(default)]
+    pub wood: super::wood_permission::WoodRules,
     /// Legacy invited players: migrated to Officers in `permissions` on load, then empty (H2).
     #[serde(default)]
     pub members: Vec<u128>,
@@ -1149,6 +1173,7 @@ impl Camp {
             freezer: Default::default(),
             ledger: Default::default(),
             stumps: Vec::new(),
+            wood: Default::default(),
             members: Vec::new(),
             claim_radius: super::claims::CLAIM_RADIUS,
             permissions: super::permissions::Permissions::defaults(),
@@ -1572,10 +1597,16 @@ impl Camp {
             clear_total: 0,
             fill_total: 0,
         };
-        for i in 0..order.blueprint.parts.len() {
+        for (i, part) in order.blueprint.parts.iter().enumerate() {
             let p = order.part_pos(i);
             if self.restricted(p) {
                 return Err(line!("error.foundry_settlements.overlaps_restricted", "the blueprint overlaps a restricted zone at %s", format!("{p:?}")));
+            }
+            let turn = part.facing.map(|f| (f + order.rot) % 4);
+            if let Some((other, _, _)) = blueprint::second_half(&part.block, p, turn) {
+                if self.restricted(other) {
+                    return Err(line!("error.foundry_settlements.overlaps_restricted", "the blueprint overlaps a restricted zone at %s", format!("{other:?}")));
+                }
             }
         }
         let mut plot = order.bounds();
@@ -1778,22 +1809,35 @@ impl Camp {
 
     /// Unreserved count of `item` in the container at `pos`.
     pub(crate) fn available(&self, w: &dyn World, pos: Pos, item: &str) -> u32 {
+        self.available_for_order(w, pos, item, None)
+    }
+
+    pub(crate) fn available_for_order(&self, w: &dyn World, pos: Pos, item: &str, order: Option<u32>) -> u32 {
         // TS3: ice inside an ice box is its fuel, not stock.
         if self.is_ice_stock(pos, item) {
             return 0;
         }
         let have = w.container(pos).and_then(|c| c.get(item).copied()).unwrap_or(0);
-        have.saturating_sub(self.rt.reserved.get(&(pos, item.to_owned())).copied().unwrap_or(0))
+        let task_res = self.rt.reserved.get(&(pos, item.to_owned())).copied().unwrap_or(0);
+        let order_res = match order {
+            Some(id) => self.rt.build_supply.reserved_by_others(id, pos, item),
+            None => self.rt.build_supply.reserved_at(pos, item),
+        };
+        have.saturating_sub(task_res.saturating_add(order_res))
     }
 
     /// The nearest stockpile container (to `near`) with unreserved `item`, and how many.
     pub(crate) fn source(&self, w: &dyn World, item: &str, near: Pos, extra: &[Pos]) -> Option<(Pos, u32)> {
+        self.source_for_order(w, item, near, extra, None)
+    }
+
+    pub(crate) fn source_for_order(&self, w: &dyn World, item: &str, near: Pos, extra: &[Pos], order: Option<u32>) -> Option<(Pos, u32)> {
         extra
             .iter()
             .chain(self.rt.stockpiles.iter())
             .filter(|&&p| self.reachable(p))
             .filter_map(|&p| {
-                let n = self.available(w, p, item);
+                let n = self.available_for_order(w, p, item, order);
                 (n > 0).then_some((p, n))
             })
             .min_by_key(|(p, _)| manhattan(*p, near))
@@ -1823,6 +1867,39 @@ impl Camp {
     /// Unreserved stock of `item` across the stockpile.
     pub fn stock(&self, w: &dyn World, item: &str) -> u32 {
         self.rt.stockpiles.iter().map(|&p| self.available(w, p, item)).sum()
+    }
+
+    pub(crate) fn stock_for_order(&self, w: &dyn World, item: &str, order: Option<u32>) -> u32 {
+        self.rt.stockpiles.iter().map(|&p| self.available_for_order(w, p, item, order)).sum()
+    }
+
+    pub fn order_missing(&self, order_id: u32) -> &[(String, u32)] {
+        self.rt.build_supply.order_missing(order_id)
+    }
+
+    pub fn order_reserved(&self, order_id: u32, item: &str) -> u32 {
+        let inflight: u32 = self
+            .colonists
+            .iter()
+            .filter_map(|c| c.task.as_ref())
+            .filter(|t| {
+                let mine = |k: &JobKey| matches!(k, JobKey::Deliver { order, .. } | JobKey::Place { order, .. } | JobKey::Fill { order, .. } if *order == order_id);
+                matches!(&t.kind, TaskKind::Job(k) if mine(k)) || t.extra.iter().any(mine)
+            })
+            .flat_map(|t| t.reserved.iter().filter(|r| r.1 == item).map(|r| r.2))
+            .sum();
+        self.rt.build_supply.order_reserved(order_id, item) + inflight
+    }
+
+    pub fn order_waiting(&self, order_id: u32) -> bool {
+        self.rt.build_supply.is_waiting(order_id)
+    }
+
+    // B7 hook: frees reserved materials when a player contributes a ghost block.
+    pub fn release_order_material(&mut self, order_id: u32, item: &str, count: u32) -> u32 {
+        let freed = self.rt.build_supply.release_material(order_id, item, count);
+        self.rt.last_plan = None;
+        freed
     }
 
     // ---------------------------------------------------------------- the loop
@@ -2467,6 +2544,20 @@ impl Camp {
         for z in self.zones.iter().filter(|z| z.kind == ZoneKind::Stockpile) {
             stockpiles.extend(z.cells().filter(|&p| w.container(p).is_some()));
         }
+        // Built warehouse containers also serve as colony stock.
+        for wp in self.workplaces.iter().filter(|wp| wp.building_id() == "warehouse") {
+            if w.container(wp.station).is_some() && !stockpiles.contains(&wp.station) {
+                stockpiles.push(wp.station);
+            }
+        }
+        for o in self.orders.iter().filter(|o| o.done && o.blueprint.building_id().as_deref() == Some("warehouse")) {
+            for k in 0..o.blueprint.parts.len() {
+                let p = o.part_pos(k);
+                if w.container(p).is_some() && !stockpiles.contains(&p) {
+                    stockpiles.push(p);
+                }
+            }
+        }
         // Staging containers and machines are not stock for others to draw on.
         stockpiles.retain(|p| !self.orders.iter().any(|o| o.staging == Some(*p)) && !self.machines.iter().any(|m| m.at == *p));
         self.rt.stockpiles = stockpiles;
@@ -2614,7 +2705,11 @@ impl Camp {
         let mut soon: Vec<String> = Vec::new();
         let mut stages = Vec::new();
         self.release_stale_claims();
-        for o in 0..self.orders.len() {
+        self.rt.build_supply.clear();
+        let mut order_indices: Vec<usize> = (0..self.orders.len()).collect();
+        order_indices.sort_by_key(|&o| (std::cmp::Reverse(self.orders[o].rank()), self.orders[o].id));
+        let mut resumed_orders: Vec<(u32, Vec<String>)> = Vec::new();
+        for o in order_indices {
             if self.orders[o].done {
                 continue;
             }
@@ -2738,47 +2833,121 @@ impl Camp {
                     *made.entry(item.clone()).or_default() += 1;
                 }
             }
-            // Deliveries: what pending parts need, less what's staged, carried or on the way. A staging
-            // spot with no container takes none: builders then fetch from stock themselves.
-            let Some(staging) = order.staging.filter(|s| w.container(*s).is_some()) else { continue };
-            let mut need = Counts::new();
-            if !survey.fill.is_empty() {
-                *need.entry(super::site::FILL_BLOCK.to_owned()).or_default() += survey.fill.len() as u32;
-            }
-            for i in construction::stocking_parts(order, &pending, manual) {
-                *need.entry(order.blueprint.parts[i].item.clone()).or_default() += 1;
-            }
-            let staged = w.container(staging).unwrap_or_default();
-            for (item, n) in &staged {
-                if let Some(b) = build.get_mut(item) {
-                    *b = b.saturating_sub(*n);
+            let mut order_items: Vec<(String, u32)> = Vec::new();
+            let mut add_need = |item: &str, count: u32| {
+                if let Some(slot) = order_items.iter_mut().find(|(k, _)| k == item) {
+                    slot.1 += count;
+                } else {
+                    order_items.push((item.to_owned(), count));
                 }
+            };
+            if !survey.fill.is_empty() {
+                add_need(super::site::FILL_BLOCK, survey.fill.len() as u32);
             }
-            for (item, n) in need {
-                let carried: u32 = self.colonists.iter().map(|c| w.cargo(c.id).get(&item).copied().unwrap_or(0)).sum();
-                let incoming: u32 = self
+            for &i in &pending {
+                add_need(&order.blueprint.parts[i].item, 1);
+            }
+            let staging_pos = order.staging.filter(|s| w.container(*s).is_some());
+            let staged_now = staging_pos.and_then(|s| w.container(s)).unwrap_or_default();
+            let claimed_cargo = order.claimed_by.map(|cid| w.cargo(cid)).unwrap_or_default();
+            let mut stock_order: Vec<Pos> = self.rt.stockpiles.clone();
+            let origin = order.origin;
+            stock_order.sort_by_key(|&p| manhattan(p, origin));
+            let mut order_reserved: Vec<(Pos, String, u32)> = Vec::new();
+            let mut order_missing: Vec<(String, u32)> = Vec::new();
+            let mut ready_items: Vec<String> = Vec::new();
+            for (item, total) in order_items {
+                let staged_n = staged_now.get(&item).copied().unwrap_or(0);
+                let carried_n = claimed_cargo.get(&item).copied().unwrap_or(0);
+                let inflight_n: u32 = self
                     .colonists
                     .iter()
                     .filter_map(|c| c.task.as_ref())
                     .filter(|t| {
-                        let mine = |k: &JobKey| matches!(k, JobKey::Deliver { order: id, item: i, .. } if *id == order.id && *i == item);
+                        let mine = |k: &JobKey| matches!(k, JobKey::Deliver { order: id, .. } | JobKey::Place { order: id, .. } | JobKey::Fill { order: id, .. } if *id == order.id);
                         matches!(&t.kind, TaskKind::Job(k) if mine(k)) || t.extra.iter().any(mine)
                     })
                     .flat_map(|t| t.reserved.iter().filter(|r| r.1 == item).map(|r| r.2))
                     .sum();
-                let mut deficit = n.saturating_sub(staged.get(&item).copied().unwrap_or(0) + carried + incoming);
-                let mut batch = 0;
-                while deficit > 0 && batch < 3 {
-                    let count = deficit.min(16);
-                    board.push(Job {
-                        key: JobKey::Deliver { order: order.id, item: item.clone(), batch },
-                        at: staging,
-                        urgent: order.urgent,
-                        detail: Detail::Deliver { item: item.clone(), count, to: staging },
-                    });
-                    deficit -= count;
-                    batch += 1;
+                let mut left = total.saturating_sub(staged_n + carried_n + inflight_n);
+                let mut got = 0u32;
+                for &p in &stock_order {
+                    if left == 0 {
+                        break;
+                    }
+                    let avail = self.available(w, p, &item);
+                    if avail == 0 {
+                        continue;
+                    }
+                    let take = avail.min(left);
+                    order_reserved.push((p, item.clone(), take));
+                    left -= take;
+                    got += take;
                 }
+                if staged_n + carried_n + inflight_n + got > 0 {
+                    ready_items.push(item.clone());
+                }
+                if left > 0 {
+                    order_missing.push((item, left));
+                }
+            }
+            let order_id = order.id;
+            // Deliveries: what pending parts need, less what's staged, carried or on the way. A staging
+            // spot with no container takes none: builders then fetch from stock themselves.
+            if let Some(staging) = staging_pos {
+                let mut need = Counts::new();
+                if !survey.fill.is_empty() {
+                    *need.entry(super::site::FILL_BLOCK.to_owned()).or_default() += survey.fill.len() as u32;
+                }
+                for i in construction::stocking_parts(order, &pending, manual) {
+                    *need.entry(order.blueprint.parts[i].item.clone()).or_default() += 1;
+                }
+                for (item, n) in &staged_now {
+                    if let Some(b) = build.get_mut(item) {
+                        *b = b.saturating_sub(*n);
+                    }
+                }
+                for (item, n) in need {
+                    let carried: u32 = self.colonists.iter().map(|c| w.cargo(c.id).get(&item).copied().unwrap_or(0)).sum();
+                    let incoming: u32 = self
+                        .colonists
+                        .iter()
+                        .filter_map(|c| c.task.as_ref())
+                        .filter(|t| {
+                            let mine = |k: &JobKey| matches!(k, JobKey::Deliver { order: id, item: i, .. } if *id == order.id && *i == item);
+                            matches!(&t.kind, TaskKind::Job(k) if mine(k)) || t.extra.iter().any(mine)
+                        })
+                        .flat_map(|t| t.reserved.iter().filter(|r| r.1 == item).map(|r| r.2))
+                        .sum();
+                    let mut deficit = n.saturating_sub(staged_now.get(&item).copied().unwrap_or(0) + carried + incoming);
+                    let mut batch = 0;
+                    while deficit > 0 && batch < 3 {
+                        let count = deficit.min(16);
+                        board.push(Job {
+                            key: JobKey::Deliver { order: order.id, item: item.clone(), batch },
+                            at: staging,
+                            urgent: order.urgent,
+                            detail: Detail::Deliver { item: item.clone(), count, to: staging },
+                        });
+                        deficit -= count;
+                        batch += 1;
+                    }
+                }
+            }
+            self.rt.build_supply.set_order(order_id, order_reserved, order_missing);
+            if !ready_items.is_empty() {
+                resumed_orders.push((order_id, ready_items));
+            }
+        }
+        // Resume waiting orders immediately when needed materials arrive in stock.
+        for (oid, items) in resumed_orders {
+            let before = self.rt.backoff.len();
+            self.rt.backoff.retain(|k, (_, reason)| {
+                let is_order = matches!(k, JobKey::Place { order, .. } | JobKey::Fill { order, .. } | JobKey::Deliver { order, .. } if *order == oid);
+                !(is_order && matches!(reason, Reason::WaitingFor(item) if items.iter().any(|r| r == item)))
+            });
+            if self.rt.backoff.len() < before {
+                self.rt.dispatch_now = true;
             }
         }
         for (o, stage) in stages {
@@ -2848,7 +3017,9 @@ impl Camp {
     /// An order's building stands: its builders remember it, and a hut becomes (or upgrades) a workplace.
     pub(super) fn complete(&mut self, o: usize, now: u64) {
         self.orders[o].done = true;
-        self.drop_order_work(self.orders[o].id);
+        let done_id = self.orders[o].id;
+        self.rt.build_supply.release_order(done_id);
+        self.drop_order_work(done_id);
         let order = self.orders[o].clone();
         // REPAIR-RP4: a repair settles only its own cells: no workplace, no chronicle line.
         if order.ghosts {
@@ -3344,7 +3515,7 @@ impl Camp {
             _ => None,
         };
         let dwell = match stage.action {
-            Action::Attack { .. } => HIT_EVERY,
+            Action::Attack { .. } => attack_pace(w.equipment(id).get(&Slot::MainHand).map(String::as_str)) as u32,
             _ => stage.dwell,
         };
         if dwell > 0 {
@@ -4414,6 +4585,10 @@ impl Camp {
         let mut stages = Vec::new();
         let mut reserved = Vec::new();
         let mut extra = Vec::new();
+        let job_order_id = match job.key {
+            JobKey::Place { order, .. } | JobKey::Fill { order, .. } | JobKey::Deliver { order, .. } => Some(order),
+            _ => None,
+        };
         match &job.detail {
             Detail::Place { pos, item, block, yaw, stand, props } => {
                 if !cargo.contains_key(item) {
@@ -4422,7 +4597,7 @@ impl Camp {
                         _ => vec![],
                     };
                     // In stock but out of this colonist's reach reads as no path, not as missing.
-                    let (src, n) = self.source(w, item, *pos, &staging).ok_or_else(|| if self.stock(w, item) > 0 { Reason::NoPath } else { Reason::WaitingFor(item.clone()) })?;
+                    let (src, n) = self.source_for_order(w, item, *pos, &staging, job_order_id).ok_or_else(|| if self.stock_for_order(w, item, job_order_id) > 0 { Reason::NoPath } else { Reason::WaitingFor(item.clone()) })?;
                     // As much as the order still needs, and while there the other materials it will
                     // want: MineColonies' builders carry their building's list, not one handful. While
                     // a deliverer brings them to the staging chest, a handful from the stockpile does.
@@ -4433,7 +4608,7 @@ impl Camp {
                     reserved.push((src, item.clone(), n));
                     let mut kinds = 0;
                     for other in self.rt.build_next.iter().filter(|k| !delivered && *k != item && !cargo.contains_key(*k)) {
-                        let m = self.available(w, src, other).min(need(other));
+                        let m = self.available_for_order(w, src, other, job_order_id).min(need(other));
                         if m == 0 {
                             continue;
                         }
@@ -4464,7 +4639,7 @@ impl Camp {
             Detail::Deliver { item, count, to } => {
                 let level = self.colonists[i].skill(Work::Haul);
                 let mut room = people::carry(level) + if self.research.has("Logistics") { 8 } else { 0 };
-                let (src, n) = self.source(w, item, *to, &[]).ok_or_else(|| Reason::WaitingFor(item.clone()))?;
+                let (src, n) = self.source_for_order(w, item, *to, &[], job_order_id).ok_or_else(|| Reason::WaitingFor(item.clone()))?;
                 let n = n.min(*count).min(room);
                 room -= n;
                 stages.push(Stage::new(src, Action::Take { from: src, face: Face::Up, item: item.clone(), count: n }));
@@ -4484,7 +4659,11 @@ impl Camp {
                         break;
                     }
                     let Detail::Deliver { item: oi, count: oc, .. } = &other.detail else { continue };
-                    let avail = self.available(w, src, oi).saturating_sub(reserved.iter().filter(|r| r.0 == src && r.1 == *oi).map(|r| r.2).sum());
+                    let other_order = match other.key {
+                        JobKey::Deliver { order, .. } => Some(order),
+                        _ => None,
+                    };
+                    let avail = self.available_for_order(w, src, oi, other_order).saturating_sub(reserved.iter().filter(|r| r.0 == src && r.1 == *oi).map(|r| r.2).sum());
                     let m = avail.min(*oc).min(room);
                     if m == 0 {
                         continue;
@@ -4539,6 +4718,9 @@ impl Camp {
             _ => self.stage_profession(i, job, w, &cargo, &mut stages, &mut reserved)?,
         }
         for (p, item, n) in &reserved {
+            if let Some(oid) = job_order_id {
+                self.rt.build_supply.consume(oid, *p, item, *n);
+            }
             self.reserve(*p, item, *n);
         }
         let mut task = Task::new(kind, stages, reserved, now);

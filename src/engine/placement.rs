@@ -182,6 +182,9 @@ fn needed_cells(bp: &Blueprint, origin: Pos, rot: u8) -> Vec<Pos> {
             set.insert([p[0], p[1] - 1, p[2]]);
         }
     }
+    for (_, spot) in crate::core::work_spot::spots_of(bp, origin, rot) {
+        set.insert(spot);
+    }
     if let Some(volume) = &bp.volume {
         for rel in volume.air() {
             let r = blueprint::rotate(rel, rot);

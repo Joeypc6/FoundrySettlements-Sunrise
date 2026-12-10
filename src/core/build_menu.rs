@@ -9,12 +9,15 @@ use super::furniture;
 use super::icebox;
 use super::lights;
 use super::modules::item_name;
+use super::power_machines;
 use super::prison;
+use super::props;
+use super::recreation;
 use super::research_tree;
 use super::sculpture;
 use super::{Line, Pos, Work};
 use crate::line;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[repr(u8)]
@@ -177,8 +180,7 @@ pub fn catalogue(camp: &Camp, installed: impl Fn(&str) -> bool) -> Vec<Entry> {
         }
     }
     for block in struct_blocks {
-        let cost = block_cost(&block);
-        push(block_entry(Category::Structure, &block, cost, None));
+        push(block_entry(Category::Structure, &block, props::prop_cost(&block), None));
     }
 
     // Production: workstations from Work::ALL via blueprint::station_block plus Foundry stations and loaded mod stations.
@@ -192,44 +194,47 @@ pub fn catalogue(camp: &Camp, installed: impl Fn(&str) -> bool) -> Vec<Entry> {
             prod_blocks.push(station.to_owned());
         }
     }
-    for station in [bionics::BENCH, sculpture::TABLE] {
+    for station in [bionics::BENCH, sculpture::TABLE, animals::BUTCHER_TABLE] {
         if !prod_blocks.iter().any(|b| b == station) {
             prod_blocks.push(station.to_owned());
         }
     }
     for block in prod_blocks {
-        push(block_entry(Category::Production, &block, vec![(block.clone(), 1)], None));
+        let lock = station_lock(camp, &block);
+        push(block_entry(Category::Production, &block, props::prop_cost(&block), lock));
     }
     for m in MOD_BLOCKS {
         if is_storage_vanilla(m.vanilla) || !installed(m.block) {
             continue;
         }
-        push(block_entry(Category::Production, m.block, vec![(m.block.to_owned(), 1)], mod_block_lock(camp, m)));
+        push(block_entry(Category::Production, m.block, props::prop_cost(m.block), mod_block_lock(camp, m)));
     }
 
-    // Furniture: dining table, beds (furniture.rs, prison.rs, animals.rs), stairs chair, lights.
+    // Furniture: dining table, chair, beds (furniture.rs, prison.rs, animals.rs), lights.
     let furniture_blocks = [
         furniture::DINING_TABLE,
+        recreation::CHAIR,
         "minecraft:red_bed",
         prison::PRISONER_COT,
         animals::ANIMAL_BED,
         lights::TORCH_ITEM,
         lights::LANTERN_ITEM,
         lights::COLORED_LAMP_BLOCK,
+        power_machines::ELECTRIC_LIGHT,
     ];
     for block in furniture_blocks {
-        push(block_entry(Category::Furniture, block, vec![(block.to_owned(), 1)], None));
+        push(block_entry(Category::Furniture, block, props::prop_cost(block), None));
     }
 
     // Storage & zones: chests, barrels, ice box, loaded mod storage blocks, and every ZoneKind for B5.
     for block in ["minecraft:chest", blueprint::station_block(Work::Haul), icebox::ICE_BOX] {
-        push(block_entry(Category::StorageZones, block, vec![(block.to_owned(), 1)], None));
+        push(block_entry(Category::StorageZones, block, props::prop_cost(block), None));
     }
     for m in MOD_BLOCKS {
         if !is_storage_vanilla(m.vanilla) || !installed(m.block) {
             continue;
         }
-        push(block_entry(Category::StorageZones, m.block, vec![(m.block.to_owned(), 1)], mod_block_lock(camp, m)));
+        push(block_entry(Category::StorageZones, m.block, props::prop_cost(m.block), mod_block_lock(camp, m)));
     }
     for kind in ZONE_KINDS {
         push(zone_entry(kind));
@@ -247,24 +252,25 @@ pub fn catalogue(camp: &Camp, installed: impl Fn(&str) -> bool) -> Vec<Entry> {
         "minecraft:oak_fence",
     ];
     for block in defence_blocks {
-        push(block_entry(Category::Defence, block, vec![(block.to_owned(), 1)], None));
+        let lock = station_lock(camp, block);
+        push(block_entry(Category::Defence, block, props::prop_cost(block), lock));
     }
 
     // Decor: derived from decor::Kind and sculpture::Size.
     for kind in decor::Kind::ALL {
         match kind {
-            decor::Kind::PlantPot => push(block_entry(Category::Decor, "minecraft:flower_pot", vec![("minecraft:flower_pot".into(), 1)], None)),
-            decor::Kind::Carpet => push(block_entry(Category::Decor, "minecraft:white_carpet", vec![("minecraft:white_carpet".into(), 1)], None)),
+            decor::Kind::PlantPot => push(block_entry(Category::Decor, "minecraft:flower_pot", props::prop_cost("minecraft:flower_pot"), None)),
+            decor::Kind::Carpet => push(block_entry(Category::Decor, "minecraft:white_carpet", props::prop_cost("minecraft:white_carpet"), None)),
             decor::Kind::Sculpture => {
                 for size in sculpture::Size::ALL {
                     let block = size.block();
-                    push(block_entry(Category::Decor, block, vec![(block.to_owned(), 1)], None));
+                    push(block_entry(Category::Decor, block, props::prop_cost(block), None));
                 }
             }
             decor::Kind::Bed => {}
         }
     }
-    push(block_entry(Category::Decor, "minecraft:painting", vec![("minecraft:painting".into(), 1)], None));
+    push(block_entry(Category::Decor, "minecraft:painting", props::prop_cost("minecraft:painting"), None));
 
     // Huts: every work with a hut, every building::EXTRA and building::OTHER.
     for work in Work::ALL.into_iter().filter(|w| w.has_hut()) {
@@ -295,17 +301,6 @@ fn is_storage_vanilla(vanilla: &str) -> bool {
 
 fn is_structure_block(block: &str) -> bool {
     !matches!(block, "minecraft:crafting_table" | "minecraft:chest")
-}
-
-fn block_cost(block: &str) -> Vec<(String, u32)> {
-    if let Some(grid) = blueprint::made(block) {
-        let mut counts: BTreeMap<String, u32> = BTreeMap::new();
-        for item in grid {
-            *counts.entry((*item).to_owned()).or_default() += 1;
-        }
-        return counts.into_iter().collect();
-    }
-    vec![(block.to_owned(), 1)]
 }
 
 fn block_entry(category: Category, block: &str, cost: Vec<(String, u32)>, locked: Option<LockReason>) -> Entry {
@@ -368,7 +363,29 @@ fn hut_lock(camp: &Camp, building_id: &str) -> Option<LockReason> {
     }
 }
 
+fn station_lock(camp: &Camp, block: &str) -> Option<LockReason> {
+    let works = props::station_works(block);
+    if works.is_empty() {
+        return None;
+    }
+    // Unlocked if any profession using this station is unlocked.
+    let mut first_lock = None;
+    for w in works {
+        match hut_lock(camp, w.name()) {
+            None => return None,
+            Some(reason) if first_lock.is_none() => first_lock = Some(reason),
+            Some(_) => {}
+        }
+    }
+    first_lock
+}
+
 fn mod_block_lock(camp: &Camp, m: &blueprint::ModBlock) -> Option<LockReason> {
+    if let Some(w) = m.work {
+        if let Some(reason) = hut_lock(camp, w.name()) {
+            return Some(reason);
+        }
+    }
     let max_tier = camp
         .workplaces
         .iter()
@@ -470,7 +487,8 @@ mod tests {
             assert!(!reason.en.is_empty(), "{} tier lock has no reason", e.id);
         }
         // Granting research unlocks the hut.
-        let sample_id = match &research_locked[0].target {
+        let sample_hut = research_locked.iter().find(|e| matches!(e.target, EntryTarget::Hut { .. })).expect("expected research-gated hut");
+        let sample_id = match &sample_hut.target {
             EntryTarget::Hut { building_id, .. } => building_id.clone(),
             _ => unreachable!(),
         };
@@ -478,7 +496,7 @@ mod tests {
         for node in research_tree::tree().unlockers(&canonical) {
             camp.research.grant(&node.id);
         }
-        let unlocked = find_entry(&camp, &research_locked[0].id, |_| true).unwrap();
+        let unlocked = find_entry(&camp, &sample_hut.id, |_| true).unwrap();
         assert!(unlocked.locked.is_none(), "granting research should unlock {}", unlocked.id);
     }
 

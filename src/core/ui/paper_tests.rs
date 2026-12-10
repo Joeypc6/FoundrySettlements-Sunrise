@@ -59,6 +59,7 @@ pub(crate) fn texts_of(p: &PaperView) -> Vec<String> {
                     out.push(en(l));
                 }
             }
+            Row::PlacedOrder { title, sub, .. } => out.extend([en(title), en(sub)]),
         }
     }
     out

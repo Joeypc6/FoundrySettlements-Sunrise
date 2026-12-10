@@ -1546,13 +1546,7 @@ impl World for SunriseWorld<'_, '_> {
             [p[0], p[1] + 0.8, p[2]]
         };
         let weapon = self.equipment(c).get(&Slot::MainHand).cloned();
-        // A player's pace with this weapon (vanilla attack speed): sword 1.6/s, axe 1/s, fist 4/s.
-        let pace = match weapon.as_deref() {
-            Some(w) if w.ends_with("_sword") => 13,
-            Some(w) if w.ends_with("_axe") => 20,
-            Some(_) => 10,
-            None => 5,
-        };
+        let pace = crate::core::camp::attack_pace(weapon.as_deref());
         let now = self.time;
         let ready = self.cargo_mut(c).is_some_and(|k| now >= k.last_swing + pace || now < k.last_swing);
         if !ready {

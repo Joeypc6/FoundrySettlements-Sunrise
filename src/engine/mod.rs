@@ -19,6 +19,7 @@ pub mod corpse_render;
 pub mod crops;
 // REPAIR-RP2
 pub mod damage;
+pub mod deconstruct;
 // FACTIONS-EVO WS
 pub mod events;
 pub mod evolution;
@@ -39,6 +40,7 @@ pub mod gore;
 pub mod gore_client;
 pub mod graves;
 pub mod guide_pages;
+pub mod wood_ask;
 pub mod health;
 pub mod hitscan;
 pub mod huts;
@@ -52,6 +54,7 @@ pub mod markers;
 pub mod mobs;
 pub mod carryon;
 pub mod ores;
+pub mod zone_tool;
 // RAIDS: one engine file per slice.
 pub mod kidnap_world;
 pub mod prison_camp_world;
@@ -190,6 +193,8 @@ pub fn register(r: &mut dyn Registrar, cx: &RegistrationContext) {
     freezer::register(r);
     preview::register(r);
     placement::register(r);
+    deconstruct::register(r);
+    zone_tool::register(r);
     stack_quality::register(r);
     battery::register(r);
     part_item::register(r);
@@ -562,6 +567,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
             for note in std::mem::take(&mut camp.rt.jail.notes) {
                 tell(host, &camp, || lang::text(&note));
             }
+            wood_ask::drain(host, &mut camp);
             visitors(host, level, &mut camp, time);
             rumour_world::sync_carrier_marks(host, level, &camp);
             out.push(camp);
