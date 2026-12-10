@@ -8,7 +8,7 @@ use mod_api::*;
 use std::collections::BTreeSet;
 use std::sync::Mutex;
 
-static QUEUE: Mutex<BTreeSet<(u128, u128, u64)>> = Mutex::new(BTreeSet::new());
+static QUEUE: Mutex<BTreeSet<(u32, u128, u64)>> = Mutex::new(BTreeSet::new());
 const HELD: &str = "foundry.held";
 
 pub fn register(_r: &mut dyn Registrar) {}
@@ -57,15 +57,18 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State,
         }
         let mut queue = QUEUE.lock().unwrap_or_else(|e| e.into_inner());
         for t in &camp.cures {
-            if t.progress >= CURE_TICKS {
-                queue.insert((camp.owner, t.zombie, t.started));
+            if camp.colony_id != 0 && t.progress >= CURE_TICKS {
+                queue.insert((camp.colony_id, t.zombie, t.started));
             }
         }
     }
 }
 
-fn current(state: &State, owner: u128, zombie: u128, started: u64) -> Option<Treatment> {
-    let camp = state.camps.iter().find(|c| c.owner == owner)?;
+fn current(state: &State, colony_id: u32, zombie: u128, started: u64) -> Option<Treatment> {
+    if colony_id == 0 {
+        return None;
+    }
+    let camp = state.camps.iter().find(|c| c.colony_id == colony_id)?;
     camp.cures
         .iter()
         .find(|t| {
@@ -77,11 +80,23 @@ fn current(state: &State, owner: u128, zombie: u128, started: u64) -> Option<Tre
         .cloned()
 }
 
+fn finish_recorded(state: &mut State, colony_id: u32, zombie: u128, started: u64) {
+    if let Some(camp) = state
+        .camps
+        .iter_mut()
+        .find(|c| colony_id != 0 && c.colony_id == colony_id)
+    {
+        camp.cures
+            .retain(|t| !(t.zombie == zombie && t.started == started));
+        state.dirty = true;
+    }
+}
+
 pub fn drain(host: &mut dyn ServerHost, level: LevelRef, now: u64) {
     let requests = std::mem::take(&mut *QUEUE.lock().unwrap_or_else(|e| e.into_inner()));
-    for (owner, zombie, started) in requests {
+    for (colony_id, zombie, started) in requests {
         let Some(treatment) =
-            state::try_with_state(|s| current(s, owner, zombie, started)).flatten()
+            state::try_with_state(|s| current(s, colony_id, zombie, started)).flatten()
         else {
             continue;
         };
@@ -102,11 +117,7 @@ pub fn drain(host: &mut dyn ServerHost, level: LevelRef, now: u64) {
             DoctorCure::Retry => continue,
             DoctorCure::Cured => {
                 state::try_with_state(|s| {
-                    if let Some(camp) = s.camps.iter_mut().find(|c| c.owner == owner) {
-                        camp.cures
-                            .retain(|t| !(t.zombie == zombie && t.started == started));
-                        s.dirty = true;
-                    }
+                    finish_recorded(s, colony_id, zombie, started);
                 });
             }
             DoctorCure::Wild => {
@@ -125,11 +136,11 @@ pub fn drain(host: &mut dyn ServerHost, level: LevelRef, now: u64) {
                         .iter()
                         .any(|c| c.infected.iter().any(|r| r.stage == Stage::Zombie(zombie)));
                     if !still_wild
-                        || current(s, owner, zombie, started).as_ref() != Some(&treatment)
+                        || current(s, colony_id, zombie, started).as_ref() != Some(&treatment)
                     {
                         return false;
                     }
-                    let Some(camp) = s.camps.iter_mut().find(|c| c.owner == owner) else {
+                    let Some(camp) = s.camps.iter_mut().find(|c| c.colony_id == colony_id) else {
                         return false;
                     };
                     camp.trade.guests.push(Guest {
@@ -172,9 +183,10 @@ mod tests {
     use crate::core::camp::Camp;
 
     #[test]
-    fn queued_treatment_must_still_match_owner_target_start_and_bed() {
+    fn queued_treatment_must_still_match_colony_target_start_and_bed() {
         let bed = [1, 64, 0];
         let mut camp = Camp::new(1, "Test", [0, 64, 0]);
+        camp.colony_id = 1;
         camp.rt.beds.push(bed);
         camp.rt.doctor_beds.push(bed);
         camp.cures.push(Treatment {
@@ -193,5 +205,38 @@ mod tests {
         assert!(current(&state, 2, 42, 10).is_none());
         state.camps[0].rt.doctor_beds.clear();
         assert!(current(&state, 1, 42, 10).is_none());
+    }
+
+    #[test]
+    fn colonies_with_the_same_owner_complete_independently() {
+        let bed = [1, 64, 0];
+        let mut first = Camp::new(99, "First", [0, 64, 0]);
+        first.colony_id = 1;
+        first.rt.beds.push(bed);
+        first.rt.doctor_beds.push(bed);
+        first.cures.push(Treatment {
+            zombie: 10,
+            bed,
+            started: 5,
+            progress: CURE_TICKS,
+        });
+        let mut second = Camp::new(99, "Second", [100, 64, 0]);
+        second.colony_id = 2;
+        second.rt.beds.push(bed);
+        second.rt.doctor_beds.push(bed);
+        second.cures.push(Treatment {
+            zombie: 20,
+            bed,
+            started: 5,
+            progress: CURE_TICKS,
+        });
+        let mut state = State::default();
+        state.camps.extend([first, second]);
+        assert!(current(&state, 2, 20, 5).is_some());
+        assert!(current(&state, 1, 20, 5).is_none());
+        assert!(current(&state, 0, 20, 5).is_none());
+        finish_recorded(&mut state, 2, 20, 5);
+        assert!(current(&state, 2, 20, 5).is_none());
+        assert!(current(&state, 1, 10, 5).is_some());
     }
 }
