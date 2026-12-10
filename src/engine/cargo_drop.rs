@@ -10,73 +10,92 @@ fn matches_snapshot(expected: &[u8], actual: Option<Vec<u8>>) -> bool {
     actual.as_deref() == Some(expected)
 }
 
-fn transfer(host: &mut dyn ServerHost, cargo: &mut super::super::state::Cargo, slot: usize, expected: &[u8], spawn: impl FnOnce(&mut dyn ServerHost, ItemStack) -> bool) -> bool {
-    let Some(stack) = cargo.stacks.get(slot) else { return false };
-    if !matches_snapshot(expected, snapshot(host, stack)) || !spawn(host, stack.clone()) { return false; }
-    cargo.stacks.remove(slot);
-    true
+fn stage(state: &mut super::super::state::State, host: &dyn Host, uuid: u128, slot: usize, expected: &[u8]) -> Option<ItemStack> {
+    let cargo = state.cargo.get_mut(&uuid)?;
+    let stack = cargo.stacks.get(slot)?;
+    if !matches_snapshot(expected, snapshot(host, stack)) { return None; }
+    let stack = cargo.stacks.remove(slot);
+    let offered = stack.clone();
+    match state.stage_pending_cargo(uuid, stack) {
+        Ok(()) => {
+            state.dirty = true;
+            Some(offered)
+        }
+        Err(stack) => {
+            state.cargo.get_mut(&uuid).expect("cargo exists").stacks.insert(slot, stack);
+            None
+        }
+    }
+}
+
+fn finish(state: &mut super::super::state::State, uuid: u128, accepted: bool) {
+    if let Some(stack) = state.take_pending_cargo(uuid) {
+        if !accepted { state.cargo.entry(uuid).or_default().stacks.push(stack); }
+        state.dirty = true;
+    }
 }
 
 pub(super) fn handle(host: &mut dyn ServerHost, player: PlayerRef, camp_id: &CampKey, screen: Screen, id: ColonistId, slot: usize, expected: &[u8]) {
     if !host.transaction_matches(None) { return; }
-    if !matches!(screen, Screen::ColonistTab(who, tab) if who == id && tab == crate::core::ui::registry::slot(&crate::core::ui::body::INVENTORY)) || slot >= super::super::state::Cargo::SLOTS {
-        return;
-    }
+    if !matches!(screen, Screen::ColonistTab(who, tab) if who == id && tab == crate::core::ui::registry::slot(&crate::core::ui::body::INVENTORY)) || slot >= super::super::state::Cargo::SLOTS { return; }
     let Some(level) = host.level(DIMENSION) else { return };
-    if player.entity().level(&*host) != Some(level) { return; }
-    let Some(player_pos) = player.entity().position(&*host) else { return };
-    with_state(|state| {
-        let Some(camp) = state.camps.iter().find(|camp| camp.owner == camp_id.0 && camp.name == camp_id.1) else { return };
-        if !camp.admits(player.uuid()) || !camp.can(player.uuid(), Action::ManageHuts) { return; }
-        let Some(colonist) = camp.colonists.iter().find(|c| c.id == id) else { return };
-        let Some(entity) = level.entity_by_uuid(&*host, EntityUuid(colonist.uuid)) else { return };
-        if entity.is_alive(&*host) != Some(true) { return; }
-        let Some(pos) = entity.position(&*host) else { return };
-        if !pos.iter().chain(player_pos.iter()).all(|v| v.is_finite()) || (0..3).map(|i| (pos[i] - player_pos[i]).powi(2)).sum::<f64>() > 36.0 { return; }
-        let Some(cargo) = state.cargo.get_mut(&colonist.uuid) else { return };
-        if transfer(host, cargo, slot, expected, |host, stack| {
-            let Ok(Some(dropped)) = level.spawn_item(host, pos[0], pos[1] + 0.5, pos[2], stack, 10) else { return false };
-            let Some(item) = host.item_entity(dropped) else { return false };
-            let actual = item.with_stack(&*host, |view| view.project()).flatten().and_then(|stack| snapshot(&*host, &stack));
-            if !matches_snapshot(expected, actual) || !item.set_target(host, Some(player.uuid())) {
-                dropped.discard(host);
-                return false;
-            }
-            true
-        }) {
-            state.dirty = true;
-        }
+    let staged = with_state(|state| {
+        if player.entity().level(&*host) != Some(level) { return None; }
+        let player_pos = player.entity().position(&*host)?;
+        let camp = state.camps.iter().find(|camp| camp.owner == camp_id.0 && camp.name == camp_id.1)?;
+        if !camp.admits(player.uuid()) || !camp.can(player.uuid(), Action::ManageHuts) { return None; }
+        let uuid = camp.colonists.iter().find(|c| c.id == id)?.uuid;
+        let entity = level.entity_by_uuid(&*host, EntityUuid(uuid))?;
+        if entity.is_alive(&*host) != Some(true) { return None; }
+        let pos = entity.position(&*host)?;
+        if !pos.iter().chain(player_pos.iter()).all(|v| v.is_finite()) || (0..3).map(|i| (pos[i] - player_pos[i]).powi(2)).sum::<f64>() > 36.0 { return None; }
+        stage(state, &*host, uuid, slot, expected).map(|stack| (uuid, pos, stack))
     });
+    let Some((uuid, pos, stack)) = staged else { return };
+    let result = level.spawn_item(host, pos[0], pos[1] + 0.5, pos[2], stack, 10);
+    if let Ok(Some(dropped)) = result {
+        if let Some(item) = host.item_entity(dropped) { let _ = item.set_target(host, Some(player.uuid())); }
+        with_state(|state| finish(state, uuid, true));
+    } else {
+        with_state(|state| finish(state, uuid, false));
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{matches_snapshot, snapshot, transfer};
-    use crate::engine::state::Cargo;
+    use super::{finish, matches_snapshot, snapshot, stage};
+    use crate::engine::state::{Cargo, State};
     use mod_api::testing::FakeHost;
     use mod_api::*;
 
     #[test]
-    fn requires_the_exact_available_snapshot() {
+    fn requires_exact_snapshot() {
         assert!(matches_snapshot(&[1, 2], Some(vec![1, 2])));
         assert!(!matches_snapshot(&[1, 2], Some(vec![1, 3])));
         assert!(!matches_snapshot(&[1, 2], None));
     }
 
     #[test]
-    fn rejected_spawn_and_stale_snapshot_leave_exact_cargo_untouched() {
+    fn stage_preserves_exact_stack_and_rejects_reentry() {
         let mut host = FakeHost::new();
         let id = Identifier::parse("minecraft:stone").unwrap();
         host.registries.resolve_items(vec![id.clone()]).unwrap();
         let plain = ItemResource::of(&ItemStack::of(host.item_key(&id).unwrap()));
         let named = plain.with_component(&host, &ComponentId::new("minecraft:custom_name").unwrap(), Tag::String("kept".into())).unwrap();
-        let mut cargo = Cargo { stacks: vec![named.to_stack(4).unwrap()], ..Default::default() };
-        let offered = snapshot(&host, &cargo.stacks[0]).unwrap();
-        assert!(!transfer(&mut host, &mut cargo, 0, &offered, |_, _| false));
-        assert!(named.matches(&cargo.stacks[0]));
-        assert_eq!(cargo.stacks[0].count(), 4);
-        assert!(!transfer(&mut host, &mut cargo, 0, &[0], |_, _| panic!("stale offer must not spawn")));
-        assert!(transfer(&mut host, &mut cargo, 0, &offered, |_, stack| named.matches(&stack) && stack.count() == 4));
-        assert!(cargo.stacks.is_empty());
+        let mut state = State::default();
+        state.cargo.insert(1, Cargo { stacks: vec![named.to_stack(4).unwrap(), named.to_stack(4).unwrap()], ..Default::default() });
+        let offered = snapshot(&host, &state.cargo[&1].stacks[0]).unwrap();
+        assert!(!matches_snapshot(&offered, None));
+        assert!(stage(&mut state, &host, 1, 0, &[0]).is_none());
+        assert!(stage(&mut state, &host, 1, 0, &offered).is_some());
+        assert!(stage(&mut state, &host, 1, 0, &offered).is_none());
+        finish(&mut state, 1, false);
+        assert_eq!(state.cargo[&1].stacks.len(), 2);
+        assert!(named.matches(&state.cargo[&1].stacks[1]));
+        assert_eq!(state.cargo[&1].stacks[1].count(), 4);
+        assert!(stage(&mut state, &host, 1, 0, &offered).is_some());
+        finish(&mut state, 1, true);
+        assert_eq!(state.cargo[&1].stacks.len(), 1);
+        assert!(state.take_pending_cargo(1).is_none());
     }
 }

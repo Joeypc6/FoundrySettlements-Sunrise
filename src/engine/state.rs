@@ -182,6 +182,7 @@ pub struct State {
     pub committed_body_tokens: std::collections::HashSet<String>,
     /// Cargo by colonist entity UUID.
     pub cargo: HashMap<u128, Cargo>,
+    pending_cargo: HashMap<u128, ItemStack>,
     /// Creature handles the camps hold (targets for fights, feeding, shearing) to entity UUIDs.
     pub creatures: HashMap<u64, u128>,
     /// Hits on colonists since the last tick. Hit hooks can't read entities, so the tick resolves them.
@@ -227,6 +228,19 @@ pub struct State {
     pub lights: crate::core::lights::LightStore,
     pub dirty: bool,
     pub last_save: u64,
+}
+
+impl State {
+    pub(crate) fn stage_pending_cargo(&mut self, uuid: u128, stack: ItemStack) -> Result<(), ItemStack> {
+        match self.pending_cargo.entry(uuid) {
+            std::collections::hash_map::Entry::Vacant(entry) => { entry.insert(stack); Ok(()) }
+            std::collections::hash_map::Entry::Occupied(_) => Err(stack),
+        }
+    }
+
+    pub(crate) fn take_pending_cargo(&mut self, uuid: u128) -> Option<ItemStack> {
+        self.pending_cargo.remove(&uuid)
+    }
 }
 
 pub(crate) fn confirm_herd_slaughter(pending: &mut HashMap<(super::screens::CampKey, u128, u128), std::time::Instant>, camp: &super::screens::CampKey, viewer: u128, animal: u128, now: std::time::Instant) -> bool {
@@ -544,6 +558,17 @@ pub fn load(host: &mut dyn ServerHost, state: &mut State) {
     }
     // VILLAGES-V2: older saves have none
     load_strays(&data, state);
+    if let Some(Tag::Compound(pending)) = data.get(&key("pending_cargo")) {
+        for (k, v) in pending.iter() {
+            let Ok(name) = k.to_string() else { continue };
+            let Ok(uuid) = u128::from_str_radix(&name, 16) else { continue };
+            let Tag::Compound(nbt) = v else { continue };
+            if let Some(stack) = ItemStack::from_nbt(host, nbt) {
+                state.pending_cargo.insert(uuid, stack);
+                log::warn!("Foundry Settlements: cargo transfer for {uuid:032x} is unresolved after restart; it will not be replayed");
+            }
+        }
+    }
     if let Some(Tag::Compound(cargo)) = data.get(&key("cargo")) {
         for (k, v) in cargo.iter() {
             let Ok(name) = k.to_string() else { continue };
@@ -580,6 +605,13 @@ pub fn save(host: &mut dyn ServerHost, state: &mut State) {
         }
     }
     data.insert(key("cargo"), Tag::Compound(cargo));
+    let mut pending = Compound::new();
+    for (uuid, stack) in &state.pending_cargo {
+        if let Some(nbt) = stack.to_nbt(host) {
+            pending.insert(key(&format!("{uuid:032x}")), Tag::Compound(nbt));
+        }
+    }
+    data.insert(key("pending_cargo"), Tag::Compound(pending));
     // TS4: the placed-part ledger
     data.insert(key("parts"), Tag::ByteArray(super::part_block::encode().into_bytes()));
     // CFG-rules
