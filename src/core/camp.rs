@@ -1906,7 +1906,7 @@ impl Camp {
 
     /// Unreserved stock of `item` across the stockpile.
     pub fn stock(&self, w: &dyn World, item: &str) -> u32 {
-        self.supply_containers(w).into_iter().map(|p| self.available(w, p, item)).sum()
+        self.supply_containers(w).into_iter().filter(|p| self.rt.stockpiles.contains(p)).map(|p| self.available(w, p, item)).sum()
     }
 
     pub(crate) fn stock_for_order(&self, w: &dyn World, item: &str, order: Option<u32>) -> u32 {

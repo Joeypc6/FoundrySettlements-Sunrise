@@ -66,6 +66,41 @@ fn builder_fetches_planks_from_a_plain_colony_chest() {
 }
 
 #[test]
+fn ordinary_chest_meals_do_not_satisfy_stockpile_cooking_target() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(0, &mut m);
+    let chest = [2, 64, 2];
+    let smoker = [3, 64, 3];
+    m.blocks.insert(chest, BlockView::Block { id: "minecraft:chest".into(), mature: false });
+    m.containers.insert(chest, [("minecraft:bread".to_owned(), camp.meal_target)].into_iter().collect());
+    camp.colony_chests.known.insert(chest);
+    m.blocks.insert(smoker, BlockView::Block { id: "minecraft:smoker".into(), mature: false });
+    m.containers.insert(smoker, Counts::new());
+    add(m.containers.get_mut(&STOCK).unwrap(), "minecraft:beef", 2);
+    add(m.containers.get_mut(&STOCK).unwrap(), "minecraft:coal", 2);
+    camp.plan(&m);
+    assert_eq!(camp.stock(&m, "minecraft:bread"), 0);
+    assert_eq!(camp.stock_for_order(&m, "minecraft:bread", None), camp.meal_target);
+    assert!(camp.rt.board.iter().any(|job| matches!(job.key, JobKey::CookLoad { station } if station == smoker)));
+    add(m.containers.get_mut(&STOCK).unwrap(), "minecraft:bread", camp.meal_target);
+    camp.plan(&m);
+    assert!(!camp.rt.board.iter().any(|job| matches!(job.key, JobKey::CookLoad { station } if station == smoker)));
+}
+
+#[test]
+fn stock_count_excludes_kept_out_stockpile_storage() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(0, &mut m);
+    m.blocks.insert(STOCK, BlockView::Block { id: "minecraft:chest".into(), mature: false });
+    add(m.containers.get_mut(&STOCK).unwrap(), "minecraft:bread", 3);
+    camp.plan(&m);
+    assert_eq!(camp.stock(&m, "minecraft:bread"), 3);
+    camp.colony_chests.toggle_keep_out(STOCK);
+    assert_eq!(camp.stock(&m, "minecraft:bread"), 0);
+    assert_eq!(camp.stock_for_order(&m, "minecraft:bread", None), 0);
+}
+
+#[test]
 fn ordinary_colony_chest_is_not_a_stockpile_destination() {
     let mut m = Mock::default();
     let mut camp = camp_with(1, &mut m);
