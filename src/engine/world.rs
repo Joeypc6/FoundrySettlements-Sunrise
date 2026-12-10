@@ -35,6 +35,13 @@ fn transfer_overflow(cargo: &mut Cargo, index: usize, insert: impl FnOnce(&ItemR
     moved
 }
 
+fn take_block_tool(host: &dyn Host, cargo: &mut Cargo, item: &str, held: Option<&ItemStack>, withdraw: impl FnOnce() -> bool) -> Option<(ItemStack, bool)> {
+    if let Some(stack) = held.filter(|stack| stack.item().id(host) == Some(item)) {
+        return withdraw().then(|| (stack.clone(), true));
+    }
+    cargo.take_one(host, item).map(|stack| (stack, false))
+}
+
 enum EquipmentChoice<'a> {
     Item(&'a str),
     Exact(&'a ItemResource, &'a str),
@@ -96,6 +103,26 @@ mod replacement_tests {
     use super::*;
     use mod_api::prelude::ItemsHost;
     use mod_api::testing::FakeHost;
+
+    #[test]
+    fn block_tool_prefers_the_exact_held_stack_and_refuses_failed_withdrawal() {
+        let mut host = FakeHost::new();
+        let id = Identifier::parse("minecraft:iron_pickaxe").unwrap();
+        host.registries.resolve_items(vec![id.clone()]).unwrap();
+        let plain = ItemResource::of(&ItemStack::of(host.item_key(&id).unwrap()));
+        let named = plain.with_component(&host, &ComponentId::new("minecraft:custom_name").unwrap(), Tag::String("held".into())).unwrap();
+        let held = named.to_stack(1).unwrap();
+        let mut cargo = Cargo { stacks: vec![plain.to_stack(1).unwrap()], ..Default::default() };
+        assert!(take_block_tool(&host, &mut cargo, "minecraft:iron_pickaxe", Some(&held), || false).is_none());
+        assert_eq!(cargo.inv_count(&plain), 1);
+        let (chosen, from_hand) = take_block_tool(&host, &mut cargo, "minecraft:iron_pickaxe", Some(&held), || true).unwrap();
+        assert!(from_hand);
+        assert!(named.matches(&chosen));
+        assert_eq!(cargo.inv_count(&plain), 1);
+        let (chosen, from_hand) = take_block_tool(&host, &mut cargo, "minecraft:iron_pickaxe", None, || panic!("no held tool")).unwrap();
+        assert!(!from_hand);
+        assert!(plain.matches(&chosen));
+    }
 
     #[test]
     fn exact_equipment_selection_keeps_other_components_and_refuses_without_space() {
@@ -548,6 +575,20 @@ impl<'h, 'c> SunriseWorld<'h, 'c> {
         let got = self.take_tool_inner(c, item);
         super::state::trace(format!("t={} c{} take_tool {item} -> {:?}", self.time, c.0, got.as_ref().map(|g| g.1)));
         got
+    }
+
+    fn take_block_action_tool(&mut self, c: ColonistId, item: &str) -> Option<(ItemStack, bool)> {
+        let uuid = *self.uuids.get(&c)?;
+        let living = self.living(c)?;
+        let held = {
+            let host = self.host.borrow();
+            living.with_equipment(&**host, EquipmentSlot::MainHand, |v| v.project()).flatten()
+        };
+        let matches = held.as_ref().is_some_and(|stack| stack.item().id(&**self.host.borrow()) == Some(item));
+        let withdrawn = !matches || self.set_hand(c, living, None);
+        let host = self.host.borrow();
+        let cargo = self.cargo.entry(uuid).or_default();
+        take_block_tool(&**host, cargo, item, held.as_ref(), || withdrawn)
     }
 
     fn take_tool_inner(&mut self, c: ColonistId, item: &str) -> Option<(ItemStack, bool)> {
@@ -1352,7 +1393,7 @@ impl World for SunriseWorld<'_, '_> {
         let point = [pos[0] as f64 + 0.5, pos[1] as f64 + 0.5, pos[2] as f64 + 0.5];
         let (stack, to_hand) = match tool {
             Some(t) => {
-                let (s, h) = self.take_tool(c, t).ok_or_else(|| Reason::NoTool(t.to_owned()))?;
+                let (s, h) = self.take_block_action_tool(c, t).ok_or_else(|| Reason::NoTool(t.to_owned()))?;
                 (Some(s), h)
             }
             None => (None, false),
