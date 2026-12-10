@@ -65,6 +65,7 @@ impl Camp {
         let rank = |blocked: bool, item: &str, place: u8, d: u32| (blocked, !is_prepared(item), place, d, u32::MAX - nutrition(item).unwrap_or(0));
         let boxes = self.rt.stations.iter().map(|&p| (p, true)).chain(self.ledger_containers().into_iter().map(|p| (p, false)));
         for (pos, station) in boxes {
+            if !station && w.is_colony_storage(pos) && !self.may_use_colony_chest(w, pos) { continue; }
             let blocked = carrier.is_some_and(|c| self.rt.no_path.contains_key(&(c, pos)));
             for item in w.container(pos).unwrap_or_default().into_keys() {
                 // A station's raw items are its input.
@@ -198,7 +199,7 @@ impl Camp {
         if let Some(src) = src {
             // A cooking station gives its output from below.
             let face = if self.rt.stations.contains(&src) { super::Face::Down } else { super::Face::Up };
-            stages.push(Stage::new(src, Action::Take { from: src, face, item: item.clone(), count: 1 }));
+            stages.push(if face == super::Face::Down { Stage::new(src, Action::Take { from: src, face, item: item.clone(), count: 1 }) } else { self.supply_take_stage(w, src, item.clone(), 1) });
             reserved.push((src, item.clone(), 1));
         }
         let from = w.colonist_pos(id).map_or(lies, block_of);
