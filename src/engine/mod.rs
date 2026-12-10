@@ -42,6 +42,7 @@ pub mod gore_client;
 pub mod graves;
 pub mod guide_pages;
 pub mod wood_ask;
+pub mod mine_ask;
 pub mod health;
 pub mod hitscan;
 pub mod huts;
@@ -67,6 +68,7 @@ pub mod raid_world;
 pub mod raider_goals;
 pub mod raider_render;
 pub mod raiders;
+pub mod revival;
 pub mod perish;
 pub mod lang;
 pub mod part_block;
@@ -185,6 +187,7 @@ pub fn register(r: &mut dyn Registrar, cx: &RegistrationContext) {
     hitscan::debug::register(r);
     gore::register(r);
     screens::register(r);
+    revival::register(r);
     citizens::register(r);
     corpse_render::register(r);
     townhall::register(r);
@@ -432,6 +435,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
                 hands,
                 time,
                 night,
+                power: None,
             };
             if crate::core::strays::adopt(&mut state.strays, &mut camps, &mut w, time) > 0 {
                 state.dirty = true;
@@ -510,6 +514,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
                 hands,
                 time,
                 night,
+                power: Some(&state.power),
             };
             w.keep_hands();
             camp.rt.research_speed = state.rules.research_speed;
@@ -575,6 +580,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
                 tell(host, &camp, || lang::text(&note));
             }
             wood_ask::drain(host, &mut camp);
+            mine_ask::drain(host, &mut camp);
             visitors(host, level, &mut camp, time);
             rumour_world::sync_carrier_marks(host, level, &camp);
             out.push(camp);

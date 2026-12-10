@@ -235,7 +235,7 @@ fn every_enabled_button_resolves_to_a_click_of_the_servers_list() {
 #[test]
 fn the_side_tabs_back_and_close_are_the_chest_pages_bottom_row() {
     let f = fixture();
-    let pages = [Screen::Camp, Screen::Citizens, Screen::Orders, Screen::Stock, Screen::Requests, Screen::Research, Screen::Rooms, Screen::Permissions(Rank::Friend.id() as u8), Screen::Work, Screen::Activity];
+    let pages = [Screen::Camp, Screen::Citizens, Screen::Orders, Screen::Stock, Screen::Requests, Screen::Research, Screen::Rooms, Screen::Permissions(Rank::Friend.id() as u8), Screen::Work, Screen::Activity, Screen::Animals(0)];
     let arm = part_of(&f.camp, f.worker, Kind::Arm, Side::Left);
     for (screen, back) in [
         (Screen::Stock, Screen::Camp),

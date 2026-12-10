@@ -257,6 +257,8 @@ pub struct Rules {
     pub carry: CarryRules,
     /// Revival serum: allow late-tech synthesis after `foundry/revival_serum` research (default false).
     pub revival_serum_craftable: bool,
+    /// Revival serum: allow rare deep-structure chest loot (default true).
+    pub revival_serum_loot: bool,
     /// Revival serum: roll decay-scaled side effects on revival (default true).
     pub revival_side_effects: bool,
     // FOOD1 / FOOD2
@@ -301,6 +303,11 @@ pub struct Rules {
     pub events_enabled: bool,
     pub events_difficulty: String,
     pub events_min_gap_days: i32,
+    pub events_threat_big: bool,
+    pub events_threat_small: bool,
+    pub events_good: bool,
+    pub events_neutral: bool,
+    pub events_weather: bool,
     // ORES (#232)
     pub ore_worldgen: bool,
 }
@@ -336,11 +343,18 @@ impl Default for CarryRules {
 /// The line for an option worth explaining when set.
 fn note(key: &str, value: &str) -> Option<Line> {
     Some(match key {
+        "revival_serum_loot" if value == "true" => line!("message.foundry_settlements.config_revival_serum_loot", "%s = %s. Rare Revival Serum loot may appear in deep structure chests.", key, value),
+        "revival_serum_loot" => line!("message.foundry_settlements.config_revival_serum_loot_off", "%s = %s. Deep structure chests will not contain Revival Serum.", key, value),
         "carry.raiders" => line!("message.foundry_settlements.config_carry_raiders", "%s = %s. No effect yet: raiders are not carried until raids run.", key, value),
         "carry.kidnapped" => line!("message.foundry_settlements.config_carry_kidnapped", "%s = %s. No effect yet: kidnapping is not in the game.", key, value),
         "carry.animals_downed" => line!("message.foundry_settlements.config_carry_animals_downed", "%s = %s. No effect yet: animals are not knocked out.", key, value),
         "carry.animal_corpses" => line!("message.foundry_settlements.config_carry_animal_corpses", "%s = %s. No effect yet: there are no animal corpses.", key, value),
         "carry.animals_tamed" => line!("message.foundry_settlements.config_carry_animals_tamed", "%s = %s. No effect yet: taming is not in the game.", key, value),
+        "events_threat_big" => line!("message.foundry_settlements.config_events_threat_big", "%s = %s. Controls scheduled big threat events.", key, value),
+        "events_threat_small" => line!("message.foundry_settlements.config_events_threat_small", "%s = %s. Controls scheduled small threat events.", key, value),
+        "events_good" => line!("message.foundry_settlements.config_events_good", "%s = %s. Controls scheduled good events.", key, value),
+        "events_neutral" => line!("message.foundry_settlements.config_events_neutral", "%s = %s. Controls scheduled neutral events.", key, value),
+        "events_weather" => line!("message.foundry_settlements.config_events_weather", "%s = %s. Controls scheduled weather events.", key, value),
         "carry.any_mob" if value == "true" => line!("message.foundry_settlements.config_carry_any_mob", "%s = %s. Any mob may be carried, as Carry On does.", key, value),
         "carry.any_mob" => line!("message.foundry_settlements.config_carry_any_mob_off", "%s = %s. Only downed creatures, corpses and tamed animals can be carried.", key, value),
         _ => return None,
@@ -548,6 +562,7 @@ impl Default for Rules {
             boss_remains: true,
             carry: CarryRules::default(),
             revival_serum_craftable: false,
+            revival_serum_loot: true,
             revival_side_effects: true,
             // FOOD1 / FOOD2
             food_rebalance: true,
@@ -576,6 +591,11 @@ impl Default for Rules {
             events_enabled: true,
             events_difficulty: "normal".to_owned(),
             events_min_gap_days: 2,
+            events_threat_big: true,
+            events_threat_small: true,
+            events_good: true,
+            events_neutral: true,
+            events_weather: true,
             // ORES (#232)
             ore_worldgen: true,
         }
@@ -589,7 +609,7 @@ enum Kind {
     Choice(&'static [&'static str]),
 }
 
-const KEYS: [(&str, Kind); 217] = [
+const KEYS: [(&str, Kind); 223] = [
     ("min_colony_distance", Kind::Int(1, 200)),
     ("initial_colony_size", Kind::Int(1, 15)),
     ("max_colony_size", Kind::Int(1, 250)),
@@ -799,6 +819,7 @@ const KEYS: [(&str, Kind); 217] = [
     ("carry.any_mob", Kind::Bool),
     // REVIVAL
     ("revival_serum_craftable", Kind::Bool),
+    ("revival_serum_loot", Kind::Bool),
     ("revival_side_effects", Kind::Bool),
     // FOOD1 / FOOD2
     ("food_rebalance", Kind::Bool),
@@ -827,6 +848,11 @@ const KEYS: [(&str, Kind); 217] = [
     ("events_enabled", Kind::Bool),
     ("events_difficulty", Kind::Choice(&["easy", "normal", "hard"])),
     ("events_min_gap_days", Kind::Int(0, 30)),
+    ("events_threat_big", Kind::Bool),
+    ("events_threat_small", Kind::Bool),
+    ("events_good", Kind::Bool),
+    ("events_neutral", Kind::Bool),
+    ("events_weather", Kind::Bool),
     // ORES (#232)
     ("ore_worldgen", Kind::Bool),
 ];
@@ -1055,6 +1081,7 @@ impl Rules {
             "carry.animals_tamed" => &mut self.carry.animals_tamed,
             "carry.any_mob" => &mut self.carry.any_mob,
             "revival_serum_craftable" => &mut self.revival_serum_craftable,
+            "revival_serum_loot" => &mut self.revival_serum_loot,
             "revival_side_effects" => &mut self.revival_side_effects,
             // FOOD1 / FOOD2
             "food_rebalance" => &mut self.food_rebalance,
@@ -1077,6 +1104,11 @@ impl Rules {
             "lights_flicker" => &mut self.lights_flicker,
             // EVENTS (#172)
             "events_enabled" => &mut self.events_enabled,
+            "events_threat_big" => &mut self.events_threat_big,
+            "events_threat_small" => &mut self.events_threat_small,
+            "events_good" => &mut self.events_good,
+            "events_neutral" => &mut self.events_neutral,
+            "events_weather" => &mut self.events_weather,
             // ORES (#232)
             "ore_worldgen" => &mut self.ore_worldgen,
             _ => return None,
