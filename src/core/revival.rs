@@ -18,6 +18,7 @@ use serde::{Deserialize, Serialize};
 
 /// The revival serum item id (max stack 1, one-use).
 pub const SERUM_ITEM: &str = "foundry_settlements:revival_serum";
+pub const ADMINISTER_TICKS: u32 = 100;
 /// End-of-tree research node (child of `foundry/relic`, University level 5).
 pub const RESEARCH: &str = "foundry/revival_serum";
 /// Duration of revival sickness in game hours (~2.5 game days).
@@ -369,6 +370,17 @@ pub fn tooltip_lines(item: &str) -> Vec<Line> {
 }
 
 impl Camp {
+    pub fn revival_job(&self, corpse_id: u32, marked: bool, available_serum: u32, w: &dyn World) -> Option<super::jobs::JobKey> {
+        if !marked || available_serum == 0 || !self.research.done.contains(RESEARCH) {
+            return None;
+        }
+        let (corpse, _) = self.can_revive_corpse(corpse_id).ok()?;
+        if !corpse.placed || w.block(corpse.pos).id() != Some(BLOCK) {
+            return None;
+        }
+        Some(super::jobs::JobKey::Revive { corpse: corpse_id })
+    }
+
     /// Checks whether `corpse_id` can be revived right now (without mutating state).
     pub fn can_revive_corpse(&self, corpse_id: u32) -> Result<(&Corpse, &str), ReviveError> {
         let corpse = self.corpses.iter().find(|c| c.id == corpse_id).ok_or(ReviveError::NoCorpse)?;

@@ -237,3 +237,49 @@ fn side_effects_affect_capacities_psychosis_progresses_and_sheet_displays_them()
     camp.colonists[0].body.tick(&mut rng, revival::PSYCHOSIS_DAYS_TO_FATAL * 24.0, Rest::Active);
     assert!(camp.colonists[0].body.is_dead(), "untreated revival psychosis reaches fatal severity");
 }
+
+#[test]
+fn doctor_revival_contract_requires_mark_research_serum_and_intact_placed_corpse() {
+    let mut world = Mock::default();
+    let mut camp = camp_with(1, &mut world);
+    let colonist = camp.colonists[0].id;
+    let id = camp.died(colonist, "fall", [3, 64, 3], 100).unwrap();
+    camp.corpses[0].placed = true;
+    let pos = camp.corpses[0].pos;
+    world.blocks.insert(pos, BlockView::Block { id: corpses::BLOCK.into(), mature: false });
+    assert!(camp.revival_job(id, true, 1, &world).is_none());
+    camp.research.done.insert(revival::RESEARCH.to_owned());
+    assert!(camp.revival_job(id, false, 1, &world).is_none());
+    assert!(camp.revival_job(id, true, 0, &world).is_none());
+    assert_eq!(camp.revival_job(id, true, 1, &world), Some(crate::core::jobs::JobKey::Revive { corpse: id }));
+    assert_eq!(crate::core::jobs::JobKey::Revive { corpse: id }.work(), Work::Doctor);
+    let key = crate::core::jobs::JobKey::Revive { corpse: id };
+    assert_eq!(serde_json::from_str::<crate::core::jobs::JobKey>(&serde_json::to_string(&key).unwrap()).unwrap(), key);
+    camp.corpses[0].human = false;
+    assert!(camp.revival_job(id, true, 1, &world).is_none());
+    camp.corpses[0].human = true;
+    camp.corpses[0].rot = 2.0;
+    assert!(camp.revival_job(id, true, 1, &world).is_none());
+    camp.corpses[0].rot = 0.0;
+    camp.corpses[0].snapshot = None;
+    assert!(camp.revival_job(id, true, 1, &world).is_none());
+    assert_eq!(camp.corpses.len(), 1);
+}
+
+#[test]
+fn doctor_revival_contract_rejects_missing_or_carried_marker() {
+    let mut world = Mock::default();
+    let mut camp = camp_with(1, &mut world);
+    let colonist = camp.colonists[0].id;
+    let id = camp.died(colonist, "fall", [3, 64, 3], 100).unwrap();
+    camp.research.done.insert(revival::RESEARCH.to_owned());
+    assert!(camp.revival_job(id + 1, true, 1, &world).is_none());
+    assert!(camp.revival_job(id, true, 1, &world).is_none());
+    camp.corpses[0].placed = true;
+    let pos = camp.corpses[0].pos;
+    world.blocks.insert(pos, BlockView::Block { id: corpses::GRAVE.into(), mature: false });
+    assert!(camp.revival_job(id, true, 1, &world).is_none());
+    world.blocks.insert(pos, BlockView::Block { id: corpses::BLOCK.into(), mature: false });
+    camp.corpses[0].held_by = Some(5);
+    assert!(camp.revival_job(id, true, 1, &world).is_none());
+}

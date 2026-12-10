@@ -45,6 +45,7 @@ pub enum JobKey {
     Patrol { post: u8 },
     /// Treat injured colonist `patient`.
     Treat { patient: u32 },
+    Revive { corpse: u32 },
     /// Study at the research desk at `desk`.
     Study { desk: Pos },
     /// Feed two animals of `kind` in pasture zone `zone` so they breed.
@@ -141,7 +142,7 @@ impl JobKey {
             JobKey::Dig { .. } => Work::Mine,
             JobKey::SmeltLoad { .. } | JobKey::SmeltUnload { .. } | JobKey::Craft { .. } | JobKey::Fabricate { .. } => Work::Smith,
             JobKey::Defend { .. } | JobKey::Patrol { .. } | JobKey::ClearSite { .. } => Work::Guard,
-            JobKey::Treat { .. } => Work::Doctor,
+            JobKey::Treat { .. } | JobKey::Revive { .. } => Work::Doctor,
             JobKey::Study { .. } => Work::Research,
             JobKey::Breed { .. } | JobKey::Shear { .. } => Work::Ranch,
             JobKey::MachineLoad { .. } | JobKey::MachineUnload { .. } => Work::Operate,
