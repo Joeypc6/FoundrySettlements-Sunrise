@@ -12,6 +12,29 @@ const PLANKS: &str = "minecraft:oak_planks";
 const LOG: &str = "minecraft:oak_log";
 const STONE: &str = "minecraft:stone";
 
+#[test]
+fn placed_sculpture_uses_saved_material_and_current_snapshot() {
+    let mut camp = camp();
+    camp.studio.placed.push(super::super::sculpture::Placed {
+        pos: AT,
+        size: super::super::sculpture::Size::Small,
+        material: super::super::sculpture::Material::Wood,
+        material_id: Some("gold".into()),
+        quality: super::super::sculpture::Quality::Normal,
+        beauty: 0,
+        sculptor: String::new(),
+        made: 0,
+        subject: None,
+    });
+    let jade = include_str!("../../../data/foundry_settlements/foundry_materials/jade.json");
+    let (data, _) = super::super::materials::MaterialData::load([("foundry_settlements", "gold", jade)]);
+    assert_eq!(sculpture_fuel(&camp, AT, "foundry_settlements:sculpture_small", &data), Some(None));
+    let burning = jade.replace("\"flammability\":  0", "\"flammability\":  1.5");
+    let (updated, _) = super::super::materials::MaterialData::load([("foundry_settlements", "gold", burning.as_str())]);
+    assert_eq!(sculpture_fuel(&camp, AT, "foundry_settlements:sculpture_small", &updated), Some(Some(Material { flam: 1.5, hp: 30.0 })));
+    assert_eq!(sculpture_fuel(&camp, AT, PLANKS, &updated), None);
+}
+
 /// Blocks in the air: nothing is anywhere unless a test puts it there.
 struct Land {
     time: u64,
