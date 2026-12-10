@@ -1098,14 +1098,18 @@ pub trait World {
         Vec::new()
     }
     fn ranged_target_uuid(&self, _handle: u64) -> Option<u128> { None }
+    fn ranged_ammo(&self, c: ColonistId) -> Option<String> {
+        let cargo = self.cargo(c);
+        ranged::AMMO.into_iter().find(|id| cargo.get(*id).is_some_and(|n| *n > 0)).map(str::to_owned)
+    }
     /// Whether nothing solid is between the colonist's eyes and the creature.
     fn sees(&self, c: ColonistId, target: u64) -> bool {
         let _ = (c, target);
         true
     }
     /// Looses one `arrow` from the colonist's cargo at `from` with `velocity` (blocks per tick).
-    fn shoot(&mut self, c: ColonistId, from: Vec3, velocity: Vec3, arrow: &str, weapon: &str) -> Result<(), Reason> {
-        let _ = (c, from, velocity, arrow, weapon);
+    fn shoot(&mut self, c: ColonistId, from: Vec3, velocity: Vec3, arrow: &str, weapon: &str, wear: i32) -> Result<(), Reason> {
+        let _ = (c, from, velocity, arrow, weapon, wear);
         Err(Reason::Refused("shooting unsupported".into()))
     }
     /// The colonist hits the creature with what it holds; whether the hit landed.

@@ -147,15 +147,14 @@ impl Camp {
             return true;
         }
         let distance = apart(pos, foe);
-        let cargo = w.cargo(id);
-        let Some(arrow) = AMMO.into_iter().find(|a| cargo.get(*a).is_some_and(|n| *n > 0)) else {
-            self.rt.bow_draws.cancel(uuid);
-            return distance > KEEP && self.fetch_arrows(i, w, pos);
-        };
         if w.equipment(id).get(&Slot::MainHand) != Some(&bow) && w.equip(id, Slot::MainHand, Some(&bow)).is_err() {
             self.rt.bow_draws.cancel(uuid);
             return false;
         }
+        let Some(arrow) = w.ranged_ammo(id) else {
+            self.rt.bow_draws.cancel(uuid);
+            return distance > KEEP && self.fetch_arrows(i, w, pos);
+        };
         let spec = ShotSpec::for_weapon(&bow);
         let eye = [pos[0], pos[1] + 1.5, pos[2]];
         let chest = [foe[0], foe[1] + 1.0, foe[2]];
@@ -181,10 +180,9 @@ impl Camp {
                 let velocity = aim_at(eye, chest, spec.speed, spread_degrees(skill) * spec.spread_scale, now ^ u64::from(id.0) << 32);
                 let hunt = matches!(c.task.as_ref().map(|t| &t.kind), Some(super::camp::TaskKind::Job(JobKey::Hunt { .. })));
                 w.mark_kill(target, super::animals::corpse::keeps_corpse(self, hunt));
-                if w.shoot(id, eye, velocity, arrow, &bow).is_ok() {
+                let wear = super::research_effects::tool_wear(self, 1, now);
+                if w.shoot(id, eye, velocity, &arrow, &bow, wear).is_ok() {
                     self.rt.shots.insert(id, now);
-                    let wear = super::research_effects::tool_wear(self, 1, now);
-                    let _ = w.wear_tool(id, &bow, wear);
                 }
             }
         }

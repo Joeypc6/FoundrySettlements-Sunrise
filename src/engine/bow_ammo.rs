@@ -16,6 +16,11 @@ pub struct AmmoPlan {
 }
 
 impl AmmoPlan {
+    pub fn is_offhand(&self) -> bool { self.source == Source::Offhand }
+
+    pub fn item_id<'a>(&self, host: &'a dyn Host) -> Option<&'a str> { self.ammo.item().id(host) }
+    pub fn stack(&self) -> &ItemStack { self.ammo.as_stack() }
+
     pub fn new(host: &dyn Host, cargo: &Cargo, offhand: Option<&ItemStack>, weapon: &ItemStack) -> Option<Self> {
         let eligible = |stack: &ItemStack| stack.count() > 0 && stack.item().id(host).is_some_and(crate::core::ranged::is_ammo);
         let (source, stack) = if let Some(stack) = offhand.filter(|s| eligible(s)) {
@@ -93,6 +98,22 @@ mod tests {
         let plan = AmmoPlan::new(&host, &cargo, offhand.as_ref(), &bow).unwrap();
         assert!(arrow.matches(&plan.take(&mut cargo, &mut offhand, &bow).unwrap()));
         assert!(offhand.is_none());
+        assert_eq!(cargo.stacks[0].count(), 2);
+    }
+
+    #[test]
+    fn replaced_ammo_components_in_the_same_slot_abort() {
+        let mut host = FakeHost::new();
+        let ids: Vec<_> = ["minecraft:bow", "minecraft:tipped_arrow"].into_iter().map(|s| Identifier::parse(s).unwrap()).collect();
+        host.registries.resolve_items(ids.clone()).unwrap();
+        let bow = ItemStack::of(host.item_key(&ids[0]).unwrap());
+        let arrow = ItemResource::of(&ItemStack::of(host.item_key(&ids[1]).unwrap()));
+        let named = arrow.with_component(&host, &ComponentId::new("minecraft:custom_name").unwrap(), Tag::String("marked".into())).unwrap();
+        let mut cargo = Cargo { stacks: vec![named.to_stack(2).unwrap()], ..Default::default() };
+        let plan = AmmoPlan::new(&host, &cargo, None, &bow).unwrap();
+        cargo.stacks[0] = arrow.to_stack(2).unwrap();
+        assert!(plan.take(&mut cargo, &mut None, &bow).is_none());
+        assert!(arrow.matches(&cargo.stacks[0]));
         assert_eq!(cargo.stacks[0].count(), 2);
     }
 }
