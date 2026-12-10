@@ -13,6 +13,7 @@ struct RouteRequest {
     goal: Pos,
     legs: u8,
     hands: u8,
+    traversal: crate::core::pathing::Traversal,
 }
 
 #[derive(Default)]
@@ -52,7 +53,7 @@ pub fn finish_camp(camp: &crate::core::camp::Camp) {
             let Some(c) = camp.colonists.iter().find(|c| c.uuid == rider) else { continue };
             let legs = u8::from(c.body.has_working_leg());
             let hands = crate::core::hand_use::working_hands(&c.body, crate::core::hand_use::MIN_HAND_EFFICIENCY);
-            requests.ready.push(RouteRequest { rider, colony: camp.colony_id, goal, legs, hands: u8::from(hands.left) + u8::from(hands.right) });
+            requests.ready.push(RouteRequest { rider, colony: camp.colony_id, goal, legs, hands: u8::from(hands.left) + u8::from(hands.right), traversal: c.body.traversal() });
         }
     });
 }
@@ -110,6 +111,37 @@ struct Navigation {
     horses: HorseTrips,
     dispatching: bool,
     raw_missing: RawMissing,
+    approaches: Vec<Approach>,
+}
+
+#[derive(Clone, Copy)]
+struct Approach {
+    level: LevelRef,
+    request: RouteRequest,
+    horse: u128,
+    target: Pos,
+    started: u64,
+    refreshed: u64,
+}
+
+impl Approach {
+    fn accepts(&self, request: &RouteRequest, now: u64) -> bool {
+        request.rider == self.request.rider && request.colony == self.request.colony
+            && request.goal == self.request.goal && now >= self.started && now - self.started < 200
+            && crate::core::animals::horse::rider_eligible(request.legs, request.hands)
+    }
+
+    fn matches(&self, level: LevelRef, rider: u128, goal: Pos, now: u64) -> bool {
+        self.level == level && self.request.rider == rider && self.request.goal == goal
+            && now >= self.refreshed && now - self.refreshed <= 1
+            && now >= self.started && now - self.started < 200
+    }
+}
+
+pub fn approach_target(level: LevelRef, rider: u128, goal: Pos, now: u64) -> Option<Pos> {
+    let enabled = REQUESTS.with(|requests| requests.borrow().enabled);
+    if !enabled { return None; }
+    NAV.with(|nav| nav.borrow().approaches.iter().find(|a| a.matches(level, rider, goal, now)).map(|a| a.target))
 }
 
 #[derive(Default)]
@@ -242,7 +274,8 @@ pub fn take_recovery(host: &mut dyn ServerHost, level: LevelRef, rider: EntityRe
 }
 
 pub fn tick(host: &mut dyn ServerHost, level: LevelRef, now: u64) {
-    let _requests = drain_routes();
+    let requests = drain_routes();
+    update_approaches(host, level, now, &requests);
     abandon_raw_missing(host, level, now);
     abandon_missing(host, level, now);
     dispatch(level, |horses, trip| {
@@ -261,6 +294,58 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, now: u64) {
         let off = level.entity_by_uuid(&*host, EntityUuid(trip.rider)).is_some_and(|r| r.is_passenger(&*host) == Some(false));
         outcome = finish_exit(outcome, off, trip.persisted, || super::animals::horse_recovery::finish(host, level, trip.rider, trip.horse));
         (outcome, off)
+    });
+}
+
+fn update_approaches(host: &mut dyn ServerHost, level: LevelRef, now: u64, requests: &[RouteRequest]) {
+    let Some((mut horses, mut approaches)) = NAV.with(|nav| {
+        let mut nav = nav.borrow_mut();
+        if nav.dispatching { return None; }
+        nav.dispatching = true;
+        Some((std::mem::take(&mut nav.horses), std::mem::take(&mut nav.approaches)))
+    }) else { return };
+    approaches.retain_mut(|approach| {
+        if approach.level != level { return true; }
+        let request = requests.iter().find(|r| approach.accepts(r, now));
+        let valid = request.is_some_and(|r| {
+            let rider = level.entity_by_uuid(&*host, EntityUuid(r.rider));
+            let horse = level.entity_by_uuid(&*host, EntityUuid(approach.horse));
+            let valid = horses.tracked_horse(level, r.rider) == Some(approach.horse)
+                && rider.is_some_and(|rider| rider.level(&*host) == Some(level) && rider.is_alive(&*host) == Some(true)
+                    && rider.is_passenger(&*host) == Some(false))
+                && horse.is_some_and(|horse| horse.level(&*host) == Some(level)
+                    && super::animals::horse::eligible_horse(host, horse, r.colony, super::animals::horse::is_busy(horse))
+                    && host.mob(horse).and_then(|mob| mob.is_done(&*host)) == Some(true));
+            if !valid { return false; }
+            let Some(at) = rider.and_then(|rider| rider.position(&*host)) else { return false };
+            let Some(horse_at) = horse.and_then(|horse| horse.position(&*host)) else { return false };
+            if goal_distance(horse_at, approach.target) > 2.5 || !super::pathing::reachable(&*host, level, at, approach.target, r.traversal) { return false; }
+            approach.request = *r;
+            approach.refreshed = now;
+            true
+        });
+        if !valid { horses.abandon_expected(level, approach.request.rider, approach.horse); }
+        valid
+    });
+    // The mounted controller must consume the reserved pair before enabling starts.
+    if horses.can_start() {
+        for request in requests {
+            if !crate::core::animals::horse::rider_eligible(request.legs, request.hands)
+                || approaches.iter().any(|a| a.level == level && a.request.rider == request.rider) { continue; }
+            let Some(rider) = level.entity_by_uuid(&*host, EntityUuid(request.rider)) else { continue };
+            let Some(candidate) = horses.select(host, level, rider, request.colony, request.goal, super::animals::horse::is_busy) else { continue };
+            let Some(at) = rider.position(&*host) else { continue };
+            if !super::pathing::reachable(&*host, level, at, candidate.approach, request.traversal) { continue; }
+            if horses.reserve_approach(level, request.rider, candidate.horse_uuid) {
+                approaches.push(Approach { level, request: *request, horse: candidate.horse_uuid, target: candidate.approach, started: now, refreshed: now });
+            }
+        }
+    }
+    NAV.with(|nav| {
+        let mut nav = nav.borrow_mut();
+        nav.horses = horses;
+        nav.approaches = approaches;
+        nav.dispatching = false;
     });
 }
 
@@ -365,6 +450,24 @@ mod tests {
 
     fn level() -> LevelRef {
         LevelRef::new(WorldEpoch::new(1), DimensionKey::OVERWORLD)
+    }
+
+    #[test]
+    fn approach_redirect_requires_exact_fresh_request_and_expires() {
+        let request = RouteRequest { rider: 1, colony: 2, goal: [40, 0, 0], legs: 1, hands: 0, traversal: Default::default() };
+        let approach = Approach { level: level(), request, horse: 10, target: [4, 0, 0], started: 10, refreshed: 20 };
+        assert!(approach.matches(level(), 1, [40, 0, 0], 21));
+        assert!(!approach.matches(level(), 2, [40, 0, 0], 21));
+        assert!(!approach.matches(level(), 1, [41, 0, 0], 21));
+        assert!(!approach.matches(level(), 1, [40, 0, 0], 22));
+        assert!(!approach.matches(level(), 1, [40, 0, 0], 9));
+        let expired = Approach { refreshed: 210, ..approach };
+        assert!(!expired.matches(level(), 1, [40, 0, 0], 210));
+        assert!(approach.accepts(&request, 20));
+        assert!(!approach.accepts(&RouteRequest { goal: [41, 0, 0], ..request }, 20));
+        assert!(!approach.accepts(&RouteRequest { colony: 3, ..request }, 20));
+        assert!(!approach.accepts(&RouteRequest { legs: 0, hands: 1, ..request }, 20));
+        assert!(!approach.accepts(&request, 210));
     }
 
     fn reset() {
