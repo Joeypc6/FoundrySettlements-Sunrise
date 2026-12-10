@@ -12,7 +12,7 @@ MATERIALS = {
     "hemp": f"{NS}:block/prisoner_mattress",
     "wool": f"{NS}:block/prisoner_blanket",
     "linen": f"{NS}:block/prisoner_pillow",
-    "stitch": f"{NS}:block/prisoner_blanket",
+    "stitch": f"{NS}:block/animal_bed_stitch",
     "particle": f"{NS}:block/prisoner_blanket",
 }
 
@@ -24,44 +24,35 @@ def box(lo, hi, material):
 
 def elements(n=1):
     """Return one continuous bed; n is only used to stage larger review mockups."""
-    edge = float(n)
-    rim = 3.0 if n == 1 else 4.5
-    low = edge + rim
-    high = 16 * n - low
-    far = 16 * edge - edge
-    top_y = 6 if n == 1 else (7 if n == 2 else 8)
-    roll_y = 5.25 if n == 1 else top_y - 1
+    edge, far = 1.0, 16.0 * n - 1
+    rim = {1: 3.0, 2: 4.0, 3: 5.0}[n]
+    low, high = edge + rim, far - rim
+    top_y = 5 + n
+    shoulder_y = top_y - 0.75
     parts = [
-        box((edge, 0, 2*edge), (far, 1.5, 14*edge), "wood"),
-        box((2*edge, 0, edge), (14*edge, 1.5, far), "wood"),
-        box((low, 1.5, edge), (high, roll_y, low), "wool"),
-        box((low, 1.5, high), (high, roll_y, far), "wool"),
-        box((edge, 1.5, low), (low, roll_y, high), "wool"),
-        box((high, 1.5, low), (far, roll_y, high), "wool"),
-        box((low + 1, roll_y, 2*edge), (high - 1, top_y, low), "wool"),
-        box((low + 1, roll_y, high), (high - 1, top_y, 14*edge), "wool"),
-        box((2*edge, roll_y, low + 1), (low, top_y, high - 1), "wool"),
-        box((high, roll_y, low + 1), (14*edge, top_y, high - 1), "wool"),
+        box((edge, 0, edge + 2), (far, 1.5, far - 2), "wood"),
+        box((edge + 2, 0, edge), (far - 2, 1.5, far), "wood"),
+        box((edge + 2, 1.5, edge), (far - 2, shoulder_y, low), "wool"),
+        box((edge + 2, 1.5, high), (far - 2, shoulder_y, far), "wool"),
+        box((edge, 1.5, edge + 2), (low, shoulder_y, far - 2), "wool"),
+        box((high, 1.5, edge + 2), (far, shoulder_y, far - 2), "wool"),
+        box((edge + 2.5, shoulder_y, edge + 0.75), (far - 2.5, top_y, low - 0.25), "wool"),
+        box((edge + 2.5, shoulder_y, high + 0.25), (far - 2.5, top_y, far - 0.75), "wool"),
+        box((edge + 0.75, shoulder_y, edge + 2.5), (low - 0.25, top_y, far - 2.5), "wool"),
+        box((high + 0.25, shoulder_y, edge + 2.5), (far - 0.75, top_y, far - 2.5), "wool"),
         box((low, 1.5, low), (high, 3.5, high), "hemp"),
+        box((low, 0, low), (high, 1.5, high), "wood"),
     ]
-    if n == 1:
-        # Small dark stitches sit on the inner roll at regular intervals.
-        for pos in (5, 9, 13):
-            parts.extend((
-                box((pos, 5.75, 2.5), (pos + 0.75, 6, 3.5), "stitch"),
-                box((pos, 5.75, 12.5), (pos + 0.75, 6, 13.5), "stitch"),
-                box((2.5, 5.75, pos), (3.5, 6, pos + 0.75), "stitch"),
-                box((12.5, 5.75, pos), (13.5, 6, pos + 0.75), "stitch"),
-            ))
-        parts.append(box((7.25, 3.5, 7.25), (8.75, 3.75, 8.75), "linen"))
-    else:
-        # Preview-only stitch and button marks repeat across the larger uninterrupted cushion.
-        for p in range(int(low + 2), int(high - 2), 5):
-            parts.extend((box((p, top_y - .25, edge + 1.5), (p + .75, top_y, edge + 2.5), "stitch"),
-                          box((p, top_y - .25, far - 2.5), (p + .75, top_y, far - 1.5), "stitch")))
-        for x in range(int(low + 3), int(high - 2), 8):
-            for z in range(int(low + 3), int(high - 2), 8):
-                parts.append(box((x, 3.5, z), (x + 1, 3.75, z + 1), "linen"))
+    for pos in range(int(low + 2), int(high - 1), 4):
+        inner_edge = edge + 1.25
+        opposite_edge = 16 * n - inner_edge - 0.75
+        for end in (inner_edge, opposite_edge):
+            parts.append(box((pos, top_y, end), (pos + 0.5, top_y + 0.0625, end + 0.75), "stitch"))
+            parts.append(box((end, top_y, pos), (end + 0.75, top_y + 0.0625, pos + 0.5), "stitch"))
+    button_centers = [8] if n == 1 else range(int(low + 4), int(high - 3), 8)
+    for x in button_centers:
+        for z in button_centers:
+            parts.append(box((x - 0.5, 3.5, z - 0.5), (x + 0.5, 3.625, z + 0.5), "linen"))
     return parts
 
 
@@ -75,6 +66,7 @@ def render_preview(path):
                      "linen": "prisoner_pillow", "stitch": "prisoner_blanket"}
     textures = {k: Image.open(os.path.join(ROOT, "assets", NS, "textures", "block", f"{v}.png")).convert("RGBA")
                 for k, v in texture_names.items()}
+    textures["stitch"] = Image.new("RGBA", (16, 16), (66, 70, 75, 255))
     cot_textures = {"wood": cot.draw_prison_wood(), "iron": cot.draw_prison_iron(), "mattress": cot.draw_mattress(),
                     "blanket": cot.draw_blanket(), "pillow": cot.draw_pillow()}
     cot_parts = cot.head_elements(z_off=-8.0, allow_cull=False) + cot.foot_elements(z_off=8.0, allow_cull=False)
@@ -85,17 +77,11 @@ def render_preview(path):
     cards = [(24, 56, "1x1 - wolf", 1, 420), (548, 56, "2x2 - cow", 2, 420), (1072, 56, "3x3 - ravager", 3, 420)]
     for x, y, label, n, size in cards:
         draw.text((x + 12, y), label, fill=(20, 20, 20, 255))
-        scale = 4.4
+        scale = 7.0
         model = elements(n)
-        animal = [
-            box((5*n, 3.5, 6*n), (10*n, 6.5, 10*n), "animal"),
-            box((9*n, 4.5, 6*n), (12*n, 7.5, 9*n), "animal"),
-            box((6*n, 2, 6*n), (7*n, 3.5, 7*n), "animal"),
-            box((9*n, 2, 6*n), (10*n, 3.5, 7*n), "animal"),
-            box((6*n, 2, 9*n), (7*n, 3.5, 10*n), "animal"),
-            box((9*n, 2, 9*n), (10*n, 3.5, 10*n), "animal"),
-            box((11*n, 7, 7*n), (11.5*n, 9*n, 7.5*n), "animal"),
-        ]
+        center = 8 * n
+        animal = [box((center - 3 * n, 3.5, center - 2.5 * n),
+                      (center + 3 * n, 3.5 + 2 * n, center + 2.5 * n), "animal")]
         coats = {1: (105, 100, 88, 255), 2: (156, 135, 92, 255), 3: (92, 91, 86, 255)}
         animal_tex = dict(textures, animal=Image.new("RGBA", (16, 16), coats[n]))
         img = cot.render_iso(model + animal, animal_tex, size=size, yaw_deg=225, pitch_deg=30, scale=scale,
@@ -126,8 +112,21 @@ def main():
     model = {"parent": "minecraft:block/block", "textures": MATERIALS, "elements": elements()}
     path = os.path.join(ROOT, "assets", NS, "models", "block", "animal_bed.json")
     os.makedirs(os.path.dirname(path), exist_ok=True)
+    texture = os.path.join(ROOT, "assets", NS, "textures", "block", "animal_bed_stitch.png")
+    Image.new("RGBA", (16, 16), (66, 70, 75, 255)).save(texture)
     with open(path, "w", encoding="utf-8", newline="\r\n") as fh:
         json.dump(model, fh, indent=2)
+        fh.write("\n")
+
+    block_path = os.path.join(ROOT, "data", NS, "sunrise", "block", "animal_bed.json")
+    with open(block_path, encoding="utf-8") as fh:
+        block = json.load(fh)
+    block["shapes"]["default"] = [
+        [value / 16 for value in (*part["from"], *part["to"])]
+        for part in model["elements"] if part["faces"]["up"]["texture"] in {"#wood", "#wool", "#hemp"}
+    ]
+    with open(block_path, "w", encoding="utf-8", newline="\r\n") as fh:
+        json.dump(block, fh, indent=2)
         fh.write("\n")
 
 
