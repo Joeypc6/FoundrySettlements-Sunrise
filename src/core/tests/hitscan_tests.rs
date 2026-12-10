@@ -192,3 +192,13 @@ fn armour_from_equipment_maps_vanilla_slots_and_toughness() {
     let a = body_armour::armour_from_equipment(&worn);
     assert_eq!(a, [(3.0, 2.0), (6.0, 0.0), (6.0, 3.0), (1.0, 0.0)]);
 }
+
+#[test]
+fn local_to_world_round_trips_rotated_target_points() {
+    let target = target_at([12.0, 5.0, -3.0], 37.0, Pose::Prone);
+    let local = [0.3, 0.4, -0.7];
+    let actual = world_to_local(local_to_world(local, target), target);
+    for axis in 0..3 {
+        assert!((actual[axis] - local[axis]).abs() < 1e-5);
+    }
+}
