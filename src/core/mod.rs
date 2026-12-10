@@ -33,6 +33,7 @@ pub mod props;
 pub mod building;
 pub mod burns;
 pub mod camp;
+pub mod attack_speed;
 // KIDNAP (begin)
 pub mod births;
 pub mod captive_quests;
@@ -975,6 +976,10 @@ pub trait World {
     }
     /// Sets the active colonist's Mining skill while breaking an ore block so `block_drops` can scale yield.
     fn set_active_mining_skill(&mut self, _skill: Option<u32>) {}
+    /// Ticks between melee attacks, using an estimate when item attributes are unavailable.
+    fn melee_attack_pace(&self, c: ColonistId) -> u64 {
+        camp::attack_pace(self.equipment(c).get(&Slot::MainHand).map(String::as_str))
+    }
     /// What the colonist wears and holds, by slot.
     fn equipment(&self, c: ColonistId) -> std::collections::BTreeMap<Slot, String> {
         let _ = c;
