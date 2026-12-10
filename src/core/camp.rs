@@ -4524,6 +4524,7 @@ impl Camp {
                 let guard = self.colonists[i].guards();
                 let mut cargo = keepable(&w.cargo(id), hired, guard);
                 cargo.retain(|k, _| !self.keeps_ranged(i, w, k));
+                self.keep_ordered_sculptures(w, id, &mut cargo);
                 if self.orders.iter().any(|o| !o.done && o.claimed_by == Some(id)) {
                     cargo = self.surplus(cargo);
                 }
@@ -4559,6 +4560,7 @@ impl Camp {
             // still need stay with a builder.
             let mut cargo = keepable(&w.cargo(self.colonists[i].id), self.colonists[i].hired, self.colonists[i].guards());
             cargo.retain(|k, _| !self.keeps_ranged(i, w, k));
+            self.keep_ordered_sculptures(w, self.colonists[i].id, &mut cargo);
             let held = cargo.clone();
             if matches!(job.detail, Detail::Clear { .. } | Detail::Place { .. } | Detail::Turn { .. }) {
                 cargo = self.surplus(cargo);
@@ -5182,6 +5184,16 @@ impl Camp {
             return None;
         }
         Some(Task::new(TaskKind::Sleep, vec![Stage::new(bed, Action::Sleep { bed })], vec![], now))
+    }
+
+    fn keep_ordered_sculptures(&self, w: &dyn World, id: ColonistId, cargo: &mut Counts) {
+        for order in &self.studio.orders {
+            let item = order.size.block();
+            let material = super::sculpture_materials::resolve_or_category(order.material_id.as_deref(), order.material);
+            if cargo.contains_key(item) && w.has_material_sculpture(id, item, &material.id) {
+                cargo.remove(item);
+            }
+        }
     }
 
     /// `cargo` less what the open orders still need of it.

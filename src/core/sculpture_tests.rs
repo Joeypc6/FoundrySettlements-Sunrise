@@ -178,6 +178,7 @@ fn refused_exact_placement_keeps_the_order_unrecorded() {
     assert!(m.sculpture_placed_materials.is_empty());
     let worker = camp.colonists[0].id;
     assert_eq!(m.sculpture_cargo.get(&(worker, Size::Small.block().into(), "granite".into())), Some(&1));
+    assert_eq!(m.cargo(worker).get(Size::Small.block()), Some(&1));
     m.refuse_sculpture_place = false;
     assert!(run(&mut camp, &mut m, 4000, |c, _| !c.studio.placed.is_empty()));
     assert_eq!(m.sculpture_crafted, ["granite"]);
