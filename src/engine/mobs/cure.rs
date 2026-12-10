@@ -88,7 +88,7 @@ pub(crate) fn downed_in_claim(
 
 pub fn register(_r: &mut dyn Registrar) {}
 
-pub(crate) fn joined(host: &dyn ServerHost, entity: EntityRef, kind: &str) {
+pub(crate) fn joined(host: &mut dyn ServerHost, entity: EntityRef, kind: &str) {
     if kind != "minecraft:zombie_villager"
         || host.level(crate::engine::DIMENSION).is_none_or(|level| entity.level(host) != Some(level))
         || !entity.tags(host).is_some_and(|tags| tags.contains(crate::core::animals::TAG_DOWNED) && tags.contains("foundry.held"))
@@ -114,7 +114,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State,
         let reloaded = std::mem::take(&mut *RELOADED.lock().unwrap_or_else(|e| e.into_inner()));
         for uuid in reloaded {
             let Some(entity) = level.entity_by_uuid(&*host, EntityUuid(uuid)) else { continue };
-            if entity.uuid(&*host) != Some(uuid) || entity.level(&*host) != Some(level)
+            if entity.uuid(host) != Some(uuid) || entity.level(&*host) != Some(level)
                 || entity.is_alive(&*host) != Some(true) || host.living(entity).is_none()
                 || entity.kind(&*host).and_then(|kind| kind.id(&*host)).is_none_or(|kind| kind.as_str() != "minecraft:zombie_villager")
                 || !entity.tags(&*host).is_some_and(|tags| tags.contains(crate::core::animals::TAG_DOWNED))
@@ -138,7 +138,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State,
     for camp in &state.camps {
         for &uuid in &camp.rt.cure_held {
             let held = level.entity_by_uuid(&*host, EntityUuid(uuid)).is_some_and(|entity| {
-                entity.uuid(&*host) == Some(uuid)
+                entity.uuid(host) == Some(uuid)
                     && entity.is_alive(&*host) == Some(true)
                     && host.living(entity).is_some()
                     && entity.kind(&*host).and_then(|kind| kind.id(&*host)).is_some_and(|kind| kind.as_str() == "minecraft:zombie_villager")
@@ -167,7 +167,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State,
         let claim = crate::core::claims::Claim::of(camp);
         for &(handle, uuid) in &camp.rt.cure_candidates {
             let Some(entity) = level.entity_by_uuid(&*host, EntityUuid(uuid)) else { continue };
-            let eligible = entity.uuid(&*host) == Some(uuid)
+            let eligible = entity.uuid(host) == Some(uuid)
                 && entity.is_alive(&*host) == Some(true)
                 && host.living(entity).is_some()
                 && entity.kind(&*host).and_then(|kind| kind.id(&*host))

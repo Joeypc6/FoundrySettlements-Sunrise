@@ -267,7 +267,7 @@ pub fn register(_r: &mut dyn Registrar) {}
 
 /// A1.
 pub fn joined(host: &mut dyn ServerHost, entity: EntityRef, kind: &str) {
-    crate::engine::mobs::cure::joined(&*host, entity, kind);
+    crate::engine::mobs::cure::joined(host, entity, kind);
     let downed = super::table::get(entity.id()).downed || has_tag(&*host, entity, TAG_DOWNED);
     if !downed {
         return;
