@@ -1,8 +1,7 @@
 use super::build::Targets;
 use super::paper::{MAX_PAPER_ROWS, PaperView, Row, Rows, Tone, targets};
 use super::registry::{TabDef, Window};
-use super::view::{Body, BuildMaterial, BuildPalette, BuildTile, BuildTileKind, Txt, View, MAX_BUILD_PALETTE_BYTES, MAX_BUILD_PALETTE_TILES};
-use super::wire::Writer;
+use super::view::{Body, BuildMaterial, BuildPalette, BuildTile, BuildTileKind, Txt, View};
 use crate::core::build_menu::{self, Category};
 use crate::core::build_orders;
 use crate::core::camp::Camp;
@@ -29,17 +28,9 @@ fn rows_allowed(camp: &Camp, viewer: u128, click: &Click) -> bool {
 pub fn palette(camp: &Camp, category: Category, viewer: u128, live: &Live) -> (BuildPalette, Targets) {
     let mut rows = Rows::new(camp, viewer);
     let mut tiles = Vec::new();
-    let mut bytes = 3;
     let mut push = |tile: BuildTile, click: Click| {
-        let mut encoded = Writer::default();
-        tile.write(&mut encoded);
-        if tiles.len() >= MAX_BUILD_PALETTE_TILES || bytes + encoded.buf.len() > MAX_BUILD_PALETTE_BYTES {
-            return false;
-        }
-        bytes += encoded.buf.len();
         tiles.push(tile);
         rows.clicks.push(click);
-        true
     };
     let manage = camp.can(viewer, Action::ManageHuts);
     push(BuildTile {
@@ -90,7 +81,7 @@ pub fn palette(camp: &Camp, category: Category, viewer: u128, live: &Live) -> (B
             has_materials,
             enabled,
         };
-        if !push(tile, if enabled { click } else { Click::Nothing }) { break; }
+        push(tile, if enabled { click } else { Click::Nothing });
     }
     (BuildPalette { category: category as u8, tiles }, targets(Screen::Build(category as u8), rows.clicks))
 }
@@ -197,6 +188,8 @@ mod tests {
     use crate::core::ui::ids::{Act, Id};
     use crate::core::ui::paper_tests::english;
     use crate::core::screens::Live;
+    use crate::core::ui::view::{MAX_BUILD_PALETTE_BYTES, MAX_BUILD_PALETTE_TILES};
+    use crate::core::ui::wire::Writer;
 
     fn measure(s: &str) -> f32 {
         s.chars().count() as f32 * 6.0
@@ -224,8 +217,35 @@ mod tests {
             bad[1..3].copy_from_slice(&u16::MAX.to_le_bytes());
             assert!(BuildPalette::read(&mut Reader::new(&bad)).is_none());
             bad = writer.buf.clone();
-            bad[3] = 255;
+            bad[3..5].copy_from_slice(&u16::MAX.to_le_bytes());
             assert!(BuildPalette::read(&mut Reader::new(&bad)).is_none());
+        }
+    }
+
+    #[test]
+    fn shipped_palettes_fit_budget_with_all_mods_and_full_stock() {
+        let mut camp = Camp::new(1, "Ashford", [0, 64, 0]);
+        camp.rt.mods = crate::core::blueprint::MOD_BLOCKS.iter().map(|m| m.block.to_owned()).collect();
+        let mut live = Live::default();
+        for entry in build_menu::catalogue(&camp, |_| true) {
+            for (item, _) in entry.cost { live.stock.insert(item, u32::MAX); }
+        }
+        for category in Category::ALL {
+            let entries = build_menu::by_category(&camp, category, |_| true);
+            let (palette, targets) = super::palette(&camp, category, camp.owner, &live);
+            let offset = if category == Category::StorageZones { 3 } else { 2 };
+            assert_eq!(palette.tiles.len(), entries.len() + offset, "{category:?} lost entries");
+            assert!(palette.tiles.len() <= MAX_BUILD_PALETTE_TILES);
+            for (i, entry) in entries.iter().enumerate() {
+                let expected = entry.locked.is_none().then(|| Click::BuildSelect { entry_id: entry.id.clone() });
+                assert_eq!(build::resolve(&targets, Id::new(Act::PaperRow, (i + offset) as u16)), expected);
+                assert_eq!(palette.tiles[i + offset].materials.len(), entry.cost.len());
+            }
+            let mut writer = Writer::default();
+            palette.write(&mut writer);
+            assert!(writer.buf.len() <= MAX_BUILD_PALETTE_BYTES, "{category:?}: {} bytes", writer.buf.len());
+            let view = super::view(&camp, Screen::Build(category as u8), camp.owner, &live, 0).unwrap().0;
+            assert_eq!(View::decode(&view.encode()), Some(view));
         }
     }
 
@@ -237,11 +257,12 @@ mod tests {
             let entries = build_menu::by_category(&camp, category, |id| camp.rt.mods.iter().any(|m| m == id));
             let (palette, targets) = super::palette(&camp, category, camp.owner, &live);
             assert_eq!(palette.category, category as u8);
+            let offset = if category == Category::StorageZones { 3 } else { 2 };
+            assert_eq!(palette.tiles.len(), entries.len() + offset, "{category:?} lost entries");
             assert_eq!(palette.tiles[0].kind, BuildTileKind::Cancel);
             assert_eq!(palette.tiles[1].kind, BuildTileKind::Deconstruct);
             assert_eq!(build::resolve(&targets, Id::new(Act::PaperRow, 0)), Some(Click::Close));
             assert_eq!(build::resolve(&targets, Id::new(Act::PaperRow, 1)), Some(Click::BuildDeconstruct));
-            let offset = if category == Category::StorageZones { 3 } else { 2 };
             for (i, entry) in entries.iter().enumerate() {
                 let tile = &palette.tiles[i + offset];
                 assert_eq!(tile.lock.is_some(), entry.locked.is_some());
@@ -277,13 +298,15 @@ mod tests {
         let entry = build_menu::by_category(&camp, Category::Structure, |_| true).into_iter().find(|e| !e.cost.is_empty()).unwrap();
         let (item, need) = &entry.cost[0];
         let mut live = Live::default();
+        for (material, count) in &entry.cost { live.stock.insert(material.clone(), *count); }
         live.stock.insert(item.clone(), need + 5);
         let pos = [0, 64, 0];
         let mut camp = camp;
         camp.rt.build_supply.set_order(1, vec![(pos, item.clone(), 2)], vec![]);
         camp.rt.reserved.insert((pos, item.clone()), 1);
-        let (palette, _) = super::palette(&camp, Category::Structure, camp.owner, &live);
-        let tile = palette.tiles.iter().find(|tile| tile.icon == entry.icon).unwrap();
+        let (palette, targets) = super::palette(&camp, Category::Structure, camp.owner, &live);
+        let index = (0..palette.tiles.len()).find(|&i| build::resolve(&targets, Id::new(Act::PaperRow, i as u16)) == Some(Click::BuildSelect { entry_id: entry.id.clone() })).unwrap();
+        let tile = &palette.tiles[index];
         assert_eq!(tile.materials[0].have, need + 2);
         assert!(tile.has_materials);
     }
