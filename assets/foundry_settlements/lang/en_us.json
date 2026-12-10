@@ -1197,6 +1197,8 @@
   "room.foundry_settlements.temp_cold": "Cold",
   "room.foundry_settlements.temp_ok": "Comfortable",
   "message.foundry_settlements.jade_room_temp": "%s C",
+  "setting.foundry_settlements.zone_overlay": "Always show zones",
+  "setting.foundry_settlements.zone_overlay.tip": "Show colony zone overlays even when the Build window and zone tools are closed.",
   "setting.foundry_settlements.gore": "Gore",
   "setting.foundry_settlements.gore.tip": "Show raw body-part icons (and other gore visuals). Gameplay is the same either way.",
   "faction.foundry_settlements.kind_settlement": "Civil settlement",

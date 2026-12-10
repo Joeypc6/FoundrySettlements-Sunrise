@@ -1197,6 +1197,8 @@
   "room.foundry_settlements.temp_cold": "Kalt",
   "room.foundry_settlements.temp_ok": "Angenehm",
   "message.foundry_settlements.jade_room_temp": "%s °C",
+  "setting.foundry_settlements.zone_overlay": "Zonen immer anzeigen",
+  "setting.foundry_settlements.zone_overlay.tip": "Koloniezonen auch bei geschlossenem Baumenü und Zonenwerkzeug anzeigen.",
   "setting.foundry_settlements.gore": "Gore",
   "setting.foundry_settlements.gore.tip": "Rohe Körperteil-Symbole (und andere Gore-Darstellungen) anzeigen. Das Spiel bleibt gleich.",
   "faction.foundry_settlements.kind_settlement": "Zivile Siedlung",

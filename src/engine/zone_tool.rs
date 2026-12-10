@@ -17,9 +17,15 @@ use std::sync::{Mutex, OnceLock};
 
 const NET_ACTION: &str = "foundry_settlements:zone_tool_action";
 const NET_SYNC: &str = "foundry_settlements:zone_tool_sync";
+const NET_OVERLAY: &str = "foundry_settlements:zone_overlay";
+const OVERLAY_INTERVAL: u64 = 10;
+const OVERLAY_TTL: u32 = 30;
+const MAX_OVERLAY_ZONES: usize = 128;
 
 static TO_SERVER: OnceLock<ToServer<String>> = OnceLock::new();
 static TO_CLIENT: OnceLock<ToClient<String>> = OnceLock::new();
+static OVERLAY_TO_CLIENT: OnceLock<ToClient<Vec<String>>> = OnceLock::new();
+static ALWAYS_SHOW: OnceLock<SettingKey> = OnceLock::new();
 
 #[derive(Clone, Debug)]
 struct ServerSession {
@@ -29,8 +35,27 @@ struct ServerSession {
 
 static SESSIONS: Mutex<Option<HashMap<u128, ServerSession>>> = Mutex::new(None);
 static CLIENT: Mutex<Option<SyncPacket>> = Mutex::new(None);
+static OVERLAY: Mutex<Option<(OverlayPacket, u32)>> = Mutex::new(None);
+static CLIENT_LEVEL: Mutex<Option<LevelRef>> = Mutex::new(None);
+
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+struct OverlayPacket {
+    authorized: bool,
+    build_open: bool,
+    zones: Vec<ZoneOutline>,
+}
+
+fn visible(always: bool, build_open: bool, key_down: bool, tool_active: bool) -> bool {
+    always || build_open || key_down || tool_active
+}
 
 pub fn register(r: &mut dyn Registrar) {
+    let spec = SettingSpec::toggle("zone_overlay", "setting.foundry_settlements.zone_overlay", false)
+        .tooltip("setting.foundry_settlements.zone_overlay.tip");
+    match r.register_setting(spec) {
+        Ok(key) => { let _ = ALWAYS_SHOW.set(key); }
+        Err(e) => log::error!("Foundry Settlements: the zone overlay setting was refused: {e}"),
+    }
     let mut payloads = r.payload_handlers();
     let mut reg = payloads.registrar("1");
     let to_server = reg.play_to_server_typed::<String>(PayloadId(NET_ACTION.into()), |json, cx| {
@@ -45,6 +70,13 @@ pub fn register(r: &mut dyn Registrar) {
         apply_sync(packet);
         Ok(())
     });
+    let overlay = reg.play_to_client_typed::<Vec<String>>(PayloadId(NET_OVERLAY.into()), |parts, _cx| {
+        let packet: OverlayPacket = ::serde_json::from_str(&parts.concat()).map_err(|e| e.to_string())?;
+        if !packet.authorized { *CLIENT.lock().unwrap_or_else(|e| e.into_inner()) = None; }
+        *OVERLAY.lock().unwrap_or_else(|e| e.into_inner()) = Some((packet, OVERLAY_TTL));
+        Ok(())
+    });
+    let _ = OVERLAY_TO_CLIENT.set(overlay);
     let _ = TO_SERVER.set(to_server);
     let _ = TO_CLIENT.set(to_client);
 }
@@ -125,7 +157,67 @@ pub fn reset() {
 }
 
 pub fn clear_client() {
+    *CLIENT_LEVEL.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    *OVERLAY.lock().unwrap_or_else(|e| e.into_inner()) = None;
     *CLIENT.lock().unwrap_or_else(|e| e.into_inner()) = None;
+}
+
+pub fn sync_overlays(host: &mut dyn ServerHost, level: LevelRef, time: u64) {
+    if time % OVERLAY_INTERVAL != 0 || host.level(DIMENSION) != Some(level) { return; }
+    let Some(token) = OVERLAY_TO_CLIENT.get() else { return };
+    for player in host.players().server_players() {
+        let at = if player.level(&*host) == Some(level) { player.entity().position(&*host) } else { None };
+        let packet = with_state(|s| {
+            let Some(at) = at else { return OverlayPacket { authorized: false, build_open: false, zones: Vec::new() } };
+            let pos = at.map(|n| n.floor() as i32);
+            let Some(i) = crate::core::claims::own_colony_at(&s.camps, player.uuid(), pos) else {
+                return OverlayPacket { authorized: false, build_open: false, zones: Vec::new() };
+            };
+            let camp = &s.camps[i];
+            let build_open = s.screens.get(&player.uuid()).is_some_and(|open| {
+                open.camp.0 == camp.owner && open.camp.1 == camp.name && matches!(open.screen, crate::core::screens::Screen::Build(_))
+            });
+            let mut zones: Vec<_> = camp.zones.iter().map(ZoneOutline::of).collect();
+            zones.sort_by(|a, b| {
+                let dist = |z: &ZoneOutline| {
+                    let x = (f64::from(z.min[0]) + f64::from(z.max[0]) + 1.0) / 2.0 - at[0];
+                    let zc = (f64::from(z.min[2]) + f64::from(z.max[2]) + 1.0) / 2.0 - at[2];
+                    x * x + zc * zc
+                };
+                dist(a).total_cmp(&dist(b)).then(a.id.cmp(&b.id))
+            });
+            zones.truncate(MAX_OVERLAY_ZONES);
+            OverlayPacket { authorized: true, build_open, zones }
+        });
+        if let Ok(json) = ::serde_json::to_string(&packet) {
+            if let Err(e) = token.send(host, player, &super::chunks(&json, 4000)) {
+                log::warn!("foundry: zone overlay sync wasn't sent: {e:?}");
+            }
+        }
+    }
+}
+
+pub fn client_tick(host: &dyn ClientHost) {
+    let level = host.local_player().and_then(|player| player.level(host));
+    let changed = {
+        let mut previous = CLIENT_LEVEL.lock().unwrap_or_else(|e| e.into_inner());
+        let changed = previous.is_some() && *previous != level;
+        *previous = level;
+        changed
+    };
+    if changed || level.is_none() {
+        *OVERLAY.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        *CLIENT.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        return;
+    }
+    let mut overlay = OVERLAY.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((_, ttl)) = overlay.as_mut() {
+        *ttl = ttl.saturating_sub(1);
+        if *ttl == 0 {
+            *overlay = None;
+            *CLIENT.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        }
+    }
 }
 
 fn within_reach(host: &dyn ServerHost, player: PlayerRef, pos: Pos) -> bool {
@@ -459,16 +551,25 @@ fn label_pos(min: Pos, max: Pos) -> [f64; 3] {
 
 pub fn draw(host: &dyn ClientHost, draw: &mut dyn WorldDrawContext) {
     let snapshot = CLIENT.lock().unwrap_or_else(|e| e.into_inner()).clone();
-    let Some(state) = snapshot else { return };
-    let Some(mode) = state.active else { return };
+    let mode = snapshot.as_ref().and_then(|state| state.active);
+    let overlay = OVERLAY.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let always = ALWAYS_SHOW.get().is_some_and(|key| host.setting_bool(*key).unwrap_or(false));
+    let key_down = host.mod_key_mapping("foundry_settlements", "build_menu").is_ok_and(|key| key.is_down(host).unwrap_or(false));
+    let build_open = overlay.as_ref().is_some_and(|(packet, _)| packet.build_open);
+    if !visible(always, build_open, key_down, mode.is_some()) { return; }
+    let zones = if let Some(state) = snapshot.as_ref().filter(|s| s.active.is_some()) {
+        &state.zones
+    } else if let Some((packet, _)) = overlay.as_ref() {
+        &packet.zones
+    } else { return };
 
-    let hovered = matches!(mode, ZoneToolMode::Remove { .. }).then(|| aimed_zone(host, &state.zones)).flatten();
-    for z in &state.zones {
+    let hovered = matches!(mode, Some(ZoneToolMode::Remove { .. })).then(|| aimed_zone(host, zones)).flatten();
+    for z in zones {
         let (color, width, depth) = match mode {
-            ZoneToolMode::Remove { pending } if pending == Some(z.id) => (REMOVE_CONFIRM_COLOR, 3.0, WorldDepth::ThroughWalls),
-            ZoneToolMode::Remove { .. } if hovered == Some(z.id) => (0xFFFF_FFFF, 2.5, WorldDepth::ThroughWalls),
-            ZoneToolMode::Remove { .. } => (zone_color(z.kind), 2.0, WorldDepth::ThroughWalls),
-            ZoneToolMode::Draw { .. } => ((zone_color(z.kind) & 0x00FF_FFFF) | 0x9000_0000, 1.5, WorldDepth::Tested),
+            Some(ZoneToolMode::Remove { pending }) if pending == Some(z.id) => (REMOVE_CONFIRM_COLOR, 3.0, WorldDepth::ThroughWalls),
+            Some(ZoneToolMode::Remove { .. }) if hovered == Some(z.id) => (0xFFFF_FFFF, 2.5, WorldDepth::ThroughWalls),
+            Some(ZoneToolMode::Remove { .. }) => (zone_color(z.kind), 2.0, WorldDepth::ThroughWalls),
+            _ => ((zone_color(z.kind) & 0x00FF_FFFF) | 0x9000_0000, 1.5, WorldDepth::Tested),
         };
         let _ = draw.lines(&box_lines(z.min, z.max, color, width, depth));
         let x0 = f64::from(z.min[0]);
@@ -479,7 +580,7 @@ pub fn draw(host: &dyn ClientHost, draw: &mut dyn WorldDrawContext) {
         let quad = WorldQuad::new([[x0, y, z0], [x0, y, z1], [x1, y, z1], [x1, y, z0]], (zone_color(z.kind) & 0x00FF_FFFF) | 0x6000_0000, WorldDepth::Tested);
         let _ = draw.quads(&[quad]);
         {
-            let label = if matches!(mode, ZoneToolMode::Remove { pending } if pending == Some(z.id)) {
+            let label = if matches!(mode, Some(ZoneToolMode::Remove { pending }) if pending == Some(z.id)) {
                 tr!("ui.foundry_settlements.zone_remove_confirm_tag", "Remove #%s %s? Click again", z.id, z.kind.name())
             } else {
                 Text::literal(format!("#{} {}", z.id, z.kind.name()))
@@ -488,7 +589,7 @@ pub fn draw(host: &dyn ClientHost, draw: &mut dyn WorldDrawContext) {
         }
     }
 
-    if let ZoneToolMode::Draw { kind, first } = mode {
+    if let (Some(ZoneToolMode::Draw { kind, first }), Some(state)) = (mode, snapshot.as_ref()) {
         let aimed = aimed_draw_cell(host, kind);
         let Some((start, end)) = (match (first, aimed) {
             (Some(a), Some(b)) => Some((a, snap_end(kind, a, b))),
@@ -514,5 +615,19 @@ pub fn draw(host: &dyn ClientHost, draw: &mut dyn WorldDrawContext) {
             Err(err) => lang::text(&err.line()),
         };
         let _ = draw.name_tag(label_pos(min, max), &tag, NameTagOptions::new(true, true, 0xF0));
+    }
+}
+
+#[cfg(test)]
+mod overlay_tests {
+    use super::visible;
+
+    #[test]
+    fn overlay_visibility_follows_each_trigger() {
+        assert!(!visible(false, false, false, false));
+        assert!(visible(true, false, false, false));
+        assert!(visible(false, true, false, false));
+        assert!(visible(false, false, true, false));
+        assert!(visible(false, false, false, true));
     }
 }
