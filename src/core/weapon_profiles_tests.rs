@@ -3,6 +3,21 @@ use super::*;
 const ROW: &str = r#"{"damage":12,"damage_type":"foundry_settlements:cut","penetration":0.2,"cooldown_ticks":24,"range":2,"accuracy":[]}"#;
 
 #[test]
+fn binding_data_uses_exact_ids_and_rejects_invalid_batches() {
+    let mut registry = Registry::default();
+    registry.insert_json("other:family", ROW, |_| true).unwrap();
+    registry.insert_bindings_json(r#"[{"item":"other:unusual_weapon","profile":"other:family"}]"#).unwrap();
+    assert_eq!(registry.for_item("other:unusual_weapon").unwrap().damage, 12.0);
+    assert!(registry.for_item("other:unusual_weapon_extra").is_none());
+    assert!(registry.insert_bindings_json(r#"[{"item":"other:new","profile":"other:family"},{"item":"other:bad","profile":"other:missing"}]"#).is_err());
+    assert!(registry.for_item("other:new").is_none());
+    assert!(registry.for_item("other:bad").is_none());
+    assert!(registry.insert_bindings_json(r#"[{"item":"other:unusual_weapon","profile":"other:missing"}]"#).is_err());
+    assert_eq!(registry.for_item("other:unusual_weapon").unwrap().damage, 12.0);
+    assert!(registry.insert_bindings_json(r#"[{"item":"other:new","profile":"other:family"},{"item":"other:new","profile":"other:family"}]"#).is_err());
+}
+
+#[test]
 fn shipped_rows_parse_against_damage_registry() {
     let damage = crate::core::damage_types::Registry::shipped();
     let mut profiles = Registry::default();
@@ -66,6 +81,16 @@ fn shipped_rows_parse_against_damage_registry() {
             })
             .unwrap();
     }
+    profiles.insert_bindings_json(include_str!("../../data/foundry_settlements/foundry_weapon_bindings/art.json")).unwrap();
+    for material in ["steel", "plasteel", "uranium", "jade", "gold"] {
+        for family in ["knife", "gladius", "longsword", "ikwa", "spear", "axe", "breach_axe", "club", "mace", "warhammer"] {
+            assert_eq!(profiles.for_item(&format!("foundry_settlements:{material}_{family}")), profiles.get(&format!("foundry_settlements:{family}")));
+        }
+    }
+    for family in ["short_bow", "recurve_bow", "greatbow"] {
+        assert!(profiles.for_item(&format!("foundry_settlements:{family}")).is_some());
+    }
+    assert!(profiles.for_item("minecraft:crossbow").is_none());
 }
 
 #[test]

@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Deserialize;
 
@@ -18,6 +18,13 @@ pub struct Profile {
     pub cooldown_ticks: u64,
     pub range: f64,
     pub accuracy: Vec<AccuracyPoint>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Binding {
+    item: String,
+    profile: String,
 }
 
 #[derive(Default)]
@@ -40,6 +47,24 @@ impl Registry {
             return Err(format!("invalid weapon binding: {item} -> {profile}"));
         }
         self.bindings.insert(item.to_owned(), profile.to_owned());
+        Ok(())
+    }
+
+    pub fn insert_bindings_json(&mut self, json: &str) -> Result<(), String> {
+        let rows: Vec<Binding> = serde_json::from_str(json).map_err(|e| e.to_string())?;
+        let mut seen = BTreeSet::new();
+        for row in &rows {
+            if !valid_id(&row.item)
+                || !valid_id(&row.profile)
+                || !self.profiles.contains_key(&row.profile)
+                || !seen.insert(&row.item)
+            {
+                return Err(format!("invalid weapon binding: {} -> {}", row.item, row.profile));
+            }
+        }
+        for row in rows {
+            self.bindings.insert(row.item, row.profile);
+        }
         Ok(())
     }
 
