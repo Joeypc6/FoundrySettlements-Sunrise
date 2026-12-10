@@ -1,0 +1,112 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {
+    "wood": "foundry_settlements:block/bed_wood",
+    "iron": "foundry_settlements:block/bed_iron",
+    "hemp": "foundry_settlements:block/bed_hemp",
+    "linen": "foundry_settlements:block/bed_linen",
+    "green": "foundry_settlements:block/bed_green",
+    "blue": "foundry_settlements:block/bed_blue",
+    "worn": "foundry_settlements:block/bed_worn",
+    "straw": "foundry_settlements:block/bed_straw",
+    "particle": "foundry_settlements:block/bed_hemp"
+  },
+  "elements": [
+    {
+      "from": [
+        1,
+        0,
+        1
+      ],
+      "to": [
+        15,
+        0.75,
+        16
+      ],
+      "faces": {
+        "down": {
+          "texture": "#worn"
+        },
+        "up": {
+          "texture": "#worn"
+        },
+        "north": {
+          "texture": "#worn"
+        },
+        "south": {
+          "texture": "#worn"
+        },
+        "west": {
+          "texture": "#worn"
+        },
+        "east": {
+          "texture": "#worn"
+        }
+      }
+    },
+    {
+      "from": [
+        2,
+        0.75,
+        2
+      ],
+      "to": [
+        14,
+        1,
+        16
+      ],
+      "faces": {
+        "down": {
+          "texture": "#straw"
+        },
+        "up": {
+          "texture": "#straw"
+        },
+        "north": {
+          "texture": "#straw"
+        },
+        "south": {
+          "texture": "#straw"
+        },
+        "west": {
+          "texture": "#straw"
+        },
+        "east": {
+          "texture": "#straw"
+        }
+      }
+    },
+    {
+      "from": [
+        3,
+        1,
+        2
+      ],
+      "to": [
+        13,
+        2,
+        7
+      ],
+      "faces": {
+        "down": {
+          "texture": "#linen"
+        },
+        "up": {
+          "texture": "#linen"
+        },
+        "north": {
+          "texture": "#linen"
+        },
+        "south": {
+          "texture": "#linen"
+        },
+        "west": {
+          "texture": "#linen"
+        },
+        "east": {
+          "texture": "#linen"
+        }
+      }
+    }
+  ]
+}
