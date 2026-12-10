@@ -720,6 +720,42 @@ impl<'h, 'c> SunriseWorld<'h, 'c> {
         got
     }
 
+    /// The villager's own evening may move a sleeper to another vanilla bed, and the bed it left stays
+    /// `occupied`. Wakes it there, and frees `bed` when no colonist sleeps in it.
+    fn back_to_own_bed(&mut self, c: ColonistId, bed: Pos) {
+        let level = self.level;
+        let sleepers: Vec<(ColonistId, Pos)> = {
+            let host = self.host.borrow();
+            let host: &dyn Host = &**host;
+            self.entities.iter().filter_map(|(id, e)| Some((*id, host.living(*e)?.sleeping_pos(host)?))).collect()
+        };
+        let in_it = |p: Pos| crate::core::manhattan(p, bed) <= 1;
+        if sleepers.iter().any(|(id, p)| *id == c && in_it(*p)) {
+            return;
+        }
+        if sleepers.iter().any(|(id, _)| *id == c) {
+            if let Some(living) = self.living(c) {
+                living.stop_sleeping(&mut **self.host.get_mut());
+            }
+        }
+        if sleepers.iter().any(|(_, p)| in_it(*p)) || self.property(bed, "occupied").as_deref() != Some("true") {
+            return;
+        }
+        let (Some(part), Some(facing)) = (self.property(bed, "part"), self.property(bed, "facing")) else { return };
+        let Some(step) = crate::core::beds::head_pos([0, 0, 0], "foot", &facing) else { return };
+        let sign = if part == "foot" { 1 } else { -1 };
+        for p in [bed, [bed[0] + sign * step[0], bed[1], bed[2] + sign * step[2]]] {
+            if self.property(p, "occupied").is_none() {
+                continue;
+            }
+            let host = &mut **self.host.get_mut();
+            let free = level.block_state(&*host, p).and_then(|state| host.block_states().metadata()?.with(state, "occupied", "false").ok());
+            if let Some(free) = free {
+                let _ = level.set_block(host, p, free, BlockUpdateFlags::CLIENTS | BlockUpdateFlags::KNOWN_SHAPE);
+            }
+        }
+    }
+
     fn take_block_action_tool(&mut self, c: ColonistId, item: &str) -> Option<(ItemStack, bool)> {
         let uuid = *self.uuids.get(&c)?;
         let living = self.living(c)?;
@@ -1557,6 +1593,9 @@ impl World for SunriseWorld<'_, '_> {
 
     fn sleep(&mut self, c: ColonistId, bed: Option<Pos>) -> Result<(), Reason> {
         let e = *self.entities.get(&c).ok_or(Reason::Unloaded)?;
+        if let Some(b) = bed {
+            self.back_to_own_bed(c, b);
+        }
         let host = &mut **self.host.get_mut();
         let living = host.living(e).ok_or(Reason::Unloaded)?;
         let ok = match bed {
