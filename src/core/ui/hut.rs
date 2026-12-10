@@ -71,7 +71,7 @@ pub fn view(camp: &Camp, screen: Screen, viewer: u128, live: &Live, scroll: u16)
     };
     let rows = std::mem::take(&mut b.rows);
     let clicks = std::mem::take(&mut b.clicks);
-    let paper = PaperView { tab, title: title.clone(), sub, row_h, rows, back: true };
+    let paper = PaperView { offer_base: 0, tab, title: title.clone(), sub, row_h, rows, back: true };
     let view = View { title, scroll, manage: camp.can(viewer, Action::ManageHuts), edit_perms: camp.can(viewer, Action::EditPermissions), hidden_tabs: 0, body: Body::Hut(paper) };
     Some((view, super::paper::targets(screen, clicks)))
 }

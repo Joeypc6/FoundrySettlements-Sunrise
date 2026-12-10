@@ -18,6 +18,7 @@ core unit test for pure logic (`cargo test --lib`). Status: Done / Partial / Tod
 | 8 | Build | Doors/blocks placed facing the blueprint | Done | PC camp-21 door facing=south as the blueprint says (workshop built in 202 s) |
 | **M2 Memory** |||||
 | 9 | Save | Camps, roster, orders, cargo survive save/reload | Done | PC reload-11; unit round trips |
+| ACT12 | Cargo | Colonists collect eligible loose stacks on their route; a manager near a colonist can use Drop on its inventory page to release a stack for that player | Partial | Route pickup and cargo-drop tests; player-targeted drops remain recoverable by the requesting player; not yet PC-tested |
 | 10 | Memory | Per-colonist record: home bed, workplace, profession+level, needs, task intent, relationships | Done | unit `save_round_trip_*`, `hiring_*`, `unload_*`; PC info sheets |
 | 11 | Memory | Event log per colonist (capped ring: attacks, gifts, deaths seen, level-ups) | Done | unit `memory_keeps_recent_events_and_counts_the_rest`; PC prof-14 info (attacked by husk, treated by) |
 | 12 | Memory | Chunk unload suspends a task with its intent; resumes on load, claims revalidated | Done | unit `unload_suspends_with_intent_and_load_resumes` |

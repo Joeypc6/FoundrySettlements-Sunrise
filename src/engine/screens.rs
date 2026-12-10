@@ -13,6 +13,9 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::Mutex;
 
+#[path = "cargo_drop.rs"]
+mod cargo_drop;
+
 const ACTIVITY_REFRESH_TICKS: u64 = 40;
 
 static ACTIVITY_CACHE: Mutex<Option<HashMap<u128, (u64, u16, Vec<u8>)>>> = Mutex::new(None);
@@ -38,6 +41,7 @@ fn is_campless(k: &CampKey) -> bool {
 pub enum Shown {
     /// A drawn window: a button id is resolved through the targets.
     Window(Targets),
+    CargoWindow(Targets, u32),
 }
 
 /// A screen a player has open.
@@ -134,7 +138,7 @@ fn show(host: &mut dyn ServerHost, player: PlayerRef, camp_id: CampKey, screen: 
     let viewer_pos = player.entity().position(&*host).map(crate::core::camp::block_of);
     let now = host.level(DIMENSION).and_then(|l| l.game_time(&*host)).unwrap_or(0).max(0) as u64;
     // FACTIONS-EVO U1 / W1-abandoned: campless windows (Factions without a camp, Reactivate).
-    let (view, targets) = if is_campless(&camp_id) {
+    let (mut view, targets) = if is_campless(&camp_id) {
         match screen {
             Screen::Factions { faction, pane } => {
                 let seed = host.level(DIMENSION).and_then(|l| l.seed(&*host)).unwrap_or(0) as u64;
@@ -163,13 +167,24 @@ fn show(host: &mut dyn ServerHost, player: PlayerRef, camp_id: CampKey, screen: 
     } else {
         with_camp(host, &camp_id, screen, uuid, viewer_pos, |camp, live| ui::build::view(camp, screen, uuid, live, scroll)).ok_or_else(gone)?
     };
+    let offer_base = if matches!(screen, Screen::ColonistTab(_, tab) if tab == ui::registry::slot(&ui::body::INVENTORY))
+        && targets.rows.iter().any(|click| matches!(click, Click::CargoDrop { .. })) {
+        match &mut view.body {
+            ui::view::Body::Colonist(paper) => {
+                let base = cargo_drop::allocate_offers(paper.rows.len());
+                paper.offer_base = base.unwrap_or(0);
+                base
+            }
+            _ => None,
+        }
+    } else { None };
     let encoded = (screen == Screen::Activity).then(|| view.encode());
     let menu = window::open(host, player, &view, replace).map_err(failed)?;
     // A veto by another mod leaves the old window as it was.
     let Some(menu) = menu else { return Ok(()) };
     let window = menu.container_id(&*host);
     with_state(|s| {
-        s.screens.insert(uuid, Open { camp: camp_id, screen, shown: Shown::Window(targets), window });
+        s.screens.insert(uuid, Open { camp: camp_id, screen, shown: match offer_base { Some(base) => Shown::CargoWindow(targets, base), None => Shown::Window(targets) }, window });
     });
     if let Some(bytes) = encoded {
         activity_cache(|m| m.insert(uuid, (now, scroll, bytes)));
@@ -232,6 +247,7 @@ fn with_camp<R>(host: &mut dyn ServerHost, camp_id: &CampKey, screen: Screen, vi
                 live.gear.push((c.id, w.equipment(c.id).into_iter().collect()));
                 if let Some(cargo) = w.cargo.get(&c.uuid) {
                     live.inventory.push((c.id, cargo.stacks.iter().map(|stack| (stack.item().id(&**w.host.borrow()).unwrap_or_default().to_owned(), stack.count())).collect()));
+                    live.cargo_snapshots.push((c.id, cargo.stacks.iter().map(|stack| cargo_drop::snapshot(&**w.host.borrow(), stack)).collect()));
                 }
             }
         }
@@ -372,7 +388,9 @@ pub(crate) fn window_button(host: &mut dyn ServerHost, uuid: u128, raw: i32) {
         return;
     }
     let Some(id) = Id::decode(raw) else { return };
-    let Some((camp_id, screen, click)) = with_state(|s| window_click(s, uuid, id)) else { return };
+    let Some((camp_id, screen, click)) = with_state(|s| {
+        if id.act == ui::ids::Act::CargoOffer { consume_cargo_offer(s, uuid, id) } else { window_click(s, uuid, id) }
+    }) else { return };
     let Some(player) = host.player(uuid) else { return };
     if matches!(screen, Screen::Animals(_)) && let Click::Animal(ref animal_click @ (crate::core::animals::AnimalClick::SetOrder { .. } | crate::core::animals::AnimalClick::Slaughter { .. })) = click {
         handle_herd_click(host, player, uuid, &camp_id, screen, animal_click, id.scroll);
@@ -398,6 +416,11 @@ pub(crate) fn window_button(host: &mut dyn ServerHost, uuid: u128, raw: i32) {
     // FACTIONS-EVO U1 (end)
     if let Click::GearSlot { id: colonist, slot } = click {
         handle_gear_slot(host, player, uuid, camp_id, screen, colonist, slot, id.scroll);
+        return;
+    }
+    if let Click::CargoDrop { id: colonist, slot, ref snapshot } = click {
+        cargo_drop::handle(host, player, &camp_id, screen, colonist, slot, snapshot);
+        go_next(host, player, uuid, camp_id, screen, Some(screen), 0);
         return;
     }
     // W1-abandoned: Create button on the Reactivate window claims or takes over the colony.
@@ -795,8 +818,22 @@ fn handle_gear_slot(
 /// The click a button id stands for in the window `uuid` has open (`None`: they have none, or the id isn't one of its).
 pub(crate) fn window_click(s: &State, uuid: u128, id: Id) -> Option<(CampKey, Screen, Click)> {
     let open = s.screens.get(&uuid)?;
-    let Shown::Window(targets) = &open.shown;
-    Some((open.camp.clone(), open.screen, ui::build::resolve(targets, id)?))
+    let targets = match &open.shown { Shown::Window(targets) | Shown::CargoWindow(targets, _) => targets };
+    let click = ui::build::resolve(targets, id)?;
+    if matches!(click, Click::CargoDrop { .. }) { return None; }
+    Some((open.camp.clone(), open.screen, click))
+}
+
+fn consume_cargo_offer(s: &mut State, viewer: u128, id: Id) -> Option<(CampKey, Screen, Click)> {
+    if id.right { return None; }
+    let open = s.screens.get_mut(&viewer)?;
+    if !matches!(open.screen, Screen::ColonistTab(_, tab) if tab == ui::registry::slot(&ui::body::INVENTORY)) { return None; }
+    let Shown::CargoWindow(targets, base) = &mut open.shown else { return None };
+    let offer = (u32::from(id.scroll) << 12) | u32::from(id.row);
+    let row = usize::try_from(offer.checked_sub(*base)?).ok()?;
+    let target = targets.rows.get_mut(row)?;
+    if !matches!(target, Click::CargoDrop { .. }) { return None; }
+    Some((open.camp.clone(), open.screen, std::mem::replace(target, Click::Nothing)))
 }
 
 /// Whether a menu click may be handled now: not inside a host call made under the state's lock.
@@ -898,6 +935,28 @@ mod window_tests {
     use crate::core::ui::ids::{Act, Id};
     use crate::core::ui::tests::camp;
     use crate::core::ui::view::Body;
+
+    #[test]
+    fn cargo_offer_is_one_use_and_bound_to_the_drawn_view() {
+        let viewer = 11;
+        let colonist = crate::core::ColonistId(7);
+        let screen = Screen::ColonistTab(colonist, ui::registry::slot(&ui::body::INVENTORY));
+        let click = Click::CargoDrop { id: colonist, slot: 0, snapshot: vec![1, 2] };
+        let mut state = State::default();
+        let first = cargo_drop::allocate_offers(1).unwrap();
+        let offer = |base: u32| Id::new(Act::CargoOffer, (base & 0xfff) as u16).with_scroll((base >> 12) as u16);
+        state.screens.insert(viewer, Open { camp: (1, "camp".into()), screen, shown: Shown::CargoWindow(ui::paper::targets(screen, vec![click.clone()]), first), window: Some(1) });
+        assert!(consume_cargo_offer(&mut state, viewer + 1, offer(first)).is_none());
+        assert_eq!(consume_cargo_offer(&mut state, viewer, offer(first)).unwrap().2, click);
+        assert!(consume_cargo_offer(&mut state, viewer, offer(first)).is_none());
+        let fresh = cargo_drop::allocate_offers(1).unwrap();
+        state.screens.insert(viewer, Open { camp: (1, "camp".into()), screen, shown: Shown::CargoWindow(ui::paper::targets(screen, vec![click.clone()]), fresh), window: Some(2) });
+        assert!(consume_cargo_offer(&mut state, viewer, offer(first)).is_none());
+        assert!(window_click(&state, viewer, Id::new(Act::PaperRow, 0)).is_none());
+        assert_eq!(consume_cargo_offer(&mut state, viewer, offer(fresh)).unwrap().2, click);
+        state.screens.remove(&viewer);
+        assert!(consume_cargo_offer(&mut state, viewer, offer(fresh)).is_none());
+    }
 
     const FRIEND: u128 = 0xF41E7D;
     const STRANGER: u128 = 0x5712A;

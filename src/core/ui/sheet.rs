@@ -111,7 +111,7 @@ fn finish(camp: &Camp, screen: Screen, viewer: u128, scroll: u16, s: Sheet) -> (
         b.clicks.truncate(keep);
         b.push(Row::text(Txt::Key { key: "ui.foundry_settlements.sheet_more".into(), args: vec![Txt::lit(more.to_string())] }, Tone::Muted));
     }
-    let paper = PaperView { tab, title: title.clone(), sub, row_h, rows: std::mem::take(&mut b.rows), back: true };
+    let paper = PaperView { offer_base: 0, tab, title: title.clone(), sub, row_h, rows: std::mem::take(&mut b.rows), back: true };
     let view = View { title, scroll, manage: camp.can(viewer, Action::ManageHuts), edit_perms: camp.can(viewer, Action::EditPermissions), hidden_tabs: 0, body: body(paper) };
     let mut t = targets(screen, std::mem::take(&mut b.clicks));
     t.ext.sheet_back = Some(back);
