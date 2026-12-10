@@ -208,12 +208,13 @@ def huts():
             box([2, 2, 3], [3, 10, 13], east="plaster", west="plaster", north="plaster", south="plaster", up="plaster"),
             box([13, 2, 3], [14, 10, 13], east="plaster", west="plaster", north="plaster", south="plaster", up="plaster"),
             box([0, 11, 0], [16, 13, 16], north="wood", east="wood", west="wood", south="wood", up="roof", down="wood"),
-            box([2, 13, 1], [8, 15, 15], north="roof", east="roof", west="roof", south="roof", up="roof", down="roof"),
-            box([8, 13, 1], [14, 15, 15], north="roof", east="roof", west="roof", south="roof", up="roof", down="roof"),
-            box([6, 15, 2], [10, 17, 14], north="roof", east="roof", west="roof", south="roof", up="roof", down="roof"),
         ]
         if kind == "barracks":
             elements.extend([
+                box([2, 13, 0], [14, 14, 16], north="roof", east="roof", west="roof", south="roof", up="roof", down="roof"),
+                box([4, 14, 0], [12, 15, 16], north="roof", east="roof", west="roof", south="roof", up="roof", down="roof"),
+                box([6, 15, 1], [10, 16, 15], north="roof", east="roof", west="roof", south="roof", up="roof", down="roof"),
+                box([7, 16, 2], [9, 17, 14], north="roof", east="roof", west="roof", south="roof", up="roof", down="roof"),
                 box([5, 2, 1], [11, 9, 2], north="wood", east="wood", west="wood", up="wood", down="wood"),
                 box([5, 2, 0.5], [11, 8, 1], north="iron", east="iron", west="iron", up="iron", down="iron"),
                 box([4, 9, 0], [12, 10, 2], north="iron", east="iron", west="iron", up="iron", down="iron"),
@@ -221,6 +222,9 @@ def huts():
             ])
         else:
             elements.extend([
+                box([2, 13, 1], [8, 15, 15], north="roof", east="roof", west="roof", south="roof", up="roof", down="roof"),
+                box([8, 13, 1], [14, 15, 15], north="roof", east="roof", west="roof", south="roof", up="roof", down="roof"),
+                box([6, 15, 2], [10, 17, 14], north="roof", east="roof", west="roof", south="roof", up="roof", down="roof"),
                 box([4, 2, 1], [12, 4, 9], north="wood", east="wood", west="wood", south="wood", up="wood", down="wood"),
                 box([5, 4, 2], [11, 5, 8], north="iron", east="iron", west="iron", south="iron", up="iron", down="iron"),
                 box([7, 5, 3], [9, 8, 6], north="iron", east="iron", west="iron", south="iron", up="iron", down="iron"),
