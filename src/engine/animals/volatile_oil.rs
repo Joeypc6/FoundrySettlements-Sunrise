@@ -57,7 +57,7 @@ pub fn detonate(host: &mut dyn ServerHost, event: &mut ExplosionDetonateEvent<'_
 /// F1.
 pub fn default_components(event: &mut ModifyDefaultComponentsEvent<'_>) {
     if event.item == crate::core::animals::volatile_oil::VOLATILE_OIL {
-        event.components.insert("minecraft:cooking_fuel".into(), ::serde_json::json!({
+        event.components.insert("minecraft:cooking_fuel".into(), mod_api::serde_json::json!({
             "burn_time": crate::core::animals::volatile_oil::burn_ticks(),
             "speed_multiplier": 1.0
         }));
