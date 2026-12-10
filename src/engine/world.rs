@@ -1873,6 +1873,14 @@ impl World for SunriseWorld<'_, '_> {
         cargo.inv_add(&*host, &stack) == stack.count()
     }
 
+    fn ranged_target_uuid(&self, handle: u64) -> Option<u128> {
+        let uuid = *self.known.borrow().get(&handle)?;
+        let host = self.host.borrow();
+        let host: &dyn Host = &**host;
+        let entity = self.level.entity_by_uuid(host, EntityUuid(uuid))?;
+        (entity.is_alive(host) == Some(true) && host.living(entity).is_some()).then_some(uuid)
+    }
+
     fn sees(&self, c: ColonistId, target: u64) -> bool {
         let (Some(living), Some(e)) = (self.living(c), self.creature(target)) else { return false };
         living.has_line_of_sight(&**self.host.borrow(), e) == Some(true)
