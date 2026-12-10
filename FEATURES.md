@@ -185,7 +185,7 @@ core unit test for pure logic (`cargo test --lib`). Status: Done / Partial / Tod
 | 161 | Events | Rampaging packs, animal insanity, herd migration, passing sniffer, undead nights; each switchable | Todo | MOBS G2, G3 (P0 seam in place) |
 | 162 | Factions | Piglin gold faction and trade (witch and Piglin sellers) | Todo | MOBS T0, G4 (P0 seam in place) |
 | 163 | Raids | Illager culture, patrol scouts, outposts as faction bases | Todo | MOBS G5 (P0 seam in place) |
-| 164 | World | Ocean monuments, trial chambers and ancient cities as old dangers | Todo | MOBS G6 (P0 seam in place) |
+| 164 | World | Ocean monuments, trial chambers and ancient cities as old dangers | Partial | Daily discovery, warnings, danger zones and Frontier markers; site clearing remains open. |
 | 165 | Colony | Dragon, wither and warden leave remains and a colony event | Todo | MOBS X1 (P0 seam in place) |
 | 166 | UI | Config switches, Jade lines and en/de text for all of MOBS | Partial | MOBS P0 (`core/mobs/traits.rs`, `core/mobs/mod.rs`, `engine/mobs/`, `engine/animals/table.rs`, `core/rules.rs`, `specs/MOBS-INTERFACES.md`): shared seam with per-slice stubs, 28 MOBS config rules, traits resolver, single `set_mob_tag` writer, 10-tick target driver, `animal.json`/`tameable.json`/`water_life.json`/`mob_rules.json` data, `guano` item + recipe, `boss_remains` block, en/de lang keys, and 18 `reentry_tests` hook entries; unit `core::mobs::tests::{traits,data,threats}`, `core::rules_tests`, `core::lang_tests`, `core::fire_materials::tests`, `engine::reentry_tests`; Jade lines await MJ1; not on the PC yet (`tests/recipes/mobs-p0.md`) |
 | 167 | UI | `/foundry guide` pages for all of MOBS, en and de | Todo | MOBS MG1 |

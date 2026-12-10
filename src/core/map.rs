@@ -97,6 +97,7 @@ pub struct Colony {
     pub raid: Option<Pos>,
     /// Revealed captive outposts and quest spots (`core/markers.rs`, KIDNAP K8).
     pub captives: Vec<super::markers::MapMarker>,
+    pub dangers: Vec<super::mobs::Danger>,
 }
 
 impl Colony {
@@ -106,6 +107,7 @@ impl Colony {
             fires: camp.fires.fires.iter().filter(|f| is_unwanted_fire(f)).map(|f| f.at).collect(),
             raid: camp.raids.active.as_ref().and_then(|a| a.points.first()).map(|p| p.spawn),
             captives: super::markers::markers(camp),
+            dangers: camp.dangers.iter().filter(|d| !d.cleared).cloned().collect(),
         }
     }
 }
@@ -358,10 +360,14 @@ pub fn view_with_discovered(
     let raids = raids.into_iter().map(|r| Mark { id: format!("raid-{}-{}", r[0], r[2]), letter: RAID_LETTER, color: RAID_COLOR, pos: r });
     let captives = captives.into_iter().map(|m| Mark { id: m.id, letter: CAPTIVE_LETTER, color: m.colour, pos: m.pos });
     let fires = fires.into_iter().map(|f| Mark { id: format!("fire-{}-{}-{}", f[0], f[1], f[2]), letter: FIRE_LETTER, color: FIRE_COLOR, pos: f });
+    let mut dangers: Vec<Mark> = colonies.iter().filter(|c| c.claim.admits(player)).flat_map(|c| c.dangers.iter().map(|d| Mark {
+        id: format!("danger-{}-{}-{}-{}", c.claim.center[0], c.claim.center[2], d.id, d.pos[0]), letter: 'D', color: RAID_COLOR, pos: d.pos,
+    })).collect();
+    dangers.sort_by_key(|m| (from_near(&m.pos), m.id.clone()));
 
     let mut out = View::default();
     let mut room = MAX_BYTES - json_len(&out);
-    for mark in raids.chain(captives).chain(fires) {
+    for mark in raids.chain(captives).chain(fires).chain(dangers) {
         if out.marks.len() < MAX_MARKERS && take(&mut room, &mark) {
             out.marks.push(mark);
         }

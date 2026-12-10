@@ -17,11 +17,23 @@ fn claim(owner: u128, center: [i32; 3], radius: i32) -> Claim {
 }
 
 fn colony(claim: Claim) -> Colony {
-    Colony { claim, fires: Vec::new(), raid: None, captives: Vec::new() }
+    Colony { claim, fires: Vec::new(), raid: None, captives: Vec::new(), dangers: Vec::new() }
 }
 
 fn view_of(colonies: &[Colony], player: u128) -> map::View {
     view_knowing(colonies, &Visited::new(), player)
+}
+
+#[test]
+fn old_danger_markers_are_private_and_disappear_after_clearing() {
+    let mut camp = Camp::new(OWNER, "Test", [0, 64, 0]);
+    assert!(super::mobs::dangers::record_danger(&mut camp, super::mobs::DangerKind::AncientCity, [100, 0, 0]));
+    let colonies = [Colony::of(&camp)];
+    assert_eq!(view_of(&colonies, OWNER).marks.iter().filter(|m| m.letter == 'D').count(), 1);
+    assert!(!view_of(&colonies, STRANGER).marks.iter().any(|m| m.letter == 'D'));
+    let id = camp.dangers[0].id;
+    assert!(super::mobs::dangers::clear_danger(&mut camp, id, 10));
+    assert!(!view_of(&[Colony::of(&camp)], OWNER).marks.iter().any(|m| m.letter == 'D'));
 }
 
 fn view_knowing(colonies: &[Colony], visited: &Visited, player: u128) -> map::View {
