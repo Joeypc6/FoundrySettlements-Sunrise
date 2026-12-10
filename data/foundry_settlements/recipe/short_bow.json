@@ -1,0 +1,28 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "pattern": [
+    " LS",
+    "S S",
+    " LS"
+  ],
+  "key": {
+    "L": "minecraft:leather",
+    "S": "minecraft:string"
+  },
+  "result": {
+    "id": "minecraft:bow",
+    "count": 1,
+    "components": {
+      "minecraft:item_model": "foundry_settlements:short_bow",
+      "minecraft:item_name": {
+        "translate": "item.foundry_settlements.short_bow"
+      },
+      "minecraft:custom_data": {
+        "foundry_settlements": {
+          "weapon_profile": "foundry_settlements:short_bow"
+        }
+      }
+    }
+  }
+}
