@@ -10,7 +10,12 @@ fn defaults_match_the_table() {
         (8, 4, 20, 3, 0)
     );
     assert_eq!((r.abandon_clear_officers, r.research_speed, r.debug_away_speed, r.op_bypass_level, r.creative_research_completion), (false, 100, 1, 2, false));
-    assert_eq!(r.list().len(), 223);
+    assert_eq!(r.list().len(), 224);
+    assert!(!r.ghost_contribute);
+    assert!(!Rules::decode("{}").ghost_contribute);
+    let mut enabled = r.clone();
+    assert!(enabled.set("ghost_contribute", "true").is_ok());
+    assert!(Rules::decode(&enabled.encode()).ghost_contribute);
     assert_eq!((r.pvp_raids_enabled, r.pvp_offline_protection, r.pvp_offline_grace_minutes), (false, true, 15));
     assert_eq!((r.pvp_target_cooldown_hours, r.pvp_attacker_cooldown_hours, r.pvp_max_party_size), (24, 6, 8));
     assert_eq!((r.pvp_allow_arson, r.pvp_allow_kidnap), (false, true));

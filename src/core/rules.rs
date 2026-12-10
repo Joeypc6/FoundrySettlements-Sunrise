@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Rules {
+    pub ghost_contribute: bool,
     /// Chunks between colonies (MineColonies `minColonyDistance`).
     pub min_colony_distance: i32,
     /// Chunks claimed around the hall of a new colony (`initialColonySize`).
@@ -364,6 +365,7 @@ fn note(key: &str, value: &str) -> Option<Line> {
 impl Default for Rules {
     fn default() -> Rules {
         Rules {
+            ghost_contribute: false,
             min_colony_distance: 8,
             initial_colony_size: super::claims::CLAIM_RADIUS,
             max_colony_size: 20,
@@ -609,7 +611,8 @@ enum Kind {
     Choice(&'static [&'static str]),
 }
 
-const KEYS: [(&str, Kind); 223] = [
+const KEYS: [(&str, Kind); 224] = [
+    ("ghost_contribute", Kind::Bool),
     ("min_colony_distance", Kind::Int(1, 200)),
     ("initial_colony_size", Kind::Int(1, 15)),
     ("max_colony_size", Kind::Int(1, 250)),
@@ -994,6 +997,7 @@ impl Rules {
 
     fn bool_mut(&mut self, key: &str) -> Option<&mut bool> {
         Some(match key {
+            "ghost_contribute" => &mut self.ghost_contribute,
             "abandon_clear_officers" => &mut self.abandon_clear_officers,
             "creative_research_completion" => &mut self.creative_research_completion,
             "heldspoil" => &mut self.held_spoilage,

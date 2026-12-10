@@ -3137,5 +3137,6 @@
   "message.foundry_settlements.pvp_opt_in_locked": "PvP opt-in cannot be changed during an active or incoming raid.",
   "message.foundry_settlements.pvp_opt_in_grace": "PvP opt-in cannot be disabled during its protection grace period.",
   "message.foundry_settlements.config_revival_serum_loot": "%s = %s. Rare Revival Serum loot may appear in deep structure chests.",
-  "message.foundry_settlements.config_revival_serum_loot_off": "%s = %s. Deep structure chests will not contain Revival Serum."
+  "message.foundry_settlements.config_revival_serum_loot_off": "%s = %s. Deep structure chests will not contain Revival Serum.",
+  "config.foundry_settlements.ghost_contribute": "Contribute blocks to construction ghosts"
 }
