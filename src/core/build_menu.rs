@@ -110,6 +110,10 @@ pub struct Entry {
 }
 
 impl Entry {
+    pub fn palette_pickable(&self) -> bool {
+        !matches!(&self.target, EntryTarget::Block { block, .. } if block.starts_with("minecraft:"))
+    }
+
     pub fn hover_details(&self) -> (Option<Line>, Option<[u16; 3]>, bool) {
         let (blueprint, purpose, work_spot) = match &self.target {
             EntryTarget::Block { block, item } => {
@@ -457,6 +461,19 @@ mod tests {
 
     fn test_camp() -> Camp {
         Camp::new(1, "Ashford", [0, 64, 0])
+    }
+
+    #[test]
+    fn palette_pickability_uses_block_id_and_keeps_other_targets() {
+        let camp = test_camp();
+        let entries = catalogue(&camp, |_| true);
+        assert!(entries.iter().any(|e| matches!(&e.target, EntryTarget::Block { block, .. } if block.starts_with("minecraft:"))));
+        assert!(entries.iter().any(|e| matches!(&e.target, EntryTarget::Block { block, .. } if !block.starts_with("minecraft:"))));
+        assert!(entries.iter().any(|e| matches!(e.target, EntryTarget::Hut { .. })));
+        assert!(entries.iter().any(|e| matches!(e.target, EntryTarget::Zone(_))));
+        for entry in entries {
+            assert_eq!(entry.palette_pickable(), !matches!(&entry.target, EntryTarget::Block { block, .. } if block.starts_with("minecraft:")));
+        }
     }
 
     #[test]
