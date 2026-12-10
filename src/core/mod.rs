@@ -1899,6 +1899,7 @@ pub const CROPS: [(&str, &str); 9] = [
 // RC2 traders and RC3 events.
 pub mod events;
 pub mod traders;
+pub mod titles;
 
 #[cfg(test)]
 mod trade_tests;

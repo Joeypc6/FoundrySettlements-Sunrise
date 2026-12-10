@@ -1,0 +1,12 @@
+[
+  {"id":"doctor","lang_key":"title.foundry_settlements.doctor","priority":50,"condition":{"counter":"patients_treated","at_least":20}},
+  {"id":"fighter","lang_key":"title.foundry_settlements.fighter","priority":50,"condition":{"counter":"raiders_downed","at_least":20}},
+  {"id":"builder","lang_key":"title.foundry_settlements.builder","priority":40,"condition":{"counter":"blocks_built","at_least":100}},
+  {"id":"cook","lang_key":"title.foundry_settlements.cook","priority":40,"condition":{"counter":"meals_cooked","at_least":50}},
+  {"id":"farmer","lang_key":"title.foundry_settlements.farmer","priority":40,"condition":{"counter":"crops_harvested","at_least":100}},
+  {"id":"hunter","lang_key":"title.foundry_settlements.hunter","priority":40,"condition":{"counter":"animals_hunted","at_least":30}},
+  {"id":"tamer","lang_key":"title.foundry_settlements.tamer","priority":40,"condition":{"counter":"animals_tamed","at_least":10}},
+  {"id":"trader","lang_key":"title.foundry_settlements.trader","priority":40,"condition":{"counter":"trades_made","at_least":25}},
+  {"id":"warden","lang_key":"title.foundry_settlements.warden","priority":40,"condition":{"counter":"prisoners_recruited","at_least":10}},
+  {"id":"survivor","lang_key":"title.foundry_settlements.survivor","priority":10,"condition":{"counter":"days_survived","at_least":30}}
+]
