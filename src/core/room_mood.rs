@@ -203,7 +203,10 @@ fn pass(c: &Colonist, rooms: &RoomBook, w: &dyn World, now: u64) -> RoomMood {
     let at = block_of(p);
     // Sleeping: the thought for the night is set while asleep (it holds a day after waking).
     if c.asleep && !c.sick {
-        if let Some(s) = sleep_thought(rooms, c.bed, now) {
+        if let Some(mut s) = sleep_thought(rooms, c.bed, now) {
+            if let Some(bed) = c.bed.and_then(|p| w.block(p).id().and_then(super::beds::definition)) {
+                s.1.raw += ((bed.comfort - 1.0) * 4.0).round() as i32;
+            }
             rm.slept = Some(s);
         }
     }

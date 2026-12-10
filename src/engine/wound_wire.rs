@@ -12,7 +12,7 @@ pub enum VisiblePart {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
-pub enum WireKind { Cut = 0, Burn = 1, Infection = 2, Bleeding = 3 }
+pub enum WireKind { Cut = 0, Burn = 1, Infection = 2, Bleeding = 3, Frostbite = 4 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct WoundWire { pub part: VisiblePart, pub kind: WireKind, pub severe: bool, pub tended: bool, pub seed: u8 }
@@ -32,7 +32,7 @@ impl WoundWire {
             16 => VisiblePart::LeftFinger, 17 => VisiblePart::RightFinger, 18 => VisiblePart::LeftToe, 19 => VisiblePart::RightToe,
             _ => return None,
         };
-        let kind = match (raw >> 5) & 7 { 0 => WireKind::Cut, 1 => WireKind::Burn, 2 => WireKind::Infection, 3 => WireKind::Bleeding, _ => return None };
+        let kind = match (raw >> 5) & 7 { 0 => WireKind::Cut, 1 => WireKind::Burn, 2 => WireKind::Infection, 3 => WireKind::Bleeding, 4 => WireKind::Frostbite, _ => return None };
         Some(Self { part, kind, severe: raw & 256 != 0, tended: raw & 512 != 0, seed: ((raw >> 10) & 15) as u8 })
     }
 }
@@ -70,7 +70,7 @@ pub fn encode_body(body: &Body) -> Vec<u16> {
         if !valid || ancestor.is_some() { continue; }
         for injury in &part.injuries {
             if !injury.hp.is_finite() || injury.hp <= 0.0 || !injury.original.is_finite() || injury.original <= 0.0 || !injury.rate.is_finite() || injury.rate < 0.0 { continue; }
-            let kind = if injury.infection.is_some() { WireKind::Infection } else if injury.age.is_finite() && injury.bleeding() > 0.0 { WireKind::Bleeding } else { match injury.kind {
+            let kind = if injury.infection.is_some() { WireKind::Infection } else if injury.cold_visual { WireKind::Frostbite } else if injury.age.is_finite() && injury.bleeding() > 0.0 { WireKind::Bleeding } else { match injury.kind {
                 Damage::Burn => WireKind::Burn,
                 Damage::Cut | Damage::Stab | Damage::Bullet | Damage::Bite => WireKind::Cut,
                 Damage::Blunt => continue,
@@ -96,7 +96,32 @@ mod tests {
         let w = WoundWire { part: VisiblePart::RightLeg, kind: WireKind::Burn, severe: true, tended: true, seed: 13 };
         assert_eq!(w.encode(), 7 | (1 << 5) | (1 << 8) | (1 << 9) | (13 << 10));
         assert_eq!(WoundWire::decode(w.encode()), Some(w));
-        for value in [31, 20, 4 << 5, 0x4000, 0x8000] { assert_eq!(WoundWire::decode(value), None); }
+        for value in [31, 20, 5 << 5, 0x4000, 0x8000] { assert_eq!(WoundWire::decode(value), None); }
+    }
+    #[test]
+    fn kinds_keep_their_codes_and_roundtrip() {
+        for (kind, code) in [(WireKind::Cut, 0), (WireKind::Burn, 1), (WireKind::Infection, 2), (WireKind::Bleeding, 3), (WireKind::Frostbite, 4)] {
+            let wire = WoundWire { part: VisiblePart::Nose, kind, severe: true, tended: false, seed: 7 };
+            assert_eq!((wire.encode() >> 5) & 7, code);
+            assert_eq!(WoundWire::decode(wire.encode()), Some(wire));
+        }
+    }
+    #[test]
+    fn frostbite_tracks_severity_and_healing() {
+        let mut body = Body::new();
+        let i = body.parts.iter().position(|p| p.kind == Kind::Nose).unwrap();
+        let mut injury = Injury::new(Damage::Burn, 6.0, 0.0);
+        injury.cold_visual = true;
+        body.parts[i].injuries.push(injury);
+        let severe = WoundWire::decode(encode_body(&body)[0]).unwrap();
+        assert_eq!((severe.part, severe.kind, severe.severe), (VisiblePart::Nose, WireKind::Frostbite, true));
+        body.parts[i].injuries[0].hp = 2.0;
+        let mild = WoundWire::decode(encode_body(&body)[0]).unwrap();
+        assert_eq!(mild.kind, WireKind::Frostbite);
+        assert!(!mild.severe);
+        assert_eq!(mild.seed, severe.seed);
+        body.parts[i].injuries[0].hp = 0.0;
+        assert!(encode_body(&body).is_empty());
     }
     #[test]
     fn strongest_are_bounded_and_seed_survives_healing() {

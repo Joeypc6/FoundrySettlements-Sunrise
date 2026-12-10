@@ -14,6 +14,41 @@ fn blow(source: &str, weapon: Option<&str>, raw: f32) -> Hit {
 }
 
 #[test]
+fn freeze_marks_only_new_wounds_without_changing_diffuse_mechanics() {
+    for seed in 0..100 {
+        let mut cold = Body::new();
+        let mut control = cold.clone();
+        let mut cold_rng = Rng::new(seed);
+        let mut control_rng = cold_rng.clone();
+        let actual = apply_hit(&mut cold, &mut cold_rng, &blow("minecraft:freeze", None, 1.0), None);
+        let expected = apply_hit(&mut control, &mut control_rng, &blow("minecraft:drown", None, 1.0), None);
+        assert_eq!(actual, expected);
+        assert_eq!(cold_rng, control_rng);
+        let mut marked = 0;
+        for part in &mut cold.parts {
+            for injury in &mut part.injuries {
+                assert_eq!(injury.cold_visual, injury.stump_of.is_none());
+                injury.cold_visual = false;
+                marked += 1;
+            }
+        }
+        assert!(marked > 0);
+        assert_eq!(cold, control);
+    }
+}
+
+#[test]
+fn cold_visual_survives_save_and_old_injuries_default_to_unmarked() {
+    let mut injury = body::Injury::new(Damage::Blunt, 1.0, 0.0);
+    let old = serde_json::to_string(&injury).unwrap();
+    assert!(!old.contains("cold_visual"));
+    assert!(!serde_json::from_str::<body::Injury>(&old).unwrap().cold_visual);
+    injury.cold_visual = true;
+    let saved = serde_json::to_string(&injury).unwrap();
+    assert_eq!(serde_json::from_str::<body::Injury>(&saved).unwrap(), injury);
+}
+
+#[test]
 fn hit_maps_damage_type() {
     let k = |s: &str, w: Option<&str>, a: Option<&str>| damage_kind(s, w, a);
     assert_eq!(k("minecraft:mob_attack", Some("minecraft:iron_sword"), None), HitKind::Wound(Damage::Cut));

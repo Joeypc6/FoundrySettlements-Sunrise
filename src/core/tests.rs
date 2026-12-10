@@ -1499,12 +1499,20 @@ fn a_walled_off_food_chest_is_retried_after_a_pause() {
     assert!(camp.rt.reserved.is_empty() || eating);
 }
 
+fn ordinary_bed(m: &mut Mock, head: Pos) {
+    let foot = [head[0], head[1], head[2] - 1];
+    for (pos, part) in [(foot, "foot"), (head, "head")] {
+        block(m, pos, "foundry_settlements:single_bed");
+        m.props.insert((pos, "part".into()), part.into());
+        m.props.insert((pos, "facing".into()), "south".into());
+    }
+}
+
 #[test]
 fn sleeps_at_night_and_wakes_at_day() {
     let mut m = Mock::default();
     let mut camp = camp_with(2, &mut m);
-    m.blocks.insert([3, 64, 3], BlockView::Block { id: "minecraft:red_bed".into(), mature: false });
-    m.blocks.insert([3, 64, 4], BlockView::Block { id: "minecraft:red_bed".into(), mature: false });
+    ordinary_bed(&mut m, [3, 64, 3]);
     m.night = true;
     let slept = run(&mut camp, &mut m, 400, |c, _| c.colonists[0].asleep);
     assert!(slept);
@@ -1522,7 +1530,7 @@ fn sleeper_woken_by_game_is_laid_back_down_at_night() {
     let mut m = Mock::default();
     let mut camp = camp_with(1, &mut m);
     let bed = [3, 64, 3];
-    m.blocks.insert(bed, BlockView::Block { id: "minecraft:red_bed".into(), mature: false });
+    ordinary_bed(&mut m, bed);
     m.night = true;
     camp.colonists[0].rest = 30.0;
     let id = camp.colonists[0].id;
@@ -1544,7 +1552,7 @@ fn work_longer_uses_day_time_not_drifted_game_time() {
     let mut m = Mock::default();
     let mut camp = camp_with(1, &mut m);
     let bed = [3, 64, 3];
-    m.blocks.insert(bed, BlockView::Block { id: "minecraft:red_bed".into(), mature: false });
+    ordinary_bed(&mut m, bed);
     let effect_id = super::research_tree::EFFECT_KEYS.iter().find(|(_, k)| *k == "WORK_LONGER").expect("WORK_LONGER key").0;
     let node = super::research_tree::tree().nodes.iter().find(|n| n.effects.iter().any(|e| e.id == effect_id)).expect("WORK_LONGER node").id.clone();
     camp.research.grant(&node);
@@ -1565,7 +1573,7 @@ fn starving_sleeper_wakes_cleanly_to_eat_then_returns_to_bed() {
     let mut camp = camp_with(1, &mut m);
     let bed = [3, 64, 3];
     let chest = [4, 64, 3];
-    m.blocks.insert(bed, BlockView::Block { id: "minecraft:red_bed".into(), mature: false });
+    ordinary_bed(&mut m, bed);
     m.containers.insert(chest, Counts::new());
     add(m.containers.get_mut(&chest).unwrap(), "minecraft:bread", 4);
     camp.add_zone(ZoneKind::Stockpile, chest, chest).unwrap();
@@ -1585,7 +1593,7 @@ fn player_order_wakes_sleeper_at_night() {
     let mut camp = camp_with(1, &mut m);
     let bed = [3, 64, 3];
     let goal = [8, 64, 3];
-    m.blocks.insert(bed, BlockView::Block { id: "minecraft:red_bed".into(), mature: false });
+    ordinary_bed(&mut m, bed);
     m.night = true;
     camp.colonists[0].rest = 30.0;
     let id = camp.colonists[0].id;
@@ -1600,8 +1608,7 @@ fn sleeper_already_in_bed_never_wakes_with_no_path() {
     let mut m = Mock::default();
     let mut camp = camp_with(1, &mut m);
     let bed = [3, 64, 3];
-    m.blocks.insert(bed, BlockView::Block { id: "minecraft:red_bed".into(), mature: false });
-    m.blocks.insert([4, 64, 3], BlockView::Block { id: "minecraft:red_bed".into(), mature: false });
+    ordinary_bed(&mut m, bed);
     m.night = true;
     camp.colonists[0].rest = 30.0;
     let id = camp.colonists[0].id;
@@ -1624,7 +1631,7 @@ fn unreachable_bed_no_path_backs_off_instead_of_looping() {
     let mut m = Mock::default();
     let mut camp = camp_with(1, &mut m);
     let bed = [3, 64, 8];
-    m.blocks.insert(bed, BlockView::Block { id: "minecraft:red_bed".into(), mature: false });
+    ordinary_bed(&mut m, bed);
     m.night = true;
     let id = camp.colonists[0].id;
     m.frozen.push(id);
@@ -3231,8 +3238,7 @@ fn visitors_sit_facing_the_patient_or_stand_beside_the_bed() {
     // In the camp: a sick colonist in bed gets visited, and enjoys it at the usual rate.
     let mut m = Mock::default();
     let mut camp = camp_with(2, &mut m);
-    block(&mut m, [3, 64, 3], "minecraft:red_bed");
-    block(&mut m, [3, 64, 4], "minecraft:red_bed");
+    ordinary_bed(&mut m, [3, 64, 3]);
     replan(&mut camp, &m);
     m.health.insert(camp.colonists[1].id, (4.0, 20.0));
     m.night = false;
@@ -4002,6 +4008,7 @@ mod turned_tests;
 // KIDNAP (end)
 mod revival_tests;
 mod food_rebalance_tests;
+mod bed_definition_tests;
 mod crops_tests;
 
 #[test]

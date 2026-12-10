@@ -238,3 +238,24 @@ fn sleep_sets_the_thought_and_the_social_pass_uses_it() {
     // Asleep the need holds.
     assert_eq!(camp.colonists[0].room_mood.beauty_need, 50.0);
 }
+
+#[test]
+fn bed_comfort_changes_sleep_mood_without_repeating_room_bonus() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    let id = camp.colonists[0].id;
+    let bed = [2, 64, 2];
+    camp.colonists[0].bed = Some(bed);
+    camp.colonists[0].asleep = true;
+    m.pos.insert(id, [2.5, 64.0, 2.5]);
+    camp.rt.rooms = book(vec![room(Role::Bedroom, &[bed, [2, 64, 3]], 90.0, 0.0, [0, 64, 0], [5, 66, 5])]);
+    block(&mut m, bed, "foundry_settlements:single_bed");
+    camp.room_mood_pass(&m, 200);
+    assert_eq!(camp.colonists[0].room_mood.slept.unwrap().1.raw, 5);
+    block(&mut m, bed, "foundry_settlements:sleeping_spot");
+    camp.room_mood_pass(&m, 400);
+    assert_eq!(camp.colonists[0].room_mood.slept.unwrap().1.raw, 2);
+    block(&mut m, bed, "minecraft:red_bed");
+    camp.room_mood_pass(&m, 600);
+    assert_eq!(camp.colonists[0].room_mood.slept.unwrap().1.raw, 5);
+}

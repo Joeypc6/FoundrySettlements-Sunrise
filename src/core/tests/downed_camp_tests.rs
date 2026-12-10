@@ -214,8 +214,8 @@ fn a_sleeper_is_woken_for_a_rescue() {
     let mut m = Mock::default();
     let mut camp = camp_with(2, &mut m);
     let patient = camp.colonists[1].id;
-    bed(&mut m, [3, 64, 3]);
-    bed(&mut m, [6, 64, 3]);
+    ordinary_bed(&mut m, [3, 64, 3]);
+    ordinary_bed(&mut m, [6, 64, 3]);
     m.night = true;
     assert!(run(&mut camp, &mut m, 400, |c, _| c.colonists[0].asleep && c.colonists[1].asleep));
     camp.colonists[1].asleep = false;
