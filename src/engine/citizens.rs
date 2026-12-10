@@ -1104,9 +1104,9 @@ impl EntityRenderLayer for CitizenLayer {
             }
             crouch(root, 1.0);
         }
-        let (limp_side, limp_severity) = decode_limp(look.limp);
+        let (limp_side, limp_severity, hop) = decode_limp(look.limp);
         let limp_dip = if limp_walking(body_pose, bent, living.pose, living.walk_animation_speed) {
-            super::limp::apply(root, limp_side, limp_severity, living.walk_animation_pos, living.walk_animation_speed)
+            super::limp::apply(root, limp_side, limp_severity, hop, living.walk_animation_pos, living.walk_animation_speed)
         } else { 0.0 };
         let tint = if living.has_red_overlay { 0xFF8080 } else { 0xFFFFFF };
         draw.push();
@@ -1352,17 +1352,22 @@ pub(super) fn mul_tint(color: u32, tint: u32) -> u32 {
 }
 
 pub(super) fn encode_limp(body: &crate::core::body::Body) -> u8 {
-    use crate::core::body::Side;
+    use crate::core::body::{Kind, Side, State};
+    for (side, other) in [(Side::Left, Side::Right), (Side::Right, Side::Left)] {
+        if body.find(Kind::Leg, side).is_some_and(|i| matches!(body.parts[i].state, State::Missing)) && body.leg_efficiency(other) > 0.0 {
+            return 127 | if side == Side::Right { 128 } else { 0 };
+        }
+    }
     let Some((side, severity)) = body.limp() else { return 0 };
     if !severity.is_finite() || severity <= 0.0 { return 0; }
-    let amount = (severity.clamp(0.0, 1.0) * 127.0).round().max(1.0) as u8;
+    let amount = (severity.clamp(0.0, 1.0) * 126.0).round().max(1.0) as u8;
     amount | match side { Side::Left => 0, Side::Right => 128, Side::Center => return 0 }
 }
 
-fn decode_limp(encoded: u8) -> (u8, f32) {
+fn decode_limp(encoded: u8) -> (u8, f32, bool) {
     let amount = encoded & 127;
-    if amount == 0 { return (0, 0.0); }
-    (if encoded & 128 == 0 { 1 } else { 2 }, f32::from(amount) / 127.0)
+    if amount == 0 { return (0, 0.0, false); }
+    (if encoded & 128 == 0 { 1 } else { 2 }, f32::from(amount.min(126)) / 126.0, amount == 127)
 }
 
 fn limp_walking(body_pose: u8, bent: bool, entity_pose: mod_api::Pose, speed: f32) -> bool {
@@ -1950,9 +1955,10 @@ mod tests {
         let mut look = default_look(42);
         look.limp = encode_limp(&body);
         look.wounds = vec![0x3527, 0x0121];
-        let (side, severity) = decode_limp(look.limp);
+        let (side, severity, hop) = decode_limp(look.limp);
+        assert!(!hop);
         assert_eq!(side, 2);
-        assert!((severity - body.limp().unwrap().1).abs() <= 1.0 / 127.0);
+        assert!((severity - body.limp().unwrap().1).abs() <= 1.0 / 126.0);
         let mut writer = mod_api::wire::Writer::new();
         writer.put(&look);
         let decoded: Look = mod_api::wire::Reader::new(&writer.into_bytes()).take().unwrap();
@@ -1960,10 +1966,16 @@ mod tests {
         assert_eq!(decoded.wounds, look.wounds);
         body.force_state(right, State::Natural);
         assert_eq!(encode_limp(&body), 0);
-        assert_eq!(decode_limp(128), (0, 0.0));
+        assert_eq!(decode_limp(128), (0, 0.0, false));
         let left = body.parts.iter().position(|p| p.kind == Kind::Leg && p.side == Side::Left).unwrap();
         body.force_state(left, State::Missing);
-        assert_eq!(decode_limp(encode_limp(&body)), (1, 1.0));
+        assert_eq!(decode_limp(encode_limp(&body)), (1, 1.0, true));
+        body.force_state(right, State::Missing);
+        assert!(!decode_limp(encode_limp(&body)).2);
+        body.force_state(left, State::Fitted { item: "bionic".into(), efficiency: 1.25 });
+        assert_eq!(decode_limp(encode_limp(&body)), (2, 1.0, true));
+        body.force_state(right, State::Fitted { item: "bionic".into(), efficiency: 1.25 });
+        assert_eq!(decode_limp(encode_limp(&body)), (0, 0.0, false));
     }
 
     #[test]

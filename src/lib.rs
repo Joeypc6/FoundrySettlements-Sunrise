@@ -741,6 +741,8 @@ impl Hooks for Mod {
                     if !matches!(serum, Flow::Continue) {
                         return serum;
                     }
+                    let corpse = engine::graves::open_corpse(host, event);
+                    if !matches!(corpse, Flow::Continue) { return corpse; }
                     // PWR1: multimeter inspection & transformer mode toggle.
                     let meter = engine::power::right_click_block(host, event);
                     if !matches!(meter, Flow::Continue) {

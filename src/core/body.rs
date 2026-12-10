@@ -747,6 +747,15 @@ impl Body {
         [Side::Left, Side::Right].into_iter().any(|side| self.leg_efficiency(side) > 0.0)
     }
 
+    /// Limb requirements for choosing swimming and climbing routes.
+    pub fn traversal(&self) -> super::pathing::Traversal {
+        let arms = [Side::Left, Side::Right].into_iter().filter(|&side| {
+            self.find(Kind::Arm, side).is_some_and(|arm| self.chain(arm) >= 0.5)
+        }).count();
+        let legs = [Side::Left, Side::Right].into_iter().filter(|&side| self.leg_efficiency(side) >= 0.5).count();
+        super::pathing::Traversal { swim: arms + legs >= 2, climb: arms == 2 && legs >= 1 }
+    }
+
     /// Sprinting needs two legs and feet with at least half health and no subnormal prosthesis.
     pub fn can_sprint(&self) -> bool {
         [Side::Left, Side::Right].into_iter().all(|side| {
