@@ -977,6 +977,9 @@ pub trait World {
         let _ = block;
         self.place(c, pos, item, yaw, props)
     }
+    fn place_material_sculpture(&mut self, _c: ColonistId, _pos: Pos, _item: &str, _material_id: &str, _yaw: Option<f32>, _props: &[(String, String)]) -> Result<(), Reason> {
+        Err(Reason::Refused("material sculpture placement unsupported".into()))
+    }
     /// Plays the place sound of the block now at `pos`, as vanilla's `BlockItem` placement does.
     fn place_sound(&mut self, _pos: Pos) {}
     /// Breaks the block at `pos` as a player would; drops go into cargo where they fit.
