@@ -319,6 +319,47 @@ fn revival_marks_survive_saves_and_plan_from_current_stock() {
 }
 
 #[test]
+fn doctor_revival_stages_reserved_serum_and_timed_action() {
+    use crate::core::jobs::{Action, Detail, Job};
+    let mut world = Mock::default();
+    let mut camp = camp_with(2, &mut world);
+    camp.colonists[0].priorities.set(Work::Doctor, 1);
+    let corpse = camp.died(camp.colonists[1].id, "fall", [3, 64, 3], 100).unwrap();
+    let pos = camp.corpses[0].pos;
+    camp.corpses[0].placed = true;
+    world.blocks.insert(pos, BlockView::Block { id: corpses::BLOCK.into(), mature: false });
+    camp.research.done.insert(revival::RESEARCH.to_owned());
+    assert!(camp.mark_for_revival(corpse, &world));
+    let stock = [0, 64, 0];
+    camp.rt.stockpiles.push(stock);
+    world.containers.insert(stock, [(SERUM_ITEM.to_owned(), 1)].into_iter().collect());
+    let job = Job { key: JobKey::Revive { corpse }, at: pos, urgent: false, detail: Detail::Revive };
+    let task = camp.stage_job(0, &job, &world, 100).unwrap();
+    assert_eq!(task.reserved, vec![(stock, SERUM_ITEM.to_owned(), 1)]);
+    assert!(matches!(&task.stages[0].action, Action::Take { item, count: 1, .. } if item == SERUM_ITEM));
+    assert!(matches!(task.stages[1].action, Action::Revive { corpse: id, pos: p } if id == corpse && p == pos));
+    assert_eq!(task.stages[1].dwell, 100);
+    camp.corpses[0].rot = 2.0;
+    assert!(camp.stage_job(0, &job, &world, 100).is_err());
+    assert_eq!(camp.revival_marks, vec![corpse]);
+}
+
+#[test]
+fn unsupported_doctor_backend_preserves_corpse_mark_and_serum() {
+    let mut world = Mock::default();
+    let mut camp = camp_with(2, &mut world);
+    let doctor = camp.colonists[0].id;
+    let corpse = camp.died(camp.colonists[1].id, "fall", [3, 64, 3], 100).unwrap();
+    let pos = camp.corpses[0].pos;
+    camp.revival_marks.push(corpse);
+    world.cargo.entry(doctor).or_default().insert(SERUM_ITEM.into(), 1);
+    assert!(world.revive_doctor(&mut camp, doctor, corpse, pos, 100).is_err());
+    assert_eq!(world.cargo[&doctor].get(SERUM_ITEM), Some(&1));
+    assert_eq!(camp.revival_marks, vec![corpse]);
+    assert_eq!(camp.corpses[0].id, corpse);
+}
+
+#[test]
 fn revival_mark_keeps_body_when_marker_is_temporarily_unavailable() {
     let mut world = Mock::default();
     let mut camp = camp_with(1, &mut world);

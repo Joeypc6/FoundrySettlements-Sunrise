@@ -844,6 +844,10 @@ pub fn short(id: &str) -> &str {
 /// The game, as the camp sees it. Reads are cheap; actions run the game's own rules and say what
 /// actually happened. Implemented by `crate::engine` and by the tests' mock.
 pub trait World {
+    /// Atomically consume the doctor's serum and restore the corpse using the player revival policy; failure must change nothing.
+    fn revive_doctor(&mut self, _camp: &mut camp::Camp, _doctor: ColonistId, _corpse: u32, _pos: Pos, _now: u64) -> Result<(), Reason> {
+        Err(Reason::Refused("revival backend unavailable".into()))
+    }
     /// Game time in ticks.
     fn time(&self) -> u64;
     /// Whether colonists should be asleep.

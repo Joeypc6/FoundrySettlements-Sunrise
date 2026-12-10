@@ -3628,7 +3628,7 @@ impl Camp {
         }
         match self.act(i, w, &stage.action, now) {
             Ok(true) => {
-                let task = self.colonists[i].task.as_mut().expect("task checked above");
+                let Some(task) = self.colonists[i].task.as_mut() else { return };
                 if matches!(stage.action, Action::Sleep { .. }) {
                     self.colonists[i].asleep = true;
                     self.colonists[i].status = line!("status.foundry_settlements.sleeping", "Sleeping");
@@ -3892,6 +3892,20 @@ impl Camp {
                     self.colonists[p].memory.record(now, EventKind::Treated { by: healer });
                     self.bond(id, patient, 5, now);
                 }
+                Ok(true)
+            }
+            Action::Revive { corpse, pos } => {
+                if self.colonists[i].priorities.get(Work::Doctor).is_none()
+                    || !matches!(self.colonists[i].task.as_ref().map(|t| &t.kind), Some(TaskKind::Job(JobKey::Revive { corpse: target })) if target == corpse)
+                    || self.revival_job(*corpse, self.revival_marks.contains(corpse), 1, w).is_none()
+                    || !self.corpses.iter().any(|c| c.id == *corpse && c.pos == *pos)
+                {
+                    return Err(Reason::Refused("revival unavailable".into()));
+                }
+                if w.cargo(id).get(super::revival::SERUM_ITEM).copied().unwrap_or(0) == 0 {
+                    return Err(Reason::WaitingFor(super::revival::SERUM_ITEM.into()));
+                }
+                w.revive_doctor(self, id, *corpse, *pos, now)?;
                 Ok(true)
             }
             Action::Operate { patient, bill } => self.do_operate(i, w, *patient, *bill, now),

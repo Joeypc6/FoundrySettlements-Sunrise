@@ -746,6 +746,17 @@ impl Camp {
                     stages.push(Stage::timed(at, Action::Treat { patient, item: medicine.clone(), step, of: wounds }, 30));
                 }
             }
+            Detail::Revive => {
+                let JobKey::Revive { corpse } = job.key else { return Err(Reason::Refused("no corpse".into())) };
+                if self.revival_job(corpse, self.revival_marks.contains(&corpse), 1, w).is_none()
+                    || !self.corpses.iter().any(|c| c.id == corpse && c.pos == at)
+                    || self.colonists[i].priorities.get(Work::Doctor).is_none() {
+                    return Err(Reason::Refused("revival unavailable".into()));
+                }
+                self.fetch(w, super::revival::SERUM_ITEM, 1, at, cargo, stages, reserved)?;
+                let from = w.colonist_pos(self.colonists[i].id).map_or(at, block_of);
+                stages.push(Stage::timed(tending_spot(w, at, from), Action::Revive { corpse, pos: at }, 100));
+            }
             Detail::Operate { bill, item, medicine } => {
                 let JobKey::Operate { patient, .. } = job.key else { return Err(Reason::Refused("no patient".into())) };
                 self.stage_operation(w, patient, *bill, item.as_deref(), medicine, at, cargo, stages, reserved)?;

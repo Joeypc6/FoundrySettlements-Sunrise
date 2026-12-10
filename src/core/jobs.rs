@@ -308,6 +308,7 @@ pub enum Action {
     /// Tend the patient's worst wound (RC4): stage `step` of `of`; the first one uses up the carried
     /// medicine `item` ("" for none), the rest of the visit reuses it.
     Treat { patient: u32, item: String, step: u8, of: u8 },
+    Revive { corpse: u32, pos: Pos },
     /// Craft a recipe from cargo.
     Craft { recipe: Recipe },
     /// BN1: craft one piece of fabrication order `bill` from cargo.
