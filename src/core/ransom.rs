@@ -90,6 +90,7 @@ fn open_demand(camp: &mut Camp, idx: usize) -> Line {
 pub(crate) fn event_offer_eligible(camp: &Camp, rec: &KidnappedRecord) -> bool {
     rec.state == CaptiveState::Held
         && rec.hours < u32::MAX
+        && !rec.info.demanded
         && rec.demand.is_none()
         && (rec.flags & FLAG_DEMAND_MADE) == 0
         && rec.rumour.is_none()

@@ -334,6 +334,8 @@ fn event_ransom_offer_is_single_persisted_and_expires_in_24_hours() {
     assert_eq!(demand.amount, offered.info.ransom);
     assert_eq!(demand.until, offered.hours + 24);
     assert_ne!(offered.flags & kidnap::FLAG_DEMAND_MADE, 0);
+    assert!(note.to_english().contains(&kidnap::faction_title(&camp, offered.info.faction).to_english()));
+    camp.kidnapped[0].state = kidnap::CaptiveState::Escaping { arrives: 1, safe: true };
     assert!(ransom::event_offer(&mut camp, 0).is_none(), "one-time flag prevents a resend");
 
     let saved = serde_json::to_string(&camp.kidnapped).unwrap();

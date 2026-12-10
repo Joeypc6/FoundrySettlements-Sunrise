@@ -170,6 +170,55 @@ fn ransom_offer_event_requires_an_eligible_captive_and_records_only_success() {
 }
 
 #[test]
+fn ransom_offer_scheduled_and_old_save_cannot_repeat() {
+    use crate::core::downed_fate::Kidnapped;
+    use crate::core::factions::FactionKind;
+    use crate::core::kidnap::KidnappedRecord;
+
+    let mut camp = test_camp(1);
+    let colonist = camp.colonists[0].clone();
+    let info = Kidnapped {
+        record_id: colonist.id.0,
+        name: colonist.name.clone(),
+        faction: FactionKind::Barbarians.slot(),
+        by_kind: "barbarian".into(),
+        since: 0,
+        ransom: 70,
+        demanded: false,
+    };
+    let look = colonist.look_id();
+    let record = KidnappedRecord::new(info, colonist, look, 0);
+    let mut old = serde_json::to_value(&record).unwrap();
+    let fields = old.as_object_mut().unwrap();
+    for key in ["state", "state_hour", "hours", "rem", "done", "seen_at", "news", "demand", "rumour", "reveal", "flags"] {
+        fields.remove(key);
+    }
+    camp.kidnapped.push(serde_json::from_value(old.clone()).unwrap());
+    let mut reg = EventRegistry::empty();
+    reg.load_json("foundry_settlements:ransom_offer", include_str!("../../../data/foundry_settlements/foundry_events/ransom_offer.json")).unwrap();
+    camp.rt.trade.event_registry = Some(Arc::new(reg));
+    let now = 10 * DAY;
+    camp.trade.events.next_at = now;
+    let mut world = EventMockWorld { time: now, ..Default::default() };
+    camp.events_step(&mut world, now);
+    assert_eq!(camp.kidnapped[0].demand.unwrap().until, 24);
+    assert_eq!(camp.trade.events.count, 1);
+    assert_eq!(camp.rt.jail.notes.last().unwrap().key, "message.foundry_settlements.ransom_offer");
+
+    old["info"]["demanded"] = serde_json::json!(true);
+    let mut restored: KidnappedRecord = serde_json::from_value(old).unwrap();
+    assert!(restored.demand.is_some());
+    restored.demand = None;
+    restored.flags = 0;
+    camp.kidnapped[0] = restored;
+    camp.trade.events.next_at = now + 2 * DAY;
+    camp.trade.events.planned = None;
+    camp.events_step(&mut world, now + 2 * DAY);
+    assert!(camp.kidnapped[0].demand.is_none());
+    assert_eq!(camp.trade.events.count, 1);
+}
+
+#[test]
 fn ransom_offer_event_reports_saturated_deadline() {
     use crate::core::downed_fate::Kidnapped;
     use crate::core::factions::FactionKind;
