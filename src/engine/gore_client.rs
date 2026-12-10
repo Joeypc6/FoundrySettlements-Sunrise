@@ -17,6 +17,102 @@ use mod_api::*;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant};
+
+const SPOT_LIFETIME: Duration = Duration::from_secs(3);
+const SPOT_CAP: usize = 128;
+const SPOT_RADIUS: f64 = 0.04;
+
+struct Spot { at: [f64; 3], until: Instant }
+
+#[derive(Default)]
+struct Spots { level: Option<LevelRef>, spots: Vec<Spot> }
+
+impl Spots {
+    fn sync(&mut self, level: Option<LevelRef>, gore: bool, now: Instant) {
+        if !gore || level.is_none() || self.level != level { self.spots.clear(); }
+        self.level = if gore { level } else { None };
+        self.spots.retain(|spot| spot.until > now);
+    }
+
+    fn add(&mut self, at: [f64; 3], now: Instant) {
+        if self.spots.len() >= SPOT_CAP { self.spots.remove(0); }
+        self.spots.push(Spot { at, until: now + SPOT_LIFETIME });
+    }
+}
+
+static SPOTS: Mutex<Option<Spots>> = Mutex::new(None);
+
+fn ground(host: &dyn Host, level: LevelRef, at: [f64; 3]) -> Option<[f64; 3]> {
+    let hit_at = |x: f64, z: f64| {
+        let from = [x, at[1], z];
+        let to = [x, at[1] - 3.0, z];
+        match level.clip(host, from, to, ClipBlock::Collider, ClipFluid::None, CollisionContext::Empty).ok()? {
+            ClipOutcome::Hit(hit) if hit.face == BlockFace::Up && !hit.inside => Some(hit.location),
+            _ => None,
+        }
+    };
+    let point = hit_at(at[0], at[2])?;
+    for (dx, dz) in [(-SPOT_RADIUS, -SPOT_RADIUS), (-SPOT_RADIUS, SPOT_RADIUS), (SPOT_RADIUS, -SPOT_RADIUS), (SPOT_RADIUS, SPOT_RADIUS)] {
+        if (hit_at(at[0] + dx, at[2] + dz)?[1] - point[1]).abs() > 0.001 { return None; }
+    }
+    Some(point)
+}
+
+pub fn draw_spots(host: &dyn ClientHost, draw: &mut dyn WorldDrawContext) {
+    let level = host.local_player().and_then(|p| p.level(host));
+    let Ok(mut guard) = SPOTS.lock() else { return };
+    let spots = guard.get_or_insert_with(Spots::default);
+    spots.sync(level, mode(host).is_on(), Instant::now());
+    for spot in &spots.spots {
+        let [x, y, z] = spot.at;
+        let r = SPOT_RADIUS;
+        let y = y + 0.002;
+        let quad = WorldQuad::new([[x-r, y, z-r], [x-r, y, z+r], [x+r, y, z+r], [x+r, y, z-r]], 0xb08c0505, WorldDepth::Tested);
+        let _ = draw.quads(&[quad]);
+    }
+}
+
+pub fn clear_spots() {
+    if let Ok(mut guard) = SPOTS.lock() { *guard = None; }
+}
+
+#[cfg(test)]
+mod spot_tests {
+    use super::*;
+
+    #[test]
+    fn spots_expire_and_are_bounded() {
+        let now = Instant::now();
+        let level = LevelRef::new(WorldEpoch::new(1), DimensionKey::OVERWORLD);
+        let mut spots = Spots::default();
+        spots.sync(Some(level), true, now);
+        for i in 0..=SPOT_CAP { spots.add([i as f64, 0.0, 0.0], now); }
+        assert_eq!(spots.spots.len(), SPOT_CAP);
+        assert_eq!(spots.spots[0].at[0], 1.0);
+        spots.sync(Some(level), true, now + SPOT_LIFETIME);
+        assert!(spots.spots.is_empty());
+    }
+
+    #[test]
+    fn spots_clear_on_gore_off_and_level_change() {
+        let now = Instant::now();
+        let a = LevelRef::new(WorldEpoch::new(1), DimensionKey::OVERWORLD);
+        let b = LevelRef::new(WorldEpoch::new(1), DimensionKey::NETHER);
+        let mut spots = Spots::default();
+        spots.sync(Some(a), true, now);
+        spots.add([0.0; 3], now);
+        spots.sync(Some(b), true, now);
+        assert!(spots.spots.is_empty());
+        spots.add([0.0; 3], now);
+        spots.sync(Some(b), false, now);
+        assert!(spots.spots.is_empty());
+        spots.sync(Some(b), true, now);
+        spots.add([0.0; 3], now);
+        spots.sync(None, true, now);
+        assert!(spots.spots.is_empty());
+    }
+}
 
 /// The particle keys of every gore effect, resolved at registration.
 static KEYS: OnceLock<HashMap<&'static str, ParticleKey>> = OnceLock::new();
@@ -169,6 +265,7 @@ pub fn setting_changed(event: &SettingChangedEvent<'_>) {
     if let SettingValue::Toggle(on) = event.value {
         super::citizens::set_gore_on(on);
         GORE_ON.store(on, Ordering::Relaxed);
+        if !on { clear_spots(); }
     }
     EPOCH.fetch_add(1, Ordering::Relaxed);
     if let Ok(mut hurt) = HURT.lock() {
@@ -202,6 +299,17 @@ pub fn client_tick(host: &mut dyn ClientHost) {
     sync_blocks(host);
     let gore = mode(&*host).is_on();
     let drips = super::wound_render::take_drips(gore);
+    let level = host.local_player().and_then(|p| p.level(&*host));
+    if let Ok(mut guard) = SPOTS.lock() {
+        let spots = guard.get_or_insert_with(Spots::default);
+        let now = Instant::now();
+        spots.sync(level, gore, now);
+        if let Some(level) = level.filter(|_| gore) {
+            for &at in &drips {
+                if let Some(point) = ground(&*host, level, at) { spots.add(point, now); }
+            }
+        }
+    }
     if let Some(key) = KEYS.get().and_then(|keys| keys.get("minecraft:dust")) {
         let particle = ParticleOptions::dust(*key, [0.55, 0.02, 0.02], 0.8);
         for at in drips { let _ = host.add_particle(&particle, at, [0.0, -0.03, 0.0]); }
