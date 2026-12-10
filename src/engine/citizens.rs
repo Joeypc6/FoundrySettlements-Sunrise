@@ -1079,7 +1079,7 @@ impl EntityRenderLayer for CitizenLayer {
         pose(root, body_pose, act, entity.age);
         if body_pose == 0 && look.brk == 0 {
             if let Some(action) = ActionPose::from_code(look.action) {
-                let elapsed = f32::from(look.action_ticks) / 100.0 + cue_at.elapsed().as_secs_f32() * 20.0;
+                let elapsed = f32::from(look.action_ticks) / 100.0 + if action == ActionPose::DrawBow { 0.0 } else { cue_at.elapsed().as_secs_f32() * 20.0 };
                 let (pitch, yaw) = root.get_child("head").map_or((0.0, 0.0), |h| (h.x_rot, h.y_rot));
                 if let Some(rot) = action.rotations(elapsed, pitch, yaw) {
                     if let Some(arm) = root.get_child_mut("right_arm") {
@@ -1956,6 +1956,9 @@ mod tests {
         let later = start + std::time::Duration::from_millis(250);
         assert_eq!(cue_received_at(Some(&seen), &look, later), start);
         look.action_ticks = 200;
+        assert_eq!(cue_received_at(Some(&seen), &look, later), later);
+        look.action = 0;
+        look.action_ticks = 0;
         assert_eq!(cue_received_at(Some(&seen), &look, later), later);
     }
 
