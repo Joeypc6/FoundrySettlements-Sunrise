@@ -12,7 +12,7 @@
     "G": "minecraft:gold_ingot",
     "T": "foundry_settlements:transformer_ulv_lv",
     "I": "foundry_settlements:plasteel",
-    "W": "foundry_settlements:tin_cable_1x"
+    "W": "foundry_settlements:copper_cable_1x"
   },
   "result": {
     "id": "foundry_settlements:rf_converter",

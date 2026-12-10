@@ -11,7 +11,7 @@
     "P": "minecraft:piston",
     "R": "minecraft:redstone",
     "F": "minecraft:furnace",
-    "W": "foundry_settlements:tin_cable_1x"
+    "W": "foundry_settlements:copper_cable_1x"
   },
   "result": {
     "id": "foundry_settlements:combustion_generator_lv",

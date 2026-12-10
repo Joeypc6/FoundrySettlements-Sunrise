@@ -1,0 +1,17 @@
+{
+    "type":  "minecraft:crafting_shaped",
+    "category":  "redstone",
+    "pattern":  [
+                    "WWW",
+                    "IB "
+                ],
+    "key":  {
+                "I":  "foundry_settlements:steel",
+                "W":  "foundry_settlements:copper_wire_2x",
+                "B":  "foundry_settlements:battery_buffer_mv_1"
+            },
+    "result":  {
+                   "id":  "foundry_settlements:battery_buffer_mv_4",
+                   "count":  1
+               }
+}

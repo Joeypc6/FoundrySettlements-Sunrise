@@ -1,0 +1,14 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "redstone",
+  "pattern": [
+    "W"
+  ],
+  "key": {
+    "W": "minecraft:copper_ingot"
+  },
+  "result": {
+    "id": "foundry_settlements:copper_wire_1x",
+    "count": 1
+  }
+}

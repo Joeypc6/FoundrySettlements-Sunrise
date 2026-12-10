@@ -1,0 +1,14 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "redstone",
+  "pattern": [
+    "WW"
+  ],
+  "key": {
+    "W": "foundry_settlements:gold_wire_2x"
+  },
+  "result": {
+    "id": "foundry_settlements:gold_wire_4x",
+    "count": 1
+  }
+}
