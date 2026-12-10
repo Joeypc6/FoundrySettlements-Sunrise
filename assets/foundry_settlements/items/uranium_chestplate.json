@@ -1,0 +1,16 @@
+{
+  "model": {
+    "type": "minecraft:model",
+    "model": "foundry_settlements:item/uranium_chestplate",
+    "tints": [
+      {
+        "type": "minecraft:constant",
+        "value": 8362610
+      },
+      {
+        "type": "minecraft:constant",
+        "value": 16777215
+      }
+    ]
+  }
+}
