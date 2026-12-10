@@ -1,222 +1,96 @@
-"""ANIMALS N1: hand-shaded 16x16 textures and block models for feed_trough and feeding_spot.
-
-Usage: python tools/make_feed_blocks.py
-"""
+"""ANIMALS N1: multipart feeder models using the prisoner's cot wood, iron and hemp textures."""
 import json
 import os
+import random
+
 from PIL import Image
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-TEX_DIR = os.path.join(ROOT, "assets", "foundry_settlements", "textures", "block")
-MODEL_DIR = os.path.join(ROOT, "assets", "foundry_settlements", "models", "block")
-
+NS = "foundry_settlements"
 PALETTE = {
-    # Warm rustic oak/spruce wood (highlight, light, base, shade, dark, outline)
-    "H": (176, 134, 84),
-    "L": (152, 112, 66),
-    "W": (128, 92, 52),
-    "S": (102, 72, 40),
-    "D": (76, 52, 28),
-    "O": (48, 32, 18),
-    # Dark forged iron straps & nails
-    "i": (96, 102, 110),
-    "I": (62, 66, 74),
-    "K": (38, 40, 46),
-    # Golden hay & grain feed (bright highlight, sunlit, base, ochre, shadow, deep)
-    "Y": (232, 204, 116),
-    "G": (208, 174, 86),
-    "g": (182, 148, 66),
-    "a": (152, 118, 48),
-    "b": (118, 88, 34),
-    "e": (86, 62, 24),
-    # Scattered seed/wheat accents
-    "C": (244, 224, 152),
+    "A": (143, 130, 103),
+    "B": (163, 150, 121),
+    "C": (183, 171, 142),
+    "D": (126, 115, 92),
 }
-
-TEXTURES = {
-    # Wooden trough exterior: iron-banded horizontal planks with top-left light and plank seams.
-    "feed_trough_side": """
-        OHHHHHHHHHHHHHHO
-        OLiLLLLLLLLLLiLO
-        OIIWWWWWWWWWWIIO
-        OKISSSSSSSSSSIKO
-        ODDDDDDDDDDDDDDO
-        OHLLLLLLLLLLLLLO
-        OLiWWLLWWWWWWiWO
-        OIIWWWWWWSSWWIIO
-        OKISSSSSSSSSSIKO
-        ODDDDDDDDDDDDDDO
-        OLLLLLLLLLLLLLLO
-        OLiWWWWLLWWWWiWO
-        OIIWWSSWWWWWWIIO
-        OKISSSSSSSSSSIKO
-        ODDDDDDDDDDDDDDO
-        OOOOOOOOOOOOOOOO
-    """,
-    # Recessed dark wood interior planks.
-    "feed_trough_inside": """
-        OOOOOOOOOOOOOOOO
-        ODDDDDDDDDDDDDDO
-        ODSSWWWWWWSSDDDO
-        ODSSSSSSSSSSSDDO
-        ODDDDDDDDDDDDDDO
-        ODSSWWSSSSWWSDDO
-        ODSSSSSSSSSSSDDO
-        ODDDDDDDDDDDDDDO
-        ODSSWWWWSSSSDDDO
-        ODSSSSSSSSSSSDDO
-        ODDDDDDDDDDDDDDO
-        ODSSWWSSSSWWSDDO
-        ODSSSSSSSSSSSDDO
-        ODDDDDDDDDDDDDDO
-        ODDDDDDDDDDDDDDO
-        OOOOOOOOOOOOOOOO
-    """,
-    # Golden hay and grain pile inside the trough.
-    "feed_trough_feed": """
-        eabbggGGggbbaaae
-        abgGYYGggGYGgbba
-        bgGYCGgGYYGgagab
-        bgGGgGYYgGGgGgab
-        agggGGgCYGgGggba
-        bgGYYggGGggGYGba
-        agGGggGYYgGGgGaa
-        bbggGYYgCGGggbba
-        abGYYggGGgGYYgba
-        agGGgGYYggGGgGaa
-        bggGGgCYGgGGggba
-        abGYGggGGgGYGgba
-        agGGgGYYgGGgGgab
-        bggGYGggGYGggbab
-        abbggGGGGggbbabe
-        eeababbbbababeee
-    """,
-    # Ground feeding spot: woven straw mat framed by dark wood corner stakes and scattered grain.
-    "feeding_spot_top": """
-        OHObbbbbbbbbboHO
-        HLObGGYYGGYYbOLH
-        OObGYgCGGgGYGbOO
-        bbGYgGGYYGGgYGbb
-        bGYgGYGggGYGgYGb
-        bYGgGGgCCgGGgGYb
-        bGGGYgGYYGgYGGGb
-        bYGgGGgGGgGGgGYb
-        bGYgGYgCCgYGgYGb
-        bGGGYgGYYGgYGGGb
-        bYGgGGgGGgGGgGYb
-        bGYgGYGggGYGgYGb
-        bbGYgGGYYGGgYGbb
-        OObGYgCGGgGYGbOO
-        DSObGGYYGGYYbOSD
-        ODSObbbbbbbbOSDO
-    """,
-    # Thin woven straw edge for the feeding spot sides.
-    "feeding_spot_side": """
-        bbbbbbbbbbbbbbbb
-        bGGYYggGGYYggGGb
-        bggGGYYggGGYYggb
-        aabbggaabbggaabb
-        bbbbbbbbbbbbbbbb
-        bGGYYggGGYYggGGb
-        bggGGYYggGGYYggb
-        aabbggaabbggaabb
-        bbbbbbbbbbbbbbbb
-        bGGYYggGGYYggGGb
-        bggGGYYggGGYYggb
-        aabbggaabbggaabb
-        bbbbbbbbbbbbbbbb
-        bGGYYggGGYYggGGb
-        bggGGYYggGGYYggb
-        eeeeeeeeeeeeeeee
-    """,
+HAY = (
+    "AABBAABBAABBAABB", "ABBBABBBABBBABBB", "BBCCBBCCBBCCBBCC", "BCCC BCCC BCCC BCCC".replace(" ", ""),
+    "AABBAABBAABBAABB", "BBABBBABBBABBBAB", "CCBBCCBBCCBBCCBB", "CCCB CCCB CCCB CCCB".replace(" ", ""),
+    "AABBAABBAABBAABB", "ABBBABBBABBBABBB", "BBCCBBCCBBCCBBCC", "BCCC BCCC BCCC BCCC".replace(" ", ""),
+    "AABBAABBAABBAABB", "BBABBBABBBABBBAB", "CCBBCCBBCCBBCCBB", "CCCB CCCB CCCB CCCB".replace(" ", ""),
+)
+MATERIALS = {
+    "wood": f"{NS}:block/prison_wood",
+    "iron": f"{NS}:block/prison_iron",
+    "hemp": f"{NS}:block/prisoner_mattress",
+    "hay": f"{NS}:block/feeding_hay",
 }
 
 
-def write_png(name: str, grid: str) -> None:
-    rows = [line.strip() for line in grid.strip().splitlines() if line.strip()]
-    assert len(rows) == 16, f"{name}: expected 16 rows, got {len(rows)}"
-    img = Image.new("RGBA", (16, 16))
-    px = img.load()
-    for y, row in enumerate(rows):
-        assert len(row) == 16, f"{name} row {y}: expected 16 cols, got {len(row)}"
-        for x, ch in enumerate(row):
-            ch_key = ch if ch in PALETTE else ch.upper()
-            r, g, b = PALETTE[ch_key]
-            px[x, y] = (r, g, b, 255)
-    os.makedirs(TEX_DIR, exist_ok=True)
-    img.save(os.path.join(TEX_DIR, f"{name}.png"))
+def box(lo, hi, tex, face_tex=None):
+    faces = {face: {"texture": (face_tex or {}).get(face, tex)} for face in ("north", "south", "east", "west", "up", "down")}
+    return {"from": list(lo), "to": list(hi), "faces": faces}
 
 
-def box(f, t, tex, faces=None):
-    all_faces = ("down", "up", "north", "south", "west", "east")
-    face_map = {}
-    for face in all_faces:
-        if faces and face in faces:
-            face_map[face] = {"texture": faces[face]}
-        else:
-            face_map[face] = {"texture": tex}
-    return {"from": f, "to": t, "faces": face_map}
+def draw_hay():
+    if len(HAY) != 16 or any(len(row) != 16 for row in HAY):
+        raise ValueError("feeding_hay must be a 16x16 grid")
+    rng = random.Random(601)
+    image = Image.new("RGBA", (16, 16))
+    px = image.load()
+    for y, row in enumerate(HAY):
+        for x, key in enumerate(row):
+            tone = 1.0 + rng.uniform(-0.05, 0.05)
+            px[x, y] = tuple(round(channel * tone) for channel in PALETTE[key]) + (255,)
+    return image
 
 
-def write_models() -> None:
-    trough = {
-        "parent": "minecraft:block/block",
-        "textures": {
-            "particle": "foundry_settlements:block/feed_trough_side",
-            "side": "foundry_settlements:block/feed_trough_side",
-            "inside": "foundry_settlements:block/feed_trough_inside",
-            "feed": "foundry_settlements:block/feed_trough_feed",
-        },
-        "elements": [
-            # Four corner legs
-            box([1, 0, 2], [3, 2, 4], "#side"),
-            box([13, 0, 2], [15, 2, 4], "#side"),
-            box([1, 0, 12], [3, 2, 14], "#side"),
-            box([13, 0, 12], [15, 2, 14], "#side"),
-            # Bottom floor
-            box([1, 2, 2], [15, 3, 14], "#side", {"up": "#inside"}),
-            # North and south walls
-            box([1, 3, 2], [15, 8, 3.5], "#side", {"south": "#inside"}),
-            box([1, 3, 12.5], [15, 8, 14], "#side", {"north": "#inside"}),
-            # West and east walls
-            box([1, 3, 3.5], [2.5, 8, 12.5], "#side", {"east": "#inside"}),
-            box([13.5, 3, 3.5], [15, 8, 12.5], "#side", {"west": "#inside"}),
-            # Golden hay/grain feed bed inside the trough
-            box([2.5, 3, 3.5], [13.5, 6.5, 12.5], "#feed"),
-        ],
-    }
+def trough_model():
+    parts = []
+    for x in (1, 13):
+        for z in (2, 12):
+            parts.append(box((x, 0, z), (x + 2, 4, z + 2), "#wood"))
+    parts.append(box((2, 3, 3), (14, 4, 13), "#wood", {"up": "#hemp"}))
+    parts.extend([
+        box((2, 4, 2), (14, 8, 3), "#wood"),
+        box((2, 4, 13), (14, 8, 14), "#wood"),
+        box((1, 4, 3), (2, 8, 13), "#wood"),
+        box((14, 4, 3), (15, 8, 13), "#wood"),
+        box((3, 4.1, 3.5), (13, 6.5, 12.5), "#hay"),
+        box((2, 7.2, 2), (14, 8, 2.6), "#iron"),
+        box((2, 7.2, 13.4), (14, 8, 14), "#iron"),
+        box((1, 7.2, 3), (1.6, 8, 13), "#iron"),
+        box((14.4, 7.2, 3), (15, 8, 13), "#iron"),
+    ])
+    return {"parent": "minecraft:block/block", "textures": {"particle": MATERIALS["wood"], "wood": MATERIALS["wood"], "iron": MATERIALS["iron"], "hemp": MATERIALS["hemp"], "hay": MATERIALS["hay"]}, "elements": parts}
 
-    spot = {
-        "parent": "minecraft:block/block",
-        "textures": {
-            "particle": "foundry_settlements:block/feeding_spot_top",
-            "top": "foundry_settlements:block/feeding_spot_top",
-            "side": "foundry_settlements:block/feeding_spot_side",
-            "wood": "foundry_settlements:block/feed_trough_side",
-        },
-        "elements": [
-            # Woven straw mat
-            box([1, 0, 1], [15, 1, 15], "#side", {"up": "#top", "down": "#top"}),
-            # Four wooden corner stakes
-            box([0.5, 0, 0.5], [2, 1.5, 2], "#wood"),
-            box([14, 0, 0.5], [15.5, 1.5, 2], "#wood"),
-            box([0.5, 0, 14], [2, 1.5, 15.5], "#wood"),
-            box([14, 0, 14], [15.5, 1.5, 15.5], "#wood"),
-        ],
-    }
 
-    for name, data in (("feed_trough", trough), ("feeding_spot", spot)):
-        path = os.path.join(MODEL_DIR, f"{name}.json")
+def spot_model():
+    parts = [
+        box((2, 0, 3), (14, 1, 4), "#wood"),
+        box((2, 0, 12), (14, 1, 13), "#wood"),
+        box((1, 1, 2), (15, 3, 14), "#hemp", {"up": "#hay"}),
+    ]
+    for x in (1, 13):
+        for z in (2, 12):
+            parts.append(box((x, 0, z), (x + 2, 3.5, z + 2), "#wood"))
+            parts.append(box((x + 0.4, 2.8, z + 0.4), (x + 1.6, 3.1, z + 1.6), "#iron"))
+    return {"parent": "minecraft:block/block", "textures": {"particle": MATERIALS["hay"], "wood": MATERIALS["wood"], "iron": MATERIALS["iron"], "hemp": MATERIALS["hemp"], "hay": MATERIALS["hay"]}, "elements": parts}
+
+
+def main():
+    assets = os.path.join(ROOT, "assets", NS)
+    Image.open(os.path.join(assets, "textures", "block", "prison_wood.png")).verify()
+    Image.open(os.path.join(assets, "textures", "block", "prison_iron.png")).verify()
+    Image.open(os.path.join(assets, "textures", "block", "prisoner_mattress.png")).verify()
+    draw_hay().save(os.path.join(assets, "textures", "block", "feeding_hay.png"))
+    models = {"feed_trough": trough_model(), "feeding_spot": spot_model()}
+    for name, data in models.items():
+        path = os.path.join(assets, "models", "block", f"{name}.json")
         with open(path, "w", encoding="utf-8", newline="\r\n") as f:
             json.dump(data, f, indent=2)
             f.write("\n")
-
-
-def main() -> None:
-    for name, grid in TEXTURES.items():
-        write_png(name, grid)
-    write_models()
-    print(f"Wrote {len(TEXTURES)} textures and 2 models for feed_trough / feeding_spot.")
+    print("Wrote multipart trough and feeding spot models with cot-family materials.")
 
 
 if __name__ == "__main__":
