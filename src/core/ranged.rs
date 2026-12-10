@@ -1,6 +1,7 @@
 //! #192: ranged fighting. An archer keeps its distance, spends arrows and holds fire when a colonist is in the way.
 
 use super::camp::{Camp, RUN, Task, block_of};
+use super::hand_use::{working_hands, Requirement, MIN_HAND_EFFICIENCY};
 use super::jobs::{Action, JobKey, Stage};
 use super::{ColonistId, Pos, Slot, Vec3, Work, World};
 
@@ -74,6 +75,13 @@ pub fn weapon(w: &dyn World, c: ColonistId) -> Option<String> {
     }
 }
 
+pub fn weapon_for(w: &dyn World, c: ColonistId, body: &super::body::Body) -> Option<String> {
+    if !working_hands(body, MIN_HAND_EFFICIENCY).supports(Requirement::TwoHanded) {
+        return None;
+    }
+    weapon(w, c)
+}
+
 pub fn is_ammo(item: &str) -> bool {
     AMMO.contains(&item)
 }
@@ -125,7 +133,7 @@ impl Camp {
     /// Runs an attack stage as an archer; false when colonist `i` has to fight hand to hand.
     pub(crate) fn shoot_stage(&mut self, i: usize, w: &mut dyn World, pos: Vec3, target: u64, now: u64) -> bool {
         let id = self.colonists[i].id;
-        let Some(bow) = weapon(&*w, id) else { return false };
+        let Some(bow) = weapon_for(&*w, id, &self.colonists[i].body) else { return false };
         let Some(foe) = self.rt.threats.iter().chain(self.rt.wild.iter()).find(|c| c.handle == target).map(|c| c.pos) else { return false };
         let distance = apart(pos, foe);
         let cargo = w.cargo(id);
@@ -190,6 +198,9 @@ impl Camp {
     /// The stockpile trip that arms a hunter, or a guard with no melee weapon to be had, with a bow and arrows.
     pub(crate) fn plan_bow(&mut self, i: usize, w: &dyn World, now: u64) -> Option<Task> {
         let c = &self.colonists[i];
+        if !working_hands(&c.body, MIN_HAND_EFFICIENCY).supports(Requirement::TwoHanded) {
+            return None;
+        }
         let (id, hunter) = (c.id, c.hired == Some(Work::Hunt));
         if !hunter && !c.guards() {
             return None;
@@ -205,7 +216,7 @@ impl Camp {
         let carries = AMMO.into_iter().any(|a| cargo.contains_key(a));
         let mut stages = Vec::new();
         let mut reserved = Vec::new();
-        if weapon(w, id).is_none() {
+        if weapon_for(w, id, &c.body).is_none() {
             if !carries && arrows.is_none() {
                 return None;
             }
