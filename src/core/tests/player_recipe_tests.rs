@@ -105,7 +105,7 @@ fn power_wires_and_cables_use_expected_materials() {
             let r = load(&cable);
             assert_eq!(r["type"], "minecraft:crafting_shaped");
             assert_eq!(r["key"]["W"], format!("foundry_settlements:{wire}"));
-            assert_eq!(r["key"]["L"], "minecraft:leather");
+            assert_eq!(r["key"]["L"], "#minecraft:wool");
             assert_eq!(count_of(&r, 'W'), 1);
             assert_eq!(count_of(&r, 'L'), 1);
             assert_eq!(r["result"]["id"], format!("foundry_settlements:{cable}"));

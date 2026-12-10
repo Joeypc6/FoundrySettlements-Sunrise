@@ -6,7 +6,7 @@
   ],
   "key": {
     "W": "foundry_settlements:gold_wire_1x",
-    "L": "minecraft:leather"
+    "L": "#minecraft:wool"
   },
   "result": {
     "id": "foundry_settlements:gold_cable_1x",
