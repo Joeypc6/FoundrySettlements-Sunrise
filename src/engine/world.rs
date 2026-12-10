@@ -882,43 +882,14 @@ impl World for SunriseWorld<'_, '_> {
     fn set_exact(&mut self, c: ColonistId, pos: Pos, item: &str, block: &str, yaw: Option<f32>, props: &[(String, String)]) -> Result<(), Reason> {
         let hands = self.hands.ok_or_else(|| Reason::Refused("no crew hands".into()))?;
         let level = self.level;
-        // The click's checks that a direct write skips. Spawn protection and the world border: an empty
-        // hand on the cell places nothing and is refused where the crew may not build. Then the claims
-        // (`entity_place` asks them again, with every other mod's veto).
-        let top = [pos[0] as f64 + 0.5, pos[1] as f64 + 1.0, pos[2] as f64 + 0.5];
-        let probe = PlayerAction::UseOn { hand: Hand::Main, pos, hit: BlockHit::new(top, [0, 1, 0], false) };
-        if matches!(self.act_from([top[0], top[1] + 1.0, top[2]], probe, None, top, false, None), Err(Reason::Protected)) {
+        if matches!(exact_probe_with_hands(&mut **self.host.get_mut(), hands, pos), Err(Reason::Protected)) {
             return Err(Reason::Protected);
         }
         if !super::townhall::crew_may_place(&**self.host.borrow(), pos) {
             return Err(Reason::Protected);
         }
-        let unknown = || Reason::Refused("unknown block".into());
-        let state = {
-            let host = self.host.borrow();
-            let states = host.block_states();
-            let built = states.metadata().and_then(|meta| {
-                let mut state = meta.default_state(meta.key(block)?).ok()?;
-                for (k, v) in props {
-                    if let Ok(next) = meta.with(state, k, v) {
-                        state = next;
-                    }
-                }
-                // The builder's facing where the blueprint names none: a door, bed, stair or gate faces
-                // the way it looks, anything else faces back at it.
-                let two = block.ends_with("_door") || crate::core::blueprint::is_two_part_bed(block);
-                if let Some(yaw) = yaw.filter(|_| two || !props.iter().any(|(k, _)| k == "facing")) {
-                    let away = two || block.ends_with("_stairs") || block.ends_with("_fence_gate");
-                    let turn = ((yaw / 90.0).round() as i32 + if away { 0 } else { 2 }).rem_euclid(4) as usize;
-                    if let Ok(next) = meta.with(state, "facing", ["south", "west", "north", "east"][turn]) {
-                        state = next;
-                    }
-                }
-                Some(state)
-            });
-            built
-        }
-        .ok_or_else(unknown)?;
+        let state = exact_build_state(&mut **self.host.get_mut(), level, pos, block, yaw, props)
+            .ok_or_else(|| Reason::Refused("unknown block".into()))?;
         let stack = {
             let host = self.host.borrow();
             let host: &dyn Host = &**host;
@@ -927,12 +898,6 @@ impl World for SunriseWorld<'_, '_> {
         }
         .ok_or_else(|| Reason::WaitingFor(item.to_owned()))?;
         let host = &mut **self.host.get_mut();
-        // Fences, walls and panes take their connections from what stands around them.
-        let state = if ["_fence", "_fence_gate", "_wall", "_pane", "_bars"].iter().any(|s| block.ends_with(s)) {
-            level.update_from_neighbour_shapes(host, pos, state).unwrap_or(state)
-        } else {
-            state
-        };
         // `setPlacedBy` puts up a door's upper half, a bed's head and a tall plant's top.
         intend_state(&*host, pos, state);
         match hands.place_block(host, level, pos, state, BlockFace::Up, true) {
@@ -2748,6 +2713,55 @@ impl World for SunriseWorld<'_, '_> {
             left -= k;
         }
     }
+}
+
+pub(super) fn exact_build_state(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, block: &str, yaw: Option<f32>, props: &[(String, String)]) -> Option<BlockState> {
+    let state = {
+        let states = host.block_states();
+        let meta = states.metadata()?;
+        let mut state = meta.default_state(meta.key(block)?).ok()?;
+        for (k, v) in props {
+            if let Ok(next) = meta.with(state, k, v) {
+                state = next;
+            }
+        }
+        let two = block.ends_with("_door") || crate::core::blueprint::is_two_part_bed(block);
+        if let Some(yaw) = yaw.filter(|_| two || !props.iter().any(|(k, _)| k == "facing")) {
+            let away = two || block.ends_with("_stairs") || block.ends_with("_fence_gate");
+            let turn = ((yaw / 90.0).round() as i32 + if away { 0 } else { 2 }).rem_euclid(4) as usize;
+            if let Ok(next) = meta.with(state, "facing", ["south", "west", "north", "east"][turn]) {
+                state = next;
+            }
+        }
+        state
+    };
+    Some(if ["_fence", "_fence_gate", "_wall", "_pane", "_bars"].iter().any(|s| block.ends_with(s)) {
+        level.update_from_neighbour_shapes(host, pos, state).unwrap_or(state)
+    } else {
+        state
+    })
+}
+
+fn exact_probe_with_hands(host: &mut dyn ServerHost, hands: PlayerRef, pos: Pos) -> Result<(), Reason> {
+    let top = [pos[0] as f64 + 0.5, pos[1] as f64 + 1.0, pos[2] as f64 + 0.5];
+    let eye = [top[0], top[1] + 1.0, top[2]];
+    let (dx, dy, dz) = (top[0] - eye[0], top[1] - eye[1], top[2] - eye[2]);
+    let yaw = (-dx).atan2(dz).to_degrees() as f32;
+    let pitch = (-dy).atan2((dx * dx + dz * dz).sqrt()).to_degrees() as f32;
+    let action = PlayerAction::UseOn { hand: Hand::Main, pos, hit: BlockHit::new(top, [0, 1, 0], false) };
+    let setup = PlayerActionSetup::new(None, eye, yaw, pitch, false);
+    hands.perform_action_scoped(host, action, setup).map(|_| ()).map_err(|e| {
+        log::warn!("foundry: crew action refused: {e:?}");
+        match e {
+            ActionRefused::Protected => Reason::Protected,
+            other => Reason::Refused(format!("{other:?}")),
+        }
+    })
+}
+
+pub(super) fn exact_placement_probe(host: &mut dyn ServerHost, level: LevelRef, pos: Pos) -> Result<(), Reason> {
+    let hands = host.fake_player(level, super::FAKE_UUID, "FoundryCrew").ok_or_else(|| Reason::Refused("no crew hands".into()))?;
+    exact_probe_with_hands(host, hands, pos)
 }
 
 fn with_props(host: &dyn Host, state: BlockState, props: &[(String, String)]) -> Option<BlockState> {
