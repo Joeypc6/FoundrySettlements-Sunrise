@@ -62,6 +62,14 @@ fn block_work_preflight(eye: Option<Vec3>, point: Vec3, permitted: bool) -> Resu
     Ok(eye)
 }
 
+/// Where a block is broken from. Builders work their site from up to `BUILD_RANGE` away: past a player's
+/// reach, but within that range, the block is broken from just above it.
+fn break_eye(eye: Vec3, pos: Pos) -> Vec3 {
+    let point = [pos[0] as f64 + 0.5, pos[1] as f64 + 0.5, pos[2] as f64 + 0.5];
+    let far = (0..3).map(|k| (point[k] - eye[k]).powi(2)).sum::<f64>() > 4.5 * 4.5;
+    if far && crate::core::camp::within_build_range([eye[0], eye[1] - 1.62, eye[2]], pos) { [point[0], point[1] + 1.5, point[2]] } else { eye }
+}
+
 fn find_material_sculpture(host: &dyn Host, cargo: &Cargo, item: &str, material_id: &str) -> Option<ItemResource> {
     if crate::core::sculpture_materials::resolve(material_id)?.id != material_id { return None; }
     cargo.stacks.iter().find_map(|stack| {
@@ -190,6 +198,20 @@ mod replacement_tests {
         assert!(matches!(block_work_preflight(Some([4.51, 0.0, 0.0]), point, true), Err(Reason::NoPath)));
         assert!(matches!(block_work_preflight(Some([f64::NAN, 0.0, 0.0]), point, true), Err(Reason::NoPath)));
         assert!(block_work_preflight(Some([4.5, 0.0, 0.0]), point, true).is_ok());
+    }
+
+    #[test]
+    fn blocks_the_planner_calls_in_range_can_be_broken() {
+        let feet = [0.5, 64.0, 0.5];
+        let eye = [0.5, 65.62, 0.5];
+        for pos in [[7, 66, 0], [0, 72, 3], [5, 60, 5]] {
+            assert!(crate::core::camp::within_build_range(feet, pos));
+            let point = [pos[0] as f64 + 0.5, pos[1] as f64 + 0.5, pos[2] as f64 + 0.5];
+            assert!(block_work_preflight(Some(break_eye(eye, pos)), point, true).is_ok(), "{pos:?}");
+            assert!(matches!(block_work_preflight(Some(break_eye(eye, pos)), point, false), Err(Reason::Protected)));
+        }
+        assert_eq!(break_eye(eye, [2, 65, 0]), eye, "near blocks are broken from the eyes");
+        assert_eq!(break_eye(eye, [9, 65, 0]), eye, "out of range stays out of reach");
     }
 
     #[test]
@@ -696,6 +718,42 @@ impl<'h, 'c> SunriseWorld<'h, 'c> {
         let got = self.take_tool_inner(c, item);
         super::state::trace(format!("t={} c{} take_tool {item} -> {:?}", self.time, c.0, got.as_ref().map(|g| g.1)));
         got
+    }
+
+    /// The villager's own evening may move a sleeper to another vanilla bed, and the bed it left stays
+    /// `occupied`. Wakes it there, and frees `bed` when no colonist sleeps in it.
+    fn back_to_own_bed(&mut self, c: ColonistId, bed: Pos) {
+        let level = self.level;
+        let sleepers: Vec<(ColonistId, Pos)> = {
+            let host = self.host.borrow();
+            let host: &dyn Host = &**host;
+            self.entities.iter().filter_map(|(id, e)| Some((*id, host.living(*e)?.sleeping_pos(host)?))).collect()
+        };
+        let in_it = |p: Pos| crate::core::manhattan(p, bed) <= 1;
+        if sleepers.iter().any(|(id, p)| *id == c && in_it(*p)) {
+            return;
+        }
+        if sleepers.iter().any(|(id, _)| *id == c) {
+            if let Some(living) = self.living(c) {
+                living.stop_sleeping(&mut **self.host.get_mut());
+            }
+        }
+        if sleepers.iter().any(|(_, p)| in_it(*p)) || self.property(bed, "occupied").as_deref() != Some("true") {
+            return;
+        }
+        let (Some(part), Some(facing)) = (self.property(bed, "part"), self.property(bed, "facing")) else { return };
+        let Some(step) = crate::core::beds::head_pos([0, 0, 0], "foot", &facing) else { return };
+        let sign = if part == "foot" { 1 } else { -1 };
+        for p in [bed, [bed[0] + sign * step[0], bed[1], bed[2] + sign * step[2]]] {
+            if self.property(p, "occupied").is_none() {
+                continue;
+            }
+            let host = &mut **self.host.get_mut();
+            let free = level.block_state(&*host, p).and_then(|state| host.block_states().metadata()?.with(state, "occupied", "false").ok());
+            if let Some(free) = free {
+                let _ = level.set_block(host, p, free, BlockUpdateFlags::CLIENTS | BlockUpdateFlags::KNOWN_SHAPE);
+            }
+        }
     }
 
     fn take_block_action_tool(&mut self, c: ColonistId, item: &str) -> Option<(ItemStack, bool)> {
@@ -1290,9 +1348,6 @@ impl World for SunriseWorld<'_, '_> {
         let mut moved = 0;
         {
             let host = &mut **self.host.get_mut();
-            if host.current_transaction(|_, _| ()).is_some() {
-                return Err(Reason::Refused("transaction already open".into()));
-            }
             let cap = level.capability(host, &ITEMS, from, direction(face)).ok_or(Reason::NoStation)?;
             let mut left = n;
             // Clean pieces first, tainted armour only when no other is left.
@@ -1538,6 +1593,9 @@ impl World for SunriseWorld<'_, '_> {
 
     fn sleep(&mut self, c: ColonistId, bed: Option<Pos>) -> Result<(), Reason> {
         let e = *self.entities.get(&c).ok_or(Reason::Unloaded)?;
+        if let Some(b) = bed {
+            self.back_to_own_bed(c, b);
+        }
         let host = &mut **self.host.get_mut();
         let living = host.living(e).ok_or(Reason::Unloaded)?;
         let ok = match bed {
@@ -1550,7 +1608,8 @@ impl World for SunriseWorld<'_, '_> {
 
     fn break_with(&mut self, c: ColonistId, pos: Pos, tool: Option<&str>) -> Result<(), Reason> {
         let point = [pos[0] as f64 + 0.5, pos[1] as f64 + 0.5, pos[2] as f64 + 0.5];
-        let eye = block_work_preflight(self.eye(c), point, super::townhall::crew_may_edit(pos, PermissionAction::BreakBlocks))?;
+        let eye = self.eye(c).map(|eye| break_eye(eye, pos));
+        let eye = block_work_preflight(eye, point, super::townhall::crew_may_edit(pos, PermissionAction::BreakBlocks))?;
         let (stack, to_hand) = match tool {
             Some(t) => {
                 let (s, h) = self.take_block_action_tool(c, t).ok_or_else(|| Reason::NoTool(t.to_owned()))?;
@@ -2107,9 +2166,6 @@ impl World for SunriseWorld<'_, '_> {
             host.item_entity(e).and_then(|i| i.with_stack(host, |v| v.project())).flatten().ok_or(Reason::Refused("gone".into()))?
         };
         let host = &mut **self.host.get_mut();
-        if host.current_transaction(|_, _| ()).is_some() {
-            return Err(Reason::Refused("transaction already open".into()));
-        }
         let cargo = self.cargo.entry(uuid).or_default();
         if cargo.inv_free(&*host, &ItemResource::of(&stack)) < stack.count() {
             return Ok(0);
@@ -2127,7 +2183,6 @@ impl World for SunriseWorld<'_, '_> {
         let Some(e) = self.creature(handle) else { return false };
         let Some(me) = self.colonist_pos(c) else { return false };
         let host = &mut **self.host.get_mut();
-        if host.current_transaction(|_, _| ()).is_some() { return false; }
         let Some(item) = host.item_entity(e) else { return false };
         let Some(at) = e.position(&*host) else { return false };
         if !at.iter().all(|v| v.is_finite()) { return false; }

@@ -95,7 +95,7 @@ fn animal_lines(host: &mut dyn ServerHost, req: &jade::Request, e: EntityRef, li
             let authorized = camp.admits(req.player);
             let master_name = if authorized { data.master.and_then(|m| match m {
                 crate::core::animals::MasterRef::Player(id) => host.players().profile_by_uuid(id).map(|p| p.name.to_owned()),
-                crate::core::animals::MasterRef::Colonist(id) => camp.colonists.iter().find(|c| c.id == id).map(|c| c.name.clone()),
+                crate::core::animals::MasterRef::Colonist(id) => camp.colonists.iter().find(|c| c.id == crate::core::ColonistId(id)).map(|c| c.name.clone()),
             }) } else { None };
             (authorized.then(|| camp.name.clone()), master_name, authorized, authorized)
         }),
