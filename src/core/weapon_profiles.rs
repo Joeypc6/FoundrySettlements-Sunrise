@@ -16,6 +16,8 @@ pub struct Profile {
     pub damage_type: String,
     pub penetration: f64,
     pub cooldown_ticks: u64,
+    #[serde(default)]
+    pub warmup_ticks: Option<u16>,
     pub range: f64,
     pub accuracy: Vec<AccuracyPoint>,
     #[serde(default)]
@@ -112,6 +114,7 @@ impl Registry {
             || !profile.penetration.is_finite()
             || !(0.0..=1.0).contains(&profile.penetration)
             || profile.cooldown_ticks == 0
+            || profile.warmup_ticks == Some(0)
             || !profile.range.is_finite()
             || profile.range <= 0.0
         {

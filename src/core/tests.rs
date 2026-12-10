@@ -22,6 +22,7 @@ struct Mock {
     shot_meta: Vec<(String, String)>,
     missing_ranged_identity: bool,
     ranged_identity_offset: u128,
+    ranged_profiles: HashMap<String, weapon_profiles::Profile>,
     stowed_ranged: HashMap<ColonistId, String>,
     refuse_ranged_switch: bool,
     time: u64,
@@ -208,6 +209,9 @@ impl World for Mock {
     }
     fn item_in_tag(&self, item: &str, tag: &str) -> bool {
         tag == crate::core::ranged::WEAPONS && matches!(item, "minecraft:bow" | "minecraft:crossbow")
+    }
+    fn ranged_profile(&self, item: &str) -> Option<weapon_profiles::Profile> {
+        self.ranged_profiles.get(item).cloned()
     }
     fn shoot(&mut self, c: ColonistId, _from: Vec3, velocity: Vec3, arrow: &str, weapon: &str, wear: i32) -> Result<(), Reason> {
         self.consume(c, arrow)?;
