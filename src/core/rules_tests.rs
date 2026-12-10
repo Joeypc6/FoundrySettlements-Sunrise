@@ -10,10 +10,11 @@ fn defaults_match_the_table() {
         (8, 4, 20, 3, 0)
     );
     assert_eq!((r.abandon_clear_officers, r.research_speed, r.debug_away_speed, r.op_bypass_level, r.creative_research_completion), (false, 100, 1, 2, false));
-    assert_eq!(r.list().len(), 217);
+    assert_eq!(r.list().len(), 218);
     assert_eq!((r.pvp_raids_enabled, r.pvp_offline_protection, r.pvp_offline_grace_minutes), (false, true, 15));
     assert_eq!((r.pvp_target_cooldown_hours, r.pvp_attacker_cooldown_hours, r.pvp_max_party_size), (24, 6, 8));
     assert_eq!((r.pvp_allow_arson, r.pvp_allow_kidnap), (false, true));
+    assert!(r.revival_serum_loot);
     assert!(!r.revival_serum_craftable);
     assert!(r.revival_side_effects);
     assert!(!r.raid_doctors_shelter);
@@ -59,6 +60,15 @@ fn defaults_match_the_table() {
     // TS4: held spoilage is on by default, the cap of placed parts is 256.
     assert_eq!((r.held_spoilage, r.max_placed_parts), (true, 256));
     assert!(r.list().iter().all(|(_, v, d)| v == d));
+}
+
+#[test]
+fn revival_serum_loot_rule_defaults_on_and_loads_old_saves() {
+    let mut rules = Rules::default();
+    assert!(rules.revival_serum_loot);
+    rules.set("revival_serum_loot", "false").unwrap();
+    assert!(!rules.revival_serum_loot);
+    assert!(Rules::decode(r#"{"revival_serum_craftable":false}"#).revival_serum_loot);
 }
 
 #[test]

@@ -84,7 +84,13 @@ fn every_strip_fits_its_window() {
         let view = build::view(&camp, screen, camp.owner, &Live::default(), 0).unwrap().0;
         let f = frame(&view);
         let hits: Vec<_> = f.hits.iter().filter(|h| matches!(h.target, Target::Send(id) if matches!(id.act, Act::PaperTab | Act::SheetTab))).map(|h| h.rect).collect();
-        assert!(hits.windows(2).all(|p| p[0][1] + p[0][3] <= p[1][1]), "{screen:?}: tabs overlap {hits:?}");
+        for (i, a) in hits.iter().enumerate() {
+            for b in &hits[i + 1..] {
+                let disjoint = a[0] + a[2] <= b[0] || b[0] + b[2] <= a[0]
+                    || a[1] + a[3] <= b[1] || b[1] + b[3] <= a[1];
+                assert!(disjoint, "{screen:?}: tabs overlap {a:?} and {b:?}");
+            }
+        }
         assert!(hits.iter().all(|r| r[1] >= 0.0 && r[1] + r[3] <= f.size[1]), "{screen:?}: {hits:?} outside {:?}", f.size);
         for cmd in &f.cmds {
             let Cmd::Sprite { tex, dst } = cmd else { continue };

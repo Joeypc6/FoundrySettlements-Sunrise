@@ -787,7 +787,8 @@ impl Reason {
             Reason::GuardsNoWeapons => Line::new("status.foundry_settlements.guards_no_weapons", "Guards have no weapons"),
             Reason::NoPathToHive => Line::new("status.foundry_settlements.no_path_to_hive", "No path to the hive"),
             Reason::InsectsInRock => Line::new("status.foundry_settlements.insects_in_rock", "Insects in the rock"),
-            Reason::Refused(why) => Line::new("status.foundry_settlements.refused", "Refused: %s").with(refusal(why)),
+            Reason::Refused(why) => mobs::cure::refusal_line(why)
+                .unwrap_or_else(|| Line::new("status.foundry_settlements.refused", "Refused: %s").with(refusal(why))),
         }
     }
 }
@@ -1076,6 +1077,9 @@ pub trait World {
         let _ = (around, radius);
         Vec::new()
     }
+    fn cure_patients_in_claim(&self, _claim: &claims::Claim) -> Vec<Creature> {
+        Vec::new()
+    }
     /// Whether nothing solid is between the colonist's eyes and the creature.
     fn sees(&self, c: ColonistId, target: u64) -> bool {
         let _ = (c, target);
@@ -1130,6 +1134,9 @@ pub trait World {
     fn consume(&mut self, c: ColonistId, item: &str) -> Result<(), Reason> {
         let _ = (c, item);
         Err(Reason::Refused("consuming unsupported".into()))
+    }
+    fn cure_patient_in_claim(&self, _handle: u64, _claim: &claims::Claim) -> bool {
+        true
     }
     fn cure_target_uuid(&self, _handle: u64) -> Option<u128> {
         None
@@ -1396,6 +1403,9 @@ pub trait World {
     fn stock_give(&mut self, at: Pos, item: &str, n: u32) -> u32 {
         let _ = (at, item, n);
         0
+    }
+    fn stock_exchange(&mut self, _take: &[(Pos, String, u32)], _give: &[(Pos, String, u32)]) -> bool {
+        false
     }
     /// Drops what no stockpile container had room for at `at` (nothing traded for is lost).
     fn stock_spill(&mut self, at: Pos, item: &str, n: u32) {

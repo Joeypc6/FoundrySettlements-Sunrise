@@ -2,6 +2,10 @@
   "ui.foundry_settlements.body_tab_inventory": "Inventar",
   "ui.foundry_settlements.inventory_empty": "Leer",
   "ui.foundry_settlements.inventory_overflow": "Behaltene alte Überschüsse",
+  "job.foundry_settlements.trade": "%s handeln",
+  "ui.foundry_settlements.trade_limit_tip": "Linksklick erhöht das Limit; Rechtsklick senkt oder deaktiviert es. Ein Kauflimit über dem Verkaufslimit pausiert den automatischen Handel.",
+  "ui.foundry_settlements.trade_buy_limit": "%s kaufen bis %s",
+  "ui.foundry_settlements.trade_sell_limit": "%s verkaufen über %s",
   "ui.foundry_settlements.storage_access": "Lagerzugriff",
   "ui.foundry_settlements.storage_allow": "Siedler zulassen",
   "ui.foundry_settlements.storage_keep_out": "Siedler fernhalten",
@@ -3067,7 +3071,7 @@
   "ui.foundry_settlements.build_zone_remove": "Zone entfernen",
   "ui.foundry_settlements.build_zone_remove_hint": "Umriss klicken",
   "ui.foundry_settlements.zone_rename_title": "Zone umbenennen",
-  "ui.foundry_settlements.zone_rename_hint": "Zonenname - Eingabe dr\u00fccken",
+  "ui.foundry_settlements.zone_rename_hint": "Zonenname - Eingabe drücken",
   "message.foundry_settlements.zone_renamed": "Zone umbenannt.",
   "message.foundry_settlements.zone_rename_refused": "Zone konnte nicht umbenannt werden. Name mit 1 bis 48 Zeichen eingeben.",
   "ui.foundry_settlements.zone_remove_confirm_tag": "#%s %s entfernen? Nochmal klicken",
@@ -3092,5 +3096,7 @@
   "message.foundry_settlements.pvp_defender_cooldown": "Diese Kolonie ist noch durch ihre Abklingzeit nach einem Raubzug geschützt.",
   "message.foundry_settlements.pvp_defender_already_raided": "Diese Kolonie wird bereits in einem PvP-Raubzug angegriffen.",
   "message.foundry_settlements.pvp_opt_in_locked": "Die PvP-Einstellung kann während eines laufenden oder bevorstehenden Raubzugs nicht geändert werden.",
-  "message.foundry_settlements.pvp_opt_in_grace": "PvP kann während der Schutzfrist nach der Aktivierung nicht deaktiviert werden."
+  "message.foundry_settlements.pvp_opt_in_grace": "PvP kann während der Schutzfrist nach der Aktivierung nicht deaktiviert werden.",
+  "message.foundry_settlements.config_revival_serum_loot": "%s = %s. Seltenes Wiederbelebungsserum kann in Truhen tiefer Bauwerke erscheinen.",
+  "message.foundry_settlements.config_revival_serum_loot_off": "%s = %s. Truhen tiefer Bauwerke enthalten kein Wiederbelebungsserum."
 }

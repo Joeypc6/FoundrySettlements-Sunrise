@@ -16,7 +16,7 @@ use crate::core::ui::view::{Body, View};
 use mod_api::client::hud_layout::PoseOp;
 use mod_api::prelude::*;
 use mod_api::*;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 /// The window's menu type (`data/foundry_settlements/sunrise/menu/window.json`).
@@ -80,16 +80,41 @@ struct Ui {
     stock_query: String,
     stock_sort: StockSort,
     search_focused: bool,
+    viewport: [f32; 2],
 }
 
 /// The window open on this client (the wheel hook has no handle on it).
 static ACTIVE: Mutex<Option<Arc<Mutex<Ui>>>> = Mutex::new(None);
 /// The first job column of the Work window, kept across the redraw after each click.
 static COLUMN: AtomicUsize = AtomicUsize::new(0);
+static LAST_CATEGORY: AtomicUsize = AtomicUsize::new(0);
+static PALETTE_BACKGROUND: AtomicBool = AtomicBool::new(false);
+
+pub fn last_category() -> u8 { LAST_CATEGORY.load(Ordering::Relaxed) as u8 }
+
+fn pointer_at(palette: bool, origin: [f32; 2], at: [f32; 2]) -> [f32; 2] {
+    if palette { [at[0] + origin[0], at[1] + origin[1]] } else { at }
+}
+
+pub fn is_build() -> bool {
+    ACTIVE.lock().ok().and_then(|active| active.clone()).and_then(|ui| ui.lock().ok().map(|ui| ui.view.body.strip() == Some(crate::core::ui::registry::Window::Build))).unwrap_or(false)
+}
+
+pub fn render_pre(event: &ScreenRenderPreEvent<'_>) {
+    let palette = event.screen.menu == Some(MENU) && ACTIVE.lock().ok().and_then(|active| active.clone()).and_then(|ui| ui.lock().ok().map(|ui| matches!(ui.view.body, Body::BuildPalette(_)))).unwrap_or(false);
+    PALETTE_BACKGROUND.store(palette, Ordering::Relaxed);
+}
+
+pub fn transparent_background(event: &ScreenTransparentBackgroundEvent<'_>) -> Flow {
+    if event.screen == "inventory" && PALETTE_BACKGROUND.swap(false, Ordering::Relaxed) { Flow::Cancel } else { Flow::Continue }
+}
 
 /// The screen factory: decodes the opening bytes into a view; a bad one declines the opening.
 pub(crate) fn create(_host: &dyn ClientHost, open: MenuScreenOpen<'_>) -> Option<MenuScreen> {
     let view = View::decode(open.extra)?;
+    if let Body::BuildPalette(palette) = &view.body {
+        if crate::core::build_menu::Category::from_u8(palette.category).is_some() { LAST_CATEGORY.store(usize::from(palette.category), Ordering::Relaxed); }
+    }
     let [width, height] = compose::size(view.kind());
     let ui = Arc::new(Mutex::new(Ui {
         scroll: usize::from(view.scroll),
@@ -100,6 +125,7 @@ pub(crate) fn create(_host: &dyn ClientHost, open: MenuScreenOpen<'_>) -> Option
         stock_query: String::new(),
         stock_sort: StockSort::Count,
         search_focused: false,
+        viewport: [427.0, 240.0],
     }));
     *ACTIVE.lock().unwrap_or_else(|e| e.into_inner()) = Some(ui.clone());
     let layout = MenuScreenLayout {
@@ -116,8 +142,8 @@ pub(crate) fn create(_host: &dyn ClientHost, open: MenuScreenOpen<'_>) -> Option
     let (draw_ui, click_ui) = (ui.clone(), ui);
     Some(
         MenuScreen::new(layout)
-            .with_draw(move |host, frame, ctx| draw(&draw_ui, host, frame.origin, frame.at, frame.pointer, ctx))
-            .with_click(move |host, frame, right| press(&click_ui, host, frame.at, right)),
+            .with_draw(move |host, frame, ctx| draw(&draw_ui, host, frame.origin, frame.at, frame.pointer, frame.gui_size, ctx))
+            .with_click(move |host, frame, right| press(&click_ui, host, frame.origin, frame.at, frame.gui_size, right)),
     )
 }
 
@@ -132,7 +158,9 @@ fn frame_of(ui: &mut Ui, host: &dyn ClientHost, measure: &dyn Fn(&str) -> f32, p
     }
     let tr = translator(host);
     let env = Env { measure, tr: &tr, pointer, pressed: ui.pressed.map(|p| p.0) };
-    let frame = if matches!(ui.view.body, Body::Stock(_)) {
+    let frame = if let Body::BuildPalette(palette) = &ui.view.body {
+        compose::build_palette::compose(palette, ui.view.hidden_tabs, ui.scroll, ui.viewport, &env)
+    } else if matches!(ui.view.body, Body::Stock(_)) {
         let filter = StockFilter { query: &ui.stock_query, sort: ui.stock_sort, focused: ui.search_focused };
         compose::compose_stock(&ui.view, ui.scroll, filter, &env)
     } else {
@@ -144,13 +172,16 @@ fn frame_of(ui: &mut Ui, host: &dyn ClientHost, measure: &dyn Fn(&str) -> f32, p
     frame
 }
 
-fn draw(ui: &Arc<Mutex<Ui>>, host: &dyn ClientHost, origin: [f32; 2], at: [f32; 2], pointer: [i32; 2], ctx: &mut dyn DrawContext) {
+fn draw(ui: &Arc<Mutex<Ui>>, host: &dyn ClientHost, origin: [f32; 2], at: [f32; 2], pointer: [i32; 2], gui_size: [i32; 2], ctx: &mut dyn DrawContext) {
     let Ok(mut ui) = ui.lock() else { return };
+    ui.viewport = gui_size.map(|v| v as f32);
+    let palette = matches!(ui.view.body, Body::BuildPalette(_));
+    let at = pointer_at(palette, origin, at);
     let frame = {
         let measure = |s: &str| ctx.text_width(s);
         frame_of(&mut ui, host, &measure, at, host.millis())
     };
-    let [ox, oy] = origin;
+    let [ox, oy] = if palette { [0.0, 0.0] } else { origin };
     for cmd in &frame.cmds {
         match cmd {
             Cmd::Sprite { tex, dst } => {
@@ -184,8 +215,10 @@ fn slanted(ctx: &mut dyn DrawContext, text: &str, end: [f32; 2], argb: u32) {
 }
 
 /// A press: a button goes to the server (its id carries the scroll); an arrow or the track scrolls here.
-fn press(ui: &Arc<Mutex<Ui>>, host: &dyn ClientHost, at: [f32; 2], right: bool) -> Option<i32> {
+fn press(ui: &Arc<Mutex<Ui>>, host: &dyn ClientHost, origin: [f32; 2], at: [f32; 2], gui_size: [i32; 2], right: bool) -> Option<i32> {
     let mut ui = ui.lock().ok()?;
+    ui.viewport = gui_size.map(|v| v as f32);
+    let at = pointer_at(matches!(ui.view.body, Body::BuildPalette(_)), origin, at);
     let measure = |s: &str| host.text_width(&Text::literal(s)) as f32;
     let frame = frame_of(&mut ui, host, &measure, at, host.millis());
     let Some(hit) = frame.hit_at(at).cloned() else {
@@ -253,9 +286,10 @@ pub fn wheel(event: &ScreenMouseScrolledPreEvent<'_>) -> Flow {
     let active = ACTIVE.lock().unwrap_or_else(|e| e.into_inner()).clone();
     if let Some(ui) = active {
         if let Ok(mut ui) = ui.lock() {
-            let at = [event.screen.mouse[0] - event.screen.rect[0], event.screen.mouse[1] - event.screen.rect[1]];
+            let at = if matches!(ui.view.body, Body::BuildPalette(_)) { event.screen.mouse } else { [event.screen.mouse[0] - event.screen.rect[0], event.screen.mouse[1] - event.screen.rect[1]] };
             let [across, down] = [event.scroll[0], event.scroll[1]];
-            match (ui.list.as_ref().filter(|l| across == 0.0 && (ui.pan.is_none() || inside(l.geom.rect, at))), ui.pan) {
+            let palette = matches!(ui.view.body, Body::BuildPalette(_));
+            match (ui.list.as_ref().filter(|l| across == 0.0 && ((!palette && ui.pan.is_none()) || inside(l.geom.rect, at))), ui.pan) {
                 (Some(list), _) => {
                     let next = list.geom.scrolled(ui.scroll, wheel_rows(down));
                     ui.scroll = next;
@@ -326,4 +360,15 @@ pub fn char_typed(event: &ScreenCharTypedPreEvent<'_>) -> Flow {
 pub fn register(r: &mut dyn Registrar) {
     r.menu_part(MENU, WindowPart);
     let _ = r.register_menu_screen(MENU, Arc::new(create));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn palette_uses_viewport_coordinates_and_other_windows_remain_local() {
+        assert_eq!(pointer_at(true, [80.0, 40.0], [12.5, 30.0]), [92.5, 70.0]);
+        assert_eq!(pointer_at(false, [80.0, 40.0], [12.5, 30.0]), [12.5, 30.0]);
+    }
 }
