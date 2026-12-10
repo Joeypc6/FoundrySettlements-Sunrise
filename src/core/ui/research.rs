@@ -269,6 +269,14 @@ fn valid_icon(item: &str) -> bool {
     item.split_once(':').is_some_and(|(namespace, path)| !namespace.is_empty() && !path.is_empty() && item.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || b"_:./-".contains(&c)))
 }
 
+pub fn running_branch(camp: &Camp) -> Option<u8> {
+    let branches = rt::visible_branches(camp);
+    rt::tree().nodes.iter().find_map(|node| {
+        if !matches!(state_of(camp, node), NodeState::Running(_)) { return None; }
+        u8::try_from(branches.iter().position(|branch| branch.id == node.branch)?).ok()
+    })
+}
+
 pub fn selected_stock(camp: &Camp, world: &dyn crate::core::World) -> Vec<u32> {
     let tabs = rt::visible_branches(camp);
     let tab = usize::from(camp.research.view.0).min(tabs.len().saturating_sub(1));

@@ -135,6 +135,16 @@ fn show(host: &mut dyn ServerHost, player: PlayerRef, camp_id: CampKey, screen: 
     let uuid = player.uuid();
     let gone = || if matches!(screen, Screen::Room(_)) { tr!("message.foundry_settlements.room_gone", "That room is gone.") } else { tr!("message.foundry_settlements.screen_gone", "That screen is gone.") };
     let failed = |e: String| tr!("message.foundry_settlements.screen_failed", "The screen couldn't open: %s", e);
+    if screen == Screen::Research {
+        with_state(|s| {
+            let entering = matches!(replace, MenuReplace::CloseFirst) || s.screens.get(&uuid).is_none_or(|open| open.screen != Screen::Research || open.camp != camp_id);
+            if entering {
+                if let Some(camp) = s.camps.iter_mut().find(|c| c.owner == camp_id.0 && c.name == camp_id.1 && c.admits(uuid)) {
+                    if let Some(branch) = ui::research::running_branch(camp) { camp.research.view = (branch, 0); }
+                }
+            }
+        });
+    }
     let viewer_pos = player.entity().position(&*host).map(crate::core::camp::block_of);
     let now = host.level(DIMENSION).and_then(|l| l.game_time(&*host)).unwrap_or(0).max(0) as u64;
     // FACTIONS-EVO U1 / W1-abandoned: campless windows (Factions without a camp, Reactivate).

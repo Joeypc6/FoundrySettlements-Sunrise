@@ -496,6 +496,7 @@ pub fn install(body: &mut Body, rng: &mut Rng, part: usize, item: &PartItem, set
             body.parts[g].state = State::Natural;
             body.parts[g].injuries.clear();
             body.parts[g].scar = 0.0;
+            body.parts[g].scar_marks = 0;
         }
     } else {
         let def = bionics::def(&item.item).ok_or(Refusal::UnknownItem)?;
@@ -507,6 +508,7 @@ pub fn install(body: &mut Body, rng: &mut Rng, part: usize, item: &PartItem, set
     }
     body.parts[part].injuries.clear();
     body.parts[part].scar = 0.0;
+    body.parts[part].scar_marks = 0;
     body.close_stump(part);
     if item.hp < 1.0 {
         // A part that was hurt comes back hurt (a blunt, bloodless wound of what it lacked).
