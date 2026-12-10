@@ -98,6 +98,7 @@ pub mod gore;
 pub mod garments;
 pub mod hall;
 pub mod health;
+pub mod damage_types;
 #[cfg(test)]
 mod health_tests;
 pub mod hearth;
@@ -888,6 +889,10 @@ pub trait World {
     /// When the colonist last gained new ground along its own path; `None` while it has none.
     fn walk_progress(&self, _c: ColonistId) -> Option<u64> {
         None
+    }
+    /// Consume a request to try the ordinary stuck-colonist recovery.
+    fn take_stuck_recovery_request(&mut self, _c: ColonistId) -> bool {
+        false
     }
     /// Searches the colonist's path again.
     fn repath(&mut self, _c: ColonistId) {}
