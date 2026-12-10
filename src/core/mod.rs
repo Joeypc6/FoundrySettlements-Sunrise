@@ -123,6 +123,7 @@ pub mod perish;
 pub mod permissions;
 pub mod poison;
 pub mod power;
+pub mod pvp;
 pub mod power_machines;
 pub mod work_spot;
 pub mod zone_tool;
@@ -1801,7 +1802,7 @@ pub const COOKABLE: [(&str, &str); 10] = [
 ];
 
 /// Furnace fuels a cook uses, in the order it prefers them.
-pub const FUELS: [&str; 4] = ["minecraft:coal", "minecraft:charcoal", "minecraft:oak_log", "minecraft:oak_planks"];
+pub const FUELS: [&str; 5] = ["minecraft:coal", "minecraft:charcoal", "minecraft:oak_log", "minecraft:oak_planks", animals::volatile_oil::VOLATILE_OIL];
 
 /// Crops a grower plants: seed item, crop block.
 pub const CROPS: [(&str, &str); 8] = [

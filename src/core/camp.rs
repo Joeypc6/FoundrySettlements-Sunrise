@@ -141,6 +141,8 @@ impl ZoneKind {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Zone {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
     pub id: u32,
     pub kind: ZoneKind,
     pub min: Pos,
@@ -151,7 +153,7 @@ impl Zone {
     pub fn new(id: u32, kind: ZoneKind, a: Pos, b: Pos) -> Zone {
         let min = [a[0].min(b[0]), a[1].min(b[1]), a[2].min(b[2])];
         let max = [a[0].max(b[0]), a[1].max(b[1]), a[2].max(b[2])];
-        Zone { id, kind, min, max }
+        Zone { name: None, id, kind, min, max }
     }
 
     pub fn contains(&self, p: Pos) -> bool {
@@ -1010,6 +1012,9 @@ pub struct Camp {
     /// RAIDS: the schedule, difficulty, history and the raid under way.
     #[serde(default)]
     pub raids: super::raids::RaidState,
+    /// PVP1: colony opt-in and server-observed activity timestamps.
+    #[serde(default)]
+    pub pvp: super::pvp::ColonyPvpState,
     /// RAIDS R4: the raiding groups' morale (B-downed).
     #[serde(default)]
     pub raid_ai: super::raid_ai::RaidAi,
@@ -1204,6 +1209,7 @@ impl Camp {
             mind_rules: Default::default(),
             modules: Default::default(),
             raids: Default::default(),
+            pvp: Default::default(),
             raid_ai: Default::default(),
             kidnapped: Vec::new(),
             // KIDNAP (begin)
@@ -1843,6 +1849,12 @@ impl Camp {
             result.push(p);
         }
         result
+    }
+
+    fn food_supply_containers(&self, w: &dyn World) -> Vec<Pos> {
+        self.supply_containers(w).into_iter().filter(|p| {
+            !self.machines.iter().any(|m| m.at == *p) && !self.rt.stations.contains(p) && !self.rt.smelters.contains(p)
+        }).collect()
     }
     pub(crate) fn supply_take_stage(&self, w: &dyn World, from: Pos, item: String, count: u32) -> Stage {
         let mut stage = Stage::new(from, Action::Take { from, face: Face::Up, item, count });
@@ -3592,6 +3604,15 @@ impl Camp {
                 return;
             }
         }
+        if matches!(self.colonists[i].task.as_ref().map(|t| &t.kind), Some(TaskKind::Eat)) {
+            if let Action::Take { from, .. } = &stage.action {
+                if !self.food_supply_containers(w).contains(from) {
+                    self.rt.replan = true;
+                    self.fail(i, Reason::Refused(String::from("storage unavailable")), now);
+                    return;
+                }
+            }
+        }
         if stage.colony_chest {
             if let Action::Take { from, .. } = &stage.action {
                 if !self.may_use_colony_chest(w, *from) {
@@ -4878,7 +4899,7 @@ impl Camp {
         best.map_or(planned, |(_, p)| p)
     }
 
-    /// Food in hand, else from the stockpile. A container the colonist lately failed to walk to goes
+    /// Food in hand, else from colony supply. A container the colonist lately failed to walk to goes
     /// last, but is still food the camp has; after a failed walk to eat, it waits [`BACKOFF_TICKS`].
     pub(crate) fn plan_eat(&mut self, i: usize, w: &dyn World, now: u64) -> Option<Task> {
         let id = self.colonists[i].id;
@@ -4890,13 +4911,11 @@ impl Camp {
         let near = self.center;
         let blocked = |p: Pos| self.rt.no_path.contains_key(&(id, p));
         let (src, item) = self
-            .rt
-            .stockpiles
-            .iter()
-            .filter(|&&p| !w.is_colony_storage(p) || self.may_use_colony_chest(w, p))
-            .flat_map(|&p| w.container(p).unwrap_or_default().into_keys().map(move |k| (p, k)))
+            .food_supply_containers(w)
+            .into_iter()
+            .flat_map(|p| w.container(p).unwrap_or_default().into_keys().map(move |k| (p, k)))
             .filter(|(p, k)| nutrition(k).is_some() && self.available(w, *p, k) > 0)
-            .min_by_key(|(p, k)| (blocked(*p), manhattan(*p, near), u32::MAX - nutrition(k).unwrap_or(0)))?;
+            .min_by_key(|(p, k)| (blocked(*p), !self.rt.stockpiles.contains(p), manhattan(*p, near), u32::MAX - nutrition(k).unwrap_or(0)))?;
         if blocked(src) && self.rt.eat_retry.get(&id).is_some_and(|&until| now < until) {
             return None;
         }

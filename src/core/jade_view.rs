@@ -1,14 +1,23 @@
 //! What Jade shows for colony blocks, colonists and animals, as plain data (`engine/jade.rs` sends it).
 
-use super::animals::{AnimalData, Flags};
+use super::animals::{AnimalData, Flags, Order, Owner, Trainable};
 use super::camp::{Camp, Colonist};
 use super::hall::{self, HutView, Txt};
 use super::{Line, Pos, blueprint, construction, icebox, room_info};
 
 /// The tooltip lines of one tameable animal. Filled by J1.
-pub fn lines(_flags: Flags, data: &AnimalData, _owner_name: Option<&str>, _now: u64) -> Vec<Line> {
+pub fn lines(flags: Flags, data: &AnimalData, def: Option<&super::animals::data::AnimalDef>, owner_name: Option<&str>, master_name: Option<&str>, show_details: bool, show_training: bool, now: u64) -> Vec<Line> {
     let mut out = Vec::new();
+    if flags.downed {
+        out.push(crate::line!("message.foundry_settlements.jade_animal_downed", "Downed, wakes in %s s", data.down_until.saturating_sub(now).div_ceil(20)));
+    }
     if let Some(cs) = data.corpse {
+        out.push(match super::animals::corpse::stage(&cs) {
+            super::animals::corpse::Stage::Fresh => crate::line!("message.foundry_settlements.jade_animal_corpse_fresh", "Corpse (fresh)"),
+            super::animals::corpse::Stage::Rotting => crate::line!("message.foundry_settlements.jade_animal_corpse_rotting", "Corpse (rotting)"),
+            super::animals::corpse::Stage::Dessicated => crate::line!("message.foundry_settlements.jade_animal_corpse_bones", "Corpse (bones)"),
+            super::animals::corpse::Stage::Gone => crate::line!("message.foundry_settlements.jade_animal_corpse_gone", "Corpse (gone)"),
+        });
         if cs.max_hp > 0.0 {
             out.push(crate::line!(
                 "message.foundry_settlements.jade_corpse_hp",
@@ -16,6 +25,37 @@ pub fn lines(_flags: Flags, data: &AnimalData, _owner_name: Option<&str>, _now: 
                 format!("{:.0}", cs.hp.max(0.0)),
                 format!("{:.0}", cs.max_hp)
             ));
+        }
+    }
+    if let Some(owner) = owner_name {
+        out.push(crate::line!("message.foundry_settlements.jade_animal_owner", "Tamed: %s", owner));
+    }
+    if show_details && data.owner.is_some() {
+        out.push(match data.order {
+            Order::Free => crate::line!("message.foundry_settlements.jade_animal_order_free", "Order: Free"),
+            Order::Follow => crate::line!("message.foundry_settlements.jade_animal_order_follow", "Order: Follow"),
+            Order::Stay => crate::line!("message.foundry_settlements.jade_animal_order_stay", "Order: Stay"),
+        });
+        if let Some(def) = def {
+            out.push(super::animals::hunger::hunger_stage(data, def, flags.baby).line());
+            if data.malnutrition > 0.0 {
+                out.push(crate::line!("message.foundry_settlements.jade_animal_malnutrition", "Malnutrition %s%%", format!("{:.0}", data.malnutrition.clamp(0.0, 1.0) * 100.0)));
+            }
+        }
+    }
+    if flags.mad {
+        out.push(crate::line!("message.foundry_settlements.jade_animal_provoked", "Provoked"));
+    }
+    if show_details && show_training && matches!(data.owner, Some(Owner::Colony(_))) {
+        let trained = Trainable::ALL.into_iter().filter_map(|t| {
+            let steps = super::animals::train::steps(t);
+            (data.training[t.index()] > 0).then(|| crate::line!("message.foundry_settlements.jade_animal_trained_one", "Trained: %s %s/%s", t.line(), data.training[t.index()], steps))
+        });
+        out.extend(trained);
+    }
+    if data.bonded.is_some() {
+        if let Some(master) = master_name {
+            out.push(crate::line!("message.foundry_settlements.jade_animal_bonded", "Bonded to %s", master));
         }
     }
     if let Some(body) = data.body.as_ref() {

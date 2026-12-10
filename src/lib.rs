@@ -436,6 +436,7 @@ impl Hooks for Mod {
     fn client_tick_post(&self, host: &mut dyn ClientHost, _event: &mut ClientTickPostEvent) {
         engine::placement::client_tick(host);
         engine::preview::client_tick(host);
+        engine::zone_tool::client_tick(&*host);
         engine::gore_client::client_tick(host);
         engine::animals::lying_client::client_tick(host);
         engine::burns::client_tick(host);
@@ -473,6 +474,18 @@ impl Hooks for Mod {
             return Flow::Cancel;
         }
         engine::placement::interaction_key(host, event)
+    }
+
+    fn screen_render_background(&self, host: &dyn ClientHost, event: &mut ScreenRenderBackgroundEvent<'_>) {
+        engine::zone_tool::screen_background(host, event);
+    }
+
+    fn screen_closing(&self, _host: &dyn ClientHost, event: &mut ScreenClosingEvent<'_>) {
+        engine::zone_tool::screen_closing(event);
+    }
+
+    fn screen_init_post(&self, _host: &dyn ClientHost, event: &mut ScreenInitPostEvent<'_>) {
+        engine::zone_tool::screen_init(event);
     }
 
     fn input_key(&self, host: &mut dyn ClientHost, event: &mut InputKeyEvent<'_>) {

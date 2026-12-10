@@ -80,6 +80,15 @@ pub struct Rules {
     pub draft_permission_rank: String,
     /// #192: colonists carry the downed to a bed on their own.
     pub rescue_downed: bool,
+    /// Server-level opt-in for colony-versus-colony raids.
+    pub pvp_raids_enabled: bool,
+    pub pvp_offline_protection: bool,
+    pub pvp_offline_grace_minutes: i32,
+    pub pvp_target_cooldown_hours: i32,
+    pub pvp_attacker_cooldown_hours: i32,
+    pub pvp_max_party_size: i32,
+    pub pvp_allow_arson: bool,
+    pub pvp_allow_kidnap: bool,
     // ---- end RAIDS
     // FIRE-F1
     /// Off: no sparks and no spread into colonies; lit blocks still burn out and can be fought.
@@ -383,6 +392,14 @@ impl Default for Rules {
             raid_doctors_shelter: false,
             draft_permission_rank: "officer".into(),
             rescue_downed: true,
+            pvp_raids_enabled: false,
+            pvp_offline_protection: true,
+            pvp_offline_grace_minutes: 15,
+            pvp_target_cooldown_hours: 24,
+            pvp_attacker_cooldown_hours: 6,
+            pvp_max_party_size: 8,
+            pvp_allow_arson: false,
+            pvp_allow_kidnap: true,
             // ---- end RAIDS
             // FIRE-F1
             fire_spread: true,
@@ -572,7 +589,7 @@ enum Kind {
     Choice(&'static [&'static str]),
 }
 
-const KEYS: [(&str, Kind); 209] = [
+const KEYS: [(&str, Kind); 217] = [
     ("min_colony_distance", Kind::Int(1, 200)),
     ("initial_colony_size", Kind::Int(1, 15)),
     ("max_colony_size", Kind::Int(1, 250)),
@@ -615,6 +632,14 @@ const KEYS: [(&str, Kind); 209] = [
     ("raid_doctors_shelter", Kind::Bool),
     ("draft_permission_rank", Kind::Choice(&["owner", "officer", "friend"])),
     ("rescue_downed", Kind::Bool),
+    ("pvp_raids_enabled", Kind::Bool),
+    ("pvp_offline_protection", Kind::Bool),
+    ("pvp_offline_grace_minutes", Kind::Int(0, 1440)),
+    ("pvp_target_cooldown_hours", Kind::Int(0, 87600)),
+    ("pvp_attacker_cooldown_hours", Kind::Int(0, 87600)),
+    ("pvp_max_party_size", Kind::Int(1, 64)),
+    ("pvp_allow_arson", Kind::Bool),
+    ("pvp_allow_kidnap", Kind::Bool),
     // ---- end RAIDS
     // FIRE-F1
     ("fire_spread", Kind::Bool),
@@ -836,6 +861,10 @@ impl Rules {
             "raid_max_raiders" => &mut self.raid_max_raiders,
             "raid_min_nights" => &mut self.raid_min_nights,
             "raid_average_nights" => &mut self.raid_average_nights,
+            "pvp_offline_grace_minutes" => &mut self.pvp_offline_grace_minutes,
+            "pvp_target_cooldown_hours" => &mut self.pvp_target_cooldown_hours,
+            "pvp_attacker_cooldown_hours" => &mut self.pvp_attacker_cooldown_hours,
+            "pvp_max_party_size" => &mut self.pvp_max_party_size,
             "fire_spread_percent" => &mut self.fire_spread_percent,
             "burn_severity_percent" => &mut self.burn_severity_percent,
             "filth_tracking_percent" => &mut self.filth_tracking_percent,
@@ -952,6 +981,10 @@ impl Rules {
             "raid_break_doors" => &mut self.raid_break_doors,
             "raid_doctors_shelter" => &mut self.raid_doctors_shelter,
             "rescue_downed" => &mut self.rescue_downed,
+            "pvp_raids_enabled" => &mut self.pvp_raids_enabled,
+            "pvp_offline_protection" => &mut self.pvp_offline_protection,
+            "pvp_allow_arson" => &mut self.pvp_allow_arson,
+            "pvp_allow_kidnap" => &mut self.pvp_allow_kidnap,
             "fire_spread" => &mut self.fire_spread,
             "arson" => &mut self.arson,
             "fire_burns" => &mut self.fire_burns,

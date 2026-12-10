@@ -7,6 +7,10 @@ use crate::engine::world::SunriseWorld;
 use crate::engine::state::Cargo;
 use mod_api::*;
 
+fn reusable_tool(item: &str) -> bool {
+    item == "minecraft:brush"
+}
+
 fn game_time(host: &dyn Host) -> u64 {
     host.level(crate::engine::DIMENSION)
         .and_then(|l| l.game_time(host))
@@ -136,11 +140,25 @@ pub fn gather(w: &mut SunriseWorld<'_, '_>, c: ColonistId, animal: EntityRef, pr
     let staged = if wasted {
         None
     } else {
-        let products: Vec<ItemStack> = make_stack(&*host, &product.result, product.count)
-            .into_iter()
-            .chain(product.extra.iter().filter_map(|e| make_stack(&*host, &e.item, e.count)))
-            .collect();
-        Some(stage_products(&*host, w.cargo.get(&colonist_uuid), need_tool, &products)?)
+        let mut products = Vec::new();
+        products.push(make_stack(&*host, &product.result, product.count)
+            .ok_or_else(|| Reason::Refused("invalid animal product".into()))?);
+        for extra in &product.extra {
+            products.push(make_stack(&*host, &extra.item, extra.count)
+                .ok_or_else(|| Reason::Refused("invalid animal product".into()))?);
+        }
+        let mut staged = Cargo { stacks: w.cargo.get(&colonist_uuid).map(|c| c.stacks.clone()).unwrap_or_default(), ..Default::default() };
+        if reusable_tool(need_tool) {
+            let brush = staged.take_one(&*host, need_tool).ok_or_else(|| Reason::WaitingFor(need_tool.to_owned()))?;
+            let worn = brush.hurt_and_break(host, w.level, 1, None)
+                .map_err(|_| Reason::Refused("brush wear failed".into()))?;
+            if let Some(worn) = worn {
+                if staged.inv_add(&*host, &worn) != worn.count() {
+                    return Err(Reason::NoStorageSpace);
+                }
+            }
+        }
+        Some(stage_products(&*host, Some(&staged), if reusable_tool(need_tool) { "" } else { need_tool }, &products)?)
     };
 
     let next_due = core_gather::next_due_at(now, &product, &data, &def, flags.baby, settings.hunger);
@@ -202,7 +220,15 @@ pub fn interact(host: &mut HostSide<'_>, event: &mut EntityInteractEvent<'_>) ->
 
     if product.tool.as_deref().is_some_and(|t| !t.is_empty()) && player.game_mode(&*host) != Some(GameMode::Creative) {
         if let (Some(living), Some(stack)) = (host.living(player.entity()), event.stack) {
-            let _ = living.set_hand_item(host, event.hand, stack.clone().shrink(1));
+            if product.tool.as_deref().is_some_and(reusable_tool) {
+                let level = host.level(crate::engine::DIMENSION)?;
+                let worn = stack.hurt_and_break(host, level, 1, Some(player)).ok()?;
+                if living.set_hand_item(host, event.hand, worn) != Ok(true) {
+                    return None;
+                }
+            } else {
+                let _ = living.set_hand_item(host, event.hand, stack.clone().shrink(1));
+            }
         }
     }
 
@@ -246,4 +272,14 @@ pub(crate) fn probe(id: u32) {
     let _ = super::table::get(id);
     let _ = super::tame::snapshot_settings();
     let _ = super::tame::colonist_skill(u128::from(id));
+}
+
+#[cfg(test)]
+mod brush_tests {
+    #[test]
+    fn brushing_preserves_the_tool_but_other_inputs_are_consumed() {
+        assert!(super::reusable_tool("minecraft:brush"));
+        assert!(!super::reusable_tool("minecraft:bucket"));
+        assert!(!super::reusable_tool("minecraft:bowl"));
+    }
 }
