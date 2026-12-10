@@ -5,9 +5,24 @@ use crate::core::claims::{self, Claim};
 use crate::core::camp::ZoneKind;
 use crate::engine::state::{self, Deferred, State};
 use mod_api::*;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 
-static CURSOR: AtomicUsize = AtomicUsize::new(0);
+const MINE_BUDGET: u64 = 64;
+static MINE_CURSOR: AtomicU64 = AtomicU64::new(0);
+static CHUNK_CURSOR: AtomicU64 = AtomicU64::new(0);
+
+fn span(min: [i32; 3], max: [i32; 3]) -> Option<[u64; 3]> {
+    let mut size = [0; 3];
+    for i in 0..3 { size[i] = u64::try_from(i64::from(max[i]) - i64::from(min[i]) + 1).ok()?; }
+    size[0].checked_mul(size[1])?.checked_mul(size[2])?;
+    Some(size)
+}
+
+fn rotating_indices(cursor: &AtomicU64, total: u64, budget: u64) -> impl Iterator<Item = u64> {
+    let count = total.min(budget);
+    let start = if total == 0 { 0 } else { cursor.fetch_add(count, Ordering::Relaxed) % total };
+    (0..count).map(move |i| (start + i) % total)
+}
 
 pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State, _now: u64) {
     let rules = Settings::of(&state.rules);
@@ -19,36 +34,53 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State,
         }
         return;
     }
-    for camp in &mut state.camps {
-        let zones: Vec<_> = camp.zones.iter().filter(|z| z.kind == ZoneKind::Mine).map(|z| (z.min, z.max)).collect();
-        for (min, max) in zones {
-            for y in min[1]..=max[1] {
-                for x in min[0]..=max[0] {
-                    for z in min[2]..=max[2] {
-                        let pos = [x, y, z];
-                        if camp.infest_sites.iter().any(|s| s.kind == SiteKind::Nest && s.cells.contains(&pos)) { continue; }
-                        let cells = infest::sites::flood_nest(pos, &|p| !camp.infest_sites.iter().any(|s| s.kind == SiteKind::Nest && s.cells.contains(&p)) && level.block_state(&*host, p).and_then(|s| s.block().id(&*host)).is_some_and(infest::is_infested_block));
-                        if !cells.is_empty() {
-                            infest::sites::register_nest(camp, cells, &rules);
-                            state.dirty = true;
-                        }
-                    }
+    let total = state.camps.iter().flat_map(|c| &c.zones).filter(|z| z.kind == ZoneKind::Mine)
+        .filter_map(|z| span(z.min, z.max)).fold(0u64, |n, s| n.saturating_add(s[0] * s[1] * s[2]));
+    for mut offset in rotating_indices(&MINE_CURSOR, total, MINE_BUDGET) {
+        'find: for camp in &mut state.camps {
+            for zone in camp.zones.iter().filter(|z| z.kind == ZoneKind::Mine) {
+                let Some(s) = span(zone.min, zone.max) else { continue };
+                let volume = s[0] * s[1] * s[2];
+                if offset >= volume { offset -= volume; continue; }
+                let pos = [
+                    (i64::from(zone.min[0]) + (offset % s[0]) as i64) as i32,
+                    (i64::from(zone.min[1]) + ((offset / s[0]) % s[1]) as i64) as i32,
+                    (i64::from(zone.min[2]) + (offset / (s[0] * s[1])) as i64) as i32,
+                ];
+                if !level.is_loaded(&*host, pos) || camp.infest_sites.iter().any(|s| s.kind == SiteKind::Nest && s.cells.contains(&pos)) { break 'find; }
+                let cells = infest::sites::flood_nest(pos, &|p| level.is_loaded(&*host, p) && !camp.infest_sites.iter().any(|s| s.kind == SiteKind::Nest && s.cells.contains(&p)) && level.block_state(&*host, p).and_then(|s| s.block().id(&*host)).is_some_and(infest::is_infested_block));
+                if !cells.is_empty() {
+                    infest::sites::register_nest(camp, cells, &rules);
+                    state.dirty = true;
                 }
+                break 'find;
             }
         }
     }
-    let mut chunks = Vec::new();
-    for (i, camp) in state.camps.iter().enumerate() {
+    let count = |camp: &crate::core::camp::Camp| {
+        let radius = i64::from(camp.claim_radius).max(0) as u64;
+        (radius * 2 + 1).saturating_pow(2)
+    };
+    let total = state.camps.iter().fold(0u64, |n, c| n.saturating_add(count(c)));
+    let Some(mut offset) = rotating_indices(&CHUNK_CURSOR, total, 1).next() else { return };
+    let mut selected = None;
+    for (index, camp) in state.camps.iter().enumerate() {
+        let n = count(camp);
+        if offset >= n { offset -= n; continue; }
         let claim = Claim::of(camp);
         let [cx, cz] = claims::chunk(claim.heart());
-        for x in cx - claim.radius..=cx + claim.radius {
-            for z in cz - claim.radius..=cz + claim.radius { chunks.push((i, x, z)); }
-        }
+        let radius = i64::from(claim.radius).max(0);
+        let width = (radius * 2 + 1) as u64;
+        let x = i64::from(cx) - radius + (offset / width) as i64;
+        let z = i64::from(cz) - radius + (offset % width) as i64;
+        if let (Ok(x), Ok(z)) = (i32::try_from(x), i32::try_from(z)) { selected = Some((index, x, z)); }
+        break;
     }
-    if chunks.is_empty() { return; }
-    let (index, x, z) = chunks[CURSOR.fetch_add(1, Ordering::Relaxed) % chunks.len()];
-    let min = [x * 16, i32::MIN, z * 16];
-    let max = [x * 16 + 16, i32::MAX, z * 16 + 16];
+    let Some((index, x, z)) = selected else { return };
+    let (Some(bx), Some(bz)) = (x.checked_mul(16), z.checked_mul(16)) else { return };
+    if !level.is_loaded(&*host, [bx, 0, bz]) { return; }
+    let min = [bx, i32::MIN, bz];
+    let max = [bx.saturating_add(16), i32::MAX, bz.saturating_add(16)];
     let Some(entities) = level.block_entities(&*host, min, max) else { return };
     let camp = &mut state.camps[index];
     let before = camp.infest_sites.len();
@@ -111,11 +143,24 @@ pub fn note(host: &mut dyn ServerHost, state: &mut State, note: &Note) {
     }
 }
 
-pub fn reset() { CURSOR.store(0, Ordering::Relaxed); }
+pub fn reset() { MINE_CURSOR.store(0, Ordering::Relaxed); CHUNK_CURSOR.store(0, Ordering::Relaxed); }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rotating_scans_stay_within_budget_and_cover_all_positions() {
+        let cursor = AtomicU64::new(0);
+        let mut seen = std::collections::HashSet::new();
+        for _ in 0..3 {
+            let batch: Vec<_> = rotating_indices(&cursor, 150, MINE_BUDGET).collect();
+            assert!(batch.len() <= MINE_BUDGET as usize);
+            seen.extend(batch);
+        }
+        assert_eq!(seen.len(), 150);
+        assert_eq!(rotating_indices(&cursor, 0, MINE_BUDGET).count(), 0);
+    }
 
     #[test]
     fn reads_spawn_data_but_ignores_other_entities() {
