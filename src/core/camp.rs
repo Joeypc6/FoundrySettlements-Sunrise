@@ -1844,6 +1844,12 @@ impl Camp {
         }
         result
     }
+
+    fn food_supply_containers(&self, w: &dyn World) -> Vec<Pos> {
+        self.supply_containers(w).into_iter().filter(|p| {
+            !self.machines.iter().any(|m| m.at == *p) && !self.rt.stations.contains(p) && !self.rt.smelters.contains(p)
+        }).collect()
+    }
     pub(crate) fn supply_take_stage(&self, w: &dyn World, from: Pos, item: String, count: u32) -> Stage {
         let mut stage = Stage::new(from, Action::Take { from, face: Face::Up, item, count });
         stage.colony_chest = w.is_colony_storage(from) && (self.rt.stockpiles.contains(&from) || (!self.orders.iter().any(|o| o.staging == Some(from)) && !self.machines.iter().any(|m| m.at == from) && !self.rt.stations.contains(&from) && !self.rt.smelters.contains(&from) && !self.workplaces.iter().any(|wp| wp.station == from)));
@@ -3592,6 +3598,15 @@ impl Camp {
                 return;
             }
         }
+        if matches!(self.colonists[i].task.as_ref().map(|t| &t.kind), Some(TaskKind::Eat)) {
+            if let Action::Take { from, .. } = &stage.action {
+                if !self.food_supply_containers(w).contains(from) {
+                    self.rt.replan = true;
+                    self.fail(i, Reason::Refused(String::from("storage unavailable")), now);
+                    return;
+                }
+            }
+        }
         if stage.colony_chest {
             if let Action::Take { from, .. } = &stage.action {
                 if !self.may_use_colony_chest(w, *from) {
@@ -4878,7 +4893,7 @@ impl Camp {
         best.map_or(planned, |(_, p)| p)
     }
 
-    /// Food in hand, else from the stockpile. A container the colonist lately failed to walk to goes
+    /// Food in hand, else from colony supply. A container the colonist lately failed to walk to goes
     /// last, but is still food the camp has; after a failed walk to eat, it waits [`BACKOFF_TICKS`].
     pub(crate) fn plan_eat(&mut self, i: usize, w: &dyn World, now: u64) -> Option<Task> {
         let id = self.colonists[i].id;
@@ -4890,13 +4905,11 @@ impl Camp {
         let near = self.center;
         let blocked = |p: Pos| self.rt.no_path.contains_key(&(id, p));
         let (src, item) = self
-            .rt
-            .stockpiles
-            .iter()
-            .filter(|&&p| !w.is_colony_storage(p) || self.may_use_colony_chest(w, p))
-            .flat_map(|&p| w.container(p).unwrap_or_default().into_keys().map(move |k| (p, k)))
+            .food_supply_containers(w)
+            .into_iter()
+            .flat_map(|p| w.container(p).unwrap_or_default().into_keys().map(move |k| (p, k)))
             .filter(|(p, k)| nutrition(k).is_some() && self.available(w, *p, k) > 0)
-            .min_by_key(|(p, k)| (blocked(*p), manhattan(*p, near), u32::MAX - nutrition(k).unwrap_or(0)))?;
+            .min_by_key(|(p, k)| (blocked(*p), !self.rt.stockpiles.contains(p), manhattan(*p, near), u32::MAX - nutrition(k).unwrap_or(0)))?;
         if blocked(src) && self.rt.eat_retry.get(&id).is_some_and(|&until| now < until) {
             return None;
         }
