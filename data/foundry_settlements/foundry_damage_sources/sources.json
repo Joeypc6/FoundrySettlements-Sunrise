@@ -1,0 +1,107 @@
+{
+    "minecraft:arrow":  {
+                            "profile":  "foundry_settlements:stab"
+                        },
+    "minecraft:trident":  {
+                              "profile":  "foundry_settlements:stab"
+                          },
+    "minecraft:thrown":  {
+                             "profile":  "foundry_settlements:stab"
+                         },
+    "minecraft:spit":  {
+                           "profile":  "foundry_settlements:stab"
+                       },
+    "minecraft:mob_projectile":  {
+                                     "profile":  "foundry_settlements:stab"
+                                 },
+    "minecraft:in_fire":  {
+                              "profile":  "foundry_settlements:burn"
+                          },
+    "minecraft:on_fire":  {
+                              "profile":  "foundry_settlements:burn"
+                          },
+    "minecraft:lava":  {
+                           "profile":  "foundry_settlements:burn"
+                       },
+    "minecraft:hot_floor":  {
+                                "profile":  "foundry_settlements:burn"
+                            },
+    "minecraft:lightning_bolt":  {
+                                     "profile":  "foundry_settlements:burn"
+                                 },
+    "minecraft:fireball":  {
+                               "profile":  "foundry_settlements:burn"
+                           },
+    "minecraft:unattributed_fireball":  {
+                                            "profile":  "foundry_settlements:burn"
+                                        },
+    "minecraft:campfire":  {
+                               "profile":  "foundry_settlements:burn"
+                           },
+    "minecraft:explosion":  {
+                                "profile":  "foundry_settlements:blunt"
+                            },
+    "minecraft:player_explosion":  {
+                                       "profile":  "foundry_settlements:blunt"
+                                   },
+    "minecraft:fall":  {
+                           "profile":  "foundry_settlements:blunt"
+                       },
+    "minecraft:fly_into_wall":  {
+                                    "profile":  "foundry_settlements:blunt"
+                                },
+    "minecraft:falling_block":  {
+                                    "profile":  "foundry_settlements:blunt"
+                                },
+    "minecraft:falling_anvil":  {
+                                    "profile":  "foundry_settlements:blunt"
+                                },
+    "minecraft:cactus":  {
+                             "profile":  "foundry_settlements:blunt"
+                         },
+    "minecraft:sweet_berry_bush":  {
+                                       "profile":  "foundry_settlements:blunt"
+                                   },
+    "minecraft:thorns":  {
+                             "profile":  "foundry_settlements:blunt"
+                         },
+    "minecraft:stalagmite":  {
+                                 "profile":  "foundry_settlements:blunt"
+                             },
+    "minecraft:cramming":  {
+                               "profile":  "foundry_settlements:blunt"
+                           },
+    "minecraft:drown":  {
+                            "special":  "diffuse"
+                        },
+    "minecraft:starve":  {
+                             "special":  "diffuse"
+                         },
+    "minecraft:freeze":  {
+                             "special":  "diffuse"
+                         },
+    "minecraft:magic":  {
+                            "special":  "diffuse"
+                        },
+    "minecraft:wither":  {
+                             "special":  "diffuse"
+                         },
+    "minecraft:dragon_breath":  {
+                                    "special":  "diffuse"
+                                },
+    "minecraft:indirect_magic":  {
+                                     "special":  "diffuse"
+                                 },
+    "minecraft:sonic_boom":  {
+                                 "special":  "diffuse"
+                             },
+    "minecraft:generic_kill":  {
+                                   "special":  "instant"
+                               },
+    "minecraft:out_of_world":  {
+                                   "special":  "instant"
+                               },
+    "minecraft:outside_border":  {
+                                     "special":  "instant"
+                                 }
+}

@@ -1053,6 +1053,9 @@ pub trait World {
         let _ = c;
         Vec::new()
     }
+    fn hit_kind(&self, hit: &Hit) -> body::HitKind {
+        body::damage_kind(&hit.source, hit.weapon.as_deref(), hit.attacker.as_deref())
+    }
     /// Armour points and toughness worn per slot, in `Slot::ARMOUR` order; `None` where unknown (a hit
     /// then lands with the vanilla result).
     fn armour(&self, c: ColonistId) -> Option<[(f32, f32); 4]> {
@@ -1130,6 +1133,8 @@ pub trait World {
         true
     }
     /// Looses one `arrow` from the colonist's cargo at `from` with `velocity` (blocks per tick).
+    fn ranged_profile(&self, _item: &str) -> Option<weapon_profiles::Profile> { None }
+
     fn shoot(&mut self, c: ColonistId, from: Vec3, velocity: Vec3, arrow: &str, weapon: &str, wear: i32) -> Result<(), Reason> {
         let _ = (c, from, velocity, arrow, weapon, wear);
         Err(Reason::Refused("shooting unsupported".into()))
@@ -1896,6 +1901,7 @@ pub const CROPS: [(&str, &str); 9] = [
 // RC2 traders and RC3 events.
 pub mod events;
 pub mod traders;
+pub mod titles;
 
 #[cfg(test)]
 mod trade_tests;

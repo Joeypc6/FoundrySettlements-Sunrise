@@ -22,6 +22,7 @@ struct Mock {
     shot_meta: Vec<(String, String)>,
     missing_ranged_identity: bool,
     ranged_identity_offset: u128,
+    ranged_profiles: HashMap<String, weapon_profiles::Profile>,
     stowed_ranged: HashMap<ColonistId, String>,
     refuse_ranged_switch: bool,
     time: u64,
@@ -208,6 +209,9 @@ impl World for Mock {
     }
     fn item_in_tag(&self, item: &str, tag: &str) -> bool {
         tag == crate::core::ranged::WEAPONS && matches!(item, "minecraft:bow" | "minecraft:crossbow")
+    }
+    fn ranged_profile(&self, item: &str) -> Option<weapon_profiles::Profile> {
+        self.ranged_profiles.get(item).cloned()
     }
     fn shoot(&mut self, c: ColonistId, _from: Vec3, velocity: Vec3, arrow: &str, weapon: &str, wear: i32) -> Result<(), Reason> {
         self.consume(c, arrow)?;
@@ -1255,6 +1259,23 @@ fn camp_with(n: usize, m: &mut Mock) -> Camp {
     camp
 }
 
+#[test]
+fn research_note_stock_matches_unreserved_research_cost() {
+    let mut world = Mock::default();
+    let mut camp = camp_with(0, &mut world);
+    camp.rt.stockpiles = vec![STOCK];
+    let branches = research_tree::visible_branches(&camp);
+    let (tab, index, node) = branches.iter().enumerate().flat_map(|(tab, branch)| research_tree::tree().in_branch(&branch.id).enumerate().map(move |(index, node)| (tab, index, node)))
+        .find(|(_, index, node)| *index < 200 && node.costs.first().is_some_and(|c| c.item.is_some())).unwrap();
+    let item = node.costs[0].item.as_ref().unwrap().clone();
+    camp.research.view = (tab as u8, index as u8 + 1);
+    world.containers.get_mut(&STOCK).unwrap().insert(item.clone(), 10);
+    camp.rt.reserved.insert((STOCK, item), 4);
+    let counts = ui::research::selected_stock(&camp, &world);
+    assert_eq!(counts[0], 6);
+    assert_eq!(counts[0], research_tree::have(&camp, &world, &node.costs[0]));
+}
+
 fn run(camp: &mut Camp, m: &mut Mock, ticks: u64, until: impl Fn(&Camp, &Mock) -> bool) -> bool {
     for _ in 0..ticks {
         camp.tick(m);
@@ -1418,6 +1439,7 @@ fn grower_plants_and_harvests() {
     }
     let harvested = run(&mut camp, &mut m, 3000, |_, m| m.containers[&STOCK].get("minecraft:wheat").copied() == Some(6));
     assert!(harvested, "the harvest was stored: {:?}", m.containers[&STOCK]);
+    assert_eq!(camp.colonists[0].title_progress.counters.get("crops_harvested"), Some(&3));
     // Let the replanting finish: one seed per planting, no double plants.
     run(&mut camp, &mut m, 600, |_, _| false);
     assert_eq!(m.containers[&STOCK].get("minecraft:wheat_seeds"), Some(&2));
@@ -2055,6 +2077,7 @@ fn doctor_treats_an_injured_colonist() {
     stock(&mut m, "minecraft:golden_apple", 1);
     let healed = run(&mut camp, &mut m, 2000, |c, _| c.colonists[1].body.needing_tend().is_empty());
     assert!(healed, "{}", camp.colonists[0].status);
+    assert_eq!(camp.colonists[0].title_progress.counters.get("patients_treated"), Some(&1));
     let p = &camp.colonists[1];
     assert!(remembers(p, |e| matches!(e, EventKind::Treated { .. })));
     assert!(p.bonds.colonist(doc.0) > 0, "the patient likes the doctor");
@@ -4060,4 +4083,17 @@ fn by_name_matches_underscore_for_spaced_captive_name() {
     assert_eq!(camp.by_name("Pillager 6"), Some(id));
     assert_eq!(camp.by_name("Pillager_6"), Some(id));
     assert_eq!(camp.by_name("pillager_6"), Some(id));
+}
+
+#[test]
+fn title_progress_survives_colonist_save_and_defaults_for_old_saves() {
+    let mut world = Mock::default();
+    let mut camp = camp_with(1, &mut world);
+    camp.colonists[0].title_progress.record("blocks_built", 7, 4);
+    let mut saved = serde_json::to_value(&camp.colonists[0]).unwrap();
+    let loaded: camp::Colonist = serde_json::from_value(saved.clone()).unwrap();
+    assert_eq!(loaded.title_progress, camp.colonists[0].title_progress);
+    saved.as_object_mut().unwrap().remove("title_progress");
+    let old: camp::Colonist = serde_json::from_value(saved).unwrap();
+    assert_eq!(old.title_progress, titles::TitleProgress::default());
 }

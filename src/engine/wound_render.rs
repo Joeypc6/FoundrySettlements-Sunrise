@@ -129,7 +129,7 @@ fn draw_pass(draw: &mut dyn BlockEntityDrawContext, root: &ModelPart, look: &Loo
         let visual = WoundVisual { kind, severe: wire.severe, tended: wire.tended, seed: wire.seed, area: target.area };
         for layer in wound_layers::layers(visual, gore) {
             if !allowed(layer.surface, pass, clothes, armour) { continue; }
-            let depth = if pass == Pass::Skin { 0.03 } else { 0.75 };
+            let depth = if pass == Pass::Skin { if wire.kind == WireKind::Infection { 0.029 } else { 0.03 } } else { 0.75 };
             let dx = (f32::from(wire.seed & 3) - 1.5) * 0.12;
             let dy = (f32::from((wire.seed >> 2) & 3) - 1.5) * 0.12;
             draw.push();

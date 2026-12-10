@@ -45,6 +45,36 @@ pub fn material_stack(host: &dyn Host, stack: &ItemStack, material_id: &str) -> 
     with_material(host, &ItemResource::of(stack), material_id)?.to_stack(stack.count())
 }
 
+fn material_text(material: &sculpture_materials::SculptureMaterial) -> Text {
+    let id = material.material_key.as_deref().unwrap_or(&material.item);
+    let (namespace, path) = id.split_once(':').unwrap_or(("minecraft", id));
+    Text::translate_with_fallback(&format!("material.{namespace}.{path}"), &material.label, vec![])
+}
+
+/// Names a crafted stack without replacing a pre-existing item or custom name.
+pub fn name_material_stack(host: &dyn Host, stack: &mut ItemStack, material_id: &str) -> Option<()> {
+    let material = sculpture_materials::resolve(material_id)?;
+    if stack.item_name(host).ok()?.is_some() { return Some(()); }
+    let item = stack.item().id(host)?;
+    let (namespace, path) = item.split_once(':')?;
+    let base = Text::translate_with_fallback(&format!("block.{namespace}.{path}"), path.replace('_', " "), vec![]);
+    let name = super::lang::trt("item.foundry_settlements.material_name", "%s %s", vec![material_text(&material), base]);
+    stack.set_item_name(host, Some(&name)).ok()?;
+    Some(())
+}
+
+pub fn tooltip(host: &dyn ClientHost, event: &mut ItemTooltipEvent<'_>) {
+    if !event.display.shows(CUSTOM_DATA) { return; }
+    let Some(stack) = event.stack.project() else { return };
+    let Some(id) = resource_material(host, &ItemResource::of(&stack)).ok().flatten() else { return };
+    let label = sculpture_materials::resolve(&id).map(|m| material_text(&m)).unwrap_or_else(|| {
+        let (namespace, path) = id.split_once(':').unwrap_or(("foundry_settlements", &id));
+        Text::translate_with_fallback(format!("material.{namespace}.{path}"), path.replace('_', " "), vec![])
+    });
+    let line = super::lang::trt("tooltip.foundry_settlements.material", "Material: %s", vec![label]);
+    let _ = event.lines.push(line, u32::MAX);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -91,5 +121,13 @@ mod tests {
         for value in ["", "wood", "STONE", "no_such_material"] {
             assert!(with_material(&host, &plain, value).is_none());
         }
+    }
+
+    #[test]
+    fn material_text_uses_namespaced_translation_and_registry_label() {
+        let material = sculpture_materials::resolve("gold").unwrap();
+        assert_eq!(material_text(&material), Text::translate_with_fallback("material.foundry_settlements.gold", "gold", vec![]));
+        let material = sculpture_materials::resolve("granite").unwrap();
+        assert_eq!(material_text(&material), Text::translate_with_fallback("material.minecraft.granite", "granite", vec![]));
     }
 }
