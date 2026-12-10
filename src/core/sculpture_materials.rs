@@ -22,6 +22,8 @@ pub struct MaterialRow {
     #[serde(default)]
     pub label: String,
     pub item: String,
+    #[serde(default)]
+    pub material_key: Option<String>,
     pub category: String,
     #[serde(default = "default_volume")]
     pub volume: u32,
@@ -43,6 +45,7 @@ pub struct SculptureMaterial {
     pub id: String,
     pub label: String,
     pub item: String,
+    pub material_key: Option<String>,
     pub category: Material,
     pub volume: u32,
     pub beauty_factor: f32,
@@ -116,6 +119,7 @@ pub fn all() -> Vec<SculptureMaterial> {
             id: key.clone(),
             label,
             item: row.item,
+            material_key: row.material_key,
             category: parse_category(&row.category),
             volume: row.volume.max(1),
             beauty_factor: row.beauty_factor,
@@ -147,6 +151,7 @@ pub fn all() -> Vec<SculptureMaterial> {
             id: key.clone(),
             label: key.replace('_', " "),
             item: ore.drop_item.clone(),
+            material_key: Some(ore.drop_item.clone()),
             category: Material::Metal,
             volume: 1,
             beauty_factor,
@@ -182,12 +187,29 @@ pub fn for_category(material: Material) -> SculptureMaterial {
         id: material.name().to_owned(),
         label: material.name().to_owned(),
         item: material.item().to_owned(),
+        material_key: None,
         category: material,
         volume: material.volume(),
         beauty_factor: material.beauty_factor(),
         tint: NO_TINT,
         slot: 0,
     })
+}
+
+impl SculptureMaterial {
+    pub fn properties<'a>(&self, data: &'a super::materials::MaterialData) -> Option<&'a super::materials::Material> {
+        data.get(self.material_key.as_deref().unwrap_or(&self.item))
+    }
+
+    pub fn beauty(&self, size: super::sculpture::Size, quality: super::sculpture::Quality, data: &super::materials::MaterialData) -> i32 {
+        let (factor, offset) = self.properties(data).map(|p| (p.beauty_factor, p.beauty_offset)).unwrap_or((self.beauty_factor, 0.0));
+        ((size.base_beauty() * factor + offset) * quality.beauty_factor()).round() as i32
+    }
+
+    pub fn work_ticks(&self, size: super::sculpture::Size, data: &super::materials::MaterialData) -> u32 {
+        let factor = self.properties(data).map_or(1.0, |p| p.work_to_make_factor);
+        (size.work_ticks() as f32 * factor).round().max(1.0) as u32
+    }
 }
 
 /// Resolves an optional `material_id` with fallback to the legacy `Material` category.
