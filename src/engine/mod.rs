@@ -23,6 +23,7 @@ pub mod damage;
 pub mod deconstruct;
 // FACTIONS-EVO WS
 pub mod events;
+pub mod event_structures;
 pub mod evolution;
 pub mod regions;
 // FACTIONS-EVO S2
