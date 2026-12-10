@@ -373,6 +373,32 @@ fn research_layout_uses_available_screen_and_keeps_note_on_map() {
 }
 
 #[test]
+fn research_client_controls_follow_branch_and_note_visibility() {
+    let mut view = sample_research(false, Some(1), NodeState::Running(45));
+    let env = Env { measure: &measure, tr: &|_| None, pointer: [0.0, 0.0], pressed: None };
+    let bounds = compose::research_map_bounds([427.0, 240.0]);
+    let mut viewport = compose::research_map::Viewport::default();
+    let Body::Research(r) = &view.body else { panic!("research") };
+    assert!(viewport.center_running(r, bounds));
+    let frame = compose::compose_research(&view, 0, viewport, &env);
+    assert!(frame.hits.iter().any(|h| h.target == Target::ResearchJumpRunning && h.enabled));
+    assert!(frame.hits.iter().any(|h| h.target == Target::ResearchCloseNote && h.enabled));
+    let Body::Research(r) = &mut view.body else { panic!("research") };
+    r.detail = None;
+    r.selected = None;
+    let frame = compose::compose_research(&view, 0, viewport, &env);
+    assert!(!frame.hits.iter().any(|h| h.target == Target::ResearchCloseNote));
+    assert!(frame.hits.iter().any(|h| matches!(h.target, Target::Send(id) if id.act == Act::ResearchSelect)));
+    let Body::Research(r) = &mut view.body else { panic!("research") };
+    r.branch = 1;
+    let before = viewport;
+    assert!(!viewport.center_running(r, bounds));
+    assert_eq!(viewport, before);
+    let frame = compose::compose_research(&view, 0, viewport, &env);
+    assert!(frame.hits.iter().any(|h| h.target == Target::ResearchJumpRunning && !h.enabled));
+}
+
+#[test]
 fn research_rows_draw_their_state() {
     let f = run(&sample_research(true, Some(1), NodeState::Running(45)), 0, [0.0, 0.0]);
     assert!(f.list.is_none());

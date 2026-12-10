@@ -77,6 +77,9 @@ fn compose_with_viewport(view: &View, scroll: usize, viewport: Option<research_m
         let close = c.key("screen.foundry_settlements.close");
         let back_target = Target::Send(c.id(Act::Back, 0));
         let close_target = Target::Send(c.id(Act::Close, 0));
+        let jump = c.key("ui.foundry_settlements.research_jump_running");
+        let running = matches!(&view.body, Body::Research(r) if r.graph.nodes.iter().any(|n| n.card.branch == r.branch && matches!(n.state, NodeState::Running(_))));
+        c.small_button([(size[0] - 140.0) / 2.0, y, 140.0, BUTTON_H], &jump, running, Target::ResearchJumpRunning, None, false);
         c.small_button([44.0, y, 86.0, BUTTON_H], &back, true, back_target, None, false);
         c.small_button([size[0] - 110.0, y, 86.0, BUTTON_H], &close, true, close_target, None, false);
     } else { c.paper_footer(true); }
@@ -470,7 +473,9 @@ impl C<'_> {
             }
             y += 9.0;
         }
-        let rect = [rx, bottom - BUTTON_H, DETAIL_W, BUTTON_H];
+        let close = self.key("screen.foundry_settlements.close");
+        self.small_button([rx + DETAIL_W - 20.0, bottom - BUTTON_H, 20.0, BUTTON_H], "X", true, Target::ResearchCloseNote, Some(close), false);
+        let rect = [rx, bottom - BUTTON_H, DETAIL_W - 24.0, BUTTON_H];
         match d.state {
             NodeState::Available => {
                 let label = self.key("ui.foundry_settlements.research_start_button");

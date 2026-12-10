@@ -85,6 +85,7 @@ struct Ui {
     research_viewport: compose::research_map::Viewport,
     research_redraw_pending: bool,
     research_initialized: bool,
+    research_drag_allowed: bool,
 }
 
 /// The window open on this client (the wheel hook has no handle on it).
@@ -139,6 +140,7 @@ pub(crate) fn create(_host: &dyn ClientHost, open: MenuScreenOpen<'_>) -> Option
         research_viewport,
         research_initialized,
         research_redraw_pending: false,
+        research_drag_allowed: false,
     }));
     *ACTIVE.lock().unwrap_or_else(|e| e.into_inner()) = Some(ui.clone());
     let layout = MenuScreenLayout {
@@ -242,6 +244,7 @@ fn press(ui: &Arc<Mutex<Ui>>, host: &dyn ClientHost, origin: [f32; 2], at: [f32;
     let mut ui = ui.lock().ok()?;
     resize_viewport(&mut ui, gui_size.map(|v| v as f32));
     let at = pointer_at(matches!(ui.view.body, Body::BuildPalette(_) | Body::Research(_)), origin, at);
+    ui.research_drag_allowed = !right && matches!(ui.view.body, Body::Research(_)) && research_map_contains(&ui, at);
     let measure = |s: &str| host.text_width(&Text::literal(s)) as f32;
     let frame = frame_of(&mut ui, host, &measure, at, host.millis());
     let Some(hit) = frame.hit_at(at).cloned() else {
@@ -289,6 +292,18 @@ fn press(ui: &Arc<Mutex<Ui>>, host: &dyn ClientHost, origin: [f32; 2], at: [f32;
         Target::StockClear => {
             ui.stock_query.clear();
             ui.scroll = 0;
+            None
+        }
+        Target::ResearchJumpRunning => {
+            let bounds = compose::research_map_bounds(ui.viewport);
+            let Ui { view, research_viewport, .. } = &mut *ui;
+            if let Body::Research(r) = &mut view.body {
+                if research_viewport.center_running(r, bounds) { r.detail = None; r.selected = None; }
+            }
+            None
+        }
+        Target::ResearchCloseNote => {
+            if let Body::Research(r) = &mut ui.view.body { r.detail = None; r.selected = None; }
             None
         }
         Target::StockSort => {
@@ -341,7 +356,7 @@ pub fn drag(event: &ScreenMouseDraggedPreEvent<'_>) -> Flow {
     let at = event.screen.mouse;
     if !matches!(ui.view.body, Body::Research(_)) { return Flow::Continue; }
     let bounds = compose::research_map_bounds(ui.viewport);
-    if research_map_contains(&ui, at) && research_drag(&mut ui.research_viewport, bounds, at, event.delta) { Flow::Cancel } else { Flow::Continue }
+    if ui.research_drag_allowed && research_map_contains(&ui, at) && research_drag(&mut ui.research_viewport, bounds, at, event.delta) { Flow::Cancel } else { Flow::Continue }
 }
 
 fn research_map_contains(ui: &Ui, at: [f32; 2]) -> bool {

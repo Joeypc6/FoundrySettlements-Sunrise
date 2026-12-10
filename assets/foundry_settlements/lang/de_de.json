@@ -1775,6 +1775,7 @@
   "ui.foundry_settlements.research_window_title": "%s - Forschung (%s laufen, %s Forscher)",
   "ui.foundry_settlements.research_hint": "Wähle ein Thema im Baum, um Kosten, Dauer und Voraussetzungen zu sehen.",
   "ui.foundry_settlements.research_ready": "Bereit zum Start",
+  "ui.foundry_settlements.research_jump_running": "Zur laufenden Forschung",
   "ui.foundry_settlements.research_start_button": "Forschung starten",
   "ui.foundry_settlements.research_cancel_button": "Forschung abbrechen",
   "ui.foundry_settlements.research_locked_button": "Gesperrt",

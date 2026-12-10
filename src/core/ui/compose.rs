@@ -51,6 +51,8 @@ pub enum Target {
     StockClear,
     /// Toggle the Stock tab's sort order (Count / Name).
     StockSort,
+    ResearchJumpRunning,
+    ResearchCloseNote,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
