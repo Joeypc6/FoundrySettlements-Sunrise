@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "redstone",
+  "pattern": [
+    " C ",
+    "PRP",
+    " C "
+  ],
+  "key": {
+    "C": "foundry_settlements:gold_wire_4x",
+    "P": "foundry_settlements:plasteel",
+    "R": "minecraft:redstone_block"
+  },
+  "result": {
+    "id": "foundry_settlements:transformer_mv_hv",
+    "count": 1
+  }
+}

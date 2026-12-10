@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "redstone",
+  "pattern": [
+    "SCS",
+    "RIR",
+    "SCS"
+  ],
+  "key": {
+    "S": "foundry_settlements:steel",
+    "C": "foundry_settlements:copper_cable_1x",
+    "R": "minecraft:redstone",
+    "I": "minecraft:iron_ingot"
+  },
+  "result": {
+    "id": "foundry_settlements:battery_lv",
+    "count": 1
+  }
+}
