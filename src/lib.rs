@@ -501,8 +501,18 @@ impl Hooks for Mod {
         engine::window::wheel(event)
     }
 
-    fn screen_key_pressed_pre(&self, _host: &mut dyn ClientHost, event: &mut ScreenKeyPressedPreEvent<'_>) -> Flow {
+    fn screen_key_pressed_pre(&self, host: &mut dyn ClientHost, event: &mut ScreenKeyPressedPreEvent<'_>) -> Flow {
+        if engine::keys::screen_key(host, event) == Flow::Cancel { return Flow::Cancel; }
         engine::window::key_pressed(event)
+    }
+
+    fn screen_render_pre(&self, _host: &dyn ClientHost, event: &mut ScreenRenderPreEvent<'_>) -> Flow {
+        engine::window::render_pre(event);
+        Flow::Continue
+    }
+
+    fn screen_transparent_background(&self, _host: &dyn ClientHost, event: &mut ScreenTransparentBackgroundEvent<'_>) -> Flow {
+        engine::window::transparent_background(event)
     }
 
     fn screen_char_typed_pre(&self, _host: &mut dyn ClientHost, event: &mut ScreenCharTypedPreEvent<'_>) -> Flow {
