@@ -32,21 +32,18 @@ const ROOMS_X: f32 = CONTENT_X;
 const ROOMS_W: f32 = CONTENT_W;
 const ROOMS_LIST_Y: f32 = 48.0;
 const TREE_Y: f32 = 56.0;
-pub(super) const RESEARCH_MAP_BOUNDS: Rect = [CONTENT_X, TREE_Y, 160.0, 144.0];
-const DETAIL_X: f32 = CONTENT_X + 170.0;
 const DETAIL_W: f32 = 178.0;
-const DETAIL_BOTTOM: f32 = 190.0;
 const ROOM_DETAIL_Y: f32 = 136.0;
 
 pub(super) fn compose(view: &View, scroll: usize, env: &Env) -> Frame {
-    compose_with_viewport(view, scroll, None, env)
+    compose_with_viewport(view, scroll, None, paper::SIZE, env)
 }
 
-pub(super) fn compose_research(view: &View, scroll: usize, viewport: research_map::Viewport, env: &Env) -> Frame {
-    compose_with_viewport(view, scroll, Some(viewport), env)
+pub(super) fn compose_research(view: &View, scroll: usize, viewport: research_map::Viewport, size: [f32; 2], env: &Env) -> Frame {
+    compose_with_viewport(view, scroll, Some(viewport), size, env)
 }
 
-fn compose_with_viewport(view: &View, scroll: usize, viewport: Option<research_map::Viewport>, env: &Env) -> Frame {
+fn compose_with_viewport(view: &View, scroll: usize, viewport: Option<research_map::Viewport>, size: [f32; 2], env: &Env) -> Frame {
     let geom = geom(view).unwrap_or_else(empty_geom);
     let scroll = geom.clamp(scroll as i64);
     let mut c = C { env, cmds: Vec::new(), hits: Vec::new(), cuts: Vec::new(), scroll: scroll as u16 };
@@ -69,15 +66,24 @@ fn compose_with_viewport(view: &View, scroll: usize, viewport: Option<research_m
         Body::Research(r) => {
             let tab = crate::core::ui::sheet::tab_of(crate::core::screens::Screen::Research);
             c.paper_page(Some(Window::Colony), view.hidden_tabs, tab, Act::SheetTab, &view.title);
-            c.research(view, r, viewport.expect("research viewport"))
+            if let Some(Cmd::Sprite { dst, .. }) = c.cmds.first_mut() { *dst = [paper::PX, 0.0, (size[0] - paper::PX).max(1.0), size[1]]; }
+            c.research(view, r, viewport.expect("research viewport"), size)
         }
         _ => None,
     };
-    c.paper_footer(true);
+    if matches!(&view.body, Body::Research(_)) {
+        let y = size[1] - 28.0;
+        let back = c.key("screen.foundry_settlements.back");
+        let close = c.key("screen.foundry_settlements.close");
+        let back_target = Target::Send(c.id(Act::Back, 0));
+        let close_target = Target::Send(c.id(Act::Close, 0));
+        c.small_button([44.0, y, 86.0, BUTTON_H], &back, true, back_target, None, false);
+        c.small_button([size[0] - 110.0, y, 86.0, BUTTON_H], &close, true, close_target, None, false);
+    } else { c.paper_footer(true); }
     if let Some(tip) = c.hits.iter().rev().find(|h| inside(h.rect, env.pointer)).and_then(|h| h.tip.clone()) {
         c.cmds.push(Cmd::Tooltip(tip.split('\n').map(str::to_owned).collect()));
     }
-    Frame { size: paper::SIZE, cmds: c.cmds, hits: c.hits, list, scroll, pan: None, cuts: c.cuts }
+    Frame { size: if viewport.is_some() { size } else { paper::SIZE }, cmds: c.cmds, hits: c.hits, list, scroll, pan: None, cuts: c.cuts }
 }
 /// A mini button (a priority arrow).
 const MINI: [f32; 2] = [14.0, 15.0];
@@ -384,12 +390,12 @@ impl C<'_> {
 
     // ------------------------------------------------------------------ research
 
-    fn research(&mut self, view: &View, r: &Research, viewport: research_map::Viewport) -> Option<ListInfo> {
+    fn research(&mut self, view: &View, r: &Research, viewport: research_map::Viewport, size: [f32; 2]) -> Option<ListInfo> {
         let x0 = CONTENT_X;
         let manage = view.manage;
         let labels: Vec<String> = r.branches.iter().map(|b| format!("{} {}/{}", b.name, b.done, b.total)).collect();
         let gap = 4.0;
-        let avail = 348.0 - gap * (labels.len().saturating_sub(1) as f32);
+        let avail = (size[0] - 72.0) - gap * (labels.len().saturating_sub(1) as f32);
         let needs: Vec<f32> = labels.iter().map(|l| (self.w(l) + 8.0).ceil()).collect();
         let sum_need: f32 = needs.iter().sum::<f32>().max(1.0);
         let extra = ((avail - sum_need).max(0.0) / labels.len().max(1) as f32).floor();
@@ -400,20 +406,19 @@ impl C<'_> {
             self.button([bx, 34.0, w, 16.0], label, true, target, None, usize::from(r.branch) == i);
             bx += w + gap;
         }
-        research_map::draw(r, RESEARCH_MAP_BOUNDS, viewport, self.env, self.scroll, &mut self.cmds, &mut self.hits);
-        match &r.detail {
-            Some(d) => self.research_detail(d, r.note.as_ref(), DETAIL_X, manage),
-            None => {
-                let s = self.key("ui.foundry_settlements.research_hint");
-                for (i, line) in self.wrap(&s, DETAIL_W).into_iter().enumerate() {
-                    self.text(&line, DETAIL_X, TREE_Y + 4.0 + 11.0 * i as f32, MUTED, false);
-                }
-            }
+        let map = research_map_bounds(size);
+        let first_card = self.hits.len();
+        research_map::draw(r, map, viewport, self.env, self.scroll, &mut self.cmds, &mut self.hits);
+        if let Some(d) = &r.detail {
+            let note = research_note_bounds(size);
+            self.hits = self.hits.drain(..).enumerate().filter_map(|(i, hit)| (i < first_card || hit.rect[0] + hit.rect[2] <= note[0]).then_some(hit)).collect();
+            self.sprite("builder_paper_wide2", note);
+            self.research_detail(d, r.note.as_ref(), note[0] + 3.0, manage, note[1] + note[3]);
         }
         None
     }
 
-    fn research_detail(&mut self, d: &crate::core::ui::research::NodeDetail, note: Option<&Txt>, rx: f32, manage: bool) {
+    fn research_detail(&mut self, d: &crate::core::ui::research::NodeDetail, note: Option<&Txt>, rx: f32, manage: bool, bottom: f32) {
         let mut rows: Vec<Option<(String, u32)>> = Vec::new();
         let add = |rows: &mut Vec<Option<(String, u32)>>, lines: Vec<String>, argb: u32| rows.extend(lines.into_iter().map(|l| Some((l, argb))));
         add(&mut rows, self.wrap(&d.name, DETAIL_W), TITLE);
@@ -449,8 +454,8 @@ impl C<'_> {
         let whole = rows.iter().flatten().map(|r| r.0.as_str()).collect::<Vec<_>>().join("\n");
         let mut y = TREE_Y;
         for (i, row) in rows.iter().enumerate() {
-            if y + 8.0 > DETAIL_BOTTOM {
-                self.info([rx, TREE_Y, DETAIL_W, DETAIL_BOTTOM - TREE_Y], whole);
+            if y + 8.0 > bottom - 18.0 {
+                self.info([rx, TREE_Y, DETAIL_W, bottom - 18.0 - TREE_Y], whole);
                 break;
             }
             match row {
@@ -465,7 +470,7 @@ impl C<'_> {
             }
             y += 9.0;
         }
-        let rect = [rx, 192.0, DETAIL_W, BUTTON_H];
+        let rect = [rx, bottom - BUTTON_H, DETAIL_W, BUTTON_H];
         match d.state {
             NodeState::Available => {
                 let label = self.key("ui.foundry_settlements.research_start_button");

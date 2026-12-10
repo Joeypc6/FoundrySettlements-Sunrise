@@ -172,12 +172,23 @@ pub fn compose_stock(view: &View, scroll: usize, filter: StockFilter<'_>, env: &
     compose_at(view, scroll, 0, env)
 }
 
-/// The research graph bounds in window-local coordinates.
-pub const RESEARCH_MAP_BOUNDS: Rect = draw_c::RESEARCH_MAP_BOUNDS;
+pub fn research_map_bounds(size: [f32; 2]) -> Rect {
+    [46.0, 56.0, (size[0] - 62.0).max(1.0), (size[1] - 92.0).max(1.0)]
+}
+
+pub fn research_note_bounds(size: [f32; 2]) -> Rect {
+    let map = research_map_bounds(size);
+    [map[0] + map[2] - 184.0, map[1], 184.0, map[3]]
+}
 
 /// Compose with the client-owned research graph viewport.
 pub fn compose_research(view: &View, scroll: usize, viewport: research_map::Viewport, env: &Env) -> Frame {
-    if matches!(&view.body, Body::Research(_)) { return draw_c::compose_research(view, scroll, viewport, env); }
+    if matches!(&view.body, Body::Research(_)) { return draw_c::compose_research(view, scroll, viewport, paper::SIZE, env); }
+    compose_at(view, scroll, 0, env)
+}
+
+pub fn compose_research_sized(view: &View, scroll: usize, viewport: research_map::Viewport, size: [f32; 2], env: &Env) -> Frame {
+    if matches!(&view.body, Body::Research(_)) { return draw_c::compose_research(view, scroll, viewport, size, env); }
     compose_at(view, scroll, 0, env)
 }
 
@@ -190,8 +201,9 @@ pub fn compose_at(view: &View, scroll: usize, column: usize, env: &Env) -> Frame
         return work::compose(view, w, scroll, column, env);
     }
     if matches!(&view.body, Body::Research(_)) {
-        let viewport = research_map::Viewport { pan: [RESEARCH_MAP_BOUNDS[0] + 4.0, RESEARCH_MAP_BOUNDS[1] + 14.0], zoom: 1.0 };
-        return draw_c::compose_research(view, scroll, viewport, env);
+        let bounds = research_map_bounds(paper::SIZE);
+        let viewport = research_map::Viewport { pan: [bounds[0] + 4.0, bounds[1] + 14.0], zoom: 1.0 };
+        return draw_c::compose_research(view, scroll, viewport, paper::SIZE, env);
     }
     if matches!(&view.body, Body::Orders(_) | Body::Requests(_) | Body::Rooms(_)) {
         return draw_c::compose(view, scroll, env);

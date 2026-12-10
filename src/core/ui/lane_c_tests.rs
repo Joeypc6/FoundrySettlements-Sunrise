@@ -359,6 +359,20 @@ fn every_changing_click_needs_manage_huts_and_looking_needs_nothing() {
 // ---------------------------------------------------------------- what is drawn
 
 #[test]
+fn research_layout_uses_available_screen_and_keeps_note_on_map() {
+    for size in [[427.0, 240.0], [640.0, 360.0], [854.0, 480.0]] {
+        let map = compose::research_map_bounds(size);
+        assert!(map[2] > size[0] * 0.75 && map[3] > size[1] * 0.55);
+        assert!(map[0] >= 0.0 && map[1] >= 0.0 && map[0] + map[2] <= size[0] && map[1] + map[3] <= size[1]);
+        let env = Env { measure: &measure, tr: &|_| None, pointer: [0.0, 0.0], pressed: None };
+        let frame = compose::compose_research_sized(&sample_research(true, Some(1), NodeState::Running(45)), 0, compose::research_map::Viewport { pan: [map[0] + 4.0, map[1] + 14.0], zoom: 1.0 }, size, &env);
+        let note = compose::research_note_bounds(size);
+        assert!(frame.hits.iter().any(|h| matches!(h.target, Target::Send(id) if id.act == Act::ResearchCancel) && h.rect[0] >= map[0] && h.rect[0] + h.rect[2] <= map[0] + map[2]));
+        assert!(frame.hits.iter().filter(|h| matches!(h.target, Target::Send(id) if id.act == Act::ResearchSelect)).all(|h| h.rect[0] + h.rect[2] <= note[0]));
+    }
+}
+
+#[test]
 fn research_rows_draw_their_state() {
     let f = run(&sample_research(true, Some(1), NodeState::Running(45)), 0, [0.0, 0.0]);
     assert!(f.list.is_none());
