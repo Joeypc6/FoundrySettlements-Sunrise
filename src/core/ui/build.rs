@@ -250,7 +250,7 @@ pub fn reactivate_view(pos: crate::core::Pos, name: &str, story_key: &str, takeo
         marked: false,
     });
     clicks.push(Click::Close);
-    let paper = PaperView {
+    let paper = PaperView { offer_base: 0,
         tab: super::sheet::NO_TAB,
         title: title.clone(),
         sub,

@@ -64,7 +64,7 @@ pub(crate) fn view(camp: &Camp, uuid: u128, player: u128, live: &Live, scroll: u
         key: "message.foundry_settlements.mobs_jade_pack".into(),
         args: vec![Txt::lit(pack.stacks.len().to_string()), Txt::lit(pack.slots.to_string())],
     };
-    let paper = PaperView {
+    let paper = PaperView { offer_base: 0,
         tab: NO_TAB,
         title: title.clone(),
         sub,
