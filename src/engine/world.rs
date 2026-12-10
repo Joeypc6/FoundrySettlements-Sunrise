@@ -167,7 +167,7 @@ impl<'h, 'c> SunriseWorld<'h, 'c> {
     fn attack_equipped(&mut self, c: ColonistId, target: u64, body: Option<&crate::core::body::Body>) -> Result<bool, Reason> {
         let e = self.creature(target).ok_or(Reason::Refused("gone".into()))?;
         let living = self.living(c).ok_or(Reason::Unloaded)?;
-        let (point, stack, weapon) = {
+        let (point, stack) = {
             let host = self.host.borrow();
             let host: &dyn Host = &**host;
             let p = e.position(host).ok_or(Reason::Refused("gone".into()))?;
@@ -177,10 +177,9 @@ impl<'h, 'c> SunriseWorld<'h, 'c> {
                 None => living.with_equipment(host, EquipmentSlot::MainHand, |v| v.project())
                     .ok_or_else(|| Reason::Refused("equipment unavailable".into()))?,
             };
-            let weapon = stack.as_ref().and_then(|s| s.item().id(host).map(str::to_owned));
-            ([p[0], p[1] + 0.8, p[2]], stack, weapon)
+            ([p[0], p[1] + 0.8, p[2]], stack)
         };
-        let pace = crate::core::camp::attack_pace(weapon.as_deref());
+        let pace = self.melee_attack_pace(c);
         let now = self.time;
         if !self.cargo_mut(c).is_some_and(|k| now >= k.last_swing + pace || now < k.last_swing) {
             return Ok(false);
@@ -1170,6 +1169,18 @@ impl World for SunriseWorld<'_, '_> {
             }
         }
         out
+    }
+
+    fn melee_attack_pace(&self, c: ColonistId) -> u64 {
+        let Some(living) = self.living(c) else { return crate::core::camp::attack_pace(None) };
+        let host = self.host.borrow();
+        let host: &dyn Host = &**host;
+        let Some(stack) = living.with_equipment(host, EquipmentSlot::MainHand, |v| v.project()) else {
+            return crate::core::camp::attack_pace(None);
+        };
+        super::weapon_stats::melee_pace(host, living, stack.as_ref()).unwrap_or_else(|_| {
+            crate::core::camp::attack_pace(stack.as_ref().and_then(|s| s.item().id(host)))
+        })
     }
 
     fn tainted_worn(&self, c: ColonistId) -> BTreeSet<Slot> {
