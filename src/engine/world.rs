@@ -27,6 +27,17 @@ fn overflow_identity(host: &dyn Host, stack: &ItemStack) -> Option<Vec<u8>> {
     stack.to_nbt(host).and_then(|nbt| Vec::<u8>::try_from(&Tag::Compound(nbt)).ok())
 }
 
+fn projectile_damage(nbt: &mut Compound, profile: Option<&crate::core::weapon_profiles::Profile>, velocity: Vec3) -> Result<(), Reason> {
+    let Some(profile) = profile else { return Ok(()) };
+    let speed = velocity.into_iter().map(|v| v * v).sum::<f64>().sqrt();
+    if !speed.is_finite() || speed <= 0.0 { return Err(Reason::Refused("invalid projectile velocity".into())); }
+    // Match the steel longsword's 23 reference damage to the iron sword's 6 HP.
+    let damage = profile.damage * (6.0 / 23.0) / speed;
+    if !damage.is_finite() { return Err(Reason::Refused("invalid projectile damage".into())); }
+    nbt.insert(JavaString::from("damage"), Tag::Double(damage.to_bits()));
+    Ok(())
+}
+
 fn transfer_overflow(cargo: &mut Cargo, index: usize, insert: impl FnOnce(&ItemResource, u32) -> u32) -> u32 {
     let Some(slot) = Cargo::SLOTS.checked_add(index) else { return 0 };
     let Some(stack) = cargo.stacks.get_mut(slot) else { return 0 };
@@ -130,6 +141,27 @@ mod replacement_tests {
     use mod_api::testing::FakeHost;
 
     #[test]
+    fn profiled_bow_projectile_damage_uses_reference_calibration() {
+        let mut profiles = crate::core::weapon_profiles::Registry::default();
+        for (name, row, damage) in [
+            ("short_bow", include_str!("../../data/foundry_settlements/foundry_weapons/short_bow.json"), 11.0),
+            ("recurve_bow", include_str!("../../data/foundry_settlements/foundry_weapons/recurve_bow.json"), 14.0),
+            ("greatbow", include_str!("../../data/foundry_settlements/foundry_weapons/greatbow.json"), 17.0),
+        ] {
+            let id = format!("foundry_settlements:{name}");
+            profiles.insert_json(&id, row, |_| true).unwrap();
+            let mut nbt = Compound::new();
+            projectile_damage(&mut nbt, profiles.get(&id), [2.5, 0.0, 0.0]).unwrap();
+            let Some(Tag::Double(bits)) = nbt.get(&JavaString::from("damage")) else { panic!("missing double damage") };
+            assert!((f64::from_bits(*bits) * 2.5 - damage * 6.0 / 23.0).abs() < 1e-12);
+        }
+        let mut nbt = Compound::new();
+        projectile_damage(&mut nbt, None, [2.5, 0.0, 0.0]).unwrap();
+        assert!(nbt.get(&JavaString::from("damage")).is_none());
+        assert!(projectile_damage(&mut nbt, profiles.get("foundry_settlements:short_bow"), [0.0; 3]).is_err());
+    }
+
+    #[test]
     fn material_sculpture_selection_preserves_exact_components() {
         let mut host = FakeHost::new();
         let id = Identifier::parse("foundry_settlements:sculpture_small").unwrap();
@@ -178,6 +210,38 @@ mod replacement_tests {
         let (chosen, from_hand) = take_block_tool(&host, &mut cargo, "minecraft:iron_pickaxe", None, || panic!("no held tool")).unwrap();
         assert!(!from_hand);
         assert!(plain.matches(&chosen));
+    }
+
+    #[test]
+    fn profiled_bows_keep_logical_and_exact_identity_in_cargo_and_equipment() {
+        let mut host = FakeHost::new();
+        let id = Identifier::parse("minecraft:bow").unwrap();
+        host.registries.resolve_items(vec![id.clone()]).unwrap();
+        let plain = ItemResource::of(&ItemStack::of(host.item_key(&id).unwrap()));
+        let variant = |profile: &str| {
+            let data = Tag::Compound(Compound::from([
+                (JavaString::from("foundry_settlements"), Tag::Compound(Compound::from([
+                    (JavaString::from("weapon_profile"), Tag::String(profile.into())),
+                    (JavaString::from("other"), Tag::Int(17)),
+                ]))),
+            ]));
+            plain.with_component(&host, &ComponentId::new("minecraft:custom_data").unwrap(), data).unwrap()
+        };
+        let short = variant("foundry_settlements:short_bow");
+        let long = variant("foundry_settlements:long_bow");
+        let mut cargo = Cargo { stacks: vec![short.to_stack(1).unwrap(), plain.to_stack(1).unwrap(), long.to_stack(1).unwrap()], ..Default::default() };
+        let counts = cargo.counts(&host);
+        assert_eq!(counts.get("minecraft:bow"), Some(&1));
+        assert_eq!(counts.get("foundry_settlements:short_bow"), Some(&1));
+        assert_eq!(counts.get("foundry_settlements:long_bow"), Some(&1));
+        let (chosen, _) = stage_equipment(&host, &mut cargo, Some(EquipmentChoice::Item("minecraft:bow")), None).unwrap();
+        assert!(plain.matches(chosen.as_ref().unwrap()));
+        assert!(cargo.take_one(&host, "minecraft:bow").is_none());
+        let (chosen, _) = stage_equipment(&host, &mut cargo, Some(EquipmentChoice::Item("foundry_settlements:long_bow")), None).unwrap();
+        assert!(long.matches(chosen.as_ref().unwrap()));
+        let (chosen, _) = stage_equipment(&host, &mut cargo, Some(EquipmentChoice::Exact(&short, "foundry_settlements:short_bow")), None).unwrap();
+        assert!(short.matches(chosen.as_ref().unwrap()));
+        assert!(cargo.stacks.is_empty());
     }
 
     #[test]
@@ -434,7 +498,7 @@ pub(crate) fn stockpile_counts(host: &mut dyn ServerHost, level: LevelRef, stock
                 continue;
             }
             if let Some(res) = cap.resource(host, i) {
-                if let Some(id) = item_id(host, &res) {
+                if let Some(id) = super::state::logical_item_id(host, &res) {
                     *counts.entry(id).or_default() += n;
                 }
             }
@@ -1171,7 +1235,7 @@ impl World for SunriseWorld<'_, '_> {
                 continue;
             }
             if let Some(res) = cap.resource(host, i) {
-                if let Some(id) = item_id(host, &res) {
+                if let Some(id) = super::state::logical_item_id(host, &res) {
                     learn_armour(host, &id, &res);
                     *counts.entry(id).or_default() += n;
                 }
@@ -1196,7 +1260,7 @@ impl World for SunriseWorld<'_, '_> {
         let Some(cargo) = self.uuids.get(&c).and_then(|uuid| self.cargo.get(uuid)) else { return Vec::new() };
         let host = self.host.borrow();
         cargo.inv_overflow().iter().map(|stack| {
-            let item = stack.item().id(&**host).unwrap_or_default().to_owned();
+            let item = super::state::logical_item_id(&**host, &ItemResource::of(stack)).unwrap_or_default();
             let identity = overflow_identity(&**host, stack);
             (item, identity)
         }).collect()
@@ -1238,7 +1302,7 @@ impl World for SunriseWorld<'_, '_> {
                     break;
                 }
                 let Some(res) = cap.resource(host, i) else { continue };
-                if item_id(host, &res).as_deref() != Some(item) || stack_quality::resource_tainted(&res) != tainted {
+                if super::state::logical_item_id(host, &res).as_deref() != Some(item) || stack_quality::resource_tainted(&res) != tainted {
                     continue;
                 }
                 let want = left.min(cargo.inv_free(&*host, &res));
@@ -1274,7 +1338,7 @@ impl World for SunriseWorld<'_, '_> {
             if moved >= n {
                 break;
             }
-            if stack.item().id(host) != Some(item) {
+            if super::state::logical_item_id(host, &ItemResource::of(stack)).as_deref() != Some(item) {
                 continue;
             }
             let res = ItemResource::of(stack);
@@ -1526,8 +1590,8 @@ impl World for SunriseWorld<'_, '_> {
         let host: &dyn Host = &**host;
         for slot in [Slot::Head, Slot::Chest, Slot::Legs, Slot::Feet, Slot::MainHand, Slot::OffHand] {
             if let Some(Some(stack)) = living.with_equipment(host, slot_of(slot), |v| v.project()) {
-                if let Some(id) = stack.item().id(host) {
-                    out.insert(slot, id.to_owned());
+                if let Some(id) = super::state::logical_item_id(host, &ItemResource::of(&stack)) {
+                    out.insert(slot, id);
                 }
             }
         }
@@ -1601,7 +1665,7 @@ impl World for SunriseWorld<'_, '_> {
         let uuid = *self.uuids.get(&c).ok_or(Reason::Unloaded)?;
         let resource = self.cargo.get(&uuid).and_then(|cargo| cargo.stowed_ranged.clone())
             .ok_or_else(|| Reason::Refused("no ranged weapon stowed".into()))?;
-        let id = item_id(&**self.host.borrow(), &resource).ok_or_else(|| Reason::Refused("unknown ranged weapon".into()))?;
+        let id = super::state::logical_item_id(&**self.host.borrow(), &resource).ok_or_else(|| Reason::Refused("unknown ranged weapon".into()))?;
         self.equip_choice(c, Slot::MainHand, Some(EquipmentChoice::Exact(&resource, &id)))?;
         self.cargo.entry(uuid).or_default().stowed_ranged = None;
         Ok(())
@@ -1610,7 +1674,7 @@ impl World for SunriseWorld<'_, '_> {
     fn stowed_ranged(&self, c: ColonistId) -> Option<String> {
         let uuid = self.uuids.get(&c)?;
         let resource = self.cargo.get(uuid)?.stowed_ranged.as_ref()?;
-        item_id(&**self.host.borrow(), resource)
+        super::state::logical_item_id(&**self.host.borrow(), resource)
     }
 
     fn health(&self, c: ColonistId) -> Option<(f32, f32)> {
@@ -1657,6 +1721,10 @@ impl World for SunriseWorld<'_, '_> {
     fn armour(&self, c: ColonistId) -> Option<[(f32, f32); 4]> {
         self.living(c)?;
         Some(crate::core::body_armour::armour_from_equipment(&self.equipment(c)))
+    }
+
+    fn hit_kind(&self, hit: &Hit) -> crate::core::body::HitKind {
+        super::damage_types::classify(hit)
     }
 
     /// The body lives (`on`): the entity's lethal hits are clamped to 1 health left (`living_damage_pre`)
@@ -2098,17 +2166,26 @@ impl World for SunriseWorld<'_, '_> {
         plan.item_id(host).map(str::to_owned)
     }
 
+    fn ranged_profile(&self, item: &str) -> Option<crate::core::weapon_profiles::Profile> {
+        if matches!(item, "foundry_settlements:short_bow" | "foundry_settlements:recurve_bow" | "foundry_settlements:greatbow") {
+            super::weapon_profiles::resolved_equipment_stats(item).map(|(profile, _)| profile)
+        } else { None }
+    }
+
     fn shoot(&mut self, c: ColonistId, from: Vec3, velocity: Vec3, arrow: &str, weapon: &str, wear: i32) -> Result<(), Reason> {
         if !self.host.borrow().transaction_matches(None) {
             return Err(Reason::Refused("projectile spawn is deferred".into()));
         }
+        let mut damage_nbt = Compound::new();
+        let profile = self.ranged_profile(weapon);
+        projectile_damage(&mut damage_nbt, profile.as_ref(), velocity)?;
         let uuid = *self.uuids.get(&c).ok_or(Reason::Unloaded)?;
         let living = self.living(c).ok_or(Reason::Unloaded)?;
         let (held, original_offhand, plan) = {
             let host = self.host.borrow();
             let host: &dyn Host = &**host;
             let held = living.with_equipment(host, EquipmentSlot::MainHand, |v| v.project()).flatten().ok_or_else(|| Reason::NoTool(weapon.to_owned()))?;
-            if held.count() != 1 || held.item().id(host) != Some(weapon) { return Err(Reason::NoTool(weapon.to_owned())); }
+            if held.count() != 1 || super::state::logical_item_id(host, &ItemResource::of(&held)).as_deref() != Some(weapon) { return Err(Reason::NoTool(weapon.to_owned())); }
             let offhand = living.with_equipment(host, EquipmentSlot::OffHand, |v| v.project()).ok_or_else(|| Reason::Refused("offhand unavailable".into()))?;
             let empty = Cargo::default();
             let plan = super::bow_ammo::AmmoPlan::new(host, self.cargo.get(&uuid).unwrap_or(&empty), offhand.as_ref(), &held)
@@ -2135,9 +2212,12 @@ impl World for SunriseWorld<'_, '_> {
             (JavaString::from("Owner"), Tag::IntArray(owner.to_vec())),
             (JavaString::from("pickup"), Tag::Byte(1)),
         ]);
+        if let Some(damage) = damage_nbt.remove(&JavaString::from("damage")) { nbt.insert(JavaString::from("damage"), damage); }
         nbt.insert(JavaString::from("item"), Tag::Compound(item_nbt));
         if crate::core::ranged::is_crossbow(weapon) {
             nbt.insert(JavaString::from("crit"), Tag::Byte(1));
+        }
+        if profile.is_some() || crate::core::ranged::is_crossbow(weapon) {
             nbt.insert(JavaString::from("weapon"), Tag::Compound(weapon_nbt));
         }
         let entity_kind = crate::core::ranged::arrow_entity_kind(arrow);
@@ -3396,7 +3476,7 @@ impl World for SunriseWorld<'_, '_> {
                 break;
             }
             let Some(res) = cap.resource(host, i) else { continue };
-            if item_id(host, &res).as_deref() != Some(item) {
+            if super::state::logical_item_id(host, &res).as_deref() != Some(item) {
                 continue;
             }
             let want = left;

@@ -43,6 +43,11 @@ pub fn is_crossbow(item: &str) -> bool {
     item == "minecraft:crossbow" || item.ends_with("_crossbow")
 }
 
+fn is_ranged(w: &dyn World, item: &str) -> bool {
+    matches!(item, "foundry_settlements:short_bow" | "foundry_settlements:recurve_bow" | "foundry_settlements:greatbow")
+        || w.item_in_tag(item, WEAPONS)
+}
+
 impl ShotSpec {
     pub fn for_weapon(item: &str) -> Self {
         if is_crossbow(item) {
@@ -69,9 +74,9 @@ pub fn apart(a: Vec3, b: Vec3) -> f64 {
 pub fn weapon(w: &dyn World, c: ColonistId) -> Option<String> {
     let held = w.equipment(c).get(&Slot::MainHand).cloned();
     match held {
-        Some(h) if w.item_in_tag(&h, WEAPONS) => Some(h),
+        Some(h) if is_ranged(w, &h) => Some(h),
         Some(h) if super::camp::melee_rank(w, &h).is_some() => None,
-        _ => w.cargo(c).keys().find(|k| w.item_in_tag(k, WEAPONS)).cloned(),
+        _ => w.cargo(c).keys().find(|k| is_ranged(w, k)).cloned(),
     }
 }
 
@@ -155,7 +160,7 @@ impl Camp {
         } else if distance <= CORNERED || !two_hands {
             let held = w.equipment(id).get(&Slot::MainHand).cloned();
             let melee = w.cargo(id).into_iter().filter(|(item, count)| *count > 0 && super::camp::melee_rank(w, item).is_some()).map(|(item, _)| item).max_by_key(|item| super::camp::melee_rank(w, item));
-            if held.as_ref().is_some_and(|item| w.item_in_tag(item, WEAPONS))
+            if held.as_ref().is_some_and(|item| is_ranged(w, item))
                 && super::hand_use::check_equip(&self.colonists[i].body, Slot::MainHand, Some("weapon"), super::hand_use::threshold(&self.rt.rules)).is_ok()
             {
                 if let Some(melee) = melee {
@@ -179,7 +184,12 @@ impl Camp {
             self.rt.bow_draws.cancel(uuid);
             return distance > KEEP && self.fetch_arrows(i, w, pos);
         };
-        let spec = ShotSpec::for_weapon(&bow);
+        let mut spec = ShotSpec::for_weapon(&bow);
+        let profile = w.ranged_profile(&bow);
+        if let Some(profile) = &profile {
+            spec.range = profile.range;
+            spec.cooldown = profile.cooldown_ticks;
+        }
         let eye = [pos[0], pos[1] + 1.5, pos[2]];
         let chest = [foe[0], foe[1] + 1.0, foe[2]];
         let others = self.colonists.iter().filter(|c| c.id != id).filter_map(|c| w.colonist_pos(c.id));
@@ -195,7 +205,7 @@ impl Camp {
             let target_uuid = target_uuid.unwrap();
             if !self.rt.bow_draws.matches(uuid, &bow, target_uuid) {
                 self.rt.bow_draws.cancel(uuid);
-                self.rt.bow_draws.start(uuid, now, 20, &bow, target_uuid, chest);
+                self.rt.bow_draws.start(uuid, now, profile.as_ref().and_then(|p| p.warmup_ticks).unwrap_or(20), &bow, target_uuid, chest);
             }
             self.rt.bow_draws.aim(uuid, chest);
             if self.rt.bow_draws.finish(uuid, now).is_some() {
@@ -250,7 +260,7 @@ impl Camp {
     /// Whether a guard or hunter holds on to `item` when idle.
     pub(crate) fn keeps_ranged(&self, i: usize, w: &dyn World, item: &str) -> bool {
         let c = &self.colonists[i];
-        (c.guards() || c.hired == Some(Work::Hunt)) && (is_ammo(item) || w.item_in_tag(item, WEAPONS))
+        (c.guards() || c.hired == Some(Work::Hunt)) && (is_ammo(item) || is_ranged(w, item))
     }
 
     /// The stockpile trip that arms a hunter, or a guard with no melee weapon to be had, with a bow and arrows.
@@ -278,7 +288,7 @@ impl Camp {
             if !carries && arrows.is_none() {
                 return None;
             }
-            let (from, bow) = self.source_where(w, here, |k| w.item_in_tag(k, WEAPONS))?;
+            let (from, bow) = self.source_where(w, here, |k| is_ranged(w, k))?;
             stages.push(self.supply_take_stage(w, from, bow.clone(), 1));
             stages.push(Stage::new(from, Action::Equip { slot: Slot::MainHand, item: bow.clone() }));
             reserved.push((from, bow, 1));
