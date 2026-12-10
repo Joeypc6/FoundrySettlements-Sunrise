@@ -63,7 +63,7 @@ fn palette_from_entries(camp: &Camp, category: Category, viewer: u128, live: &Li
     }, if manage { Click::BuildDeconstruct } else { Click::Nothing });
     if category == Category::StorageZones {
         push(BuildTile {
-            kind: BuildTileKind::RemoveZone, icon: "minecraft:barrier".into(),
+            kind: BuildTileKind::RemoveZone, icon: String::new(),
             title: Txt::key("ui.foundry_settlements.build_zone_remove"),
             cost: Txt::key("ui.foundry_settlements.build_zone_remove_hint"),
             lock: None, tip: None, purpose: None, materials: Vec::new(), size: None, work_spot: false, has_materials: true, enabled: rows_allowed(camp, viewer, &Click::ZoneRemoveMode),
@@ -89,7 +89,11 @@ fn palette_from_entries(camp: &Camp, category: Category, viewer: u128, live: &Li
         let tile = BuildTile {
             kind: BuildTileKind::Entry,
             icon: entry.icon,
-            title: Txt::from(entry.name),
+            title: if matches!(&entry.target, build_menu::EntryTarget::Block { block, .. } if block == crate::core::prison::WARDEN_DESK) {
+                Txt::key("ui.foundry_settlements.build_warden_hut")
+            } else {
+                Txt::from(entry.name)
+            },
             cost: Txt::from(build_menu::format_cost(&entry.cost)),
             lock: entry.locked.as_ref().map(|reason| Txt::from(reason.line())),
             tip: secondary_lock.map(|reason| Txt::from(reason.line())).or_else(|| (entry.locked.is_none() && entry.cost.len() > 2).then(|| Txt::lit(build_menu::format_cost_full(&entry.cost)))),
@@ -475,5 +479,19 @@ mod tests {
         let Body::BuildPalette(palette) = view.body else { panic!("expected palette") };
         let index = palette.tiles.iter().position(|t| t.kind == BuildTileKind::RemoveZone).unwrap() as u16;
         assert_eq!(build::resolve(&targets, Id::new(Act::PaperRow, index)), Some(Click::ZoneRemoveMode));
+    }
+
+    #[test]
+    fn warden_block_tile_uses_the_localized_hut_name() {
+        let camp = Camp::new(1, "Ashford", [0, 64, 0]);
+        let (palette, _) = test_palette(&camp, Category::Defence, camp.owner, &Live::default());
+        let tile = palette.tiles.iter().find(|tile| tile.icon == crate::core::prison::WARDEN_DESK).unwrap();
+        for (json, expected) in [
+            (include_str!("../../../assets/foundry_settlements/lang/en_us.json"), "Warden hut"),
+            (include_str!("../../../assets/foundry_settlements/lang/de_de.json"), "Wärterhütte"),
+        ] {
+            let lang: serde_json::Value = serde_json::from_str(json).unwrap();
+            assert_eq!(tile.title.render(&|key| lang[key].as_str().map(str::to_owned)), expected);
+        }
     }
 }
