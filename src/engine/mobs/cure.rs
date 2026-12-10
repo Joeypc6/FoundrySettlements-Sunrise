@@ -9,6 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Mutex;
 
 static QUEUE: Mutex<BTreeSet<(u32, u128, u64)>> = Mutex::new(BTreeSet::new());
+static RELOADED: Mutex<BTreeSet<u128>> = Mutex::new(BTreeSet::new());
 
 pub(crate) struct DownedZombie {
     pub entity: EntityRef,
@@ -87,11 +88,65 @@ pub(crate) fn downed_in_claim(
 
 pub fn register(_r: &mut dyn Registrar) {}
 
+pub(crate) fn joined(host: &dyn ServerHost, entity: EntityRef, kind: &str) {
+    if kind != "minecraft:zombie_villager"
+        || host.level(crate::engine::DIMENSION).is_none_or(|level| entity.level(host) != Some(level))
+        || !entity.tags(host).is_some_and(|tags| tags.contains(crate::core::animals::TAG_DOWNED) && tags.contains("foundry.held"))
+    {
+        return;
+    }
+    if let Some(uuid) = entity.uuid(host) {
+        RELOADED.lock().unwrap_or_else(|e| e.into_inner()).insert(uuid);
+    }
+}
+
+fn reloaded_held(camps: &[crate::core::camp::Camp], uuid: u128, pos: [f64; 3]) -> bool {
+    let handle = (uuid as u64) ^ ((uuid >> 64) as u64);
+    camps.iter().any(|camp| {
+        crate::core::claims::Claim::of(camp).holds(pos.map(|v| v.floor() as i32))
+            && patient_has_bed(camp, handle, uuid)
+    })
+}
+
 pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State, _now: u64) {
     let mut decisions = BTreeMap::<u128, bool>::new();
+    if state.camps.iter().all(|camp| camp.rt.last_plan.is_some()) {
+        let reloaded = std::mem::take(&mut *RELOADED.lock().unwrap_or_else(|e| e.into_inner()));
+        for uuid in reloaded {
+            let Some(entity) = level.entity_by_uuid(&*host, EntityUuid(uuid)) else { continue };
+            if entity.uuid(&*host) != Some(uuid) || entity.level(&*host) != Some(level)
+                || entity.is_alive(&*host) != Some(true) || host.living(entity).is_none()
+                || entity.kind(&*host).and_then(|kind| kind.id(&*host)).is_none_or(|kind| kind.as_str() != "minecraft:zombie_villager")
+                || !entity.tags(&*host).is_some_and(|tags| tags.contains(crate::core::animals::TAG_DOWNED))
+                || crate::engine::animals::is_corpse(&*host, entity)
+            { continue; }
+            let Some(pos) = entity.position(&*host).filter(|pos| pos.iter().all(|v| v.is_finite())) else {
+                RELOADED.lock().unwrap_or_else(|e| e.into_inner()).insert(uuid);
+                continue;
+            };
+            let held = reloaded_held(&state.camps, uuid, pos);
+            if held {
+                for camp in &mut state.camps {
+                    if reloaded_held(std::slice::from_ref(camp), uuid, pos) {
+                        camp.rt.cure_held.insert(uuid);
+                    }
+                }
+            }
+            decisions.insert(uuid, held);
+        }
+    }
     for camp in &state.camps {
         for &uuid in &camp.rt.cure_held {
-            decisions.entry(uuid).or_insert(false);
+            let held = level.entity_by_uuid(&*host, EntityUuid(uuid)).is_some_and(|entity| {
+                entity.uuid(&*host) == Some(uuid)
+                    && entity.is_alive(&*host) == Some(true)
+                    && host.living(entity).is_some()
+                    && entity.kind(&*host).and_then(|kind| kind.id(&*host)).is_some_and(|kind| kind.as_str() == "minecraft:zombie_villager")
+                    && entity.tags(&*host).is_some_and(|tags| tags.contains(crate::core::animals::TAG_DOWNED))
+                    && !crate::engine::animals::is_corpse(&*host, entity)
+                    && entity.position(&*host).is_some_and(|pos| pos.iter().all(|v| v.is_finite()) && reloaded_held(std::slice::from_ref(camp), uuid, pos))
+            });
+            decisions.entry(uuid).and_modify(|value| *value |= held).or_insert(held);
         }
     }
     for camp in &mut state.camps {
@@ -134,7 +189,12 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State,
         }
     }
     for (uuid, held) in decisions {
-        let Some(entity) = level.entity_by_uuid(&*host, EntityUuid(uuid)) else { continue };
+        let Some(entity) = level.entity_by_uuid(&*host, EntityUuid(uuid)) else {
+            for camp in &mut state.camps {
+                camp.rt.cure_held.remove(&uuid);
+            }
+            continue;
+        };
         crate::engine::animals::table::set_mob_tag(host, entity, crate::core::mobs::traits::MobTag::Held, held);
         if !held {
             for camp in &mut state.camps {
@@ -261,6 +321,7 @@ pub fn drain(host: &mut dyn ServerHost, level: LevelRef, now: u64) {
 
 pub fn reset() {
     QUEUE.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    RELOADED.lock().unwrap_or_else(|e| e.into_inner()).clear();
 }
 
 #[cfg(test)]
@@ -297,6 +358,22 @@ mod tests {
         assert!(patient_has_bed(&camp, 42, 42));
         camp.rt.doctor_beds.clear();
         assert!(!patient_has_bed(&camp, 42, 42));
+    }
+
+    #[test]
+    fn reloaded_hold_uses_current_claim_and_bed_or_treatment() {
+        let mut camp = Camp::new(1, "Test", [0, 64, 0]);
+        let bed = [1, 64, 0];
+        let pos = [0.5, 64.0, 0.5];
+        assert!(!reloaded_held(std::slice::from_ref(&camp), 42, pos));
+        camp.rt.beds.push(bed);
+        camp.rt.doctor_beds.push(bed);
+        assert!(reloaded_held(std::slice::from_ref(&camp), 42, pos));
+        camp.cures.push(Treatment { zombie: 7, bed, started: 0, progress: 0 });
+        assert!(!reloaded_held(std::slice::from_ref(&camp), 42, pos));
+        camp.cures[0].zombie = 42;
+        assert!(reloaded_held(std::slice::from_ref(&camp), 42, pos));
+        assert!(!reloaded_held(&[camp], 42, [10000.0, 64.0, 0.0]));
     }
 
     #[test]
