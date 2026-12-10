@@ -47,6 +47,9 @@ pub mod turned;
 // KIDNAP (end)
 pub mod carried;
 pub mod claims;
+pub mod colony_chests;
+#[cfg(test)]
+mod colony_chests_tests;
 pub mod map;
 pub mod colony_build;
 pub mod colony_distance;
@@ -111,6 +114,7 @@ pub mod mind;
 pub mod modules;
 pub mod operations;
 pub mod part_items;
+pub mod legacy_bodies;
 pub mod part_models;
 pub mod part_spoil;
 pub mod pathing;
@@ -860,6 +864,10 @@ pub trait World {
     fn colonist_pos(&self, c: ColonistId) -> Option<Vec3>;
     /// Steer the colonist's own navigation toward `target` (it opens doors itself).
     fn walk_to(&mut self, c: ColonistId, target: Pos, speed: f64);
+    /// Walk urgently, using the entity's sprint state where available.
+    fn sprint_to(&mut self, c: ColonistId, target: Pos, speed: f64) {
+        self.walk_to(c, target, speed);
+    }
     /// Release the colonist's steering.
     fn stop(&mut self, c: ColonistId);
     /// When the colonist last gained new ground along its own path; `None` while it has none.
@@ -919,6 +927,9 @@ pub trait World {
         Vec::new()
     }
     /// The counts in a container, `None` when there's no container there.
+    fn storage_in_chunk(&self, _chunk: [i32; 2]) -> Option<Vec<Pos>> { None }
+    fn is_colony_storage(&self, _pos: Pos) -> bool { false }
+    fn storage_members(&self, pos: Pos) -> Vec<Pos> { vec![pos] }
     fn container(&self, p: Pos) -> Option<Counts>;
     /// The stacks in the container at `p` that carry a quality other than Normal, as
     /// `(item, Quality::index, count)` (the ledger's `Lot::q`); empty where the world has none.
@@ -1114,6 +1125,15 @@ pub trait World {
     fn consume(&mut self, c: ColonistId, item: &str) -> Result<(), Reason> {
         let _ = (c, item);
         Err(Reason::Refused("consuming unsupported".into()))
+    }
+    fn cure_target_uuid(&self, _handle: u64) -> Option<u128> {
+        None
+    }
+    fn cure_patient_at_bed(&self, _handle: u64, _bed: Pos) -> bool {
+        false
+    }
+    fn consume_cure_items(&mut self, _c: ColonistId, _medicine: &str) -> Result<(), Reason> {
+        Err(Reason::Refused("cure supplies unsupported".into()))
     }
     /// Crafts `recipe` once from the colonist's cargo (inputs out, output in), by the game's recipe.
     fn craft(&mut self, c: ColonistId, recipe: &Recipe) -> Result<(), Reason> {

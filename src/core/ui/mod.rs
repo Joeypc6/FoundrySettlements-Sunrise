@@ -29,6 +29,7 @@ pub mod list;
 pub mod operations;
 pub mod orders;
 pub mod paper;
+pub mod person;
 pub mod registry;
 pub mod research;
 pub mod rooms;
@@ -46,7 +47,7 @@ use crate::core::screens::{Click, Screen};
 
 /// Whether `screen` is the hut window or the body sheet (both are paper windows).
 pub fn paper_screen(screen: Screen) -> bool {
-    matches!(screen, Screen::Hut(_) | Screen::HutTab(..) | Screen::Colonist(_) | Screen::ColonistTab(..) | Screen::Build(_))
+    matches!(screen, Screen::Hut(_) | Screen::HutTab(..) | Screen::Colonist(_) | Screen::ColonistTab(..) | Screen::Build(_) | Screen::Person(_))
 }
 
 /// The click a button id stands for in a paper window: a side tab, Back, Close, or a row of the
@@ -60,6 +61,7 @@ pub fn paper_resolve(t: &build::Targets, id: ids::Id) -> Option<Click> {
         Screen::Hut(w) | Screen::HutTab(w, _) => (Window::Hut, w),
         Screen::Colonist(c) | Screen::ColonistTab(c, _) => (Window::Body, c.0),
         Screen::Build(_) => (Window::Build, 0),
+        Screen::Person(_) => return match id.act { Act::Close => Some(Click::Close), _ => None },
         _ => return None,
     };
     match id.act {
