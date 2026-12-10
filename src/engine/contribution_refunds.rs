@@ -144,6 +144,35 @@ mod tests {
     }
 
     #[test]
+    fn failed_delivery_keeps_one_exact_component_stack_across_save() {
+        let mut state = State::default();
+        state.loaded = true;
+        let original = entry();
+        assert!(queue_in(&mut state, 0x294201, original.clone()).is_ok());
+        assert!(queue_in(&mut state, 0x294201, original.clone()).is_err());
+        let raw = take(&mut state, 0x294201).unwrap();
+        let mut in_flight = Compound::new();
+        save(&mut in_flight, &state);
+        let mut calls = 0;
+        assert!(!deliver(raw.clone(), |stack, drop| {
+            calls += 1;
+            assert_eq!(stack, Tag::Compound(original.clone()));
+            if drop { Err(()) } else { Ok(Some(stack)) }
+        }));
+        assert_eq!(calls, 2);
+        finish(&mut state, 0x294201, false, false);
+        let mut saved = Compound::new();
+        save(&mut saved, &state);
+        for snapshot in [in_flight, saved] {
+            let mut loaded = State::default();
+            load(&snapshot, &mut loaded);
+            assert_eq!(take(&mut loaded, 0x294201), Some(Tag::Compound(original.clone())));
+            finish(&mut loaded, 0x294201, true, false);
+            assert!(take(&mut loaded, 0x294201).is_none());
+        }
+    }
+
+    #[test]
     fn only_one_record_per_player_including_while_delivering() {
         let mut state = State::default();
         assert!(queue_in(&mut state, 1, entry()).is_err());

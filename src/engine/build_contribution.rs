@@ -558,6 +558,26 @@ mod tests {
     }
 
     #[test]
+    fn reentered_request_and_companion_collision_refuse_before_host_access() {
+        let mut host = mod_api::testing::FakeHost::new();
+        host.join(0x294101, 101);
+        host.join(0x294102, 102);
+        let first = host.player(0x294101).unwrap();
+        let second = host.player(0x294102).unwrap();
+        let (_, mut ask) = setup();
+        ask.pos = [2937, 64, 2119];
+        let companion = [2937, 65, 2119];
+        let mut active = ContributionGuard::acquire(first.uuid(), ask.pos).unwrap();
+        assert!(active.reserve_companion(Some(companion)));
+        let nested = contribute(&mut host, first, ask);
+        assert!(matches!(nested.validation, Validation::Refused));
+        assert!(nested.undelivered.is_none());
+        let collision = contribute(&mut host, second, ContributionRequest { pos: companion, ..ask });
+        assert!(matches!(collision.validation, Validation::Refused));
+        assert!(collision.undelivered.is_none());
+    }
+
+    #[test]
     fn door_companion_is_the_upper_cell() {
         assert_eq!(crate::core::blueprint::second_half("minecraft:oak_door", [2, 64, 0], Some(3)).map(|v| v.0), Some([2, 65, 0]));
     }
