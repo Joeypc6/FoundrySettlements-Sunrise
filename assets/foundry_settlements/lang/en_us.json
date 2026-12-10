@@ -1790,6 +1790,8 @@
   "ui.foundry_settlements.grave_day": "Day %s",
   "ui.foundry_settlements.hut_resting": "Resting citizens",
   "ui.foundry_settlements.hut_resting_none": "No one rests here yet",
+  "ui.foundry_settlements.revival_mark": "Order revival",
+  "ui.foundry_settlements.revival_unmark": "Cancel revival",
   "ui.foundry_settlements.hut_nobody": "Nobody works here",
   "ui.foundry_settlements.hut_no_workers": "This building has no workers",
   "ui.foundry_settlements.hut_open_orders": "Open work orders",

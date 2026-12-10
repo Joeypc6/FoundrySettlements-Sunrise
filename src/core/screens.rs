@@ -77,6 +77,7 @@ pub enum Screen {
 pub enum Click {
     Nothing,
     ToggleStorage { pos: super::Pos },
+    RevivalMark { corpse: u32, pos: super::Pos, mark: bool },
     Open(Screen),
     /// Left or right click on a priority: the next or previous number, or on/off with simple priorities.
     Priority { id: ColonistId, work: Work },
@@ -274,6 +275,7 @@ pub fn apply_by(camp: &mut Camp, player: u128, screen: Screen, click: &Click, ri
 
 fn apply_click(camp: &mut Camp, player: u128, screen: Screen, click: &Click, right: bool, styled: Styled) -> Option<Screen> {
     match click {
+        Click::RevivalMark { .. } => Some(screen),
         Click::ToggleStorage { .. } => Some(screen),
         Click::Nothing => Some(screen),
         Click::Open(s) => Some(*s),
@@ -613,5 +615,22 @@ pub fn click_needs(click: &Click) -> Option<Action> {
         Click::Nothing | Click::Open(_) | Click::Close | Click::ResearchView { .. } | Click::ReadLetter { .. } | Click::ReactivateCreate { .. } | Click::Draft { .. } => None,
         Click::PermToggle { .. } | Click::PermPlayer { .. } => Some(Action::EditPermissions),
         _ => Some(Action::ManageHuts),
+    }
+}
+
+pub fn set_revival_mark(camp: &mut Camp, player: u128, corpse: u32, pos: super::Pos, mark: bool, world: &dyn super::World) -> bool {
+    if !camp.admits(player) || !camp.can(player, Action::ManageHuts) {
+        return false;
+    }
+    if !camp.can_revive_corpse(corpse).is_ok_and(|(body, _)| body.placed && body.pos == pos)
+        || world.block(pos).id() != Some(super::corpses::BLOCK)
+    {
+        return false;
+    }
+    if mark {
+        camp.mark_for_revival(corpse, world)
+    } else {
+        camp.unmark_revival(corpse);
+        true
     }
 }

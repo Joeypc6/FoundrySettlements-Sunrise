@@ -15,6 +15,56 @@ use crate::core::rules::Rules;
 use crate::core::traders;
 
 #[test]
+fn revival_mark_click_checks_permission_identity_and_live_marker() {
+    use crate::core::permissions::{Action, Rank};
+    use crate::core::screens::{self, Click};
+    let mut world = Mock::default();
+    let mut camp = camp_with(1, &mut world);
+    let owner = camp.owner;
+    let friend = owner + 1;
+    camp.permissions.set_rank(friend, Rank::Friend);
+    let id = camp.died(camp.colonists[0].id, "fall", [3, 64, 3], 100).unwrap();
+    camp.corpses[0].placed = true;
+    let pos = camp.corpses[0].pos;
+    world.blocks.insert(pos, BlockView::Block { id: corpses::BLOCK.into(), mature: false });
+    assert_eq!(screens::click_needs(&Click::RevivalMark { corpse: id, pos, mark: true }), Some(Action::ManageHuts));
+    assert!(!screens::set_revival_mark(&mut camp, friend, id, pos, true, &world));
+    assert!(!screens::set_revival_mark(&mut camp, owner, id + 1, pos, true, &world));
+    assert!(!screens::set_revival_mark(&mut camp, owner, id, [4, 64, 3], true, &world));
+    assert!(screens::set_revival_mark(&mut camp, owner, id, pos, true, &world));
+    world.blocks.remove(&pos);
+    assert!(!screens::set_revival_mark(&mut camp, owner, id, pos, false, &world));
+    assert_eq!(camp.revival_marks, vec![id]);
+    world.blocks.insert(pos, BlockView::Block { id: corpses::BLOCK.into(), mature: false });
+    camp.corpses[0].rot = 2.0;
+    assert!(!screens::set_revival_mark(&mut camp, owner, id, pos, false, &world));
+    camp.corpses[0].rot = 0.0;
+    assert!(screens::set_revival_mark(&mut camp, owner, id, pos, false, &world));
+    assert!(camp.revival_marks.is_empty());
+}
+
+#[test]
+fn graveyard_page_targets_the_exact_corpse_and_updates_its_action() {
+    use crate::core::camp::Workplace;
+    use crate::core::screens::{Click, Live, Screen};
+    use crate::core::ui;
+    let mut world = Mock::default();
+    let mut camp = camp_with(2, &mut world);
+    let first = camp.died(camp.colonists[0].id, "fall", [3, 64, 3], 100).unwrap();
+    let second = camp.died(camp.colonists[0].id, "fall", [4, 64, 3], 101).unwrap();
+    for corpse in &mut camp.corpses { corpse.placed = true; }
+    camp.workplaces.push(Workplace { id: 40, work: Work::Clean, tier: 1, origin: [2, 64, 12], rot: 0, station: [2, 64, 12], upgrading: None, style: None, building: "graveyard".into() });
+    let screen = Screen::Hut(40);
+    let targets = ui::build::view(&camp, screen, camp.owner, &Live::default(), 0).unwrap().1;
+    assert!(targets.rows.contains(&Click::RevivalMark { corpse: first, pos: [3, 64, 3], mark: true }));
+    assert!(targets.rows.contains(&Click::RevivalMark { corpse: second, pos: [4, 64, 3], mark: true }));
+    camp.revival_marks.push(first);
+    let targets = ui::build::view(&camp, screen, camp.owner, &Live::default(), 0).unwrap().1;
+    assert!(targets.rows.contains(&Click::RevivalMark { corpse: first, pos: [3, 64, 3], mark: false }));
+    assert!(targets.rows.contains(&Click::RevivalMark { corpse: second, pos: [4, 64, 3], mark: true }));
+}
+
+#[test]
 fn fresh_corpse_revives_with_skills_traits_and_bonds_intact() {
     let mut m = Mock::default();
     let mut camp = camp_with(2, &mut m);
