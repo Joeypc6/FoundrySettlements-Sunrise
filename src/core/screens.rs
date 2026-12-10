@@ -210,6 +210,7 @@ pub struct Live {
     pub health: Vec<(ColonistId, f32, f32)>,
     /// Worn and held gear per colonist.
     pub gear: Vec<(ColonistId, Vec<(Slot, String)>)>,
+    pub inventory: Vec<(ColonistId, Vec<(String, u32)>)>,
     /// The stockpile's contents.
     pub stock: Counts,
     /// Detailed colony stock across all storage kinds (for the Stock tab).

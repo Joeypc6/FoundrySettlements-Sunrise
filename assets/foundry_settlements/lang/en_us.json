@@ -1,4 +1,7 @@
 {
+  "ui.foundry_settlements.body_tab_inventory": "Inventory",
+  "ui.foundry_settlements.inventory_empty": "Empty",
+  "ui.foundry_settlements.inventory_overflow": "Retained legacy overflow",
   "job.foundry_settlements.trade": "Trade %s",
   "ui.foundry_settlements.trade_limit_tip": "Left click raises the limit; right click lowers or disables it. Buying above the sell limit pauses automatic trade.",
   "ui.foundry_settlements.trade_buy_limit": "Buy %s up to %s",

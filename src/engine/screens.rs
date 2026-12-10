@@ -217,6 +217,9 @@ fn with_camp<R>(host: &mut dyn ServerHost, camp_id: &CampKey, screen: Screen, vi
             }
             if matches!(screen, Screen::Colonist(id) | Screen::ColonistTab(id, _) if id == c.id) {
                 live.gear.push((c.id, w.equipment(c.id).into_iter().collect()));
+                if let Some(cargo) = w.cargo.get(&c.uuid) {
+                    live.inventory.push((c.id, cargo.stacks.iter().map(|stack| (stack.item().id(&**w.host.borrow()).unwrap_or_default().to_owned(), stack.count())).collect()));
+                }
             }
         }
         if matches!(screen, Screen::WorkOrders(_) | Screen::Hut(_) | Screen::HutTab(..) | Screen::Build(_)) {
