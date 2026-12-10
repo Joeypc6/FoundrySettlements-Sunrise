@@ -18,6 +18,10 @@ struct Mod;
 
 #[mod_api::sunrise_mod]
 impl Hooks for Mod {
+    fn container_loot_filled(&self, level: &dyn LevelHost, event: &mut ContainerLootFilledEvent<'_, '_>) {
+        engine::revival::container_loot_filled(level, event);
+    }
+
     fn register(&self, r: &mut dyn Registrar, cx: &RegistrationContext) {
         engine::register(r, cx);
     }
