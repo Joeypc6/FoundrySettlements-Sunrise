@@ -111,6 +111,7 @@ pub mod mind;
 pub mod modules;
 pub mod operations;
 pub mod part_items;
+pub mod legacy_bodies;
 pub mod part_models;
 pub mod part_spoil;
 pub mod pathing;
