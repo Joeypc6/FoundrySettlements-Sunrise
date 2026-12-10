@@ -46,7 +46,7 @@ fn press(s: &mut State, key: &CampKey, who: u128, id: Id) -> Option<Option<Scree
 
 /// The button of the open window that stands for `click`.
 fn button(s: &State, who: u128, click: &Click, right: bool) -> Id {
-    let Shown::Window(t) = &s.screens[&who].shown;
+    let Shown::Window(t) = &s.screens[&who].shown else { panic!("unexpected cargo window") };
     if let Click::Trade(Deal::AdjustItem { item, delta }) = click {
         let row = t
             .rows

@@ -29,8 +29,20 @@ pub struct BuildTile {
     pub cost: Txt,
     pub lock: Option<Txt>,
     pub tip: Option<Txt>,
+    pub purpose: Option<Txt>,
+    pub materials: Vec<BuildMaterial>,
+    pub size: Option<[u16; 3]>,
+    pub work_spot: bool,
     pub has_materials: bool,
     pub enabled: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct BuildMaterial {
+    pub item: String,
+    pub name: Txt,
+    pub have: u32,
+    pub need: u32,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -40,7 +52,7 @@ pub struct BuildPalette {
 }
 
 impl BuildTile {
-    pub(super) fn write(&self, w: &mut Writer) {
+    fn write(&self, w: &mut Writer, materials: &[(String, Txt)]) {
         w.u8(match self.kind { BuildTileKind::Cancel => 0, BuildTileKind::Deconstruct => 1, BuildTileKind::Entry => 2, BuildTileKind::RemoveZone => 3 });
         w.str(&self.icon);
         self.title.write(w);
@@ -49,11 +61,24 @@ impl BuildTile {
         if let Some(lock) = &self.lock { lock.write(w); }
         w.bool(self.tip.is_some());
         if let Some(tip) = &self.tip { tip.write(w); }
+        w.bool(self.purpose.is_some());
+        if let Some(purpose) = &self.purpose { purpose.write(w); }
+        assert!(self.materials.len() <= u8::MAX as usize);
+        w.u8(self.materials.len() as u8);
+        for material in &self.materials {
+            let index = materials.iter().position(|(item, name)| item == &material.item && name == &material.name).expect("material in palette dictionary");
+            w.u16(index as u16);
+            w.u32(material.have);
+            w.u32(material.need);
+        }
+        w.bool(self.size.is_some());
+        if let Some(size) = self.size { for dimension in size { w.u16(dimension); } }
+        w.bool(self.work_spot);
         w.bool(self.has_materials);
         w.bool(self.enabled);
     }
 
-    fn read(r: &mut Reader) -> Option<Self> {
+    fn read(r: &mut Reader, materials: &[(String, Txt)]) -> Option<Self> {
         let kind = match r.u8()? { 0 => BuildTileKind::Cancel, 1 => BuildTileKind::Deconstruct, 2 => BuildTileKind::Entry, 3 => BuildTileKind::RemoveZone, _ => return None };
         Some(Self {
             kind,
@@ -62,6 +87,16 @@ impl BuildTile {
             cost: Txt::read(r, 0)?,
             lock: if r.bool()? { Some(Txt::read(r, 0)?) } else { None },
             tip: if r.bool()? { Some(Txt::read(r, 0)?) } else { None },
+            purpose: if r.bool()? { Some(Txt::read(r, 0)?) } else { None },
+            materials: {
+                let count = usize::from(r.u8()?);
+                (0..count).map(|_| {
+                    let (item, name) = materials.get(usize::from(r.u16()?))?;
+                    Some(BuildMaterial { item: item.clone(), name: name.clone(), have: r.u32()?, need: r.u32()? })
+                }).collect::<Option<Vec<_>>>()?
+            },
+            size: if r.bool()? { Some([r.u16()?, r.u16()?, r.u16()?]) } else { None },
+            work_spot: r.bool()?,
             has_materials: r.bool()?,
             enabled: r.bool()?,
         })
@@ -74,7 +109,16 @@ impl BuildPalette {
         let start = w.buf.len();
         w.u8(self.category);
         w.u16(self.tiles.len() as u16);
-        for tile in &self.tiles { tile.write(w); }
+        let mut materials: Vec<(String, Txt)> = Vec::new();
+        for material in self.tiles.iter().flat_map(|tile| &tile.materials) {
+            if !materials.iter().any(|(item, name)| item == &material.item && name == &material.name) {
+                materials.push((material.item.clone(), material.name.clone()));
+            }
+        }
+        assert!(materials.len() <= u16::MAX as usize);
+        w.u16(materials.len() as u16);
+        for (item, name) in &materials { w.str(item); name.write(w); }
+        for tile in &self.tiles { tile.write(w, &materials); }
         assert!(w.buf.len() - start <= MAX_BUILD_PALETTE_BYTES);
     }
 
@@ -82,11 +126,13 @@ impl BuildPalette {
         let start = r.position();
         let category = r.u8()?;
         crate::core::build_menu::Category::from_u8(category)?;
-        let count = r.count(10)?;
+        let count = r.count(1)?;
         if count > MAX_BUILD_PALETTE_TILES { return None; }
+        let material_count = r.count(5)?;
+        let materials = (0..material_count).map(|_| Some((r.str()?, Txt::read(r, 0)?))).collect::<Option<Vec<_>>>()?;
         let mut tiles = Vec::with_capacity(count);
         for _ in 0..count {
-            tiles.push(BuildTile::read(r)?);
+            tiles.push(BuildTile::read(r, &materials)?);
             if r.position() - start > MAX_BUILD_PALETTE_BYTES { return None; }
         }
         Some(Self { category, tiles })
@@ -94,7 +140,7 @@ impl BuildPalette {
 }
 
 /// The format's version: a client that gets another one draws nothing and closes.
-pub const VERSION: u8 = 4;
+pub const VERSION: u8 = 7;
 /// The most the client will take (the SDK's budget is 32 KiB; stay under).
 pub const MAX_BYTES: usize = 30_000;
 const MAX_DEPTH: usize = 6;

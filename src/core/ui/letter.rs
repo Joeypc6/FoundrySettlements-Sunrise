@@ -134,7 +134,7 @@ pub fn view(camp: &Camp, record_id: u32, viewer: u128, scroll: u16) -> Option<(V
 
     let title = Txt::from(line!("screen.foundry_settlements.letter_title", "Rumour letter: %s", name));
     let sub = Txt::from(line!("ui.foundry_settlements.letter_days_left", "%s days left", days));
-    let paper = PaperView {
+    let paper = PaperView { offer_base: 0,
         tab: NO_TAB,
         title: title.clone(),
         sub,

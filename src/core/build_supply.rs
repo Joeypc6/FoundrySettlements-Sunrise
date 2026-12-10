@@ -37,6 +37,10 @@ impl BuildSupply {
         self.totals.get(&(pos, item.to_owned())).copied().unwrap_or(0)
     }
 
+    pub fn reserved_total(&self, item: &str) -> u32 {
+        self.totals.iter().filter(|((_, reserved_item), _)| reserved_item == item).fold(0u32, |total, (_, count)| total.saturating_add(*count))
+    }
+
     pub fn reserved_for_at(&self, order_id: u32, pos: Pos, item: &str) -> u32 {
         self.by_order
             .get(&order_id)
@@ -55,6 +59,10 @@ impl BuildSupply {
 
     pub fn order_missing(&self, order_id: u32) -> &[(String, u32)] {
         self.by_order.get(&order_id).map_or(&[], |s| s.missing.as_slice())
+    }
+
+    pub fn missing_items(&self) -> impl Iterator<Item = (&str, u32)> {
+        self.by_order.values().flat_map(|order| order.missing.iter().map(|(item, count)| (item.as_str(), *count)))
     }
 
     /// Whether any order lacks logs or planks.

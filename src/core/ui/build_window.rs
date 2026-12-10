@@ -1,8 +1,7 @@
 use super::build::Targets;
 use super::paper::{MAX_PAPER_ROWS, PaperView, Row, Rows, Tone, targets};
 use super::registry::{TabDef, Window};
-use super::view::{Body, BuildPalette, BuildTile, BuildTileKind, Txt, View, MAX_BUILD_PALETTE_BYTES, MAX_BUILD_PALETTE_TILES};
-use super::wire::Writer;
+use super::view::{Body, BuildMaterial, BuildPalette, BuildTile, BuildTileKind, Txt, View};
 use crate::core::build_menu::{self, Category};
 use crate::core::build_orders;
 use crate::core::camp::Camp;
@@ -29,52 +28,60 @@ fn rows_allowed(camp: &Camp, viewer: u128, click: &Click) -> bool {
 pub fn palette(camp: &Camp, category: Category, viewer: u128, live: &Live) -> (BuildPalette, Targets) {
     let mut rows = Rows::new(camp, viewer);
     let mut tiles = Vec::new();
-    let mut bytes = 3;
     let mut push = |tile: BuildTile, click: Click| {
-        let mut encoded = Writer::default();
-        tile.write(&mut encoded);
-        if tiles.len() >= MAX_BUILD_PALETTE_TILES || bytes + encoded.buf.len() > MAX_BUILD_PALETTE_BYTES {
-            return false;
-        }
-        bytes += encoded.buf.len();
         tiles.push(tile);
         rows.clicks.push(click);
-        true
     };
     let manage = camp.can(viewer, Action::ManageHuts);
     push(BuildTile {
         kind: BuildTileKind::Cancel, icon: "minecraft:barrier".into(),
         title: Txt::key("screen.foundry_settlements.reactivate_cancel"), cost: Txt::lit(""),
-        lock: None, tip: None, has_materials: true, enabled: true,
+        lock: None, tip: None, purpose: None, materials: Vec::new(), size: None, work_spot: false, has_materials: true, enabled: true,
     }, Click::Close);
     push(BuildTile {
         kind: BuildTileKind::Deconstruct, icon: "minecraft:iron_pickaxe".into(),
         title: Txt::key("ui.foundry_settlements.build_deconstruct_btn"), cost: Txt::lit(""),
         lock: None, tip: Some(Txt::key("ui.foundry_settlements.build_deconstruct_tip")),
-        has_materials: true, enabled: manage,
+        purpose: None, materials: Vec::new(), size: None, work_spot: false, has_materials: true, enabled: manage,
     }, if manage { Click::BuildDeconstruct } else { Click::Nothing });
     if category == Category::StorageZones {
         push(BuildTile {
             kind: BuildTileKind::RemoveZone, icon: "minecraft:barrier".into(),
             title: Txt::key("ui.foundry_settlements.build_zone_remove"),
             cost: Txt::key("ui.foundry_settlements.build_zone_remove_hint"),
-            lock: None, tip: None, has_materials: true, enabled: rows_allowed(camp, viewer, &Click::ZoneRemoveMode),
+            lock: None, tip: None, purpose: None, materials: Vec::new(), size: None, work_spot: false, has_materials: true, enabled: rows_allowed(camp, viewer, &Click::ZoneRemoveMode),
         }, if rows_allowed(camp, viewer, &Click::ZoneRemoveMode) { Click::ZoneRemoveMode } else { Click::Nothing });
     }
     for entry in build_menu::by_category(camp, category, |id| camp.rt.mods.iter().any(|m| m == id)) {
         let click = Click::BuildSelect { entry_id: entry.id.clone() };
         let enabled = entry.locked.is_none() && rows_allowed(camp, viewer, &click);
+        let (purpose, size, work_spot) = entry.hover_details();
+        let materials: Vec<BuildMaterial> = entry.cost.iter().map(|(item, need)| {
+            let in_stock = live.stock.get(item).copied().unwrap_or(0);
+            let task_reserved = camp.rt.reserved.iter().filter(|((_, reserved_item), _)| reserved_item == item).fold(0u32, |total, (_, count)| total.saturating_add(*count));
+            let have = in_stock.saturating_sub(camp.rt.build_supply.reserved_total(item).saturating_add(task_reserved));
+            BuildMaterial { item: item.clone(), name: Txt::lit(crate::core::modules::item_name(item)), have, need: *need }
+        }).collect();
+        let has_materials = materials.iter().all(|material| material.have >= material.need);
+        let secondary_lock = match (&entry.target, &entry.locked) {
+            (build_menu::EntryTarget::Block { block, .. }, Some(build_menu::LockReason::Research(_))) => {
+                crate::core::blueprint::MOD_BLOCKS.iter().find(|m| m.block == block).and_then(|m| build_menu::mod_block_tier_lock(camp, m))
+            }
+            _ => None,
+        };
         let tile = BuildTile {
             kind: BuildTileKind::Entry,
             icon: entry.icon,
             title: Txt::from(entry.name),
             cost: Txt::from(build_menu::format_cost(&entry.cost)),
             lock: entry.locked.as_ref().map(|reason| Txt::from(reason.line())),
-            tip: (entry.cost.len() > 2).then(|| Txt::lit(build_menu::format_cost_full(&entry.cost))),
-            has_materials: crate::core::placement::missing_materials(&entry.cost, &live.stock).is_empty(),
+            tip: secondary_lock.map(|reason| Txt::from(reason.line())).or_else(|| (entry.locked.is_none() && entry.cost.len() > 2).then(|| Txt::lit(build_menu::format_cost_full(&entry.cost)))),
+            purpose: purpose.map(Txt::from), materials,
+            size, work_spot,
+            has_materials,
             enabled,
         };
-        if !push(tile, if enabled { click } else { Click::Nothing }) { break; }
+        push(tile, if enabled { click } else { Click::Nothing });
     }
     (BuildPalette { category: category as u8, tiles }, targets(Screen::Build(category as u8), rows.clicks))
 }
@@ -152,7 +159,7 @@ fn placed_view(camp: &Camp, viewer: u128, live: &Live, scroll: u16) -> (View, Ta
         line!("ui.foundry_settlements.build_tab_placed", "Placed")
     ));
     let sub = Txt::from(line!("ui.foundry_settlements.build_placed_sub", "%s (%s orders)", &camp.name, open_count));
-    let paper = PaperView {
+    let paper = PaperView { offer_base: 0,
         tab: PLACED_SLOT,
         title: title.clone(),
         sub,
@@ -181,6 +188,8 @@ mod tests {
     use crate::core::ui::ids::{Act, Id};
     use crate::core::ui::paper_tests::english;
     use crate::core::screens::Live;
+    use crate::core::ui::view::{MAX_BUILD_PALETTE_BYTES, MAX_BUILD_PALETTE_TILES};
+    use crate::core::ui::wire::Writer;
 
     fn measure(s: &str) -> f32 {
         s.chars().count() as f32 * 6.0
@@ -208,8 +217,35 @@ mod tests {
             bad[1..3].copy_from_slice(&u16::MAX.to_le_bytes());
             assert!(BuildPalette::read(&mut Reader::new(&bad)).is_none());
             bad = writer.buf.clone();
-            bad[3] = 255;
+            bad[3..5].copy_from_slice(&u16::MAX.to_le_bytes());
             assert!(BuildPalette::read(&mut Reader::new(&bad)).is_none());
+        }
+    }
+
+    #[test]
+    fn shipped_palettes_fit_budget_with_all_mods_and_full_stock() {
+        let mut camp = Camp::new(1, "Ashford", [0, 64, 0]);
+        camp.rt.mods = crate::core::blueprint::MOD_BLOCKS.iter().map(|m| m.block.to_owned()).collect();
+        let mut live = Live::default();
+        for entry in build_menu::catalogue(&camp, |_| true) {
+            for (item, _) in entry.cost { live.stock.insert(item, u32::MAX); }
+        }
+        for category in Category::ALL {
+            let entries = build_menu::by_category(&camp, category, |_| true);
+            let (palette, targets) = super::palette(&camp, category, camp.owner, &live);
+            let offset = if category == Category::StorageZones { 3 } else { 2 };
+            assert_eq!(palette.tiles.len(), entries.len() + offset, "{category:?} lost entries");
+            assert!(palette.tiles.len() <= MAX_BUILD_PALETTE_TILES);
+            for (i, entry) in entries.iter().enumerate() {
+                let expected = entry.locked.is_none().then(|| Click::BuildSelect { entry_id: entry.id.clone() });
+                assert_eq!(build::resolve(&targets, Id::new(Act::PaperRow, (i + offset) as u16)), expected);
+                assert_eq!(palette.tiles[i + offset].materials.len(), entry.cost.len());
+            }
+            let mut writer = Writer::default();
+            palette.write(&mut writer);
+            assert!(writer.buf.len() <= MAX_BUILD_PALETTE_BYTES, "{category:?}: {} bytes", writer.buf.len());
+            let view = super::view(&camp, Screen::Build(category as u8), camp.owner, &live, 0).unwrap().0;
+            assert_eq!(View::decode(&view.encode()), Some(view));
         }
     }
 
@@ -221,15 +257,22 @@ mod tests {
             let entries = build_menu::by_category(&camp, category, |id| camp.rt.mods.iter().any(|m| m == id));
             let (palette, targets) = super::palette(&camp, category, camp.owner, &live);
             assert_eq!(palette.category, category as u8);
+            let offset = if category == Category::StorageZones { 3 } else { 2 };
+            assert_eq!(palette.tiles.len(), entries.len() + offset, "{category:?} lost entries");
             assert_eq!(palette.tiles[0].kind, BuildTileKind::Cancel);
             assert_eq!(palette.tiles[1].kind, BuildTileKind::Deconstruct);
             assert_eq!(build::resolve(&targets, Id::new(Act::PaperRow, 0)), Some(Click::Close));
             assert_eq!(build::resolve(&targets, Id::new(Act::PaperRow, 1)), Some(Click::BuildDeconstruct));
-            let offset = if category == Category::StorageZones { 3 } else { 2 };
             for (i, entry) in entries.iter().enumerate() {
                 let tile = &palette.tiles[i + offset];
                 assert_eq!(tile.lock.is_some(), entry.locked.is_some());
                 assert_eq!(tile.has_materials, crate::core::placement::missing_materials(&entry.cost, &live.stock).is_empty());
+                assert_eq!(tile.materials.len(), entry.cost.len());
+                for (material, (item, need)) in tile.materials.iter().zip(&entry.cost) {
+                    assert_eq!((&material.item, material.need), (item, *need));
+                    assert_eq!(material.have, 0);
+                }
+                assert_eq!(tile.size.is_some(), !matches!(&entry.target, build_menu::EntryTarget::Zone(_)));
                 let expected = entry.locked.is_none().then(|| Click::BuildSelect { entry_id: entry.id.clone() });
                 assert_eq!(build::resolve(&targets, Id::new(Act::PaperRow, (i + offset) as u16)), expected);
             }
@@ -246,6 +289,26 @@ mod tests {
         let (palette, _) = super::palette(&camp, Category::Structure, camp.owner, &stocked);
         let i = entries.iter().position(|e| e.id == entry.id).unwrap();
         assert!(palette.tiles[i + 2].has_materials);
+        assert!(palette.tiles[i + 2].materials.iter().all(|m| m.have == m.need));
+    }
+
+    #[test]
+    fn tile_have_count_excludes_build_supply_and_task_reservations() {
+        let camp = Camp::new(1, "Ashford", [0, 64, 0]);
+        let entry = build_menu::by_category(&camp, Category::Structure, |_| true).into_iter().find(|e| !e.cost.is_empty()).unwrap();
+        let (item, need) = &entry.cost[0];
+        let mut live = Live::default();
+        for (material, count) in &entry.cost { live.stock.insert(material.clone(), *count); }
+        live.stock.insert(item.clone(), need + 5);
+        let pos = [0, 64, 0];
+        let mut camp = camp;
+        camp.rt.build_supply.set_order(1, vec![(pos, item.clone(), 2)], vec![]);
+        camp.rt.reserved.insert((pos, item.clone()), 1);
+        let (palette, targets) = super::palette(&camp, Category::Structure, camp.owner, &live);
+        let index = (0..palette.tiles.len()).find(|&i| build::resolve(&targets, Id::new(Act::PaperRow, i as u16)) == Some(Click::BuildSelect { entry_id: entry.id.clone() })).unwrap();
+        let tile = &palette.tiles[index];
+        assert_eq!(tile.materials[0].have, need + 2);
+        assert!(tile.has_materials);
     }
 
     #[test]

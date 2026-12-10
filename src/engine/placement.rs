@@ -15,7 +15,7 @@ use crate::{tr, trx};
 use mod_api::*;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 const MOD_ID: &str = "foundry_settlements";
@@ -77,7 +77,6 @@ struct ClientMode {
 
 static CLIENT_MODE: Mutex<Option<ClientMode>> = Mutex::new(None);
 static CLIENT_TICKS: AtomicU64 = AtomicU64::new(0);
-static SUPPRESS_PAUSE: AtomicBool = AtomicBool::new(false);
 
 pub fn register(r: &mut dyn Registrar) {
     r.register_key_mapping(
@@ -210,7 +209,7 @@ fn stock_sources(host: &mut dyn ServerHost, level: LevelRef, camp_id: &CampKey) 
     let mut known = HashMap::new();
     let world = world::SunriseWorld {
         host: std::cell::RefCell::new(host), level, entities: HashMap::new(), cargo: &mut cargo,
-        known: std::cell::RefCell::new(&mut known), uuids: HashMap::new(), hands: None, time: 0, night: false,
+        known: std::cell::RefCell::new(&mut known), uuids: HashMap::new(), hands: None, time: 0, night: false, power: None,
     };
     with_state(|s| camp_by_key(s, camp_id).map(|camp| camp.supply_containers(&world)).unwrap_or_default())
 }
@@ -571,17 +570,6 @@ pub fn interaction_key(host: &mut dyn ClientHost, event: &mut InteractionKeyMapp
     }
 }
 
-pub fn input_key(host: &mut dyn ClientHost, event: &mut InputKeyEvent<'_>) {
-    if is_active() && host.playing() && event.action == KeyAction::Press && event.key == "key.keyboard.escape" {
-        SUPPRESS_PAUSE.store(true, Ordering::SeqCst);
-        cancel_local(host);
-    }
-}
-
-pub fn screen_opening() -> Option<ScreenOpening> {
-    SUPPRESS_PAUSE.swap(false, Ordering::SeqCst).then_some(ScreenOpening::Cancel)
-}
-
 pub fn render_hud(host: &dyn ClientHost, draw: &mut dyn DrawContext) {
     if !host.playing() {
         return;
@@ -593,7 +581,7 @@ pub fn render_hud(host: &dyn ClientHost, draw: &mut dyn DrawContext) {
     };
     let controls = host
         .translate("hud.foundry_settlements.build_hint")
-        .unwrap_or_else(|| "R rotate, click place, Esc cancel".to_owned());
+        .unwrap_or_else(|| "R rotate, left-click place, right-click cancel".to_owned());
     let text = placement::hint_line(&controls, &entry_name, &cost, &missing, refusal.as_deref());
     let [w, h] = draw.size();
     let tw = draw.text_width(&text);
@@ -616,6 +604,5 @@ pub fn render_hud(host: &dyn ClientHost, draw: &mut dyn DrawContext) {
 
 pub fn clear() {
     *CLIENT_MODE.lock().unwrap_or_else(|e| e.into_inner()) = None;
-    SUPPRESS_PAUSE.store(false, Ordering::SeqCst);
     preview::clear_build_ghost();
 }

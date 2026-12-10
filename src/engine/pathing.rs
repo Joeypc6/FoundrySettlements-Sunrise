@@ -1,12 +1,12 @@
 //! Colonists follow the mod's own paths (`core::pathing`); the brain's walking is the fallback.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Mutex;
 
 use mod_api::*;
 
 use super::state::steer;
-use crate::core::pathing::{Cell, Order, Walker};
+use crate::core::pathing::{Cell, Kind, Order, Walker};
 use crate::core::{Pos, Vec3};
 
 #[derive(Default)]
@@ -15,6 +15,9 @@ struct Follow {
     /// The navigation holds the mod's path (or the mod climbs), so the brain must not walk elsewhere.
     own: bool,
     sprint_managed: bool,
+    swimming: bool,
+    cautious: bool,
+    recovery: Option<Pos>,
 }
 
 static FOLLOWS: Mutex<Option<HashMap<EntityRef, Follow>>> = Mutex::new(None);
@@ -30,6 +33,10 @@ pub fn reset() {
 
 pub fn following(entity: EntityRef) -> bool {
     follows(|m| m.get(&entity).is_some_and(|f| f.own))
+}
+
+pub fn motion_mode(entity: EntityRef) -> (bool, bool) {
+    follows(|m| m.get(&entity).map_or((false, false), |f| (f.cautious, f.swimming)))
 }
 
 pub fn progressed(entity: EntityRef) -> Option<u64> {
@@ -50,6 +57,10 @@ pub fn repath(entity: EntityRef) {
 
 /// One tick of walking `entity` toward `goal`.
 pub fn walk(host: &mut dyn ServerHost, level: LevelRef, entity: EntityRef, goal: Pos, speed: f64, now: u64, sprint: Option<bool>) {
+    walk_with_caution(host, level, entity, goal, speed, now, sprint, false);
+}
+
+pub fn walk_with_caution(host: &mut dyn ServerHost, level: LevelRef, entity: EntityRef, goal: Pos, speed: f64, now: u64, sprint: Option<bool>, cautious: bool) {
     steer(entity, Some((goal, speed)));
     let Some(at) = entity.position(&*host) else { return };
     let Some(mob) = host.mob(entity) else { return };
@@ -67,14 +78,74 @@ pub fn walk(host: &mut dyn ServerHost, level: LevelRef, entity: EntityRef, goal:
     }
     let mut follow = follows(|m| m.remove(&entity)).unwrap_or_default();
     follow.sprint_managed |= sprint.is_some();
-    let (order, doors) = follow.walker.drive(&|p| cell(&*host, level, p), at, goal, now);
-    follow.own = order != Order::Vanilla;
+    follow.cautious = cautious;
+    if entity.is_in_water(&*host) == Some(true) {
+        let water = |p| super::fire::is_water(&*host, level, p);
+        let feet = at.map(|n| n.floor() as i32);
+        let head = [feet[0], (at[1] + 1.6).floor() as i32, feet[2]];
+        let low_air = needs_air(entity.air_supply(&*host));
+        if water(head) {
+            if let Some(next) = surface_step(feet, &water, &|p| cell(&*host, level, p)) {
+                let velocity = swim_velocity(at, next);
+                mob.stop(host);
+                follow.own = true;
+                follow.swimming = true;
+                follows(|m| m.insert(entity, follow));
+                if let Err(e) = entity.set_delta_movement(host, velocity) {
+                    log::debug!("foundry: swimming velocity refused: {e:?}");
+                }
+                return;
+            }
+            mob.stop(host);
+            follow.own = true;
+            follow.swimming = true;
+            follows(|m| m.insert(entity, follow));
+            let _ = entity.set_delta_movement(host, [0.0; 3]);
+            return;
+        }
+        if low_air {
+            mob.stop(host);
+            follow.own = true;
+            follow.swimming = true;
+            follows(|m| m.insert(entity, follow));
+            let _ = entity.set_delta_movement(host, [0.0; 3]);
+            return;
+        }
+        let bank = follow.recovery.or_else(|| crate::core::pathing::bank(&|p| cell(&*host, level, p), at));
+        if bank != follow.recovery {
+            follow.walker.repath();
+            follow.recovery = bank;
+        }
+        if bank.is_none() {
+            mob.stop(host);
+            follow.own = true;
+            follow.swimming = true;
+            follows(|m| m.insert(entity, follow));
+            let _ = entity.set_delta_movement(host, [0.0; 3]);
+            return;
+        }
+    } else if follow.recovery.take().is_some() {
+        follow.walker.repath();
+    }
+    follow.swimming = follow.recovery.is_some();
+    let recovering = follow.swimming;
+    let target = follow.recovery.unwrap_or(goal);
+    let (order, doors) = follow.walker.drive(&|p| cell(&*host, level, p), at, target, now);
+    follow.own = follow.swimming || cautious || order != Order::Vanilla;
     follows(|m| m.insert(entity, follow));
     for (p, open) in doors {
         set_open(host, level, p, open);
     }
     match order {
         Order::Follow(nodes) => {
+            if cautious {
+                let velocity = entity.delta_movement(&*host).unwrap_or([0.0; 3]);
+                let next = nodes.first().copied().unwrap_or(goal);
+                let safe = safe_motion(&|p| cell(&*host, level, p), at, velocity, next);
+                mob.stop(host);
+                let _ = entity.set_delta_movement(host, safe);
+                return;
+            }
             let nodes = nodes.iter().map(|p| PathNode::new([f64::from(p[0]), f64::from(p[1]), f64::from(p[2])])).collect();
             if let Err(e) = mob.move_to_path(host, nodes, speed) {
                 log::debug!("foundry: the navigation refused a path: {e:?}");
@@ -82,7 +153,14 @@ pub fn walk(host: &mut dyn ServerHost, level: LevelRef, entity: EntityRef, goal:
         }
         Order::Climb(velocity) => {
             mob.stop(host);
-            let _ = entity.set_delta_movement(host, velocity);
+            if let Err(e) = entity.set_delta_movement(host, velocity) {
+                log::debug!("foundry: climbing velocity refused: {e:?}");
+            }
+        }
+        Order::Vanilla if cautious || recovering => {
+            mob.stop(host);
+            let velocity = entity.delta_movement(&*host).unwrap_or([0.0; 3]);
+            let _ = entity.set_delta_movement(host, [0.0, velocity[1], 0.0]);
         }
         Order::Vanilla => {}
     }
@@ -95,6 +173,12 @@ pub fn stop(host: &mut dyn ServerHost, level: LevelRef, entity: EntityRef) {
     if follow.sprint_managed {
         let _ = entity.set_sprinting(host, false);
     }
+    if follow.swimming {
+        let velocity = entity.delta_movement(&*host).unwrap_or([0.0; 3]);
+        if let Err(e) = entity.set_delta_movement(host, [0.0, velocity[1], 0.0]) {
+            log::debug!("foundry: swimming stop refused: {e:?}");
+        }
+    }
     if follow.own {
         if let Some(mob) = host.mob(entity) {
             mob.stop(host);
@@ -104,6 +188,99 @@ pub fn stop(host: &mut dyn ServerHost, level: LevelRef, entity: EntityRef) {
         for p in follow.walker.release(at) {
             set_open(host, level, p, false);
         }
+    }
+}
+
+fn safe_motion(read: &dyn Fn(Pos) -> Cell, at: Vec3, velocity: Vec3, next: Pos) -> Vec3 {
+    let y = (at[1] - 0.05).floor() as i32;
+    let supported = |x: f64, z: f64| {
+        let c = read([x.floor() as i32, y, z.floor() as i32]);
+        c.kind != Kind::Danger && c.solid.is_some_and(|(_, hi)| (f64::from(y) + hi - at[1]).abs() < 0.1)
+    };
+    let wanted = [(f64::from(next[0]) + 0.5 - at[0]).clamp(-0.06, 0.06), (f64::from(next[2]) + 0.5 - at[2]).clamp(-0.06, 0.06)];
+    let safe = |dx: f64, dz: f64| [-0.29, 0.29].into_iter().all(|x| [-0.29, 0.29].into_iter().all(|z| supported(at[0] + dx + x, at[2] + dz + z)));
+    let dx = if safe(wanted[0], 0.0) { wanted[0] } else { 0.0 };
+    let dz = if safe(dx, wanted[1]) { wanted[1] } else { 0.0 };
+    [dx, velocity[1], dz]
+}
+
+fn needs_air(air: Option<i32>) -> bool {
+    air.is_some_and(|air| air < 60)
+}
+
+fn surface_step(start: Pos, water: &dyn Fn(Pos) -> bool, read: &dyn Fn(Pos) -> Cell) -> Option<Pos> {
+    let mut queue = VecDeque::from([(start, start)]);
+    let mut seen = HashSet::from([start]);
+    while let Some((p, first)) = queue.pop_front() {
+        let head = [p[0], p[1] + 2, p[2]];
+        let head_cell = read(head);
+        if p != start && !water(head) && head_cell.kind != Kind::Danger && head_cell.solid.is_none() {
+            return Some(first);
+        }
+        if seen.len() >= 512 { break; }
+        for d in [[0, 1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1], [0, -1, 0]] {
+            let n = [p[0] + d[0], p[1] + d[1], p[2] + d[2]];
+            if (0..3).any(|i| (n[i] - start[i]).abs() > 8) || seen.contains(&n) || !water(n) { continue; }
+            let c = read(n);
+            let above = read([n[0], n[1] + 1, n[2]]);
+            if c.kind == Kind::Danger || c.solid.is_some() || above.kind == Kind::Danger || above.solid.is_some() { continue; }
+            seen.insert(n);
+            queue.push_back((n, if p == start { n } else { first }));
+        }
+    }
+    None
+}
+
+fn swim_velocity(at: Vec3, next: Pos) -> Vec3 {
+    let toward = |want: f64, have: f64| (want - have).clamp(-0.12, 0.12);
+    [toward(f64::from(next[0]) + 0.5, at[0]), toward(f64::from(next[1]) + 0.5, at[1]), toward(f64::from(next[2]) + 0.5, at[2])]
+}
+
+#[cfg(test)]
+mod movement_tests {
+    use super::*;
+
+    const FLOOR: Cell = Cell { kind: Kind::Plain, solid: Some((0.0, 1.0)), shut: false };
+    const WATER: Cell = Cell { kind: Kind::Water, solid: None, shut: false };
+
+    #[test]
+    fn submerged_path_finds_open_surface_around_a_ceiling() {
+        let water = |p: Pos| p[1] <= 2 && p[0].abs() <= 2 && p[2].abs() <= 2;
+        let read = |p: Pos| if p == [0, 3, 0] { FLOOR } else if water(p) { WATER } else { Cell::AIR };
+        let step = surface_step([0, 0, 0], &water, &read).unwrap();
+        assert_ne!(step, [0, -1, 0]);
+        assert!(needs_air(Some(20)));
+        assert!(!needs_air(Some(300)));
+        assert!(!needs_air(None));
+        assert_eq!(surface_step([0, 0, 0], &|_| true, &|_| WATER), None);
+    }
+
+    #[test]
+    fn cautious_motion_stops_lateral_drift_at_edge_and_unloaded_support() {
+        let read = |p: Pos| if p[1] == -1 && p[2] == 0 { FLOOR } else { Cell::AIR };
+        let v = safe_motion(&read, [0.5, 0.0, 0.7], [0.0, 0.0, 0.4], [1, 0, 1]);
+        assert_eq!(v[2], 0.0);
+        assert_eq!(safe_motion(&|_| Cell::UNKNOWN, [0.5, 0.0, 0.5], [0.0; 3], [1, 0, 0])[0], 0.0);
+    }
+
+    #[test]
+    fn blocked_bank_is_not_reachable() {
+        let read = |p: Pos| if p[1] == 0 && p[0] == 0 && p[2] == 0 { WATER } else { FLOOR };
+        assert_eq!(crate::core::pathing::bank(&read, [0.5, 0.0, 0.5]), None);
+    }
+
+    #[test]
+    fn bank_is_found_independently_of_the_original_goal() {
+        let read = |p: Pos| {
+            if p[1] == -1 && p[0].abs() <= 4 && p[2].abs() <= 4 { FLOOR }
+            else if p[1] == 0 && p[0] == 0 && p[2] == 0 { WATER }
+            else { Cell::AIR }
+        };
+        let at = [0.5, 0.0, 0.5];
+        let bank = crate::core::pathing::bank(&read, at).unwrap();
+        assert_ne!(bank, [0, 0, 0]);
+        assert!(crate::core::pathing::find(&read, at, bank).is_some());
+        assert_eq!(bank, crate::core::pathing::bank(&read, at).unwrap());
     }
 }
 
