@@ -71,6 +71,8 @@ def write_materials():
         path = os.path.join(ROOT, "assets", NS, "textures", "block", f"power_machine_{name}.png")
         os.makedirs(os.path.dirname(path), exist_ok=True)
         make_metal(base, seed).save(path)
+    Image.new("RGB", (16, 16), (169, 164, 148)).save(
+        os.path.join(ROOT, "assets", NS, "textures", "block", "power_machine_freezer_enamel.png"))
     make_solar_cells().save(os.path.join(ROOT, "assets", NS, "textures", "block", "solar_panel_ulv_top.png"))
 
 
@@ -80,17 +82,20 @@ def transformer_parts(tier):
         part([1, 0, 2], [5, 1.5, 5], "transformer_frame"), part([11, 0, 2], [15, 1.5, 5], "transformer_frame"),
         part([1, 0, 11], [5, 1.5, 14], "transformer_frame"), part([11, 0, 11], [15, 1.5, 14], "transformer_frame"),
         part([2, 1, 2], [14, 2.5, 14], "transformer_frame"),
-        part([3.5, 2.5, 4], [5, 14, 12], "transformer_frame"), part([11, 2.5, 4], [12.5, 14, 12], "transformer_frame"),
+        part([3.5, 2.5, 6.8], [5, 14, 9.2], "transformer_frame"),
+        part([11, 2.5, 6.8], [12.5, 14, 9.2], "transformer_frame"),
         part([3.5, 12.5, 4], [12.5, 14, 12], "transformer_frame"),
     ]
     coil_levels = (4.0, 7.0, 10.0)
     for y in coil_levels:
-        elements.extend((part([5, y, 4.5], [11, y + 1.8, 5.8], "transformer_copper"),
-                         part([5, y, 10.2], [11, y + 1.8, 11.5], "transformer_copper"),
-                         part([5, y, 5.8], [6.3, y + 1.8, 10.2], "transformer_copper"),
-                         part([9.7, y, 5.8], [11, y + 1.8, 10.2], "transformer_copper")))
+        elements.extend((part([3.25, y, 4.5], [12.75, y + 1.8, 5.8], "transformer_copper"),
+                         part([3.25, y, 10.2], [12.75, y + 1.8, 11.5], "transformer_copper"),
+                         part([3.25, y, 5.8], [4.55, y + 1.8, 10.2], "transformer_copper"),
+                         part([11.45, y, 5.8], [12.75, y + 1.8, 10.2], "transformer_copper")))
     # Opposed north/south cable ports use a brass rim with a visibly smaller high-side opening.
-    elements.extend((part([5.2, 4.6, 2.8], [10.8, 5.3, 3.5], "brass"),
+    elements.extend((part([6.5, 7.1, 3.8], [9.5, 8.1, 4.5], "transformer_frame"),
+                     part([7, 7.1, 11.5], [9, 8.1, 12.5], "transformer_frame"),
+                     part([5.2, 4.6, 2.8], [10.8, 5.3, 3.5], "brass"),
                      part([5.2, 8.7, 2.8], [10.8, 9.4, 3.5], "brass"),
                      part([5.2, 5.3, 2.8], [5.9, 8.7, 3.5], "brass"),
                      part([10.1, 5.3, 2.8], [10.8, 8.7, 3.5], "brass"),
@@ -304,15 +309,14 @@ def machine_parts(name, shape):
                 part([3, 4, 0], [4, 13, 1], "steel"), part([12, 4, 0], [13, 13, 1], "steel"),
                 part([5, 15, 4], [11, 16, 12], "steel")]
     if name == "electric_freezer":
-        elements.extend([part([3, 3, 0], [13, 13, 0.4], "iron"),
-                         *[part([4, y, z], [12, y + 2, z + 1.6], "ceramic")
-                           for y, z in ((4, -6), (6, -5), (8, -4), (10, -3), (12, -2))],
-                         part([5, 5, -6.1], [11, 6, -4.8], "drawers"),
-                         part([5, 12, -2.1], [11, 13, -0.4], "drawers"),
-                         part([4, 12, -2.2], [6, 13, -0.4], "brass"),
-                         part([10, 12, -2.2], [12, 13, -0.4], "brass"),
-                         part([7, 7, -4.2], [9, 8.6, -3.5], "brass"),
-                         part([7.4, 7.3, -4.6], [8.6, 8.2, -4.0], "steel"),
+        # Replace the generic face with a closed vertical door and offset handle.
+        del elements[3:7]
+        elements.extend([part([3, 3, 0.8], [13, 14, 2], "iron"),
+                         part([3.5, 3.5, 0.6], [12.5, 13.5, 0.8], "freezer_enamel"),
+                         part([3.6, 4.1, 0.4], [4.6, 5.3, 0.9], "brass"),
+                         part([3.6, 11.3, 0.4], [4.6, 12.5, 0.9], "brass"),
+                         part([10.7, 7.2, 0.3], [11.5, 9.6, 0.7], "drawers"),
+                         part([10.8, 7.5, 0], [11.4, 9.3, 0.4], "steel"),
                          part([4, 13, 2], [12, 14, 12], "steel"),
                          part([4, 14, 2], [12, 15, 12], "iron"),
                          part([5, 15, 3], [11, 16, 11], "drawers"),
@@ -445,13 +449,15 @@ def contact_sheet(path):
 def model(name, front, side, top, shape):
     textures = fabrication_textures()
     textures["panel"] = f"{NS}:block/{top}"
+    if name == "electric_freezer":
+        textures["freezer_enamel"] = f"{NS}:block/power_machine_freezer_enamel"
     return {"parent": "minecraft:block/block", "textures": textures,
             "elements": machine_parts(name, shape)}
 
 
 def machine_shapes(name):
     if name == "electric_freezer":
-        return [[1, 0, 1, 15, 16, 15], [3, 7, -7, 13, 14, 2]]
+        return [element["from"] + element["to"] for element in machine_parts(name, "cube")]
     if name == "electric_furnace":
         return [[1, 0, 1, 15, 3, 15], [2, 2, 2, 14, 14, 14], [3, 12, 13, 13, 16, 16]]
     if name == "electric_workshop":
