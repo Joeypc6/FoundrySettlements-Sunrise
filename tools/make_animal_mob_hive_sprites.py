@@ -12,12 +12,32 @@ GENERATOR = "Built-in ImageGen shape reference; Higgsfield credits used: 0."
 
 ART = {
     "volatile_oil": (
-        ("................", "........aa......", ".......aAaa.....", "......aAaa......",
-         "....kk..........", "...kGGGk........", "..kGGGkkGGk.....", ".kGGGGkkGGGk....",
-         ".kGGGGkkGGGk....", ".kGGGkkkkGGGk...", ".kGGGkkGGGGGk...", ".kGGGkkkkGGGGk..",
-         ".kGGGGGGGGGGGk..", ".kGDDGGGGGGGGk..", ".kGGGGGGGGGGGk..", "..kkkkkkkkkkk..."),
-        {"k": (48, 53, 30), "G": (116, 124, 55), "g": (145, 151, 73), "D": (188, 175, 82),
-         "a": (166, 89, 24), "A": (236, 167, 54)},
+        (
+            "................",
+            "...kkkkk..kkk...",
+            "..kggGGkkkggk...",
+            "..kg...kkgkk....",
+            "..kggGGkgk...a..",
+            ".kggGGGGGk..aAa.",
+            ".kgGssGGsk..aaa.",
+            ".kgGssGGsk......",
+            "..kgGGGGGsk.....",
+            "..kgGGGGGsk.....",
+            ".kgGGsssGsk.....",
+            ".kgGGGssGsk.....",
+            ".kGGGGGGssk.....",
+            "..kkkkkkkk......",
+            "................",
+            "................",
+        ),
+        {
+            "k": (49, 53, 32),
+            "s": (86, 94, 42),
+            "G": (117, 126, 55),
+            "g": (159, 166, 81),
+            "a": (131, 71, 27),
+            "A": (240, 171, 52),
+        },
     ),
     "guano": (
         ("................", "................", "......bbbb......", ".....bBBBBb.....",
