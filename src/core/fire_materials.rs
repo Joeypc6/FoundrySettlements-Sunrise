@@ -59,7 +59,7 @@ pub fn foundry(path: &str) -> Option<Option<Material>> {
         "shingles" => m(1.0, 60.0),
         "timber_frame" => m(0.8, 120.0),
         "chair" | "dining_table" | "chess_table" | "billiards_table" | "poker_table" | "game_of_ur_board" | "horseshoe_pin" | "sculptors_table" | "food_trough" | "prisoner_cot" | "butcher_table" | "feed_trough" => FURNITURE,
-        "animal_bed" => BED,
+        "animal_bed" | "sleeping_spot" | "single_bed" => BED,
         "feeding_spot" => HAY,
         "rice" | "corn" | "strawberry" | "soybean" | "healing_herb" => PLANT,
         "hive" => m(1.0, 90.0),
