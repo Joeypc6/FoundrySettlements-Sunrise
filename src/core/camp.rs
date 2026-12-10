@@ -88,7 +88,7 @@ pub const DANGER: f64 = 6.0;
 pub const RESCUE_SAFE: f64 = 16.0;
 /// Ticks between melee hits.
 pub const HIT_EVERY: u32 = 20;
-/// A player's pace with this weapon (vanilla attack speed): sword 1.6/s, axe 1/s, other tools 2/s, fist 4/s.
+/// Approximate pace when weapon attributes are unavailable.
 pub fn attack_pace(weapon: Option<&str>) -> u64 {
     match weapon {
         Some(w) if w.ends_with("_sword") => 13,
@@ -2191,7 +2191,7 @@ impl Camp {
                     *self.fires.burns.entry(id.0).or_default() += outcome.burn_points;
                 }
             } else {
-                super::body_armour::apply_hit(&mut c.body, &mut c.body_rng, hit, armour.as_ref());
+                super::body_armour::apply_hit(&mut c.body, &mut c.body_rng, hit, None);
             }
             // C: a hit on a colonist who was already down may finish them (theme B's roll).
             if was_down && !finished && c.body.death().is_none() {
@@ -3348,7 +3348,8 @@ impl Camp {
             .cloned();
         let react = threat.as_ref().map_or(React::CarryOn, |t| {
             let cornered = dist2(pos, block_of(t.pos)) < 2.5 * 2.5;
-            hostility::react(self.response_of(c), cornered, c.is_child(now), self.rt.downed.contains(&c.id))
+            let react = hostility::react(self.response_of(c), cornered, c.is_child(now), self.rt.downed.contains(&c.id));
+            if react == React::Fight && super::hand_use::check_equip(&c.body, Slot::MainHand, Some("weapon")).is_err() { React::Flee } else { react }
         });
         match threat {
             Some(threat) if react == React::Fight => self.engage(i, &threat, now),
@@ -3370,6 +3371,9 @@ impl Camp {
 
     /// Sends colonist `i` at `threat`, ready to strike on arrival; a held claim stays with its holder.
     pub(crate) fn engage(&mut self, i: usize, threat: &Creature, now: u64) {
+        if super::hand_use::check_equip(&self.colonists[i].body, Slot::MainHand, Some("weapon")).is_err() {
+            return;
+        }
         let key = JobKey::Defend { target: threat.handle };
         self.abort(i);
         self.rt.claims.entry(key.clone()).or_insert(self.colonists[i].id);
@@ -3565,10 +3569,15 @@ impl Camp {
             let urgent = fleeing || task.kind == TaskKind::Draft || matches!(stage.action, Action::Attack { .. }) || matches!(&task.kind, TaskKind::Job(k) if super::fire_fighting::is_fire_work(k));
             let pace = traits::move_mult(&self.colonists[i].traits) * f64::from(super::research_effects::walk_mult(self));
             let load = if self.rt.carrying.iter().any(|(_, c)| *c == id) || self.rt.carried_animal.values().any(|&c| c == id) { 0.8 } else { 1.0 };
-            if urgent {
+            if urgent && self.colonists[i].body.can_sprint() {
                 w.sprint_to(id, stage.at, RUN * pace * load);
             } else {
                 w.walk_to(id, stage.at, SPEED * pace * load);
+            }
+            if !urgent {
+                let reserved: std::collections::HashSet<u64> = self.rt.claims.keys().filter_map(|key| match key { JobKey::Collect { handle } => Some(*handle), _ => None })
+                    .chain(self.colonists.iter().filter_map(|colonist| colonist.task.as_ref()).flat_map(|task| task.stages.iter()).filter_map(|stage| match &stage.action { Action::PickUp { handle } => Some(*handle), _ => None })).collect();
+                super::loose_items::collect_on_route(w, id, pos, self.center, &reserved);
             }
             return;
         }
@@ -3592,7 +3601,7 @@ impl Camp {
             _ => None,
         };
         let dwell = match stage.action {
-            Action::Attack { .. } => attack_pace(w.equipment(id).get(&Slot::MainHand).map(String::as_str)) as u32,
+            Action::Attack { .. } => w.melee_attack_pace(id) as u32,
             _ => stage.dwell,
         };
         if dwell > 0 {
@@ -3721,6 +3730,17 @@ impl Camp {
                 let held = w.cargo(id).get(item).copied().unwrap_or(0);
                 self.ledger_took(id, *from, item, got, now, held, bad);
                 Ok(true)
+            }
+            Action::PutOverflow { to, item, index, identity } => {
+                if !self.rt.stockpiles.contains(to) || !self.accepts(*to, item) || (w.is_colony_storage(*to) && !self.may_use_colony_chest(w, *to)) {
+                    return Err(Reason::Refused("storage unavailable".into()));
+                }
+                if w.cargo_overflow(id).get(*index).is_none_or(|(current, fingerprint)| current != item || fingerprint.as_deref() != Some(identity.as_slice())) { return Ok(true); }
+                let moved = w.put_overflow(id, *to, *index, identity)?;
+                if moved == 0 { Err(Reason::NoStorageSpace) } else {
+                    self.ledger_put(id, *to, item, moved, now);
+                    Ok(true)
+                }
             }
             Action::Put { to, face, item, count } => {
                 let have = w.cargo(id).get(item).copied().unwrap_or(0);
@@ -3854,7 +3874,7 @@ impl Camp {
                 if w.cargo(id).get(item).copied().unwrap_or(0) == 0 {
                     return Err(Reason::WaitingFor(item.clone()));
                 }
-                w.equip(id, *slot, Some(item)).map(|_| true)
+                super::hand_use::equip(&self.colonists[i].body, w, id, *slot, Some(item)).map(|_| true)
             }
             Action::Unequip { slot } => {
                 if w.equipment(id).contains_key(slot) {
@@ -3867,17 +3887,18 @@ impl Camp {
                 Ok(true)
             }
             Action::Attack { target } => {
+                super::hand_use::check_equip(&self.colonists[i].body, Slot::MainHand, Some("weapon"))?;
                 // Guards hold their best weapon.
                 if let Some(weapon) = w.cargo(id).keys().filter(|k| is_weapon(k)).max_by_key(|k| gear_rank(k)).cloned() {
                     let held = w.equipment(id).get(&Slot::MainHand).cloned();
                     if held.as_deref().is_none_or(|h| !is_weapon(h) || gear_rank(h) < gear_rank(&weapon)) {
-                        let _ = w.equip(id, Slot::MainHand, Some(&weapon));
+                        let _ = super::hand_use::equip(&self.colonists[i].body, w, id, Slot::MainHand, Some(&weapon));
                     }
                 }
                 // A hunter's or guard's kill: no knock-out roll.
                 let hunt = matches!(self.colonists[i].task.as_ref().map(|t| &t.kind), Some(TaskKind::Job(JobKey::Hunt { .. })));
                 w.mark_kill(*target, super::animals::corpse::keeps_corpse(self, hunt));
-                w.attack(id, *target)?;
+                w.attack_with_body(id, *target, &self.colonists[i].body)?;
                 Ok(false)
             }
             Action::Interact { target, item } => {
@@ -3997,6 +4018,8 @@ impl Camp {
 
     /// The colonist's tool of `kind` meeting `min_tier`: in hand already, or the best qualifying one from cargo.
     pub(crate) fn ready_tool_tier(&mut self, id: ColonistId, w: &mut dyn World, kind: ToolKind, min_tier: super::ores::ToolTier) -> Result<String, Reason> {
+        let i = self.index(id).ok_or_else(|| Reason::Refused("no crew hands".into()))?;
+        super::hand_use::check_equip(&self.colonists[i].body, Slot::MainHand, Some("tool"))?;
         let qualifies = |item: &str| kind.matches(item) && super::ores::pickaxe_tier(item).is_some_and(|t| t >= min_tier);
         let held = w.equipment(id).get(&Slot::MainHand).cloned();
         if let Some(h) = held.filter(|h| qualifies(h)) {
@@ -4005,7 +4028,7 @@ impl Camp {
         let best = w.cargo(id).keys().filter(|k| qualifies(k)).max_by_key(|k| gear_rank(k)).cloned();
         match best {
             Some(tool) => {
-                let _ = w.equip(id, Slot::MainHand, Some(&tool));
+                let _ = super::hand_use::equip(&self.colonists[i].body, w, id, Slot::MainHand, Some(&tool));
                 Ok(tool)
             }
             None => {
@@ -4017,6 +4040,8 @@ impl Camp {
 
     /// The colonist's tool of `kind`: in hand already, or the best one it carries put in its hand.
     pub(crate) fn ready_tool(&mut self, id: ColonistId, w: &mut dyn World, kind: ToolKind) -> Result<String, Reason> {
+        let i = self.index(id).ok_or_else(|| Reason::Refused("no crew hands".into()))?;
+        super::hand_use::check_equip(&self.colonists[i].body, Slot::MainHand, Some("tool"))?;
         let held = w.equipment(id).get(&Slot::MainHand).cloned();
         if let Some(h) = held.filter(|h| kind.matches(h)) {
             return Ok(h);
@@ -4025,7 +4050,7 @@ impl Camp {
         match best {
             Some(tool) => {
                 // Shown in hand where the world supports it; carried otherwise.
-                let _ = w.equip(id, Slot::MainHand, Some(&tool));
+                let _ = super::hand_use::equip(&self.colonists[i].body, w, id, Slot::MainHand, Some(&tool));
                 Ok(tool)
             }
             None => {
@@ -4100,7 +4125,7 @@ impl Camp {
         let id = self.colonists[i].id;
         let Some(stage) = self.colonists[i].task.as_ref().and_then(|t| t.stages.front()) else { return };
         let (store, put) = match &stage.action {
-            Action::Put { to, item, .. } => (*to, Some(item.clone())),
+            Action::Put { to, item, .. } | Action::PutOverflow { to, item, .. } => (*to, Some(item.clone())),
             Action::Take { from, .. } => (*from, None),
             _ => return,
         };
@@ -4397,6 +4422,39 @@ impl Camp {
                 assigned += 1;
                 continue;
             }
+            let overflow = w.cargo_overflow(self.colonists[i].id);
+            if !overflow.is_empty() {
+                if let Some(job) = self.choose(i, w).filter(|j| matches!(j.key, JobKey::Rescue { .. } | JobKey::FeedPatient { .. } | JobKey::Treat { .. } | JobKey::Operate { .. })) {
+                    if still_open(&job, w) {
+                        match self.stage_job(i, &job, w, now) {
+                            Ok(task) => {
+                                self.rt.claims.insert(job.key.clone(), self.colonists[i].id);
+                                self.colonists[i].status = describe(&job);
+                                self.colonists[i].task = Some(task);
+                                assigned += 1;
+                                continue;
+                            }
+                            Err(reason) => { self.rt.backoff.insert(job.key, (now + BACKOFF_TICKS, reason)); }
+                        }
+                    }
+                }
+                let near = w.colonist_pos(self.colonists[i].id).map(block_of).unwrap_or(self.center);
+                let selection = select_overflow(overflow, |item| {
+                    let to = self.rt.stockpiles.iter().copied()
+                        .filter(|p| self.accepts(*p, item) && self.reachable(*p) && !self.rt.no_room.contains_key(&(*p, item.to_owned())))
+                        .filter(|p| !w.is_colony_storage(*p) || self.may_use_colony_chest(w, *p))
+                        .min_by_key(|p| manhattan(*p, near))?;
+                    Some(to)
+                });
+                if let Some((to, item, index, identity)) = selection {
+                    self.colonists[i].task = Some(Task::new(TaskKind::Deposit, vec![Stage::new(to, Action::PutOverflow { to, item, index, identity })], vec![], now));
+                    self.colonists[i].status = line!("status.foundry_settlements.storing_cargo", "Storing cargo");
+                    assigned += 1;
+                } else {
+                    self.colonists[i].status = Reason::NoStorageSpace.line();
+                }
+                continue;
+            }
             // Better armour or a weapon in stock: put it on first.
             if let Some(task) = self.plan_gear(i, w, now).or_else(|| self.plan_bow(i, w, now)) {
                 self.colonists[i].task = Some(task);
@@ -4617,7 +4675,10 @@ impl Camp {
     pub fn choose(&self, i: usize, w: &dyn World) -> Option<Job> {
         let c = &self.colonists[i];
         let here = w.colonist_pos(c.id).map(block_of).unwrap_or(self.center);
-        let open = |j: &&Job| !self.rt.claims.contains_key(&j.key) && !self.rt.backoff.contains_key(&j.key);
+        let overflow = !w.cargo_overflow(c.id).is_empty();
+        let open = |j: &&Job| !self.rt.claims.contains_key(&j.key) && !self.rt.backoff.contains_key(&j.key)
+            && (!needs_working_hand(&j.detail) || super::hand_use::check_equip(&c.body, Slot::MainHand, Some("tool")).is_ok())
+            && (!overflow || matches!(j.key, JobKey::Rescue { .. } | JobKey::FeedPatient { .. } | JobKey::Treat { .. } | JobKey::Operate { .. }));
         if let Some(DirectOrder::Prioritize(key)) = &c.order {
             if let Some(job) = self.rt.board.iter().filter(open).find(|j| j.key == *key) {
                 return Some(job.clone());
@@ -4698,6 +4759,9 @@ impl Camp {
 
     /// Turns a job into stages, reserving the stock it will take.
     pub(crate) fn stage_job(&mut self, i: usize, job: &Job, w: &dyn World, now: u64) -> Result<Task, Reason> {
+        if needs_working_hand(&job.detail) {
+            super::hand_use::check_equip(&self.colonists[i].body, Slot::MainHand, Some("tool"))?;
+        }
         let id = self.colonists[i].id;
         let cargo = w.cargo(id);
         let kind = TaskKind::Job(job.key.clone());
@@ -4859,6 +4923,7 @@ impl Camp {
         stages: &mut Vec<Stage>,
         reserved: &mut Vec<(Pos, String, u32)>,
     ) -> Result<(), Reason> {
+        super::hand_use::check_equip(&self.colonists[i].body, Slot::MainHand, Some("tool"))?;
         let qualifies = |item: &str| kind.matches(item) && super::ores::pickaxe_tier(item).is_some_and(|t| t >= min_tier);
         let id = self.colonists[i].id;
         let held = w.equipment(id).get(&Slot::MainHand).is_some_and(|h| qualifies(h));
@@ -4885,6 +4950,7 @@ impl Camp {
         stages: &mut Vec<Stage>,
         reserved: &mut Vec<(Pos, String, u32)>,
     ) -> Result<(), Reason> {
+        super::hand_use::check_equip(&self.colonists[i].body, Slot::MainHand, Some("tool"))?;
         let id = self.colonists[i].id;
         let held = w.equipment(id).get(&Slot::MainHand).is_some_and(|h| kind.matches(h));
         if held || cargo.keys().any(|k| kind.matches(k)) {
@@ -5164,7 +5230,7 @@ impl Camp {
             stages.push(Stage::new(src, Action::Equip { slot, item: item.clone() }));
             reserved.push((src, item, 1));
         }
-        if self.colonists[i].guards() {
+        if self.colonists[i].guards() && super::hand_use::check_equip(&self.colonists[i].body, Slot::MainHand, Some("weapon")).is_ok() {
             let held = worn.get(&Slot::MainHand).filter(|h| is_weapon(h)).map_or(0, |h| gear_rank(h));
             let carried = cargo.keys().filter(|k| is_weapon(k)).map(|k| gear_rank(k)).max().unwrap_or(0);
             if let Some((src, item)) = self.source_where(w, here, is_weapon) {
@@ -5347,6 +5413,10 @@ fn job_tool(detail: &Detail) -> Option<ToolKind> {
     }
 }
 
+fn needs_working_hand(detail: &Detail) -> bool {
+    job_tool(detail).is_some() || matches!(detail, Detail::Hunt { .. } | Detail::Defend { .. } | Detail::Fish { .. })
+}
+
 /// What an idle colonist puts away: everything it doesn't keep.
 fn keepable(cargo: &Counts, hired: Option<Work>, guard: bool) -> Counts {
     cargo.iter().filter(|(k, _)| !keeps(k, hired, guard)).map(|(k, v)| (k.clone(), *v)).collect()
@@ -5472,4 +5542,33 @@ pub fn decode(text: &str) -> Result<Camp, String> {
     camp.migrate_permissions();
     camp.research.migrate();
     Ok(camp)
+}
+
+fn select_overflow(overflow: Vec<(String, Option<Vec<u8>>)>, mut destination: impl FnMut(&str) -> Option<Pos>) -> Option<(Pos, String, usize, Vec<u8>)> {
+    overflow.into_iter().enumerate().find_map(|(index, (item, identity))| {
+        let identity = identity?;
+        if super::part_spoil::is_loose_part(&item) { return None; }
+        let to = destination(&item)?;
+        Some((to, item, index, identity))
+    })
+}
+
+#[cfg(test)]
+mod overflow_selection_tests {
+    use super::*;
+
+    #[test]
+    fn loose_part_does_not_hide_a_depositable_stack() {
+        let part = super::super::body::natural_part_items()[0];
+        let stacks = vec![(part.into(), Some(vec![1])), ("minecraft:dirt".into(), Some(vec![2]))];
+        let selection = select_overflow(stacks, |_| Some([1, 2, 3]));
+        assert_eq!(selection, Some(([1, 2, 3], "minecraft:dirt".into(), 1, vec![2])));
+    }
+
+    #[test]
+    fn blocked_first_stack_does_not_hide_a_depositable_stack() {
+        let stacks = vec![("minecraft:stone".into(), Some(vec![1])), ("minecraft:dirt".into(), Some(vec![2]))];
+        let selection = select_overflow(stacks, |item| (item == "minecraft:dirt").then_some([1, 2, 3]));
+        assert_eq!(selection, Some(([1, 2, 3], "minecraft:dirt".into(), 1, vec![2])));
+    }
 }

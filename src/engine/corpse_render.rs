@@ -188,10 +188,13 @@ fn to_citizen_look(c: &CorpseLook) -> Look {
         meta: Vec::new(),
         pose: 3,
         act: 0,
+        action: 0,
+        action_ticks: 0,
         outfit: c.outfit,
         brk: 0,
         garments: c.garments.clone(),
         limbs: c.limbs.clone(),
+        limp: 0,
         mark: 0,
     }
 }

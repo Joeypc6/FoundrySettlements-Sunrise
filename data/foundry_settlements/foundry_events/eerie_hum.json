@@ -1,0 +1,19 @@
+{
+  "category": "neutral",
+  "weight": 1.0,
+  "cooldown_days": 15,
+  "duration": { "ticks": [18000, 72000] },
+  "letter": {
+    "key": "message.foundry_settlements.event_eerie_hum",
+    "fallback": "An eerie hum settles over the region.",
+    "kind": "bad"
+  },
+  "effects": [
+    {
+      "type": "mood",
+      "thought": "eerie_hum",
+      "raw_range": [-40, -12],
+      "targets": "all"
+    }
+  ]
+}

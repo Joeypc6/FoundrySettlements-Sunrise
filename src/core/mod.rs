@@ -23,6 +23,7 @@ pub(crate) mod body_armour;
 pub mod body_debug;
 pub mod body_look;
 pub mod body_sheet;
+pub mod hand_use;
 pub mod hitboxes;
 pub mod break_visual;
 pub mod build_menu;
@@ -33,6 +34,8 @@ pub mod props;
 pub mod building;
 pub mod burns;
 pub mod camp;
+pub mod attack_speed;
+pub mod loose_items;
 // KIDNAP (begin)
 pub mod births;
 pub mod captive_quests;
@@ -947,6 +950,8 @@ pub trait World {
     }
     /// What the colonist carries.
     fn cargo(&self, c: ColonistId) -> Counts;
+    fn cargo_overflow(&self, _c: ColonistId) -> Vec<(String, Option<Vec<u8>>)> { Vec::new() }
+    fn put_overflow(&mut self, _c: ColonistId, _to: Pos, _index: usize, _identity: &[u8]) -> Result<u32, Reason> { Err(Reason::NoStorageSpace) }
     /// Moves up to `n` of `item` from the container into the colonist's cargo; the count moved.
     fn take(&mut self, c: ColonistId, from: Pos, face: Face, item: &str, n: u32) -> Result<u32, Reason>;
     /// Moves up to `n` of `item` from the colonist's cargo into the container; the count moved.
@@ -982,6 +987,10 @@ pub trait World {
     }
     /// Sets the active colonist's Mining skill while breaking an ore block so `block_drops` can scale yield.
     fn set_active_mining_skill(&mut self, _skill: Option<u32>) {}
+    /// Ticks between melee attacks, using an estimate when item attributes are unavailable.
+    fn melee_attack_pace(&self, c: ColonistId) -> u64 {
+        camp::attack_pace(self.equipment(c).get(&Slot::MainHand).map(String::as_str))
+    }
     /// What the colonist wears and holds, by slot.
     fn equipment(&self, c: ColonistId) -> std::collections::BTreeMap<Slot, String> {
         let _ = c;
@@ -1102,6 +1111,9 @@ pub trait World {
         let _ = (c, target);
         Err(Reason::Refused("attacks unsupported".into()))
     }
+    fn attack_with_body(&mut self, c: ColonistId, target: u64, _body: &crate::core::body::Body) -> Result<bool, Reason> {
+        self.attack(c, target)
+    }
     /// Uses one `item` from cargo (or the held tool, e.g. shears) on a creature: feeding to breed,
     /// shearing. Products go into cargo.
     fn interact(&mut self, c: ColonistId, target: u64, item: &str) -> Result<(), Reason> {
@@ -1119,6 +1131,9 @@ pub trait World {
         let _ = (c, handle);
         Err(Reason::Refused("pickup unsupported".into()))
     }
+
+    /// Collect one unreserved nearby stack during an existing route.
+    fn route_pick_up(&mut self, _c: ColonistId, _handle: u64, _own: Pos) -> bool { false }
 
     /// Whether an item exists in this game (another mod installed it): optional mod buildings use it.
     fn installed(&self, item: &str) -> bool {
@@ -1271,6 +1286,10 @@ pub trait World {
     fn give_quality(&mut self, c: ColonistId, item: &str, quality: garments::Quality, label: Option<&str>) -> Result<(), Reason> {
         let _ = quality;
         self.give(c, item, label)
+    }
+    /// Replaces one plain cargo garment with the same garment carrying `quality`.
+    fn replace_garment_quality(&mut self, _c: ColonistId, _item: &str, _quality: garments::Quality) -> Result<(), Reason> {
+        Err(Reason::Refused("cannot replace garment quality".into()))
     }
     /// The garment items in the stockpile containers and the colonists' cargo as `(item, quality,
     /// count)`; items without the component are Normal. Other items may be listed too.

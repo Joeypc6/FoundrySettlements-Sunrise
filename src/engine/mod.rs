@@ -13,6 +13,8 @@ pub mod butcher_table;
 pub mod buildings;
 pub mod burns;
 pub mod children;
+mod action_poses;
+mod limp;
 pub mod citizens;
 pub mod climate;
 pub mod commands;
@@ -95,6 +97,7 @@ pub mod village_infect;
 pub mod villages;
 pub mod window;
 pub mod world;
+mod weapon_stats;
 #[cfg(test)]
 mod reentry_tests;
 #[cfg(test)]
