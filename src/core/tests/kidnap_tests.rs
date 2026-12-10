@@ -310,6 +310,50 @@ fn expiry_keeps_record_without_second_demand() {
 }
 
 #[test]
+fn event_ransom_offer_is_single_persisted_and_expires_in_24_hours() {
+    let (mut camp, mut m) = raided(6);
+    let carrier = uuids(&camp)[0];
+    make_kidnapper(&mut camp, carrier);
+    let victim = camp.colonists[0].id;
+    camp.rt.downed.push(victim);
+    m.pos.insert(victim, [30.5, 64.0, 0.5]);
+    step(&mut camp, &mut m, 1020);
+    m.raid.raiders.get_mut(&carrier).unwrap().1 = [60.5, 64.0, 0.5];
+    step(&mut camp, &mut m, 1040);
+    let mut second = camp.kidnapped[0].clone();
+    second.info.record_id += 1;
+    second.info.name = "Other Captive".to_owned();
+    camp.kidnapped.push(second);
+
+    let note = ransom::event_offer(&mut camp, 1).expect("eligible captive receives offer");
+    assert_eq!(note.key, "message.foundry_settlements.ransom_offer");
+    assert!(camp.kidnapped[0].demand.is_none());
+    let offered = &camp.kidnapped[1];
+    let demand = offered.demand.expect("existing demand state stores offer");
+    let offered_id = offered.info.record_id;
+    assert_eq!(demand.amount, offered.info.ransom);
+    assert_eq!(demand.until, offered.hours + 24);
+    assert_ne!(offered.flags & kidnap::FLAG_DEMAND_MADE, 0);
+    assert!(note.to_english().contains(&kidnap::faction_title(&camp, offered.info.faction).to_english()));
+    camp.kidnapped[0].state = kidnap::CaptiveState::Escaping { arrives: 1, safe: true };
+    assert!(ransom::event_offer(&mut camp, 0).is_none(), "one-time flag prevents a resend");
+
+    let saved = serde_json::to_string(&camp.kidnapped).unwrap();
+    let loaded: Vec<KidnappedRecord> = serde_json::from_str(&saved).unwrap();
+    assert_eq!(loaded, camp.kidnapped, "offer and one-time state survive reload");
+
+    let stock = [4, 64, 4];
+    camp.rt.stockpiles = vec![stock];
+    assert!(ransom::queue_pay(&mut camp, offered_id, OWNER).is_ok());
+    let now = m.time;
+    ransom::process_queue(&mut camp, &mut m, now);
+    assert!(ransom::is_open(&camp.kidnapped[1]), "payment refusal leaves offer open");
+    camp.kidnapped[1].hours = demand.until;
+    assert!(ransom::queue_pay(&mut camp, offered_id, OWNER).is_err(), "expired offer refuses payment");
+    assert!(ransom::event_offer(&mut camp, 0).is_none(), "expired offer cannot be resent");
+}
+
+#[test]
 fn kidnapping_off() {
     let (mut camp, mut m) = raided(6);
     camp.rt.raid_settings.kidnapping = false;

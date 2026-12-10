@@ -332,6 +332,8 @@ pub struct Colonist {
     pub rest: f32,
     /// XP per work type, earned on confirmed jobs.
     pub xp: Xp,
+    #[serde(default)]
+    pub title_progress: super::titles::TitleProgress,
     pub bed: Option<Pos>,
     pub order: Option<DirectOrder>,
     /// #192: its own hostility response; `None` follows the colony's default.
@@ -1400,6 +1402,7 @@ impl Camp {
             hunger: FULL,
             rest: FULL,
             xp: Xp::default(),
+            title_progress: Default::default(),
             bed: None,
             order: None,
             response: None,
@@ -2181,6 +2184,7 @@ impl Camp {
         );
         let mut finished = false;
         for hit in &hits {
+            let hit_kind = w.hit_kind(hit);
             let was_down = self.rt.downed.contains(&id);
             let c = &mut self.colonists[i];
             if let Some(burn_src) = super::burns::BurnSource::from_damage_type(&hit.source).filter(|_| burn_settings.fire_burns) {
@@ -2198,12 +2202,13 @@ impl Camp {
                     *self.fires.burns.entry(id.0).or_default() += outcome.burn_points;
                 }
             } else {
-                super::body_armour::apply_hit(&mut c.body, &mut c.body_rng, hit, None);
+                super::body_armour::apply_hit_kind(&mut c.body, &mut c.body_rng, hit, None, 1.0, hit_kind);
             }
             // C: a hit on a colonist who was already down may finish them (theme B's roll).
             if was_down && !finished && c.body.death().is_none() {
-                let kind = match super::body::damage_kind(&hit.source, hit.weapon.as_deref(), hit.attacker.as_deref()) {
+                let kind = match hit_kind {
                     super::body::HitKind::Wound(d) => d,
+                    super::body::HitKind::Profiled(profile) => profile.injury,
                     _ => super::body::Damage::Blunt,
                 };
                 let frac = c.body.health_fraction();
@@ -3758,7 +3763,10 @@ impl Camp {
                 self.plan_colonist_trade(w, &mut jobs);
                 let valid = jobs.iter().any(|j| matches!(&j.detail, Detail::Trade { trader: t, item: x, count: n, buy: b } if t == trader && x == item && n == count && b == buy));
                 let close = w.colonist_pos(id).zip(w.guest_pos(*trader)).is_some_and(|(a, b)| (0..3).map(|k| (a[k] - b[k]).powi(2)).sum::<f64>() <= 9.0);
-                if valid && close && self.colonist_exchange(w, *trader, item, *count, *buy, now) { Ok(true) } else { Err(Reason::NoStation) }
+                if valid && close && self.colonist_exchange(w, *trader, item, *count, *buy, now) {
+                    self.colonists[i].title_progress.record("trades_made", 1, now / 24_000);
+                    Ok(true)
+                } else { Err(Reason::NoStation) }
             }
             Action::Take { from, face, item, count } => {
                 let got = w.take(id, *from, *face, item, *count)?;
@@ -3805,10 +3813,17 @@ impl Camp {
                 if self.colonists.iter().any(|c| w.colonist_pos(c.id).is_some_and(|p| in_cell(p, *pos))) {
                     return Err(Reason::Refused("someone stands there".into()));
                 }
+                if let Some(TaskKind::Job(JobKey::Sculpt { order })) = self.colonists[i].task.as_ref().map(|t| &t.kind) {
+                    let o = self.studio.orders.iter().find(|o| o.id == *order).ok_or_else(|| Reason::Refused("order withdrawn".into()))?;
+                    let mat = super::sculpture_materials::resolve_or_category(o.material_id.as_deref(), o.material);
+                    w.place_material_sculpture(id, *pos, item, &mat.id, *yaw, props)?;
+                    self.sculpture_placed(i, *pos, now, w);
+                    return Ok(true);
+                }
                 let building = matches!(self.colonists[i].task.as_ref().map(|t| &t.kind), Some(TaskKind::Job(JobKey::Place { .. } | JobKey::Fill { .. })));
                 let block = if block.is_empty() { item } else { block };
                 super::construction::put_block(w, id, building, &super::construction::Placing { pos: *pos, item, block, yaw: *yaw, props })?;
-                self.sculpture_placed(i, *pos, now, w);
+                if building { self.colonists[i].title_progress.record("blocks_built", 1, now / 24_000); }
                 // REPAIR-RP4: the repaired cell stands as recorded at once.
                 if self.note_builder(i) {
                     self.refill(w, *pos, true);
@@ -3820,7 +3835,11 @@ impl Camp {
                 self.refill(w, *pos, true);
                 Ok(true)
             }
-            Action::Harvest { pos } => w.harvest(id, *pos).map(|_| true),
+            Action::Harvest { pos } => {
+                w.harvest(id, *pos)?;
+                self.colonists[i].title_progress.record("crops_harvested", 1, now / 24_000);
+                Ok(true)
+            },
             Action::Fish { water } => self.do_fish(i, w, *water),
             // FILTH-FL4
             Action::Clean { pos } => self.scrub(i, w, *pos, now),
@@ -3969,6 +3988,7 @@ impl Camp {
                 let name = self.colonists[p].name.clone();
                 self.colonists[i].status = line!("status.foundry_settlements.tending", "Tending %s (%s/%s)", name, *step as u32 + 1, *of as u32);
                 if *step + 1 >= *of {
+                    self.colonists[i].title_progress.record("patients_treated", 1, now / 24_000);
                     self.colonists[p].memory.record(now, EventKind::Treated { by: healer });
                     self.bond(id, patient, 5, now);
                 }
@@ -3995,6 +4015,12 @@ impl Camp {
                     if w.cargo(id).get(item).copied().unwrap_or(0) < *n {
                         return Err(Reason::WaitingFor(item.clone()));
                     }
+                }
+                if let Some(TaskKind::Job(JobKey::Sculpt { order })) = self.colonists[i].task.as_ref().map(|t| &t.kind) {
+                    let o = self.studio.orders.iter().find(|o| o.id == *order).ok_or_else(|| Reason::Refused("order withdrawn".into()))?;
+                    let mat = super::sculpture_materials::resolve_or_category(o.material_id.as_deref(), o.material);
+                    w.craft_material_sculpture(id, recipe, &mat.id)?;
+                    return Ok(true);
                 }
                 w.craft(id, recipe)?;
                 self.garment_crafted(i, w, &recipe.output, now);
@@ -4534,6 +4560,7 @@ impl Camp {
                 let guard = self.colonists[i].guards();
                 let mut cargo = keepable(&w.cargo(id), hired, guard);
                 cargo.retain(|k, _| !self.keeps_ranged(i, w, k) && !keeps_profiled_melee(w, k, hired, guard));
+                self.keep_ordered_sculptures(w, id, &mut cargo);
                 if self.orders.iter().any(|o| !o.done && o.claimed_by == Some(id)) {
                     cargo = self.surplus(cargo);
                 }
@@ -4569,6 +4596,7 @@ impl Camp {
             // still need stay with a builder.
             let mut cargo = keepable(&w.cargo(self.colonists[i].id), self.colonists[i].hired, self.colonists[i].guards());
             cargo.retain(|k, _| !self.keeps_ranged(i, w, k) && !keeps_profiled_melee(w, k, self.colonists[i].hired, self.colonists[i].guards()));
+            self.keep_ordered_sculptures(w, self.colonists[i].id, &mut cargo);
             let held = cargo.clone();
             if matches!(job.detail, Detail::Clear { .. } | Detail::Place { .. } | Detail::Turn { .. }) {
                 cargo = self.surplus(cargo);
@@ -5193,6 +5221,16 @@ impl Camp {
             return None;
         }
         Some(Task::new(TaskKind::Sleep, vec![Stage::new(bed, Action::Sleep { bed })], vec![], now))
+    }
+
+    fn keep_ordered_sculptures(&self, w: &dyn World, id: ColonistId, cargo: &mut Counts) {
+        for order in &self.studio.orders {
+            let item = order.size.block();
+            let material = super::sculpture_materials::resolve_or_category(order.material_id.as_deref(), order.material);
+            if cargo.contains_key(item) && w.has_material_sculpture(id, item, &material.id) {
+                cargo.remove(item);
+            }
+        }
     }
 
     /// `cargo` less what the open orders still need of it.

@@ -437,7 +437,7 @@ impl Camp {
                 self.stage_fabricate(i, *bill, *bench, w, cargo, stages, reserved)?;
             }
             (JobKey::Sculpt { order }, Detail::Sculpt { table, .. }) => {
-                self.stage_sculpt(*order, *table, w, cargo, stages, reserved)?;
+                self.stage_sculpt(i, *order, *table, w, cargo, stages, reserved)?;
             }
             (JobKey::Furnish { order }, Detail::Furnish { item, .. }) => {
                 self.stage_furnish(i, *order, item, w, cargo, stages, reserved)?;

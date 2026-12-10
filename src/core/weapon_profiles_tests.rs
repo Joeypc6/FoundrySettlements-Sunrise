@@ -3,6 +3,23 @@ use super::*;
 const ROW: &str = r#"{"damage":12,"damage_type":"foundry_settlements:cut","penetration":0.2,"cooldown_ticks":24,"range":2,"accuracy":[]}"#;
 
 #[test]
+fn warmup_is_optional_and_shipped_bows_have_distinct_draw_times() {
+    let mut registry = Registry::default();
+    registry.insert_json("other:old", ROW, |_| true).unwrap();
+    assert_eq!(registry.get("other:old").unwrap().warmup_ticks, None);
+    for (name, row, ticks) in [
+        ("short_bow", include_str!("../../data/foundry_settlements/foundry_weapons/short_bow.json"), 81),
+        ("recurve_bow", include_str!("../../data/foundry_settlements/foundry_weapons/recurve_bow.json"), 87),
+        ("greatbow", include_str!("../../data/foundry_settlements/foundry_weapons/greatbow.json"), 120),
+    ] {
+        let id = format!("foundry_settlements:{name}");
+        registry.insert_json(&id, row, |_| true).unwrap();
+        assert_eq!(registry.get(&id).unwrap().warmup_ticks, Some(ticks));
+    }
+    assert!(registry.insert_json("other:invalid", &ROW.replace("\"range\":2", "\"range\":2,\"warmup_ticks\":0"), |_| true).is_err());
+}
+
+#[test]
 fn binding_data_uses_exact_ids_and_rejects_invalid_batches() {
     let mut registry = Registry::default();
     registry.insert_json("other:family", ROW, |_| true).unwrap();
