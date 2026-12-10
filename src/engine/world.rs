@@ -1252,8 +1252,9 @@ impl World for SunriseWorld<'_, '_> {
         let host = self.host.borrow();
         let host: &dyn Host = &**host;
         let uuid = *self.uuids.get(&c).ok_or(Reason::Unloaded)?;
-        let eaten = self.cargo.get_mut(&uuid).and_then(|cargo| cargo.take_one(host, item));
-        eaten.map(|_| food).ok_or(Reason::NoFood)
+        self.cargo.get_mut(&uuid).and_then(|cargo| cargo.take_one(host, item)).ok_or(Reason::NoFood)?;
+        super::citizens::emit_action_cue(uuid, super::action_poses::ActionPose::Eat, self.time);
+        Ok(food)
     }
 
     fn sleep(&mut self, c: ColonistId, bed: Option<Pos>) -> Result<(), Reason> {
