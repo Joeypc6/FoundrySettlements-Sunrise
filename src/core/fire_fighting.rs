@@ -601,7 +601,7 @@ impl Camp {
         let mut stages = Vec::new();
         let mut reserved = Vec::new();
         let take = |from: Pos, item: &str, stages: &mut Vec<Stage>, reserved: &mut Vec<(Pos, String, u32)>| {
-            stages.push(Stage::new(from, Action::Take { from, face: super::Face::Up, item: item.to_owned(), count: 1 }));
+            stages.push(self.supply_take_stage(w, from, item.to_owned(), 1));
             reserved.push((from, item.to_owned(), 1));
         };
         if !cargo.contains_key(WATER_BUCKET) {
@@ -739,7 +739,7 @@ impl Camp {
         let here = w.colonist_pos(c.id).map(block_of).unwrap_or(self.center);
         let (from, item) = [WATER_BUCKET, BUCKET].into_iter().find_map(|item| self.source(w, item, here, &[]).map(|(p, _)| (p, item)))?;
         self.reserve(from, item, 1);
-        let stage = Stage::new(from, Action::Take { from, face: super::Face::Up, item: item.to_owned(), count: 1 });
+        let stage = self.supply_take_stage(w, from, item.to_owned(), 1);
         Some(Task::new(TaskKind::Gear, vec![stage], vec![(from, item.to_owned(), 1)], now))
     }
 

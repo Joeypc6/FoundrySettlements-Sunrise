@@ -71,6 +71,7 @@ pub mod perish;
 pub mod lang;
 pub mod part_block;
 pub mod part_item;
+pub mod legacy_bodies;
 pub mod part_player;
 pub mod pathing;
 pub mod placement;

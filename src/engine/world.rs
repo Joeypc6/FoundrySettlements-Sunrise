@@ -402,6 +402,10 @@ impl<'h, 'c> SunriseWorld<'h, 'c> {
 }
 
 impl World for SunriseWorld<'_, '_> {
+    fn event_set_weather(&mut self, clear_ticks: i32, weather_ticks: i32, raining: bool, thundering: bool) -> bool {
+        self.level.set_weather(&mut **self.host.borrow_mut(), clear_ticks, weather_ticks, raining, thundering)
+    }
+
     fn time(&self) -> u64 {
         self.time
     }
@@ -436,12 +440,19 @@ impl World for SunriseWorld<'_, '_> {
 
     fn walk_to(&mut self, c: ColonistId, target: Pos, speed: f64) {
         if let Some(&e) = self.entities.get(&c) {
-            super::pathing::walk(&mut **self.host.get_mut(), self.level, e, target, speed, self.time);
+            super::pathing::walk(&mut **self.host.get_mut(), self.level, e, target, speed, self.time, Some(false));
+        }
+    }
+
+    fn sprint_to(&mut self, c: ColonistId, target: Pos, speed: f64) {
+        if let Some(&e) = self.entities.get(&c) {
+            super::pathing::walk(&mut **self.host.get_mut(), self.level, e, target, speed, self.time, Some(true));
         }
     }
 
     fn stop(&mut self, c: ColonistId) {
         if let Some(&e) = self.entities.get(&c) {
+            let _ = e.set_sprinting(&mut **self.host.get_mut(), false);
             super::pathing::stop(&mut **self.host.get_mut(), self.level, e);
         }
     }
@@ -665,6 +676,43 @@ impl World for SunriseWorld<'_, '_> {
         tally.into_iter().map(|((i, q), n)| (i, q, n)).collect()
     }
 
+    fn storage_in_chunk(&self, chunk: [i32; 2]) -> Option<Vec<Pos>> {
+        let x = chunk[0].checked_mul(16)?;
+        let z = chunk[1].checked_mul(16)?;
+        let positions = {
+            let host = self.host.borrow();
+            let host: &dyn Host = &**host;
+            if !self.level.is_loaded(host, [x, 0, z]) {
+                return None;
+            }
+            self.level.block_entities(host, [x, i32::MIN, z], [x.checked_add(16)?, i32::MAX, z.checked_add(16)?])?
+                .into_iter().map(|e| e.pos).collect::<Vec<_>>()
+        };
+        Some(positions.into_iter().filter(|&p| self.is_colony_storage(p) && self.storage_members(p).into_iter().min() == Some(p)).collect())
+    }
+
+    fn is_colony_storage(&self, p: Pos) -> bool {
+        let host = self.host.borrow();
+        let host: &dyn Host = &**host;
+        let Some(state) = self.level.block_state(host, p) else { return false };
+        let Some(id) = state.block().id(host) else { return false };
+        matches!(id, "minecraft:chest" | "minecraft:trapped_chest" | "minecraft:barrel" | "minecraft:shulker_box")
+            || (id.starts_with("minecraft:") && id.ends_with("_shulker_box"))
+            || super::fire::block_in_tag(host, self.level, p, "foundry_settlements:colony_storage")
+    }
+
+    fn storage_members(&self, p: Pos) -> Vec<Pos> {
+        let mut host = self.host.borrow_mut();
+        let host: &mut dyn ServerHost = &mut **host;
+        let Some(cap) = self.level.capability(host, &ITEMS, p, None) else { return Vec::new() };
+        let mut members = vec![p];
+        for slot in 0..cap.size(host) {
+            if let Some(backing) = cap.backing(host, slot) {
+                if !members.contains(&backing.pos) { members.push(backing.pos); }
+            }
+        }
+        members
+    }
     fn container(&self, p: Pos) -> Option<Counts> {
         let mut host = self.host.borrow_mut();
         let host: &mut dyn ServerHost = &mut **host;
@@ -2232,7 +2280,7 @@ impl World for SunriseWorld<'_, '_> {
         let (level, now) = (self.level, self.time);
         let host = &mut **self.host.get_mut();
         if let Some(e) = level.entity_by_uuid(&*host, EntityUuid(uuid)) {
-            super::pathing::walk(host, level, e, target, speed, now);
+            super::pathing::walk(host, level, e, target, speed, now, None);
         }
     }
 
