@@ -6,7 +6,7 @@ use std::sync::Mutex;
 use mod_api::*;
 
 use super::state::steer;
-use crate::core::pathing::{Cell, Kind, Order, Walker};
+use crate::core::pathing::{Cell, Kind, Order, Traversal, Walker};
 use crate::core::{Pos, Vec3};
 
 #[derive(Default)]
@@ -57,15 +57,19 @@ pub fn repath(entity: EntityRef) {
 
 /// One tick of walking `entity` toward `goal`.
 pub fn walk(host: &mut dyn ServerHost, level: LevelRef, entity: EntityRef, goal: Pos, speed: f64, now: u64, sprint: Option<bool>) {
-    walk_with_caution(host, level, entity, goal, speed, now, sprint, false);
+    walk_with_traversal(host, level, entity, goal, speed, now, sprint, Traversal::default());
 }
 
-pub fn walk_with_caution(host: &mut dyn ServerHost, level: LevelRef, entity: EntityRef, goal: Pos, speed: f64, now: u64, sprint: Option<bool>, cautious: bool) {
+pub fn walk_with_traversal(host: &mut dyn ServerHost, level: LevelRef, entity: EntityRef, goal: Pos, speed: f64, now: u64, sprint: Option<bool>, traversal: Traversal) {
+    walk_with_caution(host, level, entity, goal, speed, now, sprint, false, traversal);
+}
+
+pub fn walk_with_caution(host: &mut dyn ServerHost, level: LevelRef, entity: EntityRef, goal: Pos, speed: f64, now: u64, sprint: Option<bool>, cautious: bool, traversal: Traversal) {
     steer(entity, Some((goal, speed)));
     let Some(at) = entity.position(&*host) else { return };
     let Some(mob) = host.mob(entity) else { return };
     // A body lying down neither jumps nor climbs: the brain's walking crawls it.
-    if entity.pose(&*host) != Some("standing") {
+    if entity.pose(&*host) != Some("standing") && traversal == Traversal::default() && entity.is_in_water(&*host) != Some(true) {
         if sprint.is_some() {
             let _ = entity.set_sprinting(host, false);
         }
@@ -130,7 +134,7 @@ pub fn walk_with_caution(host: &mut dyn ServerHost, level: LevelRef, entity: Ent
     follow.swimming = follow.recovery.is_some();
     let recovering = follow.swimming;
     let target = follow.recovery.unwrap_or(goal);
-    let (order, doors) = follow.walker.drive(&|p| cell(&*host, level, p), at, target, now);
+    let (order, doors) = follow.walker.drive_with_traversal(&|p| cell(&*host, level, p), at, target, now, recovery_traversal(traversal, recovering));
     follow.own = follow.swimming || cautious || order != Order::Vanilla;
     follows(|m| m.insert(entity, follow));
     for (p, open) in doors {
@@ -157,13 +161,18 @@ pub fn walk_with_caution(host: &mut dyn ServerHost, level: LevelRef, entity: Ent
                 log::debug!("foundry: climbing velocity refused: {e:?}");
             }
         }
-        Order::Vanilla if cautious || recovering => {
+        Order::Vanilla if !cautious && !recovering => {}
+        Order::Blocked | Order::Vanilla => {
             mob.stop(host);
             let velocity = entity.delta_movement(&*host).unwrap_or([0.0; 3]);
             let _ = entity.set_delta_movement(host, [0.0, velocity[1], 0.0]);
         }
-        Order::Vanilla => {}
     }
+}
+
+fn recovery_traversal(mut traversal: Traversal, recovering: bool) -> Traversal {
+    traversal.swim |= recovering;
+    traversal
 }
 
 /// Releases the colonist: its own path ends and the doors it held open shut.
@@ -242,6 +251,13 @@ mod movement_tests {
 
     const FLOOR: Cell = Cell { kind: Kind::Plain, solid: Some((0.0, 1.0)), shut: false };
     const WATER: Cell = Cell { kind: Kind::Water, solid: None, shut: false };
+
+    #[test]
+    fn recovery_only_temporarily_permits_swimming() {
+        let injured = Traversal { swim: false, climb: false };
+        assert_eq!(recovery_traversal(injured, false), injured);
+        assert_eq!(recovery_traversal(injured, true), Traversal { swim: true, climb: false });
+    }
 
     #[test]
     fn submerged_path_finds_open_surface_around_a_ceiling() {

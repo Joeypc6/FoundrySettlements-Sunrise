@@ -209,6 +209,7 @@ mod replacement_tests {
 
 /// One camp's view of its level for one tick.
 pub struct SunriseWorld<'h, 'c> {
+    pub traversal: HashMap<ColonistId, crate::core::pathing::Traversal>,
     pub host: RefCell<&'h mut dyn ServerHost>,
     pub level: LevelRef,
     /// The camp's colonist entities resolved this tick.
@@ -666,6 +667,9 @@ impl<'h, 'c> SunriseWorld<'h, 'c> {
 }
 
 impl World for SunriseWorld<'_, '_> {
+    fn set_traversal(&mut self, c: ColonistId, traversal: crate::core::pathing::Traversal) {
+        self.traversal.insert(c, traversal);
+    }
     fn raid_generators(&self, heart: Pos, radius: i32) -> Vec<Pos> {
         let Some(power) = self.power else { return Vec::new() };
         let home = crate::core::claims::chunk(heart);
@@ -713,13 +717,15 @@ impl World for SunriseWorld<'_, '_> {
 
     fn walk_to(&mut self, c: ColonistId, target: Pos, speed: f64) {
         if let Some(&e) = self.entities.get(&c) {
-            super::pathing::walk(&mut **self.host.get_mut(), self.level, e, target, speed, self.time, Some(false));
+            let traversal = self.traversal.get(&c).copied().unwrap_or(crate::core::pathing::Traversal { swim: false, climb: false });
+            super::pathing::walk_with_traversal(&mut **self.host.get_mut(), self.level, e, target, speed, self.time, Some(false), traversal);
         }
     }
 
     fn sprint_to(&mut self, c: ColonistId, target: Pos, speed: f64) {
         if let Some(&e) = self.entities.get(&c) {
-            super::pathing::walk(&mut **self.host.get_mut(), self.level, e, target, speed, self.time, Some(true));
+            let traversal = self.traversal.get(&c).copied().unwrap_or(crate::core::pathing::Traversal { swim: false, climb: false });
+            super::pathing::walk_with_traversal(&mut **self.host.get_mut(), self.level, e, target, speed, self.time, Some(true), traversal);
         }
     }
 
