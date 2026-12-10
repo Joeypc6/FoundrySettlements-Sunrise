@@ -618,6 +618,52 @@ impl Camp {
         seed: u64,
     ) -> bool {
         match step {
+            EffectStep::Weather { kind, duration_ticks } => {
+                use event_registry::WeatherKind;
+                let duration = duration_ticks.roll(seed) as i32;
+                match kind {
+                    WeatherKind::Clear => w.event_set_weather(duration, 0, false, false),
+                    WeatherKind::Rain => w.event_set_weather(0, duration, true, false),
+                    WeatherKind::Thunder => w.event_set_weather(0, duration, true, true),
+                }
+            }
+            EffectStep::Health { kind, amount, targets } => {
+                use event_registry::HealthKind;
+                let mut indices: Vec<usize> = (0..self.colonists.len())
+                    .filter(|&i| self.colonists[i].prisoner.is_none() && self.colonists[i].leaving.is_none() && !self.colonists[i].body.is_dead())
+                    .collect();
+                if let MoodTargets::Random(n) = *targets {
+                    let keep = (n as usize).min(indices.len());
+                    let mut picked = Vec::with_capacity(keep);
+                    for k in 0..keep {
+                        let j = (roll(seed ^ k as u64) % indices.len() as u64) as usize;
+                        picked.push(indices.swap_remove(j));
+                    }
+                    indices = picked;
+                }
+                let mut changed = false;
+                for i in indices {
+                    if *kind == HealthKind::FoodPoisoning {
+                        if self.colonists[i].poison.is_some_and(|p| super::poison::stage(&p, now).is_some()) { continue; }
+                        self.poison_colonist(i, now);
+                        changed = true;
+                    } else {
+                        let damage = match kind {
+                            HealthKind::Cut => super::body::Damage::Cut,
+                            HealthKind::Stab => super::body::Damage::Stab,
+                            HealthKind::Bullet => super::body::Damage::Bullet,
+                            HealthKind::Blunt => super::body::Damage::Blunt,
+                            HealthKind::Burn => super::body::Damage::Burn,
+                            HealthKind::Bite => super::body::Damage::Bite,
+                            HealthKind::FoodPoisoning => unreachable!(),
+                        };
+                        let c = &mut self.colonists[i];
+                        c.body.damage(&mut c.body_rng, amount.unwrap_or(0.0), damage);
+                        changed = true;
+                    }
+                }
+                changed
+            }
             EffectStep::Guest { kind } => self.begin_guest_event(w, now, kind.to_kind()),
             EffectStep::Mood { thought, raw, duration_days, targets, area } => {
                 let origin = at.unwrap_or_else(|| self.hall.unwrap_or(self.center));

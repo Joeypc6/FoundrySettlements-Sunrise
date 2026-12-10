@@ -278,13 +278,21 @@ fn each_switch_stops_only_its_own_kind() {
 #[test]
 fn a_switch_whose_system_is_missing_says_so_and_still_saves() {
     let mut r = Rules::default();
+    assert!(!r.carry.any_mob, "any mob is off by default");
+    let said = r.set("carry.any_mob", "on").unwrap().to_english();
+    assert!(said.starts_with("carry.any_mob = true") && said.contains("Any mob may be carried"), "{said}");
+    assert!(r.carry.any_mob);
+    assert_eq!(Rules::decode(&r.encode()).carry, r.carry);
+    let said = r.set("carry.any_mob", "off").unwrap().to_english();
+    assert!(said.starts_with("carry.any_mob = false") && said.contains("Only downed creatures, corpses and tamed animals can be carried"), "{said}");
+    assert!(!r.carry.any_mob);
     for key in ["carry.raiders", "carry.kidnapped", "carry.animals_downed", "carry.animal_corpses", "carry.animals_tamed"] {
         let said = r.set(key, "off").unwrap().to_english();
         assert!(said.starts_with(&format!("{key} = false")) && said.contains("No effect yet"), "{said}");
     }
     assert_eq!(r.set("carry.downed", "off").unwrap().to_english(), "carry.downed = false");
     assert_eq!(Rules::decode(&r.encode()).carry, r.carry);
-    assert_eq!(Rules::decode("{}").carry, CarryRules::default(), "an older save has every switch on");
+    assert_eq!(Rules::decode("{}").carry, CarryRules::default(), "an older save gets current defaults");
 }
 
 #[test]
