@@ -3,11 +3,10 @@ use super::screens::CampKey;
 use super::state::{with_state, State};
 use super::{buildings, huts, lang, world, DIMENSION};
 use crate::core::blueprint::{self, Blueprint};
-use crate::core::build_menu::{self, Entry, EntryTarget};
+use crate::core::build_menu::{Entry, EntryTarget};
 use crate::core::camp::Camp;
 use crate::core::claims::Claim;
 use crate::core::hall::Txt;
-use crate::core::permissions::Action;
 use crate::core::placement::{self, CellState, PlacementError};
 use crate::core::preview::Ghost;
 use crate::core::{Counts, Pos};
@@ -262,13 +261,7 @@ fn prepare_for_player(host: &dyn ServerHost, uuid: u128, entry_id: &str, at: Pos
             return None;
         }
         let camp = camp_by_key(s, &sel.camp)?;
-        if !camp.admits(uuid) || !camp.can(uuid, Action::ManageHuts) {
-            return None;
-        }
-        let entry = build_menu::find_entry(camp, entry_id, |id| camp.rt.mods.iter().any(|m| m == id))?;
-        if entry.locked.is_some() {
-            return None;
-        }
+        let entry = super::screens::selectable_entry(camp, uuid, entry_id)?;
         let (bp, levels) = resolve_blueprint(h, camp, &entry.target)?;
         let plot = placement::footprint(&bp, at, rot, &levels);
         let positions = needed_cells(&bp, at, rot);
@@ -281,6 +274,40 @@ fn prepare_for_player(host: &dyn ServerHost, uuid: u128, entry_id: &str, at: Pos
             positions,
         })
     })
+}
+
+#[cfg(test)]
+mod selection_tests {
+    use super::*;
+
+    struct TestHost;
+    impl Host for TestHost {}
+    mod_api::impl_host_areas!(TestHost, except(items));
+    impl mod_api::prelude::ItemsHost for TestHost {
+        fn item_key(&self, _: &Identifier) -> Option<ItemKey> { None }
+    }
+    impl ServerHost for TestHost {}
+    mod_api::impl_server_host_areas!(TestHost);
+
+    #[test]
+    fn stale_vanilla_selection_cannot_prepare_a_new_order() {
+        let uuid = 0x563_1210;
+        let camp = Camp::new(uuid, "stale-vanilla-selection", [0, 64, 0]);
+        let key = (uuid, camp.name.clone());
+        let id = "block:minecraft:oak_planks";
+        with_state(|s| {
+            s.camps.push(camp);
+            s.build_selections.select(uuid, crate::core::build_menu::BuildSelection {
+                camp: key.clone(), entry_id: id.into(),
+                target: EntryTarget::Block { block: "minecraft:oak_planks".into(), item: "minecraft:oak_planks".into() },
+            });
+        });
+        assert!(prepare_for_player(&TestHost, uuid, id, [1, 64, 1], 0).is_none());
+        with_state(|s| {
+            s.build_selections.clear(uuid);
+            s.camps.retain(|camp| (camp.owner, &camp.name) != (key.0, &key.1));
+        });
+    }
 }
 
 fn handle_ask(host: &mut dyn ServerHost, player: PlayerRef, ask: PlaceAsk) {
