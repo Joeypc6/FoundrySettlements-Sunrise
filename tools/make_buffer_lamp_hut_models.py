@@ -52,7 +52,7 @@ def make_materials():
     out.mkdir(parents=True, exist_ok=True)
     steel_texture(4740, (91, 96, 104)).save(out / "battery_buffer_steel.png")
     steel_texture(4741, (54, 58, 64)).save(out / "battery_buffer_dark.png")
-    steel_texture(4750, (91, 96, 104)).save(out / "lamp_steel.png")
+    steel_texture(4750, (68, 72, 78)).save(out / "lamp_steel.png")
     wood_texture(4760).save(out / "hut_wood.png")
     steel_texture(4761, (188, 174, 144)).save(out / "hut_plaster.png")
     steel_texture(4762, (68, 72, 78)).save(out / "hut_iron.png")
@@ -68,25 +68,28 @@ def make_materials():
                 elif 5 <= x <= 10 and 5 <= y <= 10:
                     px[x, y] = tuple(min(255, int(c * (0.78 if (x + y) % 3 == 0 else 1.0))) for c in color)
         image.save(out / f"battery_buffer_{name}_charge.png")
-    for name, color in {"dark": (42, 45, 48), "warm": (184, 163, 112), "alarm_dark": (91, 48, 45), "alarm_red": (158, 61, 54)}.items():
-        image = Image.new("RGB", (16, 16), (35, 38, 42))
+    glass_colors = {"white": (201, 190, 151), "red": (161, 67, 58), "black": (66, 68, 71), "blue": (72, 110, 144), "brown": (131, 90, 62), "cyan": (86, 148, 153), "gray": (119, 123, 126), "green": (90, 125, 78), "light_blue": (105, 145, 162), "light_gray": (165, 166, 158), "lime": (120, 150, 83), "magenta": (145, 88, 128), "orange": (167, 113, 62), "pink": (169, 119, 128), "purple": (114, 90, 145), "yellow": (177, 154, 75)}
+    glass_colors.update({"warm": (184, 163, 112), "alarm_red": (158, 61, 54)})
+    dark_colors = {"dark": (42, 45, 48), "alarm_dark": (91, 48, 45)}
+    for name, color in {**glass_colors, **dark_colors}.items():
+        lit = name not in dark_colors
+        image = Image.new("RGB", (16, 16))
         px = image.load()
-        for y in range(3, 13):
-            for x in range(3, 13):
-                edge = x in (3, 12) or y in (3, 12)
-                factor = (0.66 if edge else 1.0) * (0.96 if (x + y) % 4 == 0 else 1.0)
-                px[x, y] = tuple(int(c * factor) for c in color)
+        for y in range(16):
+            for x in range(16):
+                edge = x in (0, 15) or y in (0, 15)
+                shade = (0.78 if edge else (1.18 if lit and x == 3 and y == 3 else 1.0))
+                shade *= 0.97 if (x + y) % 4 == 0 else 1.0
+                px[x, y] = tuple(max(0, min(255, int(channel * shade))) for channel in color)
         image.save(out / f"lamp_glass_{name}.png")
-    for name, color in {"white": (201, 190, 151), "red": (161, 67, 58), "black": (66, 68, 71), "blue": (72, 110, 144), "brown": (131, 90, 62), "cyan": (86, 148, 153), "gray": (119, 123, 126), "green": (90, 125, 78), "light_blue": (105, 145, 162), "light_gray": (165, 166, 158), "lime": (120, 150, 83), "magenta": (145, 88, 128), "orange": (167, 113, 62), "pink": (169, 119, 128), "purple": (114, 90, 145), "yellow": (177, 154, 75)}.items():
-        image = Image.new("RGB", (16, 16), (35, 38, 42))
-        px = image.load()
-        for y in range(4, 12):
-            for x in range(4, 12):
-                if x in (4, 11) or y in (4, 11):
-                    px[x, y] = tuple(int(c * 0.62) for c in color)
-                else:
-                    px[x, y] = tuple(int(c * (0.88 if (x + y) % 3 else 1.0)) for c in color)
-        image.save(out / f"lamp_glass_{name}.png")
+    image = Image.new("RGB", (16, 16))
+    px = image.load()
+    for y in range(16):
+        for x in range(16):
+            edge = x in (0, 15) or y in (0, 15)
+            shade = 0.66 if edge else (0.48 if (x + y) % 4 == 0 else 0.58)
+            px[x, y] = tuple(int(channel * shade) for channel in glass_colors["gray"])
+    image.save(out / "lamp_glass_gray_off.png")
 
 
 def write(name, textures, elements):
@@ -137,31 +140,58 @@ def buffers():
 
 
 def lamps():
-    # A shallow metal cup, raised rim and inset glass lens make each state legible in profile.
+    # Four slim corner rails frame a broad glass lantern body between thin iron plates.
     frame = f"{NS}:block/lamp_steel"
     brass = f"{NS}:block/foundry_brass"
-    def lamp_elements(lens):
-        return [box([2, 2, 7], [14, 14, 14], east="frame", west="frame", south="frame", up="frame", down="frame"),
-                box([1, 1, 13], [15, 15, 16], north="dark", east="frame", west="frame", south="frame", up="frame", down="frame"),
-                box([2, 2, 5], [4, 14, 8], north="frame", east="frame", west="frame", up="frame", down="frame"),
-                box([12, 2, 5], [14, 14, 8], north="frame", east="frame", west="frame", up="frame", down="frame"),
-                box([4, 12, 5], [12, 14, 8], north="frame", east="frame", west="frame", up="frame", down="frame"),
-                box([4, 2, 5], [12, 4, 8], north="frame", east="frame", west="frame", up="frame", down="frame"),
-                box([5, 5, 6], [11, 11, 7], north=("lens", [0, 0, 16, 16]), east="dark", west="dark", up=("lens", [0, 0, 16, 16])),
-                box([3, 3, 4], [5, 5, 6], north="brass", east="brass", west="brass", up="brass"),
-                box([11, 3, 4], [13, 5, 6], north="brass", east="brass", west="brass", up="brass"),
-                box([3, 11, 4], [5, 13, 6], north="brass", east="brass", west="brass", up="brass"),
-                box([11, 11, 4], [13, 13, 6], north="brass", east="brass", west="brass", up="brass"),
-                box([6, 0, 10], [10, 2, 15], north="frame", east="frame", west="frame", south="frame", up="frame", down="frame")]
+    steel = {"north": "frame", "east": "frame", "south": "frame", "west": "frame", "up": "frame", "down": "frame"}
+    glass_faces = {"north": "lens", "east": "lens", "south": "lens", "west": "lens", "up": "lens", "down": "lens"}
+    def lantern_elements():
+        parts = [box([1, 0, 1], [15, 1, 15], **steel),
+                 box([3, 1, 3], [13, 2, 13], **steel),
+                 box([3, 2, 3], [13, 13, 13], **glass_faces),
+                 box([1, 13, 1], [15, 14, 15], **steel),
+                 box([3, 14, 3], [13, 15, 13], **steel),
+                 box([7, 15, 7], [9, 16, 9], **steel)]
+        for x in (2, 12):
+            for z in (2, 12):
+                parts.append(box([x, 2, z], [x + 2, 13, z + 2], **steel))
+        for x, z in ((2, 2), (12, 2), (2, 12), (12, 12)):
+            parts.append(box([x, 1, z], [x + 2, 2, z + 2], **{"north": "brass", "east": "brass", "south": "brass", "west": "brass", "up": "brass", "down": "brass"}))
+        return parts
+    def alarm_elements():
+        parts = [box([3, 0, 3], [13, 1, 13], **steel),
+                 box([5, 1, 5], [11, 3, 11], **steel),
+                 box([4, 3, 4], [12, 5, 12], **glass_faces),
+                 box([3, 5, 3], [13, 7, 13], **glass_faces),
+                 box([4, 7, 4], [12, 9, 12], **glass_faces),
+                 box([5, 9, 5], [11, 11, 11], **glass_faces),
+                 box([6, 11, 6], [10, 12, 10], **glass_faces),
+                 box([7, 12, 7], [9, 13, 9], **steel)]
+        return parts
     for state, glass in (("off", "dark"), ("on", "warm")):
         lens = f"{NS}:block/lamp_glass_{glass}"
-        write(f"electric_light_{state}", {"particle": frame, "frame": frame, "lens": lens, "dark": f"{NS}:block/battery_buffer_dark", "brass": brass}, lamp_elements(lens))
+        write(f"electric_light_{state}", {"particle": frame, "frame": frame, "lens": lens, "dark": f"{NS}:block/battery_buffer_dark", "brass": brass}, lantern_elements())
     for state, glass in (("off", "alarm_dark"), ("on", "alarm_red")):
         lens = f"{NS}:block/lamp_glass_{glass}"
-        write(f"raid_alarm_light_{state}", {"particle": frame, "frame": frame, "lens": lens, "dark": f"{NS}:block/battery_buffer_dark", "brass": brass}, lamp_elements(lens))
-    for state in ("off", "black", "blue", "brown", "cyan", "gray", "green", "light_blue", "light_gray", "lime", "magenta", "orange", "pink", "purple", "red", "white", "yellow"):
-        lens = f"{NS}:block/lamp_glass_{state if state != 'off' else 'gray'}"
-        write(f"colored_lamp_{state}", {"particle": frame, "frame": frame, "lens": lens, "dark": f"{NS}:block/battery_buffer_dark", "brass": brass}, lamp_elements(lens))
+        write(f"raid_alarm_light_{state}", {"particle": frame, "frame": frame, "lens": lens, "dark": f"{NS}:block/battery_buffer_dark", "brass": brass}, alarm_elements())
+    write("colored_lamp_off", {"particle": frame, "frame": frame, "lens": f"{NS}:block/lamp_glass_gray_off", "dark": f"{NS}:block/battery_buffer_dark", "brass": brass}, lantern_elements())
+    for color in ("black", "blue", "brown", "cyan", "gray", "green", "light_blue", "light_gray", "lime", "magenta", "orange", "pink", "purple", "red", "white", "yellow"):
+        lens = f"{NS}:block/lamp_glass_{color}"
+        write(f"colored_lamp_{color}", {"particle": frame, "frame": frame, "lens": lens, "dark": f"{NS}:block/battery_buffer_dark", "brass": brass}, lantern_elements())
+    definitions = ROOT / "data" / NS / "sunrise" / "block"
+    shapes = {
+        "colored_lamp": [[1, 0, 1, 15, 16, 15]],
+        "electric_light": [[1, 0, 1, 15, 16, 15]],
+        "raid_alarm_light": [[3, 0, 3, 13, 1, 13], [5, 1, 5, 11, 3, 11], [4, 3, 4, 12, 5, 12], [3, 5, 3, 13, 7, 13], [4, 7, 4, 12, 9, 12], [5, 9, 5, 11, 11, 11], [6, 11, 6, 10, 12, 10], [7, 12, 7, 9, 13, 9]],
+    }
+    for name, boxes in shapes.items():
+        path = definitions / f"{name}.json"
+        data = json.loads(path.read_text(encoding="utf-8"))
+        normalized = [[round(value / 16, 4) for value in bounds] for bounds in boxes]
+        shape = {"default": normalized}
+        data["shapes"] = shape
+        data["collision_shapes"] = shape
+        path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8", newline="\n")
 
 
 def huts():
