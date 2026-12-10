@@ -179,6 +179,50 @@ fn lost_fingers_dull_the_hand_but_not_to_nothing() {
 }
 
 #[test]
+fn leg_mobility_tracks_damage_healing_and_missing_limbs() {
+    let mut b = Body::new();
+    let left = at(&b, Kind::Leg, Side::Left);
+    let right = at(&b, Kind::Leg, Side::Right);
+    assert!(b.can_sprint());
+    assert!(b.has_working_leg());
+    assert_eq!(b.limp(), None);
+    b.hurt(left, 18.0, Damage::Stab);
+    let (side, severity) = b.limp().unwrap();
+    assert_eq!(side, Side::Left);
+    assert!(severity > 0.0 && severity < 1.0);
+    assert!(!b.can_sprint());
+    b.parts[left].injuries.clear();
+    assert_eq!(b.limp(), None);
+    assert!(b.can_sprint());
+    b.force_state(left, State::Missing);
+    assert_eq!(b.limp(), Some((Side::Left, 1.0)));
+    assert!(b.has_working_leg());
+    assert!(!b.can_sprint());
+    b.force_state(right, State::Missing);
+    assert!(!b.has_working_leg());
+}
+
+#[test]
+fn leg_mobility_accounts_for_feet_and_prosthetics() {
+    let mut b = Body::new();
+    let left = at(&b, Kind::Leg, Side::Left);
+    let foot = at(&b, Kind::Foot, Side::Right);
+    b.hurt(foot, 13.0, Damage::Blunt);
+    assert!(!b.can_sprint());
+    assert_eq!(b.limp().unwrap().0, Side::Right);
+    b.parts[foot].injuries.clear();
+    b.force_state(left, State::Fitted { item: "peg".into(), efficiency: 0.6 });
+    assert!(!b.can_sprint());
+    assert!(b.has_working_leg());
+    b.force_state(left, State::Fitted { item: "bionic".into(), efficiency: 1.25 });
+    assert!(b.can_sprint());
+    assert_eq!(b.limp(), None);
+    b.force_state(foot, State::Missing);
+    assert!(!b.can_sprint());
+    assert_eq!(b.limp(), Some((Side::Right, 1.0)));
+}
+
+#[test]
 fn legs_set_move_speed() {
     let mut b = Body::new();
     b.hurt(at(&b, Kind::Leg, Side::Left), 100.0, Damage::Cut);
