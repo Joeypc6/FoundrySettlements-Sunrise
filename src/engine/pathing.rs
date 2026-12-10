@@ -16,6 +16,7 @@ struct Follow {
     own: bool,
     sprint_managed: bool,
     swimming: bool,
+    cautious: bool,
 }
 
 static FOLLOWS: Mutex<Option<HashMap<EntityRef, Follow>>> = Mutex::new(None);
@@ -31,6 +32,10 @@ pub fn reset() {
 
 pub fn following(entity: EntityRef) -> bool {
     follows(|m| m.get(&entity).is_some_and(|f| f.own))
+}
+
+pub fn motion_mode(entity: EntityRef) -> (bool, bool) {
+    follows(|m| m.get(&entity).map_or((false, false), |f| (f.cautious, f.swimming)))
 }
 
 pub fn progressed(entity: EntityRef) -> Option<u64> {
@@ -51,6 +56,10 @@ pub fn repath(entity: EntityRef) {
 
 /// One tick of walking `entity` toward `goal`.
 pub fn walk(host: &mut dyn ServerHost, level: LevelRef, entity: EntityRef, goal: Pos, speed: f64, now: u64, sprint: Option<bool>) {
+    walk_with_caution(host, level, entity, goal, speed, now, sprint, false);
+}
+
+pub fn walk_with_caution(host: &mut dyn ServerHost, level: LevelRef, entity: EntityRef, goal: Pos, speed: f64, now: u64, sprint: Option<bool>, cautious: bool) {
     steer(entity, Some((goal, speed)));
     let Some(at) = entity.position(&*host) else { return };
     let Some(mob) = host.mob(entity) else { return };
@@ -68,6 +77,7 @@ pub fn walk(host: &mut dyn ServerHost, level: LevelRef, entity: EntityRef, goal:
     }
     let mut follow = follows(|m| m.remove(&entity)).unwrap_or_default();
     follow.sprint_managed |= sprint.is_some();
+    follow.cautious = cautious;
     if entity.is_in_water(&*host) == Some(true) {
         let water = |p| super::fire::is_water(&*host, level, p);
         let feet = at.map(|n| n.floor() as i32);
@@ -84,19 +94,39 @@ pub fn walk(host: &mut dyn ServerHost, level: LevelRef, entity: EntityRef, goal:
                 }
                 return;
             }
+            mob.stop(host);
+            follow.own = true;
+            follow.swimming = true;
+            follows(|m| m.insert(entity, follow));
+            let _ = entity.set_delta_movement(host, [0.0; 3]);
+            return;
+        }
+        if !reachable_bank(&|p| cell(&*host, level, p), at, goal) {
+            mob.stop(host);
+            follow.own = true;
+            follow.swimming = true;
+            follows(|m| m.insert(entity, follow));
+            let _ = entity.set_delta_movement(host, [0.0; 3]);
+            return;
         }
     }
     follow.swimming = false;
     let (order, doors) = follow.walker.drive(&|p| cell(&*host, level, p), at, goal, now);
-    follow.own = order != Order::Vanilla;
+    follow.own = cautious || order != Order::Vanilla;
     follows(|m| m.insert(entity, follow));
     for (p, open) in doors {
         set_open(host, level, p, open);
     }
     match order {
         Order::Follow(nodes) => {
-            let cautious = nodes.first().is_some_and(|p| ledge(&|p| cell(&*host, level, p), at, *p));
-            let speed = if cautious { speed * 0.3 } else { speed };
+            if cautious {
+                let velocity = entity.delta_movement(&*host).unwrap_or([0.0; 3]);
+                let next = nodes.first().copied().unwrap_or(goal);
+                let safe = safe_motion(&|p| cell(&*host, level, p), at, velocity, next);
+                mob.stop(host);
+                let _ = entity.set_delta_movement(host, safe);
+                return;
+            }
             let nodes = nodes.iter().map(|p| PathNode::new([f64::from(p[0]), f64::from(p[1]), f64::from(p[2])])).collect();
             if let Err(e) = mob.move_to_path(host, nodes, speed) {
                 log::debug!("foundry: the navigation refused a path: {e:?}");
@@ -107,6 +137,11 @@ pub fn walk(host: &mut dyn ServerHost, level: LevelRef, entity: EntityRef, goal:
             if let Err(e) = entity.set_delta_movement(host, velocity) {
                 log::debug!("foundry: climbing velocity refused: {e:?}");
             }
+        }
+        Order::Vanilla if cautious => {
+            mob.stop(host);
+            let velocity = entity.delta_movement(&*host).unwrap_or([0.0; 3]);
+            let _ = entity.set_delta_movement(host, [0.0, velocity[1], 0.0]);
         }
         Order::Vanilla => {}
     }
@@ -120,7 +155,8 @@ pub fn stop(host: &mut dyn ServerHost, level: LevelRef, entity: EntityRef) {
         let _ = entity.set_sprinting(host, false);
     }
     if follow.swimming {
-        if let Err(e) = entity.set_delta_movement(host, [0.0; 3]) {
+        let velocity = entity.delta_movement(&*host).unwrap_or([0.0; 3]);
+        if let Err(e) = entity.set_delta_movement(host, [0.0, velocity[1], 0.0]) {
             log::debug!("foundry: swimming stop refused: {e:?}");
         }
     }
@@ -136,21 +172,24 @@ pub fn stop(host: &mut dyn ServerHost, level: LevelRef, entity: EntityRef) {
     }
 }
 
-fn ledge(read: &dyn Fn(Pos) -> Cell, at: Vec3, next: Pos) -> bool {
-    let x = at[0].floor() as i32;
-    let z = at[2].floor() as i32;
+fn reachable_bank(read: &dyn Fn(Pos) -> Cell, at: Vec3, goal: Pos) -> bool {
+    crate::core::pathing::find(read, at, goal).is_some_and(|path| path.nodes.iter().skip(1).any(|p| {
+        let below = read([p[0], p[1] - 1, p[2]]);
+        read(*p).kind != Kind::Water && below.kind != Kind::Danger && below.solid.is_some()
+    }))
+}
+
+fn safe_motion(read: &dyn Fn(Pos) -> Cell, at: Vec3, velocity: Vec3, next: Pos) -> Vec3 {
     let y = (at[1] - 0.05).floor() as i32;
-    let dx = (next[0] - x).signum();
-    let dz = (next[2] - z).signum();
-    if dx == 0 && dz == 0 || read([x, y, z]).solid.is_none() {
-        return false;
-    }
-    let side = if dx != 0 { [0, 1] } else { [1, 0] };
-    [-1, 1].into_iter().any(|s| {
-        let p = [next[0] + side[0] * s, y, next[2] + side[1] * s];
-        let c = read(p);
-        c.kind != Kind::Water && c.solid.is_none()
-    })
+    let supported = |x: f64, z: f64| {
+        let c = read([x.floor() as i32, y, z.floor() as i32]);
+        c.kind != Kind::Danger && c.solid.is_some_and(|(_, hi)| (f64::from(y) + hi - at[1]).abs() < 0.1)
+    };
+    let wanted = [(f64::from(next[0]) + 0.5 - at[0]).clamp(-0.06, 0.06), (f64::from(next[2]) + 0.5 - at[2]).clamp(-0.06, 0.06)];
+    let safe = |dx: f64, dz: f64| [-0.29, 0.29].into_iter().all(|x| [-0.29, 0.29].into_iter().all(|z| supported(at[0] + dx + x, at[2] + dz + z)));
+    let dx = if safe(wanted[0], 0.0) { wanted[0] } else { 0.0 };
+    let dz = if safe(dx, wanted[1]) { wanted[1] } else { 0.0 };
+    [dx, velocity[1], dz]
 }
 
 fn surface_step(start: Pos, water: &dyn Fn(Pos) -> bool, read: &dyn Fn(Pos) -> Cell) -> Option<Pos> {
@@ -198,11 +237,17 @@ mod movement_tests {
     }
 
     #[test]
-    fn edge_caution_requires_live_support_and_a_drop_to_the_side() {
+    fn cautious_motion_stops_lateral_drift_at_edge_and_unloaded_support() {
         let read = |p: Pos| if p[1] == -1 && p[2] == 0 { FLOOR } else { Cell::AIR };
-        assert!(ledge(&read, [0.5, 0.0, 0.5], [1, 0, 0]));
-        assert!(!ledge(&|_| Cell::AIR, [0.5, 0.0, 0.5], [1, 0, 0]));
-        assert!(!ledge(&|_| FLOOR, [0.5, 0.0, 0.5], [1, 0, 0]));
+        let v = safe_motion(&read, [0.5, 0.0, 0.7], [0.0, 0.0, 0.4], [1, 0, 1]);
+        assert_eq!(v[2], 0.0);
+        assert_eq!(safe_motion(&|_| Cell::UNKNOWN, [0.5, 0.0, 0.5], [0.0; 3], [1, 0, 0])[0], 0.0);
+    }
+
+    #[test]
+    fn blocked_bank_is_not_reachable() {
+        let read = |p: Pos| if p[1] == 0 && p[0] == 0 && p[2] == 0 { WATER } else { FLOOR };
+        assert!(!reachable_bank(&read, [0.5, 0.0, 0.5], [2, 0, 0]));
     }
 }
 
