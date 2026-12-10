@@ -154,11 +154,11 @@ impl Camp {
             }
         }
         if distance < KEEP {
-            w.walk_to(id, away(pos, foe, 0.0, 4.0), RUN);
+            w.sprint_to(id, away(pos, foe, 0.0, 4.0), RUN);
         } else if !sees || distance > spec.range {
-            w.walk_to(id, block_of(foe), RUN);
+            w.sprint_to(id, block_of(foe), RUN);
         } else if !clear {
-            w.walk_to(id, away(pos, foe, 90.0, 2.0), RUN);
+            w.sprint_to(id, away(pos, foe, 90.0, 2.0), RUN);
         } else {
             w.stop(id);
         }
