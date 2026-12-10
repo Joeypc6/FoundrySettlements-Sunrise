@@ -10,6 +10,89 @@ use super::registry::Window;
 use super::wire::{Reader, Writer};
 use crate::core::{Arg, Line};
 
+pub const MAX_BUILD_PALETTE_TILES: usize = 300;
+pub const MAX_BUILD_PALETTE_BYTES: usize = 24_000;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BuildTileKind {
+    Cancel,
+    Deconstruct,
+    Entry,
+    RemoveZone,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct BuildTile {
+    pub kind: BuildTileKind,
+    pub icon: String,
+    pub title: Txt,
+    pub cost: Txt,
+    pub lock: Option<Txt>,
+    pub tip: Option<Txt>,
+    pub has_materials: bool,
+    pub enabled: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct BuildPalette {
+    pub category: u8,
+    pub tiles: Vec<BuildTile>,
+}
+
+impl BuildTile {
+    pub(super) fn write(&self, w: &mut Writer) {
+        w.u8(match self.kind { BuildTileKind::Cancel => 0, BuildTileKind::Deconstruct => 1, BuildTileKind::Entry => 2, BuildTileKind::RemoveZone => 3 });
+        w.str(&self.icon);
+        self.title.write(w);
+        self.cost.write(w);
+        w.bool(self.lock.is_some());
+        if let Some(lock) = &self.lock { lock.write(w); }
+        w.bool(self.tip.is_some());
+        if let Some(tip) = &self.tip { tip.write(w); }
+        w.bool(self.has_materials);
+        w.bool(self.enabled);
+    }
+
+    fn read(r: &mut Reader) -> Option<Self> {
+        let kind = match r.u8()? { 0 => BuildTileKind::Cancel, 1 => BuildTileKind::Deconstruct, 2 => BuildTileKind::Entry, 3 => BuildTileKind::RemoveZone, _ => return None };
+        Some(Self {
+            kind,
+            icon: r.str()?,
+            title: Txt::read(r, 0)?,
+            cost: Txt::read(r, 0)?,
+            lock: if r.bool()? { Some(Txt::read(r, 0)?) } else { None },
+            tip: if r.bool()? { Some(Txt::read(r, 0)?) } else { None },
+            has_materials: r.bool()?,
+            enabled: r.bool()?,
+        })
+    }
+}
+
+impl BuildPalette {
+    pub(super) fn write(&self, w: &mut Writer) {
+        assert!(self.tiles.len() <= MAX_BUILD_PALETTE_TILES);
+        let start = w.buf.len();
+        w.u8(self.category);
+        w.u16(self.tiles.len() as u16);
+        for tile in &self.tiles { tile.write(w); }
+        assert!(w.buf.len() - start <= MAX_BUILD_PALETTE_BYTES);
+    }
+
+    pub(super) fn read(r: &mut Reader) -> Option<Self> {
+        let start = r.position();
+        let category = r.u8()?;
+        crate::core::build_menu::Category::from_u8(category)?;
+        let count = r.count(10)?;
+        if count > MAX_BUILD_PALETTE_TILES { return None; }
+        let mut tiles = Vec::with_capacity(count);
+        for _ in 0..count {
+            tiles.push(BuildTile::read(r)?);
+            if r.position() - start > MAX_BUILD_PALETTE_BYTES { return None; }
+        }
+        Some(Self { category, tiles })
+    }
+}
+
 /// The format's version: a client that gets another one draws nothing and closes.
 pub const VERSION: u8 = 4;
 /// The most the client will take (the SDK's budget is 32 KiB; stay under).
@@ -271,6 +354,7 @@ pub enum Body {
     Work(super::work::WorkView),
     Activity(PaperView),
     Build(PaperView),
+    BuildPalette(BuildPalette),
     Person(PaperView),
 }
 
@@ -304,7 +388,7 @@ impl Body {
         match self {
             Body::Hut(_) => Some(Window::Hut),
             Body::Colonist(_) => Some(Window::Body),
-            Body::Build(_) => Some(Window::Build),
+            Body::Build(_) | Body::BuildPalette(_) => Some(Window::Build),
             Body::Stock(_) | Body::Zones(_) | Body::Trade(_) | Body::Operations(_) | Body::Bench(_) | Body::Work(_) | Body::Activity(_) | Body::Rooms(_) | Body::Overview(_) | Body::Citizens(_) | Body::Permissions(_) | Body::Orders(_) | Body::Requests(_) | Body::Research(_) => Some(Window::Colony),
             Body::Prison(_) | Body::Arrest(_) | Body::Factions(_) | Body::Letter(_) | Body::Person(_) => None,
         }
@@ -347,6 +431,7 @@ impl View {
             Body::Factions(f) => f.pane_rows(),
             // FACTIONS-EVO U1 (end)
             Body::Work(w) => w.rows.len(),
+            Body::BuildPalette(p) => p.tiles.len(),
         }
     }
 
@@ -516,6 +601,7 @@ impl View {
                 p.write(&mut w);
             }
             Body::Person(p) => { w.u8(21); p.write(&mut w); }
+            Body::BuildPalette(p) => { w.u8(22); p.write(&mut w); }
         }
         w.buf
     }
@@ -632,6 +718,7 @@ impl View {
             19 => Body::Work(super::work::WorkView::read(&mut r)?),
             20 => Body::Build(PaperView::read(&mut r)?),
             21 => Body::Person(PaperView::read(&mut r)?),
+            22 => Body::BuildPalette(BuildPalette::read(&mut r)?),
             _ => return None,
         };
         r.done().then_some(View { title, scroll, manage, edit_perms, hidden_tabs, body })
