@@ -23,6 +23,7 @@ pub(crate) mod body_armour;
 pub mod body_debug;
 pub mod body_look;
 pub mod body_sheet;
+pub mod hand_use;
 pub mod hitboxes;
 pub mod break_visual;
 pub mod build_menu;
@@ -33,6 +34,7 @@ pub mod props;
 pub mod building;
 pub mod burns;
 pub mod camp;
+pub mod attack_speed;
 pub mod loose_items;
 // KIDNAP (begin)
 pub mod births;
@@ -981,6 +983,10 @@ pub trait World {
     }
     /// Sets the active colonist's Mining skill while breaking an ore block so `block_drops` can scale yield.
     fn set_active_mining_skill(&mut self, _skill: Option<u32>) {}
+    /// Ticks between melee attacks, using an estimate when item attributes are unavailable.
+    fn melee_attack_pace(&self, c: ColonistId) -> u64 {
+        camp::attack_pace(self.equipment(c).get(&Slot::MainHand).map(String::as_str))
+    }
     /// What the colonist wears and holds, by slot.
     fn equipment(&self, c: ColonistId) -> std::collections::BTreeMap<Slot, String> {
         let _ = c;
@@ -1100,6 +1106,9 @@ pub trait World {
     fn attack(&mut self, c: ColonistId, target: u64) -> Result<bool, Reason> {
         let _ = (c, target);
         Err(Reason::Refused("attacks unsupported".into()))
+    }
+    fn attack_with_body(&mut self, c: ColonistId, target: u64, _body: &crate::core::body::Body) -> Result<bool, Reason> {
+        self.attack(c, target)
     }
     /// Uses one `item` from cargo (or the held tool, e.g. shears) on a creature: feeding to breed,
     /// shearing. Products go into cargo.

@@ -97,6 +97,7 @@ pub mod village_infect;
 pub mod villages;
 pub mod window;
 pub mod world;
+mod weapon_stats;
 #[cfg(test)]
 mod reentry_tests;
 #[cfg(test)]
