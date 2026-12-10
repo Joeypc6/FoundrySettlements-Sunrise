@@ -676,6 +676,43 @@ impl World for SunriseWorld<'_, '_> {
         tally.into_iter().map(|((i, q), n)| (i, q, n)).collect()
     }
 
+    fn storage_in_chunk(&self, chunk: [i32; 2]) -> Option<Vec<Pos>> {
+        let x = chunk[0].checked_mul(16)?;
+        let z = chunk[1].checked_mul(16)?;
+        let positions = {
+            let host = self.host.borrow();
+            let host: &dyn Host = &**host;
+            if !self.level.is_loaded(host, [x, 0, z]) {
+                return None;
+            }
+            self.level.block_entities(host, [x, i32::MIN, z], [x.checked_add(16)?, i32::MAX, z.checked_add(16)?])?
+                .into_iter().map(|e| e.pos).collect::<Vec<_>>()
+        };
+        Some(positions.into_iter().filter(|&p| self.is_colony_storage(p) && self.storage_members(p).into_iter().min() == Some(p)).collect())
+    }
+
+    fn is_colony_storage(&self, p: Pos) -> bool {
+        let host = self.host.borrow();
+        let host: &dyn Host = &**host;
+        let Some(state) = self.level.block_state(host, p) else { return false };
+        let Some(id) = state.block().id(host) else { return false };
+        matches!(id, "minecraft:chest" | "minecraft:trapped_chest" | "minecraft:barrel" | "minecraft:shulker_box")
+            || (id.starts_with("minecraft:") && id.ends_with("_shulker_box"))
+            || super::fire::block_in_tag(host, self.level, p, "foundry_settlements:colony_storage")
+    }
+
+    fn storage_members(&self, p: Pos) -> Vec<Pos> {
+        let mut host = self.host.borrow_mut();
+        let host: &mut dyn ServerHost = &mut **host;
+        let Some(cap) = self.level.capability(host, &ITEMS, p, None) else { return Vec::new() };
+        let mut members = vec![p];
+        for slot in 0..cap.size(host) {
+            if let Some(backing) = cap.backing(host, slot) {
+                if !members.contains(&backing.pos) { members.push(backing.pos); }
+            }
+        }
+        members
+    }
     fn container(&self, p: Pos) -> Option<Counts> {
         let mut host = self.host.borrow_mut();
         let host: &mut dyn ServerHost = &mut **host;
@@ -1636,6 +1673,35 @@ impl World for SunriseWorld<'_, '_> {
         let host: &dyn Host = &**host;
         let uuid = *self.uuids.get(&c).ok_or(Reason::Unloaded)?;
         self.cargo.get_mut(&uuid).and_then(|cargo| cargo.take_one(host, item)).map(|_| ()).ok_or_else(|| Reason::WaitingFor(item.to_owned()))
+    }
+
+    fn cure_target_uuid(&self, handle: u64) -> Option<u128> {
+        let uuid = self.known.borrow().get(&handle).copied()?;
+        let host = self.host.borrow();
+        self.level.entity_by_uuid(&**host, EntityUuid(uuid)).map(|_| uuid)
+    }
+
+    fn cure_patient_at_bed(&self, handle: u64, bed: Pos) -> bool {
+        let Some(uuid) = self.cure_target_uuid(handle) else { return false };
+        let host = self.host.borrow();
+        let host: &dyn ServerHost = &**host;
+        self.level.entity_by_uuid(host, EntityUuid(uuid)).is_some_and(|entity| {
+            entity.tags(host).is_some_and(|tags| tags.contains(crate::core::animals::TAG_DOWNED))
+                && entity.position(host).is_some_and(|pos| crate::core::animals::rescue::is_on_bed(pos, bed))
+        })
+    }
+
+    fn consume_cure_items(&mut self, c: ColonistId, medicine: &str) -> Result<(), Reason> {
+        let host = self.host.borrow();
+        let host: &dyn Host = &**host;
+        let uuid = *self.uuids.get(&c).ok_or(Reason::Unloaded)?;
+        let cargo = self.cargo.get_mut(&uuid).ok_or(Reason::Unloaded)?;
+        let apple = cargo.take_one(host, "minecraft:golden_apple").ok_or_else(|| Reason::WaitingFor("minecraft:golden_apple".into()))?;
+        if cargo.take_one(host, medicine).is_none() {
+            cargo.add(apple);
+            return Err(Reason::WaitingFor(medicine.into()));
+        }
+        Ok(())
     }
 
     fn craft(&mut self, c: ColonistId, recipe: &Recipe) -> Result<(), Reason> {

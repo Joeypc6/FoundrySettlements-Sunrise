@@ -61,7 +61,7 @@ pub fn sync(host: &mut dyn ServerHost, level: LevelRef, time: u64) {
     }
     let Some(token) = TO_CLIENT.get() else { return };
     let (mut colonies, fires, roster, factions, inhabited, discovery_radius): (Vec<Colony>, Vec<Vec<crate::core::fire::Fire>>, _, _, _, _) =
-        with_state(|s| (s.camps.iter().map(Colony::of).collect(), s.camps.iter().map(|camp| camp.fires.fires.clone()).collect(), s.roster.clone().unwrap_or_default(), s.rules.factions_enabled, s.rules.faction_inhabited_percent, s.rules.map_discovery_radius));
+        with_state(|s| (s.camps.iter().map(|camp| Colony::with_old_dangers(camp, s.rules.old_dangers)).collect(), s.camps.iter().map(|camp| camp.fires.fires.clone()).collect(), s.roster.clone().unwrap_or_default(), s.rules.factions_enabled, s.rules.faction_inhabited_percent, s.rules.map_discovery_radius));
     for (colony, fires) in colonies.iter_mut().zip(fires) {
         colony.fires = map::live_fire_positions(&fires, |pos| {
             level
