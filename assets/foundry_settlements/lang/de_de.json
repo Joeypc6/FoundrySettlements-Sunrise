@@ -2971,6 +2971,7 @@
   "ui.foundry_settlements.activity_drafted": "Einberufen",
   "ui.foundry_settlements.activity_fleeing": "Flieht",
   "config.foundry_settlements.zombie_infection": "Kolonisten-Zombieinfektion",
+  "config.foundry_settlements.horse_riding": "Pferdereiten für Kolonisten",
   "block.foundry_settlements.compacted_plasteel": "Verdichteter Plaststahl",
   "block.foundry_settlements.deepslate_compacted_plasteel": "Tiefenschiefer-Verdichteter Plaststahl",
   "block.foundry_settlements.silver_ore": "Silbererz",

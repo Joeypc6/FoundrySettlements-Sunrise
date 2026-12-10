@@ -12,6 +12,7 @@ pub mod downed;
 pub mod gather;
 pub mod goals;
 pub mod herd;
+pub mod horse;
 pub mod hunger;
 pub mod lying_client;
 pub mod mobrules;

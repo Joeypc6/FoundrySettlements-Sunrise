@@ -9,6 +9,7 @@ pub mod creeper;
 pub mod data;
 pub mod gather;
 pub mod herd;
+pub mod horse;
 pub mod hunger;
 pub mod jobs;
 pub mod knock;

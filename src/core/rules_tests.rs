@@ -10,7 +10,7 @@ fn defaults_match_the_table() {
         (8, 4, 20, 3, 0)
     );
     assert_eq!((r.abandon_clear_officers, r.research_speed, r.debug_away_speed, r.op_bypass_level, r.creative_research_completion), (false, 100, 1, 2, false));
-    assert_eq!(r.list().len(), 223);
+    assert_eq!(r.list().len(), 224);
     assert_eq!((r.pvp_raids_enabled, r.pvp_offline_protection, r.pvp_offline_grace_minutes), (false, true, 15));
     assert_eq!((r.pvp_target_cooldown_hours, r.pvp_attacker_cooldown_hours, r.pvp_max_party_size), (24, 6, 8));
     assert_eq!((r.pvp_allow_arson, r.pvp_allow_kidnap), (false, true));
@@ -70,6 +70,19 @@ fn revival_serum_loot_rule_defaults_on_and_loads_old_saves() {
     rules.set("revival_serum_loot", "false").unwrap();
     assert!(!rules.revival_serum_loot);
     assert!(Rules::decode(r#"{"revival_serum_craftable":false}"#).revival_serum_loot);
+}
+
+#[test]
+fn horse_riding_is_opt_in_and_old_saves_remain_off() {
+    let mut rules = Rules::default();
+    assert!(!rules.horse_riding);
+    assert_eq!(rules.get("horse_riding").as_deref(), Some("false"));
+    assert!(!Rules::decode(r#"{"animal_training":true}"#).horse_riding);
+    rules.set("horse_riding", "true").unwrap();
+    assert!(Rules::decode(&rules.encode()).horse_riding);
+    rules.set("horse_riding", "false").unwrap();
+    assert!(!Rules::decode(&rules.encode()).horse_riding);
+    assert!(rules.set("horse_riding", "invalid").is_err());
 }
 
 #[test]
