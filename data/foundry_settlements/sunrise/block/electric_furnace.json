@@ -1,5 +1,5 @@
 {
-  "template": "minecraft:white_glazed_terracotta",
+  "template": "minecraft:barrel",
   "properties": {
     "hardness": 3.5,
     "explosion_resistance": 6.0,
