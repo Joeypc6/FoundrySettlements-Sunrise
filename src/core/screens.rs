@@ -150,6 +150,9 @@ pub enum Click {
     ColonyResponse(super::hostility::Response),
     /// #192: draft or undraft (checked against rule `draft_permission_rank`, not a colony action).
     Draft { id: ColonistId, on: bool },
+    /// #676: move a builder's queued task to the front, or drop it.
+    QueueFront { id: ColonistId, index: usize },
+    QueueRemove { id: ColonistId, index: usize },
     // ANIMALS
     Animal(super::animals::AnimalClick),
     Mob(super::mobs::MobClick),
@@ -485,6 +488,14 @@ fn apply_click(camp: &mut Camp, player: u128, screen: Screen, click: &Click, rig
         }
         Click::Draft { id, on } => {
             let _ = camp.draft(player, *id, *on, false);
+            Some(screen)
+        }
+        Click::QueueFront { id, index } => {
+            camp.queue_to_front(*id, *index);
+            Some(screen)
+        }
+        Click::QueueRemove { id, index } => {
+            camp.queue_remove(*id, *index);
             Some(screen)
         }
         Click::Outfit { id, preset } => {
