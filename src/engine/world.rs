@@ -1072,11 +1072,12 @@ impl World for SunriseWorld<'_, '_> {
     fn walk_to(&mut self, c: ColonistId, target: Pos, speed: f64) {
         if let Some(&e) = self.entities.get(&c) {
             if let Some(&uuid) = self.uuids.get(&c) { super::horse_nav::request_route(uuid, target); }
-            if super::horse_nav::block_walk(&mut **self.host.get_mut(), self.level, e) {
+            if super::horse_nav::block_walk(&mut **self.host.get_mut(), self.level, e, target) {
                 super::pathing::stop(&mut **self.host.get_mut(), self.level, e);
                 return;
             }
             let traversal = self.traversal.get(&c).copied().unwrap_or(crate::core::pathing::Traversal { swim: false, climb: false });
+            let target = self.uuids.get(&c).and_then(|&uuid| super::horse_nav::approach_target(self.level, uuid, target, self.time)).unwrap_or(target);
             super::pathing::walk_with_traversal(&mut **self.host.get_mut(), self.level, e, target, speed, self.time, Some(false), traversal);
         }
     }
@@ -1084,11 +1085,12 @@ impl World for SunriseWorld<'_, '_> {
     fn sprint_to(&mut self, c: ColonistId, target: Pos, speed: f64) {
         if let Some(&e) = self.entities.get(&c) {
             if let Some(&uuid) = self.uuids.get(&c) { super::horse_nav::request_route(uuid, target); }
-            if super::horse_nav::block_walk(&mut **self.host.get_mut(), self.level, e) {
+            if super::horse_nav::block_walk(&mut **self.host.get_mut(), self.level, e, target) {
                 super::pathing::stop(&mut **self.host.get_mut(), self.level, e);
                 return;
             }
             let traversal = self.traversal.get(&c).copied().unwrap_or(crate::core::pathing::Traversal { swim: false, climb: false });
+            let target = self.uuids.get(&c).and_then(|&uuid| super::horse_nav::approach_target(self.level, uuid, target, self.time)).unwrap_or(target);
             super::pathing::walk_with_traversal(&mut **self.host.get_mut(), self.level, e, target, speed, self.time, Some(true), traversal);
         }
     }
