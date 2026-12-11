@@ -5,7 +5,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 NS = "foundry_settlements"
-BEDS = ("double_bed", "double_bedroll")
+BEDS = ("double_bed", "double_bedroll", "royal_bed")
 
 
 def read(path):

@@ -186,6 +186,12 @@ fn every_double_kind_has_two_sized_beds_with_data_and_partners_share_them() {
         assert!(d.comfort > bedroll.comfort && d.rest_speed > bedroll.rest_speed);
         assert!(d.comfort < super::super::beds::definition("foundry_settlements:double_bed_left").unwrap().comfort);
     }
+    let best = ["single_bed", "double_bed_left", "double_bedroll_left", "bedroll", "sleeping_spot"].map(|n| super::super::beds::definition(&format!("foundry_settlements:{n}")).unwrap());
+    for side in ["left", "right"] {
+        let royal = super::super::beds::definition(&format!("foundry_settlements:royal_bed_{side}")).unwrap();
+        assert_eq!(royal.size, 2);
+        assert!(best.iter().all(|b| royal.comfort > b.comfort && royal.rest_speed > b.rest_speed));
+    }
     for kind in &double::KINDS {
         for facing in FACINGS {
             let mut m = Mock::default();
