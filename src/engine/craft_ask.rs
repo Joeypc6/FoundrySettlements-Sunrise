@@ -14,6 +14,7 @@ pub(super) fn question(ask: &CraftAsk, who: &str) -> Text {
     match ask.lacks {
         None => tr!("message.foundry_settlements.craft_ask", "%s: We are short of %s %s. May we craft it from %s?", who, ask.count, name, from),
         Some(Station::Furnace) => tr!("message.foundry_settlements.craft_ask_furnace", "%s: We are short of %s %s. May we craft it from %s? It needs a furnace, which the colony lacks.", who, ask.count, name, from),
+        Some(Station::Stonecutter) => tr!("message.foundry_settlements.craft_ask_stonecutter", "%s: We are short of %s %s. May we craft it from %s? It needs a stonecutter, which the colony lacks.", who, ask.count, name, from),
         Some(_) => tr!("message.foundry_settlements.craft_ask_table", "%s: We are short of %s %s. May we craft it from %s? It needs a crafting table, which the colony lacks.", who, ask.count, name, from),
     }
 }

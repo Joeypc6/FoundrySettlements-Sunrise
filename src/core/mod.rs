@@ -702,7 +702,22 @@ pub struct Recipe {
     pub output: String,
     pub count: u32,
     #[serde(default)]
-    pub execution: Option<CraftingRecipe>,
+    pub execution: Option<RecipeExecution>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum RecipeExecution {
+    Crafting(CraftingRecipe),
+    Stonecutting(StonecutterRecipe),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StonecutterRecipe {
+    pub id: String,
+    pub input: String,
+    #[serde(default)]
+    pub station: Option<Pos>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

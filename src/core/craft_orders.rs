@@ -24,10 +24,50 @@ impl Camp {
         self.rt.craft_cache[item].clone()
     }
 
-    fn station_at(&self, s: Station) -> Option<super::Pos> {
+    fn is_stonecutter(&self, w: &dyn World, p: super::Pos) -> bool {
+        !self.machines.iter().any(|m| m.at == p)
+            && w.block(p).id().map(super::blueprint::acts_as) == Some("minecraft:stonecutter")
+    }
+
+    fn stonecutter_at(&self, w: &dyn World, cached: &mut Option<Option<super::Pos>>) -> Option<super::Pos> {
+        if let Some(found) = *cached {
+            return found;
+        }
+        let found = self
+            .workplaces
+            .iter()
+            .map(|wp| wp.station)
+            .find(|&p| self.is_stonecutter(w, p))
+            .or_else(|| {
+                self.orders.iter().filter(|o| o.done).find_map(|o| {
+                    o.blueprint.parts.iter().enumerate().find_map(|(k, part)| {
+                        (super::blueprint::acts_as(&part.block) == "minecraft:stonecutter").then(|| o.part_pos(k)).filter(|&p| self.is_stonecutter(w, p))
+                    })
+                })
+            })
+            .or_else(|| {
+                let (c, r) = (self.center, self.radius.min(16));
+                for y in c[1] - 4..=c[1] + 4 {
+                    for x in c[0] - r..=c[0] + r {
+                        for z in c[2] - r..=c[2] + r {
+                            let p = [x, y, z];
+                            if self.is_stonecutter(w, p) {
+                                return Some(p);
+                            }
+                        }
+                    }
+                }
+                None
+            });
+        *cached = Some(found);
+        found
+    }
+
+    fn station_at(&self, w: &dyn World, s: Station, stonecutter: &mut Option<Option<super::Pos>>) -> Option<super::Pos> {
         match s {
             Station::Hand => self.rt.stockpiles.first().copied(),
             Station::Table => self.rt.tables.first().copied(),
+            Station::Stonecutter => self.stonecutter_at(w, stonecutter),
             Station::Furnace => self.rt.smelters.first().copied(),
         }
     }
@@ -58,6 +98,7 @@ impl Camp {
             return;
         }
         let mut stock = self.craft_stock(w);
+        let mut stonecutter = None;
         for (item, count) in missing.into_iter().take(4) {
             let answer = self.crafting.answer(&item);
             if answer == Some(Answer::Refused) {
@@ -65,7 +106,7 @@ impl Camp {
             }
             let plan = cp::solve(&item, count, &stock, &mut |o| self.candidates(w, o));
             let Some(plan) = plan else { continue };
-            let lacks = plan.stations().into_iter().find(|s| self.station_at(*s).is_none());
+            let lacks = plan.stations().into_iter().find(|s| self.station_at(w, *s, &mut stonecutter).is_none());
             if answer.is_none() {
                 let now = self.rt.last_tick.unwrap_or(0);
                 let kind = super::colonist_requests::def::craft_kind(&item);
@@ -80,8 +121,11 @@ impl Camp {
                 continue;
             }
             if let Some((step, times)) = plan.runnable(&stock) {
-                let recipe = step.candidate.recipe.clone();
-                let Some(at) = self.station_at(step.candidate.station) else { continue };
+                let mut recipe = step.candidate.recipe.clone();
+                let Some(at) = self.station_at(w, step.candidate.station, &mut stonecutter) else { continue };
+                if let Some(super::RecipeExecution::Stonecutting(execution)) = &mut recipe.execution {
+                    execution.station = Some(at);
+                }
                 for (i, n) in &recipe.inputs {
                     if let Some(have) = stock.get_mut(i) {
                         *have = have.saturating_sub(n * times);
@@ -90,7 +134,7 @@ impl Camp {
                 let out = recipe.output.clone();
                 let key = match step.candidate.station {
                     Station::Hand => JobKey::Prepare { item: out },
-                    Station::Table => JobKey::Make { item: out },
+                    Station::Table | Station::Stonecutter => JobKey::Make { item: out },
                     Station::Furnace => JobKey::Craft { item: out },
                 };
                 board.push(Job { key, at, urgent: false, detail: Detail::Prepare { recipe, times } });
