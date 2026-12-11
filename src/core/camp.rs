@@ -4443,7 +4443,7 @@ impl Camp {
             return 1.0;
         }
         let r = super::power_machines::ELECTRIC_WORKSHOP_RADIUS;
-        if self.rt.powered_workshops.iter().any(|&p| (p[0] - at[0]).abs() <= r && (p[1] - at[1]).abs() <= r && (p[2] - at[2]).abs() <= r) {
+        if self.rt.powered_workshops.iter().any(|&p| self.workstation_penalty(p).is_none() && (p[0] - at[0]).abs() <= r && (p[1] - at[1]).abs() <= r && (p[2] - at[2]).abs() <= r) {
             super::power_machines::ELECTRIC_WORKSHOP_SPEED_MULT
         } else {
             1.0

@@ -201,3 +201,24 @@ fn penalty_shows_in_jade_work_time_and_one_notice_for_existing_blocks() {
     let saved: Camp = serde_json::from_str(&serde_json::to_string(&camp).unwrap()).unwrap();
     assert!(saved.workstation_notice);
 }
+
+#[test]
+fn electric_machines_are_ruled_and_slowed_outside() {
+    use crate::core::power_machines::{ConsumerKind, ConsumerState, ELECTRIC_FURNACE, ELECTRIC_FURNACE_SMELT_TICKS, ELECTRIC_WORKSHOP, ELECTRIC_WORKSHOP_SPEED_MULT};
+    assert!(belongs(ELECTRIC_FURNACE, "smith") && !belongs(ELECTRIC_FURNACE, "residence"));
+    assert!(belongs(ELECTRIC_WORKSHOP, "craft") && !belongs(ELECTRIC_WORKSHOP, "residence"));
+    assert!(!is_production("foundry_settlements:stirling_generator") && !is_production("minecraft:smoker"));
+
+    let mut furnace = ConsumerState::new(ConsumerKind::ElectricFurnace);
+    furnace.stored_eu = 1_000_000;
+    let ticks = (1..).find(|_| furnace.advance_smelt(true, 200)).unwrap();
+    assert_eq!(ticks, ELECTRIC_FURNACE_SMELT_TICKS * 2);
+
+    let mut camp = camp_with(&building_bp("medievaloak", "residence", 1), [20, 64, 20]);
+    let inside = camp.orders[0].part_pos(0);
+    camp.rt.production = vec![(inside, ELECTRIC_WORKSHOP.into()), ([500, 64, 500], ELECTRIC_WORKSHOP.into())];
+    camp.rt.powered_workshops = vec![inside];
+    assert_eq!(camp.workshop_power_bonus(inside, crate::core::Work::Craft), 1.0, "a misplaced workshop gives no bonus");
+    camp.rt.powered_workshops = vec![[501, 64, 501]];
+    assert_eq!(camp.workshop_power_bonus([501, 64, 501], crate::core::Work::Craft), ELECTRIC_WORKSHOP_SPEED_MULT, "unscanned blocks are not penalised");
+}
