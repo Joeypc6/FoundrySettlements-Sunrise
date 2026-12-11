@@ -215,7 +215,10 @@ impl Camp {
         let key = |p: Pos| JobKey::Clear { order: order.id, pos: p };
         // What just failed waits without holding a place in the window.
         let (late, ready): (Vec<Pos>, Vec<Pos>) = survey.dig.iter().copied().partition(|&p| self.rt.backoff.contains_key(&key(p)));
-        for p in ready.into_iter().take(PLACE_WINDOW).chain(late.into_iter().take(PLACE_WINDOW)) {
+        // Blocks a builder holds in its queue stay listed and don't use up the window.
+        let queued = self.queued_keys();
+        let (held, ready): (Vec<Pos>, Vec<Pos>) = ready.into_iter().partition(|&p| queued.contains(&key(p)));
+        for p in held.into_iter().chain(ready.into_iter().take(PLACE_WINDOW)).chain(late.into_iter().take(PLACE_WINDOW)) {
             let tool = w.block(p).id().and_then(dug_with);
             board.push(Job { key: key(p), at: p, urgent: order.urgent, detail: Detail::Clear { tool } });
         }
@@ -227,7 +230,9 @@ impl Camp {
     pub(super) fn plan_fill(&self, order: &BuildOrder, survey: &Survey, board: &mut Vec<Job>) -> bool {
         let key = |p: Pos| JobKey::Fill { order: order.id, pos: p };
         let (late, ready): (Vec<Pos>, Vec<Pos>) = survey.fill.iter().copied().partition(|&p| self.rt.backoff.contains_key(&key(p)));
-        for p in ready.into_iter().take(PLACE_WINDOW).chain(late.into_iter().take(PLACE_WINDOW)) {
+        let queued = self.queued_keys();
+        let (held, ready): (Vec<Pos>, Vec<Pos>) = ready.into_iter().partition(|&p| queued.contains(&key(p)));
+        for p in held.into_iter().chain(ready.into_iter().take(PLACE_WINDOW)).chain(late.into_iter().take(PLACE_WINDOW)) {
             let k = key(p);
             let attempt = self.rt.attempts.get(&k).copied().unwrap_or(0);
             board.push(Job {

@@ -2,6 +2,27 @@ use super::{Flags, Order, Owner};
 use crate::core::Pos;
 
 pub const MIN_TRIP_BLOCKS: i128 = 32;
+pub const ARRIVE_BLOCKS: f64 = 4.0;
+pub const WAYPOINT_BLOCKS: f64 = 24.0;
+pub const COOLDOWN_TICKS: u64 = 1200;
+
+pub fn arrived(position: [f64; 3], goal: Pos) -> bool {
+    let (dx, dz) = (position[0] - f64::from(goal[0]) - 0.5, position[2] - f64::from(goal[2]) - 0.5);
+    (dx * dx + dz * dz).sqrt() <= ARRIVE_BLOCKS
+}
+
+/// A point at most `max` blocks from `position` toward `goal`, so the horse's own path search stays short.
+pub fn waypoint(position: [f64; 3], goal: Pos, max: f64) -> Pos {
+    let (dx, dz) = (f64::from(goal[0]) + 0.5 - position[0], f64::from(goal[2]) + 0.5 - position[2]);
+    let length = (dx * dx + dz * dz).sqrt();
+    if !length.is_finite() || length <= max { return goal; }
+    let scale = max / length;
+    [(position[0] + dx * scale).floor() as i32, position[1].floor() as i32, (position[2] + dz * scale).floor() as i32]
+}
+
+pub fn cooling_down(until: Option<u64>, now: u64) -> bool {
+    until.is_some_and(|until| now < until)
+}
 
 pub fn rider_eligible(working_legs: u8, working_hands: u8) -> bool {
     working_legs >= 1 || working_hands >= 2
@@ -177,6 +198,27 @@ mod tests {
         assert_eq!(ride.step(true, true, false, false, false), Step::Done);
         let mut ride = Ride::new(7);
         assert_eq!(ride.step(false, false, false, false, false), Step::Done);
+    }
+
+    #[test]
+    fn arrival_is_horizontal_and_near() {
+        assert!(arrived([40.5, 70.0, 0.5], [40, 64, 0]));
+        assert!(arrived([36.5, 64.0, 0.5], [40, 64, 0]));
+        assert!(!arrived([35.0, 64.0, 0.5], [40, 64, 0]));
+    }
+
+    #[test]
+    fn waypoint_steps_toward_a_far_goal_and_keeps_a_near_one() {
+        assert_eq!(waypoint([0.5, 64.0, 0.5], [100, 70, 0], 24.0), [24, 64, 0]);
+        assert_eq!(waypoint([0.5, 64.0, 0.5], [10, 70, 0], 24.0), [10, 70, 0]);
+        assert_eq!(waypoint([0.5, 64.0, 0.5], [0, 70, -100], 24.0), [0, 64, -24]);
+    }
+
+    #[test]
+    fn cooldown_blocks_until_its_end() {
+        assert!(!cooling_down(None, 5));
+        assert!(cooling_down(Some(10), 9));
+        assert!(!cooling_down(Some(10), 10));
     }
 
     #[test]

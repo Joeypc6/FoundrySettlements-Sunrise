@@ -1,0 +1,63 @@
+{
+  "asker": {
+    "works": [
+      "mine"
+    ],
+    "fallback_any": true
+  },
+  "condition": {
+    "type": "signal",
+    "name": "mine"
+  },
+  "weight": 1.0,
+  "cooldown_days": 1,
+  "text_key": "message.foundry_settlements.mine_ask",
+  "reason_key": "request.foundry_settlements.mine_reason",
+  "answers": [
+    {
+      "id": "spot",
+      "kind": "accept",
+      "label_key": "request.foundry_settlements.answer_spot",
+      "outcome_key": "request.foundry_settlements.mine_spot_outcome",
+      "effects": [
+        {
+          "type": "mine_spot"
+        }
+      ]
+    },
+    {
+      "id": "later",
+      "kind": "later",
+      "label_key": "request.foundry_settlements.answer_later",
+      "outcome_key": "request.foundry_settlements.answer_later_outcome",
+      "effects": [
+        {
+          "type": "set_mine",
+          "answer": "later"
+        },
+        {
+          "type": "mood",
+          "thought": "request_refused",
+          "who": "asker"
+        }
+      ]
+    },
+    {
+      "id": "never",
+      "kind": "never",
+      "label_key": "request.foundry_settlements.answer_never",
+      "outcome_key": "request.foundry_settlements.answer_never_outcome",
+      "effects": [
+        {
+          "type": "set_mine",
+          "answer": "never"
+        },
+        {
+          "type": "mood",
+          "thought": "request_refused",
+          "who": "asker"
+        }
+      ]
+    }
+  ]
+}
