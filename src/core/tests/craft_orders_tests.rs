@@ -60,7 +60,7 @@ fn an_unasked_item_asks_once_and_crafts_nothing() {
     assert!(plan(&mut camp, &m).is_empty());
     let kind = craft_kind(STAIRS);
     let signal = camp.rt.asks.signals.iter().find(|s| s.name == kind).unwrap();
-    let ask = signal.craft.as_ref().unwrap();
+    let ask = signal.craft.clone().unwrap();
     assert_eq!((ask.item.as_str(), ask.count, ask.lacks), (STAIRS, 12, None));
     assert_eq!(ask.from, vec![(LOG.to_owned(), 5)]);
     let mut reg = Registry::shipped();
@@ -68,7 +68,7 @@ fn an_unasked_item_asks_once_and_crafts_nothing() {
     let request = run::fire(&mut camp, &reg, &kind, 10).unwrap();
     let open = camp.asks.open.iter().find(|r| r.id == request).unwrap();
     assert_eq!(open.kind, kind);
-    assert_eq!(open.craft.as_ref(), Some(ask));
+    assert_eq!(open.craft.as_ref(), Some(&ask));
     assert_eq!(run::fire(&mut camp, &reg, &kind, 11), Err(RequestError::AlreadyOpen));
     assert!(plan(&mut camp, &m).is_empty());
     assert_eq!(camp.asks.open.len(), 1, "one request per item type");
