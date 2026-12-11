@@ -51,7 +51,8 @@ pub fn hire_candidate(camp: &Camp, work: &str) -> Option<crate::core::ColonistId
     camp.colonists.iter().filter(|c| c.prisoner.is_none() && c.child_until.is_none() && c.hired.is_none() && !c.sick).max_by_key(|c| (c.skill(work), std::cmp::Reverse(c.id.0))).map(|c| c.id)
 }
 
-/// The highest hut of `building` that may take its next level now, so the tier goal (highest + 1) is reachable.
+/// The highest hut of `building`, when it may take its next level now: the tier goal is its level + 1.
 pub fn upgradable(camp: &Camp, building: &str) -> Option<u32> {
-    camp.workplaces.iter().filter(|w| w.building_id() == building && crate::core::screens::hut_upgrade_gate(camp, w.id).is_ok()).max_by_key(|w| (w.tier, std::cmp::Reverse(w.id))).map(|w| w.id)
+    let top = camp.workplaces.iter().filter(|w| w.building_id() == building).max_by_key(|w| (w.tier, std::cmp::Reverse(w.id)))?;
+    crate::core::screens::hut_upgrade_gate(camp, top.id).is_ok().then_some(top.id)
 }

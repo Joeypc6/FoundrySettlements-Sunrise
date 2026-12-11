@@ -284,17 +284,13 @@ fn release_urgent(camp: &mut Camp, target: &Target) {
     let Some(building) = target.building() else { return };
     if !camp.asks.promises.iter().any(|p| p.target.building() == Some(building)) {
         camp.asks.urgent.remove(building);
-        for order in camp.orders.iter_mut().filter(|o| o.urgent && !o.done && o.blueprint.name.rsplit_once("_hut_").is_some_and(|(b, _)| b == building)) {
+        let boosted = std::mem::take(&mut camp.asks.boosted);
+        for order in camp.orders.iter_mut().filter(|o| boosted.contains(&o.id) && o.blueprint.name.rsplit_once("_hut_").is_some_and(|(b, _)| b == building)) {
             order.urgent = false;
-            if order.priority == URGENT_PRIORITY {
-                order.priority = 0;
-            }
         }
+        camp.asks.boosted = boosted.into_iter().filter(|id| camp.orders.iter().any(|o| o.id == *id && o.urgent)).collect();
     }
 }
-
-/// Orders of the buildings the colony promised to build first go first.
-const URGENT_PRIORITY: i32 = 10;
 
 fn boost_orders(camp: &mut Camp) {
     if camp.asks.urgent.is_empty() {
@@ -303,9 +299,9 @@ fn boost_orders(camp: &mut Camp) {
     let urgent = camp.asks.urgent.clone();
     for order in camp.orders.iter_mut().filter(|o| !o.done && !o.ghosts) {
         let building = order.blueprint.name.rsplit_once("_hut_").map(|(b, _)| b);
-        if building.is_some_and(|b| urgent.contains(b)) && order.priority < URGENT_PRIORITY {
-            order.priority = URGENT_PRIORITY;
+        if building.is_some_and(|b| urgent.contains(b)) && !order.urgent {
             order.urgent = true;
+            camp.asks.boosted.insert(order.id);
         }
     }
 }

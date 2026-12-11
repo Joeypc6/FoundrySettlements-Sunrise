@@ -139,6 +139,9 @@ pub struct RequestBook {
     /// Buildings whose orders go first while a promise about them runs.
     #[serde(default)]
     pub urgent: BTreeSet<String>,
+    /// Orders this system made urgent, so only those are released again.
+    #[serde(default)]
+    pub boosted: BTreeSet<u32>,
 }
 
 impl RequestBook {

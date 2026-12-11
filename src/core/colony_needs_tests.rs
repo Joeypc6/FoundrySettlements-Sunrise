@@ -310,7 +310,7 @@ fn promised_orders_go_first() {
     run::answer(&mut camp, &reg, OWNER, id, "build", 10).unwrap();
     run::tick(&mut camp, &reg, 20);
     let o = camp.orders.iter().find(|o| o.id == order).unwrap();
-    assert!(o.urgent && o.priority >= 10);
+    assert!(o.urgent);
 }
 
 #[test]
@@ -377,4 +377,28 @@ fn hospital_beds_are_not_home_beds() {
     camp.rt.doctor_beds = vec![[1, 64, 1], [2, 64, 1]];
     assert_eq!(super::colonist_requests::measure::beds(&camp), 2);
     assert!(measure(&camp).iter().any(|(n, _)| *n == "no_beds"), "four adults, two real beds");
+}
+
+#[test]
+fn nothing_is_offered_when_the_highest_hut_cannot_be_upgraded() {
+    let mut camp = camp();
+    hut(&mut camp, 1, Work::Smith, blueprint::MAX_TIER);
+    hut(&mut camp, 2, Work::Smith, 2);
+    assert_eq!(super::colonist_requests::measure::upgradable(&camp, Work::Smith.building()), None);
+}
+
+#[test]
+fn the_release_leaves_a_players_own_urgent_orders_alone() {
+    let reg = Registry::shipped();
+    let mut camp = camp();
+    let own = camp.add_order(blueprint::hut(Work::Smith, 1), [10, 64, 10], 0, None).unwrap();
+    camp.orders.iter_mut().find(|o| o.id == own).unwrap().urgent = true;
+    let other = camp.add_order(blueprint::hut(Work::Smith, 1), [60, 64, 10], 0, None).unwrap();
+    let id = open(&mut camp, &reg, "second_forge", 0);
+    run::answer(&mut camp, &reg, OWNER, id, "build", 10).unwrap();
+    run::tick(&mut camp, &reg, 20);
+    assert!(camp.orders.iter().find(|o| o.id == other).unwrap().urgent);
+    run::tick(&mut camp, &reg, 10 * super::traders::DAY);
+    assert!(camp.orders.iter().find(|o| o.id == own).unwrap().urgent, "the player's own flag stays");
+    assert!(!camp.orders.iter().find(|o| o.id == other).unwrap().urgent);
 }
