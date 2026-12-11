@@ -144,7 +144,7 @@ impl Kind {
             Kind::Sculpture => None,
             Kind::PlantPot => Some("minecraft:flower_pot"),
             Kind::Carpet => Some("minecraft:white_carpet"),
-            Kind::Bed => Some("minecraft:red_bed"),
+            Kind::Bed => Some("foundry_settlements:single_bed"),
         }
     }
 

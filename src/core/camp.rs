@@ -666,7 +666,6 @@ pub struct Runtime {
     pub stockpiles: Vec<Pos>,
     pub beds: Vec<Pos>,
     pub home_beds: Vec<Pos>,
-    pub legacy_bed_claims: Vec<Pos>,
     /// Each head of a double bed with the other head of the same bed.
     pub bed_mates: Vec<(Pos, Pos)>,
     /// Those of `beds` that stand in a doctor's hut.
@@ -2045,6 +2044,7 @@ impl Camp {
         self.rt.colony_chest_scan.refresh(&mut self.colony_chests, &claim, w, now);
         if std::mem::take(&mut self.rt.replan) || self.rt.last_plan.is_none_or(|t| now >= t + PLAN_EVERY || now < t) {
             self.rt.last_plan = Some(now);
+            self.convert_vanilla_beds(w);
             self.plan(w);
         }
         self.step_iceboxes(w);
@@ -2786,16 +2786,6 @@ impl Camp {
             }
         }
         self.rt.doctor_beds = doctor_beds;
-        self.rt.legacy_bed_claims = self.colonists.iter().filter_map(|c| c.bed).filter(|p| {
-            w.block(*p).id().is_some_and(|id| id.starts_with("minecraft:") && id.ends_with("_bed"))
-                && beds.iter().any(|b| manhattan(*b, *p) <= 1)
-        }).collect();
-        // Mod beds come first; the buildings' vanilla beds are homes too.
-        for &b in &beds {
-            if !home_beds.contains(&b) && w.block(b).id().is_some_and(|id| { let id = super::blueprint::acts_as(id); id.starts_with("minecraft:") && id.ends_with("_bed") }) {
-                home_beds.push(b);
-            }
-        }
         self.rt.bed_mates = home_beds.iter().filter(|h| w.block(**h).id().and_then(super::beds::definition).is_some_and(|d| d.size == 2))
             .filter_map(|&h| Some((h, super::beds::mate_head(w, h)?))).collect();
         self.rt.home_beds = home_beds;
@@ -5257,7 +5247,7 @@ impl Camp {
 
     pub(crate) fn plan_sleep(&mut self, i: usize, now: u64) -> Option<Task> {
         let bed = match self.colonists[i].bed {
-            Some(b) if self.rt.home_beds.contains(&b) && self.rt.beds.contains(&b) || self.rt.legacy_bed_claims.contains(&b) && self.rt.beds.iter().any(|p| manhattan(*p, b) <= 1) => b,
+            Some(b) if self.rt.home_beds.contains(&b) && self.rt.beds.contains(&b) => b,
             _ => {
                 self.colonists[i].bed = None;
                 // Hospital beds are not anyone's own.

@@ -9,6 +9,7 @@ use std::collections::HashMap;
 
 #[derive(Default)]
 struct Mock {
+    allow_restore: bool,
     sculpture_crafted: Vec<String>,
     sculpture_placed_materials: Vec<String>,
     sculpture_place_attempts: Vec<String>,
@@ -349,7 +350,7 @@ impl World for Mock {
         }
     }
     fn restore_block(&mut self, pos: Pos, block: &str, props: &[(String, String)]) -> bool {
-        if !self.raid.on {
+        if !self.raid.on && !self.allow_restore {
             return false;
         }
         for (k, v) in props {
@@ -4077,6 +4078,7 @@ mod turned_tests;
 // KIDNAP (end)
 mod revival_tests;
 mod food_rebalance_tests;
+mod bed_convert_tests;
 mod bed_definition_tests;
 mod crops_tests;
 
