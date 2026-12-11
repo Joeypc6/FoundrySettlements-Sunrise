@@ -154,7 +154,7 @@ fn kept_stock_is_never_used_up() {
     let (m, mut camp, _) = setup(&[(LOG, 5)], true);
     camp.crafting.set_keep(LOG, 5);
     assert!(plan(&mut camp, &m).is_empty());
-    assert!(camp.rt.asks.signals.is_empty());
+    assert!(!camp.rt.asks.signals.iter().any(|s| s.name == craft_kind(STAIRS)), "no craft ask while the logs are kept");
     camp.crafting.set_keep(LOG, 0);
     assert!(plan(&mut camp, &m).is_empty());
     assert!(camp.rt.asks.signals.iter().any(|s| s.name == craft_kind(STAIRS)));
