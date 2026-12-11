@@ -754,6 +754,33 @@ fn tailor(host: &mut dyn ServerHost, source: &CommandSource, item: Option<String
     })
 }
 
+/// `/foundry loom [pattern color [count]]`: the banner orders; with a pattern and a colour orders `count` banners
+/// with that layer (default 1, 0 withdraws them). Three usages, as `tailor` has.
+fn loom(host: &mut dyn ServerHost, source: &CommandSource, pattern: Option<(String, String)>, count: u32) -> Answer {
+    with_camp(host, source, |host, camp| {
+        if let Some((pattern, color)) = pattern {
+            let pattern = if pattern.contains(':') { pattern } else { format!("minecraft:{pattern}") };
+            if !crate::core::loom_orders::COLORS.contains(&color.as_str()) {
+                return fail(tr!("message.foundry_settlements.loom_bad_color", "Colour is one of: %s", crate::core::loom_orders::COLORS.join(", ")));
+            }
+            if super::loom::pattern_item(&*host, &pattern).is_none() {
+                let names: Vec<String> = super::loom::pattern_ids(&*host).iter().map(|id| short(id).to_owned()).collect();
+                return fail(tr!("message.foundry_settlements.loom_bad_pattern", "Patterns: %s", names.join(", ")));
+            }
+            let left = if count == 0 { camp.cancel_banner(&pattern, &color, u32::MAX) } else { camp.order_banner(&pattern, &color, count) };
+            say(host, tr!("message.foundry_settlements.loom_set", "Loom order: %s %s x%s.", short(&pattern).to_owned(), color, left));
+            return Ok(left as i32);
+        }
+        if camp.looming.orders.is_empty() {
+            say(host, tr!("message.foundry_settlements.loom_none", "No loom orders."));
+        }
+        for o in &camp.looming.orders {
+            say(host, tr!("message.foundry_settlements.loom_set", "Loom order: %s %s x%s.", short(&o.pattern).to_owned(), o.color.clone(), o.left));
+        }
+        Ok(camp.looming.orders.len() as i32)
+    })
+}
+
 /// `/foundry fabricate <item> [count]`: puts pieces on the fabrication order (research gated), or takes them off.
 fn fabricate(host: &mut dyn ServerHost, source: &CommandSource, item: String, count: i32) -> Answer {
     with_camp(host, source, |host, camp| {
@@ -1924,6 +1951,12 @@ pub fn all() -> Vec<CommandRegistration> {
         }),
         // AP debug: the sewing orders; with an item (`<material>_<kind>`, e.g. `wool_shirt`) orders `count`
         // of it (default 1, 0 withdraws it).
+        Command::op("foundry loom", 2).executes(|host, source, _| loom(host, source, None, 1)),
+        Command::op("foundry loom <pattern:word> <color:word>", 2)
+            .executes(|host, source, cmd| loom(host, source, word(cmd, "pattern").zip(word(cmd, "color")).map(|(p, c)| (p.to_owned(), c.to_owned())), 1)),
+        Command::op("foundry loom <pattern:word> <color:word> <count:integer(0,16)>", 2).executes(|host, source, cmd| {
+            loom(host, source, word(cmd, "pattern").zip(word(cmd, "color")).map(|(p, c)| (p.to_owned(), c.to_owned())), int(cmd, "count").unwrap_or(1).max(0) as u32)
+        }),
         Command::op("foundry tailor", 2).executes(|host, source, _| tailor(host, source, None, 1)),
         Command::op("foundry tailor <item:word>", 2).executes(|host, source, cmd| tailor(host, source, word(cmd, "item").map(str::to_owned), 1)),
         Command::op("foundry tailor <item:word> <count:integer(0,16)>", 2)

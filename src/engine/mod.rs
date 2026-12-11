@@ -57,6 +57,7 @@ pub mod graves;
 pub mod guide_pages;
 pub mod wood_ask;
 pub mod craft_ask;
+pub mod loom;
 pub mod colonist_requests;
 pub mod mine_ask;
 pub mod health;

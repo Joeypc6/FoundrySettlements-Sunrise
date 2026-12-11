@@ -1052,6 +1052,9 @@ pub struct Camp {
     /// The garments the player ordered from the Tailor.
     #[serde(default)]
     pub sewing: super::tailoring::SewBills,
+    /// The banner patterns the player ordered at the colony's looms.
+    #[serde(default, skip_serializing_if = "super::loom_orders::LoomBills::is_empty")]
+    pub looming: super::loom_orders::LoomBills,
     /// BN1: the prosthetics and bionics on order at the fabrication benches.
     #[serde(default, skip_serializing_if = "super::fabrication::Orders::is_empty")]
     pub fabrication: super::fabrication::Orders,
@@ -1279,6 +1282,7 @@ impl Camp {
             factions: Default::default(),
             studio: Default::default(),
             sewing: Default::default(),
+            looming: Default::default(),
             fabrication: Default::default(),
             butcher_bills: Default::default(),
             mind_rules: Default::default(),
@@ -4305,6 +4309,7 @@ impl Camp {
                 w.craft(id, recipe)?;
                 self.garment_crafted(i, w, &recipe.output, now);
                 self.sew_order_crafted(i, &recipe.output);
+                self.loom_order_crafted(i, recipe);
                 if let Some(kind) = [ToolKind::Pickaxe, ToolKind::Axe, ToolKind::Shovel, ToolKind::Hoe, ToolKind::Shears, ToolKind::Sword]
                     .into_iter()
                     .find(|k| k.matches(&recipe.output))

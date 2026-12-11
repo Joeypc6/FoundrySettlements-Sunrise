@@ -68,6 +68,7 @@ struct Mock {
     refuse_sculpture_place: bool,
     melee_recipes: Vec<Recipe>,
     making: Vec<craft_permission::Candidate>,
+    patterns: HashMap<String, Option<String>>,
     registered_recipes: HashMap<(String, String), Recipe>,
     /// Cells whose place sound the builder played.
     sounds: Vec<Pos>,
@@ -897,6 +898,9 @@ impl World for Mock {
     fn melee_recipes(&self) -> Vec<Recipe> {
         self.melee_recipes.clone()
     }
+    fn banner_pattern(&self, pattern: &str) -> Option<Option<String>> {
+        self.patterns.get(pattern).cloned()
+    }
     fn recipes_making(&self, output: &str) -> Vec<craft_permission::Candidate> {
         self.making.iter().filter(|c| c.recipe.output == output).cloned().collect()
     }
@@ -1060,7 +1064,11 @@ impl World for Mock {
                 return Err(Reason::WaitingFor(i.clone()));
             }
         }
-        for (i, n) in &recipe.inputs {
+        let kept = match &recipe.execution {
+            Some(RecipeExecution::Looming(LoomRecipe { pattern_item: Some(item), .. })) => Some(item.as_str()),
+            _ => None,
+        };
+        for (i, n) in recipe.inputs.iter().filter(|(i, _)| Some(i.as_str()) != kept) {
             sub(cargo, i, *n);
         }
         add(cargo, &recipe.output, recipe.count);
@@ -4228,6 +4236,7 @@ mod filth_effects_tests;
 mod fire_fighting_tests;
 mod build_supply_tests;
 mod craft_orders_tests;
+mod loom_orders_tests;
 mod diet_tests;
 mod overview_tests;
 mod quality_stack_tests;
