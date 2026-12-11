@@ -25,7 +25,16 @@ pub enum AskClick {
     Food { item: String },
 }
 
-fn text_of(def: &RequestDef, name: &str, detail: &str) -> Txt {
+fn text_of(def: &RequestDef, name: &str, detail: &str, craft: Option<&crate::core::craft_orders::CraftAsk>) -> Txt {
+    if let Some(ask) = craft {
+        let from = ask.from.iter().map(|(item, count)| format!("{count} {}", crate::core::craft_permission::title(item))).collect::<Vec<_>>().join(", ");
+        let key = match ask.lacks {
+            None => "message.foundry_settlements.craft_ask",
+            Some(crate::core::craft_permission::Station::Furnace) => "message.foundry_settlements.craft_ask_furnace",
+            Some(_) => "message.foundry_settlements.craft_ask_table",
+        };
+        return Txt::Key { key: key.into(), args: vec![Txt::lit(name), Txt::lit(ask.count.to_string()), Txt::lit(crate::core::craft_permission::title(&ask.item)), Txt::lit(from)] };
+    }
     let mut args = vec![Txt::lit(name)];
     if !detail.is_empty() {
         args.push(Txt::key(detail));
@@ -75,9 +84,10 @@ pub fn view(camp: &Camp, viewer: u128, reg: &Registry, scroll: u16) -> Option<(V
     }
     for open in &book.open {
         let Some(def) = reg.get(&open.kind) else { continue };
-        let item = Row::Item { title: text_of(def, &open.name, &open.detail), sub: Txt::key(&def.file.reason_key), tone: Tone::Ink, act: false };
+        let item = Row::Item { title: text_of(def, &open.name, &open.detail, open.craft.as_ref()), sub: Txt::key(&def.file.reason_key), tone: Tone::Ink, act: false };
         b.push(item);
-        answer_rows(&mut b, &def.file.answers, |a| Click::Ask(AskClick::Answer { request: open.id, answer: a.id.clone() }));
+        let answers = def.file.answers.iter().filter(|a| open.craft.is_none() || a.id != "revoke").cloned().collect::<Vec<_>>();
+        answer_rows(&mut b, &answers, |a| Click::Ask(AskClick::Answer { request: open.id, answer: a.id.clone() }));
     }
     direction_rows(&mut b, camp);
     b.push(Row::Header(Txt::key("screen.foundry_settlements.asks_promises")));
