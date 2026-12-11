@@ -111,6 +111,8 @@ struct Mock {
     /// Blocks broken, in order.
     broken: Vec<Pos>,
     loose: Vec<Loose>,
+    /// A pickup finds no room in the colonist's cargo.
+    pickup_full: bool,
     installed: Vec<String>,
     /// Recreation: block-state properties, the weather, whether the sky is open, items thrown.
     props: HashMap<(Pos, String), String>,
@@ -941,6 +943,9 @@ impl World for Mock {
         self.loose.clone()
     }
     fn pick_up(&mut self, c: ColonistId, handle: u64) -> Result<u32, Reason> {
+        if self.pickup_full {
+            return Ok(0);
+        }
         let i = self.loose.iter().position(|l| l.handle == handle).ok_or(Reason::Refused("gone".into()))?;
         let l = self.loose.remove(i);
         add(self.cargo.entry(c).or_default(), &l.item, l.count);

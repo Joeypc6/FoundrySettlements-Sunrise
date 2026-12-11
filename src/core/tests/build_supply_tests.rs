@@ -521,7 +521,7 @@ fn ground_stock_counts_only_unclaimed_stacks_on_stockpile_cells() {
     let camp = camp_with(1, &mut m);
     m.loose = vec![loose_planks(1, [10.5, 64.0, 10.5], 3), loose_planks(2, [30.5, 64.0, 30.5], 9)];
     assert_eq!(camp.ground_available(&m, PLANKS), 3);
-    assert_eq!(camp.ground_source(&m, PLANKS, [10, 64, 10]).map(|l| l.handle), Some(1));
+    assert_eq!(camp.ground_source(&m, PLANKS, [10, 64, 10], 64).map(|l| l.handle), Some(1));
     let mut camp = camp;
     camp.rt.claims.insert(JobKey::Collect { handle: 1 }, camp.colonists[0].id);
     assert_eq!(camp.ground_available(&m, PLANKS), 0);
@@ -562,4 +562,54 @@ fn cancelled_order_releases_its_stock_and_task_reservations() {
 #[test]
 fn waiting_status_shows_the_item_display_name() {
     assert_eq!(Reason::WaitingFor(PLANKS.into()).line().to_english(), "Waiting for Oak Planks");
+}
+
+#[test]
+fn ground_stock_is_whole_stacks_and_skips_stacks_beyond_the_ask() {
+    let mut m = Mock::default();
+    let camp = camp_with(1, &mut m);
+    m.loose = vec![loose_planks(1, [10.5, 64.0, 10.5], 8)];
+    assert!(camp.ground_source(&m, PLANKS, [10, 64, 10], 2).is_none(), "a stack of 8 would leave 6 in the builder's hands");
+    assert_eq!(camp.ground_source(&m, PLANKS, [10, 64, 10], 8).map(|l| l.count), Some(8));
+}
+
+#[test]
+fn ground_stock_is_what_is_left_after_another_orders_reservation() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    add(m.containers.get_mut(&STOCK).unwrap(), PLANKS, 4);
+    camp.rt.stockpiles = vec![STOCK];
+    m.loose = vec![loose_planks(1, [10.5, 64.0, 10.5], 3)];
+    camp.rt.build_supply.set_order(1, vec![(STOCK, PLANKS.into(), 4)], Vec::new());
+    assert_eq!(camp.available_for_order(&m, STOCK, PLANKS, Some(2)), 0);
+    assert_eq!(camp.stock_for_order(&m, PLANKS, Some(2)), 3);
+    assert_eq!(camp.stock_for_order(&m, PLANKS, Some(1)), 4, "containers cover the need, the ground is not added");
+}
+
+#[test]
+fn completed_order_releases_its_reservations() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    camp.colonists[0].priorities.set(Work::Build, 1);
+    flat_floor(&mut m, [0, 64, 0], [20, 64, 20]);
+    add(m.containers.get_mut(&STOCK).unwrap(), PLANKS, 4);
+    camp.rt.stockpiles = vec![STOCK];
+    let id = camp.place_order(planks_bp(2), [8, 64, 8], 0, None, &[], None).unwrap();
+    run_ticks(&mut camp, &mut m, 3);
+    assert!(camp.finish_order(id, 0));
+    assert_eq!(camp.rt.build_supply.reserved_at(STOCK, PLANKS), 0);
+    assert!(!camp.order_waiting(id));
+}
+
+#[test]
+fn a_pickup_with_no_room_fails_instead_of_looping() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    m.loose = vec![loose_planks(1, [10.5, 64.0, 10.5], 2)];
+    m.pickup_full = true;
+    let stages = vec![crate::core::jobs::Stage::new([10, 64, 10], crate::core::jobs::Action::PickUp { handle: 1 })];
+    camp.colonists[0].task = Some(Task::new(TaskKind::Job(JobKey::Collect { handle: 1 }), stages, Vec::new(), 0));
+    camp.run_stage(0, &mut m, [10.5, 64.0, 10.5], 1);
+    assert_eq!(m.loose.len(), 1, "the stack stays on the ground");
+    assert!(camp.colonists[0].task.is_none(), "the failed task is dropped, not retried in place");
 }

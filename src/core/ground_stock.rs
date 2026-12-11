@@ -32,9 +32,27 @@ impl Camp {
             .collect()
     }
 
-    /// Unclaimed loose stacks lying on a stockpile zone, bounded in zones, radius and stacks.
-    pub(crate) fn ground_stock(&self, w: &dyn World) -> Vec<Loose> {
+    /// Runs `f` on the pickable stacks lying on stockpile zones; one scan per game tick, shared by planning and staging.
+    pub(crate) fn with_ground<R>(&self, w: &dyn World, f: impl FnOnce(&[Loose]) -> R) -> R {
+        let now = w.time();
+        let mut cache = self.rt.ground_cache.borrow_mut();
+        if cache.as_ref().is_none_or(|(at, _)| *at != now) {
+            *cache = Some((now, self.scan_ground(w)));
+        }
         let claimed = self.claimed_pickups();
+        let stacks: Vec<Loose> = cache
+            .as_ref()
+            .map(|(_, v)| {
+                v.iter()
+                    .filter(|l| !claimed.contains(&l.handle))
+                    .cloned()
+                    .collect()
+            })
+            .unwrap_or_default();
+        f(&stacks)
+    }
+
+    fn scan_ground(&self, w: &dyn World) -> Vec<Loose> {
         let mut out: Vec<Loose> = Vec::new();
         for z in self
             .zones
@@ -56,13 +74,12 @@ impl Camp {
                 if out.len() >= MAX_STACKS {
                     return out;
                 }
-                let loose_part = super::part_spoil::is_loose_part(&l.item);
-                if l.count > 0
-                    && !loose_part
-                    && l.pos.iter().all(|v| v.is_finite())
-                    && z.contains_point(l.pos)
-                    && !claimed.contains(&l.handle)
+                let fits =
+                    l.count > 0 && l.pos.iter().all(|v| v.is_finite()) && z.contains_point(l.pos);
+                if fits
+                    && !super::part_spoil::is_loose_part(&l.item)
                     && !out.iter().any(|o| o.handle == l.handle)
+                    && w.ground_pickable(l.handle)
                 {
                     out.push(l);
                 }
@@ -71,24 +88,28 @@ impl Camp {
         out
     }
 
-    /// How many of `item` lie unclaimed on stockpile cells.
+    /// How many of `item` lie unclaimed and pickable on stockpile cells.
     pub(crate) fn ground_available(&self, w: &dyn World, item: &str) -> u32 {
-        self.ground_stock(w)
-            .iter()
-            .filter(|l| l.item == item)
-            .fold(0u32, |n, l| n.saturating_add(l.count))
+        self.with_ground(w, |g| {
+            g.iter()
+                .filter(|l| l.item == item)
+                .fold(0u32, |n, l| n.saturating_add(l.count))
+        })
     }
 
-    /// The nearest unclaimed stack of `item` on a stockpile cell.
+    /// The nearest pickable stack of `item` on a stockpile cell with at most `max` in it (a pickup takes the whole stack).
     pub(crate) fn ground_source(
         &self,
         w: &dyn World,
         item: &str,
         near: super::Pos,
+        max: u32,
     ) -> Option<Loose> {
-        self.ground_stock(w)
-            .into_iter()
-            .filter(|l| l.item == item)
-            .min_by_key(|l| manhattan(block_of(l.pos), near))
+        self.with_ground(w, |g| {
+            g.iter()
+                .filter(|l| l.item == item && l.count <= max)
+                .min_by_key(|l| manhattan(block_of(l.pos), near))
+                .cloned()
+        })
     }
 }

@@ -1189,6 +1189,8 @@ pub trait World {
         let _ = (around, radius);
         Vec::new()
     }
+    /// Whether a lying item may be taken by a colonist (old enough, no pickup delay, no target or owner).
+    fn ground_pickable(&self, _handle: u64) -> bool { true }
     /// Picks up a lying item into cargo (the colonist must be beside it); how many it took.
     fn pick_up(&mut self, c: ColonistId, handle: u64) -> Result<u32, Reason> {
         let _ = (c, handle);
