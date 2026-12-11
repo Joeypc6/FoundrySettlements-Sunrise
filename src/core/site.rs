@@ -11,6 +11,9 @@ use std::collections::{HashMap, HashSet};
 /// Fill material placed into hollow solid-ground cells under a blueprint.
 pub const FILL_BLOCK: &str = "minecraft:dirt";
 
+/// Fill used when dirt is short: dug stone comes back as this.
+pub const FILL_STONE: &str = "minecraft:cobblestone";
+
 /// What stands between an order and its blocks.
 #[derive(Debug, Default)]
 pub struct Survey {
@@ -83,6 +86,22 @@ pub fn keeps_standing(clear: bool, dig_started: bool, missing: &[(String, u32)])
         && missing
             .iter()
             .any(|(item, n)| *n > 0 && blueprint::made(item).is_none())
+}
+
+/// How many fill cells are dirt and how many cobblestone: cobblestone (the dug stone) covers what dirt cannot.
+pub fn fill_split(cells: u32, dirt_have: u32, cobble_spare: u32) -> (u32, u32) {
+    let stone = cobble_spare.min(cells.saturating_sub(dirt_have));
+    (cells - stone, stone)
+}
+
+/// The fill item of the cell at `rank` in the bottom-up list of `len` cells: the top `stone` cells are cobblestone.
+pub fn fill_item_at(rank: usize, len: usize, stone: u32) -> &'static str {
+    if stone > 0 && rank + stone as usize >= len { FILL_STONE } else { FILL_BLOCK }
+}
+
+/// Whether a first load must reach the staging chest before this item's first block goes up.
+pub fn first_load_wait(staging: bool, haulers: bool, started: bool, staged: u32, in_stock: bool, delivery_failing: bool) -> bool {
+    staging && haulers && !started && staged == 0 && in_stock && !delivery_failing
 }
 
 /// Hollow cells that carry a part above them; the rest of the hollow stays as it is.
@@ -224,10 +243,15 @@ impl Camp {
     }
 
     /// Puts the next hollow ground cells to fill on the board. True while blueprint parts have to wait.
-    pub(super) fn plan_fill(&self, order: &BuildOrder, survey: &Survey, board: &mut Vec<Job>) -> bool {
+    pub(super) fn plan_fill(&self, order: &BuildOrder, survey: &Survey, stone: u32, hold: &[String], board: &mut Vec<Job>) -> bool {
         let key = |p: Pos| JobKey::Fill { order: order.id, pos: p };
+        let item_of = |p: Pos| fill_item_at(survey.fill.iter().position(|q| *q == p).unwrap_or(0), survey.fill.len(), stone);
         let (late, ready): (Vec<Pos>, Vec<Pos>) = survey.fill.iter().copied().partition(|&p| self.rt.backoff.contains_key(&key(p)));
         for p in ready.into_iter().take(PLACE_WINDOW).chain(late.into_iter().take(PLACE_WINDOW)) {
+            let item = item_of(p);
+            if hold.iter().any(|h| h == item) {
+                continue;
+            }
             let k = key(p);
             let attempt = self.rt.attempts.get(&k).copied().unwrap_or(0);
             board.push(Job {
@@ -236,8 +260,8 @@ impl Camp {
                 urgent: order.urgent,
                 detail: Detail::Place {
                     pos: p,
-                    item: FILL_BLOCK.into(),
-                    block: FILL_BLOCK.into(),
+                    item: item.into(),
+                    block: item.into(),
                     yaw: None,
                     stand: order.stand_at(p, attempt),
                     props: Vec::new(),
@@ -327,5 +351,32 @@ mod material_tests {
         let fill = vec![[0, 0, 0], [0, 1, 0], [5, 0, 5], [1, 2, 0]];
         let parts = vec![[0, 2, 0], [1, 2, 0]];
         assert_eq!(carried_fill(fill, &parts), vec![[0, 0, 0], [0, 1, 0]]);
+    }
+
+    #[test]
+    fn dug_stone_covers_the_fill_dirt_cannot() {
+        assert_eq!(fill_split(10, 10, 5), (10, 0));
+        assert_eq!(fill_split(10, 4, 5), (5, 5));
+        assert_eq!(fill_split(10, 4, 20), (4, 6));
+        assert_eq!(fill_split(10, 0, 0), (10, 0));
+    }
+
+    #[test]
+    fn the_top_cells_take_the_stone_and_stay_put_as_cells_fill() {
+        let kinds: Vec<&str> = (0..5).map(|r| fill_item_at(r, 5, 2)).collect();
+        assert_eq!(kinds, vec![FILL_BLOCK, FILL_BLOCK, FILL_BLOCK, FILL_STONE, FILL_STONE]);
+        assert_eq!(fill_item_at(0, 4, 2), FILL_BLOCK, "after the lowest cell is filled the rest keep their item");
+        assert_eq!(fill_item_at(2, 4, 2), FILL_STONE);
+    }
+
+    #[test]
+    fn the_first_load_is_awaited_only_before_the_start() {
+        assert!(first_load_wait(true, true, false, 0, true, false));
+        assert!(!first_load_wait(false, true, false, 0, true, false), "no staging chest");
+        assert!(!first_load_wait(true, false, false, 0, true, false), "no hauler");
+        assert!(!first_load_wait(true, true, true, 0, true, false), "already started");
+        assert!(!first_load_wait(true, true, false, 3, true, false), "already staged");
+        assert!(!first_load_wait(true, true, false, 0, false, false), "nothing in stock to bring");
+        assert!(!first_load_wait(true, true, false, 0, true, true), "the delivery keeps failing");
     }
 }

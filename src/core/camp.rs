@@ -2889,20 +2889,34 @@ impl Camp {
                     order_items.push((item.to_owned(), count));
                 }
             };
-            if !survey.fill.is_empty() {
-                add_need(super::site::FILL_BLOCK, survey.fill.len() as u32);
-            }
-            for &i in &pending {
-                add_need(&order.blueprint.parts[i].item, 1);
-            }
             let dug: Vec<String> = survey.dig.iter().filter_map(|p| w.block(*p).id().map(str::to_owned)).collect();
-            let order_items = super::site::net_needs(order_items, &super::site::dig_returns(&dug));
+            let returns = super::site::dig_returns(&dug);
             let staging_pos = order.staging.filter(|s| w.container(*s).is_some());
             let staged_now = staging_pos.and_then(|s| w.container(s)).unwrap_or_default();
             let claimed_cargo = order.claimed_by.map(|cid| w.cargo(cid)).unwrap_or_default();
             let mut stock_order = self.supply_containers(w);
             let origin = order.origin;
             stock_order.sort_by_key(|&p| manhattan(p, origin));
+            // Dug stone covers the ground fill that dirt can't.
+            let (fill_dirt, fill_stone) = {
+                let have = |item: &str| {
+                    let back = returns.iter().find(|(k, _)| k == item).map_or(0, |r| r.1);
+                    let stock: u32 = stock_order.iter().map(|&p| self.available(w, p, item)).sum();
+                    back + stock + staged_now.get(item).copied().unwrap_or(0) + claimed_cargo.get(item).copied().unwrap_or(0)
+                };
+                let parts_stone = pending.iter().filter(|&&i| order.blueprint.parts[i].item == super::site::FILL_STONE).count() as u32;
+                super::site::fill_split(survey.fill.len() as u32, have(super::site::FILL_BLOCK), have(super::site::FILL_STONE).saturating_sub(parts_stone))
+            };
+            let fill_needs = [(super::site::FILL_BLOCK, fill_dirt), (super::site::FILL_STONE, fill_stone)];
+            for (item, n) in fill_needs {
+                if n > 0 {
+                    add_need(item, n);
+                }
+            }
+            for &i in &pending {
+                add_need(&order.blueprint.parts[i].item, 1);
+            }
+            let order_items = super::site::net_needs(order_items, &returns);
             let mut order_reserved: Vec<(Pos, String, u32)> = Vec::new();
             let mut order_missing: Vec<(String, u32)> = Vec::new();
             let mut ready_items: Vec<String> = Vec::new();
@@ -2951,7 +2965,15 @@ impl Camp {
                 self.rt.held_notice.remove(&order.id);
             }
             let clearing = !holding && self.plan_clearing(order, &survey, w, board);
-            let filling = !holding && !clearing && self.plan_fill(order, &survey, board);
+            // The first loads reach the staging chest before the first block goes up.
+            let started = pending.len() < order.blueprint.parts.len() || (survey.fill.len() as u32) < order.fill_total;
+            let first_load = |item: &str| {
+                let failing = self.rt.backoff.keys().any(|k| matches!(k, JobKey::Deliver { order: id, item: i, .. } if *id == order.id && i == item));
+                let haulers = self.colonists.iter().any(|c| c.priorities.get(Work::Haul).is_some() && order.claimed_by != Some(c.id));
+                super::site::first_load_wait(staging_pos.is_some(), haulers, started, staged_now.get(item).copied().unwrap_or(0), order_reserved.iter().any(|r| r.1 == item), failing)
+            };
+            let fill_hold: Vec<String> = fill_needs.iter().filter(|(i, n)| *n > 0 && first_load(i)).map(|(i, _)| (*i).to_owned()).collect();
+            let filling = !holding && !clearing && self.plan_fill(order, &survey, fill_stone, &fill_hold, board);
             for &i in &turned {
                 let pos = order.part_pos(i);
                 board.push(Job { key: JobKey::Place { order: order.id, part: i as u32 }, at: pos, urgent: order.urgent, detail: Detail::Turn { pos } });
@@ -2989,6 +3011,8 @@ impl Camp {
             if visible.iter().any(|&i| !short(i) || ready_items.contains(&order.blueprint.parts[i].item)) {
                 visible.retain(|&i| !short(i) || ready_items.contains(&order.blueprint.parts[i].item) || blueprint::made(&order.blueprint.parts[i].item).is_some());
             }
+            let walls = construction::wall_holds(order, &pending, &order_missing, manual);
+            visible.retain(|i| !walls.contains(i) && !first_load(&order.blueprint.parts[*i].item));
             // A part that just failed waits without holding a place in the window, so a few that can't be
             // done for now don't stop the rest (it stays listed, with its reason).
             let waiting = |i: &usize| self.rt.backoff.contains_key(&JobKey::Place { order: order.id, part: *i as u32 });
@@ -3012,8 +3036,10 @@ impl Camp {
                 });
             }
             // The materials in the order they will be wanted: this stage's, then the rest.
-            if !survey.fill.is_empty() && !soon.iter().any(|s| s == super::site::FILL_BLOCK) {
-                soon.push(super::site::FILL_BLOCK.to_owned());
+            for (item, n) in fill_needs {
+                if n > 0 && !soon.iter().any(|s| s == item) {
+                    soon.push(item.to_owned());
+                }
             }
             for &i in visible.iter().chain(&pending) {
                 let item = &order.blueprint.parts[i].item;
@@ -3022,10 +3048,11 @@ impl Camp {
                 }
             }
             // Blocks the builders make themselves (timber frame, shingles), for `plan_materials`.
-            if !survey.fill.is_empty() {
-                let n = survey.fill.len() as u32;
-                *build.entry(super::site::FILL_BLOCK.to_owned()).or_default() += n;
-                *wanted.entry(super::site::FILL_BLOCK.to_owned()).or_default() += n;
+            for (item, n) in fill_needs {
+                if n > 0 {
+                    *build.entry(item.to_owned()).or_default() += n;
+                    *wanted.entry(item.to_owned()).or_default() += n;
+                }
             }
             for &i in &pending {
                 let item = &order.blueprint.parts[i].item;
@@ -3040,8 +3067,10 @@ impl Camp {
             // spot with no container takes none: builders then fetch from stock themselves.
             if let Some(staging) = staging_pos {
                 let mut need = Counts::new();
-                if !survey.fill.is_empty() {
-                    *need.entry(super::site::FILL_BLOCK.to_owned()).or_default() += survey.fill.len() as u32;
+                for (item, n) in fill_needs {
+                    if n > 0 {
+                        *need.entry(item.to_owned()).or_default() += n;
+                    }
                 }
                 for i in construction::stocking_parts(order, &pending, manual) {
                     *need.entry(order.blueprint.parts[i].item.clone()).or_default() += 1;
