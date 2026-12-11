@@ -232,6 +232,7 @@ fn with_camp<R>(host: &mut dyn ServerHost, camp_id: &CampKey, screen: Screen, vi
             }
         }
         let time = level.game_time(&*host).unwrap_or(0).max(0) as u64;
+        let asks = (screen == Screen::Asks).then(|| super::colonist_requests::for_camp(&*host, &camp));
         let mut w = world::SunriseWorld { traversal: camp.colonists.iter().map(|c| (c.id, c.body.traversal())).collect(),
             host: RefCell::new(&mut *host),
             level,
@@ -244,7 +245,7 @@ fn with_camp<R>(host: &mut dyn ServerHost, camp_id: &CampKey, screen: Screen, vi
             night: false,
             power: None,
         };
-        let mut live = Live { viewer_pos, herd: herd_live, asks: (screen == Screen::Asks).then(super::colonist_requests::cached), ..Default::default() };
+        let mut live = Live { viewer_pos, herd: herd_live, asks, ..Default::default() };
         if screen == Screen::Research {
             live.research_stock = crate::core::ui::research::selected_stock(&camp, &w);
         }

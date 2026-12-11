@@ -639,9 +639,7 @@ pub struct Runtime {
     /// #333: wild trees found so far and the scan row.
     pub wood_found: Vec<Pos>,
     pub wood_row: i32,
-    /// #678: questions waiting to be shown, items already asked about, and recipes found per item.
-    pub craft_asks: Vec<super::craft_orders::CraftAsk>,
-    pub craft_asked: std::collections::BTreeSet<String>,
+    /// #678: recipes found per item.
     pub craft_cache: HashMap<String, Vec<super::craft_permission::Candidate>>,
     pub asks: super::colonist_requests::RequestRt,
     /// #683: when the colony next looks at its meals.

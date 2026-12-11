@@ -1,0 +1,31 @@
+{
+  "asker": { "works": ["build", "craft"], "fallback_any": true },
+  "condition": { "type": "signal", "name": "craft_template" },
+  "weight": 0.0,
+  "cooldown_days": 0,
+  "text_key": "message.foundry_settlements.craft_ask",
+  "reason_key": "screen.foundry_settlements.craft_request_reason",
+  "answers": [
+    {
+      "id": "allow",
+      "kind": "accept",
+      "label_key": "message.foundry_settlements.craft_allow",
+      "outcome_key": "screen.foundry_settlements.craft_allowed_outcome",
+      "effects": [{ "type": "set_craft", "answer": "allow" }]
+    },
+    {
+      "id": "deny",
+      "kind": "never",
+      "label_key": "message.foundry_settlements.craft_deny",
+      "outcome_key": "screen.foundry_settlements.craft_denied_outcome",
+      "effects": [{ "type": "set_craft", "answer": "deny" }]
+    },
+    {
+      "id": "revoke",
+      "kind": "later",
+      "label_key": "screen.foundry_settlements.craft_revoke",
+      "outcome_key": "screen.foundry_settlements.craft_revoked_outcome",
+      "effects": [{ "type": "set_craft", "answer": "revoke" }]
+    }
+  ]
+}
