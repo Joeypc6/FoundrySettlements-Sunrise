@@ -1945,6 +1945,12 @@ fn smith_planner_reloads_with_leftover_fuel_and_keeps_cooked_food() {
     board.clear();
     camp.plan_professions(&m, &mut board);
     assert!(!board.iter().any(|job| matches!(&job.detail, jobs::Detail::SmeltUnload { .. })), "smith never unloads cook output");
+
+    m.containers.get_mut(&furnace).unwrap().clear();
+    m.containers.get_mut(&furnace).unwrap().insert("minecraft:iron_ingot".into(), 2);
+    board.clear();
+    camp.plan_professions(&m, &mut board);
+    assert!(board.iter().any(|job| matches!(&job.detail, jobs::Detail::SmeltUnload { output, .. } if output == "minecraft:iron_ingot")));
 }
 
 #[test]
