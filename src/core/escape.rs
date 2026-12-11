@@ -444,7 +444,7 @@ fn centre(p: Pos) -> Vec3 {
 
 impl Camp {
     /// Goals a colonist must be able to walk to: the town hall, its home, else the camp's middle.
-    fn escape_goals(&self, i: usize) -> Vec<Pos> {
+    pub(crate) fn escape_goals(&self, i: usize) -> Vec<Pos> {
         let mut goals: Vec<Pos> = self.hall.into_iter().chain(self.colonists[i].bed).collect();
         if goals.is_empty() {
             goals.push(self.center);

@@ -538,6 +538,8 @@ pub enum TaskKind {
     Flee,
     /// RAIDS R5: standing at a spot during a raid or a rally (shelter, alert, rally, held post).
     Post,
+    /// #671: resting at a spot off the building sites, pits and narrow ways.
+    Loiter,
     /// #192: a drafted colonist going to or holding its post.
     Draft,
     /// Playing: the activity, the game block it plays at, and its spot.
@@ -3641,7 +3643,7 @@ impl Camp {
                 // MineColonies' stuck handler: a citizen that cannot walk out is moved to its work.
                 let kind = task.kind.clone();
                 let tried = task.rescued;
-                if !tried && !matches!(kind, TaskKind::Flee | TaskKind::Order | TaskKind::Draft) {
+                if !tried && !matches!(kind, TaskKind::Flee | TaskKind::Order | TaskKind::Draft | TaskKind::Loiter) {
                     // The end of its own path first (the last place known walkable), else a free spot by the work.
                     let end = w.path_end(id).filter(|end| !in_way && block_of(*end) != block_of(pos) && dist2(*end, stage.at) <= close);
                     let spot = end.or_else(|| self.freeing_spot(w, pos, stage.at, close).map(|p| [p[0] as f64 + 0.5, p[1] as f64, p[2] as f64 + 0.5]));
@@ -3657,6 +3659,12 @@ impl Camp {
                         w.place_colonist(id, spot);
                         return;
                     }
+                }
+                if timed_out && kind == TaskKind::Loiter {
+                    // A rest spot it cannot reach is no failure: the escape logic or the next pass deals with it.
+                    self.abort(i);
+                    w.stop(id);
+                    return;
                 }
                 if timed_out {
                     self.colonists[i].task.as_mut().expect("task checked above").rescued = true;
@@ -3709,7 +3717,7 @@ impl Camp {
             w.stop(id);
             return;
         }
-        if stage.action.at_bench() && task.bench.is_some() {
+        if (stage.action.at_bench() && task.bench.is_some()) || task.kind == TaskKind::Loiter {
             // Held at the work cell: a stopped villager brain strolls off during long work.
             w.walk_to(id, stage.at, SPEED);
         } else if !matches!(stage.action, Action::Attack { .. }) {
@@ -4700,6 +4708,12 @@ impl Camp {
                 }
                 // Nothing to do and nothing to put away: play a while.
                 if let Some(task) = self.plan_recreation(i, w, now, true) {
+                    self.colonists[i].task = Some(task);
+                    assigned += 1;
+                    continue;
+                }
+                // Not on a building site, in a pit or in a doorway while it waits.
+                if let Some(task) = self.plan_loiter(i, w, now) {
                     self.colonists[i].task = Some(task);
                     assigned += 1;
                     continue;
