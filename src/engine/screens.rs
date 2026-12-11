@@ -244,7 +244,7 @@ fn with_camp<R>(host: &mut dyn ServerHost, camp_id: &CampKey, screen: Screen, vi
             night: false,
             power: None,
         };
-        let mut live = Live { viewer_pos, herd: herd_live, ..Default::default() };
+        let mut live = Live { viewer_pos, herd: herd_live, asks: (screen == Screen::Asks).then(super::colonist_requests::cached), ..Default::default() };
         if screen == Screen::Research {
             live.research_stock = crate::core::ui::research::selected_stock(&camp, &w);
         }
@@ -465,6 +465,11 @@ pub(crate) fn window_button(host: &mut dyn ServerHost, uuid: u128, raw: i32) {
     }
     if let Click::RevivalMark { corpse, pos, mark } = click {
         set_revival_mark(host, uuid, &camp_id, corpse, pos, mark);
+        go_next(host, player, uuid, camp_id, screen, Some(screen), id.scroll);
+        return;
+    }
+    if let Click::Ask(ref ask) = click {
+        super::colonist_requests::handle_click(host, player, &camp_id, ask);
         go_next(host, player, uuid, camp_id, screen, Some(screen), id.scroll);
         return;
     }
