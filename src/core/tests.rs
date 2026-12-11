@@ -2167,7 +2167,12 @@ fn hiring_needs_a_hut_and_huts_upgrade() {
     let new: Vec<Pos> = (0..o.blueprint.parts.len()).map(|i| o.part_pos(i)).collect();
     camp.plan(&m);
     let clears = |camp: &Camp| camp.rt.board.iter().filter_map(|j| match j.key { JobKey::Clear { pos, .. } => Some(pos), _ => None }).collect::<Vec<Pos>>();
-    assert!(!clears(&camp).is_empty(), "the upgrade clears the old hut first");
+    assert!(clears(&camp).is_empty(), "the old hut stands while the materials are missing");
+    assert!(camp.rt.build_supply.is_waiting(up));
+    let bill = o.blueprint.bill();
+    m.containers.insert(STOCK, bill.into_iter().map(|(k, n)| (k, n + 600)).collect());
+    camp.plan(&m);
+    assert!(!clears(&camp).is_empty(), "the upgrade clears the old hut once the materials are there");
     while !clears(&camp).is_empty() {
         for p in clears(&camp) {
             assert!(!new.iter().zip(&o.blueprint.parts).any(|(at, part)| *at == p && m.block(p).id() == Some(part.block.as_str())), "a block already right stays");
@@ -4002,6 +4007,7 @@ mod decor_tests;
 mod downed_fate_tests;
 mod downed_camp_tests;
 mod crawl_tests;
+mod escape_tests;
 mod carried_tests;
 mod bed_feeding_tests;
 

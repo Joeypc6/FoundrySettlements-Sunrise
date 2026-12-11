@@ -205,6 +205,12 @@ impl Hooks for Mod {
         }
     }
 
+    fn server_tick(&self, host: &mut dyn ServerHost, event: &mut ServerTickEvent<'_>) {
+        if matches!(event.phase, ServerTickPhase::ServerTickEnd { world_running: true }) {
+            engine::shots::fire_queued(host);
+        }
+    }
+
     fn entity_join_level(&self, host: &mut dyn ServerHost, event: &mut EntityJoinLevelEvent<'_>) -> Flow {
         if event.kind == engine::COLONIST {
             engine::colonist_joined(host, event.subject);
@@ -618,6 +624,7 @@ impl Hooks for Mod {
         // TS4: a broken placed part drops with its rot.
         if matches!(flow, Flow::Continue) {
             engine::part_block::broken(host, event);
+            engine::double_bed::broken(host, event);
             // REPAIR-RP2
             engine::damage::break_block(host, event);
             engine::infest::break_block(host, event);

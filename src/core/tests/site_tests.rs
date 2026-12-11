@@ -130,7 +130,7 @@ fn a_high_building_fills_hollow_ground_before_placing_parts() {
     let id = camp.add_order(bp, [20, 66, 0], 0, None).unwrap();
     let order = camp.orders.iter().find(|o| o.id == id).unwrap().clone();
     let survey = camp.survey(&order, &m);
-    assert_eq!(survey.fill, vec![[20, 65, 0], [20, 66, 0], [21, 66, 0]], "bottom-up, skipping existing stone");
+    assert_eq!(survey.fill, vec![[20, 65, 0], [20, 66, 0]], "bottom-up, only under the part, skipping existing stone");
     camp.tick(&mut m);
     let o = camp.orders.iter().find(|o| o.id == id).unwrap();
     assert_eq!(o.stage, Stage::Fill);

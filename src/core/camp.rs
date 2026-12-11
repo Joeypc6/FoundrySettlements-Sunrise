@@ -667,6 +667,8 @@ pub struct Runtime {
     pub beds: Vec<Pos>,
     pub home_beds: Vec<Pos>,
     pub legacy_bed_claims: Vec<Pos>,
+    /// Each head of a double bed with the other head of the same bed.
+    pub bed_mates: Vec<(Pos, Pos)>,
     /// Those of `beds` that stand in a doctor's hut.
     pub doctor_beds: Vec<Pos>,
     /// Rooms found in the camp's buildings (RM1), kept up to date lazily.
@@ -760,6 +762,8 @@ pub struct Runtime {
     pub fails: Vec<String>,
     /// Stuck colonists already logged, by where they were heading.
     pub stuck_logged: HashSet<(ColonistId, Pos)>,
+    /// AI2: colonists looked at for holes, their open cases and repairs.
+    pub escape: super::escape::Rt,
     /// Monsters near the camp, and animals in its pastures, as of the last scan.
     pub threats: Vec<Creature>,
     /// RAIDS R5: raiders among the threats, alerts and the rally.
@@ -868,6 +872,8 @@ pub struct Runtime {
     pub paused: HashMap<u32, (Pos, String)>,
     /// Lines for the colony's managers, told after the tick.
     pub notices: Vec<Line>,
+    /// Upgrades whose missing materials were told once while the old building stands.
+    pub held_notice: HashSet<u32>,
 }
 
 // VILLAGES-V2: advancement triggers drained by engine/village_extras.rs (V7).
@@ -2790,6 +2796,8 @@ impl Camp {
                 home_beds.push(b);
             }
         }
+        self.rt.bed_mates = home_beds.iter().filter(|h| w.block(**h).id().and_then(super::beds::definition).is_some_and(|d| d.size == 2))
+            .filter_map(|&h| Some((h, super::beds::mate_head(w, h)?))).collect();
         self.rt.home_beds = home_beds;
         // Blast furnaces first: smiths prefer them.
         smelters.sort_by_key(|p| w.block(*p).id() != Some("minecraft:blast_furnace"));
@@ -2857,6 +2865,7 @@ impl Camp {
                 self.pause_order(o, blocked, &paused);
                 continue;
             }
+            let dig_started = (survey.dig.len() as u32) < self.orders[o].clear_total;
             self.orders[o].clear_total = self.orders[o].clear_total.max(survey.dig.len() as u32);
             self.orders[o].fill_total = self.orders[o].fill_total.max(survey.fill.len() as u32);
             let order = &self.orders[o];
@@ -2878,8 +2887,77 @@ impl Camp {
             if pending.is_empty() {
                 survey.dig.retain(|p| w.block(*p).id() != Some("minecraft:snow"));
             }
-            let clearing = self.plan_clearing(order, &survey, w, board);
-            let filling = !clearing && self.plan_fill(order, &survey, board);
+            let mut order_items: Vec<(String, u32)> = Vec::new();
+            let mut add_need = |item: &str, count: u32| {
+                if let Some(slot) = order_items.iter_mut().find(|(k, _)| k == item) {
+                    slot.1 += count;
+                } else {
+                    order_items.push((item.to_owned(), count));
+                }
+            };
+            if !survey.fill.is_empty() {
+                add_need(super::site::FILL_BLOCK, survey.fill.len() as u32);
+            }
+            for &i in &pending {
+                add_need(&order.blueprint.parts[i].item, 1);
+            }
+            let dug: Vec<String> = survey.dig.iter().filter_map(|p| w.block(*p).id().map(str::to_owned)).collect();
+            let order_items = super::site::net_needs(order_items, &super::site::dig_returns(&dug));
+            let staging_pos = order.staging.filter(|s| w.container(*s).is_some());
+            let staged_now = staging_pos.and_then(|s| w.container(s)).unwrap_or_default();
+            let claimed_cargo = order.claimed_by.map(|cid| w.cargo(cid)).unwrap_or_default();
+            let mut stock_order = self.supply_containers(w);
+            let origin = order.origin;
+            stock_order.sort_by_key(|&p| manhattan(p, origin));
+            let mut order_reserved: Vec<(Pos, String, u32)> = Vec::new();
+            let mut order_missing: Vec<(String, u32)> = Vec::new();
+            let mut ready_items: Vec<String> = Vec::new();
+            for (item, total) in order_items {
+                let staged_n = staged_now.get(&item).copied().unwrap_or(0);
+                let carried_n = claimed_cargo.get(&item).copied().unwrap_or(0);
+                let inflight_n: u32 = self
+                    .colonists
+                    .iter()
+                    .filter_map(|c| c.task.as_ref())
+                    .filter(|t| {
+                        let mine = |k: &JobKey| matches!(k, JobKey::Deliver { order: id, .. } | JobKey::Place { order: id, .. } | JobKey::Fill { order: id, .. } if *id == order.id);
+                        matches!(&t.kind, TaskKind::Job(k) if mine(k)) || t.extra.iter().any(mine)
+                    })
+                    .flat_map(|t| t.reserved.iter().filter(|r| r.1 == item).map(|r| r.2))
+                    .sum();
+                let mut left = total.saturating_sub(staged_n + carried_n + inflight_n);
+                let mut got = 0u32;
+                for &p in &stock_order {
+                    if left == 0 {
+                        break;
+                    }
+                    let avail = self.available(w, p, &item);
+                    if avail == 0 {
+                        continue;
+                    }
+                    let take = avail.min(left);
+                    order_reserved.push((p, item.clone(), take));
+                    left -= take;
+                    got += take;
+                }
+                if staged_n + carried_n + inflight_n + got > 0 {
+                    ready_items.push(item.clone());
+                }
+                if left > 0 {
+                    order_missing.push((item, left));
+                }
+            }
+            let holding = super::site::keeps_standing(order.clear, dig_started, &order_missing);
+            if holding && self.rt.held_notice.insert(order.id) {
+                if let Some(line) = super::build_supply::needs_line(&order_missing) {
+                    self.rt.notices.push(line);
+                }
+            }
+            if !holding {
+                self.rt.held_notice.remove(&order.id);
+            }
+            let clearing = !holding && self.plan_clearing(order, &survey, w, board);
+            let filling = !holding && !clearing && self.plan_fill(order, &survey, board);
             for &i in &turned {
                 let pos = order.part_pos(i);
                 board.push(Job { key: JobKey::Place { order: order.id, part: i as u32 }, at: pos, urgent: order.urgent, detail: Detail::Turn { pos } });
@@ -2909,8 +2987,13 @@ impl Camp {
                 stages.push((o, stage));
             }
             // The blocks wait for clearing and filling.
-            if clearing || filling {
+            if clearing || filling || holding {
                 visible.clear();
+            }
+            // With a material short, the parts that can be finished go first; the rest wait for stock.
+            let short = |i: usize| order_missing.iter().any(|(m, _)| *m == order.blueprint.parts[i].item);
+            if visible.iter().any(|&i| !short(i) || ready_items.contains(&order.blueprint.parts[i].item)) {
+                visible.retain(|&i| !short(i) || ready_items.contains(&order.blueprint.parts[i].item) || blueprint::made(&order.blueprint.parts[i].item).is_some());
             }
             // A part that just failed waits without holding a place in the window, so a few that can't be
             // done for now don't stop the rest (it stays listed, with its reason).
@@ -2956,64 +3039,6 @@ impl Camp {
                 *wanted.entry(item.clone()).or_default() += 1;
                 if blueprint::made(item).is_some() {
                     *made.entry(item.clone()).or_default() += 1;
-                }
-            }
-            let mut order_items: Vec<(String, u32)> = Vec::new();
-            let mut add_need = |item: &str, count: u32| {
-                if let Some(slot) = order_items.iter_mut().find(|(k, _)| k == item) {
-                    slot.1 += count;
-                } else {
-                    order_items.push((item.to_owned(), count));
-                }
-            };
-            if !survey.fill.is_empty() {
-                add_need(super::site::FILL_BLOCK, survey.fill.len() as u32);
-            }
-            for &i in &pending {
-                add_need(&order.blueprint.parts[i].item, 1);
-            }
-            let staging_pos = order.staging.filter(|s| w.container(*s).is_some());
-            let staged_now = staging_pos.and_then(|s| w.container(s)).unwrap_or_default();
-            let claimed_cargo = order.claimed_by.map(|cid| w.cargo(cid)).unwrap_or_default();
-            let mut stock_order = self.supply_containers(w);
-            let origin = order.origin;
-            stock_order.sort_by_key(|&p| manhattan(p, origin));
-            let mut order_reserved: Vec<(Pos, String, u32)> = Vec::new();
-            let mut order_missing: Vec<(String, u32)> = Vec::new();
-            let mut ready_items: Vec<String> = Vec::new();
-            for (item, total) in order_items {
-                let staged_n = staged_now.get(&item).copied().unwrap_or(0);
-                let carried_n = claimed_cargo.get(&item).copied().unwrap_or(0);
-                let inflight_n: u32 = self
-                    .colonists
-                    .iter()
-                    .filter_map(|c| c.task.as_ref())
-                    .filter(|t| {
-                        let mine = |k: &JobKey| matches!(k, JobKey::Deliver { order: id, .. } | JobKey::Place { order: id, .. } | JobKey::Fill { order: id, .. } if *id == order.id);
-                        matches!(&t.kind, TaskKind::Job(k) if mine(k)) || t.extra.iter().any(mine)
-                    })
-                    .flat_map(|t| t.reserved.iter().filter(|r| r.1 == item).map(|r| r.2))
-                    .sum();
-                let mut left = total.saturating_sub(staged_n + carried_n + inflight_n);
-                let mut got = 0u32;
-                for &p in &stock_order {
-                    if left == 0 {
-                        break;
-                    }
-                    let avail = self.available(w, p, &item);
-                    if avail == 0 {
-                        continue;
-                    }
-                    let take = avail.min(left);
-                    order_reserved.push((p, item.clone(), take));
-                    left -= take;
-                    got += take;
-                }
-                if staged_n + carried_n + inflight_n + got > 0 {
-                    ready_items.push(item.clone());
-                }
-                if left > 0 {
-                    order_missing.push((item, left));
                 }
             }
             let order_id = order.id;
@@ -3300,6 +3325,10 @@ impl Camp {
         }
         // One still down here lies in a bed, and stays in it until it can walk.
         let down = self.rt.downed.contains(&id);
+        // AI2: out of any hole, pit or closed room, task or not.
+        if !down && self.escape_step(i, w, pos, now) {
+            return;
+        }
         // MB1: a mental break ignores work, needs and threats until it ends.
         if !down && self.mind_step(i, w, pos, now) {
             self.undraft(i);
@@ -5246,10 +5275,16 @@ impl Camp {
                 // Hospital beds are not anyone's own.
                 let mut taken: Vec<Pos> = self.colonists.iter().filter_map(|c| c.bed).collect();
                 taken.extend(self.hospital_beds());
-                let free = self.rt.home_beds.iter().copied().find(|b| {
+                let me = self.colonists[i].id;
+                let holder_of = |p: Pos| self.colonists.iter().find(|c| c.bed == Some(p)).map(|c| c.id);
+                let mate_of = |b: Pos| self.rt.bed_mates.iter().find(|(h, _)| *h == b).map(|(_, m)| *m);
+                // A double bed's second place goes to a partner only; a partner's bed is sought first.
+                let shares = |b: Pos| mate_of(b).and_then(holder_of).is_some_and(|o| super::kinship::relation(&self.kin, me, o) == Some(super::kinship::Relation::Lover));
+                let free = self.rt.home_beds.iter().copied().filter(|b| {
                     // An old claim may name the other half of a listed bed.
                     self.rt.beds.contains(b) && !taken.iter().any(|t| t == b || !self.rt.home_beds.contains(t) && manhattan(*t, *b) <= 1)
-                })?;
+                        && (mate_of(*b).and_then(holder_of).is_none() || shares(*b))
+                }).min_by_key(|b| !shares(*b))?;
                 self.colonists[i].bed = Some(free);
                 free
             }
