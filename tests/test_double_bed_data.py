@@ -39,8 +39,20 @@ class DoubleBedDataTests(unittest.TestCase):
                             x, z, xx, zz = 16 - zz, x, 16 - z, xx
                         expected.append([v / 16 for v in (x, y, z, xx, yy, zz)])
                     self.assertEqual(block["shapes"]["values"][f"{facing},{part}"], expected)
-            self.assertFalse((ROOT / f"data/{NS}/recipe/{name}.json").exists())
             self.assertFalse((ROOT / f"data/{NS}/sunrise/item/{name}.json").exists())
+            table = read(f"data/{NS}/loot_table/blocks/{name}.json")
+            self.assertEqual(table["pools"], [])
+
+    def test_one_item_places_the_left_pair_and_has_a_recipe(self):
+        item = read(f"data/{NS}/sunrise/item/double_bed.json")
+        self.assertEqual(item["block"], f"{NS}:double_bed_left")
+        recipe = read(f"data/{NS}/recipe/double_bed.json")
+        self.assertEqual(recipe["result"], {"id": f"{NS}:double_bed", "count": 1})
+        self.assertEqual(read(f"assets/{NS}/items/double_bed.json")["model"]["model"], f"{NS}:item/double_bed")
+        for lang in ("en_us", "de_de"):
+            names = read(f"assets/{NS}/lang/{lang}.json")
+            for key in (f"item.{NS}.double_bed", f"block.{NS}.double_bed_left", f"block.{NS}.double_bed_right"):
+                self.assertIn(key, names)
 
 
 if __name__ == "__main__":

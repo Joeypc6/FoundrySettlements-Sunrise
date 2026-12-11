@@ -12,7 +12,7 @@ pub mod bench;
 pub mod butcher_table;
 pub mod build_contribution;
 mod bed_preflight;
-mod double_bed;
+pub mod double_bed;
 mod contribution_refunds;
 pub mod buildings;
 pub mod burns;
@@ -220,6 +220,7 @@ pub fn register(r: &mut dyn Registrar, cx: &RegistrationContext) {
     preview::register(r);
     build_contribution::register(r);
     placement::register(r);
+    double_bed::register(r);
     deconstruct::register(r);
     zone_tool::register(r);
     stack_quality::register(r);

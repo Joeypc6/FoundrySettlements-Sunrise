@@ -2,10 +2,10 @@ use crate::core::beds::{geometry::Facing, preflight::{self, Preflight, VerifiedF
 use crate::core::{permissions::Action, Pos};
 use mod_api::*;
 
-struct Checks<'a> {
-    host: &'a mut dyn ServerHost,
-    level: LevelRef,
-    player: PlayerRef,
+pub(crate) struct Checks<'a> {
+    pub(crate) host: &'a mut dyn ServerHost,
+    pub(crate) level: LevelRef,
+    pub(crate) player: PlayerRef,
 }
 
 impl Preflight for Checks<'_> {
