@@ -3200,5 +3200,8 @@
   "item.foundry_settlements.jade_ikwa": "JadeIkwa",
   "item.foundry_settlements.jade_spear": "Jadespeer",
   "item.foundry_settlements.gold_ikwa": "GoldIkwa",
-  "item.foundry_settlements.gold_spear": "Goldspeer"
+  "item.foundry_settlements.gold_spear": "Goldspeer",
+  "error.foundry_settlements.workstation_wrong_building": "%s darf nicht in einem Gebäude vom Typ %s stehen. Es gehört in: %s. Draußen arbeitet es langsam und die Erzeugnisse sind schlechter.",
+  "message.foundry_settlements.jade_outside_building": "Außerhalb seines Gebäudes: Arbeit dauert %s%% der Zeit, Qualität %s Stufe niedriger",
+  "message.foundry_settlements.workstation_notice": "%s Produktionsblöcke stehen außerhalb ihres Gebäudes. Die Arbeit dort ist langsamer und die Erzeugnisse sind schlechter."
 }

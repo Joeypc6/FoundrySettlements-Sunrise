@@ -1,0 +1,8 @@
+{
+  "outside": { "work_time_percent": 200, "quality_steps": 1 },
+  "blocks": {
+    "foundry_settlements:butcher_table": ["hunt", "cook", "kitchen", "baker", "ranch", "chickenherder", "swineherder", "shepherd", "stable"],
+    "foundry_settlements:fabrication_bench": ["smith", "craft", "crusher", "sifter", "smeltery", "stonesmeltery", "glassblower", "fletcher", "concretemixer", "operate"],
+    "foundry_settlements:sculptors_table": ["art"]
+  }
+}

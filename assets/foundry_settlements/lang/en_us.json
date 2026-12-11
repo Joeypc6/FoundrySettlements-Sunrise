@@ -3200,5 +3200,8 @@
   "item.foundry_settlements.jade_ikwa": "Jade Ikwa",
   "item.foundry_settlements.jade_spear": "Jade Spear",
   "item.foundry_settlements.gold_ikwa": "Gold Ikwa",
-  "item.foundry_settlements.gold_spear": "Gold Spear"
+  "item.foundry_settlements.gold_spear": "Gold Spear",
+  "error.foundry_settlements.workstation_wrong_building": "A %s can't stand in a %s. It belongs in: %s. Outside, it works slowly and its products are worse.",
+  "message.foundry_settlements.jade_outside_building": "Outside its building: work takes %s%% of the time, quality %s tier lower",
+  "message.foundry_settlements.workstation_notice": "%s production blocks stand outside their own building. Work there is slower and its products are worse."
 }

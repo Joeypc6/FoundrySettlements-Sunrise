@@ -154,7 +154,7 @@ pub(crate) fn stage(
     let from = super::seen(camp, *target).map(|c| block_of(c.pos)).unwrap_or(job.at);
     stages.push(Stage::timed(from, Action::CarryAnimal { target: *target, to: *table }, CARRY_LIFT_TICKS));
     stages.push(Stage::new(*table, Action::CarryAnimal { target: *target, to: *table }));
-    stages.push(Stage::timed(*table, Action::ButcherAnimal { target: *target, table: *table }, BUTCHER_TICKS));
+    stages.push(Stage::timed(*table, Action::ButcherAnimal { target: *target, table: *table }, camp.workstation_ticks(*table, BUTCHER_TICKS)));
     Ok(())
 }
 
