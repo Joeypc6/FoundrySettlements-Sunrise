@@ -142,8 +142,6 @@ pub struct HorseTrips {
 }
 
 impl HorseTrips {
-    pub fn can_start(&self) -> bool { false }
-
     pub fn tracked_horse(&self, level: LevelRef, rider_uuid: u128) -> Option<u128> {
         self.reservations.iter().find(|r| r.level == level && r.rider_uuid == rider_uuid).map(|r| r.horse_uuid)
     }
@@ -360,7 +358,6 @@ mod tests {
         assert!(trips.restore_expected(other, 2, 10));
         assert_eq!(trips.tracked_horse(level, 1), Some(10));
         assert_eq!(trips.tracked_horse(level, 2), None);
-        assert!(!trips.can_start());
     }
 
     #[test]
