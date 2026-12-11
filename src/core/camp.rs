@@ -3025,7 +3025,7 @@ impl Camp {
                 if left > 0 {
                     let stacks = ground_left.get_or_insert_with(|| {
                         let mut by_item: HashMap<String, Vec<u32>> = HashMap::new();
-                        self.with_ground(w, |ground| ground.iter().for_each(|l| by_item.entry(l.item.clone()).or_default().push(l.count)));
+                        self.with_ground(w, |ground| ground.iter().for_each(|l| if l.count <= FETCH_STACK { by_item.entry(l.item.clone()).or_default().push(l.count) }));
                         by_item
                     });
                     if let Some(stack) = stacks.get_mut(&item) {
@@ -5124,8 +5124,8 @@ impl Camp {
                     let need = |k: &str| self.rt.build_wanted.get(k).copied().unwrap_or(0).saturating_sub(cargo.get(k).copied().unwrap_or(0)).min(FETCH_STACK);
                     let source = self.source_for_order(w, item, *pos, &staging, job_order_id);
                     if source.is_none() {
-                        // A pickup takes the whole stack, so only a stack the builder will use up is fetched.
-                        let l = self.ground_source(w, item, *pos, need(item).max(1)).ok_or_else(|| if self.stock_for_order(w, item, job_order_id) > 0 { Reason::NoPath } else { Reason::WaitingFor(item.clone()) })?;
+                        // A pickup takes the whole stack; what the builder doesn't use is stored when it is idle.
+                        let l = self.ground_source(w, item, *pos, FETCH_STACK).ok_or_else(|| if self.stock_for_order(w, item, job_order_id) > 0 { Reason::NoPath } else { Reason::WaitingFor(item.clone()) })?;
                         stages.push(Stage::new(block_of(l.pos), Action::PickUp { handle: l.handle }));
                     }
                     if let Some((src, n)) = source {
@@ -5178,7 +5178,7 @@ impl Camp {
                         (src, n)
                     }
                     None => {
-                        let l = self.ground_source(w, item, *to, (*count).min(room)).ok_or_else(|| Reason::WaitingFor(item.clone()))?;
+                        let l = self.ground_source(w, item, *to, FETCH_STACK).ok_or_else(|| Reason::WaitingFor(item.clone()))?;
                         let at = block_of(l.pos);
                         stages.push(Stage::new(at, Action::PickUp { handle: l.handle }));
                         (at, l.count)

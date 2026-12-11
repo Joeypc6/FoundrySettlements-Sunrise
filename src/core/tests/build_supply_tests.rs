@@ -565,12 +565,18 @@ fn waiting_status_shows_the_item_display_name() {
 }
 
 #[test]
-fn ground_stock_is_whole_stacks_and_skips_stacks_beyond_the_ask() {
-    let mut m = Mock::default();
-    let camp = camp_with(1, &mut m);
-    m.loose = vec![loose_planks(1, [10.5, 64.0, 10.5], 8)];
-    assert!(camp.ground_source(&m, PLANKS, [10, 64, 10], 2).is_none(), "a stack of 8 would leave 6 in the builder's hands");
-    assert_eq!(camp.ground_source(&m, PLANKS, [10, 64, 10], 8).map(|l| l.count), Some(8));
+fn a_stack_larger_than_the_need_is_fetched_whole_and_the_order_completes() {
+    for (stack, need) in [(8u32, 2usize), (64, 40)] {
+        let mut m = Mock::default();
+        let mut camp = camp_with(1, &mut m);
+        camp.colonists[0].priorities.set(Work::Build, 1);
+        flat_floor(&mut m, [0, 64, 0], [20, 64, 20]);
+        m.loose = vec![loose_planks(1, [10.5, 64.0, 10.5], stack)];
+        let id = camp.place_order(planks_bp(need), [8, 64, 8], 0, None, &[], None).unwrap();
+        run_ticks(&mut camp, &mut m, 5000);
+        assert!(camp.orders.iter().find(|o| o.id == id).unwrap().done, "stack {stack}, need {need}");
+        assert!(m.loose.is_empty(), "the whole stack was picked up");
+    }
 }
 
 #[test]
