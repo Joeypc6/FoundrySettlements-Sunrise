@@ -245,6 +245,82 @@ mod tests {
     }
 
     #[test]
+    fn bare_mob_hits_take_the_bound_injury_type() {
+        use crate::core::body::{Damage, HitKind};
+        let damage = crate::core::damage_types::Registry::shipped();
+        let sources = crate::core::damage_types::SourceRegistry::shipped();
+        let mut profiles = Registry::default();
+        for (name, json) in [
+            (
+                "natural_melee_bite",
+                include_str!(
+                    "../../data/foundry_settlements/foundry_weapons/natural_melee_bite.json"
+                ),
+            ),
+            (
+                "natural_melee_blunt",
+                include_str!(
+                    "../../data/foundry_settlements/foundry_weapons/natural_melee_blunt.json"
+                ),
+            ),
+            (
+                "natural_blast",
+                include_str!("../../data/foundry_settlements/foundry_weapons/natural_blast.json"),
+            ),
+        ] {
+            profiles
+                .insert_json(&format!("foundry_settlements:{name}"), json, |id| {
+                    damage.get(id).is_some()
+                })
+                .unwrap();
+        }
+        let mut bindings = Bindings::default();
+        bindings
+            .insert_json(include_str!(
+                "../../data/foundry_settlements/foundry_weapon_bindings/mobs.json"
+            ))
+            .unwrap();
+        let native = |entity: &str| resolve_entity(entity, &profiles, &bindings, &damage);
+        let injury = |hit: HitKind| match hit {
+            HitKind::Profiled(p) => HitKind::Wound(p.injury),
+            other => other,
+        };
+        let kind = |weapon: Option<&str>, attacker: &str| {
+            injury(sources.classify_native(
+                "minecraft:mob_attack",
+                weapon,
+                Some(attacker),
+                &damage,
+                &native,
+            ))
+        };
+        assert_eq!(
+            kind(None, "minecraft:zombie"),
+            HitKind::Wound(Damage::Blunt)
+        );
+        assert_eq!(kind(None, "minecraft:wolf"), HitKind::Wound(Damage::Bite));
+        assert_eq!(kind(None, "minecraft:spider"), HitKind::Wound(Damage::Bite));
+        assert_eq!(
+            kind(Some("minecraft:iron_sword"), "minecraft:zombie"),
+            HitKind::Wound(Damage::Cut)
+        );
+        assert_eq!(
+            kind(None, "minecraft:skeleton"),
+            HitKind::Wound(Damage::Blunt)
+        );
+        assert_eq!(
+            injury(sources.classify_native(
+                "minecraft:fall",
+                None,
+                Some("minecraft:wolf"),
+                &damage,
+                &native
+            )),
+            HitKind::Wound(Damage::Blunt)
+        );
+    }
+
+    #[test]
     fn exact_bindings_resolve_only_with_current_profile_and_damage_type() {
         let mut profiles = Registry::default();
         let mut bindings = Bindings::default();

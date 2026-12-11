@@ -4,7 +4,7 @@ use std::sync::{Arc, LazyLock, RwLock};
 use mod_api::*;
 
 use crate::core::damage_types::{Registry, SourceRegistry};
-use crate::core::{Hit, body::HitKind};
+use crate::core::{body::HitKind, Hit};
 
 struct Data {
     profiles: Arc<Registry>,
@@ -24,19 +24,28 @@ impl Data {
     }
 }
 
-static DATA: LazyLock<RwLock<Data>> = LazyLock::new(|| RwLock::new(Data {
-    profiles: Arc::new(Registry::shipped()),
-    sources: SourceRegistry::shipped(),
-    source_rows: Vec::new(),
-}));
+static DATA: LazyLock<RwLock<Data>> = LazyLock::new(|| {
+    RwLock::new(Data {
+        profiles: Arc::new(Registry::shipped()),
+        sources: SourceRegistry::shipped(),
+        source_rows: Vec::new(),
+    })
+});
 
-struct Reload { sources: bool }
+struct Reload {
+    sources: bool,
+}
 
 impl ServerReloadListener for Reload {
-    fn prepare(&self, context: &ServerReloadContext) -> Result<Box<dyn FnOnce() + Send + 'static>, ReloadResourceError> {
+    fn prepare(
+        &self,
+        context: &ServerReloadContext,
+    ) -> Result<Box<dyn FnOnce() + Send + 'static>, ReloadResourceError> {
         let mut rows = Vec::new();
         for id in context.list() {
-            let Some(bytes) = context.read(id) else { continue };
+            let Some(bytes) = context.read(id) else {
+                continue;
+            };
             let parsed: BTreeMap<String, serde_json::Value> = match serde_json::from_slice(bytes) {
                 Ok(rows) => rows,
                 Err(error) => {
@@ -69,11 +78,25 @@ impl ServerReloadListener for Reload {
 
 pub fn add_reload_listener(listeners: &mut dyn ServerReloadListeners) {
     for (name, folder, sources) in [
-        ("foundry_settlements:damage_types", "foundry_damage_types", false),
-        ("foundry_settlements:damage_sources", "foundry_damage_sources", true),
+        (
+            "foundry_settlements:damage_types",
+            "foundry_damage_types",
+            false,
+        ),
+        (
+            "foundry_settlements:damage_sources",
+            "foundry_damage_sources",
+            true,
+        ),
     ] {
-        let added = Identifier::parse(name).ok().zip(FileToIdConverter::json(folder).ok())
-            .is_some_and(|(id, files)| listeners.add_listener(id, files, Arc::new(Reload { sources })).is_ok());
+        let added = Identifier::parse(name)
+            .ok()
+            .zip(FileToIdConverter::json(folder).ok())
+            .is_some_and(|(id, files)| {
+                listeners
+                    .add_listener(id, files, Arc::new(Reload { sources }))
+                    .is_ok()
+            });
         if !added {
             log::error!("foundry: could not register {name} reload listener");
         }
@@ -86,5 +109,11 @@ pub fn snapshot() -> Arc<Registry> {
 
 pub fn classify(hit: &Hit) -> HitKind {
     let data = DATA.read().unwrap_or_else(|e| e.into_inner());
-    data.sources.classify(&hit.source, hit.weapon.as_deref(), hit.attacker.as_deref(), &data.profiles)
+    data.sources.classify_native(
+        &hit.source,
+        hit.weapon.as_deref(),
+        hit.attacker.as_deref(),
+        &data.profiles,
+        &super::weapon_profiles::native_attack_damage_type,
+    )
 }
