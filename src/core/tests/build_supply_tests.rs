@@ -619,3 +619,17 @@ fn a_pickup_with_no_room_fails_instead_of_looping() {
     assert_eq!(m.loose.len(), 1, "the stack stays on the ground");
     assert!(camp.colonists[0].task.is_none(), "the failed task is dropped, not retried in place");
 }
+
+#[test]
+fn delivering_a_ground_stack_beyond_the_haulers_room_does_not_underflow() {
+    use crate::core::jobs::{Action, Detail, Job};
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    camp.colonists[0].priorities.set(Work::Haul, 1);
+    m.loose = vec![loose_planks(1, [10.5, 64.0, 10.5], 64)];
+    let to = [4, 64, 4];
+    let job = Job { key: JobKey::Deliver { order: 99, item: PLANKS.into(), batch: 0 }, at: to, urgent: false, detail: Detail::Deliver { item: PLANKS.into(), count: 16, to } };
+    let task = camp.stage_job(0, &job, &m, 0).expect("the stack is fetched");
+    assert!(matches!(task.stages.front().map(|s| &s.action), Some(Action::PickUp { handle: 1 })));
+    assert_eq!(task.stages.len(), 2, "pickup and one put: nothing combined onto a full hauler");
+}

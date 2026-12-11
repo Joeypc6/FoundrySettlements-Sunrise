@@ -5187,7 +5187,7 @@ impl Camp {
                 if n == 0 {
                     return Err(Reason::WaitingFor(item.clone()));
                 }
-                room -= n;
+                room = room.saturating_sub(n);
                 let mut puts = vec![Stage::new(*to, Action::Put { to: *to, face: Face::Up, item: item.clone(), count: n })];
                 // Combined hauls: other open deliveries to the same place from the same container.
                 let others: Vec<Job> = self
