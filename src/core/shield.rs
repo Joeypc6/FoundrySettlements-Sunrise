@@ -117,6 +117,15 @@ pub fn should_hop(target_distance: f64, on_ground: bool, safe: bool) -> bool {
     on_ground && safe && target_distance <= HOP_RANGE
 }
 
+/// Blocks a hop must not land on or beside (fire, lava, water, magma, cactus, berry bushes, snow, webs).
+pub fn hazardous_block(id: &str) -> bool {
+    let short = id.rsplit(':').next().unwrap_or(id);
+    matches!(short, "lava" | "fire" | "soul_fire" | "water" | "magma_block" | "cactus" | "campfire" | "soul_campfire" | "sweet_berry_bush" | "powder_snow" | "cobweb" | "wither_rose")
+}
+
+/// Ticks before the swing lands at which a hop starts: the jump peaks near 6 and the strike should fall.
+pub const HOP_LEAD: u32 = 9;
+
 /// What to do with the shield's raised state.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Raise {

@@ -97,6 +97,10 @@ struct Mock {
     asleep: HashMap<ColonistId, Pos>,
     eaten: u32,
     equipment: HashMap<ColonistId, std::collections::BTreeMap<Slot, String>>,
+    /// #529: where colonists look, shield calls and offhand wear.
+    yaw: Option<f32>,
+    shield_lowered: Vec<ColonistId>,
+    shield_wear: Vec<i32>,
     /// The text of each gravestone laid.
     inscribed: Vec<(String, u64)>,
     /// Tainted armour: worn slots, and counts in containers and cargo.
@@ -723,6 +727,20 @@ impl World for Mock {
         let drop = if id == "minecraft:stone" { "minecraft:cobblestone".to_owned() } else { id };
         add(self.cargo.entry(c).or_default(), &drop, 1);
         Ok(())
+    }
+    fn facing_yaw(&self, _c: ColonistId) -> Option<f32> {
+        self.yaw
+    }
+    fn raise_shield(&mut self, _c: ColonistId) -> bool {
+        true
+    }
+    fn lower_shield(&mut self, c: ColonistId) -> bool {
+        self.shield_lowered.push(c);
+        true
+    }
+    fn wear_offhand(&mut self, _c: ColonistId, amount: i32) -> Result<bool, Reason> {
+        self.shield_wear.push(amount);
+        Ok(false)
     }
     fn equipment(&self, c: ColonistId) -> std::collections::BTreeMap<Slot, String> {
         self.equipment.get(&c).cloned().unwrap_or_default()
@@ -4171,6 +4189,7 @@ mod player_recipe_tests;
 mod decor_tests;
 mod downed_fate_tests;
 mod downed_camp_tests;
+mod shield_tests;
 mod crawl_tests;
 mod escape_tests;
 mod carried_tests;

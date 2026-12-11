@@ -748,6 +748,8 @@ pub struct Runtime {
     pub shield_disabled: HashMap<ColonistId, u64>,
     /// #529: colonists whose shield is raised now.
     pub shield_raised: std::collections::BTreeSet<ColonistId>,
+    /// #529: colonists that already hopped for the swing under way.
+    pub hopped: std::collections::BTreeSet<ColonistId>,
     /// C-downed-colonists: `(patient, carrier)` pairs being carried right now.
     pub carrying: Vec<(ColonistId, ColonistId)>,
     /// Colonists a player set down, waiting for their entity (`carried.rs`).
@@ -2412,6 +2414,7 @@ impl Camp {
         if st.is && !was {
             self.undraft(i);
             self.rt.downed.push(id);
+            self.lower_shield(i, w);
             self.rt.crawl.insert(id, super::crawl::Crawl::new(now));
             w.set_move_speed(id, 0.0);
             w.set_downed_body(id, !self.colonists[i].asleep, false);
@@ -3859,10 +3862,14 @@ impl Camp {
             w.stop(id);
         }
         if let Action::Attack { target } = stage.action {
-            let target_at = self.rt.threats.iter().find(|t| t.handle == target).map(|t| t.pos);
             self.guard_tick(i, w, pos, now);
-            if let Some(at) = target_at.filter(|_| self.colonists[i].task.as_ref().is_some_and(|t| t.worked == 0)) {
-                self.crit_hop(i, w, pos, at);
+            let hopped = self.rt.hopped.contains(&id);
+            let due = self.colonists[i].task.as_ref().is_some_and(|t| t.worked + super::shield::HOP_LEAD * 100 >= w.melee_attack_pace(id) as u32 * 100);
+            let target_at = self.rt.threats.iter().find(|t| t.handle == target).map(|t| t.pos);
+            if let Some(at) = target_at.filter(|_| due && !hopped) {
+                if self.crit_hop(i, w, pos, at) {
+                    self.rt.hopped.insert(id);
+                }
             }
         }
         let Some(task) = self.colonists[i].task.as_mut() else { return };
@@ -4202,6 +4209,7 @@ impl Camp {
                 w.mark_kill(*target, super::animals::corpse::keeps_corpse(self, hunt));
                 self.raid_ai.fates.attackers.insert(*target, id);
                 self.lower_shield(i, w);
+                self.rt.hopped.remove(&id);
                 w.attack_with_body(id, *target, &self.colonists[i].body, super::hand_use::threshold(&self.rt.rules))?;
                 Ok(false)
             }
