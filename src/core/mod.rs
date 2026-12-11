@@ -1201,6 +1201,11 @@ pub trait World {
         let _ = c;
         false
     }
+    /// Lowers the raised shield; whether the game did.
+    fn lower_shield(&mut self, c: ColonistId) -> bool {
+        let _ = c;
+        false
+    }
     /// Wears the offhand item by `amount` as the game wears it; whether it broke.
     fn wear_offhand(&mut self, c: ColonistId, amount: i32) -> Result<bool, Reason> {
         let _ = (c, amount);

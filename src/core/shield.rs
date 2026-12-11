@@ -117,6 +117,24 @@ pub fn should_hop(target_distance: f64, on_ground: bool, safe: bool) -> bool {
     on_ground && safe && target_distance <= HOP_RANGE
 }
 
+/// What to do with the shield's raised state.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Raise {
+    Up,
+    Down,
+    Keep,
+}
+
+/// The raise/lower state machine: `up` is whether the shield is raised now, `want` whether it should be
+/// (a hostile in range, the shield ready, the colonist neither swinging, shooting nor downed).
+pub fn raise_step(up: bool, want: bool) -> Raise {
+    match (up, want) {
+        (false, true) => Raise::Up,
+        (true, false) => Raise::Down,
+        _ => Raise::Keep,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -206,6 +224,14 @@ mod tests {
         assert_eq!(crit_bonus(6.0, 0.4, false, false, true), 0.0);
         assert_eq!(crit_bonus(6.0, 0.0, false, false, false), 0.0);
         assert_eq!(crit_bonus(0.0, 0.4, false, false, false), 0.0);
+    }
+
+    #[test]
+    fn raise_state_machine() {
+        assert_eq!(raise_step(false, true), Raise::Up);
+        assert_eq!(raise_step(true, true), Raise::Keep);
+        assert_eq!(raise_step(true, false), Raise::Down);
+        assert_eq!(raise_step(false, false), Raise::Keep);
     }
 
     #[test]

@@ -746,6 +746,8 @@ pub struct Runtime {
     pub bow_draws: super::bow_draw::Draws,
     /// #529: until when each colonist's shield is down after an axe hit.
     pub shield_disabled: HashMap<ColonistId, u64>,
+    /// #529: colonists whose shield is raised now.
+    pub shield_raised: std::collections::BTreeSet<ColonistId>,
     /// C-downed-colonists: `(patient, carrier)` pairs being carried right now.
     pub carrying: Vec<(ColonistId, ColonistId)>,
     /// Colonists a player set down, waiting for their entity (`carried.rs`).
@@ -2095,6 +2097,7 @@ impl Camp {
             super::mobs::tick(self, w, now);
             super::defence::threats(self, w);
             self.draft_threats(w);
+            self.guard_upkeep(w, now);
             self.refresh_reach(w);
         }
         let claim = super::claims::Claim::of(self);
@@ -3700,6 +3703,7 @@ impl Camp {
         }
         if let Some(Action::Attack { target }) = self.colonists[i].task.as_ref().and_then(|t| t.stages.front()).map(|st| &st.action) {
             if self.shoot_stage(i, w, pos, *target, now) {
+                self.lower_shield(i, w);
                 return;
             }
         }
@@ -4197,6 +4201,7 @@ impl Camp {
                 let hunt = matches!(self.colonists[i].task.as_ref().map(|t| &t.kind), Some(TaskKind::Job(JobKey::Hunt { .. })));
                 w.mark_kill(*target, super::animals::corpse::keeps_corpse(self, hunt));
                 self.raid_ai.fates.attackers.insert(*target, id);
+                self.lower_shield(i, w);
                 w.attack_with_body(id, *target, &self.colonists[i].body, super::hand_use::threshold(&self.rt.rules))?;
                 Ok(false)
             }

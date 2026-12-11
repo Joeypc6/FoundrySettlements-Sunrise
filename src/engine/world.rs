@@ -2579,6 +2579,12 @@ impl World for SunriseWorld<'_, '_> {
         living.start_using_item(host, Hand::Off)
     }
 
+    fn lower_shield(&mut self, c: ColonistId) -> bool {
+        let Some(e) = self.entities.get(&c).copied() else { return false };
+        let host = &mut **self.host.get_mut();
+        host.living(e).is_some_and(|l| l.release_using_item(host))
+    }
+
     fn wear_offhand(&mut self, c: ColonistId, amount: i32) -> Result<bool, Reason> {
         let living = self.living(c).ok_or(Reason::Unloaded)?;
         let level = self.level;
