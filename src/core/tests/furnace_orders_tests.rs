@@ -270,3 +270,77 @@ fn the_order_list_says_why_an_order_waits() {
         Some(crate::core::furnace_orders::Blocker::NoStation)
     );
 }
+
+#[test]
+fn cobblestone_run_in_an_electric_furnace_unloads_the_stone() {
+    let (mut m, mut camp, at) = setup(crate::core::power_machines::ELECTRIC_FURNACE);
+    camp.rt.powered_furnaces = vec![at];
+    add(
+        m.containers.get_mut(&STOCK).unwrap(),
+        "minecraft:cobblestone",
+        4,
+    );
+    camp.order_smelt(&m, "minecraft:cobblestone", 4).unwrap();
+    assert_eq!(
+        camp.order_smelt(&m, "minecraft:diamond", 1),
+        Err(Refusal::NoRecipe),
+        "outside the machine's table"
+    );
+    m.containers
+        .insert(at, Counts::from([("minecraft:stone".into(), 4)]));
+    assert!(board(&mut camp, &m).iter().any(
+        |j| matches!(&j.detail, Detail::SmeltUnload { output, .. } if output == "minecraft:stone")
+    ));
+    m.containers
+        .insert(at, Counts::from([("minecraft:cobblestone".into(), 4)]));
+    assert!(
+        !board(&mut camp, &m)
+            .iter()
+            .any(|j| matches!(&j.detail, Detail::SmeltUnload { .. }))
+    );
+}
+
+#[test]
+fn two_idle_furnaces_never_load_more_than_the_order() {
+    let (mut m, mut camp, at) = setup("minecraft:furnace");
+    let second = [6, 64, -4];
+    m.blocks.insert(
+        second,
+        BlockView::Block {
+            id: "minecraft:furnace".into(),
+            mature: false,
+        },
+    );
+    m.containers.insert(second, Counts::new());
+    camp.rt.smelters.push(second);
+    camp.rt.stations.push(second);
+    camp.order_smelt(&m, SAND, 3).unwrap();
+    let jobs: Vec<Job> = board(&mut camp, &m)
+        .into_iter()
+        .filter(|j| matches!(j.key, JobKey::SmeltLoad { .. }))
+        .collect();
+    assert_eq!(jobs.len(), 1, "the whole order fits the first furnace");
+    let mut other = jobs[0].clone();
+    other.key = JobKey::SmeltLoad {
+        station: if matches!(other.key, JobKey::SmeltLoad { station } if station == at) {
+            second
+        } else {
+            at
+        },
+    };
+    other.at = match other.key {
+        JobKey::SmeltLoad { station } => station,
+        _ => unreachable!(),
+    };
+    let task = camp.stage_job(0, &jobs[0], &m, 0).unwrap();
+    camp.colonists[0].task = Some(task);
+    assert_eq!(
+        camp.ordered_left(SAND),
+        Some(0),
+        "what is on its way counts"
+    );
+    assert!(
+        camp.stage_job(0, &other, &m, 0).is_err(),
+        "the second furnace takes nothing more"
+    );
+}

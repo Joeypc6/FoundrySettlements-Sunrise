@@ -39,6 +39,19 @@ pub struct FurnaceSlots {
     pub output: Option<(String, u32)>,
 }
 
+/// Whether a station of this block type takes `item` as its input; the electric furnace only what its machine smelts.
+pub(crate) fn accepts(
+    w: &dyn World,
+    block: Option<&str>,
+    item: &str,
+    cache: &mut std::collections::HashMap<(String, String), Option<super::Recipe>>,
+) -> bool {
+    if block == Some(super::power_machines::ELECTRIC_FURNACE) {
+        return super::power_machines::smelt_recipe(item).is_some();
+    }
+    cooking_recipe_cached(w, block, item, cache).is_some()
+}
+
 impl Camp {
     fn furnace_stations(&self) -> Vec<Pos> {
         let mut all = self.rt.smelters.clone();
@@ -65,7 +78,7 @@ impl Camp {
         let mut cache = std::collections::HashMap::new();
         if !stations
             .iter()
-            .any(|&p| cooking_recipe_cached(w, w.block(p).id(), item, &mut cache).is_some())
+            .any(|&p| accepts(w, w.block(p).id(), item, &mut cache))
         {
             return Err(Refusal::NoRecipe);
         }
@@ -85,10 +98,23 @@ impl Camp {
 
     /// What is still ordered of `item`.
     pub(crate) fn ordered_left(&self, item: &str) -> Option<u32> {
-        self.furnace_orders
+        let order = self.furnace_orders.iter().find(|o| o.item == item)?;
+        let on_the_way: u32 = self
+            .colonists
             .iter()
-            .find(|o| o.item == item)
-            .map(|o| o.count)
+            .filter_map(|c| c.task.as_ref())
+            .flat_map(|t| t.stages.iter())
+            .map(|s| match &s.action {
+                super::jobs::Action::Put {
+                    face: super::Face::Up,
+                    item: i,
+                    count,
+                    ..
+                } if i == item => *count,
+                _ => 0,
+            })
+            .sum();
+        Some(order.count.saturating_sub(on_the_way))
     }
 
     /// Why an open order cannot run now: no station takes the recipe, or none of it is in stock.
@@ -97,7 +123,7 @@ impl Camp {
         if !self
             .furnace_stations()
             .iter()
-            .any(|&p| cooking_recipe_cached(w, w.block(p).id(), item, &mut cache).is_some())
+            .any(|&p| accepts(w, w.block(p).id(), item, &mut cache))
         {
             return Some(Blocker::NoStation);
         }
@@ -118,6 +144,7 @@ impl Camp {
             return;
         }
         let mut cache = std::collections::HashMap::new();
+        let mut planned: std::collections::HashMap<String, u32> = std::collections::HashMap::new();
         for station in self.furnace_stations() {
             let Some(inside) = w.container(station) else {
                 continue;
@@ -140,7 +167,9 @@ impl Camp {
                 .iter()
                 .find(|o| {
                     self.stock(w, &o.item) > 0
-                        && cooking_recipe_cached(w, block_id, &o.item, &mut cache).is_some()
+                        && self.ordered_left(&o.item).unwrap_or(0)
+                            > planned.get(&o.item).copied().unwrap_or(0)
+                        && accepts(w, block_id, &o.item, &mut cache)
                 })
                 .map(|o| o.item.clone())
             else {
@@ -155,6 +184,17 @@ impl Camp {
                     .map(|f| (*f).to_owned())
             };
             let Some(fuel) = fuel else { continue };
+            let cap = if self.rt.smelters.contains(&station) {
+                16
+            } else {
+                8
+            };
+            let share = cap.min(self.stock(w, &item)).min(
+                self.ordered_left(&item)
+                    .unwrap_or(0)
+                    .saturating_sub(planned.get(&item).copied().unwrap_or(0)),
+            );
+            *planned.entry(item.clone()).or_default() += share;
             if self.rt.smelters.contains(&station) {
                 board.push(Job {
                     key: JobKey::SmeltLoad { station },

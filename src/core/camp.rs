@@ -3379,7 +3379,7 @@ impl Camp {
                 Some(s) => s.input.is_some() || s.output.is_some(),
                 None => inside.keys().any(|item| {
                     !FUELS.contains(&item.as_str())
-                        && (super::work::is_ore(item) || is_prior_input(item) || super::work::cooking_recipe_cached(w, block_id, item, &mut recipe_cache).is_some() || super::nutrition(item).is_some() || super::perish::is_food(item))
+                        && (super::work::is_ore(item) || is_prior_input(item) || super::furnace_orders::accepts(w, block_id, item, &mut recipe_cache) || super::nutrition(item).is_some() || super::perish::is_food(item))
                 }),
             };
             if meals >= self.meal_target || loaded || board.iter().any(|j| matches!(j.key, JobKey::CookLoad { station: s } | JobKey::SmeltLoad { station: s } if s == station)) {
@@ -5212,6 +5212,9 @@ impl Camp {
                 let station = job.at;
                 let (rsrc, rn) = self.source(w, raw, station, &[]).ok_or_else(|| Reason::WaitingFor(raw.clone()))?;
                 let rn = rn.min(8).min(self.ordered_left(raw).unwrap_or(u32::MAX));
+                if rn == 0 {
+                    return Err(Reason::Refused("order covered".into()));
+                }
                 stages.push(self.supply_take_stage(w, rsrc, raw.clone(), rn));
                 reserved.push((rsrc, raw.clone(), rn));
                 let fuel_inside = w.container(station).is_some_and(|c| c.contains_key(fuel));
