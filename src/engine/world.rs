@@ -3480,6 +3480,24 @@ impl World for SunriseWorld<'_, '_> {
         dropped
     }
 
+    fn event_structure_size(&mut self, id: &str, at: Pos) -> Option<Pos> {
+        let level = self.level;
+        super::event_structures::template_size(&mut **self.host.get_mut(), level, id, at)
+    }
+
+    fn event_volume_empty(&self, at: Pos, size: Pos) -> bool {
+        super::event_structures::volume_empty(&**self.host.borrow(), self.level, at, size)
+    }
+
+    fn event_place_structure(&mut self, id: &str, at: Pos) -> bool {
+        let level = self.level;
+        super::event_structures::place(&mut **self.host.get_mut(), level, id, at)
+    }
+
+    fn event_run_function(&mut self, id: &str) -> bool {
+        super::event_structures::queue_function(id)
+    }
+
     fn event_short_circuit(&mut self, at: Pos, _radius: u32) -> bool {
         let spot = [at[0], at[1] + 1, at[2]];
         if self.block(spot) != BlockView::Air {

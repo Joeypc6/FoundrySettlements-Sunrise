@@ -31,7 +31,7 @@ pub const SHIPPED_EVENTS: [(&str, &str); 22] = [
     ("foundry_settlements:ransom_offer", include_str!("../../data/foundry_settlements/foundry_events/ransom_offer.json")),
 ];
 
-pub const KNOWN_EFFECT_TYPES: [&str; 13] = [
+pub const KNOWN_EFFECT_TYPES: [&str; 15] = [
     "weather",
     "health",
     "mood",
@@ -44,6 +44,8 @@ pub const KNOWN_EFFECT_TYPES: [&str; 13] = [
     "faction_goodwill",
     "marker",
     "guest",
+    "structure",
+    "run_function",
     "ransom_offer",
 ];
 
@@ -390,6 +392,16 @@ pub enum EffectStep {
     Guest {
         kind: GuestEventKind,
     },
+    Structure {
+        template: String,
+        #[serde(default)]
+        min_distance: Option<u32>,
+        #[serde(default)]
+        max_distance: Option<u32>,
+    },
+    RunFunction {
+        function: String,
+    },
 }
 
 fn default_crop_radius() -> u32 {
@@ -489,6 +501,23 @@ impl EffectStep {
             EffectStep::Marker { label_key, .. } => {
                 if label_key.trim().is_empty() {
                     return Err("marker effect requires a non-empty label_key".into());
+                }
+                Ok(())
+            }
+            EffectStep::Structure { template, min_distance, max_distance } => {
+                if !super::event_structures::is_resource_id(template) {
+                    return Err(format!("structure template '{template}' must be one namespace:path id"));
+                }
+                let lo = min_distance.unwrap_or(super::event_structures::DEFAULT_MIN_DISTANCE);
+                let hi = max_distance.unwrap_or(super::event_structures::DEFAULT_MAX_DISTANCE);
+                if lo > hi || hi == 0 || hi > super::event_structures::MAX_DISTANCE {
+                    return Err(format!("structure distances [{lo}, {hi}] must be ordered and within 1..={}", super::event_structures::MAX_DISTANCE));
+                }
+                Ok(())
+            }
+            EffectStep::RunFunction { function } => {
+                if !super::event_structures::is_resource_id(function) {
+                    return Err(format!("run_function '{function}' must be one namespace:path function id"));
                 }
                 Ok(())
             }

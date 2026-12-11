@@ -25,9 +25,27 @@ struct EventMockWorld {
     crop_blights: Vec<(Pos, u32, u64)>,
     weather_accept: bool,
     weather_calls: Vec<(i32, i32, bool, bool)>,
+    structure_size: Option<Pos>,
+    structure_blocked: bool,
+    placed: Vec<(String, Pos)>,
+    functions: Vec<String>,
 }
 
 impl World for EventMockWorld {
+    fn event_structure_size(&mut self, _id: &str, _at: Pos) -> Option<Pos> {
+        self.structure_size
+    }
+    fn event_volume_empty(&self, _at: Pos, _size: Pos) -> bool {
+        !self.structure_blocked
+    }
+    fn event_place_structure(&mut self, id: &str, at: Pos) -> bool {
+        self.placed.push((id.to_owned(), at));
+        true
+    }
+    fn event_run_function(&mut self, id: &str) -> bool {
+        self.functions.push(id.to_owned());
+        true
+    }
     fn event_set_weather(&mut self, clear: i32, duration: i32, rain: bool, thunder: bool) -> bool {
         self.weather_calls.push((clear, duration, rain, thunder));
         self.weather_accept
@@ -825,4 +843,63 @@ fn weather_effect_routes_flags_and_rejection() {
         world.weather_accept = false;
         assert!(!camp.fire_event_def(&mut world, 43, &def, None, true));
     }
+}
+
+#[test]
+fn structure_and_function_definitions_validate() {
+    for effect in [r#"{"type":"structure","template":"pack:camp"}"#, r#"{"type":"structure","template":"pack:a/b","min_distance":4,"max_distance":64}"#, r#"{"type":"run_function","function":"pack:on_event"}"#] {
+        assert!(parse_event("test:effect", &format!(r#"{{"category":"neutral","effects":[{effect}]}}"#)).is_ok(), "{effect}");
+    }
+    for effect in [r#"{"type":"structure","template":"camp"}"#, r#"{"type":"structure","template":"pack:camp","min_distance":9,"max_distance":8}"#, r#"{"type":"structure","template":"pack:camp","max_distance":65}"#, r#"{"type":"structure","template":"pack:camp","max_distance":0}"#, r##"{"type":"structure","template":"#pack:tag"}"##, r#"{"type":"structure"}"#, r#"{"type":"run_function","function":"pack:f run kill @a"}"#, r#"{"type":"run_function","function":"pack:f\nstop"}"#, r##"{"type":"run_function","function":"#pack:tag"}"##, r#"{"type":"run_function","function":""}"#, r#"{"type":"run_function","function":"pack:f","command":"stop"}"#] {
+        assert!(parse_event("test:effect", &format!(r#"{{"category":"neutral","effects":[{effect}]}}"#)).is_err(), "{effect}");
+    }
+}
+
+#[test]
+fn structure_effect_places_in_claim_and_records_the_template() {
+    let def = parse_event("test:s", r#"{"category":"good","effects":[{"type":"structure","template":"pack:camp"}]}"#).unwrap();
+    let mut camp = test_camp(1);
+    let mut world = EventMockWorld { structure_size: Some([5, 4, 5]), ..Default::default() };
+    assert!(camp.fire_event_def(&mut world, 42, &def, None, true));
+    let (id, at) = &world.placed[0];
+    assert_eq!(id, "pack:camp");
+    let d = f64::from(at[0] * at[0] + at[2] * at[2]).sqrt();
+    assert!((6.0..=40.0).contains(&d), "{at:?}");
+}
+
+#[test]
+fn structure_effect_refuses_occupied_missing_or_far_ground() {
+    let def = parse_event("test:s", r#"{"category":"good","effects":[{"type":"structure","template":"pack:camp"}]}"#).unwrap();
+    let mut camp = test_camp(1);
+    let mut blocked = EventMockWorld { structure_size: Some([5, 4, 5]), structure_blocked: true, ..Default::default() };
+    assert!(!camp.fire_event_def(&mut blocked, 42, &def, None, true));
+    assert!(blocked.placed.is_empty());
+    let mut missing = EventMockWorld::default();
+    assert!(!camp.fire_event_def(&mut missing, 42, &def, None, true));
+    assert!(missing.placed.is_empty());
+    assert!(camp.trade.events.last.is_empty());
+    let mut huge = EventMockWorld { structure_size: Some([60, 60, 60]), ..Default::default() };
+    assert!(!camp.fire_event_def(&mut huge, 42, &def, None, true));
+    let mut far = EventMockWorld { structure_size: Some([3, 3, 3]), ..Default::default() };
+    assert!(!camp.fire_event_def(&mut far, 42, &def, Some([5000, 64, 5000]), true));
+    assert!(far.placed.is_empty());
+}
+
+#[test]
+fn structure_effect_stays_off_protected_areas() {
+    let def = parse_event("test:s", r#"{"category":"good","effects":[{"type":"structure","template":"pack:camp","min_distance":8,"max_distance":12}]}"#).unwrap();
+    let mut camp = test_camp(1);
+    camp.zones.push(crate::core::camp::Zone::new(1, crate::core::camp::ZoneKind::Farm, [-40, 60, -40], [40, 80, 40]));
+    let mut world = EventMockWorld { structure_size: Some([3, 3, 3]), ..Default::default() };
+    assert!(!camp.fire_event_def(&mut world, 42, &def, None, true));
+    assert!(world.placed.is_empty());
+}
+
+#[test]
+fn run_function_effect_queues_exactly_the_function() {
+    let def = parse_event("test:f", r#"{"category":"neutral","effects":[{"type":"run_function","function":"pack:events/boom"}]}"#).unwrap();
+    let mut camp = test_camp(1);
+    let mut world = EventMockWorld::default();
+    assert!(camp.fire_event_def(&mut world, 42, &def, None, true));
+    assert_eq!(world.functions, vec!["pack:events/boom"]);
 }
