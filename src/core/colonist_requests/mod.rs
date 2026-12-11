@@ -5,6 +5,7 @@
 pub mod book;
 pub mod def;
 pub mod direction;
+pub mod measure;
 pub mod run;
 pub mod ui;
 

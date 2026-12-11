@@ -1,0 +1,79 @@
+{
+  "asker": {
+    "works": [
+      "build"
+    ],
+    "fallback_any": true
+  },
+  "condition": {
+    "type": "signal",
+    "name": "no_beds"
+  },
+  "weight": 1.0,
+  "cooldown_days": 3,
+  "ends_when_gone": true,
+  "answers": [
+    {
+      "id": "build",
+      "kind": "accept",
+      "label_key": "request.foundry_settlements.answer_build_more",
+      "outcome_key": "request.foundry_settlements.more_beds_build_outcome",
+      "effects": [
+        {
+          "type": "open_build",
+          "entry": "block:foundry_settlements:single_bed"
+        }
+      ],
+      "promise": {
+        "goal": {
+          "type": "beds",
+          "extra": 2
+        },
+        "days": 3,
+        "text_key": "request.foundry_settlements.more_beds_promise",
+        "kept": [
+          {
+            "type": "mood",
+            "thought": "request_kept",
+            "who": "all"
+          }
+        ],
+        "broken": [
+          {
+            "type": "mood",
+            "thought": "request_broken",
+            "who": "asker"
+          }
+        ]
+      }
+    },
+    {
+      "id": "later",
+      "kind": "later",
+      "label_key": "request.foundry_settlements.answer_later",
+      "outcome_key": "request.foundry_settlements.answer_later_outcome",
+      "effects": [
+        {
+          "type": "mood",
+          "thought": "request_refused",
+          "who": "asker"
+        }
+      ]
+    },
+    {
+      "id": "never",
+      "kind": "never",
+      "label_key": "request.foundry_settlements.answer_never",
+      "outcome_key": "request.foundry_settlements.answer_never_outcome",
+      "effects": [
+        {
+          "type": "mood",
+          "thought": "request_refused",
+          "who": "asker"
+        }
+      ]
+    }
+  ],
+  "text_key": "request.foundry_settlements.more_beds_text",
+  "reason_key": "request.foundry_settlements.more_beds_reason"
+}

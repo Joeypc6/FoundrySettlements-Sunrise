@@ -101,9 +101,37 @@ pub(super) fn handle_click(host: &mut dyn ServerHost, player: PlayerRef, camp_id
         }
         s.camps.iter_mut().find(|c| c.owner == camp_id.0 && c.name == camp_id.1)?.rt.asks.mine_spot.take()
     });
+    open_build(host, player, camp_id, uuid);
     if spot == Some(uuid) {
         super::state::with_state(|s| s.build_selections.clear(uuid));
         super::deconstruct::cancel_for_player(host, player);
         super::zone_tool::start_draw(host, player, camp_id.clone(), crate::core::camp::ZoneKind::Mine);
     }
+}
+
+/// Starts the build tool on the entry an answer named, and orders the upgrades it asked for.
+fn open_build(host: &mut dyn ServerHost, player: PlayerRef, camp_id: &super::screens::CampKey, uuid: u128) {
+    let entry = super::state::with_state(|s| {
+        let camp = s.camps.iter_mut().find(|c| c.owner == camp_id.0 && c.name == camp_id.1)?;
+        let (who, id) = camp.rt.asks.build_spot.take()?;
+        (who == uuid).then(|| super::screens::selectable_entry(camp, uuid, &id)).flatten()
+    });
+    if let Some(entry) = entry {
+        super::screens::start_placement(host, player, camp_id.clone(), &entry);
+    }
+    order_upgrades(&*host, camp_id);
+}
+
+/// Orders the next level of every hut an answer asked to upgrade, in the style the hut was built in.
+pub(super) fn order_upgrades(host: &dyn ServerHost, camp_id: &super::screens::CampKey) {
+    super::state::with_state(|s| {
+        let Some(camp) = s.camps.iter_mut().find(|c| c.owner == camp_id.0 && c.name == camp_id.1) else { return };
+        let mut ordered = false;
+        for wp in std::mem::take(&mut camp.rt.asks.upgrades) {
+            if crate::core::screens::hut_upgrade_gate(camp, wp).is_ok() {
+                ordered |= camp.upgrade(wp, None, |style, work, level| super::buildings::styled(host, style, work, level)).is_ok();
+            }
+        }
+        s.dirty |= ordered;
+    });
 }
