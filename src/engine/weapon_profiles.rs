@@ -74,6 +74,37 @@ mod tests {
     use super::*;
 
     #[test]
+    fn shipped_native_bindings_preserve_vanilla_melee_ranking() {
+        let damage = crate::core::damage_types::Registry::shipped();
+        let mut profiles = Registry::default();
+        for (name, json) in [
+            ("vanilla_melee_cut", include_str!("../../data/foundry_settlements/foundry_weapons/vanilla_melee_cut.json")),
+            ("vanilla_melee_stab", include_str!("../../data/foundry_settlements/foundry_weapons/vanilla_melee_stab.json")),
+            ("vanilla_melee_blunt", include_str!("../../data/foundry_settlements/foundry_weapons/vanilla_melee_blunt.json")),
+            ("vanilla_ranged_stab", include_str!("../../data/foundry_settlements/foundry_weapons/vanilla_ranged_stab.json")),
+        ] {
+            profiles.insert_json(&format!("foundry_settlements:{name}"), json, |id| damage.get(id).is_some()).unwrap();
+        }
+        let json = include_str!("../../data/foundry_settlements/foundry_weapon_bindings/vanilla.json");
+        let rows: Vec<serde_json::Value> = serde_json::from_str(json).unwrap();
+        assert_eq!(rows.len(), 46);
+        let mut bindings = Bindings::default();
+        for row in &rows {
+            let item = row["item"].as_str().unwrap();
+            assert!(resolve(item, &profiles, &bindings, &damage).is_none(), "{item}");
+        }
+        bindings.insert_json(json).unwrap();
+        for row in &rows {
+            let item = row["item"].as_str().unwrap();
+            let profile = row["profile"].as_str().unwrap();
+            assert_eq!(bindings.profile_for_item(item), Some(profile));
+            assert!(profiles.raw_profile(profile).is_some(), "{item}");
+            assert!(profiles.get(profile).is_none(), "{item}");
+            assert!(resolve(item, &profiles, &bindings, &damage).is_none(), "{item}");
+        }
+    }
+
+    #[test]
     fn exact_bindings_resolve_only_with_current_profile_and_damage_type() {
         let mut profiles = Registry::default();
         let mut bindings = Bindings::default();
