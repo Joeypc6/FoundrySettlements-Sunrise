@@ -442,7 +442,12 @@ impl Camp {
             let electric = block_id == Some(super::power_machines::ELECTRIC_FURNACE);
             let blast = block_id == Some("minecraft:blast_furnace");
             let is_food = |item: &str| super::nutrition(item).is_some() || super::perish::is_food(item);
-            if let Some((out, &n)) = inside.iter().find(|(i, _)| !is_ore(i) && !FUELS.contains(&i.as_str()) && !is_food(i)) {
+            let slots = w.furnace_slots(station);
+            let finished = match &slots {
+                Some(s) => s.output.as_ref().filter(|(i, _)| !is_food(i)).map(|(i, n)| (i, n)),
+                None => inside.iter().find(|(i, _)| !is_ore(i) && !super::furnace_orders::accepts(w, block_id, i, &mut recipe_cache) && !FUELS.contains(&i.as_str()) && !is_food(i)).map(|(i, n)| (i, n)),
+            };
+            if let Some((out, &n)) = finished {
                 board.push(Job {
                     key: JobKey::SmeltUnload { station },
                     at: station,
@@ -450,7 +455,11 @@ impl Camp {
                     detail: Detail::SmeltUnload { output: out.clone(), count: n },
                 });
             }
-            if inside.keys().any(|i| is_ore(i) || is_food(i)) {
+            let loaded = match &slots {
+                Some(s) => s.input.is_some() || s.output.is_some(),
+                None => inside.keys().any(|i| is_ore(i) || is_food(i) || super::furnace_orders::accepts(w, block_id, i, &mut recipe_cache)),
+            };
+            if loaded || board.iter().any(|j| matches!(j.key, JobKey::CookLoad { station: s } | JobKey::SmeltLoad { station: s } if s == station)) {
                 continue;
             }
             if electric && !self.rt.powered_furnaces.contains(&station) {
@@ -753,7 +762,10 @@ impl Camp {
             }
             Detail::SmeltLoad { ore, fuel, .. } => {
                 let (src, n) = self.source(w, ore, at, &[]).ok_or_else(|| Reason::WaitingFor(ore.clone()))?;
-                let n = n.min(16);
+                let n = n.min(16).min(self.ordered_left(ore).unwrap_or(u32::MAX));
+                if n == 0 {
+                    return Err(Reason::Refused("order covered".into()));
+                }
                 stages.push(self.supply_take_stage(w, src, ore.clone(), n));
                 reserved.push((src, ore.clone(), n));
                 if !fuel.is_empty() && !w.container(at).is_some_and(|c| c.contains_key(fuel)) {

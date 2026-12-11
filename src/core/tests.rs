@@ -54,6 +54,7 @@ fn shipped_native_bindings_preserve_vanilla_melee_ranking() {
 
 #[derive(Default)]
 struct Mock {
+    furnace_slots: HashMap<Pos, furnace_orders::FurnaceSlots>,
     traversal: HashMap<ColonistId, pathing::Traversal>,
     /// What a test fixes for a colonist, whatever its body says.
     pinned_traversal: HashMap<ColonistId, pathing::Traversal>,
@@ -896,6 +897,9 @@ impl World for Mock {
     }
     fn melee_recipes(&self) -> Vec<Recipe> {
         self.melee_recipes.clone()
+    }
+    fn furnace_slots(&self, p: Pos) -> Option<furnace_orders::FurnaceSlots> {
+        self.furnace_slots.get(&p).cloned()
     }
     fn recipes_making(&self, output: &str) -> Vec<craft_permission::Candidate> {
         self.making.iter().filter(|c| c.recipe.output == output).cloned().collect()
@@ -4228,6 +4232,7 @@ mod filth_effects_tests;
 mod fire_fighting_tests;
 mod build_supply_tests;
 mod craft_orders_tests;
+mod furnace_orders_tests;
 mod diet_tests;
 mod overview_tests;
 mod quality_stack_tests;
