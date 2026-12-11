@@ -729,7 +729,8 @@ impl<'h, 'c> SunriseWorld<'h, 'c> {
             let host: &dyn Host = &**host;
             self.entities.iter().filter_map(|(id, e)| Some((*id, host.living(*e)?.sleeping_pos(host)?))).collect()
         };
-        let in_it = |p: Pos| crate::core::manhattan(p, bed) <= 1;
+        let double = self.block(bed).id().and_then(crate::core::beds::definition).is_some_and(|d| d.size == 2);
+        let in_it = |p: Pos| if double { p == bed } else { crate::core::manhattan(p, bed) <= 1 };
         if sleepers.iter().any(|(id, p)| *id == c && in_it(*p)) {
             return;
         }
