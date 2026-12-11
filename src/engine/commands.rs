@@ -1157,6 +1157,7 @@ pub fn all() -> Vec<CommandRegistration> {
                 "zones" => Screen::Orders,
                 "prison" | "prisoners" => Screen::Prison,
                 "requests" | "request" => Screen::Requests,
+                "asks" | "wishes" => Screen::Asks,
                 "rooms" => Screen::Rooms,
                 "bench" | "fabrication" => Screen::Bench,
                 _ => {
@@ -2692,6 +2693,41 @@ pub fn all() -> Vec<CommandRegistration> {
                 camp.rt.trade.force_caravan = Some(kind);
                 say(host, tr!("message.foundry_settlements.caravan_coming", "A %s caravan is on its way to %s.", kind.key(), camp.name));
                 Ok(1)
+            })
+        }),
+        Command::new("foundry request list").executes(|host, source, _| {
+            let reg = super::colonist_requests::get(&*host);
+            let now = overworld_time(host);
+            with_camp(host, source, |host, camp| {
+                say(host, tr!("message.foundry_settlements.ask_list_header", "Request kinds (%s), open now: %s, promises: %s", reg.len(), camp.asks.open.len(), camp.asks.promises.len()));
+                for def in reg.all() {
+                    let state = if camp.asks.is_open(&def.id) {
+                        tr!("message.foundry_settlements.ask_list_open", "  %s — open", def.id)
+                    } else if camp.asks.never.contains(&def.id) {
+                        tr!("message.foundry_settlements.ask_list_never", "  %s — refused for good", def.id)
+                    } else if crate::core::colonist_requests::run::eligible(camp, &reg, now).iter().any(|d| d.id == def.id) {
+                        tr!("message.foundry_settlements.ask_list_ready", "  %s — ready", def.id)
+                    } else {
+                        tr!("message.foundry_settlements.ask_list_waiting", "  %s — waiting for its reason", def.id)
+                    };
+                    say(host, state);
+                }
+                Ok(1)
+            })
+        }),
+        Command::op("foundry request fire <id:id>", 2).executes(|host, source, cmd| {
+            let Some(CommandArgumentValue::Id(raw_id)) = cmd.argument("id") else {
+                return fail(tr!("message.foundry_settlements.ask_unknown", "No such request."));
+            };
+            let reg = super::colonist_requests::get(&*host);
+            let now = overworld_time(host);
+            let raw_id = raw_id.as_str().to_owned();
+            with_camp(host, source, |host, camp| match crate::core::colonist_requests::run::fire(camp, &reg, &raw_id, now) {
+                Ok(_) => {
+                    say(host, tr!("message.foundry_settlements.ask_fired", "The %s request is open: /foundry menu asks.", raw_id));
+                    Ok(1)
+                }
+                Err(err) => fail(super::colonist_requests::error_text(&err)),
             })
         }),
         Command::new("foundry event list").executes(|host, source, _| {

@@ -434,7 +434,7 @@ impl Camp {
             let n = o.size.cost() * mat.volume;
             self.fetch(w, &mat.item, n, table, cargo, stages, reserved)?;
             let recipe = Recipe { inputs: vec![(mat.item.clone(), n)], output: o.size.block().to_owned(), count: 1 };
-            stages.push(Stage::timed(table, Action::Craft { recipe }, mat.work_ticks(o.size, &w.material_data())));
+            stages.push(Stage::timed(table, Action::Craft { recipe }, self.workstation_ticks(table, mat.work_ticks(o.size, &w.material_data()))));
         }
         let props = vec![("material".to_owned(), mat.slot.to_string())];
         stages.push(Stage::timed(spot, Action::Place { pos: spot, item: o.size.block().to_owned(), block: String::new(), yaw: None, props }, 10));
@@ -448,7 +448,11 @@ impl Camp {
         let Some(k) = self.studio.orders.iter().position(|o| o.id == order) else { return };
         let o = self.studio.orders.remove(k);
         let seed = now ^ (u64::from(order) << 32) ^ u64::from(self.colonists[i].id.0);
-        let quality = roll_quality(self.colonists[i].skill(Work::Art), seed);
+        let mut quality = roll_quality(self.colonists[i].skill(Work::Art), seed);
+        let table = self.colonists[i].task.as_ref().and_then(|t| t.last_at).filter(|p| self.rt.sculpt_tables.contains(p));
+        if let Some(penalty) = table.and_then(|t| self.workstation_penalty(t)) {
+            quality = Quality::ALL[penalty.lower(quality as usize)];
+        }
         let subject = self.sculpture_subject(o.about, seed);
         let mat = sculpture_materials::resolve_or_category(o.material_id.as_deref(), o.material);
         let beauty_val = mat.beauty(o.size, quality, &w.material_data());

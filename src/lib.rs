@@ -205,6 +205,12 @@ impl Hooks for Mod {
         }
     }
 
+    fn server_tick(&self, host: &mut dyn ServerHost, event: &mut ServerTickEvent<'_>) {
+        if matches!(event.phase, ServerTickPhase::ServerTickEnd { world_running: true }) {
+            engine::shots::fire_queued(host);
+        }
+    }
+
     fn entity_join_level(&self, host: &mut dyn ServerHost, event: &mut EntityJoinLevelEvent<'_>) -> Flow {
         if event.kind == engine::COLONIST {
             engine::colonist_joined(host, event.subject);
@@ -421,9 +427,11 @@ impl Hooks for Mod {
     }
 
     /// What colonists wear and hold never drops by itself: it stays on the corpse (`engine::colonist_died`).
-    fn get_equipment_drop_chance(&self, _host: &mut dyn ServerHost, event: &mut GetEquipmentDropChanceEvent<'_>) {
+    fn get_equipment_drop_chance(&self, host: &mut dyn ServerHost, event: &mut GetEquipmentDropChanceEvent<'_>) {
         if event.kind == engine::COLONIST {
             event.chance = 0.0;
+        } else if host.entity(event.entity).and_then(|e| e.tags(&*host)).is_some_and(|t| t.contains(crate::core::mobs::TAG_RISEN)) {
+            event.chance = 1.0;
         }
     }
 
@@ -569,7 +577,10 @@ impl Hooks for Mod {
     /// colonies where they may stand.
     fn entity_place(&self, host: &mut dyn ServerHost, event: &mut EntityPlaceEvent) -> Flow {
         engine::rooms::changed([event.pos.x, event.pos.y, event.pos.z]);
-        let flow = engine::townhall::entity_place(host, event);
+        let mut flow = engine::townhall::entity_place(host, event);
+        if matches!(flow, Flow::Continue) {
+            flow = engine::workstation_rule::entity_place(host, event);
+        }
         // REPAIR-RP2
         if matches!(flow, Flow::Continue) {
             engine::damage::entity_place(host, event);
@@ -618,6 +629,7 @@ impl Hooks for Mod {
         // TS4: a broken placed part drops with its rot.
         if matches!(flow, Flow::Continue) {
             engine::part_block::broken(host, event);
+            engine::double_bed::broken(host, event);
             // REPAIR-RP2
             engine::damage::break_block(host, event);
             engine::infest::break_block(host, event);

@@ -12,13 +12,15 @@ pub mod bench;
 pub mod butcher_table;
 pub mod build_contribution;
 mod bed_preflight;
-mod double_bed;
+pub mod workstation_rule;
+pub mod double_bed;
 mod contribution_refunds;
 pub mod buildings;
 pub mod burns;
 pub mod children;
 mod action_poses;
 mod bow_ammo;
+pub mod shots;
 pub mod bow_identity;
 mod limp;
 pub mod citizens;
@@ -34,6 +36,7 @@ pub mod damage;
 pub mod deconstruct;
 // FACTIONS-EVO WS
 pub mod events;
+pub mod event_structures;
 pub mod evolution;
 pub mod regions;
 // FACTIONS-EVO S2
@@ -54,6 +57,7 @@ pub mod graves;
 pub mod guide_pages;
 pub mod wood_ask;
 pub mod craft_ask;
+pub mod colonist_requests;
 pub mod mine_ask;
 pub mod health;
 pub mod damage_types;
@@ -220,6 +224,7 @@ pub fn register(r: &mut dyn Registrar, cx: &RegistrationContext) {
     preview::register(r);
     build_contribution::register(r);
     placement::register(r);
+    double_bed::register(r);
     deconstruct::register(r);
     zone_tool::register(r);
     stack_quality::register(r);
@@ -332,6 +337,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
     // REPAIR-RP2
     damage::set_now(time);
     run_deferred(host);
+    event_structures::run_queued_functions(host);
     resync::tick(host);
     screens::flush(host, time);
     let day = level.day_time(&*host).unwrap_or(0).rem_euclid(24000);
@@ -603,8 +609,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
             for note in std::mem::take(&mut camp.rt.jail.notes) {
                 tell(host, &camp, || lang::text(&note));
             }
-            wood_ask::drain(host, &mut camp);
-            mine_ask::drain(host, &mut camp);
+            colonist_requests::tick(host, &mut camp, time);
             craft_ask::drain(host, &mut camp);
             visitors(host, level, &mut camp, time);
             rumour_world::sync_carrier_marks(host, level, &camp);
