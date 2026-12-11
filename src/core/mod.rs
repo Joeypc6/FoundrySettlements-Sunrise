@@ -698,6 +698,16 @@ pub struct Recipe {
     pub inputs: Vec<(String, u32)>,
     pub output: String,
     pub count: u32,
+    #[serde(default)]
+    pub execution: Option<CraftingRecipe>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CraftingRecipe {
+    pub id: String,
+    pub width: u32,
+    pub height: u32,
+    pub slots: Vec<Option<String>>,
 }
 
 /// Item counts by item id. Stacks themselves (with their components) stay in real inventories; the

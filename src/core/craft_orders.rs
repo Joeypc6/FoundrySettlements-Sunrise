@@ -49,6 +49,7 @@ impl Camp {
 
     /// What the orders lack that colonists may make: asks once per item, then crafts it from stock.
     pub(crate) fn plan_permitted_crafts(&mut self, w: &dyn World, board: &mut Vec<Job>) {
+        self.rt.craft_cache.clear();
         let mut missing = Counts::new();
         for (item, n) in self.rt.build_supply.missing_items().filter(|(i, n)| *n > 0 && super::blueprint::made(i).is_none()) {
             *missing.entry(item.to_owned()).or_default() += n;
