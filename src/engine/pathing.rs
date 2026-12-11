@@ -300,7 +300,7 @@ mod movement_tests {
     }
 }
 
-fn cell(host: &dyn Host, level: LevelRef, p: Pos) -> Cell {
+pub(super) fn cell(host: &dyn Host, level: LevelRef, p: Pos) -> Cell {
     let Some(state) = level.block_state(host, p) else { return Cell::UNKNOWN };
     let states = host.block_states();
     if states.is_air(state) == Some(true) {
