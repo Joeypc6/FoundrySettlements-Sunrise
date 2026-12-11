@@ -405,10 +405,13 @@ impl Camp {
         }
     }
 
-    /// Whether colonist `c` may take a building job: one builder works an order, so an order claimed
-    /// by someone else is theirs.
+    /// Whether colonist `c` may take a building job claimed by a builder at the same hut.
     pub fn claim_allows(&self, c: &super::camp::Colonist, job: &Job) -> bool {
-        self.job_order(&job.key).is_none_or(|o| o.claimed_by.is_none_or(|b| b == c.id))
+        self.job_order(&job.key).is_none_or(|o| {
+            o.claimed_by.is_none_or(|b| {
+                b == c.id || (c.priorities.get(Work::Build).is_some() && c.workplace == o.claimed_hut)
+            })
+        })
     }
 
     /// Colonist `i` starts a building job: it claims the order if nobody has.
