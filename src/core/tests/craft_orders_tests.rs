@@ -39,6 +39,7 @@ fn setup(stock: &[(&str, u32)], table: bool) -> (Mock, Camp, u32) {
     let id = camp.place_order(bp(STAIRS, 12), [4, 64, 4], 0, None, &[], None).unwrap();
     camp.tick(&mut m);
     camp.rt.stockpiles = vec![STOCK];
+    camp.rt.asks.signals.clear();
     camp.rt.tables = if table { vec![[8, 64, 8]] } else { Vec::new() };
     (m, camp, id)
 }
