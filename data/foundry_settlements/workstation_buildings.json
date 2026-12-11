@@ -1,0 +1,10 @@
+{
+  "outside": { "work_time_percent": 200, "quality_steps": 1 },
+  "blocks": {
+    "foundry_settlements:butcher_table": ["hunt", "cook", "kitchen", "baker", "ranch", "chickenherder", "swineherder", "shepherd", "stable"],
+    "foundry_settlements:fabrication_bench": ["smith", "craft", "crusher", "sifter", "smeltery", "stonesmeltery", "glassblower", "fletcher", "concretemixer", "operate"],
+    "foundry_settlements:electric_furnace": ["smith", "smeltery", "stonesmeltery", "glassblower", "craft"],
+    "foundry_settlements:electric_workshop": ["craft", "smith", "tailor", "cook", "kitchen", "baker", "art", "operate", "smeltery", "stonesmeltery", "glassblower", "crusher", "sifter", "fletcher", "concretemixer"],
+    "foundry_settlements:sculptors_table": ["art"]
+  }
+}
