@@ -18,7 +18,14 @@ const LOG: &str = "minecraft:oak_log";
 const PLANKS: &str = "minecraft:oak_planks";
 
 fn cand(inputs: &[(&str, u32)], output: &str, count: u32, station: Station) -> Candidate {
-    Candidate { recipe: Recipe { inputs: inputs.iter().map(|(i, n)| ((*i).to_owned(), *n)).collect(), output: output.to_owned(), count }, station }
+    Candidate { recipe: Recipe { inputs: inputs.iter().map(|(i, n)| ((*i).to_owned(), *n)).collect(), output: output.to_owned(), count, execution: None }, station }
+}
+
+#[test]
+fn saved_craft_recipe_without_execution_metadata_still_loads() {
+    let recipe: Recipe = serde_json::from_str(r#"{"inputs":[["minecraft:oak_planks",2]],"output":"minecraft:stick","count":4}"#).unwrap();
+    assert_eq!(recipe.inputs, vec![("minecraft:oak_planks".into(), 2)]);
+    assert!(recipe.execution.is_none());
 }
 
 fn bp(item: &str, n: usize) -> Blueprint {
@@ -89,6 +96,21 @@ fn an_allowed_item_is_crafted_step_by_step_from_stock() {
     assert_eq!(crafts(&board), vec![(STAIRS.to_owned(), 3)]);
     assert!(matches!(board[0].key, JobKey::Make { .. }));
     assert_eq!(board[0].at, [8, 64, 8]);
+}
+
+#[test]
+fn permitted_craft_candidates_refresh_between_planning_passes() {
+    let (mut m, mut camp, _) = setup(&[(PLANKS, 18)], true);
+    camp.answer_craft(STAIRS, Some(Answer::Allowed));
+    let first = plan(&mut camp, &m);
+    let Detail::Prepare { recipe, .. } = &first[0].detail else { panic!("expected a craft order") };
+    assert_eq!(recipe.inputs, vec![(PLANKS.to_owned(), 6)]);
+
+    m.making = vec![cand(&[("minecraft:stone", 1)], STAIRS, 4, Station::Table)];
+    add(m.containers.get_mut(&STOCK).unwrap(), "minecraft:stone", 3);
+    let refreshed = plan(&mut camp, &m);
+    let Detail::Prepare { recipe, .. } = &refreshed[0].detail else { panic!("expected a refreshed craft order") };
+    assert_eq!(recipe.inputs, vec![("minecraft:stone".to_owned(), 1)]);
 }
 
 #[test]
