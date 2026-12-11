@@ -36,7 +36,6 @@ fn a_finished_old_house_converts_its_beds_in_place_and_the_claim_survives() {
     old_house(&mut camp, foot);
     camp.colonists[0].bed = Some(head);
     camp.scan(&m);
-    assert!(camp.rt.home_beds.is_empty(), "a vanilla bed is no home any more");
     assert_eq!(camp.convert_vanilla_beds(&mut m), 1);
     for (p, part) in [(foot, "foot"), (head, "head")] {
         assert_eq!(m.block(p).id(), Some("foundry_settlements:single_bed"));
@@ -66,7 +65,7 @@ fn a_slept_in_bed_waits_and_a_player_bed_outside_a_building_is_left_alone() {
     assert_eq!(camp.convert_vanilla_beds(&mut m), 1);
     assert_eq!(m.block(own).id(), Some("minecraft:red_bed"));
     camp.scan(&m);
-    assert!(!camp.rt.home_beds.contains(&own));
+    assert!(camp.rt.home_beds.iter().any(|b| manhattan(*b, own) <= 1), "a player's vanilla bed stays a last-choice home");
 }
 
 #[test]
