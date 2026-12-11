@@ -1,0 +1,134 @@
+{
+  "asker": {
+    "works": [
+      "farm"
+    ],
+    "fallback_any": true
+  },
+  "condition": {
+    "type": "signal",
+    "name": "food_source"
+  },
+  "weight": 1.0,
+  "cooldown_days": 2,
+  "text_key": "request.foundry_settlements.food_source_text",
+  "reason_key": "request.foundry_settlements.food_source_reason",
+  "answers": [
+    {
+      "id": "field",
+      "kind": "accept",
+      "label_key": "request.foundry_settlements.answer_field",
+      "outcome_key": "request.foundry_settlements.food_source_field_outcome",
+      "effects": [],
+      "promise": {
+        "goal": {
+          "type": "building_count",
+          "building": "farm",
+          "extra": 1
+        },
+        "days": 3,
+        "text_key": "request.foundry_settlements.food_source_field_promise",
+        "kept": [
+          {
+            "type": "mood",
+            "thought": "request_kept",
+            "who": "all"
+          }
+        ],
+        "broken": [
+          {
+            "type": "mood",
+            "thought": "request_broken",
+            "who": "asker"
+          }
+        ]
+      }
+    },
+    {
+      "id": "hunt",
+      "kind": "accept",
+      "label_key": "request.foundry_settlements.answer_hunt",
+      "outcome_key": "request.foundry_settlements.food_source_hunt_outcome",
+      "effects": [],
+      "promise": {
+        "goal": {
+          "type": "building_count",
+          "building": "hunt",
+          "extra": 1
+        },
+        "days": 3,
+        "text_key": "request.foundry_settlements.food_source_hunt_promise",
+        "kept": [
+          {
+            "type": "mood",
+            "thought": "request_kept",
+            "who": "all"
+          }
+        ],
+        "broken": [
+          {
+            "type": "mood",
+            "thought": "request_broken",
+            "who": "asker"
+          }
+        ]
+      }
+    },
+    {
+      "id": "fish",
+      "kind": "accept",
+      "label_key": "request.foundry_settlements.answer_fish",
+      "outcome_key": "request.foundry_settlements.food_source_fish_outcome",
+      "effects": [],
+      "promise": {
+        "goal": {
+          "type": "building_count",
+          "building": "fish",
+          "extra": 1
+        },
+        "days": 3,
+        "text_key": "request.foundry_settlements.food_source_fish_promise",
+        "kept": [
+          {
+            "type": "mood",
+            "thought": "request_kept",
+            "who": "all"
+          }
+        ],
+        "broken": [
+          {
+            "type": "mood",
+            "thought": "request_broken",
+            "who": "asker"
+          }
+        ]
+      }
+    },
+    {
+      "id": "later",
+      "kind": "later",
+      "label_key": "request.foundry_settlements.answer_later",
+      "outcome_key": "request.foundry_settlements.answer_later_outcome",
+      "effects": [
+        {
+          "type": "mood",
+          "thought": "request_refused",
+          "who": "asker"
+        }
+      ]
+    },
+    {
+      "id": "never",
+      "kind": "never",
+      "label_key": "request.foundry_settlements.answer_never",
+      "outcome_key": "request.foundry_settlements.answer_never_outcome",
+      "effects": [
+        {
+          "type": "mood",
+          "thought": "request_refused",
+          "who": "asker"
+        }
+      ]
+    }
+  ]
+}

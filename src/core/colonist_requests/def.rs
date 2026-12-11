@@ -4,15 +4,20 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fmt;
 
-pub const SHIPPED: [(&str, &str); 4] = [
+pub const SHIPPED: [(&str, &str); 9] = [
     ("foundry_settlements:wood_inside", include_str!("../../../data/foundry_settlements/foundry_requests/wood_inside.json")),
     ("foundry_settlements:wood_outside", include_str!("../../../data/foundry_settlements/foundry_requests/wood_outside.json")),
     ("foundry_settlements:mine", include_str!("../../../data/foundry_settlements/foundry_requests/mine.json")),
     ("foundry_settlements:haul_hut", include_str!("../../../data/foundry_settlements/foundry_requests/haul_hut.json")),
+    ("foundry_settlements:stop_food_tired", include_str!("../../../data/foundry_settlements/foundry_requests/stop_food_tired.json")),
+    ("foundry_settlements:stop_food_sick", include_str!("../../../data/foundry_settlements/foundry_requests/stop_food_sick.json")),
+    ("foundry_settlements:stop_food_raw", include_str!("../../../data/foundry_settlements/foundry_requests/stop_food_raw.json")),
+    ("foundry_settlements:food_source", include_str!("../../../data/foundry_settlements/foundry_requests/food_source.json")),
+    ("foundry_settlements:cook_hut", include_str!("../../../data/foundry_settlements/foundry_requests/cook_hut.json")),
 ];
 
 pub const KNOWN_CONDITIONS: [&str; 9] = ["signal", "colonists_at_least", "building_below", "all", "seen", "wealth_at_least", "skilled", "trait_among", "no_direction"];
-pub const KNOWN_EFFECTS: [&str; 6] = ["mood", "set_wood", "set_mine", "mine_spot", "set_direction", "ignore_way"];
+pub const KNOWN_EFFECTS: [&str; 8] = ["mood", "set_wood", "set_mine", "mine_spot", "set_direction", "ignore_way", "forbid_food", "allow_food"];
 pub const KNOWN_GOALS: [&str; 2] = ["building_count", "colonists_at_least"];
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -55,6 +60,10 @@ pub enum Effect {
     SetDirection { direction: String, #[serde(default)] lost: Vec<String> },
     /// The way of the asker goes unheard.
     IgnoreWay { direction: String },
+    /// Takes the food the request is about off the colony's eating list.
+    ForbidFood {},
+    /// Puts it back.
+    AllowFood {},
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

@@ -82,6 +82,7 @@ pub mod evolution;
 pub mod expansion;
 pub mod exposure;
 pub mod factions;
+pub mod diet;
 pub mod food;
 pub mod goodwill;
 pub mod world_file;

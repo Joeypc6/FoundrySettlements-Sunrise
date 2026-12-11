@@ -1,0 +1,59 @@
+{
+  "asker": {
+    "works": [],
+    "fallback_any": true
+  },
+  "condition": {
+    "type": "signal",
+    "name": "food_raw"
+  },
+  "weight": 1.0,
+  "cooldown_days": 2,
+  "text_key": "request.foundry_settlements.stop_food_text",
+  "reason_key": "request.foundry_settlements.stop_food_raw_reason",
+  "answers": [
+    {
+      "id": "stop",
+      "kind": "accept",
+      "label_key": "request.foundry_settlements.answer_stop_food",
+      "outcome_key": "request.foundry_settlements.stop_food_outcome",
+      "effects": [
+        {
+          "type": "forbid_food"
+        }
+      ]
+    },
+    {
+      "id": "later",
+      "kind": "later",
+      "label_key": "request.foundry_settlements.answer_later",
+      "outcome_key": "request.foundry_settlements.answer_later_outcome",
+      "effects": [
+        {
+          "type": "allow_food"
+        },
+        {
+          "type": "mood",
+          "thought": "request_refused",
+          "who": "asker"
+        }
+      ]
+    },
+    {
+      "id": "never",
+      "kind": "never",
+      "label_key": "request.foundry_settlements.answer_never",
+      "outcome_key": "request.foundry_settlements.answer_never_outcome",
+      "effects": [
+        {
+          "type": "allow_food"
+        },
+        {
+          "type": "mood",
+          "thought": "request_refused",
+          "who": "asker"
+        }
+      ]
+    }
+  ]
+}

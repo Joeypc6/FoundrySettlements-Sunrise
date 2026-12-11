@@ -21,6 +21,8 @@ pub enum AskClick {
     Change { kind: String, answer: String },
     /// Ends the running colony direction early, at a price.
     EndDirection,
+    /// Allow or forbid one food for the colony.
+    Food { item: String },
 }
 
 fn text_of(def: &RequestDef, name: &str, detail: &str) -> Txt {
@@ -105,6 +107,13 @@ pub fn view(camp: &Camp, viewer: u128, reg: &Registry, scroll: u16) -> Option<(V
                 b.button(None, label, None, Click::Ask(AskClick::Change { kind: def.id.clone(), answer: a.id.clone() }), true, false);
             }
         }
+    }
+    b.push(Row::Header(Txt::key("screen.foundry_settlements.asks_food")));
+    b.push(Row::text(Txt::key("screen.foundry_settlements.asks_food_hint"), Tone::Muted));
+    for food in crate::core::food::FOODS.iter().filter(|f| f.colonist_edible) {
+        let state = if camp.diet.forbids(food.id) { "screen.foundry_settlements.asks_food_forbidden" } else { "screen.foundry_settlements.asks_food_allowed" };
+        let label = Txt::Key { key: state.into(), args: vec![Txt::key(&crate::core::diet::item_key(food.id))] };
+        b.button(None, label, None, Click::Ask(AskClick::Food { item: food.id.to_owned() }), true, false);
     }
     let title = Txt::key("screen.foundry_settlements.asks_title");
     let sub = Txt::Key { key: "screen.foundry_settlements.asks_sub".into(), args: vec![Txt::lit(book.open.len().to_string()), Txt::lit(book.promises.len().to_string())] };
