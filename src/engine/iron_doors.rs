@@ -55,6 +55,32 @@ pub fn block_changed(p: Pos) {
     if let Some(cache) = cache.as_mut() {
         evict(cache, p);
     }
+    drop(cache);
+    dead(&FAILED, |d| evict(d, p));
+    dead(&BAD, |d| evict(d, p));
+}
+
+type Dead = HashMap<(LevelRef, Pos), u64>;
+/// Doors given up on and controls that did nothing, for every colonist, until when.
+static FAILED: Mutex<Option<Dead>> = Mutex::new(None);
+static BAD: Mutex<Option<Dead>> = Mutex::new(None);
+
+fn dead<T>(list: &'static Mutex<Option<Dead>>, f: impl FnOnce(&mut Dead) -> T) -> T {
+    f(list.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(HashMap::new))
+}
+
+fn is_dead<L: Eq + Hash>(list: &HashMap<(L, Pos), u64>, level: L, p: Pos, now: u64) -> bool {
+    list.get(&(level, p)).is_some_and(|until| *until > now)
+}
+
+/// Whether the door part at `p` (either half of a door) was given up on.
+fn door_failed<L: Eq + Hash + Copy>(list: &HashMap<(L, Pos), u64>, level: L, p: Pos, now: u64) -> bool {
+    [p, [p[0], p[1] - 1, p[2]], [p[0], p[1] + 1, p[2]]].iter().any(|k| is_dead(list, level, *k, now))
+}
+
+/// What is left of `found` once the controls that did nothing are dropped.
+fn usable<L: Eq + Hash + Copy>(found: &[Candidate], bad: &HashMap<(L, Pos), u64>, level: L, now: u64) -> Vec<Candidate> {
+    found.iter().filter(|c| !is_dead(bad, level, c.pos, now)).copied().collect()
 }
 
 fn evict<L: Eq + Hash, V>(cache: &mut HashMap<(L, Pos), V>, p: Pos) {
@@ -157,7 +183,12 @@ fn plate_here(host: &dyn Host, level: LevelRef, p: Pos) -> bool {
 
 /// Whether a colonist may walk through a shut iron door or trapdoor at `p` by working something near it.
 pub fn passable(host: &dyn Host, level: LevelRef, p: Pos) -> bool {
-    !candidates(host, level, p).is_empty()
+    let now = NOW.load(Ordering::Relaxed);
+    if dead(&FAILED, |d| door_failed(d, level, p, now)) {
+        return false;
+    }
+    let found = candidates(host, level, p);
+    !dead(&BAD, |d| usable(&found, d, level, now)).is_empty()
 }
 
 /// What `IronWork` needs of the world; the game's own or a test's.
@@ -169,6 +200,9 @@ trait Site {
     fn within_reach(&self, p: Pos) -> bool;
     fn on_plate(&self, plate: Pos) -> bool;
     fn use_control(&mut self, p: Pos) -> bool;
+    fn bad(&self, control: Pos, now: u64) -> bool;
+    fn mark_bad(&mut self, control: Pos, until: u64);
+    fn mark_failed(&mut self, door: Pos, until: u64);
 }
 
 struct Attempt {
@@ -189,10 +223,6 @@ struct Try {
 #[derive(Default)]
 pub struct IronWork {
     tries: HashMap<Pos, Try>,
-    /// Doors it gave up on, until when.
-    failed: HashMap<Pos, u64>,
-    /// Controls that did nothing for it, until when.
-    bad: HashMap<Pos, u64>,
     owe: Vec<Owe>,
 }
 
@@ -211,16 +241,8 @@ struct Step {
 }
 
 impl IronWork {
-    /// Whether this colonist gave up on the door part at `p` (either half).
-    pub fn failed(&self, p: Pos) -> bool {
-        let now = NOW.load(Ordering::Relaxed);
-        [p, [p[0], p[1] - 1, p[2]], [p[0], p[1] + 1, p[2]]].iter().any(|k| self.failed.get(k).is_some_and(|until| *until > now))
-    }
-
     fn step(&mut self, site: &mut dyn Site, knocks: &[Pos], now: u64) -> Step {
         let mut step = Step::default();
-        self.failed.retain(|_, until| *until > now);
-        self.bad.retain(|_, until| *until > now);
         for door in self.tries.keys().copied().collect::<Vec<_>>() {
             let Some(t) = self.tries.get_mut(&door) else { continue };
             if let Some((control, at, switched_on)) = t.attempt.as_ref().map(|a| (a.control, a.at, a.switched_on)) {
@@ -229,9 +251,8 @@ impl IronWork {
                     continue;
                 }
                 if now.saturating_sub(at) >= VERIFY_TICKS {
-                    self.bad.insert(control, now + FORGET_TICKS);
-                    if switched_on {
-                        site.use_control(control);
+                    site.mark_bad(control, now + FORGET_TICKS);
+                    if switched_on && site.use_control(control) {
                         self.owe.push(Owe::Cancel(control));
                     }
                     t.attempt = None;
@@ -245,7 +266,7 @@ impl IronWork {
             let t = self.tries.entry(door).or_insert(Try { first: now, seen: now, uses: 0, attempt: None, plate_since: None });
             t.seen = now;
             if t.uses >= GIVE_UP_USES || now.saturating_sub(t.first) >= GIVE_UP_TICKS {
-                self.give_up(door, now, &mut step);
+                self.give_up(site, door, now, &mut step);
                 continue;
             }
             if t.attempt.is_some() {
@@ -253,14 +274,14 @@ impl IronWork {
             }
             let mut usable = false;
             for c in site.candidates(door) {
-                if self.bad.contains_key(&c.pos) {
+                if site.bad(c.pos, now) {
                     continue;
                 }
                 let t = self.tries.get_mut(&door).expect("entry made above");
                 let Some(kind) = site.control(c.pos) else { continue };
                 match kind {
                     Control::Lever { powered: true } | Control::Button { powered: true } => {
-                        self.bad.insert(c.pos, now + FORGET_TICKS);
+                        site.mark_bad(c.pos, now + FORGET_TICKS);
                     }
                     Control::Lever { powered: false } | Control::Button { powered: false } => {
                         usable = true;
@@ -294,14 +315,14 @@ impl IronWork {
                 }
             }
             if !usable {
-                self.give_up(door, now, &mut step);
+                self.give_up(site, door, now, &mut step);
             }
         }
         step
     }
 
-    fn give_up(&mut self, door: Pos, now: u64, step: &mut Step) {
-        self.failed.insert(door, now + FORGET_TICKS);
+    fn give_up(&mut self, site: &mut dyn Site, door: Pos, now: u64, step: &mut Step) {
+        site.mark_failed(door, now + FORGET_TICKS);
         self.tries.remove(&door);
         step.gave_up = true;
     }
@@ -352,11 +373,20 @@ impl Site for Real<'_> {
         let eye = self.eye();
         super::world::use_block(self.host, self.level, eye, p).is_ok()
     }
+    fn bad(&self, control: Pos, now: u64) -> bool {
+        dead(&BAD, |d| is_dead(d, self.level, control, now))
+    }
+    fn mark_bad(&mut self, control: Pos, until: u64) {
+        dead(&BAD, |d| d.insert((self.level, control), until));
+    }
+    fn mark_failed(&mut self, door: Pos, until: u64) {
+        dead(&FAILED, |d| d.insert((self.level, door), until));
+    }
 }
 
 /// One tick of a colonist's iron-door work; returns a plate to stand on and whether to search again.
 pub fn work(iron: &mut IronWork, host: &mut dyn ServerHost, level: LevelRef, entity: EntityRef, at: Vec3, knocks: &[Pos], now: u64) -> (Option<Pos>, bool) {
-    if knocks.is_empty() && iron.tries.is_empty() && iron.failed.is_empty() && iron.bad.is_empty() {
+    if knocks.is_empty() && iron.tries.is_empty() {
         return (None, false);
     }
     let step = iron.step(&mut Real { host, level, entity, at }, knocks, now);
@@ -392,6 +422,7 @@ fn restore_due(since: u64, now: u64, clear: bool) -> bool {
 
 /// Switches back the levers colonists left on, every few ticks; `walkers` are the entities now on their way.
 pub fn settle(host: &mut dyn ServerHost, level: LevelRef, now: u64, camps: &[Camp], walkers: &[EntityRef]) {
+    tick(now);
     if now % 10 != 0 || owed(|o| o.is_empty()) {
         return;
     }
@@ -445,11 +476,14 @@ mod tests {
         works: bool,
         uses: Vec<Pos>,
         on_plate: bool,
+        undo_refused: bool,
+        bad: HashMap<Pos, u64>,
+        failed: HashMap<Pos, u64>,
     }
 
     impl Fake {
         fn new(cands: Vec<Candidate>) -> Fake {
-            Fake { at: [7.5, 5.0, 10.5], cands, open: false, lever_on: false, reach: true, works: true, uses: Vec::new(), on_plate: false }
+            Fake { at: [7.5, 5.0, 10.5], cands, open: false, lever_on: false, reach: true, works: true, uses: Vec::new(), on_plate: false, undo_refused: false, bad: HashMap::new(), failed: HashMap::new() }
         }
     }
 
@@ -476,12 +510,24 @@ mod tests {
             self.on_plate
         }
         fn use_control(&mut self, p: Pos) -> bool {
+            if self.undo_refused && !self.uses.is_empty() {
+                return false;
+            }
             self.uses.push(p);
             self.lever_on = !self.lever_on;
             if self.works {
                 self.open = self.lever_on;
             }
             true
+        }
+        fn bad(&self, control: Pos, now: u64) -> bool {
+            self.bad.get(&control).is_some_and(|u| *u > now)
+        }
+        fn mark_bad(&mut self, control: Pos, until: u64) {
+            self.bad.insert(control, until);
+        }
+        fn mark_failed(&mut self, door: Pos, until: u64) {
+            self.failed.insert(door, until);
         }
     }
 
@@ -502,7 +548,7 @@ mod tests {
         for now in 0..60 {
             gave_up |= iron.step(&mut site, &[DOOR], now).gave_up;
         }
-        assert!(gave_up && iron.failed(DOOR));
+        assert!(gave_up && site.failed.contains_key(&DOOR));
         assert_eq!(site.uses, vec![LEVER, LEVER], "used once, switched back once");
         assert!(!site.lever_on);
     }
@@ -589,15 +635,55 @@ mod tests {
     }
 
     #[test]
-    fn what_one_colonist_gave_up_on_is_open_to_another() {
+    fn a_door_given_up_on_is_dead_to_everyone_in_its_level_until_it_expires() {
+        let mut failed: HashMap<(u8, Pos), u64> = HashMap::new();
+        failed.insert((0, DOOR), 700);
+        assert!(door_failed(&failed, 0u8, DOOR, 100));
+        assert!(door_failed(&failed, 0u8, [DOOR[0], DOOR[1] - 1, DOOR[2]], 100), "either half");
+        assert!(!door_failed(&failed, 1u8, DOOR, 100), "another level");
+        assert!(!door_failed(&failed, 0u8, DOOR, 700), "expired");
+        evict(&mut failed, [11, 5, 11]);
+        assert!(failed.is_empty(), "a block change nearby gives the door another chance");
+    }
+
+    #[test]
+    fn a_door_whose_controls_are_all_bad_is_not_passable() {
+        let found = vec![lever(false), plate()];
+        let mut bad: HashMap<(u8, Pos), u64> = HashMap::new();
+        assert_eq!(usable(&found, &bad, 0u8, 0).len(), 2);
+        bad.insert((0, LEVER), 600);
+        assert_eq!(usable(&found, &bad, 0u8, 0), vec![plate()]);
+        bad.insert((0, PLATE), 600);
+        assert!(usable(&found, &bad, 0u8, 0).is_empty());
+        assert_eq!(usable(&found, &bad, 1u8, 0).len(), 2);
+    }
+
+    #[test]
+    fn a_colonist_after_a_give_up_finds_the_bad_control_already_marked() {
         let mut site = Fake::new(vec![lever(false)]);
         site.works = false;
-        let (mut a, b) = (IronWork::default(), IronWork::default());
+        let mut first = IronWork::default();
         for now in 0..60 {
-            a.step(&mut site, &[DOOR], now);
+            first.step(&mut site, &[DOOR], now);
         }
-        assert!(a.failed(DOOR) && a.failed([DOOR[0], DOOR[1] + 1, DOOR[2]]));
-        assert!(!b.failed(DOOR));
+        let uses = site.uses.len();
+        let mut second = IronWork::default();
+        assert!(second.step(&mut site, &[DOOR], 61).gave_up);
+        assert_eq!(site.uses.len(), uses, "no second try at the dead lever");
+    }
+
+    #[test]
+    fn a_refused_undo_keeps_the_lever_owed() {
+        let mut site = Fake::new(vec![lever(false)]);
+        site.works = false;
+        site.undo_refused = true;
+        let mut iron = IronWork::default();
+        for now in 0..=VERIFY_TICKS {
+            iron.step(&mut site, &[DOOR], now);
+        }
+        assert!(site.lever_on);
+        assert!(iron.owe.iter().all(|o| !matches!(o, Owe::Cancel(_))));
+        assert!(iron.owe.iter().any(|o| matches!(o, Owe::Add(LEVER, DOOR))));
     }
 
     #[test]

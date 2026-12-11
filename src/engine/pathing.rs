@@ -141,11 +141,10 @@ pub fn walk_with_caution(host: &mut dyn ServerHost, level: LevelRef, entity: Ent
     let recovering = follow.swimming;
     let target = follow.recovery.unwrap_or(goal);
     super::iron_doors::tick(now);
-    let failed = std::mem::take(&mut follow.iron);
-    let (order, doors) = follow.walker.drive_with_traversal(&|p| cell_for(&*host, level, p, Some(&failed)), at, target, now, recovery_traversal(traversal, recovering));
+    let mut iron = std::mem::take(&mut follow.iron);
+    let (order, doors) = follow.walker.drive_with_traversal(&|p| cell(&*host, level, p), at, target, now, recovery_traversal(traversal, recovering));
     follow.own = follow.swimming || cautious || order != Order::Vanilla;
     let knocks = follow.walker.take_knocks();
-    let mut iron = failed;
     let (stand, gave_up) = super::iron_doors::work(&mut iron, host, level, entity, at, &knocks, now);
     if gave_up {
         follow.walker.repath();
@@ -334,11 +333,6 @@ mod movement_tests {
 }
 
 pub(super) fn cell(host: &dyn Host, level: LevelRef, p: Pos) -> Cell {
-    cell_for(host, level, p, None)
-}
-
-/// The cell at `p`; a colonist's own `IronWork` says which iron doors it gave up on.
-fn cell_for(host: &dyn Host, level: LevelRef, p: Pos, who: Option<&super::iron_doors::IronWork>) -> Cell {
     let Some(state) = level.block_state(host, p) else { return Cell::UNKNOWN };
     let states = host.block_states();
     if states.is_air(state) == Some(true) {
@@ -347,7 +341,7 @@ fn cell_for(host: &dyn Host, level: LevelRef, p: Pos, who: Option<&super::iron_d
     let Some(id) = state.block().id(host) else { return Cell::UNKNOWN };
     let open = states.metadata().is_some_and(|m| matches!(state.property(&*m, "open"), Ok(Some("true"))));
     let iron_door = id == "minecraft:iron_door";
-    let controlled = (iron_door || id == "minecraft:iron_trapdoor") && !open && super::iron_doors::passable(host, level, p) && !who.is_some_and(|w| w.failed(p));
+    let controlled = (iron_door || id == "minecraft:iron_trapdoor") && !open && super::iron_doors::passable(host, level, p);
     if controlled && iron_door {
         return Cell::CONTROLLED_IRON_DOOR;
     }
