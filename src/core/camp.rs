@@ -673,6 +673,8 @@ pub struct Runtime {
     /// H2-research-tree: the debug progress multiplier in percent (the `research_speed` rule; 0 = 100).
     pub research_speed: i32,
     pub reserved: HashMap<(Pos, String), u32>,
+    /// Loose stacks on stockpile zones, scanned once per game tick: the tick and the stacks.
+    pub ground_cache: std::cell::RefCell<Option<(u64, Vec<super::Loose>)>>,
     pub build_supply: super::build_supply::BuildSupply,
     pub backoff: HashMap<JobKey, (u64, Reason)>,
     /// Why an open Install bill (patient, bill) has no job: its part is missing or rotten.
@@ -744,6 +746,12 @@ pub struct Runtime {
     /// #192: when each archer last shot.
     pub shots: HashMap<ColonistId, u64>,
     pub bow_draws: super::bow_draw::Draws,
+    /// #529: until when each colonist's shield is down after an axe hit.
+    pub shield_disabled: HashMap<ColonistId, u64>,
+    /// #529: colonists whose shield is raised now.
+    pub shield_raised: std::collections::BTreeSet<ColonistId>,
+    /// #529: colonists that already hopped for the swing under way.
+    pub hopped: std::collections::BTreeSet<ColonistId>,
     /// C-downed-colonists: `(patient, carrier)` pairs being carried right now.
     pub carrying: Vec<(ColonistId, ColonistId)>,
     /// Colonists a player set down, waiting for their entity (`carried.rs`).
@@ -2021,7 +2029,8 @@ impl Camp {
     }
 
     pub(crate) fn stock_for_order(&self, w: &dyn World, item: &str, order: Option<u32>) -> u32 {
-        self.supply_containers(w).into_iter().map(|p| self.available_for_order(w, p, item, order)).sum()
+        let held: u32 = self.supply_containers(w).into_iter().map(|p| self.available_for_order(w, p, item, order)).sum();
+        if held > 0 { held } else { self.ground_available(w, item) }
     }
 
     pub fn order_missing(&self, order_id: u32) -> &[(String, u32)] {
@@ -2097,6 +2106,7 @@ impl Camp {
             super::mobs::tick(self, w, now);
             super::defence::threats(self, w);
             self.draft_threats(w);
+            self.guard_upkeep(w, now);
             self.refresh_reach(w);
         }
         let claim = super::claims::Claim::of(self);
@@ -2263,6 +2273,9 @@ impl Camp {
         );
         let mut finished = false;
         for hit in &hits {
+            if self.shield_blocks(i, w, hit, now) {
+                continue;
+            }
             let hit_kind = w.hit_kind(hit);
             let was_down = self.rt.downed.contains(&id);
             let c = &mut self.colonists[i];
@@ -2408,6 +2421,7 @@ impl Camp {
         if st.is && !was {
             self.undraft(i);
             self.rt.downed.push(id);
+            self.lower_shield(i, w);
             self.rt.crawl.insert(id, super::crawl::Crawl::new(now));
             w.set_move_speed(id, 0.0);
             w.set_downed_body(id, !self.colonists[i].asleep, false);
@@ -2910,6 +2924,7 @@ impl Camp {
         let mut order_indices: Vec<usize> = (0..self.orders.len()).collect();
         order_indices.sort_by_key(|&o| (std::cmp::Reverse(self.orders[o].rank()), self.orders[o].id));
         let mut resumed_orders: Vec<(u32, Vec<String>)> = Vec::new();
+        let mut ground_left: Option<HashMap<String, Vec<u32>>> = None;
         for o in order_indices {
             if self.orders[o].done {
                 continue;
@@ -3021,6 +3036,22 @@ impl Camp {
                     order_reserved.push((p, item.clone(), take));
                     left -= take;
                     got += take;
+                }
+                // Stacks lying on a stockpile zone count too, whole (a pickup takes the whole entity); scanned only when short.
+                if left > 0 {
+                    let stacks = ground_left.get_or_insert_with(|| {
+                        let mut by_item: HashMap<String, Vec<u32>> = HashMap::new();
+                        self.with_ground(w, |ground| ground.iter().for_each(|l| if l.count <= FETCH_STACK { by_item.entry(l.item.clone()).or_default().push(l.count) }));
+                        by_item
+                    });
+                    if let Some(stack) = stacks.get_mut(&item) {
+                        while left > 0 {
+                            let Some(n) = stack.pop() else { break };
+                            let take = n.min(left);
+                            left -= take;
+                            got += take;
+                        }
+                    }
                 }
                 if staged_n + carried_n + inflight_n + got > 0 {
                     ready_items.push(item.clone());
@@ -3705,6 +3736,7 @@ impl Camp {
         }
         if let Some(Action::Attack { target }) = self.colonists[i].task.as_ref().and_then(|t| t.stages.front()).map(|st| &st.action) {
             if self.shoot_stage(i, w, pos, *target, now) {
+                self.lower_shield(i, w);
                 return;
             }
         }
@@ -3859,32 +3891,29 @@ impl Camp {
         } else if !matches!(stage.action, Action::Attack { .. }) {
             w.stop(id);
         }
+        if let Action::Attack { target } = stage.action {
+            self.guard_tick(i, w, pos, now);
+            if self.colonists[i].task.as_ref().is_some_and(|t| t.worked == 0) {
+                self.rt.hopped.remove(&id);
+            }
+            let hopped = self.rt.hopped.contains(&id);
+            let speed = self.stage_speed(i, w, &stage, now);
+            let due = self.colonists[i].task.as_ref().is_some_and(|t| super::shield::hop_due(t.worked, w.melee_attack_pace(id) as u32, speed));
+            let target_at = self.rt.threats.iter().find(|t| t.handle == target).map(|t| t.pos);
+            if let Some(at) = target_at.filter(|_| due && !hopped) {
+                if self.crit_hop(i, w, pos, at) {
+                    self.rt.hopped.insert(id);
+                }
+            }
+        }
         // Work there for the stage's time, faster with skill, mood and traits.
-        let work = match &task.kind {
-            TaskKind::Job(k) => Some(k.work()),
-            _ => None,
-        };
         let dwell = match stage.action {
             Action::Attack { .. } => w.melee_attack_pace(id) as u32,
             _ => stage.dwell,
         };
         if dwell > 0 {
             // FIRE-F4: a blow takes the same time whatever the skill (the colony sim's firefighting has none).
-            let light_mult = w
-                .colonist_pos(id)
-                .and_then(|p| self.effective_light_level(w, block_of(p)))
-                .map_or(1.0, super::lights::work_speed_factor);
-            let speed = match stage.action {
-                Action::Beat { .. } | Action::BeatOut { .. } | Action::Splash { .. } => self.fight_speed(i),
-                _ => work.map_or(1.0, |wk| {
-                    self.colonists[i].speed(wk)
-                        * self.colonists[i].capacities().work_speed(super::body::work_class(wk))
-                        * self.poison_work(i, now)
-                        * light_mult
-                        * self.workshop_power_bonus(stage.at, wk)
-                        * super::colonist_requests::direction::work_speed(self, wk)
-                }),
-            };
+            let speed = self.stage_speed(i, w, &stage, now);
             let task = self.colonists[i].task.as_mut().expect("task checked above");
             if task.worked < dwell * 100 {
                 task.worked += (speed * 100.0) as u32;
@@ -3985,6 +4014,26 @@ impl Camp {
             }
         }
         best.map(|(_, p)| p)
+    }
+
+    /// Work done per base tick on `stage`, as a multiplier (skill, mood, body, light, poison).
+    fn stage_speed(&self, i: usize, w: &dyn World, stage: &Stage, now: u64) -> f32 {
+        let work = match self.colonists[i].task.as_ref().map(|t| &t.kind) {
+            Some(TaskKind::Job(k)) => Some(k.work()),
+            _ => None,
+        };
+        let light_mult = w.colonist_pos(self.colonists[i].id).and_then(|p| self.effective_light_level(w, block_of(p))).map_or(1.0, super::lights::work_speed_factor);
+        match stage.action {
+            Action::Beat { .. } | Action::BeatOut { .. } | Action::Splash { .. } => self.fight_speed(i),
+            _ => work.map_or(1.0, |wk| {
+                self.colonists[i].speed(wk)
+                    * self.colonists[i].capacities().work_speed(super::body::work_class(wk))
+                    * self.poison_work(i, now)
+                    * light_mult
+                    * self.workshop_power_bonus(stage.at, wk)
+                    * super::colonist_requests::direction::work_speed(self, wk)
+            }),
+        }
     }
 
     /// Does a stage's action. `Ok(true)` when the stage is done, `Ok(false)` to work it again.
@@ -4181,7 +4230,9 @@ impl Camp {
                 Ok(true)
             }
             Action::PickUp { handle } => {
-                w.pick_up(id, *handle)?;
+                if w.pick_up(id, *handle)? == 0 {
+                    return Err(Reason::NoStorageSpace);
+                }
                 Ok(true)
             }
             Action::Attack { target } => {
@@ -4197,6 +4248,8 @@ impl Camp {
                 let hunt = matches!(self.colonists[i].task.as_ref().map(|t| &t.kind), Some(TaskKind::Job(JobKey::Hunt { .. })));
                 w.mark_kill(*target, super::animals::corpse::keeps_corpse(self, hunt));
                 self.raid_ai.fates.attackers.insert(*target, id);
+                self.lower_shield(i, w);
+                self.rt.hopped.remove(&id);
                 w.attack_with_body(id, *target, &self.colonists[i].body, super::hand_use::threshold(&self.rt.rules))?;
                 Ok(false)
             }
@@ -5112,12 +5165,18 @@ impl Camp {
                         _ => vec![],
                     };
                     // In stock but out of this colonist's reach reads as no path, not as missing.
-                    let (src, n) = self.source_for_order(w, item, *pos, &staging, job_order_id).ok_or_else(|| if self.stock_for_order(w, item, job_order_id) > 0 { Reason::NoPath } else { Reason::WaitingFor(item.clone()) })?;
+                    let need = |k: &str| self.rt.build_wanted.get(k).copied().unwrap_or(0).saturating_sub(cargo.get(k).copied().unwrap_or(0)).min(FETCH_STACK);
+                    let source = self.source_for_order(w, item, *pos, &staging, job_order_id);
+                    if source.is_none() {
+                        // A pickup takes the whole stack; what the builder doesn't use is stored when it is idle.
+                        let l = self.ground_source(w, item, *pos, FETCH_STACK).ok_or_else(|| if self.stock_for_order(w, item, job_order_id) > 0 { Reason::NoPath } else { Reason::WaitingFor(item.clone()) })?;
+                        stages.push(Stage::new(block_of(l.pos), Action::PickUp { handle: l.handle }));
+                    }
+                    if let Some((src, n)) = source {
                     // As much as the order still needs, and while there the other materials it will
                     // want: MineColonies' builders carry their building's list, not one handful. While
                     // a deliverer brings them to the staging chest, a handful from the stockpile does.
                     let delivered = staging.iter().any(|s| *s != src && w.container(*s).is_some()) && self.colonists.iter().any(|c| c.id != id && c.priorities.get(Work::Haul).is_some());
-                    let need = |k: &str| self.rt.build_wanted.get(k).copied().unwrap_or(0).saturating_sub(cargo.get(k).copied().unwrap_or(0)).min(FETCH_STACK);
                     let n = n.min(if delivered { 8 } else { need(item).max(1) });
                     stages.push(self.supply_take_stage(w, src, item.clone(), n));
                     reserved.push((src, item.clone(), n));
@@ -5133,6 +5192,7 @@ impl Camp {
                         if kinds == FETCH_KINDS {
                             break;
                         }
+                    }
                     }
                 }
                 let stand = self.stand_spot(w, *pos, *stand, i);
@@ -5154,11 +5214,24 @@ impl Camp {
             Detail::Deliver { item, count, to } => {
                 let level = self.colonists[i].skill(Work::Haul);
                 let mut room = people::carry(level) + if self.research.has("Logistics") { 8 } else { 0 };
-                let (src, n) = self.source_for_order(w, item, *to, &[], job_order_id).ok_or_else(|| Reason::WaitingFor(item.clone()))?;
-                let n = n.min(*count).min(room);
-                room -= n;
-                stages.push(self.supply_take_stage(w, src, item.clone(), n));
-                reserved.push((src, item.clone(), n));
+                let (src, n) = match self.source_for_order(w, item, *to, &[], job_order_id) {
+                    Some((src, n)) => {
+                        let n = n.min(*count).min(room);
+                        stages.push(self.supply_take_stage(w, src, item.clone(), n));
+                        reserved.push((src, item.clone(), n));
+                        (src, n)
+                    }
+                    None => {
+                        let l = self.ground_source(w, item, *to, FETCH_STACK).ok_or_else(|| Reason::WaitingFor(item.clone()))?;
+                        let at = block_of(l.pos);
+                        stages.push(Stage::new(at, Action::PickUp { handle: l.handle }));
+                        (at, l.count)
+                    }
+                };
+                if n == 0 {
+                    return Err(Reason::WaitingFor(item.clone()));
+                }
+                room = room.saturating_sub(n);
                 let mut puts = vec![Stage::new(*to, Action::Put { to: *to, face: Face::Up, item: item.clone(), count: n })];
                 // Combined hauls: other open deliveries to the same place from the same container.
                 let others: Vec<Job> = self

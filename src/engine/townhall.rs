@@ -241,6 +241,11 @@ fn may_on_claim(host: &dyn ServerHost, player: u128, pos: Pos, action: Action) -
     on_claim(pos) && may(host, player, pos, action)
 }
 
+/// The claim holding `pos`, by its place in the refreshed list.
+pub(crate) fn claim_of(pos: Pos) -> Option<usize> {
+    claims::claimed_by(&CLAIMS.lock().unwrap_or_else(|e| e.into_inner()), pos)
+}
+
 /// Whether `pos` is on a colony's land.
 pub(crate) fn on_claim(pos: Pos) -> bool {
     claims::claimed_by(&CLAIMS.lock().unwrap_or_else(|e| e.into_inner()), pos).is_some()

@@ -38,6 +38,7 @@ pub mod building;
 pub mod burns;
 pub mod camp;
 pub mod attack_speed;
+pub mod ground_stock;
 pub mod loose_items;
 // KIDNAP (begin)
 pub mod births;
@@ -124,6 +125,8 @@ pub mod hostility;
 pub mod draft;
 pub mod bow_draw;
 pub mod ranged;
+pub mod shield;
+mod shield_camp;
 pub mod icebox;
 pub mod infection;
 pub mod infest;
@@ -638,6 +641,15 @@ impl Slot {
 static ARMOUR_SLOTS: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<String, Slot>>> =
     std::sync::LazyLock::new(Default::default);
 
+/// A colonist's motion state, as far as the game tells it.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Motion {
+    pub fall_distance: f64,
+    pub on_ground: bool,
+    pub climbing: bool,
+    pub in_water: bool,
+}
+
 /// One blow a colonist took, as the engine reports it (BP1).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Hit {
@@ -653,6 +665,8 @@ pub struct Hit {
     pub attacker: Option<String>,
     /// Exact body part resolved by hit-scan (melee aim ray or arrow impact); `None` falls back to coverage roll.
     pub part: Option<(body::Kind, body::Side)>,
+    /// Where the attacker stood when the blow landed, if it was known (#529: which side a shield guards).
+    pub from: Option<Vec3>,
 }
 
 /// A living thing near the camp, as the camp sees it.
@@ -808,7 +822,7 @@ impl Reason {
         match self {
             Reason::NoPath => Line::new("status.foundry_settlements.no_path", "No Path"),
             Reason::NoTool(t) => Line::new("status.foundry_settlements.no_tool", "No Tool (%s)").with(short(t)),
-            Reason::WaitingFor(i) => Line::new("status.foundry_settlements.waiting_for", "Waiting for %s").with(short(i)),
+            Reason::WaitingFor(i) => Line::new("status.foundry_settlements.waiting_for", "Waiting for %s").with(craft_permission::title(i)),
             Reason::NoStorageSpace => Line::new("status.foundry_settlements.no_storage_space", "No Storage Space"),
             Reason::Protected => Line::new("status.foundry_settlements.protected", "Protected"),
             Reason::Unloaded => Line::new("status.foundry_settlements.site_unloaded", "Site Unloaded"),
@@ -1173,6 +1187,36 @@ pub trait World {
         let _ = (c, from, velocity, arrow, weapon, wear);
         Err(Reason::Refused("shooting unsupported".into()))
     }
+    /// Where the colonist looks (degrees, Minecraft yaw); `None` where unknown.
+    fn facing_yaw(&self, c: ColonistId) -> Option<f32> {
+        let _ = c;
+        None
+    }
+    /// How the colonist moves right now (#529 crits); `None` where unknown.
+    fn motion(&self, c: ColonistId) -> Option<Motion> {
+        let _ = c;
+        None
+    }
+    /// The colonist hops (its own jump path); whether it was asked to.
+    fn hop(&mut self, c: ColonistId) -> bool {
+        let _ = c;
+        false
+    }
+    /// The colonist raises the shield in its offhand; whether it is up.
+    fn raise_shield(&mut self, c: ColonistId) -> bool {
+        let _ = c;
+        false
+    }
+    /// Lowers the raised shield; whether the game did.
+    fn lower_shield(&mut self, c: ColonistId) -> bool {
+        let _ = c;
+        false
+    }
+    /// Wears the offhand item by `amount` as the game wears it; whether it broke.
+    fn wear_offhand(&mut self, c: ColonistId, amount: i32) -> Result<bool, Reason> {
+        let _ = (c, amount);
+        Err(Reason::Refused("equipment unsupported".into()))
+    }
     /// The colonist hits the creature with what it holds; whether the hit landed.
     fn attack(&mut self, c: ColonistId, target: u64) -> Result<bool, Reason> {
         let _ = (c, target);
@@ -1193,6 +1237,8 @@ pub trait World {
         let _ = (around, radius);
         Vec::new()
     }
+    /// Whether a lying item may be taken by a colonist (old enough, no pickup delay, no target or owner).
+    fn ground_pickable(&self, _handle: u64) -> bool { true }
     /// Picks up a lying item into cargo (the colonist must be beside it); how many it took.
     fn pick_up(&mut self, c: ColonistId, handle: u64) -> Result<u32, Reason> {
         let _ = (c, handle);

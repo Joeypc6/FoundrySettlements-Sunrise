@@ -98,6 +98,10 @@ struct Mock {
     asleep: HashMap<ColonistId, Pos>,
     eaten: u32,
     equipment: HashMap<ColonistId, std::collections::BTreeMap<Slot, String>>,
+    /// #529: where colonists look, shield calls and offhand wear.
+    yaw: Option<f32>,
+    shield_lowered: Vec<ColonistId>,
+    shield_wear: Vec<i32>,
     /// The text of each gravestone laid.
     inscribed: Vec<(String, u64)>,
     /// Tainted armour: worn slots, and counts in containers and cargo.
@@ -112,6 +116,8 @@ struct Mock {
     /// Blocks broken, in order.
     broken: Vec<Pos>,
     loose: Vec<Loose>,
+    /// A pickup finds no room in the colonist's cargo.
+    pickup_full: bool,
     installed: Vec<String>,
     /// Recreation: block-state properties, the weather, whether the sky is open, items thrown.
     props: HashMap<(Pos, String), String>,
@@ -725,6 +731,20 @@ impl World for Mock {
         add(self.cargo.entry(c).or_default(), &drop, 1);
         Ok(())
     }
+    fn facing_yaw(&self, _c: ColonistId) -> Option<f32> {
+        self.yaw
+    }
+    fn raise_shield(&mut self, _c: ColonistId) -> bool {
+        true
+    }
+    fn lower_shield(&mut self, c: ColonistId) -> bool {
+        self.shield_lowered.push(c);
+        true
+    }
+    fn wear_offhand(&mut self, _c: ColonistId, amount: i32) -> Result<bool, Reason> {
+        self.shield_wear.push(amount);
+        Ok(false)
+    }
     fn equipment(&self, c: ColonistId) -> std::collections::BTreeMap<Slot, String> {
         self.equipment.get(&c).cloned().unwrap_or_default()
     }
@@ -945,6 +965,9 @@ impl World for Mock {
         self.loose.clone()
     }
     fn pick_up(&mut self, c: ColonistId, handle: u64) -> Result<u32, Reason> {
+        if self.pickup_full {
+            return Ok(0);
+        }
         let i = self.loose.iter().position(|l| l.handle == handle).ok_or(Reason::Refused("gone".into()))?;
         let l = self.loose.remove(i);
         add(self.cargo.entry(c).or_default(), &l.item, l.count);
@@ -1453,7 +1476,7 @@ fn builder_waits_with_a_reason_when_stock_is_missing() {
     let mut camp = camp_with(1, &mut m);
     camp.add_order(Blueprint::named("workshop").unwrap(), [0, 64, 0], 0, None).unwrap();
     run(&mut camp, &mut m, 200, |_, _| false);
-    assert_eq!(camp.colonists[0].status.to_english(), "Waiting for oak_planks");
+    assert_eq!(camp.colonists[0].status.to_english(), "Waiting for Oak Planks");
     assert!(camp.orders[0].blueprint.parts.iter().all(|_| true));
 }
 
@@ -2815,7 +2838,7 @@ fn mod_buildings_load_only_with_their_mod() {
 #[test]
 fn lines_render_english_and_nest() {
     let l = crate::line!("x.y", "%s: %s (%s)", "Ada", Reason::WaitingFor("minecraft:wooden_hoe".into()).line(), 3u32);
-    assert_eq!(l.to_english(), "Ada: Waiting for wooden_hoe (3)");
+    assert_eq!(l.to_english(), "Ada: Waiting for Wooden Hoe (3)");
     assert_eq!(Reason::NoTool("hoe".into()).to_string(), "No Tool (hoe)");
     assert_eq!(Reason::Refused("gone".into()).line().to_english(), "Refused: gone");
     assert_eq!(Line::joined(vec![Work::Farm.title_line(), Work::Cook.title_line()], ", ").to_english(), "Farmer, Cook");
@@ -4175,6 +4198,7 @@ mod player_recipe_tests;
 mod decor_tests;
 mod downed_fate_tests;
 mod downed_camp_tests;
+mod shield_tests;
 mod crawl_tests;
 mod escape_tests;
 mod carried_tests;

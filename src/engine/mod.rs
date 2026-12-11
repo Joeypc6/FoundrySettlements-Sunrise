@@ -95,6 +95,7 @@ pub mod part_block;
 pub mod part_item;
 pub mod legacy_bodies;
 pub mod part_player;
+pub mod iron_doors;
 pub mod pathing;
 pub mod placement;
 pub mod power;
@@ -424,6 +425,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
                 None => (hurt.damage.clone(), None, None),
             };
             let amount = hurt.fin.max(hurt.raw);
+            let from = host.entity(hurt.attacker.max(0) as u32).filter(|_| hurt.attacker > 0).and_then(|e| e.position(host));
             if hurt.fin > 0.0 || (hurt.part.is_some() && hurt.raw > 0.0) {
                 world::note_colonist_hit(
                     uuid,
@@ -434,6 +436,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
                         weapon: hurt.weapon.and_then(|k| k.id(&*host).map(str::to_owned)),
                         attacker: attacker_kind,
                         part: hurt.part,
+                        from,
                     },
                 );
             }
@@ -446,6 +449,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
         }
         // REPAIR-RP2: before the camps run (see `damage::drain`).
         damage::drain(host, level, state);
+        iron_doors::settle(host, level, time, &state.camps, &pathing::walkers());
         let hands = host.fake_player(level, FAKE_UUID, "FoundryCrew");
         if hands.is_none() {
             log::warn!("foundry: no fake player for the overworld this tick");

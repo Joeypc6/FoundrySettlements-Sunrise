@@ -129,7 +129,7 @@ fn firefighter_burns_accumulate_and_trigger_burns_quit() {
 
     // Apply repeated fire hits until accumulated burns cross BURNS_QUIT (20.0).
     for step in 0..5u64 {
-        let hit = Hit { raw: 2.0, fin: 2.0, source: "minecraft:in_fire".into(), weapon: None, attacker: None, part: None };
+        let hit = Hit { raw: 2.0, fin: 2.0, source: "minecraft:in_fire".into(), weapon: None, attacker: None, part: None, from: None };
         camp.apply_hits(idx, &mut w, vec![hit], 100 + step * 20);
     }
     let acc = camp.fires.burns.get(&cid.0).copied().unwrap_or(0.0);

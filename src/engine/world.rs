@@ -705,7 +705,12 @@ impl<'h, 'c> SunriseWorld<'h, 'c> {
         if let Some(k) = self.cargo_mut(c) {
             k.last_swing = now;
         }
+        let motion = self.motion(c);
+        let health_before = self.creature_health(e);
         let result = self.act(c, PlayerAction::Attack { target: e }, stack.clone(), point, false);
+        if let (Some(m), Some(before)) = (motion, health_before) {
+            self.crit_bonus(c, e, before, m);
+        }
         let returned = super::weapon_stats::returned_melee_stack(stack, result.as_ref().map(|r| r.held.clone()).map_err(|_| ()));
         if let Some(returned) = returned {
             let empty = {
@@ -719,6 +724,28 @@ impl<'h, 'c> SunriseWorld<'h, 'c> {
             }
         }
         result.map(|r| r.outcome == ActionOutcome::Consumed)
+    }
+
+    fn creature_health(&self, e: EntityRef) -> Option<f32> {
+        let host = self.host.borrow();
+        host.living(e)?.health(&**host)
+    }
+
+    /// #529: the vanilla 1.5x for a strike made while truly falling, done here because the scoped fake attack carries no motion.
+    fn crit_bonus(&mut self, c: ColonistId, target: EntityRef, before: f32, motion: crate::core::Motion) {
+        let Some(after) = self.creature_health(target) else { return };
+        let extra = crate::core::shield::crit_bonus(before - after, motion.fall_distance, motion.on_ground, motion.climbing, motion.in_water);
+        if extra <= 0.0 || after <= 0.0 {
+            return;
+        }
+        let Some(a) = self.entities.get(&c).copied() else { return };
+        let host = &mut **self.host.get_mut();
+        let Some(living) = host.living(target) else { return };
+        if after > extra {
+            living.set_health(host, after - extra);
+        } else {
+            let _ = target.hurt(host, "minecraft:mob_attack", 1000.0, Some(a), Some(a));
+        }
     }
 
     fn cargo_mut(&mut self, c: ColonistId) -> Option<&mut Cargo> {
@@ -2059,7 +2086,7 @@ impl World for SunriseWorld<'_, '_> {
         let drop = seen.1 - now_hp;
         *seen = (self.time, now_hp);
         if drop > 0.01 {
-            vec![Hit { raw: drop, fin: drop, source: "minecraft:generic".into(), weapon: None, attacker: None, part: None }]
+            vec![Hit { raw: drop, fin: drop, source: "minecraft:generic".into(), weapon: None, attacker: None, part: None, from: None }]
         } else {
             Vec::new()
         }
@@ -2440,6 +2467,14 @@ impl World for SunriseWorld<'_, '_> {
         out
     }
 
+    fn ground_pickable(&self, handle: u64) -> bool {
+        let Some(e) = self.creature(handle) else { return false };
+        let host = self.host.borrow();
+        let host: &dyn Host = &**host;
+        let Some(item) = host.item_entity(e) else { return false };
+        crate::core::loose_items::eligible_metadata(item.age(host), item.pickup_delay(host), item.target(host), item.owner(host).is_some())
+    }
+
     fn pick_up(&mut self, c: ColonistId, handle: u64) -> Result<u32, Reason> {
         let uuid = *self.uuids.get(&c).ok_or(Reason::Unloaded)?;
         let e = self.creature(handle).ok_or(Reason::Refused("gone".into()))?;
@@ -2531,6 +2566,61 @@ impl World for SunriseWorld<'_, '_> {
     fn attack_with_body(&mut self, c: ColonistId, target: u64, body: &crate::core::body::Body, min_efficiency: f32) -> Result<bool, Reason> {
         self.attack_equipped(c, target, Some((body, min_efficiency)))
 
+    }
+
+    fn facing_yaw(&self, c: ColonistId) -> Option<f32> {
+        let e = self.entities.get(&c).copied()?;
+        let host = self.host.borrow();
+        e.body_yaw(&**host).or_else(|| e.rotation(&**host).map(|r| r[0]))
+    }
+
+    fn motion(&self, c: ColonistId) -> Option<crate::core::Motion> {
+        let e = self.entities.get(&c).copied()?;
+        let host = self.host.borrow();
+        let host: &dyn Host = &**host;
+        Some(crate::core::Motion {
+            fall_distance: e.fall_distance(host)?,
+            on_ground: e.on_ground(host)?,
+            climbing: host.living(e).and_then(|l| l.is_climbing(host)).unwrap_or(false),
+            in_water: e.is_in_water(host).unwrap_or(false),
+        })
+    }
+
+    fn hop(&mut self, c: ColonistId) -> bool {
+        let Some(e) = self.entities.get(&c).copied() else { return false };
+        let host = &mut **self.host.get_mut();
+        host.mob(e).is_some_and(|m| m.jump(host))
+    }
+
+    fn raise_shield(&mut self, c: ColonistId) -> bool {
+        let Some(e) = self.entities.get(&c).copied() else { return false };
+        let host = &mut **self.host.get_mut();
+        let Some(living) = host.living(e) else { return false };
+        if living.is_blocking(&*host).unwrap_or(false) {
+            return true;
+        }
+        living.start_using_item(host, Hand::Off)
+    }
+
+    fn lower_shield(&mut self, c: ColonistId) -> bool {
+        let Some(e) = self.entities.get(&c).copied() else { return false };
+        let host = &mut **self.host.get_mut();
+        host.living(e).is_some_and(|l| l.release_using_item(host))
+    }
+
+    fn wear_offhand(&mut self, c: ColonistId, amount: i32) -> Result<bool, Reason> {
+        let living = self.living(c).ok_or(Reason::Unloaded)?;
+        let level = self.level;
+        let host = &mut **self.host.get_mut();
+        let stack = living.with_equipment(&*host, EquipmentSlot::OffHand, |v| v.project()).flatten().ok_or_else(|| Reason::NoTool("shield".into()))?;
+        match stack.hurt_and_break(host, level, amount, None) {
+            Ok(left) => {
+                let broke = left.is_none();
+                living.set_equipment(host, EquipmentSlot::OffHand, left).map_err(|e| Reason::Refused(format!("{e:?}")))?;
+                Ok(broke)
+            }
+            Err(e) => Err(Reason::Refused(format!("{e:?}"))),
+        }
     }
 
     fn interact(&mut self, c: ColonistId, target: u64, item: &str) -> Result<(), Reason> {
@@ -3944,6 +4034,20 @@ fn exact_probe_with_hands(host: &mut dyn ServerHost, hands: PlayerRef, pos: Pos)
             other => Reason::Refused(format!("{other:?}")),
         }
     })
+}
+
+/// Uses the block at `pos` as the crew's hands would from `eye` (a lever, a button).
+pub(super) fn use_block(host: &mut dyn ServerHost, level: LevelRef, eye: Vec3, pos: Pos) -> Result<(), Reason> {
+    let hands = host.fake_player(level, super::FAKE_UUID, "FoundryCrew").ok_or_else(|| Reason::Refused("no crew hands".into()))?;
+    let point = [pos[0] as f64 + 0.5, pos[1] as f64 + 0.5, pos[2] as f64 + 0.5];
+    let (dx, dy, dz) = (point[0] - eye[0], point[1] - eye[1], point[2] - eye[2]);
+    let yaw = (-dx).atan2(dz).to_degrees() as f32;
+    let pitch = (-dy).atan2((dx * dx + dz * dz).sqrt()).to_degrees() as f32;
+    let axis = [dx.abs(), dy.abs(), dz.abs()].iter().enumerate().fold(0, |m, (i, v)| if *v > [dx.abs(), dy.abs(), dz.abs()][m] { i } else { m });
+    let mut face = [0, 0, 0];
+    face[axis] = if [dx, dy, dz][axis] > 0.0 { -1 } else { 1 };
+    let action = PlayerAction::UseOn { hand: Hand::Main, pos, hit: BlockHit::new(point, face, false) };
+    hands.perform_action_scoped(host, action, PlayerActionSetup::new(None, eye, yaw, pitch, false)).map(|_| ()).map_err(|e| Reason::Refused(format!("{e:?}")))
 }
 
 pub(super) fn exact_placement_probe(host: &mut dyn ServerHost, level: LevelRef, pos: Pos) -> Result<(), Reason> {
