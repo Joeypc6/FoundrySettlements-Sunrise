@@ -54,7 +54,7 @@ impl Camp {
     /// Whether the colonist is asleep, being carried, eating or carrying someone: no shield raising.
     fn shield_busy(&self, i: usize) -> bool {
         let id = self.colonists[i].id;
-        matches!(self.colonists[i].task.as_ref().map(|t| &t.kind), Some(TaskKind::Sleep | TaskKind::Eat)) || self.rt.carrying.iter().any(|(p, c)| *p == id || *c == id)
+        matches!(self.colonists[i].task.as_ref().map(|t| &t.kind), Some(TaskKind::Sleep | TaskKind::Eat)) || self.colonists[i].asleep || self.rt.carrying.iter().any(|(p, c)| *p == id || *c == id)
     }
 
     /// Lowers a raised shield (swing, shot, axe hit, no hostile left, downed).
@@ -73,7 +73,7 @@ impl Camp {
                 self.rt.shield_raised.remove(&id);
                 continue;
             };
-            let keep = w.colonist_pos(id).is_some_and(|pos| !self.rt.downed.contains(&id) && self.shield_up(w, i, pos, now));
+            let keep = w.colonist_pos(id).is_some_and(|pos| !self.rt.downed.contains(&id) && !self.shield_busy(i) && self.shield_up(w, i, pos, now));
             if !keep {
                 self.lower_shield(i, w);
             }
