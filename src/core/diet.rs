@@ -201,8 +201,7 @@ impl Camp {
         let mut counts: BTreeMap<&str, (usize, ColonistId)> = BTreeMap::new();
         for c in &self.colonists {
             for (item, at) in c.meal_log.sick.iter().filter(|(_, at)| now.saturating_sub(*at) <= SICK_WINDOW) {
-                let e = counts.entry(item).or_insert((0, c.id));
-                e.0 += 1;
+                counts.entry(item).or_insert((0, c.id)).0 += 1;
             }
         }
         counts.into_iter().find(|(item, (n, _))| *n >= SICK_AFTER && !self.diet.forbids(item)).map(|(item, (_, who))| (who, item.to_owned()))

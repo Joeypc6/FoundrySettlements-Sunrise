@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::core::camp::STARVING;
+use crate::core::jobs::Action;
 use crate::core::colonist_requests::run;
 use crate::core::colonist_requests::Registry;
 use crate::core::diet::{self, MealLog};
