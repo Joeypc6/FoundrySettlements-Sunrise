@@ -64,6 +64,7 @@ pub mod chronicle;
 pub mod construction;
 pub mod corpses;
 pub mod crawl;
+pub mod escape;
 pub mod crops;
 pub mod death_thoughts;
 pub mod decor;
@@ -905,6 +906,8 @@ pub trait World {
         None
     }
     fn block(&self, p: Pos) -> BlockView;
+    /// The block at `p` as a walker meets it (collision shape, doors, ladders); `None` when only the id is known.
+    fn walk_cell(&self, _p: Pos) -> Option<pathing::Cell> { None }
     /// Sets the corpse marker [`corpses::BLOCK`] on a free floor cell at or next to `pos`
     /// ([`spill_cell`]: air above a block, never over another block, so nothing is overwritten).
     /// `Refused` for any other block or when no cell is free.

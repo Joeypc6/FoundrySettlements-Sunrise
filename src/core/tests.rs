@@ -4002,6 +4002,7 @@ mod decor_tests;
 mod downed_fate_tests;
 mod downed_camp_tests;
 mod crawl_tests;
+mod escape_tests;
 mod carried_tests;
 mod bed_feeding_tests;
 
