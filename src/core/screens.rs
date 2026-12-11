@@ -61,6 +61,8 @@ pub enum Screen {
     // KIDNAP K7b (begin): drawn parchment rumour letter (no side tabs).
     Letter(u32),
     // KIDNAP K7b (end)
+    /// #682: the colonists' requests, promises and past answers.
+    Asks,
     // W1-abandoned
     Reactivate { pos: super::Pos },
     /// The work priority grid (`ui::work`).
@@ -151,6 +153,8 @@ pub enum Click {
     // ANIMALS
     Animal(super::animals::AnimalClick),
     Mob(super::mobs::MobClick),
+    /// #682: answer or change a colonist's request (the server resolves it with the loaded request kinds).
+    Ask(super::colonist_requests::ui::AskClick),
     // FACTIONS-EVO U1 (begin)
     FactionGift { faction: u8 },
     // FACTIONS-EVO U1 (end)
@@ -238,6 +242,8 @@ pub struct Live {
     /// Live pack animal state for the Pack page (`core/mobs/ui_pack.rs`).
     pub pack: Option<super::mobs::ui_pack::PackLive>,
     pub herd: Vec<super::animals::ui_tab::HerdLive>,
+    /// The loaded request kinds (the window's texts); the shipped ones when `None`.
+    pub asks: Option<std::sync::Arc<super::colonist_requests::Registry>>,
 }
 
 /// The materials of one hut's actions: the next level (Upgrade) and the standing building (Repair, Remove).
@@ -505,6 +511,7 @@ fn apply_click(camp: &mut Camp, player: u128, screen: Screen, click: &Click, rig
         }
         Click::Op(op) => super::operations::apply_click(camp, op, right, screen),
         Click::Animal(click) => super::animals::ui_tab::apply(camp, screen, click),
+        Click::Ask(_) => Some(screen),
         Click::Mob(click) => match click {
             super::mobs::MobClick::PackLoad { .. } | super::mobs::MobClick::PackUnload { .. } => super::mobs::ui_pack::apply(camp, screen, click),
             _ => super::mobs::ui_golems::apply(camp, screen, click),

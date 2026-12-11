@@ -627,11 +627,10 @@ pub struct Runtime {
     pub cure_candidates: Vec<(u64, u128)>,
     pub cure_held: std::collections::BTreeSet<u128>,
     pub colony_chest_scan: super::colony_chests::Scan,
-    /// #333: wild trees found so far, the scan row, and asks waiting to be shown (scope, colonist name).
+    /// #333: wild trees found so far and the scan row.
     pub wood_found: Vec<Pos>,
     pub wood_row: i32,
-    pub wood_asks: Vec<(super::wood_permission::Scope, String)>,
-    pub mine_asks: Vec<(String, String)>,
+    pub asks: super::colonist_requests::RequestRt,
     /// B-corpses: graves in the camp's radius, the colonist carrying each lifted corpse, who saw which
     /// corpse when, records whose blocks are still to be taken away, the world-check cursor.
     pub graves: Vec<Pos>,
@@ -962,6 +961,9 @@ pub struct Camp {
     /// #511: the player's answer to starting a mine for a missing build material.
     #[serde(default)]
     pub mining: super::mine_ask::Rules,
+    /// #682: colonists' requests, promises and their log.
+    #[serde(default, skip_serializing_if = "super::colonist_requests::RequestBook::is_empty")]
+    pub asks: super::colonist_requests::RequestBook,
     /// Legacy invited players: migrated to Officers in `permissions` on load, then empty (H2).
     #[serde(default)]
     pub members: Vec<u128>,
@@ -1209,6 +1211,7 @@ impl Camp {
             stumps: Vec::new(),
             wood: Default::default(),
             mining: Default::default(),
+            asks: Default::default(),
             members: Vec::new(),
             claim_radius: super::claims::CLAIM_RADIUS,
             permissions: super::permissions::Permissions::defaults(),
