@@ -25,6 +25,9 @@ pub struct OpenRequest {
     /// What the request is about (a food's item id); may be empty.
     #[serde(default)]
     pub subject: String,
+    /// Craft permission data shown in the request text; old requests have no attached data.
+    #[serde(default)]
+    pub craft: Option<super::super::craft_orders::CraftAsk>,
     pub raised: u64,
 }
 
