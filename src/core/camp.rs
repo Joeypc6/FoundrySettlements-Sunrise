@@ -623,6 +623,7 @@ pub use super::research_tree::Research;
 /// The camp's runtime state: rebuilt after load.
 #[derive(Clone, Debug, Default)]
 pub struct Runtime {
+    pub rising: Vec<super::mobs::risen::Rise>,
     pub cure_no_doctor_notified: bool,
     pub cure_candidates: Vec<(u64, u128)>,
     pub cure_held: std::collections::BTreeSet<u128>,
@@ -1081,6 +1082,13 @@ pub struct Camp {
     // VILLAGES-V2: infected colonists turning, roaming as zombies, or cured awaiting hire.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub infected: Vec<super::infected::Infected>,
+    /// MOBS D1: the dead who stand up as mobs, and the days (plus one) of the last dusk warning and night roll.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub risen: Vec<super::mobs::risen::RisenRecord>,
+    #[serde(default)]
+    pub risen_warned: u64,
+    #[serde(default)]
+    pub risen_night: u64,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub cures: Vec<super::mobs::cure::Treatment>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -1248,6 +1256,9 @@ impl Camp {
             pens: BTreeMap::new(),
             troughs: Default::default(),
             infected: Vec::new(),
+            risen: Vec::new(),
+            risen_warned: 0,
+            risen_night: 0,
             cures: Vec::new(),
             golem_orders: Vec::new(),
             mob_events: Default::default(),

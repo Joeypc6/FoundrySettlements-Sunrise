@@ -421,9 +421,11 @@ impl Hooks for Mod {
     }
 
     /// What colonists wear and hold never drops by itself: it stays on the corpse (`engine::colonist_died`).
-    fn get_equipment_drop_chance(&self, _host: &mut dyn ServerHost, event: &mut GetEquipmentDropChanceEvent<'_>) {
+    fn get_equipment_drop_chance(&self, host: &mut dyn ServerHost, event: &mut GetEquipmentDropChanceEvent<'_>) {
         if event.kind == engine::COLONIST {
             event.chance = 0.0;
+        } else if host.entity(event.entity).and_then(|e| e.tags(&*host)).is_some_and(|t| t.contains(crate::core::mobs::TAG_RISEN)) {
+            event.chance = 1.0;
         }
     }
 
