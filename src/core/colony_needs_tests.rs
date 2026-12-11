@@ -334,3 +334,47 @@ fn the_suggested_place_is_free_clear_of_other_plots_and_reachable() {
 fn nowhere_to_stand_means_no_suggestion() {
     assert!(suggest_spot(&camp(), &Flat(false), Work::Smith).is_none());
 }
+
+#[test]
+fn the_upgrade_goes_to_the_highest_hut_so_the_tier_promise_can_be_kept() {
+    let reg = Registry::shipped();
+    let mut camp = camp();
+    hut(&mut camp, 1, Work::Smith, 1);
+    hut(&mut camp, 2, Work::Smith, 2);
+    staff(&mut camp, 0, 1, Work::Smith);
+    let id = open(&mut camp, &reg, "second_forge", 0);
+    run::answer(&mut camp, &reg, OWNER, id, "upgrade", 10).unwrap();
+    assert_eq!(camp.rt.asks.upgrades, vec![2], "the tier-2 forge is the one that reaches tier 3");
+}
+
+#[test]
+fn urgent_is_only_kept_while_a_promise_runs_and_orders_are_released() {
+    let reg = Registry::shipped();
+    let mut camp = camp();
+    camp.add_order(blueprint::hut(Work::Smith, 1), [10, 64, 10], 0, None).unwrap();
+    let asker = camp.colonists[0].id;
+    let id = open(&mut camp, &reg, "second_forge", 0);
+    camp.colonists.retain(|c| c.id != asker);
+    run::answer(&mut camp, &reg, OWNER, id, "build", 10).unwrap();
+    assert!(camp.asks.urgent.is_empty(), "no promise, nothing urgent");
+
+    let mut camp = self::camp();
+    let order = camp.add_order(blueprint::hut(Work::Smith, 1), [10, 64, 10], 0, None).unwrap();
+    let id = open(&mut camp, &reg, "second_forge", 0);
+    run::answer(&mut camp, &reg, OWNER, id, "build", 10).unwrap();
+    run::tick(&mut camp, &reg, 20);
+    assert!(camp.orders.iter().find(|o| o.id == order).unwrap().urgent);
+    run::tick(&mut camp, &reg, 10 * super::traders::DAY);
+    assert!(camp.asks.urgent.is_empty());
+    assert!(!camp.orders.iter().find(|o| o.id == order).unwrap().urgent, "the boost ends with the promise");
+}
+
+#[test]
+fn hospital_beds_are_not_home_beds() {
+    let mut camp = camp();
+    camp.rt.home_beds = vec![[1, 64, 1], [2, 64, 1], [3, 64, 1], [4, 64, 1]];
+    camp.rt.beds = vec![[1, 64, 1], [2, 64, 1]];
+    camp.rt.doctor_beds = vec![[1, 64, 1], [2, 64, 1]];
+    assert_eq!(super::colonist_requests::measure::beds(&camp), 2);
+    assert!(measure(&camp).iter().any(|(n, _)| *n == "no_beds"), "four adults, two real beds");
+}

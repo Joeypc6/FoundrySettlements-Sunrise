@@ -552,6 +552,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
                 };
                 camp_notices.push((player, note));
             }
+            camp_notices.extend(std::mem::take(&mut camp.rt.asks.failed));
             camp.rt.research_speed = state.rules.research_speed;
             camp.rt.trade.event_registry = Some(event_registry);
             // KIDNAP (begin)

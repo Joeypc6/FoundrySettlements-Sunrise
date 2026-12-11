@@ -59,7 +59,7 @@ pub fn measure(camp: &Camp) -> Vec<(&'static str, Option<ColonistId>)> {
         }
     }
     let sleepers = adults(camp).count();
-    if sleepers > 1 && sleepers > camp.rt.home_beds.len() {
+    if sleepers > 1 && sleepers > super::colonist_requests::measure::beds(camp) as usize {
         found.push(("no_beds", adults(camp).find(|c| c.bed.is_none()).map(|c| c.id)));
     }
     let patients: Vec<_> = camp.colonists.iter().filter(|c| c.prisoner.is_none() && c.sick).collect();
@@ -99,10 +99,8 @@ const RINGS: std::ops::RangeInclusive<i32> = 6..=40;
 const STEP: i32 = 4;
 
 /// The plot a `work` hut would hold at `origin`, with room for every later level.
-fn plot_at(work: Work, origin: Pos, rot: u8) -> (Pos, Pos) {
-    let bp = blueprint::hut(work, 1);
-    let levels: Vec<_> = (2..=blueprint::MAX_TIER).map(|t| blueprint::hut(work, t)).collect();
-    placement::footprint(&bp, origin, rot, &levels)
+fn plot_at(hut: &(blueprint::Blueprint, Vec<blueprint::Blueprint>), origin: Pos, rot: u8) -> (Pos, Pos) {
+    placement::footprint(&hut.0, origin, rot, &hut.1)
 }
 
 fn grow(plot: (Pos, Pos), by: i32) -> (Pos, Pos) {
@@ -121,6 +119,7 @@ pub fn suggest_spot(camp: &Camp, w: &dyn World, work: Work) -> Option<Pos> {
     }
     let taken: Vec<(Pos, Pos)> = camp.orders.iter().filter(|o| !o.ghosts).map(|o| o.plot()).collect();
     let radius = camp.radius.clamp(RINGS.start() + STEP, *RINGS.end());
+    let hut = (blueprint::hut(work, 1), (2..=blueprint::MAX_TIER).map(|t| blueprint::hut(work, t)).collect::<Vec<_>>());
     let mut best: Option<(i32, Pos)> = None;
     for ring in (*RINGS.start()..=radius).step_by(STEP as usize) {
         for dx in (-ring..=ring).step_by(STEP as usize) {
@@ -131,7 +130,7 @@ pub fn suggest_spot(camp: &Camp, w: &dyn World, work: Work) -> Option<Pos> {
                 let Some(origin) = traders::ground(w, heart[0] + dx, heart[2] + dz, heart[1]) else {
                     continue;
                 };
-                let plot = plot_at(work, origin, 0);
+                let plot = plot_at(&hut, origin, 0);
                 let clear = !taken.iter().any(|t| overlaps(grow(plot, 1), *t)) && !camp.restricted(origin);
                 if clear && reach.contains(&origin) && best.is_none_or(|(d, _)| ring < d) {
                     best = Some((ring, origin));

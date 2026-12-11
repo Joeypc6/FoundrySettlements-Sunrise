@@ -3340,6 +3340,8 @@
   "request.foundry_settlements.answer_hire": "Zweiten Arbeiter einstellen",
   "message.foundry_settlements.ask_suggest_spot": "Ein guter Platz dafür: %s %s %s (freier Boden, kein anderer Bauplatz, erreichbar).",
   "message.foundry_settlements.ask_no_spot": "Nahe dem Rathaus wurde kein freier, erreichbarer Boden gefunden; wähle selbst einen Platz.",
+  "message.foundry_settlements.ask_hire_failed": "Für diese Arbeit konnte niemand eingestellt werden.",
+  "message.foundry_settlements.ask_upgrade_failed": "Gerade kann keine Hütte ausgebaut werden.",
   "message.foundry_settlements.ask_unknown": "Keine solche Bitte.",
   "message.foundry_settlements.ask_denied": "Du kannst in dieser Kolonie keine Bitten beantworten.",
   "message.foundry_settlements.ask_gone": "Diese Bitte ist nicht mehr offen.",

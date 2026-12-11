@@ -76,6 +76,8 @@ pub struct RequestRt {
     pub upgrades: Vec<u32>,
     /// A player who opened the build tool for a hut of this work wants a place suggested.
     pub suggest: Vec<(u128, crate::core::Work)>,
+    /// Answers that could not do what they promised, for the player who gave them.
+    pub failed: Vec<(u128, crate::core::Line)>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -157,6 +159,7 @@ pub fn eligible<'a>(camp: &Camp, reg: &'a Registry, now: u64) -> Vec<&'a Request
     reg.all()
         .filter(|d| d.file.weight > 0.0)
         .filter(|d| !camp.asks.is_open(&d.id) && !camp.asks.never.contains(&d.id))
+        .filter(|d| !camp.asks.promises.iter().any(|p| p.kind == d.id))
         .filter(|d| off_cooldown(&camp.asks, d, now))
         .filter(|d| holds(camp, &d.file.condition, now))
         .filter(|d| pick_asker(camp, &d.file.asker, None).is_some())
@@ -192,7 +195,8 @@ fn mood(camp: &mut Camp, thought: &str, who: Who, asker: Option<ColonistId>, now
     }
 }
 
-fn apply(camp: &mut Camp, effects: &[Effect], asker: Option<ColonistId>, subject: &str, player: Option<u128>, now: u64) {
+fn apply(camp: &mut Camp, effects: &[Effect], asker: Option<ColonistId>, subject: &str, player: Option<u128>, now: u64) -> Vec<String> {
+    let mut prioritized = Vec::new();
     use crate::core::{mine_ask, wood_permission as wood};
     for effect in effects {
         match effect {
@@ -221,20 +225,27 @@ fn apply(camp: &mut Camp, effects: &[Effect], asker: Option<ColonistId>, subject
                 camp.rt.asks.suggest.extend(player.zip(work));
             }
             Effect::Prioritize { building } => {
-                camp.asks.urgent.insert(building.clone());
+                prioritized.push(building.clone());
             }
             Effect::Hire { work } => {
                 if let (Some(id), Some(work)) = (super::measure::hire_candidate(camp, work), crate::core::Work::parse(work)) {
-                    let _ = camp.hire(id, work);
+                    if let Err(line) = camp.hire(id, work) {
+                        camp.rt.asks.failed.extend(player.map(|p| (p, line)));
+                    }
+                } else {
+                    camp.rt.asks.failed.extend(player.map(|p| (p, crate::line!("message.foundry_settlements.ask_hire_failed", "Nobody could be hired for that job."))));
                 }
             }
             Effect::Upgrade { building } => {
                 if let Some(wp) = super::measure::upgradable(camp, building) {
                     camp.rt.asks.upgrades.push(wp);
+                } else {
+                    camp.rt.asks.failed.extend(player.map(|p| (p, crate::line!("message.foundry_settlements.ask_upgrade_failed", "No hut can be upgraded right now."))));
                 }
             }
         }
     }
+    prioritized
 }
 
 pub(super) fn may_answer(camp: &Camp, player: u128) -> bool {
@@ -253,9 +264,10 @@ fn settle(camp: &mut Camp, def: &RequestDef, answer: &AnswerDef, request: u32, a
         camp.asks.never.remove(&def.id);
     }
     let target = answer.promise.as_ref().map(|p| Target::of(&p.goal, camp));
-    apply(camp, &answer.effects, present, &subject, Some(player), now);
+    let prioritized = apply(camp, &answer.effects, present, &subject, Some(player), now);
     let mut result = Outcome::Answered;
     if let (Some(promise), Some(target), Some(_)) = (&answer.promise, target, present) {
+        camp.asks.urgent.extend(prioritized);
         camp.asks.promises.push(Promise { request, kind: def.id.clone(), answer: answer.id.clone(), asker: asker_id, name: name.clone(), subject: subject.clone(), target, made: now, due: now + u64::from(promise.days) * DAY });
         result = Outcome::Pending;
     }
@@ -272,6 +284,12 @@ fn release_urgent(camp: &mut Camp, target: &Target) {
     let Some(building) = target.building() else { return };
     if !camp.asks.promises.iter().any(|p| p.target.building() == Some(building)) {
         camp.asks.urgent.remove(building);
+        for order in camp.orders.iter_mut().filter(|o| o.urgent && !o.done && o.blueprint.name.rsplit_once("_hut_").is_some_and(|(b, _)| b == building)) {
+            order.urgent = false;
+            if order.priority == URGENT_PRIORITY {
+                order.priority = 0;
+            }
+        }
     }
 }
 

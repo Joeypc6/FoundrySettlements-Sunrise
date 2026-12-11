@@ -30,7 +30,7 @@ pub fn workers(camp: &Camp, work: &str) -> u32 {
 }
 
 pub fn beds(camp: &Camp) -> u32 {
-    camp.rt.home_beds.len() as u32
+    camp.rt.home_beds.len().saturating_sub(camp.hospital_beds().len()) as u32
 }
 
 pub fn storage(camp: &Camp) -> u32 {
@@ -51,7 +51,7 @@ pub fn hire_candidate(camp: &Camp, work: &str) -> Option<crate::core::ColonistId
     camp.colonists.iter().filter(|c| c.prisoner.is_none() && c.child_until.is_none() && c.hired.is_none() && !c.sick).max_by_key(|c| (c.skill(work), std::cmp::Reverse(c.id.0))).map(|c| c.id)
 }
 
-/// The lowest hut of `building` that may take its next level now.
+/// The highest hut of `building` that may take its next level now, so the tier goal (highest + 1) is reachable.
 pub fn upgradable(camp: &Camp, building: &str) -> Option<u32> {
-    camp.workplaces.iter().filter(|w| w.building_id() == building && crate::core::screens::hut_upgrade_gate(camp, w.id).is_ok()).min_by_key(|w| (w.tier, w.id)).map(|w| w.id)
+    camp.workplaces.iter().filter(|w| w.building_id() == building && crate::core::screens::hut_upgrade_gate(camp, w.id).is_ok()).max_by_key(|w| (w.tier, std::cmp::Reverse(w.id))).map(|w| w.id)
 }
