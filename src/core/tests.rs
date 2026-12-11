@@ -4245,3 +4245,18 @@ fn every_built_in_title_counter_has_a_place_that_records_it() {
     }
 }
 mod task_queue_tests;
+
+#[test]
+fn a_busy_worker_eats_at_hungry_not_only_at_starving() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    m.blocks.insert([2, 63, 2], BlockView::Block { id: "minecraft:farmland".into(), mature: false });
+    camp.add_zone(ZoneKind::Farm, [2, 63, 2], [2, 63, 2]).unwrap();
+    add(m.containers.get_mut(&STOCK).unwrap(), "minecraft:wheat_seeds", 4);
+    add(m.containers.get_mut(&STOCK).unwrap(), "minecraft:bread", 2);
+    camp.tick(&mut m);
+    assert!(matches!(camp.colonists[0].task.as_ref().map(|t| &t.kind), Some(TaskKind::Job(_))));
+    camp.colonists[0].hunger = 30.0;
+    camp.tick(&mut m);
+    assert!(matches!(camp.colonists[0].task.as_ref().map(|t| &t.kind), Some(TaskKind::Eat)));
+}

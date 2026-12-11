@@ -3441,7 +3441,9 @@ impl Camp {
         let kind = self.colonists[i].task.as_ref().map(|t| t.kind.clone());
         let busy_defending = matches!(kind, Some(TaskKind::Flee) | Some(TaskKind::Job(JobKey::Defend { .. })));
         // Needs preempt work: starving first, then night.
-        let hungry = self.colonists[i].hunger < STARVING || (self.colonists[i].hunger < HUNGRY && kind.is_none());
+        // A colonist on routine work eats at HUNGRY too: a builder never idle would otherwise wait for STARVING.
+        let routine = matches!(&kind, Some(TaskKind::Job(key)) if !super::fire_fighting::is_fire_work(key));
+        let hungry = self.colonists[i].hunger < STARVING || (self.colonists[i].hunger < HUNGRY && (kind.is_none() || routine));
         if hungry && !down && !busy_defending && !matches!(kind, Some(TaskKind::Eat)) {
             if let Some(task) = self.plan_eat(i, w, now) {
                 if std::mem::take(&mut self.colonists[i].asleep) {
