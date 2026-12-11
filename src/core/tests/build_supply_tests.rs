@@ -508,3 +508,128 @@ fn warehouse_container_serves_as_colony_stock_without_stockpile_zone() {
     assert_eq!(camp.order_reserved(id, "foundry_settlements:single_bed"), 1);
     assert!(camp.order_missing(id).is_empty());
 }
+
+const PLANKS: &str = "minecraft:oak_planks";
+
+fn loose_planks(handle: u64, pos: Vec3, count: u32) -> Loose {
+    Loose { handle, item: PLANKS.into(), count, pos }
+}
+
+#[test]
+fn ground_stock_counts_only_unclaimed_stacks_on_stockpile_cells() {
+    let mut m = Mock::default();
+    let camp = camp_with(1, &mut m);
+    m.loose = vec![loose_planks(1, [10.5, 64.0, 10.5], 3), loose_planks(2, [30.5, 64.0, 30.5], 9)];
+    assert_eq!(camp.ground_available(&m, PLANKS), 3);
+    assert_eq!(camp.ground_source(&m, PLANKS, [10, 64, 10], 64).map(|l| l.handle), Some(1));
+    let mut camp = camp;
+    camp.rt.claims.insert(JobKey::Collect { handle: 1 }, camp.colonists[0].id);
+    assert_eq!(camp.ground_available(&m, PLANKS), 0);
+}
+
+#[test]
+fn order_is_not_waiting_when_the_planks_lie_on_the_stockpile() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    camp.colonists[0].priorities.set(Work::Build, 1);
+    flat_floor(&mut m, [0, 64, 0], [20, 64, 20]);
+    m.loose = vec![loose_planks(1, [10.5, 64.0, 10.5], 1)];
+    let id = camp.place_order(planks_bp(1), [8, 64, 8], 0, None, &[], None).unwrap();
+    run_ticks(&mut camp, &mut m, 60);
+    assert!(!camp.order_waiting(id));
+    run_ticks(&mut camp, &mut m, 500);
+    assert!(camp.orders.iter().find(|o| o.id == id).unwrap().done);
+    assert_eq!(m.block([8, 64, 8]).id(), Some(PLANKS));
+}
+
+#[test]
+fn cancelled_order_releases_its_stock_and_task_reservations() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    camp.colonists[0].priorities.set(Work::Build, 1);
+    flat_floor(&mut m, [0, 64, 0], [20, 64, 20]);
+    add(m.containers.get_mut(&STOCK).unwrap(), PLANKS, 4);
+    camp.rt.stockpiles = vec![STOCK];
+    let id = camp.place_order(planks_bp(4), [8, 64, 8], 0, None, &[], None).unwrap();
+    run_ticks(&mut camp, &mut m, 3);
+    assert!(camp.rt.build_supply.reserved_at(STOCK, PLANKS) > 0 || camp.rt.reserved.contains_key(&(STOCK, PLANKS.to_owned())));
+    assert!(camp.cancel_order(id));
+    assert_eq!(camp.rt.build_supply.reserved_at(STOCK, PLANKS), 0);
+    assert!(!camp.rt.reserved.contains_key(&(STOCK, PLANKS.to_owned())), "an aborted job frees its reservation");
+    assert_eq!(camp.available(&m, STOCK, PLANKS), 4);
+}
+
+#[test]
+fn waiting_status_shows_the_item_display_name() {
+    assert_eq!(Reason::WaitingFor(PLANKS.into()).line().to_english(), "Waiting for Oak Planks");
+}
+
+#[test]
+fn a_stack_larger_than_the_need_is_fetched_whole_and_the_order_completes() {
+    for (stack, need) in [(8u32, 2usize), (64, 40)] {
+        let mut m = Mock::default();
+        let mut camp = camp_with(1, &mut m);
+        camp.colonists[0].priorities.set(Work::Build, 1);
+        flat_floor(&mut m, [0, 64, 0], [20, 64, 20]);
+        m.loose = vec![loose_planks(1, [10.5, 64.0, 10.5], stack)];
+        let id = camp.place_order(planks_bp(need), [8, 64, 8], 0, None, &[], None).unwrap();
+        run_ticks(&mut camp, &mut m, 5000);
+        assert!(camp.orders.iter().find(|o| o.id == id).unwrap().done, "stack {stack}, need {need}");
+        assert!(m.loose.is_empty(), "the whole stack was picked up");
+    }
+}
+
+#[test]
+fn ground_stock_is_what_is_left_after_another_orders_reservation() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    add(m.containers.get_mut(&STOCK).unwrap(), PLANKS, 4);
+    camp.rt.stockpiles = vec![STOCK];
+    m.loose = vec![loose_planks(1, [10.5, 64.0, 10.5], 3)];
+    camp.rt.build_supply.set_order(1, vec![(STOCK, PLANKS.into(), 4)], Vec::new());
+    assert_eq!(camp.available_for_order(&m, STOCK, PLANKS, Some(2)), 0);
+    assert_eq!(camp.stock_for_order(&m, PLANKS, Some(2)), 3);
+    assert_eq!(camp.stock_for_order(&m, PLANKS, Some(1)), 4, "containers cover the need, the ground is not added");
+}
+
+#[test]
+fn completed_order_releases_its_reservations() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    camp.colonists[0].priorities.set(Work::Build, 1);
+    flat_floor(&mut m, [0, 64, 0], [20, 64, 20]);
+    add(m.containers.get_mut(&STOCK).unwrap(), PLANKS, 4);
+    camp.rt.stockpiles = vec![STOCK];
+    let id = camp.place_order(planks_bp(2), [8, 64, 8], 0, None, &[], None).unwrap();
+    run_ticks(&mut camp, &mut m, 3);
+    assert!(camp.finish_order(id, 0));
+    assert_eq!(camp.rt.build_supply.reserved_at(STOCK, PLANKS), 0);
+    assert!(!camp.order_waiting(id));
+}
+
+#[test]
+fn a_pickup_with_no_room_fails_instead_of_looping() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    m.loose = vec![loose_planks(1, [10.5, 64.0, 10.5], 2)];
+    m.pickup_full = true;
+    let stages = vec![crate::core::jobs::Stage::new([10, 64, 10], crate::core::jobs::Action::PickUp { handle: 1 })];
+    camp.colonists[0].task = Some(Task::new(TaskKind::Job(JobKey::Collect { handle: 1 }), stages, Vec::new(), 0));
+    camp.run_stage(0, &mut m, [10.5, 64.0, 10.5], 1);
+    assert_eq!(m.loose.len(), 1, "the stack stays on the ground");
+    assert!(camp.colonists[0].task.is_none(), "the failed task is dropped, not retried in place");
+}
+
+#[test]
+fn delivering_a_ground_stack_beyond_the_haulers_room_does_not_underflow() {
+    use crate::core::jobs::{Action, Detail, Job};
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    camp.colonists[0].priorities.set(Work::Haul, 1);
+    m.loose = vec![loose_planks(1, [10.5, 64.0, 10.5], 64)];
+    let to = [4, 64, 4];
+    let job = Job { key: JobKey::Deliver { order: 99, item: PLANKS.into(), batch: 0 }, at: to, urgent: false, detail: Detail::Deliver { item: PLANKS.into(), count: 16, to } };
+    let task = camp.stage_job(0, &job, &m, 0).expect("the stack is fetched");
+    assert!(matches!(task.stages.front().map(|s| &s.action), Some(Action::PickUp { handle: 1 })));
+    assert_eq!(task.stages.len(), 2, "pickup and one put: nothing combined onto a full hauler");
+}

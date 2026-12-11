@@ -2425,6 +2425,14 @@ impl World for SunriseWorld<'_, '_> {
         out
     }
 
+    fn ground_pickable(&self, handle: u64) -> bool {
+        let Some(e) = self.creature(handle) else { return false };
+        let host = self.host.borrow();
+        let host: &dyn Host = &**host;
+        let Some(item) = host.item_entity(e) else { return false };
+        crate::core::loose_items::eligible_metadata(item.age(host), item.pickup_delay(host), item.target(host), item.owner(host).is_some())
+    }
+
     fn pick_up(&mut self, c: ColonistId, handle: u64) -> Result<u32, Reason> {
         let uuid = *self.uuids.get(&c).ok_or(Reason::Unloaded)?;
         let e = self.creature(handle).ok_or(Reason::Refused("gone".into()))?;
