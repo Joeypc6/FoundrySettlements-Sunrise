@@ -2399,6 +2399,46 @@ impl World for SunriseWorld<'_, '_> {
         }).collect()
     }
 
+    fn recipes_making(&self, output: &str) -> Vec<crate::core::craft_permission::Candidate> {
+        use crate::core::craft_permission::{Candidate, Station};
+        let host = self.host.borrow();
+        let mut out = Vec::new();
+        for (kind, smelt) in [("minecraft:crafting", false), ("minecraft:smelting", true)] {
+            for recipe in host.recipes_of_type(kind).iter() {
+                if recipe.results.len() != 1 || recipe.rule.is_some() { continue; }
+                let result = &recipe.results[0];
+                if result.item().id(&**host) != Some(output) { continue; }
+                let Ok(count) = u32::try_from(result.count()) else { continue };
+                let ty = recipe.json.get("type").and_then(|t| t.as_str()).unwrap_or_default();
+                let station = if smelt {
+                    Station::Furnace
+                } else {
+                    let wide = ty == "minecraft:crafting_shaped"
+                        && recipe.json.get("pattern").and_then(|p| p.as_array()).is_some_and(|rows| rows.len() > 2 || rows.iter().any(|r| r.as_str().is_some_and(|r| r.chars().count() > 2)));
+                    if wide || recipe.ingredients.len() > 4 { Station::Table } else { Station::Hand }
+                };
+                if recipe.ingredients.iter().any(|i| i.custom.is_some() || i.children.is_some() || i.rule.is_some() || i.items.is_empty()) { continue; }
+                let mut variants: Vec<BTreeMap<String, u32>> = vec![BTreeMap::new()];
+                for ingredient in &recipe.ingredients {
+                    let mut items: Vec<&String> = ingredient.items.iter().collect();
+                    items.sort();
+                    if variants.len() * items.len() > 16 { variants.clear(); break; }
+                    variants = variants.iter().flat_map(|v| items.iter().map(move |i| {
+                        let mut v = v.clone();
+                        *v.entry((*i).clone()).or_default() += 1;
+                        v
+                    })).collect();
+                }
+                for v in variants {
+                    out.push(Candidate { recipe: Recipe { inputs: v.into_iter().collect(), output: output.to_owned(), count }, station });
+                }
+            }
+        }
+        out.sort_by_key(|c| c.recipe.inputs.iter().map(|(_, n)| *n).sum::<u32>());
+        out.dedup();
+        out
+    }
+
     fn replace_cargo_item(&mut self, c: ColonistId, input: &str, output: &str) -> Result<(), Reason> {
         let host = self.host.borrow();
         let host: &dyn Host = &**host;

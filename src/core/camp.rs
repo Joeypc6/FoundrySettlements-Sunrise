@@ -632,6 +632,10 @@ pub struct Runtime {
     pub wood_row: i32,
     pub wood_asks: Vec<(super::wood_permission::Scope, String)>,
     pub mine_asks: Vec<(String, String)>,
+    /// #678: questions waiting to be shown, items already asked about, and recipes found per item.
+    pub craft_asks: Vec<super::craft_orders::CraftAsk>,
+    pub craft_asked: std::collections::BTreeSet<String>,
+    pub craft_cache: HashMap<String, Vec<super::craft_permission::Candidate>>,
     /// B-corpses: graves in the camp's radius, the colonist carrying each lifted corpse, who saw which
     /// corpse when, records whose blocks are still to be taken away, the world-check cursor.
     pub graves: Vec<Pos>,
@@ -962,6 +966,9 @@ pub struct Camp {
     /// #511: the player's answer to starting a mine for a missing build material.
     #[serde(default)]
     pub mining: super::mine_ask::Rules,
+    /// #678: which missing items colonists may craft, and the stock they never use up.
+    #[serde(default)]
+    pub crafting: super::craft_permission::CraftRules,
     /// Legacy invited players: migrated to Officers in `permissions` on load, then empty (H2).
     #[serde(default)]
     pub members: Vec<u128>,
@@ -1209,6 +1216,7 @@ impl Camp {
             stumps: Vec::new(),
             wood: Default::default(),
             mining: Default::default(),
+            crafting: Default::default(),
             members: Vec::new(),
             claim_radius: super::claims::CLAIM_RADIUS,
             permissions: super::permissions::Permissions::defaults(),

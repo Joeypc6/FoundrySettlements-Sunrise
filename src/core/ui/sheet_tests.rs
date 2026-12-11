@@ -362,6 +362,7 @@ fn orders_and_zones_open_the_work_orders_and_every_hut() {
     let (p, t) = f.sheet(Screen::Orders);
     let mut want = vec![Click::Open(Screen::WorkOrders(0))];
     want.extend(f.camp.workplaces.iter().map(|w| Click::Open(Screen::Hut(w.id))));
+    want.push(Click::Open(Screen::CraftPermissions));
     assert_eq!(clicks(&t), want);
     assert_eq!(p.tab, sheet::tab_of(Screen::Orders));
     let shown = texts(&p);

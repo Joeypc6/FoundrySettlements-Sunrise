@@ -188,6 +188,7 @@ impl Camp {
         self.plan_wild_trees(w, board);
         self.plan_mines(w, board);
         self.plan_smithing(w, board);
+        self.plan_permitted_crafts(w, board);
         self.plan_guarding(board);
         self.plan_doctoring(w, board);
         self.plan_operations(w, board);
