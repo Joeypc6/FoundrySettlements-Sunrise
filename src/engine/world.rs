@@ -2573,7 +2573,7 @@ impl World for SunriseWorld<'_, '_> {
         let Some(e) = self.entities.get(&c).copied() else { return false };
         let host = &mut **self.host.get_mut();
         let Some(living) = host.living(e) else { return false };
-        if living.is_using_item(&*host).unwrap_or(false) {
+        if living.is_blocking(&*host).unwrap_or(false) {
             return true;
         }
         living.start_using_item(host, Hand::Off)
