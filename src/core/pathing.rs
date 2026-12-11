@@ -486,11 +486,6 @@ impl Walker {
         std::mem::take(&mut self.knocks)
     }
 
-    /// Whether `p` is within the few nodes the walker is about to enter.
-    pub fn ahead_of(&self, p: Pos) -> bool {
-        self.nodes.iter().skip(self.next.saturating_sub(1)).take(3).any(|n| *n == p)
-    }
-
     fn plan(&mut self, read: &dyn Fn(Pos) -> Cell, at: Vec3, now: u64) {
         self.planned = Some(now);
         self.nodes.clear();
