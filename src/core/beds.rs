@@ -52,11 +52,17 @@ pub fn head_pos(pos: Pos, part: &str, facing: &str) -> Option<Pos> {
     Some([pos[0] + dx, pos[1], pos[2] + dz])
 }
 
+/// The other head of an intact double bed, given one of its heads.
+pub fn mate_head(w: &dyn World, head: Pos) -> Option<Pos> {
+    double::footprint(w, head)?.into_iter().find(|p| *p != head)
+}
+
 pub fn claim_pos(w: &dyn World, pos: Pos) -> Option<Pos> {
     let block = w.block(pos);
     let id = block.id()?;
     let bed = definition(id)?;
     if bed.claim_part != "head" || bed.pose_part != "head" { return None; }
+    if bed.size == 2 { double::footprint(w, pos)?; }
     let part = w.property(pos, "part")?;
     let facing = w.property(pos, "facing")?;
     let head = head_pos(pos, &part, &facing)?;

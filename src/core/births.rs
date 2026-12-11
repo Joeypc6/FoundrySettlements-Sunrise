@@ -29,6 +29,7 @@ pub fn free_home_beds(camp: &Camp) -> Vec<Pos> {
         .iter()
         .copied()
         .filter(|b| camp.rt.beds.contains(b) && !hospital.contains(b) && !camp.colonists.iter().any(|c| c.bed == Some(*b)))
+        .filter(|b| !camp.rt.bed_mates.iter().any(|(h, m)| h == b && camp.colonists.iter().any(|c| c.bed == Some(*m))))
         .collect()
 }
 

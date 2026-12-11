@@ -685,6 +685,25 @@ impl Camp {
                 changed
             }
             EffectStep::Guest { kind } => self.begin_guest_event(w, now, kind.to_kind()),
+            EffectStep::RunFunction { function } => w.event_run_function(function),
+            EffectStep::Structure { template, min_distance, max_distance } => {
+                use super::event_structures as es;
+                let center = at.unwrap_or_else(|| self.hall.unwrap_or(self.center));
+                let (lo, hi) = (min_distance.unwrap_or(es::DEFAULT_MIN_DISTANCE), max_distance.unwrap_or(es::DEFAULT_MAX_DISTANCE));
+                let protected = es::protected_boxes(self);
+                for n in 0..es::ATTEMPTS {
+                    let col = es::candidate(center, lo, hi, seed, n);
+                    let Some(spot) = super::traders::ground(w, col[0], col[2], center[1]) else { continue };
+                    let Some(size) = w.event_structure_size(template, spot) else { return false };
+                    if es::in_claim(self, spot, size)
+                        && es::safe_volume(spot, size, center, hi as i32 + size[0].max(size[2]), &protected, |_| true)
+                        && w.event_volume_empty(spot, size)
+                    {
+                        return w.event_place_structure(template, spot);
+                    }
+                }
+                false
+            }
             EffectStep::Mood { thought, raw, raw_range, duration_days, targets, area } => {
                 let origin = at.unwrap_or_else(|| self.hall.unwrap_or(self.center));
                 let mut indices: Vec<usize> = (0..self.colonists.len())
