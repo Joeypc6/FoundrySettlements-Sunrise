@@ -166,6 +166,35 @@ fn remove_clears_top_down_and_deletes_the_workplace_and_refunds_half() {
 }
 
 #[test]
+fn remove_stages_a_pickaxe_for_rock_and_leaves_other_blocks_barehanded() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    let o = order_of(&mut camp, &[([0, 0, 0], "minecraft:stone"), ([1, 0, 0], "minecraft:oak_planks")]);
+    camp.orders[0].kind = Kind::Remove;
+    fill(&mut m, &o, |_| true);
+    let mut board = Vec::new();
+    camp.plan_remove(0, &m, &mut board, 1);
+    let clears: Vec<_> = board.iter().filter_map(|job| match &job.detail {
+        Detail::Clear { tool } => Some((job.at, *tool)),
+        _ => None,
+    }).collect();
+    let uses_tool = clears.iter().any(|(at, tool)| {
+        o.blueprint.parts.iter().enumerate().any(|(i, part)| {
+            o.part_pos(i) == *at
+                && super::site::dug_with(&part.block) == Some(ToolKind::Pickaxe)
+                && *tool == Some(ToolKind::Pickaxe)
+        })
+    });
+    let barehanded = clears.iter().any(|(at, tool)| {
+        o.blueprint.parts.iter().enumerate().any(|(i, part)| {
+            o.part_pos(i) == *at && super::site::dug_with(&part.block).is_none() && tool.is_none()
+        })
+    });
+    assert!(uses_tool, "{clears:?}");
+    assert!(barehanded, "{clears:?}");
+}
+
+#[test]
 fn finishing_a_remove_order_queues_the_refund() {
     let mut m = Mock::default();
     let mut camp = camp_with(1, &mut m);
