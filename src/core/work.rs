@@ -530,7 +530,7 @@ impl Camp {
     fn plan_guarding(&self, board: &mut Vec<Job>) {
         for t in &self.rt.threats {
             let pos = block_of(t.pos);
-            if manhattan(pos, self.center) > self.radius as u32 * 2 {
+            if manhattan(pos, self.center) > self.radius as u32 * 2 || self.rt.reach.blocked.contains(&t.handle) {
                 continue;
             }
             board.push(Job { key: JobKey::Defend { target: t.handle }, at: pos, urgent: true, detail: Detail::Defend { kind: t.kind.clone(), pos } });

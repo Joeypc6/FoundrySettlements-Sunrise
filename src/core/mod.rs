@@ -110,6 +110,7 @@ pub mod hostility;
 pub mod draft;
 pub mod bow_draw;
 pub mod ranged;
+pub mod reach;
 pub mod icebox;
 pub mod infection;
 pub mod infest;
@@ -900,6 +901,10 @@ pub trait World {
     }
     /// Searches the colonist's path again.
     fn repath(&mut self, _c: ColonistId) {}
+    /// Whether a walking path leads from the colonist to `goal` (searched, bounded); `None` when the world cannot tell.
+    fn walk_check(&self, _c: ColonistId, _goal: Pos) -> Option<bool> {
+        None
+    }
     /// The last cell of the colonist's own path, when that path reaches its goal.
     fn path_end(&self, _c: ColonistId) -> Option<Vec3> {
         None

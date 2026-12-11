@@ -1036,6 +1036,15 @@ impl World for SunriseWorld<'_, '_> {
         }
     }
 
+    fn walk_check(&self, c: ColonistId, goal: Pos) -> Option<bool> {
+        let at = self.colonist_pos(c)?;
+        let traversal = self.traversal.get(&c).copied().unwrap_or(crate::core::pathing::Traversal { swim: false, climb: false });
+        let host = self.host.borrow();
+        let host: &dyn Host = &**host;
+        let read = |p: Pos| super::pathing::cell(host, self.level, p);
+        Some(crate::core::pathing::find_with_traversal(&read, at, goal, traversal).is_some())
+    }
+
     fn path_end(&self, c: ColonistId) -> Option<Vec3> {
         super::pathing::end(*self.entities.get(&c)?)
     }

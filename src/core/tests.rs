@@ -9,6 +9,8 @@ use std::collections::HashMap;
 
 #[derive(Default)]
 struct Mock {
+    /// #670: no walking path leads to a cell below this height.
+    walk_below: Option<i32>,
     sculpture_crafted: Vec<String>,
     sculpture_placed_materials: Vec<String>,
     sculpture_place_attempts: Vec<String>,
@@ -391,6 +393,9 @@ impl World for Mock {
     fn stop(&mut self, c: ColonistId) {
         self.sprinting.insert(c, false);
         self.target.remove(&c);
+    }
+    fn walk_check(&self, _c: ColonistId, goal: Pos) -> Option<bool> {
+        self.walk_below.map(|y| goal[1] >= y)
     }
     fn walk_progress(&self, c: ColonistId) -> Option<u64> {
         self.along.contains(&c).then_some(self.time)
@@ -4048,6 +4053,7 @@ mod relic_tests;
 mod bleeding_tests;
 mod raids_tests;
 mod defence_tests;
+mod reach_tests;
 mod hostility_tests;
 mod draft_tests;
 mod damage_repair_tests;

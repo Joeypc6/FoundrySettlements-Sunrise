@@ -764,6 +764,8 @@ pub struct Runtime {
     pub threats: Vec<Creature>,
     /// RAIDS R5: raiders among the threats, alerts and the rally.
     pub defence: super::defence::DefenceRt,
+    /// #670: which monsters can be fought, and the chases given up.
+    pub reach: super::reach::ReachRt,
     pub animals: Vec<(u32, Creature)>,
     /// Tools jobs asked for and nobody had.
     pub tool_demand: BTreeMap<ToolKind, u32>,
@@ -1551,6 +1553,7 @@ impl Camp {
             c.bonds.adjust_player(p, -15);
         }
         super::infected::bite(c, by, amount, now);
+        self.note_hit(id, by, now);
     }
 
     /// A player gave a colonist something (it is in the colonist's cargo already).
@@ -2026,6 +2029,7 @@ impl Camp {
                 }
             }
         }
+        self.rt.reach.now = now;
         if self.rt.last_threats.is_none_or(|t| now >= t + THREAT_EVERY || now < t) {
             self.rt.last_threats = Some(now);
             self.refresh_carried_lights(w);
@@ -2034,6 +2038,7 @@ impl Camp {
             super::mobs::tick(self, w, now);
             super::defence::threats(self, w);
             self.draft_threats(w);
+            self.refresh_reach(w);
         }
         let claim = super::claims::Claim::of(self);
         self.rt.colony_chest_scan.refresh(&mut self.colony_chests, &claim, w, now);
@@ -3339,7 +3344,7 @@ impl Camp {
             }
         }
         let kind = self.colonists[i].task.as_ref().map(|t| t.kind.clone());
-        let guarding = self.colonists[i].hired == Some(Work::Guard) && (!self.rt.threats.is_empty() || super::defence::guard_up(self, i));
+        let guarding = self.colonists[i].hired == Some(Work::Guard) && (self.rt.threats.iter().any(|t| !self.rt.reach.harmless.contains(&t.handle)) || super::defence::guard_up(self, i));
         let bedtime = self.bedtime(i, w);
         // A rescue, or tending someone who is down, is finished before bed.
         let emergency = match &kind {
@@ -3392,21 +3397,34 @@ impl Camp {
         let fleeing = matches!(c.task.as_ref().map(|t| &t.kind), Some(TaskKind::Flee));
         // A sheltering colonist stays put until the threat is well away.
         let range = (DANGER + traits::flee_extra(&c.traits)) * if fleeing { 2.0 } else { 1.0 };
-        let threat = self
-            .rt
-            .threats
-            .iter()
+        let mut near: Vec<Creature> = (self.rt.threats.iter())
             .filter(|t| !self.sparing(w, t))
             .filter(|t| {
                 let d = (t.pos[0] - pos[0]).powi(2) + (t.pos[1] - pos[1]).powi(2) + (t.pos[2] - pos[2]).powi(2);
                 d < range * range
             })
-            .min_by(|a, b| dist2(pos, block_of(a.pos)).total_cmp(&dist2(pos, block_of(b.pos))))
-            .cloned();
+            .cloned()
+            .collect();
+        near.sort_by(|a, b| dist2(pos, block_of(a.pos)).total_cmp(&dist2(pos, block_of(b.pos))));
+        let mut picked = None;
+        for t in near {
+            match self.reach_of(i, w, &t) {
+                super::reach::Reach::Ignore => {}
+                r => {
+                    picked = Some((t, r));
+                    break;
+                }
+            }
+        }
+        let (threat, reach) = match picked {
+            Some((t, r)) => (Some(t), r),
+            None => (None, super::reach::Reach::Ignore),
+        };
+        let c = &self.colonists[i];
         let react = threat.as_ref().map_or(React::CarryOn, |t| {
             let cornered = dist2(pos, block_of(t.pos)) < 2.5 * 2.5;
             let react = hostility::react(self.response_of(c), cornered, c.is_child(now), self.rt.downed.contains(&c.id));
-            if react == React::Fight && super::hand_use::check_equip(&c.body, Slot::MainHand, Some("weapon"), super::hand_use::threshold(&self.rt.rules)).is_err() { React::Flee } else { react }
+            if react == React::Fight && (reach == super::reach::Reach::Cover || super::hand_use::check_equip(&c.body, Slot::MainHand, Some("weapon"), super::hand_use::threshold(&self.rt.rules)).is_err()) { React::Flee } else { react }
         });
         match threat {
             Some(threat) if react == React::Fight => self.engage(i, &threat, now),
@@ -3585,6 +3603,13 @@ impl Camp {
                 task.repathed = false;
             }
             let timed_out = gained.is_none() && now > task.since + STUCK_TICKS;
+            if let Action::Attack { target } = stage.action {
+                if gained.is_none() && now > task.since + super::reach::GIVE_UP_TICKS {
+                    let at = [f64::from(stage.at[0]) + 0.5, f64::from(stage.at[1]), f64::from(stage.at[2]) + 0.5];
+                    self.give_up_chase(i, w, target, at, now);
+                    return;
+                }
+            }
             if (timed_out || recovery_requested) && !matches!(stage.action, Action::Attack { .. }) {
                 // MineColonies' stuck handler: a citizen that cannot walk out is moved to its work.
                 let kind = task.kind.clone();
@@ -4812,7 +4837,7 @@ impl Camp {
             // Fighting is for guards or the willing (priority set); patrols only for hired guards.
             JobKey::Plant { .. } => !matches!(&j.detail, Detail::Plant { seed } if seed == "foundry_settlements:healing_herb_seeds" && c.skill(Work::Farm) < 4),
             JobKey::Patrol { .. } => c.hired == Some(Work::Guard),
-            JobKey::Defend { .. } => self.response_of(c) == Response::Attack,
+            JobKey::Defend { target } => self.response_of(c) == Response::Attack && !self.chase_ignored(c.id, *target),
             JobKey::Breed { .. } => self.research.has("Husbandry"),
             JobKey::Craft { .. } => self.research.has("Metallurgy"),
             // BN1: the recipe's research, and a smith skilled enough.
