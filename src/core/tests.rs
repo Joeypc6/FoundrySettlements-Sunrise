@@ -4143,3 +4143,4 @@ fn survivor_counts_only_observed_living_ticks_and_keeps_partial_days() {
     camp.tick(&mut world);
     assert_eq!(camp.colonists[0].title_progress.survival_ticks, 0);
 }
+mod task_queue_tests;

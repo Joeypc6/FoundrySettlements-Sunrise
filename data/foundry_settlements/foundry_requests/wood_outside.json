@@ -1,0 +1,67 @@
+{
+  "asker": {
+    "works": [
+      "lumber"
+    ],
+    "fallback_any": true
+  },
+  "condition": {
+    "type": "signal",
+    "name": "wood_outside"
+  },
+  "weight": 1.0,
+  "cooldown_days": 1,
+  "text_key": "message.foundry_settlements.wood_ask_outside",
+  "reason_key": "request.foundry_settlements.wood_reason",
+  "answers": [
+    {
+      "id": "allow",
+      "kind": "accept",
+      "label_key": "request.foundry_settlements.answer_allow",
+      "outcome_key": "request.foundry_settlements.wood_outside_allow",
+      "effects": [
+        {
+          "type": "set_wood",
+          "scope": "outside",
+          "answer": "allow"
+        }
+      ]
+    },
+    {
+      "id": "later",
+      "kind": "later",
+      "label_key": "request.foundry_settlements.answer_later",
+      "outcome_key": "request.foundry_settlements.answer_later_outcome",
+      "effects": [
+        {
+          "type": "set_wood",
+          "scope": "outside",
+          "answer": "later"
+        },
+        {
+          "type": "mood",
+          "thought": "request_refused",
+          "who": "asker"
+        }
+      ]
+    },
+    {
+      "id": "never",
+      "kind": "never",
+      "label_key": "request.foundry_settlements.answer_never",
+      "outcome_key": "request.foundry_settlements.answer_never_outcome",
+      "effects": [
+        {
+          "type": "set_wood",
+          "scope": "outside",
+          "answer": "never"
+        },
+        {
+          "type": "mood",
+          "thought": "request_refused",
+          "who": "asker"
+        }
+      ]
+    }
+  ]
+}
