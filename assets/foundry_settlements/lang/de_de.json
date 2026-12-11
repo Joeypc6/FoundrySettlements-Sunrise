@@ -3446,5 +3446,9 @@
   "message.foundry_settlements.order_unloaded": "Dieser Block ist nicht geladen.",
   "message.foundry_settlements.order_nothing": "Dort gibt es nichts abzubauen.",
   "message.foundry_settlements.order_occupied": "Dieses Feld ist nicht leer.",
-  "message.foundry_settlements.order_added": "Blockauftrag #%s: %s %s bei %s %s %s."
+  "message.foundry_settlements.order_added": "Blockauftrag #%s: %s %s bei %s %s %s.",
+  "message.foundry_settlements.order_area_big": "Dieser Bereich umfasst %s Blöcke; das Limit ist %s.",
+  "message.foundry_settlements.order_look": "Sieh einen Block in Reichweite an oder gib eine Position an.",
+  "message.foundry_settlements.order_area_done": "Blockaufträge: %s hinzugefügt, %s übersprungen.",
+  "message.foundry_settlements.order_not_block": "%s ist kein Block und kann nicht gesetzt werden."
 }

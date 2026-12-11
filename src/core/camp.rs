@@ -3858,10 +3858,14 @@ impl Camp {
             TaskKind::Job(k) => Some(k.work()),
             _ => None,
         };
-        let dwell = match stage.action {
+        let mut dwell = match stage.action {
             Action::Attack { .. } => w.melee_attack_pace(id) as u32,
             _ => stage.dwell,
         };
+        let vanilla = self.vanilla_dig_progress(i, w, &stage);
+        if vanilla.is_some() {
+            dwell = 1;
+        }
         if dwell > 0 {
             // FIRE-F4: a blow takes the same time whatever the skill (the colony sim's firefighting has none).
             let light_mult = w
@@ -3881,7 +3885,10 @@ impl Camp {
             };
             let task = self.colonists[i].task.as_mut().expect("task checked above");
             if task.worked < dwell * 100 {
-                task.worked += (speed * 100.0) as u32;
+                task.worked += match vanilla {
+                    Some(per_tick) => (per_tick * speed * 100.0) as u32,
+                    None => (speed * 100.0) as u32,
+                };
                 // A block's last tick of work also sets it: no tick between the work and the block.
                 let build = matches!(task.kind, TaskKind::Job(ref k) if super::task_queue::queueable(k));
                 if !(build && task.worked >= dwell * 100) {
@@ -4335,6 +4342,26 @@ impl Camp {
                 Err(Reason::NoTool(min_tier.label().into()))
             }
         }
+    }
+
+    /// For a block-order break: vanilla damage per tick at the colonist's own tool and conditions, so the
+    /// stage takes one unit of progress. None for other work, or where the block's destroy time is unknown.
+    fn vanilla_dig_progress(&mut self, i: usize, w: &mut dyn World, stage: &Stage) -> Option<f32> {
+        let Action::Break { pos, tool } = &stage.action else { return None };
+        if !matches!(self.colonists[i].task.as_ref().map(|t| &t.kind), Some(TaskKind::Job(JobKey::BlockOrder { .. }))) {
+            return None;
+        }
+        let id = self.colonists[i].id;
+        let block = w.block(*pos).id().map(str::to_owned)?;
+        let held = match tool {
+            Some(kind) => match super::ores::min_tool_tier(&block) {
+                Some(tier) => self.ready_tool_tier(id, w, *kind, tier).ok(),
+                None => self.ready_tool(id, w, *kind).ok(),
+            },
+            None => None,
+        };
+        let env = w.dig_env(id, *pos, held.as_deref())?;
+        super::dig_time::progress_per_tick(&block, held.as_deref(), &env)
     }
 
     /// The colonist's tool of `kind`: in hand already, or the best one it carries put in its hand.

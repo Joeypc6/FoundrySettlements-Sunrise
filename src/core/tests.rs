@@ -260,6 +260,13 @@ struct RaidMock {
 }
 
 impl World for Mock {
+    fn hardness(&self, pos: Pos) -> Option<f32> {
+        match self.block(pos).id()? {
+            "minecraft:stone" => Some(1.5),
+            "minecraft:obsidian" => Some(50.0),
+            _ => None,
+        }
+    }
     fn ranged_target_uuid(&self, handle: u64) -> Option<u128> {
         (!self.missing_ranged_identity && self.creatures.iter().any(|c| c.handle == handle)).then_some(u128::from(handle) + self.ranged_identity_offset)
     }
@@ -2139,6 +2146,28 @@ fn a_colonist_works_a_break_order_with_the_right_tool() {
     assert!(done, "{:?} / {}", m.broken, camp.colonists[0].status);
     run(&mut camp, &mut m, 100, |c, _| c.block_orders.is_empty());
     assert!(camp.block_orders.is_empty(), "a finished order is forgotten");
+}
+
+#[test]
+fn a_block_order_breaks_at_vanilla_pace_for_the_tool_in_hand() {
+    use super::jobs::BlockOrderKind;
+    let ticks_with = |tool: &str| {
+        let mut m = Mock::default();
+        let mut camp = camp_with(1, &mut m);
+        m.blocks.insert([3, 64, 3], BlockView::Block { id: "minecraft:stone".into(), mature: false });
+        stock(&mut m, tool, 1);
+        camp.add_block_order(7, [3, 64, 3], BlockOrderKind::Break { expect: "minecraft:stone".into(), tool: Some(ToolKind::Pickaxe) }).unwrap();
+        let mut n = 0u32;
+        while m.broken.is_empty() && n < 3000 {
+            camp.tick(&mut m);
+            m.advance();
+            n += 1;
+        }
+        assert!(!m.broken.is_empty(), "{tool} never broke it: {}", camp.colonists[0].status);
+        n
+    };
+    let (wood, diamond) = (ticks_with("minecraft:wooden_pickaxe"), ticks_with("minecraft:diamond_pickaxe"));
+    assert!(wood >= diamond + 10, "wooden {wood} ticks, diamond {diamond} ticks");
 }
 
 #[test]

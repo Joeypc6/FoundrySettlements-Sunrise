@@ -1911,6 +1911,36 @@ impl World for SunriseWorld<'_, '_> {
         Ok(())
     }
 
+    fn dig_env(&self, c: ColonistId, pos: Pos, held: Option<&str>) -> Option<crate::core::dig_time::DigEnv> {
+        let _ = held;
+        let hardness = self.hardness(pos)?;
+        let mut env = crate::core::dig_time::DigEnv::plain(hardness);
+        let feet = self.colonist_pos(c)?;
+        let below = [feet[0].floor() as i32, (feet[1] - 0.05).floor() as i32, feet[2].floor() as i32];
+        env.on_ground = !self.is_water(below) && self.block(below) != BlockView::Air && feet[1] - (below[1] as f64) < 1.1;
+        let eye = [feet[0].floor() as i32, (feet[1] + 1.62).floor() as i32, feet[2].floor() as i32];
+        env.submerged = self.is_water(eye);
+        let Some(living) = self.living(c) else { return Some(env) };
+        let host = self.host.borrow();
+        let host: &dyn Host = &**host;
+        let amplifier = |id: &str| host.effect_key(id).and_then(|key| living.effect(host, key)).map(|e| e.amplifier);
+        env.haste = amplifier("minecraft:haste");
+        env.fatigue = amplifier("minecraft:mining_fatigue");
+        let enchants = |slot: EquipmentSlot, id: &str| -> u32 {
+            let Some(Some(stack)) = living.with_equipment(host, slot, |v| v.project()) else { return 0 };
+            let Some(Tag::Compound(map)) = ComponentId::new("minecraft:enchantments").and_then(|cid| ItemResource::of(&stack).component(&cid)) else { return 0 };
+            match map.get(&JavaString::from(id)) {
+                Some(Tag::Int(v)) => (*v).max(0) as u32,
+                Some(Tag::Short(v)) => (*v).max(0) as u32,
+                Some(Tag::Byte(v)) => (*v).max(0) as u32,
+                _ => 0,
+            }
+        };
+        env.efficiency = enchants(EquipmentSlot::MainHand, "minecraft:efficiency");
+        env.aqua_affinity = enchants(EquipmentSlot::Head, "minecraft:aqua_affinity") > 0;
+        Some(env)
+    }
+
     fn set_active_mining_skill(&mut self, skill: Option<u32>) {
         super::ores::set_active_mining_skill(skill);
     }
