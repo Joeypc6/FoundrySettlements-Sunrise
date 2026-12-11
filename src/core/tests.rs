@@ -74,6 +74,8 @@ struct Mock {
     /// Arrows loosed: who, and with what velocity.
     shots: Vec<(ColonistId, Vec3)>,
     shot_meta: Vec<(String, String)>,
+    crossbow_loaded: std::collections::BTreeSet<ColonistId>,
+    quick_charge: u32,
     missing_ranged_identity: bool,
     ranged_identity_offset: u128,
     ranged_profiles: HashMap<String, weapon_profiles::Profile>,
@@ -274,6 +276,23 @@ impl World for Mock {
         self.shots.push((c, velocity));
         self.shot_meta.push((arrow.to_owned(), weapon.to_owned()));
         let _ = self.wear_tool(c, weapon, wear);
+        Ok(())
+    }
+    fn crossbow_loaded(&self, c: ColonistId) -> bool { self.crossbow_loaded.contains(&c) }
+    fn crossbow_quick_charge(&self, _c: ColonistId) -> u32 { self.quick_charge }
+    fn crossbow_load(&mut self, c: ColonistId) -> Result<(), Reason> {
+        let arrow = ranged::AMMO.into_iter().find(|a| self.cargo.get(&c).is_some_and(|m| m.get(*a).is_some_and(|n| *n > 0))).ok_or_else(|| Reason::WaitingFor("arrow".into()))?;
+        self.consume(c, arrow)?;
+        self.crossbow_loaded.insert(c);
+        Ok(())
+    }
+    fn crossbow_shoot(&mut self, c: ColonistId, _from: Vec3, velocity: Vec3, weapon: &str) -> Result<(), Reason> {
+        if !self.crossbow_loaded.remove(&c) {
+            return Err(Reason::Refused("not loaded".into()));
+        }
+        self.shots.push((c, velocity));
+        self.shot_meta.push(("minecraft:arrow".to_owned(), weapon.to_owned()));
+        let _ = self.wear_tool(c, weapon, 1);
         Ok(())
     }
     fn raider_spawn(&mut self, raider: &raids::Spawn) -> Vec<u128> {

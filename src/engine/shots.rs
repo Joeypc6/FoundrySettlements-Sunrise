@@ -54,14 +54,15 @@ pub(crate) fn fire_queued(host: &mut dyn ServerHost) {
     if shots.is_empty() {
         return;
     }
+    let hands = host.fake_player(level, super::FAKE_UUID, "FoundryCrew");
     let _ = try_with_state(|state| {
         let State { camps, cargo, creatures, dirty, .. } = state;
         for shot in shots {
             let Some(camp) = camps.iter_mut().find(|c| c.by_uuid(shot.uuid) == Some(shot.id)) else { continue };
             let uuids = HashMap::from([(shot.id, shot.uuid)]);
             let entities: HashMap<_, _> = level.entity_by_uuid(&*host, EntityUuid(shot.uuid)).map(|e| (shot.id, e)).into_iter().collect();
-            let mut w = world::SunriseWorld { traversal: Default::default(), host: RefCell::new(&mut *host), level, entities, cargo: &mut *cargo, known: RefCell::new(&mut *creatures), uuids, hands: None, time, night: false, power: None };
-            let result = w.fire(shot.id, shot.from, shot.velocity, &shot.arrow, &shot.weapon, shot.wear);
+            let mut w = world::SunriseWorld { traversal: Default::default(), host: RefCell::new(&mut *host), level, entities, cargo: &mut *cargo, known: RefCell::new(&mut *creatures), uuids, hands, time, night: false, power: None };
+            let result = if crate::core::ranged::is_crossbow(&shot.weapon) { w.fire_crossbow(shot.id, shot.from, shot.velocity, &shot.weapon) } else { w.fire(shot.id, shot.from, shot.velocity, &shot.arrow, &shot.weapon, shot.wear) };
             camp.shot_resolved(shot.id, result);
             *dirty = true;
         }

@@ -744,6 +744,8 @@ pub struct Runtime {
     /// #192: when each archer last shot.
     pub shots: HashMap<ColonistId, u64>,
     pub bow_draws: super::bow_draw::Draws,
+    /// Crossbow loads under way: colonist uuid to (tick the charge began, tick last seen).
+    pub crossbow_loads: HashMap<u128, (u64, u64)>,
     /// C-downed-colonists: `(patient, carrier)` pairs being carried right now.
     pub carrying: Vec<(ColonistId, ColonistId)>,
     /// Colonists a player set down, waiting for their entity (`carried.rs`).
