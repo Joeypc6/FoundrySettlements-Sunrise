@@ -235,6 +235,7 @@ pub struct Rules {
     pub overworld_hoglins: bool,
     pub bat_guano: bool,
     pub fisher_water_life: bool,
+    #[serde(default)]
     pub undead_rise: bool,
     pub undead_rise_percent: i32,
     pub undead_rise_after_hours: i32,

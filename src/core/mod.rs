@@ -57,13 +57,16 @@ mod colony_chests_tests;
 pub mod map;
 pub mod materials;
 pub mod mine_ask;
+pub mod colonist_requests;
 pub mod colony_build;
 pub mod colony_distance;
 pub mod chores;
+pub mod loiter;
 pub mod chronicle;
 pub mod construction;
 pub mod corpses;
 pub mod crawl;
+pub mod escape;
 pub mod crops;
 pub mod death_thoughts;
 pub mod decor;
@@ -72,6 +75,7 @@ pub mod diplomacy;
 pub mod downed;
 pub mod downed_fate;
 pub mod event_registry;
+pub mod event_structures;
 pub mod evolution;
 pub mod expansion;
 pub mod exposure;
@@ -177,6 +181,7 @@ pub mod sculpture_materials;
 pub mod site;
 pub mod sites;
 pub mod stock;
+pub mod task_queue;
 pub mod surgery;
 pub mod tailoring;
 pub mod temperature;
@@ -905,6 +910,8 @@ pub trait World {
         None
     }
     fn block(&self, p: Pos) -> BlockView;
+    /// The block at `p` as a walker meets it (collision shape, doors, ladders); `None` when only the id is known.
+    fn walk_cell(&self, _p: Pos) -> Option<pathing::Cell> { None }
     /// Sets the corpse marker [`corpses::BLOCK`] on a free floor cell at or next to `pos`
     /// ([`spill_cell`]: air above a block, never over another block, so nothing is overwritten).
     /// `Refused` for any other block or when no cell is free.
@@ -1456,6 +1463,26 @@ pub trait World {
     fn event_short_circuit(&mut self, at: Pos, radius: u32) -> bool {
         let _ = (at, radius);
         true
+    }
+    /// The size of structure template `id` placed at `at`, when it is loadable and holds no command, jigsaw or structure block.
+    fn event_structure_size(&mut self, id: &str, at: Pos) -> Option<Pos> {
+        let _ = (id, at);
+        None
+    }
+    /// Whether the volume at `at` of `size` is loaded, inside the world border and all air.
+    fn event_volume_empty(&self, at: Pos, size: Pos) -> bool {
+        let _ = (at, size);
+        false
+    }
+    /// Places structure template `id` at `at` (the caller has checked the volume); whether it was placed.
+    fn event_place_structure(&mut self, id: &str, at: Pos) -> bool {
+        let _ = (id, at);
+        false
+    }
+    /// Queues datapack function `id` to run once the colony state is free; whether it was queued.
+    fn event_run_function(&mut self, id: &str) -> bool {
+        let _ = id;
+        false
     }
     fn event_crop_blight(&mut self, at: Pos, radius: u32, seed: u64) -> u32 {
         let _ = (at, radius, seed);

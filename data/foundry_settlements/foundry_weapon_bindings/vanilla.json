@@ -1,0 +1,186 @@
+[
+    {
+        "item":  "minecraft:wooden_sword",
+        "profile":  "foundry_settlements:vanilla_melee_cut"
+    },
+    {
+        "item":  "minecraft:wooden_axe",
+        "profile":  "foundry_settlements:vanilla_melee_cut"
+    },
+    {
+        "item":  "minecraft:wooden_pickaxe",
+        "profile":  "foundry_settlements:vanilla_melee_stab"
+    },
+    {
+        "item":  "minecraft:wooden_shovel",
+        "profile":  "foundry_settlements:vanilla_melee_stab"
+    },
+    {
+        "item":  "minecraft:wooden_hoe",
+        "profile":  "foundry_settlements:vanilla_melee_blunt"
+    },
+    {
+        "item":  "minecraft:wooden_spear",
+        "profile":  "foundry_settlements:vanilla_melee_stab"
+    },
+    {
+        "item":  "minecraft:stone_sword",
+        "profile":  "foundry_settlements:vanilla_melee_cut"
+    },
+    {
+        "item":  "minecraft:stone_axe",
+        "profile":  "foundry_settlements:vanilla_melee_cut"
+    },
+    {
+        "item":  "minecraft:stone_pickaxe",
+        "profile":  "foundry_settlements:vanilla_melee_stab"
+    },
+    {
+        "item":  "minecraft:stone_shovel",
+        "profile":  "foundry_settlements:vanilla_melee_stab"
+    },
+    {
+        "item":  "minecraft:stone_hoe",
+        "profile":  "foundry_settlements:vanilla_melee_blunt"
+    },
+    {
+        "item":  "minecraft:stone_spear",
+        "profile":  "foundry_settlements:vanilla_melee_stab"
+    },
+    {
+        "item":  "minecraft:copper_sword",
+        "profile":  "foundry_settlements:vanilla_melee_cut"
+    },
+    {
+        "item":  "minecraft:copper_axe",
+        "profile":  "foundry_settlements:vanilla_melee_cut"
+    },
+    {
+        "item":  "minecraft:copper_pickaxe",
+        "profile":  "foundry_settlements:vanilla_melee_stab"
+    },
+    {
+        "item":  "minecraft:copper_shovel",
+        "profile":  "foundry_settlements:vanilla_melee_stab"
+    },
+    {
+        "item":  "minecraft:copper_hoe",
+        "profile":  "foundry_settlements:vanilla_melee_blunt"
+    },
+    {
+        "item":  "minecraft:copper_spear",
+        "profile":  "foundry_settlements:vanilla_melee_stab"
+    },
+    {
+        "item":  "minecraft:iron_sword",
+        "profile":  "foundry_settlements:vanilla_melee_cut"
+    },
+    {
+        "item":  "minecraft:iron_axe",
+        "profile":  "foundry_settlements:vanilla_melee_cut"
+    },
+    {
+        "item":  "minecraft:iron_pickaxe",
+        "profile":  "foundry_settlements:vanilla_melee_stab"
+    },
+    {
+        "item":  "minecraft:iron_shovel",
+        "profile":  "foundry_settlements:vanilla_melee_stab"
+    },
+    {
+        "item":  "minecraft:iron_hoe",
+        "profile":  "foundry_settlements:vanilla_melee_blunt"
+    },
+    {
+        "item":  "minecraft:iron_spear",
+        "profile":  "foundry_settlements:vanilla_melee_stab"
+    },
+    {
+        "item":  "minecraft:golden_sword",
+        "profile":  "foundry_settlements:vanilla_melee_cut"
+    },
+    {
+        "item":  "minecraft:golden_axe",
+        "profile":  "foundry_settlements:vanilla_melee_cut"
+    },
+    {
+        "item":  "minecraft:golden_pickaxe",
+        "profile":  "foundry_settlements:vanilla_melee_stab"
+    },
+    {
+        "item":  "minecraft:golden_shovel",
+        "profile":  "foundry_settlements:vanilla_melee_stab"
+    },
+    {
+        "item":  "minecraft:golden_hoe",
+        "profile":  "foundry_settlements:vanilla_melee_blunt"
+    },
+    {
+        "item":  "minecraft:golden_spear",
+        "profile":  "foundry_settlements:vanilla_melee_stab"
+    },
+    {
+        "item":  "minecraft:diamond_sword",
+        "profile":  "foundry_settlements:vanilla_melee_cut"
+    },
+    {
+        "item":  "minecraft:diamond_axe",
+        "profile":  "foundry_settlements:vanilla_melee_cut"
+    },
+    {
+        "item":  "minecraft:diamond_pickaxe",
+        "profile":  "foundry_settlements:vanilla_melee_stab"
+    },
+    {
+        "item":  "minecraft:diamond_shovel",
+        "profile":  "foundry_settlements:vanilla_melee_stab"
+    },
+    {
+        "item":  "minecraft:diamond_hoe",
+        "profile":  "foundry_settlements:vanilla_melee_blunt"
+    },
+    {
+        "item":  "minecraft:diamond_spear",
+        "profile":  "foundry_settlements:vanilla_melee_stab"
+    },
+    {
+        "item":  "minecraft:netherite_sword",
+        "profile":  "foundry_settlements:vanilla_melee_cut"
+    },
+    {
+        "item":  "minecraft:netherite_axe",
+        "profile":  "foundry_settlements:vanilla_melee_cut"
+    },
+    {
+        "item":  "minecraft:netherite_pickaxe",
+        "profile":  "foundry_settlements:vanilla_melee_stab"
+    },
+    {
+        "item":  "minecraft:netherite_shovel",
+        "profile":  "foundry_settlements:vanilla_melee_stab"
+    },
+    {
+        "item":  "minecraft:netherite_hoe",
+        "profile":  "foundry_settlements:vanilla_melee_blunt"
+    },
+    {
+        "item":  "minecraft:netherite_spear",
+        "profile":  "foundry_settlements:vanilla_melee_stab"
+    },
+    {
+        "item":  "minecraft:bow",
+        "profile":  "foundry_settlements:vanilla_ranged_stab"
+    },
+    {
+        "item":  "minecraft:crossbow",
+        "profile":  "foundry_settlements:vanilla_ranged_stab"
+    },
+    {
+        "item":  "minecraft:trident",
+        "profile":  "foundry_settlements:vanilla_melee_stab"
+    },
+    {
+        "item":  "minecraft:mace",
+        "profile":  "foundry_settlements:vanilla_melee_blunt"
+    }
+]

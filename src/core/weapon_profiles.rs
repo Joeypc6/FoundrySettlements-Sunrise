@@ -2,6 +2,32 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Deserialize;
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum NativeOrFixed<T> {
+    Fixed(T),
+    Native,
+}
+
+impl<'de, T: Deserialize<'de>> Deserialize<'de> for NativeOrFixed<T> {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "lowercase")]
+        enum Sentinel {
+            Native,
+        }
+        #[derive(Deserialize)]
+        #[serde(untagged)]
+        enum Value<T> {
+            Fixed(T),
+            Sentinel(Sentinel),
+        }
+        Ok(match Value::deserialize(deserializer)? {
+            Value::Fixed(value) => Self::Fixed(value),
+            Value::Sentinel(Sentinel::Native) => Self::Native,
+        })
+    }
+}
+
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct AccuracyPoint {
@@ -24,16 +50,107 @@ pub struct Profile {
     pub recipe_pattern: Option<Vec<String>>,
 }
 
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct RawProfile {
+    pub damage: NativeOrFixed<f64>,
+    pub damage_type: String,
+    pub penetration: NativeOrFixed<f64>,
+    pub cooldown_ticks: NativeOrFixed<u64>,
+    #[serde(default)]
+    pub warmup_ticks: Option<u16>,
+    pub range: NativeOrFixed<f64>,
+    pub accuracy: NativeOrFixed<Vec<AccuracyPoint>>,
+    #[serde(default)]
+    pub recipe_pattern: Option<Vec<String>>,
+}
+
+impl RawProfile {
+    fn fixed_profile(&self) -> Option<Profile> {
+        let (
+            NativeOrFixed::Fixed(damage),
+            NativeOrFixed::Fixed(penetration),
+            NativeOrFixed::Fixed(cooldown_ticks),
+            NativeOrFixed::Fixed(range),
+            NativeOrFixed::Fixed(accuracy),
+        ) = (
+            &self.damage,
+            &self.penetration,
+            &self.cooldown_ticks,
+            &self.range,
+            &self.accuracy,
+        )
+        else {
+            return None;
+        };
+        Some(Profile {
+            damage: *damage,
+            damage_type: self.damage_type.clone(),
+            penetration: *penetration,
+            cooldown_ticks: *cooldown_ticks,
+            warmup_ticks: self.warmup_ticks,
+            range: *range,
+            accuracy: accuracy.clone(),
+            recipe_pattern: self.recipe_pattern.clone(),
+        })
+    }
+}
+
+struct StoredProfile {
+    raw: RawProfile,
+    fixed: Option<Profile>,
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Binding {
-    item: String,
+    #[serde(default)]
+    item: Option<String>,
+    #[serde(default)]
+    entity: Option<String>,
     profile: String,
+}
+
+impl Binding {
+    fn target(&self) -> Option<(bool, &str)> {
+        match (&self.item, &self.entity) {
+            (Some(item), None) => Some((false, item)),
+            (None, Some(entity)) => Some((true, entity)),
+            _ => None,
+        }
+    }
+
+    fn describe(&self) -> String {
+        let target = self
+            .item
+            .as_deref()
+            .or(self.entity.as_deref())
+            .unwrap_or("?");
+        format!("invalid weapon binding: {target} -> {}", self.profile)
+    }
+
+    fn well_formed(&self) -> bool {
+        self.target().is_some_and(|(_, id)| valid_id(id)) && valid_id(&self.profile)
+    }
+}
+
+fn check_rows(rows: &[Binding], known: impl Fn(&str) -> bool) -> Result<(), String> {
+    let mut seen = BTreeSet::new();
+    for row in rows {
+        let Some(key) = row.target() else {
+            return Err(row.describe());
+        };
+        if !row.well_formed() || !known(&row.profile) || !seen.insert(key) {
+            return Err(row.describe());
+        }
+    }
+    Ok(())
 }
 
 #[derive(Default)]
 pub struct Bindings {
     items: BTreeMap<String, String>,
+    entities: BTreeMap<String, String>,
 }
 
 impl Bindings {
@@ -41,16 +158,19 @@ impl Bindings {
         self.items.get(item).map(String::as_str)
     }
 
+    pub fn profile_for_entity(&self, entity: &str) -> Option<&str> {
+        self.entities.get(entity).map(String::as_str)
+    }
+
     pub fn insert_json(&mut self, json: &str) -> Result<(), String> {
         let rows: Vec<Binding> = serde_json::from_str(json).map_err(|e| e.to_string())?;
-        let mut seen = BTreeSet::new();
-        for row in &rows {
-            if !valid_id(&row.item) || !valid_id(&row.profile) || !seen.insert(&row.item) {
-                return Err(format!("invalid weapon binding: {} -> {}", row.item, row.profile));
-            }
-        }
+        check_rows(&rows, |_| true)?;
         for row in rows {
-            self.items.insert(row.item, row.profile);
+            match (row.item, row.entity) {
+                (Some(item), _) => self.items.insert(item, row.profile),
+                (_, Some(entity)) => self.entities.insert(entity, row.profile),
+                _ => None,
+            };
         }
         Ok(())
     }
@@ -58,13 +178,32 @@ impl Bindings {
 
 #[derive(Default)]
 pub struct Registry {
-    profiles: BTreeMap<String, Profile>,
+    profiles: BTreeMap<String, StoredProfile>,
     bindings: BTreeMap<String, String>,
+    entity_bindings: BTreeMap<String, String>,
 }
 
 impl Registry {
     pub fn get(&self, id: &str) -> Option<&Profile> {
-        self.profiles.get(id)
+        self.profiles.get(id)?.fixed.as_ref()
+    }
+
+    pub fn raw_profile(&self, id: &str) -> Option<&RawProfile> {
+        self.profiles.get(id).map(|entry| &entry.raw)
+    }
+
+    pub fn raw_profile_for_item(&self, item: &str) -> Option<&RawProfile> {
+        self.bindings.get(item).and_then(|id| self.raw_profile(id))
+    }
+
+    pub fn raw_profile_for_entity(&self, entity: &str) -> Option<&RawProfile> {
+        self.entity_bindings
+            .get(entity)
+            .and_then(|id| self.raw_profile(id))
+    }
+
+    pub fn for_entity(&self, entity: &str) -> Option<&Profile> {
+        self.entity_bindings.get(entity).and_then(|id| self.get(id))
     }
 
     pub fn for_item(&self, item: &str) -> Option<&Profile> {
@@ -81,18 +220,13 @@ impl Registry {
 
     pub fn insert_bindings_json(&mut self, json: &str) -> Result<(), String> {
         let rows: Vec<Binding> = serde_json::from_str(json).map_err(|e| e.to_string())?;
-        let mut seen = BTreeSet::new();
-        for row in &rows {
-            if !valid_id(&row.item)
-                || !valid_id(&row.profile)
-                || !self.profiles.contains_key(&row.profile)
-                || !seen.insert(&row.item)
-            {
-                return Err(format!("invalid weapon binding: {} -> {}", row.item, row.profile));
-            }
-        }
+        check_rows(&rows, |profile| self.profiles.contains_key(profile))?;
         for row in rows {
-            self.bindings.insert(row.item, row.profile);
+            match (row.item, row.entity) {
+                (Some(item), _) => self.bindings.insert(item, row.profile),
+                (_, Some(entity)) => self.entity_bindings.insert(entity, row.profile),
+                _ => None,
+            };
         }
         Ok(())
     }
@@ -106,22 +240,22 @@ impl Registry {
         if !valid_id(id) {
             return Err(format!("invalid weapon profile id: {id}"));
         }
-        let profile: Profile = serde_json::from_str(json).map_err(|e| e.to_string())?;
+        let profile: RawProfile = serde_json::from_str(json).map_err(|e| e.to_string())?;
         if !valid_id(&profile.damage_type)
             || !damage_exists(&profile.damage_type)
-            || !profile.damage.is_finite()
-            || profile.damage <= 0.0
-            || !profile.penetration.is_finite()
-            || !(0.0..=1.0).contains(&profile.penetration)
-            || profile.cooldown_ticks == 0
+            || matches!(profile.damage, NativeOrFixed::Fixed(value) if !value.is_finite() || value <= 0.0)
+            || matches!(profile.penetration, NativeOrFixed::Fixed(value) if !value.is_finite() || !(0.0..=1.0).contains(&value))
+            || matches!(profile.cooldown_ticks, NativeOrFixed::Fixed(0))
             || profile.warmup_ticks == Some(0)
-            || !profile.range.is_finite()
-            || profile.range <= 0.0
+            || matches!(profile.range, NativeOrFixed::Fixed(value) if !value.is_finite() || value <= 0.0)
         {
             return Err(format!("invalid weapon profile: {id}"));
         }
         let mut previous = None;
-        for point in &profile.accuracy {
+        for point in match &profile.accuracy {
+            NativeOrFixed::Fixed(points) => points.as_slice(),
+            NativeOrFixed::Native => &[],
+        } {
             if !point.distance.is_finite()
                 || point.distance < 0.0
                 || previous.is_some_and(|distance| point.distance <= distance)
@@ -132,7 +266,14 @@ impl Registry {
             }
             previous = Some(point.distance);
         }
-        self.profiles.insert(id.to_owned(), profile);
+        let fixed = profile.fixed_profile();
+        self.profiles.insert(
+            id.to_owned(),
+            StoredProfile {
+                raw: profile,
+                fixed,
+            },
+        );
         Ok(())
     }
 }

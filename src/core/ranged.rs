@@ -3,7 +3,7 @@
 use super::camp::{Camp, RUN, SPEED, Task, block_of};
 use super::hand_use::{working_hands, Requirement};
 use super::jobs::{Action, JobKey, Stage};
-use super::{ColonistId, Pos, Slot, Vec3, Work, World};
+use super::{ColonistId, Pos, Reason, Slot, Vec3, Work, World};
 
 /// The items a colonist shoots with (data tag, so other mods' bows join).
 pub const WEAPONS: &str = "foundry_settlements:ranged_weapons";
@@ -147,6 +147,19 @@ impl Camp {
         let i = self.index(id)?;
         let cue = self.rt.bow_draws.get(self.colonists[i].uuid)?;
         (now >= cue.started_at).then_some(cue)
+    }
+
+    /// Settles a shot the world queued: a refusal frees the cooldown so the archer tries again.
+    pub fn shot_resolved(&mut self, id: ColonistId, result: Result<(), Reason>) {
+        let Some(i) = self.index(id) else { return };
+        let uuid = self.colonists[i].uuid;
+        match result {
+            Ok(()) => self.rt.bow_draws.record_release(uuid, "fired".to_owned()),
+            Err(reason) => {
+                self.rt.shots.remove(&id);
+                self.rt.bow_draws.record_release(uuid, format!("refused: {reason:?}"));
+            }
+        }
     }
 
     /// Runs an attack stage as an archer; false when colonist `i` has to fight hand to hand.
