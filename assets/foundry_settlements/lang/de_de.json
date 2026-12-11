@@ -201,6 +201,7 @@
   "error.foundry_settlements.already_upgrading": "wird bereits ausgebaut",
   "error.foundry_settlements.highest_tier": "bereits auf der höchsten Stufe",
   "status.foundry_settlements.eating": "Isst",
+  "status.foundry_settlements.helping_out": "Hilft einem Siedler aus einem Loch",
   "status.foundry_settlements.going_to_bed": "Geht ins Bett",
   "status.foundry_settlements.fighting": "Kämpft gegen: %s",
   "status.foundry_settlements.fleeing": "Flieht vor: %s",

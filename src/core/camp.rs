@@ -760,6 +760,8 @@ pub struct Runtime {
     pub fails: Vec<String>,
     /// Stuck colonists already logged, by where they were heading.
     pub stuck_logged: HashSet<(ColonistId, Pos)>,
+    /// AI2: colonists looked at for holes, their open cases and repairs.
+    pub escape: super::escape::Rt,
     /// Monsters near the camp, and animals in its pastures, as of the last scan.
     pub threats: Vec<Creature>,
     /// RAIDS R5: raiders among the threats, alerts and the rally.
@@ -3319,6 +3321,10 @@ impl Camp {
         }
         // One still down here lies in a bed, and stays in it until it can walk.
         let down = self.rt.downed.contains(&id);
+        // AI2: out of any hole, pit or closed room, task or not.
+        if !down && self.escape_step(i, w, pos, now) {
+            return;
+        }
         // MB1: a mental break ignores work, needs and threats until it ends.
         if !down && self.mind_step(i, w, pos, now) {
             self.undraft(i);

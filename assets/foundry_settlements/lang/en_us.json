@@ -201,6 +201,7 @@
   "error.foundry_settlements.already_upgrading": "already being upgraded",
   "error.foundry_settlements.highest_tier": "already at the highest tier",
   "status.foundry_settlements.eating": "Eating",
+  "status.foundry_settlements.helping_out": "Helping a colonist out of a hole",
   "status.foundry_settlements.going_to_bed": "Going to bed",
   "status.foundry_settlements.fighting": "Fighting a %s",
   "status.foundry_settlements.fleeing": "Fleeing a %s",

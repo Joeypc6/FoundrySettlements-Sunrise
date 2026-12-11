@@ -1044,6 +1044,12 @@ impl World for SunriseWorld<'_, '_> {
         super::rooms::drain()
     }
 
+    fn walk_cell(&self, p: Pos) -> Option<crate::core::pathing::Cell> {
+        let host = self.host.borrow();
+        let host: &dyn Host = &**host;
+        Some(super::pathing::cell(host, self.level, p))
+    }
+
     fn block(&self, p: Pos) -> BlockView {
         let host = self.host.borrow();
         let host: &dyn Host = &**host;
