@@ -978,6 +978,9 @@ pub struct Camp {
     /// Where trees were felled, and the sapling each takes.
     #[serde(default)]
     pub stumps: Vec<(Pos, String)>,
+    /// Targeted block orders from players; old saves have none.
+    #[serde(default)]
+    pub block_orders: Vec<super::jobs::BlockOrder>,
     /// #333: the player's answers about cutting wild trees.
     #[serde(default)]
     pub wood: super::wood_permission::WoodRules,
@@ -1252,6 +1255,7 @@ impl Camp {
             freezer: Default::default(),
             ledger: Default::default(),
             stumps: Vec::new(),
+            block_orders: Vec::new(),
             wood: Default::default(),
             mining: Default::default(),
             crafting: Default::default(),
@@ -4032,6 +4036,7 @@ impl Camp {
                 if moved == 0 { Err(Reason::NoStorageSpace) } else { Ok(true) }
             }
             Action::Place { pos, item, block, yaw, props } => {
+                self.block_order_guard(i, w, *pos)?;
                 if w.cargo(id).get(item).copied().unwrap_or(0) == 0 {
                     return Err(Reason::WaitingFor(item.clone()));
                 }
@@ -4070,6 +4075,7 @@ impl Camp {
             // FILTH-FL4
             Action::Clean { pos } => self.scrub(i, w, *pos, now),
             Action::Break { pos, tool } => {
+                self.block_order_guard(i, w, *pos)?;
                 let before = w.block(*pos).id().map(str::to_owned);
                 let held = match tool {
                     Some(kind) => match before.as_deref().and_then(super::ores::min_tool_tier) {
@@ -4711,7 +4717,7 @@ impl Camp {
         // Building goes on with a light load; see [`BUILDER_LOAD`].
         let light = cargo.values().sum::<u32>() <= BUILDER_LOAD;
         let uses = match &job.detail {
-            Detail::Clear { .. } | Detail::Turn { .. } => light,
+            Detail::Clear { .. } | Detail::Turn { .. } | Detail::BlockOrder { .. } => light,
             Detail::Place { item, .. } => light || held.contains_key(item),
             Detail::Plant { seed: item } | Detail::Replant { sapling: item } => cargo.contains_key(item),
             Detail::Fish { .. } => super::fishing::carried(&cargo) < super::fishing::MAX_FISHES_IN_INV,
@@ -5760,6 +5766,7 @@ fn job_tool(detail: &Detail) -> Option<ToolKind> {
     match detail {
         Detail::Dig { tool, .. } => Some(*tool),
         Detail::Clear { tool } => *tool,
+        Detail::BlockOrder { kind: super::jobs::BlockOrderKind::Break { tool, .. } } => *tool,
         Detail::Chop { .. } => Some(ToolKind::Axe),
         Detail::Till => Some(ToolKind::Hoe),
         Detail::Shear => Some(ToolKind::Shears),
@@ -5783,6 +5790,7 @@ pub fn still_open(job: &Job, w: &dyn World) -> bool {
         Detail::Plant { .. } | Detail::Replant { .. } => w.block([job.at[0], job.at[1] + 1, job.at[2]]) == BlockView::Air,
         Detail::Harvest => matches!(w.block(job.at), BlockView::Block { mature: true, .. }),
         Detail::Clear { .. } | Detail::Chop { .. } | Detail::Dig { .. } => matches!(w.block(job.at), BlockView::Block { .. }),
+        Detail::BlockOrder { kind } => super::work::block_order_state(kind, w.block(job.at)) == super::work::OrderState::Open,
         Detail::Till => matches!(w.block(job.at).id(), Some("minecraft:dirt" | "minecraft:grass_block")),
         Detail::Tidy { block, .. } => w.block(job.at).id() == Some(block.as_str()),
         Detail::Revive => w.block(job.at).id() == Some(super::corpses::BLOCK),
@@ -5811,6 +5819,8 @@ pub fn describe(job: &Job) -> Line {
         Detail::Chop { .. } => line!("job.foundry_settlements.chop", "Fell tree at %s", at(job.at)),
         Detail::Replant { sapling } => line!("job.foundry_settlements.plant", "Plant %s", short(sapling)),
         Detail::Dig { .. } => line!("job.foundry_settlements.dig", "Dig %s", at(job.at)),
+        Detail::BlockOrder { kind: super::jobs::BlockOrderKind::Break { expect, .. } } => line!("job.foundry_settlements.break_order", "Break %s at %s", short(expect), at(job.at)),
+        Detail::BlockOrder { kind: super::jobs::BlockOrderKind::Place { item, .. } } => line!("job.foundry_settlements.place_order", "Place %s at %s", short(item), at(job.at)),
         Detail::SmeltLoad { ore, .. } => line!("job.foundry_settlements.smelt", "Smelt %s", short(ore)),
         Detail::SmeltUnload { output, .. } => line!("job.foundry_settlements.store", "Store %s", short(output)),
         Detail::Craft { recipe } | Detail::Prepare { recipe, .. } => line!("job.foundry_settlements.craft", "Craft %s", short(&recipe.output)),
