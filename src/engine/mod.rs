@@ -618,7 +618,6 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
                 tell(host, &camp, || lang::text(&note));
             }
             colonist_requests::tick(host, &mut camp, time);
-            craft_ask::drain(host, &mut camp);
             visitors(host, level, &mut camp, time);
             rumour_world::sync_carrier_marks(host, level, &camp);
             out.push(camp);

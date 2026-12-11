@@ -40,11 +40,18 @@ fn convert_at(w: &mut dyn World, at: Pos, slept: &[Pos]) -> Outcome {
     if occupied {
         return Outcome::Wait;
     }
-    for (p, part) in [(at, part.as_str()), (other, other_part)] {
-        let props = [("facing".to_owned(), facing.clone()), ("part".to_owned(), part.to_owned()), ("occupied".to_owned(), "false".to_owned())];
-        if !w.restore_block(p, MOD_BED, &props) {
-            return Outcome::Wait;
+    let originals: Vec<(Pos, String, Vec<(String, String)>)> = [at, other].iter().filter_map(|p| w.full_state(*p).map(|(id, props)| (*p, id, props))).collect();
+    let halves = [(at, part.as_str()), (other, other_part)];
+    let write = |w: &mut dyn World| halves.iter().all(|(p, part)| {
+        let props = [("facing".to_owned(), facing.clone()), ("part".to_owned(), (*part).to_owned()), ("occupied".to_owned(), "false".to_owned())];
+        w.restore_block(*p, MOD_BED, &props)
+    });
+    let whole = |w: &dyn World| halves.iter().all(|(p, part)| w.block(*p).id() == Some(MOD_BED) && w.property(*p, "part").as_deref() == Some(*part));
+    if !(write(w) && (whole(w) || (write(w) && whole(w)))) {
+        for (p, id, props) in &originals {
+            w.restore_block(*p, id, props);
         }
+        return Outcome::Wait;
     }
     Outcome::Done(Some(if part == "head" { (at, other) } else { (other, at) }))
 }

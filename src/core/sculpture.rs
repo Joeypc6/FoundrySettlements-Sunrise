@@ -433,7 +433,7 @@ impl Camp {
         if !w.has_material_sculpture(self.colonists[i].id, o.size.block(), &mat.id) {
             let n = o.size.cost() * mat.volume;
             self.fetch(w, &mat.item, n, table, cargo, stages, reserved)?;
-            let recipe = Recipe { inputs: vec![(mat.item.clone(), n)], output: o.size.block().to_owned(), count: 1 };
+            let recipe = Recipe { inputs: vec![(mat.item.clone(), n)], output: o.size.block().to_owned(), count: 1, execution: None };
             stages.push(Stage::timed(table, Action::Craft { recipe }, self.workstation_ticks(table, mat.work_ticks(o.size, &w.material_data()))));
         }
         let props = vec![("material".to_owned(), mat.slot.to_string())];

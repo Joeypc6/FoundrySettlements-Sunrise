@@ -6,10 +6,11 @@ use super::body::{ADVANCED_MEDICINE, Body, HERBAL_MEDICINE, INDUSTRIAL_MEDICINE,
 use super::camp::{Camp, TaskKind, ZoneKind, block_of};
 use super::jobs::{Action, Detail, Job, JobKey, Stage, dig_ticks, dig_tool};
 use super::medical_policy::MedicinePolicy;
-use super::{BlockView, COOKABLE, Counts, FUELS, Face, Pos, Reason, Slot, ToolKind, Work, World, manhattan, short};
+use super::{BlockView, Counts, FUELS, Face, Pos, Reason, Slot, ToolKind, Work, World, manhattan, short};
 
 /// Most open jobs of one kind per zone or station each planning pass (keeps the board small).
 pub const PER_ZONE: usize = 8;
+pub(crate) const MAX_FURNACE_RECIPE_INPUTS: usize = 64;
 /// A pasture stops breeding a kind at this many animals.
 pub const HERD_CAP: usize = 12;
 /// Colonists below this share of their health need a doctor.
@@ -127,6 +128,30 @@ pub fn choose_medicine_for(body: &Body, policy: MedicinePolicy, stock: &dyn Fn(&
 pub fn is_ore(item: &str) -> bool {
     let p = short(item);
     (p.starts_with("raw_") && !p.ends_with("_block")) || p.ends_with("_ore")
+}
+
+fn cooking_kind(block: Option<&str>) -> Option<&'static str> {
+    match block? {
+        "minecraft:smoker" => Some("smoking"),
+        "minecraft:blast_furnace" => Some("blasting"),
+        super::power_machines::ELECTRIC_FURNACE | "minecraft:furnace" => Some("smelting"),
+        _ => None,
+    }
+}
+
+pub(crate) fn cooking_recipe_cached(
+    w: &dyn World,
+    block: Option<&str>,
+    item: &str,
+    cache: &mut std::collections::HashMap<(String, String), Option<super::Recipe>>,
+) -> Option<super::Recipe> {
+    let kind = cooking_kind(block)?;
+    cache.entry((kind.to_owned(), item.to_owned())).or_insert_with(|| {
+        let recipe = w.recipe(kind, &[item], 1)?;
+        (recipe.inputs.iter().any(|(input, count)| input == item && *count > 0)
+            && recipe.inputs.iter().all(|(input, _)| input == item))
+            .then_some(recipe)
+    }).clone()
 }
 
 /// Logs a lumberjack fells (not stripped ones, which are building stock).
@@ -407,14 +432,16 @@ impl Camp {
     }
 
     fn plan_smithing(&mut self, w: &dyn World, board: &mut Vec<Job>) {
+        let stock_items = self.rt.stockpiles.iter().flat_map(|&p| w.container(p).unwrap_or_default().into_keys())
+            .filter(|item| is_ore(item)).take(MAX_FURNACE_RECIPE_INPUTS).collect::<Vec<_>>();
+        let mut recipe_cache = std::collections::HashMap::new();
         for &station in &self.rt.smelters {
             let Some(inside) = w.container(station) else { continue };
             let block_view = w.block(station);
             let block_id = block_view.id();
             let electric = block_id == Some(super::power_machines::ELECTRIC_FURNACE);
             let blast = block_id == Some("minecraft:blast_furnace");
-            let jelly_cook = super::infest::jelly::cook_recipe();
-            let is_food = |i: &str| COOKABLE.iter().copied().chain(jelly_cook).any(|(raw, out)| raw == i || out == i);
+            let is_food = |item: &str| super::nutrition(item).is_some() || super::perish::is_food(item);
             if let Some((out, &n)) = inside.iter().find(|(i, _)| !is_ore(i) && !FUELS.contains(&i.as_str()) && !is_food(i)) {
                 board.push(Job {
                     key: JobKey::SmeltUnload { station },
@@ -423,13 +450,15 @@ impl Camp {
                     detail: Detail::SmeltUnload { output: out.clone(), count: n },
                 });
             }
-            if inside.keys().any(|i| is_ore(i) || COOKABLE.iter().copied().chain(jelly_cook).any(|(raw, _)| raw == i)) {
+            if inside.keys().any(|i| is_ore(i) || is_food(i)) {
                 continue;
             }
             if electric && !self.rt.powered_furnaces.contains(&station) {
                 continue;
             }
-            let ore = self.rt.stockpiles.iter().flat_map(|&p| w.container(p).unwrap_or_default().into_keys()).find(|k| is_ore(k) && self.stock(w, k) > 0);
+            let ore = stock_items.iter().find(|item| {
+                self.stock(w, item) > 0 && cooking_recipe_cached(w, block_id, item, &mut recipe_cache).is_some()
+            }).cloned();
             if electric {
                 if let Some(ore) = ore {
                     board.push(Job {

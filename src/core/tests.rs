@@ -68,6 +68,7 @@ struct Mock {
     refuse_sculpture_place: bool,
     melee_recipes: Vec<Recipe>,
     making: Vec<craft_permission::Candidate>,
+    registered_recipes: HashMap<(String, String), Recipe>,
     /// Cells whose place sound the builder played.
     sounds: Vec<Pos>,
     /// Arrows loosed: who, and with what velocity.
@@ -884,14 +885,14 @@ impl World for Mock {
     }
     fn recipe(&self, kind: &str, inputs: &[&str], _width: u32) -> Option<Recipe> {
         if kind != "crafting" {
-            return None;
+            return inputs.first().and_then(|input| self.registered_recipes.get(&(kind.to_owned(), (*input).to_owned()))).cloned();
         }
         if let Some((block, grid)) = blueprint::MADE.iter().find(|(_, g)| g.as_slice() == inputs) {
             let mut counts = Counts::new();
             for i in grid {
                 add(&mut counts, i, 1);
             }
-            return Some(Recipe { inputs: counts.into_iter().collect(), output: (*block).to_owned(), count: 4 });
+            return Some(Recipe { inputs: counts.into_iter().collect(), output: (*block).to_owned(), count: 4, execution: None });
         }
         // The chores' recipes (planks, sticks, torches, wool, leather clothes, pots), by input list.
         let made = |output: &str, count: u32| {
@@ -899,7 +900,7 @@ impl World for Mock {
             for i in inputs.iter().filter(|i| !i.is_empty()) {
                 add(&mut counts, i, 1);
             }
-            Some(Recipe { inputs: counts.into_iter().collect(), output: output.to_owned(), count })
+            Some(Recipe { inputs: counts.into_iter().collect(), output: output.to_owned(), count, execution: None })
         };
         let l = "minecraft:leather";
         let b = "minecraft:brick";
@@ -934,7 +935,7 @@ impl World for Mock {
         for i in inputs.iter().filter(|i| !i.is_empty()) {
             add(&mut counts, i, 1);
         }
-        Some(Recipe { inputs: counts.into_iter().collect(), output, count: 1 })
+        Some(Recipe { inputs: counts.into_iter().collect(), output, count: 1, execution: None })
     }
     fn items(&self, _around: Pos, _radius: i32) -> Vec<Loose> {
         self.loose.clone()
@@ -1878,6 +1879,99 @@ fn cook_loads_and_unloads_a_smoker() {
 }
 
 #[test]
+fn cook_planner_prefers_food_recipes_and_leaves_building_materials_alone() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    camp.meal_target = 1000;
+    camp.rt.stockpiles = vec![STOCK];
+    let smoker = [4, 64, -4];
+    m.blocks.insert(smoker, BlockView::Block { id: "minecraft:smoker".into(), mature: false });
+    m.containers.insert(smoker, Counts::new());
+    add(m.containers.get_mut(&STOCK).unwrap(), "minecraft:beef", 3);
+    add(m.containers.get_mut(&STOCK).unwrap(), "minecraft:carrot", 3);
+    add(m.containers.get_mut(&STOCK).unwrap(), "minecraft:oak_planks", 3);
+    add(m.containers.get_mut(&STOCK).unwrap(), "minecraft:coal", 2);
+    m.registered_recipes.insert(("smoking".into(), "minecraft:beef".into()), Recipe {
+        inputs: vec![("minecraft:beef".into(), 1)], output: "minecraft:cooked_beef".into(), count: 1, execution: None,
+    });
+    m.registered_recipes.insert(("smelting".into(), "minecraft:carrot".into()), Recipe {
+        inputs: vec![("minecraft:carrot".into(), 1)], output: "minecraft:baked_potato".into(), count: 1, execution: None,
+    });
+    m.registered_recipes.insert(("smoking".into(), "minecraft:oak_planks".into()), Recipe {
+        inputs: vec![("minecraft:oak_planks".into(), 1)], output: "minecraft:cooked_beef".into(), count: 1, execution: None,
+    });
+    camp.rt.stations = vec![smoker];
+    let mut board = Vec::new();
+    camp.plan_cooking(&m, &mut board);
+    assert!(board.iter().any(|job| matches!(&job.detail, jobs::Detail::CookLoad { raw, .. } if raw == "minecraft:beef")));
+    assert!(!board.iter().any(|job| matches!(&job.detail, jobs::Detail::CookLoad { raw, .. } if raw != "minecraft:beef")));
+
+    m.containers.get_mut(&smoker).unwrap().insert("minecraft:coal".into(), 2);
+    board.clear();
+    camp.plan_cooking(&m, &mut board);
+    assert!(board.iter().any(|job| matches!(&job.detail, jobs::Detail::CookLoad { raw, .. } if raw == "minecraft:beef")), "fuel left after the prior batch permits the next batch");
+
+    m.containers.get_mut(&STOCK).unwrap().remove("minecraft:beef");
+    board.clear();
+    camp.plan_cooking(&m, &mut board);
+    assert!(!board.iter().any(|job| matches!(&job.detail, jobs::Detail::CookLoad { .. })), "smelting recipes do not qualify for a smoker and planks stay reserved");
+
+    stock(&mut m, "minecraft:rabbit", 3);
+    m.registered_recipes.insert(("smoking".into(), "minecraft:rabbit".into()), Recipe {
+        inputs: vec![("minecraft:rabbit".into(), 1)], output: "minecraft:cooked_rabbit".into(), count: 1, execution: None,
+    });
+    board.clear();
+    camp.plan_cooking(&m, &mut board);
+    assert!(!board.iter().any(|job| matches!(&job.detail, jobs::Detail::CookLoad { .. })), "an output the cook cannot collect must not be loaded");
+
+    let furnace = [5, 64, -4];
+    m.blocks.insert(furnace, BlockView::Block { id: "minecraft:furnace".into(), mature: false });
+    m.containers.insert(furnace, Counts::from([("minecraft:iron_ore".into(), 1)]));
+    stock(&mut m, "minecraft:beef", 3);
+    camp.rt.stations = vec![furnace];
+    board.clear();
+    camp.plan_cooking(&m, &mut board);
+    assert!(!board.iter().any(|job| matches!(&job.detail, jobs::Detail::CookLoad { .. })), "a cook must leave the smith's input slot alone");
+
+    camp.rt.stations = vec![smoker];
+    m.containers.get_mut(&smoker).unwrap().clear();
+    m.containers.get_mut(&smoker).unwrap().insert("minecraft:cooked_beef".into(), 1);
+    board.clear();
+    camp.plan_cooking(&m, &mut board);
+    assert!(board.iter().any(|job| matches!(&job.detail, jobs::Detail::CookUnload { output, .. } if output == "minecraft:cooked_beef")));
+}
+
+#[test]
+fn smith_planner_reloads_with_leftover_fuel_and_keeps_cooked_food() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    camp.rt.stockpiles = vec![STOCK];
+    let furnace = [4, 64, -4];
+    m.blocks.insert(furnace, BlockView::Block { id: "minecraft:furnace".into(), mature: false });
+    m.containers.insert(furnace, Counts::from([("minecraft:coal".into(), 2)]));
+    add(m.containers.get_mut(&STOCK).unwrap(), "minecraft:iron_ore", 3);
+    m.registered_recipes.insert(("smelting".into(), "minecraft:iron_ore".into()), Recipe {
+        inputs: vec![("minecraft:iron_ore".into(), 1)], output: "minecraft:iron_ingot".into(), count: 1, execution: None,
+    });
+    camp.rt.smelters = vec![furnace];
+    let mut board = Vec::new();
+    camp.plan_professions(&m, &mut board);
+    assert!(board.iter().any(|job| matches!(&job.detail, jobs::Detail::SmeltLoad { ore, .. } if ore == "minecraft:iron_ore")), "leftover fuel permits the next smelt");
+
+    m.containers.get_mut(&furnace).unwrap().clear();
+    m.containers.get_mut(&furnace).unwrap().insert("minecraft:cooked_beef".into(), 2);
+    board.clear();
+    camp.plan_professions(&m, &mut board);
+    assert!(!board.iter().any(|job| matches!(&job.detail, jobs::Detail::SmeltUnload { .. })), "smith never unloads cook output");
+
+    m.containers.get_mut(&furnace).unwrap().clear();
+    m.containers.get_mut(&furnace).unwrap().insert("minecraft:iron_ingot".into(), 2);
+    board.clear();
+    camp.plan_professions(&m, &mut board);
+    assert!(board.iter().any(|job| matches!(&job.detail, jobs::Detail::SmeltUnload { output, .. } if output == "minecraft:iron_ingot")));
+}
+
+#[test]
 fn direct_move_order_holds_until_cleared() {
     let mut m = Mock::default();
     let mut camp = camp_with(1, &mut m);
@@ -1961,7 +2055,7 @@ fn smithing_registered_weapon_requires_demand_and_available_inputs() {
     camp.colonists[0].hired = Some(Work::Guard);
     camp.rt.tables.push([0, 64, 1]);
     camp.rt.stockpiles = vec![STOCK];
-    m.melee_recipes.push(Recipe { inputs: vec![("test:bronze".into(), 2)], output: "test:bronze_blade".into(), count: 1 });
+    m.melee_recipes.push(Recipe { inputs: vec![("test:bronze".into(), 2)], output: "test:bronze_blade".into(), count: 1, execution: None });
     let plan = |camp: &mut Camp, m: &Mock| {
         let mut board = Vec::new();
         camp.plan_professions(m, &mut board);

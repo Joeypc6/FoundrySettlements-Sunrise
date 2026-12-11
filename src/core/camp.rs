@@ -639,9 +639,7 @@ pub struct Runtime {
     /// #333: wild trees found so far and the scan row.
     pub wood_found: Vec<Pos>,
     pub wood_row: i32,
-    /// #678: questions waiting to be shown, items already asked about, and recipes found per item.
-    pub craft_asks: Vec<super::craft_orders::CraftAsk>,
-    pub craft_asked: std::collections::BTreeSet<String>,
+    /// #678: recipes found per item.
     pub craft_cache: HashMap<String, Vec<super::craft_permission::Candidate>>,
     pub asks: super::colonist_requests::RequestRt,
     /// #683: when the colony next looks at its meals.
@@ -3345,28 +3343,51 @@ impl Camp {
     pub(crate) fn plan_cooking(&mut self, w: &dyn World, board: &mut Vec<Job>) {
         let jelly_cook = super::infest::jelly::cook_recipe();
         let meals: u32 = COOKABLE.iter().map(|(_, out)| out).chain(["minecraft:bread"].iter()).filter(|out| !self.diet.forbids(out)).map(|out| self.stock(w, out)).sum();
+        let stock_items = self.rt.stockpiles.iter().flat_map(|&p| w.container(p).unwrap_or_default().into_keys()).collect::<std::collections::BTreeSet<_>>();
+        let is_prior_input = |item: &str| COOKABLE.iter().any(|(raw, _)| *raw == item) || jelly_cook.iter().any(|(raw, _)| *raw == item);
+        let is_cooked_output = |item: &str| COOKABLE.iter().chain(jelly_cook.iter()).any(|(_, cooked)| *cooked == item);
+        let mut candidates = COOKABLE.iter().map(|(raw, _)| (*raw).to_owned()).chain(jelly_cook.iter().map(|(raw, _)| (*raw).to_owned())).collect::<Vec<_>>();
+        candidates.extend(stock_items.iter().filter(|item| super::nutrition(item).is_some() || super::perish::is_food(item)).cloned());
+        let mut seen = std::collections::BTreeSet::new();
+        candidates.retain(|item| seen.insert(item.clone()));
+        candidates.truncate(super::work::MAX_FURNACE_RECIPE_INPUTS);
+        let mut recipe_cache = std::collections::HashMap::new();
         for &station in &self.rt.stations {
             let Some(inside) = w.container(station) else { continue };
-            if let Some((out, &n)) = inside.iter().find(|(i, _)| COOKABLE.iter().copied().chain(jelly_cook).any(|(_, o)| o == *i)) {
+            let block = w.block(station);
+            let block_id = block.id();
+            if let Some((out, &n)) = inside.iter().find(|(i, _)| {
+                !FUELS.contains(&i.as_str())
+                    && is_cooked_output(i)
+            }) {
                 board.push(Job {
                     key: JobKey::CookUnload { station },
                     at: station,
                     urgent: false,
                     detail: Detail::CookUnload { output: out.clone(), count: n },
                 });
+                continue;
             }
-            let loaded = inside.keys().any(|i| COOKABLE.iter().copied().chain(jelly_cook).any(|(raw, _)| raw == i) || super::work::is_ore(i));
+            let loaded = inside.keys().any(|item| {
+                !FUELS.contains(&item.as_str())
+                    && (super::work::is_ore(item) || is_prior_input(item) || super::nutrition(item).is_some() || super::perish::is_food(item))
+            });
             if meals >= self.meal_target || loaded {
                 continue;
             }
-            let raw = COOKABLE.iter().copied().chain(jelly_cook).filter(|(_, out)| !self.diet.forbids(out)).map(|(r, _)| r).find(|r| self.stock(w, r) > 0);
+            let raw = candidates.iter().find_map(|item| {
+                if self.stock(w, item) == 0 { return None; }
+                let recipe = super::work::cooking_recipe_cached(w, block_id, item, &mut recipe_cache)
+                    .or_else(|| COOKABLE.iter().copied().chain(jelly_cook).find(|(raw, _)| *raw == item.as_str()).map(|(_, output)| super::Recipe { inputs: vec![(item.clone(), 1)], output: output.to_owned(), count: 1, execution: None }))?;
+                (is_cooked_output(&recipe.output) && super::nutrition(&recipe.output).is_some() && !self.diet.forbids(&recipe.output)).then_some(item.clone())
+            });
             let fuel = FUELS.iter().find(|f| self.stock(w, f) > 0 || inside.contains_key(**f));
             if let (Some(raw), Some(fuel)) = (raw, fuel) {
                 board.push(Job {
                     key: JobKey::CookLoad { station },
                     at: station,
                     urgent: false,
-                    detail: Detail::CookLoad { raw: raw.to_owned(), fuel: (*fuel).to_owned() },
+                    detail: Detail::CookLoad { raw, fuel: (*fuel).to_owned() },
                 });
             }
         }
