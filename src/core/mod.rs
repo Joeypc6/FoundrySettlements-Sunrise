@@ -128,6 +128,7 @@ pub mod infection;
 pub mod infest;
 pub mod jade_view;
 pub mod jail;
+pub mod dig_time;
 pub mod jobs;
 pub mod lights;
 pub mod line;
@@ -1029,6 +1030,12 @@ pub trait World {
     fn break_with(&mut self, c: ColonistId, pos: Pos, tool: Option<&str>) -> Result<(), Reason> {
         let _ = tool;
         self.harvest(c, pos)
+    }
+    /// What vanilla's break timing needs for colonist `c` breaking the block at `pos` with `held` in hand;
+    /// None where the block's destroy time is unknown.
+    fn dig_env(&self, c: ColonistId, pos: Pos, held: Option<&str>) -> Option<dig_time::DigEnv> {
+        let _ = (c, held);
+        self.hardness(pos).map(dig_time::DigEnv::plain)
     }
     /// Sets the active colonist's Mining skill while breaking an ore block so `block_drops` can scale yield.
     fn set_active_mining_skill(&mut self, _skill: Option<u32>) {}

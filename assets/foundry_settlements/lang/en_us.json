@@ -3436,5 +3436,19 @@
   "screen.foundry_settlements.asks_direction_end_note": "Those who stood for it are upset for a while.",
   "error.foundry_settlements.workstation_wrong_building": "A %s can't stand in a %s. It belongs in: %s. Outside, it works slowly and its products are worse.",
   "message.foundry_settlements.jade_outside_building": "Outside its building: work takes %s%% of the time, quality %s tier lower",
-  "message.foundry_settlements.workstation_notice": "%s production blocks stand outside their own building. Work there is slower and its products are worse."
+  "message.foundry_settlements.workstation_notice": "%s production blocks stand outside their own building. Work there is slower and its products are worse.",
+  "job.foundry_settlements.break_order": "Break %s at %s",
+  "job.foundry_settlements.place_order": "Place %s at %s",
+  "message.foundry_settlements.order_unknown_item": "%s is not an item.",
+  "message.foundry_settlements.no_block_order": "No block order #%s.",
+  "message.foundry_settlements.order_not_yours": "Only the one who gave order #%s or a rank that manages huts may cancel it.",
+  "message.foundry_settlements.block_order_cancelled": "Block order #%s cancelled.",
+  "message.foundry_settlements.order_unloaded": "That block is not loaded.",
+  "message.foundry_settlements.order_nothing": "There is nothing to break there.",
+  "message.foundry_settlements.order_occupied": "That cell is not empty.",
+  "message.foundry_settlements.order_added": "Block order #%s: %s %s at %s %s %s.",
+  "message.foundry_settlements.order_area_big": "That area holds %s blocks; the limit is %s.",
+  "message.foundry_settlements.order_look": "Look at a block within reach, or give a position.",
+  "message.foundry_settlements.order_area_done": "Block orders: %s added, %s skipped.",
+  "message.foundry_settlements.order_not_block": "%s is not a block and cannot be placed."
 }

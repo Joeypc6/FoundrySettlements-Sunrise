@@ -130,6 +130,8 @@ pub enum JobKey {
     Trade { trader: u128 },
     /// Fill hollow ground under a blueprint cell before building.
     Fill { order: u32, pos: Pos },
+    /// A player's targeted block order (see [`BlockOrder`]).
+    BlockOrder { order: u32 },
 }
 
 impl JobKey {
@@ -169,8 +171,28 @@ impl JobKey {
             JobKey::BuildGolem { .. } => Work::Build,
             JobKey::RepairPower { .. } => Work::Electrician,
             JobKey::Trade { .. } => Work::Haul,
+            JobKey::BlockOrder { .. } => Work::Build,
         }
     }
+}
+
+/// What a targeted block order does at its position.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum BlockOrderKind {
+    /// Break the block `expect` that stands there now, with `tool` in hand (None: bare hands).
+    Break { expect: String, tool: Option<ToolKind> },
+    /// Set `item` down as `block` (empty: the item's own block) in the empty cell.
+    Place { item: String, block: String },
+}
+
+/// A player's order for one block at one position, kept until it is done or no longer fits the world.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BlockOrder {
+    pub id: u32,
+    /// Who gave it: their rank must still allow the work when it is staged.
+    pub issuer: u128,
+    pub pos: Pos,
+    pub kind: BlockOrderKind,
 }
 
 /// A job on the board.
@@ -193,6 +215,8 @@ pub enum Detail {
     Place { pos: Pos, item: String, block: String, yaw: Option<f32>, stand: Pos, props: Vec<(String, String)> },
     /// Dig the block out; `tool`: what it needs to drop itself.
     Clear { tool: Option<ToolKind> },
+    /// A targeted block order; the world is rechecked when it is staged and again when it runs.
+    BlockOrder { kind: BlockOrderKind },
     /// Set the block at `pos` back the way it stood (a repair order's turned block; no item).
     Turn { pos: Pos },
     Deliver { item: String, count: u32, to: Pos },

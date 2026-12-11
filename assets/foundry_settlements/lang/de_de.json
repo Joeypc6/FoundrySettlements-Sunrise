@@ -3436,5 +3436,19 @@
   "screen.foundry_settlements.asks_direction_end_note": "Wer dafür stand, ist eine Weile verärgert.",
   "error.foundry_settlements.workstation_wrong_building": "%s darf nicht in einem Gebäude vom Typ %s stehen. Es gehört in: %s. Draußen arbeitet es langsam und die Erzeugnisse sind schlechter.",
   "message.foundry_settlements.jade_outside_building": "Außerhalb seines Gebäudes: Arbeit dauert %s%% der Zeit, Qualität %s Stufe niedriger",
-  "message.foundry_settlements.workstation_notice": "%s Produktionsblöcke stehen außerhalb ihres Gebäudes. Die Arbeit dort ist langsamer und die Erzeugnisse sind schlechter."
+  "message.foundry_settlements.workstation_notice": "%s Produktionsblöcke stehen außerhalb ihres Gebäudes. Die Arbeit dort ist langsamer und die Erzeugnisse sind schlechter.",
+  "job.foundry_settlements.break_order": "%s bei %s abbauen",
+  "job.foundry_settlements.place_order": "%s bei %s setzen",
+  "message.foundry_settlements.order_unknown_item": "%s ist kein Gegenstand.",
+  "message.foundry_settlements.no_block_order": "Kein Blockauftrag #%s.",
+  "message.foundry_settlements.order_not_yours": "Nur wer Auftrag #%s gegeben hat oder ein Rang, der Hütten verwaltet, darf ihn abbrechen.",
+  "message.foundry_settlements.block_order_cancelled": "Blockauftrag #%s abgebrochen.",
+  "message.foundry_settlements.order_unloaded": "Dieser Block ist nicht geladen.",
+  "message.foundry_settlements.order_nothing": "Dort gibt es nichts abzubauen.",
+  "message.foundry_settlements.order_occupied": "Dieses Feld ist nicht leer.",
+  "message.foundry_settlements.order_added": "Blockauftrag #%s: %s %s bei %s %s %s.",
+  "message.foundry_settlements.order_area_big": "Dieser Bereich umfasst %s Blöcke; das Limit ist %s.",
+  "message.foundry_settlements.order_look": "Sieh einen Block in Reichweite an oder gib eine Position an.",
+  "message.foundry_settlements.order_area_done": "Blockaufträge: %s hinzugefügt, %s übersprungen.",
+  "message.foundry_settlements.order_not_block": "%s ist kein Block und kann nicht gesetzt werden."
 }

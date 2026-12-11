@@ -978,6 +978,9 @@ pub struct Camp {
     /// Where trees were felled, and the sapling each takes.
     #[serde(default)]
     pub stumps: Vec<(Pos, String)>,
+    /// Targeted block orders from players; old saves have none.
+    #[serde(default)]
+    pub block_orders: Vec<super::jobs::BlockOrder>,
     /// #333: the player's answers about cutting wild trees.
     #[serde(default)]
     pub wood: super::wood_permission::WoodRules,
@@ -1252,6 +1255,7 @@ impl Camp {
             freezer: Default::default(),
             ledger: Default::default(),
             stumps: Vec::new(),
+            block_orders: Vec::new(),
             wood: Default::default(),
             mining: Default::default(),
             crafting: Default::default(),
@@ -3854,10 +3858,14 @@ impl Camp {
             TaskKind::Job(k) => Some(k.work()),
             _ => None,
         };
-        let dwell = match stage.action {
+        let mut dwell = match stage.action {
             Action::Attack { .. } => w.melee_attack_pace(id) as u32,
             _ => stage.dwell,
         };
+        let vanilla = self.vanilla_dig_progress(i, w, &stage);
+        if vanilla.is_some() {
+            dwell = 1;
+        }
         if dwell > 0 {
             // FIRE-F4: a blow takes the same time whatever the skill (the colony sim's firefighting has none).
             let light_mult = w
@@ -3877,7 +3885,10 @@ impl Camp {
             };
             let task = self.colonists[i].task.as_mut().expect("task checked above");
             if task.worked < dwell * 100 {
-                task.worked += (speed * 100.0) as u32;
+                task.worked += match vanilla {
+                    Some(per_tick) => (per_tick * speed * 100.0) as u32,
+                    None => (speed * 100.0) as u32,
+                };
                 // A block's last tick of work also sets it: no tick between the work and the block.
                 let build = matches!(task.kind, TaskKind::Job(ref k) if super::task_queue::queueable(k));
                 if !(build && task.worked >= dwell * 100) {
@@ -4032,6 +4043,7 @@ impl Camp {
                 if moved == 0 { Err(Reason::NoStorageSpace) } else { Ok(true) }
             }
             Action::Place { pos, item, block, yaw, props } => {
+                self.block_order_guard(i, w, *pos)?;
                 if w.cargo(id).get(item).copied().unwrap_or(0) == 0 {
                     return Err(Reason::WaitingFor(item.clone()));
                 }
@@ -4070,6 +4082,7 @@ impl Camp {
             // FILTH-FL4
             Action::Clean { pos } => self.scrub(i, w, *pos, now),
             Action::Break { pos, tool } => {
+                self.block_order_guard(i, w, *pos)?;
                 let before = w.block(*pos).id().map(str::to_owned);
                 let held = match tool {
                     Some(kind) => match before.as_deref().and_then(super::ores::min_tool_tier) {
@@ -4329,6 +4342,26 @@ impl Camp {
                 Err(Reason::NoTool(min_tier.label().into()))
             }
         }
+    }
+
+    /// For a block-order break: vanilla damage per tick at the colonist's own tool and conditions, so the
+    /// stage takes one unit of progress. None for other work, or where the block's destroy time is unknown.
+    fn vanilla_dig_progress(&mut self, i: usize, w: &mut dyn World, stage: &Stage) -> Option<f32> {
+        let Action::Break { pos, tool } = &stage.action else { return None };
+        if !matches!(self.colonists[i].task.as_ref().map(|t| &t.kind), Some(TaskKind::Job(JobKey::BlockOrder { .. }))) {
+            return None;
+        }
+        let id = self.colonists[i].id;
+        let block = w.block(*pos).id().map(str::to_owned)?;
+        let held = match tool {
+            Some(kind) => match super::ores::min_tool_tier(&block) {
+                Some(tier) => self.ready_tool_tier(id, w, *kind, tier).ok(),
+                None => self.ready_tool(id, w, *kind).ok(),
+            },
+            None => None,
+        };
+        let env = w.dig_env(id, *pos, held.as_deref())?;
+        super::dig_time::progress_per_tick(&block, held.as_deref(), &env)
     }
 
     /// The colonist's tool of `kind`: in hand already, or the best one it carries put in its hand.
@@ -4711,7 +4744,7 @@ impl Camp {
         // Building goes on with a light load; see [`BUILDER_LOAD`].
         let light = cargo.values().sum::<u32>() <= BUILDER_LOAD;
         let uses = match &job.detail {
-            Detail::Clear { .. } | Detail::Turn { .. } => light,
+            Detail::Clear { .. } | Detail::Turn { .. } | Detail::BlockOrder { .. } => light,
             Detail::Place { item, .. } => light || held.contains_key(item),
             Detail::Plant { seed: item } | Detail::Replant { sapling: item } => cargo.contains_key(item),
             Detail::Fish { .. } => super::fishing::carried(&cargo) < super::fishing::MAX_FISHES_IN_INV,
@@ -5760,6 +5793,7 @@ fn job_tool(detail: &Detail) -> Option<ToolKind> {
     match detail {
         Detail::Dig { tool, .. } => Some(*tool),
         Detail::Clear { tool } => *tool,
+        Detail::BlockOrder { kind: super::jobs::BlockOrderKind::Break { tool, .. } } => *tool,
         Detail::Chop { .. } => Some(ToolKind::Axe),
         Detail::Till => Some(ToolKind::Hoe),
         Detail::Shear => Some(ToolKind::Shears),
@@ -5783,6 +5817,7 @@ pub fn still_open(job: &Job, w: &dyn World) -> bool {
         Detail::Plant { .. } | Detail::Replant { .. } => w.block([job.at[0], job.at[1] + 1, job.at[2]]) == BlockView::Air,
         Detail::Harvest => matches!(w.block(job.at), BlockView::Block { mature: true, .. }),
         Detail::Clear { .. } | Detail::Chop { .. } | Detail::Dig { .. } => matches!(w.block(job.at), BlockView::Block { .. }),
+        Detail::BlockOrder { kind } => super::work::block_order_state(kind, w.block(job.at)) == super::work::OrderState::Open,
         Detail::Till => matches!(w.block(job.at).id(), Some("minecraft:dirt" | "minecraft:grass_block")),
         Detail::Tidy { block, .. } => w.block(job.at).id() == Some(block.as_str()),
         Detail::Revive => w.block(job.at).id() == Some(super::corpses::BLOCK),
@@ -5811,6 +5846,8 @@ pub fn describe(job: &Job) -> Line {
         Detail::Chop { .. } => line!("job.foundry_settlements.chop", "Fell tree at %s", at(job.at)),
         Detail::Replant { sapling } => line!("job.foundry_settlements.plant", "Plant %s", short(sapling)),
         Detail::Dig { .. } => line!("job.foundry_settlements.dig", "Dig %s", at(job.at)),
+        Detail::BlockOrder { kind: super::jobs::BlockOrderKind::Break { expect, .. } } => line!("job.foundry_settlements.break_order", "Break %s at %s", short(expect), at(job.at)),
+        Detail::BlockOrder { kind: super::jobs::BlockOrderKind::Place { item, .. } } => line!("job.foundry_settlements.place_order", "Place %s at %s", short(item), at(job.at)),
         Detail::SmeltLoad { ore, .. } => line!("job.foundry_settlements.smelt", "Smelt %s", short(ore)),
         Detail::SmeltUnload { output, .. } => line!("job.foundry_settlements.store", "Store %s", short(output)),
         Detail::Craft { recipe } | Detail::Prepare { recipe, .. } => line!("job.foundry_settlements.craft", "Craft %s", short(&recipe.output)),
