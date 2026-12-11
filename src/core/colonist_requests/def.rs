@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fmt;
 
-pub const SHIPPED: [(&str, &str); 9] = [
+pub const SHIPPED: [(&str, &str); 10] = [
     ("foundry_settlements:wood_inside", include_str!("../../../data/foundry_settlements/foundry_requests/wood_inside.json")),
     ("foundry_settlements:wood_outside", include_str!("../../../data/foundry_settlements/foundry_requests/wood_outside.json")),
     ("foundry_settlements:mine", include_str!("../../../data/foundry_settlements/foundry_requests/mine.json")),
@@ -14,10 +14,11 @@ pub const SHIPPED: [(&str, &str); 9] = [
     ("foundry_settlements:stop_food_raw", include_str!("../../../data/foundry_settlements/foundry_requests/stop_food_raw.json")),
     ("foundry_settlements:food_source", include_str!("../../../data/foundry_settlements/foundry_requests/food_source.json")),
     ("foundry_settlements:cook_hut", include_str!("../../../data/foundry_settlements/foundry_requests/cook_hut.json")),
+    ("foundry_settlements:craft_template", include_str!("../../../data/foundry_settlements/foundry_requests/craft_template.json")),
 ];
 
 pub const KNOWN_CONDITIONS: [&str; 9] = ["signal", "colonists_at_least", "building_below", "all", "seen", "wealth_at_least", "skilled", "trait_among", "no_direction"];
-pub const KNOWN_EFFECTS: [&str; 8] = ["mood", "set_wood", "set_mine", "mine_spot", "set_direction", "ignore_way", "forbid_food", "allow_food"];
+pub const KNOWN_EFFECTS: [&str; 9] = ["mood", "set_wood", "set_mine", "mine_spot", "set_direction", "ignore_way", "forbid_food", "allow_food", "set_craft"];
 pub const KNOWN_GOALS: [&str; 2] = ["building_count", "colonists_at_least"];
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -64,6 +65,8 @@ pub enum Effect {
     ForbidFood {},
     /// Puts it back.
     AllowFood {},
+    /// Remembers or revokes permission to craft the request's subject item.
+    SetCraft { answer: String },
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -234,6 +237,7 @@ fn validate_effect(effect: &Effect) -> Result<(), String> {
             wood::Answer::parse(answer).map(drop).ok_or_else(|| format!("unknown wood answer '{answer}'"))
         }
         Effect::SetMine { answer } => crate::core::mine_ask::Answer::parse(answer).map(drop).ok_or_else(|| format!("unknown mine answer '{answer}'")),
+        Effect::SetCraft { answer } if !matches!(answer.as_str(), "allow" | "deny" | "revoke") => Err(format!("unknown craft answer '{answer}'")),
         other => super::direction::validate_effect(other),
     }
 }
@@ -305,6 +309,17 @@ impl Registry {
         self.defs.insert(def.id.clone(), def);
     }
 
+    pub fn add_craft_item(&mut self, item: &str) -> Option<String> {
+        let template = self.get("foundry_settlements:craft_template")?.clone();
+        let id = craft_kind(item);
+        let mut def = template;
+        def.id = id.clone();
+        def.file.weight = 1.0;
+        def.file.condition = Condition::Signal { name: id.clone() };
+        self.insert(def);
+        Some(id)
+    }
+
     pub fn load_json(&mut self, id: &str, json: &str) -> Result<(), LoadError> {
         self.insert(parse(id, json)?);
         Ok(())
@@ -328,6 +343,20 @@ impl Registry {
     pub fn is_empty(&self) -> bool {
         self.defs.is_empty()
     }
+}
+
+pub fn craft_kind(item: &str) -> String {
+    let encoded = item.as_bytes().iter().map(|b| format!("{b:02x}")).collect::<String>();
+    format!("foundry_settlements:craft_{encoded}")
+}
+
+pub fn craft_item(kind: &str) -> Option<String> {
+    let encoded = kind.strip_prefix("foundry_settlements:craft_")?;
+    if encoded.is_empty() || encoded.len() % 2 != 0 {
+        return None;
+    }
+    let bytes = (0..encoded.len()).step_by(2).map(|i| u8::from_str_radix(&encoded[i..i + 2], 16).ok()).collect::<Option<Vec<_>>>()?;
+    String::from_utf8(bytes).ok().filter(|item| item.contains(':'))
 }
 
 /// `mymod:foundry_requests/forge.json` becomes `mymod:forge`.

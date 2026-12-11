@@ -1,6 +1,7 @@
 use super::*;
 use crate::core::blueprint::{Blueprint, Part};
 use crate::core::craft_permission::{Answer, Candidate, Station};
+use crate::core::colonist_requests::{def::{craft_kind, Registry}, run::{self, RequestError}};
 use crate::core::jobs::{Detail, Job};
 use crate::core::screens::{self, Click, Live, Screen};
 
@@ -45,8 +46,7 @@ fn setup(stock: &[(&str, u32)], table: bool) -> (Mock, Camp, u32) {
     let id = camp.place_order(bp(STAIRS, 12), [4, 64, 4], 0, None, &[], None).unwrap();
     camp.tick(&mut m);
     camp.rt.stockpiles = vec![STOCK];
-    camp.rt.craft_asks.clear();
-    camp.rt.craft_asked.clear();
+    camp.rt.asks.signals.clear();
     camp.rt.tables = if table { vec![[8, 64, 8]] } else { Vec::new() };
     (m, camp, id)
 }
@@ -66,12 +66,20 @@ fn an_unasked_item_asks_once_and_crafts_nothing() {
     let (m, mut camp, id) = setup(&[(LOG, 5)], true);
     assert_eq!(camp.order_missing(id), &[(STAIRS.to_owned(), 12)]);
     assert!(plan(&mut camp, &m).is_empty());
-    assert_eq!(camp.rt.craft_asks.len(), 1);
-    let ask = &camp.rt.craft_asks[0];
+    let kind = craft_kind(STAIRS);
+    let signal = camp.rt.asks.signals.iter().find(|s| s.name == kind).unwrap();
+    let ask = signal.craft.clone().unwrap();
     assert_eq!((ask.item.as_str(), ask.count, ask.lacks), (STAIRS, 12, None));
     assert_eq!(ask.from, vec![(LOG.to_owned(), 5)]);
+    let mut reg = Registry::shipped();
+    reg.add_craft_item(STAIRS).unwrap();
+    let request = run::fire(&mut camp, &reg, &kind, 10).unwrap();
+    let open = camp.asks.open.iter().find(|r| r.id == request).unwrap();
+    assert_eq!(open.kind, kind);
+    assert_eq!(open.craft.as_ref(), Some(&ask));
+    assert_eq!(run::fire(&mut camp, &reg, &kind, 11), Err(RequestError::AlreadyOpen));
     assert!(plan(&mut camp, &m).is_empty());
-    assert_eq!(camp.rt.craft_asks.len(), 1, "asked once");
+    assert_eq!(camp.asks.open.len(), 1, "one request per item type");
 }
 
 #[test]
@@ -81,7 +89,7 @@ fn an_allowed_item_is_crafted_step_by_step_from_stock() {
     let board = plan(&mut camp, &m);
     assert_eq!(crafts(&board), vec![(PLANKS.to_owned(), 5)]);
     assert!(matches!(board[0].key, JobKey::Prepare { .. }));
-    assert!(camp.rt.craft_asks.is_empty());
+    assert!(camp.rt.asks.signals.is_empty());
     m.containers.get_mut(&STOCK).unwrap().clear();
     add(m.containers.get_mut(&STOCK).unwrap(), PLANKS, 18);
     let board = plan(&mut camp, &m);
@@ -106,28 +114,43 @@ fn permitted_craft_candidates_refresh_between_planning_passes() {
 }
 
 #[test]
-fn a_refusal_is_remembered_and_never_asks_again() {
+fn answering_a_craft_request_records_the_permission() {
     let (m, mut camp, _) = setup(&[(LOG, 5)], true);
-    camp.answer_craft(STAIRS, Some(Answer::Refused));
+    plan(&mut camp, &m);
+    let kind = craft_kind(STAIRS);
+    let mut reg = Registry::shipped();
+    reg.add_craft_item(STAIRS).unwrap();
+    let request = run::fire(&mut camp, &reg, &kind, 10).unwrap();
+    let owner = camp.owner;
+    run::answer(&mut camp, &reg, owner, request, "deny", 11).unwrap();
+    assert_eq!(camp.crafting.answer(STAIRS), Some(Answer::Refused));
     assert!(plan(&mut camp, &m).is_empty());
-    assert!(camp.rt.craft_asks.is_empty());
+    assert!(camp.rt.asks.signals.is_empty());
+    assert!(!run::eligible(&camp, &reg, 12).iter().any(|def| def.id == kind), "a refusal prevents a second ask");
 }
 
 #[test]
-fn a_revoke_makes_the_colony_ask_again() {
+fn changing_a_craft_answer_to_revoke_removes_it() {
     let (m, mut camp, _) = setup(&[(LOG, 5)], true);
-    camp.answer_craft(STAIRS, Some(Answer::Allowed));
-    assert!(!plan(&mut camp, &m).is_empty());
-    camp.answer_craft(STAIRS, None);
+    plan(&mut camp, &m);
+    let kind = craft_kind(STAIRS);
+    let mut reg = Registry::shipped();
+    reg.add_craft_item(STAIRS).unwrap();
+    let request = run::fire(&mut camp, &reg, &kind, 10).unwrap();
+    let owner = camp.owner;
+    run::answer(&mut camp, &reg, owner, request, "allow", 11).unwrap();
+    assert_eq!(camp.crafting.answer(STAIRS), Some(Answer::Allowed));
+    run::change(&mut camp, &reg, owner, &kind, "revoke", 12).unwrap();
+    assert_eq!(camp.crafting.answer(STAIRS), None);
     assert!(plan(&mut camp, &m).is_empty());
-    assert_eq!(camp.rt.craft_asks.len(), 1);
+    assert!(camp.rt.asks.signals.iter().any(|s| s.name == kind), "the planner can ask again after revocation");
 }
 
 #[test]
 fn a_missing_station_is_named_in_the_ask_and_nothing_is_crafted() {
     let (m, mut camp, _) = setup(&[(LOG, 5)], false);
     assert!(plan(&mut camp, &m).is_empty());
-    assert_eq!(camp.rt.craft_asks[0].lacks, Some(Station::Table));
+    assert_eq!(camp.rt.asks.signals.iter().find(|s| s.name == craft_kind(STAIRS)).unwrap().craft.as_ref().unwrap().lacks, Some(Station::Table));
     camp.answer_craft(STAIRS, Some(Answer::Allowed));
     assert!(plan(&mut camp, &m).is_empty(), "waits for the table");
 }
@@ -136,7 +159,7 @@ fn a_missing_station_is_named_in_the_ask_and_nothing_is_crafted() {
 fn not_enough_stock_neither_asks_nor_crafts() {
     let (m, mut camp, _) = setup(&[(LOG, 1)], true);
     assert!(plan(&mut camp, &m).is_empty());
-    assert!(camp.rt.craft_asks.is_empty());
+    assert!(camp.rt.asks.signals.is_empty());
 }
 
 #[test]
@@ -154,10 +177,10 @@ fn kept_stock_is_never_used_up() {
     let (m, mut camp, _) = setup(&[(LOG, 5)], true);
     camp.crafting.set_keep(LOG, 5);
     assert!(plan(&mut camp, &m).is_empty());
-    assert!(camp.rt.craft_asks.is_empty());
+    assert!(!camp.rt.asks.signals.iter().any(|s| s.name == craft_kind(STAIRS)), "no craft ask while the logs are kept");
     camp.crafting.set_keep(LOG, 0);
     assert!(plan(&mut camp, &m).is_empty());
-    assert_eq!(camp.rt.craft_asks.len(), 1);
+    assert!(camp.rt.asks.signals.iter().any(|s| s.name == craft_kind(STAIRS)));
 }
 
 #[test]

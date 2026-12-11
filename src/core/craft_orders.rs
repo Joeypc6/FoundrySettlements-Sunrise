@@ -3,15 +3,15 @@
 
 use super::camp::Camp;
 use super::craft_permission::{self as cp, Answer, Candidate, Station};
+use serde::{Deserialize, Serialize};
 use super::jobs::{Detail, Job, JobKey};
 use super::{Counts, World};
 
 /// A question waiting to be shown to the colony's managers.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CraftAsk {
     pub item: String,
     pub count: u32,
-    pub who: String,
     pub from: Vec<(String, u32)>,
     pub lacks: Option<Station>,
 }
@@ -67,9 +67,12 @@ impl Camp {
             let Some(plan) = plan else { continue };
             let lacks = plan.stations().into_iter().find(|s| self.station_at(*s).is_none());
             if answer.is_none() {
-                if self.rt.craft_asked.insert(item.clone()) {
-                    let who = self.colonists.first().map(|c| c.name.clone()).unwrap_or_default();
-                    self.rt.craft_asks.push(CraftAsk { item, count, who, from: plan.uses.into_iter().collect(), lacks });
+                let now = self.rt.last_tick.unwrap_or(0);
+                let kind = super::colonist_requests::def::craft_kind(&item);
+                let asker = self.colonists.first().map(|c| c.id);
+                super::colonist_requests::run::raise_signal_for(self, &kind, asker, "", &item, now);
+                if let Some(signal) = self.rt.asks.signals.iter_mut().find(|signal| signal.name == kind) {
+                    signal.craft = Some(CraftAsk { item, count, from: plan.uses.into_iter().collect(), lacks });
                 }
                 continue;
             }
@@ -103,7 +106,11 @@ impl Camp {
                 self.crafting.revoke(item);
             }
         }
-        self.rt.craft_asked.remove(item);
-        self.rt.craft_asks.retain(|a| a.item != item);
+        let kind = super::colonist_requests::def::craft_kind(item);
+        self.rt.asks.signals.retain(|signal| signal.name != kind);
+        let closed: std::collections::BTreeSet<u32> = self.asks.open.iter().filter(|request| request.kind == kind).map(|request| request.id).collect();
+        self.asks.open.retain(|request| request.kind != kind);
+        self.rt.asks.notices.retain(|id| !closed.contains(id));
+        self.asks.never.remove(&kind);
     }
 }

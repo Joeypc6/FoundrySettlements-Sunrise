@@ -45,6 +45,28 @@ pub fn reset() {
     *CACHE.lock().unwrap_or_else(|e| e.into_inner()) = None;
 }
 
+fn registry_for(camp: &Camp, base: &Registry) -> Registry {
+    let mut reg = base.clone();
+    for kind in camp
+        .rt
+        .asks
+        .signals
+        .iter()
+        .map(|s| s.name.as_str())
+        .chain(camp.asks.open.iter().map(|r| r.kind.as_str()))
+        .chain(camp.asks.log.iter().map(|r| r.kind.as_str()))
+    {
+        if let Some(item) = crate::core::colonist_requests::def::craft_item(kind) {
+            reg.add_craft_item(&item);
+        }
+    }
+    reg
+}
+
+pub fn for_camp(host: &dyn Host, camp: &Camp) -> Arc<Registry> {
+    Arc::new(registry_for(camp, &get(host)))
+}
+
 fn button(label: Text, command: &str, color: &str) -> Text {
     let mut style = TextStyle::default();
     style.color = Some(color.into());
@@ -69,7 +91,8 @@ pub fn error_text(err: &RequestError) -> Text {
 
 /// One pass over the colony's requests; tells its managers about new ones.
 pub(super) fn tick(host: &mut dyn ServerHost, camp: &mut Camp, now: u64) {
-    let reg = get(&*host);
+    let base = get(&*host);
+    let reg = registry_for(camp, &base);
     run::tick(camp, &reg, now);
     for id in std::mem::take(&mut camp.rt.asks.notices) {
         let Some(open) = camp.asks.open.iter().find(|r| r.id == id) else { continue };
@@ -78,18 +101,23 @@ pub(super) fn tick(host: &mut dyn ServerHost, camp: &mut Camp, now: u64) {
         if !open.detail.is_empty() {
             args.push(super::lang::trt(&open.detail, &open.detail, Vec::new()));
         }
-        let line = super::lang::trt(&def.file.text_key, &def.file.text_key, args);
+        let line = if let Some(ask) = &open.craft {
+            super::craft_ask::question(ask, &open.name)
+        } else {
+            super::lang::trt(&def.file.text_key, &def.file.text_key, args)
+        };
         super::tell(host, camp, || line.clone().append(Text::literal(" ")).append(button(tr!("message.foundry_settlements.ask_open", "[Answer]"), "/foundry menu asks", "green")));
     }
 }
 
 /// A press in the request window: resolves it with the loaded kinds and starts the mine-zone tool when an answer asks for it.
 pub(super) fn handle_click(host: &mut dyn ServerHost, player: PlayerRef, camp_id: &super::screens::CampKey, click: &AskClick) {
-    let reg = cached();
+    let base = get(&*host);
     let uuid = player.uuid();
     let now = host.level(super::DIMENSION).and_then(|l| l.game_time(&*host)).unwrap_or(0).max(0) as u64;
     let spot = super::state::with_state(|s| {
         let camp = s.camps.iter_mut().find(|c| c.owner == camp_id.0 && c.name == camp_id.1)?;
+        let reg = registry_for(camp, &base);
         let done = match click {
             AskClick::Answer { request, answer } => run::answer(camp, &reg, uuid, *request, answer, now),
             AskClick::Change { kind, answer } => run::change(camp, &reg, uuid, kind, answer, now),

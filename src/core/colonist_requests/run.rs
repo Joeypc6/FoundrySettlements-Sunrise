@@ -58,6 +58,7 @@ pub struct Signal {
     pub detail: String,
     /// What the reason is about (a food's item id); may be empty.
     pub subject: String,
+    pub craft: Option<super::super::craft_orders::CraftAsk>,
     pub at: u64,
 }
 
@@ -93,7 +94,7 @@ pub fn raise_signal(camp: &mut Camp, name: &str, who: Option<ColonistId>, detail
 pub fn raise_signal_for(camp: &mut Camp, name: &str, who: Option<ColonistId>, detail: &str, subject: &str, now: u64) {
     let rt = &mut camp.rt.asks;
     rt.signals.retain(|s| s.name != name);
-    rt.signals.push(Signal { name: name.to_owned(), who, detail: detail.to_owned(), subject: subject.to_owned(), at: now });
+    rt.signals.push(Signal { name: name.to_owned(), who, detail: detail.to_owned(), subject: subject.to_owned(), craft: None, at: now });
 }
 
 fn fresh_signal<'a>(camp: &'a Camp, name: &str, now: u64) -> Option<&'a Signal> {
@@ -165,7 +166,7 @@ fn raise(camp: &mut Camp, def: &RequestDef, now: u64) -> Option<u32> {
     let signal = first_signal(&def.file.condition).and_then(|n| fresh_signal(camp, n, now)).cloned();
     let (asker, name) = pick_asker(camp, &def.file.asker, signal.as_ref().and_then(|s| s.who))?;
     let id = camp.asks.next();
-    camp.asks.open.push(OpenRequest { id, kind: def.id.clone(), asker, name, detail: signal.as_ref().map(|s| s.detail.clone()).unwrap_or_default(), subject: signal.map(|s| s.subject).unwrap_or_default(), raised: now });
+    camp.asks.open.push(OpenRequest { id, kind: def.id.clone(), asker, name, detail: signal.as_ref().map(|s| s.detail.clone()).unwrap_or_default(), subject: signal.as_ref().map(|s| s.subject.clone()).unwrap_or_default(), craft: signal.and_then(|s| s.craft), raised: now });
     camp.asks.last.insert(def.id.clone(), now);
     camp.asks.last_any = Some(now);
     camp.rt.asks.notices.push(id);
@@ -213,6 +214,18 @@ fn apply(camp: &mut Camp, effects: &[Effect], asker: Option<ColonistId>, subject
             Effect::ForbidFood {} if !subject.is_empty() => camp.diet.forbid(subject),
             Effect::AllowFood {} if !subject.is_empty() => camp.diet.allow(subject),
             Effect::ForbidFood {} | Effect::AllowFood {} => {}
+            Effect::SetCraft { answer } => {
+                match answer.as_str() {
+                    "allow" if !subject.is_empty() => camp.answer_craft(subject, Some(crate::core::craft_permission::Answer::Allowed)),
+                    "deny" if !subject.is_empty() => camp.answer_craft(subject, Some(crate::core::craft_permission::Answer::Refused)),
+                    "revoke" if !subject.is_empty() => camp.answer_craft(subject, None),
+                    _ => {}
+                }
+                if !subject.is_empty() {
+                    let kind = super::def::craft_kind(subject);
+                    camp.rt.asks.signals.retain(|signal| signal.name != kind);
+                }
+            }
         }
     }
 }
