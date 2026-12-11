@@ -205,6 +205,12 @@ impl Hooks for Mod {
         }
     }
 
+    fn server_tick(&self, host: &mut dyn ServerHost, event: &mut ServerTickEvent<'_>) {
+        if matches!(event.phase, ServerTickPhase::ServerTickEnd { world_running: true }) {
+            engine::shots::fire_queued(host);
+        }
+    }
+
     fn entity_join_level(&self, host: &mut dyn ServerHost, event: &mut EntityJoinLevelEvent<'_>) -> Flow {
         if event.kind == engine::COLONIST {
             engine::colonist_joined(host, event.subject);
@@ -421,9 +427,11 @@ impl Hooks for Mod {
     }
 
     /// What colonists wear and hold never drops by itself: it stays on the corpse (`engine::colonist_died`).
-    fn get_equipment_drop_chance(&self, _host: &mut dyn ServerHost, event: &mut GetEquipmentDropChanceEvent<'_>) {
+    fn get_equipment_drop_chance(&self, host: &mut dyn ServerHost, event: &mut GetEquipmentDropChanceEvent<'_>) {
         if event.kind == engine::COLONIST {
             event.chance = 0.0;
+        } else if host.entity(event.entity).and_then(|e| e.tags(&*host)).is_some_and(|t| t.contains(crate::core::mobs::TAG_RISEN)) {
+            event.chance = 1.0;
         }
     }
 
