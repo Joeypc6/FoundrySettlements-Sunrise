@@ -127,7 +127,7 @@ fn by_id(id: &str) -> Cell {
     Cell::of(id, false, &FULL)
 }
 
-fn base(w: &dyn World, p: Pos) -> Cell {
+pub(crate) fn base(w: &dyn World, p: Pos) -> Cell {
     w.walk_cell(p).unwrap_or_else(|| match w.block(p) {
         BlockView::Unloaded => Cell::UNKNOWN,
         BlockView::Air => Cell::AIR,

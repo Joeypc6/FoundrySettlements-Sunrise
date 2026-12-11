@@ -1,0 +1,166 @@
+{
+  "asker": {
+    "works": [
+      "tailor"
+    ],
+    "fallback_any": true
+  },
+  "condition": {
+    "type": "signal",
+    "name": "backlog_tailor"
+  },
+  "weight": 1.0,
+  "cooldown_days": 3,
+  "ends_when_gone": true,
+  "answers": [
+    {
+      "id": "build",
+      "kind": "accept",
+      "label_key": "request.foundry_settlements.answer_build_more",
+      "outcome_key": "request.foundry_settlements.second_tailor_build_outcome",
+      "effects": [
+        {
+          "type": "open_build",
+          "entry": "hut:tailor"
+        },
+        {
+          "type": "prioritize",
+          "building": "tailor"
+        }
+      ],
+      "promise": {
+        "goal": {
+          "type": "staffed_building",
+          "building": "tailor",
+          "extra": 1
+        },
+        "days": 5,
+        "text_key": "request.foundry_settlements.second_tailor_build_promise",
+        "kept": [
+          {
+            "type": "mood",
+            "thought": "request_kept",
+            "who": "all"
+          }
+        ],
+        "broken": [
+          {
+            "type": "mood",
+            "thought": "request_broken",
+            "who": "asker"
+          }
+        ]
+      }
+    },
+    {
+      "id": "upgrade",
+      "kind": "accept",
+      "label_key": "request.foundry_settlements.answer_upgrade",
+      "outcome_key": "request.foundry_settlements.second_tailor_upgrade_outcome",
+      "effects": [
+        {
+          "type": "upgrade",
+          "building": "tailor"
+        },
+        {
+          "type": "prioritize",
+          "building": "tailor"
+        }
+      ],
+      "promise": {
+        "goal": {
+          "type": "building_tier",
+          "building": "tailor",
+          "extra": 1
+        },
+        "days": 4,
+        "text_key": "request.foundry_settlements.second_tailor_upgrade_promise",
+        "kept": [
+          {
+            "type": "mood",
+            "thought": "request_kept",
+            "who": "all"
+          }
+        ],
+        "broken": [
+          {
+            "type": "mood",
+            "thought": "request_broken",
+            "who": "asker"
+          }
+        ]
+      },
+      "when": {
+        "type": "can_upgrade",
+        "building": "tailor"
+      }
+    },
+    {
+      "id": "hire",
+      "kind": "accept",
+      "label_key": "request.foundry_settlements.answer_hire",
+      "outcome_key": "request.foundry_settlements.second_tailor_hire_outcome",
+      "effects": [
+        {
+          "type": "hire",
+          "work": "tailor"
+        }
+      ],
+      "promise": {
+        "goal": {
+          "type": "workers",
+          "work": "tailor",
+          "extra": 1
+        },
+        "days": 1,
+        "text_key": "request.foundry_settlements.second_tailor_hire_promise",
+        "kept": [
+          {
+            "type": "mood",
+            "thought": "request_kept",
+            "who": "all"
+          }
+        ],
+        "broken": [
+          {
+            "type": "mood",
+            "thought": "request_broken",
+            "who": "asker"
+          }
+        ]
+      },
+      "when": {
+        "type": "can_hire",
+        "work": "tailor"
+      }
+    },
+    {
+      "id": "later",
+      "kind": "later",
+      "label_key": "request.foundry_settlements.answer_later",
+      "outcome_key": "request.foundry_settlements.answer_later_outcome",
+      "effects": [
+        {
+          "type": "mood",
+          "thought": "request_refused",
+          "who": "asker"
+        }
+      ]
+    },
+    {
+      "id": "never",
+      "kind": "never",
+      "label_key": "request.foundry_settlements.answer_never",
+      "outcome_key": "request.foundry_settlements.answer_never_outcome",
+      "effects": [
+        {
+          "type": "mood",
+          "thought": "request_refused",
+          "who": "asker"
+        }
+      ]
+    }
+  ],
+  "text_key": "request.foundry_settlements.second_tailor_text",
+  "reason_key": "request.foundry_settlements.second_tailor_reason"
+}

@@ -545,6 +545,14 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
                 power: Some(&state.power),
             };
             w.keep_hands();
+            for (player, work) in std::mem::take(&mut camp.rt.asks.suggest) {
+                let note = match crate::core::colony_needs::suggest_spot(&camp, &w, work) {
+                    Some(at) => crate::line!("message.foundry_settlements.ask_suggest_spot", "A good place for it: %s %s %s (free ground, no other plot, reachable).", at[0], at[1], at[2]),
+                    None => crate::line!("message.foundry_settlements.ask_no_spot", "No free, reachable ground was found near the town hall; pick a place yourself."),
+                };
+                camp_notices.push((player, note));
+            }
+            camp_notices.extend(std::mem::take(&mut camp.rt.asks.failed));
             camp.rt.research_speed = state.rules.research_speed;
             camp.rt.trade.event_registry = Some(event_registry);
             // KIDNAP (begin)

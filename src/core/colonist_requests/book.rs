@@ -2,6 +2,7 @@
 
 use super::def::Goal;
 use super::direction::Active;
+use crate::core::camp::Camp;
 use crate::core::ColonistId;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -36,13 +37,32 @@ pub struct OpenRequest {
 pub enum Target {
     Buildings { building: String, count: u32 },
     Colonists { n: u32 },
+    Staffed { building: String, count: u32 },
+    Tier { building: String, tier: u8 },
+    Workers { work: String, count: u32 },
+    Beds { count: u32 },
+    Storage { count: u32 },
 }
 
 impl Target {
-    pub fn of(goal: &Goal, buildings_now: impl Fn(&str) -> u32) -> Target {
+    pub fn of(goal: &Goal, camp: &Camp) -> Target {
+        use super::measure as now;
         match goal {
-            Goal::BuildingCount { building, extra } => Target::Buildings { building: building.clone(), count: buildings_now(building) + extra },
+            Goal::BuildingCount { building, extra } => Target::Buildings { building: building.clone(), count: now::buildings(camp, building) + extra },
             Goal::ColonistsAtLeast { n } => Target::Colonists { n: *n },
+            Goal::StaffedBuilding { building, extra } => Target::Staffed { building: building.clone(), count: now::staffed(camp, building) + extra },
+            Goal::BuildingTier { building, extra } => Target::Tier { building: building.clone(), tier: now::tier(camp, building).saturating_add(*extra) },
+            Goal::Workers { work, extra } => Target::Workers { work: work.clone(), count: now::workers(camp, work) + extra },
+            Goal::Beds { extra } => Target::Beds { count: now::beds(camp) + extra },
+            Goal::Storage { extra } => Target::Storage { count: now::storage(camp) + extra },
+        }
+    }
+
+    /// The building a target is about, for orders that go first while it runs.
+    pub fn building(&self) -> Option<&str> {
+        match self {
+            Target::Buildings { building, .. } | Target::Staffed { building, .. } | Target::Tier { building, .. } => Some(building),
+            _ => None,
         }
     }
 }
@@ -119,6 +139,12 @@ pub struct RequestBook {
     /// How often each way lost or went unheard since it was last chosen.
     #[serde(default)]
     pub ignored: BTreeMap<String, u32>,
+    /// Buildings whose orders go first while a promise about them runs.
+    #[serde(default)]
+    pub urgent: BTreeSet<String>,
+    /// Orders this system made urgent, so only those are released again.
+    #[serde(default)]
+    pub boosted: BTreeSet<u32>,
 }
 
 impl RequestBook {

@@ -1,0 +1,84 @@
+{
+  "asker": {
+    "works": [
+      "doctor"
+    ],
+    "fallback_any": true
+  },
+  "condition": {
+    "type": "signal",
+    "name": "no_hospital"
+  },
+  "weight": 1.0,
+  "cooldown_days": 3,
+  "ends_when_gone": true,
+  "answers": [
+    {
+      "id": "build",
+      "kind": "accept",
+      "label_key": "request.foundry_settlements.answer_build_more",
+      "outcome_key": "request.foundry_settlements.hospital_bed_build_outcome",
+      "effects": [
+        {
+          "type": "open_build",
+          "entry": "hut:doctor"
+        },
+        {
+          "type": "prioritize",
+          "building": "doctor"
+        }
+      ],
+      "promise": {
+        "goal": {
+          "type": "building_count",
+          "building": "doctor",
+          "extra": 1
+        },
+        "days": 4,
+        "text_key": "request.foundry_settlements.hospital_bed_promise",
+        "kept": [
+          {
+            "type": "mood",
+            "thought": "request_kept",
+            "who": "all"
+          }
+        ],
+        "broken": [
+          {
+            "type": "mood",
+            "thought": "request_broken",
+            "who": "asker"
+          }
+        ]
+      }
+    },
+    {
+      "id": "later",
+      "kind": "later",
+      "label_key": "request.foundry_settlements.answer_later",
+      "outcome_key": "request.foundry_settlements.answer_later_outcome",
+      "effects": [
+        {
+          "type": "mood",
+          "thought": "request_refused",
+          "who": "asker"
+        }
+      ]
+    },
+    {
+      "id": "never",
+      "kind": "never",
+      "label_key": "request.foundry_settlements.answer_never",
+      "outcome_key": "request.foundry_settlements.answer_never_outcome",
+      "effects": [
+        {
+          "type": "mood",
+          "thought": "request_refused",
+          "who": "asker"
+        }
+      ]
+    }
+  ],
+  "text_key": "request.foundry_settlements.hospital_bed_text",
+  "reason_key": "request.foundry_settlements.hospital_bed_reason"
+}

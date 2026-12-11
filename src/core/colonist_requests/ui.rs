@@ -53,8 +53,9 @@ fn outcome_text(outcome: Outcome) -> (Txt, Tone) {
     (Txt::key(key), tone)
 }
 
-fn answer_rows(b: &mut Rows, answers: &[AnswerDef], click: impl Fn(&AnswerDef) -> Click) {
-    for a in answers {
+fn answer_rows(b: &mut Rows, camp: &Camp, answers: &[AnswerDef], click: impl Fn(&AnswerDef) -> Click) {
+    let now = camp.rt.last_tick.unwrap_or(0);
+    for a in answers.iter().filter(|a| super::run::offered(camp, a, now)) {
         b.button(None, Txt::key(&a.label_key), None, click(a), true, false);
         b.push(Row::text(Txt::key(&a.outcome_key), Tone::Muted));
     }
@@ -87,7 +88,7 @@ pub fn view(camp: &Camp, viewer: u128, reg: &Registry, scroll: u16) -> Option<(V
         let item = Row::Item { title: text_of(def, &open.name, &open.detail, open.craft.as_ref()), sub: Txt::key(&def.file.reason_key), tone: Tone::Ink, act: false };
         b.push(item);
         let answers = def.file.answers.iter().filter(|a| open.craft.is_none() || a.id != "revoke").cloned().collect::<Vec<_>>();
-        answer_rows(&mut b, &answers, |a| Click::Ask(AskClick::Answer { request: open.id, answer: a.id.clone() }));
+        answer_rows(&mut b, camp, &answers, |a| Click::Ask(AskClick::Answer { request: open.id, answer: a.id.clone() }));
     }
     direction_rows(&mut b, camp);
     b.push(Row::Header(Txt::key("screen.foundry_settlements.asks_promises")));
@@ -112,7 +113,8 @@ pub fn view(camp: &Camp, viewer: u128, reg: &Registry, scroll: u16) -> Option<(V
         let (sub, tone) = outcome_text(entry.result);
         b.push(Row::Item { title, sub, tone, act: false });
         if book.latest(&entry.kind).is_some_and(|l| l.request == entry.request) && !direction::is_direction_kind(def) {
-            for a in def.file.answers.iter().filter(|a| a.id != entry.answer) {
+            let now = camp.rt.last_tick.unwrap_or(0);
+            for a in def.file.answers.iter().filter(|a| a.id != entry.answer && super::run::offered(camp, a, now)) {
                 let label = Txt::Key { key: "screen.foundry_settlements.asks_change".into(), args: vec![Txt::key(&a.label_key)] };
                 b.button(None, label, None, Click::Ask(AskClick::Change { kind: def.id.clone(), answer: a.id.clone() }), true, false);
             }

@@ -385,3 +385,12 @@ fn the_window_lists_requests_promises_and_past_answers_with_working_buttons() {
     let change = Click::Ask(AskClick::Change { kind: "foundry_settlements:haul_hut".into(), answer: "never".into() });
     assert!(row_of(&t3, &change).is_some(), "every answer can be changed later");
 }
+
+#[test]
+fn a_running_promise_blocks_the_same_kind_from_asking_again() {
+    let reg = Registry::shipped();
+    let mut camp = camp();
+    with_promise(&mut camp, &reg, 0);
+    let later = 5 * DAY;
+    assert!(!run::eligible(&camp, &reg, later).iter().any(|d| d.id == "foundry_settlements:haul_hut"));
+}
