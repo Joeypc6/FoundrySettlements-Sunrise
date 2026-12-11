@@ -54,6 +54,9 @@ fn shipped_native_bindings_preserve_vanilla_melee_ranking() {
 
 #[derive(Default)]
 struct Mock {
+    traversal: HashMap<ColonistId, pathing::Traversal>,
+    /// What a test fixes for a colonist, whatever its body says.
+    pinned_traversal: HashMap<ColonistId, pathing::Traversal>,
     allow_restore: bool,
     /// #670: no walking path leads to a cell below this height.
     walk_below: Option<i32>,
@@ -88,6 +91,8 @@ struct Mock {
     refuse_cargo_replacement: bool,
     /// Colonists that can't move (no path).
     frozen: Vec<ColonistId>,
+    /// The reach checks read the blocks (#674); off, they stand aside.
+    walk_grid: bool,
     asleep: HashMap<ColonistId, Pos>,
     eaten: u32,
     equipment: HashMap<ColonistId, std::collections::BTreeMap<Slot, String>>,
@@ -442,9 +447,6 @@ impl World for Mock {
         self.sprinting.insert(c, false);
         self.target.remove(&c);
     }
-    fn walk_check(&self, _c: ColonistId, goal: Pos) -> Option<bool> {
-        self.walk_below.map(|y| goal[1] >= y)
-    }
     fn walk_progress(&self, c: ColonistId) -> Option<u64> {
         self.along.contains(&c).then_some(self.time)
     }
@@ -453,6 +455,19 @@ impl World for Mock {
     }
     fn repath(&mut self, c: ColonistId) {
         self.repaths.push((c, self.time));
+    }
+    fn set_traversal(&mut self, c: ColonistId, traversal: pathing::Traversal) {
+        self.traversal.insert(c, traversal);
+    }
+    fn traversal(&self, c: ColonistId) -> pathing::Traversal {
+        self.pinned_traversal.get(&c).or_else(|| self.traversal.get(&c)).copied().unwrap_or_default()
+    }
+    fn walk_cell(&self, p: Pos) -> Option<pathing::Cell> {
+        self.walk_grid.then(|| match self.block(p) {
+            BlockView::Unloaded => pathing::Cell::UNKNOWN,
+            BlockView::Air => pathing::Cell::AIR,
+            BlockView::Block { id, .. } => pathing::Cell::of(&id, false, &[[0.0, 0.0, 0.0, 1.0, 1.0, 1.0]]),
+        })
     }
     fn path_end(&self, c: ColonistId) -> Option<Vec3> {
         self.path_ends.get(&c).copied()
@@ -4084,6 +4099,7 @@ mod icebox_camp_tests;
 #[path = "tests/room_scan_tests.rs"]
 mod room_scan_tests;
 mod builder_stall_tests;
+mod reach_tests;
 mod site_tests;
 mod cleaning_tests;
 mod rot_camp_tests;
@@ -4114,7 +4130,6 @@ mod relic_tests;
 mod bleeding_tests;
 mod raids_tests;
 mod defence_tests;
-mod reach_tests;
 mod hostility_tests;
 mod draft_tests;
 mod damage_repair_tests;

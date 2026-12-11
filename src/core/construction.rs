@@ -405,10 +405,13 @@ impl Camp {
         }
     }
 
-    /// Whether colonist `c` may take a building job: one builder works an order, so an order claimed
-    /// by someone else is theirs.
+    /// Whether colonist `c` may take a building job claimed by a builder at the same hut.
     pub fn claim_allows(&self, c: &super::camp::Colonist, job: &Job) -> bool {
-        self.job_order(&job.key).is_none_or(|o| o.claimed_by.is_none_or(|b| b == c.id))
+        self.job_order(&job.key).is_none_or(|o| {
+            o.claimed_by.is_none_or(|b| {
+                b == c.id || (c.priorities.get(Work::Build).is_some() && c.workplace == o.claimed_hut)
+            })
+        })
     }
 
     /// Colonist `i` starts a building job: it claims the order if nobody has.
@@ -495,7 +498,8 @@ impl Camp {
         for p in blocks {
             let key = JobKey::Clear { order: order.id, pos: p };
             open += usize::from(!self.rt.backoff.contains_key(&key));
-            board.push(Job { key, at: p, urgent: order.urgent, detail: super::jobs::Detail::Clear { tool: None } });
+            let tool = w.block(p).id().and_then(super::site::dug_with);
+            board.push(Job { key, at: p, urgent: order.urgent, detail: super::jobs::Detail::Clear { tool } });
             if open == super::camp::PLACE_WINDOW {
                 break;
             }

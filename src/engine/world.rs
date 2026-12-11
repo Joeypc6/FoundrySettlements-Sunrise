@@ -1106,6 +1106,10 @@ impl World for SunriseWorld<'_, '_> {
         }
     }
 
+    fn traversal(&self, c: ColonistId) -> crate::core::pathing::Traversal {
+        self.traversal.get(&c).copied().unwrap_or(crate::core::pathing::Traversal { swim: false, climb: false })
+    }
+
     fn walk_progress(&self, c: ColonistId) -> Option<u64> {
         super::pathing::progressed(*self.entities.get(&c)?)
     }
@@ -1114,15 +1118,6 @@ impl World for SunriseWorld<'_, '_> {
         if let Some(&e) = self.entities.get(&c) {
             super::pathing::repath(e);
         }
-    }
-
-    fn walk_check(&self, c: ColonistId, goal: Pos) -> Option<bool> {
-        let at = self.colonist_pos(c)?;
-        let traversal = self.traversal.get(&c).copied().unwrap_or(crate::core::pathing::Traversal { swim: false, climb: false });
-        let host = self.host.borrow();
-        let host: &dyn Host = &**host;
-        let read = |p: Pos| super::pathing::cell(host, self.level, p);
-        Some(crate::core::pathing::find_with_traversal(&read, at, goal, traversal).is_some())
     }
 
     fn path_end(&self, c: ColonistId) -> Option<Vec3> {
