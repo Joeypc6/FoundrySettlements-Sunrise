@@ -15,6 +15,9 @@ const CARROT: &str = "minecraft:carrot";
 fn colony(m: &mut Mock, adults: usize) -> Camp {
     let mut camp = camp_with(adults, m);
     camp.rt.stockpiles = vec![STOCK];
+    for (id, work) in [(90, Work::Cook), (91, Work::Haul)] {
+        camp.workplaces.push(crate::core::camp::Workplace { id, work, tier: 1, origin: [4, 64, 4], rot: 0, station: [4, 64, 4], upgrading: None, style: None, building: String::new() });
+    }
     camp
 }
 
@@ -204,6 +207,7 @@ fn no_kitchen_and_raw_meals_ask_for_one_and_the_promise_counts_a_cook_hut() {
     let mut m = Mock::default();
     let mut camp = colony(&mut m, 4);
     let reg = Registry::shipped();
+    camp.workplaces.retain(|w| w.work != Work::Cook);
     eat_times(&mut camp, 2, CARROT, 6);
     camp.plan_diet(&m, 0);
     ask(&mut camp, &reg, 10);
