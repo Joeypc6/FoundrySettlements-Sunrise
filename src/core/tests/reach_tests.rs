@@ -1,7 +1,7 @@
 //! #670 and #674: fights only against monsters a colonist can reach, lost chases end, and jobs and stores are taken only when a stand spot can be walked to.
 
 use super::*;
-use crate::core::pathing::{Cell, Probe};
+use crate::core::pathing::{Cell, Probe, Traversal};
 use crate::core::reach::{self, Verdict};
 
 const START: Vec3 = [0.5, 64.0, 0.5];
@@ -34,7 +34,7 @@ fn walled(m: &mut Mock, at: Pos) {
 fn verdict_of(m: &Mock, target: Pos) -> Verdict {
     let read = reach::reader(m);
     let mut probe = Probe::new(&read);
-    reach::verdict(&mut probe, START, target, reach::WORK)
+    reach::verdict(&mut probe, START, target, reach::WORK, Traversal::default())
 }
 
 #[test]
@@ -222,4 +222,36 @@ fn a_chase_that_loses_its_way_is_given_up() {
     assert!(camp.chase_ignored(guard, 9), "t={} status={} alive={} threats={:?} fails={:?}", m.time, camp.colonists[0].status.to_english(), m.creatures.len(), camp.rt.threats.iter().map(|t| (t.handle, t.pos)).collect::<Vec<_>>(), camp.rt.fails);
     let again = run(&mut camp, &mut m, 200, |c, _| fighting_any(c));
     assert!(!again, "it stays ignored while it stays put");
+}
+
+/// A 5x5 island of ground in a two-wide ring of deep water (no floor within reach of the surface), `at` its middle.
+fn island(m: &mut Mock, at: Pos) {
+    for dx in -4..=4i32 {
+        for dz in -4..=4i32 {
+            if dx.abs().max(dz.abs()) >= 3 {
+                for dy in 1..=4 {
+                    m.blocks.insert([at[0] + dx, at[1] - dy, at[2] + dz], BlockView::Block { id: "minecraft:water".into(), mature: false });
+                }
+            }
+        }
+    }
+}
+
+fn engaged_across_water(swim: bool) -> (bool, bool) {
+    let mut m = Mock::default();
+    let mut camp = guard_camp(&mut m);
+    m.walk_grid = true;
+    island(&mut m, [8, 64, 0]);
+    for c in &camp.colonists {
+        m.pinned_traversal.insert(c.id, Traversal { swim, climb: false });
+    }
+    m.creatures.push(creature(9, "minecraft:zombie", [8.5, 64.0, 0.5], true));
+    let fought = run(&mut camp, &mut m, 200, |c, _| fighting_any(c));
+    (fought, camp.rt.reach.harmless.contains(&9))
+}
+
+#[test]
+fn a_non_swimmer_does_not_engage_a_monster_across_water_but_a_swimmer_does() {
+    assert_eq!(engaged_across_water(false), (false, true));
+    assert_eq!(engaged_across_water(true), (true, false));
 }

@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet};
 
 use super::camp::{block_of, Camp};
 use super::jobs::{Job, JobKey};
-use super::pathing::{Cell, Probe};
+use super::pathing::{Cell, Probe, Traversal};
 use super::{manhattan, ColonistId, Creature, Pos, Vec3, World};
 
 /// Ticks without gaining ground before a melee chase ends.
@@ -100,7 +100,9 @@ struct Seen {
 pub struct ReachRt {
     pub now: u64,
     spent: usize,
-    seen: HashMap<(ColonistId, Subject), Seen>,
+    /// What each colonist could cross when last asked, so `blocks` reads the matching answer.
+    ability: HashMap<ColonistId, Traversal>,
+    seen: HashMap<(ColonistId, Subject, Traversal), Seen>,
     told: HashSet<Pos>,
     gave_up: HashMap<(ColonistId, u64), (Vec3, u64)>,
     hits: Vec<(ColonistId, String, u64)>,
@@ -126,12 +128,13 @@ impl ReachRt {
         }
         self.now = now;
         self.spent = 0;
-        self.seen.retain(|(_, subject), s| now >= s.at && now < s.at + subject.ttl(s.why.is_none()));
+        self.seen.retain(|(_, subject, _), s| now >= s.at && now < s.at + subject.ttl(s.why.is_none()));
     }
 
     /// Whether `colonist` found `target` unreachable and nothing nearby changed since.
     pub fn blocks(&self, colonist: ColonistId, target: Pos) -> bool {
-        self.seen.get(&(colonist, Subject::Site(target))).is_some_and(|s| s.why.is_some())
+        let Some(&ability) = self.ability.get(&colonist) else { return false };
+        self.seen.get(&(colonist, Subject::Site(target), ability)).is_some_and(|s| s.why.is_some())
     }
 
     /// A block changed at `p`: every verdict near it is forgotten.
@@ -181,7 +184,7 @@ fn stand_spots(probe: &mut Probe, target: Pos, spots: Spots) -> Vec<Pos> {
 }
 
 /// Whether a colonist at `at` can walk to a spot from which `target` is in reach.
-pub fn verdict(probe: &mut Probe, at: Vec3, target: Pos, spots: Spots) -> Verdict {
+pub fn verdict(probe: &mut Probe, at: Vec3, target: Pos, spots: Spots, traversal: Traversal) -> Verdict {
     let Some(start) = probe.start(at) else { return Verdict::Unknown };
     let spots = stand_spots(probe, target, spots);
     if spots.is_empty() {
@@ -192,10 +195,10 @@ pub fn verdict(probe: &mut Probe, at: Vec3, target: Pos, spots: Spots) -> Verdic
     }
     let near = *spots.iter().min_by_key(|s| manhattan(**s, start)).expect("spots are not empty");
     let high = *spots.iter().max_by_key(|s| (s[1], std::cmp::Reverse(manhattan(**s, start)))).expect("spots are not empty");
-    if probe.walkable(at, near) || probe.walkable(at, high) {
+    if probe.walkable(at, near, traversal) || probe.walkable(at, high, traversal) {
         return Verdict::Reachable;
     }
-    match probe.region(&spots, REGION_CAP) {
+    match probe.region(&spots, REGION_CAP, traversal) {
         Some(area) if !area.contains(&start) => Verdict::Unreachable("walled off"),
         _ => Verdict::Unknown,
     }
@@ -210,8 +213,10 @@ impl Camp {
     /// The one reach check: cached per colonist and subject, charged to the tick's budget; no answer counts as a way.
     fn can_walk(&mut self, id: ColonistId, w: &dyn World, probe: &mut Probe, subject: Subject, target: Pos, to: Vec3) -> bool {
         let Some(from) = w.colonist_pos(id) else { return true };
+        let ability = w.traversal(id);
         let r = &mut self.rt.reach;
-        if let Some(seen) = r.seen.get(&(id, subject)) {
+        r.ability.insert(id, ability);
+        if let Some(seen) = r.seen.get(&(id, subject, ability)) {
             if r.holds(subject, seen, from, to) {
                 return seen.why.is_none();
             }
@@ -224,7 +229,7 @@ impl Camp {
             return true;
         }
         let before = probe.reads();
-        let answer = verdict(probe, from, target, subject.spots());
+        let answer = verdict(probe, from, target, subject.spots(), ability);
         r.spent += probe.reads().saturating_sub(before) + 2 * SEARCH_COST;
         if r.seen.len() >= CACHE_MAX {
             r.seen.clear();
@@ -233,7 +238,7 @@ impl Camp {
             Verdict::Unreachable(why) => Some(why),
             _ => None,
         };
-        r.seen.insert((id, subject), Seen { from, to, at: r.now, why });
+        r.seen.insert((id, subject, ability), Seen { from, to, at: r.now, why });
         if let (Some(why), Subject::Site(site)) = (why, subject) {
             let now = r.now;
             self.tell_unreachable(site, why, now);

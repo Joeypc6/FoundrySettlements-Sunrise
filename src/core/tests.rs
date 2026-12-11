@@ -54,7 +54,9 @@ fn shipped_native_bindings_preserve_vanilla_melee_ranking() {
 
 #[derive(Default)]
 struct Mock {
-    /// #670: no walking path leads to a cell below this height.
+    traversal: HashMap<ColonistId, pathing::Traversal>,
+    /// What a test fixes for a colonist, whatever its body says.
+    pinned_traversal: HashMap<ColonistId, pathing::Traversal>,
     melee_ranks: HashMap<String, u32>,
     sculpture_crafted: Vec<String>,
     sculpture_placed_materials: Vec<String>,
@@ -449,6 +451,12 @@ impl World for Mock {
     }
     fn repath(&mut self, c: ColonistId) {
         self.repaths.push((c, self.time));
+    }
+    fn set_traversal(&mut self, c: ColonistId, traversal: pathing::Traversal) {
+        self.traversal.insert(c, traversal);
+    }
+    fn traversal(&self, c: ColonistId) -> pathing::Traversal {
+        self.pinned_traversal.get(&c).or_else(|| self.traversal.get(&c)).copied().unwrap_or_default()
     }
     fn walk_cell(&self, p: Pos) -> Option<pathing::Cell> {
         self.walk_grid.then(|| match self.block(p) {

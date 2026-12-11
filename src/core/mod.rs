@@ -864,6 +864,8 @@ pub fn short(id: &str) -> &str {
 pub trait World {
     fn material_data(&self) -> std::sync::Arc<materials::MaterialData> { std::sync::Arc::new(materials::MaterialData::default()) }
     fn set_traversal(&mut self, _c: ColonistId, _traversal: pathing::Traversal) {}
+    /// What the colonist's walk may cross: water, climbable blocks.
+    fn traversal(&self, _c: ColonistId) -> pathing::Traversal { pathing::Traversal::default() }
     /// Atomically consume the doctor's serum and restore the corpse using the player revival policy; failure must change nothing.
     fn revive_doctor(&mut self, _camp: &mut camp::Camp, _doctor: ColonistId, _corpse: u32, _pos: Pos, _now: u64) -> Result<(), Reason> {
         Err(Reason::Refused("revival backend unavailable".into()))

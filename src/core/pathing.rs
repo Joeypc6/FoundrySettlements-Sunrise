@@ -76,7 +76,7 @@ pub struct Path {
 }
 
 /// Abilities used when choosing a new route; emergency water recovery is separate.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Traversal {
     pub swim: bool,
     pub climb: bool,
@@ -388,12 +388,12 @@ impl<'a> Probe<'a> {
     }
 
     /// Every standing cell joined to `seeds` by walking, until `cap` cells are known; `None` when the area is larger.
-    pub fn region(&mut self, seeds: &[Pos], cap: usize) -> Option<std::collections::HashSet<Pos>> {
+    pub fn region(&mut self, seeds: &[Pos], cap: usize, traversal: Traversal) -> Option<std::collections::HashSet<Pos>> {
         let mut seen: std::collections::HashSet<Pos> = seeds.iter().copied().collect();
         let mut queue: std::collections::VecDeque<Pos> = seeds.iter().copied().collect();
         let mut next = Vec::new();
         while let Some(p) = queue.pop_front() {
-            self.0.neighbours(p, &mut next, Traversal::default());
+            self.0.neighbours(p, &mut next, traversal);
             for &(q, _) in &next {
                 if seen.insert(q) {
                     if seen.len() > cap {
@@ -412,9 +412,9 @@ impl<'a> Probe<'a> {
     }
 
     /// Whether a complete path leads from `at` to `goal`.
-    pub fn walkable(&mut self, at: Vec3, goal: Pos) -> bool {
+    pub fn walkable(&mut self, at: Vec3, goal: Pos, traversal: Traversal) -> bool {
         let read = self.0.read;
-        find(read, at, goal).is_some_and(|path| path.complete)
+        find_with_traversal(read, at, goal, traversal).is_some_and(|path| path.complete)
     }
 }
 

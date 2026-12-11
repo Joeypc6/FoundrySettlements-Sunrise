@@ -1106,6 +1106,10 @@ impl World for SunriseWorld<'_, '_> {
         }
     }
 
+    fn traversal(&self, c: ColonistId) -> crate::core::pathing::Traversal {
+        self.traversal.get(&c).copied().unwrap_or(crate::core::pathing::Traversal { swim: false, climb: false })
+    }
+
     fn walk_progress(&self, c: ColonistId) -> Option<u64> {
         super::pathing::progressed(*self.entities.get(&c)?)
     }
