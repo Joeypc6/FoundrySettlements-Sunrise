@@ -369,6 +369,55 @@ pub fn bank(read: &dyn Fn(Pos) -> Cell, at: Vec3) -> Option<Pos> {
     None
 }
 
+/// Cell reads shared by the reachability checks of one tick (#674).
+pub struct Probe<'a>(Grid<'a>);
+
+impl<'a> Probe<'a> {
+    pub fn new(read: &'a dyn Fn(Pos) -> Cell) -> Self {
+        Probe(Grid::new(read))
+    }
+
+    /// Whether a colonist can stand with its feet in `p`.
+    pub fn standing(&mut self, p: Pos) -> bool {
+        self.0.feet(p).is_some()
+    }
+
+    /// The cell a colonist at `at` walks from.
+    pub fn start(&mut self, at: Vec3) -> Option<Pos> {
+        self.0.start(at)
+    }
+
+    /// Every standing cell joined to `seeds` by walking, until `cap` cells are known; `None` when the area is larger.
+    pub fn region(&mut self, seeds: &[Pos], cap: usize) -> Option<std::collections::HashSet<Pos>> {
+        let mut seen: std::collections::HashSet<Pos> = seeds.iter().copied().collect();
+        let mut queue: std::collections::VecDeque<Pos> = seeds.iter().copied().collect();
+        let mut next = Vec::new();
+        while let Some(p) = queue.pop_front() {
+            self.0.neighbours(p, &mut next, Traversal::default());
+            for &(q, _) in &next {
+                if seen.insert(q) {
+                    if seen.len() > cap {
+                        return None;
+                    }
+                    queue.push_back(q);
+                }
+            }
+        }
+        Some(seen)
+    }
+
+    /// Cells read so far, a measure of the work done.
+    pub fn reads(&self) -> usize {
+        self.0.cells.len()
+    }
+
+    /// Whether a complete path leads from `at` to `goal`.
+    pub fn walkable(&mut self, at: Vec3, goal: Pos) -> bool {
+        let read = self.0.read;
+        find(read, at, goal).is_some_and(|path| path.complete)
+    }
+}
+
 /// What the game should do with the colonist this tick.
 #[derive(Clone, PartialEq, Debug)]
 pub enum Order {

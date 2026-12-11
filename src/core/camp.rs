@@ -763,6 +763,8 @@ pub struct Runtime {
     pub attempts: HashMap<JobKey, u32>,
     /// The last few "no path" failures (for `/foundry debug`): who, what and where.
     pub fails: Vec<String>,
+    /// #674: targets a colonist found no way to, until a block nearby changes.
+    pub reach: super::reach::Reach,
     /// Stuck colonists already logged, by where they were heading.
     pub stuck_logged: HashSet<(ColonistId, Pos)>,
     /// AI2: colonists looked at for holes, their open cases and repairs.
@@ -1975,7 +1977,7 @@ impl Camp {
 
     /// Whether the acting colonist has not lately failed to walk to the container at `p`.
     pub(crate) fn reachable(&self, p: Pos) -> bool {
-        self.rt.acting.is_none_or(|c| !self.rt.no_path.contains_key(&(c, p)))
+        self.rt.acting.is_none_or(|c| !self.rt.no_path.contains_key(&(c, p)) && !self.rt.reach.blocks(c, p))
     }
 
     /// Unreserved stock of `item` across the stockpile.
@@ -4586,6 +4588,8 @@ impl Camp {
 
     fn dispatch(&mut self, w: &dyn World, now: u64) {
         self.sync_wardrobe(w);
+        let read = super::reach::reader(w);
+        let mut probe = super::pathing::Probe::new(&read);
         let mut assigned = 0;
         for i in 0..self.colonists.len() {
             if assigned >= ASSIGN_PER_PASS {
@@ -4595,6 +4599,7 @@ impl Camp {
                 continue;
             }
             self.rt.acting = Some(self.colonists[i].id);
+            self.prime_stores(i, w, now, &mut probe);
             if let Some(DirectOrder::MoveTo(p)) = self.colonists[i].order {
                 self.colonists[i].task = Some(Task::new(TaskKind::Order, vec![Stage::new(p, Action::Hold)], vec![], now));
                 self.colonists[i].status = line!("status.foundry_settlements.holding", "Holding at %s %s %s", p[0], p[1], p[2]);
@@ -4670,7 +4675,7 @@ impl Camp {
                 assigned += 1;
                 continue;
             }
-            let Some(job) = self.choose(i, w) else {
+            let Some(job) = self.choose_reachable(i, w, now, &mut probe) else {
                 // Nothing to do: put away what it carries and a tool in hand its profession doesn't
                 // use, so others can have them (armour and its own tools stay with it).
                 let id = self.colonists[i].id;
@@ -4845,7 +4850,7 @@ impl Camp {
         let c = &self.colonists[i];
         let here = w.colonist_pos(c.id).map(block_of).unwrap_or(self.center);
         let overflow = !w.cargo_overflow(c.id).is_empty();
-        let open = |j: &&Job| !self.rt.claims.contains_key(&j.key) && !self.rt.backoff.contains_key(&j.key)
+        let open = |j: &&Job| !self.rt.claims.contains_key(&j.key) && !self.rt.backoff.contains_key(&j.key) && !self.rt.reach.blocks(c.id, j.at)
             && (!needs_working_hand(&j.detail) || super::hand_use::check_equip(&c.body, Slot::MainHand, Some("tool"), super::hand_use::threshold(&self.rt.rules)).is_ok())
             && (!overflow || matches!(j.key, JobKey::Rescue { .. } | JobKey::FeedPatient { .. } | JobKey::Treat { .. } | JobKey::Operate { .. }));
         if let Some(DirectOrder::Prioritize(key)) = &c.order {
@@ -5182,7 +5187,7 @@ impl Camp {
             return Some(Task::new(TaskKind::Eat, vec![Stage::new(at, Action::Eat { item })], vec![], now));
         }
         let near = self.center;
-        let blocked = |p: Pos| self.rt.no_path.contains_key(&(id, p));
+        let blocked = |p: Pos| self.rt.no_path.contains_key(&(id, p)) || self.rt.reach.blocks(id, p);
         let (src, item) = self
             .food_supply_containers(w)
             .into_iter()

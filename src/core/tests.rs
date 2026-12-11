@@ -84,6 +84,8 @@ struct Mock {
     refuse_cargo_replacement: bool,
     /// Colonists that can't move (no path).
     frozen: Vec<ColonistId>,
+    /// The reach checks read the blocks (#674); off, they stand aside.
+    walk_grid: bool,
     asleep: HashMap<ColonistId, Pos>,
     eaten: u32,
     equipment: HashMap<ColonistId, std::collections::BTreeMap<Slot, String>>,
@@ -446,6 +448,13 @@ impl World for Mock {
     }
     fn repath(&mut self, c: ColonistId) {
         self.repaths.push((c, self.time));
+    }
+    fn walk_cell(&self, p: Pos) -> Option<pathing::Cell> {
+        self.walk_grid.then(|| match self.block(p) {
+            BlockView::Unloaded => pathing::Cell::UNKNOWN,
+            BlockView::Air => pathing::Cell::AIR,
+            BlockView::Block { id, .. } => pathing::Cell::of(&id, false, &[[0.0, 0.0, 0.0, 1.0, 1.0, 1.0]]),
+        })
     }
     fn path_end(&self, c: ColonistId) -> Option<Vec3> {
         self.path_ends.get(&c).copied()
@@ -4074,6 +4083,7 @@ mod icebox_camp_tests;
 #[path = "tests/room_scan_tests.rs"]
 mod room_scan_tests;
 mod builder_stall_tests;
+mod reach_tests;
 mod site_tests;
 mod cleaning_tests;
 mod rot_camp_tests;

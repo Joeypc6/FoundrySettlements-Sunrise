@@ -1116,6 +1116,12 @@ impl World for SunriseWorld<'_, '_> {
         }
     }
 
+    fn walk_cell(&self, p: Pos) -> Option<crate::core::pathing::Cell> {
+        let host = self.host.borrow();
+        let host: &dyn Host = &**host;
+        self.level.block_state(host, p).map(|_| super::pathing::cell(host, self.level, p))
+    }
+
     fn path_end(&self, c: ColonistId) -> Option<Vec3> {
         super::pathing::end(*self.entities.get(&c)?)
     }

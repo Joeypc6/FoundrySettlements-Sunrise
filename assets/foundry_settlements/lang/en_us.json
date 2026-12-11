@@ -243,6 +243,7 @@
   "job.foundry_settlements.unload": "Unload %s",
   "status.foundry_settlements.no_bench_room": "No room to work at the bench",
   "status.foundry_settlements.no_path": "No Path",
+  "status.foundry_settlements.no_reach": "Cannot reach %s %s %s",
   "status.foundry_settlements.no_tool": "No Tool (%s)",
   "status.foundry_settlements.waiting_for": "Waiting for %s",
   "status.foundry_settlements.no_storage_space": "No Storage Space",

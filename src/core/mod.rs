@@ -18,6 +18,7 @@ pub mod blueprint;
 pub mod beauty;
 pub mod bed_feeding;
 pub mod beds;
+pub mod reach;
 pub mod bionics;
 pub mod body;
 pub(crate) mod body_armour;
@@ -905,6 +906,10 @@ pub trait World {
     /// Searches the colonist's path again.
     fn repath(&mut self, _c: ColonistId) {}
     /// The last cell of the colonist's own path, when that path reaches its goal.
+    /// How a walker meets the block at `p`; `None` where the world cannot say (no reach checks then).
+    fn walk_cell(&self, _p: Pos) -> Option<pathing::Cell> {
+        None
+    }
     fn path_end(&self, _c: ColonistId) -> Option<Vec3> {
         None
     }
