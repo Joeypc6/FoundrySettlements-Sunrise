@@ -4188,4 +4188,30 @@ fn survivor_counts_only_observed_living_ticks_and_keeps_partial_days() {
     camp.tick(&mut world);
     assert_eq!(camp.colonists[0].title_progress.survival_ticks, 0);
 }
+
+#[test]
+fn recruiting_credits_the_talking_warden_else_any_warden() {
+    let mut world = Mock::default();
+    let mut camp = camp_with(3, &mut world);
+    let prisoner = camp.colonists[0].id;
+    camp.colonists[2].hired = Some(Work::Warden);
+    camp.credit_recruiter(prisoner, 48_000);
+    assert_eq!(camp.colonists[2].title_progress.counters["prisoners_recruited"], 1);
+    camp.colonists[1].duty = Some(jail::Duty::Talk { prisoner, since: 0 });
+    camp.credit_recruiter(prisoner, 48_000);
+    assert_eq!(camp.colonists[1].title_progress.counters["prisoners_recruited"], 1);
+    assert_eq!(camp.colonists[2].title_progress.counters["prisoners_recruited"], 1);
+    assert!(camp.colonists[0].title_progress.counters.is_empty());
+}
+
+#[test]
+fn every_built_in_title_counter_has_a_place_that_records_it() {
+    let sources = [
+        include_str!("camp.rs"), include_str!("jail.rs"), include_str!("raid_fate.rs"), include_str!("animals/jobs.rs"), include_str!("titles.rs"),
+    ].concat();
+    for title in titles::built_in_titles() {
+        let call = format!("record(\"{}\"", title.condition.counter);
+        assert!(sources.contains(&call), "nothing records {}", title.condition.counter);
+    }
+}
 mod task_queue_tests;
