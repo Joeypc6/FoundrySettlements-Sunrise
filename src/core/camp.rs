@@ -2077,6 +2077,7 @@ impl Camp {
         self.rt.colony_chest_scan.refresh(&mut self.colony_chests, &claim, w, now);
         if std::mem::take(&mut self.rt.replan) || self.rt.last_plan.is_none_or(|t| now >= t + PLAN_EVERY || now < t) {
             self.rt.last_plan = Some(now);
+            self.convert_vanilla_beds(w);
             self.plan(w);
         }
         self.step_iceboxes(w);

@@ -116,7 +116,6 @@ const FOUNDRY_RECIPE_JSONS: &[&str] = &[
 ];
 
 const VANILLA_RECIPES: &[(&str, u32, &[(&str, u32)])] = &[
-    ("minecraft:red_bed", 1, &[("minecraft:red_wool", 3), ("minecraft:oak_planks", 3)]),
     ("minecraft:oak_door", 3, &[("minecraft:oak_planks", 6)]),
     ("minecraft:iron_door", 3, &[("minecraft:iron_ingot", 6)]),
     ("minecraft:torch", 4, &[("minecraft:coal", 1), ("minecraft:stick", 1)]),
@@ -413,7 +412,6 @@ mod tests {
             })
             .collect();
         let required = [
-            "minecraft:red_bed",
             prison::PRISONER_COT,
             animals::ANIMAL_BED,
             furniture::DINING_TABLE,
@@ -453,7 +451,8 @@ mod tests {
             .collect();
         assert!(furn.iter().any(|b| b == furniture::DINING_TABLE));
         assert!(furn.iter().any(|b| b == recreation::CHAIR));
-        assert!(furn.iter().any(|b| b == "minecraft:red_bed"));
+        assert!(furn.iter().any(|b| b == "foundry_settlements:single_bed"));
+        assert!(!furn.iter().any(|b| b.starts_with("minecraft:") && b.ends_with("_bed")));
     }
 
     #[test]
@@ -498,7 +497,6 @@ mod tests {
     fn every_oriented_prop_is_placed_facing_as_ghost_showed() {
         let origin = [10, 64, 10];
         let props = [
-            "minecraft:red_bed",
             prison::PRISONER_COT,
             "foundry_settlements:single_bed",
             "foundry_settlements:sleeping_spot",
@@ -565,7 +563,7 @@ mod tests {
         camp.rt.stockpiles.push(stock_pos);
         let mut chest = Counts::new();
         for item in [
-            "minecraft:red_bed",
+            "foundry_settlements:single_bed",
             furniture::DINING_TABLE,
             recreation::CHAIR,
             lights::LANTERN_ITEM,
@@ -578,7 +576,7 @@ mod tests {
         m.containers.insert(stock_pos, chest);
 
         let placements: [(&str, Pos, u8); 7] = [
-            ("minecraft:red_bed", [10, 64, 10], 1),
+            ("foundry_settlements:single_bed", [10, 64, 10], 1),
             (furniture::DINING_TABLE, [12, 64, 10], 2),
             (recreation::CHAIR, [12, 64, 11], 0),
             (lights::LANTERN_ITEM, [14, 64, 10], 0),
@@ -638,7 +636,7 @@ mod tests {
 
     #[test]
     fn two_part_bed_order_blocks_overlap_on_head_cell() {
-        for block in ["minecraft:red_bed", "foundry_settlements:single_bed", "foundry_settlements:sleeping_spot", "foundry_settlements:bedroll"] {
+        for block in ["foundry_settlements:single_bed", "foundry_settlements:sleeping_spot", "foundry_settlements:bedroll"] {
             for rot in 0..4 {
                 let mut camp = test_camp();
                 let bed = prop_blueprint(block, block);

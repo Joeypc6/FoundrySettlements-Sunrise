@@ -17,6 +17,7 @@ pub mod apparel;
 pub mod blueprint;
 pub mod beauty;
 pub mod bed_feeding;
+pub mod bed_convert;
 pub mod beds;
 pub mod bionics;
 pub mod body;

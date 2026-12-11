@@ -308,7 +308,11 @@ fn a_patient_with_a_bill_goes_to_bed() {
     let pat = camp.colonists[1].id;
     let kidney = part(&camp.colonists[1], Kind::Kidney, Side::Left);
     camp.add_bill(pat, kidney, OpKind::Remove, None).unwrap();
-    block(&mut m, BED, "minecraft:white_bed");
+    for (p, part) in [([3, 64, 2], "foot"), (BED, "head")] {
+        block(&mut m, p, "foundry_settlements:single_bed");
+        m.props.insert((p, "part".into()), part.into());
+        m.props.insert((p, "facing".into()), "south".into());
+    }
     camp.plan(&m);
     let task = camp.colonists[1].task.as_ref().expect("a task");
     assert!(matches!(task.kind, TaskKind::Sleep), "{:?}", task.kind);

@@ -54,6 +54,7 @@ fn shipped_native_bindings_preserve_vanilla_melee_ranking() {
 
 #[derive(Default)]
 struct Mock {
+    allow_restore: bool,
     /// #670: no walking path leads to a cell below this height.
     walk_below: Option<i32>,
     melee_ranks: HashMap<String, u32>,
@@ -397,7 +398,7 @@ impl World for Mock {
         }
     }
     fn restore_block(&mut self, pos: Pos, block: &str, props: &[(String, String)]) -> bool {
-        if !self.raid.on {
+        if !self.raid.on && !self.allow_restore {
             return false;
         }
         for (k, v) in props {
@@ -4130,6 +4131,7 @@ mod turned_tests;
 // KIDNAP (end)
 mod revival_tests;
 mod food_rebalance_tests;
+mod bed_convert_tests;
 mod bed_definition_tests;
 mod crops_tests;
 
