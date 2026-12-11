@@ -3445,5 +3445,7 @@
   "message.foundry_settlements.smelt_no_station": "The colony has no furnace, smoker or blast furnace.",
   "message.foundry_settlements.smelt_no_recipe": "None of the colony's furnaces can cook that item.",
   "message.foundry_settlements.smelt_too_many": "Too many furnace orders are open.",
-  "message.foundry_settlements.smelt_none": "No furnace orders are open."
+  "message.foundry_settlements.smelt_none": "No furnace orders are open.",
+  "message.foundry_settlements.smelt_state_no_station": "Furnace order: %s x%s (no station takes it)",
+  "message.foundry_settlements.smelt_state_no_stock": "Furnace order: %s x%s (none in stock)"
 }

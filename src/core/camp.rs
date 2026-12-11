@@ -2693,6 +2693,7 @@ impl Camp {
         let mut board = Vec::new();
         self.plan_builds(w, &mut board, now);
         self.plan_farms(w, &mut board);
+        self.plan_furnace_orders(w, &mut board);
         self.plan_cooking(w, &mut board);
         self.refresh_animal_min_handling(w);
         self.plan_professions(w, &mut board);
@@ -3356,7 +3357,6 @@ impl Camp {
         candidates.retain(|item| seen.insert(item.clone()));
         candidates.truncate(super::work::MAX_FURNACE_RECIPE_INPUTS);
         let mut recipe_cache = std::collections::HashMap::new();
-        self.plan_furnace_orders(w, board);
         for &station in &self.rt.stations {
             let Some(inside) = w.container(station) else { continue };
             let block = w.block(station);
@@ -3379,10 +3379,10 @@ impl Camp {
                 Some(s) => s.input.is_some() || s.output.is_some(),
                 None => inside.keys().any(|item| {
                     !FUELS.contains(&item.as_str())
-                        && (super::work::is_ore(item) || is_prior_input(item) || self.is_ordered_input(item) || super::nutrition(item).is_some() || super::perish::is_food(item))
+                        && (super::work::is_ore(item) || is_prior_input(item) || super::work::cooking_recipe_cached(w, block_id, item, &mut recipe_cache).is_some() || super::nutrition(item).is_some() || super::perish::is_food(item))
                 }),
             };
-            if meals >= self.meal_target || loaded || board.iter().any(|j| matches!(j.key, JobKey::CookLoad { station: s } if s == station)) {
+            if meals >= self.meal_target || loaded || board.iter().any(|j| matches!(j.key, JobKey::CookLoad { station: s } | JobKey::SmeltLoad { station: s } if s == station)) {
                 continue;
             }
             let raw = candidates.iter().find_map(|item| {
@@ -5211,7 +5211,7 @@ impl Camp {
             Detail::CookLoad { raw, fuel } => {
                 let station = job.at;
                 let (rsrc, rn) = self.source(w, raw, station, &[]).ok_or_else(|| Reason::WaitingFor(raw.clone()))?;
-                let rn = rn.min(8);
+                let rn = rn.min(8).min(self.ordered_left(raw).unwrap_or(u32::MAX));
                 stages.push(self.supply_take_stage(w, rsrc, raw.clone(), rn));
                 reserved.push((rsrc, raw.clone(), rn));
                 let fuel_inside = w.container(station).is_some_and(|c| c.contains_key(fuel));

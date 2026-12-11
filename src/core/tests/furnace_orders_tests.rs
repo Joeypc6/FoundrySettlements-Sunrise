@@ -1,6 +1,6 @@
 use super::*;
 use crate::core::furnace_orders::{FurnaceSlots, Refusal};
-use crate::core::jobs::{Detail, Job};
+use crate::core::jobs::{Detail, Job, JobKey};
 
 const SAND: &str = "minecraft:sand";
 const GLASS: &str = "minecraft:glass";
@@ -46,6 +46,7 @@ fn setup(block: &str) -> (Mock, Camp, Pos) {
 
 fn board(camp: &mut Camp, m: &Mock) -> Vec<Job> {
     let mut b = Vec::new();
+    camp.plan_furnace_orders(m, &mut b);
     camp.plan_professions(m, &mut b);
     camp.plan_cooking(m, &mut b);
     b
@@ -97,9 +98,11 @@ fn the_output_slot_is_emptied_whatever_it_holds() {
             ..Default::default()
         },
     );
-    assert!(board(&mut camp, &m)
-        .iter()
-        .any(|j| matches!(&j.detail, Detail::SmeltUnload { output, count: 4 } if output == GLASS)));
+    assert!(
+        board(&mut camp, &m).iter().any(
+            |j| matches!(&j.detail, Detail::SmeltUnload { output, count: 4 } if output == GLASS)
+        )
+    );
 }
 
 #[test]
@@ -113,9 +116,11 @@ fn a_busy_furnace_is_not_loaded_again() {
             ..Default::default()
         },
     );
-    assert!(!board(&mut camp, &m)
-        .iter()
-        .any(|j| matches!(&j.detail, Detail::SmeltLoad { .. })));
+    assert!(
+        !board(&mut camp, &m)
+            .iter()
+            .any(|j| matches!(&j.detail, Detail::SmeltLoad { .. }))
+    );
 }
 
 #[test]
@@ -140,9 +145,11 @@ fn smoker_and_blast_furnace_take_their_own_recipes() {
     recipe("smoking", "minecraft:kelp", "minecraft:dried_kelp", &mut m);
     add(m.containers.get_mut(&STOCK).unwrap(), "minecraft:kelp", 4);
     camp.order_smelt(&m, "minecraft:kelp", 4).unwrap();
-    assert!(board(&mut camp, &m)
-        .iter()
-        .any(|j| matches!(&j.detail, Detail::CookLoad { raw, .. } if raw == "minecraft:kelp")));
+    assert!(
+        board(&mut camp, &m)
+            .iter()
+            .any(|j| matches!(&j.detail, Detail::CookLoad { raw, .. } if raw == "minecraft:kelp"))
+    );
 
     let (mut m, mut camp, _) = setup("minecraft:blast_furnace");
     recipe(
@@ -158,9 +165,11 @@ fn smoker_and_blast_furnace_take_their_own_recipes() {
     );
     assert_eq!(camp.order_smelt(&m, SAND, 1), Err(Refusal::NoRecipe));
     camp.order_smelt(&m, "minecraft:iron_pickaxe", 1).unwrap();
-    assert!(board(&mut camp, &m)
-        .iter()
-        .any(|j| matches!(&j.detail, Detail::SmeltLoad { blast: true, .. })));
+    assert!(
+        board(&mut camp, &m)
+            .iter()
+            .any(|j| matches!(&j.detail, Detail::SmeltLoad { blast: true, .. }))
+    );
 }
 
 #[test]
@@ -173,4 +182,91 @@ fn zero_withdraws_and_old_saves_load() {
     v.as_object_mut().unwrap().remove("furnace_orders");
     let back: Camp = serde_json::from_value(v).unwrap();
     assert!(back.furnace_orders.is_empty());
+}
+
+#[test]
+fn an_electric_furnace_keeps_its_last_loaded_input() {
+    let (mut m, mut camp, at) = setup(crate::core::power_machines::ELECTRIC_FURNACE);
+    camp.rt.powered_furnaces = vec![at];
+    camp.order_smelt(&m, SAND, 3).unwrap();
+    camp.note_furnace_loaded(SAND, 3);
+    assert!(camp.furnace_orders.is_empty());
+    m.containers.insert(at, Counts::from([(SAND.into(), 3)]));
+    assert!(
+        !board(&mut camp, &m)
+            .iter()
+            .any(|j| matches!(&j.detail, Detail::SmeltUnload { .. })),
+        "sand is a cooking input, not output"
+    );
+    m.containers.insert(at, Counts::from([(GLASS.into(), 3)]));
+    assert!(
+        board(&mut camp, &m)
+            .iter()
+            .any(|j| matches!(&j.detail, Detail::SmeltUnload { output, .. } if output == GLASS))
+    );
+}
+
+#[test]
+fn a_shared_furnace_gets_one_load_job() {
+    let (m, mut camp, at) = setup("minecraft:furnace");
+    camp.order_smelt(&m, SAND, 5).unwrap();
+    let loads = board(&mut camp, &m).iter().filter(|j| matches!(j.key, JobKey::SmeltLoad { station } | JobKey::CookLoad { station } if station == at)).count();
+    assert_eq!(loads, 1);
+}
+
+fn taken(camp: &mut Camp, m: &Mock, job: &Job, item: &str) -> u32 {
+    let task = camp.stage_job(0, job, m, 0).unwrap();
+    task.stages
+        .iter()
+        .filter_map(|s| match &s.action {
+            crate::core::jobs::Action::Take { item: i, count, .. } if i == item => Some(*count),
+            _ => None,
+        })
+        .sum()
+}
+
+#[test]
+fn an_order_for_three_loads_exactly_three() {
+    let (mut m, mut camp, at) = setup("minecraft:furnace");
+    add(m.containers.get_mut(&STOCK).unwrap(), "minecraft:coal", 40);
+    camp.order_smelt(&m, SAND, 3).unwrap();
+    let smelt = board(&mut camp, &m)
+        .into_iter()
+        .find(|j| matches!(j.key, JobKey::SmeltLoad { .. }))
+        .unwrap();
+    assert_eq!(taken(&mut camp, &m, &smelt, SAND), 3);
+    let cook = Job {
+        key: JobKey::CookLoad { station: at },
+        at,
+        urgent: false,
+        detail: Detail::CookLoad {
+            raw: SAND.into(),
+            fuel: "minecraft:coal".into(),
+        },
+    };
+    assert_eq!(taken(&mut camp, &m, &cook, SAND), 3);
+    camp.order_smelt(&m, SAND, 40).unwrap();
+    assert_eq!(
+        taken(&mut camp, &m, &smelt, SAND),
+        4,
+        "what is still unreserved limits it"
+    );
+}
+
+#[test]
+fn the_order_list_says_why_an_order_waits() {
+    let (mut m, mut camp, _) = setup("minecraft:furnace");
+    camp.order_smelt(&m, SAND, 3).unwrap();
+    assert_eq!(camp.order_blocker(&m, SAND), None);
+    m.containers.get_mut(&STOCK).unwrap().remove(SAND);
+    assert_eq!(
+        camp.order_blocker(&m, SAND),
+        Some(crate::core::furnace_orders::Blocker::NoStock)
+    );
+    camp.rt.smelters.clear();
+    camp.rt.stations.clear();
+    assert_eq!(
+        camp.order_blocker(&m, SAND),
+        Some(crate::core::furnace_orders::Blocker::NoStation)
+    );
 }

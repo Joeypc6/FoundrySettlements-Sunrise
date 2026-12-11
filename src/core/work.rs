@@ -432,7 +432,6 @@ impl Camp {
     }
 
     fn plan_smithing(&mut self, w: &dyn World, board: &mut Vec<Job>) {
-        self.plan_furnace_orders(w, board);
         let stock_items = self.rt.stockpiles.iter().flat_map(|&p| w.container(p).unwrap_or_default().into_keys())
             .filter(|item| is_ore(item)).take(MAX_FURNACE_RECIPE_INPUTS).collect::<Vec<_>>();
         let mut recipe_cache = std::collections::HashMap::new();
@@ -446,7 +445,7 @@ impl Camp {
             let slots = w.furnace_slots(station);
             let finished = match &slots {
                 Some(s) => s.output.as_ref().filter(|(i, _)| !is_food(i)).map(|(i, n)| (i, n)),
-                None => inside.iter().find(|(i, _)| !is_ore(i) && !self.is_ordered_input(i) && !FUELS.contains(&i.as_str()) && !is_food(i)).map(|(i, n)| (i, n)),
+                None => inside.iter().find(|(i, _)| !is_ore(i) && cooking_recipe_cached(w, block_id, i, &mut recipe_cache).is_none() && !FUELS.contains(&i.as_str()) && !is_food(i)).map(|(i, n)| (i, n)),
             };
             if let Some((out, &n)) = finished {
                 board.push(Job {
@@ -458,9 +457,9 @@ impl Camp {
             }
             let loaded = match &slots {
                 Some(s) => s.input.is_some() || s.output.is_some(),
-                None => inside.keys().any(|i| is_ore(i) || is_food(i) || self.is_ordered_input(i)),
+                None => inside.keys().any(|i| is_ore(i) || is_food(i) || cooking_recipe_cached(w, block_id, i, &mut recipe_cache).is_some()),
             };
-            if loaded || board.iter().any(|j| matches!(j.key, JobKey::SmeltLoad { station: s } if s == station)) {
+            if loaded || board.iter().any(|j| matches!(j.key, JobKey::CookLoad { station: s } | JobKey::SmeltLoad { station: s } if s == station)) {
                 continue;
             }
             if electric && !self.rt.powered_furnaces.contains(&station) {
@@ -763,7 +762,7 @@ impl Camp {
             }
             Detail::SmeltLoad { ore, fuel, .. } => {
                 let (src, n) = self.source(w, ore, at, &[]).ok_or_else(|| Reason::WaitingFor(ore.clone()))?;
-                let n = n.min(16);
+                let n = n.min(16).min(self.ordered_left(ore).unwrap_or(u32::MAX));
                 stages.push(self.supply_take_stage(w, src, ore.clone(), n));
                 reserved.push((src, ore.clone(), n));
                 if !fuel.is_empty() && !w.container(at).is_some_and(|c| c.contains_key(fuel)) {

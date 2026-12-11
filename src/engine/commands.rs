@@ -504,7 +504,11 @@ fn smelt_lines(camp: &mut Camp, w: &mut dyn crate::core::World, who: u128, item:
     if camp.furnace_orders.is_empty() {
         return vec![tr!("message.foundry_settlements.smelt_none", "No furnace orders are open.")];
     }
-    camp.furnace_orders.iter().map(|o| crate::trx!("message.foundry_settlements.smelt_state", "Furnace order: %s x%s", Text::literal(&o.item), Text::literal(o.count.to_string()))).collect()
+    camp.furnace_orders.iter().map(|o| match camp.order_blocker(&*w, &o.item) {
+        None => crate::trx!("message.foundry_settlements.smelt_state", "Furnace order: %s x%s", Text::literal(&o.item), Text::literal(o.count.to_string())),
+        Some(crate::core::furnace_orders::Blocker::NoStation) => crate::trx!("message.foundry_settlements.smelt_state_no_station", "Furnace order: %s x%s (no station takes it)", Text::literal(&o.item), Text::literal(o.count.to_string())),
+        Some(crate::core::furnace_orders::Blocker::NoStock) => crate::trx!("message.foundry_settlements.smelt_state_no_stock", "Furnace order: %s x%s (none in stock)", Text::literal(&o.item), Text::literal(o.count.to_string())),
+    }).collect()
 }
 
 /// `foundry mine [ask|later|never]` (#511): the colony's answer to starting a mine.

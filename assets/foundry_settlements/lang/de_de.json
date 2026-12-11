@@ -3445,5 +3445,7 @@
   "message.foundry_settlements.smelt_no_station": "Die Kolonie hat keinen Ofen, Räucherofen oder Hochofen.",
   "message.foundry_settlements.smelt_no_recipe": "Keiner der Öfen der Kolonie kann diesen Gegenstand verarbeiten.",
   "message.foundry_settlements.smelt_too_many": "Zu viele Ofenaufträge sind offen.",
-  "message.foundry_settlements.smelt_none": "Keine Ofenaufträge offen."
+  "message.foundry_settlements.smelt_none": "Keine Ofenaufträge offen.",
+  "message.foundry_settlements.smelt_state_no_station": "Ofenauftrag: %s x%s (keine Station nimmt ihn an)",
+  "message.foundry_settlements.smelt_state_no_stock": "Ofenauftrag: %s x%s (nichts auf Lager)"
 }

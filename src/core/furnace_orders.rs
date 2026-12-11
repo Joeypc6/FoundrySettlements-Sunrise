@@ -3,7 +3,7 @@
 use super::camp::Camp;
 use super::jobs::{Detail, Job, JobKey};
 use super::work::cooking_recipe_cached;
-use super::{Pos, World, FUELS};
+use super::{FUELS, Pos, World};
 use serde::{Deserialize, Serialize};
 
 /// Orders open at once.
@@ -16,6 +16,12 @@ pub const MAX_COUNT: u32 = 4096;
 pub struct FurnaceOrder {
     pub item: String,
     pub count: u32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Blocker {
+    NoStation,
+    NoStock,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -77,9 +83,25 @@ impl Camp {
         Ok(())
     }
 
-    /// Whether `item` is a furnace input the player ordered (so it is no output to carry away).
-    pub(crate) fn is_ordered_input(&self, item: &str) -> bool {
-        self.furnace_orders.iter().any(|o| o.item == item)
+    /// What is still ordered of `item`.
+    pub(crate) fn ordered_left(&self, item: &str) -> Option<u32> {
+        self.furnace_orders
+            .iter()
+            .find(|o| o.item == item)
+            .map(|o| o.count)
+    }
+
+    /// Why an open order cannot run now: no station takes the recipe, or none of it is in stock.
+    pub fn order_blocker(&self, w: &dyn World, item: &str) -> Option<Blocker> {
+        let mut cache = std::collections::HashMap::new();
+        if !self
+            .furnace_stations()
+            .iter()
+            .any(|&p| cooking_recipe_cached(w, w.block(p).id(), item, &mut cache).is_some())
+        {
+            return Some(Blocker::NoStation);
+        }
+        (self.stock(w, item) == 0).then_some(Blocker::NoStock)
     }
 
     /// A colonist put `n` of `item` into a furnace's input slot.
