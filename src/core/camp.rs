@@ -3504,6 +3504,14 @@ impl Camp {
                         .chain(self.rt.dead_animals.iter())
                         .chain(self.rt.tamed_animals.iter())
                         .find(|c| c.handle == t);
+                    let hunt_kill = matches!(stage.action, Action::Attack { .. })
+                        && self.rt.dead_animals.iter().any(|c| c.handle == t)
+                        && matches!(task.kind, TaskKind::Job(JobKey::Hunt { .. }));
+                    if hunt_kill {
+                        self.colonists[i].title_progress.record("animals_hunted", 1, now / 24_000);
+                        self.finish(i, now);
+                        return;
+                    }
                     match found {
                         Some(c) => stage.at = block_of(c.pos),
                         None if matches!(stage.action, Action::Attack { .. }) => {
@@ -3798,6 +3806,9 @@ impl Camp {
                     return Err(Reason::WaitingFor(item.clone()));
                 }
                 let bad = self.cook_batch_bad(i, *from, item, got);
+                if matches!(self.colonists[i].task.as_ref().map(|t| &t.kind), Some(TaskKind::Job(JobKey::CookUnload { .. }))) && super::perish::is_food(item) {
+                    self.colonists[i].title_progress.record("meals_cooked", u64::from(got.saturating_sub(bad)), now / 24_000);
+                }
                 let held = w.cargo(id).get(item).copied().unwrap_or(0);
                 self.ledger_took(id, *from, item, got, now, held, bad);
                 Ok(true)
@@ -3980,6 +3991,7 @@ impl Camp {
                 // A hunter's or guard's kill: no knock-out roll.
                 let hunt = matches!(self.colonists[i].task.as_ref().map(|t| &t.kind), Some(TaskKind::Job(JobKey::Hunt { .. })));
                 w.mark_kill(*target, super::animals::corpse::keeps_corpse(self, hunt));
+                self.raid_ai.fates.attackers.insert(*target, id);
                 w.attack_with_body(id, *target, &self.colonists[i].body, super::hand_use::threshold(&self.rt.rules))?;
                 Ok(false)
             }

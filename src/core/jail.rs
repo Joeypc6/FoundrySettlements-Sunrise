@@ -298,6 +298,14 @@ fn is_warden(c: &super::camp::Colonist) -> bool {
 }
 
 impl Camp {
+    /// The warden talking to the prisoner (else any warden) earns the recruit for their titles.
+    pub(crate) fn credit_recruiter(&mut self, prisoner: ColonistId, now: u64) {
+        let talker = self.colonists.iter().position(|c| matches!(c.duty, Some(Duty::Talk { prisoner: p, .. }) if p == prisoner));
+        if let Some(j) = talker.or_else(|| self.colonists.iter().position(is_warden)) {
+            self.colonists[j].title_progress.record("prisoners_recruited", 1, now / 24_000);
+        }
+    }
+
     /// Whether nobody hits this creature any more: a raider that is downed (or already being fetched)
     /// while the prison has a free cot is taken alive.
     pub fn sparing(&self, w: &dyn World, t: &super::Creature) -> bool {
@@ -566,6 +574,7 @@ impl Camp {
                     c.memory.record(now, super::people::EventKind::Joined);
                     let name = c.name.clone();
                     self.rt.jail.events.push(JailEvent::Recruited { id, by: None });
+                    self.credit_recruiter(id, now);
                     if IMPRISONED_ON_RECRUIT {
                         self.thought_one(id, &WAS_IMPRISONED, now);
                     }

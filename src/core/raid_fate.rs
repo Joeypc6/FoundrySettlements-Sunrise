@@ -102,6 +102,9 @@ pub struct Fates {
     /// The latest hits on each raider, for its death roll.
     #[serde(skip)]
     pub hits: BTreeMap<u128, Vec<HitCtx>>,
+    /// The colonist that last swung at each target handle, for title counters.
+    #[serde(skip)]
+    pub attackers: BTreeMap<u64, super::ColonistId>,
 }
 
 impl Fates {
@@ -306,6 +309,9 @@ fn go_down(camp: &mut Camp, w: &mut dyn World, now: u64) {
             continue;
         }
         let fate = if camp.raid_ai.fates.rolled.insert(uuid) {
+            if let Some(i) = camp.raid_ai.fates.attackers.get(&handle(uuid)).and_then(|id| camp.index(*id)) {
+                camp.colonists[i].title_progress.record("raiders_downed", 1, now / 24_000);
+            }
             let hits = camp.raid_ai.fates.hits.get(&uuid).map_or(&[][..], Vec::as_slice);
             let ctx = RollCtx { pop, difficulty: w.difficulty_id(), hits };
             downed_fate::roll_death(&ctx, &mut Rng::new(handle(uuid) ^ now.rotate_left(32)))
