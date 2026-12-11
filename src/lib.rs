@@ -577,7 +577,10 @@ impl Hooks for Mod {
     /// colonies where they may stand.
     fn entity_place(&self, host: &mut dyn ServerHost, event: &mut EntityPlaceEvent) -> Flow {
         engine::rooms::changed([event.pos.x, event.pos.y, event.pos.z]);
-        let flow = engine::townhall::entity_place(host, event);
+        let mut flow = engine::townhall::entity_place(host, event);
+        if matches!(flow, Flow::Continue) {
+            flow = engine::workstation_rule::entity_place(host, event);
+        }
         // REPAIR-RP2
         if matches!(flow, Flow::Continue) {
             engine::damage::entity_place(host, event);

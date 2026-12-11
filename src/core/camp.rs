@@ -707,6 +707,8 @@ pub struct Runtime {
     pub sculpt_tables: Vec<Pos>,
     /// BN1: fabrication benches in the camp.
     pub benches: Vec<Pos>,
+    /// Production blocks (workstation_rule data) the last scan saw, with their ids.
+    pub production: Vec<(Pos, String)>,
     /// Those of them with no side to work from (read at each planning pass).
     pub walled_benches: Vec<Pos>,
     /// Benches (and sewing stations) no way led to from any side, until when.
@@ -1037,6 +1039,9 @@ pub struct Camp {
     /// Dated events for the town hall's overview (`chronicle`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub chronicle: Vec<super::chronicle::Entry>,
+    /// The notice about production blocks outside their building was told.
+    #[serde(default)]
+    pub workstation_notice: bool,
     /// RAIDS: the schedule, difficulty, history and the raid under way.
     #[serde(default)]
     pub raids: super::raids::RaidState,
@@ -1208,6 +1213,7 @@ impl Camp {
             default_colonist_med: super::medical_policy::MedicinePolicy::Smart,
             default_prisoner_med: super::medical_policy::default_prisoner_policy(),
             chronicle: Vec::new(),
+            workstation_notice: false,
             next_id: 1,
             workplaces: Vec::new(),
             machines: Vec::new(),
@@ -2696,6 +2702,7 @@ impl Camp {
         let mut electric_freezers: Vec<Pos> = vec![];
         let mut sculpt_tables = vec![];
         let mut benches: Vec<Pos> = vec![];
+        let mut production: Vec<(Pos, String)> = vec![];
         let mut graves: Vec<Pos> = vec![];
         let (mut butcher_tables, mut animal_beds, mut feed_troughs, mut feeding_spots) = (vec![], vec![], vec![], vec![]);
         // FIRE-F4: the alarm sounds every bell the scan sees.
@@ -2709,6 +2716,9 @@ impl Camp {
                     }
                     if let BlockView::Block { id, .. } = w.block(p) {
                         let id = super::blueprint::acts_as(&id).to_owned();
+                        if super::workstation_rule::is_production(&id) {
+                            production.push((p, id.clone()));
+                        }
                         if super::beds::definition(&id).is_some() {
                             if let Some(head) = super::beds::claim_pos(w, p) {
                                 if !home_beds.contains(&head) { home_beds.push(head); }
@@ -2835,6 +2845,8 @@ impl Camp {
         self.rt.art = art;
         self.rt.sculpt_tables = sculpt_tables;
         self.rt.benches = benches;
+        self.rt.production = production;
+        self.notice_misplaced_workstations();
         self.rt.graves = graves;
         self.rt.butcher_tables = butcher_tables;
         self.rt.animal_beds = animal_beds;
@@ -4485,7 +4497,7 @@ impl Camp {
             return 1.0;
         }
         let r = super::power_machines::ELECTRIC_WORKSHOP_RADIUS;
-        if self.rt.powered_workshops.iter().any(|&p| (p[0] - at[0]).abs() <= r && (p[1] - at[1]).abs() <= r && (p[2] - at[2]).abs() <= r) {
+        if self.rt.powered_workshops.iter().any(|&p| self.workstation_penalty(p).is_none() && (p[0] - at[0]).abs() <= r && (p[1] - at[1]).abs() <= r && (p[2] - at[2]).abs() <= r) {
             super::power_machines::ELECTRIC_WORKSHOP_SPEED_MULT
         } else {
             1.0

@@ -432,7 +432,8 @@ impl ConsumerState {
         self.powered
     }
 
-    pub fn advance_smelt(&mut self, has_input: bool) -> bool {
+    /// `time_percent` of the base smelting time is needed (200: twice as long).
+    pub fn advance_smelt(&mut self, has_input: bool, time_percent: u32) -> bool {
         if self.kind != ConsumerKind::ElectricFurnace || !has_input {
             self.smelt_ticks = 0;
             self.tick_consume(false);
@@ -442,7 +443,7 @@ impl ConsumerState {
             return false;
         }
         self.smelt_ticks += 1;
-        if self.smelt_ticks >= ELECTRIC_FURNACE_SMELT_TICKS {
+        if self.smelt_ticks >= ELECTRIC_FURNACE_SMELT_TICKS * time_percent / 100 {
             self.smelt_ticks = 0;
             return true;
         }

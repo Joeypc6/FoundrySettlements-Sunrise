@@ -192,6 +192,7 @@ pub fn block_card(camp: &Camp, pos: Pos, show: BlockShow) -> Vec<Txt> {
     rest.extend(icebox::jade_lines(camp, pos));
     rest.extend(camp.bench_jade(pos));
     rest.extend(butcher_jade(camp, pos));
+    rest.extend(camp.workstation_lines(pos));
     rest.extend(camp.rot_lines(pos));
     if show.room {
         rest.extend(room_info::room_lines(camp, pos));
