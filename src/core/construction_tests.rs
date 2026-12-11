@@ -227,17 +227,25 @@ fn highest_priority_unclaimed_order_is_picked() {
 }
 
 #[test]
-fn claim_is_released_when_the_builder_dies() {
+fn same_hut_builders_can_share_an_order_and_stale_claims_are_released() {
     let mut m = Mock::default();
     let mut camp = camp_with(2, &mut m);
     let (a, b) = (camp.colonists[0].id, camp.colonists[1].id);
     let o = order_of(&mut camp, &[([0, 0, 0], STONE)]);
     camp.orders[0].claimed_by = Some(a);
-    // The claim keeps the other builder off the order's jobs.
+    camp.colonists[0].priorities.set(Work::Build, 1);
+    camp.colonists[1].priorities.set(Work::Build, 1);
+    camp.orders[0].claimed_hut = None;
+    camp.colonists[0].workplace = None;
+    camp.colonists[1].workplace = None;
+    // Builders at the same hut can share the order's open block jobs.
     camp.tick(&mut m);
     let job = camp.rt.board.iter().find(|j| matches!(j.detail, Detail::Place { .. })).cloned().unwrap();
     assert!(camp.claim_allows(&camp.colonists[0], &job));
+    assert!(camp.claim_allows(&camp.colonists[1], &job));
+    camp.colonists[1].workplace = Some(42);
     assert!(!camp.claim_allows(&camp.colonists[1], &job));
+    camp.colonists[1].workplace = None;
     camp.remove(a);
     camp.release_stale_claims();
     assert_eq!(camp.orders.iter().find(|x| x.id == o.id).unwrap().claimed_by, None);
