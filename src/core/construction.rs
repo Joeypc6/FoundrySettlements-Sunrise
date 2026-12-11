@@ -495,7 +495,8 @@ impl Camp {
         for p in blocks {
             let key = JobKey::Clear { order: order.id, pos: p };
             open += usize::from(!self.rt.backoff.contains_key(&key));
-            board.push(Job { key, at: p, urgent: order.urgent, detail: super::jobs::Detail::Clear { tool: None } });
+            let tool = w.block(p).id().and_then(super::site::dug_with);
+            board.push(Job { key, at: p, urgent: order.urgent, detail: super::jobs::Detail::Clear { tool } });
             if open == super::camp::PLACE_WINDOW {
                 break;
             }
