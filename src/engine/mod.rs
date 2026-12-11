@@ -19,6 +19,7 @@ pub mod burns;
 pub mod children;
 mod action_poses;
 mod bow_ammo;
+pub mod shots;
 pub mod bow_identity;
 mod limp;
 pub mod citizens;
