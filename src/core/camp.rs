@@ -5009,15 +5009,13 @@ impl Camp {
             .filter(|j| !super::infest::civilian_keep_out(self, c, j))
             .filter(|j| self.claim_allows(c, j))
             .filter_map(|j| {
-                let work = j.key.work();
-                let p = c.priorities.get(work)?;
-                let p = if c.hired == Some(work) { 1 } else { super::colonist_requests::direction::boost(self, work, p) };
-                Some((p, j))
+                Some((self.effective_priority(c, j.key.work())?, j))
             })
             .min_by_key(|(p, j)| {
                 let work = j.key.work();
                 (
                     *p,
+                    emergency_rank(&j.key),
                     !j.urgent,
                     !super::animals::jobs::prefers_job(self, c, w, j),
                     std::cmp::Reverse(self.job_rank(j)),
@@ -5027,6 +5025,12 @@ impl Camp {
                 )
             })
             .map(|(_, j)| j.clone())
+    }
+
+    /// The priority colonist `c` ranks `work` at: hired work counts as 1, a direction may boost it; `None` when off.
+    pub(crate) fn effective_priority(&self, c: &Colonist, work: Work) -> Option<u8> {
+        let p = c.priorities.get(work)?;
+        Some(if c.hired == Some(work) { 1 } else { super::colonist_requests::direction::boost(self, work, p) })
     }
 
     /// Jobs that need a hire or research.
@@ -5920,5 +5924,16 @@ mod overflow_selection_tests {
         let stacks = vec![("minecraft:stone".into(), Some(vec![1])), ("minecraft:dirt".into(), Some(vec![2]))];
         let selection = select_overflow(stacks, |item| (item == "minecraft:dirt").then_some([1, 2, 3]));
         assert_eq!(selection, Some(([1, 2, 3], "minecraft:dirt".into(), 1, vec![2])));
+    }
+}
+
+/// The hidden tie-break among work of the same priority: fire first, then defence, then the rest.
+pub(crate) fn emergency_rank(key: &JobKey) -> u8 {
+    if super::fire_fighting::is_fire_work(key) {
+        0
+    } else if matches!(key, JobKey::Defend { .. }) {
+        1
+    } else {
+        2
     }
 }

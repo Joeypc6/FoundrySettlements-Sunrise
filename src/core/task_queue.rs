@@ -150,8 +150,34 @@ impl Camp {
         }
     }
 
+    /// #734: whether open work now beats the queue's: a better priority, or at the same priority a fire, a defence or an urgent order.
+    pub(crate) fn outranked_by_board(&self, i: usize, w: &dyn World) -> bool {
+        let c = &self.colonists[i];
+        let Some(first) = c.queue.first() else {
+            return false;
+        };
+        let Some(best) = self.choose(i, w) else {
+            return false;
+        };
+        let (Some(bp), Some(qp)) = (
+            self.effective_priority(c, best.key.work()),
+            self.effective_priority(c, first.work()),
+        ) else {
+            return false;
+        };
+        let queued_urgent = self.rt.board.iter().any(|j| j.key == *first && j.urgent);
+        bp < qp
+            || (bp == qp
+                && (super::camp::emergency_rank(&best.key), !best.urgent)
+                    < (super::camp::emergency_rank(first), !queued_urgent))
+    }
+
     /// Starts colonist `i`'s next queued block as its task; false when none can start.
     pub(crate) fn queue_next(&mut self, i: usize, w: &dyn World, now: u64) -> bool {
+        if self.outranked_by_board(i, w) {
+            self.queue_release(i);
+            return false;
+        }
         let id = self.colonists[i].id;
         while !self.colonists[i].queue.is_empty() {
             let key = self.colonists[i].queue.remove(0);

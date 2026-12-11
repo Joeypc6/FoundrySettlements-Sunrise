@@ -320,3 +320,98 @@ fn measure_tick_time_with_25_colonists() {
         standing(&camp, &m, order)
     );
 }
+
+fn haul_job(urgent: bool) -> crate::core::jobs::Job {
+    crate::core::jobs::Job {
+        key: JobKey::Deliver {
+            order: 999,
+            item: "minecraft:dirt".into(),
+            batch: 0,
+        },
+        at: [3, 100, 30],
+        urgent,
+        detail: crate::core::jobs::Detail::Deliver {
+            item: "minecraft:dirt".into(),
+            count: 1,
+            to: [3, 100, 30],
+        },
+    }
+}
+
+#[test]
+fn a_better_priority_work_beats_the_building_queue_and_a_worse_one_does_not() {
+    let (mut camp, mut m, _) = queued_builder();
+    camp.abort(0);
+    camp.rt.board.push(haul_job(false));
+    camp.colonists[0].priorities.set(Work::Haul, 3);
+    assert!(
+        !camp.outranked_by_board(0, &m),
+        "Build 1 keeps its queue against Haul 3"
+    );
+    assert_eq!(camp.choose(0, &m).map(|j| j.key.work()), Some(Work::Build));
+    camp.colonists[0].priorities.set(Work::Build, 3);
+    camp.colonists[0].priorities.set(Work::Haul, 1);
+    assert!(
+        camp.outranked_by_board(0, &m),
+        "a priority change applies on the next pick"
+    );
+    assert_eq!(camp.choose(0, &m).map(|j| j.key.work()), Some(Work::Haul));
+    let held = camp.colonists[0].queue.clone();
+    assert!(!camp.queue_next(0, &m, 1));
+    assert!(camp.colonists[0].queue.is_empty());
+    assert!(
+        held.iter().all(|k| !camp.rt.claims.contains_key(k)),
+        "released blocks return to the board"
+    );
+    let _ = &mut m;
+}
+
+#[test]
+fn urgent_orders_and_fires_still_come_first_at_the_same_priority() {
+    let (mut camp, m, _) = queued_builder();
+    camp.abort(0);
+    camp.colonists[0].priorities.set(Work::Haul, 1);
+    camp.rt.board.push(haul_job(false));
+    assert!(
+        !camp.outranked_by_board(0, &m),
+        "same priority, not urgent: the queue goes on"
+    );
+    camp.rt.board.pop();
+    camp.rt.board.push(haul_job(true));
+    assert!(
+        camp.outranked_by_board(0, &m),
+        "an urgent order at the same priority goes first"
+    );
+    camp.rt.board.pop();
+    camp.colonists[0].priorities.set(Work::Haul, 0);
+    for (work, key, who) in [
+        (
+            Work::Firefight,
+            JobKey::Extinguish {
+                pos: [1, 100, 24],
+                hand: 0,
+            },
+            "fire",
+        ),
+        (Work::Guard, JobKey::Defend { target: 5 }, "defence"),
+    ] {
+        camp.colonists[0].priorities.set(Work::Build, 1);
+        camp.colonists[0].priorities.set(work, 1);
+        camp.rt.board.push(crate::core::jobs::Job {
+            key: key.clone(),
+            at: [1, 100, 24],
+            urgent: false,
+            detail: crate::core::jobs::Detail::Till,
+        });
+        assert!(
+            camp.outranked_by_board(0, &m),
+            "{who} first when all are on 1"
+        );
+        camp.colonists[0].priorities.set(work, 2);
+        assert!(
+            !camp.outranked_by_board(0, &m),
+            "{who} on 2 waits for building on 1"
+        );
+        camp.rt.board.pop();
+    }
+}
