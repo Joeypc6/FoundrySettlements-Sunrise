@@ -746,6 +746,12 @@ pub struct Runtime {
     /// #192: when each archer last shot.
     pub shots: HashMap<ColonistId, u64>,
     pub bow_draws: super::bow_draw::Draws,
+    /// #529: until when each colonist's shield is down after an axe hit.
+    pub shield_disabled: HashMap<ColonistId, u64>,
+    /// #529: colonists whose shield is raised now.
+    pub shield_raised: std::collections::BTreeSet<ColonistId>,
+    /// #529: colonists that already hopped for the swing under way.
+    pub hopped: std::collections::BTreeSet<ColonistId>,
     /// C-downed-colonists: `(patient, carrier)` pairs being carried right now.
     pub carrying: Vec<(ColonistId, ColonistId)>,
     /// Colonists a player set down, waiting for their entity (`carried.rs`).
@@ -2096,6 +2102,7 @@ impl Camp {
             super::mobs::tick(self, w, now);
             super::defence::threats(self, w);
             self.draft_threats(w);
+            self.guard_upkeep(w, now);
             self.refresh_reach(w);
         }
         let claim = super::claims::Claim::of(self);
@@ -2262,6 +2269,9 @@ impl Camp {
         );
         let mut finished = false;
         for hit in &hits {
+            if self.shield_blocks(i, w, hit, now) {
+                continue;
+            }
             let hit_kind = w.hit_kind(hit);
             let was_down = self.rt.downed.contains(&id);
             let c = &mut self.colonists[i];
@@ -2407,6 +2417,7 @@ impl Camp {
         if st.is && !was {
             self.undraft(i);
             self.rt.downed.push(id);
+            self.lower_shield(i, w);
             self.rt.crawl.insert(id, super::crawl::Crawl::new(now));
             w.set_move_speed(id, 0.0);
             w.set_downed_body(id, !self.colonists[i].asleep, false);
@@ -3715,6 +3726,7 @@ impl Camp {
         }
         if let Some(Action::Attack { target }) = self.colonists[i].task.as_ref().and_then(|t| t.stages.front()).map(|st| &st.action) {
             if self.shoot_stage(i, w, pos, *target, now) {
+                self.lower_shield(i, w);
                 return;
             }
         }
@@ -3869,32 +3881,29 @@ impl Camp {
         } else if !matches!(stage.action, Action::Attack { .. }) {
             w.stop(id);
         }
+        if let Action::Attack { target } = stage.action {
+            self.guard_tick(i, w, pos, now);
+            if self.colonists[i].task.as_ref().is_some_and(|t| t.worked == 0) {
+                self.rt.hopped.remove(&id);
+            }
+            let hopped = self.rt.hopped.contains(&id);
+            let speed = self.stage_speed(i, w, &stage, now);
+            let due = self.colonists[i].task.as_ref().is_some_and(|t| super::shield::hop_due(t.worked, w.melee_attack_pace(id) as u32, speed));
+            let target_at = self.rt.threats.iter().find(|t| t.handle == target).map(|t| t.pos);
+            if let Some(at) = target_at.filter(|_| due && !hopped) {
+                if self.crit_hop(i, w, pos, at) {
+                    self.rt.hopped.insert(id);
+                }
+            }
+        }
         // Work there for the stage's time, faster with skill, mood and traits.
-        let work = match &task.kind {
-            TaskKind::Job(k) => Some(k.work()),
-            _ => None,
-        };
         let dwell = match stage.action {
             Action::Attack { .. } => w.melee_attack_pace(id) as u32,
             _ => stage.dwell,
         };
         if dwell > 0 {
             // FIRE-F4: a blow takes the same time whatever the skill (the colony sim's firefighting has none).
-            let light_mult = w
-                .colonist_pos(id)
-                .and_then(|p| self.effective_light_level(w, block_of(p)))
-                .map_or(1.0, super::lights::work_speed_factor);
-            let speed = match stage.action {
-                Action::Beat { .. } | Action::BeatOut { .. } | Action::Splash { .. } => self.fight_speed(i),
-                _ => work.map_or(1.0, |wk| {
-                    self.colonists[i].speed(wk)
-                        * self.colonists[i].capacities().work_speed(super::body::work_class(wk))
-                        * self.poison_work(i, now)
-                        * light_mult
-                        * self.workshop_power_bonus(stage.at, wk)
-                        * super::colonist_requests::direction::work_speed(self, wk)
-                }),
-            };
+            let speed = self.stage_speed(i, w, &stage, now);
             let task = self.colonists[i].task.as_mut().expect("task checked above");
             if task.worked < dwell * 100 {
                 task.worked += (speed * 100.0) as u32;
@@ -3995,6 +4004,26 @@ impl Camp {
             }
         }
         best.map(|(_, p)| p)
+    }
+
+    /// Work done per base tick on `stage`, as a multiplier (skill, mood, body, light, poison).
+    fn stage_speed(&self, i: usize, w: &dyn World, stage: &Stage, now: u64) -> f32 {
+        let work = match self.colonists[i].task.as_ref().map(|t| &t.kind) {
+            Some(TaskKind::Job(k)) => Some(k.work()),
+            _ => None,
+        };
+        let light_mult = w.colonist_pos(self.colonists[i].id).and_then(|p| self.effective_light_level(w, block_of(p))).map_or(1.0, super::lights::work_speed_factor);
+        match stage.action {
+            Action::Beat { .. } | Action::BeatOut { .. } | Action::Splash { .. } => self.fight_speed(i),
+            _ => work.map_or(1.0, |wk| {
+                self.colonists[i].speed(wk)
+                    * self.colonists[i].capacities().work_speed(super::body::work_class(wk))
+                    * self.poison_work(i, now)
+                    * light_mult
+                    * self.workshop_power_bonus(stage.at, wk)
+                    * super::colonist_requests::direction::work_speed(self, wk)
+            }),
+        }
     }
 
     /// Does a stage's action. `Ok(true)` when the stage is done, `Ok(false)` to work it again.
@@ -4206,6 +4235,8 @@ impl Camp {
                 let hunt = matches!(self.colonists[i].task.as_ref().map(|t| &t.kind), Some(TaskKind::Job(JobKey::Hunt { .. })));
                 w.mark_kill(*target, super::animals::corpse::keeps_corpse(self, hunt));
                 self.raid_ai.fates.attackers.insert(*target, id);
+                self.lower_shield(i, w);
+                self.rt.hopped.remove(&id);
                 w.attack_with_body(id, *target, &self.colonists[i].body, super::hand_use::threshold(&self.rt.rules))?;
                 Ok(false)
             }
