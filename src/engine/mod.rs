@@ -34,6 +34,7 @@ pub mod damage;
 pub mod deconstruct;
 // FACTIONS-EVO WS
 pub mod events;
+pub mod event_structures;
 pub mod evolution;
 pub mod regions;
 // FACTIONS-EVO S2
@@ -331,6 +332,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
     // REPAIR-RP2
     damage::set_now(time);
     run_deferred(host);
+    event_structures::run_queued_functions(host);
     resync::tick(host);
     screens::flush(host, time);
     let day = level.day_time(&*host).unwrap_or(0).rem_euclid(24000);
