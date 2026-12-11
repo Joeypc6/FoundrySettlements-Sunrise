@@ -187,6 +187,33 @@ pub fn visible_parts(order: &BuildOrder, open: &[usize], manual: bool) -> Vec<us
     out
 }
 
+/// Solid parts to hold back while a material is short, so no wall is closed that cannot be finished:
+/// the walking band of a door or gate that can't be made, and a wall layer with a part that can't.
+pub fn wall_holds(order: &BuildOrder, open: &[usize], missing: &[(String, u32)], manual: bool) -> Vec<usize> {
+    if manual || order.kind == Kind::Remove || order.ghosts || missing.is_empty() {
+        return Vec::new();
+    }
+    let short = |i: usize| {
+        let item = &order.blueprint.parts[i].item;
+        missing.iter().any(|(m, n)| m == item && *n > 0) && blueprint::made(item).is_none()
+    };
+    let y = |i: usize| order.part_pos(i)[1];
+    let solid = |i: usize| class_of(order, i).stage() == Stage::Solid;
+    let floor = (0..order.blueprint.parts.len()).map(y).min().unwrap_or(0);
+    let mut bands: Vec<i32> = Vec::new();
+    for &i in open.iter().filter(|&&i| short(i)) {
+        let part = &order.blueprint.parts[i];
+        let door = part.block.ends_with("_door") || part.block.ends_with("_fence_gate");
+        let upper = part.props.iter().any(|(k, v)| k == "half" && v == "upper");
+        if door && !upper {
+            bands.extend([y(i), y(i) + 1]);
+        } else if solid(i) && y(i) > floor {
+            bands.push(y(i));
+        }
+    }
+    open.iter().copied().filter(|&i| solid(i) && !short(i) && bands.contains(&y(i))).collect()
+}
+
 /// The index of the order `builder` should work on: the highest priority one it may take (unclaimed
 /// or its own), ties by creation order (lowest id). `urgent` counts as priority 100 and up.
 pub fn pick_order(orders: &[BuildOrder], builder: ColonistId) -> Option<usize> {
