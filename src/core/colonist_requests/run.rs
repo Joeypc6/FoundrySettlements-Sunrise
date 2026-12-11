@@ -256,7 +256,7 @@ fn settle(camp: &mut Camp, def: &RequestDef, answer: &AnswerDef, request: u32, a
     apply(camp, &answer.effects, present, &subject, Some(player), now);
     let mut result = Outcome::Answered;
     if let (Some(promise), Some(target), Some(_)) = (&answer.promise, target, present) {
-        camp.asks.promises.push(Promise { request, kind: def.id.clone(), answer: answer.id.clone(), asker: asker_id, name: name.clone(), subject: subject.clone(), target, made: now, due: now + u64::from(promise.days) * DAY })
+        camp.asks.promises.push(Promise { request, kind: def.id.clone(), answer: answer.id.clone(), asker: asker_id, name: name.clone(), subject: subject.clone(), target, made: now, due: now + u64::from(promise.days) * DAY });
         result = Outcome::Pending;
     }
     camp.asks.push_log(LogEntry { request, kind: def.id.clone(), asker: asker_id, name, detail, subject, answer: answer.id.clone(), at: now, result });
