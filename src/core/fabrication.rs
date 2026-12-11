@@ -86,7 +86,7 @@ fn needs_research(id: &str) -> Line {
 
 /// The recipe a definition is crafted with.
 pub fn recipe(def: &Def) -> Recipe {
-    Recipe { inputs: def.ingredients.iter().map(|(i, n)| ((*i).to_owned(), *n)).collect(), output: def.id.to_owned(), count: 1 }
+    Recipe { inputs: def.ingredients.iter().map(|(i, n)| ((*i).to_owned(), *n)).collect(), output: def.id.to_owned(), count: 1, execution: None }
 }
 
 /// The first material `stock` is short of for one piece.

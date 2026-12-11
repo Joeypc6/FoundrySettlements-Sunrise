@@ -6,7 +6,7 @@ use super::stack_quality;
 use crate::core::garments::Quality;
 use crate::core::permissions::Action as PermissionAction;
 use crate::core::recreation::Weather;
-use crate::core::{BlockView, ColonistId, Counts, Creature, Face, Hit, Line, Loose, Pos, Reason, Recipe, Slot, Vec3, World, nutrition};
+use crate::core::{BlockView, ColonistId, Counts, CraftingRecipe, Creature, Face, Hit, Line, Loose, Pos, Reason, Recipe, Slot, Vec3, World, nutrition};
 use mod_api::*;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -859,6 +859,50 @@ impl<'h, 'c> SunriseWorld<'h, 'c> {
             return Err(Reason::NoStorageSpace);
         }
         staged.inv_add(host, &output);
+        cargo.stacks = staged.stacks;
+        Ok(())
+    }
+
+    fn craft_table_recipe(&mut self, c: ColonistId, recipe: &Recipe, execution: &CraftingRecipe) -> Result<(), Reason> {
+        let host = self.host.borrow();
+        let host: &dyn Host = &**host;
+        let uuid = *self.uuids.get(&c).ok_or(Reason::Unloaded)?;
+        let cargo = self.cargo.get_mut(&uuid).ok_or(Reason::Unloaded)?;
+        let mut staged = Cargo { stacks: cargo.stacks.clone(), ..Default::default() };
+        let expected_id = Identifier::parse(&execution.id).map_err(|_| Reason::Refused("invalid recipe id".into()))?;
+        let crafting = Identifier::parse("minecraft:crafting").expect("valid recipe type");
+        let expected_counts: BTreeMap<String, u32> = execution.slots.iter().flatten().fold(BTreeMap::new(), |mut counts, item| {
+            *counts.entry(item.clone()).or_default() += 1;
+            counts
+        });
+        if execution.width == 0
+            || execution.height == 0
+            || execution.slots.len() != (execution.width as usize).saturating_mul(execution.height as usize)
+            || expected_counts.into_iter().collect::<Vec<_>>() != recipe.inputs
+        {
+            return Err(Reason::Refused("invalid crafting recipe layout".into()));
+        }
+        let mut slots = Vec::with_capacity(execution.slots.len());
+        for item in &execution.slots {
+            slots.push(match item {
+                Some(item) => Some(staged.take_one(host, item).ok_or_else(|| Reason::WaitingFor(item.clone()))?),
+                None => None,
+            });
+        }
+        let input = RecipeInput::Crafting { width: execution.width, height: execution.height, slots };
+        let found = self.level.recipe_for(host, &crafting, &input).map_err(|_| Reason::Refused("crafting recipe lookup failed".into()))?
+            .ok_or_else(|| Reason::Refused("crafting recipe no longer matches".into()))?;
+        if found.recipe != expected_id || found.output.item().id(host) != Some(recipe.output.as_str()) || found.output.count() != recipe.count
+            || found.remainders.len() != execution.slots.len()
+        {
+            return Err(Reason::Refused("crafting recipe changed".into()));
+        }
+        let outputs = std::iter::once(found.output).chain(found.remainders.into_iter().flatten());
+        for stack in outputs {
+            if staged.inv_add(host, &stack) != stack.count() {
+                return Err(Reason::NoStorageSpace);
+            }
+        }
         cargo.stacks = staged.stacks;
         Ok(())
     }
@@ -2378,7 +2422,7 @@ impl World for SunriseWorld<'_, '_> {
         for i in inputs.iter().filter(|i| !i.is_empty()) {
             *counts.entry((*i).to_owned()).or_default() += 1;
         }
-        Some(Recipe { inputs: counts.into_iter().collect(), output, count: found.output.count() })
+        Some(Recipe { inputs: counts.into_iter().collect(), output, count: found.output.count(), execution: None })
     }
 
     fn melee_recipes(&self) -> Vec<Recipe> {
@@ -2417,7 +2461,7 @@ impl World for SunriseWorld<'_, '_> {
             if found.recipe != Identifier::parse(&recipe.id).ok()? || found.output.to_nbt(&**host)? != result.to_nbt(&**host)? || found.remainders.iter().any(Option::is_some) { return None; }
             let mut counts = BTreeMap::new();
             for item in grid.into_iter().filter(|item| !item.is_empty()) { *counts.entry(item).or_default() += 1; }
-            Some(Recipe { inputs: counts.into_iter().collect(), output, count: result.count() })
+            Some(Recipe { inputs: counts.into_iter().collect(), output, count: result.count(), execution: None })
         }).collect()
     }
 
@@ -2440,19 +2484,60 @@ impl World for SunriseWorld<'_, '_> {
                     if wide || recipe.ingredients.len() > 4 { Station::Table } else { Station::Hand }
                 };
                 if recipe.ingredients.iter().any(|i| i.custom.is_some() || i.children.is_some() || i.rule.is_some() || i.items.is_empty()) { continue; }
-                let mut variants: Vec<BTreeMap<String, u32>> = vec![BTreeMap::new()];
+                let layout = if station == Station::Table {
+                    if ty == "minecraft:crafting_shaped" {
+                        let Some(rows) = recipe.json.get("pattern").and_then(|pattern| pattern.as_array()) else { continue };
+                        let Some(first_row) = rows.first().and_then(|row| row.as_str()) else { continue };
+                        let width = first_row.chars().count();
+                        let height = rows.len();
+                        if width == 0 || width > 3 || height == 0 || height > 3 { continue; }
+                        let mut next = 0usize;
+                        let mut slots = Vec::with_capacity(width * height);
+                        let mut valid = true;
+                        for row in rows {
+                            let Some(row) = row.as_str() else { valid = false; break };
+                            if row.chars().count() != width { valid = false; break; }
+                            for cell in row.chars() {
+                                if cell == ' ' {
+                                    slots.push(None);
+                                } else {
+                                    slots.push(Some(next));
+                                    next += 1;
+                                }
+                            }
+                        }
+                        if !valid || next != recipe.ingredients.len() { continue; }
+                        Some((width as u32, height as u32, slots))
+                    } else if ty == "minecraft:crafting_shapeless" && recipe.ingredients.len() <= 9 {
+                        let mut slots: Vec<Option<usize>> = (0..recipe.ingredients.len()).map(Some).collect();
+                        slots.resize(9, None);
+                        Some((3, 3, slots))
+                    } else {
+                        continue;
+                    }
+                } else {
+                    None
+                };
+                let mut variants: Vec<Vec<String>> = vec![Vec::new()];
                 for ingredient in &recipe.ingredients {
-                    let mut items: Vec<&String> = ingredient.items.iter().collect();
-                    items.sort();
-                    if variants.len() * items.len() > 16 { variants.clear(); break; }
-                    variants = variants.iter().flat_map(|v| items.iter().map(move |i| {
+                    let items: Vec<String> = ingredient.items.iter().cloned().collect();
+                    if variants.len().saturating_mul(items.len()) > 16 { variants.clear(); break; }
+                    variants = variants.iter().flat_map(|v| items.iter().map(move |item| {
                         let mut v = v.clone();
-                        *v.entry((*i).clone()).or_default() += 1;
+                        v.push(item.clone());
                         v
                     })).collect();
                 }
-                for v in variants {
-                    out.push(Candidate { recipe: Recipe { inputs: v.into_iter().collect(), output: output.to_owned(), count }, station });
+                for picked in variants {
+                    let mut counts = BTreeMap::new();
+                    for item in &picked { *counts.entry(item.clone()).or_default() += 1; }
+                    let execution = layout.as_ref().map(|(width, height, slots)| CraftingRecipe {
+                        id: recipe.id.clone(),
+                        width: *width,
+                        height: *height,
+                        slots: slots.iter().map(|slot| slot.map(|index| picked[index].clone())).collect(),
+                    });
+                    out.push(Candidate { recipe: Recipe { inputs: counts.into_iter().collect(), output: output.to_owned(), count, execution }, station });
                 }
             }
         }
@@ -2578,6 +2663,9 @@ impl World for SunriseWorld<'_, '_> {
     }
 
     fn craft(&mut self, c: ColonistId, recipe: &Recipe) -> Result<(), Reason> {
+        if let Some(execution) = &recipe.execution {
+            return self.craft_table_recipe(c, recipe, execution);
+        }
         let output = self.stack_of(&recipe.output, recipe.count).ok_or_else(|| Reason::Refused("unknown output".into()))?;
         self.craft_with_output(c, recipe, output)
     }

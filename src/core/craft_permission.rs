@@ -177,7 +177,7 @@ mod tests {
     use super::*;
 
     fn cand(inputs: &[(&str, u32)], output: &str, count: u32, station: Station) -> Candidate {
-        Candidate { recipe: Recipe { inputs: inputs.iter().map(|(i, n)| ((*i).to_owned(), *n)).collect(), output: output.to_owned(), count }, station }
+        Candidate { recipe: Recipe { inputs: inputs.iter().map(|(i, n)| ((*i).to_owned(), *n)).collect(), output: output.to_owned(), count, execution: None }, station }
     }
 
     fn book() -> Vec<Candidate> {

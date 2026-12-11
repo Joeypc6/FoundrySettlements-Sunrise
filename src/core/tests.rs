@@ -891,7 +891,7 @@ impl World for Mock {
             for i in grid {
                 add(&mut counts, i, 1);
             }
-            return Some(Recipe { inputs: counts.into_iter().collect(), output: (*block).to_owned(), count: 4 });
+            return Some(Recipe { inputs: counts.into_iter().collect(), output: (*block).to_owned(), count: 4, execution: None });
         }
         // The chores' recipes (planks, sticks, torches, wool, leather clothes, pots), by input list.
         let made = |output: &str, count: u32| {
@@ -899,7 +899,7 @@ impl World for Mock {
             for i in inputs.iter().filter(|i| !i.is_empty()) {
                 add(&mut counts, i, 1);
             }
-            Some(Recipe { inputs: counts.into_iter().collect(), output: output.to_owned(), count })
+            Some(Recipe { inputs: counts.into_iter().collect(), output: output.to_owned(), count, execution: None })
         };
         let l = "minecraft:leather";
         let b = "minecraft:brick";
@@ -934,7 +934,7 @@ impl World for Mock {
         for i in inputs.iter().filter(|i| !i.is_empty()) {
             add(&mut counts, i, 1);
         }
-        Some(Recipe { inputs: counts.into_iter().collect(), output, count: 1 })
+        Some(Recipe { inputs: counts.into_iter().collect(), output, count: 1, execution: None })
     }
     fn items(&self, _around: Pos, _radius: i32) -> Vec<Loose> {
         self.loose.clone()
@@ -1961,7 +1961,7 @@ fn smithing_registered_weapon_requires_demand_and_available_inputs() {
     camp.colonists[0].hired = Some(Work::Guard);
     camp.rt.tables.push([0, 64, 1]);
     camp.rt.stockpiles = vec![STOCK];
-    m.melee_recipes.push(Recipe { inputs: vec![("test:bronze".into(), 2)], output: "test:bronze_blade".into(), count: 1 });
+    m.melee_recipes.push(Recipe { inputs: vec![("test:bronze".into(), 2)], output: "test:bronze_blade".into(), count: 1, execution: None });
     let plan = |camp: &mut Camp, m: &Mock| {
         let mut board = Vec::new();
         camp.plan_professions(m, &mut board);

@@ -17,7 +17,14 @@ const LOG: &str = "minecraft:oak_log";
 const PLANKS: &str = "minecraft:oak_planks";
 
 fn cand(inputs: &[(&str, u32)], output: &str, count: u32, station: Station) -> Candidate {
-    Candidate { recipe: Recipe { inputs: inputs.iter().map(|(i, n)| ((*i).to_owned(), *n)).collect(), output: output.to_owned(), count }, station }
+    Candidate { recipe: Recipe { inputs: inputs.iter().map(|(i, n)| ((*i).to_owned(), *n)).collect(), output: output.to_owned(), count, execution: None }, station }
+}
+
+#[test]
+fn saved_craft_recipe_without_execution_metadata_still_loads() {
+    let recipe: Recipe = serde_json::from_str(r#"{"inputs":[["minecraft:oak_planks",2]],"output":"minecraft:stick","count":4}"#).unwrap();
+    assert_eq!(recipe.inputs, vec![("minecraft:oak_planks".into(), 2)]);
+    assert!(recipe.execution.is_none());
 }
 
 fn bp(item: &str, n: usize) -> Blueprint {
