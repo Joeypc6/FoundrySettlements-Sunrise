@@ -12,10 +12,15 @@ impl<'de, T: Deserialize<'de>> Deserialize<'de> for NativeOrFixed<T> {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         #[derive(Deserialize)]
         #[serde(rename_all = "lowercase")]
-        enum Sentinel { Native }
+        enum Sentinel {
+            Native,
+        }
         #[derive(Deserialize)]
         #[serde(untagged)]
-        enum Value<T> { Fixed(T), Sentinel(Sentinel) }
+        enum Value<T> {
+            Fixed(T),
+            Sentinel(Sentinel),
+        }
         Ok(match Value::deserialize(deserializer)? {
             Value::Fixed(value) => Self::Fixed(value),
             Value::Sentinel(Sentinel::Native) => Self::Native,
@@ -62,8 +67,22 @@ pub struct RawProfile {
 
 impl RawProfile {
     fn fixed_profile(&self) -> Option<Profile> {
-        let (NativeOrFixed::Fixed(damage), NativeOrFixed::Fixed(penetration), NativeOrFixed::Fixed(cooldown_ticks), NativeOrFixed::Fixed(range), NativeOrFixed::Fixed(accuracy)) =
-            (&self.damage, &self.penetration, &self.cooldown_ticks, &self.range, &self.accuracy) else { return None };
+        let (
+            NativeOrFixed::Fixed(damage),
+            NativeOrFixed::Fixed(penetration),
+            NativeOrFixed::Fixed(cooldown_ticks),
+            NativeOrFixed::Fixed(range),
+            NativeOrFixed::Fixed(accuracy),
+        ) = (
+            &self.damage,
+            &self.penetration,
+            &self.cooldown_ticks,
+            &self.range,
+            &self.accuracy,
+        )
+        else {
+            return None;
+        };
         Some(Profile {
             damage: *damage,
             damage_type: self.damage_type.clone(),
@@ -102,7 +121,11 @@ impl Binding {
     }
 
     fn describe(&self) -> String {
-        let target = self.item.as_deref().or(self.entity.as_deref()).unwrap_or("?");
+        let target = self
+            .item
+            .as_deref()
+            .or(self.entity.as_deref())
+            .unwrap_or("?");
         format!("invalid weapon binding: {target} -> {}", self.profile)
     }
 
@@ -114,7 +137,9 @@ impl Binding {
 fn check_rows(rows: &[Binding], known: impl Fn(&str) -> bool) -> Result<(), String> {
     let mut seen = BTreeSet::new();
     for row in rows {
-        let Some(key) = row.target() else { return Err(row.describe()) };
+        let Some(key) = row.target() else {
+            return Err(row.describe());
+        };
         if !row.well_formed() || !known(&row.profile) || !seen.insert(key) {
             return Err(row.describe());
         }
@@ -172,7 +197,9 @@ impl Registry {
     }
 
     pub fn raw_profile_for_entity(&self, entity: &str) -> Option<&RawProfile> {
-        self.entity_bindings.get(entity).and_then(|id| self.raw_profile(id))
+        self.entity_bindings
+            .get(entity)
+            .and_then(|id| self.raw_profile(id))
     }
 
     pub fn for_entity(&self, entity: &str) -> Option<&Profile> {
@@ -225,7 +252,10 @@ impl Registry {
             return Err(format!("invalid weapon profile: {id}"));
         }
         let mut previous = None;
-        for point in match &profile.accuracy { NativeOrFixed::Fixed(points) => points.as_slice(), NativeOrFixed::Native => &[] } {
+        for point in match &profile.accuracy {
+            NativeOrFixed::Fixed(points) => points.as_slice(),
+            NativeOrFixed::Native => &[],
+        } {
             if !point.distance.is_finite()
                 || point.distance < 0.0
                 || previous.is_some_and(|distance| point.distance <= distance)
@@ -237,7 +267,13 @@ impl Registry {
             previous = Some(point.distance);
         }
         let fixed = profile.fixed_profile();
-        self.profiles.insert(id.to_owned(), StoredProfile { raw: profile, fixed });
+        self.profiles.insert(
+            id.to_owned(),
+            StoredProfile {
+                raw: profile,
+                fixed,
+            },
+        );
         Ok(())
     }
 }

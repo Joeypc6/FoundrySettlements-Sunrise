@@ -5,10 +5,18 @@ const ROW: &str = r#"{"damage":12,"damage_type":"foundry_settlements:cut","penet
 #[test]
 fn native_fields_are_metadata_and_never_numeric_profiles() {
     let mut registry = Registry::default();
-    for field in ["damage", "penetration", "cooldown_ticks", "range", "accuracy"] {
+    for field in [
+        "damage",
+        "penetration",
+        "cooldown_ticks",
+        "range",
+        "accuracy",
+    ] {
         let mut row: serde_json::Value = serde_json::from_str(ROW).unwrap();
         row[field] = serde_json::json!("native");
-        registry.insert_json("other:family", &row.to_string(), |_| true).unwrap();
+        registry
+            .insert_json("other:family", &row.to_string(), |_| true)
+            .unwrap();
         registry.bind("other:item", "other:family").unwrap();
         let raw = registry.raw_profile("other:family").unwrap();
         assert_eq!(registry.raw_profile_for_item("other:item"), Some(raw));
@@ -18,9 +26,14 @@ fn native_fields_are_metadata_and_never_numeric_profiles() {
     registry.insert_json("other:family", ROW, |_| true).unwrap();
     assert_eq!(registry.get("other:family").unwrap().damage, 12.0);
     assert_eq!(registry.for_item("other:item").unwrap().damage, 12.0);
-    assert_eq!(registry.raw_profile("other:family").unwrap().damage, NativeOrFixed::Fixed(12.0));
+    assert_eq!(
+        registry.raw_profile("other:family").unwrap().damage,
+        NativeOrFixed::Fixed(12.0)
+    );
     let all_native = r#"{"damage":"native","damage_type":"foundry_settlements:cut","penetration":"native","cooldown_ticks":"native","range":"native","accuracy":"native"}"#;
-    registry.insert_json("other:family", all_native, |_| true).unwrap();
+    registry
+        .insert_json("other:family", all_native, |_| true)
+        .unwrap();
     let raw = registry.raw_profile("other:family").unwrap();
     assert_eq!(raw.damage, NativeOrFixed::Native);
     assert_eq!(raw.penetration, NativeOrFixed::Native);
@@ -28,8 +41,13 @@ fn native_fields_are_metadata_and_never_numeric_profiles() {
     assert_eq!(raw.range, NativeOrFixed::Native);
     assert_eq!(raw.accuracy, NativeOrFixed::Native);
     assert!(registry.get("other:family").is_none());
-    registry.insert_bindings_json(r#"[{"item":"other:second","profile":"other:family"}]"#).unwrap();
-    assert_eq!(registry.raw_profile_for_item("other:second"), registry.raw_profile("other:family"));
+    registry
+        .insert_bindings_json(r#"[{"item":"other:second","profile":"other:family"}]"#)
+        .unwrap();
+    assert_eq!(
+        registry.raw_profile_for_item("other:second"),
+        registry.raw_profile("other:family")
+    );
     assert!(registry.for_item("other:second").is_none());
 }
 
@@ -37,23 +55,49 @@ fn native_fields_are_metadata_and_never_numeric_profiles() {
 fn required_fields_accept_only_fixed_values_or_exact_native() {
     let mut registry = Registry::default();
     registry.insert_json("other:family", ROW, |_| true).unwrap();
-    for field in ["damage", "penetration", "cooldown_ticks", "range", "accuracy"] {
+    for field in [
+        "damage",
+        "penetration",
+        "cooldown_ticks",
+        "range",
+        "accuracy",
+    ] {
         let original: serde_json::Value = serde_json::from_str(ROW).unwrap();
-        for invalid in [serde_json::json!("Native"), serde_json::json!("other"), serde_json::Value::Null] {
+        for invalid in [
+            serde_json::json!("Native"),
+            serde_json::json!("other"),
+            serde_json::Value::Null,
+        ] {
             let mut row = original.clone();
             row[field] = invalid;
-            assert!(registry.insert_json("other:family", &row.to_string(), |_| true).is_err(), "{field}");
+            assert!(
+                registry
+                    .insert_json("other:family", &row.to_string(), |_| true)
+                    .is_err(),
+                "{field}"
+            );
         }
         let mut row = original;
         row.as_object_mut().unwrap().remove(field);
-        assert!(registry.insert_json("other:family", &row.to_string(), |_| true).is_err(), "{field}");
+        assert!(
+            registry
+                .insert_json("other:family", &row.to_string(), |_| true)
+                .is_err(),
+            "{field}"
+        );
     }
     assert_eq!(registry.get("other:family").unwrap().damage, 12.0);
     let native = ROW.replace("\"damage\":12", "\"damage\":\"native\"");
-    assert!(registry.insert_json("other:family", &native, |_| false).is_err());
+    assert!(registry
+        .insert_json("other:family", &native, |_| false)
+        .is_err());
     assert_eq!(registry.get("other:family").unwrap().damage, 12.0);
-    let invalid_mixed = ROW.replace("\"damage\":12", "\"damage\":\"native\"").replace("\"penetration\":0.2", "\"penetration\":1.1");
-    assert!(registry.insert_json("other:family", &invalid_mixed, |_| true).is_err());
+    let invalid_mixed = ROW
+        .replace("\"damage\":12", "\"damage\":\"native\"")
+        .replace("\"penetration\":0.2", "\"penetration\":1.1");
+    assert!(registry
+        .insert_json("other:family", &invalid_mixed, |_| true)
+        .is_err());
     assert_eq!(registry.get("other:family").unwrap().damage, 12.0);
 }
 
@@ -63,29 +107,57 @@ fn warmup_is_optional_and_shipped_bows_have_distinct_draw_times() {
     registry.insert_json("other:old", ROW, |_| true).unwrap();
     assert_eq!(registry.get("other:old").unwrap().warmup_ticks, None);
     for (name, row, ticks) in [
-        ("short_bow", include_str!("../../data/foundry_settlements/foundry_weapons/short_bow.json"), 81),
-        ("recurve_bow", include_str!("../../data/foundry_settlements/foundry_weapons/recurve_bow.json"), 87),
-        ("greatbow", include_str!("../../data/foundry_settlements/foundry_weapons/greatbow.json"), 120),
+        (
+            "short_bow",
+            include_str!("../../data/foundry_settlements/foundry_weapons/short_bow.json"),
+            81,
+        ),
+        (
+            "recurve_bow",
+            include_str!("../../data/foundry_settlements/foundry_weapons/recurve_bow.json"),
+            87,
+        ),
+        (
+            "greatbow",
+            include_str!("../../data/foundry_settlements/foundry_weapons/greatbow.json"),
+            120,
+        ),
     ] {
         let id = format!("foundry_settlements:{name}");
         registry.insert_json(&id, row, |_| true).unwrap();
         assert_eq!(registry.get(&id).unwrap().warmup_ticks, Some(ticks));
     }
-    assert!(registry.insert_json("other:invalid", &ROW.replace("\"range\":2", "\"range\":2,\"warmup_ticks\":0"), |_| true).is_err());
+    assert!(registry
+        .insert_json(
+            "other:invalid",
+            &ROW.replace("\"range\":2", "\"range\":2,\"warmup_ticks\":0"),
+            |_| true
+        )
+        .is_err());
 }
 
 #[test]
 fn binding_data_uses_exact_ids_and_rejects_invalid_batches() {
     let mut registry = Registry::default();
     registry.insert_json("other:family", ROW, |_| true).unwrap();
-    registry.insert_bindings_json(r#"[{"item":"other:unusual_weapon","profile":"other:family"}]"#).unwrap();
-    assert_eq!(registry.for_item("other:unusual_weapon").unwrap().damage, 12.0);
+    registry
+        .insert_bindings_json(r#"[{"item":"other:unusual_weapon","profile":"other:family"}]"#)
+        .unwrap();
+    assert_eq!(
+        registry.for_item("other:unusual_weapon").unwrap().damage,
+        12.0
+    );
     assert!(registry.for_item("other:unusual_weapon_extra").is_none());
     assert!(registry.insert_bindings_json(r#"[{"item":"other:new","profile":"other:family"},{"item":"other:bad","profile":"other:missing"}]"#).is_err());
     assert!(registry.for_item("other:new").is_none());
     assert!(registry.for_item("other:bad").is_none());
-    assert!(registry.insert_bindings_json(r#"[{"item":"other:unusual_weapon","profile":"other:missing"}]"#).is_err());
-    assert_eq!(registry.for_item("other:unusual_weapon").unwrap().damage, 12.0);
+    assert!(registry
+        .insert_bindings_json(r#"[{"item":"other:unusual_weapon","profile":"other:missing"}]"#)
+        .is_err());
+    assert_eq!(
+        registry.for_item("other:unusual_weapon").unwrap().damage,
+        12.0
+    );
     assert!(registry.insert_bindings_json(r#"[{"item":"other:new","profile":"other:family"},{"item":"other:new","profile":"other:family"}]"#).is_err());
 }
 
@@ -153,14 +225,34 @@ fn shipped_rows_parse_against_damage_registry() {
             })
             .unwrap();
     }
-    profiles.insert_bindings_json(include_str!("../../data/foundry_settlements/foundry_weapon_bindings/art.json")).unwrap();
+    profiles
+        .insert_bindings_json(include_str!(
+            "../../data/foundry_settlements/foundry_weapon_bindings/art.json"
+        ))
+        .unwrap();
     for material in ["steel", "plasteel", "uranium", "jade", "gold"] {
-        for family in ["knife", "gladius", "longsword", "ikwa", "spear", "axe", "breach_axe", "club", "mace", "warhammer"] {
-            assert_eq!(profiles.for_item(&format!("foundry_settlements:{material}_{family}")), profiles.get(&format!("foundry_settlements:{family}")));
+        for family in [
+            "knife",
+            "gladius",
+            "longsword",
+            "ikwa",
+            "spear",
+            "axe",
+            "breach_axe",
+            "club",
+            "mace",
+            "warhammer",
+        ] {
+            assert_eq!(
+                profiles.for_item(&format!("foundry_settlements:{material}_{family}")),
+                profiles.get(&format!("foundry_settlements:{family}"))
+            );
         }
     }
     for family in ["short_bow", "recurve_bow", "greatbow"] {
-        assert!(profiles.for_item(&format!("foundry_settlements:{family}")).is_some());
+        assert!(profiles
+            .for_item(&format!("foundry_settlements:{family}"))
+            .is_some());
     }
     assert!(profiles.for_item("minecraft:crossbow").is_none());
 }
@@ -195,18 +287,14 @@ fn invalid_rows_and_bindings_leave_previous_values_intact() {
             "[{\"distance\":2,\"chance\":0.5},{\"distance\":1,\"chance\":0.5}]",
         ),
     ] {
-        assert!(
-            registry
-                .insert_json("other:family", &row, |_| true)
-                .is_err()
-        );
+        assert!(registry
+            .insert_json("other:family", &row, |_| true)
+            .is_err());
     }
     assert!(registry.insert_json("INVALID:id", ROW, |_| true).is_err());
-    assert!(
-        registry
-            .insert_json("other:family", ROW, |_| false)
-            .is_err()
-    );
+    assert!(registry
+        .insert_json("other:family", ROW, |_| false)
+        .is_err());
     assert!(registry.bind("bad", "other:family").is_err());
     assert!(registry.bind("other:item", "other:missing").is_err());
     assert_eq!(registry.get("other:family").unwrap().damage, 12.0);
@@ -215,7 +303,13 @@ fn invalid_rows_and_bindings_leave_previous_values_intact() {
 #[test]
 fn entity_bindings_are_separate_from_item_bindings_and_exactly_one_target() {
     let mut registry = Registry::default();
-    registry.insert_json("other:family", &ROW.replace("\"damage\":12", "\"damage\":\"native\""), |_| true).unwrap();
+    registry
+        .insert_json(
+            "other:family",
+            &ROW.replace("\"damage\":12", "\"damage\":\"native\""),
+            |_| true,
+        )
+        .unwrap();
     registry.insert_bindings_json(r#"[{"entity":"other:mob","profile":"other:family"},{"item":"other:mob","profile":"other:family"}]"#).unwrap();
     assert!(registry.raw_profile_for_entity("other:mob").is_some());
     assert!(registry.for_entity("other:mob").is_none());
@@ -231,11 +325,18 @@ fn entity_bindings_are_separate_from_item_bindings_and_exactly_one_target() {
         assert!(registry.insert_bindings_json(bad).is_err(), "{bad}");
     }
     registry.insert_json("other:fixed", ROW, |_| true).unwrap();
-    registry.insert_bindings_json(r#"[{"entity":"other:fixed_mob","profile":"other:fixed"}]"#).unwrap();
+    registry
+        .insert_bindings_json(r#"[{"entity":"other:fixed_mob","profile":"other:fixed"}]"#)
+        .unwrap();
     assert_eq!(registry.for_entity("other:fixed_mob").unwrap().damage, 12.0);
     let mut bindings = Bindings::default();
-    bindings.insert_json(r#"[{"entity":"other:mob","profile":"other:family"}]"#).unwrap();
-    assert_eq!(bindings.profile_for_entity("other:mob"), Some("other:family"));
+    bindings
+        .insert_json(r#"[{"entity":"other:mob","profile":"other:family"}]"#)
+        .unwrap();
+    assert_eq!(
+        bindings.profile_for_entity("other:mob"),
+        Some("other:family")
+    );
     assert!(bindings.profile_for_item("other:mob").is_none());
     assert!(bindings.insert_json(r#"[{"entity":"other:mob"}]"#).is_err());
 }
