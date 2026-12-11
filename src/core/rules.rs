@@ -139,6 +139,7 @@ pub struct Rules {
     pub player_tame_skill: i32,
     pub animal_training: bool,
     pub horse_riding: bool,
+    pub vehicle_riding: bool,
     pub animal_bonding: bool,
     pub tamed_undead_burn: bool,
     pub animal_hunger: bool,
@@ -453,6 +454,7 @@ impl Default for Rules {
             player_tame_skill: 8,
             animal_training: true,
             horse_riding: false,
+            vehicle_riding: false,
             animal_bonding: true,
             tamed_undead_burn: false,
             animal_hunger: true,
@@ -616,7 +618,7 @@ enum Kind {
     Choice(&'static [&'static str]),
 }
 
-const KEYS: [(&str, Kind); 226] = [
+const KEYS: [(&str, Kind); 227] = [
     ("ghost_contribute", Kind::Bool),
     ("hand_min_efficiency_percent", Kind::Int(0, 100)),
     ("min_colony_distance", Kind::Int(1, 200)),
@@ -702,6 +704,7 @@ const KEYS: [(&str, Kind); 226] = [
     ("player_tame_skill", Kind::Int(0, 20)),
     ("animal_training", Kind::Bool),
     ("horse_riding", Kind::Bool),
+    ("vehicle_riding", Kind::Bool),
     ("animal_bonding", Kind::Bool),
     ("tamed_undead_burn", Kind::Bool),
     ("animal_hunger", Kind::Bool),
@@ -1040,6 +1043,7 @@ impl Rules {
             "taming" => &mut self.taming,
             "animal_training" => &mut self.animal_training,
             "horse_riding" => &mut self.horse_riding,
+            "vehicle_riding" => &mut self.vehicle_riding,
             "animal_bonding" => &mut self.animal_bonding,
             "tamed_undead_burn" => &mut self.tamed_undead_burn,
             "animal_hunger" => &mut self.animal_hunger,

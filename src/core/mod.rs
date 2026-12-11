@@ -201,6 +201,7 @@ pub mod ui;
 // VILLAGES-V1 / V2
 pub mod infected;
 pub mod strays;
+pub mod vehicle;
 pub mod village_convert;
 pub mod village_rules;
 pub mod wardrobe;

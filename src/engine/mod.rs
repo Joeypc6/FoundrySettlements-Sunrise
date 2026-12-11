@@ -110,6 +110,7 @@ pub mod titles;
 pub mod colonist_titles;
 pub mod townhall;
 pub mod turned;
+pub mod vehicle_nav;
 // VILLAGES-V1 / V2
 pub mod village_convert;
 pub mod village_extras;
@@ -594,7 +595,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
             camp.rt.blaze.allowance = camp.rt.blaze.spare;
             // W1-abandoned
             camp.rt.managers_in_range = Some(crate::core::abandon::manager_in_range(&camp, &online_managers));
-            horse_nav::begin_camp(state.rules.horse_riding);
+            horse_nav::begin_camp(state.rules.horse_riding, state.rules.vehicle_riding);
             townhall::with_crew_camp(camp.owner, camp.name.clone(), || camp.tick(&mut w));
             horse_nav::finish_camp(&camp);
             for note in std::mem::take(&mut camp.rt.notices) {
