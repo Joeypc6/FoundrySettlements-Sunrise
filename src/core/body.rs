@@ -795,25 +795,24 @@ impl Body {
         super::pathing::Traversal { swim: arms + legs >= 2, climb: arms == 2 && legs >= 1 }
     }
 
-    /// Sprinting needs two legs and feet with at least half health and no subnormal prosthesis.
+    /// Sprinting needs two legs and feet with at least half health and usable shared leg efficiency.
     pub fn can_sprint(&self) -> bool {
         [Side::Left, Side::Right].into_iter().all(|side| {
             let Some(leg) = self.find(Kind::Leg, side) else { return false };
-            let usable = |idx: usize| {
-                let p = &self.parts[idx];
-                p.hp_frac() >= 0.5 && match &p.state {
-                    State::Missing => false,
-                    State::Natural => true,
-                    State::Fitted { efficiency, .. } => *efficiency >= 1.0,
-                }
-            };
-            if !usable(leg) {
+            if matches!(&self.parts[leg].state, State::Fitted { item, .. } if item.ends_with(":peg_leg") || item == "peg_leg") {
                 return false;
             }
-            if matches!(self.parts[leg].state, State::Fitted { .. }) {
-                return true;
+            if matches!(self.parts[leg].state, State::Natural) && self.parts[leg].hp_frac() < 0.5 {
+                return false;
             }
-            self.children(leg).into_iter().find(|&i| self.parts[i].kind == Kind::Foot).is_some_and(usable)
+            if matches!(self.parts[leg].state, State::Natural)
+                && self.children(leg).into_iter().find(|&i| self.parts[i].kind == Kind::Foot).is_some_and(|foot| {
+                    matches!(self.parts[foot].state, State::Natural) && self.parts[foot].hp_frac() < 0.5
+                })
+            {
+                return false;
+            }
+            self.leg_efficiency(side) >= 0.5
         })
     }
 

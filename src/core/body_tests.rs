@@ -226,6 +226,7 @@ fn leg_mobility_tracks_damage_healing_and_missing_limbs() {
     let (side, severity) = b.limp().unwrap();
     assert_eq!(side, Side::Left);
     assert!(severity > 0.0 && severity < 1.0);
+    assert!(b.leg_efficiency(Side::Left) < 0.5);
     assert!(!b.can_sprint());
     b.parts[left].injuries.clear();
     assert_eq!(b.limp(), None);
@@ -247,7 +248,7 @@ fn leg_mobility_accounts_for_feet_and_prosthetics() {
     assert!(!b.can_sprint());
     assert_eq!(b.limp().unwrap().0, Side::Right);
     b.parts[foot].injuries.clear();
-    b.force_state(left, State::Fitted { item: "peg".into(), efficiency: 0.6 });
+    b.force_state(left, State::Fitted { item: "foundry_settlements:peg_leg".into(), efficiency: 0.6 });
     assert!(!b.can_sprint());
     assert!(b.has_working_leg());
     b.force_state(left, State::Fitted { item: "bionic".into(), efficiency: 1.25 });
@@ -256,6 +257,23 @@ fn leg_mobility_accounts_for_feet_and_prosthetics() {
     b.force_state(foot, State::Missing);
     assert!(!b.can_sprint());
     assert_eq!(b.limp(), Some((Side::Right, 1.0)));
+}
+
+#[test]
+fn sprint_uses_shared_leg_efficiency_for_simple_prosthetics_and_natural_health_gates() {
+    let mut b = Body::new();
+    let left = at(&b, Kind::Leg, Side::Left);
+    b.force_state(left, State::Fitted { item: "foundry_settlements:simple_prosthetic_leg".into(), efficiency: 0.85 });
+    assert!(b.can_sprint());
+    b.force_state(left, State::Fitted { item: "foundry_settlements:bionic_leg".into(), efficiency: 1.25 });
+    assert!(b.can_sprint());
+    b.force_state(left, State::Natural);
+    b.hurt(left, 60.0, Damage::Cut);
+    assert!(!b.can_sprint());
+    let foot = at(&b, Kind::Foot, Side::Right);
+    b.parts[left].injuries.clear();
+    b.hurt(foot, 60.0, Damage::Cut);
+    assert!(!b.can_sprint());
 }
 
 #[test]
