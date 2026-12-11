@@ -1,0 +1,5 @@
+{
+  "type": "minecraft:block",
+  "pools": [],
+  "random_sequence": "foundry_settlements:blocks/double_bed_right"
+}

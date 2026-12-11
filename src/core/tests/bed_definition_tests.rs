@@ -79,3 +79,95 @@ fn a_finished_building_gives_its_staging_chest_back_to_the_stock() {
     assert!(camp.rt.stockpiles.contains(&STOCK));
     assert!(camp.food_supply_containers(&m).contains(&STOCK));
 }
+
+fn place_double(m: &mut Mock, anchor: Pos, facing: Facing) -> [Pos; 4] {
+    let name = match facing { Facing::North => "north", Facing::East => "east", Facing::South => "south", Facing::West => "west" };
+    Cell::ALL.map(|cell| {
+        let pos = geometry::cell_pos(anchor, facing, cell);
+        let (side, part) = match cell {
+            Cell::LeftFoot => ("left", "foot"),
+            Cell::RightFoot => ("right", "foot"),
+            Cell::LeftHead => ("left", "head"),
+            Cell::RightHead => ("right", "head"),
+        };
+        block(m, pos, &format!("foundry_settlements:double_bed_{side}"));
+        m.props.insert((pos, "part".into()), part.into());
+        m.props.insert((pos, "facing".into()), name.into());
+        pos
+    })
+}
+
+use super::super::beds::geometry::{self, Cell, Facing};
+use super::super::kinship::{Tie, TieKind};
+
+const FACINGS: [Facing; 4] = [Facing::North, Facing::East, Facing::South, Facing::West];
+
+#[test]
+fn double_bed_data_is_larger_and_better_than_a_single_bed() {
+    let single = super::super::beds::definition("foundry_settlements:single_bed").unwrap();
+    for side in ["left", "right"] {
+        let double = super::super::beds::definition(&format!("foundry_settlements:double_bed_{side}")).unwrap();
+        assert_eq!(double.size, 2);
+        assert!(double.comfort > single.comfort && double.rest_speed >= single.rest_speed);
+    }
+}
+
+#[test]
+fn an_intact_double_bed_offers_two_heads_in_every_facing_and_a_broken_one_none() {
+    for facing in FACINGS {
+        let mut m = Mock::default();
+        let mut camp = camp_with(2, &mut m);
+        let [lf, rf, lh, rh] = place_double(&mut m, [4, 64, 4], facing);
+        for p in [lf, rf, lh, rh] {
+            let head = super::super::beds::claim_pos(&m, p).unwrap();
+            assert!(head == lh || head == rh);
+        }
+        camp.scan(&m);
+        assert!(camp.rt.home_beds.contains(&lh) && camp.rt.home_beds.contains(&rh));
+        assert_eq!(super::super::beds::mate_head(&m, lh), Some(rh));
+        m.blocks.remove(&rf);
+        assert_eq!(super::super::beds::claim_pos(&m, lh), None);
+        camp.scan(&m);
+        assert!(!camp.rt.home_beds.contains(&lh) && !camp.rt.home_beds.contains(&rh));
+    }
+}
+
+#[test]
+fn partners_share_a_double_bed_and_strangers_do_not() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(3, &mut m);
+    let [_, _, lh, rh] = place_double(&mut m, [4, 64, 4], Facing::South);
+    let (a, b, c) = (camp.colonists[0].id, camp.colonists[1].id, camp.colonists[2].id);
+    camp.kin.push(Tie { a, b, kind: TieKind::Lover });
+    camp.scan(&m);
+    assert!(camp.plan_sleep(0, 0).is_some());
+    assert!(camp.plan_sleep(2, 0).is_none());
+    assert_eq!(camp.colonists[2].bed, None);
+    assert!(camp.plan_sleep(1, 0).is_some());
+    let beds = [camp.colonists[0].bed, camp.colonists[1].bed];
+    assert!(beds.contains(&Some(lh)) && beds.contains(&Some(rh)));
+    let _ = c;
+}
+
+#[test]
+fn a_partner_looks_for_the_double_bed_before_a_free_single_bed() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(2, &mut m);
+    let single = place_bed(&mut m, [10, 64, 10], "foundry_settlements:single_bed");
+    let [_, _, lh, rh] = place_double(&mut m, [4, 64, 4], Facing::North);
+    let (a, b) = (camp.colonists[0].id, camp.colonists[1].id);
+    camp.kin.push(Tie { a, b, kind: TieKind::Lover });
+    camp.colonists[0].bed = Some(lh);
+    camp.scan(&m);
+    assert!(camp.plan_sleep(1, 0).is_some());
+    assert_eq!(camp.colonists[1].bed, Some(rh));
+    assert_ne!(camp.colonists[1].bed, Some(single));
+}
+
+#[test]
+fn old_saves_without_mates_still_load() {
+    let mut m = Mock::default();
+    let camp = camp_with(1, &mut m);
+    let loaded: Camp = serde_json::from_str(&serde_json::to_string(&camp).unwrap()).unwrap();
+    assert!(loaded.rt.bed_mates.is_empty());
+}

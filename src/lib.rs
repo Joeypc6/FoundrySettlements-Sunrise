@@ -620,6 +620,7 @@ impl Hooks for Mod {
         // TS4: a broken placed part drops with its rot.
         if matches!(flow, Flow::Continue) {
             engine::part_block::broken(host, event);
+            engine::double_bed::broken(host, event);
             // REPAIR-RP2
             engine::damage::break_block(host, event);
             engine::infest::break_block(host, event);
