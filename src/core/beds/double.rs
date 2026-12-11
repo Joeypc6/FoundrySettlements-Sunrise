@@ -2,10 +2,16 @@ use super::geometry::{self, Cell, Facing};
 use crate::core::{ColonistId, Pos, World, kinship::{self, Relation, Tie}};
 
 pub fn footprint(world: &dyn World, pos: Pos) -> Option<[Pos; 2]> {
+    let [_, _, left, right] = cells(world, pos)?;
+    Some([left, right])
+}
+
+/// All four cells in `Cell::ALL` order (left foot, right foot, left head, right head).
+pub fn cells(world: &dyn World, pos: Pos) -> Option<[Pos; 4]> {
     resolve(pos, |p| Some((world.block(p).id()?.to_owned(), world.property(p, "part")?, world.property(p, "facing")?)))
 }
 
-fn resolve(pos: Pos, mut read: impl FnMut(Pos) -> Option<(String, String, String)>) -> Option<[Pos; 2]> {
+pub fn resolve(pos: Pos, mut read: impl FnMut(Pos) -> Option<(String, String, String)>) -> Option<[Pos; 4]> {
     let (block, part, direction) = read(pos)?;
     let facing = match direction.as_str() { "north" => Facing::North, "east" => Facing::East, "south" => Facing::South, "west" => Facing::West, _ => return None };
     let cell = match (block.as_str(), part.as_str()) {
@@ -23,7 +29,7 @@ fn resolve(pos: Pos, mut read: impl FnMut(Pos) -> Option<(String, String, String
         let expected_part = if matches!(cell, Cell::LeftHead | Cell::RightHead) { "head" } else { "foot" };
         if block != expected_block || part != expected_part || actual_direction != direction { return None; }
     }
-    Some([geometry::cell_pos(anchor, facing, Cell::LeftHead), geometry::cell_pos(anchor, facing, Cell::RightHead)])
+    Some(Cell::ALL.map(|cell| geometry::cell_pos(anchor, facing, cell)))
 }
 
 pub fn select_slot(claimants: [Option<ColonistId>; 2], requester: ColonistId, ties: &[Tie]) -> Option<usize> {
@@ -43,7 +49,7 @@ mod tests {
         for facing in [Facing::North, Facing::East, Facing::South, Facing::West] {
             let anchor = [10, 64, -5];
             let cells = make_cells(anchor, facing);
-            let expected = [geometry::cell_pos(anchor, facing, Cell::LeftHead), geometry::cell_pos(anchor, facing, Cell::RightHead)];
+            let expected = Cell::ALL.map(|cell| geometry::cell_pos(anchor, facing, cell));
             for pos in cells.keys() {
                 assert_eq!(resolve(*pos, |p| cells.get(&p).cloned()), Some(expected));
             }

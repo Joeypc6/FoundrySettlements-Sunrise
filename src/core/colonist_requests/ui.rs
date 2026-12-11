@@ -1,0 +1,95 @@
+//! The request window: open requests with their answers, running promises and past answers (a paper window).
+
+use super::book::Outcome;
+use super::def::{AnswerDef, Registry, RequestDef};
+use crate::core::camp::Camp;
+use crate::core::permissions::Action;
+use crate::core::screens::{Click, Screen};
+use crate::core::traders::DAY;
+use crate::core::ui::build::Targets;
+use crate::core::ui::paper::{PaperView, Row, Rows, Tone, targets};
+use crate::core::ui::sheet::NO_TAB;
+use crate::core::ui::view::{Body, Txt, View};
+
+/// How many past answers the window lists.
+const LOG_ROWS: usize = 8;
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum AskClick {
+    Answer { request: u32, answer: String },
+    Change { kind: String, answer: String },
+}
+
+fn text_of(def: &RequestDef, name: &str, detail: &str) -> Txt {
+    let mut args = vec![Txt::lit(name)];
+    if !detail.is_empty() {
+        args.push(Txt::key(detail));
+    }
+    Txt::Key { key: def.file.text_key.clone(), args }
+}
+
+fn outcome_text(outcome: Outcome) -> (Txt, Tone) {
+    let (key, tone) = match outcome {
+        Outcome::Answered => ("screen.foundry_settlements.asks_result_answered", Tone::Muted),
+        Outcome::Pending => ("screen.foundry_settlements.asks_result_pending", Tone::Title),
+        Outcome::Kept => ("screen.foundry_settlements.asks_result_kept", Tone::Good),
+        Outcome::Broken => ("screen.foundry_settlements.asks_result_broken", Tone::Bad),
+        Outcome::Voided => ("screen.foundry_settlements.asks_result_voided", Tone::Off),
+    };
+    (Txt::key(key), tone)
+}
+
+fn answer_rows(b: &mut Rows, answers: &[AnswerDef], click: impl Fn(&AnswerDef) -> Click) {
+    for a in answers {
+        b.button(None, Txt::key(&a.label_key), None, click(a), true, false);
+        b.push(Row::text(Txt::key(&a.outcome_key), Tone::Muted));
+    }
+}
+
+pub fn view(camp: &Camp, viewer: u128, reg: &Registry, scroll: u16) -> Option<(View, Targets)> {
+    let mut b = Rows::new(camp, viewer);
+    let book = &camp.asks;
+    b.push(Row::Header(Txt::key("screen.foundry_settlements.asks_open")));
+    if book.open.is_empty() {
+        b.push(Row::text(Txt::key("screen.foundry_settlements.asks_none"), Tone::Muted));
+    }
+    for open in &book.open {
+        let Some(def) = reg.get(&open.kind) else { continue };
+        let item = Row::Item { title: text_of(def, &open.name, &open.detail), sub: Txt::key(&def.file.reason_key), tone: Tone::Ink, act: false };
+        b.push(item);
+        answer_rows(&mut b, &def.file.answers, |a| Click::Ask(AskClick::Answer { request: open.id, answer: a.id.clone() }));
+    }
+    b.push(Row::Header(Txt::key("screen.foundry_settlements.asks_promises")));
+    if book.promises.is_empty() {
+        b.push(Row::text(Txt::key("screen.foundry_settlements.asks_no_promises"), Tone::Muted));
+    }
+    let now = camp.rt.last_tick.unwrap_or(0);
+    for p in &book.promises {
+        let goal = reg.get(&p.kind).and_then(|d| d.answer(&p.answer)).and_then(|a| a.promise.as_ref()).map_or_else(|| Txt::lit(String::new()), |pr| Txt::key(&pr.text_key));
+        let days = p.due.saturating_sub(now).div_ceil(DAY);
+        let line = Txt::Key { key: "screen.foundry_settlements.asks_promise_line".into(), args: vec![Txt::lit(&p.name), goal, Txt::lit(days.to_string())] };
+        b.push(Row::text(line, Tone::Title));
+    }
+    b.push(Row::Header(Txt::key("screen.foundry_settlements.asks_log")));
+    if book.log.is_empty() {
+        b.push(Row::text(Txt::key("screen.foundry_settlements.asks_no_log"), Tone::Muted));
+    }
+    for entry in book.log.iter().rev().take(LOG_ROWS) {
+        let Some(def) = reg.get(&entry.kind) else { continue };
+        let label = def.answer(&entry.answer).map_or_else(|| Txt::lit(entry.answer.clone()), |a| Txt::key(&a.label_key));
+        let title = Txt::Key { key: "screen.foundry_settlements.asks_log_line".into(), args: vec![Txt::lit(&entry.name), label] };
+        let (sub, tone) = outcome_text(entry.result);
+        b.push(Row::Item { title, sub, tone, act: false });
+        if book.latest(&entry.kind).is_some_and(|l| l.request == entry.request) {
+            for a in def.file.answers.iter().filter(|a| a.id != entry.answer) {
+                let label = Txt::Key { key: "screen.foundry_settlements.asks_change".into(), args: vec![Txt::key(&a.label_key)] };
+                b.button(None, label, None, Click::Ask(AskClick::Change { kind: def.id.clone(), answer: a.id.clone() }), true, false);
+            }
+        }
+    }
+    let title = Txt::key("screen.foundry_settlements.asks_title");
+    let sub = Txt::Key { key: "screen.foundry_settlements.asks_sub".into(), args: vec![Txt::lit(book.open.len().to_string()), Txt::lit(book.promises.len().to_string())] };
+    let paper = PaperView { offer_base: 0, tab: NO_TAB, title: title.clone(), sub, row_h: 16, rows: b.rows, back: false };
+    let view = View { title, scroll, manage: camp.can(viewer, Action::ManageHuts), edit_perms: camp.can(viewer, Action::EditPermissions), hidden_tabs: 0, body: Body::Letter(paper) };
+    Some((view, targets(Screen::Asks, b.clicks)))
+}

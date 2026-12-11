@@ -40,6 +40,63 @@ pub fn dug_with(id: &str) -> Option<ToolKind> {
     rock.then_some(ToolKind::Pickaxe)
 }
 
+/// The item a dug block gives back to the site's stock.
+pub fn dug_item(id: &str) -> String {
+    let short = super::short(id);
+    match short {
+        "grass_block" | "dirt" | "coarse_dirt" | "rooted_dirt" | "podzol" | "mycelium"
+        | "dirt_path" | "farmland" => FILL_BLOCK.to_owned(),
+        "stone" => "minecraft:cobblestone".to_owned(),
+        _ => id.to_owned(),
+    }
+}
+
+/// What clearing the dug blocks gives back, per item.
+pub fn dig_returns(dug: &[String]) -> Vec<(String, u32)> {
+    let mut out: Vec<(String, u32)> = Vec::new();
+    for id in dug {
+        let item = dug_item(id);
+        match out.iter_mut().find(|(k, _)| *k == item) {
+            Some(slot) => slot.1 += 1,
+            None => out.push((item, 1)),
+        }
+    }
+    out
+}
+
+/// The needs less what the site gives back while clearing.
+pub fn net_needs(needs: Vec<(String, u32)>, returns: &[(String, u32)]) -> Vec<(String, u32)> {
+    needs
+        .into_iter()
+        .map(|(item, n)| {
+            let back = returns.iter().find(|(k, _)| *k == item).map_or(0, |r| r.1);
+            (item, n.saturating_sub(back))
+        })
+        .filter(|(_, n)| *n > 0)
+        .collect()
+}
+
+/// Whether an upgrade keeps its old building standing: nothing is dug yet and a material is neither there nor makeable.
+pub fn keeps_standing(clear: bool, dig_started: bool, missing: &[(String, u32)]) -> bool {
+    clear
+        && !dig_started
+        && missing
+            .iter()
+            .any(|(item, n)| *n > 0 && blueprint::made(item).is_none())
+}
+
+/// Hollow cells that carry a part above them; the rest of the hollow stays as it is.
+pub fn carried_fill(fill: Vec<Pos>, parts: &[Pos]) -> Vec<Pos> {
+    let mut top: HashMap<(i32, i32), i32> = HashMap::new();
+    for p in parts {
+        let slot = top.entry((p[0], p[2])).or_insert(p[1]);
+        *slot = (*slot).max(p[1]);
+    }
+    fill.into_iter()
+        .filter(|p| top.get(&(p[0], p[2])).is_some_and(|&y| y > p[1]))
+        .collect()
+}
+
 pub fn is_protected(id: &str, is_container: bool) -> bool {
     id == super::damage::TOWN_HALL
         || id.starts_with("foundry_settlements:hut_")
@@ -129,6 +186,10 @@ impl Camp {
                 }
                 None => {}
             }
+            let parts: Vec<Pos> = (0..order.blueprint.parts.len())
+                .map(|i| order.part_pos(i))
+                .collect();
+            out.fill = carried_fill(std::mem::take(&mut out.fill), &parts);
             out.fill.sort_by_key(|p| (p[1], p[0], p[2]));
         }
         found.sort_by_key(|(p, _)| (std::cmp::Reverse(p[1]), p[0], p[2]));
@@ -154,7 +215,10 @@ impl Camp {
         let key = |p: Pos| JobKey::Clear { order: order.id, pos: p };
         // What just failed waits without holding a place in the window.
         let (late, ready): (Vec<Pos>, Vec<Pos>) = survey.dig.iter().copied().partition(|&p| self.rt.backoff.contains_key(&key(p)));
-        for p in ready.into_iter().take(PLACE_WINDOW).chain(late.into_iter().take(PLACE_WINDOW)) {
+        // Blocks a builder holds in its queue stay listed and don't use up the window.
+        let queued = self.queued_keys();
+        let (held, ready): (Vec<Pos>, Vec<Pos>) = ready.into_iter().partition(|&p| queued.contains(&key(p)));
+        for p in held.into_iter().chain(ready.into_iter().take(PLACE_WINDOW)).chain(late.into_iter().take(PLACE_WINDOW)) {
             let tool = w.block(p).id().and_then(dug_with);
             board.push(Job { key: key(p), at: p, urgent: order.urgent, detail: Detail::Clear { tool } });
         }
@@ -166,7 +230,9 @@ impl Camp {
     pub(super) fn plan_fill(&self, order: &BuildOrder, survey: &Survey, board: &mut Vec<Job>) -> bool {
         let key = |p: Pos| JobKey::Fill { order: order.id, pos: p };
         let (late, ready): (Vec<Pos>, Vec<Pos>) = survey.fill.iter().copied().partition(|&p| self.rt.backoff.contains_key(&key(p)));
-        for p in ready.into_iter().take(PLACE_WINDOW).chain(late.into_iter().take(PLACE_WINDOW)) {
+        let queued = self.queued_keys();
+        let (held, ready): (Vec<Pos>, Vec<Pos>) = ready.into_iter().partition(|&p| queued.contains(&key(p)));
+        for p in held.into_iter().chain(ready.into_iter().take(PLACE_WINDOW)).chain(late.into_iter().take(PLACE_WINDOW)) {
             let k = key(p);
             let attempt = self.rt.attempts.get(&k).copied().unwrap_or(0);
             board.push(Job {
@@ -211,5 +277,60 @@ impl Camp {
             self.rt.notices.push(line!("message.foundry_settlements.order_paused", "Order #%s is paused: the %s at %s is in the way and is never dug.", id, block, at));
         }
         self.rt.paused.insert(id, blocked);
+    }
+}
+
+#[cfg(test)]
+mod material_tests {
+    use super::*;
+
+    #[test]
+    fn dug_dirt_and_stone_come_back_as_fill_and_cobble() {
+        let dug: Vec<String> = [
+            "minecraft:grass_block",
+            "minecraft:dirt",
+            "minecraft:stone",
+            "minecraft:oak_log",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+        let back = dig_returns(&dug);
+        assert_eq!(
+            back,
+            vec![
+                ("minecraft:dirt".to_owned(), 2),
+                ("minecraft:cobblestone".to_owned(), 1),
+                ("minecraft:oak_log".to_owned(), 1)
+            ]
+        );
+        let needs = vec![
+            ("minecraft:dirt".to_owned(), 535),
+            ("minecraft:oak_stairs".to_owned(), 4),
+        ];
+        assert_eq!(
+            net_needs(needs, &back),
+            vec![
+                ("minecraft:dirt".to_owned(), 533),
+                ("minecraft:oak_stairs".to_owned(), 4)
+            ]
+        );
+        assert!(net_needs(vec![("minecraft:dirt".to_owned(), 2)], &back).is_empty());
+    }
+
+    #[test]
+    fn an_upgrade_stays_standing_while_a_material_is_missing() {
+        let missing = vec![("minecraft:dirt".to_owned(), 535)];
+        assert!(keeps_standing(true, false, &missing));
+        assert!(!keeps_standing(true, true, &missing));
+        assert!(!keeps_standing(false, false, &missing));
+        assert!(!keeps_standing(true, false, &[]));
+    }
+
+    #[test]
+    fn hollow_ground_fills_only_under_parts() {
+        let fill = vec![[0, 0, 0], [0, 1, 0], [5, 0, 5], [1, 2, 0]];
+        let parts = vec![[0, 2, 0], [1, 2, 0]];
+        assert_eq!(carried_fill(fill, &parts), vec![[0, 0, 0], [0, 1, 0]]);
     }
 }
