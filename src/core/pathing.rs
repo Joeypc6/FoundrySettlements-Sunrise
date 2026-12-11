@@ -64,7 +64,9 @@ impl Cell {
             "ladder" | "vine" | "scaffolding" | "weeping_vines" | "weeping_vines_plant" | "twisting_vines" | "twisting_vines_plant" | "cave_vines" | "cave_vines_plant" => cell(Kind::Climb, None, false),
             // Iron answers to redstone only: shut, it is a wall.
             "iron_door" if !open => cell(Kind::Plain, Some((0.0, 1.0)), false),
-            "iron_door" | "iron_trapdoor" => cell(Kind::Plain, solid, false),
+            "iron_door" => cell(Kind::Plain, solid, false),
+            "iron_trapdoor" if open => cell(Kind::Hatch, solid, false),
+            "iron_trapdoor" => cell(Kind::Plain, solid, false),
             n if n.ends_with("_trapdoor") => cell(Kind::Hatch, solid, !open),
             n if n.ends_with("_door") || n.ends_with("_fence_gate") => cell(Kind::Door, None, !open),
             _ => cell(Kind::Plain, solid, false),
@@ -115,7 +117,7 @@ impl<'a> Grid<'a> {
     fn climbable(&mut self, p: Pos) -> bool {
         match self.cell(p).kind {
             Kind::Climb => true,
-            Kind::Hatch => self.cell(up(p, -1)).kind == Kind::Climb,
+            Kind::Hatch | Kind::Iron => self.cell(up(p, -1)).kind == Kind::Climb,
             _ => false,
         }
     }
@@ -193,7 +195,7 @@ impl<'a> Grid<'a> {
         let Some(from) = self.feet(a) else { return };
         let mut flat = [false; 4];
         const DIRS: [[i32; 2]; 4] = [[0, -1], [1, 0], [0, 1], [-1, 0]];
-        let from_hatch = self.cell(a).kind == Kind::Hatch && self.climbable(a);
+        let from_hatch = matches!(self.cell(a).kind, Kind::Hatch | Kind::Iron) && self.climbable(a);
         for (i, d) in DIRS.iter().enumerate() {
             let Some((p, to)) = self.step(a, from, a[0] + d[0], a[2] + d[1]) else { continue };
             let cell = self.cell(p);
@@ -207,7 +209,7 @@ impl<'a> Grid<'a> {
                 cost += 2.0;
             }
             // Prefer climbing over a ladder's trapdoor rather than walking sideways into its open vertical leaf.
-            if from_hatch || (cell.kind == Kind::Hatch && self.climbable(p)) {
+            if from_hatch || (matches!(cell.kind, Kind::Hatch | Kind::Iron) && self.climbable(p)) {
                 cost += 3.0;
             }
             cost += match cell.kind {
@@ -594,7 +596,7 @@ impl Walker {
         self.knocks.clear();
         for p in &ahead {
             let cell = read(*p);
-            if cell.kind == Kind::Iron && cell.shut {
+            if cell.kind == Kind::Iron && cell.shut && (cell.solid.is_none() || read(up(*p, -1)).kind == Kind::Climb) {
                 self.knocks.push(*p);
             }
             let wanted = match cell.kind {
