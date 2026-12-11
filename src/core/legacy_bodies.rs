@@ -58,6 +58,34 @@ pub fn can_remove(camps: &[Camp], committed: &std::collections::HashSet<String>,
     committed.contains(token) && confirmed(camps, token, body)
 }
 
+/// The one live claim that holds `at` (an automatic sweep has no player to ask).
+pub fn claim_at(camps: &[Camp], at: Pos) -> Option<usize> {
+    let claims: Vec<_> = camps.iter().enumerate().filter(|(_, c)| super::claims::Claim::of(c).holds(at)).collect();
+    (claims.len() == 1 && !claims[0].1.fully_abandoned).then(|| claims[0].0)
+}
+
+/// What an automatic sweep does with a body item it found at `at`.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Step {
+    /// Its corpse is saved and in the world: the item goes.
+    Remove,
+    /// Make the corpse in this camp, mark the item with the token, and remove it after a restart.
+    Mark(usize),
+    /// Leave it: the corpse is not safe yet or the item is uncertain.
+    Retain,
+}
+
+pub fn sweep_step(camps: &[Camp], committed: &std::collections::HashSet<String>, token: Option<&str>, body: &BodyData, at: Pos, corpse_in_world: bool) -> Step {
+    match token {
+        Some(token) if corpse_in_world && can_remove(camps, committed, token, body) => Step::Remove,
+        Some(_) => Step::Retain,
+        None => match claim_at(camps, at) {
+            Some(target) if can_create(camps, target, body) == Decision::Ready => Step::Mark(target),
+            _ => Step::Retain,
+        },
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -122,5 +150,32 @@ mod tests {
         assert_eq!(can_create(&camps, 0, &body("new")), Decision::Full);
         assert_eq!(can_create(&camps, 0, &body("body0")), Decision::Ambiguous);
         assert_eq!(camps[0].corpses.len(), corpses::MAX_CORPSES);
+    }
+    #[test]
+    fn sweep_marks_once_then_removes_after_the_restart() {
+        let mut camps = vec![camp()];
+        let b = body("Ada");
+        let none = std::collections::HashSet::new();
+        assert_eq!(sweep_step(&camps, &none, None, &b, [2, 64, 2], false), Step::Mark(0));
+        assert_eq!(sweep_step(&camps, &none, None, &b, [900, 64, 900], false), Step::Retain);
+        create(&mut camps[0], "t".into(), b.clone(), [2, 64, 2], 50000, true);
+        assert_eq!(sweep_step(&camps, &none, None, &b, [2, 64, 2], false), Step::Retain);
+        assert_eq!(sweep_step(&camps, &none, Some("t"), &b, [2, 64, 2], true), Step::Retain);
+        camps[0].corpses[0].placed = true;
+        let committed = ["t".to_owned()].into_iter().collect();
+        assert_eq!(sweep_step(&camps, &committed, Some("t"), &b, [2, 64, 2], false), Step::Retain);
+        assert_eq!(sweep_step(&camps, &committed, Some("t"), &b, [2, 64, 2], true), Step::Remove);
+        assert_eq!(sweep_step(&camps, &committed, Some("other"), &b, [2, 64, 2], true), Step::Retain);
+    }
+    #[test]
+    fn claim_at_needs_exactly_one_live_claim() {
+        let mut camps = vec![camp()];
+        assert_eq!(claim_at(&camps, [2, 64, 2]), Some(0));
+        assert_eq!(claim_at(&camps, [900, 64, 900]), None);
+        camps[0].fully_abandoned = true;
+        assert_eq!(claim_at(&camps, [2, 64, 2]), None);
+        camps[0].fully_abandoned = false;
+        camps.push(camp());
+        assert_eq!(claim_at(&camps, [2, 64, 2]), None);
     }
 }
