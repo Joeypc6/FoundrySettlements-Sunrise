@@ -32,7 +32,7 @@ pub struct Targets {
 /// Whether `screen` is drawn as a window. Every screen is: there are no chest menus (`sheet_tests`
 /// walks every variant).
 pub fn is_window(screen: Screen) -> bool {
-    matches!(screen, Screen::Camp | Screen::Citizens | Screen::Work |Screen::Permissions(_) | Screen::Prison | Screen::Arrest | Screen::Factions { .. } | Screen::Infestation | Screen::Letter(_) | Screen::Reactivate { .. } | Screen::Person(_)) || animal_screen(screen) || super::paper_screen(screen) || super::lane_c::is_window(screen) || super::sheet::is_sheet(screen)
+    matches!(screen, Screen::Camp | Screen::Citizens | Screen::Work |Screen::Permissions(_) | Screen::Prison | Screen::Arrest | Screen::Factions { .. } | Screen::Infestation | Screen::Letter(_) | Screen::Asks | Screen::Reactivate { .. } | Screen::Person(_)) || animal_screen(screen) || super::paper_screen(screen) || super::lane_c::is_window(screen) || super::sheet::is_sheet(screen)
 }
 
 /// ANIMALS: `animals::ui_tab` and `animals::ui_animal` build these and fill `Targets::rows`.
@@ -59,6 +59,17 @@ fn window(camp: &Camp, screen: Screen, viewer: u128, live: &Live, scroll: u16) -
         Screen::Infestation => return crate::core::infest::ui::view(camp, viewer, live, scroll),
         Screen::Golems => return crate::core::mobs::ui_golems::view(camp, viewer, live, scroll),
         Screen::Letter(record_id) => return super::letter::view(camp, record_id, viewer, scroll),
+        Screen::Asks => {
+            let shipped;
+            let reg = match &live.asks {
+                Some(reg) => reg.as_ref(),
+                None => {
+                    shipped = crate::core::colonist_requests::Registry::shipped();
+                    &shipped
+                }
+            };
+            return crate::core::colonist_requests::ui::view(camp, viewer, reg, scroll);
+        }
         Screen::Person(uuid) => return super::person::view(camp, uuid, viewer, scroll),
         Screen::Build(_) => return super::build_window::view(camp, screen, viewer, live, scroll),
         Screen::Reactivate { pos } => {
@@ -282,7 +293,7 @@ pub fn resolve(t: &Targets, id: Id) -> Option<Click> {
             _ => None,
         };
     }
-    if matches!(t.screen, Screen::Letter(_)) {
+    if matches!(t.screen, Screen::Letter(_) | Screen::Asks) {
         return match id.act {
             Act::Close => Some(Click::Close),
             Act::PaperRow => t.rows.get(usize::from(id.row)).filter(|c| **c != Click::Nothing).cloned(),

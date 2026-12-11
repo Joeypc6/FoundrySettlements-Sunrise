@@ -1,5 +1,7 @@
 use crate::core::Pos;
 use crate::core::beds::geometry::{self, Cell, Facing};
+use crate::core::beds::preflight::Preflight;
+use mod_api::*;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct ExactCell {
@@ -7,6 +9,100 @@ pub(crate) struct ExactCell {
     pub block: &'static str,
     pub facing: &'static str,
     pub part: &'static str,
+}
+
+pub const ITEM: &str = "foundry_settlements:double_bed";
+const LEFT: &str = "foundry_settlements:double_bed_left";
+
+fn facing_of(name: &str) -> Option<Facing> {
+    Some(match name { "north" => Facing::North, "east" => Facing::East, "south" => Facing::South, "west" => Facing::West, _ => return None })
+}
+
+fn read_cell(host: &dyn Host, level: LevelRef, pos: Pos) -> Option<(String, String, String)> {
+    let state = level.block_state(host, pos)?;
+    let id = state.block().id(host)?.to_owned();
+    let states = host.block_states();
+    let meta = states.metadata()?;
+    let part = state.property(&*meta, "part").ok()??.to_owned();
+    let facing = state.property(&*meta, "facing").ok()??.to_owned();
+    Some((id, part, facing))
+}
+
+/// The item's Part: the game places the left pair, this adds the right pair or takes the placement back.
+pub struct DoubleBedItem;
+
+#[mod_api::sunrise_part]
+impl ItemPart for DoubleBedItem {
+    fn on_block_placed_by(&self, host: &mut dyn ServerHost, event: &mut OnBlockPlacedByEvent<'_>) {
+        let Some((id, part, facing)) = read_cell(&*host, event.level, event.pos) else { return };
+        let Some(facing) = facing_of(&facing).filter(|_| id == LEFT && part == "foot") else { return };
+        if !complete(host, event, facing) {
+            take_back(host, event, facing);
+        }
+    }
+}
+
+fn complete(host: &mut dyn ServerHost, event: &OnBlockPlacedByEvent<'_>, facing: Facing) -> bool {
+    let Some(player) = event.placer.filter(|p| p.is_fake(&*host) == Some(false)) else { return false };
+    let level = event.level;
+    let cells = exact_cells(event.pos, facing);
+    let mut checks = super::bed_preflight::Checks { host, level, player };
+    for cell in [cells[1], cells[3]] {
+        if !(checks.allowed(cell.pos) && checks.replaceable(cell.pos) && checks.supported(cell.pos) && checks.unoccupied(cell.pos)) { return false; }
+    }
+    for cell in [cells[1], cells[3]] {
+        let Some(state) = state_of(&*host, cell) else { return false };
+        if level.set_block(host, cell.pos, state, BlockUpdateFlags::CLIENTS | BlockUpdateFlags::KNOWN_SHAPE).is_err() { return false; }
+    }
+    true
+}
+
+fn state_of(host: &dyn Host, cell: ExactCell) -> Option<BlockState> {
+    let states = host.block_states();
+    let meta = states.metadata()?;
+    let state = meta.default_state(meta.key(cell.block)?).ok()?;
+    let state = meta.with(state, "facing", cell.facing).ok()?;
+    meta.with(state, "part", cell.part).ok()
+}
+
+fn take_back(host: &mut dyn ServerHost, event: &OnBlockPlacedByEvent<'_>, facing: Facing) {
+    let cells = exact_cells(event.pos, facing);
+    for cell in [cells[0], cells[2], cells[1], cells[3]] {
+        if read_cell(&*host, event.level, cell.pos).is_some_and(|(id, _, _)| id == cell.block) {
+            let _ = event.level.remove_block(host, cell.pos, false);
+        }
+    }
+    let Some(player) = event.placer else { return };
+    if player.game_mode(&*host) != Some(GameMode::Creative) {
+        if let Some(stack) = item_stack(&*host) { let _ = player.give_stack(host, stack); }
+    }
+    let _ = player.action_bar(host, super::lang::text(&crate::line!("message.foundry_settlements.double_bed_blocked", "The double bed needs a clear 2x2 floor.")));
+}
+
+fn item_stack(host: &dyn Host) -> Option<ItemStack> {
+    ItemStack::new(host.item_key(&Identifier::parse(ITEM).ok()?)?, 1)
+}
+
+/// A player breaks one piece: the rest of an intact bed goes with it and one item drops, none in creative.
+pub fn broken(host: &mut dyn ServerHost, event: &BreakBlockEvent<'_>) {
+    let Some(level) = host.players().acting_player().and_then(|p| p.level(&*host)).or_else(|| host.level(super::DIMENSION)) else { return };
+    let cells = {
+        let host: &dyn Host = &*host;
+        crate::core::beds::double::resolve(event.pos, |p| read_cell(host, level, p))
+    };
+    let Some(cells) = cells else { return };
+    for p in cells.into_iter().filter(|p| *p != event.pos) {
+        let _ = level.remove_block(host, p, false);
+    }
+    if host.players().acting_player().is_some_and(|p| p.game_mode(&*host) == Some(GameMode::Creative)) { return; }
+    if let Some(stack) = item_stack(&*host) {
+        let _ = level.spawn_item(host, f64::from(event.pos[0]) + 0.5, f64::from(event.pos[1]) + 0.3, f64::from(event.pos[2]) + 0.5, stack, 10);
+    }
+}
+
+pub fn register(r: &mut dyn Registrar) {
+    let key = r.item_key(ITEM);
+    r.item_part(key, DoubleBedItem);
 }
 
 pub(crate) fn exact_cells(anchor: Pos, facing: Facing) -> [ExactCell; 4] {
