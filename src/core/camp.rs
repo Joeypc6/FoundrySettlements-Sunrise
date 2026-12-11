@@ -666,6 +666,8 @@ pub struct Runtime {
     pub beds: Vec<Pos>,
     pub home_beds: Vec<Pos>,
     pub legacy_bed_claims: Vec<Pos>,
+    /// Each head of a double bed with the other head of the same bed.
+    pub bed_mates: Vec<(Pos, Pos)>,
     /// Those of `beds` that stand in a doctor's hut.
     pub doctor_beds: Vec<Pos>,
     /// Rooms found in the camp's buildings (RM1), kept up to date lazily.
@@ -759,6 +761,8 @@ pub struct Runtime {
     pub fails: Vec<String>,
     /// Stuck colonists already logged, by where they were heading.
     pub stuck_logged: HashSet<(ColonistId, Pos)>,
+    /// AI2: colonists looked at for holes, their open cases and repairs.
+    pub escape: super::escape::Rt,
     /// Monsters near the camp, and animals in its pastures, as of the last scan.
     pub threats: Vec<Creature>,
     /// RAIDS R5: raiders among the threats, alerts and the rally.
@@ -2795,6 +2799,8 @@ impl Camp {
                 home_beds.push(b);
             }
         }
+        self.rt.bed_mates = home_beds.iter().filter(|h| w.block(**h).id().and_then(super::beds::definition).is_some_and(|d| d.size == 2))
+            .filter_map(|&h| Some((h, super::beds::mate_head(w, h)?))).collect();
         self.rt.home_beds = home_beds;
         // Blast furnaces first: smiths prefer them.
         smelters.sort_by_key(|p| w.block(*p).id() != Some("minecraft:blast_furnace"));
@@ -3322,6 +3328,10 @@ impl Camp {
         }
         // One still down here lies in a bed, and stays in it until it can walk.
         let down = self.rt.downed.contains(&id);
+        // AI2: out of any hole, pit or closed room, task or not.
+        if !down && self.escape_step(i, w, pos, now) {
+            return;
+        }
         // MB1: a mental break ignores work, needs and threats until it ends.
         if !down && self.mind_step(i, w, pos, now) {
             self.undraft(i);
@@ -5256,10 +5266,16 @@ impl Camp {
                 // Hospital beds are not anyone's own.
                 let mut taken: Vec<Pos> = self.colonists.iter().filter_map(|c| c.bed).collect();
                 taken.extend(self.hospital_beds());
-                let free = self.rt.home_beds.iter().copied().find(|b| {
+                let me = self.colonists[i].id;
+                let holder_of = |p: Pos| self.colonists.iter().find(|c| c.bed == Some(p)).map(|c| c.id);
+                let mate_of = |b: Pos| self.rt.bed_mates.iter().find(|(h, _)| *h == b).map(|(_, m)| *m);
+                // A double bed's second place goes to a partner only; a partner's bed is sought first.
+                let shares = |b: Pos| mate_of(b).and_then(holder_of).is_some_and(|o| super::kinship::relation(&self.kin, me, o) == Some(super::kinship::Relation::Lover));
+                let free = self.rt.home_beds.iter().copied().filter(|b| {
                     // An old claim may name the other half of a listed bed.
                     self.rt.beds.contains(b) && !taken.iter().any(|t| t == b || !self.rt.home_beds.contains(t) && manhattan(*t, *b) <= 1)
-                })?;
+                        && (mate_of(*b).and_then(holder_of).is_none() || shares(*b))
+                }).min_by_key(|b| !shares(*b))?;
                 self.colonists[i].bed = Some(free);
                 free
             }

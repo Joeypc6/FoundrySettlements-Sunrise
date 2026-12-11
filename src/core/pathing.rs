@@ -315,6 +315,32 @@ pub fn find_with_traversal(read: &dyn Fn(Pos) -> Cell, at: Vec3, goal: Pos, trav
     Some(Path { nodes, complete })
 }
 
+/// The cell a colonist at `at` stands or hangs in, if it can stand anywhere there.
+pub fn start_cell(read: &dyn Fn(Pos) -> Cell, at: Vec3) -> Option<Pos> {
+    Grid::new(read).start(at)
+}
+
+/// The cells a colonist at `at` can walk to, up to `limit` of them (empty when it cannot stand).
+pub fn reachable(read: &dyn Fn(Pos) -> Cell, at: Vec3, limit: usize) -> Vec<Pos> {
+    let mut grid = Grid::new(read);
+    let Some(start) = grid.start(at) else { return Vec::new() };
+    let mut seen = HashMap::from([(start, ())]);
+    let mut order = vec![start];
+    let mut next = Vec::new();
+    let mut i = 0;
+    while i < order.len() && order.len() < limit {
+        grid.neighbours(order[i], &mut next, Traversal::default());
+        for &(q, _) in &next {
+            if seen.insert(q, ()).is_none() {
+                order.push(q);
+            }
+        }
+        i += 1;
+    }
+    order.truncate(limit);
+    order
+}
+
 /// Find the nearest reachable dry, supported cell using the walking grid.
 pub fn bank(read: &dyn Fn(Pos) -> Cell, at: Vec3) -> Option<Pos> {
     let mut grid = Grid::new(read);
