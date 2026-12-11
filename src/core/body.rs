@@ -799,10 +799,10 @@ impl Body {
     pub fn can_sprint(&self) -> bool {
         [Side::Left, Side::Right].into_iter().all(|side| {
             let Some(leg) = self.find(Kind::Leg, side) else { return false };
-            if matches!(&self.parts[leg].state, State::Fitted { item, .. } if item.ends_with(":peg_leg") || item == "peg_leg") {
+            if self.parts[leg].hp_frac() < 0.5 {
                 return false;
             }
-            if matches!(self.parts[leg].state, State::Natural) && self.parts[leg].hp_frac() < 0.5 {
+            if matches!(&self.parts[leg].state, State::Fitted { item, .. } if item.ends_with(":peg_leg") || item == "peg_leg") {
                 return false;
             }
             if matches!(self.parts[leg].state, State::Natural)

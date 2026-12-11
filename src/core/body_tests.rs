@@ -277,6 +277,17 @@ fn sprint_uses_shared_leg_efficiency_for_simple_prosthetics_and_natural_health_g
 }
 
 #[test]
+fn a_damaged_fitted_leg_below_half_health_cannot_sprint_when_efficiency_is_still_half() {
+    let mut b = Body::new();
+    let left = at(&b, Kind::Leg, Side::Left);
+    b.force_state(left, State::Fitted { item: "foundry_settlements:bionic_leg".into(), efficiency: 1.25 });
+    b.hurt(left, 16.0, Damage::Cut);
+    assert!(b.parts[left].hp_frac() < 0.5);
+    assert!(b.leg_efficiency(Side::Left) >= 0.5);
+    assert!(!b.can_sprint());
+}
+
+#[test]
 fn legs_set_move_speed() {
     let mut b = Body::new();
     b.hurt(at(&b, Kind::Leg, Side::Left), 100.0, Damage::Cut);
