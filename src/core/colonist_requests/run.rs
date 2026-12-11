@@ -1,0 +1,309 @@
+//! Raising requests for real reasons, answering them, keeping and breaking promises.
+
+use super::book::{LogEntry, OpenRequest, Outcome, Promise, RequestBook, Target, GAP, MAX_OPEN};
+use super::def::{AnswerDef, AnswerKind, Asker, Condition, Effect, Registry, RequestDef, Who};
+use crate::core::camp::Camp;
+use crate::core::permissions::Action;
+use crate::core::recreation::roll;
+use crate::core::thoughts::{DEFAULT_MULT, ThoughtDef};
+use crate::core::traders::DAY;
+use crate::core::ColonistId;
+
+/// A signal older than this (3 minutes) no longer counts as a reason.
+pub const SIGNAL_TTL: u64 = 3_600;
+/// Ticks between looks for a new request (10 seconds).
+pub const CHECK_EVERY: u64 = 200;
+
+pub const KEPT: ThoughtDef = ThoughtDef {
+    key: "request_kept",
+    lang: "thought.foundry_settlements.request_kept",
+    en: "A promise was kept",
+    raw: 6,
+    span: 3 * DAY,
+    stack_limit: 2,
+    stack_mult: DEFAULT_MULT,
+    nullified_by: &[],
+};
+
+pub const BROKEN: ThoughtDef = ThoughtDef {
+    key: "request_broken",
+    lang: "thought.foundry_settlements.request_broken",
+    en: "A promise was broken",
+    raw: -6,
+    span: 3 * DAY,
+    stack_limit: 2,
+    stack_mult: DEFAULT_MULT,
+    nullified_by: &[],
+};
+
+/// The cost of a refusal: small, short and never stacking.
+pub const REFUSED: ThoughtDef = ThoughtDef {
+    key: "request_refused",
+    lang: "thought.foundry_settlements.request_refused",
+    en: "A request was refused",
+    raw: -2,
+    span: DAY,
+    stack_limit: 1,
+    stack_mult: DEFAULT_MULT,
+    nullified_by: &[],
+};
+
+/// A reason some other planner of the colony saw (a build short of logs, a missing mine).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Signal {
+    pub name: String,
+    pub who: Option<ColonistId>,
+    /// A lang key for the request's second `%s`; may be empty.
+    pub detail: String,
+    pub at: u64,
+}
+
+/// What the request system keeps outside the save.
+#[derive(Clone, Debug, Default)]
+pub struct RequestRt {
+    pub signals: Vec<Signal>,
+    pub next_check: u64,
+    /// Requests raised since the engine last told the managers.
+    pub notices: Vec<u32>,
+    /// The player whose answer asked for the mine-zone tool.
+    pub mine_spot: Option<u128>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RequestError {
+    UnknownKind,
+    NotAllowed,
+    NoSuchOpen,
+    NoSuchAnswer,
+    NoAsker,
+    AlreadyOpen,
+    NothingToChange,
+}
+
+/// Records why a colony wants something; the same name replaces the last signal.
+pub fn raise_signal(camp: &mut Camp, name: &str, who: Option<ColonistId>, detail: &str, now: u64) {
+    let rt = &mut camp.rt.asks;
+    rt.signals.retain(|s| s.name != name);
+    rt.signals.push(Signal { name: name.to_owned(), who, detail: detail.to_owned(), at: now });
+}
+
+fn fresh_signal<'a>(camp: &'a Camp, name: &str, now: u64) -> Option<&'a Signal> {
+    camp.rt.asks.signals.iter().find(|s| s.name == name && now.saturating_sub(s.at) <= SIGNAL_TTL)
+}
+
+fn buildings(camp: &Camp, building: &str) -> u32 {
+    camp.workplaces.iter().filter(|w| w.building_id() == building).count() as u32
+}
+
+fn adults(camp: &Camp) -> u32 {
+    camp.colonists.iter().filter(|c| c.prisoner.is_none() && c.child_until.is_none()).count() as u32
+}
+
+pub fn holds(camp: &Camp, condition: &Condition, now: u64) -> bool {
+    match condition {
+        Condition::Signal { name } => fresh_signal(camp, name, now).is_some(),
+        Condition::ColonistsAtLeast { n } => adults(camp) >= *n,
+        Condition::BuildingBelow { building, count } => buildings(camp, building) < *count,
+        Condition::All { of } => of.iter().all(|c| holds(camp, c, now)),
+    }
+}
+
+fn first_signal(condition: &Condition) -> Option<&str> {
+    match condition {
+        Condition::Signal { name } => Some(name),
+        Condition::All { of } => of.iter().find_map(first_signal),
+        _ => None,
+    }
+}
+
+/// The colonist who asks: a hired one of the topic's works first, else anyone if the kind allows it.
+pub fn pick_asker(camp: &Camp, asker: &Asker, preferred: Option<ColonistId>) -> Option<(ColonistId, String)> {
+    let adult = |c: &&crate::core::camp::Colonist| c.prisoner.is_none() && c.child_until.is_none();
+    let works: Vec<_> = asker.works.iter().filter_map(|w| crate::core::Work::parse(w)).collect();
+    let by_work = camp.colonists.iter().filter(adult).find(|c| c.hired.is_some_and(|w| works.contains(&w)));
+    let preferred = preferred.and_then(|id| camp.colonists.iter().filter(adult).find(|c| c.id == id));
+    let any = || asker.fallback_any.then(|| camp.colonists.iter().find(adult)).flatten();
+    by_work.or(preferred).or_else(any).map(|c| (c.id, c.name.clone()))
+}
+
+/// Raids and fires are no time for wishes.
+fn quiet(camp: &Camp) -> bool {
+    camp.raids.active.is_none() && camp.fires.fires.is_empty()
+}
+
+fn off_cooldown(book: &RequestBook, def: &RequestDef, now: u64) -> bool {
+    let wait = u64::from(def.file.cooldown_days) * DAY;
+    book.last.get(&def.id).is_none_or(|t| now.saturating_sub(*t) >= wait)
+}
+
+/// The kinds that could be asked now: condition true, off cooldown, not refused for good, an asker at hand.
+pub fn eligible<'a>(camp: &Camp, reg: &'a Registry, now: u64) -> Vec<&'a RequestDef> {
+    reg.all()
+        .filter(|d| d.file.weight > 0.0)
+        .filter(|d| !camp.asks.is_open(&d.id) && !camp.asks.never.contains(&d.id))
+        .filter(|d| off_cooldown(&camp.asks, d, now))
+        .filter(|d| holds(camp, &d.file.condition, now))
+        .filter(|d| pick_asker(camp, &d.file.asker, None).is_some())
+        .collect()
+}
+
+fn raise(camp: &mut Camp, def: &RequestDef, now: u64) -> Option<u32> {
+    let signal = first_signal(&def.file.condition).and_then(|n| fresh_signal(camp, n, now)).cloned();
+    let (asker, name) = pick_asker(camp, &def.file.asker, signal.as_ref().and_then(|s| s.who))?;
+    let id = camp.asks.next();
+    camp.asks.open.push(OpenRequest { id, kind: def.id.clone(), asker, name, detail: signal.map(|s| s.detail).unwrap_or_default(), raised: now });
+    camp.asks.last.insert(def.id.clone(), now);
+    camp.asks.last_any = Some(now);
+    camp.rt.asks.notices.push(id);
+    Some(id)
+}
+
+/// Forces one request out for tests: no condition, pause or limit, but never twice at once.
+pub fn fire(camp: &mut Camp, reg: &Registry, id: &str, now: u64) -> Result<u32, RequestError> {
+    let def = reg.get(id).ok_or(RequestError::UnknownKind)?;
+    if camp.asks.is_open(&def.id) {
+        return Err(RequestError::AlreadyOpen);
+    }
+    raise(camp, def, now).ok_or(RequestError::NoAsker)
+}
+
+fn mood(camp: &mut Camp, thought: &str, who: Who, asker: Option<ColonistId>, now: u64) {
+    let Some(def) = crate::core::thoughts::find(thought) else { return };
+    for c in camp.colonists.iter_mut().filter(|c| c.prisoner.is_none()) {
+        if who == Who::All || Some(c.id) == asker {
+            c.thoughts.add(def, now, &c.traits);
+        }
+    }
+}
+
+fn apply(camp: &mut Camp, effects: &[Effect], asker: Option<ColonistId>, player: Option<u128>, now: u64) {
+    use crate::core::{mine_ask, wood_permission as wood};
+    for effect in effects {
+        match effect {
+            Effect::Mood { thought, who } => mood(camp, thought, *who, asker, now),
+            Effect::SetWood { scope, answer } => {
+                if let (Some(scope), Some(answer)) = (wood::Scope::parse(scope), wood::Answer::parse(answer)) {
+                    camp.wood.set(scope, answer, now);
+                }
+            }
+            Effect::SetMine { answer } => {
+                if let Some(answer) = mine_ask::Answer::parse(answer) {
+                    camp.mining.set(answer, now);
+                }
+            }
+            Effect::MineSpot {} => camp.rt.asks.mine_spot = player,
+        }
+    }
+}
+
+fn may_answer(camp: &Camp, player: u128) -> bool {
+    camp.admits(player) && camp.can(player, Action::ManageHuts)
+}
+
+/// Carries out `answer`: its effects, the kind's refusal state and, for an accept with a promise, the promise.
+#[allow(clippy::too_many_arguments)]
+fn settle(camp: &mut Camp, def: &RequestDef, answer: &AnswerDef, request: u32, asker: (ColonistId, String), detail: String, player: u128, now: u64) {
+    let (asker_id, name) = asker;
+    let present = camp.colonists.iter().any(|c| c.id == asker_id).then_some(asker_id);
+    if answer.kind == AnswerKind::Never {
+        camp.asks.never.insert(def.id.clone());
+    } else {
+        camp.asks.never.remove(&def.id);
+    }
+    apply(camp, &answer.effects, present, Some(player), now);
+    let mut result = Outcome::Answered;
+    if let (Some(promise), Some(_)) = (&answer.promise, present) {
+        let target = Target::of(&promise.goal, |b| buildings(camp, b));
+        camp.asks.promises.push(Promise { request, kind: def.id.clone(), answer: answer.id.clone(), asker: asker_id, name: name.clone(), target, made: now, due: now + u64::from(promise.days) * DAY });
+        result = Outcome::Pending;
+    }
+    camp.asks.push_log(LogEntry { request, kind: def.id.clone(), asker: asker_id, name, detail, answer: answer.id.clone(), at: now, result });
+}
+
+/// A player answers an open request.
+pub fn answer(camp: &mut Camp, reg: &Registry, player: u128, request: u32, answer_id: &str, now: u64) -> Result<(), RequestError> {
+    if !may_answer(camp, player) {
+        return Err(RequestError::NotAllowed);
+    }
+    let at = camp.asks.open.iter().position(|r| r.id == request).ok_or(RequestError::NoSuchOpen)?;
+    let def = reg.get(&camp.asks.open[at].kind).ok_or(RequestError::UnknownKind)?;
+    let answer = def.answer(answer_id).ok_or(RequestError::NoSuchAnswer)?;
+    let open = camp.asks.open.remove(at);
+    settle(camp, def, answer, open.id, (open.asker, open.name), open.detail, player, now);
+    Ok(())
+}
+
+/// A player takes back an earlier answer of `kind` and gives another; a running promise of the old one ends.
+pub fn change(camp: &mut Camp, reg: &Registry, player: u128, kind: &str, answer_id: &str, now: u64) -> Result<(), RequestError> {
+    if !may_answer(camp, player) {
+        return Err(RequestError::NotAllowed);
+    }
+    let def = reg.get(kind).ok_or(RequestError::UnknownKind)?;
+    let answer = def.answer(answer_id).ok_or(RequestError::NoSuchAnswer)?;
+    let last = camp.asks.latest(&def.id).cloned().ok_or(RequestError::NothingToChange)?;
+    if let Some(at) = camp.asks.promises.iter().position(|p| p.kind == def.id) {
+        let old = camp.asks.promises.remove(at);
+        camp.asks.set_result(old.request, Outcome::Voided);
+    }
+    let request = camp.asks.next();
+    settle(camp, def, answer, request, (last.asker, last.name), last.detail, player, now);
+    Ok(())
+}
+
+fn goal_met(camp: &Camp, target: &Target) -> bool {
+    match target {
+        Target::Buildings { building, count } => buildings(camp, building) >= *count,
+        Target::Colonists { n } => adults(camp) >= *n,
+    }
+}
+
+fn settle_promises(camp: &mut Camp, reg: &Registry, now: u64) {
+    let mut done = Vec::new();
+    for (at, p) in camp.asks.promises.iter().enumerate() {
+        let gone = !camp.colonists.iter().any(|c| c.id == p.asker);
+        let outcome = if gone { Outcome::Voided } else if goal_met(camp, &p.target) { Outcome::Kept } else if now >= p.due { Outcome::Broken } else { continue };
+        done.push((at, outcome));
+    }
+    for (at, outcome) in done.into_iter().rev() {
+        let p = camp.asks.promises.remove(at);
+        camp.asks.set_result(p.request, outcome);
+        let promise = reg.get(&p.kind).and_then(|d| d.answer(&p.answer)).and_then(|a| a.promise.as_ref());
+        let effects = match (outcome, promise) {
+            (Outcome::Kept, Some(pr)) => &pr.kept,
+            (Outcome::Broken, Some(pr)) => &pr.broken,
+            _ => continue,
+        };
+        apply(camp, effects, Some(p.asker), None, now);
+    }
+}
+
+/// One pass: old signals go, promises are judged, open requests of people who left are dropped, and a new request
+/// may come when the colony is quiet and the pause is over.
+pub fn tick(camp: &mut Camp, reg: &Registry, now: u64) {
+    camp.rt.asks.signals.retain(|s| now.saturating_sub(s.at) <= SIGNAL_TTL);
+    settle_promises(camp, reg, now);
+    let present: Vec<ColonistId> = camp.colonists.iter().map(|c| c.id).collect();
+    camp.asks.open.retain(|r| present.contains(&r.asker));
+    if now < camp.rt.asks.next_check {
+        return;
+    }
+    camp.rt.asks.next_check = now + CHECK_EVERY;
+    let paused = camp.asks.last_any.is_some_and(|t| now.saturating_sub(t) < GAP);
+    if camp.asks.open.len() >= MAX_OPEN || paused || !quiet(camp) {
+        return;
+    }
+    let pool = eligible(camp, reg, now);
+    let total: f64 = pool.iter().map(|d| d.file.weight).sum();
+    if pool.is_empty() || total <= 0.0 {
+        return;
+    }
+    let mut target = (roll(now ^ camp.owner as u64) % 1_000_000) as f64 / 1_000_000.0 * total;
+    let pick = pool.iter().find(|d| {
+        target -= d.file.weight;
+        target < 0.0
+    });
+    if let Some(def) = pick.or(pool.last()) {
+        raise(camp, def, now);
+    }
+}
+

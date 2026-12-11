@@ -729,7 +729,8 @@ impl<'h, 'c> SunriseWorld<'h, 'c> {
             let host: &dyn Host = &**host;
             self.entities.iter().filter_map(|(id, e)| Some((*id, host.living(*e)?.sleeping_pos(host)?))).collect()
         };
-        let in_it = |p: Pos| crate::core::manhattan(p, bed) <= 1;
+        let double = self.block(bed).id().and_then(crate::core::beds::definition).is_some_and(|d| d.size == 2);
+        let in_it = |p: Pos| if double { p == bed } else { crate::core::manhattan(p, bed) <= 1 };
         if sleepers.iter().any(|(id, p)| *id == c && in_it(*p)) {
             return;
         }
@@ -941,6 +942,83 @@ impl<'h, 'c> SunriseWorld<'h, 'c> {
     }
 }
 
+impl SunriseWorld<'_, '_> {
+    /// The whole shot; only valid outside any host transaction.
+    pub(super) fn fire(&mut self, c: ColonistId, from: Vec3, velocity: Vec3, arrow: &str, weapon: &str, wear: i32) -> Result<(), Reason> {
+        let mut damage_nbt = Compound::new();
+        let profile = self.ranged_profile(weapon);
+        projectile_damage(&mut damage_nbt, profile.as_ref(), velocity)?;
+        let uuid = *self.uuids.get(&c).ok_or(Reason::Unloaded)?;
+        let living = self.living(c).ok_or(Reason::Unloaded)?;
+        let (held, original_offhand, plan) = {
+            let host = self.host.borrow();
+            let host: &dyn Host = &**host;
+            let held = living.with_equipment(host, EquipmentSlot::MainHand, |v| v.project()).flatten().ok_or_else(|| Reason::NoTool(weapon.to_owned()))?;
+            if held.count() != 1 || super::state::logical_item_id(host, &ItemResource::of(&held)).as_deref() != Some(weapon) { return Err(Reason::NoTool(weapon.to_owned())); }
+            let offhand = living.with_equipment(host, EquipmentSlot::OffHand, |v| v.project()).ok_or_else(|| Reason::Refused("offhand unavailable".into()))?;
+            let empty = Cargo::default();
+            let plan = super::bow_ammo::AmmoPlan::new(host, self.cargo.get(&uuid).unwrap_or(&empty), offhand.as_ref(), &held)
+                .ok_or_else(|| Reason::WaitingFor(arrow.to_owned()))?;
+            if plan.item_id(host) != Some(arrow) { return Err(Reason::WaitingFor(arrow.to_owned())); }
+            (held, offhand, plan)
+        };
+        let from_offhand = plan.is_offhand();
+        let (item_nbt, weapon_nbt) = {
+            let host = self.host.borrow();
+            (plan.stack().to_nbt(&**host).ok_or_else(|| Reason::Refused("cannot encode arrow".into()))?,
+             held.to_nbt(&**host).ok_or_else(|| Reason::Refused("cannot encode weapon".into()))?)
+        };
+        let mut offhand = original_offhand.clone();
+        let cargo = self.cargo.entry(uuid).or_default();
+        let saved_stacks = cargo.stacks.clone();
+        let taken = plan.take(cargo, &mut offhand, &held).ok_or_else(|| Reason::WaitingFor(arrow.to_owned()))?;
+        if from_offhand && !matches!(living.set_equipment(&mut **self.host.get_mut(), EquipmentSlot::OffHand, offhand.clone()), Ok(true)) {
+            return Err(Reason::Refused("cannot update offhand".into()));
+        }
+        let owner = [96, 64, 32, 0].map(|shift| (uuid >> shift) as u32 as i32);
+        let mut nbt = Compound::from([
+            (JavaString::from("Motion"), Tag::List(velocity.map(|v| Tag::Double(v.to_bits())).to_vec())),
+            (JavaString::from("Owner"), Tag::IntArray(owner.to_vec())),
+            (JavaString::from("pickup"), Tag::Byte(1)),
+        ]);
+        if let Some(damage) = damage_nbt.remove(&JavaString::from("damage")) { nbt.insert(JavaString::from("damage"), damage); }
+        nbt.insert(JavaString::from("item"), Tag::Compound(item_nbt));
+        if crate::core::ranged::is_crossbow(weapon) {
+            nbt.insert(JavaString::from("crit"), Tag::Byte(1));
+        }
+        if profile.is_some() || crate::core::ranged::is_crossbow(weapon) {
+            nbt.insert(JavaString::from("weapon"), Tag::Compound(weapon_nbt));
+        }
+        let entity_kind = crate::core::ranged::arrow_entity_kind(arrow);
+        let sound = crate::core::ranged::shot_sound(weapon);
+        let level = self.level;
+        let host = &mut **self.host.get_mut();
+        let spawned = level.summon(host, entity_kind, from, nbt);
+        if !matches!(spawned, Ok(Some(_))) {
+            if from_offhand {
+                let offhand_after_spawn = living.with_equipment(&**self.host.borrow(), EquipmentSlot::OffHand, |v| v.project());
+                if !matches!(offhand_after_spawn, Some(current) if current == offhand)
+                    || !matches!(living.set_equipment(&mut **self.host.get_mut(), EquipmentSlot::OffHand, original_offhand), Ok(true))
+                {
+                    let _ = self.retain_output(c, taken, false);
+                }
+            } else if let Some(cargo) = self.cargo.get_mut(&uuid) {
+                cargo.stacks = saved_stacks;
+            }
+            let why = if profile.is_some() { match spawned { Ok(None) => "projectile summon returned no entity".to_owned(), Err(error) => format!("projectile summon failed: {error:?}"), Ok(Some(_)) => unreachable!() } } else { "no arrow".to_owned() };
+            return Err(Reason::Refused(why));
+        }
+        let still_held = living.with_equipment(&**self.host.borrow(), EquipmentSlot::MainHand, |v| v.project()).flatten();
+        if still_held.as_ref().is_some_and(|stack| stack.count() == held.count() && ItemResource::of(&held).matches(stack)) {
+            living.hurt_and_break(&mut **self.host.get_mut(), EquipmentSlot::MainHand, wear);
+        }
+        let current = living.with_equipment(&**self.host.borrow(), EquipmentSlot::MainHand, |v| v.project()).flatten();
+        if let Some(cargo) = self.cargo.get_mut(&uuid) { cargo.hand = current; }
+        level.play_sound(&mut **self.host.get_mut(), sound, from, SoundSource::Neutral, 1.0, 1.0, None);
+        Ok(())
+    }
+}
+
 impl World for SunriseWorld<'_, '_> {
     fn material_data(&self) -> std::sync::Arc<crate::core::materials::MaterialData> { super::materials::data() }
     fn set_traversal(&mut self, c: ColonistId, traversal: crate::core::pathing::Traversal) {
@@ -994,11 +1072,12 @@ impl World for SunriseWorld<'_, '_> {
     fn walk_to(&mut self, c: ColonistId, target: Pos, speed: f64) {
         if let Some(&e) = self.entities.get(&c) {
             if let Some(&uuid) = self.uuids.get(&c) { super::horse_nav::request_route(uuid, target); }
-            if super::horse_nav::block_walk(&mut **self.host.get_mut(), self.level, e) {
+            if super::horse_nav::block_walk(&mut **self.host.get_mut(), self.level, e, target) {
                 super::pathing::stop(&mut **self.host.get_mut(), self.level, e);
                 return;
             }
             let traversal = self.traversal.get(&c).copied().unwrap_or(crate::core::pathing::Traversal { swim: false, climb: false });
+            let target = self.uuids.get(&c).and_then(|&uuid| super::horse_nav::approach_target(self.level, uuid, target, self.time)).unwrap_or(target);
             super::pathing::walk_with_traversal(&mut **self.host.get_mut(), self.level, e, target, speed, self.time, Some(false), traversal);
         }
     }
@@ -1006,11 +1085,12 @@ impl World for SunriseWorld<'_, '_> {
     fn sprint_to(&mut self, c: ColonistId, target: Pos, speed: f64) {
         if let Some(&e) = self.entities.get(&c) {
             if let Some(&uuid) = self.uuids.get(&c) { super::horse_nav::request_route(uuid, target); }
-            if super::horse_nav::block_walk(&mut **self.host.get_mut(), self.level, e) {
+            if super::horse_nav::block_walk(&mut **self.host.get_mut(), self.level, e, target) {
                 super::pathing::stop(&mut **self.host.get_mut(), self.level, e);
                 return;
             }
             let traversal = self.traversal.get(&c).copied().unwrap_or(crate::core::pathing::Traversal { swim: false, climb: false });
+            let target = self.uuids.get(&c).and_then(|&uuid| super::horse_nav::approach_target(self.level, uuid, target, self.time)).unwrap_or(target);
             super::pathing::walk_with_traversal(&mut **self.host.get_mut(), self.level, e, target, speed, self.time, Some(true), traversal);
         }
     }
@@ -1051,6 +1131,12 @@ impl World for SunriseWorld<'_, '_> {
 
     fn block_changes(&self) -> Vec<Pos> {
         super::rooms::drain()
+    }
+
+    fn walk_cell(&self, p: Pos) -> Option<crate::core::pathing::Cell> {
+        let host = self.host.borrow();
+        let host: &dyn Host = &**host;
+        Some(super::pathing::cell(host, self.level, p))
     }
 
     fn block(&self, p: Pos) -> BlockView {
@@ -1845,7 +1931,7 @@ impl World for SunriseWorld<'_, '_> {
     /// modded entities lack a catalog live-attribute supplier.
     fn set_downed_body(&mut self, c: ColonistId, prone: bool, crawling: bool) {
         let Some(&e) = self.entities.get(&c) else { return };
-        super::prone::lie(&mut super::prone::Mob { host: &mut **self.host.get_mut(), entity: e }, prone);
+        super::prone::lie(&mut super::prone::Mob { host: &mut **self.host.get_mut(), entity: e }, prone, crawling);
         let (Some(&uuid), Some(living)) = (self.uuids.get(&c), self.living(c)) else { return };
         let Ok(mut guard) = LAST_JUMP_STRENGTH.lock() else { return };
         let cache = guard.get_or_insert_with(HashMap::new);
@@ -2237,80 +2323,12 @@ impl World for SunriseWorld<'_, '_> {
     }
 
     fn shoot(&mut self, c: ColonistId, from: Vec3, velocity: Vec3, arrow: &str, weapon: &str, wear: i32) -> Result<(), Reason> {
-        if !self.host.borrow().transaction_matches(None) {
-            return Err(Reason::Refused("projectile spawn is deferred".into()));
+        if self.host.borrow().transaction_matches(None) {
+            return self.fire(c, from, velocity, arrow, weapon, wear);
         }
-        let mut damage_nbt = Compound::new();
-        let profile = self.ranged_profile(weapon);
-        projectile_damage(&mut damage_nbt, profile.as_ref(), velocity)?;
         let uuid = *self.uuids.get(&c).ok_or(Reason::Unloaded)?;
-        let living = self.living(c).ok_or(Reason::Unloaded)?;
-        let (held, original_offhand, plan) = {
-            let host = self.host.borrow();
-            let host: &dyn Host = &**host;
-            let held = living.with_equipment(host, EquipmentSlot::MainHand, |v| v.project()).flatten().ok_or_else(|| Reason::NoTool(weapon.to_owned()))?;
-            if held.count() != 1 || super::state::logical_item_id(host, &ItemResource::of(&held)).as_deref() != Some(weapon) { return Err(Reason::NoTool(weapon.to_owned())); }
-            let offhand = living.with_equipment(host, EquipmentSlot::OffHand, |v| v.project()).ok_or_else(|| Reason::Refused("offhand unavailable".into()))?;
-            let empty = Cargo::default();
-            let plan = super::bow_ammo::AmmoPlan::new(host, self.cargo.get(&uuid).unwrap_or(&empty), offhand.as_ref(), &held)
-                .ok_or_else(|| Reason::WaitingFor(arrow.to_owned()))?;
-            if plan.item_id(host) != Some(arrow) { return Err(Reason::WaitingFor(arrow.to_owned())); }
-            (held, offhand, plan)
-        };
-        let from_offhand = plan.is_offhand();
-        let (item_nbt, weapon_nbt) = {
-            let host = self.host.borrow();
-            (plan.stack().to_nbt(&**host).ok_or_else(|| Reason::Refused("cannot encode arrow".into()))?,
-             held.to_nbt(&**host).ok_or_else(|| Reason::Refused("cannot encode weapon".into()))?)
-        };
-        let mut offhand = original_offhand.clone();
-        let cargo = self.cargo.entry(uuid).or_default();
-        let saved_stacks = cargo.stacks.clone();
-        let taken = plan.take(cargo, &mut offhand, &held).ok_or_else(|| Reason::WaitingFor(arrow.to_owned()))?;
-        if from_offhand && !matches!(living.set_equipment(&mut **self.host.get_mut(), EquipmentSlot::OffHand, offhand.clone()), Ok(true)) {
-            return Err(Reason::Refused("cannot update offhand".into()));
-        }
-        let owner = [96, 64, 32, 0].map(|shift| (uuid >> shift) as u32 as i32);
-        let mut nbt = Compound::from([
-            (JavaString::from("Motion"), Tag::List(velocity.map(|v| Tag::Double(v.to_bits())).to_vec())),
-            (JavaString::from("Owner"), Tag::IntArray(owner.to_vec())),
-            (JavaString::from("pickup"), Tag::Byte(1)),
-        ]);
-        if let Some(damage) = damage_nbt.remove(&JavaString::from("damage")) { nbt.insert(JavaString::from("damage"), damage); }
-        nbt.insert(JavaString::from("item"), Tag::Compound(item_nbt));
-        if crate::core::ranged::is_crossbow(weapon) {
-            nbt.insert(JavaString::from("crit"), Tag::Byte(1));
-        }
-        if profile.is_some() || crate::core::ranged::is_crossbow(weapon) {
-            nbt.insert(JavaString::from("weapon"), Tag::Compound(weapon_nbt));
-        }
-        let entity_kind = crate::core::ranged::arrow_entity_kind(arrow);
-        let sound = crate::core::ranged::shot_sound(weapon);
-        let level = self.level;
-        let host = &mut **self.host.get_mut();
-        let spawned = level.summon(host, entity_kind, from, nbt);
-        if !matches!(spawned, Ok(Some(_))) {
-            if from_offhand {
-                let offhand_after_spawn = living.with_equipment(&**self.host.borrow(), EquipmentSlot::OffHand, |v| v.project());
-                if !matches!(offhand_after_spawn, Some(current) if current == offhand)
-                    || !matches!(living.set_equipment(&mut **self.host.get_mut(), EquipmentSlot::OffHand, original_offhand), Ok(true))
-                {
-                    let _ = self.retain_output(c, taken, false);
-                }
-            } else if let Some(cargo) = self.cargo.get_mut(&uuid) {
-                cargo.stacks = saved_stacks;
-            }
-            let why = if profile.is_some() { match spawned { Ok(None) => "projectile summon returned no entity".to_owned(), Err(error) => format!("projectile summon failed: {error:?}"), Ok(Some(_)) => unreachable!() } } else { "no arrow".to_owned() };
-            return Err(Reason::Refused(why));
-        }
-        let still_held = living.with_equipment(&**self.host.borrow(), EquipmentSlot::MainHand, |v| v.project()).flatten();
-        if still_held.as_ref().is_some_and(|stack| stack.count() == held.count() && ItemResource::of(&held).matches(stack)) {
-            living.hurt_and_break(&mut **self.host.get_mut(), EquipmentSlot::MainHand, wear);
-        }
-        let current = living.with_equipment(&**self.host.borrow(), EquipmentSlot::MainHand, |v| v.project()).flatten();
-        if let Some(cargo) = self.cargo.get_mut(&uuid) { cargo.hand = current; }
-        level.play_sound(&mut **self.host.get_mut(), sound, from, SoundSource::Neutral, 1.0, 1.0, None);
-        Ok(())
+        let shot = super::shots::QueuedShot { uuid, id: c, from, velocity, arrow: arrow.to_owned(), weapon: weapon.to_owned(), wear, at: self.time };
+        if super::shots::queue(shot) { Ok(()) } else { Err(Reason::Refused("shot queue full".into())) }
     }
 
     fn attack(&mut self, c: ColonistId, target: u64) -> Result<bool, Reason> {
@@ -3487,6 +3505,24 @@ impl World for SunriseWorld<'_, '_> {
             }
         }
         dropped
+    }
+
+    fn event_structure_size(&mut self, id: &str, at: Pos) -> Option<Pos> {
+        let level = self.level;
+        super::event_structures::template_size(&mut **self.host.get_mut(), level, id, at)
+    }
+
+    fn event_volume_empty(&self, at: Pos, size: Pos) -> bool {
+        super::event_structures::volume_empty(&**self.host.borrow(), self.level, at, size)
+    }
+
+    fn event_place_structure(&mut self, id: &str, at: Pos) -> bool {
+        let level = self.level;
+        super::event_structures::place(&mut **self.host.get_mut(), level, id, at)
+    }
+
+    fn event_run_function(&mut self, id: &str) -> bool {
+        super::event_structures::queue_function(id)
     }
 
     fn event_short_circuit(&mut self, at: Pos, _radius: u32) -> bool {

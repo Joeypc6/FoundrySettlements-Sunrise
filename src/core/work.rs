@@ -348,9 +348,8 @@ impl Camp {
                     }
                 }
                 Decision::Ask => {
-                    self.wood.mark_asked(scope, now);
-                    let who = self.colonists.first().map(|c| c.name.clone()).unwrap_or_default();
-                    self.rt.wood_asks.push((scope, who));
+                    let name = format!("wood_{}", scope.key());
+                    super::colonist_requests::run::raise_signal(self, &name, None, "", now);
                 }
                 Decision::Wait => {}
             }
