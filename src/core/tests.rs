@@ -2138,7 +2138,7 @@ fn a_colonist_works_a_break_order_with_the_right_tool() {
     let mut camp = camp_with(1, &mut m);
     m.blocks.insert([3, 64, 3], BlockView::Block { id: "minecraft:stone".into(), mature: false });
     let kind = BlockOrderKind::Break { expect: "minecraft:stone".into(), tool: Some(ToolKind::Pickaxe) };
-    camp.add_block_order(7, [3, 64, 3], kind).unwrap();
+    camp.add_block_order(&m, 7, [3, 64, 3], kind).unwrap();
     run(&mut camp, &mut m, 200, |_, _| false);
     assert!(m.broken.is_empty(), "no pickaxe yet, nothing broken");
     stock(&mut m, "minecraft:wooden_pickaxe", 1);
@@ -2156,7 +2156,7 @@ fn a_block_order_breaks_at_vanilla_pace_for_the_tool_in_hand() {
         let mut camp = camp_with(1, &mut m);
         m.blocks.insert([3, 64, 3], BlockView::Block { id: "minecraft:stone".into(), mature: false });
         stock(&mut m, tool, 1);
-        camp.add_block_order(7, [3, 64, 3], BlockOrderKind::Break { expect: "minecraft:stone".into(), tool: Some(ToolKind::Pickaxe) }).unwrap();
+        camp.add_block_order(&m, 7, [3, 64, 3], BlockOrderKind::Break { expect: "minecraft:stone".into(), tool: Some(ToolKind::Pickaxe) }).unwrap();
         let mut n = 0u32;
         while m.broken.is_empty() && n < 3000 {
             camp.tick(&mut m);
@@ -2177,7 +2177,7 @@ fn a_cancelled_break_order_frees_the_colonist_and_leaves_the_block() {
     let mut camp = camp_with(1, &mut m);
     m.blocks.insert([3, 64, 3], BlockView::Block { id: "minecraft:stone".into(), mature: false });
     stock(&mut m, "minecraft:wooden_pickaxe", 1);
-    let id = camp.add_block_order(7, [3, 64, 3], BlockOrderKind::Break { expect: "minecraft:stone".into(), tool: Some(ToolKind::Pickaxe) }).unwrap();
+    let id = camp.add_block_order(&m, 7, [3, 64, 3], BlockOrderKind::Break { expect: "minecraft:stone".into(), tool: Some(ToolKind::Pickaxe) }).unwrap();
     assert!(camp.cancel_block_order(id));
     run(&mut camp, &mut m, 600, |_, _| false);
     assert!(m.broken.is_empty(), "{:?}", m.broken);
@@ -2191,7 +2191,7 @@ fn a_break_order_is_dropped_when_another_block_stands_there() {
     let mut camp = camp_with(1, &mut m);
     m.blocks.insert([3, 64, 3], BlockView::Block { id: "minecraft:granite".into(), mature: false });
     stock(&mut m, "minecraft:wooden_pickaxe", 1);
-    camp.add_block_order(7, [3, 64, 3], BlockOrderKind::Break { expect: "minecraft:stone".into(), tool: Some(ToolKind::Pickaxe) }).unwrap();
+    camp.add_block_order(&m, 7, [3, 64, 3], BlockOrderKind::Break { expect: "minecraft:stone".into(), tool: Some(ToolKind::Pickaxe) }).unwrap();
     run(&mut camp, &mut m, 600, |_, _| false);
     assert!(m.broken.is_empty(), "{:?}", m.broken);
     assert!(camp.block_orders.is_empty(), "the stale order was forgotten");
@@ -2657,7 +2657,7 @@ fn stand_spot_avoids_others_and_stays_in_reach() {
         since: 0,
         worked: 0,
         last_at: None,
-        rescued: false, repathed: false, bench: None,
+        rescued: false, repathed: false, bench: None, dig_rate: None, dug: 0.0,
     });
     let other = camp.stand_spot(&m, target, planned, 0);
     assert_ne!(other, planned);
@@ -4426,4 +4426,110 @@ fn a_busy_worker_eats_at_hungry_not_only_at_starving() {
     camp.colonists[0].hunger = 30.0;
     camp.tick(&mut m);
     assert!(matches!(camp.colonists[0].task.as_ref().map(|t| &t.kind), Some(TaskKind::Eat)));
+}
+
+fn stone_at(m: &mut Mock, p: Pos) {
+    m.blocks.insert(p, BlockView::Block { id: "minecraft:stone".into(), mature: false });
+}
+
+#[test]
+fn block_orders_check_rank_claim_and_duplicates() {
+    use super::jobs::BlockOrderKind;
+    let mut m = Mock::default();
+    let mut camp = camp_with(0, &mut m);
+    let brk = || BlockOrderKind::Break { expect: "minecraft:stone".into(), tool: Some(ToolKind::Pickaxe) };
+    let put = || BlockOrderKind::Place { item: "minecraft:cobblestone".into(), block: String::new() };
+    stone_at(&mut m, [1, 64, 1]);
+    stone_at(&mut m, [2, 64, 1]);
+    let id = camp.add_block_order(&m, 7, [1, 64, 1], brk()).unwrap();
+    assert!(matches!(camp.add_block_order(&m, 7, [1, 64, 1], put()), Err(Reason::Refused(_))));
+    assert!(matches!(camp.add_block_order(&m, 2, [2, 64, 1], brk()), Err(Reason::Protected)));
+    assert!(matches!(camp.add_block_order(&m, 7, [100_000, 64, 0], brk()), Err(Reason::Protected)));
+    assert!(matches!(camp.add_block_order(&m, 7, [3, 64, 1], BlockOrderKind::Break { expect: "minecraft:bedrock".into(), tool: None }), Err(Reason::Refused(_))));
+    assert!(camp.cancel_block_order(id) && !camp.cancel_block_order(id));
+}
+
+#[test]
+fn old_saves_without_block_orders_load_empty() {
+    use super::jobs::BlockOrderKind;
+    let m = Mock::default();
+    let mut camp = Camp::new(7, "t", [0, 64, 0]);
+    camp.add_block_order(&m, 7, [1, 64, 1], BlockOrderKind::Place { item: "minecraft:cobblestone".into(), block: String::new() }).unwrap();
+    let loaded = camp::decode(&camp::encode(&camp)).unwrap();
+    assert_eq!(loaded.block_orders, camp.block_orders);
+    let old = camp::encode(&Camp::new(7, "t", [0, 64, 0])).replace(",\"block_orders\":[]", "");
+    assert!(!old.contains("block_orders"));
+    assert!(camp::decode(&old).unwrap().block_orders.is_empty());
+}
+
+#[test]
+fn block_orders_refuse_huts_halls_storage_and_staged_cells() {
+    use super::jobs::BlockOrderKind;
+    let mut m = Mock::default();
+    let mut camp = camp_with(0, &mut m);
+    let brk = |id: &str| BlockOrderKind::Break { expect: id.into(), tool: None };
+    for (p, id) in [([2, 64, 2], "foundry_settlements:hut_builder"), ([2, 64, 3], "foundry_settlements:town_hall"), ([3, 64, 2], "minecraft:stone"), ([3, 64, 3], "minecraft:stone"), ([4, 64, 2], "minecraft:stone")] {
+        m.blocks.insert(p, BlockView::Block { id: id.into(), mature: false });
+    }
+    camp.workplaces.push(Workplace { id: 1, work: Work::Build, tier: 1, origin: [3, 64, 2], rot: 0, station: [3, 64, 2], upgrading: None, style: None, building: String::new() });
+    camp.rt.stockpiles.push([3, 64, 3]);
+    camp.hall = Some([4, 64, 2]);
+    for p in [[2, 64, 2], [2, 64, 3], [3, 64, 2], [3, 64, 3], [4, 64, 2]] {
+        assert!(matches!(camp.add_block_order(&m, 7, p, brk("minecraft:stone")), Err(Reason::Refused(_))), "{p:?} must be refused");
+    }
+    camp.workplaces.clear();
+    camp.rt.stockpiles.clear();
+    camp.hall = None;
+    camp.add_block_order(&m, 7, [3, 64, 3], brk("minecraft:stone")).expect("plain stone is fine once nothing claims it");
+    m.blocks.insert([2, 64, 2], BlockView::Block { id: "foundry_settlements:hut_builder".into(), mature: false });
+    camp.block_orders.push(super::jobs::BlockOrder { id: 9, issuer: 7, pos: [2, 64, 2], kind: brk("foundry_settlements:hut_builder") });
+    let mut board = Vec::new();
+    camp.plan_professions(&m, &mut board);
+    assert!(camp.block_orders.iter().all(|o| o.id != 9), "a saved order on a colony block is dropped");
+}
+
+#[test]
+fn a_filled_container_needs_the_open_container_right() {
+    use super::jobs::BlockOrderKind;
+    use super::permissions::{Action, Rank};
+    let mut m = Mock::default();
+    let mut camp = camp_with(0, &mut m);
+    m.blocks.insert([3, 64, 3], BlockView::Block { id: "minecraft:chest".into(), mature: false });
+    let mut held = Counts::new();
+    held.insert("minecraft:diamond".into(), 3);
+    m.containers.insert([3, 64, 3], held);
+    camp.permissions.set_rank(2, Rank::Friend);
+    camp.permissions.set(Rank::Friend, Action::BreakBlocks, true).unwrap();
+    camp.permissions.set(Rank::Friend, Action::OpenContainer, false).unwrap();
+    let kind = || BlockOrderKind::Break { expect: "minecraft:chest".into(), tool: Some(ToolKind::Axe) };
+    assert!(matches!(camp.add_block_order(&m, 2, [3, 64, 3], kind()), Err(Reason::Protected)));
+    camp.permissions.set(Rank::Friend, Action::OpenContainer, true).unwrap();
+    assert!(camp.add_block_order(&m, 2, [3, 64, 3], kind()).is_ok());
+}
+
+#[test]
+fn a_slow_dig_still_finishes() {
+    use super::jobs::BlockOrderKind;
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    stone_at(&mut m, [3, 64, 3]);
+    camp.add_block_order(&m, 7, [3, 64, 3], BlockOrderKind::Break { expect: "minecraft:stone".into(), tool: None }).unwrap();
+    let done = run(&mut camp, &mut m, 3000, |_, m| m.broken == vec![[3, 64, 3]]);
+    assert!(done, "bare hands on stone never broke it: {}", camp.colonists[0].status);
+}
+
+#[test]
+fn a_cancelled_order_stops_the_colonist_mid_walk_and_stores_the_fetched_item() {
+    use super::jobs::BlockOrderKind;
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    stock(&mut m, "minecraft:cobblestone", 1);
+    let id = camp.add_block_order(&m, 7, [3, 64, 3], BlockOrderKind::Place { item: "minecraft:cobblestone".into(), block: String::new() }).unwrap();
+    let cid = camp.colonists[0].id;
+    let fetched = run(&mut camp, &mut m, 600, |_, m| m.cargo.get(&cid).is_some_and(|c| c.get("minecraft:cobblestone").copied().unwrap_or(0) == 1));
+    assert!(fetched, "{}", camp.colonists[0].status);
+    assert!(camp.cancel_block_order(id));
+    run(&mut camp, &mut m, 600, |_, _| false);
+    assert!(!matches!(m.blocks.get(&[3, 64, 3]), Some(BlockView::Block { .. })), "nothing placed after the cancel");
+    assert_eq!(in_stock(&m, "minecraft:cobblestone"), 1, "the fetched item went back to stock");
 }

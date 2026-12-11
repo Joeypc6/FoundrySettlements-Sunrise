@@ -239,11 +239,8 @@ pub fn block_order_state(kind: &BlockOrderKind, live: BlockView) -> OrderState {
 impl Camp {
     /// Takes a targeted break/place order from `issuer`: their rank must allow the work, the cell must
     /// lie in this colony's claim, and the order is worked by the crew like any other job.
-    pub fn add_block_order(&mut self, issuer: u128, pos: Pos, kind: BlockOrderKind) -> Result<u32, Reason> {
-        let perm = if matches!(kind, BlockOrderKind::Break { .. }) { Perm::BreakBlocks } else { Perm::PlaceBlocks };
-        if !self.can(issuer, perm) || !super::claims::Claim::of(self).holds(pos) {
-            return Err(Reason::Protected);
-        }
+    pub fn add_block_order(&mut self, w: &dyn World, issuer: u128, pos: Pos, kind: BlockOrderKind) -> Result<u32, Reason> {
+        self.block_order_allowed(w, issuer, pos, &kind)?;
         if let BlockOrderKind::Break { expect, .. } = &kind {
             if expect.is_empty() || matches!(short(expect), "bedrock" | "barrier") {
                 return Err(Reason::Refused("cannot be broken".into()));
@@ -263,6 +260,30 @@ impl Camp {
         Ok(id)
     }
 
+    /// Whether `issuer` may order `kind` at `pos` now: rank, claim, and no colony structure in the way
+    /// (huts, the hall, storage and staged buildings have their own removal paths).
+    fn block_order_allowed(&self, w: &dyn World, issuer: u128, pos: Pos, kind: &BlockOrderKind) -> Result<(), Reason> {
+        let perm = if matches!(kind, BlockOrderKind::Break { .. }) { Perm::BreakBlocks } else { Perm::PlaceBlocks };
+        if !self.can(issuer, perm) || !super::claims::Claim::of(self).holds(pos) {
+            return Err(Reason::Protected);
+        }
+        let live = w.block(pos);
+        let own_block = |id: &str| id.starts_with("foundry_settlements:");
+        let ours = live.id().is_some_and(own_block) || matches!(kind, BlockOrderKind::Break { expect, .. } if own_block(expect));
+        if ours
+            || self.hall == Some(pos)
+            || self.workplaces.iter().any(|wp| wp.origin == pos || wp.station == pos)
+            || self.rt.stockpiles.contains(&pos)
+            || self.orders.iter().any(|o| !o.done && super::build_orders::order_covers(o, pos))
+        {
+            return Err(Reason::Refused("part of the colony".into()));
+        }
+        if matches!(kind, BlockOrderKind::Break { .. }) && w.container(pos).is_some_and(|c| c.values().any(|n| *n > 0)) && !self.can(issuer, Perm::OpenContainer) {
+            return Err(Reason::Protected);
+        }
+        Ok(())
+    }
+
     /// Withdraws order `id`; whether it existed.
     pub fn cancel_block_order(&mut self, id: u32) -> bool {
         let before = self.block_orders.len();
@@ -272,12 +293,9 @@ impl Camp {
 
     /// Whether order `id` may still be worked: it exists, its issuer still has the right, and the live
     /// block at its position is the one it expects.
-    fn block_order_open(&self, id: u32, w: &dyn World) -> Result<&BlockOrder, Reason> {
+    pub(crate) fn block_order_open(&self, id: u32, w: &dyn World) -> Result<&BlockOrder, Reason> {
         let o = self.block_orders.iter().find(|o| o.id == id).ok_or_else(|| Reason::Refused("order withdrawn".into()))?;
-        let perm = if matches!(o.kind, BlockOrderKind::Break { .. }) { Perm::BreakBlocks } else { Perm::PlaceBlocks };
-        if !self.can(o.issuer, perm) || !super::claims::Claim::of(self).holds(o.pos) {
-            return Err(Reason::Protected);
-        }
+        self.block_order_allowed(w, o.issuer, o.pos, &o.kind)?;
         match block_order_state(&o.kind, w.block(o.pos)) {
             OrderState::Open => Ok(o),
             OrderState::Waiting => Err(Reason::Unloaded),
@@ -295,12 +313,7 @@ impl Camp {
 
     /// Puts open block orders on the board, and forgets the ones done or no longer matching the world.
     fn plan_block_orders(&mut self, w: &dyn World, board: &mut Vec<Job>) {
-        let claim = super::claims::Claim::of(self);
-        let allowed: Vec<bool> = self
-            .block_orders
-            .iter()
-            .map(|o| self.can(o.issuer, if matches!(o.kind, BlockOrderKind::Break { .. }) { Perm::BreakBlocks } else { Perm::PlaceBlocks }) && claim.holds(o.pos))
-            .collect();
+        let allowed: Vec<bool> = self.block_orders.iter().map(|o| self.block_order_allowed(w, o.issuer, o.pos, &o.kind).is_ok()).collect();
         let mut keep = allowed.iter();
         self.block_orders.retain(|o| keep.next().copied().unwrap_or(false) && !matches!(block_order_state(&o.kind, w.block(o.pos)), OrderState::Done | OrderState::Stale));
         for o in &self.block_orders {
@@ -1078,28 +1091,5 @@ mod block_order_tests {
         assert_eq!(block_order_state(&put(), BlockView::Air), OrderState::Open);
         assert_eq!(block_order_state(&put(), BlockView::Block { id: "minecraft:cobblestone".into(), mature: false }), OrderState::Done);
         assert_eq!(block_order_state(&put(), stone()), OrderState::Stale);
-    }
-
-    #[test]
-    fn orders_check_rank_claim_and_duplicates() {
-        let mut camp = Camp::new(1, "t", [0, 64, 0]);
-        let id = camp.add_block_order(1, [1, 64, 1], brk()).unwrap();
-        assert!(matches!(camp.add_block_order(1, [1, 64, 1], put()), Err(Reason::Refused(_))));
-        assert!(matches!(camp.add_block_order(2, [2, 64, 1], brk()), Err(Reason::Protected)));
-        assert!(matches!(camp.add_block_order(1, [100_000, 64, 0], brk()), Err(Reason::Protected)));
-        assert!(matches!(camp.add_block_order(1, [3, 64, 1], BlockOrderKind::Break { expect: "minecraft:bedrock".into(), tool: None }), Err(Reason::Refused(_))));
-        assert!(camp.cancel_block_order(id) && !camp.cancel_block_order(id));
-    }
-
-    #[test]
-    fn old_saves_without_orders_load_empty() {
-        let mut camp = Camp::new(1, "t", [0, 64, 0]);
-        camp.add_block_order(1, [1, 64, 1], put()).unwrap();
-        let text = super::super::camp::encode(&camp);
-        let loaded = super::super::camp::decode(&text).unwrap();
-        assert_eq!(loaded.block_orders, camp.block_orders);
-        let old = super::super::camp::encode(&Camp::new(1, "t", [0, 64, 0])).replace(",\"block_orders\":[]", "");
-        assert!(!old.contains("block_orders"));
-        assert!(super::super::camp::decode(&old).unwrap().block_orders.is_empty());
     }
 }

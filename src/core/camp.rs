@@ -571,11 +571,15 @@ pub struct Task {
     pub repathed: bool,
     /// The block this task works at from beside it.
     pub bench: Option<Pos>,
+    /// Vanilla dig progress per tick for the current stage, read once when it starts (None: not read yet).
+    pub dig_rate: Option<Option<f32>>,
+    /// Dig progress so far on the current stage; the block breaks at 1.0.
+    pub dug: f32,
 }
 
 impl Task {
     pub(crate) fn new(kind: TaskKind, stages: Vec<Stage>, reserved: Vec<(Pos, String, u32)>, now: u64) -> Task {
-        Task { kind, stages: stages.into(), reserved, extra: Vec::new(), best: f64::INFINITY, since: now, worked: 0, last_at: None, rescued: false, repathed: false, bench: None }
+        Task { kind, stages: stages.into(), reserved, extra: Vec::new(), best: f64::INFINITY, since: now, worked: 0, last_at: None, rescued: false, repathed: false, bench: None, dig_rate: None, dug: 0.0 }
     }
 }
 
@@ -3710,6 +3714,12 @@ impl Camp {
             Some(TaskKind::Job(JobKey::Place { order, .. } | JobKey::Clear { order, .. } | JobKey::Fill { order, .. })) => self.orders.iter().find(|o| o.id == *order).map_or(i32::MAX, |o| o.origin[1] - 2),
             _ => i32::MAX,
         };
+        if let Some(TaskKind::Job(JobKey::BlockOrder { order })) = self.colonists[i].task.as_ref().map(|t| &t.kind) {
+            if let Err(reason) = self.block_order_open(*order, &*w) {
+                self.drop_block_order(i, w, reason, now);
+                return;
+            }
+        }
         let Some(task) = self.colonists[i].task.as_mut() else { return };
         let Some(stage) = task.stages.front().cloned() else {
             self.finish(i, now);
@@ -3862,8 +3872,21 @@ impl Camp {
             Action::Attack { .. } => w.melee_attack_pace(id) as u32,
             _ => stage.dwell,
         };
-        let vanilla = self.vanilla_dig_progress(i, w, &stage);
-        if vanilla.is_some() {
+        let vanilla = match self.colonists[i].task.as_ref().and_then(|t| t.dig_rate) {
+            Some(rate) => rate,
+            None => {
+                let rate = self.vanilla_dig_progress(i, w, &stage);
+                if let Some(task) = self.colonists[i].task.as_mut() {
+                    task.dig_rate = Some(rate);
+                }
+                rate
+            }
+        };
+        if let Some(rate) = vanilla {
+            if !(rate.is_finite() && rate > 0.0) {
+                self.fail(i, Reason::Refused(String::from("cannot be broken")), now);
+                return;
+            }
             dwell = 1;
         }
         if dwell > 0 {
@@ -3884,11 +3907,13 @@ impl Camp {
                 }),
             };
             let task = self.colonists[i].task.as_mut().expect("task checked above");
-            if task.worked < dwell * 100 {
-                task.worked += match vanilla {
-                    Some(per_tick) => (per_tick * speed * 100.0) as u32,
-                    None => (speed * 100.0) as u32,
-                };
+            if let Some(rate) = vanilla {
+                task.dug += rate * speed;
+                if task.dug < 1.0 {
+                    return;
+                }
+            } else if task.worked < dwell * 100 {
+                task.worked += (speed * 100.0) as u32;
                 // A block's last tick of work also sets it: no tick between the work and the block.
                 let build = matches!(task.kind, TaskKind::Job(ref k) if super::task_queue::queueable(k));
                 if !(build && task.worked >= dwell * 100) {
@@ -3931,6 +3956,8 @@ impl Camp {
                 task.best = f64::INFINITY;
                 task.since = now;
                 task.worked = 0;
+                task.dig_rate = None;
+                task.dug = 0.0;
                 task.rescued = false;
                 task.repathed = false;
                 if task.stages.is_empty() {
@@ -3953,6 +3980,8 @@ impl Camp {
                 // Not done yet (another hit): start the next round of work.
                 if let Some(task) = self.colonists[i].task.as_mut() {
                     task.worked = 0;
+                    task.dig_rate = None;
+                    task.dug = 0.0;
                     task.since = now;
                 }
             }
@@ -4362,6 +4391,26 @@ impl Camp {
         };
         let env = w.dig_env(id, *pos, held.as_deref())?;
         super::dig_time::progress_per_tick(&block, held.as_deref(), &env)
+    }
+
+    /// A block order that no longer stands: the colonist gives it up and stores what it fetched for it.
+    fn drop_block_order(&mut self, i: usize, w: &mut dyn World, reason: Reason, now: u64) {
+        let fetched = self.colonists[i].task.as_ref().and_then(|t| t.stages.iter().find_map(|s| match &s.action {
+            Action::Place { item, .. } => Some(item.clone()),
+            _ => None,
+        }));
+        self.fail(i, reason, now);
+        let Some(item) = fetched else { return };
+        let n = w.cargo(self.colonists[i].id).get(&item).copied().unwrap_or(0);
+        if n == 0 {
+            return;
+        }
+        let mut give = Counts::new();
+        give.insert(item, n);
+        if let Some(task) = self.plan_deposit(&give, &[], now) {
+            self.colonists[i].task = Some(task);
+            self.colonists[i].status = line!("status.foundry_settlements.storing_cargo", "Storing cargo");
+        }
     }
 
     /// The colonist's tool of `kind`: in hand already, or the best one it carries put in its hand.

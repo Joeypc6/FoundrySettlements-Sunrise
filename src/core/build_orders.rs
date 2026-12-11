@@ -96,7 +96,7 @@ pub fn missing_materials(camp: &Camp, order: &BuildOrder, stock: &Counts) -> Vec
     placement::missing_materials(&bill, stock)
 }
 
-fn order_covers(order: &BuildOrder, pos: Pos) -> bool {
+pub(crate) fn order_covers(order: &BuildOrder, pos: Pos) -> bool {
     (0..order.blueprint.parts.len()).any(|i| order.part_pos(i) == pos)
 }
 

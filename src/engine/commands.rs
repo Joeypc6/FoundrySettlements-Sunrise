@@ -157,7 +157,11 @@ fn order_cells(host: &dyn ServerHost, source: &CommandSource, cmd: &CommandInvoc
 fn block_order(host: &mut dyn ServerHost, source: &CommandSource, cells: Vec<[i32; 3]>, place: Option<String>) -> Answer {
     use crate::core::{BlockView, World as _};
     use crate::core::jobs::BlockOrderKind;
-    let me = player_of(source)?.uuid();
+    let player = player_of(source)?;
+    let me = player.uuid();
+    if player.level(&*host) != host.level(DIMENSION) {
+        return fail(tr!("message.foundry_settlements.order_overworld", "Block orders work in the overworld only."));
+    }
     let many = cells.len() > 1;
     with_view(host, source, |camp, w| {
         let (mut added, mut skipped) = (0, 0);
@@ -185,7 +189,7 @@ fn block_order(host: &mut dyn ServerHost, source: &CommandSource, cells: Vec<[i3
                 BlockOrderKind::Break { expect, .. } => ("break", short(expect).to_owned()),
                 BlockOrderKind::Place { item, .. } => ("place", short(item).to_owned()),
             };
-            match camp.add_block_order(me, at, kind) {
+            match camp.add_block_order(&*w, me, at, kind) {
                 Ok(id) => {
                     added += 1;
                     last = vec![tr!("message.foundry_settlements.order_added", "Block order #%s: %s %s at %s %s %s.", id, what, item, at[0], at[1], at[2])];
