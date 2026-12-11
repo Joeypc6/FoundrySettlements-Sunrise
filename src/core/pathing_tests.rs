@@ -630,3 +630,33 @@ fn a_goal_with_no_way_leaves_the_game_to_walk() {
     assert_eq!(walker.drive(&read, [0.5, 1.0, 0.5], [6, 1, 0], 0).0, Order::Vanilla);
     assert_eq!((walker.progressed(), walker.end()), (None, None));
 }
+
+fn iron_wall(controlled: bool) -> Land {
+    let mut land = Land::flat();
+    for z in -12..=12 {
+        land.fill([2, 1, z], [2, 2, z], &[FULL]);
+    }
+    for y in [1, 2] {
+        land.set([2, y, 0], "minecraft:iron_door", false, &[SHUT_DOOR]);
+        if controlled {
+            land.0.insert([2, y, 0], Cell::CONTROLLED_IRON_DOOR);
+        }
+    }
+    land
+}
+
+#[test]
+fn a_shut_iron_door_with_a_control_is_walked_through_and_asked_to_open() {
+    let walled = iron_wall(false);
+    assert!(walled.path([0, 1, 0], [4, 1, 0]).is_none_or(|p| !p.contains(&[2, 1, 0])));
+    let land = iron_wall(true);
+    assert!(land.path([0, 1, 0], [4, 1, 0]).is_some_and(|p| p.contains(&[2, 1, 0])));
+    let mut walker = Walker::default();
+    let read = land.read();
+    let mut knocked = false;
+    for t in 0..4u32 {
+        walker.drive(&read, [0.5 + f64::from(t) * 0.3, 1.0, 0.5], [4, 1, 0], u64::from(t));
+        knocked |= walker.take_knocks().contains(&[2, 1, 0]);
+    }
+    assert!(knocked);
+}

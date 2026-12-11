@@ -26,6 +26,8 @@ pub enum Kind {
     Door,
     /// A trapdoor it opens when it caps a ladder.
     Hatch,
+    /// A shut iron door with a lever or button in reach: passable once the colonist works it.
+    Iron,
     Climb,
     Water,
     Danger,
@@ -44,6 +46,8 @@ pub struct Cell {
 impl Cell {
     pub const AIR: Cell = Cell { kind: Kind::Plain, solid: None, shut: false };
     pub const UNKNOWN: Cell = Cell { kind: Kind::Danger, solid: None, shut: false };
+    /// A shut iron door the colonist can open from a control nearby.
+    pub const CONTROLLED_IRON_DOOR: Cell = Cell { kind: Kind::Iron, solid: None, shut: true };
 
     /// The cell of block `id` with collision `boxes` (`[min x, y, z, max x, y, z]`).
     pub fn of(id: &str, open: bool, boxes: &[[f64; 6]]) -> Cell {
@@ -209,6 +213,7 @@ impl<'a> Grid<'a> {
             cost += match cell.kind {
                 Kind::Water => 8.0,
                 Kind::Door => 1.0,
+                Kind::Iron => 4.0,
                 _ => 0.0,
             };
             out.push((p, cost));
@@ -447,6 +452,8 @@ pub struct Walker {
     progressed: u64,
     planned: Option<u64>,
     opened: Vec<Pos>,
+    /// Shut iron doors just ahead, for the engine to open with their controls.
+    knocks: Vec<Pos>,
 }
 
 impl Walker {
@@ -470,6 +477,16 @@ impl Walker {
     pub fn release(&mut self, at: Vec3) -> Vec<Pos> {
         let inside = |p: &Pos| p[0] == at[0].floor() as i32 && p[2] == at[2].floor() as i32;
         std::mem::take(&mut self.opened).into_iter().filter(|p| !inside(p)).collect()
+    }
+
+    /// The shut iron doors the colonist waits at this tick.
+    pub fn take_knocks(&mut self) -> Vec<Pos> {
+        std::mem::take(&mut self.knocks)
+    }
+
+    /// Whether `p` is within the few nodes the walker is about to enter.
+    pub fn ahead_of(&self, p: Pos) -> bool {
+        self.nodes.iter().skip(self.next.saturating_sub(1)).take(3).any(|n| *n == p)
     }
 
     fn plan(&mut self, read: &dyn Fn(Pos) -> Cell, at: Vec3, now: u64) {
@@ -574,8 +591,12 @@ impl Walker {
     fn doors(&mut self, read: &dyn Fn(Pos) -> Cell, at: Vec3) -> Vec<(Pos, bool)> {
         let ahead: Vec<Pos> = self.nodes.iter().skip(self.next.saturating_sub(1)).take(3).copied().collect();
         let mut out = Vec::new();
+        self.knocks.clear();
         for p in &ahead {
             let cell = read(*p);
+            if cell.kind == Kind::Iron && cell.shut {
+                self.knocks.push(*p);
+            }
             let wanted = match cell.kind {
                 Kind::Door => true,
                 Kind::Hatch => read(up(*p, -1)).kind == Kind::Climb,

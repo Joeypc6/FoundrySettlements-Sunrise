@@ -1,6 +1,7 @@
 //! Colonists follow the mod's own paths (`core::pathing`); the brain's walking is the fallback.
 
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 
 use mod_api::*;
@@ -18,6 +19,7 @@ struct Follow {
     swimming: bool,
     cautious: bool,
     recovery: Option<Pos>,
+    iron: IronWork,
 }
 
 static FOLLOWS: Mutex<Option<HashMap<EntityRef, Follow>>> = Mutex::new(None);
@@ -134,9 +136,15 @@ pub fn walk_with_caution(host: &mut dyn ServerHost, level: LevelRef, entity: Ent
     follow.swimming = follow.recovery.is_some();
     let recovering = follow.swimming;
     let target = follow.recovery.unwrap_or(goal);
+    NOW.store(now, Ordering::Relaxed);
     let (order, doors) = follow.walker.drive_with_traversal(&|p| cell(&*host, level, p), at, target, now, recovery_traversal(traversal, recovering));
     follow.own = follow.swimming || cautious || order != Order::Vanilla;
+    let knocks = follow.walker.take_knocks();
+    let mut iron = std::mem::take(&mut follow.iron);
+    iron.held = iron.restore.iter().map(|r| r.1).filter(|d| follow.walker.ahead_of(*d)).collect();
     follows(|m| m.insert(entity, follow));
+    iron.work(host, level, at, &knocks, now);
+    follows(|m| m.get_mut(&entity).map(|f| f.iron = iron));
     for (p, open) in doors {
         set_open(host, level, p, open);
     }
@@ -197,6 +205,8 @@ pub fn stop(host: &mut dyn ServerHost, level: LevelRef, entity: EntityRef) {
         for p in follow.walker.release(at) {
             set_open(host, level, p, false);
         }
+        follow.iron.held.clear();
+        follow.iron.work(host, level, at, &[], u64::MAX);
     }
 }
 
@@ -317,6 +327,9 @@ pub(super) fn cell(host: &dyn Host, level: LevelRef, p: Pos) -> Cell {
     }
     let Some(id) = state.block().id(host) else { return Cell::UNKNOWN };
     let open = states.metadata().is_some_and(|m| matches!(state.property(&*m, "open"), Ok(Some("true"))));
+    if id == "minecraft:iron_door" && !open && control_for(host, level, p).is_some() {
+        return Cell::CONTROLLED_IRON_DOOR;
+    }
     let boxes = match states.collision(state) {
         Some(StateCollision::Fixed(boxes) | StateCollision::Contextual(boxes)) => boxes,
         // A shape that differs by position: the mod's decals lie flat, anything else is a full block.
@@ -324,6 +337,129 @@ pub(super) fn cell(host: &dyn Host, level: LevelRef, p: Pos) -> Cell {
         _ => vec![[0.0, 0.0, 0.0, 1.0, 1.0, 1.0]],
     };
     Cell::of(id, open, &boxes)
+}
+
+const IRON_SCAN: (i32, i32) = (2, 2);
+const CACHE_TICKS: u64 = 200;
+const BUTTON_TICKS: u64 = 40;
+const GIVE_UP_USES: u8 = 4;
+const REACH: f64 = 4.4;
+
+static NOW: AtomicU64 = AtomicU64::new(0);
+type ControlCache = HashMap<Pos, (u64, Option<Pos>)>;
+static CONTROLS: Mutex<Option<ControlCache>> = Mutex::new(None);
+
+/// A lever or button for an iron door, looked up in a bounded box and remembered for a while.
+fn control_for(host: &dyn Host, level: LevelRef, door: Pos) -> Option<Pos> {
+    let now = NOW.load(Ordering::Relaxed);
+    let hit = CONTROLS.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(HashMap::new).get(&door).copied();
+    if let Some((_, found)) = hit.filter(|(at, _)| now.saturating_sub(*at) < CACHE_TICKS) {
+        return found;
+    }
+    let found = scan_control(&|p| control_kind(host, level, p).is_some(), door);
+    let mut cache = CONTROLS.lock().unwrap_or_else(|e| e.into_inner());
+    let cache = cache.get_or_insert_with(HashMap::new);
+    if cache.len() > 512 {
+        cache.clear();
+    }
+    cache.insert(door, (now, found));
+    found
+}
+
+/// The closest control to `door` within the scan box.
+fn scan_control(is_control: &dyn Fn(Pos) -> bool, door: Pos) -> Option<Pos> {
+    let mut best: Option<(i32, Pos)> = None;
+    for dx in -IRON_SCAN.0..=IRON_SCAN.0 {
+        for dz in -IRON_SCAN.0..=IRON_SCAN.0 {
+            for dy in -1..=IRON_SCAN.1 {
+                let p = [door[0] + dx, door[1] + dy, door[2] + dz];
+                let d = dx * dx + dz * dz + dy * dy;
+                if best.is_none_or(|(b, _)| d < b) && is_control(p) {
+                    best = Some((d, p));
+                }
+            }
+        }
+    }
+    best.map(|(_, p)| p)
+}
+
+/// Drops the remembered control of `door`: it did not open it.
+fn forget_control(door: Pos) {
+    let now = NOW.load(Ordering::Relaxed);
+    CONTROLS.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(HashMap::new).insert(door, (now + 3 * CACHE_TICKS, None));
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Control {
+    Lever { powered: bool },
+    Button,
+}
+
+fn control_kind(host: &dyn Host, level: LevelRef, p: Pos) -> Option<Control> {
+    let state = level.block_state(host, p)?;
+    let id = state.block().id(host)?;
+    let name = id.split_once(':').map_or(id, |(_, n)| n);
+    let lever = name == "lever";
+    if !lever && !name.ends_with("_button") {
+        return None;
+    }
+    let meta = host.block_states().metadata()?;
+    let powered = matches!(state.property(&*meta, "powered"), Ok(Some("true")));
+    Some(if lever { Control::Lever { powered } } else { Control::Button })
+}
+
+/// One colonist's lever work at iron doors: what it used, and the levers it must flip back.
+#[derive(Default)]
+struct IronWork {
+    tries: HashMap<Pos, (u64, u8)>,
+    /// Levers it switched on, with the door each opened.
+    restore: Vec<(Pos, Pos)>,
+    /// Doors its walker still has ahead.
+    held: Vec<Pos>,
+}
+
+impl IronWork {
+    fn work(&mut self, host: &mut dyn ServerHost, level: LevelRef, at: Vec3, knocks: &[Pos], now: u64) {
+        let eye = [at[0], at[1] + 1.62, at[2]];
+        let near = |c: Pos| (0..3).map(|i| (f64::from(c[i]) + 0.5 - eye[i]).powi(2)).sum::<f64>() <= REACH * REACH;
+        let held = std::mem::take(&mut self.held);
+        self.restore.retain(|&(lever, door)| {
+            let beside = (0..3).map(|i| (f64::from(door[i]) + 0.5 - at[i]).powi(2)).sum::<f64>() < 4.0;
+            if now != u64::MAX && (held.contains(&door) || beside || knocks.contains(&door)) {
+                return true;
+            }
+            let far = (0..3).map(|i| (f64::from(lever[i]) + 0.5 - eye[i]).powi(2)).sum::<f64>() > 144.0;
+            match control_kind(&*host, level, lever) {
+                Some(Control::Lever { powered: true }) if near(lever) => {
+                    let _ = super::world::use_block(host, level, eye, lever);
+                    false
+                }
+                Some(Control::Lever { powered: true }) => !far && now != u64::MAX,
+                _ => false,
+            }
+        });
+        for &door in knocks {
+            let Some(control) = control_for(&*host, level, door) else { continue };
+            let Some(kind) = control_kind(&*host, level, control) else { continue };
+            let (last, uses) = self.tries.get(&door).copied().unwrap_or((0, 0));
+            if uses >= GIVE_UP_USES {
+                forget_control(door);
+                self.tries.remove(&door);
+                continue;
+            }
+            let due = uses == 0 || (kind == Control::Button && now.saturating_sub(last) >= BUTTON_TICKS);
+            if !due || !near(control) {
+                continue;
+            }
+            if super::world::use_block(host, level, eye, control).is_ok() {
+                if matches!(kind, Control::Lever { powered: false }) && !self.restore.iter().any(|r| r.0 == control) {
+                    self.restore.push((control, door));
+                }
+                self.tries.insert(door, (now, uses + 1));
+            }
+        }
+        self.tries.retain(|d, _| knocks.contains(d));
+    }
 }
 
 pub(super) fn reachable(host: &dyn Host, level: LevelRef, at: Vec3, goal: Pos, traversal: Traversal) -> bool {
@@ -353,5 +489,18 @@ fn set_open(host: &mut dyn ServerHost, level: LevelRef, p: Pos, open: bool) {
         let Some(state) = state else { continue };
         super::world::intend_state(&*host, p, state);
         let _ = level.set_block(host, p, state, BlockUpdateFlags::CLIENTS | BlockUpdateFlags::KNOWN_SHAPE);
+    }
+}
+
+#[cfg(test)]
+mod iron_tests {
+    use super::*;
+
+    #[test]
+    fn the_closest_control_in_the_box_is_found_and_far_ones_are_not() {
+        let door = [10, 5, 10];
+        assert_eq!(scan_control(&|p| p == [12, 5, 11] || p == [11, 6, 10], door), Some([11, 6, 10]));
+        assert_eq!(scan_control(&|p| p == [13, 5, 10], door), None);
+        assert_eq!(scan_control(&|_| false, door), None);
     }
 }
