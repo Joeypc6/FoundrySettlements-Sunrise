@@ -644,6 +644,8 @@ pub struct Runtime {
     pub asks: super::colonist_requests::RequestRt,
     /// #683: when the colony next looks at its meals.
     pub diet_next: u64,
+    /// #684: when the colony next measures what it lacks.
+    pub needs_next: u64,
     /// B-corpses: graves in the camp's radius, the colonist carrying each lifted corpse, who saw which
     /// corpse when, records whose blocks are still to be taken away, the world-check cursor.
     pub graves: Vec<Pos>,
@@ -991,6 +993,9 @@ pub struct Camp {
     /// #683: the foods the colony forbids.
     #[serde(default, skip_serializing_if = "super::diet::Diet::is_empty")]
     pub diet: super::diet::Diet,
+    /// #684: how long each lack (a workshop's backlog, beds, a hospital, storage) has lasted.
+    #[serde(default, skip_serializing_if = "super::colony_needs::Needs::is_empty")]
+    pub needs: super::colony_needs::Needs,
     /// Legacy invited players: migrated to Officers in `permissions` on load, then empty (H2).
     #[serde(default)]
     pub members: Vec<u128>,
@@ -1252,6 +1257,7 @@ impl Camp {
             crafting: Default::default(),
             asks: Default::default(),
             diet: Default::default(),
+            needs: Default::default(),
             members: Vec::new(),
             claim_radius: super::claims::CLAIM_RADIUS,
             permissions: super::permissions::Permissions::defaults(),
@@ -2688,6 +2694,7 @@ impl Camp {
         self.plan_professions(w, &mut board);
         super::mine_ask::plan(self);
         self.plan_diet(w, now);
+        self.plan_needs(now);
         self.plan_electrician(w, &mut board);
         self.plan_revivals(w, &mut board);
         self.rt.board = board;

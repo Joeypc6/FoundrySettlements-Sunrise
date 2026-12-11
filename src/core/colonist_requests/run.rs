@@ -71,6 +71,14 @@ pub struct RequestRt {
     pub notices: Vec<u32>,
     /// The player whose answer asked for the mine-zone tool.
     pub mine_spot: Option<u128>,
+    /// The player whose answer asked for the build tool, and the build menu entry.
+    pub build_spot: Option<(u128, String)>,
+    /// Huts whose upgrade an answer asked for; the engine orders them with the styled blueprints.
+    pub upgrades: Vec<u32>,
+    /// A player who opened the build tool for a hut of this work wants a place suggested.
+    pub suggest: Vec<(u128, crate::core::Work)>,
+    /// Answers that could not do what they promised, for the player who gave them.
+    pub failed: Vec<(u128, crate::core::Line)>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -101,13 +109,7 @@ fn fresh_signal<'a>(camp: &'a Camp, name: &str, now: u64) -> Option<&'a Signal> 
     camp.rt.asks.signals.iter().find(|s| s.name == name && now.saturating_sub(s.at) <= SIGNAL_TTL)
 }
 
-fn buildings(camp: &Camp, building: &str) -> u32 {
-    camp.workplaces.iter().filter(|w| w.building_id() == building).count() as u32
-}
-
-fn adults(camp: &Camp) -> u32 {
-    camp.colonists.iter().filter(|c| c.prisoner.is_none() && c.child_until.is_none()).count() as u32
-}
+use super::measure::{adults, buildings};
 
 pub fn holds(camp: &Camp, condition: &Condition, now: u64) -> bool {
     match condition {
@@ -120,6 +122,8 @@ pub fn holds(camp: &Camp, condition: &Condition, now: u64) -> bool {
         Condition::Skilled { work, level } => direction::skilled(camp, work, *level),
         Condition::TraitAmong { traits } => direction::trait_among(camp, traits),
         Condition::NoDirection { rest_days } => direction::free_to_ask(camp, *rest_days, now),
+        Condition::CanHire { work } => super::measure::hire_candidate(camp, work).is_some(),
+        Condition::CanUpgrade { building } => super::measure::upgradable(camp, building).is_some(),
     }
 }
 
@@ -156,6 +160,7 @@ pub fn eligible<'a>(camp: &Camp, reg: &'a Registry, now: u64) -> Vec<&'a Request
     reg.all()
         .filter(|d| d.file.weight > 0.0)
         .filter(|d| !camp.asks.is_open(&d.id) && !camp.asks.never.contains(&d.id))
+        .filter(|d| !camp.asks.promises.iter().any(|p| p.kind == d.id))
         .filter(|d| off_cooldown(&camp.asks, d, now))
         .filter(|d| holds(camp, &d.file.condition, now))
         .filter(|d| pick_asker(camp, &d.file.asker, None).is_some())
@@ -191,7 +196,8 @@ fn mood(camp: &mut Camp, thought: &str, who: Who, asker: Option<ColonistId>, now
     }
 }
 
-fn apply(camp: &mut Camp, effects: &[Effect], asker: Option<ColonistId>, subject: &str, player: Option<u128>, now: u64) {
+fn apply(camp: &mut Camp, effects: &[Effect], asker: Option<ColonistId>, subject: &str, player: Option<u128>, now: u64) -> Vec<String> {
+    let mut prioritized = Vec::new();
     use crate::core::{mine_ask, wood_permission as wood};
     for effect in effects {
         match effect {
@@ -214,6 +220,30 @@ fn apply(camp: &mut Camp, effects: &[Effect], asker: Option<ColonistId>, subject
             Effect::ForbidFood {} if !subject.is_empty() => camp.diet.forbid(subject),
             Effect::AllowFood {} if !subject.is_empty() => camp.diet.allow(subject),
             Effect::ForbidFood {} | Effect::AllowFood {} => {}
+            Effect::OpenBuild { entry } => {
+                camp.rt.asks.build_spot = player.map(|p| (p, entry.clone()));
+                let work = entry.strip_prefix("hut:").and_then(crate::core::Work::parse);
+                camp.rt.asks.suggest.extend(player.zip(work));
+            }
+            Effect::Prioritize { building } => {
+                prioritized.push(building.clone());
+            }
+            Effect::Hire { work } => {
+                if let (Some(id), Some(work)) = (super::measure::hire_candidate(camp, work), crate::core::Work::parse(work)) {
+                    if let Err(line) = camp.hire(id, work) {
+                        camp.rt.asks.failed.extend(player.map(|p| (p, line)));
+                    }
+                } else {
+                    camp.rt.asks.failed.extend(player.map(|p| (p, crate::line!("message.foundry_settlements.ask_hire_failed", "Nobody could be hired for that job."))));
+                }
+            }
+            Effect::Upgrade { building } => {
+                if let Some(wp) = super::measure::upgradable(camp, building) {
+                    camp.rt.asks.upgrades.push(wp);
+                } else {
+                    camp.rt.asks.failed.extend(player.map(|p| (p, crate::line!("message.foundry_settlements.ask_upgrade_failed", "No hut can be upgraded right now."))));
+                }
+            }
             Effect::SetCraft { answer } => {
                 match answer.as_str() {
                     "allow" if !subject.is_empty() => camp.answer_craft(subject, Some(crate::core::craft_permission::Answer::Allowed)),
@@ -228,6 +258,7 @@ fn apply(camp: &mut Camp, effects: &[Effect], asker: Option<ColonistId>, subject
             }
         }
     }
+    prioritized
 }
 
 pub(super) fn may_answer(camp: &Camp, player: u128) -> bool {
@@ -245,14 +276,47 @@ fn settle(camp: &mut Camp, def: &RequestDef, answer: &AnswerDef, request: u32, a
     } else {
         camp.asks.never.remove(&def.id);
     }
-    apply(camp, &answer.effects, present, &subject, Some(player), now);
+    let target = answer.promise.as_ref().map(|p| Target::of(&p.goal, camp));
+    let prioritized = apply(camp, &answer.effects, present, &subject, Some(player), now);
     let mut result = Outcome::Answered;
-    if let (Some(promise), Some(_)) = (&answer.promise, present) {
-        let target = Target::of(&promise.goal, |b| buildings(camp, b));
+    if let (Some(promise), Some(target), Some(_)) = (&answer.promise, target, present) {
+        camp.asks.urgent.extend(prioritized);
         camp.asks.promises.push(Promise { request, kind: def.id.clone(), answer: answer.id.clone(), asker: asker_id, name: name.clone(), subject: subject.clone(), target, made: now, due: now + u64::from(promise.days) * DAY });
         result = Outcome::Pending;
     }
     camp.asks.push_log(LogEntry { request, kind: def.id.clone(), asker: asker_id, name, detail, subject, answer: answer.id.clone(), at: now, result });
+}
+
+/// Whether an answer is on offer now (an alternative that needs a way to do it shows only when there is one).
+pub fn offered(camp: &Camp, answer: &AnswerDef, now: u64) -> bool {
+    answer.when.as_ref().is_none_or(|c| holds(camp, c, now))
+}
+
+/// Orders of a building stop going first once no running promise is about it.
+fn release_urgent(camp: &mut Camp, target: &Target) {
+    let Some(building) = target.building() else { return };
+    if !camp.asks.promises.iter().any(|p| p.target.building() == Some(building)) {
+        camp.asks.urgent.remove(building);
+        let boosted = std::mem::take(&mut camp.asks.boosted);
+        for order in camp.orders.iter_mut().filter(|o| boosted.contains(&o.id) && o.blueprint.name.rsplit_once("_hut_").is_some_and(|(b, _)| b == building)) {
+            order.urgent = false;
+        }
+        camp.asks.boosted = boosted.into_iter().filter(|id| camp.orders.iter().any(|o| o.id == *id && o.urgent)).collect();
+    }
+}
+
+fn boost_orders(camp: &mut Camp) {
+    if camp.asks.urgent.is_empty() {
+        return;
+    }
+    let urgent = camp.asks.urgent.clone();
+    for order in camp.orders.iter_mut().filter(|o| !o.done && !o.ghosts) {
+        let building = order.blueprint.name.rsplit_once("_hut_").map(|(b, _)| b);
+        if building.is_some_and(|b| urgent.contains(b)) && !order.urgent {
+            order.urgent = true;
+            camp.asks.boosted.insert(order.id);
+        }
+    }
 }
 
 /// A player answers an open request.
@@ -262,7 +326,7 @@ pub fn answer(camp: &mut Camp, reg: &Registry, player: u128, request: u32, answe
     }
     let at = camp.asks.open.iter().position(|r| r.id == request).ok_or(RequestError::NoSuchOpen)?;
     let def = reg.get(&camp.asks.open[at].kind).ok_or(RequestError::UnknownKind)?;
-    let answer = def.answer(answer_id).ok_or(RequestError::NoSuchAnswer)?;
+    let answer = def.answer(answer_id).filter(|a| offered(camp, a, now)).ok_or(RequestError::NoSuchAnswer)?;
     let open = camp.asks.open.remove(at);
     settle(camp, def, answer, open.id, (open.asker, open.name), (open.detail, open.subject), player, now);
     Ok(())
@@ -274,7 +338,7 @@ pub fn change(camp: &mut Camp, reg: &Registry, player: u128, kind: &str, answer_
         return Err(RequestError::NotAllowed);
     }
     let def = reg.get(kind).ok_or(RequestError::UnknownKind)?;
-    let answer = def.answer(answer_id).ok_or(RequestError::NoSuchAnswer)?;
+    let answer = def.answer(answer_id).filter(|a| offered(camp, a, now)).ok_or(RequestError::NoSuchAnswer)?;
     if direction::is_direction_kind(def) {
         return Err(RequestError::NothingToChange);
     }
@@ -282,6 +346,7 @@ pub fn change(camp: &mut Camp, reg: &Registry, player: u128, kind: &str, answer_
     if let Some(at) = camp.asks.promises.iter().position(|p| p.kind == def.id) {
         let old = camp.asks.promises.remove(at);
         camp.asks.set_result(old.request, Outcome::Voided);
+        release_urgent(camp, &old.target);
     }
     let request = camp.asks.next();
     settle(camp, def, answer, request, (last.asker, last.name), (last.detail, last.subject), player, now);
@@ -303,6 +368,11 @@ fn goal_met(camp: &Camp, target: &Target) -> bool {
     match target {
         Target::Buildings { building, count } => buildings(camp, building) >= *count,
         Target::Colonists { n } => adults(camp) >= *n,
+        Target::Staffed { building, count } => super::measure::staffed(camp, building) >= *count,
+        Target::Tier { building, tier } => super::measure::tier(camp, building) >= *tier,
+        Target::Workers { work, count } => super::measure::workers(camp, work) >= *count,
+        Target::Beds { count } => super::measure::beds(camp) >= *count,
+        Target::Storage { count } => super::measure::storage(camp) >= *count,
     }
 }
 
@@ -316,6 +386,7 @@ fn settle_promises(camp: &mut Camp, reg: &Registry, now: u64) {
     for (at, outcome) in done.into_iter().rev() {
         let p = camp.asks.promises.remove(at);
         camp.asks.set_result(p.request, outcome);
+        release_urgent(camp, &p.target);
         let promise = reg.get(&p.kind).and_then(|d| d.answer(&p.answer)).and_then(|a| a.promise.as_ref());
         let effects = match (outcome, promise) {
             (Outcome::Kept, Some(pr)) => &pr.kept,
@@ -337,6 +408,9 @@ pub fn tick(camp: &mut Camp, reg: &Registry, now: u64) {
     }
     let present: Vec<ColonistId> = camp.colonists.iter().map(|c| c.id).collect();
     camp.asks.open.retain(|r| present.contains(&r.asker));
+    boost_orders(camp);
+    let ended: Vec<u32> = camp.asks.open.iter().filter(|r| reg.get(&r.kind).is_some_and(|d| d.file.ends_when_gone && !holds(camp, &d.file.condition, now))).map(|r| r.id).collect();
+    camp.asks.open.retain(|r| !ended.contains(&r.id));
     if now < camp.rt.asks.next_check {
         return;
     }

@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fmt;
 
-pub const SHIPPED: [(&str, &str); 10] = [
+pub const SHIPPED: [(&str, &str); 16] = [
     ("foundry_settlements:wood_inside", include_str!("../../../data/foundry_settlements/foundry_requests/wood_inside.json")),
     ("foundry_settlements:wood_outside", include_str!("../../../data/foundry_settlements/foundry_requests/wood_outside.json")),
     ("foundry_settlements:mine", include_str!("../../../data/foundry_settlements/foundry_requests/mine.json")),
@@ -14,12 +14,18 @@ pub const SHIPPED: [(&str, &str); 10] = [
     ("foundry_settlements:stop_food_raw", include_str!("../../../data/foundry_settlements/foundry_requests/stop_food_raw.json")),
     ("foundry_settlements:food_source", include_str!("../../../data/foundry_settlements/foundry_requests/food_source.json")),
     ("foundry_settlements:cook_hut", include_str!("../../../data/foundry_settlements/foundry_requests/cook_hut.json")),
+    ("foundry_settlements:second_forge", include_str!("../../../data/foundry_settlements/foundry_requests/second_forge.json")),
+    ("foundry_settlements:second_workshop", include_str!("../../../data/foundry_settlements/foundry_requests/second_workshop.json")),
+    ("foundry_settlements:second_tailor", include_str!("../../../data/foundry_settlements/foundry_requests/second_tailor.json")),
+    ("foundry_settlements:more_beds", include_str!("../../../data/foundry_settlements/foundry_requests/more_beds.json")),
+    ("foundry_settlements:hospital_bed", include_str!("../../../data/foundry_settlements/foundry_requests/hospital_bed.json")),
+    ("foundry_settlements:bigger_store", include_str!("../../../data/foundry_settlements/foundry_requests/bigger_store.json")),
     ("foundry_settlements:craft_template", include_str!("../../../data/foundry_settlements/foundry_requests/craft_template.json")),
 ];
 
-pub const KNOWN_CONDITIONS: [&str; 9] = ["signal", "colonists_at_least", "building_below", "all", "seen", "wealth_at_least", "skilled", "trait_among", "no_direction"];
-pub const KNOWN_EFFECTS: [&str; 9] = ["mood", "set_wood", "set_mine", "mine_spot", "set_direction", "ignore_way", "forbid_food", "allow_food", "set_craft"];
-pub const KNOWN_GOALS: [&str; 2] = ["building_count", "colonists_at_least"];
+pub const KNOWN_CONDITIONS: [&str; 11] = ["signal", "colonists_at_least", "building_below", "all", "seen", "wealth_at_least", "skilled", "trait_among", "no_direction", "can_hire", "can_upgrade"];
+pub const KNOWN_EFFECTS: [&str; 13] = ["mood", "set_wood", "set_mine", "mine_spot", "set_direction", "ignore_way", "forbid_food", "allow_food", "open_build", "prioritize", "hire", "upgrade", "set_craft"];
+pub const KNOWN_GOALS: [&str; 7] = ["building_count", "colonists_at_least", "staffed_building", "building_tier", "workers", "beds", "storage"];
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
@@ -38,6 +44,10 @@ pub enum Condition {
     TraitAmong { traits: Vec<String> },
     /// No direction runs and the last one ended `rest_days` ago.
     NoDirection { rest_days: u32 },
+    /// A free adult could take a post of `work` in a hut with room.
+    CanHire { work: String },
+    /// A hut of `building` could be upgraded now.
+    CanUpgrade { building: String },
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -65,6 +75,14 @@ pub enum Effect {
     ForbidFood {},
     /// Puts it back.
     AllowFood {},
+    /// Opens the build tool on a build menu entry (`hut:smith`, `block:minecraft:chest`) for the answering player.
+    OpenBuild { entry: String },
+    /// Open and future orders of the building go first until the promise ends.
+    Prioritize { building: String },
+    /// The best free colonist takes a post of `work`.
+    Hire { work: String },
+    /// Orders the next level of the lowest hut of `building`.
+    Upgrade { building: String },
     /// Remembers or revokes permission to craft the request's subject item.
     SetCraft { answer: String },
 }
@@ -75,6 +93,16 @@ pub enum Goal {
     /// `extra` more huts of the building than stood when the promise was made.
     BuildingCount { building: String, extra: u32 },
     ColonistsAtLeast { n: u32 },
+    /// `extra` more huts of the building that have a worker.
+    StaffedBuilding { building: String, extra: u32 },
+    /// The highest hut of the building gains `extra` levels.
+    BuildingTier { building: String, extra: u8 },
+    /// `extra` more colonists hired for the work.
+    Workers { work: String, extra: u32 },
+    /// `extra` more beds colonists sleep in.
+    Beds { extra: u32 },
+    /// `extra` more chests or barrels in the stockpile.
+    Storage { extra: u32 },
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -108,6 +136,9 @@ pub struct AnswerDef {
     pub effects: Vec<Effect>,
     #[serde(default)]
     pub promise: Option<PromiseDef>,
+    /// The answer is offered only while this holds (another way to meet the need).
+    #[serde(default)]
+    pub when: Option<Condition>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -138,6 +169,9 @@ pub struct RequestFile {
     pub weight: f64,
     #[serde(default)]
     pub cooldown_days: u32,
+    /// An open request goes away by itself once its condition no longer holds.
+    #[serde(default)]
+    pub ends_when_gone: bool,
     pub text_key: String,
     pub reason_key: String,
     pub answers: Vec<AnswerDef>,
@@ -205,6 +239,13 @@ fn check_names(id: &str, raw: &serde_json::Value) -> Result<(), LoadError> {
         return Err(LoadError::UnknownCondition { id: id.to_owned(), name });
     }
     for answer in raw.get("answers").and_then(|a| a.as_array()).into_iter().flatten() {
+        let mut whens = Vec::new();
+        if let Some(when) = answer.get("when") {
+            type_names(when, "type", &mut whens);
+        }
+        if let Some(name) = whens.into_iter().find(|n| !KNOWN_CONDITIONS.contains(&n.as_str())) {
+            return Err(LoadError::UnknownCondition { id: id.to_owned(), name });
+        }
         let mut effects = Vec::new();
         let mut goals = Vec::new();
         if let Some(list) = answer.get("effects") {
@@ -237,6 +278,8 @@ fn validate_effect(effect: &Effect) -> Result<(), String> {
             wood::Answer::parse(answer).map(drop).ok_or_else(|| format!("unknown wood answer '{answer}'"))
         }
         Effect::SetMine { answer } => crate::core::mine_ask::Answer::parse(answer).map(drop).ok_or_else(|| format!("unknown mine answer '{answer}'")),
+        Effect::Hire { work } if crate::core::Work::parse(work).is_none() => Err(format!("unknown work '{work}'")),
+        Effect::OpenBuild { entry } if entry.trim().is_empty() => Err("open_build needs an entry".into()),
         Effect::SetCraft { answer } if !matches!(answer.as_str(), "allow" | "deny" | "revoke") => Err(format!("unknown craft answer '{answer}'")),
         other => super::direction::validate_effect(other),
     }
