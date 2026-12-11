@@ -94,6 +94,32 @@ fn with_camp_claims(host: &mut dyn ServerHost, source: &CommandSource, f: impl F
     })
 }
 
+/// Orders the live block at `at` broken (`place` None) or `place`d into the empty cell.
+fn block_order(host: &mut dyn ServerHost, source: &CommandSource, at: [i32; 3], place: Option<String>) -> Answer {
+    use crate::core::{BlockView, World as _};
+    use crate::core::jobs::{BlockOrderKind, dig_tool};
+    let me = player_of(source)?.uuid();
+    with_view(host, source, |camp, w| {
+        let kind = match (&place, w.block(at)) {
+            (_, BlockView::Unloaded) => return vec![tr!("message.foundry_settlements.order_unloaded", "That block is not loaded.")],
+            (None, BlockView::Air) => return vec![tr!("message.foundry_settlements.order_nothing", "There is nothing to break there.")],
+            (None, BlockView::Block { id, .. }) => BlockOrderKind::Break { tool: Some(dig_tool(&id)), expect: id },
+            (Some(_), BlockView::Block { .. }) => return vec![tr!("message.foundry_settlements.order_occupied", "That cell is not empty.")],
+            (Some(item), BlockView::Air) => BlockOrderKind::Place { item: item.clone(), block: String::new() },
+        };
+        let (what, item) = match &kind {
+            BlockOrderKind::Break { expect, .. } => ("break", short(expect).to_owned()),
+            BlockOrderKind::Place { item, .. } => ("place", short(item).to_owned()),
+        };
+        match camp.add_block_order(me, at, kind) {
+            Ok(id) => {
+                vec![tr!("message.foundry_settlements.order_added", "Block order #%s: %s %s at %s %s %s.", id, what, item, at[0], at[1], at[2])]
+            }
+            Err(e) => vec![text(&e.line())],
+        }
+    })
+}
+
 fn overworld_time(host: &mut dyn ServerHost) -> u64 {
     host.level(DIMENSION).and_then(|l| l.game_time(&*host)).unwrap_or(0).max(0) as u64
 }
@@ -1437,6 +1463,30 @@ pub fn all() -> Vec<CommandRegistration> {
                 say(host, l);
             }
             Ok(1)
+        }),
+        Command::new("foundry order break <at:block_pos>").executes(|host, source, cmd| block_order(host, source, pos(cmd, "at").unwrap_or_default(), None)),
+        Command::new("foundry order place <item:word> <at:block_pos>").executes(|host, source, cmd| {
+            let item = word(cmd, "item").unwrap_or_default().to_owned();
+            let known = Identifier::parse(&item).ok().is_some_and(|id| host.item_key(&id).is_some());
+            if !known {
+                return fail(tr!("message.foundry_settlements.order_unknown_item", "%s is not an item.", item));
+            }
+            block_order(host, source, pos(cmd, "at").unwrap_or_default(), Some(item))
+        }),
+        Command::new("foundry order cancel <id:integer(1,1000000)>").executes(|host, source, cmd| {
+            let id = int(cmd, "id").unwrap_or(0) as u32;
+            let me = player_of(source)?.uuid();
+            with_camp(host, source, |host, camp| {
+                let Some(order) = camp.block_orders.iter().find(|o| o.id == id) else {
+                    return fail(tr!("message.foundry_settlements.no_order", "No block order #%s.", id));
+                };
+                if order.issuer != me && !camp.can(me, Action::ManageHuts) {
+                    return fail(tr!("message.foundry_settlements.order_not_yours", "Only the one who gave order #%s or a rank that manages huts may cancel it.", id));
+                }
+                camp.cancel_block_order(id);
+                say(host, tr!("message.foundry_settlements.order_cancelled", "Block order #%s cancelled.", id));
+                Ok(1)
+            })
         }),
         Command::new("foundry build <blueprint:word> <origin:block_pos> <rotation:integer(0,3)> [staging:block_pos]").executes(
             |host, source, cmd| {
