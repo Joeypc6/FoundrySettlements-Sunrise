@@ -2125,6 +2125,50 @@ fn miner_needs_a_tool_and_digs_top_layer_first() {
 }
 
 #[test]
+fn a_colonist_works_a_break_order_with_the_right_tool() {
+    use super::jobs::BlockOrderKind;
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    m.blocks.insert([3, 64, 3], BlockView::Block { id: "minecraft:stone".into(), mature: false });
+    let kind = BlockOrderKind::Break { expect: "minecraft:stone".into(), tool: Some(ToolKind::Pickaxe) };
+    camp.add_block_order(7, [3, 64, 3], kind).unwrap();
+    run(&mut camp, &mut m, 200, |_, _| false);
+    assert!(m.broken.is_empty(), "no pickaxe yet, nothing broken");
+    stock(&mut m, "minecraft:wooden_pickaxe", 1);
+    let done = run(&mut camp, &mut m, 4000, |_, m| m.broken == vec![[3, 64, 3]]);
+    assert!(done, "{:?} / {}", m.broken, camp.colonists[0].status);
+    run(&mut camp, &mut m, 100, |c, _| c.block_orders.is_empty());
+    assert!(camp.block_orders.is_empty(), "a finished order is forgotten");
+}
+
+#[test]
+fn a_cancelled_break_order_frees_the_colonist_and_leaves_the_block() {
+    use super::jobs::BlockOrderKind;
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    m.blocks.insert([3, 64, 3], BlockView::Block { id: "minecraft:stone".into(), mature: false });
+    stock(&mut m, "minecraft:wooden_pickaxe", 1);
+    let id = camp.add_block_order(7, [3, 64, 3], BlockOrderKind::Break { expect: "minecraft:stone".into(), tool: Some(ToolKind::Pickaxe) }).unwrap();
+    assert!(camp.cancel_block_order(id));
+    run(&mut camp, &mut m, 600, |_, _| false);
+    assert!(m.broken.is_empty(), "{:?}", m.broken);
+    assert!(!matches!(camp.colonists[0].task.as_ref().map(|t| &t.kind), Some(TaskKind::Job(JobKey::BlockOrder { .. }))));
+}
+
+#[test]
+fn a_break_order_is_dropped_when_another_block_stands_there() {
+    use super::jobs::BlockOrderKind;
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    m.blocks.insert([3, 64, 3], BlockView::Block { id: "minecraft:granite".into(), mature: false });
+    stock(&mut m, "minecraft:wooden_pickaxe", 1);
+    camp.add_block_order(7, [3, 64, 3], BlockOrderKind::Break { expect: "minecraft:stone".into(), tool: Some(ToolKind::Pickaxe) }).unwrap();
+    run(&mut camp, &mut m, 600, |_, _| false);
+    assert!(m.broken.is_empty(), "{:?}", m.broken);
+    assert!(camp.block_orders.is_empty(), "the stale order was forgotten");
+}
+
+#[test]
 fn smith_crafts_a_missing_tool_after_metallurgy() {
     let mut m = Mock::default();
     let mut camp = camp_with(1, &mut m);

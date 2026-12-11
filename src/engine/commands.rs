@@ -1478,13 +1478,13 @@ pub fn all() -> Vec<CommandRegistration> {
             let me = player_of(source)?.uuid();
             with_camp(host, source, |host, camp| {
                 let Some(order) = camp.block_orders.iter().find(|o| o.id == id) else {
-                    return fail(tr!("message.foundry_settlements.no_order", "No block order #%s.", id));
+                    return fail(tr!("message.foundry_settlements.no_block_order", "No block order #%s.", id));
                 };
                 if order.issuer != me && !camp.can(me, Action::ManageHuts) {
                     return fail(tr!("message.foundry_settlements.order_not_yours", "Only the one who gave order #%s or a rank that manages huts may cancel it.", id));
                 }
                 camp.cancel_block_order(id);
-                say(host, tr!("message.foundry_settlements.order_cancelled", "Block order #%s cancelled.", id));
+                say(host, tr!("message.foundry_settlements.block_order_cancelled", "Block order #%s cancelled.", id));
                 Ok(1)
             })
         }),
