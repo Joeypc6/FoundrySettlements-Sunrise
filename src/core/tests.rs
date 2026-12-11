@@ -1892,13 +1892,13 @@ fn cook_planner_prefers_food_recipes_and_leaves_building_materials_alone() {
     add(m.containers.get_mut(&STOCK).unwrap(), "minecraft:oak_planks", 3);
     add(m.containers.get_mut(&STOCK).unwrap(), "minecraft:coal", 2);
     m.registered_recipes.insert(("smoking".into(), "minecraft:beef".into()), Recipe {
-        inputs: vec![("minecraft:beef".into(), 1)], output: "minecraft:cooked_beef".into(), count: 1,
+        inputs: vec![("minecraft:beef".into(), 1)], output: "minecraft:cooked_beef".into(), count: 1, execution: None,
     });
     m.registered_recipes.insert(("smelting".into(), "minecraft:carrot".into()), Recipe {
-        inputs: vec![("minecraft:carrot".into(), 1)], output: "minecraft:baked_potato".into(), count: 1,
+        inputs: vec![("minecraft:carrot".into(), 1)], output: "minecraft:baked_potato".into(), count: 1, execution: None,
     });
     m.registered_recipes.insert(("smoking".into(), "minecraft:oak_planks".into()), Recipe {
-        inputs: vec![("minecraft:oak_planks".into(), 1)], output: "minecraft:cooked_beef".into(), count: 1,
+        inputs: vec![("minecraft:oak_planks".into(), 1)], output: "minecraft:cooked_beef".into(), count: 1, execution: None,
     });
     camp.rt.stations = vec![smoker];
     let mut board = Vec::new();
@@ -1918,7 +1918,7 @@ fn cook_planner_prefers_food_recipes_and_leaves_building_materials_alone() {
 
     stock(&mut m, "minecraft:rabbit", 3);
     m.registered_recipes.insert(("smoking".into(), "minecraft:rabbit".into()), Recipe {
-        inputs: vec![("minecraft:rabbit".into(), 1)], output: "minecraft:cooked_rabbit".into(), count: 1,
+        inputs: vec![("minecraft:rabbit".into(), 1)], output: "minecraft:cooked_rabbit".into(), count: 1, execution: None,
     });
     board.clear();
     camp.plan_cooking(&m, &mut board);
@@ -1951,7 +1951,7 @@ fn smith_planner_reloads_with_leftover_fuel_and_keeps_cooked_food() {
     m.containers.insert(furnace, Counts::from([("minecraft:coal".into(), 2)]));
     add(m.containers.get_mut(&STOCK).unwrap(), "minecraft:iron_ore", 3);
     m.registered_recipes.insert(("smelting".into(), "minecraft:iron_ore".into()), Recipe {
-        inputs: vec![("minecraft:iron_ore".into(), 1)], output: "minecraft:iron_ingot".into(), count: 1,
+        inputs: vec![("minecraft:iron_ore".into(), 1)], output: "minecraft:iron_ingot".into(), count: 1, execution: None,
     });
     camp.rt.smelters = vec![furnace];
     let mut board = Vec::new();
