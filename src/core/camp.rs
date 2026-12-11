@@ -433,6 +433,9 @@ pub struct Colonist {
     /// TS2: a food poisoning in progress.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub poison: Option<super::poison::Poison>,
+    /// #683: the last meals and the foods that made this colonist sick.
+    #[serde(default, skip_serializing_if = "super::diet::MealLog::is_empty")]
+    pub meal_log: super::diet::MealLog,
     /// TS4: the body part in the hand (one at most; it is not a container and Cargo takes no parts).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hand: Option<super::part_spoil::HeldPart>,
@@ -641,6 +644,8 @@ pub struct Runtime {
     pub craft_asked: std::collections::BTreeSet<String>,
     pub craft_cache: HashMap<String, Vec<super::craft_permission::Candidate>>,
     pub asks: super::colonist_requests::RequestRt,
+    /// #683: when the colony next looks at its meals.
+    pub diet_next: u64,
     /// B-corpses: graves in the camp's radius, the colonist carrying each lifted corpse, who saw which
     /// corpse when, records whose blocks are still to be taken away, the world-check cursor.
     pub graves: Vec<Pos>,
@@ -985,6 +990,9 @@ pub struct Camp {
     /// #682: colonists' requests, promises and their log.
     #[serde(default, skip_serializing_if = "super::colonist_requests::RequestBook::is_empty")]
     pub asks: super::colonist_requests::RequestBook,
+    /// #683: the foods the colony forbids.
+    #[serde(default, skip_serializing_if = "super::diet::Diet::is_empty")]
+    pub diet: super::diet::Diet,
     /// Legacy invited players: migrated to Officers in `permissions` on load, then empty (H2).
     #[serde(default)]
     pub members: Vec<u128>,
@@ -1245,6 +1253,7 @@ impl Camp {
             mining: Default::default(),
             crafting: Default::default(),
             asks: Default::default(),
+            diet: Default::default(),
             members: Vec::new(),
             claim_radius: super::claims::CLAIM_RADIUS,
             permissions: super::permissions::Permissions::defaults(),
@@ -1482,6 +1491,7 @@ impl Camp {
             ops: Vec::new(),
             exposure: Default::default(),
             poison: None,
+            meal_log: Default::default(),
             hand: None,
             burning: None,
             bitten: None,
@@ -2085,6 +2095,7 @@ impl Camp {
         self.rt.colony_chest_scan.refresh(&mut self.colony_chests, &claim, w, now);
         if std::mem::take(&mut self.rt.replan) || self.rt.last_plan.is_none_or(|t| now >= t + PLAN_EVERY || now < t) {
             self.rt.last_plan = Some(now);
+            self.convert_vanilla_beds(w);
             self.plan(w);
         }
         self.step_iceboxes(w);
@@ -2678,6 +2689,7 @@ impl Camp {
         self.refresh_animal_min_handling(w);
         self.plan_professions(w, &mut board);
         super::mine_ask::plan(self);
+        self.plan_diet(w, now);
         self.plan_electrician(w, &mut board);
         self.plan_revivals(w, &mut board);
         self.rt.board = board;
@@ -3323,9 +3335,9 @@ impl Camp {
         }
     }
 
-    fn plan_cooking(&mut self, w: &dyn World, board: &mut Vec<Job>) {
+    pub(crate) fn plan_cooking(&mut self, w: &dyn World, board: &mut Vec<Job>) {
         let jelly_cook = super::infest::jelly::cook_recipe();
-        let meals: u32 = COOKABLE.iter().map(|(_, out)| self.stock(w, out)).sum::<u32>() + self.stock(w, "minecraft:bread");
+        let meals: u32 = COOKABLE.iter().map(|(_, out)| out).chain(["minecraft:bread"].iter()).filter(|out| !self.diet.forbids(out)).map(|out| self.stock(w, out)).sum();
         for &station in &self.rt.stations {
             let Some(inside) = w.container(station) else { continue };
             if let Some((out, &n)) = inside.iter().find(|(i, _)| COOKABLE.iter().copied().chain(jelly_cook).any(|(_, o)| o == *i)) {
@@ -3340,7 +3352,7 @@ impl Camp {
             if meals >= self.meal_target || loaded {
                 continue;
             }
-            let raw = COOKABLE.iter().copied().chain(jelly_cook).map(|(r, _)| r).find(|r| self.stock(w, r) > 0);
+            let raw = COOKABLE.iter().copied().chain(jelly_cook).filter(|(_, out)| !self.diet.forbids(out)).map(|(r, _)| r).find(|r| self.stock(w, r) > 0);
             let fuel = FUELS.iter().find(|f| self.stock(w, f) > 0 || inside.contains_key(**f));
             if let (Some(raw), Some(fuel)) = (raw, fuel) {
                 board.push(Job {
@@ -4805,10 +4817,7 @@ impl Camp {
                     assigned += 1;
                     continue;
                 }
-                let s = &self.colonists[i].status;
-                if !(s.key.starts_with("status.foundry_settlements.no_") || s.key == "status.foundry_settlements.waiting_for" || s.key == "status.foundry_settlements.missing_part" || s.key == "status.foundry_settlements.part_rotten") {
-                    self.colonists[i].status = idle();
-                }
+                self.note_idle(i);
                 continue;
             };
             // Carrying things the next job doesn't use: put them away first. Materials the open orders
@@ -5277,7 +5286,8 @@ impl Camp {
     /// last, but is still food the camp has; after a failed walk to eat, it waits [`BACKOFF_TICKS`].
     pub(crate) fn plan_eat(&mut self, i: usize, w: &dyn World, now: u64) -> Option<Task> {
         let id = self.colonists[i].id;
-        if let Some(item) = w.cargo(id).keys().find(|k| nutrition(k).is_some()).cloned() {
+        let hunger = self.colonists[i].hunger;
+        if let Some(item) = w.cargo(id).keys().find(|k| nutrition(k).is_some() && super::diet::takes(self, k, hunger)).cloned() {
             let here = w.colonist_pos(id)?;
             let at = block_of(here);
             return Some(Task::new(TaskKind::Eat, vec![Stage::new(at, Action::Eat { item })], vec![], now));
@@ -5288,7 +5298,7 @@ impl Camp {
             .food_supply_containers(w)
             .into_iter()
             .flat_map(|p| w.container(p).unwrap_or_default().into_keys().map(move |k| (p, k)))
-            .filter(|(p, k)| nutrition(k).is_some() && self.available(w, *p, k) > 0)
+            .filter(|(p, k)| nutrition(k).is_some() && super::diet::takes(self, k, hunger) && self.available(w, *p, k) > 0)
             .min_by_key(|(p, k)| (blocked(*p), !self.rt.stockpiles.contains(p), manhattan(*p, near), u32::MAX - nutrition(k).unwrap_or(0)))?;
         if blocked(src) && self.rt.eat_retry.get(&id).is_some_and(|&until| now < until) {
             return None;

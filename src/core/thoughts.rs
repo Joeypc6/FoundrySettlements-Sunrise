@@ -250,6 +250,7 @@ pub const KNOWN: &[&ThoughtDef] = &[
     super::colonist_requests::direction::THOUGHTS[0],
     super::colonist_requests::direction::THOUGHTS[1],
     super::colonist_requests::direction::THOUGHTS[2],
+    &super::diet::ATE_FORBIDDEN,
 ];
 
 pub fn find(key: &str) -> Option<&'static ThoughtDef> {

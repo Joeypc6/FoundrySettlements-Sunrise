@@ -22,6 +22,9 @@ pub struct OpenRequest {
     /// A lang key for the `%s` after the name (the missing material); may be empty.
     #[serde(default)]
     pub detail: String,
+    /// What the request is about (a food's item id); may be empty.
+    #[serde(default)]
+    pub subject: String,
     pub raised: u64,
 }
 
@@ -48,6 +51,8 @@ pub struct Promise {
     pub answer: String,
     pub asker: ColonistId,
     pub name: String,
+    #[serde(default)]
+    pub subject: String,
     pub target: Target,
     pub made: u64,
     pub due: u64,
@@ -73,6 +78,8 @@ pub struct LogEntry {
     pub name: String,
     #[serde(default)]
     pub detail: String,
+    #[serde(default)]
+    pub subject: String,
     pub answer: String,
     pub at: u64,
     pub result: Outcome,

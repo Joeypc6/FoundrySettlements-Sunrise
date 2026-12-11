@@ -207,11 +207,13 @@ impl Camp {
         let sick = meal.is_some_and(|m| m.poisoned) || self.colonists[i].body_rng.chance(p_raw(item));
         if sick {
             self.poison_colonist(i, now);
+            self.colonists[i].meal_log.fell_sick(item, now);
         }
         if self.rt.rules.food_rebalance && super::food::gives_raw_mood_penalty(item) {
             let c = &mut self.colonists[i];
             c.thoughts.add(&super::food::ATE_RAW_FOOD, now, &c.traits);
         }
+        self.remember_meal(i, item, now);
     }
 
     /// Work speed multiplier of the colonist's poisoning (manipulation x consciousness).

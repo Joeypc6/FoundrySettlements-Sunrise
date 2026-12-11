@@ -56,6 +56,8 @@ pub struct Signal {
     pub who: Option<ColonistId>,
     /// A lang key for the request's second `%s`; may be empty.
     pub detail: String,
+    /// What the reason is about (a food's item id); may be empty.
+    pub subject: String,
     pub at: u64,
 }
 
@@ -79,13 +81,19 @@ pub enum RequestError {
     NoAsker,
     AlreadyOpen,
     NothingToChange,
+    NotAFood,
 }
 
 /// Records why a colony wants something; the same name replaces the last signal.
 pub fn raise_signal(camp: &mut Camp, name: &str, who: Option<ColonistId>, detail: &str, now: u64) {
+    raise_signal_for(camp, name, who, detail, "", now);
+}
+
+/// Like [`raise_signal`], for a reason about one thing (`subject`, such as a food's item id).
+pub fn raise_signal_for(camp: &mut Camp, name: &str, who: Option<ColonistId>, detail: &str, subject: &str, now: u64) {
     let rt = &mut camp.rt.asks;
     rt.signals.retain(|s| s.name != name);
-    rt.signals.push(Signal { name: name.to_owned(), who, detail: detail.to_owned(), at: now });
+    rt.signals.push(Signal { name: name.to_owned(), who, detail: detail.to_owned(), subject: subject.to_owned(), at: now });
 }
 
 fn fresh_signal<'a>(camp: &'a Camp, name: &str, now: u64) -> Option<&'a Signal> {
@@ -157,7 +165,7 @@ fn raise(camp: &mut Camp, def: &RequestDef, now: u64) -> Option<u32> {
     let signal = first_signal(&def.file.condition).and_then(|n| fresh_signal(camp, n, now)).cloned();
     let (asker, name) = pick_asker(camp, &def.file.asker, signal.as_ref().and_then(|s| s.who))?;
     let id = camp.asks.next();
-    camp.asks.open.push(OpenRequest { id, kind: def.id.clone(), asker, name, detail: signal.map(|s| s.detail).unwrap_or_default(), raised: now });
+    camp.asks.open.push(OpenRequest { id, kind: def.id.clone(), asker, name, detail: signal.as_ref().map(|s| s.detail.clone()).unwrap_or_default(), subject: signal.map(|s| s.subject).unwrap_or_default(), raised: now });
     camp.asks.last.insert(def.id.clone(), now);
     camp.asks.last_any = Some(now);
     camp.rt.asks.notices.push(id);
@@ -182,7 +190,7 @@ fn mood(camp: &mut Camp, thought: &str, who: Who, asker: Option<ColonistId>, now
     }
 }
 
-fn apply(camp: &mut Camp, effects: &[Effect], asker: Option<ColonistId>, player: Option<u128>, now: u64) {
+fn apply(camp: &mut Camp, effects: &[Effect], asker: Option<ColonistId>, subject: &str, player: Option<u128>, now: u64) {
     use crate::core::{mine_ask, wood_permission as wood};
     for effect in effects {
         match effect {
@@ -202,6 +210,9 @@ fn apply(camp: &mut Camp, effects: &[Effect], asker: Option<ColonistId>, player:
                 direction::start(camp, direction, lost, now);
             }
             Effect::IgnoreWay { direction } => direction::ignore(camp, direction, now),
+            Effect::ForbidFood {} if !subject.is_empty() => camp.diet.forbid(subject),
+            Effect::AllowFood {} if !subject.is_empty() => camp.diet.allow(subject),
+            Effect::ForbidFood {} | Effect::AllowFood {} => {}
         }
     }
 }
@@ -212,7 +223,8 @@ pub(super) fn may_answer(camp: &Camp, player: u128) -> bool {
 
 /// Carries out `answer`: its effects, the kind's refusal state and, for an accept with a promise, the promise.
 #[allow(clippy::too_many_arguments)]
-fn settle(camp: &mut Camp, def: &RequestDef, answer: &AnswerDef, request: u32, asker: (ColonistId, String), detail: String, player: u128, now: u64) {
+fn settle(camp: &mut Camp, def: &RequestDef, answer: &AnswerDef, request: u32, asker: (ColonistId, String), what: (String, String), player: u128, now: u64) {
+    let (detail, subject) = what;
     let (asker_id, name) = asker;
     let present = camp.colonists.iter().any(|c| c.id == asker_id).then_some(asker_id);
     if answer.kind == AnswerKind::Never {
@@ -220,14 +232,14 @@ fn settle(camp: &mut Camp, def: &RequestDef, answer: &AnswerDef, request: u32, a
     } else {
         camp.asks.never.remove(&def.id);
     }
-    apply(camp, &answer.effects, present, Some(player), now);
+    apply(camp, &answer.effects, present, &subject, Some(player), now);
     let mut result = Outcome::Answered;
     if let (Some(promise), Some(_)) = (&answer.promise, present) {
         let target = Target::of(&promise.goal, |b| buildings(camp, b));
-        camp.asks.promises.push(Promise { request, kind: def.id.clone(), answer: answer.id.clone(), asker: asker_id, name: name.clone(), target, made: now, due: now + u64::from(promise.days) * DAY });
+        camp.asks.promises.push(Promise { request, kind: def.id.clone(), answer: answer.id.clone(), asker: asker_id, name: name.clone(), subject: subject.clone(), target, made: now, due: now + u64::from(promise.days) * DAY });
         result = Outcome::Pending;
     }
-    camp.asks.push_log(LogEntry { request, kind: def.id.clone(), asker: asker_id, name, detail, answer: answer.id.clone(), at: now, result });
+    camp.asks.push_log(LogEntry { request, kind: def.id.clone(), asker: asker_id, name, detail, subject, answer: answer.id.clone(), at: now, result });
 }
 
 /// A player answers an open request.
@@ -239,7 +251,7 @@ pub fn answer(camp: &mut Camp, reg: &Registry, player: u128, request: u32, answe
     let def = reg.get(&camp.asks.open[at].kind).ok_or(RequestError::UnknownKind)?;
     let answer = def.answer(answer_id).ok_or(RequestError::NoSuchAnswer)?;
     let open = camp.asks.open.remove(at);
-    settle(camp, def, answer, open.id, (open.asker, open.name), open.detail, player, now);
+    settle(camp, def, answer, open.id, (open.asker, open.name), (open.detail, open.subject), player, now);
     Ok(())
 }
 
@@ -259,8 +271,19 @@ pub fn change(camp: &mut Camp, reg: &Registry, player: u128, kind: &str, answer_
         camp.asks.set_result(old.request, Outcome::Voided);
     }
     let request = camp.asks.next();
-    settle(camp, def, answer, request, (last.asker, last.name), last.detail, player, now);
+    settle(camp, def, answer, request, (last.asker, last.name), (last.detail, last.subject), player, now);
     Ok(())
+}
+
+/// A player allows or forbids one food for the colony.
+pub fn toggle_food(camp: &mut Camp, player: u128, item: &str) -> Result<bool, RequestError> {
+    if !may_answer(camp, player) {
+        return Err(RequestError::NotAllowed);
+    }
+    if !crate::core::food::FOODS.iter().any(|f| f.id == item && f.colonist_edible) {
+        return Err(RequestError::NotAFood);
+    }
+    Ok(camp.diet.toggle(item))
 }
 
 fn goal_met(camp: &Camp, target: &Target) -> bool {
@@ -286,7 +309,7 @@ fn settle_promises(camp: &mut Camp, reg: &Registry, now: u64) {
             (Outcome::Broken, Some(pr)) => &pr.broken,
             _ => continue,
         };
-        apply(camp, effects, Some(p.asker), None, now);
+        apply(camp, effects, Some(p.asker), &p.subject, None, now);
     }
 }
 
