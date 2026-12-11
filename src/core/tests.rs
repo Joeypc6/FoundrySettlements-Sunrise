@@ -1449,7 +1449,7 @@ fn builder_waits_with_a_reason_when_stock_is_missing() {
     let mut camp = camp_with(1, &mut m);
     camp.add_order(Blueprint::named("workshop").unwrap(), [0, 64, 0], 0, None).unwrap();
     run(&mut camp, &mut m, 200, |_, _| false);
-    assert_eq!(camp.colonists[0].status.to_english(), "Waiting for oak_planks");
+    assert_eq!(camp.colonists[0].status.to_english(), "Waiting for Oak Planks");
     assert!(camp.orders[0].blueprint.parts.iter().all(|_| true));
 }
 
@@ -2811,7 +2811,7 @@ fn mod_buildings_load_only_with_their_mod() {
 #[test]
 fn lines_render_english_and_nest() {
     let l = crate::line!("x.y", "%s: %s (%s)", "Ada", Reason::WaitingFor("minecraft:wooden_hoe".into()).line(), 3u32);
-    assert_eq!(l.to_english(), "Ada: Waiting for wooden_hoe (3)");
+    assert_eq!(l.to_english(), "Ada: Waiting for Wooden Hoe (3)");
     assert_eq!(Reason::NoTool("hoe".into()).to_string(), "No Tool (hoe)");
     assert_eq!(Reason::Refused("gone".into()).line().to_english(), "Refused: gone");
     assert_eq!(Line::joined(vec![Work::Farm.title_line(), Work::Cook.title_line()], ", ").to_english(), "Farmer, Cook");

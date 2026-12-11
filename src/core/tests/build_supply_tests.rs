@@ -508,3 +508,58 @@ fn warehouse_container_serves_as_colony_stock_without_stockpile_zone() {
     assert_eq!(camp.order_reserved(id, "foundry_settlements:single_bed"), 1);
     assert!(camp.order_missing(id).is_empty());
 }
+
+const PLANKS: &str = "minecraft:oak_planks";
+
+fn loose_planks(handle: u64, pos: Vec3, count: u32) -> Loose {
+    Loose { handle, item: PLANKS.into(), count, pos }
+}
+
+#[test]
+fn ground_stock_counts_only_unclaimed_stacks_on_stockpile_cells() {
+    let mut m = Mock::default();
+    let camp = camp_with(1, &mut m);
+    m.loose = vec![loose_planks(1, [10.5, 64.0, 10.5], 3), loose_planks(2, [30.5, 64.0, 30.5], 9)];
+    assert_eq!(camp.ground_available(&m, PLANKS), 3);
+    assert_eq!(camp.ground_source(&m, PLANKS, [10, 64, 10]).map(|l| l.handle), Some(1));
+    let mut camp = camp;
+    camp.rt.claims.insert(JobKey::Collect { handle: 1 }, camp.colonists[0].id);
+    assert_eq!(camp.ground_available(&m, PLANKS), 0);
+}
+
+#[test]
+fn order_is_not_waiting_when_the_planks_lie_on_the_stockpile() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    camp.colonists[0].priorities.set(Work::Build, 1);
+    flat_floor(&mut m, [0, 64, 0], [20, 64, 20]);
+    m.loose = vec![loose_planks(1, [10.5, 64.0, 10.5], 1)];
+    let id = camp.place_order(planks_bp(1), [8, 64, 8], 0, None, &[], None).unwrap();
+    run_ticks(&mut camp, &mut m, 60);
+    assert!(!camp.order_waiting(id));
+    run_ticks(&mut camp, &mut m, 500);
+    assert!(camp.orders.iter().find(|o| o.id == id).unwrap().done);
+    assert_eq!(m.block([8, 64, 8]).id(), Some(PLANKS));
+}
+
+#[test]
+fn cancelled_order_releases_its_stock_and_task_reservations() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    camp.colonists[0].priorities.set(Work::Build, 1);
+    flat_floor(&mut m, [0, 64, 0], [20, 64, 20]);
+    add(m.containers.get_mut(&STOCK).unwrap(), PLANKS, 4);
+    camp.rt.stockpiles = vec![STOCK];
+    let id = camp.place_order(planks_bp(4), [8, 64, 8], 0, None, &[], None).unwrap();
+    run_ticks(&mut camp, &mut m, 3);
+    assert!(camp.rt.build_supply.reserved_at(STOCK, PLANKS) > 0 || camp.rt.reserved.contains_key(&(STOCK, PLANKS.to_owned())));
+    assert!(camp.cancel_order(id));
+    assert_eq!(camp.rt.build_supply.reserved_at(STOCK, PLANKS), 0);
+    assert!(!camp.rt.reserved.contains_key(&(STOCK, PLANKS.to_owned())), "an aborted job frees its reservation");
+    assert_eq!(camp.available(&m, STOCK, PLANKS), 4);
+}
+
+#[test]
+fn waiting_status_shows_the_item_display_name() {
+    assert_eq!(Reason::WaitingFor(PLANKS.into()).line().to_english(), "Waiting for Oak Planks");
+}

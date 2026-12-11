@@ -2017,7 +2017,7 @@ impl Camp {
     }
 
     pub(crate) fn stock_for_order(&self, w: &dyn World, item: &str, order: Option<u32>) -> u32 {
-        self.supply_containers(w).into_iter().map(|p| self.available_for_order(w, p, item, order)).sum()
+        self.supply_containers(w).into_iter().map(|p| self.available_for_order(w, p, item, order)).sum::<u32>().saturating_add(self.ground_available(w, item))
     }
 
     pub fn order_missing(&self, order_id: u32) -> &[(String, u32)] {
@@ -2905,6 +2905,10 @@ impl Camp {
         let mut order_indices: Vec<usize> = (0..self.orders.len()).collect();
         order_indices.sort_by_key(|&o| (std::cmp::Reverse(self.orders[o].rank()), self.orders[o].id));
         let mut resumed_orders: Vec<(u32, Vec<String>)> = Vec::new();
+        let mut ground_left: HashMap<String, u32> = HashMap::new();
+        for l in self.ground_stock(w) {
+            *ground_left.entry(l.item).or_default() += l.count;
+        }
         for o in order_indices {
             if self.orders[o].done {
                 continue;
@@ -3014,6 +3018,13 @@ impl Camp {
                     }
                     let take = avail.min(left);
                     order_reserved.push((p, item.clone(), take));
+                    left -= take;
+                    got += take;
+                }
+                // Stacks lying on a stockpile zone count too; builders fetch them with a pickup stage.
+                if let Some(g) = ground_left.get_mut(&item).filter(|g| **g > 0 && left > 0) {
+                    let take = (*g).min(left);
+                    *g -= take;
                     left -= take;
                     got += take;
                 }
@@ -5099,7 +5110,12 @@ impl Camp {
                         _ => vec![],
                     };
                     // In stock but out of this colonist's reach reads as no path, not as missing.
-                    let (src, n) = self.source_for_order(w, item, *pos, &staging, job_order_id).ok_or_else(|| if self.stock_for_order(w, item, job_order_id) > 0 { Reason::NoPath } else { Reason::WaitingFor(item.clone()) })?;
+                    let source = self.source_for_order(w, item, *pos, &staging, job_order_id);
+                    if source.is_none() {
+                        let l = self.ground_source(w, item, *pos).ok_or_else(|| if self.stock_for_order(w, item, job_order_id) > 0 { Reason::NoPath } else { Reason::WaitingFor(item.clone()) })?;
+                        stages.push(Stage::new(block_of(l.pos), Action::PickUp { handle: l.handle }));
+                    }
+                    if let Some((src, n)) = source {
                     // As much as the order still needs, and while there the other materials it will
                     // want: MineColonies' builders carry their building's list, not one handful. While
                     // a deliverer brings them to the staging chest, a handful from the stockpile does.
@@ -5121,6 +5137,7 @@ impl Camp {
                             break;
                         }
                     }
+                    }
                 }
                 let stand = self.stand_spot(w, *pos, *stand, i);
                 stages.push(Stage::timed(stand, Action::Place { pos: *pos, item: item.clone(), block: block.clone(), yaw: *yaw, props: props.clone() }, self.build_dwell(i, false)));
@@ -5141,11 +5158,21 @@ impl Camp {
             Detail::Deliver { item, count, to } => {
                 let level = self.colonists[i].skill(Work::Haul);
                 let mut room = people::carry(level) + if self.research.has("Logistics") { 8 } else { 0 };
-                let (src, n) = self.source_for_order(w, item, *to, &[], job_order_id).ok_or_else(|| Reason::WaitingFor(item.clone()))?;
-                let n = n.min(*count).min(room);
+                let (src, n) = match self.source_for_order(w, item, *to, &[], job_order_id) {
+                    Some((src, n)) => {
+                        let n = n.min(*count).min(room);
+                        stages.push(self.supply_take_stage(w, src, item.clone(), n));
+                        reserved.push((src, item.clone(), n));
+                        (src, n)
+                    }
+                    None => {
+                        let l = self.ground_source(w, item, *to).ok_or_else(|| Reason::WaitingFor(item.clone()))?;
+                        let at = block_of(l.pos);
+                        stages.push(Stage::new(at, Action::PickUp { handle: l.handle }));
+                        (at, l.count.min(*count).min(room))
+                    }
+                };
                 room -= n;
-                stages.push(self.supply_take_stage(w, src, item.clone(), n));
-                reserved.push((src, item.clone(), n));
                 let mut puts = vec![Stage::new(*to, Action::Put { to: *to, face: Face::Up, item: item.clone(), count: n })];
                 // Combined hauls: other open deliveries to the same place from the same container.
                 let others: Vec<Job> = self

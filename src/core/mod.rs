@@ -38,6 +38,7 @@ pub mod building;
 pub mod burns;
 pub mod camp;
 pub mod attack_speed;
+pub mod ground_stock;
 pub mod loose_items;
 // KIDNAP (begin)
 pub mod births;
@@ -807,7 +808,7 @@ impl Reason {
         match self {
             Reason::NoPath => Line::new("status.foundry_settlements.no_path", "No Path"),
             Reason::NoTool(t) => Line::new("status.foundry_settlements.no_tool", "No Tool (%s)").with(short(t)),
-            Reason::WaitingFor(i) => Line::new("status.foundry_settlements.waiting_for", "Waiting for %s").with(short(i)),
+            Reason::WaitingFor(i) => Line::new("status.foundry_settlements.waiting_for", "Waiting for %s").with(craft_permission::title(i)),
             Reason::NoStorageSpace => Line::new("status.foundry_settlements.no_storage_space", "No Storage Space"),
             Reason::Protected => Line::new("status.foundry_settlements.protected", "Protected"),
             Reason::Unloaded => Line::new("status.foundry_settlements.site_unloaded", "Site Unloaded"),
