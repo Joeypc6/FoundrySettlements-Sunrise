@@ -543,7 +543,7 @@ pub fn tailor_recipes() -> &'static [Recipe] {
             for (material, input) in [(Material::Cloth, "minecraft:string"), (Material::Wool, "minecraft:white_wool"), (Material::Leather, "minecraft:leather")] {
                 // Cloth takes four string to a piece of cloth; wool and leather are used as they are.
                 let count = if material == Material::Cloth { n * 2 } else { (n / 2).max(1) };
-                v.push(Recipe { inputs: vec![(input.to_string(), count)], output: kind.item_id(material), count: 1 });
+                v.push(Recipe { inputs: vec![(input.to_string(), count)], output: kind.item_id(material), count: 1, execution: None });
             }
         }
         v
