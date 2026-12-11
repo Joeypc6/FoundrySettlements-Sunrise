@@ -100,3 +100,15 @@ fn thought_labels() {
     assert_eq!(thought_label(-5), "Unsightly environment");
     assert_eq!(thought_label(0), "");
 }
+
+#[test]
+fn the_royal_bed_adds_room_beauty() {
+    for side in ["left", "right"] {
+        let id = format!("foundry_settlements:royal_bed_{side}");
+        assert_eq!(beauty_of(&id, None), 3.0);
+        assert!(beauty_of(&id, None) > beauty_of("foundry_settlements:double_bed_left", None));
+    }
+    let plain = ["minecraft:stone"; 8];
+    let furnished = ["minecraft:stone", "minecraft:stone", "minecraft:stone", "minecraft:stone", "foundry_settlements:royal_bed_left", "foundry_settlements:royal_bed_right", "foundry_settlements:royal_bed_left", "foundry_settlements:royal_bed_right"];
+    assert!(area_beauty(furnished.into_iter()) > area_beauty(plain.into_iter()));
+}

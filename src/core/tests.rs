@@ -7,8 +7,56 @@ use super::jobs::{self, JobKey};
 use super::*;
 use std::collections::HashMap;
 
+#[test]
+fn shipped_native_bindings_preserve_vanilla_melee_ranking() {
+    let json = include_str!("../../data/foundry_settlements/foundry_weapon_bindings/vanilla.json");
+    let rows: Vec<serde_json::Value> = serde_json::from_str(json).unwrap();
+    let mut world = Mock::default();
+    let mut profiles = weapon_profiles::Registry::default();
+    for (name, json) in [
+        ("vanilla_melee_cut", include_str!("../../data/foundry_settlements/foundry_weapons/vanilla_melee_cut.json")),
+        ("vanilla_melee_stab", include_str!("../../data/foundry_settlements/foundry_weapons/vanilla_melee_stab.json")),
+        ("vanilla_melee_blunt", include_str!("../../data/foundry_settlements/foundry_weapons/vanilla_melee_blunt.json")),
+        ("vanilla_ranged_stab", include_str!("../../data/foundry_settlements/foundry_weapons/vanilla_ranged_stab.json")),
+    ] {
+        profiles.insert_json(&format!("foundry_settlements:{name}"), json, |_| true).unwrap();
+    }
+    for row in &rows {
+        assert!(profiles.for_item(row["item"].as_str().unwrap()).is_none());
+    }
+    let ranks = |world: &Mock| rows.iter().map(|row| camp::melee_rank(world, row["item"].as_str().unwrap())).collect::<Vec<_>>();
+    let before = ranks(&world);
+    profiles.insert_bindings_json(json).unwrap();
+    // Composes the registry and core mock; engine resolver coverage is in weapon_profiles tests.
+    for row in &rows {
+        let item = row["item"].as_str().unwrap();
+        assert!(profiles.raw_profile_for_item(item).is_some(), "{item}");
+        if profiles.for_item(item).is_some() {
+            world.melee_ranks.insert(item.to_owned(), 99);
+        }
+    }
+    let after = ranks(&world);
+    assert_eq!(before, after);
+    for row in &rows {
+        let item = row["item"].as_str().unwrap();
+        assert!(profiles.for_item(item).is_none(), "{item}");
+    }
+    for (item, expected) in [("minecraft:wooden_sword", Some(1)), ("minecraft:iron_axe", Some(4)), ("minecraft:netherite_sword", Some(7)), ("minecraft:iron_pickaxe", None), ("minecraft:iron_spear", None), ("minecraft:bow", None), ("minecraft:trident", None), ("minecraft:mace", None)] {
+        assert_eq!(camp::melee_rank(&world, item), expected, "{item}");
+    }
+    let ordered = |ranks: &[Option<u32>]| {
+        let mut ranked: Vec<_> = rows.iter().zip(ranks).filter_map(|(row, rank)| rank.map(|rank| (rank, row["item"].as_str().unwrap()))).collect();
+        ranked.sort_unstable();
+        ranked.into_iter().map(|(_, item)| item.to_owned()).collect::<Vec<_>>()
+    };
+    assert_eq!(ordered(&before), ordered(&after));
+}
+
 #[derive(Default)]
 struct Mock {
+    /// #670: no walking path leads to a cell below this height.
+    walk_below: Option<i32>,
+    melee_ranks: HashMap<String, u32>,
     sculpture_crafted: Vec<String>,
     sculpture_placed_materials: Vec<String>,
     sculpture_place_attempts: Vec<String>,
@@ -391,6 +439,9 @@ impl World for Mock {
     fn stop(&mut self, c: ColonistId) {
         self.sprinting.insert(c, false);
         self.target.remove(&c);
+    }
+    fn walk_check(&self, _c: ColonistId, goal: Pos) -> Option<bool> {
+        self.walk_below.map(|y| goal[1] >= y)
     }
     fn walk_progress(&self, c: ColonistId) -> Option<u64> {
         self.along.contains(&c).then_some(self.time)
@@ -809,7 +860,7 @@ impl World for Mock {
         self.melee_recipes.clone()
     }
     fn registered_melee_rank(&self, item: &str) -> Option<u32> {
-        (item == "test:bronze_blade").then_some(10)
+        self.melee_ranks.get(item).copied().or_else(|| (item == "test:bronze_blade").then_some(10))
     }
     fn recipe(&self, kind: &str, inputs: &[&str], _width: u32) -> Option<Recipe> {
         if kind != "crafting" {
@@ -4049,11 +4100,13 @@ mod triage6_tests;
 mod triage7_tests;
 mod part_spoil_camp_tests;
 mod bench_tests;
+mod loiter_tests;
 mod work_spot_tests;
 mod relic_tests;
 mod bleeding_tests;
 mod raids_tests;
 mod defence_tests;
+mod reach_tests;
 mod hostility_tests;
 mod draft_tests;
 mod damage_repair_tests;
@@ -4140,5 +4193,31 @@ fn survivor_counts_only_observed_living_ticks_and_keeps_partial_days() {
     world.advance();
     camp.tick(&mut world);
     assert_eq!(camp.colonists[0].title_progress.survival_ticks, 0);
+}
+
+#[test]
+fn recruiting_credits_the_talking_warden_else_any_warden() {
+    let mut world = Mock::default();
+    let mut camp = camp_with(3, &mut world);
+    let prisoner = camp.colonists[0].id;
+    camp.colonists[2].hired = Some(Work::Warden);
+    camp.credit_recruiter(prisoner, 48_000);
+    assert_eq!(camp.colonists[2].title_progress.counters["prisoners_recruited"], 1);
+    camp.colonists[1].duty = Some(jail::Duty::Talk { prisoner, since: 0 });
+    camp.credit_recruiter(prisoner, 48_000);
+    assert_eq!(camp.colonists[1].title_progress.counters["prisoners_recruited"], 1);
+    assert_eq!(camp.colonists[2].title_progress.counters["prisoners_recruited"], 1);
+    assert!(camp.colonists[0].title_progress.counters.is_empty());
+}
+
+#[test]
+fn every_built_in_title_counter_has_a_place_that_records_it() {
+    let sources = [
+        include_str!("camp.rs"), include_str!("jail.rs"), include_str!("raid_fate.rs"), include_str!("animals/jobs.rs"), include_str!("titles.rs"),
+    ].concat();
+    for title in titles::built_in_titles() {
+        let call = format!("record(\"{}\"", title.condition.counter);
+        assert!(sources.contains(&call), "nothing records {}", title.condition.counter);
+    }
 }
 mod task_queue_tests;

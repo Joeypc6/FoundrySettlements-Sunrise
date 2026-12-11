@@ -607,8 +607,9 @@ fn step_electric_furnaces(host: &mut dyn ServerHost, level: LevelRef, state: &mu
                 break;
             }
         }
+        let percent = state.camps.iter().find_map(|c| c.workstation_penalty(pos)).map_or(100, |p| p.work_time_percent);
         let completed = match state.power.node_mut(pos) {
-            Some(PowerNode::Consumer(c)) => c.advance_smelt(found.is_some()),
+            Some(PowerNode::Consumer(c)) => c.advance_smelt(found.is_some(), percent),
             _ => false,
         };
         if completed {
