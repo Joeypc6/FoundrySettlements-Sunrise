@@ -5,6 +5,7 @@ use crate::core::{ColonistId, Reason, Vec3};
 use mod_api::*;
 
 const CHARGED: &str = "minecraft:charged_projectiles";
+const INTANGIBLE: &str = "minecraft:intangible_projectile";
 const ENCHANTMENTS: &str = "minecraft:enchantments";
 
 fn component<'a>(stack: &'a ItemStack, id: &str) -> Option<&'a Tag> {
@@ -36,6 +37,18 @@ pub(super) fn quick_charge(stack: &ItemStack) -> u32 {
     enchant_level(stack, "minecraft:quick_charge")
 }
 
+/// A Multishot extra: vanilla marks it so the arrow cannot be picked up.
+fn intangible(shot: &Compound) -> Compound {
+    let mut extra = shot.clone();
+    let mut components = match extra.get(&JavaString::from("components")) {
+        Some(Tag::Compound(c)) => c.clone(),
+        _ => Compound::new(),
+    };
+    components.insert(JavaString::from(INTANGIBLE), Tag::Compound(Compound::new()));
+    extra.insert(JavaString::from("components"), Tag::Compound(components));
+    extra
+}
+
 /// The stack with `shot` (one arrow, three under Multishot) loaded; None when it was loaded already.
 pub(super) fn charged(stack: &ItemStack, shot: &Compound) -> Option<ItemStack> {
     if is_charged(stack) {
@@ -46,10 +59,16 @@ pub(super) fn charged(stack: &ItemStack, shot: &Compound) -> Option<ItemStack> {
     } else {
         1
     };
-    let patch = Compound::from([(
-        JavaString::from(CHARGED),
-        Tag::List(vec![Tag::Compound(shot.clone()); count]),
-    )]);
+    let entries = (0..count)
+        .map(|n| {
+            Tag::Compound(if n == 0 {
+                shot.clone()
+            } else {
+                intangible(shot)
+            })
+        })
+        .collect();
+    let patch = Compound::from([(JavaString::from(CHARGED), Tag::List(entries))]);
     let mut loaded = stack.clone();
     loaded.apply_components(&patch).ok()?;
     Some(loaded)
@@ -143,6 +162,7 @@ impl SunriseWorld<'_, '_> {
         from: Vec3,
         velocity: Vec3,
         weapon: &str,
+        wear: i32,
     ) -> Result<(), Reason> {
         let uuid = *self.uuids.get(&c).ok_or(Reason::Unloaded)?;
         let living = self.living(c).ok_or(Reason::Unloaded)?;
@@ -155,6 +175,7 @@ impl SunriseWorld<'_, '_> {
         {
             return Err(Reason::NoTool(weapon.to_owned()));
         }
+        let before = held.damage();
         if !self.set_hand(c, living, None) {
             return Err(Reason::Refused("cannot free the hand".into()));
         }
@@ -174,7 +195,10 @@ impl SunriseWorld<'_, '_> {
             )
         });
         match run {
-            Ok(result) => {
+            Ok(mut result) => {
+                if let Some(stack) = result.held.as_mut() {
+                    stack.set_damage(before.saturating_add(u32::try_from(wear).unwrap_or(0)));
+                }
                 let fired = result.outcome == ActionOutcome::Consumed
                     && !result.held.as_ref().is_some_and(is_charged);
                 self.return_tool(c, result.held.clone(), true);
@@ -266,6 +290,8 @@ mod tests {
                 panic!("no projectiles")
             };
             assert_eq!(entries.len(), 3);
+            let marked = |tag: &Tag| matches!(tag, Tag::Compound(e) if matches!(e.get(&JavaString::from("components")), Some(Tag::Compound(c)) if c.get(&JavaString::from(INTANGIBLE)).is_some()));
+            assert!(!marked(&entries[0]) && marked(&entries[1]) && marked(&entries[2]));
         }
     }
 }

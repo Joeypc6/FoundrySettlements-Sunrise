@@ -1871,7 +1871,7 @@ impl Camp {
 
     /// Releases everything colonist `i` holds and drops its task.
     pub(crate) fn abort(&mut self, i: usize) {
-        self.rt.bow_draws.cancel(self.colonists[i].uuid);
+        self.cancel_draw(self.colonists[i].uuid);
         if let Some(task) = self.colonists[i].task.take() {
             if let TaskKind::Job(key) = &task.kind {
                 // RAIDS R5: a guard doubling up on a fight leaves the claim with its holder.
@@ -2342,7 +2342,7 @@ impl Camp {
 
     /// Ends the colonist's entity with `cause`, once.
     pub(crate) fn kill_with(&mut self, id: ColonistId, cause: Line, w: &mut dyn World) {
-        if let Some(i) = self.index(id) { self.rt.bow_draws.cancel(self.colonists[i].uuid); }
+        if let Some(i) = self.index(id) { self.cancel_draw(self.colonists[i].uuid); }
         self.rt.downed.retain(|d| *d != id);
         self.rt.carrying.retain(|(p, c)| *p != id && *c != id);
         self.rt.crawl.remove(&id);
@@ -3401,7 +3401,7 @@ impl Camp {
         let id = self.colonists[i].id;
         self.queue_guard(i, &*w);
         let Some(pos) = w.colonist_pos(id) else {
-            self.rt.bow_draws.cancel(self.colonists[i].uuid);
+            self.cancel_draw(self.colonists[i].uuid);
             // Not loaded: keep what it meant to do, release its claims so others can work; its cargo
             // stays with its entity.
             if let Some(task) = &self.colonists[i].task {
@@ -3700,7 +3700,7 @@ impl Camp {
                 return;
             }
         }
-        self.rt.bow_draws.cancel(self.colonists[i].uuid);
+        self.cancel_draw(self.colonists[i].uuid);
         let asleep = self.colonists[i].asleep;
         // The lowest a builder works from: its order's dug floor. Below that it is in a pit or under
         // the site, and walks (or is moved) out first.

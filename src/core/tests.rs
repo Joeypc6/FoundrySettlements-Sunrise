@@ -286,13 +286,13 @@ impl World for Mock {
         self.crossbow_loaded.insert(c);
         Ok(())
     }
-    fn crossbow_shoot(&mut self, c: ColonistId, _from: Vec3, velocity: Vec3, weapon: &str) -> Result<(), Reason> {
+    fn crossbow_shoot(&mut self, c: ColonistId, _from: Vec3, velocity: Vec3, weapon: &str, wear: i32) -> Result<(), Reason> {
         if !self.crossbow_loaded.remove(&c) {
             return Err(Reason::Refused("not loaded".into()));
         }
         self.shots.push((c, velocity));
         self.shot_meta.push(("minecraft:arrow".to_owned(), weapon.to_owned()));
-        let _ = self.wear_tool(c, weapon, 1);
+        let _ = self.wear_tool(c, weapon, wear);
         Ok(())
     }
     fn raider_spawn(&mut self, raider: &raids::Spawn) -> Vec<u128> {

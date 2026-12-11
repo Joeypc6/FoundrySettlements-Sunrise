@@ -62,7 +62,7 @@ pub(crate) fn fire_queued(host: &mut dyn ServerHost) {
             let uuids = HashMap::from([(shot.id, shot.uuid)]);
             let entities: HashMap<_, _> = level.entity_by_uuid(&*host, EntityUuid(shot.uuid)).map(|e| (shot.id, e)).into_iter().collect();
             let mut w = world::SunriseWorld { traversal: Default::default(), host: RefCell::new(&mut *host), level, entities, cargo: &mut *cargo, known: RefCell::new(&mut *creatures), uuids, hands, time, night: false, power: None };
-            let result = if crate::core::ranged::is_crossbow(&shot.weapon) { w.fire_crossbow(shot.id, shot.from, shot.velocity, &shot.weapon) } else { w.fire(shot.id, shot.from, shot.velocity, &shot.arrow, &shot.weapon, shot.wear) };
+            let result = if crate::core::ranged::is_crossbow(&shot.weapon) { w.fire_crossbow(shot.id, shot.from, shot.velocity, &shot.weapon, shot.wear) } else { w.fire(shot.id, shot.from, shot.velocity, &shot.arrow, &shot.weapon, shot.wear) };
             camp.shot_resolved(shot.id, result);
             *dirty = true;
         }

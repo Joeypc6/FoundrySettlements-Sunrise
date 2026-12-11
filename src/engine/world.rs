@@ -2521,12 +2521,12 @@ impl World for SunriseWorld<'_, '_> {
         self.load_crossbow(c)
     }
 
-    fn crossbow_shoot(&mut self, c: ColonistId, from: Vec3, velocity: Vec3, weapon: &str) -> Result<(), Reason> {
+    fn crossbow_shoot(&mut self, c: ColonistId, from: Vec3, velocity: Vec3, weapon: &str, wear: i32) -> Result<(), Reason> {
         if self.host.borrow().transaction_matches(None) {
-            return self.fire_crossbow(c, from, velocity, weapon);
+            return self.fire_crossbow(c, from, velocity, weapon, wear);
         }
         let uuid = *self.uuids.get(&c).ok_or(Reason::Unloaded)?;
-        let shot = super::shots::QueuedShot { uuid, id: c, from, velocity, arrow: String::new(), weapon: weapon.to_owned(), wear: 0, at: self.time };
+        let shot = super::shots::QueuedShot { uuid, id: c, from, velocity, arrow: String::new(), weapon: weapon.to_owned(), wear, at: self.time };
         if super::shots::queue(shot) { Ok(()) } else { Err(Reason::Refused("shot queue full".into())) }
     }
 

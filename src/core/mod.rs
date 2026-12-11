@@ -1178,8 +1178,8 @@ pub trait World {
         Err(Reason::Refused("crossbow loading unsupported".into()))
     }
     /// Fires the loaded crossbow in hand from `from` along `velocity`, as a player's use would.
-    fn crossbow_shoot(&mut self, c: ColonistId, from: Vec3, velocity: Vec3, weapon: &str) -> Result<(), Reason> {
-        let _ = (c, from, velocity, weapon);
+    fn crossbow_shoot(&mut self, c: ColonistId, from: Vec3, velocity: Vec3, weapon: &str, wear: i32) -> Result<(), Reason> {
+        let _ = (c, from, velocity, weapon, wear);
         Err(Reason::Refused("crossbow shooting unsupported".into()))
     }
     /// The colonist hits the creature with what it holds; whether the hit landed.

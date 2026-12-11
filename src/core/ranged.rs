@@ -242,7 +242,8 @@ impl Camp {
                 let velocity = aim_at(eye, chest, spec.speed, spread_degrees(skill) * spec.spread_scale, now ^ u64::from(id.0) << 32);
                 let hunt = matches!(c.task.as_ref().map(|t| &t.kind), Some(super::camp::TaskKind::Job(JobKey::Hunt { .. })));
                 w.mark_kill(target, super::animals::corpse::keeps_corpse(self, hunt));
-                if w.crossbow_shoot(id, eye, velocity, &bow).is_ok() {
+                let wear = super::research_effects::tool_wear(self, 1, now);
+                if w.crossbow_shoot(id, eye, velocity, &bow, wear).is_ok() {
                     self.rt.shots.insert(id, now);
                 }
             }
@@ -294,6 +295,12 @@ impl Camp {
             task.since = now;
         }
         true
+    }
+
+    /// Drops the colonist's bow draw and crossbow load.
+    pub(crate) fn cancel_draw(&mut self, uuid: u128) {
+        self.rt.bow_draws.cancel(uuid);
+        self.rt.crossbow_loads.remove(&uuid);
     }
 
     /// Draws the crossbow in hand; once the charge time has passed the colonist loads one arrow.
@@ -407,6 +414,11 @@ mod tests {
         assert!(v_xbow[1] / v_xbow[0] < v_bow[1] / v_bow[0], "crossbow has a flatter arc");
         assert_eq!(shot_sound("minecraft:bow"), "minecraft:entity.arrow.shoot");
         assert_eq!(shot_sound("minecraft:crossbow"), "minecraft:item.crossbow.shoot");
+    }
+
+    #[test]
+    fn firework_rockets_are_never_crossbow_ammo() {
+        assert!(!is_ammo("minecraft:firework_rocket"));
     }
 
     #[test]

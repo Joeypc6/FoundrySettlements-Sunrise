@@ -535,6 +535,30 @@ fn a_swap_mid_draw_keeps_every_arrow_and_restarts_the_draw() {
 }
 
 #[test]
+fn research_tool_durability_wears_the_crossbow_less() {
+    let (mut camp, mut m, id, at) = crossbow_fight(100);
+    camp.research.grant(super::research_tests::node_with("TOOL_DURABILITY", 5));
+    run_to(&mut camp, &mut m, at, 0, 2000);
+    let shots = m.shots.len() as i32;
+    assert!(shots > 40, "{shots}");
+    let worn = m.tool_damage.get(&(id, "minecraft:crossbow".into())).copied().unwrap_or(0);
+    assert!(worn < shots / 2, "{worn} wear for {shots} shots");
+}
+
+#[test]
+fn a_colonist_that_leaves_the_fight_drops_its_crossbow_draw() {
+    let (mut camp, mut m, id, at) = crossbow_fight(4);
+    run_to(&mut camp, &mut m, at, 0, 5);
+    let uuid = camp.colonists[0].uuid;
+    assert!(camp.rt.crossbow_loads.contains_key(&uuid));
+    camp.abort(0);
+    assert!(camp.rt.crossbow_loads.is_empty());
+    run_to(&mut camp, &mut m, at, 6, 8);
+    camp.remove(id);
+    assert!(camp.rt.crossbow_loads.is_empty());
+}
+
+#[test]
 fn a_loaded_crossbow_still_fires_with_no_arrows_left() {
     let (mut camp, mut m, id, at) = crossbow_fight(1);
     run_to(&mut camp, &mut m, at, 0, 25);

@@ -12,7 +12,7 @@ fn camp() -> (Camp, Mock) {
     (camp, m)
 }
 
-fn node_with(key: &str, level: u32) -> &'static str {
+pub(super) fn node_with(key: &str, level: u32) -> &'static str {
     let (id, _) = rt::EFFECT_KEYS.iter().find(|(_, k)| *k == key).unwrap();
     rt::tree().nodes.iter().find(|n| n.effects.iter().any(|e| e.id == *id && e.level == level)).unwrap_or_else(|| panic!("{key} {level}")).id.as_str()
 }
