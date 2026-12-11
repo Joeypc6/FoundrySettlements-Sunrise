@@ -3257,5 +3257,8 @@
   "message.foundry_settlements.ask_list_never": "  %s — für immer abgelehnt",
   "message.foundry_settlements.ask_list_ready": "  %s — bereit",
   "message.foundry_settlements.ask_list_waiting": "  %s — wartet auf seinen Grund",
-  "message.foundry_settlements.ask_fired": "Die Bitte %s ist offen: /foundry menu asks."
+  "message.foundry_settlements.ask_fired": "Die Bitte %s ist offen: /foundry menu asks.",
+  "error.foundry_settlements.workstation_wrong_building": "%s darf nicht in einem Gebäude vom Typ %s stehen. Es gehört in: %s. Draußen arbeitet es langsam und die Erzeugnisse sind schlechter.",
+  "message.foundry_settlements.jade_outside_building": "Außerhalb seines Gebäudes: Arbeit dauert %s%% der Zeit, Qualität %s Stufe niedriger",
+  "message.foundry_settlements.workstation_notice": "%s Produktionsblöcke stehen außerhalb ihres Gebäudes. Die Arbeit dort ist langsamer und die Erzeugnisse sind schlechter."
 }
