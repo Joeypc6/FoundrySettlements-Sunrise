@@ -744,6 +744,8 @@ pub struct Runtime {
     /// #192: when each archer last shot.
     pub shots: HashMap<ColonistId, u64>,
     pub bow_draws: super::bow_draw::Draws,
+    /// #529: until when each colonist's shield is down after an axe hit.
+    pub shield_disabled: HashMap<ColonistId, u64>,
     /// C-downed-colonists: `(patient, carrier)` pairs being carried right now.
     pub carrying: Vec<(ColonistId, ColonistId)>,
     /// Colonists a player set down, waiting for their entity (`carried.rs`).
@@ -2259,6 +2261,9 @@ impl Camp {
         );
         let mut finished = false;
         for hit in &hits {
+            if self.shield_blocks(i, w, hit, now) {
+                continue;
+            }
             let hit_kind = w.hit_kind(hit);
             let was_down = self.rt.downed.contains(&id);
             let c = &mut self.colonists[i];
@@ -3849,6 +3854,14 @@ impl Camp {
         } else if !matches!(stage.action, Action::Attack { .. }) {
             w.stop(id);
         }
+        if let Action::Attack { target } = stage.action {
+            let target_at = self.rt.threats.iter().find(|t| t.handle == target).map(|t| t.pos);
+            self.guard_tick(i, w, pos, now);
+            if let Some(at) = target_at.filter(|_| self.colonists[i].task.as_ref().is_some_and(|t| t.worked == 0)) {
+                self.crit_hop(i, w, pos, at);
+            }
+        }
+        let Some(task) = self.colonists[i].task.as_mut() else { return };
         // Work there for the stage's time, faster with skill, mood and traits.
         let work = match &task.kind {
             TaskKind::Job(k) => Some(k.work()),

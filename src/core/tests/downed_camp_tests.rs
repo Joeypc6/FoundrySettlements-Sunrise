@@ -6,7 +6,7 @@ use crate::core::downed;
 use crate::core::jobs::{Action, Stage};
 
 fn blow(raw: f32) -> Hit {
-    Hit { raw, fin: raw, source: "minecraft:mob_attack".into(), weapon: Some("minecraft:iron_sword".into()), attacker: None, part: None }
+    Hit { raw, fin: raw, source: "minecraft:mob_attack".into(), weapon: Some("minecraft:iron_sword".into()), attacker: None, part: None, from: None }
 }
 
 fn put_down(camp: &mut Camp, i: usize) {

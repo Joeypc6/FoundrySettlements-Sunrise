@@ -424,6 +424,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
                 None => (hurt.damage.clone(), None, None),
             };
             let amount = hurt.fin.max(hurt.raw);
+            let from = host.entity(hurt.attacker.max(0) as u32).filter(|_| hurt.attacker > 0).and_then(|e| e.position(host));
             if hurt.fin > 0.0 || (hurt.part.is_some() && hurt.raw > 0.0) {
                 world::note_colonist_hit(
                     uuid,
@@ -434,6 +435,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
                         weapon: hurt.weapon.and_then(|k| k.id(&*host).map(str::to_owned)),
                         attacker: attacker_kind,
                         part: hurt.part,
+                        from,
                     },
                 );
             }

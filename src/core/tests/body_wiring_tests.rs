@@ -109,7 +109,7 @@ fn organ_reach_false_prevents_random_internal_targeting() {
 }
 
 fn blow(source: &str, weapon: Option<&str>, raw: f32) -> Hit {
-    Hit { raw, fin: raw, source: source.into(), weapon: weapon.map(str::to_owned), attacker: None, part: None }
+    Hit { raw, fin: raw, source: source.into(), weapon: weapon.map(str::to_owned), attacker: None, part: None, from: None }
 }
 
 #[test]

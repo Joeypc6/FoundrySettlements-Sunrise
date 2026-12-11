@@ -123,6 +123,8 @@ pub mod hostility;
 pub mod draft;
 pub mod bow_draw;
 pub mod ranged;
+pub mod shield;
+mod shield_camp;
 pub mod icebox;
 pub mod infection;
 pub mod infest;
@@ -637,6 +639,15 @@ impl Slot {
 static ARMOUR_SLOTS: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<String, Slot>>> =
     std::sync::LazyLock::new(Default::default);
 
+/// A colonist's motion state, as far as the game tells it.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Motion {
+    pub fall_distance: f64,
+    pub on_ground: bool,
+    pub climbing: bool,
+    pub in_water: bool,
+}
+
 /// One blow a colonist took, as the engine reports it (BP1).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Hit {
@@ -652,6 +663,8 @@ pub struct Hit {
     pub attacker: Option<String>,
     /// Exact body part resolved by hit-scan (melee aim ray or arrow impact); `None` falls back to coverage roll.
     pub part: Option<(body::Kind, body::Side)>,
+    /// Where the attacker stood when the blow landed, if it was known (#529: which side a shield guards).
+    pub from: Option<Vec3>,
 }
 
 /// A living thing near the camp, as the camp sees it.
@@ -1167,6 +1180,31 @@ pub trait World {
     fn shoot(&mut self, c: ColonistId, from: Vec3, velocity: Vec3, arrow: &str, weapon: &str, wear: i32) -> Result<(), Reason> {
         let _ = (c, from, velocity, arrow, weapon, wear);
         Err(Reason::Refused("shooting unsupported".into()))
+    }
+    /// Where the colonist looks (degrees, Minecraft yaw); `None` where unknown.
+    fn facing_yaw(&self, c: ColonistId) -> Option<f32> {
+        let _ = c;
+        None
+    }
+    /// How the colonist moves right now (#529 crits); `None` where unknown.
+    fn motion(&self, c: ColonistId) -> Option<Motion> {
+        let _ = c;
+        None
+    }
+    /// The colonist hops (its own jump path); whether it was asked to.
+    fn hop(&mut self, c: ColonistId) -> bool {
+        let _ = c;
+        false
+    }
+    /// The colonist raises the shield in its offhand; whether it is up.
+    fn raise_shield(&mut self, c: ColonistId) -> bool {
+        let _ = c;
+        false
+    }
+    /// Wears the offhand item by `amount` as the game wears it; whether it broke.
+    fn wear_offhand(&mut self, c: ColonistId, amount: i32) -> Result<bool, Reason> {
+        let _ = (c, amount);
+        Err(Reason::Refused("equipment unsupported".into()))
     }
     /// The colonist hits the creature with what it holds; whether the hit landed.
     fn attack(&mut self, c: ColonistId, target: u64) -> Result<bool, Reason> {
