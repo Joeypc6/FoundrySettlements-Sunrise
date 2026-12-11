@@ -334,7 +334,7 @@ fn walking_among_the_same_marks_gives_the_same_view() {
 
 #[test]
 fn the_client_refuses_a_view_over_any_cap() {
-    let area = |runs: Vec<[i32; 3]>| map::Area { id: "a".into(), color: 0, label: String::new(), runs, faction: None };
+    let area = |runs: Vec<[i32; 3]>| map::Area { id: "a".into(), color: 0, label: String::new(), runs, faction: None, discovered: false };
     let mark = map::Mark { id: "m".into(), letter: 'F', color: 0, pos: [0, 0, 0] };
     let send = |areas: Vec<map::Area>, marks: Vec<map::Mark>| map::decode(&[serde_json::to_string(&map::View { areas, marks }).unwrap()]);
     let huge = area(vec![[0, i32::MIN, i32::MAX]]);
@@ -616,4 +616,19 @@ fn faction_site_discovery_respects_configurable_radius() {
         discovery.visit_with_radius(OWNER, &mut known, [at[0] + 128, 64, at[2]], t * map::PROBE_EVERY, 3, 100, 64, probe);
     }
     assert!(known.iter().any(|s| s.key == key && s.pos == [at[0], at[2]]));
+}
+
+#[test]
+fn a_colony_known_only_by_walking_near_is_mapped_but_never_titled() {
+    let colonies = [colony(claim(OWNER, [0, 64, 0], 4))];
+    let areas = Areas::new(colonies.iter().map(|c| c.claim.clone()).collect());
+    let discovered = map::DiscoveredColonies::from([(STRANGER, vec!["colony-0-0".to_owned()])]);
+    let view = |player| map::view_with_discovered(&areas, &colonies, &Visited::new(), &discovered, &Roster::new(1), player, [0, 64, 0]);
+    let stranger = view(STRANGER);
+    assert_eq!(stranger.areas.len(), 1);
+    assert!(stranger.areas[0].discovered);
+    assert!(map::title_regions(&stranger.areas, "Entering %s").is_empty());
+    assert!(!view(OWNER).areas[0].discovered);
+    assert_eq!(map::title_regions(&view(OWNER).areas, "Entering %s").len(), 1);
+    assert!(view(FRIEND).areas.is_empty());
 }
