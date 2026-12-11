@@ -22,6 +22,20 @@ pub struct Profile {
     pub spread: f32,
 }
 
+impl Profile {
+    pub fn hit_kind(&self) -> HitKind {
+        if self.bleed.is_none()
+            && self.pain.is_none()
+            && self.organ_reach.is_none()
+            && self.spread == 0.0
+        {
+            HitKind::Wound(self.injury)
+        } else {
+            HitKind::Profiled(*self)
+        }
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Row {
@@ -98,7 +112,11 @@ impl Registry {
             return Err(format!("invalid namespaced damage profile id: {id}"));
         }
         let row: Row = serde_json::from_str(json).map_err(|error| error.to_string())?;
-        if [row.bleed, row.pain].into_iter().flatten().any(|v| !v.is_finite() || v < 0.0) {
+        if [row.bleed, row.pain]
+            .into_iter()
+            .flatten()
+            .any(|v| !v.is_finite() || v < 0.0)
+        {
             return Err("damage multipliers must be finite and nonnegative".into());
         }
         if !row.spread.is_finite() || !(0.0..=0.5).contains(&row.spread) {
@@ -144,11 +162,13 @@ impl SourceRegistry {
     pub fn shipped() -> Self {
         let rows: BTreeMap<String, serde_json::Value> = serde_json::from_str(include_str!(
             "../../data/foundry_settlements/foundry_damage_sources/sources.json"
-        )).expect("shipped damage sources must be valid JSON");
+        ))
+        .expect("shipped damage sources must be valid JSON");
         let profiles = Registry::shipped();
         let mut registry = Self::default();
         for (id, row) in rows {
-            registry.insert_json(&id, &row.to_string(), &profiles)
+            registry
+                .insert_json(&id, &row.to_string(), &profiles)
                 .expect("shipped damage source must be valid");
         }
         registry
@@ -171,13 +191,7 @@ impl SourceRegistry {
     /// Resolve after explicit equipment profiles; on None use damage_kind with the original source, weapon and attacker.
     pub fn resolve(&self, id: &str, profiles: &Registry) -> Option<HitKind> {
         match self.rules.get(id)? {
-            SourceRule::Profile(row) => profiles.get(&row.profile).map(|profile| {
-                if profile.bleed.is_none() && profile.pain.is_none() && profile.organ_reach.is_none() && profile.spread == 0.0 {
-                    HitKind::Wound(profile.injury)
-                } else {
-                    HitKind::Profiled(*profile)
-                }
-            }),
+            SourceRule::Profile(row) => profiles.get(&row.profile).map(Profile::hit_kind),
             SourceRule::Special(row) => Some(match row.special {
                 Special::Diffuse => HitKind::Diffuse,
                 Special::Instant => HitKind::Instant,
@@ -185,8 +199,37 @@ impl SourceRegistry {
         }
     }
 
-    pub fn classify(&self, id: &str, weapon: Option<&str>, attacker: Option<&str>, profiles: &Registry) -> HitKind {
-        let dependent = matches!(id.rsplit(':').next(), Some("mob_attack" | "player_attack" | "mob_attack_no_aggro"));
+    pub fn classify(
+        &self,
+        id: &str,
+        weapon: Option<&str>,
+        attacker: Option<&str>,
+        profiles: &Registry,
+    ) -> HitKind {
+        self.classify_native(id, weapon, attacker, profiles, &|_| None)
+    }
+
+    /// `native` names the damage type of an attacker's bound natural attack; it applies to a bare mob hit only.
+    pub fn classify_native(
+        &self,
+        id: &str,
+        weapon: Option<&str>,
+        attacker: Option<&str>,
+        profiles: &Registry,
+        native: &dyn Fn(&str) -> Option<String>,
+    ) -> HitKind {
+        let dependent = matches!(
+            id.rsplit(':').next(),
+            Some("mob_attack" | "player_attack" | "mob_attack_no_aggro")
+        );
+        if dependent && weapon.is_none() {
+            if let Some(profile) = attacker
+                .and_then(native)
+                .and_then(|damage_type| profiles.get(&damage_type))
+            {
+                return profile.hit_kind();
+            }
+        }
         if !dependent {
             if let Some(kind) = self.resolve(id, profiles) {
                 return kind;
