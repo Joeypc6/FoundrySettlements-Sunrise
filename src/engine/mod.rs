@@ -95,6 +95,7 @@ pub mod part_block;
 pub mod part_item;
 pub mod legacy_bodies;
 pub mod part_player;
+pub mod iron_doors;
 pub mod pathing;
 pub mod placement;
 pub mod power;
@@ -448,6 +449,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
         }
         // REPAIR-RP2: before the camps run (see `damage::drain`).
         damage::drain(host, level, state);
+        iron_doors::settle(host, level, time, &state.camps, &pathing::walkers());
         let hands = host.fake_player(level, FAKE_UUID, "FoundryCrew");
         if hands.is_none() {
             log::warn!("foundry: no fake player for the overworld this tick");

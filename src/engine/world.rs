@@ -2452,6 +2452,14 @@ impl World for SunriseWorld<'_, '_> {
         out
     }
 
+    fn ground_pickable(&self, handle: u64) -> bool {
+        let Some(e) = self.creature(handle) else { return false };
+        let host = self.host.borrow();
+        let host: &dyn Host = &**host;
+        let Some(item) = host.item_entity(e) else { return false };
+        crate::core::loose_items::eligible_metadata(item.age(host), item.pickup_delay(host), item.target(host), item.owner(host).is_some())
+    }
+
     fn pick_up(&mut self, c: ColonistId, handle: u64) -> Result<u32, Reason> {
         let uuid = *self.uuids.get(&c).ok_or(Reason::Unloaded)?;
         let e = self.creature(handle).ok_or(Reason::Refused("gone".into()))?;
@@ -4011,6 +4019,20 @@ fn exact_probe_with_hands(host: &mut dyn ServerHost, hands: PlayerRef, pos: Pos)
             other => Reason::Refused(format!("{other:?}")),
         }
     })
+}
+
+/// Uses the block at `pos` as the crew's hands would from `eye` (a lever, a button).
+pub(super) fn use_block(host: &mut dyn ServerHost, level: LevelRef, eye: Vec3, pos: Pos) -> Result<(), Reason> {
+    let hands = host.fake_player(level, super::FAKE_UUID, "FoundryCrew").ok_or_else(|| Reason::Refused("no crew hands".into()))?;
+    let point = [pos[0] as f64 + 0.5, pos[1] as f64 + 0.5, pos[2] as f64 + 0.5];
+    let (dx, dy, dz) = (point[0] - eye[0], point[1] - eye[1], point[2] - eye[2]);
+    let yaw = (-dx).atan2(dz).to_degrees() as f32;
+    let pitch = (-dy).atan2((dx * dx + dz * dz).sqrt()).to_degrees() as f32;
+    let axis = [dx.abs(), dy.abs(), dz.abs()].iter().enumerate().fold(0, |m, (i, v)| if *v > [dx.abs(), dy.abs(), dz.abs()][m] { i } else { m });
+    let mut face = [0, 0, 0];
+    face[axis] = if [dx, dy, dz][axis] > 0.0 { -1 } else { 1 };
+    let action = PlayerAction::UseOn { hand: Hand::Main, pos, hit: BlockHit::new(point, face, false) };
+    hands.perform_action_scoped(host, action, PlayerActionSetup::new(None, eye, yaw, pitch, false)).map(|_| ()).map_err(|e| Reason::Refused(format!("{e:?}")))
 }
 
 pub(super) fn exact_placement_probe(host: &mut dyn ServerHost, level: LevelRef, pos: Pos) -> Result<(), Reason> {
