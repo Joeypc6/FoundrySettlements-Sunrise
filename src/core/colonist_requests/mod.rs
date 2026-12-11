@@ -4,9 +4,12 @@
 
 pub mod book;
 pub mod def;
+pub mod direction;
 pub mod run;
 pub mod ui;
 
+#[cfg(test)]
+mod direction_tests;
 #[cfg(test)]
 mod tests;
 

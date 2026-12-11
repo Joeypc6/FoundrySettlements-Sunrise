@@ -1,0 +1,96 @@
+{
+  "asker": {
+    "works": [
+      "farm"
+    ],
+    "fallback_any": true
+  },
+  "condition": {
+    "type": "all",
+    "of": [
+      {
+        "type": "colonists_at_least",
+        "n": 3
+      },
+      {
+        "type": "no_direction",
+        "rest_days": 2
+      },
+      {
+        "type": "seen",
+        "event": "hunger",
+        "within_days": 2
+      }
+    ]
+  },
+  "weight": 1.0,
+  "cooldown_days": 6,
+  "text_key": "request.foundry_settlements.direction_hunger_text",
+  "reason_key": "request.foundry_settlements.direction_hunger_reason",
+  "answers": [
+    {
+      "id": "farming",
+      "kind": "accept",
+      "label_key": "request.foundry_settlements.way_farming",
+      "outcome_key": "request.foundry_settlements.way_farming_outcome",
+      "effects": [
+        {
+          "type": "set_direction",
+          "direction": "farming",
+          "lost": [
+            "trade"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "trade",
+      "kind": "accept",
+      "label_key": "request.foundry_settlements.way_trade",
+      "outcome_key": "request.foundry_settlements.way_trade_outcome",
+      "effects": [
+        {
+          "type": "set_direction",
+          "direction": "trade",
+          "lost": [
+            "farming"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "later",
+      "kind": "later",
+      "label_key": "request.foundry_settlements.answer_later",
+      "outcome_key": "request.foundry_settlements.direction_later_outcome",
+      "effects": [
+        {
+          "type": "ignore_way",
+          "direction": "farming"
+        },
+        {
+          "type": "mood",
+          "thought": "request_refused",
+          "who": "asker"
+        }
+      ]
+    },
+    {
+      "id": "never",
+      "kind": "never",
+      "label_key": "request.foundry_settlements.answer_never",
+      "outcome_key": "request.foundry_settlements.direction_never_outcome",
+      "effects": [
+        {
+          "type": "ignore_way",
+          "direction": "farming"
+        },
+        {
+          "type": "mood",
+          "thought": "request_refused",
+          "who": "asker"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,96 @@
+{
+  "asker": {
+    "works": [
+      "doctor"
+    ],
+    "fallback_any": true
+  },
+  "condition": {
+    "type": "all",
+    "of": [
+      {
+        "type": "colonists_at_least",
+        "n": 3
+      },
+      {
+        "type": "no_direction",
+        "rest_days": 2
+      },
+      {
+        "type": "seen",
+        "event": "death",
+        "within_days": 3
+      }
+    ]
+  },
+  "weight": 1.0,
+  "cooldown_days": 6,
+  "text_key": "request.foundry_settlements.direction_deaths_text",
+  "reason_key": "request.foundry_settlements.direction_deaths_reason",
+  "answers": [
+    {
+      "id": "knowledge",
+      "kind": "accept",
+      "label_key": "request.foundry_settlements.way_knowledge",
+      "outcome_key": "request.foundry_settlements.way_knowledge_outcome",
+      "effects": [
+        {
+          "type": "set_direction",
+          "direction": "knowledge",
+          "lost": [
+            "defence"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "defence",
+      "kind": "accept",
+      "label_key": "request.foundry_settlements.way_defence",
+      "outcome_key": "request.foundry_settlements.way_defence_outcome",
+      "effects": [
+        {
+          "type": "set_direction",
+          "direction": "defence",
+          "lost": [
+            "knowledge"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "later",
+      "kind": "later",
+      "label_key": "request.foundry_settlements.answer_later",
+      "outcome_key": "request.foundry_settlements.direction_later_outcome",
+      "effects": [
+        {
+          "type": "ignore_way",
+          "direction": "knowledge"
+        },
+        {
+          "type": "mood",
+          "thought": "request_refused",
+          "who": "asker"
+        }
+      ]
+    },
+    {
+      "id": "never",
+      "kind": "never",
+      "label_key": "request.foundry_settlements.answer_never",
+      "outcome_key": "request.foundry_settlements.direction_never_outcome",
+      "effects": [
+        {
+          "type": "ignore_way",
+          "direction": "knowledge"
+        },
+        {
+          "type": "mood",
+          "thought": "request_refused",
+          "who": "asker"
+        }
+      ]
+    }
+  ]
+}
