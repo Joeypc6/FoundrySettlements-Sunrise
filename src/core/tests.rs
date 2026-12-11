@@ -4092,13 +4092,9 @@ mod filth_tests;
 mod filth_sources_tests;
 mod filth_effects_tests;
 mod fire_fighting_tests;
-<<<<<<< HEAD
 mod build_supply_tests;
 mod craft_orders_tests;
-=======
-mod build_supply_tests;
 mod diet_tests;
->>>>>>> origin/main
 mod overview_tests;
 mod quality_stack_tests;
 mod research_tests;
