@@ -243,6 +243,7 @@
   "job.foundry_settlements.unload": "%s entnehmen",
   "status.foundry_settlements.no_bench_room": "Kein Platz zum Arbeiten an der Werkbank",
   "status.foundry_settlements.no_path": "Kein Weg",
+  "status.foundry_settlements.no_reach": "Kann %s %s %s nicht erreichen",
   "status.foundry_settlements.no_tool": "Kein Werkzeug (%s)",
   "status.foundry_settlements.waiting_for": "Wartet auf %s",
   "status.foundry_settlements.no_storage_space": "Kein Lagerplatz",

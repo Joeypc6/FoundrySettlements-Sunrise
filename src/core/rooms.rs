@@ -791,6 +791,7 @@ impl super::camp::Camp {
         let buildings = self.room_buildings();
         self.rt.rooms.sync(&buildings, now);
         for p in w.block_changes() {
+            self.rt.reach.touch(p);
             self.rt.rooms.touch(p, now);
             if self.rt.roof_dirty.len() < 256 {
                 self.rt.roof_dirty.push(p);
