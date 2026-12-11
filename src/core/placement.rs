@@ -32,6 +32,7 @@ pub enum PlacementError {
     Blocked { pos: Pos, block: String },
     NoFloor(Pos),
     WorkSpotBlocked(Pos),
+    WrongBuilding(super::workstation_rule::Violation),
     ZoneNotSupported,
 }
 
@@ -61,6 +62,7 @@ impl PlacementError {
             PlacementError::WorkSpotBlocked(_) => {
                 line!("error.foundry_settlements.placement_work_spot", "the work spot in front of the station is blocked")
             }
+            PlacementError::WrongBuilding(v) => v.line(),
             PlacementError::ZoneNotSupported => line!("error.foundry_settlements.placement_zone_pending", "zone placement uses the zone tool"),
         }
     }
@@ -256,6 +258,9 @@ pub fn validate(
             }
             _ => {}
         }
+    }
+    if let Some(v) = super::workstation_rule::check_blueprint(camp, bp, origin, rot) {
+        return Err(PlacementError::WrongBuilding(v));
     }
     let spots = work_spot::spots_of(bp, origin, rot);
     let others: Vec<(Pos, Pos)> = camp.orders.iter().flat_map(|o| work_spot::spots_of(&o.blueprint, o.origin, o.rot)).collect();
