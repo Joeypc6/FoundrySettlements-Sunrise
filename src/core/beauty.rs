@@ -102,6 +102,8 @@ const EXACT: &[(&str, f32)] = &[
     ("foundry_settlements:horseshoe_pin", 1.0),
     ("foundry_settlements:food_trough", -1.0),
     ("foundry_settlements:prisoner_cot", -1.0),
+    ("foundry_settlements:royal_bed_left", 3.0),
+    ("foundry_settlements:royal_bed_right", 3.0),
     ("foundry_settlements:sculpture_small", 50.0),
     ("foundry_settlements:sculpture_large", 100.0),
     ("foundry_settlements:sculpture_grand", 400.0),

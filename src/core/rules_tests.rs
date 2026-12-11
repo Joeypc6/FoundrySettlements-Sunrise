@@ -366,6 +366,14 @@ fn mobs_keys_have_the_spec_defaults_and_ranges() {
         assert_eq!(r.get(key), Some(flipped), "{key}");
     }
     let old = Rules::decode(r#"{"research_speed": 250}"#);
-    assert!(old.pack_animals && old.undead_rise && !old.snow_golem_melts && old.boss_remains);
+    assert!(old.pack_animals && !old.undead_rise && !old.snow_golem_melts && old.boss_remains);
     assert_eq!((old.undead_rise_percent, old.golem_cap, old.mob_event_days), (25, 4, 8));
+}
+
+#[test]
+fn undead_rise_old_saves_default_off_and_explicit_values_survive() {
+    assert!(!Rules::decode(r#"{}"#).undead_rise);
+    assert!(!Rules::decode(r#"{"undead_rise":false}"#).undead_rise);
+    assert!(Rules::decode(r#"{"undead_rise":true}"#).undead_rise);
+    assert!(Rules::default().undead_rise);
 }

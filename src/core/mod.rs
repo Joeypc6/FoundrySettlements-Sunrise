@@ -62,6 +62,7 @@ pub mod colonist_requests;
 pub mod colony_build;
 pub mod colony_distance;
 pub mod chores;
+pub mod loiter;
 pub mod chronicle;
 pub mod construction;
 pub mod corpses;

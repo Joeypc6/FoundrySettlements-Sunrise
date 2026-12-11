@@ -1,0 +1,34 @@
+{
+  "variants": {
+    "facing=north,part=head": {
+      "model": "foundry_settlements:block/double_bedroll_lefthead"
+    },
+    "facing=north,part=foot": {
+      "model": "foundry_settlements:block/double_bedroll_leftfoot"
+    },
+    "facing=east,part=head": {
+      "model": "foundry_settlements:block/double_bedroll_lefthead",
+      "y": 90
+    },
+    "facing=east,part=foot": {
+      "model": "foundry_settlements:block/double_bedroll_leftfoot",
+      "y": 90
+    },
+    "facing=south,part=head": {
+      "model": "foundry_settlements:block/double_bedroll_lefthead",
+      "y": 180
+    },
+    "facing=south,part=foot": {
+      "model": "foundry_settlements:block/double_bedroll_leftfoot",
+      "y": 180
+    },
+    "facing=west,part=head": {
+      "model": "foundry_settlements:block/double_bedroll_lefthead",
+      "y": 270
+    },
+    "facing=west,part=foot": {
+      "model": "foundry_settlements:block/double_bedroll_leftfoot",
+      "y": 270
+    }
+  }
+}

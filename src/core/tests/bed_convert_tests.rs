@@ -193,3 +193,22 @@ fn no_shipped_blueprint_places_a_vanilla_bed() {
     }
     assert!(beds > 100);
 }
+
+#[test]
+fn the_mods_own_beds_of_every_kind_are_never_converted() {
+    let mut m = Mock { allow_restore: true, ..Default::default() };
+    let mut camp = camp_with(1, &mut m);
+    let mut bp = Blueprint::named("workshop").unwrap();
+    bp.parts.retain(|p| !is_bed(&p.block));
+    let ids = ["foundry_settlements:single_bed", "foundry_settlements:bedroll", "foundry_settlements:sleeping_spot", "foundry_settlements:double_bedroll_left", "foundry_settlements:royal_bed_right"];
+    for (k, id) in ids.iter().enumerate() {
+        block(&mut m, [2 + k as i32, 64, 2], id);
+        bp.parts.push(Part { at: [2 + k as i32, 0, 2], block: (*id).into(), item: (*id).into(), facing: Some(0), props: vec![] });
+    }
+    camp.add_order(bp, [0, 64, 0], 0, None).unwrap();
+    camp.orders[0].done = true;
+    assert_eq!(camp.convert_vanilla_beds(&mut m), 0);
+    for (k, id) in ids.iter().enumerate() {
+        assert_eq!(m.block([2 + k as i32, 64, 2]).id(), Some(*id));
+    }
+}
