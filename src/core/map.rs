@@ -144,6 +144,9 @@ pub struct Area {
     /// The owning faction's name; None for a player colony.
     #[serde(default)]
     pub faction: Option<String>,
+    /// A colony seen only by walking near it: on the map, but never titled "Entering".
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub discovered: bool,
 }
 
 impl Area {
@@ -229,7 +232,7 @@ impl Areas {
             .zip(&claims)
             .map(|(chunks, c)| {
                 let runs = runs(&chunks);
-                (!runs.is_empty()).then(|| Area { id: colony_id(c), color: colour_of(c.center), label: label(&c.name), runs, faction: None })
+                (!runs.is_empty()).then(|| Area { id: colony_id(c), color: colour_of(c.center), label: label(&c.name), runs, faction: None, discovered: false })
             })
             .collect();
         Areas { claims, areas }
@@ -348,6 +351,7 @@ fn faction_area(claims: &[Claim], roster: &Roster, site: &Seen) -> Option<Area> 
         label: label(&roster.get(site.faction)?.name),
         runs: (cz - r..=cz + r).map(|z| [z, cx - r, cx + r]).collect(),
         faction: None,
+        discovered: false,
     })
 }
 
@@ -404,7 +408,7 @@ pub fn view_with_discovered(
     let mut known: Vec<&Seen> = visited.get(&player).into_iter().flatten().collect();
     known.sort_by_key(|s| dist2(s.pos, [near[0], near[2]]));
     let mine = mine.into_iter().filter_map(|i| areas.areas[i].clone());
-    let others = others.into_iter().filter_map(|i| areas.areas[i].clone());
+    let others = others.into_iter().filter_map(|i| areas.areas[i].clone()).map(|a| Area { discovered: true, ..a });
     let theirs = known.into_iter().filter_map(|s| faction_area(&areas.claims, roster, s));
     let mut chunks = 0;
     for area in mine.chain(others).chain(theirs) {
@@ -506,6 +510,7 @@ pub struct TitleRegion {
 pub fn title_regions(areas: &[Area], entering: &str) -> Vec<TitleRegion> {
     areas
         .iter()
+        .filter(|a| !a.discovered)
         .map(|a| TitleRegion { id: a.id.clone(), chunks: expand(&a.runs), title: entering.replacen("%s", &a.label, 1), subtitle: a.faction.clone(), color: a.color })
         .collect()
 }
