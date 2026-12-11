@@ -211,3 +211,31 @@ fn invalid_rows_and_bindings_leave_previous_values_intact() {
     assert!(registry.bind("other:item", "other:missing").is_err());
     assert_eq!(registry.get("other:family").unwrap().damage, 12.0);
 }
+
+#[test]
+fn entity_bindings_are_separate_from_item_bindings_and_exactly_one_target() {
+    let mut registry = Registry::default();
+    registry.insert_json("other:family", &ROW.replace("\"damage\":12", "\"damage\":\"native\""), |_| true).unwrap();
+    registry.insert_bindings_json(r#"[{"entity":"other:mob","profile":"other:family"},{"item":"other:mob","profile":"other:family"}]"#).unwrap();
+    assert!(registry.raw_profile_for_entity("other:mob").is_some());
+    assert!(registry.for_entity("other:mob").is_none());
+    assert!(registry.raw_profile_for_item("other:mob").is_some());
+    assert!(registry.raw_profile_for_entity("other:other").is_none());
+    for bad in [
+        r#"[{"profile":"other:family"}]"#,
+        r#"[{"item":"other:a","entity":"other:a","profile":"other:family"}]"#,
+        r#"[{"entity":"Bad","profile":"other:family"}]"#,
+        r#"[{"entity":"other:m","profile":"other:missing"}]"#,
+        r#"[{"entity":"other:m","profile":"other:family"},{"entity":"other:m","profile":"other:family"}]"#,
+    ] {
+        assert!(registry.insert_bindings_json(bad).is_err(), "{bad}");
+    }
+    registry.insert_json("other:fixed", ROW, |_| true).unwrap();
+    registry.insert_bindings_json(r#"[{"entity":"other:fixed_mob","profile":"other:fixed"}]"#).unwrap();
+    assert_eq!(registry.for_entity("other:fixed_mob").unwrap().damage, 12.0);
+    let mut bindings = Bindings::default();
+    bindings.insert_json(r#"[{"entity":"other:mob","profile":"other:family"}]"#).unwrap();
+    assert_eq!(bindings.profile_for_entity("other:mob"), Some("other:family"));
+    assert!(bindings.profile_for_item("other:mob").is_none());
+    assert!(bindings.insert_json(r#"[{"entity":"other:mob"}]"#).is_err());
+}

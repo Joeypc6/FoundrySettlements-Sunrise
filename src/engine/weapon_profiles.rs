@@ -64,6 +64,19 @@ pub fn resolved_equipment_stats(item: &str) -> Option<(Profile, crate::core::dam
     resolve(item, &profiles, &bindings, &damage)
 }
 
+pub fn native_attack_damage_type(entity: &str) -> Option<String> {
+    let profiles = Arc::clone(&PROFILES.read().unwrap_or_else(|e| e.into_inner()));
+    let bindings = Arc::clone(&BINDINGS.read().unwrap_or_else(|e| e.into_inner()));
+    let damage = super::damage_types::snapshot();
+    resolve_entity(entity, &profiles, &bindings, &damage)
+}
+
+fn resolve_entity(entity: &str, profiles: &Registry, bindings: &Bindings, damage: &crate::core::damage_types::Registry) -> Option<String> {
+    let raw = profiles.raw_profile(bindings.profile_for_entity(entity)?)?;
+    damage.get(&raw.damage_type)?;
+    Some(raw.damage_type.clone())
+}
+
 fn resolve(item: &str, profiles: &Registry, bindings: &Bindings, damage: &crate::core::damage_types::Registry) -> Option<(Profile, crate::core::damage_types::Profile)> {
     let profile = profiles.get(bindings.profile_for_item(item)?)?;
     Some((profile.clone(), damage.get(&profile.damage_type)?.clone()))
@@ -102,6 +115,28 @@ mod tests {
             assert!(profiles.get(profile).is_none(), "{item}");
             assert!(resolve(item, &profiles, &bindings, &damage).is_none(), "{item}");
         }
+    }
+
+    #[test]
+    fn shipped_mob_bindings_name_native_attack_injury_types() {
+        let damage = crate::core::damage_types::Registry::shipped();
+        let mut profiles = Registry::default();
+        for (name, json) in [
+            ("natural_melee_bite", include_str!("../../data/foundry_settlements/foundry_weapons/natural_melee_bite.json")),
+            ("natural_melee_blunt", include_str!("../../data/foundry_settlements/foundry_weapons/natural_melee_blunt.json")),
+            ("natural_blast", include_str!("../../data/foundry_settlements/foundry_weapons/natural_blast.json")),
+        ] {
+            profiles.insert_json(&format!("foundry_settlements:{name}"), json, |id| damage.get(id).is_some()).unwrap();
+            assert!(profiles.get(&format!("foundry_settlements:{name}")).is_none(), "{name} invents no numbers");
+        }
+        let mut bindings = Bindings::default();
+        bindings.insert_json(include_str!("../../data/foundry_settlements/foundry_weapon_bindings/mobs.json")).unwrap();
+        for (entity, injury) in [("minecraft:wolf", "bite"), ("minecraft:bee", "bite"), ("minecraft:zombie", "blunt"), ("minecraft:iron_golem", "blunt"), ("minecraft:creeper", "blunt")] {
+            assert_eq!(resolve_entity(entity, &profiles, &bindings, &damage).as_deref(), Some(&*format!("foundry_settlements:{injury}")), "{entity}");
+        }
+        assert!(resolve_entity("minecraft:skeleton", &profiles, &bindings, &damage).is_none());
+        assert!(resolve_entity("minecraft:zombie", &Registry::default(), &bindings, &damage).is_none());
+        assert!(bindings.profile_for_item("minecraft:zombie").is_none());
     }
 
     #[test]

@@ -7,6 +7,7 @@ core unit test for pure logic (`cargo test --lib`). Status: Done / Partial / Tod
 | # | Area | Feature | Status | Evidence |
 |---|------|---------|--------|----------|
 | 422 | Combat | Data-driven damage types | Partial | Namespaced profiles and source rules, wound bleeding and pain modifiers, organ eligibility, and post-armour parent spread; focused tests pending |
+| 426 | Combat | Weapon data: 13 Foundry weapon families, 46 vanilla held weapons and natural mob attacks (bite, unarmed melee, creeper blast); each field is a number or `native` (the game decides), no numbers invented, vanilla ranking unchanged; `foundry_weapons/*.json`, bindings by `item` or `entity` in `foundry_weapon_bindings/` | Partial | unit `weapon_profiles_tests` (native fields, entity bindings), `engine::weapon_profiles::tests` (46 vanilla bindings keep ranking, shipped mob bindings); `tools/tests/test_vanilla_weapon_data.py`; natural attacks only name the injury type, numbers stay native until verified; ranged mob attacks and weapon-holding mobs not bound; data only, no new text; not on the PC |
 | 492 | Combat | Material ikwas and spears | Partial | Generated items and recipes for five materials; PC verification remains |
 | 491 | Combat | Material knives, gladii and longswords | Partial | English and German names for steel, plasteel, uranium, jade and gold; gameplay integration and PC verification remain |
 | **M1 Camp** |||||

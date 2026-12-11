@@ -85,13 +85,47 @@ struct StoredProfile {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Binding {
-    item: String,
+    #[serde(default)]
+    item: Option<String>,
+    #[serde(default)]
+    entity: Option<String>,
     profile: String,
+}
+
+impl Binding {
+    fn target(&self) -> Option<(bool, &str)> {
+        match (&self.item, &self.entity) {
+            (Some(item), None) => Some((false, item)),
+            (None, Some(entity)) => Some((true, entity)),
+            _ => None,
+        }
+    }
+
+    fn describe(&self) -> String {
+        let target = self.item.as_deref().or(self.entity.as_deref()).unwrap_or("?");
+        format!("invalid weapon binding: {target} -> {}", self.profile)
+    }
+
+    fn well_formed(&self) -> bool {
+        self.target().is_some_and(|(_, id)| valid_id(id)) && valid_id(&self.profile)
+    }
+}
+
+fn check_rows(rows: &[Binding], known: impl Fn(&str) -> bool) -> Result<(), String> {
+    let mut seen = BTreeSet::new();
+    for row in rows {
+        let Some(key) = row.target() else { return Err(row.describe()) };
+        if !row.well_formed() || !known(&row.profile) || !seen.insert(key) {
+            return Err(row.describe());
+        }
+    }
+    Ok(())
 }
 
 #[derive(Default)]
 pub struct Bindings {
     items: BTreeMap<String, String>,
+    entities: BTreeMap<String, String>,
 }
 
 impl Bindings {
@@ -99,16 +133,19 @@ impl Bindings {
         self.items.get(item).map(String::as_str)
     }
 
+    pub fn profile_for_entity(&self, entity: &str) -> Option<&str> {
+        self.entities.get(entity).map(String::as_str)
+    }
+
     pub fn insert_json(&mut self, json: &str) -> Result<(), String> {
         let rows: Vec<Binding> = serde_json::from_str(json).map_err(|e| e.to_string())?;
-        let mut seen = BTreeSet::new();
-        for row in &rows {
-            if !valid_id(&row.item) || !valid_id(&row.profile) || !seen.insert(&row.item) {
-                return Err(format!("invalid weapon binding: {} -> {}", row.item, row.profile));
-            }
-        }
+        check_rows(&rows, |_| true)?;
         for row in rows {
-            self.items.insert(row.item, row.profile);
+            match (row.item, row.entity) {
+                (Some(item), _) => self.items.insert(item, row.profile),
+                (_, Some(entity)) => self.entities.insert(entity, row.profile),
+                _ => None,
+            };
         }
         Ok(())
     }
@@ -118,6 +155,7 @@ impl Bindings {
 pub struct Registry {
     profiles: BTreeMap<String, StoredProfile>,
     bindings: BTreeMap<String, String>,
+    entity_bindings: BTreeMap<String, String>,
 }
 
 impl Registry {
@@ -131,6 +169,14 @@ impl Registry {
 
     pub fn raw_profile_for_item(&self, item: &str) -> Option<&RawProfile> {
         self.bindings.get(item).and_then(|id| self.raw_profile(id))
+    }
+
+    pub fn raw_profile_for_entity(&self, entity: &str) -> Option<&RawProfile> {
+        self.entity_bindings.get(entity).and_then(|id| self.raw_profile(id))
+    }
+
+    pub fn for_entity(&self, entity: &str) -> Option<&Profile> {
+        self.entity_bindings.get(entity).and_then(|id| self.get(id))
     }
 
     pub fn for_item(&self, item: &str) -> Option<&Profile> {
@@ -147,18 +193,13 @@ impl Registry {
 
     pub fn insert_bindings_json(&mut self, json: &str) -> Result<(), String> {
         let rows: Vec<Binding> = serde_json::from_str(json).map_err(|e| e.to_string())?;
-        let mut seen = BTreeSet::new();
-        for row in &rows {
-            if !valid_id(&row.item)
-                || !valid_id(&row.profile)
-                || !self.profiles.contains_key(&row.profile)
-                || !seen.insert(&row.item)
-            {
-                return Err(format!("invalid weapon binding: {} -> {}", row.item, row.profile));
-            }
-        }
+        check_rows(&rows, |profile| self.profiles.contains_key(profile))?;
         for row in rows {
-            self.bindings.insert(row.item, row.profile);
+            match (row.item, row.entity) {
+                (Some(item), _) => self.bindings.insert(item, row.profile),
+                (_, Some(entity)) => self.entity_bindings.insert(entity, row.profile),
+                _ => None,
+            };
         }
         Ok(())
     }

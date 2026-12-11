@@ -1,0 +1,66 @@
+[
+    {
+        "entity": "minecraft:wolf",
+        "profile": "foundry_settlements:natural_melee_bite"
+    },
+    {
+        "entity": "minecraft:spider",
+        "profile": "foundry_settlements:natural_melee_bite"
+    },
+    {
+        "entity": "minecraft:cave_spider",
+        "profile": "foundry_settlements:natural_melee_bite"
+    },
+    {
+        "entity": "minecraft:fox",
+        "profile": "foundry_settlements:natural_melee_bite"
+    },
+    {
+        "entity": "minecraft:polar_bear",
+        "profile": "foundry_settlements:natural_melee_bite"
+    },
+    {
+        "entity": "minecraft:bee",
+        "profile": "foundry_settlements:natural_melee_bite"
+    },
+    {
+        "entity": "minecraft:zombie",
+        "profile": "foundry_settlements:natural_melee_blunt"
+    },
+    {
+        "entity": "minecraft:husk",
+        "profile": "foundry_settlements:natural_melee_blunt"
+    },
+    {
+        "entity": "minecraft:drowned",
+        "profile": "foundry_settlements:natural_melee_blunt"
+    },
+    {
+        "entity": "minecraft:zombie_villager",
+        "profile": "foundry_settlements:natural_melee_blunt"
+    },
+    {
+        "entity": "minecraft:zombified_piglin",
+        "profile": "foundry_settlements:natural_melee_blunt"
+    },
+    {
+        "entity": "minecraft:iron_golem",
+        "profile": "foundry_settlements:natural_melee_blunt"
+    },
+    {
+        "entity": "minecraft:ravager",
+        "profile": "foundry_settlements:natural_melee_blunt"
+    },
+    {
+        "entity": "minecraft:enderman",
+        "profile": "foundry_settlements:natural_melee_blunt"
+    },
+    {
+        "entity": "minecraft:silverfish",
+        "profile": "foundry_settlements:natural_melee_blunt"
+    },
+    {
+        "entity": "minecraft:creeper",
+        "profile": "foundry_settlements:natural_blast"
+    }
+]
