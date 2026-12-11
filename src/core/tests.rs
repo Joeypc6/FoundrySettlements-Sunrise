@@ -4212,6 +4212,7 @@ mod surgery_tests;
 mod part_items_tests;
 mod operations_tests;
 mod corpse_tests;
+mod corpse_ops_tests;
 #[path = "tests/triage6_tests.rs"]
 mod triage6_tests;
 mod triage7_tests;

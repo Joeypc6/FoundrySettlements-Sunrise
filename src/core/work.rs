@@ -217,6 +217,7 @@ impl Camp {
         self.plan_guarding(board);
         self.plan_doctoring(w, board);
         self.plan_operations(w, board);
+        self.plan_corpse_operations(board);
         self.plan_rescue(w, board);
         self.plan_feeding(w, board);
         self.plan_burials(w, board);
@@ -822,6 +823,10 @@ impl Camp {
             Detail::Operate { bill, item, medicine } => {
                 let JobKey::Operate { patient, .. } = job.key else { return Err(Reason::Refused("no patient".into())) };
                 self.stage_operation(w, patient, *bill, item.as_deref(), medicine, at, cargo, stages, reserved)?;
+            }
+            Detail::OperateCorpse { bill } => {
+                let JobKey::OperateCorpse { corpse, .. } = job.key else { return Err(Reason::Refused("no corpse".into())) };
+                self.stage_corpse_operation(w, corpse, *bill, stages)?;
             }
             Detail::Rescue { to } => {
                 let JobKey::Rescue { patient } = job.key else { return Err(Reason::Refused("no patient".into())) };

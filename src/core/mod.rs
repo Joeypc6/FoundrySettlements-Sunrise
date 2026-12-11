@@ -137,6 +137,7 @@ pub mod modules;
 pub mod operations;
 pub mod part_items;
 pub mod legacy_bodies;
+pub mod corpse_ops;
 pub mod part_models;
 pub mod part_spoil;
 pub mod pathing;

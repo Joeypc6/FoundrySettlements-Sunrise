@@ -517,7 +517,7 @@ impl Camp {
 
     /// Takes a part that came out of a body: into colonist `i`'s hand, else set down on a free cell nearby,
     /// else dropped as an item (its rot lost; the last resort).
-    fn hold_part(&mut self, i: usize, w: &mut dyn World, out: &PartItem, now: u64) {
+    pub(crate) fn hold_part(&mut self, i: usize, w: &mut dyn World, out: &PartItem, now: u64) {
         let id = self.colonists[i].id;
         let part = part_spoil::HeldPart::new(&out.item, out.hp, part_spoil::rot_of_age(out.age_days), now);
         if self.colonists[i].hand.is_none() {
