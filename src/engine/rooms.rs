@@ -10,6 +10,7 @@ static CHANGED: Mutex<Vec<Pos>> = Mutex::new(Vec::new());
 
 /// A block was placed or broken at `p`.
 pub fn changed(p: Pos) {
+    super::iron_doors::block_changed(p);
     let mut q = CHANGED.lock().unwrap_or_else(|e| e.into_inner());
     if q.len() < 4096 {
         q.push(p);

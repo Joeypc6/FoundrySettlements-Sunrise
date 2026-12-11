@@ -18,6 +18,7 @@ struct Follow {
     swimming: bool,
     cautious: bool,
     recovery: Option<Pos>,
+    iron: super::iron_doors::IronWork,
 }
 
 static FOLLOWS: Mutex<Option<HashMap<EntityRef, Follow>>> = Mutex::new(None);
@@ -25,6 +26,11 @@ static FOLLOWS: Mutex<Option<HashMap<EntityRef, Follow>>> = Mutex::new(None);
 /// Never held across a host call: a hook fired by one may ask [`following`].
 fn follows<T>(f: impl FnOnce(&mut HashMap<EntityRef, Follow>) -> T) -> T {
     f(FOLLOWS.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(HashMap::new))
+}
+
+/// The entities walking their own paths now.
+pub fn walkers() -> Vec<EntityRef> {
+    follows(|m| m.iter().filter(|(_, f)| f.own).map(|(e, _)| *e).collect())
 }
 
 pub fn reset() {
@@ -134,11 +140,28 @@ pub fn walk_with_caution(host: &mut dyn ServerHost, level: LevelRef, entity: Ent
     follow.swimming = follow.recovery.is_some();
     let recovering = follow.swimming;
     let target = follow.recovery.unwrap_or(goal);
+    super::iron_doors::tick(now);
+    let mut iron = std::mem::take(&mut follow.iron);
     let (order, doors) = follow.walker.drive_with_traversal(&|p| cell(&*host, level, p), at, target, now, recovery_traversal(traversal, recovering));
     follow.own = follow.swimming || cautious || order != Order::Vanilla;
+    let knocks = follow.walker.take_knocks();
+    let (stand, gave_up) = super::iron_doors::work(&mut iron, host, level, entity, at, &knocks, now);
+    if gave_up {
+        follow.walker.repath();
+    }
+    follow.iron = iron;
     follows(|m| m.insert(entity, follow));
     for (p, open) in doors {
         set_open(host, level, p, open);
+    }
+    if let Some(plate) = stand {
+        let on = (at[0] - f64::from(plate[0]) - 0.5).abs() < 0.4 && (at[2] - f64::from(plate[2]) - 0.5).abs() < 0.4;
+        if on {
+            mob.stop(host);
+        } else if let Err(e) = mob.move_to_path(host, vec![PathNode::new([f64::from(plate[0]), f64::from(plate[1]), f64::from(plate[2])])], speed) {
+            log::debug!("foundry: the navigation refused the plate: {e:?}");
+        }
+        return;
     }
     match order {
         Order::Follow(nodes) => {
@@ -317,13 +340,19 @@ pub(super) fn cell(host: &dyn Host, level: LevelRef, p: Pos) -> Cell {
     }
     let Some(id) = state.block().id(host) else { return Cell::UNKNOWN };
     let open = states.metadata().is_some_and(|m| matches!(state.property(&*m, "open"), Ok(Some("true"))));
+    let iron_door = id == "minecraft:iron_door";
+    let controlled = (iron_door || id == "minecraft:iron_trapdoor") && !open && super::iron_doors::passable(host, level, p);
+    if controlled && iron_door {
+        return Cell::CONTROLLED_IRON_DOOR;
+    }
     let boxes = match states.collision(state) {
         Some(StateCollision::Fixed(boxes) | StateCollision::Contextual(boxes)) => boxes,
         // A shape that differs by position: the mod's decals lie flat, anything else is a full block.
         _ if states.replaceable(state) == Some(true) || id == crate::core::filth::BLOCK => Vec::new(),
         _ => vec![[0.0, 0.0, 0.0, 1.0, 1.0, 1.0]],
     };
-    Cell::of(id, open, &boxes)
+    let cell = Cell::of(id, open, &boxes);
+    if controlled { Cell { kind: Kind::Iron, shut: true, ..cell } } else { cell }
 }
 
 pub(super) fn reachable(host: &dyn Host, level: LevelRef, at: Vec3, goal: Pos, traversal: Traversal) -> bool {
