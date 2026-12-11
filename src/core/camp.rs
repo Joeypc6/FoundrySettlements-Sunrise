@@ -630,11 +630,10 @@ pub struct Runtime {
     pub cure_candidates: Vec<(u64, u128)>,
     pub cure_held: std::collections::BTreeSet<u128>,
     pub colony_chest_scan: super::colony_chests::Scan,
-    /// #333: wild trees found so far, the scan row, and asks waiting to be shown (scope, colonist name).
+    /// #333: wild trees found so far and the scan row.
     pub wood_found: Vec<Pos>,
     pub wood_row: i32,
-    pub wood_asks: Vec<(super::wood_permission::Scope, String)>,
-    pub mine_asks: Vec<(String, String)>,
+    pub asks: super::colonist_requests::RequestRt,
     /// B-corpses: graves in the camp's radius, the colonist carrying each lifted corpse, who saw which
     /// corpse when, records whose blocks are still to be taken away, the world-check cursor.
     pub graves: Vec<Pos>,
@@ -670,6 +669,8 @@ pub struct Runtime {
     pub beds: Vec<Pos>,
     pub home_beds: Vec<Pos>,
     pub legacy_bed_claims: Vec<Pos>,
+    /// Each head of a double bed with the other head of the same bed.
+    pub bed_mates: Vec<(Pos, Pos)>,
     /// Those of `beds` that stand in a doctor's hut.
     pub doctor_beds: Vec<Pos>,
     /// Rooms found in the camp's buildings (RM1), kept up to date lazily.
@@ -967,6 +968,9 @@ pub struct Camp {
     /// #511: the player's answer to starting a mine for a missing build material.
     #[serde(default)]
     pub mining: super::mine_ask::Rules,
+    /// #682: colonists' requests, promises and their log.
+    #[serde(default, skip_serializing_if = "super::colonist_requests::RequestBook::is_empty")]
+    pub asks: super::colonist_requests::RequestBook,
     /// Legacy invited players: migrated to Officers in `permissions` on load, then empty (H2).
     #[serde(default)]
     pub members: Vec<u128>,
@@ -1214,6 +1218,7 @@ impl Camp {
             stumps: Vec::new(),
             wood: Default::default(),
             mining: Default::default(),
+            asks: Default::default(),
             members: Vec::new(),
             claim_radius: super::claims::CLAIM_RADIUS,
             permissions: super::permissions::Permissions::defaults(),
@@ -2798,6 +2803,8 @@ impl Camp {
                 home_beds.push(b);
             }
         }
+        self.rt.bed_mates = home_beds.iter().filter(|h| w.block(**h).id().and_then(super::beds::definition).is_some_and(|d| d.size == 2))
+            .filter_map(|&h| Some((h, super::beds::mate_head(w, h)?))).collect();
         self.rt.home_beds = home_beds;
         // Blast furnaces first: smiths prefer them.
         smelters.sort_by_key(|p| w.block(*p).id() != Some("minecraft:blast_furnace"));
@@ -5293,10 +5300,16 @@ impl Camp {
                 // Hospital beds are not anyone's own.
                 let mut taken: Vec<Pos> = self.colonists.iter().filter_map(|c| c.bed).collect();
                 taken.extend(self.hospital_beds());
-                let free = self.rt.home_beds.iter().copied().find(|b| {
+                let me = self.colonists[i].id;
+                let holder_of = |p: Pos| self.colonists.iter().find(|c| c.bed == Some(p)).map(|c| c.id);
+                let mate_of = |b: Pos| self.rt.bed_mates.iter().find(|(h, _)| *h == b).map(|(_, m)| *m);
+                // A double bed's second place goes to a partner only; a partner's bed is sought first.
+                let shares = |b: Pos| mate_of(b).and_then(holder_of).is_some_and(|o| super::kinship::relation(&self.kin, me, o) == Some(super::kinship::Relation::Lover));
+                let free = self.rt.home_beds.iter().copied().filter(|b| {
                     // An old claim may name the other half of a listed bed.
                     self.rt.beds.contains(b) && !taken.iter().any(|t| t == b || !self.rt.home_beds.contains(t) && manhattan(*t, *b) <= 1)
-                })?;
+                        && (mate_of(*b).and_then(holder_of).is_none() || shares(*b))
+                }).min_by_key(|b| !shares(*b))?;
                 self.colonists[i].bed = Some(free);
                 free
             }

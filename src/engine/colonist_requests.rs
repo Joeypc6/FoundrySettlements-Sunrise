@@ -1,0 +1,106 @@
+//! #682: the request kinds loaded from data, the per-tick pass, the notices and the answers of the paper window.
+
+use crate::core::camp::Camp;
+use crate::core::colonist_requests::def::{resource_to_id, Registry};
+use crate::core::colonist_requests::run::{self, RequestError};
+use crate::core::colonist_requests::ui::AskClick;
+use crate::tr;
+use mod_api::text::{TextClick, TextHover, TextStyle};
+use mod_api::*;
+use std::io::Read;
+use std::sync::{Arc, Mutex};
+
+static CACHE: Mutex<Option<Arc<Registry>>> = Mutex::new(None);
+
+/// Loads every `data/<ns>/foundry_requests/*.json` over the shipped defaults.
+pub fn load(host: &dyn Host) -> Registry {
+    let mut reg = Registry::shipped();
+    for id in host.list_resources(PackType::ServerData, "foundry_requests", ".json") {
+        let Some(request_id) = resource_to_id(id.namespace(), id.path()) else { continue };
+        let mut text = String::new();
+        let read = host.open_resource(PackType::ServerData, &id).ok().flatten().and_then(|mut r| r.read_to_string(&mut text).ok());
+        if read.is_none() {
+            log::warn!("foundry: could not read request resource {id}");
+            continue;
+        }
+        if let Err(err) = reg.load_json(&request_id, &text) {
+            log::warn!("foundry: skipped invalid request {err}");
+        }
+    }
+    reg
+}
+
+pub fn get(host: &dyn Host) -> Arc<Registry> {
+    let mut guard = CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    Arc::clone(guard.get_or_insert_with(|| Arc::new(load(host))))
+}
+
+/// The loaded kinds, or the shipped ones before the first load (a click needs no host).
+pub fn cached() -> Arc<Registry> {
+    let mut guard = CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    Arc::clone(guard.get_or_insert_with(|| Arc::new(Registry::shipped())))
+}
+
+pub fn reset() {
+    *CACHE.lock().unwrap_or_else(|e| e.into_inner()) = None;
+}
+
+fn button(label: Text, command: &str, color: &str) -> Text {
+    let mut style = TextStyle::default();
+    style.color = Some(color.into());
+    style.underlined = Some(true);
+    style.click = Some(TextClick::RunCommand(command.into()));
+    style.hover = Some(TextHover::Text(Box::new(Text::literal(command))));
+    label.with_style(style)
+}
+
+pub fn error_text(err: &RequestError) -> Text {
+    match err {
+        RequestError::UnknownKind => tr!("message.foundry_settlements.ask_unknown", "No such request."),
+        RequestError::NotAllowed => tr!("message.foundry_settlements.ask_denied", "You cannot answer requests in this colony."),
+        RequestError::NoSuchOpen => tr!("message.foundry_settlements.ask_gone", "That request is no longer open."),
+        RequestError::NoSuchAnswer => tr!("message.foundry_settlements.ask_no_answer", "That request has no such answer."),
+        RequestError::NoAsker => tr!("message.foundry_settlements.ask_no_asker", "No colonist is there to ask."),
+        RequestError::AlreadyOpen => tr!("message.foundry_settlements.ask_already_open", "That request is already open."),
+        RequestError::NothingToChange => tr!("message.foundry_settlements.ask_nothing_to_change", "That request was never answered."),
+    }
+}
+
+/// One pass over the colony's requests; tells its managers about new ones.
+pub(super) fn tick(host: &mut dyn ServerHost, camp: &mut Camp, now: u64) {
+    let reg = get(&*host);
+    run::tick(camp, &reg, now);
+    for id in std::mem::take(&mut camp.rt.asks.notices) {
+        let Some(open) = camp.asks.open.iter().find(|r| r.id == id) else { continue };
+        let Some(def) = reg.get(&open.kind) else { continue };
+        let mut args = vec![Text::literal(open.name.clone())];
+        if !open.detail.is_empty() {
+            args.push(super::lang::trt(&open.detail, &open.detail, Vec::new()));
+        }
+        let line = super::lang::trt(&def.file.text_key, &def.file.text_key, args);
+        super::tell(host, camp, || line.clone().append(Text::literal(" ")).append(button(tr!("message.foundry_settlements.ask_open", "[Answer]"), "/foundry menu asks", "green")));
+    }
+}
+
+/// A press in the request window: resolves it with the loaded kinds and starts the mine-zone tool when an answer asks for it.
+pub(super) fn handle_click(host: &mut dyn ServerHost, player: PlayerRef, camp_id: &super::screens::CampKey, click: &AskClick) {
+    let reg = cached();
+    let uuid = player.uuid();
+    let now = host.level(super::DIMENSION).and_then(|l| l.game_time(&*host)).unwrap_or(0).max(0) as u64;
+    let spot = super::state::with_state(|s| {
+        let camp = s.camps.iter_mut().find(|c| c.owner == camp_id.0 && c.name == camp_id.1)?;
+        let done = match click {
+            AskClick::Answer { request, answer } => run::answer(camp, &reg, uuid, *request, answer, now),
+            AskClick::Change { kind, answer } => run::change(camp, &reg, uuid, kind, answer, now),
+        };
+        if done.is_ok() {
+            s.dirty = true;
+        }
+        s.camps.iter_mut().find(|c| c.owner == camp_id.0 && c.name == camp_id.1)?.rt.asks.mine_spot.take()
+    });
+    if spot == Some(uuid) {
+        super::state::with_state(|s| s.build_selections.clear(uuid));
+        super::deconstruct::cancel_for_player(host, player);
+        super::zone_tool::start_draw(host, player, camp_id.clone(), crate::core::camp::ZoneKind::Mine);
+    }
+}

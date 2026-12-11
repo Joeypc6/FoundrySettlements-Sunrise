@@ -425,6 +425,24 @@ fn bow_wears_durability_and_breaks_after_last_shot() {
 }
 
 #[test]
+fn a_queued_shot_that_is_refused_frees_the_cooldown_and_says_why() {
+    let (mut camp, mut m) = camp(1);
+    let id = archer(&mut m, &camp, 8);
+    zombie(&mut m, [10.0, 64.0, 0.5]);
+    camp.rt.threats = m.creatures.clone();
+    camp.engage(0, &creature(9, "minecraft:zombie", [10.0, 64.0, 0.5], true), 0);
+    let at = m.pos[&id];
+    camp.run_stage(0, &mut m, at, 0);
+    camp.run_stage(0, &mut m, at, 20);
+    assert!(camp.rt.shots.contains_key(&id));
+    camp.shot_resolved(id, Err(crate::core::Reason::Refused("no arrow".into())));
+    assert!(!camp.rt.shots.contains_key(&id));
+    assert_eq!(camp.bow_last_release(id), Some("refused: Refused(\"no arrow\")"));
+    camp.shot_resolved(id, Ok(()));
+    assert_eq!(camp.bow_last_release(id), Some("fired"));
+}
+
+#[test]
 fn logical_bow_uses_loaded_range_warmup_and_cooldown() {
     let (mut camp, mut m) = camp(1);
     let id = archer(&mut m, &camp, 8);

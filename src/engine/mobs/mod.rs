@@ -215,6 +215,7 @@ pub fn reset() {
     witch::reset();
     golems::reset();
     events::reset();
+    super::colonist_requests::reset();
     piglins::reset();
     illagers::reset();
     dangers::reset();
