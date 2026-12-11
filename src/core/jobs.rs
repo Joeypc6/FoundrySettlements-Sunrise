@@ -79,6 +79,8 @@ pub enum JobKey {
     Sew { item: String },
     /// Sew one piece of the player's sewing order `order` (see `tailoring`).
     SewOrder { order: u32 },
+    /// One layer of the player's loom order `order` (see `loom_orders`).
+    LoomOrder { order: u32 },
     /// Craft a staple (`item`: planks, sticks, torches) from stock.
     Make { item: String },
     /// Make a work of art and set it at `pos`.
@@ -150,7 +152,7 @@ impl JobKey {
             JobKey::Extinguish { .. } | JobKey::BeatOut { .. } => Work::Firefight,
             JobKey::Hunt { .. } => Work::Hunt,
             JobKey::Tidy { .. } | JobKey::Undertake { .. } => Work::Clean,
-            JobKey::Sew { .. } | JobKey::SewOrder { .. } => Work::Tailor,
+            JobKey::Sew { .. } | JobKey::SewOrder { .. } | JobKey::LoomOrder { .. } => Work::Tailor,
             JobKey::Make { .. } => Work::Craft,
             JobKey::Decorate { .. } => Work::Art,
             JobKey::Fish { .. } => Work::Fish,

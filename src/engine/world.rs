@@ -6,7 +6,7 @@ use super::stack_quality;
 use crate::core::garments::Quality;
 use crate::core::permissions::Action as PermissionAction;
 use crate::core::recreation::Weather;
-use crate::core::{BlockView, ColonistId, Counts, CraftingRecipe, Creature, Face, Hit, Line, Loose, Pos, Reason, Recipe, RecipeExecution, Slot, StonecutterRecipe, Vec3, World, nutrition};
+use crate::core::{BlockView, ColonistId, Counts, CraftingRecipe, Creature, Face, Hit, Line, Loose, Pos, LoomRecipe, Reason, Recipe, RecipeExecution, Slot, StonecutterRecipe, Vec3, World, nutrition};
 use mod_api::*;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -241,12 +241,14 @@ fn apply_stonecutter_outputs(
 enum RecipeExecutionKey<'a> {
     Crafting(&'a str, u32, u32, &'a [Option<String>]),
     Stonecutting(&'a str, &'a str, Option<Pos>),
+    Looming(&'a str, &'a str, Option<Pos>),
 }
 
 fn recipe_execution_key(recipe: &Recipe) -> Option<RecipeExecutionKey<'_>> {
     recipe.execution.as_ref().map(|execution| match execution {
         RecipeExecution::Crafting(c) => RecipeExecutionKey::Crafting(c.id.as_str(), c.width, c.height, c.slots.as_slice()),
         RecipeExecution::Stonecutting(s) => RecipeExecutionKey::Stonecutting(s.id.as_str(), s.input.as_str(), s.station),
+        RecipeExecution::Looming(l) => RecipeExecutionKey::Looming(l.pattern.as_str(), l.color.as_str(), l.station),
     })
 }
 
@@ -1168,6 +1170,24 @@ impl<'h, 'c> SunriseWorld<'h, 'c> {
                 return Err(Reason::NoStorageSpace);
             }
         }
+        cargo.stacks = staged.stacks;
+        Ok(())
+    }
+
+    fn craft_loom_recipe(&mut self, c: ColonistId, recipe: &Recipe, execution: &LoomRecipe) -> Result<(), Reason> {
+        let station = execution.station.ok_or_else(|| Reason::Refused("missing loom station".into()))?;
+        if self.block(station).id().map(crate::core::blueprint::acts_as) != Some("minecraft:loom") {
+            return Err(Reason::Refused("loom station missing".into()));
+        }
+        let point = [station[0] as f64 + 0.5, station[1] as f64 + 0.5, station[2] as f64 + 0.5];
+        block_work_preflight(self.eye(c), point, true)?;
+        let host = self.host.borrow();
+        let host: &dyn Host = &**host;
+        let uuid = *self.uuids.get(&c).ok_or(Reason::Unloaded)?;
+        let cargo = self.cargo.get_mut(&uuid).ok_or(Reason::Unloaded)?;
+        let mut staged = Cargo { stacks: cargo.stacks.clone(), ..Default::default() };
+        let banner = recipe.inputs.first().map(|(item, _)| item.as_str()).filter(|item| *item == recipe.output).ok_or_else(|| Reason::Refused("invalid loom recipe".into()))?;
+        super::loom::apply(host, &mut staged, banner, &execution.pattern, &execution.color, execution.pattern_item.as_deref())?;
         cargo.stacks = staged.stacks;
         Ok(())
     }
@@ -2761,6 +2781,10 @@ impl World for SunriseWorld<'_, '_> {
         }).collect()
     }
 
+    fn banner_pattern(&self, pattern: &str) -> Option<Option<String>> {
+        super::loom::pattern_item(&**self.host.borrow(), pattern)
+    }
+
     fn recipes_making(&self, output: &str) -> Vec<crate::core::craft_permission::Candidate> {
         use crate::core::craft_permission::{Candidate, Station};
         let host = self.host.borrow();
@@ -2971,6 +2995,7 @@ impl World for SunriseWorld<'_, '_> {
             return match execution {
                 RecipeExecution::Crafting(table) => self.craft_table_recipe(c, recipe, table),
                 RecipeExecution::Stonecutting(stonecutter) => self.craft_stonecutter_recipe(c, recipe, stonecutter),
+                RecipeExecution::Looming(loom) => self.craft_loom_recipe(c, recipe, loom),
             };
         }
         let output = self.stack_of(&recipe.output, recipe.count).ok_or_else(|| Reason::Refused("unknown output".into()))?;

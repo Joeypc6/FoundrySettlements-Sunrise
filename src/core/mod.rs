@@ -194,6 +194,7 @@ pub mod stock;
 pub mod task_queue;
 pub mod surgery;
 pub mod tailoring;
+pub mod loom_orders;
 pub mod temperature;
 pub mod thoughts;
 pub mod traits;
@@ -710,6 +711,18 @@ pub struct Recipe {
 pub enum RecipeExecution {
     Crafting(CraftingRecipe),
     Stonecutting(StonecutterRecipe),
+    Looming(LoomRecipe),
+}
+
+/// One loom step: a banner and a dye (and the pattern item, which stays) become the banner with one more layer.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LoomRecipe {
+    pub pattern: String,
+    pub color: String,
+    #[serde(default)]
+    pub pattern_item: Option<String>,
+    #[serde(default)]
+    pub station: Option<Pos>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -1787,6 +1800,11 @@ pub trait World {
         0
     }
     /// Whether the item is in the item tag `tag`.
+    /// None for an unknown banner pattern; Some(None) when it needs no pattern item, else the item it needs.
+    fn banner_pattern(&self, pattern: &str) -> Option<Option<String>> {
+        let _ = pattern;
+        None
+    }
     fn registered_melee_rank(&self, _item: &str) -> Option<u32> {
         None
     }

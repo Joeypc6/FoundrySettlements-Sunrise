@@ -214,6 +214,7 @@ impl Camp {
         self.plan_mines(w, board);
         self.plan_smithing(w, board);
         self.plan_permitted_crafts(w, board);
+        self.plan_loom_orders(w, board);
         self.plan_guarding(board);
         self.plan_doctoring(w, board);
         self.plan_operations(w, board);
@@ -785,6 +786,9 @@ impl Camp {
                 }
                 let dest = self.rt.stockpiles.iter().copied().min_by_key(|p| manhattan(*p, at)).ok_or(Reason::NoStorageSpace)?;
                 stages.push(Stage::new(dest, Action::Put { to: dest, face: Face::Up, item: recipe.output.clone(), count: recipe.count * times }));
+                if let Some(super::RecipeExecution::Looming(super::LoomRecipe { pattern_item: Some(kept), .. })) = &recipe.execution {
+                    stages.push(Stage::new(dest, Action::Put { to: dest, face: Face::Up, item: kept.clone(), count: *times }));
+                }
             }
             Detail::Defend { .. } => {
                 let JobKey::Defend { target } = job.key else { return Err(Reason::Refused("not a fight".into())) };

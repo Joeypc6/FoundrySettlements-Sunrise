@@ -24,12 +24,12 @@ impl Camp {
         self.rt.craft_cache[item].clone()
     }
 
-    fn is_stonecutter(&self, w: &dyn World, p: super::Pos) -> bool {
-        !self.machines.iter().any(|m| m.at == p)
-            && w.block(p).id().map(super::blueprint::acts_as) == Some("minecraft:stonecutter")
+    fn is_station(&self, w: &dyn World, p: super::Pos, block: &str) -> bool {
+        !self.machines.iter().any(|m| m.at == p) && w.block(p).id().map(super::blueprint::acts_as) == Some(block)
     }
 
-    fn stonecutter_at(&self, w: &dyn World, cached: &mut Option<Option<super::Pos>>) -> Option<super::Pos> {
+    /// A real colony block of kind `block` (workstation, finished building, or one near the centre), found once per `cached`.
+    pub(super) fn block_station_at(&self, w: &dyn World, block: &str, cached: &mut Option<Option<super::Pos>>) -> Option<super::Pos> {
         if let Some(found) = *cached {
             return found;
         }
@@ -37,11 +37,11 @@ impl Camp {
             .workplaces
             .iter()
             .map(|wp| wp.station)
-            .find(|&p| self.is_stonecutter(w, p))
+            .find(|&p| self.is_station(w, p, block))
             .or_else(|| {
                 self.orders.iter().filter(|o| o.done).find_map(|o| {
                     o.blueprint.parts.iter().enumerate().find_map(|(k, part)| {
-                        (super::blueprint::acts_as(&part.block) == "minecraft:stonecutter").then(|| o.part_pos(k)).filter(|&p| self.is_stonecutter(w, p))
+                        (super::blueprint::acts_as(&part.block) == block).then(|| o.part_pos(k)).filter(|&p| self.is_station(w, p, block))
                     })
                 })
             })
@@ -51,7 +51,7 @@ impl Camp {
                     for x in c[0] - r..=c[0] + r {
                         for z in c[2] - r..=c[2] + r {
                             let p = [x, y, z];
-                            if self.is_stonecutter(w, p) {
+                            if self.is_station(w, p, block) {
                                 return Some(p);
                             }
                         }
@@ -67,13 +67,13 @@ impl Camp {
         match s {
             Station::Hand => self.rt.stockpiles.first().copied(),
             Station::Table => self.rt.tables.first().copied(),
-            Station::Stonecutter => self.stonecutter_at(w, stonecutter),
+            Station::Stonecutter => self.block_station_at(w, "minecraft:stonecutter", stonecutter),
             Station::Furnace => self.rt.smelters.first().copied(),
         }
     }
 
     /// Stock the crafts may draw on: unreserved stockpile contents, less what the player keeps.
-    fn craft_stock(&self, w: &dyn World) -> Counts {
+    pub(super) fn craft_stock(&self, w: &dyn World) -> Counts {
         let mut out = Counts::new();
         for p in self.supply_containers(w).into_iter().filter(|p| self.rt.stockpiles.contains(p)) {
             for item in w.container(p).unwrap_or_default().into_keys() {
