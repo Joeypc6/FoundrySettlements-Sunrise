@@ -944,6 +944,8 @@
   "message.foundry_settlements.break_jade": "Nervenzusammenbruch: %s",
   "message.foundry_settlements.break_tag": "[%s]",
   "message.foundry_settlements.downed_tag": "(am Boden)",
+  "message.foundry_settlements.crawling_tag": "(kriecht)",
+  "message.foundry_settlements.sleeping_tag": "(schläft)",
   "message.foundry_settlements.breakvis_bad": "Unbekannter Zusammenbruch %s. Nutze: %s.",
   "message.foundry_settlements.breakvis_set": "%s zeigt jetzt: %s (nur Optik).",
   "mind.foundry_settlements.break_sad_wander": "traurige Wanderung",
