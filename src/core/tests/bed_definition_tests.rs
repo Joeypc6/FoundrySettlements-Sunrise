@@ -81,22 +81,27 @@ fn a_finished_building_gives_its_staging_chest_back_to_the_stock() {
 }
 
 fn place_double(m: &mut Mock, anchor: Pos, facing: Facing) -> [Pos; 4] {
+    place_kind(m, &double::KINDS[0], anchor, facing)
+}
+
+fn place_kind(m: &mut Mock, kind: &double::Kind, anchor: Pos, facing: Facing) -> [Pos; 4] {
     let name = match facing { Facing::North => "north", Facing::East => "east", Facing::South => "south", Facing::West => "west" };
     Cell::ALL.map(|cell| {
         let pos = geometry::cell_pos(anchor, facing, cell);
-        let (side, part) = match cell {
-            Cell::LeftFoot => ("left", "foot"),
-            Cell::RightFoot => ("right", "foot"),
-            Cell::LeftHead => ("left", "head"),
-            Cell::RightHead => ("right", "head"),
+        let (id, part) = match cell {
+            Cell::LeftFoot => (kind.left, "foot"),
+            Cell::RightFoot => (kind.right, "foot"),
+            Cell::LeftHead => (kind.left, "head"),
+            Cell::RightHead => (kind.right, "head"),
         };
-        block(m, pos, &format!("foundry_settlements:double_bed_{side}"));
+        block(m, pos, id);
         m.props.insert((pos, "part".into()), part.into());
         m.props.insert((pos, "facing".into()), name.into());
         pos
     })
 }
 
+use super::super::beds::double;
 use super::super::beds::geometry::{self, Cell, Facing};
 use super::super::kinship::{Tie, TieKind};
 
@@ -170,4 +175,39 @@ fn old_saves_without_mates_still_load() {
     let camp = camp_with(1, &mut m);
     let loaded: Camp = serde_json::from_str(&serde_json::to_string(&camp).unwrap()).unwrap();
     assert!(loaded.rt.bed_mates.is_empty());
+}
+
+#[test]
+fn every_double_kind_has_two_sized_beds_with_data_and_partners_share_them() {
+    let bedroll = super::super::beds::definition("foundry_settlements:bedroll").unwrap();
+    for side in ["left", "right"] {
+        let d = super::super::beds::definition(&format!("foundry_settlements:double_bedroll_{side}")).unwrap();
+        assert_eq!(d.size, 2);
+        assert!(d.comfort > bedroll.comfort && d.rest_speed > bedroll.rest_speed);
+        assert!(d.comfort < super::super::beds::definition("foundry_settlements:double_bed_left").unwrap().comfort);
+    }
+    let best = ["single_bed", "double_bed_left", "double_bedroll_left", "bedroll", "sleeping_spot"].map(|n| super::super::beds::definition(&format!("foundry_settlements:{n}")).unwrap());
+    for side in ["left", "right"] {
+        let royal = super::super::beds::definition(&format!("foundry_settlements:royal_bed_{side}")).unwrap();
+        assert_eq!(royal.size, 2);
+        assert!(best.iter().all(|b| royal.comfort > b.comfort && royal.rest_speed > b.rest_speed));
+    }
+    for kind in &double::KINDS {
+        for facing in FACINGS {
+            let mut m = Mock::default();
+            let mut camp = camp_with(3, &mut m);
+            let [lf, rf, lh, rh] = place_kind(&mut m, kind, [4, 64, 4], facing);
+            assert_eq!(super::super::beds::mate_head(&m, lh), Some(rh));
+            camp.kin.push(Tie { a: camp.colonists[0].id, b: camp.colonists[1].id, kind: TieKind::Lover });
+            camp.scan(&m);
+            assert!(camp.rt.home_beds.contains(&lh) && camp.rt.home_beds.contains(&rh));
+            assert!(camp.plan_sleep(0, 0).is_some());
+            assert!(camp.plan_sleep(2, 0).is_none());
+            assert!(camp.plan_sleep(1, 0).is_some());
+            let held = [camp.colonists[0].bed, camp.colonists[1].bed];
+            assert!(held.contains(&Some(lh)) && held.contains(&Some(rh)));
+            m.blocks.remove(&rf);
+            assert_eq!(super::super::beds::claim_pos(&m, lf), None);
+        }
+    }
 }

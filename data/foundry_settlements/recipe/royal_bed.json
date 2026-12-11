@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "decorations",
+  "pattern": [
+    "RRR",
+    "PGP",
+    "PPP"
+  ],
+  "key": {
+    "R": "minecraft:red_wool",
+    "G": "minecraft:gold_ingot",
+    "P": "#minecraft:planks"
+  },
+  "result": {
+    "id": "foundry_settlements:royal_bed",
+    "count": 1
+  }
+}

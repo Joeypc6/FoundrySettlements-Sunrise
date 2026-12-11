@@ -82,9 +82,8 @@ pub fn plan(camp: &mut Camp) {
     let has_mine_zone = camp.zones.iter().any(|zone| zone.kind == ZoneKind::Mine);
     let now = camp.rt.planned_at;
     let Some(material) = camp.mining.should_ask(shortage, has_mine_zone, now) else { return };
-    let who = camp.colonists.first().map(|colonist| colonist.name.clone()).unwrap_or_default();
-    camp.rt.mine_asks.push((material.to_owned(), who));
-    camp.mining.asked_at = Some(now);
+    let detail = format!("message.foundry_settlements.mine_{material}");
+    super::colonist_requests::run::raise_signal(camp, "mine", None, &detail, now);
 }
 
 #[cfg(test)]

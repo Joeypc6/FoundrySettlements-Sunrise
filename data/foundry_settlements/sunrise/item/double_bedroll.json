@@ -1,0 +1,5 @@
+{
+  "template": "minecraft:paper",
+  "max_stack_size": 16,
+  "block": "foundry_settlements:double_bedroll_left"
+}

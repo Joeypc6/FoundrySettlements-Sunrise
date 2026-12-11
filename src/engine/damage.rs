@@ -501,7 +501,7 @@ pub(crate) fn refills(camps: &[Camp], pos: Pos, block: &str) -> bool {
     camps.iter().any(|c| c.damage.get(pos).is_some_and(|g| g.block == block))
 }
 
-fn view<'h, 'c>(host: &'h mut dyn ServerHost, level: LevelRef, cargo: &'c mut HashMap<u128, state::Cargo>, creatures: &'c mut HashMap<u64, u128>) -> world::SunriseWorld<'h, 'c> {
+pub(crate) fn view<'h, 'c>(host: &'h mut dyn ServerHost, level: LevelRef, cargo: &'c mut HashMap<u128, state::Cargo>, creatures: &'c mut HashMap<u64, u128>) -> world::SunriseWorld<'h, 'c> {
     let time = level.game_time(&*host).unwrap_or(0).max(0) as u64;
     world::SunriseWorld { traversal: Default::default(), host: RefCell::new(host), level, entities: HashMap::new(), cargo, known: RefCell::new(creatures), uuids: HashMap::new(), hands: None, time, night: false, power: None }
 }
