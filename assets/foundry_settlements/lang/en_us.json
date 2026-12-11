@@ -742,6 +742,12 @@
   "block.foundry_settlements.double_bed_left": "Double Bed",
   "block.foundry_settlements.double_bed_right": "Double Bed",
   "message.foundry_settlements.double_bed_blocked": "The double bed needs a clear 2x2 floor.",
+  "block.foundry_settlements.double_bedroll_left": "Double Bedroll",
+  "block.foundry_settlements.double_bedroll_right": "Double Bedroll",
+  "block.foundry_settlements.royal_bed_left": "Royal Bed",
+  "block.foundry_settlements.royal_bed_right": "Royal Bed",
+  "item.foundry_settlements.royal_bed": "Royal Bed",
+  "item.foundry_settlements.double_bedroll": "Double Bedroll",
   "item.foundry_settlements.double_bed": "Double Bed",
   "block.foundry_settlements.bedroll": "Bedroll",
   "block.foundry_settlements.sleeping_spot": "Sleeping Spot",
@@ -3260,5 +3266,8 @@
   "message.foundry_settlements.ask_list_never": "  %s — refused for good",
   "message.foundry_settlements.ask_list_ready": "  %s — ready",
   "message.foundry_settlements.ask_list_waiting": "  %s — waiting for its reason",
-  "message.foundry_settlements.ask_fired": "The %s request is open: /foundry menu asks."
+  "message.foundry_settlements.ask_fired": "The %s request is open: /foundry menu asks.",
+  "error.foundry_settlements.workstation_wrong_building": "A %s can't stand in a %s. It belongs in: %s. Outside, it works slowly and its products are worse.",
+  "message.foundry_settlements.jade_outside_building": "Outside its building: work takes %s%% of the time, quality %s tier lower",
+  "message.foundry_settlements.workstation_notice": "%s production blocks stand outside their own building. Work there is slower and its products are worse."
 }

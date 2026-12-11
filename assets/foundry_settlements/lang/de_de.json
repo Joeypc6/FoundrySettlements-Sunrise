@@ -742,6 +742,12 @@
   "block.foundry_settlements.double_bed_left": "Doppelbett",
   "block.foundry_settlements.double_bed_right": "Doppelbett",
   "message.foundry_settlements.double_bed_blocked": "Das Doppelbett braucht eine freie Fläche von 2x2.",
+  "block.foundry_settlements.double_bedroll_left": "Doppelschlafrolle",
+  "block.foundry_settlements.double_bedroll_right": "Doppelschlafrolle",
+  "block.foundry_settlements.royal_bed_left": "Königsbett",
+  "block.foundry_settlements.royal_bed_right": "Königsbett",
+  "item.foundry_settlements.royal_bed": "Königsbett",
+  "item.foundry_settlements.double_bedroll": "Doppelschlafrolle",
   "item.foundry_settlements.double_bed": "Doppelbett",
   "block.foundry_settlements.bedroll": "Schlafrolle",
   "block.foundry_settlements.sleeping_spot": "Schlafplatz",
@@ -3260,5 +3266,8 @@
   "message.foundry_settlements.ask_list_never": "  %s — für immer abgelehnt",
   "message.foundry_settlements.ask_list_ready": "  %s — bereit",
   "message.foundry_settlements.ask_list_waiting": "  %s — wartet auf seinen Grund",
-  "message.foundry_settlements.ask_fired": "Die Bitte %s ist offen: /foundry menu asks."
+  "message.foundry_settlements.ask_fired": "Die Bitte %s ist offen: /foundry menu asks.",
+  "error.foundry_settlements.workstation_wrong_building": "%s darf nicht in einem Gebäude vom Typ %s stehen. Es gehört in: %s. Draußen arbeitet es langsam und die Erzeugnisse sind schlechter.",
+  "message.foundry_settlements.jade_outside_building": "Außerhalb seines Gebäudes: Arbeit dauert %s%% der Zeit, Qualität %s Stufe niedriger",
+  "message.foundry_settlements.workstation_notice": "%s Produktionsblöcke stehen außerhalb ihres Gebäudes. Die Arbeit dort ist langsamer und die Erzeugnisse sind schlechter."
 }

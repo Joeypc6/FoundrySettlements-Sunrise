@@ -236,7 +236,7 @@ fn electric_furnace_smelts_without_coal_and_workshop_speeds_up_jobs() {
     assert_eq!(smelt_recipe("minecraft:diamond"), None);
 
     // Unpowered furnace does not complete smelting.
-    assert!(!furnace.advance_smelt(true));
+    assert!(!furnace.advance_smelt(true, 100));
     assert_eq!(furnace.smelt_ticks, 0);
 
     // Powered furnace finishes in ELECTRIC_FURNACE_SMELT_TICKS ticks.
@@ -244,7 +244,7 @@ fn electric_furnace_smelts_without_coal_and_workshop_speeds_up_jobs() {
     let mut done = false;
     for _ in 0..ELECTRIC_FURNACE_SMELT_TICKS {
         furnace.stored_eu = furnace.stored_eu.max(64);
-        if furnace.advance_smelt(true) {
+        if furnace.advance_smelt(true, 100) {
             done = true;
         }
     }

@@ -538,6 +538,8 @@ pub enum TaskKind {
     Flee,
     /// RAIDS R5: standing at a spot during a raid or a rally (shelter, alert, rally, held post).
     Post,
+    /// #671: resting at a spot off the building sites, pits and narrow ways.
+    Loiter,
     /// #192: a drafted colonist going to or holding its post.
     Draft,
     /// Playing: the activity, the game block it plays at, and its spot.
@@ -705,6 +707,8 @@ pub struct Runtime {
     pub sculpt_tables: Vec<Pos>,
     /// BN1: fabrication benches in the camp.
     pub benches: Vec<Pos>,
+    /// Production blocks (workstation_rule data) the last scan saw, with their ids.
+    pub production: Vec<(Pos, String)>,
     /// Those of them with no side to work from (read at each planning pass).
     pub walled_benches: Vec<Pos>,
     /// Benches (and sewing stations) no way led to from any side, until when.
@@ -763,8 +767,6 @@ pub struct Runtime {
     pub attempts: HashMap<JobKey, u32>,
     /// The last few "no path" failures (for `/foundry debug`): who, what and where.
     pub fails: Vec<String>,
-    /// #674: targets a colonist found no way to, until a block nearby changes.
-    pub reach: super::reach::Reach,
     /// Stuck colonists already logged, by where they were heading.
     pub stuck_logged: HashSet<(ColonistId, Pos)>,
     /// AI2: colonists looked at for holes, their open cases and repairs.
@@ -773,6 +775,8 @@ pub struct Runtime {
     pub threats: Vec<Creature>,
     /// RAIDS R5: raiders among the threats, alerts and the rally.
     pub defence: super::defence::DefenceRt,
+    /// #670, #674: which monsters can be fought, the chases given up, and the targets nobody can walk to.
+    pub reach: super::reach::ReachRt,
     pub animals: Vec<(u32, Creature)>,
     /// Tools jobs asked for and nobody had.
     pub tool_demand: BTreeMap<ToolKind, u32>,
@@ -1037,6 +1041,9 @@ pub struct Camp {
     /// Dated events for the town hall's overview (`chronicle`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub chronicle: Vec<super::chronicle::Entry>,
+    /// The notice about production blocks outside their building was told.
+    #[serde(default)]
+    pub workstation_notice: bool,
     /// RAIDS: the schedule, difficulty, history and the raid under way.
     #[serde(default)]
     pub raids: super::raids::RaidState,
@@ -1208,6 +1215,7 @@ impl Camp {
             default_colonist_med: super::medical_policy::MedicinePolicy::Smart,
             default_prisoner_med: super::medical_policy::default_prisoner_policy(),
             chronicle: Vec::new(),
+            workstation_notice: false,
             next_id: 1,
             workplaces: Vec::new(),
             machines: Vec::new(),
@@ -1578,6 +1586,7 @@ impl Camp {
             c.bonds.adjust_player(p, -15);
         }
         super::infected::bite(c, by, amount, now);
+        self.note_hit(id, by, now);
     }
 
     /// A player gave a colonist something (it is in the colonist's cargo already).
@@ -2053,6 +2062,7 @@ impl Camp {
                 }
             }
         }
+        self.rt.reach.begin(now);
         if self.rt.last_threats.is_none_or(|t| now >= t + THREAT_EVERY || now < t) {
             self.rt.last_threats = Some(now);
             self.refresh_carried_lights(w);
@@ -2061,6 +2071,7 @@ impl Camp {
             super::mobs::tick(self, w, now);
             super::defence::threats(self, w);
             self.draft_threats(w);
+            self.refresh_reach(w);
         }
         let claim = super::claims::Claim::of(self);
         self.rt.colony_chest_scan.refresh(&mut self.colony_chests, &claim, w, now);
@@ -2696,6 +2707,7 @@ impl Camp {
         let mut electric_freezers: Vec<Pos> = vec![];
         let mut sculpt_tables = vec![];
         let mut benches: Vec<Pos> = vec![];
+        let mut production: Vec<(Pos, String)> = vec![];
         let mut graves: Vec<Pos> = vec![];
         let (mut butcher_tables, mut animal_beds, mut feed_troughs, mut feeding_spots) = (vec![], vec![], vec![], vec![]);
         // FIRE-F4: the alarm sounds every bell the scan sees.
@@ -2709,6 +2721,9 @@ impl Camp {
                     }
                     if let BlockView::Block { id, .. } = w.block(p) {
                         let id = super::blueprint::acts_as(&id).to_owned();
+                        if super::workstation_rule::is_production(&id) {
+                            production.push((p, id.clone()));
+                        }
                         if super::beds::definition(&id).is_some() {
                             if let Some(head) = super::beds::claim_pos(w, p) {
                                 if !home_beds.contains(&head) { home_beds.push(head); }
@@ -2835,6 +2850,8 @@ impl Camp {
         self.rt.art = art;
         self.rt.sculpt_tables = sculpt_tables;
         self.rt.benches = benches;
+        self.rt.production = production;
+        self.notice_misplaced_workstations();
         self.rt.graves = graves;
         self.rt.butcher_tables = butcher_tables;
         self.rt.animal_beds = animal_beds;
@@ -3393,7 +3410,7 @@ impl Camp {
             }
         }
         let kind = self.colonists[i].task.as_ref().map(|t| t.kind.clone());
-        let guarding = self.colonists[i].hired == Some(Work::Guard) && (!self.rt.threats.is_empty() || super::defence::guard_up(self, i));
+        let guarding = self.colonists[i].hired == Some(Work::Guard) && (self.rt.threats.iter().any(|t| !self.rt.reach.harmless.contains(&t.handle)) || super::defence::guard_up(self, i));
         let bedtime = self.bedtime(i, w);
         // A rescue, or tending someone who is down, is finished before bed.
         let emergency = match &kind {
@@ -3446,21 +3463,36 @@ impl Camp {
         let fleeing = matches!(c.task.as_ref().map(|t| &t.kind), Some(TaskKind::Flee));
         // A sheltering colonist stays put until the threat is well away.
         let range = (DANGER + traits::flee_extra(&c.traits)) * if fleeing { 2.0 } else { 1.0 };
-        let threat = self
-            .rt
-            .threats
-            .iter()
+        let mut near: Vec<Creature> = (self.rt.threats.iter())
             .filter(|t| !self.sparing(w, t))
             .filter(|t| {
                 let d = (t.pos[0] - pos[0]).powi(2) + (t.pos[1] - pos[1]).powi(2) + (t.pos[2] - pos[2]).powi(2);
                 d < range * range
             })
-            .min_by(|a, b| dist2(pos, block_of(a.pos)).total_cmp(&dist2(pos, block_of(b.pos))))
-            .cloned();
+            .cloned()
+            .collect();
+        near.sort_by(|a, b| dist2(pos, block_of(a.pos)).total_cmp(&dist2(pos, block_of(b.pos))));
+        let mut picked = None;
+        let read = super::reach::reader(w);
+        let mut probe = super::pathing::Probe::new(&read);
+        for t in near {
+            match self.reach_of(i, w, &mut probe, &t) {
+                super::reach::Reach::Ignore => {}
+                r => {
+                    picked = Some((t, r));
+                    break;
+                }
+            }
+        }
+        let (threat, reach) = match picked {
+            Some((t, r)) => (Some(t), r),
+            None => (None, super::reach::Reach::Ignore),
+        };
+        let c = &self.colonists[i];
         let react = threat.as_ref().map_or(React::CarryOn, |t| {
             let cornered = dist2(pos, block_of(t.pos)) < 2.5 * 2.5;
             let react = hostility::react(self.response_of(c), cornered, c.is_child(now), self.rt.downed.contains(&c.id));
-            if react == React::Fight && super::hand_use::check_equip(&c.body, Slot::MainHand, Some("weapon"), super::hand_use::threshold(&self.rt.rules)).is_err() { React::Flee } else { react }
+            if react == React::Fight && (reach == super::reach::Reach::Cover || super::hand_use::check_equip(&c.body, Slot::MainHand, Some("weapon"), super::hand_use::threshold(&self.rt.rules)).is_err()) { React::Flee } else { react }
         });
         match threat {
             Some(threat) if react == React::Fight => self.engage(i, &threat, now),
@@ -3558,6 +3590,14 @@ impl Camp {
                         .chain(self.rt.dead_animals.iter())
                         .chain(self.rt.tamed_animals.iter())
                         .find(|c| c.handle == t);
+                    let hunt_kill = matches!(stage.action, Action::Attack { .. })
+                        && self.rt.dead_animals.iter().any(|c| c.handle == t)
+                        && matches!(task.kind, TaskKind::Job(JobKey::Hunt { .. }));
+                    if hunt_kill {
+                        self.colonists[i].title_progress.record("animals_hunted", 1, now / 24_000);
+                        self.finish(i, now);
+                        return;
+                    }
                     match found {
                         Some(c) => stage.at = block_of(c.pos),
                         None if matches!(stage.action, Action::Attack { .. }) => {
@@ -3639,11 +3679,18 @@ impl Camp {
                 task.repathed = false;
             }
             let timed_out = gained.is_none() && now > task.since + STUCK_TICKS;
+            if let Action::Attack { target } = stage.action {
+                if gained.is_none() && now > task.since + super::reach::GIVE_UP_TICKS {
+                    let at = [f64::from(stage.at[0]) + 0.5, f64::from(stage.at[1]), f64::from(stage.at[2]) + 0.5];
+                    self.give_up_chase(i, w, target, at, now);
+                    return;
+                }
+            }
             if (timed_out || recovery_requested) && !matches!(stage.action, Action::Attack { .. }) {
                 // MineColonies' stuck handler: a citizen that cannot walk out is moved to its work.
                 let kind = task.kind.clone();
                 let tried = task.rescued;
-                if !tried && !matches!(kind, TaskKind::Flee | TaskKind::Order | TaskKind::Draft) {
+                if !tried && !matches!(kind, TaskKind::Flee | TaskKind::Order | TaskKind::Draft | TaskKind::Loiter) {
                     // The end of its own path first (the last place known walkable), else a free spot by the work.
                     let end = w.path_end(id).filter(|end| !in_way && block_of(*end) != block_of(pos) && dist2(*end, stage.at) <= close);
                     let spot = end.or_else(|| self.freeing_spot(w, pos, stage.at, close).map(|p| [p[0] as f64 + 0.5, p[1] as f64, p[2] as f64 + 0.5]));
@@ -3659,6 +3706,12 @@ impl Camp {
                         w.place_colonist(id, spot);
                         return;
                     }
+                }
+                if timed_out && kind == TaskKind::Loiter {
+                    // A rest spot it cannot reach is no failure: the escape logic or the next pass deals with it.
+                    self.abort(i);
+                    w.stop(id);
+                    return;
                 }
                 if timed_out {
                     self.colonists[i].task.as_mut().expect("task checked above").rescued = true;
@@ -3711,7 +3764,7 @@ impl Camp {
             w.stop(id);
             return;
         }
-        if stage.action.at_bench() && task.bench.is_some() {
+        if (stage.action.at_bench() && task.bench.is_some()) || task.kind == TaskKind::Loiter {
             // Held at the work cell: a stopped villager brain strolls off during long work.
             w.walk_to(id, stage.at, SPEED);
         } else if !matches!(stage.action, Action::Attack { .. }) {
@@ -3865,6 +3918,9 @@ impl Camp {
                     return Err(Reason::WaitingFor(item.clone()));
                 }
                 let bad = self.cook_batch_bad(i, *from, item, got);
+                if matches!(self.colonists[i].task.as_ref().map(|t| &t.kind), Some(TaskKind::Job(JobKey::CookUnload { .. }))) && super::perish::is_food(item) {
+                    self.colonists[i].title_progress.record("meals_cooked", u64::from(got.saturating_sub(bad)), now / 24_000);
+                }
                 let held = w.cargo(id).get(item).copied().unwrap_or(0);
                 self.ledger_took(id, *from, item, got, now, held, bad);
                 Ok(true)
@@ -4047,6 +4103,7 @@ impl Camp {
                 // A hunter's or guard's kill: no knock-out roll.
                 let hunt = matches!(self.colonists[i].task.as_ref().map(|t| &t.kind), Some(TaskKind::Job(JobKey::Hunt { .. })));
                 w.mark_kill(*target, super::animals::corpse::keeps_corpse(self, hunt));
+                self.raid_ai.fates.attackers.insert(*target, id);
                 w.attack_with_body(id, *target, &self.colonists[i].body, super::hand_use::threshold(&self.rt.rules))?;
                 Ok(false)
             }
@@ -4479,7 +4536,7 @@ impl Camp {
             return 1.0;
         }
         let r = super::power_machines::ELECTRIC_WORKSHOP_RADIUS;
-        if self.rt.powered_workshops.iter().any(|&p| (p[0] - at[0]).abs() <= r && (p[1] - at[1]).abs() <= r && (p[2] - at[2]).abs() <= r) {
+        if self.rt.powered_workshops.iter().any(|&p| self.workstation_penalty(p).is_none() && (p[0] - at[0]).abs() <= r && (p[1] - at[1]).abs() <= r && (p[2] - at[2]).abs() <= r) {
             super::power_machines::ELECTRIC_WORKSHOP_SPEED_MULT
         } else {
             1.0
@@ -4709,6 +4766,12 @@ impl Camp {
                     assigned += 1;
                     continue;
                 }
+                // Not on a building site, in a pit or in a doorway while it waits.
+                if let Some(task) = self.plan_loiter(i, w, now) {
+                    self.colonists[i].task = Some(task);
+                    assigned += 1;
+                    continue;
+                }
                 let s = &self.colonists[i].status;
                 if !(s.key.starts_with("status.foundry_settlements.no_") || s.key == "status.foundry_settlements.waiting_for" || s.key == "status.foundry_settlements.missing_part" || s.key == "status.foundry_settlements.part_rotten") {
                     self.colonists[i].status = idle();
@@ -4895,7 +4958,7 @@ impl Camp {
             // Fighting is for guards or the willing (priority set); patrols only for hired guards.
             JobKey::Plant { .. } => !matches!(&j.detail, Detail::Plant { seed } if seed == "foundry_settlements:healing_herb_seeds" && c.skill(Work::Farm) < 4),
             JobKey::Patrol { .. } => c.hired == Some(Work::Guard),
-            JobKey::Defend { .. } => self.response_of(c) == Response::Attack,
+            JobKey::Defend { target } => self.response_of(c) == Response::Attack && !self.chase_ignored(c.id, *target),
             JobKey::Breed { .. } => self.research.has("Husbandry"),
             JobKey::Craft { .. } => self.research.has("Metallurgy"),
             // BN1: the recipe's research, and a smith skilled enough.

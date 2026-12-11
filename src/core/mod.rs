@@ -62,6 +62,7 @@ pub mod colonist_requests;
 pub mod colony_build;
 pub mod colony_distance;
 pub mod chores;
+pub mod loiter;
 pub mod chronicle;
 pub mod construction;
 pub mod corpses;
@@ -139,6 +140,7 @@ pub mod power;
 pub mod pvp;
 pub mod power_machines;
 pub mod work_spot;
+pub mod workstation_rule;
 pub mod zone_tool;
 #[cfg(test)]
 mod power_machines_tests;
