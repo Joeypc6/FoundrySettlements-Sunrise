@@ -4798,10 +4798,7 @@ impl Camp {
                     assigned += 1;
                     continue;
                 }
-                let s = &self.colonists[i].status;
-                if !(s.key.starts_with("status.foundry_settlements.no_") || s.key == "status.foundry_settlements.waiting_for" || s.key == "status.foundry_settlements.missing_part" || s.key == "status.foundry_settlements.part_rotten") {
-                    self.colonists[i].status = idle();
-                }
+                self.note_idle(i);
                 continue;
             };
             // Carrying things the next job doesn't use: put them away first. Materials the open orders
