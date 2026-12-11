@@ -1045,6 +1045,12 @@ impl World for SunriseWorld<'_, '_> {
         super::rooms::drain()
     }
 
+    fn walk_cell(&self, p: Pos) -> Option<crate::core::pathing::Cell> {
+        let host = self.host.borrow();
+        let host: &dyn Host = &**host;
+        Some(super::pathing::cell(host, self.level, p))
+    }
+
     fn block(&self, p: Pos) -> BlockView {
         let host = self.host.borrow();
         let host: &dyn Host = &**host;
@@ -1837,7 +1843,7 @@ impl World for SunriseWorld<'_, '_> {
     /// modded entities lack a catalog live-attribute supplier.
     fn set_downed_body(&mut self, c: ColonistId, prone: bool, crawling: bool) {
         let Some(&e) = self.entities.get(&c) else { return };
-        super::prone::lie(&mut super::prone::Mob { host: &mut **self.host.get_mut(), entity: e }, prone);
+        super::prone::lie(&mut super::prone::Mob { host: &mut **self.host.get_mut(), entity: e }, prone, crawling);
         let (Some(&uuid), Some(living)) = (self.uuids.get(&c), self.living(c)) else { return };
         let Ok(mut guard) = LAST_JUMP_STRENGTH.lock() else { return };
         let cache = guard.get_or_insert_with(HashMap::new);
@@ -3479,6 +3485,24 @@ impl World for SunriseWorld<'_, '_> {
             }
         }
         dropped
+    }
+
+    fn event_structure_size(&mut self, id: &str, at: Pos) -> Option<Pos> {
+        let level = self.level;
+        super::event_structures::template_size(&mut **self.host.get_mut(), level, id, at)
+    }
+
+    fn event_volume_empty(&self, at: Pos, size: Pos) -> bool {
+        super::event_structures::volume_empty(&**self.host.borrow(), self.level, at, size)
+    }
+
+    fn event_place_structure(&mut self, id: &str, at: Pos) -> bool {
+        let level = self.level;
+        super::event_structures::place(&mut **self.host.get_mut(), level, id, at)
+    }
+
+    fn event_run_function(&mut self, id: &str) -> bool {
+        super::event_structures::queue_function(id)
     }
 
     fn event_short_circuit(&mut self, at: Pos, _radius: u32) -> bool {

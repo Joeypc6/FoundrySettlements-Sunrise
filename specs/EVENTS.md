@@ -80,7 +80,10 @@ Weather and health steps:
 - `{"type":"health","kind":"food_poisoning","targets":{"random":1}}` applies the existing food poisoning condition. `targets` is `"all"` (default) or `{"random":N}` with N at least 1. Prisoners, departing colonists and dead colonists are excluded. Already poisoned colonists are not reinfected.
 - `{"type":"health","kind":"cut","amount":4,"targets":"all"}` applies body injury. Injury kinds are `cut`, `stab`, `bullet`, `blunt`, `burn`, and `bite`; amount must be finite and greater than zero, at most 100. A health step fails if no eligible colonist is affected.
 
-Additional effect steps (`structure`, `run_function`) are planned for follow-up PRs.
+World steps:
+
+- `{"type":"structure","template":"my_pack:camp","min_distance":8,"max_distance":32}` places a structure template on the ground near the colony (distances default `8` and `32`, at most `64`). It tries up to 12 spots in a ring around the event spot and places at the first where the whole volume is loaded, inside the world border, completely air, and inside the colony's own claim, and clear of every hut plot, zone, workstation, machine, memorial and the town hall (one block padded). Templates up to 65,536 blocks are accepted. A template holding a command, chain or repeating command block, structure block, jigsaw or test block is refused. The step fails when no spot fits, so the event does not count as fired if it was the only effect.
+- `{"type":"run_function","function":"my_pack:events/boom"}` runs one datapack function (`function my_pack:events/boom`) on the next level tick, once the colony state is free. The id must be a single lowercase `namespace:path`: no tags (`#`), arguments, spaces or `..`. At most 32 calls wait at once. The function runs with the server console's permissions, as any datapack function does, so only install event packs you trust.
 
 ## Pacing and rules
 
