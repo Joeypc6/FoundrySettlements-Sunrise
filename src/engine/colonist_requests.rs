@@ -92,6 +92,7 @@ pub(super) fn handle_click(host: &mut dyn ServerHost, player: PlayerRef, camp_id
         let done = match click {
             AskClick::Answer { request, answer } => run::answer(camp, &reg, uuid, *request, answer, now),
             AskClick::Change { kind, answer } => run::change(camp, &reg, uuid, kind, answer, now),
+            AskClick::EndDirection => crate::core::colonist_requests::direction::end_early(camp, uuid, now),
         };
         if done.is_ok() {
             s.dirty = true;

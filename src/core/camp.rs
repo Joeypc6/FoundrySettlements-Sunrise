@@ -3726,6 +3726,7 @@ impl Camp {
                         * self.poison_work(i, now)
                         * light_mult
                         * self.workshop_power_bonus(stage.at, wk)
+                        * super::colonist_requests::direction::work_speed(self, wk)
                 }),
             };
             let task = self.colonists[i].task.as_mut().expect("task checked above");
@@ -4854,7 +4855,7 @@ impl Camp {
             .filter_map(|j| {
                 let work = j.key.work();
                 let p = c.priorities.get(work)?;
-                let p = if c.hired == Some(work) { 1 } else { p };
+                let p = if c.hired == Some(work) { 1 } else { super::colonist_requests::direction::boost(self, work, p) };
                 Some((p, j))
             })
             .min_by_key(|(p, j)| {

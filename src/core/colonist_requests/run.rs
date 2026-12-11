@@ -2,6 +2,7 @@
 
 use super::book::{LogEntry, OpenRequest, Outcome, Promise, RequestBook, Target, GAP, MAX_OPEN};
 use super::def::{AnswerDef, AnswerKind, Asker, Condition, Effect, Registry, RequestDef, Who};
+use super::direction;
 use crate::core::camp::Camp;
 use crate::core::permissions::Action;
 use crate::core::recreation::roll;
@@ -105,6 +106,11 @@ pub fn holds(camp: &Camp, condition: &Condition, now: u64) -> bool {
         Condition::ColonistsAtLeast { n } => adults(camp) >= *n,
         Condition::BuildingBelow { building, count } => buildings(camp, building) < *count,
         Condition::All { of } => of.iter().all(|c| holds(camp, c, now)),
+        Condition::Seen { event, within_days } => direction::seen_within(camp, event, *within_days, now),
+        Condition::WealthAtLeast { n } => camp.colony_wealth() >= *n as f32,
+        Condition::Skilled { work, level } => direction::skilled(camp, work, *level),
+        Condition::TraitAmong { traits } => direction::trait_among(camp, traits),
+        Condition::NoDirection { rest_days } => direction::free_to_ask(camp, *rest_days, now),
     }
 }
 
@@ -192,11 +198,15 @@ fn apply(camp: &mut Camp, effects: &[Effect], asker: Option<ColonistId>, player:
                 }
             }
             Effect::MineSpot {} => camp.rt.asks.mine_spot = player,
+            Effect::SetDirection { direction, lost } => {
+                direction::start(camp, direction, lost, now);
+            }
+            Effect::IgnoreWay { direction } => direction::ignore(camp, direction, now),
         }
     }
 }
 
-fn may_answer(camp: &Camp, player: u128) -> bool {
+pub(super) fn may_answer(camp: &Camp, player: u128) -> bool {
     camp.admits(player) && camp.can(player, Action::ManageHuts)
 }
 
@@ -240,6 +250,9 @@ pub fn change(camp: &mut Camp, reg: &Registry, player: u128, kind: &str, answer_
     }
     let def = reg.get(kind).ok_or(RequestError::UnknownKind)?;
     let answer = def.answer(answer_id).ok_or(RequestError::NoSuchAnswer)?;
+    if direction::is_direction_kind(def) {
+        return Err(RequestError::NothingToChange);
+    }
     let last = camp.asks.latest(&def.id).cloned().ok_or(RequestError::NothingToChange)?;
     if let Some(at) = camp.asks.promises.iter().position(|p| p.kind == def.id) {
         let old = camp.asks.promises.remove(at);
@@ -282,6 +295,10 @@ fn settle_promises(camp: &mut Camp, reg: &Registry, now: u64) {
 pub fn tick(camp: &mut Camp, reg: &Registry, now: u64) {
     camp.rt.asks.signals.retain(|s| now.saturating_sub(s.at) <= SIGNAL_TTL);
     settle_promises(camp, reg, now);
+    direction::step(camp, now);
+    if camp.asks.direction.is_some() {
+        camp.asks.open.retain(|r| reg.get(&r.kind).is_none_or(|d| !direction::is_direction_kind(d)));
+    }
     let present: Vec<ColonistId> = camp.colonists.iter().map(|c| c.id).collect();
     camp.asks.open.retain(|r| present.contains(&r.asker));
     if now < camp.rt.asks.next_check {
@@ -293,13 +310,14 @@ pub fn tick(camp: &mut Camp, reg: &Registry, now: u64) {
         return;
     }
     let pool = eligible(camp, reg, now);
-    let total: f64 = pool.iter().map(|d| d.file.weight).sum();
+    let weight = |d: &RequestDef| d.file.weight * direction::request_scale(camp, d);
+    let total: f64 = pool.iter().map(|d| weight(d)).sum();
     if pool.is_empty() || total <= 0.0 {
         return;
     }
     let mut target = (roll(now ^ camp.owner as u64) % 1_000_000) as f64 / 1_000_000.0 * total;
     let pick = pool.iter().find(|d| {
-        target -= d.file.weight;
+        target -= weight(d);
         target < 0.0
     });
     if let Some(def) = pick.or(pool.last()) {

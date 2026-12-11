@@ -1,6 +1,7 @@
 //! What a colony remembers about its requests: the open ones, the running promises, the cooldowns and the log.
 
 use super::def::Goal;
+use super::direction::Active;
 use crate::core::ColonistId;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -96,6 +97,18 @@ pub struct RequestBook {
     /// When the last request of any kind was raised.
     #[serde(default)]
     pub last_any: Option<u64>,
+    /// The direction that runs now (#685).
+    #[serde(default)]
+    pub direction: Option<Active>,
+    /// When the last direction ended.
+    #[serde(default)]
+    pub direction_ended: Option<u64>,
+    /// When the colony last saw a raid, a death or hunger.
+    #[serde(default)]
+    pub seen: BTreeMap<String, u64>,
+    /// How often each way lost or went unheard since it was last chosen.
+    #[serde(default)]
+    pub ignored: BTreeMap<String, u32>,
 }
 
 impl RequestBook {
