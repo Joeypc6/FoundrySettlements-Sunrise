@@ -68,6 +68,7 @@ struct Mock {
     refuse_sculpture_place: bool,
     melee_recipes: Vec<Recipe>,
     making: Vec<craft_permission::Candidate>,
+    registered_recipes: HashMap<(String, String), Recipe>,
     /// Cells whose place sound the builder played.
     sounds: Vec<Pos>,
     /// Arrows loosed: who, and with what velocity.
@@ -884,7 +885,7 @@ impl World for Mock {
     }
     fn recipe(&self, kind: &str, inputs: &[&str], _width: u32) -> Option<Recipe> {
         if kind != "crafting" {
-            return None;
+            return inputs.first().and_then(|input| self.registered_recipes.get(&(kind.to_owned(), (*input).to_owned()))).cloned();
         }
         if let Some((block, grid)) = blueprint::MADE.iter().find(|(_, g)| g.as_slice() == inputs) {
             let mut counts = Counts::new();
@@ -1875,6 +1876,28 @@ fn cook_loads_and_unloads_a_smoker() {
     add(s, "minecraft:baked_potato", 4);
     let stored = run(&mut camp, &mut m, 1000, |_, m| m.containers[&STOCK].get("minecraft:baked_potato") == Some(&4));
     assert!(stored);
+}
+
+#[test]
+fn cook_planner_uses_registered_smoker_recipes_and_skips_invalid_inputs() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    camp.meal_target = 1000;
+    camp.rt.stockpiles = vec![STOCK];
+    let smoker = [4, 64, -4];
+    m.blocks.insert(smoker, BlockView::Block { id: "minecraft:smoker".into(), mature: false });
+    m.containers.insert(smoker, Counts::new());
+    add(m.containers.get_mut(&STOCK).unwrap(), "modded:raw_fruit", 3);
+    add(m.containers.get_mut(&STOCK).unwrap(), "modded:useless_thing", 3);
+    add(m.containers.get_mut(&STOCK).unwrap(), "minecraft:coal", 2);
+    m.registered_recipes.insert(("smoking".into(), "modded:raw_fruit".into()), Recipe {
+        inputs: vec![("modded:raw_fruit".into(), 1)], output: "modded:smoked_fruit".into(), count: 2,
+    });
+    camp.rt.stations = vec![smoker];
+    let mut board = Vec::new();
+    camp.plan_cooking(&m, &mut board);
+    assert!(board.iter().any(|job| matches!(&job.detail, jobs::Detail::CookLoad { raw, .. } if raw == "modded:raw_fruit")));
+    assert!(!board.iter().any(|job| matches!(&job.detail, jobs::Detail::CookLoad { raw, .. } if raw == "modded:useless_thing")));
 }
 
 #[test]

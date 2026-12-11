@@ -3340,7 +3340,15 @@ impl Camp {
         let meals: u32 = COOKABLE.iter().map(|(_, out)| out).chain(["minecraft:bread"].iter()).filter(|out| !self.diet.forbids(out)).map(|out| self.stock(w, out)).sum();
         for &station in &self.rt.stations {
             let Some(inside) = w.container(station) else { continue };
-            if let Some((out, &n)) = inside.iter().find(|(i, _)| COOKABLE.iter().copied().chain(jelly_cook).any(|(_, o)| o == *i)) {
+            let block = w.block(station);
+            let block_id = block.id();
+            if let Some((out, &n)) = inside.iter().find(|(i, _)| {
+                !FUELS.contains(&i.as_str())
+                    && (COOKABLE.iter().copied().chain(jelly_cook).any(|(_, o)| o == *i)
+                        || w.recipes_making(i).iter().any(|candidate| candidate.station == super::craft_permission::Station::Furnace)
+                        || (super::work::cooking_recipe(w, block_id, i).is_none()
+                            && !COOKABLE.iter().copied().chain(jelly_cook).any(|(raw, _)| raw == i.as_str())))
+            }) {
                 board.push(Job {
                     key: JobKey::CookUnload { station },
                     at: station,
@@ -3348,18 +3356,28 @@ impl Camp {
                     detail: Detail::CookUnload { output: out.clone(), count: n },
                 });
             }
-            let loaded = inside.keys().any(|i| COOKABLE.iter().copied().chain(jelly_cook).any(|(raw, _)| raw == i) || super::work::is_ore(i));
+            let loaded = inside.keys().any(|i| {
+                COOKABLE.iter().copied().chain(jelly_cook).any(|(raw, _)| raw == i.as_str())
+                    || FUELS.contains(&i.as_str())
+                    || super::work::cooking_recipe(w, block_id, i).is_some()
+            });
             if meals >= self.meal_target || loaded {
                 continue;
             }
-            let raw = COOKABLE.iter().copied().chain(jelly_cook).filter(|(_, out)| !self.diet.forbids(out)).map(|(r, _)| r).find(|r| self.stock(w, r) > 0);
+            let stock_items = self.rt.stockpiles.iter().flat_map(|&p| w.container(p).unwrap_or_default().into_keys()).collect::<std::collections::BTreeSet<_>>();
+            let raw = stock_items.iter().find_map(|item| {
+                if self.stock(w, item) == 0 { return None; }
+                let recipe = super::work::cooking_recipe(w, block_id, item)
+                    .or_else(|| COOKABLE.iter().copied().chain(jelly_cook).find(|(raw, _)| *raw == item).map(|(_, output)| super::Recipe { inputs: vec![(item.clone(), 1)], output: output.to_owned(), count: 1 }))?;
+                (!self.diet.forbids(&recipe.output)).then_some(item.clone())
+            });
             let fuel = FUELS.iter().find(|f| self.stock(w, f) > 0 || inside.contains_key(**f));
             if let (Some(raw), Some(fuel)) = (raw, fuel) {
                 board.push(Job {
                     key: JobKey::CookLoad { station },
                     at: station,
                     urgent: false,
-                    detail: Detail::CookLoad { raw: raw.to_owned(), fuel: (*fuel).to_owned() },
+                    detail: Detail::CookLoad { raw, fuel: (*fuel).to_owned() },
                 });
             }
         }

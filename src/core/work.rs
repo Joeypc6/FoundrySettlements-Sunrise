@@ -129,6 +129,19 @@ pub fn is_ore(item: &str) -> bool {
     (p.starts_with("raw_") && !p.ends_with("_block")) || p.ends_with("_ore")
 }
 
+pub(crate) fn cooking_recipe(w: &dyn World, block: Option<&str>, item: &str) -> Option<super::Recipe> {
+    let kind = match block? {
+        "minecraft:smoker" => "smoking",
+        "minecraft:blast_furnace" => "blasting",
+        super::power_machines::ELECTRIC_FURNACE | "minecraft:furnace" => "smelting",
+        _ => return None,
+    };
+    let recipe = w.recipe(kind, &[item], 1)?;
+    (recipe.inputs.iter().any(|(input, count)| input == item && *count > 0)
+        && recipe.inputs.iter().all(|(input, _)| input == item))
+        .then_some(recipe)
+}
+
 /// Logs a lumberjack fells (not stripped ones, which are building stock).
 pub fn is_log(block: &str) -> bool {
     let p = short(block);
@@ -414,8 +427,12 @@ impl Camp {
             let electric = block_id == Some(super::power_machines::ELECTRIC_FURNACE);
             let blast = block_id == Some("minecraft:blast_furnace");
             let jelly_cook = super::infest::jelly::cook_recipe();
-            let is_food = |i: &str| COOKABLE.iter().copied().chain(jelly_cook).any(|(raw, out)| raw == i || out == i);
-            if let Some((out, &n)) = inside.iter().find(|(i, _)| !is_ore(i) && !FUELS.contains(&i.as_str()) && !is_food(i)) {
+            if let Some((out, &n)) = inside.iter().find(|(i, _)| {
+                !FUELS.contains(&i.as_str())
+                    && (w.recipes_making(i).iter().any(|candidate| candidate.station == super::craft_permission::Station::Furnace)
+                        || (cooking_recipe(w, block_id, i).is_none()
+                            && !COOKABLE.iter().copied().chain(jelly_cook).any(|(raw, _)| raw == i.as_str())))
+            }) {
                 board.push(Job {
                     key: JobKey::SmeltUnload { station },
                     at: station,
@@ -423,13 +440,17 @@ impl Camp {
                     detail: Detail::SmeltUnload { output: out.clone(), count: n },
                 });
             }
-            if inside.keys().any(|i| is_ore(i) || COOKABLE.iter().copied().chain(jelly_cook).any(|(raw, _)| raw == i)) {
+            if inside.keys().any(|i| {
+                FUELS.contains(&i.as_str()) || cooking_recipe(w, block_id, i).is_some()
+                    || COOKABLE.iter().copied().chain(jelly_cook).any(|(raw, _)| raw == i.as_str())
+            }) {
                 continue;
             }
             if electric && !self.rt.powered_furnaces.contains(&station) {
                 continue;
             }
-            let ore = self.rt.stockpiles.iter().flat_map(|&p| w.container(p).unwrap_or_default().into_keys()).find(|k| is_ore(k) && self.stock(w, k) > 0);
+            let ore = self.rt.stockpiles.iter().flat_map(|&p| w.container(p).unwrap_or_default().into_keys())
+                .find(|k| self.stock(w, k) > 0 && cooking_recipe(w, block_id, k).is_some());
             if electric {
                 if let Some(ore) = ore {
                     board.push(Job {
