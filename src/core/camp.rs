@@ -639,6 +639,10 @@ pub struct Runtime {
     /// #333: wild trees found so far and the scan row.
     pub wood_found: Vec<Pos>,
     pub wood_row: i32,
+    /// #678: questions waiting to be shown, items already asked about, and recipes found per item.
+    pub craft_asks: Vec<super::craft_orders::CraftAsk>,
+    pub craft_asked: std::collections::BTreeSet<String>,
+    pub craft_cache: HashMap<String, Vec<super::craft_permission::Candidate>>,
     pub asks: super::colonist_requests::RequestRt,
     /// #683: when the colony next looks at its meals.
     pub diet_next: u64,
@@ -980,6 +984,9 @@ pub struct Camp {
     /// #511: the player's answer to starting a mine for a missing build material.
     #[serde(default)]
     pub mining: super::mine_ask::Rules,
+    /// #678: which missing items colonists may craft, and the stock they never use up.
+    #[serde(default)]
+    pub crafting: super::craft_permission::CraftRules,
     /// #682: colonists' requests, promises and their log.
     #[serde(default, skip_serializing_if = "super::colonist_requests::RequestBook::is_empty")]
     pub asks: super::colonist_requests::RequestBook,
@@ -1244,6 +1251,7 @@ impl Camp {
             stumps: Vec::new(),
             wood: Default::default(),
             mining: Default::default(),
+            crafting: Default::default(),
             asks: Default::default(),
             diet: Default::default(),
             members: Vec::new(),

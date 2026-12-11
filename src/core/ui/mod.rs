@@ -19,6 +19,7 @@ pub mod butcher;
 pub mod build_window;
 pub mod compose;
 pub mod factions;
+pub mod craft;
 pub mod graveyard;
 pub mod hut;
 pub mod ids;

@@ -893,6 +893,7 @@
   Goods { icon: "minecraft:chest_minecart", title: Key { key: "screen.foundry_settlements.workplace_name", args: [Lit("14"), Key { key: "work.foundry_settlements.haul", args: [] }] }, sub: Template { en: "%s - %s", args: [Key { key: "screen.foundry_settlements.workplace_lore", args: [Lit("1"), Lit("0"), Lit("2")] }, Lit("100 64 40")] }, value: Lit(""), tone: Muted, buttons: [RowButton { label: Key { key: "ui.foundry_settlements.sheet_open", args: [] }, tip: None, right: false, enabled: true, marked: false }], tip: None } => Open(Hut(14))
   Header(Key { key: "ui.foundry_settlements.zones_zones", args: [] }) => Nothing
   Text { text: Key { key: "ui.foundry_settlements.zones_no_zones", args: [] }, tone: Muted } => Nothing
+  Button { lead: None, label: Key { key: "ui.foundry_settlements.craft_open", args: [] }, tip: None, enabled: true, marked: false } => Open(CraftPermissions)
 == Stock
   sprite tab_left_side1 [0.0, 10.0, 32.0, 20.0]
   sprite main [8.0, 13.0, 14.0, 14.0]
