@@ -1916,6 +1916,24 @@ fn cook_planner_prefers_food_recipes_and_leaves_building_materials_alone() {
     camp.plan_cooking(&m, &mut board);
     assert!(!board.iter().any(|job| matches!(&job.detail, jobs::Detail::CookLoad { .. })), "smelting recipes do not qualify for a smoker and planks stay reserved");
 
+    stock(&mut m, "minecraft:rabbit", 3);
+    m.registered_recipes.insert(("smoking".into(), "minecraft:rabbit".into()), Recipe {
+        inputs: vec![("minecraft:rabbit".into(), 1)], output: "minecraft:cooked_rabbit".into(), count: 1,
+    });
+    board.clear();
+    camp.plan_cooking(&m, &mut board);
+    assert!(!board.iter().any(|job| matches!(&job.detail, jobs::Detail::CookLoad { .. })), "an output the cook cannot collect must not be loaded");
+
+    let furnace = [5, 64, -4];
+    m.blocks.insert(furnace, BlockView::Block { id: "minecraft:furnace".into(), mature: false });
+    m.containers.insert(furnace, Counts::from([("minecraft:iron_ore".into(), 1)]));
+    stock(&mut m, "minecraft:beef", 3);
+    camp.rt.stations = vec![furnace];
+    board.clear();
+    camp.plan_cooking(&m, &mut board);
+    assert!(!board.iter().any(|job| matches!(&job.detail, jobs::Detail::CookLoad { .. })), "a cook must leave the smith's input slot alone");
+
+    camp.rt.stations = vec![smoker];
     m.containers.get_mut(&smoker).unwrap().clear();
     m.containers.get_mut(&smoker).unwrap().insert("minecraft:cooked_beef".into(), 1);
     board.clear();
