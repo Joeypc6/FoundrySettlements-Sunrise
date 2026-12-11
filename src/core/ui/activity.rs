@@ -62,7 +62,7 @@ pub(super) fn page<'a>(mut b: Rows<'a>, live: &Live) -> Sheet<'a> {
 }
 
 pub fn activity_phrase(camp: &Camp, c: &Colonist) -> Txt {
-    if matches!(c.order, Some(DirectOrder::MoveTo(_))) && (c.status.is_empty() || c.status.key == "status.foundry_settlements.idle") {
+    if matches!(c.order, Some(DirectOrder::MoveTo(_))) && (c.status.is_empty() || crate::core::idle_work::is_idle_status(&c.status.key)) {
         return Txt::key("ui.foundry_settlements.activity_drafted");
     }
     if !c.status.is_empty() {
@@ -193,7 +193,7 @@ fn is_active(camp: &Camp, c: &Colonist) -> bool {
     if c.asleep || camp.rt.downed.contains(&c.id) {
         return false;
     }
-    c.task.is_some() || matches!(c.order, Some(DirectOrder::MoveTo(_))) || (!c.status.is_empty() && c.status.key != "status.foundry_settlements.idle")
+    c.task.is_some() || matches!(c.order, Some(DirectOrder::MoveTo(_))) || (!c.status.is_empty() && !crate::core::idle_work::is_idle_status(&c.status.key))
 }
 
 fn row_tone(camp: &Camp, c: &Colonist, pos: Option<Pos>, stuck: bool) -> Tone {
