@@ -727,7 +727,7 @@ impl<'h, 'c> SunriseWorld<'h, 'c> {
     }
 
     /// Sets the main hand and remembers it (see [`Cargo::hand`]).
-    fn set_hand(&mut self, c: ColonistId, living: LivingRef, stack: Option<ItemStack>) -> bool {
+    pub(super) fn set_hand(&mut self, c: ColonistId, living: LivingRef, stack: Option<ItemStack>) -> bool {
         let host = &mut **self.host.get_mut();
         let ok = matches!(living.set_equipment(host, EquipmentSlot::MainHand, stack.clone()), Ok(true));
         if ok {
@@ -794,7 +794,7 @@ impl<'h, 'c> SunriseWorld<'h, 'c> {
     }
 
     /// [`Self::act_facing`] with the eyes at `eye`.
-    fn act_from(&mut self, eye: Vec3, action: PlayerAction, stack: Option<ItemStack>, point: Vec3, sneak: bool, facing: Option<f32>) -> Result<ScopedActionResult, Reason> {
+    pub(super) fn act_from(&mut self, eye: Vec3, action: PlayerAction, stack: Option<ItemStack>, point: Vec3, sneak: bool, facing: Option<f32>) -> Result<ScopedActionResult, Reason> {
         let hands = self.hands.ok_or(Reason::Refused("no crew hands".into()))?;
         let (dx, dy, dz) = (point[0] - eye[0], point[1] - eye[1], point[2] - eye[2]);
         let yaw = facing.unwrap_or_else(|| (-dx).atan2(dz).to_degrees() as f32);
@@ -813,7 +813,7 @@ impl<'h, 'c> SunriseWorld<'h, 'c> {
         })
     }
 
-    fn living(&self, c: ColonistId) -> Option<LivingRef> {
+    pub(super) fn living(&self, c: ColonistId) -> Option<LivingRef> {
         let e = *self.entities.get(&c)?;
         self.host.borrow().living(e)
     }
@@ -955,7 +955,7 @@ impl<'h, 'c> SunriseWorld<'h, 'c> {
         carried.or_else(|| living?.with_equipment(host, EquipmentSlot::MainHand, |v| v.project()).flatten().filter(|s| is(s)))
     }
 
-    fn retain_output(&mut self, c: ColonistId, stack: ItemStack, drop_at_colonist: bool) -> Result<(), Reason> {
+    pub(super) fn retain_output(&mut self, c: ColonistId, stack: ItemStack, drop_at_colonist: bool) -> Result<(), Reason> {
         let uuid = *self.uuids.get(&c).ok_or(Reason::Unloaded)?;
         let pos = drop_at_colonist.then(|| self.colonist_pos(c)).flatten();
         let level = self.level;
@@ -973,7 +973,7 @@ impl<'h, 'c> SunriseWorld<'h, 'c> {
     }
 
     /// Puts a used tool back where it came from (a broken one is gone).
-    fn return_tool(&mut self, c: ColonistId, tool: Option<ItemStack>, to_hand: bool) {
+    pub(super) fn return_tool(&mut self, c: ColonistId, tool: Option<ItemStack>, to_hand: bool) {
         let id = tool.as_ref().and_then(|t| t.item().id(&**self.host.borrow()).map(str::to_owned));
         super::state::trace(format!("t={} c{} return_tool {id:?} to_hand={to_hand}", self.time, c.0));
         let Some(tool) = tool.filter(|t| t.count() > 0) else { return };
@@ -2506,6 +2506,27 @@ impl World for SunriseWorld<'_, '_> {
         }
         let uuid = *self.uuids.get(&c).ok_or(Reason::Unloaded)?;
         let shot = super::shots::QueuedShot { uuid, id: c, from, velocity, arrow: arrow.to_owned(), weapon: weapon.to_owned(), wear, at: self.time };
+        if super::shots::queue(shot) { Ok(()) } else { Err(Reason::Refused("shot queue full".into())) }
+    }
+
+    fn crossbow_loaded(&self, c: ColonistId) -> bool {
+        self.crossbow_is_loaded(c)
+    }
+
+    fn crossbow_quick_charge(&self, c: ColonistId) -> u32 {
+        self.crossbow_quick(c)
+    }
+
+    fn crossbow_load(&mut self, c: ColonistId) -> Result<(), Reason> {
+        self.load_crossbow(c)
+    }
+
+    fn crossbow_shoot(&mut self, c: ColonistId, from: Vec3, velocity: Vec3, weapon: &str) -> Result<(), Reason> {
+        if self.host.borrow().transaction_matches(None) {
+            return self.fire_crossbow(c, from, velocity, weapon);
+        }
+        let uuid = *self.uuids.get(&c).ok_or(Reason::Unloaded)?;
+        let shot = super::shots::QueuedShot { uuid, id: c, from, velocity, arrow: String::new(), weapon: weapon.to_owned(), wear: 0, at: self.time };
         if super::shots::queue(shot) { Ok(()) } else { Err(Reason::Refused("shot queue full".into())) }
     }
 

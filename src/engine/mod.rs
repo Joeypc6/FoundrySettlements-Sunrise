@@ -20,6 +20,7 @@ pub mod burns;
 pub mod children;
 mod action_poses;
 mod bow_ammo;
+mod crossbow;
 pub mod shots;
 pub mod bow_identity;
 mod limp;

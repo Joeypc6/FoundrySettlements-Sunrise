@@ -1168,6 +1168,20 @@ pub trait World {
         let _ = (c, from, velocity, arrow, weapon, wear);
         Err(Reason::Refused("shooting unsupported".into()))
     }
+    /// Whether the crossbow in the colonist's hand holds a charged projectile.
+    fn crossbow_loaded(&self, c: ColonistId) -> bool { let _ = c; false }
+    /// The Quick Charge level of the crossbow in the colonist's hand.
+    fn crossbow_quick_charge(&self, c: ColonistId) -> u32 { let _ = c; 0 }
+    /// Takes one arrow from the colonist and loads it into the crossbow in hand.
+    fn crossbow_load(&mut self, c: ColonistId) -> Result<(), Reason> {
+        let _ = c;
+        Err(Reason::Refused("crossbow loading unsupported".into()))
+    }
+    /// Fires the loaded crossbow in hand from `from` along `velocity`, as a player's use would.
+    fn crossbow_shoot(&mut self, c: ColonistId, from: Vec3, velocity: Vec3, weapon: &str) -> Result<(), Reason> {
+        let _ = (c, from, velocity, weapon);
+        Err(Reason::Refused("crossbow shooting unsupported".into()))
+    }
     /// The colonist hits the creature with what it holds; whether the hit landed.
     fn attack(&mut self, c: ColonistId, target: u64) -> Result<bool, Reason> {
         let _ = (c, target);
