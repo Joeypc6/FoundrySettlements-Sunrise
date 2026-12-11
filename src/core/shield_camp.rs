@@ -1,6 +1,6 @@
 //! #529: the camp's side of a colonist's shield and its hop before a strike (the rules are in `shield.rs`).
 
-use super::camp::Camp;
+use super::camp::{Camp, TaskKind};
 use super::shield;
 use super::{Slot, Vec3, World};
 
@@ -51,6 +51,12 @@ impl Camp {
         }
     }
 
+    /// Whether the colonist is asleep, being carried, eating or carrying someone: no shield raising.
+    fn shield_busy(&self, i: usize) -> bool {
+        let id = self.colonists[i].id;
+        matches!(self.colonists[i].task.as_ref().map(|t| &t.kind), Some(TaskKind::Sleep | TaskKind::Eat)) || self.rt.carrying.iter().any(|(p, c)| *p == id || *c == id)
+    }
+
     /// Lowers a raised shield (swing, shot, axe hit, no hostile left, downed).
     pub(crate) fn lower_shield(&mut self, i: usize, w: &mut dyn World) {
         let id = self.colonists[i].id;
@@ -72,12 +78,14 @@ impl Camp {
                 self.lower_shield(i, w);
             }
         }
+        let alive: Vec<_> = self.colonists.iter().map(|c| c.id).collect();
+        self.rt.hopped.retain(|id| alive.contains(id));
         if !self.rt.threats.iter().any(|t| t.hostile) {
             return;
         }
         for i in 0..self.colonists.len() {
             let id = self.colonists[i].id;
-            if self.rt.shield_raised.contains(&id) {
+            if self.rt.shield_raised.contains(&id) || self.shield_busy(i) {
                 continue;
             }
             if let Some(pos) = w.colonist_pos(id) {

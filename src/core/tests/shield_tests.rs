@@ -70,3 +70,27 @@ fn a_blow_from_behind_and_an_axe_cooldown() {
     camp.guard_tick(0, &mut m, [0.5, 64.0, 0.5], 10 + shield::DISABLE_TICKS);
     assert!(camp.rt.shield_raised.contains(&id));
 }
+
+#[test]
+fn a_sleeping_or_carried_colonist_raises_no_shield_near_a_hostile() {
+    let (mut m, mut camp, id) = guarded();
+    camp.colonists[0].task = Some(Task::new(TaskKind::Sleep, vec![], vec![], 0));
+    camp.guard_upkeep(&mut m, 10);
+    assert!(!camp.rt.shield_raised.contains(&id));
+    camp.colonists[0].task = None;
+    camp.rt.carrying.push((id, ColonistId(999)));
+    camp.guard_upkeep(&mut m, 11);
+    assert!(!camp.rt.shield_raised.contains(&id));
+    camp.rt.carrying.clear();
+    camp.guard_upkeep(&mut m, 12);
+    assert!(camp.rt.shield_raised.contains(&id));
+}
+
+#[test]
+fn a_removed_colonist_leaves_the_hop_list() {
+    let (mut m, mut camp, id) = guarded();
+    camp.rt.hopped.insert(id);
+    camp.rt.hopped.insert(ColonistId(999));
+    camp.guard_upkeep(&mut m, 10);
+    assert!(camp.rt.hopped.contains(&id) && !camp.rt.hopped.contains(&ColonistId(999)));
+}

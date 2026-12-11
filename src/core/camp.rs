@@ -3863,8 +3863,12 @@ impl Camp {
         }
         if let Action::Attack { target } = stage.action {
             self.guard_tick(i, w, pos, now);
+            if self.colonists[i].task.as_ref().is_some_and(|t| t.worked == 0) {
+                self.rt.hopped.remove(&id);
+            }
             let hopped = self.rt.hopped.contains(&id);
-            let due = self.colonists[i].task.as_ref().is_some_and(|t| t.worked + super::shield::HOP_LEAD * 100 >= w.melee_attack_pace(id) as u32 * 100);
+            let speed = self.stage_speed(i, w, &stage, now);
+            let due = self.colonists[i].task.as_ref().is_some_and(|t| super::shield::hop_due(t.worked, w.melee_attack_pace(id) as u32, speed));
             let target_at = self.rt.threats.iter().find(|t| t.handle == target).map(|t| t.pos);
             if let Some(at) = target_at.filter(|_| due && !hopped) {
                 if self.crit_hop(i, w, pos, at) {
@@ -3872,33 +3876,14 @@ impl Camp {
                 }
             }
         }
-        let Some(task) = self.colonists[i].task.as_mut() else { return };
         // Work there for the stage's time, faster with skill, mood and traits.
-        let work = match &task.kind {
-            TaskKind::Job(k) => Some(k.work()),
-            _ => None,
-        };
         let dwell = match stage.action {
             Action::Attack { .. } => w.melee_attack_pace(id) as u32,
             _ => stage.dwell,
         };
         if dwell > 0 {
             // FIRE-F4: a blow takes the same time whatever the skill (the colony sim's firefighting has none).
-            let light_mult = w
-                .colonist_pos(id)
-                .and_then(|p| self.effective_light_level(w, block_of(p)))
-                .map_or(1.0, super::lights::work_speed_factor);
-            let speed = match stage.action {
-                Action::Beat { .. } | Action::BeatOut { .. } | Action::Splash { .. } => self.fight_speed(i),
-                _ => work.map_or(1.0, |wk| {
-                    self.colonists[i].speed(wk)
-                        * self.colonists[i].capacities().work_speed(super::body::work_class(wk))
-                        * self.poison_work(i, now)
-                        * light_mult
-                        * self.workshop_power_bonus(stage.at, wk)
-                        * super::colonist_requests::direction::work_speed(self, wk)
-                }),
-            };
+            let speed = self.stage_speed(i, w, &stage, now);
             let task = self.colonists[i].task.as_mut().expect("task checked above");
             if task.worked < dwell * 100 {
                 task.worked += (speed * 100.0) as u32;
@@ -3999,6 +3984,26 @@ impl Camp {
             }
         }
         best.map(|(_, p)| p)
+    }
+
+    /// Work done per base tick on `stage`, as a multiplier (skill, mood, body, light, poison).
+    fn stage_speed(&self, i: usize, w: &dyn World, stage: &Stage, now: u64) -> f32 {
+        let work = match self.colonists[i].task.as_ref().map(|t| &t.kind) {
+            Some(TaskKind::Job(k)) => Some(k.work()),
+            _ => None,
+        };
+        let light_mult = w.colonist_pos(self.colonists[i].id).and_then(|p| self.effective_light_level(w, block_of(p))).map_or(1.0, super::lights::work_speed_factor);
+        match stage.action {
+            Action::Beat { .. } | Action::BeatOut { .. } | Action::Splash { .. } => self.fight_speed(i),
+            _ => work.map_or(1.0, |wk| {
+                self.colonists[i].speed(wk)
+                    * self.colonists[i].capacities().work_speed(super::body::work_class(wk))
+                    * self.poison_work(i, now)
+                    * light_mult
+                    * self.workshop_power_bonus(stage.at, wk)
+                    * super::colonist_requests::direction::work_speed(self, wk)
+            }),
+        }
     }
 
     /// Does a stage's action. `Ok(true)` when the stage is done, `Ok(false)` to work it again.

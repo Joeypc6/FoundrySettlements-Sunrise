@@ -126,6 +126,15 @@ pub fn hazardous_block(id: &str) -> bool {
 /// Ticks before the swing lands at which a hop starts: the jump peaks near 6 and the strike should fall.
 pub const HOP_LEAD: u32 = 9;
 
+/// Whether the swing lands within `HOP_LEAD` ticks: `worked` grows by `speed * 100` a tick toward `pace * 100`.
+pub fn hop_due(worked: u32, pace: u32, speed: f32) -> bool {
+    if speed <= 0.0 {
+        return false;
+    }
+    let left = (pace * 100).saturating_sub(worked) as f32;
+    left / (speed * 100.0) <= HOP_LEAD as f32
+}
+
 /// What to do with the shield's raised state.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Raise {
@@ -150,6 +159,20 @@ mod tests {
 
     fn hit(source: &str, weapon: Option<&str>, raw: f32, from: Option<Vec3>) -> Hit {
         Hit { raw, fin: raw, source: source.into(), weapon: weapon.map(str::to_owned), attacker: None, part: None, from }
+    }
+
+    #[test]
+    fn hop_is_due_by_remaining_ticks_at_any_speed() {
+        // pace 20 ticks: 2000 units of work
+        assert!(!hop_due(0, 20, 1.0));
+        assert!(hop_due(1100, 20, 1.0));
+        assert!(!hop_due(1000, 20, 1.0));
+        assert!(hop_due(1000, 20, 1.5));
+        assert!(!hop_due(1000, 20, 0.5));
+        assert!(hop_due(1550, 20, 0.5));
+        assert!(!hop_due(1500, 20, 0.5));
+        assert!(hop_due(2000, 20, 0.5));
+        assert!(!hop_due(0, 20, 0.0));
     }
 
     #[test]
