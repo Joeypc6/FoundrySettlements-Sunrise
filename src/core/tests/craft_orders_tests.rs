@@ -100,14 +100,14 @@ fn an_allowed_item_is_crafted_step_by_step_from_stock() {
 
 #[test]
 fn permitted_craft_candidates_refresh_between_planning_passes() {
-    let (mut m, mut camp, _) = setup(&[(PLANKS, 12)], true);
+    let (mut m, mut camp, _) = setup(&[(PLANKS, 18)], true);
     camp.answer_craft(STAIRS, Some(Answer::Allowed));
     let first = plan(&mut camp, &m);
     let Detail::Prepare { recipe, .. } = &first[0].detail else { panic!("expected a craft order") };
     assert_eq!(recipe.inputs, vec![(PLANKS.to_owned(), 6)]);
 
     m.making = vec![cand(&[("minecraft:stone", 1)], STAIRS, 4, Station::Table)];
-    add(m.containers.get_mut(&STOCK).unwrap(), "minecraft:stone", 2);
+    add(m.containers.get_mut(&STOCK).unwrap(), "minecraft:stone", 3);
     let refreshed = plan(&mut camp, &m);
     let Detail::Prepare { recipe, .. } = &refreshed[0].detail else { panic!("expected a refreshed craft order") };
     assert_eq!(recipe.inputs, vec![("minecraft:stone".to_owned(), 1)]);
