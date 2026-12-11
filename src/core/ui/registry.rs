@@ -2,7 +2,7 @@
 
 use super::paper::{Row, Rows};
 use super::view::Txt;
-use super::{body, build_window, graveyard, hut, queue, sheet, social, threat};
+use super::{body, build_window, craft, graveyard, hut, queue, sheet, social, threat};
 use crate::core::camp::{Camp, Colonist, Workplace};
 use crate::core::screens::{Live, Screen};
 
@@ -43,7 +43,7 @@ pub static TABS: &[&TabDef] = &[
     &build_window::PLACED,
 ];
 
-pub static SECTIONS: &[&SectionDef] = &[&graveyard::RESTING, &queue::QUEUE, &threat::THREAT];
+pub static SECTIONS: &[&SectionDef] = &[&graveyard::RESTING, &queue::QUEUE, &threat::THREAT, &craft::SECTION];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Window {

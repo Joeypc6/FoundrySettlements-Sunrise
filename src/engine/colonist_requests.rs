@@ -62,6 +62,7 @@ pub fn error_text(err: &RequestError) -> Text {
         RequestError::NoSuchAnswer => tr!("message.foundry_settlements.ask_no_answer", "That request has no such answer."),
         RequestError::NoAsker => tr!("message.foundry_settlements.ask_no_asker", "No colonist is there to ask."),
         RequestError::AlreadyOpen => tr!("message.foundry_settlements.ask_already_open", "That request is already open."),
+        RequestError::NotAFood => tr!("message.foundry_settlements.ask_not_food", "That is not a food colonists eat."),
         RequestError::NothingToChange => tr!("message.foundry_settlements.ask_nothing_to_change", "That request was never answered."),
     }
 }
@@ -92,6 +93,8 @@ pub(super) fn handle_click(host: &mut dyn ServerHost, player: PlayerRef, camp_id
         let done = match click {
             AskClick::Answer { request, answer } => run::answer(camp, &reg, uuid, *request, answer, now),
             AskClick::Change { kind, answer } => run::change(camp, &reg, uuid, kind, answer, now),
+            AskClick::EndDirection => crate::core::colonist_requests::direction::end_early(camp, uuid, now),
+            AskClick::Food { item } => run::toggle_food(camp, uuid, item).map(drop),
         };
         if done.is_ok() {
             s.dirty = true;

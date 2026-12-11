@@ -1,0 +1,88 @@
+{
+  "asker": {
+    "works": [
+      "cook"
+    ],
+    "fallback_any": true
+  },
+  "condition": {
+    "type": "all",
+    "of": [
+      {
+        "type": "colonists_at_least",
+        "n": 4
+      },
+      {
+        "type": "building_below",
+        "building": "cook",
+        "count": 1
+      },
+      {
+        "type": "signal",
+        "name": "raw_meals"
+      }
+    ]
+  },
+  "weight": 1.0,
+  "cooldown_days": 3,
+  "text_key": "request.foundry_settlements.cook_hut_text",
+  "reason_key": "request.foundry_settlements.cook_hut_reason",
+  "answers": [
+    {
+      "id": "accept",
+      "kind": "accept",
+      "label_key": "request.foundry_settlements.answer_agree",
+      "outcome_key": "request.foundry_settlements.cook_hut_outcome",
+      "effects": [],
+      "promise": {
+        "goal": {
+          "type": "building_count",
+          "building": "cook",
+          "extra": 1
+        },
+        "days": 3,
+        "text_key": "request.foundry_settlements.cook_hut_promise",
+        "kept": [
+          {
+            "type": "mood",
+            "thought": "request_kept",
+            "who": "all"
+          }
+        ],
+        "broken": [
+          {
+            "type": "mood",
+            "thought": "request_broken",
+            "who": "asker"
+          }
+        ]
+      }
+    },
+    {
+      "id": "later",
+      "kind": "later",
+      "label_key": "request.foundry_settlements.answer_later",
+      "outcome_key": "request.foundry_settlements.answer_later_outcome",
+      "effects": [
+        {
+          "type": "mood",
+          "thought": "request_refused",
+          "who": "asker"
+        }
+      ]
+    },
+    {
+      "id": "never",
+      "kind": "never",
+      "label_key": "request.foundry_settlements.answer_never",
+      "outcome_key": "request.foundry_settlements.answer_never_outcome",
+      "effects": [
+        {
+          "type": "mood",
+          "thought": "request_refused",
+          "who": "asker"
+        }
+      ]
+    }
+  ]
+}

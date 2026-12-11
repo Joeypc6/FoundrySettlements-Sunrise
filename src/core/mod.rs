@@ -17,6 +17,7 @@ pub mod apparel;
 pub mod blueprint;
 pub mod beauty;
 pub mod bed_feeding;
+pub mod bed_convert;
 pub mod beds;
 pub mod reach;
 pub mod bionics;
@@ -62,10 +63,13 @@ pub mod colonist_requests;
 pub mod colony_build;
 pub mod colony_distance;
 pub mod chores;
+pub mod idle_work;
 pub mod loiter;
 pub mod chronicle;
 pub mod construction;
 pub mod corpses;
+pub mod craft_orders;
+pub mod craft_permission;
 pub mod crawl;
 pub mod escape;
 pub mod crops;
@@ -81,6 +85,7 @@ pub mod evolution;
 pub mod expansion;
 pub mod exposure;
 pub mod factions;
+pub mod diet;
 pub mod food;
 pub mod goodwill;
 pub mod world_file;
@@ -1193,6 +1198,11 @@ pub trait World {
         None
     }
     fn melee_recipes(&self) -> Vec<Recipe> {
+        Vec::new()
+    }
+    /// The recipes (crafting, smelting) that make `output`, with the station each needs.
+    fn recipes_making(&self, output: &str) -> Vec<craft_permission::Candidate> {
+        let _ = output;
         Vec::new()
     }
     /// Atomically replaces one input with one output; on failure cargo is unchanged.

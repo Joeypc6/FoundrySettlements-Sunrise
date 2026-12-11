@@ -74,6 +74,8 @@ pub enum Screen {
     Person(u128),
     Corpse(u32),
     Memorials,
+    /// #678: what the colony may craft, with a switch and a revoke per item.
+    CraftPermissions,
 }
 
 /// What a press on a window's button does.
@@ -177,6 +179,8 @@ pub enum Click {
     BuildSelect { entry_id: String },
     BuildOrderCancel { id: u32 },
     BuildDeconstruct,
+    /// #678: allow, refuse (`Some`) or revoke (`None`) the colony's crafting of an item it asked about.
+    CraftAnswer { item: String, answer: Option<super::craft_permission::Answer> },
     ZoneRemoveMode,
     ZoneRenameStockpile,
     Close,
@@ -405,6 +409,12 @@ fn apply_click(camp: &mut Camp, player: u128, screen: Screen, click: &Click, rig
             if *player != camp.owner {
                 camp.permissions.set_rank(*player, Permissions::cycle(now));
                 camp.fully_abandoned = super::abandon::is_fully(camp);
+            }
+            Some(screen)
+        }
+        Click::CraftAnswer { item, answer } => {
+            if camp.crafting.answers.contains_key(item) {
+                camp.answer_craft(item, *answer);
             }
             Some(screen)
         }

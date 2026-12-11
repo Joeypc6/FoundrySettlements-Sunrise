@@ -473,7 +473,7 @@ impl Camp {
         let living = self.colonists.iter().filter(|c| c.prisoner.is_none()).count() as u32;
         let budget = event_registry::threat_budget(living, self.colony_wealth(), now / DAY, settings.difficulty);
         let eligible: Vec<&EventDef> = reg.all().filter(|d| self.event_def_ok(d, now)).collect();
-        event_registry::pick_weighted(&eligible, budget, self.trade.events.last_big_threat_at, now, settings, seed)
+        event_registry::pick_weighted_scaled(&eligible, budget, self.trade.events.last_big_threat_at, now, settings, seed, |d| super::colonist_requests::direction::event_scale(self, d.category.key()))
     }
 
     fn plan_next(&mut self, reg: &EventRegistry, at: u64, seed: u64) {

@@ -1,6 +1,7 @@
 //! The request window: open requests with their answers, running promises and past answers (a paper window).
 
 use super::book::Outcome;
+use super::direction;
 use super::def::{AnswerDef, Registry, RequestDef};
 use crate::core::camp::Camp;
 use crate::core::permissions::Action;
@@ -18,6 +19,10 @@ const LOG_ROWS: usize = 8;
 pub enum AskClick {
     Answer { request: u32, answer: String },
     Change { kind: String, answer: String },
+    /// Ends the running colony direction early, at a price.
+    EndDirection,
+    /// Allow or forbid one food for the colony.
+    Food { item: String },
 }
 
 fn text_of(def: &RequestDef, name: &str, detail: &str) -> Txt {
@@ -46,6 +51,21 @@ fn answer_rows(b: &mut Rows, answers: &[AnswerDef], click: impl Fn(&AnswerDef) -
     }
 }
 
+fn direction_rows(b: &mut Rows, camp: &Camp) {
+    b.push(Row::Header(Txt::key("screen.foundry_settlements.asks_direction")));
+    let (Some(active), Some(def)) = (camp.asks.direction.as_ref(), direction::active_def(&camp.asks)) else {
+        b.push(Row::text(Txt::key("screen.foundry_settlements.asks_no_direction"), Tone::Muted));
+        return;
+    };
+    let now = camp.rt.last_tick.unwrap_or(0);
+    let days = active.until.saturating_sub(now).div_ceil(DAY);
+    let title = Txt::Key { key: "screen.foundry_settlements.asks_direction_line".into(), args: vec![Txt::key(&def.name_key), Txt::lit(days.to_string())] };
+    b.push(Row::Item { title, sub: Txt::Key { key: "screen.foundry_settlements.asks_direction_gain".into(), args: vec![Txt::key(&def.advantage_key)] }, tone: Tone::Title, act: false });
+    b.push(Row::text(Txt::Key { key: "screen.foundry_settlements.asks_direction_price".into(), args: vec![Txt::key(&def.cost_key)] }, Tone::Muted));
+    b.button(None, Txt::key("screen.foundry_settlements.asks_direction_end"), None, Click::Ask(AskClick::EndDirection), true, false);
+    b.push(Row::text(Txt::key("screen.foundry_settlements.asks_direction_end_note"), Tone::Muted));
+}
+
 pub fn view(camp: &Camp, viewer: u128, reg: &Registry, scroll: u16) -> Option<(View, Targets)> {
     let mut b = Rows::new(camp, viewer);
     let book = &camp.asks;
@@ -59,6 +79,7 @@ pub fn view(camp: &Camp, viewer: u128, reg: &Registry, scroll: u16) -> Option<(V
         b.push(item);
         answer_rows(&mut b, &def.file.answers, |a| Click::Ask(AskClick::Answer { request: open.id, answer: a.id.clone() }));
     }
+    direction_rows(&mut b, camp);
     b.push(Row::Header(Txt::key("screen.foundry_settlements.asks_promises")));
     if book.promises.is_empty() {
         b.push(Row::text(Txt::key("screen.foundry_settlements.asks_no_promises"), Tone::Muted));
@@ -80,12 +101,19 @@ pub fn view(camp: &Camp, viewer: u128, reg: &Registry, scroll: u16) -> Option<(V
         let title = Txt::Key { key: "screen.foundry_settlements.asks_log_line".into(), args: vec![Txt::lit(&entry.name), label] };
         let (sub, tone) = outcome_text(entry.result);
         b.push(Row::Item { title, sub, tone, act: false });
-        if book.latest(&entry.kind).is_some_and(|l| l.request == entry.request) {
+        if book.latest(&entry.kind).is_some_and(|l| l.request == entry.request) && !direction::is_direction_kind(def) {
             for a in def.file.answers.iter().filter(|a| a.id != entry.answer) {
                 let label = Txt::Key { key: "screen.foundry_settlements.asks_change".into(), args: vec![Txt::key(&a.label_key)] };
                 b.button(None, label, None, Click::Ask(AskClick::Change { kind: def.id.clone(), answer: a.id.clone() }), true, false);
             }
         }
+    }
+    b.push(Row::Header(Txt::key("screen.foundry_settlements.asks_food")));
+    b.push(Row::text(Txt::key("screen.foundry_settlements.asks_food_hint"), Tone::Muted));
+    for food in crate::core::food::FOODS.iter().filter(|f| f.colonist_edible) {
+        let state = if camp.diet.forbids(food.id) { "screen.foundry_settlements.asks_food_forbidden" } else { "screen.foundry_settlements.asks_food_allowed" };
+        let label = Txt::Key { key: state.into(), args: vec![Txt::key(&crate::core::diet::item_key(food.id))] };
+        b.button(None, label, None, Click::Ask(AskClick::Food { item: food.id.to_owned() }), true, false);
     }
     let title = Txt::key("screen.foundry_settlements.asks_title");
     let sub = Txt::Key { key: "screen.foundry_settlements.asks_sub".into(), args: vec![Txt::lit(book.open.len().to_string()), Txt::lit(book.promises.len().to_string())] };

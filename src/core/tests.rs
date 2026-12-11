@@ -57,6 +57,9 @@ struct Mock {
     traversal: HashMap<ColonistId, pathing::Traversal>,
     /// What a test fixes for a colonist, whatever its body says.
     pinned_traversal: HashMap<ColonistId, pathing::Traversal>,
+    allow_restore: bool,
+    /// #670: no walking path leads to a cell below this height.
+    walk_below: Option<i32>,
     melee_ranks: HashMap<String, u32>,
     sculpture_crafted: Vec<String>,
     sculpture_placed_materials: Vec<String>,
@@ -64,6 +67,7 @@ struct Mock {
     sculpture_cargo: HashMap<(ColonistId, String, String), u32>,
     refuse_sculpture_place: bool,
     melee_recipes: Vec<Recipe>,
+    making: Vec<craft_permission::Candidate>,
     /// Cells whose place sound the builder played.
     sounds: Vec<Pos>,
     /// Arrows loosed: who, and with what velocity.
@@ -400,7 +404,7 @@ impl World for Mock {
         }
     }
     fn restore_block(&mut self, pos: Pos, block: &str, props: &[(String, String)]) -> bool {
-        if !self.raid.on {
+        if !self.raid.on && !self.allow_restore {
             return false;
         }
         for (k, v) in props {
@@ -871,6 +875,9 @@ impl World for Mock {
     }
     fn melee_recipes(&self) -> Vec<Recipe> {
         self.melee_recipes.clone()
+    }
+    fn recipes_making(&self, output: &str) -> Vec<craft_permission::Candidate> {
+        self.making.iter().filter(|c| c.recipe.output == output).cloned().collect()
     }
     fn registered_melee_rank(&self, item: &str) -> Option<u32> {
         self.melee_ranks.get(item).copied().or_else(|| (item == "test:bronze_blade").then_some(10))
@@ -4102,6 +4109,8 @@ mod filth_sources_tests;
 mod filth_effects_tests;
 mod fire_fighting_tests;
 mod build_supply_tests;
+mod craft_orders_tests;
+mod diet_tests;
 mod overview_tests;
 mod quality_stack_tests;
 mod research_tests;
@@ -4115,6 +4124,7 @@ mod triage7_tests;
 mod part_spoil_camp_tests;
 mod bench_tests;
 mod loiter_tests;
+mod idle_work_tests;
 mod work_spot_tests;
 mod relic_tests;
 mod bleeding_tests;
@@ -4143,6 +4153,7 @@ mod turned_tests;
 // KIDNAP (end)
 mod revival_tests;
 mod food_rebalance_tests;
+mod bed_convert_tests;
 mod bed_definition_tests;
 mod crops_tests;
 

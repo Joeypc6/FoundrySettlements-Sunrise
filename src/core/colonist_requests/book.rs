@@ -1,6 +1,7 @@
 //! What a colony remembers about its requests: the open ones, the running promises, the cooldowns and the log.
 
 use super::def::Goal;
+use super::direction::Active;
 use crate::core::ColonistId;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -21,6 +22,9 @@ pub struct OpenRequest {
     /// A lang key for the `%s` after the name (the missing material); may be empty.
     #[serde(default)]
     pub detail: String,
+    /// What the request is about (a food's item id); may be empty.
+    #[serde(default)]
+    pub subject: String,
     pub raised: u64,
 }
 
@@ -47,6 +51,8 @@ pub struct Promise {
     pub answer: String,
     pub asker: ColonistId,
     pub name: String,
+    #[serde(default)]
+    pub subject: String,
     pub target: Target,
     pub made: u64,
     pub due: u64,
@@ -72,6 +78,8 @@ pub struct LogEntry {
     pub name: String,
     #[serde(default)]
     pub detail: String,
+    #[serde(default)]
+    pub subject: String,
     pub answer: String,
     pub at: u64,
     pub result: Outcome,
@@ -96,6 +104,18 @@ pub struct RequestBook {
     /// When the last request of any kind was raised.
     #[serde(default)]
     pub last_any: Option<u64>,
+    /// The direction that runs now (#685).
+    #[serde(default)]
+    pub direction: Option<Active>,
+    /// When the last direction ended.
+    #[serde(default)]
+    pub direction_ended: Option<u64>,
+    /// When the colony last saw a raid, a death or hunger.
+    #[serde(default)]
+    pub seen: BTreeMap<String, u64>,
+    /// How often each way lost or went unheard since it was last chosen.
+    #[serde(default)]
+    pub ignored: BTreeMap<String, u32>,
 }
 
 impl RequestBook {

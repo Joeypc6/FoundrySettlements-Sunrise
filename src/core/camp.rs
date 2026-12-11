@@ -433,6 +433,9 @@ pub struct Colonist {
     /// TS2: a food poisoning in progress.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub poison: Option<super::poison::Poison>,
+    /// #683: the last meals and the foods that made this colonist sick.
+    #[serde(default, skip_serializing_if = "super::diet::MealLog::is_empty")]
+    pub meal_log: super::diet::MealLog,
     /// TS4: the body part in the hand (one at most; it is not a container and Cargo takes no parts).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hand: Option<super::part_spoil::HeldPart>,
@@ -636,7 +639,13 @@ pub struct Runtime {
     /// #333: wild trees found so far and the scan row.
     pub wood_found: Vec<Pos>,
     pub wood_row: i32,
+    /// #678: questions waiting to be shown, items already asked about, and recipes found per item.
+    pub craft_asks: Vec<super::craft_orders::CraftAsk>,
+    pub craft_asked: std::collections::BTreeSet<String>,
+    pub craft_cache: HashMap<String, Vec<super::craft_permission::Candidate>>,
     pub asks: super::colonist_requests::RequestRt,
+    /// #683: when the colony next looks at its meals.
+    pub diet_next: u64,
     /// B-corpses: graves in the camp's radius, the colonist carrying each lifted corpse, who saw which
     /// corpse when, records whose blocks are still to be taken away, the world-check cursor.
     pub graves: Vec<Pos>,
@@ -975,9 +984,15 @@ pub struct Camp {
     /// #511: the player's answer to starting a mine for a missing build material.
     #[serde(default)]
     pub mining: super::mine_ask::Rules,
+    /// #678: which missing items colonists may craft, and the stock they never use up.
+    #[serde(default)]
+    pub crafting: super::craft_permission::CraftRules,
     /// #682: colonists' requests, promises and their log.
     #[serde(default, skip_serializing_if = "super::colonist_requests::RequestBook::is_empty")]
     pub asks: super::colonist_requests::RequestBook,
+    /// #683: the foods the colony forbids.
+    #[serde(default, skip_serializing_if = "super::diet::Diet::is_empty")]
+    pub diet: super::diet::Diet,
     /// Legacy invited players: migrated to Officers in `permissions` on load, then empty (H2).
     #[serde(default)]
     pub members: Vec<u128>,
@@ -1236,7 +1251,9 @@ impl Camp {
             stumps: Vec::new(),
             wood: Default::default(),
             mining: Default::default(),
+            crafting: Default::default(),
             asks: Default::default(),
+            diet: Default::default(),
             members: Vec::new(),
             claim_radius: super::claims::CLAIM_RADIUS,
             permissions: super::permissions::Permissions::defaults(),
@@ -1474,6 +1491,7 @@ impl Camp {
             ops: Vec::new(),
             exposure: Default::default(),
             poison: None,
+            meal_log: Default::default(),
             hand: None,
             burning: None,
             bitten: None,
@@ -2077,6 +2095,7 @@ impl Camp {
         self.rt.colony_chest_scan.refresh(&mut self.colony_chests, &claim, w, now);
         if std::mem::take(&mut self.rt.replan) || self.rt.last_plan.is_none_or(|t| now >= t + PLAN_EVERY || now < t) {
             self.rt.last_plan = Some(now);
+            self.convert_vanilla_beds(w);
             self.plan(w);
         }
         self.step_iceboxes(w);
@@ -2670,6 +2689,7 @@ impl Camp {
         self.refresh_animal_min_handling(w);
         self.plan_professions(w, &mut board);
         super::mine_ask::plan(self);
+        self.plan_diet(w, now);
         self.plan_electrician(w, &mut board);
         self.plan_revivals(w, &mut board);
         self.rt.board = board;
@@ -2933,20 +2953,34 @@ impl Camp {
                     order_items.push((item.to_owned(), count));
                 }
             };
-            if !survey.fill.is_empty() {
-                add_need(super::site::FILL_BLOCK, survey.fill.len() as u32);
-            }
-            for &i in &pending {
-                add_need(&order.blueprint.parts[i].item, 1);
-            }
             let dug: Vec<String> = survey.dig.iter().filter_map(|p| w.block(*p).id().map(str::to_owned)).collect();
-            let order_items = super::site::net_needs(order_items, &super::site::dig_returns(&dug));
+            let returns = super::site::dig_returns(&dug);
             let staging_pos = order.staging.filter(|s| w.container(*s).is_some());
             let staged_now = staging_pos.and_then(|s| w.container(s)).unwrap_or_default();
             let claimed_cargo = order.claimed_by.map(|cid| w.cargo(cid)).unwrap_or_default();
             let mut stock_order = self.supply_containers(w);
             let origin = order.origin;
             stock_order.sort_by_key(|&p| manhattan(p, origin));
+            // Dug stone covers the ground fill that dirt can't.
+            let (fill_dirt, fill_stone) = {
+                let have = |item: &str| {
+                    let back = returns.iter().find(|(k, _)| k == item).map_or(0, |r| r.1);
+                    let stock: u32 = stock_order.iter().map(|&p| self.available(w, p, item)).sum();
+                    back + stock + staged_now.get(item).copied().unwrap_or(0) + claimed_cargo.get(item).copied().unwrap_or(0)
+                };
+                let parts_stone = pending.iter().filter(|&&i| order.blueprint.parts[i].item == super::site::FILL_STONE).count() as u32;
+                super::site::fill_split(survey.fill.len() as u32, have(super::site::FILL_BLOCK), have(super::site::FILL_STONE).saturating_sub(parts_stone))
+            };
+            let fill_needs = [(super::site::FILL_BLOCK, fill_dirt), (super::site::FILL_STONE, fill_stone)];
+            for (item, n) in fill_needs {
+                if n > 0 {
+                    add_need(item, n);
+                }
+            }
+            for &i in &pending {
+                add_need(&order.blueprint.parts[i].item, 1);
+            }
+            let order_items = super::site::net_needs(order_items, &returns);
             let mut order_reserved: Vec<(Pos, String, u32)> = Vec::new();
             let mut order_missing: Vec<(String, u32)> = Vec::new();
             let mut ready_items: Vec<String> = Vec::new();
@@ -2995,7 +3029,15 @@ impl Camp {
                 self.rt.held_notice.remove(&order.id);
             }
             let clearing = !holding && self.plan_clearing(order, &survey, w, board);
-            let filling = !holding && !clearing && self.plan_fill(order, &survey, board);
+            // The first loads reach the staging chest before the first block goes up.
+            let started = pending.len() < order.blueprint.parts.len() || (survey.fill.len() as u32) < order.fill_total;
+            let first_load = |item: &str| {
+                let failing = self.rt.backoff.keys().any(|k| matches!(k, JobKey::Deliver { order: id, item: i, .. } if *id == order.id && i == item));
+                let haulers = self.colonists.iter().any(|c| c.priorities.get(Work::Haul).is_some() && order.claimed_by != Some(c.id));
+                super::site::first_load_wait(staging_pos.is_some(), haulers, started, staged_now.get(item).copied().unwrap_or(0), order_reserved.iter().any(|r| r.1 == item), failing)
+            };
+            let fill_hold: Vec<String> = fill_needs.iter().filter(|(i, n)| *n > 0 && first_load(i)).map(|(i, _)| (*i).to_owned()).collect();
+            let filling = !holding && !clearing && self.plan_fill(order, &survey, fill_stone, &fill_hold, board);
             for &i in &turned {
                 let pos = order.part_pos(i);
                 board.push(Job { key: JobKey::Place { order: order.id, part: i as u32 }, at: pos, urgent: order.urgent, detail: Detail::Turn { pos } });
@@ -3033,6 +3075,8 @@ impl Camp {
             if visible.iter().any(|&i| !short(i) || ready_items.contains(&order.blueprint.parts[i].item)) {
                 visible.retain(|&i| !short(i) || ready_items.contains(&order.blueprint.parts[i].item) || blueprint::made(&order.blueprint.parts[i].item).is_some());
             }
+            let walls = construction::wall_holds(order, &pending, &order_missing, manual);
+            visible.retain(|i| !walls.contains(i) && !first_load(&order.blueprint.parts[*i].item));
             // A part that just failed waits without holding a place in the window, so a few that can't be
             // done for now don't stop the rest (it stays listed, with its reason).
             let waiting = |i: &usize| self.rt.backoff.contains_key(&JobKey::Place { order: order.id, part: *i as u32 });
@@ -3059,8 +3103,10 @@ impl Camp {
                 });
             }
             // The materials in the order they will be wanted: this stage's, then the rest.
-            if !survey.fill.is_empty() && !soon.iter().any(|s| s == super::site::FILL_BLOCK) {
-                soon.push(super::site::FILL_BLOCK.to_owned());
+            for (item, n) in fill_needs {
+                if n > 0 && !soon.iter().any(|s| s == item) {
+                    soon.push(item.to_owned());
+                }
             }
             for &i in visible.iter().chain(&pending) {
                 let item = &order.blueprint.parts[i].item;
@@ -3069,10 +3115,11 @@ impl Camp {
                 }
             }
             // Blocks the builders make themselves (timber frame, shingles), for `plan_materials`.
-            if !survey.fill.is_empty() {
-                let n = survey.fill.len() as u32;
-                *build.entry(super::site::FILL_BLOCK.to_owned()).or_default() += n;
-                *wanted.entry(super::site::FILL_BLOCK.to_owned()).or_default() += n;
+            for (item, n) in fill_needs {
+                if n > 0 {
+                    *build.entry(item.to_owned()).or_default() += n;
+                    *wanted.entry(item.to_owned()).or_default() += n;
+                }
             }
             for &i in &pending {
                 let item = &order.blueprint.parts[i].item;
@@ -3087,8 +3134,10 @@ impl Camp {
             // spot with no container takes none: builders then fetch from stock themselves.
             if let Some(staging) = staging_pos {
                 let mut need = Counts::new();
-                if !survey.fill.is_empty() {
-                    *need.entry(super::site::FILL_BLOCK.to_owned()).or_default() += survey.fill.len() as u32;
+                for (item, n) in fill_needs {
+                    if n > 0 {
+                        *need.entry(item.to_owned()).or_default() += n;
+                    }
                 }
                 for i in construction::stocking_parts(order, &pending, manual) {
                     *need.entry(order.blueprint.parts[i].item.clone()).or_default() += 1;
@@ -3286,9 +3335,9 @@ impl Camp {
         }
     }
 
-    fn plan_cooking(&mut self, w: &dyn World, board: &mut Vec<Job>) {
+    pub(crate) fn plan_cooking(&mut self, w: &dyn World, board: &mut Vec<Job>) {
         let jelly_cook = super::infest::jelly::cook_recipe();
-        let meals: u32 = COOKABLE.iter().map(|(_, out)| self.stock(w, out)).sum::<u32>() + self.stock(w, "minecraft:bread");
+        let meals: u32 = COOKABLE.iter().map(|(_, out)| out).chain(["minecraft:bread"].iter()).filter(|out| !self.diet.forbids(out)).map(|out| self.stock(w, out)).sum();
         for &station in &self.rt.stations {
             let Some(inside) = w.container(station) else { continue };
             if let Some((out, &n)) = inside.iter().find(|(i, _)| COOKABLE.iter().copied().chain(jelly_cook).any(|(_, o)| o == *i)) {
@@ -3303,7 +3352,7 @@ impl Camp {
             if meals >= self.meal_target || loaded {
                 continue;
             }
-            let raw = COOKABLE.iter().copied().chain(jelly_cook).map(|(r, _)| r).find(|r| self.stock(w, r) > 0);
+            let raw = COOKABLE.iter().copied().chain(jelly_cook).filter(|(_, out)| !self.diet.forbids(out)).map(|(r, _)| r).find(|r| self.stock(w, r) > 0);
             let fuel = FUELS.iter().find(|f| self.stock(w, f) > 0 || inside.contains_key(**f));
             if let (Some(raw), Some(fuel)) = (raw, fuel) {
                 board.push(Job {
@@ -3793,6 +3842,7 @@ impl Camp {
                         * self.poison_work(i, now)
                         * light_mult
                         * self.workshop_power_bonus(stage.at, wk)
+                        * super::colonist_requests::direction::work_speed(self, wk)
                 }),
             };
             let task = self.colonists[i].task.as_mut().expect("task checked above");
@@ -4772,10 +4822,7 @@ impl Camp {
                     assigned += 1;
                     continue;
                 }
-                let s = &self.colonists[i].status;
-                if !(s.key.starts_with("status.foundry_settlements.no_") || s.key == "status.foundry_settlements.waiting_for" || s.key == "status.foundry_settlements.missing_part" || s.key == "status.foundry_settlements.part_rotten") {
-                    self.colonists[i].status = idle();
-                }
+                self.note_idle(i);
                 continue;
             };
             // Carrying things the next job doesn't use: put them away first. Materials the open orders
@@ -4934,7 +4981,7 @@ impl Camp {
             .filter_map(|j| {
                 let work = j.key.work();
                 let p = c.priorities.get(work)?;
-                let p = if c.hired == Some(work) { 1 } else { p };
+                let p = if c.hired == Some(work) { 1 } else { super::colonist_requests::direction::boost(self, work, p) };
                 Some((p, j))
             })
             .min_by_key(|(p, j)| {
@@ -5244,7 +5291,8 @@ impl Camp {
     /// last, but is still food the camp has; after a failed walk to eat, it waits [`BACKOFF_TICKS`].
     pub(crate) fn plan_eat(&mut self, i: usize, w: &dyn World, now: u64) -> Option<Task> {
         let id = self.colonists[i].id;
-        if let Some(item) = w.cargo(id).keys().find(|k| nutrition(k).is_some()).cloned() {
+        let hunger = self.colonists[i].hunger;
+        if let Some(item) = w.cargo(id).keys().find(|k| nutrition(k).is_some() && super::diet::takes(self, k, hunger)).cloned() {
             let here = w.colonist_pos(id)?;
             let at = block_of(here);
             return Some(Task::new(TaskKind::Eat, vec![Stage::new(at, Action::Eat { item })], vec![], now));
@@ -5255,7 +5303,7 @@ impl Camp {
             .food_supply_containers(w)
             .into_iter()
             .flat_map(|p| w.container(p).unwrap_or_default().into_keys().map(move |k| (p, k)))
-            .filter(|(p, k)| nutrition(k).is_some() && self.available(w, *p, k) > 0)
+            .filter(|(p, k)| nutrition(k).is_some() && super::diet::takes(self, k, hunger) && self.available(w, *p, k) > 0)
             .min_by_key(|(p, k)| (blocked(*p), !self.rt.stockpiles.contains(p), manhattan(*p, near), u32::MAX - nutrition(k).unwrap_or(0)))?;
         if blocked(src) && self.rt.eat_retry.get(&id).is_some_and(|&until| now < until) {
             return None;

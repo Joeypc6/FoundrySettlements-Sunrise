@@ -467,6 +467,16 @@ fn wood_cmd(host: &mut dyn ServerHost, source: &CommandSource, scope: Option<&st
     })
 }
 
+/// `foundry craft [allow|deny|revoke <item>]`, `foundry craft keep <item> <count>` (#678): what the colony may craft.
+fn craft_cmd(host: &mut dyn ServerHost, source: &CommandSource, what: Option<&str>, item: Option<&str>, keep: Option<u32>) -> Answer {
+    let player = player_of(source)?;
+    let who = player.uuid();
+    with_camp(host, source, |host, camp| match super::craft_ask::run(host, camp, who, what, item, keep) {
+        Ok(()) => Ok(1),
+        Err(t) => fail(t),
+    })
+}
+
 /// `foundry mine [ask|later|never]` (#511): the colony's answer to starting a mine.
 fn mine_cmd(host: &mut dyn ServerHost, source: &CommandSource, answer: Option<&str>) -> Answer {
     let player = player_of(source)?;
@@ -2465,6 +2475,9 @@ pub fn all() -> Vec<CommandRegistration> {
         // R6 / K6: player command, checks ManageHuts and queues payment.
         Command::new("foundry wood").executes(|host, source, _| wood_cmd(host, source, None, None)),
         Command::new("foundry wood <scope:word> <answer:word>").executes(|host, source, cmd| wood_cmd(host, source, word(cmd, "scope"), word(cmd, "answer"))),
+        Command::new("foundry craft").executes(|host, source, _| craft_cmd(host, source, None, None, None)),
+        Command::new("foundry craft <answer:word> <item:word>").executes(|host, source, cmd| craft_cmd(host, source, word(cmd, "answer"), word(cmd, "item"), None)),
+        Command::new("foundry craft keep <item:word> <count:integer(0,100000)>").executes(|host, source, cmd| craft_cmd(host, source, Some("keep"), word(cmd, "item"), int(cmd, "count").map(|n| n as u32))),
         Command::new("foundry mine").executes(|host, source, _| mine_cmd(host, source, None)),
         Command::new("foundry mine <answer:word>").executes(|host, source, cmd| mine_cmd(host, source, word(cmd, "answer"))),
         Command::new("foundry mine spot <camp:word>").executes(|host, source, cmd| {
