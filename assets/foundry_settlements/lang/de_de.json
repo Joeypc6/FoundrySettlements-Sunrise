@@ -3436,5 +3436,14 @@
   "screen.foundry_settlements.asks_direction_end_note": "Wer dafür stand, ist eine Weile verärgert.",
   "error.foundry_settlements.workstation_wrong_building": "%s darf nicht in einem Gebäude vom Typ %s stehen. Es gehört in: %s. Draußen arbeitet es langsam und die Erzeugnisse sind schlechter.",
   "message.foundry_settlements.jade_outside_building": "Außerhalb seines Gebäudes: Arbeit dauert %s%% der Zeit, Qualität %s Stufe niedriger",
-  "message.foundry_settlements.workstation_notice": "%s Produktionsblöcke stehen außerhalb ihres Gebäudes. Die Arbeit dort ist langsamer und die Erzeugnisse sind schlechter."
+  "message.foundry_settlements.workstation_notice": "%s Produktionsblöcke stehen außerhalb ihres Gebäudes. Die Arbeit dort ist langsamer und die Erzeugnisse sind schlechter.",
+  "message.foundry_settlements.smelt_denied": "Du darfst keine Ofenaufträge erteilen.",
+  "message.foundry_settlements.smelt_usage": "Nutze /foundry smelt <Gegenstand> <Anzahl>; 0 nimmt den Auftrag zurück.",
+  "message.foundry_settlements.smelt_withdrawn": "Ofenauftrag zurückgenommen: %s",
+  "message.foundry_settlements.smelt_ordered": "Ofenauftrag: %s x%s",
+  "message.foundry_settlements.smelt_state": "Ofenauftrag: %s x%s",
+  "message.foundry_settlements.smelt_no_station": "Die Kolonie hat keinen Ofen, Räucherofen oder Hochofen.",
+  "message.foundry_settlements.smelt_no_recipe": "Keiner der Öfen der Kolonie kann diesen Gegenstand verarbeiten.",
+  "message.foundry_settlements.smelt_too_many": "Zu viele Ofenaufträge sind offen.",
+  "message.foundry_settlements.smelt_none": "Keine Ofenaufträge offen."
 }

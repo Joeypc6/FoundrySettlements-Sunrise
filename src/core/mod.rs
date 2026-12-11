@@ -72,6 +72,7 @@ pub mod chronicle;
 pub mod construction;
 pub mod corpses;
 pub mod craft_orders;
+pub mod furnace_orders;
 pub mod craft_permission;
 pub mod crawl;
 pub mod escape;
@@ -984,6 +985,10 @@ pub trait World {
     fn is_colony_storage(&self, _pos: Pos) -> bool { false }
     fn storage_members(&self, pos: Pos) -> Vec<Pos> { vec![pos] }
     fn container(&self, p: Pos) -> Option<Counts>;
+    /// A furnace-type container's input, fuel and output slots read apart; `None` where the world cannot.
+    fn furnace_slots(&self, _p: Pos) -> Option<furnace_orders::FurnaceSlots> {
+        None
+    }
     /// The stacks in the container at `p` that carry a quality other than Normal, as
     /// `(item, Quality::index, count)` (the ledger's `Lot::q`); empty where the world has none.
     fn container_quality(&self, _p: Pos) -> Vec<(String, u8, u32)> {

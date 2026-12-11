@@ -3436,5 +3436,14 @@
   "screen.foundry_settlements.asks_direction_end_note": "Those who stood for it are upset for a while.",
   "error.foundry_settlements.workstation_wrong_building": "A %s can't stand in a %s. It belongs in: %s. Outside, it works slowly and its products are worse.",
   "message.foundry_settlements.jade_outside_building": "Outside its building: work takes %s%% of the time, quality %s tier lower",
-  "message.foundry_settlements.workstation_notice": "%s production blocks stand outside their own building. Work there is slower and its products are worse."
+  "message.foundry_settlements.workstation_notice": "%s production blocks stand outside their own building. Work there is slower and its products are worse.",
+  "message.foundry_settlements.smelt_denied": "You cannot give furnace orders.",
+  "message.foundry_settlements.smelt_usage": "Use /foundry smelt <item> <count>; a count of 0 withdraws the order.",
+  "message.foundry_settlements.smelt_withdrawn": "Furnace order withdrawn: %s",
+  "message.foundry_settlements.smelt_ordered": "Furnace order: %s x%s",
+  "message.foundry_settlements.smelt_state": "Furnace order: %s x%s",
+  "message.foundry_settlements.smelt_no_station": "The colony has no furnace, smoker or blast furnace.",
+  "message.foundry_settlements.smelt_no_recipe": "None of the colony's furnaces can cook that item.",
+  "message.foundry_settlements.smelt_too_many": "Too many furnace orders are open.",
+  "message.foundry_settlements.smelt_none": "No furnace orders are open."
 }

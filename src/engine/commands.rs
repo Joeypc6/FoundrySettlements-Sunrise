@@ -477,6 +477,36 @@ fn craft_cmd(host: &mut dyn ServerHost, source: &CommandSource, what: Option<&st
     })
 }
 
+/// `foundry smelt [<item> <count>]` (#524): orders `count` of an item through a furnace, smoker or blast furnace; 0 withdraws it.
+fn smelt_cmd(host: &mut dyn ServerHost, source: &CommandSource, item: Option<&str>, count: Option<u32>) -> Answer {
+    let player = player_of(source)?;
+    let who = player.uuid();
+    with_view(host, source, |camp, w| smelt_lines(camp, w, who, item, count))
+}
+
+fn smelt_lines(camp: &mut Camp, w: &mut dyn crate::core::World, who: u128, item: Option<&str>, count: Option<u32>) -> Vec<Text> {
+    use crate::core::furnace_orders::Refusal;
+    if let (Some(item), Some(count)) = (item, count) {
+        if !camp.admits(who) || !camp.can(who, crate::core::permissions::Action::ManageHuts) {
+            return vec![tr!("message.foundry_settlements.smelt_denied", "You cannot give furnace orders.")];
+        }
+        if !item.contains(':') {
+            return vec![tr!("message.foundry_settlements.smelt_usage", "Use /foundry smelt <item> <count>; a count of 0 withdraws the order.")];
+        }
+        return vec![match camp.order_smelt(&*w, item, count) {
+            Ok(()) if count == 0 => crate::trx!("message.foundry_settlements.smelt_withdrawn", "Furnace order withdrawn: %s", Text::literal(item)),
+            Ok(()) => crate::trx!("message.foundry_settlements.smelt_ordered", "Furnace order: %s x%s", Text::literal(item), Text::literal(count.to_string())),
+            Err(Refusal::NoStation) => tr!("message.foundry_settlements.smelt_no_station", "The colony has no furnace, smoker or blast furnace."),
+            Err(Refusal::NoRecipe) => tr!("message.foundry_settlements.smelt_no_recipe", "None of the colony's furnaces can cook that item."),
+            Err(Refusal::TooMany) => tr!("message.foundry_settlements.smelt_too_many", "Too many furnace orders are open."),
+        }];
+    }
+    if camp.furnace_orders.is_empty() {
+        return vec![tr!("message.foundry_settlements.smelt_none", "No furnace orders are open.")];
+    }
+    camp.furnace_orders.iter().map(|o| crate::trx!("message.foundry_settlements.smelt_state", "Furnace order: %s x%s", Text::literal(&o.item), Text::literal(o.count.to_string()))).collect()
+}
+
 /// `foundry mine [ask|later|never]` (#511): the colony's answer to starting a mine.
 fn mine_cmd(host: &mut dyn ServerHost, source: &CommandSource, answer: Option<&str>) -> Answer {
     let player = player_of(source)?;
@@ -2478,6 +2508,8 @@ pub fn all() -> Vec<CommandRegistration> {
         Command::new("foundry craft").executes(|host, source, _| craft_cmd(host, source, None, None, None)),
         Command::new("foundry craft <answer:word> <item:word>").executes(|host, source, cmd| craft_cmd(host, source, word(cmd, "answer"), word(cmd, "item"), None)),
         Command::new("foundry craft keep <item:word> <count:integer(0,100000)>").executes(|host, source, cmd| craft_cmd(host, source, Some("keep"), word(cmd, "item"), int(cmd, "count").map(|n| n as u32))),
+        Command::new("foundry smelt").executes(|host, source, _| smelt_cmd(host, source, None, None)),
+        Command::new("foundry smelt <item:word> <count:integer(0,4096)>").executes(|host, source, cmd| smelt_cmd(host, source, word(cmd, "item"), int(cmd, "count").map(|n| n as u32))),
         Command::new("foundry mine").executes(|host, source, _| mine_cmd(host, source, None)),
         Command::new("foundry mine <answer:word>").executes(|host, source, cmd| mine_cmd(host, source, word(cmd, "answer"))),
         Command::new("foundry mine spot <camp:word>").executes(|host, source, cmd| {

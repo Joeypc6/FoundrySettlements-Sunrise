@@ -432,6 +432,7 @@ impl Camp {
     }
 
     fn plan_smithing(&mut self, w: &dyn World, board: &mut Vec<Job>) {
+        self.plan_furnace_orders(w, board);
         let stock_items = self.rt.stockpiles.iter().flat_map(|&p| w.container(p).unwrap_or_default().into_keys())
             .filter(|item| is_ore(item)).take(MAX_FURNACE_RECIPE_INPUTS).collect::<Vec<_>>();
         let mut recipe_cache = std::collections::HashMap::new();
@@ -442,7 +443,12 @@ impl Camp {
             let electric = block_id == Some(super::power_machines::ELECTRIC_FURNACE);
             let blast = block_id == Some("minecraft:blast_furnace");
             let is_food = |item: &str| super::nutrition(item).is_some() || super::perish::is_food(item);
-            if let Some((out, &n)) = inside.iter().find(|(i, _)| !is_ore(i) && !FUELS.contains(&i.as_str()) && !is_food(i)) {
+            let slots = w.furnace_slots(station);
+            let finished = match &slots {
+                Some(s) => s.output.as_ref().filter(|(i, _)| !is_food(i)).map(|(i, n)| (i, n)),
+                None => inside.iter().find(|(i, _)| !is_ore(i) && !self.is_ordered_input(i) && !FUELS.contains(&i.as_str()) && !is_food(i)).map(|(i, n)| (i, n)),
+            };
+            if let Some((out, &n)) = finished {
                 board.push(Job {
                     key: JobKey::SmeltUnload { station },
                     at: station,
@@ -450,7 +456,11 @@ impl Camp {
                     detail: Detail::SmeltUnload { output: out.clone(), count: n },
                 });
             }
-            if inside.keys().any(|i| is_ore(i) || is_food(i)) {
+            let loaded = match &slots {
+                Some(s) => s.input.is_some() || s.output.is_some(),
+                None => inside.keys().any(|i| is_ore(i) || is_food(i) || self.is_ordered_input(i)),
+            };
+            if loaded || board.iter().any(|j| matches!(j.key, JobKey::SmeltLoad { station: s } if s == station)) {
                 continue;
             }
             if electric && !self.rt.powered_furnaces.contains(&station) {

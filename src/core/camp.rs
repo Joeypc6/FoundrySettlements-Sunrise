@@ -987,6 +987,9 @@ pub struct Camp {
     /// #678: which missing items colonists may craft, and the stock they never use up.
     #[serde(default)]
     pub crafting: super::craft_permission::CraftRules,
+    /// #524: the player's explicit furnace orders.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub furnace_orders: Vec<super::furnace_orders::FurnaceOrder>,
     /// #682: colonists' requests, promises and their log.
     #[serde(default, skip_serializing_if = "super::colonist_requests::RequestBook::is_empty")]
     pub asks: super::colonist_requests::RequestBook,
@@ -1255,6 +1258,7 @@ impl Camp {
             wood: Default::default(),
             mining: Default::default(),
             crafting: Default::default(),
+            furnace_orders: Vec::new(),
             asks: Default::default(),
             diet: Default::default(),
             needs: Default::default(),
@@ -3352,14 +3356,17 @@ impl Camp {
         candidates.retain(|item| seen.insert(item.clone()));
         candidates.truncate(super::work::MAX_FURNACE_RECIPE_INPUTS);
         let mut recipe_cache = std::collections::HashMap::new();
+        self.plan_furnace_orders(w, board);
         for &station in &self.rt.stations {
             let Some(inside) = w.container(station) else { continue };
             let block = w.block(station);
             let block_id = block.id();
-            if let Some((out, &n)) = inside.iter().find(|(i, _)| {
-                !FUELS.contains(&i.as_str())
-                    && is_cooked_output(i)
-            }) {
+            let slots = w.furnace_slots(station);
+            let finished = match &slots {
+                Some(s) => s.output.as_ref().filter(|(i, _)| !self.rt.smelters.contains(&station) || super::nutrition(i).is_some() || super::perish::is_food(i)).map(|(i, n)| (i, n)),
+                None => inside.iter().find(|(i, _)| !FUELS.contains(&i.as_str()) && is_cooked_output(i)).map(|(i, n)| (i, n)),
+            };
+            if let Some((out, &n)) = finished {
                 board.push(Job {
                     key: JobKey::CookUnload { station },
                     at: station,
@@ -3368,11 +3375,14 @@ impl Camp {
                 });
                 continue;
             }
-            let loaded = inside.keys().any(|item| {
-                !FUELS.contains(&item.as_str())
-                    && (super::work::is_ore(item) || is_prior_input(item) || super::nutrition(item).is_some() || super::perish::is_food(item))
-            });
-            if meals >= self.meal_target || loaded {
+            let loaded = match &slots {
+                Some(s) => s.input.is_some() || s.output.is_some(),
+                None => inside.keys().any(|item| {
+                    !FUELS.contains(&item.as_str())
+                        && (super::work::is_ore(item) || is_prior_input(item) || self.is_ordered_input(item) || super::nutrition(item).is_some() || super::perish::is_food(item))
+                }),
+            };
+            if meals >= self.meal_target || loaded || board.iter().any(|j| matches!(j.key, JobKey::CookLoad { station: s } if s == station)) {
                 continue;
             }
             let raw = candidates.iter().find_map(|item| {
@@ -4027,6 +4037,9 @@ impl Camp {
                     self.ledger_put(id, *to, item, moved, now);
                 }
                 if moved > 0 && (self.rt.stations.contains(to) || self.rt.smelters.contains(to)) {
+                    if *face == Face::Up {
+                        self.note_furnace_loaded(item, moved);
+                    }
                     self.heating.note_activity(*to, now);
                 }
                 if moved == 0 { Err(Reason::NoStorageSpace) } else { Ok(true) }

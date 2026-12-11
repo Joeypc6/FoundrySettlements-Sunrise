@@ -1575,6 +1575,21 @@ impl World for SunriseWorld<'_, '_> {
         Some(counts)
     }
 
+    fn furnace_slots(&self, p: Pos) -> Option<crate::core::furnace_orders::FurnaceSlots> {
+        let mut host = self.host.borrow_mut();
+        let host: &mut dyn ServerHost = &mut **host;
+        let cap = self.level.capability(host, &ITEMS, p, None)?;
+        if cap.size(host) != 3 {
+            return None;
+        }
+        let mut read = |i: usize| -> Option<(String, u32)> {
+            let n = cap.amount(host, i);
+            let res = (n > 0).then(|| cap.resource(host, i)).flatten()?;
+            Some((super::state::logical_item_id(host, &res)?, n))
+        };
+        Some(crate::core::furnace_orders::FurnaceSlots { input: read(0), fuel: read(1), output: read(2) })
+    }
+
     fn cargo(&self, c: ColonistId) -> Counts {
         let Some(uuid) = self.uuids.get(&c) else { return Counts::new() };
         let host = self.host.borrow();
