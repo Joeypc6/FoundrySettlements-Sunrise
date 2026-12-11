@@ -173,3 +173,81 @@ fn clearing_shows_in_work_order_progress_and_activity_tab() {
     let phrase = activity::activity_phrase(&camp, &camp.colonists[0]);
     assert!(matches!(&phrase, crate::core::ui::view::Txt::Key { key, .. } if key == "job.foundry_settlements.clear"), "activity phrase should show clearing: {phrase:?}");
 }
+
+fn part(at: Pos, id: &str) -> blueprint::Part {
+    blueprint::Part { at, block: id.into(), item: id.into(), facing: None, props: Vec::new() }
+}
+
+#[test]
+fn dug_stone_fills_the_ground_when_dirt_is_short() {
+    use crate::core::blueprint::Volume;
+    let bp = Blueprint {
+        name: "pier".into(),
+        parts: vec![part([0, 1, 0], "minecraft:oak_planks")],
+        style: None,
+        graves: Vec::new(),
+        volume: Some(Volume { min: [0, -1, 0], size: [2, 2, 1], runs: vec![(4 << 2) | 2] }),
+    };
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    m.containers.insert(STOCK, Counts::from([("minecraft:oak_planks".into(), 4), (site::FILL_STONE.into(), 10)]));
+    let id = camp.add_order(bp, [20, 66, 0], 0, None).unwrap();
+    let order = camp.orders.iter().find(|o| o.id == id).unwrap().clone();
+    let cells = camp.survey(&order, &m).fill;
+    assert_eq!(cells.len(), 2);
+    camp.tick(&mut m);
+    let fills: Vec<&str> = camp.rt.board.iter().filter_map(|j| match &j.detail { Detail::Place { item, .. } if matches!(j.key, JobKey::Fill { .. }) => Some(item.as_str()), _ => None }).collect();
+    assert_eq!(fills, vec![site::FILL_STONE; 2], "cobblestone fills what dirt cannot");
+    assert!(camp.rt.build_supply.order_missing(id).is_empty(), "nothing is missing");
+    assert!(run(&mut camp, &mut m, 40_000, |_, m| m.block(order.part_pos(0)).id() == Some("minecraft:oak_planks")));
+    for p in &cells {
+        assert_eq!(m.block(*p).id(), Some(site::FILL_STONE));
+    }
+}
+
+#[test]
+fn a_wall_is_held_back_while_its_door_cannot_be_finished() {
+    let bp = Blueprint {
+        name: "hut".into(),
+        parts: vec![
+            part([0, 0, 0], "minecraft:oak_planks"),
+            part([1, 1, 0], "minecraft:stone"),
+            part([1, 2, 0], "minecraft:stone"),
+            part([2, 1, 0], "minecraft:oak_door"),
+            part([3, 3, 0], "minecraft:oak_planks"),
+        ],
+        style: None,
+        graves: Vec::new(),
+        volume: None,
+    };
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    let id = camp.add_order(bp, [0, 64, 0], 0, None).unwrap();
+    let order = camp.orders.iter().find(|o| o.id == id).unwrap();
+    let open: Vec<usize> = (0..5).collect();
+    let door = vec![("minecraft:oak_door".to_owned(), 1)];
+    assert_eq!(construction::wall_holds(order, &open, &door, false), vec![1, 2], "walls at door height wait, floor and roof do not");
+    assert!(construction::wall_holds(order, &open, &[], false).is_empty(), "nothing short, nothing held");
+    assert!(construction::wall_holds(order, &open, &door, true).is_empty(), "manual mode places as told");
+    let wall = vec![("minecraft:stone".to_owned(), 1)];
+    assert!(construction::wall_holds(order, &open, &wall, false).is_empty(), "the short wall block is itself not held, and no other solid shares its layer");
+}
+
+#[test]
+fn the_first_loads_reach_the_staging_chest_before_the_first_block() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(2, &mut m);
+    camp.colonists[1].priorities.set(Work::Haul, 1);
+    camp.colonists[0].priorities.set(Work::Haul, 0);
+    m.containers.insert(STOCK, Counts::from([("minecraft:oak_planks".into(), 4)]));
+    m.containers.insert(STAGING, Counts::new());
+    let bp = Blueprint { name: "slab".into(), parts: vec![part([0, 0, 0], "minecraft:oak_planks")], style: None, graves: Vec::new(), volume: None };
+    let id = camp.add_order(bp, [0, 64, 0], 0, Some(STAGING)).unwrap();
+    camp.tick(&mut m);
+    let mine = |camp: &Camp, f: fn(&JobKey) -> bool| camp.rt.board.iter().filter(|j| f(&j.key)).count();
+    assert_eq!(mine(&camp, |k| matches!(k, JobKey::Place { .. })), 0, "no block before the first load is staged");
+    assert!(mine(&camp, |k| matches!(k, JobKey::Deliver { .. })) > 0, "a hauler is sent");
+    m.containers.insert(STAGING, Counts::from([("minecraft:oak_planks".into(), 1)]));
+    let at = camp.orders.iter().find(|o| o.id == id).unwrap().part_pos(0);
+    assert!(run(&mut camp, &mut m, 5_000, |_, m| m.block(at).id() == Some("minecraft:oak_planks")), "the builder starts once it is staged");
+}

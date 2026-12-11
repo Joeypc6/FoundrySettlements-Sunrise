@@ -43,7 +43,7 @@ fn first_open(camp: &Camp, kind: &str) -> u32 {
 #[test]
 fn every_shipped_file_parses_and_its_texts_exist_in_both_languages() {
     let reg = Registry::shipped();
-    assert_eq!(reg.len(), super::def::SHIPPED.len());
+    assert_eq!(reg.len(), super::def::SHIPPED.len() + super::direction::REQUESTS.len());
     let (en, de) = lang_keys();
     for def in reg.all() {
         let mut keys = vec![def.file.text_key.clone(), def.file.reason_key.clone()];

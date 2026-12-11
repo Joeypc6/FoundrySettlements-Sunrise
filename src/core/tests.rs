@@ -54,6 +54,9 @@ fn shipped_native_bindings_preserve_vanilla_melee_ranking() {
 
 #[derive(Default)]
 struct Mock {
+    allow_restore: bool,
+    /// #670: no walking path leads to a cell below this height.
+    walk_below: Option<i32>,
     melee_ranks: HashMap<String, u32>,
     sculpture_crafted: Vec<String>,
     sculpture_placed_materials: Vec<String>,
@@ -395,7 +398,7 @@ impl World for Mock {
         }
     }
     fn restore_block(&mut self, pos: Pos, block: &str, props: &[(String, String)]) -> bool {
-        if !self.raid.on {
+        if !self.raid.on && !self.allow_restore {
             return false;
         }
         for (k, v) in props {
@@ -437,6 +440,9 @@ impl World for Mock {
     fn stop(&mut self, c: ColonistId) {
         self.sprinting.insert(c, false);
         self.target.remove(&c);
+    }
+    fn walk_check(&self, _c: ColonistId, goal: Pos) -> Option<bool> {
+        self.walk_below.map(|y| goal[1] >= y)
     }
     fn walk_progress(&self, c: ColonistId) -> Option<u64> {
         self.along.contains(&c).then_some(self.time)
@@ -4102,6 +4108,7 @@ mod relic_tests;
 mod bleeding_tests;
 mod raids_tests;
 mod defence_tests;
+mod reach_tests;
 mod hostility_tests;
 mod draft_tests;
 mod damage_repair_tests;
@@ -4125,6 +4132,7 @@ mod turned_tests;
 // KIDNAP (end)
 mod revival_tests;
 mod food_rebalance_tests;
+mod bed_convert_tests;
 mod bed_definition_tests;
 mod crops_tests;
 
@@ -4188,5 +4196,31 @@ fn survivor_counts_only_observed_living_ticks_and_keeps_partial_days() {
     world.advance();
     camp.tick(&mut world);
     assert_eq!(camp.colonists[0].title_progress.survival_ticks, 0);
+}
+
+#[test]
+fn recruiting_credits_the_talking_warden_else_any_warden() {
+    let mut world = Mock::default();
+    let mut camp = camp_with(3, &mut world);
+    let prisoner = camp.colonists[0].id;
+    camp.colonists[2].hired = Some(Work::Warden);
+    camp.credit_recruiter(prisoner, 48_000);
+    assert_eq!(camp.colonists[2].title_progress.counters["prisoners_recruited"], 1);
+    camp.colonists[1].duty = Some(jail::Duty::Talk { prisoner, since: 0 });
+    camp.credit_recruiter(prisoner, 48_000);
+    assert_eq!(camp.colonists[1].title_progress.counters["prisoners_recruited"], 1);
+    assert_eq!(camp.colonists[2].title_progress.counters["prisoners_recruited"], 1);
+    assert!(camp.colonists[0].title_progress.counters.is_empty());
+}
+
+#[test]
+fn every_built_in_title_counter_has_a_place_that_records_it() {
+    let sources = [
+        include_str!("camp.rs"), include_str!("jail.rs"), include_str!("raid_fate.rs"), include_str!("animals/jobs.rs"), include_str!("titles.rs"),
+    ].concat();
+    for title in titles::built_in_titles() {
+        let call = format!("record(\"{}\"", title.condition.counter);
+        assert!(sources.contains(&call), "nothing records {}", title.condition.counter);
+    }
 }
 mod task_queue_tests;

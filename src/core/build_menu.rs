@@ -254,7 +254,6 @@ pub fn catalogue(camp: &Camp, installed: impl Fn(&str) -> bool) -> Vec<Entry> {
     let furniture_blocks = [
         furniture::DINING_TABLE,
         recreation::CHAIR,
-        "minecraft:red_bed",
         prison::PRISONER_COT,
         "foundry_settlements:single_bed",
         "foundry_settlements:sleeping_spot",

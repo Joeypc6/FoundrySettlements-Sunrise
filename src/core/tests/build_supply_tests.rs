@@ -350,23 +350,23 @@ fn placed_bed_reserves_from_stockpile_and_builder_builds_with_empty_hands() {
     camp.colonists[0].traits.clear();
     camp.colonists[0].priorities.set(Work::Build, 1);
     flat_floor(&mut m, [0, 64, 0], [20, 64, 20]);
-    add(m.containers.get_mut(&STOCK).unwrap(), "minecraft:red_bed", 1);
+    add(m.containers.get_mut(&STOCK).unwrap(), "foundry_settlements:single_bed", 1);
 
-    let bp = block_blueprint("minecraft:red_bed", "minecraft:red_bed");
+    let bp = block_blueprint("foundry_settlements:single_bed", "foundry_settlements:single_bed");
     let origin = [6, 64, 6];
     let id = camp.place_order(bp, origin, 0, None, &[], None).unwrap();
 
     // First tick scans stockpiles and reserves the bed for the order.
     camp.tick(&mut m);
     assert!(camp.order_missing(id).is_empty(), "bed is in stock");
-    assert_eq!(camp.order_reserved(id, "minecraft:red_bed"), 1);
-    assert_eq!(camp.stock(&m, "minecraft:red_bed"), 0, "reserved bed is not free stock for other orders");
+    assert_eq!(camp.order_reserved(id, "foundry_settlements:single_bed"), 1);
+    assert_eq!(camp.stock(&m, "foundry_settlements:single_bed"), 0, "reserved bed is not free stock for other orders");
     assert!(m.cargo(camp.colonists[0].id).is_empty(), "nobody starts carrying items");
 
     run_ticks(&mut camp, &mut m, 400);
     assert!(camp.orders.iter().find(|o| o.id == id).unwrap().done, "builder fetched bed from stockpile and built it");
-    assert_eq!(m.block(origin).id(), Some("minecraft:red_bed"));
-    assert_eq!(camp.order_reserved(id, "minecraft:red_bed"), 0, "completed order releases reservations");
+    assert_eq!(m.block(origin).id(), Some("foundry_settlements:single_bed"));
+    assert_eq!(camp.order_reserved(id, "foundry_settlements:single_bed"), 0, "completed order releases reservations");
 }
 
 #[test]
@@ -487,7 +487,7 @@ fn warehouse_container_serves_as_colony_stock_without_stockpile_zone() {
     let wh_chest = [14, 64, 14];
     m.blocks.insert(wh_chest, BlockView::Block { id: "minecraft:chest".into(), mature: false });
     let mut contents = Counts::new();
-    add(&mut contents, "minecraft:red_bed", 1);
+    add(&mut contents, "foundry_settlements:single_bed", 1);
     m.containers.insert(wh_chest, contents);
     camp.workplaces.push(Workplace {
         id: 99,
@@ -502,9 +502,9 @@ fn warehouse_container_serves_as_colony_stock_without_stockpile_zone() {
     });
     flat_floor(&mut m, [0, 64, 0], [20, 64, 20]);
 
-    let id = camp.place_order(block_blueprint("minecraft:red_bed", "minecraft:red_bed"), [6, 64, 6], 0, None, &[], None).unwrap();
+    let id = camp.place_order(block_blueprint("foundry_settlements:single_bed", "foundry_settlements:single_bed"), [6, 64, 6], 0, None, &[], None).unwrap();
     camp.tick(&mut m);
     assert!(camp.rt.stockpiles.contains(&wh_chest), "warehouse container scanned as colony stock");
-    assert_eq!(camp.order_reserved(id, "minecraft:red_bed"), 1);
+    assert_eq!(camp.order_reserved(id, "foundry_settlements:single_bed"), 1);
     assert!(camp.order_missing(id).is_empty());
 }
