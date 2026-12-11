@@ -149,7 +149,7 @@ fn nothing_is_made_without_a_bench_or_materials_and_a_waiting_order_blocks_no_ot
     assert!(made, "{} / {:?}", camp.colonists[0].status, m.containers[&STOCK]);
     assert_eq!(camp.fabrication.queued(&id("simple_prosthetic_arm")), 1);
     let arm = bionics::find("simple_prosthetic_arm").unwrap();
-    assert_eq!(camp.fabrication_gap(arm, &m.containers[&STOCK]).map(|l| l.to_english()), Some("Waiting for iron_ingot".into()));
+    assert_eq!(camp.fabrication_gap(arm, &m.containers[&STOCK]).map(|l| l.to_english()), Some("Waiting for Iron Ingot".into()));
 }
 
 #[test]
