@@ -11,8 +11,8 @@ pub const SHIPPED: [(&str, &str); 4] = [
     ("foundry_settlements:haul_hut", include_str!("../../../data/foundry_settlements/foundry_requests/haul_hut.json")),
 ];
 
-pub const KNOWN_CONDITIONS: [&str; 4] = ["signal", "colonists_at_least", "building_below", "all"];
-pub const KNOWN_EFFECTS: [&str; 4] = ["mood", "set_wood", "set_mine", "mine_spot"];
+pub const KNOWN_CONDITIONS: [&str; 9] = ["signal", "colonists_at_least", "building_below", "all", "seen", "wealth_at_least", "skilled", "trait_among", "no_direction"];
+pub const KNOWN_EFFECTS: [&str; 6] = ["mood", "set_wood", "set_mine", "mine_spot", "set_direction", "ignore_way"];
 pub const KNOWN_GOALS: [&str; 2] = ["building_count", "colonists_at_least"];
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -23,6 +23,15 @@ pub enum Condition {
     ColonistsAtLeast { n: u32 },
     BuildingBelow { building: String, count: u32 },
     All { of: Vec<Condition> },
+    /// A raid, a death or hunger happened within the days (`direction::EVENTS`).
+    Seen { event: String, within_days: u32 },
+    WealthAtLeast { n: u32 },
+    /// Some adult has this work at the level.
+    Skilled { work: String, level: u32 },
+    /// Some adult has one of these traits.
+    TraitAmong { traits: Vec<String> },
+    /// No direction runs and the last one ended `rest_days` ago.
+    NoDirection { rest_days: u32 },
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -42,6 +51,10 @@ pub enum Effect {
     SetMine { answer: String },
     /// Opens the mine-zone tool for the answering player.
     MineSpot {},
+    /// Starts a direction; the `lost` ways are not chosen and their people mind.
+    SetDirection { direction: String, #[serde(default)] lost: Vec<String> },
+    /// The way of the asker goes unheard.
+    IgnoreWay { direction: String },
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -212,7 +225,7 @@ fn validate_effect(effect: &Effect) -> Result<(), String> {
             wood::Answer::parse(answer).map(drop).ok_or_else(|| format!("unknown wood answer '{answer}'"))
         }
         Effect::SetMine { answer } => crate::core::mine_ask::Answer::parse(answer).map(drop).ok_or_else(|| format!("unknown mine answer '{answer}'")),
-        _ => Ok(()),
+        other => super::direction::validate_effect(other),
     }
 }
 
@@ -232,6 +245,7 @@ pub fn parse(id: &str, json: &str) -> Result<RequestDef, LoadError> {
             return Err(bad("text_key and reason_key must not be empty".into()));
         }
     }
+    super::direction::validate_condition(&file.condition).map_err(bad)?;
     for work in &file.asker.works {
         if crate::core::Work::parse(work).is_none() {
             return Err(bad(format!("asker work '{work}' is unknown")));
@@ -272,7 +286,7 @@ pub struct Registry {
 impl Registry {
     pub fn shipped() -> Registry {
         let mut reg = Registry::default();
-        for (id, json) in SHIPPED {
+        for (id, json) in SHIPPED.into_iter().chain(super::direction::REQUESTS) {
             reg.insert(parse(id, json).expect("shipped request JSON must be valid"));
         }
         reg

@@ -1,0 +1,25 @@
+{
+  "name_key": "direction.foundry_settlements.farming_name",
+  "advantage_key": "direction.foundry_settlements.farming_advantage",
+  "cost_key": "direction.foundry_settlements.farming_cost",
+  "days": 6,
+  "rest_days": 2,
+  "speak_up_after": 3,
+  "people": [
+    "farm",
+    "ranch",
+    "cook"
+  ],
+  "boost": [
+    "farm",
+    "ranch",
+    "cook"
+  ],
+  "work_pct": {
+    "farm": 130,
+    "build": 80
+  },
+  "research_pct": 100,
+  "event_pct": {},
+  "request_pct": {}
+}

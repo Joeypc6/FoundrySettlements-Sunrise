@@ -754,13 +754,19 @@ pub fn can_schedule_big_threat(last_big_threat_at: Option<u64>, now: u64, settin
 }
 
 /// Weighted deterministic pick among eligible events, enforcing the big-threat gap and budget.
-pub fn pick_weighted<'a>(
+pub fn pick_weighted<'a>(candidates: &[&'a EventDef], budget: f32, last_big_threat_at: Option<u64>, now: u64, settings: EventSettings, seed: u64) -> Option<&'a EventDef> {
+    pick_weighted_scaled(candidates, budget, last_big_threat_at, now, settings, seed, |_| 1.0)
+}
+
+/// [`pick_weighted`] with each event's weight scaled (a colony direction makes some kinds likelier).
+pub fn pick_weighted_scaled<'a>(
     candidates: &[&'a EventDef],
     budget: f32,
     last_big_threat_at: Option<u64>,
     now: u64,
     settings: EventSettings,
     seed: u64,
+    scale: impl Fn(&EventDef) -> f64,
 ) -> Option<&'a EventDef> {
     let big_ok = can_schedule_big_threat(last_big_threat_at, now, settings);
     let filtered: Vec<&EventDef> = candidates
@@ -773,14 +779,15 @@ pub fn pick_weighted<'a>(
     if filtered.is_empty() {
         return None;
     }
-    let total: f64 = filtered.iter().map(|e| e.weight).sum();
+    let weight = |e: &EventDef| e.weight * scale(e);
+    let total: f64 = filtered.iter().map(|e| weight(e)).sum();
     if total <= 0.0 {
         return None;
     }
     let unit = (roll(seed) % 1_000_000) as f64 / 1_000_000.0;
     let mut target = unit * total;
     for def in &filtered {
-        target -= def.weight;
+        target -= weight(def);
         if target < 0.0 {
             return Some(*def);
         }

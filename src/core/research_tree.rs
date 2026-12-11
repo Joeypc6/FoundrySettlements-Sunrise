@@ -781,6 +781,7 @@ pub fn tick(camp: &mut Camp, w: &mut dyn World, now: u64) {
     }
     auto_start(camp, 0);
     let speed = if camp.rt.research_speed > 0 { camp.rt.research_speed as u64 } else { 100 };
+    let speed = (speed * super::colonist_requests::direction::research_pct(camp) / 100).max(1);
     let step = (UNIT_TICKS * 100 / speed).max(1);
     if camp.research.last_unit == 0 || camp.research.last_unit > now {
         camp.research.last_unit = now;
