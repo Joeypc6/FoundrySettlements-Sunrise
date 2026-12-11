@@ -739,6 +739,7 @@
   "message.foundry_settlements.hut_refused": "Die Hütte kann hier nicht gebaut werden: %s.",
   "block.foundry_settlements.double_bed_left": "Doppelbett",
   "block.foundry_settlements.double_bed_right": "Doppelbett",
+  "message.foundry_settlements.double_bed_blocked": "Das Doppelbett braucht eine freie Fläche von 2x2.",
   "item.foundry_settlements.double_bed": "Doppelbett",
   "block.foundry_settlements.bedroll": "Schlafrolle",
   "block.foundry_settlements.sleeping_spot": "Schlafplatz",
