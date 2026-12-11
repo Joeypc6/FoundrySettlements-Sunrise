@@ -212,3 +212,36 @@ fn the_mods_own_beds_of_every_kind_are_never_converted() {
         assert_eq!(m.block([2 + k as i32, 64, 2]).id(), Some(*id));
     }
 }
+
+#[test]
+fn a_two_part_bed_in_a_house_converts_whole_in_every_facing_and_either_part_order() {
+    for (facing, step) in [("south", [0, 1]), ("north", [0, -1]), ("east", [1, 0]), ("west", [-1, 0])] {
+        for head_first in [false, true] {
+            let mut m = Mock { allow_restore: true, ..Default::default() };
+            let mut camp = camp_with(1, &mut m);
+            let foot = [6, 64, 6];
+            let head = [foot[0] + step[0], 64, foot[2] + step[1]];
+            for (p, part) in [(foot, "foot"), (head, "head")] {
+                block(&mut m, p, "minecraft:white_bed");
+                m.props.insert((p, "part".into()), part.into());
+                m.props.insert((p, "facing".into()), facing.into());
+                m.props.insert((p, "occupied".into()), "false".into());
+            }
+            let mut bp = Blueprint::named("workshop").unwrap();
+            bp.parts.retain(|p| !is_bed(&p.block));
+            let mut halves = [foot, head];
+            if head_first { halves.reverse(); }
+            for p in halves {
+                bp.parts.push(Part { at: [p[0], p[1] - 64, p[2]], block: "minecraft:white_bed".into(), item: "minecraft:white_bed".into(), facing: Some(0), props: vec![] });
+            }
+            camp.add_order(bp, [0, 64, 0], 0, None).unwrap();
+            camp.orders[0].done = true;
+            assert_eq!(camp.convert_vanilla_beds(&mut m), 1, "{facing} head_first={head_first}");
+            for (p, part) in [(foot, "foot"), (head, "head")] {
+                assert_eq!(m.block(p).id(), Some("foundry_settlements:single_bed"), "{facing} {part}");
+                assert_eq!(m.property(p, "part").as_deref(), Some(part));
+                assert_eq!(m.property(p, "facing").as_deref(), Some(facing));
+            }
+        }
+    }
+}
