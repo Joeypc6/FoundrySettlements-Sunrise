@@ -1571,6 +1571,7 @@ fn looks(host: &dyn ServerHost, level: LevelRef, time: u64) -> Looks {
                 let (main_stack, off_stack) = project_hands(&c.body, main_stack, off_stack, min_hand_efficiency);
                 let (hand, _) = project_hands(&c.body, Some(hand), None, min_hand_efficiency);
                 let hand = hand.unwrap_or_default();
+                let (main_stack, off_stack, hand) = if camp.colonist_downed(c.id) { (None, None, String::new()) } else { (main_stack, off_stack, hand) };
                 let (action, action_ticks) = event_cue(c.uuid, time).or_else(|| live_draw_cue(&c.body, pose, &hand, camp.bow_draw_cue(c.id, time), time, min_hand_efficiency)).or_else(|| {
                     let task = c.task.as_ref()?;
                     let stage = task.stages.front()?;
@@ -1782,20 +1783,35 @@ pub fn visual_of(c: &crate::core::camp::Colonist) -> BreakVisual {
 static FX_KEYS: OnceLock<HashMap<&'static str, ParticleKey>> = OnceLock::new();
 
 /// What the server last showed for each colonist (name tag and start sound follow changes).
-static SHOWN: Mutex<Option<HashMap<u128, (BreakVisual, bool)>>> = Mutex::new(None);
+static SHOWN: Mutex<Option<HashMap<u128, (BreakVisual, u8)>>> = Mutex::new(None);
+
+const DOWN_LYING: u8 = 1;
+const DOWN_CRAWLING: u8 = 2;
+const DOWN_SLEEPING: u8 = 3;
+
+/// The name plate state: 0 up, else lying down, crawling or asleep in bed.
+fn down_state(camp: &crate::core::camp::Camp, c: &crate::core::camp::Colonist) -> u8 {
+    if camp.colonist_crawling(c.id) {
+        DOWN_CRAWLING
+    } else if camp.colonist_downed(c.id) {
+        if c.asleep { DOWN_SLEEPING } else { DOWN_LYING }
+    } else {
+        0
+    }
+}
 
 /// Server, every tick: the particles over each colonist in a break, and (when a break starts or
 /// ends) its sound and name tag suffix.
 fn break_effects(host: &mut dyn ServerHost, level: LevelRef, time: u64) {
     let Some(keys) = FX_KEYS.get() else { return };
-    let jobs: Vec<(u128, String, BreakVisual, bool)> = with_state(|s| {
-        s.camps.iter().flat_map(|camp| camp.colonists.iter().map(|c| (c.uuid, c.name.clone(), visual_of(c), camp.colonist_downed(c.id)))).collect()
+    let jobs: Vec<(u128, String, BreakVisual, u8)> = with_state(|s| {
+        s.camps.iter().flat_map(|camp| camp.colonists.iter().map(|c| (c.uuid, c.name.clone(), visual_of(c), down_state(camp, c)))).collect()
     });
     let Ok(mut shown) = SHOWN.lock() else { return };
     let shown = shown.get_or_insert_with(HashMap::new);
     for (uuid, name, brk, down) in jobs {
         let (was, was_down) = shown.get(&uuid).copied().unwrap_or_default();
-        if !brk.active() && !was.active() && !down && !was_down {
+        if !brk.active() && !was.active() && down == 0 && was_down == 0 {
             continue;
         }
         let Some(e) = level.entity_by_uuid(&*host, EntityUuid(uuid)) else { continue };
@@ -1805,8 +1821,11 @@ fn break_effects(host: &mut dyn ServerHost, level: LevelRef, time: u64) {
                 Some(suffix) => lang::lit(name).append(lang::lit(" ")).append(lang::text(&suffix)),
                 None => lang::lit(name),
             };
-            if down {
-                tag = tag.append(lang::lit(" ")).append(lang::text(&crate::line!("message.foundry_settlements.downed_tag", "(downed)")));
+            match down {
+                DOWN_LYING => tag = tag.append(lang::lit(" ")).append(lang::text(&crate::line!("message.foundry_settlements.downed_tag", "(downed)"))),
+                DOWN_CRAWLING => tag = tag.append(lang::lit(" ")).append(lang::text(&crate::line!("message.foundry_settlements.crawling_tag", "(crawling)"))),
+                DOWN_SLEEPING => tag = tag.append(lang::lit(" ")).append(lang::text(&crate::line!("message.foundry_settlements.sleeping_tag", "(sleeping)"))),
+                _ => {}
             }
             let _ = e.set_custom_name(host, Some(tag));
             if let (Some((sound, pitch)), true) = (brk.start_sound(), brk.active() && brk != was) {

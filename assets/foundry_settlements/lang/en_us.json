@@ -944,6 +944,8 @@
   "message.foundry_settlements.break_jade": "Mental break: %s",
   "message.foundry_settlements.break_tag": "[%s]",
   "message.foundry_settlements.downed_tag": "(downed)",
+  "message.foundry_settlements.crawling_tag": "(crawling)",
+  "message.foundry_settlements.sleeping_tag": "(sleeping)",
   "message.foundry_settlements.breakvis_bad": "Unknown break %s. Use one of: %s.",
   "message.foundry_settlements.breakvis_set": "%s now shows: %s (visual only).",
   "mind.foundry_settlements.break_sad_wander": "sad wander",

@@ -8,11 +8,12 @@ use mod_api::{EntityRef, EntitySizeEvent, Pose, ServerHost};
 /// Width, height and eye height of a body on the ground (vanilla's swimming box).
 const SIZE: [f32; 3] = [0.6, 0.6, 0.4];
 
-/// What to set on a colonist whose pose reads `now`, lying on the ground or not; `None` leaves it. A sleeper
-/// keeps its pose, and only the pose this mod gave is taken back.
-pub fn pose_for(prone: bool, now: Option<&str>) -> Option<Pose> {
+/// What to set on a colonist whose pose reads `now`, lying on the ground or not; `None` leaves it. A body lying
+/// still keeps a sleeping pose, a crawler is always face down, and only the pose this mod gave is taken back.
+pub fn pose_for(prone: bool, crawling: bool, now: Option<&str>) -> Option<Pose> {
     match (prone, now?) {
-        (true, "swimming" | "sleeping") => None,
+        (true, "swimming") => None,
+        (true, "sleeping") if !crawling => None,
         (true, _) => Some(Pose::Swimming),
         (false, "swimming") => Some(Pose::Standing),
         (false, _) => None,
@@ -43,8 +44,8 @@ impl Body for Mob<'_> {
 
 /// Lays a body down or stands it up. The game resolves its box again for the new pose, which is when
 /// `entity_size` is asked, so a body already in the world shrinks and grows with it.
-pub fn lie(body: &mut impl Body, prone: bool) {
-    if let Some(pose) = pose_for(prone, body.pose_name()) {
+pub fn lie(body: &mut impl Body, prone: bool, crawling: bool) {
+    if let Some(pose) = pose_for(prone, crawling, body.pose_name()) {
         body.set(pose);
     }
 }
@@ -73,14 +74,38 @@ mod tests {
 
     #[test]
     fn a_downed_colonist_takes_the_swimming_pose_and_gives_it_back() {
-        assert!(matches!(pose_for(true, Some("standing")), Some(Pose::Swimming)));
-        assert!(matches!(pose_for(true, Some("crouching")), Some(Pose::Swimming)));
-        assert!(pose_for(true, Some("swimming")).is_none(), "written once");
-        assert!(pose_for(true, Some("sleeping")).is_none(), "a bed keeps its pose");
-        assert!(matches!(pose_for(false, Some("swimming")), Some(Pose::Standing)));
-        assert!(pose_for(false, Some("sleeping")).is_none());
-        assert!(pose_for(false, Some("standing")).is_none());
-        assert!(pose_for(true, None).is_none(), "a stale handle");
+        assert!(matches!(pose_for(true, false, Some("standing")), Some(Pose::Swimming)));
+        assert!(matches!(pose_for(true, false, Some("crouching")), Some(Pose::Swimming)));
+        assert!(pose_for(true, false, Some("swimming")).is_none(), "written once");
+        assert!(pose_for(true, false, Some("sleeping")).is_none(), "a bed keeps its pose");
+        assert!(matches!(pose_for(false, false, Some("swimming")), Some(Pose::Standing)));
+        assert!(pose_for(false, false, Some("sleeping")).is_none());
+        assert!(pose_for(false, false, Some("standing")).is_none());
+        assert!(pose_for(true, false, None).is_none(), "a stale handle");
+    }
+
+    #[test]
+    fn a_crawler_is_always_face_down() {
+        assert!(matches!(pose_for(true, true, Some("sleeping")), Some(Pose::Swimming)), "down while asleep, then crawling");
+        assert!(matches!(pose_for(true, true, Some("standing")), Some(Pose::Swimming)));
+        assert!(matches!(pose_for(true, true, Some("crouching")), Some(Pose::Swimming)));
+        assert!(pose_for(true, true, Some("swimming")).is_none());
+        assert!(pose_for(true, true, None).is_none());
+    }
+
+    #[test]
+    fn every_change_between_sleeping_downed_crawling_and_standing() {
+        let mut body = Spawned { pose: "sleeping", size: STANDING, asked: 0 };
+        lie(&mut body, true, false);
+        assert_eq!((body.pose, body.asked), ("sleeping", 0), "downed in bed stays as it is");
+        lie(&mut body, true, true);
+        assert_eq!((body.pose, body.size), ("swimming", SIZE), "crawling out of the sleeping pose");
+        lie(&mut body, true, false);
+        assert_eq!(body.pose, "swimming", "stopping a crawl keeps the body down");
+        lie(&mut body, false, false);
+        assert_eq!(body.pose, "standing");
+        lie(&mut body, true, true);
+        assert_eq!(body.pose, "swimming", "crawling from standing");
     }
 
     /// A villager's own box.
@@ -109,13 +134,13 @@ mod tests {
     #[test]
     fn a_spawned_colonist_shrinks_when_the_pose_is_set_and_grows_back() {
         let mut colonist = Spawned { pose: "standing", size: STANDING, asked: 0 };
-        lie(&mut colonist, false);
+        lie(&mut colonist, false, false);
         assert_eq!((colonist.size, colonist.asked), (STANDING, 0), "a standing colonist is left alone");
-        lie(&mut colonist, true);
+        lie(&mut colonist, true, false);
         assert_eq!(colonist.size, SIZE, "downed after it spawned: low at once");
-        lie(&mut colonist, true);
+        lie(&mut colonist, true, false);
         assert_eq!(colonist.asked, 1, "the pose is written once, not every pass");
-        lie(&mut colonist, false);
+        lie(&mut colonist, false, false);
         assert_eq!((colonist.pose, colonist.size), ("standing", STANDING));
     }
 
