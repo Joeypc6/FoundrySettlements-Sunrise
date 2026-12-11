@@ -3,5 +3,9 @@
   { "block": "foundry_settlements:single_bed", "comfort": 1.0, "rest_speed": 1.0, "size": 1, "claim_part": "head", "pose_part": "head" },
   { "block": "foundry_settlements:bedroll", "comfort": 0.6, "rest_speed": 0.85, "size": 1, "claim_part": "head", "pose_part": "head" },
   { "block": "foundry_settlements:double_bed_left", "comfort": 1.15, "rest_speed": 1.05, "size": 2, "claim_part": "head", "pose_part": "head" },
-  { "block": "foundry_settlements:double_bed_right", "comfort": 1.15, "rest_speed": 1.05, "size": 2, "claim_part": "head", "pose_part": "head" }
+  { "block": "foundry_settlements:double_bed_right", "comfort": 1.15, "rest_speed": 1.05, "size": 2, "claim_part": "head", "pose_part": "head" },
+  { "block": "foundry_settlements:double_bedroll_left", "comfort": 0.7, "rest_speed": 0.9, "size": 2, "claim_part": "head", "pose_part": "head" },
+  { "block": "foundry_settlements:double_bedroll_right", "comfort": 0.7, "rest_speed": 0.9, "size": 2, "claim_part": "head", "pose_part": "head" },
+  { "block": "foundry_settlements:royal_bed_left", "comfort": 1.5, "rest_speed": 1.1, "size": 2, "claim_part": "head", "pose_part": "head" },
+  { "block": "foundry_settlements:royal_bed_right", "comfort": 1.5, "rest_speed": 1.1, "size": 2, "claim_part": "head", "pose_part": "head" }
 ]

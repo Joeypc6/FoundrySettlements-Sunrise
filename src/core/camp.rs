@@ -538,6 +538,8 @@ pub enum TaskKind {
     Flee,
     /// RAIDS R5: standing at a spot during a raid or a rally (shelter, alert, rally, held post).
     Post,
+    /// #671: resting at a spot off the building sites, pits and narrow ways.
+    Loiter,
     /// #192: a drafted colonist going to or holding its post.
     Draft,
     /// Playing: the activity, the game block it plays at, and its spot.
@@ -626,6 +628,7 @@ pub use super::research_tree::Research;
 /// The camp's runtime state: rebuilt after load.
 #[derive(Clone, Debug, Default)]
 pub struct Runtime {
+    pub rising: Vec<super::mobs::risen::Rise>,
     pub cure_no_doctor_notified: bool,
     pub cure_candidates: Vec<(u64, u128)>,
     pub cure_held: std::collections::BTreeSet<u128>,
@@ -1094,6 +1097,13 @@ pub struct Camp {
     // VILLAGES-V2: infected colonists turning, roaming as zombies, or cured awaiting hire.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub infected: Vec<super::infected::Infected>,
+    /// MOBS D1: the dead who stand up as mobs, and the days (plus one) of the last dusk warning and night roll.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub risen: Vec<super::mobs::risen::RisenRecord>,
+    #[serde(default)]
+    pub risen_warned: u64,
+    #[serde(default)]
+    pub risen_night: u64,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub cures: Vec<super::mobs::cure::Treatment>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -1262,6 +1272,9 @@ impl Camp {
             pens: BTreeMap::new(),
             troughs: Default::default(),
             infected: Vec::new(),
+            risen: Vec::new(),
+            risen_warned: 0,
+            risen_night: 0,
             cures: Vec::new(),
             golem_orders: Vec::new(),
             mob_events: Default::default(),
@@ -1492,6 +1505,7 @@ impl Camp {
             self.remove(id);
             let body = self.add_corpse(name, super::corpses::Origin::Prisoner, true, p.faction, at, now);
             self.set_corpse_look(body, look);
+            self.set_corpse_person(body, id.0);
             self.dress_corpse(body, apparel);
             self.defer_filth(at, super::filth::Kind::Blood, 3);
             return Some(body);
@@ -3654,7 +3668,7 @@ impl Camp {
                 // MineColonies' stuck handler: a citizen that cannot walk out is moved to its work.
                 let kind = task.kind.clone();
                 let tried = task.rescued;
-                if !tried && !matches!(kind, TaskKind::Flee | TaskKind::Order | TaskKind::Draft) {
+                if !tried && !matches!(kind, TaskKind::Flee | TaskKind::Order | TaskKind::Draft | TaskKind::Loiter) {
                     // The end of its own path first (the last place known walkable), else a free spot by the work.
                     let end = w.path_end(id).filter(|end| !in_way && block_of(*end) != block_of(pos) && dist2(*end, stage.at) <= close);
                     let spot = end.or_else(|| self.freeing_spot(w, pos, stage.at, close).map(|p| [p[0] as f64 + 0.5, p[1] as f64, p[2] as f64 + 0.5]));
@@ -3670,6 +3684,12 @@ impl Camp {
                         w.place_colonist(id, spot);
                         return;
                     }
+                }
+                if timed_out && kind == TaskKind::Loiter {
+                    // A rest spot it cannot reach is no failure: the escape logic or the next pass deals with it.
+                    self.abort(i);
+                    w.stop(id);
+                    return;
                 }
                 if timed_out {
                     self.colonists[i].task.as_mut().expect("task checked above").rescued = true;
@@ -3722,7 +3742,7 @@ impl Camp {
             w.stop(id);
             return;
         }
-        if stage.action.at_bench() && task.bench.is_some() {
+        if (stage.action.at_bench() && task.bench.is_some()) || task.kind == TaskKind::Loiter {
             // Held at the work cell: a stopped villager brain strolls off during long work.
             w.walk_to(id, stage.at, SPEED);
         } else if !matches!(stage.action, Action::Attack { .. }) {
@@ -4713,6 +4733,12 @@ impl Camp {
                 }
                 // Nothing to do and nothing to put away: play a while.
                 if let Some(task) = self.plan_recreation(i, w, now, true) {
+                    self.colonists[i].task = Some(task);
+                    assigned += 1;
+                    continue;
+                }
+                // Not on a building site, in a pit or in a doorway while it waits.
+                if let Some(task) = self.plan_loiter(i, w, now) {
                     self.colonists[i].task = Some(task);
                     assigned += 1;
                     continue;
