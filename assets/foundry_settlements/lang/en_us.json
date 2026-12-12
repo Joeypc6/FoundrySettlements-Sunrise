@@ -2546,6 +2546,8 @@
   "ui.foundry_settlements.dir_nw": "NW",
   "job.foundry_settlements.pack_haul": "Haul with a pack animal",
   "job.foundry_settlements.hive_harvest": "Harvest a beehive",
+  "message.foundry_settlements.mobs_apiary_no_hive": "No beehive",
+  "job.foundry_settlements.fertilise": "Fertilise crops with %s",
   "job.foundry_settlements.cure_zombie": "Cure a zombie villager",
   "job.foundry_settlements.repair_golem": "Repair an iron golem",
   "job.foundry_settlements.build_iron_golem": "Build an iron golem",

@@ -320,6 +320,7 @@ pub enum Note {
 pub(crate) fn plan(camp: &mut Camp, w: &dyn World, board: &mut Vec<Job>) {
     pack::plan(camp, w, board);
     apiary::plan(camp, w, board);
+    guano::plan(camp, w, board);
     cure::plan(camp, w, board);
     golems::plan(camp, w, board);
 }
@@ -327,6 +328,7 @@ pub(crate) fn plan(camp: &mut Camp, w: &dyn World, board: &mut Vec<Job>) {
 pub(crate) fn tick(camp: &mut Camp, w: &mut dyn World, now: u64) {
     pets::tick(camp, w, now);
     predator::tick(camp, w, now);
+    guano::tick(camp, w, now);
     beasts::tick(camp, w, now);
     risen::tick(camp, w, now);
     cure::tick(camp, w, now);

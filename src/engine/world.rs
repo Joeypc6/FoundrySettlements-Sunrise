@@ -2437,6 +2437,10 @@ impl World for SunriseWorld<'_, '_> {
         }).collect()
     }
 
+    fn bats_in_claim(&self, claim: &crate::core::claims::Claim) -> Vec<(u128, Vec3)> {
+        super::mobs::apiary::bats_in_claim(&**self.host.borrow(), self.level, claim)
+    }
+
     fn items(&self, around: Pos, radius: i32) -> Vec<Loose> {
         let r = radius as f64;
         let min = [around[0] as f64 - r, around[1] as f64 - 6.0, around[2] as f64 - r];

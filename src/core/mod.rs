@@ -1233,6 +1233,11 @@ pub trait World {
         Err(Reason::Refused("interactions unsupported".into()))
     }
 
+    /// Bats (uuid, position) on the claim's loaded chunks.
+    fn bats_in_claim(&self, _claim: &claims::Claim) -> Vec<(u128, Vec3)> {
+        Vec::new()
+    }
+
     /// Items lying within `radius` blocks of `around`.
     fn items(&self, around: Pos, radius: i32) -> Vec<Loose> {
         let _ = (around, radius);
