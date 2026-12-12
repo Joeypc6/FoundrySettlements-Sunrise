@@ -4,7 +4,9 @@ use super::build::{self, Targets};
 use super::compose::{self, Cmd, Env, Frame, Target, compose};
 use super::ids::{Act, Id};
 use super::layout::{self, TEXTURES};
-use super::paper::{PaperView, PartState, Row, Tone};
+use super::list::ListGeom;
+use super::no_cut_tests::mc_measure;
+use super::paper::{PaperView, PartState, Row, RowButton, Tone};
 use super::registry::{self, Window};
 use super::view::{Body, MAX_BYTES, Txt, View};
 use crate::core::body::{Kind, Side};
@@ -684,6 +686,133 @@ fn gear_tab_shows_five_slots_with_give_and_take_buttons() {
             _ => {
                 assert!(lead.contains("Empty"), "{lead}");
                 assert_eq!(label, "Give");
+            }
+        }
+    }
+}
+
+fn one_row(body: fn(PaperView) -> Body, row: Row) -> View {
+    let paper = PaperView { offer_base: 0, tab: 0, title: Txt::lit("t"), sub: Txt::lit("s"), row_h: 20, rows: vec![row], back: true };
+    View { title: Txt::lit("t"), scroll: 0, manage: true, edit_perms: true, hidden_tabs: 0, body: body(paper) }
+}
+
+fn mc_frame(view: &View, lang_name: &str) -> Frame {
+    let dict = lang(lang_name);
+    let tr = |k: &str| dict.get(k).and_then(|v| v.as_str()).map(str::to_owned);
+    compose(view, 0, &Env { measure: &mc_measure, tr: &tr, pointer: [-1.0, -1.0], pressed: None })
+}
+
+#[test]
+#[ignore = "UI-SW: wrap accepts a first word wider than the line"]
+fn a_long_compound_word_stays_inside_its_column() {
+    let word = "Holzfällerhüttenerweiterung";
+    let row = Row::Part { label: Txt::lit(word), depth: 0, pct: 50, state: PartState::Natural, note: None, act: true };
+    let f = mc_frame(&one_row(Body::Colonist, row), "de_de");
+    let bar_left = f.cmds.iter().find_map(|c| match c { Cmd::Fill { rect, argb: 0xFF3B2F1A } => Some(rect[0]), _ => None }).expect("the health bar");
+    let lines: Vec<(&str, f32)> = f.cmds.iter().filter_map(|c| match c {
+        Cmd::Text { text, at, .. } if text.starts_with("Holz") => Some((text.as_str(), at[0] + mc_measure(text))),
+        _ => None,
+    }).collect();
+    assert!(!lines.is_empty());
+    assert!(lines.iter().all(|(_, right)| *right <= bar_left), "bar at {bar_left}: {lines:?}");
+}
+
+#[test]
+#[ignore = "UI-SW: an oversized first list row extends below the list"]
+fn a_row_taller_than_the_list_does_not_extend_below_it() {
+    let geom = ListGeom::variable([0.0, 0.0, 100.0, 50.0], 10.0, vec![80.0]);
+    let r = geom.row_rect(0, 0).expect("the only row");
+    assert!(r[1] + r[3] <= 50.0, "{r:?}");
+}
+
+#[test]
+#[ignore = "UI-SW: a goods row's 40px minimum text width runs under its controls"]
+fn goods_text_never_runs_under_the_row_buttons() {
+    let button = |label: &str| RowButton { label: Txt::lit(label), tip: None, right: false, enabled: true, marked: false };
+    let row = Row::Goods {
+        icon: "minecraft:bread".into(),
+        title: Txt::lit("Holzbrett"),
+        sub: Txt::lit(""),
+        value: Txt::lit("x100000"),
+        tone: Tone::Ink,
+        buttons: vec![button("Gliedmaßen entfernen"), button("Behandlung abbrechen")],
+        tip: None,
+    };
+    let f = mc_frame(&one_row(Body::Operations, row), "de_de");
+    let first_button = f.hits.iter().filter(|h| matches!(h.target, Target::Send(i) if i.act == Act::SheetRow)).map(|h| h.rect[0]).fold(f32::INFINITY, f32::min);
+    assert!(first_button.is_finite());
+    let at_of = |want: &str| f.cmds.iter().find_map(|c| match c { Cmd::Text { text, at, .. } if text == want => Some(at[0]), _ => None }).expect("the text");
+    let right = at_of("Holzbrett") + mc_measure("Holzbrett");
+    let controls = at_of("x100000").min(first_button);
+    assert!(right <= controls, "title ends at {right}, the controls start at {controls}");
+}
+
+#[test]
+fn every_side_tab_is_pressed_exactly_where_it_is_painted() {
+    let (camp, wp, _) = camp();
+    let view = build::view(&camp, Screen::HutTab(wp, 1), camp.owner, &Live::default(), 0).unwrap().0;
+    let f = mc_frame(&view, "en_us");
+    let tabs: Vec<_> = f.hits.iter().filter(|h| matches!(h.target, Target::Send(i) if i.act == Act::PaperTab)).map(|h| h.rect).collect();
+    assert!(!tabs.is_empty());
+    for hit in tabs {
+        assert!(f.cmds.iter().any(|c| matches!(c, Cmd::Sprite { dst, .. } if *dst == hit)), "no sprite painted at {hit:?}");
+    }
+}
+
+#[test]
+#[ignore = "UI-SW: the German Cancel label does not fit a placed order's 50px button"]
+fn a_placed_orders_german_cancel_label_is_whole() {
+    let row = Row::PlacedOrder { title: Txt::lit("Hof"), sub: Txt::lit("12%"), priority: 0, can_cancel: true, manage: true, tip: None };
+    let f = mc_frame(&one_row(Body::Build, row), "de_de");
+    let cancel = lang("de_de")["ui.foundry_settlements.build_cancel"].as_str().unwrap().to_owned();
+    assert!(f.cuts.iter().all(|c| c.full != cancel), "{:?}", f.cuts);
+}
+
+#[test]
+#[ignore = "UI-SW: a four digit trade quantity does not fit its cell"]
+fn a_four_digit_trade_quantity_is_whole() {
+    let row = Row::Trade { icon: "minecraft:bread".into(), title: Txt::lit("Brot"), colony: 1000, trader: 1000, price: Txt::lit("3"), price_tone: Tone::Ink, qty: 1000, accepted: true, enabled: true, tip: None };
+    let f = mc_frame(&one_row(Body::Trade, row), "de_de");
+    assert!(f.cuts.iter().all(|c| c.full != "+1000"), "{:?}", f.cuts);
+}
+
+#[test]
+fn controls_stay_on_screen_match_their_paint_and_reach_every_row() {
+    let sheets = super::sheet_tests::fixture();
+    let mut windows: Vec<(View, String)> = all_screens()
+        .into_iter()
+        .map(|(camp, screen)| (build::view(&camp, screen, camp.owner, &Live::default(), 0).unwrap().0, format!("{screen:?}")))
+        .collect();
+    for who in [sheets.camp.owner, super::sheet_tests::FRIEND] {
+        windows.extend(sheets.screens().into_iter().map(|screen| (build::view(&sheets.camp, screen, who, &sheets.live, 0).unwrap().0, format!("{screen:?}"))));
+    }
+    let tr = english();
+    for (view, name) in &windows {
+        let env = Env { measure: &mc_measure, tr: &tr, pointer: [-1.0, -1.0], pressed: None };
+        let first = compose(view, 0, &env);
+        let geom = first.list.as_ref().map(|l| l.geom.clone());
+        let max = geom.as_ref().map_or(0, |g| g.max_scroll());
+        if let Some(g) = &geom {
+            let seen: std::collections::BTreeSet<usize> = (0..=max).flat_map(|s| g.window(s)).collect();
+            assert_eq!(seen.len(), view.rows(), "{name}: rows never shown");
+            assert_eq!(g.window(max).end, view.rows(), "{name}: the last row at max scroll");
+        }
+        for scroll in 0..=max {
+            let f = compose(view, scroll, &env);
+            for h in &f.hits {
+                for screen in [[1120.0f32, 630.0f32], [746.0, 420.0], [560.0, 315.0], [427.0, 240.0]] {
+                    let [ox, oy] = [((screen[0] - f.size[0]) / 2.0).floor(), ((screen[1] - f.size[1]) / 2.0).floor()];
+                    let [x, y, w, height] = h.rect;
+                    assert!(x >= 0.0 && y >= 0.0 && x + w <= f.size[0] && y + height <= f.size[1], "{name}: {h:?} outside the window");
+                    assert!(ox + x >= 0.0 && oy + y >= 0.0 && ox + x + w <= screen[0] && oy + y + height <= screen[1], "{name}: {h:?} off a {screen:?} screen");
+                }
+            }
+            for c in &f.cmds {
+                if let Cmd::Sprite { tex, dst } = c
+                    && tex.starts_with("builder_button")
+                {
+                    assert!(f.hits.iter().any(|h| h.rect == *dst), "{name}: {tex} at {dst:?} has no matching hit");
+                }
             }
         }
     }
