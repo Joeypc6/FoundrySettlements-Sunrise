@@ -345,6 +345,25 @@ fn empty_geom() -> ListGeom {
     ListGeom::fixed([0.0; 4], 1.0, 0)
 }
 
+/// Whether `c` belongs to the character before it: combining marks, Arabic and Thai vowel signs, joiners, variation selectors.
+fn joins(c: char) -> bool {
+    matches!(c, '\u{300}'..='\u{36F}' | '\u{610}'..='\u{61A}' | '\u{64B}'..='\u{65F}' | '\u{670}' | '\u{6D6}'..='\u{6ED}' | '\u{E31}' | '\u{E34}'..='\u{E3A}' | '\u{E47}'..='\u{E4E}' | '\u{200C}' | '\u{200D}' | '\u{1AB0}'..='\u{1AFF}' | '\u{1DC0}'..='\u{1DFF}' | '\u{20D0}'..='\u{20FF}' | '\u{FE00}'..='\u{FE0F}' | '\u{FE20}'..='\u{FE2F}')
+}
+
+/// A word in the pieces a line may break between: each character with the marks and joiners that follow it.
+fn clusters(word: &str) -> Vec<&str> {
+    let (mut out, mut start, mut before) = (Vec::new(), 0, '\0');
+    for (i, c) in word.char_indices() {
+        if i > start && !joins(c) && before != '\u{200D}' {
+            out.push(&word[start..i]);
+            start = i;
+        }
+        before = c;
+    }
+    out.push(&word[start..]);
+    out
+}
+
 struct C<'a> {
     env: &'a Env<'a>,
     cmds: Vec<Cmd>,
@@ -788,11 +807,11 @@ impl C<'_> {
             if !line.is_empty() {
                 lines.push(std::mem::take(&mut line));
             }
-            for ch in word.chars() {
-                line.push(ch);
-                if self.w(&line) > w && line.chars().count() > 1 {
-                    line.pop();
-                    lines.push(std::mem::replace(&mut line, ch.to_string()));
+            for cluster in clusters(word) {
+                line.push_str(cluster);
+                if self.w(&line) > w && line.len() > cluster.len() {
+                    line.truncate(line.len() - cluster.len());
+                    lines.push(std::mem::replace(&mut line, cluster.to_owned()));
                 }
             }
         }
@@ -800,6 +819,25 @@ impl C<'_> {
             lines.push(line);
         }
         lines
+    }
+
+    /// `text` wrapped into at most `height` of lines, the last one cut and the whole shown on hover; returns the height used.
+    fn capped(&mut self, text: &str, x: f32, y: f32, w: f32, height: f32, argb: u32) -> f32 {
+        let lines = self.wrap(text, w);
+        let fits = ((height / 9.5).floor().max(1.0) as usize).min(lines.len());
+        for (i, line) in lines.iter().take(fits).enumerate() {
+            let y = y + 9.5 * i as f32;
+            if i + 1 == fits && fits < lines.len() {
+                self.table_cell(&lines[i..].join(" "), x, y, w, argb);
+            } else {
+                self.text(line, x, y, argb, false);
+            }
+        }
+        let used = 9.5 * fits as f32;
+        if fits < lines.len() {
+            self.info([x, y, w, used], text.to_owned());
+        }
+        used
     }
 
     fn permissions(&mut self, view: &View, p: &Permissions, geom: ListGeom, scroll: usize, page: Page) -> Option<ListInfo> {
@@ -1058,31 +1096,6 @@ impl C<'_> {
                     ry += 9.5;
                 }
             }
-            let beliefs = d.beliefs.iter().map(|b| self.txt(b)).collect::<Vec<_>>().join(", ");
-            if f.has_camp {
-                let st = format!("{:+} {}", d.goodwill, self.txt(&d.status_name));
-                let sw = self.w(&st);
-                let bw = self.w(&beliefs);
-                if sw + 6.0 + bw <= r_w {
-                    self.text(&st, rx, ry, status_colour(d.status), false);
-                    self.right(&beliefs, rright, ry, MUTED);
-                    ry += 11.0;
-                } else {
-                    self.text(&st, rx, ry, status_colour(d.status), false);
-                    ry += 9.5;
-                    for line in self.wrap(&beliefs, r_w) {
-                        self.text(&line, rx, ry, MUTED, false);
-                        ry += 9.5;
-                    }
-                    ry += 1.5;
-                }
-            } else {
-                for line in self.wrap(&beliefs, r_w) {
-                    self.text(&line, rx, ry, MUTED, false);
-                    ry += 9.5;
-                }
-                ry += 1.5;
-            }
             let pane_keys = [
                 "ui.foundry_settlements.faction_pane_recent",
                 "ui.foundry_settlements.faction_pane_relations",
@@ -1096,32 +1109,56 @@ impl C<'_> {
             let extra = ((avail - sum_need).max(0.0) / labels.len() as f32).floor();
             // A narrow column puts the panes on as many lines as their names need.
             let wrapped = page.narrow() && sum_need > avail;
-            let mut px = rx;
-            for (i, (lbl, need)) in labels.iter().zip(needs).enumerate() {
+            let (mut px, mut row, mut slots) = (0.0, 0.0, Vec::new());
+            for need in needs {
                 let bw = if wrapped { need } else if sum_need <= avail { need + extra } else { (avail * need / sum_need).floor() };
-                if wrapped && px > rx && px + bw > rx + r_w {
-                    px = rx;
-                    ry += 17.0;
+                if wrapped && px > 0.0 && px + bw > r_w {
+                    px = 0.0;
+                    row += 17.0;
                 }
-                self.button([px, ry, bw, 16.0], lbl, true, Target::Send(Id::new(Act::FactionPane, i as u16)), None, usize::from(f.pane) == i);
+                slots.push((px, row, bw));
                 px += bw + gap;
             }
-            let list_y = (ry + 20.0).max(116.0);
+            let empty_key = match f.pane {
+                0 if !f.has_camp => Some("ui.foundry_settlements.factions_no_camp"),
+                0 if d.recent.is_empty() => Some("ui.foundry_settlements.factions_no_recent"),
+                2 if d.colonies.is_empty() => Some("ui.foundry_settlements.factions_no_colonies"),
+                _ => None,
+            };
+            let empty = empty_key.map_or_else(Vec::new, |k| self.wrap(&self.key(k), geom.rect[2]));
+            let bottom = page.footer_y() - 2.0;
+            // A list that scrolls is at least as tall as its two arrows and a thumb.
+            let least = if empty.is_empty() { (f.pane_rows().max(1) as f32 * geom.row_h).min(2.0 * ARROW[1] + 12.0) } else { 4.0 + 9.5 * empty.len() as f32 };
+            // The beliefs give way, with the whole of them on hover, so the panes and their content stay above the footer.
+            let limit = bottom - least - 20.0 - row;
+            let beliefs = d.beliefs.iter().map(|b| self.txt(b)).collect::<Vec<_>>().join(", ");
+            if f.has_camp {
+                let st = format!("{:+} {}", d.goodwill, self.txt(&d.status_name));
+                let sw = self.w(&st);
+                let bw = self.w(&beliefs);
+                self.text(&st, rx, ry, status_colour(d.status), false);
+                if sw + 6.0 + bw <= r_w {
+                    self.right(&beliefs, rright, ry, MUTED);
+                    ry += 11.0;
+                } else {
+                    ry += 9.5;
+                    ry += self.capped(&beliefs, rx, ry, r_w, limit - ry - 1.5, MUTED) + 1.5;
+                }
+            } else {
+                ry += self.capped(&beliefs, rx, ry, r_w, limit - ry - 1.5, MUTED) + 1.5;
+            }
+            for (i, (lbl, (px, row, bw))) in labels.iter().zip(&slots).enumerate() {
+                self.button([rx + px, ry + row, *bw, 16.0], lbl, true, Target::Send(Id::new(Act::FactionPane, i as u16)), None, usize::from(f.pane) == i);
+            }
+            let list_y = (ry + row + 20.0).max(116.0);
             geom.rect[1] = list_y;
-            geom.rect[3] = (204.0 - list_y).max(22.0);
+            geom.rect[3] = (204.0 - list_y).max(least.max(22.0)).min(bottom - list_y);
+            for (i, line) in empty.iter().enumerate() {
+                self.text(line, rx, list_y + 4.0 + 9.5 * i as f32, OFF, false);
+            }
             match f.pane {
                 0 => {
-                    if !f.has_camp {
-                        let s = self.key("ui.foundry_settlements.factions_no_camp");
-                        for (i, line) in self.wrap(&s, geom.rect[2]).into_iter().enumerate() {
-                            self.text(&line, rx, list_y + 4.0 + 9.5 * i as f32, OFF, false);
-                        }
-                    } else if d.recent.is_empty() {
-                        let s = self.key("ui.foundry_settlements.factions_no_recent");
-                        for (i, line) in self.wrap(&s, geom.rect[2]).into_iter().enumerate() {
-                            self.text(&line, rx, list_y + 4.0 + 9.5 * i as f32, OFF, false);
-                        }
-                    } else {
+                    if f.has_camp && !d.recent.is_empty() {
                         for row in geom.window(scroll) {
                             let Some(r) = geom.row_rect(row, scroll) else { continue };
                             let item = &d.recent[row];
@@ -1151,12 +1188,7 @@ impl C<'_> {
                     }
                 }
                 _ => {
-                    if d.colonies.is_empty() {
-                        let s = self.key("ui.foundry_settlements.factions_no_colonies");
-                        for (i, line) in self.wrap(&s, geom.rect[2]).into_iter().enumerate() {
-                            self.text(&line, rx, list_y + 4.0 + 9.5 * i as f32, OFF, false);
-                        }
-                    } else {
+                    if !d.colonies.is_empty() {
                         for row in geom.window(scroll) {
                             let Some(r) = geom.row_rect(row, scroll) else { continue };
                             let col = &d.colonies[row];

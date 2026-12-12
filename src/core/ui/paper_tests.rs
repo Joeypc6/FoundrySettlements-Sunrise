@@ -2,6 +2,7 @@
 
 use super::build::{self, Targets};
 use super::compose::{self, Cmd, Env, Frame, Target, compose};
+use super::factions::{ColonyRow, RecentRow};
 use super::ids::{Act, Id};
 use super::layout::{self, TEXTURES};
 use super::list::ListGeom;
@@ -876,4 +877,90 @@ fn a_row_taller_than_the_list_draws_and_presses_nothing_below_it() {
     let [_, y, _, h] = f.list.as_ref().map(|l| l.geom.rect).unwrap_or_else(|| compose::list_geom(&view).unwrap().rect);
     let lines: Vec<f32> = f.cmds.iter().filter_map(|c| match c { Cmd::Text { text, at, .. } if text.starts_with("Brot") => Some(at[1]), _ => None }).collect();
     assert!(!lines.is_empty() && lines.iter().all(|top| top + 8.0 <= y + h), "{lines:?}");
+}
+
+#[test]
+fn a_crowded_faction_page_stays_above_the_footer_on_the_smallest_screen() {
+    let (camp, _, _) = camp();
+    let screen = [320.0, 240.0];
+    let footer = screen[1] - 28.0;
+    let beliefs = ["Ahnenverehrung"; 5].join(", ");
+    for language in ["en_us", "de_de"] {
+        let dict = lang(language);
+        let tr = |k: &str| dict.get(k).and_then(|v| v.as_str()).map(str::to_owned);
+        let env = Env { measure: &mc_measure, tr: &tr, pointer: [-1.0, -1.0], pressed: None };
+        for (pane, has_camp, filled) in (0..3).flat_map(|p| [(p, false, false), (p, true, false), (p, true, true)]) {
+            let case = format!("{language} pane {pane} camp {has_camp} filled {filled}");
+            let mut view = build::view(&camp, Screen::Factions { faction: 0, pane }, camp.owner, &Live::default(), 0).expect("a window").0;
+            let Body::Factions(page) = &mut view.body else { panic!("not the factions window") };
+            page.has_camp = has_camp;
+            let detail = page.detail.as_mut().expect("a faction");
+            detail.beliefs = vec![Txt::lit("Ahnenverehrung"); 5];
+            detail.recent = if filled { vec![RecentRow { day: 3, delta: -12, why: Txt::lit("Raid") }; 6] } else { Vec::new() };
+            detail.colonies = if filled { vec![ColonyRow { name: "Nordhafen".into(), distance: 900, dir: 0, state: Txt::lit("ok") }; 6] } else { Vec::new() };
+            let f = compose::compose_at_sized(&view, 0, 0, screen, &env);
+            assert!(f.hits.iter().any(|h| h.rect[1] == footer && matches!(h.target, Target::Send(i) if i.act == Act::Close)), "{case}: no Close");
+            for h in f.hits.iter().filter(|h| h.rect[1] != footer) {
+                assert!(h.rect[1] + h.rect[3] <= footer, "{case}: {h:?} runs into the footer");
+            }
+            for c in &f.cmds {
+                if let Cmd::Text { text, at, .. } = c {
+                    assert!(at[1] >= footer || at[1] + 8.0 <= footer, "{case}: {text:?} at {at:?} runs into the footer");
+                }
+            }
+            if let Some(list) = &f.list {
+                assert!(list.geom.rect[3] >= 42.0, "{case}: the scrollbar does not fit {:?}", list.geom.rect);
+            }
+            let drawn = f.cmds.iter().filter(|c| matches!(c, Cmd::Text { text, .. } if text.contains("Ahnenverehrung"))).count();
+            assert!(drawn == 5 || f.hits.iter().any(|h| h.tip.as_deref() == Some(beliefs.as_str())), "{case}: beliefs lost");
+        }
+    }
+}
+
+#[test]
+fn a_split_word_keeps_every_mark_with_its_letter() {
+    let tr = english();
+    for word in ["e\u{301}".repeat(60), "\u{645}\u{64F}\u{62D}\u{64E}\u{645}\u{651}\u{64E}\u{62F}".repeat(12)] {
+        let view = one_row(Body::Letter, Row::Text { text: Txt::lit(word.clone()), tone: Tone::Ink });
+        for glyph in [7.0f32, 8.0, 9.0, 10.0, 11.0] {
+            let measure = move |s: &str| s.chars().count() as f32 * glyph;
+            let f = compose(&view, 0, &Env { measure: &measure, tr: &tr, pointer: [-1.0, -1.0], pressed: None });
+            let lines: Vec<&str> = f.cmds.iter().filter_map(|c| match c { Cmd::Text { text, .. } if word.contains(text.as_str()) => Some(text.as_str()), _ => None }).collect();
+            assert!(lines.len() > 1 && lines.concat() == word, "{glyph}: {lines:?}");
+            assert!(lines.iter().all(|l| !l.starts_with(['\u{301}', '\u{64E}', '\u{64F}', '\u{651}'])), "{glyph}: {lines:?}");
+        }
+    }
+}
+
+/// `paper_pin.txt` holds the widget places as 816d926c laid them out; `FOUNDRY_UI_PIN=1` rewrites it.
+#[test]
+fn full_size_widgets_stand_where_they_did_before_small_screens() {
+    let (mut camp, wp, worker) = camp();
+    hurt(&mut camp, 0);
+    let tr = english();
+    let env = Env { measure: &mc_measure, tr: &tr, pointer: [-1.0, -1.0], pressed: None };
+    let screens = [Screen::Hut(wp), Screen::HutTab(wp, 1), Screen::HutTab(wp, 2), Screen::Colonist(worker), Screen::ColonistTab(worker, 1), Screen::Camp, Screen::Citizens, Screen::Permissions(2), Screen::Prison, Screen::Factions { faction: 0, pane: 0 }, Screen::Stock, Screen::Trade];
+    let mut windows: Vec<(String, View)> = screens.iter().map(|&s| (format!("{s:?}"), build::view(&camp, s, camp.owner, &Live::default(), 0).expect("a window").0)).collect();
+    let trade = Row::Trade { icon: "minecraft:bread".into(), title: Txt::lit("Bread"), colony: 4, trader: 9, price: Txt::lit("3"), price_tone: Tone::Ink, qty: 1, accepted: true, enabled: true, tip: None };
+    let button = RowButton { label: Txt::lit("Sell"), tip: None, right: false, enabled: true, marked: false };
+    let goods = Row::Goods { icon: "minecraft:bread".into(), title: Txt::lit("Bread"), sub: Txt::lit("x4"), value: Txt::lit("12"), tone: Tone::Ink, buttons: vec![button.clone(), button], tip: None };
+    let placed = Row::PlacedOrder { title: Txt::lit("Farm"), sub: Txt::lit("12%"), priority: 0, can_cancel: true, manage: true, tip: None };
+    windows.extend([("trade row".to_owned(), one_row(Body::Trade, trade)), ("goods row".to_owned(), one_row(Body::Trade, goods)), ("placed row".to_owned(), one_row(Body::Build, placed))]);
+    let mut now = String::new();
+    for (name, view) in windows {
+        let f = compose(&view, 0, &env);
+        now.push_str(&format!("== {name} {:?} list {:?}\n", f.size, f.list.as_ref().map(|l| l.geom.rect)));
+        for h in &f.hits {
+            now.push_str(&format!("  {:?} {:?}\n", h.rect, h.target));
+        }
+    }
+    let path = root().join("src/core/ui/paper_pin.txt");
+    if std::env::var_os("FOUNDRY_UI_PIN").is_some() {
+        std::fs::write(&path, &now).unwrap();
+    }
+    let want = std::fs::read_to_string(&path).unwrap().replace("\r\n", "\n");
+    for (n, (got, want)) in now.lines().zip(want.lines()).enumerate() {
+        assert_eq!(got, want, "line {} of paper_pin.txt", n + 1);
+    }
+    assert_eq!(now.lines().count(), want.lines().count());
 }
