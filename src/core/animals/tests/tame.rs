@@ -274,10 +274,11 @@ fn only_tamed_hostile_kinds_lose_griefing_and_regain_despawn_on_release() {
     assert!(!tame::blocks_griefing(true, None));
 
     let mut data = AnimalData { made_persistent: true, ..Default::default() };
-    assert!(tame::may_despawn_again(Some(&hostile), &data, false));
-    assert!(!tame::may_despawn_again(Some(&hostile), &data, true));
-    assert!(!tame::may_despawn_again(Some(&sheep), &data, false));
+    assert!(tame::may_despawn_again(Some(&hostile), &data, false, false));
+    assert!(!tame::may_despawn_again(Some(&hostile), &data, true, false));
+    assert!(!tame::may_despawn_again(Some(&hostile), &data, false, true));
+    assert!(!tame::may_despawn_again(Some(&sheep), &data, false, false));
     tame::apply_release(&mut data);
     assert!(!data.made_persistent);
-    assert!(!tame::may_despawn_again(Some(&hostile), &data, false));
+    assert!(!tame::may_despawn_again(Some(&hostile), &data, false, false));
 }

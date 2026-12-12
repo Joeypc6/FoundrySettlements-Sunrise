@@ -225,9 +225,9 @@ pub fn blocks_griefing(tamed: bool, def: Option<&AnimalDef>) -> bool {
     tamed && def.is_some_and(AnimalDef::tame_only_when_downed)
 }
 
-/// Whether release lets the animal despawn again: only persistence Foundry set, and not on a named mob.
-pub fn may_despawn_again(def: Option<&AnimalDef>, data: &AnimalData, named: bool) -> bool {
-    data.made_persistent && !named && def.is_some_and(AnimalDef::tame_only_when_downed)
+/// Whether release lets the animal despawn again: only persistence Foundry set, and nothing a despawn would lose.
+pub fn may_despawn_again(def: Option<&AnimalDef>, data: &AnimalData, named: bool, equipped: bool) -> bool {
+    data.made_persistent && !named && !equipped && def.is_some_and(AnimalDef::tame_only_when_downed)
 }
 
 pub fn apply_give_to_colony(data: &mut AnimalData, colony_id: u32) {

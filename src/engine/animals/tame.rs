@@ -704,7 +704,10 @@ pub fn release(host: &mut dyn ServerHost, animal: EntityRef) -> bool {
     super::goals::released(host, animal);
     let kind = animal.kind(&*host).and_then(|k| k.id(&*host)).map(|n| n.as_str().to_owned()).unwrap_or_default();
     let named = matches!(animal.custom_name(&*host), Ok(Some(_)));
-    if core_tame::may_despawn_again(super::def(&*host, &kind).as_ref(), &old_data, named) {
+    let equipped = host.living(animal).is_some_and(|l| {
+        EquipmentSlot::ALL.iter().any(|&slot| l.with_equipment(&*host, slot, |v| v.project()).flatten().is_some())
+    });
+    if core_tame::may_despawn_again(super::def(&*host, &kind).as_ref(), &old_data, named, equipped) {
         let mut nbt = Compound::new();
         nbt.insert(JavaString::from("PersistenceRequired"), Tag::Byte(0));
         let _ = animal.merge_nbt(host, nbt);
@@ -730,6 +733,11 @@ pub fn release(host: &mut dyn ServerHost, animal: EntityRef) -> bool {
             }
             let _ = animal.merge_nbt(host, nbt);
         }
+    }
+    // The NBT reloads above stand a downed mob up.
+    if flags.downed {
+        let now = game_time(&*host);
+        super::downed::apply_lying_pose(host, animal, &kind, now);
     }
     untrack(animal.id());
     if let Some(Owner::Colony(cid)) = old_owner {
