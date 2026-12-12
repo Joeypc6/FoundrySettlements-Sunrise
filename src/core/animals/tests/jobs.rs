@@ -164,7 +164,7 @@ fn herd_upsert_mark_forget_and_tick_refreshes_loaded_and_drops_dead() {
     // Wild row marked tame, then cleared -> dropped.
     herd::upsert(
         &mut camp,
-        HerdAnimal { uuid: u1, kind: "minecraft:cow".into(), name: "Bessie".into(), pos: [1, 64, 1], marks: Marks { tame: true, ..Default::default() }, pen: None, data: AnimalData::default() },
+        HerdAnimal { uuid: u1, kind: "minecraft:cow".into(), name: "Bessie".into(), pos: [1, 64, 1], marks: Marks { tame: true, ..Default::default() }, pen: None, data: AnimalData::default(), ..Default::default() },
     );
     assert!(herd::row(&camp, u1).is_some());
     assert!(herd::mark(&mut camp, u1, Marks::default()));
@@ -182,6 +182,7 @@ fn herd_upsert_mark_forget_and_tick_refreshes_loaded_and_drops_dead() {
             marks: Marks { tame: true, ..Default::default() },
             pen: Some(99), // stale pen id (not in camp.zones)
             data: AnimalData { owner: Some(Owner::Colony(7)), ..Default::default() },
+            ..Default::default()
         },
     );
     // Unloaded ("Away") tamed animal: stays in herd.
@@ -195,6 +196,7 @@ fn herd_upsert_mark_forget_and_tick_refreshes_loaded_and_drops_dead() {
             marks: Marks::default(),
             pen: None,
             data: AnimalData { owner: Some(Owner::Colony(7)), ..Default::default() },
+            ..Default::default()
         },
     );
     // Dead animal: dropped by tick.
@@ -208,6 +210,7 @@ fn herd_upsert_mark_forget_and_tick_refreshes_loaded_and_drops_dead() {
             marks: Marks::default(),
             pen: None,
             data: AnimalData { owner: Some(Owner::Colony(7)), ..Default::default() },
+            ..Default::default()
         },
     );
 
@@ -249,6 +252,7 @@ fn herd_upsert_mark_forget_and_tick_refreshes_loaded_and_drops_dead() {
             marks: Marks::default(),
             pen: None,
             data: AnimalData { owner: Some(Owner::Colony(7)), corpse: Some(CorpseState { died: 10, rot: 0.0, last: 10, burnt: false, ..CorpseState::default() }), ..Default::default() },
+            ..Default::default()
         },
     );
     herd::tick(&mut camp, &mut w, 260);
@@ -290,7 +294,7 @@ fn tame_job_planned_only_when_marked_ready_and_loaded() {
     for (uuid, kind) in [(cow_u, "minecraft:cow"), (cd_u, "minecraft:cow"), (chick_u, "minecraft:chicken"), (spider_u, "minecraft:spider")] {
         herd::upsert(
             &mut camp,
-            HerdAnimal { uuid, kind: kind.into(), name: kind.into(), pos: [3, 64, 2], marks: Marks { tame: true, ..Default::default() }, pen: None, data: AnimalData::default() },
+            HerdAnimal { uuid, kind: kind.into(), name: kind.into(), pos: [3, 64, 2], marks: Marks { tame: true, ..Default::default() }, pen: None, data: AnimalData::default(), ..Default::default() },
         );
     }
 
@@ -336,7 +340,7 @@ fn tame_job_stage_refusal_reasons_and_permitted_skill_gate() {
     w.creatures.push(Creature { handle: horse_h, kind: "minecraft:horse".into(), pos: [4.0, 64.0, 0.0], ..Default::default() });
     herd::upsert(
         &mut camp,
-        HerdAnimal { uuid: horse_u, kind: "minecraft:horse".into(), name: "Horse".into(), pos: [4, 64, 0], marks: Marks { tame: true, ..Default::default() }, pen: None, data: AnimalData::default() },
+        HerdAnimal { uuid: horse_u, kind: "minecraft:horse".into(), name: "Horse".into(), pos: [4, 64, 0], marks: Marks { tame: true, ..Default::default() }, pen: None, data: AnimalData::default(), ..Default::default() },
     );
 
     add_handler(&mut camp, 1, "Novice", 2, None); // s = 4 < 6
@@ -387,7 +391,7 @@ fn tame_job_act_awards_handling_xp_and_updates_herd() {
     add_handler(&mut camp, 1, "Ada", 1, None);
     herd::upsert(
         &mut camp,
-        HerdAnimal { uuid: u, kind: "minecraft:cow".into(), name: "Cow".into(), pos: [2, 64, 0], marks: Marks { tame: true, ..Default::default() }, pen: None, data: AnimalData::default() },
+        HerdAnimal { uuid: u, kind: "minecraft:cow".into(), name: "Cow".into(), pos: [2, 64, 0], marks: Marks { tame: true, ..Default::default() }, pen: None, data: AnimalData::default(), ..Default::default() },
     );
 
     // Failed attempt: awards 6 Handling XP, keeps tame mark, sets cooldown.
@@ -529,6 +533,7 @@ fn herd_and_pens_round_trip_save_and_old_save_loads_empty() {
             marks: Marks { tame: false, slaughter: true, release: false },
             pen: Some(2),
             data: AnimalData { owner: Some(Owner::Colony(5)), food: 1.8, ..Default::default() },
+            ..Default::default()
         },
     );
 
