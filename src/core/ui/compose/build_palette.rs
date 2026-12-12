@@ -529,3 +529,7 @@ mod tests {
         assert!(card[0] >= 0.0 && card[1] >= 0.0 && card[0] + card[2] <= 427.0 && card[1] + card[3] <= 240.0);
     }
 }
+
+#[cfg(test)]
+#[path = "build_palette_tests.rs"]
+mod regressions;
