@@ -238,6 +238,7 @@ enum Hook {
     DraftRightClick,
     DraftUseItemOn,
     DraftEntityInteract,
+    VaultState,
 }
 
 const ALL_HOOKS: [Hook; 100] = [
@@ -341,6 +342,7 @@ const ALL_HOOKS: [Hook; 100] = [
     Hook::PowerRightClick,
     Hook::BatteryRightClick,
     Hook::BatteryBreakBlock,
+    Hook::VaultState,
 ];
 
 const RAIDER: &str = "foundry_settlements:barbarian";
@@ -377,6 +379,8 @@ impl Hook {
                 let _ = townhall::bypass_core(4, true);
                 assert_eq!(try_with_state(|s| super::graves::epitaph(s, POS)).is_none(), held());
             }
+            // MOBS G6: only queues for the tick.
+            Hook::VaultState => super::mobs::dangers::vault_change_state(super::DIMENSION, POS, "unlocking"),
             Hook::DraftRightClick | Hook::DraftUseItemOn => {
                 let _ = townhall::bypass_core(4, true);
                 assert_eq!(super::draft::move_click_core(PLAYER, false, [10.0, 64.0, 10.0], POS, |_| None).is_none(), held());
@@ -762,7 +766,7 @@ fn hooks_of(op: Op) -> &'static [Hook] {
         // `player_break_block` (a player's, the crew's fake player's, a carrier's).
         Op::PlayerBreak | Op::CrewBreak | Op::CarrierBreak => &[Hook::BreakBlock, Hook::InfestBreakBlock, Hook::BatteryBreakBlock, Hook::BlockChanged, Hook::BlockDrops, Hook::InfestBlockDrops],
         // The crew's click: `right_click_block`, `use_item_on_block`, `block_use_without_item`.
-        Op::CrewUse => &[Hook::RightClickBlock, Hook::DraftRightClick, Hook::DraftUseItemOn,Hook::PowerRightClick, Hook::BatteryRightClick, Hook::FireplaceUseItemOn, Hook::HutUseWithoutItem, Hook::HallUseWithoutItem, Hook::FireplaceUseWithoutItem, Hook::BenchUseWithoutItem, Hook::ButcherUseWithoutItem],
+        Op::CrewUse => &[Hook::RightClickBlock, Hook::DraftRightClick, Hook::DraftUseItemOn,Hook::PowerRightClick, Hook::BatteryRightClick, Hook::FireplaceUseItemOn, Hook::HutUseWithoutItem, Hook::HallUseWithoutItem, Hook::FireplaceUseWithoutItem, Hook::BenchUseWithoutItem, Hook::ButcherUseWithoutItem, Hook::VaultState],
         // Guest-only: never the host player, never a menu this mod opens.
         Op::GuestOpenMenu => &[Hook::ContainerOpened],
         Op::GuestCloseMenu => &[Hook::PlayerContainerClose],
