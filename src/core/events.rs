@@ -358,6 +358,7 @@ impl Camp {
     /// A bed for a rescued survivor: a free hospital bed, else a bed nobody owns.
     fn survivor_bed(&self) -> Option<Pos> {
         let mut held: Vec<Pos> = self.colonists.iter().filter_map(|c| c.sickbed).collect();
+        held.extend(self.lain_beds());
         for g in &self.trade.guests {
             if let Role::Survivor { rescue: Rescue::Resting { bed, .. }, .. } = g.role {
                 held.push(bed);
