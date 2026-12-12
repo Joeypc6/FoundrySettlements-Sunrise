@@ -77,10 +77,7 @@ struct Press<'a> {
     held: Option<&'a str>,
     offhand: Option<&'a str>,
     needed: Option<&'a str>,
-    /// The vanilla crosshair is on a real block behind the ghost (a chest, a door): empty hands open it.
-    block_behind: bool,
-    /// The crosshair is on, or next to, a cell this client just contributed to: a quick second click
-    /// must not place a vanilla block against the new one.
+    /// The crosshair is on or beside a cell just contributed to, so a quick second click places nothing.
     just_filled: bool,
 }
 
@@ -93,6 +90,8 @@ fn open_cell(id: &str, air: bool, replaceable: bool) -> bool {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum UseAction {
     Pass,
+    /// Empty hands: ask the server what this ghost needs, and still let the click open what is behind it.
+    Ask(GhostTarget),
     /// Cancel it and ask the server to place this ghost's block.
     Contribute(GhostTarget),
     /// A repeat of an intercepted hold: vanilla must not use the item.
@@ -108,8 +107,7 @@ fn intercepts(press: Press) -> bool {
         // No needed item: the server can never fill this ghost.
         && press.needed.is_some_and(|needed| {
             // The server only reads the main hand, so an offhand item keeps its own use.
-            // Empty hands only ask what the ghost needs when no real block behind it would take the click.
-            press.held.map_or(press.offhand.is_none() && !press.block_behind, |held| held == needed || catalogue_item(held))
+            press.held.map_or(press.offhand.is_none(), |held| held == needed || catalogue_item(held))
         })
 }
 
@@ -124,13 +122,18 @@ impl HoldLatch {
 
     fn on_use(&mut self, press: Press) -> UseAction {
         let action = match press.attempt {
-            InteractionAttempt::Press if press.just_filled && press.held.is_some() => UseAction::Swallow,
-            InteractionAttempt::Press => press.ghost.filter(|_| intercepts(press)).map_or(UseAction::Pass, UseAction::Contribute),
+            InteractionAttempt::Press => match press.ghost.filter(|_| intercepts(press)) {
+                Some(ghost) if press.held.is_none() => UseAction::Ask(ghost),
+                Some(ghost) => UseAction::Contribute(ghost),
+                // Only a click that would otherwise go to vanilla is held back after a contribution.
+                None if press.just_filled && press.held.or(press.offhand).is_some() => UseAction::Swallow,
+                None => UseAction::Pass,
+            },
             _ if self.0 => UseAction::Swallow,
             _ => UseAction::Pass,
         };
         if press.attempt == InteractionAttempt::Press {
-            self.0 = !matches!(action, UseAction::Pass);
+            self.0 = matches!(action, UseAction::Contribute(_) | UseAction::Swallow);
         }
         action
     }
@@ -155,8 +158,7 @@ const DOUBLE_CLICK: std::time::Duration = std::time::Duration::from_millis(400);
 /// The cell this client last contributed to, and when.
 static LAST_FILLED: Mutex<Option<(Pos, std::time::Instant)>> = Mutex::new(None);
 
-/// Whether `aim` is the cell filled at `filled`, or one touching it (a door or bed's other half, the
-/// face a vanilla placement would build against), within the double-click window.
+/// Whether `aim` is the filled cell or touches it (door or bed half, a placement face), within the window.
 fn near_last_filled(filled: Option<(Pos, std::time::Instant)>, aim: Option<Pos>, now: std::time::Instant) -> bool {
     match (filled, aim) {
         (Some((pos, at)), Some(aim)) => {
@@ -226,7 +228,6 @@ pub fn interaction_key(host: &mut dyn ClientHost, event: &mut InteractionKeyMapp
         Some(CrosshairTarget::Block { pos, .. }) => Some([pos.x, pos.y, pos.z]),
         _ => None,
     };
-    let block_behind = ghost.is_some_and(|g| crosshair_block.is_some_and(|aim| aim != g.pos));
     let last_filled = *LAST_FILLED.lock().unwrap_or_else(|e| e.into_inner());
     let just_filled = near_last_filled(last_filled, crosshair_block, std::time::Instant::now());
     let press = Press {
@@ -236,12 +237,18 @@ pub fn interaction_key(host: &mut dyn ClientHost, event: &mut InteractionKeyMapp
         held: held.as_deref(),
         offhand: offhand.as_deref(),
         needed: needed.as_deref(),
-        block_behind,
         just_filled,
     };
     let action = hold().on_use(press);
     match action {
         UseAction::Pass => return Flow::Continue,
+        UseAction::Ask(target) => {
+            // Empty hands give nothing, so the server only answers "Needs ..."; vanilla keeps the click.
+            if let (Some(token), Ok(json)) = (TO_SERVER.get(), ::serde_json::to_string(&ContributionRequest::from(target))) {
+                let _ = token.send(host, &json);
+            }
+            return Flow::Continue;
+        }
         UseAction::Swallow => {}
         UseAction::Contribute(target) => {
             let sent = match (TO_SERVER.get(), ::serde_json::to_string(&ContributionRequest::from(target))) {
@@ -865,17 +872,18 @@ mod tests {
             held,
             offhand: None,
             needed: Some("minecraft:dirt"),
-            block_behind: false,
             just_filled: false,
         }
     }
 
     #[test]
-    fn empty_hands_open_the_chest_or_door_behind_a_ghost() {
-        assert!(intercepts(press(None)), "nothing behind: show what the ghost needs");
-        assert_eq!(HoldLatch::new().on_use(Press { block_behind: true, ..press(None) }), UseAction::Pass);
+    fn empty_hands_ask_what_the_ghost_needs_and_keep_the_click() {
+        let mut latch = HoldLatch::new();
+        assert_eq!(latch.on_use(press(None)), UseAction::Ask(GHOST));
+        // Not latched: the chest or door behind the ghost gets the click and its hold.
+        assert_eq!(latch.on_use(repeat(None)), UseAction::Pass);
         // A block in hand still goes to the ghost in front of the chest.
-        assert!(intercepts(Press { block_behind: true, ..press(Some("minecraft:dirt")) }));
+        assert_eq!(HoldLatch::new().on_use(press(Some("minecraft:dirt"))), UseAction::Contribute(GHOST));
     }
 
     #[test]
@@ -886,8 +894,17 @@ mod tests {
         // Its hold stays swallowed too, until release.
         assert_eq!(latch.on_use(Press { attempt: InteractionAttempt::Held, ..second }), UseAction::Swallow);
         latch.release();
+        // An offhand block would be placed by vanilla just the same.
+        let offhand = Press { ghost: None, just_filled: true, offhand: Some("minecraft:torch"), ..press(None) };
+        assert_eq!(HoldLatch::new().on_use(offhand), UseAction::Swallow);
         // Empty hands may still open what they aim at (a just-built door or chest).
         assert_eq!(HoldLatch::new().on_use(Press { ghost: None, just_filled: true, ..press(None) }), UseAction::Pass);
+    }
+
+    #[test]
+    fn a_quick_click_on_the_next_ghost_still_contributes() {
+        let next = Press { just_filled: true, ..press(Some("minecraft:dirt")) };
+        assert_eq!(HoldLatch::new().on_use(next), UseAction::Contribute(GHOST));
     }
 
     #[test]
