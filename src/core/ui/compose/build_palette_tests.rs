@@ -931,3 +931,54 @@ fn locked_captions_use_the_muted_ink() {
     });
     assert_eq!(colour, Some(MUTED));
 }
+
+#[test]
+fn translated_catalogue_names_reach_caption_and_card() {
+    let translated = |key: &str| match key {
+        "block.minecraft.oak_planks" => Some("Eichenholzbretter".to_owned()),
+        "block.minecraft.oak_log" => Some("Eichenstamm".to_owned()),
+        other => tr(other),
+    };
+    let mut tile = entry("Mauer", vec![material("Stone", 0, 64)]);
+    tile.title = Txt::key("block.minecraft.oak_planks");
+    tile.materials[0].name = Txt::key("block.minecraft.oak_log");
+    let p = palette(&tile, 1);
+    let quiet = Env {
+        measure: &measure,
+        tr: &translated,
+        pointer: [-1.0, -1.0],
+        pressed: None,
+    };
+    let at = tile_hits(&compose(&p, 0, 0, [960.0, 540.0], &quiet))[2].1;
+    let hovered = Env {
+        pointer: [at[0] + 1.0, at[1] + 1.0],
+        ..quiet
+    };
+    let frame = compose(&p, 0, 0, [960.0, 540.0], &hovered);
+    let texts: Vec<_> = frame
+        .cmds
+        .iter()
+        .filter_map(|cmd| match cmd {
+            Cmd::Text {
+                text, at: place, ..
+            } => Some((text.as_str(), *place)),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        texts
+            .iter()
+            .any(|(text, place)| *text == "Eichenholzbretter" && inside(at, *place)),
+        "{texts:?}"
+    );
+    assert!(
+        texts
+            .iter()
+            .any(|(text, place)| *text == "Eichenholzbretter" && !inside(at, *place)),
+        "{texts:?}"
+    );
+    assert!(
+        texts.iter().any(|(text, _)| *text == "Eichenstamm"),
+        "{texts:?}"
+    );
+}
