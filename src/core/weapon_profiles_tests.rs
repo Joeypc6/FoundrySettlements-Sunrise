@@ -46,35 +46,6 @@ fn modded_weapon_damage_scales_and_keeps_reference_fields() {
 }
 
 #[test]
-fn item_profile_selection_preserves_binding_precedence_and_native_rows() {
-    let mut registry = Registry::default();
-    registry
-        .insert_json("example:reference", ROW, |_| true)
-        .unwrap();
-    registry
-        .insert_json("example:override", &ROW.replace("12", "18"), |_| true)
-        .unwrap();
-    registry.bind("example:weapon", "example:override").unwrap();
-    let fallback = registry.get("example:reference").unwrap();
-    let guessed = Some(GuessedWeaponType::Cut);
-    let selected = item_profile_or_fallback(
-        Some(registry.for_item("example:weapon")),
-        guessed,
-        Some(6.0),
-        Some(fallback),
-    )
-    .unwrap();
-    assert_eq!(selected.damage, 18.0);
-    assert_eq!(
-        item_profile_or_fallback(None, guessed, Some(6.0), Some(fallback))
-            .unwrap()
-            .damage,
-        23.0
-    );
-    assert!(item_profile_or_fallback(Some(None), guessed, Some(6.0), Some(fallback)).is_none());
-}
-
-#[test]
 fn fallback_logs_once_per_item_id() {
     let mut logged = FallbackLogOnce::default();
     assert!(logged.should_log("example:sword"));

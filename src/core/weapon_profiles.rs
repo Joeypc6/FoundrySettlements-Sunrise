@@ -50,20 +50,6 @@ pub fn guess_weapon_type(tags: &[&str]) -> Option<GuessedWeaponType> {
     None
 }
 
-pub fn item_profile_or_fallback<'a>(
-    binding: Option<Option<&'a Profile>>,
-    guessed: Option<GuessedWeaponType>,
-    native_damage: Option<f64>,
-    reference: Option<&Profile>,
-) -> Option<Profile> {
-    match binding {
-        Some(profile) => profile.cloned(),
-        None => guessed
-            .zip(native_damage)
-            .and_then(|(kind, native)| reference.and_then(|row| fallback_profile(kind, native, row))),
-    }
-}
-
 pub fn fallback_profile(
     kind: GuessedWeaponType,
     native_damage: f64,
