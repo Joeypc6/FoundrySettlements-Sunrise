@@ -280,7 +280,7 @@ pub fn container_opened(host: &mut dyn ServerHost, player: u128, pos: [i32; 3]) 
 mod tests {
     use super::{container_opened, container_spot};
     use mod_api::__private::game::{player_ref, BackendRefOf};
-    use mod_api::prelude::{EntitiesHost, LevelBlocksBackend, PlayerWorldBackend, PlayersHost};
+    use mod_api::prelude::{EntitiesHost, LevelBlocksBackend, LevelTimeBackend, PlayerWorldBackend, PlayersHost};
     use mod_api::*;
     use std::cell::RefCell;
 
@@ -304,7 +304,7 @@ mod tests {
         }
     }
     impl ServerHost for Opener {}
-    mod_api::impl_backend_areas!(Opener, except(player_world, level_blocks));
+    mod_api::impl_backend_areas!(Opener, except(player_world, level_blocks, level_time));
     mod_api::impl_host_areas!(Opener, except(entities, players));
     mod_api::impl_server_host_areas!(Opener);
     impl EntitiesHost for Opener {
@@ -320,6 +320,11 @@ mod tests {
     impl PlayerWorldBackend for Opener {
         fn player_level(&self, _: PlayerRef) -> Option<LevelRef> {
             Some(level(self.dimension))
+        }
+    }
+    impl LevelTimeBackend for Opener {
+        fn level_game_time(&self, _: LevelRef) -> Option<i64> {
+            Some(0)
         }
     }
     impl LevelBlocksBackend for Opener {
