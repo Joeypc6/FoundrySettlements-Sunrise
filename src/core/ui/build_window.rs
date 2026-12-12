@@ -1,7 +1,8 @@
 use super::build::Targets;
 use super::paper::{MAX_PAPER_ROWS, PaperView, Row, Rows, Tone, targets};
 use super::registry::{TabDef, Window};
-use super::view::{Body, BuildMaterial, BuildPalette, BuildTile, BuildTileKind, Txt, View};
+use super::view::{Body, BuildMaterial, BuildPalette, BuildTile, BuildTileKind, MAX_BYTES, Txt, View};
+use super::wire::Writer;
 use crate::core::build_menu::{self, Category};
 use crate::core::build_orders;
 use crate::core::building;
@@ -46,17 +47,28 @@ fn amount(item: &str, count: u32) -> Txt {
     Txt::Template { en: "%s %s".into(), args: vec![Txt::lit(count.to_string()), item_name(item)] }
 }
 
-// A `Txt` takes at most 8 arguments, so a longer list nests its tail.
-fn joined(mut parts: Vec<Txt>) -> Txt {
-    if parts.len() > 8 {
-        let tail = parts.split_off(7);
-        parts.push(joined(tail));
-    }
-    Txt::Template { en: vec!["%s"; parts.len()].join(", "), args: parts }
-}
+// A `Txt` takes at most 8 arguments, and nesting the rest would pass the wire's depth limit.
+const LISTED_MATERIALS: usize = 8;
 
 fn amounts(cost: &[(String, u32)]) -> Txt {
-    joined(cost.iter().map(|(item, count)| amount(item, *count)).collect())
+    let listed: Vec<Txt> = cost.iter().take(LISTED_MATERIALS).map(|(item, count)| amount(item, *count)).collect();
+    let list = Txt::Template { en: vec!["%s"; listed.len()].join(", "), args: listed };
+    match cost.len().saturating_sub(LISTED_MATERIALS) {
+        0 => list,
+        more => Txt::Key { key: "ui.foundry_settlements.build_cost_more".into(), args: vec![list, Txt::lit(more.to_string())] },
+    }
+}
+
+fn row_bytes(row: &Row) -> usize {
+    let mut writer = Writer::default();
+    row.write(&mut writer);
+    writer.buf.len()
+}
+
+fn txt_bytes(txt: &Txt) -> usize {
+    let mut writer = Writer::default();
+    txt.write(&mut writer);
+    writer.buf.len()
 }
 
 fn entry_title(entry: &build_menu::Entry) -> Txt {
@@ -71,7 +83,10 @@ fn entry_title(entry: &build_menu::Entry) -> Txt {
 fn order_title(order: &BuildOrder) -> Txt {
     let name = &order.blueprint.name;
     let id = Txt::lit(order.id.to_string());
-    if let (true, Some(part)) = (name.starts_with("build_"), order.blueprint.parts.first()) {
+    // Builder's hut blueprints are `build_hut_N`, so a single block order has to match its whole name.
+    if let [part] = order.blueprint.parts.as_slice()
+        && *name == format!("build_{}", crate::core::short(&part.block))
+    {
         return Txt::Key { key: "screen.foundry_settlements.wo_name".into(), args: vec![id, item_name(&part.block)] };
     }
     let known = order.blueprint.building_id().filter(|b| b == "townhall" || b == "residence" || building::canonical(b).is_some());
@@ -216,6 +231,28 @@ fn placed_view(camp: &Camp, viewer: u128, live: &Live, scroll: u16) -> (View, Ta
     order_ids.push(0);
     let open = wo::sorted(camp);
     let open_count = open.len();
+    let title = Txt::from(line!(
+        "ui.foundry_settlements.build_title",
+        "Build - %s",
+        line!("ui.foundry_settlements.build_tab_placed", "Placed")
+    ));
+    let sub = Txt::from(if open_count == 1 {
+        line!("ui.foundry_settlements.build_placed_sub_one", "%s (%s order)", &camp.name, open_count)
+    } else {
+        line!("ui.foundry_settlements.build_placed_sub", "%s (%s orders)", &camp.name, open_count)
+    });
+    let edit_perms = camp.can(viewer, Action::EditPermissions);
+    let view_of = |rows: Vec<Row>| View {
+        title: title.clone(),
+        scroll,
+        manage,
+        edit_perms,
+        hidden_tabs: 0,
+        body: Body::Build(PaperView { offer_base: 0, tab: PLACED_SLOT, title: title.clone(), sub: sub.clone(), row_h: 24, rows, back: false }),
+    };
+    // The client declines a view over `MAX_BYTES`: orders that fit come first, their tips get what is left.
+    let mut left = MAX_BYTES.saturating_sub(view_of(b.rows.clone()).encode().len());
+    let mut fitted = Vec::new();
     for o in open.into_iter().take(MAX_PAPER_ROWS.saturating_sub(1)) {
         let (placed, total) = live.orders.iter().find(|x| x.0 == o.id).map_or((0, o.blueprint.parts.len() as u32), |x| (x.1, x.2));
         let calculated = build_orders::missing_materials(camp, o, &live.stock);
@@ -236,46 +273,37 @@ fn placed_view(camp: &Camp, viewer: u128, live: &Live, scroll: u16) -> (View, Ta
             en: "%s %s".into(),
             args: vec![Txt::key("ui.foundry_settlements.build_placed_needs"), amounts(missing)],
         });
-        b.push(Row::PlacedOrder {
+        let row = Row::PlacedOrder {
             title: order_title(o),
             sub,
             priority: o.priority,
             can_cancel: build_orders::can_cancel_in_build_window(o),
             manage,
-            tip,
-        });
-        order_ids.push(o.id);
+            tip: None,
+        };
+        let size = row_bytes(&row);
+        if size > left {
+            break;
+        }
+        left -= size;
+        fitted.push((o.id, row, tip));
+    }
+    for (id, mut row, tip) in fitted {
+        if let (Row::PlacedOrder { tip: slot, .. }, Some(tip)) = (&mut row, tip) {
+            let size = txt_bytes(&tip);
+            if size <= left {
+                left -= size;
+                *slot = Some(tip);
+            }
+        }
+        b.push(row);
+        order_ids.push(id);
     }
     if open_count == 0 {
         b.push(Row::text(Txt::key("ui.foundry_settlements.build_placed_empty"), Tone::Muted));
         order_ids.push(0);
     }
-    let title = Txt::from(line!(
-        "ui.foundry_settlements.build_title",
-        "Build - %s",
-        line!("ui.foundry_settlements.build_tab_placed", "Placed")
-    ));
-    let sub = Txt::from(if open_count == 1 {
-        line!("ui.foundry_settlements.build_placed_sub_one", "%s (%s order)", &camp.name, open_count)
-    } else {
-        line!("ui.foundry_settlements.build_placed_sub", "%s (%s orders)", &camp.name, open_count)
-    });
-    let paper = PaperView { offer_base: 0,
-        tab: PLACED_SLOT,
-        title: title.clone(),
-        sub,
-        row_h: 24,
-        rows: std::mem::take(&mut b.rows),
-        back: false,
-    };
-    let view = View {
-        title,
-        scroll,
-        manage,
-        edit_perms: camp.can(viewer, Action::EditPermissions),
-        hidden_tabs: 0,
-        body: Body::Build(paper),
-    };
+    let view = view_of(std::mem::take(&mut b.rows));
     let mut t = targets(Screen::Build(PLACED_SLOT), std::mem::take(&mut b.clicks));
     t.ext.orders = order_ids;
     (view, t)
@@ -290,7 +318,6 @@ mod tests {
     use crate::core::ui::paper_tests::english;
     use crate::core::screens::Live;
     use crate::core::ui::view::{MAX_BUILD_PALETTE_BYTES, MAX_BUILD_PALETTE_TILES};
-    use crate::core::ui::wire::Writer;
 
     fn measure(s: &str) -> f32 {
         s.chars().count() as f32 * 6.0
@@ -621,16 +648,67 @@ mod tests {
     }
 
     #[test]
-    fn long_bills_keep_every_material_on_the_wire() {
-        let cost: Vec<(String, u32)> = (1..=30).map(|n| (format!("minecraft:m{n}"), n)).collect();
-        let txt = amounts(&cost);
-        let mut writer = Writer::default();
-        txt.write(&mut writer);
-        let read = Txt::read(&mut crate::core::ui::wire::Reader::new(&writer.buf), 0).unwrap();
-        assert_eq!(read, txt);
-        let mut keys = Vec::new();
-        read.keys(&mut keys);
-        assert_eq!(keys.len(), cost.len());
+    fn long_bills_stay_flat_and_say_how_many_more() {
+        for (materials, more) in [(8, None), (30, Some("+22 more"))] {
+            let cost: Vec<(String, u32)> = (1..=materials).map(|n| (format!("minecraft:m{n}"), n)).collect();
+            let txt = amounts(&cost);
+            let mut writer = Writer::default();
+            txt.write(&mut writer);
+            assert_eq!(Txt::read(&mut crate::core::ui::wire::Reader::new(&writer.buf), 0), Some(txt.clone()));
+            let text = render(&txt, &lang("en"));
+            assert_eq!(text.matches("block.minecraft.m").count(), LISTED_MATERIALS, "{text}");
+            assert_eq!(more.map(|more| text.ends_with(more)), more.map(|_| true), "{text}");
+        }
+    }
+
+    fn worst_shipped_blueprint() -> crate::core::blueprint::Blueprint {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("data/foundry_settlements/foundry_blueprints");
+        let mut folders = vec![root];
+        let mut worst: Option<(usize, crate::core::blueprint::Blueprint)> = None;
+        while let Some(folder) = folders.pop() {
+            for entry in std::fs::read_dir(folder).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    folders.push(path);
+                    continue;
+                }
+                let text = std::fs::read_to_string(&path).unwrap();
+                let Ok(bp) = crate::core::blueprint::Blueprint::from_import("townhall_5", "test", &text) else { continue };
+                let materials = bp.bill().len();
+                if worst.as_ref().is_none_or(|(most, _)| materials > *most) {
+                    worst = Some((materials, bp));
+                }
+            }
+        }
+        worst.expect("a shipped blueprint").1
+    }
+
+    #[test]
+    fn many_large_orders_stay_within_the_wire_limits() {
+        let worst = worst_shipped_blueprint();
+        assert!(worst.bill().len() > 30, "{}", worst.bill().len());
+        let mut camp = Camp::new(1, "Ashford", [0, 64, 0]);
+        let bp = crate::core::placement::block_blueprint("minecraft:oak_planks", "minecraft:oak_planks");
+        camp.place_order(bp, [4, 64, 0], 0, None, &[], None).unwrap();
+        let template = camp.orders[0].clone();
+        for count in [1, 100, 200] {
+            camp.orders = (1..=count).map(|id| BuildOrder { id, blueprint: worst.clone(), ..template.clone() }).collect();
+            let (view, targets) = build::view(&camp, Screen::Build(PLACED_SLOT), camp.owner, &Live::default(), 0).unwrap();
+            let bytes = view.encode();
+            assert!(bytes.len() <= MAX_BYTES, "{} bytes", bytes.len());
+            assert_eq!(View::decode(&bytes), Some(view.clone()));
+            let Body::Build(paper) = view.body else { panic!("expected Body::Build") };
+            assert_eq!(targets.ext.orders.len(), paper.rows.len());
+            let tips: Vec<&Txt> = paper.rows.iter().filter_map(|row| match row { Row::PlacedOrder { tip, .. } => tip.as_ref(), _ => None }).collect();
+            assert!(tips.iter().all(|tip| render(tip, &lang("de")).ends_with(" weitere")));
+            assert_eq!(render(&paper.sub, &lang("en")), format!("Ashford ({count} order{})", if count == 1 { "" } else { "s" }));
+            let orders = paper.rows.len() - 1;
+            match count {
+                1 => assert_eq!((orders, tips.len()), (1, 1)),
+                100 => assert!(orders == 100 && (1..100).contains(&tips.len()), "{orders} orders, {} tips", tips.len()),
+                _ => assert!((100..200).contains(&orders), "{orders} orders"),
+            }
+        }
     }
 
     #[test]
@@ -665,9 +743,11 @@ mod tests {
 
     #[test]
     fn hut_order_titles_use_the_building_name() {
-        let mut camp = Camp::new(1, "Ashford", [0, 64, 0]);
-        let id = camp.place_order(crate::core::blueprint::hut(crate::core::Work::Guard, 2), [8, 64, 0], 0, None, &[], None).unwrap();
-        let order = camp.orders.iter().find(|o| o.id == id).unwrap();
-        assert_eq!(render(&order_title(order), &lang("de")), format!("#{id} Wachturm (Stufe 2)"));
+        for (work, name) in [(crate::core::Work::Guard, "Wachturm"), (crate::core::Work::Build, "Baumeisterhütte")] {
+            let mut camp = Camp::new(1, "Ashford", [0, 64, 0]);
+            let id = camp.place_order(crate::core::blueprint::hut(work, 2), [8, 64, 0], 0, None, &[], None).unwrap();
+            let order = camp.orders.iter().find(|o| o.id == id).unwrap();
+            assert_eq!(render(&order_title(order), &lang("de")), format!("#{id} {name} (Stufe 2)"));
+        }
     }
 }
