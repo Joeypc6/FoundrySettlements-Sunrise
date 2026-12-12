@@ -1,7 +1,7 @@
 //! Volatile oil: the item and its blast. Filled by F1.
 
 use crate::core::animals::{Settings, volatile_oil::{Fuses, OilItems, Puddles, VOLATILE_OIL, puddle_cells}};
-use crate::core::{filth, fire::{Cause, TORCH_SIZE}};
+use crate::core::{filth, fire::{Cause, MIN_SIZE}};
 use crate::engine::state::State;
 use mod_api::*;
 use std::collections::HashSet;
@@ -122,7 +122,7 @@ fn light_puddles(host: &mut dyn ServerHost, level: LevelRef, state: &mut State, 
     let Some(mut puddles) = PUDDLES.lock().unwrap_or_else(|e| e.into_inner()).take() else { return };
     puddles.step(now, |cell| {
         let fuel = level.block_state(&*host, cell).and_then(|s| s.block().id(&*host)) == Some(filth::BLOCK);
-        fuel && crate::engine::fire::ignite_in_colony(host, level, state, cell, TORCH_SIZE, Cause::Spark)
+        fuel && crate::engine::fire::ignite_in_colony(host, level, state, cell, MIN_SIZE, Cause::Spark)
     });
     *PUDDLES.lock().unwrap_or_else(|e| e.into_inner()) = Some(puddles);
 }
