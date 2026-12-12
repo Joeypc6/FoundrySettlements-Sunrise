@@ -703,7 +703,6 @@ fn mc_frame(view: &View, lang_name: &str) -> Frame {
 }
 
 #[test]
-#[ignore = "UI-SW: wrap accepts a first word wider than the line"]
 fn a_long_compound_word_stays_inside_its_column() {
     let word = "Holzfällerhüttenerweiterung";
     let row = Row::Part { label: Txt::lit(word), depth: 0, pct: 50, state: PartState::Natural, note: None, act: true };
@@ -718,7 +717,6 @@ fn a_long_compound_word_stays_inside_its_column() {
 }
 
 #[test]
-#[ignore = "UI-SW: an oversized first list row extends below the list"]
 fn a_row_taller_than_the_list_does_not_extend_below_it() {
     let geom = ListGeom::variable([0.0, 0.0, 100.0, 50.0], 10.0, vec![80.0]);
     let r = geom.row_rect(0, 0).expect("the only row");
@@ -726,7 +724,6 @@ fn a_row_taller_than_the_list_does_not_extend_below_it() {
 }
 
 #[test]
-#[ignore = "UI-SW: a goods row's 40px minimum text width runs under its controls"]
 fn goods_text_never_runs_under_the_row_buttons() {
     let button = |label: &str| RowButton { label: Txt::lit(label), tip: None, right: false, enabled: true, marked: false };
     let row = Row::Goods {
@@ -741,10 +738,17 @@ fn goods_text_never_runs_under_the_row_buttons() {
     let f = mc_frame(&one_row(Body::Operations, row), "de_de");
     let first_button = f.hits.iter().filter(|h| matches!(h.target, Target::Send(i) if i.act == Act::SheetRow)).map(|h| h.rect[0]).fold(f32::INFINITY, f32::min);
     assert!(first_button.is_finite());
-    let at_of = |want: &str| f.cmds.iter().find_map(|c| match c { Cmd::Text { text, at, .. } if text == want => Some(at[0]), _ => None }).expect("the text");
-    let right = at_of("Holzbrett") + mc_measure("Holzbrett");
-    let controls = at_of("x100000").min(first_button);
+    let at_of = |want: &str| f.cmds.iter().find_map(|c| match c { Cmd::Text { text, at, .. } if text == want => Some(*at), _ => None }).expect("the text");
+    let right = at_of("Holzbrett")[0] + mc_measure("Holzbrett");
+    let controls = at_of("x100000")[0].min(first_button);
     assert!(right <= controls, "title ends at {right}, the controls start at {controls}");
+    for want in ["Holzbrett", "x100000"] {
+        let [x, y] = at_of(want);
+        for h in f.hits.iter().filter(|h| matches!(h.target, Target::Send(i) if i.act == Act::SheetRow)) {
+            let [bx, by, bw, bh] = h.rect;
+            assert!(x + mc_measure(want) <= bx || x >= bx + bw || y + 8.0 <= by || y >= by + bh, "{want} runs under {:?}", h.rect);
+        }
+    }
 }
 
 #[test]
@@ -760,7 +764,6 @@ fn every_side_tab_is_pressed_exactly_where_it_is_painted() {
 }
 
 #[test]
-#[ignore = "UI-SW: the German Cancel label does not fit a placed order's 50px button"]
 fn a_placed_orders_german_cancel_label_is_whole() {
     let row = Row::PlacedOrder { title: Txt::lit("Hof"), sub: Txt::lit("12%"), priority: 0, can_cancel: true, manage: true, tip: None };
     let f = mc_frame(&one_row(Body::Build, row), "de_de");
@@ -769,15 +772,14 @@ fn a_placed_orders_german_cancel_label_is_whole() {
 }
 
 #[test]
-#[ignore = "UI-SW: a four digit trade quantity does not fit its cell"]
 fn a_four_digit_trade_quantity_is_whole() {
     let row = Row::Trade { icon: "minecraft:bread".into(), title: Txt::lit("Brot"), colony: 1000, trader: 1000, price: Txt::lit("3"), price_tone: Tone::Ink, qty: 1000, accepted: true, enabled: true, tip: None };
     let f = mc_frame(&one_row(Body::Trade, row), "de_de");
     assert!(f.cuts.iter().all(|c| c.full != "+1000"), "{:?}", f.cuts);
 }
 
-#[test]
-fn controls_stay_on_screen_match_their_paint_and_reach_every_row() {
+/// Every window of the hut, the body sheet and the colony sheets, for the owner and a friend.
+fn every_window() -> Vec<(View, String)> {
     let sheets = super::sheet_tests::fixture();
     let mut windows: Vec<(View, String)> = all_screens()
         .into_iter()
@@ -786,34 +788,92 @@ fn controls_stay_on_screen_match_their_paint_and_reach_every_row() {
     for who in [sheets.camp.owner, super::sheet_tests::FRIEND] {
         windows.extend(sheets.screens().into_iter().map(|screen| (build::view(&sheets.camp, screen, who, &sheets.live, 0).unwrap().0, format!("{screen:?}"))));
     }
+    windows
+}
+
+/// Where the menu centres its 420 x 244 layout on a screen.
+fn centred(screen: [f32; 2]) -> [f32; 2] {
+    [((screen[0] - 420.0) / 2.0).floor(), ((screen[1] - 244.0) / 2.0).floor()]
+}
+
+#[test]
+fn controls_stay_on_screen_match_their_paint_and_reach_every_row() {
     let tr = english();
-    for (view, name) in &windows {
+    for (view, name) in &every_window() {
         let env = Env { measure: &mc_measure, tr: &tr, pointer: [-1.0, -1.0], pressed: None };
-        let first = compose(view, 0, &env);
-        let geom = first.list.as_ref().map(|l| l.geom.clone());
-        let max = geom.as_ref().map_or(0, |g| g.max_scroll());
-        if let Some(g) = &geom {
-            let seen: std::collections::BTreeSet<usize> = (0..=max).flat_map(|s| g.window(s)).collect();
-            assert_eq!(seen.len(), view.rows(), "{name}: rows never shown");
-            assert_eq!(g.window(max).end, view.rows(), "{name}: the last row at max scroll");
-        }
-        for scroll in 0..=max {
-            let f = compose(view, scroll, &env);
-            for h in &f.hits {
-                for screen in [[1120.0f32, 630.0f32], [746.0, 420.0], [560.0, 315.0], [427.0, 240.0]] {
-                    let [ox, oy] = [((screen[0] - f.size[0]) / 2.0).floor(), ((screen[1] - f.size[1]) / 2.0).floor()];
-                    let [x, y, w, height] = h.rect;
-                    assert!(x >= 0.0 && y >= 0.0 && x + w <= f.size[0] && y + height <= f.size[1], "{name}: {h:?} outside the window");
-                    assert!(ox + x >= 0.0 && oy + y >= 0.0 && ox + x + w <= screen[0] && oy + y + height <= screen[1], "{name}: {h:?} off a {screen:?} screen");
+        for screen in [[1120.0f32, 630.0f32], [746.0, 420.0], [560.0, 315.0], [427.0, 240.0], [321.0, 241.0]] {
+            // Orders (with Requests, Rooms and Work) keeps the design's size: it isn't fitted to a narrow screen yet.
+            if screen[0] < 420.0 && !compose::reflows(view) {
+                continue;
+            }
+            let [ox, oy] = compose::paper_origin(view, centred(screen), screen);
+            let first = compose::compose_at_sized(view, 0, 0, screen, &env);
+            let geom = first.list.as_ref().map(|l| l.geom.clone());
+            let max = geom.as_ref().map_or(0, |g| g.max_scroll());
+            if let Some(g) = &geom {
+                let seen: std::collections::BTreeSet<usize> = (0..=max).flat_map(|s| g.window(s)).collect();
+                assert_eq!(seen.len(), view.rows(), "{name} {screen:?}: rows never shown");
+                assert_eq!(g.window(max).end, view.rows(), "{name} {screen:?}: the last row at max scroll");
+                for row in 0..view.rows() {
+                    assert!(g.row_height(row) <= g.rect[3], "{name} {screen:?}: row {row} is taller than the list");
                 }
             }
-            for c in &f.cmds {
-                if let Cmd::Sprite { tex, dst } = c
-                    && tex.starts_with("builder_button")
-                {
-                    assert!(f.hits.iter().any(|h| h.rect == *dst), "{name}: {tex} at {dst:?} has no matching hit");
+            for scroll in 0..=max {
+                let f = compose::compose_at_sized(view, scroll, 0, screen, &env);
+                for h in &f.hits {
+                    let [x, y, w, height] = h.rect;
+                    assert!(x >= 0.0 && y >= 0.0 && x + w <= f.size[0] && y + height <= f.size[1], "{name} {screen:?}: {h:?} outside the window");
+                    assert!(ox + x >= 0.0 && oy + y >= 0.0 && ox + x + w <= screen[0] && oy + y + height <= screen[1], "{name}: {h:?} off a {screen:?} screen");
+                }
+                for c in &f.cmds {
+                    if let Cmd::Sprite { tex, dst } = c
+                        && tex.starts_with("builder_button")
+                    {
+                        assert!(f.hits.iter().any(|h| h.rect == *dst), "{name} {screen:?}: {tex} at {dst:?} has no matching hit");
+                    }
                 }
             }
         }
     }
+}
+
+#[test]
+fn a_321_by_241_screen_shows_close_and_every_tab_where_they_are_pressed() {
+    let screen = [321.0, 241.0];
+    let tr = english();
+    for (view, name) in every_window().into_iter().filter(|(v, _)| compose::reflows(v)) {
+        let f = compose::compose_at_sized(&view, 0, 0, screen, &Env { measure: &mc_measure, tr: &tr, pointer: [-1.0, -1.0], pressed: None });
+        assert_eq!(f.size, screen, "{name}");
+        assert_eq!(compose::paper_origin(&view, centred(screen), screen), [0.0, 0.0], "{name}");
+        let sent = |act: Act| f.hits.iter().filter(move |h| matches!(h.target, Target::Send(i) if i.act == act)).map(|h| h.rect);
+        let tabs: Vec<_> = sent(Act::PaperTab).chain(sent(Act::SheetTab)).collect();
+        assert_eq!(tabs.len(), view.body.strip().map_or(0, |w| registry::shown(w, view.hidden_tabs).count()), "{name}: every tab");
+        for [x, y, w, h] in tabs.into_iter().chain(sent(Act::Close)) {
+            assert!(x >= 0.0 && y >= 0.0 && x + w <= screen[0] && y + h <= screen[1], "{name}: {:?} off the screen", [x, y, w, h]);
+            assert!(f.cmds.iter().any(|c| matches!(c, Cmd::Sprite { dst, .. } if *dst == [x, y, w, h])), "{name}: nothing painted at {:?}", [x, y, w, h]);
+        }
+        assert_eq!(sent(Act::Close).count(), 1, "{name}");
+    }
+}
+
+#[test]
+fn the_design_is_unchanged_wherever_it_fits_and_before_the_screen_is_known() {
+    let tr = english();
+    let env = Env { measure: &mc_measure, tr: &tr, pointer: [-1.0, -1.0], pressed: None };
+    for (view, name) in every_window() {
+        for screen in [[0.0, 0.0], [420.0, 244.0], [427.0, 260.0], [1120.0, 630.0]] {
+            assert_eq!(compose::compose_at_sized(&view, 1, 0, screen, &env), compose::compose_at(&view, 1, 0, &env), "{name} {screen:?}");
+            assert_eq!(compose::paper_origin(&view, [7.0, 3.0], screen), [7.0, 3.0], "{name} {screen:?}");
+        }
+    }
+}
+
+#[test]
+fn a_row_taller_than_the_list_draws_and_presses_nothing_below_it() {
+    let row = Row::Text { text: Txt::lit("Brot ".repeat(400)), tone: Tone::Ink };
+    let view = one_row(Body::Letter, row);
+    let f = mc_frame(&view, "en_us");
+    let [_, y, _, h] = f.list.as_ref().map(|l| l.geom.rect).unwrap_or_else(|| compose::list_geom(&view).unwrap().rect);
+    let lines: Vec<f32> = f.cmds.iter().filter_map(|c| match c { Cmd::Text { text, at, .. } if text.starts_with("Brot") => Some(at[1]), _ => None }).collect();
+    assert!(!lines.is_empty() && lines.iter().all(|top| top + 8.0 <= y + h), "{lines:?}");
 }

@@ -3,9 +3,11 @@
 //! row text (except fixed table cells, which must carry a hover tooltip with the full text).
 
 use super::build;
-use super::compose::{self, Env, Frame, StockFilter, StockSort};
+use super::compose::{self, Cmd, Env, Frame, StockFilter, StockSort};
+use super::list::Rect;
+use super::paper::{PaperView, PartState, Row, RowButton, Tone};
 use super::paper_tests::camp;
-use super::view::{Body, View};
+use super::view::{Body, Txt, View};
 use crate::core::body::{Kind, Side};
 use crate::core::camp::Camp;
 use crate::core::downed_fate::Kidnapped;
@@ -251,4 +253,122 @@ fn no_paper_screen_or_tab_cuts_text_in_en_us_and_de_de() {
         failures.len(),
         failures.join("\n")
     );
+}
+
+fn overlap([ax, ay, aw, ah]: Rect, [bx, by, bw, bh]: Rect) -> bool {
+    ax < bx + bw && bx < ax + aw && ay < by + bh && by < ay + ah
+}
+
+/// Nothing leaves the window, no two texts or buttons lie on each other, and no text crosses a button's side.
+fn check_layout(label: &str, frame: &Frame, failures: &mut Vec<String>) {
+    let mut texts: Vec<(Rect, &str)> = Vec::new();
+    let mut buttons: Vec<Rect> = Vec::new();
+    for c in &frame.cmds {
+        let r = match c {
+            Cmd::Sprite { tex, dst } => {
+                if tex.starts_with("builder_button") {
+                    buttons.push(*dst);
+                }
+                *dst
+            }
+            Cmd::Fill { rect, .. } => *rect,
+            Cmd::Text { at, text, .. } => {
+                let r = [at[0], at[1], mc_measure(text), 8.0];
+                texts.push((r, text));
+                r
+            }
+            Cmd::Item { at, size, .. } => [at[0], at[1], *size, *size],
+            Cmd::Tooltip(_) | Cmd::Slanted { .. } => continue,
+        };
+        if !(r[0] >= 0.0 && r[1] >= 0.0 && r[0] + r[2] <= frame.size[0] && r[1] + r[3] <= frame.size[1]) {
+            failures.push(format!("{label}: {c:?} outside {:?}", frame.size));
+        }
+    }
+    for (i, &(a, text)) in texts.iter().enumerate() {
+        for &(b, other) in &texts[i + 1..] {
+            if overlap(a, b) {
+                failures.push(format!("{label}: {text:?} at {a:?} lies on {other:?} at {b:?}"));
+            }
+        }
+        for &b in &buttons {
+            if overlap(a, b) && !(a[0] >= b[0] && a[0] + a[2] <= b[0] + b[2]) {
+                failures.push(format!("{label}: {text:?} at {a:?} crosses the button {b:?}"));
+            }
+        }
+    }
+    for (i, &[x, y, w, h]) in buttons.iter().enumerate() {
+        for &b in &buttons[i + 1..] {
+            // Stacked 17 px buttons 16 px apart share one row of pixels by design.
+            let a = [x, y, w, h - 1.0];
+            if overlap(a, b) {
+                failures.push(format!("{label}: buttons {a:?} and {b:?} lie on each other"));
+            }
+        }
+    }
+}
+
+/// The rows with several columns, filled with long texts and large counts, and the Placed tab of real orders.
+fn crowded_rows() -> Vec<(String, View)> {
+    let paper = |rows: Vec<Row>| PaperView { offer_base: 0, tab: 0, title: Txt::lit("Bauen"), sub: Txt::lit("Ashford"), row_h: 20, rows, back: true };
+    let view = |body: Body| View { title: Txt::lit("t"), scroll: 0, manage: true, edit_perms: true, hidden_tabs: 0, body };
+    let trade = |qty: i32, stock: u32| Row::Trade { icon: "minecraft:bread".into(), title: Txt::lit("Verzauberter goldener Apfel"), colony: stock, trader: stock, price: Txt::lit("12"), price_tone: Tone::Ink, qty, accepted: true, enabled: true, tip: None };
+    let button = |label: &str| RowButton { label: Txt::lit(label), tip: None, right: false, enabled: true, marked: false };
+    let goods = Row::Goods { icon: "minecraft:bread".into(), title: Txt::lit("Holzfällerhüttenerweiterung"), sub: Txt::lit("Benötigt wooden arm"), value: Txt::lit("x100000"), tone: Tone::Bad, buttons: vec![button("Gliedmaßen entfernen"), button("Behandlung abbrechen")], tip: None };
+    let build = |lock: Option<&str>| Row::Build { icon: "minecraft:bread".into(), title: Txt::lit("Holzfällerhüttenerweiterung"), cost: Txt::lit("8 oak log, 4 oak planks, 2 cobblestone"), lock: lock.map(Txt::lit), tip: None, act: true };
+    let order = Row::PlacedOrder { title: Txt::lit("#12 Holzfällerhüttenerweiterung"), sub: Txt::lit("0/83 · Fehlt 8 oak log +5"), priority: 99, can_cancel: true, manage: true, tip: None };
+    let part = |state: PartState| Row::Part { label: Txt::lit("Linker Ringfinger"), depth: 4, pct: 100, state, note: Some(Txt::lit("Holzfällerarmprothese")), act: true };
+    let skill = Row::Skill { name: Txt::lit("Holzfällerhüttenerweiterung"), level: 99, prio: 4, xp: 100_000, act: true };
+
+    let mut camp = Camp::new(1, "Ashford", [0, 64, 0]);
+    let bp = crate::core::placement::block_blueprint("minecraft:oak_planks", "minecraft:oak_planks");
+    let id = camp.place_order(bp, [4, 64, 0], 0, None, &[], None).unwrap();
+    camp.rt.build_supply.set_order(id, vec![], vec![("minecraft:oak_log".into(), 8), ("minecraft:cobblestone".into(), 40)]);
+    let live = Live { orders: vec![(id, 0, 83)], ..Default::default() };
+    let placed = build::view(&camp, Screen::Build(crate::core::ui::build_window::PLACED_SLOT), camp.owner, &live, 0).unwrap().0;
+
+    vec![
+        ("placed".to_owned(), placed),
+        ("crowded_trade".to_owned(), view(Body::Trade(paper(vec![trade(1000, 1000), trade(-1000, 1000), trade(1, 1), trade(0, 64)])))),
+        ("crowded_goods".to_owned(), view(Body::Operations(paper(vec![goods])))),
+        ("crowded_build".to_owned(), view(Body::Build(PaperView { row_h: 30, ..paper(vec![build(Some("Benötigt Forschung: Steinmetzarbeit und Zimmerei")), build(None), order]) }))),
+        ("crowded_body".to_owned(), view(Body::Colonist(paper(vec![part(PartState::Fitted), part(PartState::Missing), part(PartState::Natural), skill])))),
+    ]
+}
+
+#[test]
+fn small_screens_lay_out_every_fitted_window_without_collisions_in_en_us_and_de_de() {
+    let (camp, live, screens) = rich_fixture();
+    let sheets = super::sheet_tests::fixture();
+    let mut views: Vec<(String, View)> = screens.iter().filter_map(|&s| build::view(&camp, s, camp.owner, &live, 0).map(|(v, _)| (format!("{s:?}"), v))).collect();
+    views.extend(sheets.screens().into_iter().map(|s| (format!("sheet {s:?}"), build::view(&sheets.camp, s, sheets.camp.owner, &sheets.live, 0).unwrap().0)));
+    views.extend([
+        ("sample_overview".to_owned(), super::tests::sample_overview()),
+        ("sample_citizens".to_owned(), super::tests::sample_citizens(8)),
+        ("sample_permissions".to_owned(), super::tests::sample_permissions(true)),
+        ("sample_prison".to_owned(), super::tests::sample_prison(true)),
+        ("sample_arrest".to_owned(), super::tests::sample_arrest(6)),
+        ("empty_arrest".to_owned(), super::tests::sample_arrest(0)),
+    ]);
+    views.extend(crowded_rows());
+    views.retain(|(_, v)| compose::reflows(v));
+
+    let mut failures = Vec::new();
+    for lang_name in ["en_us", "de_de"] {
+        let dict = load_lang(lang_name);
+        let tr = |k: &str| dict.get(k).cloned();
+        let env = Env { measure: &mc_measure, tr: &tr, pointer: [-1.0, -1.0], pressed: None };
+        for (name, view) in &views {
+            for screen in [[427.0, 240.0], [321.0, 241.0], [320.0, 240.0]] {
+                let max = compose::compose_at_sized(view, 0, 0, screen, &env).list.map_or(0, |l| l.geom.max_scroll());
+                for scroll in 0..=max {
+                    let f = compose::compose_at_sized(view, scroll, 0, screen, &env);
+                    let label = format!("{lang_name} {name} {screen:?} scroll={scroll}");
+                    check_frame(&label, &f, &mut failures);
+                    check_layout(&label, &f, &mut failures);
+                }
+            }
+        }
+    }
+    failures.dedup();
+    assert!(failures.is_empty(), "found {} layout issue(s):\n{}", failures.len(), failures.join("\n"));
 }
