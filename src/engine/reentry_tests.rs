@@ -241,7 +241,7 @@ enum Hook {
     VaultState,
 }
 
-const ALL_HOOKS: [Hook; 100] = [
+const ALL_HOOKS: [Hook; 101] = [
     Hook::DraftRightClick,
     Hook::DraftUseItemOn,
     Hook::DraftEntityInteract,
