@@ -96,11 +96,11 @@ pub fn change_target(host: &dyn Host, event: &mut LivingChangeTargetEvent<'_>) -
 /// K1: only the owner may light a tamed creeper.
 pub fn interact(host: &mut HostSide<'_>, event: &mut EntityInteractEvent<'_>) -> Option<InteractionResult> {
     let HostSide::Server(host) = host else { return None };
-    let host: &dyn ServerHost = *host;
+    let host: &mut dyn ServerHost = *host;
     let id = u32::try_from(event.entity).ok()?;
     let flags = super::table::get(id);
-    let held = event.stack?.item().id(host)?;
-    if !flags.tamed || !settings().animals || !core::is_lighter(held) || !is_creeper(host, host.entity(id)?) {
+    let held = event.stack?.item().id(&*host)?.to_owned();
+    if !flags.tamed || !settings().animals || !core::is_lighter(&held) || !is_creeper(&*host, host.entity(id)?) {
         return None;
     }
     let player = host.players().acting_player()?.entity().uuid(host)?;
@@ -125,7 +125,7 @@ pub fn griefing(host: &dyn Host, event: &mut EntityMobGriefingEvent) {
 pub fn explosion_start(host: &mut dyn ServerHost, event: &mut ExplosionStartEvent<'_>) -> Flow {
     let blast = event.explosion;
     let rules = settings();
-    if !rules.animals || !rules.corpses || blast.dimension != crate::engine::DIMENSION || blast.damage_type == BURST {
+    if !rules.animals || !rules.corpses || blast.dimension != DimensionKey::OVERWORLD || blast.damage_type == BURST {
         return Flow::Continue;
     }
     let Some(entity) = blast.source else { return Flow::Continue };
