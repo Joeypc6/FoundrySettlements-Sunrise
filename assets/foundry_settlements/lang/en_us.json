@@ -2027,7 +2027,7 @@
   "ui.foundry_settlements.trade_all": "All",
   "ui.foundry_settlements.trade_sell_all_tip": "Sell all %s for %s emeralds",
   "ui.foundry_settlements.trade_nothing_to_sell": "Nothing in the stockpile that a trader buys",
-  "ui.foundry_settlements.trade_total": "Silver balance",
+  "ui.foundry_settlements.trade_total": "Emerald balance",
   "ui.foundry_settlements.trade_accept": "Accept trade",
   "ui.foundry_settlements.trade_reset": "Reset",
   "ui.foundry_settlements.trade_columns": "Item · Colony · Price · Trade · Trader",
