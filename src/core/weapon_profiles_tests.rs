@@ -3,6 +3,87 @@ use super::*;
 const ROW: &str = r#"{"damage":12,"damage_type":"foundry_settlements:cut","penetration":0.2,"cooldown_ticks":24,"range":2,"accuracy":[]}"#;
 
 #[test]
+fn modded_weapon_type_is_guessed_from_item_tags() {
+    for (tag, expected) in [
+        ("minecraft:swords", GuessedWeaponType::Cut),
+        ("minecraft:axes", GuessedWeaponType::Cut),
+        ("c:tools/maces", GuessedWeaponType::Blunt),
+        ("minecraft:hoes", GuessedWeaponType::Blunt),
+        ("c:tools/spears", GuessedWeaponType::Stab),
+        ("minecraft:tridents", GuessedWeaponType::Stab),
+        ("minecraft:crossbows", GuessedWeaponType::RangedSharp),
+        ("minecraft:bows", GuessedWeaponType::RangedSharp),
+    ] {
+        assert_eq!(guess_weapon_type(&[tag]), Some(expected), "{tag}");
+    }
+    assert_eq!(guess_weapon_type(&[]), None);
+    assert_eq!(guess_weapon_type(&["example:unknown"]), None);
+}
+
+#[test]
+fn modded_weapon_damage_scales_and_keeps_reference_fields() {
+    let mut reference = Registry::default();
+    reference
+        .insert_json("example:reference", ROW, |_| true)
+        .unwrap();
+    let prof = reference.get("example:reference").unwrap();
+    let guessed = fallback_profile(GuessedWeaponType::Cut, 6.0, prof).unwrap();
+    assert!((guessed.damage - 23.0).abs() < f64::EPSILON);
+    assert_eq!(guessed.damage_type, prof.damage_type);
+    assert_eq!(guessed.penetration, prof.penetration);
+    assert_eq!(guessed.cooldown_ticks, prof.cooldown_ticks);
+    assert_eq!(guessed.range, prof.range);
+    assert_eq!(guessed.accuracy, prof.accuracy);
+    assert!(fallback_profile(GuessedWeaponType::Blunt, 6.0, prof).is_none());
+    assert!(fallback_profile(GuessedWeaponType::Cut, f64::NAN, prof).is_none());
+}
+
+#[test]
+fn datapack_item_profile_precedes_guessed_fallback() {
+    let mut registry = Registry::default();
+    registry
+        .insert_json("example:reference", ROW, |_| true)
+        .unwrap();
+    registry
+        .insert_json("example:override", &ROW.replace("12", "18"), |_| true)
+        .unwrap();
+    registry.bind("example:weapon", "example:override").unwrap();
+    let fallback = registry.get("example:reference").unwrap();
+    assert_eq!(
+        registry
+            .for_item_or_fallback("example:weapon", Some(fallback))
+            .unwrap()
+            .damage,
+        18.0
+    );
+    assert_eq!(
+        registry.for_item_or_fallback("example:unbound", Some(fallback)),
+        Some(fallback)
+    );
+}
+
+#[test]
+fn fallback_logs_once_per_item_id() {
+    let mut logged = FallbackLogOnce::default();
+    assert!(logged.should_log("example:sword"));
+    assert!(!logged.should_log("example:sword"));
+    assert!(logged.should_log("example:axe"));
+}
+
+#[test]
+fn fallback_uses_current_first_use_inputs_without_caching_native_damage() {
+    let mut reference = Registry::default();
+    reference
+        .insert_json("example:reference", ROW, |_| true)
+        .unwrap();
+    let profile = reference.get("example:reference").unwrap();
+    let first = fallback_profile(GuessedWeaponType::Cut, 4.0, profile).unwrap();
+    let next = fallback_profile(GuessedWeaponType::Cut, 7.0, profile).unwrap();
+    assert!((first.damage - 4.0 * NATIVE_DAMAGE_SCALE).abs() < f64::EPSILON);
+    assert!((next.damage - 7.0 * NATIVE_DAMAGE_SCALE).abs() < f64::EPSILON);
+}
+
+#[test]
 fn native_fields_are_metadata_and_never_numeric_profiles() {
     let mut registry = Registry::default();
     for field in [
@@ -88,16 +169,20 @@ fn required_fields_accept_only_fixed_values_or_exact_native() {
     }
     assert_eq!(registry.get("other:family").unwrap().damage, 12.0);
     let native = ROW.replace("\"damage\":12", "\"damage\":\"native\"");
-    assert!(registry
-        .insert_json("other:family", &native, |_| false)
-        .is_err());
+    assert!(
+        registry
+            .insert_json("other:family", &native, |_| false)
+            .is_err()
+    );
     assert_eq!(registry.get("other:family").unwrap().damage, 12.0);
     let invalid_mixed = ROW
         .replace("\"damage\":12", "\"damage\":\"native\"")
         .replace("\"penetration\":0.2", "\"penetration\":1.1");
-    assert!(registry
-        .insert_json("other:family", &invalid_mixed, |_| true)
-        .is_err());
+    assert!(
+        registry
+            .insert_json("other:family", &invalid_mixed, |_| true)
+            .is_err()
+    );
     assert_eq!(registry.get("other:family").unwrap().damage, 12.0);
 }
 
@@ -127,13 +212,15 @@ fn warmup_is_optional_and_shipped_bows_have_distinct_draw_times() {
         registry.insert_json(&id, row, |_| true).unwrap();
         assert_eq!(registry.get(&id).unwrap().warmup_ticks, Some(ticks));
     }
-    assert!(registry
-        .insert_json(
-            "other:invalid",
-            &ROW.replace("\"range\":2", "\"range\":2,\"warmup_ticks\":0"),
-            |_| true
-        )
-        .is_err());
+    assert!(
+        registry
+            .insert_json(
+                "other:invalid",
+                &ROW.replace("\"range\":2", "\"range\":2,\"warmup_ticks\":0"),
+                |_| true
+            )
+            .is_err()
+    );
 }
 
 #[test]
@@ -151,9 +238,11 @@ fn binding_data_uses_exact_ids_and_rejects_invalid_batches() {
     assert!(registry.insert_bindings_json(r#"[{"item":"other:new","profile":"other:family"},{"item":"other:bad","profile":"other:missing"}]"#).is_err());
     assert!(registry.for_item("other:new").is_none());
     assert!(registry.for_item("other:bad").is_none());
-    assert!(registry
-        .insert_bindings_json(r#"[{"item":"other:unusual_weapon","profile":"other:missing"}]"#)
-        .is_err());
+    assert!(
+        registry
+            .insert_bindings_json(r#"[{"item":"other:unusual_weapon","profile":"other:missing"}]"#)
+            .is_err()
+    );
     assert_eq!(
         registry.for_item("other:unusual_weapon").unwrap().damage,
         12.0
@@ -250,9 +339,11 @@ fn shipped_rows_parse_against_damage_registry() {
         }
     }
     for family in ["short_bow", "recurve_bow", "greatbow"] {
-        assert!(profiles
-            .for_item(&format!("foundry_settlements:{family}"))
-            .is_some());
+        assert!(
+            profiles
+                .for_item(&format!("foundry_settlements:{family}"))
+                .is_some()
+        );
     }
     assert!(profiles.for_item("minecraft:crossbow").is_none());
 }
@@ -287,14 +378,18 @@ fn invalid_rows_and_bindings_leave_previous_values_intact() {
             "[{\"distance\":2,\"chance\":0.5},{\"distance\":1,\"chance\":0.5}]",
         ),
     ] {
-        assert!(registry
-            .insert_json("other:family", &row, |_| true)
-            .is_err());
+        assert!(
+            registry
+                .insert_json("other:family", &row, |_| true)
+                .is_err()
+        );
     }
     assert!(registry.insert_json("INVALID:id", ROW, |_| true).is_err());
-    assert!(registry
-        .insert_json("other:family", ROW, |_| false)
-        .is_err());
+    assert!(
+        registry
+            .insert_json("other:family", ROW, |_| false)
+            .is_err()
+    );
     assert!(registry.bind("bad", "other:family").is_err());
     assert!(registry.bind("other:item", "other:missing").is_err());
     assert_eq!(registry.get("other:family").unwrap().damage, 12.0);
