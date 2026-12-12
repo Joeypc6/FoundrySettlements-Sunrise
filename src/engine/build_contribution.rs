@@ -186,7 +186,14 @@ pub fn interaction_key(host: &mut dyn ClientHost, event: &mut InteractionKeyMapp
         return Flow::Continue;
     }
     // An entity under the crosshair is what the player is clicking.
-    let ghost = if matches!(host.crosshair_target(), Some(CrosshairTarget::Entity { .. })) { None } else { super::preview::aimed_order_ghost(&*host) };
+    // Ghosts with an occupied cell or nothing to give are skipped while picking, so they never hide a
+    // fillable ghost behind them.
+    let ghost = if matches!(host.crosshair_target(), Some(CrosshairTarget::Entity { .. })) {
+        None
+    } else {
+        let view: &dyn ClientHost = &*host;
+        super::preview::aimed_order_ghost(view, |g| ghost_cell_open(view, g.pos) && super::preview::needed_item(*g).is_some())
+    };
     let cell_open = ghost.is_some_and(|g| ghost_cell_open(&*host, g.pos));
     let held = hand_item(&*host, Hand::Main);
     let offhand = hand_item(&*host, Hand::Off);
