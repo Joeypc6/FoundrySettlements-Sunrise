@@ -279,6 +279,7 @@ pub fn container_opened(host: &mut dyn ServerHost, player: u128, pos: [i32; 3]) 
 #[cfg(test)]
 mod tests {
     use super::{container_opened, container_spot};
+    use mod_api::__private::game::{player_ref, BackendRefOf};
     use mod_api::prelude::{EntitiesHost, EntityIdentityBackend, LevelBlocksBackend, PlayersHost};
     use mod_api::*;
     use std::cell::RefCell;
@@ -313,7 +314,7 @@ mod tests {
     }
     impl PlayersHost for Opener {
         fn player(&self, uuid: u128) -> Option<PlayerRef> {
-            (uuid == PLAYER).then(|| mod_api::__private::player_ref(EntityRef::new(WorldEpoch::new(1), 1), uuid))
+            (uuid == PLAYER).then(|| player_ref(EntityRef::new(WorldEpoch::new(1), 1), uuid))
         }
     }
     impl EntityIdentityBackend for Opener {
