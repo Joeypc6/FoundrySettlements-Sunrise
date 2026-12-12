@@ -4,7 +4,8 @@ use super::registry::{TabDef, Window};
 use super::view::{Body, BuildMaterial, BuildPalette, BuildTile, BuildTileKind, Txt, View};
 use crate::core::build_menu::{self, Category};
 use crate::core::build_orders;
-use crate::core::camp::Camp;
+use crate::core::building;
+use crate::core::camp::{BuildOrder, Camp};
 use crate::core::permissions::Action;
 use crate::core::screens::{Click, Live, Screen};
 use crate::core::work_orders_ui as wo;
@@ -20,6 +21,69 @@ pub const DEFENCE: TabDef = TabDef::opens(Window::Build, "foundry:build/defence"
 pub const DECOR: TabDef = TabDef::opens(Window::Build, "foundry:build/decor", "requests", "ui.foundry_settlements.build_tab_decor", 600, Screen::Build(5));
 pub const HUTS: TabDef = TabDef::opens(Window::Build, "foundry:build/huts", "stats", "ui.foundry_settlements.build_tab_huts", 700, Screen::Build(6));
 pub const PLACED: TabDef = TabDef::opens(Window::Build, "foundry:build/placed", "requests", "ui.foundry_settlements.build_tab_placed", 800, Screen::Build(PLACED_SLOT));
+
+// Vanilla materials with no `block.minecraft.*` name, or (wheat) whose item is what gets used.
+const VANILLA_ITEMS: &[&str] = &[
+    "apple", "beef", "beetroot_seeds", "blaze_rod", "bone", "book", "bow", "bowl", "brick", "carrot", "clay_ball", "coal",
+    "cocoa_beans", "copper_ingot", "diamond", "egg", "feather", "fishing_rod", "flint", "flint_and_steel", "glow_berries",
+    "glowstone_dust", "gold_ingot", "golden_apple", "iron_ingot", "iron_nugget", "iron_sword", "lapis_lazuli", "leather",
+    "leather_boots", "melon_seeds", "paper", "porkchop", "potato", "pumpkin_seeds", "rabbit", "red_dye", "redstone", "shears",
+    "stick", "string", "sweet_berries", "wheat", "wheat_seeds", "wooden_axe", "wooden_hoe", "wooden_pickaxe",
+];
+const FOUNDRY_ITEMS: &[&str] = &["cloth_bolt", "guano", "herbal_medicine", "jade", "plasteel", "steel", "uranium"];
+
+fn item_name(item: &str) -> Txt {
+    let (namespace, path) = item.split_once(':').unwrap_or(("minecraft", item));
+    let kind = match namespace {
+        "minecraft" if VANILLA_ITEMS.contains(&path) => "item",
+        "foundry_settlements" if FOUNDRY_ITEMS.contains(&path) => "item",
+        _ => "block",
+    };
+    Txt::key(&format!("{kind}.{namespace}.{path}"))
+}
+
+fn amount(item: &str, count: u32) -> Txt {
+    Txt::Template { en: "%s %s".into(), args: vec![Txt::lit(count.to_string()), item_name(item)] }
+}
+
+// A `Txt` takes at most 8 arguments, so a longer list nests its tail.
+fn joined(mut parts: Vec<Txt>) -> Txt {
+    if parts.len() > 8 {
+        let tail = parts.split_off(7);
+        parts.push(joined(tail));
+    }
+    Txt::Template { en: vec!["%s"; parts.len()].join(", "), args: parts }
+}
+
+fn amounts(cost: &[(String, u32)]) -> Txt {
+    joined(cost.iter().map(|(item, count)| amount(item, *count)).collect())
+}
+
+fn entry_title(entry: &build_menu::Entry) -> Txt {
+    match &entry.target {
+        build_menu::EntryTarget::Block { block, .. } if block == crate::core::prison::WARDEN_DESK => Txt::key("ui.foundry_settlements.build_warden_hut"),
+        build_menu::EntryTarget::Block { block, .. } => item_name(block),
+        build_menu::EntryTarget::Hut { building_id, .. } => Txt::from(&crate::core::hall::hut_title(building_id)),
+        build_menu::EntryTarget::Zone(_) => Txt::from(&entry.name),
+    }
+}
+
+fn order_title(order: &BuildOrder) -> Txt {
+    let name = &order.blueprint.name;
+    let id = Txt::lit(order.id.to_string());
+    if let (true, Some(part)) = (name.starts_with("build_"), order.blueprint.parts.first()) {
+        return Txt::Key { key: "screen.foundry_settlements.wo_name".into(), args: vec![id, item_name(&part.block)] };
+    }
+    let known = order.blueprint.building_id().filter(|b| b == "townhall" || b == "residence" || building::canonical(b).is_some());
+    let level = name.rsplit_once('_').and_then(|(_, level)| level.parse::<u8>().ok());
+    match (known, level) {
+        (Some(building), Some(level)) => Txt::Key {
+            key: "screen.foundry_settlements.wo_name_level".into(),
+            args: vec![id, Txt::from(&crate::core::hall::hut_title(&building)), Txt::lit(level.to_string())],
+        },
+        _ => Txt::from(wo::title(order)),
+    }
+}
 
 fn palette_entries(camp: &Camp) -> Vec<build_menu::Entry> {
     build_menu::catalogue_for(camp).into_iter().filter(build_menu::Entry::palette_pickable).collect()
@@ -82,7 +146,7 @@ fn palette_from_entries(camp: &Camp, category: Category, viewer: u128, live: &Li
             let in_stock = live.stock.get(item).copied().unwrap_or(0);
             let task_reserved = camp.rt.reserved.iter().filter(|((_, reserved_item), _)| reserved_item == item).fold(0u32, |total, (_, count)| total.saturating_add(*count));
             let have = in_stock.saturating_sub(camp.rt.build_supply.reserved_total(item).saturating_add(task_reserved));
-            BuildMaterial { item: item.clone(), name: Txt::lit(crate::core::modules::item_name(item)), have, need: *need }
+            BuildMaterial { item: item.clone(), name: item_name(item), have, need: *need }
         }).collect();
         let has_materials = materials.iter().all(|material| material.have >= material.need);
         let secondary_lock = match (&entry.target, &entry.locked) {
@@ -91,17 +155,16 @@ fn palette_from_entries(camp: &Camp, category: Category, viewer: u128, live: &Li
             }
             _ => None,
         };
+        let title = entry_title(&entry);
+        // The client lists a bill from `materials`; repeating it here overflows the palette budget.
+        let cost = if entry.cost.is_empty() { Txt::from(build_menu::format_cost(&entry.cost)) } else { Txt::lit("") };
         let tile = BuildTile {
             kind: BuildTileKind::Entry,
             icon: entry.icon,
-            title: if matches!(&entry.target, build_menu::EntryTarget::Block { block, .. } if block == crate::core::prison::WARDEN_DESK) {
-                Txt::key("ui.foundry_settlements.build_warden_hut")
-            } else {
-                Txt::from(entry.name)
-            },
-            cost: Txt::from(build_menu::format_cost(&entry.cost)),
+            title,
+            cost,
             lock: entry.locked.as_ref().map(|reason| Txt::from(reason.line())),
-            tip: secondary_lock.map(|reason| Txt::from(reason.line())).or_else(|| (entry.locked.is_none() && entry.cost.len() > 2).then(|| Txt::lit(build_menu::format_cost_full(&entry.cost)))),
+            tip: secondary_lock.map(|reason| Txt::from(reason.line())),
             purpose: purpose.map(Txt::from), materials,
             size, work_spot,
             has_materials,
@@ -158,22 +221,23 @@ fn placed_view(camp: &Camp, viewer: u128, live: &Live, scroll: u16) -> (View, Ta
         let calculated = build_orders::missing_materials(camp, o, &live.stock);
         let missing = if camp.order_missing(o.id).is_empty() { calculated.as_slice() } else { camp.order_missing(o.id) };
         let sub = if let Some((item, n)) = missing.first() {
-            let short = crate::core::modules::item_name(item);
-            if missing.len() > 1 {
-                Txt::from(line!("ui.foundry_settlements.build_placed_missing_more", "%s/%s · Needs %s %s +%s", placed, total, *n, short, missing.len() - 1))
+            let mut args = vec![Txt::lit(placed.to_string()), Txt::lit(total.to_string()), Txt::lit(n.to_string()), item_name(item)];
+            let key = if missing.len() > 1 {
+                args.push(Txt::lit((missing.len() - 1).to_string()));
+                "ui.foundry_settlements.build_placed_missing_more"
             } else {
-                Txt::from(line!("ui.foundry_settlements.build_placed_missing", "%s/%s · Needs %s %s", placed, total, *n, short))
-            }
+                "ui.foundry_settlements.build_placed_missing"
+            };
+            Txt::Key { key: key.into(), args }
         } else {
             Txt::from(line!("ui.foundry_settlements.build_placed_progress", "%s/%s · %s", placed, total, o.stage.title()))
         };
-        let tip = if !missing.is_empty() {
-            Some(Txt::lit(format!("Needs: {}", build_menu::format_cost_full(missing))))
-        } else {
-            None
-        };
+        let tip = (!missing.is_empty()).then(|| Txt::Template {
+            en: "%s %s".into(),
+            args: vec![Txt::key("ui.foundry_settlements.build_placed_needs"), amounts(missing)],
+        });
         b.push(Row::PlacedOrder {
-            title: Txt::from(wo::title(o)),
+            title: order_title(o),
             sub,
             priority: o.priority,
             can_cancel: build_orders::can_cancel_in_build_window(o),
@@ -191,7 +255,11 @@ fn placed_view(camp: &Camp, viewer: u128, live: &Live, scroll: u16) -> (View, Ta
         "Build - %s",
         line!("ui.foundry_settlements.build_tab_placed", "Placed")
     ));
-    let sub = Txt::from(line!("ui.foundry_settlements.build_placed_sub", "%s (%s orders)", &camp.name, open_count));
+    let sub = Txt::from(if open_count == 1 {
+        line!("ui.foundry_settlements.build_placed_sub_one", "%s (%s order)", &camp.name, open_count)
+    } else {
+        line!("ui.foundry_settlements.build_placed_sub", "%s (%s orders)", &camp.name, open_count)
+    });
     let paper = PaperView { offer_base: 0,
         tab: PLACED_SLOT,
         title: title.clone(),
@@ -459,7 +527,7 @@ mod tests {
         let live = Live { orders: vec![(o1, 0, 1), (o2, 0, 1)], ..Default::default() };
         let (view, targets) = build::view(&camp, Screen::Build(PLACED_SLOT), camp.owner, &live, 0).unwrap();
         assert_eq!(View::decode(&view.encode()), Some(view.clone()));
-        let tr = english();
+        let tr = with_vanilla();
         let frame = compose(&view, 0, &Env { measure: &measure, tr: &tr, pointer: [-1.0, -1.0], pressed: None });
         for cmd in &frame.cmds {
             if let Cmd::Text { text, .. } = cmd {
@@ -503,5 +571,103 @@ mod tests {
             let lang: serde_json::Value = serde_json::from_str(json).unwrap();
             assert_eq!(tile.title.render(&|key| lang[key].as_str().map(str::to_owned)), expected);
         }
+    }
+
+    fn lang(code: &str) -> serde_json::Value {
+        let json = match code {
+            "de" => include_str!("../../../assets/foundry_settlements/lang/de_de.json"),
+            _ => include_str!("../../../assets/foundry_settlements/lang/en_us.json"),
+        };
+        serde_json::from_str(json).unwrap()
+    }
+
+    fn with_vanilla() -> impl Fn(&str) -> Option<String> {
+        let en = english();
+        move |key| en(key).or_else(|| (key == "block.minecraft.oak_planks").then(|| "Oak Planks".into()))
+    }
+
+    fn render(txt: &Txt, lang: &serde_json::Value) -> String {
+        txt.render(&|key| lang[key].as_str().map(str::to_owned))
+    }
+
+    #[test]
+    fn catalogue_titles_and_materials_are_translated_keys() {
+        let camp = Camp::new(1, "Ashford", [0, 64, 0]);
+        let de = lang("de");
+        let mut titles = Vec::new();
+        let mut keys = Vec::new();
+        for category in Category::ALL {
+            let (palette, _) = test_palette(&camp, category, camp.owner, &Live::default());
+            for tile in &palette.tiles {
+                titles.push(render(&tile.title, &de));
+                tile.title.keys(&mut keys);
+                tile.cost.keys(&mut keys);
+                tile.materials.iter().for_each(|m| m.name.keys(&mut keys));
+                assert!(tile.materials.iter().all(|m| matches!(m.name, Txt::Key { .. })));
+            }
+        }
+        for title in ["Wachturm", "Esstisch"] {
+            assert!(titles.iter().any(|t| t == title), "missing {title}");
+        }
+        assert_eq!(item_name("minecraft:iron_ingot"), Txt::key("item.minecraft.iron_ingot"));
+        assert_eq!(render(&item_name(crate::core::blueprint::SHINGLES), &de), "Holzschindeln");
+        assert_eq!(render(&item_name(crate::core::blueprint::TIMBER_FRAME), &de), "Fachwerk");
+        for key in keys.iter().filter(|k| k.contains(".foundry_settlements.")) {
+            assert!(lang("en")[key].is_string() && de[key].is_string(), "untranslated {key}");
+        }
+        for item in FOUNDRY_ITEMS {
+            assert!(lang("en")[format!("item.foundry_settlements.{item}")].is_string(), "{item}");
+        }
+    }
+
+    #[test]
+    fn long_bills_keep_every_material_on_the_wire() {
+        let cost: Vec<(String, u32)> = (1..=30).map(|n| (format!("minecraft:m{n}"), n)).collect();
+        let txt = amounts(&cost);
+        let mut writer = Writer::default();
+        txt.write(&mut writer);
+        let read = Txt::read(&mut crate::core::ui::wire::Reader::new(&writer.buf), 0).unwrap();
+        assert_eq!(read, txt);
+        let mut keys = Vec::new();
+        read.keys(&mut keys);
+        assert_eq!(keys.len(), cost.len());
+    }
+
+    #[test]
+    fn placed_tab_is_translated_and_counts_orders() {
+        let de = lang("de");
+        let en = lang("en");
+        let mut camp = Camp::new(1, "Ashford", [0, 64, 0]);
+        let bp = crate::core::placement::block_blueprint(crate::core::furniture::DINING_TABLE, crate::core::furniture::DINING_TABLE);
+        let live = Live::default();
+        for (count, expected) in [(0, "Ashford (0 Aufträge)"), (1, "Ashford (1 Auftrag)"), (2, "Ashford (2 Aufträge)")] {
+            while camp.orders.len() < count {
+                let x = 4 * (camp.orders.len() as i32 + 1);
+                camp.place_order(bp.clone(), [x, 64, 0], 0, None, &[], None).unwrap();
+            }
+            let (view, _) = build::view(&camp, Screen::Build(PLACED_SLOT), camp.owner, &live, 0).unwrap();
+            let Body::Build(paper) = view.body else { panic!("expected Body::Build") };
+            assert_eq!(render(&paper.sub, &de), expected);
+            if count == 1 {
+                let Row::PlacedOrder { title, sub, tip, .. } = &paper.rows[1] else { panic!("expected order") };
+                assert!(render(title, &de).ends_with("Esstisch"), "{}", render(title, &de));
+                assert!(render(tip.as_ref().unwrap(), &de).starts_with("Benötigt: 1 Esstisch"));
+                assert!(render(tip.as_ref().unwrap(), &en).starts_with("Needs: 1 Dining Table"));
+                assert!(render(sub, &de).contains("Esstisch"));
+            }
+        }
+        for key in ["build_placed_sub", "build_placed_sub_one", "build_card_scroll"] {
+            let key = format!("ui.foundry_settlements.{key}");
+            assert_eq!(en[&key].as_str().unwrap().matches("%s").count(), 2, "{key}");
+            assert_eq!(de[&key].as_str().unwrap().matches("%s").count(), 2, "{key}");
+        }
+    }
+
+    #[test]
+    fn hut_order_titles_use_the_building_name() {
+        let mut camp = Camp::new(1, "Ashford", [0, 64, 0]);
+        let id = camp.place_order(crate::core::blueprint::hut(crate::core::Work::Guard, 2), [8, 64, 0], 0, None, &[], None).unwrap();
+        let order = camp.orders.iter().find(|o| o.id == id).unwrap();
+        assert_eq!(render(&order_title(order), &lang("de")), format!("#{id} Wachturm (Stufe 2)"));
     }
 }
