@@ -658,7 +658,7 @@ impl Camp {
                         return true;
                     }
                     let i = pool[(roll(seed) % pool.len() as u64) as usize];
-                    self.colonists[i].body.heart_attack = Some(HeartAttack { until: now + WINDOW, failed: false, left: None });
+                    self.colonists[i].body.heart_attack = Some(HeartAttack { until: now + WINDOW, failed: false, seen: now });
                     let name = self.colonists[i].name.clone();
                     self.rt.jail.notes.push(line!("message.foundry_settlements.heart_attack", "%s is having a heart attack and needs a doctor now.", name));
                     self.sync_body(i, w, now);

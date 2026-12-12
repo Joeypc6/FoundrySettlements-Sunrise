@@ -17,9 +17,9 @@ pub struct HeartAttack {
     pub until: u64,
     #[serde(default)]
     pub failed: bool,
-    /// The time left, held while the colonist is unloaded.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub left: Option<u64>,
+    /// The last pass that saw the colonist; 0 is unknown.
+    #[serde(default)]
+    pub seen: u64,
 }
 
 impl HeartAttack {
@@ -30,30 +30,32 @@ impl HeartAttack {
 }
 
 impl Camp {
-    /// Sampled every `SCAN` ticks: the timer pauses while unloaded (never killed then), and each load or unload shifts the pause by under `SCAN`.
+    /// Unobserved time pauses the window: a gap over `SCAN` between sightings (unloaded, carried off, no pass) is added back, and that pass never fails.
     pub(crate) fn cardiac_pass(&mut self, w: &mut dyn World, now: u64) {
         for i in 0..self.colonists.len() {
             let c = &mut self.colonists[i];
             let Some(attack) = c.body.heart_attack.as_mut() else {
                 continue;
             };
-            if self.rt.body_dead.contains(&c.id) {
+            if self.rt.body_dead.contains(&c.id) || w.colonist_pos(c.id).is_none() {
                 continue;
             }
-            if w.colonist_pos(c.id).is_none() {
-                if !attack.failed {
-                    attack.left.get_or_insert(attack.until.saturating_sub(now));
+            if !attack.failed {
+                let seen = std::mem::replace(&mut attack.seen, now);
+                if seen == 0 {
+                    continue;
                 }
-                continue;
+                let gap = now.saturating_sub(seen);
+                if gap > SCAN {
+                    let until = attack.until.saturating_add(gap - SCAN);
+                    attack.until = until.max(now.saturating_add(SCAN + 1));
+                    continue;
+                }
+                if !attack.expired(now) {
+                    continue;
+                }
+                attack.failed = true;
             }
-            if let Some(left) = attack.left.take() {
-                attack.until = now.saturating_add(left.max(SCAN + 1));
-                continue;
-            }
-            if !attack.expired(now) {
-                continue;
-            }
-            attack.failed = true;
             self.sync_body(i, w, now);
         }
     }
