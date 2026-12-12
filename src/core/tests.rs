@@ -261,6 +261,20 @@ struct RaidMock {
 }
 
 impl World for Mock {
+    fn block_tagged(&self, block: &str, tag: &str) -> bool {
+        let values: &[&str] = match tag {
+            "minecraft:mineable/pickaxe" => &["stone", "obsidian", "diamond_ore", "iron_door", "ender_chest", "nether_brick_fence"],
+            "minecraft:mineable/axe" => &["chest", "oak_fence", "oak_stairs", "melon"],
+            "minecraft:mineable/hoe" => &["hay_block"],
+            "minecraft:needs_diamond_tool" => &["obsidian"],
+            "minecraft:needs_iron_tool" => &["diamond_ore"],
+            _ => &[],
+        };
+        block.strip_prefix("minecraft:").is_some_and(|path| values.contains(&path))
+    }
+    fn requires_correct_tool(&self, block: &str) -> bool {
+        ["stone", "obsidian", "diamond_ore", "iron_door", "ender_chest", "nether_brick_fence", "cobweb"].iter().any(|p| block.strip_prefix("minecraft:") == Some(p))
+    }
     fn block_state(&self, p: Pos) -> Option<String> {
         self.block_states.get(&p).cloned().unwrap_or_else(|| self.block(p).id().map(str::to_owned))
     }
@@ -268,6 +282,7 @@ impl World for Mock {
         match self.block(pos).id()? {
             "minecraft:stone" => Some(1.5),
             "minecraft:obsidian" => Some(50.0),
+            "minecraft:oak_wood" => Some(10.0),
             _ => None,
         }
     }
@@ -2141,7 +2156,7 @@ fn a_colonist_works_a_break_order_with_the_right_tool() {
     let mut m = Mock::default();
     let mut camp = camp_with(1, &mut m);
     m.blocks.insert([3, 64, 3], BlockView::Block { id: "minecraft:stone".into(), mature: false });
-    let kind = BlockOrderKind::Break { expect: "minecraft:stone".into(), tool: Some(ToolKind::Pickaxe) };
+    let kind = BlockOrderKind::Break { expect: "minecraft:stone".into() };
     camp.add_block_order(&m, 7, [3, 64, 3], kind).unwrap();
     run(&mut camp, &mut m, 200, |_, _| false);
     assert!(m.broken.is_empty(), "no pickaxe yet, nothing broken");
@@ -2160,7 +2175,7 @@ fn a_block_order_breaks_at_vanilla_pace_for_the_tool_in_hand() {
         let mut camp = camp_with(1, &mut m);
         m.blocks.insert([3, 64, 3], BlockView::Block { id: "minecraft:stone".into(), mature: false });
         stock(&mut m, tool, 1);
-        camp.add_block_order(&m, 7, [3, 64, 3], BlockOrderKind::Break { expect: "minecraft:stone".into(), tool: Some(ToolKind::Pickaxe) }).unwrap();
+        camp.add_block_order(&m, 7, [3, 64, 3], BlockOrderKind::Break { expect: "minecraft:stone".into() }).unwrap();
         let mut n = 0u32;
         while m.broken.is_empty() && n < 3000 {
             camp.tick(&mut m);
@@ -2181,7 +2196,7 @@ fn a_cancelled_break_order_frees_the_colonist_and_leaves_the_block() {
     let mut camp = camp_with(1, &mut m);
     m.blocks.insert([3, 64, 3], BlockView::Block { id: "minecraft:stone".into(), mature: false });
     stock(&mut m, "minecraft:wooden_pickaxe", 1);
-    let id = camp.add_block_order(&m, 7, [3, 64, 3], BlockOrderKind::Break { expect: "minecraft:stone".into(), tool: Some(ToolKind::Pickaxe) }).unwrap();
+    let id = camp.add_block_order(&m, 7, [3, 64, 3], BlockOrderKind::Break { expect: "minecraft:stone".into() }).unwrap();
     assert!(camp.cancel_block_order(id));
     run(&mut camp, &mut m, 600, |_, _| false);
     assert!(m.broken.is_empty(), "{:?}", m.broken);
@@ -2195,7 +2210,7 @@ fn a_break_order_is_dropped_when_another_block_stands_there() {
     let mut camp = camp_with(1, &mut m);
     m.blocks.insert([3, 64, 3], BlockView::Block { id: "minecraft:granite".into(), mature: false });
     stock(&mut m, "minecraft:wooden_pickaxe", 1);
-    camp.add_block_order(&m, 7, [3, 64, 3], BlockOrderKind::Break { expect: "minecraft:stone".into(), tool: Some(ToolKind::Pickaxe) }).unwrap();
+    camp.add_block_order(&m, 7, [3, 64, 3], BlockOrderKind::Break { expect: "minecraft:stone".into() }).unwrap();
     run(&mut camp, &mut m, 600, |_, _| false);
     assert!(m.broken.is_empty(), "{:?}", m.broken);
     assert!(camp.block_orders.is_empty(), "the stale order was forgotten");
@@ -4441,7 +4456,7 @@ fn block_orders_check_rank_claim_and_duplicates() {
     use super::jobs::BlockOrderKind;
     let mut m = Mock::default();
     let mut camp = camp_with(0, &mut m);
-    let brk = || BlockOrderKind::Break { expect: "minecraft:stone".into(), tool: Some(ToolKind::Pickaxe) };
+    let brk = || BlockOrderKind::Break { expect: "minecraft:stone".into() };
     let put = || BlockOrderKind::Place { item: "minecraft:cobblestone".into(), block: String::new() };
     stone_at(&mut m, [1, 64, 1]);
     stone_at(&mut m, [2, 64, 1]);
@@ -4449,7 +4464,7 @@ fn block_orders_check_rank_claim_and_duplicates() {
     assert!(matches!(camp.add_block_order(&m, 7, [1, 64, 1], put()), Err(Reason::Refused(_))));
     assert!(matches!(camp.add_block_order(&m, 2, [2, 64, 1], brk()), Err(Reason::Protected)));
     assert!(matches!(camp.add_block_order(&m, 7, [100_000, 64, 0], brk()), Err(Reason::Protected)));
-    assert!(matches!(camp.add_block_order(&m, 7, [3, 64, 1], BlockOrderKind::Break { expect: "minecraft:bedrock".into(), tool: None }), Err(Reason::Refused(_))));
+    assert!(matches!(camp.add_block_order(&m, 7, [3, 64, 1], BlockOrderKind::Break { expect: "minecraft:bedrock".into() }), Err(Reason::Refused(_))));
     assert!(camp.cancel_block_order(id) && !camp.cancel_block_order(id));
 }
 
@@ -4473,7 +4488,7 @@ fn legacy_break_order_without_state_is_retired_even_when_unloaded() {
     let mut camp = camp_with(0, &mut m);
     let p = [3, 64, 3];
     stone_at(&mut m, p);
-    let kind = || BlockOrderKind::Break { expect: "minecraft:stone".into(), tool: None };
+    let kind = || BlockOrderKind::Break { expect: "minecraft:stone".into() };
     let id = camp.add_block_order(&m, 7, p, kind()).unwrap();
     let mut saved: serde_json::Value = serde_json::from_str(&camp::encode(&camp)).unwrap();
     saved["block_orders"][0].as_object_mut().unwrap().remove("expected_state");
@@ -4491,7 +4506,7 @@ fn block_orders_refuse_huts_halls_storage_and_staged_cells() {
     use super::jobs::BlockOrderKind;
     let mut m = Mock::default();
     let mut camp = camp_with(0, &mut m);
-    let brk = |id: &str| BlockOrderKind::Break { expect: id.into(), tool: None };
+    let brk = |id: &str| BlockOrderKind::Break { expect: id.into() };
     for (p, id) in [([2, 64, 2], "foundry_settlements:hut_builder"), ([2, 64, 3], "foundry_settlements:town_hall"), ([3, 64, 2], "minecraft:stone"), ([3, 64, 3], "minecraft:stone"), ([4, 64, 2], "minecraft:stone")] {
         m.blocks.insert(p, BlockView::Block { id: id.into(), mature: false });
     }
@@ -4525,7 +4540,7 @@ fn a_filled_container_needs_the_open_container_right() {
     camp.permissions.set_rank(2, Rank::Friend);
     camp.permissions.set(Rank::Friend, Action::BreakBlocks, true).unwrap();
     camp.permissions.set(Rank::Friend, Action::OpenContainer, false).unwrap();
-    let kind = || BlockOrderKind::Break { expect: "minecraft:chest".into(), tool: Some(ToolKind::Axe) };
+    let kind = || BlockOrderKind::Break { expect: "minecraft:chest".into() };
     assert!(matches!(camp.add_block_order(&m, 2, [3, 64, 3], kind()), Err(Reason::Protected)));
     camp.permissions.set(Rank::Friend, Action::OpenContainer, true).unwrap();
     assert!(camp.add_block_order(&m, 2, [3, 64, 3], kind()).is_ok());
@@ -4536,10 +4551,10 @@ fn a_slow_dig_still_finishes() {
     use super::jobs::BlockOrderKind;
     let mut m = Mock::default();
     let mut camp = camp_with(1, &mut m);
-    stone_at(&mut m, [3, 64, 3]);
-    camp.add_block_order(&m, 7, [3, 64, 3], BlockOrderKind::Break { expect: "minecraft:stone".into(), tool: None }).unwrap();
+    m.blocks.insert([3, 64, 3], BlockView::Block { id: "minecraft:oak_wood".into(), mature: false });
+    camp.add_block_order(&m, 7, [3, 64, 3], BlockOrderKind::Break { expect: "minecraft:oak_wood".into() }).unwrap();
     let done = run(&mut camp, &mut m, 3000, |_, m| m.broken == vec![[3, 64, 3]]);
-    assert!(done, "bare hands on stone never broke it: {}", camp.colonists[0].status);
+    assert!(done, "bare hands on wood never broke it: {}", camp.colonists[0].status);
 }
 
 #[test]
@@ -4585,7 +4600,7 @@ fn block_order_rechecks_restrictions_and_full_state() {
     let p = [3, 64, 3];
     stone_at(&mut m, p);
     m.block_states.insert(p, Some("minecraft:stone[axis=x]".into()));
-    let kind = || BlockOrderKind::Break { expect: "minecraft:stone".into(), tool: None };
+    let kind = || BlockOrderKind::Break { expect: "minecraft:stone".into() };
     let id = camp.add_block_order(&m, 7, p, kind()).unwrap();
     assert!(camp.block_order_open(id, &m).is_ok());
     m.block_states.insert(p, Some("minecraft:stone[axis=y]".into()));
@@ -4622,4 +4637,110 @@ fn restricted_zone_stops_an_active_block_order() {
     run(&mut camp, &mut m, 600, |_, _| false);
     assert_eq!(m.block(p), BlockView::Air);
     assert_eq!(in_stock(&m, "minecraft:cobblestone"), 1);
+}
+
+#[test]
+fn a_huge_area_order_is_refused_before_any_cell_is_made() {
+    use super::work::order_area;
+    let (min, max) = (i32::MIN, i32::MAX);
+    assert_eq!(order_area([min, min, min], [max, max, max]), Err(i64::MAX));
+    // Extents of 2^32 by 2^32: the unchecked product wrapped to 0.
+    assert_eq!(order_area([min, min, 0], [max, max, 0]), Err(i64::MAX));
+    assert_eq!(order_area([min, 0, 0], [max, 0, 0]), Err(1 << 32));
+    assert_eq!(order_area([0, 0, 0], [64, 0, 0]), Err(65));
+    assert_eq!(order_area([3, 3, 3], [0, 0, 0]).map(|c| c.len()), Ok(64));
+    assert_eq!(order_area([max, max, max], [max, max, max]), Ok(vec![[max, max, max]]));
+}
+
+#[test]
+fn break_rules_give_each_block_its_tool_and_tier() {
+    use super::dig_time::{BreakRule, break_rule};
+    use super::ores::ToolTier::{Diamond, Iron, Wood};
+    let m = Mock::default();
+    let rule = |block: &str| break_rule(&m, &format!("minecraft:{block}"));
+    let is = |tool, drop_tier| BreakRule { tool, drop_tier };
+    let pick = Some(ToolKind::Pickaxe);
+    for block in ["stone", "iron_door", "ender_chest", "nether_brick_fence"] {
+        assert_eq!(rule(block), is(pick, Some(Wood)), "{block}");
+    }
+    assert_eq!(rule("obsidian"), is(pick, Some(Diamond)));
+    assert_eq!(rule("diamond_ore"), is(pick, Some(Iron)));
+    for block in ["chest", "oak_fence", "oak_stairs", "melon"] {
+        assert_eq!(rule(block), is(Some(ToolKind::Axe), None), "{block}");
+    }
+    assert_eq!(rule("hay_block"), is(Some(ToolKind::Hoe), None));
+    assert_eq!(rule("cobweb"), is(Some(ToolKind::Shears), Some(Wood)));
+    assert_eq!(rule("white_wool"), is(None, None));
+}
+
+#[test]
+fn an_obsidian_order_waits_for_a_diamond_pickaxe() {
+    use super::jobs::BlockOrderKind;
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    m.blocks.insert([3, 64, 3], BlockView::Block { id: "minecraft:obsidian".into(), mature: false });
+    stock(&mut m, "minecraft:stone_pickaxe", 1);
+    camp.add_block_order(&m, 7, [3, 64, 3], BlockOrderKind::Break { expect: "minecraft:obsidian".into() }).unwrap();
+    run(&mut camp, &mut m, 600, |_, _| false);
+    assert!(m.broken.is_empty(), "a stone pickaxe broke obsidian");
+    stock(&mut m, "minecraft:diamond_pickaxe", 1);
+    let done = run(&mut camp, &mut m, 4000, |_, m| m.broken == vec![[3, 64, 3]]);
+    assert!(done, "{}", camp.colonists[0].status);
+}
+
+#[test]
+fn an_order_needing_no_tool_for_drops_does_not_wait_for_one() {
+    use super::jobs::BlockOrderKind;
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    m.blocks.insert([3, 64, 3], BlockView::Block { id: "minecraft:hay_block".into(), mature: false });
+    camp.add_block_order(&m, 7, [3, 64, 3], BlockOrderKind::Break { expect: "minecraft:hay_block".into() }).unwrap();
+    let done = run(&mut camp, &mut m, 4000, |_, m| m.broken == vec![[3, 64, 3]]);
+    assert!(done, "{}", camp.colonists[0].status);
+}
+
+#[test]
+fn a_fence_line_order_survives_a_neighbour_break() {
+    use super::jobs::BlockOrderKind;
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    let line: [Pos; 3] = [[3, 64, 3], [4, 64, 3], [5, 64, 3]];
+    let fence = |east: bool, west: bool| Some(format!("minecraft:oak_fence[east={east},north=false,south=false,waterlogged=false,west={west}]"));
+    for (p, (e, w)) in line.into_iter().zip([(true, false), (true, true), (false, true)]) {
+        m.blocks.insert(p, BlockView::Block { id: "minecraft:oak_fence".into(), mature: false });
+        m.block_states.insert(p, fence(e, w));
+    }
+    let ids: Vec<u32> = line.into_iter().map(|p| camp.add_block_order(&m, 7, p, BlockOrderKind::Break { expect: "minecraft:oak_fence".into() }).unwrap()).collect();
+    m.blocks.insert(line[0], BlockView::Air);
+    m.block_states.remove(&line[0]);
+    m.block_states.insert(line[1], fence(true, false));
+    assert!(camp.block_order_open(ids[1], &m).is_ok() && camp.block_order_open(ids[2], &m).is_ok());
+    let done = run(&mut camp, &mut m, 4000, |c, _| c.block_orders.is_empty());
+    assert!(done && m.broken.contains(&line[1]) && m.broken.contains(&line[2]), "{:?} / {}", m.broken, camp.colonists[0].status);
+}
+
+#[test]
+fn a_block_order_ignores_state_that_neighbours_and_time_change() {
+    use super::jobs::BlockOrderKind;
+    let mut m = Mock::default();
+    let mut camp = camp_with(0, &mut m);
+    let p = [3, 64, 3];
+    let mut survives = |before: &str, after: &str| {
+        let id = before.split('[').next().unwrap().to_owned();
+        m.blocks.insert(p, BlockView::Block { id: id.clone(), mature: false });
+        m.block_states.insert(p, Some(before.into()));
+        let order = camp.add_block_order(&m, 7, p, BlockOrderKind::Break { expect: id }).unwrap();
+        m.block_states.insert(p, Some(after.into()));
+        let open = camp.block_order_open(order, &m).is_ok();
+        camp.cancel_block_order(order);
+        open
+    };
+    assert!(survives("minecraft:oak_door[facing=east,half=lower,open=false]", "minecraft:oak_door[facing=east,half=lower,open=true]"));
+    assert!(survives("minecraft:wheat[age=2]", "minecraft:wheat[age=7]"));
+    assert!(survives("minecraft:redstone_ore[lit=false]", "minecraft:redstone_ore[lit=true]"));
+    assert!(survives("minecraft:oak_leaves[distance=1,persistent=true]", "minecraft:oak_leaves[distance=7,persistent=true]"));
+    assert!(survives("minecraft:oak_stairs[facing=east,half=bottom,shape=straight]", "minecraft:oak_stairs[facing=east,half=bottom,shape=inner_left]"));
+    assert!(survives("minecraft:chest[facing=east,type=left]", "minecraft:chest[facing=east,type=single]"));
+    assert!(!survives("minecraft:oak_slab[type=bottom]", "minecraft:oak_slab[type=double]"));
+    assert!(!survives("minecraft:furnace[facing=east,lit=false]", "minecraft:furnace[facing=west,lit=false]"));
 }

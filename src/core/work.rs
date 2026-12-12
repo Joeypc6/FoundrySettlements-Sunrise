@@ -4,6 +4,8 @@
 
 use super::body::{ADVANCED_MEDICINE, Body, HERBAL_MEDICINE, INDUSTRIAL_MEDICINE, Medicine};
 use super::camp::{Camp, TaskKind, ZoneKind, block_of};
+use super::dig_time::break_rule;
+use super::ores::ToolTier;
 use super::jobs::{Action, BlockOrder, BlockOrderKind, Detail, Job, JobKey, Stage, dig_ticks, dig_tool};
 use super::permissions::Action as Perm;
 use super::medical_policy::MedicinePolicy;
@@ -209,6 +211,39 @@ const TOOL_MATERIALS: [&str; 3] = ["minecraft:iron_ingot", "minecraft:cobbleston
 /// Most targeted block orders a colony holds at once.
 pub const MAX_BLOCK_ORDERS: usize = 64;
 
+/// The cells of the box spanned by corners `a` and `b`, or its block count when over the order limit.
+pub fn order_area(a: Pos, b: Pos) -> Result<Vec<Pos>, i64> {
+    let lo: Pos = std::array::from_fn(|i| a[i].min(b[i]));
+    let hi: Pos = std::array::from_fn(|i| a[i].max(b[i]));
+    let volume = (0..3).try_fold(1i64, |v, i| v.checked_mul(i64::from(hi[i]) - i64::from(lo[i]) + 1)).unwrap_or(i64::MAX);
+    if volume > MAX_BLOCK_ORDERS as i64 {
+        return Err(volume);
+    }
+    let mut cells = Vec::with_capacity(volume as usize);
+    for y in lo[1]..=hi[1] {
+        for x in lo[0]..=hi[0] {
+            for z in lo[2]..=hi[2] {
+                cells.push([x, y, z]);
+            }
+        }
+    }
+    Ok(cells)
+}
+
+/// The properties that say which block was placed; neighbours, time and use change the rest.
+const IDENTITY_PROPS: [&str; 8] = ["axis", "facing", "half", "type", "face", "hinge", "part", "rotation"];
+
+/// A state string's block id and identity properties (a chest's single/left/right `type` follows its neighbour).
+fn identity_state(state: &str) -> (&str, Vec<&str>) {
+    let (id, props) = state.split_once('[').unwrap_or((state, ""));
+    let identity = props
+        .trim_end_matches(']')
+        .split(',')
+        .filter(|p| p.split_once('=').is_some_and(|(k, v)| IDENTITY_PROPS.contains(&k) && !(k == "type" && matches!(v, "single" | "left" | "right"))))
+        .collect();
+    (id, identity)
+}
+
 /// How a block order stands against the live block at its position.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OrderState {
@@ -245,7 +280,7 @@ fn live_order_state(order: &BlockOrder, w: &dyn World) -> OrderState {
         return state;
     }
     match (order.expected_state.as_ref(), w.block_state(order.pos)) {
-        (Some(expected), Some(actual)) if *expected == actual => OrderState::Open,
+        (Some(expected), Some(actual)) if identity_state(expected) == identity_state(&actual) => OrderState::Open,
         (Some(_), Some(_)) => OrderState::Stale,
         _ => OrderState::Waiting,
     }
@@ -343,8 +378,21 @@ impl Camp {
             if self.block_order_open(o.id, w).is_err() {
                 continue;
             }
-            board.push(Job { key: JobKey::BlockOrder { order: o.id }, at: o.pos, urgent: false, detail: Detail::BlockOrder { kind: o.kind.clone() } });
+            let tool = match &o.kind {
+                BlockOrderKind::Break { expect } => break_rule(w, expect).tool,
+                BlockOrderKind::Place { .. } => None,
+            };
+            board.push(Job { key: JobKey::BlockOrder { order: o.id }, at: o.pos, urgent: false, detail: Detail::BlockOrder { kind: o.kind.clone(), tool } });
         }
+    }
+
+    /// Whether colonist `i` holds or carries a tool of `kind`, or stock has one.
+    fn has_tool(&self, i: usize, w: &dyn World, kind: ToolKind, cargo: &Counts) -> bool {
+        let id = self.colonists[i].id;
+        let here = w.colonist_pos(id).map(block_of).unwrap_or(self.center);
+        w.equipment(id).get(&Slot::MainHand).is_some_and(|h| kind.matches(h))
+            || cargo.keys().any(|k| kind.matches(k))
+            || self.source_where(w, here, |k| kind.matches(k)).is_some()
     }
 
     /// Lumber, mining, smithing, guarding, doctoring, research, ranching and machine jobs.
@@ -893,20 +941,22 @@ impl Camp {
                 let stand = self.stand_spot(w, at, [at[0] + 2, at[1] + 1, at[2]], i);
                 stages.push(Stage::timed(stand, Action::Break { pos: at, tool: Some(*tool) }, *ticks));
             }
-            Detail::BlockOrder { kind } => {
+            Detail::BlockOrder { kind, .. } => {
                 let JobKey::BlockOrder { order } = job.key else { return Err(Reason::Refused("not a block order".into())) };
                 self.block_order_open(order, w)?;
                 match kind {
-                    BlockOrderKind::Break { tool, .. } => {
+                    BlockOrderKind::Break { expect } => {
+                        let rule = break_rule(w, expect);
+                        // A tool the drops need is waited for; a faster one is taken only if the colony has it.
+                        let tool = rule.tool.filter(|k| rule.drop_tier.is_some() || (w.hardness(at) != Some(0.0) && self.has_tool(i, w, *k, cargo)));
                         if let Some(tool) = tool {
-                            if let Some(tier) = w.block(at).id().and_then(super::ores::min_tool_tier) {
-                                self.fetch_tool_tier(i, w, *tool, tier, cargo, stages, reserved)?;
-                            } else {
-                                self.fetch_tool(i, w, *tool, cargo, stages, reserved)?;
+                            match rule.drop_tier.filter(|t| *t > ToolTier::Wood) {
+                                Some(tier) => self.fetch_tool_tier(i, w, tool, tier, cargo, stages, reserved)?,
+                                None => self.fetch_tool(i, w, tool, cargo, stages, reserved)?,
                             }
                         }
                         let stand = self.stand_spot(w, at, [at[0] + 2, at[1] + 1, at[2]], i);
-                        stages.push(Stage::timed(stand, Action::Break { pos: at, tool: *tool }, self.build_dwell(i, true)));
+                        stages.push(Stage::timed(stand, Action::Break { pos: at, tool }, self.build_dwell(i, true)));
                     }
                     BlockOrderKind::Place { item, block } => {
                         self.fetch(w, item, 1, at, cargo, stages, reserved)?;
@@ -1094,7 +1144,7 @@ mod block_order_tests {
     }
 
     fn brk() -> BlockOrderKind {
-        BlockOrderKind::Break { expect: "minecraft:stone".into(), tool: Some(ToolKind::Pickaxe) }
+        BlockOrderKind::Break { expect: "minecraft:stone".into() }
     }
 
     fn put() -> BlockOrderKind {

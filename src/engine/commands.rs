@@ -94,9 +94,6 @@ fn with_camp_claims(host: &mut dyn ServerHost, source: &CommandSource, f: impl F
     })
 }
 
-/// The most blocks one area order may cover (the colony holds at most this many block orders).
-const ORDER_AREA_MAX: i64 = crate::core::work::MAX_BLOCK_ORDERS as i64;
-
 /// The block the player looks at within reach and the face it is seen from, as a cell offset.
 fn aimed_block(host: &dyn ServerHost, source: &CommandSource) -> Option<([i32; 3], [i32; 3])> {
     let player = player_of(source).ok()?;
@@ -128,22 +125,9 @@ fn aimed_block(host: &dyn ServerHost, source: &CommandSource) -> Option<([i32; 3
 fn order_cells(host: &dyn ServerHost, source: &CommandSource, cmd: &CommandInvocation, place: bool) -> Result<Vec<[i32; 3]>, Box<Text>> {
     let from = pos(cmd, "from");
     match (from, pos(cmd, "to")) {
-        (Some(a), Some(b)) => {
-            let (lo, hi) = (std::array::from_fn::<i32, 3, _>(|i| a[i].min(b[i])), std::array::from_fn::<i32, 3, _>(|i| a[i].max(b[i])));
-            let volume: i64 = (0..3).map(|i| (hi[i] - lo[i]) as i64 + 1).product();
-            if volume > ORDER_AREA_MAX {
-                return Err(Box::new(tr!("message.foundry_settlements.order_area_big", "That area holds %s blocks; the limit is %s.", volume, ORDER_AREA_MAX)));
-            }
-            let mut cells = Vec::new();
-            for y in lo[1]..=hi[1] {
-                for x in lo[0]..=hi[0] {
-                    for z in lo[2]..=hi[2] {
-                        cells.push([x, y, z]);
-                    }
-                }
-            }
-            Ok(cells)
-        }
+        (Some(a), Some(b)) => crate::core::work::order_area(a, b).map_err(|volume| {
+            Box::new(tr!("message.foundry_settlements.order_area_big", "That area holds %s blocks; the limit is %s.", volume, crate::core::work::MAX_BLOCK_ORDERS as i64))
+        }),
         (Some(a), None) => Ok(vec![a]),
         _ => match aimed_block(host, source) {
             Some((at, normal)) if place => Ok(vec![[at[0] + normal[0], at[1] + normal[1], at[2] + normal[2]]]),
@@ -171,8 +155,7 @@ fn block_order(host: &mut dyn ServerHost, source: &CommandSource, cells: Vec<[i3
                 (_, BlockView::Unloaded) => Err(tr!("message.foundry_settlements.order_unloaded", "That block is not loaded.")),
                 (None, BlockView::Air) => Err(tr!("message.foundry_settlements.order_nothing", "There is nothing to break there.")),
                 (None, BlockView::Block { id, .. }) => {
-                    let tool = if w.hardness(at) == Some(0.0) { None } else { crate::core::dig_time::break_tool(&id).0 };
-                    Ok(BlockOrderKind::Break { tool, expect: id })
+                    Ok(BlockOrderKind::Break { expect: id })
                 }
                 (Some(_), BlockView::Block { .. }) => Err(tr!("message.foundry_settlements.order_occupied", "That cell is not empty.")),
                 (Some(item), BlockView::Air) => Ok(BlockOrderKind::Place { item: item.clone(), block: String::new() }),

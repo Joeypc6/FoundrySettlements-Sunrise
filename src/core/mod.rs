@@ -935,6 +935,10 @@ pub trait World {
     fn block(&self, p: Pos) -> BlockView;
     /// Canonical block state at a loaded position, or None when unavailable.
     fn block_state(&self, _p: Pos) -> Option<String> { None }
+    /// Whether block `id` is in the block tag `tag`.
+    fn block_tagged(&self, _block: &str, _tag: &str) -> bool { false }
+    /// Whether block `id` drops nothing without a correct tool.
+    fn requires_correct_tool(&self, _block: &str) -> bool { false }
     /// The block at `p` as a walker meets it (collision shape, doors, ladders); `None` when only the id is known.
     fn walk_cell(&self, _p: Pos) -> Option<pathing::Cell> { None }
     /// Sets the corpse marker [`corpses::BLOCK`] on a free floor cell at or next to `pos`

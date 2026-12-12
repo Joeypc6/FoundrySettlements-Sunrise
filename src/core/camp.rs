@@ -4117,10 +4117,7 @@ impl Camp {
                 self.block_order_guard(i, w, *pos)?;
                 let before = w.block(*pos).id().map(str::to_owned);
                 let held = match tool {
-                    Some(kind) => match before.as_deref().and_then(super::ores::min_tool_tier) {
-                        Some(tier) => Some(self.ready_tool_tier(id, w, *kind, tier)?),
-                        None => Some(self.ready_tool(id, w, *kind)?),
-                    },
+                    Some(kind) => Some(self.ready_break_tool(i, w, *kind, before.as_deref())?),
                     None => None,
                 };
                 let chop = matches!(self.colonists[i].task.as_ref().map(|t| &t.kind), Some(TaskKind::Job(JobKey::Chop { .. })));
@@ -4386,14 +4383,28 @@ impl Camp {
         let id = self.colonists[i].id;
         let block = w.block(*pos).id().map(str::to_owned)?;
         let held = match tool {
-            Some(kind) => match super::ores::min_tool_tier(&block) {
-                Some(tier) => self.ready_tool_tier(id, w, *kind, tier).ok(),
-                None => self.ready_tool(id, w, *kind).ok(),
-            },
+            Some(kind) => self.ready_break_tool(i, w, *kind, Some(&block)).ok(),
             None => None,
         };
         let env = w.dig_env(id, *pos, held.as_deref())?;
-        super::dig_time::progress_per_tick(&block, held.as_deref(), &env)
+        super::dig_time::progress_per_tick(super::dig_time::break_rule(w, &block), held.as_deref(), &env)
+    }
+
+    /// Puts in hand the `kind` tool that breaks `block`: a block order by its break rule, other digs by the ore tier.
+    fn ready_break_tool(&mut self, i: usize, w: &mut dyn World, kind: ToolKind, block: Option<&str>) -> Result<String, Reason> {
+        let id = self.colonists[i].id;
+        let ordered = matches!(self.colonists[i].task.as_ref().map(|t| &t.kind), Some(TaskKind::Job(JobKey::BlockOrder { .. })));
+        let tier = block.and_then(|b| {
+            if ordered {
+                super::dig_time::break_rule(w, b).drop_tier.filter(|t| *t > super::ores::ToolTier::Wood)
+            } else {
+                super::ores::min_tool_tier(b)
+            }
+        });
+        match tier {
+            Some(tier) => self.ready_tool_tier(id, w, kind, tier),
+            None => self.ready_tool(id, w, kind),
+        }
     }
 
     /// A block order that no longer stands: the colonist gives it up and stores what it fetched for it.
@@ -5845,7 +5856,7 @@ fn job_tool(detail: &Detail) -> Option<ToolKind> {
     match detail {
         Detail::Dig { tool, .. } => Some(*tool),
         Detail::Clear { tool } => *tool,
-        Detail::BlockOrder { kind: super::jobs::BlockOrderKind::Break { tool, .. } } => *tool,
+        Detail::BlockOrder { tool, .. } => *tool,
         Detail::Chop { .. } => Some(ToolKind::Axe),
         Detail::Till => Some(ToolKind::Hoe),
         Detail::Shear => Some(ToolKind::Shears),
@@ -5869,7 +5880,7 @@ pub fn still_open(job: &Job, w: &dyn World) -> bool {
         Detail::Plant { .. } | Detail::Replant { .. } => w.block([job.at[0], job.at[1] + 1, job.at[2]]) == BlockView::Air,
         Detail::Harvest => matches!(w.block(job.at), BlockView::Block { mature: true, .. }),
         Detail::Clear { .. } | Detail::Chop { .. } | Detail::Dig { .. } => matches!(w.block(job.at), BlockView::Block { .. }),
-        Detail::BlockOrder { kind } => super::work::block_order_state(kind, w.block(job.at)) == super::work::OrderState::Open,
+        Detail::BlockOrder { kind, .. } => super::work::block_order_state(kind, w.block(job.at)) == super::work::OrderState::Open,
         Detail::Till => matches!(w.block(job.at).id(), Some("minecraft:dirt" | "minecraft:grass_block")),
         Detail::Tidy { block, .. } => w.block(job.at).id() == Some(block.as_str()),
         Detail::Revive => w.block(job.at).id() == Some(super::corpses::BLOCK),
@@ -5898,8 +5909,8 @@ pub fn describe(job: &Job) -> Line {
         Detail::Chop { .. } => line!("job.foundry_settlements.chop", "Fell tree at %s", at(job.at)),
         Detail::Replant { sapling } => line!("job.foundry_settlements.plant", "Plant %s", short(sapling)),
         Detail::Dig { .. } => line!("job.foundry_settlements.dig", "Dig %s", at(job.at)),
-        Detail::BlockOrder { kind: super::jobs::BlockOrderKind::Break { expect, .. } } => line!("job.foundry_settlements.break_order", "Break %s at %s", short(expect), at(job.at)),
-        Detail::BlockOrder { kind: super::jobs::BlockOrderKind::Place { item, .. } } => line!("job.foundry_settlements.place_order", "Place %s at %s", short(item), at(job.at)),
+        Detail::BlockOrder { kind: super::jobs::BlockOrderKind::Break { expect }, .. } => line!("job.foundry_settlements.break_order", "Break %s at %s", short(expect), at(job.at)),
+        Detail::BlockOrder { kind: super::jobs::BlockOrderKind::Place { item, .. }, .. } => line!("job.foundry_settlements.place_order", "Place %s at %s", short(item), at(job.at)),
         Detail::SmeltLoad { ore, .. } => line!("job.foundry_settlements.smelt", "Smelt %s", short(ore)),
         Detail::SmeltUnload { output, .. } => line!("job.foundry_settlements.store", "Store %s", short(output)),
         Detail::Craft { recipe } | Detail::Prepare { recipe, .. } => line!("job.foundry_settlements.craft", "Craft %s", short(&recipe.output)),

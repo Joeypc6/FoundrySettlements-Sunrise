@@ -179,8 +179,8 @@ impl JobKey {
 /// What a targeted block order does at its position.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum BlockOrderKind {
-    /// Break the block `expect` that stands there now, with `tool` in hand (None: bare hands).
-    Break { expect: String, tool: Option<ToolKind> },
+    /// Break the block `expect` that stands there now.
+    Break { expect: String },
     /// Set `item` down as `block` (empty: the item's own block) in the empty cell.
     Place { item: String, block: String },
 }
@@ -218,7 +218,7 @@ pub enum Detail {
     /// Dig the block out; `tool`: what it needs to drop itself.
     Clear { tool: Option<ToolKind> },
     /// A targeted block order; the world is rechecked when it is staged and again when it runs.
-    BlockOrder { kind: BlockOrderKind },
+    BlockOrder { kind: BlockOrderKind, tool: Option<ToolKind> },
     /// Set the block at `pos` back the way it stood (a repair order's turned block; no item).
     Turn { pos: Pos },
     Deliver { item: String, count: u32, to: Pos },

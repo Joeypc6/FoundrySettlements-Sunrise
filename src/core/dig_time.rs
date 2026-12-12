@@ -1,7 +1,7 @@
 //! Foundry-side replica of vanilla block-break timing (`Player.getDestroySpeed` and `BlockState.getDestroyProgress`).
 
 use super::ores::{ToolTier, min_tool_tier, pickaxe_tier};
-use super::{ToolKind, short};
+use super::{ToolKind, World, short};
 
 /// What the world says about one colonist breaking one block.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -29,19 +29,36 @@ impl DigEnv {
     }
 }
 
-/// The tool that digs `block` fastest, and whether the block drops nothing without the right tool tier.
-pub fn break_tool(block: &str) -> (Option<ToolKind>, bool) {
-    let path = short(block);
-    if super::jobs::dig_tool(block) == ToolKind::Shovel {
-        return (Some(ToolKind::Shovel), false);
-    }
-    if path.ends_with("_log") || path.ends_with("_wood") || path.ends_with("_planks") || path.contains("fence") || path.contains("chest") || path.contains("crafting_table") || path.ends_with("_door") || path.contains("bookshelf") {
-        return (Some(ToolKind::Axe), false);
-    }
-    if path.ends_with("_leaves") || path.ends_with("_wool") || path.ends_with("glass") {
-        return (None, false);
-    }
-    (Some(ToolKind::Pickaxe), true)
+/// How a block is broken: the one answer ordering, fetching, acting and timing share.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BreakRule {
+    /// The tool that digs it fastest (None: bare hands are as good).
+    pub tool: Option<ToolKind>,
+    /// The fewest tier of that tool the block drops with (None: it drops whatever breaks it).
+    pub drop_tier: Option<ToolTier>,
+}
+
+const MINEABLE: [(ToolKind, &str); 4] = [
+    (ToolKind::Pickaxe, "minecraft:mineable/pickaxe"),
+    (ToolKind::Axe, "minecraft:mineable/axe"),
+    (ToolKind::Shovel, "minecraft:mineable/shovel"),
+    (ToolKind::Hoe, "minecraft:mineable/hoe"),
+];
+
+/// Reads the block's `mineable/*` and `needs_*_tool` tags; Foundry's ore rows name their own tier.
+pub fn break_rule(w: &dyn World, block: &str) -> BreakRule {
+    let ore = min_tool_tier(block);
+    let needs_tool = ore.is_some() || w.requires_correct_tool(block);
+    let mineable = MINEABLE.iter().find(|(_, tag)| w.block_tagged(block, tag)).map(|(kind, _)| *kind);
+    // Cobweb needs a tool and carries no mineable tag.
+    let tool = mineable.or_else(|| ore.map(|_| ToolKind::Pickaxe)).or(needs_tool.then_some(ToolKind::Shears));
+    let tagged_tier = || {
+        [ToolTier::Diamond, ToolTier::Iron, ToolTier::Stone]
+            .into_iter()
+            .find(|t| t.vanilla_tag().is_some_and(|tag| w.block_tagged(block, tag)))
+            .unwrap_or(ToolTier::Wood)
+    };
+    BreakRule { tool, drop_tier: needs_tool.then(|| ore.unwrap_or_else(tagged_tier)) }
 }
 
 /// The mining speed of a tool item by material (vanilla tool tiers).
@@ -61,33 +78,17 @@ pub fn tool_speed(item: &str) -> f32 {
     }
 }
 
-/// The fewest tool tier whose drops the block needs.
-fn needed_tier(block: &str) -> ToolTier {
-    if let Some(t) = min_tool_tier(block) {
-        return t;
-    }
-    match short(block) {
-        "obsidian" | "crying_obsidian" | "respawn_anchor" | "ancient_debris" | "netherite_block" => ToolTier::Diamond,
-        "diamond_block" | "emerald_block" | "gold_block" | "redstone_block" => ToolTier::Iron,
-        "iron_block" | "lapis_block" => ToolTier::Stone,
-        _ => ToolTier::Wood,
-    }
-}
-
-/// Damage per tick `held` (the tool item in hand, if any) deals to `block` in `env`: 1.0 or more breaks it
-/// in one tick. None when the block cannot be broken.
-pub fn progress_per_tick(block: &str, held: Option<&str>, env: &DigEnv) -> Option<f32> {
+/// Damage per tick `held` (the tool item in hand, if any) deals to a block of `rule` in `env`: 1.0 or more
+/// breaks it in one tick. None when the block cannot be broken.
+pub fn progress_per_tick(rule: BreakRule, held: Option<&str>, env: &DigEnv) -> Option<f32> {
     if env.hardness < 0.0 {
         return None;
     }
-    let (kind, needs_tool) = break_tool(block);
-    let tool = held.filter(|h| kind.is_some_and(|k| k.matches(h)));
+    let tool = held.filter(|h| rule.tool.is_some_and(|k| k.matches(h)));
     let mut speed = tool.map_or(1.0, tool_speed);
-    let right_tier = match tool {
-        Some(t) => kind != Some(ToolKind::Pickaxe) || pickaxe_tier(t).is_some_and(|tier| tier >= needed_tier(block)),
-        None => false,
-    };
-    let correct = if needs_tool || min_tool_tier(block).is_some() { right_tier } else { true };
+    let correct = rule.drop_tier.is_none_or(|need| {
+        tool.is_some_and(|t| rule.tool != Some(ToolKind::Pickaxe) || pickaxe_tier(t).is_some_and(|tier| tier >= need))
+    });
     if speed > 1.0 && env.efficiency > 0 {
         speed += (env.efficiency * env.efficiency + 1) as f32;
     }
@@ -109,9 +110,9 @@ pub fn progress_per_tick(block: &str, held: Option<&str>, env: &DigEnv) -> Optio
     Some(speed / env.hardness / if correct { 30.0 } else { 100.0 })
 }
 
-/// Whole ticks vanilla needs for `block` with `held` in `env` at constant conditions.
-pub fn ticks(block: &str, held: Option<&str>, env: &DigEnv) -> Option<u32> {
-    let p = progress_per_tick(block, held, env)?;
+/// Whole ticks vanilla needs for a block of `rule` with `held` in `env` at constant conditions.
+pub fn ticks(rule: BreakRule, held: Option<&str>, env: &DigEnv) -> Option<u32> {
+    let p = progress_per_tick(rule, held, env)?;
     Some(if p >= 1.0 { 1 } else { (1.0 / p - 1e-3).ceil() as u32 })
 }
 
@@ -119,41 +120,47 @@ pub fn ticks(block: &str, held: Option<&str>, env: &DigEnv) -> Option<u32> {
 mod tests {
     use super::*;
 
-    fn t(block: &str, held: Option<&str>, hardness: f32) -> u32 {
+    const STONE: BreakRule = BreakRule { tool: Some(ToolKind::Pickaxe), drop_tier: Some(ToolTier::Wood) };
+    const OBSIDIAN: BreakRule = BreakRule { tool: Some(ToolKind::Pickaxe), drop_tier: Some(ToolTier::Diamond) };
+    const DIRT: BreakRule = BreakRule { tool: Some(ToolKind::Shovel), drop_tier: None };
+    const LOG: BreakRule = BreakRule { tool: Some(ToolKind::Axe), drop_tier: None };
+    const BARE: BreakRule = BreakRule { tool: None, drop_tier: None };
+
+    fn t(block: BreakRule, held: Option<&str>, hardness: f32) -> u32 {
         ticks(block, held, &DigEnv::plain(hardness)).unwrap()
     }
 
     #[test]
     fn stone_with_each_pickaxe_matches_vanilla() {
-        assert_eq!(t("minecraft:stone", Some("minecraft:wooden_pickaxe"), 1.5), 23);
-        assert_eq!(t("minecraft:stone", Some("minecraft:stone_pickaxe"), 1.5), 12);
-        assert_eq!(t("minecraft:stone", Some("minecraft:iron_pickaxe"), 1.5), 8);
-        assert_eq!(t("minecraft:stone", Some("minecraft:diamond_pickaxe"), 1.5), 6);
-        assert_eq!(t("minecraft:stone", Some("minecraft:golden_pickaxe"), 1.5), 4);
+        assert_eq!(t(STONE, Some("minecraft:wooden_pickaxe"), 1.5), 23);
+        assert_eq!(t(STONE, Some("minecraft:stone_pickaxe"), 1.5), 12);
+        assert_eq!(t(STONE, Some("minecraft:iron_pickaxe"), 1.5), 8);
+        assert_eq!(t(STONE, Some("minecraft:diamond_pickaxe"), 1.5), 6);
+        assert_eq!(t(STONE, Some("minecraft:golden_pickaxe"), 1.5), 4);
     }
 
     #[test]
     fn stone_by_hand_is_slow_and_wrong_for_drops() {
-        assert_eq!(t("minecraft:stone", None, 1.5), 150);
+        assert_eq!(t(STONE, None, 1.5), 150);
     }
 
     #[test]
     fn dirt_by_hand_and_with_a_shovel() {
-        assert_eq!(t("minecraft:dirt", None, 0.5), 15);
-        assert_eq!(t("minecraft:dirt", Some("minecraft:iron_shovel"), 0.5), 3);
-        assert_eq!(t("minecraft:dirt", Some("minecraft:diamond_shovel"), 0.5), 2);
+        assert_eq!(t(DIRT, None, 0.5), 15);
+        assert_eq!(t(DIRT, Some("minecraft:iron_shovel"), 0.5), 3);
+        assert_eq!(t(DIRT, Some("minecraft:diamond_shovel"), 0.5), 2);
     }
 
     #[test]
     fn obsidian_needs_a_diamond_pickaxe_to_be_fast() {
-        assert_eq!(t("minecraft:obsidian", Some("minecraft:diamond_pickaxe"), 50.0), 188);
-        assert_eq!(t("minecraft:obsidian", Some("minecraft:iron_pickaxe"), 50.0), 834);
+        assert_eq!(t(OBSIDIAN, Some("minecraft:diamond_pickaxe"), 50.0), 188);
+        assert_eq!(t(OBSIDIAN, Some("minecraft:iron_pickaxe"), 50.0), 834);
     }
 
     #[test]
     fn logs_by_hand_and_with_an_axe() {
-        assert_eq!(t("minecraft:oak_log", None, 2.0), 60);
-        assert_eq!(t("minecraft:oak_log", Some("minecraft:iron_axe"), 2.0), 10);
+        assert_eq!(t(LOG, None, 2.0), 60);
+        assert_eq!(t(LOG, Some("minecraft:iron_axe"), 2.0), 10);
     }
 
     #[test]
@@ -161,23 +168,23 @@ mod tests {
         let base = DigEnv::plain(1.5);
         let iron = Some("minecraft:iron_pickaxe");
         let eff = DigEnv { efficiency: 3, ..base };
-        assert_eq!(ticks("minecraft:stone", iron, &eff), Some(3));
+        assert_eq!(ticks(STONE, iron, &eff), Some(3));
         let haste = DigEnv { haste: Some(1), ..base };
-        assert_eq!(ticks("minecraft:stone", iron, &haste), Some(6));
+        assert_eq!(ticks(STONE, iron, &haste), Some(6));
         let fatigue = DigEnv { fatigue: Some(1), ..base };
-        assert_eq!(ticks("minecraft:stone", iron, &fatigue), Some(84));
+        assert_eq!(ticks(STONE, iron, &fatigue), Some(84));
         let wet = DigEnv { submerged: true, ..base };
-        assert_eq!(ticks("minecraft:stone", iron, &wet), Some(38));
+        assert_eq!(ticks(STONE, iron, &wet), Some(38));
         let aqua = DigEnv { submerged: true, aqua_affinity: true, ..base };
-        assert_eq!(ticks("minecraft:stone", iron, &aqua), Some(8));
+        assert_eq!(ticks(STONE, iron, &aqua), Some(8));
         let air = DigEnv { on_ground: false, ..base };
-        assert_eq!(ticks("minecraft:stone", iron, &air), Some(38));
+        assert_eq!(ticks(STONE, iron, &air), Some(38));
     }
 
     #[test]
     fn bedrock_cannot_be_broken_and_instant_blocks_take_one_tick() {
-        assert_eq!(ticks("minecraft:bedrock", None, &DigEnv::plain(-1.0)), None);
-        assert_eq!(ticks("minecraft:torch", None, &DigEnv::plain(0.0)), Some(1));
-        assert_eq!(t("minecraft:stone", Some("minecraft:netherite_pickaxe"), 0.1), 1);
+        assert_eq!(ticks(STONE, None, &DigEnv::plain(-1.0)), None);
+        assert_eq!(ticks(BARE, None, &DigEnv::plain(0.0)), Some(1));
+        assert_eq!(t(STONE, Some("minecraft:netherite_pickaxe"), 0.1), 1);
     }
 }

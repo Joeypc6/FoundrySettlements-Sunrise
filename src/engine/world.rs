@@ -1356,6 +1356,21 @@ impl World for SunriseWorld<'_, '_> {
         host.block_state_string(state)
     }
 
+    fn block_tagged(&self, block: &str, tag: &str) -> bool {
+        let host = self.host.borrow();
+        let host: &dyn Host = &**host;
+        let Some(key) = host.block_states().metadata().and_then(|meta| meta.key(block)) else { return false };
+        let Some(tag) = Identifier::parse(tag).ok().and_then(|id| host.tags().key(&id)) else { return false };
+        key.is_in_tag(host.tags(), tag.typed()) == Some(true)
+    }
+
+    fn requires_correct_tool(&self, block: &str) -> bool {
+        let host = self.host.borrow();
+        let host: &dyn Host = &**host;
+        let state = host.block_states().metadata().and_then(|meta| meta.default_state(meta.key(block)?).ok());
+        state.and_then(|state| host.block_states().requires_correct_tool(state)) == Some(true)
+    }
+
     fn spill(&mut self, pos: Pos, block: &str) -> Result<(), Reason> {
         if block != crate::core::corpses::BLOCK {
             return Err(Reason::Refused("not a decal".into()));
