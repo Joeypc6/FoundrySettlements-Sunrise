@@ -1,8 +1,8 @@
-//! I2: searches for the event's spot, places the hives and their guards, and `/foundry event infestation`.
+//! I2: runs the event's spot search, places the hives and their guards, and `/foundry event infestation`.
 
 use super::spot;
 use crate::core::body::Rng;
-use crate::core::infest::{HIVE_BLOCK, Settings, event, hive, insects, spot as rule};
+use crate::core::infest::{HIVE_BLOCK, Settings, event, hive, spot as rule};
 use crate::core::mobs::traits::{MobTag, event_spawn_allowed};
 use crate::core::rules::Rules;
 use crate::core::{Pos, World, fire_fighting, raids};
@@ -12,9 +12,6 @@ use crate::engine::state::{State, with_state};
 use crate::engine::{damage, lang};
 use crate::{tr, trx};
 use mod_api::*;
-
-/// Guards each hive starts with.
-const GUARDS: usize = 2;
 
 fn peaceful(host: &dyn ServerHost, level: LevelRef) -> bool {
     level.difficulty(host) == Some("peaceful")
@@ -29,54 +26,91 @@ fn refusal(host: &dyn ServerHost, level: LevelRef, state: &State, ci: usize) -> 
     event::blocked(camp, peaceful(host, level), camp.raids.active.is_some(), &|k| spawns(host, &state.rules, k), &Settings::of(&state.rules))
 }
 
-/// One batch of 64 sampled cells.
-fn search(host: &mut dyn ServerHost, level: LevelRef, state: &mut State, ci: usize, seed: &mut u64) -> Option<Pos> {
-    let rules = Settings::of(&state.rules);
-    let w = damage::view(host, level, &mut state.cargo, &mut state.creatures);
-    spot::sample(&state.camps[ci], &w, &rules, seed)
+fn tell_player(host: &mut dyn ServerHost, player: Option<u128>, line: Text) {
+    if let Some(player) = player.and_then(|p| host.player(p)) {
+        let _ = player.tell(host, line);
+    }
 }
 
-/// Places the hives from `first` outwards and their guards; 0 when no block could be set.
-fn outbreak(host: &mut dyn ServerHost, level: LevelRef, state: &mut State, ci: usize, first: Pos, now: u64) -> usize {
+/// One tick of one camp's search: at most 64 candidate cells.
+fn search(host: &mut dyn ServerHost, level: LevelRef, state: &mut State, ci: usize, now: u64) {
+    if let Some(refusal) = refusal(host, level, state, ci) {
+        let by = event::finish(&mut state.camps[ci].infest);
+        tell_player(host, by, lang::text(&refusal.line()));
+        return;
+    }
     let rules = Settings::of(&state.rules);
     let camp = &state.camps[ci];
-    let free = rules.max_hives.max(0) as usize - event::standing_hives(camp).min(rules.max_hives.max(0) as usize);
+    let free = (rules.max_hives.max(0) as usize).saturating_sub(event::standing_hives(camp));
     let count = event::hive_count(raids::colony_level(camp, camp.raids.beds)).min(free);
-    let mut rng = Rng::new(now ^ camp.owner as u64);
-    let r = event::CLUSTER_RADIUS;
-    let around: Vec<Pos> = (-r..=r)
-        .flat_map(|x| (-r..=r).flat_map(move |y| (-r..=r).map(move |z| [first[0] + x, first[1] + y, first[2] + z])))
-        .filter(|&p| p != first)
-        .collect();
-    let (hives, guards) = {
+    let anchors = spot::structures(camp);
+    let mut rng = Rng::new(now ^ camp.owner as u64 ^ u64::from(camp.infest.search_left).rotate_left(32));
+    let mut infest = state.camps[ci].infest.clone();
+    let progress = if anchors.is_empty() {
+        event::Progress::Failed
+    } else {
+        let camp = &state.camps[ci];
         let w = damage::view(host, level, &mut state.cargo, &mut state.creatures);
-        let open: Vec<Pos> = around.iter().copied().filter(|&p| spot::standable(&w, p)).collect();
-        let eligible = |p: Pos| spot::probe(camp, &w, p).is_some_and(|c| rule::check(&c, &rules) == rule::Verdict::Eligible);
-        let hives = event::pick_cluster(first, open.clone(), count, &mut rng, &eligible);
-        let free = |p: Pos| !hives.contains(&p);
-        let mut guards: Vec<(&'static str, [f64; 3])> = Vec::new();
-        for (index, hive) in hives.iter().flat_map(|h| [h; GUARDS]).enumerate() {
-            let mut near: Vec<Pos> = open.iter().copied().chain([first]).filter(|&p| free(p)).collect();
-            near.sort_by_key(|p| (0..3).map(|i| (p[i] - hive[i]).pow(2)).sum::<i32>());
-            let corner = near.iter().take(8).find_map(|&p| spot::wide_corner(&w, p, &free));
+        let mut draw = |rng: &mut Rng| {
+            let anchor = anchors[rng.next_u64() as usize % anchors.len()];
+            std::array::from_fn(|i| anchor[i] + (rng.next_u64() % 61) as i32 - 30)
+        };
+        let mut weight = |p: Pos, chosen: &[Pos]| {
+            if !spot::standable(&w, p) {
+                return 0.0;
+            }
+            let Some(probe) = spot::probe(camp, &w, p) else { return 0.0 };
+            let weight = rule::weight(&probe, &rules);
+            let hives: Vec<Pos> = chosen.iter().copied().chain([p]).collect();
             let allowed = |kind: &str| spawns(&**w.host.borrow(), &state.rules, kind);
-            let Some(kind) = insects::pick_kind(corner.is_some(), index, &allowed) else { continue };
-            let at = match corner.filter(|_| kind == "minecraft:spider") {
-                Some(c) => [f64::from(c[0]) + 1.0, f64::from(c[1]), f64::from(c[2]) + 1.0],
-                None => match near.get(index % GUARDS) {
-                    Some(p) => [f64::from(p[0]) + 0.5, f64::from(p[1]), f64::from(p[2]) + 0.5],
-                    None => continue,
-                },
-            };
-            guards.push((kind, at));
-        }
-        (hives, guards)
+            if weight > 0.0 && event::plan_guards(&hives, &allowed, &|q| spot::standable(&w, q)).is_some() { weight } else { 0.0 }
+        };
+        event::advance(&mut infest, count, &mut rng, &mut draw, &mut weight)
     };
+    state.camps[ci].infest = infest;
+    let hives = match progress {
+        event::Progress::Searching => return,
+        event::Progress::Failed => Vec::new(),
+        event::Progress::Found(hives) => hives,
+    };
+    let by = event::finish(&mut state.camps[ci].infest);
+    let message = match outbreak(host, level, state, ci, hives, now) {
+        0 => tr!("message.foundry_settlements.infest_no_spot", "No eligible cell for an infestation."),
+        n => tr!("message.foundry_settlements.infest_started", "An infestation of %s hive(s) started.", n),
+    };
+    tell_player(host, by, message);
+}
+
+/// Places the hives that still have room for their guards; 0 (and nothing changed) when none has.
+fn outbreak(host: &mut dyn ServerHost, level: LevelRef, state: &mut State, ci: usize, mut hives: Vec<Pos>, now: u64) -> usize {
     let Some(block) = host.block_states().metadata().and_then(|meta| meta.default_state(meta.key(HIVE_BLOCK)?).ok()) else {
         log::warn!("foundry: no hive block state");
         return 0;
     };
-    let placed: Vec<Pos> = hives.into_iter().filter(|&p| matches!(level.set_block(host, p, block, BlockUpdateFlags::CLIENTS), Ok(true))).collect();
+    let guards = {
+        let w = damage::view(host, level, &mut state.cargo, &mut state.creatures);
+        hives.retain(|&p| spot::standable(&w, p));
+        let allowed = |kind: &str| spawns(&**w.host.borrow(), &state.rules, kind);
+        loop {
+            if hives.is_empty() {
+                return 0;
+            }
+            match event::plan_guards(&hives, &allowed, &|q| spot::standable(&w, q)) {
+                Some(guards) => break guards,
+                None => {
+                    hives.pop();
+                }
+            }
+        }
+    };
+    let mut placed = Vec::new();
+    let mut spawn = Vec::new();
+    for (pos, pair) in hives.into_iter().zip(guards.chunks(event::GUARDS)) {
+        if matches!(level.set_block(host, pos, block, BlockUpdateFlags::CLIENTS), Ok(true)) {
+            placed.push(pos);
+            spawn.extend_from_slice(pair);
+        }
+    }
     if placed.is_empty() {
         return 0;
     }
@@ -88,8 +122,10 @@ fn outbreak(host: &mut dyn ServerHost, level: LevelRef, state: &mut State, ci: u
             log::warn!("foundry: the hive at {p:?} kept no data");
         }
     }
-    for (kind, at) in guards {
-        let Some(entity) = level.spawn_mob(host, kind, at, SpawnReason::Event) else { continue };
+    for guard in spawn {
+        let offset = if guard.kind == "minecraft:spider" { 1.0 } else { 0.5 };
+        let at = [f64::from(guard.cell[0]) + offset, f64::from(guard.cell[1]), f64::from(guard.cell[2]) + offset];
+        let Some(entity) = level.spawn_mob(host, guard.kind, at, SpawnReason::Event) else { continue };
         if let Some(mob) = host.mob(entity) {
             let _ = mob.set_persistence_required(host);
         }
@@ -102,21 +138,10 @@ fn outbreak(host: &mut dyn ServerHost, level: LevelRef, state: &mut State, ci: u
     placed.len()
 }
 
+/// One camp's search advances per tick.
 pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State, now: u64) {
-    for ci in 0..state.camps.len() {
-        let camp = &state.camps[ci];
-        if camp.infest.search_left == 0 {
-            continue;
-        }
-        if refusal(host, level, state, ci).is_some() {
-            state.camps[ci].infest.search_left = 0;
-            continue;
-        }
-        let mut seed = now ^ camp.owner as u64 ^ u64::from(camp.infest.search_left).rotate_left(32);
-        state.camps[ci].infest.search_left -= 1;
-        if let Some(first) = search(host, level, state, ci, &mut seed) {
-            outbreak(host, level, state, ci, first, now);
-        }
+    if let Some(ci) = state.camps.iter().position(|c| c.infest.search_left > 0) {
+        search(host, level, state, ci, now);
     }
 }
 
@@ -126,8 +151,7 @@ pub fn cmd_event(host: &mut dyn ServerHost, source: &CommandSource) -> Answer {
     let at = player.entity().position(&*host);
     let no_overworld = || Box::new(tr!("message.foundry_settlements.no_overworld", "The overworld isn't loaded."));
     let level = host.level(crate::engine::DIMENSION).ok_or_else(no_overworld)?;
-    let now = level.game_time(&*host).unwrap_or(0).max(0) as u64;
-    let count = with_state(|state| {
+    with_state(|state| {
         let Some(ci) = crate::engine::camp_of(state, owner, at) else {
             return Err(tr!("message.foundry_settlements.no_camp_found", "You have no camp. Found one with /foundry found <name>."));
         };
@@ -138,16 +162,9 @@ pub fn cmd_event(host: &mut dyn ServerHost, source: &CommandSource) -> Answer {
         if let Some(refusal) = refusal(host, level, state, ci) {
             return Err(lang::text(&refusal.line()));
         }
-        let mut seed = now ^ owner as u64;
-        let placed = (0..event::SEARCH_BATCHES)
-            .find_map(|_| search(host, level, state, ci, &mut seed))
-            .map_or(0, |first| outbreak(host, level, state, ci, first, now));
-        match placed {
-            0 => Err(tr!("message.foundry_settlements.infest_no_spot", "No eligible cell for an infestation.")),
-            n => Ok(n as i32),
-        }
+        event::begin(&mut state.camps[ci], owner).map_err(|r| lang::text(&r.line()))
     })
     .map_err(Box::new)?;
-    let _ = host.commands().feedback(tr!("message.foundry_settlements.infest_started", "An infestation of %s hive(s) started.", count), false);
-    Ok(count)
+    let _ = host.commands().feedback(tr!("message.foundry_settlements.infest_searching", "Looking for a place for an infestation..."), false);
+    Ok(1)
 }

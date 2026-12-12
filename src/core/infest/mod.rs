@@ -95,6 +95,8 @@ pub struct InfestState {
     /// Day of the last daily check, plus one (0: never).
     pub checked_day: u64,
     pub search_left: u32,
+    #[serde(skip)]
+    pub search: event::Search,
 }
 
 impl InfestState {

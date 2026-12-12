@@ -1,6 +1,7 @@
 //! I2: infestation event scheduling and deep-mining rolls (specs/INFESTATION.md 2).
 
-use super::{HIVE_BLOCK, INSECTS, Settings, Site, SiteKind};
+use super::{HIVE_BLOCK, INSECTS, InfestState, Settings, Site, SiteKind};
+use super::insects::pick_kind;
 use crate::core::body::Rng;
 use crate::core::camp::Camp;
 use crate::core::chronicle::What;
@@ -9,8 +10,13 @@ use crate::core::{BlockView, Line, Pos, World};
 use crate::line;
 
 pub const CHANCE: f32 = 0.35;
-/// Ticks of 64 sampled cells a due event searches before it gives up.
+/// Candidate cells a search looks at in one tick.
+pub const CELLS_PER_TICK: usize = 64;
+/// Ticks a search looks for its first cell before it gives up.
 pub const SEARCH_BATCHES: u32 = 64;
+/// Guards each hive starts with.
+pub const GUARDS: usize = 2;
+const GUARD_RADIUS: i32 = 2;
 pub const CLUSTER_RADIUS: i32 = 6;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -20,6 +26,7 @@ pub enum Refusal {
     Raid,
     Full,
     NoInsects,
+    Busy,
 }
 
 impl Refusal {
@@ -30,6 +37,7 @@ impl Refusal {
             Refusal::Raid => line!("message.foundry_settlements.infest_raid", "No infestation during a raid."),
             Refusal::Full => line!("message.foundry_settlements.infest_full", "The colony already has the most hives."),
             Refusal::NoInsects => line!("message.foundry_settlements.infest_no_insects", "Every hive insect is switched off."),
+            Refusal::Busy => line!("message.foundry_settlements.infest_busy", "An infestation search is already under way."),
         }
     }
 }
@@ -81,30 +89,143 @@ pub fn daily(camp: &mut Camp, now: u64, peaceful: bool, rules: &Settings) {
         return;
     }
     camp.infest.checked_day = day + 1;
+    if camp.infest.search_left > 0 {
+        return;
+    }
     let owner = camp.owner as u64 ^ (camp.owner >> 64) as u64;
     let due = can_start(camp, day, peaceful, camp.raids.active.is_some(), rules)
         && Rng::new(owner ^ day.wrapping_mul(0xD6E8_FEB8_6659_FD93)).chance(CHANCE);
-    camp.infest.search_left = if due { SEARCH_BATCHES } else { 0 };
+    if due {
+        camp.infest.search = Search::default();
+        camp.infest.search_left = SEARCH_BATCHES;
+    }
 }
 
-/// `first` plus up to `count - 1` random eligible candidates within 6 of it, no two touching.
-pub fn pick_cluster(first: Pos, mut candidates: Vec<Pos>, count: usize, rng: &mut Rng, eligible: &dyn Fn(Pos) -> bool) -> Vec<Pos> {
-    let mut chosen = vec![first];
-    while chosen.len() < count && !candidates.is_empty() {
-        let p = candidates.swap_remove(rng.next_u64() as usize % candidates.len());
-        let near = (0..3).map(|i| (p[i] - first[i]).pow(2)).sum::<i32>() <= CLUSTER_RADIUS * CLUSTER_RADIUS;
-        if near && chosen.iter().all(|&q| (0..3).any(|i| p[i].abs_diff(q[i]) > 1)) && eligible(p) {
-            chosen.push(p);
+/// A running spot search; not saved, so a reload starts it afresh.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Search {
+    /// The player who forced it.
+    pub by: Option<u128>,
+    hives: Vec<Pos>,
+    pool: Vec<Pos>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Progress {
+    Searching,
+    Found(Vec<Pos>),
+    Failed,
+}
+
+/// Starts a forced search; one at a time.
+pub fn begin(camp: &mut Camp, by: u128) -> Result<(), Refusal> {
+    if camp.infest.search_left > 0 {
+        return Err(Refusal::Busy);
+    }
+    camp.infest.search = Search { by: Some(by), ..Default::default() };
+    camp.infest.search_left = SEARCH_BATCHES;
+    Ok(())
+}
+
+pub fn finish(infest: &mut InfestState) -> Option<u128> {
+    infest.search_left = 0;
+    std::mem::take(&mut infest.search).by
+}
+
+/// One tick: first a drawn cell, then up to `count - 1` more within 6 of it, no two touching.
+/// `weight` is 0 for a cell that cannot hold a hive next to those already chosen.
+pub fn advance(infest: &mut InfestState, count: usize, rng: &mut Rng, draw: &mut dyn FnMut(&mut Rng) -> Pos, weight: &mut dyn FnMut(Pos, &[Pos]) -> f32) -> Progress {
+    let search = &mut infest.search;
+    if search.hives.is_empty() {
+        let (mut total, mut chosen) = (0.0, None);
+        for _ in 0..CELLS_PER_TICK {
+            let p = draw(rng);
+            let w = weight(p, &[]);
+            total += w;
+            if w > 0.0 && rng.f32() < w / total {
+                chosen = Some(p);
+            }
+        }
+        let Some(first) = chosen else {
+            infest.search_left = infest.search_left.saturating_sub(1);
+            return if infest.search_left == 0 { Progress::Failed } else { Progress::Searching };
+        };
+        search.hives.push(first);
+        let r = CLUSTER_RADIUS;
+        search.pool = (-r..=r)
+            .flat_map(|x| (-r..=r).flat_map(move |y| (-r..=r).map(move |z| [x, y, z])))
+            .filter(|d| *d != [0; 3] && d.iter().map(|v| v * v).sum::<i32>() <= r * r)
+            .map(|d| [first[0] + d[0], first[1] + d[1], first[2] + d[2]])
+            .collect();
+    } else {
+        for _ in 0..CELLS_PER_TICK {
+            if search.hives.len() >= count || search.pool.is_empty() {
+                break;
+            }
+            let p = search.pool.swap_remove(rng.next_u64() as usize % search.pool.len());
+            if search.hives.iter().all(|&q| (0..3).any(|i| p[i].abs_diff(q[i]) > 1)) && weight(p, &search.hives) > 0.0 {
+                search.hives.push(p);
+            }
         }
     }
-    chosen
+    if search.hives.len() >= count || search.pool.is_empty() {
+        Progress::Found(search.hives.clone())
+    } else {
+        Progress::Searching
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Guard {
+    pub kind: &'static str,
+    /// The cell it stands in; a spider's 2x2 floor starts here.
+    pub cell: Pos,
+}
+
+/// The lowest corner of a 2x2 floor of `ok` cells that holds `p`.
+pub fn wide_corner(p: Pos, ok: &dyn Fn(Pos) -> bool) -> Option<Pos> {
+    (0..=1)
+        .flat_map(|x| (0..=1).map(move |z| [p[0] - x, p[1], p[2] - z]))
+        .find(|c| square(*c).into_iter().all(ok))
+}
+
+fn square(c: Pos) -> [Pos; 4] {
+    [c, [c[0] + 1, c[1], c[2]], [c[0], c[1], c[2] + 1], [c[0] + 1, c[1], c[2] + 1]]
+}
+
+/// Room for every hive's guards, none sharing floor with a hive or each other; all or nothing.
+pub fn plan_guards(hives: &[Pos], allowed: &dyn Fn(&str) -> bool, standable: &dyn Fn(Pos) -> bool) -> Option<Vec<Guard>> {
+    let r = GUARD_RADIUS;
+    let mut offsets: Vec<Pos> = (-r..=r).flat_map(|x| (-1..=1).flat_map(move |y| (-r..=r).map(move |z| [x, y, z]))).collect();
+    offsets.sort_by_key(|d| d.iter().map(|v| v * v).sum::<i32>());
+    let mut taken = hives.to_vec();
+    let mut guards = Vec::new();
+    for (index, hive) in hives.iter().flat_map(|h| [h; GUARDS]).enumerate() {
+        let near = offsets.iter().map(|d| [hive[0] + d[0], hive[1] + d[1], hive[2] + d[2]]);
+        let free = |p: Pos| !taken.contains(&p) && standable(p);
+        let corner = near.clone().find_map(|p| wide_corner(p, &free));
+        let kind = pick_kind(corner.is_some(), index, allowed)?;
+        let guard = match corner.filter(|_| kind == INSECTS[0]) {
+            Some(cell) => {
+                taken.extend(square(cell));
+                Guard { kind, cell }
+            }
+            None => {
+                let cell = near.clone().find(|&p| free(p))?;
+                taken.push(cell);
+                Guard { kind, cell }
+            }
+        };
+        guards.push(guard);
+    }
+    Some(guards)
 }
 
 /// Books a placed outbreak and returns its number.
 pub fn record_outbreak(camp: &mut Camp, hives: &[Pos], now: u64) -> u32 {
     camp.infest.outbreaks += 1;
     camp.infest.last_outbreak = now;
-    camp.infest.search_left = 0;
+    finish(&mut camp.infest);
     let outbreak = camp.infest.outbreaks;
     for &pos in hives {
         let id = super::sites::next_id(camp);

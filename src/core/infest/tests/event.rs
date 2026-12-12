@@ -3,6 +3,7 @@ use super::super::insects::pick_kind;
 use super::super::*;
 use crate::core::body::Rng;
 use crate::core::camp::Camp;
+use crate::core::Pos;
 use crate::core::chronicle::What;
 use crate::core::thoughts::DAY;
 
@@ -64,23 +65,90 @@ fn daily_roll_happens_once_and_succeeds_about_a_third_of_the_time() {
 }
 
 #[test]
-fn cluster_stays_close_without_touching_and_outbreak_is_booked() {
-    let candidates: Vec<_> = (-10..=10).map(|x| [x, 0, 0]).collect();
-    let hives = pick_cluster([0, 0, 0], candidates, 6, &mut Rng::new(1), &|p| p[0] >= 0);
-    assert!(hives.iter().all(|h| h[0] >= 0));
-    assert!(hives.len() > 1 && hives.len() <= 6);
-    for (i, a) in hives.iter().enumerate() {
-        assert!(a[0].abs() <= CLUSTER_RADIUS);
-        assert!(hives[..i].iter().all(|b| (a[0] - b[0]).abs() > 1));
-    }
+fn outbreak_is_booked() {
     let mut camp = camp();
-    assert_eq!(record_outbreak(&mut camp, &hives, 50), 1);
+    assert_eq!(record_outbreak(&mut camp, &[[0, 0, 0], [3, 0, 0]], 50), 1);
     assert_eq!(record_outbreak(&mut camp, &[[40, 0, 0]], 60), 2);
     let mut ids: Vec<_> = camp.infest_sites.iter().map(|s| s.id).collect();
     ids.dedup();
-    assert_eq!(ids.len(), hives.len() + 1);
+    assert_eq!(ids.len(), 3);
     assert_eq!((camp.infest.last_outbreak, camp.infest.outbreaks), (60, 2));
     assert_eq!(camp.chronicle.last().map(|e| (e.what, e.name.clone())), Some((What::Infestation, "1".to_owned())));
+}
+
+/// Runs a search to its end; returns the result and the most cells any tick looked at.
+fn run(camp: &mut Camp, count: usize, weight: &dyn Fn(Pos, &[Pos]) -> f32) -> (Progress, usize, u32) {
+    let (mut rng, mut most, mut ticks) = (Rng::new(5), 0, 0);
+    let mut drawn = 0i32;
+    loop {
+        let mut looked = 0;
+        let mut draws = 0;
+        let progress = advance(&mut camp.infest, count, &mut rng, &mut |_| { draws += 1; drawn += 1; [drawn % 7, 0, 0] }, &mut |p, chosen| { looked += 1; weight(p, chosen) });
+        most = most.max(looked).max(draws);
+        ticks += 1;
+        assert!(ticks < 200, "search never ends");
+        if progress != Progress::Searching {
+            return (progress, most, ticks);
+        }
+    }
+}
+
+#[test]
+fn a_tick_never_looks_at_more_than_64_cells_even_with_repeated_commands() {
+    let mut camp = camp();
+    begin(&mut camp, 9).unwrap();
+    assert_eq!(begin(&mut camp, 9), Err(Refusal::Busy));
+    camp.infest.search_left -= 3;
+    assert_eq!(begin(&mut camp, 8), Err(Refusal::Busy));
+    assert_eq!((camp.infest.search_left, camp.infest.search.by), (SEARCH_BATCHES - 3, Some(9)));
+    daily(&mut camp, 500 * DAY, false, &Settings::default());
+    assert_eq!((camp.infest.search_left, camp.infest.search.by), (SEARCH_BATCHES - 3, Some(9)));
+    let (progress, most, ticks) = run(&mut camp, 6, &|_, _| 0.0);
+    assert_eq!((progress, most, ticks), (Progress::Failed, CELLS_PER_TICK, SEARCH_BATCHES - 3));
+    assert_eq!(finish(&mut camp.infest), Some(9));
+    assert!(begin(&mut camp, 8).is_ok());
+}
+
+#[test]
+fn extra_hives_are_searched_across_ticks_close_and_apart() {
+    let mut camp = camp();
+    begin(&mut camp, 1).unwrap();
+    let (Progress::Found(hives), most, ticks) = run(&mut camp, 6, &|p, _| f32::from(p[1] == 0 && p[2].abs() < 2)) else { panic!("no hives") };
+    assert!(most <= CELLS_PER_TICK && ticks > 2);
+    assert!(hives.len() > 1 && hives.len() <= 6);
+    for (i, a) in hives.iter().enumerate() {
+        assert!((0..3).map(|k| (a[k] - hives[0][k]).pow(2)).sum::<i32>() <= CLUSTER_RADIUS * CLUSTER_RADIUS);
+        assert!(hives[..i].iter().all(|b| (0..3).any(|k| (a[k] - b[k]).abs() > 1)));
+    }
+}
+
+/// A floor of `x` by `z` cells next to a hive at the origin.
+fn floor(x: i32, z: i32) -> impl Fn(Pos) -> bool {
+    move |p| p[1] == 0 && (1..=x).contains(&p[0]) && (0..z).contains(&p[2])
+}
+
+#[test]
+fn a_hive_needs_room_for_two_guards_or_none_is_planned() {
+    let all = |_: &str| true;
+    assert_eq!(plan_guards(&[[0, 0, 0]], &all, &floor(1, 1)), None);
+    let guards = plan_guards(&[[0, 0, 0]], &all, &floor(2, 1)).unwrap();
+    assert_eq!(guards.iter().map(|g| g.kind).collect::<Vec<_>>(), ["minecraft:silverfish", "minecraft:cave_spider"]);
+    assert_ne!(guards[0].cell, guards[1].cell);
+    assert_eq!(plan_guards(&[[0, 0, 0], [0, 0, 9]], &all, &floor(2, 1)), None);
+    let off = plan_guards(&[[0, 0, 0]], &|k| k == "minecraft:cave_spider", &floor(2, 1)).unwrap();
+    assert!(off.iter().all(|g| g.kind == "minecraft:cave_spider"));
+    assert_eq!(plan_guards(&[[0, 0, 0]], &|_| false, &floor(4, 4)), None);
+}
+
+#[test]
+fn spiders_only_need_two_separate_wide_floors() {
+    let spiders = |k: &str| k == "minecraft:spider";
+    assert_eq!(plan_guards(&[[0, 0, 0]], &spiders, &floor(4, 1)), None);
+    assert_eq!(plan_guards(&[[0, 0, 0]], &spiders, &floor(2, 3)), None);
+    let guards = plan_guards(&[[0, 0, 0]], &spiders, &floor(2, 4)).unwrap();
+    assert_eq!(guards.len(), GUARDS);
+    assert!(guards.iter().all(|g| g.kind == "minecraft:spider" && floor(2, 4)(g.cell)));
+    assert!((guards[0].cell[2] - guards[1].cell[2]).abs() >= 2);
 }
 
 #[test]

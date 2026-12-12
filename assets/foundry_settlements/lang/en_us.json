@@ -2475,6 +2475,8 @@
   "message.foundry_settlements.infest_raid": "No infestation during a raid.",
   "message.foundry_settlements.infest_full": "The colony already has the most hives.",
   "message.foundry_settlements.infest_no_insects": "Every hive insect is switched off.",
+  "message.foundry_settlements.infest_busy": "An infestation search is already under way.",
+  "message.foundry_settlements.infest_searching": "Looking for a place for an infestation...",
   "message.foundry_settlements.infest_started": "An infestation of %s hive(s) started.",
   "status.foundry_settlements.captive_alive": "Kidnapped by %s (alive)",
   "status.foundry_settlements.captive_unknown": "Kidnapped by %s (unknown)",
