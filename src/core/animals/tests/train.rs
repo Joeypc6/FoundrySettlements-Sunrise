@@ -173,6 +173,7 @@ fn plan_stage_and_act_for_training_job() {
         marks: Marks::default(),
         pen: None,
         data: data.clone(),
+        ..Default::default()
     });
     camp.rt.tamed_animals.push(Creature {
         handle,
@@ -263,6 +264,7 @@ fn save_round_trip_and_old_save_defaults() {
             decay_at: 300_000,
             ..Default::default()
         },
+        ..Default::default()
     });
     let json = serde_json::to_string(&camp).unwrap();
     let back: Camp = serde_json::from_str(&json).unwrap();

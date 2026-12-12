@@ -118,6 +118,7 @@ fn row(uuid: u128, kind: &str, pos: Pos, pen: Option<u32>, bonded: Option<Master
         marks: Marks::default(),
         pen,
         data: AnimalData { owner: Some(Owner::Colony(1)), bonded, ..Default::default() },
+        ..Default::default()
     }
 }
 
