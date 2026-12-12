@@ -39,6 +39,41 @@ class MaterialWeaponRecipes(unittest.TestCase):
                 for material in ('steel', 'plasteel', 'uranium', 'jade', 'gold'):
                     self.assertIn(f'item.foundry_settlements.{material}_{weapon}', lang)
 
+    def test_axes_have_items_recipes_unique_patterns_and_locales(self):
+        def shapes(recipe):
+            pattern = tuple(recipe['pattern'])
+            key = tuple(sorted(recipe['key'].items()))
+            return (pattern, key), (tuple(row[::-1] for row in pattern), key)
+
+        kinds = ('axe', 'breach_axe')
+        names = {f'{material}_{kind}' for material in ('steel', 'plasteel', 'uranium', 'jade', 'gold') for kind in kinds}
+        others = {}
+        for path in (DATA / 'recipe').glob('*.json'):
+            recipe = json.loads(path.read_text(encoding='utf-8'))
+            if path.stem not in names and 'pattern' in recipe:
+                for shape in shapes(recipe):
+                    others[repr(shape)] = path.stem
+        vanilla_gold = (['MM', 'MS', ' S'], ['MMM', ' S ', ' S '], ['MM', ' S', ' S'], ['M', 'M', 'S'], ['M', 'S', 'S'], ['  M', ' S ', 'S  '])
+        for pattern in vanilla_gold:
+            for shape in shapes({'pattern': pattern, 'key': {'M': 'minecraft:gold_ingot', 'S': 'minecraft:stick'}}):
+                others[repr(shape)] = 'vanilla'
+        locales = [json.loads((ROOT / 'assets/foundry_settlements/lang' / f'{locale}.json').read_text(encoding='utf-8')) for locale in ('en_us', 'de_de')]
+        for name in sorted(names):
+            self.assertTrue((DATA / 'sunrise/item' / f'{name}.json').is_file(), name)
+            recipe = json.loads((DATA / 'recipe' / f'{name}.json').read_text())
+            self.assertEqual(recipe['result']['id'], f'foundry_settlements:{name}')
+            for shape in shapes(recipe):
+                self.assertNotIn(repr(shape), others, f'{name} collides with {others.get(repr(shape))}')
+            others[repr(shapes(recipe)[0])] = name
+            for lang in locales:
+                self.assertIn(f'item.foundry_settlements.{name}', lang)
+
+    def test_blunt_weapon_uses_the_blunt_material_factor(self):
+        for name, damage in (('gold_breach_axe', 7.5), ('gold_axe', 15 * 0.75)):
+            item = json.loads((DATA / 'sunrise/item' / f'{name}.json').read_text())
+            amount = item['components']['minecraft:attribute_modifiers'][0]['amount']
+            self.assertAlmostEqual(amount + 1, 6 * damage / 23, places=5)
+
     def test_test_only_weapon_uses_its_data_pattern(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
