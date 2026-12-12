@@ -90,8 +90,8 @@ fn cooldown_rules_and_hostile_downed_gates() {
     let hostile = AnimalDef { wildness: Some(0.85), tame_only_when_downed: Some(true), ..Default::default() };
     let clean = AnimalData::default();
     assert!(!tame::may_attempt(&hostile, &clean, false, &rules, 100));
-    assert!(!tame::may_attempt(&hostile, &clean, true, &rules, 100));
-    assert_eq!(tame::attempt_refusal(&hostile, &clean, true, &rules, 100), Some(Refusal::HostileLocked));
+    assert_eq!(tame::attempt_refusal(&hostile, &clean, false, &rules, 100), Some(Refusal::NeedsDowned));
+    assert!(tame::may_attempt(&hostile, &clean, true, &rules, 100));
 }
 
 #[test]

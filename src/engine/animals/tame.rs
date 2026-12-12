@@ -685,6 +685,7 @@ pub fn release(host: &mut dyn ServerHost, animal: EntityRef) -> bool {
     let _ = super::write(host, animal, &data);
     let _ = animal.remove_tag(host, TAG_TAMED);
     super::table::set_tamed(host, animal, None);
+    super::goals::released(host, animal);
     let kind = animal.kind(&*host).and_then(|k| k.id(&*host)).map(|n| n.as_str().to_owned()).unwrap_or_default();
     if old_data.bonded.is_some() {
         let label = animal_label(&*host, animal, &kind);

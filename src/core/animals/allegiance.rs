@@ -144,7 +144,7 @@ pub fn hostile_to(camp: &Camp, creature: &Creature) -> bool {
         }
 }
 
-/// Whether downed-only hostile kinds may be tamed (issue #363 flips this).
+/// Whether downed-only hostile kinds may be tamed; their targets are filtered by the relation table.
 pub fn hostile_taming_enabled() -> bool {
-    false
+    true
 }

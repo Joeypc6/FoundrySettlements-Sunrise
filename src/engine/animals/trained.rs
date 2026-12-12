@@ -81,6 +81,10 @@ pub fn damaged(level: &mut dyn HitHost, event: &mut LivingDamagePostEvent<'_>) {
     with_rt(|rt| rt.memory.record_hit(event.entity as u32, event.source.causing as u32, melee, now));
 }
 
+pub(super) fn stand_down(animal: u32) {
+    with_rt(|rt| rt.combat.remove(&animal));
+}
+
 pub fn left(entity: u32) {
     with_rt(|rt| {
         rt.memory.forget(entity);
