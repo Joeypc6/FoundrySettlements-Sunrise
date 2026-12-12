@@ -369,9 +369,10 @@ pub fn tick(
     level: LevelRef,
     now: u64,
     requests: &[RouteRequest],
+    colonists: &[u128],
 ) {
     NAV.with(|nav| prune_other_levels(&mut nav.borrow_mut(), level));
-    adopt_orphans(host, level, now, requests);
+    adopt_orphans(host, level, now, colonists);
     let mut plans = 0;
     for request in requests {
         let busy = NAV.with(|nav| {
@@ -444,67 +445,82 @@ fn orphan_action(tagged: bool, passenger: Option<bool>, in_vehicle: bool) -> Orp
     }
 }
 
-/// A tagged rider with no trip (after a reload) gets a landing trip, so it shares the landing deadline.
-fn adopt_orphans(
-    host: &mut dyn ServerHost,
+struct Seat {
+    tagged: bool,
+    passenger: Option<bool>,
+    vehicle: Option<(u128, Kind)>,
+    at: Option<[f64; 3]>,
+}
+
+/// Gives each tagged rider with no trip a landing trip; returns the riders whose tag is stale.
+fn recover(
     level: LevelRef,
+    colonists: &[u128],
     now: u64,
-    requests: &[RouteRequest],
-) {
-    for request in requests {
+    mut seat: impl FnMut(u128) -> Option<Seat>,
+) -> Vec<u128> {
+    let mut stale = Vec::new();
+    for &rider in colonists {
         let tracked = NAV.with(|nav| {
             nav.borrow()
                 .trips
                 .iter()
-                .any(|t| t.level == level && t.rider == request.rider)
+                .any(|t| t.level == level && t.rider == rider)
         });
         if tracked {
             continue;
         }
-        let Some(rider) = level.entity_by_uuid(&*host, EntityUuid(request.rider)) else {
+        let Some(seat) = seat(rider) else {
             continue;
         };
-        let tagged = rider
-            .tags(&*host)
-            .is_some_and(|tags| tags.contains(v::RIDE_TAG));
-        let passenger = rider.is_passenger(&*host);
-        let vehicle = rider.vehicle(&*host).and_then(|ve| {
-            let id = super::kind_of(&*host, ve);
-            if v::is_boat(&id) {
-                Some((ve, Kind::Boat))
-            } else if v::is_cart(&id) {
-                Some((ve, Kind::Cart))
-            } else {
-                None
-            }
-        });
-        match orphan_action(tagged, passenger, vehicle.is_some()) {
+        match orphan_action(seat.tagged, seat.passenger, seat.vehicle.is_some()) {
             Orphan::Ignore => {}
-            Orphan::ClearTag => {
-                let _ = rider.remove_tag(host, v::RIDE_TAG);
-            }
+            Orphan::ClearTag => stale.push(rider),
             Orphan::Land => {
-                let Some((vehicle, kind)) = vehicle else {
-                    continue;
-                };
-                let (Some(uuid), Some(at)) = (vehicle.uuid(host), rider.position(&*host)) else {
+                let (Some((vehicle, kind)), Some(at)) = (seat.vehicle, seat.at) else {
                     continue;
                 };
                 let here = at.map(|c| c.floor() as i32);
-                let mut trip = new_trip(
-                    level,
-                    request.rider,
-                    uuid,
-                    kind,
-                    request.goal,
-                    here,
-                    here,
-                    Vec::new(),
-                    now,
-                );
+                let mut trip =
+                    new_trip(level, rider, vehicle, kind, here, here, here, Vec::new(), now);
                 begin_landing(&mut trip, now, true);
                 NAV.with(|nav| nav.borrow_mut().trips.push(trip));
             }
+        }
+    }
+    stale
+}
+
+fn seat_of(host: &mut dyn ServerHost, level: LevelRef, rider: u128) -> Option<Seat> {
+    let rider = level.entity_by_uuid(&*host, EntityUuid(rider))?;
+    let tagged = rider
+        .tags(&*host)
+        .is_some_and(|tags| tags.contains(v::RIDE_TAG));
+    let passenger = rider.is_passenger(&*host);
+    let vehicle = rider.vehicle(&*host).and_then(|ve| {
+        let id = super::kind_of(&*host, ve);
+        let kind = if v::is_boat(&id) {
+            Kind::Boat
+        } else if v::is_cart(&id) {
+            Kind::Cart
+        } else {
+            return None;
+        };
+        Some((ve.uuid(host)?, kind))
+    });
+    Some(Seat {
+        tagged,
+        passenger,
+        vehicle,
+        at: rider.position(&*host),
+    })
+}
+
+/// Recovery covers every loaded camp colonist, whatever the riding rules say.
+fn adopt_orphans(host: &mut dyn ServerHost, level: LevelRef, now: u64, colonists: &[u128]) {
+    for rider in recover(level, colonists, now, |uuid| seat_of(host, level, uuid)) {
+        if let Some(rider) = level.entity_by_uuid(&*host, EntityUuid(rider)) {
+            let _ = rider.remove_tag(host, v::RIDE_TAG);
         }
     }
 }
@@ -1029,6 +1045,57 @@ mod tests {
         assert_eq!(orphan_action(true, Some(false), false), Orphan::ClearTag);
         assert_eq!(orphan_action(true, Some(true), false), Orphan::ClearTag);
         assert_eq!(orphan_action(true, None, false), Orphan::Ignore);
+    }
+
+    fn seated(tagged: bool) -> Seat {
+        Seat {
+            tagged,
+            passenger: Some(true),
+            vehicle: Some((2, Kind::Boat)),
+            at: Some([12.5, 63.0, 0.5]),
+        }
+    }
+
+    #[test]
+    fn a_tagged_rider_is_landed_and_walks_again_with_the_rule_off() {
+        let level = LevelRef::new(WorldEpoch::new(1), DimensionKey::OVERWORLD);
+        reset();
+        assert!(recover(level, &[1], 100, |_| Some(seated(true))).is_empty());
+        assert!(block_walk(level, 1, [40, 64, 0]));
+        let mut trip = NAV.with(|nav| nav.borrow_mut().trips.remove(0));
+        assert_eq!(trip.phase, Phase::Landing);
+        let out = step_landing(&mut trip, 101, Some(true), None, true, || Some(false));
+        assert!(matches!(out, LandingOutcome::Landed { .. }));
+        assert!(!block_walk(level, 1, [40, 64, 0]));
+        reset();
+    }
+
+    #[test]
+    fn an_untagged_rider_is_left_in_the_vehicle() {
+        let level = LevelRef::new(WorldEpoch::new(1), DimensionKey::OVERWORLD);
+        reset();
+        assert!(recover(level, &[1], 100, |_| Some(seated(false))).is_empty());
+        assert!(NAV.with(|nav| nav.borrow().trips.is_empty()));
+        assert!(!block_walk(level, 1, [40, 64, 0]));
+        reset();
+    }
+
+    #[test]
+    fn a_rider_is_adopted_once_and_a_stale_tag_is_reported() {
+        let level = LevelRef::new(WorldEpoch::new(1), DimensionKey::OVERWORLD);
+        reset();
+        recover(level, &[1], 100, |_| Some(seated(true)));
+        recover(level, &[1], 101, |_| panic!("a tracked rider is not inspected"));
+        assert_eq!(NAV.with(|nav| nav.borrow().trips.len()), 1);
+        let stale = recover(level, &[3], 102, |_| {
+            Some(Seat {
+                passenger: Some(false),
+                vehicle: None,
+                ..seated(true)
+            })
+        });
+        assert_eq!(stale, vec![3]);
+        reset();
     }
 
     #[test]

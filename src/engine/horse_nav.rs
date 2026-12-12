@@ -25,6 +25,7 @@ struct CampRequests {
     ready_vehicles: bool,
     goals: Vec<(u128, Pos)>,
     ready: Vec<RouteRequest>,
+    colonists: Vec<u128>,
 }
 
 thread_local! {
@@ -57,6 +58,7 @@ pub fn finish_camp(camp: &crate::core::camp::Camp) {
         requests.enabled = false;
         requests.ready_horse = requests.horse;
         requests.ready_vehicles = requests.vehicles;
+        requests.colonists.extend(camp.colonists.iter().map(|c| c.uuid));
         for (rider, goal) in goals {
             let Some(c) = camp.colonists.iter().find(|c| c.uuid == rider) else { continue };
             let legs = u8::from(c.body.has_working_leg());
@@ -71,6 +73,10 @@ fn drain_routes() -> (Vec<RouteRequest>, bool, bool) {
         let mut requests = requests.borrow_mut();
         (std::mem::take(&mut requests.ready), requests.ready_horse, requests.ready_vehicles)
     })
+}
+
+fn drain_colonists() -> Vec<u128> {
+    REQUESTS.with(|requests| std::mem::take(&mut requests.borrow_mut().colonists))
 }
 
 struct GoalProgress {
@@ -307,7 +313,7 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, now: u64) {
     let requests: &[RouteRequest] = if horse_on { &all } else { &[] };
     update_approaches(host, level, now, requests);
     tick_rides(host, level, now, requests);
-    super::vehicle_nav::tick(host, level, now, if vehicles_on { &all } else { &[] });
+    super::vehicle_nav::tick(host, level, now, if vehicles_on { &all } else { &[] }, &drain_colonists());
     abandon_raw_missing(host, level, now);
     abandon_missing(host, level, now);
     dispatch(level, |horses, trip| {
@@ -677,6 +683,19 @@ mod tests {
         begin_camp(false, false);
         assert!(REQUESTS.with(|requests| requests.borrow().goals.is_empty()));
         assert!(drain_routes().0.is_empty());
+    }
+
+    #[test]
+    fn colonists_are_listed_for_ride_recovery_with_both_riding_rules_off() {
+        REQUESTS.with(|requests| *requests.borrow_mut() = CampRequests::default());
+        let mut camp = crate::core::camp::Camp::new(1, "camp", [0, 64, 0]);
+        assert!(camp.recruit(77, "Ada", 0).is_some());
+        begin_camp(false, false);
+        request_route(77, [40, 64, 0]);
+        finish_camp(&camp);
+        assert!(drain_routes().0.is_empty());
+        assert_eq!(drain_colonists(), vec![77]);
+        assert!(drain_colonists().is_empty());
     }
 
     #[test]
