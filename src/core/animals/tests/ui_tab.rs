@@ -109,18 +109,24 @@ fn paper_of(camp: &Camp, page: u8, live: &Live) -> (String, Vec<Click>) {
 
 #[test]
 fn wild_page_toggles_exclusive_tame_and_hunt_marks() {
-    use super::super::ui_tab::{WildLive, mark_wild};
+    use super::super::ui_tab::{WildLive, WildTarget, mark_wild};
     let mut camp = Camp::new(7, "Test", [0, 64, 0]);
-    let live = Live { wild: vec![WildLive { uuid: 9, kind: "minecraft:wolf".into(), wildness: 0.75, min_handling: 8, revenge: 0.05 }], ..Default::default() };
+    let live = Live { wild: vec![WildLive { uuid: 9, kind: "minecraft:wolf".into(), wildness: 0.75, min_handling: 8, revenge: 0.05, huntable: true }], ..Default::default() };
     let (rows, clicks) = paper_of(&camp, 1, &live);
     assert!(rows.contains("75%") && rows.contains("5%") && rows.contains("wild_hunt"), "{rows}");
     let tame = Click::Animal(AnimalClick::ToggleTame { uuid: 9 });
     assert!(clicks.contains(&tame) && clicks.contains(&Click::Open(Screen::Animals(2))));
     let data = AnimalData::default();
-    let mark = |camp: &mut Camp, player, click: &AnimalClick| mark_wild(camp, player, click, "minecraft:wolf".into(), "wolf".into(), [1, 64, 1], &data);
+    let target = |refused, huntable| WildTarget { kind: "minecraft:wolf".into(), name: "wolf".into(), pos: [1, 64, 1], refused, huntable };
+    let mark = |camp: &mut Camp, player, click: &AnimalClick| mark_wild(camp, player, click, target(false, true), &data);
     camp.rt.animal_rules.animals = true;
     camp.rt.animal_rules.taming = true;
     assert!(!mark(&mut camp, 8, &AnimalClick::ToggleTame { uuid: 9 }));
+    // A tamed or visiting animal, and Hunt on something hunters do not take, are refused.
+    assert!(!mark_wild(&mut camp, 7, &AnimalClick::ToggleTame { uuid: 9 }, target(true, true), &data));
+    assert!(!mark_wild(&mut camp, 7, &AnimalClick::Slaughter { uuid: 9 }, target(true, true), &data));
+    assert!(!mark_wild(&mut camp, 7, &AnimalClick::Slaughter { uuid: 9 }, target(false, false), &data));
+    assert!(camp.herd.is_empty());
     assert!(mark(&mut camp, 7, &AnimalClick::ToggleTame { uuid: 9 }));
     assert!(camp.herd[0].marks.tame);
     assert!(mark(&mut camp, 7, &AnimalClick::Slaughter { uuid: 9 }));
@@ -151,4 +157,28 @@ fn pens_page_sets_kinds_and_max_adults_of_pastures_only() {
     apply(&mut camp, screen, &AnimalClick::PenKind { zone: 3, kind: "minecraft:ghast".into() });
     apply(&mut camp, screen, &AnimalClick::PenMax { zone: 99, up: true });
     assert!(camp.pens.is_empty());
+}
+
+#[test]
+fn wild_page_has_no_hunt_for_non_game_and_stops_at_forty_animals() {
+    use super::super::ui_tab::WildLive;
+    let camp = Camp::new(7, "Test", [0, 64, 0]);
+    let wild = (0..45).map(|uuid| WildLive { uuid, kind: "minecraft:polar_bear".into(), wildness: 0.5, min_handling: 5, revenge: 0.0, huntable: false }).collect();
+    let (_, clicks) = paper_of(&camp, 1, &Live { wild, ..Default::default() });
+    assert_eq!(clicks.iter().filter(|c| matches!(c, Click::Animal(AnimalClick::ToggleTame { .. }))).count(), 40);
+    assert!(!clicks.iter().any(|c| matches!(c, Click::Animal(AnimalClick::Slaughter { .. }))));
+}
+
+#[test]
+fn first_pen_limit_starts_at_the_adults_it_holds() {
+    use super::super::ui_tab::apply;
+    use crate::core::camp::{Zone, ZoneKind};
+    let mut camp = Camp::new(7, "Test", [0, 64, 0]);
+    camp.colony_id = 1;
+    camp.zones.push(Zone::new(3, ZoneKind::Pasture, [0, 64, 0], [8, 64, 8]));
+    for uuid in 0..5 {
+        camp.herd.push(HerdAnimal { uuid, pen: Some(3), data: AnimalData { owner: Some(Owner::Colony(1)), ..Default::default() }, ..Default::default() });
+    }
+    apply(&mut camp, Screen::Animals(2), &AnimalClick::PenMax { zone: 3, up: true });
+    assert_eq!(camp.pens[&3].max_adults, 5);
 }

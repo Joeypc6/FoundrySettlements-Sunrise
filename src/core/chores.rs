@@ -205,22 +205,22 @@ impl Camp {
 
     fn plan_hunting(&self, w: &dyn World, board: &mut Vec<Job>) {
         let food: u32 = self.food_supply_containers(w).into_iter().flat_map(|p| w.container(p).unwrap_or_default()).filter(|(k, _)| nutrition(k).is_some()).map(|(_, n)| n).sum();
-        if food >= HUNT_BELOW {
-            return;
-        }
+        let hungry = food < HUNT_BELOW;
+        let marked = |a: &crate::core::Creature| self.herd.iter().any(|h| h.data.owner.is_none() && h.marks.slaughter && super::animals::handle_of(h.uuid) == a.handle);
         let mut wild: Vec<_> = self
             .rt
             .wild
             .iter()
             .filter(|a| {
                 !a.tamed
+                    && (hungry || marked(a))
                     && !self.restricted(block_of(a.pos))
                     && !self.herd.iter().any(|h| {
                         super::animals::handle_of(h.uuid) == a.handle && (h.data.owner.is_some() || h.pen.is_some())
                     })
             })
             .collect();
-        wild.sort_by_key(|a| manhattan(block_of(a.pos), self.center));
+        wild.sort_by_key(|a| (!marked(a), manhattan(block_of(a.pos), self.center)));
         for a in wild.into_iter().take(HUNTS) {
             board.push(Job { key: JobKey::Hunt { target: a.handle }, at: block_of(a.pos), urgent: false, detail: Detail::Hunt { kind: a.kind.clone() } });
         }

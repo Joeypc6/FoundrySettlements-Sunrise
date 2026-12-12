@@ -1,4 +1,4 @@
-use super::{AnimalClick, AnimalData, HerdAnimal, Marks, Order, Owner, herd as core_herd};
+use super::{AnimalClick, AnimalData, HerdAnimal, Marks, Order, Owner, data::is_huntable, herd as core_herd, pens, tame};
 use crate::core::camp::{Camp, ZoneKind, block_of};
 use crate::core::{Pos, World};
 use crate::core::permissions::Action;
@@ -27,6 +27,8 @@ pub struct WildLive {
     pub wildness: f32,
     pub min_handling: u8,
     pub revenge: f32,
+    /// Hunters take it: game that is not hostile.
+    pub huntable: bool,
 }
 
 /// Most wild animals one Wild page lists (nearest first).
@@ -37,30 +39,45 @@ pub(crate) fn wild_animals(camp: &Camp, w: &dyn World) -> Vec<WildLive> {
     found.sort_by_key(|c| crate::core::manhattan(block_of(c.pos), camp.center));
     found
         .into_iter()
-        .filter(|c| !c.tamed && !c.corpse && c.owner.is_none())
+        .filter(|c| !c.tamed && !c.corpse && c.owner.is_none() && !tame::forbidden_kind(&c.kind))
         .filter_map(|c| {
             let def = w.animal_def(&c.kind).filter(|d| d.tameable() && d.wildness() < 1.0)?;
             let uuid = w.ranged_target_uuid(c.handle)?;
-            Some(WildLive { uuid, wildness: def.wildness(), min_handling: def.min_handling(), revenge: def.revenge_tame(), kind: c.kind })
+            let huntable = !c.hostile && is_huntable(&c.kind, Some(&def));
+            let revenge = tame::revenge_tame_chance(&def, &camp.rt.animal_rules);
+            Some(WildLive { uuid, wildness: def.wildness(), min_handling: def.min_handling(), revenge, huntable, kind: c.kind })
         })
-        .take(WILD_SHOWN)
         .collect()
 }
 
+/// The loaded entity a Wild page click stands on, as the server sees it now.
+pub(crate) struct WildTarget {
+    pub kind: String,
+    pub name: String,
+    pub pos: Pos,
+    /// Live-tamed, or tagged as never ours (visitors, raiders).
+    pub refused: bool,
+    pub huntable: bool,
+}
+
 /// A click on a wild animal: toggles its tame or hunt (slaughter) mark; the two exclude each other.
-pub(crate) fn mark_wild(camp: &mut Camp, player: u128, click: &AnimalClick, kind: String, name: String, pos: Pos, data: &AnimalData) -> bool {
+pub(crate) fn mark_wild(camp: &mut Camp, player: u128, click: &AnimalClick, target: WildTarget, data: &AnimalData) -> bool {
+    let WildTarget { kind, name, pos, refused, huntable } = target;
     let (uuid, tame) = match *click {
         AnimalClick::ToggleTame { uuid } => (uuid, true),
         AnimalClick::Slaughter { uuid } => (uuid, false),
         _ => return false,
     };
-    if !camp.admits(player) || !camp.can(player, Action::ManageHuts) || data.owner.is_some() || data.corpse.is_some() {
+    if !camp.admits(player) || !camp.can(player, Action::ManageHuts) || refused || tame::forbidden_kind(&kind) || data.owner.is_some() || data.corpse.is_some() {
         return false;
     }
     if tame && !(camp.rt.animal_rules.animals && camp.rt.animal_rules.taming) {
         return false;
     }
     let old = core_herd::row(camp, uuid).map(|r| r.marks).unwrap_or_default();
+    if !tame && !huntable && !old.slaughter {
+        return false;
+    }
     let marks = if tame { Marks { tame: !old.tame, ..Default::default() } } else { Marks { slaughter: !old.slaughter, ..Default::default() } };
     if !core_herd::mark(camp, uuid, marks) && marks != Marks::default() {
         core_herd::upsert(camp, HerdAnimal { uuid, kind, name, pos, marks, data: data.clone(), ..Default::default() });
@@ -140,14 +157,16 @@ fn percent(value: f32) -> Txt {
 
 fn wild_rows(camp: &Camp, live: &Live, b: &mut Rows) {
     let taming = camp.rt.animal_rules.animals && camp.rt.animal_rules.taming;
-    for animal in &live.wild {
+    for animal in live.wild.iter().take(WILD_SHOWN) {
         let marks = core_herd::row(camp, animal.uuid).map(|r| r.marks).unwrap_or_default();
         b.push(Row::Header(Txt::lit(crate::core::short(&animal.kind).replace('_', " "))));
         b.push(Row::pair(Txt::key("screen.foundry_settlements.wild_wildness"), percent(animal.wildness)));
         b.push(Row::pair(Txt::key("screen.foundry_settlements.wild_handling"), Txt::lit(animal.min_handling.to_string())));
         b.push(Row::pair(Txt::key("screen.foundry_settlements.wild_revenge"), percent(animal.revenge)));
         b.button(None, Txt::key("screen.foundry_settlements.animals_tame"), None, Click::Animal(AnimalClick::ToggleTame { uuid: animal.uuid }), taming, marks.tame);
-        b.button(None, Txt::key("screen.foundry_settlements.wild_hunt"), None, Click::Animal(AnimalClick::Slaughter { uuid: animal.uuid }), camp.rt.animal_rules.animals, marks.slaughter);
+        if animal.huntable || marks.slaughter {
+            b.button(None, Txt::key("screen.foundry_settlements.wild_hunt"), None, Click::Animal(AnimalClick::Slaughter { uuid: animal.uuid }), camp.rt.animal_rules.animals, marks.slaughter);
+        }
     }
 }
 
@@ -188,10 +207,13 @@ pub(crate) fn apply(camp: &mut Camp, screen: Screen, click: &AnimalClick) -> Opt
         return Some(screen);
     }
     let offered = pen_kinds(camp, zone);
+    let adults = u16::try_from(pens::adults(camp, zone).count()).unwrap_or(u16::MAX);
     let mut pen = camp.pens.get(&zone).cloned().unwrap_or_default();
     match click {
         AnimalClick::PenKind { kind, .. } if pen.kinds.contains(kind) => pen.kinds.retain(|k| k != kind),
         AnimalClick::PenKind { kind, .. } if offered.contains(kind) => pen.kinds.push(kind.clone()),
+        // A new limit starts at what the pen holds, so setting one marks nobody.
+        AnimalClick::PenMax { up: true, .. } if pen.max_adults == 0 => pen.max_adults = adults.max(1),
         AnimalClick::PenMax { up: true, .. } => pen.max_adults = pen.max_adults.saturating_add(1),
         AnimalClick::PenMax { up: false, .. } => pen.max_adults = pen.max_adults.saturating_sub(1),
         _ => {}

@@ -73,6 +73,28 @@ fn hunting_counts_food_in_permitted_colony_storage() {
 }
 
 #[test]
+fn hunters_take_marked_wild_animals_even_with_food_in_store() {
+    use crate::core::animals::{HerdAnimal, Marks, handle_of};
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    let chest = [2, 64, 2];
+    m.blocks.insert(chest, BlockView::Block { id: "minecraft:chest".into(), mature: false });
+    m.containers.insert(chest, [("minecraft:bread".to_owned(), 64)].into_iter().collect());
+    camp.colony_chests.known.insert(chest);
+    camp.rt.animal_rules.animals = true;
+    camp.rt.wild.push(creature(handle_of(5), "minecraft:pig", [4.5, 64.0, 4.5], false));
+    camp.rt.wild.push(creature(handle_of(6), "minecraft:pig", [5.5, 64.0, 4.5], false));
+    camp.herd.push(HerdAnimal { uuid: 6, marks: Marks { slaughter: true, ..Default::default() }, ..Default::default() });
+    let mut board = Vec::new();
+    camp.plan_chores(&m, &mut board);
+    let hunts: Vec<_> = board.iter().filter_map(|j| match j.key { JobKey::Hunt { target } => Some(target), _ => None }).collect();
+    assert_eq!(hunts, [handle_of(6)]);
+    board.clear();
+    crate::core::animals::pens::plan(&camp, &m, &mut board);
+    assert!(!board.iter().any(|j| matches!(j.key, JobKey::Slaughter { .. })));
+}
+
+#[test]
 fn eating_uses_authorized_colony_storage_and_prefers_stockpiles() {
     let mut m = Mock::default();
     let mut camp = camp_with(1, &mut m);

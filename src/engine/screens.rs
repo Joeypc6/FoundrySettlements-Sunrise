@@ -246,6 +246,9 @@ fn with_camp<R>(host: &mut dyn ServerHost, camp_id: &CampKey, screen: Screen, vi
         let mut live = Live { viewer_pos, herd: herd_live, asks, ..Default::default() };
         if screen == Screen::Animals(1) {
             live.wild = crate::core::animals::ui_tab::wild_animals(&camp, &w);
+            let borrow = w.host.borrow();
+            let host: &dyn ServerHost = &**borrow;
+            live.wild.retain(|a| level.entity_by_uuid(host, EntityUuid(a.uuid)).is_some_and(|e| !super::animals::tame::has_forbidden_tags(host, e)));
         }
         if screen == Screen::Research {
             live.research_stock = crate::core::ui::research::selected_stock(&camp, &w);
@@ -545,15 +548,20 @@ fn handle_herd_click(host: &mut dyn ServerHost, player: PlayerRef, viewer: u128,
 /// The Wild page's marks: the animal must be a loaded tameable one inside this camp's claim.
 fn mark_wild_animal(host: &mut dyn ServerHost, viewer: u128, camp_id: &CampKey, entity: EntityRef, click: &crate::core::animals::AnimalClick, data: &crate::core::animals::AnimalData) {
     let kind = crate::engine::kind_of(&*host, entity);
-    if super::animals::def(&*host, &kind).is_none_or(|d| !d.tameable()) || super::animals::table::get(entity.id()).corpse {
+    let Some(def) = super::animals::def(&*host, &kind).filter(|d| d.tameable()) else { return };
+    let flags = super::animals::table::get(entity.id());
+    if flags.corpse {
         return;
     }
+    let refused = flags.tamed || super::animals::tame::has_forbidden_tags(&*host, entity);
+    let hostile = crate::core::animals::data::is_hostile(matches!(entity.classification(&*host), Some(MobCategory::Monster)), Some(&def));
+    let huntable = !hostile && crate::core::animals::data::is_huntable(&kind, Some(&def));
     let Some(at) = entity.position(&*host) else { return };
     let pos = crate::core::camp::block_of(at);
     let name = entity.name(&*host).filter(|n| !n.is_empty()).unwrap_or_else(|| crate::core::short(&kind).replace('_', " "));
     with_state(|s| {
         let Some(camp) = s.camps.iter_mut().find(|c| c.owner == camp_id.0 && c.name == camp_id.1) else { return };
-        if crate::core::claims::Claim::of(camp).holds(pos) && crate::core::animals::ui_tab::mark_wild(camp, viewer, click, kind, name, pos, data) {
+        if crate::core::claims::Claim::of(camp).holds(pos) && crate::core::animals::ui_tab::mark_wild(camp, viewer, click, crate::core::animals::ui_tab::WildTarget { kind, name, pos, refused, huntable }, data) {
             s.dirty = true;
         }
     });

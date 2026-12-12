@@ -114,7 +114,7 @@ pub(super) fn live_flags(host: &dyn Host, entity: EntityRef) -> Flags {
     f
 }
 
-fn has_forbidden_tags(host: &dyn Host, entity: EntityRef) -> bool {
+pub(crate) fn has_forbidden_tags(host: &dyn Host, entity: EntityRef) -> bool {
     entity.tags(host).is_some_and(|tags| {
         tags.contains("foundry_raid")
             || tags.contains("foundry.risen")
