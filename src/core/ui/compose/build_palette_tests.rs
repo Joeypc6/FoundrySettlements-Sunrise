@@ -450,11 +450,9 @@ fn wrapped_material_lines_keep_the_text_indent() {
         .expect("name end");
     assert!(last > first, "the name must wrap");
     assert_eq!(rows[first].count.as_deref(), Some("0/64"));
-    assert!(
-        rows[first..=last]
-            .iter()
-            .all(|row| row.at[0] == rows[first].at[0])
-    );
+    assert!(rows[first..=last]
+        .iter()
+        .all(|row| row.at[0] == rows[first].at[0]));
 }
 
 #[test]
@@ -514,11 +512,9 @@ fn german_scale_four_uses_a_sixth_column() {
         .filter(|(_, rect, _)| rect[1] == hits[0].1[1])
         .collect();
     assert_eq!(bottom.len(), 6);
-    assert!(
-        bottom
-            .iter()
-            .all(|(_, rect, _)| rect[0] + rect[2] <= viewport[0] - 2.0)
-    );
+    assert!(bottom
+        .iter()
+        .all(|(_, rect, _)| rect[0] + rect[2] <= viewport[0] - 2.0));
 }
 
 #[test]
@@ -545,10 +541,9 @@ fn wheel_rect_is_the_drawn_grid() {
             [left, top, right],
             "{viewport:?}"
         );
-        assert!(
-            hits.iter()
-                .all(|(_, tile, _)| tile[1] + tile[3] <= rect[1] + rect[3])
-        );
+        assert!(hits
+            .iter()
+            .all(|(_, tile, _)| tile[1] + tile[3] <= rect[1] + rect[3]));
     }
 }
 
@@ -942,14 +937,24 @@ fn translated_catalogue_names_reach_caption_and_card() {
     let mut tile = entry("Mauer", vec![material("Stone", 0, 64)]);
     tile.title = Txt::key("block.minecraft.oak_planks");
     tile.materials[0].name = Txt::key("block.minecraft.oak_log");
-    let p = palette(&tile, 1);
+    let mut p = palette(&tile, 1);
+    // The tool tiles must not carry the entry's title, or their captions would
+    // satisfy the "outside the tile" check without any hover card.
+    p.tiles[0].title = Txt::key("test.cancel");
+    p.tiles[1].title = Txt::key("test.deconstruct");
     let quiet = Env {
         measure: &measure,
         tr: &translated,
         pointer: [-1.0, -1.0],
         pressed: None,
     };
-    let at = tile_hits(&compose(&p, 0, 0, [960.0, 540.0], &quiet))[2].1;
+    let still = compose(&p, 0, 0, [960.0, 540.0], &quiet);
+    let at = tile_hits(&still)[2].1;
+    assert!(!still
+        .cmds
+        .iter()
+        .any(|cmd| matches!(cmd, Cmd::Text { text, at: place, .. }
+        if text == "Eichenbretter" && !inside(at, *place))));
     let hovered = Env {
         pointer: [at[0] + 1.0, at[1] + 1.0],
         ..quiet
