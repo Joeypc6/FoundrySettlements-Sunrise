@@ -39,13 +39,13 @@ class MaterialWeaponRecipes(unittest.TestCase):
                 for material in ('steel', 'plasteel', 'uranium', 'jade', 'gold'):
                     self.assertIn(f'item.foundry_settlements.{material}_{weapon}', lang)
 
-    def test_axes_have_items_recipes_unique_patterns_and_locales(self):
+    def test_axes_and_blunt_weapons_have_items_recipes_unique_patterns_and_locales(self):
         def shapes(recipe):
             pattern = tuple(recipe['pattern'])
             key = tuple(sorted(recipe['key'].items()))
             return (pattern, key), (tuple(row[::-1] for row in pattern), key)
 
-        kinds = ('axe', 'breach_axe')
+        kinds = ('axe', 'breach_axe', 'club', 'mace', 'warhammer')
         names = {f'{material}_{kind}' for material in ('steel', 'plasteel', 'uranium', 'jade', 'gold') for kind in kinds}
         others = {}
         for path in (DATA / 'recipe').glob('*.json'):
@@ -78,6 +78,18 @@ class MaterialWeaponRecipes(unittest.TestCase):
             item = json.loads((DATA / 'sunrise/item' / f'{name}.json').read_text())
             amount = item['components']['minecraft:attribute_modifiers'][0]['amount']
             self.assertAlmostEqual(amount + 1, 6 * damage / 23, places=5)
+
+    def test_blunt_weapon_stats_follow_the_formula(self):
+        for material in ('steel', 'plasteel', 'uranium', 'jade', 'gold'):
+            factor = json.loads((DATA / 'foundry_materials' / f'{material}.json').read_text())
+            for weapon, damage, penetration, cooldown in (('club', 12, 0.188, 40), ('mace', 15.7, 0.21, 40), ('warhammer', 20, 0.258, 52)):
+                profile = json.loads((DATA / 'foundry_weapons' / f'{weapon}.json').read_text())
+                self.assertEqual((profile['damage_type'], profile['damage'], profile['penetration'], profile['cooldown_ticks']), ('foundry_settlements:blunt', damage, penetration, cooldown))
+                components = json.loads((DATA / 'sunrise/item' / f'{material}_{weapon}.json').read_text())['components']
+                attack, speed = (modifier['amount'] for modifier in components['minecraft:attribute_modifiers'])
+                self.assertAlmostEqual(attack + 1, 6 * damage / 23 * factor['melee_blunt_damage'], places=5)
+                self.assertAlmostEqual(speed + 4, 1.6 * 49 / (cooldown * factor['melee_cooldown']), places=5)
+                self.assertEqual(components['minecraft:max_damage'], int(250 * factor['max_hp_factor'] + 0.5))
 
     def test_test_only_weapon_uses_its_data_pattern(self):
         with tempfile.TemporaryDirectory() as tmp:
