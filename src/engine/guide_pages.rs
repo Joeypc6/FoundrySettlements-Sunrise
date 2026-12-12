@@ -3,7 +3,7 @@
 //! (assets/foundry_settlements/lang), so the guide is translated with the rest of the mod.
 
 /// Pages in reading order, with how many lines each has.
-pub const PAGES: [(&str, usize); 16] = [
+pub const PAGES: [(&str, usize); 25] = [
     ("start", 4),
     ("zones", 4),
     ("building", 5),
@@ -20,6 +20,15 @@ pub const PAGES: [(&str, usize); 16] = [
     ("raids", 5),
     ("captives", 6),
     ("villages", 5),
+    ("animals", 5),
+    ("taming", 4),
+    ("butchering", 4),
+    ("handler", 5),
+    ("feeding", 5),
+    ("mobrules", 4),
+    ("modded", 4),
+    ("bonding", 4),
+    ("volatile_oil", 4),
 ];
 
 use mod_api::text::{TextClick, TextHover, TextStyle};
@@ -82,6 +91,12 @@ pub fn contents() -> Vec<Text> {
 mod tests {
     use super::*;
     use serde_json::Value;
+
+    #[test]
+    fn existing_page_ids_keep_their_order() {
+        let old = ["start", "zones", "building", "professions", "hiring", "people", "food", "gear", "bionics", "burns", "filth", "research", "sites", "raids", "captives", "villages"];
+        assert_eq!(PAGES.iter().take(old.len()).map(|p| p.0).collect::<Vec<_>>(), old);
+    }
 
     #[test]
     fn burns_guide_page_has_en_and_de_lines() {
