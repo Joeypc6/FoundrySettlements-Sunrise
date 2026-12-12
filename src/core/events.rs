@@ -5,19 +5,20 @@
 //! per-kind cooldowns (`/foundry event <kind>` forces one). The people are *guests*: `colonist` entities
 //! that are no colonists until they join, the same way traders walk in (`traders.rs`).
 
+use super::animals::data::{AnimalDef, is_hostile};
 use super::camp::{Camp, block_of};
 use super::event_registry::{
     self, CropAction, EffectStep, EventCategory, EventDef, EventRegistry, EventSettings, FactionTarget, MoodTargets,
     PowerAction, SpawnAt,
 };
-use super::factions::{Status as FactionStatus, Why};
+use super::factions::{FactionKind, Status as FactionStatus, Why};
 use super::heart_attack::{HeartAttack, WINDOW};
 use super::jail::Duty;
 use super::people::{self, EventKind};
 use super::prison;
 use super::recreation::roll;
 use super::thoughts::{self, DEFAULT_MULT};
-use super::traders::{DAY, centre, pick_name};
+use super::traders::{DAY, Kind as TraderKind, centre, pick_name};
 use super::{ColonistId, Line, Pos, WORKS, Work, World, dist2};
 use crate::line;
 use serde::{Deserialize, Serialize};
@@ -201,6 +202,41 @@ pub struct PowerOutageEffect {
     pub until: u64,
 }
 
+/// `percent` is the share of new natural wild animal spawns that still happen.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WildlifeEffect {
+    pub id: String,
+    pub percent: u8,
+    pub until: u64,
+}
+
+/// Overlapping camps take the lowest share rather than multiplying.
+pub fn wildlife_percent_at(camps: &[(Pos, u8)], pos: Pos) -> Option<u8> {
+    camps
+        .iter()
+        .filter(|(c, _)| (pos[0] - c[0]).abs() <= 128 && (pos[2] - c[2]).abs() <= 128)
+        .map(|&(_, percent)| percent)
+        .min()
+}
+
+pub fn wildlife_snapshot(camps: &[Camp], now: u64) -> Vec<(Pos, u8)> {
+    camps.iter().filter_map(|c| Some((c.center, c.event_wildlife_percent(now)?))).collect()
+}
+
+pub fn is_wild_animal_spawn(animal: bool, def: Option<&AnimalDef>) -> bool {
+    animal && !is_hostile(false, def)
+}
+
+/// Spawn listeners are replayed, so the roll depends on nothing but its inputs.
+pub fn wildlife_roll(pos: Pos, kind: &str, published: u64) -> u64 {
+    let place = pos.iter().fold(roll(published), |seed, &v| roll(seed ^ v as u64));
+    kind.bytes().fold(place, |seed, b| roll(seed ^ u64::from(b)))
+}
+
+pub fn wildlife_spawn_kept(percent: u8, roll: u64) -> bool {
+    roll % 100 < u64::from(percent)
+}
+
 /// An active map marker placed by a random event.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EventMarker {
@@ -229,6 +265,8 @@ pub struct EventState {
     pub light_offsets: Vec<LightOffsetEffect>,
     #[serde(default)]
     pub power_outages: Vec<PowerOutageEffect>,
+    #[serde(default)]
+    pub wildlife: Vec<WildlifeEffect>,
     #[serde(default)]
     pub markers: Vec<EventMarker>,
     #[serde(default)]
@@ -358,6 +396,10 @@ impl Camp {
         self.trade.events.light_offsets.iter().filter(|o| o.until > now).map(|o| i32::from(o.delta)).sum()
     }
 
+    pub fn event_wildlife_percent(&self, now: u64) -> Option<u8> {
+        self.trade.events.wildlife.iter().filter(|o| o.until > now).map(|o| o.percent).min()
+    }
+
     pub fn event_power_outage(&self, now: u64) -> bool {
         self.trade.events.power_outages.iter().any(|o| o.until > now)
     }
@@ -414,6 +456,11 @@ impl Camp {
         {
             return false;
         }
+        if def.effects.iter().any(|step| matches!(step, EffectStep::TaxCollector {}))
+            && (self.trade.caravan.is_some() || self.tax_faction().is_none())
+        {
+            return false;
+        }
         if self.event_cooldown_left(def, now) > 0 {
             return false;
         }
@@ -456,6 +503,12 @@ impl Camp {
         true
     }
 
+    /// #174's "empire" maps to the civil settlement until an empire faction exists.
+    fn tax_faction(&self) -> Option<u8> {
+        let friendly = |f: &&super::factions::Faction| f.kind == FactionKind::CivilSettlement && f.status != FactionStatus::Hostile;
+        self.factions.list.iter().find(friendly).map(|f| f.id)
+    }
+
     /// Next planned event id, category, and scheduled tick (for `/foundry event next`).
     pub fn next_planned_event(&self, now: u64) -> Option<(String, EventCategory, u64)> {
         let reg = self.event_registry();
@@ -490,6 +543,7 @@ impl Camp {
         self.trade.events.temp_offsets.retain(|o| o.until > now);
         self.trade.events.light_offsets.retain(|o| o.until > now);
         self.trade.events.power_outages.retain(|o| o.until > now);
+        self.trade.events.wildlife.retain(|o| o.until > now);
         self.trade.events.markers.retain(|m| m.expires_at > now);
         for (uuid, name) in std::mem::take(&mut self.rt.trade.renames) {
             w.guest_rename(uuid, &name);
@@ -641,6 +695,10 @@ impl Camp {
                 self.rt.jail.notes.push(note);
                 true
             }
+            EffectStep::TaxCollector {} => {
+                let Some(faction) = self.tax_faction() else { return false };
+                self.begin_caravan(w, now, TraderKind::TaxCollector, faction)
+            }
             EffectStep::Weather { kind, duration_ticks } => {
                 use event_registry::WeatherKind;
                 let duration = duration_ticks.roll(seed) as i32;
@@ -786,6 +844,15 @@ impl Camp {
                 self.trade.events.light_offsets.push(LightOffsetEffect {
                     id: def.id.clone(),
                     delta: *delta,
+                    until: now.saturating_add(span),
+                });
+                true
+            }
+            EffectStep::Wildlife { percent, duration_ticks } => {
+                let span = duration_ticks.or(rolled_duration).unwrap_or(DAY);
+                self.trade.events.wildlife.push(WildlifeEffect {
+                    id: def.id.clone(),
+                    percent: *percent,
                     until: now.saturating_add(span),
                 });
                 true
