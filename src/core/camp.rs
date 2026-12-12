@@ -2226,7 +2226,7 @@ impl Camp {
                 super::body::Rest::Active
             } else if c.sickbed.is_some() {
                 super::body::Rest::Hospital
-            } else if c.bed.is_some() {
+            } else if c.bed.is_some() || super::bed_convert::sleep_bed(c).is_some() {
                 super::body::Rest::Bed
             } else {
                 super::body::Rest::Ground
@@ -2869,10 +2869,11 @@ impl Camp {
         self.rt.legacy_bed_claims = self.colonists.iter().filter_map(|c| c.bed).filter(|p| {
             w.block(*p).id().is_some_and(|id| id.starts_with("minecraft:") && id.ends_with("_bed"))
                 && beds.iter().any(|b| manhattan(*b, *p) <= 1)
+                && (!self.barred_bed(w, *p) || self.awaits_conversion(*p))
         }).collect();
-        // Mod beds come first; the buildings' vanilla beds are homes too.
+        // Mod beds come first; vanilla beds in the claim are never homes, those outside it are a last choice.
         for &b in &beds {
-            if !home_beds.contains(&b) && w.block(b).id().is_some_and(|id| { let id = super::blueprint::acts_as(id); id.starts_with("minecraft:") && id.ends_with("_bed") }) {
+            if !home_beds.contains(&b) && !self.barred_bed(w, b) && w.block(b).id().is_some_and(|id| { let id = super::blueprint::acts_as(id); id.starts_with("minecraft:") && id.ends_with("_bed") }) {
                 home_beds.push(b);
             }
         }

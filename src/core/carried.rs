@@ -361,7 +361,7 @@ impl Camp {
             return false;
         }
         let rescued = self.rt.downed.contains(&id);
-        if !self.hospital_beds().contains(&bed) && self.colonists[i].bed.is_none() {
+        if !self.hospital_beds().contains(&bed) && !self.barred_bed(w, bed) && self.colonists[i].bed.is_none() {
             self.colonists[i].bed = Some(bed);
         }
         w.set_downed_body(id, false, false);
