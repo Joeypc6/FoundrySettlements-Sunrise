@@ -139,6 +139,28 @@ mod tests {
         }
     }
     #[test]
+    fn built_in_titles_are_the_ten_named_titles_with_thresholds() {
+        let titles = built_in_titles();
+        let mut ids: Vec<_> = titles.iter().map(|t| t.id.as_str()).collect();
+        ids.sort_unstable();
+        assert_eq!(ids, ["builder", "cook", "doctor", "farmer", "fighter", "hunter", "survivor", "tamer", "trader", "warden"]);
+        let thresholds: Vec<_> = titles.iter().map(|t| (t.id.as_str(), t.condition.counter.as_str(), t.condition.at_least)).collect();
+        for (id, counter, at_least) in [
+            ("doctor", "patients_treated", 20),
+            ("fighter", "raiders_downed", 20),
+            ("builder", "blocks_built", 100),
+            ("cook", "meals_cooked", 50),
+            ("farmer", "crops_harvested", 100),
+            ("hunter", "animals_hunted", 30),
+            ("tamer", "animals_tamed", 10),
+            ("trader", "trades_made", 25),
+            ("warden", "prisoners_recruited", 10),
+            ("survivor", "days_survived", 30),
+        ] {
+            assert!(thresholds.contains(&(id, counter, at_least)), "{id} threshold");
+        }
+    }
+    #[test]
     fn survivor_title_requires_thirty_completed_days() {
         let titles = built_in_titles();
         let mut progress = TitleProgress::default();
