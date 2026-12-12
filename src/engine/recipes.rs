@@ -172,12 +172,18 @@ fn capture_tags(host: &dyn Host, graph: &RecipeGraph) -> TagSnapshot {
     TagSnapshot::new(graph.generation, capture(host, "minecraft:item", items), capture(host, "minecraft:fluid", fluids))
 }
 
+type Enumerate = dyn Fn(&dyn Host, &mod_api::Ingredient) -> Result<Arc<[ItemKey]>, mod_api::item::crafting::IngredientKeysError>;
+
 fn ingredient(host: &dyn Host, value: &mod_api::Ingredient) -> GraphIngredient {
+    ingredient_using(host, value, &|host, value| value.item_keys(host))
+}
+
+fn ingredient_using(host: &dyn Host, value: &mod_api::Ingredient, enumerate: &Enumerate) -> GraphIngredient {
     if value.custom.is_some() || value.rule.is_some() {
         return GraphIngredient::Unknown;
     }
     if let Some((shape, children)) = &value.children {
-        let mut parts: Vec<_> = children.iter().map(|child| ingredient(host, child)).collect();
+        let mut parts: Vec<_> = children.iter().map(|child| ingredient_using(host, child, enumerate)).collect();
         return match shape {
             Shape::Compound => GraphIngredient::AnyOf(parts),
             Shape::Intersection => GraphIngredient::AllOf(parts),
@@ -190,7 +196,7 @@ fn ingredient(host: &dyn Host, value: &mod_api::Ingredient) -> GraphIngredient {
             _ => GraphIngredient::Unknown,
         };
     }
-    let Ok(keys) = value.item_keys(host) else {
+    let Ok(keys) = enumerate(host, value) else {
         return GraphIngredient::Unknown;
     };
     let Some(items) = keys
@@ -292,8 +298,12 @@ fn vanilla_sources<'a>(serializer: &str, source: &'a serde_json::Value, count: u
 }
 
 fn ingredient_with_source(host: &dyn Host, value: &mod_api::Ingredient, source: &serde_json::Value) -> GraphIngredient {
+    ingredient_with_source_using(host, value, source, &|host, value| value.item_keys(host))
+}
+
+fn ingredient_with_source_using(host: &dyn Host, value: &mod_api::Ingredient, source: &serde_json::Value, enumerate: &Enumerate) -> GraphIngredient {
     if value.custom.is_none() && value.rule.is_none() {
-        if value.children.is_none() && value.item_keys(host).is_ok() {
+        if value.children.is_none() && enumerate(host, value).is_ok() {
         if let Some(tag) = source_tag(source) {
             return GraphIngredient::ItemTag(tag.to_owned());
         }
@@ -312,7 +322,7 @@ fn ingredient_with_source(host: &dyn Host, value: &mod_api::Ingredient, source: 
                 Shape::CustomDisplay => source.get("base").map(|v| vec![v]),
             };
             if let Some(sources) = sources.filter(|s| s.len() == children.len()) {
-                let mut parts: Vec<_> = children.iter().zip(sources).map(|(child, source)| ingredient_with_source(host, child, source)).collect();
+                let mut parts: Vec<_> = children.iter().zip(sources).map(|(child, source)| ingredient_with_source_using(host, child, source, enumerate)).collect();
                 return match shape {
                     Shape::Compound => GraphIngredient::AnyOf(parts),
                     Shape::Intersection => GraphIngredient::AllOf(parts),
@@ -327,7 +337,7 @@ fn ingredient_with_source(host: &dyn Host, value: &mod_api::Ingredient, source: 
             }
         }
     }
-    ingredient(host, value)
+    ingredient_using(host, value, enumerate)
 }
 
 fn station(serializer: Option<&str>, kind: &str) -> Option<BlockId> {
@@ -369,7 +379,7 @@ fn input(host: &dyn Host, value: &mod_api::Ingredient, consumption: Consumption)
 
 fn sourced_input(host: &dyn Host, value: &mod_api::Ingredient, source: &serde_json::Value) -> Input {
     let mut result = Input { ingredient: ingredient_with_source(host, value, source), amount: Some(1), consumption: Consumption::Consumed };
-    let wrapper = serde_json::json!({"ingredient": source});
+    let wrapper = ::serde_json::json!({"ingredient": source});
     if source_tag_identity_lost(&wrapper, std::slice::from_ref(&result)) {
         result.ingredient = GraphIngredient::Unknown;
     }
@@ -728,7 +738,8 @@ mod tests {
         let host = mod_api::testing::FakeHost::new();
         let value = mod_api::Ingredient::of(vec![]);
         let source = serde_json::json!({"tag": "c:ores"});
-        assert_eq!(sourced_input(&host, &value, &source).ingredient, GraphIngredient::Unknown);
+        let unavailable = |_: &dyn Host, _: &mod_api::Ingredient| Err(mod_api::item::crafting::IngredientKeysError::UnknownItem);
+        assert_eq!(ingredient_with_source_using(&host, &value, &source, &unavailable), GraphIngredient::Unknown);
     }
 
     #[test]
@@ -759,7 +770,8 @@ mod tests {
         let mut outer = mod_api::Ingredient::of(vec![]);
         outer.children = Some((Shape::Difference, vec![mod_api::Ingredient::of(vec![]), mod_api::Ingredient::of(vec![])]));
         let source = serde_json::json!({"type":"neoforge:difference", "base":"#c:ores", "subtracted":"#c:ores/gold"});
-        assert_eq!(ingredient_with_source(&host, &outer, &source), GraphIngredient::Difference {
+        let unavailable = |_: &dyn Host, _: &mod_api::Ingredient| Err(mod_api::item::crafting::IngredientKeysError::UnknownItem);
+        assert_eq!(ingredient_with_source_using(&host, &outer, &source, &unavailable), GraphIngredient::Difference {
             base: Box::new(GraphIngredient::Unknown),
             excluded: Box::new(GraphIngredient::Unknown),
         });
