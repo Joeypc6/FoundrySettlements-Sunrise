@@ -58,6 +58,10 @@ impl Relations {
                     Rank::Neutral => Stance::Neutral,
                 };
                 table.entries.insert((colony, Side::Player(uuid)), stance);
+                // A player's animals follow the books of their colonies, the first colony winning.
+                if stance != Stance::Neutral {
+                    table.entries.entry((player, Side::Player(uuid))).or_insert(stance);
+                }
             }
             for faction in &camp.factions.list {
                 let stance = match faction.status {
@@ -66,12 +70,13 @@ impl Relations {
                     Status::Hostile => Stance::Hostile,
                 };
                 table.entries.insert((colony, Side::Faction(faction.id)), stance);
-                // A player's animals follow the book of their first colony.
                 table.entries.entry((player, Side::Faction(faction.id))).or_insert(stance);
             }
+            table.entries.insert((player, colony), Stance::Ally);
             for other in camps {
                 if camp.colony_id != other.colony_id && camp.permissions.rank_of(other.owner, camp.owner) == Rank::Hostile {
                     table.entries.insert((colony, Side::Colony(other.colony_id)), Stance::Hostile);
+                    table.entries.entry((player, Side::Colony(other.colony_id))).or_insert(Stance::Hostile);
                 }
             }
         }
@@ -127,6 +132,21 @@ pub fn keeps_target(stance: Stance, provoked: bool) -> bool {
         Stance::Neutral => provoked,
         Stance::Hostile => true,
     }
+}
+
+/// Whether an animal of `owner` must drop `target`.
+pub fn clears_target(table: &Relations, owner: Owner, target: Side, provoked: bool) -> bool {
+    !keeps_target(relation(table, Side::from(owner), target), provoked)
+}
+
+/// Whether damage by an animal of `owner` to a non-player victim is cancelled.
+pub fn blocks_ally_damage(table: &Relations, owner: Owner, victim: Option<Side>) -> bool {
+    victim.is_some_and(|side| relation(table, Side::from(owner), side) == Stance::Ally)
+}
+
+/// Whether a `kind` defender must drop a tamed animal of `owner` standing at `pos`.
+pub fn defender_clears(table: &Relations, kind: &str, owner: Owner, pos: Pos) -> bool {
+    matches!(owner, Owner::Colony(colony) if is_defender(kind) && table.colony_holds(colony, pos))
 }
 
 /// Golems: they leave a colony's tamed animals alone on its land.

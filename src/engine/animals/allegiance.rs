@@ -1,6 +1,6 @@
 //! Which side a creature is on, and the target and damage filters that follow from it.
 
-use crate::core::animals::allegiance::{Relations, Side, Stance, is_defender, keeps_target, people as sides, relation};
+use crate::core::animals::allegiance::{Relations, Side, Stance, blocks_ally_damage, clears_target, defender_clears, people as sides, relation};
 use crate::core::animals::{AnimalData, Flags, MasterRef, Owner};
 use crate::engine::state::State;
 use mod_api::*;
@@ -98,18 +98,15 @@ pub fn change_target(host: &dyn Host, event: &mut LivingChangeTargetEvent<'_>) -
     let flags = super::table::get(mob.id());
     let clear = if flags.tamed {
         flags.owner.is_some_and(|owner| {
-            let stance = relation(&snap.relations, Side::from(owner), side_of(host, &snap, target));
-            !keeps_target(stance, provoked(&snap, mob.id(), target.id()))
+            let side = side_of(host, &snap, target);
+            clears_target(&snap.relations, owner, side, provoked(&snap, mob.id(), target.id()))
         })
     } else {
         let victim = super::table::get(target.id());
-        match victim.owner {
-            Some(Owner::Colony(colony)) if victim.tamed => {
-                kind_of(host, mob).is_some_and(|k| is_defender(&k))
-                    && target.position(host).is_some_and(|p| snap.relations.colony_holds(colony, p.map(|v| v.floor() as i32)))
-            }
-            _ => false,
-        }
+        victim.owner.filter(|_| victim.tamed).is_some_and(|owner| {
+            let Some((kind, pos)) = kind_of(host, mob).zip(target.position(host)) else { return false };
+            defender_clears(&snap.relations, &kind, owner, pos.map(|v| v.floor() as i32))
+        })
     };
     if clear {
         *event.new_target = None;
@@ -150,7 +147,7 @@ pub fn incoming(level: &mut dyn HitHost, event: &mut LivingIncomingDamageEvent<'
         Some(Holder::Entity(victim)) => snap.is_some_and(|snap| {
             let other = super::table::get(victim);
             let side = other.owner.filter(|_| other.tamed).map(Side::from).or_else(|| snap.people.get(&victim).copied());
-            side.is_some_and(|side| relation(&snap.relations, Side::from(owner), side) == Stance::Ally)
+            blocks_ally_damage(&snap.relations, owner, side)
         }),
         _ => false,
     };
