@@ -53,7 +53,12 @@ class MaterialWeaponRecipes(unittest.TestCase):
             if path.stem not in names and 'pattern' in recipe:
                 for shape in shapes(recipe):
                     others[repr(shape)] = path.stem
-        vanilla_gold = (['MM', 'MS', ' S'], ['MMM', ' S ', ' S '], ['MM', ' S', ' S'], ['M', 'M', 'S'], ['M', 'S', 'S'], ['  M', ' S ', 'S  '])
+        # Every 26.3 data/minecraft/recipe shape craftable from only gold ingots (M) and sticks (S).
+        vanilla_gold = (
+            ['MMM', 'MMM', 'MMM'], ['MM', 'MS', ' S'], ['M M', 'M M'], ['M M', 'MMM', 'MMM'], ['MMM', 'M M'],
+            ['MM', ' S', ' S'], ['MMM', 'M M', 'M M'], ['MMM', ' S ', ' S '], ['M', 'S', 'S'],
+            ['  M', ' S ', 'S  '], ['M', 'M', 'S'], ['S S', 'SSS', 'S S'], ['MM'],
+        )
         for pattern in vanilla_gold:
             for shape in shapes({'pattern': pattern, 'key': {'M': 'minecraft:gold_ingot', 'S': 'minecraft:stick'}}):
                 others[repr(shape)] = 'vanilla'
