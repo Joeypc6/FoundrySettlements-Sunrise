@@ -975,6 +975,10 @@ fn tax_collector_cooldown_is_twenty_five_days() {
     camp.trade.caravan = None;
     let registry = EventRegistry::shipped();
     let def = registry.get("tax_collector").unwrap();
+    // Weight 5 with a 25-day cooldown: at most 3 visits a 60-day year, about 2 in practice.
+    assert_eq!(def.weight, 5.0);
+    assert_eq!(def.cooldown_days, 25);
+    assert_eq!(def.min_colonists, 3);
     assert!(!camp.event_def_ok(def, TAX_AT + 25 * DAY - 1));
     assert!(camp.event_def_ok(def, TAX_AT + 25 * DAY));
 }
