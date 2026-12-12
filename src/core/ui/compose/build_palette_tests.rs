@@ -935,7 +935,7 @@ fn locked_captions_use_the_muted_ink() {
 #[test]
 fn translated_catalogue_names_reach_caption_and_card() {
     let translated = |key: &str| match key {
-        "block.minecraft.oak_planks" => Some("Eichenholzbretter".to_owned()),
+        "block.minecraft.oak_planks" => Some("Eichenbretter".to_owned()),
         "block.minecraft.oak_log" => Some("Eichenstamm".to_owned()),
         other => tr(other),
     };
@@ -968,13 +968,13 @@ fn translated_catalogue_names_reach_caption_and_card() {
     assert!(
         texts
             .iter()
-            .any(|(text, place)| *text == "Eichenholzbretter" && inside(at, *place)),
+            .any(|(text, place)| *text == "Eichenbretter" && inside(at, *place)),
         "{texts:?}"
     );
     assert!(
         texts
             .iter()
-            .any(|(text, place)| *text == "Eichenholzbretter" && !inside(at, *place)),
+            .any(|(text, place)| *text == "Eichenbretter" && !inside(at, *place)),
         "{texts:?}"
     );
     assert!(
