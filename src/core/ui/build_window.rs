@@ -253,7 +253,10 @@ fn placed_view(camp: &Camp, viewer: u128, live: &Live, scroll: u16) -> (View, Ta
     // The client declines a view over `MAX_BYTES`: orders that fit come first, their tips get what is left.
     let mut left = MAX_BYTES.saturating_sub(view_of(b.rows.clone()).encode().len());
     let mut fitted = Vec::new();
-    for o in open.into_iter().take(MAX_PAPER_ROWS.saturating_sub(1)) {
+    // Rows left after the button; hidden orders need one of them for their count.
+    let slots = MAX_PAPER_ROWS.saturating_sub(1);
+    let slots = if open_count > slots { slots - 1 } else { slots };
+    for o in open.into_iter().take(slots) {
         let (placed, total) = live.orders.iter().find(|x| x.0 == o.id).map_or((0, o.blueprint.parts.len() as u32), |x| (x.1, x.2));
         let calculated = build_orders::missing_materials(camp, o, &live.stock);
         let missing = if camp.order_missing(o.id).is_empty() { calculated.as_slice() } else { camp.order_missing(o.id) };
@@ -288,6 +291,16 @@ fn placed_view(camp: &Camp, viewer: u128, live: &Live, scroll: u16) -> (View, Ta
         left -= size;
         fitted.push((o.id, row, tip));
     }
+    let more_row = |more: usize| Row::text(Txt::Key { key: "ui.foundry_settlements.sheet_more".into(), args: vec![Txt::lit(more.to_string())] }, Tone::Muted);
+    let mut hidden = open_count - fitted.len();
+    if hidden > 0 {
+        while row_bytes(&more_row(hidden)) > left {
+            let Some((_, row, _)) = fitted.pop() else { break };
+            left += row_bytes(&row);
+            hidden += 1;
+        }
+        left = left.saturating_sub(row_bytes(&more_row(hidden)));
+    }
     for (id, mut row, tip) in fitted {
         if let (Row::PlacedOrder { tip: slot, .. }, Some(tip)) = (&mut row, tip) {
             let size = txt_bytes(&tip);
@@ -298,6 +311,10 @@ fn placed_view(camp: &Camp, viewer: u128, live: &Live, scroll: u16) -> (View, Ta
         }
         b.push(row);
         order_ids.push(id);
+    }
+    if hidden > 0 {
+        b.push(more_row(hidden));
+        order_ids.push(0);
     }
     if open_count == 0 {
         b.push(Row::text(Txt::key("ui.foundry_settlements.build_placed_empty"), Tone::Muted));
@@ -702,7 +719,16 @@ mod tests {
             let tips: Vec<&Txt> = paper.rows.iter().filter_map(|row| match row { Row::PlacedOrder { tip, .. } => tip.as_ref(), _ => None }).collect();
             assert!(tips.iter().all(|tip| render(tip, &lang("de")).ends_with(" weitere")));
             assert_eq!(render(&paper.sub, &lang("en")), format!("Ashford ({count} order{})", if count == 1 { "" } else { "s" }));
-            let orders = paper.rows.len() - 1;
+            let orders = paper.rows.iter().filter(|row| matches!(row, Row::PlacedOrder { .. })).count();
+            let more = paper.rows.iter().find_map(|row| match row { Row::Text { text, .. } => Some(render(text, &lang("en"))), _ => None });
+            let hidden = count as usize - orders;
+            assert_eq!(more, (hidden > 0).then(|| format!("... and {hidden} more")));
+            assert_eq!(paper.rows.len(), 1 + orders + usize::from(hidden > 0));
+            if hidden > 0 {
+                assert!(matches!(paper.rows.last(), Some(Row::Text { .. })));
+                assert_eq!(targets.ext.orders.last(), Some(&0));
+                assert_eq!(build::resolve(&targets, Id::new(Act::OrderCancel, (paper.rows.len() - 1) as u16)), None);
+            }
             match count {
                 1 => assert_eq!((orders, tips.len()), (1, 1)),
                 100 => assert!(orders == 100 && (1..100).contains(&tips.len()), "{orders} orders, {} tips", tips.len()),
