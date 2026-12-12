@@ -227,15 +227,8 @@ fn cargo(host: &mut dyn ServerHost, level: LevelRef, state: &mut State, now: u64
     }
 }
 
-/// The overworld, if `player` is in it: `pos` of an open in another dimension names a different container.
-fn opener_overworld(host: &dyn ServerHost, player: u128) -> Option<LevelRef> {
-    let overworld = host.level(super::DIMENSION)?;
-    (host.player(player)?.level(host) == Some(overworld)).then_some(overworld)
-}
-
 /// A container is opened: its body items are judged like any other holder's.
-pub fn container_opened(host: &mut dyn ServerHost, player: u128, pos: [i32; 3]) {
-    let Some(level) = opener_overworld(&*host, player) else { return };
+pub fn container_opened(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3]) {
     let now = level.game_time(&*host).unwrap_or(0).max(0) as u64;
     let Some(cap) = level.capability(host, &ITEMS, pos, None) else {
         return;
@@ -278,78 +271,9 @@ pub fn container_opened(host: &mut dyn ServerHost, player: u128, pos: [i32; 3]) 
 
 #[cfg(test)]
 mod tests {
-    use super::{container_opened, container_spot};
-    use mod_api::__private::game::{player_ref, BackendRefOf};
-    use mod_api::prelude::{EntitiesHost, LevelBlocksBackend, LevelTimeBackend, PlayerWorldBackend, PlayersHost};
-    use mod_api::*;
-    use std::cell::RefCell;
+    use super::container_spot;
 
     const CHEST: [i32; 3] = [10, 64, 10];
-    const PLAYER: u128 = 0x329;
-
-    fn level(dimension: DimensionKey) -> LevelRef {
-        LevelRef::new(WorldEpoch::new(1), dimension)
-    }
-
-    /// A server with one player in `dimension`, recording the level of every container looked up.
-    struct Opener {
-        dimension: DimensionKey,
-        looked_up: RefCell<Vec<(LevelRef, [i32; 3])>>,
-    }
-
-    impl Backend for Opener {}
-    impl Host for Opener {
-        fn backend(&self) -> Option<BackendRef<'_>> {
-            Some(BackendRef::of(self))
-        }
-    }
-    impl ServerHost for Opener {}
-    mod_api::impl_backend_areas!(Opener, except(player_world, level_blocks, level_time));
-    mod_api::impl_host_areas!(Opener, except(entities, players));
-    mod_api::impl_server_host_areas!(Opener);
-    impl EntitiesHost for Opener {
-        fn level(&self, dimension: &str) -> Option<LevelRef> {
-            (dimension == "minecraft:overworld").then(|| level(DimensionKey::OVERWORLD))
-        }
-    }
-    impl PlayersHost for Opener {
-        fn player(&self, uuid: u128) -> Option<PlayerRef> {
-            (uuid == PLAYER).then(|| player_ref(EntityRef::new(WorldEpoch::new(1), 1), uuid))
-        }
-    }
-    impl PlayerWorldBackend for Opener {
-        fn player_level(&self, _: PlayerRef) -> Option<LevelRef> {
-            Some(level(self.dimension))
-        }
-    }
-    impl LevelTimeBackend for Opener {
-        fn level_game_time(&self, _: LevelRef) -> Option<i64> {
-            Some(0)
-        }
-    }
-    impl LevelBlocksBackend for Opener {
-        fn level_with_capability_site(&self, at: BlockSide, _: &mut dyn FnMut(&dyn LevelHost, BlockCapabilitySite)) -> Result<(), LevelReadError> {
-            self.looked_up.borrow_mut().push((at.level, at.pos));
-            Ok(())
-        }
-    }
-
-    fn looked_up_by_an_open_in(dimension: DimensionKey) -> Vec<(LevelRef, [i32; 3])> {
-        let mut host = Opener { dimension, looked_up: RefCell::new(Vec::new()) };
-        container_opened(&mut host, PLAYER, CHEST);
-        host.looked_up.into_inner()
-    }
-
-    #[test]
-    fn open_in_another_dimension_never_reaches_the_overworld_chest() {
-        assert_eq!(looked_up_by_an_open_in(DimensionKey::NETHER), []);
-        assert_eq!(looked_up_by_an_open_in(DimensionKey::END), []);
-    }
-
-    #[test]
-    fn open_in_the_overworld_sweeps_that_chest() {
-        assert_eq!(looked_up_by_an_open_in(DimensionKey::OVERWORLD), [(level(DimensionKey::OVERWORLD), CHEST)]);
-    }
 
     #[test]
     fn chest_on_a_flat_floor_puts_the_body_beside_it() {

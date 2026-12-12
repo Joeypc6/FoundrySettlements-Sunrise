@@ -14,6 +14,7 @@ pub mod build_contribution;
 mod bed_preflight;
 pub mod workstation_rule;
 pub mod double_bed;
+pub mod container_sweeps;
 mod contribution_refunds;
 pub mod buildings;
 pub mod burns;
