@@ -92,6 +92,10 @@ fn hunters_take_marked_wild_animals_even_with_food_in_store() {
     board.clear();
     crate::core::animals::pens::plan(&camp, &m, &mut board);
     assert!(!board.iter().any(|j| matches!(j.key, JobKey::Slaughter { .. })));
+    camp.rt.animal_rules.animals = false;
+    board.clear();
+    camp.plan_chores(&m, &mut board);
+    assert!(!board.iter().any(|j| matches!(j.key, JobKey::Hunt { .. })));
 }
 
 #[test]

@@ -200,3 +200,18 @@ fn herd_row_opens_the_animal_window_only_while_loaded() {
     assert!(!enabled(&Live::default()));
     assert!(enabled(&Live { herd: vec![HerdLive { uuid: 42, baby: None, health: None, data: data.clone() }], ..Default::default() }));
 }
+
+#[test]
+fn wild_marks_are_refused_outside_the_claim() {
+    use super::super::ui_tab::{WildTarget, mark_wild};
+    let mut camp = Camp::new(7, "Test", [0, 64, 0]);
+    camp.rt.animal_rules.animals = true;
+    camp.rt.animal_rules.taming = true;
+    let target = |x| WildTarget { kind: "minecraft:cow".into(), name: "cow".into(), pos: [x, 64, 0], refused: false, huntable: true };
+    let data = AnimalData::default();
+    for click in [AnimalClick::ToggleTame { uuid: 9 }, AnimalClick::Slaughter { uuid: 9 }] {
+        assert!(!mark_wild(&mut camp, 7, &click, target(10_000), &data));
+    }
+    assert!(camp.herd.is_empty());
+    assert!(mark_wild(&mut camp, 7, &AnimalClick::Slaughter { uuid: 9 }, target(1), &data));
+}

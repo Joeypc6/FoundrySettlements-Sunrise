@@ -1,5 +1,6 @@
 use super::{AnimalClick, AnimalData, HerdAnimal, Marks, Order, Owner, data::is_huntable, herd as core_herd, pens, tame};
 use crate::core::camp::{Camp, ZoneKind, block_of};
+use crate::core::claims::Claim;
 use crate::core::{Pos, World};
 use crate::core::permissions::Action;
 use crate::core::screens::{Click, Live, Screen};
@@ -68,7 +69,7 @@ pub(crate) fn mark_wild(camp: &mut Camp, player: u128, click: &AnimalClick, targ
         AnimalClick::Slaughter { uuid } => (uuid, false),
         _ => return false,
     };
-    if !camp.admits(player) || !camp.can(player, Action::ManageHuts) || refused || tame::forbidden_kind(&kind) || data.owner.is_some() || data.corpse.is_some() {
+    if !camp.admits(player) || !camp.can(player, Action::ManageHuts) || !Claim::of(camp).holds(pos) || refused || tame::forbidden_kind(&kind) || data.owner.is_some() || data.corpse.is_some() {
         return false;
     }
     if tame && !(camp.rt.animal_rules.animals && camp.rt.animal_rules.taming) {
