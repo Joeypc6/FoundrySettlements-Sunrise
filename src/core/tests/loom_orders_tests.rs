@@ -154,3 +154,35 @@ fn a_tailor_works_the_loom_keeps_the_pattern_item_and_finishes_the_order() {
     assert!(finished, "stock {:?}", m.containers[&STOCK]);
     assert_eq!(in_stock(&m, DYE), 0, "one dye per banner");
 }
+
+#[test]
+fn patterned_banners_are_neither_planned_nor_taken() {
+    let (mut m, mut camp) = world(&[("minecraft:circle", None)]);
+    flat_floor(&mut m, [0, 64, 0], [20, 64, 20]);
+    place_loom(&mut m);
+    stock_up(&mut m, &[(BANNER, 6), (DYE, 8)]);
+    m.patterned_stored.insert((STOCK, BANNER.to_owned()), 6);
+    camp.order_banner("minecraft:circle", "red", 1);
+    assert!(plan(&mut camp, &m).is_empty(), "only player designs in stock");
+    stock_up(&mut m, &[(BANNER, 1)]);
+    assert_eq!(plan(&mut camp, &m).len(), 1);
+    let done = run(&mut camp, &mut m, 6000, |c, _| c.looming.orders.is_empty());
+    assert!(done, "{}", camp.colonists[0].status);
+    let stored = run(&mut camp, &mut m, 600, |_, m| in_stock(m, BANNER) == 7);
+    assert!(stored, "stock {:?}", m.containers[&STOCK]);
+    assert_eq!(m.patterned_stored[&(STOCK, BANNER.to_owned())], 7, "one plain banner was used");
+}
+
+#[test]
+fn each_banner_of_an_order_gets_one_layer_on_its_own_plain_banner() {
+    let (mut m, mut camp) = world(&[("minecraft:circle", None)]);
+    flat_floor(&mut m, [0, 64, 0], [20, 64, 20]);
+    place_loom(&mut m);
+    stock_up(&mut m, &[(BANNER, 3), (DYE, 3)]);
+    camp.order_banner("minecraft:circle", "red", 3);
+    let done = run(&mut camp, &mut m, 12000, |c, m| {
+        c.looming.orders.is_empty() && in_stock(m, BANNER) == 3
+    });
+    assert!(done, "stock {:?}, {}", m.containers[&STOCK], camp.colonists[0].status);
+    assert_eq!(m.patterned_stored[&(STOCK, BANNER.to_owned())], 3);
+}

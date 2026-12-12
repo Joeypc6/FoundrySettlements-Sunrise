@@ -104,8 +104,13 @@ impl Camp {
             if answer == Some(Answer::Refused) {
                 continue;
             }
-            let plan = cp::solve(&item, count, &stock, &mut |o| self.candidates(w, o));
-            let Some(plan) = plan else { continue };
+            let usable = cp::solve(&item, count, &stock, &mut |o| {
+                let mut all = self.candidates(w, o);
+                all.retain(|c| self.station_at(w, c.station, &mut stonecutter).is_some());
+                all
+            });
+            // With no chain the colony can work, the cheapest one only names the station it lacks.
+            let Some(plan) = usable.or_else(|| cp::solve(&item, count, &stock, &mut |o| self.candidates(w, o))) else { continue };
             let lacks = plan.stations().into_iter().find(|s| self.station_at(w, *s, &mut stonecutter).is_none());
             if answer.is_none() {
                 let now = self.rt.last_tick.unwrap_or(0);

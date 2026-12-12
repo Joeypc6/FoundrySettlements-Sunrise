@@ -1012,6 +1012,8 @@ pub trait World {
     fn is_colony_storage(&self, _pos: Pos) -> bool { false }
     fn storage_members(&self, pos: Pos) -> Vec<Pos> { vec![pos] }
     fn container(&self, p: Pos) -> Option<Counts>;
+    /// The stacks without component changes; a world without item components has only those.
+    fn plain_container(&self, p: Pos) -> Option<Counts> { self.container(p) }
     /// The stacks in the container at `p` that carry a quality other than Normal, as
     /// `(item, Quality::index, count)` (the ledger's `Lot::q`); empty where the world has none.
     fn container_quality(&self, _p: Pos) -> Vec<(String, u8, u32)> {
@@ -1019,11 +1021,14 @@ pub trait World {
     }
     /// What the colonist carries.
     fn cargo(&self, c: ColonistId) -> Counts;
+    fn plain_cargo(&self, c: ColonistId, item: &str) -> u32 { self.cargo(c).get(item).copied().unwrap_or(0) }
     fn has_material_sculpture(&self, _c: ColonistId, _item: &str, _material_id: &str) -> bool { false }
     fn cargo_overflow(&self, _c: ColonistId) -> Vec<(String, Option<Vec<u8>>)> { Vec::new() }
     fn put_overflow(&mut self, _c: ColonistId, _to: Pos, _index: usize, _identity: &[u8]) -> Result<u32, Reason> { Err(Reason::NoStorageSpace) }
     /// Moves up to `n` of `item` from the container into the colonist's cargo; the count moved.
     fn take(&mut self, c: ColonistId, from: Pos, face: Face, item: &str, n: u32) -> Result<u32, Reason>;
+    /// `take`, but only stacks without component changes.
+    fn take_plain(&mut self, c: ColonistId, from: Pos, face: Face, item: &str, n: u32) -> Result<u32, Reason> { self.take(c, from, face, item, n) }
     /// Moves up to `n` of `item` from the colonist's cargo into the container; the count moved.
     fn put(&mut self, c: ColonistId, to: Pos, face: Face, item: &str, n: u32) -> Result<u32, Reason>;
     /// Places one `item` from cargo at `pos` by a click, as a player would (support, reach, protection,

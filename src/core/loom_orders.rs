@@ -53,7 +53,7 @@ impl LoomBills {
     }
 }
 
-fn is_plain_banner(item: &str) -> bool {
+fn is_banner(item: &str) -> bool {
     item.starts_with("minecraft:") && item.ends_with("_banner")
 }
 
@@ -102,12 +102,27 @@ impl Camp {
         left
     }
 
+    /// Banners the orders may use: in stock and without patterns, a name or any other component change.
+    fn plain_banners(&self, w: &dyn World, stock: &super::Counts) -> super::Counts {
+        let mut plain = super::Counts::new();
+        for p in self.supply_containers(w).into_iter().filter(|p| self.rt.stockpiles.contains(p)) {
+            for item in w.plain_container(p).unwrap_or_default().into_keys().filter(|i| is_banner(i)) {
+                *plain.entry(item.clone()).or_default() += self.available_plain(w, p, &item);
+            }
+        }
+        for (item, n) in plain.iter_mut() {
+            *n = (*n).min(stock.get(item).copied().unwrap_or(0));
+        }
+        plain
+    }
+
     /// One job per order the stock can start (one banner each, so the kept pattern item is fetched once per trip).
     pub(crate) fn plan_loom_orders(&self, w: &dyn World, board: &mut Vec<Job>) {
         if self.looming.orders.is_empty() {
             return;
         }
         let mut stock = self.craft_stock(w);
+        let mut banners = self.plain_banners(w, &stock);
         let mut loom = None;
         let Some(at) = self.block_station_at(w, "minecraft:loom", &mut loom) else {
             return;
@@ -117,9 +132,9 @@ impl Camp {
                 continue;
             };
             let dye = format!("minecraft:{}_dye", o.color);
-            let Some(banner) = stock
+            let Some(banner) = banners
                 .iter()
-                .find(|(i, n)| **n > 0 && is_plain_banner(i))
+                .find(|(_, n)| **n > 0)
                 .map(|(i, _)| i.clone())
             else {
                 continue;
@@ -131,6 +146,9 @@ impl Camp {
                 .all(|(i, n)| stock.get(i).copied().unwrap_or(0) >= *n)
             {
                 continue;
+            }
+            if let Some(have) = banners.get_mut(&banner) {
+                *have -= 1;
             }
             for (i, n) in &inputs {
                 if let Some(have) = stock.get_mut(i) {

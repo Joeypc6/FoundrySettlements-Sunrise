@@ -269,3 +269,17 @@ fn stonecutter_orders_require_real_colony_stonecutter_and_bind_station() {
     m.blocks.remove(&cutter);
     assert!(plan(&mut camp, &m).is_empty(), "stops planning once stonecutter is removed");
 }
+
+#[test]
+fn a_cheaper_recipe_at_a_missing_station_does_not_block_one_the_colony_can_work() {
+    for missing in [Station::Stonecutter, Station::Furnace] {
+        let (mut m, mut camp, id) = setup(&[(PLANKS, 18), ("minecraft:stone", 3)], true);
+        m.making.push(cand(&[("minecraft:stone", 1)], STAIRS, 4, missing));
+        assert_eq!(camp.order_missing(id), &[(STAIRS.to_owned(), 12)]);
+        assert!(plan(&mut camp, &m).is_empty());
+        let ask = camp.rt.asks.signals.iter().find(|s| s.name == craft_kind(STAIRS)).unwrap().craft.clone().unwrap();
+        assert_eq!((ask.lacks, ask.from), (None, vec![(PLANKS.to_owned(), 18)]));
+        camp.answer_craft(STAIRS, Some(Answer::Allowed));
+        assert_eq!(crafts(&plan(&mut camp, &m)), vec![(STAIRS.to_owned(), 3)]);
+    }
+}

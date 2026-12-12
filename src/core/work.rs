@@ -778,8 +778,13 @@ impl Camp {
                 }
                 // Sewing is done beside the station, not in it; no room: nothing is fetched.
                 let spot = if matches!(job.key, JobKey::Sew { .. } | JobKey::SewOrder { .. }) { self.stand_at_bench(w, i, at)? } else { at };
+                let banner = matches!(recipe.execution, Some(super::RecipeExecution::Looming(_))).then_some(&recipe.output);
                 for (item, n) in &recipe.inputs {
-                    self.fetch(w, item, n * times, at, cargo, stages, reserved)?;
+                    if banner == Some(item) {
+                        self.fetch_plain(w, self.colonists[i].id, item, n * times, at, stages, reserved)?;
+                    } else {
+                        self.fetch(w, item, n * times, at, cargo, stages, reserved)?;
+                    }
                 }
                 for _ in 0..*times {
                     stages.push(Stage::timed(spot, Action::Craft { recipe: recipe.clone() }, 10));
@@ -889,7 +894,7 @@ impl Camp {
                     stages.push(Stage::timed(at, Action::Put { to: at, face: *face, item: item.clone(), count: n }, 10));
                 } else {
                     let dest = self.rt.stockpiles.iter().copied().min_by_key(|p| manhattan(*p, at)).ok_or(Reason::NoStorageSpace)?;
-                    stages.push(Stage::timed(at, Action::Take { from: at, face: *face, item: item.clone(), count: *count }, 10));
+                    stages.push(Stage::timed(at, Action::Take { from: at, face: *face, item: item.clone(), count: *count, plain: false }, 10));
                     stages.push(Stage::new(dest, Action::Put { to: dest, face: Face::Up, item: item.clone(), count: *count }));
                 }
             }

@@ -1303,6 +1303,66 @@ impl<'h, 'c> SunriseWorld<'h, 'c> {
 }
 
 impl SunriseWorld<'_, '_> {
+    fn contents(&self, p: Pos, plain: bool) -> Option<Counts> {
+        let mut host = self.host.borrow_mut();
+        let host: &mut dyn ServerHost = &mut **host;
+        let cap = self.level.capability(host, &ITEMS, p, None)?;
+        let mut counts = Counts::new();
+        for i in 0..cap.size(host) {
+            let n = cap.amount(host, i);
+            if n == 0 {
+                continue;
+            }
+            if let Some(res) = cap.resource(host, i) {
+                if plain && !res.to_stack(1).is_some_and(|s| super::loom::is_plain(&s)) {
+                    continue;
+                }
+                if let Some(id) = super::state::logical_item_id(host, &res) {
+                    learn_armour(host, &id, &res);
+                    *counts.entry(id).or_default() += n;
+                }
+            }
+        }
+        Some(counts)
+    }
+
+    fn take_matching(&mut self, c: ColonistId, from: Pos, face: Face, item: &str, n: u32, plain: bool) -> Result<u32, Reason> {
+        let level = self.level;
+        let uuid = *self.uuids.get(&c).ok_or(Reason::Unloaded)?;
+        let cargo = self.cargo.entry(uuid).or_default();
+        let mut moved = 0;
+        {
+            let host = &mut **self.host.get_mut();
+            let cap = level.capability(host, &ITEMS, from, direction(face)).ok_or(Reason::NoStation)?;
+            let mut left = n;
+            // Clean pieces first, tainted armour only when no other is left.
+            let size = cap.size(host);
+            for (tainted, i) in [false, true].into_iter().flat_map(|t| (0..size).map(move |i| (t, i))) {
+                if left == 0 {
+                    break;
+                }
+                let Some(res) = cap.resource(host, i) else { continue };
+                if plain && !res.to_stack(1).is_some_and(|s| super::loom::is_plain(&s)) { continue; }
+                if super::state::logical_item_id(host, &res).as_deref() != Some(item) || stack_quality::resource_tainted(&res) != tainted {
+                    continue;
+                }
+                let want = left.min(cargo.inv_free(&*host, &res));
+                if want == 0 { continue; }
+                let taken = host.transaction(|h, tx| {
+                    let got = cap.extract_at(h, tx, i, &res, want).map_err(|_| ())?;
+                    if got == 0 { return Ok(None); }
+                    res.to_stack(got).map(Some).ok_or(())
+                });
+                if let Ok(Some(stack)) = taken {
+                    let got = cargo.inv_add(&*host, &stack);
+                    moved += got;
+                    left -= got;
+                }
+            }
+        }
+        Ok(moved)
+    }
+
     /// The whole shot; only valid outside any host transaction.
     pub(super) fn fire(&mut self, c: ColonistId, from: Vec3, velocity: Vec3, arrow: &str, weapon: &str, wear: i32) -> Result<(), Reason> {
         let mut damage_nbt = Compound::new();
@@ -1733,23 +1793,17 @@ impl World for SunriseWorld<'_, '_> {
         members
     }
     fn container(&self, p: Pos) -> Option<Counts> {
-        let mut host = self.host.borrow_mut();
-        let host: &mut dyn ServerHost = &mut **host;
-        let cap = self.level.capability(host, &ITEMS, p, None)?;
-        let mut counts = Counts::new();
-        for i in 0..cap.size(host) {
-            let n = cap.amount(host, i);
-            if n == 0 {
-                continue;
-            }
-            if let Some(res) = cap.resource(host, i) {
-                if let Some(id) = super::state::logical_item_id(host, &res) {
-                    learn_armour(host, &id, &res);
-                    *counts.entry(id).or_default() += n;
-                }
-            }
-        }
-        Some(counts)
+        self.contents(p, false)
+    }
+
+    fn plain_container(&self, p: Pos) -> Option<Counts> {
+        self.contents(p, true)
+    }
+
+    fn plain_cargo(&self, c: ColonistId, item: &str) -> u32 {
+        let Some(cargo) = self.uuids.get(&c).and_then(|uuid| self.cargo.get(uuid)) else { return 0 };
+        let host = self.host.borrow();
+        cargo.stacks.iter().filter(|s| super::loom::is_plain(s) && super::state::logical_item_id(&**host, &ItemResource::of(s)).as_deref() == Some(item)).map(|s| s.count()).sum()
     }
 
     fn cargo(&self, c: ColonistId) -> Counts {
@@ -1792,39 +1846,11 @@ impl World for SunriseWorld<'_, '_> {
     }
 
     fn take(&mut self, c: ColonistId, from: Pos, face: Face, item: &str, n: u32) -> Result<u32, Reason> {
-        let level = self.level;
-        let uuid = *self.uuids.get(&c).ok_or(Reason::Unloaded)?;
-        let cargo = self.cargo.entry(uuid).or_default();
-        let mut moved = 0;
-        {
-            let host = &mut **self.host.get_mut();
-            let cap = level.capability(host, &ITEMS, from, direction(face)).ok_or(Reason::NoStation)?;
-            let mut left = n;
-            // Clean pieces first, tainted armour only when no other is left.
-            let size = cap.size(host);
-            for (tainted, i) in [false, true].into_iter().flat_map(|t| (0..size).map(move |i| (t, i))) {
-                if left == 0 {
-                    break;
-                }
-                let Some(res) = cap.resource(host, i) else { continue };
-                if super::state::logical_item_id(host, &res).as_deref() != Some(item) || stack_quality::resource_tainted(&res) != tainted {
-                    continue;
-                }
-                let want = left.min(cargo.inv_free(&*host, &res));
-                if want == 0 { continue; }
-                let taken = host.transaction(|h, tx| {
-                    let got = cap.extract_at(h, tx, i, &res, want).map_err(|_| ())?;
-                    if got == 0 { return Ok(None); }
-                    res.to_stack(got).map(Some).ok_or(())
-                });
-                if let Ok(Some(stack)) = taken {
-                    let got = cargo.inv_add(&*host, &stack);
-                    moved += got;
-                    left -= got;
-                }
-            }
-        }
-        Ok(moved)
+        self.take_matching(c, from, face, item, n, false)
+    }
+
+    fn take_plain(&mut self, c: ColonistId, from: Pos, face: Face, item: &str, n: u32) -> Result<u32, Reason> {
+        self.take_matching(c, from, face, item, n, true)
     }
 
     fn put(&mut self, c: ColonistId, to: Pos, face: Face, item: &str, n: u32) -> Result<u32, Reason> {

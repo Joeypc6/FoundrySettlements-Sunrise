@@ -277,7 +277,14 @@ pub enum Detail {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Action {
     Trade { trader: u128, item: String, count: u32, buy: bool },
-    Take { from: Pos, face: Face, item: String, count: u32 },
+    Take {
+        from: Pos,
+        face: Face,
+        item: String,
+        count: u32,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        plain: bool,
+    },
     Put { to: Pos, face: Face, item: String, count: u32 },
     PutOverflow { to: Pos, item: String, #[serde(default)] index: usize, #[serde(default)] identity: Vec<u8> },
     Place {

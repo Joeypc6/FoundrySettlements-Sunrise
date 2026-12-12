@@ -104,6 +104,9 @@ struct Mock {
     tainted_slots: std::collections::BTreeSet<(ColonistId, Slot)>,
     tainted_stored: HashMap<(Pos, String), u32>,
     tainted_held: HashMap<(ColonistId, String), u32>,
+    /// Stacks with component changes (patterned or named banners), counted within the container and cargo counts.
+    patterned_stored: HashMap<(Pos, String), u32>,
+    patterned_held: HashMap<(ColonistId, String), u32>,
     health: HashMap<ColonistId, (f32, f32)>,
     creatures: Vec<Creature>,
     guests: HashMap<u128, Vec3>,
@@ -565,6 +568,29 @@ impl World for Mock {
         *tainted -= dirty;
         *self.tainted_held.entry((c, item.to_owned())).or_default() += dirty;
         add(self.cargo.entry(c).or_default(), item, got);
+        // Patterned stacks sit in the first slots, the worst case for a take by id.
+        let patterned = self.patterned_stored.entry((from, item.to_owned())).or_default();
+        let moved = got.min(*patterned);
+        *patterned -= moved;
+        *self.patterned_held.entry((c, item.to_owned())).or_default() += moved;
+        Ok(got)
+    }
+    fn plain_container(&self, p: Pos) -> Option<Counts> {
+        let mut counts = self.container(p)?;
+        for (item, n) in counts.iter_mut() {
+            *n = n.saturating_sub(self.patterned_stored.get(&(p, item.clone())).copied().unwrap_or(0));
+        }
+        counts.retain(|_, n| *n > 0);
+        Some(counts)
+    }
+    fn plain_cargo(&self, c: ColonistId, item: &str) -> u32 {
+        let have = self.cargo(c).get(item).copied().unwrap_or(0);
+        have.saturating_sub(self.patterned_held.get(&(c, item.to_owned())).copied().unwrap_or(0))
+    }
+    fn take_plain(&mut self, c: ColonistId, from: Pos, _f: Face, item: &str, n: u32) -> Result<u32, Reason> {
+        let plain = self.plain_container(from).ok_or(Reason::NoStation)?.get(item).copied().unwrap_or(0);
+        let got = sub(self.containers.get_mut(&from).ok_or(Reason::NoStation)?, item, n.min(plain));
+        add(self.cargo.entry(c).or_default(), item, got);
         Ok(got)
     }
     fn put(&mut self, c: ColonistId, to: Pos, _f: Face, item: &str, n: u32) -> Result<u32, Reason> {
@@ -577,6 +603,10 @@ impl World for Mock {
         }
         let got = sub(self.cargo.entry(c).or_default(), item, n);
         add(cont, item, got);
+        let patterned = self.patterned_held.entry((c, item.to_owned())).or_default();
+        let moved = got.min(*patterned);
+        *patterned -= moved;
+        *self.patterned_stored.entry((to, item.to_owned())).or_default() += moved;
         Ok(got)
     }
     fn place_material_sculpture(&mut self, c: ColonistId, pos: Pos, item: &str, material_id: &str, yaw: Option<f32>, props: &[(String, String)]) -> Result<(), Reason> {
@@ -1035,6 +1065,12 @@ impl World for Mock {
         Ok(())
     }
     fn craft(&mut self, c: ColonistId, recipe: &Recipe) -> Result<(), Reason> {
+        if matches!(recipe.execution, Some(RecipeExecution::Looming(_))) {
+            if self.plain_cargo(c, &recipe.output) == 0 {
+                return Err(Reason::WaitingFor(recipe.output.clone()));
+            }
+            *self.patterned_held.entry((c, recipe.output.clone())).or_default() += 1;
+        }
         let cargo = self.cargo.entry(c).or_default();
         for (i, n) in &recipe.inputs {
             if cargo.get(i).copied().unwrap_or(0) < *n {

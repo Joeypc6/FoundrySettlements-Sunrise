@@ -1950,7 +1950,10 @@ impl Camp {
         }).collect()
     }
     pub(crate) fn supply_take_stage(&self, w: &dyn World, from: Pos, item: String, count: u32) -> Stage {
-        let mut stage = Stage::new(from, Action::Take { from, face: Face::Up, item, count });
+        self.take_stage(w, from, item, count, false)
+    }
+    fn take_stage(&self, w: &dyn World, from: Pos, item: String, count: u32, plain: bool) -> Stage {
+        let mut stage = Stage::new(from, Action::Take { from, face: Face::Up, item, count, plain });
         stage.colony_chest = w.is_colony_storage(from) && (self.rt.stockpiles.contains(&from) || (!self.is_open_staging(from) && !self.machines.iter().any(|m| m.at == from) && !self.rt.stations.contains(&from) && !self.rt.smelters.contains(&from) && !self.workplaces.iter().any(|wp| wp.station == from)));
         stage
     }
@@ -1973,13 +1976,42 @@ impl Camp {
         have.saturating_sub(task_res.saturating_add(order_res))
     }
 
+    /// Unreserved stacks without component changes; reservations are by item id, so they count against these first.
+    pub(crate) fn available_plain(&self, w: &dyn World, pos: Pos, item: &str) -> u32 {
+        let of = |c: Option<Counts>| c.and_then(|c| c.get(item).copied()).unwrap_or(0);
+        let reserved = of(w.container(pos)).saturating_sub(self.available(w, pos, item));
+        of(w.plain_container(pos)).saturating_sub(reserved)
+    }
+
     /// The nearest stockpile container (to `near`) with unreserved `item`, and how many.
     pub(crate) fn source(&self, w: &dyn World, item: &str, near: Pos, extra: &[Pos]) -> Option<(Pos, u32)> {
+        self.nearest_source(w, near, extra, |p| self.available(w, p, item))
+    }
+
+    fn nearest_source(&self, w: &dyn World, near: Pos, extra: &[Pos], count: impl Fn(Pos) -> u32) -> Option<(Pos, u32)> {
         extra.iter().chain(self.rt.stockpiles.iter())
             .filter(|&&p| !self.rt.stockpiles.contains(&p) || !w.is_colony_storage(p) || self.may_use_colony_chest(w, p))
             .filter(|&&p| self.reachable(p))
-            .filter_map(|&p| { let n = self.available(w, p, item); (n > 0).then_some((p, n)) })
+            .filter_map(|&p| { let n = count(p); (n > 0).then_some((p, n)) })
             .min_by_key(|(p, _)| manhattan(*p, near))
+    }
+
+    /// `fetch` for stacks without component changes (a banner nobody has patterned or named).
+    pub(crate) fn fetch_plain(&self, w: &dyn World, who: ColonistId, item: &str, n: u32, near: Pos, stages: &mut Vec<Stage>, reserved: &mut Vec<(Pos, String, u32)>) -> Result<(), Reason> {
+        let have = w.plain_cargo(who, item);
+        if have >= n {
+            return Ok(());
+        }
+        let need = n - have;
+        let waiting = || Reason::WaitingFor(item.to_owned());
+        let (src, avail) = self.nearest_source(w, near, &[], |p| self.available_plain(w, p, item)).ok_or_else(waiting)?;
+        let already: u32 = reserved.iter().filter(|r| r.0 == src && r.1 == item).map(|r| r.2).sum();
+        if avail.saturating_sub(already) < need {
+            return Err(waiting());
+        }
+        stages.push(self.take_stage(w, src, item.to_owned(), need, true));
+        reserved.push((src, item.to_owned(), need));
+        Ok(())
     }
 
     pub(crate) fn source_for_order(&self, w: &dyn World, item: &str, near: Pos, extra: &[Pos], order: Option<u32>) -> Option<(Pos, u32)> {
@@ -3995,8 +4027,8 @@ impl Camp {
                     Ok(true)
                 } else { Err(Reason::NoStation) }
             }
-            Action::Take { from, face, item, count } => {
-                let got = w.take(id, *from, *face, item, *count)?;
+            Action::Take { from, face, item, count, plain } => {
+                let got = if *plain { w.take_plain(id, *from, *face, item, *count) } else { w.take(id, *from, *face, item, *count) }?;
                 self.settle(i, *from, item, *count);
                 if got == 0 {
                     return Err(Reason::WaitingFor(item.clone()));
@@ -5219,7 +5251,7 @@ impl Camp {
             Detail::CookUnload { output, count } | Detail::SmeltUnload { output, count } => {
                 let station = job.at;
                 let dest = self.rt.stockpiles.iter().copied().min_by_key(|p| manhattan(*p, station)).ok_or(Reason::NoStorageSpace)?;
-                stages.push(Stage::new(station, Action::Take { from: station, face: Face::Down, item: output.clone(), count: *count }));
+                stages.push(Stage::new(station, Action::Take { from: station, face: Face::Down, item: output.clone(), count: *count, plain: false }));
                 stages.push(Stage::new(dest, Action::Put { to: dest, face: Face::Up, item: output.clone(), count: *count }));
             }
             _ => self.stage_profession(i, job, w, &cargo, &mut stages, &mut reserved)?,
