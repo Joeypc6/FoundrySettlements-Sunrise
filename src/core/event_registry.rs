@@ -30,10 +30,11 @@ pub const SHIPPED_EVENTS: [(&str, &str); 24] = [
     ("foundry_settlements:calm_wind", include_str!("../../data/foundry_settlements/foundry_events/calm_wind.json")),
     ("foundry_settlements:ransom_offer", include_str!("../../data/foundry_settlements/foundry_events/ransom_offer.json")),
     ("foundry_settlements:heart_attack", include_str!("../../data/foundry_settlements/foundry_events/heart_attack.json")),
+    ("foundry_settlements:long_winter", include_str!("../../data/foundry_settlements/foundry_events/long_winter.json")),
     ("foundry_settlements:tax_collector", include_str!("../../data/foundry_settlements/foundry_events/tax_collector.json")),
 ];
 
-pub const KNOWN_EFFECT_TYPES: [&str; 16] = [
+pub const KNOWN_EFFECT_TYPES: [&str; 17] = [
     "weather",
     "health",
     "mood",
@@ -49,6 +50,7 @@ pub const KNOWN_EFFECT_TYPES: [&str; 16] = [
     "structure",
     "run_function",
     "ransom_offer",
+    "wildlife",
     "tax_collector",
 ];
 
@@ -365,6 +367,11 @@ pub enum EffectStep {
         #[serde(default)]
         duration_ticks: Option<u64>,
     },
+    Wildlife {
+        percent: u8,
+        #[serde(default)]
+        duration_ticks: Option<u64>,
+    },
     PowerEffect {
         action: PowerAction,
         #[serde(default)]
@@ -483,6 +490,12 @@ impl EffectStep {
             EffectStep::LightOffset { delta, .. } => {
                 if !(-15..=15).contains(delta) {
                     return Err(format!("light_offset delta ({delta}) must be in -15..=15"));
+                }
+                Ok(())
+            }
+            EffectStep::Wildlife { percent, .. } => {
+                if *percent > 100 {
+                    return Err(format!("wildlife percent ({percent}) must be in 0..=100"));
                 }
                 Ok(())
             }

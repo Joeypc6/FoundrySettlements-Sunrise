@@ -90,6 +90,14 @@ World steps:
 
 - `{"type":"structure","template":"my_pack:camp","min_distance":8,"max_distance":32}` places a structure template on the ground near the colony (distances default `8` and `32`, at most `64`). It tries up to 12 spots in a ring around the event spot and places at the first where the whole volume is loaded, inside the world border, completely air, and inside the colony's own claim, and clear of every hut plot, zone, workstation, machine, memorial and the town hall (one block padded). Templates up to 65,536 blocks are accepted. A template holding a command, chain or repeating command block, structure block, jigsaw or test block is refused. The step fails when no spot fits, so the event does not count as fired if it was the only effect.
 - `{"type":"run_function","function":"my_pack:events/boom"}` runs one datapack function (`function my_pack:events/boom`) on the next level tick, once the colony state is free. The id must be a single lowercase `namespace:path`: no tags (`#`), arguments, spaces or `..`. At most 32 calls wait at once. The function runs with the server console's permissions, as any datapack function does, so only install event packs you trust.
+- `{"type":"wildlife","percent":50}` lets only that share (0 to 100) of new wild animal spawns happen within 128 blocks of the camp, for `duration_ticks` or the event's duration. It applies to overworld `natural` and `chunk_generation` spawns of creature, ambient, axolotl and water mobs that the animal data map does not mark hostile. Existing animals stay, and monsters, spawners, breeding, eggs and commands are not affected. Where affected camps overlap the lowest share applies once. The spawn check reads a snapshot refreshed every 200 ticks, so it starts and ends up to 200 ticks late.
+
+`long_winter` (`weather`, weight 0.5, 2 colonists) lasts 180000 to 960000 ticks (7.5 to 40 days of 24000 ticks):
+
+- **Temperature:** -7 C.
+- **Light:** 30% of the 15 light levels is 4.5. The offset is a whole number, and -4 (26.7%) and -5 (33.3%) are equally close; -4 is used so that two stacked forced winters (-8) stay above the -10 solar cut.
+- **Wildlife:** `percent` 50 stands in for "half the wild animals": only new spawns are halved.
+- **Cooldown:** `cooldown_days` counts days of 24000 ticks from the firing, so 140 is 140 days (2 1/3 years of 60 days), including the event's own duration.
 
 - `{"type":"tax_collector"}` brings a tax collector caravan from the civil settlement. #174 asks for an empire faction's collectors; there is no empire faction yet, so a `CivilSettlement` that is not hostile stands in for it. The step fails, and the scheduler skips the event, when there is no such faction or a caravan or trader is already here.
 
