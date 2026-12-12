@@ -220,6 +220,7 @@ impl Hooks for Mod {
         if matches!(event.phase, ServerTickPhase::ServerTickEnd { world_running: true }) {
             engine::recipes::refresh(host);
             engine::shots::fire_queued(host);
+            engine::potion_execution::tick(host);
         }
     }
 
@@ -838,6 +839,7 @@ impl Hooks for Mod {
         let _ = (engine::state::take_deferred(), engine::state::take_deferred_deaths(), engine::state::take_deferred_hurts());
         engine::hitscan::reset();
         engine::draft::reset();
+        engine::potion_execution::reset();
         engine::burns::reset();
         engine::world::reset_colonist_hits();
         engine::filth::reset();

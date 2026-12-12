@@ -33,6 +33,29 @@ pub struct Cargo {
 impl Cargo {
     pub const SLOTS: usize = 15;
 
+    pub(crate) fn take_exact_slot(&mut self, slot: usize, snapshot: &ItemStack) -> Option<ItemStack> {
+        if slot >= Self::SLOTS { return None; }
+        let current = self.stacks.get(slot)?;
+        if current.count() == 0 || current.count() != snapshot.count() || !ItemResource::of(snapshot).matches(current) { return None; }
+        let one = ItemResource::of(current).to_stack(1)?;
+        let left = current.count() - 1;
+        if left == 0 { self.stacks.remove(slot); }
+        else { self.stacks[slot].set_count(left).ok()?; }
+        Some(one)
+    }
+
+    pub(crate) fn return_exact_one(&mut self, one: &ItemStack, limit: u32) -> bool {
+        if one.count() != 1 || limit == 0 { return false; }
+        let resource = ItemResource::of(one);
+        if let Some(stack) = self.stacks.iter_mut().take(Self::SLOTS)
+            .find(|stack| resource.matches(stack) && stack.count() < limit) {
+            return stack.set_count(stack.count() + 1).is_ok();
+        }
+        if self.stacks.len() >= Self::SLOTS { return false; }
+        self.stacks.push(one.clone());
+        true
+    }
+
     fn stack_limit(host: &dyn Host, resource: &ItemResource) -> u32 {
         let id = ComponentId::new("minecraft:max_stack_size").expect("valid component id");
         match resource.value(host, &id) {
@@ -197,6 +220,9 @@ pub struct State {
     pub contribution_refunds_held: Compound,
     pub contribution_refunds_in_flight: HashMap<u128, Tag>,
     pub contribution_refunds_warned: std::collections::HashSet<u128>,
+    pub(crate) actor_reservations: Option<Tag>,
+    pub(crate) actor_reservations_sequence: Option<Tag>,
+    pub(crate) actor_reservations_active: std::collections::HashSet<(u128, u64)>,
     pending_cargo: HashMap<u128, PendingCargo>,
     /// Creature handles the camps hold (targets for fights, feeding, shearing) to entity UUIDs.
     pub creatures: HashMap<u64, u128>,
@@ -637,6 +663,7 @@ fn load_from(save: &AttachmentKey<Compound>, host: &mut dyn ServerHost, state: &
     // VILLAGES-V2: older saves have none
     load_strays(&data, state);
     super::contribution_refunds::load(&data, state);
+    super::actor_reservations::load(&data, state);
     if let Some(Tag::Compound(pending)) = data.get(&key("pending_cargo")) {
         for (k, v) in pending.iter() {
             let Ok(name) = k.to_string() else { continue };
@@ -753,6 +780,7 @@ fn save_to(save: &AttachmentKey<Compound>, host: &mut dyn ServerHost, state: &mu
     // VILLAGES-V2
     save_strays(&mut data, state);
     super::contribution_refunds::save(&mut data, state);
+    super::actor_reservations::save(&mut data, state);
     for (name, tag) in state.preserved.iter() {
         data.insert(name.clone(), tag.clone());
     }

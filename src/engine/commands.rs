@@ -109,6 +109,40 @@ pub(super) fn int(cmd: &CommandInvocation, name: &str) -> Option<i32> {
     }
 }
 
+fn parse_uuid(value: &str) -> Option<u128> {
+    let bytes = value.as_bytes();
+    if bytes.len() != 36 || [8, 13, 18, 23].iter().any(|&i| bytes[i] != b'-') {
+        return None;
+    }
+    let mut hex = String::with_capacity(32);
+    for (i, byte) in bytes.iter().copied().enumerate() {
+        if [8, 13, 18, 23].contains(&i) {
+            continue;
+        }
+        if !byte.is_ascii_hexdigit() {
+            return None;
+        }
+        hex.push(byte as char);
+    }
+    u128::from_str_radix(&hex, 16).ok()
+}
+
+fn potion_command(host: &mut dyn ServerHost, source: &CommandSource, cmd: &CommandInvocation) -> Answer {
+    let player = player_of(source)?;
+    let actor = word(cmd, "actor_uuid").and_then(parse_uuid)
+        .ok_or_else(|| Box::new(lit("Invalid actor UUID.")))?;
+    let target = word(cmd, "target_uuid").and_then(parse_uuid)
+        .ok_or_else(|| Box::new(lit("Invalid target UUID.")))?;
+    let slot = int(cmd, "slot").filter(|slot| *slot >= 0)
+        .ok_or_else(|| Box::new(lit("Cargo slot must be a nonnegative integer.")))? as usize;
+    if super::potion_execution::request(host, player, actor, target, slot) {
+        say(host, lit("Potion request queued."));
+        Ok(1)
+    } else {
+        fail(lit("Potion request refused."))
+    }
+}
+
 fn pos(cmd: &CommandInvocation, name: &str) -> Option<[i32; 3]> {
     match cmd.argument(name)? {
         CommandArgumentValue::BlockPos(p) => Some(*p),
@@ -1127,6 +1161,8 @@ fn blaze_ignite(host: &mut dyn ServerHost, source: &CommandSource, size: f32) ->
 
 pub fn all() -> Vec<CommandRegistration> {
     vec![
+        Command::new("foundry potion <actor_uuid:word> <target_uuid:word> <slot:integer(0,2147483647)>")
+            .executes(potion_command),
         // FACTIONS-EVO (begin): the factor and its breakdown; `set` is for tests and may lower it.
         Command::op("foundry evolution", 2).executes(|host, _source, _| {
             let (line, permille, today, clock) = with_state(|state| {
@@ -3544,6 +3580,28 @@ pub fn all() -> Vec<CommandRegistration> {
         }),
         // KIDNAP (end)
     ]
+}
+
+#[cfg(test)]
+mod potion_command_tests {
+    use super::parse_uuid;
+
+    #[test]
+    fn parses_canonical_uuid_and_rejects_malformed_values() {
+        assert_eq!(
+            parse_uuid("00112233-4455-6677-8899-aabbccddeeff"),
+            Some(0x00112233445566778899aabbccddeeff)
+        );
+        for invalid in [
+            "",
+            "00112233445566778899aabbccddeeff",
+            "00112233-4455-6677-8899-aabbccddeefg",
+            "00112233-4455-6677-8899-aabbccddeef",
+            "00112233_4455-6677-8899-aabbccddeeff",
+        ] {
+            assert_eq!(parse_uuid(invalid), None, "accepted {invalid:?}");
+        }
+    }
 }
 
 #[cfg(test)]

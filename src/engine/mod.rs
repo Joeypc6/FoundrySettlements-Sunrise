@@ -104,6 +104,8 @@ pub mod iron_doors;
 pub mod pathing;
 pub mod placement;
 pub mod power;
+pub(crate) mod potion_execution;
+pub(crate) mod actor_reservations;
 pub mod preview;
 pub mod prone;
 pub mod recipes;
