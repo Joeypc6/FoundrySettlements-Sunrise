@@ -18,6 +18,14 @@ pub enum GuessedWeaponType {
     Stab,
 }
 
+pub const MELEE_WEAPON_TAGS: &[(&str, GuessedWeaponType)] = &[
+    ("minecraft:swords", GuessedWeaponType::Cut),
+    ("minecraft:axes", GuessedWeaponType::Cut),
+    ("minecraft:spears", GuessedWeaponType::Stab),
+    ("c:tools/mace", GuessedWeaponType::Blunt),
+    ("c:tools/trident", GuessedWeaponType::Stab),
+];
+
 impl GuessedWeaponType {
     pub fn damage_type(self) -> &'static str {
         match self {
@@ -37,14 +45,9 @@ impl GuessedWeaponType {
 }
 
 pub fn guess_weapon_type(tags: &[&str]) -> Option<GuessedWeaponType> {
-    for wanted in [
-        ("minecraft:swords", GuessedWeaponType::Cut),
-        ("minecraft:axes", GuessedWeaponType::Cut),
-        ("c:tools/mace", GuessedWeaponType::Blunt),
-        ("c:tools/trident", GuessedWeaponType::Stab),
-    ] {
-        if tags.contains(&wanted.0) {
-            return Some(wanted.1);
+    for (wanted, kind) in MELEE_WEAPON_TAGS {
+        if tags.contains(wanted) {
+            return Some(*kind);
         }
     }
     None
