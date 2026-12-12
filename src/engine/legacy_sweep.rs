@@ -17,10 +17,13 @@ enum Verdict {
 }
 
 fn container_spot(pos: [i32; 3], mut safe: impl FnMut([i32; 3]) -> bool) -> Option<[i32; 3]> {
-    let y = pos[1].checked_add(1)?;
-    [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]
+    const SIDES: [[i32; 2]; 8] = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
+    // Beside the container at its own height first; its lid only holds a body on sturdy tops like a barrel's.
+    [0, -1, 1]
         .into_iter()
-        .filter_map(|[dx, dz]| Some([pos[0].checked_add(dx)?, y, pos[2].checked_add(dz)?]))
+        .flat_map(|dy| SIDES.map(|[dx, dz]| [dx, dy, dz]))
+        .chain([[0, 1, 0]])
+        .filter_map(|[dx, dy, dz]| Some([pos[0].checked_add(dx)?, pos[1].checked_add(dy)?, pos[2].checked_add(dz)?]))
         .find(|at| safe(*at))
 }
 
@@ -230,7 +233,8 @@ pub fn container_opened(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3
     let Some(cap) = level.capability(host, &ITEMS, pos, None) else {
         return;
     };
-    let Some(spot) = safe_container_spot(&*host, level, pos) else { return };
+    // With no safe cell, `pos` keeps unmarked bodies where they are while saved ones are still removed.
+    let spot = safe_container_spot(&*host, level, pos).unwrap_or(pos);
     for slot in 0..cap.size(host) {
         if cap.amount(host, slot) != 1 {
             continue;
@@ -269,10 +273,17 @@ pub fn container_opened(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3
 mod tests {
     use super::container_spot;
 
+    const CHEST: [i32; 3] = [10, 64, 10];
+
     #[test]
-    fn container_body_uses_a_safe_adjacent_floor_cell() {
-        let chest = [10, 64, 10];
-        let spot = container_spot(chest, |at| at == [11, 65, 10]);
-        assert_eq!(spot, Some([11, 65, 10]));
+    fn chest_on_a_flat_floor_puts_the_body_beside_it() {
+        let spot = container_spot(CHEST, |at| at[1] == 64 && at != CHEST);
+        assert_eq!(spot, Some([11, 64, 10]));
+    }
+
+    #[test]
+    fn walled_in_barrel_keeps_the_body_on_its_lid() {
+        assert_eq!(container_spot(CHEST, |at| at == [10, 65, 10]), Some([10, 65, 10]));
+        assert_eq!(container_spot(CHEST, |_| false), None);
     }
 }
