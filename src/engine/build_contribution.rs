@@ -97,31 +97,29 @@ fn intercepts(press: Press) -> bool {
         && press.held.map_or_else(|| press.offhand.is_none_or(ours), ours)
 }
 
-/// The ghost whose intercepted press is still held.
+/// Whether an intercepted press is still held.
 #[derive(Default)]
-struct HoldLatch(Option<GhostTarget>);
+struct HoldLatch(bool);
 
 impl HoldLatch {
     const fn new() -> Self {
-        Self(None)
+        Self(false)
     }
 
     fn on_use(&mut self, press: Press) -> UseAction {
         let action = match press.attempt {
             InteractionAttempt::Press => press.ghost.filter(|_| intercepts(press)).map_or(UseAction::Pass, UseAction::Contribute),
-            _ if press.rule && self.0.is_some() && self.0 == press.ghost => UseAction::Swallow,
+            _ if press.rule && self.0 => UseAction::Swallow,
             _ => UseAction::Pass,
         };
-        match action {
-            UseAction::Contribute(target) => self.0 = Some(target),
-            UseAction::Pass => self.0 = None,
-            UseAction::Swallow => {}
+        if press.attempt == InteractionAttempt::Press {
+            self.0 = matches!(action, UseAction::Contribute(_));
         }
         action
     }
 
     fn release(&mut self) {
-        self.0 = None;
+        self.0 = false;
     }
 }
 
@@ -133,7 +131,7 @@ fn hold() -> std::sync::MutexGuard<'static, HoldLatch> {
 
 /// Ends an intercepted hold once Use is let go.
 pub fn client_tick(host: &mut dyn ClientHost) {
-    if hold().0.is_none() {
+    if !hold().0 {
         return;
     }
     if matches!(host.vanilla_key_mapping("key.use").and_then(|key| key.is_down(&*host)), Ok(false)) {
@@ -871,16 +869,33 @@ mod tests {
     }
 
     #[test]
-    fn release_or_another_ghost_resets_the_hold() {
+    fn only_release_ends_an_intercepted_hold() {
         let held = Some("minecraft:chest");
         let mut latch = HoldLatch::new();
         latch.on_use(press(held));
+        assert_eq!(latch.on_use(Press { ghost: None, ..repeat(held) }), UseAction::Swallow);
+        assert_eq!(latch.on_use(repeat(held)), UseAction::Swallow);
         latch.release();
         assert_eq!(latch.on_use(repeat(held)), UseAction::Pass);
+    }
+
+    #[test]
+    fn a_hold_moved_onto_a_second_ghost_stays_intercepted() {
+        let held = Some("minecraft:chest");
+        let mut latch = HoldLatch::new();
         latch.on_use(press(held));
-        let other = GhostTarget { pos: [3, 64, 0], ..GHOST };
-        assert_eq!(latch.on_use(Press { ghost: Some(other), ..repeat(held) }), UseAction::Pass);
-        assert_eq!(latch.on_use(repeat(held)), UseAction::Pass);
+        let second = GhostTarget { pos: [3, 64, 0], ..GHOST };
+        assert_eq!(latch.on_use(Press { ghost: Some(second), ..repeat(held) }), UseAction::Swallow);
+    }
+
+    #[test]
+    fn holding_after_a_placement_places_nothing_more() {
+        let mut latch = HoldLatch::new();
+        assert_eq!(latch.on_use(press(Some("minecraft:dirt"))), UseAction::Contribute(GHOST));
+        // The placed block hides the ghost, and the last item may be gone.
+        for held in [Some("minecraft:dirt"), None] {
+            assert_eq!(latch.on_use(Press { ghost: None, needed: None, ..repeat(held) }), UseAction::Swallow);
+        }
     }
 
     #[test]
