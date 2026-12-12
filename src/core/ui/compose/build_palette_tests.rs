@@ -1,10 +1,12 @@
 //! UI-L1 regressions for the build palette's tiles and hover card.
 
 use super::*;
-use crate::core::ui::view::BuildMaterial;
+use crate::core::build_menu::Category;
+use crate::core::ui::no_cut_tests::mc_measure;
 
 const SMALLEST: [f32; 2] = [427.0, 240.0];
-const VIEWPORTS: [[f32; 2]; 5] = [
+const VIEWPORTS: [[f32; 2]; 6] = [
+    [320.0, 240.0],
     SMALLEST,
     [480.0, 270.0],
     [640.0, 360.0],
@@ -97,21 +99,34 @@ struct Card {
     pages: Vec<Vec<Cmd>>,
 }
 
+struct CardText {
+    text: String,
+    at: [f32; 2],
+    count: Option<String>,
+}
+
 impl Card {
     /// The body rows in order, each once, without the scroll footer.
-    fn rows(&self) -> Vec<(String, [f32; 2])> {
-        let body = |page: &[Cmd]| -> Vec<(String, [f32; 2])> {
-            page.iter()
-                .filter_map(|cmd| match cmd {
-                    Cmd::Text { text, at, .. }
-                        if !(self.pages.len() > 1
-                            && at[1] == self.rect[1] + self.rect[3] - 15.0) =>
-                    {
-                        Some((text.clone(), *at))
-                    }
-                    _ => None,
-                })
-                .collect()
+    fn rows(&self) -> Vec<CardText> {
+        let body = |page: &[Cmd]| {
+            let mut rows: Vec<CardText> = Vec::new();
+            for cmd in page {
+                let Cmd::Text { text, at, .. } = cmd else {
+                    continue;
+                };
+                if self.pages.len() > 1 && at[1] == self.rect[1] + self.rect[3] - 15.0 {
+                    continue;
+                }
+                match rows.last_mut() {
+                    Some(row) if row.at[1] == at[1] => row.count = Some(text.clone()),
+                    _ => rows.push(CardText {
+                        text: text.clone(),
+                        at: *at,
+                        count: None,
+                    }),
+                }
+            }
+            rows
         };
         let mut rows = body(&self.pages[0]);
         for page in &self.pages[1..] {
@@ -281,7 +296,7 @@ fn wrapped_card_lines_fit_the_card_and_lose_no_text() {
             &card
                 .rows()
                 .into_iter()
-                .map(|(text, _)| text)
+                .map(|row| row.text)
                 .collect::<Vec<_>>()
                 .join(" "),
         );
@@ -303,13 +318,14 @@ fn card_rows_never_overlap() {
     for viewport in VIEWPORTS {
         let card = card(&p, 2, viewport);
         for page in &card.pages {
-            let tops: Vec<f32> = page
+            let mut tops: Vec<f32> = page
                 .iter()
                 .filter_map(|cmd| match cmd {
                     Cmd::Text { at, .. } => Some(at[1]),
                     _ => None,
                 })
                 .collect();
+            tops.dedup();
             assert!(
                 tops.windows(2).all(|pair| pair[1] >= pair[0] + 9.0),
                 "{viewport:?}: {tops:?}"
@@ -347,10 +363,10 @@ fn counts_are_shown_whole() {
             for count in ["0/64", "999/1000"] {
                 assert_eq!(
                     rows.iter()
-                        .filter(|(text, _)| text.split_whitespace().any(|word| word == count))
+                        .filter(|row| row.count.as_deref() == Some(count))
                         .count(),
                     1,
-                    "{viewport:?} {name}: {count} in {rows:?}"
+                    "{viewport:?} {name}: {count}"
                 );
             }
         }
@@ -368,20 +384,20 @@ fn lock_reason_and_tip_come_before_materials() {
         let rows = card(&p, 2, viewport).rows();
         let at = |needle: &str| {
             rows.iter()
-                .position(|(text, _)| text.contains(needle))
-                .unwrap_or_else(|| panic!("{viewport:?}: no {needle} in {rows:?}"))
+                .position(|row| row.text.contains(needle) || row.count.as_deref() == Some(needle))
+                .unwrap_or_else(|| panic!("{viewport:?}: no {needle}"))
         };
         assert!(
             at("Mauer") < at("Forschung")
                 && at("Forschung") < at("Stufe 2")
                 && at("Stufe 2") < at("0/64"),
-            "{viewport:?}: {rows:?}"
+            "{viewport:?}"
         );
     }
 }
 
 #[test]
-#[ignore = "UI-L1: with a full grid at 427x240 the card holds one row, so the lock reason is hidden until scrolled"]
+
 fn smallest_viewport_shows_the_lock_reason_without_scrolling() {
     let mut tile = entry("Mauer", Vec::new());
     tile.lock = Some(Txt::lit("Forschung nötig"));
@@ -390,7 +406,7 @@ fn smallest_viewport_shows_the_lock_reason_without_scrolling() {
 }
 
 #[test]
-#[ignore = "UI-L1: with a full grid at 427x240 the card holds one row, so no material count shows until scrolled"]
+
 fn smallest_viewport_shows_a_material_count_without_scrolling() {
     let shown = card(
         &palette(&entry("Mauer", vec![material("Stone", 0, 64)]), 60),
@@ -402,7 +418,7 @@ fn smallest_viewport_shows_a_material_count_without_scrolling() {
 }
 
 #[test]
-#[ignore = "UI-L1: the card's scroll footer is a hardcoded English string"]
+#[ignore = "UI-L1: the scroll footer needs the lang key ui.foundry_settlements.build_card_scroll"]
 fn scroll_footer_is_translated() {
     let shown = card(
         &palette(&entry(LONG_TITLE, vec![material("Stone", 0, 64)]), 60),
@@ -414,7 +430,6 @@ fn scroll_footer_is_translated() {
 }
 
 #[test]
-#[ignore = "UI-L1: a wrapped material row's continuation lines drop back under the item icon"]
 fn wrapped_material_lines_keep_the_text_indent() {
     let card = card(
         &palette(&entry("Mauer", vec![material(LONG_NAME, 0, 64)]), 1),
@@ -424,17 +439,441 @@ fn wrapped_material_lines_keep_the_text_indent() {
     let rows = card.rows();
     let first = rows
         .iter()
-        .position(|(text, _)| text.starts_with("Glattgeschliffene"))
+        .position(|row| row.text.starts_with("Glattgeschliffene"))
         .expect("material row");
     let last = rows
         .iter()
-        .position(|(text, _)| text.ends_with("0/64"))
-        .expect("count row");
+        .position(|row| row.text.ends_with("Tiefenschiefer"))
+        .expect("name end");
     assert!(last > first, "the name must wrap");
+    assert_eq!(rows[first].count.as_deref(), Some("0/64"));
     assert!(
         rows[first..=last]
             .iter()
-            .all(|(_, at)| at[0] == rows[first].1[0]),
-        "{rows:?}"
+            .all(|row| row.at[0] == rows[first].at[0])
     );
+}
+
+#[test]
+fn counts_share_a_right_aligned_column_and_missing_materials_come_first() {
+    let tile = entry(
+        "Mauer",
+        vec![material("Stone", 70, 64), material("Glass", 0, 1000)],
+    );
+    let card = card(&palette(&tile, 60), 2, SMALLEST);
+    let rows = card.rows();
+    let counted: Vec<_> = rows
+        .iter()
+        .filter_map(|row| row.count.as_deref().map(|count| (row.text.as_str(), count)))
+        .collect();
+    assert_eq!(counted, [("Glass", "0/1000"), ("Stone", "70/64")]);
+    for page in &card.pages {
+        for cmd in page {
+            let Cmd::Text { text, at, .. } = cmd else {
+                continue;
+            };
+            if counted.iter().any(|(_, count)| count == text) {
+                assert_eq!(at[0] + measure(text), card.rect[0] + card.rect[2] - 6.0);
+            }
+        }
+    }
+}
+
+fn german(key: &str) -> Option<String> {
+    let lang: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../assets/foundry_settlements/lang/de_de.json"
+    ))
+    .unwrap();
+    lang.get(key)
+        .and_then(|value| value.as_str())
+        .map(str::to_owned)
+}
+
+#[test]
+fn german_scale_four_uses_a_sixth_column() {
+    let viewport = [560.0, 420.0];
+    let p = palette(&entry("Mauer", Vec::new()), 40);
+    let frame = compose(
+        &p,
+        0,
+        0,
+        viewport,
+        &Env {
+            measure: &mc_measure,
+            tr: &german,
+            pointer: [-1.0, -1.0],
+            pressed: None,
+        },
+    );
+    let hits = tile_hits(&frame);
+    let bottom: Vec<_> = hits
+        .iter()
+        .filter(|(_, rect, _)| rect[1] == hits[0].1[1])
+        .collect();
+    assert_eq!(bottom.len(), 6);
+    assert!(
+        bottom
+            .iter()
+            .all(|(_, rect, _)| rect[0] + rect[2] <= viewport[0] - 2.0)
+    );
+}
+
+#[test]
+fn wheel_rect_is_the_drawn_grid() {
+    let p = palette(&entry("Mauer", Vec::new()), 80);
+    for viewport in VIEWPORTS {
+        let frame = compose(&p, 0, 0, viewport, &env([-1.0, -1.0]));
+        let rect = frame.list.expect("a scrolling grid").geom.rect;
+        let hits = tile_hits(&frame);
+        let top = hits
+            .iter()
+            .map(|(_, tile, _)| tile[1])
+            .fold(f32::INFINITY, f32::min);
+        let left = hits
+            .iter()
+            .map(|(_, tile, _)| tile[0])
+            .fold(f32::INFINITY, f32::min);
+        let right = hits
+            .iter()
+            .map(|(_, tile, _)| tile[0] + tile[2])
+            .fold(0.0, f32::max);
+        assert_eq!(
+            [rect[0], rect[1], rect[0] + rect[2]],
+            [left, top, right],
+            "{viewport:?}"
+        );
+        assert!(
+            hits.iter()
+                .all(|(_, tile, _)| tile[1] + tile[3] <= rect[1] + rect[3])
+        );
+    }
+}
+
+#[test]
+fn hidden_category_leaves_no_blank_slot() {
+    let p = palette(&entry("Mauer", Vec::new()), 4);
+    let hidden = 1 << Category::Structure as u8;
+    let frame = compose(&p, hidden, 0, SMALLEST, &env([-1.0, -1.0]));
+    let tabs: Vec<(u16, Rect)> = frame
+        .hits
+        .iter()
+        .filter_map(|h| match h.target {
+            Target::Send(id) if id.act == Act::PaperTab => Some((id.row, h.rect)),
+            _ => None,
+        })
+        .collect();
+    let shown: Vec<u16> = registry::shown(Window::Build, hidden)
+        .map(|(slot, _)| u16::from(slot))
+        .collect();
+    assert_eq!(tabs.iter().map(|(row, _)| *row).collect::<Vec<_>>(), shown);
+    assert_eq!(shown.len(), 7);
+    for (at, (_, rect)) in tabs.iter().enumerate() {
+        assert_eq!(rect[0], tabs[at % 2].1[0]);
+        assert_eq!(rect[1], tabs[at - at % 2].1[1]);
+    }
+    let last = tabs[6].1;
+    assert_eq!(last[0] + last[2], tabs[1].1[0] + tabs[1].1[2]);
+    let Cmd::Fill { rect: panel, .. } = frame.cmds[0] else {
+        panic!("expected panel")
+    };
+    assert_eq!(tabs[0].1[1] - panel[1], 3.0);
+}
+
+/// (icon top, icon size, caption top) of the tile at `rect`.
+fn icon_and_caption(frame: &Frame, rect: Rect) -> (f32, f32, f32) {
+    let inner = |at: [f32; 2]| inside(rect, at);
+    let caption = frame
+        .cmds
+        .iter()
+        .filter_map(|cmd| match cmd {
+            Cmd::Text { at, .. } if inner(*at) => Some(at[1]),
+            _ => None,
+        })
+        .fold(f32::INFINITY, f32::min);
+    let icon = frame.cmds.iter().find_map(|cmd| match cmd {
+        Cmd::Item { at, size, .. } if inner(*at) => Some((at[1], *size)),
+        _ => None,
+    });
+    let (top, size) = icon.unwrap_or_else(|| {
+        let bar = frame
+            .cmds
+            .iter()
+            .find_map(|cmd| match cmd {
+                Cmd::Fill { rect, argb: INK } if inner([rect[0], rect[1]]) => Some(*rect),
+                _ => None,
+            })
+            .expect("glyph");
+        (bar[1] - bar[3], bar[3] * 14.0)
+    });
+    (top, size, caption)
+}
+
+#[test]
+fn a_row_shares_one_icon_band() {
+    let mut p = palette(&entry("Mauer", Vec::new()), 8);
+    p.tiles[2].title = Txt::lit("Sehr lange Mauer mit hohen Zinnen und Toren");
+    p.tiles[3].kind = BuildTileKind::RemoveZone;
+    p.tiles[3].icon.clear();
+    let frame = compose(&p, 0, 0, [960.0, 540.0], &env([-1.0, -1.0]));
+    let hits = tile_hits(&frame);
+    let first_row: Vec<_> = hits
+        .iter()
+        .filter(|(_, rect, _)| rect[1] == hits[0].1[1])
+        .map(|(_, rect, _)| (*rect, icon_and_caption(&frame, *rect)))
+        .collect();
+    assert!(first_row.len() > 3);
+    let (top, size, _) = first_row[0].1;
+    assert!(
+        first_row
+            .iter()
+            .all(|(_, (t, s, _))| (t - top).abs() < 0.01 && (s - size).abs() < 0.01),
+        "{first_row:?}"
+    );
+    let tallest = first_row
+        .iter()
+        .map(|(_, (.., caption))| *caption)
+        .fold(f32::INFINITY, f32::min);
+    assert!(
+        first_row
+            .iter()
+            .any(|(_, (.., caption))| *caption > tallest),
+        "captions must differ"
+    );
+    let rect = first_row[0].0;
+    assert!(
+        ((top - rect[1]) - (tallest - top - size)).abs() < 0.01,
+        "{top} {size} {tallest}"
+    );
+    assert!(size <= 28.0);
+}
+
+#[test]
+fn title_and_blocker_stay_while_the_card_scrolls() {
+    let mut tile = entry(
+        "Mauer",
+        (0..30)
+            .map(|i| material(&format!("Material{i}"), 0, i + 1))
+            .collect(),
+    );
+    tile.lock = Some(Txt::lit("Forschung"));
+    let p = palette(&tile, 60);
+    for viewport in VIEWPORTS {
+        let card = card(&p, 2, viewport);
+        assert!(card.pages.len() > 1);
+        for page in &card.pages {
+            let texts: Vec<_> = page
+                .iter()
+                .filter_map(|cmd| match cmd {
+                    Cmd::Text { text, at, .. } => Some((text.as_str(), at[1])),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(texts[0], ("Mauer", card.rect[1] + 6.0), "{viewport:?}");
+            assert_eq!(texts[1], ("Forschung", card.rect[1] + 16.0), "{viewport:?}");
+        }
+        assert_eq!(
+            card.rows().iter().filter(|row| row.count.is_some()).count(),
+            30,
+            "{viewport:?}"
+        );
+    }
+}
+
+#[test]
+fn the_scroll_footer_shows_only_for_overflowing_content() {
+    // 427x240 has room for eight rows: title, size, work spot and five materials.
+    for (materials, overflows) in [(5, false), (6, true)] {
+        let tile = entry(
+            "Mauer",
+            (0..materials)
+                .map(|i| material("Stone", 0, i + 1))
+                .collect(),
+        );
+        let card = card(&palette(&tile, 60), 2, SMALLEST);
+        assert_eq!(
+            card.first_page().contains("Scroll"),
+            overflows,
+            "{materials}: {}",
+            card.first_page()
+        );
+        assert_eq!(card.pages.len() > 1, overflows);
+    }
+}
+
+#[test]
+fn only_entries_with_materials_get_a_badge() {
+    let mut p = palette(&entry("Mauer", vec![material("Stone", 0, 64)]), 3);
+    p.tiles[2].kind = BuildTileKind::RemoveZone;
+    p.tiles[2].materials.clear();
+    p.tiles[3].materials.clear();
+    let frame = compose(&p, 0, 0, [960.0, 540.0], &env([-1.0, -1.0]));
+    let badges: Vec<Rect> = frame
+        .cmds
+        .iter()
+        .filter_map(|cmd| match cmd {
+            Cmd::Fill { rect, .. } if rect[2] == 4.0 && rect[3] == 4.0 => Some(*rect),
+            _ => None,
+        })
+        .collect();
+    let tile = tile_hits(&frame)[4].1;
+    assert_eq!(badges, [[tile[0] + 2.0, tile[1] + 2.0, 4.0, 4.0]]);
+}
+
+fn arrows(frame: &Frame) -> Vec<(i64, Rect)> {
+    frame
+        .hits
+        .iter()
+        .filter_map(|h| match h.target {
+            Target::Scroll(rows) => Some((rows, h.rect)),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn every_entry_is_reachable_and_arrows_show_where_more_is() {
+    let long = entry(
+        "Sehr lange Mauer mit hohen Zinnen, breiten Toren und Fackelhaltern",
+        Vec::new(),
+    );
+    for tile in [entry("Mauer", Vec::new()), long] {
+        for entries in [1, 2, 3, 4, 5, 17, 40] {
+            let p = palette(&tile, entries);
+            for viewport in [[320.0, 240.0], SMALLEST] {
+                let env = Env {
+                    measure: &mc_measure,
+                    tr: &german,
+                    pointer: [-1.0, -1.0],
+                    pressed: None,
+                };
+                let max = compose(&p, 0, usize::MAX, viewport, &env).scroll;
+                let mut seen = std::collections::BTreeSet::new();
+                for scroll in 0..=max {
+                    let frame = compose(&p, 0, scroll, viewport, &env);
+                    seen.extend(tile_hits(&frame).into_iter().map(|(index, ..)| index));
+                    let shown: Vec<i64> =
+                        arrows(&frame).into_iter().map(|(rows, _)| rows).collect();
+                    assert_eq!(
+                        shown.contains(&1),
+                        scroll < max,
+                        "{viewport:?} {entries} at {scroll}"
+                    );
+                    assert_eq!(
+                        shown.contains(&-1),
+                        scroll > 0,
+                        "{viewport:?} {entries} at {scroll}"
+                    );
+                    for (rows, rect) in arrows(&frame) {
+                        assert_eq!(
+                            frame
+                                .hit_at([rect[0] + 5.0, rect[1] + 4.0])
+                                .map(|h| h.target),
+                            Some(Target::Scroll(rows))
+                        );
+                        assert!(tile_hits(&frame).iter().any(|(_, t, _)| inside(
+                            *t,
+                            [rect[0], rect[1]]
+                        ) && inside(
+                            *t,
+                            [rect[0] + rect[2] - 1.0, rect[1] + rect[3] - 1.0]
+                        )));
+                    }
+                }
+                assert_eq!(
+                    seen.into_iter().collect::<Vec<_>>(),
+                    (0..entries + 2).collect::<Vec<_>>(),
+                    "{viewport:?}"
+                );
+                let last = compose(&p, 0, max, viewport, &env);
+                assert!(
+                    tile_hits(&last)
+                        .iter()
+                        .any(|(index, ..)| *index == entries + 1),
+                    "{viewport:?} {entries}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn wheel_areas_split_between_card_and_grid() {
+    let p = palette(
+        &entry(
+            "Mauer",
+            (0..30).map(|i| material("Stone", 0, i + 1)).collect(),
+        ),
+        60,
+    );
+    for viewport in VIEWPORTS {
+        let base = compose(&p, 0, 0, viewport, &env([-1.0, -1.0]));
+        let tiles = tile_hits(&base);
+        let middle = |r: Rect| [r[0] + r[2] / 2.0, r[1] + r[3] / 2.0];
+        let mut state = HoverScroll::default();
+        let frame = compose_with_hover(&p, 0, 0, viewport, &env(middle(tiles[2].1)), &mut state);
+        let grid = frame.list.expect("a scrolling grid").geom.rect;
+        assert!(
+            state.contains(middle(state.card_rect)) && !inside(grid, middle(state.card_rect)),
+            "{viewport:?}"
+        );
+        assert!(state.contains(middle(tiles[2].1)), "{viewport:?}");
+        for &(index, rect, _) in &tiles {
+            assert!(inside(grid, middle(rect)), "{viewport:?}");
+            assert_eq!(
+                state.contains(middle(rect)),
+                index == 2,
+                "{viewport:?} tile {index}"
+            );
+        }
+    }
+}
+
+#[test]
+fn captions_keep_suffixes_whole_and_balance_two_lines() {
+    for measure in [mc_measure as fn(&str) -> f32, measure] {
+        for title in [
+            "Battery Buffer ULV (1 slot)",
+            "Battery buffer ulv 1",
+            "Battery buffer lv 1",
+            "Battery Buffer HV (16 slots)",
+            "Warehouse 2",
+        ] {
+            let (scale, wrapped) = tile_lines(title, 60.0, &measure);
+            assert!(
+                wrapped.iter().all(|line| measure(line) * scale <= 60.0),
+                "{title}: {wrapped:?}"
+            );
+            for line in &wrapped {
+                assert!(
+                    !line.chars().all(|ch| ch.is_ascii_digit()),
+                    "{title}: {wrapped:?}"
+                );
+                assert_eq!(
+                    line.matches('(').count(),
+                    line.matches(')').count(),
+                    "{title}: {wrapped:?}"
+                );
+            }
+        }
+    }
+    assert_eq!(
+        tile_lines("aaaa bb cccc", 48.0, &measure).1,
+        ["aaaa", "bb cccc"]
+    );
+    assert_eq!(
+        tile_lines("Iron block of", 60.0, &measure).1,
+        ["Iron", "block of"]
+    );
+}
+
+#[test]
+fn locked_captions_use_the_muted_ink() {
+    let mut tile = entry("Mauer", Vec::new());
+    tile.lock = Some(Txt::lit("Forschung"));
+    let frame = compose(&palette(&tile, 1), 0, 0, SMALLEST, &env([-1.0, -1.0]));
+    let colour = frame.cmds.iter().find_map(|cmd| match cmd {
+        Cmd::Text { text, argb, .. } if text == "Mauer" => Some(*argb),
+        _ => None,
+    });
+    assert_eq!(colour, Some(MUTED));
 }
