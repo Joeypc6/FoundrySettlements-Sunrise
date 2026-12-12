@@ -78,7 +78,7 @@ fn strip(_view: &View, f: &Frame, t: &Targets, out: &mut String) {
         }
     }
     for h in &f.hits {
-        if h.rect[0] == 0.0 {
+        if h.rect[0] < 20.0 {
             writeln!(out, "  tab {:?} {:?} -> {:?}", h.rect, h.tip, click_of(t, &h.target)).unwrap();
         }
     }

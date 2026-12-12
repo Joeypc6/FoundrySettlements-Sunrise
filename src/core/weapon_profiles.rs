@@ -2,6 +2,81 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Deserialize;
 
+pub const NATIVE_DAMAGE_SCALE: f64 = 23.0 / 6.0;
+
+/// Vanilla weapon rows are `native` and have no numbers, so fallbacks use Foundry's longsword, mace, and spear rows.
+const FALLBACK_REFERENCE_ROWS: &[(GuessedWeaponType, &str)] = &[
+    (GuessedWeaponType::Cut, "foundry_settlements:longsword"),
+    (GuessedWeaponType::Blunt, "foundry_settlements:mace"),
+    (GuessedWeaponType::Stab, "foundry_settlements:spear"),
+];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GuessedWeaponType {
+    Cut,
+    Blunt,
+    Stab,
+}
+
+pub const MELEE_WEAPON_TAGS: &[(&str, GuessedWeaponType)] = &[
+    ("minecraft:swords", GuessedWeaponType::Cut),
+    ("minecraft:axes", GuessedWeaponType::Cut),
+    ("minecraft:spears", GuessedWeaponType::Stab),
+    ("c:tools/mace", GuessedWeaponType::Blunt),
+    ("c:tools/trident", GuessedWeaponType::Stab),
+];
+
+impl GuessedWeaponType {
+    pub fn damage_type(self) -> &'static str {
+        match self {
+            Self::Cut => "foundry_settlements:cut",
+            Self::Blunt => "foundry_settlements:blunt",
+            Self::Stab => "foundry_settlements:stab",
+        }
+    }
+
+    /// Reference rows keep researched non-damage values; only item damage is converted by 23/6.
+    pub fn reference_item(self) -> &'static str {
+        FALLBACK_REFERENCE_ROWS
+            .iter()
+            .find_map(|(kind, item)| (*kind == self).then_some(*item))
+            .expect("every melee weapon type has a fallback reference")
+    }
+}
+
+pub fn guess_weapon_type(tags: &[&str]) -> Option<GuessedWeaponType> {
+    for (wanted, kind) in MELEE_WEAPON_TAGS {
+        if tags.contains(wanted) {
+            return Some(*kind);
+        }
+    }
+    None
+}
+
+pub fn fallback_profile(
+    kind: GuessedWeaponType,
+    native_damage: f64,
+    reference: &Profile,
+) -> Option<Profile> {
+    let damage = native_damage * NATIVE_DAMAGE_SCALE;
+    if !damage.is_finite() || damage <= 0.0 || reference.damage_type != kind.damage_type() {
+        return None;
+    }
+    Some(Profile {
+        damage,
+        ..reference.clone()
+    })
+}
+
+#[derive(Default)]
+pub struct FallbackLogOnce(BTreeSet<String>);
+
+impl FallbackLogOnce {
+    pub fn should_log(&mut self, item: &str) -> bool {
+        self.0.insert(item.to_owned())
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum NativeOrFixed<T> {
     Fixed(T),

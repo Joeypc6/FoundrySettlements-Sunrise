@@ -232,11 +232,11 @@ impl C<'_> {
             let y = TAB_Y + step * i as f32;
             // The page's tab sticks out of the page; the open one is drawn pushed in.
             let x = if current == slot { 6.0 } else { 0.0 };
-            self.sprite(SIDE_TEXTURES[i % SIDE_TEXTURES.len()], [x, y, TAB[0], h]);
+            let rect = [x, y, TAB[0], h];
+            self.sprite(SIDE_TEXTURES[i % SIDE_TEXTURES.len()], rect);
             self.sprite(tab.icon, [x + 5.0 + (20.0 - icon_s) / 2.0, y + (h - icon_s) / 2.0, icon_s, icon_s]);
-            let rect = [0.0, y, TAB[0] + 6.0, h];
             if current != slot && self.hovered(rect) {
-                self.fill([x, y, TAB[0], h], 0x30FFFFFF);
+                self.fill(rect, 0x30FFFFFF);
             }
             let tip = Some(self.key(tab.title));
             let target = Target::Send(self.id(act, u16::from(slot)));
@@ -247,12 +247,8 @@ impl C<'_> {
     /// A button that keeps its own reason as the tooltip when it is disabled (the town hall's
     /// buttons only say "no rights").
     pub(super) fn small_button(&mut self, rect: Rect, label: &str, enabled: bool, target: Target, tip: Option<String>, marked: bool) {
-        let tip = if enabled { tip } else { Some(tip.unwrap_or_else(|| self.key("ui.foundry_settlements.no_rights"))) };
-        self.button(rect, label, enabled, target, tip.clone(), marked);
-        // `button` replaces a disabled one's tooltip: put the reason back.
-        if let Some(h) = self.hits.last_mut() {
-            h.tip = tip;
-        }
+        let refused = (!enabled).then(|| tip.clone().unwrap_or_else(|| self.key("ui.foundry_settlements.no_rights")));
+        self.button_unless(rect, label, refused, target, tip, marked);
     }
 
     fn lines_h(lines: usize, base_h: f32) -> f32 {
