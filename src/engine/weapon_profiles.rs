@@ -1,13 +1,18 @@
-use std::sync::{Arc, LazyLock, RwLock};
+use std::sync::{Arc, LazyLock, Mutex, RwLock};
 
 use mod_api::*;
 
-use crate::core::weapon_profiles::{Bindings, Profile, Registry};
+use crate::core::weapon_profiles::{
+    Bindings, FallbackLogOnce, MELEE_WEAPON_TAGS, Profile, Registry, fallback_profile,
+    guess_weapon_type,
+};
 
 static PROFILES: LazyLock<RwLock<Arc<Registry>>> =
     LazyLock::new(|| RwLock::new(Arc::new(Registry::default())));
 static BINDINGS: LazyLock<RwLock<Arc<Bindings>>> =
     LazyLock::new(|| RwLock::new(Arc::new(Bindings::default())));
+static FALLBACK_LOGGED: LazyLock<Mutex<FallbackLogOnce>> =
+    LazyLock::new(|| Mutex::new(FallbackLogOnce::default()));
 
 struct ProfileReload;
 struct BindingReload;
@@ -90,6 +95,144 @@ pub fn resolved_equipment_stats(
     resolve(item, &profiles, &bindings, &damage)
 }
 
+pub(super) fn resolved_equipment_stats_for_stack(
+    host: &dyn Host,
+    stack: &ItemStack,
+) -> Option<(Profile, crate::core::damage_types::Profile)> {
+    let item = stack.item().id(host)?;
+    let profiles = Arc::clone(&PROFILES.read().unwrap_or_else(|e| e.into_inner()));
+    let bindings = Arc::clone(&BINDINGS.read().unwrap_or_else(|e| e.into_inner()));
+    let damage = super::damage_types::snapshot();
+    resolve_stack_stats(
+        host,
+        stack,
+        item,
+        &profiles,
+        &bindings,
+        &damage,
+        |host, stack| {
+            MELEE_WEAPON_TAGS
+                .iter()
+                .map(|(tag, _)| *tag)
+                .filter(|tag| {
+                    Identifier::parse(tag)
+                        .ok()
+                        .and_then(|id| host.tags().key(&id))
+                        .is_some_and(|key| {
+                            host.tags().is_in_tag(stack.item(), key.typed::<ItemKey>())
+                                == Some(true)
+                        })
+                })
+                .collect()
+        },
+        native_item_attack_damage,
+    )
+}
+
+fn resolve_stack_stats(
+    host: &dyn Host,
+    stack: &ItemStack,
+    item: &str,
+    profiles: &Registry,
+    bindings: &Bindings,
+    damage: &crate::core::damage_types::Registry,
+    tags: impl FnOnce(&dyn Host, &ItemStack) -> Vec<&'static str>,
+    native_damage: impl FnOnce(&dyn Host, &ItemStack) -> Option<f64>,
+) -> Option<(Profile, crate::core::damage_types::Profile)> {
+    let bound =
+        profiles.raw_profile_for_item(item).is_some() || bindings.profile_for_item(item).is_some();
+    if bound {
+        return resolve(item, profiles, bindings, damage);
+    }
+    let tags = tags(host, stack);
+    let Some(kind) = guess_weapon_type(&tags) else {
+        return None;
+    };
+    resolve_fallback_stats(item, Some(kind), native_damage(host, stack), profiles, damage)
+}
+
+fn resolve_fallback_stats(
+    item: &str,
+    guessed: Option<crate::core::weapon_profiles::GuessedWeaponType>,
+    native_damage: Option<f64>,
+    profiles: &Registry,
+    damage: &crate::core::damage_types::Registry,
+) -> Option<(Profile, crate::core::damage_types::Profile)> {
+    let kind = guessed?;
+    let reference = profiles
+        .get(kind.reference_item())
+        .or_else(|| profiles.for_item(kind.reference_item()));
+    let fallback = native_damage.and_then(|native| fallback_profile(kind, native, reference?))?;
+    let injury = damage.get(&fallback.damage_type)?.clone();
+    log_fallback_once(item, fallback.damage_type.as_str());
+    Some((fallback, injury))
+}
+
+fn log_fallback_once(item: &str, damage_type: &str) {
+    if !FALLBACK_LOGGED
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .should_log(item)
+    {
+        return;
+    }
+    log::info!("foundry: using inferred weapon profile for {item} ({damage_type})");
+}
+
+fn native_item_attack_damage(host: &dyn Host, stack: &ItemStack) -> Option<f64> {
+    let component = ComponentId::new("minecraft:attribute_modifiers")?;
+    let Some(value) = ItemResource::of(stack).value(host, &component) else {
+        return Some(1.0);
+    };
+    let Tag::List(rows) = value else {
+        return None;
+    };
+    let mut add = 0.0;
+    let mut multiplied_base = 0.0;
+    let mut multiplied_total = Vec::new();
+    for row in rows {
+        let Tag::Compound(row) = row else {
+            return None;
+        };
+        let get = |key: &str| row.get(&JavaString::from(key));
+        let text = |key: &str| match get(key) {
+            Some(Tag::String(value)) => Some(value.to_string_lossy()),
+            _ => None,
+        };
+        let attribute = text("type")?;
+        if attribute != "attack_damage"
+            && attribute.strip_prefix("minecraft:") != Some("attack_damage")
+        {
+            continue;
+        }
+        if !matches!(text("slot").as_deref(), None | Some("mainhand" | "hand" | "any")) {
+            continue;
+        }
+        let amount = match get("amount")? {
+            Tag::Double(value) => f64::from_bits(*value),
+            Tag::Float(value) => f32::from_bits(*value) as f64,
+            Tag::Int(value) => *value as f64,
+            Tag::Long(value) => *value as f64,
+            _ => return None,
+        };
+        if !amount.is_finite() {
+            return None;
+        }
+        match text("operation").as_deref()? {
+            "add_value" => add += amount,
+            "add_multiplied_base" => multiplied_base += amount,
+            "add_multiplied_total" => multiplied_total.push(amount),
+            _ => return None,
+        }
+    }
+    let base = 1.0 + add;
+    let mut total = base + base * multiplied_base;
+    for amount in multiplied_total {
+        total *= 1.0 + amount;
+    }
+    (total.is_finite() && total > 0.0).then_some(total)
+}
+
 pub fn native_attack_damage_type(entity: &str) -> Option<String> {
     let profiles = Arc::clone(&PROFILES.read().unwrap_or_else(|e| e.into_inner()));
     let bindings = Arc::clone(&BINDINGS.read().unwrap_or_else(|e| e.into_inner()));
@@ -121,6 +264,176 @@ fn resolve(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use mod_api::prelude::ItemsHost;
+    use mod_api::testing::FakeHost;
+
+    #[test]
+    fn first_fallback_resolution_uses_current_damage_without_prior_ranking() {
+        let mut profiles = Registry::default();
+        profiles
+            .insert_json(
+                "foundry_settlements:longsword",
+                include_str!("../../data/foundry_settlements/foundry_weapons/longsword.json"),
+                |_| true,
+            )
+            .unwrap();
+        let damage = crate::core::damage_types::Registry::shipped();
+        let item = "example:modded_sword";
+        assert!(profiles.raw_profile_for_item(item).is_none());
+        let (first, _) = resolve_fallback_stats(
+            item,
+            Some(crate::core::weapon_profiles::GuessedWeaponType::Cut),
+            Some(6.0),
+            &profiles,
+            &damage,
+        )
+        .unwrap();
+        let (changed, _) = resolve_fallback_stats(
+            item,
+            Some(crate::core::weapon_profiles::GuessedWeaponType::Cut),
+            Some(8.0),
+            &profiles,
+            &damage,
+        )
+        .unwrap();
+        assert_eq!(first.damage, 23.0);
+        assert_eq!(first.damage_type, "foundry_settlements:cut");
+        assert_eq!(
+            first.penetration,
+            profiles.get("foundry_settlements:longsword").unwrap().penetration
+        );
+        assert!(first.damage > 0.0 && first.penetration > 0.0 && first.accuracy.is_empty());
+        assert_eq!(changed.damage, 8.0 * crate::core::weapon_profiles::NATIVE_DAMAGE_SCALE);
+        assert!(resolve_fallback_stats(
+            "example:unknown_sword",
+            None,
+            Some(6.0),
+            &profiles,
+            &damage,
+        )
+        .is_none());
+    }
+
+    #[test]
+    fn stack_resolution_honors_fixed_and_native_binding_precedence() {
+        let mut host = FakeHost::new();
+        let fixed_id = Identifier::parse("example:bound_sword").unwrap();
+        let native_id = Identifier::parse("example:native_sword").unwrap();
+        host.registries
+            .resolve_items(vec![fixed_id.clone(), native_id.clone()])
+            .unwrap();
+        let fixed_stack = ItemStack::of(host.item_key(&fixed_id).unwrap());
+        let native_stack = ItemStack::of(host.item_key(&native_id).unwrap());
+        let mut profiles = Registry::default();
+        profiles
+            .insert_json(
+                "example:fixed",
+                r#"{"damage":18,"damage_type":"foundry_settlements:cut","penetration":0.2,"cooldown_ticks":24,"range":2,"accuracy":[]}"#,
+                |_| true,
+            )
+            .unwrap();
+        profiles
+            .insert_json(
+                "example:native",
+                r#"{"damage":"native","damage_type":"foundry_settlements:cut","penetration":"native","cooldown_ticks":"native","range":"native","accuracy":"native"}"#,
+                |_| true,
+            )
+            .unwrap();
+        profiles
+            .insert_json(
+                "foundry_settlements:longsword",
+                include_str!("../../data/foundry_settlements/foundry_weapons/longsword.json"),
+                |_| true,
+            )
+            .unwrap();
+        let mut bindings = Bindings::default();
+        bindings
+            .insert_json(
+                r#"[{"item":"example:bound_sword","profile":"example:fixed"},{"item":"example:native_sword","profile":"example:native"}]"#,
+            )
+            .unwrap();
+        let damage = crate::core::damage_types::Registry::shipped();
+
+        let (resolved, _) = resolve_stack_stats(
+            &host,
+            &fixed_stack,
+            "example:bound_sword",
+            &profiles,
+            &bindings,
+            &damage,
+            |_, _| vec![],
+            |_, _| Some(7.0),
+        )
+        .unwrap();
+        assert_eq!(resolved.damage, 18.0);
+        assert!(resolve_stack_stats(
+            &host,
+            &native_stack,
+            "example:native_sword",
+            &profiles,
+            &bindings,
+            &damage,
+            |_, _| vec!["minecraft:swords"],
+            |_, _| Some(6.0),
+        )
+        .is_none());
+        let (inferred, _) = resolve_stack_stats(
+            &host,
+            &native_stack,
+            "example:native_sword",
+            &profiles,
+            &Bindings::default(),
+            &damage,
+            |_, _| vec!["minecraft:swords"],
+            |_, _| Some(6.0),
+        )
+        .unwrap();
+        assert_eq!(inferred.damage, 23.0);
+    }
+
+    #[test]
+    fn native_attack_damage_reads_the_current_stack_host() {
+        let mut host = FakeHost::new();
+        let id = Identifier::parse("example:tagged_sword").unwrap();
+        host.registries.resolve_items(vec![id.clone()]).unwrap();
+        let row = |amount: f64| {
+            Tag::Compound(Compound::from([
+                (
+                    JavaString::from("type"),
+                    Tag::String("minecraft:attack_damage".into()),
+                ),
+                (
+                    JavaString::from("id"),
+                    Tag::String("example:damage".into()),
+                ),
+                (
+                    JavaString::from("amount"),
+                    Tag::Double(amount.to_bits()),
+                ),
+                (
+                    JavaString::from("operation"),
+                    Tag::String("add_value".into()),
+                ),
+                (
+                    JavaString::from("slot"),
+                    Tag::String("mainhand".into()),
+                ),
+            ]))
+        };
+        host.registries.item_component(
+            "example:tagged_sword",
+            "minecraft:attribute_modifiers",
+            Tag::List(vec![row(6.0)]),
+        );
+        let stack = ItemStack::of(host.item_key(&id).unwrap());
+        assert_eq!(native_item_attack_damage(&host, &stack), Some(7.0));
+        host.registries.item_component(
+            "example:tagged_sword",
+            "minecraft:attribute_modifiers",
+            Tag::List(vec![row(8.0)]),
+        );
+        assert_eq!(native_item_attack_damage(&host, &stack), Some(9.0));
+    }
 
     #[test]
     fn shipped_native_bindings_preserve_vanilla_melee_ranking() {
