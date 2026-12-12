@@ -47,7 +47,7 @@ thread_local! {
     static NAV: RefCell<Nav> = RefCell::new(Nav::default());
 }
 
-/// True while the rider sits in a vehicle this module drives; a different target requests dismount.
+/// True while the rider sits in a vehicle this module drives; a far new target requests dismount.
 pub fn block_walk(level: LevelRef, rider: u128, target: Pos) -> bool {
     NAV.with(|nav| {
         let mut nav = nav.borrow_mut();
@@ -58,7 +58,7 @@ pub fn block_walk(level: LevelRef, rider: u128, target: Pos) -> bool {
         else {
             return false;
         };
-        if trip.goal != target {
+        if !follow_goal(trip, target) {
             trip.exit_requested = true;
         }
         true
@@ -75,11 +75,19 @@ pub fn approach_target(level: LevelRef, rider: u128, goal: Pos, now: u64) -> Opt
                 t.level == level
                     && t.rider == rider
                     && t.phase == Phase::Approach
-                    && t.goal == goal
+                    && v::same_goal(t.goal, goal)
                     && now.saturating_sub(t.refreshed) <= 1
             })
             .map(|t| t.entry)
     })
+}
+
+fn follow_goal(trip: &mut Trip, goal: Pos) -> bool {
+    let near = v::same_goal(trip.goal, goal);
+    if near {
+        trip.goal = goal;
+    }
+    near
 }
 
 fn cooling(nav: &Nav, level: LevelRef, rider: u128, now: u64) -> bool {
@@ -373,7 +381,7 @@ pub fn tick(
                 .iter_mut()
                 .find(|t| t.level == level && t.rider == request.rider)
             {
-                if t.goal == request.goal && rider_eligible(request.legs, request.hands) {
+                if rider_eligible(request.legs, request.hands) && follow_goal(t, request.goal) {
                     t.refreshed = now;
                 } else if t.phase == Phase::Ride {
                     t.exit_requested = true;
@@ -821,6 +829,13 @@ fn landing_spot(trip: &Trip, rider_at: Option<[f64; 3]>) -> Pos {
     }
 }
 
+/// An interrupted or failed ride must not be planned again on the next tick.
+fn cool_after_landing(nav: &mut Nav, trip: &Trip, now: u64) {
+    if trip.failed || trip.exit_requested {
+        start_cooldown(nav, trip.level, trip.rider, now, v::COOLDOWN_TICKS);
+    }
+}
+
 fn rides_elsewhere(trip: &Trip, passenger: Option<bool>, mounted: Option<u128>) -> bool {
     passenger == Some(true) && mounted.is_some_and(|mounted| mounted != trip.vehicle)
 }
@@ -911,17 +926,7 @@ fn land(
                 trip.entry
             };
             place_rider(host, level, rider, spot, other);
-            if trip.failed {
-                NAV.with(|nav| {
-                    start_cooldown(
-                        &mut nav.borrow_mut(),
-                        level,
-                        trip.rider,
-                        now,
-                        v::COOLDOWN_TICKS,
-                    )
-                });
-            }
+            NAV.with(|nav| cool_after_landing(&mut nav.borrow_mut(), trip, now));
             false
         }
         LandingOutcome::Aborted => {
@@ -979,7 +984,8 @@ mod tests {
         NAV.with(|nav| *nav.borrow_mut() = Nav::default());
         NAV.with(|nav| nav.borrow_mut().trips.push(trip(Phase::Approach)));
         assert_eq!(approach_target(level, 1, [40, 64, 0], 1), Some([9, 64, 0]));
-        assert_eq!(approach_target(level, 1, [41, 64, 0], 1), None);
+        assert_eq!(approach_target(level, 1, [41, 64, 0], 1), Some([9, 64, 0]));
+        assert_eq!(approach_target(level, 1, [60, 64, 0], 1), None);
         assert_eq!(approach_target(level, 1, [40, 64, 0], 5), None);
         NAV.with(|nav| *nav.borrow_mut() = Nav::default());
     }
@@ -1051,6 +1057,32 @@ mod tests {
             end_ride(t, true, 6);
             assert_eq!(t.phase, Phase::Landing);
             assert!(!t.failed);
+        });
+        reset();
+    }
+
+    #[test]
+    fn a_chased_goal_keeps_the_ride_and_a_real_exit_blocks_reboarding() {
+        let level = LevelRef::new(WorldEpoch::new(1), DimensionKey::OVERWORLD);
+        reset();
+        NAV.with(|nav| nav.borrow_mut().trips.push(trip(Phase::Ride)));
+        for step in 1..=40 {
+            assert!(block_walk(level, 1, [40 + step, 64, 0]));
+            NAV.with(|nav| {
+                let t = &mut nav.borrow_mut().trips[0];
+                end_ride(t, true, step as u64);
+                assert_eq!(t.phase, Phase::Ride);
+            });
+        }
+        assert!(block_walk(level, 1, [-20, 64, 0]));
+        NAV.with(|nav| {
+            let mut nav = nav.borrow_mut();
+            end_ride(&mut nav.trips[0], true, 41);
+            assert_eq!(nav.trips[0].phase, Phase::Landing);
+            let done = nav.trips.remove(0);
+            cool_after_landing(&mut nav, &done, 50);
+            assert!(cooling(&nav, level, 1, 51));
+            assert!(!cooling(&nav, level, 1, 50 + v::COOLDOWN_TICKS));
         });
         reset();
     }

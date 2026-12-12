@@ -19,6 +19,7 @@ pub const NO_PLAN_TICKS: u64 = 200;
 pub const APPROACH_TICKS: u64 = 400;
 pub const SAIL_TICKS: u64 = 1600;
 pub const LANDING_TICKS: u64 = 40;
+pub const GOAL_DRIFT_BLOCKS: i32 = 8;
 pub const STUCK_TICKS: u64 = 80;
 pub const DETOUR_TICKS: u64 = 30;
 pub const OFF_RAIL_TICKS: u32 = 20;
@@ -273,6 +274,12 @@ impl Watch {
 
 pub fn cooling_down(until: Option<u64>, now: u64) -> bool {
     until.is_some_and(|until| now < until)
+}
+
+/// A chased target moves its goal block by block; only a larger jump is a new order.
+pub fn same_goal(a: Pos, b: Pos) -> bool {
+    let d = [a[0] - b[0], a[1] - b[1], a[2] - b[2]].map(i64::from);
+    d[0] * d[0] + d[1] * d[1] + d[2] * d[2] <= i64::from(GOAL_DRIFT_BLOCKS).pow(2)
 }
 
 /// True when `at_floor` or `below` provides a standable non-hazard surface under `feet_y`.
