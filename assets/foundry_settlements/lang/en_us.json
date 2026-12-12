@@ -2969,6 +2969,7 @@
   "message.foundry_settlements.event_masterwork": "A colonist has crafted a masterwork piece of exceptional quality!",
   "message.foundry_settlements.event_heat_wave": "A sweltering heat wave has settled over the colony (+17 C).",
   "message.foundry_settlements.event_cold_snap": "A bitter cold snap has settled over the colony (-20 C).",
+  "message.foundry_settlements.event_long_winter": "A long winter has set in: it is colder and darker, and fewer wild animals appear.",
   "message.foundry_settlements.event_eclipse": "An eclipse has darkened the sky. Crops pause and solar power is cut.",
   "message.foundry_settlements.event_power_storm": "A magnetic power storm has knocked out the electric grid!",
   "message.foundry_settlements.event_short_circuit": "An exposed power line sparked and caused a short circuit!",
