@@ -119,6 +119,7 @@ pub mod damage_types;
 pub mod weapon_profiles;
 #[cfg(test)]
 mod health_tests;
+pub mod heart_attack;
 pub mod hearth;
 pub mod heating;
 pub mod hostility;

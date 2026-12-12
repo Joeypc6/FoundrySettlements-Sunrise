@@ -1,0 +1,461 @@
+use super::{CARDIAC, HeartAttack, WINDOW};
+use crate::core::body::{Body, Damage, Death, Kind, Medicine, Rng, Side, TendCtx};
+use crate::core::camp::Camp;
+use crate::core::event_registry::{EventRegistry, SHIPPED_EVENTS, parse_event};
+use crate::core::jobs::JobKey;
+use crate::core::medical_policy::MedicinePolicy;
+use crate::core::traders::DAY;
+use crate::core::work::choose_medicine_for;
+use crate::core::{
+    BlockView, ColonistId, Counts, Face, Line, Pos, Reason, Vec3, World, research_tree,
+};
+use std::collections::HashSet;
+use std::sync::Arc;
+
+const ID: &str = "foundry_settlements:heart_attack";
+
+#[derive(Default)]
+struct HeartWorld {
+    unloaded: HashSet<ColonistId>,
+    killed: Vec<(ColonistId, String)>,
+}
+
+impl World for HeartWorld {
+    fn time(&self) -> u64 {
+        0
+    }
+    fn is_night(&self) -> bool {
+        false
+    }
+    fn colonist_pos(&self, c: ColonistId) -> Option<Vec3> {
+        (!self.unloaded.contains(&c)).then_some([0.5, 64.0, 0.5])
+    }
+    fn walk_to(&mut self, _c: ColonistId, _target: Pos, _speed: f64) {}
+    fn stop(&mut self, _c: ColonistId) {}
+    fn block(&self, p: Pos) -> BlockView {
+        if p[1] < 64 {
+            BlockView::Block {
+                id: "minecraft:grass_block".into(),
+                mature: false,
+            }
+        } else {
+            BlockView::Air
+        }
+    }
+    fn container(&self, _p: Pos) -> Option<Counts> {
+        None
+    }
+    fn cargo(&self, _c: ColonistId) -> Counts {
+        Counts::default()
+    }
+    fn take(
+        &mut self,
+        _c: ColonistId,
+        _from: Pos,
+        _face: Face,
+        _item: &str,
+        _n: u32,
+    ) -> Result<u32, Reason> {
+        Ok(0)
+    }
+    fn put(
+        &mut self,
+        _c: ColonistId,
+        _to: Pos,
+        _face: Face,
+        _item: &str,
+        _n: u32,
+    ) -> Result<u32, Reason> {
+        Ok(0)
+    }
+    fn place(
+        &mut self,
+        _c: ColonistId,
+        _pos: Pos,
+        _item: &str,
+        _yaw: Option<f32>,
+        _props: &[(String, String)],
+    ) -> Result<(), Reason> {
+        Ok(())
+    }
+    fn harvest(&mut self, _c: ColonistId, _pos: Pos) -> Result<(), Reason> {
+        Ok(())
+    }
+    fn use_on(&mut self, _c: ColonistId, _pos: Pos, _item: &str) -> Result<(), Reason> {
+        Ok(())
+    }
+    fn eat(&mut self, _c: ColonistId, _item: &str) -> Result<u32, Reason> {
+        Ok(0)
+    }
+    fn sleep(&mut self, _c: ColonistId, _bed: Option<Pos>) -> Result<(), Reason> {
+        Ok(())
+    }
+    fn kill(&mut self, c: ColonistId, cause: &Line) -> Result<(), Reason> {
+        self.killed.push((c, cause.to_english()));
+        Ok(())
+    }
+}
+
+/// Colonist `i` joined at tick `i`; random events are off so only the forced one runs.
+fn camp(n: usize) -> Camp {
+    let mut camp = Camp::new(1, "Testville", [0, 64, 0]);
+    for i in 0..n {
+        camp.enlist(10 + i as u128, &format!("Col{i}"), i as u64);
+    }
+    for c in &mut camp.colonists {
+        c.traits.clear();
+    }
+    camp.rt.rules.events_enabled = false;
+    camp
+}
+
+fn strike(camp: &mut Camp, w: &mut HeartWorld, now: u64) -> usize {
+    camp.fire_event_by_id(w, now, ID, None).unwrap();
+    camp.colonists
+        .iter()
+        .position(|c| c.body.heart_attack.is_some())
+        .unwrap()
+}
+
+fn treat(camp: &mut Camp, w: &mut HeartWorld, i: usize, now: u64) {
+    let c = &mut camp.colonists[i];
+    let wound = c.body.needing_tend()[0];
+    assert_eq!(wound.injury, CARDIAC);
+    assert!(
+        c.body
+            .tend(
+                &mut c.body_rng,
+                wound.part,
+                wound.injury,
+                5,
+                Medicine::Medicine,
+                TendCtx::default()
+            )
+            .is_some()
+    );
+    camp.sync_body(i, w, now);
+}
+
+#[test]
+fn old_body_saves_load_and_an_attack_round_trips() {
+    let mut body = Body::new();
+    let old = serde_json::to_value(&body).unwrap();
+    assert!(old.get("heart_attack").is_none());
+    assert_eq!(
+        serde_json::from_value::<Body>(old).unwrap().heart_attack,
+        None
+    );
+    body.heart_attack = Some(HeartAttack {
+        until: 77,
+        failed: false,
+    });
+    let back: Body = serde_json::from_str(&serde_json::to_string(&body).unwrap()).unwrap();
+    assert_eq!(back.heart_attack, body.heart_attack);
+}
+
+#[test]
+fn a_camp_saved_mid_attack_keeps_the_deadline() {
+    let (mut saved, mut w) = (camp(4), HeartWorld::default());
+    let i = strike(&mut saved, &mut w, 100);
+    let text = serde_json::to_string(&saved).unwrap();
+
+    let mut dies: Camp = serde_json::from_str(&text).unwrap();
+    dies.rt.rules.events_enabled = false;
+    assert_eq!(
+        dies.colonists[i].body.heart_attack,
+        Some(HeartAttack {
+            until: 100 + WINDOW,
+            failed: false
+        })
+    );
+    dies.events_step(&mut w, 100 + WINDOW - 1);
+    assert!(w.killed.is_empty());
+    dies.events_step(&mut w, 100 + WINDOW);
+    assert_eq!(w.killed.len(), 1);
+
+    let mut cured: Camp = serde_json::from_str(&text).unwrap();
+    cured.rt.rules.events_enabled = false;
+    let mut w = HeartWorld::default();
+    treat(&mut cured, &mut w, i, 200);
+    cured.events_step(&mut w, 100 + 2 * WINDOW);
+    assert!(w.killed.is_empty());
+}
+
+#[test]
+fn treatment_before_the_deadline_cures_and_the_colonist_stands() {
+    let (mut camp, mut w) = (camp(4), HeartWorld::default());
+    let i = strike(&mut camp, &mut w, 100);
+    let id = camp.colonists[i].id;
+    assert!(camp.colonist_downed(id));
+    assert!(!camp.colonists[i].body.is_unhurt());
+    assert!(
+        camp.rt
+            .jail
+            .notes
+            .iter()
+            .any(|n| n.key == "message.foundry_settlements.heart_attack")
+    );
+    camp.plan(&w);
+    assert!(
+        camp.rt
+            .board
+            .iter()
+            .any(|j| j.key == (JobKey::Treat { patient: id.0 }) && j.urgent),
+        "a doctor is asked for"
+    );
+
+    treat(&mut camp, &mut w, i, 100 + WINDOW - 1);
+    assert!(!camp.colonist_downed(id));
+    assert!(camp.colonists[i].body.is_unhurt());
+    assert!(camp.colonists[i].body.capacities().consciousness > 0.9);
+    camp.events_step(&mut w, 100 + 2 * WINDOW);
+    assert!(w.killed.is_empty());
+}
+
+#[test]
+fn an_untreated_attack_kills_once_at_the_deadline_despite_regeneration() {
+    let (mut camp, mut w) = (camp(4), HeartWorld::default());
+    let (id, _) = research_tree::EFFECT_KEYS
+        .iter()
+        .find(|(_, k)| *k == "REGENERATION")
+        .unwrap();
+    let node = research_tree::tree()
+        .nodes
+        .iter()
+        .find(|n| n.effects.iter().any(|e| e.id == *id && e.level == 5))
+        .unwrap();
+    camp.research.grant(&node.id);
+    let i = strike(&mut camp, &mut w, 100);
+    let c = &mut camp.colonists[i];
+    c.body
+        .tick(&mut c.body_rng, 24.0, crate::core::body::Rest::Hospital);
+    camp.events_step(&mut w, 100 + WINDOW - 1);
+    assert!(w.killed.is_empty());
+    for step in 0..5 {
+        camp.events_step(&mut w, 100 + WINDOW + step);
+    }
+    assert_eq!(w.killed.len(), 1);
+    assert_eq!(w.killed[0].0, camp.colonists[i].id);
+    assert!(w.killed[0].1.contains("heart failure"), "{}", w.killed[0].1);
+    assert_eq!(camp.colonists[i].body.death(), Some(Death::Heart));
+    assert_eq!(
+        camp.rt
+            .jail
+            .notes
+            .iter()
+            .filter(|n| n.to_english().contains("heart failure"))
+            .count(),
+        1
+    );
+
+    let mut reloaded: Camp = serde_json::from_str(&serde_json::to_string(&camp).unwrap()).unwrap();
+    let mut w = HeartWorld::default();
+    reloaded.cardiac_pass(&mut w, 100 + WINDOW + 10);
+    reloaded.cardiac_pass(&mut w, 100 + WINDOW + 11);
+    assert_eq!(
+        w.killed.len(),
+        1,
+        "a death the save did not finish is sent again, once"
+    );
+}
+
+#[test]
+fn an_unloaded_patient_is_judged_once_loaded() {
+    let (mut camp, mut w) = (camp(4), HeartWorld::default());
+    let i = strike(&mut camp, &mut w, 100);
+    w.unloaded.insert(camp.colonists[i].id);
+    camp.cardiac_pass(&mut w, 100 + WINDOW);
+    assert!(w.killed.is_empty());
+    assert!(!camp.colonists[i].body.heart_attack.unwrap().failed);
+    w.unloaded.clear();
+    camp.cardiac_pass(&mut w, 100 + WINDOW + 1);
+    assert_eq!(w.killed.len(), 1);
+}
+
+#[test]
+fn the_attack_is_tended_first_and_real_wounds_after() {
+    let mut body = Body::new();
+    let arm = body.find(Kind::Arm, Side::Left).unwrap();
+    let leg = body.find(Kind::Leg, Side::Right).unwrap();
+    body.hurt(arm, 3.0, Damage::Cut);
+    body.hurt(leg, 3.0, Damage::Stab);
+    body.heart_attack = Some(HeartAttack {
+        until: WINDOW,
+        failed: false,
+    });
+    assert!(choose_medicine_for(&body, MedicinePolicy::Smart, &|_| 1).is_some());
+
+    let wounds = body.needing_tend();
+    assert_eq!(wounds.len(), 3);
+    assert_eq!(wounds[0].injury, CARDIAC);
+    assert!(
+        body.parts[wounds[0].part]
+            .injuries
+            .get(wounds[0].injury)
+            .is_none(),
+        "the marker is not an index"
+    );
+    assert!(
+        wounds[1..]
+            .iter()
+            .all(|w| body.parts[w.part].injuries.get(w.injury).is_some())
+    );
+
+    let mut rng = Rng::new(1);
+    body.tend(
+        &mut rng,
+        wounds[0].part,
+        CARDIAC,
+        5,
+        Medicine::None,
+        TendCtx::default(),
+    );
+    assert_eq!(body.heart_attack, None);
+    assert_eq!(body.needing_tend().len(), 2);
+    assert!(
+        body.tend_all(&mut rng, 5, Medicine::Medicine, TendCtx::default())
+            .is_some()
+    );
+    assert!(body.needing_tend().is_empty());
+}
+
+#[test]
+fn a_healthy_body_gets_no_pick() {
+    let body = Body::new();
+    assert!(body.needing_tend().is_empty());
+    assert_eq!(
+        choose_medicine_for(&body, MedicinePolicy::Smart, &|_| 1),
+        None
+    );
+}
+
+#[test]
+fn revival_clears_the_attack() {
+    let mut body = Body::new();
+    body.heart_attack = Some(HeartAttack {
+        until: 1,
+        failed: true,
+    });
+    assert_eq!(body.death(), Some(Death::Heart));
+    assert!(body.needing_tend().is_empty());
+    let mut serum = body.clone();
+    body.revive();
+    assert_eq!((body.heart_attack, body.death()), (None, None));
+    serum.revive_with_serum(0.0, false, &mut Rng::new(1));
+    assert_eq!((serum.heart_attack, serum.death()), (None, None));
+}
+
+#[test]
+fn only_the_earlier_joined_half_of_the_adults_can_be_struck() {
+    let mut camp = camp(9);
+    camp.colonists[0].child_until = Some(1_000);
+    let guilty = crate::core::prison::capture_of(
+        1,
+        2,
+        crate::core::prison::Kind::Raider,
+        None,
+        true,
+        false,
+        Some([0, 64, 0]),
+    )
+    .unwrap();
+    camp.colonists[1].prisoner = Some(guilty.prisoner);
+    camp.colonists[2].leaving = Some(crate::core::jail::Leave {
+        to: [0, 64, 0],
+        escape: false,
+        armed: false,
+        since: 0,
+    });
+    camp.colonists[3].body.heart_attack = Some(HeartAttack {
+        until: 500,
+        failed: false,
+    });
+    assert_eq!(camp.cardiac_candidates(10), vec![4, 5, 6]);
+    camp.colonists[8].joined = 0;
+    assert_eq!(camp.cardiac_candidates(10), vec![8, 4, 5]);
+    for c in &mut camp.colonists {
+        c.joined = 0;
+    }
+    assert_eq!(
+        camp.cardiac_candidates(10),
+        vec![4, 5, 6],
+        "legacy saves fall back to id order"
+    );
+}
+
+#[test]
+fn an_event_with_nobody_to_strike_does_nothing() {
+    let (mut camp, mut w) = (camp(2), HeartWorld::default());
+    for c in &mut camp.colonists {
+        c.child_until = Some(DAY);
+    }
+    assert!(camp.fire_event_by_id(&mut w, 10, ID, None).is_err());
+    assert!(camp.colonists.iter().all(|c| c.body.heart_attack.is_none()));
+    assert!(camp.trade.events.last.is_empty());
+}
+
+#[test]
+fn the_scheduler_respects_toggles_colonist_count_and_cooldown() {
+    let mut reg = EventRegistry::empty();
+    let shipped = EventRegistry::shipped();
+    reg.insert(shipped.get(ID).unwrap().clone());
+    let def = reg.get(ID).unwrap().clone();
+    let reg = Arc::new(reg);
+    let now = 10 * DAY;
+    let scheduled = |n: usize, enabled: bool, threats: bool| {
+        let (mut camp, mut w) = (camp(n), HeartWorld::default());
+        camp.rt.rules.events_enabled = enabled;
+        camp.rt.rules.events_threat_small = threats;
+        camp.rt.trade.event_registry = Some(Arc::clone(&reg));
+        camp.trade.events.next_at = now;
+        camp.events_step(&mut w, now);
+        camp
+    };
+    let struck = |c: &Camp| {
+        c.colonists
+            .iter()
+            .filter(|c| c.body.heart_attack.is_some())
+            .count()
+    };
+    assert_eq!(struck(&scheduled(4, true, true)), 1);
+    assert_eq!(struck(&scheduled(4, false, true)), 0);
+    assert_eq!(struck(&scheduled(4, true, false)), 0);
+    assert_eq!(struck(&scheduled(3, true, true)), 0);
+
+    let fired = scheduled(4, true, true);
+    assert!(!fired.event_def_ok(&def, now + 30 * DAY - 1));
+    assert!(fired.event_def_ok(&def, now + 30 * DAY));
+}
+
+#[test]
+fn the_shipped_definition_is_registered_and_takes_no_amount() {
+    assert_eq!(SHIPPED_EVENTS.len(), 23);
+    let reg = EventRegistry::shipped();
+    let def = reg.get("heart_attack").unwrap();
+    assert_eq!(
+        (def.weight, def.cooldown_days, def.min_colonists),
+        (0.5, 30, 4)
+    );
+    assert!(def.letter.is_none());
+    let bad = r#"{"category":"threat_small","effects":[{"type":"health","kind":"heart_attack","amount":1}]}"#;
+    assert!(parse_event("test:heart", bad).is_err());
+}
+
+#[test]
+fn the_message_is_translated() {
+    let en: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../assets/foundry_settlements/lang/en_us.json"
+    ))
+    .unwrap();
+    let de: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../assets/foundry_settlements/lang/de_de.json"
+    ))
+    .unwrap();
+    for lang in [&en, &de] {
+        assert!(
+            lang["message.foundry_settlements.heart_attack"]
+                .as_str()
+                .is_some_and(|s| s.contains("%s"))
+        );
+    }
+}

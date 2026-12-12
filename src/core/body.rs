@@ -623,6 +623,8 @@ pub struct Body {
     /// Decay-scaled side effects from revival serum.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub revival_effects: Vec<super::revival::RevivalSideEffect>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub heart_attack: Option<super::heart_attack::HeartAttack>,
 }
 
 impl Default for Body {
@@ -692,7 +694,7 @@ impl Body {
         }
         // BN2: the nose, last, so the indexes of every older body stay as they were.
         add(Kind::Nose, Side::Center, 0, Some(head), 0.04, false);
-        Body { parts, blood: 1.0, slain: false, revival_sickness: None, revival_effects: Vec::new() }
+        Body { parts, blood: 1.0, slain: false, revival_sickness: None, revival_effects: Vec::new(), heart_attack: None }
     }
 
     // ---- lookup
@@ -911,7 +913,7 @@ impl Body {
 
     /// Whether nothing has touched it: no wound, no blood lost, every part natural and unscarred.
     pub fn is_unhurt(&self) -> bool {
-        !self.slain && self.blood >= 0.999 && self.parts.iter().all(|p| p.injuries.is_empty() && p.scar == 0.0 && matches!(p.state, State::Natural))
+        !self.slain && self.heart_attack.is_none() && self.blood >= 0.999 && self.parts.iter().all(|p| p.injuries.is_empty() && p.scar == 0.0 && matches!(p.state, State::Natural))
     }
 
     /// Kills outright, without a wound.
@@ -923,6 +925,7 @@ impl Body {
     /// destroyed are whole again. Lost limbs and bionics stay as they are.
     pub fn revive(&mut self) {
         self.slain = false;
+        self.heart_attack = None;
         self.blood = 1.0;
         for p in &mut self.parts {
             p.injuries.clear();
@@ -1167,6 +1170,9 @@ impl Body {
         for eff in &self.revival_effects {
             consciousness = (consciousness * eff.consciousness_mult()).clamp(0.0, 1.0);
         }
+        if self.heart_attack.is_some() {
+            consciousness = consciousness.min(super::heart_attack::CONSCIOUSNESS);
+        }
         let c = consciousness.min(1.0);
         let sight_mult = self.revival_effects.iter().fold(1.0_f32, |acc, e| acc * e.sight_mult());
         let sight = self.sum_eff(Kind::Eye) / 2.0 * c * sight_mult;
@@ -1199,6 +1205,9 @@ impl Body {
     pub fn death(&self) -> Option<Death> {
         if self.slain {
             return Some(Death::Other);
+        }
+        if self.heart_attack.is_some_and(|a| a.failed) {
+            return Some(Death::Heart);
         }
         let head = self.find(Kind::Head, Side::Center)?;
         let torso = self.find(Kind::Torso, Side::Center)?;
@@ -1259,6 +1268,10 @@ impl Body {
             }
         }
         out.sort_by(|a, b| b.bleeding.partial_cmp(&a.bleeding).unwrap_or(std::cmp::Ordering::Equal).then(b.hp.partial_cmp(&a.hp).unwrap_or(std::cmp::Ordering::Equal)));
+        if self.heart_attack.is_some_and(|a| !a.failed) {
+            let part = self.find(Kind::Heart, Side::Center).unwrap_or(0);
+            out.insert(0, Wound { part, injury: super::heart_attack::CARDIAC, hp: 0.0, bleeding: 0.0 });
+        }
         out
     }
 
@@ -1267,6 +1280,9 @@ impl Body {
     /// oneself, plus the bed's bonus, never above what the medicine allows). None when the wound is gone
     /// or already tended.
     pub fn tend(&mut self, rng: &mut Rng, part: usize, injury: usize, skill: u32, medicine: Medicine, ctx: TendCtx) -> Option<f32> {
+        if injury == super::heart_attack::CARDIAC {
+            return self.heart_attack.take_if(|a| !a.failed).map(|_| medicine.max_q());
+        }
         let inj = self.parts.get_mut(part)?.injuries.get_mut(injury)?;
         let infection_due = inj.infection.is_some_and(|f| f.tended_left <= 0.0);
         if inj.tended.is_some() && !infection_due {

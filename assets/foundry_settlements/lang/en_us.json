@@ -3505,5 +3505,6 @@
   "guide.foundry_settlements.volatile_oil.0": "Creepers raised by a colony produce Volatile Oil and gunpowder.",
   "guide.foundry_settlements.volatile_oil.1": "Use Volatile Oil as fuel in furnaces and fireplaces.",
   "guide.foundry_settlements.volatile_oil.2": "Oil can ignite and explode when burned or hit by a blast.",
-  "guide.foundry_settlements.volatile_oil.3": "The volatile_oil_explodes rule controls explosions."
+  "guide.foundry_settlements.volatile_oil.3": "The volatile_oil_explodes rule controls explosions.",
+  "message.foundry_settlements.heart_attack": "%s is having a heart attack and needs a doctor now."
 }
