@@ -3458,7 +3458,7 @@
   "guide.foundry_settlements.taming.0": "Schleiche und füttere ein zähmbares Tier mit seinem Lieblingsfutter.",
   "guide.foundry_settlements.taming.1": "Wildheit und die Regel player_tame_skill (Standardwert 8) beeinflussen deine Chance; nach Fehlschlägen gilt eine Abklingzeit.",
   "guide.foundry_settlements.taming.2": "Operatoren können /foundry animal release nutzen; für Kolonietiere gibt es Folgen, Bleiben und Frei im Herden-Reiter.",
-  "guide.foundry_settlements.taming.3": "Feindliche Mobs wie Spinnen und Zombies können noch nicht gezähmt werden.",
+  "guide.foundry_settlements.taming.3": "Spinnen, Höhlenspinnen, Zombies, Wüstenzombies, Silberfischchen und Verwüster können noch nicht gezähmt werden.",
   "guide.foundry_settlements.butchering": "Zerlegen",
   "guide.foundry_settlements.butchering.0": "Baue einen Schlachttisch, damit ein Koch Tierkadaver zerlegen kann.",
   "guide.foundry_settlements.butchering.1": "Schleiche und benutze eine Axt an einem Kadaver, um ihn selbst zu zerlegen.",
