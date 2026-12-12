@@ -665,6 +665,9 @@ pub fn set_revival_mark(camp: &mut Camp, player: u128, corpse: u32, pos: super::
         return false;
     }
     if mark {
+        if camp.revival_marks.contains(&corpse) || camp.stock(world, super::revival::SERUM_ITEM) == 0 {
+            return false;
+        }
         camp.mark_for_revival(corpse, world)
     } else {
         camp.unmark_revival(corpse);
