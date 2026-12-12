@@ -127,7 +127,7 @@ impl Camp {
         if let Some(pr) = &c.prisoner {
             return Some((pr.cot, Bed::Bed));
         }
-        c.sickbed.or(c.bed).map(|b| (b, Bed::Bed))
+        c.sickbed.or(c.bed).or_else(|| super::bed_convert::sleep_bed(c).filter(|_| c.asleep)).map(|b| (b, Bed::Bed))
     }
 
     /// The conditions of an operation by colonist `doctor` on colonist `patient` with `medicine`.
