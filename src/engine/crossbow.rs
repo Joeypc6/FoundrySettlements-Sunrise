@@ -37,6 +37,17 @@ pub(super) fn quick_charge(stack: &ItemStack) -> u32 {
     enchant_level(stack, "minecraft:quick_charge")
 }
 
+/// Applies research wear as a cap on vanilla's wear, preserving Unbreaking results.
+fn damage_after_research(before: u32, after_vanilla: u32, research: i32) -> u32 {
+    let vanilla_wear = after_vanilla.saturating_sub(before);
+    let research_wear = u32::try_from(research).unwrap_or(0);
+    if research_wear < vanilla_wear {
+        before.saturating_add(research_wear)
+    } else {
+        after_vanilla
+    }
+}
+
 /// A Multishot extra: vanilla marks it so the arrow cannot be picked up.
 fn intangible(shot: &Compound) -> Compound {
     let mut extra = shot.clone();
@@ -197,7 +208,8 @@ impl SunriseWorld<'_, '_> {
         match run {
             Ok(mut result) => {
                 if let Some(stack) = result.held.as_mut() {
-                    stack.set_damage(before.saturating_add(u32::try_from(wear).unwrap_or(0)));
+                    // Research may only lower vanilla's wear (which already counts Unbreaking).
+                    stack.set_damage(damage_after_research(before, stack.damage(), wear));
                 }
                 let fired = result.outcome == ActionOutcome::Consumed
                     && !result.held.as_ref().is_some_and(is_charged);
@@ -271,6 +283,19 @@ mod tests {
             panic!("no projectiles")
         };
         assert_eq!(entries.len(), 1);
+    }
+
+    #[test]
+    fn issue_530_crossbow_regression() {
+        // Unbreaking can make vanilla's applied damage zero. Research must not turn it back on.
+        assert_eq!(damage_after_research(7, 7, 0), 7);
+        assert_eq!(damage_after_research(7, 7, 1), 7);
+
+        // Research can lower an actual vanilla damage point, but cannot increase vanilla wear.
+        assert_eq!(damage_after_research(7, 8, 0), 7);
+        assert_eq!(damage_after_research(7, 8, 1), 8);
+        assert_eq!(damage_after_research(7, 8, 2), 8);
+        assert_eq!(damage_after_research(7, 8, -1), 7);
     }
 
     #[test]
