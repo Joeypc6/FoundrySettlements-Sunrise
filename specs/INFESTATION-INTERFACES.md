@@ -39,8 +39,9 @@ Frozen seam for the INFESTATION fan-out (`specs/INFESTATION.md` section 11). Eve
 
 | File | Slice | Frozen signatures |
 |---|---|---|
-| `src/engine/infest/spot.rs` | **I1** | `level_tick(host, level, state, now)`, `cmd_here(host, player) -> Answer`, `reset()` |
-| `src/engine/infest/hive.rs` | **I2** | `block_entity_tick(event)`, `level_tick(host, level, state, now)`, `note(host, state, note)`, `entity_place(host, event)`, `break_block(host, event)`, `block_drops(level, event) -> Flow`, `block_burn(level, event)`, `cmd_list(host, player) -> Vec<Text>`, `cmd_age(host, player, ticks) -> Answer`, `cmd_clear(host, player) -> Answer`, `cmd_event(host, source) -> Answer`, `reset()` |
+| `src/engine/infest/spot.rs` | **I1** | `standable`, `wide_corner`, `probe`, `sample`, `cmd_here(host, player) -> Answer` |
+| `src/engine/infest/event.rs` | **I2** | `level_tick(host, level, state, now)` (spot search, placement, guards), `cmd_event(host, source) -> Answer` |
+| `src/engine/infest/hive.rs` | **I2** | `block_entity_tick(event)`, `level_tick(host, level, state, now)`, `note(host, state, note)`, `entity_place(host, event)`, `break_block(host, event)`, `block_drops(level, event) -> Flow`, `block_burn(level, event)`, `cmd_list(host, player) -> Vec<Text>`, `cmd_age(host, player, ticks) -> Answer`, `cmd_clear(host, player) -> Answer`, `reset()` |
 | `src/engine/infest/insects.rs` | **I3** | `joined(host, entity, kind)`, `change_target(host, event) -> Flow`, `change_block_pre(host, event) -> Flow`, `level_tick(host, level, state, now)` (10-tick `set_target`/`set_brain_target` driver), `reset()` |
 | `src/engine/infest/sites.rs` | **I4** | `level_tick(host, level, state, now)`, `break_block(host, event)`, `note(host, state, note)`, `reset()` |
 | `src/engine/infest/clear.rs` | **I5** | `level_tick(host, level, state, now)`, `reset()` |

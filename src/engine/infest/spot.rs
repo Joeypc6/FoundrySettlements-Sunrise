@@ -6,7 +6,7 @@ use crate::core::infest::Settings;
 use crate::core::{Pos, World};
 use crate::engine::commands::Answer;
 use crate::engine::lang;
-use crate::engine::state::{State, with_state};
+use crate::engine::state::with_state;
 use crate::engine::world::SunriseWorld;
 use crate::{tr, trx};
 use mod_api::*;
@@ -22,17 +22,27 @@ fn structures(camp: &Camp) -> Vec<Pos> {
         .chain(camp.rt.stations.iter().copied()).chain(camp.rt.stockpiles.iter().copied()).collect()
 }
 
-pub fn probe(camp: &Camp, w: &SunriseWorld<'_, '_>, p: Pos) -> Option<CellProbe> {
-    let air = |p: Pos| w.plain_air(p);
-    let column = |p: Pos| air(p) && air([p[0], p[1] + 1, p[2]]);
-    let floor = |p: Pos| w.sturdy_top([p[0], p[1] - 1, p[2]]);
-    let wide = (0..=1).any(|dx| (0..=1).any(|dz| {
+fn column(w: &SunriseWorld<'_, '_>, p: Pos) -> bool {
+    w.plain_air(p) && w.plain_air([p[0], p[1] + 1, p[2]])
+}
+
+/// A 2 high air cell on a sturdy floor.
+pub fn standable(w: &SunriseWorld<'_, '_>, p: Pos) -> bool {
+    column(w, p) && w.sturdy_top([p[0], p[1] - 1, p[2]])
+}
+
+/// The lowest corner of a standable 2x2 that holds `p`.
+pub fn wide_corner(w: &SunriseWorld<'_, '_>, p: Pos, free: &dyn Fn(Pos) -> bool) -> Option<Pos> {
+    (0..=1).flat_map(|dx| (0..=1).map(move |dz| [p[0] - dx, p[1], p[2] - dz])).find(|c| {
         (0..=1).all(|x| (0..=1).all(|z| {
-            let q = [p[0] + x - dx, p[1], p[2] + z - dz];
-            column(q) && floor(q)
+            let q = [c[0] + x, c[1], c[2] + z];
+            free(q) && standable(w, q)
         }))
-    }));
-    let open_side = [[1, 0], [-1, 0], [0, 1], [0, -1]].iter().any(|d| column([p[0] + d[0], p[1], p[2] + d[1]]));
+    })
+}
+
+pub fn probe(camp: &Camp, w: &SunriseWorld<'_, '_>, p: Pos) -> Option<CellProbe> {
+    let open_side = [[1, 0], [-1, 0], [0, 1], [0, -1]].iter().any(|d| column(w, [p[0] + d[0], p[1], p[2] + d[1]]));
     let mut roof_depth = 0;
     for y in 1..=24 {
         let q = [p[0], p[1] + y, p[2]];
@@ -43,7 +53,7 @@ pub fn probe(camp: &Camp, w: &SunriseWorld<'_, '_>, p: Pos) -> Option<CellProbe>
     }
     let block_light = { let host = w.host.borrow(); w.level.brightness(&**host, LightLayer::Block, p)?.clamp(0, 15) as u8 };
     Some(CellProbe {
-        air_2: column(p), sturdy_floor: floor(p), wide_2x2: wide,
+        air_2: column(w, p), sturdy_floor: w.sturdy_top([p[0], p[1] - 1, p[2]]), wide_2x2: wide_corner(w, p, &|_| true).is_some(),
         sky: w.sky_over(p)?, roof_depth, block_light, temp_c: camp.temp_at(w, p)?,
         near_structure: structures(camp).iter().any(|&q| dist2(p, q) <= 30 * 30),
         sealed_1x1x2: !open_side, near_hall: camp.hall.is_some_and(|q| dist2(p, q) < 8 * 8),
@@ -59,6 +69,7 @@ pub fn sample(camp: &Camp, w: &SunriseWorld<'_, '_>, rules: &Settings, seed: &mu
     for _ in 0..64 {
         let anchor = anchors[random() as usize % anchors.len()];
         let p = [anchor[0] + (random() % 61) as i32 - 30, anchor[1] + (random() % 61) as i32 - 30, anchor[2] + (random() % 61) as i32 - 30];
+        if !standable(w, p) { continue; }
         let Some(probe) = probe(camp, w, p) else { continue };
         let weight = spot::weight(&probe, rules);
         total += weight;
@@ -66,8 +77,6 @@ pub fn sample(camp: &Camp, w: &SunriseWorld<'_, '_>, rules: &Settings, seed: &mu
     }
     chosen
 }
-
-pub fn level_tick(_host: &mut dyn ServerHost, _level: LevelRef, _state: &mut State, _now: u64) {}
 
 pub fn cmd_here(host: &mut dyn ServerHost, player: PlayerRef) -> Answer {
     let at = player.entity().position(&*host).ok_or_else(|| Box::new(tr!("message.foundry_settlements.where_are_you", "Where are you?")))?;
@@ -83,5 +92,3 @@ pub fn cmd_here(host: &mut dyn ServerHost, player: PlayerRef) -> Answer {
     let _ = host.commands().feedback(trx!("message.foundry_settlements.infest_here", "Spot: %s", lang::text(&verdict)), false);
     Ok(1)
 }
-
-pub fn reset() {}

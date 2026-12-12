@@ -17,8 +17,17 @@ pub fn stats(_kind: &str) -> Option<Stats> {
     None
 }
 
-pub fn pick_kind(_wide_2x2: bool, _index: usize, _allowed: &dyn Fn(&str) -> bool) -> Option<&'static str> {
-    None
+/// Guard kinds in turn; where no 2x2 floor fits, a smaller insect takes the spider's place.
+pub fn pick_kind(wide_2x2: bool, index: usize, allowed: &dyn Fn(&str) -> bool) -> Option<&'static str> {
+    let [spider, cave_spider, silverfish] = super::INSECTS;
+    let kind = [silverfish, cave_spider, spider][index % 3];
+    if !allowed(kind) {
+        None
+    } else if kind == spider && !wide_2x2 {
+        [cave_spider, silverfish].into_iter().find(|k| allowed(k))
+    } else {
+        Some(kind)
+    }
 }
 
 pub fn within_defence(_pos: Vec3, _hives: &[Pos]) -> bool {

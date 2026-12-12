@@ -92,11 +92,14 @@ pub struct InfestState {
     pub next_site: u32,
     pub outbreaks: u32,
     pub last_mining: u64,
+    /// Day of the last daily check, plus one (0: never).
+    pub checked_day: u64,
+    pub search_left: u32,
 }
 
 impl InfestState {
     pub fn is_empty(&self) -> bool {
-        self.last_outbreak == 0 && self.next_site == 0 && self.outbreaks == 0 && self.last_mining == 0
+        self.last_outbreak == 0 && self.next_site == 0 && self.outbreaks == 0 && self.last_mining == 0 && self.checked_day == 0 && self.search_left == 0
     }
 }
 
