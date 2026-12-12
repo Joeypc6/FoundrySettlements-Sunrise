@@ -78,7 +78,7 @@ Weather and health steps:
 
 - `{"type":"weather","kind":"clear","duration_ticks":12000}` sets the event level's weather. Kinds are `clear`, `rain`, and `thunder`; duration is a fixed integer or inclusive `[min,max]` tick range from 1 to 2147483647. The step fails if the level rejects the change.
 - `{"type":"health","kind":"food_poisoning","targets":{"random":1}}` applies the existing food poisoning condition. `targets` is `"all"` (default) or `{"random":N}` with N at least 1. Prisoners, departing colonists and dead colonists are excluded. Already poisoned colonists are not reinfected.
-- `{"type":"health","kind":"heart_attack"}` (shipped as `heart_attack`: `threat_small`, weight 0.5, cooldown 30 days, 4 colonists) takes no `amount` and ignores `targets`: one adult from the earlier-joined half (tenure stands in for age) is downed and dies of heart failure after 6 game hours unless a doctor treats them.
+- `{"type":"health","kind":"heart_attack"}` (shipped as `heart_attack`: `threat_small`, weight 0.5, cooldown 30 days, 4 colonists) takes no `amount` and ignores `targets`: one adult from the earlier-joined half of the loaded ones (tenure stands in for age) is downed and dies of heart failure unless a doctor treats them within 6 game hours (6000 ticks). Deaths are judged on the 20-tick pass at or before the deadline, so at least 5980 ticks are usable; the timer pauses while the colonist is unloaded. With nobody to strike, the event counts as fired and does nothing.
 - `{"type":"health","kind":"cut","amount":4,"targets":"all"}` applies body injury. Injury kinds are `cut`, `stab`, `bullet`, `blunt`, `burn`, and `bite`; amount must be finite and greater than zero, at most 100. A health step fails if no eligible colonist is affected.
 
 World steps:

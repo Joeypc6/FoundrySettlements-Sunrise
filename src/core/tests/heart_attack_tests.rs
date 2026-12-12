@@ -2,9 +2,10 @@ use super::{CARDIAC, HeartAttack, WINDOW};
 use crate::core::body::{Body, Damage, Death, Kind, Medicine, Rng, Side, TendCtx};
 use crate::core::camp::Camp;
 use crate::core::event_registry::{EventRegistry, SHIPPED_EVENTS, parse_event};
+use crate::core::events::PlannedEvent;
 use crate::core::jobs::JobKey;
 use crate::core::medical_policy::MedicinePolicy;
-use crate::core::traders::DAY;
+use crate::core::traders::{DAY, SCAN};
 use crate::core::work::choose_medicine_for;
 use crate::core::{
     BlockView, ColonistId, Counts, Face, Line, Pos, Reason, Vec3, World, research_tree,
@@ -148,6 +149,7 @@ fn old_body_saves_load_and_an_attack_round_trips() {
     body.heart_attack = Some(HeartAttack {
         until: 77,
         failed: false,
+        left: Some(5),
     });
     let back: Body = serde_json::from_str(&serde_json::to_string(&body).unwrap()).unwrap();
     assert_eq!(back.heart_attack, body.heart_attack);
@@ -165,12 +167,13 @@ fn a_camp_saved_mid_attack_keeps_the_deadline() {
         dies.colonists[i].body.heart_attack,
         Some(HeartAttack {
             until: 100 + WINDOW,
-            failed: false
+            failed: false,
+            left: None
         })
     );
-    dies.events_step(&mut w, 100 + WINDOW - 1);
+    dies.events_step(&mut w, 100 + WINDOW - SCAN - 1);
     assert!(w.killed.is_empty());
-    dies.events_step(&mut w, 100 + WINDOW);
+    dies.events_step(&mut w, 100 + WINDOW - SCAN);
     assert_eq!(w.killed.len(), 1);
 
     let mut cured: Camp = serde_json::from_str(&text).unwrap();
@@ -204,7 +207,9 @@ fn treatment_before_the_deadline_cures_and_the_colonist_stands() {
         "a doctor is asked for"
     );
 
-    treat(&mut camp, &mut w, i, 100 + WINDOW - 1);
+    let in_time = 100 + WINDOW - SCAN - 1;
+    camp.events_step(&mut w, in_time);
+    treat(&mut camp, &mut w, i, in_time);
     assert!(!camp.colonist_downed(id));
     assert!(camp.colonists[i].body.is_unhurt());
     assert!(camp.colonists[i].body.capacities().consciousness > 0.9);
@@ -229,10 +234,10 @@ fn an_untreated_attack_kills_once_at_the_deadline_despite_regeneration() {
     let c = &mut camp.colonists[i];
     c.body
         .tick(&mut c.body_rng, 24.0, crate::core::body::Rest::Hospital);
-    camp.events_step(&mut w, 100 + WINDOW - 1);
+    camp.events_step(&mut w, 100 + WINDOW - SCAN - 1);
     assert!(w.killed.is_empty());
     for step in 0..5 {
-        camp.events_step(&mut w, 100 + WINDOW + step);
+        camp.events_step(&mut w, 100 + WINDOW - SCAN + step * SCAN);
     }
     assert_eq!(w.killed.len(), 1);
     assert_eq!(w.killed[0].0, camp.colonists[i].id);
@@ -260,16 +265,113 @@ fn an_untreated_attack_kills_once_at_the_deadline_despite_regeneration() {
 }
 
 #[test]
-fn an_unloaded_patient_is_judged_once_loaded() {
+fn an_unloaded_patient_keeps_the_time_left() {
+    let (mut camp, mut w) = (camp(4), HeartWorld::default());
+    let i = strike(&mut camp, &mut w, 100);
+    camp.cardiac_pass(&mut w, 100 + SCAN);
+    w.unloaded.insert(camp.colonists[i].id);
+    camp.cardiac_pass(&mut w, 1_100);
+    let left = 100 + WINDOW - 1_100;
+    camp.cardiac_pass(&mut w, 100 + 2 * WINDOW);
+    assert!(w.killed.is_empty());
+
+    let mut camp: Camp = serde_json::from_str(&serde_json::to_string(&camp).unwrap()).unwrap();
+    w.unloaded.clear();
+    let back = 100 + 3 * WINDOW;
+    camp.cardiac_pass(&mut w, back);
+    assert!(w.killed.is_empty());
+    assert_eq!(
+        camp.colonists[i].body.heart_attack,
+        Some(HeartAttack {
+            until: back + left,
+            failed: false,
+            left: None
+        })
+    );
+    camp.cardiac_pass(&mut w, back + left - SCAN - 1);
+    assert!(w.killed.is_empty());
+    camp.cardiac_pass(&mut w, back + left - SCAN);
+    assert_eq!(w.killed.len(), 1);
+}
+
+#[test]
+fn the_first_pass_after_loading_never_fails() {
     let (mut camp, mut w) = (camp(4), HeartWorld::default());
     let i = strike(&mut camp, &mut w, 100);
     w.unloaded.insert(camp.colonists[i].id);
-    camp.cardiac_pass(&mut w, 100 + WINDOW);
-    assert!(w.killed.is_empty());
-    assert!(!camp.colonists[i].body.heart_attack.unwrap().failed);
+    camp.cardiac_pass(&mut w, 100 + WINDOW - 1);
     w.unloaded.clear();
-    camp.cardiac_pass(&mut w, 100 + WINDOW + 1);
+    camp.cardiac_pass(&mut w, 2 * WINDOW);
+    assert!(w.killed.is_empty());
+    camp.cardiac_pass(&mut w, 2 * WINDOW + SCAN);
     assert_eq!(w.killed.len(), 1);
+}
+
+#[test]
+fn an_unloaded_colonist_is_never_picked() {
+    let (mut camp, mut w) = (camp(4), HeartWorld::default());
+    w.unloaded.insert(camp.colonists[0].id);
+    w.unloaded.insert(camp.colonists[1].id);
+    assert_eq!(camp.cardiac_candidates(&w, 10), vec![2]);
+    assert_eq!(strike(&mut camp, &mut w, 10), 2);
+}
+
+#[test]
+fn a_tend_after_the_attack_failed_cures_nothing() {
+    let mut body = Body::new();
+    body.heart_attack = Some(HeartAttack {
+        until: 1,
+        failed: true,
+        left: None,
+    });
+    let heart = body.find(Kind::Heart, Side::Center).unwrap();
+    assert_eq!(
+        body.tend(
+            &mut Rng::new(1),
+            heart,
+            CARDIAC,
+            10,
+            Medicine::Advanced,
+            TendCtx::default()
+        ),
+        None
+    );
+    assert!(body.heart_attack.is_some_and(|a| a.failed));
+    assert_eq!(body.death(), Some(Death::Heart));
+}
+
+/// Production order: a pass every `SCAN` ticks, and on a shared tick the doctor's action runs before it.
+#[test]
+fn a_treatment_at_or_after_the_deadline_never_cures_whatever_the_pass_phase() {
+    for phase in 0..SCAN {
+        for late in [0, 1, SCAN] {
+            let (mut camp, mut w) = (camp(4), HeartWorld::default());
+            let i = strike(&mut camp, &mut w, 100);
+            let at = 100 + WINDOW + late;
+            for now in (100 + phase..at).step_by(SCAN as usize) {
+                camp.events_step(&mut w, now);
+            }
+            let c = &mut camp.colonists[i];
+            if let Some(worst) = c.body.needing_tend().first().copied() {
+                c.body.tend(
+                    &mut c.body_rng,
+                    worst.part,
+                    worst.injury,
+                    10,
+                    Medicine::Advanced,
+                    TendCtx::default(),
+                );
+            }
+            camp.sync_body(i, &mut w, at);
+            camp.events_step(&mut w, at);
+            assert_eq!(
+                camp.colonists[i].body.death(),
+                Some(Death::Heart),
+                "phase {phase}, late {late}"
+            );
+            assert_eq!(w.killed.len(), 1, "phase {phase}, late {late}");
+        }
+    }
 }
 
 #[test]
@@ -282,6 +384,7 @@ fn the_attack_is_tended_first_and_real_wounds_after() {
     body.heart_attack = Some(HeartAttack {
         until: WINDOW,
         failed: false,
+        left: None,
     });
     assert!(choose_medicine_for(&body, MedicinePolicy::Smart, &|_| 1).is_some());
 
@@ -335,6 +438,7 @@ fn revival_clears_the_attack() {
     body.heart_attack = Some(HeartAttack {
         until: 1,
         failed: true,
+        left: None,
     });
     assert_eq!(body.death(), Some(Death::Heart));
     assert!(body.needing_tend().is_empty());
@@ -347,7 +451,7 @@ fn revival_clears_the_attack() {
 
 #[test]
 fn only_the_earlier_joined_half_of_the_adults_can_be_struck() {
-    let mut camp = camp(9);
+    let (mut camp, w) = (camp(9), HeartWorld::default());
     camp.colonists[0].child_until = Some(1_000);
     let guilty = crate::core::prison::capture_of(
         1,
@@ -369,29 +473,59 @@ fn only_the_earlier_joined_half_of_the_adults_can_be_struck() {
     camp.colonists[3].body.heart_attack = Some(HeartAttack {
         until: 500,
         failed: false,
+        left: None,
     });
-    assert_eq!(camp.cardiac_candidates(10), vec![4, 5, 6]);
+    assert_eq!(camp.cardiac_candidates(&w, 10), vec![4, 5, 6]);
     camp.colonists[8].joined = 0;
-    assert_eq!(camp.cardiac_candidates(10), vec![8, 4, 5]);
+    assert_eq!(camp.cardiac_candidates(&w, 10), vec![8, 4, 5]);
     for c in &mut camp.colonists {
         c.joined = 0;
     }
     assert_eq!(
-        camp.cardiac_candidates(10),
+        camp.cardiac_candidates(&w, 10),
         vec![4, 5, 6],
         "legacy saves fall back to id order"
     );
 }
 
 #[test]
-fn an_event_with_nobody_to_strike_does_nothing() {
-    let (mut camp, mut w) = (camp(2), HeartWorld::default());
+fn an_event_with_nobody_to_strike_is_spent_and_frees_the_scheduler() {
+    let shipped = EventRegistry::shipped();
+    let mut reg = EventRegistry::empty();
+    reg.insert(shipped.get(ID).unwrap().clone());
+    let other =
+        r#"{"category":"neutral","effects":[{"type":"temperature_offset","delta_c":-5.0}]}"#;
+    reg.insert(parse_event("test:other", other).unwrap());
+
+    let (mut camp, mut w) = (camp(4), HeartWorld::default());
     for c in &mut camp.colonists {
-        c.child_until = Some(DAY);
+        c.child_until = Some(100 * DAY);
     }
-    assert!(camp.fire_event_by_id(&mut w, 10, ID, None).is_err());
+    camp.rt.rules.events_enabled = true;
+    camp.rt.trade.event_registry = Some(Arc::new(reg));
+    let now = 10 * DAY;
+    camp.trade.events.next_at = now;
+    camp.trade.events.planned = Some(PlannedEvent {
+        id: ID.into(),
+        at: now,
+    });
+
+    camp.events_step(&mut w, now);
     assert!(camp.colonists.iter().all(|c| c.body.heart_attack.is_none()));
-    assert!(camp.trade.events.last.is_empty());
+    assert!(camp.rt.jail.notes.is_empty());
+    assert_eq!(camp.trade.events.last.get(ID), Some(&now));
+    assert!(camp.trade.events.next_at > now);
+    assert_eq!(
+        camp.trade.events.planned.as_ref().map(|p| p.id.as_str()),
+        Some("test:other")
+    );
+
+    camp.trade.events.next_at = now + SCAN;
+    camp.events_step(&mut w, now + SCAN);
+    assert_eq!(
+        camp.trade.events.last.get("test:other"),
+        Some(&(now + SCAN))
+    );
 }
 
 #[test]

@@ -1268,6 +1268,7 @@ impl Body {
             }
         }
         out.sort_by(|a, b| b.bleeding.partial_cmp(&a.bleeding).unwrap_or(std::cmp::Ordering::Equal).then(b.hp.partial_cmp(&a.hp).unwrap_or(std::cmp::Ordering::Equal)));
+        // A failed attack is not listed: nothing can tend it, so a doctor would be sent for it forever.
         if self.heart_attack.is_some_and(|a| !a.failed) {
             let part = self.find(Kind::Heart, Side::Center).unwrap_or(0);
             out.insert(0, Wound { part, injury: super::heart_attack::CARDIAC, hp: 0.0, bleeding: 0.0 });

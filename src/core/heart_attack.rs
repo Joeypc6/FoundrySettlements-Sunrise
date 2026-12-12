@@ -2,9 +2,10 @@
 
 use super::World;
 use super::camp::Camp;
+use super::traders::SCAN;
 use serde::{Deserialize, Serialize};
 
-/// Ticks a doctor has to treat an attack: 6 game hours.
+/// Ticks a doctor has to treat an attack: 6 game hours, of which at least `WINDOW - SCAN` are usable.
 pub const WINDOW: u64 = 6_000;
 /// The `Wound::injury` of the attack's entry in `Body::needing_tend`: it is no part's injury.
 pub const CARDIAC: usize = usize::MAX;
@@ -16,20 +17,40 @@ pub struct HeartAttack {
     pub until: u64,
     #[serde(default)]
     pub failed: bool,
+    /// The time left, held while the colonist is unloaded.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub left: Option<u64>,
+}
+
+impl HeartAttack {
+    /// The one deadline rule: camp actions run before the pass, so the last pass before `until` ends it.
+    fn expired(&self, now: u64) -> bool {
+        now.saturating_add(SCAN) >= self.until
+    }
 }
 
 impl Camp {
-    /// Ends the attacks that ran out of time; an unloaded colonist is judged once loaded.
+    /// Ends the attacks that ran out of time; the timer pauses while the colonist is unloaded.
     pub(crate) fn cardiac_pass(&mut self, w: &mut dyn World, now: u64) {
         for i in 0..self.colonists.len() {
             let c = &mut self.colonists[i];
             let Some(attack) = c.body.heart_attack.as_mut() else {
                 continue;
             };
-            if now < attack.until
-                || self.rt.body_dead.contains(&c.id)
-                || w.colonist_pos(c.id).is_none()
-            {
+            if self.rt.body_dead.contains(&c.id) {
+                continue;
+            }
+            if w.colonist_pos(c.id).is_none() {
+                if !attack.failed {
+                    attack.left.get_or_insert(attack.until.saturating_sub(now));
+                }
+                continue;
+            }
+            if let Some(left) = attack.left.take() {
+                attack.until = now.saturating_add(left.max(SCAN + 1));
+                continue;
+            }
+            if !attack.expired(now) {
                 continue;
             }
             attack.failed = true;
@@ -37,8 +58,8 @@ impl Camp {
         }
     }
 
-    /// Who can be struck: the earlier-joined half of the adults; "older" is a tenure proxy (no age exists), and `joined = 0` legacy saves tie on id.
-    pub(crate) fn cardiac_candidates(&self, now: u64) -> Vec<usize> {
+    /// Who can be struck: the earlier-joined half of the loaded adults (a doctor cannot reach the others); "older" is a tenure proxy (no age exists), and `joined = 0` legacy saves tie on id.
+    pub(crate) fn cardiac_candidates(&self, w: &dyn World, now: u64) -> Vec<usize> {
         let mut out: Vec<usize> = (0..self.colonists.len())
             .filter(|&i| {
                 let c = &self.colonists[i];
@@ -47,6 +68,7 @@ impl Camp {
                     && !c.is_child(now)
                     && c.body.heart_attack.is_none()
                     && !c.body.is_dead()
+                    && w.colonist_pos(c.id).is_some()
             })
             .collect();
         out.sort_by_key(|&i| (self.colonists[i].joined, self.colonists[i].id));

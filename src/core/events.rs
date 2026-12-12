@@ -652,12 +652,13 @@ impl Camp {
             EffectStep::Health { kind, amount, targets } => {
                 use event_registry::HealthKind;
                 if *kind == HealthKind::HeartAttack {
-                    let pool = self.cardiac_candidates(now);
+                    let pool = self.cardiac_candidates(&*w, now);
+                    // Counts as fired, or the scheduler retries it every pass and nothing else runs.
                     if pool.is_empty() {
-                        return false;
+                        return true;
                     }
                     let i = pool[(roll(seed) % pool.len() as u64) as usize];
-                    self.colonists[i].body.heart_attack = Some(HeartAttack { until: now + WINDOW, failed: false });
+                    self.colonists[i].body.heart_attack = Some(HeartAttack { until: now + WINDOW, failed: false, left: None });
                     let name = self.colonists[i].name.clone();
                     self.rt.jail.notes.push(line!("message.foundry_settlements.heart_attack", "%s is having a heart attack and needs a doctor now.", name));
                     self.sync_body(i, w, now);
