@@ -236,3 +236,22 @@ fn two_doctors_treat_two_patients() {
     let done = run(&mut camp, &mut m, 4000, |c, _| c.colonists[2].body.needing_tend().is_empty() && c.colonists[3].body.needing_tend().is_empty());
     assert!(done, "both patients are tended: {} / {}", camp.colonists[0].status, camp.colonists[1].status);
 }
+
+#[test]
+fn doctor_cures_a_heart_attack_through_the_treat_action() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(2, &mut m);
+    let patient = camp.colonists[1].id;
+    camp.colonists[1].priorities = Priorities([0; WORKS]);
+    camp.colonists[0].joined = 1;
+    m.health.insert(camp.colonists[0].id, (20.0, 20.0));
+    m.health.insert(patient, (20.0, 20.0));
+    stock(&mut m, "minecraft:glistering_melon_slice", 1);
+    camp.fire_event_by_id(&mut m, 0, "heart_attack", None).unwrap();
+    assert!(camp.colonists[1].body.heart_attack.is_some() && camp.colonist_downed(patient));
+    let done = run(&mut camp, &mut m, crate::core::heart_attack::WINDOW / 2, |c, _| c.colonists[1].body.heart_attack.is_none());
+    assert!(done, "{}", camp.colonists[0].status);
+    assert!(!camp.colonist_downed(patient));
+    assert!(m.killed.is_empty());
+    assert_eq!(total(&m, "minecraft:glistering_melon_slice"), 0);
+}

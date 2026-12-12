@@ -10,7 +10,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 NS = "foundry_settlements"
-DEFAULT_WEAPONS = ("knife", "gladius", "longsword", "ikwa", "spear", "axe", "breach_axe")
+DEFAULT_WEAPONS = ("knife", "gladius", "longsword", "ikwa", "spear", "axe", "breach_axe", "club", "mace", "warhammer")
 DEFAULT_MATERIALS = ("steel", "plasteel", "uranium", "jade", "gold")
 
 
