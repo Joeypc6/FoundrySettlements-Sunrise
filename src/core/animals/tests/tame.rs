@@ -263,3 +263,21 @@ fn follow_orders_release_and_exclusions() {
     assert!(!tame::needs_vanilla_tame_flag("minecraft:cow"));
     assert!(!tame::needs_vanilla_tame_flag("minecraft:wolf"));
 }
+
+#[test]
+fn only_tamed_hostile_kinds_lose_griefing_and_regain_despawn_on_release() {
+    let hostile = AnimalDef { tame_only_when_downed: Some(true), ..Default::default() };
+    let sheep = AnimalDef::default();
+    assert!(tame::blocks_griefing(true, Some(&hostile)));
+    assert!(!tame::blocks_griefing(true, Some(&sheep)));
+    assert!(!tame::blocks_griefing(false, Some(&hostile)));
+    assert!(!tame::blocks_griefing(true, None));
+
+    let mut data = AnimalData { made_persistent: true, ..Default::default() };
+    assert!(tame::may_despawn_again(Some(&hostile), &data, false));
+    assert!(!tame::may_despawn_again(Some(&hostile), &data, true));
+    assert!(!tame::may_despawn_again(Some(&sheep), &data, false));
+    tame::apply_release(&mut data);
+    assert!(!data.made_persistent);
+    assert!(!tame::may_despawn_again(Some(&hostile), &data, false));
+}

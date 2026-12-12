@@ -210,6 +210,23 @@ fn consume_hand_one(host: &mut dyn ServerHost, player: PlayerRef, hand: Hand) ->
     }
 }
 
+/// Sets persistence, remembering in `data` whether the mob had none of its own.
+pub(super) fn keep_persistent(host: &mut dyn ServerHost, animal: EntityRef, data: &mut AnimalData) {
+    let Some(mob) = host.mob(animal) else { return };
+    data.made_persistent |= mob.persistence_required(&*host) == Some(false);
+    let _ = mob.set_persistence_required(host);
+}
+
+pub fn griefing(host: &dyn Host, event: &mut EntityMobGriefingEvent) {
+    if !event.can_grief || !super::table::get(event.entity.id()).tamed {
+        return;
+    }
+    let def = super::def(host, &crate::engine::kind_of(host, event.entity));
+    if core_tame::blocks_griefing(true, def.as_ref()) {
+        event.can_grief = false;
+    }
+}
+
 fn tame_entity(
     host: &mut dyn ServerHost,
     animal: EntityRef,
@@ -232,13 +249,11 @@ fn tame_entity(
             super::bond::roll_bond(host, animal, &mut data, who, crate::core::animals::bond::Cause::Tamed, seed);
         }
     }
+    keep_persistent(host, animal, &mut data);
     let _ = super::write(host, animal, &data);
     let _ = animal.add_tag(host, TAG_TAMED);
     super::table::set_tamed(host, animal, Some(owner));
     super::goals::tamed(host, animal, owner);
-    if let Some(mob) = host.mob(animal) {
-        let _ = mob.set_persistence_required(host);
-    }
     if set_vanilla_tame && core_tame::needs_vanilla_tame_flag(kind) {
         let mut nbt = Compound::new();
         nbt.insert(JavaString::from("Tame"), Tag::Byte(1));
@@ -688,6 +703,12 @@ pub fn release(host: &mut dyn ServerHost, animal: EntityRef) -> bool {
     super::table::set_tamed(host, animal, None);
     super::goals::released(host, animal);
     let kind = animal.kind(&*host).and_then(|k| k.id(&*host)).map(|n| n.as_str().to_owned()).unwrap_or_default();
+    let named = matches!(animal.custom_name(&*host), Ok(Some(_)));
+    if core_tame::may_despawn_again(super::def(&*host, &kind).as_ref(), &old_data, named) {
+        let mut nbt = Compound::new();
+        nbt.insert(JavaString::from("PersistenceRequired"), Tag::Byte(0));
+        let _ = animal.merge_nbt(host, nbt);
+    }
     if old_data.bonded.is_some() {
         let label = animal_label(&*host, animal, &kind);
         let now = game_time(&*host);
