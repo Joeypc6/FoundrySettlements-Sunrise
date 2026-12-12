@@ -2,7 +2,7 @@ use mod_api::*;
 use super::{part_item, state};
 use crate::core::{legacy_bodies::{self, Decision}, part_items};
 
-fn safe_placement(host: &dyn Host, level: LevelRef, at: [i32; 3]) -> bool {
+pub(super) fn safe_placement(host: &dyn Host, level: LevelRef, at: [i32; 3]) -> bool {
     let Some(y_below) = at[1].checked_sub(1) else { return false };
     let Some(y_above) = at[1].checked_add(1) else { return false };
     let floor = [at[0], y_below, at[2]];

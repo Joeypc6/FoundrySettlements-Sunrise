@@ -1842,6 +1842,37 @@ pub fn all() -> Vec<CommandRegistration> {
                 Ok(1)
             })
         }),
+        Command::new("foundry corpse list").executes(|host, source, _| {
+            with_camp(host, source, |host, camp| {
+                for c in camp.corpses.iter().filter(|c| c.human) {
+                    say(host, tr!("message.foundry_settlements.corpse_listed", "Body %s: %s, %s bill(s) open.", c.id, c.name.clone(), c.ops.len()));
+                }
+                Ok(1)
+            })
+        }),
+        Command::new("foundry corpse cut <corpse:integer(1,2147483647)> <part:word>").executes(|host, source, cmd| {
+            // #329: order a doctor to take a part (`kidney`, `eye_left`) out of a body that lies in the camp.
+            let (corpse, part) = (int(cmd, "corpse").unwrap_or(0) as u32, word(cmd, "part").unwrap_or_default().to_owned());
+            let now = overworld_time(host);
+            with_camp(host, source, |host, camp| {
+                let Some(p) = crate::core::corpse_ops::part_named(&part) else { return fail(tr!("message.foundry_settlements.corpse_cut_part", "Unknown part %s. Try kidney, heart or eye_left.", part)) };
+                match camp.add_corpse_bill(corpse, p, now) {
+                    Ok(bill) => { say(host, tr!("message.foundry_settlements.corpse_cut_ordered", "Cut %s ordered on body %s (bill %s).", part, corpse, bill)); Ok(1) }
+                    Err(e) => fail(tr!("message.foundry_settlements.corpse_cut_refused", "That cut cannot be ordered: %s.", format!("{e:?}"))),
+                }
+            })
+        }),
+        Command::new("foundry corpse uncut <corpse:integer(1,2147483647)> <bill:integer(1,100)>").executes(|host, source, cmd| {
+            let (corpse, bill) = (int(cmd, "corpse").unwrap_or(0) as u32, int(cmd, "bill").unwrap_or(0) as u32);
+            with_camp(host, source, |host, camp| {
+                if camp.remove_corpse_bill(corpse, bill) {
+                    say(host, tr!("message.foundry_settlements.corpse_cut_cancelled", "Bill %s on body %s cancelled.", bill, corpse));
+                    Ok(1)
+                } else {
+                    fail(tr!("message.foundry_settlements.corpse_cut_none", "No such bill."))
+                }
+            })
+        }),
         Command::op("foundry rot set <rate:integer(1,100000)>", 2).executes(|host, source, cmd| {
             // TS2 test aid: multiplies the rot and deterioration clock (flagged in the log).
             let n = int(cmd, "rate").unwrap_or(1);
