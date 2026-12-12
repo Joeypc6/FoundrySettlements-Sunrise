@@ -31,7 +31,7 @@ pub fn valid_body(body: &BodyData) -> bool {
 
 pub fn can_create(camps: &[Camp], target: usize, body: &BodyData) -> Decision {
     if body.name.is_empty() || !body.died_day.is_finite() || body.died_day < 0.0 || !valid_body(body) { return Decision::Invalid; }
-    if camps.iter().any(|c| c.corpses.iter().any(|b| b.name == body.name) || c.burials.iter().any(|b| b.name == body.name)) { return Decision::Ambiguous; }
+    if camps.iter().any(|c| c.corpses.iter().any(|b| b.name == body.name) || c.burials.iter().any(|b| b.name == body.name) || c.migrated_bodies.iter().any(|m| m.body.name == body.name)) { return Decision::Ambiguous; }
     if camps.get(target).is_none_or(|c| c.corpses.len() >= corpses::MAX_CORPSES || c.next_corpse == u32::MAX) { return Decision::Full; }
     Decision::Ready
 }
@@ -39,6 +39,7 @@ pub fn can_create(camps: &[Camp], target: usize, body: &BodyData) -> Decision {
 pub fn create(camp: &mut Camp, token: String, body: BodyData, at: Pos, now: u64, colonist: bool) {
     let died = (body.died_day as f64 * super::thoughts::DAY as f64).min(u64::MAX as f64) as u64;
     let id = camp.add_corpse(body.name.clone(), if colonist { Origin::Colonist } else { Origin::Guest }, true, None, at, died.min(now));
+    if let Some(corpse) = camp.corpses.iter_mut().find(|corpse| corpse.id == id) { corpse.last = now; }
     let reconstructed = super::part_items::body_from_data(&body);
     let sig = super::body_look::limb_states(&reconstructed);
     let mut look = corpses::appearance_of_guest(&body.name, u128::from(id));
@@ -51,7 +52,7 @@ pub fn create(camp: &mut Camp, token: String, body: BodyData, at: Pos, now: u64,
 
 pub fn confirmed(camps: &[Camp], token: &str, body: &BodyData) -> bool {
     let matches: Vec<_> = camps.iter().flat_map(|c| c.migrated_bodies.iter().filter(move |m| m.token == token).map(move |m| (c, m))).collect();
-    matches.len() == 1 && matches[0].1.body == *body && matches[0].0.corpses.iter().any(|c| c.id == matches[0].1.corpse && c.name == body.name && c.placed && c.look.as_ref().is_some_and(|look| look.legacy_body.as_ref() == Some(body)))
+    matches.len() == 1 && matches[0].1.body == *body
 }
 
 pub fn can_remove(camps: &[Camp], committed: &std::collections::HashSet<String>, token: &str, body: &BodyData) -> bool {
@@ -84,7 +85,7 @@ pub fn nearest_camp(camps: &[Camp], at: Pos) -> Option<usize> {
 /// What an automatic sweep does with a body item it found at `at`.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Step {
-    /// Its corpse is saved and in the world: the item goes.
+    /// Its migration record was saved: the item goes.
     Remove,
     /// Make the corpse in this camp, mark the item with the token, and remove it after a restart.
     Mark(usize),
@@ -92,9 +93,9 @@ pub enum Step {
     Retain,
 }
 
-pub fn sweep_step(camps: &[Camp], committed: &std::collections::HashSet<String>, token: Option<&str>, body: &BodyData, at: Pos, corpse_in_world: bool) -> Step {
+pub fn sweep_step(camps: &[Camp], committed: &std::collections::HashSet<String>, token: Option<&str>, body: &BodyData, at: Pos) -> Step {
     match token {
-        Some(token) if corpse_in_world && can_remove(camps, committed, token, body) => Step::Remove,
+        Some(token) if can_remove(camps, committed, token, body) => Step::Remove,
         Some(_) => Step::Retain,
         None => match claim_at(camps, at).or_else(|| nearest_camp(camps, at)) {
             Some(target) if can_create(camps, target, body) == Decision::Ready => Step::Mark(target),
@@ -129,6 +130,31 @@ mod tests {
         let duplicate = loaded[0].migrated_bodies[0].clone();
         loaded[0].migrated_bodies.push(duplicate);
         assert!(!confirmed(&loaded, "token", &b));
+    }
+    #[test]
+    fn saved_migration_removes_item_after_burial_and_reload() {
+        let mut camps = vec![camp()];
+        let b = body("Ada");
+        create(&mut camps[0], "token".into(), b.clone(), [2, 64, 2], 50000, true);
+        let died = camps[0].corpses[0].died;
+        camps[0].burials.push(corpses::Burial { name: "Ada".into(), grave: [3, 64, 2], died, buried: 60000, hut: None });
+        camps[0].corpses.clear();
+        assert_eq!(can_create(&camps, 0, &b), Decision::Ambiguous);
+        let loaded = super::super::camp::decode_all(&super::super::camp::encode_all(&camps)).unwrap();
+        let committed = ["token".to_owned()].into_iter().collect();
+        assert!(can_remove(&loaded, &committed, "token", &b));
+        assert_eq!(sweep_step(&loaded, &committed, Some("token"), &b, [2, 64, 2]), Step::Remove);
+    }
+    #[test]
+    fn old_body_conversion_starts_fresh_for_rot() {
+        let mut c = camp();
+        let b = super::super::part_items::body_data(&super::super::body::Body::new(), "Ada", 20.0);
+        create(&mut c, "token".into(), b, [2, 64, 2], 700000, true);
+        let corpse = &mut c.corpses[0];
+        assert_eq!(corpse.last, 700000);
+        assert_eq!(corpse.rot, 0.0);
+        super::corpses::advance(&mut corpse.rot, 1.0, 1);
+        assert!(corpse.rot < 1.0);
     }
     #[test]
     fn requires_a_managed_claim_and_complete_body() {
@@ -173,16 +199,15 @@ mod tests {
         let mut camps = vec![camp()];
         let b = body("Ada");
         let none = std::collections::HashSet::new();
-        assert_eq!(sweep_step(&camps, &none, None, &b, [2, 64, 2], false), Step::Mark(0));
-        assert_eq!(sweep_step(&camps, &none, None, &b, [900, 64, 900], false), Step::Retain);
+        assert_eq!(sweep_step(&camps, &none, None, &b, [2, 64, 2]), Step::Mark(0));
+        assert_eq!(sweep_step(&camps, &none, None, &b, [900, 64, 900]), Step::Retain);
         create(&mut camps[0], "t".into(), b.clone(), [2, 64, 2], 50000, true);
-        assert_eq!(sweep_step(&camps, &none, None, &b, [2, 64, 2], false), Step::Retain);
-        assert_eq!(sweep_step(&camps, &none, Some("t"), &b, [2, 64, 2], true), Step::Retain);
+        assert_eq!(sweep_step(&camps, &none, None, &b, [2, 64, 2]), Step::Retain);
+        assert_eq!(sweep_step(&camps, &none, Some("t"), &b, [2, 64, 2]), Step::Retain);
         camps[0].corpses[0].placed = true;
         let committed = ["t".to_owned()].into_iter().collect();
-        assert_eq!(sweep_step(&camps, &committed, Some("t"), &b, [2, 64, 2], false), Step::Retain);
-        assert_eq!(sweep_step(&camps, &committed, Some("t"), &b, [2, 64, 2], true), Step::Remove);
-        assert_eq!(sweep_step(&camps, &committed, Some("other"), &b, [2, 64, 2], true), Step::Retain);
+        assert_eq!(sweep_step(&camps, &committed, Some("t"), &b, [2, 64, 2]), Step::Remove);
+        assert_eq!(sweep_step(&camps, &committed, Some("other"), &b, [2, 64, 2]), Step::Retain);
     }
     #[test]
     fn outside_every_claim_the_nearest_colony_within_range_takes_the_body() {
@@ -196,12 +221,12 @@ mod tests {
         let midpoint = [101, 64, 1];
         assert!(claim_at(&camps, midpoint).is_none());
         assert_eq!(nearest_camp(&camps, midpoint), None, "equal-distance colonies are ambiguous");
-        assert_eq!(sweep_step(&camps, &none, None, &b, midpoint, false), Step::Retain);
+        assert_eq!(sweep_step(&camps, &none, None, &b, midpoint), Step::Retain);
 
         let nearer_first = [81, 64, 1];
         assert!(claim_at(&camps, nearer_first).is_none());
         assert_eq!(nearest_camp(&camps, nearer_first), Some(0));
-        assert_eq!(sweep_step(&camps, &none, None, &b, nearer_first, false), Step::Mark(0));
+        assert_eq!(sweep_step(&camps, &none, None, &b, nearer_first), Step::Mark(0));
 
         assert_eq!(nearest_camp(&camps, [30_000_000, 64, 1]), None, "supported far-world coordinates remain out of range");
         camps[0].fully_abandoned = true;

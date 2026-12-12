@@ -24,8 +24,7 @@ pub fn right_click(host: &mut dyn ServerHost, event: &mut RightClickItemEvent<'_
         if let Some(token) = token {
             let committed = state::try_with_state(|s| {
                 if !s.loaded || !legacy_bodies::can_remove(&s.camps, &s.committed_body_tokens, &token, &body) { return false; }
-                let corpse = s.camps.iter().find_map(|c| c.migrated_bodies.iter().find(|m| m.token == token).and_then(|m| c.corpses.iter().find(|b| b.id == m.corpse)));
-                corpse.is_some_and(|c| host.level(super::DIMENSION).and_then(|level| level.block_state(&*host, c.pos)).and_then(|block| block.block().id(&*host)).is_some_and(|id| id == crate::core::corpses::BLOCK))
+                legacy_bodies::confirmed(&s.camps, &token, &body)
             }).unwrap_or(false);
             if committed {
                 if host.living(player.entity()).is_some_and(|living| living.set_hand_item(host, event.click.hand, None) == Ok(true)) {

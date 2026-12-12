@@ -28,9 +28,31 @@ fn fail(text: Text) -> Answer {
     Err(Box::new(text))
 }
 
+#[cfg(test)]
+mod corpse_command_permission_tests {
+    use super::{can_manage_corpse, Camp};
+
+    #[test]
+    fn corpse_cut_is_refused_without_manage_huts() {
+        let camp = Camp::new(1, "test", [0, 64, 0]);
+        assert!(!can_manage_corpse(&camp, 2));
+    }
+
+    #[test]
+    fn corpse_uncut_is_refused_without_manage_huts() {
+        let camp = Camp::new(1, "test", [0, 64, 0]);
+        assert!(!can_manage_corpse(&camp, 2));
+        assert!(can_manage_corpse(&camp, 1));
+    }
+}
+
 /// A refusal whose reason comes from `core` (shown as is).
 fn fail_s(line: Line) -> Answer {
     fail(text(&line))
+}
+
+fn can_manage_corpse(camp: &Camp, player: u128) -> bool {
+    camp.can(player, Action::ManageHuts)
 }
 
 /// Blocks (taxicab) a player reaches a corpse from with `/foundry corpse strip`.
@@ -1820,7 +1842,9 @@ pub fn all() -> Vec<CommandRegistration> {
             // #329: order a doctor to take a part (`kidney`, `eye_left`) out of a body that lies in the camp.
             let (corpse, part) = (int(cmd, "corpse").unwrap_or(0) as u32, word(cmd, "part").unwrap_or_default().to_owned());
             let now = overworld_time(host);
+            let uuid = player_of(source)?.uuid();
             with_camp(host, source, |host, camp| {
+                if !can_manage_corpse(camp, uuid) { return fail(tr!("message.foundry_settlements.no_manage_huts", "Your rank may not manage huts.")); }
                 let Some(p) = crate::core::corpse_ops::part_named(&part) else { return fail(tr!("message.foundry_settlements.corpse_cut_part", "Unknown part %s. Try kidney, heart or eye_left.", part)) };
                 match camp.add_corpse_bill(corpse, p, now) {
                     Ok(bill) => { say(host, tr!("message.foundry_settlements.corpse_cut_ordered", "Cut %s ordered on body %s (bill %s).", part, corpse, bill)); Ok(1) }
@@ -1830,7 +1854,9 @@ pub fn all() -> Vec<CommandRegistration> {
         }),
         Command::new("foundry corpse uncut <corpse:integer(1,2147483647)> <bill:integer(1,100)>").executes(|host, source, cmd| {
             let (corpse, bill) = (int(cmd, "corpse").unwrap_or(0) as u32, int(cmd, "bill").unwrap_or(0) as u32);
+            let uuid = player_of(source)?.uuid();
             with_camp(host, source, |host, camp| {
+                if !can_manage_corpse(camp, uuid) { return fail(tr!("message.foundry_settlements.no_manage_huts", "Your rank may not manage huts.")); }
                 if camp.remove_corpse_bill(corpse, bill) {
                     say(host, tr!("message.foundry_settlements.corpse_cut_cancelled", "Bill %s on body %s cancelled.", bill, corpse));
                     Ok(1)

@@ -16,6 +16,18 @@ enum Verdict {
     Replace(ItemStack),
 }
 
+fn container_spot(pos: [i32; 3], mut safe: impl FnMut([i32; 3]) -> bool) -> Option<[i32; 3]> {
+    let y = pos[1].checked_add(1)?;
+    [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]
+        .into_iter()
+        .filter_map(|[dx, dz]| Some([pos[0].checked_add(dx)?, y, pos[2].checked_add(dz)?]))
+        .find(|at| safe(*at))
+}
+
+fn safe_container_spot(host: &dyn Host, level: LevelRef, pos: [i32; 3]) -> Option<[i32; 3]> {
+    container_spot(pos, |at| safe_placement(host, level, at))
+}
+
 fn is_body(id: &str) -> bool {
     id == part_items::COLONIST_BODY || id == part_items::STRANGER_BODY
 }
@@ -26,21 +38,6 @@ fn floor_pos(p: [f64; 3]) -> [i32; 3] {
         p[1].floor() as i32,
         p[2].floor() as i32,
     ]
-}
-
-fn corpse_in_world(host: &dyn ServerHost, level: LevelRef, state: &State, token: &str) -> bool {
-    let corpse = state.camps.iter().find_map(|c| {
-        c.migrated_bodies
-            .iter()
-            .find(|m| m.token == token)
-            .and_then(|m| c.corpses.iter().find(|b| b.id == m.corpse))
-    });
-    corpse.is_some_and(|c| {
-        level
-            .block_state(host, c.pos)
-            .and_then(|b| b.block().id(host))
-            .is_some_and(|id| id == crate::core::corpses::BLOCK)
-    })
 }
 
 fn judge(
@@ -63,9 +60,6 @@ fn judge(
         return Verdict::Keep;
     };
     let token = part_item::migration_token(&res);
-    let in_world = token
-        .as_deref()
-        .is_some_and(|t| corpse_in_world(host, level, state, t));
     if token.is_none() && !safe_placement(host, level, at) {
         return Verdict::Keep;
     }
@@ -75,7 +69,6 @@ fn judge(
         token.as_deref(),
         &body,
         at,
-        in_world,
     ) {
         Step::Remove => Verdict::Drop,
         Step::Retain => Verdict::Keep,
@@ -237,7 +230,7 @@ pub fn container_opened(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3
     let Some(cap) = level.capability(host, &ITEMS, pos, None) else {
         return;
     };
-    let above = [pos[0], pos[1] + 1, pos[2]];
+    let Some(spot) = safe_container_spot(&*host, level, pos) else { return };
     for slot in 0..cap.size(host) {
         if cap.amount(host, slot) != 1 {
             continue;
@@ -251,7 +244,7 @@ pub fn container_opened(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3
         let Some(stack) = res.to_stack(1) else {
             continue;
         };
-        let verdict = super::state::try_with_state(|s| judge(&*host, level, s, &stack, above, now))
+        let verdict = super::state::try_with_state(|s| judge(&*host, level, s, &stack, spot, now))
             .unwrap_or(Verdict::Keep);
         if matches!(verdict, Verdict::Keep) {
             continue;
@@ -262,12 +255,24 @@ pub fn container_opened(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3
         if let (1, Verdict::Replace(marked)) = (got, verdict) {
             let _ = level.spawn_item(
                 host,
-                f64::from(pos[0]) + 0.5,
-                f64::from(pos[1]) + 1.2,
-                f64::from(pos[2]) + 0.5,
+                f64::from(spot[0]) + 0.5,
+                f64::from(spot[1]) + 0.2,
+                f64::from(spot[2]) + 0.5,
                 marked,
                 10,
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::container_spot;
+
+    #[test]
+    fn container_body_uses_a_safe_adjacent_floor_cell() {
+        let chest = [10, 64, 10];
+        let spot = container_spot(chest, |at| at == [11, 65, 10]);
+        assert_eq!(spot, Some([11, 65, 10]));
     }
 }
