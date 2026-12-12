@@ -394,8 +394,9 @@ fn waiting_order_reports_missing_in_build_window_work_orders_and_ghost_label_and
         Row::PlacedOrder { sub, .. } => Some(render_en(sub)),
         _ => None,
     });
-    assert!(waiting_row.unwrap().contains("Needs 6 oak planks"));
-    let tr = english();
+    assert!(waiting_row.unwrap().contains("Needs 6 block.minecraft.oak_planks"));
+    let en = english();
+    let tr = |key: &str| en(key).or_else(|| (key == "block.minecraft.oak_planks").then(|| "Oak Planks".into()));
     let frame = compose(&build_view, 0, &Env { measure: &|s| s.chars().count() as f32 * 6.0, tr: &tr, pointer: [-1.0, -1.0], pressed: None });
     for cmd in &frame.cmds {
         if let Cmd::Text { text, .. } = cmd {

@@ -215,15 +215,15 @@ impl C<'_> {
                 let tip = if d.held { format!("{title}\n{sub}\n{needs}") } else { format!("{title}\n{needs}") };
                 self.info([x, y + 1.0, 260.0, 27.0], tip);
                 let repair_label = self.key("ui.foundry_settlements.damage_repair");
-                let repair_tip = self.key(if d.held {
-                    "message.foundry_settlements.repair_held"
-                } else if d.ordered {
-                    "ui.foundry_settlements.damage_ordered_tip"
-                } else {
-                    "ui.foundry_settlements.damage_repair_tip"
-                });
+                let refused = [
+                    (!manage, "ui.foundry_settlements.no_rights"),
+                    (d.held, "message.foundry_settlements.repair_held"),
+                    (d.ordered, "ui.foundry_settlements.damage_ordered_tip"),
+                ];
+                let refused = refused.into_iter().find_map(|(no, key)| no.then(|| self.key(key)));
+                let repair_tip = self.key("ui.foundry_settlements.damage_repair_tip");
                 let target = Target::Send(self.id(Act::DamageRepair, di as u16));
-                self.button([x + 266.0, y + 7.0, 64.0, 16.0], &repair_label, manage && !d.held && !d.ordered, target, Some(repair_tip), false);
+                self.button_unless([x + 266.0, y + 7.0, 64.0, 16.0], &repair_label, refused, target, Some(repair_tip), false);
             }
         }
         if o.rows.is_empty() && o.damaged.is_empty() {

@@ -382,6 +382,13 @@ impl C<'_> {
 
     /// A labelled button. `marked` draws the chosen one with a gold frame.
     fn button(&mut self, rect: Rect, label: &str, enabled: bool, target: Target, tip: Option<String>, marked: bool) {
+        let refused = (!enabled).then(|| self.key("ui.foundry_settlements.no_rights"));
+        self.button_unless(rect, label, refused, target, tip, marked);
+    }
+
+    /// A button that is disabled when `refused` holds the reason, which then replaces `tip`.
+    fn button_unless(&mut self, rect: Rect, label: &str, refused: Option<String>, target: Target, tip: Option<String>, marked: bool) {
+        let enabled = refused.is_none();
         let (tex, _) = button_texture(rect[2], enabled);
         self.sprite(tex, rect);
         let pressed = matches!(target, Target::Send(id) if enabled && self.env.pressed == Some(id.encode()));
@@ -408,8 +415,7 @@ impl C<'_> {
         } else {
             self.center(label, rect[0] + 2.0, inner_w, rect[1] + (rect[3] - 8.0) / 2.0 + press_dy, colour, false);
         }
-        let tip = if enabled { tip } else { Some(self.key("ui.foundry_settlements.no_rights")) };
-        self.hit(rect, target, enabled, tip);
+        self.hit(rect, target, enabled, refused.or(tip));
     }
 
     /// A one pixel outline.
