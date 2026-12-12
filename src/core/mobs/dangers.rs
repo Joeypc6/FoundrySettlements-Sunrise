@@ -2,13 +2,40 @@ use super::{Danger, DangerKind};
 use crate::core::camp::Camp;
 use crate::core::chronicle::What;
 use crate::core::{Pos, World};
+use serde::{Deserialize, Serialize};
 
 /// An elder monument holds this many elder guardians.
 const ELDERS: usize = 3;
 
+/// Kept for the world, so an elder that falls before its monument is recorded still counts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ElderDeath {
+    pub uuid: u128,
+    pub pos: Pos,
+}
+
+pub fn record_elder(fallen: &mut Vec<ElderDeath>, death: ElderDeath) -> bool {
+    if fallen.iter().any(|d| d.uuid == death.uuid) {
+        return false;
+    }
+    fallen.push(death);
+    true
+}
+
+/// Clears every recorded monument whose elders have all fallen; the ids it cleared.
+pub fn count_elders(camp: &mut Camp, fallen: &[ElderDeath], now: u64) -> Vec<u32> {
+    let done: Vec<u32> = camp
+        .dangers
+        .iter()
+        .filter(|d| d.kind == DangerKind::Monument && !d.cleared)
+        .filter(|d| fallen.iter().filter(|f| spread(d, f.pos) <= d.kind.reach()).count() >= ELDERS)
+        .map(|d| d.id)
+        .collect();
+    done.into_iter().filter(|id| clear_danger(camp, *id, now)).collect()
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Deed {
-    ElderDown(u128),
     VaultOpened(u128),
     WardenSlain(u128),
 }
@@ -16,7 +43,6 @@ pub enum Deed {
 impl Deed {
     pub fn kind(self) -> DangerKind {
         match self {
-            Deed::ElderDown(_) => DangerKind::Monument,
             Deed::VaultOpened(_) => DangerKind::TrialChambers,
             Deed::WardenSlain(_) => DangerKind::AncientCity,
         }
@@ -32,11 +58,11 @@ impl DangerKind {
         }
     }
 
-    /// Vanilla's farthest reach from the start, per axis: the monument's 58 blocks, the jigsaws' 116.
+    /// Farthest reach from the located corner, per axis: half the monument's 58; the jigsaws' 116 from their start piece, plus its offset.
     fn reach(self) -> i64 {
         match self {
             DangerKind::Monument => 29,
-            DangerKind::TrialChambers | DangerKind::AncientCity => 116,
+            DangerKind::TrialChambers | DangerKind::AncientCity => 140,
         }
     }
 
@@ -72,33 +98,23 @@ pub fn record_danger(camp: &mut Camp, kind: DangerKind, pos: Pos) -> bool {
 
 /// Counts a deed at `at` against the site it happened in; the site's id when that clears it.
 pub fn progress(camp: &mut Camp, deed: Deed, at: Pos, now: u64) -> Option<u32> {
-    if let Deed::VaultOpened(player) | Deed::WardenSlain(player) = deed {
-        if !camp.permissions.is_member(player, camp.owner) {
-            return None;
-        }
+    let (Deed::VaultOpened(player) | Deed::WardenSlain(player)) = deed;
+    if !camp.permissions.is_member(player, camp.owner) {
+        return None;
     }
     let kind = deed.kind();
-    let danger = camp
+    let id = camp
         .dangers
-        .iter_mut()
+        .iter()
         .filter(|d| d.kind == kind && !d.cleared && spread(d, at) <= kind.reach())
-        .min_by_key(|d| spread(d, at))?;
-    if let Deed::ElderDown(elder) = deed {
-        if !danger.elders.contains(&elder) {
-            danger.elders.push(elder);
-        }
-        if danger.elders.len() < ELDERS {
-            return None;
-        }
-    }
-    let id = danger.id;
+        .min_by_key(|d| spread(d, at))?
+        .id;
     clear_danger(camp, id, now).then_some(id)
 }
 
 pub fn clear_danger(camp: &mut Camp, id: u32, now: u64) -> bool {
     let Some(danger) = camp.dangers.iter_mut().find(|d| d.id == id && !d.cleared) else { return false };
     danger.cleared = true;
-    danger.elders.clear();
     let kind = danger.kind;
     camp.chronicle_add(What::OldDanger(kind), String::new(), now);
     for colonist in &mut camp.colonists {

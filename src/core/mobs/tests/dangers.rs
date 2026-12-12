@@ -1,6 +1,6 @@
 use crate::core::camp::Camp;
 use crate::core::chronicle::What;
-use crate::core::mobs::{DangerKind, dangers::{self, Deed}};
+use crate::core::mobs::{DangerKind, dangers::{self, Deed, ElderDeath}};
 
 const OWNER: u128 = 1;
 const STRANGER: u128 = 2;
@@ -35,8 +35,8 @@ fn zones_follow_structure_bounds_and_leave_the_surface_open() {
     assert!(dangers::in_danger(&camp, [29, 200, -29]));
     assert!(!dangers::in_danger(&camp, [30, 40, 0]));
     dangers::record_danger(&mut camp, DangerKind::TrialChambers, [1000, 0, 1000]);
-    assert!(dangers::in_danger(&camp, [1116, 16, 884]));
-    assert!(!dangers::in_danger(&camp, [1117, -30, 1000]));
+    assert!(dangers::in_danger(&camp, [1140, 16, 860]));
+    assert!(!dangers::in_danger(&camp, [1141, -30, 1000]));
     assert!(!dangers::in_danger(&camp, [1000, 17, 1000]));
     dangers::record_danger(&mut camp, DangerKind::AncientCity, [-1000, 0, -1000]);
     assert!(dangers::in_danger(&camp, [-1000, -40, -1000]));
@@ -63,20 +63,37 @@ fn rule_toggles_existing_restrictions_without_removing_sites() {
     assert!(camp.restricted(site));
 }
 
+fn elder(uuid: u128, x: i32) -> ElderDeath {
+    ElderDeath { uuid, pos: [x, 50, 5] }
+}
+
 #[test]
-fn three_different_elders_clear_a_monument_once() {
+fn elders_that_fell_before_the_site_was_recorded_still_count() {
+    let mut fallen = Vec::new();
+    for (uuid, x) in [(10, 5), (11, -29), (12, 29)] {
+        assert!(dangers::record_elder(&mut fallen, elder(uuid, x)));
+    }
+    let fallen: Vec<ElderDeath> = serde_json::from_slice(&serde_json::to_vec(&fallen).unwrap()).unwrap();
+    let mut camp = camp();
+    assert!(dangers::count_elders(&mut camp, &fallen, 1).is_empty());
+    dangers::record_danger(&mut camp, DangerKind::Monument, [0, 0, 0]);
+    assert_eq!(dangers::count_elders(&mut camp, &fallen, 2), vec![1]);
+    assert!(dangers::count_elders(&mut camp, &fallen, 3).is_empty());
+    assert_eq!(camp.chronicle.iter().filter(|e| e.what == What::OldDanger(DangerKind::Monument)).count(), 1);
+}
+
+#[test]
+fn a_monument_needs_three_different_elders_of_its_own() {
     let mut camp = camp();
     dangers::record_danger(&mut camp, DangerKind::Monument, [0, 0, 0]);
-    let at = [5, 50, 5];
-    assert_eq!(dangers::progress(&mut camp, Deed::ElderDown(10), at, 1), None);
-    assert_eq!(dangers::progress(&mut camp, Deed::ElderDown(10), at, 2), None);
-    assert_eq!(dangers::progress(&mut camp, Deed::ElderDown(11), at, 3), None);
-    let halfway: Camp = serde_json::from_str(&serde_json::to_string(&camp).unwrap()).unwrap();
-    assert_eq!(halfway.dangers[0].elders, vec![10, 11]);
-    assert_eq!(dangers::progress(&mut camp, Deed::ElderDown(12), at, 4), Some(1));
-    assert_eq!(dangers::progress(&mut camp, Deed::ElderDown(13), at, 5), None);
-    assert!(camp.dangers[0].cleared);
-    assert_eq!(camp.chronicle.iter().filter(|e| e.what == What::OldDanger(DangerKind::Monument)).count(), 1);
+    let mut fallen = Vec::new();
+    assert!(dangers::record_elder(&mut fallen, elder(10, 5)));
+    assert!(!dangers::record_elder(&mut fallen, elder(10, 5)));
+    dangers::record_elder(&mut fallen, elder(11, 5));
+    dangers::record_elder(&mut fallen, elder(12, 30));
+    assert!(dangers::count_elders(&mut camp, &fallen, 1).is_empty());
+    dangers::record_elder(&mut fallen, elder(13, 5));
+    assert_eq!(dangers::count_elders(&mut camp, &fallen, 2), vec![1]);
 }
 
 #[test]
@@ -104,5 +121,5 @@ fn a_deed_far_from_every_site_or_of_another_kind_clears_nothing() {
 fn a_save_with_the_old_fixed_radius_still_loads() {
     let old = r#"{"id":1,"kind":"monument","pos":[0,0,0],"radius":32,"cleared":false,"warned":true}"#;
     let danger: crate::core::mobs::Danger = serde_json::from_str(old).unwrap();
-    assert!(danger.warned && danger.elders.is_empty() && !danger.cleared);
+    assert!(danger.warned && !danger.cleared);
 }

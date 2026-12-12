@@ -217,13 +217,11 @@ pub struct Danger {
     pub pos: Pos,
     pub cleared: bool,
     pub warned: bool,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub elders: Vec<u128>,
 }
 
 impl Default for Danger {
     fn default() -> Self {
-        Danger { id: 0, kind: DangerKind::Monument, pos: [0, 0, 0], cleared: false, warned: false, elders: Vec::new() }
+        Danger { id: 0, kind: DangerKind::Monument, pos: [0, 0, 0], cleared: false, warned: false }
     }
 }
 

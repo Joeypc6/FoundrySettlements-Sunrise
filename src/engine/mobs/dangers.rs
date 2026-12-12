@@ -1,4 +1,5 @@
-use crate::core::mobs::{DangerKind, dangers::{self, Deed}};
+use crate::core::mobs::{DangerKind, dangers::{self, Deed, ElderDeath}};
+use crate::core::camp::Camp;
 use crate::core::Pos;
 use crate::engine::commands::Answer;
 use crate::engine::state::State;
@@ -13,6 +14,7 @@ const KINDS: [DangerKind; 3] = [DangerKind::Monument, DangerKind::TrialChambers,
 struct Queue {
     clicks: HashMap<Pos, u128>,
     deeds: Vec<(Deed, Pos)>,
+    elders: Vec<ElderDeath>,
 }
 
 static QUEUE: LazyLock<Mutex<Queue>> = LazyLock::new(|| Mutex::new(Queue::default()));
@@ -49,31 +51,47 @@ pub fn living_death(host: &mut dyn ServerHost, event: &mut LivingDeathEvent<'_>)
         return;
     }
     let Some(at) = entity.position(&*host) else { return };
-    let deed = if event.kind == "minecraft:warden" {
-        let killer = u32::try_from(event.source.causing).ok().filter(|id| *id > 0).and_then(|id| host.entity(id));
-        killer.and_then(|k| k.uuid(host)).map(Deed::WardenSlain)
-    } else {
-        entity.uuid(host).map(Deed::ElderDown)
-    };
-    if let Some(deed) = deed {
-        queue().deeds.push((deed, at.map(|v| v.floor() as i32)));
+    let pos = at.map(|v| v.floor() as i32);
+    if event.kind == "minecraft:elder_guardian" {
+        if let Some(uuid) = entity.uuid(host) {
+            queue().elders.push(ElderDeath { uuid, pos });
+        }
+        return;
     }
+    let killer = u32::try_from(event.source.causing).ok().filter(|id| *id > 0).and_then(|id| host.entity(id));
+    if let Some(player) = killer.and_then(|k| k.uuid(host)) {
+        queue().deeds.push((Deed::WardenSlain(player), pos));
+    }
+}
+
+fn tell_cleared(host: &mut dyn ServerHost, camp: &Camp, id: u32) {
+    let Some(site) = camp.dangers.iter().find(|d| d.id == id).map(|d| d.pos) else { return };
+    let direction = crate::core::raid_run::direction(crate::core::claims::Claim::of(camp).heart(), site);
+    crate::engine::tell(host, camp, || crate::trx!("message.foundry_settlements.mobs_old_danger_cleared", "The old danger %s is gone. Colonists may go there again.", crate::engine::lang::text(&direction)));
 }
 
 fn clear(host: &mut dyn ServerHost, level: LevelRef, state: &mut State, deed: Deed, at: Pos, now: u64) {
     if level.structures_at(&*host, at, deed.kind().structure()).is_none_or(|found| found.is_empty()) {
         return;
     }
-    state.dirty = true;
     for camp in &mut state.camps {
-        let Some(id) = dangers::progress(camp, deed, at, now) else { continue };
-        let Some(site) = camp.dangers.iter().find(|d| d.id == id).map(|d| d.pos) else { continue };
-        let direction = crate::core::raid_run::direction(crate::core::claims::Claim::of(camp).heart(), site);
-        crate::engine::tell(host, camp, || crate::trx!("message.foundry_settlements.mobs_old_danger_cleared", "The old danger %s is gone. Colonists may go there again.", crate::engine::lang::text(&direction)));
+        if let Some(id) = dangers::progress(camp, deed, at, now) {
+            state.dirty = true;
+            tell_cleared(host, camp, id);
+        }
     }
 }
 
-fn scan(host: &mut dyn ServerHost, level: LevelRef, state: &mut State) -> i32 {
+fn clear_monuments(host: &mut dyn ServerHost, state: &mut State, now: u64) {
+    for camp in &mut state.camps {
+        for id in dangers::count_elders(camp, &state.elder_deaths, now) {
+            state.dirty = true;
+            tell_cleared(host, camp, id);
+        }
+    }
+}
+
+fn scan(host: &mut dyn ServerHost, level: LevelRef, state: &mut State, now: u64) -> i32 {
     if !state.rules.old_dangers { return 0; }
     let mut found = 0;
     for camp in &mut state.camps {
@@ -89,6 +107,7 @@ fn scan(host: &mut dyn ServerHost, level: LevelRef, state: &mut State) -> i32 {
             found += 1;
         }
     }
+    clear_monuments(host, state, now);
     found
 }
 
@@ -96,24 +115,33 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State,
     if host.level(crate::engine::DIMENSION) != Some(level) {
         return;
     }
-    let deeds = {
+    let (deeds, elders) = {
         let mut q = queue();
         q.clicks.clear();
-        std::mem::take(&mut q.deeds)
+        (std::mem::take(&mut q.deeds), std::mem::take(&mut q.elders))
     };
+    let mut fell = false;
+    for elder in elders {
+        fell |= dangers::record_elder(&mut state.elder_deaths, elder);
+    }
+    state.dirty |= fell;
     if state.rules.old_dangers {
         for (deed, at) in deeds {
             clear(host, level, state, deed, at, now);
         }
+        if fell {
+            clear_monuments(host, state, now);
+        }
     }
     if now % crate::core::thoughts::DAY == 0 {
-        scan(host, level, state);
+        scan(host, level, state, now);
     }
 }
 
 pub fn debug_scan(host: &mut dyn ServerHost, _source: &CommandSource) -> Answer {
     let Some(level) = host.level(crate::engine::DIMENSION) else { return Ok(0) };
-    Ok(crate::engine::state::with_state(|state| scan(host, level, state)))
+    let now = level.game_time(&*host).unwrap_or(0).max(0) as u64;
+    Ok(crate::engine::state::with_state(|state| scan(host, level, state, now)))
 }
 
 pub fn reset() {
