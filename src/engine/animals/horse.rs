@@ -46,7 +46,7 @@ fn assigned_vehicle<T: PartialEq>(expected: Option<T>, actual: Option<T>) -> boo
     matches!((expected, actual), (Some(expected), Some(actual)) if expected == actual)
 }
 
-fn safe_cell(host: &dyn Host, level: LevelRef, rider: EntityRef, cell: Pos) -> bool {
+pub fn safe_cell(host: &dyn Host, level: LevelRef, rider: EntityRef, cell: Pos) -> bool {
     safe_position(host, level, rider, [f64::from(cell[0]) + 0.5, f64::from(cell[1]), f64::from(cell[2]) + 0.5])
 }
 
