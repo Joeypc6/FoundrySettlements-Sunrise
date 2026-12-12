@@ -14,6 +14,7 @@
   "screen.foundry_settlements.memorials": "Memorials",
   "ui.foundry_settlements.build_size": "Size",
   "ui.foundry_settlements.build_work_spot": "Work spot",
+  "ui.foundry_settlements.build_card_scroll": "Scroll %s/%s",
   "message.foundry_settlements.hitboxes_on": "Hitbox debug enabled.",
   "message.foundry_settlements.hitboxes_off": "Hitbox debug disabled.",
   "message.foundry_settlements.hitboxes_denied": "Only operators can use hitbox debug.",
@@ -3134,6 +3135,8 @@
   "preview.foundry_settlements.order_needs": "Order #%s: %s (%s/%s) - %s",
   "ui.foundry_settlements.build_tab_placed": "Placed",
   "ui.foundry_settlements.build_placed_sub": "%s (%s orders)",
+  "ui.foundry_settlements.build_placed_sub_one": "%s (%s order)",
+  "ui.foundry_settlements.build_placed_needs": "Needs:",
   "ui.foundry_settlements.build_placed_empty": "No pending build orders.",
   "ui.foundry_settlements.build_placed_progress": "%s/%s · %s",
   "ui.foundry_settlements.build_placed_missing": "%s/%s · Needs %s %s",
@@ -3520,5 +3523,8 @@
   "guide.foundry_settlements.volatile_oil.0": "Creepers raised by a colony produce Volatile Oil and gunpowder.",
   "guide.foundry_settlements.volatile_oil.1": "Use Volatile Oil as fuel in furnaces and fireplaces.",
   "guide.foundry_settlements.volatile_oil.2": "Oil can ignite and explode when burned or hit by a blast.",
-  "guide.foundry_settlements.volatile_oil.3": "The volatile_oil_explodes rule controls explosions."
+  "guide.foundry_settlements.volatile_oil.3": "The volatile_oil_explodes rule controls explosions.",
+  "message.foundry_settlements.heart_attack": "%s is having a heart attack and needs a doctor now.",
+  "ui.foundry_settlements.revival_risk": "%s (side-effect risk %s%%)",
+  "ui.foundry_settlements.revival_no_serum": "No Revival Serum in the stockpiles."
 }
