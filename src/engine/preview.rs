@@ -236,11 +236,12 @@ fn pick_ghost(
     let direction = [dir[0] as f32, dir[1] as f32, dir[2] as f32];
     let mut best = None;
     let mut distance = limit as f32;
-    for target in blocks.iter().filter(|t| eligible(t)) {
+    for target in blocks {
         let min = std::array::from_fn(|i| (target.pos[i] as f64 - eye[i]) as f32);
         let max = std::array::from_fn(|i| min[i] + 1.0);
         if let Some(t) = crate::core::hitboxes::ray_aabb([0.0; 3], direction, min, max, distance) {
-            if t < distance {
+            // Asked only for cells on the ray that would become the nearest, never for every visible ghost.
+            if t < distance && eligible(target) {
                 distance = t;
                 best = Some(*target);
             }
@@ -587,6 +588,19 @@ mod targeting_tests {
         let far = target([3, 0, 0], false);
         assert_eq!(pick_ghost(&[near, far], [0.5, 0.5, 0.5], [1.0, 0.0, 0.0], 5.0, |g| *g != near), Some(far));
         assert_eq!(pick_ghost(&[near, far], [0.5, 0.5, 0.5], [1.0, 0.0, 0.0], 5.0, |_| false), None);
+    }
+
+    #[test]
+    fn ghosts_off_the_ray_are_never_asked_about() {
+        let off = target([0, 0, 3], false);
+        let on = target([3, 0, 0], false);
+        let asked = std::cell::RefCell::new(Vec::new());
+        let pick = pick_ghost(&[off, on], [0.5, 0.5, 0.5], [1.0, 0.0, 0.0], 5.0, |g| {
+            asked.borrow_mut().push(*g);
+            true
+        });
+        assert_eq!(pick, Some(on));
+        assert_eq!(*asked.borrow(), vec![on]);
     }
 
     #[test]
