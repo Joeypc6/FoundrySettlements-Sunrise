@@ -4,6 +4,7 @@ use super::spot;
 use crate::core::body::Rng;
 use crate::core::infest::{HIVE_BLOCK, Settings, event, hive, insects, spot as rule};
 use crate::core::mobs::traits::{MobTag, event_spawn_allowed};
+use crate::core::rules::Rules;
 use crate::core::{Pos, World, fire_fighting, raids};
 use crate::engine::animals::{self, table};
 use crate::engine::commands::{Answer, player_of};
@@ -19,13 +20,13 @@ fn peaceful(host: &dyn ServerHost, level: LevelRef) -> bool {
     level.difficulty(host) == Some("peaceful")
 }
 
-fn spawns(host: &dyn ServerHost, state: &State, kind: &str) -> bool {
-    event_spawn_allowed(animals::mob_rule(host, kind).as_ref(), state.rules.mobs.get(kind))
+fn spawns(host: &dyn ServerHost, rules: &Rules, kind: &str) -> bool {
+    event_spawn_allowed(animals::mob_rule(host, kind).as_ref(), rules.mobs.get(kind))
 }
 
 fn refusal(host: &dyn ServerHost, level: LevelRef, state: &State, ci: usize) -> Option<event::Refusal> {
     let camp = &state.camps[ci];
-    event::blocked(camp, peaceful(host, level), camp.raids.active.is_some(), &|k| spawns(host, state, k), &Settings::of(&state.rules))
+    event::blocked(camp, peaceful(host, level), camp.raids.active.is_some(), &|k| spawns(host, &state.rules, k), &Settings::of(&state.rules))
 }
 
 /// One batch of 64 sampled cells.
@@ -58,7 +59,7 @@ fn outbreak(host: &mut dyn ServerHost, level: LevelRef, state: &mut State, ci: u
             let mut near: Vec<Pos> = open.iter().copied().chain([first]).filter(|&p| free(p)).collect();
             near.sort_by_key(|p| (0..3).map(|i| (p[i] - hive[i]).pow(2)).sum::<i32>());
             let corner = near.iter().take(8).find_map(|&p| spot::wide_corner(&w, p, &free));
-            let allowed = |kind: &str| spawns(&**w.host.borrow(), state, kind);
+            let allowed = |kind: &str| spawns(&**w.host.borrow(), &state.rules, kind);
             let Some(kind) = insects::pick_kind(corner.is_some(), index, &allowed) else { continue };
             let at = match corner.filter(|_| kind == "minecraft:spider") {
                 Some(c) => [f64::from(c[0]) + 1.0, f64::from(c[1]), f64::from(c[2]) + 1.0],
