@@ -189,14 +189,17 @@ fn build(b: &mut Rows, w: &Workplace, live: &Live) {
         if held {
             b.push(Row::text(Txt::key("message.foundry_settlements.repair_held"), Tone::Off));
         }
-        let repair_tip = Txt::key(if held {
+        let repair = Click::DamageRepair { building: w.origin };
+        let repair_tip = Txt::key(if !b.allowed(&repair) {
+            "ui.foundry_settlements.no_rights"
+        } else if held {
             "message.foundry_settlements.repair_held"
         } else if ordered {
             "ui.foundry_settlements.damage_ordered_tip"
         } else {
             "ui.foundry_settlements.damage_repair_tip"
         });
-        b.button(None, Txt::key("ui.foundry_settlements.damage_repair_btn"), Some(repair_tip), Click::DamageRepair { building: w.origin }, !held && !ordered, false);
+        b.button(None, Txt::key("ui.foundry_settlements.damage_repair_btn"), Some(repair_tip), repair, !held && !ordered, false);
         let armed = camp.clear_armed(w.origin);
         let label = Txt::key(if armed { "ui.foundry_settlements.damage_clear_again" } else { "ui.foundry_settlements.damage_clear" });
         b.button(None, label, Some(Txt::key("ui.foundry_settlements.damage_clear_tip")), Click::DamageClear { building: w.origin }, true, armed);
