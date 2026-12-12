@@ -202,7 +202,7 @@ pub fn ghost_of(bp: &Blueprint, origin: Pos, rot: u8, plot: (Pos, Pos)) -> Ghost
                 } else {
                     props.push((prop.to_owned(), value.to_owned()));
                 }
-                g.push(other, &part.block, props);
+                g.push(other, &part.block, props, &part.item);
             }
         }
     }

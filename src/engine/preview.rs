@@ -261,6 +261,15 @@ pub(crate) fn aimed_order_ghost(host: &dyn ClientHost) -> Option<GhostTarget> {
     pick_ghost(&VISIBLE_BLOCKS.lock().unwrap_or_else(|e| e.into_inner()), eye, dir, limit)
 }
 
+fn needed_in(ghosts: &[Ghost], target: GhostTarget) -> Option<&str> {
+    ghosts.iter().find(|g| g.order == target.order && g.origin == target.origin && g.repair == target.repair)?.item_at(target.pos)
+}
+
+/// The item the aimed ghost block is placed from, as the server sent it.
+pub(crate) fn needed_item(target: GhostTarget) -> Option<String> {
+    needed_in(&ORDERS.lock().unwrap_or_else(|e| e.into_inner()).1, target).map(str::to_owned)
+}
+
 pub(crate) fn order_ghosts() -> Vec<Ghost> {
     ORDERS.lock().unwrap_or_else(|e| e.into_inner()).1.clone()
 }
@@ -545,7 +554,7 @@ pub fn draw(host: &dyn ClientHost, view: &WorldRenderView<'_>, draw: &mut dyn Wo
 
 #[cfg(test)]
 mod targeting_tests {
-    use super::{pick_ghost, GhostTarget};
+    use super::{needed_in, pick_ghost, Ghost, GhostTarget};
 
     fn target(pos: [i32; 3], repair: bool) -> GhostTarget {
         GhostTarget { order: if repair { 0 } else { 7 }, origin: [12, 4, 8], repair, pos }
@@ -557,6 +566,29 @@ mod targeting_tests {
         let order = target([3, 0, 0], false);
         assert_eq!(pick_ghost(&[order, repair], [0.5, 0.5, 0.5], [1.0, 0.0, 0.0], 5.0), Some(repair));
         assert_eq!(pick_ghost(&[order], [0.5, 0.5, 0.5], [1.0, 0.0, 0.0], 5.0), Some(order));
+    }
+
+    #[test]
+    fn a_chest_or_door_hit_before_the_ghost_keeps_the_click() {
+        let order = target([3, 0, 0], false);
+        // The limit is the distance to the real block the interaction ray hit.
+        for hit in [1.5, 2.4] {
+            assert_eq!(pick_ghost(&[order], [0.5, 0.5, 0.5], [1.0, 0.0, 0.0], hit), None);
+        }
+        assert_eq!(pick_ghost(&[order], [0.5, 0.5, 0.5], [1.0, 0.0, 0.0], 4.5), Some(order));
+    }
+
+    #[test]
+    fn needed_item_comes_from_the_aimed_ghost() {
+        let order = target([3, 0, 0], false);
+        let ghost = |order_id: u32, item: &str| {
+            let mut g = Ghost { order: order_id, origin: order.origin, ..Ghost::default() };
+            g.push(order.pos, "minecraft:stone", Vec::new(), item);
+            g
+        };
+        let ghosts = [ghost(6, "minecraft:dirt"), ghost(7, "minecraft:stone")];
+        assert_eq!(needed_in(&ghosts, order), Some("minecraft:stone"));
+        assert_eq!(needed_in(&ghosts, target([3, 0, 0], true)), None);
     }
 
     #[test]

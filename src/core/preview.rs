@@ -54,6 +54,9 @@ pub struct Ghost {
     pub origin: Pos,
     /// Distinct block states: block id and its properties, already turned with the building.
     pub palette: Vec<(String, Vec<(String, String)>)>,
+    /// The item each palette entry is placed from, empty where none does.
+    #[serde(default)]
+    pub items: Vec<String>,
     /// Blocks to draw: offset from `origin` (already turned) and index into `palette`.
     pub parts: Vec<[i32; 4]>,
     /// The plot's corners (inclusive).
@@ -76,16 +79,17 @@ fn invisible(block: &str) -> bool {
 }
 
 impl Ghost {
-    pub(crate) fn push(&mut self, at: Pos, block: &str, props: Vec<(String, String)>) -> bool {
+    pub(crate) fn push(&mut self, at: Pos, block: &str, props: Vec<(String, String)>, item: &str) -> bool {
         if invisible(block) {
             return true;
         }
         if self.parts.len() >= MAX_PARTS {
             return false;
         }
-        let i = match self.palette.iter().position(|(b, p)| b == block && *p == props) {
+        let i = match self.palette.iter().zip(&self.items).position(|((b, p), i)| b == block && *p == props && i == item) {
             Some(i) => i,
             None => {
+                self.items.push(item.to_owned());
                 self.palette.push((block.to_owned(), props));
                 self.palette.len() - 1
             }
@@ -93,6 +97,12 @@ impl Ghost {
         let o = self.origin;
         self.parts.push([at[0] - o[0], at[1] - o[1], at[2] - o[2], i as i32]);
         true
+    }
+
+    /// The item the block shown at `pos` is placed from.
+    pub fn item_at(&self, pos: Pos) -> Option<&str> {
+        let (_, i) = self.blocks().find(|(at, _)| *at == pos)?;
+        self.items.get(i).map(String::as_str).filter(|item| !item.is_empty())
     }
 
     /// The absolute positions drawn, with their palette entries.
@@ -141,7 +151,7 @@ pub fn of_order_with_missing(order: &BuildOrder, placed: impl Fn(Pos, &str) -> b
             continue;
         }
         left += 1;
-        if !g.push(at, &part.block, super::blueprint::rotate_props(&part.props, order.rot)) {
+        if !g.push(at, &part.block, super::blueprint::rotate_props(&part.props, order.rot), &part.item) {
             break;
         }
     }
@@ -174,7 +184,7 @@ pub fn of_blueprint(bp: &Blueprint, origin: Pos, rot: u8, plot: (Pos, Pos)) -> G
     let order = probe(bp, origin, rot);
     let mut g = Ghost { origin, plot, ok: true, ..Ghost::default() };
     for (i, part) in bp.parts.iter().enumerate() {
-        if !g.push(order.part_pos(i), &part.block, super::blueprint::rotate_props(&part.props, rot)) {
+        if !g.push(order.part_pos(i), &part.block, super::blueprint::rotate_props(&part.props, rot), &part.item) {
             break;
         }
     }
@@ -291,7 +301,7 @@ pub fn repairs_near(camps: &[Camp], at: [f64; 3], filled: impl Fn(Pos, &str) -> 
         }
         let mut g = Ghost { origin: building, plot, ok: true, repair: true, label: repair_label(camp, building, cells.len()), ..Ghost::default() };
         for cell in cells {
-            if !g.push(cell.pos, &cell.block, cell.props.clone()) {
+            if !g.push(cell.pos, &cell.block, cell.props.clone(), cell.item.as_deref().unwrap_or("")) {
                 break;
             }
         }
@@ -380,6 +390,18 @@ mod tests {
         // A quarter turn clockwise: +x goes to +z.
         assert_eq!(blocks[1], ([10, 64, 11], 0));
         assert_eq!(g.palette[1].1, vec![("facing".to_owned(), "east".to_owned())]);
+    }
+
+    #[test]
+    fn ghost_keeps_the_item_each_block_is_placed_from() {
+        let mut parts = vec![part([0, 0, 0], "minecraft:wall_torch", &[]), part([1, 0, 0], "minecraft:stone", &[])];
+        parts[0].item = "minecraft:torch".into();
+        let g = of_order(&probe(&bp(parts), [0, 70, 0], 0), |_, _| false);
+        assert_eq!(g.item_at([0, 70, 0]), Some("minecraft:torch"));
+        assert_eq!(g.item_at([1, 70, 0]), Some("minecraft:stone"));
+        assert_eq!(g.item_at([2, 70, 0]), None);
+        let json = serde_json::to_string(&g).unwrap();
+        assert_eq!(serde_json::from_str::<Ghost>(&json).unwrap().item_at([0, 70, 0]), Some("minecraft:torch"));
     }
 
     #[test]

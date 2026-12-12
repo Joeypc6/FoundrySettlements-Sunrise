@@ -386,3 +386,14 @@ fn undead_rise_old_saves_default_off_and_explicit_values_survive() {
     assert!(Rules::decode(r#"{"undead_rise":true}"#).undead_rise);
     assert!(Rules::default().undead_rise);
 }
+
+#[test]
+fn ghost_contribute_saved_values_survive_reload() {
+    assert!(!Rules::decode(r#"{"research_speed":250}"#).ghost_contribute, "a save from before the rule keeps it off");
+    assert!(Rules::default().encode().contains(r#""ghost_contribute":false"#), "every save since writes the value");
+    for value in [false, true] {
+        let saved = Rules::decode(&format!(r#"{{"ghost_contribute":{value}}}"#));
+        assert_eq!(saved.ghost_contribute, value);
+        assert_eq!(Rules::decode(&saved.encode()).ghost_contribute, value);
+    }
+}

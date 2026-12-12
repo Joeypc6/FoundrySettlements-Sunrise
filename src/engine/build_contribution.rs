@@ -1,6 +1,7 @@
 use super::state::with_state;
 use super::{lang, preview::GhostTarget, world, DIMENSION};
 use crate::core::build_contribution::{self, Decision, Target};
+use crate::core::build_menu::{self, EntryTarget};
 use crate::core::camp::Camp;
 use crate::core::placement::CellState;
 use crate::core::Pos;
@@ -63,10 +64,64 @@ pub fn sync_player(host: &mut dyn ServerHost, uuid: u128) {
 pub fn clear_client() { CLIENT_ENABLED.store(false, Ordering::Release); }
 pub fn reset() { SERVER_PUBLISHED.store(false, Ordering::Release); }
 
+/// What one Use press looks like to the client.
+#[derive(Clone, Copy)]
+struct Press<'a> {
+    rule: bool,
+    hand: Hand,
+    attempt: InteractionAttempt,
+    ghost_hit: bool,
+    held: Option<&'a str>,
+    needed: Option<&'a str>,
+    in_catalogue: bool,
+}
+
+/// Whether the press is a contribution; anything else in the hand (food, bow, shield, tools) keeps its use.
+fn intercepts(press: Press) -> bool {
+    press.rule
+        && press.hand == Hand::Main
+        && press.attempt == InteractionAttempt::Press
+        && press.ghost_hit
+        && press.held.is_none_or(|held| press.needed == Some(held) || press.in_catalogue)
+}
+
+/// Whether the build menu offers `item` as a single block, in any colony.
+fn catalogue_item(item: &str) -> bool {
+    static ITEMS: OnceLock<HashSet<String>> = OnceLock::new();
+    ITEMS.get_or_init(|| {
+        build_menu::catalogue(&Camp::new(0, "", [0; 3]), |_| true)
+            .into_iter()
+            .filter_map(|e| match e.target {
+                EntryTarget::Block { item, .. } => Some(item),
+                _ => None,
+            })
+            .collect()
+    }).contains(item)
+}
+
+fn main_hand_item(host: &dyn ClientHost) -> Option<String> {
+    let player = host.local_player()?;
+    let stack = host.living(player.entity())?.with_hand_item(host, Hand::Main, |v| v.project())??;
+    (stack.count() > 0).then(|| stack.item().id(host).map(str::to_owned)).flatten()
+}
+
 pub fn interaction_key(host: &mut dyn ClientHost, event: &mut InteractionKeyMappingTriggeredEvent) -> Flow {
     if !CLIENT_ENABLED.load(Ordering::Acquire) || !host.playing() || event.key != InteractionKey::Use
-        || event.hand != Hand::Main || event.attempt != InteractionAttempt::Press { return Flow::Continue; }
-    let Some(target) = super::preview::aimed_order_ghost(&*host) else { return Flow::Continue };
+        // An entity under the crosshair is what the player is clicking.
+        || matches!(host.crosshair_target(), Some(CrosshairTarget::Entity { .. })) { return Flow::Continue; }
+    let target = super::preview::aimed_order_ghost(&*host);
+    let held = main_hand_item(&*host);
+    let needed = target.and_then(super::preview::needed_item);
+    let press = Press {
+        rule: true,
+        hand: event.hand,
+        attempt: event.attempt,
+        ghost_hit: target.is_some(),
+        held: held.as_deref(),
+        needed: needed.as_deref(),
+        in_catalogue: held.as_deref().is_some_and(catalogue_item),
+    };
+    let Some(target) = target.filter(|_| intercepts(press)) else { return Flow::Continue };
     let (Some(token), Ok(json)) = (TO_SERVER.get(), ::serde_json::to_string(&ContributionRequest::from(target))) else { return Flow::Continue };
     if token.send(host, &json).is_err() { return Flow::Continue; }
     event.swing_hand = false;
@@ -352,6 +407,20 @@ fn refund(host: &mut dyn ServerHost, player: PlayerRef, slot: u32, stack: ItemSt
     refund_fallback(&mut PlayerRefund { host, player }, stack)
 }
 
+/// The one item a contribution takes, and what stays in the slot.
+fn split_one(mut stack: ItemStack) -> Option<(ItemStack, Option<ItemStack>)> {
+    let left = stack.count().checked_sub(1)?;
+    let mut one = stack.clone();
+    one.set_count(1).ok()?;
+    let rest = if left == 0 {
+        None
+    } else {
+        stack.set_count(left).ok()?;
+        Some(stack)
+    };
+    Some((one, rest))
+}
+
 #[must_use]
 pub(crate) struct ContributionResult {
     pub validation: Validation,
@@ -376,7 +445,9 @@ fn contribute_inner(host: &mut dyn ServerHost, player: PlayerRef, ask: Contribut
     };
     let Some(level) = player.level(&*host) else { return Validation::Refused };
     if player.may_build(&*host) != Some(true) { return Validation::Refused; }
-    let Some(state) = world::exact_build_state(host, level, ask.pos, &target.block, target.turn.map(|t| f32::from(t) * 90.0), &target.props) else { return Validation::Refused };
+    // A click on a door's top or a bed's head ghost places from the first half.
+    let pos = target.pos;
+    let Some(state) = world::exact_build_state(host, level, pos, &target.block, target.turn.map(|t| f32::from(t) * 90.0), &target.props) else { return Validation::Refused };
     let mut facing = None;
     if let Some(meta) = host.block_states().metadata() {
         let _ = state.visit_properties(&*meta, &mut |key, value| {
@@ -385,14 +456,14 @@ fn contribute_inner(host: &mut dyn ServerHost, player: PlayerRef, ask: Contribut
             }
         });
     }
-    let companion = crate::core::blueprint::second_half(&target.block, ask.pos, facing);
+    let companion = crate::core::blueprint::second_half(&target.block, pos, facing);
     let second = companion.map(|v| v.0);
-    if !guard.reserve_companion(second) { return Validation::Refused; }
+    if !guard.reserve_companion(Some(pos)) || !guard.reserve_companion(second) { return Validation::Refused; }
     let permitted = with_state(|s| s.camps.iter().find(|c| (c.owner, &c.name) == (camp.0, &camp.1)).is_some_and(|c| {
         live_target(c, player.uuid(), ask, &target) && second.is_none_or(|p| crate::core::claims::Claim::of(c).holds(p))
     }));
     if !permitted { return Validation::Refused; }
-    for pos in std::iter::once(ask.pos).chain(second) {
+    for pos in std::iter::once(pos).chain(second) {
         if !matches!(world::cell_state(host, level, pos), CellState::Air | CellState::Fluid)
             || world::exact_placement_probe(host, level, pos).is_err() { return Validation::Refused; }
         let min = pos.map(f64::from);
@@ -403,26 +474,23 @@ fn contribute_inner(host: &mut dyn ServerHost, player: PlayerRef, ask: Contribut
             std::ops::ControlFlow::Continue(())
         }).is_err() || occupied { return Validation::Refused; }
     }
-    if level.can_survive(&*host, ask.pos, state) != Ok(true) { return Validation::Refused; }
+    if level.can_survive(&*host, pos, state) != Ok(true) { return Validation::Refused; }
     if !with_state(|s| s.camps.iter().find(|c| (c.owner, &c.name) == (camp.0, &camp.1)).is_some_and(|c| live_target(c, player.uuid(), ask, &target))) { return Validation::Refused; }
     let Some(slot) = player.selected_slot(&*host).map(|slot| slot as u32) else { return Validation::Refused };
-    let Some(mut stack) = player.with_inventory(&*host, |inv| inv.get(slot).and_then(|v| v.project())).flatten() else { return Validation::Refused };
+    let Some(stack) = player.with_inventory(&*host, |inv| inv.get(slot).and_then(|v| v.project())).flatten() else { return Validation::Refused };
     if stack.count() == 0 || stack.item().id(&*host) != Some(target.item.as_str()) { return Validation::Refused; }
     let creative = player.is_creative(&*host) == Some(true);
-    let mut one = stack.clone();
-    if one.set_count(1).is_err() { return Validation::Refused; }
+    let Some((one, remaining)) = split_one(stack) else { return Validation::Refused };
     let Some(raw) = one.to_nbt(&*host) else { return Validation::Refused };
     if !creative {
-        let left = stack.count() - 1;
-        let remaining = if left == 0 { None } else if stack.set_count(left).is_ok() { Some(stack) } else { return Validation::Refused };
         if !super::contribution_refunds::reserve(player.uuid(), raw) { return Validation::Refused; }
         if player.set_inventory_slot(host, slot, remaining).is_err() {
             super::contribution_refunds::finish_reservation(player.uuid(), true);
             return Validation::Refused;
         }
     }
-    world::intend_state(&*host, ask.pos, state);
-    let outcome = player.place_block(host, level, ask.pos, state, BlockFace::Up, true);
+    world::intend_state(&*host, pos, state);
+    let outcome = player.place_block(host, level, pos, state, BlockFace::Up, true);
     let placed = match &outcome {
         Ok(()) => {
             if !creative { super::contribution_refunds::finish_reservation(player.uuid(), true); }
@@ -430,7 +498,7 @@ fn contribute_inner(host: &mut dyn ServerHost, player: PlayerRef, ask: Contribut
         },
         Err(PlayerWorldRefusal::Unchanged) => {
             if !creative { super::contribution_refunds::finish_reservation(player.uuid(), refund(host, player, slot, one.clone()).is_none()); }
-            level.block_state(&*host, ask.pos) == Some(state) && companion.is_none_or(|(pos, key, value)| {
+            level.block_state(&*host, pos) == Some(state) && companion.is_none_or(|(pos, key, value)| {
                 host.block_states().metadata().and_then(|meta| meta.with(state, key, value).ok())
                     .is_some_and(|expected| level.block_state(&*host, pos) == Some(expected))
             })
@@ -450,7 +518,7 @@ fn contribute_inner(host: &mut dyn ServerHost, player: PlayerRef, ask: Contribut
     if outcome.is_ok() {
         if let Some(sound) = host.block_states().sound(state) {
             let (volume, pitch) = crate::core::construction::place_sound_levels(sound.volume, sound.pitch);
-            let at = ask.pos.map(|v| f64::from(v) + 0.5);
+            let at = pos.map(|v| f64::from(v) + 0.5);
             level.play_sound(host, sound.place.as_str(), at, SoundSource::Blocks, volume, pitch, None);
         }
     }
@@ -461,7 +529,7 @@ fn contribute_inner(host: &mut dyn ServerHost, player: PlayerRef, ask: Contribut
 mod tests {
     use super::*;
     use crate::core::blueprint::{Blueprint, Part};
-    use mod_api::prelude::PlayersHost;
+    use mod_api::prelude::{ItemsHost, PlayersHost};
 
     #[test]
     fn disabled_handler_never_runs_dispatch() {
@@ -654,6 +722,153 @@ mod tests {
     #[test]
     fn door_companion_is_the_upper_cell() {
         assert_eq!(crate::core::blueprint::second_half("minecraft:oak_door", [2, 64, 0], Some(3)).map(|v| v.0), Some([2, 65, 0]));
+    }
+
+    fn press(held: Option<&'static str>) -> Press<'static> {
+        Press {
+            rule: true,
+            hand: Hand::Main,
+            attempt: InteractionAttempt::Press,
+            ghost_hit: true,
+            held,
+            needed: Some("minecraft:dirt"),
+            in_catalogue: held.is_some_and(catalogue_item),
+        }
+    }
+
+    #[test]
+    fn use_passes_through_food_bow_crossbow_shield_and_tools() {
+        for item in ["minecraft:bread", "minecraft:bow", "minecraft:crossbow", "minecraft:shield", "minecraft:iron_pickaxe", "minecraft:diamond_axe", "minecraft:shears"] {
+            assert!(!intercepts(press(Some(item))), "{item}");
+        }
+    }
+
+    #[test]
+    fn use_is_intercepted_for_empty_hand_needed_item_and_wrong_block() {
+        assert!(intercepts(press(None)));
+        assert!(!catalogue_item("minecraft:dirt"), "the needed item counts even outside the build menu");
+        assert!(intercepts(press(Some("minecraft:dirt"))));
+        assert!(intercepts(press(Some("minecraft:chest"))));
+    }
+
+    #[test]
+    fn use_needs_the_rule_a_main_hand_press_and_a_ghost_hit() {
+        for blocked in [
+            Press { rule: false, ..press(None) },
+            Press { hand: Hand::Off, ..press(None) },
+            Press { attempt: InteractionAttempt::Held, ..press(None) },
+            Press { ghost_hit: false, ..press(None) },
+        ] {
+            assert!(!intercepts(blocked));
+        }
+    }
+
+    #[test]
+    fn a_contribution_takes_exactly_one_item_with_its_data() {
+        let mut host = mod_api::testing::FakeHost::new();
+        let id = Identifier::parse("minecraft:stone").unwrap();
+        host.registries.resolve_items(vec![id.clone()]).unwrap();
+        let plain = ItemResource::of(&ItemStack::of(host.item_key(&id).unwrap()));
+        let named = plain.with_component(&host, &ComponentId::new("minecraft:custom_name").unwrap(), Tag::String("Named".into())).unwrap();
+        let (one, rest) = split_one(named.to_stack(3).unwrap()).unwrap();
+        assert_eq!((one.count(), rest.as_ref().map(ItemStack::count)), (1, Some(2)));
+        assert!(named.matches(&one) && named.matches(&rest.unwrap()));
+        let (one, rest) = split_one(named.to_stack(1).unwrap()).unwrap();
+        assert!(one.count() == 1 && rest.is_none());
+    }
+
+    /// A one-part order for `block`, with two of its item reserved for it.
+    fn two_cell_order(block: &str) -> (Camp, ContributionRequest) {
+        let mut camp = Camp::new(1, "Test", [0, 64, 0]);
+        let part = Part { at: [0, 0, 0], block: block.into(), item: block.into(), facing: Some(0), props: Vec::new() };
+        let blueprint = Blueprint { name: "room".into(), parts: vec![part], style: None, graves: Vec::new(), volume: None };
+        let pos = [2, 64, 0];
+        let order = camp.place_order(blueprint, pos, 0, None, &[], None).unwrap();
+        camp.rt.build_supply.set_order(order, vec![([1, 64, 0], block.into(), 2)], Vec::new());
+        (camp, ContributionRequest { pos, order, origin: pos, repair: false })
+    }
+
+    fn ready(camp: &Camp, ask: ContributionRequest, item: &str) -> Target {
+        let Validation::Ready { target, .. } = decide(camp, 1, ask, &CellState::Air, Some(item)) else { panic!("expected a target") };
+        target
+    }
+
+    #[test]
+    fn a_door_or_bed_order_takes_one_contribution_and_none_into_its_companion() {
+        for (block, companion) in [("minecraft:oak_door", [2, 65, 0]), ("minecraft:red_bed", [2, 64, 1])] {
+            let (mut camp, ask) = two_cell_order(block);
+            let target = ready(&camp, ask, block);
+            assert_eq!((target.pos, target.turn, target.block.as_str()), (ask.pos, Some(0), block));
+            assert_eq!(crate::core::blueprint::second_half(block, target.pos, target.turn).map(|v| v.0), Some(companion));
+            build_contribution::placed(&mut camp, &target);
+            assert_eq!(camp.rt.build_supply.reserved_at([1, 64, 0], block), 1);
+            let solid = CellState::Solid { id: block.into(), container: false };
+            assert!(matches!(decide(&camp, 1, ask, &solid, Some(block)), Validation::Refused));
+            assert!(matches!(decide(&camp, 1, ContributionRequest { pos: companion, ..ask }, &CellState::Air, Some(block)), Validation::Refused));
+        }
+    }
+
+    /// A built two-cell block whose two cells are both repair ghosts, with a repair order reserving its item.
+    fn broken(block: &str, first: &[(&str, &str)], second: &[(&str, &str)], other: Pos) -> (Camp, ContributionRequest) {
+        let (mut camp, order) = two_cell_order(block);
+        camp.orders[0].done = true;
+        camp.rt.build_supply.set_order(order.order, Vec::new(), Vec::new());
+        camp.rt.damage.settings.cap = usize::MAX;
+        let seen = |pos: Pos, props: &[(&str, &str)]| crate::core::damage::Seen {
+            pos,
+            block: block.into(),
+            props: props.iter().map(|(k, v)| ((*k).into(), (*v).into())).collect(),
+            turned: false,
+        };
+        assert!(camp.record_removed(order.pos, vec![seen(order.pos, first), seen(other, second)], 0));
+        let mut repair = camp.orders[0].clone();
+        (repair.id, repair.done, repair.ghosts) = (order.order + 1, false, true);
+        camp.rt.build_supply.set_order(repair.id, vec![([1, 64, 0], block.into(), 2)], Vec::new());
+        camp.orders.push(repair);
+        (camp, ContributionRequest { order: 0, repair: true, ..order })
+    }
+
+    #[test]
+    fn either_half_of_a_repair_door_or_bed_places_from_the_first_half_once() {
+        let door = (
+            "minecraft:oak_door",
+            [("facing", "south"), ("half", "lower")],
+            [("facing", "south"), ("half", "upper")],
+            [2, 65, 0],
+        );
+        let bed = (
+            "minecraft:red_bed",
+            [("facing", "south"), ("part", "foot")],
+            [("facing", "south"), ("part", "head")],
+            [2, 64, 1],
+        );
+        for (block, first, second, other) in [door, bed] {
+            for aimed_at in [[2, 64, 0], other] {
+                let (mut camp, ask) = broken(block, &first, &second, other);
+                let ask = ContributionRequest { pos: aimed_at, ..ask };
+                let target = ready(&camp, ask, block);
+                assert_eq!(target.pos, [2, 64, 0], "{block} aimed at {aimed_at:?}");
+                assert!(!target.props.iter().any(|(k, v)| v == "upper" || (k == "part" && v == "head")));
+                assert!(live_target(&camp, 1, ask, &target));
+                build_contribution::placed(&mut camp, &target);
+                assert!(camp.damage.get([2, 64, 0]).is_none() && camp.damage.get(other).is_none());
+                assert_eq!(camp.rt.build_supply.reserved_at([1, 64, 0], block), 1);
+                for pos in [[2, 64, 0], other] {
+                    assert!(matches!(decide(&camp, 1, ContributionRequest { pos, ..ask }, &CellState::Air, Some(block)), Validation::Refused));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_second_half_ghost_without_its_first_half_is_refused() {
+        let (mut camp, order) = two_cell_order("minecraft:oak_door");
+        camp.orders[0].done = true;
+        camp.rt.damage.settings.cap = usize::MAX;
+        let upper = crate::core::damage::Seen { pos: [2, 65, 0], block: "minecraft:oak_door".into(), props: vec![("half".into(), "upper".into())], turned: false };
+        assert!(camp.record_removed(order.pos, vec![upper], 0));
+        let ask = ContributionRequest { pos: [2, 65, 0], order: 0, repair: true, ..order };
+        assert!(matches!(decide(&camp, 1, ask, &CellState::Air, Some("minecraft:oak_door")), Validation::Refused));
     }
 
     #[test]
