@@ -474,7 +474,7 @@ fn counts_share_a_right_aligned_column_and_missing_materials_come_first() {
                 continue;
             };
             if counted.iter().any(|(_, count)| count == text) {
-                assert_eq!(at[0] + measure(text), card.rect[0] + card.rect[2] - 6.0);
+                assert_eq!(at[0] + measure(text), card.rect[0] + card.rect[2] - 10.0);
             }
         }
     }
@@ -986,4 +986,75 @@ fn translated_catalogue_names_reach_caption_and_card() {
         texts.iter().any(|(text, _)| *text == "Eichenstamm"),
         "{texts:?}"
     );
+}
+
+#[test]
+fn card_text_and_icons_stay_clear_of_the_paper_border() {
+    // The paper texture draws its border about 6 px inside the card at full card width.
+    const SIDE: f32 = 10.0;
+    const BOTTOM: f32 = 6.0;
+    let materials = (0..30)
+        .map(|i| material(&format!("{LONG_NAME} {i}"), 0, 999 + i))
+        .collect();
+    let p = palette(&entry("Mauer", materials), 60);
+    for lang in ["en_us", "de_de"] {
+        let path = format!(
+            "{}/assets/foundry_settlements/lang/{lang}.json",
+            env!("CARGO_MANIFEST_DIR")
+        );
+        let dict: std::collections::HashMap<String, String> =
+            serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let tr = |key: &str| dict.get(key).cloned();
+        let size_label = tr("ui.foundry_settlements.build_size").unwrap();
+        for viewport in [[321.0, 241.0], [420.0, 244.0]] {
+            let quiet = Env {
+                measure: &mc_measure,
+                tr: &tr,
+                pointer: [-1.0, -1.0],
+                pressed: None,
+            };
+            let tile = tile_hits(&compose(&p, 0, 0, viewport, &quiet))
+                .into_iter()
+                .find(|(index, ..)| *index == 2)
+                .expect("tile is on screen")
+                .1;
+            let hovered = Env {
+                pointer: [tile[0] + tile[2] / 2.0, tile[1] + tile[3] / 2.0],
+                ..quiet
+            };
+            let mut state = HoverScroll::default();
+            let mut size_seen = false;
+            loop {
+                let frame = compose_with_hover(&p, 0, 0, viewport, &hovered, &mut state);
+                let [x, y, width, height] = state.card_rect;
+                let start = frame
+                    .cmds
+                    .iter()
+                    .rposition(
+                        |cmd| matches!(cmd, Cmd::Fill { rect, .. } if *rect == state.card_rect),
+                    )
+                    .expect("card background");
+                for cmd in &frame.cmds[start..] {
+                    let (what, at, extent) = match cmd {
+                        Cmd::Text { text, at, .. } => (text, at, [mc_measure(text), 9.0]),
+                        Cmd::Item { item, at, size } => (item, at, [*size, *size]),
+                        _ => continue,
+                    };
+                    size_seen |= what.starts_with(&size_label);
+                    assert!(
+                        at[0] >= x + SIDE
+                            && at[0] + extent[0] <= x + width - SIDE
+                            && at[1] + extent[1] <= y + height - BOTTOM,
+                        "{lang} {viewport:?}: {what} at {at:?} in {:?}",
+                        state.card_rect
+                    );
+                }
+                if state.offset == state.max {
+                    break;
+                }
+                state.scroll(1);
+            }
+            assert!(size_seen, "{lang} {viewport:?}: no size line");
+        }
+    }
 }

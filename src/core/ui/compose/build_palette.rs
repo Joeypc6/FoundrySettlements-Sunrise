@@ -8,6 +8,8 @@ use crate::core::ui::view::{BuildMaterial, BuildPalette, BuildTile, BuildTileKin
 const GAP: f32 = 2.0;
 const RIGHT_MARGIN: f32 = 2.0;
 const ROW: f32 = 10.0;
+// Side padding that clears the paper texture's border, drawn about 6 px inside the card.
+const CARD_PAD: f32 = 10.0;
 // Four content rows, the scroll row and the padding.
 const CARD_MIN: f32 = 4.0 * ROW + 12.0 + ROW;
 const DEFAULT_VIEWPORT: [f32; 2] = [427.0, 240.0];
@@ -44,8 +46,8 @@ fn hover_card(c: &mut C<'_>, tile: &BuildTile, viewport: [f32; 2], state: &mut H
     let measure = c.env.measure;
     let mut rows: Vec<CardRow> = Vec::new();
     let add = |rows: &mut Vec<CardRow>, icon: Option<String>, text: String, count: Option<String>, color: u32, reserved: f32| {
-        let indent = if icon.is_some() { 20.0 } else { 6.0 };
-        for (i, line) in lines(&text, width - indent - 6.0 - reserved, measure).into_iter().enumerate() {
+        let indent = if icon.is_some() { CARD_PAD + 14.0 } else { CARD_PAD };
+        for (i, line) in lines(&text, width - indent - CARD_PAD - reserved, measure).into_iter().enumerate() {
             let first = i == 0;
             rows.push(CardRow { icon: icon.clone().filter(|_| first), indent, text: line, count: count.clone().filter(|_| first), color });
         }
@@ -90,14 +92,14 @@ fn hover_card(c: &mut C<'_>, tile: &BuildTile, viewport: [f32; 2], state: &mut H
     c.sprite("builder_paper_wide2", [x + 2.0, y + 2.0, (width - 4.0).max(0.0), (height - 4.0).max(0.0)]);
     for (i, row) in rows.iter().take(pinned).chain(rows.iter().skip(pinned + state.offset).take(visible - pinned)).enumerate() {
         let top = y + 6.0 + i as f32 * ROW;
-        if let Some(item) = &row.icon { c.cmds.push(Cmd::Item { item: item.clone(), at: [x + 6.0, top], size: ROW }); }
+        if let Some(item) = &row.icon { c.cmds.push(Cmd::Item { item: item.clone(), at: [x + CARD_PAD, top], size: ROW }); }
         c.text(&row.text, x + row.indent, top, row.color, false);
-        if let Some(count) = &row.count { c.text(count, x + width - 6.0 - measure(count), top, row.color, false); }
+        if let Some(count) = &row.count { c.text(count, x + width - CARD_PAD - measure(count), top, row.color, false); }
     }
     if overflow {
         let args = vec![Txt::lit((state.offset + 1).to_string()), Txt::lit((state.max + 1).to_string())];
         let footer = c.txt(&Txt::Key { key: "ui.foundry_settlements.build_card_scroll".into(), args });
-        c.text(&footer, x + 6.0, y + height - 15.0, INK, false);
+        c.text(&footer, x + CARD_PAD, y + height - 15.0, INK, false);
     }
 }
 
