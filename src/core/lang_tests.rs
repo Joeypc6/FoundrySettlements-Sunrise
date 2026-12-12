@@ -13,6 +13,7 @@ const MACROS: [&str; 3] = ["tr!(", "trx!(", "line!("];
 const LOCALES: &[(&str, &str)] = &[
     ("de_de.json", DE),
     ("ar_sa.json", include_str!("../../assets/foundry_settlements/lang/ar_sa.json")),
+    ("tr_tr.json", include_str!("../../assets/foundry_settlements/lang/tr_tr.json")),
 ];
 
 /// Intentional placeholder differences from en_us as (locale file, key, reason).

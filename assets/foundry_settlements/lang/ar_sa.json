@@ -2027,7 +2027,7 @@
   "ui.foundry_settlements.trade_all": "الكل",
   "ui.foundry_settlements.trade_sell_all_tip": "بيع الكل (%s) مقابل الزمرد: %s",
   "ui.foundry_settlements.trade_nothing_to_sell": "لا شيء في المخزن يشتريه تاجر",
-  "ui.foundry_settlements.trade_total": "رصيد الفضة",
+  "ui.foundry_settlements.trade_total": "رصيد الزمرد",
   "ui.foundry_settlements.trade_accept": "قبول التبادل",
   "ui.foundry_settlements.trade_reset": "إعادة ضبط",
   "ui.foundry_settlements.trade_columns": "الغرض · المستعمرة · السعر · التبادل · التاجر",
