@@ -861,6 +861,22 @@ fn the_hooks_run_for_real_when_the_state_is_free() {
     assert!(take_deferred().iter().all(|d| matches!(d, Deferred::Raid(_) | Deferred::Mob(_))), "nothing else is deferred while the state is free");
 }
 
+#[test]
+fn recipe_reload_tag_hook_invalidates_snapshot_while_state_is_held() {
+    let _q = queues();
+    super::recipes::reset();
+    super::recipes::invalidate();
+    let before = super::recipes::publish_for_test();
+    assert_eq!(super::recipes::snapshot().unwrap().generation, before);
+    // TagsUpdatedEvent is non-exhaustive and has no public constructor in the SDK.
+    with_state(|_| super::recipes::invalidate());
+    assert!(super::recipes::snapshot().is_none());
+    let after = super::recipes::publish_for_test();
+    assert!(after > before);
+    assert_eq!(super::recipes::snapshot().unwrap().generation, after);
+    super::recipes::reset();
+}
+
 /// Every hook is exercised by some op (a hook added to the table without an op that fires it is a hole).
 #[test]
 fn every_hook_is_fired_by_some_op() {

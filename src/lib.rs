@@ -197,6 +197,12 @@ impl Hooks for Mod {
         engine::weapon_profiles::add_reload_listeners(event.listeners);
     }
 
+    fn tags_updated(&self, _context: &dyn ReloadContext, event: &mut TagsUpdatedEvent) {
+        if matches!(event.cause, TagsUpdateCause::ServerDataLoad { .. }) {
+            engine::recipes::invalidate();
+        }
+    }
+
     /// The camps run in the overworld's own tick, while that level is in place (the crew's fake
     /// player and its actions belong to the level in place).
     fn level_tick_pre(&self, host: HostSide<'_>, event: &mut LevelTickPreEvent) {
@@ -207,6 +213,7 @@ impl Hooks for Mod {
 
     fn server_tick(&self, host: &mut dyn ServerHost, event: &mut ServerTickEvent<'_>) {
         if matches!(event.phase, ServerTickPhase::ServerTickEnd { world_running: true }) {
+            engine::recipes::refresh(host);
             engine::shots::fire_queued(host);
         }
     }
@@ -807,6 +814,7 @@ impl Hooks for Mod {
     }
 
     fn server_stopped(&self, _host: &mut dyn ServerHost, _event: &mut ServerStoppedEvent) {
+        engine::recipes::reset();
         engine::state::reset();
         engine::hitscan::reset();
         engine::draft::reset();

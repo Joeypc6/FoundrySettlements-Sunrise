@@ -3447,5 +3447,10 @@
   "message.foundry_settlements.smelt_too_many": "Zu viele Ofenaufträge sind offen.",
   "message.foundry_settlements.smelt_none": "Keine Ofenaufträge offen.",
   "message.foundry_settlements.smelt_state_no_station": "Ofenauftrag: %s x%s (keine Station nimmt ihn an)",
-  "message.foundry_settlements.smelt_state_no_stock": "Ofenauftrag: %s x%s (nichts auf Lager)"
+  "message.foundry_settlements.smelt_state_no_stock": "Ofenauftrag: %s x%s (nichts auf Lager)",
+  "message.foundry_settlements.recipes_stats_unavailable": "Rezeptübersicht nicht verfügbar; warte, bis der Server die Rezepte erfasst hat.",
+  "message.foundry_settlements.recipes_stats_total": "Rezeptübersicht Generation %s: %s Rezepte.",
+  "message.foundry_settlements.recipes_stats_type": "Typ %s: %s",
+  "message.foundry_settlements.recipes_stats_station": "Arbeitsplatz %s: %s",
+  "message.foundry_settlements.recipes_stats_incomplete": "Unvollständig: %s Rezeptdiagnosen und %s Einschränkungen der Übersicht; für %s Rezepte ist keine Station angegeben."
 }
