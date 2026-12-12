@@ -569,16 +569,6 @@ mod targeting_tests {
     }
 
     #[test]
-    fn a_chest_or_door_hit_before_the_ghost_keeps_the_click() {
-        let order = target([3, 0, 0], false);
-        // The limit is the distance to the real block the interaction ray hit.
-        for hit in [1.5, 2.4] {
-            assert_eq!(pick_ghost(&[order], [0.5, 0.5, 0.5], [1.0, 0.0, 0.0], hit), None);
-        }
-        assert_eq!(pick_ghost(&[order], [0.5, 0.5, 0.5], [1.0, 0.0, 0.0], 4.5), Some(order));
-    }
-
-    #[test]
     fn needed_item_comes_from_the_aimed_ghost() {
         let order = target([3, 0, 0], false);
         let ghost = |order_id: u32, item: &str| {

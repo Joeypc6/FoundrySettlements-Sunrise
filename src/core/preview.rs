@@ -301,7 +301,9 @@ pub fn repairs_near(camps: &[Camp], at: [f64; 3], filled: impl Fn(Pos, &str) -> 
         }
         let mut g = Ghost { origin: building, plot, ok: true, repair: true, label: repair_label(camp, building, cells.len()), ..Ghost::default() };
         for cell in cells {
-            if !g.push(cell.pos, &cell.block, cell.props.clone(), cell.item.as_deref().unwrap_or("")) {
+            // The server refuses a turned ghost, so it names no item.
+            let item = cell.item.as_deref().filter(|_| !cell.turned).unwrap_or("");
+            if !g.push(cell.pos, &cell.block, cell.props.clone(), item) {
                 break;
             }
         }
@@ -402,6 +404,18 @@ mod tests {
         assert_eq!(g.item_at([2, 70, 0]), None);
         let json = serde_json::to_string(&g).unwrap();
         assert_eq!(serde_json::from_str::<Ghost>(&json).unwrap().item_at([0, 70, 0]), Some("minecraft:torch"));
+    }
+
+    #[test]
+    fn a_turned_repair_ghost_names_no_item() {
+        for turned in [false, true] {
+            let mut camp = Camp::new(1, "Test", [0, 64, 0]);
+            camp.rt.damage.settings.cap = usize::MAX;
+            let seen = Seen { pos: [2, 64, 0], block: "minecraft:stone".into(), props: Vec::new(), turned };
+            assert!(camp.record_removed([2, 64, 0], vec![seen], 0));
+            let ghosts = repairs_near(&[camp], [0.5, 64.0, 0.5], |_, _| false, 16);
+            assert_eq!(ghosts[0].item_at([2, 64, 0]), (!turned).then_some("minecraft:stone"));
+        }
     }
 
     #[test]

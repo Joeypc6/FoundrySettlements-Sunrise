@@ -70,13 +70,19 @@ pub fn reset() { SERVER_PUBLISHED.store(false, Ordering::Release); }
 /// What one Use attempt looks like to the client.
 #[derive(Clone, Copy)]
 struct Press<'a> {
-    rule: bool,
-    hand: Hand,
     attempt: InteractionAttempt,
     ghost: Option<GhostTarget>,
+    block: Option<AimedBlock>,
     held: Option<&'a str>,
     offhand: Option<&'a str>,
     needed: Option<&'a str>,
+}
+
+/// The real block under the crosshair.
+#[derive(Clone, Copy)]
+struct AimedBlock {
+    pos: Pos,
+    replaceable: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -90,11 +96,16 @@ enum UseAction {
 
 /// Whether the press is a contribution; anything else in either hand (food, bow, shield, tools) keeps its use.
 fn intercepts(press: Press) -> bool {
-    let ours = |item: &str| press.needed == Some(item) || catalogue_item(item);
-    press.rule
-        && press.hand == Hand::Main
-        && press.attempt == InteractionAttempt::Press
-        && press.held.map_or_else(|| press.offhand.is_none_or(ours), ours)
+    let Some(ghost) = press.ghost else { return false };
+    // A block standing in the ghost cell (chest, door, slab) keeps its own click.
+    let occupied = press.block.is_some_and(|block| block.pos == ghost.pos && !block.replaceable);
+    press.attempt == InteractionAttempt::Press
+        && !occupied
+        // No needed item: the server can never fill this ghost.
+        && press.needed.is_some_and(|needed| {
+            // The server only reads the main hand, so an offhand item keeps its own use.
+            press.held.map_or(press.offhand.is_none(), |held| held == needed || catalogue_item(held))
+        })
 }
 
 /// Whether an intercepted press is still held.
@@ -109,7 +120,7 @@ impl HoldLatch {
     fn on_use(&mut self, press: Press) -> UseAction {
         let action = match press.attempt {
             InteractionAttempt::Press => press.ghost.filter(|_| intercepts(press)).map_or(UseAction::Pass, UseAction::Contribute),
-            _ if press.rule && self.0 => UseAction::Swallow,
+            _ if self.0 => UseAction::Swallow,
             _ => UseAction::Pass,
         };
         if press.attempt == InteractionAttempt::Press {
@@ -120,6 +131,13 @@ impl HoldLatch {
 
     fn release(&mut self) {
         self.0 = false;
+    }
+
+    /// `use_down` is None where the Use mapping can't be read, which keeps the hold.
+    fn tick(&mut self, use_down: Option<bool>) {
+        if use_down == Some(false) {
+            self.release();
+        }
     }
 }
 
@@ -134,9 +152,8 @@ pub fn client_tick(host: &mut dyn ClientHost) {
     if !hold().0 {
         return;
     }
-    if matches!(host.vanilla_key_mapping("key.use").and_then(|key| key.is_down(&*host)), Ok(false)) {
-        hold().release();
-    }
+    let use_down = host.vanilla_key_mapping("key.use").and_then(|key| key.is_down(&*host)).ok();
+    hold().tick(use_down);
 }
 
 /// Whether the build menu offers `item` as a single block, in any colony.
@@ -163,16 +180,20 @@ pub fn interaction_key(host: &mut dyn ClientHost, event: &mut InteractionKeyMapp
     if !CLIENT_ENABLED.load(Ordering::Acquire) || !host.playing() || event.key != InteractionKey::Use || event.hand != Hand::Main {
         return Flow::Continue;
     }
+    let crosshair = host.crosshair_target();
     // An entity under the crosshair is what the player is clicking.
-    let ghost = if matches!(host.crosshair_target(), Some(CrosshairTarget::Entity { .. })) { None } else { super::preview::aimed_order_ghost(&*host) };
+    let ghost = if matches!(crosshair, Some(CrosshairTarget::Entity { .. })) { None } else { super::preview::aimed_order_ghost(&*host) };
+    let block = match crosshair {
+        Some(CrosshairTarget::Block { pos, state, .. }) => Some(AimedBlock { pos: [pos.x, pos.y, pos.z], replaceable: host.block_states().replaceable(state) == Some(true) }),
+        _ => None,
+    };
     let held = hand_item(&*host, Hand::Main);
     let offhand = hand_item(&*host, Hand::Off);
     let needed = ghost.and_then(super::preview::needed_item);
     let press = Press {
-        rule: true,
-        hand: event.hand,
         attempt: event.attempt,
         ghost,
+        block,
         held: held.as_deref(),
         offhand: offhand.as_deref(),
         needed: needed.as_deref(),
@@ -796,10 +817,9 @@ mod tests {
 
     fn press(held: Option<&'static str>) -> Press<'static> {
         Press {
-            rule: true,
-            hand: Hand::Main,
             attempt: InteractionAttempt::Press,
             ghost: Some(GHOST),
+            block: None,
             held,
             offhand: None,
             needed: Some("minecraft:dirt"),
@@ -826,23 +846,35 @@ mod tests {
     }
 
     #[test]
-    fn an_empty_main_hand_leaves_the_offhand_item_its_use() {
-        for item in ["minecraft:shield", "minecraft:bread", "minecraft:bow", "minecraft:iron_pickaxe"] {
+    fn an_empty_main_hand_leaves_any_offhand_item_its_use() {
+        for item in ["minecraft:shield", "minecraft:bread", "minecraft:bow", "minecraft:iron_pickaxe", "minecraft:torch", "minecraft:chest", "minecraft:dirt"] {
             assert!(!intercepts(Press { offhand: Some(item), ..press(None) }), "{item}");
-        }
-        for item in ["minecraft:chest", "minecraft:torch", "minecraft:dirt"] {
-            assert!(intercepts(Press { offhand: Some(item), ..press(None) }), "{item}");
         }
     }
 
     #[test]
-    fn use_needs_the_rule_a_main_hand_press_and_a_ghost_hit() {
-        for blocked in [
-            Press { rule: false, ..press(None) },
-            Press { hand: Hand::Off, ..press(None) },
-            Press { ghost: None, ..press(None) },
-            repeat(None),
-        ] {
+    fn a_block_standing_in_the_ghost_cell_keeps_its_click() {
+        // A chest or door in the cell is what the crosshair hits, and it is not replaceable.
+        let standing = AimedBlock { pos: GHOST.pos, replaceable: false };
+        for held in [None, Some("minecraft:dirt"), Some("minecraft:chest")] {
+            assert_eq!(HoldLatch::new().on_use(Press { block: Some(standing), ..press(held) }), UseAction::Pass, "{held:?}");
+        }
+        // Grass or water in the cell stays fillable, and a block in another cell is not in the way.
+        for block in [AimedBlock { replaceable: true, ..standing }, AimedBlock { pos: [2, 63, 0], ..standing }] {
+            assert!(intercepts(Press { block: Some(block), ..press(None) }));
+        }
+    }
+
+    #[test]
+    fn a_ghost_without_an_item_never_intercepts() {
+        for held in [None, Some("minecraft:dirt"), Some("minecraft:chest")] {
+            assert!(!intercepts(Press { needed: None, ..press(held) }), "{held:?}");
+        }
+    }
+
+    #[test]
+    fn use_needs_a_press_and_a_ghost_hit() {
+        for blocked in [Press { ghost: None, ..press(None) }, repeat(None)] {
             assert_eq!(HoldLatch::new().on_use(blocked), UseAction::Pass);
         }
     }
@@ -874,8 +906,12 @@ mod tests {
         let mut latch = HoldLatch::new();
         latch.on_use(press(held));
         assert_eq!(latch.on_use(Press { ghost: None, ..repeat(held) }), UseAction::Swallow);
-        assert_eq!(latch.on_use(repeat(held)), UseAction::Swallow);
-        latch.release();
+        // What `client_tick` passes on: still down, or unreadable, keeps the hold.
+        for down in [Some(true), None] {
+            latch.tick(down);
+            assert_eq!(latch.on_use(repeat(held)), UseAction::Swallow, "{down:?}");
+        }
+        latch.tick(Some(false));
         assert_eq!(latch.on_use(repeat(held)), UseAction::Pass);
     }
 
