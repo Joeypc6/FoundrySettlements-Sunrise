@@ -801,6 +801,56 @@ fn every_entry_is_reachable_and_arrows_show_where_more_is() {
 }
 
 #[test]
+fn scroll_arrows_stay_off_the_pinned_tools() {
+    let p = palette(&entry("Mauer", Vec::new()), 9);
+    for viewport in [[320.0, 240.0], DEFAULT_VIEWPORT] {
+        let max = compose(&p, 0, usize::MAX, viewport, &env([-1.0, -1.0])).scroll;
+        assert!(max > 0, "{viewport:?}");
+        for scroll in 0..=max {
+            let frame = compose(&p, 0, scroll, viewport, &env([-1.0, -1.0]));
+            let pinned: Vec<_> = tile_hits(&frame)
+                .into_iter()
+                .filter(|(index, ..)| *index < 2)
+                .collect();
+            assert_eq!(pinned.len(), 2);
+            let shown = arrows(&frame);
+            assert_eq!(
+                shown.len(),
+                usize::from(scroll > 0) + usize::from(scroll < max)
+            );
+            for &(rows, rect) in &shown {
+                assert!(
+                    pinned.iter().all(|(_, tile, _)| !overlaps(rect, *tile)),
+                    "{viewport:?} {scroll}: {rect:?}"
+                );
+                assert!(
+                    shown
+                        .iter()
+                        .all(|&(other, o)| other == rows || !overlaps(rect, o)),
+                    "{viewport:?} {scroll}"
+                );
+                let middle = [rect[0] + rect[2] / 2.0, rect[1] + rect[3] / 2.0];
+                assert_eq!(
+                    frame.hit_at(middle).map(|h| h.target),
+                    Some(Target::Scroll(rows))
+                );
+            }
+            let (_, rect, target) = pinned[1];
+            for x in 0..rect[2] as usize {
+                for y in 0..rect[3] as usize {
+                    let at = [rect[0] + x as f32 + 0.5, rect[1] + y as f32 + 0.5];
+                    assert_eq!(
+                        frame.hit_at(at).map(|h| h.target),
+                        Some(target),
+                        "{viewport:?} {scroll}: {at:?}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn wheel_areas_split_between_card_and_grid() {
     let p = palette(
         &entry(

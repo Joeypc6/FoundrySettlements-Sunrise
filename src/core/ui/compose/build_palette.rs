@@ -102,8 +102,8 @@ fn hover_card(c: &mut C<'_>, tile: &BuildTile, viewport: [f32; 2], state: &mut H
 }
 
 /// A small arrow on a tile's top right corner that scrolls the catalogue one row.
-fn arrow(c: &mut C<'_>, tile: Rect, up: bool) {
-    let rect = [tile[0] + tile[2] - 13.0, tile[1] + 3.0, 11.0, 9.0];
+fn arrow(c: &mut C<'_>, tile: Rect, drop: f32, up: bool) {
+    let rect = [tile[0] + tile[2] - 13.0, tile[1] + 3.0 + drop, 11.0, 9.0];
     for step in 0..5 {
         let row = if up { step } else { 4 - step };
         c.fill([rect[0] + 5.0 - step as f32, rect[1] + 2.0 + row as f32, 2.0 * step as f32 + 1.0, 1.0], INK);
@@ -295,8 +295,11 @@ pub fn compose_with_hover(palette: &BuildPalette, hidden_tabs: u32, scroll: usiz
         let row = slot / l.columns;
         let rect = [l.grid_x + col as f32 * (l.tile + GAP), l.bottom - (row + 1) as f32 * (l.tile + GAP), l.tile, l.tile];
         grid_top = grid_top.min(rect[1]);
-        top_row = Some(rect);
-        if row == 0 { bottom_row = Some(rect); }
+        // Slots 0 and 1 are the pinned tools, which never scroll and never carry an arrow.
+        if slot >= 2 {
+            top_row = Some(rect);
+            if row == 2 / l.columns { bottom_row = Some(rect); }
+        }
         c.fill(rect, 0xFF6E4A2D);
         c.sprite("builder_paper_wide2", [rect[0] + 1.0, rect[1] + 1.0, rect[2] - 2.0, rect[3] - 2.0]);
         let line_height = 9.0 * scale;
@@ -336,8 +339,9 @@ pub fn compose_with_hover(palette: &BuildPalette, hidden_tabs: u32, scroll: usiz
         if inside(rect, env.pointer) { hovered = Some((index, tile, rect)); }
     }
     if let (Some(top), Some(bottom)) = (top_row, bottom_row) {
-        if scroll < geom.max_scroll() { arrow(&mut c, top, true); }
-        if scroll > 0 { arrow(&mut c, bottom, false); }
+        if scroll < geom.max_scroll() { arrow(&mut c, top, 0.0, true); }
+        // One scrolling row carries both, the down arrow under the up arrow.
+        if scroll > 0 { arrow(&mut c, bottom, if bottom == top { 10.0 } else { 0.0 }, false); }
     }
     let bridge = [hover.tile_rect[0], hover.card_rect[1] + hover.card_rect[3], hover.tile_rect[2], (hover.tile_rect[1] - hover.card_rect[1] - hover.card_rect[3]).max(0.0)];
     if hovered.is_none() && hover.tile.is_some() && hover.max > 0 && (inside(hover.card_rect, env.pointer) || inside(bridge, env.pointer)) {
