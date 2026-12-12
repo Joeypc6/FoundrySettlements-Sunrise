@@ -1,33 +1,205 @@
-//! The creeper rework. Filled by K1.
+//! The creeper rework (spec 9B). K1.
 
-use crate::engine::state::State;
+use crate::core::animals::creeper::{self as core, BURST, Blast, KIND, PER_TICK, QUEUE_MAX};
+use crate::core::animals::Settings;
+use crate::core::permissions::Action;
+use crate::engine::state::{State, try_with_state};
 use mod_api::*;
+use std::collections::VecDeque;
+use std::sync::{Mutex, RwLock};
 
-/// K1.
-pub fn register(_r: &mut dyn Registrar) {
+struct DeathBlast {
+    id: u32,
+    at: [f64; 3],
+    blast: Blast,
+}
+
+/// A creeper that swelled: it leaves no death event, so its body is laid the next tick.
+struct SwellBody {
+    id: u32,
+    at: [f64; 3],
+    name: Option<Text>,
+    powered: bool,
+}
+
+static SETTINGS: RwLock<Option<Settings>> = RwLock::new(None);
+static DEATHS: Mutex<VecDeque<DeathBlast>> = Mutex::new(VecDeque::new());
+static SWELLS: Mutex<VecDeque<SwellBody>> = Mutex::new(VecDeque::new());
+static BURNING: Mutex<Vec<u32>> = Mutex::new(Vec::new());
+
+fn settings() -> Settings {
+    SETTINGS.read().unwrap_or_else(|e| e.into_inner()).unwrap_or_default()
+}
+
+fn push<T>(queue: &Mutex<VecDeque<T>>, item: T) {
+    let mut queue = queue.lock().unwrap_or_else(|e| e.into_inner());
+    if queue.len() < QUEUE_MAX {
+        queue.push_back(item);
+    }
+}
+
+fn take<T>(queue: &Mutex<VecDeque<T>>) -> Vec<T> {
+    let mut queue = queue.lock().unwrap_or_else(|e| e.into_inner());
+    let n = queue.len().min(PER_TICK);
+    queue.drain(..n).collect()
+}
+
+fn is_creeper(host: &dyn Host, entity: EntityRef) -> bool {
+    entity.kind(host).and_then(|k| k.id(host)).is_some_and(|k| k.as_str() == KIND)
+}
+
+fn powered(host: &mut dyn ServerHost, entity: EntityRef) -> bool {
+    entity.nbt(host).is_some_and(|nbt| matches!(nbt.get(&JavaString::from("powered")), Some(Tag::Byte(1))))
 }
 
 /// K1.
-pub fn death(_host: &mut dyn ServerHost, _event: &mut LivingDeathEvent<'_>) -> Flow {
+pub fn register(_r: &mut dyn Registrar) {}
+
+/// K1.
+pub fn death(host: &mut dyn ServerHost, event: &mut LivingDeathEvent<'_>) -> Flow {
+    if event.kind != KIND {
+        return Flow::Continue;
+    }
+    let Some(entity) = host.entity(event.entity) else { return Flow::Continue };
+    let charged = powered(host, entity);
+    if let (Some(blast), Some(at)) = (core::death_blast(event.source.damage_type, charged, &settings()), entity.position(&*host)) {
+        push(&DEATHS, DeathBlast { id: event.entity, at, blast });
+    }
     Flow::Continue
 }
 
 /// K1.
-pub fn incoming(_level: &mut dyn HitHost, _event: &mut LivingIncomingDamageEvent<'_>) -> Flow {
+pub fn incoming(_level: &mut dyn HitHost, event: &mut LivingIncomingDamageEvent<'_>) -> Flow {
+    if event.source.damage_type != BURST {
+        return Flow::Continue;
+    }
+    if let Err(e) = event.container.set_new_damage(core::BURST_DAMAGE) {
+        log::warn!("foundry: creeper burst damage not set: {e:?}");
+    }
+    let Ok(id) = u32::try_from(event.entity) else { return Flow::Continue };
+    let mut burning = BURNING.lock().unwrap_or_else(|e| e.into_inner());
+    if burning.len() < QUEUE_MAX * 4 && !burning.contains(&id) {
+        burning.push(id);
+    }
     Flow::Continue
 }
 
-/// K1.
-pub fn griefing(_host: &dyn Host, _event: &mut EntityMobGriefingEvent) {
-}
-
-/// K1.
-pub fn explosion_start(_host: &mut dyn ServerHost, _event: &mut ExplosionStartEvent<'_>) -> Flow {
+/// K1: a tamed creeper targets nobody, whoever hits it.
+pub fn change_target(host: &dyn Host, event: &mut LivingChangeTargetEvent<'_>) -> Flow {
+    let entity = event.mob.entity();
+    if event.new_target.is_some() && settings().animals && super::table::get(entity.id()).tamed && is_creeper(host, entity) {
+        *event.new_target = None;
+    }
     Flow::Continue
 }
 
-/// K1.
-pub fn level_tick(_host: &mut dyn ServerHost, _level: LevelRef, _state: &mut State, _now: u64) {}
+/// K1: only the owner may light a tamed creeper.
+pub fn interact(host: &mut HostSide<'_>, event: &mut EntityInteractEvent<'_>) -> Option<InteractionResult> {
+    let HostSide::Server(host) = host else { return None };
+    let host: &dyn ServerHost = *host;
+    let id = u32::try_from(event.entity).ok()?;
+    let flags = super::table::get(id);
+    let held = event.stack?.item().id(host)?;
+    if !flags.tamed || !settings().animals || !core::is_lighter(held) || !is_creeper(host, host.entity(id)?) {
+        return None;
+    }
+    let player = host.players().acting_player()?.entity().uuid(host)?;
+    let manages = |colony| {
+        try_with_state(|s| {
+            s.camps.iter().find(|c| c.colony_id == colony).is_some_and(|c| c.permissions.can_with_bypass(player, c.owner, Action::ManageHuts, false))
+        })
+        .unwrap_or(false)
+    };
+    (!core::may_light(flags.owner, player, manages)).then_some(InteractionResult::Fail)
+}
 
 /// K1.
-pub fn reset() {}
+pub fn griefing(host: &dyn Host, event: &mut EntityMobGriefingEvent) {
+    let rules = settings();
+    if rules.animals && !rules.creeper_swell_block_damage && !super::table::get(event.entity.id()).corpse && is_creeper(host, event.entity) {
+        event.can_grief = false;
+    }
+}
+
+/// K1.
+pub fn explosion_start(host: &mut dyn ServerHost, event: &mut ExplosionStartEvent<'_>) -> Flow {
+    let blast = event.explosion;
+    let rules = settings();
+    if !rules.animals || !rules.corpses || blast.dimension != crate::engine::DIMENSION || blast.damage_type == BURST {
+        return Flow::Continue;
+    }
+    let Some(entity) = blast.source else { return Flow::Continue };
+    if !is_creeper(&*host, entity) || super::table::get(entity.id()).corpse || entity.is_alive(&*host) != Some(true) {
+        return Flow::Continue;
+    }
+    let Some(at) = entity.position(&*host) else { return Flow::Continue };
+    let name = entity.custom_name(&*host).ok().flatten();
+    let powered = powered(host, entity);
+    push(&SWELLS, SwellBody { id: entity.id(), at, name, powered });
+    Flow::Continue
+}
+
+fn lay_body(host: &mut dyn ServerHost, level: LevelRef, body: SwellBody) {
+    // A blast another mod cancelled left the creeper standing.
+    if host.entity(body.id).is_some_and(|e| e.is_alive(&*host) == Some(true)) {
+        return;
+    }
+    let Some(entity) = level.spawn_mob(host, KIND, body.at, SpawnReason::Conversion) else { return };
+    if let Some(name) = body.name {
+        if let Err(e) = entity.set_custom_name(host, Some(name)) {
+            log::warn!("foundry: creeper body name not kept: {e:?}");
+        }
+    }
+    if body.powered {
+        let mut nbt = Compound::new();
+        nbt.insert(JavaString::from("powered"), Tag::Byte(1));
+        let _ = entity.merge_nbt(host, nbt);
+    }
+    super::corpse::place(host, entity, KIND);
+}
+
+fn burst(host: &mut dyn ServerHost, level: LevelRef, death: DeathBlast) {
+    let source = host.entity(death.id).filter(|e| e.level(&*host) == Some(level));
+    let interaction = if death.blast.break_blocks { ExplosionInteraction::Mob } else { ExplosionInteraction::None };
+    let settings = ExplosionSettings { damage_type: Some(BURST.into()), ..Default::default() };
+    if let Err(e) = level.explode(host, source, death.at, death.blast.power, death.blast.fire, interaction, settings) {
+        log::warn!("foundry: creeper death blast refused: {e:?}");
+    }
+}
+
+/// K1.
+pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State, _now: u64) {
+    *SETTINGS.write().unwrap_or_else(|e| e.into_inner()) = Some(Settings::of(&state.rules));
+    if host.level(crate::engine::DIMENSION) != Some(level) {
+        return;
+    }
+    for id in std::mem::take(&mut *BURNING.lock().unwrap_or_else(|e| e.into_inner())) {
+        if let Some(entity) = host.entity(id) {
+            let _ = entity.set_remaining_fire_ticks(host, core::BURST_FIRE_TICKS);
+        }
+    }
+    for body in take(&SWELLS) {
+        lay_body(host, level, body);
+    }
+    for death in take(&DEATHS) {
+        burst(host, level, death);
+    }
+}
+
+/// The probe the re-entry table runs: every lock the death hooks take, with no state and no host.
+#[cfg(test)]
+pub(crate) fn probe(id: u32) {
+    let _ = settings();
+    push(&DEATHS, DeathBlast { id, at: [0.0; 3], blast: Blast { power: 1.0, fire: false, break_blocks: false } });
+    let _ = take(&DEATHS);
+    let _ = take(&SWELLS);
+    let _ = BURNING.lock().unwrap_or_else(|e| e.into_inner()).len();
+}
+
+/// K1.
+pub fn reset() {
+    *SETTINGS.write().unwrap_or_else(|e| e.into_inner()) = None;
+    DEATHS.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    SWELLS.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    BURNING.lock().unwrap_or_else(|e| e.into_inner()).clear();
+}

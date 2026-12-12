@@ -383,7 +383,8 @@ pub fn render_living(host: &dyn ClientHost, event: &mut RenderLivingPreEvent<'_>
 }
 
 pub fn entity_interact(host: &mut HostSide<'_>, event: &mut EntityInteractEvent<'_>) -> Option<InteractionResult> {
-    butcher::interact(host, event)
+    creeper::interact(host, event)
+        .or_else(|| butcher::interact(host, event))
         .or_else(|| corpse::interact(host, event))
         .or_else(|| tame::interact(host, event))
         .or_else(|| gather::interact(host, event))
@@ -395,6 +396,9 @@ pub fn entity_interact(host: &mut HostSide<'_>, event: &mut EntityInteractEvent<
 
 pub fn change_target(host: &dyn Host, event: &mut LivingChangeTargetEvent<'_>) -> Flow {
     if matches!(downed::change_target(host, event), Flow::Cancel) {
+        return Flow::Cancel;
+    }
+    if matches!(creeper::change_target(host, event), Flow::Cancel) {
         return Flow::Cancel;
     }
     if matches!(allegiance::change_target(host, event), Flow::Cancel) {

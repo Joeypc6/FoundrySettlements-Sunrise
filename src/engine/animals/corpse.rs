@@ -274,6 +274,14 @@ fn make_corpse(host: &mut dyn ServerHost, entity: EntityRef, kind: &str, damage_
     }
 }
 
+/// K1: lays down a body for a creeper whose swell blast left none.
+pub(super) fn place(host: &mut dyn ServerHost, entity: EntityRef, kind: &str) {
+    let settings = current_settings();
+    if settings.animals && settings.corpses && settings.corpse_cap > 0 {
+        make_corpse(host, entity, kind, "minecraft:explosion", &settings);
+    }
+}
+
 /// A2.
 pub fn register(r: &mut dyn Registrar) {
     let token = r.payload_handlers().registrar("1").play_to_client_typed::<AnimalCorpseStages>(PayloadId(NET_ANIMAL_CORPSES.into()), |stages, _cx| {
