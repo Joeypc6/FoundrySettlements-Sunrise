@@ -232,7 +232,9 @@ fn fill(template: &str, args: &[Txt], tr: &dyn Fn(&str) -> Option<String>) -> St
     let mut next = 0;
     let mut rest = template;
     while let Some(at) = rest.find('%') {
-        push_capped(&mut out, &rest[..at]);
+        if !push_capped(&mut out, &rest[..at]) {
+            return out;
+        }
         rest = &rest[at + 1..];
         let token = match rest.strip_prefix('s') {
             Some(after) => {
@@ -243,12 +245,16 @@ fn fill(template: &str, args: &[Txt], tr: &dyn Fn(&str) -> Option<String>) -> St
         };
         match token.and_then(|(i, after)| Some((i, args.get(i)?, after))) {
             Some((i, arg, after)) => {
-                push_capped(&mut out, rendered[i].get_or_insert_with(|| arg.render(tr)));
+                if !push_capped(&mut out, rendered[i].get_or_insert_with(|| arg.render(tr))) {
+                    return out;
+                }
                 rest = after;
             }
             None => {
                 // "%%" is a literal percent sign, as in the game's own translations; anything else stays.
-                push_capped(&mut out, "%");
+                if !push_capped(&mut out, "%") {
+                    return out;
+                }
                 rest = rest.strip_prefix('%').unwrap_or(rest);
             }
         }
@@ -265,12 +271,15 @@ fn positional(rest: &str) -> Option<(usize, &str)> {
     Some((index.checked_sub(1)?, after))
 }
 
-fn push_capped(out: &mut String, s: &str) {
+/// Appends as much of `s` as fits under the cap; false once anything was cut, so the
+/// caller stops and the result stays a strict prefix of the full text.
+fn push_capped(out: &mut String, s: &str) -> bool {
     let mut end = s.len().min(MAX_RENDERED - out.len());
     while !s.is_char_boundary(end) {
         end -= 1;
     }
     out.push_str(&s[..end]);
+    end == s.len()
 }
 
 fn write_args(w: &mut Writer, args: &[Txt]) {

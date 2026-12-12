@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use super::{MAX_RENDERED, Txt, fill};
+use super::{fill, Txt, MAX_RENDERED};
 
 const EN_US: &str = include_str!("../../../assets/foundry_settlements/lang/en_us.json");
 const DE_DE: &str = include_str!("../../../assets/foundry_settlements/lang/de_de.json");
@@ -189,4 +189,23 @@ fn de_has_the_placeholders_of_en() {
         })
         .collect();
     assert!(mismatches.is_empty(), "{}", mismatches.join("\n"));
+}
+
+#[test]
+fn the_cap_cuts_on_a_char_boundary() {
+    // One ASCII byte first makes the cap fall inside a two-byte character.
+    let out = fill("x%1$s", &[Txt::lit("é".repeat(20_000))], &no_tr);
+    assert_eq!(out.len(), MAX_RENDERED - 1);
+    assert_eq!(out, format!("x{}", "é".repeat((MAX_RENDERED - 2) / 2)));
+}
+
+#[test]
+fn nothing_is_appended_after_the_cap_cuts() {
+    let out = fill(
+        "x%1$s%2$s tail",
+        &[Txt::lit("é".repeat(20_000)), Txt::lit("a")],
+        &no_tr,
+    );
+    assert_eq!(out.len(), MAX_RENDERED - 1);
+    assert!(out.ends_with('é'), "{:?}", &out[out.len() - 4..]);
 }
