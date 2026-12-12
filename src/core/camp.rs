@@ -1144,6 +1144,8 @@ pub struct Camp {
     pub golem_orders: Vec<super::mobs::GolemOrder>,
     #[serde(default, skip_serializing_if = "super::mobs::MobEventClock::is_empty")]
     pub mob_events: super::mobs::MobEventClock,
+    #[serde(default)]
+    pub pets: super::mobs::pets::PetState,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub dangers: Vec<super::mobs::Danger>,
     // FACTIONS-EVO S2
@@ -1317,6 +1319,7 @@ impl Camp {
             cures: Vec::new(),
             golem_orders: Vec::new(),
             mob_events: Default::default(),
+            pets: Default::default(),
             dangers: Vec::new(),
             // FACTIONS-EVO S2
             known: Vec::new(),

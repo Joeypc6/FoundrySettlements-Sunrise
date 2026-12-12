@@ -225,6 +225,9 @@ fn tame_entity(
     let baby = host.living(animal).and_then(|l| l.baby(&*host)) == Some(true);
     let max_food = def.body_size() * if baby { 0.6 } else { 1.0 };
     core_tame::apply_tame(&mut data, owner, master, now, max_food);
+    if data.breed == 0 {
+        data.breed = crate::core::mobs::pets::pick_breed(def, now ^ animal.uuid(host).map_or(0, |u| u as u64));
+    }
     if snapshot_settings().bonding && data.bonded.is_none() {
         let who = actor_player.map(MasterRef::Player).or(master);
         if let Some(who) = who {

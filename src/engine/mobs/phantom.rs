@@ -1,7 +1,6 @@
 use crate::core::ColonistId;
 use crate::core::animals::data::WardKind;
 use crate::core::mobs::TAG_NIGHTMARE;
-use crate::core::mobs::pets::has_phantom_ward;
 use crate::core::mobs::phantom::{
     MAX_PHANTOMS, SPAWN_HEIGHT, SPAWN_INTERVAL, WARD_RADIUS, is_night_time, is_sleepless, may_spawn, phantom_allowed,
     should_discard, spawn_roll,
@@ -103,7 +102,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State,
             };
             let block = [pos[0].floor() as i32, pos[1].floor() as i32 + 1, pos[2].floor() as i32];
             let open_sky = level.can_see_sky(&*host, block).unwrap_or(false);
-            let warded = has_phantom_ward(camp, pos) || live_ward_near(host, level, pos);
+            let warded = live_ward_near(host, level, pos);
             if !may_spawn(sleepless, night, open_sky, warded, alive) {
                 continue;
             }
