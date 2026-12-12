@@ -3,19 +3,25 @@
 //! row text (except fixed table cells, which must carry a hover tooltip with the full text).
 
 use super::build;
-use super::compose::{self, Cmd, Env, Frame, StockFilter, StockSort};
+use super::compose::{self, Cmd, Env, Frame, StockFilter, StockSort, Target};
+use super::factions::{ColonyRow, RecentRow, RelationRow};
 use super::list::Rect;
 use super::paper::{PaperView, PartState, Row, RowButton, Tone};
-use super::paper_tests::camp;
+use super::paper_tests::{camp, centred, every_window};
+use super::sheet_tests::FRIEND;
 use super::view::{Body, Txt, View};
 use crate::core::body::{Kind, Side};
 use crate::core::camp::Camp;
+use crate::core::corpses::Burial;
+use crate::core::damage::Seen;
 use crate::core::downed_fate::Kidnapped;
 use crate::core::kidnap::{Demand, KidnappedRecord};
 use crate::core::kinship::{Tie, TieKind};
+use crate::core::permissions::Rank;
+use crate::core::revival::SERUM_ITEM;
 use crate::core::screens::{Live, Screen};
 use crate::core::{ColonistId, Work, blueprint};
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::path::PathBuf;
 
 /// Exact advance widths for ASCII 32..=126 from Minecraft's default bitmap font (`ascii.png`).
@@ -335,8 +341,72 @@ fn crowded_rows() -> Vec<(String, View)> {
     ]
 }
 
-#[test]
-fn small_screens_lay_out_every_fitted_window_without_collisions_in_en_us_and_de_de() {
+/// The graveyard with the revive button in every state: ready, without serum, marked, dried out, gone, and seen by a friend.
+fn graveyard_states() -> Vec<(String, View)> {
+    let (mut camp, _, _) = camp();
+    camp.permissions.set_rank(FRIEND, Rank::Friend);
+    let yard = hut(&mut camp, Work::Haul);
+    camp.workplaces.last_mut().unwrap().building = "graveyard".into();
+    let mut bodies = Vec::new();
+    for (i, name) in ["Ada Brookhaven die Unermüdliche", "Bertram", "Cordula", "Dora"].into_iter().enumerate() {
+        let colonist = camp.colonists.last_mut().unwrap();
+        colonist.name = name.into();
+        let id = colonist.id;
+        let grave = [3 + i as i32, 64, 0];
+        bodies.push(camp.died(id, "a fall", grave, 5 + i as u64).expect("a body"));
+        camp.burials.push(Burial { name: name.into(), grave, died: 5 + i as u64, buried: 0, hut: Some(yard) });
+    }
+    for corpse in &mut camp.corpses {
+        corpse.placed = true;
+    }
+    camp.revival_marks.push(bodies[1]);
+    camp.corpses.iter_mut().find(|c| c.id == bodies[2]).unwrap().rot = 2.0;
+    camp.corpses.retain(|c| c.id != bodies[3]);
+    let serum = Live { stock: [(SERUM_ITEM.to_owned(), 2)].into_iter().collect(), ..Default::default() };
+    let screens: Vec<Screen> = [Screen::Memorials, Screen::HutTab(yard, 0)].into_iter().chain(bodies[..3].iter().map(|&id| Screen::Corpse(id))).collect();
+    let mut states = Vec::new();
+    for (who, viewer) in [("owner", camp.owner), ("friend", FRIEND)] {
+        for (stock, live) in [("serum", &serum), ("no serum", &Live::default())] {
+            states.extend(screens.iter().filter_map(|&s| build::view(&camp, s, viewer, live, 0).map(|(v, _)| (format!("graveyard {who} {stock} {s:?}"), v))));
+        }
+    }
+    let memorials = build::view(&camp, Screen::Memorials, camp.owner, &serum, 0).expect("the memorials").0;
+    let Body::Bench(page) = &memorials.body else { panic!("not a paper window") };
+    assert_eq!(page.rows.iter().filter(|r| matches!(r, Row::Button { .. })).count(), 3, "{:?}", page.rows);
+    states
+}
+
+/// A damaged hut's build tab, with its Repair and Clear buttons.
+fn damaged_hut() -> (String, View) {
+    let (mut camp, wp, _) = camp();
+    camp.rt.damage.settings.auto = false;
+    let origin = camp.workplaces[0].origin;
+    let part = blueprint::hut(Work::Farm, 1).parts[0].clone();
+    let pos = [origin[0] + part.at[0], origin[1] + part.at[1], origin[2] + part.at[2]];
+    assert!(camp.record_removed(origin, vec![Seen { pos, block: part.block, props: Vec::new(), turned: false }], 100));
+    ("damaged hut".to_owned(), build::view(&camp, Screen::HutTab(wp, 2), camp.owner, &Live::default(), 0).expect("the build tab").0)
+}
+
+/// The factions page with more rows than any list holds, on each of its panes.
+fn crowded_factions() -> Vec<(String, View)> {
+    let (camp, _, _) = camp();
+    (0..3)
+        .map(|pane| {
+            let mut view = build::view(&camp, Screen::Factions { faction: 0, pane }, camp.owner, &Live::default(), 0).expect("a window").0;
+            let Body::Factions(page) = &mut view.body else { panic!("not the factions window") };
+            page.has_camp = true;
+            let detail = page.detail.as_mut().expect("a faction");
+            detail.beliefs = vec![Txt::lit("Ahnenverehrung"); 5];
+            detail.recent = (0..64).map(|i| RecentRow { day: i, delta: -12, why: Txt::lit("x") }).collect();
+            detail.relations = (0..64).map(|i| RelationRow { name: format!("n{i}"), status: 1, status_name: Txt::lit("ok") }).collect();
+            detail.colonies = (0..64).map(|i| ColonyRow { name: format!("c{i}"), distance: 900, dir: 0, state: Txt::lit("ok") }).collect();
+            (format!("crowded factions pane {pane}"), view)
+        })
+        .collect()
+}
+
+/// Every window and state the layout tests know, with a name for failures.
+fn window_states() -> Vec<(String, View)> {
     let (camp, live, screens) = rich_fixture();
     let sheets = super::sheet_tests::fixture();
     let mut views: Vec<(String, View)> = screens.iter().filter_map(|&s| build::view(&camp, s, camp.owner, &live, 0).map(|(v, _)| (format!("{s:?}"), v))).collect();
@@ -350,6 +420,73 @@ fn small_screens_lay_out_every_fitted_window_without_collisions_in_en_us_and_de_
         ("empty_arrest".to_owned(), super::tests::sample_arrest(0)),
     ]);
     views.extend(crowded_rows());
+    views.extend(every_window().into_iter().map(|(v, name)| (name, v)));
+    views.extend(graveyard_states());
+    views.push(damaged_hut());
+    views.extend(crowded_factions());
+    views
+}
+
+/// What a press on `target` does, whatever the scroll it was drawn at.
+fn control(target: &Target) -> String {
+    match target {
+        Target::Send(id) => format!("{:?} {} {}", id.act, id.row, id.right),
+        other => format!("{other:?}"),
+    }
+}
+
+/// The controls a window draws on `screen` at any scroll, and those of them that are wholly on it and answer a press.
+fn controls(view: &View, screen: [f32; 2], env: &Env) -> (BTreeSet<String>, BTreeSet<String>) {
+    let [ox, oy] = compose::paper_origin(view, centred(screen), screen);
+    let max = compose::compose_at_sized(view, 0, 0, screen, env).list.map_or(0, |l| l.geom.max_scroll());
+    let (mut drawn, mut pressable) = (BTreeSet::new(), BTreeSet::new());
+    for scroll in 0..=max {
+        let f = compose::compose_at_sized(view, scroll, 0, screen, env);
+        for h in f.hits.iter().filter(|h| h.target != Target::Info) {
+            let name = control(&h.target);
+            let [x, y, w, height] = h.rect;
+            let on_screen = ox + x >= 0.0 && oy + y >= 0.0 && ox + x + w <= screen[0] && oy + y + height <= screen[1];
+            let answers = (1..6).flat_map(|i| (1..4).map(move |j| [x + w * i as f32 / 6.0, y + height * j as f32 / 4.0])).any(|at| f.hit_at(at).is_some_and(|got| control(&got.target) == name));
+            if on_screen && answers {
+                pressable.insert(name.clone());
+            }
+            drawn.insert(name);
+        }
+    }
+    (drawn, pressable)
+}
+
+#[test]
+fn no_control_of_the_full_size_window_is_lost_on_a_small_screen() {
+    let views = window_states();
+    let mut lost = Vec::new();
+    for lang_name in ["en_us", "de_de"] {
+        let dict = load_lang(lang_name);
+        let tr = |k: &str| dict.get(k).cloned();
+        let env = Env { measure: &mc_measure, tr: &tr, pointer: [-1.0, -1.0], pressed: None };
+        for (name, view) in &views {
+            // Not fitted yet: Orders, Requests, Rooms and Work. Research and the Build palette size themselves and are not paper windows.
+            let excluded = matches!(view.body, Body::Orders(_) | Body::Requests(_) | Body::Rooms(_) | Body::Work(_) | Body::Research(_) | Body::BuildPalette(_));
+            assert_eq!(excluded, !compose::reflows(view), "{name}");
+            if excluded {
+                continue;
+            }
+            let full = controls(view, [420.0, 244.0], &env).0;
+            for screen in [[420.0, 244.0], [427.0, 240.0], [321.0, 241.0], [320.0, 240.0]] {
+                let pressable = controls(view, screen, &env).1;
+                let missing: Vec<&String> = full.difference(&pressable).collect();
+                if !missing.is_empty() {
+                    lost.push(format!("{lang_name} {name} {screen:?}: {missing:?}"));
+                }
+            }
+        }
+    }
+    assert!(lost.is_empty(), "{} windows lose controls:\n{}", lost.len(), lost.join("\n"));
+}
+
+#[test]
+fn small_screens_lay_out_every_fitted_window_without_collisions_in_en_us_and_de_de() {
+    let mut views = window_states();
     views.retain(|(_, v)| compose::reflows(v));
 
     let mut failures = Vec::new();

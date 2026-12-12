@@ -780,7 +780,7 @@ fn a_four_digit_trade_quantity_is_whole() {
 }
 
 /// Every window of the hut, the body sheet and the colony sheets, for the owner and a friend.
-fn every_window() -> Vec<(View, String)> {
+pub(crate) fn every_window() -> Vec<(View, String)> {
     let sheets = super::sheet_tests::fixture();
     let mut windows: Vec<(View, String)> = all_screens()
         .into_iter()
@@ -793,7 +793,7 @@ fn every_window() -> Vec<(View, String)> {
 }
 
 /// Where the menu centres its 420 x 244 layout on a screen.
-fn centred(screen: [f32; 2]) -> [f32; 2] {
+pub(crate) fn centred(screen: [f32; 2]) -> [f32; 2] {
     [((screen[0] - 420.0) / 2.0).floor(), ((screen[1] - 244.0) / 2.0).floor()]
 }
 
