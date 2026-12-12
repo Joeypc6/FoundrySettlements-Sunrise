@@ -77,6 +77,11 @@ struct Press<'a> {
     held: Option<&'a str>,
     offhand: Option<&'a str>,
     needed: Option<&'a str>,
+    /// The vanilla crosshair is on a real block behind the ghost (a chest, a door): empty hands open it.
+    block_behind: bool,
+    /// The crosshair is on, or next to, a cell this client just contributed to: a quick second click
+    /// must not place a vanilla block against the new one.
+    just_filled: bool,
 }
 
 /// Whether a ghost's cell holding this block is still fillable: the server reads it as fluid or air.
@@ -103,7 +108,8 @@ fn intercepts(press: Press) -> bool {
         // No needed item: the server can never fill this ghost.
         && press.needed.is_some_and(|needed| {
             // The server only reads the main hand, so an offhand item keeps its own use.
-            press.held.map_or(press.offhand.is_none(), |held| held == needed || catalogue_item(held))
+            // Empty hands only ask what the ghost needs when no real block behind it would take the click.
+            press.held.map_or(press.offhand.is_none() && !press.block_behind, |held| held == needed || catalogue_item(held))
         })
 }
 
@@ -118,12 +124,13 @@ impl HoldLatch {
 
     fn on_use(&mut self, press: Press) -> UseAction {
         let action = match press.attempt {
+            InteractionAttempt::Press if press.just_filled && press.held.is_some() => UseAction::Swallow,
             InteractionAttempt::Press => press.ghost.filter(|_| intercepts(press)).map_or(UseAction::Pass, UseAction::Contribute),
             _ if self.0 => UseAction::Swallow,
             _ => UseAction::Pass,
         };
         if press.attempt == InteractionAttempt::Press {
-            self.0 = matches!(action, UseAction::Contribute(_));
+            self.0 = !matches!(action, UseAction::Pass);
         }
         action
     }
@@ -141,6 +148,23 @@ impl HoldLatch {
 }
 
 static HOLD: Mutex<HoldLatch> = Mutex::new(HoldLatch::new());
+
+/// How long after a contribution a second click on or beside that cell counts as the same double-click.
+const DOUBLE_CLICK: std::time::Duration = std::time::Duration::from_millis(400);
+
+/// The cell this client last contributed to, and when.
+static LAST_FILLED: Mutex<Option<(Pos, std::time::Instant)>> = Mutex::new(None);
+
+/// Whether `aim` is the cell filled at `filled`, or one touching it (a door or bed's other half, the
+/// face a vanilla placement would build against), within the double-click window.
+fn near_last_filled(filled: Option<(Pos, std::time::Instant)>, aim: Option<Pos>, now: std::time::Instant) -> bool {
+    match (filled, aim) {
+        (Some((pos, at)), Some(aim)) => {
+            now.saturating_duration_since(at) < DOUBLE_CLICK && (0..3).all(|i| (pos[i] - aim[i]).abs() <= 1)
+        }
+        _ => false,
+    }
+}
 
 fn hold() -> std::sync::MutexGuard<'static, HoldLatch> {
     HOLD.lock().unwrap_or_else(|e| e.into_inner())
@@ -198,6 +222,13 @@ pub fn interaction_key(host: &mut dyn ClientHost, event: &mut InteractionKeyMapp
     let held = hand_item(&*host, Hand::Main);
     let offhand = hand_item(&*host, Hand::Off);
     let needed = ghost.and_then(super::preview::needed_item);
+    let crosshair_block = match host.crosshair_target() {
+        Some(CrosshairTarget::Block { pos, .. }) => Some([pos.x, pos.y, pos.z]),
+        _ => None,
+    };
+    let block_behind = ghost.is_some_and(|g| crosshair_block.is_some_and(|aim| aim != g.pos));
+    let last_filled = *LAST_FILLED.lock().unwrap_or_else(|e| e.into_inner());
+    let just_filled = near_last_filled(last_filled, crosshair_block, std::time::Instant::now());
     let press = Press {
         attempt: event.attempt,
         ghost,
@@ -205,6 +236,8 @@ pub fn interaction_key(host: &mut dyn ClientHost, event: &mut InteractionKeyMapp
         held: held.as_deref(),
         offhand: offhand.as_deref(),
         needed: needed.as_deref(),
+        block_behind,
+        just_filled,
     };
     let action = hold().on_use(press);
     match action {
@@ -219,6 +252,7 @@ pub fn interaction_key(host: &mut dyn ClientHost, event: &mut InteractionKeyMapp
                 hold().release();
                 return Flow::Continue;
             }
+            *LAST_FILLED.lock().unwrap_or_else(|e| e.into_inner()) = Some((target.pos, std::time::Instant::now()));
         }
     }
     event.swing_hand = false;
@@ -831,7 +865,42 @@ mod tests {
             held,
             offhand: None,
             needed: Some("minecraft:dirt"),
+            block_behind: false,
+            just_filled: false,
         }
+    }
+
+    #[test]
+    fn empty_hands_open_the_chest_or_door_behind_a_ghost() {
+        assert!(intercepts(press(None)), "nothing behind: show what the ghost needs");
+        assert_eq!(HoldLatch::new().on_use(Press { block_behind: true, ..press(None) }), UseAction::Pass);
+        // A block in hand still goes to the ghost in front of the chest.
+        assert!(intercepts(Press { block_behind: true, ..press(Some("minecraft:dirt")) }));
+    }
+
+    #[test]
+    fn a_quick_second_click_after_a_contribution_places_nothing() {
+        let mut latch = HoldLatch::new();
+        let second = Press { ghost: None, just_filled: true, ..press(Some("minecraft:dirt")) };
+        assert_eq!(latch.on_use(second), UseAction::Swallow);
+        // Its hold stays swallowed too, until release.
+        assert_eq!(latch.on_use(Press { attempt: InteractionAttempt::Held, ..second }), UseAction::Swallow);
+        latch.release();
+        // Empty hands may still open what they aim at (a just-built door or chest).
+        assert_eq!(HoldLatch::new().on_use(Press { ghost: None, just_filled: true, ..press(None) }), UseAction::Pass);
+    }
+
+    #[test]
+    fn the_double_click_window_covers_the_cell_and_its_neighbours_only_briefly() {
+        let at = std::time::Instant::now();
+        let filled = Some(([2, 64, 0], at));
+        assert!(near_last_filled(filled, Some([2, 64, 0]), at));
+        assert!(near_last_filled(filled, Some([2, 65, 0]), at), "door top");
+        assert!(near_last_filled(filled, Some([3, 64, 0]), at), "bed head");
+        assert!(!near_last_filled(filled, Some([4, 64, 0]), at));
+        assert!(!near_last_filled(filled, Some([2, 64, 0]), at + DOUBLE_CLICK));
+        assert!(!near_last_filled(None, Some([2, 64, 0]), at));
+        assert!(!near_last_filled(filled, None, at));
     }
 
     fn repeat(held: Option<&'static str>) -> Press<'static> {
