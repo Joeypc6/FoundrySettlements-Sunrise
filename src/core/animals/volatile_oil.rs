@@ -1,6 +1,7 @@
 //! Volatile Oil (spec 9C). F1.
 
 use super::Settings;
+use crate::core::Pos;
 use std::collections::{HashMap, HashSet, VecDeque};
 
 /// The item's one spelling in code (spec Naming).
@@ -49,6 +50,44 @@ impl Fuses {
             if *time <= now { due.push((*at, *radius)); false } else { true }
         });
         due
+    }
+}
+
+/// Ticks between queuing a puddle and first lighting it.
+const LIGHT_AFTER: u64 = 2;
+const LIGHT_FOR: u64 = 20;
+const PUDDLES_MAX: usize = 256;
+
+/// The floor cells within `radius` of the blast at `at`, at its height.
+pub fn puddle_cells(at: [f64; 3], radius: f32) -> Vec<Pos> {
+    let r = f64::from(radius);
+    let y = at[1].floor() as i32;
+    let span = |c: f64| (c - r - 1.0).floor() as i32..=(c + r).ceil() as i32;
+    span(at[0])
+        .flat_map(|x| span(at[2]).map(move |z| [x, y, z]))
+        .filter(|c| (f64::from(c[0]) + 0.5 - at[0]).hypot(f64::from(c[2]) + 0.5 - at[2]) <= r)
+        .collect()
+}
+
+/// Fuel puddles waiting to be written and lit.
+#[derive(Default)]
+pub struct Puddles {
+    waiting: Vec<(Pos, u64)>,
+}
+
+impl Puddles {
+    pub fn add(&mut self, cell: Pos, now: u64) {
+        if self.waiting.len() < PUDDLES_MAX && !self.waiting.iter().any(|w| w.0 == cell) {
+            self.waiting.push((cell, now));
+        }
+    }
+
+    /// Asks `light` for every due puddle and drops those lit or too old.
+    pub fn step(&mut self, now: u64, mut light: impl FnMut(Pos) -> bool) {
+        self.waiting.retain(|&(cell, queued)| {
+            let age = now.saturating_sub(queued);
+            age < LIGHT_AFTER || (!light(cell) && age < LIGHT_FOR)
+        });
     }
 }
 

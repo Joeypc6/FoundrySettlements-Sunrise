@@ -1,6 +1,7 @@
 //! Volatile oil: the item and its blast. Filled by F1.
 
-use crate::core::animals::{Settings, volatile_oil::{Fuses, OilItems, VOLATILE_OIL}};
+use crate::core::animals::{Settings, volatile_oil::{Fuses, OilItems, Puddles, VOLATILE_OIL, puddle_cells}};
+use crate::core::{filth, fire::{Cause, TORCH_SIZE}};
 use crate::engine::state::State;
 use mod_api::*;
 use std::collections::HashSet;
@@ -10,6 +11,7 @@ const CLASSIFY_PER_TICK: usize = 64;
 static ITEMS: Mutex<Option<OilItems>> = Mutex::new(None);
 static EXPOSURE: Mutex<Vec<u32>> = Mutex::new(Vec::new());
 static FUSES: Mutex<Option<Fuses>> = Mutex::new(None);
+static PUDDLES: Mutex<Option<Puddles>> = Mutex::new(None);
 static ENABLED: AtomicBool = AtomicBool::new(false);
 static CONTAINER_SEQ: AtomicU64 = AtomicU64::new(1 << 32);
 
@@ -100,11 +102,34 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State,
     let due = FUSES.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(Fuses::default).due(now);
     for (at, radius) in due.into_iter().filter(|_| rules.volatile_oil_explodes) {
         let _ = level.explode(host, None, at, radius / 2.0, true, ExplosionInteraction::Mob, ExplosionSettings::default());
+        spill(state, at, radius, now);
     }
+    light_puddles(host, level, state, now);
+}
+
+/// The blast's fuel, on colony land only: that is where Foundry's filth and fire live.
+fn spill(state: &mut State, at: [f64; 3], radius: f32, now: u64) {
+    let mut puddles = PUDDLES.lock().unwrap_or_else(|e| e.into_inner());
+    for cell in puddle_cells(at, radius) {
+        if state.camps.iter_mut().any(|camp| camp.defer_filth(cell, filth::Kind::Fuel, 1)) {
+            puddles.get_or_insert_with(Puddles::default).add(cell, now);
+            state.dirty = true;
+        }
+    }
+}
+
+fn light_puddles(host: &mut dyn ServerHost, level: LevelRef, state: &mut State, now: u64) {
+    let Some(mut puddles) = PUDDLES.lock().unwrap_or_else(|e| e.into_inner()).take() else { return };
+    puddles.step(now, |cell| {
+        let fuel = level.block_state(&*host, cell).and_then(|s| s.block().id(&*host)) == Some(filth::BLOCK);
+        fuel && crate::engine::fire::ignite_in_colony(host, level, state, cell, TORCH_SIZE, Cause::Spark)
+    });
+    *PUDDLES.lock().unwrap_or_else(|e| e.into_inner()) = Some(puddles);
 }
 
 /// F1.
 pub fn reset() {
+    *PUDDLES.lock().unwrap_or_else(|e| e.into_inner()) = None;
     *ITEMS.lock().unwrap_or_else(|e| e.into_inner()) = None;
     EXPOSURE.lock().unwrap_or_else(|e| e.into_inner()).clear();
     *FUSES.lock().unwrap_or_else(|e| e.into_inner()) = None;

@@ -47,3 +47,31 @@ fn classification_is_bounded_and_only_oil_is_retained() {
     assert!(!remaining.contains(&20));
     assert!(items.tracked().is_empty());
 }
+
+#[test]
+fn puddles_cover_the_blast_floor() {
+    let small = volatile_oil::puddle_cells([0.5, 64.2, 0.5], 1.1);
+    assert_eq!(small.len(), 5);
+    assert!(small.iter().all(|c| c[1] == 64));
+    let full = volatile_oil::puddle_cells([0.5, 64.0, 0.5], 3.45);
+    assert!(full.len() > 30 && full.len() < 45);
+}
+
+#[test]
+fn puddles_wait_then_light_once_or_give_up() {
+    let mut puddles = volatile_oil::Puddles::default();
+    puddles.add([0, 64, 0], 100);
+    puddles.add([0, 64, 0], 100);
+    puddles.add([1, 64, 0], 100);
+    let mut asked = Vec::new();
+    puddles.step(101, |c| { asked.push(c); true });
+    assert!(asked.is_empty());
+    puddles.step(102, |c| { asked.push(c); c[0] == 0 });
+    assert_eq!(asked.len(), 2);
+    asked.clear();
+    puddles.step(120, |c| { asked.push(c); false });
+    assert_eq!(asked, [[1, 64, 0]]);
+    asked.clear();
+    puddles.step(121, |c| { asked.push(c); true });
+    assert!(asked.is_empty());
+}
