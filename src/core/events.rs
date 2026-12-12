@@ -11,6 +11,7 @@ use super::event_registry::{
     PowerAction, SpawnAt,
 };
 use super::factions::{Status as FactionStatus, Why};
+use super::heart_attack::{HeartAttack, WINDOW};
 use super::jail::Duty;
 use super::people::{self, EventKind};
 use super::prison;
@@ -496,6 +497,7 @@ impl Camp {
             w.guest_remove(uuid);
         }
         self.rescue_scan(w, now);
+        self.cardiac_pass(w, now);
         if let Some((id, at)) = self.rt.trade.force_event_id.take() {
             let _ = self.fire_event_by_id(w, now, &id, at);
             return;
@@ -649,6 +651,19 @@ impl Camp {
             }
             EffectStep::Health { kind, amount, targets } => {
                 use event_registry::HealthKind;
+                if *kind == HealthKind::HeartAttack {
+                    let pool = self.cardiac_candidates(&*w, now);
+                    // Counts as fired, or the scheduler retries it every pass and nothing else runs.
+                    if pool.is_empty() {
+                        return true;
+                    }
+                    let i = pool[(roll(seed) % pool.len() as u64) as usize];
+                    self.colonists[i].body.heart_attack = Some(HeartAttack { until: now + WINDOW, failed: false, seen: now });
+                    let name = self.colonists[i].name.clone();
+                    self.rt.jail.notes.push(line!("message.foundry_settlements.heart_attack", "%s is having a heart attack and needs a doctor now.", name));
+                    self.sync_body(i, w, now);
+                    return true;
+                }
                 let mut indices: Vec<usize> = (0..self.colonists.len())
                     .filter(|&i| self.colonists[i].prisoner.is_none() && self.colonists[i].leaving.is_none() && !self.colonists[i].body.is_dead())
                     .collect();
@@ -675,7 +690,7 @@ impl Camp {
                             HealthKind::Blunt => super::body::Damage::Blunt,
                             HealthKind::Burn => super::body::Damage::Burn,
                             HealthKind::Bite => super::body::Damage::Bite,
-                            HealthKind::FoodPoisoning => unreachable!(),
+                            HealthKind::FoodPoisoning | HealthKind::HeartAttack => unreachable!(),
                         };
                         let c = &mut self.colonists[i];
                         c.body.damage(&mut c.body_rng, amount.unwrap_or(0.0), damage);
