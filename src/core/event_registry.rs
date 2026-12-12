@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fmt;
 
-pub const SHIPPED_EVENTS: [(&str, &str); 24] = [
+pub const SHIPPED_EVENTS: [(&str, &str); 25] = [
     ("foundry_settlements:wanderer", include_str!("../../data/foundry_settlements/foundry_events/wanderer.json")),
     ("foundry_settlements:refugee", include_str!("../../data/foundry_settlements/foundry_events/refugee.json")),
     ("foundry_settlements:crash", include_str!("../../data/foundry_settlements/foundry_events/crash.json")),
