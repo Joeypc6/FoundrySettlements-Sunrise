@@ -5,7 +5,7 @@ use super::paper::{Row, Rows, Tone};
 use super::registry::SectionDef;
 use super::view::Txt;
 use crate::core::camp::{Camp, Workplace};
-use crate::core::corpses::Corpse;
+use crate::core::corpses::{Corpse, Origin};
 use crate::core::revival::{side_effect_chance, ReviveError, SERUM_ITEM};
 use crate::core::screens::{Click, Live, Screen};
 use super::sheet::{Sheet, NO_TAB};
@@ -13,7 +13,11 @@ use super::view::Body;
 use crate::line;
 
 fn revivable(camp: &Camp, corpse: &Corpse) -> bool {
-    corpse.placed && matches!(camp.can_revive_corpse(corpse.id), Ok(_) | Err(ReviveError::Dessicated))
+    corpse.placed && match camp.can_revive_corpse(corpse.id) {
+        Ok(_) => true,
+        Err(ReviveError::Dessicated) => corpse.origin == Origin::Colonist,
+        Err(_) => false,
+    }
 }
 
 fn revival_button(b: &mut Rows, corpse: &Corpse, live: &Live) {

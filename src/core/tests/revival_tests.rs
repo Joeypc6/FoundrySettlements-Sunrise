@@ -621,3 +621,32 @@ fn revival_button_text_is_in_both_languages() {
         }
     }
 }
+
+#[test]
+fn only_a_dried_out_colonist_shows_the_disabled_button() {
+    use crate::core::camp::Workplace;
+    let (mut camp, mut world, colonist, _) = fallen(1);
+    camp.raider_died("Skarn", None, [4, 64, 3], 101);
+    let raider = camp.corpses[1].id;
+    let pos = camp.corpses[1].pos;
+    for corpse in &mut camp.corpses {
+        corpse.placed = true;
+        corpse.advance(1.0, 24_000 * 6);
+        assert!(corpse.snapshot.is_none() && corpse.rot >= 2.0);
+    }
+    world.blocks.insert(pos, BlockView::Block { id: corpses::BLOCK.into(), mature: false });
+    camp.workplaces.push(Workplace { id: 40, work: Work::Clean, tier: 1, origin: [2, 64, 12], rot: 0, station: [2, 64, 12], upgrading: None, style: None, building: "graveyard".into() });
+    let live = serum_live(&camp, &world);
+    let owner = camp.owner;
+    for screen in [Screen::Corpse(raider), Screen::Hut(40)] {
+        let targets = crate::core::ui::build::view(&camp, screen, owner, &live, 0).unwrap().1;
+        assert!(!targets.rows.iter().any(|c| matches!(c, Click::RevivalMark { corpse, .. } if *corpse == raider)), "{screen:?}");
+    }
+    for screen in [Screen::Corpse(colonist), Screen::Hut(40)] {
+        let (_, tip, enabled) = revival_row(&camp, screen, owner, &live, colonist);
+        assert!(!enabled);
+        assert_eq!(tip, Some(Txt::from(ReviveError::Dessicated.line())));
+    }
+    assert!(!screens::set_revival_mark(&mut camp, owner, raider, pos, true, &world));
+    assert!(camp.revival_marks.is_empty());
+}
