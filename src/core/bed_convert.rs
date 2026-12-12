@@ -74,6 +74,11 @@ impl Camp {
             && super::claims::Claim::of(self).holds(p)
     }
 
+    /// Beds someone is asleep in right now, whether or not they own them.
+    pub(crate) fn lain_beds(&self) -> impl Iterator<Item = Pos> + '_ {
+        self.colonists.iter().filter(|c| c.asleep).filter_map(sleep_bed)
+    }
+
     /// A building bed still to be converted keeps its owner until then.
     pub(crate) fn awaits_conversion(&self, p: Pos) -> bool {
         self.orders.iter().any(|o| {

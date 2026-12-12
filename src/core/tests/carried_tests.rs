@@ -1,6 +1,7 @@
 //! A player carries a downed colonist (Carry On): who may, where it is set down, and what happens on the way.
 
 use super::*;
+use crate::core::animals::trained::pick_colonist_bed;
 use crate::core::blueprint::Blueprint;
 use crate::core::body::{Body, Damage, Kind as PartKind, Medicine, Rest, Rng, Side};
 use crate::core::carried::{Animal, MayCarry, SetDown, animal, animal_allowed, corpse_picked_up, may_carry, may_carry_corpse};
@@ -269,6 +270,66 @@ fn a_hospital_bed_is_held_by_its_patient_not_by_an_old_claim() {
     camp.colonists[0].bed = Some(SICKBED);
     carry(&mut camp, &mut m, id, SetDown::Bed(SICKBED));
     assert_eq!(m.laid, vec![(id, SICKBED)]);
+}
+
+/// Where colonist 0, carrying the survivor from far off, walks to.
+fn survivor_bound_for(camp: &mut Camp, m: &mut Mock) -> Option<Pos> {
+    let Role::Survivor { rescue, .. } = &mut camp.trade.guests[0].role else {
+        panic!("no survivor")
+    };
+    *rescue = Rescue::Carried;
+    let carrier = camp.colonists[0].id;
+    m.target.remove(&carrier);
+    camp.rescue_round(m, 0, 5, SURVIVOR, 5, Some([40.5, 64.0, 40.5]));
+    m.target.get(&carrier).copied()
+}
+
+fn dog_bed_for(camp: &Camp) -> Option<Pos> {
+    let lain: Vec<Pos> = camp.lain_beds().collect();
+    pick_colonist_bed(
+        [1.5, 64.0, 1.5],
+        None,
+        &camp.hospital_beds(),
+        &camp.rt.beds,
+        &lain,
+    )
+}
+
+#[test]
+fn survivor_and_dog_rescues_skip_a_lain_in_vanilla_bed_until_it_is_left() {
+    for moved in [true, false] {
+        let mut m = Mock::default();
+        let (mut camp, id) = ward(&mut m);
+        camp.rt.beds = vec![BED];
+        camp.rt.doctor_beds.clear();
+        survivor(&mut camp, &mut m);
+        carry(&mut camp, &mut m, id, SetDown::Bed(BED));
+        assert_eq!(patient(&camp, id).bed, None);
+        assert_eq!(survivor_bound_for(&mut camp, &mut m), None);
+        assert_eq!(dog_bed_for(&camp), None);
+        if moved {
+            carry(&mut camp, &mut m, id, SetDown::Elsewhere);
+        } else {
+            let i = camp.index(id).unwrap();
+            camp.colonists[i].asleep = false;
+        }
+        assert_eq!(survivor_bound_for(&mut camp, &mut m), Some(BED));
+        assert_eq!(dog_bed_for(&camp), Some(BED));
+    }
+}
+
+#[test]
+fn survivor_and_dog_rescues_leave_an_occupied_hospital_bed_alone() {
+    let mut m = Mock::default();
+    let (mut camp, id) = ward(&mut m);
+    survivor(&mut camp, &mut m);
+    carry(&mut camp, &mut m, id, SetDown::Bed(SICKBED));
+    assert_eq!(patient(&camp, id).sickbed, Some(SICKBED));
+    assert_eq!(survivor_bound_for(&mut camp, &mut m), Some(BED));
+    assert_eq!(dog_bed_for(&camp), Some(BED));
+    carry(&mut camp, &mut m, id, SetDown::Elsewhere);
+    assert_eq!(survivor_bound_for(&mut camp, &mut m), Some(SICKBED));
+    assert_eq!(dog_bed_for(&camp), Some(SICKBED));
 }
 
 #[test]
