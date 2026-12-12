@@ -157,7 +157,9 @@ pub fn sync(host: &mut dyn ServerHost, level: LevelRef, time: u64) {
                         // Unloaded: shown as still to build.
                         .unwrap_or(false)
                 };
-                preview::visible(&s.camps, own, at, placed)
+                let mut ghosts = preview::visible(&s.camps, own, at, placed);
+                preview::withhold_items(&s.camps, own, p.uuid(), &mut ghosts);
+                ghosts
             }),
             None => Vec::new(),
         };

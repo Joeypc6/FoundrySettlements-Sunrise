@@ -15,6 +15,7 @@ use super::claims::Claim;
 use super::damage::GhostBlock;
 use super::hall::Txt;
 use super::line::Arg;
+use super::permissions::Action;
 use super::{Line, Pos};
 use crate::line;
 use serde::{Deserialize, Serialize};
@@ -324,6 +325,20 @@ pub fn visible(camps: &[Camp], own: Option<usize>, at: [f64; 3], placed: impl Fn
     out
 }
 
+/// Takes the item names from ghosts `player` can't contribute to, so their client passes the click through.
+pub fn withhold_items(camps: &[Camp], own: Option<usize>, player: u128, ghosts: &mut [Ghost]) {
+    for g in ghosts {
+        let camp = if g.repair {
+            camps.iter().find(|c| c.damage.ghosts().iter().any(|d| d.building == g.origin))
+        } else {
+            own.and_then(|i| camps.get(i))
+        };
+        if !camp.is_some_and(|c| c.permissions.is_member(player, c.owner) && c.can(player, Action::PlaceBlocks)) {
+            g.items.clear();
+        }
+    }
+}
+
 /// `(model tint, plot outline)` as ARGB of a world ghost: amber for repairs, blue and white for orders.
 pub fn world_colors(repair: bool) -> (u32, u32) {
     if repair { (0x90FF_B060, 0xC0FF_A040) } else { (0x80B0_D0FF, 0xC0FF_FFFF) }
@@ -415,6 +430,23 @@ mod tests {
             assert!(camp.record_removed([2, 64, 0], vec![seen], 0));
             let ghosts = repairs_near(&[camp], [0.5, 64.0, 0.5], |_, _| false, 16);
             assert_eq!(ghosts[0].item_at([2, 64, 0]), (!turned).then_some("minecraft:stone"));
+        }
+    }
+
+    #[test]
+    fn only_a_player_who_may_contribute_is_told_the_items() {
+        let mut camp = Camp::new(1, "Test", [0, 64, 0]);
+        camp.rt.damage.settings.cap = usize::MAX;
+        let seen = Seen { pos: [2, 64, 0], block: "minecraft:stone".into(), props: Vec::new(), turned: false };
+        assert!(camp.record_removed([2, 64, 0], vec![seen], 0));
+        camp.permissions.set_rank(2, super::super::permissions::Rank::Friend);
+        camp.permissions.set(super::super::permissions::Rank::Friend, Action::PlaceBlocks, false).unwrap();
+        let camps = [camp];
+        // The owner, a friend without the permission, and a stranger.
+        for (player, told) in [(1, true), (2, false), (3, false)] {
+            let mut ghosts = repairs_near(&camps, [0.5, 64.0, 0.5], |_, _| false, 16);
+            withhold_items(&camps, None, player, &mut ghosts);
+            assert_eq!(ghosts[0].item_at([2, 64, 0]).is_some(), told, "{player}");
         }
     }
 

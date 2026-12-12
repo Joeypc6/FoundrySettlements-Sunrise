@@ -72,17 +72,17 @@ pub fn reset() { SERVER_PUBLISHED.store(false, Ordering::Release); }
 struct Press<'a> {
     attempt: InteractionAttempt,
     ghost: Option<GhostTarget>,
-    block: Option<AimedBlock>,
+    /// Whether the server could still place into the ghost's cell.
+    cell_open: bool,
     held: Option<&'a str>,
     offhand: Option<&'a str>,
     needed: Option<&'a str>,
 }
 
-/// The real block under the crosshair.
-#[derive(Clone, Copy)]
-struct AimedBlock {
-    pos: Pos,
-    replaceable: bool,
+/// Whether a ghost's cell holding this block is still fillable: the server reads it as fluid or air.
+fn open_cell(id: &str, air: bool, replaceable: bool) -> bool {
+    matches!(id, "minecraft:water" | "minecraft:lava" | "minecraft:bubble_column" | "minecraft:fire" | "minecraft:soul_fire")
+        || crate::core::reads_as_air(id, air, replaceable)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -96,11 +96,10 @@ enum UseAction {
 
 /// Whether the press is a contribution; anything else in either hand (food, bow, shield, tools) keeps its use.
 fn intercepts(press: Press) -> bool {
-    let Some(ghost) = press.ghost else { return false };
-    // A block standing in the ghost cell (chest, door, slab) keeps its own click.
-    let occupied = press.block.is_some_and(|block| block.pos == ghost.pos && !block.replaceable);
     press.attempt == InteractionAttempt::Press
-        && !occupied
+        && press.ghost.is_some()
+        // A block standing in the ghost cell (chest, torch, slab) keeps the click, wherever it points.
+        && press.cell_open
         // No needed item: the server can never fill this ghost.
         && press.needed.is_some_and(|needed| {
             // The server only reads the main hand, so an offhand item keeps its own use.
@@ -170,6 +169,12 @@ fn catalogue_item(item: &str) -> bool {
     }).contains(item)
 }
 
+fn ghost_cell_open(host: &dyn ClientHost, pos: Pos) -> bool {
+    let Some(state) = host.local_player().and_then(|p| p.level(host)).and_then(|level| level.block_state(host, pos)) else { return false };
+    let states = host.block_states();
+    state.block().id(host).is_some_and(|id| open_cell(id, states.is_air(state) == Some(true), states.replaceable(state) == Some(true)))
+}
+
 fn hand_item(host: &dyn ClientHost, hand: Hand) -> Option<String> {
     let player = host.local_player()?;
     let stack = host.living(player.entity())?.with_hand_item(host, hand, |v| v.project())??;
@@ -180,20 +185,16 @@ pub fn interaction_key(host: &mut dyn ClientHost, event: &mut InteractionKeyMapp
     if !CLIENT_ENABLED.load(Ordering::Acquire) || !host.playing() || event.key != InteractionKey::Use || event.hand != Hand::Main {
         return Flow::Continue;
     }
-    let crosshair = host.crosshair_target();
     // An entity under the crosshair is what the player is clicking.
-    let ghost = if matches!(crosshair, Some(CrosshairTarget::Entity { .. })) { None } else { super::preview::aimed_order_ghost(&*host) };
-    let block = match crosshair {
-        Some(CrosshairTarget::Block { pos, state, .. }) => Some(AimedBlock { pos: [pos.x, pos.y, pos.z], replaceable: host.block_states().replaceable(state) == Some(true) }),
-        _ => None,
-    };
+    let ghost = if matches!(host.crosshair_target(), Some(CrosshairTarget::Entity { .. })) { None } else { super::preview::aimed_order_ghost(&*host) };
+    let cell_open = ghost.is_some_and(|g| ghost_cell_open(&*host, g.pos));
     let held = hand_item(&*host, Hand::Main);
     let offhand = hand_item(&*host, Hand::Off);
     let needed = ghost.and_then(super::preview::needed_item);
     let press = Press {
         attempt: event.attempt,
         ghost,
-        block,
+        cell_open,
         held: held.as_deref(),
         offhand: offhand.as_deref(),
         needed: needed.as_deref(),
@@ -819,7 +820,7 @@ mod tests {
         Press {
             attempt: InteractionAttempt::Press,
             ghost: Some(GHOST),
-            block: None,
+            cell_open: true,
             held,
             offhand: None,
             needed: Some("minecraft:dirt"),
@@ -854,14 +855,15 @@ mod tests {
 
     #[test]
     fn a_block_standing_in_the_ghost_cell_keeps_its_click() {
-        // A chest or door in the cell is what the crosshair hits, and it is not replaceable.
-        let standing = AimedBlock { pos: GHOST.pos, replaceable: false };
-        for held in [None, Some("minecraft:dirt"), Some("minecraft:chest")] {
-            assert_eq!(HoldLatch::new().on_use(Press { block: Some(standing), ..press(held) }), UseAction::Pass, "{held:?}");
+        // The cell alone decides, so aiming past a torch or slab changes nothing.
+        for id in ["minecraft:torch", "minecraft:oak_slab", "minecraft:chest", "minecraft:oak_door"] {
+            let cell_open = open_cell(id, false, false);
+            for held in [None, Some("minecraft:dirt"), Some("minecraft:chest")] {
+                assert_eq!(HoldLatch::new().on_use(Press { cell_open, ..press(held) }), UseAction::Pass, "{id} {held:?}");
+            }
         }
-        // Grass or water in the cell stays fillable, and a block in another cell is not in the way.
-        for block in [AimedBlock { replaceable: true, ..standing }, AimedBlock { pos: [2, 63, 0], ..standing }] {
-            assert!(intercepts(Press { block: Some(block), ..press(None) }));
+        for (id, air, replaceable) in [("minecraft:air", true, true), ("minecraft:short_grass", false, true), ("minecraft:water", false, true), ("minecraft:lava", false, true)] {
+            assert!(intercepts(Press { cell_open: open_cell(id, air, replaceable), ..press(None) }), "{id}");
         }
     }
 
