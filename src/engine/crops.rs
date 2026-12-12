@@ -8,6 +8,7 @@
 use crate::core::{Line, Pos};
 use crate::core::camp::Camp;
 use crate::core::crops as core;
+use crate::core::events::{wildlife_percent_at, wildlife_snapshot};
 use crate::core::rules::Rules;
 use crate::core::temperature::outdoor_c;
 use mod_api::*;
@@ -31,6 +32,7 @@ static CROP_CFG: Mutex<CropCfg> = Mutex::new(CropCfg { rebalance: true, growth_p
 /// does not expose `biome_at`/`biome_properties`. Crops within 128 blocks of a camp use that
 /// camp's outdoor temperature; crops outside any camp fall back to a temperate 20 C.
 static CAMP_TEMPS: Mutex<Vec<(Pos, f32, i32)>> = Mutex::new(Vec::new());
+static CAMP_WILDLIFE: Mutex<Vec<(Pos, u8)>> = Mutex::new(Vec::new());
 /// Cached `ItemKey`s for survival crop seeds so `block_drops` can add wild grass seed drops
 /// without needing `&dyn Host`.
 static SEED_KEYS: Mutex<Vec<(&'static str, ItemKey)>> = Mutex::new(Vec::new());
@@ -52,6 +54,7 @@ pub fn publish_climates(host: &dyn Host, level: LevelRef, camps: &[Camp], time: 
         }
     }
     *CAMP_TEMPS.lock().unwrap_or_else(|e| e.into_inner()) = temps;
+    *CAMP_WILDLIFE.lock().unwrap_or_else(|e| e.into_inner()) = wildlife_snapshot(camps, time);
     let mut keys = SEED_KEYS.lock().unwrap_or_else(|e| e.into_inner());
     if keys.is_empty() {
         for &seed_id in core::SURVIVAL_SEEDS {
@@ -69,6 +72,11 @@ pub fn reset() {
     *CROP_CFG.lock().unwrap_or_else(|e| e.into_inner()) = CropCfg::default();
     CAMP_TEMPS.lock().unwrap_or_else(|e| e.into_inner()).clear();
     SEED_KEYS.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    CAMP_WILDLIFE.lock().unwrap_or_else(|e| e.into_inner()).clear();
+}
+
+pub fn wildlife_percent_near(pos: Pos) -> Option<u8> {
+    wildlife_percent_at(&CAMP_WILDLIFE.lock().unwrap_or_else(|e| e.into_inner()), pos)
 }
 
 fn climate_near(pos: Pos) -> (f32, i32) {

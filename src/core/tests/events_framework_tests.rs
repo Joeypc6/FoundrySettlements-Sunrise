@@ -1,11 +1,15 @@
+use crate::core::animals::data::AnimalDef;
 use crate::core::camp::Camp;
 use crate::core::event_registry::{
     EventCategory, EventDifficulty, EventLoadError, EventRegistry, EventSettings, MobDisposition, can_schedule_big_threat,
     parse_event, pick_weighted, resource_to_event_id, threat_budget,
 };
-use crate::core::events::{EventState, Role};
+use crate::core::events::{
+    EventState, Role, is_wild_animal_spawn, wildlife_percent_at, wildlife_snapshot, wildlife_spawn_kept,
+};
 use crate::core::factions::Why;
 use crate::core::markers;
+use crate::core::recreation::roll;
 use crate::core::rules::Rules;
 use crate::core::temperature::{Climate, Dim, outdoor_c};
 use crate::core::traders::DAY;
@@ -278,7 +282,7 @@ fn shipped_event_files_parse_and_validate() {
         reg.load_json(&id, &raw).unwrap_or_else(|e| panic!("shipped file failed: {e}"));
         count += 1;
     }
-    assert_eq!(count, 23, "expected 23 shipped events, got {count}");
+    assert_eq!(count, 24, "expected 24 shipped events, got {count}");
     let shipped = EventRegistry::shipped();
     assert_eq!(shipped.len(), count);
     for key in [
@@ -304,6 +308,7 @@ fn shipped_event_files_parse_and_validate() {
         "mad_animal",
         "crop_blight",
         "social_letter",
+        "long_winter",
     ] {
         assert!(shipped.get(key).is_some(), "missing shipped event {key}");
         assert!(shipped.get(&format!("minecraft:{key}")).is_some(), "bare command id lookup failed for {key}");
@@ -902,4 +907,94 @@ fn run_function_effect_queues_exactly_the_function() {
     let mut world = EventMockWorld::default();
     assert!(camp.fire_event_def(&mut world, 42, &def, None, true));
     assert_eq!(world.functions, vec!["pack:events/boom"]);
+}
+
+const WINTER_AT: u64 = 1_000;
+
+fn wintered_camp() -> Camp {
+    let mut camp = test_camp(2);
+    let mut w = EventMockWorld { time: WINTER_AT, ..Default::default() };
+    camp.fire_event_by_id(&mut w, WINTER_AT, "long_winter", None).unwrap();
+    camp
+}
+
+#[test]
+fn long_winter_offsets_apply_then_expire_together() {
+    let mut camp = wintered_camp();
+    let until = camp.trade.events.wildlife[0].until;
+    assert!((180_000..=960_000).contains(&(until - WINTER_AT)));
+    assert_eq!(camp.trade.events.temp_offsets[0].until, until);
+    assert_eq!(camp.trade.events.light_offsets[0].until, until);
+    assert!((camp.event_temp_offset(until - 1) + 7.0).abs() < 1e-3);
+    assert_eq!(camp.event_light_offset(until - 1), -4);
+    assert_eq!(camp.event_wildlife_percent(until - 1), Some(50));
+    assert_eq!(camp.event_temp_offset(until), 0.0);
+    assert_eq!(camp.event_light_offset(until), 0);
+    assert_eq!(camp.event_wildlife_percent(until), None);
+    assert!(wildlife_snapshot(std::slice::from_ref(&camp), until).is_empty());
+    let mut w = EventMockWorld { time: until, ..Default::default() };
+    camp.events_step(&mut w, until);
+    assert!(camp.trade.events.wildlife.is_empty());
+}
+
+#[test]
+fn long_winter_survives_a_save_and_old_saves_load() {
+    let camp = wintered_camp();
+    let saved = serde_json::to_string(&camp.trade.events).unwrap();
+    let loaded: EventState = serde_json::from_str(&saved).unwrap();
+    assert_eq!(loaded.wildlife, camp.trade.events.wildlife);
+    assert_eq!(loaded.temp_offsets, camp.trade.events.temp_offsets);
+    assert_eq!(loaded.light_offsets, camp.trade.events.light_offsets);
+    let old: EventState = serde_json::from_str(r#"{"next_at":1,"count":0,"last":{}}"#).unwrap();
+    assert!(old.wildlife.is_empty());
+}
+
+#[test]
+fn long_winter_rejects_a_percent_outside_the_range() {
+    for percent in ["101", "-1", "300"] {
+        let bad = format!(r#"{{"category":"weather","effects":[{{"type":"wildlife","percent":{percent}}}]}}"#);
+        assert!(parse_event("test:wildlife", &bad).is_err(), "{percent}");
+    }
+    for percent in [0, 100] {
+        let good = format!(r#"{{"category":"weather","effects":[{{"type":"wildlife","percent":{percent}}}]}}"#);
+        assert!(parse_event("test:wildlife", &good).is_ok(), "{percent}");
+    }
+}
+
+#[test]
+fn long_winter_thins_about_half_and_is_repeatable() {
+    let kept: Vec<bool> = (0..12).map(|seed| wildlife_spawn_kept(50, roll(seed))).collect();
+    let expected = [1, 0, 1, 0, 0, 1, 0, 0, 1, 1, 0, 1].map(|n| n == 1);
+    assert_eq!(kept, expected);
+    let count = (0..10_000).filter(|&seed| wildlife_spawn_kept(50, roll(seed))).count();
+    assert!((4_800..=5_200).contains(&count), "{count}");
+    assert!((0..100).all(|seed| wildlife_spawn_kept(100, roll(seed))));
+    assert!((0..100).all(|seed| !wildlife_spawn_kept(0, roll(seed))));
+}
+
+#[test]
+fn long_winter_overlapping_camps_thin_once_and_only_near_affected_camps() {
+    let near = wintered_camp();
+    let mut second = wintered_camp();
+    second.center = [100, 64, 0];
+    let mut calm = test_camp(2);
+    calm.center = [1_000, 64, 0];
+    let camps = [near, second, calm];
+    let snapshot = wildlife_snapshot(&camps, WINTER_AT);
+    assert_eq!(snapshot.len(), 2);
+    assert_eq!(wildlife_percent_at(&snapshot, [50, 64, 0]), Some(50));
+    assert_eq!(wildlife_percent_at(&snapshot, [-128, 0, 128]), Some(50));
+    assert_eq!(wildlife_percent_at(&snapshot, [-129, 64, 0]), None);
+    assert_eq!(wildlife_percent_at(&snapshot, [1_000, 64, 0]), None);
+}
+
+#[test]
+fn long_winter_leaves_mobs_hostiles_and_other_spawn_reasons_alone() {
+    let hostile: AnimalDef = serde_json::from_str(r#"{"hostile":true}"#).unwrap();
+    let tame: AnimalDef = serde_json::from_str(r#"{"hostile":false}"#).unwrap();
+    assert!(is_wild_animal_spawn(true, true, None));
+    assert!(is_wild_animal_spawn(true, true, Some(&tame)));
+    assert!(!is_wild_animal_spawn(true, true, Some(&hostile)));
+    assert!(!is_wild_animal_spawn(true, false, Some(&tame)));
+    assert!(!is_wild_animal_spawn(false, true, Some(&tame)));
 }
