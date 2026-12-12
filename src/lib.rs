@@ -658,8 +658,8 @@ impl Hooks for Mod {
         let flow = engine::townhall::container_opened(host, event);
         if matches!(flow, Flow::Continue) {
             engine::part_player::container_opened(host, event);
-            if let (Some(pos), Some(level)) = (event.pos, host.level(engine::DIMENSION)) {
-                engine::legacy_sweep::container_opened(host, level, pos);
+            if let Some(pos) = event.pos {
+                engine::legacy_sweep::container_opened(host, event.player, pos);
             }
             // FACTIONS-EVO S3: looting chests in an inhabited faction colony (deferred; never locks state).
             if let Some(pos) = event.pos {
