@@ -3505,5 +3505,7 @@
   "guide.foundry_settlements.volatile_oil.0": "Von der Kolonie gehaltene Creeper erzeugen Flüchtiges Öl und Schießpulver.",
   "guide.foundry_settlements.volatile_oil.1": "Flüchtiges Öl dient als Brennstoff in Öfen und Kaminen.",
   "guide.foundry_settlements.volatile_oil.2": "Öl kann sich entzünden und explodieren, wenn es verbrannt oder von einer Explosion getroffen wird.",
-  "guide.foundry_settlements.volatile_oil.3": "Die Regel volatile_oil_explodes steuert Explosionen."
+  "guide.foundry_settlements.volatile_oil.3": "Die Regel volatile_oil_explodes steuert Explosionen.",
+  "ui.foundry_settlements.revival_risk": "%s (Nebenwirkungsrisiko %s%%)",
+  "ui.foundry_settlements.revival_no_serum": "Kein Wiederbelebungsserum im Lager."
 }
