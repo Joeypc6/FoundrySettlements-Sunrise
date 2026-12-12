@@ -1,6 +1,6 @@
 //! I2: infestation event scheduling and deep-mining rolls (specs/INFESTATION.md 2).
 
-use super::{HIVE_BLOCK, Settings, Site, SiteKind};
+use super::{HIVE_BLOCK, INSECTS, Settings, Site, SiteKind};
 use crate::core::body::Rng;
 use crate::core::camp::Camp;
 use crate::core::chronicle::What;
@@ -19,6 +19,7 @@ pub enum Refusal {
     Peaceful,
     Raid,
     Full,
+    NoInsects,
 }
 
 impl Refusal {
@@ -28,6 +29,7 @@ impl Refusal {
             Refusal::Peaceful => line!("message.foundry_settlements.infest_peaceful", "There are no infestations on peaceful."),
             Refusal::Raid => line!("message.foundry_settlements.infest_raid", "No infestation during a raid."),
             Refusal::Full => line!("message.foundry_settlements.infest_full", "The colony already has the most hives."),
+            Refusal::NoInsects => line!("message.foundry_settlements.infest_no_insects", "Every hive insect is switched off."),
         }
     }
 }
@@ -41,8 +43,9 @@ pub fn standing_hives(camp: &Camp) -> usize {
 }
 
 /// What stops an event, forced or not.
-pub fn blocked(camp: &Camp, peaceful: bool, raid_active: bool, rules: &Settings) -> Option<Refusal> {
+pub fn blocked(camp: &Camp, peaceful: bool, raid_active: bool, spawns: &dyn Fn(&str) -> bool, rules: &Settings) -> Option<Refusal> {
     if !rules.enabled { Some(Refusal::Off) }
+    else if !INSECTS.iter().any(|k| spawns(k)) { Some(Refusal::NoInsects) }
     else if peaceful { Some(Refusal::Peaceful) }
     else if raid_active { Some(Refusal::Raid) }
     else if standing_hives(camp) >= rules.max_hives.max(0) as usize { Some(Refusal::Full) }
@@ -51,7 +54,8 @@ pub fn blocked(camp: &Camp, peaceful: bool, raid_active: bool, rules: &Settings)
 
 pub fn can_start(camp: &Camp, day: u64, peaceful: bool, raid_active: bool, rules: &Settings) -> bool {
     let cooled = camp.infest.outbreaks == 0 || day >= camp.infest.last_outbreak / DAY + rules.days.max(0) as u64;
-    blocked(camp, peaceful, raid_active, rules).is_none() && day >= rules.first_day.max(0) as u64 && cooled
+    // The adapter checks the insects' spawn switches before it searches.
+    blocked(camp, peaceful, raid_active, &|_| true, rules).is_none() && day >= rules.first_day.max(0) as u64 && cooled
 }
 
 pub fn mining_triggered(_y: i32, _now: u64, _last_mining: u64, _rules: &Settings, _roll: u32) -> bool {
@@ -83,13 +87,13 @@ pub fn daily(camp: &mut Camp, now: u64, peaceful: bool, rules: &Settings) {
     camp.infest.search_left = if due { SEARCH_BATCHES } else { 0 };
 }
 
-/// `first` plus up to `count - 1` random candidates within 6 of it, no two touching.
-pub fn pick_cluster(first: Pos, mut candidates: Vec<Pos>, count: usize, rng: &mut Rng) -> Vec<Pos> {
+/// `first` plus up to `count - 1` random eligible candidates within 6 of it, no two touching.
+pub fn pick_cluster(first: Pos, mut candidates: Vec<Pos>, count: usize, rng: &mut Rng, eligible: &dyn Fn(Pos) -> bool) -> Vec<Pos> {
     let mut chosen = vec![first];
     while chosen.len() < count && !candidates.is_empty() {
         let p = candidates.swap_remove(rng.next_u64() as usize % candidates.len());
         let near = (0..3).map(|i| (p[i] - first[i]).pow(2)).sum::<i32>() <= CLUSTER_RADIUS * CLUSTER_RADIUS;
-        if near && chosen.iter().all(|&q| (0..3).any(|i| p[i].abs_diff(q[i]) > 1)) {
+        if near && chosen.iter().all(|&q| (0..3).any(|i| p[i].abs_diff(q[i]) > 1)) && eligible(p) {
             chosen.push(p);
         }
     }

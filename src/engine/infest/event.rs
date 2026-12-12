@@ -19,6 +19,15 @@ fn peaceful(host: &dyn ServerHost, level: LevelRef) -> bool {
     level.difficulty(host) == Some("peaceful")
 }
 
+fn spawns(host: &dyn ServerHost, state: &State, kind: &str) -> bool {
+    event_spawn_allowed(animals::mob_rule(host, kind).as_ref(), state.rules.mobs.get(kind))
+}
+
+fn refusal(host: &dyn ServerHost, level: LevelRef, state: &State, ci: usize) -> Option<event::Refusal> {
+    let camp = &state.camps[ci];
+    event::blocked(camp, peaceful(host, level), camp.raids.active.is_some(), &|k| spawns(host, state, k), &Settings::of(&state.rules))
+}
+
 /// One batch of 64 sampled cells.
 fn search(host: &mut dyn ServerHost, level: LevelRef, state: &mut State, ci: usize, seed: &mut u64) -> Option<Pos> {
     let rules = Settings::of(&state.rules);
@@ -41,18 +50,15 @@ fn outbreak(host: &mut dyn ServerHost, level: LevelRef, state: &mut State, ci: u
     let (hives, guards) = {
         let w = damage::view(host, level, &mut state.cargo, &mut state.creatures);
         let open: Vec<Pos> = around.iter().copied().filter(|&p| spot::standable(&w, p)).collect();
-        let eligible = open.iter().copied().filter(|&p| spot::probe(camp, &w, p).is_some_and(|c| rule::check(&c, &rules) == rule::Verdict::Eligible)).collect();
-        let hives = event::pick_cluster(first, eligible, count, &mut rng);
+        let eligible = |p: Pos| spot::probe(camp, &w, p).is_some_and(|c| rule::check(&c, &rules) == rule::Verdict::Eligible);
+        let hives = event::pick_cluster(first, open.clone(), count, &mut rng, &eligible);
         let free = |p: Pos| !hives.contains(&p);
         let mut guards: Vec<(&'static str, [f64; 3])> = Vec::new();
         for (index, hive) in hives.iter().flat_map(|h| [h; GUARDS]).enumerate() {
             let mut near: Vec<Pos> = open.iter().copied().chain([first]).filter(|&p| free(p)).collect();
             near.sort_by_key(|p| (0..3).map(|i| (p[i] - hive[i]).pow(2)).sum::<i32>());
             let corner = near.iter().take(8).find_map(|&p| spot::wide_corner(&w, p, &free));
-            let allowed = |kind: &str| {
-                let host = w.host.borrow();
-                event_spawn_allowed(animals::mob_rule(&**host, kind).as_ref(), state.rules.mobs.get(kind))
-            };
+            let allowed = |kind: &str| spawns(&**w.host.borrow(), state, kind);
             let Some(kind) = insects::pick_kind(corner.is_some(), index, &allowed) else { continue };
             let at = match corner.filter(|_| kind == "minecraft:spider") {
                 Some(c) => [f64::from(c[0]) + 1.0, f64::from(c[1]), f64::from(c[2]) + 1.0],
@@ -101,7 +107,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State,
         if camp.infest.search_left == 0 {
             continue;
         }
-        if event::blocked(camp, peaceful(host, level), camp.raids.active.is_some(), &Settings::of(&state.rules)).is_some() {
+        if refusal(host, level, state, ci).is_some() {
             state.camps[ci].infest.search_left = 0;
             continue;
         }
@@ -128,8 +134,7 @@ pub fn cmd_event(host: &mut dyn ServerHost, source: &CommandSource) -> Answer {
             let w = damage::view(host, level, &mut state.cargo, &mut state.creatures);
             event::prune_hives(&mut state.camps[ci], |p| event::hive_gone(&w, p));
         }
-        let camp = &state.camps[ci];
-        if let Some(refusal) = event::blocked(camp, peaceful(host, level), camp.raids.active.is_some(), &Settings::of(&state.rules)) {
+        if let Some(refusal) = refusal(host, level, state, ci) {
             return Err(lang::text(&refusal.line()));
         }
         let mut seed = now ^ owner as u64;

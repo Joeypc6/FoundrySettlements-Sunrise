@@ -2474,6 +2474,7 @@
   "message.foundry_settlements.infest_peaceful": "Auf Friedlich gibt es keine Befälle.",
   "message.foundry_settlements.infest_raid": "Während eines Überfalls gibt es keinen Befall.",
   "message.foundry_settlements.infest_full": "Die Kolonie hat bereits die meisten Stöcke.",
+  "message.foundry_settlements.infest_no_insects": "Alle Stockinsekten sind ausgeschaltet.",
   "message.foundry_settlements.infest_started": "Ein Befall mit %s Stock/Stöcken hat begonnen.",
   "status.foundry_settlements.captive_alive": "Von %s entführt (am Leben)",
   "status.foundry_settlements.captive_unknown": "Von %s entführt (ungewiss)",

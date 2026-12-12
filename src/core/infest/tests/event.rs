@@ -28,15 +28,15 @@ fn day_gates_cooldown_and_switches() {
 fn forced_refusals_name_their_cause_and_cap_counts_standing_hives() {
     let rules = Settings { max_hives: 2, ..Settings::default() };
     let mut camp = camp();
-    assert_eq!(blocked(&camp, false, false, &rules), None);
-    assert_eq!(blocked(&camp, true, false, &rules), Some(Refusal::Peaceful));
-    assert_eq!(blocked(&camp, false, true, &rules), Some(Refusal::Raid));
-    assert_eq!(blocked(&camp, false, false, &Settings { enabled: false, ..rules }), Some(Refusal::Off));
+    assert_eq!(blocked(&camp, false, false, &|_| true, &rules), None);
+    assert_eq!(blocked(&camp, true, false, &|_| true, &rules), Some(Refusal::Peaceful));
+    assert_eq!(blocked(&camp, false, true, &|_| true, &rules), Some(Refusal::Raid));
+    assert_eq!(blocked(&camp, false, false, &|_| true, &Settings { enabled: false, ..rules }), Some(Refusal::Off));
     record_outbreak(&mut camp, &[[1, 2, 3], [5, 2, 3]], 1);
-    assert_eq!(blocked(&camp, false, false, &rules), Some(Refusal::Full));
+    assert_eq!(blocked(&camp, false, false, &|_| true, &rules), Some(Refusal::Full));
     prune_hives(&mut camp, |p| p == [1, 2, 3]);
     assert_eq!(standing_hives(&camp), 1);
-    assert_eq!(blocked(&camp, false, false, &rules), None);
+    assert_eq!(blocked(&camp, false, false, &|_| true, &rules), None);
 }
 
 #[test]
@@ -66,7 +66,8 @@ fn daily_roll_happens_once_and_succeeds_about_a_third_of_the_time() {
 #[test]
 fn cluster_stays_close_without_touching_and_outbreak_is_booked() {
     let candidates: Vec<_> = (-10..=10).map(|x| [x, 0, 0]).collect();
-    let hives = pick_cluster([0, 0, 0], candidates, 6, &mut Rng::new(1));
+    let hives = pick_cluster([0, 0, 0], candidates, 6, &mut Rng::new(1), &|p| p[0] >= 0);
+    assert!(hives.iter().all(|h| h[0] >= 0));
     assert!(hives.len() > 1 && hives.len() <= 6);
     for (i, a) in hives.iter().enumerate() {
         assert!(a[0].abs() <= CLUSTER_RADIUS);
@@ -83,11 +84,27 @@ fn cluster_stays_close_without_touching_and_outbreak_is_booked() {
 }
 
 #[test]
-fn guard_kinds_take_turns_and_respect_room_and_spawn_switches() {
+fn guard_kinds_take_turns_and_another_kind_takes_an_off_or_oversized_turn() {
     let all = |_: &str| true;
     let turns: Vec<_> = (0..3).map(|i| pick_kind(true, i, &all).unwrap()).collect();
     assert_eq!(turns, ["minecraft:silverfish", "minecraft:cave_spider", "minecraft:spider"]);
     assert_eq!(pick_kind(false, 2, &all), Some("minecraft:cave_spider"));
-    assert_eq!(pick_kind(false, 2, &|k| k != "minecraft:cave_spider"), Some("minecraft:silverfish"));
-    assert_eq!(pick_kind(true, 2, &|k| k != "minecraft:spider"), None);
+    for off in INSECTS {
+        for index in 0..3 {
+            let kind = pick_kind(true, index, &|k| k != off).unwrap();
+            assert_ne!(kind, off);
+        }
+    }
+    assert_eq!(pick_kind(true, 0, &|k| k == "minecraft:spider"), Some("minecraft:spider"));
+    assert_eq!(pick_kind(false, 0, &|k| k == "minecraft:spider"), None);
+}
+
+#[test]
+fn no_infestation_starts_with_every_insect_switched_off() {
+    let rules = Settings::default();
+    let camp = camp();
+    assert_eq!(blocked(&camp, false, false, &|_| false, &rules), Some(Refusal::NoInsects));
+    for only in INSECTS {
+        assert_eq!(blocked(&camp, false, false, &|k| k == only, &rules), None);
+    }
 }
