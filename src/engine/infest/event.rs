@@ -55,17 +55,19 @@ fn search(host: &mut dyn ServerHost, level: LevelRef, state: &mut State, ci: usi
             let anchor = anchors[rng.next_u64() as usize % anchors.len()];
             std::array::from_fn(|i| anchor[i] + (rng.next_u64() % 61) as i32 - 30)
         };
+        let cache = event::Cache::new(|q| spot::standable(&w, q));
+        let stands = |q: Pos| cache.get(q);
         let mut weight = |p: Pos, chosen: &[Pos]| {
-            if !spot::standable(&w, p) {
+            if !stands(p) {
                 return 0.0;
             }
-            let Some(probe) = spot::probe(camp, &w, p) else { return 0.0 };
+            let Some(probe) = spot::probe(camp, &w, p, &stands) else { return 0.0 };
             let weight = rule::weight(&probe, &rules);
             let hives: Vec<Pos> = chosen.iter().copied().chain([p]).collect();
             let allowed = |kind: &str| spawns(&**w.host.borrow(), &state.rules, kind);
-            if weight > 0.0 && event::plan_guards(&hives, &allowed, &|q| spot::standable(&w, q)).is_some() { weight } else { 0.0 }
+            if weight > 0.0 && event::plan_guards(&hives, &allowed, &stands).is_some() { weight } else { 0.0 }
         };
-        event::advance(&mut infest, count, &mut rng, &mut draw, &mut weight)
+        event::advance(&mut infest, count, &mut rng, &mut draw, &mut weight, &|| cache.spent())
     };
     state.camps[ci].infest = infest;
     let hives = match progress {
@@ -89,13 +91,15 @@ fn outbreak(host: &mut dyn ServerHost, level: LevelRef, state: &mut State, ci: u
     };
     let guards = {
         let w = damage::view(host, level, &mut state.cargo, &mut state.creatures);
-        hives.retain(|&p| spot::standable(&w, p));
+        let cache = event::Cache::new(|q| spot::standable(&w, q));
+        let stands = |q: Pos| cache.get(q);
+        hives.retain(|&p| stands(p));
         let allowed = |kind: &str| spawns(&**w.host.borrow(), &state.rules, kind);
         loop {
             if hives.is_empty() {
                 return 0;
             }
-            match event::plan_guards(&hives, &allowed, &|q| spot::standable(&w, q)) {
+            match event::plan_guards(&hives, &allowed, &stands) {
                 Some(guards) => break guards,
                 None => {
                     hives.pop();

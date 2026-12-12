@@ -8,16 +8,45 @@ use crate::core::chronicle::What;
 use crate::core::thoughts::DAY;
 use crate::core::{BlockView, Line, Pos, World};
 use crate::line;
+use std::cell::RefCell;
+use std::collections::HashMap;
 
 pub const CHANCE: f32 = 0.35;
 /// Candidate cells a search looks at in one tick.
 pub const CELLS_PER_TICK: usize = 64;
 /// Ticks a search looks for its first cell before it gives up.
 pub const SEARCH_BATCHES: u32 = 64;
+/// Cells a tick reads for standing room before its other candidates wait for the next.
+pub const STANDABLE_PER_TICK: usize = 2048;
 /// Guards each hive starts with.
 pub const GUARDS: usize = 2;
 const GUARD_RADIUS: i32 = 2;
 pub const CLUSTER_RADIUS: i32 = 6;
+
+/// Remembers each cell's answer for one tick.
+pub struct Cache<F> {
+    read: F,
+    seen: RefCell<HashMap<Pos, bool>>,
+}
+
+impl<F: Fn(Pos) -> bool> Cache<F> {
+    pub fn new(read: F) -> Self {
+        Cache { read, seen: RefCell::default() }
+    }
+
+    pub fn get(&self, p: Pos) -> bool {
+        if let Some(&known) = self.seen.borrow().get(&p) {
+            return known;
+        }
+        let answer = (self.read)(p);
+        self.seen.borrow_mut().insert(p, answer);
+        answer
+    }
+
+    pub fn spent(&self) -> bool {
+        self.seen.borrow().len() >= STANDABLE_PER_TICK
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Refusal {
@@ -133,12 +162,15 @@ pub fn finish(infest: &mut InfestState) -> Option<u128> {
 }
 
 /// One tick: first a drawn cell, then up to `count - 1` more within 6 of it, no two touching.
-/// `weight` is 0 for a cell that cannot hold a hive next to those already chosen.
-pub fn advance(infest: &mut InfestState, count: usize, rng: &mut Rng, draw: &mut dyn FnMut(&mut Rng) -> Pos, weight: &mut dyn FnMut(Pos, &[Pos]) -> f32) -> Progress {
+/// `weight` is 0 for a cell that cannot hold a hive next to those already chosen; `spent` ends a tick early.
+pub fn advance(infest: &mut InfestState, count: usize, rng: &mut Rng, draw: &mut dyn FnMut(&mut Rng) -> Pos, weight: &mut dyn FnMut(Pos, &[Pos]) -> f32, spent: &dyn Fn() -> bool) -> Progress {
     let search = &mut infest.search;
     if search.hives.is_empty() {
         let (mut total, mut chosen) = (0.0, None);
-        for _ in 0..CELLS_PER_TICK {
+        for looked in 0..CELLS_PER_TICK {
+            if looked > 0 && spent() {
+                break;
+            }
             let p = draw(rng);
             let w = weight(p, &[]);
             total += w;
@@ -158,8 +190,8 @@ pub fn advance(infest: &mut InfestState, count: usize, rng: &mut Rng, draw: &mut
             .map(|d| [first[0] + d[0], first[1] + d[1], first[2] + d[2]])
             .collect();
     } else {
-        for _ in 0..CELLS_PER_TICK {
-            if search.hives.len() >= count || search.pool.is_empty() {
+        for looked in 0..CELLS_PER_TICK {
+            if search.hives.len() >= count || search.pool.is_empty() || (looked > 0 && spent()) {
                 break;
             }
             let p = search.pool.swap_remove(rng.next_u64() as usize % search.pool.len());

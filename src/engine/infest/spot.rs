@@ -32,7 +32,7 @@ pub fn standable(w: &SunriseWorld<'_, '_>, p: Pos) -> bool {
     column(w, p) && w.sturdy_top([p[0], p[1] - 1, p[2]])
 }
 
-pub fn probe(camp: &Camp, w: &SunriseWorld<'_, '_>, p: Pos) -> Option<CellProbe> {
+pub fn probe(camp: &Camp, w: &SunriseWorld<'_, '_>, p: Pos, stands: &dyn Fn(Pos) -> bool) -> Option<CellProbe> {
     let open_side = [[1, 0], [-1, 0], [0, 1], [0, -1]].iter().any(|d| column(w, [p[0] + d[0], p[1], p[2] + d[1]]));
     let mut roof_depth = 0;
     for y in 1..=24 {
@@ -44,7 +44,7 @@ pub fn probe(camp: &Camp, w: &SunriseWorld<'_, '_>, p: Pos) -> Option<CellProbe>
     }
     let block_light = { let host = w.host.borrow(); w.level.brightness(&**host, LightLayer::Block, p)?.clamp(0, 15) as u8 };
     Some(CellProbe {
-        air_2: column(w, p), sturdy_floor: w.sturdy_top([p[0], p[1] - 1, p[2]]), wide_2x2: event::wide_corner(p, &|q| standable(w, q)).is_some(),
+        air_2: column(w, p), sturdy_floor: w.sturdy_top([p[0], p[1] - 1, p[2]]), wide_2x2: event::wide_corner(p, stands).is_some(),
         sky: w.sky_over(p)?, roof_depth, block_light, temp_c: camp.temp_at(w, p)?,
         near_structure: structures(camp).iter().any(|&q| dist2(p, q) <= 30 * 30),
         sealed_1x1x2: !open_side, near_hall: camp.hall.is_some_and(|q| dist2(p, q) < 8 * 8),
@@ -60,7 +60,7 @@ pub fn cmd_here(host: &mut dyn ServerHost, player: PlayerRef) -> Answer {
         let camp = &state.camps[i];
         let time = level.game_time(&*host).unwrap_or(0).max(0) as u64;
         let w = SunriseWorld { traversal: Default::default(), host: RefCell::new(&mut *host), level, entities: HashMap::new(), cargo: &mut state.cargo, known: RefCell::new(&mut state.creatures), uuids: HashMap::new(), hands: None, time, night: false, power: None };
-        probe(camp, &w, p).map(|p| spot::check(&p, &Settings::of(&state.rules)).line())
+        probe(camp, &w, p, &|q| standable(&w, q)).map(|p| spot::check(&p, &Settings::of(&state.rules)).line())
     }).ok_or_else(|| Box::new(tr!("message.foundry_settlements.infest_probe_unavailable", "Spot data unavailable.")))?;
     let _ = host.commands().feedback(trx!("message.foundry_settlements.infest_here", "Spot: %s", lang::text(&verdict)), false);
     Ok(1)

@@ -83,7 +83,7 @@ fn run(camp: &mut Camp, count: usize, weight: &dyn Fn(Pos, &[Pos]) -> f32) -> (P
     loop {
         let mut looked = 0;
         let mut draws = 0;
-        let progress = advance(&mut camp.infest, count, &mut rng, &mut |_| { draws += 1; drawn += 1; [drawn % 7, 0, 0] }, &mut |p, chosen| { looked += 1; weight(p, chosen) });
+        let progress = advance(&mut camp.infest, count, &mut rng, &mut |_| { draws += 1; drawn += 1; [drawn % 7, 0, 0] }, &mut |p, chosen| { looked += 1; weight(p, chosen) }, &|| false);
         most = most.max(looked).max(draws);
         ticks += 1;
         assert!(ticks < 200, "search never ends");
@@ -175,4 +175,31 @@ fn no_infestation_starts_with_every_insect_switched_off() {
     for only in INSECTS {
         assert_eq!(blocked(&camp, false, false, &|k| k == only, &rules), None);
     }
+}
+
+#[test]
+fn a_cramped_floor_is_read_once_per_cell_and_a_spent_tick_carries_on() {
+    let calls = std::cell::Cell::new(0);
+    let asked = std::cell::Cell::new(0);
+    let read = |p: Pos| {
+        calls.set(calls.get() + 1);
+        p[1] == 0 && p[2] == 0 && p[0] % 2 != 0
+    };
+    let cache = Cache::new(read);
+    let stands = |p: Pos| {
+        asked.set(asked.get() + 1);
+        cache.get(p)
+    };
+    let hives: Vec<Pos> = (0..6).map(|i| [i * 2, 0, 0]).collect();
+    let first = plan_guards(&hives, &|_| true, &stands);
+    let reads = calls.get();
+    assert!(asked.get() > 5 * reads, "{} calls, {reads} reads", asked.get());
+    assert_eq!(plan_guards(&hives, &|_| true, &stands), first);
+    assert_eq!(calls.get(), reads);
+
+    let mut camp = camp();
+    begin(&mut camp, 1).unwrap();
+    let mut looked = 0;
+    let progress = advance(&mut camp.infest, 6, &mut Rng::new(1), &mut |_| [0, 0, 0], &mut |_, _| { looked += 1; 0.0 }, &|| true);
+    assert_eq!((progress, looked), (Progress::Searching, 1));
 }
