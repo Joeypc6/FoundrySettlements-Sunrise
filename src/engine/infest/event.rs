@@ -9,7 +9,7 @@ use crate::engine::animals::{self, table};
 use crate::engine::commands::{Answer, player_of};
 use crate::engine::state::{State, with_state};
 use crate::engine::{damage, lang};
-use crate::tr;
+use crate::{tr, trx};
 use mod_api::*;
 
 /// Guards each hive starts with.
@@ -90,7 +90,7 @@ fn outbreak(host: &mut dyn ServerHost, level: LevelRef, state: &mut State, ci: u
     }
     let camp = &state.camps[ci];
     let way = lang::text(&fire_fighting::direction(camp.hall.unwrap_or(camp.center), placed[0]));
-    let message = tr!("message.foundry_settlements.infest_event", "An infestation! Insects are coming out of the rock %s of %s.", way, camp.name.clone());
+    let message = trx!("message.foundry_settlements.infest_event", "An infestation! Insects are coming out of the rock %s of %s.", way, lang::lit(camp.name.clone()));
     crate::engine::tell(host, camp, || message.clone());
     placed.len()
 }
