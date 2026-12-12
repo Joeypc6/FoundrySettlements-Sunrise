@@ -198,7 +198,6 @@ fn assert_heals_as(camp: &mut Camp, m: &mut Mock, i: usize, rest: Rest) {
 }
 
 #[test]
-#[ignore = "#504 follow-up: free_bed_at does not see who lies in an unowned vanilla bed"]
 fn a_second_patient_is_not_laid_on_an_occupied_vanilla_bed() {
     let mut m = Mock::default();
     let (mut camp, first) = ward(&mut m);
@@ -209,7 +208,6 @@ fn a_second_patient_is_not_laid_on_an_occupied_vanilla_bed() {
 }
 
 #[test]
-#[ignore = "#504 follow-up: table_of knows no bed for a patient in an unowned vanilla bed"]
 fn a_patient_in_an_unowned_vanilla_bed_can_be_operated_on() {
     let mut m = Mock::default();
     let (mut camp, id) = ward(&mut m);
@@ -219,6 +217,58 @@ fn a_patient_in_an_unowned_vanilla_bed_can_be_operated_on() {
         camp.operation_setting(0, i, Medicine::None, &m).bed,
         TableBed::None
     );
+}
+
+#[test]
+fn an_occupied_vanilla_bed_is_free_again_once_its_patient_leaves() {
+    let mut m = Mock::default();
+    let (mut camp, first) = ward(&mut m);
+    carry(&mut camp, &mut m, first, SetDown::Bed(BED));
+    let second = down(&mut camp, &mut m, 0);
+    carry(&mut camp, &mut m, second, SetDown::Bed(BED));
+    assert_eq!(m.laid, vec![(first, BED)]);
+    carry(&mut camp, &mut m, first, SetDown::Elsewhere);
+    carry(&mut camp, &mut m, second, SetDown::Bed(BED));
+    assert_eq!(m.laid, vec![(first, BED), (second, BED)]);
+    assert_eq!(patient(&camp, first).bed, None);
+    assert_eq!(patient(&camp, second).bed, None);
+}
+
+#[test]
+fn a_woken_patient_no_longer_occupies_the_vanilla_bed() {
+    let mut m = Mock::default();
+    let (mut camp, first) = ward(&mut m);
+    carry(&mut camp, &mut m, first, SetDown::Bed(BED));
+    let i = camp.index(first).unwrap();
+    camp.colonists[i].asleep = false;
+    let second = down(&mut camp, &mut m, 0);
+    carry(&mut camp, &mut m, second, SetDown::Bed(BED));
+    assert_eq!(m.laid, vec![(first, BED), (second, BED)]);
+}
+
+#[test]
+fn surgery_finds_no_stale_table_after_the_patient_leaves_the_vanilla_bed() {
+    let mut m = Mock::default();
+    let (mut camp, id) = ward(&mut m);
+    carry(&mut camp, &mut m, id, SetDown::Bed(BED));
+    let i = camp.index(id).unwrap();
+    assert_eq!(camp.operation_setting(0, i, Medicine::None, &m).bed, TableBed::Bed);
+    carry(&mut camp, &mut m, id, SetDown::Elsewhere);
+    camp.colonists[i].asleep = true;
+    assert_eq!(camp.operation_setting(0, i, Medicine::None, &m).bed, TableBed::None);
+}
+
+#[test]
+fn a_hospital_bed_is_held_by_its_patient_not_by_an_old_claim() {
+    let mut m = Mock::default();
+    let (mut camp, id) = ward(&mut m);
+    camp.colonists[0].sickbed = Some(SICKBED);
+    carry(&mut camp, &mut m, id, SetDown::Bed(SICKBED));
+    assert!(m.laid.is_empty());
+    camp.colonists[0].sickbed = None;
+    camp.colonists[0].bed = Some(SICKBED);
+    carry(&mut camp, &mut m, id, SetDown::Bed(SICKBED));
+    assert_eq!(m.laid, vec![(id, SICKBED)]);
 }
 
 #[test]
