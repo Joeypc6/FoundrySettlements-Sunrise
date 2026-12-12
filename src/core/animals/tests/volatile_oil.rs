@@ -75,3 +75,13 @@ fn puddles_wait_then_light_once_or_give_up() {
     puddles.step(121, |c| { asked.push(c); true });
     assert!(asked.is_empty());
 }
+
+#[test]
+fn only_a_fuel_puddle_is_lit() {
+    use crate::core::filth::Kind;
+    assert!(volatile_oil::is_fuel_puddle(Some((Kind::Fuel, 1))));
+    for kind in Kind::ALL.into_iter().filter(|k| *k != Kind::Fuel) {
+        assert!(!volatile_oil::is_fuel_puddle(Some((kind, 1))), "{kind:?}");
+    }
+    assert!(!volatile_oil::is_fuel_puddle(None));
+}

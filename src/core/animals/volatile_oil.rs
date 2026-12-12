@@ -1,7 +1,7 @@
 //! Volatile Oil (spec 9C). F1.
 
 use super::Settings;
-use crate::core::Pos;
+use crate::core::{Pos, filth};
 use std::collections::{HashMap, HashSet, VecDeque};
 
 /// The item's one spelling in code (spec Naming).
@@ -67,6 +67,11 @@ pub fn puddle_cells(at: [f64; 3], radius: f32) -> Vec<Pos> {
         .flat_map(|x| span(at[2]).map(move |z| [x, y, z]))
         .filter(|c| (f64::from(c[0]) + 0.5 - at[0]).hypot(f64::from(c[2]) + 0.5 - at[2]) <= r)
         .collect()
+}
+
+/// Only a fuel puddle may be lit: lighting any other filth would set its neighbours alight.
+pub fn is_fuel_puddle(filth: Option<(filth::Kind, u8)>) -> bool {
+    matches!(filth, Some((filth::Kind::Fuel, _)))
 }
 
 /// Fuel puddles waiting to be written and lit.

@@ -1,6 +1,6 @@
 //! Volatile oil: the item and its blast. Filled by F1.
 
-use crate::core::animals::{Settings, volatile_oil::{Fuses, OilItems, Puddles, VOLATILE_OIL, puddle_cells}};
+use crate::core::animals::{Settings, volatile_oil::{Fuses, OilItems, Puddles, VOLATILE_OIL, is_fuel_puddle, puddle_cells}};
 use crate::core::{filth, fire::{Cause, MIN_SIZE}};
 use crate::engine::state::State;
 use mod_api::*;
@@ -121,8 +121,11 @@ fn spill(state: &mut State, at: [f64; 3], radius: f32, now: u64) {
 fn light_puddles(host: &mut dyn ServerHost, level: LevelRef, state: &mut State, now: u64) {
     let Some(mut puddles) = PUDDLES.lock().unwrap_or_else(|e| e.into_inner()).take() else { return };
     puddles.step(now, |cell| {
-        let fuel = level.block_state(&*host, cell).and_then(|s| s.block().id(&*host)) == Some(filth::BLOCK);
-        fuel && crate::engine::fire::ignite_in_colony(host, level, state, cell, MIN_SIZE, Cause::Spark)
+        let found = level.block_state(&*host, cell).and_then(|s| {
+            let id = s.block().id(&*host)?;
+            crate::engine::filth::read(&*host, s, id)
+        });
+        is_fuel_puddle(found) && crate::engine::fire::ignite_in_colony(host, level, state, cell, MIN_SIZE, Cause::Spark)
     });
     *PUDDLES.lock().unwrap_or_else(|e| e.into_inner()) = Some(puddles);
 }
