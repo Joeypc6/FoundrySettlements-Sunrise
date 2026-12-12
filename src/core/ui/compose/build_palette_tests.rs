@@ -115,7 +115,7 @@ impl Card {
                 let Cmd::Text { text, at, .. } = cmd else {
                     continue;
                 };
-                if self.pages.len() > 1 && at[1] == self.rect[1] + self.rect[3] - 15.0 {
+                if self.pages.len() > 1 && at[1] == self.rect[1] + self.rect[3] - 19.0 {
                     continue;
                 }
                 match rows.last_mut() {
@@ -990,9 +990,9 @@ fn translated_catalogue_names_reach_caption_and_card() {
 
 #[test]
 fn card_text_and_icons_stay_clear_of_the_paper_border() {
-    // The paper texture draws its border about 6 px inside the card at full card width.
+    // The paper texture draws its border inside the card, up to about 8 px in.
     const SIDE: f32 = 10.0;
-    const BOTTOM: f32 = 6.0;
+    const BOTTOM: f32 = 10.0;
     let materials = (0..30)
         .map(|i| material(&format!("{LONG_NAME} {i}"), 0, 999 + i))
         .collect();
@@ -1055,6 +1055,121 @@ fn card_text_and_icons_stay_clear_of_the_paper_border() {
                 state.scroll(1);
             }
             assert!(size_seen, "{lang} {viewport:?}: no size line");
+        }
+    }
+}
+
+fn shipped(lang: &str) -> std::collections::HashMap<String, String> {
+    let path = format!(
+        "{}/assets/foundry_settlements/lang/{lang}.json",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+}
+
+#[test]
+fn tool_tiles_show_a_card_that_covers_no_tile() {
+    let mut p = palette(&entry("Mauer", Vec::new()), 40);
+    for (at, kind) in [
+        BuildTileKind::Cancel,
+        BuildTileKind::Deconstruct,
+        BuildTileKind::RemoveZone,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        p.tiles[at] = entry(["Abbrechen", "Abreißen", "Zone entfernen"][at], Vec::new());
+        p.tiles[at].kind = kind;
+        p.tiles[at].tip = Some(Txt::lit("Klicke auf Bauwerke, um sie abzureißen"));
+        p.tiles[at].size = None;
+        p.tiles[at].work_spot = false;
+    }
+    for viewport in [[321.0, 241.0], [420.0, 244.0]] {
+        let base = compose(&p, 0, 0, viewport, &env([-1.0, -1.0]));
+        for (index, rect, _) in tile_hits(&base).into_iter().filter(|(i, ..)| *i < 3) {
+            let pointer = [rect[0] + rect[2] / 2.0, rect[1] + rect[3] / 2.0];
+            let mut state = HoverScroll::default();
+            let frame = compose_with_hover(&p, 0, 0, viewport, &env(pointer), &mut state);
+            assert!(
+                !frame.cmds.iter().any(|cmd| matches!(cmd, Cmd::Tooltip(_))),
+                "{viewport:?} tile {index}: tooltip over the pointer"
+            );
+            let [x, y, width, height] = state.card_rect;
+            assert!(
+                width > 0.0
+                    && x >= 0.0
+                    && y >= 0.0
+                    && x + width <= viewport[0]
+                    && y + height <= viewport[1],
+                "{viewport:?} tile {index}: {:?}",
+                state.card_rect
+            );
+            assert!(
+                base.hits
+                    .iter()
+                    .all(|hit| !overlaps(state.card_rect, hit.rect)),
+                "{viewport:?} tile {index}: card covers a click target"
+            );
+            assert!(
+                frame
+                    .cmds
+                    .iter()
+                    .any(|cmd| matches!(cmd, Cmd::Text { text, .. } if text.starts_with("Klicke"))),
+                "{viewport:?} tile {index}: tip missing"
+            );
+        }
+    }
+}
+
+#[test]
+fn every_caption_keeps_the_tile_bottom_padding() {
+    // The tile's paper border reaches about 4 px up from the tile's bottom edge.
+    const BOTTOM: f32 = 5.0;
+    for lang in ["en_us", "de_de"] {
+        let dict = shipped(lang);
+        let tr = |key: &str| dict.get(key).cloned();
+        let mut keys: Vec<_> = dict
+            .keys()
+            .filter(|key| key.starts_with("block.foundry_settlements."))
+            .collect();
+        keys.sort();
+        assert!(keys.iter().any(|key| key.ends_with(".hut_warden")));
+        let mut p = palette(&entry("Mauer", Vec::new()), keys.len());
+        for (tile, key) in p.tiles[2..].iter_mut().zip(keys) {
+            tile.title = Txt::key(key.as_str());
+        }
+        for viewport in [[321.0, 241.0], [420.0, 244.0], [642.0, 482.0]] {
+            let quiet = Env {
+                measure: &mc_measure,
+                tr: &tr,
+                pointer: [-1.0, -1.0],
+                pressed: None,
+            };
+            let max = compose(&p, 0, usize::MAX, viewport, &quiet).scroll;
+            for scroll in 0..=max {
+                let frame = compose(&p, 0, scroll, viewport, &quiet);
+                for (index, rect, _) in tile_hits(&frame) {
+                    let captions: Vec<_> = frame
+                        .cmds
+                        .iter()
+                        .filter_map(|cmd| match cmd {
+                            Cmd::Text {
+                                text, at, scale, ..
+                            } if inside(rect, *at) => Some((text, at, *scale)),
+                            _ => None,
+                        })
+                        .collect();
+                    assert!(!captions.is_empty(), "{lang} {viewport:?} tile {index}");
+                    for (text, at, scale) in captions {
+                        assert!(
+                            at[0] >= rect[0]
+                                && at[0] + mc_measure(text) * scale <= rect[0] + rect[2]
+                                && at[1] + 9.0 * scale <= rect[1] + rect[3] - BOTTOM + 0.01,
+                            "{lang} {viewport:?} tile {index}: {text} at {at:?} in {rect:?}"
+                        );
+                    }
+                }
+            }
         }
     }
 }
