@@ -30,7 +30,7 @@ fn unloaded_animals_remain_visible_but_controls_are_disabled() {
     let (view, _) = build::view(&camp, Screen::Animals(0), camp.owner, &Live::default(), 0).unwrap();
     let Body::Letter(paper) = view.body else { panic!("paper page") };
     assert!(paper.rows.iter().any(|r| matches!(r, Row::Header(_))));
-    assert_eq!(paper.rows.iter().filter(|r| matches!(r, Row::Button { enabled: false, .. })).count(), 2);
+    assert_eq!(paper.rows.iter().filter(|r| matches!(r, Row::Button { enabled: false, .. })).count(), 3);
 }
 
 #[test]
@@ -181,4 +181,22 @@ fn first_pen_limit_starts_at_the_adults_it_holds() {
     }
     apply(&mut camp, Screen::Animals(2), &AnimalClick::PenMax { zone: 3, up: true });
     assert_eq!(camp.pens[&3].max_adults, 5);
+}
+
+#[test]
+fn herd_row_opens_the_animal_window_only_while_loaded() {
+    use super::super::ui_tab::HerdLive;
+    let mut camp = Camp::new(7, "Test", [0, 64, 0]);
+    camp.colony_id = 1;
+    let data = AnimalData { owner: Some(Owner::Colony(1)), ..Default::default() };
+    camp.herd.push(HerdAnimal { uuid: 42, data: data.clone(), ..Default::default() });
+    let open = Click::Open(Screen::Animal(42));
+    let enabled = |live: &Live| {
+        let (view, targets) = build::view(&camp, Screen::Animals(0), camp.owner, live, 0).unwrap();
+        let Body::Letter(paper) = view.body else { panic!("paper page") };
+        let at = targets.rows.iter().position(|c| *c == open).expect("open row");
+        matches!(paper.rows[at], Row::Button { enabled: true, .. })
+    };
+    assert!(!enabled(&Live::default()));
+    assert!(enabled(&Live { herd: vec![HerdLive { uuid: 42, baby: None, health: None, data: data.clone() }], ..Default::default() }));
 }
