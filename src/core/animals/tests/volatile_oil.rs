@@ -1,6 +1,9 @@
 //! `animals_tests::volatile_oil`.
 
 use crate::core::animals::{Settings, volatile_oil};
+use crate::core::animals::volatile_oil::{Source, fire_allowed, may_burn, thrower_uuid};
+use crate::core::camp::Camp;
+use crate::core::claims::Claim;
 
 #[test]
 fn fuel_and_blast_boundaries() {
@@ -19,13 +22,13 @@ fn ignition_consumes_each_entity_and_fires_only_once() {
     let rules = Settings::default();
     assert!(fuses.reserve(7, 64, &rules));
     assert!(!fuses.reserve(7, 64, &rules));
-    assert!(fuses.finish(7, [1.0, 2.0, 3.0], 64, 100, &rules, true));
-    assert!(!fuses.finish(7, [1.0, 2.0, 3.0], 64, 100, &rules, true));
+    assert!(fuses.finish(7, [1.0, 2.0, 3.0], 64, 100, &rules, true, Source::Thrown(None)));
+    assert!(!fuses.finish(7, [1.0, 2.0, 3.0], 64, 100, &rules, true, Source::Thrown(None)));
     assert!(!fuses.reserve(7, 64, &rules));
     assert!(fuses.reserve(8, 1, &rules));
-    assert!(!fuses.finish(8, [0.0; 3], 1, 100, &rules, false));
+    assert!(!fuses.finish(8, [0.0; 3], 1, 100, &rules, false, Source::Thrown(None)));
     assert!(fuses.reserve(8, 1, &rules));
-    assert!(!fuses.finish(8, [0.0; 3], 1, 100, &rules, false));
+    assert!(!fuses.finish(8, [0.0; 3], 1, 100, &rules, false, Source::Thrown(None)));
     assert!(fuses.due(127).is_empty());
     assert_eq!(fuses.due(160).len(), 1);
     assert!(fuses.due(200).is_empty());
@@ -84,4 +87,52 @@ fn only_a_fuel_puddle_is_lit() {
         assert!(!volatile_oil::is_fuel_puddle(Some((kind, 1))), "{kind:?}");
     }
     assert!(!volatile_oil::is_fuel_puddle(None));
+}
+
+fn protected() -> (Vec<Claim>, u128, u128) {
+    let mut camp = Camp::new(1, "Home", [0, 64, 0]);
+    camp.permissions.set_rank(2, crate::core::permissions::Rank::Officer);
+    let other = Camp::new(3, "Other", [1000, 64, 0]);
+    (vec![Claim::of(&camp), Claim::of(&other)], 2, 9)
+}
+
+#[test]
+fn a_stranger_burns_nothing_in_a_claim_but_a_member_does() {
+    let (claims, member, stranger) = protected();
+    let inside = [0, 64, 0];
+    assert!(!may_burn(&claims, Source::Thrown(Some(stranger)), inside, false));
+    assert!(!may_burn(&claims, Source::Thrown(None), inside, false));
+    assert!(may_burn(&claims, Source::Thrown(Some(member)), inside, false));
+    assert!(may_burn(&claims, Source::Thrown(Some(1)), inside, false));
+    assert!(may_burn(&claims, Source::Thrown(Some(stranger)), inside, true));
+    let wild = [500, 64, 0];
+    assert!(may_burn(&claims, Source::Thrown(Some(stranger)), wild, false));
+    assert!(may_burn(&claims, Source::Thrown(None), wild, false));
+}
+
+#[test]
+fn stored_oil_burns_only_the_claim_that_stored_it() {
+    let (claims, ..) = protected();
+    assert!(may_burn(&claims, Source::Stored([1, 64, 1]), [0, 64, 0], false));
+    assert!(!may_burn(&claims, Source::Stored([1, 64, 1]), [1000, 64, 0], false));
+    assert!(!may_burn(&claims, Source::Stored([500, 64, 0]), [0, 64, 0], false));
+}
+
+#[test]
+fn each_disabled_setting_leaves_no_fire() {
+    assert!(fire_allowed(true, 128, true));
+    assert!(fire_allowed(true, -1, true));
+    assert!(!fire_allowed(false, 128, true));
+    assert!(!fire_allowed(true, 0, true));
+    assert!(!fire_allowed(true, 128, false));
+    let rules = Settings { volatile_oil_explodes: false, ..Settings::default() };
+    assert!(!volatile_oil::Fuses::default().ignite(1, [0.0; 3], 64, 0, &rules, Source::Thrown(None)));
+}
+
+#[test]
+fn the_saved_thrower_reads_back_as_a_uuid() {
+    let uuid = 0x0123_4567_89ab_cdef_fedc_ba98_7654_3210u128;
+    let ints = [96, 64, 32, 0].map(|shift| (uuid >> shift) as u32 as i32);
+    assert_eq!(thrower_uuid(&ints), Some(uuid));
+    assert_eq!(thrower_uuid(&ints[..3]), None);
 }

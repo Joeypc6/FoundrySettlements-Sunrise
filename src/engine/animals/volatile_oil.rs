@@ -1,6 +1,7 @@
 //! Volatile oil: the item and its blast. Filled by F1.
 
-use crate::core::animals::{Settings, volatile_oil::{Fuses, OilItems, Puddles, VOLATILE_OIL, is_fuel_puddle, puddle_cells}};
+use crate::core::animals::{Settings, volatile_oil::{Fuses, OilItems, Puddles, Source, VOLATILE_OIL, fire_allowed, is_fuel_puddle, may_burn, puddle_cells, thrower_uuid}};
+use crate::core::claims::Claim;
 use crate::core::{filth, fire::{Cause, MIN_SIZE}};
 use crate::engine::state::State;
 use mod_api::*;
@@ -20,7 +21,7 @@ pub fn burned_stack(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3], c
     let at = [f64::from(pos[0]) + 0.5, f64::from(pos[1]) + 0.5, f64::from(pos[2]) + 0.5];
     let now = level.game_time(&*host).unwrap_or(0).max(0) as u64;
     let id = CONTAINER_SEQ.fetch_add(1, Ordering::Relaxed);
-    if FUSES.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(Fuses::default).ignite(id, at, count, now, &Settings::default()) {
+    if FUSES.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(Fuses::default).ignite(id, at, count, now, &Settings::default(), Source::Stored(pos)) {
         level.play_sound(host, "minecraft:entity.tnt.primed", at, SoundSource::Blocks, 1.0, 1.0, None);
     }
 }
@@ -91,26 +92,52 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State,
         if !burning && !exposed.contains(&id) { continue; }
         let reserved = FUSES.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(Fuses::default).reserve(u64::from(id), n, &rules);
         if !reserved { continue; }
+        let source = Source::Thrown(thrower(host, entity));
         let removed = entity.discard(host);
         let ignited = FUSES.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(Fuses::default)
-            .finish(u64::from(id), at, n, now, &rules, removed);
+            .finish(u64::from(id), at, n, now, &rules, removed, source);
         if ignited {
             left(id);
             level.play_sound(host, "minecraft:entity.tnt.primed", at, SoundSource::Blocks, 1.0, 1.0, None);
         }
     }
     let due = FUSES.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(Fuses::default).due(now);
-    for (at, radius) in due.into_iter().filter(|_| rules.volatile_oil_explodes) {
-        let _ = level.explode(host, None, at, radius / 2.0, true, ExplosionInteraction::Mob, ExplosionSettings::default());
-        spill(state, at, radius, now);
+    let claims: Vec<Claim> = if due.is_empty() { Vec::new() } else { state.camps.iter().map(Claim::of).collect() };
+    let burns = !due.is_empty() && fire_setting(&*host, state.rules.fire_spread);
+    for (at, radius, source) in due.into_iter().filter(|_| rules.volatile_oil_explodes) {
+        let bypass = matches!(source, Source::Thrown(Some(p)) if crate::engine::townhall::op_bypass(&*host, p));
+        let cells = puddle_cells(at, radius);
+        let allowed = cells.iter().all(|c| may_burn(&claims, source, *c, bypass));
+        let interaction = if allowed { ExplosionInteraction::Mob } else { ExplosionInteraction::None };
+        let _ = level.explode(host, None, at, radius / 2.0, allowed && burns, interaction, ExplosionSettings::default());
+        if burns {
+            let open = cells.into_iter().filter(|c| may_burn(&claims, source, *c, bypass));
+            spill(state, open, now);
+        }
     }
     light_puddles(host, level, state, now);
 }
 
+fn thrower(host: &mut dyn ServerHost, item: EntityRef) -> Option<u128> {
+    match item.nbt(host)?.get(&JavaString::from("Thrower")) {
+        Some(Tag::IntArray(ints)) => thrower_uuid(ints),
+        _ => None,
+    }
+}
+
+fn fire_setting(host: &dyn ServerHost, fire_spread: bool) -> bool {
+    let griefing = !matches!(host.game_rule("minecraft:mob_griefing"), Ok(GameRuleValue::Bool(false)));
+    let radius = match host.game_rule("minecraft:fire_spread_radius_around_player") {
+        Ok(GameRuleValue::Int(n)) => n,
+        _ => -1,
+    };
+    fire_allowed(griefing, radius, fire_spread)
+}
+
 /// The blast's fuel, on colony land only: that is where Foundry's filth and fire live.
-fn spill(state: &mut State, at: [f64; 3], radius: f32, now: u64) {
+fn spill(state: &mut State, cells: impl Iterator<Item = [i32; 3]>, now: u64) {
     let mut puddles = PUDDLES.lock().unwrap_or_else(|e| e.into_inner());
-    for cell in puddle_cells(at, radius) {
+    for cell in cells {
         if state.camps.iter_mut().any(|camp| camp.defer_filth(cell, filth::Kind::Fuel, 1)) {
             puddles.get_or_insert_with(Puddles::default).add(cell, now);
             state.dirty = true;
