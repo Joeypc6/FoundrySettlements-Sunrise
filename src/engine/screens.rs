@@ -290,6 +290,11 @@ fn with_camp<R>(host: &mut dyn ServerHost, camp_id: &CampKey, screen: Screen, vi
                 live.stock_entries = crate::core::stock::aggregate(&camp, &w, false);
             }
         }
+        let graveyard = matches!(screen, Screen::Hut(wp) | Screen::HutTab(wp, _) if camp.workplaces.iter().any(|p| p.id == wp && p.building_id() == "graveyard"));
+        if graveyard || matches!(screen, Screen::Corpse(_) | Screen::Memorials) {
+            let serum = crate::core::revival::SERUM_ITEM;
+            live.stock.insert(serum.to_owned(), camp.stock(&w, serum));
+        }
         if matches!(screen, Screen::StockStorage(_)) {
             let mut seen = std::collections::BTreeSet::new();
             for &pos in camp.colony_chests.known.iter().chain(camp.rt.stockpiles.iter()) {
