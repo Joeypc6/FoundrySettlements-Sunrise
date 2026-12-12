@@ -4,7 +4,7 @@ use super::*;
 fn unknowns_remain_distinct_from_known_empty_and_zero() {
     assert_ne!(
         Metadata::Unknown,
-        Metadata::Known {
+        Metadata::Exact {
             components: None,
             damage: None
         }
@@ -36,7 +36,7 @@ fn unknowns_remain_distinct_from_known_empty_and_zero() {
 
 #[test]
 fn graph_preserves_alternatives_metadata_and_generation() {
-    let metadata = Metadata::Known {
+    let metadata = Metadata::Exact {
         components: Some(Nbt::Compound(vec![])),
         damage: Some(0),
     };
@@ -99,16 +99,78 @@ fn graph_preserves_alternatives_metadata_and_generation() {
     );
     assert_ne!(
         metadata,
-        Metadata::Known {
+        Metadata::Exact {
             components: None,
             damage: Some(0)
         }
     );
     assert_ne!(
         metadata,
-        Metadata::Known {
+        Metadata::Exact {
             components: Some(Nbt::Compound(vec![])),
             damage: None
         }
     );
+}
+
+fn graph(generation: u64) -> RecipeGraph {
+    RecipeGraph { generation, recipes: vec![], diagnostics: vec![] }
+}
+
+fn snapshot(generation: u64) -> TagSnapshot {
+    TagSnapshot::new(generation, HashMap::from([
+        ("test:metals".into(), TagMembership::Members(vec!["test:iron".into()])),
+        ("test:empty".into(), TagMembership::Members(vec![])),
+        ("test:missing".into(), TagMembership::Missing),
+        ("test:unavailable".into(), TagMembership::Unavailable),
+    ]), HashMap::from([("test:coolants".into(), TagMembership::Members(vec!["test:water".into()]))]))
+}
+
+#[test]
+fn identities_and_metadata_preserve_constraints() {
+    let id_only = Metadata::IdOnly;
+    let exact_empty = Metadata::Exact { components: None, damage: None };
+    assert_ne!(id_only, exact_empty);
+    assert_ne!(id_only, Metadata::Unknown);
+    assert_ne!(exact_empty, Metadata::Unknown);
+    assert_ne!(exact_empty, Metadata::Exact { components: None, damage: Some(0) });
+    let item = Ingredient::Item { id: "test:machine".into(), metadata: id_only.clone() };
+    let fluid = Ingredient::Fluid { id: "test:machine".into(), metadata: id_only };
+    assert_ne!(item, fluid);
+    let recipe = Recipe { id: "test:recipe".into(), kind: "test:kind".into(), inputs: None, outputs: None, station: Some(BlockId("test:machine".into())), time_ticks: None, energy: None };
+    assert_ne!(recipe.station, Some(BlockId("test:other".into())));
+    assert_ne!(recipe.station, None);
+}
+
+#[test]
+fn tag_resolution_uses_current_generation_and_distinct_states() {
+    let mut registry = RecipeRegistry::new(graph(1), snapshot(1)).unwrap();
+    assert_eq!(registry.resolve_item_tag(1, "test:metals"), Ok(&TagMembership::Members(vec!["test:iron".into()])));
+    assert_eq!(registry.resolve_item_tag(1, "test:empty"), Ok(&TagMembership::Members(vec![])));
+    assert_eq!(registry.resolve_item_tag(1, "test:missing"), Ok(&TagMembership::Missing));
+    assert_eq!(registry.resolve_item_tag(1, "test:unavailable"), Ok(&TagMembership::Unavailable));
+    assert_eq!(registry.resolve_item_tag(1, "test:uncaptured"), Ok(&TagMembership::Unavailable));
+    assert_eq!(registry.resolve_fluid_tag(1, "test:coolants"), Ok(&TagMembership::Members(vec!["test:water".into()])));
+    assert_eq!(registry.resolve_item_tag(1, "test:coolants"), Ok(&TagMembership::Unavailable));
+    let retained = registry.graph().clone();
+    assert_eq!(registry.publish(graph(2), snapshot(1)), Err(GenerationError::Mismatch));
+    assert_eq!(registry.publish(graph(1), snapshot(1)), Err(GenerationError::NonIncreasing));
+    registry.publish(graph(2), snapshot(2)).unwrap();
+    assert_eq!(registry.resolve_item_tag(retained.generation, "test:metals"), Err(GenerationError::Mismatch));
+    assert_eq!(registry.resolve_item_tag(2, "test:missing"), Ok(&TagMembership::Missing));
+}
+
+#[test]
+fn debit_is_gross_and_unknowns_block_proof() {
+    let registry = RecipeRegistry::new(graph(1), snapshot(1)).unwrap();
+    let input = Input { ingredient: Ingredient::Item { id: "test:iron".into(), metadata: Metadata::IdOnly }, amount: Some(3), consumption: Consumption::Consumed };
+    assert_eq!(registry.checked_debit(1, &input), Ok(Debit::Gross(3)));
+    assert_eq!(registry.checked_debit(1, &Input { consumption: Consumption::Reusable, ..input.clone() }), Ok(Debit::Reusable(3)));
+    assert_eq!(registry.checked_debit(1, &Input { consumption: Consumption::Unknown, ..input.clone() }), Ok(Debit::Unknown));
+    assert_eq!(registry.checked_debit(1, &Input { amount: None, ..input.clone() }), Ok(Debit::Unknown));
+    for ingredient in [Ingredient::Unknown, Ingredient::Item { id: "test:iron".into(), metadata: Metadata::Unknown }, Ingredient::ItemTag("test:missing".into()), Ingredient::ItemTag("test:unavailable".into()), Ingredient::FluidTag("test:uncaptured".into()), Ingredient::AnyOf(vec![input.ingredient.clone(), Ingredient::Unknown])] {
+        assert_eq!(registry.checked_debit(1, &Input { ingredient, ..input.clone() }), Ok(Debit::Unknown));
+    }
+    assert_eq!(registry.checked_debit(1, &Input { ingredient: Ingredient::ItemTag("test:metals".into()), ..input.clone() }), Ok(Debit::Gross(3)));
+    assert_eq!(registry.checked_debit(0, &input), Err(GenerationError::Mismatch));
 }

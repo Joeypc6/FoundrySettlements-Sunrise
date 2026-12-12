@@ -1,5 +1,7 @@
 //! Data-only snapshot of the server's recipe graph.
 
+use std::collections::HashMap;
+
 /// NBT values retain Java UTF-16 code units and floating-point bit patterns.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Nbt {
@@ -33,20 +35,24 @@ pub struct Recipe {
     pub kind: String,
     pub inputs: Option<Vec<Input>>,
     pub outputs: Option<Vec<Output>>,
-    pub station: Option<Ingredient>,
+    pub station: Option<BlockId>,
     pub time_ticks: Option<u64>,
     pub energy: Option<u64>,
 }
 
-/// An exact stack's component patch and damage, or unavailable metadata.
+/// Exact fields with None mean known absence; Unknown means metadata was not verified.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Metadata {
     Unknown,
-    Known {
+    IdOnly,
+    Exact {
         components: Option<Nbt>,
         damage: Option<u32>,
     },
 }
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct BlockId(pub String);
 
 /// Identity and any stack metadata that constrains it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -91,6 +97,113 @@ pub struct Output {
     pub ingredient: Ingredient,
     pub amount: Option<u64>,
     pub chance: Option<f64>,
+}
+
+/// An immutable tag result captured with the recipe graph.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TagMembership {
+    Members(Vec<String>),
+    Missing,
+    Unavailable,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TagSnapshot {
+    generation: u64,
+    item_tags: HashMap<String, TagMembership>,
+    fluid_tags: HashMap<String, TagMembership>,
+}
+
+impl TagSnapshot {
+    pub fn new(
+        generation: u64,
+        item_tags: HashMap<String, TagMembership>,
+        fluid_tags: HashMap<String, TagMembership>,
+    ) -> Self {
+        Self { generation, item_tags, fluid_tags }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GenerationError {
+    Mismatch,
+    NonIncreasing,
+}
+
+/// Owns the currently published graph and its immutable tag snapshot.
+pub struct RecipeRegistry {
+    graph: RecipeGraph,
+    tags: TagSnapshot,
+}
+
+impl RecipeRegistry {
+    pub fn new(graph: RecipeGraph, tags: TagSnapshot) -> Result<Self, GenerationError> {
+        if graph.generation != tags.generation {
+            return Err(GenerationError::Mismatch);
+        }
+        Ok(Self { graph, tags })
+    }
+
+    pub fn publish(&mut self, graph: RecipeGraph, tags: TagSnapshot) -> Result<(), GenerationError> {
+        if graph.generation != tags.generation {
+            return Err(GenerationError::Mismatch);
+        }
+        if graph.generation <= self.graph.generation {
+            return Err(GenerationError::NonIncreasing);
+        }
+        self.graph = graph;
+        self.tags = tags;
+        Ok(())
+    }
+
+    pub fn graph(&self) -> &RecipeGraph {
+        &self.graph
+    }
+
+    fn check_generation(&self, generation: u64) -> Result<(), GenerationError> {
+        if generation == self.graph.generation { Ok(()) } else { Err(GenerationError::Mismatch) }
+    }
+
+    pub fn resolve_item_tag(&self, generation: u64, id: &str) -> Result<&TagMembership, GenerationError> {
+        self.check_generation(generation)?;
+        Ok(self.tags.item_tags.get(id).unwrap_or(&TagMembership::Unavailable))
+    }
+
+    pub fn resolve_fluid_tag(&self, generation: u64, id: &str) -> Result<&TagMembership, GenerationError> {
+        self.check_generation(generation)?;
+        Ok(self.tags.fluid_tags.get(id).unwrap_or(&TagMembership::Unavailable))
+    }
+
+    fn ingredient_known(&self, ingredient: &Ingredient) -> bool {
+        match ingredient {
+            Ingredient::Item { metadata, .. } | Ingredient::Fluid { metadata, .. } => *metadata != Metadata::Unknown,
+            Ingredient::ItemTag(id) => matches!(self.tags.item_tags.get(id), Some(TagMembership::Members(_))),
+            Ingredient::FluidTag(id) => matches!(self.tags.fluid_tags.get(id), Some(TagMembership::Members(_))),
+            Ingredient::AnyOf(parts) | Ingredient::AllOf(parts) => parts.iter().all(|part| self.ingredient_known(part)),
+            Ingredient::Difference { base, excluded } => self.ingredient_known(base) && self.ingredient_known(excluded),
+            Ingredient::Unknown => false,
+        }
+    }
+
+    pub fn checked_debit(&self, generation: u64, input: &Input) -> Result<Debit, GenerationError> {
+        self.check_generation(generation)?;
+        if !self.ingredient_known(&input.ingredient) {
+            return Ok(Debit::Unknown);
+        }
+        Ok(match (input.consumption, input.amount) {
+            (Consumption::Consumed, Some(amount)) => Debit::Gross(amount),
+            (Consumption::Reusable, Some(amount)) => Debit::Reusable(amount),
+            _ => Debit::Unknown,
+        })
+    }
+}
+
+/// Gross input cost never subtracts recipe outputs; reusable requirements stay distinct.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Debit {
+    Gross(u64),
+    Reusable(u64),
+    Unknown,
 }
 
 /// Extraction limitations, retained alongside the graph rather than silently omitted.

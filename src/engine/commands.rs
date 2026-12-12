@@ -886,7 +886,7 @@ fn recipes_stats(host: &mut dyn ServerHost, _source: &CommandSource) -> Answer {
                 recipe
                     .station
                     .as_ref()
-                    .map_or_else(|| "unspecified".to_owned(), |s| format!("{s:?}")),
+                    .map_or_else(|| "unspecified".to_owned(), |s| s.0.clone()),
             )
             .or_default() += 1;
     }

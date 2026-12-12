@@ -18,6 +18,14 @@ The graph carries recipe ID and kind, optional inputs and outputs, optional stat
 
 Other kinds and serializers are still represented as recipe rows when the SDK returns them, but their input/output fields may be absent. The extractor records per-recipe diagnostics when it cannot provide fixed inputs or outputs, detects unknown input/output identities, and flags recipe JSON tags whose identity was lost while parsing. A generic graph diagnostic also says that the server API omits recipes it cannot represent.
 
+## Generation, metadata, and debit
+
+A captured graph is paired with an immutable item/fluid tag snapshot for the same generation. Tag resolution and debit require that generation; while capture is pending, or after a newer generation is published, requests using an old generation fail with a mismatch. Tag results distinguish members, missing tags, and unavailable data. A tag absent from the captured snapshot is unavailable, not proof that the tag is missing.
+
+Station identifiers are block IDs. Item and fluid ingredients carry metadata as unknown, ID-only, or exact; exact metadata retains components and damage where available, including known absence. ID-only identifies the available constraint and does not establish exact stack metadata. The extractor preserves exact output metadata available through the SDK, while unsupported predicates remain unknown.
+
+Debit is conservative and gross: a known consumed amount is charged without subtracting any output, including container returns; a known reusable requirement is reported separately. Unknown ingredient information, unavailable tag membership, unknown consumption, or unknown amount yields an unknown debit rather than a guessed cost. In particular, the Powah branch records an unknown consumed amount, so its debit remains unknown. These values describe captured recipe data, not verified live crafting behavior.
+
 ## API boundary and gaps
 
 The pinned SDK is `.sunrise/sdk/api/crates/sunrise-mod-vocab/src/host/recipes.rs` (`RecipesHost::recipes_of_type`, `recipe_ingredient`, `recipe_result`) plus `src/item/crafting.rs` (`Recipe`). Its published contract says the server query reads the recipes in force after data-pack merge and load conditions, including overrides and removals, and that it can return vanilla and mod-owned registered recipe types. Recipes the SDK cannot represent are omitted from the returned list and logged at debug level with ID and reason. The current API does **not** return those omitted records or their reasons to this extractor: the generic diagnostic cannot identify or count them. Thus “all registered types were queried” does not prove “all loaded recipes appear in this graph.”
@@ -26,7 +34,7 @@ The recipe-type registry contract in `.sunrise/sdk/api/crates/sunrise-mod-vocab/
 
 The local code has no verified AE2 serializer mapping or AE2 fixture result. AE2 recipe support and semantics are therefore **unknown**, not supported or rejected. Powah’s energizing branch is the only mod-specific recipe decoder here; no broader Powah recipe coverage is implied. For generic mod-owned recipes, JSON fields other than the named Powah schema are not interpreted as fixed semantics.
 
-The graph is a snapshot of what the SDK exposes, not proof of recipe matching, crafting behavior, JEI/REI presentation, or client sync. Tag identity may be lost where the server API supplies resolved candidates rather than original tag references; the implementation attempts to report observed tag loss. No live tag reload, recipe reload, zero-client world datapack override/removal, or JEI exclusion fixture has been run for #707. No build or test was run for this documentation task; unit/source assertions are not presented as game verification.
+The graph is a snapshot of what the SDK exposes, not proof of recipe matching, crafting behavior, JEI/REI presentation, or client sync. Tag identity may be lost where the server API supplies resolved candidates rather than original tag references; the implementation attempts to report observed tag loss. No live tag reload, recipe reload, zero-client world datapack override/removal, or JEI exclusion fixture has been run for #707. Unit and source assertions are not presented as game verification.
 
 ## Acceptance run still required
 
