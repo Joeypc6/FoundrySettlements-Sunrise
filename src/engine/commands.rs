@@ -31,11 +31,13 @@ fn fail(text: Text) -> Answer {
 #[cfg(test)]
 mod corpse_command_permission_tests {
     use super::{cancel_corpse_cut, order_corpse_cut, Camp};
-    use crate::core::corpses::Origin;
+    use crate::core::{body::Body, legacy_bodies, part_items};
 
     fn camp_with_body() -> (Camp, u32) {
         let mut camp = Camp::new(1, "test", [0, 64, 0]);
-        let corpse = camp.add_corpse("Ada".into(), Origin::Colonist, true, None, [1, 64, 1], 1);
+        let body = part_items::body_data(&Body::new(), "Ada", 0.0);
+        legacy_bodies::create(&mut camp, "t".into(), body, [1, 64, 1], 1, true);
+        let corpse = camp.corpses[0].id;
         (camp, corpse)
     }
 
