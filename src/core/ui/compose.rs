@@ -286,7 +286,8 @@ fn compose_colony_core(view: &View, scroll: usize, page: Page, env: &Env) -> Fra
         let heights = p.actions.iter().map(|a| (c.wrap(&c.txt(&a.name), g.rect[2] - 17.0).len() as f32 * 10.0 + 3.0).max(g.row_h)).collect();
         *g = ListGeom::variable(g.rect, g.row_h, heights);
     }
-    let scroll = geom.as_ref().map_or(0, |g| g.clamp(scroll as i64));
+    let requested = scroll;
+    let mut scroll = geom.as_ref().map_or(0, |g| g.clamp(requested as i64));
     c.scroll = scroll as u16;
     let list = match &view.body {
         Body::Overview(o) => {
@@ -328,7 +329,9 @@ fn compose_colony_core(view: &View, scroll: usize, page: Page, env: &Env) -> Fra
         // FACTIONS-EVO U1 (begin)
         Body::Factions(f) => {
             c.paper_page_on(page, None, 0, 0, Act::SheetTab, &Txt::key("ui.foundry_settlements.factions_title"));
-            let info = c.factions(view, f, geom.unwrap_or_else(empty_geom), scroll, page);
+            // This list is only sized as it is drawn, so the requested scroll is clamped there.
+            let (info, shown) = c.factions(view, f, geom.unwrap_or_else(empty_geom), requested, page);
+            scroll = shown;
             c.paper_footer_on(page, f.has_camp);
             info
         }
@@ -985,7 +988,7 @@ impl C<'_> {
     }
 
     // FACTIONS-EVO U1 (begin)
-    fn factions(&mut self, view: &View, f: &super::factions::FactionsView, geom: ListGeom, scroll: usize, page: Page) -> Option<ListInfo> {
+    fn factions(&mut self, view: &View, f: &super::factions::FactionsView, geom: ListGeom, requested: usize, page: Page) -> (Option<ListInfo>, usize) {
         let status_colour = |s: u8| match s {
             0 => BAD,
             2 => GOOD,
@@ -1153,6 +1156,8 @@ impl C<'_> {
             let list_y = (ry + row + 20.0).max(116.0);
             geom.rect[1] = list_y;
             geom.rect[3] = (204.0 - list_y).max(least.max(22.0)).min(bottom - list_y);
+            let scroll = geom.clamp(requested as i64);
+            self.scroll = scroll as u16;
             for (i, line) in empty.iter().enumerate() {
                 self.text(line, rx, list_y + 4.0 + 9.5 * i as f32, OFF, false);
             }
@@ -1225,7 +1230,8 @@ impl C<'_> {
                 }
             }
         }
-        self.scrollbar(geom, scroll)
+        let scroll = geom.clamp(requested as i64);
+        (self.scrollbar(geom, scroll), scroll)
     }
     // FACTIONS-EVO U1 (end)
 }

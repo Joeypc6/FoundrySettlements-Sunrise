@@ -2,7 +2,7 @@
 
 use super::build::{self, Targets};
 use super::compose::{self, Cmd, Env, Frame, Target, compose};
-use super::factions::{ColonyRow, RecentRow};
+use super::factions::{ColonyRow, RecentRow, RelationRow};
 use super::ids::{Act, Id};
 use super::layout::{self, TEXTURES};
 use super::list::ListGeom;
@@ -913,6 +913,30 @@ fn a_crowded_faction_page_stays_above_the_footer_on_the_smallest_screen() {
             }
             let drawn = f.cmds.iter().filter(|c| matches!(c, Cmd::Text { text, .. } if text.contains("Ahnenverehrung"))).count();
             assert!(drawn == 5 || f.hits.iter().any(|h| h.tip.as_deref() == Some(beliefs.as_str())), "{case}: beliefs lost");
+        }
+        for (screen, rows, pane) in [screen, [420.0, 244.0]].into_iter().flat_map(|s| [6, 64].into_iter().flat_map(move |n| (0..3).map(move |p| (s, n, p)))) {
+            let case = format!("{language} {screen:?} pane {pane} with {rows} rows");
+            let mut view = build::view(&camp, Screen::Factions { faction: 0, pane }, camp.owner, &Live::default(), 0).expect("a window").0;
+            let Body::Factions(page) = &mut view.body else { panic!("not the factions window") };
+            page.has_camp = true;
+            let detail = page.detail.as_mut().expect("a faction");
+            detail.beliefs = vec![Txt::lit("Ahnenverehrung"); 5];
+            detail.recent = (0..rows).map(|i| RecentRow { day: i, delta: -12, why: Txt::lit("x") }).collect();
+            detail.relations = (0..rows).map(|i| RelationRow { name: format!("n{i}"), status: 1, status_name: Txt::lit("ok") }).collect();
+            detail.colonies = (0..rows).map(|i| ColonyRow { name: format!("c{i}"), distance: 900, dir: 0, state: Txt::lit("ok") }).collect();
+            let max = compose::compose_at_sized(&view, 0, 0, screen, &env).list.map_or(0, |l| l.geom.max_scroll());
+            let f = compose::compose_at_sized(&view, max, 0, screen, &env);
+            assert_eq!(f.scroll, max, "{case}: the scroll is not kept");
+            let last = rows - 1;
+            let marker = [format!(" {last}  "), format!("n{last}"), format!("c{last}")][usize::from(pane)].clone();
+            assert!(f.cmds.iter().any(|c| matches!(c, Cmd::Text { text, .. } if text.contains(&marker))), "{case}: the last row is not drawn");
+            for h in &f.hits {
+                if let Target::Send(id) = h.target
+                    && matches!(id.act, Act::Close | Act::FactionGift)
+                {
+                    assert_eq!(usize::from(id.scroll), max, "{case}: {h:?}");
+                }
+            }
         }
     }
 }
