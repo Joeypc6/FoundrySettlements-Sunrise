@@ -12,7 +12,7 @@ fn the_death_blast_follows_damage_type_and_charge() {
     assert_eq!(creeper::death_blast("minecraft:lava", false, &rules), plain);
     assert_eq!(creeper::death_blast(creeper::BURST, false, &rules), plain);
     assert_eq!(creeper::death_blast("minecraft:player_attack", true, &rules).map(|b| b.power), Some(5.0));
-    assert_eq!(creeper::death_blast("minecraft:generic_kill", false, &rules), None);
+    assert_eq!(creeper::death_blast("generic_kill", false, &rules), None);
     assert_eq!(creeper::death_blast("minecraft:out_of_world", true, &rules), None);
 }
 
