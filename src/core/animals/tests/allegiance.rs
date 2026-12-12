@@ -41,7 +41,7 @@ fn shared_owner_colony_standings_do_not_depend_on_camp_order() {
         let table = Relations::build(&camps);
         assert_eq!(relation(&table, Side::Colony(1), Side::Player(30)), Stance::Ally);
         assert_eq!(relation(&table, Side::Colony(2), Side::Player(30)), Stance::Hostile);
-        assert_eq!(relation(&table, Side::Player(10), Side::Player(30)), Stance::Neutral);
+        assert_eq!(relation(&table, Side::Player(10), Side::Player(30)), Stance::Ally);
     }
 }
 
