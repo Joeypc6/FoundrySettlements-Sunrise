@@ -410,26 +410,34 @@ fn decide(
     }
 }
 
+/// Logs why the server refused a ghost contribution (this file's line), then refuses it.
+macro_rules! refuse {
+    () => {{
+        log::info!("foundry: ghost contribution refused at build_contribution.rs:{}", line!());
+        return Validation::Refused;
+    }};
+}
+
 pub(crate) fn validate(
     host: &mut dyn ServerHost,
     player: PlayerRef,
     ask: ContributionRequest,
 ) -> Validation {
     if player.is_fake(&*host) != Some(false) || player.entity().is_alive(&*host) != Some(true) {
-        return Validation::Refused;
+        refuse!();
     }
     let Some(level) = player
         .level(&*host)
         .filter(|&level| host.level(DIMENSION) == Some(level))
     else {
-        return Validation::Refused;
+        refuse!();
     };
     let entity = player.entity();
     let Some(eye) = entity.eye_position(&*host) else {
-        return Validation::Refused;
+        refuse!();
     };
     let Some([yaw, pitch]) = entity.rotation(&*host) else {
-        return Validation::Refused;
+        refuse!();
     };
     let (yaw, pitch) = ((yaw as f64).to_radians(), (pitch as f64).to_radians());
     let dir = [
@@ -441,10 +449,10 @@ pub(crate) fn validate(
         .living(entity)
         .and_then(|living| living.attribute_value(&*host, "minecraft:block_interaction_range"))
     else {
-        return Validation::Refused;
+        refuse!();
     };
     if !limit.is_finite() || limit <= 0.0 {
-        return Validation::Refused;
+        refuse!();
     }
     let end = std::array::from_fn(|i| eye[i] + dir[i] * limit);
     match level.clip(
@@ -464,10 +472,10 @@ pub(crate) fn validate(
             );
         }
         Ok(ClipOutcome::Miss) => {}
-        _ => return Validation::Refused,
+        _ => refuse!(),
     }
     if !aimed(ask.pos, eye, dir, limit) {
-        return Validation::Refused;
+        refuse!();
     }
     let held = host.living(entity).and_then(|living| {
         living
@@ -486,7 +494,10 @@ pub(crate) fn validate(
             .iter()
             .map(|camp| decide(camp, player.uuid(), ask, &cell, held_id.as_deref()))
             .find(|v| !matches!(v, Validation::Refused))
-            .unwrap_or(Validation::Refused)
+            .unwrap_or_else(|| {
+                log::info!("foundry: ghost contribution refused: no colony wants {:?} for this request", ask.pos);
+                Validation::Refused
+            })
     })
 }
 
@@ -565,11 +576,17 @@ pub(crate) struct ContributionResult {
 }
 
 pub(crate) fn contribute(host: &mut dyn ServerHost, player: PlayerRef, ask: ContributionRequest) -> ContributionResult {
+    log::info!("foundry: ghost contribution request {ask:?}");
     let Some(mut guard) = ContributionGuard::acquire(player.uuid(), ask.pos) else {
+        log::info!("foundry: ghost contribution refused: another contribution is in flight");
         return ContributionResult { validation: Validation::Refused };
     };
-    if !enabled() { return ContributionResult { validation: Validation::Refused }; }
+    if !enabled() {
+        log::info!("foundry: ghost contribution refused: the rule is off");
+        return ContributionResult { validation: Validation::Refused };
+    }
     if super::contribution_refunds::pending(player.uuid()) || !with_state(|s| s.loaded) {
+        log::info!("foundry: ghost contribution refused: a refund is pending or the colony state is not loaded");
         return ContributionResult { validation: Validation::Refused };
     }
     let validation = contribute_inner(host, player, ask, &mut guard);
@@ -581,11 +598,11 @@ fn contribute_inner(host: &mut dyn ServerHost, player: PlayerRef, ask: Contribut
         Validation::Ready { camp, target } => (camp, target),
         other => return other,
     };
-    let Some(level) = player.level(&*host) else { return Validation::Refused };
-    if player.may_build(&*host) != Some(true) { return Validation::Refused; }
+    let Some(level) = player.level(&*host) else { refuse!() };
+    if player.may_build(&*host) != Some(true) { refuse!(); }
     // A click on a door's top or a bed's head ghost places from the first half.
     let pos = target.pos;
-    let Some(state) = world::exact_build_state(host, level, pos, &target.block, target.turn.map(|t| f32::from(t) * 90.0), &target.props) else { return Validation::Refused };
+    let Some(state) = world::exact_build_state(host, level, pos, &target.block, target.turn.map(|t| f32::from(t) * 90.0), &target.props) else { refuse!() };
     let mut facing = None;
     if let Some(meta) = host.block_states().metadata() {
         let _ = state.visit_properties(&*meta, &mut |key, value| {
@@ -596,35 +613,35 @@ fn contribute_inner(host: &mut dyn ServerHost, player: PlayerRef, ask: Contribut
     }
     let companion = crate::core::blueprint::second_half(&target.block, pos, facing);
     let second = companion.map(|v| v.0);
-    if !guard.reserve_companion(Some(pos)) || !guard.reserve_companion(second) { return Validation::Refused; }
+    if !guard.reserve_companion(Some(pos)) || !guard.reserve_companion(second) { refuse!(); }
     let permitted = with_state(|s| s.camps.iter().find(|c| (c.owner, &c.name) == (camp.0, &camp.1)).is_some_and(|c| {
         live_target(c, player.uuid(), ask, &target) && second.is_none_or(|p| crate::core::claims::Claim::of(c).holds(p))
     }));
-    if !permitted { return Validation::Refused; }
+    if !permitted { refuse!(); }
     for pos in std::iter::once(pos).chain(second) {
         if !matches!(world::cell_state(host, level, pos), CellState::Air | CellState::Fluid)
-            || world::exact_placement_probe(host, level, pos).is_err() { return Validation::Refused; }
+            || world::exact_placement_probe(host, level, pos).is_err() { refuse!(); }
         let min = pos.map(f64::from);
         let max = min.map(|v| v + 1.0);
         let mut occupied = false;
         if level.visit_entities_in(&*host, min, max, &mut |e| {
             if e.is_alive(&*host) == Some(true) && host.living(e).is_some() { occupied = true; }
             std::ops::ControlFlow::Continue(())
-        }).is_err() || occupied { return Validation::Refused; }
+        }).is_err() || occupied { refuse!(); }
     }
-    if level.can_survive(&*host, pos, state) != Ok(true) { return Validation::Refused; }
-    if !with_state(|s| s.camps.iter().find(|c| (c.owner, &c.name) == (camp.0, &camp.1)).is_some_and(|c| live_target(c, player.uuid(), ask, &target))) { return Validation::Refused; }
-    let Some(slot) = player.selected_slot(&*host).map(|slot| slot as u32) else { return Validation::Refused };
-    let Some(stack) = player.with_inventory(&*host, |inv| inv.get(slot).and_then(|v| v.project())).flatten() else { return Validation::Refused };
-    if stack.count() == 0 || stack.item().id(&*host) != Some(target.item.as_str()) { return Validation::Refused; }
+    if level.can_survive(&*host, pos, state) != Ok(true) { refuse!(); }
+    if !with_state(|s| s.camps.iter().find(|c| (c.owner, &c.name) == (camp.0, &camp.1)).is_some_and(|c| live_target(c, player.uuid(), ask, &target))) { refuse!(); }
+    let Some(slot) = player.selected_slot(&*host).map(|slot| slot as u32) else { refuse!() };
+    let Some(stack) = player.with_inventory(&*host, |inv| inv.get(slot).and_then(|v| v.project())).flatten() else { refuse!() };
+    if stack.count() == 0 || stack.item().id(&*host) != Some(target.item.as_str()) { refuse!(); }
     let creative = player.is_creative(&*host) == Some(true);
-    let Some((one, remaining)) = split_one(stack) else { return Validation::Refused };
-    let Some(raw) = one.to_nbt(&*host) else { return Validation::Refused };
+    let Some((one, remaining)) = split_one(stack) else { refuse!() };
+    let Some(raw) = one.to_nbt(&*host) else { refuse!() };
     if !creative {
-        if !super::contribution_refunds::reserve(player.uuid(), raw) { return Validation::Refused; }
+        if !super::contribution_refunds::reserve(player.uuid(), raw) { refuse!(); }
         if player.set_inventory_slot(host, slot, remaining).is_err() {
             super::contribution_refunds::finish_reservation(player.uuid(), true);
-            return Validation::Refused;
+            refuse!();
         }
     }
     world::intend_state(&*host, pos, state);
@@ -641,12 +658,13 @@ fn contribute_inner(host: &mut dyn ServerHost, player: PlayerRef, ask: Contribut
                     .is_some_and(|expected| level.block_state(&*host, pos) == Some(expected))
             })
         }
-        Err(_) => {
+        Err(e) => {
+            log::info!("foundry: ghost contribution place_block refused: {e:?}");
             if !creative { super::contribution_refunds::finish_reservation(player.uuid(), refund(host, player, slot, one).is_none()); }
             false
         }
     };
-    if !placed { return Validation::Refused; }
+    if !placed { refuse!(); }
     with_state(|s| {
         if let Some(c) = s.camps.iter_mut().find(|c| (c.owner, &c.name) == (camp.0, &camp.1) && live_target(c, player.uuid(), ask, &target)) {
             build_contribution::placed(c, &target);
