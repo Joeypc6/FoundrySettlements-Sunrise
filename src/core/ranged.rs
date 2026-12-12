@@ -24,6 +24,10 @@ pub const CROSSBOW_CHARGE: u64 = 25;
 const QUICK_CHARGE_STEP: u64 = 5;
 /// A load not seen for this many ticks started over (the colonist stopped shooting).
 const LOAD_STALE: u64 = 5;
+/// Ticks before a refused crossbow shot is tried again, doubled per refusal.
+const REFUSED_RETRY: u64 = 20;
+/// The longest wait between tries of a refused crossbow shot.
+const REFUSED_RETRY_MAX: u64 = 1200;
 /// Arrows taken from the stockpile at a time.
 const BUNDLE: u32 = 16;
 /// Blocks per tick for a bow (vanilla's full bow draw is 3.0, a skeleton's 1.6).
@@ -166,9 +170,26 @@ impl Camp {
             Ok(()) => self.rt.bow_draws.record_release(uuid, "fired".to_owned()),
             Err(reason) => {
                 self.rt.shots.remove(&id);
+                self.crossbow_refused(id, uuid, &reason);
                 self.rt.bow_draws.record_release(uuid, format!("refused: {reason:?}"));
             }
         }
+    }
+
+    /// Backs off a refused crossbow shot, logging only the first refusal in a row.
+    fn crossbow_refused(&mut self, id: ColonistId, uuid: u128, reason: &Reason) {
+        let Some((_, refusals)) = self.rt.crossbow_refusals.get_mut(&uuid) else { return };
+        *refusals = refusals.saturating_add(1);
+        if *refusals == 1 {
+            log::warn!("foundry: {}: colonist c{} crossbow shot refused, retrying less often: {reason:?}", self.name, id.0);
+        }
+    }
+
+    fn crossbow_due(&self, uuid: u128, now: u64) -> bool {
+        self.rt.crossbow_refusals.get(&uuid).is_none_or(|&(at, refusals)| {
+            let wait = (REFUSED_RETRY << refusals.min(6)).min(REFUSED_RETRY_MAX);
+            refusals == 0 || now < at || now >= at.saturating_add(wait)
+        })
     }
 
     /// Runs an attack stage as an archer; false when colonist `i` has to fight hand to hand.
@@ -232,10 +253,13 @@ impl Camp {
         let ready = clear && sees && eye.iter().chain(chest.iter()).all(|v| v.is_finite())
             && distance <= spec.range && target_uuid.is_some()
             && (crossbow || self.rt.shots.get(&id).is_none_or(|&at| now >= at.saturating_add(spec.cooldown) || now < at));
+        if !loaded {
+            self.rt.crossbow_refusals.remove(&uuid);
+        }
         if crossbow {
             if !loaded {
                 self.draw_crossbow(i, w, now);
-            } else if ready {
+            } else if ready && self.crossbow_due(uuid, now) {
                 self.rt.crossbow_loads.remove(&uuid);
                 let c = &self.colonists[i];
                 let skill = c.skill(Work::Guard).max(c.skill(Work::Hunt));
@@ -243,8 +267,12 @@ impl Camp {
                 let hunt = matches!(c.task.as_ref().map(|t| &t.kind), Some(super::camp::TaskKind::Job(JobKey::Hunt { .. })));
                 w.mark_kill(target, super::animals::corpse::keeps_corpse(self, hunt));
                 let wear = super::research_effects::tool_wear(self, 1, now);
-                if w.crossbow_shoot(id, eye, velocity, &bow, wear).is_ok() {
-                    self.rt.shots.insert(id, now);
+                self.rt.crossbow_refusals.entry(uuid).or_insert((now, 0)).0 = now;
+                match w.crossbow_shoot(id, eye, velocity, &bow, wear) {
+                    Ok(()) => {
+                        self.rt.shots.insert(id, now);
+                    }
+                    Err(reason) => self.crossbow_refused(id, uuid, &reason),
                 }
             }
         } else if !ready {

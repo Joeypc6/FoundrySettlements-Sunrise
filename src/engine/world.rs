@@ -790,11 +790,12 @@ impl<'h, 'c> SunriseWorld<'h, 'c> {
     fn act_facing(&mut self, c: ColonistId, action: PlayerAction, stack: Option<ItemStack>, point: Vec3, sneak: bool, facing: Option<f32>) -> Result<ScopedActionResult, Reason> {
         let eye = self.eye(c).ok_or(Reason::Unloaded)?;
         let acting = self.uuids.get(&c).copied();
-        super::with_acting_colonist(acting, || self.act_from(eye, action, stack, point, sneak, facing))
+        super::with_acting_colonist(acting, || self.act_from(eye, action, stack, point, sneak, facing, true))
     }
 
-    /// [`Self::act_facing`] with the eyes at `eye`.
-    pub(super) fn act_from(&mut self, eye: Vec3, action: PlayerAction, stack: Option<ItemStack>, point: Vec3, sneak: bool, facing: Option<f32>) -> Result<ScopedActionResult, Reason> {
+    /// [`Self::act_facing`] with the eyes at `eye`; `log_refusal` is off for a caller that logs refusals itself.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn act_from(&mut self, eye: Vec3, action: PlayerAction, stack: Option<ItemStack>, point: Vec3, sneak: bool, facing: Option<f32>, log_refusal: bool) -> Result<ScopedActionResult, Reason> {
         let hands = self.hands.ok_or(Reason::Refused("no crew hands".into()))?;
         let (dx, dy, dz) = (point[0] - eye[0], point[1] - eye[1], point[2] - eye[2]);
         let yaw = facing.unwrap_or_else(|| (-dx).atan2(dz).to_degrees() as f32);
@@ -804,7 +805,9 @@ impl<'h, 'c> SunriseWorld<'h, 'c> {
         setup.full_attack_charge = matches!(action, PlayerAction::Attack { .. });
         let host = &mut **self.host.get_mut();
         hands.perform_action_scoped(host, action, setup).map_err(|e| {
-            log::warn!("foundry: crew action refused: {e:?}");
+            if log_refusal {
+                log::warn!("foundry: crew action refused: {e:?}");
+            }
             e
         }).map_err(|e| match e {
             ActionRefused::OutOfReach => Reason::NoPath,
@@ -1890,7 +1893,7 @@ impl World for SunriseWorld<'_, '_> {
             }
             None => (None, false),
         };
-        let broke = super::townhall::with_crew_edit(|| self.act_from(eye, PlayerAction::BreakBlock { pos }, stack.clone(), point, false, None));
+        let broke = super::townhall::with_crew_edit(|| self.act_from(eye, PlayerAction::BreakBlock { pos }, stack.clone(), point, false, None, true));
         let r = match broke {
             Ok(r) => r,
             Err(e) => {

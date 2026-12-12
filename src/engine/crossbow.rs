@@ -3,6 +3,7 @@
 use super::world::SunriseWorld;
 use crate::core::{ColonistId, Reason, Vec3};
 use mod_api::*;
+use std::cell::Cell;
 
 const CHARGED: &str = "minecraft:charged_projectiles";
 const INTANGIBLE: &str = "minecraft:intangible_projectile";
@@ -35,6 +36,48 @@ fn enchant_level(stack: &ItemStack, name: &str) -> u32 {
 
 pub(super) fn quick_charge(stack: &ItemStack) -> u32 {
     enchant_level(stack, "minecraft:quick_charge")
+}
+
+thread_local! {
+    static SHOOTER: Cell<Option<(u128, u32)>> = const { Cell::new(None) };
+}
+
+/// Runs `f` as colonist `uuid`'s shot; also returns how many projectiles joining meanwhile were claimed.
+fn while_shooting<R>(uuid: u128, f: impl FnOnce() -> R) -> (R, u32) {
+    struct Reset(Option<(u128, u32)>);
+    impl Drop for Reset {
+        fn drop(&mut self) {
+            SHOOTER.set(self.0);
+        }
+    }
+    let _reset = Reset(SHOOTER.replace(Some((uuid, 0))));
+    let out = f();
+    (out, SHOOTER.get().map_or(0, |(_, claimed)| claimed))
+}
+
+fn claim_joined(set_owner: impl FnOnce(u128) -> bool) {
+    let Some((uuid, claimed)) = SHOOTER.get() else {
+        return;
+    };
+    if set_owner(uuid) {
+        SHOOTER.set(Some((uuid, claimed + 1)));
+    }
+}
+
+/// `entity_join_level`: the arrow of a colonist's shot is the colonist's, not the crew hand's, so its kill is too.
+pub(crate) fn projectile_joined(host: &mut dyn ServerHost, subject: EntityRef) {
+    claim_joined(|uuid| {
+        let Some(projectile) = host.projectile(subject) else {
+            return false;
+        };
+        let Some(shooter) = host
+            .level(super::DIMENSION)
+            .and_then(|level| level.entity_by_uuid(&*host, EntityUuid(uuid)))
+        else {
+            return false;
+        };
+        projectile.set_owner(host, Some(shooter))
+    });
 }
 
 /// Applies research wear as a cap on vanilla's wear, preserving Unbreaking results.
@@ -195,15 +238,18 @@ impl SunriseWorld<'_, '_> {
             from[1] + velocity[1] * 8.0,
             from[2] + velocity[2] * 8.0,
         ];
-        let run = super::with_acting_colonist(Some(uuid), || {
-            self.act_from(
-                from,
-                PlayerAction::UseItem { hand: Hand::Main },
-                Some(held.clone()),
-                point,
-                false,
-                None,
-            )
+        let (run, claimed) = while_shooting(uuid, || {
+            super::with_acting_colonist(Some(uuid), || {
+                self.act_from(
+                    from,
+                    PlayerAction::UseItem { hand: Hand::Main },
+                    Some(held.clone()),
+                    point,
+                    false,
+                    None,
+                    false,
+                )
+            })
         });
         match run {
             Ok(mut result) => {
@@ -216,6 +262,9 @@ impl SunriseWorld<'_, '_> {
                 self.return_tool(c, result.held.clone(), true);
                 for stack in result.other.iter().cloned() {
                     let _ = self.retain_output(c, stack, true);
+                }
+                if fired && claimed == 0 {
+                    log::warn!("foundry: colonist c{} crossbow arrow kept the crew hand as owner", c.0);
                 }
                 if fired {
                     Ok(())
@@ -283,6 +332,24 @@ mod tests {
             panic!("no projectiles")
         };
         assert_eq!(entries.len(), 1);
+    }
+
+    #[test]
+    fn only_projectiles_joining_during_a_shot_are_claimed_for_its_colonist() {
+        claim_joined(|_| panic!("no shot under way"));
+        let (owners, claimed) = while_shooting(7, || {
+            let mut owners = Vec::new();
+            for takes in [true, false, true] {
+                claim_joined(|uuid| {
+                    owners.push(uuid);
+                    takes
+                });
+            }
+            owners
+        });
+        assert_eq!(owners, [7, 7, 7]);
+        assert_eq!(claimed, 2, "a refused owner change is not a claim");
+        claim_joined(|_| panic!("the shot is over"));
     }
 
     #[test]

@@ -746,6 +746,8 @@ pub struct Runtime {
     pub bow_draws: super::bow_draw::Draws,
     /// Crossbow loads under way: colonist uuid to (tick the charge began, tick last seen).
     pub crossbow_loads: HashMap<u128, (u64, u64)>,
+    /// Loaded crossbows being fired: colonist uuid to (tick last tried, refusals in a row).
+    pub crossbow_refusals: HashMap<u128, (u64, u32)>,
     /// C-downed-colonists: `(patient, carrier)` pairs being carried right now.
     pub carrying: Vec<(ColonistId, ColonistId)>,
     /// Colonists a player set down, waiting for their entity (`carried.rs`).
@@ -2342,7 +2344,11 @@ impl Camp {
 
     /// Ends the colonist's entity with `cause`, once.
     pub(crate) fn kill_with(&mut self, id: ColonistId, cause: Line, w: &mut dyn World) {
-        if let Some(i) = self.index(id) { self.cancel_draw(self.colonists[i].uuid); }
+        if let Some(i) = self.index(id) {
+            let uuid = self.colonists[i].uuid;
+            self.cancel_draw(uuid);
+            self.rt.crossbow_refusals.remove(&uuid);
+        }
         self.rt.downed.retain(|d| *d != id);
         self.rt.carrying.retain(|(p, c)| *p != id && *c != id);
         self.rt.crawl.remove(&id);

@@ -76,6 +76,11 @@ struct Mock {
     shot_meta: Vec<(String, String)>,
     crossbow_loaded: std::collections::BTreeSet<ColonistId>,
     quick_charge: u32,
+    /// Every crossbow shot is refused and the crossbow stays loaded.
+    crossbow_refuses: bool,
+    crossbow_tries: u32,
+    /// Shots are accepted and resolved later, as the server-tick-end queue does.
+    crossbow_queues: bool,
     missing_ranged_identity: bool,
     ranged_identity_offset: u128,
     ranged_profiles: HashMap<String, weapon_profiles::Profile>,
@@ -287,6 +292,13 @@ impl World for Mock {
         Ok(())
     }
     fn crossbow_shoot(&mut self, c: ColonistId, _from: Vec3, velocity: Vec3, weapon: &str, wear: i32) -> Result<(), Reason> {
+        self.crossbow_tries += 1;
+        if self.crossbow_refuses {
+            return Err(Reason::Refused("shot refused".into()));
+        }
+        if self.crossbow_queues {
+            return Ok(());
+        }
         if !self.crossbow_loaded.remove(&c) {
             return Err(Reason::Refused("not loaded".into()));
         }

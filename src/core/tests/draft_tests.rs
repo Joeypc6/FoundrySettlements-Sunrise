@@ -580,6 +580,41 @@ fn a_refused_crossbow_shot_leaves_the_loaded_state_alone() {
 }
 
 #[test]
+fn a_refused_crossbow_shot_is_retried_with_a_growing_wait() {
+    for queued in [false, true] {
+        let (mut camp, mut m, id, at) = crossbow_fight(2);
+        m.crossbow_loaded.insert(id);
+        m.equipment.entry(id).or_default().insert(Slot::MainHand, "minecraft:crossbow".into());
+        m.crossbow_refuses = !queued;
+        m.crossbow_queues = queued;
+        for t in 0..=279 {
+            let before = m.crossbow_tries;
+            camp.run_stage(0, &mut m, at, t);
+            if queued && m.crossbow_tries > before {
+                camp.shot_resolved(id, Err(Reason::Refused("did not fire".into())));
+            }
+        }
+        assert_eq!(m.crossbow_tries, 3, "tries at 0, 40 and 120 (queued: {queued})");
+        assert!(m.crossbow_loaded.contains(&id));
+        m.crossbow_refuses = false;
+        m.crossbow_queues = false;
+        camp.run_stage(0, &mut m, at, 280);
+        assert_eq!(m.shots.len(), 1);
+        camp.run_stage(0, &mut m, at, 281);
+        assert!(camp.rt.crossbow_refusals.is_empty(), "a fired shot ends the backoff");
+    }
+}
+
+#[test]
+fn a_loaded_crossbow_counts_as_able_to_shoot_without_arrows() {
+    let (camp, mut m, id, _) = crossbow_fight(0);
+    let target = creature(9, "minecraft:zombie", [17.0, 64.0, 0.5], true);
+    assert!(!camp.shootable(0, &m, &target));
+    m.crossbow_loaded.insert(id);
+    assert!(camp.shootable(0, &m, &target));
+}
+
+#[test]
 fn archer_shoots_and_fetches_tipped_arrows() {
     let (mut camp, mut m) = camp(1);
     let id = archer(&mut m, &camp, 0);

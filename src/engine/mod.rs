@@ -21,6 +21,7 @@ pub mod children;
 mod action_poses;
 mod bow_ammo;
 mod crossbow;
+pub(crate) use crossbow::projectile_joined as crossbow_arrow_joined;
 pub mod shots;
 pub mod bow_identity;
 mod limp;
