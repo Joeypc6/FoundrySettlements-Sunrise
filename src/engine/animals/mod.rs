@@ -227,7 +227,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State,
         }
     }
     state.next_colony = next;
-    allegiance::publish(&state.camps);
+    allegiance::publish(host, level, state, now);
     table::tick(host, level, now);
     mobrules::level_tick(host, level, state, now);
     downed::level_tick(host, level, state, now);

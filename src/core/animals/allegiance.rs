@@ -1,8 +1,9 @@
 //! Allegiance (spec 9). R1.
 
 use super::Owner;
-use crate::core::Creature;
 use crate::core::camp::Camp;
+use crate::core::permissions::Rank;
+use crate::core::{Creature, Pos};
 use std::collections::HashMap;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -31,19 +32,22 @@ impl From<Owner> for Side {
     }
 }
 
-/// The snapshot hooks read: members, ranks and faction stances. R1 adds fields.
+/// The snapshot hooks read: members, ranks, faction stances and claims.
 #[derive(Clone, Debug, Default)]
 pub struct Relations {
     pub entries: HashMap<(Side, Side), Stance>,
+    /// `(colony, claim heart, claim radius in chunks)`.
+    pub claims: Vec<(u32, Pos, i32)>,
 }
 
 impl Relations {
-    /// Rebuilt on the level tick. Filled by R1.
     pub fn build(camps: &[Camp]) -> Relations {
         use crate::core::factions::Status;
-        use crate::core::permissions::Rank;
         let mut table = Relations::default();
-        for camp in camps {
+        let mut ordered: Vec<&Camp> = camps.iter().collect();
+        ordered.sort_by_key(|c| c.colony_id);
+        for camp in ordered {
+            table.claims.push((camp.colony_id, camp.hall.unwrap_or(camp.center), camp.claim_radius));
             let colony = Side::Colony(camp.colony_id);
             let player = Side::Player(camp.owner);
             table.entries.insert((colony, player), Stance::Ally);
@@ -62,6 +66,8 @@ impl Relations {
                     Status::Hostile => Stance::Hostile,
                 };
                 table.entries.insert((colony, Side::Faction(faction.id)), stance);
+                // A player's animals follow the book of their first colony.
+                table.entries.entry((player, Side::Faction(faction.id))).or_insert(stance);
             }
             for other in camps {
                 if camp.colony_id != other.colony_id && camp.permissions.rank_of(other.owner, camp.owner) == Rank::Hostile {
@@ -71,9 +77,39 @@ impl Relations {
         }
         table
     }
+
+    /// Whether `pos` is on the colony's claimed land.
+    pub fn colony_holds(&self, colony: u32, pos: Pos) -> bool {
+        let at = crate::core::claims::chunk(pos);
+        self.claims.iter().any(|&(id, heart, radius)| {
+            let h = crate::core::claims::chunk(heart);
+            id == colony && (h[0] - at[0]).abs() <= radius && (h[1] - at[1]).abs() <= radius
+        })
+    }
+
+    /// Writes into each camp the colonies it ranks as enemies, for [`hostile_to`].
+    pub fn mark_hostile_colonies(&self, camps: &mut [Camp]) {
+        let ids: Vec<u32> = camps.iter().map(|c| c.colony_id).collect();
+        for camp in camps {
+            let own = Side::Colony(camp.colony_id);
+            camp.rt.hostile_colonies = ids.iter().copied().filter(|&id| relation(self, own, Side::Colony(id)) == Stance::Hostile).collect();
+        }
+    }
 }
 
-/// How `owner` (a colony or player side) stands to `other`. Filled by R1.
+/// Who is who by entity uuid: `(uuid, side, colonist id)`. Prisoners are on no side; raiders are enemies.
+pub fn people(camps: &[Camp]) -> Vec<(u128, Side, Option<u32>)> {
+    let mut list = Vec::new();
+    for camp in camps {
+        let colony = Side::Colony(camp.colony_id);
+        list.extend(camp.colonists.iter().filter(|c| c.prisoner.is_none()).map(|c| (c.uuid, colony, Some(c.id.0))));
+        let raiders = camp.raids.active.iter().flat_map(|r| &r.points).flat_map(|p| &p.members);
+        list.extend(raiders.map(|m| (m.uuid, Side::Monster, None)));
+    }
+    list
+}
+
+/// How `owner` (a colony or player side) stands to `other`.
 pub fn relation(table: &Relations, owner: Side, other: Side) -> Stance {
     if owner == other && matches!(owner, Side::Colony(_) | Side::Player(_)) {
         Stance::Ally
@@ -84,12 +120,31 @@ pub fn relation(table: &Relations, owner: Side, other: Side) -> Stance {
     }
 }
 
-/// A tamed mob whose owner is hostile to the camp counts as a threat again (spec 0.3). Filled by R1.
-pub fn hostile_to(_camp: &Camp, _creature: &Creature) -> bool {
-    false
+/// Whether a tamed animal may keep a target; `provoked`: it hurt the animal or its master lately, or was ordered.
+pub fn keeps_target(stance: Stance, provoked: bool) -> bool {
+    match stance {
+        Stance::Ally => false,
+        Stance::Neutral => provoked,
+        Stance::Hostile => true,
+    }
 }
 
-/// Whether downed-only hostile kinds may be tamed: R1 flips this once targets are filtered.
+/// Golems: they leave a colony's tamed animals alone on its land.
+pub fn is_defender(kind: &str) -> bool {
+    matches!(kind, "minecraft:iron_golem" | "minecraft:snow_golem")
+}
+
+/// A tamed mob whose owner is hostile to the camp counts as a threat again (spec 0.3).
+pub fn hostile_to(camp: &Camp, creature: &Creature) -> bool {
+    creature.tamed
+        && match creature.owner {
+            Some(Owner::Player(p)) => camp.permissions.rank_of(p, camp.owner) == Rank::Hostile,
+            Some(Owner::Colony(id)) => camp.rt.hostile_colonies.contains(&id),
+            None => false,
+        }
+}
+
+/// Whether downed-only hostile kinds may be tamed (issue #363 flips this).
 pub fn hostile_taming_enabled() -> bool {
     false
 }

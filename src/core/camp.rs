@@ -631,6 +631,8 @@ pub use super::research_tree::Research;
 /// The camp's runtime state: rebuilt after load.
 #[derive(Clone, Debug, Default)]
 pub struct Runtime {
+    /// Colonies this camp ranks as enemies (`allegiance::Relations`).
+    pub hostile_colonies: Vec<u32>,
     pub rising: Vec<super::mobs::risen::Rise>,
     pub cure_no_doctor_notified: bool,
     pub cure_candidates: Vec<(u64, u128)>,
