@@ -379,7 +379,7 @@ fn input(host: &dyn Host, value: &mod_api::Ingredient, consumption: Consumption)
 
 fn sourced_input(host: &dyn Host, value: &mod_api::Ingredient, source: &serde_json::Value) -> Input {
     let mut result = Input { ingredient: ingredient_with_source(host, value, source), amount: Some(1), consumption: Consumption::Consumed };
-    let wrapper = ::serde_json::json!({"ingredient": source});
+    let wrapper = serde_json::Value::Object(std::iter::once(("ingredient".to_owned(), source.clone())).collect());
     if source_tag_identity_lost(&wrapper, std::slice::from_ref(&result)) {
         result.ingredient = GraphIngredient::Unknown;
     }
