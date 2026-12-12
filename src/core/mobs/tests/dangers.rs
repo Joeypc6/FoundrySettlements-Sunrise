@@ -73,7 +73,7 @@ fn elders_that_fell_before_the_site_was_recorded_still_count() {
     for (uuid, x) in [(10, 5), (11, -29), (12, 29)] {
         assert!(dangers::record_elder(&mut fallen, elder(uuid, x)));
     }
-    let fallen: Vec<ElderDeath> = serde_json::from_slice(&serde_json::to_vec(&fallen).unwrap()).unwrap();
+    let fallen = dangers::decode_elders(&dangers::encode_elders(&fallen)).unwrap();
     let mut camp = camp();
     assert!(dangers::count_elders(&mut camp, &fallen, 1).is_empty());
     dangers::record_danger(&mut camp, DangerKind::Monument, [0, 0, 0]);

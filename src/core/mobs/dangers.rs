@@ -14,6 +14,14 @@ pub struct ElderDeath {
     pub pos: Pos,
 }
 
+pub fn encode_elders(fallen: &[ElderDeath]) -> String {
+    serde_json::to_string(fallen).unwrap_or_default()
+}
+
+pub fn decode_elders(text: &str) -> Result<Vec<ElderDeath>, serde_json::Error> {
+    serde_json::from_str(text)
+}
+
 pub fn record_elder(fallen: &mut Vec<ElderDeath>, death: ElderDeath) -> bool {
     if fallen.iter().any(|d| d.uuid == death.uuid) {
         return false;

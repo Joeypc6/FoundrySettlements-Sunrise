@@ -580,7 +580,7 @@ pub fn load(host: &mut dyn ServerHost, state: &mut State) {
     }
     // MOBS G6: older saves have none
     if let Some(Tag::ByteArray(bytes)) = data.get(&key("elder_deaths")) {
-        match serde_json::from_slice(bytes) {
+        match crate::core::mobs::dangers::decode_elders(&String::from_utf8_lossy(bytes)) {
             Ok(fallen) => state.elder_deaths = fallen,
             Err(e) => log::error!("Foundry Settlements: the fallen elders can't be read: {e}"),
         }
@@ -681,7 +681,7 @@ pub fn save(host: &mut dyn ServerHost, state: &mut State) {
     data.insert(key("visited"), Tag::ByteArray(crate::core::map::encode_visited(&state.visited).into_bytes()));
     data.insert(key("discovered_colonies"), Tag::ByteArray(crate::core::map::encode_discovered(&state.discovered_colonies).into_bytes()));
     // MOBS G6
-    data.insert(key("elder_deaths"), Tag::ByteArray(serde_json::to_vec(&state.elder_deaths).unwrap_or_default()));
+    data.insert(key("elder_deaths"), Tag::ByteArray(crate::core::mobs::dangers::encode_elders(&state.elder_deaths).into_bytes()));
     // VILLAGES-V1
     data.insert(key("villages"), Tag::ByteArray(state.villages.encode().into_bytes()));
     // VILLAGES-V2
