@@ -36,7 +36,11 @@ use mod_api::*;
 
 /// A link: yellow, underlined, running `/foundry guide <page>` when clicked (the command shows on hover).
 fn link(label: Text, page: &str) -> Text {
-    let command = if page.is_empty() { "/foundry guide".to_owned() } else { format!("/foundry guide {page}") };
+    let command = if page.is_empty() {
+        "/foundry guide".to_owned()
+    } else {
+        format!("/foundry guide {page}")
+    };
     let mut style = TextStyle::default();
     style.color = Some("yellow".into());
     style.underlined = Some(true);
@@ -50,7 +54,10 @@ fn title(label: Text) -> Text {
     let mut style = TextStyle::default();
     style.color = Some("gold".into());
     style.bold = Some(true);
-    Text::literal("== ").append(label).append(Text::literal(" ==")).with_style(style)
+    Text::literal("== ")
+        .append(label)
+        .append(Text::literal(" =="))
+        .with_style(style)
 }
 
 /// The lines of a guide page: a title, its lines, and where to go next.
@@ -58,7 +65,10 @@ pub fn page(name: &str) -> Vec<Text> {
     let key = |k: &str| format!("guide.foundry_settlements.{k}");
     let Some(i) = PAGES.iter().position(|p| p.0 == name) else {
         let names: Vec<&str> = PAGES.iter().map(|p| p.0).collect();
-        return vec![Text::translate(key("unknown"), vec![Text::literal(names.join(", "))])];
+        return vec![Text::translate(
+            key("unknown"),
+            vec![Text::literal(names.join(", "))],
+        )];
     };
     let (name, lines) = PAGES[i];
     let mut out = vec![title(Text::translate(key(name), vec![]))];
@@ -68,11 +78,19 @@ pub fn page(name: &str) -> Vec<Text> {
     let mut nav = Text::literal("");
     if i > 0 {
         let prev = PAGES[i - 1].0;
-        nav = nav.append(link(Text::translate(key("back"), vec![Text::translate(key(prev), vec![])]), prev)).append(Text::literal("  "));
+        nav = nav
+            .append(link(
+                Text::translate(key("back"), vec![Text::translate(key(prev), vec![])]),
+                prev,
+            ))
+            .append(Text::literal("  "));
     }
     nav = nav.append(link(Text::translate(key("contents"), vec![]), ""));
     if let Some(next) = PAGES.get(i + 1) {
-        nav = nav.append(Text::literal("  ")).append(link(Text::translate(key("next"), vec![Text::translate(key(next.0), vec![])]), next.0));
+        nav = nav.append(Text::literal("  ")).append(link(
+            Text::translate(key("next"), vec![Text::translate(key(next.0), vec![])]),
+            next.0,
+        ));
     }
     out.push(nav);
     out
@@ -80,9 +98,15 @@ pub fn page(name: &str) -> Vec<Text> {
 
 /// The contents page: every page and the command that opens it.
 pub fn contents() -> Vec<Text> {
-    let mut out = vec![title(Text::translate("guide.foundry_settlements.title", vec![]))];
+    let mut out = vec![title(Text::translate(
+        "guide.foundry_settlements.title",
+        vec![],
+    ))];
     for (name, _) in PAGES {
-        out.push(Text::literal("- ").append(link(Text::translate(format!("guide.foundry_settlements.{name}"), vec![]), name)));
+        out.push(Text::literal("- ").append(link(
+            Text::translate(format!("guide.foundry_settlements.{name}"), vec![]),
+            name,
+        )));
     }
     out
 }
@@ -94,20 +118,52 @@ mod tests {
 
     #[test]
     fn existing_page_ids_keep_their_order() {
-        let old = ["start", "zones", "building", "professions", "hiring", "people", "food", "gear", "bionics", "burns", "filth", "research", "sites", "raids", "captives", "villages"];
-        assert_eq!(PAGES.iter().take(old.len()).map(|p| p.0).collect::<Vec<_>>(), old);
+        let old = [
+            "start",
+            "zones",
+            "building",
+            "professions",
+            "hiring",
+            "people",
+            "food",
+            "gear",
+            "bionics",
+            "burns",
+            "filth",
+            "research",
+            "sites",
+            "raids",
+            "captives",
+            "villages",
+        ];
+        assert_eq!(
+            PAGES
+                .iter()
+                .take(old.len())
+                .map(|p| p.0)
+                .collect::<Vec<_>>(),
+            old
+        );
     }
 
     #[test]
     fn burns_guide_page_has_en_and_de_lines() {
         let lines = PAGES.iter().find(|p| p.0 == "burns").expect("burns page").1;
         assert!(lines >= 4);
-        let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("assets/foundry_settlements/lang");
+        let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("assets/foundry_settlements/lang");
         for lang in ["en_us.json", "de_de.json"] {
-            let map: Value = serde_json::from_str(&std::fs::read_to_string(root.join(lang)).unwrap()).unwrap();
-            assert!(map["guide.foundry_settlements.burns"].is_string(), "{lang} title");
+            let map: Value =
+                serde_json::from_str(&std::fs::read_to_string(root.join(lang)).unwrap()).unwrap();
+            assert!(
+                map["guide.foundry_settlements.burns"].is_string(),
+                "{lang} title"
+            );
             for n in 0..lines {
-                assert!(map[format!("guide.foundry_settlements.burns.{n}")].is_string(), "{lang} line {n}");
+                assert!(
+                    map[format!("guide.foundry_settlements.burns.{n}")].is_string(),
+                    "{lang} line {n}"
+                );
             }
         }
     }
@@ -116,26 +172,46 @@ mod tests {
     fn filth_guide_page_has_en_and_de_lines() {
         let lines = PAGES.iter().find(|p| p.0 == "filth").expect("filth page").1;
         assert!(lines >= 3);
-        let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("assets/foundry_settlements/lang");
+        let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("assets/foundry_settlements/lang");
         for lang in ["en_us.json", "de_de.json"] {
-            let map: Value = serde_json::from_str(&std::fs::read_to_string(root.join(lang)).unwrap()).unwrap();
-            assert!(map["guide.foundry_settlements.filth"].is_string(), "{lang} title");
+            let map: Value =
+                serde_json::from_str(&std::fs::read_to_string(root.join(lang)).unwrap()).unwrap();
+            assert!(
+                map["guide.foundry_settlements.filth"].is_string(),
+                "{lang} title"
+            );
             for n in 0..lines {
-                assert!(map[format!("guide.foundry_settlements.filth.{n}")].is_string(), "{lang} line {n}");
+                assert!(
+                    map[format!("guide.foundry_settlements.filth.{n}")].is_string(),
+                    "{lang} line {n}"
+                );
             }
         }
     }
 
     #[test]
     fn people_guide_page_has_en_and_de_lines() {
-        let lines = PAGES.iter().find(|p| p.0 == "people").expect("people page").1;
+        let lines = PAGES
+            .iter()
+            .find(|p| p.0 == "people")
+            .expect("people page")
+            .1;
         assert!(lines >= 5);
-        let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("assets/foundry_settlements/lang");
+        let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("assets/foundry_settlements/lang");
         for lang in ["en_us.json", "de_de.json"] {
-            let map: Value = serde_json::from_str(&std::fs::read_to_string(root.join(lang)).unwrap()).unwrap();
-            assert!(map["guide.foundry_settlements.people"].is_string(), "{lang} title");
+            let map: Value =
+                serde_json::from_str(&std::fs::read_to_string(root.join(lang)).unwrap()).unwrap();
+            assert!(
+                map["guide.foundry_settlements.people"].is_string(),
+                "{lang} title"
+            );
             for n in 0..lines {
-                assert!(map[format!("guide.foundry_settlements.people.{n}")].is_string(), "{lang} line {n}");
+                assert!(
+                    map[format!("guide.foundry_settlements.people.{n}")].is_string(),
+                    "{lang} line {n}"
+                );
             }
         }
     }
@@ -144,26 +220,46 @@ mod tests {
     fn food_guide_page_has_en_and_de_lines() {
         let lines = PAGES.iter().find(|p| p.0 == "food").expect("food page").1;
         assert!(lines >= 5);
-        let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("assets/foundry_settlements/lang");
+        let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("assets/foundry_settlements/lang");
         for lang in ["en_us.json", "de_de.json"] {
-            let map: Value = serde_json::from_str(&std::fs::read_to_string(root.join(lang)).unwrap()).unwrap();
-            assert!(map["guide.foundry_settlements.food"].is_string(), "{lang} title");
+            let map: Value =
+                serde_json::from_str(&std::fs::read_to_string(root.join(lang)).unwrap()).unwrap();
+            assert!(
+                map["guide.foundry_settlements.food"].is_string(),
+                "{lang} title"
+            );
             for n in 0..lines {
-                assert!(map[format!("guide.foundry_settlements.food.{n}")].is_string(), "{lang} line {n}");
+                assert!(
+                    map[format!("guide.foundry_settlements.food.{n}")].is_string(),
+                    "{lang} line {n}"
+                );
             }
         }
     }
 
     #[test]
     fn captives_guide_page_has_en_and_de_lines() {
-        let lines = PAGES.iter().find(|p| p.0 == "captives").expect("captives page").1;
+        let lines = PAGES
+            .iter()
+            .find(|p| p.0 == "captives")
+            .expect("captives page")
+            .1;
         assert!(lines >= 5);
-        let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("assets/foundry_settlements/lang");
+        let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("assets/foundry_settlements/lang");
         for lang in ["en_us.json", "de_de.json"] {
-            let map: Value = serde_json::from_str(&std::fs::read_to_string(root.join(lang)).unwrap()).unwrap();
-            assert!(map["guide.foundry_settlements.captives"].is_string(), "{lang} title");
+            let map: Value =
+                serde_json::from_str(&std::fs::read_to_string(root.join(lang)).unwrap()).unwrap();
+            assert!(
+                map["guide.foundry_settlements.captives"].is_string(),
+                "{lang} title"
+            );
             for n in 0..lines {
-                assert!(map[format!("guide.foundry_settlements.captives.{n}")].is_string(), "{lang} line {n}");
+                assert!(
+                    map[format!("guide.foundry_settlements.captives.{n}")].is_string(),
+                    "{lang} line {n}"
+                );
             }
         }
     }
