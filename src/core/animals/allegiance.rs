@@ -58,9 +58,8 @@ impl Relations {
                     Rank::Neutral => Stance::Neutral,
                 };
                 table.entries.insert((colony, Side::Player(uuid)), stance);
-                // A player's animals follow the books of their colonies, the first colony winning.
                 if stance != Stance::Neutral {
-                    table.entries.entry((player, Side::Player(uuid))).or_insert(stance);
+                    table.combine(player, Side::Player(uuid), stance);
                 }
             }
             for faction in &camp.factions.list {
@@ -70,17 +69,35 @@ impl Relations {
                     Status::Hostile => Stance::Hostile,
                 };
                 table.entries.insert((colony, Side::Faction(faction.id)), stance);
-                table.entries.entry((player, Side::Faction(faction.id))).or_insert(stance);
+                table.combine(player, Side::Faction(faction.id), stance);
             }
             table.entries.insert((player, colony), Stance::Ally);
             for other in camps {
                 if camp.colony_id != other.colony_id && camp.permissions.rank_of(other.owner, camp.owner) == Rank::Hostile {
                     table.entries.insert((colony, Side::Colony(other.colony_id)), Stance::Hostile);
-                    table.entries.entry((player, Side::Colony(other.colony_id))).or_insert(Stance::Hostile);
+                    table.combine(player, Side::Colony(other.colony_id), Stance::Hostile);
+                }
+            }
+        }
+        // A person any of the owner's colonies calls an ally is no enemy through their colony either.
+        for camp in camps {
+            for other in camps {
+                let player = Side::Player(camp.owner);
+                let enemy = (player, Side::Colony(other.colony_id));
+                if table.entries.get(&enemy) == Some(&Stance::Hostile) && relation(&table, player, Side::Player(other.owner)) == Stance::Ally {
+                    table.entries.insert(enemy, Stance::Ally);
                 }
             }
         }
         table
+    }
+
+    /// A player's animals follow all their colonies' books: any Ally wins, else the lowest colony id.
+    fn combine(&mut self, player: Side, other: Side, stance: Stance) {
+        let entry = self.entries.entry((player, other)).or_insert(stance);
+        if stance == Stance::Ally {
+            *entry = Stance::Ally;
+        }
     }
 
     /// Whether `pos` is on the colony's claimed land.
