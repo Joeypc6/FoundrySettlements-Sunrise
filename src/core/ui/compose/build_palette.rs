@@ -95,7 +95,9 @@ fn hover_card(c: &mut C<'_>, tile: &BuildTile, viewport: [f32; 2], state: &mut H
         if let Some(count) = &row.count { c.text(count, x + width - 6.0 - measure(count), top, row.color, false); }
     }
     if overflow {
-        c.text(&format!("Scroll {}/{}", state.offset + 1, state.max + 1), x + 6.0, y + height - 15.0, INK, false);
+        let args = vec![Txt::lit((state.offset + 1).to_string()), Txt::lit((state.max + 1).to_string())];
+        let footer = c.txt(&Txt::Key { key: "ui.foundry_settlements.build_card_scroll".into(), args });
+        c.text(&footer, x + 6.0, y + height - 15.0, INK, false);
     }
 }
 

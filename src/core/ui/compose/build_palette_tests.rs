@@ -27,6 +27,7 @@ fn tr(key: &str) -> Option<String> {
         match key {
             "ui.foundry_settlements.build_size" => "Größe",
             "ui.foundry_settlements.build_work_spot" => "Arbeitsplatz",
+            "ui.foundry_settlements.build_card_scroll" => "Scrollen %s/%s",
             _ => "Kategorie",
         }
         .into(),
@@ -418,7 +419,6 @@ fn smallest_viewport_shows_a_material_count_without_scrolling() {
 }
 
 #[test]
-#[ignore = "UI-L1: the scroll footer needs the lang key ui.foundry_settlements.build_card_scroll"]
 fn scroll_footer_is_translated() {
     let shown = card(
         &palette(&entry(LONG_TITLE, vec![material("Stone", 0, 64)]), 60),
@@ -426,7 +426,10 @@ fn scroll_footer_is_translated() {
         SMALLEST,
     )
     .first_page();
-    assert!(!shown.contains("Scroll "), "{shown}");
+    assert!(
+        shown.lines().any(|line| line.starts_with("Scrollen 1/")),
+        "{shown}"
+    );
 }
 
 #[test]
@@ -523,7 +526,7 @@ fn wheel_rect_is_the_drawn_grid() {
     let p = palette(&entry("Mauer", Vec::new()), 80);
     for viewport in VIEWPORTS {
         let frame = compose(&p, 0, 0, viewport, &env([-1.0, -1.0]));
-        let rect = frame.list.expect("a scrolling grid").geom.rect;
+        let rect = frame.list.as_ref().expect("a scrolling grid").geom.rect;
         let hits = tile_hits(&frame);
         let top = hits
             .iter()
@@ -704,8 +707,9 @@ fn the_scroll_footer_shows_only_for_overflowing_content() {
 fn only_entries_with_materials_get_a_badge() {
     let mut p = palette(&entry("Mauer", vec![material("Stone", 0, 64)]), 3);
     p.tiles[2].kind = BuildTileKind::RemoveZone;
-    p.tiles[2].materials.clear();
-    p.tiles[3].materials.clear();
+    for tool in &mut p.tiles[..4] {
+        tool.materials.clear();
+    }
     let frame = compose(&p, 0, 0, [960.0, 540.0], &env([-1.0, -1.0]));
     let badges: Vec<Rect> = frame
         .cmds
@@ -803,7 +807,7 @@ fn wheel_areas_split_between_card_and_grid() {
             "Mauer",
             (0..30).map(|i| material("Stone", 0, i + 1)).collect(),
         ),
-        60,
+        200,
     );
     for viewport in VIEWPORTS {
         let base = compose(&p, 0, 0, viewport, &env([-1.0, -1.0]));
