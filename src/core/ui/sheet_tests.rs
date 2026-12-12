@@ -612,7 +612,6 @@ fn repair_tip(manage: bool, held: bool, ordered: bool) -> String {
 }
 
 #[test]
-#[ignore = "UI-SW: a disabled button's reason is replaced by no_rights"]
 fn a_disabled_repair_button_says_why() {
     let tr = english();
     assert_eq!(repair_tip(true, true, false), tr("message.foundry_settlements.repair_held").unwrap());

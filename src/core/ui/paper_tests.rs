@@ -748,7 +748,6 @@ fn goods_text_never_runs_under_the_row_buttons() {
 }
 
 #[test]
-#[ignore = "UI-SW: a side tab's hit rect differs from its painted sprite"]
 fn every_side_tab_is_pressed_exactly_where_it_is_painted() {
     let (camp, wp, _) = camp();
     let view = build::view(&camp, Screen::HutTab(wp, 1), camp.owner, &Live::default(), 0).unwrap().0;
