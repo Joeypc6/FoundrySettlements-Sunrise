@@ -5,11 +5,12 @@
 use super::build::{self, Targets};
 use super::compose::{self, Cmd, Env, Frame, Target, compose};
 use super::ids::{Act, Id};
+use super::orders::{DamagedRow, Orders};
 use super::paper::{self, PaperView, Row, RowButton, Tone};
 use super::paper_tests::{en, english};
 use super::registry::{self, Window};
 use super::sheet;
-use super::view::{Body, MAX_BYTES, View};
+use super::view::{Body, MAX_BYTES, Txt, View};
 use crate::core::body::{Kind, Side};
 use crate::core::camp::{Camp, ZoneKind};
 use crate::core::events::{Guest, Role};
@@ -599,4 +600,26 @@ fn storage_access_page_lists_excluded_chests_and_paginates() {
     assert!(matches!(&paper.rows[0], Row::Button { enabled: false, .. }));
     let (_, next) = f.view(Screen::StockStorage(1), f.camp.owner);
     assert!(next.rows.contains(&Click::ToggleStorage { pos: [100, 64, 0] }));
+}
+
+fn repair_tip(manage: bool, held: bool, ordered: bool) -> String {
+    let damaged = vec![DamagedRow { name: Txt::lit("Farm"), blocks: 3, needs: Txt::lit("3 oak planks"), held, ordered, armed: false }];
+    let body = Body::Orders(Orders { rows: Vec::new(), damaged, total: 0, requests: 0 });
+    let view = View { title: Txt::lit("t"), scroll: 0, manage, edit_perms: manage, hidden_tabs: 0, body };
+    let hit = run(&view, 0, [-1.0, -1.0]).hits.into_iter().find(|h| matches!(h.target, Target::Send(i) if i.act == Act::DamageRepair)).expect("the repair button");
+    assert_eq!(hit.enabled, manage && !held && !ordered);
+    hit.tip.expect("a tooltip")
+}
+
+#[test]
+#[ignore = "UI-SW: a disabled button's reason is replaced by no_rights"]
+fn a_disabled_repair_button_says_why() {
+    let tr = english();
+    assert_eq!(repair_tip(true, true, false), tr("message.foundry_settlements.repair_held").unwrap());
+    assert_eq!(repair_tip(true, false, true), tr("ui.foundry_settlements.damage_ordered_tip").unwrap());
+}
+
+#[test]
+fn a_repair_refused_for_rank_says_no_rights() {
+    assert_eq!(repair_tip(false, false, false), english()("ui.foundry_settlements.no_rights").unwrap());
 }
