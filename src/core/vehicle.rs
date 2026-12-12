@@ -1,5 +1,6 @@
 use std::collections::{HashMap, VecDeque};
 
+use crate::core::pathing::{Cell, Kind as CellKind};
 use crate::core::Pos;
 
 pub const MIN_TRIP_BLOCKS: f64 = 24.0;
@@ -17,10 +18,12 @@ pub const COOLDOWN_TICKS: u64 = 1200;
 pub const NO_PLAN_TICKS: u64 = 200;
 pub const APPROACH_TICKS: u64 = 400;
 pub const SAIL_TICKS: u64 = 1600;
+pub const LANDING_TICKS: u64 = 40;
 pub const STUCK_TICKS: u64 = 80;
 pub const DETOUR_TICKS: u64 = 30;
 pub const OFF_RAIL_TICKS: u32 = 20;
 pub const PLANS_PER_TICK: usize = 2;
+pub const RIDE_TAG: &str = "foundry_settlements:vehicle_ride";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -272,6 +275,21 @@ pub fn cooling_down(until: Option<u64>, now: u64) -> bool {
     until.is_some_and(|until| now < until)
 }
 
+/// True when `at_floor` or `below` provides a standable non-hazard surface under `feet_y`.
+pub fn floor_supports(at_floor: Cell, below: Cell, feet_y: f64) -> bool {
+    let ok = |c: Cell| {
+        c.kind != CellKind::Danger
+            && c.kind != CellKind::Water
+            && c.solid.is_some_and(|(_, hi)| (0.5..1.5).contains(&hi))
+    };
+    let frac = feet_y - feet_y.floor();
+    if frac > 1e-4 {
+        ok(at_floor) || (frac < 0.5 && ok(below))
+    } else {
+        ok(below)
+    }
+}
+
 /// Index of the path cell nearest to `at`, searched a short way ahead of `from` so the cart never turns back.
 pub fn path_cursor(path: &[Pos], from: usize, at: [f64; 3]) -> usize {
     let end = (from + 8).min(path.len().saturating_sub(1));
@@ -484,6 +502,18 @@ mod tests {
         assert!(!is_boat("minecraft:oak_chest_boat") && !is_boat("minecraft:bamboo_chest_raft"));
         assert!(is_cart("minecraft:minecart") && !is_cart("minecraft:chest_minecart"));
         assert!(is_rail("minecraft:powered_rail") && !is_rail("minecraft:oak_planks"));
+    }
+
+    #[test]
+    fn landing_floors_include_partial_blocks_but_not_fences_or_hazards() {
+        let cell = |id: &str, hi: f64| Cell::of(id, false, &[[0.0, 0.0, 0.0, 1.0, hi, 1.0]]);
+        let (slab, air) = (cell("minecraft:oak_slab", 0.5), Cell::AIR);
+        assert!(floor_supports(slab, air, 64.5));
+        assert!(floor_supports(cell("minecraft:farmland", 0.9375), air, 64.9375));
+        assert!(floor_supports(air, cell("minecraft:dirt_path", 0.9375), 64.0));
+        assert!(!floor_supports(air, cell("minecraft:oak_fence", 1.5), 64.0));
+        assert!(!floor_supports(air, cell("minecraft:magma_block", 1.0), 64.0));
+        assert!(!floor_supports(air, air, 64.0));
     }
 
     #[test]

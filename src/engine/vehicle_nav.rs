@@ -3,7 +3,6 @@ use std::ops::ControlFlow;
 
 use mod_api::*;
 
-use super::animals::horse::safe_cell;
 use super::horse_nav::RouteRequest;
 use crate::core::Pos;
 use crate::core::animals::horse::{find_exit, rider_eligible};
@@ -28,6 +27,8 @@ struct Trip {
     cursor: usize,
     phase: Phase,
     failed: bool,
+    exit_requested: bool,
+    landing_since: Option<u64>,
     started: u64,
     refreshed: u64,
     watch: v::Watch,
@@ -46,13 +47,21 @@ thread_local! {
     static NAV: RefCell<Nav> = RefCell::new(Nav::default());
 }
 
-/// True while the rider sits in a vehicle this module drives, so the walker leaves it alone.
-pub fn block_walk(level: LevelRef, rider: u128) -> bool {
+/// True while the rider sits in a vehicle this module drives; a different target requests dismount.
+pub fn block_walk(level: LevelRef, rider: u128, target: Pos) -> bool {
     NAV.with(|nav| {
-        nav.borrow()
+        let mut nav = nav.borrow_mut();
+        let Some(trip) = nav
             .trips
-            .iter()
-            .any(|t| t.level == level && t.rider == rider && t.phase != Phase::Approach)
+            .iter_mut()
+            .find(|t| t.level == level && t.rider == rider && t.phase != Phase::Approach)
+        else {
+            return false;
+        };
+        if trip.goal != target {
+            trip.exit_requested = true;
+        }
+        true
     })
 }
 
@@ -212,6 +221,8 @@ fn new_trip(
         cursor: 0,
         phase: Phase::Approach,
         failed: false,
+        exit_requested: false,
+        landing_since: None,
         started: now,
         refreshed: now,
         watch: v::Watch::new(v::center(entry), now),
@@ -320,10 +331,29 @@ fn plan_cart(
 }
 
 fn landing_cell(host: &dyn Host, level: LevelRef, rider: EntityRef, near: Pos) -> Option<Pos> {
-    if safe_cell(host, level, rider, near) {
+    if safe_at(host, level, rider, v::center(near)) {
         return Some(near);
     }
-    find_exit(near, |p| safe_cell(host, level, rider, p))
+    find_exit(near, |p| safe_at(host, level, rider, v::center(p)))
+}
+
+fn prune_other_levels(nav: &mut Nav, level: LevelRef) {
+    nav.trips.retain(|t| t.level == level);
+    nav.cooldowns.retain(|(l, _, _)| *l == level);
+}
+
+fn begin_landing(trip: &mut Trip, now: u64, failed: bool) {
+    if failed {
+        trip.failed = true;
+    }
+    if trip.phase != Phase::Landing {
+        trip.phase = Phase::Landing;
+        trip.landing_since = Some(now);
+    }
+}
+
+pub fn reset() {
+    NAV.with(|nav| *nav.borrow_mut() = Nav::default());
 }
 
 pub fn tick(
@@ -332,7 +362,8 @@ pub fn tick(
     now: u64,
     requests: &[RouteRequest],
 ) {
-    release_orphans(host, level, now, requests);
+    NAV.with(|nav| prune_other_levels(&mut nav.borrow_mut(), level));
+    adopt_orphans(host, level, now, requests);
     let mut plans = 0;
     for request in requests {
         let busy = NAV.with(|nav| {
@@ -342,8 +373,10 @@ pub fn tick(
                 .iter_mut()
                 .find(|t| t.level == level && t.rider == request.rider)
             {
-                if t.goal == request.goal {
+                if t.goal == request.goal && rider_eligible(request.legs, request.hands) {
                     t.refreshed = now;
+                } else if t.phase == Phase::Ride {
+                    t.exit_requested = true;
                 }
                 return true;
             }
@@ -380,16 +413,31 @@ pub fn tick(
     }
     let mut trips = NAV.with(|nav| std::mem::take(&mut nav.borrow_mut().trips));
     trips.retain_mut(|trip| {
-        if trip.level != level || step(host, trip, now) {
-            return true;
+        if trip.phase == Phase::Ride && now.saturating_sub(trip.refreshed) > 2 {
+            trip.exit_requested = true;
         }
-        false
+        step(host, trip, now)
     });
     NAV.with(|nav| nav.borrow_mut().trips = trips);
 }
 
-/// A rider left seated in a boat or cart after a reload has no trip: help it out before it stays frozen.
-fn release_orphans(
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Orphan {
+    Ignore,
+    ClearTag,
+    Land,
+}
+
+fn orphan_action(tagged: bool, passenger: Option<bool>, in_vehicle: bool) -> Orphan {
+    match (tagged, passenger) {
+        (false, _) | (_, None) => Orphan::Ignore,
+        (true, Some(true)) if in_vehicle => Orphan::Land,
+        _ => Orphan::ClearTag,
+    }
+}
+
+/// A tagged rider with no trip (after a reload) gets a landing trip, so it shares the landing deadline.
+fn adopt_orphans(
     host: &mut dyn ServerHost,
     level: LevelRef,
     now: u64,
@@ -408,31 +456,48 @@ fn release_orphans(
         let Some(rider) = level.entity_by_uuid(&*host, EntityUuid(request.rider)) else {
             continue;
         };
-        if rider.is_passenger(&*host) != Some(true) {
-            continue;
-        }
-        let Some(vehicle) = rider.vehicle(&*host) else {
-            continue;
-        };
-        let id = super::kind_of(&*host, vehicle);
-        if !v::is_boat(&id) && !v::is_cart(&id) {
-            continue;
-        }
-        drive(host, vehicle, [0.0; 3], None);
-        if !safe_dismount(host, level, rider, vehicle) || !rider.stop_riding(host) {
-            continue;
-        }
-        let near = rider.position(&*host).map(|p| p.map(|c| c.floor() as i32));
-        place_rider(host, level, rider, near);
-        NAV.with(|nav| {
-            start_cooldown(
-                &mut nav.borrow_mut(),
-                level,
-                request.rider,
-                now,
-                v::COOLDOWN_TICKS,
-            )
+        let tagged = rider
+            .tags(&*host)
+            .is_some_and(|tags| tags.contains(v::RIDE_TAG));
+        let passenger = rider.is_passenger(&*host);
+        let vehicle = rider.vehicle(&*host).and_then(|ve| {
+            let id = super::kind_of(&*host, ve);
+            if v::is_boat(&id) {
+                Some((ve, Kind::Boat))
+            } else if v::is_cart(&id) {
+                Some((ve, Kind::Cart))
+            } else {
+                None
+            }
         });
+        match orphan_action(tagged, passenger, vehicle.is_some()) {
+            Orphan::Ignore => {}
+            Orphan::ClearTag => {
+                let _ = rider.remove_tag(host, v::RIDE_TAG);
+            }
+            Orphan::Land => {
+                let Some((vehicle, kind)) = vehicle else {
+                    continue;
+                };
+                let (Some(uuid), Some(at)) = (vehicle.uuid(host), rider.position(&*host)) else {
+                    continue;
+                };
+                let here = at.map(|c| c.floor() as i32);
+                let mut trip = new_trip(
+                    level,
+                    request.rider,
+                    uuid,
+                    kind,
+                    request.goal,
+                    here,
+                    here,
+                    Vec::new(),
+                    now,
+                );
+                begin_landing(&mut trip, now, true);
+                NAV.with(|nav| nav.borrow_mut().trips.push(trip));
+            }
+        }
     }
 }
 
@@ -448,22 +513,26 @@ fn safe_dismount(
     let Some(at) = vehicle.dismount_location(host, living) else {
         return false;
     };
+    safe_at(host, level, rider, at)
+}
+
+fn safe_at(host: &dyn Host, level: LevelRef, rider: EntityRef, target: [f64; 3]) -> bool {
     let (Some(position), Some([min, max])) = (rider.position(host), rider.bounding_box(host))
     else {
         return false;
     };
     let bounds = [
-        min[0] - position[0] + at[0],
-        min[1] - position[1] + at[1],
-        min[2] - position[2] + at[2],
-        max[0] - position[0] + at[0],
-        max[1] - position[1] + at[1],
-        max[2] - position[2] + at[2],
+        min[0] - position[0] + target[0],
+        min[1] - position[1] + target[1],
+        min[2] - position[2] + target[2],
+        max[0] - position[0] + target[0],
+        max[1] - position[1] + target[1],
+        max[2] - position[2] + target[2],
     ];
     if bounds.iter().any(|v| !v.is_finite()) {
         return false;
     }
-    let floor = at[1].floor() as i32;
+    let floor = target[1].floor() as i32;
     for x in (bounds[0].floor() as i32)..=(bounds[3].floor() as i32) {
         for z in (bounds[2].floor() as i32)..=(bounds[5].floor() as i32) {
             for y in (bounds[1].floor() as i32 - 1)..=(bounds[4].floor() as i32) {
@@ -491,27 +560,39 @@ fn safe_dismount(
                 ) {
                     return false;
                 }
-                if y == floor - 1
-                    && host.block_states().collision_is_full_block(state) != Some(true)
-                {
-                    return false;
-                }
+            }
+            let at_floor = super::pathing::cell(host, level, [x, floor, z]);
+            let below = super::pathing::cell(host, level, [x, floor - 1, z]);
+            if !v::floor_supports(at_floor, below, target[1]) {
+                return false;
             }
         }
     }
     level.has_collisions(host, bounds) == Some(false)
 }
 
-fn place_rider(host: &mut dyn ServerHost, level: LevelRef, rider: EntityRef, near: Option<Pos>) {
-    let Some(near) = near else { return };
+fn place_rider(
+    host: &mut dyn ServerHost,
+    level: LevelRef,
+    rider: EntityRef,
+    near: Pos,
+    fallback: Pos,
+) {
     let in_water = rider.is_in_water(&*host) == Some(true);
     let safe_here = rider
         .position(&*host)
-        .is_some_and(|p| safe_cell(&*host, level, rider, p.map(|c| c.floor() as i32)));
+        .is_some_and(|p| safe_at(&*host, level, rider, p));
     if safe_here && !in_water {
         return;
     }
-    if let Some(cell) = landing_cell(&*host, level, rider, near) {
+    let cell = landing_cell(&*host, level, rider, near)
+        .or_else(|| landing_cell(&*host, level, rider, fallback))
+        .or_else(|| {
+            rider
+                .position(&*host)
+                .and_then(|p| landing_cell(&*host, level, rider, p.map(|c| c.floor() as i32)))
+        });
+    if let Some(cell) = cell {
         let _ = rider.teleport_to(host, v::center(cell), None);
     }
 }
@@ -535,12 +616,7 @@ fn step(host: &mut dyn ServerHost, trip: &mut Trip, now: u64) -> bool {
         return approach(host, trip, rider, vehicle, now);
     }
     let seated = vehicle.is_some_and(|ve| rider.vehicle(&*host) == Some(ve));
-    if trip.phase == Phase::Ride
-        && (!seated || now.saturating_sub(trip.started) > v::SAIL_TICKS + v::APPROACH_TICKS)
-    {
-        trip.failed = true;
-        trip.phase = Phase::Landing;
-    }
+    end_ride(trip, seated, now);
     if trip.phase == Phase::Ride {
         if let Some(vehicle) = vehicle {
             ride(host, trip, rider, vehicle, now);
@@ -550,6 +626,17 @@ fn step(host: &mut dyn ServerHost, trip: &mut Trip, now: u64) -> bool {
         return land(host, trip, rider, vehicle, now);
     }
     true
+}
+
+fn end_ride(trip: &mut Trip, seated: bool, now: u64) {
+    if trip.phase != Phase::Ride {
+        return;
+    }
+    if trip.exit_requested {
+        begin_landing(trip, now, false);
+    } else if !seated || now.saturating_sub(trip.started) > v::SAIL_TICKS + v::APPROACH_TICKS {
+        begin_landing(trip, now, true);
+    }
 }
 
 fn approach(
@@ -590,6 +677,7 @@ fn approach(
     if !close {
         return true;
     }
+    let _ = rider.add_tag(host, v::RIDE_TAG);
     let boarded =
         rider.start_riding(host, vehicle, false).is_ok() && rider.vehicle(&*host) == Some(vehicle);
     if !boarded {
@@ -603,14 +691,15 @@ fn approach(
             )
         });
         if rider.is_passenger(&*host) == Some(true) {
-            trip.failed = true;
-            trip.phase = Phase::Landing;
+            begin_landing(trip, now, true);
             return true;
         }
+        let _ = rider.remove_tag(host, v::RIDE_TAG);
         return false;
     }
     trip.phase = Phase::Ride;
     trip.started = now;
+    trip.refreshed = now;
     trip.watch = v::Watch::new(b, now);
     true
 }
@@ -626,8 +715,7 @@ fn ride(
         mob.stop(host);
     }
     let Some(at) = vehicle.position(&*host) else {
-        trip.failed = true;
-        trip.phase = Phase::Landing;
+        begin_landing(trip, now, true);
         return;
     };
     let (target, cap) = match trip.kind {
@@ -640,8 +728,7 @@ fn ride(
                 trip.off_rail += 1;
             }
             if trip.off_rail >= v::OFF_RAIL_TICKS {
-                trip.failed = true;
-                trip.phase = Phase::Landing;
+                begin_landing(trip, now, true);
                 return;
             }
             trip.cursor = v::path_cursor(&trip.path, trip.cursor, at);
@@ -661,7 +748,7 @@ fn ride(
         }
     };
     if arrived {
-        trip.phase = Phase::Landing;
+        begin_landing(trip, now, false);
         return;
     }
     if trip.watch.stuck(at, now) {
@@ -670,8 +757,7 @@ fn ride(
             trip.detour_until = now + v::DETOUR_TICKS;
             trip.watch.reset(now);
         } else {
-            trip.failed = true;
-            trip.phase = Phase::Landing;
+            begin_landing(trip, now, true);
             return;
         }
     }
@@ -717,6 +803,65 @@ fn drive(host: &mut dyn ServerHost, vehicle: EntityRef, velocity: [f64; 3], yaw:
     let _ = vehicle.sync_velocity(host);
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum LandingOutcome {
+    Wait,
+    Landed { spot: Pos },
+    Aborted,
+}
+
+fn landing_spot(trip: &Trip, rider_at: Option<[f64; 3]>) -> Pos {
+    let at = rider_at.unwrap_or(v::center(trip.exit));
+    if (trip.failed || trip.exit_requested)
+        && v::horizontal(at, v::center(trip.entry)) < v::horizontal(at, v::center(trip.exit))
+    {
+        trip.entry
+    } else {
+        trip.exit
+    }
+}
+
+fn rides_elsewhere(trip: &Trip, passenger: Option<bool>, mounted: Option<u128>) -> bool {
+    passenger == Some(true) && mounted.is_some_and(|mounted| mounted != trip.vehicle)
+}
+
+fn step_landing(
+    trip: &mut Trip,
+    now: u64,
+    passenger: Option<bool>,
+    rider_at: Option<[f64; 3]>,
+    safe: bool,
+    stop_riding: impl FnOnce() -> Option<bool>,
+) -> LandingOutcome {
+    let since = *trip.landing_since.get_or_insert(now);
+    let timed_out = now.saturating_sub(since) >= v::LANDING_TICKS;
+    let spot = landing_spot(trip, rider_at);
+    match passenger {
+        Some(false) => LandingOutcome::Landed { spot },
+        Some(true) => {
+            if !timed_out && !safe {
+                return LandingOutcome::Wait;
+            }
+            match stop_riding() {
+                Some(false) => LandingOutcome::Landed { spot },
+                _ if timed_out => {
+                    trip.failed = true;
+                    LandingOutcome::Aborted
+                }
+                _ => LandingOutcome::Wait,
+            }
+        }
+        None => {
+            if timed_out {
+                trip.failed = true;
+                LandingOutcome::Aborted
+            } else {
+                LandingOutcome::Wait
+            }
+        }
+    }
+}
+
 fn land(
     host: &mut dyn ServerHost,
     trip: &mut Trip,
@@ -725,44 +870,73 @@ fn land(
     now: u64,
 ) -> bool {
     let level = trip.level;
+    let passenger = rider.is_passenger(&*host);
+    let actual_vehicle = if passenger == Some(true) {
+        rider.vehicle(&*host)
+    } else {
+        None
+    };
+    let mounted = actual_vehicle.and_then(|ve| ve.uuid(host));
+    if rides_elsewhere(trip, passenger, mounted) {
+        let _ = rider.remove_tag(host, v::RIDE_TAG);
+        NAV.with(|nav| start_cooldown(&mut nav.borrow_mut(), level, trip.rider, now, v::COOLDOWN_TICKS));
+        return false;
+    }
     if let Some(vehicle) = vehicle {
         drive(host, vehicle, [0.0; 3], None);
     }
-    if rider.is_passenger(&*host) == Some(true) {
-        let Some(actual_vehicle) = rider.vehicle(&*host) else {
-            return true;
-        };
-        if !safe_dismount(host, level, rider, actual_vehicle) || !rider.stop_riding(host) {
-            return true;
+    let rider_at = rider.position(&*host);
+    let safe = actual_vehicle.is_some_and(|ve| safe_dismount(&*host, level, rider, ve));
+    let outcome = step_landing(
+        trip,
+        now,
+        passenger,
+        rider_at,
+        safe,
+        || {
+            if rider.stop_riding(host) {
+                rider.is_passenger(&*host)
+            } else {
+                None
+            }
+        },
+    );
+    match outcome {
+        LandingOutcome::Wait => true,
+        LandingOutcome::Landed { spot } => {
+            let _ = rider.remove_tag(host, v::RIDE_TAG);
+            let other = if spot == trip.entry {
+                trip.exit
+            } else {
+                trip.entry
+            };
+            place_rider(host, level, rider, spot, other);
+            if trip.failed {
+                NAV.with(|nav| {
+                    start_cooldown(
+                        &mut nav.borrow_mut(),
+                        level,
+                        trip.rider,
+                        now,
+                        v::COOLDOWN_TICKS,
+                    )
+                });
+            }
+            false
         }
-        if rider.is_passenger(&*host) != Some(false) {
-            return true;
+        LandingOutcome::Aborted => {
+            NAV.with(|nav| {
+                start_cooldown(
+                    &mut nav.borrow_mut(),
+                    level,
+                    trip.rider,
+                    now,
+                    v::COOLDOWN_TICKS,
+                )
+            });
+            false
         }
     }
-    if rider.is_passenger(&*host) != Some(false) {
-        return true;
-    }
-    let at = rider.position(&*host).unwrap_or(v::center(trip.exit));
-    let spot = if trip.failed
-        && v::horizontal(at, v::center(trip.entry)) < v::horizontal(at, v::center(trip.exit))
-    {
-        trip.entry
-    } else {
-        trip.exit
-    };
-    place_rider(host, level, rider, Some(spot));
-    if trip.failed {
-        NAV.with(|nav| {
-            start_cooldown(
-                &mut nav.borrow_mut(),
-                level,
-                trip.rider,
-                now,
-                v::COOLDOWN_TICKS,
-            )
-        });
-    }
-    false
 }
 
 #[cfg(test)]
@@ -790,12 +964,12 @@ mod tests {
     fn only_a_riding_or_landing_rider_blocks_walking() {
         let level = LevelRef::new(WorldEpoch::new(1), DimensionKey::OVERWORLD);
         NAV.with(|nav| *nav.borrow_mut() = Nav::default());
-        assert!(!block_walk(level, 1));
+        assert!(!block_walk(level, 1, [40, 64, 0]));
         NAV.with(|nav| nav.borrow_mut().trips.push(trip(Phase::Approach)));
-        assert!(!block_walk(level, 1));
+        assert!(!block_walk(level, 1, [40, 64, 0]));
         NAV.with(|nav| nav.borrow_mut().trips[0].phase = Phase::Ride);
-        assert!(block_walk(level, 1));
-        assert!(!block_walk(level, 2));
+        assert!(block_walk(level, 1, [40, 64, 0]));
+        assert!(!block_walk(level, 2, [40, 64, 0]));
         NAV.with(|nav| *nav.borrow_mut() = Nav::default());
     }
 
@@ -818,5 +992,77 @@ mod tests {
         assert!(cooling(&nav, level, 1, 109));
         assert!(!cooling(&nav, level, 1, 110));
         assert!(!cooling(&nav, level, 2, 20));
+    }
+
+    #[test]
+    fn stuck_landing_times_out_and_lands() {
+        let mut t = trip(Phase::Ride);
+        begin_landing(&mut t, 100, true);
+        let water = Some([12.5, 63.0, 0.5]);
+        let early = step_landing(&mut t, 100 + v::LANDING_TICKS - 1, Some(true), water, false, || {
+            panic!("dismounted before the deadline")
+        });
+        assert_eq!(early, LandingOutcome::Wait);
+        let due = step_landing(&mut t, 100 + v::LANDING_TICKS, Some(true), water, false, || Some(false));
+        assert_eq!(due, LandingOutcome::Landed { spot: [9, 64, 0] });
+    }
+
+    #[test]
+    fn landing_that_cannot_dismount_still_ends() {
+        let mut t = trip(Phase::Ride);
+        begin_landing(&mut t, 0, false);
+        let out = step_landing(&mut t, v::LANDING_TICKS, Some(true), None, false, || None);
+        assert_eq!(out, LandingOutcome::Aborted);
+        assert!(t.failed);
+    }
+
+    #[test]
+    fn only_a_tagged_rider_is_taken_over_after_a_reload() {
+        assert_eq!(orphan_action(false, Some(true), true), Orphan::Ignore);
+        assert_eq!(orphan_action(true, Some(true), true), Orphan::Land);
+        assert_eq!(orphan_action(true, Some(false), false), Orphan::ClearTag);
+        assert_eq!(orphan_action(true, Some(true), false), Orphan::ClearTag);
+        assert_eq!(orphan_action(true, None, false), Orphan::Ignore);
+    }
+
+    #[test]
+    fn a_rider_moved_to_another_vehicle_is_not_ours_to_dismount() {
+        let t = trip(Phase::Landing);
+        assert!(rides_elsewhere(&t, Some(true), Some(t.vehicle + 1)));
+        assert!(!rides_elsewhere(&t, Some(true), Some(t.vehicle)));
+        assert!(!rides_elsewhere(&t, Some(false), None));
+        assert!(!rides_elsewhere(&t, Some(true), None));
+    }
+
+    #[test]
+    fn a_new_goal_ends_the_ride() {
+        let level = LevelRef::new(WorldEpoch::new(1), DimensionKey::OVERWORLD);
+        reset();
+        NAV.with(|nav| nav.borrow_mut().trips.push(trip(Phase::Ride)));
+        assert!(block_walk(level, 1, [40, 64, 0]));
+        NAV.with(|nav| {
+            let t = &mut nav.borrow_mut().trips[0];
+            end_ride(t, true, 5);
+            assert_eq!(t.phase, Phase::Ride);
+        });
+        assert!(block_walk(level, 1, [-20, 64, 0]));
+        NAV.with(|nav| {
+            let t = &mut nav.borrow_mut().trips[0];
+            end_ride(t, true, 6);
+            assert_eq!(t.phase, Phase::Landing);
+            assert!(!t.failed);
+        });
+        reset();
+    }
+
+    #[test]
+    fn trips_and_cooldowns_of_another_level_are_dropped() {
+        let old = LevelRef::new(WorldEpoch::new(1), DimensionKey::OVERWORLD);
+        let new = LevelRef::new(WorldEpoch::new(2), DimensionKey::OVERWORLD);
+        let mut nav = Nav::default();
+        nav.trips.push(trip(Phase::Ride));
+        start_cooldown(&mut nav, old, 1, 0, 100);
+        prune_other_levels(&mut nav, new);
+        assert!(nav.trips.is_empty() && nav.cooldowns.is_empty());
     }
 }

@@ -277,7 +277,9 @@ fn blocks_walk(tracked: bool, passenger: Option<bool>) -> bool {
 
 pub fn block_walk(host: &mut dyn ServerHost, level: LevelRef, rider: EntityRef, target: Pos) -> bool {
     let Some(uuid) = rider.uuid(host) else { return true };
-    super::vehicle_nav::block_walk(level, uuid) || request_walk(level, uuid, target, rider.is_passenger(host))
+    let vehicle = super::vehicle_nav::block_walk(level, uuid, target);
+    let horse = request_walk(level, uuid, target, rider.is_passenger(host));
+    vehicle || horse
 }
 
 fn request_walk(level: LevelRef, uuid: u128, target: Pos, passenger: Option<bool>) -> bool {
