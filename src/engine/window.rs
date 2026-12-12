@@ -157,11 +157,22 @@ pub(crate) fn create(_host: &dyn ClientHost, open: MenuScreenOpen<'_>) -> Option
         own_background: true,
         ..MenuScreenLayout::default()
     };
+    // The one transform of draw and click: the origin and the pointer from it of a window that had to shrink.
+    fn placed(ui: &Arc<Mutex<Ui>>, origin: [f32; 2], at: [f32; 2], gui: [i32; 2]) -> ([f32; 2], [f32; 2]) {
+        let to = ui.lock().map_or(origin, |ui| compose::paper_origin(&ui.view, origin, gui.map(|v| v as f32)));
+        (to, [at[0] + origin[0] - to[0], at[1] + origin[1] - to[1]])
+    }
     let (draw_ui, click_ui) = (ui.clone(), ui);
     Some(
         MenuScreen::new(layout)
-            .with_draw(move |host, frame, ctx| draw(&draw_ui, host, frame.origin, frame.at, frame.pointer, frame.gui_size, ctx))
-            .with_click(move |host, frame, right| press(&click_ui, host, frame.origin, frame.at, frame.gui_size, right)),
+            .with_draw(move |host, frame, ctx| {
+                let (origin, at) = placed(&draw_ui, frame.origin, frame.at, frame.gui_size);
+                draw(&draw_ui, host, origin, at, frame.pointer, frame.gui_size, ctx)
+            })
+            .with_click(move |host, frame, right| {
+                let (origin, at) = placed(&click_ui, frame.origin, frame.at, frame.gui_size);
+                press(&click_ui, host, origin, at, frame.gui_size, right)
+            }),
     )
 }
 
@@ -182,9 +193,9 @@ fn frame_of(ui: &mut Ui, host: &dyn ClientHost, measure: &dyn Fn(&str) -> f32, p
         compose::compose_research_sized(&ui.view, ui.scroll, ui.research_viewport, ui.viewport, &env)
     } else if matches!(ui.view.body, Body::Stock(_)) {
         let filter = StockFilter { query: &ui.stock_query, sort: ui.stock_sort, focused: ui.search_focused };
-        compose::compose_stock(&ui.view, ui.scroll, filter, &env)
+        compose::compose_stock_sized(&ui.view, ui.scroll, filter, ui.viewport, &env)
     } else {
-        compose::compose_at(&ui.view, ui.scroll, COLUMN.load(Ordering::Relaxed), &env)
+        compose::compose_at_sized(&ui.view, ui.scroll, COLUMN.load(Ordering::Relaxed), ui.viewport, &env)
     };
     ui.scroll = frame.scroll;
     ui.list = frame.list.clone();

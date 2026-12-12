@@ -683,8 +683,10 @@ fn every_topic_of_the_tree_is_shown_whole() {
                 let body = Research { graph: Default::default(), branches: vec![], branch: 0, nodes: rows, selected: Some(0), detail: Some(d.clone()), note: Some(needs_note()) };
                 let f = compose(&view(true, Body::Research(body)), 0, &Env { measure: &measure, tr: &tr, pointer: [0.0, 0.0], pressed: None });
                 let shown = right_page(&f).join(" ");
+                // A word wider than the note is split over lines, so the lines are rejoined as drawn.
+                let rejoined = right_page(&f).concat();
                 for word in d.name.split_whitespace().chain(d.subtitle.split_whitespace()).chain(d.effects.iter().flat_map(|e| e.0.split_whitespace())) {
-                    assert!(shown.contains(word), "{code} {}: {word:?} is not in {shown:?}", node.id);
+                    assert!(rejoined.contains(word), "{code} {}: {word:?} is not in {shown:?}", node.id);
                 }
                 assert!(!f.hits.iter().any(|h| h.target == Target::Info && h.rect[3] > 20.0), "{code} {} {state:?} overflows: {shown:?}", node.id);
                 assert!(d.effects.iter().all(|e| !e.0.contains('%') || !e.0.contains('$')), "{}: {:?}", node.id, d.effects);

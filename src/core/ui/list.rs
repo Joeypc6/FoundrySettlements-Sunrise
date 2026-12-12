@@ -98,7 +98,7 @@ impl ListGeom {
         first..(first + self.visible_at(first)).min(self.rows)
     }
 
-    /// The rectangle row `row` takes at `scroll` (`None` while scrolled out of view).
+    /// Where row `row` shows at `scroll` (`None` while scrolled out of view), cut off at the list's bottom.
     pub fn row_rect(&self, row: usize, scroll: usize) -> Option<Rect> {
         let w = self.window(scroll);
         if !w.contains(&row) {
@@ -109,7 +109,7 @@ impl ListGeom {
         } else {
             self.rect[1] + self.heights[w.start..row].iter().sum::<f32>()
         };
-        Some([self.rect[0], y, self.rect[2], self.row_height(row)])
+        Some([self.rect[0], y, self.rect[2], self.row_height(row).min(self.rect[1] + self.rect[3] - y)])
     }
 
     /// The row under `at` (list coordinates as the rect's), if any.
