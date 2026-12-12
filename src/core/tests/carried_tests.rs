@@ -155,6 +155,25 @@ fn a_patient_in_an_unowned_vanilla_bed_heals_as_in_a_bed() {
     let (mut camp, id) = ward(&mut m);
     carry(&mut camp, &mut m, id, SetDown::Bed(BED));
     let i = camp.index(id).unwrap();
+    assert_heals_as(&mut camp, &mut m, i, Rest::Bed);
+}
+
+#[test]
+fn a_patient_in_an_unowned_mod_bed_still_heals_as_on_the_ground() {
+    let mut m = Mock::default();
+    let (mut camp, id) = ward(&mut m);
+    for (p, part) in [(BED, "head"), ([BED[0], BED[1], BED[2] - 1], "foot")] {
+        block(&mut m, p, "foundry_settlements:single_bed");
+        m.props.insert((p, "part".into()), part.into());
+        m.props.insert((p, "facing".into()), "south".into());
+    }
+    let i = camp.index(id).unwrap();
+    camp.settle_in_bed(i, BED, 0);
+    assert_eq!(camp.colonists[i].bed, None);
+    assert_heals_as(&mut camp, &mut m, i, Rest::Ground);
+}
+
+fn assert_heals_as(camp: &mut Camp, m: &mut Mock, i: usize, rest: Rest) {
     let torso = camp.colonists[i]
         .body
         .find(PartKind::Torso, Side::Center)
@@ -165,9 +184,9 @@ fn a_patient_in_an_unowned_vanilla_bed_heals_as_in_a_bed() {
         camp.colonists[i].body.clone(),
         camp.colonists[i].body_rng.clone(),
     );
-    body.tick(&mut rng, 1.0, Rest::Bed);
+    body.tick(&mut rng, 1.0, rest);
     camp.rt.body_acc = 999.0;
-    camp.tick(&mut m);
+    camp.tick(m);
     let wounds = |b: &Body| {
         b.parts
             .iter()

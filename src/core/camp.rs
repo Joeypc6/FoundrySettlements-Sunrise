@@ -2221,12 +2221,13 @@ impl Camp {
         let regen = super::research_effects::regeneration_mult(self);
         self.rt.body_acc -= hours * BODY_HOUR;
         for i in 0..self.colonists.len() {
+            let on_barred = super::bed_convert::sleep_bed(&self.colonists[i]).is_some_and(|b| self.barred_bed(w, b));
             let c = &mut self.colonists[i];
             let rest = if !c.asleep {
                 super::body::Rest::Active
             } else if c.sickbed.is_some() {
                 super::body::Rest::Hospital
-            } else if c.bed.is_some() || super::bed_convert::sleep_bed(c).is_some() {
+            } else if c.bed.is_some() || on_barred {
                 super::body::Rest::Bed
             } else {
                 super::body::Rest::Ground
