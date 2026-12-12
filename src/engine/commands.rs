@@ -866,6 +866,80 @@ fn debug_sites(host: &mut dyn ServerHost, source: &CommandSource) -> Answer {
     Ok(found)
 }
 
+fn recipes_stats(host: &mut dyn ServerHost, _source: &CommandSource) -> Answer {
+    let Some(graph) = super::recipes::snapshot() else {
+        say(
+            host,
+            tr!(
+                "message.foundry_settlements.recipes_stats_unavailable",
+                "Recipe snapshot unavailable; wait for the server recipe capture to finish."
+            ),
+        );
+        return Ok(1);
+    };
+    let mut by_type = std::collections::BTreeMap::<String, usize>::new();
+    let mut by_station = std::collections::BTreeMap::<String, usize>::new();
+    for recipe in &graph.recipes {
+        *by_type.entry(recipe.kind.clone()).or_default() += 1;
+        *by_station
+            .entry(
+                recipe
+                    .station
+                    .as_ref()
+                    .map_or_else(|| "unspecified".to_owned(), |s| s.0.clone()),
+            )
+            .or_default() += 1;
+    }
+    say(
+        host,
+        tr!(
+            "message.foundry_settlements.recipes_stats_total",
+            "Recipe snapshot generation %s: %s recipes.",
+            graph.generation,
+            graph.recipes.len()
+        ),
+    );
+    for (kind, count) in by_type {
+        say(
+            host,
+            tr!(
+                "message.foundry_settlements.recipes_stats_type",
+                "Type %s: %s",
+                kind,
+                count
+            ),
+        );
+    }
+    for (station, count) in by_station {
+        say(
+            host,
+            tr!(
+                "message.foundry_settlements.recipes_stats_station",
+                "Station %s: %s",
+                station,
+                count
+            ),
+        );
+    }
+    let affected = graph
+        .diagnostics
+        .iter()
+        .filter(|d| d.recipe_id.is_some())
+        .count();
+    let global = graph.diagnostics.len() - affected;
+    say(
+        host,
+        tr!(
+            "message.foundry_settlements.recipes_stats_incomplete",
+            "Incomplete: %s recipe diagnostics and %s snapshot limitations; station is unspecified for %s recipes.",
+            affected,
+            global,
+            graph.recipes.iter().filter(|r| r.station.is_none()).count()
+        ),
+    );
+    Ok(1)
+}
+
 fn blaze_ignite(host: &mut dyn ServerHost, source: &CommandSource, size: f32) -> Answer {
     match super::fire::ignite_command(host, player_of(source)?, size) {
         Ok(line) => {
@@ -2498,6 +2572,7 @@ pub fn all() -> Vec<CommandRegistration> {
         // Debug (op): forces the temperature a colonist (or everyone within 6 blocks of a position) reads, for some
         // seconds (none given: until `clear`), so the cold and heat paths can be tested anywhere.
         // RAIDS
+        Command::op("foundry recipes stats", 2).executes(|host, source, _| recipes_stats(host, source)),
         Command::op("foundry raids status", 2).executes(|host, source, _| raids_status(host, source)),
         Command::op("foundry raids on", 2).executes(|host, source, _| raids_toggle(host, source, true)),
         Command::op("foundry raids off", 2).executes(|host, source, _| raids_toggle(host, source, false)),
@@ -3423,5 +3498,13 @@ mod kidnap_k11_command_tests {
                 "KIDNAP player command must be registered as non-op: {expected} (found {found:?})"
             );
         }
+    }
+
+    #[test]
+    fn recipes_stats_requires_operator_level_two() {
+        let command = registered_commands()
+            .into_iter()
+            .find(|(usage, _)| usage == "foundry recipes stats");
+        assert_eq!(command.map(|(_, op)| op), Some(Some(2)));
     }
 }

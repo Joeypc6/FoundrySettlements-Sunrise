@@ -3447,5 +3447,10 @@
   "message.foundry_settlements.smelt_too_many": "Too many furnace orders are open.",
   "message.foundry_settlements.smelt_none": "No furnace orders are open.",
   "message.foundry_settlements.smelt_state_no_station": "Furnace order: %s x%s (no station takes it)",
-  "message.foundry_settlements.smelt_state_no_stock": "Furnace order: %s x%s (none in stock)"
+  "message.foundry_settlements.smelt_state_no_stock": "Furnace order: %s x%s (none in stock)",
+  "message.foundry_settlements.recipes_stats_unavailable": "Recipe snapshot unavailable; wait for the server recipe capture to finish.",
+  "message.foundry_settlements.recipes_stats_total": "Recipe snapshot generation %s: %s recipes.",
+  "message.foundry_settlements.recipes_stats_type": "Type %s: %s",
+  "message.foundry_settlements.recipes_stats_station": "Station %s: %s",
+  "message.foundry_settlements.recipes_stats_incomplete": "Incomplete: %s recipe diagnostics and %s snapshot limitations; station is unspecified for %s recipes."
 }

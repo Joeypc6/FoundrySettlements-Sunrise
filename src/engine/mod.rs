@@ -101,6 +101,7 @@ pub mod placement;
 pub mod power;
 pub mod preview;
 pub mod prone;
+pub mod recipes;
 pub mod resync;
 pub mod rooms;
 pub mod screens;
