@@ -1,7 +1,7 @@
 use super::{CARDIAC, HeartAttack, WINDOW};
 use crate::core::body::{Body, Damage, Death, Kind, Medicine, Rng, Side, TendCtx};
 use crate::core::camp::Camp;
-use crate::core::captivity;
+use crate::core::captivity::{self, AdvanceCtx};
 use crate::core::event_registry::{EventRegistry, SHIPPED_EVENTS, parse_event};
 use crate::core::events::PlannedEvent;
 use crate::core::factions::FactionKind;
@@ -469,6 +469,66 @@ fn a_kidnapped_patient_keeps_the_time_left_when_brought_home() {
     assert!(w.killed.is_empty());
     camp.cardiac_pass(&mut w, back + left - SCAN);
     assert_eq!(w.killed.len(), 1);
+}
+
+/// Strikes a wounded colonist, has them kidnapped at tick 1000 and tended by the captors at captive hour 6.
+fn tended_in_captivity(camp: &mut Camp, w: &mut HeartWorld) -> ColonistId {
+    camp.factions.ensure(42, 50);
+    let i = strike(camp, w, 100);
+    let id = camp.colonists[i].id;
+    let torso = camp.colonists[i]
+        .body
+        .find(Kind::Torso, Side::Center)
+        .unwrap();
+    camp.colonists[i].body.hurt(torso, 10.0, Damage::Blunt);
+    passes(camp, w, 100, 1_000);
+    captivity::take_colonist(camp, w, id, FactionKind::Barbarians.slot(), 1_000).unwrap();
+    let mut rules = camp.rt.rules.clone();
+    rules.captive_tend_percent = 100;
+    let ctx = AdvanceCtx {
+        world_seed: 1,
+        camp_seed: camp.seed(),
+        has_tied_kin: false,
+    };
+    camp.kidnapped[0].hours = 6;
+    captivity::advance(&mut camp.kidnapped[0], &rules, ctx);
+    id
+}
+
+#[test]
+fn captors_tend_the_wounds_but_not_the_attack() {
+    let (mut camp, mut w) = (camp(4), HeartWorld::default());
+    tended_in_captivity(&mut camp, &mut w);
+    let body = &camp.kidnapped[0].colonist.body;
+    assert_eq!(
+        body.heart_attack,
+        Some(HeartAttack {
+            until: 100 + WINDOW,
+            failed: false,
+            seen: 1_000
+        })
+    );
+    let wounds: Vec<_> = body.parts.iter().flat_map(|p| p.injuries.iter()).collect();
+    assert_eq!(wounds.len(), 1);
+    assert!(wounds[0].tended.is_some());
+}
+
+#[test]
+fn a_doctor_still_cures_the_attack_after_a_captive_returns() {
+    let (mut camp, mut w) = (camp(4), HeartWorld::default());
+    let id = tended_in_captivity(&mut camp, &mut w);
+    let back = 3 * WINDOW;
+    assert!(captivity::restore_home(&mut camp, &mut w, 0, back));
+    camp.cardiac_pass(&mut w, back);
+    let i = camp.colonists.iter().position(|c| c.id == id).unwrap();
+    assert_eq!(
+        camp.colonists[i].body.heart_attack.map(|a| a.until),
+        Some(back + 100 + WINDOW - 1_000 - SCAN)
+    );
+    treat(&mut camp, &mut w, i, back);
+    assert_eq!(camp.colonists[i].body.heart_attack, None);
+    assert!(camp.colonists[i].body.needing_tend().is_empty());
+    assert!(w.killed.is_empty());
 }
 
 #[test]

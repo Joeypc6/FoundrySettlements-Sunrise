@@ -1306,6 +1306,10 @@ impl Body {
     pub fn tend_all(&mut self, rng: &mut Rng, skill: u32, medicine: Medicine, ctx: TendCtx) -> Option<f32> {
         let mut worst: Option<f32> = None;
         for w in self.needing_tend() {
+            // Bulk tending (captors) treats wounds only: an attack needs a doctor's `tend`.
+            if w.injury == super::heart_attack::CARDIAC {
+                continue;
+            }
             if let Some(q) = self.tend(rng, w.part, w.injury, skill, medicine, ctx) {
                 worst = Some(worst.map_or(q, |x| x.min(q)));
             }
