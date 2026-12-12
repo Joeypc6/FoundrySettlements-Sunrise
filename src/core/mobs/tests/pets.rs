@@ -22,7 +22,7 @@ impl World for PetWorld {
     fn colonist_pos(&self, _: ColonistId) -> Option<Vec3> { Some([0.0, 64.0, 0.0]) }
     fn walk_to(&mut self, _: ColonistId, _: Pos, _: f64) {}
     fn stop(&mut self, _: ColonistId) {}
-    fn block(&self, p: Pos) -> BlockView { if p[1] < 64 { BlockView::Block { id: "minecraft:stone".into(), mature: false } } else { BlockView::Air } }
+    fn block(&self, p: Pos) -> BlockView { if p[1] < 64 || p[1] == 83 { BlockView::Block { id: "minecraft:stone".into(), mature: false } } else { BlockView::Air } }
     fn container(&self, _: Pos) -> Option<Counts> { None }
     fn cargo(&self, _: ColonistId) -> Counts { Counts::new() }
     fn take(&mut self, _: ColonistId, _: Pos, _: Face, _: &str, _: u32) -> Result<u32, Reason> { Ok(0) }
@@ -134,6 +134,58 @@ fn stray_cats_come_once_a_day_and_stop_at_one_per_four_beds() {
     assert!(spawned.iter().all(|(kind, at)| kind == "minecraft:cat" && at[1] == 64));
     assert!(run(3, 0, 50).is_empty());
     assert!(run(4, 1, 50).is_empty());
+}
+
+fn days_of_strays(beds: &[Pos]) -> Vec<(String, Pos)> {
+    let mut camp = Camp::new(1, "Test", [0, 64, 0]);
+    camp.rt.home_beds = beds.to_vec();
+    let mut world = PetWorld::default();
+    for day in 0..100 {
+        world.now = day * 24_000;
+        pets::tick(&mut camp, &mut world, day * 24_000);
+    }
+    world.spawned
+}
+
+#[test]
+fn stray_cats_never_appear_where_the_count_cannot_see_them() {
+    let far = [[1000, 64, 0], [1000, 64, 8], [1000, 64, 16], [1000, 64, 24]];
+    assert!(days_of_strays(&far).is_empty(), "far beds");
+    let high = [[0, 84, 0], [8, 84, 0], [0, 84, 8], [8, 84, 8]];
+    assert!(days_of_strays(&high).is_empty(), "high beds");
+    let mixed = [[0, 64, 0], [1000, 64, 0], [0, 84, 0], [1000, 84, 0]];
+    let spawned = days_of_strays(&mixed);
+    assert!(!spawned.is_empty());
+    assert!(spawned.iter().all(|(_, at)| at[0].abs() <= 3 && at[2].abs() <= 3 && at[1] == 64));
+}
+
+#[test]
+fn the_daily_roll_waits_until_beds_are_planned() {
+    let mut camp = Camp::new(1, "Test", [0, 64, 0]);
+    let mut world = PetWorld { now: 100, ..Default::default() };
+    pets::tick(&mut camp, &mut world, 100);
+    assert_eq!(camp.pets.stray_rolled, None);
+    camp.rt.home_beds = vec![[0, 64, 0]];
+    pets::tick(&mut camp, &mut world, 120);
+    assert_eq!(camp.pets.stray_rolled, Some(120));
+}
+
+#[test]
+fn parrot_stays_quiet_about_raids_that_cannot_come() {
+    let warned = |forced: bool, server: bool, colony: bool| {
+        let mut camp = Camp::new(1, "Test", [0, 64, 0]);
+        camp.rt.raid_settings.enabled = server;
+        camp.raids.enabled = colony;
+        camp.raids.next = Some(Pending { forced, day_at: None });
+        let mut world = PetWorld { day_time: 12_500, now: 50_000, ..Default::default() };
+        world.animals.push(Creature { kind: "minecraft:parrot".into(), pos: [1.0, 64.0, 0.0], tamed: true, ..Default::default() });
+        pets::tick(&mut camp, &mut world, 50_000);
+        !world.sounds.is_empty()
+    };
+    assert!(warned(false, true, true));
+    assert!(!warned(false, false, true), "server raids off");
+    assert!(!warned(false, true, false), "colony raids off");
+    assert!(warned(true, false, false), "a forced raid comes anyway");
 }
 
 #[test]

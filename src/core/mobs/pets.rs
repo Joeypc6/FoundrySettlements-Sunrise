@@ -10,6 +10,10 @@ const CAT: &str = "minecraft:cat";
 pub const STRAY_PERCENT: u64 = 25;
 pub const BEDS_PER_CAT: u32 = 4;
 pub const MAX_STRAY_CATS: u32 = 3;
+const SPOT_REACH: i32 = 3;
+const SPOT_RISE: i32 = 1;
+// World::creatures looks this far above and below its centre.
+const SEEN_HEIGHT: i32 = 8;
 pub const PARROT_SOUND: &str = "minecraft:entity.parrot.imitate.pillager";
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -73,7 +77,8 @@ fn elapsed(last: Option<u64>, now: u64, every: u64) -> bool {
 }
 
 fn parrot_warning(camp: &mut Camp, w: &mut dyn World, now: u64) {
-    if !camp.raids.enabled || camp.raids.next.is_none() || w.peaceful() || !DUSK.contains(&(w.day_time() % DAY)) {
+    let coming = camp.raids.next.as_ref().is_some_and(|p| p.forced || (camp.rt.raid_settings.enabled && camp.raids.enabled));
+    if !coming || w.peaceful() || !DUSK.contains(&(w.day_time() % DAY)) {
         return;
     }
     if !elapsed(camp.pets.parrot_warned, now, DAY / 2) {
@@ -87,7 +92,7 @@ fn parrot_warning(camp: &mut Camp, w: &mut dyn World, now: u64) {
     }
     camp.pets.parrot_warned = Some(now);
     w.raid_sound(&crate::core::raid_run::receivers(camp), PARROT_SOUND);
-    camp.rt.jail.notes.push(line!("message.foundry_settlements.parrot_restless", "Your parrot is restless. Something is coming."));
+    camp.rt.jail.notes.push(line!("message.foundry_settlements.mobs_parrot_restless", "Your parrot is restless. Something is coming."));
 }
 
 pub fn stray_cap(beds: u32) -> u32 {
@@ -96,7 +101,8 @@ pub fn stray_cap(beds: u32) -> u32 {
 
 /// Vanilla's cat spawner needs occupied home points of interest, which colonist beds never are.
 fn stray_cat(camp: &mut Camp, w: &mut dyn World, now: u64) {
-    if !camp.rt.animal_rules.animals || !elapsed(camp.pets.stray_rolled, now, DAY) || w.block(camp.center) == BlockView::Unloaded {
+    // Beds are empty until the first plan after a restart: do not spend the day's roll then.
+    if camp.rt.home_beds.is_empty() || !camp.rt.animal_rules.animals || !elapsed(camp.pets.stray_rolled, now, DAY) || w.block(camp.center) == BlockView::Unloaded {
         return;
     }
     camp.pets.stray_rolled = Some(now);
@@ -114,14 +120,21 @@ fn stray_cat(camp: &mut Camp, w: &mut dyn World, now: u64) {
     if loaded.len() + away >= cap as usize {
         return;
     }
-    let Some(&bed) = camp.rt.home_beds.get((seed >> 8) as usize % camp.rt.home_beds.len().max(1)) else { return };
+    let beds: Vec<Pos> = camp.rt.home_beds.iter().copied().filter(|&b| is_counted(camp, b)).collect();
+    let Some(&bed) = beds.get((seed >> 8) as usize % beds.len().max(1)) else { return };
     let Some(spot) = spot_beside(w, bed) else { return };
     w.spawn_event_mobs(CAT, spot, 1, crate::core::event_registry::MobDisposition::Hostile);
 }
 
+/// Whether every spot beside `bed` lies where the cat count can see it.
+fn is_counted(camp: &Camp, bed: Pos) -> bool {
+    let across = camp.radius - SPOT_REACH;
+    (bed[0] - camp.center[0]).abs() <= across && (bed[2] - camp.center[2]).abs() <= across && (bed[1] - camp.center[1]).abs() <= SEEN_HEIGHT - SPOT_RISE
+}
+
 fn spot_beside(w: &dyn World, at: Pos) -> Option<Pos> {
-    (1..=3)
+    (1..=SPOT_REACH)
         .flat_map(|r| [[r, 0], [-r, 0], [0, r], [0, -r]])
-        .flat_map(|[dx, dz]| [0, -1, 1].map(|dy| [at[0] + dx, at[1] + dy, at[2] + dz]))
+        .flat_map(|[dx, dz]| [0, -SPOT_RISE, SPOT_RISE].map(|dy| [at[0] + dx, at[1] + dy, at[2] + dz]))
         .find(|&p| standable(w, p))
 }
