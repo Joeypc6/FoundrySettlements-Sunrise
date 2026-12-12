@@ -235,6 +235,7 @@ fn tame_entity(
     let _ = super::write(host, animal, &data);
     let _ = animal.add_tag(host, TAG_TAMED);
     super::table::set_tamed(host, animal, Some(owner));
+    super::goals::tamed(host, animal, owner);
     if let Some(mob) = host.mob(animal) {
         let _ = mob.set_persistence_required(host);
     }
