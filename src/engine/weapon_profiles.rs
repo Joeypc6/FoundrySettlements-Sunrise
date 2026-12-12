@@ -3,7 +3,7 @@ use std::sync::{Arc, LazyLock, Mutex, RwLock};
 use mod_api::*;
 
 use crate::core::weapon_profiles::{
-    Bindings, FallbackLogOnce, Profile, Registry, fallback_profile, guess_weapon_type,
+    Bindings, FallbackLogOnce, Profile, Registry, guess_weapon_type, item_profile_or_fallback,
 };
 
 static PROFILES: LazyLock<RwLock<Arc<Registry>>> =
@@ -16,18 +16,9 @@ static FALLBACK_LOGGED: LazyLock<Mutex<FallbackLogOnce>> =
 const WEAPON_TAGS: &[&str] = &[
     "minecraft:swords",
     "minecraft:axes",
-    "minecraft:pickaxes",
-    "minecraft:shovels",
-    "minecraft:hoes",
-    "minecraft:tridents",
-    "minecraft:bows",
-    "minecraft:crossbows",
-    "minecraft:maces",
     "minecraft:spears",
-    "c:tools/maces",
-    "c:tools/spears",
-    "forge:tools/maces",
-    "forge:tools/spears",
+    "c:tools/mace",
+    "c:tools/trident",
 ];
 
 struct ProfileReload;
@@ -119,8 +110,11 @@ pub(super) fn resolved_equipment_stats_for_stack(
     let profiles = Arc::clone(&PROFILES.read().unwrap_or_else(|e| e.into_inner()));
     let bindings = Arc::clone(&BINDINGS.read().unwrap_or_else(|e| e.into_inner()));
     let damage = super::damage_types::snapshot();
-    if profiles.raw_profile_for_item(item).is_some() || bindings.profile_for_item(item).is_some() {
-        return resolve(item, &profiles, &bindings, &damage);
+    let bound =
+        profiles.raw_profile_for_item(item).is_some() || bindings.profile_for_item(item).is_some();
+    if bound {
+        let profile = item_profile_or_fallback(Some(profiles.for_item(item)), None, None, None)?;
+        return Some((profile.clone(), damage.get(&profile.damage_type)?.clone()));
     }
     let tags: Vec<_> = WEAPON_TAGS
         .iter()
@@ -134,40 +128,31 @@ pub(super) fn resolved_equipment_stats_for_stack(
                 })
         })
         .collect();
+    let Some(kind) = guess_weapon_type(&tags) else {
+        return None;
+    };
     let native_damage = native_item_attack_damage(host, stack);
-    resolve_fallback_stats(item, &tags, native_damage, &profiles, &damage)
-}
-
-fn resolve_fallback_profile(
-    tags: &[&str],
-    native_damage: f64,
-    profiles: &Registry,
-) -> Option<Profile> {
-    let kind = guess_weapon_type(tags)?;
-    let item = kind.reference_item();
-    let reference = profiles.get(item).or_else(|| profiles.for_item(item))?;
-    fallback_profile(kind, native_damage, reference)
+    resolve_fallback_stats(item, Some(kind), native_damage, &profiles, &damage)
 }
 
 fn resolve_fallback_stats(
     item: &str,
-    tags: &[&str],
+    guessed: Option<crate::core::weapon_profiles::GuessedWeaponType>,
     native_damage: Option<f64>,
     profiles: &Registry,
     damage: &crate::core::damage_types::Registry,
 ) -> Option<(Profile, crate::core::damage_types::Profile)> {
-    let guessed = guess_weapon_type(tags);
-    let fallback = native_damage
-        .and_then(|native| resolve_fallback_profile(tags, native, profiles));
-    let Some(fallback) = fallback else {
-        log_fallback_once(item, guessed.map(|kind| kind.damage_type()));
-        return None;
-    };
-    log_fallback_once(item, Some(fallback.damage_type.as_str()));
-    Some((fallback.clone(), damage.get(&fallback.damage_type)?.clone()))
+    let kind = guessed?;
+    let reference = profiles
+        .get(kind.reference_item())
+        .or_else(|| profiles.for_item(kind.reference_item()));
+    let fallback = item_profile_or_fallback(None, Some(kind), native_damage, reference)?;
+    let injury = damage.get(&fallback.damage_type)?.clone();
+    log_fallback_once(item, fallback.damage_type.as_str());
+    Some((fallback, injury))
 }
 
-fn log_fallback_once(item: &str, damage_type: Option<&str>) {
+fn log_fallback_once(item: &str, damage_type: &str) {
     if !FALLBACK_LOGGED
         .lock()
         .unwrap_or_else(|e| e.into_inner())
@@ -175,12 +160,7 @@ fn log_fallback_once(item: &str, damage_type: Option<&str>) {
     {
         return;
     }
-    match damage_type {
-        Some(damage_type) => {
-            log::info!("foundry: using inferred weapon profile for {item} ({damage_type})")
-        }
-        None => log::info!("foundry: no weapon profile or supported weapon tag for {item}"),
-    }
+    log::info!("foundry: using inferred weapon profile for {item} ({damage_type})");
 }
 
 fn native_item_attack_damage(host: &dyn Host, stack: &ItemStack) -> Option<f64> {
@@ -286,7 +266,7 @@ mod tests {
         assert!(profiles.raw_profile_for_item(item).is_none());
         let (first, _) = resolve_fallback_stats(
             item,
-            &["minecraft:swords"],
+            Some(crate::core::weapon_profiles::GuessedWeaponType::Cut),
             Some(6.0),
             &profiles,
             &damage,
@@ -294,7 +274,7 @@ mod tests {
         .unwrap();
         let (changed, _) = resolve_fallback_stats(
             item,
-            &["minecraft:swords"],
+            Some(crate::core::weapon_profiles::GuessedWeaponType::Cut),
             Some(8.0),
             &profiles,
             &damage,
@@ -310,7 +290,7 @@ mod tests {
         assert_eq!(changed.damage, 8.0 * crate::core::weapon_profiles::NATIVE_DAMAGE_SCALE);
         assert!(resolve_fallback_stats(
             "example:unknown_sword",
-            &["example:unknown"],
+            None,
             Some(6.0),
             &profiles,
             &damage,

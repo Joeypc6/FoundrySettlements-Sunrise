@@ -4,12 +4,18 @@ use serde::Deserialize;
 
 pub const NATIVE_DAMAGE_SCALE: f64 = 23.0 / 6.0;
 
+/// Vanilla weapon rows are `native` and have no numbers, so fallbacks use Foundry's longsword, mace, and spear rows.
+const FALLBACK_REFERENCE_ROWS: &[(GuessedWeaponType, &str)] = &[
+    (GuessedWeaponType::Cut, "foundry_settlements:longsword"),
+    (GuessedWeaponType::Blunt, "foundry_settlements:mace"),
+    (GuessedWeaponType::Stab, "foundry_settlements:spear"),
+];
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GuessedWeaponType {
     Cut,
     Blunt,
     Stab,
-    RangedSharp,
 }
 
 impl GuessedWeaponType {
@@ -18,18 +24,15 @@ impl GuessedWeaponType {
             Self::Cut => "foundry_settlements:cut",
             Self::Blunt => "foundry_settlements:blunt",
             Self::Stab => "foundry_settlements:stab",
-            Self::RangedSharp => "foundry_settlements:bullet",
         }
     }
 
     /// Reference rows keep researched non-damage values; only item damage is converted by 23/6.
     pub fn reference_item(self) -> &'static str {
-        match self {
-            Self::Cut => "foundry_settlements:longsword",
-            Self::Blunt => "foundry_settlements:mace",
-            Self::Stab => "foundry_settlements:spear",
-            Self::RangedSharp => "foundry_settlements:greatbow",
-        }
+        FALLBACK_REFERENCE_ROWS
+            .iter()
+            .find_map(|(kind, item)| (*kind == self).then_some(*item))
+            .expect("every melee weapon type has a fallback reference")
     }
 }
 
@@ -37,24 +40,28 @@ pub fn guess_weapon_type(tags: &[&str]) -> Option<GuessedWeaponType> {
     for wanted in [
         ("minecraft:swords", GuessedWeaponType::Cut),
         ("minecraft:axes", GuessedWeaponType::Cut),
-        ("c:tools/maces", GuessedWeaponType::Blunt),
-        ("forge:tools/maces", GuessedWeaponType::Blunt),
-        ("minecraft:maces", GuessedWeaponType::Blunt),
-        ("c:tools/spears", GuessedWeaponType::Stab),
-        ("forge:tools/spears", GuessedWeaponType::Stab),
-        ("minecraft:spears", GuessedWeaponType::Stab),
-        ("minecraft:tridents", GuessedWeaponType::Stab),
-        ("minecraft:pickaxes", GuessedWeaponType::Stab),
-        ("minecraft:shovels", GuessedWeaponType::Stab),
-        ("minecraft:hoes", GuessedWeaponType::Blunt),
-        ("minecraft:crossbows", GuessedWeaponType::RangedSharp),
-        ("minecraft:bows", GuessedWeaponType::RangedSharp),
+        ("c:tools/mace", GuessedWeaponType::Blunt),
+        ("c:tools/trident", GuessedWeaponType::Stab),
     ] {
         if tags.contains(&wanted.0) {
             return Some(wanted.1);
         }
     }
     None
+}
+
+pub fn item_profile_or_fallback<'a>(
+    binding: Option<Option<&'a Profile>>,
+    guessed: Option<GuessedWeaponType>,
+    native_damage: Option<f64>,
+    reference: Option<&Profile>,
+) -> Option<Profile> {
+    match binding {
+        Some(profile) => profile.cloned(),
+        None => guessed
+            .zip(native_damage)
+            .and_then(|(kind, native)| reference.and_then(|row| fallback_profile(kind, native, row))),
+    }
 }
 
 pub fn fallback_profile(
@@ -287,14 +294,6 @@ impl Registry {
 
     pub fn for_item(&self, item: &str) -> Option<&Profile> {
         self.bindings.get(item).and_then(|id| self.get(id))
-    }
-
-    pub fn for_item_or_fallback<'a>(
-        &'a self,
-        item: &str,
-        fallback: Option<&'a Profile>,
-    ) -> Option<&'a Profile> {
-        self.for_item(item).or(fallback)
     }
 
     pub fn bind(&mut self, item: &str, profile: &str) -> Result<(), String> {

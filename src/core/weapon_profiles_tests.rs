@@ -7,17 +7,24 @@ fn modded_weapon_type_is_guessed_from_item_tags() {
     for (tag, expected) in [
         ("minecraft:swords", GuessedWeaponType::Cut),
         ("minecraft:axes", GuessedWeaponType::Cut),
-        ("c:tools/maces", GuessedWeaponType::Blunt),
-        ("minecraft:hoes", GuessedWeaponType::Blunt),
-        ("c:tools/spears", GuessedWeaponType::Stab),
-        ("minecraft:tridents", GuessedWeaponType::Stab),
-        ("minecraft:crossbows", GuessedWeaponType::RangedSharp),
-        ("minecraft:bows", GuessedWeaponType::RangedSharp),
+        ("minecraft:spears", GuessedWeaponType::Stab),
+        ("c:tools/mace", GuessedWeaponType::Blunt),
+        ("c:tools/trident", GuessedWeaponType::Stab),
     ] {
         assert_eq!(guess_weapon_type(&[tag]), Some(expected), "{tag}");
     }
     assert_eq!(guess_weapon_type(&[]), None);
     assert_eq!(guess_weapon_type(&["example:unknown"]), None);
+}
+
+#[test]
+fn non_melee_tool_tags_do_not_guess_weapon_profiles() {
+    for tag in ["minecraft:pickaxes", "minecraft:shovels", "minecraft:hoes"] {
+        assert_eq!(guess_weapon_type(&[tag]), None, "{tag}");
+    }
+    for tag in ["minecraft:bows", "minecraft:crossbows", "c:tools/maces", "c:tools/spears"] {
+        assert_eq!(guess_weapon_type(&[tag]), None, "{tag}");
+    }
 }
 
 #[test]
@@ -39,7 +46,7 @@ fn modded_weapon_damage_scales_and_keeps_reference_fields() {
 }
 
 #[test]
-fn datapack_item_profile_precedes_guessed_fallback() {
+fn item_profile_selection_preserves_binding_precedence_and_native_rows() {
     let mut registry = Registry::default();
     registry
         .insert_json("example:reference", ROW, |_| true)
@@ -49,17 +56,22 @@ fn datapack_item_profile_precedes_guessed_fallback() {
         .unwrap();
     registry.bind("example:weapon", "example:override").unwrap();
     let fallback = registry.get("example:reference").unwrap();
+    let guessed = Some(GuessedWeaponType::Cut);
+    let selected = item_profile_or_fallback(
+        Some(registry.for_item("example:weapon")),
+        guessed,
+        Some(6.0),
+        Some(fallback),
+    )
+    .unwrap();
+    assert_eq!(selected.damage, 18.0);
     assert_eq!(
-        registry
-            .for_item_or_fallback("example:weapon", Some(fallback))
+        item_profile_or_fallback(None, guessed, Some(6.0), Some(fallback))
             .unwrap()
             .damage,
-        18.0
+        23.0
     );
-    assert_eq!(
-        registry.for_item_or_fallback("example:unbound", Some(fallback)),
-        Some(fallback)
-    );
+    assert!(item_profile_or_fallback(Some(None), guessed, Some(6.0), Some(fallback)).is_none());
 }
 
 #[test]
