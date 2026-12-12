@@ -625,3 +625,39 @@ fn a_repair_refused_for_rank_says_no_rights() {
         assert_eq!(repair_tip(false, held, ordered), no_rights, "held {held}, ordered {ordered}");
     }
 }
+
+fn hut_repair_button(viewer: u128, held: bool, ordered: bool) -> (bool, String) {
+    let (mut camp, wp, _) = super::paper_tests::camp();
+    camp.permissions.set_rank(FRIEND, Rank::Friend);
+    camp.rt.damage.settings.auto = false;
+    let origin = camp.workplaces[0].origin;
+    let part = crate::core::blueprint::hut(Work::Farm, 1).parts[0].clone();
+    let pos = [origin[0] + part.at[0], origin[1] + part.at[1], origin[2] + part.at[2]];
+    let seen = crate::core::damage::Seen { pos, block: part.block.clone(), props: Vec::new(), turned: false };
+    assert!(camp.record_removed(origin, vec![seen], 100));
+    if ordered {
+        assert_eq!(camp.repair_now().orders, 1);
+    }
+    if held {
+        camp.fires.fires.push(crate::core::fire::Fire { at: pos, block: part.block, size: 0.5, hp: 100.0, flam: 1.0, cause: crate::core::fire::Cause::Debug, next: u64::MAX, visual: None, incident: 0 });
+    }
+    let (view, targets) = build::view(&camp, Screen::HutTab(wp, 2), viewer, &Live::default(), 0).unwrap();
+    let Body::Hut(p) = view.body else { panic!("expected the hut window") };
+    let row = targets.rows.iter().position(|c| *c == Click::DamageRepair { building: origin }).expect("the repair row");
+    let Row::Button { tip: Some(tip), enabled, .. } = &p.rows[row] else { panic!("expected a button with a tooltip") };
+    (*enabled, en(tip))
+}
+
+#[test]
+fn the_hut_repair_button_puts_the_rank_refusal_first() {
+    let owner = super::paper_tests::camp().0.owner;
+    let tr = english();
+    for (held, ordered, key) in [
+        (false, false, "ui.foundry_settlements.damage_repair_tip"),
+        (true, false, "message.foundry_settlements.repair_held"),
+        (false, true, "ui.foundry_settlements.damage_ordered_tip"),
+    ] {
+        assert_eq!(hut_repair_button(owner, held, ordered), (!held && !ordered, tr(key).unwrap()), "owner, held {held}, ordered {ordered}");
+        assert_eq!(hut_repair_button(FRIEND, held, ordered), (false, tr("ui.foundry_settlements.no_rights").unwrap()), "friend, held {held}, ordered {ordered}");
+    }
+}

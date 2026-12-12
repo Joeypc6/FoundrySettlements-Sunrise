@@ -1,7 +1,9 @@
 //! `animals_tests::allegiance`.
 
 use crate::core::animals::Owner;
-use crate::core::animals::allegiance::{Relations, Side, Stance, hostile_to, is_defender, keeps_target, people, relation};
+use crate::core::animals::allegiance::{
+    Relations, Side, Stance, blocks_ally_damage, clears_target, defender_clears, hostile_to, is_defender, keeps_target, people, relation,
+};
 use crate::core::camp::Camp;
 use crate::core::factions::{Faction, FactionKind, Status};
 use crate::core::prison::{self, Kind};
@@ -39,7 +41,7 @@ fn shared_owner_colony_standings_do_not_depend_on_camp_order() {
         let table = Relations::build(&camps);
         assert_eq!(relation(&table, Side::Colony(1), Side::Player(30)), Stance::Ally);
         assert_eq!(relation(&table, Side::Colony(2), Side::Player(30)), Stance::Hostile);
-        assert_eq!(relation(&table, Side::Player(10), Side::Player(30)), Stance::Neutral);
+        assert_eq!(relation(&table, Side::Player(10), Side::Player(30)), Stance::Ally);
     }
 }
 
@@ -109,4 +111,44 @@ fn colony_land_is_the_claim_around_its_hall() {
     assert!(table.colony_holds(1, [160 + 16, 64, -1]));
     assert!(!table.colony_holds(1, [0, 64, 0]));
     assert!(!table.colony_holds(2, [160, 64, 0]));
+}
+
+#[test]
+fn a_players_animals_share_the_books_of_their_colonies() {
+    let mut own = Camp::new(10, "own", [0, 0, 0]);
+    own.colony_id = 1;
+    own.permissions.set_rank(30, Rank::Friend);
+    own.permissions.set_rank(20, Rank::Hostile);
+    let mut enemy = Camp::new(20, "enemy", [0, 0, 0]);
+    enemy.colony_id = 2;
+    let table = Relations::build(&[own, enemy]);
+    let me = Side::Player(10);
+    assert_eq!(relation(&table, me, Side::Colony(1)), Stance::Ally);
+    assert_eq!(relation(&table, me, Side::Player(30)), Stance::Ally);
+    assert_eq!(relation(&table, me, Side::Player(20)), Stance::Hostile);
+    assert_eq!(relation(&table, me, Side::Colony(2)), Stance::Hostile);
+    assert_eq!(relation(&table, me, Side::Player(40)), Stance::Neutral);
+    let owner = Owner::Player(10);
+    assert!(blocks_ally_damage(&table, owner, Some(Side::Colony(1))));
+    assert!(!blocks_ally_damage(&table, owner, Some(Side::Colony(2))));
+}
+
+#[test]
+fn targets_damage_and_golems_follow_the_owner() {
+    let mut camp = Camp::new(10, "first", [0, 0, 0]);
+    camp.colony_id = 1;
+    camp.claim_radius = 1;
+    let table = Relations::build(&[camp]);
+    let owner = Owner::Colony(1);
+    assert!(clears_target(&table, owner, Side::Colony(1), true));
+    assert!(clears_target(&table, owner, Side::Other, false));
+    assert!(!clears_target(&table, owner, Side::Other, true));
+    assert!(!clears_target(&table, owner, Side::Monster, false));
+    assert!(blocks_ally_damage(&table, owner, Some(Side::Player(10))));
+    assert!(!blocks_ally_damage(&table, owner, Some(Side::Monster)));
+    assert!(!blocks_ally_damage(&table, owner, None));
+    assert!(defender_clears(&table, "minecraft:iron_golem", owner, [0, 64, 0]));
+    assert!(!defender_clears(&table, "minecraft:iron_golem", owner, [200, 64, 0]));
+    assert!(!defender_clears(&table, "minecraft:zombie", owner, [0, 64, 0]));
+    assert!(!defender_clears(&table, "minecraft:iron_golem", Owner::Player(10), [0, 64, 0]));
 }
