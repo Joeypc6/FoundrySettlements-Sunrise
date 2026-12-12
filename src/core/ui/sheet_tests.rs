@@ -620,5 +620,8 @@ fn a_disabled_repair_button_says_why() {
 
 #[test]
 fn a_repair_refused_for_rank_says_no_rights() {
-    assert_eq!(repair_tip(false, false, false), english()("ui.foundry_settlements.no_rights").unwrap());
+    let no_rights = english()("ui.foundry_settlements.no_rights").unwrap();
+    for (held, ordered) in [(false, false), (true, false), (false, true)] {
+        assert_eq!(repair_tip(false, held, ordered), no_rights, "held {held}, ordered {ordered}");
+    }
 }
