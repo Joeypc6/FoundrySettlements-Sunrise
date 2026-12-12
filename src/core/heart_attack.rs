@@ -5,7 +5,7 @@ use super::camp::Camp;
 use super::traders::SCAN;
 use serde::{Deserialize, Serialize};
 
-/// Ticks a doctor has to treat an attack: 6 game hours, of which at least `WINDOW - SCAN` are usable.
+/// Ticks to treat an attack (6 game hours): a treatment cures until the attack is marked failed, up to `SCAN` before `until`, and never after.
 pub const WINDOW: u64 = 6_000;
 /// The `Wound::injury` of the attack's entry in `Body::needing_tend`: it is no part's injury.
 pub const CARDIAC: usize = usize::MAX;
@@ -30,7 +30,7 @@ impl HeartAttack {
 }
 
 impl Camp {
-    /// Ends the attacks that ran out of time; the timer pauses while the colonist is unloaded.
+    /// Sampled every `SCAN` ticks: the timer pauses while unloaded (never killed then), and each load or unload shifts the pause by under `SCAN`.
     pub(crate) fn cardiac_pass(&mut self, w: &mut dyn World, now: u64) {
         for i in 0..self.colonists.len() {
             let c = &mut self.colonists[i];

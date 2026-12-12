@@ -375,6 +375,60 @@ fn a_treatment_at_or_after_the_deadline_never_cures_whatever_the_pass_phase() {
 }
 
 #[test]
+fn the_window_counts_loaded_time_as_the_passes_sample_it() {
+    let (mut camp, mut w) = (camp(4), HeartWorld::default());
+    let i = strike(&mut camp, &mut w, 100);
+    let id = camp.colonists[i].id;
+    camp.cardiac_pass(&mut w, 120);
+    w.unloaded.insert(id);
+    w.unloaded.clear();
+    camp.cardiac_pass(&mut w, 140);
+    assert_eq!(
+        camp.colonists[i].body.heart_attack,
+        Some(HeartAttack {
+            until: 100 + WINDOW,
+            failed: false,
+            left: None
+        }),
+        "an unload between two passes is not seen"
+    );
+
+    let (unload, load) = (300, 4_100);
+    let mut now = 140;
+    while w.killed.is_empty() && now < 3 * WINDOW {
+        now += SCAN;
+        if now == unload {
+            w.unloaded.insert(id);
+        }
+        if now == load {
+            w.unloaded.clear();
+        }
+        camp.cardiac_pass(&mut w, now);
+        assert!(w.killed.is_empty() || !w.unloaded.contains(&id));
+    }
+    assert_eq!(now - 100 - (load - unload), WINDOW - SCAN);
+}
+
+#[test]
+fn a_cure_in_the_first_interval_after_a_reload_counts() {
+    let (mut camp, mut w) = (camp(4), HeartWorld::default());
+    let i = strike(&mut camp, &mut w, 100);
+    w.unloaded.insert(camp.colonists[i].id);
+    camp.cardiac_pass(&mut w, 100 + WINDOW - 30);
+    w.unloaded.clear();
+    let back = 2 * WINDOW;
+    camp.cardiac_pass(&mut w, back);
+    assert_eq!(
+        camp.colonists[i].body.heart_attack.map(|a| a.until),
+        Some(back + 30)
+    );
+    treat(&mut camp, &mut w, i, back + SCAN - 1);
+    camp.cardiac_pass(&mut w, back + SCAN);
+    assert_eq!(camp.colonists[i].body.heart_attack, None);
+    assert!(w.killed.is_empty());
+}
+
+#[test]
 fn the_attack_is_tended_first_and_real_wounds_after() {
     let mut body = Body::new();
     let arm = body.find(Kind::Arm, Side::Left).unwrap();
