@@ -236,6 +236,21 @@ pub fn block_order_state(kind: &BlockOrderKind, live: BlockView) -> OrderState {
     }
 }
 
+fn live_order_state(order: &BlockOrder, w: &dyn World) -> OrderState {
+    if matches!(order.kind, BlockOrderKind::Break { .. }) && order.expected_state.is_none() {
+        return OrderState::Stale;
+    }
+    let state = block_order_state(&order.kind, w.block(order.pos));
+    if state != OrderState::Open || !matches!(order.kind, BlockOrderKind::Break { .. }) {
+        return state;
+    }
+    match (order.expected_state.as_ref(), w.block_state(order.pos)) {
+        (Some(expected), Some(actual)) if *expected == actual => OrderState::Open,
+        (Some(_), Some(_)) => OrderState::Stale,
+        _ => OrderState::Waiting,
+    }
+}
+
 impl Camp {
     /// Takes a targeted break/place order from `issuer`: their rank must allow the work, the cell must
     /// lie in this colony's claim, and the order is worked by the crew like any other job.
@@ -255,8 +270,13 @@ impl Camp {
         if self.block_orders.len() >= MAX_BLOCK_ORDERS {
             return Err(Reason::Refused("too many orders".into()));
         }
-        let id = self.block_orders.iter().map(|o| o.id).max().map_or(1, |m| m + 1);
-        self.block_orders.push(BlockOrder { id, issuer, pos, kind });
+        let expected_state = if matches!(kind, BlockOrderKind::Break { .. }) {
+            Some(w.block_state(pos).ok_or_else(|| Reason::Refused("block state unavailable".into()))?)
+        } else { None };
+        let next = self.next_block_order_id.max(self.block_orders.iter().map(|o| u64::from(o.id) + 1).max().unwrap_or(1));
+        let id = u32::try_from(next).map_err(|_| Reason::Refused("block order IDs exhausted".into()))?;
+        self.next_block_order_id = next + 1;
+        self.block_orders.push(BlockOrder { id, issuer, pos, kind, expected_state });
         Ok(id)
     }
 
@@ -296,7 +316,10 @@ impl Camp {
     pub(crate) fn block_order_open(&self, id: u32, w: &dyn World) -> Result<&BlockOrder, Reason> {
         let o = self.block_orders.iter().find(|o| o.id == id).ok_or_else(|| Reason::Refused("order withdrawn".into()))?;
         self.block_order_allowed(w, o.issuer, o.pos, &o.kind)?;
-        match block_order_state(&o.kind, w.block(o.pos)) {
+        if self.restricted(o.pos) {
+            return Err(Reason::Refused("restricted".into()));
+        }
+        match live_order_state(o, w) {
             OrderState::Open => Ok(o),
             OrderState::Waiting => Err(Reason::Unloaded),
             OrderState::Done | OrderState::Stale => Err(Reason::Refused("target changed".into())),
@@ -315,9 +338,9 @@ impl Camp {
     fn plan_block_orders(&mut self, w: &dyn World, board: &mut Vec<Job>) {
         let allowed: Vec<bool> = self.block_orders.iter().map(|o| self.block_order_allowed(w, o.issuer, o.pos, &o.kind).is_ok()).collect();
         let mut keep = allowed.iter();
-        self.block_orders.retain(|o| keep.next().copied().unwrap_or(false) && !matches!(block_order_state(&o.kind, w.block(o.pos)), OrderState::Done | OrderState::Stale));
+        self.block_orders.retain(|o| keep.next().copied().unwrap_or(false) && !matches!(live_order_state(o, w), OrderState::Done | OrderState::Stale));
         for o in &self.block_orders {
-            if self.restricted(o.pos) || block_order_state(&o.kind, w.block(o.pos)) != OrderState::Open {
+            if self.block_order_open(o.id, w).is_err() {
                 continue;
             }
             board.push(Job { key: JobKey::BlockOrder { order: o.id }, at: o.pos, urgent: false, detail: Detail::BlockOrder { kind: o.kind.clone() } });

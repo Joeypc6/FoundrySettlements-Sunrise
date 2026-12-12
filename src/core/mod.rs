@@ -933,6 +933,8 @@ pub trait World {
         None
     }
     fn block(&self, p: Pos) -> BlockView;
+    /// Canonical block state at a loaded position, or None when unavailable.
+    fn block_state(&self, _p: Pos) -> Option<String> { None }
     /// The block at `p` as a walker meets it (collision shape, doors, ladders); `None` when only the id is known.
     fn walk_cell(&self, _p: Pos) -> Option<pathing::Cell> { None }
     /// Sets the corpse marker [`corpses::BLOCK`] on a free floor cell at or next to `pos`

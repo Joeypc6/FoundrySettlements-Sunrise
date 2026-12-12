@@ -54,6 +54,7 @@ fn shipped_native_bindings_preserve_vanilla_melee_ranking() {
 
 #[derive(Default)]
 struct Mock {
+    block_states: HashMap<Pos, Option<String>>,
     traversal: HashMap<ColonistId, pathing::Traversal>,
     /// What a test fixes for a colonist, whatever its body says.
     pinned_traversal: HashMap<ColonistId, pathing::Traversal>,
@@ -260,6 +261,9 @@ struct RaidMock {
 }
 
 impl World for Mock {
+    fn block_state(&self, p: Pos) -> Option<String> {
+        self.block_states.get(&p).cloned().unwrap_or_else(|| self.block(p).id().map(str::to_owned))
+    }
     fn hardness(&self, pos: Pos) -> Option<f32> {
         match self.block(pos).id()? {
             "minecraft:stone" => Some(1.5),
@@ -4463,6 +4467,26 @@ fn old_saves_without_block_orders_load_empty() {
 }
 
 #[test]
+fn legacy_break_order_without_state_is_retired_even_when_unloaded() {
+    use super::jobs::BlockOrderKind;
+    let mut m = Mock::default();
+    let mut camp = camp_with(0, &mut m);
+    let p = [3, 64, 3];
+    stone_at(&mut m, p);
+    let kind = || BlockOrderKind::Break { expect: "minecraft:stone".into(), tool: None };
+    let id = camp.add_block_order(&m, 7, p, kind()).unwrap();
+    let mut saved: serde_json::Value = serde_json::from_str(&camp::encode(&camp)).unwrap();
+    saved["block_orders"][0].as_object_mut().unwrap().remove("expected_state");
+    let mut camp = camp::decode(&saved.to_string()).unwrap();
+    assert!(camp.block_order_open(id, &m).is_err());
+    m.blocks.insert(p, BlockView::Unloaded);
+    camp.plan_professions(&m, &mut Vec::new());
+    assert!(camp.block_orders.is_empty());
+    stone_at(&mut m, p);
+    assert!(camp.add_block_order(&m, 7, p, kind()).is_ok());
+}
+
+#[test]
 fn block_orders_refuse_huts_halls_storage_and_staged_cells() {
     use super::jobs::BlockOrderKind;
     let mut m = Mock::default();
@@ -4482,7 +4506,7 @@ fn block_orders_refuse_huts_halls_storage_and_staged_cells() {
     camp.hall = None;
     camp.add_block_order(&m, 7, [3, 64, 3], brk("minecraft:stone")).expect("plain stone is fine once nothing claims it");
     m.blocks.insert([2, 64, 2], BlockView::Block { id: "foundry_settlements:hut_builder".into(), mature: false });
-    camp.block_orders.push(super::jobs::BlockOrder { id: 9, issuer: 7, pos: [2, 64, 2], kind: brk("foundry_settlements:hut_builder") });
+    camp.block_orders.push(super::jobs::BlockOrder { id: 9, issuer: 7, pos: [2, 64, 2], kind: brk("foundry_settlements:hut_builder"), expected_state: None });
     let mut board = Vec::new();
     camp.plan_professions(&m, &mut board);
     assert!(camp.block_orders.iter().all(|o| o.id != 9), "a saved order on a colony block is dropped");
@@ -4529,7 +4553,73 @@ fn a_cancelled_order_stops_the_colonist_mid_walk_and_stores_the_fetched_item() {
     let fetched = run(&mut camp, &mut m, 600, |_, m| m.cargo.get(&cid).is_some_and(|c| c.get("minecraft:cobblestone").copied().unwrap_or(0) == 1));
     assert!(fetched, "{}", camp.colonists[0].status);
     assert!(camp.cancel_block_order(id));
+    let replacement = camp.add_block_order(&m, 7, [3, 64, 3], BlockOrderKind::Place { item: "minecraft:cobblestone".into(), block: String::new() }).unwrap();
+    assert_ne!(id, replacement);
+    camp.tick(&mut m);
+    assert!(!matches!(camp.colonists[0].task.as_ref().map(|t| &t.kind), Some(TaskKind::Job(JobKey::BlockOrder { order })) if *order == id));
+    assert!(camp.cancel_block_order(replacement));
     run(&mut camp, &mut m, 600, |_, _| false);
     assert!(!matches!(m.blocks.get(&[3, 64, 3]), Some(BlockView::Block { .. })), "nothing placed after the cancel");
     assert_eq!(in_stock(&m, "minecraft:cobblestone"), 1, "the fetched item went back to stock");
+}
+
+#[test]
+fn block_order_ids_are_not_reused_after_cancel_or_reload() {
+    use super::jobs::BlockOrderKind;
+    let m = Mock::default();
+    let mut camp = Camp::new(7, "t", [0, 64, 0]);
+    let kind = || BlockOrderKind::Place { item: "minecraft:stone".into(), block: String::new() };
+    let old = camp.add_block_order(&m, 7, [1, 64, 1], kind()).unwrap();
+    assert!(camp.cancel_block_order(old));
+    let mut camp = camp::decode(&camp::encode(&camp)).unwrap();
+    let new = camp.add_block_order(&m, 7, [1, 64, 1], kind()).unwrap();
+    assert_ne!(old, new);
+    assert!(camp.block_order_open(old, &m).is_err());
+}
+
+#[test]
+fn block_order_rechecks_restrictions_and_full_state() {
+    use super::jobs::BlockOrderKind;
+    let mut m = Mock::default();
+    let mut camp = camp_with(0, &mut m);
+    let p = [3, 64, 3];
+    stone_at(&mut m, p);
+    m.block_states.insert(p, Some("minecraft:stone[axis=x]".into()));
+    let kind = || BlockOrderKind::Break { expect: "minecraft:stone".into(), tool: None };
+    let id = camp.add_block_order(&m, 7, p, kind()).unwrap();
+    assert!(camp.block_order_open(id, &m).is_ok());
+    m.block_states.insert(p, Some("minecraft:stone[axis=y]".into()));
+    assert!(camp.block_order_open(id, &m).is_err());
+    let mut board = Vec::new();
+    camp.plan_professions(&m, &mut board);
+    assert!(camp.block_orders.iter().all(|order| order.id != id));
+    m.block_states.insert(p, Some("minecraft:stone[axis=x]".into()));
+    let id = camp.add_block_order(&m, 7, p, kind()).unwrap();
+    m.block_states.insert(p, None);
+    assert!(camp.block_order_open(id, &m).is_err());
+    m.block_states.insert(p, Some("minecraft:stone[axis=x]".into()));
+    camp.add_zone(ZoneKind::Restricted, p, p).unwrap();
+    assert!(camp.block_order_open(id, &m).is_err());
+    assert!(camp.cancel_block_order(id));
+    camp.zones.clear();
+    m.block_states.insert(p, None);
+    assert!(camp.add_block_order(&m, 7, p, kind()).is_err());
+}
+
+#[test]
+fn restricted_zone_stops_an_active_block_order() {
+    use super::jobs::BlockOrderKind;
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    let p = [3, 64, 3];
+    stock(&mut m, "minecraft:cobblestone", 1);
+    let id = camp.add_block_order(&m, 7, p, BlockOrderKind::Place { item: "minecraft:cobblestone".into(), block: String::new() }).unwrap();
+    let cid = camp.colonists[0].id;
+    assert!(run(&mut camp, &mut m, 600, |_, m| m.cargo.get(&cid).is_some_and(|c| c.get("minecraft:cobblestone").copied().unwrap_or(0) == 1)));
+    camp.add_zone(ZoneKind::Restricted, p, p).unwrap();
+    camp.tick(&mut m);
+    assert!(!matches!(camp.colonists[0].task.as_ref().map(|t| &t.kind), Some(TaskKind::Job(JobKey::BlockOrder { order })) if *order == id));
+    run(&mut camp, &mut m, 600, |_, _| false);
+    assert_eq!(m.block(p), BlockView::Air);
+    assert_eq!(in_stock(&m, "minecraft:cobblestone"), 1);
 }

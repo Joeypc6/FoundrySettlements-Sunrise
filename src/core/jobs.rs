@@ -193,6 +193,8 @@ pub struct BlockOrder {
     pub issuer: u128,
     pub pos: Pos,
     pub kind: BlockOrderKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected_state: Option<String>,
 }
 
 /// A job on the board.

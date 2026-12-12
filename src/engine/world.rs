@@ -1349,6 +1349,13 @@ impl World for SunriseWorld<'_, '_> {
         BlockView::Block { id, mature }
     }
 
+    fn block_state(&self, p: Pos) -> Option<String> {
+        let host = self.host.borrow();
+        let host: &dyn Host = &**host;
+        let state = self.level.block_state(host, p)?;
+        host.block_state_string(state)
+    }
+
     fn spill(&mut self, pos: Pos, block: &str) -> Result<(), Reason> {
         if block != crate::core::corpses::BLOCK {
             return Err(Reason::Refused("not a decal".into()));

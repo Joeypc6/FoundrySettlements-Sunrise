@@ -985,6 +985,8 @@ pub struct Camp {
     /// Targeted block orders from players; old saves have none.
     #[serde(default)]
     pub block_orders: Vec<super::jobs::BlockOrder>,
+    #[serde(default)]
+    pub next_block_order_id: u64,
     /// #333: the player's answers about cutting wild trees.
     #[serde(default)]
     pub wood: super::wood_permission::WoodRules,
@@ -1260,6 +1262,7 @@ impl Camp {
             ledger: Default::default(),
             stumps: Vec::new(),
             block_orders: Vec::new(),
+            next_block_order_id: 1,
             wood: Default::default(),
             mining: Default::default(),
             crafting: Default::default(),
