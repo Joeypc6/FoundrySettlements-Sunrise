@@ -61,28 +61,84 @@ pub fn sync_player(host: &mut dyn ServerHost, uuid: u128) {
     }
 }
 
-pub fn clear_client() { CLIENT_ENABLED.store(false, Ordering::Release); }
+pub fn clear_client() {
+    CLIENT_ENABLED.store(false, Ordering::Release);
+    hold().release();
+}
 pub fn reset() { SERVER_PUBLISHED.store(false, Ordering::Release); }
 
-/// What one Use press looks like to the client.
+/// What one Use attempt looks like to the client.
 #[derive(Clone, Copy)]
 struct Press<'a> {
     rule: bool,
     hand: Hand,
     attempt: InteractionAttempt,
-    ghost_hit: bool,
+    ghost: Option<GhostTarget>,
     held: Option<&'a str>,
+    offhand: Option<&'a str>,
     needed: Option<&'a str>,
-    in_catalogue: bool,
 }
 
-/// Whether the press is a contribution; anything else in the hand (food, bow, shield, tools) keeps its use.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum UseAction {
+    Pass,
+    /// Cancel it and ask the server to place this ghost's block.
+    Contribute(GhostTarget),
+    /// A repeat of an intercepted hold: vanilla must not use the item.
+    Swallow,
+}
+
+/// Whether the press is a contribution; anything else in either hand (food, bow, shield, tools) keeps its use.
 fn intercepts(press: Press) -> bool {
+    let ours = |item: &str| press.needed == Some(item) || catalogue_item(item);
     press.rule
         && press.hand == Hand::Main
         && press.attempt == InteractionAttempt::Press
-        && press.ghost_hit
-        && press.held.is_none_or(|held| press.needed == Some(held) || press.in_catalogue)
+        && press.held.map_or_else(|| press.offhand.is_none_or(ours), ours)
+}
+
+/// The ghost whose intercepted press is still held.
+#[derive(Default)]
+struct HoldLatch(Option<GhostTarget>);
+
+impl HoldLatch {
+    const fn new() -> Self {
+        Self(None)
+    }
+
+    fn on_use(&mut self, press: Press) -> UseAction {
+        let action = match press.attempt {
+            InteractionAttempt::Press => press.ghost.filter(|_| intercepts(press)).map_or(UseAction::Pass, UseAction::Contribute),
+            _ if press.rule && self.0.is_some() && self.0 == press.ghost => UseAction::Swallow,
+            _ => UseAction::Pass,
+        };
+        match action {
+            UseAction::Contribute(target) => self.0 = Some(target),
+            UseAction::Pass => self.0 = None,
+            UseAction::Swallow => {}
+        }
+        action
+    }
+
+    fn release(&mut self) {
+        self.0 = None;
+    }
+}
+
+static HOLD: Mutex<HoldLatch> = Mutex::new(HoldLatch::new());
+
+fn hold() -> std::sync::MutexGuard<'static, HoldLatch> {
+    HOLD.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Ends an intercepted hold once Use is let go.
+pub fn client_tick(host: &mut dyn ClientHost) {
+    if hold().0.is_none() {
+        return;
+    }
+    if matches!(host.vanilla_key_mapping("key.use").and_then(|key| key.is_down(&*host)), Ok(false)) {
+        hold().release();
+    }
 }
 
 /// Whether the build menu offers `item` as a single block, in any colony.
@@ -99,31 +155,45 @@ fn catalogue_item(item: &str) -> bool {
     }).contains(item)
 }
 
-fn main_hand_item(host: &dyn ClientHost) -> Option<String> {
+fn hand_item(host: &dyn ClientHost, hand: Hand) -> Option<String> {
     let player = host.local_player()?;
-    let stack = host.living(player.entity())?.with_hand_item(host, Hand::Main, |v| v.project())??;
+    let stack = host.living(player.entity())?.with_hand_item(host, hand, |v| v.project())??;
     (stack.count() > 0).then(|| stack.item().id(host).map(str::to_owned)).flatten()
 }
 
 pub fn interaction_key(host: &mut dyn ClientHost, event: &mut InteractionKeyMappingTriggeredEvent) -> Flow {
-    if !CLIENT_ENABLED.load(Ordering::Acquire) || !host.playing() || event.key != InteractionKey::Use
-        // An entity under the crosshair is what the player is clicking.
-        || matches!(host.crosshair_target(), Some(CrosshairTarget::Entity { .. })) { return Flow::Continue; }
-    let target = super::preview::aimed_order_ghost(&*host);
-    let held = main_hand_item(&*host);
-    let needed = target.and_then(super::preview::needed_item);
+    if !CLIENT_ENABLED.load(Ordering::Acquire) || !host.playing() || event.key != InteractionKey::Use || event.hand != Hand::Main {
+        return Flow::Continue;
+    }
+    // An entity under the crosshair is what the player is clicking.
+    let ghost = if matches!(host.crosshair_target(), Some(CrosshairTarget::Entity { .. })) { None } else { super::preview::aimed_order_ghost(&*host) };
+    let held = hand_item(&*host, Hand::Main);
+    let offhand = hand_item(&*host, Hand::Off);
+    let needed = ghost.and_then(super::preview::needed_item);
     let press = Press {
         rule: true,
         hand: event.hand,
         attempt: event.attempt,
-        ghost_hit: target.is_some(),
+        ghost,
         held: held.as_deref(),
+        offhand: offhand.as_deref(),
         needed: needed.as_deref(),
-        in_catalogue: held.as_deref().is_some_and(catalogue_item),
     };
-    let Some(target) = target.filter(|_| intercepts(press)) else { return Flow::Continue };
-    let (Some(token), Ok(json)) = (TO_SERVER.get(), ::serde_json::to_string(&ContributionRequest::from(target))) else { return Flow::Continue };
-    if token.send(host, &json).is_err() { return Flow::Continue; }
+    let action = hold().on_use(press);
+    match action {
+        UseAction::Pass => return Flow::Continue,
+        UseAction::Swallow => {}
+        UseAction::Contribute(target) => {
+            let sent = match (TO_SERVER.get(), ::serde_json::to_string(&ContributionRequest::from(target))) {
+                (Some(token), Ok(json)) => token.send(host, &json).is_ok(),
+                _ => false,
+            };
+            if !sent {
+                hold().release();
+                return Flow::Continue;
+            }
+        }
+    }
     event.swing_hand = false;
     Flow::Cancel
 }
@@ -724,16 +794,22 @@ mod tests {
         assert_eq!(crate::core::blueprint::second_half("minecraft:oak_door", [2, 64, 0], Some(3)).map(|v| v.0), Some([2, 65, 0]));
     }
 
+    const GHOST: GhostTarget = GhostTarget { order: 7, origin: [2, 64, 0], repair: false, pos: [2, 64, 0] };
+
     fn press(held: Option<&'static str>) -> Press<'static> {
         Press {
             rule: true,
             hand: Hand::Main,
             attempt: InteractionAttempt::Press,
-            ghost_hit: true,
+            ghost: Some(GHOST),
             held,
+            offhand: None,
             needed: Some("minecraft:dirt"),
-            in_catalogue: held.is_some_and(catalogue_item),
         }
+    }
+
+    fn repeat(held: Option<&'static str>) -> Press<'static> {
+        Press { attempt: InteractionAttempt::Held, ..press(held) }
     }
 
     #[test]
@@ -752,15 +828,59 @@ mod tests {
     }
 
     #[test]
+    fn an_empty_main_hand_leaves_the_offhand_item_its_use() {
+        for item in ["minecraft:shield", "minecraft:bread", "minecraft:bow", "minecraft:iron_pickaxe"] {
+            assert!(!intercepts(Press { offhand: Some(item), ..press(None) }), "{item}");
+        }
+        for item in ["minecraft:chest", "minecraft:torch", "minecraft:dirt"] {
+            assert!(intercepts(Press { offhand: Some(item), ..press(None) }), "{item}");
+        }
+    }
+
+    #[test]
     fn use_needs_the_rule_a_main_hand_press_and_a_ghost_hit() {
         for blocked in [
             Press { rule: false, ..press(None) },
             Press { hand: Hand::Off, ..press(None) },
-            Press { attempt: InteractionAttempt::Held, ..press(None) },
-            Press { ghost_hit: false, ..press(None) },
+            Press { ghost: None, ..press(None) },
+            repeat(None),
         ] {
-            assert!(!intercepts(blocked));
+            assert_eq!(HoldLatch::new().on_use(blocked), UseAction::Pass);
         }
+    }
+
+    #[test]
+    fn an_intercepted_hold_stays_intercepted_through_its_repeats() {
+        let mut latch = HoldLatch::new();
+        assert_eq!(latch.on_use(press(Some("minecraft:chest"))), UseAction::Contribute(GHOST));
+        for _ in 0..5 {
+            assert_eq!(latch.on_use(repeat(Some("minecraft:chest"))), UseAction::Swallow);
+        }
+    }
+
+    #[test]
+    fn a_hold_that_was_not_intercepted_passes_every_repeat() {
+        for item in ["minecraft:bread", "minecraft:bow"] {
+            let mut latch = HoldLatch::new();
+            assert_eq!(latch.on_use(press(Some("minecraft:chest"))), UseAction::Contribute(GHOST));
+            assert_eq!(latch.on_use(press(Some(item))), UseAction::Pass);
+            for _ in 0..5 {
+                assert_eq!(latch.on_use(repeat(Some(item))), UseAction::Pass, "{item}");
+            }
+        }
+    }
+
+    #[test]
+    fn release_or_another_ghost_resets_the_hold() {
+        let held = Some("minecraft:chest");
+        let mut latch = HoldLatch::new();
+        latch.on_use(press(held));
+        latch.release();
+        assert_eq!(latch.on_use(repeat(held)), UseAction::Pass);
+        latch.on_use(press(held));
+        let other = GhostTarget { pos: [3, 64, 0], ..GHOST };
+        assert_eq!(latch.on_use(Press { ghost: Some(other), ..repeat(held) }), UseAction::Pass);
+        assert_eq!(latch.on_use(repeat(held)), UseAction::Pass);
     }
 
     #[test]
