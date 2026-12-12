@@ -370,7 +370,7 @@ pub enum EffectStep {
         duration_ticks: Option<u64>,
     },
     PowerEffect {
-        action:PowerAction,
+        action: PowerAction,
         #[serde(default)]
         duration_ticks: Option<u64>,
         #[serde(default)]
