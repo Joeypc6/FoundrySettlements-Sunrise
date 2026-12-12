@@ -152,3 +152,49 @@ fn targets_damage_and_golems_follow_the_owner() {
     assert!(!defender_clears(&table, "minecraft:zombie", owner, [0, 64, 0]));
     assert!(!defender_clears(&table, "minecraft:iron_golem", Owner::Player(10), [0, 64, 0]));
 }
+
+/// Player 10 owns two colonies; player 20 owns colony 3 and gets one rank from each.
+fn ranked_twice(first: u32, second: u32, ranks: [Rank; 2]) -> [Camp; 3] {
+    let mut a = Camp::new(10, "a", [0, 0, 0]);
+    a.colony_id = first;
+    a.permissions.set_rank(20, ranks[0]);
+    let mut b = Camp::new(10, "b", [0, 0, 0]);
+    b.colony_id = second;
+    b.permissions.set_rank(20, ranks[1]);
+    let mut theirs = Camp::new(20, "theirs", [0, 0, 0]);
+    theirs.colony_id = 3;
+    [a, b, theirs]
+}
+
+#[test]
+fn any_ally_ranking_wins_for_a_players_own_animals() {
+    let owner = Owner::Player(10);
+    for (first, second) in [(1, 2), (2, 1)] {
+        let camps = ranked_twice(first, second, [Rank::Friend, Rank::Hostile]);
+        let mut reversed = camps.clone();
+        reversed.reverse();
+        for camps in [camps, reversed] {
+            let table = Relations::build(&camps);
+            for person in [Side::Player(20), Side::Colony(3)] {
+                assert_eq!(relation(&table, Side::Player(10), person), Stance::Ally);
+                assert!(clears_target(&table, owner, person, true));
+                assert!(blocks_ally_damage(&table, owner, Some(person)));
+            }
+            // Each colony's own animals still follow that colony's book.
+            assert_eq!(relation(&table, Side::Colony(first), Side::Player(20)), Stance::Ally);
+            assert_eq!(relation(&table, Side::Colony(second), Side::Player(20)), Stance::Hostile);
+            assert_eq!(relation(&table, Side::Colony(second), Side::Colony(3)), Stance::Hostile);
+        }
+    }
+}
+
+#[test]
+fn a_person_every_colony_calls_hostile_is_still_an_enemy() {
+    let owner = Owner::Player(10);
+    let table = Relations::build(&ranked_twice(1, 2, [Rank::Hostile, Rank::Hostile]));
+    for person in [Side::Player(20), Side::Colony(3)] {
+        assert_eq!(relation(&table, Side::Player(10), person), Stance::Hostile);
+        assert!(!clears_target(&table, owner, person, false));
+        assert!(!blocks_ally_damage(&table, owner, Some(person)));
+    }
+}
