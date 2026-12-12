@@ -70,8 +70,13 @@ pub const NEAR_RADIUS: i64 = 128;
 /// The nearest live colony to `at` when no claim holds it; none if a claim holds it or two colonies tie.
 pub fn nearest_camp(camps: &[Camp], at: Pos) -> Option<usize> {
     if camps.iter().any(|c| super::claims::Claim::of(c).holds(at)) { return None; }
-    let dist = |c: &Camp| { let h = super::claims::Claim::of(c).heart(); let (dx, dz) = (i64::from(h[0] - at[0]), i64::from(h[2] - at[2])); dx * dx + dz * dz };
-    let mut live: Vec<(usize, i64)> = camps.iter().enumerate().filter(|(_, c)| !c.fully_abandoned).map(|(i, c)| (i, dist(c))).filter(|(_, d)| *d <= NEAR_RADIUS * NEAR_RADIUS).collect();
+    let dist = |c: &Camp| {
+        let h = super::claims::Claim::of(c).heart();
+        let (dx, dz) = (i64::from(h[0]) - i64::from(at[0]), i64::from(h[2]) - i64::from(at[2]));
+        if dx.abs() > NEAR_RADIUS || dz.abs() > NEAR_RADIUS { return None; }
+        Some(dx * dx + dz * dz)
+    };
+    let mut live: Vec<(usize, i64)> = camps.iter().enumerate().filter(|(_, c)| !c.fully_abandoned).filter_map(|(i, c)| dist(c).map(|d| (i, d))).collect();
     live.sort_by_key(|(_, d)| *d);
     match live.as_slice() { [(i, _)] => Some(*i), [(i, a), (_, b), ..] if a != b => Some(*i), _ => None }
 }
@@ -181,21 +186,28 @@ mod tests {
     }
     #[test]
     fn outside_every_claim_the_nearest_colony_within_range_takes_the_body() {
-        let mut camps = vec![camp()];
+        let mut first = camp();
+        first.center = [1, 64, 1];
+        let mut second = camp();
+        second.center = [201, 64, 1];
+        let mut camps = vec![first, second];
         let b = body("Ada");
         let none = std::collections::HashSet::new();
-        let far = [1 + 200, 64, 1];
-        assert_eq!(sweep_step(&camps, &none, None, &b, far, false), Step::Retain);
-        let near = [1 + 100, 64, 1];
-        assert!(claim_at(&camps, near).is_none());
-        assert_eq!(sweep_step(&camps, &none, None, &b, near, false), Step::Mark(0));
+        let midpoint = [101, 64, 1];
+        assert!(claim_at(&camps, midpoint).is_none());
+        assert_eq!(nearest_camp(&camps, midpoint), None, "equal-distance colonies are ambiguous");
+        assert_eq!(sweep_step(&camps, &none, None, &b, midpoint, false), Step::Retain);
+
+        let nearer_first = [81, 64, 1];
+        assert!(claim_at(&camps, nearer_first).is_none());
+        assert_eq!(nearest_camp(&camps, nearer_first), Some(0));
+        assert_eq!(sweep_step(&camps, &none, None, &b, nearer_first, false), Step::Mark(0));
+
+        assert_eq!(nearest_camp(&camps, [30_000_000, 64, 1]), None, "supported far-world coordinates remain out of range");
         camps[0].fully_abandoned = true;
-        assert_eq!(nearest_camp(&camps, near), None);
-        camps[0].fully_abandoned = false;
-        let mut second = camp();
-        second.center = [1 + 600, 64, 1];
-        camps.push(second);
-        assert_eq!(nearest_camp(&camps, [1 + 300, 64, 1]), None);
+        assert_eq!(nearest_camp(&camps, nearer_first), Some(1), "an abandoned colony is not a holder");
+        camps[1].fully_abandoned = true;
+        assert_eq!(nearest_camp(&camps, nearer_first), None);
     }
     #[test]
     fn claim_at_needs_exactly_one_live_claim() {
