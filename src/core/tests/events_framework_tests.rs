@@ -5,11 +5,10 @@ use crate::core::event_registry::{
     parse_event, pick_weighted, resource_to_event_id, threat_budget,
 };
 use crate::core::events::{
-    EventState, Role, is_wild_animal_spawn, wildlife_percent_at, wildlife_snapshot, wildlife_spawn_kept,
+    EventState, Role, is_wild_animal_spawn, wildlife_percent_at, wildlife_roll, wildlife_snapshot, wildlife_spawn_kept,
 };
 use crate::core::factions::Why;
 use crate::core::markers;
-use crate::core::recreation::roll;
 use crate::core::rules::Rules;
 use crate::core::temperature::{Climate, Dim, outdoor_c};
 use crate::core::traders::DAY;
@@ -962,39 +961,46 @@ fn long_winter_rejects_a_percent_outside_the_range() {
 }
 
 #[test]
-fn long_winter_thins_about_half_and_is_repeatable() {
-    let kept: Vec<bool> = (0..12).map(|seed| wildlife_spawn_kept(50, roll(seed))).collect();
-    let expected = [1, 0, 1, 0, 0, 1, 0, 0, 1, 1, 0, 1].map(|n| n == 1);
-    assert_eq!(kept, expected);
-    let count = (0..10_000).filter(|&seed| wildlife_spawn_kept(50, roll(seed))).count();
+fn long_winter_thins_about_half_of_positions_and_is_repeatable() {
+    let kept = |kind: &str, published: u64| -> Vec<bool> {
+        (0..10_000)
+            .map(|n| wildlife_spawn_kept(50, wildlife_roll([n % 100 - 50, 64, n / 100 - 50], kind, published)))
+            .collect()
+    };
+    let first = kept("minecraft:cow", 200);
+    assert_eq!(first, kept("minecraft:cow", 200));
+    assert_ne!(first, kept("minecraft:cow", 400));
+    assert_ne!(first, kept("minecraft:pig", 200));
+    let count = first.iter().filter(|&&k| k).count();
     assert!((4_800..=5_200).contains(&count), "{count}");
-    assert!((0..100).all(|seed| wildlife_spawn_kept(100, roll(seed))));
-    assert!((0..100).all(|seed| !wildlife_spawn_kept(0, roll(seed))));
+    assert!((0..100).all(|x| wildlife_spawn_kept(100, wildlife_roll([x, 64, 0], "minecraft:cow", 200))));
+    assert!((0..100).all(|x| !wildlife_spawn_kept(0, wildlife_roll([x, 64, 0], "minecraft:cow", 200))));
 }
 
 #[test]
-fn long_winter_overlapping_camps_thin_once_and_only_near_affected_camps() {
+fn long_winter_overlapping_camps_take_the_lowest_share_and_only_near_affected_camps() {
     let near = wintered_camp();
     let mut second = wintered_camp();
     second.center = [100, 64, 0];
+    second.trade.events.wildlife[0].percent = 30;
     let mut calm = test_camp(2);
     calm.center = [1_000, 64, 0];
     let camps = [near, second, calm];
     let snapshot = wildlife_snapshot(&camps, WINTER_AT);
     assert_eq!(snapshot.len(), 2);
-    assert_eq!(wildlife_percent_at(&snapshot, [50, 64, 0]), Some(50));
+    assert_eq!(wildlife_percent_at(&snapshot, [50, 64, 0]), Some(30));
+    assert_eq!(wildlife_percent_at(&snapshot, [200, 64, 0]), Some(30));
     assert_eq!(wildlife_percent_at(&snapshot, [-128, 0, 128]), Some(50));
     assert_eq!(wildlife_percent_at(&snapshot, [-129, 64, 0]), None);
     assert_eq!(wildlife_percent_at(&snapshot, [1_000, 64, 0]), None);
 }
 
 #[test]
-fn long_winter_leaves_mobs_hostiles_and_other_spawn_reasons_alone() {
+fn long_winter_leaves_mobs_and_hostiles_alone() {
     let hostile: AnimalDef = serde_json::from_str(r#"{"hostile":true}"#).unwrap();
     let tame: AnimalDef = serde_json::from_str(r#"{"hostile":false}"#).unwrap();
-    assert!(is_wild_animal_spawn(true, true, None));
-    assert!(is_wild_animal_spawn(true, true, Some(&tame)));
-    assert!(!is_wild_animal_spawn(true, true, Some(&hostile)));
-    assert!(!is_wild_animal_spawn(true, false, Some(&tame)));
-    assert!(!is_wild_animal_spawn(false, true, Some(&tame)));
+    assert!(is_wild_animal_spawn(true, None));
+    assert!(is_wild_animal_spawn(true, Some(&tame)));
+    assert!(!is_wild_animal_spawn(true, Some(&hostile)));
+    assert!(!is_wild_animal_spawn(false, Some(&tame)));
 }

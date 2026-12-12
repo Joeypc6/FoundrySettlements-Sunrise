@@ -30,12 +30,10 @@ pub mod window;
 use crate::core::animals::data::AnimalDef;
 use crate::core::animals::mobrules::MobRule;
 use crate::core::animals::{self, AnimalData, Note};
-use crate::core::events::{is_wild_animal_spawn, wildlife_spawn_kept};
-use crate::core::recreation::roll;
+use crate::core::events::{is_wild_animal_spawn, wildlife_roll, wildlife_spawn_kept};
 use crate::engine::state::State;
 use mod_api::*;
 use std::sync::OnceLock;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 const ANIMAL_MAP: &str = "foundry_settlements:animal";
 const MOB_RULES_MAP: &str = "foundry_settlements:mob_rules";
@@ -346,14 +344,16 @@ pub fn finalize_spawn(host: &dyn Host, event: &mut FinalizeSpawnEvent<'_>) -> Fl
     mobrules::finalize(host, event)
 }
 
+fn is_natural_spawn(reason: SpawnReason) -> bool {
+    matches!(reason, SpawnReason::Natural | SpawnReason::ChunkGeneration)
+}
+
 fn thinned_by_events(host: &dyn Host, event: &FinalizeSpawnEvent<'_>) -> bool {
-    static ROLLS: AtomicU64 = AtomicU64::new(0);
-    let natural = matches!(event.reason, SpawnReason::Natural | SpawnReason::ChunkGeneration);
-    if !natural || event.dimension != crate::engine::DIMENSION {
+    if !is_natural_spawn(event.reason) || event.dimension != crate::engine::DIMENSION {
         return false;
     }
     let pos = [event.pos[0].floor() as i32, event.pos[1].floor() as i32, event.pos[2].floor() as i32];
-    let Some(percent) = crate::engine::crops::wildlife_percent_near(pos) else { return false };
+    let Some((percent, published)) = crate::engine::crops::wildlife_percent_near(pos) else { return false };
     let category = host
         .entity_type_keys()
         .into_iter()
@@ -370,8 +370,8 @@ fn thinned_by_events(host: &dyn Host, event: &FinalizeSpawnEvent<'_>) -> bool {
                 | MobCategory::WaterAmbient
         )
     );
-    is_wild_animal_spawn(natural, animal, def(host, event.kind).as_ref())
-        && !wildlife_spawn_kept(percent, roll(ROLLS.fetch_add(1, Ordering::Relaxed)))
+    is_wild_animal_spawn(animal, def(host, event.kind).as_ref())
+        && !wildlife_spawn_kept(percent, wildlife_roll(pos, event.kind, published))
 }
 
 pub fn entity_size(host: &dyn Host, event: &mut EntitySizeEvent<'_>) {
@@ -418,4 +418,20 @@ pub fn reset() {
     volatile_oil::reset();
     revenge::reset();
     trained::reset();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_levels_own_spawns_are_thinned() {
+        use SpawnReason::*;
+        assert!([Natural, ChunkGeneration].into_iter().all(is_natural_spawn));
+        let others = [
+            Spawner, TrialSpawner, Reinforcement, Patrol, Structure, Event, Command, SpawnItemUse, MobSummoned,
+            Conversion, Breeding, Triggered, Jockey, Dispenser, Bucket, Load, DimensionTravel,
+        ];
+        assert!(!others.into_iter().any(is_natural_spawn));
+    }
 }

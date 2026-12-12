@@ -223,8 +223,14 @@ pub fn wildlife_snapshot(camps: &[Camp], now: u64) -> Vec<(Pos, u8)> {
     camps.iter().filter_map(|c| Some((c.center, c.event_wildlife_percent(now)?))).collect()
 }
 
-pub fn is_wild_animal_spawn(natural: bool, animal: bool, def: Option<&AnimalDef>) -> bool {
-    natural && animal && !is_hostile(false, def)
+pub fn is_wild_animal_spawn(animal: bool, def: Option<&AnimalDef>) -> bool {
+    animal && !is_hostile(false, def)
+}
+
+/// Spawn listeners are replayed, so the roll depends on nothing but its inputs.
+pub fn wildlife_roll(pos: Pos, kind: &str, published: u64) -> u64 {
+    let place = pos.iter().fold(roll(published), |seed, &v| roll(seed ^ v as u64));
+    kind.bytes().fold(place, |seed, b| roll(seed ^ u64::from(b)))
 }
 
 pub fn wildlife_spawn_kept(percent: u8, roll: u64) -> bool {
