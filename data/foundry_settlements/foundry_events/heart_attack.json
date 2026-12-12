@@ -1,0 +1,12 @@
+{
+  "category": "threat_small",
+  "weight": 0.5,
+  "cooldown_days": 30,
+  "min_colonists": 4,
+  "effects": [
+    {
+      "type": "health",
+      "kind": "heart_attack"
+    }
+  ]
+}
