@@ -244,6 +244,9 @@ fn with_camp<R>(host: &mut dyn ServerHost, camp_id: &CampKey, screen: Screen, vi
             power: None,
         };
         let mut live = Live { viewer_pos, herd: herd_live, asks, ..Default::default() };
+        if screen == Screen::Animals(1) {
+            live.wild = crate::core::animals::ui_tab::wild_animals(&camp, &w);
+        }
         if screen == Screen::Research {
             live.research_stock = crate::core::ui::research::selected_stock(&camp, &w);
         }
@@ -410,7 +413,7 @@ pub(crate) fn window_button(host: &mut dyn ServerHost, uuid: u128, raw: i32) {
         if id.act == ui::ids::Act::CargoOffer { consume_cargo_offer(s, uuid, id) } else { window_click(s, uuid, id) }
     }) else { return };
     let Some(player) = host.player(uuid) else { return };
-    if matches!(screen, Screen::Animals(_)) && let Click::Animal(ref animal_click @ (crate::core::animals::AnimalClick::SetOrder { .. } | crate::core::animals::AnimalClick::Slaughter { .. })) = click {
+    if matches!(screen, Screen::Animals(_)) && let Click::Animal(ref animal_click @ (crate::core::animals::AnimalClick::SetOrder { .. } | crate::core::animals::AnimalClick::Slaughter { .. } | crate::core::animals::AnimalClick::ToggleTame { .. })) = click {
         handle_herd_click(host, player, uuid, &camp_id, screen, animal_click, id.scroll);
         return;
     }
@@ -504,11 +507,14 @@ pub(crate) fn window_button(host: &mut dyn ServerHost, uuid: u128, raw: i32) {
 
 fn handle_herd_click(host: &mut dyn ServerHost, player: PlayerRef, viewer: u128, camp_id: &CampKey, screen: Screen, click: &crate::core::animals::AnimalClick, scroll: u16) {
     use crate::core::animals::AnimalClick;
-    let animal_uuid = match click { AnimalClick::SetOrder { uuid, .. } | AnimalClick::Slaughter { uuid } => *uuid, _ => return };
+    let animal_uuid = match click { AnimalClick::SetOrder { uuid, .. } | AnimalClick::Slaughter { uuid } | AnimalClick::ToggleTame { uuid } => *uuid, _ => return };
     let entity = host.level(DIMENSION).and_then(|l| l.entity_by_uuid(&*host, EntityUuid(animal_uuid)));
     if matches!(screen, Screen::Animals(_)) {
         if let Some(entity) = entity.filter(|e| e.is_alive(&*host) == Some(true)) {
-            if let Some(mut data) = super::animals::read(host, entity) {
+            let data = super::animals::read(host, entity);
+            if screen == Screen::Animals(1) {
+                mark_wild_animal(host, viewer, &camp_id, entity, click, &data.unwrap_or_default());
+            } else if let Some(mut data) = data {
                 with_state(|s| {
                     let Some(camp) = s.camps.iter_mut().find(|c| c.owner == camp_id.0 && c.name == camp_id.1) else { return };
                     if !crate::core::animals::ui_tab::eligible(camp, viewer, animal_uuid, &data) { return; }
@@ -534,6 +540,23 @@ fn handle_herd_click(host: &mut dyn ServerHost, player: PlayerRef, viewer: u128,
         }
     }
     go_next(host, player, viewer, camp_id.clone(), screen, Some(screen), scroll);
+}
+
+/// The Wild page's marks: the animal must be a loaded tameable one inside this camp's claim.
+fn mark_wild_animal(host: &mut dyn ServerHost, viewer: u128, camp_id: &CampKey, entity: EntityRef, click: &crate::core::animals::AnimalClick, data: &crate::core::animals::AnimalData) {
+    let kind = crate::engine::kind_of(&*host, entity);
+    if super::animals::def(&*host, &kind).is_none_or(|d| !d.tameable()) || super::animals::table::get(entity.id()).corpse {
+        return;
+    }
+    let Some(at) = entity.position(&*host) else { return };
+    let pos = crate::core::camp::block_of(at);
+    let name = entity.name(&*host).filter(|n| !n.is_empty()).unwrap_or_else(|| crate::core::short(&kind).replace('_', " "));
+    with_state(|s| {
+        let Some(camp) = s.camps.iter_mut().find(|c| c.owner == camp_id.0 && c.name == camp_id.1) else { return };
+        if crate::core::claims::Claim::of(camp).holds(pos) && crate::core::animals::ui_tab::mark_wild(camp, viewer, click, kind, name, pos, data) {
+            s.dirty = true;
+        }
+    });
 }
 
 fn toggle_storage(host: &mut dyn ServerHost, uuid: u128, camp_id: &CampKey, pos: crate::core::Pos) {

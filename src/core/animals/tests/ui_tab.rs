@@ -100,3 +100,55 @@ fn away_animal_shows_the_last_seen_age_and_health_and_old_saves_load() {
     let rows = format!("{:?}", paper.rows);
     assert!(rows.contains("herd_away") && rows.contains("herd_young") && rows.contains("6.0/10.0"), "{rows}");
 }
+
+fn paper_of(camp: &Camp, page: u8, live: &Live) -> (String, Vec<Click>) {
+    let (view, targets) = build::view(camp, Screen::Animals(page), camp.owner, live, 0).expect("page");
+    let Body::Letter(paper) = view.body else { panic!("paper page") };
+    (format!("{:?}", paper.rows), targets.rows)
+}
+
+#[test]
+fn wild_page_toggles_exclusive_tame_and_hunt_marks() {
+    use super::super::ui_tab::{WildLive, mark_wild};
+    let mut camp = Camp::new(7, "Test", [0, 64, 0]);
+    let live = Live { wild: vec![WildLive { uuid: 9, kind: "minecraft:wolf".into(), wildness: 0.75, min_handling: 8, revenge: 0.05 }], ..Default::default() };
+    let (rows, clicks) = paper_of(&camp, 1, &live);
+    assert!(rows.contains("75%") && rows.contains("5%") && rows.contains("wild_hunt"), "{rows}");
+    let tame = Click::Animal(AnimalClick::ToggleTame { uuid: 9 });
+    assert!(clicks.contains(&tame) && clicks.contains(&Click::Open(Screen::Animals(2))));
+    let data = AnimalData::default();
+    let mark = |camp: &mut Camp, player, click: &AnimalClick| mark_wild(camp, player, click, "minecraft:wolf".into(), "wolf".into(), [1, 64, 1], &data);
+    camp.rt.animal_rules.animals = true;
+    camp.rt.animal_rules.taming = true;
+    assert!(!mark(&mut camp, 8, &AnimalClick::ToggleTame { uuid: 9 }));
+    assert!(mark(&mut camp, 7, &AnimalClick::ToggleTame { uuid: 9 }));
+    assert!(camp.herd[0].marks.tame);
+    assert!(mark(&mut camp, 7, &AnimalClick::Slaughter { uuid: 9 }));
+    assert!(camp.herd[0].marks.slaughter && !camp.herd[0].marks.tame);
+    assert!(mark(&mut camp, 7, &AnimalClick::Slaughter { uuid: 9 }));
+    assert!(camp.herd.is_empty());
+}
+
+#[test]
+fn pens_page_sets_kinds_and_max_adults_of_pastures_only() {
+    use super::super::ui_tab::apply;
+    use crate::core::camp::{Zone, ZoneKind};
+    let mut camp = Camp::new(7, "Test", [0, 64, 0]);
+    camp.colony_id = 1;
+    camp.zones.push(Zone::new(3, ZoneKind::Pasture, [0, 64, 0], [8, 64, 8]));
+    camp.herd.push(HerdAnimal { uuid: 42, kind: "minecraft:cow".into(), data: AnimalData { owner: Some(Owner::Colony(1)), ..Default::default() }, ..Default::default() });
+    let (rows, clicks) = paper_of(&camp, 2, &Live::default());
+    let cow = AnimalClick::PenKind { zone: 3, kind: "minecraft:cow".into() };
+    assert!(rows.contains("pen_any_kind") && rows.contains("pen_no_limit"), "{rows}");
+    assert!(clicks.contains(&Click::Animal(cow.clone())));
+    let screen = Screen::Animals(2);
+    apply(&mut camp, screen, &cow);
+    apply(&mut camp, screen, &AnimalClick::PenMax { zone: 3, up: true });
+    assert_eq!(camp.pens[&3].kinds, ["minecraft:cow"]);
+    assert_eq!(camp.pens[&3].max_adults, 1);
+    apply(&mut camp, screen, &cow);
+    apply(&mut camp, screen, &AnimalClick::PenMax { zone: 3, up: false });
+    apply(&mut camp, screen, &AnimalClick::PenKind { zone: 3, kind: "minecraft:ghast".into() });
+    apply(&mut camp, screen, &AnimalClick::PenMax { zone: 99, up: true });
+    assert!(camp.pens.is_empty());
+}

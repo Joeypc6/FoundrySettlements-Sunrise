@@ -249,6 +249,7 @@ pub struct Live {
     /// Live pack animal state for the Pack page (`core/mobs/ui_pack.rs`).
     pub pack: Option<super::mobs::ui_pack::PackLive>,
     pub herd: Vec<super::animals::ui_tab::HerdLive>,
+    pub wild: Vec<super::animals::ui_tab::WildLive>,
     /// The loaded request kinds (the window's texts); the shipped ones when `None`.
     pub asks: Option<std::sync::Arc<super::colonist_requests::Registry>>,
 }
