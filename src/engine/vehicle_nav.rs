@@ -5,9 +5,9 @@ use mod_api::*;
 
 use super::animals::horse::safe_cell;
 use super::horse_nav::RouteRequest;
+use crate::core::Pos;
 use crate::core::animals::horse::{find_exit, rider_eligible};
 use crate::core::vehicle::{self as v, Column, Kind};
-use crate::core::Pos;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Phase {
@@ -34,7 +34,6 @@ struct Trip {
     detours: u8,
     detour_until: u64,
     off_rail: u32,
-    landing_since: Option<u64>,
 }
 
 #[derive(Default)]
@@ -92,6 +91,19 @@ fn start_cooldown(nav: &mut Nav, level: LevelRef, rider: u128, now: u64, ticks: 
 fn block_id(host: &dyn Host, level: LevelRef, p: Pos) -> Option<String> {
     let state = level.block_state(host, p)?;
     state.block().id(host).map(str::to_owned)
+}
+
+fn rail_shape(host: &dyn Host, level: LevelRef, p: Pos) -> Option<String> {
+    let state = level.block_state(host, p)?;
+    if !v::is_rail(state.block().id(host)?) {
+        return None;
+    }
+    let meta = host.block_states().metadata()?;
+    state
+        .property(&*meta, "shape")
+        .ok()
+        .flatten()
+        .map(str::to_owned)
 }
 
 fn column(host: &dyn Host, level: LevelRef, x: i32, z: i32, hint: i32) -> Column {
@@ -206,7 +218,6 @@ fn new_trip(
         detours: 0,
         detour_until: 0,
         off_rail: 0,
-        landing_since: None,
     }
 }
 
@@ -230,14 +241,15 @@ fn plan_boat(
         [3.0, 3.0, 3.0],
         |h, e| free_vehicle(h, level, e, v::is_boat, taken),
     );
-    let boat = boats
+    let free = boats
         .into_iter()
         .filter_map(|e| Some((e, e.position(&*host)?)))
         .min_by(|a, b| {
             v::horizontal(a.1, v::center(crossing.entry))
                 .total_cmp(&v::horizontal(b.1, v::center(crossing.entry)))
-        })?;
-    let uuid = boat.0.uuid(host)?;
+        })
+        .and_then(|boat| boat.0.uuid(host));
+    let uuid = free?;
     Some(new_trip(
         level,
         rider_uuid,
@@ -249,6 +261,17 @@ fn plan_boat(
         Vec::new(),
         now,
     ))
+}
+
+fn rail_route(
+    host: &dyn ServerHost,
+    level: LevelRef,
+    cell: Pos,
+    request: &RouteRequest,
+    from: [f64; 3],
+) -> Option<Vec<Pos>> {
+    let path = v::trace_rails(cell, request.goal, |p| rail_shape(host, level, p))?;
+    v::rail_route_worth(&path, from, request.goal).then_some(path)
 }
 
 fn plan_cart(
@@ -266,18 +289,22 @@ fn plan_cart(
             && h.minecart(e)
                 .is_some_and(|c| c.is_on_rails(&*h) == Some(true))
     });
-    let cart = carts
+    let free = carts
         .into_iter()
-        .filter_map(|e| Some((e, e.position(&*host)?)))
-        .min_by(|a, b| v::horizontal(a.1, at).total_cmp(&v::horizontal(b.1, at)))?;
-    let cell = cart.1.map(|c| c.floor() as i32);
-    let path = v::trace_rails(cell, request.goal, |p| {
-        block_id(&*host, level, p).is_some_and(|id| v::is_rail(&id))
-    })?;
-    if !v::rail_route_worth(&path, at, request.goal) {
-        return None;
-    }
-    let uuid = cart.0.uuid(host)?;
+        .filter_map(|e| {
+            let position = e.position(&*host)?;
+            let path = rail_route(
+                &*host,
+                level,
+                position.map(|c| c.floor() as i32),
+                request,
+                at,
+            )?;
+            Some((path, e.uuid(host)?, v::horizontal(position, at)))
+        })
+        .min_by(|a, b| a.2.total_cmp(&b.2))
+        .map(|(path, uuid, _)| (path, uuid));
+    let (path, uuid) = free?;
     let (entry, exit) = (path[0], *path.last()?);
     Some(new_trip(
         level,
@@ -299,7 +326,12 @@ fn landing_cell(host: &dyn Host, level: LevelRef, rider: EntityRef, near: Pos) -
     find_exit(near, |p| safe_cell(host, level, rider, p))
 }
 
-pub fn tick(host: &mut dyn ServerHost, level: LevelRef, now: u64, requests: &[RouteRequest]) {
+pub fn tick(
+    host: &mut dyn ServerHost,
+    level: LevelRef,
+    now: u64,
+    requests: &[RouteRequest],
+) {
     release_orphans(host, level, now, requests);
     let mut plans = 0;
     for request in requests {
@@ -347,7 +379,12 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, now: u64, requests: &[Ro
         });
     }
     let mut trips = NAV.with(|nav| std::mem::take(&mut nav.borrow_mut().trips));
-    trips.retain_mut(|trip| trip.level != level || step(host, trip, now));
+    trips.retain_mut(|trip| {
+        if trip.level != level || step(host, trip, now) {
+            return true;
+        }
+        false
+    });
     NAV.with(|nav| nav.borrow_mut().trips = trips);
 }
 
@@ -381,7 +418,10 @@ fn release_orphans(
         if !v::is_boat(&id) && !v::is_cart(&id) {
             continue;
         }
-        let _ = rider.stop_riding(host);
+        drive(host, vehicle, [0.0; 3], None);
+        if !safe_dismount(host, level, rider, vehicle) || !rider.stop_riding(host) {
+            continue;
+        }
         let near = rider.position(&*host).map(|p| p.map(|c| c.floor() as i32));
         place_rider(host, level, rider, near);
         NAV.with(|nav| {
@@ -394,6 +434,72 @@ fn release_orphans(
             )
         });
     }
+}
+
+fn safe_dismount(
+    host: &dyn ServerHost,
+    level: LevelRef,
+    rider: EntityRef,
+    vehicle: EntityRef,
+) -> bool {
+    let Some(living) = host.living(rider) else {
+        return false;
+    };
+    let Some(at) = vehicle.dismount_location(host, living) else {
+        return false;
+    };
+    let (Some(position), Some([min, max])) = (rider.position(host), rider.bounding_box(host))
+    else {
+        return false;
+    };
+    let bounds = [
+        min[0] - position[0] + at[0],
+        min[1] - position[1] + at[1],
+        min[2] - position[2] + at[2],
+        max[0] - position[0] + at[0],
+        max[1] - position[1] + at[1],
+        max[2] - position[2] + at[2],
+    ];
+    if bounds.iter().any(|v| !v.is_finite()) {
+        return false;
+    }
+    let floor = at[1].floor() as i32;
+    for x in (bounds[0].floor() as i32)..=(bounds[3].floor() as i32) {
+        for z in (bounds[2].floor() as i32)..=(bounds[5].floor() as i32) {
+            for y in (bounds[1].floor() as i32 - 1)..=(bounds[4].floor() as i32) {
+                let p = [x, y, z];
+                if !level.is_loaded(host, p)
+                    || !level.fluid_state(host, p).is_some_and(|f| f.is_empty())
+                {
+                    return false;
+                }
+                let Some(state) = level.block_state(host, p) else {
+                    return false;
+                };
+                let Some(id) = state.block().id(host) else {
+                    return false;
+                };
+                if matches!(
+                    id,
+                    "minecraft:lava"
+                        | "minecraft:fire"
+                        | "minecraft:soul_fire"
+                        | "minecraft:water"
+                        | "minecraft:bubble_column"
+                        | "minecraft:campfire"
+                        | "minecraft:soul_campfire"
+                ) {
+                    return false;
+                }
+                if y == floor - 1
+                    && host.block_states().collision_is_full_block(state) != Some(true)
+                {
+                    return false;
+                }
+            }
+        }
+    }
+    level.has_collisions(host, bounds) == Some(false)
 }
 
 fn place_rider(host: &mut dyn ServerHost, level: LevelRef, rider: EntityRef, near: Option<Pos>) {
@@ -419,7 +525,12 @@ fn step(host: &mut dyn ServerHost, trip: &mut Trip, now: u64) -> bool {
     let vehicle = level
         .entity_by_uuid(&*host, EntityUuid(trip.vehicle))
         .filter(|e| e.is_alive(&*host) == Some(true));
-    let Some(rider) = rider else { return false };
+    let Some(rider) = rider else {
+        if let Some(vehicle) = vehicle {
+            drive(host, vehicle, [0.0; 3], None);
+        }
+        return false;
+    };
     if trip.phase == Phase::Approach {
         return approach(host, trip, rider, vehicle, now);
     }
@@ -449,7 +560,9 @@ fn approach(
     now: u64,
 ) -> bool {
     let level = trip.level;
-    let Some(vehicle) = vehicle else { return false };
+    let Some(vehicle) = vehicle else {
+        return false;
+    };
     let waited = now.saturating_sub(trip.started) > v::APPROACH_TICKS;
     let kept = now.saturating_sub(trip.refreshed) <= 1
         && vehicle.is_vehicle(&*host) == Some(false)
@@ -490,7 +603,9 @@ fn approach(
             )
         });
         if rider.is_passenger(&*host) == Some(true) {
-            let _ = rider.stop_riding(host);
+            trip.failed = true;
+            trip.phase = Phase::Landing;
+            return true;
         }
         return false;
     }
@@ -531,7 +646,10 @@ fn ride(
             }
             trip.cursor = v::path_cursor(&trip.path, trip.cursor, at);
             let ahead = (trip.cursor + 3).min(trip.path.len() - 1);
-            let speed = cart.and_then(|c| c.max_speed(&*host)).unwrap_or(0.2) * v::CART_SPEED_SHARE;
+            let speed = v::cart_cap(
+                cart.and_then(|c| c.max_speed(&*host)),
+                vehicle.is_in_water(&*host) == Some(true),
+            );
             (v::center(trip.path[ahead]), speed)
         }
     };
@@ -562,28 +680,41 @@ fn ride(
     } else {
         target
     };
-    let (step, yaw) = v::steer(at, target, 0.0, cap);
-    let mut next = [at[0] + step[0], at[1], at[2] + step[2]];
+    let (wish, yaw) = v::steer(at, target, 0.0, cap);
+    let now_velocity = vehicle.delta_movement(&*host).unwrap_or([0.0; 3]);
     match trip.kind {
         Kind::Boat => {
-            let water = column(
+            let ahead = [at[0] + wish[0] * 5.0, at[2] + wish[2] * 5.0];
+            let open = column(
                 &*host,
                 trip.level,
-                next[0].floor() as i32,
-                next[2].floor() as i32,
+                ahead[0].floor() as i32,
+                ahead[1].floor() as i32,
                 at[1].floor() as i32,
             ) == Column::Water;
-            if water {
-                let _ = vehicle.teleport_to(host, next, Some([yaw, 0.0]));
-            }
+            let wish = if open { wish } else { [0.0; 3] };
+            let velocity = v::accelerate(now_velocity, wish, v::BOAT_ACCEL);
+            drive(host, vehicle, velocity, Some(yaw));
         }
         Kind::Cart => {
             let ahead = trip.path[(trip.cursor + 3).min(trip.path.len() - 1)];
             let offset = at[1] - f64::from(trip.path[trip.cursor][1]);
-            next[1] = at[1] + (f64::from(ahead[1]) + offset - at[1]).clamp(-cap, cap);
-            let _ = vehicle.teleport_to(host, next, None);
+            let rise = (f64::from(ahead[1]) + offset - at[1]).clamp(-cap, cap);
+            let (wish, _) = v::steer(at, target, rise, cap);
+            drive(host, vehicle, wish, None);
         }
     }
+}
+
+/// Sets the vehicle's velocity (and facing) and tells the clients that track it.
+fn drive(host: &mut dyn ServerHost, vehicle: EntityRef, velocity: [f64; 3], yaw: Option<f32>) {
+    if vehicle.set_delta_movement(host, velocity).is_err() {
+        return;
+    }
+    if let Some(yaw) = yaw {
+        let _ = vehicle.set_rotation(host, yaw, 0.0);
+    }
+    let _ = vehicle.sync_velocity(host);
 }
 
 fn land(
@@ -594,24 +725,22 @@ fn land(
     now: u64,
 ) -> bool {
     let level = trip.level;
-    let since = *trip.landing_since.get_or_insert(now);
-    if rider.is_passenger(&*host) == Some(true)
-        && !rider.stop_riding(host)
-        && now.saturating_sub(since) < 100
-    {
-        return true;
+    if let Some(vehicle) = vehicle {
+        drive(host, vehicle, [0.0; 3], None);
     }
     if rider.is_passenger(&*host) == Some(true) {
-        NAV.with(|nav| {
-            start_cooldown(
-                &mut nav.borrow_mut(),
-                level,
-                trip.rider,
-                now,
-                v::COOLDOWN_TICKS,
-            )
-        });
-        return false;
+        let Some(actual_vehicle) = rider.vehicle(&*host) else {
+            return true;
+        };
+        if !safe_dismount(host, level, rider, actual_vehicle) || !rider.stop_riding(host) {
+            return true;
+        }
+        if rider.is_passenger(&*host) != Some(false) {
+            return true;
+        }
+    }
+    if rider.is_passenger(&*host) != Some(false) {
+        return true;
     }
     let at = rider.position(&*host).unwrap_or(v::center(trip.exit));
     let spot = if trip.failed

@@ -8,7 +8,9 @@ pub const MAX_SCAN: usize = 128;
 pub const MAX_RAILS: usize = 512;
 pub const MIN_RAIL_PATH: usize = 24;
 pub const BOAT_SPEED: f64 = 0.3;
-pub const CART_SPEED_SHARE: f64 = 0.8;
+pub const CART_MAX_SPEED: f64 = 0.4;
+pub const CART_WATER_SPEED: f64 = 0.2;
+pub const BOAT_ACCEL: f64 = 0.06;
 pub const ARRIVE_BLOCKS: f64 = 3.0;
 pub const BOARD_BLOCKS_SQ: f64 = 9.0;
 pub const COOLDOWN_TICKS: u64 = 1200;
@@ -109,15 +111,39 @@ pub fn plan_crossing(
     None
 }
 
-/// A rail route from the cart's cell toward the goal, found over adjacent rail cells (same height or one step up or down).
+/// The sides a rail shape connects, as (dx, dz, dy): dy is 1 on the raised end of a slope.
+pub fn rail_exits(shape: &str) -> &'static [(i32, i32, i32)] {
+    match shape {
+        "north_south" => &[(0, -1, 0), (0, 1, 0)],
+        "east_west" => &[(1, 0, 0), (-1, 0, 0)],
+        "ascending_east" => &[(1, 0, 1), (-1, 0, 0)],
+        "ascending_west" => &[(-1, 0, 1), (1, 0, 0)],
+        "ascending_north" => &[(0, -1, 1), (0, 1, 0)],
+        "ascending_south" => &[(0, 1, 1), (0, -1, 0)],
+        "south_east" => &[(0, 1, 0), (1, 0, 0)],
+        "south_west" => &[(0, 1, 0), (-1, 0, 0)],
+        "north_west" => &[(0, -1, 0), (-1, 0, 0)],
+        "north_east" => &[(0, -1, 0), (1, 0, 0)],
+        _ => &[],
+    }
+}
+
+/// Where a cart leaves rail cell `at` of `shape`.
+fn rail_leads(at: Pos, shape: &str) -> Vec<(Pos, (i32, i32, i32))> {
+    let mut out = Vec::new();
+    for &(dx, dz, dy) in rail_exits(shape) {
+        out.push(([at[0] + dx, at[1] + dy, at[2] + dz], (dx, dz, dy)));
+    }
+    out
+}
+
+/// A rail route from the cart's cell toward the goal, following the rail shapes: a cell joins the route only when both rails connect to each other.
 pub fn trace_rails(
     start: Pos,
     goal: Pos,
-    mut is_rail: impl FnMut(Pos) -> bool,
+    mut shape_at: impl FnMut(Pos) -> Option<String>,
 ) -> Option<Vec<Pos>> {
-    if !is_rail(start) {
-        return None;
-    }
+    shape_at(start)?;
     let flat = |p: Pos| horizontal(center(p), center(goal));
     let mut parent: HashMap<Pos, Pos> = HashMap::new();
     let mut seen = vec![start];
@@ -130,18 +156,26 @@ pub fn trace_rails(
         if seen.len() >= MAX_RAILS {
             break;
         }
-        for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
-            for dy in [0, 1, -1] {
-                let next = [at[0] + dx, at[1] + dy, at[2] + dz];
-                if seen.contains(&next) || !is_rail(next) {
-                    continue;
-                }
-                seen.push(next);
-                parent.insert(next, at);
-                queue.push_back(next);
-                if seen.len() >= MAX_RAILS {
-                    break;
-                }
+        let Some(shape) = shape_at(at) else { continue };
+        for (next, (dx, dz, dy)) in rail_leads(at, &shape) {
+            if seen.contains(&next) {
+                continue;
+            }
+            let Some(next_shape) = shape_at(next) else {
+                continue;
+            };
+            let elevated_side = [at[0], at[1] + dy, at[2]];
+            let back = rail_leads(next, &next_shape)
+                .into_iter()
+                .any(|(cell, side)| cell == elevated_side && side.0 == -dx && side.1 == -dz);
+            if !back {
+                continue;
+            }
+            seen.push(next);
+            parent.insert(next, at);
+            queue.push_back(next);
+            if seen.len() >= MAX_RAILS {
+                break;
             }
         }
     }
@@ -174,6 +208,26 @@ pub fn steer(from: [f64; 3], to: [f64; 3], vertical: f64, max_speed: f64) -> ([f
         [dx / dist * speed, vertical, dz / dist * speed],
         (-dx).atan2(dz).to_degrees() as f32,
     )
+}
+
+/// The cart's speed cap: its own max speed, but never above vanilla's 0.4 (0.2 in water).
+pub fn cart_cap(own_max: Option<f64>, in_water: bool) -> f64 {
+    let limit = if in_water {
+        CART_WATER_SPEED
+    } else {
+        CART_MAX_SPEED
+    };
+    own_max.filter(|m| m.is_finite() && *m > 0.0).map_or(limit, |m| m.min(limit))
+}
+
+/// Eases the velocity's horizontal part toward `desired` by at most `rate` per axis; the vertical part stays.
+pub fn accelerate(current: [f64; 3], desired: [f64; 3], rate: f64) -> [f64; 3] {
+    let ease = |c: f64, d: f64| c + (d - c).clamp(-rate, rate);
+    [
+        ease(current[0], desired[0]),
+        current[1],
+        ease(current[2], desired[2]),
+    ]
 }
 
 /// A point to the side of the straight line to `to`, used for one short detour when the vehicle stops against a shore.
@@ -297,24 +351,114 @@ mod tests {
         assert!(w.stuck([f64::NAN, 0.0, 0.0], 82));
     }
 
+    fn climb(p: Pos) -> Option<String> {
+        if p[2] != 0 || !(0..=40).contains(&p[0]) || p[1] != 64 + p[0] / 10 {
+            return None;
+        }
+        let up = p[0] % 10 == 9 && p[0] < 40;
+        Some(if up { "ascending_east" } else { "east_west" }.to_owned())
+    }
+
     #[test]
     fn rail_trace_follows_a_line_over_slopes_and_stops_at_gaps() {
-        let line = |p: Pos| p[2] == 0 && (0..=40).contains(&p[0]) && p[1] == 64 + (p[0] / 10);
-        let path = trace_rails([0, 64, 0], [60, 64, 0], line).unwrap();
+        let path = trace_rails([0, 64, 0], [60, 64, 0], climb).unwrap();
         assert_eq!(*path.last().unwrap(), [40, 68, 0]);
         assert_eq!(path.len(), 41);
         assert!(rail_route_worth(&path, center([0, 64, 0]), [44, 68, 0]));
         let gap = |p: Pos| {
-            p[2] == 0 && p[1] == 64 && ((0..=10).contains(&p[0]) || (20..=40).contains(&p[0]))
+            let on = p[2] == 0 && p[1] == 64 && ((0..=10).contains(&p[0]) || (20..=40).contains(&p[0]));
+            on.then(|| "east_west".to_owned())
         };
         assert_eq!(
-            *trace_rails([0, 64, 0], [60, 64, 0], gap)
-                .unwrap()
-                .last()
-                .unwrap(),
+            *trace_rails([0, 64, 0], [60, 64, 0], gap).unwrap().last().unwrap(),
             [10, 64, 0]
         );
-        assert!(trace_rails([0, 64, 5], [60, 64, 0], line).is_none());
+        assert!(trace_rails([0, 64, 5], [60, 64, 0], climb).is_none());
+    }
+
+    #[test]
+    fn rail_trace_stops_where_neighbouring_rails_do_not_connect() {
+        let sideways = |p: Pos| match (p[0], p[1], p[2]) {
+            (0..=5, 64, 0) => Some("east_west".to_owned()),
+            (6, 64, 0) => Some("north_south".to_owned()),
+            (7..=20, 64, 0) => Some("east_west".to_owned()),
+            _ => None,
+        };
+        assert_eq!(
+            *trace_rails([0, 64, 0], [30, 64, 0], sideways).unwrap().last().unwrap(),
+            [5, 64, 0]
+        );
+    }
+
+    #[test]
+    fn rail_trace_turns_corners_and_skips_a_slope_facing_away() {
+        let corner = |p: Pos| match (p[0], p[1], p[2]) {
+            (0..=3, 64, 0) => Some("east_west".to_owned()),
+            (4, 64, 0) => Some("south_west".to_owned()),
+            (4, 64, 1..=6) => Some("north_south".to_owned()),
+            _ => None,
+        };
+        let path = trace_rails([0, 64, 0], [4, 64, 6], corner).unwrap();
+        assert_eq!(*path.last().unwrap(), [4, 64, 6]);
+        let down = |p: Pos| match (p[0], p[1], p[2]) {
+            (0, 64, 0) => Some("east_west".to_owned()),
+            (1, 64, 0) => Some("ascending_west".to_owned()),
+            _ => None,
+        };
+        assert_eq!(trace_rails([0, 64, 0], [9, 64, 0], down).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn rail_trace_does_not_join_flat_rails_at_different_heights() {
+        let mismatched = |p: Pos| match (p[0], p[1], p[2]) {
+            (0..=2, 64, 0) => Some("east_west".to_owned()),
+            (3..=20, 63, 0) => Some("east_west".to_owned()),
+            _ => None,
+        };
+        let path = trace_rails([0, 64, 0], [30, 63, 0], mismatched).unwrap();
+        assert_eq!(*path.last().unwrap(), [2, 64, 0]);
+    }
+
+    #[test]
+    fn rail_exits_cover_every_shape() {
+        for shape in [
+            "north_south", "east_west", "ascending_east", "ascending_west", "ascending_north",
+            "ascending_south", "south_east", "south_west", "north_west", "north_east",
+        ] {
+            assert_eq!(rail_exits(shape).len(), 2, "{shape}");
+        }
+        assert!(rail_exits("bogus").is_empty());
+    }
+
+    #[test]
+    fn cart_cap_never_passes_vanilla_speed_and_halves_in_water() {
+        assert_eq!(cart_cap(Some(0.4), false), 0.4);
+        assert_eq!(cart_cap(Some(1.0), false), 0.4);
+        assert_eq!(cart_cap(Some(0.3), false), 0.3);
+        assert_eq!(cart_cap(Some(0.4), true), 0.2);
+        assert_eq!(cart_cap(Some(0.1), true), 0.1);
+        assert_eq!(cart_cap(None, false), 0.4);
+        assert_eq!(cart_cap(Some(f64::NAN), true), 0.2);
+    }
+
+    #[test]
+    fn issue_531_vehicle_regression() {
+        let path = trace_rails([0, 64, 0], [60, 68, 0], climb).unwrap();
+        assert_eq!(path.len(), 41);
+        assert_eq!(*path.last().unwrap(), [40, 68, 0]);
+        assert_eq!(cart_cap(Some(2.0), false), 0.4);
+        assert_eq!(cart_cap(Some(0.4), true), 0.2);
+        let eased = accelerate([0.0, 0.03, 0.0], [0.3, 0.0, 0.0], BOAT_ACCEL);
+        assert!((eased[0] - BOAT_ACCEL).abs() < 1e-9);
+        assert_eq!(eased[1], 0.03);
+    }
+
+    #[test]
+    fn velocity_eases_toward_the_wish_and_keeps_the_vertical_part() {
+        let v = accelerate([0.0, 0.05, 0.0], [0.3, 0.0, -0.3], 0.06);
+        assert!((v[0] - 0.06).abs() < 1e-9 && (v[2] + 0.06).abs() < 1e-9 && v[1] == 0.05);
+        assert_eq!(accelerate([0.28, 0.0, 0.0], [0.3, 0.0, 0.0], 0.06)[0], 0.3);
+        assert_eq!(accelerate([0.3, 0.0, 0.0], [0.0; 3], 0.06)[0], 0.24);
     }
 
     #[test]
