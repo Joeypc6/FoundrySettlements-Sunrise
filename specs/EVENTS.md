@@ -91,6 +91,14 @@ World steps:
 - `{"type":"structure","template":"my_pack:camp","min_distance":8,"max_distance":32}` places a structure template on the ground near the colony (distances default `8` and `32`, at most `64`). It tries up to 12 spots in a ring around the event spot and places at the first where the whole volume is loaded, inside the world border, completely air, and inside the colony's own claim, and clear of every hut plot, zone, workstation, machine, memorial and the town hall (one block padded). Templates up to 65,536 blocks are accepted. A template holding a command, chain or repeating command block, structure block, jigsaw or test block is refused. The step fails when no spot fits, so the event does not count as fired if it was the only effect.
 - `{"type":"run_function","function":"my_pack:events/boom"}` runs one datapack function (`function my_pack:events/boom`) on the next level tick, once the colony state is free. The id must be a single lowercase `namespace:path`: no tags (`#`), arguments, spaces or `..`. At most 32 calls wait at once. The function runs with the server console's permissions, as any datapack function does, so only install event packs you trust.
 
+- `{"type":"tax_collector"}` brings a tax collector caravan from the civil settlement. #174 asks for an empire faction's collectors; there is no empire faction yet, so a `CivilSettlement` that is not hostile stands in for it. The step fails, and the scheduler skips the event, when there is no such faction or a caravan or trader is already here.
+
+`tax_collector` (`neutral`, weight 5, cooldown 25 days, 3 colonists, overworld) is the shipped event:
+
+- **Cadence:** a 60-day year holds at most three visits; with an event about every 2 days and a total weight near 20, expect about two.
+- **Trade:** the collector sells nothing and buys only gold (ingot, nugget, block, raw gold) and prisoners. It carries 120 to 199 emeralds; value sold beyond that counts as a gift. Trades give goodwill like any caravan's.
+- **Ordinary caravans:** their schedule and stock are unchanged. Because only one caravan is in the colony at a time, one that is due waits until the collector has left.
+
 ## Pacing and rules
 
 The scheduler maintains a **threat budget** that scales with colony population, colony wealth, days survived, and difficulty:

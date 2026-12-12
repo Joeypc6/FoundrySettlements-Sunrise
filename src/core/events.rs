@@ -10,14 +10,14 @@ use super::event_registry::{
     self, CropAction, EffectStep, EventCategory, EventDef, EventRegistry, EventSettings, FactionTarget, MoodTargets,
     PowerAction, SpawnAt,
 };
-use super::factions::{Status as FactionStatus, Why};
+use super::factions::{FactionKind, Status as FactionStatus, Why};
 use super::heart_attack::{HeartAttack, WINDOW};
 use super::jail::Duty;
 use super::people::{self, EventKind};
 use super::prison;
 use super::recreation::roll;
 use super::thoughts::{self, DEFAULT_MULT};
-use super::traders::{DAY, centre, pick_name};
+use super::traders::{DAY, Kind as TraderKind, centre, pick_name};
 use super::{ColonistId, Line, Pos, WORKS, Work, World, dist2};
 use crate::line;
 use serde::{Deserialize, Serialize};
@@ -413,6 +413,11 @@ impl Camp {
         {
             return false;
         }
+        if def.effects.iter().any(|step| matches!(step, EffectStep::TaxCollector {}))
+            && (self.trade.caravan.is_some() || self.tax_faction().is_none())
+        {
+            return false;
+        }
         if self.event_cooldown_left(def, now) > 0 {
             return false;
         }
@@ -453,6 +458,12 @@ impl Camp {
             }
         }
         true
+    }
+
+    /// #174's "empire" maps to the civil settlement until an empire faction exists.
+    fn tax_faction(&self) -> Option<u8> {
+        let friendly = |f: &&super::factions::Faction| f.kind == FactionKind::CivilSettlement && f.status != FactionStatus::Hostile;
+        self.factions.list.iter().find(friendly).map(|f| f.id)
     }
 
     /// Next planned event id, category, and scheduled tick (for `/foundry event next`).
@@ -639,6 +650,10 @@ impl Camp {
                 let Some(note) = super::ransom::event_offer(self, seed) else { return false };
                 self.rt.jail.notes.push(note);
                 true
+            }
+            EffectStep::TaxCollector {} => {
+                let Some(faction) = self.tax_faction() else { return false };
+                self.begin_caravan(w, now, TraderKind::TaxCollector, faction)
             }
             EffectStep::Weather { kind, duration_ticks } => {
                 use event_registry::WeatherKind;
