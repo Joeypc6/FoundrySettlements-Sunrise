@@ -580,13 +580,25 @@ fn a_hunt_kill_that_leaves_no_body_is_credited_once() {
         camp.rt.animal_rules.corpses = corpses;
         assert!(!keeps_corpse(&camp, true), "no butcher table");
         start_hunt(&mut camp, 9);
-        assert!(jobs::confirm_hunt_kill(&mut camp, HUNT_UUID, 9));
+        assert!(jobs::confirm_hunt_kill(&mut camp, HUNT_UUID, 9, 0));
         hunt_step(&mut camp, &mut w);
         assert_eq!(hunted(&camp, 0), 1, "corpses {corpses}");
         assert!(camp.colonists[0].task.is_none());
-        assert!(!jobs::confirm_hunt_kill(&mut camp, HUNT_UUID, 9), "the same kill again");
+        assert!(!jobs::confirm_hunt_kill(&mut camp, HUNT_UUID, 9, 0), "the same kill again");
         assert_eq!(hunted(&camp, 0), 1);
     }
+}
+
+#[test]
+fn a_hunt_dropped_after_the_kill_keeps_its_one_credit() {
+    let (mut camp, mut w) = hunt_camp();
+    start_hunt(&mut camp, 9);
+    assert!(jobs::confirm_hunt_kill(&mut camp, HUNT_UUID, 9, 0));
+    assert!(!jobs::confirm_hunt_kill(&mut camp, HUNT_UUID, 9, 0), "reported twice");
+    camp.abort(0);
+    hunt_step(&mut camp, &mut w);
+    assert!(!jobs::confirm_hunt_kill(&mut camp, HUNT_UUID, 9, 0), "reported after the job was dropped");
+    assert_eq!(hunted(&camp, 0), 1);
 }
 
 #[test]
@@ -594,8 +606,8 @@ fn a_hunt_kill_with_a_body_is_credited_once() {
     let (mut camp, mut w) = hunt_camp();
     camp.rt.dead_animals = vec![corpse_of(9)];
     start_hunt(&mut camp, 9);
-    assert!(jobs::confirm_hunt_kill(&mut camp, HUNT_UUID, 9));
-    assert!(jobs::confirm_hunt_kill(&mut camp, HUNT_UUID, 9), "seen twice before the stage ran");
+    assert!(jobs::confirm_hunt_kill(&mut camp, HUNT_UUID, 9, 0));
+    assert!(!jobs::confirm_hunt_kill(&mut camp, HUNT_UUID, 9, 0), "seen twice before the stage ran");
     hunt_step(&mut camp, &mut w);
     assert_eq!(hunted(&camp, 0), 1);
     start_hunt(&mut camp, 9);
@@ -608,9 +620,9 @@ fn a_death_the_hunter_did_not_cause_is_not_credited() {
     let (mut camp, mut w) = hunt_camp();
     add_handler(&mut camp, 8, "Bea", 1, None);
     start_hunt(&mut camp, 9);
-    assert!(!jobs::confirm_hunt_kill(&mut camp, 8, 9), "a colonist not on that hunt");
-    assert!(!jobs::confirm_hunt_kill(&mut camp, 99, 9), "not a colonist");
-    assert!(!jobs::confirm_hunt_kill(&mut camp, HUNT_UUID, 10), "another animal");
+    assert!(!jobs::confirm_hunt_kill(&mut camp, 8, 9, 0), "a colonist not on that hunt");
+    assert!(!jobs::confirm_hunt_kill(&mut camp, 99, 9, 0), "not a colonist");
+    assert!(!jobs::confirm_hunt_kill(&mut camp, HUNT_UUID, 10, 0), "another animal");
     camp.rt.dead_animals = vec![corpse_of(9)];
     hunt_step(&mut camp, &mut w);
     assert_eq!((hunted(&camp, 0), hunted(&camp, 1)), (0, 0));
@@ -634,7 +646,7 @@ fn thirty_hunt_kills_earn_the_hunter_title_and_twenty_nine_do_not() {
     for target in 1..=30 {
         assert!(!has_title(&camp), "after {} kills", target - 1);
         start_hunt(&mut camp, target);
-        assert!(jobs::confirm_hunt_kill(&mut camp, HUNT_UUID, target));
+        assert!(jobs::confirm_hunt_kill(&mut camp, HUNT_UUID, target, 0));
         hunt_step(&mut camp, &mut w);
     }
     assert_eq!(hunted(&camp, 0), 30);

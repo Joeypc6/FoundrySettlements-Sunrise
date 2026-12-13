@@ -3713,11 +3713,7 @@ impl Camp {
                         .chain(self.rt.tamed_animals.iter())
                         .find(|c| c.handle == t);
                     let hunt = matches!(stage.action, Action::Attack { .. }) && matches!(task.kind, TaskKind::Job(JobKey::Hunt { .. }));
-                    let killed = hunt && self.raid_ai.fates.hunt_kills.remove(&id) == Some(t);
-                    if killed || hunt && self.rt.dead_animals.iter().any(|c| c.handle == t) {
-                        if killed {
-                            self.colonists[i].title_progress.record("animals_hunted", 1, now / 24_000);
-                        }
+                    if hunt && (self.raid_ai.fates.hunt_kills.get(&id) == Some(&t) || self.rt.dead_animals.iter().any(|c| c.handle == t)) {
                         self.finish(i, now);
                         return;
                     }

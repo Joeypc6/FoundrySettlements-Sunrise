@@ -105,7 +105,7 @@ pub struct Fates {
     /// The colonist that last swung at each target handle, for title counters.
     #[serde(skip)]
     pub attackers: BTreeMap<u64, super::ColonistId>,
-    /// Hunt targets the death event says each colonist killed, until its hunt stage takes it.
+    /// Each colonist's last credited hunt kill: one death counts once, and its hunt stage ends.
     #[serde(skip)]
     pub hunt_kills: BTreeMap<super::ColonistId, u64>,
 }

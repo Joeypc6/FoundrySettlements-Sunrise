@@ -161,15 +161,18 @@ pub(crate) fn stage(
     Ok(())
 }
 
-/// `hunter`'s own blow or arrow killed `victim`: kept for its hunt stage when its Hunt job was on that animal.
-pub(crate) fn confirm_hunt_kill(camp: &mut Camp, hunter: u128, victim: u64) -> bool {
+/// Credits `hunter` for killing `victim` on its Hunt job, now: the job may be dropped before its stage runs again.
+pub(crate) fn confirm_hunt_kill(camp: &mut Camp, hunter: u128, victim: u64, day: u64) -> bool {
     let Some(id) = camp.by_uuid(hunter) else { return false };
     let Some(i) = camp.index(id) else { return false };
     let task = camp.colonists[i].task.as_ref().map(|t| &t.kind);
     if !matches!(task, Some(TaskKind::Job(JobKey::Hunt { target })) if *target == victim) {
         return false;
     }
-    camp.raid_ai.fates.hunt_kills.insert(id, victim);
+    if camp.raid_ai.fates.hunt_kills.insert(id, victim) == Some(victim) {
+        return false;
+    }
+    camp.colonists[i].title_progress.record("animals_hunted", 1, day);
     true
 }
 

@@ -328,8 +328,7 @@ pub fn death(host: &mut dyn ServerHost, event: &mut LivingDeathEvent<'_>) -> Flo
     Flow::Cancel
 }
 
-/// The colonist the death names as its killer. `killer` is `None` when `causing` is no level entity, as the
-/// crew's fake player is not: then it is the colonist the crew is swinging for.
+/// The colonist behind a death; `killer` is `None` for the crew's fake player, which is no level entity.
 fn hunter_of(causing: i32, killer: Option<Option<Killer>>, acting: Option<u128>) -> Option<u128> {
     if causing <= 0 {
         return None;
@@ -354,15 +353,17 @@ pub(super) fn note_kill(host: &mut dyn ServerHost, event: &LivingDeathEvent<'_>)
     let entity = (causing > 0).then(|| host.entity(causing as u32)).flatten();
     let killer = entity.map(|e| crate::engine::killer_of(host, e));
     let Some(hunter) = hunter_of(causing, killer, crate::engine::acting_colonist()) else { return };
-    let Some(uuid) = host.entity(event.entity).and_then(|e| e.uuid(&*host)) else { return };
+    let Some(victim) = host.entity(event.entity) else { return };
+    let Some(uuid) = victim.uuid(host) else { return };
     queue_kill(hunter, handle_of(uuid));
 }
 
-fn confirm_kills(state: &mut State) {
+fn confirm_kills(state: &mut State, day: u64) {
     let kills = std::mem::take(&mut *KILLS.lock().unwrap_or_else(|e| e.into_inner()));
     for (hunter, victim) in kills {
         for camp in &mut state.camps {
-            if confirm_hunt_kill(camp, hunter, victim) {
+            if confirm_hunt_kill(camp, hunter, victim, day) {
+                state.dirty = true;
                 let name = camp.colonists.iter().find(|c| c.uuid == hunter).map_or("?", |c| c.name.as_str());
                 log::info!("foundry: {}: hunt kill by {name}, creature {victim:016x}", camp.name);
             }
@@ -533,7 +534,7 @@ fn rot_pass(host: &mut dyn ServerHost, level: LevelRef, state: &State, now: u64)
 /// A2.
 pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State, now: u64) {
     *SETTINGS.write().unwrap_or_else(|e| e.into_inner()) = Some(Settings::of(&state.rules));
-    confirm_kills(state);
+    confirm_kills(state, now / 24_000);
     process_hits(host, now);
     let away = std::mem::take(&mut *AWAY.lock().unwrap_or_else(|e| e.into_inner()));
     for id in away {
@@ -657,7 +658,9 @@ mod tests {
         queue_kill(7, 9);
         queue_kill(7, 9);
         queue_kill(8, 9);
-        confirm_kills(&mut state);
+        confirm_kills(&mut state, 0);
+        assert_eq!(state.camps[0].colonists[i].title_progress.counters.get("animals_hunted"), Some(&1));
+        assert!(state.dirty);
         assert_eq!(state.camps[0].raid_ai.fates.hunt_kills.len(), 1);
         assert_eq!(state.camps[0].raid_ai.fates.hunt_kills.get(&id), Some(&9));
         assert!(KILLS.lock().unwrap_or_else(|e| e.into_inner()).is_empty());
