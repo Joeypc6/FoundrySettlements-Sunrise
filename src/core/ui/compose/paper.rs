@@ -96,6 +96,9 @@ fn colour(t: Tone) -> u32 {
     }
 }
 
+/// The vanilla language file's own code (`tur_TR`): no mod language file carries it.
+pub const LANGUAGE_CODE: &str = "language.code";
+
 /// A list entry starts with a capital (the part and material names are written to stand mid-sentence).
 fn capital(s: &str, turkic: bool) -> String {
     let mut chars = s.chars();
@@ -245,7 +248,7 @@ pub fn compose_stock(view: &View, p: &PaperView, scroll: usize, filter: StockFil
 impl C<'_> {
     // Literals are server-built English, so only translated text takes the viewer's Turkic casing.
     fn capital(&self, t: &Txt) -> String {
-        let turkic = !matches!(t, Txt::Lit(_)) && (self.env.tr)("language.code").is_some_and(|code| code.starts_with("tur_") || code.starts_with("aze_"));
+        let turkic = !matches!(t, Txt::Lit(_)) && (self.env.tr)(LANGUAGE_CODE).is_some_and(|code| code.starts_with("tur_") || code.starts_with("aze_"));
         capital(&self.txt(t), turkic)
     }
 
