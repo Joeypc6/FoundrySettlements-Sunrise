@@ -707,6 +707,7 @@
   "message.foundry_settlements.claimed_break": "This land belongs to %s.",
   "message.foundry_settlements.hall_refused": "The town hall can't stand here: %s.",
   "message.foundry_settlements.hall_busy": "Try placing the town hall again in a moment.",
+  "message.foundry_settlements.colonies_paused": "Colonies are paused: this world's colony save can't be read.",
   "message.foundry_settlements.hall_broken": "%s has no town hall now; place one on its land to restore it.",
   "message.foundry_settlements.hall_founded": "Founded %s. Its land reaches %s chunks around the town hall. %s arrived. Use the town hall to open its book.",
   "message.foundry_settlements.hall_restored": "%s has its town hall again.",

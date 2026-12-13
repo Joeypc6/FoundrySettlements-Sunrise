@@ -477,8 +477,45 @@ pub fn take_deferred_hurts() -> Vec<ColonistHurt> {
     std::mem::take(&mut *PENDING_HURTS.lock().unwrap_or_else(|e| e.into_inner()))
 }
 
+#[cfg(not(test))]
+mod pause {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static PAUSED: AtomicBool = AtomicBool::new(false);
+    pub(super) fn set(on: bool) {
+        PAUSED.store(on, Ordering::Relaxed);
+    }
+    pub(super) fn get() -> bool {
+        PAUSED.load(Ordering::Relaxed)
+    }
+}
+
+// Per thread in tests, so one test's unreadable world doesn't pause another's.
+#[cfg(test)]
+mod pause {
+    thread_local! {
+        static PAUSED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    }
+    pub(super) fn set(on: bool) {
+        PAUSED.with(|p| p.set(on));
+    }
+    pub(super) fn get() -> bool {
+        PAUSED.with(|p| p.get())
+    }
+}
+
+/// Whether this world's camps can't be read; lock-free, so hooks fired under the state's lock can ask.
+pub fn paused() -> bool {
+    pause::get()
+}
+
+#[cfg(test)]
+pub(crate) fn set_paused_for_test(on: bool) {
+    pause::set(on);
+}
+
 /// Forget the open world's state (the world closed).
 pub fn reset() {
+    pause::set(false);
     super::part_block::reset();
     super::part_player::reset();
     super::pathing::reset();
@@ -558,6 +595,7 @@ fn load_from(save: &AttachmentKey<Compound>, host: &mut dyn ServerHost, state: &
             }
             Err(e) => {
                 state.camps_unreadable = true;
+                pause::set(true);
                 log::error!("Foundry Settlements: the saved camps can't be read ({e}); the colony mod is paused for this world and nothing is saved, to protect the data");
                 return;
             }

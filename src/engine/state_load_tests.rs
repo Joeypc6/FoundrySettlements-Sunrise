@@ -10,6 +10,7 @@ struct World {
 
 impl World {
     fn new(saved: Option<Compound>) -> World {
+        reset();
         let save = install_attachment_fixture(
             "foundry_settlements",
             AttachmentDescriptor::new("foundry_settlements:camps", Compound::new).serialize(CODEC),
@@ -232,4 +233,62 @@ fn broken_sections_keep_their_bytes_while_camps_save() {
         assert_eq!(again.camps.len(), 1, "{name}");
         assert_eq!(again.preserved.get(&key(name)), Some(&broken), "{name}");
     }
+}
+
+fn pause_world() {
+    let mut world = World::new(Some(compound(&[("json", bytes(b"{"))])));
+    world.load(&mut State::default());
+    assert!(paused());
+}
+
+#[test]
+fn a_paused_world_refuses_founding_hut_orders_and_colonist_damage() {
+    let _q = QUEUE_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    pause_world();
+    let _ = take_deferred();
+    let mut host = FakeHost::new();
+    let level = host.level.level();
+    assert!(crate::engine::townhall::placement_paused(5, true));
+    assert!(
+        !crate::engine::townhall::placement_paused(5, false),
+        "other blocks place as before"
+    );
+    assert!(!crate::engine::townhall::placement_paused(
+        crate::engine::FAKE_UUID,
+        true
+    ));
+    assert!(crate::engine::colonist_shielded(crate::engine::COLONIST));
+    assert!(!crate::engine::colonist_shielded("minecraft:villager"));
+    // Reentry: under the state's lock the gates still answer, and nothing is queued for later.
+    with_state(|_| {
+        assert!(paused());
+        assert!(!crate::engine::townhall::found_named(
+            &mut host,
+            5,
+            level,
+            [0, 64, 0],
+            None
+        ));
+        crate::engine::huts::order_hut(
+            &mut host,
+            5,
+            "builder",
+            0,
+            [0, 64, 0],
+            level,
+            "synthetic:hut".into(),
+        );
+    });
+    assert!(take_deferred().is_empty());
+}
+
+#[test]
+fn closing_the_world_or_loading_a_valid_save_opens_the_gates() {
+    pause_world();
+    let mut valid = World::new(Some(compound(&[("json", bytes(b"[]"))])));
+    let mut state = State::default();
+    valid.load(&mut state);
+    assert!(state.loaded && !paused());
+    assert!(!crate::engine::townhall::placement_paused(5, true));
+    assert!(!crate::engine::colonist_shielded(crate::engine::COLONIST));
 }
