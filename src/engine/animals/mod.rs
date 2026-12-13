@@ -296,6 +296,7 @@ pub fn living_death_downed(host: &mut dyn ServerHost, event: &mut LivingDeathEve
 }
 
 pub fn living_death_corpse(host: &mut dyn ServerHost, event: &mut LivingDeathEvent<'_>) -> Flow {
+    corpse::note_kill(host, event);
     let corpse = corpse::death(host, event);
     let creeper = creeper::death(host, event);
     if matches!(corpse, Flow::Cancel) || matches!(creeper, Flow::Cancel) {

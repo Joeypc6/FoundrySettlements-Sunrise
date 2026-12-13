@@ -3,7 +3,7 @@
 use super::data::{self, AnimalDef, DEFAULT_FOOD};
 use super::{Owner, tame};
 use crate::core::building;
-use crate::core::camp::{Camp, Colonist, Workplace, block_of};
+use crate::core::camp::{Camp, Colonist, TaskKind, Workplace, block_of};
 use crate::core::jobs::{Action, Detail, Job, JobKey, Stage};
 use crate::core::{Counts, Creature, Pos, Reason, Work, World};
 
@@ -159,6 +159,18 @@ pub(crate) fn stage(
     camp.fetch(w, food, 1, job.at, cargo, stages, reserved)?;
     stages.push(Stage::timed(job.at, Action::TameAnimal { target: *target, item: food.clone() }, TAME_DWELL));
     Ok(())
+}
+
+/// `hunter`'s own blow or arrow killed `victim`: kept for its hunt stage when its Hunt job was on that animal.
+pub(crate) fn confirm_hunt_kill(camp: &mut Camp, hunter: u128, victim: u64) -> bool {
+    let Some(id) = camp.by_uuid(hunter) else { return false };
+    let Some(i) = camp.index(id) else { return false };
+    let task = camp.colonists[i].task.as_ref().map(|t| &t.kind);
+    if !matches!(task, Some(TaskKind::Job(JobKey::Hunt { target })) if *target == victim) {
+        return false;
+    }
+    camp.raid_ai.fates.hunt_kills.insert(id, victim);
+    true
 }
 
 /// Executes `Action::TameAnimal`: runs the world taming attempt, awards Handling XP, and updates the herd row.
