@@ -36,6 +36,8 @@ impl<S> Inbox<S> {
     fn push(&mut self, player: u128, session: S, id: u64, ask: ContributionRequest) -> bool {
         if self.last_id.get(&player).is_some_and(|&last| id <= last) { return false; }
         self.last_id.insert(player, id);
+        // A question never replaces a contribution waiting for the same tick: it only answers Needs.
+        if ask.ask_only && self.waiting.iter().any(|(waiting, _, pending)| *waiting == player && !pending.ask_only) { return true; }
         self.waiting.retain(|(waiting, ..)| *waiting != player);
         self.waiting.push((player, session, ask));
         true
@@ -1100,6 +1102,18 @@ mod tests {
         assert!(inbox.push(1, 0, 1, ask_at(3)), "a new login counts from its own start");
         inbox.forget(1);
         assert!(inbox.waiting.is_empty(), "a disconnect drops the pending request");
+    }
+
+    #[test]
+    fn a_question_in_the_same_tick_keeps_the_waiting_contribution() {
+        let mut inbox = Inbox::<u8>::new();
+        assert!(inbox.push(1, 0, 1, ask_at(1)));
+        assert!(inbox.push(1, 0, 2, ContributionRequest { ask_only: true, ..ask_at(2) }));
+        let now = |uuid| Some((0u8, uuid));
+        assert_eq!(due(std::mem::take(&mut inbox.waiting), now), vec![(1, ask_at(1))]);
+        assert!(inbox.push(1, 0, 3, ContributionRequest { ask_only: true, ..ask_at(3) }));
+        assert!(inbox.push(1, 0, 4, ask_at(4)), "a contribution still replaces a waiting question");
+        assert_eq!(due(std::mem::take(&mut inbox.waiting), now), vec![(1, ask_at(4))]);
     }
 
     #[test]
