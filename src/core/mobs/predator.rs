@@ -90,9 +90,10 @@ pub fn may_take(def: &AnimalDef, hunter: Option<Owner>, prey: Prey, table: &Rela
     }
     match prey {
         Prey::Animal { size, tamed, penned } => may_hunt(def, size) && (!tamed || (penned && hunter.is_none())),
-        Prey::Colonist { colony } => {
-            hunter.is_none_or(|owner| relation(table, Side::from(owner), Side::Colony(colony)) != Stance::Ally)
-        }
+        Prey::Colonist { colony } => hunter.is_none_or(|owner| {
+            let (owner, colony) = (Side::from(owner), Side::Colony(colony));
+            relation(table, owner, colony) != Stance::Ally && relation(table, colony, owner) != Stance::Ally
+        }),
     }
 }
 

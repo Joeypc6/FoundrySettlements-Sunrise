@@ -2593,6 +2593,7 @@
   "message.foundry_settlements.mobs_parrot_restless": "ببغاؤك قلق. شيء ما قادم.",
   "message.foundry_settlements.mobs_predator_hunt": "هجوم: %s يصطاد حيواناتك!",
   "message.foundry_settlements.mobs_enderman_took": "أخذ إندرمان %s x%s.",
+  "message.foundry_settlements.damage_land": "أرض المستعمرة",
   "message.foundry_settlements.mobs_witch_refused": "الساحرة ترفض التجارة معك.",
   "message.foundry_settlements.mobs_cure_no_bed": "لا سرير شاغر في المستشفى",
   "message.foundry_settlements.mobs_cure_no_apple": "في انتظار تفاحة ذهبية",

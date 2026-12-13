@@ -881,6 +881,23 @@ fn rp5_hut_window_repair_button_and_lang_keys() {
     }
 }
 
+#[test]
+fn taken_terrain_is_one_colony_land_row_beside_real_buildings() {
+    let hall = [0, 64, 0];
+    let mut camp = Camp::new(1, "Ashford", hall);
+    camp.hall = Some(hall);
+    camp.rt.damage.settings.cap = usize::MAX;
+    for x in 0..300 {
+        assert!(camp.record_taken([x, 63, 3], "minecraft:dirt".into(), Vec::new(), 0));
+    }
+    let seen = crate::core::damage::Seen { pos: hall, block: crate::core::damage::TOWN_HALL.into(), props: Vec::new(), turned: false };
+    assert!(camp.record_removed(hall, vec![seen], 0));
+    let (view, _) = build::view(&camp, Screen::WorkOrders(0), camp.owner, &Live::default(), 0).unwrap();
+    let Body::Orders(o) = &view.body else { panic!("orders") };
+    assert_eq!(o.damaged.iter().map(|d| d.blocks).collect::<Vec<_>>(), vec![300, 1]);
+    assert_eq!(o.damaged[0].name, Txt::key("message.foundry_settlements.damage_land"));
+}
+
 const RESEARCH_SIZES: [[f32; 2]; 6] = [[321.0, 241.0], [320.0, 240.0], [420.0, 244.0], [427.0, 240.0], [640.0, 360.0], [854.0, 480.0]];
 
 /// The research window on `size` with the game's font, in `code`.
@@ -985,21 +1002,4 @@ fn research_footer_buttons_keep_their_actions() {
             }
         }
     }
-}
-
-#[test]
-fn taken_terrain_is_one_colony_land_row_beside_real_buildings() {
-    let hall = [0, 64, 0];
-    let mut camp = Camp::new(1, "Ashford", hall);
-    camp.hall = Some(hall);
-    camp.rt.damage.settings.cap = usize::MAX;
-    for x in 0..300 {
-        assert!(camp.record_taken([x, 63, 3], "minecraft:dirt".into(), Vec::new(), 0));
-    }
-    let seen = crate::core::damage::Seen { pos: hall, block: crate::core::damage::TOWN_HALL.into(), props: Vec::new(), turned: false };
-    assert!(camp.record_removed(hall, vec![seen], 0));
-    let (view, _) = build::view(&camp, Screen::WorkOrders(0), camp.owner, &Live::default(), 0).unwrap();
-    let Body::Orders(o) = &view.body else { panic!("orders") };
-    assert_eq!(o.damaged.iter().map(|d| d.blocks).collect::<Vec<_>>(), vec![300, 1]);
-    assert_eq!(o.damaged[0].name, Txt::key("message.foundry_settlements.damage_land"));
 }
