@@ -5,7 +5,9 @@ use crate::core::blueprint;
 use crate::core::body::{Damage, Kind, Side};
 use crate::core::camp::{Camp, Workplace};
 use crate::core::construction;
-use crate::core::jade_view::{BlockShow, block_card, health_line, hut_card};
+use crate::core::jade_view::{BlockShow, MobFacts, block_card, health_line, hut_card, mob_lines, owner_details, seller_ready};
+use crate::core::permissions::Rank;
+use crate::core::mobs::seller::{PriceRule, SellerData};
 use crate::core::room_info::tests::camp_with_rooms;
 use crate::core::rooms::{Hint, scan};
 use crate::core::Work;
@@ -155,4 +157,70 @@ fn test_animal_body() -> crate::core::health::CreatureBody {
     let mut body = CreatureBody::from_plan(QUADRUPED, data.plan(QUADRUPED).unwrap(), 1.5);
     body.hit_raw(12.0, false, 7).unwrap();
     body
+}
+
+fn mob(f: MobFacts) -> Vec<String> {
+    mob_lines(f).iter().map(|l| crate::core::hall::Txt::from(l).english()).collect()
+}
+
+#[test]
+fn mob_lines_show_each_shipped_state_in_order() {
+    assert!(mob(MobFacts::default()).is_empty());
+    let all = MobFacts { risen: true, visitor: true, stolen: true, trades: true, pack: Some((2, 5)), corpse: false };
+    assert_eq!(mob(all), ["Risen", "Pack: 2/5", "Visiting with traders", "Carrying stolen goods", "Trades (right-click)"]);
+}
+
+#[test]
+fn mob_lines_show_one_state_alone_and_no_pack_without_slots_or_permission() {
+    assert_eq!(mob(MobFacts { risen: true, ..Default::default() }), ["Risen"]);
+    assert_eq!(mob(MobFacts { visitor: true, ..Default::default() }), ["Visiting with traders"]);
+    assert_eq!(mob(MobFacts { stolen: true, ..Default::default() }), ["Carrying stolen goods"]);
+    assert_eq!(mob(MobFacts { trades: true, ..Default::default() }), ["Trades (right-click)"]);
+    assert_eq!(mob(MobFacts { pack: Some((0, 5)), ..Default::default() }), ["Pack: 0/5"]);
+    assert!(mob(MobFacts { pack: Some((0, 0)), ..Default::default() }).is_empty());
+    assert!(mob(MobFacts { pack: None, ..Default::default() }).is_empty());
+}
+
+#[test]
+fn a_corpse_keeps_only_what_it_was() {
+    let dead = MobFacts { corpse: true, risen: true, visitor: true, stolen: true, trades: true, pack: Some((2, 5)) };
+    assert_eq!(mob(dead), ["Risen"]);
+}
+
+#[test]
+fn seller_ready_hides_a_shut_or_unusable_trader() {
+    let mut data = SellerData { currency: "minecraft:emerald".into(), price: PriceRule::default(), ..Default::default() };
+    assert!(seller_ready(None, 100));
+    assert!(seller_ready(Some(&data), 100));
+    data.closed_until = 200;
+    assert!(!seller_ready(Some(&data), 199));
+    assert!(seller_ready(Some(&data), 200));
+    assert!(!seller_ready(Some(&SellerData::default()), 100));
+}
+
+#[test]
+fn owner_details_of_a_player_owned_animal_are_for_the_owner_and_ops() {
+    let owner = Some(Owner::Player(1));
+    assert!(owner_details(owner, 1, false, &[]));
+    assert!(owner_details(owner, 2, true, &[]));
+    assert!(!owner_details(owner, 2, false, &[]));
+}
+
+#[test]
+fn owner_details_of_a_colony_animal_follow_the_colony_without_op_bypass() {
+    let mut camp = camp();
+    camp.owner = 1;
+    camp.permissions.set_rank(2, Rank::Friend);
+    let camps = [camp];
+    let owner = Some(Owner::Colony(camps[0].colony_id));
+    assert!(owner_details(owner, 1, false, &camps));
+    assert!(owner_details(owner, 2, false, &camps));
+    assert!(!owner_details(owner, 3, false, &camps));
+    assert!(!owner_details(owner, 3, true, &camps));
+    assert!(!owner_details(Some(Owner::Colony(camps[0].colony_id + 1)), 1, true, &camps));
+}
+
+#[test]
+fn a_wild_animal_has_no_owner_details() {
+    assert!(!owner_details(None, 1, true, &[camp()]));
 }
