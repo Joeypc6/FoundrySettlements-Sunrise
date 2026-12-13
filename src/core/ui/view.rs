@@ -10,6 +10,10 @@ use super::registry::Window;
 use super::wire::{Reader, Writer};
 use crate::core::{Arg, Line};
 
+#[cfg(test)]
+#[path = "view_fill_tests.rs"]
+mod fill_tests;
+
 pub const MAX_BUILD_PALETTE_TILES: usize = 300;
 pub const MAX_BUILD_PALETTE_BYTES: usize = 24_000;
 
@@ -145,12 +149,14 @@ pub const VERSION: u8 = 8;
 pub const MAX_BYTES: usize = 30_000;
 const MAX_DEPTH: usize = 6;
 const MAX_ROWS: usize = 400;
+/// The most bytes one filled template renders to.
+const MAX_RENDERED: usize = MAX_BYTES;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Txt {
     /// Shown as is (a colonist's name, a faction's).
     Lit(String),
-    /// A lang key; `%s` in its text takes the arguments in order.
+    /// A lang key; in its text `%s` takes the arguments in order and `%N$s` takes the Nth.
     Key { key: String, args: Vec<Txt> },
     /// Literal text with `%s` holes (a joined list).
     Template { en: String, args: Vec<Txt> },
@@ -220,25 +226,60 @@ impl Txt {
 
 fn fill(template: &str, args: &[Txt], tr: &dyn Fn(&str) -> Option<String>) -> String {
     let mut out = String::with_capacity(template.len() + 16);
-    let mut args = args.iter();
+    // Each argument renders once, so repeated `%N$s` in nested texts can't multiply the work.
+    let mut rendered: Vec<Option<String>> = vec![None; args.len()];
+    // As in Java, `%s` counts on its own: `%N$s` doesn't move it.
+    let mut next = 0;
     let mut rest = template;
     while let Some(at) = rest.find('%') {
-        out.push_str(&rest[..at]);
+        if !push_capped(&mut out, &rest[..at]) {
+            return out;
+        }
         rest = &rest[at + 1..];
-        if let Some(after) = rest.strip_prefix('s') {
-            match args.next() {
-                Some(a) => out.push_str(&a.render(tr)),
-                None => out.push_str("%s"),
+        let token = match rest.strip_prefix('s') {
+            Some(after) => {
+                next += 1;
+                Some((next - 1, after))
             }
-            rest = after;
-        } else {
-            // "%%" is a literal percent sign, as in the game's own translations; a lone one stays.
-            out.push('%');
-            rest = rest.strip_prefix('%').unwrap_or(rest);
+            None => positional(rest),
+        };
+        match token.and_then(|(i, after)| Some((i, args.get(i)?, after))) {
+            Some((i, arg, after)) => {
+                if !push_capped(&mut out, rendered[i].get_or_insert_with(|| arg.render(tr))) {
+                    return out;
+                }
+                rest = after;
+            }
+            None => {
+                // "%%" is a literal percent sign, as in the game's own translations; anything else stays.
+                if !push_capped(&mut out, "%") {
+                    return out;
+                }
+                rest = rest.strip_prefix('%').unwrap_or(rest);
+            }
         }
     }
-    out.push_str(rest);
+    push_capped(&mut out, rest);
     out
+}
+
+/// The zero-based index and remainder of an `N$s` token (`N` from 1).
+fn positional(rest: &str) -> Option<(usize, &str)> {
+    let digits = rest.len() - rest.trim_start_matches(|c: char| c.is_ascii_digit()).len();
+    let after = rest[digits..].strip_prefix("$s")?;
+    let index: usize = rest[..digits].parse().ok()?;
+    Some((index.checked_sub(1)?, after))
+}
+
+/// Appends as much of `s` as fits under the cap; false once anything was cut, so the
+/// caller stops and the result stays a strict prefix of the full text.
+fn push_capped(out: &mut String, s: &str) -> bool {
+    let mut end = s.len().min(MAX_RENDERED - out.len());
+    while !s.is_char_boundary(end) {
+        end -= 1;
+    }
+    out.push_str(&s[..end]);
+    end == s.len()
 }
 
 fn write_args(w: &mut Writer, args: &[Txt]) {

@@ -161,7 +161,7 @@ mod tests {
     fn zombie_fight(colonists: usize, dmg: f32, pace: u64, armour: Option<&crate::core::body_armour::Armour>) -> (bool, usize) {
         use crate::core::{Hit, body::{Body, Rng}, body_armour::apply_hit};
         let mut bodies: Vec<(Body, Rng)> = (0..colonists).map(|n| (Body::new(), Rng::new(7 + n as u64))).collect();
-        let hit = Hit { raw: 3.0, fin: 3.0, source: "minecraft:mob_attack".into(), weapon: None, attacker: Some("minecraft:zombie".into()), part: None };
+        let hit = Hit { raw: 3.0, fin: 3.0, source: "minecraft:mob_attack".into(), weapon: None, attacker: Some("minecraft:zombie".into()), part: None, from: None };
         let mut zombie = 20.0_f32;
         for tick in 1..=1200u64 {
             if tick % pace == 0 {

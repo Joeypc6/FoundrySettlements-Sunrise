@@ -52,8 +52,7 @@ fn effective(base: f64, modifiers: &[Modifier]) -> Option<f64> {
 }
 
 pub(super) fn registered_melee_rank(host: &dyn Host, stack: &ItemStack) -> Option<u32> {
-    let item = stack.item().id(host)?;
-    let (profile, _) = super::weapon_profiles::resolved_equipment_stats(item)?;
+    let (profile, _) = super::weapon_profiles::resolved_equipment_stats_for_stack(host, stack)?;
     rank_profiled_stack(host, stack, &profile)
 }
 

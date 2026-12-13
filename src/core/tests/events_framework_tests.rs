@@ -1,14 +1,21 @@
+use crate::core::animals::data::AnimalDef;
 use crate::core::camp::Camp;
+use crate::core::diplomacy::Precept;
 use crate::core::event_registry::{
     EventCategory, EventDifficulty, EventLoadError, EventRegistry, EventSettings, MobDisposition, can_schedule_big_threat,
     parse_event, pick_weighted, resource_to_event_id, threat_budget,
 };
-use crate::core::events::{EventState, Role};
-use crate::core::factions::Why;
+use crate::core::events::{
+    EventState, Role, is_wild_animal_spawn, wildlife_percent_at, wildlife_roll, wildlife_snapshot, wildlife_spawn_kept,
+};
+use crate::core::factions::{FactionKind, Why};
 use crate::core::markers;
+use crate::core::prison::Kind as PrisonKind;
 use crate::core::rules::Rules;
 use crate::core::temperature::{Climate, Dim, outdoor_c};
-use crate::core::traders::DAY;
+use crate::core::traders::{
+    Act, DAY, EMERALD, Kind as TraderKind, TradeState, prisoner_sell_price, sell_price,
+};
 use crate::core::{BlockView, ColonistId, Counts, Face, Pos, Reason, Vec3, World};
 use std::path::Path;
 use std::sync::Arc;
@@ -278,7 +285,7 @@ fn shipped_event_files_parse_and_validate() {
         reg.load_json(&id, &raw).unwrap_or_else(|e| panic!("shipped file failed: {e}"));
         count += 1;
     }
-    assert_eq!(count, 22, "expected 22 shipped events, got {count}");
+    assert_eq!(count, 25, "expected 25 shipped events, got {count}");
     let shipped = EventRegistry::shipped();
     assert_eq!(shipped.len(), count);
     for key in [
@@ -304,6 +311,8 @@ fn shipped_event_files_parse_and_validate() {
         "mad_animal",
         "crop_blight",
         "social_letter",
+        "long_winter",
+        "tax_collector",
     ] {
         assert!(shipped.get(key).is_some(), "missing shipped event {key}");
         assert!(shipped.get(&format!("minecraft:{key}")).is_some(), "bare command id lookup failed for {key}");
@@ -902,4 +911,248 @@ fn run_function_effect_queues_exactly_the_function() {
     let mut world = EventMockWorld::default();
     assert!(camp.fire_event_def(&mut world, 42, &def, None, true));
     assert_eq!(world.functions, vec!["pack:events/boom"]);
+}
+
+const WINTER_AT: u64 = 1_000;
+
+fn wintered_camp() -> Camp {
+    let mut camp = test_camp(2);
+    let mut w = EventMockWorld { time: WINTER_AT, ..Default::default() };
+    camp.fire_event_by_id(&mut w, WINTER_AT, "long_winter", None).unwrap();
+    camp
+}
+
+const TAX_AT: u64 = 1_000;
+const GOLD: &str = "minecraft:gold_ingot";
+
+fn civil() -> u8 {
+    FactionKind::CivilSettlement.slot()
+}
+
+fn civil_goodwill(camp: &Camp) -> f32 {
+    camp.factions.get(civil()).unwrap().goodwill
+}
+
+fn taxed_camp() -> Camp {
+    let mut camp = test_camp(3);
+    camp.factions.set(civil(), 0.0);
+    let mut w = EventMockWorld { time: TAX_AT, ..Default::default() };
+    camp.fire_event_by_id(&mut w, TAX_AT, "tax_collector", None).unwrap();
+    camp
+}
+
+#[test]
+fn long_winter_offsets_apply_then_expire_together() {
+    let mut camp = wintered_camp();
+    let until = camp.trade.events.wildlife[0].until;
+    assert!((180_000..=960_000).contains(&(until - WINTER_AT)));
+    assert_eq!(camp.trade.events.temp_offsets[0].until, until);
+    assert_eq!(camp.trade.events.light_offsets[0].until, until);
+    assert!((camp.event_temp_offset(until - 1) + 7.0).abs() < 1e-3);
+    assert_eq!(camp.event_light_offset(until - 1), -4);
+    assert_eq!(camp.event_wildlife_percent(until - 1), Some(50));
+    assert_eq!(camp.event_temp_offset(until), 0.0);
+    assert_eq!(camp.event_light_offset(until), 0);
+    assert_eq!(camp.event_wildlife_percent(until), None);
+    assert!(wildlife_snapshot(std::slice::from_ref(&camp), until).is_empty());
+    let mut w = EventMockWorld { time: until, ..Default::default() };
+    camp.events_step(&mut w, until);
+    assert!(camp.trade.events.wildlife.is_empty());
+}
+
+#[test]
+fn long_winter_survives_a_save_and_old_saves_load() {
+    let camp = wintered_camp();
+    let saved = serde_json::to_string(&camp.trade.events).unwrap();
+    let loaded: EventState = serde_json::from_str(&saved).unwrap();
+    assert_eq!(loaded.wildlife, camp.trade.events.wildlife);
+    assert_eq!(loaded.temp_offsets, camp.trade.events.temp_offsets);
+    assert_eq!(loaded.light_offsets, camp.trade.events.light_offsets);
+    let old: EventState = serde_json::from_str(r#"{"next_at":1,"count":0,"last":{}}"#).unwrap();
+    assert!(old.wildlife.is_empty());
+}
+
+#[test]
+fn long_winter_rejects_a_percent_outside_the_range() {
+    for percent in ["101", "-1", "300"] {
+        let bad = format!(r#"{{"category":"weather","effects":[{{"type":"wildlife","percent":{percent}}}]}}"#);
+        assert!(parse_event("test:wildlife", &bad).is_err(), "{percent}");
+    }
+    for percent in [0, 100] {
+        let good = format!(r#"{{"category":"weather","effects":[{{"type":"wildlife","percent":{percent}}}]}}"#);
+        assert!(parse_event("test:wildlife", &good).is_ok(), "{percent}");
+    }
+}
+
+#[test]
+fn long_winter_thins_about_half_of_positions_and_is_repeatable() {
+    let kept = |kind: &str, published: u64| -> Vec<bool> {
+        (0..10_000)
+            .map(|n| wildlife_spawn_kept(50, wildlife_roll([n % 100 - 50, 64, n / 100 - 50], kind, published)))
+            .collect()
+    };
+    let first = kept("minecraft:cow", 200);
+    assert_eq!(first, kept("minecraft:cow", 200));
+    assert_ne!(first, kept("minecraft:cow", 400));
+    assert_ne!(first, kept("minecraft:pig", 200));
+    let count = first.iter().filter(|&&k| k).count();
+    assert!((4_800..=5_200).contains(&count), "{count}");
+    assert!((0..100).all(|x| wildlife_spawn_kept(100, wildlife_roll([x, 64, 0], "minecraft:cow", 200))));
+    assert!((0..100).all(|x| !wildlife_spawn_kept(0, wildlife_roll([x, 64, 0], "minecraft:cow", 200))));
+}
+
+#[test]
+fn long_winter_overlapping_camps_take_the_lowest_share_and_only_near_affected_camps() {
+    let near = wintered_camp();
+    let mut second = wintered_camp();
+    second.center = [100, 64, 0];
+    second.trade.events.wildlife[0].percent = 30;
+    let mut calm = test_camp(2);
+    calm.center = [1_000, 64, 0];
+    let camps = [near, second, calm];
+    let snapshot = wildlife_snapshot(&camps, WINTER_AT);
+    assert_eq!(snapshot.len(), 2);
+    assert_eq!(wildlife_percent_at(&snapshot, [50, 64, 0]), Some(30));
+    assert_eq!(wildlife_percent_at(&snapshot, [200, 64, 0]), Some(30));
+    assert_eq!(wildlife_percent_at(&snapshot, [-128, 0, 128]), Some(50));
+    assert_eq!(wildlife_percent_at(&snapshot, [-129, 64, 0]), None);
+    assert_eq!(wildlife_percent_at(&snapshot, [1_000, 64, 0]), None);
+}
+
+#[test]
+fn long_winter_leaves_mobs_and_hostiles_alone() {
+    let hostile: AnimalDef = serde_json::from_str(r#"{"hostile":true}"#).unwrap();
+    let tame: AnimalDef = serde_json::from_str(r#"{"hostile":false}"#).unwrap();
+    assert!(is_wild_animal_spawn(true, None));
+    assert!(is_wild_animal_spawn(true, Some(&tame)));
+    assert!(!is_wild_animal_spawn(true, Some(&hostile)));
+    assert!(!is_wild_animal_spawn(false, Some(&tame)));
+}
+
+#[test]
+fn tax_collector_comes_from_a_civil_settlement_and_sells_nothing() {
+    let camp = taxed_camp();
+    let car = camp.trade.caravan.as_ref().unwrap();
+    assert_eq!(car.kind, TraderKind::TaxCollector);
+    assert_eq!(car.faction, civil());
+    assert!(car.offers.is_empty() && car.captives.is_empty());
+    assert!((120..200).contains(&car.purse), "{}", car.purse);
+    assert!(camp.trade.guests.iter().all(|g| g.role == Role::Escort));
+    let saved = serde_json::to_string(&camp.trade).unwrap();
+    let loaded: TradeState = serde_json::from_str(&saved).unwrap();
+    assert_eq!(loaded.caravan, camp.trade.caravan);
+}
+
+#[test]
+fn tax_collector_needs_a_peaceful_settlement_three_colonists_and_no_caravan() {
+    let registry = EventRegistry::shipped();
+    let def = registry.get("tax_collector").unwrap();
+    assert_eq!(def.dimensions, ["minecraft:overworld"]);
+    let mut camp = test_camp(3);
+    camp.factions.set(civil(), 0.0);
+    assert!(camp.event_def_ok(def, TAX_AT));
+
+    let mut few = test_camp(2);
+    few.factions.set(civil(), 0.0);
+    assert!(!few.event_def_ok(def, TAX_AT));
+
+    let mut w = EventMockWorld { time: TAX_AT, ..Default::default() };
+    camp.factions.set(civil(), -100.0);
+    assert!(!camp.event_def_ok(def, TAX_AT));
+    assert!(camp.fire_event_by_id(&mut w, TAX_AT, "tax_collector", None).is_err());
+    assert!(camp.trade.caravan.is_none());
+
+    camp.factions.set(civil(), 80.0);
+    assert!(camp.begin_caravan(&mut w, TAX_AT, TraderKind::Bulk, civil()));
+    let ordinary = camp.trade.caravan.clone();
+    assert!(!camp.event_def_ok(def, TAX_AT));
+    assert!(camp.fire_event_by_id(&mut w, TAX_AT, "tax_collector", None).is_err());
+    assert_eq!(camp.trade.caravan, ordinary);
+}
+
+#[test]
+fn tax_collector_cooldown_is_twenty_five_days() {
+    let mut camp = taxed_camp();
+    camp.trade.caravan = None;
+    let registry = EventRegistry::shipped();
+    let def = registry.get("tax_collector").unwrap();
+    // Weight 5 with a 25-day cooldown: at most 3 visits a 60-day year, about 2 in practice.
+    assert_eq!(def.weight, 5.0);
+    assert_eq!(def.cooldown_days, 25);
+    assert_eq!(def.min_colonists, 3);
+    assert!(!camp.event_def_ok(def, TAX_AT + 25 * DAY - 1));
+    assert!(camp.event_def_ok(def, TAX_AT + 25 * DAY));
+}
+
+#[test]
+fn tax_collector_gold_sale_raises_goodwill_once() {
+    let mut camp = taxed_camp();
+    camp.rt.trade.stock.insert(GOLD.to_owned(), 40);
+    let purse = camp.trade.caravan.as_ref().unwrap().purse;
+    let price = sell_price(GOLD, 40, camp.social_level()).unwrap();
+    let factor = if camp.factions.get(civil()).unwrap().has(Precept::Mercantile) { 1.25 } else { 1.0 };
+    let before = civil_goodwill(&camp);
+    let sell = Act::Sell(GOLD.to_owned());
+    assert!(camp.trade_act(&sell, true, TAX_AT));
+    assert!((civil_goodwill(&camp) - before - factor).abs() < 1e-3);
+    assert_eq!(camp.rt.trade.stock.get(EMERALD), Some(&price));
+    assert_eq!(camp.trade.caravan.as_ref().unwrap().purse, purse - price);
+    assert!(!camp.trade_act(&sell, true, TAX_AT));
+    assert_eq!(camp.rt.trade.stock.get(EMERALD), Some(&price));
+}
+
+#[test]
+fn tax_collector_cart_sells_gold_once_and_its_purse_runs_out() {
+    let mut camp = taxed_camp();
+    camp.rt.trade.stock.insert(GOLD.to_owned(), 1_000);
+    let purse = camp.trade.caravan.as_ref().unwrap().purse;
+    let all = Act::AdjustItem { item: GOLD.to_owned(), delta: -5_000 };
+    camp.trade_act(&all, false, TAX_AT);
+    camp.trade_act(&all, false, TAX_AT);
+    assert_eq!(camp.rt.trade.cart.item_qty(GOLD), -1_000);
+    assert!(camp.trade_act(&Act::Accept, false, TAX_AT));
+    assert!(!camp.trade_act(&Act::Accept, false, TAX_AT));
+    assert_eq!(camp.rt.trade.stock.get(GOLD), Some(&0));
+    assert_eq!(camp.rt.trade.stock.get(EMERALD), Some(&purse));
+    assert_eq!(camp.trade.caravan.as_ref().unwrap().purse, 0);
+    camp.rt.trade.stock.insert(GOLD.to_owned(), 64);
+    assert!(!camp.trade_act(&Act::Sell(GOLD.to_owned()), true, TAX_AT));
+    assert_eq!(camp.rt.trade.stock.get(GOLD), Some(&64));
+}
+
+#[test]
+fn tax_collector_takes_each_prisoner_once() {
+    let mut camp = taxed_camp();
+    let id = camp.add_prisoner(701, "Prisoner", PrisonKind::Raider, [1, 64, 1], TAX_AT);
+    let price = prisoner_sell_price(PrisonKind::Raider, camp.social_level());
+    let toggle = Act::TogglePrisoner(id);
+    camp.trade_act(&toggle, false, TAX_AT);
+    camp.trade_act(&toggle, false, TAX_AT);
+    assert!(!camp.trade_act(&Act::Accept, false, TAX_AT), "a second click takes the prisoner back out");
+    camp.trade_act(&toggle, false, TAX_AT);
+    assert!(camp.trade_act(&Act::Accept, false, TAX_AT));
+    camp.trade_act(&toggle, false, TAX_AT);
+    assert!(!camp.trade_act(&Act::Accept, false, TAX_AT));
+    assert_eq!(camp.rt.trade.stock.get(EMERALD), Some(&price));
+    assert!(camp.colonists.iter().all(|c| c.id != id));
+}
+
+#[test]
+fn tax_collector_leaves_ordinary_caravans_alone() {
+    use TraderKind::{Bulk, Combat, Exotic, Slaver, TaxCollector};
+    assert_eq!(TraderKind::ALL, [Bulk, Combat, Exotic, Slaver]);
+    for kind in FactionKind::ALL {
+        assert!(!kind.trader_kinds().contains(&TaxCollector));
+    }
+    assert_eq!(FactionKind::CivilSettlement.trader_kinds(), [Bulk, Exotic, Slaver]);
+    assert_eq!(TraderKind::ALL.map(|k| k.pool().len()), [20, 14, 13, 6]);
+    assert_eq!(TraderKind::ALL.map(TraderKind::accepts_prisoners), [false, false, false, true]);
+    assert_eq!(TraderKind::ALL.map(|k| k.purse(0)), [80, 60, 160, 100]);
+    for item in [GOLD, "minecraft:gold_nugget", "minecraft:gold_block", "minecraft:raw_gold"] {
+        assert!(TaxCollector.accepts_item(item), "{item}");
+    }
+    for item in ["minecraft:iron_ingot", "minecraft:diamond", "foundry_settlements:sculpture_small", EMERALD] {
+        assert!(!TaxCollector.accepts_item(item), "{item}");
+    }
+    assert!(!TaxCollector.accepts_animals());
 }

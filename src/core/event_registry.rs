@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fmt;
 
-pub const SHIPPED_EVENTS: [(&str, &str); 22] = [
+pub const SHIPPED_EVENTS: [(&str, &str); 25] = [
     ("foundry_settlements:wanderer", include_str!("../../data/foundry_settlements/foundry_events/wanderer.json")),
     ("foundry_settlements:refugee", include_str!("../../data/foundry_settlements/foundry_events/refugee.json")),
     ("foundry_settlements:crash", include_str!("../../data/foundry_settlements/foundry_events/crash.json")),
@@ -29,9 +29,12 @@ pub const SHIPPED_EVENTS: [(&str, &str); 22] = [
     ("foundry_settlements:eerie_hum", include_str!("../../data/foundry_settlements/foundry_events/eerie_hum.json")),
     ("foundry_settlements:calm_wind", include_str!("../../data/foundry_settlements/foundry_events/calm_wind.json")),
     ("foundry_settlements:ransom_offer", include_str!("../../data/foundry_settlements/foundry_events/ransom_offer.json")),
+    ("foundry_settlements:heart_attack", include_str!("../../data/foundry_settlements/foundry_events/heart_attack.json")),
+    ("foundry_settlements:long_winter", include_str!("../../data/foundry_settlements/foundry_events/long_winter.json")),
+    ("foundry_settlements:tax_collector", include_str!("../../data/foundry_settlements/foundry_events/tax_collector.json")),
 ];
 
-pub const KNOWN_EFFECT_TYPES: [&str; 15] = [
+pub const KNOWN_EFFECT_TYPES: [&str; 17] = [
     "weather",
     "health",
     "mood",
@@ -47,6 +50,8 @@ pub const KNOWN_EFFECT_TYPES: [&str; 15] = [
     "structure",
     "run_function",
     "ransom_offer",
+    "wildlife",
+    "tax_collector",
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -310,12 +315,13 @@ pub enum WeatherKind { Clear, Rain, Thunder }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum HealthKind { FoodPoisoning, Cut, Stab, Bullet, Blunt, Burn, Bite }
+pub enum HealthKind { FoodPoisoning, Cut, Stab, Bullet, Blunt, Burn, Bite, HeartAttack }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum EffectStep {
     RansomOffer {},
+    TaxCollector {},
     Weather { kind: WeatherKind, duration_ticks: IntRange },
     Health { kind: HealthKind, #[serde(default)] amount: Option<f32>, #[serde(default)] targets: MoodTargets },
     Mood {
@@ -358,6 +364,11 @@ pub enum EffectStep {
     },
     LightOffset {
         delta: i8,
+        #[serde(default)]
+        duration_ticks: Option<u64>,
+    },
+    Wildlife {
+        percent: u8,
         #[serde(default)]
         duration_ticks: Option<u64>,
     },
@@ -425,6 +436,8 @@ impl EffectStep {
                 match (kind, amount) {
                     (HealthKind::FoodPoisoning, None) => Ok(()),
                     (HealthKind::FoodPoisoning, Some(_)) => Err("food_poisoning does not accept amount".into()),
+                    (HealthKind::HeartAttack, None) => Ok(()),
+                    (HealthKind::HeartAttack, Some(_)) => Err("heart_attack does not accept amount".into()),
                     (_, Some(n)) if n.is_finite() && *n > 0.0 && *n <= 100.0 => Ok(()),
                     _ => Err("injury amount must be in (0, 100]".into()),
                 }
@@ -480,6 +493,12 @@ impl EffectStep {
                 }
                 Ok(())
             }
+            EffectStep::Wildlife { percent, .. } => {
+                if *percent > 100 {
+                    return Err(format!("wildlife percent ({percent}) must be in 0..=100"));
+                }
+                Ok(())
+            }
             EffectStep::PowerEffect { radius, .. } => {
                 if radius.is_some_and(|r| r == 0 || r > 64) {
                     return Err("power_effect radius must be in 1..=64".into());
@@ -521,7 +540,7 @@ impl EffectStep {
                 }
                 Ok(())
             }
-            EffectStep::Guest { .. } | EffectStep::RansomOffer {} => Ok(()),
+            EffectStep::Guest { .. } | EffectStep::RansomOffer {} | EffectStep::TaxCollector {} => Ok(()),
         }
     }
 }

@@ -14,6 +14,7 @@ pub mod build_contribution;
 mod bed_preflight;
 pub mod workstation_rule;
 pub mod double_bed;
+pub mod container_sweeps;
 mod contribution_refunds;
 pub mod buildings;
 pub mod burns;
@@ -95,7 +96,9 @@ pub mod lang;
 pub mod part_block;
 pub mod part_item;
 pub mod legacy_bodies;
+pub mod legacy_sweep;
 pub mod part_player;
+pub mod iron_doors;
 pub mod pathing;
 pub mod placement;
 pub mod power;
@@ -381,6 +384,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
         if state.loaded && time % crate::core::part_spoil::PASS == 0 {
             part_block::placed_pass(host, level, state, time);
             part_player::pass(host, level, state, time);
+            legacy_sweep::pass(host, level, state, time);
         }
         if state.loaded {
             animals::level_tick(host, level, state, time);
@@ -425,6 +429,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
                 None => (hurt.damage.clone(), None, None),
             };
             let amount = hurt.fin.max(hurt.raw);
+            let from = host.entity(hurt.attacker.max(0) as u32).filter(|_| hurt.attacker > 0).and_then(|e| e.position(host));
             if hurt.fin > 0.0 || (hurt.part.is_some() && hurt.raw > 0.0) {
                 world::note_colonist_hit(
                     uuid,
@@ -435,6 +440,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
                         weapon: hurt.weapon.and_then(|k| k.id(&*host).map(str::to_owned)),
                         attacker: attacker_kind,
                         part: hurt.part,
+                        from,
                     },
                 );
             }
@@ -447,6 +453,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
         }
         // REPAIR-RP2: before the camps run (see `damage::drain`).
         damage::drain(host, level, state);
+        iron_doors::settle(host, level, time, &state.camps, &pathing::walkers());
         let hands = host.fake_player(level, FAKE_UUID, "FoundryCrew");
         if hands.is_none() {
             log::warn!("foundry: no fake player for the overworld this tick");
