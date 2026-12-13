@@ -694,6 +694,8 @@ pub struct Creature {
     pub calm: bool,
     pub mad: bool,
     pub carrying_loot: bool,
+    /// Whom a piglin is going for.
+    pub prey: Option<mobs::piglins::Prey>,
 }
 
 impl Creature {

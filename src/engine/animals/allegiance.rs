@@ -3,7 +3,7 @@
 use crate::core::animals::allegiance::{Relations, Side, Stance, blocks_ally_damage, clears_target, defender_clears, people as sides, relation};
 use crate::core::animals::{AnimalData, Flags, MasterRef, Owner};
 use crate::core::factions::FactionKind;
-use crate::core::mobs::piglins::is_piglin;
+use crate::core::mobs::piglins::{is_piglin, turns_on};
 use crate::engine::state::State;
 use mod_api::*;
 use std::collections::HashMap;
@@ -71,7 +71,8 @@ fn kind_of(host: &dyn Host, entity: EntityRef) -> Option<String> {
     entity.kind(host).and_then(|k| k.id(host)).map(|k| k.as_str().to_owned())
 }
 
-pub(super) fn side_of(host: &dyn Host, snap: &Snapshot, entity: EntityRef) -> Side {
+/// The side of `entity` as `owner`'s animals see it.
+pub(super) fn side_of(host: &dyn Host, snap: &Snapshot, owner: Side, entity: EntityRef) -> Side {
     let flags = super::table::get(entity.id());
     if let Some(owner) = flags.owner.filter(|_| flags.tamed) {
         return Side::from(owner);
@@ -83,7 +84,9 @@ pub(super) fn side_of(host: &dyn Host, snap: &Snapshot, entity: EntityRef) -> Si
         return Side::Player(player.uuid());
     }
     if snap.piglins && !flags.tamed && kind_of(host, entity).is_some_and(|k| is_piglin(&k)) {
-        return Side::Faction(FactionKind::Piglins.slot());
+        let prey = crate::engine::mobs::piglins::prey_of(host, entity);
+        let attacking = turns_on(prey, |p| relation(&snap.relations, owner, Side::Player(p)) == Stance::Ally);
+        return if attacking { Side::Monster } else { Side::Faction(FactionKind::Piglins.slot()) };
     }
     let monster = entity.kind(host).and_then(|k| k.category(host)) == Some(MobCategory::Monster);
     if monster && !flags.tamed && !flags.calm { Side::Monster } else { Side::Other }
@@ -100,7 +103,7 @@ fn provoked(snap: &Snapshot, animal: u32, target: u32) -> bool {
 
 /// Whether a tamed animal of `owner` must not hold `target`.
 pub(super) fn drops_target(host: &dyn Host, snap: &Snapshot, owner: Owner, animal: u32, target: EntityRef) -> bool {
-    clears_target(&snap.relations, owner, side_of(host, snap, target), provoked(snap, animal, target.id()))
+    clears_target(&snap.relations, owner, side_of(host, snap, Side::from(owner), target), provoked(snap, animal, target.id()))
 }
 
 pub fn change_target(host: &dyn Host, event: &mut LivingChangeTargetEvent<'_>) -> Flow {

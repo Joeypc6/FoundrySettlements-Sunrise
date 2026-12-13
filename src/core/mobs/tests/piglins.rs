@@ -6,7 +6,7 @@ use crate::core::animals::allegiance::{Relations, Side, Stance, clears_target, r
 use crate::core::camp::{self, Camp};
 use crate::core::diplomacy::Roster;
 use crate::core::factions::{DAY, FactionBook, FactionKind, FactionType, Status};
-use crate::core::mobs::piglins::{self, PiglinStance};
+use crate::core::mobs::piglins::{self, PiglinStance, Prey};
 use crate::core::permissions::Rank;
 
 const PIGLINS: u8 = 9;
@@ -102,31 +102,63 @@ fn whose_goodwill_counts() {
     let mut member = colony(2, 80.0);
     member.permissions.set_rank(PLAYER, Rank::Friend);
     let camps = vec![member.clone(), owned.clone()];
-    assert_eq!(piglins::player_goodwill(&camps, PLAYER), Some(-10.0));
+    assert_eq!(piglins::player_stance(&camps, PLAYER), Some(PiglinStance::Vanilla));
     owned.owner = 3;
     member.permissions.set_rank(PLAYER, Rank::Officer);
     let mut second = colony(4, 10.0);
     second.permissions.set_rank(PLAYER, Rank::Friend);
-    assert_eq!(piglins::player_goodwill(&[owned.clone(), second, member.clone()], PLAYER), Some(80.0));
+    assert_eq!(piglins::counting_camp(&[owned.clone(), second, member.clone()], PLAYER), Some(2));
     member.permissions.set_rank(PLAYER, Rank::Neutral);
-    assert_eq!(piglins::player_goodwill(&[owned, member], PLAYER), None);
-    assert_eq!(piglins::player_goodwill(&[], PLAYER), None);
+    assert_eq!(piglins::player_stance(&[owned, member], PLAYER), None);
+    assert_eq!(piglins::player_stance(&[], PLAYER), None);
 }
 
 #[test]
 fn stance_thresholds() {
     for (g, want) in [
-        (None, PiglinStance::Vanilla),
-        (Some(-100.0), PiglinStance::Hostile),
-        (Some(-75.0), PiglinStance::Hostile),
-        (Some(-74.0), PiglinStance::Vanilla),
-        (Some(-1.0), PiglinStance::Vanilla),
-        (Some(-0.4), PiglinStance::Friendly),
-        (Some(0.0), PiglinStance::Friendly),
-        (Some(100.0), PiglinStance::Friendly),
+        (-100.0, PiglinStance::Hostile),
+        (-75.0, PiglinStance::Hostile),
+        (-74.0, PiglinStance::Vanilla),
+        (-1.0, PiglinStance::Vanilla),
+        (-0.4, PiglinStance::Friendly),
+        (0.0, PiglinStance::Friendly),
+        (100.0, PiglinStance::Friendly),
     ] {
-        assert_eq!(piglins::stance(g), want, "{g:?}");
+        assert_eq!(piglins::stance(colony(1, g).factions.get(PIGLINS)), want, "{g}");
     }
+    assert_eq!(piglins::stance(None), PiglinStance::Vanilla);
+}
+
+#[test]
+fn hostility_lasts_until_goodwill_is_back_to_neutral() {
+    let mut camp = colony(PLAYER, -80.0);
+    camp.factions.set(PIGLINS, -60.0);
+    assert_eq!(camp.factions.get(PIGLINS).unwrap().status, Status::Hostile);
+    let camps = [camp];
+    assert_eq!(piglins::player_stance(&camps, PLAYER), Some(PiglinStance::Hostile));
+    assert!(camps[0].is_threat(&creature(piglins::PIGLIN)));
+    let mut camp = camps.into_iter().next().unwrap();
+    camp.factions.set(PIGLINS, 0.0);
+    assert_eq!(piglins::stance(camp.factions.get(PIGLINS)), PiglinStance::Friendly);
+}
+
+#[test]
+fn guards_answer_a_piglin_going_for_our_people() {
+    let mut camp = colony(1, -20.0);
+    camp.permissions.set_rank(2, Rank::Friend);
+    let going_for = |prey| Creature { prey: Some(prey), ..creature(piglins::PIGLIN) };
+    for prey in [Prey::Colonist, Prey::Player(1), Prey::Player(2)] {
+        assert!(camp.is_threat(&going_for(prey)), "{prey:?}");
+    }
+    assert!(!camp.is_threat(&going_for(Prey::Player(3))));
+}
+
+#[test]
+fn prey_is_ours_for_any_colonist_or_an_accepted_player() {
+    assert!(piglins::turns_on(Some(Prey::Colonist), |_| false));
+    assert!(piglins::turns_on(Some(Prey::Player(5)), |p| p == 5));
+    assert!(!piglins::turns_on(Some(Prey::Player(6)), |p| p == 5));
+    assert!(!piglins::turns_on(None, |_| true));
 }
 
 #[test]
@@ -143,14 +175,17 @@ fn players_are_ignored_only_when_friendly_and_unprovoked() {
 fn gifts_take_fours_and_stop_at_the_top() {
     assert_eq!((piglins::gift_goodwill(3), piglins::gift_goodwill(4), piglins::gift_goodwill(11)), (0.0, 1.0, 2.0));
     let mut camps = vec![colony(PLAYER, -20.0)];
-    assert_eq!(piglins::gift(&mut camps, PLAYER, 11, DAY), Some(8));
+    assert_eq!(piglins::gift_cost(&camps, PLAYER, 11), Some(8));
+    assert_eq!(goodwill(&camps[0]), -20.0, "asking the cost credits nothing");
+    piglins::gift(&mut camps, PLAYER, 8, DAY);
     assert_eq!(goodwill(&camps[0]), -18.0);
-    assert_eq!(piglins::gift(&mut camps, PLAYER, 3, DAY), None);
-    assert_eq!(piglins::gift(&mut camps, 999, 64, DAY), None);
+    assert_eq!(piglins::gift_cost(&camps, PLAYER, 3), None);
+    assert_eq!(piglins::gift_cost(&camps, 999, 64), None);
     camps[0].factions.set(PIGLINS, 98.5);
-    assert_eq!(piglins::gift(&mut camps, PLAYER, 64, DAY), Some(8));
+    assert_eq!(piglins::gift_cost(&camps, PLAYER, 64), Some(8));
+    piglins::gift(&mut camps, PLAYER, 8, DAY);
     assert_eq!(goodwill(&camps[0]), 100.0);
-    assert_eq!(piglins::gift(&mut camps, PLAYER, 64, DAY), None);
+    assert_eq!(piglins::gift_cost(&camps, PLAYER, 64), None);
 }
 
 #[test]

@@ -139,7 +139,7 @@ fn build_candidate(
     }
     let pos = entity.position(&*host)?;
     let flags = super::table::get(entity.id());
-    let side = side_of(&*host, snap, entity);
+    let side = side_of(&*host, snap, Side::from(owner), entity);
     if let Side::Player(uuid) = side {
         let out_of_play = |p: PlayerRef| p.is_creative(&*host) == Some(true) || p.is_spectator(&*host) == Some(true);
         if host.player(uuid).is_some_and(out_of_play) {

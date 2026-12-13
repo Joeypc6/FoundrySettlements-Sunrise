@@ -2,7 +2,7 @@
 
 use crate::core::Creature;
 use crate::core::camp::Camp;
-use crate::core::factions::{FactionKind, HOSTILE_AT, MAX, NEUTRAL_AT, Status, Why};
+use crate::core::factions::{Faction, FactionKind, MAX, NEUTRAL_AT, Status, Why};
 use crate::core::traders::Offer;
 use crate::line;
 
@@ -16,6 +16,22 @@ pub enum PiglinStance {
     Friendly,
     Vanilla,
     Hostile,
+}
+
+/// Whom a piglin is going for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Prey {
+    Colonist,
+    Player(u128),
+}
+
+/// Whether the prey is one of ours: any colonist, or a player `ours` accepts.
+pub fn turns_on(prey: Option<Prey>, ours: impl FnOnce(u128) -> bool) -> bool {
+    match prey {
+        Some(Prey::Colonist) => true,
+        Some(Prey::Player(p)) => ours(p),
+        None => false,
+    }
 }
 
 pub fn is_piglin(kind: &str) -> bool {
@@ -35,14 +51,15 @@ pub fn counting_camp(camps: &[Camp], player: u128) -> Option<usize> {
 }
 
 /// `None`: a player with no colony, for whom piglins are vanilla.
-pub fn player_goodwill(camps: &[Camp], player: u128) -> Option<f32> {
-    counting_camp(camps, player).map(|i| goodwill_in(&camps[i]))
+pub fn player_stance(camps: &[Camp], player: u128) -> Option<PiglinStance> {
+    counting_camp(camps, player).map(|i| stance(camps[i].factions.get(FactionKind::Piglins.slot())))
 }
 
-pub fn stance(goodwill: Option<f32>) -> PiglinStance {
-    match goodwill.map(f32::round) {
-        Some(g) if g >= NEUTRAL_AT => PiglinStance::Friendly,
-        Some(g) if g <= HOSTILE_AT => PiglinStance::Hostile,
+/// Hostile follows the faction status, which only clears again at [`NEUTRAL_AT`].
+pub fn stance(faction: Option<&Faction>) -> PiglinStance {
+    match faction {
+        Some(f) if f.status == Status::Hostile => PiglinStance::Hostile,
+        Some(f) if f.goodwill.round() >= NEUTRAL_AT => PiglinStance::Friendly,
         _ => PiglinStance::Vanilla,
     }
 }
@@ -56,16 +73,19 @@ pub fn gift_goodwill(ingots: u32) -> f32 {
     (ingots / INGOTS_PER_POINT) as f32
 }
 
-/// Takes a gift from the `held` ingots for the player's counting colony; returns how many were used.
-pub fn gift(camps: &mut [Camp], player: u128, held: u32, now: u64) -> Option<u32> {
+/// How many of the `held` ingots a gift would use; `None` when it would change nothing.
+pub fn gift_cost(camps: &[Camp], player: u128, held: u32) -> Option<u32> {
     let i = counting_camp(camps, player)?;
     let room = (MAX - goodwill_in(&camps[i])).ceil().max(0.0);
     let points = gift_goodwill(held).min(room);
-    if points < 1.0 {
-        return None;
+    (points >= 1.0).then(|| points as u32 * INGOTS_PER_POINT)
+}
+
+/// Credits the gift paid with `used` ingots to the player's counting colony.
+pub fn gift(camps: &mut [Camp], player: u128, used: u32, now: u64) {
+    if let Some(i) = counting_camp(camps, player) {
+        apply(&mut camps[i], Why::Gift, gift_goodwill(used), now);
     }
-    apply(&mut camps[i], Why::Gift, points, now);
-    Some(points as u32 * INGOTS_PER_POINT)
 }
 
 /// A player killed a piglin or brute; whether a colony took note.
@@ -92,12 +112,13 @@ fn apply(camp: &mut Camp, why: Why, delta: f32, now: u64) {
     }
 }
 
-/// Whether the camp's guards leave this creature alone: a calm-to-the-colony piglin.
+/// Whether the camp's guards leave this creature alone: a piglin not going for the colony's people.
 pub fn spares(camp: &Camp, creature: &Creature) -> bool {
     camp.rt.mob_rules.piglin_faction
         && is_piglin(&creature.kind)
         && !creature.mad
         && !creature.carrying_loot
+        && !turns_on(creature.prey, |p| camp.permissions.is_member(p, camp.owner))
         && camp.factions.get(FactionKind::Piglins.slot()).is_none_or(|f| f.status != Status::Hostile)
 }
 

@@ -2418,11 +2418,9 @@ impl World for SunriseWorld<'_, '_> {
             let Some(uuid) = e.uuid(host) else { continue };
             let handle = creature_handle(uuid);
             known.insert(handle, uuid);
-            let crate::core::animals::Flags { tamed, downed, corpse, baby, owner, calm, mut mad, loot, .. } = flags;
-            // A piglin going for a colonist is a threat whatever the faction's goodwill.
-            mad |= crate::core::mobs::piglins::is_piglin(&kind)
-                && host.mob(e).and_then(|m| m.target(host)).is_some_and(|t| crate::engine::kind_of(host, t.entity()) == super::COLONIST);
-            out.push(Creature { handle, kind, pos, hostile, can_breed: !hostile && !baby, woolly, tamed, downed, corpse, baby, owner, calm, mad, carrying_loot: loot });
+            let crate::core::animals::Flags { tamed, downed, corpse, baby, owner, calm, mad, loot, .. } = flags;
+            let prey = crate::core::mobs::piglins::is_piglin(&kind).then(|| super::mobs::piglins::prey_of(host, e)).flatten();
+            out.push(Creature { handle, kind, pos, hostile, can_breed: !hostile && !baby, woolly, tamed, downed, corpse, baby, owner, calm, mad, carrying_loot: loot, prey });
         }
         out
     }
