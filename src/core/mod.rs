@@ -119,6 +119,7 @@ pub mod damage_types;
 pub mod weapon_profiles;
 #[cfg(test)]
 mod health_tests;
+pub mod heart_attack;
 pub mod hearth;
 pub mod heating;
 pub mod hostility;
@@ -141,6 +142,7 @@ pub mod modules;
 pub mod operations;
 pub mod part_items;
 pub mod legacy_bodies;
+pub mod corpse_ops;
 pub mod part_models;
 pub mod part_spoil;
 pub mod pathing;

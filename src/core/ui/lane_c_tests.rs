@@ -683,8 +683,10 @@ fn every_topic_of_the_tree_is_shown_whole() {
                 let body = Research { graph: Default::default(), branches: vec![], branch: 0, nodes: rows, selected: Some(0), detail: Some(d.clone()), note: Some(needs_note()) };
                 let f = compose(&view(true, Body::Research(body)), 0, &Env { measure: &measure, tr: &tr, pointer: [0.0, 0.0], pressed: None });
                 let shown = right_page(&f).join(" ");
+                // A word wider than the note is split over lines, so the lines are rejoined as drawn.
+                let rejoined = right_page(&f).concat();
                 for word in d.name.split_whitespace().chain(d.subtitle.split_whitespace()).chain(d.effects.iter().flat_map(|e| e.0.split_whitespace())) {
-                    assert!(shown.contains(word), "{code} {}: {word:?} is not in {shown:?}", node.id);
+                    assert!(rejoined.contains(word), "{code} {}: {word:?} is not in {shown:?}", node.id);
                 }
                 assert!(!f.hits.iter().any(|h| h.target == Target::Info && h.rect[3] > 20.0), "{code} {} {state:?} overflows: {shown:?}", node.id);
                 assert!(d.effects.iter().all(|e| !e.0.contains('%') || !e.0.contains('$')), "{}: {:?}", node.id, d.effects);
@@ -876,5 +878,71 @@ fn rp5_hut_window_repair_button_and_lang_keys() {
     ] {
         assert!(en.get(key).and_then(|v| v.as_str()).is_some_and(|s| !s.is_empty()), "en_us missing {key}");
         assert!(de.get(key).and_then(|v| v.as_str()).is_some_and(|s| !s.is_empty()), "de_de missing {key}");
+    }
+}
+
+const RESEARCH_SIZES: [[f32; 2]; 6] = [[321.0, 241.0], [320.0, 240.0], [420.0, 244.0], [427.0, 240.0], [640.0, 360.0], [854.0, 480.0]];
+
+/// The research window on `size` with the game's font, in `code`.
+fn research_sized(view: &View, code: &str, size: [f32; 2]) -> compose::Frame {
+    let map = lang(code);
+    let tr = move |k: &str| map.get(k).and_then(|v| v.as_str()).map(str::to_owned);
+    let env = Env { measure: &super::no_cut_tests::mc_measure, tr: &tr, pointer: [0.0, 0.0], pressed: None };
+    compose::compose_research_sized(view, 0, compose::research_map::Viewport::default(), size, &env)
+}
+
+#[test]
+fn research_header_and_footer_fit_every_size() {
+    let mut long = sample_research(true, Some(1), NodeState::Running(45));
+    long.title = Txt::lit("The Most Serene Settlement of Upper Ironhold - research (123456 points)");
+    let short = sample_research(true, Some(1), NodeState::Running(45));
+    for code in ["en_us", "de_de"] {
+        for size in RESEARCH_SIZES {
+            for view in [&short, &long] {
+                let f = research_sized(view, code, size);
+                let at = format!("{code} {size:?}");
+                let inside_window = |r: super::list::Rect| r[0] >= 0.0 && r[1] >= 0.0 && r[0] + r[2] <= size[0] && r[1] + r[3] <= size[1];
+                for c in &f.cmds {
+                    match c {
+                        Cmd::Sprite { tex, dst } if tex.starts_with("builder_sketch_") => assert!(inside_window(*dst), "{at}: {tex} {dst:?}"),
+                        Cmd::Text { text, at: p, .. } if p[1] == 16.0 => assert!(inside_window([p[0], p[1], super::no_cut_tests::mc_measure(text), 8.0]), "{at}: {text:?} {p:?}"),
+                        _ => {}
+                    }
+                }
+                let y = size[1] - 28.0;
+                let drawn: Vec<_> = f.cmds.iter().filter_map(|c| match c { Cmd::Sprite { dst, .. } if dst[1] == y && dst[3] == layout::BUTTON_H => Some(*dst), _ => None }).collect();
+                let hit: Vec<_> = f.hits.iter().filter(|h| h.rect[1] == y).map(|h| h.rect).collect();
+                assert_eq!((drawn.len(), &drawn), (3, &hit), "{at}");
+                for (i, a) in drawn.iter().enumerate() {
+                    assert!(inside_window(*a), "{at}: {a:?}");
+                    for b in &drawn[i + 1..] {
+                        assert!(a[0] + a[2] <= b[0] || b[0] + b[2] <= a[0], "{at}: {a:?} overlaps {b:?}");
+                    }
+                }
+                assert!(!f.cuts.iter().any(|c| c.rect[1] > y), "{at}: {:?}", f.cuts);
+                for c in f.cuts.iter().filter(|c| c.rect[1] == 16.0) {
+                    assert!(f.hits.iter().any(|h| h.target == Target::Info && h.tip.as_ref() == Some(&c.full)), "{at}: {c:?}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn research_footer_buttons_keep_their_actions() {
+    let view = sample_research(true, Some(1), NodeState::Running(45));
+    for code in ["en_us", "de_de"] {
+        for size in RESEARCH_SIZES {
+            let f = research_sized(&view, code, size);
+            let y = size[1] - 28.0;
+            let mut row: Vec<_> = f.hits.iter().filter(|h| h.rect[1] == y).collect();
+            row.sort_by(|a, b| a.rect[0].total_cmp(&b.rect[0]));
+            let targets: Vec<_> = row.iter().map(|h| (h.target, h.enabled)).collect();
+            assert_eq!(targets, [(Target::Send(Id::new(Act::Back, 0)), true), (Target::ResearchJumpRunning, true), (Target::Send(Id::new(Act::Close, 0)), true)], "{code} {size:?}");
+            for h in row {
+                let centre = [h.rect[0] + h.rect[2] / 2.0, h.rect[1] + h.rect[3] / 2.0];
+                assert_eq!(f.hit_at(centre).map(|got| got.target), Some(h.target), "{code} {size:?}");
+            }
+        }
     }
 }

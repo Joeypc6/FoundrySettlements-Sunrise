@@ -32,7 +32,7 @@
 //! | a player's place                                 | `right_click_block`, the `use_item_on_block` phase (the fireplace's `use_item_on`), `entity_place`, `set_placed_by` of hut and town hall |
 //! | the crew's use of a block                        | `right_click_block`, `use_item_on_block`, `block_use_without_item` (hut, town hall, fireplace, fabrication bench) |
 //! | a player's, the crew's or a carrier's break      | `break_block` (carrier_transfers `player_break_block`) |
-//! | a LAN guest opens / closes a menu                | `container_opened` / `player_container_close`: ONLY for guests, never the host player or a menu this mod opens |
+//! | a player opens / closes a menu                   | `container_opened` / `player_container_close`: the integrated host included, never a menu this mod opens |
 //! | a LAN guest's press of a window button          | `menu_button_valid`, then `menu_button` (the drawn windows; `engine/window.rs`) |
 //! | (startup) `block_entity_type_add_blocks`        | none run inside a host op: it fires at registration, before any level, and touches no state (`freezer::add_blocks` only reads two keys) |
 //! | (client) `register_block_state_models`, the gore block model property and `refresh_block_model_properties` | client thread only: the property is asked at resource load and inside the refresh `gore_client` makes from `client_tick_post`; both read the setting and never the state |
@@ -767,7 +767,7 @@ fn hooks_of(op: Op) -> &'static [Hook] {
         Op::PlayerBreak | Op::CrewBreak | Op::CarrierBreak => &[Hook::BreakBlock, Hook::InfestBreakBlock, Hook::BatteryBreakBlock, Hook::BlockChanged, Hook::BlockDrops, Hook::InfestBlockDrops],
         // The crew's click: `right_click_block`, `use_item_on_block`, `block_use_without_item`.
         Op::CrewUse => &[Hook::RightClickBlock, Hook::DraftRightClick, Hook::DraftUseItemOn,Hook::PowerRightClick, Hook::BatteryRightClick, Hook::FireplaceUseItemOn, Hook::HutUseWithoutItem, Hook::HallUseWithoutItem, Hook::FireplaceUseWithoutItem, Hook::BenchUseWithoutItem, Hook::ButcherUseWithoutItem, Hook::VaultState],
-        // Guest-only: never the host player, never a menu this mod opens.
+        // Every player, the integrated host included; never a menu this mod opens.
         Op::GuestOpenMenu => &[Hook::ContainerOpened],
         Op::GuestCloseMenu => &[Hook::PlayerContainerClose],
         Op::GuestMenuButton => &[Hook::MenuButtonValid, Hook::MenuButton],
