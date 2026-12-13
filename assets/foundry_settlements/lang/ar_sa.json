@@ -707,6 +707,7 @@
   "message.foundry_settlements.claimed_break": "هذه الأرض ملك %s.",
   "message.foundry_settlements.hall_refused": "لا يمكن إقامة دار البلدية هنا: %s.",
   "message.foundry_settlements.hall_busy": "حاول وضع دار البلدية مجددًا بعد لحظات.",
+  "message.foundry_settlements.colonies_paused": "المستعمرات متوقفة مؤقتًا: تعذّرت قراءة ملف حفظ المستعمرات في هذا العالم.",
   "message.foundry_settlements.hall_broken": "ليس لـ%s دار بلدية الآن؛ ضع واحدة على أرضها لاستعادتها.",
   "message.foundry_settlements.hall_founded": "تأسس %s. تمتد أرضه حول دار البلدية (القطع: %s). وصل %s. استخدم دار البلدية لفتح كتابها.",
   "message.foundry_settlements.hall_restored": "استعاد %s دار البلدية.",
