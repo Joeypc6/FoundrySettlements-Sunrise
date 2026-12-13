@@ -707,6 +707,7 @@
   "message.foundry_settlements.claimed_break": "Bu arazinin sahibi: %s.",
   "message.foundry_settlements.hall_refused": "Belediye binası burada duramaz: %s.",
   "message.foundry_settlements.hall_busy": "Belediye binasını birazdan yeniden yerleştirmeyi dene.",
+  "message.foundry_settlements.colonies_paused": "Koloniler duraklatıldı: bu dünyanın koloni kaydı okunamıyor.",
   "message.foundry_settlements.hall_broken": "Belediye binası kalmadı: %s. Geri kazanmak için arazisine bir tane koy.",
   "message.foundry_settlements.hall_founded": "Kuruldu: %s. Arazisi belediye binasının çevresinde %s chunk uzanır. %s geldi. Kitabını açmak için belediye binasını kullan.",
   "message.foundry_settlements.hall_restored": "%s belediye binasını geri kazandı.",
