@@ -89,7 +89,7 @@ pub fn drain(host: &mut dyn ServerHost) {
 
 pub fn forget(player: u128) { inbox().forget(player); }
 
-fn packet(target: GhostTarget) -> serde_json::Result<String> {
+fn packet(target: GhostTarget) -> ::serde_json::Result<String> {
     ::serde_json::to_string(&(NEXT_ID.fetch_add(1, Ordering::Relaxed), ContributionRequest::from(target)))
 }
 
