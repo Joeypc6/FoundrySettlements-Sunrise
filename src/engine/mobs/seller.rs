@@ -73,6 +73,8 @@ pub trait Till {
     fn set_slot(&self, host: &mut dyn ServerHost, tx: &TransactionContext, player: u128, slot: u32, stack: Option<(&str, u32)>) -> Result<(), ()>;
     fn max_stack(&self, host: &dyn ServerHost, item: &str) -> Option<u32>;
     fn tell(&self, host: &mut dyn ServerHost, player: u128, line: &Line);
+    /// Per-kind refusals (piglin goodwill); may run with the state held.
+    fn may_trade(&self, host: &mut dyn ServerHost, player: u128, mob: EntityRef, kind: &str) -> bool;
     /// Stock ids of a `kind` seller this player may not see or buy.
     fn hidden(&self, player: u128, kind: &str) -> &'static [&'static str];
     /// A saddled strider beside `mob`; spawning isn't journaled, so a failed trade discards it.
@@ -82,11 +84,6 @@ pub trait Till {
 
 fn gone() -> Line {
     line!("message.foundry_settlements.seller_gone", "The trader is out of reach.")
-}
-
-/// Per-kind refusals (the witch's provocation, piglin goodwill); may run with the state held.
-fn may_trade(host: &mut dyn ServerHost, player: PlayerRef, mob: EntityRef) -> bool {
-    super::piglins::may_trade(&*host, player.uuid(), mob)
 }
 
 /// The player's inventory and the mob's attachment.
@@ -103,9 +100,6 @@ impl Till for Game {
         let near = player.entity().position(&*host).zip(entity.position(&*host)).is_some_and(|(a, b)| trade::in_reach(a, b));
         if !near {
             return Err(gone());
-        }
-        if !may_trade(host, player, entity) {
-            return Err(line!("message.foundry_settlements.seller_refuses", "The trader will not trade with you."));
         }
         Ok(entity)
     }
@@ -171,6 +165,10 @@ impl Till for Game {
         }
     }
 
+    fn may_trade(&self, host: &mut dyn ServerHost, player: u128, mob: EntityRef, kind: &str) -> bool {
+        super::piglins::may_trade(&*host, player, mob, kind)
+    }
+
     fn hidden(&self, player: u128, kind: &str) -> &'static [&'static str] {
         super::piglins::hidden_goods(player, kind)
     }
@@ -229,6 +227,9 @@ fn revalidate(till: &dyn Till, host: &mut dyn ServerHost, player: u128, mob: u12
         Stored::Data(data) if data.usable() => data,
         _ => return Err(Refusal::Unusable.line()),
     };
+    if !till.may_trade(host, player, entity, &data.kind) {
+        return Err(line!("message.foundry_settlements.seller_refuses", "The trader will not trade with you."));
+    }
     if data.closed_until > 0 {
         let now = host.level(crate::engine::DIMENSION).and_then(|l| l.game_time(&*host)).unwrap_or(0).max(0) as u64;
         if now < data.closed_until {

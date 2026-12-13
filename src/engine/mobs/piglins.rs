@@ -42,8 +42,8 @@ fn stance_of(player: u128) -> Option<PiglinStance> {
 }
 
 /// Whether a seller of this mob's kind deals with `player`; other kinds always pass. Lock-free.
-pub(crate) fn may_trade(host: &dyn Host, player: u128, mob: EntityRef) -> bool {
-    kind_of(host, mob) != core::PIGLIN
+pub(crate) fn may_trade(host: &dyn Host, player: u128, mob: EntityRef, kind: &str) -> bool {
+    kind != core::PIGLIN
         || core::deals(stance_of(player), host.living(mob).is_none_or(|l| l.baby(host) == Some(true)), prey_of(host, mob) == Some(Prey::Player(player)))
 }
 
@@ -172,7 +172,7 @@ fn trade(host: &mut dyn ServerHost, event: &EntityInteractEvent<'_>) -> Option<I
         return None;
     }
     let piglin = host.entity(u32::try_from(event.entity).ok()?)?;
-    if !may_trade(&*host, player.uuid(), piglin) {
+    if !may_trade(&*host, player.uuid(), piglin, core::PIGLIN) {
         return None;
     }
     let uuid = piglin.uuid(host)?;

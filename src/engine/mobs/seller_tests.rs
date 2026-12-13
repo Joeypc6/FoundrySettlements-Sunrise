@@ -55,6 +55,7 @@ struct TestTill {
     slot_writes: Cell<usize>,
     data_writes: Cell<usize>,
     told: Mutex<Vec<(u128, Line)>>,
+    refuses: Cell<bool>,
     hidden: Cell<&'static [&'static str]>,
     fail_strider: Cell<bool>,
     striders: Cell<usize>,
@@ -137,6 +138,10 @@ impl Till for TestTill {
         self.told.lock().unwrap().push((player, line.clone()));
     }
 
+    fn may_trade(&self, _host: &mut dyn ServerHost, _player: u128, _mob: EntityRef, _kind: &str) -> bool {
+        !self.refuses.get()
+    }
+
     fn hidden(&self, _player: u128, _kind: &str) -> &'static [&'static str] {
         self.hidden.get()
     }
@@ -178,6 +183,7 @@ fn rig(base: u128) -> Rig {
         slot_writes: Cell::new(0),
         data_writes: Cell::new(0),
         told: Mutex::new(Vec::new()),
+        refuses: Cell::new(false),
         hidden: Cell::new(&[]),
         fail_strider: Cell::new(false),
         striders: Cell::new(0),
@@ -483,6 +489,18 @@ impl Rig {
         let (p, m) = (self.player, self.mob);
         assert_eq!(self.press(p, m, Deal::AdjustItem { item: item.into(), delta: 1 }), None);
     }
+}
+
+#[test]
+fn a_piglin_that_stops_liking_the_player_closes_the_window_and_sells_nothing() {
+    let mut r = piglin_rig(38_600);
+    let (p, m) = (r.player, r.mob);
+    r.show(p, m, false);
+    r.add(SADDLED_STRIDER);
+    r.till.refuses.set(true);
+    assert_eq!(r.press(p, m, Deal::Accept).map(|l| l.key), Some("message.foundry_settlements.seller_refuses".into()));
+    assert_eq!((r.cart(p), r.till.count(p, GOLD), r.till.striders.get()), (None, 64, 0));
+    assert!(view(&r.till, &mut r.host, p, m, false, 0).is_none());
 }
 
 #[test]
