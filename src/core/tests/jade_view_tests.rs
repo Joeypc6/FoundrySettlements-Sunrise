@@ -5,7 +5,8 @@ use crate::core::blueprint;
 use crate::core::body::{Damage, Kind, Side};
 use crate::core::camp::{Camp, Workplace};
 use crate::core::construction;
-use crate::core::jade_view::{BlockShow, block_card, health_line, hut_card};
+use crate::core::jade_view::{BlockShow, MobFacts, block_card, health_line, hut_card, mob_lines, seller_ready};
+use crate::core::mobs::seller::{PriceRule, SellerData};
 use crate::core::room_info::tests::camp_with_rooms;
 use crate::core::rooms::{Hint, scan};
 use crate::core::Work;
@@ -156,3 +157,43 @@ fn test_animal_body() -> crate::core::health::CreatureBody {
     body.hit_raw(12.0, false, 7).unwrap();
     body
 }
+
+fn mob(f: MobFacts) -> Vec<String> {
+    mob_lines(f).iter().map(|l| crate::core::hall::Txt::from(l).english()).collect()
+}
+
+#[test]
+fn mob_lines_show_each_shipped_state_in_order() {
+    assert!(mob(MobFacts::default()).is_empty());
+    let all = MobFacts { risen: true, visitor: true, stolen: true, trades: true, pack: Some((2, 5)), corpse: false };
+    assert_eq!(mob(all), ["Risen", "Pack: 2/5", "Visiting with traders", "Carrying stolen goods", "Trades (right-click)"]);
+}
+
+#[test]
+fn mob_lines_show_one_state_alone_and_no_pack_without_slots_or_permission() {
+    assert_eq!(mob(MobFacts { risen: true, ..Default::default() }), ["Risen"]);
+    assert_eq!(mob(MobFacts { visitor: true, ..Default::default() }), ["Visiting with traders"]);
+    assert_eq!(mob(MobFacts { stolen: true, ..Default::default() }), ["Carrying stolen goods"]);
+    assert_eq!(mob(MobFacts { trades: true, ..Default::default() }), ["Trades (right-click)"]);
+    assert_eq!(mob(MobFacts { pack: Some((0, 5)), ..Default::default() }), ["Pack: 0/5"]);
+    assert!(mob(MobFacts { pack: Some((0, 0)), ..Default::default() }).is_empty());
+    assert!(mob(MobFacts { pack: None, ..Default::default() }).is_empty());
+}
+
+#[test]
+fn a_corpse_keeps_only_what_it_was() {
+    let dead = MobFacts { corpse: true, risen: true, visitor: true, stolen: true, trades: true, pack: Some((2, 5)) };
+    assert_eq!(mob(dead), ["Risen"]);
+}
+
+#[test]
+fn seller_ready_hides_a_shut_or_unusable_trader() {
+    let mut data = SellerData { currency: "minecraft:emerald".into(), price: PriceRule::default(), ..Default::default() };
+    assert!(seller_ready(None, 100));
+    assert!(seller_ready(Some(&data), 100));
+    data.closed_until = 200;
+    assert!(!seller_ready(Some(&data), 199));
+    assert!(seller_ready(Some(&data), 200));
+    assert!(!seller_ready(Some(&SellerData::default()), 100));
+}
+

@@ -3,6 +3,8 @@
 use super::animals::{AnimalData, Flags, Order, Owner, Trainable};
 use super::camp::{Camp, Colonist};
 use super::hall::{self, HutView, Txt};
+use super::mobs::seller::SellerData;
+use super::mobs::witch;
 use super::{Line, Pos, blueprint, construction, icebox, room_info};
 
 /// The tooltip lines of one tameable animal. Filled by J1.
@@ -103,6 +105,46 @@ pub fn animal_health_lines(body: &super::health::CreatureBody) -> Vec<Line> {
         out.push(crate::line!("message.foundry_settlements.jade_parts_damaged", "Injured: %s", summary.join(", ")));
     }
     out
+}
+
+/// What the asking player can see of a mob beyond its animal lines (`specs/MOBS.md` §13).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct MobFacts {
+    pub corpse: bool,
+    pub risen: bool,
+    pub visitor: bool,
+    pub stolen: bool,
+    pub trades: bool,
+    /// Stacks held and pack slots; only set for a player who may see the owner's details.
+    pub pack: Option<(usize, u8)>,
+}
+
+pub fn mob_lines(f: MobFacts) -> Vec<Line> {
+    let mut out = Vec::new();
+    if f.risen {
+        out.push(crate::line!("message.foundry_settlements.mobs_jade_risen", "Risen"));
+    }
+    if f.corpse {
+        return out;
+    }
+    if let Some((used, slots)) = f.pack.filter(|p| p.1 > 0) {
+        out.push(crate::line!("message.foundry_settlements.mobs_jade_pack", "Pack: %s/%s", used, slots));
+    }
+    if f.visitor {
+        out.push(crate::line!("message.foundry_settlements.mobs_jade_visitor", "Visiting with traders"));
+    }
+    if f.stolen {
+        out.push(crate::line!("message.foundry_settlements.mobs_jade_stolen", "Carrying stolen goods"));
+    }
+    if f.trades {
+        out.push(crate::line!("message.foundry_settlements.mobs_jade_trades", "Trades (right-click)"));
+    }
+    out
+}
+
+/// Whether a seller's saved data still allows a trade; `None` is a seller not yet asked, seeded on the first click.
+pub fn seller_ready(saved: Option<&SellerData>, now: u64) -> bool {
+    saved.is_none_or(|d| d.usable() && !witch::is_provoked(d.closed_until, now))
 }
 
 /// Which of the toggleable block lines the asking player wants.
