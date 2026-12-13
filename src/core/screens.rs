@@ -249,6 +249,7 @@ pub struct Live {
     /// Live pack animal state for the Pack page (`core/mobs/ui_pack.rs`).
     pub pack: Option<super::mobs::ui_pack::PackLive>,
     pub herd: Vec<super::animals::ui_tab::HerdLive>,
+    pub wild: Vec<super::animals::ui_tab::WildLive>,
     /// The animal the open animal window shows.
     pub animal: Option<super::animals::ui_animal::AnimalLive>,
     /// Kinds in the herd and the herder hut each belongs to, for a hut's Animals page.
