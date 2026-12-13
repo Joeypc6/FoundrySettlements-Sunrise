@@ -6,10 +6,10 @@ use super::lang;
 use super::state::{self, State};
 use crate::core::Pos;
 use crate::core::battery::{
-    BATTERY_COMPONENT, BatteryBufferSpec, BatteryBufferState, BatteryItem, BatterySpec, BufferSize, ITEM_BAR_MAX_DAMAGE,
+    ALL_BUFFER_IDS, BATTERY_COMPONENT, BatteryBufferSpec, BatteryBufferState, BatteryItem, BatterySpec, ITEM_BAR_MAX_DAMAGE,
     InsertResult,
 };
-use crate::core::power::{self, PowerGrid, PowerNode, VoltageTier};
+use crate::core::power::{self, PowerGrid, PowerNode};
 use crate::core::rules::Rules;
 use crate::tr;
 use mod_api::text::TextStyle;
@@ -93,18 +93,15 @@ impl TooltipAppender for BatteryTooltip {
 
 pub fn register(r: &mut dyn Registrar) {
     r.register_tooltip_appender(BATTERY_COMPONENT, TooltipPlacement::AfterAll, Arc::new(BatteryTooltip));
-    for id in buffer_block_ids() {
+    for id in ALL_BUFFER_IDS {
         let key = r.block_key(id);
         r.block_part(key, BufferPart);
     }
 }
 
-fn buffer_block_ids() -> impl Iterator<Item = &'static str> {
-    [VoltageTier::Ulv, VoltageTier::Lv, VoltageTier::Mv, VoltageTier::Hv].into_iter().flat_map(|tier| {
-        [BufferSize::S1, BufferSize::S4, BufferSize::S9, BufferSize::S16]
-            .into_iter()
-            .map(move |size| BatteryBufferSpec::new(tier, size).block_id())
-    })
+/// The published signal; reads the snapshot only, so it is safe while `STATE` is held.
+fn signal_at(pos: Pos) -> u8 {
+    SIGNALS.lock().unwrap_or_else(|e| e.into_inner()).get(&pos).copied().unwrap_or(0)
 }
 
 /// Comparator output of the battery buffer blocks; no other block gets this part.
@@ -119,7 +116,7 @@ impl BlockPart for BufferPart {
     fn analog_output(&self, _: &mut dyn LevelRandomHost, event: &mut AnalogOutputEvent) {
         if event.dimension == LevelDimension::Overworld {
             let pos = [event.pos.x, event.pos.y, event.pos.z];
-            event.output = i32::from(SIGNALS.lock().unwrap_or_else(|e| e.into_inner()).get(&pos).copied().unwrap_or(0));
+            event.output = i32::from(signal_at(pos));
         }
     }
 }
@@ -127,7 +124,7 @@ impl BlockPart for BufferPart {
 /// The next snapshot and the positions whose comparators must re-read; unloaded buffers keep their old value until loaded.
 fn merge_signals(prev: &BTreeMap<Pos, u8>, buffers: &[(Pos, u8, bool)]) -> (BTreeMap<Pos, u8>, Vec<Pos>) {
     let mut changed = Vec::new();
-    let next = buffers
+    let next: BTreeMap<Pos, u8> = buffers
         .iter()
         .map(|&(pos, signal, loaded)| {
             let old = prev.get(&pos).copied();
@@ -140,6 +137,7 @@ fn merge_signals(prev: &BTreeMap<Pos, u8>, buffers: &[(Pos, u8, bool)]) -> (BTre
             (pos, signal)
         })
         .collect();
+    changed.extend(prev.iter().filter(|&(pos, &signal)| signal != 0 && !next.contains_key(pos)).map(|(&pos, _)| pos));
     (next, changed)
 }
 
@@ -381,7 +379,7 @@ mod tests {
     }
 
     #[test]
-    fn unloaded_buffers_keep_their_value_until_loaded_and_removed_ones_are_dropped() {
+    fn unloaded_buffers_keep_their_value_until_loaded() {
         let prev = BTreeMap::from([(POS, 4)]);
         let (next, changed) = merge_signals(&prev, &[(POS, 9, false)]);
         assert!(changed.is_empty());
@@ -389,15 +387,28 @@ mod tests {
         let (next, changed) = merge_signals(&next, &[(POS, 9, true)]);
         assert_eq!(changed, vec![POS]);
         assert_eq!(next.get(&POS), Some(&9));
-        let (next, changed) = merge_signals(&next, &[]);
+    }
+
+    #[test]
+    fn a_removed_buffer_is_reported_only_if_it_had_a_signal() {
+        let (next, changed) = merge_signals(&BTreeMap::from([(POS, 9)]), &[]);
+        assert!(next.is_empty());
+        assert_eq!(changed, vec![POS]);
+        let (next, changed) = merge_signals(&BTreeMap::from([(POS, 0)]), &[]);
         assert!(next.is_empty() && changed.is_empty());
     }
 
     #[test]
-    fn only_the_sixteen_buffer_blocks_get_the_comparator_part() {
-        let ids: std::collections::BTreeSet<_> = buffer_block_ids().collect();
-        assert_eq!(ids.len(), 16);
-        assert!(ids.iter().all(|id| BatteryBufferSpec::from_block_id(id).is_some()));
-        assert!(!ids.contains(crate::core::rf_converter::RF_CONVERTER_BLOCK));
+    fn only_buffer_blocks_get_the_comparator_part() {
+        assert!(ALL_BUFFER_IDS.iter().all(|id| BatteryBufferSpec::from_block_id(id).is_some()));
+        assert!(!ALL_BUFFER_IDS.contains(&crate::core::rf_converter::RF_CONVERTER_BLOCK));
+    }
+
+    #[test]
+    fn comparator_hook_never_reenters_state() {
+        let _q = state::QUEUE_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        SIGNALS.lock().unwrap_or_else(|e| e.into_inner()).insert(POS, 7);
+        state::with_state(|_| assert_eq!(signal_at(POS), 7));
+        reset_signals();
     }
 }
