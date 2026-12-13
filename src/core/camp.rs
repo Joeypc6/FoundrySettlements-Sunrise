@@ -631,6 +631,8 @@ pub use super::research_tree::Research;
 /// The camp's runtime state: rebuilt after load.
 #[derive(Clone, Debug, Default)]
 pub struct Runtime {
+    /// Colonies this camp ranks as enemies (`allegiance::Relations`).
+    pub hostile_colonies: Vec<u32>,
     pub rising: Vec<super::mobs::risen::Rise>,
     pub cure_no_doctor_notified: bool,
     pub cure_candidates: Vec<(u64, u128)>,
@@ -2649,7 +2651,7 @@ impl Camp {
                     }
                     continue;
                 }
-                if !c.hostile || (c.tamed && !super::animals::allegiance::hostile_to(self, &c)) {
+                if !self.is_threat(&c) && (!c.hostile || c.tamed) {
                     if c.tamed && !tamed.iter().any(|t| t.handle == c.handle) {
                         tamed.push(c.clone());
                     }

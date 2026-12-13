@@ -1022,6 +1022,14 @@ fn animal_butcher_and_carry_hooks_take_no_state() {
     });
 }
 
+/// K1's creeper hooks touch only slice-local locks and `engine::animals::table`, never the state.
+#[test]
+fn animal_creeper_hooks_take_no_state() {
+    with_state(|_| {
+        super::animals::creeper::probe(995);
+    });
+}
+
 /// H2's gather and H3's pens hooks touch only slice-local locks and `engine::animals::table`, never the state.
 #[test]
 fn animal_gather_and_pens_hooks_take_no_state() {
@@ -1411,6 +1419,13 @@ fn colony_build_helpers_never_reenter_state() {
         super::colony_build::reset();
         let _ = super::discovery::build_candidates(0, 0.0, None);
         let _ = super::discovery::founded_sites();
+    });
+}
+
+#[test]
+fn animal_allegiance_hooks_take_no_state() {
+    with_state(|_| {
+        super::animals::allegiance::probe(9999);
     });
 }
 
